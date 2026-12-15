@@ -26,6 +26,7 @@
 - vallis-bio tasks (Stages 2 and 4) commit in `/Users/johnss51/Development/cpp/vallis-bio`; every other task commits in `/Users/johnss51/Development/cpp/vallis-chem`.
 - The spec's three-commit sequence ("scaffold", "verbatim import", "rename and build fixes") holds per repository; in vallis-chem the rename commit is split into a MolIO commit (Task 3) and a MolHealth commit (Task 4) so each can be reviewed alone.
 - `check_manifest` in later tasks means `python scripts/migration/check_manifest.py --baseline docs/migration/baseline-oeio.tsv --baseline docs/migration/baseline-oehealth.tsv --disposition docs/migration/disposition.tsv`, run from vallis-chem; a `...` after the script name stands for these three flags.
+- Test results go to `<build-dir>/results/`: GoogleTest XML (`--gtest_output=xml:<build-dir>/results/<name>-cpp.xml`) and pytest report logs (`--report-log=<build-dir>/results/<name>-py.jsonl`, from the `pytest-reportlog` plugin installed in every `.venv`). `bash /Users/johnss51/Development/cpp/vallis-chem/scripts/migration/run_tests.sh <repo-root> <build-dir> [pytest args...]` (Task 1) clears that directory, runs every GoogleTest binary under `<build-dir>/tests/cpp/` and `pytest tests` with the extra args, writes the files, and exits 0 even when tests fail, so baseline failures do not stop it. A test run's own exit status is never the pass criterion: `check_manifest ... --results <build-dir>/results` is.
 - Golden comparisons (Tasks 13 and 18) run the CLI with the current directory at the repository root and the input given as `tests/data/<file>`, as the baseline was recorded. Before comparing, the new report and the golden report are normalized identically: the root suite's name and description (`oehealth` / `Assessments chosen on the oehealth command line.` against the new program name), and any program-version field, are replaced by fixed placeholders. Everything else must be equal.
 - **Merge-expected files:** `BACKLOG.md`, `docs/migration/disposition.tsv`
 
@@ -67,27 +68,29 @@
 
 ### Task 1: Baseline test manifests, golden CLI outputs, and the reconcile script
 
-**Risk tier:** standard — produces the acceptance oracle every later stage is checked against.
+**Risk tier:** high — its script's output is the acceptance verdict every later stage trusts, and it writes the durable baseline records.
 
 **Depends on:** none
 
 **Files:**
-- Create: `scripts/migration/check_manifest.py`
+- Create: `scripts/migration/check_manifest.py`, `scripts/migration/run_tests.sh`
 - Create: `tests/migration/test_check_manifest.py`
 - Create: `docs/migration/baseline-oeio.tsv`, `docs/migration/baseline-oehealth.tsv`
 - Create: `docs/migration/disposition.tsv`
 - Create: `docs/migration/golden/` (JSON reports, listed below)
 
 **Interfaces:**
-- Produces: TSV formats. `baseline-*.tsv` columns `source  test_id  outcome` (source `oeio`|`oehealth`; outcome `passed`|`failed`|`skipped`|`error`). `disposition.tsv` columns `source  old_test_id  destination  new_test_ids  stage  reason` (destination `chem`|`bio`|`both`|`removed`; `new_test_ids` comma-separated, empty only for `removed`; `stage` 1–4 is the stage by which the new tests must pass; `reason` required for `removed` and for splits). A `test_id` is `<classname>::<name>` read from JUnit XML, for both GoogleTest (`--gtest_output=xml:<file>`) and pytest (`--junitxml=<file>`).
-- Produces: `python scripts/migration/check_manifest.py --baseline <tsv>... --disposition <tsv> --repo chem|bio --through-stage N --junit <xml>...` exits 0 when (a) every baseline test appears in the disposition exactly once and (b) every `new_test_id` of a row whose destination is `--repo` or `both` and whose stage is <= N appears in the JUnit files with the expected outcome; otherwise exits 1 and prints one line per problem (`missing:`, `unexpected-outcome:`, `undisposed:`, `duplicate:`). Expected outcome: the baseline outcome for a one-to-one move; for a split, `passed` unless the old test's baseline outcome was `failed` or `error`, which carries to every replacement.
+- Produces: TSV formats. `baseline-*.tsv` columns `source  test_id  outcome` (source `oeio`|`oehealth`; outcome `passed`|`failed`|`skipped`|`error`). `disposition.tsv` columns `source  old_test_id  destination  new_test_ids  stage  reason` (destination `chem`|`bio`|`both`|`removed`; `new_test_ids` comma-separated, empty only for `removed`; `stage` 1–4 is the stage by which the new tests must pass; `reason` required for `removed` and for splits). A pytest `test_id` is the pytest node ID exactly as pytest reports it (`tests/python/test_cli.py::TestCheck::test_x[param]`), read from the `nodeid` of `"$report_type": "TestReport"` lines in a report log; the outcome is `failed` if any phase failed, `error` if setup or teardown failed, `skipped` if skipped, else `passed`. A GoogleTest `test_id` is `<Suite>.<Test>` (parameterized: `<Prefix>/<Suite>.<Test>/<Index>`) from the `classname` and `name` of each `<testcase>` in the XML; a `<failure>` child means `failed`, `result="skipped"` or a `<skipped>` child means `skipped`.
+- Produces: `python scripts/migration/check_manifest.py --baseline <tsv>... --disposition <tsv> --repo chem|bio --through-stage N --results <dir>...` (reads every `*.xml` and `*.jsonl` in each `--results` directory) exits 0 when (a) every baseline test appears in the disposition exactly once and (b) every `new_test_id` of a row whose destination is `--repo` or `both` and whose stage is <= N appears in the results with the expected outcome; otherwise exits 1 and prints one line per problem (`missing:`, `unexpected-outcome:`, `undisposed:`, `duplicate:`). Expected outcome: the baseline outcome for a one-to-one move; for a split, `passed` unless the old test's baseline outcome was `failed` or `error`, which carries to every replacement.
 
 - [ ] **Step 1: Write the failing tests for the reconcile script**
 
-In `tests/migration/test_check_manifest.py`, build small TSV and JUnit fixtures in `tmp_path` and call `main(argv) -> int`:
-- `test_all_moved_and_passing_returns_zero`: one baseline row `passed`, disposition `chem`, JUnit has the new id passing; `main([...]) == 0`.
-- `test_missing_new_test_reports_missing`: JUnit lacks the id; returns 1 and stdout contains `missing: <new id>`.
-- `test_baseline_failure_is_expected_to_fail`: baseline `failed`, JUnit `failed`; returns 0. JUnit `passed`; returns 1 with `unexpected-outcome:`.
+In `tests/migration/test_check_manifest.py`, build small TSV, GoogleTest XML and report-log fixtures in `tmp_path` and call `main(argv) -> int`:
+- `test_all_moved_and_passing_returns_zero`: one baseline row `passed`, disposition `chem`, results have the new id passing; `main([...]) == 0`.
+- `test_missing_new_test_reports_missing`: results lack the id; returns 1 and stdout contains `missing: <new id>`.
+- `test_baseline_failure_is_expected_to_fail`: baseline `failed`, results `failed`; returns 0. Results `passed`; returns 1 with `unexpected-outcome:`.
+- `test_pytest_node_ids_are_exact`: a report log with `nodeid` `tests/python/test_a.py::TestB::test_c[x-1]` (setup passed, call failed, teardown passed) yields that exact id with outcome `failed`; a class-less `tests/python/test_a.py::test_d` yields that id.
+- `test_gtest_parameterized_id`: XML `<testcase classname="Inst/Suite" name="Case/0">` yields `Inst/Suite.Case/0`.
 - `test_undisposed_baseline_test`: a baseline id absent from disposition; returns 1 with `undisposed: <id>`.
 - `test_duplicate_disposition_row`: same `old_test_id` twice; returns 1 with `duplicate: <id>`.
 - `test_later_stage_rows_are_ignored`: a row with `stage` 3 is not checked under `--through-stage 1`.
@@ -101,20 +104,20 @@ Expected: FAIL (module not found).
 
 - [ ] **Step 3: Implement `main(argv: list[str] | None = None) -> int` in `scripts/migration/check_manifest.py`**
 
-argparse for the flags above; `xml.etree.ElementTree` for JUnit (`<testcase classname name>` with child `failure`/`error`/`skipped` deciding the outcome); stdlib only.
+argparse for the flags above; `xml.etree.ElementTree` for GoogleTest XML and `json` for report logs; stdlib only. Also an `--emit-baseline <source> --results <dir>` mode that prints baseline TSV rows. Write `run_tests.sh` per its Global Constraints contract (`set -u`, not `set -e`; `find <build-dir>/tests/cpp -type f -perm -u+x -name '*_tests'`).
 
 - [ ] **Step 4: Run them and see them pass**
 
 Run: `uv run --with pytest pytest tests/migration/test_check_manifest.py -q`
-Expected: 8 passed.
+Expected: 10 passed.
 
 - [ ] **Step 5: Build the baseline in a scratch directory**
 
-`git -C <repo> archive <commit> | tar -x -C $TMPDIR/baseline/<repo>` for both repositories; one scratch venv `$TMPDIR/baseline/.venv` (`uv venv --python 3.12`) with `openeye-toolkits`, `pytest`, `click>=8.2`, `rich>=13.0`, `rich-click>=1.8.9`, `cnotebook>=4.0`, `marimo`. Assumption: openeye-toolkits 2026.1 has a wheel for Python 3.12, validate via this `uv pip install`, before Task 5. Configure each with `-DOPENEYE_ROOT=/Users/johnss51/Support/openeye/openeye/toolkits -DPython3_EXECUTABLE=$TMPDIR/baseline/.venv/bin/python -DSWIG_EXECUTABLE=/opt/homebrew/bin/swig`, build, `pip install --config-settings editable_mode=compat -e python/` into the scratch venv.
+`mkdir -p $TMPDIR/baseline/oeio $TMPDIR/baseline/oehealth`, then `git -C <repo> archive <commit> | tar -x -C $TMPDIR/baseline/<repo>` for both repositories; one scratch venv `$TMPDIR/baseline/.venv` (`uv venv --python 3.12`) with `openeye-toolkits`, `pytest`, `pytest-reportlog`, `click>=8.2`, `rich>=13.0`, `rich-click>=1.8.9`, `cnotebook>=4.0`, `marimo`. Assumption: openeye-toolkits 2026.1 has a wheel for Python 3.12, validate via this `uv pip install`, before Task 5. Configure each with `-DOPENEYE_ROOT=/Users/johnss51/Support/openeye/openeye/toolkits -DPython3_EXECUTABLE=$TMPDIR/baseline/.venv/bin/python -DSWIG_EXECUTABLE=/opt/homebrew/bin/swig`, build, `pip install --config-settings editable_mode=compat -e python/` into the scratch venv.
 
 - [ ] **Step 6: Record the manifests**
 
-Run each GoogleTest binary with `--gtest_output=xml:$TMPDIR/baseline/<repo>-cpp.xml` and `pytest tests/python --junitxml=$TMPDIR/baseline/<repo>-py.xml` in each scratch tree; convert to `docs/migration/baseline-oeio.tsv` and `baseline-oehealth.tsv` (a `--emit-baseline <source> <xml>...` mode of the script is acceptable). Record the counts by outcome in the commit message.
+Run `bash scripts/migration/run_tests.sh $TMPDIR/baseline/<repo> $TMPDIR/baseline/<repo>/build` for each (with the scratch venv first on `PATH`), then `python scripts/migration/check_manifest.py --emit-baseline <repo> --results $TMPDIR/baseline/<repo>/build/results > docs/migration/baseline-<repo>.tsv`. Record the counts by outcome in the commit message.
 
 - [ ] **Step 7: Record the golden CLI outputs**
 
@@ -131,11 +134,11 @@ Copy `/Users/johnss51/Development/cpp/oehealth/examples/oehealth_demo.py` to the
 
 - [ ] **Step 9: Write the disposition manifest**
 
-One row per baseline test. Destinations follow the spec's split: oeio tests `chem`; oehealth tests for the framework, `clashes`, `valence`, `atom_integrity`, ligand checks, Allen table, context, index, json, result, suite, plane fit, small molecules, working copy, normalization and the Windows error-macro test `chem`; Engh & Huber, ProtOr, SASA reference, the nine protein checks, protein suite, expected atoms, targets, H-bond criteria, polar atoms `bio`; `test_measure` cases for `peptide_successor`/`peptide_predecessor` `bio`, the rest `chem`; CLI tests split by whether the case names a protein suite or protein check (`stage` 3 for chem, 4 for bio); the cross-repository tests are new and need no row. New IDs use the new paths (for example `tests.python.MolHealth.test_cli::test_x`). `stage` is 1 for chem non-CLI rows, 2 for bio `chain_breaks` rows, 3 or 4 for the rest.
+One row per baseline test. Destinations follow the spec's split: oeio tests `chem`; oehealth tests for the framework, `clashes`, `valence`, `atom_integrity`, ligand checks, Allen table, context, index, json, result, suite, plane fit, small molecules, working copy, normalization and the Windows error-macro test `chem`; Engh & Huber, ProtOr, SASA reference, the nine protein checks, protein suite, expected atoms, targets, H-bond criteria, polar atoms `bio`; `test_measure` cases for `peptide_successor`/`peptide_predecessor` `bio`, the rest `chem`; CLI tests split by whether the case names a protein suite or protein check (`stage` 3 for chem, 4 for bio); the cross-repository tests are new and need no row. New IDs use the new paths (for example `tests/python/MolHealth/test_cli.py::test_x`; GoogleTest names keep their `Suite.Test` form unless a suite is renamed). `stage` is 1 for chem non-CLI rows, 2 for bio `chain_breaks` rows, 3 or 4 for the rest.
 
 - [ ] **Step 10: Check the manifest is complete**
 
-Run: `python scripts/migration/check_manifest.py --baseline docs/migration/baseline-oeio.tsv --baseline docs/migration/baseline-oehealth.tsv --disposition docs/migration/disposition.tsv --repo chem --through-stage 0 --junit /dev/null`
+Run: `python scripts/migration/check_manifest.py --baseline docs/migration/baseline-oeio.tsv --baseline docs/migration/baseline-oehealth.tsv --disposition docs/migration/disposition.tsv --repo chem --through-stage 0 --results $TMPDIR/empty` (an empty directory)
 Expected: exit 0 (stage 0 checks only completeness: no `undisposed:` or `duplicate:` lines).
 
 - [ ] **Step 11: Commit**
@@ -234,12 +237,16 @@ Expected: PASS (the reader ignores unknown categories); if it fails, fix the rea
 
 - [ ] **Step 5: Run all MolIO C++ tests**
 
-Run: `build/debug/tests/cpp/MolIO/vallis_chem_molio_tests --gtest_output=xml:build/debug/molio-cpp.xml`
-Expected: every test passes except those `failed` in `baseline-oeio.tsv`. Check: `python scripts/migration/check_manifest.py ... --repo chem --through-stage 1 --junit build/debug/molio-cpp.xml` reports no problems for MolIO C++ rows (MolHealth and Python rows report `missing:` until Tasks 4–6).
+Run: `build/debug/tests/cpp/MolIO/vallis_chem_molio_tests --gtest_output=xml:build/debug/results/molio-cpp.xml`
+Then: `check_manifest ... --repo chem --through-stage 1 --results build/debug/results`
+Expected: no `unexpected-outcome:` lines and no `missing:` lines for MolIO C++ test IDs (MolHealth and Python IDs report `missing:` until Tasks 4–6).
 
 - [ ] **Step 6: Verify the library is shared and benchmarks build**
 
-Run: `otool -D build/debug/libvallis_chem.dylib` prints `@rpath/libvallis_chem.dylib`; `cmake --build build/debug` with `-DVALLIS_CHEM_BUILD_BENCHMARKS=ON` succeeds.
+Run: `otool -D build/debug/libvallis_chem.dylib`
+Expected: prints `@rpath/libvallis_chem.dylib`.
+Run: `cmake --preset local -DVALLIS_CHEM_BUILD_BENCHMARKS=ON && cmake --build build/debug && cmake --preset local -DVALLIS_CHEM_BUILD_BENCHMARKS=OFF`
+Expected: the benchmarks build; the last command restores the default.
 
 - [ ] **Step 7: Commit**
 
@@ -273,13 +280,13 @@ git commit -m "refactor: rename oeio to Vallis::MolIO and build libvallis_chem a
 
 - [ ] **Step 2: Build and run the MolHealth C++ tests**
 
-Run: `cmake --build build/debug && build/debug/tests/cpp/MolHealth/vallis_chem_molhealth_tests --gtest_output=xml:build/debug/molhealth-cpp.xml`
+Run: `cmake --build build/debug && build/debug/tests/cpp/MolHealth/vallis_chem_molhealth_tests --gtest_output=xml:build/debug/results/molhealth-cpp.xml`
 Expected: builds without any vallis-bio header; every test passes except those `failed` in `baseline-oehealth.tsv`.
 
 - [ ] **Step 3: Check against the manifest**
 
-Run: `python scripts/migration/check_manifest.py --baseline docs/migration/baseline-oeio.tsv --baseline docs/migration/baseline-oehealth.tsv --disposition docs/migration/disposition.tsv --repo chem --through-stage 1 --junit build/debug/molio-cpp.xml --junit build/debug/molhealth-cpp.xml`
-Expected: no problems on C++ rows; Python rows still `missing:`.
+Run: `check_manifest ... --repo chem --through-stage 1 --results build/debug/results`
+Expected: no `unexpected-outcome:` lines and no `missing:` lines for C++ test IDs; Python IDs still `missing:`.
 
 - [ ] **Step 4: Commit**
 
@@ -332,7 +339,7 @@ Move the layer from `MolIO/__init__.py` into `_openeye_runtime.py` behind `prepa
 
 - [ ] **Step 4: Build, install editable, run**
 
-Run: `cmake --preset local -DVALLIS_CHEM_BUILD_PYTHON=ON && cmake --build build/debug && uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python/test_runtime.py tests/python/MolIO -q --junitxml=build/debug/molio-py.xml`
+Run: `cmake --preset local -DVALLIS_CHEM_BUILD_PYTHON=ON && cmake --build build/debug && uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python/test_runtime.py tests/python/MolIO -q --report-log=build/debug/results/molio-py.jsonl`
 Expected: all pass except baseline `failed` rows; `python/vallis/chem/` holds exactly one `libvallis_chem.dylib`.
 
 - [ ] **Step 5: Commit**
@@ -375,7 +382,7 @@ Remove the nine protein checks' `%shared_ptr`, `%include` and `%template` lines 
 
 - [ ] **Step 4: Build and run**
 
-Run: `cmake --build build/debug && .venv/bin/python -m pytest tests/python/MolHealth -q --ignore=tests/python/MolHealth/test_cli.py --junitxml=build/debug/molhealth-py.xml`
+Run: `cmake --build build/debug && .venv/bin/python -m pytest tests/python/MolHealth -q --ignore=tests/python/MolHealth/test_cli.py --report-log=build/debug/results/molhealth-py.jsonl`
 Expected: all pass except baseline `failed` rows; view tests run when `cnotebook` is installed (`uv pip install "cnotebook>=4.0"` in `.venv`).
 
 - [ ] **Step 5: Commit**
@@ -417,7 +424,7 @@ Expected: FAIL (no helpers).
 
 - [ ] **Step 3: Implement SDK staging and the helpers**
 
-A custom target `vallis_chem_sdk` (`ALL`, depending on both `_*_python` targets) that removes `_sdk/include` and copies `include/` fresh, copies the `.i` files, and copies the configured config/version files. `configure_file` from `cmake/VallisChemConfig.cmake.in`; `write_basic_package_version_file`.
+A custom target `vallis_chem_sdk`, created only when `VALLIS_CHEM_BUILD_PYTHON` is ON (the SDK lives inside the Python package; a C++-only build has no package and no SDK), `ALL`, depending on both `_*_python` targets, that removes `_sdk/include` and copies `include/` fresh, copies the `.i` files, and copies the configured config/version files. `configure_file` from `cmake/VallisChemConfig.cmake.in`; `write_basic_package_version_file`.
 
 - [ ] **Step 4: Build and run**
 
@@ -442,12 +449,12 @@ git commit -m "feat: stage a vallis-chem SDK in the package and add its path hel
 
 - [ ] **Step 1: Clean build and full test run**
 
-Run: `rm -rf build/debug && cmake --preset local && cmake --build build/debug`, then both C++ binaries with `--gtest_output=xml:...` and `.venv/bin/python -m pytest tests -q --ignore=tests/python/MolHealth/test_cli.py --junitxml=build/debug/py.xml`.
-Expected: all pass except baseline `failed` rows.
+Run: `rm -rf build/debug && cmake --preset local && cmake --build build/debug && bash scripts/migration/run_tests.sh . build/debug --ignore=tests/python/MolHealth/test_cli.py`
+Expected: build succeeds; `build/debug/results/` holds two `*-cpp.xml` files and one `py.jsonl`.
 
 - [ ] **Step 2: Reconcile**
 
-Run: `python scripts/migration/check_manifest.py --baseline docs/migration/baseline-oeio.tsv --baseline docs/migration/baseline-oehealth.tsv --disposition docs/migration/disposition.tsv --repo chem --through-stage 1 --junit build/debug/molio-cpp.xml --junit build/debug/molhealth-cpp.xml --junit build/debug/py.xml`
+Run: `check_manifest ... --repo chem --through-stage 1 --results build/debug/results`
 Expected: exit 0.
 
 - [ ] **Step 3: List baseline failures and commit if anything changed**
@@ -467,7 +474,7 @@ git commit -m "docs: list tests that already failed before the migration"
 
 **Risk tier:** low — mechanical: generated scaffold and byte-for-byte copies.
 
-**Depends on:** Task 1
+**Depends on:** Task 8
 
 **Files (in `/Users/johnss51/Development/cpp/vallis-bio`):**
 - Create: reshaped cookiecutter output (as in Task 2) and the copies below.
@@ -528,7 +535,7 @@ git commit -m "chore: import the protein half of oehealth@31aa4dc"
 - [ ] **Step 2: Build with only chain_breaks**
 
 Venv: `uv venv --python 3.12`, `uv pip install openeye-toolkits pytest click rich rich-click`, `uv pip install --config-settings editable_mode=compat -e ../vallis-chem/python`. `CMakeUserPresets.json` `local` preset as in Task 3 with this `.venv`.
-Run: `cmake --preset local -DVALLIS_BIO_BUILD_PYTHON=OFF && cmake --build build/debug && build/debug/tests/cpp/StructureHealth/vallis_bio_tests --gtest_output=xml:build/debug/bio-cpp.xml`
+Run: `cmake --preset local -DVALLIS_BIO_BUILD_PYTHON=OFF && cmake --build build/debug && build/debug/tests/cpp/StructureHealth/vallis_bio_tests --gtest_output=xml:build/debug/results/bio-cpp.xml`
 Expected: builds; the chain-break tests (stage 2 rows) pass; `otool -L build/debug/libvallis_bio.dylib` lists `@rpath/libvallis_chem.dylib`.
 
 - [ ] **Step 3: Configure fails clearly without vallis-chem**
@@ -564,7 +571,7 @@ git commit -m "refactor: rename the protein checks to Vallis::StructureHealth an
 - `test_result_class_is_shared`: `isinstance(StructureHealth.ChainBreakAssessment().Run(crambin), MolHealth.AssessmentResult)` and `type(result) is MolHealth.AssessmentResult`.
 - `test_mixed_suite_runs_both`: `MolHealth.AssessmentSuite("mixed", "", [StructureHealth.ChainBreakAssessment(), MolHealth.ClashAssessment()]).Run(crambin)` gives `[c.assessment for c in r.children] == ["chain_breaks", "clashes"]`.
 - `test_one_libvallis_chem_image`: in a `subprocess` with `sys.executable`, import `vallis.chem.MolIO`, `vallis.chem.MolHealth`, `vallis.bio.StructureHealth`, then list loaded images (macOS: `ctypes` `_dyld_image_count()` / `_dyld_get_image_name(i)` from `libSystem`; Linux: unique paths in `/proc/self/maps`); exactly one path has basename starting `libvallis_chem`, and `os.path.realpath` of it equals the realpath of the `libvallis_chem*` file in `vallis.chem.get_library_dir()`.
-- `test_one_image_when_bio_imported_first`: same as above but the subprocess imports `vallis.bio.StructureHealth` first, then `vallis.chem.MolIO` (Review Focus: import order).
+  Parameterize this test over two import orders, `chem_first` (as above) and `bio_first` (`vallis.bio.StructureHealth`, then `vallis.chem.MolIO`, then `vallis.chem.MolHealth`), so the spec's one-image requirement is checked both ways (Review Focus: import order).
 
 - [ ] **Step 2: Run and see them fail**
 
@@ -577,8 +584,8 @@ Expected: FAIL (no `vallis.bio`).
 
 - [ ] **Step 4: Build, install editable, run**
 
-Run: `cmake --preset local -DVALLIS_BIO_BUILD_PYTHON=ON && cmake --build build/debug && uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python -q --junitxml=build/debug/bio-py.xml`
-Expected: the four cross-repository tests and the chain-break Python tests pass.
+Run: `cmake --preset local -DVALLIS_BIO_BUILD_PYTHON=ON && cmake --build build/debug && uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python -q --report-log=build/debug/results/bio-py.jsonl`
+Expected: the three cross-repository tests (four results, with the parameterized one-image test) and the chain-break Python tests pass.
 
 - [ ] **Step 5: Commit**
 
@@ -597,12 +604,12 @@ git commit -m "feat: add the StructureHealth extension sharing vallis-chem's typ
 
 - [ ] **Step 1: Clean build of vallis-bio against the editable vallis-chem**
 
-Run: `rm -rf build/debug && cmake --preset local && cmake --build build/debug && .venv/bin/python -m pytest tests/python/test_cross_repository.py -q`
-Expected: 4 passed.
+Run (in vallis-bio): `rm -rf build/debug && cmake --preset local && cmake --build build/debug && bash /Users/johnss51/Development/cpp/vallis-chem/scripts/migration/run_tests.sh . build/debug && .venv/bin/python -m pytest tests/python/test_cross_repository.py -q`
+Expected: build succeeds; the last command reports 4 passed.
 
 - [ ] **Step 2: Reconcile stage 2 rows**
 
-Run (from vallis-chem): `python scripts/migration/check_manifest.py ... --repo bio --through-stage 2 --junit ../vallis-bio/build/debug/bio-cpp.xml --junit ../vallis-bio/build/debug/bio-py.xml`
+Run (in vallis-chem): `check_manifest ... --repo bio --through-stage 2 --results ../vallis-bio/build/debug/results`
 Expected: exit 0.
 
 - [ ] **Step 3: Apply the spec's checkpoint rule**
@@ -649,7 +656,7 @@ Move the module-level click group in `cli/__init__.py` into `make_cli`; the help
 
 - [ ] **Step 4: Run, plus the console script**
 
-Run: `uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python/MolHealth/test_cli.py tests/python/MolHealth/test_cli_golden.py -q --junitxml=build/debug/cli.xml && .venv/bin/molhealth list`
+Run: `uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python/MolHealth/test_cli.py tests/python/MolHealth/test_cli_golden.py -q --report-log=build/debug/results/cli.jsonl && .venv/bin/molhealth list`
 Expected: tests pass; `molhealth list` prints the chem suites and assessments.
 
 - [ ] **Step 5: Commit**
@@ -661,7 +668,7 @@ git commit -m "feat: build CLIs from suite tables and add the molhealth command"
 
 ### Task 14: vallis-chem tooling
 
-**Risk tier:** low — configuration and lint fixes in moved code; no behavior change.
+**Risk tier:** standard — creates a new script (`scripts/lint_cpp.sh`) and configures tooling; lint fixes change no behavior.
 
 **Depends on:** Task 13
 
@@ -732,8 +739,12 @@ git commit -m "docs: add the vallis-chem README, changelog, backlog and decision
 
 - [ ] **Step 1: Clean build, all tests, reconcile, tooling**
 
-Run: `rm -rf build/debug && cmake --preset local && cmake --build build/debug`, both C++ binaries with XML output, `.venv/bin/python -m pytest tests -q --junitxml=build/debug/py.xml`, then `python scripts/migration/check_manifest.py ... --repo chem --through-stage 3 --junit ...` and `bash scripts/lint_cpp.sh build/debug && ruff check . && mypy --python-executable .venv/bin/python`.
-Expected: every command exits 0.
+Run: `rm -rf build/debug && cmake --preset local && cmake --build build/debug && bash scripts/migration/run_tests.sh . build/debug`
+Expected: build succeeds; results written to `build/debug/results/`.
+Run: `check_manifest ... --repo chem --through-stage 3 --results build/debug/results`
+Expected: exit 0.
+Run: `bash scripts/lint_cpp.sh build/debug && ruff check . && mypy --python-executable .venv/bin/python`
+Expected: exit 0.
 
 ---
 
@@ -743,7 +754,7 @@ Expected: every command exits 0.
 
 **Risk tier:** standard — enables most of vallis-bio's code and its suites that nest chem assessments.
 
-**Depends on:** Task 12
+**Depends on:** Task 16
 
 **Files (vallis-bio):**
 - Modify: `CMakeLists.txt` (`VALLIS_BIO_CHECKS` gains `bond_lengths bond_angles ramachandran peptide_omega cbeta_deviation ca_chirality missing_atoms buried_unsatisfied_hbonds`), `tests/cpp/StructureHealth/CMakeLists.txt`, `swig/StructureHealth.i`, `python/vallis/bio/StructureHealth/__init__.py`, `src/StructureHealth/suites.cpp`, `include/vallis/bio/StructureHealth/suites.h`, `include/vallis/bio/StructureHealth/StructureHealth.h`
@@ -765,7 +776,7 @@ Add the eight checks to `VALLIS_BIO_CHECKS` and their tests to the C++ test list
 
 - [ ] **Step 3: Build and run everything**
 
-Run: `cmake --build build/debug && build/debug/tests/cpp/StructureHealth/vallis_bio_tests --gtest_output=xml:build/debug/bio-cpp.xml && .venv/bin/python -m pytest tests/python -q --junitxml=build/debug/bio-py.xml`
+Run: `cmake --build build/debug && build/debug/tests/cpp/StructureHealth/vallis_bio_tests --gtest_output=xml:build/debug/results/bio-cpp.xml && .venv/bin/python -m pytest tests/python -q --report-log=build/debug/results/bio-py.jsonl`
 Expected: all pass except baseline `failed` rows.
 
 - [ ] **Step 4: Commit**
@@ -809,7 +820,7 @@ Expected: FAIL.
 
 - [ ] **Step 4: Run, plus the console script**
 
-Run: `uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python -q --junitxml=build/debug/bio-py.xml && .venv/bin/structurehealth list`
+Run: `uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python -q --report-log=build/debug/results/bio-py.jsonl && .venv/bin/structurehealth list`
 Expected: all pass; `structurehealth list` shows protein and ligand entries.
 
 - [ ] **Step 5: Commit**
@@ -821,7 +832,7 @@ git commit -m "feat: add the structurehealth command"
 
 ### Task 19: vallis-bio tooling, documentation, decision records and version config
 
-**Risk tier:** low — configuration and documentation; lint fixes only.
+**Risk tier:** standard — creates a new script (`scripts/lint_cpp.sh`) alongside configuration and documentation.
 
 **Depends on:** Task 14, Task 18
 
@@ -840,7 +851,7 @@ Expected: all exit 0.
 
 - [ ] **Step 2: Documentation and demo**
 
-README: the spec's Local workflow (steps 1–3), `StructureHealth` usage, `structurehealth` usage. CHANGELOG 0.1.0 naming oehealth 0.4.0. BACKLOG: open oehealth items for protein code, baseline failures assigned to `bio`, and the demo item if Task 1 Step 8 recorded an error. Run the demo with `.venv/bin/python examples/structurehealth_demo.py` when Task 1 recorded "runs"; expected exit 0.
+README: the spec's Local workflow (steps 1–3), `StructureHealth` usage, `structurehealth` usage, and a "Design" note pointing to the governing spec in vallis-chem (`docs/hyperpowers/specs/2026-12-15-vallis-repository-layout-design.md`), which is not copied here. CHANGELOG 0.1.0 naming oehealth 0.4.0. BACKLOG: open oehealth items for protein code, baseline failures assigned to `bio`, and the demo item if Task 1 Step 8 recorded an error. Run the demo with `.venv/bin/python examples/structurehealth_demo.py` when Task 1 recorded "runs"; expected exit 0.
 
 - [ ] **Step 3: vrzn**
 
@@ -868,14 +879,16 @@ git commit -m "docs: add vallis-bio tooling, README, changelog, backlog and deci
 vallis-chem: `rm -rf build/debug && cmake --preset local && cmake --build build/debug && uv pip install --config-settings editable_mode=compat -e python/`. vallis-bio: the same, against the rebuilt editable vallis-chem.
 Expected: both build.
 
-- [ ] **Step 2: All tests with JUnit output**
+- [ ] **Step 2: All tests with result files**
 
-Both repositories' C++ binaries (`--gtest_output=xml:`) and `pytest tests -q --junitxml=` runs.
-Expected: all pass except baseline `failed` rows.
+Run (in vallis-chem): `bash scripts/migration/run_tests.sh . build/debug`
+Run (in vallis-bio): `bash /Users/johnss51/Development/cpp/vallis-chem/scripts/migration/run_tests.sh . build/debug`
+Expected: each writes `build/debug/results/` in its repository.
 
 - [ ] **Step 3: Reconcile both repositories against the baseline**
 
-Run (from vallis-chem): `check_manifest.py ... --repo chem --through-stage 4 --junit <chem xmls>` and `check_manifest.py ... --repo bio --through-stage 4 --junit <bio xmls>`.
+Run (in vallis-chem): `check_manifest ... --repo chem --through-stage 4 --results build/debug/results`
+Run (in vallis-chem): `check_manifest ... --repo bio --through-stage 4 --results ../vallis-bio/build/debug/results`
 Expected: both exit 0, which together show every non-removed baseline test accounted for.
 
 - [ ] **Step 4: Tooling in both repositories**
