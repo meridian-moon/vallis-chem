@@ -67,21 +67,37 @@ def write_gtest_xml(path: Path, cases: list[tuple[str, str, str]]) -> Path:
     return path
 
 
-def write_report_log(path: Path, phases: list[tuple[str, str, str]]) -> Path:
+def write_report_log(
+    path: Path,
+    phases: list[tuple[str, str, str]],
+    *,
+    exitstatus: int | None = None,
+    collect_failures: tuple[str, ...] = (),
+) -> Path:
     """Write a pytest-reportlog JSON Lines file.
 
     :param path: File to write.
     :param phases: ``(nodeid, when, outcome)`` for each TestReport line.
+    :param exitstatus: The SessionFinish exit status; ``-1`` omits the
+        SessionFinish line. By default 1 when any phase failed, else 0.
+    :param collect_failures: Node IDs that get a failed CollectReport line.
     :returns: ``path``.
     """
     lines = [json.dumps({"pytest_version": "8.0.0", "$report_type": "SessionStart"})]
+    for nodeid in collect_failures:
+        lines.append(
+            json.dumps({"nodeid": nodeid, "outcome": "failed", "$report_type": "CollectReport"})
+        )
     for nodeid, when, outcome in phases:
         lines.append(
             json.dumps(
                 {"nodeid": nodeid, "when": when, "outcome": outcome, "$report_type": "TestReport"}
             )
         )
-    lines.append(json.dumps({"exitstatus": 0, "$report_type": "SessionFinish"}))
+    if exitstatus is None:
+        exitstatus = 1 if any(outcome == "failed" for _, _, outcome in phases) else 0
+    if exitstatus != -1:
+        lines.append(json.dumps({"exitstatus": exitstatus, "$report_type": "SessionFinish"}))
     path.write_text("\n".join(lines) + "\n")
     return path
 
@@ -182,13 +198,14 @@ def test_pytest_node_ids_are_exact(tmp_path: Path) -> None:
             *passing_phases(plain_id),
         ],
     )
-    outcomes = check_manifest.read_results([tmp_path])
+    outcomes, invalid = check_manifest.read_results([tmp_path])
     assert outcomes == {param_id: "failed", plain_id: "passed"}
+    assert invalid == []
 
 
 def test_gtest_parameterized_id(tmp_path: Path) -> None:
     write_gtest_xml(tmp_path / "a-cpp.xml", [("Inst/Suite", "Case/0", "passed")])
-    assert check_manifest.read_results([tmp_path]) == {"Inst/Suite.Case/0": "passed"}
+    assert check_manifest.read_results([tmp_path]) == ({"Inst/Suite.Case/0": "passed"}, [])
 
 
 def test_undisposed_baseline_test(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -330,3 +347,163 @@ def test_split_ids_keep_commas_inside_brackets(
         tmp_path / "results" / "a-py.jsonl", passing_phases(chem_id) + passing_phases(bio_id)
     )
     assert check_manifest.main(argv) == 0
+
+
+REQUIRED_ID = "tests/python/MolIO/test_cube.py::test_read"
+
+
+def required_test_argv(tmp_path: Path) -> list[str]:
+    """Build the argv for a check whose only required test is ``REQUIRED_ID``.
+
+    :param tmp_path: Scratch directory.
+    :returns: The argv list for ``check_manifest.main``.
+    """
+    return make_argv(
+        tmp_path,
+        [("oeio", "tests/python/test_cube.py::test_read", "passed")],
+        [("oeio", "tests/python/test_cube.py::test_read", "chem", REQUIRED_ID, "1", "")],
+        through_stage=1,
+    )
+
+
+def test_untracked_failed_test_is_unexpected_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A new test with no disposition row, a test of a later stage and a test of
+    # the other repository still fail the check when they fail.
+    new_id = "tests/python/test_cross_repo.py::test_links"
+    argv = required_test_argv(tmp_path)
+    write_report_log(
+        tmp_path / "results" / "a-py.jsonl",
+        [
+            *passing_phases(REQUIRED_ID),
+            (new_id, "setup", "passed"),
+            (new_id, "call", "failed"),
+            (new_id, "teardown", "passed"),
+            ("tests/python/test_new.py::test_skip", "setup", "skipped"),
+            ("tests/python/test_new.py::test_skip", "teardown", "passed"),
+        ],
+    )
+    write_gtest_xml(tmp_path / "results" / "a-cpp.xml", [("Golden", "Matches", "failed")])
+    assert check_manifest.main(argv) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "unexpected-failure: Golden.Matches (failed)",
+        f"unexpected-failure: {new_id} (failed)",
+    ]
+
+
+def test_collection_error_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = required_test_argv(tmp_path)
+    log = write_report_log(
+        tmp_path / "results" / "a-py.jsonl",
+        passing_phases(REQUIRED_ID),
+        exitstatus=1,
+        collect_failures=("tests/python/MolIO/test_broken.py",),
+    )
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith(f"invalid-results: {log}: ")
+    assert "tests/python/MolIO/test_broken.py" in out[0]
+
+
+def test_missing_session_finish_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = required_test_argv(tmp_path)
+    log = write_report_log(
+        tmp_path / "results" / "a-py.jsonl", passing_phases(REQUIRED_ID), exitstatus=-1
+    )
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith(f"invalid-results: {log}: ")
+    assert "SessionFinish" in out[0]
+
+
+def test_abnormal_exit_status_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # pytest exits 2 when interrupted; 0 and 1 are the only finished runs.
+    argv = required_test_argv(tmp_path)
+    log = write_report_log(
+        tmp_path / "results" / "a-py.jsonl", passing_phases(REQUIRED_ID), exitstatus=2
+    )
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith(f"invalid-results: {log}: ")
+    assert "exit status 2" in out[0]
+
+
+def test_setup_only_node_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = required_test_argv(tmp_path)
+    log = write_report_log(
+        tmp_path / "results" / "a-py.jsonl",
+        [(REQUIRED_ID, "setup", "passed"), (REQUIRED_ID, "teardown", "passed")],
+    )
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith(f"invalid-results: {log}: ")
+    assert REQUIRED_ID in out[0]
+    assert "call" in out[0]
+
+
+def test_missing_teardown_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = required_test_argv(tmp_path)
+    log = write_report_log(
+        tmp_path / "results" / "a-py.jsonl",
+        [(REQUIRED_ID, "setup", "passed"), (REQUIRED_ID, "call", "passed")],
+    )
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith(f"invalid-results: {log}: ")
+    assert REQUIRED_ID in out[0]
+    assert "teardown" in out[0]
+
+
+def test_unreadable_gtest_xml_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = make_argv(
+        tmp_path,
+        [("oeio", "Registry.Finds", "passed")],
+        [("oeio", "Registry.Finds", "chem", "Registry.Finds", "1", "")],
+    )
+    xml = tmp_path / "results" / "a-cpp.xml"
+    write_gtest_xml(xml, [("Registry", "Finds", "passed")])
+    xml.write_text(xml.read_text()[:-40])
+    assert check_manifest.main(argv) == 1
+    assert capsys.readouterr().out.startswith(f"invalid-results: {xml}: ")
+
+    # An error GoogleTest counted outside any test case.
+    write_gtest_xml(xml, [("Registry", "Finds", "passed")])
+    xml.write_text(xml.read_text().replace('name="AllTests"', 'name="AllTests" errors="1"'))
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith(f"invalid-results: {xml}: ")
+
+
+def test_emit_baseline_refuses_invalid_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "results"
+    results.mkdir()
+    log = write_report_log(results / "a-py.jsonl", passing_phases(REQUIRED_ID), exitstatus=-1)
+    assert check_manifest.main(["--emit-baseline", "oeio", "--results", str(results)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err.startswith(f"invalid-results: {log}: ")
+
+    write_report_log(log, passing_phases(REQUIRED_ID))
+    assert check_manifest.main(["--emit-baseline", "oeio", "--results", str(results)]) == 0
+    assert capsys.readouterr().out == f"source\ttest_id\toutcome\noeio\t{REQUIRED_ID}\tpassed\n"

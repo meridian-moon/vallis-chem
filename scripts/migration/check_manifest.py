@@ -13,8 +13,35 @@ one ``chem`` and one ``bio``, each with a reason starting ``split:``. Each row
 is checked only under its own ``--repo`` and its own stage.
 
 Result files are GoogleTest XML reports (``*.xml``) and pytest-reportlog
-JSON Lines files (``*.jsonl``). Standard library only, so it runs under any
-Python >= 3.11 without a project environment.
+JSON Lines files (``*.jsonl``). The test runner exits 0 whatever the tests do,
+so this script is the verdict: it also rejects any failed or errored result it
+was not told to expect, and result files that show an incomplete or aborted
+run. ``--emit-baseline`` refuses such files too, so an interrupted run cannot
+become a baseline. Standard library only, so it runs under any Python >= 3.11
+without a project environment.
+
+Problem lines (exit status 1):
+
+``missing: <id>``
+    A replacement test due by the stage has no result.
+``unexpected-outcome: <id> expected <a>, got <b>``
+    A replacement test has the wrong outcome.
+``unexpected-failure: <id> (<outcome>)``
+    A failed or errored result that no applicable row names: a new test with
+    no row, a test of a later stage, or a test of the other repository.
+``undisposed: <id>``
+    A baseline test with no disposition row.
+``duplicate: <id>``
+    A repeated disposition row that is not a split pair.
+``invalid: <id>: <reason>``
+    A malformed disposition row.
+``unknown: <source> <id> is not in the baseline``
+    A disposition row naming a test the baseline lacks.
+``invalid-results: <file>: <reason>``
+    A result file from an incomplete or aborted run: unparsable XML, a
+    GoogleTest error outside any test case, a pytest collection error, a
+    missing or abnormal ``SessionFinish``, or a test without its call or
+    teardown report.
 
 Example::
 
@@ -82,7 +109,7 @@ def _worse(current: str | None, new: str) -> str:
     return current
 
 
-def read_gtest_xml(path: Path) -> dict[str, str]:
+def read_gtest_xml(path: Path) -> tuple[dict[str, str], list[str]]:
     """Read test outcomes from a GoogleTest XML report.
 
     The ID is ``<classname>.<name>``, which for parameterized tests gives
@@ -90,13 +117,20 @@ def read_gtest_xml(path: Path) -> dict[str, str]:
     count as skipped.
 
     :param path: The XML report.
-    :returns: Test ID to outcome.
+    :returns: Test ID to outcome, and the reasons the file is invalid (empty
+        when it is valid).
     """
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as error:
+        return {}, [f"not valid XML ({error})"]
     outcomes: dict[str, str] = {}
-    for case in ET.parse(path).getroot().iter("testcase"):
+    failures = 0
+    for case in root.iter("testcase"):
         test_id = f"{case.get('classname', '')}.{case.get('name', '')}"
         if case.find("failure") is not None or case.find("error") is not None:
             outcome = "failed"
+            failures += 1
         elif (
             case.get("result") == "skipped"
             or case.get("status") == "notrun"
@@ -106,22 +140,35 @@ def read_gtest_xml(path: Path) -> dict[str, str]:
         else:
             outcome = "passed"
         outcomes[test_id] = _worse(outcomes.get(test_id), outcome)
-    return outcomes
+
+    # A binary that dies or fails outside a test case counts an error that no
+    # test case carries, so its results cannot be trusted as complete.
+    errors = root.get("errors", "0")
+    if root.tag == "testsuites" and errors.isdigit() and int(errors) > 0 and failures == 0:
+        return outcomes, [f"{errors} errors reported outside any test case"]
+    return outcomes, []
 
 
-def read_report_log(path: Path) -> dict[str, str]:
+def read_report_log(path: Path) -> tuple[dict[str, str], list[str]]:
     """Read test outcomes from a pytest-reportlog JSON Lines file.
 
-    Only ``TestReport`` lines are used. A failed call phase gives ``failed``;
-    otherwise a failed setup or teardown gives ``error``; otherwise any
-    skipped phase gives ``skipped``; otherwise ``passed``. Collection errors
-    are reported on standard error, because the tests they hide have no
-    ``TestReport`` line.
+    Only ``TestReport`` lines give outcomes. A failed call phase gives
+    ``failed``; otherwise a failed setup or teardown gives ``error``;
+    otherwise any skipped phase gives ``skipped``; otherwise ``passed``.
+
+    The file is invalid when it shows a run that did not finish normally: a
+    failed ``CollectReport`` (the tests it hides have no ``TestReport``), no
+    ``SessionFinish`` line, a ``SessionFinish`` exit status other than 0 (all
+    passed) or 1 (tests failed), or a test whose setup passed but that has no
+    call report, or that has no teardown report.
 
     :param path: The report log.
-    :returns: pytest node ID to outcome.
+    :returns: pytest node ID to outcome, and the reasons the file is invalid
+        (empty when it is valid).
     """
     phases: dict[str, dict[str, str]] = {}
+    reasons: list[str] = []
+    exitstatus = None
     with path.open(encoding="utf-8") as stream:
         for line in stream:
             if not line.strip():
@@ -129,16 +176,23 @@ def read_report_log(path: Path) -> dict[str, str]:
             record = json.loads(line)
             report_type = record.get("$report_type")
             if report_type == "CollectReport" and record.get("outcome") == "failed":
-                print(
-                    f"warning: collection error in {path}: {record.get('nodeid')}",
-                    file=sys.stderr,
-                )
-            if report_type != "TestReport":
-                continue
-            phases.setdefault(record["nodeid"], {})[record["when"]] = record["outcome"]
+                reasons.append(f"collection error in {record.get('nodeid')}")
+            elif report_type == "SessionFinish":
+                exitstatus = record.get("exitstatus")
+            elif report_type == "TestReport":
+                phases.setdefault(record["nodeid"], {})[record["when"]] = record["outcome"]
+
+    if exitstatus is None:
+        reasons.append("no SessionFinish record; the run did not finish")
+    elif exitstatus not in (0, 1):
+        reasons.append(f"pytest exit status {exitstatus}; the run was aborted")
 
     outcomes: dict[str, str] = {}
     for nodeid, by_phase in phases.items():
+        if by_phase.get("setup") == "passed" and "call" not in by_phase:
+            reasons.append(f"{nodeid} has no call report")
+        if "teardown" not in by_phase:
+            reasons.append(f"{nodeid} has no teardown report")
         if by_phase.get("call") == "failed":
             outcome = "failed"
         elif "failed" in (by_phase.get("setup"), by_phase.get("teardown")):
@@ -148,23 +202,27 @@ def read_report_log(path: Path) -> dict[str, str]:
         else:
             outcome = "passed"
         outcomes[nodeid] = outcome
-    return outcomes
+    return outcomes, reasons
 
 
-def read_results(directories: Iterable[Path]) -> dict[str, str]:
+def read_results(directories: Iterable[Path]) -> tuple[dict[str, str], list[str]]:
     """Read every ``*.xml`` and ``*.jsonl`` result file in the directories.
 
     :param directories: Result directories (not searched recursively).
-    :returns: Test ID to outcome, merged across all files.
+    :returns: Test ID to outcome, merged across all files, and one
+        ``invalid-results:`` problem line per reason a file is invalid.
     """
     outcomes: dict[str, str] = {}
+    problems: list[str] = []
     for directory in directories:
         files = sorted(directory.glob("*.xml")) + sorted(directory.glob("*.jsonl"))
         for path in files:
             reader = read_gtest_xml if path.suffix == ".xml" else read_report_log
-            for test_id, outcome in reader(path).items():
+            file_outcomes, reasons = reader(path)
+            problems.extend(f"invalid-results: {path}: {reason}" for reason in reasons)
+            for test_id, outcome in file_outcomes.items():
                 outcomes[test_id] = _worse(outcomes.get(test_id), outcome)
-    return outcomes
+    return outcomes, problems
 
 
 def _read_tsv(path: Path, columns: Sequence[str]) -> list[dict[str, str]]:
@@ -314,6 +372,7 @@ def check(
     :returns: One problem line per problem, empty when everything matches.
     """
     problems: list[str] = []
+    checked: set[str] = set()
     groups: dict[tuple[str, str], list[Disposition]] = {}
     for row in rows:
         groups.setdefault((row.source, row.old_test_id), []).append(row)
@@ -335,11 +394,19 @@ def check(
             continue
         expected = expected_outcome(baseline[key], pair or len(row.new_test_ids) > 1)
         for new_id in row.new_test_ids:
+            checked.add(new_id)
             actual = results.get(new_id)
             if actual is None:
                 problems.append(f"missing: {new_id}")
             elif actual != expected:
                 problems.append(f"unexpected-outcome: {new_id} expected {expected}, got {actual}")
+
+    # A failure is a failure whatever its stage or repository, and new tests
+    # have no row at all. Tests an applicable row names are compared with
+    # their expected outcome above, so only the rest are checked here.
+    for test_id in sorted(results):
+        if results[test_id] in ("failed", "error") and test_id not in checked:
+            problems.append(f"unexpected-failure: {test_id} ({results[test_id]})")
 
     for source, test_id in sorted(baseline):
         if (source, test_id) not in seen:
@@ -366,7 +433,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     :returns: The parsed arguments.
     """
     parser = argparse.ArgumentParser(
-        description="Reconcile migrated test results against the oeio/oehealth baseline."
+        description="Reconcile migrated test results against the oeio/oehealth baseline.",
+        epilog="Problem prefixes: missing, unexpected-outcome, unexpected-failure, "
+        "undisposed, duplicate, invalid, unknown, invalid-results. "
+        "See the module docstring for their meaning.",
     )
     parser.add_argument("--baseline", action="append", type=Path, default=[])
     parser.add_argument("--disposition", type=Path)
@@ -405,13 +475,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     :returns: 0 when there are no problems, 1 otherwise.
     """
     args = _parse_args(argv)
-    results = read_results(args.results)
+    results, invalid_results = read_results(args.results)
     if args.emit_baseline is not None:
+        if invalid_results:
+            for problem in invalid_results:
+                print(problem, file=sys.stderr)
+            return 1
         sys.stdout.write(emit_baseline(args.emit_baseline, results))
         return 0
 
     baseline = read_baseline(args.baseline)
     rows, problems = read_disposition(args.disposition)
+    problems += invalid_results
     problems += check(baseline, rows, results, args.repo, args.through_stage)
     for problem in problems:
         print(problem)
