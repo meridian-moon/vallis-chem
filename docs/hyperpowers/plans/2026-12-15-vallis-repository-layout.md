@@ -538,7 +538,7 @@ git commit -m "chore: import the protein half of oehealth@31aa4dc"
 
 Venv: `uv venv --python 3.12`, `uv pip install openeye-toolkits pytest click rich rich-click`, `uv pip install --config-settings editable_mode=compat -e ../vallis-chem/python`. `CMakeUserPresets.json` `local` preset as in Task 3 with this `.venv`.
 Run: `cmake --preset local -DVALLIS_BIO_BUILD_PYTHON=OFF && cmake --build build/debug && build/debug/tests/cpp/StructureHealth/vallis_bio_tests --gtest_output=xml:build/debug/results/bio-cpp.xml`
-Expected: builds; the chain-break tests (stage 2 rows) pass; `otool -L build/debug/libvallis_bio.dylib` lists `@rpath/libvallis_chem.dylib`.
+Expected: builds; the chain-break tests (stage 2 rows) pass; `ChainBreakAssessment.MissingNitrogenIsNotABreak` (stage 4, it uses `MissingAtomAssessment`) is kept out of the stage-2 build by compiling `test_chain_breaks.cpp` with that case behind a `VALLIS_BIO_CHECKS`-derived definition until Task 17; `otool -L build/debug/libvallis_bio.dylib` lists `@rpath/libvallis_chem.dylib`.
 
 - [ ] **Step 3: Configure fails clearly without vallis-chem**
 
@@ -560,7 +560,7 @@ git commit -m "refactor: rename the protein checks to Vallis::StructureHealth an
 
 **Files (vallis-bio):**
 - Modify: `swig/StructureHealth.i`; Create: `swig/CMakeLists.txt`, `python/vallis/bio/__init__.py`, `python/vallis/bio/StructureHealth/__init__.py`
-- Modify: `python/pyproject.toml`, `pyproject.toml`, the chain-break Python tests in `tests/python/StructureHealth/`
+- Modify: `python/pyproject.toml`, `pyproject.toml` (the chain-break Python tests in `tests/python/StructureHealth/` load names of the other eight checks, so their disposition rows are stage 4 and Task 17 enables them)
 - Test: `tests/python/test_cross_repository.py`
 
 **Interfaces:**
@@ -587,7 +587,7 @@ Expected: FAIL (no `vallis.bio`).
 - [ ] **Step 4: Build, install editable, run**
 
 Run: `cmake --preset local -DVALLIS_BIO_BUILD_PYTHON=ON && cmake --build build/debug && uv pip install --config-settings editable_mode=compat -e python/ && .venv/bin/python -m pytest tests/python -q --report-log=build/debug/results/bio-py.jsonl`
-Expected: the three cross-repository tests (four results, with the parameterized one-image test) and the chain-break Python tests pass.
+Expected: the three cross-repository tests (four results, with the parameterized one-image test) pass. No baseline Python row is stage 2.
 
 - [ ] **Step 5: Commit**
 
