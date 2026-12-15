@@ -1,0 +1,6 @@
+Bond,Substructure,d,m,sigma,q_l,q_u,n,Note,row,smarts,example_smiles,negative_smiles,use,reason,check,image_note,reviewed
+As-B,"see CUDLOC (2.065), CUDLUI (2.041)",,,,,,,,2,,,,no,no mean value: the paper lists CSD reference codes only,,,
+Csp3-Csp2,C*-C=C (endocyclic): in cyclohexene,1.506,1.505,0.016,1.495,1.516,391,,107,[CX4;R:1]-[CX3;R:2]=[CX3;R],[CH2:1]1CCCC=[CH:2]1,,yes,,image,S7: 1.506 1.505 0.016 1.495 1.516 391,2026-11-21
+Car≃Car,"in phenyl rings with C*,H subst. only: C≃C (overall)",1.384,1.384,0.013,1.375,1.391,3264,,221,[c:1]:[c:2],[cH:1]1[cH:2]cccc1,,yes,,text,,2026-11-21
+Csp3-Cl,"Omitting 1,2-dichlorides: C-CH2-Cl",1.790,1.790,0.007,1.783,1.795,13,4,247,[CH2X4:1](-[#6;!$(C-Cl)])-[Cl:2],C[CH2:1][Cl:2],Cl[CH2][CH2:1][Cl:2],yes,,text,,2026-11-21
+Csp3-H,C-C-H3 (methyl),1.059,1.061,0.030,1.039,1.083,83,21,277,,,,no,bonds to hydrogen are out of scope,text,,
