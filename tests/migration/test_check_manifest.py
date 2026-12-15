@@ -507,3 +507,48 @@ def test_emit_baseline_refuses_invalid_log(
     write_report_log(log, passing_phases(REQUIRED_ID))
     assert check_manifest.main(["--emit-baseline", "oeio", "--results", str(results)]) == 0
     assert capsys.readouterr().out == f"source\ttest_id\toutcome\noeio\t{REQUIRED_ID}\tpassed\n"
+
+
+def truncated_report_log(path: Path) -> tuple[Path, int]:
+    """Write a report log cut off partway through its final TestReport line.
+
+    :param path: File to write.
+    :returns: ``path`` and the 1-based number of the truncated line.
+    """
+    write_report_log(path, passing_phases(REQUIRED_ID), exitstatus=-1)
+    text = path.read_text()
+    path.write_text(text[: len(text) - 20])
+    return path, len(text.splitlines())
+
+
+def test_truncated_report_log_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = required_test_argv(tmp_path)
+    log, line = truncated_report_log(tmp_path / "results" / "a-py.jsonl")
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert f"invalid-results: {log}: line {line} is not valid JSON" in [
+        problem.split(" (")[0] for problem in out
+    ]
+    assert all(problem.startswith(f"invalid-results: {log}: ") for problem in out)
+
+    # A line that parses but is not a JSON object is no report record either.
+    write_report_log(log, passing_phases(REQUIRED_ID))
+    log.write_text("42\n" + log.read_text())
+    assert check_manifest.main(argv) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"invalid-results: {log}: line 1 is not a JSON object"
+    ]
+
+
+def test_emit_baseline_refuses_truncated_report_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = tmp_path / "results"
+    results.mkdir()
+    log, line = truncated_report_log(results / "a-py.jsonl")
+    assert check_manifest.main(["--emit-baseline", "oeio", "--results", str(results)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert f"invalid-results: {log}: line {line} is not valid JSON" in captured.err

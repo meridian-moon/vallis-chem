@@ -39,7 +39,8 @@ Problem lines (exit status 1):
     A disposition row naming a test the baseline lacks.
 ``invalid-results: <file>: <reason>``
     A result file from an incomplete or aborted run: unparsable XML, a
-    GoogleTest error outside any test case, a pytest collection error, a
+    GoogleTest error outside any test case, a JSON Lines line that is not a
+    JSON object (such as a partial final line), a pytest collection error, a
     missing or abnormal ``SessionFinish``, or a test without its call or
     teardown report.
 
@@ -156,8 +157,9 @@ def read_report_log(path: Path) -> tuple[dict[str, str], list[str]]:
     ``failed``; otherwise a failed setup or teardown gives ``error``;
     otherwise any skipped phase gives ``skipped``; otherwise ``passed``.
 
-    The file is invalid when it shows a run that did not finish normally: a
-    failed ``CollectReport`` (the tests it hides have no ``TestReport``), no
+    The file is invalid when a line is not a JSON object (an interrupted
+    write leaves a partial final line), or when it shows a run that did not
+    finish normally: a failed ``CollectReport`` (the tests it hides have no ``TestReport``), no
     ``SessionFinish`` line, a ``SessionFinish`` exit status other than 0 (all
     passed) or 1 (tests failed), or a test whose setup passed but that has no
     call report, or that has no teardown report.
@@ -170,10 +172,18 @@ def read_report_log(path: Path) -> tuple[dict[str, str], list[str]]:
     reasons: list[str] = []
     exitstatus = None
     with path.open(encoding="utf-8") as stream:
-        for line in stream:
+        for number, line in enumerate(stream, start=1):
             if not line.strip():
                 continue
-            record = json.loads(line)
+            # An interrupted run can leave a partial final line.
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as error:
+                reasons.append(f"line {number} is not valid JSON ({error})")
+                continue
+            if not isinstance(record, dict):
+                reasons.append(f"line {number} is not a JSON object")
+                continue
             report_type = record.get("$report_type")
             if report_type == "CollectReport" and record.get("outcome") == "failed":
                 reasons.append(f"collection error in {record.get('nodeid')}")
