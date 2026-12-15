@@ -39,8 +39,10 @@ Out of scope:
 ## Global Constraints
 
 - Every task leaves both source repositories (oeio, oehealth) unmodified.
-- C++17, CMake >= 3.16, Python >= 3.11, SWIG >= 4.4.1. Both repositories
-  require the same SWIG version (Decision 2).
+- C++17, CMake >= 3.26 (cmake-openeye v1.3.0 stops configuring below 3.26
+  when stable ABI is on, which is the default), Python >= 3.11,
+  SWIG >= 4.4.1. Both repositories require the same SWIG version (see the
+  shared-library decision below).
 - OpenEye is linked as shared libraries from the `openeye-toolkits` wheel
   (cmake-openeye's `OPENEYE_USE_SHARED`) in both repositories. vallis-bio's
   configure step fails with a clear message if shared OpenEye is not found.
@@ -115,19 +117,56 @@ Out of scope:
   round) and keeping `_oeio_*` (keeps the brand in every written file).
   Recorded in
   `decisions/2026-12-15-mmcif-private-categories-renamed-without-a-compatibility-read.md`.
-- **Generic checks and the residue table stay in chemistry.** `clashes`,
-  `valence`, `atom_integrity`, `StructureContext` (with its `ResidueInfo`
-  table) and the standard-residue name list go to vallis-chem: they read
-  only OEChem residue data, and ligand detection needs the list. Only checks
-  that use protein reference data go to vallis-bio.
+- **Generic checks and the residue table stay in chemistry.** The framework,
+  `clashes`, `valence`, `atom_integrity`, the two ligand checks,
+  `StructureContext` (with its `ResidueInfo` table) and the standard-residue
+  name list go to vallis-chem: they apply to any molecule or read only
+  OEChem residue data, and ligand detection needs the list. Checks that
+  assume a polypeptide (backbone geometry, peptide links, residue
+  completeness, protein reference tables) go to vallis-bio, even where they
+  also use chemistry's generic helpers.
+
+## Build order
+
+The plan runs in five stages. Stage 2 exists to test the cross-repository
+assumptions (see Assumptions) before most of the work depends on them.
+
+0. **Baseline** (Part 0).
+1. **vallis-chem core**: scaffold, verbatim import, rename, the shared
+   library, both extensions, the SDK and its path helpers; every migrated
+   C++ and Python test assigned to vallis-chem passes, except the CLI tests.
+2. **Cross-repository slice**: vallis-bio scaffold, verbatim import and
+   rename of all its files, but with only the framework link and
+   `chain_breaks` enabled in its CMake, plus the three cross-repository
+   tests (see Testing and acceptance). Checkpoint: if any of the three
+   fails and the cause is the linking design, not a local bug, stop and
+   return to design before Stage 3.
+3. **vallis-chem remainder**: CLI factory and `molhealth`, documentation,
+   decision records, tooling.
+4. **vallis-bio remainder**: the other eight checks, both suites,
+   `structurehealth`, documentation, decision records, tooling.
 
 ## Part 0: Baseline
 
 Before copying anything, build oeio and oehealth as they are, in throwaway
-build directories outside their source trees, and record per repository:
-the ctest test count and pass count, and the pytest collected, passed,
-skipped and failed counts. Any test already failing is listed by name. These
-counts are the acceptance reference in Parts 1 and 2.
+build directories outside their source trees, and record for each
+repository a per-test manifest: every GoogleTest test name (from
+`ctest --output-junit` or the test binaries' `--gtest_output=xml`) and every
+pytest node ID (parameterized cases included, from `--junitxml`), each with
+its outcome (passed, failed, skipped, error).
+
+From these, the plan writes a disposition manifest that assigns every
+baseline test to exactly one of: `chem`, `bio`, `both` (copied to each
+repository, such as shared fixtures' self-tests), or `removed` (with a
+reason, such as a test of the cookiecutter sample or of a file that no
+longer exists). Tests that mix chemistry and protein cases in one function
+or parameter list (such as oehealth's CLI tests) are split, and the
+manifest records which new test IDs replace each old one.
+
+A test that fails or errors in the baseline keeps that status as its
+expected outcome in both Part 1 and Part 2 and is listed in the destination
+repository's `BACKLOG.md`; it is not fixed in this round. The manifests are
+the acceptance reference in Parts 1 and 2.
 
 ## Part 1: vallis-chem
 
@@ -325,8 +364,8 @@ directories, caches, `.egg-info`, and `.idea/`.
 
 ## Part 2: vallis-bio
 
-Part 2 starts when Part 1 is complete: vallis-bio's build needs vallis-chem's
-SDK.
+Part 2 starts after Stage 1 (see Build order): vallis-bio's build needs
+vallis-chem's shared library and SDK.
 
 ### Source layout
 
@@ -371,9 +410,14 @@ vallis-bio/
 - `libvallis_bio` is shared and links `VallisChem::vallis_chem` and OpenEye
   (shared).
 - `StructureHealth.i` declares
-  `%module(package="vallis.bio") _StructureHealth`, adds
-  `vallis.chem.get_swig_dir()` to SWIG's include path, and uses
-  `%import "MolHealth.i"`.
+  `%module(package="vallis.bio") _StructureHealth` and uses
+  `%import "MolHealth.i"`. The SWIG flags include both
+  `-I<vallis.chem.get_swig_dir()>` and `-I<vallis.chem.get_include()>`,
+  because the imported `MolHealth.i` `%include`s chemistry headers and
+  cmake-openeye passes only the caller's `SWIG_FLAGS` to SWIG (target include
+  directories reach the C++ compiler, not SWIG). The C++ compile gets
+  chemistry's headers from the imported target's interface include
+  directory.
 - The extension and `libvallis_bio` are written to `python/vallis/bio/`.
   Their `INSTALL_RPATH` is
   `@loader_path;@loader_path/../chem;@loader_path/../../openeye/libs/<platform>`
@@ -431,11 +475,16 @@ Both READMEs document these steps.
 
 ## Testing and acceptance
 
+Expected outcomes come from the Part 0 manifests. A migrated test passes
+unless it failed or errored in the baseline, in which case it keeps that
+outcome (in either part). Across both repositories, the tests marked
+`chem`, `bio` and `both`, and the replacements of split tests, account for
+every baseline test that is not marked `removed`.
+
 Part 1 is done when, in vallis-chem:
 
-- every migrated C++ and Python test from oeio, and every oehealth test whose
-  subject moved to vallis-chem, passes; the counts match the Part 0 baseline
-  for those tests, except tests that were already failing there;
+- every test the disposition manifest assigns to `chem` or `both` exists
+  under its new ID and has its expected outcome;
 - the mmCIF tests pass with `_vallis_*` names;
 - the oehealth CLI tests pass against `molhealth`, apart from the
   protein-suite cases, which move to vallis-bio;
@@ -447,31 +496,35 @@ Part 1 is done when, in vallis-chem:
 Part 2 is done when, in vallis-bio, built from a clean build directory
 against the editable vallis-chem:
 
-- every oehealth test whose subject moved to vallis-bio passes, with counts
-  matching the baseline for those tests;
+- every test the disposition manifest assigns to `bio` or `both` exists
+  under its new ID and has its expected outcome;
 - the protein-suite CLI tests pass against `structurehealth`, including the
   default run on a protein-ligand complex;
-- four cross-repository tests pass:
+- three cross-repository tests pass (written in Stage 2, run again here):
   - a `StructureHealth` check's result is an instance of
     `vallis.chem.MolHealth.AssessmentResult`;
-  - a suite built in vallis-bio can hold a vallis-chem `ClashAssessment` and
-    runs it;
-  - a format handler registered through `vallis.chem.MolIO` is visible to
-    code running from vallis-bio's extension (one registry);
-  - only one `libvallis_chem` image is loaded in the process after importing
-    both packages;
+  - a `vallis.chem.MolHealth.AssessmentSuite` constructed in Python from a
+    `StructureHealth` check and a `MolHealth.ClashAssessment` runs both and
+    returns both children's results;
+  - after importing `vallis.chem.MolIO`, `vallis.chem.MolHealth` and
+    `vallis.bio.StructureHealth`, the process has exactly one loaded image
+    named `libvallis_chem`, and its path is the file in
+    `vallis.chem.get_library_dir()` (read from the dynamic loader's image
+    list: `_dyld_image_count`/`_dyld_get_image_name` through ctypes on
+    macOS, `/proc/self/maps` on Linux). One image means one MolIO format
+    registry and one copy of every other static, so no test-only registry
+    probe is added to vallis-bio;
 - the same tooling checks pass.
 
 ## Assumptions
 
 - Assumption: SWIG `%import` across two separately built extensions shares
   type information correctly alongside the custom cross-runtime OEMolBase
-  typemaps, validate via the `AssessmentResult` identity test, built as the
-  first step of Part 2 before the bulk of the bio code moves.
+  typemaps, validate via the `AssessmentResult` identity and mixed-suite
+  tests in Stage 2, before the bulk of the bio code is enabled.
 - Assumption: with `libvallis_chem`'s install name set to
-  `@rpath/libvallis_chem.dylib` and vallis-bio's two RPATH entries, the
-  dynamic loader resolves one image, validate via the one-image and
-  one-registry tests.
+  `@rpath/libvallis_chem.dylib` and vallis-bio's RPATH entries, the dynamic
+  loader resolves one image, validate via the one-image test in Stage 2.
 - Assumption: the five chemistry checks and the framework compile without any
   header that moves to vallis-bio, validate via the Part 1 build.
 - Assumption: oehealth's untracked `examples/oehealth_demo.py` runs against
