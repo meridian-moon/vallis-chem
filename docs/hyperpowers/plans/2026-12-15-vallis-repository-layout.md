@@ -299,7 +299,7 @@ git commit -m "refactor: rename the oehealth framework and chemistry checks to V
 
 **Risk tier:** standard — replaces two copies of the import-time runtime layer with one shared by every extension.
 
-**Depends on:** Task 3
+**Depends on:** Task 3, Task 4
 
 **Files:**
 - Create: `python/vallis/chem/__init__.py`, `python/vallis/chem/_openeye_runtime.py`
@@ -309,7 +309,7 @@ git commit -m "refactor: rename the oehealth framework and chemistry checks to V
 - Test: `tests/python/test_runtime.py`
 
 **Interfaces:**
-- Consumes: target `vallis_chem` (Task 3).
+- Consumes: target `vallis_chem` (Task 3); the `MolHealth` module list entry (Task 4).
 - Produces: `vallis.chem._openeye_runtime.prepare(package: str, package_dir: pathlib.Path, extension_modules: collections.abc.Sequence[str]) -> None` runs, in order, the oehealth layer's DLL-directory, library-compat, preload, cached-extension and OpenEye-version steps for every named extension module (`"__MolIO"`, ...), reading `<package>._build_info`; it is idempotent per `package`; warnings name the package (`"vallis.chem: ..."`); the alias cache root is `$XDG_CACHE_HOME/vallis` or `~/.cache/vallis`.
 - Produces: `vallis/chem/__init__.py` sets `__version__ = "0.1.0"`, `__version_info__ = (0, 1, 0)` and calls `prepare("vallis.chem", <its dir>, ["__MolIO", "__MolHealth"])`, skipping names whose extension file is absent (Task 6 adds `__MolHealth`).
 - Produces: SWIG modules declared `%module(package="vallis.chem") __<Module>`, built by `openeye_add_swig_module(NAME _<Module> ... LINK_LIBS vallis_chem PYTHON_OUTPUT_DIR ${CMAKE_SOURCE_DIR}/python/vallis/chem ...)` giving `_<Module>.py` and `__<Module>.*.so`; after each call, `set_target_properties(_<Module>_python PROPERTIES INSTALL_RPATH "@loader_path;@loader_path/../../openeye/libs/${OpenEyePython_PLATFORM}")` (`$ORIGIN` form on Linux). Every call passes the same, union `EXPECTED_LIB_VARS` (oeio's and oehealth's lists merged) so the shared `_build_info.py` does not depend on build order. `swig/openeye_typemaps.i` holds the cross-runtime typemaps once; `MolIO.i` and `MolHealth.i` `%include` it.
