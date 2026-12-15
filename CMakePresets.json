@@ -12,7 +12,7 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Release",
                 "OPENEYE_ROOT": {"type": "PATH", "value": "$env{OPENEYE_ROOT}"},
-                "Python3_EXECUTABLE": {"type": "PATH", "value": "/Users/johnss51/.cache/uv/archive-v0/sXUDh_7wSGeG98-a/bin/python"}
+                "Python3_EXECUTABLE": {"type": "PATH", "value": "$env{Python3_EXECUTABLE}"}
             }
         },
         {
@@ -21,7 +21,7 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug",
                 "OPENEYE_ROOT": {"type": "PATH", "value": "$env{OPENEYE_ROOT}"},
-                "Python3_EXECUTABLE": {"type": "PATH", "value": "/Users/johnss51/.cache/uv/archive-v0/sXUDh_7wSGeG98-a/bin/python"}
+                "Python3_EXECUTABLE": {"type": "PATH", "value": "$env{Python3_EXECUTABLE}"}
             }
         }
     ],
