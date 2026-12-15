@@ -33,7 +33,7 @@ if [ -d "$build_dir/tests/cpp" ]; then
         echo "--- $name"
         # gtest_discover_tests runs each binary from its own build directory,
         # so run it from there too.
-        (cd "$(dirname "$binary")" && "$binary" --gtest_output="xml:$results/$name-cpp.xml")
+        (cd "$(dirname "$binary")" && "$binary" --gtest_output="xml:$results/$name-cpp.xml" </dev/null)
         echo "--- $name exit status $?"
     done < <(find "$build_dir/tests/cpp" -type f -perm -u+x -name '*_tests' | sort)
 else

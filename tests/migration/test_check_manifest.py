@@ -203,17 +203,57 @@ def test_undisposed_baseline_test(tmp_path: Path, capsys: pytest.CaptureFixture[
 
 
 def test_duplicate_disposition_row(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # The same destination twice is a duplicate even when both reasons say split.
     argv = make_argv(
         tmp_path,
         [("oeio", "A.One", "passed")],
         [
-            ("oeio", "A.One", "chem", "A.One", "1", ""),
-            ("oeio", "A.One", "chem", "A.One", "1", ""),
+            ("oeio", "A.One", "chem", "A.One", "1", "split: first half"),
+            ("oeio", "A.One", "chem", "A.Two", "1", "split: second half"),
         ],
         through_stage=0,
     )
     assert check_manifest.main(argv) == 1
     assert "duplicate: A.One" in capsys.readouterr().out
+
+
+def test_cross_repo_split_pair(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    old_id = "tests/python/test_t.py::test_mixed"
+    chem_id = "tests/python/MolHealth/test_t.py::test_mixed"
+    bio_id = "tests/python/StructureHealth/test_t.py::test_mixed"
+    # A skipped baseline test: the halves of a split are expected to pass.
+    baseline = [("oehealth", old_id, "skipped")]
+    pair = [
+        ("oehealth", old_id, "chem", chem_id, "1", "split: chem keeps the clash case"),
+        ("oehealth", old_id, "bio", bio_id, "4", "split: bio keeps the bond-length case"),
+    ]
+    results = tmp_path / "results" / "a-py.jsonl"
+
+    # Each row is checked only under its own repository and its own stage.
+    argv = make_argv(tmp_path, baseline, pair, repo="chem", through_stage=1)
+    assert check_manifest.main(argv) == 1
+    assert capsys.readouterr().out.splitlines() == [f"missing: {chem_id}"]
+    write_report_log(results, passing_phases(chem_id))
+    assert check_manifest.main(argv) == 0
+    assert capsys.readouterr().out == ""
+    argv = make_argv(tmp_path, baseline, pair, repo="bio", through_stage=3)
+    assert check_manifest.main(argv) == 0
+    argv = make_argv(tmp_path, baseline, pair, repo="bio", through_stage=4)
+    assert check_manifest.main(argv) == 1
+    assert capsys.readouterr().out.splitlines() == [f"missing: {bio_id}"]
+    write_report_log(results, passing_phases(bio_id))
+    assert check_manifest.main(argv) == 0
+
+    # Any other repeated row is a duplicate.
+    not_a_pair = [
+        [pair[0], ("oehealth", old_id, "both", bio_id, "4", "split: bio keeps it")],
+        [pair[0], ("oehealth", old_id, "bio", bio_id, "4", "bio keeps the bond-length case")],
+        [pair[0], pair[1], pair[1]],
+    ]
+    for rows in not_a_pair:
+        argv = make_argv(tmp_path, baseline, rows, through_stage=0)
+        assert check_manifest.main(argv) == 1
+        assert f"duplicate: {old_id}" in capsys.readouterr().out
 
 
 def test_later_stage_rows_are_ignored(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -258,7 +298,7 @@ def test_removed_row_needs_reason(tmp_path: Path, capsys: pytest.CaptureFixture[
         tmp_path, baseline, [("oeio", "Sample.Weight", "removed", "", "1", "")], through_stage=0
     )
     assert check_manifest.main(argv) == 1
-    assert "Sample.Weight" in capsys.readouterr().out
+    assert "invalid: Sample.Weight" in capsys.readouterr().out
 
     argv = make_argv(
         tmp_path,

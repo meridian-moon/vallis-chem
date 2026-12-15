@@ -3,8 +3,14 @@
 The baseline TSVs record every test the source repositories ran and its
 outcome. The disposition TSV assigns each baseline test to a destination
 repository and names the tests that replace it. This script checks that the
-disposition covers the baseline exactly once and that every replacement due
-by a given stage appears in a set of result files with its expected outcome.
+disposition covers the baseline exactly once (or exactly twice, as a split
+pair) and that every replacement due by a given stage appears in a set of
+result files with its expected outcome.
+
+A test whose chemistry assertions move to vallis-chem and whose protein
+assertions move to vallis-bio is a split pair: two rows for the same old test,
+one ``chem`` and one ``bio``, each with a reason starting ``split:``. Each row
+is checked only under its own ``--repo`` and its own stage.
 
 Result files are GoogleTest XML reports (``*.xml``) and pytest-reportlog
 JSON Lines files (``*.jsonl``). Standard library only, so it runs under any
@@ -34,6 +40,7 @@ OUTCOMES = ("passed", "failed", "skipped", "error")
 DESTINATIONS = ("chem", "bio", "both", "removed")
 REPOS = ("chem", "bio")
 STAGES = range(1, 5)
+SPLIT_PREFIX = "split:"
 
 # When one test ID appears in several result files, the worst outcome wins,
 # so a failure in any run cannot be hidden by a pass in another.
@@ -259,7 +266,7 @@ def read_disposition(path: Path) -> tuple[list[Disposition], list[str]]:
     return rows, problems
 
 
-def expected_outcome(baseline_outcome: str, new_test_count: int) -> str:
+def expected_outcome(baseline_outcome: str, split: bool) -> str:
     """Return the outcome a replacement test is expected to have.
 
     A one-to-one move keeps the baseline outcome. The replacements of a split
@@ -267,12 +274,27 @@ def expected_outcome(baseline_outcome: str, new_test_count: int) -> str:
     carries to every replacement.
 
     :param baseline_outcome: The old test's baseline outcome.
-    :param new_test_count: How many tests replace it.
+    :param split: Whether the old test is split (several new tests, or a
+        split pair across repositories).
     :returns: The expected outcome.
     """
-    if new_test_count == 1 or baseline_outcome in ("failed", "error"):
+    if not split or baseline_outcome in ("failed", "error"):
         return baseline_outcome
     return "passed"
+
+
+def is_split_pair(rows: Sequence[Disposition]) -> bool:
+    """Return whether the rows for one old test form a cross-repository split pair.
+
+    :param rows: Every disposition row naming the same old test.
+    :returns: True for exactly one ``chem`` and one ``bio`` row whose reasons
+        both start with ``split:``.
+    """
+    return (
+        len(rows) == 2
+        and sorted(row.destination for row in rows) == ["bio", "chem"]
+        and all(row.reason.startswith(SPLIT_PREFIX) for row in rows)
+    )
 
 
 def check(
@@ -292,19 +314,26 @@ def check(
     :returns: One problem line per problem, empty when everything matches.
     """
     problems: list[str] = []
+    groups: dict[tuple[str, str], list[Disposition]] = {}
+    for row in rows:
+        groups.setdefault((row.source, row.old_test_id), []).append(row)
+
     seen: set[tuple[str, str]] = set()
     for row in rows:
         key = (row.source, row.old_test_id)
-        if key in seen:
+        pair = is_split_pair(groups[key])
+        if key in seen and not pair:
             problems.append(f"duplicate: {row.old_test_id}")
             continue
+        first = key not in seen
         seen.add(key)
         if key not in baseline:
-            problems.append(f"unknown: {row.source} {row.old_test_id} is not in the baseline")
+            if first:
+                problems.append(f"unknown: {row.source} {row.old_test_id} is not in the baseline")
             continue
         if not row.valid or row.destination not in (repo, "both") or row.stage > through_stage:
             continue
-        expected = expected_outcome(baseline[key], len(row.new_test_ids))
+        expected = expected_outcome(baseline[key], pair or len(row.new_test_ids) > 1)
         for new_id in row.new_test_ids:
             actual = results.get(new_id)
             if actual is None:
