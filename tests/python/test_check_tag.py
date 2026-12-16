@@ -13,7 +13,7 @@ SCRIPT = ROOT / "scripts" / "check_tag.sh"
 WIN = "vallis_chem-0.1.0-cp311-abi3-win_amd64.whl"
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_14_0_arm64.whl"
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="check_tag.sh runs only in the Linux publish job")
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="only in the Linux publish job")
 
 
 def run(*args: str) -> subprocess.CompletedProcess[str]:
