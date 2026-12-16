@@ -198,8 +198,8 @@ set_target_properties(vallis_chem PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     INSTALL_NAME_DIR "@rpath"
     INSTALL_RPATH "${_VALLIS_CHEM_RPATH}"
-    # Installing then rewrites nothing, which on macOS would invalidate the
-    # arm64 code signature.
+    # Installing then rewrites nothing; a rewrite would invalidate the arm64
+    # code signature on macOS.
     BUILD_WITH_INSTALL_RPATH TRUE
     # The wheel ships libvallis_chem's import library for vallis-bio on Windows.
     WINDOWS_EXPORT_ALL_SYMBOLS ON
