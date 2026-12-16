@@ -123,7 +123,7 @@ class TestJson:
     def test_to_dict(self, crambin):
         data = MolHealth.ClashAssessment().Run(crambin).to_dict()
         assert data["schema_version"] == MolHealth.JSON_SCHEMA_VERSION
-        assert data["oehealth_version"] == MolHealth.__version__
+        assert data["health_version"] == MolHealth.__version__
         assert data["assessment"] == "clashes"
         assert list(data["metrics"]) == [
             "n_clashes",

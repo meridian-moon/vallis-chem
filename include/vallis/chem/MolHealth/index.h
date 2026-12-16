@@ -72,7 +72,7 @@ private:
 struct AnnotationOptions {
     bool by_residue = false;   ///< Give every atom its residue's worst severity too.
     bool write_bfactor = true; ///< Write the severity code to the B-factor.
-    bool write_data = true;    ///< Write the oehealth_severity and oehealth_codes tags.
+    bool write_data = true;    ///< Write the health_severity and health_codes tags.
 };
 
 /// \brief Write per-atom severity from a result onto the molecule it came from.

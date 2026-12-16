@@ -32,8 +32,13 @@ Changes from the sources:
 - The package provides `vallis.chem.get_include()`, `get_swig_dir()`,
   `get_cmake_dir()` and `get_library_dir()`, and every build stages an SDK for
   downstream libraries.
-- The JSON report keeps schema version 2 and the key `oehealth_version`; the
-  annotation tags keep the names `oehealth_severity` and `oehealth_codes`.
+- The JSON report keeps schema version 2, but its version key
+  `oehealth_version` is now `health_version`, and the annotation tags
+  `oehealth_severity` and `oehealth_codes` are now `health_severity` and
+  `health_codes`. Tools that read reports or annotated files written by
+  oehealth must look for the new names.
+- The Allen table's PDF check reads `VALLIS_MOLHEALTH_ALLEN_PDF` instead of
+  `OEHEALTH_ALLEN_PDF`.
 - Decision records of oehealth whose subject is the framework, the generic
   checks or the ligand checks are in `docs/hyperpowers/decisions/`.
 - Versions are managed with vrzn (`vrzn.toml`).

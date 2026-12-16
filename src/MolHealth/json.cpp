@@ -143,7 +143,7 @@ Json result_object(const AssessmentResult& result, bool is_root) {
     Json object = Json::object();
     if (is_root) {
         object["schema_version"] = JSON_SCHEMA_VERSION;
-        object["oehealth_version"] = std::to_string(VALLIS_CHEM_VERSION_MAJOR) + "." +
+        object["health_version"] = std::to_string(VALLIS_CHEM_VERSION_MAJOR) + "." +
                                      std::to_string(VALLIS_CHEM_VERSION_MINOR) + "." +
                                      std::to_string(VALLIS_CHEM_VERSION_PATCH);
     }

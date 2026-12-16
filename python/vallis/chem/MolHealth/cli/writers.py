@@ -187,7 +187,7 @@ class JsonWriter:
         self._stream = stream
         self._count = 0
         envelope = {
-            "oehealth_version": MolHealth.__version__,
+            "health_version": MolHealth.__version__,
             "schema_version": MolHealth.JSON_SCHEMA_VERSION,
         }
         # The envelope minus its closing brace, so "molecules" can follow.

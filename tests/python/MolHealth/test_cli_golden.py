@@ -47,22 +47,41 @@ def golden_exit_code(name):
     return rows[name]
 
 
+# Keys oehealth wrote that vallis-chem renamed; the baseline keeps the old
+# names because it records oehealth's own output and must not change.
+RENAMED_KEYS = {
+    "oehealth_version": "health_version",
+    "oehealth_severity": "health_severity",
+    "oehealth_codes": "health_codes",
+}
+
+
+def renamed_keys(node):
+    """Return ``node`` with every key in :data:`RENAMED_KEYS` renamed, at any depth."""
+    if isinstance(node, dict):
+        return {RENAMED_KEYS.get(key, key): renamed_keys(value) for key, value in node.items()}
+    if isinstance(node, list):
+        return [renamed_keys(item) for item in node]
+    return node
+
+
 def normalized_golden(name):
     """Return a golden report as molhealth would write it.
 
-    oehealth named the root suite ``oehealth`` and wrote its own version; the
-    root becomes ``molhealth`` and every ``oehealth_version`` value becomes
-    vallis-chem's version (the key name is unchanged). Nothing else changes.
+    oehealth named the root suite ``oehealth``, wrote its own version and used
+    ``oehealth_``-prefixed keys; the keys are renamed as vallis-chem names
+    them, the root becomes ``molhealth`` and every ``health_version`` value
+    becomes vallis-chem's version. Nothing else changes.
     """
-    document = json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8"))
-    document["oehealth_version"] = vallis.chem.__version__
+    document = renamed_keys(json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8")))
+    document["health_version"] = vallis.chem.__version__
     for record in document["molecules"]:
         root = record["result"]
         assert root["assessment"] == "oehealth"
         root["assessment"] = "molhealth"
         if "description" in root:
             root["description"] = "Assessments chosen on the molhealth command line."
-        root["oehealth_version"] = vallis.chem.__version__
+        root["health_version"] = vallis.chem.__version__
     return document
 
 

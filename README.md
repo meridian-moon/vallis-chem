@@ -332,7 +332,7 @@ worst_residues = index.ResidueSeverities()
 `annotate_molecule` writes each atom's worst severity onto the molecule the
 result came from: 0 for an atom that is the subject of no finding, else 1, 2 or
 3 for INFO, WARNING or ERROR. The code goes to the B-factor and to the generic
-data tags `oehealth_severity` (an integer) and `oehealth_codes` (the finding
+data tags `health_severity` (an integer) and `health_codes` (the finding
 codes, comma-separated). `AnnotationOptions` turns either off, or with
 `by_residue` gives every atom its residue's worst severity. Every atom the
 result names is checked against the molecule first, and a mismatch raises
@@ -392,7 +392,7 @@ and `--altloc` keeps every alternate location of a PDB file.
 - `table` (the default): one row per molecule and assessment with its status,
   finding counts (INFO/WARNING/ERROR) and metrics; `--findings` adds one row
   per finding. Colour is used only on a terminal.
-- `json`: one document, `{"oehealth_version", "schema_version", "molecules"}`.
+- `json`: one document, `{"health_version", "schema_version", "molecules"}`.
   Each molecule is `{"source", "index", "title", "result"}`, where `source` is
   the path as given, `index` the molecule's 0-based position in its file, and
   `result` the `to_json` object of the root suite.

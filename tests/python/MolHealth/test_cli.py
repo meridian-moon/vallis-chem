@@ -183,7 +183,7 @@ class TestJson:
         result = run("check", CRAMBIN, "--format", "json")
         assert result.exit_code == 0, result.output
         document = json.loads(result.stdout)
-        assert document["oehealth_version"] == vallis.chem.__version__
+        assert document["health_version"] == vallis.chem.__version__
         assert document["schema_version"] == MolHealth.JSON_SCHEMA_VERSION
         [record] = document["molecules"]
         assert (record["source"], record["index"], record["title"]) == (CRAMBIN, 0, "CRAMBIN")

@@ -73,15 +73,15 @@ std::vector<unsigned int> atom_indices(const std::vector<AtomSeverity>& severiti
 }
 
 int severity_tag_of(const OEChem::OEAtomBase* atom) {
-    return atom->GetIntData(OESystem::OEGetTag("oehealth_severity"));
+    return atom->GetIntData(OESystem::OEGetTag("health_severity"));
 }
 
 bool has_codes(const OEChem::OEAtomBase* atom) {
-    return atom->HasData(OESystem::OEGetTag("oehealth_codes"));
+    return atom->HasData(OESystem::OEGetTag("health_codes"));
 }
 
 std::string codes_tag_of(const OEChem::OEAtomBase* atom) {
-    return atom->GetStringData(OESystem::OEGetTag("oehealth_codes"));
+    return atom->GetStringData(OESystem::OEGetTag("health_codes"));
 }
 
 float bfactor_of(const OEChem::OEAtomBase* atom) {
@@ -399,7 +399,7 @@ TEST(AnnotateMolecule, SwitchesLimitWhatIsWritten) {
     annotate_molecule(fresh, result, bfactor_only);
     const OEChem::OEAtomBase* fresh_n = find_atom(fresh, 45, "N");
     EXPECT_EQ(bfactor_of(fresh_n), 2.0F);
-    EXPECT_FALSE(fresh_n->HasData(OESystem::OEGetTag("oehealth_severity")));
+    EXPECT_FALSE(fresh_n->HasData(OESystem::OEGetTag("health_severity")));
     EXPECT_FALSE(has_codes(fresh_n));
 }
 
@@ -433,8 +433,8 @@ TEST(AnnotateMolecule, ReplacesTagsHoldingTheWrongType) {
     const AssessmentResult result = crambin_result(mol);
     OEChem::OEAtomBase* ala45_n = find_atom(mol, 45, "N");
     // OEChem refuses a write whose type differs from the tag's existing type.
-    ala45_n->SetStringData(OESystem::OEGetTag("oehealth_severity"), "stale");
-    ala45_n->SetIntData(OESystem::OEGetTag("oehealth_codes"), 7);
+    ala45_n->SetStringData(OESystem::OEGetTag("health_severity"), "stale");
+    ala45_n->SetIntData(OESystem::OEGetTag("health_codes"), 7);
     annotate_molecule(mol, result);
     EXPECT_EQ(severity_tag_of(ala45_n), 2);
     EXPECT_EQ(codes_tag_of(ala45_n), "bond_angle_outlier,buried_highly_unsatisfied");
@@ -489,7 +489,7 @@ TEST(AnnotateMolecule, MismatchThrowsAndLeavesTheMoleculeUnchanged) {
         std::size_t i = 0;
         for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
             EXPECT_EQ(bfactor_of(atom), bfactors[i]);
-            EXPECT_FALSE(atom->HasData(OESystem::OEGetTag("oehealth_severity")));
+            EXPECT_FALSE(atom->HasData(OESystem::OEGetTag("health_severity")));
         }
     }
 }

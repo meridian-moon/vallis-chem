@@ -201,8 +201,8 @@ void annotate_molecule(OEChem::OEMolBase& mol, const AssessmentResult& result,
         }
     }
 
-    const unsigned int severity_tag = OESystem::OEGetTag("oehealth_severity");
-    const unsigned int codes_tag = OESystem::OEGetTag("oehealth_codes");
+    const unsigned int severity_tag = OESystem::OEGetTag("health_severity");
+    const unsigned int codes_tag = OESystem::OEGetTag("health_codes");
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         int code = 0;
         std::set<std::string> codes;

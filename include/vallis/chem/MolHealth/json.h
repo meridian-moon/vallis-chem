@@ -12,7 +12,7 @@ constexpr int JSON_SCHEMA_VERSION = 2;
 
 /// \brief Serialize a result, and its children, to JSON.
 ///
-/// The root object carries ``schema_version`` and ``oehealth_version``;
+/// The root object carries ``schema_version`` and ``health_version``;
 /// children omit them. Metrics and details are objects that keep their
 /// order, NaN is written as null, and enums are written by name.
 ///

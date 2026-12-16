@@ -334,24 +334,24 @@ def test_checker_anchors_a_garbled_image_row_line() -> None:
 
 
 def find_pdf() -> Path | None:
-    """Return the paper's PDF named by OEHEALTH_ALLEN_PDF, or None when it is unset."""
-    override = os.environ.get("OEHEALTH_ALLEN_PDF")
+    """Return the paper's PDF named by VALLIS_MOLHEALTH_ALLEN_PDF, or None when it is unset."""
+    override = os.environ.get("VALLIS_MOLHEALTH_ALLEN_PDF")
     if not override:
         return None
     path = Path(override)
     # An explicit setting that is wrong is a configuration error, not a reason to skip.
     if not path.is_file():
-        pytest.fail(f"OEHEALTH_ALLEN_PDF names a missing file: {path}")
+        pytest.fail(f"VALLIS_MOLHEALTH_ALLEN_PDF names a missing file: {path}")
     return path
 
 
 def test_unset_pdf_variable_means_no_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("OEHEALTH_ALLEN_PDF", raising=False)
+    monkeypatch.delenv("VALLIS_MOLHEALTH_ALLEN_PDF", raising=False)
     assert find_pdf() is None
 
 
 def test_missing_pdf_is_an_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.setenv("OEHEALTH_ALLEN_PDF", str(tmp_path / "missing.pdf"))
+    monkeypatch.setenv("VALLIS_MOLHEALTH_ALLEN_PDF", str(tmp_path / "missing.pdf"))
     with pytest.raises(pytest.fail.Exception):
         find_pdf()
 
@@ -359,7 +359,9 @@ def test_missing_pdf_is_an_error(monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 def test_committed_table_matches_the_pdf() -> None:
     pdf = find_pdf()
     if pdf is None:
-        pytest.skip("set OEHEALTH_ALLEN_PDF to the paper's PDF to check the table against it")
+        pytest.skip(
+            "set VALLIS_MOLHEALTH_ALLEN_PDF to the paper's PDF to check the table against it"
+        )
     checker = load_checker()
     report = checker.check_rows(load_rows(), checker.text_layer_lines(pdf))
     assert report.failures == []
