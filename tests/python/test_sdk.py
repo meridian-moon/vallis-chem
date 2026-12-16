@@ -1,5 +1,6 @@
 """Tests for the build SDK staged in the package and its path helpers."""
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -17,12 +18,27 @@ def _relative_files(root: Path) -> set[Path]:
     return {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
 
 
+def _installed_from_checkout() -> bool:
+    """Tell whether the imported package is the one in this checkout.
+
+    Restaging writes into ``python/vallis/chem/_sdk``, so the tests that do it
+    compare the wrong directories when ``vallis.chem`` is an installed wheel.
+    """
+    return Path(get_cmake_dir()).resolve().is_relative_to(REPO_ROOT / "python")
+
+
+def _skip_outside_checkout() -> None:
+    if not _installed_from_checkout():
+        pytest.skip("vallis.chem is installed outside this checkout")
+
+
 def _stage_sdk() -> None:
     """Run the SDK staging target in ``build/debug`` without its dependencies.
 
     The ``/fast`` target of the Makefile generator skips rebuilding the
     extensions, which this test process has already loaded.
     """
+    _skip_outside_checkout()
     cache = BUILD_DIR / "CMakeCache.txt"
     if not cache.is_file():
         pytest.skip(f"no build at {BUILD_DIR}")
@@ -56,6 +72,7 @@ def test_paths_exist():
 
 
 def test_sdk_headers_mirror_include():
+    _skip_outside_checkout()
     assert _relative_files(Path(get_include())) == _relative_files(REPO_INCLUDE)
 
 
@@ -65,8 +82,16 @@ def test_missing_sdk_raises(tmp_path, monkeypatch):
         get_cmake_dir()
 
 
+def test_restaging_skips_outside_checkout(monkeypatch, tmp_path):
+    monkeypatch.setattr(vallis.chem, "_SDK_ROOT", tmp_path)
+    (tmp_path / "cmake").mkdir()
+    assert not _installed_from_checkout()
+
+
 @pytest.mark.slow
 def test_config_is_consumable(tmp_path):
+    if shutil.which("cmake") is None:
+        pytest.skip("cmake not on PATH")
     cmake_dir = Path(get_cmake_dir()).as_posix()
     (tmp_path / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.26)\n"
