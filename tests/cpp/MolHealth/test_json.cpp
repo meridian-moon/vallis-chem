@@ -74,12 +74,12 @@ std::vector<std::string> keys(const Json& object) {
 TEST(ToJson, RootLayoutAndOrder) {
     const Json root = Json::parse(to_json(sample_result()));
     EXPECT_EQ(keys(root),
-              (std::vector<std::string>{"schema_version", "health_version", "assessment",
-                                        "status", "message", "metrics", "findings", "children"}));
+              (std::vector<std::string>{"schema_version", "health_version", "assessment", "status",
+                                        "message", "metrics", "findings", "children"}));
     EXPECT_EQ(root["schema_version"], 2);
     EXPECT_EQ(root["health_version"], std::to_string(VALLIS_CHEM_VERSION_MAJOR) + "." +
-                                            std::to_string(VALLIS_CHEM_VERSION_MINOR) + "." +
-                                            std::to_string(VALLIS_CHEM_VERSION_PATCH));
+                                          std::to_string(VALLIS_CHEM_VERSION_MINOR) + "." +
+                                          std::to_string(VALLIS_CHEM_VERSION_PATCH));
     EXPECT_EQ(root["status"], "WARN");
     EXPECT_EQ(keys(root["metrics"]),
               (std::vector<std::string>{"n_assessed", "n_outliers", "rmsz"}));

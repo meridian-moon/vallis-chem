@@ -144,8 +144,8 @@ Json result_object(const AssessmentResult& result, bool is_root) {
     if (is_root) {
         object["schema_version"] = JSON_SCHEMA_VERSION;
         object["health_version"] = std::to_string(VALLIS_CHEM_VERSION_MAJOR) + "." +
-                                     std::to_string(VALLIS_CHEM_VERSION_MINOR) + "." +
-                                     std::to_string(VALLIS_CHEM_VERSION_PATCH);
+                                   std::to_string(VALLIS_CHEM_VERSION_MINOR) + "." +
+                                   std::to_string(VALLIS_CHEM_VERSION_PATCH);
     }
     object["assessment"] = result.assessment;
     object["status"] = status_name(result.status);
