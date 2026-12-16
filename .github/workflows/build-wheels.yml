@@ -322,6 +322,11 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
     steps:
+      # Git for Windows checks text files out with CRLF; tests compare committed
+      # files byte for byte and require the repository's LF endings.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
       - uses: actions/checkout@v6
 
       - name: Setup Python
