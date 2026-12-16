@@ -1,5 +1,5 @@
-oeio includes compiled code from the following third-party projects.
-oeio's own source code is licensed under the MIT License (see LICENSE).
+vallis-chem includes compiled code from the following third-party projects.
+vallis-chem's own source code is licensed under the MIT License (see LICENSE).
 
 gemmi v0.7.5 (CIF tokenizer headers: gemmi/cif.hpp and the headers it includes)
   License: Mozilla Public License 2.0 (LICENSES/gemmi-MPL-2.0.txt)
@@ -9,3 +9,29 @@ gemmi v0.7.5 (CIF tokenizer headers: gemmi/cif.hpp and the headers it includes)
 PEGTL (bundled by gemmi under include/gemmi/third_party/tao)
   License: MIT (LICENSES/PEGTL-MIT.txt)
   Source:  https://github.com/taocpp/PEGTL, as bundled in gemmi v0.7.5
+
+nlohmann/json v3.11.3 (header-only; compiled into MolHealth's JSON writer)
+  License: MIT (reproduced below from LICENSE.MIT in the v3.11.3 source)
+  Source:  https://github.com/nlohmann/json (tag v3.11.3)
+
+MIT License 
+
+Copyright (c) 2013-2022 Niels Lohmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -1,8 +1,8 @@
 """Contracts of the static-build molecule hand-off functions.
 
 The hand-off functions are compiled into every build, so these tests run on
-shared and static builds alike; ``scripts/test_static.sh`` runs the static
-lane.
+the shared build too. vallis-chem links OpenEye only as shared libraries, so
+oeio's static-build lane (``scripts/test_static.sh``) was removed.
 """
 
 import pytest

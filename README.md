@@ -86,8 +86,13 @@ proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 
 Install the Python package for development. The editable install puts
 `python/` on the path, where the build placed the extensions, so build first.
-`editable_mode=compat` is required because scikit-build-core's default editable
-mode uses import hooks that do not work with compiled SWIG extensions.
+`editable_mode=compat` is required because `python/pyproject.toml` builds with
+setuptools, whose default editable mode installs an import-hook finder instead
+of a path entry. Python imports through that finder, but mypy and other static
+tools cannot follow it and do not find the PEP 420 `vallis` namespace package
+at all, which breaks type checking here and in vallis-bio. Compat mode writes a
+plain `.pth` entry for `python/`, which every tool reads, and the `python/`
+directories of both checkouts then form the one `vallis` namespace.
 
 ```bash
 uv pip install --config-settings editable_mode=compat -e python/
@@ -447,6 +452,37 @@ swig/                            MolIO.i, MolHealth.i, openeye_typemaps.i
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites
 ```
+
+## Adding a module
+
+A module (`MolIO`, `MolHealth`) is a C++ namespace `Vallis::<Module>` built into
+`libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
+in each of these places, all of which a new module must be added to:
+
+- `CMakeLists.txt`: the `VALLIS_CHEM_MODULES` list, a
+  `VALLIS_CHEM_<Module>_SOURCES` list beside the others, the `.i` file in the
+  `vallis_chem_sdk` target's copy list and the `_<Module>_python` target in its
+  `add_dependencies` line.
+- `swig/<Module>.i`, declaring `%module(package="vallis.chem") _<Module>`, and
+  in `swig/CMakeLists.txt` an `openeye_add_swig_module(NAME _<Module> ...)` call
+  with `-interface _<Module>_ext` and the matching
+  `set_target_properties(_<Module>_python PROPERTIES OUTPUT_NAME _<Module>_ext
+  ...)`.
+- `include/vallis/chem/<Module>/` and `src/<Module>/` for the headers and
+  sources.
+- `python/vallis/chem/<Module>/__init__.py`, the subpackage that re-exports the
+  proxy `_<Module>`, and the extension name `_<Module>_ext` in the `_prepare`
+  list of `python/vallis/chem/__init__.py`.
+- `python/pyproject.toml`: the subpackage (and any of its subpackages) in
+  `[tool.setuptools] packages`.
+- `pyproject.toml`: `_<Module>_python` in `[tool.scikit-build] build.targets`,
+  the generated `python/vallis/chem/_<Module>.py` in ruff's `extend-exclude`
+  and mypy's `exclude`, and `vallis.chem._<Module>` in the mypy override that
+  skips generated modules.
+- `.gitignore`: the generated `python/vallis/chem/_<Module>.py`.
+- Tests: `add_subdirectory(<Module>)` in `tests/cpp/CMakeLists.txt` with a
+  `tests/cpp/<Module>/CMakeLists.txt`, and `tests/python/<Module>/`.
+- Optionally, `scripts/lint_cpp.sh`'s `lint_dirs`, to lint its C++.
 
 ## License
 
