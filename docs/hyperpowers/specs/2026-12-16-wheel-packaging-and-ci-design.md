@@ -4,7 +4,7 @@
 
 Both repositories build, test and publish abi3 wheels from GitHub Actions on Linux (x86_64, aarch64), macOS (arm64) and Windows (x86_64). vallis-chem publishes first; vallis-bio builds against the published vallis-chem wheel and pins it exactly.
 
-The GitHub repositories are `meridian-moon/vallis-chem` and `meridian-moon/vallis-bio`. Both are empty. The repository owner has configured the GCS secrets and variables the template workflow reads, and a PyPI trusted publisher for `build-wheels.yml` in the `pypi` environment of each repository.
+The GitHub repositories are `meridian-moon/vallis-chem` and `meridian-moon/vallis-bio`. Both are empty. The repository owner reports that the GCS secrets and variables the template workflow reads, and a PyPI trusted publisher for `build-wheels.yml` in each repository, are configured; the Assumptions section says how each is confirmed.
 
 This work closes the packaging items deferred to "the CI round" in both `BACKLOG.md` files: the `[tool.oe-build]` package names, the SDK missing from `build.targets`, the `cmake.version` floor, the absolute RPATH in `libvallis_chem`, the vallis-bio install layout, the exact vallis-chem pin, the template names left in `build-wheels.yml`, the placeholder author email, and the Linux RUNPATH re-checks.
 
@@ -26,12 +26,13 @@ Out of scope:
 ## Global constraints
 
 - Python wheels are `cp311-abi3`, built once per platform, as configured today (`wheel.py-api = "cp311"`).
-- OpenEye Toolkits 2026.1, linked shared from the `openeye-toolkits` wheel. CMake 3.26 or newer. SWIG 4.4.1 or newer.
+- Wheels are built against OpenEye Toolkits 2026.1, linked shared from the `openeye-toolkits` wheel; the runtime requirement stays `openeye-toolkits>=2026.1`. CMake 3.26 or newer. SWIG 4.4.1 or newer.
+- One vallis-chem version is the selected release, initially 0.1.0. vallis-bio's pin, its CI install of vallis-chem, and its CI checkout tag all name that version, so changing it (see the release order) is one edit applied to all three.
 - `vallis` stays a PEP 420 namespace package: no wheel ships `vallis/__init__.py`.
 - No wheel contains an OpenEye library, and the vallis-bio wheel contains no vallis-chem library.
 - No binary in a wheel carries an absolute build-machine path in its RPATH, RUNPATH or install name.
 - vallis-bio pins `vallis-chem==<exact version>` in both `build-system.requires` and `project.dependencies`. The pin is edited by hand; vrzn does not track it.
-- vrzn owns every version string. Both packages are released as 0.1.0.
+- vrzn owns every version string. Both packages are first released as 0.1.0; a vallis-chem fix release follows the release order below.
 - Nothing is pushed, and no tag is created, without the repository owner's go-ahead for that step.
 - The committed files carry no corporate proxy host, `NO_PROXY` list or GCP project id.
 
@@ -59,8 +60,8 @@ Out of scope:
 
 ### pyproject changes
 
-- Both repositories: `cmake.version = ">=3.26"`; `[tool.oe-build] package-name` becomes `vallis_chem` and `vallis_bio`, the wheel file name prefixes; the placeholder author email `you@example.com` is replaced with the owner's address, asked for during implementation.
-- vallis-bio: `vallis-chem==0.1.0` is added to `build-system.requires` and replaces the unpinned `vallis-chem` in `dependencies`. Its configure step already requires the VallisChem version that `vallis.chem.__version__` reports.
+- Both repositories: `cmake.version = ">=3.26"`; `[tool.oe-build] package-name` becomes `vallis_chem` and `vallis_bio`, the wheel file name prefixes; the placeholder author email `you@example.com` is replaced with the public address the owner gives at spec review, which PyPI will show.
+- vallis-bio: `vallis-chem==<selected version>` is added to `build-system.requires` and replaces the unpinned `vallis-chem` in `dependencies`. Its configure step already requires the VallisChem version that `vallis.chem.__version__` reports.
 
 ## Part 2: Linking and runtime loading
 
@@ -95,26 +96,29 @@ Out of scope:
 
 - Every `vallischem` or `vallisbio` name becomes the real wheel and extension glob.
 - The Windows abi3 import-table check covers every `_*_ext*.pyd` in the wheel.
+- The macOS job runs on an arm64 runner named by a fixed label (`macos-15`), not the moving `macos-latest` alias, and fails unless `uname -m` prints `arm64` and the wheel's platform tag ends in `_arm64`.
+- Each build job fails before building when `OPENEYE_VERSION` is not a 2026.1 release (`2026.1` or `2026.1.<n>`). The existing `pip install openeye-toolkits==$OPENEYE_VERSION` then pins the Python package to it.
 - Triggers stay `push: tags: ['v*']` and `workflow_dispatch`.
 - The publish job keeps `environment: pypi`, `id-token: write` and the `refs/tags/v` condition. It first checks that the tag equals `v` plus the version in every wheel's file name and fails otherwise.
 - Only wheels are uploaded.
 
 ### vallis-bio CI
 
-- Each build job installs `vallis-chem==0.1.0` from PyPI before building, because the build runs without isolation and its configure step imports `vallis.chem` to find the SDK.
-- Each build job, which also runs the tests, checks out `meridian-moon/vallis-chem` at tag `v0.1.0` beside vallis-bio, for the golden files in `docs/migration/golden` only.
+- Each build job installs `vallis-chem==<selected version>` from PyPI before building, because the build runs without isolation and its configure step imports `vallis.chem` to find the SDK.
+- Each build job, which also runs the tests, checks out `meridian-moon/vallis-chem` at tag `v<selected version>` beside vallis-bio, for the golden files in `docs/migration/golden` only.
 - `tests/python/StructureHealth/test_cli_golden.py` skips with a message naming the expected directory when the vallis-chem checkout is absent.
 
 ### Testing in CI
 
 - `pytest tests/python/` runs against the installed wheel in a clean environment on every platform, followed by the existing Python 3.13 abi3 smoke test.
-- A linking check runs after installing the wheel: every extension imports, and on Linux `ldd` and on macOS `otool -L` and `otool -l` show no `not found` entry and no absolute build path for any extension or library in the wheel.
+- A wheel manifest check, `scripts/check_wheel.py <wheel>` in each repository, reads the final wheel after any repair step, on every platform, and fails when a required file is missing or a forbidden one is present. Required: the files Part 1 lists for that package (for vallis-chem, every extension, the library, both proxies, `_build_info.py`, `py.typed`, and the `_sdk/` config, version file and headers; on Windows also `_sdk/lib/vallis_chem.lib`). Forbidden: `vallis/__init__.py`, any OpenEye library (file names starting `liboe`, `oe` plus a library suffix, or under an `openeye/` path), any `*.libs/` or `.dylibs/` directory, and in the vallis-bio wheel any `vallis_chem` library or anything under `vallis/chem/`.
+- A linking check runs after installing the wheel: every extension imports. On Linux, `readelf -d` on every extension and shared library in the wheel shows only RPATH or RUNPATH entries that start with `$ORIGIN`, and `ldd` shows no `not found`. On macOS, `otool -l` shows only `@loader_path` LC_RPATH entries and `otool -L` shows no absolute path outside `/usr/lib` and `/System`.
 - Tests that need `VALLIS_MOLHEALTH_ALLEN_PDF`, the viewer extra, or a `cmake` on `PATH` skip when it is missing. The SDK test that calls bare `cmake` gains that skip if it lacks one.
 - The C++ suites stay local.
 
 ### Local check before any tag
 
-Before vallis-chem is tagged, the vallis-chem wheel is built on this Mac, installed into a scratch virtual environment, and vallis-bio's wheel is built and tested against it in that environment, including the linking check. This catches a missing SDK file or a wrong search path before the PyPI version is spent.
+Before vallis-chem is tagged, the vallis-chem wheel is built on this Mac, installed into a scratch virtual environment, and vallis-bio's wheel is built and tested against it in that environment, including the manifest and linking checks. This catches a missing SDK file or a wrong search path before the PyPI version is spent.
 
 ### Release order
 
@@ -126,7 +130,7 @@ Each step needs the owner's go-ahead, because a PyPI version can never be reused
 4. Run vallis-bio's workflow by hand against the published vallis-chem. Fix and re-run until green.
 5. Tag vallis-bio `v0.1.0` and push the tag; CI publishes it.
 
-If step 4 uncovers a vallis-chem packaging defect, the fix ships as vallis-chem 0.1.1 and vallis-bio's pin moves to it before step 5.
+If step 4 uncovers a vallis-chem packaging defect, the fix ships as vallis-chem 0.1.1 through steps 2 and 3 again, the selected vallis-chem version becomes 0.1.1 (vallis-bio's pin, CI install and checkout tag together), and step 4 runs again before step 5. vallis-bio itself stays at 0.1.0.
 
 ### Windows checkpoint
 
@@ -149,3 +153,4 @@ No Windows build can run locally, so step 2 gives the first Windows result. If e
 - Assumption: each PyPI trusted publisher names workflow `build-wheels.yml` and environment `pypi`, validate via the owner's PyPI settings before the first tag.
 - Assumption: `openeye-toolkits` 2026.1 resolves from PyPI for vallis-chem's runtime dependency, validate via the clean-environment install in the local check.
 - Assumption: neither library's public headers expose global data that export-all cannot export, validate via the first Windows build.
+- Assumption: the SDK archives named by the `SDK_*` variables are the same 2026.1 release as `OPENEYE_VERSION`, validate via the `OpenEye_VERSION` that cmake-openeye prints in each manual run's build log.
