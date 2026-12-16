@@ -12,7 +12,7 @@ LIBRARY_GLOB = "vallis_chem*.dll" if sys.platform == "win32" else "libvallis_che
 
 
 def test_one_library_copy():
-    """Every extension shares the single ``libvallis_chem`` in ``vallis/chem/``.
+    """Every extension shares the single shared library in ``vallis/chem/``.
 
     A second copy would give a second set of C++ globals, such as MolIO's
     format registry, to whichever extension loaded it.
