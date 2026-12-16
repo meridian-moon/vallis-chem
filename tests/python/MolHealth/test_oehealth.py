@@ -4,6 +4,7 @@ import gc
 
 import pytest
 
+import vallis.chem
 from vallis.chem import MolHealth
 
 ASSESSMENTS = [
@@ -145,8 +146,10 @@ def test_version_available():
     """Verify version info is accessible."""
     assert hasattr(MolHealth, "__version__")
     assert hasattr(MolHealth, "__version_info__")
-    assert MolHealth.__version__ == "0.1.0"
-    assert MolHealth.__version_info__ == (0, 1, 0)
+    # MolHealth re-exports the package's version; comparing with the package
+    # rather than a literal keeps this test green across vrzn bumps.
+    assert MolHealth.__version__ == vallis.chem.__version__
+    assert MolHealth.__version_info__ == vallis.chem.__version_info__
 
 
 STATUS_ORDER = [

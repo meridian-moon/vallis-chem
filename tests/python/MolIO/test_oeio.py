@@ -555,24 +555,27 @@ class TestFormats:
 class TestVersion:
     """Test version information.
 
-    The hardcoded version below is kept in sync with the rest of the repo
-    via ``vrzn.toml``. Run ``vrzn bump`` (or ``vrzn set``) to update all
-    version locations atomically.
+    MolIO builds its version from the C++ version macros, while
+    ``vallis.chem`` carries its own literals; ``vrzn.toml`` tracks both, so
+    comparing them catches a location that a bump missed without pinning a
+    release number here.
     """
 
     def test_version_string(self):
-        """__version__ is accessible and matches the expected release."""
+        """__version__ is accessible and matches the package release."""
+        import vallis.chem
         from vallis.chem import MolIO
 
         assert hasattr(MolIO, "__version__")
-        assert MolIO.__version__ == "0.1.0"
+        assert MolIO.__version__ == vallis.chem.__version__
 
     def test_version_info(self):
-        """__version_info__ matches __version__."""
+        """__version_info__ matches the package release."""
+        import vallis.chem
         from vallis.chem import MolIO
 
         assert hasattr(MolIO, "__version_info__")
-        assert MolIO.__version_info__ == (0, 1, 0)
+        assert MolIO.__version_info__ == vallis.chem.__version_info__
 
 
 class TestReaderContextManager:

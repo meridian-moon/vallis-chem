@@ -71,7 +71,8 @@ def test_config_is_consumable(tmp_path):
     (tmp_path / "CMakeLists.txt").write_text(
         "cmake_minimum_required(VERSION 3.26)\n"
         "project(consumer LANGUAGES NONE)\n"
-        f'find_package(VallisChem 0.1.0 EXACT CONFIG REQUIRED PATHS "{cmake_dir}"'
+        f"find_package(VallisChem {vallis.chem.__version__} EXACT CONFIG REQUIRED"
+        f' PATHS "{cmake_dir}"'
         " NO_DEFAULT_PATH)\n"
         'file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/location.txt"\n'
         '     CONTENT "$<TARGET_PROPERTY:VallisChem::vallis_chem,IMPORTED_LOCATION>")\n'
