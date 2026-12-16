@@ -60,7 +60,7 @@ Out of scope:
 
 ### pyproject changes
 
-- Both repositories: `cmake.version = ">=3.26"`; `[tool.oe-build] package-name` becomes `vallis_chem` and `vallis_bio`, the wheel file name prefixes; the placeholder author email `you@example.com` is replaced with the public address the owner gives at spec review, which PyPI will show.
+- Both repositories: `cmake.version = ">=3.26"`; `[tool.oe-build] package-name` becomes `vallis_chem` and `vallis_bio`, the wheel file name prefixes; the placeholder author email `you@example.com` is replaced with `scott@meridianmoon.llc`, which PyPI will show.
 - vallis-bio: `vallis-chem==<selected version>` is added to `build-system.requires` and replaces the unpinned `vallis-chem` in `dependencies`. Its configure step already requires the VallisChem version that `vallis.chem.__version__` reports.
 
 ## Part 2: Linking and runtime loading
