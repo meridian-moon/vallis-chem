@@ -61,6 +61,9 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
+          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+            echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
+            errors=1
           fi
           if [ -z "${{ vars.SDK_BUCKET }}" ]; then
             echo "::error::GitHub variable SDK_BUCKET is not set"
@@ -135,32 +138,24 @@ jobs:
             $EXCLUDE_ARGS \
             --plat ${{ matrix.manylinux_plat }} \
             --wheel-dir dist-repaired/ \
-            dist/vallischem-*.whl
-          rm dist/vallischem-*.whl
+            dist/vallis_chem-*.whl
+          rm dist/vallis_chem-*.whl
           mv dist-repaired/*.whl dist/
 
-      - name: Fix RPATH for OpenEye shared libraries
+      - name: Check wheel contents
         run: |
-          OE_PLATFORM=$(/opt/venv/bin/python -c \
-            "from openeye import libs; import os; print(os.path.basename(libs.FindOpenEyeDLLSDirectory()))")
-          WHEEL=$(ls dist/vallischem-*.whl)
-          TMPDIR=$(mktemp -d)
-          unzip -q "$WHEEL" -d "$TMPDIR"
-          SO_FILE=$(find "$TMPDIR" -name '_vallischem*.so' | head -1)
-          if [ -n "$SO_FILE" ]; then
-            patchelf --add-rpath '$ORIGIN' "$SO_FILE"
-            patchelf --add-rpath "\$ORIGIN/../openeye/libs/$OE_PLATFORM" "$SO_FILE"
-            echo "RPATH set to: $(patchelf --print-rpath "$SO_FILE")"
-          fi
-          rm "$WHEEL"
-          /opt/venv/bin/python -m wheel pack "$TMPDIR" -d dist/
-          rm -rf "$TMPDIR"
+          python scripts/check_wheel.py manifest dist/vallis_chem-*.whl
 
       - name: Test wheel
         run: |
-          /opt/venv/bin/pip install pytest
-          /opt/venv/bin/pip install dist/vallischem-*.whl
-          /opt/venv/bin/pytest tests/python/ -v -s
+          # A fresh venv, so the tests see only the installed wheel.
+          ${{ matrix.python }} -m venv /opt/testenv
+          /opt/testenv/bin/pip install "openeye-toolkits==${{ vars.OPENEYE_VERSION }}" \
+            --extra-index-url https://pypi.anaconda.org/openeye/simple \
+            --no-cache-dir
+          /opt/testenv/bin/pip install pytest dist/vallis_chem-*.whl
+          /opt/testenv/bin/python scripts/check_wheel.py linking vallis.chem
+          VALLIS_CHEM_CHECK_INSTALLED=1 /opt/testenv/bin/python -m pytest tests/python/ -v
 
       - name: List built artifacts
         run: |
@@ -178,7 +173,12 @@ jobs:
       contents: read
       id-token: write
 
-    runs-on: macos-latest
+    runs-on: macos-15
+    env:
+      # Matches the minos of OpenEye's liboechem; without it the binaries take
+      # the runner's OS version as their minimum and the wheel will not install
+      # on older macOS releases.
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
 
     steps:
       - uses: actions/checkout@v6
@@ -188,17 +188,26 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Require an arm64 runner
+        run: |
+          if [ "$(uname -m)" != "arm64" ]; then
+            echo "::error::macOS wheels are built on arm64, got $(uname -m)"
+            exit 1
+          fi
+
       - name: Install build dependencies
         run: |
-          brew install swig
           pip install --upgrade pip setuptools wheel
-          pip install scikit-build-core ninja cmake build delocate
+          pip install scikit-build-core ninja cmake build delocate swig
 
       - name: Validate configuration
         run: |
           errors=0
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
+            errors=1
+          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+            echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
           if [ -z "${{ vars.SDK_BUCKET }}" ]; then
@@ -259,11 +268,29 @@ jobs:
             --python $(which python) \
             --verbose
 
+      - name: Check wheel name and contents
+        run: |
+          WHEEL=$(ls dist/vallis_chem-*.whl)
+          case "$WHEEL" in
+            *_arm64.whl) ;;
+            *) echo "::error::$WHEEL is not an arm64 wheel"; exit 1 ;;
+          esac
+          case "$WHEEL" in
+            *macosx_14_0_arm64*) ;;
+            *) echo "::error::$WHEEL does not target macOS 14.0 (macosx_14_0_arm64)"; exit 1 ;;
+          esac
+          python scripts/check_wheel.py manifest dist/vallis_chem-*.whl
+
       - name: Test wheel
         run: |
-          pip install pytest
-          pip install dist/vallischem-*.whl
-          pytest tests/python/ -v -s
+          # A fresh venv, so the tests see only the installed wheel.
+          python -m venv "$RUNNER_TEMP/testenv"
+          "$RUNNER_TEMP/testenv/bin/pip" install "openeye-toolkits==${{ vars.OPENEYE_VERSION }}" \
+            --extra-index-url https://pypi.anaconda.org/openeye/simple \
+            --no-cache-dir
+          "$RUNNER_TEMP/testenv/bin/pip" install pytest dist/vallis_chem-*.whl
+          "$RUNNER_TEMP/testenv/bin/python" scripts/check_wheel.py linking vallis.chem
+          VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/bin/python" -m pytest tests/python/ -v
 
       - name: List built artifacts
         run: |
@@ -272,7 +299,7 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7
         with:
-          name: wheel-macos-universal2
+          name: wheel-macos-arm64
           path: dist/*.whl
           retention-days: 2
 
@@ -308,13 +335,16 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install --upgrade pip setuptools wheel
-          python -m pip install scikit-build-core ninja cmake build swig pytest
+          python -m pip install scikit-build-core ninja cmake build swig
 
       - name: Validate configuration
         run: |
           errors=0
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
+            errors=1
+          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+            echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
           if [ -z "${{ vars.SDK_BUCKET }}" ]; then
@@ -375,37 +405,51 @@ jobs:
             --python "$(which python)" \
             --verbose
 
+      - name: Check wheel contents
+        run: |
+          python scripts/check_wheel.py manifest dist/vallis_chem-*.whl
+
       - name: Validate abi3 import table
         run: |
-          # The wheel advertises cp310-abi3-win_amd64; the compiled .pyd must
+          # The wheel advertises cp311-abi3-win_amd64; every compiled .pyd must
           # link python3.dll (stable ABI) and must NOT link python3XX.dll
           # (versioned), otherwise the wheel silently breaks on any Python
           # minor other than the build Python.
-          WHEEL=$(ls dist/vallischem-*.whl)
-          TMPDIR=$(mktemp -d)
-          unzip -q "$WHEEL" -d "$TMPDIR"
-          PYD=$(find "$TMPDIR" -name '_vallischem*.pyd' | head -1)
-          if [ -z "$PYD" ]; then
-            echo "::error::_vallischem*.pyd not found in wheel"
+          WHEEL=$(ls dist/vallis_chem-*.whl)
+          EXTRACT=$(mktemp -d)
+          unzip -q "$WHEEL" -d "$EXTRACT"
+          found=0
+          while IFS= read -r PYD; do
+            found=1
+            echo "--- $PYD"
+            dumpbin //dependents "$PYD" > deps.txt
+            cat deps.txt
+            if grep -Eiq '\bpython3[0-9]+\.dll\b' deps.txt; then
+              echo "::error::abi3 wheel links versioned Python DLL (python3XX.dll): $PYD"
+              grep -Ei '\bpython3[0-9]+\.dll\b' deps.txt
+              exit 1
+            fi
+            if ! grep -iq '\bpython3\.dll\b' deps.txt; then
+              echo "::error::abi3 wheel does not link python3.dll: $PYD"
+              exit 1
+            fi
+          done < <(find "$EXTRACT" -name '_*_ext*.pyd')
+          if [ "$found" -eq 0 ]; then
+            echo "::error::no _*_ext*.pyd found in wheel"
             exit 1
           fi
-          dumpbin //dependents "$PYD" > deps.txt
-          cat deps.txt
-          if grep -Eiq '\bpython3[0-9]+\.dll\b' deps.txt; then
-            echo "::error::abi3 wheel links versioned Python DLL (python3XX.dll)"
-            grep -Ei '\bpython3[0-9]+\.dll\b' deps.txt
-            exit 1
-          fi
-          if ! grep -iq '\bpython3\.dll\b' deps.txt; then
-            echo "::error::abi3 wheel does not link python3.dll"
-            exit 1
-          fi
-          echo "OK: extension links python3.dll only"
+          echo "OK: every extension links python3.dll only"
 
       - name: Test wheel
         run: |
-          pip install dist/vallischem-*.whl
-          pytest tests/python/ -v -s
+          # A fresh venv, so the tests see only the installed wheel.
+          python -m venv "$RUNNER_TEMP/testenv"
+          "$RUNNER_TEMP/testenv/Scripts/pip" install "openeye-toolkits==${{ vars.OPENEYE_VERSION }}" \
+            --extra-index-url https://pypi.anaconda.org/openeye/simple \
+            --no-cache-dir
+          "$RUNNER_TEMP/testenv/Scripts/pip" install pytest dist/vallis_chem-*.whl
+          "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_wheel.py linking vallis.chem
+          VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/Scripts/python" -m pytest tests/python/ -v
 
       - name: List built artifacts
         run: |
@@ -424,8 +468,8 @@ jobs:
           pip install "openeye-toolkits==${{ vars.OPENEYE_VERSION }}" \
             --extra-index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
-          pip install dist/vallischem-*.whl
-          python -c "import vallischem; print('vallischem', vallischem.__version__, 'loaded under Python', __import__('sys').version)"
+          pip install dist/vallis_chem-*.whl
+          python -c "import sys, vallis.chem, vallis.chem.MolIO, vallis.chem.MolHealth; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7
@@ -465,13 +509,19 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     environment: pypi
     permissions:
+      contents: read
       id-token: write  # Required for trusted publishing
     steps:
+      - uses: actions/checkout@v6
+
       - name: Download wheels
         uses: actions/download-artifact@v8
         with:
           name: all-wheels
           path: dist/
+
+      - name: Check the tag matches the wheels
+        run: bash scripts/check_tag.sh "$GITHUB_REF_NAME" dist/*.whl
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
