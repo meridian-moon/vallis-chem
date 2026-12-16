@@ -16,7 +16,6 @@
 - `MmcifRead.OldPrefixCategoriesAreIgnored` could also assert that `_oeio_bond` lands in `extra_categories`
 - `src/MolHealth` is a PRIVATE include directory for the whole `vallis_chem` target, so MolIO sources could resolve MolHealth's relative includes; scope it to the MolHealth sources
 - Runtime tests: `test_prepare_is_idempotent` cannot fail on idempotency (monkeypatch `_load_build_info` to count calls); the `vallis.chem: ` warning prefix is never asserted (a `pytest.warns` in `test_package_imports` would also quiet two warnings); the name-drift test never exercises `_load_cached_extension` with a loadable extension present
-- Linux: `libvallis_chem`'s RUNPATH lacks a bare `$ORIGIN`, so the alias-cache copy may not resolve its neighbours; re-check the cross-repository runtime on Linux in the CI round
 - `scripts/migration/run_tests.sh` uses the first `python` on PATH; outside an activated venv pytest exits 127 and only `check_manifest` notices
 - `make_cli` does not check `default_suites` against the suite table, so a downstream table author gets a KeyError on the first default run instead of a clear message
 - `scripts/lint_cpp.sh` builds its file arrays through process substitution; a failing `git ls-files` or an empty match gives empty arrays and clang-format then reads stdin; add a non-empty guard
