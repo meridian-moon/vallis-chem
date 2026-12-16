@@ -102,6 +102,29 @@ endif()
 
 find_package(OpenEye REQUIRED)
 
+# The mmCIF reader needs zlib. FindOpenEye defines ZLIB::ZLIB everywhere
+# except a Windows shared build, where OpenEye's zlib stays inside
+# oeplatform.dll and nothing reaches the link line. Fetch the zlib release
+# FindOpenEye uses for static Windows builds and link it statically into
+# vallis_chem; SKIP_INSTALL_ALL keeps zlib's own files out of the wheel.
+if(WIN32 AND NOT TARGET ZLIB::ZLIB)
+    set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        zlib
+        GIT_REPOSITORY https://github.com/madler/zlib.git
+        GIT_TAG v1.3.1
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(zlib)
+    # zlib 1.3.1 sets its include directories per directory, not on the target.
+    target_include_directories(zlibstatic INTERFACE
+        $<BUILD_INTERFACE:${zlib_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${zlib_BINARY_DIR}>
+    )
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
+endif()
+
 # Library
 #
 # Each module in VALLIS_CHEM_MODULES contributes the sources listed in
@@ -177,20 +200,32 @@ endforeach()
 add_library(vallis_chem SHARED ${VALLIS_CHEM_SOURCES})
 
 # The library sits beside the extensions in site-packages/vallis/chem/, two
-# levels below the openeye package. The absolute wheel directory keeps build-
-# tree binaries (tests, benchmarks) loadable before anything is installed.
+# levels below the openeye package. Under scikit-build the wheel is the only
+# consumer, so the RPATH names relative directories alone: an absolute build
+# machine path would leak into the wheel. Other builds append the absolute
+# OpenEye runtime directory so build-tree binaries (tests, benchmarks) load
+# before anything is installed.
 if(APPLE)
     set(_VALLIS_CHEM_ORIGIN "@loader_path")
 else()
     set(_VALLIS_CHEM_ORIGIN "$ORIGIN")
+endif()
+set(_VALLIS_CHEM_RPATH
+    "${_VALLIS_CHEM_ORIGIN};${_VALLIS_CHEM_ORIGIN}/../../openeye/libs/${OpenEyePython_PLATFORM}")
+if(NOT SKBUILD)
+    list(APPEND _VALLIS_CHEM_RPATH "${OPENEYE_RUNTIME_LIB_DIR}")
 endif()
 
 set_target_properties(vallis_chem PROPERTIES
     OUTPUT_NAME vallis_chem
     POSITION_INDEPENDENT_CODE ON
     INSTALL_NAME_DIR "@rpath"
-    INSTALL_RPATH "${_VALLIS_CHEM_ORIGIN}/../../openeye/libs/${OpenEyePython_PLATFORM};${OPENEYE_RUNTIME_LIB_DIR}"
+    INSTALL_RPATH "${_VALLIS_CHEM_RPATH}"
+    # Installing then rewrites nothing; a rewrite would invalidate the arm64
+    # code signature on macOS.
     BUILD_WITH_INSTALL_RPATH TRUE
+    # The wheel ships libvallis_chem's import library for vallis-bio on Windows.
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
 )
 
 # MolHealth's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
@@ -213,10 +248,10 @@ target_link_libraries(vallis_chem
         OpenEye::OEGrid
         OpenEye::OEBio
     PRIVATE
-        # The mmCIF reader verifies gzip input with zlib. FindOpenEye already
-        # defines ZLIB::ZLIB because OEPlatform links it. BUILD_INTERFACE keeps
-        # install(EXPORT) working on Windows, where ZLIB::ZLIB aliases the
-        # unexported FetchContent target zlibstatic.
+        # The mmCIF reader verifies gzip input with zlib (see the ZLIB::ZLIB
+        # block above). BUILD_INTERFACE keeps install(EXPORT) working on
+        # Windows, where ZLIB::ZLIB aliases the unexported FetchContent target
+        # zlibstatic.
         $<BUILD_INTERFACE:ZLIB::ZLIB>
         # MolHealth's ligand working copy uses QuacPac's hypervalent
         # normalization.
@@ -331,3 +366,37 @@ install(EXPORT vallis_chem-targets
     NAMESPACE VallisChem::
     DESTINATION lib/cmake/vallis_chem
 )
+
+# Wheel contents. The "python" component is all scikit-build-core installs
+# (pyproject sets install.components), so the C++ development rules above stay
+# out of the wheel. Targets come from install(TARGETS), never from the
+# editable copies in python/vallis/chem, so stale editable artifacts cannot
+# reach the wheel.
+if(VALLIS_CHEM_BUILD_PYTHON)
+    install(TARGETS vallis_chem
+        LIBRARY DESTINATION vallis/chem COMPONENT python
+        RUNTIME DESTINATION vallis/chem COMPONENT python
+        ARCHIVE DESTINATION vallis/chem/_sdk/lib COMPONENT python
+    )
+
+    # Pure-Python sources, minus everything generated or staged by the build.
+    # The proxies, _build_info.py and _sdk are installed from the build tree
+    # by their own rules.
+    install(DIRECTORY python/vallis/chem/
+        DESTINATION vallis/chem
+        COMPONENT python
+        FILES_MATCHING
+        PATTERN "_sdk" EXCLUDE
+        PATTERN "__pycache__" EXCLUDE
+        PATTERN "_MolIO.py" EXCLUDE
+        PATTERN "_MolHealth.py" EXCLUDE
+        PATTERN "_build_info.py" EXCLUDE
+        PATTERN "*.py"
+        PATTERN "py.typed"
+    )
+
+    install(DIRECTORY ${VALLIS_CHEM_SDK_DIR}/
+        DESTINATION vallis/chem/_sdk
+        COMPONENT python
+    )
+endif()

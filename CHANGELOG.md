@@ -46,3 +46,5 @@ Changes from the sources:
 - Decision records of oehealth whose subject is the framework, the generic
   checks or the ligand checks are in `docs/hyperpowers/decisions/`.
 - Versions are managed with vrzn (`vrzn.toml`).
+- Wheels ship `vallis/chem/` with the extensions, `libvallis_chem` and the SDK,
+  use relative search paths only, and are checked by `scripts/check_wheel.py`.

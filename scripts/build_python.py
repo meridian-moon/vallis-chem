@@ -159,6 +159,8 @@ def check_build_backend_available(project_dir, python_exe):
         'scikit-build-core': 'scikit_build_core',
         'pybind11': 'pybind11',
         'scikit-build': 'skbuild',
+        # PEP 420 namespace package: there is no top-level vallis_chem module.
+        'vallis-chem': 'vallis.chem',
     }
 
     def _import_name(dep):
@@ -443,6 +445,11 @@ def build_wheel(project_dir, python_exe, openeye_root, openeye_info, config,
         wheel_file = run_delocate(
             project_dir, python_exe, wheel_file, openeye_info, config, verbose
         )
+        invalid = verify_macos_signatures(wheel_file)
+        for path in invalid:
+            print_error(f"invalid code signature: {path}")
+        if invalid:
+            return None
 
     print_success(f"{pkg_name} wheel: {wheel_file}")
     return wheel_file
@@ -476,6 +483,12 @@ def run_delocate(project_dir, python_exe, wheel_file, openeye_info, config,
     # Libraries we expect to be missing (provided at runtime by other packages)
     expected_missing = set(config.get('expected-missing-libs', []))
 
+    # Libraries that must stay out of the wheel because another wheel ships
+    # them; delocate would otherwise copy them in or fail to find them.
+    exclude_args = []
+    for name in config.get('delocate-exclude', []):
+        exclude_args.extend(['--exclude', name])
+
     try:
         # Run delocate and capture output to filter expected missing library warnings
         result = subprocess.run([
@@ -483,6 +496,10 @@ def run_delocate(project_dir, python_exe, wheel_file, openeye_info, config,
             '-w', str(delocated_dir),
             '-v',
             '--ignore-missing-dependencies',
+            # Delocate only treats @loader_path/ and @executable_path/ rpaths
+            # as safe, so it would drop the extensions' bare @loader_path.
+            '--no-sanitize-rpaths',
+            *exclude_args,
             str(wheel_file)
         ], capture_output=True, text=True)
 
@@ -540,7 +557,8 @@ def run_delocate(project_dir, python_exe, wheel_file, openeye_info, config,
             wheel_file = final_path
 
             # Add RPATH back for OpenEye libraries
-            print_step("Adding RPATH for openeye-toolkits libraries...")
+            if config.get('rpath-strategy', 'platform') != 'none':
+                print_step("Adding RPATH for openeye-toolkits libraries...")
             wheel_file = fix_rpath_and_sign(wheel_file, openeye_info, config)
 
     except Exception as e:
@@ -566,6 +584,10 @@ def fix_rpath_and_sign(wheel_file, openeye_info, config):
     pkg_name = config['package-name']
     openeye_platform = openeye_info['PLATFORM']
     rpath_strategy = config.get('rpath-strategy', 'platform')
+
+    # The package's own CMake install rules already set relative search paths.
+    if rpath_strategy == 'none':
+        return wheel_file
 
     if rpath_strategy == 'platform':
         rpath = f'@loader_path/../openeye/libs/{openeye_platform}'
@@ -616,6 +638,38 @@ def fix_rpath_and_sign(wheel_file, openeye_info, config):
                     zf.write(file_path, arcname)
 
     return wheel_file
+
+
+def verify_macos_signatures(wheel_file):
+    """Find Mach-O files in a wheel whose code signature does not verify.
+
+    Rewriting load commands invalidates a signature, and arm64 refuses to load
+    a binary with an invalid one, so every build checks the final wheel.
+
+    :param wheel_file: Path to the wheel file.
+    :returns: Sorted archive paths of the ``*.so`` and ``*.dylib`` files for
+        which ``codesign --verify --strict`` fails.
+    """
+    import zipfile
+
+    failing = []
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmpdir = Path(tmpdir)
+        with zipfile.ZipFile(wheel_file, 'r') as zf:
+            zf.extractall(tmpdir)
+
+        binaries = [
+            p for p in tmpdir.rglob('*')
+            if p.is_file() and p.suffix in ('.so', '.dylib')
+        ]
+        for binary in binaries:
+            result = subprocess.run(
+                ['codesign', '--verify', '--strict', str(binary)],
+                check=False, capture_output=True, text=True
+            )
+            if result.returncode != 0:
+                failing.append(binary.relative_to(tmpdir).as_posix())
+    return sorted(failing)
 
 
 def upload_to_pypi(dist_dir, config, test_pypi=False, verbose=False):

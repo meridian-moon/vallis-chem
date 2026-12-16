@@ -10,7 +10,7 @@ license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt", "LICENSES/*.txt"]
 requires-python = ">=3.11"
 authors = [
-    { name = "Scott Johnson", email = "you@example.com" },
+    { name = "Scott Johnson", email = "scott@meridianmoon.llc" },
 ]
 keywords = ["chemistry", "openeye", "swig"]
 classifiers = [
@@ -48,10 +48,12 @@ filterwarnings = [
 ]
 
 [tool.scikit-build]
-cmake.version = ">=3.21"
+cmake.version = ">=3.26"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_MolIO_python", "_MolHealth_python"]
+build.targets = ["_MolIO_python", "_MolHealth_python", "vallis_chem_sdk"]
+install.components = ["python"]
+wheel.packages = []
 wheel.install-dir = "."
 logging.level = "INFO"
 strict-config = false
@@ -71,15 +73,16 @@ VALLIS_CHEM_UNIVERSAL2 = "OFF"
 # This section is read by build_python.py to parameterize the build.
 # The script itself is identical across all projects — only this config changes.
 [tool.oe-build]
-package-name = "vallischem"
+package-name = "vallis_chem"
 cmake-test-flag = "VALLIS_CHEM_BUILD_TESTS"
-rpath-strategy = "platform"  # "platform" = @loader_path/../openeye/libs/{platform}, "simple" = @loader_path
+rpath-strategy = "none"  # the CMake install rules set the RPATH
 
 # OpenEye libraries that are expected to be missing from delocate
 # (they are provided at runtime by openeye-toolkits, not bundled in the wheel)
 expected-missing-libs = [
     "liboechem", "liboesystem", "liboeplatform",
     "liboemath", "libzstd",
+    "liboebio", "liboegrid", "liboefizzchem",
 ]
 
 # Additional CMake defines passed during wheel build (beyond the standard ones)
