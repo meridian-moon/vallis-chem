@@ -1,4 +1,4 @@
-"""Shared fixtures and configuration for oeio Python tests."""
+"""Shared fixtures and configuration for MolIO Python tests."""
 
 import pytest
 
@@ -74,21 +74,21 @@ def smi_file(tmp_path):
 def cube_file():
     """Path to the single-grid CUBE test file."""
     import pathlib
-    return str(pathlib.Path(__file__).parent.parent / "data" / "single_grid.cube")
+    return str(pathlib.Path(__file__).parents[2] / "data" / "single_grid.cube")
 
 
 @pytest.fixture
 def mo_cube_file():
     """Path to the 3-orbital MO CUBE test file."""
     import pathlib
-    return str(pathlib.Path(__file__).parent.parent / "data" / "mo_3grid.cube")
+    return str(pathlib.Path(__file__).parents[2] / "data" / "mo_3grid.cube")
 
 
 @pytest.fixture
 def h2o_dens_cube_file():
     """Path to the real-world water electron-density CUBE file (40^3 grid)."""
     import pathlib
-    return str(pathlib.Path(__file__).parent.parent / "data" / "h2o-dens.cube")
+    return str(pathlib.Path(__file__).parents[2] / "data" / "h2o-dens.cube")
 
 
 @pytest.fixture
@@ -116,18 +116,18 @@ def multiconf_oeb(tmp_path):
 def fchk_file():
     """Path to the real-world Gaussian FCHK test file (HOF, 3 atoms)."""
     import pathlib
-    return str(pathlib.Path(__file__).parent.parent / "data" / "example.fchk")
+    return str(pathlib.Path(__file__).parents[2] / "data" / "example.fchk")
 
 
 @pytest.fixture
 def fchk_min_file():
     """Path to the minimal hand-authored FCHK test file (2 atoms)."""
     import pathlib
-    return str(pathlib.Path(__file__).parent.parent / "data" / "fchk_min.fchk")
+    return str(pathlib.Path(__file__).parents[2] / "data" / "fchk_min.fchk")
 
 
 @pytest.fixture
 def fchk_bad_z_file():
     """Path to a malformed FCHK file (atomic number out of range)."""
     import pathlib
-    return str(pathlib.Path(__file__).parent.parent / "data" / "fchk_bad_z.fchk")
+    return str(pathlib.Path(__file__).parents[2] / "data" / "fchk_bad_z.fchk")

@@ -1,351 +1,20 @@
-// swig/oeio.i
-// SWIG interface file for oeio Python bindings
-%module _oeio
+// swig/MolIO.i
+// SWIG interface file for the vallis.chem.MolIO Python bindings
+%module(package="vallis.chem") _MolIO
 
 %{
-#include "oeio/oeio.h"
+#include "vallis/chem/MolIO/MolIO.h"
 #include <oechem.h>
 #include <oegrid.h>
 #include <oesystem.h>
 
-using namespace oeio;
+using namespace Vallis::MolIO;
 %}
 
 // ============================================================================
-// Forward declarations for cross-module SWIG type resolution
+// Cross-runtime OpenEye typemaps (shared with the other vallis modules)
 // ============================================================================
-// These enable typemaps for OpenEye types whose definitions live in the
-// OpenEye SWIG runtime (v4). Only types you actually use in your wrapped API
-// need full #include — forward declarations suffice for the typemaps.
-
-namespace OEChem {
-    class OEMolBase;
-    class OEMCMolBase;
-    class OEMol;
-    class OEGraphMol;
-    class OEAtomBase;
-    class OEBondBase;
-    class OEConfBase;
-    class OEMatchBase;
-    class OEMolDatabase;
-    class oemolistream;
-    class oemolostream;
-    class OEQMol;
-    class OEResidue;
-    class OEUniMolecularRxn;
-}
-
-namespace OEBio {
-    class OEDesignUnit;
-    class OEHierView;
-    class OEHierResidue;
-    class OEHierFragment;
-    class OEHierChain;
-    class OEInteractionHint;
-    class OEInteractionHintContainer;
-}
-
-namespace OEDocking {
-    class OEReceptor;
-}
-
-namespace OEPlatform {
-    class oeifstream;
-    class oeofstream;
-    class oeisstream;
-    class oeosstream;
-}
-
-namespace OESystem {
-    class OEScalarGrid;
-    class OERecord;
-    class OEMolRecord;
-}
-
-// ============================================================================
-// Cross-runtime SWIG compatibility layer
-// ============================================================================
-// OpenEye's Python bindings use SWIG runtime v4; our module uses v5.
-// Since the runtimes are separate, SWIG_TypeQuery cannot access OpenEye types.
-// We use Python isinstance for type safety and directly extract the void*
-// pointer from the SwigPyObject struct layout (stable across SWIG versions).
-//
-// This approach enables passing OpenEye objects between Python and C++ without
-// serialization. The macros below generate the boilerplate for each type.
-
-%{
-// Minimal SwigPyObject layout compatible across SWIG runtime versions.
-// The actual struct may have more fields, but ptr is always first after
-// PyObject_HEAD.
-struct _SwigPyObjectCompat {
-    PyObject_HEAD
-    void *ptr;
-};
-
-static void* _oeio_extract_swig_ptr(PyObject* obj) {
-    PyObject* thisAttr = PyObject_GetAttrString(obj, "this");
-    if (!thisAttr) {
-        PyErr_Clear();
-        return NULL;
-    }
-    void* ptr = ((_SwigPyObjectCompat*)thisAttr)->ptr;
-    Py_DECREF(thisAttr);
-    return ptr;
-}
-
-// ---- Type checker generator macro ----
-// Generates a cached isinstance checker for an OpenEye Python type.
-// TAG:    identifier suffix (e.g., oemolbase)
-// MODULE: Python module string (e.g., "openeye.oechem")
-// CLASS:  Python class name string (e.g., "OEMolBase")
-#define DEFINE_OE_TYPE_CHECKER(TAG, MODULE, CLASS) \
-    static PyObject* _oeio_oe_##TAG##_type = NULL; \
-    static bool _oeio_is_##TAG(PyObject* obj) { \
-        if (!_oeio_oe_##TAG##_type) { \
-            PyObject* mod = PyImport_ImportModule(MODULE); \
-            if (mod) { \
-                _oeio_oe_##TAG##_type = PyObject_GetAttrString(mod, CLASS); \
-                Py_DECREF(mod); \
-            } \
-            if (!_oeio_oe_##TAG##_type) return false; \
-        } \
-        return PyObject_IsInstance(obj, _oeio_oe_##TAG##_type) == 1; \
-    }
-
-// ---- Molecule types (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oemolbase,    "openeye.oechem", "OEMolBase")
-DEFINE_OE_TYPE_CHECKER(oemcmolbase,  "openeye.oechem", "OEMCMolBase")
-DEFINE_OE_TYPE_CHECKER(oemol,        "openeye.oechem", "OEMol")
-DEFINE_OE_TYPE_CHECKER(oegraphmol,   "openeye.oechem", "OEGraphMol")
-DEFINE_OE_TYPE_CHECKER(oeqmol,       "openeye.oechem", "OEQMol")
-
-// ---- Atom / bond / conformer / residue (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeatombase,   "openeye.oechem", "OEAtomBase")
-DEFINE_OE_TYPE_CHECKER(oebondbase,   "openeye.oechem", "OEBondBase")
-DEFINE_OE_TYPE_CHECKER(oeconfbase,   "openeye.oechem", "OEConfBase")
-DEFINE_OE_TYPE_CHECKER(oeresidue,    "openeye.oechem", "OEResidue")
-DEFINE_OE_TYPE_CHECKER(oematchbase,  "openeye.oechem", "OEMatchBase")
-
-// ---- Molecule I/O (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oemolistream, "openeye.oechem", "oemolistream")
-DEFINE_OE_TYPE_CHECKER(oemolostream, "openeye.oechem", "oemolostream")
-DEFINE_OE_TYPE_CHECKER(oemoldatabase,"openeye.oechem", "OEMolDatabase")
-
-// ---- Reactions (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeunimolecularrxn, "openeye.oechem", "OEUniMolecularRxn")
-
-// ---- Platform streams (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeifstream,   "openeye.oechem", "oeifstream")
-DEFINE_OE_TYPE_CHECKER(oeofstream,   "openeye.oechem", "oeofstream")
-DEFINE_OE_TYPE_CHECKER(oeisstream,   "openeye.oechem", "oeisstream")
-DEFINE_OE_TYPE_CHECKER(oeosstream,   "openeye.oechem", "oeosstream")
-
-// ---- Records (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oerecord,     "openeye.oechem", "OERecord")
-DEFINE_OE_TYPE_CHECKER(oemolrecord,  "openeye.oechem", "OEMolRecord")
-
-// ---- Bio / hierarchy (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oedesignunit, "openeye.oechem", "OEDesignUnit")
-DEFINE_OE_TYPE_CHECKER(oehierview,   "openeye.oechem", "OEHierView")
-DEFINE_OE_TYPE_CHECKER(oehierresidue,"openeye.oechem", "OEHierResidue")
-DEFINE_OE_TYPE_CHECKER(oehierfragment,"openeye.oechem","OEHierFragment")
-DEFINE_OE_TYPE_CHECKER(oehierchain,  "openeye.oechem", "OEHierChain")
-DEFINE_OE_TYPE_CHECKER(oeinteractionhint,          "openeye.oechem", "OEInteractionHint")
-DEFINE_OE_TYPE_CHECKER(oeinteractionhintcontainer, "openeye.oechem", "OEInteractionHintContainer")
-
-// ---- Grid (openeye.oegrid) ----
-DEFINE_OE_TYPE_CHECKER(oescalargrid, "openeye.oegrid", "OEScalarGrid")
-
-// ---- Docking (openeye.oedocking) ----
-DEFINE_OE_TYPE_CHECKER(oereceptor,   "openeye.oedocking", "OEReceptor")
-
-#undef DEFINE_OE_TYPE_CHECKER
-
-// ---- OEScalarGrid return-type helper (zero-copy pointer swap) ----
-static PyObject* _oeio_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
-    if (!grid) {
-        Py_RETURN_NONE;
-    }
-    PyObject* oegrid_mod = PyImport_ImportModule("openeye.oegrid");
-    if (!oegrid_mod) {
-        delete grid;
-        return NULL;
-    }
-    PyObject* grid_cls = PyObject_GetAttrString(oegrid_mod, "OEScalarGrid");
-    Py_DECREF(oegrid_mod);
-    if (!grid_cls) {
-        delete grid;
-        return NULL;
-    }
-    PyObject* oe_grid = PyObject_CallNoArgs(grid_cls);
-    Py_DECREF(grid_cls);
-    if (!oe_grid) {
-        delete grid;
-        return NULL;
-    }
-    PyObject* thisAttr = PyObject_GetAttrString(oe_grid, "this");
-    if (!thisAttr) {
-        PyErr_Clear();
-        Py_DECREF(oe_grid);
-        delete grid;
-        return NULL;
-    }
-    _SwigPyObjectCompat* swig_this = (_SwigPyObjectCompat*)thisAttr;
-    delete reinterpret_cast<OESystem::OEScalarGrid*>(swig_this->ptr);
-    swig_this->ptr = grid;
-    Py_DECREF(thisAttr);
-    return oe_grid;
-}
-%}
-
-// ============================================================================
-// Typemap generator macros
-// ============================================================================
-
-// Generate const-ref and non-const-ref typemaps for a cross-runtime OpenEye type.
-// CPP_TYPE: fully qualified C++ type (e.g., OEChem::OEMolBase)
-// CHECKER:  isinstance checker function name
-// ERR_MSG:  error message on type mismatch
-%define OE_CROSS_RUNTIME_REF_TYPEMAPS(CPP_TYPE, CHECKER, ERR_MSG)
-
-%typemap(in) const CPP_TYPE& (void *argp = 0, int res = 0) {
-    res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
-    if (!SWIG_IsOK(res)) {
-        if (CHECKER($input)) {
-            argp = _oeio_extract_swig_ptr($input);
-            if (argp) res = SWIG_OK;
-        }
-    }
-    if (!SWIG_IsOK(res)) {
-        SWIG_exception_fail(SWIG_ArgError(res), ERR_MSG);
-    }
-    if (!argp) {
-        SWIG_exception_fail(SWIG_NullReferenceError, "Null reference.");
-    }
-    $1 = reinterpret_cast< $1_ltype >(argp);
-}
-
-%typemap(typecheck, precedence=10) const CPP_TYPE& {
-    void *vptr = 0;
-    int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
-    $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
-}
-
-%typemap(in) CPP_TYPE& (void *argp = 0, int res = 0) {
-    res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
-    if (!SWIG_IsOK(res)) {
-        if (CHECKER($input)) {
-            argp = _oeio_extract_swig_ptr($input);
-            if (argp) res = SWIG_OK;
-        }
-    }
-    if (!SWIG_IsOK(res)) {
-        SWIG_exception_fail(SWIG_ArgError(res), ERR_MSG);
-    }
-    if (!argp) {
-        SWIG_exception_fail(SWIG_NullReferenceError, "Null reference.");
-    }
-    $1 = reinterpret_cast< $1_ltype >(argp);
-}
-
-%typemap(typecheck, precedence=10) CPP_TYPE& {
-    void *vptr = 0;
-    int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
-    $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
-}
-
-%enddef
-
-// Generate nullable-pointer typemaps (accepts None) for a cross-runtime type.
-%define OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(CPP_TYPE, CHECKER, ERR_MSG)
-
-%typemap(in) const CPP_TYPE* (void *argp = 0, int res = 0) {
-    if ($input == Py_None) {
-        $1 = NULL;
-    } else {
-        res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
-        if (!SWIG_IsOK(res)) {
-            if (CHECKER($input)) {
-                argp = _oeio_extract_swig_ptr($input);
-                if (argp) res = SWIG_OK;
-            }
-        }
-        if (!SWIG_IsOK(res)) {
-            SWIG_exception_fail(SWIG_ArgError(res), ERR_MSG);
-        }
-        $1 = reinterpret_cast< $1_ltype >(argp);
-    }
-}
-
-%typemap(typecheck, precedence=10) const CPP_TYPE* {
-    if ($input == Py_None) {
-        $1 = 1;
-    } else {
-        void *vptr = 0;
-        int res = SWIG_ConvertPtr($input, &vptr, $descriptor, 0);
-        $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
-    }
-}
-
-%enddef
-
-// ============================================================================
-// Typemap declarations for all OpenEye types
-// ============================================================================
-// Each type gets const-ref and non-const-ref typemaps. Types that commonly
-// appear as optional parameters also get nullable-pointer typemaps.
-// These are inert until a wrapped function signature uses the type.
-
-// ---- Molecule hierarchy (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolBase,    _oeio_is_oemolbase,    "Expected OEMolBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMCMolBase,  _oeio_is_oemcmolbase,  "Expected OEMCMolBase-derived object (OEMCMolBase or OEMol).")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMol,        _oeio_is_oemol,        "Expected OEMol object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEGraphMol,   _oeio_is_oegraphmol,   "Expected OEGraphMol object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEQMol,       _oeio_is_oeqmol,       "Expected OEQMol object.")
-
-// ---- Atom / bond / conformer / residue / match (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEAtomBase,   _oeio_is_oeatombase,   "Expected OEAtomBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEBondBase,   _oeio_is_oebondbase,   "Expected OEBondBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEConfBase,   _oeio_is_oeconfbase,   "Expected OEConfBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEResidue,    _oeio_is_oeresidue,    "Expected OEResidue object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMatchBase,  _oeio_is_oematchbase,  "Expected OEMatchBase-derived object.")
-
-// ---- Molecule I/O (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolistream,  _oeio_is_oemolistream, "Expected oemolistream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolostream,  _oeio_is_oemolostream, "Expected oemolostream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolDatabase, _oeio_is_oemoldatabase,"Expected OEMolDatabase object.")
-
-// ---- Reactions (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEUniMolecularRxn, _oeio_is_oeunimolecularrxn, "Expected OEUniMolecularRxn object.")
-
-// ---- Platform streams (OEPlatform) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeifstream, _oeio_is_oeifstream, "Expected oeifstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeofstream, _oeio_is_oeofstream, "Expected oeofstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeisstream, _oeio_is_oeisstream, "Expected oeisstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeosstream, _oeio_is_oeosstream, "Expected oeosstream object.")
-
-// ---- Records (OESystem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OERecord,    _oeio_is_oerecord,    "Expected OERecord object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEMolRecord, _oeio_is_oemolrecord, "Expected OEMolRecord object.")
-
-// ---- Bio / hierarchy (OEBio) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEDesignUnit,   _oeio_is_oedesignunit, "Expected OEDesignUnit object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierView,     _oeio_is_oehierview,   "Expected OEHierView object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierResidue,  _oeio_is_oehierresidue,"Expected OEHierResidue object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierFragment,  _oeio_is_oehierfragment,"Expected OEHierFragment object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierChain,    _oeio_is_oehierchain,  "Expected OEHierChain object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHint,          _oeio_is_oeinteractionhint,          "Expected OEInteractionHint object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHintContainer, _oeio_is_oeinteractionhintcontainer, "Expected OEInteractionHintContainer object.")
-
-// ---- Grid (OESystem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEScalarGrid, _oeio_is_oescalargrid, "Expected OEScalarGrid-derived object.")
-OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, _oeio_is_oescalargrid, "Expected OEScalarGrid or None.")
-
-// OEScalarGrid return-type typemap (wraps C++ grid as native openeye.oegrid object)
-%typemap(out) OESystem::OEScalarGrid* {
-    $result = _oeio_wrap_as_oe_grid($1);
-    if (!$result) SWIG_fail;
-}
+%include "openeye_typemaps.i"
 
 // ---- Grid-list input typemaps (cross-runtime) ----
 // Convert a Python sequence of native openeye.oegrid.OEScalarGrid objects into a
@@ -369,11 +38,11 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, _oeio_is_oescalar
     Py_ssize_t n = PyTuple_GET_SIZE(keepalive);
     for (Py_ssize_t i = 0; i < n; ++i) {
         PyObject* item = PyTuple_GET_ITEM(keepalive, i);  // borrowed (keepalive owns it)
-        if (!_oeio_is_oescalargrid(item)) {
+        if (!_vallis_is_oescalargrid(item)) {
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _oeio_extract_swig_ptr(item);
+        void* p = _vallis_extract_swig_ptr(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_RuntimeError, "failed to extract grid pointer");
@@ -397,11 +66,11 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, _oeio_is_oescalar
     Py_ssize_t n = PyTuple_GET_SIZE(keepalive);
     for (Py_ssize_t i = 0; i < n; ++i) {
         PyObject* item = PyTuple_GET_ITEM(keepalive, i);  // borrowed (keepalive owns it)
-        if (!_oeio_is_oescalargrid(item)) {
+        if (!_vallis_is_oescalargrid(item)) {
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _oeio_extract_swig_ptr(item);
+        void* p = _vallis_extract_swig_ptr(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_RuntimeError, "failed to extract grid pointer");
@@ -413,9 +82,6 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, _oeio_is_oescalar
 %typemap(freearg) const std::vector<const OESystem::OEScalarGrid*>& {
     Py_XDECREF(keepalive$argnum);
 }
-
-// ---- Docking (OEDocking) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, _oeio_is_oereceptor, "Expected OEReceptor object.")
 
 // ============================================================================
 // Include STL typemaps
@@ -431,18 +97,18 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, _oeio_is_oereceptor, "Expec
 // The %exception block raises the most-specific Python subclass that matches
 // the C++ type, falling back to RuntimeError for foreign std::exceptions.
 %{
-static PyObject* _oeio_py_Error        = nullptr;
-static PyObject* _oeio_py_FormatError  = nullptr;
-static PyObject* _oeio_py_FileError    = nullptr;
+static PyObject* _molio_py_Error        = nullptr;
+static PyObject* _molio_py_FormatError  = nullptr;
+static PyObject* _molio_py_FileError    = nullptr;
 
 /// Install the Python exception classes so %exception can raise them.
 /// Called once from %pythoncode at module-import time.
-static void _oeio_set_exception_types(PyObject* err,
+static void _molio_set_exception_types(PyObject* err,
                                       PyObject* fmt_err,
                                       PyObject* file_err) {
-    Py_XINCREF(err);      _oeio_py_Error       = err;
-    Py_XINCREF(fmt_err);  _oeio_py_FormatError = fmt_err;
-    Py_XINCREF(file_err); _oeio_py_FileError   = file_err;
+    Py_XINCREF(err);      _molio_py_Error       = err;
+    Py_XINCREF(fmt_err);  _molio_py_FormatError = fmt_err;
+    Py_XINCREF(file_err); _molio_py_FileError   = file_err;
 }
 %}
 
@@ -450,23 +116,23 @@ static void _oeio_set_exception_types(PyObject* err,
 void _install_exception_types(PyObject* err,
                               PyObject* fmt_err,
                               PyObject* file_err) {
-    _oeio_set_exception_types(err, fmt_err, file_err);
+    _molio_set_exception_types(err, fmt_err, file_err);
 }
 %}
 
 %exception {
     try {
         $action
-    } catch (const oeio::FormatError& e) {
-        PyErr_SetString(_oeio_py_FormatError, e.what());
+    } catch (const Vallis::MolIO::FormatError& e) {
+        PyErr_SetString(_molio_py_FormatError, e.what());
         SWIG_fail;
-    } catch (const oeio::FileError& e) {
-        PyErr_SetString(_oeio_py_FileError, e.what());
+    } catch (const Vallis::MolIO::FileError& e) {
+        PyErr_SetString(_molio_py_FileError, e.what());
         SWIG_fail;
-    } catch (const oeio::Error& e) {
-        PyErr_SetString(_oeio_py_Error, e.what());
+    } catch (const Vallis::MolIO::Error& e) {
+        PyErr_SetString(_molio_py_Error, e.what());
         SWIG_fail;
-    } catch (const oeio::HandoffKindError& e) {
+    } catch (const Vallis::MolIO::HandoffKindError& e) {
         SWIG_exception(SWIG_ValueError, e.what());
     } catch (const std::exception& e) {
         SWIG_exception(SWIG_RuntimeError, e.what());
@@ -483,37 +149,37 @@ void _install_exception_types(PyObject* err,
 // ============================================================================
 // Version macros
 // ============================================================================
-#define OEIO_VERSION_MAJOR 0
-#define OEIO_VERSION_MINOR 7
-#define OEIO_VERSION_PATCH 6
+#define VALLIS_CHEM_VERSION_MAJOR 0
+#define VALLIS_CHEM_VERSION_MINOR 1
+#define VALLIS_CHEM_VERSION_PATCH 0
 
 // ============================================================================
 // Header includes for SWIG compilation
 // ============================================================================
 %{
-#include "oeio/oeio.h"
-#include "oeio/format_handler.h"
-#include "oeio/format_registry.h"
-#include "oeio/oechem_config.h"
-using namespace oeio;
+#include "vallis/chem/MolIO/MolIO.h"
+#include "vallis/chem/MolIO/format_handler.h"
+#include "vallis/chem/MolIO/format_registry.h"
+#include "vallis/chem/MolIO/oechem_config.h"
+using namespace Vallis::MolIO;
 
 // Force the linker to include the built-in handlers' objects from
-// liboeio.a so that their OEIO_REGISTER_FORMAT static initializers run.
-namespace oeio { void oeio_force_link_oechem_handler(); void oeio_force_link_cube_handler(); void oeio_force_link_fchk_handler(); void oeio_force_link_mmcif_handler(); }
-static struct _OeioForceLink {
-    _OeioForceLink() {
-        oeio::oeio_force_link_oechem_handler();
-        oeio::oeio_force_link_cube_handler();
-        oeio::oeio_force_link_fchk_handler();
-        oeio::oeio_force_link_mmcif_handler();
+// libvallis_chem so that their VALLIS_MOLIO_REGISTER_FORMAT static initializers run.
+namespace Vallis::MolIO { void oeio_force_link_oechem_handler(); void oeio_force_link_cube_handler(); void oeio_force_link_fchk_handler(); void oeio_force_link_mmcif_handler(); }
+static struct _MolIOForceLink {
+    _MolIOForceLink() {
+        Vallis::MolIO::oeio_force_link_oechem_handler();
+        Vallis::MolIO::oeio_force_link_cube_handler();
+        Vallis::MolIO::oeio_force_link_fchk_handler();
+        Vallis::MolIO::oeio_force_link_mmcif_handler();
     }
-} _oeio_force_link;
+} _molio_force_link;
 %}
 
 // ============================================================================
 // FormatInfo struct
 // ============================================================================
-namespace oeio {
+namespace Vallis::MolIO {
 
 struct FormatInfo {
     std::string name;
@@ -525,16 +191,16 @@ struct FormatInfo {
     bool supports_threaded_write;
 };
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
 // Template instantiations for STL containers
-%template(FormatInfoVector) std::vector<oeio::FormatInfo>;
+%template(FormatInfoVector) std::vector<Vallis::MolIO::FormatInfo>;
 %template(StringVector) std::vector<std::string>;
 
 // ============================================================================
 // FormatRegistry (limited API for Python)
 // ============================================================================
-namespace oeio {
+namespace Vallis::MolIO {
 
 class FormatRegistry {
 public:
@@ -545,12 +211,12 @@ private:
     FormatRegistry();
 };
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
 // ============================================================================
 // OEChem config structs
 // ============================================================================
-namespace oeio {
+namespace Vallis::MolIO {
 namespace oechem {
 
 const unsigned int CONF_TEST_DEFAULT = 0;
@@ -575,23 +241,23 @@ struct WriterConfig {
 };
 
 }  // namespace oechem
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
 // ============================================================================
 // In-memory serialization (Capability A)
 // ============================================================================
 %{
-#include "oeio/serialize.h"
+#include "vallis/chem/MolIO/serialize.h"
 %}
 
 // Binary-safe payload type: a std::string carrying raw bytes. Distinct typemaps
 // convert it to/from Python `bytes`, never `str`. These attach only to the
-// specially-named oeio::Bytes typedef, so the default std::string<->str mapping
+// specially-named Vallis::MolIO::Bytes typedef, so the default std::string<->str mapping
 // used elsewhere in this module is untouched.
-%typemap(out) oeio::Bytes {
+%typemap(out) Vallis::MolIO::Bytes {
     $result = PyBytes_FromStringAndSize($1.data(), (Py_ssize_t)$1.size());
 }
-%typemap(in) const oeio::Bytes& (oeio::Bytes tmp) {
+%typemap(in) const Vallis::MolIO::Bytes& (Vallis::MolIO::Bytes tmp) {
     char* buf = nullptr; Py_ssize_t len = 0;
     if (PyBytes_AsStringAndSize($input, &buf, &len) != 0) SWIG_fail;
     // The copy runs in the input typemap, before the %exception try/catch wraps
@@ -612,12 +278,12 @@ struct WriterConfig {
 // The `in` typemap above uses a stack-local buffer, so nothing needs freeing.
 // Override the default std_string freearg (reached via the Bytes->std::string
 // typedef) which would reference an undeclared res$argnum for this type.
-%typemap(freearg) const oeio::Bytes& "";
+%typemap(freearg) const Vallis::MolIO::Bytes& "";
 
 %{
 #include <optional>
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 /// \brief Raised for a hand-off kind other than "mc" or "graph".
 ///
@@ -630,12 +296,12 @@ public:
 
 namespace {
 
-const char* const HANDOFF_FAILED = "oeio: static-build molecule hand-off failed";
+const char* const HANDOFF_FAILED = "MolIO: static-build molecule hand-off failed";
 
 /// \brief A molecule owned by this module's OEChem, for the static-build
 /// hand-off.
 ///
-/// On a static OpenEye link, _oeio and Python's openeye.oechem are separate
+/// On a static OpenEye link, _MolIO_ext and Python's openeye.oechem are separate
 /// OEChem copies whose tag registries give the same name different integers,
 /// so a molecule touched by both holds data neither side can find. The
 /// hand-off keeps each molecule on one side: C++ reads into or writes from a
@@ -652,7 +318,7 @@ public:
         } else if (kind == "graph") {
             graph_.emplace();
         } else {
-            throw HandoffKindError("oeio: unknown molecule kind '" + kind +
+            throw HandoffKindError("MolIO: unknown molecule kind '" + kind +
                                    "' (expected \"mc\" or \"graph\")");
         }
     }
@@ -706,11 +372,11 @@ PyObject* handoff_bytes(const std::string& data) {
 }
 
 }  // namespace
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 %}
 
 %inline %{
-namespace oeio {
+namespace Vallis::MolIO {
 // Alias so the typemaps above bind only to the bytes entry points.
 using Bytes = std::string;
 
@@ -735,7 +401,7 @@ bool _mol_from_bytes(OEChem::OEMolBase& mol, const Bytes& data, unsigned fmt,
 }
 
 // --- format-token entry points: the C++ string overloads, which send the
-// mmCIF tokens to oeio's adapter. Python calls these for "cif"/"mmcif" only.
+// mmCIF tokens to MolIO's adapter. Python calls these for "cif"/"mmcif" only.
 std::string _mol_to_string_token(const OEChem::OEMolBase& mol, const std::string& fmt,
                                  unsigned flavor) {
     return mol_to_string(mol, fmt, flavor);
@@ -807,20 +473,20 @@ PyObject* _mol_from_string_token_oeb(const std::string& kind, const std::string&
 }
 
 unsigned _resolve_format(const std::string& fmt) { return resolve_format(fmt); }
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 %}
 
 // ============================================================================
 // Reader and Writer handles (Python-specific wrappers)
 // ============================================================================
-%newobject oeio::_open_reader;
-%newobject oeio::_open_writer;
+%newobject Vallis::MolIO::_open_reader;
+%newobject Vallis::MolIO::_open_writer;
 
 // Declare the classes for SWIG without constructors (Python never calls them directly)
 // Note: next() takes OEMolBase& (not OEGraphMol&) because the cross-SWIG-runtime
 // pointer extracted from Python openeye.oechem.OEGraphMol objects points to an
 // internal OEMolBase implementation, NOT to an OEGraphMol handle.
-namespace oeio {
+namespace Vallis::MolIO {
 class _ReaderHandle {
 public:
     bool next(OEChem::OEMolBase& mol);
@@ -870,11 +536,11 @@ _ReaderHandle* _open_reader(const std::string& path, const oechem::ReaderConfig&
 _WriterHandle* _open_writer(const std::string& path);
 _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig& config);
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
 // Full C++ definitions and factory functions (compiled but not parsed by SWIG)
 %{
-namespace oeio {
+namespace Vallis::MolIO {
 
 class _ReaderHandle {
 public:
@@ -912,7 +578,7 @@ public:
     /// Read mol + all N grids and wrap them as a Python tuple of native
     /// openeye.oegrid.OEScalarGrid objects. Returns a new reference to the
     /// tuple, or a new reference to Py_None at end-of-stream. Ownership of each
-    /// heap grid transfers to the Python object via _oeio_wrap_as_oe_grid.
+    /// heap grid transfers to the Python object via _vallis_wrap_as_oe_grid.
     PyObject* next_grid_tuple(OEChem::OEMolBase& mol) {
         if (!source_) Py_RETURN_NONE;
         std::vector<OESystem::OEScalarGrid> owned;
@@ -920,7 +586,7 @@ public:
         PyObject* tup = PyTuple_New(static_cast<Py_ssize_t>(owned.size()));
         if (!tup) return NULL;
         for (std::size_t i = 0; i < owned.size(); ++i) {
-            // Copy each grid onto the heap; _oeio_wrap_as_oe_grid adopts it. The
+            // Copy each grid onto the heap; _vallis_wrap_as_oe_grid adopts it. The
             // copy allocates, so guard against a throw leaving the partially
             // built tuple (and its already-inserted wrappers) leaked.
             OESystem::OEScalarGrid* heap = nullptr;
@@ -930,7 +596,7 @@ public:
                 Py_DECREF(tup);
                 throw;
             }
-            PyObject* py = _oeio_wrap_as_oe_grid(heap);
+            PyObject* py = _vallis_wrap_as_oe_grid(heap);
             if (!py) { Py_DECREF(tup); return NULL; }
             PyTuple_SET_ITEM(tup, static_cast<Py_ssize_t>(i), py);  // steals ref
         }
@@ -1025,12 +691,12 @@ _ReaderHandle* _open_reader_with(const std::string& path, const std::any& config
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
         throw FormatError(
-            "oeio: unrecognized file extension for '" + path + "'");
+            "MolIO: unrecognized file extension for '" + path + "'");
     }
     auto source = handler->make_reader(path, config);
     if (!source) {
         throw FileError(
-            "oeio: failed to create reader for '" + path + "'");
+            "MolIO: failed to create reader for '" + path + "'");
     }
     return new _ReaderHandle(std::move(source));
 }
@@ -1040,12 +706,12 @@ _WriterHandle* _open_writer_with(const std::string& path, const std::any& config
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
         throw FormatError(
-            "oeio: unrecognized file extension for '" + path + "'");
+            "MolIO: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->make_writer(path, config);
     if (!sink) {
         throw FileError(
-            "oeio: failed to create writer for '" + path + "'");
+            "MolIO: failed to create writer for '" + path + "'");
     }
     return new _WriterHandle(std::move(sink));
 }
@@ -1070,13 +736,13 @@ _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig&
     return _open_writer_with(path, std::any(config));
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 %}
 
 // ============================================================================
 // Context manager protocol for _WriterHandle
 // ============================================================================
-%extend oeio::_WriterHandle {
+%extend Vallis::MolIO::_WriterHandle {
 %pythoncode %{
     def __enter__(self):
         return self
@@ -1115,7 +781,7 @@ _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig&
 // ============================================================================
 %pythoncode %{
 class Error(RuntimeError):
-    """Base class for all oeio exceptions."""
+    """Base class for all MolIO exceptions."""
 
 
 class FormatError(Error):
@@ -1127,9 +793,9 @@ class FileError(Error):
 
 
 def _static_link():
-    """True when ``_oeio`` links OpenEye statically (the Windows wheel).
+    """True when ``_MolIO_ext`` links OpenEye statically (the Windows wheel).
 
-    A static link gives ``_oeio`` its own OEChem beside the one in Python's
+    A static link gives ``_MolIO_ext`` its own OEChem beside the one in Python's
     ``openeye`` package, and the two key generic data by different integer
     tags. Molecules then cross between them as OEB bytes (see
     :func:`_encode_oeb`); a shared link passes them directly. Unknown builds
@@ -1144,14 +810,14 @@ def _static_link():
 
 _STATIC_LINK = _static_link()
 
-_HANDOFF_FAILED = "oeio: static-build molecule hand-off failed"
+_HANDOFF_FAILED = "MolIO: static-build molecule hand-off failed"
 
 
 def _require_mol(mol):
     """Raise ``TypeError`` unless ``mol`` is an ``oechem.OEMolBase``.
 
     The hand-off helpers call this first, so a bad argument fails with
-    oeio's message before a reader consumes a record, as it does on a shared
+    MolIO's message before a reader consumes a record, as it does on a shared
     build, rather than with OEChem's overload error after.
 
     :param mol: The object to check.
@@ -1213,11 +879,11 @@ def _encode_oeb(mol):
 
 
 def _decode_oeb(mol, data):
-    """Decode OEB bytes from ``_oeio``'s OEChem into ``mol`` with Python's OEChem.
+    """Decode OEB bytes from ``_MolIO_ext``'s OEChem into ``mol`` with Python's OEChem.
 
     OEChem reports an atomless molecule as a failed read even after decoding
     its title and data, so a molecule that re-encodes to exactly ``data`` is
-    accepted. This assumes the SDK ``_oeio`` links and the installed
+    accepted. This assumes the SDK ``_MolIO_ext`` links and the installed
     ``openeye-toolkits`` encode an atomless record identically, which holds
     while they are the same version.
 
@@ -1237,10 +903,10 @@ def _decode_oeb(mol, data):
 class Reader:
     """Iterable, closeable molecule reader.
 
-    Returned by :func:`oeio.read`. Can be iterated directly or used as a
+    Returned by :func:`MolIO.read`. Can be iterated directly or used as a
     context manager for deterministic cleanup::
 
-        with oeio.read("mols.sdf") as reader:
+        with MolIO.read("mols.sdf") as reader:
             for mol in reader:
                 ...
 
@@ -1449,7 +1115,7 @@ def read(path, config=None):
 
     Example::
 
-        with oeio.read("input.sdf") as reader:
+        with MolIO.read("input.sdf") as reader:
             for mol in reader:
                 print(mol.GetTitle())
     """
@@ -1475,8 +1141,8 @@ def write(path, config=None):
 
     Example::
 
-        with oeio.write("output.sdf") as writer:
-            for mol in oeio.read("input.sdf"):
+        with MolIO.write("output.sdf") as writer:
+            for mol in MolIO.read("input.sdf"):
                 writer.append(mol)
     """
     if config is None:
@@ -1493,7 +1159,7 @@ def filter(iterable, predicate):
 
     Example::
 
-        heavy = oeio.filter(oeio.read("in.sdf"),
+        heavy = MolIO.filter(MolIO.read("in.sdf"),
             lambda mol: mol.NumAtoms() > 10)
     """
     for mol in iterable:
@@ -1510,7 +1176,7 @@ def transform(iterable, func):
 
     Example::
 
-        prepared = oeio.transform(oeio.read("in.sdf"),
+        prepared = MolIO.transform(MolIO.read("in.sdf"),
             lambda mol: oechem.OEAddExplicitHydrogens(mol))
     """
     for mol in iterable:

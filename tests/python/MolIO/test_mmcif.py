@@ -1,4 +1,4 @@
-"""Tests for oeio's native mmCIF reader/writer from Python."""
+"""Tests for MolIO's native mmCIF reader/writer from Python."""
 
 import gzip
 from pathlib import Path
@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 from openeye import oechem
 
-import oeio
+from vallis.chem import MolIO
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "mmcif"
+DATA = Path(__file__).resolve().parents[2] / "data" / "mmcif"
 
 
 def _pairs(mol):
@@ -17,14 +17,14 @@ def _pairs(mol):
 
 class TestMmcifRead:
     def test_schrodinger_file_has_seqres_for_chain_r(self):
-        with oeio.read(str(DATA / "schrodinger_style.cif")) as reader:
+        with MolIO.read(str(DATA / "schrodinger_style.cif")) as reader:
             mol = next(reader)
         seqres = [v for t, v in _pairs(mol) if t == "SEQRES"]
         assert seqres and seqres[0].split()[1] == "R"
         assert oechem.OEHasMMCIFData(mol)
 
     def test_pdb_read_pairs_visible(self):
-        with oeio.read(str(DATA / "1crn.pdb.gz")) as reader:
+        with MolIO.read(str(DATA / "1crn.pdb.gz")) as reader:
             mol = next(reader)
         assert any(t == "SEQRES" for t, _ in _pairs(mol))
 
@@ -34,7 +34,7 @@ class TestMmcifRead:
             b"HEADER    CAF\xc9" + b" " * 36 + b"01-JAN-20   9ZZZ\n"
             b"ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N\n"
             b"END\n")
-        with oeio.read(str(path)) as reader:
+        with MolIO.read(str(path)) as reader:
             mol = next(reader)
         assert mol.NumAtoms() == 1
         assert oechem.OEHasPDBData(mol, "HEADER")
@@ -52,54 +52,54 @@ class TestMmcifRead:
             "ATOM 3 N N  GLY A 1 0.100 0.000 0.000 1 A 2\n"
             "ATOM 2 C CA GLY A 1 1.458 0.000 0.000 1 A 1\n"
             "ATOM 4 C CA GLY A 1 1.558 0.000 0.000 1 A 2\n")
-        with oeio.read(str(path)) as reader:
+        with MolIO.read(str(path)) as reader:
             mols = [oechem.OEGraphMol(m) for m in reader]
         assert [m.NumAtoms() for m in mols] == [2, 2]
-        assert oeio.from_string(path.read_text(), "mmcif").NumAtoms() == 2
+        assert MolIO.from_string(path.read_text(), "mmcif").NumAtoms() == 2
 
 
 class TestMmcifWrite:
     def test_python_side_seqres_edit_reaches_file(self, tmp_path):
-        with oeio.read(str(DATA / "1crn.pdb.gz")) as reader:
+        with MolIO.read(str(DATA / "1crn.pdb.gz")) as reader:
             mol = next(reader)
         oechem.OEDeletePDBData(mol, "SEQRES")
         oechem.OEAddPDBData(mol, "SEQRES", "   1 A    2  THR CYS")
         out = tmp_path / "edited.cif"
-        with oeio.write(str(out)) as writer:
+        with MolIO.write(str(out)) as writer:
             writer.append(mol)
         text = out.read_text()
         assert "_entity_poly_seq" in text
         assert "THR" in text and text.count("_entity_poly_seq.mon_id") == 1
-        with oeio.read(str(out)) as reader:
+        with MolIO.read(str(out)) as reader:
             back = next(reader)
         assert [v for t, v in _pairs(back) if t == "SEQRES"] == ["   1 A    2  THR CYS"]
         # the caller's molecule is unchanged by the write bridge
         assert [v for t, v in _pairs(mol) if t == "SEQRES"] == ["   1 A    2  THR CYS"]
 
     def test_round_trip_through_cif_preserves_header(self, tmp_path):
-        with oeio.read(str(DATA / "3htb.pdb.gz")) as reader:
+        with MolIO.read(str(DATA / "3htb.pdb.gz")) as reader:
             mol = next(reader)
         out = tmp_path / "3htb.cif"
-        with oeio.write(str(out)) as writer:
+        with MolIO.write(str(out)) as writer:
             writer.append(mol)
-        with oeio.read(str(out)) as reader:
+        with MolIO.read(str(out)) as reader:
             back = next(reader)
         tags = {t.strip() for t, _ in _pairs(back)}
         assert {"HEADER", "COMPND", "SOURCE", "SEQRES", "HELIX", "SHEET", "REVDAT", "JRNL"} <= tags
 
     def test_nan_coordinate_is_a_write_error(self):
-        with oeio.read(str(DATA / "1crn.pdb.gz")) as reader:
+        with MolIO.read(str(DATA / "1crn.pdb.gz")) as reader:
             mol = next(reader)
         atom = next(iter(mol.GetAtoms()))
         _, y, z = mol.GetCoords(atom)
         mol.SetCoords(atom, oechem.OEFloatArray([float("nan"), y, z]))
-        with pytest.raises(oeio.FormatError, match="non-finite"):
-            oeio.to_string(mol, "mmcif")
+        with pytest.raises(MolIO.FormatError, match="non-finite"):
+            MolIO.to_string(mol, "mmcif")
 
 
 def _edited_1crn():
     """Read 1crn and replace its SEQRES from Python, as a caller would."""
-    with oeio.read(str(DATA / "1crn.pdb.gz")) as reader:
+    with MolIO.read(str(DATA / "1crn.pdb.gz")) as reader:
         mol = next(reader)
     oechem.OEDeletePDBData(mol, "SEQRES")
     oechem.OEAddPDBData(mol, "SEQRES", "   1 A    2  THR CYS")
@@ -127,7 +127,7 @@ class TestMmcifTokens:
 
     def test_to_string_carries_python_side_seqres_edit(self):
         mol = _edited_1crn()
-        text = oeio.to_string(mol, "cif")
+        text = MolIO.to_string(mol, "cif")
         assert _poly_seq_monomers(text) == ["THR", "CYS"]
         # the caller's molecule is unchanged by the write bridge
         assert _seqres(mol) == ["   1 A    2  THR CYS"]
@@ -140,36 +140,36 @@ class TestMmcifTokens:
         assert oechem.OEReadMolecule(ifs, mol)
         oechem.OEDeletePDBData(mol, "SEQRES")
         oechem.OEAddPDBData(mol, "SEQRES", "   1 A    2  THR CYS")
-        assert _poly_seq_monomers(oeio.to_string(mol, "mmcif")) == ["THR", "CYS"]
+        assert _poly_seq_monomers(MolIO.to_string(mol, "mmcif")) == ["THR", "CYS"]
         assert _seqres(mol) == ["   1 A    2  THR CYS"]
 
     def test_from_string_pairs_and_block_visible(self):
-        text = oeio.to_string(_edited_1crn(), "cif")
-        back = oeio.from_string(text, "mmcif")
+        text = MolIO.to_string(_edited_1crn(), "cif")
+        back = MolIO.from_string(text, "mmcif")
         assert _seqres(back) == ["   1 A    2  THR CYS"]
         assert oechem.OEHasMMCIFData(back)
 
     def test_from_string_into_pairs_visible(self):
         text = (DATA / "schrodinger_style.cif").read_text()
         dst = oechem.OEGraphMol()
-        assert oeio.from_string_into(dst, text, "mmcif") is True
+        assert MolIO.from_string_into(dst, text, "mmcif") is True
         seqres = _seqres(dst)
         assert seqres and seqres[0].split()[1] == "R"
         assert oechem.OEHasMMCIFData(dst)
 
     def test_bytes_round_trip_carries_seqres_edit(self):
         mol = _edited_1crn()
-        data = oeio.to_bytes(mol, "cif", gzip=True)
+        data = MolIO.to_bytes(mol, "cif", gzip=True)
         assert _poly_seq_monomers(gzip.decompress(data).decode()) == ["THR", "CYS"]
         assert _seqres(mol) == ["   1 A    2  THR CYS"]
-        back = oeio.from_bytes(data, "cif", gzip=True)
+        back = MolIO.from_bytes(data, "cif", gzip=True)
         assert _seqres(back) == ["   1 A    2  THR CYS"]
         assert oechem.OEHasMMCIFData(back)
 
     def test_from_bytes_into_pairs_visible(self):
-        data = oeio.to_bytes(_edited_1crn(), "mmcif")
+        data = MolIO.to_bytes(_edited_1crn(), "mmcif")
         dst = oechem.OEMol()
-        assert oeio.from_bytes_into(dst, data, "mmcif") is True
+        assert MolIO.from_bytes_into(dst, data, "mmcif") is True
         assert _seqres(dst) == ["   1 A    2  THR CYS"]
         assert oechem.OEHasMMCIFData(dst)
 
@@ -186,12 +186,12 @@ def _latin1_pdb(tmp_path):
 
 
 def _read_first(path):
-    with oeio.read(str(path)) as reader:
+    with MolIO.read(str(path)) as reader:
         return next(reader)
 
 
 def _write(mol, path):
-    with oeio.write(str(path)) as writer:
+    with MolIO.write(str(path)) as writer:
         writer.append(mol)
     return path.read_bytes()
 
@@ -236,7 +236,7 @@ class TestNonUtf8Bytes:
 
     def test_latin1_byte_survives_to_bytes_cif(self, tmp_path):
         mol = _read_first(_latin1_pdb(tmp_path))
-        data = oeio.to_bytes(mol, "cif")
+        data = MolIO.to_bytes(mol, "cif")
         assert b"CAF\xc9" in data
         assert b"\xef\xbf\xbd" not in data
 
@@ -257,7 +257,7 @@ class TestNonUtf8Bytes:
         assert b"REMARK   1 CAF\xc9 REMARK" in pdb
         assert b"SEQRES   1 A    2  THR CYS" in pdb
         assert b"\xef\xbf\xbd" not in pdb
-        cif = oeio.to_bytes(mol, "cif")
+        cif = MolIO.to_bytes(mol, "cif")
         assert b"CAF\xc9" in cif
         assert b"\xef\xbf\xbd" not in cif
         assert _poly_seq_monomers(cif.decode("utf-8", "replace")) == ["THR", "CYS"]
@@ -273,6 +273,6 @@ class TestNonUtf8Bytes:
 
     def test_non_utf8_mmcif_block_does_not_fail_write(self, tmp_path):
         mol = _latin1_mmcif_block_mol(tmp_path)
-        assert oeio.to_bytes(mol, "cif")
+        assert MolIO.to_bytes(mol, "cif")
         assert _write(mol, tmp_path / "out.pdb")
         assert oechem.OEHasMMCIFData(mol)

@@ -5,12 +5,12 @@ shared and static builds alike; ``scripts/test_static.sh`` runs the static
 lane.
 """
 
-import oeio
+from vallis.chem import MolIO
 import pytest
-from oeio import oeio as swig
+from vallis.chem import _MolIO as swig
 from openeye import oechem, oegrid
 
-HANDOFF_FAILED = "oeio: static-build molecule hand-off failed"
+HANDOFF_FAILED = "MolIO: static-build molecule hand-off failed"
 
 TINY_PDB = (
     "ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N\n"
@@ -52,7 +52,7 @@ def _tagged_graph():
 class TestReadHandoff:
     @pytest.mark.parametrize("kind, cls", [("mc", oechem.OEMol), ("graph", oechem.OEGraphMol)])
     def test_next_oeb_carries_title_and_sd_data(self, tmp_path, kind, cls):
-        reader = oeio.read(_tagged_sdf(tmp_path))
+        reader = MolIO.read(_tagged_sdf(tmp_path))
         mol = _decode(reader._handle.next_oeb(kind), cls)
         assert mol.GetTitle() == "ethanol"
         # An SDF read into an OEMol puts each record's SD tags on the conformer.
@@ -60,38 +60,38 @@ class TestReadHandoff:
         assert oechem.OEGetSDData(holder, "foo") == "bar"
 
     def test_next_oeb_mc_keeps_every_conformer(self, multiconf_oeb):
-        reader = oeio.read(multiconf_oeb)
+        reader = MolIO.read(multiconf_oeb)
         mol = _decode(reader._handle.next_oeb("mc"), oechem.OEMol)
         assert (mol.GetTitle(), mol.NumConfs()) == ("ethanol_mc", 3)
 
     def test_next_oeb_returns_none_at_end_of_stream(self, tmp_path):
-        reader = oeio.read(_tagged_sdf(tmp_path))
+        reader = MolIO.read(_tagged_sdf(tmp_path))
         assert reader._handle.next_oeb("graph") is not None
         assert reader._handle.next_oeb("graph") is None
 
     def test_next_oeb_raises_the_source_format_error(self, fchk_bad_z_file):
-        reader = oeio.read(fchk_bad_z_file)
-        with pytest.raises(oeio.FormatError):
+        reader = MolIO.read(fchk_bad_z_file)
+        with pytest.raises(MolIO.FormatError):
             reader._handle.next_oeb("mc")
 
     def test_unknown_kind_raises_value_error_without_reading(self, tmp_path):
-        reader = oeio.read(_tagged_sdf(tmp_path))
+        reader = MolIO.read(_tagged_sdf(tmp_path))
         with pytest.raises(ValueError, match="unknown molecule kind"):
             reader._handle.next_oeb("query")
         assert reader._handle.next_oeb("graph") is not None
 
     def test_next_grids_oeb_unknown_kind_raises_value_error(self, mo_cube_file):
-        reader = oeio.read(mo_cube_file)
+        reader = MolIO.read(mo_cube_file)
         with pytest.raises(ValueError, match="unknown molecule kind"):
             reader._handle.next_grids_oeb("query", [oegrid.OEScalarGrid()])
 
     def test_next_grid_tuple_oeb_unknown_kind_raises_value_error(self, mo_cube_file):
-        reader = oeio.read(mo_cube_file)
+        reader = MolIO.read(mo_cube_file)
         with pytest.raises(ValueError, match="unknown molecule kind"):
             reader._handle.next_grid_tuple_oeb("query")
 
     def test_next_grids_oeb_fills_grids_and_reports_n(self, mo_cube_file):
-        reader = oeio.read(mo_cube_file)
+        reader = MolIO.read(mo_cube_file)
         g0 = oegrid.OEScalarGrid()
         n, data = reader._handle.next_grids_oeb("mc", [g0])
         assert n == 3
@@ -100,7 +100,7 @@ class TestReadHandoff:
         assert reader._handle.next_grids_oeb("mc", [g0]) is None
 
     def test_next_grid_tuple_oeb_returns_bytes_and_grids(self, mo_cube_file):
-        reader = oeio.read(mo_cube_file)
+        reader = MolIO.read(mo_cube_file)
         data, grids = reader._handle.next_grid_tuple_oeb("mc")
         assert len(grids) == 3
         assert grids[2].GetValues()[1] == 12.0
@@ -113,14 +113,14 @@ class TestWriteHandoff:
     def test_append_oeb_writes_title_and_sd_data(self, tmp_path, kind):
         mol = oechem.OEMol(_tagged_graph()) if kind == "mc" else _tagged_graph()
         path = str(tmp_path / "out.sdf")
-        with oeio.write(path) as writer:
+        with MolIO.write(path) as writer:
             assert writer.append_oeb(_encode(mol), kind) is True
         with oechem.oemolistream(path) as ifs:
             back = next(iter(ifs.GetOEGraphMols()))
         assert (back.GetTitle(), oechem.OEGetSDData(back, "foo")) == ("ethanol", "bar")
 
     def test_append_oeb_mc_keeps_every_conformer_and_its_data(self, tmp_path):
-        # Built in Python, not read through oeio, so only Python's OEChem has
+        # Built in Python, not read through MolIO, so only Python's OEChem has
         # touched it before the hand-off.
         mol = oechem.OEMol()
         oechem.OESmilesToMol(mol, "CCO")
@@ -132,7 +132,7 @@ class TestWriteHandoff:
             conf.SetTitle(f"conf{i}")
             oechem.OESetSDData(conf, "index", str(i))
         out = str(tmp_path / "out.oeb")
-        with oeio.write(out) as writer:
+        with MolIO.write(out) as writer:
             assert writer.append_oeb(_encode(mol), "mc") is True
         with oechem.oemolistream(out) as ifs:
             back = oechem.OEMol()
@@ -141,32 +141,32 @@ class TestWriteHandoff:
             ("conf0", "0"), ("conf1", "1"), ("conf2", "2")]
 
     def test_append_oeb_rejects_bytes_that_are_not_oeb(self, tmp_path):
-        with oeio.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(
-            oeio.FormatError, match=HANDOFF_FAILED
+        with MolIO.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(
+            MolIO.FormatError, match=HANDOFF_FAILED
         ):
             writer.append_oeb(b"not oeb", "graph")
 
     def test_append_oeb_unknown_kind_raises_value_error(self, tmp_path):
-        with oeio.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(
+        with MolIO.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(
             ValueError, match="unknown molecule kind"
         ):
             writer.append_oeb(_encode(_tagged_graph()), "query")
 
     def test_append_grids_oeb_unknown_kind_raises_value_error(self, mo_cube_file, tmp_path):
-        with oeio.read(mo_cube_file) as reader:
+        with MolIO.read(mo_cube_file) as reader:
             mol, grids = next(iter(reader.with_grids()))
-        with oeio.write(str(tmp_path / "out.cube")) as writer, pytest.raises(
+        with MolIO.write(str(tmp_path / "out.cube")) as writer, pytest.raises(
             ValueError, match="unknown molecule kind"
         ):
             writer.append_grids_oeb(_encode(mol), "query", list(grids))
 
     def test_append_grids_oeb_writes_a_cube(self, mo_cube_file, tmp_path):
-        with oeio.read(mo_cube_file) as reader:
+        with MolIO.read(mo_cube_file) as reader:
             mol, grids = next(iter(reader.with_grids()))
         out = str(tmp_path / "out.cube")
-        with oeio.write(out) as writer:
+        with MolIO.write(out) as writer:
             assert writer.append_grids_oeb(_encode(mol), "mc", list(grids)) is True
-        with oeio.read(out) as reader:
+        with MolIO.read(out) as reader:
             _, back = next(iter(reader.with_grids()))
         assert len(back) == 3
         assert back[2].GetValues()[1] == 12.0
@@ -189,7 +189,7 @@ class TestSerializerHandoff:
         assert "<k>\nv\n" in text
 
     def test_to_bytes_oeb_rejects_bytes_that_are_not_oeb(self):
-        with pytest.raises(oeio.FormatError, match=HANDOFF_FAILED):
+        with pytest.raises(MolIO.FormatError, match=HANDOFF_FAILED):
             swig._mol_to_bytes_oeb(b"not oeb", "graph", oechem.OEFormat_SDF, 0, False)
 
     def test_from_bytes_oeb_parses_and_returns_oeb(self):
@@ -245,7 +245,7 @@ class TestPythonDecode:
         assert (back.GetTitle(), oechem.OEGetSDData(back, "k")) == ("x", "v")
 
     def test_decode_rejects_bytes_that_are_not_oeb(self):
-        with pytest.raises(oeio.FormatError, match=HANDOFF_FAILED):
+        with pytest.raises(MolIO.FormatError, match=HANDOFF_FAILED):
             swig._decode_oeb(oechem.OEGraphMol(), b"not oeb")
 
     @pytest.mark.parametrize("cls, kind", [(oechem.OEMol, "mc"), (oechem.OEGraphMol, "graph"),
@@ -255,23 +255,23 @@ class TestPythonDecode:
 
 
 class TestNonMoleculeArguments:
-    """A non-molecule fails with oeio's TypeError before any record is consumed."""
+    """A non-molecule fails with MolIO's TypeError before any record is consumed."""
 
     @pytest.mark.parametrize("bad", [None, 3, "CCO"])
     def test_read_into_does_not_consume_a_record(self, tmp_path, bad):
-        with oeio.read(_tagged_sdf(tmp_path)) as reader:
+        with MolIO.read(_tagged_sdf(tmp_path)) as reader:
             with pytest.raises(TypeError):
                 reader.read_into(bad)
             assert reader.read_into(oechem.OEGraphMol()) is True
 
     def test_to_bytes_rejects_none(self):
         with pytest.raises(TypeError):
-            oeio.to_bytes(None)
+            MolIO.to_bytes(None)
 
     def test_to_string_rejects_none(self):
         with pytest.raises(TypeError):
-            oeio.to_string(None, "sdf")
+            MolIO.to_string(None, "sdf")
 
     def test_append_rejects_none(self, tmp_path):
-        with oeio.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(TypeError):
+        with MolIO.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(TypeError):
             writer.append(None)

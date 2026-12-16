@@ -1,14 +1,62 @@
 include(OpenEyeSWIG)
 
+# Ask SWIG for the files each .i includes, so editing a public header or
+# openeye_typemaps.i regenerates the wrappers.
+set(SWIG_USE_SWIG_DEPENDENCIES TRUE)
+
+# Every extension, libvallis_chem and _build_info.py land in this one
+# directory: openeye_add_swig_module copies its first LINK_LIBS target beside
+# the extension, so separate directories would leave several copies of the
+# library, and with them several MolIO format registries.
+set(VALLIS_CHEM_PYTHON_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/python/vallis/chem")
+
+# Each openeye_add_swig_module call rewrites the shared _build_info.py, so all
+# calls pass the same list (oeio's and oehealth's merged) and the file does
+# not depend on which extension was built last.
+set(VALLIS_CHEM_EXPECTED_LIB_VARS
+    OECHEM_LIBRARY OESYSTEM_LIBRARY OEPLATFORM_LIBRARY
+    OEMATH_LIBRARY OEZSTD_LIBRARY OEBIO_LIBRARY OEGRID_LIBRARY
+    OEQUACPAC_LIBRARY OESZYBKI_LIBRARY OEMMFF_LIBRARY OEFF_LIBRARY
+    OESMIRNOFF_LIBRARY OEAMBER_LIBRARY OEAM1BCC_LIBRARY OEAM1_LIBRARY
+    OEMOLPOTENTIAL_LIBRARY OEOPT_LIBRARY
+)
+
+# openeye_add_swig_module assumes the extension sits directly in
+# site-packages/<pkg>/; ours sit in site-packages/vallis/chem/, one level
+# deeper below the openeye package.
+if(APPLE)
+    set(_VALLIS_CHEM_SWIG_ORIGIN "@loader_path")
+else()
+    set(_VALLIS_CHEM_SWIG_ORIGIN "$ORIGIN")
+endif()
+set(VALLIS_CHEM_EXTENSION_RPATH
+    "${_VALLIS_CHEM_SWIG_ORIGIN};${_VALLIS_CHEM_SWIG_ORIGIN}/../../openeye/libs/${OpenEyePython_PLATFORM}")
+
+# Module naming. Each .i declares %module(package="vallis.chem") _<Module>, so
+# a cross-repository %import resolves base classes to the proxy
+# vallis.chem._<Module>. The compiled extension is _<Module>_ext: SWIG's
+# default low-level name, __<Module>, is name-mangled inside the proxy's class
+# bodies and the import fails.
+#
+# NAME _<Module> keeps the target name _<Module>_python and makes
+# openeye_add_swig_module copy the proxy to _<Module>.py. It also passes
+# -module __<Module>, which overrides the %module name for this one SWIG run;
+# that only renames the intermediate proxy in the build tree (__<Module>.py),
+# because -interface fixes the extension name the proxy imports. The
+# generated proxy and wrapper are otherwise identical to a -module _<Module>
+# run. OUTPUT_NAME must match -interface, since the extension's init function
+# is PyInit_<interface>.
 openeye_add_swig_module(
-    NAME vallischem
-    SWIG_FILE vallischem.i
-    LINK_LIBS vallischem
-    PYTHON_OUTPUT_DIR ${CMAKE_SOURCE_DIR}/python/vallischem
-    STABLE_ABI ${VALLISCHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen"
-    EXPECTED_LIB_VARS
-        OECHEM_LIBRARY OESYSTEM_LIBRARY OEPLATFORM_LIBRARY
-        OEMATH_LIBRARY OEZSTD_LIBRARY
-    INIT_PY ${CMAKE_SOURCE_DIR}/python/vallischem/__init__.py
+    NAME _MolIO
+    SWIG_FILE MolIO.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS "-doxygen" "-interface" "_MolIO_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_MolIO_python PROPERTIES
+    OUTPUT_NAME _MolIO_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )

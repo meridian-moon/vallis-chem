@@ -1,13 +1,13 @@
 [build-system]
-requires = ["scikit-build-core>=0.8", "swig>=4.0"]
+requires = ["scikit-build-core>=0.8", "swig>=4.4.1"]
 build-backend = "scikit_build_core.build"
 
 [project]
-name = "vallischem"
+name = "vallis-chem"
 version = "0.1.0"
-description = "A C++/Python library using OpenEye Toolkits"
+description = "Molecule I/O and molecule health checks on the OpenEye Toolkits"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt", "LICENSES/*.txt"]
 requires-python = ">=3.11"
 authors = [
     { name = "Scott Johnson", email = "you@example.com" },
@@ -22,9 +22,13 @@ classifiers = [
 ]
 dependencies = [
     "openeye-toolkits>=2026.1",
+    "rich>=13.0",
+    "click>=8.2",
+    "rich-click>=1.8.9",
 ]
 
 [project.optional-dependencies]
+view = ["cnotebook>=4.0"]
 dev = ["pytest>=7.0", "vrzn>=0.1.0"]
 
 [tool.pytest.ini_options]
@@ -36,7 +40,7 @@ addopts = "-v"
 cmake.version = ">=3.21"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["vallischem_python"]
+build.targets = ["_MolIO_python"]
 wheel.install-dir = "."
 logging.level = "INFO"
 strict-config = false
@@ -44,11 +48,11 @@ wheel.py-api = "cp311"
 wheel.exclude = ["**.pyc", "**/__pycache__", "*.a", "CMakeFiles/**"]
 
 [tool.scikit-build.cmake.define]
-VALLISCHEM_BUILD_TESTS = "OFF"
-VALLISCHEM_BUILD_PYTHON = "ON"
+VALLIS_CHEM_BUILD_TESTS = "OFF"
+VALLIS_CHEM_BUILD_PYTHON = "ON"
 OPENEYE_USE_SHARED = "ON"
-VALLISCHEM_USE_STABLE_ABI = "ON"
-VALLISCHEM_UNIVERSAL2 = "OFF"
+VALLIS_CHEM_USE_STABLE_ABI = "ON"
+VALLIS_CHEM_UNIVERSAL2 = "OFF"
 
 # =============================================================================
 # TOML-driven build configuration for scripts/build_python.py
@@ -57,7 +61,7 @@ VALLISCHEM_UNIVERSAL2 = "OFF"
 # The script itself is identical across all projects — only this config changes.
 [tool.oe-build]
 package-name = "vallischem"
-cmake-test-flag = "VALLISCHEM_BUILD_TESTS"
+cmake-test-flag = "VALLIS_CHEM_BUILD_TESTS"
 rpath-strategy = "platform"  # "platform" = @loader_path/../openeye/libs/{platform}, "simple" = @loader_path
 
 # OpenEye libraries that are expected to be missing from delocate

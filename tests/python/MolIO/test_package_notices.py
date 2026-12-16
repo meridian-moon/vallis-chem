@@ -7,13 +7,13 @@ from importlib import metadata
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
-@pytest.mark.skipif(os.environ.get("OEIO_CHECK_INSTALLED") != "1",
-                    reason="set OEIO_CHECK_INSTALLED=1 to check an installed wheel")
+@pytest.mark.skipif(os.environ.get("VALLIS_CHEM_CHECK_INSTALLED") != "1",
+                    reason="set VALLIS_CHEM_CHECK_INSTALLED=1 to check an installed wheel")
 def test_installed_distribution_carries_notices():
-    names = {str(f) for f in metadata.distribution("oeio").files or []}
+    names = {str(f) for f in metadata.distribution("vallis-chem").files or []}
     for suffix in ("licenses/THIRD_PARTY_NOTICES.txt",
                    "licenses/LICENSES/gemmi-MPL-2.0.txt",
                    "licenses/LICENSES/PEGTL-MIT.txt"):

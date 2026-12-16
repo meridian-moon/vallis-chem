@@ -175,11 +175,6 @@ docs/cpp-api/
 .pybuilder/
 target/
 
-# SWIG generated
-python/vallischem/vallischem.py
-python/vallischem/_vallischem.so
-python/vallischem/_build_info.py
-
 # IDE
 .vscode/
 .idea/
@@ -208,12 +203,12 @@ CMakeUserPresets.json
 
 # Worktrees
 .worktrees/
-.gitignore.tmp__
 
 # vallis-chem build outputs
 python/vallis/chem/_sdk/
 python/vallis/chem/*.so
 python/vallis/chem/*.dylib
+python/vallis/chem/_*_ext*
 python/vallis/chem/_MolIO.py
 python/vallis/chem/_MolHealth.py
 python/vallis/chem/_build_info.py

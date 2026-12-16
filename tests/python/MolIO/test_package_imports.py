@@ -7,11 +7,11 @@ import sys
 
 
 def test_import_does_not_load_openeye_runtime_modules(monkeypatch, tmp_path):
-    """Importing oeio should not import openeye.libs or openeye.oechem."""
-    package = "oeio"
-    source_dir = tmp_path / package
+    """Importing vallis.chem.MolIO should not import openeye.libs or openeye.oechem."""
+    package = "vallis"
+    source_dir = tmp_path / "vallis" / "chem"
     shutil.copytree(
-        "python/oeio",
+        "python/vallis/chem",
         source_dir,
         ignore=shutil.ignore_patterns(
             "__pycache__",
@@ -29,7 +29,7 @@ def test_import_does_not_load_openeye_runtime_modules(monkeypatch, tmp_path):
         "OPENEYE_EXPECTED_LIBS = ['liboechem-4.3.0.1.dylib']\n"
         "OPENEYE_BUILD_VERSION = '4.3.0.1'\n"
     )
-    (source_dir / "oeio.py").write_text(
+    (source_dir / "_MolIO.py").write_text(
         "class _Stub:\n"
         "    def __init__(self, *args, **kwargs):\n"
         "        pass\n"
@@ -63,7 +63,7 @@ def test_import_does_not_load_openeye_runtime_modules(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: [])
 
-    importlib.import_module(package)
+    importlib.import_module("vallis.chem.MolIO")
 
     assert not marker.exists()
     assert "openeye.libs" not in sys.modules
@@ -74,11 +74,11 @@ def test_import_uses_user_cache_for_broken_openeye_runtime_compat_symlink(
     monkeypatch,
     tmp_path,
 ):
-    """Broken OpenEye runtime symlinks should not mutate oeio."""
-    package = "oeio"
-    source_dir = tmp_path / package
+    """Broken OpenEye runtime symlinks should not mutate vallis.chem."""
+    package = "vallis"
+    source_dir = tmp_path / "vallis" / "chem"
     shutil.copytree(
-        f"python/{package}",
+        "python/vallis/chem",
         source_dir,
         ignore=shutil.ignore_patterns(
             "__pycache__",
@@ -98,7 +98,7 @@ def test_import_uses_user_cache_for_broken_openeye_runtime_compat_symlink(
         f"OPENEYE_EXPECTED_LIBS = [{expected_name!r}]\n"
         "OPENEYE_BUILD_VERSION = '2025.2.1'\n"
     )
-    (source_dir / f"{package}.py").write_text(
+    (source_dir / "_MolIO.py").write_text(
         'class _Stub:\n    def __init__(self, *args, **kwargs):\n        pass\n    def __call__(self, *args, **kwargs):\n        return None\n\ndef __getattr__(name):\n    return _Stub\n'
     )
 
@@ -138,7 +138,7 @@ def test_import_uses_user_cache_for_broken_openeye_runtime_compat_symlink(
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: [])
 
 
-    importlib.import_module(package)
+    importlib.import_module("vallis.chem.MolIO")
 
     assert not marker.exists()
     assert "openeye.libs" not in sys.modules
