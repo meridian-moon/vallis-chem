@@ -28,11 +28,13 @@ chemistry half of oehealth 0.4.0. See [CHANGELOG.md](CHANGELOG.md).
 ## Install from PyPI
 
 PyPI has wheels for Python 3.11 and newer on Linux (x86_64, aarch64), macOS
-(arm64) and Windows (x86_64). Their `openeye-toolkits` dependency is not on
-PyPI, so pip also needs OpenEye's package index:
+(arm64) and Windows (x86_64). OpenEye publishes their `openeye-toolkits`
+dependency only on its own package index, so install it from that index alone
+first, then install vallis-chem from PyPI:
 
 ```bash
-pip install vallis-chem --extra-index-url https://pypi.anaconda.org/openeye/simple
+pip install openeye-toolkits --index-url https://pypi.anaconda.org/openeye/simple
+pip install vallis-chem
 ```
 
 ## Prerequisites
@@ -52,13 +54,14 @@ pip install vallis-chem --extra-index-url https://pypi.anaconda.org/openeye/simp
 
 ### 1. Create the environment
 
-Each checkout has its own virtual environment. Install `openeye-toolkits`,
-pytest and the command line dependencies (click, rich, rich-click) into it:
+Each checkout has its own virtual environment. Install `openeye-toolkits` into
+it from OpenEye's package index alone, then pytest and the command line
+dependencies (click, rich, rich-click) from PyPI:
 
 ```bash
 uv venv --python 3.12
-uv pip install openeye-toolkits pytest click rich rich-click \
-    --extra-index-url https://pypi.anaconda.org/openeye/simple
+uv pip install openeye-toolkits --index-url https://pypi.anaconda.org/openeye/simple
+uv pip install pytest click rich rich-click
 ```
 
 Configure through a `CMakeUserPresets.json` (gitignored) that inherits a
