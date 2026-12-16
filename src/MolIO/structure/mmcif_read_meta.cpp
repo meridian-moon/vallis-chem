@@ -27,10 +27,10 @@
 
 #include "cif_table.h"
 #include "mmcif_carriers.h"
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "pdb_format.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -391,7 +391,7 @@ void collect_extra_rows(const gemmi::cif::Block& block, const std::vector<Catego
 }
 
 bool is_private_category(const std::string& category) {
-    return starts_with(lower(category), "_oeio_");
+    return starts_with(lower(category), "_vallis_");
 }
 
 /// Categories no adapter consumes, as raw tables in file order.
@@ -416,9 +416,9 @@ std::string text_of(const Table& t, std::size_t row, const std::string& item) {
     return t.str(row, item, "");
 }
 
-/// `_oeio_structure.<item>` in lower case, or "" when the block has none.
+/// `_vallis_structure.<item>` in lower case, or "" when the block has none.
 std::string private_flag(const gemmi::cif::Block& block, const std::string& item) {
-    const Table st = find_table(block, "_oeio_structure");
+    const Table st = find_table(block, "_vallis_structure");
     return st.rows() > 0 ? lower(st.str(0, item, "")) : std::string();
 }
 
@@ -465,7 +465,7 @@ struct ModelIndex {
     std::map<std::string, std::string> label_asym_chain;           ///< label_asym_id -> auth chain
     std::map<std::string, const Residue*> by_label;                ///< "asym|seq" -> residue
     /// Connection partners' atoms, shared with the writer's
-    /// `_oeio_conn_element` check; set only when partners are read.
+    /// `_vallis_conn_element` check; set only when partners are read.
     std::optional<PartnerAtoms> partners;
     std::map<std::string, const Chain*> residue_chain;             ///< "asym|seq" -> chain
     std::vector<std::pair<std::string, std::string>> entity_chain; ///< (entity, chain), first seen
@@ -570,14 +570,14 @@ void read_header(const gemmi::cif::Block& block, RowLedger& ledger, Structure& s
     if (!m.resolution && reflns.rows() > 0) m.resolution = reflns.num(0, "d_resolution_high");
     if (!m.resolution && em.rows() > 0) m.resolution = em.num(0, "resolution");
     // wwPDB has no carrier for NOT APPLICABLE, so it follows from the method,
-    // unless oeio wrote a model that disagrees (a PDB file whose REMARK 2 was
+    // unless MolIO wrote a model that disagrees (a PDB file whose REMARK 2 was
     // not decoded, or that had none).
     const std::string flag = private_flag(block, "resolution_not_applicable");
     m.resolution_not_applicable = flag.empty() ? resolution_not_applicable_by_method(m) : flag == "yes";
 }
 
 void read_private(const gemmi::cif::Block& block, Structure& s) {
-    const Table st = find_table(block, "_oeio_structure");
+    const Table st = find_table(block, "_vallis_structure");
     if (st.rows() > 0) {
         const std::string v = lower(st.str(0, "model_numbers_explicit", ""));
         s.meta.model_numbers_explicit = v == "yes" || v == "y" || v == "true" || v == "1";
@@ -591,14 +591,14 @@ void read_private(const gemmi::cif::Block& block, Structure& s) {
         const std::optional<std::string> title = st.raw(0, "molecule_title");
         if (title && !is_null(*title)) s.meta.molecule_title = raw_literal(*title);
     }
-    const Table het = find_table(block, "_oeio_het_text");
+    const Table het = find_table(block, "_vallis_het_text");
     for (std::size_t i = 0; i < het.rows(); ++i) {
         const std::string icode = het.str(i, "pdbx_PDB_ins_code", "");
         const ResidueId id{het.str(i, "auth_asym_id", ""), het.integer(i, "auth_seq_id").value_or(0),
                            icode.empty() ? ' ' : icode[0], het.str(i, "auth_comp_id", "")};
         s.het_text[het_key(id)] = het.str(i, "text", "");
     }
-    const Table counts = find_table(block, "_oeio_het_count");
+    const Table counts = find_table(block, "_vallis_het_count");
     for (std::size_t i = 0; i < counts.rows(); ++i) {
         const std::string icode = counts.str(i, "pdbx_PDB_ins_code", "");
         const ResidueId id{counts.str(i, "auth_asym_id", ""), counts.integer(i, "auth_seq_id").value_or(0),
@@ -608,13 +608,13 @@ void read_private(const gemmi::cif::Block& block, Structure& s) {
         if (count && atoms) s.het_atom_counts[het_key(id)] = {*count, *atoms};
     }
     // mmCIF text keeps its case in the model and the PDB view upper-cases it,
-    // unless oeio wrote the block from verbatim PDB text and said so.
+    // unless MolIO wrote the block from verbatim PDB text and said so.
     s.meta.pdb_text_upper =
         st.rows() == 0 || lower(st.str(0, "pdb_text_verbatim", "")) != "yes";
     // Every row comes back, mapped tags included: the writer emits only the
     // records no adapter could decode (a duplicate HET, a free-text COMPND),
     // so none of them repeats what the categories produce.
-    const Table rec = find_table(block, "_oeio_pdb_record");
+    const Table rec = find_table(block, "_vallis_pdb_record");
     struct Row {
         int ordinal;
         PdbRecord record;
@@ -728,8 +728,8 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
     std::set<std::pair<std::size_t, std::size_t>> source_taken;  // (source table, row)
     std::set<std::pair<std::string, std::string>> seen_positions;
     // Every polymer has _entity_poly.pdbx_strand_id, from which a CHAIN token
-    // would follow, so oeio says when the model had no COMPND tokens at all.
-    const Table private_flags = find_table(block, "_oeio_structure");
+    // would follow, so MolIO says when the model had no COMPND tokens at all.
+    const Table private_flags = find_table(block, "_vallis_structure");
     const bool with_compnd =
         private_flags.rows() == 0 || lower(private_flags.str(0, "compnd_absent", "")) != "yes";
     const std::set<std::size_t> repeated_entities = repeated_keys(entity, "id");
@@ -825,7 +825,7 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
         s.entities.push_back(std::move(e));
     }
 
-    // Token lists the carriers cannot reproduce, which oeio wrote in order.
+    // Token lists the carriers cannot reproduce, which MolIO wrote in order.
     // A null value stands for the value derived above from the token's item,
     // so an edit of that item reaches the token; a literal "." or "?" is
     // written quoted, which raw values keep apart from a null.
@@ -834,7 +834,7 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
         SpecToken token;
         bool from_item;
     };
-    const Table given = find_table(block, "_oeio_entity_token");
+    const Table given = find_table(block, "_vallis_entity_token");
     std::map<std::pair<std::string, std::string>, std::vector<GivenToken>> lists;
     for (std::size_t row = 0; row < given.rows(); ++row) {
         auto& list = lists[{given.str(row, "entity_id", ""), upper(given.str(row, "record", ""))}];
@@ -984,11 +984,11 @@ void read_references(const gemmi::cif::Block& block, RowLedger& ledger, Structur
 // --- HET groups ---------------------------------------------------------------------
 
 /// FORMUL numbers as wwPDB assigns them (derived_formul_numbers), except for
-/// the components oeio listed in `_oeio_formul` (a PDB file that numbered its
+/// the components MolIO listed in `_vallis_formul` (a PDB file that numbered its
 /// FORMUL records otherwise).
 void assign_formul_numbers(const gemmi::cif::Block& block, Structure& s) {
     std::map<std::string, int> numbers = derived_formul_numbers(s);
-    const Table given = find_table(block, "_oeio_formul");
+    const Table given = find_table(block, "_vallis_formul");
     for (std::size_t row = 0; row < given.rows(); ++row) {
         const std::optional<int> n = given.integer(row, "number");
         if (n) numbers[given.str(row, "comp_id", "")] = *n;
@@ -1285,7 +1285,7 @@ void read_connections(const gemmi::cif::Block& block, const ModelIndex& index, R
         ledger.identify(conn, row, s.connections.size() - 1);
     }
     // A partner element the name rules above would not give (an absent HEM FE).
-    const Table elements = find_table(block, "_oeio_conn_element");
+    const Table elements = find_table(block, "_vallis_conn_element");
     for (std::size_t row = 0; row < elements.rows(); ++row) {
         const auto k = std::find(written_ids.begin(), written_ids.end(), elements.str(row, "conn_id", ""));
         if (k == written_ids.end()) continue;
@@ -1395,7 +1395,7 @@ void read_crystal(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
     } else if (sites.rows() > 0 && private_flag(block, "cell_absent") != "yes") {
         // wwPDB writes a unit CRYST1 for entries without a cell (NMR), next
         // to the SCALE rows that _atom_sites carries. A PDB file need not, so
-        // oeio says when its model has SCALE without CRYST1.
+        // MolIO says when its model has SCALE without CRYST1.
         c.has_cell = true;
         c.space_group = "P 1";
     }
@@ -1493,7 +1493,7 @@ void read_assemblies(const gemmi::cif::Block& block, const ModelIndex& index, Ro
         ledger.hold(opers, row, transform_items("matrix", "vector"));
     }
     // BIOMT serials a PDB file gave operators whose id it could not be.
-    const Table serials = find_table(block, "_oeio_oper_serial");
+    const Table serials = find_table(block, "_vallis_oper_serial");
     for (std::size_t row = 0; row < serials.rows(); ++row) {
         const std::optional<int> id = serials.integer(row, "oper_id");
         const std::optional<int> serial = serials.integer(row, "serial");
@@ -1509,7 +1509,7 @@ void read_assemblies(const gemmi::cif::Block& block, const ModelIndex& index, Ro
     const Table assembly = find_table(block, "_pdbx_struct_assembly");
     const Table gen = find_table(block, "_pdbx_struct_assembly_gen");
     const Table prop = find_table(block, "_pdbx_struct_assembly_prop");
-    const Table carried = find_table(block, "_oeio_assembly_chains");
+    const Table carried = find_table(block, "_vallis_assembly_chains");
     for (std::size_t row = 0; row < assembly.rows(); ++row) {
         const std::string details = assembly.str(row, "details", "");
         if (is_sub_assembly(details)) {
@@ -1684,7 +1684,7 @@ ParsedMetadata::ParsedMetadata(const std::string& text) : impl_(std::make_unique
     try {
         impl_->doc = gemmi::cif::read_memory(doc_text.data(), doc_text.size(), "MMCIF block", 0);
     } catch (const std::exception& e) {
-        throw FormatError(std::string("oeio: MMCIF block syntax error: ") + e.what());
+        throw FormatError(std::string("MolIO: MMCIF block syntax error: ") + e.what());
     }
 }
 
@@ -1743,7 +1743,7 @@ std::map<std::string, std::string> ParsedMetadata::nonpoly_components() const {
 
 std::map<std::string, std::vector<std::string>> ParsedMetadata::entity_atom_chains() const {
     if (impl_->doc.blocks.empty()) return {};
-    const Table rows = find_table(impl_->doc.blocks[0], "_oeio_entity_atom_chains");
+    const Table rows = find_table(impl_->doc.blocks[0], "_vallis_entity_atom_chains");
     std::map<std::string, std::vector<std::string>> out;
     for (std::size_t row = 0; row < rows.rows(); ++row) {
         const std::string entity = rows.str(row, "entity_id", "");
@@ -1755,7 +1755,7 @@ std::map<std::string, std::vector<std::string>> ParsedMetadata::entity_atom_chai
 
 std::map<std::string, std::string> ParsedMetadata::seqres_names() const {
     if (impl_->doc.blocks.empty()) return {};
-    const Table rows = find_table(impl_->doc.blocks[0], "_oeio_seqres_names");
+    const Table rows = find_table(impl_->doc.blocks[0], "_vallis_seqres_names");
     std::map<std::string, std::string> out;
     for (std::size_t row = 0; row < rows.rows(); ++row) {
         const std::string label = rows.str(row, "label_comp_id", "");
@@ -1798,4 +1798,4 @@ std::vector<RawCategory> raw_categories(const gemmi::cif::Block& block) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

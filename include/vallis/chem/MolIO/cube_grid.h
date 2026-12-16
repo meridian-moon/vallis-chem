@@ -5,12 +5,12 @@
 
 #include <cstddef>
 
-#include "oeio/detail/parse_util.h"
+#include "vallis/chem/MolIO/detail/parse_util.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace cube {
 
-/// CODATA Bohr radius in Angstrom. Single source of truth in oeio::detail.
+/// CODATA Bohr radius in Angstrom. Single source of truth in Vallis::MolIO::detail.
 constexpr double BOHR_TO_ANGSTROM = detail::BOHR_TO_ANGSTROM;
 
 // Shared CUBE limits. These are the single source of truth for the bounds the
@@ -38,10 +38,10 @@ constexpr std::size_t MAX_TOTAL_ELEMENTS = MAX_TOTAL_BYTES / sizeof(float);
 constexpr int MAX_ORBITAL_COUNT = 1024;
 
 /// Highest supported atomic number (Oganesson, Z=118). Single source of truth
-/// in oeio::detail.
+/// in Vallis::MolIO::detail.
 constexpr int MAX_ATOMIC_NUMBER = detail::MAX_ATOMIC_NUMBER;
 
-/// Maximum atom count. Single source of truth in oeio::detail.
+/// Maximum atom count. Single source of truth in Vallis::MolIO::detail.
 constexpr long MAX_ATOM_COUNT = detail::MAX_ATOM_COUNT;
 
 /// Raw CUBE header geometry (origin, voxel counts, and the three axis vectors),
@@ -69,7 +69,7 @@ bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out
 ///
 /// Checks the counts and dimensions (grid/orbital count, atom count, atomless
 /// multi-grid encoding, per-dimension voxel bounds, and the total element
-/// ceiling) and throws oeio::FormatError describing the first violation. This
+/// ceiling) and throws Vallis::MolIO::FormatError describing the first violation. This
 /// is pure integer logic with no allocation, so the ceilings a live
 /// molecule/grid could not reach without exhausting memory (the atom-count and
 /// total-element limits) remain unit-testable. Callers that write a file must
@@ -81,7 +81,7 @@ bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out
 /// \param nx X voxel count of the (shared) grid geometry.
 /// \param ny Y voxel count.
 /// \param nz Z voxel count.
-/// \raises oeio::FormatError When any scalar shape constraint is violated.
+/// \raises Vallis::MolIO::FormatError When any scalar shape constraint is violated.
 void validate_cube_shape(unsigned long natom, std::size_t ngrid,
                          int nx, int ny, int nz);
 
@@ -98,4 +98,4 @@ void mid_to_origin(const double mid[3], const int nvox[3], double spacing,
                    double origin_out[3]);
 
 }  // namespace cube
-}  // namespace oeio
+}  // namespace Vallis::MolIO

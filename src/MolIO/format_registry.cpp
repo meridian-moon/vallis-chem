@@ -1,9 +1,9 @@
 /// \file format_registry.cpp
 /// \brief Implementation of FormatRegistry singleton and FormatHandler defaults.
 
-#include "oeio/format_registry.h"
+#include "vallis/chem/MolIO/format_registry.h"
 
-#include "oeio/exceptions.h"
+#include "vallis/chem/MolIO/exceptions.h"
 
 #include <algorithm>
 #include <cctype>
@@ -11,7 +11,7 @@
 
 #include <oesystem.h>
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 // ============================================================================
 // FormatRegistry
@@ -55,7 +55,7 @@ void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
             for (auto& entry : compound_ext_map_) {
                 if (entry.extension == ext) {
                     OESystem::OEThrow.Warning(
-                        "oeio: extension '%s' re-registered (was %s, now %s)",
+                        "MolIO: extension '%s' re-registered (was %s, now %s)",
                         ext.c_str(),
                         handlers_[entry.handler_index]->info().name.c_str(),
                         info.name.c_str());
@@ -72,7 +72,7 @@ void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
             auto it = ext_hash_.find(ext);
             if (it != ext_hash_.end()) {
                 OESystem::OEThrow.Warning(
-                    "oeio: extension '%s' re-registered (was %s, now %s)",
+                    "MolIO: extension '%s' re-registered (was %s, now %s)",
                     ext.c_str(),
                     handlers_[it->second]->info().name.c_str(),
                     info.name.c_str());
@@ -182,7 +182,7 @@ std::vector<FormatInfo> FormatRegistry::formats() const {
 std::unique_ptr<MolSource> FormatHandler::make_reader(
     OEPlatform::oeifstream& /*stream*/, const std::any& /*config*/) const {
     throw FormatError(
-        "oeio: stream-based reading not supported for this format");
+        "MolIO: stream-based reading not supported for this format");
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

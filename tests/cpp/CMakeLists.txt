@@ -8,15 +8,6 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(googletest)
 
-add_executable(vallischem_tests
-    test_vallischem.cpp
-)
-
-target_link_libraries(vallischem_tests
-    PRIVATE
-        vallischem
-        GTest::gtest_main
-)
-
 include(GoogleTest)
-gtest_discover_tests(vallischem_tests)
+
+add_subdirectory(MolIO)

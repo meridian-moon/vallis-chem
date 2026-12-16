@@ -14,17 +14,17 @@
 #include <oegrid.h>
 #include <oeplatform.h>
 
-#include <oeio/read_status.h>
+#include <vallis/chem/MolIO/read_status.h>
 
 #if defined(__GNUC__) || defined(__clang__)
-#define OEIO_HOT [[gnu::hot]]
-#define OEIO_FLATTEN __attribute__((flatten))
+#define VALLIS_MOLIO_HOT [[gnu::hot]]
+#define VALLIS_MOLIO_FLATTEN __attribute__((flatten))
 #else
-#define OEIO_HOT
-#define OEIO_FLATTEN
+#define VALLIS_MOLIO_HOT
+#define VALLIS_MOLIO_FLATTEN
 #endif
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 /// \brief Metadata describing a molecular file format.
 struct FormatInfo {
@@ -61,7 +61,7 @@ public:
     ///
     /// \param mol The molecule to populate with data from the source.
     /// \returns true if a molecule was successfully read, false if end-of-stream or error.
-    OEIO_HOT virtual bool next(OEChem::OEGraphMol& mol) = 0;
+    VALLIS_MOLIO_HOT virtual bool next(OEChem::OEGraphMol& mol) = 0;
 
     /// \brief Read the next molecule into an OEMolBase reference.
     ///
@@ -70,7 +70,7 @@ public:
     ///
     /// \param mol The molecule base reference to populate.
     /// \returns true if a molecule was successfully read, false if end-of-stream or error.
-    OEIO_HOT virtual bool next(OEChem::OEMolBase& mol) {
+    VALLIS_MOLIO_HOT virtual bool next(OEChem::OEMolBase& mol) {
         OEChem::OEGraphMol temp;
         if (!next(temp)) return false;
         OEChem::OECopyMol(mol, temp);
@@ -132,7 +132,7 @@ public:
     ///
     /// The default implementation adapts the boolean next(): it cannot tell the
     /// two apart, so it reports EndOfStream. Formats that can tell must override
-    /// this; oeio's own OEChem-backed source does.
+    /// this; MolIO's own OEChem-backed source does.
     ///
     /// On RecordError, mol is left in a cleared state.
     virtual ReadResult try_next(OEChem::OEMolBase& mol) {
@@ -210,4 +210,4 @@ public:
                                                   const std::any& config) const = 0;
 };
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

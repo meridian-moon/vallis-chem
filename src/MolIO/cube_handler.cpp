@@ -1,11 +1,11 @@
 /// \file cube_handler.cpp
 /// \brief CubeHandler: registration and factory for the CUBE format.
 
-#include "oeio/cube_handler.h"
+#include "vallis/chem/MolIO/cube_handler.h"
 
-#include "oeio/format_registry.h"
+#include "vallis/chem/MolIO/format_registry.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 FormatInfo CubeHandler::info() const {
@@ -37,9 +37,9 @@ std::unique_ptr<MolSink> CubeHandler::make_writer(
 void oeio_force_link_cube_handler() {
     // This function exists solely to be referenced from the SWIG module and
     // tests so the linker does not drop cube_handler.o (and its
-    // OEIO_REGISTER_FORMAT static initializer) from the static library.
+    // VALLIS_MOLIO_REGISTER_FORMAT static initializer) from the static library.
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
-OEIO_REGISTER_FORMAT(oeio::builtin::CubeHandler)
+VALLIS_MOLIO_REGISTER_FORMAT(Vallis::MolIO::builtin::CubeHandler)

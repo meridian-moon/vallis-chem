@@ -1,22 +1,26 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.26)
 
 if(POLICY CMP0144)
     cmake_policy(SET CMP0144 NEW)
 endif()
+if(POLICY CMP0169)
+    cmake_policy(SET CMP0169 OLD)
+endif()
 
-project(vallischem VERSION 0.1.0 LANGUAGES CXX)
+project(vallis_chem VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Options
-option(VALLISCHEM_BUILD_TESTS "Build tests" ON)
-option(VALLISCHEM_BUILD_PYTHON "Build Python bindings" ON)
-option(VALLISCHEM_UNIVERSAL2 "Build universal2 binary for macOS" OFF)
-option(VALLISCHEM_USE_STABLE_ABI "Use Python stable ABI" ON)
+option(VALLIS_CHEM_BUILD_TESTS "Build tests" ON)
+option(VALLIS_CHEM_BUILD_PYTHON "Build Python bindings" ON)
+option(VALLIS_CHEM_UNIVERSAL2 "Build universal2 binary for macOS" OFF)
+option(VALLIS_CHEM_USE_STABLE_ABI "Use Python stable ABI" ON)
+option(VALLIS_CHEM_BUILD_BENCHMARKS "Build benchmarks" OFF)
 
-if(APPLE AND VALLISCHEM_UNIVERSAL2)
+if(APPLE AND VALLIS_CHEM_UNIVERSAL2)
     set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Build architectures" FORCE)
 elseif(APPLE)
     unset(CMAKE_OSX_ARCHITECTURES CACHE)
@@ -38,59 +42,179 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(cmake_openeye)
 list(APPEND CMAKE_MODULE_PATH "${cmake_openeye_SOURCE_DIR}")
 
-if(VALLISCHEM_BUILD_PYTHON)
-    find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
-    find_package(SWIG 4.0)
+# gemmi supplies the CIF tokenizer only (gemmi/cif.hpp + bundled PEGTL), which
+# is header-only; its compiled library is never built. Populate without
+# add_subdirectory so gemmi's own targets and options stay out of the build.
+FetchContent_Declare(
+    gemmi
+    GIT_REPOSITORY https://github.com/project-gemmi/gemmi.git
+    GIT_TAG v0.7.5
+    GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(gemmi)
+if(NOT gemmi_POPULATED)
+    FetchContent_Populate(gemmi)
 endif()
 
-if(OPENEYE_USE_SHARED)
-    find_package(OpenEyePython REQUIRED)
+# nlohmann/json is header-only and used only by MolHealth's JSON writer.
+FetchContent_Declare(
+    nlohmann_json
+    GIT_REPOSITORY https://github.com/nlohmann/json.git
+    GIT_TAG v3.11.3
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(nlohmann_json)
+
+if(VALLIS_CHEM_BUILD_PYTHON)
+    find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
+    # SWIG 4.4.0 picks Python 3.13-only C API calls from the header version
+    # instead of Py_LIMITED_API, so its stable-ABI wrapper does not compile
+    # against Python 3.13+ headers. 4.4.1 fixed it (swig/swig#3283).
+    if(VALLIS_CHEM_USE_STABLE_ABI)
+        find_package(SWIG 4.4.1)
+    else()
+        find_package(SWIG 4.0)
+    endif()
+    # The bindings below are skipped when SWIG is missing, and wheel builds
+    # force VALLIS_CHEM_BUILD_PYTHON ON, so a too-old SWIG would otherwise
+    # produce a wheel with no extension. Fail here instead, as oemmpa does.
+    if(NOT SWIG_FOUND)
+        message(FATAL_ERROR
+            "VALLIS_CHEM_BUILD_PYTHON is ON but no suitable SWIG was found "
+            "(the stable-ABI build needs 4.4.1 or newer; SWIG 4.4.0, which "
+            "Ubuntu 26.04 ships, is too old). Install a newer SWIG (pip install "
+            "swig==4.5.1) and pass -DSWIG_EXECUTABLE=<path>, deleting "
+            "CMakeCache.txt first if an older SWIG is cached, or configure "
+            "with -DVALLIS_CHEM_BUILD_PYTHON=OFF for a C++-only build.")
+    endif()
+else()
+    # FindOpenEyePython needs an interpreter even for a C++-only build.
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+endif()
+
+# libvallis_chem is shared and must load the same OpenEye libraries as the
+# openeye-toolkits wheel that Python imports, so the wheel is required and
+# OPENEYE_USE_SHARED (which FindOpenEyePython sets on POSIX) must end up ON.
+find_package(OpenEyePython REQUIRED)
+if(NOT OPENEYE_USE_SHARED)
+    message(FATAL_ERROR
+        "vallis-chem must link the shared OpenEye libraries from the "
+        "openeye-toolkits wheel; install openeye-toolkits into Python3_EXECUTABLE")
 endif()
 
 find_package(OpenEye REQUIRED)
 
 # Library
-set(VALLISCHEM_SOURCES
-    src/vallischem.cpp
+#
+# Each module in VALLIS_CHEM_MODULES contributes the sources listed in
+# VALLIS_CHEM_<Module>_SOURCES. All modules build into one shared library so
+# every extension and downstream package shares one copy of each static (the
+# MolIO format registry in particular).
+set(VALLIS_CHEM_MODULES MolIO)
+
+set(VALLIS_CHEM_MolIO_SOURCES
+    src/MolIO/format_registry.cpp
+    src/MolIO/oechem_handler.cpp
+    src/MolIO/mol_range.cpp
+    src/MolIO/read.cpp
+    src/MolIO/write.cpp
+    src/MolIO/serialize.cpp
+    src/MolIO/pipeline.cpp
+    src/MolIO/cube_grid.cpp
+    src/MolIO/cube_reader.cpp
+    src/MolIO/cube_writer.cpp
+    src/MolIO/cube_handler.cpp
+    src/MolIO/fchk_reader.cpp
+    src/MolIO/fchk_handler.cpp
+    src/MolIO/mmcif_handler.cpp
+    src/MolIO/structure/structure.cpp
+    src/MolIO/structure/pdb_format.cpp
+    src/MolIO/structure/pdb_records.cpp
+    src/MolIO/structure/pdb_records_crystal.cpp
+    src/MolIO/structure/pdb_records_entity.cpp
+    src/MolIO/structure/pdb_records_seq.cpp
+    src/MolIO/structure/pdb_records_het.cpp
+    src/MolIO/structure/pdb_records_annot.cpp
+    src/MolIO/structure/pdb_records_remark.cpp
+    src/MolIO/structure/cif_table.cpp
+    src/MolIO/structure/mmcif_carriers.cpp
+    src/MolIO/structure/mmcif_read.cpp
+    src/MolIO/structure/mmcif_read_meta.cpp
+    src/MolIO/structure/mmcif_write.cpp
+    src/MolIO/structure/mmcif_write_meta.cpp
+    src/MolIO/structure/oemol_to.cpp
+    src/MolIO/structure/oemol_from.cpp
 )
 
-add_library(vallischem ${VALLISCHEM_SOURCES})
+set(VALLIS_CHEM_SOURCES)
+foreach(_module IN LISTS VALLIS_CHEM_MODULES)
+    list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_${_module}_SOURCES})
+endforeach()
 
-set_target_properties(vallischem PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(vallis_chem SHARED ${VALLIS_CHEM_SOURCES})
 
-target_include_directories(vallischem
+# The library sits beside the extensions in site-packages/vallis/chem/, two
+# levels below the openeye package. The absolute wheel directory keeps build-
+# tree binaries (tests, benchmarks) loadable before anything is installed.
+if(APPLE)
+    set(_VALLIS_CHEM_ORIGIN "@loader_path")
+else()
+    set(_VALLIS_CHEM_ORIGIN "$ORIGIN")
+endif()
+
+set_target_properties(vallis_chem PROPERTIES
+    OUTPUT_NAME vallis_chem
+    POSITION_INDEPENDENT_CODE ON
+    INSTALL_NAME_DIR "@rpath"
+    INSTALL_RPATH "${_VALLIS_CHEM_ORIGIN}/../../openeye/libs/${OpenEyePython_PLATFORM};${OPENEYE_RUNTIME_LIB_DIR}"
+    BUILD_WITH_INSTALL_RPATH TRUE
+)
+
+target_include_directories(vallis_chem PRIVATE ${gemmi_SOURCE_DIR}/include)
+
+target_include_directories(vallis_chem
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:include>
 )
 
-target_link_libraries(vallischem
+target_link_libraries(vallis_chem
     PUBLIC
         OpenEye::OEChem
+        OpenEye::OEGrid
+        OpenEye::OEBio
+    PRIVATE
+        # The mmCIF reader verifies gzip input with zlib. FindOpenEye already
+        # defines ZLIB::ZLIB because OEPlatform links it. BUILD_INTERFACE keeps
+        # install(EXPORT) working on Windows, where ZLIB::ZLIB aliases the
+        # unexported FetchContent target zlibstatic.
+        $<BUILD_INTERFACE:ZLIB::ZLIB>
+        $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
 )
 
 # Tests
-if(VALLISCHEM_BUILD_TESTS)
+if(VALLIS_CHEM_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
 endif()
 
-# Python bindings
-if(VALLISCHEM_BUILD_PYTHON AND SWIG_FOUND)
-    add_subdirectory(swig)
+# Benchmarks
+if(VALLIS_CHEM_BUILD_BENCHMARKS)
+    add_subdirectory(benchmarks/MolIO)
 endif()
 
 # Install
-install(TARGETS vallischem
-    EXPORT vallischem-targets
+install(TARGETS vallis_chem
+    EXPORT vallis_chem-targets
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib
+    RUNTIME DESTINATION bin
 )
 
-install(DIRECTORY include/vallischem DESTINATION include)
+install(DIRECTORY include/vallis DESTINATION include)
 
-install(EXPORT vallischem-targets
-    FILE VALLISCHEMTargets.cmake
-    NAMESPACE VALLISCHEM::
-    DESTINATION lib/cmake/vallischem
+install(EXPORT vallis_chem-targets
+    FILE VallisChemTargets.cmake
+    NAMESPACE VallisChem::
+    DESTINATION lib/cmake/vallis_chem
 )

@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file structure.h
-/// \brief Format-neutral macromolecular structure model shared by oeio's
+/// \brief Format-neutral macromolecular structure model shared by MolIO's
 /// structure formats (mmCIF today; PDB, PQR, mmJSON later).
 ///
 /// Plain data only: no OpenEye or gemmi types, so any adapter can fill it and
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 struct Vec3 { double x = 0.0, y = 0.0, z = 0.0; };
@@ -272,7 +272,7 @@ struct Metadata {
     /// molecule only while this is unset. The mmCIF writer stores it only
     /// where that derivation would give another title.
     std::optional<std::string> molecule_title;
-    /// Set by from_oemol from the MMCIF block's `_oeio_seqres_names`
+    /// Set by from_oemol from the MMCIF block's `_vallis_seqres_names`
     /// (ParsedMetadata::seqres_names): label component id -> the name the
     /// molecule's SEQRES pairs used for it, written by to_oemol from the
     /// names it rendered those pairs with. SEQRES rendering
@@ -403,4 +403,4 @@ std::string het_key(const ResidueId& id);
 bool structures_equal(const Structure& a, const Structure& b, std::string* why = nullptr);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

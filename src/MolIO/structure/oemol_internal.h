@@ -4,13 +4,13 @@
 
 #include <string>
 
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
 namespace OEChem {
 class OEMolBase;
 }
 
-namespace oeio::structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief True when \p mol carries no label ids and from_oemol would derive
 /// the ones \p fingerprint records (from the molecule, its PDB pairs and its
@@ -30,4 +30,4 @@ bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerpr
 /// connection that becomes a bond, resolves partners at all.
 bool needs_label_index(const Structure& s, const Model& model);
 
-}  // namespace oeio::structure
+}  // namespace Vallis::MolIO::structure

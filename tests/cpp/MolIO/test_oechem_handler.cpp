@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oeio/oeio.h"
+#include "vallis/chem/MolIO/MolIO.h"
 #include "support/fixtures.h"
 
 #include <oechem.h>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace test {
 
 class OEChemHandlerTest : public ::testing::Test {
@@ -81,7 +81,7 @@ protected:
 TEST_F(OEChemHandlerTest, ReadSMILES) {
     std::string path = write_temp_smi();
 
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     int count = 0;
     std::vector<std::string> titles;
 
@@ -99,7 +99,7 @@ TEST_F(OEChemHandlerTest, ReadSMILES) {
 TEST_F(OEChemHandlerTest, ReadSDF) {
     std::string path = write_temp_sdf();
 
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     int count = 0;
 
     for (auto& mol : range) {
@@ -112,7 +112,7 @@ TEST_F(OEChemHandlerTest, ReadSDF) {
 TEST_F(OEChemHandlerTest, WriteSDF) {
     std::string out_path = (tmpdir_ / "written.sdf").string();
 
-    auto writer = oeio::write(out_path);
+    auto writer = Vallis::MolIO::write(out_path);
 
     OEChem::OEGraphMol mol;
     OEChem::OESmilesToMol(mol, "CCO");
@@ -148,7 +148,7 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
     std::vector<unsigned int> original_atom_counts;
 
     {
-        auto range = oeio::read(in_path);
+        auto range = Vallis::MolIO::read(in_path);
         for (auto& mol : range) {
             original_titles.push_back(mol.GetTitle());
             original_atom_counts.push_back(mol.NumAtoms());
@@ -157,8 +157,8 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
 
     // Write molecules
     {
-        auto range = oeio::read(in_path);
-        auto writer = oeio::write(out_path);
+        auto range = Vallis::MolIO::read(in_path);
+        auto writer = Vallis::MolIO::write(out_path);
         for (auto& mol : range) {
             writer.append(mol);
         }
@@ -170,7 +170,7 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
     std::vector<unsigned int> roundtrip_atom_counts;
 
     {
-        auto range = oeio::read(out_path);
+        auto range = Vallis::MolIO::read(out_path);
         for (auto& mol : range) {
             roundtrip_titles.push_back(mol.GetTitle());
             roundtrip_atom_counts.push_back(mol.NumAtoms());
@@ -189,7 +189,7 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
 TEST_F(OEChemHandlerTest, ReadIntoOEMolBase) {
     std::string path = write_temp_smi();
 
-    auto* handler = oeio::FormatRegistry::instance().lookup(path);
+    auto* handler = Vallis::MolIO::FormatRegistry::instance().lookup(path);
     ASSERT_NE(handler, nullptr);
     auto source = handler->make_reader(path, std::any{});
     ASSERT_NE(source, nullptr);
@@ -225,7 +225,7 @@ TEST_F(OEChemHandlerTest, NextOEMolReadsMultiConformer) {
         ofs.close();
     }
 
-    auto* handler = oeio::FormatRegistry::instance().lookup(path);
+    auto* handler = Vallis::MolIO::FormatRegistry::instance().lookup(path);
     ASSERT_NE(handler, nullptr);
     auto source = handler->make_reader(path, std::any{});
     ASSERT_NE(source, nullptr);
@@ -257,7 +257,7 @@ TEST_F(OEChemHandlerTest, NextOEGraphMolFlattensMultiConformer) {
         OEChem::OEWriteMolecule(ofs, mc);
         ofs.close();
     }
-    auto* handler = oeio::FormatRegistry::instance().lookup(path);
+    auto* handler = Vallis::MolIO::FormatRegistry::instance().lookup(path);
     ASSERT_NE(handler, nullptr);
     auto source = handler->make_reader(path, std::any{});
     ASSERT_NE(source, nullptr);
@@ -270,7 +270,7 @@ TEST_F(OEChemHandlerTest, NextOEGraphMolFlattensMultiConformer) {
 }
 
 TEST_F(OEChemHandlerTest, AppendReturnsTrueOnSuccess) {
-    auto writer = oeio::write((tmpdir_ / "ok.sdf").string());
+    auto writer = Vallis::MolIO::write((tmpdir_ / "ok.sdf").string());
     OEChem::OEGraphMol mol;
     OEChem::OESmilesToMol(mol, "CCO");
     EXPECT_TRUE(writer.append(mol));
@@ -298,7 +298,7 @@ TEST_F(OEChemHandlerTest, WriteSingleConformerOEMolKeepsConformerData) {
 
     std::string out_path = (tmpdir_ / "out.sdf").string();
     {
-        auto writer = oeio::write(out_path);
+        auto writer = Vallis::MolIO::write(out_path);
         EXPECT_TRUE(writer.append(mol));
     }
 
@@ -312,7 +312,7 @@ TEST_F(OEChemHandlerTest, WriteSingleConformerOEMolKeepsConformerData) {
 
 TEST_F(OEChemHandlerTest, PositionAdvancesWithEachRecord) {
     std::string path = write_temp_sdf();
-    auto* handler = oeio::FormatRegistry::instance().lookup(path);
+    auto* handler = Vallis::MolIO::FormatRegistry::instance().lookup(path);
     ASSERT_NE(handler, nullptr);
     auto source = handler->make_reader(path, std::any{});
 
@@ -411,7 +411,7 @@ TEST_F(OEChemHandlerTest, WriteToReadOnlyExtensionThrowsFormatError) {
     // guard, oemolostream falls back to SMILES and writes into the file.
     for (const char* name : {"out.rdf", "out.rd", "out.skc", "OUT.RDF.gz"}) {
         const auto path = tmpdir_ / name;
-        EXPECT_THROW(oeio::write(path.string()), FormatError) << name;
+        EXPECT_THROW(Vallis::MolIO::write(path.string()), FormatError) << name;
         EXPECT_FALSE(std::filesystem::exists(path)) << name;
     }
 }
@@ -422,18 +422,18 @@ TEST_F(OEChemHandlerTest, ReadFromWriteOnlyExtensionThrowsFormatError) {
     for (const char* name : {"in.inchikey", "in.mf", "in.sln", "in.mf.gz"}) {
         const auto path = tmpdir_ / name;
         std::ofstream(path) << "CCO ethanol\n";
-        EXPECT_THROW(oeio::read(path.string()), FormatError) << name;
+        EXPECT_THROW(Vallis::MolIO::read(path.string()), FormatError) << name;
     }
 }
 
 TEST_F(OEChemHandlerTest, ConfiguredFormatMustSupportTheDirection) {
     oechem::WriterConfig wcfg;
     wcfg.format = OEChem::OEFormat::RDF;
-    EXPECT_THROW(oeio::write((tmpdir_ / "out.sdf").string(), std::any{wcfg}), FormatError);
+    EXPECT_THROW(Vallis::MolIO::write((tmpdir_ / "out.sdf").string(), std::any{wcfg}), FormatError);
 
     oechem::ReaderConfig rcfg;
     rcfg.format = OEChem::OEFormat::MF;
-    EXPECT_THROW(oeio::read(write_temp_sdf(), std::any{rcfg}), FormatError);
+    EXPECT_THROW(Vallis::MolIO::read(write_temp_sdf(), std::any{rcfg}), FormatError);
 }
 
 TEST_F(OEChemHandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
@@ -468,4 +468,4 @@ TEST_F(OEChemHandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
 }
 
 }  // namespace test
-}  // namespace oeio
+}  // namespace Vallis::MolIO

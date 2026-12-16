@@ -1,7 +1,7 @@
 /// \file mmcif_read.cpp
 /// \brief mmCIF document parsing, classification and _atom_site conversion.
 
-#include "oeio/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
 
 #include <oeplatform.h>
 #include <zlib.h>
@@ -22,7 +22,7 @@
 #include "pdb_format.h"
 #include "gemmi/cif.hpp"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -55,7 +55,7 @@ void check_duplicates(const gemmi::cif::Block& block) {
     std::set<std::string> seen;
     auto note = [&](const std::string& tag) {
         if (!seen.insert(lower(tag)).second)
-            throw BlockError("oeio: duplicate item " + tag + " in block " + block.name);
+            throw BlockError("MolIO: duplicate item " + tag + " in block " + block.name);
     };
     for (const gemmi::cif::Item& item : block.items) {
         if (item.type == gemmi::cif::ItemType::Pair) {
@@ -104,7 +104,7 @@ std::string guess_element(const std::string& atom_name, bool het) {
 double required_coordinate(const Table& atoms, std::size_t row, const Table::Column& item) {
     const std::optional<double> v = atoms.num(row, item);
     if (!v)
-        throw BlockError("oeio: _atom_site." + item.name + " row " + std::to_string(row + 1) +
+        throw BlockError("MolIO: _atom_site." + item.name + " row " + std::to_string(row + 1) +
                          ": coordinate is null");
     return *v;
 }
@@ -188,7 +188,7 @@ std::optional<int> parse_int(const std::string& text) {
     return static_cast<int>(v);
 }
 
-/// Segments as derived_segments gives them, then those of `_oeio_segment`
+/// Segments as derived_segments gives them, then those of `_vallis_segment`
 /// for the models it lists: each row gives the segment of the written
 /// residue at its ordinal and of the residues after it, up to the next row.
 /// Rows naming a model the block lacks are skipped.
@@ -200,7 +200,7 @@ void assign_segments(const gemmi::cif::Block& block, Structure& s) {
             for (Residue& r : c.residues) r.segment = derived[i++];
         }
     }
-    const Table t = find_table(block, "_oeio_segment");
+    const Table t = find_table(block, "_vallis_segment");
     std::map<std::size_t, std::map<int, int>> listed;  // model index -> ordinal -> segment
     for (std::size_t row = 0; row < t.rows(); ++row) {
         const std::optional<int> number = parse_int(t.str(row, "model_num", "1"));
@@ -224,11 +224,11 @@ void assign_segments(const gemmi::cif::Block& block, Structure& s) {
     }
 }
 
-/// Decision 8: `_oeio_bond` rows are the exact bond list of their model.
+/// Decision 8: `_vallis_bond` rows are the exact bond list of their model.
 /// Rows naming a model or atom the block lacks are skipped. The bonds are
 /// marked PERCEIVED, as from_oemol marks the molecule bonds they record.
 void read_bonds(const gemmi::cif::Block& block, const AtomIds& ids, Structure& s) {
-    const Table t = find_table(block, "_oeio_bond");
+    const Table t = find_table(block, "_vallis_bond");
     for (std::size_t row = 0; row < t.rows(); ++row) {
         const std::optional<int> number = parse_int(t.str(row, "model_num", "1"));
         if (!number) continue;
@@ -253,11 +253,11 @@ Structure convert_block(const gemmi::cif::Block& block) {
     const Table atoms = find_table(block, "_atom_site");
     for (const char* required : {"Cartn_x", "Cartn_y", "Cartn_z"}) {
         if (!atoms.has(required))
-            throw BlockError(std::string("oeio: block ") + block.name +
+            throw BlockError(std::string("MolIO: block ") + block.name +
                              ": _atom_site." + required + " is missing");
     }
     if (!atoms.has("auth_atom_id") && !atoms.has("label_atom_id"))
-        throw BlockError("oeio: block " + block.name +
+        throw BlockError("MolIO: block " + block.name +
                          ": _atom_site has neither auth_atom_id nor label_atom_id");
 
     const TypeTables types(block);
@@ -408,7 +408,7 @@ std::string drain(OEPlatform::oeistream& in) {
 // trailer and reports input that ends inside a member.
 std::string gunzip(const std::string& bytes, const std::string& path) {
     z_stream zs{};
-    if (inflateInit2(&zs, 15 + 16) != Z_OK) throw FileError("oeio: cannot initialize gzip decoder for " + path);
+    if (inflateInit2(&zs, 15 + 16) != Z_OK) throw FileError("MolIO: cannot initialize gzip decoder for " + path);
     struct InflateEnd {
         z_stream* zs;
         ~InflateEnd() { inflateEnd(zs); }
@@ -442,14 +442,14 @@ std::string gunzip(const std::string& bytes, const std::string& path) {
             continue;
         }
         if (rc == Z_BUF_ERROR && zs.avail_in == 0 && fed == bytes.size())
-            throw FormatError("oeio: truncated gzip file: " + path);
-        throw FormatError("oeio: corrupt gzip file: " + path + (zs.msg ? std::string(" (") + zs.msg + ")" : ""));
+            throw FormatError("MolIO: truncated gzip file: " + path);
+        throw FormatError("MolIO: corrupt gzip file: " + path + (zs.msg ? std::string(" (") + zs.msg + ")" : ""));
     }
 }
 
 std::string read_text_file(const std::string& path) {
     OEPlatform::oeifstream in(path.c_str());
-    if (!in) throw FileError("oeio: cannot open file: " + path);
+    if (!in) throw FileError("MolIO: cannot open file: " + path);
     std::string bytes = drain(in);
     // oeifstream hands back raw bytes; the gzip magic number, not the
     // extension, decides whether to decompress.
@@ -460,8 +460,8 @@ std::string read_text_file(const std::string& path) {
     // reader, decompresses by that suffix. Reading such a file as plain text
     // would let a damaged magic number skip every gzip check, and would
     // accept a file that the OEChem path cannot read.
-    if (oeio::detail::has_gz_suffix(path))
-        throw FormatError("oeio: not a gzip file (no gzip magic number): " + path);
+    if (Vallis::MolIO::detail::has_gz_suffix(path))
+        throw FormatError("MolIO: not a gzip file (no gzip magic number): " + path);
     return bytes;
 }
 
@@ -479,7 +479,7 @@ MmcifDocument::MmcifDocument(std::string text, const std::string& source_name)
         impl_->doc = gemmi::cif::read_memory(impl_->text.data(), impl_->text.size(),
                                              source_name.c_str(), 0);
     } catch (const std::exception& e) {
-        throw FormatError(std::string("oeio: mmCIF syntax error: ") + e.what());
+        throw FormatError(std::string("MolIO: mmCIF syntax error: ") + e.what());
     }
     for (std::size_t i = 0; i < impl_->doc.blocks.size(); ++i) {
         const gemmi::cif::Block& block = impl_->doc.blocks[i];
@@ -515,4 +515,4 @@ std::vector<RawCategory> MmcifDocument::raw_categories(std::size_t i) const {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

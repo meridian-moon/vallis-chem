@@ -1,4 +1,4 @@
-"""Benchmark oeio read-write roundtrip vs raw OEChem.
+"""Benchmark MolIO read-write roundtrip vs raw OEChem.
 
 Usage:
     python bench_roundtrip.py <molecule_file> [--iterations N]
@@ -38,8 +38,8 @@ def bench_raw_roundtrip(path, iterations=5):
 
 
 def bench_oeio_roundtrip(path, iterations=5):
-    """Benchmark oeio read-write roundtrip."""
-    import oeio
+    """Benchmark MolIO read-write roundtrip."""
+    from vallis.chem import MolIO
 
     times = []
     with tempfile.NamedTemporaryFile(suffix=".sdf", delete=False) as f:
@@ -48,8 +48,8 @@ def bench_oeio_roundtrip(path, iterations=5):
         for _ in range(iterations):
             start = time.perf_counter()
             count = 0
-            with oeio.write(out_path) as writer:
-                for mol in oeio.read(path):
+            with MolIO.write(out_path) as writer:
+                for mol in MolIO.read(path):
                     writer.append(mol)
                     count += 1
             elapsed = time.perf_counter() - start
@@ -60,12 +60,12 @@ def bench_oeio_roundtrip(path, iterations=5):
 
 
 def bench_inmemory_bytes(path, iterations=20000):
-    """Benchmark oeio.to_bytes/from_bytes (OEB) vs oemolistream openstring.
+    """Benchmark MolIO.to_bytes/from_bytes (OEB) vs oemolistream openstring.
 
     Uses the first molecule from ``path`` and times a single-molecule OEB
     round-trip (serialize + deserialize) for each mechanism.
     """
-    import oeio
+    from vallis.chem import MolIO
 
     ifs = oechem.oemolistream()
     ifs.open(path)
@@ -76,8 +76,8 @@ def bench_inmemory_bytes(path, iterations=20000):
     OEB = oechem.OEFormat_OEB
 
     def fast():
-        b = oeio.to_bytes(mol)  # OEB bytes
-        oeio.from_bytes(b)
+        b = MolIO.to_bytes(mol)  # OEB bytes
+        MolIO.from_bytes(b)
 
     def openstring():
         oms = oechem.oemolostream()
@@ -92,7 +92,7 @@ def bench_inmemory_bytes(path, iterations=20000):
         oechem.OEReadMolecule(ims, d)
 
     results = {}
-    for label, fn in (("oeio.to/from_bytes (OEB)", fast), ("openstring (OEB)", openstring)):
+    for label, fn in (("MolIO.to/from_bytes (OEB)", fast), ("openstring (OEB)", openstring)):
         fn()  # warmup
         start = time.perf_counter()
         for _ in range(iterations):
@@ -102,7 +102,7 @@ def bench_inmemory_bytes(path, iterations=20000):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Benchmark oeio roundtrip vs raw OEChem")
+    parser = argparse.ArgumentParser(description="Benchmark MolIO roundtrip vs raw OEChem")
     parser.add_argument("path", help="Path to molecule file")
     parser.add_argument("--iterations", type=int, default=5, help="Number of iterations")
     args = parser.parse_args()
@@ -118,23 +118,23 @@ def main():
     print()
 
     oeio_times, count = bench_oeio_roundtrip(args.path, args.iterations)
-    print(f"oeio roundtrip: {count} molecules")
+    print(f"MolIO roundtrip: {count} molecules")
     print(f"  mean: {sum(oeio_times)/len(oeio_times)*1000:.1f} ms")
     print(f"  min:  {min(oeio_times)*1000:.1f} ms")
     print()
 
     ratio = min(oeio_times) / min(raw_times) if min(raw_times) > 0 else float('inf')
-    print(f"Ratio (oeio / raw): {ratio:.2f}x")
+    print(f"Ratio (MolIO / raw): {ratio:.2f}x")
     print()
 
     print("In-memory single-molecule bytes round-trip (first molecule):")
     mem = bench_inmemory_bytes(args.path)
     for label, us in mem.items():
         print(f"  {label:28s}: {us:7.1f} us/round-trip")
-    fast_us = mem.get("oeio.to/from_bytes (OEB)")
+    fast_us = mem.get("MolIO.to/from_bytes (OEB)")
     open_us = mem.get("openstring (OEB)")
     if fast_us and open_us and fast_us > 0:
-        print(f"  speedup (openstring / oeio-bytes): {open_us / fast_us:.2f}x")
+        print(f"  speedup (openstring / MolIO-bytes): {open_us / fast_us:.2f}x")
 
 
 if __name__ == "__main__":

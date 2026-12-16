@@ -1,7 +1,7 @@
 /// \file pdb_records.cpp
 /// \brief PDB-record codec: family dispatch, canonical order, free-text families.
 
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -591,7 +591,7 @@ std::vector<PdbRecord> to_pdb_records(const Structure& s) {
 
 void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s, const SequenceHints& hints) {
     // The pairs are the complete PDB record set, so passthrough records already
-    // on the Structure (e.g. from _oeio_pdb_record) are superseded; keeping them
+    // on the Structure (e.g. from _vallis_pdb_record) are superseded; keeping them
     // would duplicate or contradict the records re-modelled below.
     s.extra_pdb_records.clear();
     s.extra_pdb_positions.clear();
@@ -625,4 +625,4 @@ void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s, const
 void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s) { from_pdb_records(records, s, {}); }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oeio/oeio.h"
+#include "vallis/chem/MolIO/MolIO.h"
 
 #include <oechem.h>
 
@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace test {
 
 class MolRangeTest : public ::testing::Test {
@@ -49,7 +49,7 @@ protected:
 TEST_F(MolRangeTest, IterateProducesCorrectCount) {
     std::string path = write_temp_file(2);
 
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     int count = 0;
 
     for (auto& mol : range) {
@@ -62,7 +62,7 @@ TEST_F(MolRangeTest, IterateProducesCorrectCount) {
 TEST_F(MolRangeTest, EmptyFile) {
     std::string path = write_temp_file(0);
 
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     int count = 0;
 
     for (auto& mol : range) {
@@ -76,7 +76,7 @@ TEST_F(MolRangeTest, MoveSemantics) {
     std::string path = write_temp_file(2);
 
     // Test move construction
-    MolRange range = oeio::read(path);
+    MolRange range = Vallis::MolIO::read(path);
     int count = 0;
 
     for (auto& mol : range) {
@@ -107,7 +107,7 @@ TEST_F(MolRangeTest, MoleculeDataPreserved) {
     ofs.close();
 
     // Read back and verify
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     std::vector<std::string> titles;
     std::vector<unsigned int> atom_counts;
 
@@ -127,7 +127,7 @@ TEST_F(MolRangeTest, MoleculeDataPreserved) {
 
 TEST_F(MolRangeTest, DefaultIterationYieldsOEMol) {
     std::string path = write_temp_file(2);
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     auto it = range.begin();
     ASSERT_NE(it, range.end());
     // Compile-time proof: operator*() returns OEMol&, not OEGraphMol&
@@ -150,7 +150,7 @@ TEST_F(MolRangeTest, DefaultIterationPreservesConformers) {
         OEChem::OEWriteMolecule(ofs, mc);
         ofs.close();
     }
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     auto it = range.begin();
     ASSERT_NE(it, range.end());
     EXPECT_EQ(it->NumConfs(), 2u);
@@ -158,7 +158,7 @@ TEST_F(MolRangeTest, DefaultIterationPreservesConformers) {
 
 TEST_F(MolRangeTest, ReadIntoStreamsIntoCallerMolecule) {
     std::string path = write_temp_file(3);
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
 
     OEChem::OEMol mol;
     int count = 0;
@@ -185,7 +185,7 @@ TEST_F(MolRangeTest, ReadIntoOEMolPreservesConformers) {
         OEChem::OEWriteMolecule(ofs, mc);
         ofs.close();
     }
-    auto range = oeio::read(path);
+    auto range = Vallis::MolIO::read(path);
     OEChem::OEMol mol;
     ASSERT_TRUE(range.read_into(mol));
     EXPECT_EQ(mol.NumConfs(), 2u);
@@ -194,7 +194,7 @@ TEST_F(MolRangeTest, ReadIntoOEMolPreservesConformers) {
 TEST_F(MolRangeTest, AsOEGraphMolYieldsGraphMol) {
     std::string path = write_temp_file(2);
     int count = 0;
-    for (auto& mol : oeio::read(path).as<OEChem::OEGraphMol>()) {
+    for (auto& mol : Vallis::MolIO::read(path).as<OEChem::OEGraphMol>()) {
         // Binds to OEGraphMol& only if value_type is OEGraphMol.
         OEChem::OEGraphMol& g = mol;
         EXPECT_GT(g.NumAtoms(), 0u);
@@ -217,7 +217,7 @@ TEST_F(MolRangeTest, AsOEMolPreservesConformers) {
         OEChem::OEWriteMolecule(ofs, mc);
         ofs.close();
     }
-    auto typed = oeio::read(path).as<OEChem::OEMol>();
+    auto typed = Vallis::MolIO::read(path).as<OEChem::OEMol>();
     auto it = typed.begin();
     ASSERT_NE(it, typed.end());
     EXPECT_EQ((*it).NumConfs(), 2u);
@@ -226,7 +226,7 @@ TEST_F(MolRangeTest, AsOEMolPreservesConformers) {
 TEST_F(MolRangeTest, AsOEQMolReads) {
     std::string path = write_temp_file(2);  // 2 single-conf mols
     int count = 0;
-    for (auto& mol : oeio::read(path).as<OEChem::OEQMol>()) {
+    for (auto& mol : Vallis::MolIO::read(path).as<OEChem::OEQMol>()) {
         OEChem::OEQMol& q = mol;  // binds only if value_type is OEQMol
         EXPECT_GT(q.NumAtoms(), 0u);
         ++count;
@@ -242,4 +242,4 @@ TEST_F(MolRangeTest, AsTypeConstraintTraits) {
 }
 
 }  // namespace test
-}  // namespace oeio
+}  // namespace Vallis::MolIO

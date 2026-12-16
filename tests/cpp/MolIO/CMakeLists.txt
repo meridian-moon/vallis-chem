@@ -1,14 +1,4 @@
-include(FetchContent)
-
-FetchContent_Declare(
-    googletest
-    GIT_REPOSITORY https://github.com/google/googletest.git
-    GIT_TAG v1.15.2
-    GIT_SHALLOW TRUE
-)
-FetchContent_MakeAvailable(googletest)
-
-add_executable(oeio_tests
+add_executable(vallis_chem_molio_tests
     test_registry.cpp
     test_extension_matching.cpp
     test_oechem_handler.cpp
@@ -39,9 +29,9 @@ add_executable(oeio_tests
     support/fixtures.cpp
 )
 
-target_link_libraries(oeio_tests
+target_link_libraries(vallis_chem_molio_tests
     PRIVATE
-        oeio
+        vallis_chem
         GTest::gtest_main
 )
 
@@ -50,16 +40,15 @@ target_link_libraries(oeio_tests
 # target, which carries its own dependencies, rather than a machine-specific
 # dylib path.
 if(TARGET OpenEye::OEQuacpac)
-    target_link_libraries(oeio_tests PRIVATE OpenEye::OEQuacpac)
+    target_link_libraries(vallis_chem_molio_tests PRIVATE OpenEye::OEQuacpac)
 endif()
 
-target_include_directories(oeio_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(vallis_chem_molio_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # The mmCIF writer tests parse written text with gemmi directly (spec 9.4
 # item 3) and include the internal carrier table, which uses gemmi types.
-target_include_directories(oeio_tests PRIVATE ${gemmi_SOURCE_DIR}/include)
+target_include_directories(vallis_chem_molio_tests PRIVATE ${gemmi_SOURCE_DIR}/include)
 
-target_compile_definitions(oeio_tests PRIVATE
-    OEIO_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../data")
+target_compile_definitions(vallis_chem_molio_tests PRIVATE
+    VALLIS_MOLIO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
-include(GoogleTest)
-gtest_discover_tests(oeio_tests)
+gtest_discover_tests(vallis_chem_molio_tests)

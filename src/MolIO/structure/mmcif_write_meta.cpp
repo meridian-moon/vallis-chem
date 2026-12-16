@@ -25,11 +25,11 @@
 #include "cif_table.h"
 #include "mmcif_carriers.h"
 #include "mmcif_write_internal.h"
-#include "oeio/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -934,22 +934,22 @@ std::vector<Row> atom_type_rows(const Structure& s) {
 }  // namespace
 
 OutTable entity_atom_chains_table(const Structure& s) {
-    OutTable t{"_oeio_entity_atom_chains", {"entity_id", "auth_asym_ids"}, {}};
+    OutTable t{"_vallis_entity_atom_chains", {"entity_id", "auth_asym_ids"}, {}};
     for (const Entity& e : s.entities) {
         if (!is_polymer(e) || !e.compnd.empty() || !e.sequence.empty()) continue;
         const std::vector<std::string> chains = atom_strands(s, e.id);
-        t.rows.push_back({cif_quote(e.id, "_oeio_entity_atom_chains.entity_id"),
+        t.rows.push_back({cif_quote(e.id, "_vallis_entity_atom_chains.entity_id"),
                           chains.empty() ? "?"
-                                         : cif_quote(join(chains, ","), "_oeio_entity_atom_chains.auth_asym_ids")});
+                                         : cif_quote(join(chains, ","), "_vallis_entity_atom_chains.auth_asym_ids")});
     }
     return t;
 }
 
 OutTable seqres_names_table(const Structure& s) {
-    OutTable t{"_oeio_seqres_names", {"label_comp_id", "auth_comp_id"}, {}};
+    OutTable t{"_vallis_seqres_names", {"label_comp_id", "auth_comp_id"}, {}};
     for (const auto& [label, author] : seqres_names(s)) {
-        t.rows.push_back({cif_quote(label, "_oeio_seqres_names.label_comp_id"),
-                          cif_quote(author, "_oeio_seqres_names.auth_comp_id")});
+        t.rows.push_back({cif_quote(label, "_vallis_seqres_names.label_comp_id"),
+                          cif_quote(author, "_vallis_seqres_names.auth_comp_id")});
     }
     return t;
 }
@@ -1051,4 +1051,4 @@ std::vector<SpecToken> derived_source(const Structure& s, const Entity& e) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

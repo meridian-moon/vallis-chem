@@ -3,7 +3,7 @@
 /// \file oechem_config.h
 /// \brief Configuration structures for OEChem-based I/O.
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace oechem {
 
 /// Conformer tests for ReaderConfig::conf_test. They select how consecutive
@@ -50,4 +50,4 @@ struct WriterConfig {
 };
 
 }  // namespace oechem
-}  // namespace oeio
+}  // namespace Vallis::MolIO

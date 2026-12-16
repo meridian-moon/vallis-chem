@@ -13,9 +13,9 @@
 #include <oechem.h>
 #include <oegrid.h>
 
-#include "oeio/format_handler.h"
+#include "vallis/chem/MolIO/format_handler.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 template <typename T>
 class TypedMolRange;
@@ -95,7 +95,7 @@ public:
 
     /// Reads one molecule, reporting why the read stopped.
     /// \returns Ok with mol populated, EndOfStream, or RecordError.
-    OEIO_HOT ReadResult try_read_into(OEChem::OEMolBase& mol);
+    VALLIS_MOLIO_HOT ReadResult try_read_into(OEChem::OEMolBase& mol);
 
     /// \returns True if the underlying source can skip a malformed record.
     [[nodiscard]] bool can_resynchronize() const;
@@ -265,4 +265,4 @@ private:
     std::unique_ptr<MolSource> source_;
 };
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

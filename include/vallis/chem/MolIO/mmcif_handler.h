@@ -1,7 +1,7 @@
 #pragma once
 
 /// \file mmcif_handler.h
-/// \brief Built-in mmCIF format handler: oeio's native reader and writer for
+/// \brief Built-in mmCIF format handler: MolIO's native reader and writer for
 /// ".cif" and ".mmcif", delegating to OEChem where the native path does not
 /// apply.
 
@@ -16,12 +16,12 @@
 #include <oechem.h>
 #include <oeplatform.h>
 
-#include "oeio/format_handler.h"
-#include "oeio/oechem_config.h"
-#include "oeio/read_status.h"
-#include "oeio/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/format_handler.h"
+#include "vallis/chem/MolIO/oechem_config.h"
+#include "vallis/chem/MolIO/read_status.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 namespace structure {
 class MmcifDocument;
@@ -124,4 +124,4 @@ public:
 };
 
 }  // namespace builtin
-}  // namespace oeio
+}  // namespace Vallis::MolIO

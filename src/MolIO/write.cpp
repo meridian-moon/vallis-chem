@@ -1,11 +1,11 @@
 /// \file write.cpp
 /// \brief Implementation of Writer class and Tier 1 write() overloads.
 
-#include "oeio/write.h"
-#include "oeio/exceptions.h"
-#include "oeio/format_registry.h"
+#include "vallis/chem/MolIO/write.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/format_registry.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 // ============================================================================
 // Writer
@@ -45,12 +45,12 @@ Writer write(const std::string& path) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
         throw FormatError(
-            "oeio: unrecognized file extension for '" + path + "'");
+            "MolIO: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->make_writer(path, std::any{});
     if (!sink) {
         throw FileError(
-            "oeio: failed to create writer for '" + path + "'");
+            "MolIO: failed to create writer for '" + path + "'");
     }
     return Writer(std::move(sink), path);
 }
@@ -59,14 +59,14 @@ Writer write(const std::string& path, std::any config) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
         throw FormatError(
-            "oeio: unrecognized file extension for '" + path + "'");
+            "MolIO: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->make_writer(path, config);
     if (!sink) {
         throw FileError(
-            "oeio: failed to create writer for '" + path + "'");
+            "MolIO: failed to create writer for '" + path + "'");
     }
     return Writer(std::move(sink), path);
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

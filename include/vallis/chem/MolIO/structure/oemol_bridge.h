@@ -12,14 +12,14 @@
 
 #include <oechem.h>
 
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief Convert model \p model_index of \p s into \p mol (cleared first).
 ///
-/// A model with Model::bonds (read from `_oeio_bond`, or made by from_oemol)
+/// A model with Model::bonds (read from `_vallis_bond`, or made by from_oemol)
 /// carries its exact chemistry: those bonds are the complete bond list, with
 /// their orders and aromatic flags, and each atom's formal charge is
 /// Atom::charge (0 when unset). Without BondOrder, an atom of an aromatic
@@ -69,4 +69,4 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
 Structure from_oemol(const OEChem::OEMolBase& mol);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -11,17 +11,17 @@
 #include <string>
 #include <vector>
 
-#include "oeio/exceptions.h"
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief A data block that parsed but cannot be converted (missing
 /// coordinate columns, a bad number, duplicate items).
-class BlockError : public oeio::Error {
+class BlockError : public Vallis::MolIO::Error {
 public:
-    using oeio::Error::Error;
+    using Vallis::MolIO::Error::Error;
 };
 
 enum class DocumentKind { MMCIF, SMALL_MOLECULE };
@@ -65,4 +65,4 @@ private:
 };
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

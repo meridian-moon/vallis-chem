@@ -9,9 +9,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "oeio/format_handler.h"
+#include "vallis/chem/MolIO/format_handler.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 /// \brief Global registry for format handlers.
 ///
@@ -79,23 +79,23 @@ private:
     mutable const FormatHandler* cached_handler_ = nullptr;
 };
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
 /// \brief Register a format handler at static initialization time.
 ///
-/// Place this macro at file scope (outside the oeio namespace) to automatically
+/// Place this macro at file scope (outside the Vallis::MolIO namespace) to automatically
 /// register a format handler when the shared library is loaded.
 ///
 /// \param HandlerClass The fully-qualified name of the FormatHandler subclass
 ///        to instantiate and register.
-#define OEIO_REGISTER_FORMAT_IMPL(HandlerClass, uid)              \
-    namespace {                                                    \
-    static const bool oeio_reg_##uid = [] {                        \
-        ::oeio::FormatRegistry::instance().register_handler(       \
-            std::make_unique<HandlerClass>());                     \
-        return true;                                               \
-    }();                                                           \
+#define VALLIS_MOLIO_REGISTER_FORMAT_IMPL(HandlerClass, uid)          \
+    namespace {                                                       \
+    static const bool vallis_molio_reg_##uid = [] {                   \
+        ::Vallis::MolIO::FormatRegistry::instance().register_handler( \
+            std::make_unique<HandlerClass>());                        \
+        return true;                                                  \
+    }();                                                              \
     }
 
-#define OEIO_REGISTER_FORMAT(HandlerClass)                        \
-    OEIO_REGISTER_FORMAT_IMPL(HandlerClass, __COUNTER__)
+#define VALLIS_MOLIO_REGISTER_FORMAT(HandlerClass)                    \
+    VALLIS_MOLIO_REGISTER_FORMAT_IMPL(HandlerClass, __COUNTER__)

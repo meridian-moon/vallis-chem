@@ -23,7 +23,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -159,7 +159,7 @@ void emit_assemblies(const Structure& s, std::vector<PdbRecord>& out) {
             if (listed.insert(id).second) ids += (ids.empty() ? "" : ", ") + std::to_string(id);
         }
         OESystem::OEThrow.Warning(
-            "oeio: skipping REMARK 350 assembly '%s': unresolved operator id(s) %s", a.id.c_str(),
+            "MolIO: skipping REMARK 350 assembly '%s': unresolved operator id(s) %s", a.id.c_str(),
             ids.c_str());
     }
     if (writable.empty()) return;
@@ -482,4 +482,4 @@ void read_remarks(const std::vector<PdbRecord>& records, Structure& s) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -1,8 +1,8 @@
 #pragma once
 
 /// \file version.h
-/// \brief oeio version macros.
+/// \brief MolIO version macros.
 
-#define OEIO_VERSION_MAJOR 0
-#define OEIO_VERSION_MINOR 7
-#define OEIO_VERSION_PATCH 6
+#define VALLIS_CHEM_VERSION_MAJOR 0
+#define VALLIS_CHEM_VERSION_MINOR 1
+#define VALLIS_CHEM_VERSION_PATCH 0

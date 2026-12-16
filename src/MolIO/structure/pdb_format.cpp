@@ -7,7 +7,7 @@
 #include <cctype>
 #include <cstdio>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -224,4 +224,4 @@ std::string element_from_pdb_field(const std::string& field4) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

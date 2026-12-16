@@ -11,16 +11,16 @@
 #include <utility>
 
 #include "gemmi/cif.hpp"
-#include "oeio/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief True for the CIF null markers `?` and `.`.
 bool is_null(const std::string& raw);
 
 // Raw values (Table::raw, RawCategory, extra_items) follow the public "Raw
-// values" contract in oeio/structure/structure.h; these are its internal
+// values" contract in vallis/chem/MolIO/structure/structure.h; these are its internal
 // spellings.
 
 /// \brief raw_from_text: the raw value of the string \p text.
@@ -75,4 +75,4 @@ struct Table {
 Table find_table(const gemmi::cif::Block& block, const std::string& category);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

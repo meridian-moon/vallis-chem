@@ -1,12 +1,12 @@
 /// \file mmcif_write.cpp
 /// \brief Structure -> mmCIF text (spec 7.2): CIF 1.1 quoting, block layout,
-/// patched carriers, the coordinate categories and oeio's private categories.
+/// patched carriers, the coordinate categories and MolIO's private categories.
 ///
 /// Rows of the owned and regenerated categories come from
 /// mmcif_write_meta.cpp; this file merges them with Structure::extra_items and
 /// extra_rows and prints them in the spec's category order.
 
-#include "oeio/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
 
 #include <algorithm>
 #include <cctype>
@@ -25,9 +25,9 @@
 #include "mmcif_write_internal.h"
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -65,18 +65,18 @@ void check_representable(const std::string& value, const std::string& item) {
     for (std::size_t pos = value.find_first_of("\n\r"); pos != std::string::npos;
          pos = value.find_first_of("\n\r", pos + 1)) {
         if (pos + 1 < value.size() && value[pos + 1] == ';') {
-            throw FormatError("oeio: mmCIF: value of " + item +
+            throw FormatError("MolIO: mmCIF: value of " + item +
                               " cannot be written in CIF 1.1 (a line after the first starts with ';')");
         }
     }
     if (!value.empty() && value.back() == '\r') {
-        throw FormatError("oeio: mmCIF: value of " + item +
+        throw FormatError("MolIO: mmCIF: value of " + item +
                           " cannot be written in CIF 1.1 (it ends with a carriage return)");
     }
 }
 
 /// A quoted form even for values that could be bare, so leading and trailing
-/// spaces survive (used for `_oeio_pdb_record.value`).
+/// spaces survive (used for `_vallis_pdb_record.value`).
 std::string always_quoted(const std::string& value, const std::string& item) {
     check_representable(value, item);
     if (value.find_first_of("\n\r") != std::string::npos || value.size() + 2 > MAX_LINE) return text_field(value);
@@ -616,7 +616,7 @@ std::string name_token(const std::string& value, const std::string& tag) {
 
 /// `_atom_site.id` of every atom of \p m in writing order: the serials, or
 /// 1..n when the model has bonds and its serials repeat, since each
-/// `_oeio_bond` row must name exactly one atom.
+/// `_vallis_bond` row must name exactly one atom.
 std::vector<int> written_ids(const Model& m) {
     std::vector<int> ids;
     for (const Chain& c : m.chains) {
@@ -682,14 +682,14 @@ void write_atom_site(const Structure& s, std::ostream& out) {
                         << name_token(a.element, TYPE_SYMBOL) << ' ' << label << ' '
                         << (a.alt_loc == ' ' ? "." : name_token(std::string(1, a.alt_loc), ALT_ID)) << ' '
                         << label_comp << ' ' << asym << ' ' << entity << ' ' << seq << ' ' << icode << ' ';
-                    // "nan" and "inf" would print, but oeio's reader rejects
+                    // "nan" and "inf" would print, but MolIO's reader rejects
                     // them, so the write would succeed into an unreadable file.
                     const double values[] = {a.xyz.x, a.xyz.y, a.xyz.z, a.occupancy, a.b_iso};
                     static const char* const NAMES[] = {"Cartn_x", "Cartn_y", "Cartn_z", "occupancy",
                                                         "B_iso_or_equiv"};
                     for (int k = 0; k < 5; ++k) {
                         if (!std::isfinite(values[k])) {
-                            throw FormatError("oeio: mmCIF: atom " + a.name + " of " + r.name + " " + c.auth_id +
+                            throw FormatError("MolIO: mmCIF: atom " + a.name + " of " + r.name + " " + c.auth_id +
                                               std::to_string(r.seq_num) +
                                               (r.icode == ' ' ? "" : std::string(1, r.icode)) +
                                               " has a non-finite " + NAMES[k]);
@@ -706,7 +706,7 @@ void write_atom_site(const Structure& s, std::ostream& out) {
     out << "#\n";
 }
 
-// --- oeio private categories ---------------------------------------------------------------
+// --- MolIO private categories ---------------------------------------------------------------
 
 /// \brief The name after `data_`, a valid CIF 1.1 block code: a byte that is
 /// not printable ASCII (blanks, control and non-ASCII bytes) becomes '_', the
@@ -757,7 +757,7 @@ struct WrittenHeader {
 /// first rows are the generators of Structure::assemblies, in order.
 void write_private(const Structure& s, const WrittenHeader& header, const std::vector<std::string>& conn_ids,
                    const OutTable& assembly_gens, std::ostream& out) {
-    OutTable st{"_oeio_structure", {}, {{}}};
+    OutTable st{"_vallis_structure", {}, {{}}};
     if (s.meta.model_numbers_explicit) {
         st.items.push_back("model_numbers_explicit");
         st.rows[0].push_back("yes");
@@ -790,22 +790,22 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // HET and water FORMUL records follow from the atoms on every read.
     if (!s.meta.het_absent.empty()) {
         st.items.push_back("het_absent");
-        st.rows[0].push_back(cif_quote(s.meta.het_absent, "_oeio_structure.het_absent"));
+        st.rows[0].push_back(cif_quote(s.meta.het_absent, "_vallis_structure.het_absent"));
     }
-    // The HEADER line passes through in _oeio_pdb_record; this says its typed
+    // The HEADER line passes through in _vallis_pdb_record; this says its typed
     // fields are the ones decoded from it. A stale one is dropped with the line.
     if (!s.meta.header_verbatim.empty() && !header_verbatim_stale(s.meta)) {
         st.items.push_back("header_verbatim");
-        st.rows[0].push_back(cif_quote(s.meta.header_verbatim, "_oeio_structure.header_verbatim"));
+        st.rows[0].push_back(cif_quote(s.meta.header_verbatim, "_vallis_structure.header_verbatim"));
     }
     if (!s.meta.water_formul_absent.empty()) {
         st.items.push_back("water_formul_absent");
-        st.rows[0].push_back(cif_quote(s.meta.water_formul_absent, "_oeio_structure.water_formul_absent"));
+        st.rows[0].push_back(cif_quote(s.meta.water_formul_absent, "_vallis_structure.water_formul_absent"));
     }
     // Provenance: the label ids are from_oemol's, not the source's.
     if (!s.meta.labels_derived.empty()) {
         st.items.push_back("labels_derived");
-        st.rows[0].push_back(cif_quote(s.meta.labels_derived, "_oeio_structure.labels_derived"));
+        st.rows[0].push_back(cif_quote(s.meta.labels_derived, "_vallis_structure.labels_derived"));
     }
     // The reader derives the molecule title from the header and the block
     // name, which cannot hold every title ("My protein (prepared) v2").
@@ -820,7 +820,7 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     };
     if (s.meta.molecule_title && !s.meta.headerless && !derivable(*s.meta.molecule_title)) {
         st.items.push_back("molecule_title");
-        st.rows[0].push_back(cif_quote(*s.meta.molecule_title, "_oeio_structure.molecule_title"));
+        st.rows[0].push_back(cif_quote(*s.meta.molecule_title, "_vallis_structure.molecule_title"));
     }
     // The reader derives these for wwPDB blocks (NOT APPLICABLE from the
     // method; a unit cell and identity ORIGX from SCALE). A model from a PDB
@@ -847,12 +847,12 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // The reader numbers FORMUL components the wwPDB way; a number a PDB file
     // gave otherwise is listed. 0 asks the PDB writer to derive one, which
     // the reader's numbering does as well.
-    OutTable formul{"_oeio_formul", {"comp_id", "number"}, {}};
+    OutTable formul{"_vallis_formul", {"comp_id", "number"}, {}};
     const std::map<std::string, int> derived = derived_formul_numbers(s);
     for (const Component& c : s.components) {
         const auto it = derived.find(c.id);
         if (c.formul_number == 0 || (it != derived.end() && c.formul_number == it->second)) continue;
-        formul.rows.push_back({cif_quote(c.id, "_oeio_formul.comp_id"), std::to_string(c.formul_number)});
+        formul.rows.push_back({cif_quote(c.id, "_vallis_formul.comp_id"), std::to_string(c.formul_number)});
     }
     print_table(out, formul);
 
@@ -862,11 +862,11 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // value an item carries gets a null value, and the reader takes the
     // item's, so an edit of the item (in the model or in the file) reaches
     // the token. Every other value is listed.
-    OutTable tokens{"_oeio_entity_token", {"entity_id", "record", "ordinal", "token", "value"}, {}};
+    OutTable tokens{"_vallis_entity_token", {"entity_id", "record", "ordinal", "token", "value"}, {}};
     const auto list = [&](const Entity& e, const char* record, const std::vector<SpecToken>& given,
                           const std::vector<SpecToken>& derived, const std::vector<SpecToken>& carried) {
         if (given == derived) return;
-        const std::string id = cif_quote(e.id, "_oeio_entity_token.entity_id");
+        const std::string id = cif_quote(e.id, "_vallis_entity_token.entity_id");
         if (given.empty()) tokens.rows.push_back({id, record, "1", ".", "."});
         for (std::size_t i = 0; i < given.size(); ++i) {
             // A CHAIN list naming other chains than the entity's is stale (the
@@ -878,8 +878,8 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
             const bool from_item =
                 stale_chain || std::find(carried.begin(), carried.end(), given[i]) != carried.end();
             tokens.rows.push_back({id, record, std::to_string(i + 1),
-                                   cif_quote(given[i].first, "_oeio_entity_token.token"),
-                                   from_item ? "." : always_quoted(given[i].second, "_oeio_entity_token.value")});
+                                   cif_quote(given[i].first, "_vallis_entity_token.token"),
+                                   from_item ? "." : always_quoted(given[i].second, "_vallis_entity_token.value")});
         }
     };
     for (const Entity& e : s.entities) {
@@ -897,24 +897,24 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
 
     // HET text (columns 31-70) has no mmCIF item; the reader derives none,
     // so only non-empty text is listed.
-    OutTable het{"_oeio_het_text", {"auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "auth_comp_id", "text"}, {}};
+    OutTable het{"_vallis_het_text", {"auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "auth_comp_id", "text"}, {}};
     const std::vector<Chain> no_chains;
     for (const Chain& c : s.models.empty() ? no_chains : s.models[0].chains) {
         for (const Residue& r : c.residues) {
             const auto text = s.het_text.find(het_key({c.auth_id, r.seq_num, r.icode, r.name}));
             if (!r.het || text == s.het_text.end() || text->second.empty()) continue;
             const std::string icode(1, r.icode);
-            het.rows.push_back({cif_quote(c.auth_id, "_oeio_het_text.auth_asym_id"), std::to_string(r.seq_num),
-                                r.icode == ' ' ? "." : cif_quote(icode, "_oeio_het_text.pdbx_PDB_ins_code"),
-                                cif_quote(r.name, "_oeio_het_text.auth_comp_id"),
-                                always_quoted(text->second, "_oeio_het_text.text")});
+            het.rows.push_back({cif_quote(c.auth_id, "_vallis_het_text.auth_asym_id"), std::to_string(r.seq_num),
+                                r.icode == ' ' ? "." : cif_quote(icode, "_vallis_het_text.pdbx_PDB_ins_code"),
+                                cif_quote(r.name, "_vallis_het_text.auth_comp_id"),
+                                always_quoted(text->second, "_vallis_het_text.text")});
         }
     }
     print_table(out, het);
 
     // HET atom counts follow from the atoms on every read; a count the PDB
     // record gave otherwise (alternate conformers) is listed while it applies.
-    OutTable counts{"_oeio_het_count",
+    OutTable counts{"_vallis_het_count",
                     {"auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "auth_comp_id", "count", "atoms"}, {}};
     for (const Chain& c : s.models.empty() ? no_chains : s.models[0].chains) {
         for (const Residue& r : c.residues) {
@@ -925,9 +925,9 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
                 continue;
             }
             const std::string icode(1, r.icode);
-            counts.rows.push_back({cif_quote(c.auth_id, "_oeio_het_count.auth_asym_id"), std::to_string(r.seq_num),
-                                   r.icode == ' ' ? "." : cif_quote(icode, "_oeio_het_count.pdbx_PDB_ins_code"),
-                                   cif_quote(r.name, "_oeio_het_count.auth_comp_id"),
+            counts.rows.push_back({cif_quote(c.auth_id, "_vallis_het_count.auth_asym_id"), std::to_string(r.seq_num),
+                                   r.icode == ' ' ? "." : cif_quote(icode, "_vallis_het_count.pdbx_PDB_ins_code"),
+                                   cif_quote(r.name, "_vallis_het_count.auth_comp_id"),
                                    std::to_string(count->second.first), std::to_string(atoms)});
         }
     }
@@ -935,7 +935,7 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
 
     // The PDB view writes an operator's id as its BIOMT serial unless the
     // PDB file used another (serials restart per biomolecule).
-    OutTable serials{"_oeio_oper_serial", {"oper_id", "serial"}, {}};
+    OutTable serials{"_vallis_oper_serial", {"oper_id", "serial"}, {}};
     for (const Operator& op : s.operators) {
         if (op.pdb_serial != 0 && op.pdb_serial != op.id) {
             serials.rows.push_back({std::to_string(op.id), std::to_string(op.pdb_serial)});
@@ -947,7 +947,7 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // without atoms do not reach it. A generator whose chains the reader
     // would not derive from its list as written is listed under the row's
     // written key items, which an edited or removed row no longer matches.
-    OutTable chains{"_oeio_assembly_chains", {"assembly_id", "oper_expression", "asym_id_list", "auth_asym_id_list"},
+    OutTable chains{"_vallis_assembly_chains", {"assembly_id", "oper_expression", "asym_id_list", "auth_asym_id_list"},
                     {}};
     if (!s.assemblies.empty()) {
         const std::map<std::string, std::string> label_chains = label_asym_chains(s);
@@ -964,10 +964,10 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
                 if (derived_assembly_chains(label_chains, written(lists)) == g.chains) continue;
                 std::string listed;
                 for (const std::string& c : g.chains) listed += (listed.empty() ? "" : ",") + c;
-                chains.rows.push_back({cif_quote(written(ids), "_oeio_assembly_chains.assembly_id"),
-                                       cif_quote(written(expressions), "_oeio_assembly_chains.oper_expression"),
-                                       cif_quote(written(lists), "_oeio_assembly_chains.asym_id_list"),
-                                       cif_quote(listed, "_oeio_assembly_chains.auth_asym_id_list")});
+                chains.rows.push_back({cif_quote(written(ids), "_vallis_assembly_chains.assembly_id"),
+                                       cif_quote(written(expressions), "_vallis_assembly_chains.oper_expression"),
+                                       cif_quote(written(lists), "_vallis_assembly_chains.asym_id_list"),
+                                       cif_quote(listed, "_vallis_assembly_chains.auth_asym_id_list")});
             }
         }
     }
@@ -976,7 +976,7 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // _struct_conn has no element item, so a partner element the reader's
     // rules would not give (an absent HEM FE guessed "F" from " FE ") is
     // listed under the id the connection is written with.
-    OutTable elements{"_oeio_conn_element", {"conn_id", "partner", "element"}, {}};
+    OutTable elements{"_vallis_conn_element", {"conn_id", "partner", "element"}, {}};
     if (!s.connections.empty()) {
         // The reader's own index, so both sides resolve a partner to the same atom.
         const PartnerAtoms partners(s);
@@ -984,14 +984,14 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
             const Connection& c = s.connections[i];
             for (const auto& [partner, p] : {std::make_pair("1", &c.p1), std::make_pair("2", &c.p2)}) {
                 if (p->element == derived_conn_element(*p, partners.element_of(*p))) continue;
-                elements.rows.push_back({cif_quote(conn_ids[i], "_oeio_conn_element.conn_id"), partner,
-                                         cif_quote(p->element, "_oeio_conn_element.element")});
+                elements.rows.push_back({cif_quote(conn_ids[i], "_vallis_conn_element.conn_id"), partner,
+                                         cif_quote(p->element, "_vallis_conn_element.element")});
             }
         }
     }
     print_table(out, elements);
 
-    OutTable rec{"_oeio_pdb_record", {"ordinal", "tag", "value"}, {}};
+    OutTable rec{"_vallis_pdb_record", {"ordinal", "tag", "value"}, {}};
     const auto position = [&s](std::size_t i) {
         return i < s.extra_pdb_positions.size() ? s.extra_pdb_positions[i] : -1;
     };
@@ -1007,8 +1007,8 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
         if (i == stale_header) continue;
         std::string tag = s.extra_pdb_records[i].first;
         tag.erase(tag.find_last_not_of(' ') + 1);
-        rec.rows.push_back({std::to_string(i + 1), cif_quote(tag, "_oeio_pdb_record.tag"),
-                            always_quoted(s.extra_pdb_records[i].second, "_oeio_pdb_record.value")});
+        rec.rows.push_back({std::to_string(i + 1), cif_quote(tag, "_vallis_pdb_record.tag"),
+                            always_quoted(s.extra_pdb_records[i].second, "_vallis_pdb_record.value")});
         if (any_position) rec.rows.back().push_back(position(i) >= 0 ? std::to_string(position(i)) : "?");
     }
     print_table(out, rec);
@@ -1019,7 +1019,7 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
 /// residue that starts a segment, by its ordinal among the model's written
 /// residues, since only those reach `_atom_site`.
 void write_segments(const Structure& s, std::ostream& out) {
-    OutTable t{"_oeio_segment", {"model_num", "residue_ordinal", "segment"}, {}};
+    OutTable t{"_vallis_segment", {"model_num", "residue_ordinal", "segment"}, {}};
     for (const Model& m : s.models) {
         const std::vector<int> derived = derived_segments(s, m);
         std::vector<std::pair<std::size_t, int>> starts;  // written ordinal, segment
@@ -1047,7 +1047,7 @@ void write_segments(const Structure& s, std::ostream& out) {
 /// instead of perceiving one. Atoms are named by the ids written in
 /// `_atom_site`, so the category needs the coordinates beside it.
 void write_bonds(const Structure& s, std::ostream& out) {
-    OutTable t{"_oeio_bond", {"model_num", "atom_id_1", "atom_id_2", "value_order", "pdbx_aromatic_flag"}, {}};
+    OutTable t{"_vallis_bond", {"model_num", "atom_id_1", "atom_id_2", "value_order", "pdbx_aromatic_flag"}, {}};
     for (const Model& m : s.models) {
         if (m.bonds.empty()) continue;
         const std::vector<int> ids = written_ids(m);
@@ -1289,4 +1289,4 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

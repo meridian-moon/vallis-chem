@@ -1,9 +1,9 @@
 /// \file mol_range.cpp
 /// \brief Implementation of MolRange and its Iterator.
 
-#include "oeio/mol_range.h"
+#include "vallis/chem/MolIO/mol_range.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 // ============================================================================
 // MolRange
@@ -83,4 +83,4 @@ bool MolRange::Iterator::operator!=(const Sentinel& s) const {
     return !(*this == s);
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

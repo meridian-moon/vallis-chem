@@ -1,7 +1,7 @@
 /// \file oemol_to.cpp
 /// \brief Structure -> OEMol (spec 5.4 topology, 5.5 residue data and metadata).
 
-#include "oeio/structure/oemol_bridge.h"
+#include "vallis/chem/MolIO/structure/oemol_bridge.h"
 
 #include <oebio.h>
 #include <oechem.h>
@@ -16,13 +16,13 @@
 #include <vector>
 
 #include "mmcif_carriers.h"
-#include "oeio/exceptions.h"
-#include "oeio/structure/mmcif_write.h"
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "oemol_internal.h"
 #include "pdb_format.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -166,7 +166,7 @@ CreatedAtoms create_atoms(const Structure& s, const Model& model, bool all_alt_l
                 if (!all_alt_locs && !kept_by_default(atom.alt_loc)) continue;
 
                 OEChem::OEAtomBase* oa = mol.NewAtom(OEChem::OEGetAtomicNum(atom.element.c_str()));
-                if (oa == nullptr) throw FormatError("oeio: to_oemol: failed to create atom");
+                if (oa == nullptr) throw FormatError("MolIO: to_oemol: failed to create atom");
                 const double xyz[3] = {atom.xyz.x, atom.xyz.y, atom.xyz.z};
                 mol.SetCoords(oa, xyz);
                 oa->SetName(pdb_atom_name(atom.name, atom.element).c_str());
@@ -337,7 +337,7 @@ void apply_template_overlay(const std::vector<TemplateResidue>& templates,
     }
 }
 
-/// Decision 8: a model with Model::bonds (from `_oeio_bond` or from_oemol)
+/// Decision 8: a model with Model::bonds (from `_vallis_bond` or from_oemol)
 /// carries its exact chemistry, so its bonds and atom charges are taken as
 /// given and nothing that would rewrite them runs.
 void apply_exact_chemistry(const Model& model, const CreatedAtoms& atoms, unsigned int flags,
@@ -492,7 +492,7 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
     // keep the molecule's previous contents.
     mol.Clear();
     if (model_index >= s.models.size()) {
-        throw FormatError("oeio: to_oemol: block " + s.block_name + " has no model " +
+        throw FormatError("MolIO: to_oemol: block " + s.block_name + " has no model " +
                           std::to_string(model_index));
     }
     const unsigned int flags = iflavor == 0 ? F::DEFAULT : iflavor;
@@ -508,4 +508,4 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

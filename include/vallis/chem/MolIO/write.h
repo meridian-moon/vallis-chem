@@ -11,10 +11,10 @@
 #include <oechem.h>
 #include <oegrid.h>
 
-#include "oeio/format_handler.h"
-#include "oeio/format_registry.h"
+#include "vallis/chem/MolIO/format_handler.h"
+#include "vallis/chem/MolIO/format_registry.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 /// \brief RAII wrapper for writing molecules to a file.
 ///
@@ -107,4 +107,4 @@ Writer write(const std::string& path,
     return Writer(std::move(sink), path);
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
-#include "oeio/structure/pdb_records.h"
-#include "../../../src/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
 #include "../support/fixtures.h"
 
 namespace {
-using namespace oeio::structure;
-using oeio::test::pdb_logically_equal;
+using namespace Vallis::MolIO::structure;
+using Vallis::MolIO::test::pdb_logically_equal;
 
 const std::vector<PdbRecord> COMPND_3HTB = {
     {"COMPND", "    MOL_ID: 1;"},

@@ -17,23 +17,23 @@
 #include <string>
 #include <vector>
 
-#include "../../../src/structure/cif_table.h"
-#include "../../../src/structure/mmcif_carriers.h"
-#include "../../../src/structure/mmcif_write_internal.h"
-#include "../../../src/structure/pdb_format.h"
+#include "../../../../src/MolIO/structure/cif_table.h"
+#include "../../../../src/MolIO/structure/mmcif_carriers.h"
+#include "../../../../src/MolIO/structure/mmcif_write_internal.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
 #include "gemmi/cif.hpp"
-#include "oeio/exceptions.h"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/mmcif_write.h"
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "support/fixtures.h"
 
 namespace {
-using namespace oeio::structure;
-using oeio::test::MINIMAL_ATOMS;
+using namespace Vallis::MolIO::structure;
+using Vallis::MolIO::test::MINIMAL_ATOMS;
 
 Structure read_fixture(const std::string& name) {
-    return MmcifDocument(read_text_file(oeio::test::fixture_path(name)), name).read_block(0);
+    return MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(name)), name).read_block(0);
 }
 
 TEST(CifQuote, Table) {
@@ -51,14 +51,14 @@ TEST(CifQuote, Table) {
     EXPECT_EQ(cif_quote("a\x01" "b", "x"), "'a\x01" "b'");
     EXPECT_EQ(cif_quote("a\nb", "x"), "\n;a\nb\n;");
     EXPECT_EQ(cif_quote(";first\nsecond", "x"), "\n;;first\nsecond\n;");
-    EXPECT_THROW(cif_quote("first\n;second", "_refine.details"), oeio::FormatError);
+    EXPECT_THROW(cif_quote("first\n;second", "_refine.details"), Vallis::MolIO::FormatError);
 }
 
 TEST(CifQuote, ErrorNamesTheItem) {
     try {
         cif_quote("first\n;second", "_refine.details");
         FAIL() << "no FormatError";
-    } catch (const oeio::FormatError& e) {
+    } catch (const Vallis::MolIO::FormatError& e) {
         EXPECT_NE(std::string(e.what()).find("_refine.details"), std::string::npos);
     }
 }
@@ -86,16 +86,16 @@ std::string gemmi_reparse(const std::string& token) {
 TEST(CifQuote, CarriageReturnIsALineBreak) {
     // gemmi 0.7.5 drops a text field's trailing "\r" (it strips "\r\n;" as
     // the terminator), so a trailing CR cannot be written.
-    EXPECT_THROW(cif_quote("a\r", "_t.v"), oeio::FormatError);
-    EXPECT_THROW(cif_quote("a\nb\r", "_t.v"), oeio::FormatError);
+    EXPECT_THROW(cif_quote("a\r", "_t.v"), Vallis::MolIO::FormatError);
+    EXPECT_THROW(cif_quote("a\nb\r", "_t.v"), Vallis::MolIO::FormatError);
     // A lone CR ends a line for CIF readers that accept CR line ends, so the
     // ';' after it would close the text field.
-    EXPECT_THROW(cif_quote("first\r;second", "_t.v"), oeio::FormatError);
-    EXPECT_THROW(cif_quote("first\r\n;second", "_t.v"), oeio::FormatError);
+    EXPECT_THROW(cif_quote("first\r;second", "_t.v"), Vallis::MolIO::FormatError);
+    EXPECT_THROW(cif_quote("first\r\n;second", "_t.v"), Vallis::MolIO::FormatError);
     try {
         cif_quote("a\r", "_refine.details");
         FAIL() << "no FormatError";
-    } catch (const oeio::FormatError& e) {
+    } catch (const Vallis::MolIO::FormatError& e) {
         EXPECT_NE(std::string(e.what()).find("_refine.details"), std::string::npos);
     }
     for (const std::string v : {"a\r\nb", "a\rb", "a\r\n", "\r\nlead", "x;\ry"}) {
@@ -309,7 +309,7 @@ TEST(MmcifWrite, UnrepresentableValueLeavesStreamUntouched) {
     Structure s;
     s.extra_categories = {{"_refine", {"details"}, {{"first\n;second"}}}};
     std::ostringstream out;
-    EXPECT_THROW(write_mmcif_block(s, out), oeio::FormatError);
+    EXPECT_THROW(write_mmcif_block(s, out), Vallis::MolIO::FormatError);
     EXPECT_TRUE(out.str().empty());
 }
 
@@ -322,7 +322,7 @@ TEST(MmcifWrite, NonFiniteAtomValuesAreAFormatError) {
         (field == 0 ? a.xyz.x : field == 1 ? a.xyz.y : field == 2 ? a.xyz.z
                      : field == 3 ? a.occupancy : a.b_iso) = bad;
         std::ostringstream out;
-        EXPECT_THROW(write_mmcif_block(s, out), oeio::FormatError) << field;
+        EXPECT_THROW(write_mmcif_block(s, out), Vallis::MolIO::FormatError) << field;
         EXPECT_TRUE(out.str().empty()) << field;
     }
     // The message names the atom and the item.
@@ -332,8 +332,8 @@ TEST(MmcifWrite, NonFiniteAtomValuesAreAFormatError) {
     try {
         write_mmcif_block(s, out);
         ADD_FAILURE() << "no FormatError";
-    } catch (const oeio::FormatError& e) {
-        EXPECT_EQ(std::string(e.what()), "oeio: mmCIF: atom N of GLY A5 has a non-finite B_iso_or_equiv");
+    } catch (const Vallis::MolIO::FormatError& e) {
+        EXPECT_EQ(std::string(e.what()), "MolIO: mmCIF: atom N of GLY A5 has a non-finite B_iso_or_equiv");
     }
 }
 
@@ -526,7 +526,7 @@ TEST(MmcifWrite, LabelsDerivedFingerprintRoundTrips) {
     s.meta.labels_derived = "0123456789abcdef";
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_NE(out.str().find("_oeio_structure.labels_derived"), std::string::npos);
+    EXPECT_NE(out.str().find("_vallis_structure.labels_derived"), std::string::npos);
     Structure b = MmcifDocument(out.str(), "w").read_block(0);
     EXPECT_EQ(b.meta.labels_derived, s.meta.labels_derived);
     std::string why;
@@ -580,7 +580,7 @@ TEST(MmcifWrite, LabelFingerprintCoversEveryResidueInputOfTheDerivation) {
 
 TEST(MmcifWrite, UndecodedMappedRecordsPassThrough) {
     // A free-text COMPND cannot be decoded, so it lives in extra_pdb_records
-    // and must come back from _oeio_pdb_record, also next to a COMPND the
+    // and must come back from _vallis_pdb_record, also next to a COMPND the
     // model produces (the writer emits only what no adapter decoded).
     Structure s = read_fixture("1crn.cif.gz");
     for (Entity& e : s.entities) {
@@ -608,7 +608,7 @@ TEST(MmcifWrite, PassthroughPositionsRoundTrip) {
     s.extra_pdb_positions = {0, -1};
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_NE(out.str().find("_oeio_pdb_record.rank_position"), std::string::npos);
+    EXPECT_NE(out.str().find("_vallis_pdb_record.rank_position"), std::string::npos);
     const Structure b = MmcifDocument(out.str(), "w").read_block(0);
     EXPECT_EQ(b.extra_pdb_records, s.extra_pdb_records);
     EXPECT_EQ(b.extra_pdb_positions, s.extra_pdb_positions);
@@ -660,7 +660,7 @@ TEST(MmcifWrite, WwpdbFixturesWriteNoPrivateItems) {
     for (const char* id : {"1crn", "3htb", "1aho", "2buk", "1bna", "1l2y"}) {
         std::ostringstream out;
         write_mmcif_block(read_fixture(std::string(id) + ".cif.gz"), out);
-        EXPECT_EQ(out.str().find("_oeio_"), std::string::npos) << id;
+        EXPECT_EQ(out.str().find("_vallis_"), std::string::npos) << id;
     }
 }
 
@@ -695,8 +695,8 @@ TEST(MmcifWrite, PdbHeaderFamiliesTheCarriersCannotHoldRoundTrip) {
     e.source = {{"SECRETION", "NONE"}, {"ORGANISM_TAXID", "10665"}};
     std::ostringstream out;
     write_mmcif_block(s, out);
-    for (const char* text : {"pdb_title_without_molecule", "het_absent", "water_formul_absent", "_oeio_het_text.",
-                             "_oeio_formul.", "_oeio_entity_token."}) {
+    for (const char* text : {"pdb_title_without_molecule", "het_absent", "water_formul_absent", "_vallis_het_text.",
+                             "_vallis_formul.", "_vallis_entity_token."}) {
         EXPECT_NE(out.str().find(text), std::string::npos) << text;
     }
     const Structure b = MmcifDocument(out.str(), "w").read_block(0);
@@ -766,12 +766,12 @@ TEST(MmcifWrite, AtomSiteColumnsAndFormats) {
         << text;
 }
 
-/// The `_oeio_bond` rows of \p text, each as its five values joined by spaces.
+/// The `_vallis_bond` rows of \p text, each as its five values joined by spaces.
 std::vector<std::string> oeio_bond_rows(const std::string& text) {
     gemmi::cif::Document doc = gemmi::cif::read_memory(text.data(), text.size(), "w", 0);
     std::vector<std::string> out;
     for (auto row : doc.blocks[0].find(
-             "_oeio_bond.", {"model_num", "atom_id_1", "atom_id_2", "value_order", "pdbx_aromatic_flag"})) {
+             "_vallis_bond.", {"model_num", "atom_id_1", "atom_id_2", "value_order", "pdbx_aromatic_flag"})) {
         out.push_back(row[0] + " " + row[1] + " " + row[2] + " " + row[3] + " " + row[4]);
     }
     return out;
@@ -801,7 +801,7 @@ TEST(MmcifWrite, OeioBondNamesTheWrittenAtomIds) {
     const std::string text = out.str();
     EXPECT_EQ(oeio_bond_rows(text), (std::vector<std::string>{"1 11 12 doub Y", "1 12 3 sing N"})) << text;
     // After _atom_site, the category it refers to.
-    EXPECT_LT(text.find("_atom_site.id"), text.find("_oeio_bond.model_num"));
+    EXPECT_LT(text.find("_atom_site.id"), text.find("_vallis_bond.model_num"));
     const Structure b = MmcifDocument(text, "w").read_block(0);
     std::string why;
     EXPECT_TRUE(structures_equal(s, b, &why)) << why;
@@ -809,11 +809,11 @@ TEST(MmcifWrite, OeioBondNamesTheWrittenAtomIds) {
     // The OEChem MMCIF block has no _atom_site to refer to.
     std::ostringstream meta;
     write_mmcif_block(s, meta, /*include_atoms=*/false);
-    EXPECT_EQ(meta.str().find("_oeio_bond"), std::string::npos);
+    EXPECT_EQ(meta.str().find("_vallis_bond"), std::string::npos);
     // No bonds, no category: wwPDB-sourced structures write as before.
     std::ostringstream plain;
     write_mmcif_block(read_fixture("1crn.cif.gz"), plain);
-    EXPECT_EQ(plain.str().find("_oeio_bond"), std::string::npos);
+    EXPECT_EQ(plain.str().find("_vallis_bond"), std::string::npos);
 }
 
 TEST(MmcifWrite, OeioBondStaysUnambiguousWithRepeatedSerials) {
@@ -876,7 +876,7 @@ TEST(MmcifWrite, OeioSegmentRowsPerModel) {
     write_mmcif_block(s, out);
     gemmi::cif::Document doc = gemmi::cif::read_memory(out.str().data(), out.str().size(), "w", 0);
     std::vector<std::string> rows;
-    for (auto row : doc.blocks[0].find("_oeio_segment.", {"model_num", "residue_ordinal", "segment"})) {
+    for (auto row : doc.blocks[0].find("_vallis_segment.", {"model_num", "residue_ordinal", "segment"})) {
         rows.push_back(row[0] + " " + row[1] + " " + row[2]);
     }
     EXPECT_EQ(rows, (std::vector<std::string>{"2 1 1", "3 1 2", "3 2 5"})) << out.str();
@@ -1053,14 +1053,14 @@ metalc_src metalc A GLY 5 N A HEM 201 FE
     const auto cats = parse_categories(out.str());
     const ParsedCategory& conn = cats.at("_struct_conn");
     const std::string written_id = conn.rows[0][static_cast<std::size_t>(conn.column("id"))];
-    const ParsedCategory& carrier = cats.at("_oeio_conn_element");
+    const ParsedCategory& carrier = cats.at("_vallis_conn_element");
     ASSERT_EQ(carrier.rows.size(), 1u) << out.str();
     EXPECT_EQ(carrier.rows[0][static_cast<std::size_t>(carrier.column("conn_id"))], written_id);
     EXPECT_EQ(MmcifDocument(out.str(), "w").read_block(0).connections[0].p2.element, "FE");
 }
 
 /// A LINK partner atom only the second model has still gives the reader its
-/// element, so the writer lists no `_oeio_conn_element` row for it.
+/// element, so the writer lists no `_vallis_conn_element` row for it.
 TEST(MmcifWrite, ConnElementFromAnAtomOnlyALaterModelHas) {
     const std::string text = std::string("data_t\n") + MINIMAL_ATOMS + R"(loop_
 _struct_conn.id
@@ -1092,7 +1092,7 @@ metalc_src metalc A GLY 5 N A HEM 201 FE
     s.connections[0].p2.element = "FE";
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_EQ(parse_categories(out.str()).count("_oeio_conn_element"), 0u) << out.str();
+    EXPECT_EQ(parse_categories(out.str()).count("_vallis_conn_element"), 0u) << out.str();
     const Structure back = MmcifDocument(out.str(), "w").read_block(0);
     ASSERT_EQ(back.models.size(), 2u);
     ASSERT_EQ(back.connections.size(), 1u);
@@ -1140,7 +1140,7 @@ TEST(PartnerAtoms, FirstModelDecidesAndLaterModelsFillGaps) {
 
 /// REMARK 350 can name author chains without atoms, which `asym_id_list`
 /// (label subchains only) cannot hold: absent chain B shares its id with
-/// chain A's water subchain B. `_oeio_assembly_chains` carries the author
+/// chain A's water subchain B. `_vallis_assembly_chains` carries the author
 /// chains under the generator row's written key, and only when needed.
 TEST(MmcifWrite, AssemblyChainsWithoutAtomsRoundTrip) {
     Structure s = MmcifDocument(std::string("data_t\n") + MINIMAL_ATOMS, "t").read_block(0);
@@ -1159,7 +1159,7 @@ TEST(MmcifWrite, AssemblyChainsWithoutAtomsRoundTrip) {
     const ParsedCategory& gen = cats.at("_pdbx_struct_assembly_gen");
     ASSERT_EQ(gen.rows.size(), 1u);
     EXPECT_EQ(gen.rows[0][static_cast<std::size_t>(gen.column("asym_id_list"))], "A,B");
-    const ParsedCategory& carrier = cats.at("_oeio_assembly_chains");
+    const ParsedCategory& carrier = cats.at("_vallis_assembly_chains");
     ASSERT_EQ(carrier.rows.size(), 1u) << out.str();
     const auto cell = [&carrier](const char* item) {
         return carrier.rows[0][static_cast<std::size_t>(carrier.column(item))];
@@ -1196,7 +1196,7 @@ TEST(MmcifWrite, AssemblyChainsWithoutAtomsRoundTrip) {
     s.assemblies[0].gens[0].chains = {"A"};
     std::ostringstream plain;
     write_mmcif_block(s, plain);
-    EXPECT_EQ(plain.str().find("_oeio_"), std::string::npos) << plain.str();
+    EXPECT_EQ(plain.str().find("_vallis_"), std::string::npos) << plain.str();
     EXPECT_EQ(MmcifDocument(plain.str(), "w").read_block(0).assemblies[0].gens[0].chains,
               (std::vector<std::string>{"A"}));
 }
@@ -1267,7 +1267,7 @@ void expect_values_survive(const std::string& name, const std::string& source) {
     for (const auto& entry : before) {
         const std::string& cat = entry.first;
         const ParsedCategory& src = entry.second;
-        if (is_regenerated_category(cat) || cat.rfind("_oeio_", 0) == 0) continue;
+        if (is_regenerated_category(cat) || cat.rfind("_vallis_", 0) == 0) continue;
         const auto found = after.find(cat);
         if (found == after.end()) {
             ADD_FAILURE() << name << ": category " << cat << " missing";
@@ -1325,7 +1325,7 @@ void expect_values_survive(const std::string& name, const std::string& source) {
 TEST(MmcifWriteValues, EverySourceValueSurvives) {
     for (const char* name : {"1crn.cif.gz", "3htb.cif.gz", "1aho.cif.gz", "2buk.cif.gz", "1bna.cif.gz",
                              "1l2y.cif.gz", "schrodinger_style.cif"}) {
-        expect_values_survive(name, read_text_file(oeio::test::fixture_path(name)));
+        expect_values_survive(name, read_text_file(Vallis::MolIO::test::fixture_path(name)));
     }
 }
 
@@ -1344,7 +1344,7 @@ void expect_block_round_trips(const std::string& categories) {
 TEST(MmcifWriteValues, LabelAtomIdsThatDifferFromAuthorNamesSurvive) {
     // Connection partners resolve to the atoms' author names; the label ids
     // of both _struct_conn and _atom_site are written back as they were read.
-    const std::string text = std::string("data_t\n") + oeio::test::LABEL_ATOM_DISULFIDE;
+    const std::string text = std::string("data_t\n") + Vallis::MolIO::test::LABEL_ATOM_DISULFIDE;
     const Structure a = MmcifDocument(text, "t").read_block(0);
     ASSERT_EQ(a.connections.size(), 1u);
     EXPECT_EQ(a.connections[0].p1.atom, "SG");
@@ -1370,7 +1370,7 @@ TEST(MmcifWriteValues, LabelAtomIdsThatDifferFromAuthorNamesSurvive) {
 /// A held numeric item whose value is not a number is written as read, not
 /// as the model's default.
 TEST(MmcifWriteValues, NonNumericHeldValuesSurvive) {
-    std::string text = read_text_file(oeio::test::fixture_path("1crn.cif.gz"));
+    std::string text = read_text_file(Vallis::MolIO::test::fixture_path("1crn.cif.gz"));
     const auto replace = [&text](const std::string& from, const std::string& to) {
         const std::size_t at = text.find(from);
         ASSERT_NE(at, std::string::npos) << from;
@@ -1473,7 +1473,7 @@ TEST(MmcifWriteValues, Cryst1WithoutZKeepsTypedCell) {
     EXPECT_NE(text.find("_cell.length_a"), std::string::npos) << text;
     EXPECT_NE(text.find("_symmetry.space_group_name_H-M"), std::string::npos) << text;
     EXPECT_EQ(text.find("cell_absent"), std::string::npos) << text;
-    EXPECT_EQ(text.find("_oeio_pdb_record"), std::string::npos) << text;
+    EXPECT_EQ(text.find("_vallis_pdb_record"), std::string::npos) << text;
     const Structure b = MmcifDocument(text, "w").read_block(0);
     ASSERT_TRUE(b.crystal.has_cell);
     EXPECT_FALSE(b.crystal.z.has_value());
@@ -1582,7 +1582,7 @@ _entity_src_gen.pdbx_alt_source_flag
 /// partners as extra items, and checks that every other connection is written
 /// with its own items (ids may renumber, distances may be respelled).
 void expect_connection_deletion_keeps_items(std::size_t gone) {
-    const std::string source = read_text_file(oeio::test::fixture_path("1aho.cif.gz"));
+    const std::string source = read_text_file(Vallis::MolIO::test::fixture_path("1aho.cif.gz"));
     const ParsedCategory src = parse_categories(source).at("_struct_conn");
     Structure s = MmcifDocument(source, "1aho").read_block(0);
     ASSERT_EQ(s.connections.size(), src.rows.size());
@@ -2102,7 +2102,7 @@ TEST(MmcifRawValues, CallerLiteralsSurviveWriteAndRead) {
     ASSERT_NE(unknown, nullptr) << out.str();
     EXPECT_EQ(*unknown, "?");
 
-    // oeio reads back raw values that text_from_raw turns into the literals.
+    // MolIO reads back raw values that text_from_raw turns into the literals.
     const Structure b = MmcifDocument(out.str(), "w").read_block(0);
     const RawCategory* back = nullptr;
     for (const RawCategory& c : b.extra_categories) {
@@ -2267,7 +2267,7 @@ _audit_author.identifier_ORCID
         << out.str();
 
     // 1AHO's disulfides: deleting the second keeps disulf3 and disulf4.
-    const std::string source = read_text_file(oeio::test::fixture_path("1aho.cif.gz"));
+    const std::string source = read_text_file(Vallis::MolIO::test::fixture_path("1aho.cif.gz"));
     const ParsedCategory src = parse_categories(source).at("_struct_conn");
     Structure aho = MmcifDocument(source, "1aho").read_block(0);
     ASSERT_GE(aho.connections.size(), 3u);

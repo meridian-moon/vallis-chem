@@ -1,10 +1,10 @@
 /// \file cube_writer.cpp
 /// \brief CUBE serialization: OEMol + N OEScalarGrid -> file.
 
-#include "oeio/cube_handler.h"
+#include "vallis/chem/MolIO/cube_handler.h"
 
-#include "oeio/cube_grid.h"
-#include "oeio/exceptions.h"
+#include "vallis/chem/MolIO/cube_grid.h"
+#include "vallis/chem/MolIO/exceptions.h"
 
 #include <cmath>
 #include <fstream>
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 namespace {
@@ -31,7 +31,7 @@ bool same_geometry(const OESystem::OEScalarGrid& a, const OESystem::OEScalarGrid
 /// Throw FormatError unless the value is finite (no NaN/Inf).
 void require_finite(double value, const char* what) {
     if (!std::isfinite(value)) {
-        throw FormatError(std::string("oeio: CUBE: non-finite ") + what);
+        throw FormatError(std::string("MolIO: CUBE: non-finite ") + what);
     }
 }
 }  // namespace
@@ -39,20 +39,20 @@ void require_finite(double value, const char* what) {
 CubeMolSink::CubeMolSink(const std::string& path) : path_(path) {}
 
 bool CubeMolSink::write(const OEChem::OEMolBase&) {
-    throw FormatError("oeio: CUBE requires at least one grid; use "
+    throw FormatError("MolIO: CUBE requires at least one grid; use "
                       "append(mol, grid) / writer.append(mol, *grids)");
 }
 
 bool CubeMolSink::write(const OEChem::OEMolBase& mol,
                        const std::vector<const OESystem::OEScalarGrid*>& grids) {
     if (grids.empty()) {
-        throw FormatError("oeio: CUBE requires at least one grid");
+        throw FormatError("MolIO: CUBE requires at least one grid");
     }
     for (const auto* g : grids) {
-        if (!g) throw FormatError("oeio: CUBE: null grid");
+        if (!g) throw FormatError("MolIO: CUBE: null grid");
         if (!same_geometry(*grids[0], *g)) {
             throw FormatError(
-                "oeio: CUBE: all grids must share geometry (dimensions, "
+                "MolIO: CUBE: all grids must share geometry (dimensions, "
                 "origin, and spacing)");
         }
     }
@@ -62,7 +62,7 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     // overwrite the first record (silent data loss). This mirrors the reader's
     // single-record contract.
     if (written_) {
-        throw FormatError("oeio: CUBE holds a single record; cannot append again");
+        throw FormatError("MolIO: CUBE holds a single record; cannot append again");
     }
 
     const int ngrid = static_cast<int>(grids.size());
@@ -93,7 +93,7 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     const double spacing_bohr_check =
         static_cast<double>(spacing) / cube::BOHR_TO_ANGSTROM;
     if (!std::isfinite(spacing) || spacing_bohr_check <= cube::AXIS_TOL) {
-        throw FormatError("oeio: CUBE: grid spacing must be finite and positive");
+        throw FormatError("MolIO: CUBE: grid spacing must be finite and positive");
     }
     float midx, midy, midz;
     g0.GetMid(midx, midy, midz);
@@ -107,7 +107,7 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
         // round-trip is symmetric.
         const int z = ai->GetAtomicNum();
         if (z < 1 || z > cube::MAX_ATOMIC_NUMBER) {
-            throw FormatError("oeio: CUBE: atomic number out of range [1, " +
+            throw FormatError("MolIO: CUBE: atomic number out of range [1, " +
                               std::to_string(cube::MAX_ATOMIC_NUMBER) + "]");
         }
         float xyz[3];
@@ -122,14 +122,14 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     const std::size_t voxels = static_cast<std::size_t>(nx) * ny * nz;
     for (int g = 0; g < ngrid; ++g) {
         const float* vals = grids[g]->GetValues();
-        if (!vals) throw FormatError("oeio: CUBE: grid has no values");
+        if (!vals) throw FormatError("MolIO: CUBE: grid has no values");
         for (std::size_t vx = 0; vx < voxels; ++vx) {
             require_finite(vals[vx], "volumetric value");
         }
     }
 
     std::ofstream out(path_);
-    if (!out) throw FileError("oeio: unable to open '" + path_ + "' for writing");
+    if (!out) throw FileError("MolIO: unable to open '" + path_ + "' for writing");
 
     // Emit enough significant digits to round-trip IEEE-754 single precision
     // exactly; the default (~6) would silently truncate non-round coordinates
@@ -146,7 +146,7 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     const double origin_bohr[3] = { origin_ang[0] * inv, origin_ang[1] * inv,
                                     origin_ang[2] * inv };
 
-    out << "CUBE file written by oeio\n";
+    out << "CUBE file written by MolIO\n";
     out << "OEScalarGrid volumetric data\n";
 
     // Atom count: negative if multi-grid (MO cube).
@@ -201,4 +201,4 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
 void CubeMolSink::close() {}
 
 }  // namespace builtin
-}  // namespace oeio
+}  // namespace Vallis::MolIO

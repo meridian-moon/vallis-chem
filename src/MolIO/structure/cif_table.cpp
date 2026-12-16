@@ -9,7 +9,7 @@
 
 #include "pdb_format.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -116,7 +116,7 @@ std::optional<double> Table::num(std::size_t row, const Column& c) const {
     char* end = nullptr;
     const double d = std::strtod(begin, &end);
     if (v.empty() || end != begin + v.size() || !std::isfinite(d)) {
-        throw BlockError("oeio: " + category + "." + c.name + " row " + std::to_string(row + 1) +
+        throw BlockError("MolIO: " + category + "." + c.name + " row " + std::to_string(row + 1) +
                          ": not a number: " + v);
     }
     return d;
@@ -136,7 +136,7 @@ std::optional<int> Table::integer(std::size_t row, const Column& c) const {
     errno = 0;
     const long n = std::strtol(begin, &end, 10);
     if (v.empty() || end != begin + v.size() || errno == ERANGE || n > INT_MAX || n < INT_MIN) {
-        throw BlockError("oeio: " + category + "." + c.name + " row " + std::to_string(row + 1) +
+        throw BlockError("MolIO: " + category + "." + c.name + " row " + std::to_string(row + 1) +
                          ": not an integer: " + v);
     }
     return static_cast<int>(n);
@@ -180,4 +180,4 @@ Table find_table(const gemmi::cif::Block& block, const std::string& category) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

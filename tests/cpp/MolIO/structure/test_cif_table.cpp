@@ -7,11 +7,11 @@
 #include <sstream>
 #include <string>
 
-#include "../../../src/structure/cif_table.h"
+#include "../../../../src/MolIO/structure/cif_table.h"
 #include "gemmi/cif.hpp"
-#include "oeio/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
 
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
 namespace {
 
@@ -121,15 +121,15 @@ TEST(CifTable, NumberCellsParseTheTextTheyStandFor) {
     EXPECT_EQ(outcome([&] { return t.num(3, "v"); }), "4.5");
     EXPECT_EQ(outcome([&] { return t.num(4, "v"); }), "null");
     EXPECT_EQ(outcome([&] { return t.num(5, "v"); }), "null");
-    EXPECT_EQ(outcome([&] { return t.num(6, "v"); }), "error: oeio: _t.v row 7: not a number: ?");
-    EXPECT_EQ(outcome([&] { return t.num(7, "v"); }), "error: oeio: _t.v row 8: not a number: abc");
+    EXPECT_EQ(outcome([&] { return t.num(6, "v"); }), "error: MolIO: _t.v row 7: not a number: ?");
+    EXPECT_EQ(outcome([&] { return t.num(7, "v"); }), "error: MolIO: _t.v row 8: not a number: abc");
     EXPECT_EQ(outcome([&] { return t.num(0, "missing"); }), "null");
     EXPECT_EQ(outcome([&] { return t.integer(0, "id"); }), "1");
-    EXPECT_EQ(outcome([&] { return t.integer(0, "v"); }), "error: oeio: _t.v row 1: not an integer: 1.5");
+    EXPECT_EQ(outcome([&] { return t.integer(0, "v"); }), "error: MolIO: _t.v row 1: not an integer: 1.5");
     const Table w = find_table(doc.blocks.at(0), "_w");
     EXPECT_EQ(outcome([&] { return w.integer(0, "n"); }), "12");
     EXPECT_EQ(outcome([&] { return w.integer(0, "big"); }),
-              "error: oeio: _w.big row 1: not an integer: 99999999999");
+              "error: MolIO: _w.big row 1: not an integer: 99999999999");
 }
 
 TEST(CifTable, StringCellsAreUnquoted) {

@@ -14,16 +14,16 @@
 #include <map>
 #include <sstream>
 
-#include "../../../src/structure/pdb_format.h"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace test {
 
 namespace {
 
-using oeio::structure::PdbRecord;
+using Vallis::MolIO::structure::PdbRecord;
 
 std::string rtrim(const std::string& s) {
     const std::size_t end = s.find_last_not_of(" \t\r\n");
@@ -167,12 +167,12 @@ ATOM 4 C CB  . CYS A 1 2 ? 3.550  0.000 0.000 1.00 10.00 ? 40 CYS A CB 1
 )";
 
 std::string fixture_path(const std::string& name) {
-    return std::string(OEIO_TEST_DATA_DIR) + "/mmcif/" + name;
+    return std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/mmcif/" + name;
 }
 
 std::string read_text_gz(const std::string& path) {
     // oeifstream hands back the raw gzip bytes; read_text_file decompresses.
-    return oeio::structure::read_text_file(path);
+    return Vallis::MolIO::structure::read_text_file(path);
 }
 
 std::size_t count_of(const std::string& text, const std::string& needle) {
@@ -187,9 +187,9 @@ std::vector<std::string> logical_records(const std::string& pdb_text) {
     std::string line;
     while (std::getline(in, line)) {
         line = rtrim(line);
-        if (!line.empty()) records.push_back(oeio::structure::split_line(line));
+        if (!line.empty()) records.push_back(Vallis::MolIO::structure::split_line(line));
     }
-    return oeio::structure::logical_pdb_records(records);
+    return Vallis::MolIO::structure::logical_pdb_records(records);
 }
 
 ::testing::AssertionResult pdb_logically_equal(const std::string& expected,
@@ -298,4 +298,4 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
 }
 
 }  // namespace test
-}  // namespace oeio
+}  // namespace Vallis::MolIO

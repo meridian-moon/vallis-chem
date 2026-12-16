@@ -7,10 +7,10 @@
 
 #include <oechem.h>
 
-#include "oeio/mol_range.h"
-#include "oeio/write.h"
+#include "vallis/chem/MolIO/mol_range.h"
+#include "vallis/chem/MolIO/write.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 // ============================================================================
 // Pipe operator: MolRange | Writer
@@ -20,12 +20,12 @@ namespace oeio {
 ///
 /// Reads all molecules from the range, writes them to the writer and closes
 /// it. Records the writer rejects do not stop the pipe; after the close, one
-/// warning reports how many there were ("oeio: N of M records were not
+/// warning reports how many there were ("MolIO: N of M records were not
 /// written to <path>").
 ///
 /// \param range The molecule range to read from (rvalue).
 /// \param writer The writer to write to (rvalue).
-OEIO_FLATTEN void operator|(MolRange&& range, Writer&& writer);
+VALLIS_MOLIO_FLATTEN void operator|(MolRange&& range, Writer&& writer);
 
 /// \brief Pipe a MolRange into a Writer (lvalue Writer).
 ///
@@ -35,7 +35,7 @@ OEIO_FLATTEN void operator|(MolRange&& range, Writer&& writer);
 ///
 /// \param range The molecule range to read from (rvalue).
 /// \param writer The writer to write to (lvalue reference).
-OEIO_FLATTEN void operator|(MolRange&& range, Writer& writer);
+VALLIS_MOLIO_FLATTEN void operator|(MolRange&& range, Writer& writer);
 
 // ============================================================================
 // Functional pipeline operations
@@ -49,7 +49,7 @@ OEIO_FLATTEN void operator|(MolRange&& range, Writer& writer);
 /// \param range The input molecule range (rvalue).
 /// \param pred The predicate function (returns true to keep the molecule).
 /// \returns A new MolRange with filtered molecules.
-OEIO_HOT MolRange filter(MolRange&& range, std::function<bool(const OEChem::OEMolBase&)> pred);
+VALLIS_MOLIO_HOT MolRange filter(MolRange&& range, std::function<bool(const OEChem::OEMolBase&)> pred);
 
 /// \brief Transform molecules by applying a function.
 ///
@@ -59,6 +59,6 @@ OEIO_HOT MolRange filter(MolRange&& range, std::function<bool(const OEChem::OEMo
 /// \param range The input molecule range (rvalue).
 /// \param fn The transformation function (modifies the molecule in-place).
 /// \returns A new MolRange with transformed molecules.
-OEIO_HOT MolRange transform(MolRange&& range, std::function<void(OEChem::OEMolBase&)> fn);
+VALLIS_MOLIO_HOT MolRange transform(MolRange&& range, std::function<void(OEChem::OEMolBase&)> fn);
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

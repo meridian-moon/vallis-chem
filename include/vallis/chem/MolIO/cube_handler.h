@@ -11,9 +11,9 @@
 #include <oechem.h>
 #include <oegrid.h>
 
-#include "oeio/format_handler.h"
+#include "vallis/chem/MolIO/format_handler.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 /// \brief MolSource that reads Gaussian CUBE files (molecule + N scalar grids).
@@ -67,4 +67,4 @@ public:
 };
 
 }  // namespace builtin
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -10,20 +10,20 @@
 #include <oechem.h>
 #include <oesystem.h>  // OESystem::OEIter for GetAtoms()
 
-#include "oeio/exceptions.h"
-#include "oeio/fchk_handler.h"
-#include "oeio/format_registry.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/fchk_handler.h"
+#include "vallis/chem/MolIO/format_registry.h"
 
-namespace oeio { void oeio_force_link_fchk_handler(); }
+namespace Vallis::MolIO { void oeio_force_link_fchk_handler(); }
 
 namespace {
 
 std::string data_path(const std::string& name) {
-    return std::string(OEIO_TEST_DATA_DIR) + "/" + name;
+    return std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/" + name;
 }
 
 TEST(FchkReader, MinFixtureReadsMoleculeAndScalars) {
-    oeio::builtin::FchkMolSource src(data_path("fchk_min.fchk"));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path("fchk_min.fchk"));
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
@@ -55,7 +55,7 @@ TEST(FchkReader, RealExampleReadsHofAndSkipsLargeArrays) {
     // Real Gaussian 16 APFD/6-311+G(2d,p) single point on HOF. Exercises the
     // skip stride over large unconsumed arrays (Alpha MO coefficients N=3600,
     // Total SCF Density N=1830) and the empty-payload C array (Atom Types).
-    oeio::builtin::FchkMolSource src(data_path("example.fchk"));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path("example.fchk"));
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 3u);
@@ -87,13 +87,13 @@ class FchkReject : public ::testing::TestWithParam<FchkRejectCase> {};
 
 TEST_P(FchkReject, MalformedFixtureThrowsFormatErrorWithExpectedMessage) {
     const auto& param = GetParam();
-    oeio::builtin::FchkMolSource src(data_path(param.fixture));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path(param.fixture));
     OEChem::OEGraphMol mol;
 
     try {
         src.next(mol);
         FAIL() << "Expected FormatError for " << param.fixture;
-    } catch (const oeio::FormatError& e) {
+    } catch (const Vallis::MolIO::FormatError& e) {
         std::string message(e.what());
         EXPECT_NE(message.find(param.expected_message_substring), std::string::npos)
             << "For " << param.fixture << ":\n"
@@ -127,7 +127,7 @@ INSTANTIATE_TEST_SUITE_P(
         FchkRejectCase{"fchk_overflow_charge.fchk", "FCHK charge out of range"}));
 
 TEST(FchkReader, ReadsTypedDataIntoOEMolBasePath) {
-    oeio::builtin::FchkMolSource src(data_path("fchk_min.fchk"));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path("fchk_min.fchk"));
     OEChem::OEMol mol;  // exercises next(OEMolBase&), the path SWIG/Python uses
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
@@ -138,7 +138,7 @@ TEST(FchkReader, ReadsTypedDataIntoOEMolBasePath) {
 }
 
 TEST(FchkReader, OptionalScalarsAbsentStillReadsGeometry) {
-    oeio::builtin::FchkMolSource src(data_path("fchk_no_optional.fchk"));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path("fchk_no_optional.fchk"));
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
@@ -149,7 +149,7 @@ TEST(FchkReader, OptionalScalarsAbsentStillReadsGeometry) {
 TEST(FchkReader, UnrecognizedScalarWithOddValueIsIgnored) {
     // An unrecognized scalar is line-skipped without value parsing, so a
     // syntactically odd value must NOT raise; only consumed scalars can.
-    oeio::builtin::FchkMolSource src(data_path("fchk_unknown_scalar_bad_value.fchk"));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path("fchk_unknown_scalar_bad_value.fchk"));
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
@@ -157,34 +157,34 @@ TEST(FchkReader, UnrecognizedScalarWithOddValueIsIgnored) {
 }
 
 TEST(FchkReader, SkipsLogicalArray) {
-    oeio::builtin::FchkMolSource src(data_path("fchk_skip_logical.fchk"));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path("fchk_skip_logical.fchk"));
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
 }
 
 TEST(FchkReader, SkipsHollerithArray) {
-    oeio::builtin::FchkMolSource src(data_path("fchk_skip_hollerith.fchk"));
+    Vallis::MolIO::builtin::FchkMolSource src(data_path("fchk_skip_hollerith.fchk"));
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
 }
 
 TEST(FchkRegistry, ResolvesExtensionsAndIsReadOnly) {
-    oeio::oeio_force_link_fchk_handler();  // ensure the TU is linked in
-    const oeio::FormatHandler* h = oeio::FormatRegistry::instance().lookup("mol.fchk");
+    Vallis::MolIO::oeio_force_link_fchk_handler();  // ensure the TU is linked in
+    const Vallis::MolIO::FormatHandler* h = Vallis::MolIO::FormatRegistry::instance().lookup("mol.fchk");
     ASSERT_NE(h, nullptr);
     EXPECT_EQ(h->info().name, "FCHK");
     EXPECT_FALSE(h->info().supports_write);
 
-    const oeio::FormatHandler* h2 = oeio::FormatRegistry::instance().lookup("mol.fch");
+    const Vallis::MolIO::FormatHandler* h2 = Vallis::MolIO::FormatRegistry::instance().lookup("mol.fch");
     ASSERT_NE(h2, nullptr);
     EXPECT_EQ(h2->info().name, "FCHK");
 }
 
 TEST(FchkRegistry, MakeWriterThrows) {
-    oeio::builtin::FchkHandler handler;
-    EXPECT_THROW(handler.make_writer("out.fchk", std::any{}), oeio::FormatError);
+    Vallis::MolIO::builtin::FchkHandler handler;
+    EXPECT_THROW(handler.make_writer("out.fchk", std::any{}), Vallis::MolIO::FormatError);
 }
 
 }  // namespace

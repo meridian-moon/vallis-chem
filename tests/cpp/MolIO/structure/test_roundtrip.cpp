@@ -1,6 +1,6 @@
 /// \file test_roundtrip.cpp
 /// \brief Acceptance tests for the lossless requirement (spec 9.4.2 and
-/// 9.4.3): PDB -> oeio mmCIF -> PDB matches OEChem's own PDB -> PDB under the
+/// 9.4.3): PDB -> MolIO mmCIF -> PDB matches OEChem's own PDB -> PDB under the
 /// spec 9.2 rule, and mmCIF -> OEMol -> mmCIF keeps every metadata value. Also
 /// the bridge metadata passes of spec 9.3 driven through a written file.
 
@@ -23,19 +23,19 @@
 #include <utility>
 #include <vector>
 
-#include "../../../src/structure/mmcif_carriers.h"
-#include "../../../src/structure/pdb_format.h"
+#include "../../../../src/MolIO/structure/mmcif_carriers.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
 #include "gemmi/cif.hpp"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/mmcif_write.h"
-#include "oeio/structure/oemol_bridge.h"
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/oemol_bridge.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "support/fixtures.h"
 
 namespace {
 
-using namespace oeio::structure;
-using oeio::test::fixture_path;
+using namespace Vallis::MolIO::structure;
+using Vallis::MolIO::test::fixture_path;
 
 /// Writes molecules as PDB text with OEChem's default PDB flavor.
 class PdbWriter {
@@ -73,7 +73,7 @@ struct Record {
 
 Record record_of(const OEChem::OEMolBase& mol) { return {from_oemol(mol), mol.GetTitle()}; }
 
-/// One block per molecule, named from its title, as oeio's mmCIF writer
+/// One block per molecule, named from its title, as MolIO's mmCIF writer
 /// emits a record stream.
 std::string write_blocks(std::vector<Record> records) {
     std::ostringstream text;
@@ -111,7 +111,7 @@ std::string pdb_via_oeio_mmcif(const std::string& pdb_path) {
 
 /// OEChem's PDB reader drops the ';' after the first COMPND MOLECULE value
 /// and its writer prints the pairs as they are, so OEChem's own PDB -> PDB
-/// loses it; the oeio path restores it (repair_oechem_compnd in from_oemol).
+/// loses it; the MolIO path restores it (repair_oechem_compnd in from_oemol).
 /// The fixture tests compare OEChem's pairs after the same repair.
 std::string repair_compnd(const std::string& pdb_text) {
     std::vector<PdbRecord> records;
@@ -125,7 +125,7 @@ std::string repair_compnd(const std::string& pdb_text) {
 
 void expect_lossless(const std::string& file) {
     const std::string path = fixture_path(file);
-    EXPECT_TRUE(oeio::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)), pdb_via_oeio_mmcif(path)));
+    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)), pdb_via_oeio_mmcif(path)));
 }
 
 TEST(Roundtrip, Lossless_Crn) { expect_lossless("1crn.pdb.gz"); }
@@ -148,7 +148,7 @@ TER       5      GLY A   1
 END
 )";
 
-/// PDB text after the oeio mmCIF path, checked lossless against OEChem's own
+/// PDB text after the MolIO mmCIF path, checked lossless against OEChem's own
 /// PDB -> PDB of \p text (written to a temporary file named \p name).
 std::string expect_lossless_text(const std::string& name, const std::string& text) {
     const std::string path = ::testing::TempDir() + name;
@@ -157,7 +157,7 @@ std::string expect_lossless_text(const std::string& name, const std::string& tex
         out << text;
     }
     const std::string via = pdb_via_oeio_mmcif(path);
-    EXPECT_TRUE(oeio::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)), via));
+    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)), via));
     std::remove(path.c_str());
     return via;
 }
@@ -312,13 +312,13 @@ Record record_of_pdb(const std::string& name, const std::string& text) {
     return record_of(mol);
 }
 
-/// Structure read back from the oeio mmCIF block of \p text: OEChem read ->
+/// Structure read back from the MolIO mmCIF block of \p text: OEChem read ->
 /// from_oemol -> write_mmcif_block -> MmcifDocument.
 Structure structure_via_mmcif(const std::string& name, const std::string& text) {
     return MmcifDocument(write_blocks({record_of_pdb(name, text)}), name).read_block(0);
 }
 
-/// \p s written by oeio's mmCIF writer and read back.
+/// \p s written by MolIO's mmCIF writer and read back.
 Structure mmcif_round_trip(Structure s) {
     return MmcifDocument(write_blocks({{std::move(s), "edited"}}), "edited").read_block(0);
 }
@@ -429,7 +429,7 @@ TEST(Roundtrip, WwpdbPdbFixturesWriteNoHetFamilyItems) {
         OEChem::OEGraphMol mol;
         ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol)) << id;
         const std::string text = write_blocks({record_of(mol)});
-        for (const char* item : {"_oeio_het_text", "het_absent", "water_formul_absent", "pdb_title_without_molecule"}) {
+        for (const char* item : {"_vallis_het_text", "het_absent", "water_formul_absent", "pdb_title_without_molecule"}) {
             EXPECT_EQ(text.find(item), std::string::npos) << id << ": " << item;
         }
     }
@@ -552,7 +552,7 @@ TEST(Roundtrip, Lossless_CompndTokensDescriptionEdited) {
     const Structure from_pdb = mmcif_round_trip(r.structure);
     EXPECT_EQ(record_lines(from_pdb, "COMPND"), expected);
     EXPECT_EQ(record_lines(from_pdb, "SOURCE"), UNKNOWN_TOKENS_SOURCE);
-    // ... and one read from oeio's mmCIF, whose description the reader set.
+    // ... and one read from MolIO's mmCIF, whose description the reader set.
     Structure s = structure_via_mmcif("compnd_description_edit2.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
     named_entity(s).description = "EDITED PROTEIN";
     const Structure from_mmcif = mmcif_round_trip(s);
@@ -593,7 +593,7 @@ constexpr const char* COMPND_SYNONYM_LIST = "COMPND    MOL_ID: 1;\n"
                                             "COMPND   3 CHAIN: A;\n"
                                             "COMPND   4 SYNONYM: FIRST NAME, SECOND NAME\n";
 
-/// Name rows of entity 1 in \p text as oeio's mmCIF writer printed them.
+/// Name rows of entity 1 in \p text as MolIO's mmCIF writer printed them.
 std::vector<std::string> written_name_rows(const std::string& text) {
     const gemmi::cif::Document doc = gemmi::cif::read_memory(text.data(), text.size(), "w");
     gemmi::cif::Block block = doc.blocks.at(0);
@@ -628,7 +628,7 @@ _entity_name_com.name
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
 _entity_poly.pdbx_strand_id A
-)") + oeio::test::MINIMAL_ATOMS;
+)") + Vallis::MolIO::test::MINIMAL_ATOMS;
     const Structure s = MmcifDocument(source, "t").read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
@@ -671,7 +671,7 @@ _entity_name_com.name
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
 _entity_poly.pdbx_strand_id A
-)" + oeio::test::MINIMAL_ATOMS;
+)" + Vallis::MolIO::test::MINIMAL_ATOMS;
 }
 
 /// \p s through OEMol and back to mmCIF text, with an added pair forcing the
@@ -742,7 +742,7 @@ _entity_poly.pdbx_strand_id A
 
 TEST(Roundtrip, UneditedCompndKeepsUndelimitableValues) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + oeio::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
     ASSERT_FALSE(s.entities.empty());
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
@@ -774,7 +774,7 @@ _entity_src_gen.pdbx_src_id 1
 _entity_src_gen.pdbx_gene_src_scientific_name 'HOMO SAPIENS; EXPRESSION_SYSTEM: X'
 )";
 
-/// Scientific names of entity 1's `_entity_src_gen` rows in \p text as oeio's
+/// Scientific names of entity 1's `_entity_src_gen` rows in \p text as MolIO's
 /// mmCIF writer printed them.
 std::vector<std::string> written_scientific_names(const std::string& text) {
     const gemmi::cif::Document doc = gemmi::cif::read_memory(text.data(), text.size(), "w");
@@ -788,7 +788,7 @@ std::vector<std::string> written_scientific_names(const std::string& text) {
 
 TEST(Roundtrip, UneditedSourceKeepsUndelimitableValues) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + oeio::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
     ASSERT_FALSE(s.entities.empty());
     const std::string text = written_after_pairs_pass(s);
     EXPECT_EQ(written_scientific_names(text), (std::vector<std::string>{"'HOMO SAPIENS; EXPRESSION_SYSTEM: X'"}))
@@ -844,11 +844,11 @@ _entity.pdbx_description 'TEST PROTEIN'
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
 _entity_poly.pdbx_strand_id A,C
-_oeio_structure.compnd_absent yes
+_vallis_structure.compnd_absent yes
 loop_
-_oeio_pdb_record.ordinal
-_oeio_pdb_record.tag
-_oeio_pdb_record.value
+_vallis_pdb_record.ordinal
+_vallis_pdb_record.tag
+_vallis_pdb_record.value
 1 COMPND '    LYSOZYME FROM AN OLDER PROGRAM'
 )";
 
@@ -857,7 +857,7 @@ _oeio_pdb_record.value
 /// renders exactly its passthrough record.
 TEST(Roundtrip, UneditedPassthroughCompndKeepsDescriptionAndStrandIds) {
     const Structure s =
-        MmcifDocument(std::string(PASSTHROUGH_ONLY_COMPND) + oeio::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(PASSTHROUGH_ONLY_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
     ASSERT_FALSE(s.entities.empty());
     ASSERT_TRUE(s.entities[0].compnd.empty());
     ASSERT_EQ(s.entities[0].description, "TEST PROTEIN");
@@ -889,13 +889,13 @@ _entity_poly.pdbx_strand_id )") + strands + R"(
 _entity_poly_seq.entity_id 1
 _entity_poly_seq.num 1
 _entity_poly_seq.mon_id GLY
-_oeio_structure.compnd_absent yes
+_vallis_structure.compnd_absent yes
 loop_
-_oeio_pdb_record.ordinal
-_oeio_pdb_record.tag
-_oeio_pdb_record.value
+_vallis_pdb_record.ordinal
+_vallis_pdb_record.tag
+_vallis_pdb_record.value
 1 COMPND '    LYSOZYME FROM AN OLDER PROGRAM'
-)" + oeio::test::MINIMAL_ATOMS;
+)" + Vallis::MolIO::test::MINIMAL_ATOMS;
 }
 
 /// The COMPND family carries no strand ids for a tokenless entity, so it
@@ -986,18 +986,18 @@ _entity.pdbx_description 'TEST PROTEIN'
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
 _entity_poly.pdbx_strand_id )") + strands + R"(
-_oeio_structure.compnd_absent yes
+_vallis_structure.compnd_absent yes
 loop_
-_oeio_pdb_record.ordinal
-_oeio_pdb_record.tag
-_oeio_pdb_record.value
+_vallis_pdb_record.ordinal
+_vallis_pdb_record.tag
+_vallis_pdb_record.value
 1 COMPND '    LYSOZYME FROM AN OLDER PROGRAM'
-)" + oeio::test::MINIMAL_ATOMS;
+)" + Vallis::MolIO::test::MINIMAL_ATOMS;
 }
 
 /// The strand ids written after entity 1's GLY atoms move from chain A to
 /// chain C in the molecule, with pass 2 forced by an added pair when
-/// \p force_pass2, and with the block's `_oeio_entity_atom_chains` removed
+/// \p force_pass2, and with the block's `_vallis_entity_atom_chains` removed
 /// first when \p strip_record (a block 0.7.2 wrote).
 std::vector<std::string> strands_after_moving_a_to_c(const std::string& strands, bool force_pass2,
                                                      bool strip_record = false) {
@@ -1014,7 +1014,7 @@ std::vector<std::string> strands_after_moving_a_to_c(const std::string& strands,
         std::istringstream in(OEChem::OEGetMMCIFData(mol));
         std::string kept, line;
         while (std::getline(in, line)) {
-            if (line.find("_oeio_entity_atom_chains") == std::string::npos) kept += line + "\n";
+            if (line.find("_vallis_entity_atom_chains") == std::string::npos) kept += line + "\n";
         }
         OEChem::OESetMMCIFData(mol, kept);
     }
@@ -1099,7 +1099,7 @@ TEST(Roundtrip, TokenlessUnsequencedUnlabelledMoleculeKeepsOneEntity) {
     polymer->polymer_type = "polypeptide(L)";
     polymer->strand_ids = {"A"};
     const std::string written = write_blocks({r});
-    ASSERT_NE(written.find("_oeio_structure.labels_derived"), std::string::npos) << written;
+    ASSERT_NE(written.find("_vallis_structure.labels_derived"), std::string::npos) << written;
     ASSERT_NE(written.find("_entity_poly.pdbx_strand_id"), std::string::npos) << written;
     const Structure s = MmcifDocument(written, "u").read_block(0);
 
@@ -1108,8 +1108,8 @@ TEST(Roundtrip, TokenlessUnsequencedUnlabelledMoleculeKeepsOneEntity) {
     to_oemol(s, 0, mol);
     // The block kept with the molecule (atom-free) carries the atom chains.
     const std::string block = OEChem::OEGetMMCIFData(mol);
-    ASSERT_NE(block.find("_oeio_entity_atom_chains"), std::string::npos) << block;
-    ASSERT_NE(block.find("_oeio_structure.labels_derived"), std::string::npos) << block;
+    ASSERT_NE(block.find("_vallis_entity_atom_chains"), std::string::npos) << block;
+    ASSERT_NE(block.find("_vallis_structure.labels_derived"), std::string::npos) << block;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         OEChem::OEResidue res = OEChem::OEAtomGetResidue(atom);
         if (std::string(res.GetName()) != "GLY") continue;
@@ -1146,11 +1146,11 @@ _entity_poly.type
 _entity_poly.pdbx_strand_id
 1 'polypeptide(L)' A
 2 'polypeptide(L)' B
-_oeio_structure.compnd_absent yes
+_vallis_structure.compnd_absent yes
 loop_
-_oeio_pdb_record.ordinal
-_oeio_pdb_record.tag
-_oeio_pdb_record.value
+_vallis_pdb_record.ordinal
+_vallis_pdb_record.tag
+_vallis_pdb_record.value
 1 COMPND '    LYSOZYME FROM AN OLDER PROGRAM'
 loop_
 _atom_site.group_PDB
@@ -1188,7 +1188,7 @@ ATOM 4 C CA . ALA B 2 1 ? 10.458 0.000 0.000 1.00 10.00 ? 6 ALA B CA 1
 
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
-    ASSERT_NE(std::string(OEChem::OEGetMMCIFData(mol)).find("_oeio_entity_atom_chains"), std::string::npos);
+    ASSERT_NE(std::string(OEChem::OEGetMMCIFData(mol)).find("_vallis_entity_atom_chains"), std::string::npos);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         OEChem::OEResidue res = OEChem::OEAtomGetResidue(atom);
         if (std::string(res.GetName()) != "GLY") continue;
@@ -1232,11 +1232,11 @@ _atom_site.pdbx_PDB_model_num
 )" + rows;
 }
 
-const char* const PASSTHROUGH_COMPND = R"(_oeio_structure.compnd_absent yes
+const char* const PASSTHROUGH_COMPND = R"(_vallis_structure.compnd_absent yes
 loop_
-_oeio_pdb_record.ordinal
-_oeio_pdb_record.tag
-_oeio_pdb_record.value
+_vallis_pdb_record.ordinal
+_vallis_pdb_record.tag
+_vallis_pdb_record.value
 1 COMPND '    LYSOZYME FROM AN OLDER PROGRAM'
 )";
 
@@ -1483,7 +1483,7 @@ const Entity* entity_with_id(const Structure& s, const std::string& id) {
 /// renders no block for the new one.
 TEST(Roundtrip, UneditedSourceKeepsValuesWhenCompndAddsAnEntity) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + oeio::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
     ASSERT_EQ(entity_with_id(s, "3"), nullptr);
     const Structure t = after_family_extended(s, "COMPND", {"MOL_ID: 3;", "MOLECULE: NEW PART"});
     const Entity* added = entity_with_id(t, "3");
@@ -1506,7 +1506,7 @@ TEST(Roundtrip, UneditedSourceKeepsValuesWhenCompndAddsAnEntity) {
 /// entity.
 TEST(Roundtrip, UneditedCompndKeepsValuesWhenSourceAddsAnEntity) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + oeio::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
     ASSERT_EQ(entity_with_id(s, "3"), nullptr);
     ASSERT_TRUE(record_lines(s, "SOURCE").empty());
     const Structure t = after_family_extended(s, "SOURCE", {"MOL_ID: 3;", "ORGANISM_SCIENTIFIC: MUS MUSCULUS"});
@@ -1980,7 +1980,7 @@ HETATM   17  O2B ADP B   1      42.573 -45.354 -18.259  1.00 15.96           O
 END
 )";
 
-/// The oeio mmCIF text of a PDB-read molecule carries derived label ids,
+/// The MolIO mmCIF text of a PDB-read molecule carries derived label ids,
 /// which to_oemol leaves off the molecule. Back through OEMol, from_oemol
 /// derives them again before it reads the block, so the block's chain lists
 /// match the pairs, pass 2 does not run, and variant ADP1 keeps its row.
@@ -1988,7 +1988,7 @@ TEST(Roundtrip, MmcifToMmcif_PdbOriginComponentVariantIsIdempotent) {
     Record first = record_of_pdb("component_variant.pdb", PDB_COMPONENT_VARIANT);
     const std::string title = first.title;
     const std::string text1 = write_blocks({std::move(first)});
-    ASSERT_NE(text1.find("_oeio_structure.labels_derived"), std::string::npos);
+    ASSERT_NE(text1.find("_vallis_structure.labels_derived"), std::string::npos);
     ASSERT_NE(text1.find("ADP1 ADENOSINE-5'-DIPHOSPHATE"), std::string::npos) << text1;
     OEChem::OEGraphMol mol;
     to_oemol(MmcifDocument(text1, "variant").read_block(0), 0, mol);
@@ -2012,7 +2012,7 @@ TEST(Roundtrip, MmcifToMmcif_PdbOriginVariantNameEditIsKept) {
     const std::string title = first.title;
     const std::string text1 = write_blocks({std::move(first)});
     const std::string row = "ADP1 ADENOSINE-5'-DIPHOSPHATE ?";
-    ASSERT_NE(text1.find("_oeio_structure.labels_derived"), std::string::npos);
+    ASSERT_NE(text1.find("_vallis_structure.labels_derived"), std::string::npos);
     ASSERT_NE(text1.find(row), std::string::npos) << text1;
     for (const std::string edited_row : {"ADP1 'ADP VARIANT X' ?", "ADP1 ? ?"}) {
         std::string edited = text1;
@@ -2026,7 +2026,7 @@ TEST(Roundtrip, MmcifToMmcif_PdbOriginVariantFormulaEditIsKept) {
     const std::string title = first.title;
     const std::string text1 = write_blocks({std::move(first)});
     const std::string row = "ADP1 ADENOSINE-5'-DIPHOSPHATE ?";
-    ASSERT_NE(text1.find("_oeio_structure.labels_derived"), std::string::npos);
+    ASSERT_NE(text1.find("_vallis_structure.labels_derived"), std::string::npos);
     ASSERT_NE(text1.find(row), std::string::npos) << text1;
     std::string edited = text1;
     edited.replace(edited.find(row), row.size(), "ADP1 ADENOSINE-5'-DIPHOSPHATE 'C10 H14 N5 O10 P2'");
@@ -2097,7 +2097,7 @@ TEST(Roundtrip, MmcifToMmcif_UnlabelledMoleculeWithItsOwnBlockIsIdempotent) {
         OEChem::OESetMMCIFData(mol, block);
         const std::string title = mol.GetTitle();
         const std::string text1 = write_blocks({record_of(mol)});
-        EXPECT_NE(text1.find("_oeio_structure.labels_derived"), std::string::npos) << block;
+        EXPECT_NE(text1.find("_vallis_structure.labels_derived"), std::string::npos) << block;
         EXPECT_EQ(through_oemol(text1, title), text1) << block;
     }
 }
@@ -2241,7 +2241,7 @@ std::multiset<std::vector<std::string>> rows_of(const RawCategory& c, const std:
 void expect_raw_values_survive(const std::vector<RawCategory>& before, const std::vector<RawCategory>& after) {
     for (const RawCategory& src : before) {
         const std::string cat = lower(src.name);
-        if (is_regenerated_category(cat) || cat.rfind("_oeio_", 0) == 0) continue;
+        if (is_regenerated_category(cat) || cat.rfind("_vallis_", 0) == 0) continue;
         const RawCategory* dst = find_category(after, src.name);
         if (dst == nullptr) {
             ADD_FAILURE() << cat << " missing";
@@ -2465,7 +2465,7 @@ TEST(Roundtrip, PrivateRowsKeptOnceThroughOEMol) {
     // The duplicate EDO HET and the SO4 HET.
     ASSERT_EQ(a.extra_pdb_records.size(), 2u);
     const auto first_cats = first.raw_categories(0);
-    const RawCategory* src_rows = find_category(first_cats, "_oeio_pdb_record");
+    const RawCategory* src_rows = find_category(first_cats, "_vallis_pdb_record");
     ASSERT_NE(src_rows, nullptr);
 
     OEChem::OEGraphMol mol;
@@ -2473,7 +2473,7 @@ TEST(Roundtrip, PrivateRowsKeptOnceThroughOEMol) {
     const MmcifDocument unedited(write_blocks({record_of(mol)}), "unedited");
     EXPECT_EQ(unedited.read_block(0).extra_pdb_records, a.extra_pdb_records);
     const auto unedited_cats = unedited.raw_categories(0);
-    const RawCategory* rows = find_category(unedited_cats, "_oeio_pdb_record");
+    const RawCategory* rows = find_category(unedited_cats, "_vallis_pdb_record");
     ASSERT_NE(rows, nullptr);
     EXPECT_EQ(rows->rows, src_rows->rows);
 
@@ -3602,7 +3602,7 @@ TEST(Roundtrip, NonWwpdbHeaderIsTypedInMmcif) {
     std::ostringstream written;
     write_mmcif_block(s, written);
     const std::string cif = written.str();
-    // Parsed values, not a text search: the _oeio_pdb_record row holds the
+    // Parsed values, not a text search: the _vallis_pdb_record row holds the
     // whole line, so a search would pass with _entry.id and
     // _struct_keywords.pdbx_keywords missing.
     Structure back;
@@ -3806,7 +3806,7 @@ TEST(Roundtrip, Lossless_LinkToAbsentIon) {
 }
 
 /// HEM FE is absent from the atoms: the reader's name rule would guess "F"
-/// from " FE " and misalign the atom name; _oeio_conn_element carries FE.
+/// from " FE " and misalign the atom name; _vallis_conn_element carries FE.
 TEST(Roundtrip, Lossless_LinkToAbsentHemIron) {
     const std::string links =
         "LINK         NE2 HIS A  93                FE   HEM A 201     1555   1555  2.10\n";
@@ -3855,7 +3855,7 @@ REMARK 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000
 }
 
 /// REMARK 350 chains B and C have no atoms, and B is also the label subchain
-/// of chain A's EDO: the chains travel in `_oeio_assembly_chains`, since
+/// of chain A's EDO: the chains travel in `_vallis_assembly_chains`, since
 /// `asym_id_list` names label subchains only.
 TEST(Roundtrip, Lossless_AssemblyChainsWithoutAtoms) {
     const std::string r350 = R"(REMARK 350
@@ -3898,7 +3898,7 @@ TEST(Roundtrip, Lossless_CompndTokenLiteralNullMarkers) {
     EXPECT_NE(std::find(tokens.begin(), tokens.end(), SpecToken{"OTHER_DETAILS", "?"}), tokens.end());
 }
 
-/// A COMPND CHAIN list written another way than oeio would ("A,B") is kept
+/// A COMPND CHAIN list written another way than MolIO would ("A,B") is kept
 /// privately; an edit of the entity's chains must still reach it.
 TEST(Roundtrip, CompndChainTokenFollowsStrandEdit) {
     const std::string compnd = "COMPND    MOL_ID: 1;\n"
@@ -3927,7 +3927,7 @@ TEST(Roundtrip, BlockNamesOfARecordStreamAreValidCif) {
     std::vector<Record> records;
     for (const char* title : {"Mol", "MOL", "mol", "a very long title that goes on and on well past the seventy five "
                                                    "characters a CIF block code may hold"}) {
-        Structure s = MmcifDocument(std::string("data_t\n") + oeio::test::MINIMAL_ATOMS, "t").read_block(0);
+        Structure s = MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
         records.push_back({std::move(s), title});
     }
     records.push_back(records.back());
@@ -3965,7 +3965,7 @@ std::map<std::string, std::vector<std::string>> sequences_of(const Structure& s)
 /// unedited molecule must render the SEQRES its pairs hold, so pass 2 does
 /// not run and the block's sequences come back exactly (spec 10.4).
 TEST(Roundtrip, SchrodingerUneditedKeepsItsSequences) {
-    const std::string source = oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const Structure s = MmcifDocument(source, "s").read_block(0);
     ASSERT_FALSE(poly_seq_rows(source).empty());
     OEChem::OEGraphMol mol;
@@ -4006,7 +4006,7 @@ TEST(Roundtrip, RenamedResidueIsNotTakenForAVariant) {
 /// sequences are not the block's rows with their variant ids (spec 10.4).
 TEST(Roundtrip, SchrodingerSeqresRemovalIsAnEdit) {
     const Structure s = MmcifDocument(
-        oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+        Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     std::vector<std::pair<std::string, std::string>> pairs;
@@ -4028,7 +4028,7 @@ TEST(Roundtrip, SchrodingerSeqresRemovalIsAnEdit) {
 /// id, unmapped ones included (spec 10.5).
 TEST(Roundtrip, FromOemolRecordsSeqresNames) {
     const Structure s = MmcifDocument(
-        oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+        Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     EXPECT_EQ(from_oemol(mol).meta.seqres_names,
@@ -4039,7 +4039,7 @@ TEST(Roundtrip, FromOemolRecordsSeqresNames) {
 /// SEQRES read there still renders under them (spec 10.5).
 TEST(Roundtrip, PairsPassKeepsSeqresNames) {
     const Structure s = MmcifDocument(
-        oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+        Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     OEChem::OEAddPDBData(mol, "REMARK", "  99 FORCES THE PAIRS PASS");
@@ -4054,7 +4054,7 @@ TEST(Roundtrip, PairsPassKeepsSeqresNames) {
 
 /// The Schrodinger fixture as read.
 Structure schrodinger_structure() {
-    return MmcifDocument(oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif")),
+    return MmcifDocument(Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
                          "s").read_block(0);
 }
 
@@ -4073,10 +4073,10 @@ void edit_seqres(OEChem::OEMolBase& mol, const std::string& from, const std::str
     for (const auto& [tag, value] : pairs) OEChem::OEAddPDBData(mol, tag, value);
 }
 
-/// \p block without its `_oeio_seqres_names` loop (it ends at the next `#`
+/// \p block without its `_vallis_seqres_names` loop (it ends at the next `#`
 /// line the writer prints after every table), as 0.7.3 and earlier wrote it.
 std::string without_seqres_names(std::string block) {
-    const std::size_t start = block.find("loop_\n_oeio_seqres_names.");
+    const std::size_t start = block.find("loop_\n_vallis_seqres_names.");
     if (start == std::string::npos) return block;
     const std::size_t end = block.find("\n#\n", start);
     block.erase(start, end == std::string::npos ? std::string::npos : end + 3 - start);
@@ -4088,7 +4088,7 @@ std::string without_seqres_names(std::string block) {
 /// ALA1 to ALA, so the block renders the pairs' SEQRES, pass 2 does not run,
 /// and the sequences come back as read (spec 10.5).
 TEST(Roundtrip, SchrodingerRenamedVariantResidueKeepsSequences) {
-    const std::string source = oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     OEChem::OEGraphMol mol;
     to_oemol(schrodinger_structure(), 0, mol);
     rename_residues(mol, "ALA", "VAL");
@@ -4136,14 +4136,14 @@ TEST(Roundtrip, SchrodingerResidueAndSeqresRenamedAlikeIsAnEdit) {
     EXPECT_NE(text.find("SEQRES"), std::string::npos) << text;
 }
 
-/// A block without `_oeio_seqres_names` (written by 0.7.3 or earlier) keeps
+/// A block without `_vallis_seqres_names` (written by 0.7.3 or earlier) keeps
 /// the section 10.4 inference, so the rename loses the shared chain's
 /// sequences, as in 0.7.3.
 TEST(Roundtrip, BlockWithoutSeqresNamesKeepsTheResidueInference) {
     OEChem::OEGraphMol mol;
     to_oemol(schrodinger_structure(), 0, mol);
     const std::string block = without_seqres_names(OEChem::OEGetMMCIFData(mol));
-    ASSERT_EQ(block.find("_oeio_seqres_names"), std::string::npos) << block;
+    ASSERT_EQ(block.find("_vallis_seqres_names"), std::string::npos) << block;
     OEChem::OESetMMCIFData(mol, block);
     rename_residues(mol, "ALA", "VAL");
     const std::string text = write_blocks({record_of(mol)});
@@ -4200,7 +4200,7 @@ TEST(Roundtrip, ThreeCharacterVariantOnSharedChainKeepsSequences) {
 /// both sequences (spec 10.4).
 TEST(Roundtrip, SchrodingerPass2KeepsSharedChainSequences) {
     const Structure s =
-        MmcifDocument(oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+        MmcifDocument(Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
     EXPECT_EQ(sequences_of(back), sequences_of(s)) << text;
@@ -4279,7 +4279,7 @@ TEST(Roundtrip, ThreeCharacterVariantKeepsSequencesOverThreeHops) {
 /// The Schrodinger fixture, unedited, through two hops keeps its sequences
 /// on both (0.7.3 lost them on the second).
 TEST(Roundtrip, SchrodingerUneditedKeepsSequencesOnASecondHop) {
-    const std::string source = oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::vector<std::string> hops = oemol_hops(source, 2);
     for (std::size_t hop = 0; hop < hops.size(); ++hop) {
         EXPECT_EQ(poly_seq_rows(hops[hop]), poly_seq_rows(source)) << "hop " << hop + 1 << "\n" << hops[hop];
@@ -4290,7 +4290,7 @@ TEST(Roundtrip, SchrodingerUneditedKeepsSequencesOnASecondHop) {
 /// The Schrodinger fixture with a `_pdbx_poly_seq_scheme` whose pdb_mon_id
 /// holds the label ids (ALA1, SER1), as some exports write it.
 std::string schrodinger_with_label_scheme() {
-    std::string text = oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif"));
+    std::string text = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::size_t at = text.find("loop_\n_struct_conn.");
     EXPECT_NE(at, std::string::npos);
     text.insert(at, R"(loop_
@@ -4373,7 +4373,7 @@ TEST(Roundtrip, VariantOnOwnChainKeepsTheLabelIdInPass2WithoutRecordedNames) {
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     const std::string block = without_seqres_names(OEChem::OEGetMMCIFData(mol));
-    ASSERT_EQ(block.find("_oeio_seqres_names"), std::string::npos) << block;
+    ASSERT_EQ(block.find("_vallis_seqres_names"), std::string::npos) << block;
     OEChem::OESetMMCIFData(mol, block);
     OEChem::OEAddPDBData(mol, "REMARK", "  99 FORCES THE PAIRS PASS");
     const std::string text = write_blocks({record_of(mol)});
@@ -4401,7 +4401,7 @@ TEST(Roundtrip, OldBlockSingleEntityRenameAlikeKeepsTheVariant) {
     OEChem::OEGraphMol mol;
     to_oemol(MmcifDocument(variant_on_own_chain(), "t").read_block(0), 0, mol);
     const std::string block = without_seqres_names(OEChem::OEGetMMCIFData(mol));
-    ASSERT_EQ(block.find("_oeio_seqres_names"), std::string::npos) << block;
+    ASSERT_EQ(block.find("_vallis_seqres_names"), std::string::npos) << block;
     OEChem::OESetMMCIFData(mol, block);
     rename_residues(mol, "ALA", "VAL");
     edit_seqres(mol, "ALA", "VAL");
@@ -4443,7 +4443,7 @@ TEST(Roundtrip, FallbackReadClearsTheRecordedNames) {
 /// An unedited variant residue gets its label id back after an OEMol hop
 /// (0.7.4 wrote ALA and SER), with a component for it (spec 10.6).
 TEST(Roundtrip, SchrodingerHopRestoresVariantLabelIds) {
-    const std::string source = oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::string text = oemol_hops(source, 1).front();
     const Structure back = MmcifDocument(text, "w").read_block(0);
     EXPECT_EQ(label_ids_of(back, "ALA"), (std::set<std::string>{"ALA1"})) << text;
@@ -4461,7 +4461,7 @@ TEST(Roundtrip, SchrodingerHopRestoresVariantLabelIds) {
 /// The molecule built from that file carries chain R's SEQRES pair again
 /// (0.7.4 had none from the second hop on).
 TEST(Roundtrip, SchrodingerSecondHopMoleculeCarriesChainRSeqres) {
-    const std::string source = oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::string text = oemol_hops(source, 1).front();
     OEChem::OEGraphMol mol;
     to_oemol(MmcifDocument(text, "w").read_block(0), 0, mol);
@@ -4485,7 +4485,7 @@ TEST(Roundtrip, ThreeCharacterVariantHopRestoresTheLabelId) {
 /// A residue renamed in the OEMol keeps its new name as its label id, and
 /// the sequences are kept (round 5).
 TEST(Roundtrip, RenamedVariantResidueKeepsItsNameAsLabelId) {
-    const std::string source = oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     OEChem::OEGraphMol mol;
     to_oemol(schrodinger_structure(), 0, mol);
     rename_residues(mol, "ALA", "VAL");

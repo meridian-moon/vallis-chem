@@ -1,7 +1,7 @@
 /// \file serialize.cpp
 /// \brief Implementation of in-memory molecule serialization.
 
-#include "oeio/serialize.h"
+#include "vallis/chem/MolIO/serialize.h"
 
 #include <oeplatform.h>
 #include <oesystem.h>
@@ -12,14 +12,14 @@
 #include <sstream>
 #include <vector>
 
-#include "oeio/exceptions.h"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/mmcif_write.h"
-#include "oeio/structure/oemol_bridge.h"
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/oemol_bridge.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 #include "structure/gunzip.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 namespace detail {
 // Defined in oechem_handler.cpp, which documents it. OEChemMolSink::write uses
@@ -76,7 +76,7 @@ bool read_dispatch(OEChem::OEMolBase& mol, const std::string& data,
 
 std::string mmcif_write(const OEChem::OEMolBase& mol, unsigned flavor, bool gzip) {
     if (flavor != 0) {
-        OESystem::OEThrow.Warning("oeio: flavor is ignored when writing mmCIF");
+        OESystem::OEThrow.Warning("MolIO: flavor is ignored when writing mmCIF");
     }
     structure::Structure s = structure::from_oemol(mol);
     structure::BlockNames used;
@@ -115,7 +115,7 @@ bool mmcif_read(OEChem::OEMolBase& mol, const std::string& data, unsigned flavor
     // record to return there is nothing to read.
     if (mol.NumAtoms() == 0) {
         OESystem::OEThrow.Warning(
-            "oeio: mmCIF model 1 in %s has no atom outside alternate locations; no "
+            "MolIO: mmCIF model 1 in %s has no atom outside alternate locations; no "
             "molecule read",
             source);
         return false;
@@ -138,7 +138,7 @@ unsigned resolve_format(const std::string& fmt) {
     if (!ext.empty() && ext.front() == '.') ext.erase(0, 1);
     const unsigned code = OEChem::OEGetFileType(ext.c_str());
     if (code == OEChem::OEFormat::UNDEFINED) {
-        throw FormatError("oeio: unknown or unsupported format '" + fmt +
+        throw FormatError("MolIO: unknown or unsupported format '" + fmt +
                           "' (not an OEChem string/bytes format)");
     }
     return code;
@@ -147,7 +147,7 @@ unsigned resolve_format(const std::string& fmt) {
 std::string mol_to_string(const OEChem::OEMolBase& mol, unsigned fmt,
                           unsigned flavor) {
     if (!OEChem::OEIsWriteable(fmt)) {
-        throw FormatError("oeio: format is not writeable as a string");
+        throw FormatError("MolIO: format is not writeable as a string");
     }
     return write_dispatch(mol, fmt, flavor, /*gzip=*/false);
 }
@@ -161,7 +161,7 @@ std::string mol_to_string(const OEChem::OEMolBase& mol, const std::string& fmt,
 bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
                      unsigned fmt, unsigned flavor) {
     if (!OEChem::OEIsReadable(fmt)) {
-        throw FormatError("oeio: format is not readable from a string");
+        throw FormatError("MolIO: format is not readable from a string");
     }
     return read_dispatch(mol, data, fmt, flavor, /*gzip=*/false);
 }
@@ -175,7 +175,7 @@ bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
 std::string mol_to_bytes(const OEChem::OEMolBase& mol, unsigned fmt,
                          unsigned flavor, bool gzip) {
     if (!OEChem::OEIsWriteable(fmt)) {
-        throw FormatError("oeio: format is not writeable as bytes");
+        throw FormatError("MolIO: format is not writeable as bytes");
     }
     return write_dispatch(mol, fmt, flavor, gzip);
 }
@@ -189,7 +189,7 @@ std::string mol_to_bytes(const OEChem::OEMolBase& mol, const std::string& fmt,
 bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data,
                     unsigned fmt, unsigned flavor, bool gzip) {
     if (!OEChem::OEIsReadable(fmt)) {
-        throw FormatError("oeio: format is not readable from bytes");
+        throw FormatError("MolIO: format is not readable from bytes");
     }
     return read_dispatch(mol, data, fmt, flavor, gzip);
 }
@@ -200,4 +200,4 @@ bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data,
     return mol_from_bytes(mol, data, resolve_format(fmt), flavor, gzip);
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

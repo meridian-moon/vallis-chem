@@ -6,7 +6,7 @@
 
 #include <string>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief Decompress every gzip member of \p bytes, verifying each member's
@@ -17,4 +17,4 @@ namespace structure {
 std::string gunzip(const std::string& bytes, const std::string& path);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

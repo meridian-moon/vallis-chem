@@ -1,11 +1,11 @@
 /// \file oechem_handler.cpp
 /// \brief Built-in OEChem format handler for native OpenEye file formats.
 
-#include "oeio/exceptions.h"
-#include "oeio/format_handler.h"
-#include "oeio/format_registry.h"
-#include "oeio/oechem_config.h"
-#include "oeio/read_status.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/format_handler.h"
+#include "vallis/chem/MolIO/format_registry.h"
+#include "vallis/chem/MolIO/oechem_config.h"
+#include "vallis/chem/MolIO/read_status.h"
 #include "oechem_internal.h"
 
 #include <oechem.h>
@@ -18,11 +18,11 @@
 #include <string>
 #include <vector>
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 namespace detail {
 
-/// Picks the OEMCMolBase record oeio writes for `mol`, or returns nullptr when
+/// Picks the OEMCMolBase record MolIO writes for `mol`, or returns nullptr when
 /// `mol` should be written through the overload for its own type.
 ///
 /// An OEMCMolBase with conformers is written through the OEMCMolBase overload,
@@ -68,7 +68,7 @@ namespace {
 ///
 /// OEGetFormatExtension returns a comma-separated list without dots
 /// (e.g. "sdf,sd"). Deriving the list from OEChem means formats OEChem adds
-/// open through oeio without an oeio change.
+/// open through MolIO without an MolIO change.
 std::vector<std::string> oechem_extensions() {
     std::vector<std::string> exts;
     auto add = [&exts](const std::string& ext) {
@@ -146,10 +146,10 @@ public:
         // for a format it cannot read (e.g. ".inchikey") instead of failing.
         const unsigned int format = cfg.format;
         if (format != 0 ? !OEChem::OEIsReadable(format) : !OEChem::OEIsReadable(path)) {
-            throw FormatError("oeio: OEChem cannot read the format of '" + path + "'");
+            throw FormatError("MolIO: OEChem cannot read the format of '" + path + "'");
         }
         if (!open_stream(ifs_, path, quiet_open)) {
-            throw FileError("oeio: unable to open '" + path + "' for reading");
+            throw FileError("MolIO: unable to open '" + path + "' for reading");
         }
         if (format != 0) {
             ifs_.SetFormat(format);
@@ -175,7 +175,7 @@ public:
                 ifs_.SetConfTest(OEChem::OEAbsCanonicalConfTest());
                 break;
             default:
-                throw FormatError("oeio: unknown conf_test value " +
+                throw FormatError("MolIO: unknown conf_test value " +
                                   std::to_string(cfg.conf_test));
         }
     }
@@ -203,11 +203,11 @@ public:
         return static_cast<std::uint64_t>(ifs_.tell());
     }
 
-    oeio::ReadResult try_next(OEChem::OEMolBase& mol) override {
+    Vallis::MolIO::ReadResult try_next(OEChem::OEMolBase& mol) override {
         // Terminal state: once a non-EOF failure occurs, all subsequent calls return EndOfStream.
         if (failed_) {
             mol.Clear();
-            return oeio::read_end();
+            return Vallis::MolIO::read_end();
         }
 
         mol.Clear();
@@ -219,7 +219,7 @@ public:
         const bool read = read_dispatched(ifs_, mol);
         if (read) {
             ++records_read_;
-            return oeio::read_ok();
+            return Vallis::MolIO::read_ok();
         }
 
         // This is the distinction the boolean API cannot make: the stream is only at
@@ -233,7 +233,7 @@ public:
         // is simply unreachable for most corruption.
         if (ifs_.eof()) {
             mol.Clear();
-            return oeio::read_end();
+            return Vallis::MolIO::read_end();
         }
 
         // Non-EOF failure without resynchronization support: transition to terminal state.
@@ -245,7 +245,7 @@ public:
         std::string message = "record " + std::to_string(records_read_ + 1) + " of this " +
                               std::string(OEChem::OEGetFormatString(ifs_.GetFormat())) +
                               " stream could not be parsed";
-        return oeio::read_error(std::move(message), false);
+        return Vallis::MolIO::read_error(std::move(message), false);
     }
 
 private:
@@ -274,10 +274,10 @@ public:
         // (e.g. ".rdf") instead of failing.
         const unsigned int format = cfg.format;
         if (format != 0 ? !OEChem::OEIsWriteable(format) : !OEChem::OEIsWriteable(path)) {
-            throw FormatError("oeio: OEChem cannot write the format of '" + path + "'");
+            throw FormatError("MolIO: OEChem cannot write the format of '" + path + "'");
         }
         if (!open_stream(ofs_, path, quiet_open)) {
-            throw FileError("oeio: unable to open '" + path + "' for writing");
+            throw FileError("MolIO: unable to open '" + path + "' for writing");
         }
         if (format != 0) {
             ofs_.SetFormat(format);
@@ -343,7 +343,7 @@ public:
                 cfg = std::any_cast<oechem::ReaderConfig>(config);
             } catch (const std::bad_any_cast&) {
                 OESystem::OEThrow.Warning(
-                    "oeio: OEChem reader received unexpected config type; "
+                    "MolIO: OEChem reader received unexpected config type; "
                     "using defaults");
             }
         }
@@ -359,7 +359,7 @@ public:
                 cfg = std::any_cast<oechem::WriterConfig>(config);
             } catch (const std::bad_any_cast&) {
                 OESystem::OEThrow.Warning(
-                    "oeio: OEChem writer received unexpected config type; "
+                    "MolIO: OEChem writer received unexpected config type; "
                     "using defaults");
             }
         }
@@ -386,6 +386,6 @@ void oeio_force_link_oechem_handler() {
     // to prevent the linker from dropping oechem_handler.o
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
-OEIO_REGISTER_FORMAT(oeio::builtin::OEChemHandler)
+VALLIS_MOLIO_REGISTER_FORMAT(Vallis::MolIO::builtin::OEChemHandler)

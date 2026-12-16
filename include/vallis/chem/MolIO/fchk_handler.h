@@ -9,9 +9,9 @@
 
 #include <oechem.h>
 
-#include "oeio/format_handler.h"
+#include "vallis/chem/MolIO/format_handler.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 /// \brief MolSource that reads a Gaussian formatted checkpoint file into one
@@ -47,4 +47,4 @@ public:
 };
 
 }  // namespace builtin
-}  // namespace oeio
+}  // namespace Vallis::MolIO

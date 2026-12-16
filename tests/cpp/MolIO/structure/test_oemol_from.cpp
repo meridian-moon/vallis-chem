@@ -17,21 +17,21 @@
 #include <utility>
 #include <vector>
 
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/mmcif_write.h"
-#include "oeio/structure/oemol_bridge.h"
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/oemol_bridge.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "support/fixtures.h"
 
 namespace {
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
 Structure read_cif(const std::string& id) {
-    return MmcifDocument(read_text_file(oeio::test::fixture_path(id + ".cif.gz")), id).read_block(0);
+    return MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(id + ".cif.gz")), id).read_block(0);
 }
 
 void read_pdb(const std::string& id, OEChem::OEMolBase& mol) {
-    OEChem::oemolistream ifs(oeio::test::fixture_path(id + ".pdb.gz"));
+    OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path(id + ".pdb.gz"));
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol));
 }
 
@@ -168,7 +168,7 @@ void crambin_with_free_glu(OEChem::OEGraphMol& mol) {
 }
 
 void build_two_conformer_mol(OEChem::OEMol& mc) {
-    OEChem::oemolistream ifs(oeio::test::fixture_path("1l2y.pdb.gz"));
+    OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path("1l2y.pdb.gz"));
     OEChem::OEGraphMol first, second;
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, first));
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, second));
@@ -192,7 +192,7 @@ std::size_t count_type(const Structure& s, const std::string& type) {
 }
 
 TEST(FromOEMol, PdbReadMoleculeDerivesLabelIds) {
-    OEChem::oemolistream ifs(oeio::test::fixture_path("3htb.pdb.gz"));
+    OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path("3htb.pdb.gz"));
     OEChem::OEGraphMol mol; ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol));
     Structure s = from_oemol(mol);
     ASSERT_EQ(s.models.size(), 1u);
@@ -223,7 +223,7 @@ TEST(FromOEMol, PdbReadLabelIdsMatchWwpdbAssignment) {
 
 TEST(FromOEMol, PairsWinButBlockExtrasSurvive) {
     OEChem::OEGraphMol mol;
-    to_oemol(MmcifDocument(read_text_file(oeio::test::fixture_path("3htb.cif.gz")), "h").read_block(0), 0, mol);
+    to_oemol(MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("3htb.cif.gz")), "h").read_block(0), 0, mol);
     OEChem::OEDeletePDBData(mol, "SEQRES");  // caller deletes SEQRES
     Structure s = from_oemol(mol);
     for (const auto& e : s.entities) EXPECT_TRUE(e.sequence.empty());
@@ -560,7 +560,7 @@ TEST(FromOEMol, InterleavedAtomsGroupByResidue) {
 TEST(FromOEMol, LigandSharingAPolymerNameKeepsIt) {
     // A free GLU next to protein GLU keeps the standard name: no GLU1, no
     // template built from either instance. Its chemistry rides in
-    // _oeio_bond and the atom charges.
+    // _vallis_bond and the atom charges.
     const Structure src = read_cif("1crn");
     OEChem::OEGraphMol mol;
     crambin_with_free_glu(mol);
@@ -587,10 +587,10 @@ TEST(FromOEMol, LigandSharingAPolymerNameKeepsIt) {
     OEChem::OEGraphMol back;
     to_oemol(read, 0, back);
     ASSERT_EQ(back.NumAtoms(), mol.NumAtoms());
-    const auto ours = oeio::test::atoms_of(back);
-    const auto theirs = oeio::test::atoms_of(mol);
-    EXPECT_TRUE(oeio::test::bonds_match(back, ours, mol, theirs));
-    EXPECT_TRUE(oeio::test::charges_match(ours, theirs));
+    const auto ours = Vallis::MolIO::test::atoms_of(back);
+    const auto theirs = Vallis::MolIO::test::atoms_of(mol);
+    EXPECT_TRUE(Vallis::MolIO::test::bonds_match(back, ours, mol, theirs));
+    EXPECT_TRUE(Vallis::MolIO::test::charges_match(ours, theirs));
 }
 
 /// A GLY dipeptide of entity 1 and a HEM of entity 2, described as HEME,
@@ -754,14 +754,14 @@ TEST(FromOEMol, MultiConformerBecomesModels) {
     EXPECT_NE(a0.xyz.x, a1.xyz.x);
 }
 
-/// `_oeio_bond` data rows of \p text, counted by their model_num.
+/// `_vallis_bond` data rows of \p text, counted by their model_num.
 std::map<std::string, std::size_t> oeio_bond_rows_per_model(const std::string& text) {
     std::map<std::string, std::size_t> out;
     std::istringstream in(text);
     std::string line;
     bool rows = false;
     while (std::getline(in, line)) {
-        if (line.rfind("_oeio_bond.pdbx_aromatic_flag", 0) == 0) {
+        if (line.rfind("_vallis_bond.pdbx_aromatic_flag", 0) == 0) {
             rows = true;
             continue;
         }
@@ -800,16 +800,16 @@ TEST(FromOEMol, ConformerBondsSurviveMmcifPerModel) {
         OEChem::OEGraphMol back;
         to_oemol(read, mi, back);
         ASSERT_EQ(back.NumAtoms(), mc.NumAtoms());
-        const auto ours = oeio::test::atoms_of(back);
-        const auto theirs = oeio::test::atoms_of(mc);
-        EXPECT_TRUE(oeio::test::bonds_match(back, ours, mc, theirs));
-        EXPECT_TRUE(oeio::test::charges_match(ours, theirs));
+        const auto ours = Vallis::MolIO::test::atoms_of(back);
+        const auto theirs = Vallis::MolIO::test::atoms_of(mc);
+        EXPECT_TRUE(Vallis::MolIO::test::bonds_match(back, ours, mc, theirs));
+        EXPECT_TRUE(Vallis::MolIO::test::charges_match(ours, theirs));
     }
 }
 
 TEST(FromOEMol, LaterModelWithoutHeader) {
     // OEChem gives title and PDB pairs to the first model only.
-    OEChem::oemolistream ifs(oeio::test::fixture_path("1l2y.pdb.gz"));
+    OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path("1l2y.pdb.gz"));
     OEChem::OEGraphMol first, second;
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, first));
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, second));
@@ -824,7 +824,7 @@ TEST(FromOEMol, LaterModelWithoutHeader) {
 TEST(FromOEMol, HeaderlessOnlyWithoutTitlePairsAndBlock) {
     // Records 2..N of a multi-model PDB file come from OEChem with no title,
     // no pairs and no MMCIF block; any one of them gives the record a header.
-    OEChem::oemolistream ifs(oeio::test::fixture_path("1l2y.pdb.gz"));
+    OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path("1l2y.pdb.gz"));
     OEChem::OEGraphMol first, second;
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, first));
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, second));
@@ -1007,7 +1007,7 @@ OEChem::OEAtomBase* atom_in(OEChem::OEMolBase& mol, int res_num, const std::stri
 
 TEST(FromOEMol, EditedChemistrySurvivesMmcif) {
     // Hand-edited polymer chemistry, which no residue template can express
-    // per instance, rides in _oeio_bond and the atom charges.
+    // per instance, rides in _vallis_bond and the atom charges.
     const Structure src = read_cif("1crn");
     OEChem::OEGraphMol edited;
     to_oemol(src, 0, edited);
@@ -1051,11 +1051,11 @@ TEST(FromOEMol, EditedChemistrySurvivesMmcif) {
     to_oemol(read, 0, back);
 
     ASSERT_EQ(back.NumAtoms(), edited.NumAtoms());
-    const auto ours = oeio::test::atoms_of(back);
-    const auto theirs = oeio::test::atoms_of(edited);
-    EXPECT_TRUE(oeio::test::atoms_match(ours, theirs, back, edited));
-    EXPECT_TRUE(oeio::test::bonds_match(back, ours, edited, theirs));
-    EXPECT_TRUE(oeio::test::charges_match(ours, theirs));
+    const auto ours = Vallis::MolIO::test::atoms_of(back);
+    const auto theirs = Vallis::MolIO::test::atoms_of(edited);
+    EXPECT_TRUE(Vallis::MolIO::test::atoms_match(ours, theirs, back, edited));
+    EXPECT_TRUE(Vallis::MolIO::test::bonds_match(back, ours, edited, theirs));
+    EXPECT_TRUE(Vallis::MolIO::test::charges_match(ours, theirs));
     for (std::size_t i = 0; i < ours.size(); ++i)
         EXPECT_EQ(ours[i]->GetImplicitHCount(), theirs[i]->GetImplicitHCount()) << i;
 
@@ -1110,12 +1110,12 @@ TEST(FromOEMol, RenderedHeaderIdReplacesTheBlockEntryId) {
     EXPECT_EQ(written.str().find("_entry.id 1ABC"), std::string::npos) << written.str();
 }
 
-/// Median of five from_oemol runs on the PDB file named by OEIO_TIMING_PDB
+/// Median of five from_oemol runs on the PDB file named by VALLIS_MOLIO_TIMING_PDB
 /// (spec 10.1 timing gate). Skipped when the variable is unset, so ctest
 /// stays independent of the download.
 TEST(Timing, FromOemolMedianOfFive) {
-    const char* path = std::getenv("OEIO_TIMING_PDB");
-    if (path == nullptr) GTEST_SKIP() << "OEIO_TIMING_PDB not set";
+    const char* path = std::getenv("VALLIS_MOLIO_TIMING_PDB");
+    if (path == nullptr) GTEST_SKIP() << "VALLIS_MOLIO_TIMING_PDB not set";
     OEChem::oemolistream ifs(path);
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol)) << path;

@@ -1,10 +1,10 @@
 /// \file fchk_reader.cpp
 /// \brief FCHK parsing: file -> OEMol + typed QM scalars.
 
-#include "oeio/fchk_handler.h"
+#include "vallis/chem/MolIO/fchk_handler.h"
 
-#include "oeio/detail/parse_util.h"
-#include "oeio/exceptions.h"
+#include "vallis/chem/MolIO/detail/parse_util.h"
+#include "vallis/chem/MolIO/exceptions.h"
 
 #include <cctype>
 #include <cmath>
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 namespace {
@@ -73,17 +73,17 @@ struct Header {
 /// code, a missing/blank label, or an out-of-range array count.
 Header parse_header(const std::string& line) {
     if (line.size() < 44) {
-        throw FormatError("oeio: FCHK: malformed record header (line too short)");
+        throw FormatError("MolIO: FCHK: malformed record header (line too short)");
     }
     Header h;
     h.label = rtrim(line.substr(0, 40));
     if (h.label.empty()) {
-        throw FormatError("oeio: FCHK: missing record label");
+        throw FormatError("MolIO: FCHK: missing record label");
     }
     h.type = line[43];
     if (h.type != 'I' && h.type != 'R' && h.type != 'C' &&
         h.type != 'L' && h.type != 'H') {
-        throw FormatError("oeio: FCHK: unrecognized type code in record '" +
+        throw FormatError("MolIO: FCHK: unrecognized type code in record '" +
                           h.label + "'");
     }
     std::size_t npos = line.find("N=", 44);
@@ -95,7 +95,7 @@ Header parse_header(const std::string& line) {
         // magnitude here so the payload-line ceiling arithmetic cannot overflow
         // and an absurd count fails cleanly rather than misbehaving.
         if (h.count < 0 || h.count > MAX_ARRAY_COUNT) {
-            throw FormatError("oeio: FCHK: array count out of range [0, " +
+            throw FormatError("MolIO: FCHK: array count out of range [0, " +
                               std::to_string(MAX_ARRAY_COUNT) + "] for '" +
                               h.label + "'");
         }
@@ -132,16 +132,16 @@ std::vector<std::string> read_tokens(const std::vector<std::string>& lines,
         while (ss >> tok) out.push_back(tok);
     }
     if (static_cast<long>(out.size()) < n) {
-        throw FormatError("oeio: FCHK: too few values for '" + label + "'");
+        throw FormatError("MolIO: FCHK: too few values for '" + label + "'");
     }
     out.resize(static_cast<std::size_t>(n));
     return out;
 }
 
 // Message convention (Task 1 option b): the shared parse_util helpers emit
-// "oeio: <what>", and every caller passes a `what` that begins with the format
+// "MolIO: <what>", and every caller passes a `what` that begins with the format
 // tag, e.g. "FCHK atomic number". These FCHK wrappers therefore also emit
-// neutral "oeio: ..." text (their `what` already carries "FCHK"), so no message
+// neutral "MolIO: ..." text (their `what` already carries "FCHK"), so no message
 // double-tags the format and none ever says "CUBE" for an FCHK failure.
 
 /// Parse a strict whole-integer token (reusing the shared parse_int_token rule).
@@ -150,7 +150,7 @@ long parse_strict_int(const std::string& tok, const char* what) {
     long v = parse_int_token(ss, what);
     std::string leftover;
     if (ss >> leftover) {
-        throw FormatError(std::string("oeio: malformed ") + what);
+        throw FormatError(std::string("MolIO: malformed ") + what);
     }
     return v;
 }
@@ -162,7 +162,7 @@ int parse_strict_int32(const std::string& tok, const char* what) {
     long v = parse_strict_int(tok, what);
     if (v < static_cast<long>(std::numeric_limits<int>::min()) ||
         v > static_cast<long>(std::numeric_limits<int>::max())) {
-        throw FormatError(std::string("oeio: ") + what + " out of range");
+        throw FormatError(std::string("MolIO: ") + what + " out of range");
     }
     return static_cast<int>(v);
 }
@@ -173,13 +173,13 @@ double parse_finite_double(const std::string& tok, const char* what) {
         std::size_t consumed = 0;
         double v = std::stod(tok, &consumed);
         if (consumed != tok.size() || !std::isfinite(v)) {
-            throw FormatError(std::string("oeio: malformed ") + what);
+            throw FormatError(std::string("MolIO: malformed ") + what);
         }
         return v;
     } catch (const std::invalid_argument&) {
-        throw FormatError(std::string("oeio: malformed ") + what);
+        throw FormatError(std::string("MolIO: malformed ") + what);
     } catch (const std::out_of_range&) {
-        throw FormatError(std::string("oeio: ") + what + " out of range");
+        throw FormatError(std::string("MolIO: ") + what + " out of range");
     }
 }
 }  // namespace
@@ -201,7 +201,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
 
     std::ifstream in(path_);
     if (!in) {
-        throw FileError("oeio: unable to open '" + path_ + "' for reading");
+        throw FileError("MolIO: unable to open '" + path_ + "' for reading");
     }
 
     // Stream the file with a single-line read cursor rather than loading every
@@ -225,14 +225,14 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
     // Header line 1: job title.
     std::string line;
     if (!next_line(line)) {
-        throw FormatError("oeio: FCHK: empty file (missing title line)");
+        throw FormatError("MolIO: FCHK: empty file (missing title line)");
     }
     mol.SetTitle(rtrim(line).c_str());
 
     // Header line 2: A10 calc type, A30 method, A30 basis.
     std::string calc_line;
     if (!next_line(calc_line)) {
-        throw FormatError("oeio: FCHK: truncated header (missing calc line)");
+        throw FormatError("MolIO: FCHK: truncated header (missing calc line)");
     }
     auto col = [&](std::size_t a, std::size_t len) -> std::string {
         if (a >= calc_line.size()) return std::string();
@@ -257,7 +257,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
             // non-blank follows, a header was expected here -> malformed.
             while ((have = next_line(line))) {
                 if (!is_blank(line)) {
-                    throw FormatError("oeio: FCHK: unexpected blank line where a "
+                    throw FormatError("MolIO: FCHK: unexpected blank line where a "
                                       "record header was expected");
                 }
             }
@@ -299,7 +299,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
         for (long k = 0; k < plines; ++k) {
             std::string pl;
             if (!next_line(pl)) {
-                throw FormatError("oeio: FCHK: truncated payload for '" + h.label + "'");
+                throw FormatError("MolIO: FCHK: truncated payload for '" + h.label + "'");
             }
             if (want) payload.push_back(std::move(pl));
         }
@@ -326,36 +326,36 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
         // trailing -> end of stream).
         have = next_line(line);
         if (have && !is_blank(line) && !looks_like_header(line)) {
-            throw FormatError("oeio: FCHK: lost record sync after '" + h.label + "'");
+            throw FormatError("MolIO: FCHK: lost record sync after '" + h.label + "'");
         }
     }
 
     // Validation.
     if (!have_natom) {
-        throw FormatError("oeio: FCHK: missing 'Number of atoms'");
+        throw FormatError("MolIO: FCHK: missing 'Number of atoms'");
     }
     if (natom < 1 || natom > MAX_ATOM_COUNT) {
-        throw FormatError("oeio: FCHK: atom count out of range [1, " +
+        throw FormatError("MolIO: FCHK: atom count out of range [1, " +
                           std::to_string(MAX_ATOM_COUNT) + "]");
     }
     if (atomic_numbers.empty()) {
-        throw FormatError("oeio: FCHK: missing 'Atomic numbers'");
+        throw FormatError("MolIO: FCHK: missing 'Atomic numbers'");
     }
     if (static_cast<long>(atomic_numbers.size()) != natom) {
-        throw FormatError("oeio: FCHK: atomic-number count does not match atom count");
+        throw FormatError("MolIO: FCHK: atomic-number count does not match atom count");
     }
     if (coords_bohr.empty()) {
-        throw FormatError("oeio: FCHK: missing 'Current cartesian coordinates'");
+        throw FormatError("MolIO: FCHK: missing 'Current cartesian coordinates'");
     }
     if (static_cast<long>(coords_bohr.size()) != 3 * natom) {
-        throw FormatError("oeio: FCHK: coordinate count does not match 3 * atom count");
+        throw FormatError("MolIO: FCHK: coordinate count does not match 3 * atom count");
     }
 
     // Build the molecule.
     for (long a = 0; a < natom; ++a) {
         const long z = atomic_numbers[static_cast<std::size_t>(a)];
         if (z < 1 || z > MAX_ATOMIC_NUMBER) {
-            throw FormatError("oeio: FCHK: atomic number out of range [1, " +
+            throw FormatError("MolIO: FCHK: atomic number out of range [1, " +
                               std::to_string(MAX_ATOMIC_NUMBER) + "]");
         }
         const float xyz[3] = {
@@ -368,7 +368,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
         };
         OEChem::OEAtomBase* atom = mol.NewAtom(static_cast<unsigned int>(z));
         if (!atom) {
-            throw FormatError("oeio: FCHK: failed to create atom");
+            throw FormatError("MolIO: FCHK: failed to create atom");
         }
         mol.SetCoords(atom, xyz);
     }
@@ -376,4 +376,4 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
 }
 
 }  // namespace builtin
-}  // namespace oeio
+}  // namespace Vallis::MolIO

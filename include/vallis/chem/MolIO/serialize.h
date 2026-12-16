@@ -10,7 +10,7 @@
 /// formats and raise FormatError.
 ///
 /// The string-format overloads send the tokens "cif" and "mmcif" (see
-/// is_mmcif_token) to oeio's own mmCIF reader and writer, the converter the
+/// is_mmcif_token) to MolIO's own mmCIF reader and writer, the converter the
 /// ".cif"/".mmcif" file handler uses; the OEFormat-code overloads always use
 /// OEChem, so OEChem::OEFormat::MMCIF still reaches OEChem's mmCIF support.
 /// The mmCIF route writes one data block named after the title, ignores the
@@ -22,7 +22,7 @@
 
 #include <oechem.h>
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 /// \brief Resolve a format token ("sdf", ".oeb", "smi") to an OEFormat code.
 /// \param fmt Extension/format token, with or without a leading dot.
@@ -30,7 +30,7 @@ namespace oeio {
 /// \raises FormatError if the token is not a recognized OEChem format.
 unsigned resolve_format(const std::string& fmt);
 
-/// \brief Whether a format token selects oeio's mmCIF adapter.
+/// \brief Whether a format token selects MolIO's mmCIF adapter.
 /// \param fmt "cif" or "mmcif" in any case, with an optional leading dot.
 bool is_mmcif_token(const std::string& fmt);
 
@@ -99,4 +99,4 @@ bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data,
                     const std::string& fmt, unsigned flavor = 0,
                     bool gzip = false);
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

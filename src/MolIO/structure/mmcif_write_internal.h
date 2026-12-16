@@ -9,9 +9,9 @@
 #include <utility>
 #include <vector>
 
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief One value of a written row.
@@ -96,7 +96,7 @@ std::vector<SpecToken> derived_source(const Structure& s, const Entity& e);
 /// \brief A table of model rows (no extra items), columns as in owned_table.
 OutTable plain_table(const std::string& category, const std::vector<Row>& rows);
 
-/// \brief `_oeio_entity_atom_chains` for the OEChem MMCIF block (spec 10.3):
+/// \brief `_vallis_entity_atom_chains` for the OEChem MMCIF block (spec 10.3):
 /// one row for every polymer entity with no COMPND tokens and no sequence,
 /// listing the author chains of models[0] holding its residues. Nothing but
 /// the block names such an entity's atomless strands, and the block omits
@@ -104,7 +104,7 @@ OutTable plain_table(const std::string& category, const std::vector<Row>& rows);
 /// one whose atoms moved.
 OutTable entity_atom_chains_table(const Structure& s);
 
-/// \brief `_oeio_seqres_names` for the OEChem MMCIF block (spec 10.5): one
+/// \brief `_vallis_seqres_names` for the OEChem MMCIF block (spec 10.5): one
 /// row per distinct id of the entities' sequences, giving the name the
 /// SEQRES pairs to_oemol writes beside the block use for it (seqres_names).
 /// from_oemol renders SEQRES for residues without label_comp_id under these
@@ -123,4 +123,4 @@ OutTable seqres_names_table(const Structure& s);
 bool written_block_has_pdb_pairs(const Structure& s);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

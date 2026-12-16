@@ -16,7 +16,7 @@
 
 #include "pdb_format.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -30,7 +30,7 @@ std::vector<const char*> with_items(std::vector<const char*> head,
 }
 
 /// The twelve items of a 3x3 matrix plus translation, as mmCIF names them.
-#define OEIO_MATRIX_ITEMS(m, v)                                                     \
+#define VALLIS_MOLIO_MATRIX_ITEMS(m, v)                                                     \
     m "[1][1]", m "[1][2]", m "[1][3]", m "[2][1]", m "[2][2]", m "[2][3]", m "[3][1]", \
         m "[3][2]", m "[3][3]", v "[1]", v "[2]", v "[3]"
 
@@ -233,10 +233,10 @@ const std::vector<CarrierSpec>& carrier_specs() {
          false},
         {"_symmetry", {"entry_id"}, {"entry_id", "space_group_name_H-M"}, false},
         {"_database_PDB_matrix", {"entry_id"},
-         V{"entry_id", OEIO_MATRIX_ITEMS("origx", "origx_vector")}, false},
+         V{"entry_id", VALLIS_MOLIO_MATRIX_ITEMS("origx", "origx_vector")}, false},
         {"_atom_sites", {"entry_id"},
-         V{"entry_id", OEIO_MATRIX_ITEMS("fract_transf_matrix", "fract_transf_vector")}, false},
-        {"_struct_ncs_oper", {"id"}, V{"id", "code", OEIO_MATRIX_ITEMS("matrix", "vector")}, false},
+         V{"entry_id", VALLIS_MOLIO_MATRIX_ITEMS("fract_transf_matrix", "fract_transf_vector")}, false},
+        {"_struct_ncs_oper", {"id"}, V{"id", "code", VALLIS_MOLIO_MATRIX_ITEMS("matrix", "vector")}, false},
         {"_refine", {"pdbx_refine_id"}, {"ls_d_res_high"}, true},
         {"_reflns", {"entry_id"}, {"d_resolution_high"}, true},
         {"_em_3d_reconstruction", {"id"}, {"resolution"}, true},
@@ -245,7 +245,7 @@ const std::vector<CarrierSpec>& carrier_specs() {
         {"_pdbx_struct_assembly_gen", {"assembly_id", "oper_expression", "asym_id_list"},
          {"assembly_id", "oper_expression", "asym_id_list"}, false},
         {"_pdbx_struct_assembly_prop", {"biol_id", "type"}, {"biol_id", "type", "value"}, false},
-        {"_pdbx_struct_oper_list", {"id"}, V{"id", "type", OEIO_MATRIX_ITEMS("matrix", "vector")},
+        {"_pdbx_struct_oper_list", {"id"}, V{"id", "type", VALLIS_MOLIO_MATRIX_ITEMS("matrix", "vector")},
          false},
         {"_pdbx_unobs_or_zero_occ_residues", {"id"},
          V{"id", "PDB_model_num", "polymer_flag", "occupancy_flag", "auth_asym_id", "auth_comp_id",
@@ -858,4 +858,4 @@ const std::string* PartnerAtoms::element_of(const ConnPartner& p) const {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

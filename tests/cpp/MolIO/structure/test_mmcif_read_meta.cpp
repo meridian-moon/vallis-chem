@@ -15,16 +15,16 @@
 #include <utility>
 #include <vector>
 
-#include "../../../src/structure/mmcif_carriers.h"
-#include "../../../src/structure/pdb_format.h"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/mmcif_write.h"
-#include "oeio/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/mmcif_carriers.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "support/fixtures.h"
 
 namespace {
-using namespace oeio::structure;
-using oeio::test::MINIMAL_ATOMS;
+using namespace Vallis::MolIO::structure;
+using Vallis::MolIO::test::MINIMAL_ATOMS;
 
 Structure read_meta(const std::string& categories) {
     return MmcifDocument("data_t\n" + categories + MINIMAL_ATOMS, "t").read_block(0);
@@ -118,7 +118,7 @@ TEST(MmcifMeta, TitleKeywordsAndAuthors) {
 
 TEST(MmcifMeta, MixedCaseKeptInModelAndUpperCasedInPdbView) {
     const Structure s =
-        MmcifDocument(read_text_file(oeio::test::fixture_path("3htb.cif.gz")), "3htb").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("3htb.cif.gz")), "3htb").read_block(0);
     EXPECT_EQ(s.meta.title, "2-propylphenol in complex with T4 lysozyme L99A/M102Q");
     EXPECT_EQ(s.meta.keywords, "HYDROLASE, GLYCOSIDASE, BACTERIOLYTIC ENZYME, Antimicrobial");
     EXPECT_TRUE(s.meta.pdb_text_upper);
@@ -127,17 +127,17 @@ TEST(MmcifMeta, MixedCaseKeptInModelAndUpperCasedInPdbView) {
 }
 
 TEST(MmcifMeta, PrivateVerbatimFlagKeepsPdbTextCase) {
-    // A block oeio wrote from verbatim PDB text says so; its PDB view keeps case.
-    Structure s = read_meta("_oeio_structure.pdb_text_verbatim YES\n"
+    // A block MolIO wrote from verbatim PDB text says so; its PDB view keeps case.
+    Structure s = read_meta("_vallis_structure.pdb_text_verbatim YES\n"
                             "_struct.entry_id X\n_struct.title 'Trp-cage miniprotein'\n");
     EXPECT_FALSE(s.meta.pdb_text_upper);
     EXPECT_EQ(records_of(s, "TITLE"), (std::vector<std::string>{"TITLE     Trp-cage miniprotein"}));
-    EXPECT_TRUE(read_meta("_oeio_structure.pdb_text_verbatim no\n").meta.pdb_text_upper);
+    EXPECT_TRUE(read_meta("_vallis_structure.pdb_text_verbatim no\n").meta.pdb_text_upper);
 }
 
 TEST(MmcifMeta, PrivateHeaderlessFlag) {
-    EXPECT_TRUE(read_meta("_oeio_structure.headerless YES\n").meta.headerless);
-    EXPECT_FALSE(read_meta("_oeio_structure.headerless no\n").meta.headerless);
+    EXPECT_TRUE(read_meta("_vallis_structure.headerless YES\n").meta.headerless);
+    EXPECT_FALSE(read_meta("_vallis_structure.headerless no\n").meta.headerless);
     EXPECT_FALSE(read_meta("_entry.id X\n").meta.headerless);
 }
 
@@ -153,7 +153,7 @@ TEST(MmcifMeta, LowerCaseExptlMethodKeyMatchesItsExtraItems) {
 }
 
 TEST(MmcifMeta, EntryIdLongerThanFourIsNotIdCode) {
-    Structure s = MmcifDocument(read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     EXPECT_EQ(s.meta.id_code, "");
     EXPECT_EQ(s.meta.entry_id, "SYNTHETIC - 1");
 }
@@ -195,12 +195,12 @@ TEST(MmcifMeta, NmrWithoutResolutionIsNotApplicable) {
 }
 
 TEST(MmcifMeta, PrivateNotApplicableFlagOverridesTheMethod) {
-    // oeio says so when its model disagrees with what the method implies.
-    Structure nmr = read_meta("_oeio_structure.resolution_not_applicable no\n"
+    // MolIO says so when its model disagrees with what the method implies.
+    Structure nmr = read_meta("_vallis_structure.resolution_not_applicable no\n"
                               "_exptl.entry_id X\n_exptl.method 'SOLUTION NMR'\n");
     EXPECT_FALSE(nmr.meta.resolution_not_applicable);
     EXPECT_TRUE(records_of(nmr, "REMARK").empty());
-    Structure none = read_meta("_oeio_structure.resolution_not_applicable YES\n");
+    Structure none = read_meta("_vallis_structure.resolution_not_applicable YES\n");
     EXPECT_TRUE(none.meta.resolution_not_applicable);
     EXPECT_EQ(records_of(none, "REMARK"),
               (std::vector<std::string>{"REMARK   2", "REMARK   2 RESOLUTION. NOT APPLICABLE."}));
@@ -219,7 +219,7 @@ TEST(MmcifMeta, PrivateCrystalFlagsStopUnitCellAndOrigx) {
     Structure wwpdb = read_meta(sites);
     EXPECT_TRUE(wwpdb.crystal.has_cell);
     EXPECT_TRUE(wwpdb.crystal.has_origx);
-    Structure s = read_meta("_oeio_structure.cell_absent yes\n_oeio_structure.origx_absent yes\n" + sites);
+    Structure s = read_meta("_vallis_structure.cell_absent yes\n_vallis_structure.origx_absent yes\n" + sites);
     EXPECT_TRUE(s.crystal.has_scale);
     EXPECT_FALSE(s.crystal.has_cell);
     EXPECT_FALSE(s.crystal.has_origx);
@@ -229,8 +229,8 @@ TEST(MmcifMeta, OeioPrivateCategories) {
     // The writer emits only records no adapter could decode, so every
     // private row comes back, a mapped tag included, even when an adapter
     // produces that family too (_entry gives the HEADER id code).
-    std::string cif = std::string("data_p\n_entry.id 1CRN\n_oeio_structure.model_numbers_explicit yes\n"
-        "loop_\n_oeio_pdb_record.ordinal\n_oeio_pdb_record.tag\n_oeio_pdb_record.value\n"
+    std::string cif = std::string("data_p\n_entry.id 1CRN\n_vallis_structure.model_numbers_explicit yes\n"
+        "loop_\n_vallis_pdb_record.ordinal\n_vallis_pdb_record.tag\n_vallis_pdb_record.value\n"
         "1 REVDAT '   1   16-JUL-81 1CRN    0'\n2 HEADER 'UNDECODED HEADER TEXT'\n") + MINIMAL_ATOMS;
     Structure s = MmcifDocument(cif, "p").read_block(0);
     EXPECT_TRUE(s.meta.model_numbers_explicit);
@@ -477,7 +477,7 @@ TEST(MmcifMeta, SequenceKeepsFirstHeterogeneityAlternative) {
 }
 
 TEST(MmcifMeta, SeqresJoinsSegmentsSharingAuthorChain) {
-    Structure s = MmcifDocument(read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     std::vector<std::string> seqres;
     for (const auto& r : to_pdb_records(s)) if (r.first == "SEQRES") seqres.push_back(r.second);
     ASSERT_EQ(seqres.size(), 1u);
@@ -562,7 +562,7 @@ _struct_ncs_oper.vector[3]
 }
 
 TEST(MmcifMeta, SpaceGroupFallsBackToSpaceGroupCategory) {
-    Structure s = MmcifDocument(read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     EXPECT_TRUE(s.crystal.has_cell);
     EXPECT_EQ(s.crystal.space_group, "P 1");
     EXPECT_EQ(s.crystal.z, 1);
@@ -747,7 +747,7 @@ ALA CA C
 }
 
 TEST(MmcifMeta, SchrodingerTemplates) {
-    const Structure s = MmcifDocument(read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s")
+    const Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s")
                             .read_block(0);
     const std::vector<std::tuple<std::string, std::size_t, std::size_t>> expected = {
         {"ALA1", 12, 11}, {"GLY", 7, 6}, {"CYS", 10, 9}, {"SER1", 13, 12}, {"LIG", 7, 6}};
@@ -905,7 +905,7 @@ hydrog1 hydrog A DC 1 ? N3 ? 1_555 B DG 24 ? N1 ? 1_555 ? ?
 }
 
 TEST(MmcifMeta, StructConnLabelOnlyPartnersMapToAuthor) {
-    Structure s = MmcifDocument(read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
     ASSERT_EQ(s.connections.size(), 1u);
     EXPECT_EQ(s.connections[0].p1.res.chain, "R");
     EXPECT_EQ(s.connections[0].p1.res.seq_num, 47);
@@ -1076,7 +1076,7 @@ TEST(MmcifMeta, IcosahedralAssembliesKeptWhole) {
     // 2BUK: REMARK 350 lists only the complete assembly; the sub-assemblies
     // and the non-numeric operators survive in extra_rows with raw values.
     const Structure s =
-        MmcifDocument(read_text_file(oeio::test::fixture_path("2buk.cif.gz")), "2buk").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk").read_block(0);
     ASSERT_EQ(s.assemblies.size(), 1u);
     EXPECT_EQ(s.assemblies[0].id, "1");
     const RawCategory* assembly = find_rows(s, "_pdbx_struct_assembly");
@@ -1144,7 +1144,7 @@ TEST(MmcifMeta, KeptAssemblyTextsNotHeldGoToExtraItems) {
     // 2BUK assembly 1 is neither author- nor software-defined, so Assembly
     // holds none of its texts; they stay for the writer.
     const Structure s =
-        MmcifDocument(read_text_file(oeio::test::fixture_path("2buk.cif.gz")), "2buk").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk").read_block(0);
     EXPECT_EQ(s.extra_items.at("_pdbx_struct_assembly").at("1"),
               (Items{{"details", "complete icosahedral assembly"},
                      {"method_details", "?"},
@@ -1403,7 +1403,7 @@ std::vector<PdbRecord> oechem_pairs(const std::string& path) {
 }
 
 /// Mapped records only: the mmCIF carriers cover the mapped families, while
-/// REVDAT, JRNL and most REMARKs have no carrier outside _oeio_pdb_record.
+/// REVDAT, JRNL and most REMARKs have no carrier outside _vallis_pdb_record.
 std::string mapped_text(const std::vector<PdbRecord>& records) {
     std::string text;
     for (const PdbRecord& r : records) {
@@ -1414,10 +1414,10 @@ std::string mapped_text(const std::vector<PdbRecord>& records) {
 
 ::testing::AssertionResult header_matches(const std::string& id) {
     const Structure s =
-        MmcifDocument(read_text_file(oeio::test::fixture_path(id + ".cif.gz")), id).read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(id + ".cif.gz")), id).read_block(0);
     const std::vector<PdbRecord> expected =
-        repair_oechem_compnd(oechem_pairs(oeio::test::fixture_path(id + ".pdb.gz")));
-    return oeio::test::pdb_logically_equal(mapped_text(expected), mapped_text(to_pdb_records(s)));
+        repair_oechem_compnd(oechem_pairs(Vallis::MolIO::test::fixture_path(id + ".pdb.gz")));
+    return Vallis::MolIO::test::pdb_logically_equal(mapped_text(expected), mapped_text(to_pdb_records(s)));
 }
 
 TEST(MmcifMeta, RowsAreKeyedByTheWriterKeyAndDifferingRawKeysFiled) {
@@ -1556,8 +1556,8 @@ TEST(MmcifMeta, NonpolyComponentsFromEitherCategory) {
 
 TEST(MmcifMeta, EntityAtomChainsByEntity) {
     using Map = std::map<std::string, std::vector<std::string>>;
-    const std::string text = "data_t\nloop_\n_oeio_entity_atom_chains.entity_id\n"
-                             "_oeio_entity_atom_chains.auth_asym_ids\n1 A,C\n2 ?\n";
+    const std::string text = "data_t\nloop_\n_vallis_entity_atom_chains.entity_id\n"
+                             "_vallis_entity_atom_chains.auth_asym_ids\n1 A,C\n2 ?\n";
     EXPECT_EQ(ParsedMetadata(text).entity_atom_chains(), (Map{{"1", {"A", "C"}}, {"2", {}}}));
     EXPECT_EQ(ParsedMetadata("data_t\n_entry.id x\n").entity_atom_chains(), Map{});
 }
@@ -1567,7 +1567,7 @@ TEST(MmcifMeta, EntityAtomChainsByEntity) {
 /// rows are kept: they tell a block with the category from one without.
 TEST(MmcifMeta, SeqresNamesByLabelId) {
     const std::string text =
-        "data_t\nloop_\n_oeio_seqres_names.label_comp_id\n_oeio_seqres_names.auth_comp_id\n"
+        "data_t\nloop_\n_vallis_seqres_names.label_comp_id\n_vallis_seqres_names.auth_comp_id\n"
         "ALA1 ALA\nGLY GLY\nSER1 ?\n? CYS\n'' CYS\nTRP ''\nALA1 VAL\nHIS HIE\n";
     EXPECT_EQ(ParsedMetadata(text).seqres_names(),
               (std::map<std::string, std::string>{{"ALA1", "ALA"}, {"GLY", "GLY"}, {"HIS", "HIE"}}));

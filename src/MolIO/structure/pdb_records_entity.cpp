@@ -13,7 +13,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -413,4 +413,4 @@ std::vector<PdbRecord> repair_oechem_compnd(std::vector<PdbRecord> records) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -3,15 +3,15 @@
 
 #include <benchmark/benchmark.h>
 
-#include "oeio/oeio.h"
+#include "vallis/chem/MolIO/MolIO.h"
 
-namespace oeio { void oeio_force_link_oechem_handler(); }
+namespace Vallis::MolIO { void oeio_force_link_oechem_handler(); }
 static struct _BenchForceLink {
-    _BenchForceLink() { oeio::oeio_force_link_oechem_handler(); }
+    _BenchForceLink() { Vallis::MolIO::oeio_force_link_oechem_handler(); }
 } _bench_force_link;
 
 static void BM_LookupSimpleExt(benchmark::State& state) {
-    const auto& registry = oeio::FormatRegistry::instance();
+    const auto& registry = Vallis::MolIO::FormatRegistry::instance();
     for (auto _ : state) {
         auto* handler = registry.lookup("molecules.sdf");
         benchmark::DoNotOptimize(handler);
@@ -20,7 +20,7 @@ static void BM_LookupSimpleExt(benchmark::State& state) {
 BENCHMARK(BM_LookupSimpleExt);
 
 static void BM_LookupCompoundExt(benchmark::State& state) {
-    const auto& registry = oeio::FormatRegistry::instance();
+    const auto& registry = Vallis::MolIO::FormatRegistry::instance();
     for (auto _ : state) {
         auto* handler = registry.lookup("molecules.sdf.gz");
         benchmark::DoNotOptimize(handler);
@@ -29,7 +29,7 @@ static void BM_LookupCompoundExt(benchmark::State& state) {
 BENCHMARK(BM_LookupCompoundExt);
 
 static void BM_LookupMiss(benchmark::State& state) {
-    const auto& registry = oeio::FormatRegistry::instance();
+    const auto& registry = Vallis::MolIO::FormatRegistry::instance();
     for (auto _ : state) {
         auto* handler = registry.lookup("molecules.unknown");
         benchmark::DoNotOptimize(handler);
@@ -38,7 +38,7 @@ static void BM_LookupMiss(benchmark::State& state) {
 BENCHMARK(BM_LookupMiss);
 
 static void BM_LookupExtDirect(benchmark::State& state) {
-    const auto& registry = oeio::FormatRegistry::instance();
+    const auto& registry = Vallis::MolIO::FormatRegistry::instance();
     for (auto _ : state) {
         auto* handler = registry.lookup_ext(".sdf");
         benchmark::DoNotOptimize(handler);

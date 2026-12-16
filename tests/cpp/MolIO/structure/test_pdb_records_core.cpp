@@ -4,14 +4,14 @@
 
 #include <gtest/gtest.h>
 
-#include "oeio/structure/pdb_records.h"
-#include "../../../src/structure/pdb_format.h"
-#include "../../../src/structure/pdb_records_internal.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
+#include "../../../../src/MolIO/structure/pdb_records_internal.h"
 #include "../support/fixtures.h"
 
 namespace {
-using namespace oeio::structure;
-using oeio::test::pdb_logically_equal;
+using namespace Vallis::MolIO::structure;
+using Vallis::MolIO::test::pdb_logically_equal;
 
 TEST(PdbFormat, DateConversionBothCenturies) {
     EXPECT_EQ(pdb_date_to_iso("30-APR-81"), "1981-04-30");

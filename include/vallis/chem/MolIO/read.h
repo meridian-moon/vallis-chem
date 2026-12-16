@@ -9,10 +9,10 @@
 #include <oechem.h>
 #include <oeplatform.h>
 
-#include "oeio/format_registry.h"
-#include "oeio/mol_range.h"
+#include "vallis/chem/MolIO/format_registry.h"
+#include "vallis/chem/MolIO/mol_range.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 // ============================================================================
 // Tier 1: Dynamic dispatch via FormatRegistry
@@ -58,4 +58,4 @@ MolRange read(const std::string& path,
     return MolRange(std::move(source));
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

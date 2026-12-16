@@ -3,15 +3,15 @@
 #include <sstream>
 #include <vector>
 
-#include "oeio/exceptions.h"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "support/fixtures.h"
 
 namespace {
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
-const std::string MINIMAL = std::string("data_min\n") + oeio::test::MINIMAL_ATOMS;
+const std::string MINIMAL = std::string("data_min\n") + Vallis::MolIO::test::MINIMAL_ATOMS;
 
 TEST(MmcifRead, MinimalBlock) {
     MmcifDocument doc(MINIMAL, "mem");
@@ -107,16 +107,16 @@ HETATM 7 O O  HOH E . . 9.000 5.000 9.000 101 B
     // The writer derives the same segments, so it lists none.
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_EQ(out.str().find("_oeio_segment"), std::string::npos) << out.str();
+    EXPECT_EQ(out.str().find("_vallis_segment"), std::string::npos) << out.str();
 }
 
 TEST(MmcifRead, OeioBondFillsModelBondsAndSkipsUnknownAtoms) {
     const std::string text = MINIMAL + R"(loop_
-_oeio_bond.model_num
-_oeio_bond.atom_id_1
-_oeio_bond.atom_id_2
-_oeio_bond.value_order
-_oeio_bond.pdbx_aromatic_flag
+_vallis_bond.model_num
+_vallis_bond.atom_id_1
+_vallis_bond.atom_id_2
+_vallis_bond.value_order
+_vallis_bond.pdbx_aromatic_flag
 1 1 2 sing N
 1 2 99 doub N
 2 1 2 doub N
@@ -137,7 +137,7 @@ _oeio_bond.pdbx_aromatic_flag
     EXPECT_EQ(bonds[2].a.residue, 1u);
     EXPECT_EQ(bonds[2].order, 4);
     EXPECT_FALSE(bonds[2].aromatic);
-    for (const RawCategory& c : s.extra_categories) EXPECT_NE(c.name, "_oeio_bond");
+    for (const RawCategory& c : s.extra_categories) EXPECT_NE(c.name, "_vallis_bond");
 }
 
 TEST(MmcifRead, OeioBondSkipsAnAtomIdRepeatedInTheModel) {
@@ -145,11 +145,11 @@ TEST(MmcifRead, OeioBondSkipsAnAtomIdRepeatedInTheModel) {
     const std::string text = MINIMAL +
                              "HETATM 2 O O . HOH B 2 . ? 6.000 0.000 0.000 0.50 20.00 ? 102 HOH A O 1\n" +
                              R"(loop_
-_oeio_bond.model_num
-_oeio_bond.atom_id_1
-_oeio_bond.atom_id_2
-_oeio_bond.value_order
-_oeio_bond.pdbx_aromatic_flag
+_vallis_bond.model_num
+_vallis_bond.atom_id_1
+_vallis_bond.atom_id_2
+_vallis_bond.value_order
+_vallis_bond.pdbx_aromatic_flag
 1 1 2 sing N
 1 1 3 doub N
 1 2 3 sing N
@@ -191,11 +191,11 @@ _atom_site.pdbx_PDB_model_num
     const std::string m1b = "ATOM 2 C CA GLY A 1 1.458 0.000 0.000 1 A 1\n";
     const std::string m2b = "ATOM 4 C CA GLY A 1 1.558 0.000 0.000 1 A 2\n";
     const std::string bonds = R"(loop_
-_oeio_bond.model_num
-_oeio_bond.atom_id_1
-_oeio_bond.atom_id_2
-_oeio_bond.value_order
-_oeio_bond.pdbx_aromatic_flag
+_vallis_bond.model_num
+_vallis_bond.atom_id_1
+_vallis_bond.atom_id_2
+_vallis_bond.value_order
+_vallis_bond.pdbx_aromatic_flag
 1 1 2 sing N
 2 3 4 sing N
 )";
@@ -229,8 +229,47 @@ TEST(MmcifRead, NoOeioBondLeavesModelBondsEmpty) {
     EXPECT_TRUE(s.models[0].bonds.empty());
 }
 
+TEST(MmcifRead, OldPrefixCategoriesAreIgnored) {
+    // oeio 0.7.x wrote its extra bonds to `_oeio_bond`. The `_oeio_*` to
+    // `_vallis_*` rename has no compatibility read, so such a file still
+    // reads, but its old-prefix bond rows are neither restored nor an error.
+    const std::string text = R"(data_old
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+_atom_site.auth_seq_id
+_atom_site.auth_asym_id
+_atom_site.pdbx_PDB_model_num
+HETATM 1 C C1 LIG A . 0.000 0.000 0.000 1 A 1
+HETATM 2 O O1 LIG A . 1.430 0.000 0.000 1 A 1
+loop_
+_oeio_bond.model_num
+_oeio_bond.atom_id_1
+_oeio_bond.atom_id_2
+_oeio_bond.value_order
+_oeio_bond.pdbx_aromatic_flag
+1 1 2 sing N
+)";
+    Structure s;
+    ASSERT_NO_THROW(s = MmcifDocument(text, "old").read_block(0));
+    ASSERT_EQ(s.models.size(), 1u);
+    std::size_t atoms = 0;
+    for (const Chain& c : s.models[0].chains)
+        for (const Residue& r : c.residues) atoms += r.atoms.size();
+    EXPECT_EQ(atoms, 2u);
+    EXPECT_TRUE(s.models[0].bonds.empty());
+}
+
 TEST(MmcifRead, SchrodingerStyleDefaultsAndAuthNames) {
-    MmcifDocument doc(oeio::structure::read_text_file(oeio::test::fixture_path("schrodinger_style.cif")), "s");
+    MmcifDocument doc(Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s");
     Structure s = doc.read_block(0);
     ASSERT_EQ(s.models.size(), 1u);
     EXPECT_EQ(s.models[0].number, 1);
@@ -300,7 +339,7 @@ TEST(MmcifRead, SyntaxErrorIsFormatErrorWithLine) {
     try {
         MmcifDocument doc("data_x\n_x.a 1\n_x.b 2\nloop_\n_a.b\n_a.c\n1\n", "bad.cif");
         FAIL() << "expected FormatError";
-    } catch (const oeio::FormatError& e) {
+    } catch (const Vallis::MolIO::FormatError& e) {
         // gemmi reports a short loop at the line of its loop_.
         EXPECT_NE(std::string(e.what()).find("bad.cif:4:"), std::string::npos) << e.what();
     }
@@ -406,7 +445,7 @@ TEST(MmcifRead, SmallMoleculeCifClassified) {
 }
 
 TEST(MmcifRead, MultiModelFixture) {
-    MmcifDocument doc(oeio::structure::read_text_file(oeio::test::fixture_path("1l2y.cif.gz")), "1l2y");
+    MmcifDocument doc(Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("1l2y.cif.gz")), "1l2y");
     Structure s = doc.read_block(0);
     EXPECT_EQ(s.models.size(), 38u);
     EXPECT_EQ(s.models[37].number, 38);

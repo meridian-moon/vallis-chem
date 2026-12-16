@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace test {
 
 /// \brief The `loop_ _atom_site` table of a minimal three-atom block (two GLY
@@ -49,7 +49,7 @@ private:
 };
 
 /// \brief Normalized records of PDB text for logical comparison: the text
-/// split into records, then oeio::structure::logical_pdb_records.
+/// split into records, then Vallis::MolIO::structure::logical_pdb_records.
 std::vector<std::string> logical_records(const std::string& pdb_text);
 
 /// \brief Compare two PDB texts record by record under logical_records.
@@ -77,4 +77,4 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol);
                                        const std::vector<const OEChem::OEAtomBase*>& theirs);
 
 }  // namespace test
-}  // namespace oeio
+}  // namespace Vallis::MolIO

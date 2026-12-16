@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
-#include "oeio/structure/pdb_records.h"
-#include "../../../src/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
 
 namespace {
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
 std::vector<PdbRecord> roundtrip(const std::vector<PdbRecord>& in) {
     Structure s; from_pdb_records(in, s); return to_pdb_records(s);

@@ -1,15 +1,15 @@
 /// \file mmcif_handler.cpp
-/// \brief MmcifHandler: oeio's native mmCIF reader and writer, registered for
+/// \brief MmcifHandler: MolIO's native mmCIF reader and writer, registered for
 /// ".cif" and ".mmcif".
 
-#include "oeio/mmcif_handler.h"
+#include "vallis/chem/MolIO/mmcif_handler.h"
 
-#include "oeio/exceptions.h"
-#include "oeio/format_registry.h"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/mmcif_write.h"
-#include "oeio/structure/oemol_bridge.h"
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/format_registry.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/mmcif_write.h"
+#include "vallis/chem/MolIO/structure/oemol_bridge.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 #include "gz_suffix.h"
 #include "oechem_internal.h"
 
@@ -18,7 +18,7 @@
 #include <sstream>
 #include <utility>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 // ============================================================================
@@ -54,7 +54,7 @@ MmcifMolSource::MmcifMolSource(const std::string& path, const oechem::ReaderConf
 
     if (cfg.conf_test != oechem::CONF_TEST_DEFAULT) {
         OESystem::OEThrow.Warning(
-            "oeio: conf_test is ignored when reading mmCIF '%s'; each model is its own record",
+            "MolIO: conf_test is ignored when reading mmCIF '%s'; each model is its own record",
             path.c_str());
     }
     if (cfg.iflavor_format == 0 || cfg.iflavor_format == OEChem::OEFormat::MMCIF) {
@@ -63,7 +63,7 @@ MmcifMolSource::MmcifMolSource(const std::string& path, const oechem::ReaderConf
         // Flavor bits are per format; another format's bits would mean
         // something else to the mmCIF conversion.
         OESystem::OEThrow.Warning(
-            "oeio: iflavor_format %u is not mmCIF; its iflavor is ignored when reading '%s'",
+            "MolIO: iflavor_format %u is not mmCIF; its iflavor is ignored when reading '%s'",
             cfg.iflavor_format, path.c_str());
     }
 }
@@ -77,7 +77,7 @@ bool MmcifMolSource::next(OEChem::OEGraphMol& mol) {
 
 bool MmcifMolSource::next(OEChem::OEMolBase& mol) {
     if (delegate_) return delegate_->next(mol);
-    // Spec 5.6: the boolean API ends at a bad block, as other oeio readers
+    // Spec 5.6: the boolean API ends at a bad block, as other MolIO readers
     // do; try_next() is the way to read past it. The warning is the only
     // sign that false here is not the end of the file. Staying at the end
     // keeps the Python iterator protocol: no record after StopIteration.
@@ -148,7 +148,7 @@ void MmcifMolSource::warn_skipped() {
     std::string names;
     for (const std::string& name : blocks) names += (names.empty() ? "" : ", ") + name;
     std::ostringstream msg;
-    msg << "oeio: skipped in mmCIF '" << path_ << "': ";
+    msg << "MolIO: skipped in mmCIF '" << path_ << "': ";
     if (!blocks.empty()) {
         msg << blocks.size() << " data block(s) without _atom_site (" << names << ")";
         if (empty_models_ != 0) msg << "; ";
@@ -170,7 +170,7 @@ MmcifMolSink::MmcifMolSink(const std::string& path, const oechem::WriterConfig& 
     }
     file_ = std::make_unique<OEPlatform::oeofstream>();
     if (!file_->open(path)) {
-        throw FileError("oeio: unable to open '" + path + "' for writing");
+        throw FileError("MolIO: unable to open '" + path + "' for writing");
     }
     out_ = file_.get();
     if (detail::has_gz_suffix(path)) {
@@ -179,7 +179,7 @@ MmcifMolSink::MmcifMolSink(const std::string& path, const oechem::WriterConfig& 
     }
     if (cfg.oflavor != 0 || cfg.oflavor_format != 0) {
         OESystem::OEThrow.Warning(
-            "oeio: oflavor and oflavor_format are ignored when writing mmCIF '%s'",
+            "MolIO: oflavor and oflavor_format are ignored when writing mmCIF '%s'",
             path.c_str());
     }
 }
@@ -196,10 +196,10 @@ bool MmcifMolSink::write(const OEChem::OEMolBase& mol) {
         name = structure::make_block_name(mol.GetTitle(), used_names_);
         s.block_name = name;
         structure::write_mmcif_block(s, block);
-    } catch (const oeio::Error& e) {
+    } catch (const Vallis::MolIO::Error& e) {
         // A record that writes nothing must not reserve its block name.
         if (!name.empty()) used_names_.release(name);
-        OESystem::OEThrow.Warning("oeio: '%s' not written as mmCIF: %s", mol.GetTitle(),
+        OESystem::OEThrow.Warning("MolIO: '%s' not written as mmCIF: %s", mol.GetTitle(),
                                   e.what());
         return false;
     }
@@ -218,7 +218,7 @@ void MmcifMolSink::fail_output() {
     if (output_failed_) return;
     output_failed_ = true;
     OESystem::OEThrow.Warning(
-        "oeio: unable to write to mmCIF '%s'; it is incomplete, and no further block is written",
+        "MolIO: unable to write to mmCIF '%s'; it is incomplete, and no further block is written",
         path_.c_str());
 }
 
@@ -237,7 +237,7 @@ void MmcifMolSink::close() {
     const bool ok = file_->flush();
     file_->close();
     if (!ok && !output_failed_) {
-        OESystem::OEThrow.Warning("oeio: unable to finish writing mmCIF '%s'; it is incomplete",
+        OESystem::OEThrow.Warning("MolIO: unable to finish writing mmCIF '%s'; it is incomplete",
                                   path_.c_str());
     }
 }
@@ -250,7 +250,7 @@ FormatInfo MmcifHandler::info() const {
     return {
         "mmCIF",
         {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"},
-        "Macromolecular CIF (oeio native)",
+        "Macromolecular CIF (MolIO native)",
         true,   // supports_read
         true,   // supports_write
         false,  // supports_threaded_read
@@ -266,7 +266,7 @@ std::unique_ptr<MolSource> MmcifHandler::make_reader(const std::string& path,
             cfg = std::any_cast<oechem::ReaderConfig>(config);
         } catch (const std::bad_any_cast&) {
             OESystem::OEThrow.Warning(
-                "oeio: mmCIF reader received unexpected config type; using defaults");
+                "MolIO: mmCIF reader received unexpected config type; using defaults");
         }
     }
     return std::make_unique<MmcifMolSource>(path, cfg);
@@ -280,7 +280,7 @@ std::unique_ptr<MolSink> MmcifHandler::make_writer(const std::string& path,
             cfg = std::any_cast<oechem::WriterConfig>(config);
         } catch (const std::bad_any_cast&) {
             OESystem::OEThrow.Warning(
-                "oeio: mmCIF writer received unexpected config type; using defaults");
+                "MolIO: mmCIF writer received unexpected config type; using defaults");
         }
     }
     return std::make_unique<MmcifMolSink>(path, cfg);
@@ -292,10 +292,10 @@ std::unique_ptr<MolSink> MmcifHandler::make_writer(const std::string& path,
 /// static linking (mirrors oeio_force_link_fchk_handler).
 void oeio_force_link_mmcif_handler() {
     // Exists solely to be referenced from the SWIG module and tests so the
-    // linker does not drop mmcif_handler.o (and its OEIO_REGISTER_FORMAT
+    // linker does not drop mmcif_handler.o (and its VALLIS_MOLIO_REGISTER_FORMAT
     // static initializer) from the static library.
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
-OEIO_REGISTER_FORMAT(oeio::builtin::MmcifHandler)
+VALLIS_MOLIO_REGISTER_FORMAT(Vallis::MolIO::builtin::MmcifHandler)

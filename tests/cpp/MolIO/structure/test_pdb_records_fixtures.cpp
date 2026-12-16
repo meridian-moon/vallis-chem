@@ -13,17 +13,17 @@
 #include <string>
 #include <vector>
 
-#include "../../../src/structure/pdb_format.h"
-#include "oeio/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "support/fixtures.h"
 
 namespace {
 
-using oeio::structure::PdbRecord;
-using oeio::structure::Structure;
-using oeio::structure::trim_tag;
-using oeio::test::fixture_path;
-using oeio::test::pdb_logically_equal;
+using Vallis::MolIO::structure::PdbRecord;
+using Vallis::MolIO::structure::Structure;
+using Vallis::MolIO::structure::trim_tag;
+using Vallis::MolIO::test::fixture_path;
+using Vallis::MolIO::test::pdb_logically_equal;
 
 std::vector<PdbRecord> oechem_pairs(const std::string& path) {
     OEChem::oemolistream ifs(path);
@@ -33,7 +33,7 @@ std::vector<PdbRecord> oechem_pairs(const std::string& path) {
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p)
         out.push_back({p->GetTag(), p->GetValue()});
     // from_oemol undoes OEChem's rewrite of the first MOLECULE line the same way.
-    return oeio::structure::repair_oechem_compnd(std::move(out));
+    return Vallis::MolIO::structure::repair_oechem_compnd(std::move(out));
 }
 
 /// Stage 1 writes HET/HETNAM/HETSYN/FORMUL only for components with HETATM
@@ -58,8 +58,8 @@ std::string joined(const std::vector<PdbRecord>& records) {
 std::string passthrough_summary(const std::vector<PdbRecord>& extra) {
     std::map<std::string, int> counts;
     for (const PdbRecord& r : extra) {
-        if (!oeio::structure::is_mapped_record(r)) continue;
-        const int remark = oeio::structure::remark_number(r);
+        if (!Vallis::MolIO::structure::is_mapped_record(r)) continue;
+        const int remark = Vallis::MolIO::structure::remark_number(r);
         ++counts[remark < 0 ? trim_tag(r.first) : "REMARK " + std::to_string(remark)];
     }
     std::string out;
@@ -72,8 +72,8 @@ void expect_round_trip(const std::string& name) {
     const std::vector<PdbRecord> in = oechem_pairs(fixture_path(name));
     ASSERT_FALSE(in.empty()) << name;
     Structure s;
-    oeio::structure::from_pdb_records(in, s);
-    const std::vector<PdbRecord> out = oeio::structure::to_pdb_records(s);
+    Vallis::MolIO::structure::from_pdb_records(in, s);
+    const std::vector<PdbRecord> out = Vallis::MolIO::structure::to_pdb_records(s);
     EXPECT_TRUE(pdb_logically_equal(joined(without_het(in)), joined(without_het(out))))
         << name << "; mapped records passed through: " << passthrough_summary(s.extra_pdb_records);
     // A family that declines its group still round trips through passthrough,
@@ -94,14 +94,14 @@ TEST(PdbRecordsFixtures, InterleavedOrderCanonicalizes) {
     const auto user =
         std::find_if(in.begin(), in.end(), [](const PdbRecord& r) { return trim_tag(r.first) == "USER"; });
     const auto remark = std::find_if(in.begin(), in.end(), [](const PdbRecord& r) {
-        return oeio::structure::remark_number(r) == 2;
+        return Vallis::MolIO::structure::remark_number(r) == 2;
     });
     ASSERT_NE(user, in.end());
     ASSERT_NE(remark, in.end());
     EXPECT_LT(user - in.begin(), remark - in.begin());
     Structure s;
-    oeio::structure::from_pdb_records(in, s);
-    const std::vector<PdbRecord> out = oeio::structure::to_pdb_records(s);
+    Vallis::MolIO::structure::from_pdb_records(in, s);
+    const std::vector<PdbRecord> out = Vallis::MolIO::structure::to_pdb_records(s);
     ASSERT_FALSE(out.empty());
     EXPECT_EQ(trim_tag(out.back().first), "USER");
     EXPECT_TRUE(pdb_logically_equal(joined(in), joined(out)));

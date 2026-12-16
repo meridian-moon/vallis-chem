@@ -14,9 +14,9 @@
 #include <utility>
 #include <vector>
 
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief True when \p rendered equals \p source line for line: same tags and
@@ -119,4 +119,4 @@ void write_remarks(const Structure& s, std::vector<PdbRecord>& out);
 void read_remarks(const std::vector<PdbRecord>& records, Structure& s);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

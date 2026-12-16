@@ -1,5 +1,5 @@
 /// \file test_reader_parity.cpp
-/// \brief Reader parity (spec 9.4.1): oeio reading a wwPDB `.cif` must give
+/// \brief Reader parity (spec 9.4.1): MolIO reading a wwPDB `.cif` must give
 /// the molecules OEChem's PDB reader gives for the matching `.pdb`.
 
 #include <gtest/gtest.h>
@@ -16,20 +16,20 @@
 #include <tuple>
 #include <vector>
 
-#include "../../../src/structure/pdb_format.h"
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/oemol_bridge.h"
-#include "oeio/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/oemol_bridge.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "support/fixtures.h"
 
 namespace {
 
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
-using oeio::test::atoms_match;
-using oeio::test::atoms_of;
-using oeio::test::bonds_match;
-using oeio::test::charges_match;
+using Vallis::MolIO::test::atoms_match;
+using Vallis::MolIO::test::atoms_of;
+using Vallis::MolIO::test::bonds_match;
+using Vallis::MolIO::test::charges_match;
 
 /// Mapped records only: wwPDB mmCIF has no carrier for REVDAT, JRNL or most
 /// REMARKs, so spec 9.4.1 compares the mapped families.
@@ -59,13 +59,13 @@ void expect_same_molecule_atoms(const OEChem::OEMolBase& ours, const OEChem::OEM
 void expect_same_molecule(const OEChem::OEMolBase& ours, const OEChem::OEMolBase& theirs) {
     expect_same_molecule_atoms(ours, theirs);
     EXPECT_EQ(std::string(ours.GetTitle()), std::string(theirs.GetTitle()));
-    EXPECT_TRUE(oeio::test::pdb_logically_equal(mapped_pairs(theirs, true), mapped_pairs(ours, false)));
+    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(mapped_pairs(theirs, true), mapped_pairs(ours, false)));
 }
 
 void expect_parity(const std::string& id) {
-    const MmcifDocument doc(read_text_file(oeio::test::fixture_path(id + ".cif.gz")), id);
+    const MmcifDocument doc(read_text_file(Vallis::MolIO::test::fixture_path(id + ".cif.gz")), id);
     const Structure s = doc.read_block(0);
-    OEChem::oemolistream ifs(oeio::test::fixture_path(id + ".pdb.gz"));
+    OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path(id + ".pdb.gz"));
     ASSERT_FALSE(s.models.empty());
     for (std::size_t m = 0; m < s.models.size(); ++m) {
         SCOPED_TRACE(id + " model index " + std::to_string(m));
@@ -170,7 +170,7 @@ void expect_alt_loc_parity(unsigned int pdb_flavor, unsigned int mmcif_flavor,
     for (const OEChem::OEAtomBase* a : atoms_of(theirs))
         their_alt_locs += OEChem::OEAtomGetResidue(a).GetAlternateLocation();
     // Pins the observed OEChem rule itself, so a toolkit change shows up here
-    // rather than only as an oeio parity failure.
+    // rather than only as an MolIO parity failure.
     EXPECT_EQ(their_alt_locs, expected_alt_locs);
     expect_same_molecule_atoms(ours, theirs);
 }

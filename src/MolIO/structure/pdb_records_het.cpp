@@ -22,7 +22,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -517,4 +517,4 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

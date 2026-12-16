@@ -1,14 +1,14 @@
 #pragma once
 
 /// \file exceptions.h
-/// \brief Exception hierarchy for oeio.
+/// \brief Exception hierarchy for MolIO.
 
 #include <stdexcept>
 #include <string>
 
-namespace oeio {
+namespace Vallis::MolIO {
 
-/// \brief Base class for all oeio exceptions.
+/// \brief Base class for all MolIO exceptions.
 class Error : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
@@ -26,4 +26,4 @@ public:
     using Error::Error;
 };
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

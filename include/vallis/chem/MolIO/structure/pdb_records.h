@@ -10,9 +10,9 @@
 #include <utility>
 #include <vector>
 
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief One PDB record: (tag padded to 6, columns 7-80 right-trimmed).
@@ -75,4 +75,4 @@ bool is_free_text_tag(const std::string& tag);
 std::vector<std::string> logical_pdb_records(const std::vector<PdbRecord>& records);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

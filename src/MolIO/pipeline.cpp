@@ -1,14 +1,14 @@
 /// \file pipeline.cpp
 /// \brief Implementation of pipeline operators and functional combinators.
 
-#include "oeio/pipeline.h"
+#include "vallis/chem/MolIO/pipeline.h"
 
 #include <oesystem.h>
 
 #include <cstddef>
 #include <string>
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace detail {
 
 // ============================================================================
@@ -26,7 +26,7 @@ public:
                       std::function<bool(const OEChem::OEMolBase&)> pred)
         : upstream_(std::move(upstream)), pred_(std::move(pred)) {}
 
-    OEIO_HOT bool next(OEChem::OEGraphMol& mol) override {
+    VALLIS_MOLIO_HOT bool next(OEChem::OEGraphMol& mol) override {
         while (upstream_->next(mol)) {
             if (pred_(mol))
                 return true;
@@ -34,7 +34,7 @@ public:
         return false;
     }
 
-    OEIO_HOT bool next(OEChem::OEMolBase& mol) override {
+    VALLIS_MOLIO_HOT bool next(OEChem::OEMolBase& mol) override {
         while (upstream_->next(mol)) {
             if (pred_(mol))
                 return true;
@@ -100,14 +100,14 @@ public:
                          std::function<void(OEChem::OEMolBase&)> fn)
         : upstream_(std::move(upstream)), fn_(std::move(fn)) {}
 
-    OEIO_HOT bool next(OEChem::OEGraphMol& mol) override {
+    VALLIS_MOLIO_HOT bool next(OEChem::OEGraphMol& mol) override {
         if (!upstream_->next(mol))
             return false;
         fn_(mol);
         return true;
     }
 
-    OEIO_HOT bool next(OEChem::OEMolBase& mol) override {
+    VALLIS_MOLIO_HOT bool next(OEChem::OEMolBase& mol) override {
         // Forward the caller's OEMolBase& unchanged so the dynamic type reaches
         // the upstream source and multi-conformer records are preserved.
         if (!upstream_->next(mol))
@@ -166,13 +166,13 @@ PipeCounts pipe_into(MolRange& range, Writer& writer) {
 /// One summary, rather than a throw, keeps the records that were written.
 void warn_rejected(const PipeCounts& counts, const std::string& path) {
     if (counts.rejected == 0) return;
-    OESystem::OEThrow.Warning("oeio: %zu of %zu records were not written to %s",
+    OESystem::OEThrow.Warning("MolIO: %zu of %zu records were not written to %s",
                               counts.rejected, counts.total, path.c_str());
 }
 
 }  // namespace
 
-OEIO_FLATTEN void operator|(MolRange&& range, Writer&& writer) {
+VALLIS_MOLIO_FLATTEN void operator|(MolRange&& range, Writer&& writer) {
     const PipeCounts counts = pipe_into(range, writer);
     // Copied first: close() is where a sink reports a late failure, and the
     // summary should follow those messages.
@@ -181,7 +181,7 @@ OEIO_FLATTEN void operator|(MolRange&& range, Writer&& writer) {
     warn_rejected(counts, path);
 }
 
-OEIO_FLATTEN void operator|(MolRange&& range, Writer& writer) {
+VALLIS_MOLIO_FLATTEN void operator|(MolRange&& range, Writer& writer) {
     // Do not close — caller owns the writer.
     warn_rejected(pipe_into(range, writer), writer.path());
 }
@@ -213,4 +213,4 @@ MolRange transform(MolRange&& range, std::function<void(OEChem::OEMolBase&)> fn)
         std::move(source), std::move(fn)));
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -1,12 +1,12 @@
 /// \file fchk_handler.cpp
 /// \brief FchkHandler: registration and factory for the FCHK format (read-only).
 
-#include "oeio/fchk_handler.h"
+#include "vallis/chem/MolIO/fchk_handler.h"
 
-#include "oeio/exceptions.h"
-#include "oeio/format_registry.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/format_registry.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 FormatInfo FchkHandler::info() const {
@@ -28,7 +28,7 @@ std::unique_ptr<MolSource> FchkHandler::make_reader(
 
 std::unique_ptr<MolSink> FchkHandler::make_writer(
     const std::string&, const std::any&) const {
-    throw FormatError("oeio: FCHK is read-only; writing is not supported");
+    throw FormatError("MolIO: FCHK is read-only; writing is not supported");
 }
 
 }  // namespace builtin
@@ -37,10 +37,10 @@ std::unique_ptr<MolSink> FchkHandler::make_writer(
 /// linking (mirrors oeio_force_link_cube_handler).
 void oeio_force_link_fchk_handler() {
     // Exists solely to be referenced from the SWIG module and tests so the
-    // linker does not drop fchk_handler.o (and its OEIO_REGISTER_FORMAT static
+    // linker does not drop fchk_handler.o (and its VALLIS_MOLIO_REGISTER_FORMAT static
     // initializer) from the static library.
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
 
-OEIO_REGISTER_FORMAT(oeio::builtin::FchkHandler)
+VALLIS_MOLIO_REGISTER_FORMAT(Vallis::MolIO::builtin::FchkHandler)

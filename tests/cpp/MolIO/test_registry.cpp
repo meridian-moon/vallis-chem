@@ -1,19 +1,19 @@
 #include <gtest/gtest.h>
 
-#include "oeio/oeio.h"
+#include "vallis/chem/MolIO/MolIO.h"
 
 // Force-link the OEChem handler when using static libraries
-namespace oeio {
+namespace Vallis::MolIO {
 extern void oeio_force_link_oechem_handler();
 }
 
 namespace {
 struct ForceLink {
-    ForceLink() { oeio::oeio_force_link_oechem_handler(); }
+    ForceLink() { Vallis::MolIO::oeio_force_link_oechem_handler(); }
 } force_link_instance;
 }
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace test {
 
 TEST(FormatRegistryTest, SingletonReturnsConsistentInstance) {
@@ -54,4 +54,4 @@ TEST(FormatRegistryTest, FormatsContainsOEChem) {
 }
 
 }  // namespace test
-}  // namespace oeio
+}  // namespace Vallis::MolIO

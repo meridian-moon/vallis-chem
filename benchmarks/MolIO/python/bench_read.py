@@ -1,4 +1,4 @@
-"""Benchmark oeio.read() vs raw oechem.oemolistream.
+"""Benchmark MolIO.read() vs raw oechem.oemolistream.
 
 Usage:
     python bench_read.py <molecule_file> [--iterations N]
@@ -27,14 +27,14 @@ def bench_raw_oechem(path, iterations=5):
 
 
 def bench_oeio_read(path, iterations=5):
-    """Benchmark oeio.read() molecule reading."""
-    import oeio
+    """Benchmark MolIO.read() molecule reading."""
+    from vallis.chem import MolIO
 
     times = []
     for _ in range(iterations):
         start = time.perf_counter()
         count = 0
-        for mol in oeio.read(path):
+        for mol in MolIO.read(path):
             count += 1
         elapsed = time.perf_counter() - start
         times.append(elapsed)
@@ -42,7 +42,7 @@ def bench_oeio_read(path, iterations=5):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Benchmark oeio.read() vs raw OEChem")
+    parser = argparse.ArgumentParser(description="Benchmark MolIO.read() vs raw OEChem")
     parser.add_argument("path", help="Path to molecule file")
     parser.add_argument("--iterations", type=int, default=5, help="Number of iterations")
     args = parser.parse_args()
@@ -58,13 +58,13 @@ def main():
     print()
 
     oeio_times, count = bench_oeio_read(args.path, args.iterations)
-    print(f"oeio.read(): {count} molecules")
+    print(f"MolIO.read(): {count} molecules")
     print(f"  mean: {sum(oeio_times)/len(oeio_times)*1000:.1f} ms")
     print(f"  min:  {min(oeio_times)*1000:.1f} ms")
     print()
 
     ratio = min(oeio_times) / min(raw_times) if min(raw_times) > 0 else float('inf')
-    print(f"Ratio (oeio / raw): {ratio:.2f}x")
+    print(f"Ratio (MolIO / raw): {ratio:.2f}x")
 
 
 if __name__ == "__main__":

@@ -7,10 +7,10 @@
 #include <memory>
 #include <string>
 
-#include "oeio/format_handler.h"
-#include "oeio/oechem_config.h"
+#include "vallis/chem/MolIO/format_handler.h"
+#include "vallis/chem/MolIO/oechem_config.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace builtin {
 
 /// \brief An OEChem-backed source for a handler that delegates a path whose
@@ -32,4 +32,4 @@ std::unique_ptr<MolSink> make_oechem_sink(const std::string& path,
                                           const oechem::WriterConfig& cfg);
 
 }  // namespace builtin
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -14,9 +14,9 @@
 #include <vector>
 
 #include "gemmi/cif.hpp"
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief One carrier category.
@@ -156,7 +156,7 @@ std::string oper_expression(const std::vector<int>& ids);
 /// A chain with no atoms is left out: the list may name label subchains of
 /// the block only, and an author id written in their place can be another
 /// chain's subchain (1AON: absent chains H-U, ligand subchains H-U). The
-/// writer carries such chains in `_oeio_assembly_chains` instead.
+/// writer carries such chains in `_vallis_assembly_chains` instead.
 std::string assembly_asym_ids(const Structure& s, const std::vector<std::string>& chains);
 
 /// \brief label_asym_id -> author chain of the first residue of models[0]
@@ -167,7 +167,7 @@ std::map<std::string, std::string> label_asym_chains(const Structure& s);
 /// \brief Author chains the reader derives from an `asym_id_list`: each
 /// comma-separated id (blanks trimmed) maps through \p label_asym_chain, an
 /// id it lacks stands for itself, and repeats are dropped. The writer lists a
-/// generator whose chains differ (`_oeio_assembly_chains`).
+/// generator whose chains differ (`_vallis_assembly_chains`).
 std::vector<std::string> derived_assembly_chains(const std::map<std::string, std::string>& label_asym_chain,
                                                  const std::string& asym_id_list);
 
@@ -284,7 +284,7 @@ std::string pdb_formula(const std::string& formula);
 std::string mmcif_formula(const std::string& pdb);
 
 /// \brief `value_order` spelling of a bond order (`_chem_comp_bond`,
-/// `_oeio_bond`): `sing`, `doub`, `trip` or `quad`; any other order is `sing`.
+/// `_vallis_bond`): `sing`, `doub`, `trip` or `quad`; any other order is `sing`.
 const char* value_order_text(int order);
 
 /// \brief Inverse of value_order_text, case-insensitive. `arom` and the other
@@ -294,7 +294,7 @@ int value_order_number(const std::string& value_order);
 /// \brief REMARK 2 "NOT APPLICABLE" as the reader derives it for a wwPDB
 /// block, which has no carrier for it: no resolution, and methods none of
 /// which is a diffraction or microscopy method. The writer flags a model
-/// that disagrees (`_oeio_structure.resolution_not_applicable`).
+/// that disagrees (`_vallis_structure.resolution_not_applicable`).
 bool resolution_not_applicable_by_method(const Metadata& meta);
 
 /// \brief FORMUL component numbers as the reader derives them for a wwPDB
@@ -302,7 +302,7 @@ bool resolution_not_applicable_by_method(const Metadata& meta);
 /// is one component, then every HETATM residue of models[0] takes a number in
 /// first-appearance order (a group is listed under its first), and water
 /// comes last with one number. The writer lists components whose number
-/// differs (`_oeio_formul`).
+/// differs (`_vallis_formul`).
 std::map<std::string, int> derived_formul_numbers(const Structure& s);
 
 /// \brief `_entity.type` as the writer writes it: the entity's type, or
@@ -322,7 +322,7 @@ std::string written_entity_type(const Entity& e);
 /// (no `_entity`, the user's rule F1) a subchain is polymer when any of its
 /// residues is ATOM. Residues without atoms are never written, so they keep
 /// the current segment and break none. The writer lists a model whose
-/// segments differ (`_oeio_segment`).
+/// segments differ (`_vallis_segment`).
 std::vector<int> derived_segments(const Structure& s, const Model& m);
 
 /// \brief Fingerprint of the residues of \p m and their label ids, for
@@ -342,7 +342,7 @@ std::string label_fingerprint(const Model& m);
 /// those, a record with PDB pairs (\p has_pairs) gets no title, as OEChem's
 /// PDB reader titles such a record from COMPND alone; any other record gets
 /// the block name. The writer stores a molecule title this does not give
-/// (`_oeio_structure.molecule_title`).
+/// (`_vallis_structure.molecule_title`).
 std::string derived_title(const Structure& s, bool has_pairs);
 
 /// \brief derived_title with the title, entry id and block name a reader
@@ -357,7 +357,7 @@ std::string derived_title(const Structure& s, bool has_pairs, const std::string&
 /// `_struct_conn` has no element item, so the reader takes the partner
 /// atom's element, else the element a monatomic ion's names give (MG, ZN),
 /// else the PDB name rule of a column-2 atom name (" FE " -> "F"). The writer
-/// lists a partner whose element differs (`_oeio_conn_element`).
+/// lists a partner whose element differs (`_vallis_conn_element`).
 /// \param atom_element the partner atom's element when the atom is present, else nullptr.
 std::string derived_conn_element(const ConnPartner& p, const std::string* atom_element);
 
@@ -366,7 +366,7 @@ std::string derived_conn_element(const ConnPartner& p, const std::string* atom_e
 /// later model has comes from the first model that has it.
 ///
 /// The reader resolves partners through it and the writer checks
-/// `_oeio_conn_element` against it, so both sides agree on which atom a
+/// `_vallis_conn_element` against it, so both sides agree on which atom a
 /// partner names; every atom of every model costs two keys.
 struct PartnerAtoms {
     /// residue key + Atom::name -> element
@@ -422,14 +422,14 @@ public:
     /// components, is left out.
     std::map<std::string, std::string> nonpoly_components() const;
 
-    /// \brief Entity id -> the author chains `_oeio_entity_atom_chains`
+    /// \brief Entity id -> the author chains `_vallis_entity_atom_chains`
     /// recorded as holding the entity's atoms when the OEChem block was
     /// written (spec 10.3); an empty list for a null value. Empty for a block
     /// without the category, which 0.7.2 and older wrote.
     std::map<std::string, std::vector<std::string>> entity_atom_chains() const;
 
     /// \brief Label component id -> the name the OEChem block's SEQRES pairs
-    /// used for it, from `_oeio_seqres_names` (spec 10.5). Rows with an empty
+    /// used for it, from `_vallis_seqres_names` (spec 10.5). Rows with an empty
     /// or null item, or a label_comp_id already seen, are left out (the first
     /// wins). Empty for a block without the category, which 0.7.3 and older
     /// wrote.
@@ -445,4 +445,4 @@ private:
 std::vector<RawCategory> raw_categories(const gemmi::cif::Block& block);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 namespace {
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
 Residue het_residue(const std::string& name, int seq, int atoms) {
     Residue r; r.name = name; r.seq_num = seq; r.het = true;

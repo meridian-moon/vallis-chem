@@ -14,7 +14,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -271,7 +271,7 @@ std::vector<ChainSequence> seqres_chain_order(const std::vector<Entity>& entitie
 /// carry; any other id is written as is. from_oemol renders the block's
 /// records to decide whether pass 2 runs before residues carry
 /// label_comp_id. The names \p recorded (the OEChem block's
-/// `_oeio_seqres_names`) are those the molecule's SEQRES pairs were rendered
+/// `_vallis_seqres_names`) are those the molecule's SEQRES pairs were rendered
 /// with, so when there are any, residues without label_comp_id take exactly
 /// those and nothing is inferred from them: a residue renamed in the OEMol
 /// then changes nothing, and an edited pair still differs (spec 10.5).
@@ -599,4 +599,4 @@ void read_seq(const std::vector<PdbRecord>& records, Structure& s, const Sequenc
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

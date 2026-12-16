@@ -8,9 +8,9 @@
 #include <string>
 #include <vector>
 
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief ASCII lower case of \p s; CIF names and enumerated values compare
@@ -89,4 +89,4 @@ std::string pdb_atom_name(const std::string& name, const std::string& element);
 std::string element_from_pdb_field(const std::string& field4);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

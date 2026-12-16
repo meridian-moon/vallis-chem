@@ -6,13 +6,13 @@
 #include <oeplatform.h>
 #include <oesystem.h>
 
-#include "oeio/structure/mmcif.h"
-#include "oeio/structure/pdb_records.h"
-#include "../../../src/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
+#include "../../../../src/MolIO/structure/pdb_format.h"
 #include "../support/fixtures.h"
 
 namespace {
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
 std::vector<PdbRecord> R(const std::vector<std::string>& values) {
     std::vector<PdbRecord> out;
@@ -198,7 +198,7 @@ TEST(PdbRemark, Remark350SkipsAssemblyWithUnresolvedOperator) {
     s.operators.push_back(Operator{1, Transform(), "identity operation"});
     s.assemblies.push_back(Assembly{"1", "", "", "", {}, {AssemblyGen{{"A"}, {1}}}});
     s.assemblies.push_back(Assembly{"2", "", "", "", {}, {AssemblyGen{{"A"}, {1, 7}}}});
-    oeio::test::CapturedWarnings warnings;
+    Vallis::MolIO::test::CapturedWarnings warnings;
     const auto out = to_pdb_records(s);
     EXPECT_NE(warnings.str().find("assembly '2': unresolved operator id(s) 7"), std::string::npos)
         << warnings.str();
@@ -215,7 +215,7 @@ TEST(PdbRemark, Remark350SkipsAssemblyWithUnresolvedOperator) {
 TEST(PdbRemark, Remark350OnlyUnresolvedAssemblyWritesNothing) {
     Structure s;
     s.assemblies.push_back(Assembly{"1", "", "", "", {}, {AssemblyGen{{"A"}, {3}}}});
-    oeio::test::CapturedWarnings warnings;
+    Vallis::MolIO::test::CapturedWarnings warnings;
     for (const PdbRecord& r : to_pdb_records(s)) {
         EXPECT_NE(r.second.substr(0, 4), " 350") << r.second;
     }
@@ -414,7 +414,7 @@ TEST(PdbRemark, Remark350WwpdbChainWrapping) {
 /// file, is decoded and written back unchanged.
 TEST(PdbRemark, Remark350FixtureAon) {
     std::vector<PdbRecord> records, source_350;
-    std::istringstream in(read_text_file(oeio::test::fixture_path("1aon_trim.pdb.gz")));
+    std::istringstream in(read_text_file(Vallis::MolIO::test::fixture_path("1aon_trim.pdb.gz")));
     for (std::string line; std::getline(in, line);) {
         records.push_back(split_line(line));
         if (remark_number(records.back()) == 350) source_350.push_back(records.back());

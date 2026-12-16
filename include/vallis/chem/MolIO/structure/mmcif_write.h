@@ -12,10 +12,10 @@
 #include <set>
 #include <string>
 
-#include "oeio/exceptions.h"
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 /// \brief Quote one value per CIF 1.1.
@@ -61,4 +61,4 @@ private:
 std::string make_block_name(const std::string& title, BlockNames& names);
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

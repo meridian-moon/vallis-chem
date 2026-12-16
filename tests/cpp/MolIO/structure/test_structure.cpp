@@ -5,10 +5,10 @@
 
 #include <limits>
 
-#include "oeio/structure/structure.h"
+#include "vallis/chem/MolIO/structure/structure.h"
 
 namespace {
-using namespace oeio::structure;
+using namespace Vallis::MolIO::structure;
 
 Structure one_atom() {
     Structure s;

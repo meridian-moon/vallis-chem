@@ -4,7 +4,7 @@
 /// collision-free variants, and the header from the MMCIF block and the PDB
 /// pairs.
 
-#include "oeio/structure/oemol_bridge.h"
+#include "vallis/chem/MolIO/structure/oemol_bridge.h"
 
 #include <oechem.h>
 
@@ -23,12 +23,12 @@
 
 #include "mmcif_carriers.h"
 #include "mmcif_write_internal.h"
-#include "oeio/structure/pdb_records.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "oemol_internal.h"
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace oeio {
+namespace Vallis::MolIO {
 namespace structure {
 
 namespace {
@@ -58,7 +58,7 @@ struct Built {
     /// [chain][residue][atom] -> molecule atom, and its inverse.
     std::vector<std::vector<std::vector<const OEChem::OEAtomBase*>>> by_ref;
     std::unordered_map<const OEChem::OEAtomBase*, AtomRef> ref_of;
-    /// [chain][residue]: label ids came from the molecule (an oeio or OEChem
+    /// [chain][residue]: label ids came from the molecule (an MolIO or OEChem
     /// mmCIF read), not from OEChem's PDB reader or a built molecule.
     std::vector<std::vector<bool>> labelled;
     std::vector<std::vector<Kind>> kind;
@@ -149,7 +149,7 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
         res.segment = fragment + fragment_offset;
         // OEChem's PDB reader sets SubChainID to the chain and SequenceID to
         // the author number but leaves EntityID blank; only an mmCIF read
-        // (oeio's or OEChem's) sets all three, so EntityID decides.
+        // (MolIO's or OEChem's) sets all three, so EntityID decides.
         const std::string entity = trim(r.GetEntityID());
         const bool labelled = !entity.empty() && !subchain.empty();
         if (labelled) {
@@ -314,7 +314,7 @@ std::vector<Connection> bond_connections(const Model& m, const Built& b) {
 /// one per bond_connections entry, disulfides numbered in order. A molecule
 /// with a header keeps exactly the header's connections (the PDB pairs win):
 /// a bond its file did not list (a disulfide without SSBOND, a cap bonded
-/// through CONECT) stays a bond of the model, which `_oeio_bond` carries,
+/// through CONECT) stays a bond of the model, which `_vallis_bond` carries,
 /// and the file gains no SSBOND or LINK record for it.
 void add_bond_connections(const std::vector<Connection>& bonds, Structure& s) {
     int disulf_serial = 0;
@@ -1358,4 +1358,4 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
 }
 
 }  // namespace structure
-}  // namespace oeio
+}  // namespace Vallis::MolIO

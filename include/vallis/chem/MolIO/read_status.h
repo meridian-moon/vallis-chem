@@ -11,7 +11,7 @@
 
 #include <string>
 
-namespace oeio {
+namespace Vallis::MolIO {
 
 enum class ReadStatus {
     Ok,           ///< A molecule was read.
@@ -39,4 +39,4 @@ inline ReadResult read_error(std::string message, bool resynchronized) {
     return ReadResult{ReadStatus::RecordError, std::move(message), resynchronized};
 }
 
-}  // namespace oeio
+}  // namespace Vallis::MolIO
