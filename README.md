@@ -57,7 +57,8 @@ pytest and the command line dependencies (click, rich, rich-click) into it:
 
 ```bash
 uv venv --python 3.12
-uv pip install openeye-toolkits pytest click rich rich-click
+uv pip install openeye-toolkits pytest click rich rich-click \
+    --extra-index-url https://pypi.anaconda.org/openeye/simple
 ```
 
 Configure through a `CMakeUserPresets.json` (gitignored) that inherits a
