@@ -28,7 +28,10 @@ Changes from the sources:
   those categories carried is not restored.
 - The command line is `molhealth` (`check` and `list`), built from tables of
   suites and assessments so that vallis-bio can add `structurehealth`. Its
-  default suite is `ligand_geometry`.
+  default suite is `ligand_geometry`. It no longer offers
+  `--completeness-severity`, which only the missing-atom and chain-break
+  checks in vallis-bio read; `make_cli(..., completeness_option=True)` adds
+  it, as `structurehealth` does.
 - The package provides `vallis.chem.get_include()`, `get_swig_dir()`,
   `get_cmake_dir()` and `get_library_dir()`, and every build stages an SDK for
   downstream libraries.

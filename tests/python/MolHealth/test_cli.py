@@ -502,6 +502,13 @@ class TestExitStatus:
         assert result.exit_code == 2
         assert "nonsense" in plain(result.stderr)
 
+    def test_completeness_severity_is_not_offered(self):
+        # molhealth has no missing-atom or chain-break check, so the option
+        # would do nothing; structurehealth offers it.
+        result = run("check", CRAMBIN, "--completeness-severity", "info")
+        assert result.exit_code == 2
+        assert "--completeness-severity" in plain(result.stderr)
+
     def test_empty_file_beside_a_good_one(self, tmp_path):
         empty = tmp_path / "empty.pdb"
         empty.write_text("")

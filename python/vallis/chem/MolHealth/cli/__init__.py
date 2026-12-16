@@ -13,7 +13,7 @@ from __future__ import annotations
 import errno
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import NoReturn, TextIO
 
 import rich_click as click
@@ -107,11 +107,14 @@ def make_cli(
     suite_table: Mapping[str, Factory],
     assessment_table: Mapping[str, Factory],
     default_suites: Sequence[str],
+    *,
+    completeness_option: bool = False,
 ) -> click.Group:
     """Build a command line with ``check`` and ``list`` over the given tables.
 
-    The options are the same for every command line; only the program name,
-    the version and the suites and assessments it can run differ.
+    The options are the same for every command line, except
+    ``--completeness-severity``; otherwise only the program name, the version
+    and the suites and assessments it can run differ.
 
     :param prog_name: The program name, shown by ``--version``, used as the
         root suite's name and prefixed to every problem message.
@@ -121,8 +124,24 @@ def make_cli(
         ``--assessment`` and ``list``.
     :param default_suites: Keys of ``suite_table`` that ``check`` runs when no
         suite or assessment is named.
+    :param completeness_option: Whether ``check`` offers
+        ``--completeness-severity``. Only the missing-atom and chain-break
+        checks read that severity, so a command line whose tables lack them
+        leaves it out and passes ``MolHealth.Severity_WARNING`` to every
+        factory.
     :returns: The click group.
     """
+    completeness: Callable[[Callable[..., None]], Callable[..., None]] = (
+        click.option(
+            "--completeness-severity",
+            type=click.Choice(["info", "warning"]),
+            default="warning",
+            show_default=True,
+            help="Severity of missing-atom and chain-break findings.",
+        )
+        if completeness_option
+        else lambda function: function
+    )
 
     @click.group(
         name=prog_name, help=f"Assess the health of molecular structures with {prog_name}."
@@ -168,13 +187,7 @@ def make_cli(
         type=click.Choice(sorted(assessment_table)),
         help="Run this single assessment. Repeatable.",
     )
-    @click.option(
-        "--completeness-severity",
-        type=click.Choice(["info", "warning"]),
-        default="warning",
-        show_default=True,
-        help="Severity of missing-atom and chain-break findings.",
-    )
+    @completeness
     @click.option("--altloc", is_flag=True, help="Keep every alternate location of PDB files.")
     @click.option(
         "--format",
@@ -221,7 +234,6 @@ def make_cli(
         files: tuple[str, ...],
         suites: tuple[str, ...],
         assessments: tuple[str, ...],
-        completeness_severity: str,
         altloc: bool,
         output_format: str,
         output: str,
@@ -230,6 +242,8 @@ def make_cli(
         annotate: str | None,
         by_residue: bool,
         fail_on: str,
+        # Without the option click passes no value, so the default applies.
+        completeness_severity: str = "warning",
     ) -> None:
         """Assess every molecule of every FILE and write a report.
 
