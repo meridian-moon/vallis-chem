@@ -25,6 +25,16 @@ library.
 vallis-chem starts at version 0.1.0 and is built from oeio 0.7.6 and the
 chemistry half of oehealth 0.4.0. See [CHANGELOG.md](CHANGELOG.md).
 
+## Install from PyPI
+
+PyPI has wheels for Python 3.11 and newer on Linux (x86_64, aarch64), macOS
+(arm64) and Windows (x86_64). Their `openeye-toolkits` dependency is not on
+PyPI, so pip also needs OpenEye's package index:
+
+```bash
+pip install vallis-chem --extra-index-url https://pypi.anaconda.org/openeye/simple
+```
+
 ## Prerequisites
 
 - OpenEye C++ SDK (headers; the libraries come from the Python wheel below)
