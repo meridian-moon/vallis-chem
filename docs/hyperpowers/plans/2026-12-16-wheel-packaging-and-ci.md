@@ -24,7 +24,7 @@
 - cmake-openeye and the openeye-swig cookiecutter are not changed.
 - Nothing is pushed and no tag is created without the owner's go-ahead for that step. The controller asks before dispatching each task marked **Owner go-ahead**.
 - Release mechanics: the feature branches are pushed with `main`, and the manual workflow runs use the feature branch (`gh workflow run build-wheels.yml --ref wheel-packaging-ci`). Before a tag, the feature branch is fast-forward merged into `main` locally and `main` is pushed; the tag goes on `main`. Fix commits found by CI land on the feature branch and are pushed under the go-ahead already given for that task.
-- Work happens on branch `wheel-packaging-ci` in both repositories. SDD Setup creates it in vallis-chem from `main` (new branch in place) before Task 1; Task 4 creates it in `/Users/johnss51/Development/cpp/vallis-bio` from `main`.
+- Work happens on branch `wheel-packaging-ci` in both repositories. SDD Setup creates it in vallis-chem from `main` (new branch in place) before Task 1; Task 4 creates it in `../vallis-bio` from `main`.
 - Commit messages: conventional prefixes (`feat:`, `fix:`, `build:`, `ci:`, `test:`, `docs:`), no attribution or `Co-Authored-By` lines.
 - Committed files (workflows included) must not carry the corporate proxy host, the `NO_PROXY` list or the GCP project id; the workflows read GCP identities only from `secrets.*` and `vars.*`. Before each commit run `git diff --cached | python3 ~/.claude/scripts/realval-scan.py` and expect `hits: 0`.
 - Before each commit that changes Python, run `ruff check` and `mypy` from that repository's root (both are on PATH and read the repository's `pyproject.toml`) and expect no findings.
@@ -51,17 +51,17 @@
 ## Grounding
 
 - CMake target properties and RPATH switch: `CMakeLists.txt:178-194` (vallis-chem), the `_VALLIS_CHEM_ORIGIN` pair and `BUILD_WITH_INSTALL_RPATH TRUE`.
-- Existing default-component install rules: `CMakeLists.txt:319-333` (vallis-chem), `/Users/johnss51/Development/cpp/vallis-bio/CMakeLists.txt:261-275`.
+- Existing default-component install rules: `CMakeLists.txt:319-333` (vallis-chem), `../vallis-bio/CMakeLists.txt:261-275`.
 - SDK staging target: `CMakeLists.txt:240-306` (vallis-chem), `vallis_chem_sdk` and `VALLIS_CHEM_SDK_DIR`.
 - SDK imported target: `cmake/VallisChemConfig.cmake.in:11-18`.
-- Extension RPATH and output names: `swig/CMakeLists.txt:24-81` (vallis-chem), `/Users/johnss51/Development/cpp/vallis-bio/swig/CMakeLists.txt:54-61`.
+- Extension RPATH and output names: `swig/CMakeLists.txt:24-81` (vallis-chem), `../vallis-bio/swig/CMakeLists.txt:54-61`.
 - Where cmake-openeye writes the proxy and how it renames it: `build/debug/_deps/cmake_openeye-src/OpenEyeSWIG.cmake:350-354` (fetched source, present after a configure), `${CMAKE_CURRENT_BINARY_DIR}/${_MODULE_NAME}.py` renamed `${ARG_NAME}.py`; `_build_info.py` at `${CMAKE_CURRENT_BINARY_DIR}/_build_info.py` (same file, lines 405-410).
 - Wheel build and macOS post-processing: `scripts/build_python.py:389-449` (`build_wheel`), `451-553` (`run_delocate`), `556-618` (`fix_rpath_and_sign`).
 - Windows DLL directory handle kept for the process: `python/vallis/chem/_openeye_runtime.py:38-40` and `519-551`.
 - Test that runs a script as a subprocess: `tests/python/MolHealth/test_generate_allen_1987.py:12-40`.
 - Test that patches `sys.platform` and `os.add_dll_directory`: `tests/python/MolHealth/test_dll_directory.py:24-60`.
 - Test that runs only against an installed wheel: `tests/python/MolIO/test_package_notices.py:12-19` (`VALLIS_CHEM_CHECK_INSTALLED=1`).
-- Golden test's directory lookup: `/Users/johnss51/Development/cpp/vallis-bio/tests/python/StructureHealth/test_cli_golden.py:26-28`.
+- Golden test's directory lookup: `../vallis-bio/tests/python/StructureHealth/test_cli_golden.py:26-28`.
 - Workflow Linux repair and test steps: `.github/workflows/build-wheels.yml:126-176`; macOS job `177-282`; Windows abi3 check `376-404`; collect and publish `438-481`.
 - Naming: Python functions and variables `lower_snake_case`, constants `CAPITAL_SNAKE_CASE`; output lines of the checker: none: no existing pattern for a wheel checker's output (this plan fixes it as `<kind>: <path>[: <detail>]`).
 
@@ -303,7 +303,7 @@ git commit -m "build: verify macOS signatures and test the installed vallis-chem
 
 ## Stage 2: vallis-bio wheel
 
-All paths in this stage are relative to `/Users/johnss51/Development/cpp/vallis-bio`, on its branch `wheel-packaging-ci`.
+All paths in this stage are relative to `../vallis-bio`, on its branch `wheel-packaging-ci`.
 
 ### Task 4: vallis-bio runtime and test fixes
 
@@ -320,7 +320,7 @@ All paths in this stage are relative to `/Users/johnss51/Development/cpp/vallis-
 - Produces: `vallis.bio._CHEM_DLL_DIRECTORIES: list[Any]` and `vallis.bio._add_chem_dll_directory() -> None`, called before `_prepare(...)`; on `sys.platform == "win32"` it calls `os.add_dll_directory(str(Path(vallis.chem.__file__).parent))` once and appends the handle; elsewhere it does nothing. An `OSError` is swallowed, as `_openeye_runtime._add_openeye_dll_directory` does.
 - Produces: the golden test reads `VALLIS_CHEM_CHECKOUT` (a vallis-chem checkout directory), defaulting to `REPO_ROOT.parent / "vallis-chem"`, and skips every golden test with `f"no vallis-chem checkout at {checkout}; set VALLIS_CHEM_CHECKOUT"` when `<checkout>/docs/migration/golden` is not a directory.
 
-**Mirror:** `/Users/johnss51/Development/cpp/vallis-chem/tests/python/MolHealth/test_dll_directory.py:24-60`
+**Mirror:** `../vallis-chem/tests/python/MolHealth/test_dll_directory.py:24-60`
 
 - [ ] **Step 1: Create the branch and write the failing tests**
 
@@ -409,7 +409,7 @@ git commit -m "test: add the vallis-bio wheel checker"
 - Modify: `BACKLOG.md`, `CHANGELOG.md`
 
 **Interfaces:**
-- Consumes: the vallis-chem wheel built in Task 2 (`/Users/johnss51/Development/cpp/vallis-chem/dist/vallis_chem-0.1.0-*.whl`); `scripts/check_wheel.py` (Task 5).
+- Consumes: the vallis-chem wheel built in Task 2 (`../vallis-chem/dist/vallis_chem-0.1.0-*.whl`); `scripts/check_wheel.py` (Task 5).
 - Produces: `dist/vallis_bio-0.1.0-cp311-abi3-<platform>.whl`; `[tool.oe-build] package-name = "vallis_bio"`.
 
 - [ ] **Step 1: pyproject**
@@ -422,12 +422,12 @@ git commit -m "test: add the vallis-bio wheel checker"
 
 - [ ] **Step 3: Build against the local vallis-chem wheel**
 
-Copy vallis-chem's `scripts/build_python.py` over vallis-bio's (they must stay identical: `diff` prints nothing). Make a scratch build venv `vallis-bio-build-venv` (recipe steps 1-4) and `uv pip install --python "$TMPDIR/vallis-bio-build-venv/bin/python" /Users/johnss51/Development/cpp/vallis-chem/dist/vallis_chem-0.1.0-*.whl`, then `"$TMPDIR/vallis-bio-build-venv/bin/python" scripts/build_python.py --python "$TMPDIR/vallis-bio-build-venv/bin/python" --clean --verbose` and `.venv/bin/python scripts/check_wheel.py manifest dist/vallis_bio-0.1.0-cp311-abi3-*.whl`.
+Copy vallis-chem's `scripts/build_python.py` over vallis-bio's (they must stay identical: `diff` prints nothing). Make a scratch build venv `vallis-bio-build-venv` (recipe steps 1-4) and `uv pip install --python "$TMPDIR/vallis-bio-build-venv/bin/python" ../vallis-chem/dist/vallis_chem-0.1.0-*.whl`, then `"$TMPDIR/vallis-bio-build-venv/bin/python" scripts/build_python.py --python "$TMPDIR/vallis-bio-build-venv/bin/python" --clean --verbose` and `.venv/bin/python scripts/check_wheel.py manifest dist/vallis_bio-0.1.0-cp311-abi3-*.whl`.
 Expected: `ok:`.
 
 - [ ] **Step 4: Clean-environment test run**
 
-Make a scratch venv `vallis-bio-test-venv` (recipe steps 1-3), then install the vallis-chem wheel and the vallis-bio wheel into it with `uv pip install --python ...`. With that interpreter run `scripts/check_wheel.py linking vallis.bio` and `VALLIS_CHEM_CHECKOUT=/Users/johnss51/Development/cpp/vallis-chem <python> -m pytest tests/python -q`.
+Make a scratch venv `vallis-bio-test-venv` (recipe steps 1-3), then install the vallis-chem wheel and the vallis-bio wheel into it with `uv pip install --python ...`. With that interpreter run `scripts/check_wheel.py linking vallis.bio` and `VALLIS_CHEM_CHECKOUT=../vallis-chem <python> -m pytest tests/python -q`.
 Expected: `ok:`; pytest passes with skips only for the viewer extra and `cmake not on PATH`; the golden test runs.
 
 - [ ] **Step 5: Editable build still works**
@@ -591,7 +591,7 @@ After Linux is green, remove vallis-chem's backlog item "Linux: `libvallis_chem`
 
 - [ ] **Step 1: Confirm the trusted publisher**
 
-The owner's go-ahead for this task includes confirming that vallis-chem's PyPI trusted publisher names workflow `build-wheels.yml` and environment `pypi` (validates that spec assumption). Run `/Users/johnss51/Applications/micromamba/envs/main/bin/vrzn get` and expect `<VERSION>` in every configured location.
+The owner's go-ahead for this task includes confirming that vallis-chem's PyPI trusted publisher names workflow `build-wheels.yml` and environment `pypi` (validates that spec assumption). Run `vrzn get` and expect `<VERSION>` in every configured location.
 
 - [ ] **Step 1b: Re-run the local cross-repository check on the final candidate**
 
