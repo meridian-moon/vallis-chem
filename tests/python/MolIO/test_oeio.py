@@ -589,6 +589,7 @@ class TestReaderContextManager:
     def test_iterate_after_close_raises(self, sdf_file):
         """Iterating a reader after close() raises ValueError."""
         import pytest
+
         from vallis.chem import MolIO
 
         reader = MolIO.read(sdf_file)
@@ -624,6 +625,7 @@ class TestReaderContextManager:
     def test_iter_close_mid_iteration_raises(self, sdf_file):
         """Closing reader mid-iteration raises ValueError on next access."""
         import pytest
+
         from vallis.chem import MolIO
 
         reader = MolIO.read(sdf_file)

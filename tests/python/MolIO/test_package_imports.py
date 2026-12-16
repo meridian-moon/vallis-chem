@@ -5,6 +5,12 @@ import importlib.metadata
 import shutil
 import sys
 
+import pytest
+
+# The fake _build_info.py names an OpenEye version the installed runtime does not
+# match, so importing the copied package warns; the tests expect that warning.
+MISMATCH_WARNING = r"^vallis\.chem: OpenEye version mismatch"
+
 
 def test_import_does_not_load_openeye_runtime_modules(monkeypatch, tmp_path):
     """Importing vallis.chem.MolIO should not import openeye.libs or openeye.oechem."""
@@ -63,7 +69,8 @@ def test_import_does_not_load_openeye_runtime_modules(monkeypatch, tmp_path):
     monkeypatch.syspath_prepend(str(tmp_path))
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: [])
 
-    importlib.import_module("vallis.chem.MolIO")
+    with pytest.warns(RuntimeWarning, match=MISMATCH_WARNING):
+        importlib.import_module("vallis.chem.MolIO")
 
     assert not marker.exists()
     assert "openeye.libs" not in sys.modules
@@ -138,7 +145,8 @@ def test_import_uses_user_cache_for_broken_openeye_runtime_compat_symlink(
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: [])
 
 
-    importlib.import_module("vallis.chem.MolIO")
+    with pytest.warns(RuntimeWarning, match=MISMATCH_WARNING):
+        importlib.import_module("vallis.chem.MolIO")
 
     assert not marker.exists()
     assert "openeye.libs" not in sys.modules

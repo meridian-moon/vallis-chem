@@ -41,6 +41,11 @@ addopts = "-v"
 markers = [
     "slow: runs an external tool such as cmake; takes seconds rather than milliseconds",
 ]
+# OpenEye's own SWIG modules (not vallis-chem's) raise this when imported
+# under Python 3.12+; there is nothing to fix on this side.
+filterwarnings = [
+    "ignore:builtin type (SwigPyPacked|SwigPyObject|swigvarlink) has no __module__ attribute:DeprecationWarning",
+]
 
 [tool.scikit-build]
 cmake.version = ">=3.21"
@@ -96,4 +101,78 @@ exclude = [
     "dist",
     "**/*.egg-info",
 ]
+
+# =============================================================================
+# Ruff (lint) and mypy (type check)
+# =============================================================================
+# Both cover the package, the scripts, and the tests. The SWIG-generated
+# proxies, the generated build info, and the shared scripts/build_python.py
+# (kept identical across projects) are excluded.
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+include = [
+    "python/vallis/**/*.py",
+    "scripts/**/*.py",
+    "tests/**/*.py",
+]
+extend-exclude = [
+    "python/vallis/chem/_MolIO.py",
+    "python/vallis/chem/_MolHealth.py",
+    "python/vallis/chem/_build_info.py",
+    "python/vallis/chem/_sdk",
+    "scripts/build_python.py",
+]
+force-exclude = true
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "RUF"]
+# Code copied from oeio carries noqa comments for rules outside `select`;
+# listing them here keeps RUF100 from reporting those comments as unused.
+external = ["BLE001"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["vallis"]
+
+[tool.ruff.lint.per-file-ignores]
+# The template's warnings keep their default stack level.
+"python/vallis/chem/_openeye_runtime.py" = ["B028"]
+# MolIO tests stay as copied from oeio apart from imports and annotations
+# until MolIO's own lint pass (see BACKLOG.md).
+"tests/python/MolIO/test_cube.py" = ["RUF059"]
+"tests/python/MolIO/test_package_imports.py" = ["E501"]
+"tests/python/MolIO/test_serialize.py" = ["E501", "RUF043"]
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "python"
+namespace_packages = true
+explicit_package_bases = true
+files = ["python/vallis", "scripts", "tests"]
+exclude = [
+    '^python/vallis/chem/_MolIO\.py$',
+    '^python/vallis/chem/_MolHealth\.py$',
+    '^python/vallis/chem/_build_info\.py$',
+    '^python/vallis/chem/_sdk/',
+    '^scripts/build_python\.py$',
+]
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+# The generated modules are not checked, and OpenEye ships no type information.
+[[tool.mypy.overrides]]
+module = [
+    "vallis.chem._MolIO",
+    "vallis.chem._MolHealth",
+    "vallis.chem._build_info",
+    "openeye",
+    "openeye.*",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+# cnotebook ships type information but is installed only with the view extra.
+[[tool.mypy.overrides]]
+module = ["cnotebook", "cnotebook.*"]
+ignore_missing_imports = true
 

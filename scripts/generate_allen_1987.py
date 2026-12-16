@@ -170,7 +170,8 @@ def render_table(rows: list[UsableRow], source_name: str, source_sha256: str) ->
         f"// Source SHA-256: {source_sha256}",
         *REFERENCE,
         "// Command (one line, from the repository root):",
-        "//   python3 scripts/generate_allen_1987.py src/MolHealth/data/allen_1987_organic_bonds.csv",
+        "//   python3 scripts/generate_allen_1987.py"
+        " src/MolHealth/data/allen_1987_organic_bonds.csv",
         "//   src/MolHealth/data/allen_1987.cpp tests/cpp/allen_1987_examples.h",
         "",
         '#include "data/allen_1987.h"',

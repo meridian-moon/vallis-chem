@@ -18,6 +18,7 @@ from openeye import oechem
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
+
 from vallis.chem import MolHealth
 
 __all__ = [
@@ -59,7 +60,8 @@ CSV_COLUMNS = (
     "message",
 )
 
-# Copied from vallis.chem.MolHealth.view.SEVERITY_COLORS, which cannot be imported without cnotebook.
+# Copied from vallis.chem.MolHealth.view.SEVERITY_COLORS, which cannot be imported
+# without cnotebook.
 _SEVERITY_STYLES = {"INFO": "#4C78A8", "WARNING": "#F58518", "ERROR": "#E45756"}
 _STATUS_STYLES = {
     "PASS": "green",

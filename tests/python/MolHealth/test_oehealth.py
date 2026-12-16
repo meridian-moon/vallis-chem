@@ -3,6 +3,7 @@
 import gc
 
 import pytest
+
 from vallis.chem import MolHealth
 
 ASSESSMENTS = [

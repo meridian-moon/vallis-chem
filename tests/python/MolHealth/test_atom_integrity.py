@@ -5,6 +5,7 @@ one check of that file that stays in vallis-chem.
 """
 
 import pytest
+
 from vallis.chem import MolHealth
 
 HEALTH_ASSESSMENTS = [

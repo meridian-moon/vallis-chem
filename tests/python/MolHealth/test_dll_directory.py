@@ -16,6 +16,7 @@ import os
 import sys
 
 import pytest
+
 import vallis.chem
 from vallis.chem import _build_info, _openeye_runtime
 

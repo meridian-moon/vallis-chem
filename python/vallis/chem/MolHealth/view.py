@@ -21,6 +21,7 @@ except ImportError as error:
     ) from error
 
 from openeye import oechem, oedepict
+
 from vallis.chem import MolHealth
 
 __all__ = ["SEVERITY_COLORS", "depict_2d", "show_3d"]

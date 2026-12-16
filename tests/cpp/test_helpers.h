@@ -192,6 +192,7 @@ inline bool mentions_atom(const Finding& finding, const OEChem::OEAtomBase* atom
 /// Return the roles of a finding's atoms, in order.
 inline std::vector<AtomRole> roles_of(const Finding& finding) {
     std::vector<AtomRole> roles;
+    roles.reserve(finding.atoms.size());
     for (const AtomRef& ref : finding.atoms) {
         roles.push_back(ref.role);
     }

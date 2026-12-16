@@ -11,9 +11,10 @@ import sys
 from pathlib import Path
 
 import pytest
-import vallis.chem
 from click.testing import CliRunner
 from openeye import oechem
+
+import vallis.chem
 from vallis.chem import MolHealth
 from vallis.chem.MolHealth.cli import main
 from vallis.chem.MolHealth.cli.annotate import AnnotationWriter

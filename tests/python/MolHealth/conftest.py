@@ -33,6 +33,7 @@ def _atom_ref(mol, residue_number, name, role=None):
     the reference copies them from the atom exactly as ``make_atom_ref`` does.
     """
     from openeye import oechem
+
     from vallis.chem import MolHealth
 
     atom = _atom_named(mol, residue_number, name)

@@ -5,10 +5,11 @@ shared and static builds alike; ``scripts/test_static.sh`` runs the static
 lane.
 """
 
-from vallis.chem import MolIO
 import pytest
-from vallis.chem import _MolIO as swig
 from openeye import oechem, oegrid
+
+from vallis.chem import MolIO
+from vallis.chem import _MolIO as swig
 
 HANDOFF_FAILED = "MolIO: static-build molecule hand-off failed"
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from openeye import oechem
+
 from vallis.chem import MolHealth
 
 __all__ = ["ANNOTATION_EXTENSIONS", "AnnotationWriter", "is_annotation_path"]

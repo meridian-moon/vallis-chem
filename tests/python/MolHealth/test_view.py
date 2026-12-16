@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("cnotebook")
 
 from openeye import oechem, oedepict
+
 from vallis.chem import MolHealth
 from vallis.chem.MolHealth import view
 

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+
 from vallis.chem import MolHealth
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
@@ -79,7 +80,9 @@ class TestLigandOptions:
         assert options.error_z == pytest.approx(10.0)
         options.slop = 0.05
         assert assessment.GetOptions().slop == pytest.approx(0.02)
-        assert MolHealth.LigandBondLengthAssessment(options).GetOptions().slop == pytest.approx(0.05)
+        assert MolHealth.LigandBondLengthAssessment(options).GetOptions().slop == pytest.approx(
+            0.05
+        )
         options.slop = -0.01
         with pytest.raises(ValueError):
             MolHealth.LigandBondLengthAssessment(options)

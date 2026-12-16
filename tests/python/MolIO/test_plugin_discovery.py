@@ -1,7 +1,7 @@
 """Tests for MolIO entry-point plugin discovery."""
 
 import warnings
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 
 class TestLoadPlugins:

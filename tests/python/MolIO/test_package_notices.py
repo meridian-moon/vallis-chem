@@ -1,9 +1,8 @@
 """The distribution must carry third-party notices for compiled-in headers."""
 
-from pathlib import Path
-
 import os
 from importlib import metadata
+from pathlib import Path
 
 import pytest
 

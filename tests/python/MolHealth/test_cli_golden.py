@@ -18,8 +18,9 @@ import math
 from pathlib import Path
 
 import pytest
-import vallis.chem
 from click.testing import CliRunner
+
+import vallis.chem
 from vallis.chem.MolHealth.cli import main
 
 REPO_ROOT = Path(__file__).resolve().parents[3]

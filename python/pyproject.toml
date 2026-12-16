@@ -33,4 +33,4 @@ packages = [
 ]
 
 [tool.setuptools.package-data]
-"vallis.chem" = ["*.so", "*.dylib", "_sdk/**"]
+"vallis.chem" = ["*.so", "*.dylib", "_sdk/**", "py.typed"]

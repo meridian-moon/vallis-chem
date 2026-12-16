@@ -3,6 +3,7 @@
 import gc
 
 import pytest
+
 from vallis.chem import MolHealth, _build_info
 
 # Generic data written by the extension is visible to openeye.oechem only when both
@@ -112,7 +113,11 @@ class TestFindingIndex:
         assert len(index.ForResidue("A", 45, "")) == 2
         tyr29_n = atom_named(crambin, 29, "N").GetIdx()
         assert [entry.severity for entry in index.AtomSeverities()] == [
-            MolHealth.Severity_INFO if entry.atom.atom_idx == tyr29_n else MolHealth.Severity_WARNING
+            (
+                MolHealth.Severity_INFO
+                if entry.atom.atom_idx == tyr29_n
+                else MolHealth.Severity_WARNING
+            )
             for entry in index.AtomSeverities()
         ]
         assert len(index.AtomSeverities()) == 8

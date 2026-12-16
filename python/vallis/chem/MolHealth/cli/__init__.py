@@ -17,10 +17,11 @@ from collections.abc import Mapping, Sequence
 from typing import NoReturn, TextIO
 
 import rich_click as click
-import vallis.chem
 from click.core import ParameterSource
 from rich.table import Table
 from rich.text import Text
+
+import vallis.chem
 from vallis.chem import MolHealth
 from vallis.chem.MolHealth.cli.annotate import AnnotationWriter, is_annotation_path
 from vallis.chem.MolHealth.cli.reading import read_molecules, same_file

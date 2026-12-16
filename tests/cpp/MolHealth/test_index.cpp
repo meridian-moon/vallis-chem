@@ -41,6 +41,7 @@ Finding finding(const std::string& code, Severity severity, std::vector<AtomRef>
 
 std::vector<std::string> codes(const std::vector<LocatedFinding>& found) {
     std::vector<std::string> names;
+    names.reserve(found.size());
     for (const LocatedFinding& located : found) {
         names.push_back(located.assessment + ":" + located.finding.code);
     }
@@ -64,6 +65,7 @@ void read_damaged_crambin(OEChem::OEGraphMol& mol) {
 
 std::vector<unsigned int> atom_indices(const std::vector<AtomSeverity>& severities) {
     std::vector<unsigned int> indices;
+    indices.reserve(severities.size());
     for (const AtomSeverity& entry : severities) {
         indices.push_back(entry.atom.atom_idx);
     }
@@ -88,6 +90,7 @@ float bfactor_of(const OEChem::OEAtomBase* atom) {
 
 std::vector<int> residue_numbers(const std::vector<ResidueSeverity>& severities) {
     std::vector<int> numbers;
+    numbers.reserve(severities.size());
     for (const ResidueSeverity& entry : severities) {
         numbers.push_back(entry.residue_number);
     }
@@ -158,6 +161,7 @@ std::vector<unsigned int> crambin_result_subjects(const OEChem::OEMolBase& mol) 
     const std::vector<std::pair<int, std::string>> subjects = {
         {6, "N"}, {29, "N"}, {29, "CA"}, {29, "CB"}, {29, "CG"}, {44, "C"}, {45, "N"}, {45, "CA"}};
     std::vector<unsigned int> indices;
+    indices.reserve(subjects.size());
     for (const auto& [residue_number, name] : subjects) {
         indices.push_back(find_atom(mol, residue_number, name)->GetIdx());
     }
