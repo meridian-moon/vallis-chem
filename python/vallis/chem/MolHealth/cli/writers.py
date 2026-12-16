@@ -1,7 +1,7 @@
-"""Report writers for ``oehealth check``: table, JSON, JSON Lines and CSV.
+"""Report writers for ``check``: table, JSON, JSON Lines and CSV.
 
 Every writer reads the record built by :func:`make_record`, whose ``result``
-is the parsed ``oehealth.to_json`` object, so all formats agree.
+is the parsed ``MolHealth.to_json`` object, so all formats agree.
 """
 
 from __future__ import annotations
@@ -18,8 +18,7 @@ from openeye import oechem
 from rich.console import Console
 from rich.table import Table
 from rich.text import Text
-
-import oehealth
+from vallis.chem import MolHealth
 
 __all__ = [
     "CSV_COLUMNS",
@@ -60,7 +59,7 @@ CSV_COLUMNS = (
     "message",
 )
 
-# Copied from oehealth.view.SEVERITY_COLORS, which cannot be imported without cnotebook.
+# Copied from vallis.chem.MolHealth.view.SEVERITY_COLORS, which cannot be imported without cnotebook.
 _SEVERITY_STYLES = {"INFO": "#4C78A8", "WARNING": "#F58518", "ERROR": "#E45756"}
 _STATUS_STYLES = {
     "PASS": "green",
@@ -114,7 +113,7 @@ def make_record(source: str, index: int, mol: oechem.OEMolBase, result: Any) -> 
         "source": _valid_text(source),
         "index": index,
         "title": _valid_text(mol.GetTitle()),
-        "result": json.loads(oehealth.to_json(result)),
+        "result": json.loads(MolHealth.to_json(result)),
     }
 
 
@@ -186,8 +185,8 @@ class JsonWriter:
         self._stream = stream
         self._count = 0
         envelope = {
-            "oehealth_version": oehealth.__version__,
-            "schema_version": oehealth.JSON_SCHEMA_VERSION,
+            "oehealth_version": MolHealth.__version__,
+            "schema_version": MolHealth.JSON_SCHEMA_VERSION,
         }
         # The envelope minus its closing brace, so "molecules" can follow.
         self._stream.write(json.dumps(envelope)[:-1] + ', "molecules": [')

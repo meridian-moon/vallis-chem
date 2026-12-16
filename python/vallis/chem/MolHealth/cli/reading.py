@@ -1,4 +1,4 @@
-"""Read every molecule of every input file for ``oehealth check``."""
+"""Read every molecule of every input file for ``check``."""
 
 from __future__ import annotations
 

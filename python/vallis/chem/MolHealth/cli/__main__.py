@@ -1,5 +1,5 @@
-"""Run the oehealth command line as ``python -m oehealth.cli``."""
+"""Run the molhealth command line as ``python -m vallis.chem.MolHealth.cli``."""
 
-from oehealth.cli import main
+from vallis.chem.MolHealth.cli import main
 
-main(prog_name="oehealth")
+main(prog_name="molhealth")

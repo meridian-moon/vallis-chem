@@ -31,6 +31,9 @@ dependencies = [
 view = ["cnotebook>=4.0"]
 dev = ["pytest>=7.0", "vrzn>=0.1.0"]
 
+[project.scripts]
+molhealth = "vallis.chem.MolHealth.cli:main"
+
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
 python_files = ["test_*.py"]

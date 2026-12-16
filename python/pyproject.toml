@@ -21,6 +21,9 @@ dependencies = [
 [project.optional-dependencies]
 view = ["cnotebook>=4.0"]
 
+[project.scripts]
+molhealth = "vallis.chem.MolHealth.cli:main"
+
 [tool.setuptools]
 packages = [
     "vallis.chem",

@@ -1,12 +1,11 @@
-"""Write annotated copies of assessed molecules for ``oehealth check --annotate``."""
+"""Write annotated copies of assessed molecules for ``check --annotate``."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from openeye import oechem
-
-import oehealth
+from vallis.chem import MolHealth
 
 __all__ = ["ANNOTATION_EXTENSIONS", "AnnotationWriter", "is_annotation_path"]
 
@@ -35,7 +34,7 @@ class AnnotationWriter:
         self._stream = oechem.oemolostream()
         if not self._stream.open(path):
             raise OSError(f"{path}: cannot be opened for writing")
-        self._options = oehealth.AnnotationOptions()
+        self._options = MolHealth.AnnotationOptions()
         self._options.by_residue = by_residue
 
     def write(self, mol: oechem.OEMolBase, result: Any) -> None:
@@ -44,7 +43,7 @@ class AnnotationWriter:
         :raises OSError: If OEChem does not write the molecule.
         """
         copy = oechem.OEGraphMol(mol)
-        oehealth.annotate_molecule(copy, result, self._options)
+        MolHealth.annotate_molecule(copy, result, self._options)
         status = oechem.OEWriteMolecule(self._stream, copy)
         if status != oechem.OEWriteMolReturnCode_Success:
             raise OSError(f"{self.path}: could not write molecule {mol.GetTitle()!r}")
