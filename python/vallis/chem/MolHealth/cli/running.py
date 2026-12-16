@@ -1,6 +1,6 @@
 """Build the root suite that ``check`` runs from suite and assessment names.
 
-The tables here are molhealth's; vallis-bio's structurehealth passes its own
+The tables here are mol_doctor's; vallis-bio's structure_doctor passes its own
 tables, holding the protein suites as well, to the same :func:`build_root`.
 """
 

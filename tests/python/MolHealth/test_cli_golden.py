@@ -1,4 +1,4 @@
-"""Compare ``molhealth check`` with the JSON oehealth 0.4.0 recorded for the same input.
+"""Compare ``mol_doctor check`` with the JSON oehealth 0.4.0 recorded for the same input.
 
 The baseline in ``docs/migration/golden`` was recorded with the current
 directory at the oehealth repository root and the input named
@@ -81,12 +81,12 @@ def renamed_keys(node):
 
 
 def normalized_golden(name):
-    """Return a golden report as molhealth would write it.
+    """Return a golden report as mol_doctor would write it.
 
     oehealth named the root suite ``oehealth``, wrote its own version and used
     ``oehealth_``-prefixed keys under schema version 2; the keys are renamed
     as vallis-chem names them, the schema version becomes 3, the root becomes
-    ``molhealth`` and every ``health_version`` value becomes vallis-chem's
+    ``mol_doctor`` and every ``health_version`` value becomes vallis-chem's
     version. Nothing else changes.
     """
     golden = json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8"))
@@ -96,9 +96,9 @@ def normalized_golden(name):
     for record in document["molecules"]:
         root = record["result"]
         assert root["assessment"] == "oehealth"
-        root["assessment"] = "molhealth"
+        root["assessment"] = "mol_doctor"
         if "description" in root:
-            root["description"] = "Assessments chosen on the molhealth command line."
+            root["description"] = "Assessments chosen on the mol_doctor command line."
         root["health_version"] = vallis.chem.__version__
     return document
 
@@ -156,7 +156,7 @@ def test_ligand_suite_matches_baseline(at_repo_root):
 def test_default_on_small_molecule_runs_ligand_geometry(at_repo_root):
     document = check_json(STI, 0)
     root = document["molecules"][0]["result"]
-    assert root["assessment"] == "molhealth"
+    assert root["assessment"] == "mol_doctor"
     assert [child["assessment"] for child in root["children"]] == ["ligand_geometry"]
 
 

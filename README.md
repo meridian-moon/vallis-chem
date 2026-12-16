@@ -17,7 +17,7 @@ vallis-chem provides two modules in the `vallis.chem` package:
   Assessments combine into suites, every result serializes to JSON, and
   findings can be located, annotated onto the molecule and drawn.
 
-The `molhealth` command runs the assessments on structure files. The package
+The `mol_doctor` command runs the assessments on structure files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
@@ -371,24 +371,24 @@ view.depict_2d(complex_mol, result, residue=("A", 201))
 
 ## Command line
 
-Installing the package installs the `molhealth` command, which runs the
+Installing the package installs the `mol_doctor` command, which runs the
 assessments on structure files without writing Python. `python -m
-vallis.chem.MolHealth.cli` runs the same command. `molhealth list` names the
-suites and assessments it can run; `molhealth check` assesses every molecule of
+vallis.chem.MolHealth.cli` runs the same command. `mol_doctor list` names the
+suites and assessments it can run; `mol_doctor check` assesses every molecule of
 every file it is given, in any format OEChem reads.
 
 ```bash
-molhealth list
-molhealth check tests/data/STI_ideal.sdf                      # summary table
-molhealth check tests/data/1A6M.pdb --findings                # and a table of findings
-molhealth check tests/data/STI_ideal.sdf --format json -o report.json
-molhealth check tests/data/1A6M.pdb tests/data/1IEP.pdb --format csv --min-severity error
-molhealth check tests/data/1A6M.pdb --assessment clashes --assessment valence
-molhealth check tests/data/1A6M.pdb --annotate annotated.pdb
+mol_doctor list
+mol_doctor check tests/data/STI_ideal.sdf                      # summary table
+mol_doctor check tests/data/1A6M.pdb --findings                # and a table of findings
+mol_doctor check tests/data/STI_ideal.sdf --format json -o report.json
+mol_doctor check tests/data/1A6M.pdb tests/data/1IEP.pdb --format csv --min-severity error
+mol_doctor check tests/data/1A6M.pdb --assessment clashes --assessment valence
+mol_doctor check tests/data/1A6M.pdb --annotate annotated.pdb
 ```
 
 By default each molecule runs the `ligand_geometry` suite under one root suite
-named `molhealth`. A suite with nothing to check reports NOT_APPLICABLE.
+named `mol_doctor`. A suite with nothing to check reports NOT_APPLICABLE.
 `--suite NAME` and `--assessment NAME`, each repeatable, run those instead,
 and `--altloc` keeps every alternate location of a PDB file.
 

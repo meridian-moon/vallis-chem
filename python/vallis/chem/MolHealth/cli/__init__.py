@@ -3,8 +3,8 @@
 :func:`make_cli` builds a command from suite and assessment tables: its
 ``check`` assesses every molecule of every input file and writes a table,
 JSON, JSON Lines or CSV report, and its ``list`` names the suites and
-assessments it can run. :data:`main` is vallis-chem's ``molhealth``;
-vallis-bio's ``structurehealth`` calls :func:`make_cli` with its own tables.
+assessments it can run. :data:`main` is vallis-chem's ``mol_doctor``;
+vallis-bio's ``structure_doctor`` calls :func:`make_cli` with its own tables.
 ``from vallis.chem import MolHealth`` never imports this package.
 """
 
@@ -388,4 +388,4 @@ def _silence_stdout() -> None:
         pass
 
 
-main = make_cli("molhealth", vallis.chem.__version__, SUITES, ASSESSMENTS, DEFAULT_SUITES)
+main = make_cli("mol_doctor", vallis.chem.__version__, SUITES, ASSESSMENTS, DEFAULT_SUITES)

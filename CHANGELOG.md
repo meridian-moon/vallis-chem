@@ -26,12 +26,12 @@ Changes from the sources:
 - mmCIF private categories are named `_vallis_*`. The `_oeio_*` categories
   written by oeio 0.7.x are not read: such a file still reads, but the data
   those categories carried is not restored.
-- The command line is `molhealth` (`check` and `list`), built from tables of
-  suites and assessments so that vallis-bio can add `structurehealth`. Its
+- The command line is `mol_doctor` (`check` and `list`), built from tables of
+  suites and assessments so that vallis-bio can add `structure_doctor`. Its
   default suite is `ligand_geometry`. It no longer offers
   `--completeness-severity`, which only the missing-atom and chain-break
   checks in vallis-bio read; `make_cli(..., completeness_option=True)` adds
-  it, as `structurehealth` does.
+  it, as `structure_doctor` does.
 - The package provides `vallis.chem.get_include()`, `get_swig_dir()`,
   `get_cmake_dir()` and `get_library_dir()`, and every build stages an SDK for
   downstream libraries.

@@ -1,4 +1,4 @@
-"""Tests for the molhealth command line (vallis.chem.MolHealth.cli)."""
+"""Tests for the mol_doctor command line (vallis.chem.MolHealth.cli)."""
 
 import csv
 import errno
@@ -61,7 +61,7 @@ def _no_forced_terminal(monkeypatch):
 
 
 def run(*args):
-    """Invoke ``molhealth`` in-process; stdout and stderr stay separate."""
+    """Invoke ``mol_doctor`` in-process; stdout and stderr stay separate."""
     return CliRunner().invoke(main, [str(arg) for arg in args])
 
 
@@ -103,9 +103,9 @@ def strained_imatinib():
 
 
 def default_root():
-    """Return molhealth's default root suite, as ``check`` builds it with no names."""
+    """Return mol_doctor's default root suite, as ``check`` builds it with no names."""
     return build_root(
-        SUITES, ASSESSMENTS, DEFAULT_SUITES, [], [], MolHealth.Severity_WARNING, "molhealth"
+        SUITES, ASSESSMENTS, DEFAULT_SUITES, [], [], MolHealth.Severity_WARNING, "mol_doctor"
     )
 
 
@@ -141,10 +141,10 @@ class TestList:
 
 class TestRoot:
     def test_default_root_holds_protein_health_then_ligand_geometry(self):
-        # molhealth's default root holds ligand_geometry alone; structurehealth's
+        # mol_doctor's default root holds ligand_geometry alone; structure_doctor's
         # protein_health half of this test lives in vallis-bio.
         root = default_root()
-        assert root.GetName() == "molhealth"
+        assert root.GetName() == "mol_doctor"
         assert [child.GetName() for child in root.GetChildren()] == ["ligand_geometry"]
 
     def test_named_suites_then_assessments_each_once(self):
@@ -155,7 +155,7 @@ class TestRoot:
             ["ligand_geometry"],
             ["clashes", "clashes"],
             MolHealth.Severity_WARNING,
-            "molhealth",
+            "mol_doctor",
         )
         assert [child.GetName() for child in root.GetChildren()] == ["ligand_geometry", "clashes"]
 
@@ -503,8 +503,8 @@ class TestExitStatus:
         assert "nonsense" in plain(result.stderr)
 
     def test_completeness_severity_is_not_offered(self):
-        # molhealth has no missing-atom or chain-break check, so the option
-        # would do nothing; structurehealth offers it.
+        # mol_doctor has no missing-atom or chain-break check, so the option
+        # would do nothing; structure_doctor offers it.
         result = run("check", CRAMBIN, "--completeness-severity", "info")
         assert result.exit_code == 2
         assert "--completeness-severity" in plain(result.stderr)
@@ -602,7 +602,7 @@ class TestWriteFailures:
         )
         result = run("check", CRAMBIN, "--format", "jsonl", "-o", target)
         assert result.exit_code == 2
-        assert f"molhealth: {target}" in result.stderr
+        assert f"mol_doctor: {target}" in result.stderr
         assert "Traceback" not in result.stderr
 
     def test_closed_pipe_in_table_format_exits_2(self):
@@ -644,7 +644,7 @@ class TestWriteFailures:
         monkeypatch.setattr(AnnotationWriter, "write", fail)
         result = run("check", CRAMBIN, "--format", "jsonl", "--annotate", tmp_path / "out.pdb")
         assert result.exit_code == 2
-        assert "molhealth: " in result.stderr
+        assert "mol_doctor: " in result.stderr
         assert "could not write molecule" in result.stderr
         assert "Traceback" not in result.stderr
 
@@ -655,7 +655,7 @@ class TestWriteFailures:
         monkeypatch.setattr("vallis.chem.MolHealth.cli._make_writer", fail)
         result = run("check", CRAMBIN, "--format", "json")
         assert result.exit_code == 2
-        assert "molhealth: standard output: No space left on device" in result.stderr
+        assert "mol_doctor: standard output: No space left on device" in result.stderr
         assert "Traceback" not in result.stderr
 
     def test_writer_close_failure_is_reported(self, monkeypatch):
@@ -669,7 +669,7 @@ class TestWriteFailures:
         monkeypatch.setattr("vallis.chem.MolHealth.cli._make_writer", lambda *args: ClosingBadly())
         result = run("check", CRAMBIN, "--format", "json")
         assert result.exit_code == 2
-        assert "molhealth: standard output: No space left on device" in result.stderr
+        assert "mol_doctor: standard output: No space left on device" in result.stderr
         assert "Traceback" not in result.stderr
 
     def test_stream_close_failure_is_reported(self, monkeypatch, tmp_path):
@@ -688,7 +688,7 @@ class TestWriteFailures:
         )
         result = run("check", CRAMBIN, "--format", "json", "-o", target)
         assert result.exit_code == 2
-        assert f"molhealth: {target}: Input/output error" in result.stderr
+        assert f"mol_doctor: {target}: Input/output error" in result.stderr
         assert "Traceback" not in result.stderr
 
     def test_report_preparation_failure_is_reported(self, monkeypatch, tmp_path):
@@ -717,7 +717,7 @@ class TestWriteFailures:
             "check", CRAMBIN, "--format", "json", "-o", target, "--annotate", tmp_path / "out.pdb"
         )
         assert result.exit_code == 2
-        assert f"molhealth: {target}: Input/output error" in result.stderr
+        assert f"mol_doctor: {target}: Input/output error" in result.stderr
         assert "Traceback" not in result.stderr
         assert sorted(closed) == ["annotation", "report"]
         assert result.stdout == ""
@@ -748,7 +748,7 @@ class FullDevice(io.RawIOBase):
 
 sys.stdout = io.TextIOWrapper(io.BufferedWriter(FullDevice()), encoding="utf-8")
 from vallis.chem.MolHealth.cli import main
-main(sys.argv[1:], prog_name="molhealth")
+main(sys.argv[1:], prog_name="mol_doctor")
 """
         env = dict(os.environ)
         package_root = str(Path(vallis.chem.__file__).resolve().parents[2])
@@ -761,7 +761,7 @@ main(sys.argv[1:], prog_name="molhealth")
             text=True,
         )
         assert proc.returncode == 2
-        assert "molhealth: standard output: No space left on device" in proc.stderr
+        assert "mol_doctor: standard output: No space left on device" in proc.stderr
         assert "Traceback" not in proc.stderr
         assert "Exception ignored" not in proc.stderr
 
@@ -859,7 +859,7 @@ class TestEncoding:
             "check", bad, CRAMBIN, "--format", "jsonl", "-o", report, "--annotate", annotated
         )
         assert result.exit_code == 2, result.output
-        assert f"molhealth: {bad}: molecule 0: " in result.stderr
+        assert f"mol_doctor: {bad}: molecule 0: " in result.stderr
         assert "Traceback" not in result.stderr
         # The molecule that could not be recorded is not written; the next one is.
         sources = [
