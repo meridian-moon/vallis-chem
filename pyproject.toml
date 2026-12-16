@@ -35,6 +35,9 @@ dev = ["pytest>=7.0", "vrzn>=0.1.0"]
 testpaths = ["tests/python"]
 python_files = ["test_*.py"]
 addopts = "-v"
+markers = [
+    "slow: runs an external tool such as cmake; takes seconds rather than milliseconds",
+]
 
 [tool.scikit-build]
 cmake.version = ">=3.21"

@@ -1,0 +1,20 @@
+# VallisChemConfig.cmake - the vallis-chem build SDK.
+#
+# This file sits in vallis/chem/_sdk/cmake/ inside the vallis-chem Python
+# package, in an editable checkout and in an installed wheel alike, so every
+# path below is relative to it: the package can live anywhere.
+#
+# Provides:
+#   VallisChem::vallis_chem  the shared libvallis_chem beside the extensions
+#   VallisChem_SWIG_DIR      the directory to %import vallis-chem's .i files from
+
+if(NOT TARGET VallisChem::vallis_chem)
+    add_library(VallisChem::vallis_chem SHARED IMPORTED)
+    set_target_properties(VallisChem::vallis_chem PROPERTIES
+        IMPORTED_LOCATION "${CMAKE_CURRENT_LIST_DIR}/../../@VALLIS_CHEM_SDK_LIBRARY_NAME@"
+        IMPORTED_SONAME "@VALLIS_CHEM_SDK_SONAME@"
+        INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../include"
+    )
+endif()
+
+set(VallisChem_SWIG_DIR "${CMAKE_CURRENT_LIST_DIR}/../swig")

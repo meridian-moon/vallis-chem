@@ -16,3 +16,60 @@ __version_info__ = (0, 1, 0)
 # Extension modules not built yet (or absent from this installation) are
 # skipped by prepare.
 _prepare(__name__, Path(__file__).parent, ["_MolIO_ext", "_MolHealth_ext"])
+
+# The build SDK that downstream packages (vallis-bio) compile against. Read at
+# call time by the helpers below, so tests can point it elsewhere.
+_PACKAGE_DIR = Path(__file__).resolve().parent
+_SDK_ROOT = _PACKAGE_DIR / "_sdk"
+
+
+def _sdk_subdir(name: str) -> str:
+    path = _SDK_ROOT / name
+    if not path.is_dir():
+        raise FileNotFoundError(
+            f"vallis-chem SDK not found at {path}; "
+            "build vallis-chem (cmake --build) before using it"
+        )
+    return str(path)
+
+
+def get_include() -> str:
+    """Return the directory holding vallis-chem's public C++ headers.
+
+    Add it to a compiler's include path to ``#include <vallis/chem/...>``.
+
+    :returns: Absolute path of the SDK's ``include`` directory.
+    :raises FileNotFoundError: When vallis-chem has not been built.
+    """
+    return _sdk_subdir("include")
+
+
+def get_swig_dir() -> str:
+    """Return the directory holding vallis-chem's SWIG interface files.
+
+    Pass it to SWIG with ``-I`` to ``%import "MolHealth.i"`` and friends.
+
+    :returns: Absolute path of the SDK's ``swig`` directory.
+    :raises FileNotFoundError: When vallis-chem has not been built.
+    """
+    return _sdk_subdir("swig")
+
+
+def get_cmake_dir() -> str:
+    """Return the directory holding ``VallisChemConfig.cmake``.
+
+    Use it as ``VallisChem_DIR`` (or a ``find_package`` ``PATHS`` entry) to
+    import the target ``VallisChem::vallis_chem``.
+
+    :returns: Absolute path of the SDK's ``cmake`` directory.
+    :raises FileNotFoundError: When vallis-chem has not been built.
+    """
+    return _sdk_subdir("cmake")
+
+
+def get_library_dir() -> str:
+    """Return the directory holding the shared library ``libvallis_chem``.
+
+    :returns: Absolute path of the installed ``vallis.chem`` package.
+    """
+    return str(_PACKAGE_DIR)

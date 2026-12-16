@@ -237,6 +237,69 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     add_subdirectory(swig)
 endif()
 
+# Build SDK
+#
+# vallis-bio compiles against vallis-chem's headers, %imports its SWIG
+# interfaces and links the libvallis_chem that the extensions load, so all
+# three are staged inside the Python package, where the vallis.chem path
+# helpers find them in an editable checkout and in a wheel alike. A C++-only
+# build has no package to stage into, hence no SDK.
+if(VALLIS_CHEM_BUILD_PYTHON)
+    include(CMakePackageConfigHelpers)
+
+    set(VALLIS_CHEM_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/python/vallis/chem/_sdk")
+    set(_VALLIS_CHEM_SDK_CONFIG_DIR "${CMAKE_CURRENT_BINARY_DIR}/sdk")
+
+    set(VALLIS_CHEM_SDK_LIBRARY_NAME
+        "${CMAKE_SHARED_LIBRARY_PREFIX}vallis_chem${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    # Matches the install name INSTALL_NAME_DIR gives the library on macOS,
+    # so consumers record @rpath/libvallis_chem.dylib and find it through
+    # their own rpath.
+    if(APPLE)
+        set(VALLIS_CHEM_SDK_SONAME "@rpath/${VALLIS_CHEM_SDK_LIBRARY_NAME}")
+    else()
+        set(VALLIS_CHEM_SDK_SONAME "${VALLIS_CHEM_SDK_LIBRARY_NAME}")
+    endif()
+
+    configure_file(
+        cmake/VallisChemConfig.cmake.in
+        "${_VALLIS_CHEM_SDK_CONFIG_DIR}/VallisChemConfig.cmake"
+        @ONLY
+    )
+    # vallis-bio's SWIG modules %import these interfaces and its extensions
+    # share this library's statics, so only the exact same version is
+    # compatible.
+    write_basic_package_version_file(
+        "${_VALLIS_CHEM_SDK_CONFIG_DIR}/VallisChemConfigVersion.cmake"
+        VERSION ${PROJECT_VERSION}
+        COMPATIBILITY ExactVersion
+    )
+
+    # Runs on every build. include/ is removed and copied fresh so a header
+    # deleted from the source tree also disappears from the SDK.
+    add_custom_target(vallis_chem_sdk ALL
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${VALLIS_CHEM_SDK_DIR}/include"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_CURRENT_SOURCE_DIR}/include" "${VALLIS_CHEM_SDK_DIR}/include"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/swig"
+        COMMAND ${CMAKE_COMMAND} -E copy
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolIO.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolHealth.i"
+            "${VALLIS_CHEM_SDK_DIR}/swig/"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
+        COMMAND ${CMAKE_COMMAND} -E copy
+            "${_VALLIS_CHEM_SDK_CONFIG_DIR}/VallisChemConfig.cmake"
+            "${_VALLIS_CHEM_SDK_CONFIG_DIR}/VallisChemConfigVersion.cmake"
+            "${VALLIS_CHEM_SDK_DIR}/cmake/"
+        COMMENT "Staging the vallis-chem SDK in ${VALLIS_CHEM_SDK_DIR}"
+        VERBATIM
+    )
+    # The extensions put libvallis_chem beside the package; the SDK's config
+    # is only usable once that copy exists.
+    add_dependencies(vallis_chem_sdk _MolIO_python _MolHealth_python)
+endif()
+
 # Tests
 if(VALLIS_CHEM_BUILD_TESTS)
     enable_testing()
