@@ -23,9 +23,9 @@ COMPLETE = [
     "vallis/chem/libvallis_chem.dylib",
     "vallis/chem/_sdk/cmake/VallisChemConfig.cmake",
     "vallis/chem/_sdk/cmake/VallisChemConfigVersion.cmake",
-    "vallis/chem/_sdk/include/vallis/chem/MolHealth/MolHealth.h",
-    "vallis/chem/_sdk/include/vallis/chem/MolIO/MolIO.h",
+    "vallis/chem/_sdk/swig/openeye_typemaps.i",
     "vallis/chem/_sdk/swig/MolIO.i", "vallis/chem/_sdk/swig/MolHealth.i",
+    *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
 WIN = "vallis_chem-0.1.0-cp311-abi3-win_amd64.whl"
@@ -44,6 +44,27 @@ def make(tmp_path: Path, name: str, files: list[str], entry_points: str = ENTRY_
 
 def test_complete_wheel_passes(tmp_path):
     assert check.check_manifest(make(tmp_path, MAC, COMPLETE)) == []
+
+
+@pytest.mark.parametrize(
+    "missing",
+    ["_sdk/include/vallis/chem/MolIO/read.h", "_sdk/swig/openeye_typemaps.i"],
+)
+def test_missing_sdk_file_is_reported(tmp_path, missing):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
+
+
+def test_sdk_headers_cover_the_include_tree():
+    headers = check.sdk_headers()
+    assert len(headers) == sum(1 for p in (ROOT / "include").rglob("*") if p.is_file())
+    assert "_sdk/include/vallis/chem/MolIO/read.h" in headers
+
+
+def test_missing_source_include_is_a_problem(tmp_path):
+    problems = check.check_manifest(make(tmp_path, MAC, COMPLETE), source_root=tmp_path / "none")
+    assert len(problems) == 1 and problems[0].startswith("source: source include directory")
 
 
 def test_missing_library_is_reported(tmp_path):
