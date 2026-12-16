@@ -437,7 +437,7 @@ return the directories:
 
 The first three raise `FileNotFoundError` when vallis-chem has not been built.
 A consuming CMake project finds the package with
-`find_package(VallisChem 0.1.0 EXACT CONFIG REQUIRED PATHS <get_cmake_dir()>
+`find_package(VallisChem <vallis.chem.__version__> EXACT CONFIG REQUIRED PATHS <get_cmake_dir()>
 NO_DEFAULT_PATH)` and links the imported target `VallisChem::vallis_chem`. The
 match is exact: a library built against one vallis-chem version works only with
 that version.
