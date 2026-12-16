@@ -159,6 +159,8 @@ def check_build_backend_available(project_dir, python_exe):
         'scikit-build-core': 'scikit_build_core',
         'pybind11': 'pybind11',
         'scikit-build': 'skbuild',
+        # PEP 420 namespace package: there is no top-level vallis_chem module.
+        'vallis-chem': 'vallis.chem',
     }
 
     def _import_name(dep):

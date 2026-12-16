@@ -82,6 +82,7 @@ rpath-strategy = "none"  # the CMake install rules set the RPATH
 expected-missing-libs = [
     "liboechem", "liboesystem", "liboeplatform",
     "liboemath", "libzstd",
+    "liboebio", "liboegrid", "liboefizzchem",
 ]
 
 # Additional CMake defines passed during wheel build (beyond the standard ones)

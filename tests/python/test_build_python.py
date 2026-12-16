@@ -82,3 +82,25 @@ def test_delocate_excludes_configured_libraries(tmp_path, wheel, monkeypatch):
     # The bare @loader_path rpath is not "sanitary" to delocate and would be
     # deleted from the extensions without this flag.
     assert "--no-sanitize-rpaths" in cmd
+
+
+def test_vallis_chem_requirement_resolves_to_its_namespace_package(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "pyproject.toml").write_text(
+        "[build-system]\n"
+        'requires = ["scikit-build-core", "vallis-chem==0.1.0"]\n'
+        'build-backend = "scikit_build_core.build"\n'
+    )
+    scripts: list[str] = []
+
+    def fake_run(cmd, *args, **kwargs):
+        scripts.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(bp.subprocess, "run", fake_run)
+    assert bp.check_build_backend_available(tmp_path, "python")
+    # There is no top-level ``vallis_chem`` module: the package is the PEP 420
+    # namespace ``vallis.chem``.
+    assert "'vallis.chem'" in scripts[0]
+    assert "'vallis_chem'" not in scripts[0]
