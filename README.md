@@ -90,7 +90,7 @@ Install the Python package for development. The editable install puts
 setuptools, whose default editable mode installs an import-hook finder instead
 of a path entry. Python imports through that finder, but mypy and other static
 tools cannot follow it and do not find the PEP 420 `vallis` namespace package
-at all, which breaks type checking here and in vallis-bio. Compat mode writes a
+at all, which breaks type checking in vallis-bio. Compat mode writes a
 plain `.pth` entry for `python/`, which every tool reads, and the `python/`
 directories of both checkouts then form the one `vallis` namespace.
 
@@ -482,7 +482,7 @@ in each of these places, all of which a new module must be added to:
 - `.gitignore`: the generated `python/vallis/chem/_<Module>.py`.
 - Tests: `add_subdirectory(<Module>)` in `tests/cpp/CMakeLists.txt` with a
   `tests/cpp/<Module>/CMakeLists.txt`, and `tests/python/<Module>/`.
-- Optionally, `scripts/lint_cpp.sh`'s `lint_dirs`, to lint its C++.
+- Optionally, `scripts/lint_cpp.sh`'s `lint_dirs` and the `.clang-tidy` `HeaderFilterRegex`, to lint its C++.
 
 ## License
 

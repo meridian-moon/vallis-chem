@@ -555,7 +555,7 @@ class TestFormats:
 class TestVersion:
     """Test version information.
 
-    MolIO builds its version from the C++ version macros, while
+    The ``_MolIO`` proxy builds its version from the C++ version macros, while
     ``vallis.chem`` carries its own literals; ``vrzn.toml`` tracks both, so
     comparing them catches a location that a bump missed without pinning a
     release number here.
@@ -568,6 +568,7 @@ class TestVersion:
 
         assert hasattr(MolIO, "__version__")
         assert MolIO.__version__ == vallis.chem.__version__
+        assert vallis.chem._MolIO.__version__ == vallis.chem.__version__
 
     def test_version_info(self):
         """__version_info__ matches the package release."""
