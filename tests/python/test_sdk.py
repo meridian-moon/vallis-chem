@@ -2,6 +2,7 @@
 
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -112,7 +113,7 @@ def test_config_is_consumable(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
 
     location = Path((build / "location.txt").read_text().strip())
-    assert location.name.startswith("libvallis_chem")
+    assert location.name.startswith("vallis_chem" if sys.platform == "win32" else "libvallis_chem")
     assert location.is_file()
 
 

@@ -1,9 +1,14 @@
 """Layout of the MolHealth extension beside the other ``vallis.chem`` extensions."""
 
+import sys
 from pathlib import Path
 
 import vallis.chem
 from vallis.chem import MolHealth
+
+# The shared library: vallis_chem.dll on Windows, libvallis_chem.so or .dylib
+# elsewhere.
+LIBRARY_GLOB = "vallis_chem*.dll" if sys.platform == "win32" else "libvallis_chem*"
 
 
 def test_one_library_copy():
@@ -14,9 +19,9 @@ def test_one_library_copy():
     """
     package_dir = Path(vallis.chem.__file__).parent
 
-    assert len(list(package_dir.glob("libvallis_chem*"))) == 1
+    assert len(list(package_dir.glob(LIBRARY_GLOB))) == 1
     for subpackage in ("MolIO", "MolHealth"):
-        assert list((package_dir / subpackage).glob("libvallis_chem*")) == []
+        assert list((package_dir / subpackage).glob(LIBRARY_GLOB)) == []
 
 
 def test_suite_holds_assessment_from_same_module(crambin):
