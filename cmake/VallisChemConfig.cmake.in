@@ -15,6 +15,13 @@ if(NOT TARGET VallisChem::vallis_chem)
         IMPORTED_SONAME "@VALLIS_CHEM_SDK_SONAME@"
         INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/../include"
     )
+    # Windows links against the import library, which the wheel keeps in
+    # _sdk/lib.
+    if(WIN32)
+        set_target_properties(VallisChem::vallis_chem PROPERTIES
+            IMPORTED_IMPLIB "${CMAKE_CURRENT_LIST_DIR}/../lib/vallis_chem.lib"
+        )
+    endif()
 endif()
 
 set(VallisChem_SWIG_DIR "${CMAKE_CURRENT_LIST_DIR}/../swig")

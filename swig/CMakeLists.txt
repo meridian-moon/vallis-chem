@@ -79,3 +79,21 @@ set_target_properties(_MolHealth_python PROPERTIES
     OUTPUT_NAME _MolHealth_ext
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
+
+# Wheel contents. The proxies are installed from the build tree under their
+# final names; the editable copies in python/vallis/chem are not used.
+install(TARGETS _MolIO_python _MolHealth_python
+    LIBRARY DESTINATION vallis/chem COMPONENT python
+    RUNTIME DESTINATION vallis/chem COMPONENT python
+)
+foreach(_module IN ITEMS MolIO MolHealth)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
+        DESTINATION vallis/chem
+        RENAME "_${_module}.py"
+        COMPONENT python
+    )
+endforeach()
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/_build_info.py"
+    DESTINATION vallis/chem
+    COMPONENT python
+)
