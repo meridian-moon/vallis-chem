@@ -18,7 +18,7 @@
 - cmake-openeye is pinned to `v1.3.0` in both repositories.
 - Project-local uv virtualenvs only (`.venv/` per repository, `uv venv --python 3.12`). Nothing is installed into the micromamba `main` environment.
 - Machine paths (`OPENEYE_ROOT=/Users/johnss51/Support/openeye/openeye/toolkits`, `Python3_EXECUTABLE`) live only in a gitignored `CMakeUserPresets.json` that inherits the tracked presets.
-- No API restyling: oeio's snake_case methods and lowercase sub-namespaces (`structure`, `builtin`, `cube`) stay; toolkit-descriptive names (`OEChemHandler`, `OEChemMolSource`, `OEChemMolSink`) and OpenEye's own names stay; JSON `schema_version` stays 2.
+- No API restyling: oeio's snake_case methods and lowercase sub-namespaces (`structure`, `builtin`, `cube`) stay; toolkit-descriptive names (`OEChemHandler`, `OEChemMolSource`, `OEChemMolSink`) and OpenEye's own names stay; JSON `schema_version` stays 2 (superseded by the 2026-12-16 correction below: version 3 with the `health_*` keys).
 - Renames follow the spec's rename table exactly. Header guards become `VALLIS_MOLIO_*`, `VALLIS_MOLHEALTH_*`, `VALLIS_STRUCTUREHEALTH_*`; CMake options `VALLIS_CHEM_*` / `VALLIS_BIO_*`; version macros `VALLIS_CHEM_VERSION_*` / `VALLIS_BIO_VERSION_*`.
 - Both packages start at version `0.1.0`, managed by vrzn (`/Users/johnss51/Applications/micromamba/envs/main/bin/vrzn`); never hand-edit version strings once `vrzn.toml` exists.
 - Docstrings are reStructuredText (`:param:`, `:returns:`, `:raises:`); C++ comments are Doxygen-compatible; C++ classes and methods PascalCase, free functions snake_case, constants CAPITAL_SNAKE_CASE (new code only; moved code keeps its names).
