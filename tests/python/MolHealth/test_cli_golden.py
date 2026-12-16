@@ -66,41 +66,58 @@ def normalized_golden(name):
     return document
 
 
-def matches(actual, expected):
-    """Return whether two parsed reports are equal, floats to within :data:`MAX_ULPS`."""
+def differences(actual, expected, path="$"):
+    """Return where two parsed reports differ, floats to within :data:`MAX_ULPS`.
+
+    Types are compared exactly, so an integer where the baseline has a float
+    (or a bool where it has an integer) is a difference.
+    """
     if isinstance(expected, float) and isinstance(actual, float):
-        return abs(actual - expected) <= MAX_ULPS * math.ulp(expected)
-    if isinstance(expected, dict):
-        return (
-            isinstance(actual, dict)
-            and actual.keys() == expected.keys()
-            and all(matches(actual[key], expected[key]) for key in expected)
-        )
-    if isinstance(expected, list):
-        return (
-            isinstance(actual, list)
-            and len(actual) == len(expected)
-            and all(matches(a, e) for a, e in zip(actual, expected, strict=True))
-        )
-    return type(actual) is type(expected) and actual == expected
+        if abs(actual - expected) <= MAX_ULPS * math.ulp(expected):
+            return []
+        return [f"{path}: {actual!r} != {expected!r}"]
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        if actual.keys() != expected.keys():
+            return [f"{path}: keys {sorted(actual)} != {sorted(expected)}"]
+        return [
+            d for key in expected for d in differences(actual[key], expected[key], f"{path}.{key}")
+        ]
+    if isinstance(expected, list) and isinstance(actual, list):
+        if len(actual) != len(expected):
+            return [f"{path}: length {len(actual)} != {len(expected)}"]
+        return [
+            d
+            for i, (a, e) in enumerate(zip(actual, expected, strict=True))
+            for d in differences(a, e, f"{path}[{i}]")
+        ]
+    if type(actual) is type(expected) and actual == expected:
+        return []
+    return [f"{path}: {actual!r} != {expected!r}"]
 
 
-def check_json(*args):
-    result = CliRunner().invoke(main, ["check", "--format", "json", *args])
-    return result, json.loads(result.stdout)
+def check_json(path, exit_code):
+    """Run ``check --format json`` on ``path`` and return the parsed report.
+
+    The exit status is checked first, so a failing run shows its own error
+    output rather than a JSON parse error.
+
+    :param path: Input file, relative to the repository root.
+    :param exit_code: Exit status the run must end with.
+    :returns: The parsed JSON report.
+    """
+    result = CliRunner().invoke(main, ["check", "--format", "json", path])
+    assert result.exit_code == exit_code, (result.stderr, result.exception)
+    return json.loads(result.stdout)
 
 
 def test_ligand_suite_matches_baseline(at_repo_root):
-    result, document = check_json(STI)
-    golden = normalized_golden("ligand-STI")
-    if not matches(document, golden):
-        assert document == golden
-    assert result.exit_code == golden_exit_code("ligand-STI"), result.output
+    document = check_json(STI, golden_exit_code("ligand-STI"))
+    found = differences(document, normalized_golden("ligand-STI"))
+    assert not found, "\n".join(found[:50])
 
 
 def test_default_on_small_molecule_runs_ligand_geometry(at_repo_root):
-    result, document = check_json(STI)
-    assert result.exit_code == 0, result.output
+    document = check_json(STI, 0)
     root = document["molecules"][0]["result"]
     assert root["assessment"] == "molhealth"
     assert [child["assessment"] for child in root["children"]] == ["ligand_geometry"]
