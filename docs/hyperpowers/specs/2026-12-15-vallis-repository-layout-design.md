@@ -18,9 +18,9 @@ later.
 
 In scope:
 
-- Scaffold `/Users/johnss51/Development/cpp/vallis-chem` and
-  `/Users/johnss51/Development/cpp/vallis-bio` from
-  `/Users/johnss51/Development/cookiecutter/openeye-swig`.
+- Scaffold `../vallis-chem` and
+  `../vallis-bio` from
+  the local `openeye-swig` cookiecutter template.
 - Move oeio (at commit `9bfde6c`, version 0.7.6) into vallis-chem whole.
 - Split oehealth (at commit `31aa4dc`, version 0.4.0) between the two.
 - Rename identifiers, paths, macros, Python modules, the CLI and the mmCIF
@@ -33,7 +33,7 @@ Out of scope:
   sub-namespaces stay), and behavior changes beyond the renames listed here.
 - CI, wheels, GitHub remotes, and Windows. oeio's Windows code moves
   unchanged and is not built or tested.
-- `/Users/johnss51/Development/cpp/vallis-view` (empty; untouched).
+- `../vallis-view` (empty; untouched).
 - Changes to the oeio, oehealth, cookiecutter or cmake-openeye repositories.
 
 ## Global Constraints
