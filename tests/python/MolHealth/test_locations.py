@@ -71,7 +71,7 @@ class TestDataModel:
 
     def test_json_has_the_new_fields(self, crambin_with_hydrogens):
         data = MolHealth.ClashAssessment().Run(crambin_with_hydrogens).to_dict()
-        assert MolHealth.JSON_SCHEMA_VERSION == 2
+        assert MolHealth.JSON_SCHEMA_VERSION == 3
         finding = data["findings"][0]
         assert finding["kind"] == "contact"
         assert [atom["role"] for atom in finding["atoms"]] == ["subject", "subject"]

@@ -8,7 +8,7 @@
 namespace Vallis::MolHealth {
 
 /// \brief Version of the JSON layout written by to_json.
-constexpr int JSON_SCHEMA_VERSION = 2;
+constexpr int JSON_SCHEMA_VERSION = 3;
 
 /// \brief Serialize a result, and its children, to JSON.
 ///

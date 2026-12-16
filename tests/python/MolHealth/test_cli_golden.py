@@ -47,19 +47,34 @@ def golden_exit_code(name):
     return rows[name]
 
 
-# Keys oehealth wrote that vallis-chem renamed; the baseline keeps the old
-# names because it records oehealth's own output and must not change.
+# Keys oehealth wrote that vallis-chem renamed, and the schema version that
+# changed with them (the plan's correction of 2026-12-16 to decision 2). The
+# baseline keeps oehealth's names and version because it records oehealth's
+# own output and must not change.
 RENAMED_KEYS = {
     "oehealth_version": "health_version",
     "oehealth_severity": "health_severity",
     "oehealth_codes": "health_codes",
 }
+GOLDEN_SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 def renamed_keys(node):
-    """Return ``node`` with every key in :data:`RENAMED_KEYS` renamed, at any depth."""
+    """Return ``node`` in vallis-chem's layout, at any depth.
+
+    Every key in :data:`RENAMED_KEYS` is renamed and every ``schema_version``
+    becomes :data:`SCHEMA_VERSION`; each one must be
+    :data:`GOLDEN_SCHEMA_VERSION`, so a regenerated baseline is noticed.
+    """
     if isinstance(node, dict):
-        return {RENAMED_KEYS.get(key, key): renamed_keys(value) for key, value in node.items()}
+        renamed = {}
+        for key, value in node.items():
+            if key == "schema_version":
+                assert value == GOLDEN_SCHEMA_VERSION, f"baseline schema_version is {value!r}"
+                value = SCHEMA_VERSION
+            renamed[RENAMED_KEYS.get(key, key)] = renamed_keys(value)
+        return renamed
     if isinstance(node, list):
         return [renamed_keys(item) for item in node]
     return node
@@ -69,11 +84,14 @@ def normalized_golden(name):
     """Return a golden report as molhealth would write it.
 
     oehealth named the root suite ``oehealth``, wrote its own version and used
-    ``oehealth_``-prefixed keys; the keys are renamed as vallis-chem names
-    them, the root becomes ``molhealth`` and every ``health_version`` value
-    becomes vallis-chem's version. Nothing else changes.
+    ``oehealth_``-prefixed keys under schema version 2; the keys are renamed
+    as vallis-chem names them, the schema version becomes 3, the root becomes
+    ``molhealth`` and every ``health_version`` value becomes vallis-chem's
+    version. Nothing else changes.
     """
-    document = renamed_keys(json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8")))
+    golden = json.loads((GOLDEN_DIR / f"{name}.json").read_text(encoding="utf-8"))
+    assert golden["schema_version"] == GOLDEN_SCHEMA_VERSION
+    document = renamed_keys(golden)
     document["health_version"] = vallis.chem.__version__
     for record in document["molecules"]:
         root = record["result"]
