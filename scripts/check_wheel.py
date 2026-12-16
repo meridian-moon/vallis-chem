@@ -103,7 +103,7 @@ def forbidden_paths(names: list[str]) -> list[str]:
         directories = parts[:-1]
         forbidden = (
             name == "vallis/__init__.py"
-            or parts[0] == "openeye"
+            or "openeye" in directories
             or any(d.endswith(".libs") or d == ".dylibs" for d in directories)
             or _OPENEYE_NAME.match(parts[-1]) is not None
         )

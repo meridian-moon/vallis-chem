@@ -89,12 +89,18 @@ def test_windows_needs_import_library(tmp_path):
     [
         "vallis/__init__.py", "vallis/chem/liboechem-4.3.0.so", "vallis/chem/oechem-4.3.0.dll",
         "vallis/chem/liboechem.so", "vallis/chem/oechem.dll", "vallis/chem/liboesystem.dylib",
-        "openeye/libs/x/liboesystem.dylib", "vallis_chem.libs/libz-123.so.1",
+        "openeye/libs/x/liboesystem.dylib", "vallis/chem/openeye/libs/libgeneric.dylib",
+        "openeye/libs/x/runtime.dll", "vallis_chem.libs/libz-123.so.1",
         "vallis/chem/.dylibs/libfoo.dylib",
     ],
 )  # fmt: skip
 def test_forbidden_files_are_reported(tmp_path, extra):
     assert check.check_manifest(make(tmp_path, MAC, [*COMPLETE, extra])) == [f"forbidden: {extra}"]
+
+
+def test_openeye_rule_matches_whole_directory_components_only(tmp_path):
+    extra = "vallis/chem/openeye_notes.py"
+    assert check.check_manifest(make(tmp_path, MAC, [*COMPLETE, extra])) == []
 
 
 def test_missing_entry_point_is_reported(tmp_path):
