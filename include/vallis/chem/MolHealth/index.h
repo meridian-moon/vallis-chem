@@ -1,14 +1,14 @@
-#ifndef OEHEALTH_INDEX_H
-#define OEHEALTH_INDEX_H
+#ifndef VALLIS_MOLHEALTH_INDEX_H
+#define VALLIS_MOLHEALTH_INDEX_H
 
-#include "oehealth/result.h"
+#include "vallis/chem/MolHealth/result.h"
 
 #include <oechem.h>
 
 #include <string>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief A finding with the name of the assessment that produced it.
 struct LocatedFinding {
@@ -87,6 +87,6 @@ struct AnnotationOptions {
 void annotate_molecule(OEChem::OEMolBase& mol, const AssessmentResult& result,
                        const AnnotationOptions& options = {});
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_INDEX_H
+#endif // VALLIS_MOLHEALTH_INDEX_H

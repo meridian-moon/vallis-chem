@@ -1,6 +1,6 @@
-#include "oehealth/index.h"
+#include "vallis/chem/MolHealth/index.h"
 
-#include "common.h"
+#include "vallis/chem/MolHealth/detail/common.h"
 
 #include <algorithm>
 #include <map>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 namespace {
 
@@ -237,4 +237,4 @@ void annotate_molecule(OEChem::OEMolBase& mol, const AssessmentResult& result,
     }
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

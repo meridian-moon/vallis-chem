@@ -1,8 +1,8 @@
-#include "oehealth/assessment.h"
+#include "vallis/chem/MolHealth/assessment.h"
 
 #include <stdexcept>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 AssessmentResult Assessment::Run(const OEChem::OEMolBase& mol) const {
     if (mol.NumAtoms() > 0 && mol.GetDimension() != 3) {
@@ -12,4 +12,4 @@ AssessmentResult Assessment::Run(const OEChem::OEMolBase& mol) const {
     return Assess(ctx);
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

@@ -17,6 +17,6 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   -performance-enum-size
 WarningsAsErrors: ''
-HeaderFilterRegex: '.*/(include/oehealth|src|tests/cpp)/.*'
+HeaderFilterRegex: '.*/(include/vallis/chem/MolHealth|src/MolHealth|tests/cpp/MolHealth)/.*'
 FormatStyle: file
 ...

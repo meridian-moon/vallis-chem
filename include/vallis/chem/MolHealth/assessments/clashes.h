@@ -1,9 +1,9 @@
-#ifndef OEHEALTH_ASSESSMENTS_CLASHES_H
-#define OEHEALTH_ASSESSMENTS_CLASHES_H
+#ifndef VALLIS_MOLHEALTH_ASSESSMENTS_CLASHES_H
+#define VALLIS_MOLHEALTH_ASSESSMENTS_CLASHES_H
 
-#include "oehealth/assessment.h"
+#include "vallis/chem/MolHealth/assessment.h"
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Overlap thresholds and the polar contact distances, in angstroms.
 struct ClashOptions {
@@ -46,6 +46,6 @@ private:
     ClashOptions options_;
 };
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_ASSESSMENTS_CLASHES_H
+#endif // VALLIS_MOLHEALTH_ASSESSMENTS_CLASHES_H

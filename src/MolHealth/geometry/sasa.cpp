@@ -1,13 +1,13 @@
-#include "geometry/sasa.h"
+#include "vallis/chem/MolHealth/detail/sasa.h"
 
-#include "geometry/neighbor_grid.h"
+#include "vallis/chem/MolHealth/detail/neighbor_grid.h"
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <set>
 
-namespace OEHEALTH::geometry {
+namespace Vallis::MolHealth::geometry {
 
 namespace {
 
@@ -163,4 +163,4 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
     return areas;
 }
 
-} // namespace OEHEALTH::geometry
+} // namespace Vallis::MolHealth::geometry

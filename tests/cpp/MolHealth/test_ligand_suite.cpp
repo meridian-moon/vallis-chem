@@ -1,12 +1,18 @@
 #include <gtest/gtest.h>
 
-#include "oehealth/oehealth.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/MolHealth.h"
 
 #include <string>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
+
+TEST(Version, MacrosDefined) {
+    EXPECT_GE(VALLIS_CHEM_VERSION_MAJOR, 0);
+    EXPECT_GE(VALLIS_CHEM_VERSION_MINOR, 0);
+    EXPECT_GE(VALLIS_CHEM_VERSION_PATCH, 0);
+}
 
 TEST(LigandGeometrySuite, HasTheTwoAssessmentsInOrder) {
     const auto suite = make_ligand_geometry_suite();
@@ -44,4 +50,4 @@ TEST(LigandGeometrySuite, CrambinIsNotApplicable) {
     }
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

@@ -1,29 +1,19 @@
 #include <gtest/gtest.h>
 
-#include "common.h"
-#include "geometry/measure.h"
-#include "oehealth/context.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/context.h"
+#include "vallis/chem/MolHealth/detail/common.h"
+#include "vallis/chem/MolHealth/detail/measure.h"
 
 #include <cmath>
 #include <string>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
 constexpr double DEGREES_PER_RADIAN = 180.0 / 3.14159265358979323846;
-
-std::size_t count_peptide_links(const StructureContext& ctx) {
-    std::size_t links = 0;
-    for (std::size_t i = 0; i < ctx.GetResidues().size(); ++i) {
-        if (geometry::peptide_successor(ctx, i)) {
-            ++links;
-        }
-    }
-    return links;
-}
 
 void set_chain(OEChem::OEAtomBase* atom, const std::string& chain_id) {
     OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
@@ -95,8 +85,6 @@ TEST(StructureContext, KeepsExtendedChainIds) {
     EXPECT_EQ(ctx.GetResidues()[0].chain_id, "AA");
     EXPECT_EQ(ctx.GetResidues()[1].chain_id, "AB");
     EXPECT_EQ(make_atom_ref(second[0]).chain_id, "AB");
-    // C(1)-N(2) is 1.3 A, but the residues are in different chains.
-    EXPECT_FALSE(geometry::peptide_successor(ctx, 0));
 }
 
 TEST(StructureContext, EmptyMoleculeHasNoResidues) {
@@ -104,28 +92,6 @@ TEST(StructureContext, EmptyMoleculeHasNoResidues) {
     const StructureContext ctx(mol);
     EXPECT_TRUE(ctx.GetResidues().empty());
     EXPECT_FALSE(ctx.HasHydrogens());
-}
-
-TEST(PeptideLinks, CrambinHas45) {
-    OEChem::OEGraphMol mol;
-    read_crambin(mol);
-    const StructureContext ctx(mol);
-    EXPECT_EQ(count_peptide_links(ctx), 45U);
-    EXPECT_EQ(geometry::peptide_successor(ctx, 0), std::optional<std::size_t>(1));
-    EXPECT_FALSE(geometry::peptide_successor(ctx, 45));
-    EXPECT_EQ(geometry::peptide_predecessor(ctx, 1), std::optional<std::size_t>(0));
-    EXPECT_FALSE(geometry::peptide_predecessor(ctx, 0));
-}
-
-TEST(PeptideLinks, DeletingNitrogenBreaksTheLink) {
-    OEChem::OEGraphMol mol;
-    read_crambin(mol);
-    mol.DeleteAtom(find_atom(mol, 10, "N"));
-    const StructureContext ctx(mol);
-    // Residue 9 is at index 8 and residue 10 at index 9.
-    EXPECT_FALSE(geometry::peptide_successor(ctx, 8));
-    EXPECT_FALSE(geometry::peptide_predecessor(ctx, 9));
-    EXPECT_EQ(count_peptide_links(ctx), 44U);
 }
 
 TEST(Measure, MatchesOpenEyeGeometry) {
@@ -151,4 +117,4 @@ TEST(Measure, UsesDoublePrecisionCoordinates) {
     EXPECT_DOUBLE_EQ(geometry::distance(mol, a, b), length);
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

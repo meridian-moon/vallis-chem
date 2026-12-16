@@ -1,5 +1,5 @@
-#ifndef OEHEALTH_CONTEXT_H
-#define OEHEALTH_CONTEXT_H
+#ifndef VALLIS_MOLHEALTH_CONTEXT_H
+#define VALLIS_MOLHEALTH_CONTEXT_H
 
 #include <oechem.h>
 
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief One residue of the structure, built from OEChem residue data.
 struct ResidueInfo {
@@ -46,6 +46,6 @@ private:
     mutable std::unique_ptr<std::vector<ResidueInfo>> residues_;
 };
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_CONTEXT_H
+#endif // VALLIS_MOLHEALTH_CONTEXT_H

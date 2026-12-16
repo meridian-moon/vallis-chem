@@ -1,11 +1,11 @@
-#ifndef OEHEALTH_JSON_H
-#define OEHEALTH_JSON_H
+#ifndef VALLIS_MOLHEALTH_JSON_H
+#define VALLIS_MOLHEALTH_JSON_H
 
-#include "oehealth/result.h"
+#include "vallis/chem/MolHealth/result.h"
 
 #include <string>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Version of the JSON layout written by to_json.
 constexpr int JSON_SCHEMA_VERSION = 2;
@@ -21,6 +21,6 @@ constexpr int JSON_SCHEMA_VERSION = 2;
 ///         one vector.
 std::string to_json(const AssessmentResult& result, int indent = 2);
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_JSON_H
+#endif // VALLIS_MOLHEALTH_JSON_H

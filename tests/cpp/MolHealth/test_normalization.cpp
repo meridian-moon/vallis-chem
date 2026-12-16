@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 
 #include "ligand/working_copy.h"
-#include "oehealth/context.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <oechem.h>
 
 #include <array>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -66,4 +66,4 @@ TEST(Normalization, WorkingCopyIsNormalizedAndTheInputIsNot) {
     EXPECT_EQ(OEChem::OEMolToSmiles(mol), "C[S+](C)[O-]");
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

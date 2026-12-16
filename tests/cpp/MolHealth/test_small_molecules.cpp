@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
 #include "ligand/small_molecules.h"
-#include "oehealth/context.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <oechem.h>
 
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -93,4 +93,4 @@ TEST(SmallMolecules, CrambinHasNone) {
     EXPECT_TRUE(ligand::small_molecule_residues(ctx).empty());
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

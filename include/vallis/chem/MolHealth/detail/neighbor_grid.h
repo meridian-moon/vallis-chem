@@ -1,5 +1,5 @@
-#ifndef OEHEALTH_SRC_GEOMETRY_NEIGHBOR_GRID_H
-#define OEHEALTH_SRC_GEOMETRY_NEIGHBOR_GRID_H
+#ifndef VALLIS_MOLHEALTH_DETAIL_NEIGHBOR_GRID_H
+#define VALLIS_MOLHEALTH_DETAIL_NEIGHBOR_GRID_H
 
 #include <array>
 #include <cstddef>
@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace OEHEALTH::geometry {
+namespace Vallis::MolHealth::geometry {
 
 /// \brief A uniform grid of cubic cells over a set of points, for neighbor search.
 ///
@@ -33,6 +33,6 @@ private:
     std::unordered_map<std::uint64_t, std::vector<std::size_t>> cells_;
 };
 
-} // namespace OEHEALTH::geometry
+} // namespace Vallis::MolHealth::geometry
 
-#endif // OEHEALTH_SRC_GEOMETRY_NEIGHBOR_GRID_H
+#endif // VALLIS_MOLHEALTH_DETAIL_NEIGHBOR_GRID_H

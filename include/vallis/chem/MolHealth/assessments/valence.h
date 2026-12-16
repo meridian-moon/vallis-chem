@@ -1,9 +1,9 @@
-#ifndef OEHEALTH_ASSESSMENTS_VALENCE_H
-#define OEHEALTH_ASSESSMENTS_VALENCE_H
+#ifndef VALLIS_MOLHEALTH_ASSESSMENTS_VALENCE_H
+#define VALLIS_MOLHEALTH_ASSESSMENTS_VALENCE_H
 
-#include "oehealth/assessment.h"
+#include "vallis/chem/MolHealth/assessment.h"
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Reports atoms whose valence OEChem considers invalid.
 ///
@@ -23,6 +23,6 @@ public:
     AssessmentResult Assess(const StructureContext& ctx) const override;
 };
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_ASSESSMENTS_VALENCE_H
+#endif // VALLIS_MOLHEALTH_ASSESSMENTS_VALENCE_H

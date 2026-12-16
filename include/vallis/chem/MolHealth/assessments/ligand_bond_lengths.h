@@ -1,9 +1,9 @@
-#ifndef OEHEALTH_ASSESSMENTS_LIGAND_BOND_LENGTHS_H
-#define OEHEALTH_ASSESSMENTS_LIGAND_BOND_LENGTHS_H
+#ifndef VALLIS_MOLHEALTH_ASSESSMENTS_LIGAND_BOND_LENGTHS_H
+#define VALLIS_MOLHEALTH_ASSESSMENTS_LIGAND_BOND_LENGTHS_H
 
-#include "oehealth/assessment.h"
+#include "vallis/chem/MolHealth/assessment.h"
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Settings for LigandBondLengthAssessment.
 struct LigandBondLengthOptions {
@@ -38,6 +38,6 @@ private:
     LigandBondLengthOptions options_;
 };
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_ASSESSMENTS_LIGAND_BOND_LENGTHS_H
+#endif // VALLIS_MOLHEALTH_ASSESSMENTS_LIGAND_BOND_LENGTHS_H

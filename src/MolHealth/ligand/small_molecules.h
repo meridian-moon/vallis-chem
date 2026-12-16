@@ -1,12 +1,12 @@
-#ifndef OEHEALTH_SRC_LIGAND_SMALL_MOLECULES_H
-#define OEHEALTH_SRC_LIGAND_SMALL_MOLECULES_H
+#ifndef VALLIS_MOLHEALTH_SRC_LIGAND_SMALL_MOLECULES_H
+#define VALLIS_MOLHEALTH_SRC_LIGAND_SMALL_MOLECULES_H
 
-#include "oehealth/context.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <cstddef>
 #include <vector>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 /// \brief Whether a residue is a small molecule for the ligand checks.
 ///
@@ -23,6 +23,6 @@ bool is_small_molecule(const ResidueInfo& residue);
 /// \brief Indices into StructureContext::GetResidues() of the small-molecule residues, in order.
 std::vector<std::size_t> small_molecule_residues(const StructureContext& context);
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand
 
-#endif // OEHEALTH_SRC_LIGAND_SMALL_MOLECULES_H
+#endif // VALLIS_MOLHEALTH_SRC_LIGAND_SMALL_MOLECULES_H

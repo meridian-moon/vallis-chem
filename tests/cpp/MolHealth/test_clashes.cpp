@@ -1,14 +1,14 @@
 #include <gtest/gtest.h>
 
-#include "oehealth/assessments/clashes.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/assessments/clashes.h"
 
 #include <oebio.h>
 
 #include <limits>
 #include <stdexcept>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -236,4 +236,4 @@ TEST(ClashAssessment, NothingInScopeIsNotApplicable) {
     EXPECT_EQ(ClashAssessment().Run(metals).status, Status::NOT_APPLICABLE);
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

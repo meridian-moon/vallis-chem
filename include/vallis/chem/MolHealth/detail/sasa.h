@@ -1,11 +1,11 @@
-#ifndef OEHEALTH_SRC_GEOMETRY_SASA_H
-#define OEHEALTH_SRC_GEOMETRY_SASA_H
+#ifndef VALLIS_MOLHEALTH_DETAIL_SASA_H
+#define VALLIS_MOLHEALTH_DETAIL_SASA_H
 
 #include <array>
 #include <cstddef>
 #include <vector>
 
-namespace OEHEALTH::geometry {
+namespace Vallis::MolHealth::geometry {
 
 /// \brief Test points per sphere in solvent_accessible_areas.
 constexpr std::size_t SASA_POINT_COUNT = 960;
@@ -54,6 +54,6 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
                                              double probe_radius,
                                              std::size_t point_count = SASA_POINT_COUNT);
 
-} // namespace OEHEALTH::geometry
+} // namespace Vallis::MolHealth::geometry
 
-#endif // OEHEALTH_SRC_GEOMETRY_SASA_H
+#endif // VALLIS_MOLHEALTH_DETAIL_SASA_H

@@ -1,10 +1,10 @@
-#include "oehealth/assessments/valence.h"
+#include "vallis/chem/MolHealth/assessments/valence.h"
 
-#include "common.h"
+#include "vallis/chem/MolHealth/detail/common.h"
 
 #include <utility>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 namespace {
 
@@ -83,4 +83,4 @@ AssessmentResult ValenceAssessment::Assess(const StructureContext& ctx) const {
     return result;
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

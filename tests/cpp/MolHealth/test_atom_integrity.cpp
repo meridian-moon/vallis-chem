@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "oehealth/assessments/atom_integrity.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/assessments/atom_integrity.h"
 
 #include <array>
 #include <cmath>
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -22,7 +22,7 @@ namespace {
 /// copy_altloc (a space is blank); the copy's x is shifted by dx angstroms.
 std::string crambin_with_copy(int residue_number, const std::string& name, char original_altloc,
                               char copy_altloc, double dx) {
-    std::ifstream file(std::string(OEHEALTH_TEST_DATA_DIR) + "/1crn.pdb");
+    std::ifstream file(std::string(VALLIS_MOLHEALTH_TEST_DATA_DIR) + "/1crn.pdb");
     std::string text;
     std::string line;
     while (std::getline(file, line)) {
@@ -344,4 +344,4 @@ TEST(AtomIntegrityAssessment, EmptyMoleculeIsNotApplicable) {
     EXPECT_EQ(metric(result, "n_coincident_groups"), 0.0);
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

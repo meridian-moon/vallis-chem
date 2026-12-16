@@ -6,7 +6,7 @@
 #include <set>
 #include <string>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 TEST(AllenTable, RowsHaveValidFields) {
     std::set<int> seen;
@@ -27,4 +27,4 @@ TEST(AllenTable, RowsHaveValidFields) {
     }
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

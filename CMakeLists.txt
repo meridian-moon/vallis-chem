@@ -110,7 +110,7 @@ find_package(OpenEye REQUIRED)
 # VALLIS_CHEM_<Module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # MolIO format registry in particular).
-set(VALLIS_CHEM_MODULES MolIO)
+set(VALLIS_CHEM_MODULES MolIO MolHealth)
 
 set(VALLIS_CHEM_MolIO_SOURCES
     src/MolIO/format_registry.cpp
@@ -146,6 +146,31 @@ set(VALLIS_CHEM_MolIO_SOURCES
     src/MolIO/structure/oemol_from.cpp
 )
 
+set(VALLIS_CHEM_MolHealth_SOURCES
+    src/MolHealth/assessment.cpp
+    src/MolHealth/assessments/atom_integrity.cpp
+    src/MolHealth/assessments/clashes.cpp
+    src/MolHealth/assessments/ligand_bond_lengths.cpp
+    src/MolHealth/assessments/ligand_planarity.cpp
+    src/MolHealth/assessments/valence.cpp
+    src/MolHealth/common.cpp
+    src/MolHealth/context.cpp
+    src/MolHealth/data/allen_1987.cpp
+    src/MolHealth/geometry/measure.cpp
+    src/MolHealth/geometry/neighbor_grid.cpp
+    src/MolHealth/geometry/plane_fit.cpp
+    src/MolHealth/geometry/sasa.cpp
+    src/MolHealth/index.cpp
+    src/MolHealth/json.cpp
+    src/MolHealth/ligand/allen_matcher.cpp
+    src/MolHealth/ligand/atom_labels.cpp
+    src/MolHealth/ligand/planar_groups.cpp
+    src/MolHealth/ligand/small_molecules.cpp
+    src/MolHealth/ligand/working_copy.cpp
+    src/MolHealth/result.cpp
+    src/MolHealth/suite.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
     list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_${_module}_SOURCES})
@@ -170,7 +195,13 @@ set_target_properties(vallis_chem PROPERTIES
     BUILD_WITH_INSTALL_RPATH TRUE
 )
 
-target_include_directories(vallis_chem PRIVATE ${gemmi_SOURCE_DIR}/include)
+# MolHealth's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
+# are included relative to src/MolHealth, as they were in oehealth's src/.
+target_include_directories(vallis_chem
+    PRIVATE
+        ${gemmi_SOURCE_DIR}/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/MolHealth
+)
 
 target_include_directories(vallis_chem
     PUBLIC
@@ -189,8 +220,19 @@ target_link_libraries(vallis_chem
         # install(EXPORT) working on Windows, where ZLIB::ZLIB aliases the
         # unexported FetchContent target zlibstatic.
         $<BUILD_INTERFACE:ZLIB::ZLIB>
+        # MolHealth's ligand working copy uses QuacPac's hypervalent
+        # normalization.
+        OpenEye::OEQuacpac
+        # The BUILD_INTERFACE wrapper keeps the header-only json target out of
+        # the installed export set.
         $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
 )
+
+# OpenEye pulls in windows.h, whose wingdi.h defines an ERROR macro that breaks
+# Severity::ERROR and Status::ERROR where MolHealth's .cpp files name them after
+# OpenEye's headers. NOGDI is PRIVATE so downstream targets keep GDI;
+# MolHealth/result.h protects itself from the macro.
+target_compile_definitions(vallis_chem PRIVATE $<$<PLATFORM_ID:Windows>:NOGDI>)
 
 # Tests
 if(VALLIS_CHEM_BUILD_TESTS)

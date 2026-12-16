@@ -1,25 +1,13 @@
-#include "oehealth/suite.h"
+#include "vallis/chem/MolHealth/suite.h"
 
-#include "oehealth/assessments/atom_integrity.h"
-#include "oehealth/assessments/bond_angles.h"
-#include "oehealth/assessments/bond_lengths.h"
-#include "oehealth/assessments/buried_unsatisfied_hbonds.h"
-#include "oehealth/assessments/ca_chirality.h"
-#include "oehealth/assessments/cbeta_deviation.h"
-#include "oehealth/assessments/chain_breaks.h"
-#include "oehealth/assessments/clashes.h"
-#include "oehealth/assessments/ligand_bond_lengths.h"
-#include "oehealth/assessments/ligand_planarity.h"
-#include "oehealth/assessments/missing_atoms.h"
-#include "oehealth/assessments/peptide_omega.h"
-#include "oehealth/assessments/ramachandran.h"
-#include "oehealth/assessments/valence.h"
+#include "vallis/chem/MolHealth/assessments/ligand_bond_lengths.h"
+#include "vallis/chem/MolHealth/assessments/ligand_planarity.h"
 
 #include <exception>
 #include <stdexcept>
 #include <utility>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 AssessmentSuite::AssessmentSuite(std::string name, std::string description,
                                  std::vector<std::shared_ptr<Assessment>> children)
@@ -69,40 +57,6 @@ AssessmentResult AssessmentSuite::Assess(const StructureContext& ctx) const {
     return result;
 }
 
-std::shared_ptr<AssessmentSuite> make_protein_geometry_suite() {
-    std::vector<std::shared_ptr<Assessment>> children = {
-        std::make_shared<BondLengthAssessment>(),   std::make_shared<BondAngleAssessment>(),
-        std::make_shared<ClashAssessment>(),        std::make_shared<ValenceAssessment>(),
-        std::make_shared<RamachandranAssessment>(),
-    };
-    return std::make_shared<AssessmentSuite>("protein_geometry",
-                                             "Bond lengths, bond angles, clashes, valence, and "
-                                             "Ramachandran checks for protein structures.",
-                                             std::move(children));
-}
-
-std::shared_ptr<AssessmentSuite> make_protein_health_suite(Severity completeness_severity) {
-    MissingAtomOptions missing_atom_options;
-    missing_atom_options.finding_severity = completeness_severity;
-    ChainBreakOptions chain_break_options;
-    chain_break_options.finding_severity = completeness_severity;
-    std::vector<std::shared_ptr<Assessment>> children = {
-        make_protein_geometry_suite(),
-        std::make_shared<MissingAtomAssessment>(missing_atom_options),
-        std::make_shared<AtomIntegrityAssessment>(),
-        std::make_shared<ChainBreakAssessment>(chain_break_options),
-        std::make_shared<PeptideOmegaAssessment>(),
-        std::make_shared<CaChiralityAssessment>(),
-        std::make_shared<CbetaDeviationAssessment>(),
-        std::make_shared<BuriedUnsatisfiedHBondAssessment>(),
-    };
-    return std::make_shared<AssessmentSuite>(
-        "protein_health",
-        "Protein structure health: protein_geometry plus completeness, atom integrity, "
-        "backbone checks, and buried polar atoms without hydrogen bonds.",
-        std::move(children));
-}
-
 std::shared_ptr<AssessmentSuite> make_ligand_geometry_suite() {
     std::vector<std::shared_ptr<Assessment>> children = {
         std::make_shared<LigandBondLengthAssessment>(),
@@ -113,4 +67,4 @@ std::shared_ptr<AssessmentSuite> make_ligand_geometry_suite() {
                                              std::move(children));
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

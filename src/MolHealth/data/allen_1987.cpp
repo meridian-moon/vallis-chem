@@ -10,14 +10,14 @@
 // diffraction. Part 1. Bond lengths in organic compounds. J. Chem. Soc.,
 // Perkin Trans. 2, S1-S19. doi:10.1039/P298700000S1
 // Command (one line, from the repository root):
-//   python3 scripts/generate_allen_1987.py src/data/allen_1987_organic_bonds.csv
-//   src/data/allen_1987.cpp tests/cpp/allen_1987_examples.h
+//   python3 scripts/generate_allen_1987.py src/MolHealth/data/allen_1987_organic_bonds.csv
+//   src/MolHealth/data/allen_1987.cpp tests/cpp/allen_1987_examples.h
 
 #include "data/allen_1987.h"
 
 #include <array>
 
-namespace OEHEALTH::data {
+namespace Vallis::MolHealth::data {
 namespace {
 
 // clang-format off
@@ -627,4 +627,4 @@ constexpr std::array<AllenRow, 598> ALLEN_ROWS{{
 
 RowSpan<AllenRow> allen_rows() { return {ALLEN_ROWS.data(), ALLEN_ROWS.size()}; }
 
-} // namespace OEHEALTH::data
+} // namespace Vallis::MolHealth::data

@@ -5,7 +5,7 @@
 #include <functional>
 #include <set>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 namespace {
 
@@ -228,4 +228,4 @@ std::vector<PlanarGroup> find_planar_groups(const WorkingCopy& copy) {
     return groups;
 }
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand

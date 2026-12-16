@@ -1,6 +1,6 @@
-#include "oehealth/json.h"
+#include "vallis/chem/MolHealth/json.h"
 
-#include "oehealth/oehealth.h"
+#include "vallis/chem/MolHealth/MolHealth.h"
 
 #include <nlohmann/json.hpp>
 
@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 namespace {
 
@@ -143,9 +143,9 @@ Json result_object(const AssessmentResult& result, bool is_root) {
     Json object = Json::object();
     if (is_root) {
         object["schema_version"] = JSON_SCHEMA_VERSION;
-        object["oehealth_version"] = std::to_string(OEHEALTH_VERSION_MAJOR) + "." +
-                                     std::to_string(OEHEALTH_VERSION_MINOR) + "." +
-                                     std::to_string(OEHEALTH_VERSION_PATCH);
+        object["oehealth_version"] = std::to_string(VALLIS_CHEM_VERSION_MAJOR) + "." +
+                                     std::to_string(VALLIS_CHEM_VERSION_MINOR) + "." +
+                                     std::to_string(VALLIS_CHEM_VERSION_PATCH);
     }
     object["assessment"] = result.assessment;
     object["status"] = status_name(result.status);
@@ -170,4 +170,4 @@ std::string to_json(const AssessmentResult& result, int indent) {
     return result_object(result, true).dump(indent);
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

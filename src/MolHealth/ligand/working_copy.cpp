@@ -1,7 +1,7 @@
 #include "ligand/working_copy.h"
 
-#include "common.h"
 #include "ligand/small_molecules.h"
+#include "vallis/chem/MolHealth/detail/common.h"
 
 #include <oequacpac.h>
 
@@ -11,7 +11,7 @@
 #include <string>
 #include <tuple>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 namespace {
 
@@ -223,4 +223,4 @@ bool WorkingCopy::IsDuplicateName(const OEChem::OEAtomBase* original) const {
     return duplicate_names_.count(original->GetIdx()) != 0;
 }
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand

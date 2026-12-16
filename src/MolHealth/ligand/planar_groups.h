@@ -1,5 +1,5 @@
-#ifndef OEHEALTH_SRC_LIGAND_PLANAR_GROUPS_H
-#define OEHEALTH_SRC_LIGAND_PLANAR_GROUPS_H
+#ifndef VALLIS_MOLHEALTH_SRC_LIGAND_PLANAR_GROUPS_H
+#define VALLIS_MOLHEALTH_SRC_LIGAND_PLANAR_GROUPS_H
 
 #include "ligand/working_copy.h"
 
@@ -7,7 +7,7 @@
 
 #include <vector>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 /// \brief The kinds of planar group, named as in findings.
 enum class PlanarGroupKind { AROMATIC_RING, DOUBLE_BOND, AMIDE_LIKE };
@@ -53,6 +53,6 @@ struct PlanarGroup {
 /// the double-bond groups in bond-index order.
 std::vector<PlanarGroup> find_planar_groups(const WorkingCopy& copy);
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand
 
-#endif // OEHEALTH_SRC_LIGAND_PLANAR_GROUPS_H
+#endif // VALLIS_MOLHEALTH_SRC_LIGAND_PLANAR_GROUPS_H

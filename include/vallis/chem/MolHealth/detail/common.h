@@ -1,14 +1,14 @@
-#ifndef OEHEALTH_SRC_COMMON_H
-#define OEHEALTH_SRC_COMMON_H
+#ifndef VALLIS_MOLHEALTH_DETAIL_COMMON_H
+#define VALLIS_MOLHEALTH_DETAIL_COMMON_H
 
-#include "oehealth/result.h"
+#include "vallis/chem/MolHealth/result.h"
 
 #include <oechem.h>
 
 #include <string>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Return text with leading and trailing whitespace removed.
 std::string trim(const std::string& text);
@@ -82,6 +82,6 @@ void validate_thresholds(const std::string& what, double warning, double error);
 /// options struct. ``what`` names the option in the exception message.
 void validate_severity(const std::string& what, Severity severity);
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_SRC_COMMON_H
+#endif // VALLIS_MOLHEALTH_DETAIL_COMMON_H

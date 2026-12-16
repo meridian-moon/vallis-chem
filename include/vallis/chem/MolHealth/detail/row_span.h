@@ -1,9 +1,9 @@
-#ifndef OEHEALTH_DATA_ROW_SPAN_H
-#define OEHEALTH_DATA_ROW_SPAN_H
+#ifndef VALLIS_MOLHEALTH_DETAIL_ROW_SPAN_H
+#define VALLIS_MOLHEALTH_DETAIL_ROW_SPAN_H
 
 #include <cstddef>
 
-namespace OEHEALTH::data {
+namespace Vallis::MolHealth::data {
 
 /// \brief A read-only view of one generated table.
 template <typename Row>
@@ -16,6 +16,6 @@ struct RowSpan {
     std::size_t size() const { return count; }
 };
 
-} // namespace OEHEALTH::data
+} // namespace Vallis::MolHealth::data
 
-#endif // OEHEALTH_DATA_ROW_SPAN_H
+#endif // VALLIS_MOLHEALTH_DETAIL_ROW_SPAN_H

@@ -1,10 +1,10 @@
-#include "geometry/neighbor_grid.h"
+#include "vallis/chem/MolHealth/detail/neighbor_grid.h"
 
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-namespace OEHEALTH::geometry {
+namespace Vallis::MolHealth::geometry {
 
 namespace {
 
@@ -69,4 +69,4 @@ std::vector<std::size_t> NeighborGrid::Candidates(const std::array<double, 3>& c
     return found;
 }
 
-} // namespace OEHEALTH::geometry
+} // namespace Vallis::MolHealth::geometry

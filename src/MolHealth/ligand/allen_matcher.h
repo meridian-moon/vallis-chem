@@ -1,5 +1,5 @@
-#ifndef OEHEALTH_SRC_LIGAND_ALLEN_MATCHER_H
-#define OEHEALTH_SRC_LIGAND_ALLEN_MATCHER_H
+#ifndef VALLIS_MOLHEALTH_SRC_LIGAND_ALLEN_MATCHER_H
+#define VALLIS_MOLHEALTH_SRC_LIGAND_ALLEN_MATCHER_H
 
 #include "data/allen_1987.h"
 #include "ligand/working_copy.h"
@@ -8,7 +8,7 @@
 
 #include <vector>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 /// \brief An eligible small-molecule bond and the Allen row that describes it.
 struct BondMatch {
@@ -38,6 +38,6 @@ std::vector<const data::AllenRow*> first_matching_rows(
 std::vector<BondMatch> match_allen_rows(const WorkingCopy& copy,
                                         data::RowSpan<data::AllenRow> rows = data::allen_rows());
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand
 
-#endif // OEHEALTH_SRC_LIGAND_ALLEN_MATCHER_H
+#endif // VALLIS_MOLHEALTH_SRC_LIGAND_ALLEN_MATCHER_H

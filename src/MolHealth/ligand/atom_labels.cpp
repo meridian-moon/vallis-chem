@@ -1,11 +1,11 @@
 #include "ligand/atom_labels.h"
 
-#include "common.h"
+#include "vallis/chem/MolHealth/detail/common.h"
 
 #include <string>
 #include <utility>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 std::vector<AtomRef> message_refs(const std::vector<const OEChem::OEAtomBase*>& atoms) {
     std::vector<AtomRef> refs;
@@ -21,4 +21,4 @@ std::vector<AtomRef> message_refs(const std::vector<const OEChem::OEAtomBase*>& 
     return refs;
 }
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand

@@ -1,15 +1,18 @@
 #include <gtest/gtest.h>
 
-#include "common.h"
-#include "oehealth/assessment.h"
-#include "oehealth/result.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/assessment.h"
+#include "vallis/chem/MolHealth/detail/common.h"
+#include "vallis/chem/MolHealth/result.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -18,6 +21,22 @@ Finding finding_with(Severity severity) {
     finding.code = "test";
     finding.severity = severity;
     return finding;
+}
+
+void set_altloc(OEChem::OEAtomBase* atom, char code) {
+    OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
+    residue.SetAlternateLocation(code);
+    OEChem::OEAtomSetResidue(atom, residue);
+}
+
+OEChem::OEAtomBase* add(OEChem::OEMolBase& mol, unsigned int element, const std::string& name,
+                        const std::string& residue, const std::array<double, 3>& xyz,
+                        int number = 1) {
+    return add_atom(mol, element, name, residue, number, xyz[0], xyz[1], xyz[2]);
+}
+
+void bond(OEChem::OEMolBase& mol, OEChem::OEAtomBase* a, OEChem::OEAtomBase* b) {
+    mol.NewBond(a, b, 1);
 }
 
 } // namespace
@@ -90,7 +109,7 @@ TEST(AtomRef, CopiesCrambinIdentifiers) {
 TEST(AtomRef, CopiesAlternateLocations) {
     OEChem::OEGraphMol mol;
     OEChem::oemolistream stream;
-    ASSERT_TRUE(stream.open(std::string(OEHEALTH_TEST_DATA_DIR) + "/1A6M.pdb"));
+    ASSERT_TRUE(stream.open(std::string(VALLIS_MOLHEALTH_TEST_DATA_DIR) + "/1A6M.pdb"));
     stream.SetFlavor(OEChem::OEFormat::PDB, OEChem::OEIFlavor::Generic::Default |
                                                 OEChem::OEIFlavor::PDB::Default |
                                                 OEChem::OEIFlavor::PDB::ALTLOC);
@@ -120,4 +139,34 @@ TEST(AtomPath, RepeatsResidueLabelWhenResidueChanges) {
     EXPECT_EQ(atom_path(across), "A CYS 4 C-A PRO 5 N");
 }
 
-} // namespace OEHEALTH::test
+TEST(CommonHelpers, AlternateLocationsAndBondDistance) {
+    OEChem::OEGraphMol mol;
+    // A chain a-b-c-d-e: d is three bonds from a, e is four.
+    std::vector<OEChem::OEAtomBase*> chain;
+    for (int i = 0; i < 5; ++i) {
+        chain.push_back(
+            add(mol, OEChem::OEElemNo::C, "C" + std::to_string(i), "LIG", {1.5 * i, 0.0, 0.0}));
+        if (i > 0) {
+            bond(mol, chain[i - 1], chain[i]);
+        }
+    }
+    EXPECT_TRUE(within_three_bonds(chain[0], chain[0]));
+    EXPECT_TRUE(within_three_bonds(chain[0], chain[1]));
+    EXPECT_TRUE(within_three_bonds(chain[0], chain[2]));
+    EXPECT_TRUE(within_three_bonds(chain[0], chain[3]));
+    EXPECT_TRUE(within_three_bonds(chain[3], chain[0]));
+    EXPECT_FALSE(within_three_bonds(chain[0], chain[4]));
+
+    set_altloc(chain[1], 'A');
+    EXPECT_EQ(alternate_location(chain[1]), 'A');
+    EXPECT_TRUE(is_blank_altloc(alternate_location(chain[0])));
+    EXPECT_TRUE(is_blank_altloc(' '));
+    EXPECT_TRUE(is_blank_altloc('\0'));
+    EXPECT_FALSE(is_blank_altloc('A'));
+    EXPECT_TRUE(altlocs_compatible(' ', 'A'));
+    EXPECT_TRUE(altlocs_compatible('B', '\0'));
+    EXPECT_TRUE(altlocs_compatible('A', 'A'));
+    EXPECT_FALSE(altlocs_compatible('A', 'B'));
+}
+
+} // namespace Vallis::MolHealth::test

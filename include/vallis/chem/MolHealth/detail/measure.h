@@ -1,18 +1,12 @@
-#ifndef OEHEALTH_SRC_GEOMETRY_MEASURE_H
-#define OEHEALTH_SRC_GEOMETRY_MEASURE_H
-
-#include "oehealth/context.h"
+#ifndef VALLIS_MOLHEALTH_DETAIL_MEASURE_H
+#define VALLIS_MOLHEALTH_DETAIL_MEASURE_H
 
 #include <oechem.h>
 
 #include <array>
 #include <cstddef>
-#include <optional>
 
-namespace OEHEALTH::geometry {
-
-/// \brief C(i)-N(j) distances at or above this, in angstroms, are chain breaks.
-constexpr double PEPTIDE_BOND_CUTOFF = 2.5;
+namespace Vallis::MolHealth::geometry {
 
 /// \brief Coordinates of an atom in the active conformer, in double precision.
 ///
@@ -73,16 +67,6 @@ double chiral_volume(const OEChem::OEMolBase& mol, const OEChem::OEAtomBase* cen
                      const OEChem::OEAtomBase* a, const OEChem::OEAtomBase* b,
                      const OEChem::OEAtomBase* c);
 
-/// \brief The peptide successor of residue i, if it has one.
-///
-/// Residue j is the successor when it is the next entry in the residue
-/// table, both are standard amino acids with the same chain id, C(i) and
-/// N(j) are present, and their distance is under PEPTIDE_BOND_CUTOFF.
-std::optional<std::size_t> peptide_successor(const StructureContext& ctx, std::size_t i);
+} // namespace Vallis::MolHealth::geometry
 
-/// \brief The peptide predecessor of residue j, if it has one.
-std::optional<std::size_t> peptide_predecessor(const StructureContext& ctx, std::size_t j);
-
-} // namespace OEHEALTH::geometry
-
-#endif // OEHEALTH_SRC_GEOMETRY_MEASURE_H
+#endif // VALLIS_MOLHEALTH_DETAIL_MEASURE_H

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstddef>
 
-namespace OEHEALTH::geometry {
+namespace Vallis::MolHealth::geometry {
 
 namespace {
 
@@ -105,4 +105,4 @@ PlaneDistances plane_distances(const std::vector<std::array<double, 3>>& points)
     return result;
 }
 
-} // namespace OEHEALTH::geometry
+} // namespace Vallis::MolHealth::geometry

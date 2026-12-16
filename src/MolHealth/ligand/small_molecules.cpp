@@ -5,7 +5,7 @@
 
 #include <string>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 namespace {
 
@@ -49,4 +49,4 @@ std::vector<std::size_t> small_molecule_residues(const StructureContext& context
     return indices;
 }
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand

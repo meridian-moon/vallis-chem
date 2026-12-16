@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "oehealth/assessment.h"
-#include "oehealth/suite.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/assessment.h"
+#include "vallis/chem/MolHealth/suite.h"
 
 #include <memory>
 #include <stdexcept>
@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -156,4 +156,4 @@ TEST(AssessmentRun, PassesEmptyMoleculeThrough) {
     EXPECT_EQ(metric(result, "n_atoms"), 0.0);
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

@@ -1,14 +1,14 @@
-#ifndef OEHEALTH_ASSESSMENT_H
-#define OEHEALTH_ASSESSMENT_H
+#ifndef VALLIS_MOLHEALTH_ASSESSMENT_H
+#define VALLIS_MOLHEALTH_ASSESSMENT_H
 
-#include "oehealth/context.h"
-#include "oehealth/result.h"
+#include "vallis/chem/MolHealth/context.h"
+#include "vallis/chem/MolHealth/result.h"
 
 #include <oechem.h>
 
 #include <string>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Tolerance for inclusive threshold comparisons.
 ///
@@ -45,6 +45,6 @@ public:
     AssessmentResult Run(const OEChem::OEMolBase& mol) const;
 };
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_ASSESSMENT_H
+#endif // VALLIS_MOLHEALTH_ASSESSMENT_H

@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "geometry/neighbor_grid.h"
-#include "geometry/sasa.h"
+#include "vallis/chem/MolHealth/detail/neighbor_grid.h"
+#include "vallis/chem/MolHealth/detail/sasa.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -178,4 +178,4 @@ TEST(NeighborGrid, PointsWithNonFiniteCoordinatesAreNeverReturned) {
     EXPECT_EQ(found, (std::vector<std::size_t>{0, 3}));
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

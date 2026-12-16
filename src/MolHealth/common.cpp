@@ -1,6 +1,6 @@
-#include "common.h"
+#include "vallis/chem/MolHealth/detail/common.h"
 
-#include "oehealth/assessment.h"
+#include "vallis/chem/MolHealth/assessment.h"
 
 #include <array>
 #include <cmath>
@@ -8,7 +8,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 std::string trim(const std::string& text) {
     const auto first = text.find_first_not_of(" \t\r\n");
@@ -165,4 +165,4 @@ void validate_severity(const std::string& what, Severity severity) {
     }
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

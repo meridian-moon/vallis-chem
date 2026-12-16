@@ -1,7 +1,7 @@
-#include "oehealth/assessments/atom_integrity.h"
+#include "vallis/chem/MolHealth/assessments/atom_integrity.h"
 
-#include "common.h"
-#include "geometry/measure.h"
+#include "vallis/chem/MolHealth/detail/common.h"
+#include "vallis/chem/MolHealth/detail/measure.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 namespace {
 
@@ -267,4 +267,4 @@ AssessmentResult AtomIntegrityAssessment::Assess(const StructureContext& ctx) co
     return result;
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

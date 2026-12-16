@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include "oehealth/assessments/bond_lengths.h"
-#include "oehealth/json.h"
-#include "oehealth/oehealth.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/MolHealth.h"
+#include "vallis/chem/MolHealth/assessments/clashes.h"
+#include "vallis/chem/MolHealth/json.h"
 
 #include <nlohmann/json.hpp>
 
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -77,9 +77,9 @@ TEST(ToJson, RootLayoutAndOrder) {
               (std::vector<std::string>{"schema_version", "oehealth_version", "assessment",
                                         "status", "message", "metrics", "findings", "children"}));
     EXPECT_EQ(root["schema_version"], 2);
-    EXPECT_EQ(root["oehealth_version"], std::to_string(OEHEALTH_VERSION_MAJOR) + "." +
-                                            std::to_string(OEHEALTH_VERSION_MINOR) + "." +
-                                            std::to_string(OEHEALTH_VERSION_PATCH));
+    EXPECT_EQ(root["oehealth_version"], std::to_string(VALLIS_CHEM_VERSION_MAJOR) + "." +
+                                            std::to_string(VALLIS_CHEM_VERSION_MINOR) + "." +
+                                            std::to_string(VALLIS_CHEM_VERSION_PATCH));
     EXPECT_EQ(root["status"], "WARN");
     EXPECT_EQ(keys(root["metrics"]),
               (std::vector<std::string>{"n_assessed", "n_outliers", "rmsz"}));
@@ -144,9 +144,9 @@ TEST(ToJson, NegativeIndentIsCompact) {
 TEST(ToJson, RealResultRoundTrips) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const Json root = Json::parse(to_json(BondLengthAssessment().Run(mol)));
-    EXPECT_EQ(root["assessment"], "bond_lengths");
-    EXPECT_TRUE(root["metrics"].contains("n_assessed"));
+    const Json root = Json::parse(to_json(ClashAssessment().Run(mol)));
+    EXPECT_EQ(root["assessment"], "clashes");
+    EXPECT_TRUE(root["metrics"].contains("n_clashes"));
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

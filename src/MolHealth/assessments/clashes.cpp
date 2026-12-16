@@ -1,7 +1,7 @@
-#include "oehealth/assessments/clashes.h"
+#include "vallis/chem/MolHealth/assessments/clashes.h"
 
-#include "common.h"
-#include "geometry/measure.h"
+#include "vallis/chem/MolHealth/detail/common.h"
+#include "vallis/chem/MolHealth/detail/measure.h"
 
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 namespace {
 
@@ -160,4 +160,4 @@ AssessmentResult ClashAssessment::Assess(const StructureContext& ctx) const {
     return result;
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

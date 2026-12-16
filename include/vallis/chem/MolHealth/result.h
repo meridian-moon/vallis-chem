@@ -1,11 +1,11 @@
-#ifndef OEHEALTH_RESULT_H
-#define OEHEALTH_RESULT_H
+#ifndef VALLIS_MOLHEALTH_RESULT_H
+#define VALLIS_MOLHEALTH_RESULT_H
 
 #include <limits>
 #include <string>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 // windows.h, reached through OpenEye's oetime.h, defines ERROR. Save and remove
 // it around the enums so this header compiles regardless of include order, then
@@ -91,6 +91,6 @@ struct AssessmentResult {
 /// \brief Return the worse of two statuses, by declaration order.
 Status worst_status(Status a, Status b);
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_RESULT_H
+#endif // VALLIS_MOLHEALTH_RESULT_H

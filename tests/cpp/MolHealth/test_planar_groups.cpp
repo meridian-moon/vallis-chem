@@ -2,8 +2,8 @@
 
 #include "ligand/planar_groups.h"
 #include "ligand/working_copy.h"
-#include "oehealth/context.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <oechem.h>
 
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -159,4 +159,4 @@ TEST(PlanarGroups, MembersMayLieOutsideTheSmallMolecules) {
     EXPECT_TRUE(protein_member);
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

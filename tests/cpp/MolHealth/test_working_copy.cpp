@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
 #include "ligand/working_copy.h"
-#include "oehealth/context.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <oechem.h>
 
@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -231,4 +231,4 @@ TEST(WorkingCopy, StructureWithoutSmallMoleculesGivesAnEmptyCopy) {
     EXPECT_TRUE(copy.GetSmallMoleculeResidues().empty());
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

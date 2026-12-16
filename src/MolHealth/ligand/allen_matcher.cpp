@@ -6,7 +6,7 @@
 #include <string>
 #include <unordered_map>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 namespace {
 
@@ -94,4 +94,4 @@ std::vector<BondMatch> match_allen_rows(const WorkingCopy& copy,
     return matches;
 }
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand

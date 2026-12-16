@@ -1,9 +1,9 @@
-#ifndef OEHEALTH_ASSESSMENTS_ATOM_INTEGRITY_H
-#define OEHEALTH_ASSESSMENTS_ATOM_INTEGRITY_H
+#ifndef VALLIS_MOLHEALTH_ASSESSMENTS_ATOM_INTEGRITY_H
+#define VALLIS_MOLHEALTH_ASSESSMENTS_ATOM_INTEGRITY_H
 
-#include "oehealth/assessment.h"
+#include "vallis/chem/MolHealth/assessment.h"
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Settings for AtomIntegrityAssessment, in angstroms.
 struct AtomIntegrityOptions {
@@ -46,6 +46,6 @@ private:
     AtomIntegrityOptions options_;
 };
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_ASSESSMENTS_ATOM_INTEGRITY_H
+#endif // VALLIS_MOLHEALTH_ASSESSMENTS_ATOM_INTEGRITY_H

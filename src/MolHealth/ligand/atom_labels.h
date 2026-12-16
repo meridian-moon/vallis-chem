@@ -1,13 +1,13 @@
-#ifndef OEHEALTH_SRC_LIGAND_ATOM_LABELS_H
-#define OEHEALTH_SRC_LIGAND_ATOM_LABELS_H
+#ifndef VALLIS_MOLHEALTH_SRC_LIGAND_ATOM_LABELS_H
+#define VALLIS_MOLHEALTH_SRC_LIGAND_ATOM_LABELS_H
 
-#include "oehealth/result.h"
+#include "vallis/chem/MolHealth/result.h"
 
 #include <oechem.h>
 
 #include <vector>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 /// \brief Copies of atom references for messages, with a name for every atom.
 ///
@@ -16,6 +16,6 @@ namespace OEHEALTH::ligand {
 /// empty name; only messages use these.
 std::vector<AtomRef> message_refs(const std::vector<const OEChem::OEAtomBase*>& atoms);
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand
 
-#endif // OEHEALTH_SRC_LIGAND_ATOM_LABELS_H
+#endif // VALLIS_MOLHEALTH_SRC_LIGAND_ATOM_LABELS_H

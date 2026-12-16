@@ -13,7 +13,7 @@ printed page. Its own garbled line must still be present in the text layer
 
 Usage::
 
-    python3 scripts/check_allen_1987.py src/data/allen_1987_organic_bonds.csv paper.pdf
+    python3 scripts/check_allen_1987.py src/MolHealth/data/allen_1987_organic_bonds.csv paper.pdf
 """
 
 from __future__ import annotations

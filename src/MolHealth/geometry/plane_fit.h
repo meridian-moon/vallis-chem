@@ -1,10 +1,10 @@
-#ifndef OEHEALTH_SRC_GEOMETRY_PLANE_FIT_H
-#define OEHEALTH_SRC_GEOMETRY_PLANE_FIT_H
+#ifndef VALLIS_MOLHEALTH_SRC_GEOMETRY_PLANE_FIT_H
+#define VALLIS_MOLHEALTH_SRC_GEOMETRY_PLANE_FIT_H
 
 #include <array>
 #include <vector>
 
-namespace OEHEALTH::geometry {
+namespace Vallis::MolHealth::geometry {
 
 /// \brief Eigenvalues of a symmetric 3x3 matrix, ascending, with unit eigenvectors.
 struct SymmetricEigen {
@@ -32,6 +32,6 @@ struct PlaneDistances {
 /// be finite and there must be at least one.
 PlaneDistances plane_distances(const std::vector<std::array<double, 3>>& points);
 
-} // namespace OEHEALTH::geometry
+} // namespace Vallis::MolHealth::geometry
 
-#endif // OEHEALTH_SRC_GEOMETRY_PLANE_FIT_H
+#endif // VALLIS_MOLHEALTH_SRC_GEOMETRY_PLANE_FIT_H

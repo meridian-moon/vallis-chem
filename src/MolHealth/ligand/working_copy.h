@@ -1,7 +1,7 @@
-#ifndef OEHEALTH_SRC_LIGAND_WORKING_COPY_H
-#define OEHEALTH_SRC_LIGAND_WORKING_COPY_H
+#ifndef VALLIS_MOLHEALTH_SRC_LIGAND_WORKING_COPY_H
+#define VALLIS_MOLHEALTH_SRC_LIGAND_WORKING_COPY_H
 
-#include "oehealth/context.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <oechem.h>
 
@@ -10,7 +10,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace OEHEALTH::ligand {
+namespace Vallis::MolHealth::ligand {
 
 /// \brief Draw a molecule as the Allen patterns expect it.
 ///
@@ -90,6 +90,6 @@ private:
     std::unordered_set<unsigned int> duplicate_names_;
 };
 
-} // namespace OEHEALTH::ligand
+} // namespace Vallis::MolHealth::ligand
 
-#endif // OEHEALTH_SRC_LIGAND_WORKING_COPY_H
+#endif // VALLIS_MOLHEALTH_SRC_LIGAND_WORKING_COPY_H

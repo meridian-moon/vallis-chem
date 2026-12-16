@@ -2,9 +2,9 @@
 
 #include "ligand/planar_groups.h"
 #include "ligand/working_copy.h"
-#include "oehealth/assessments/ligand_planarity.h"
-#include "oehealth/context.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/assessments/ligand_planarity.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <oechem.h>
 
@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -277,4 +277,4 @@ TEST(LigandPlanarity, GroupSpanningTwoResiduesGivesOneFinding) {
         << result.findings.front().message;
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

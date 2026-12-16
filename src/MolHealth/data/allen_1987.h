@@ -1,13 +1,13 @@
-#ifndef OEHEALTH_DATA_ALLEN_1987_H
-#define OEHEALTH_DATA_ALLEN_1987_H
+#ifndef VALLIS_MOLHEALTH_DATA_ALLEN_1987_H
+#define VALLIS_MOLHEALTH_DATA_ALLEN_1987_H
 
-#include "data/row_span.h"
+#include "vallis/chem/MolHealth/detail/row_span.h"
 
-namespace OEHEALTH::data {
+namespace Vallis::MolHealth::data {
 
 /// \brief One usable row of the Allen et al. (1987) table.
 ///
-/// Rows come from src/data/allen_1987_organic_bonds.csv in file order, which
+/// Rows come from src/MolHealth/data/allen_1987_organic_bonds.csv in file order, which
 /// is the order the matcher tries them: the first row whose pattern matches
 /// a bond gives its reference. Text fields are UTF-8.
 struct AllenRow {
@@ -30,6 +30,6 @@ struct AllenRow {
 /// \brief The usable rows, in matching order.
 RowSpan<AllenRow> allen_rows();
 
-} // namespace OEHEALTH::data
+} // namespace Vallis::MolHealth::data
 
-#endif // OEHEALTH_DATA_ALLEN_1987_H
+#endif // VALLIS_MOLHEALTH_DATA_ALLEN_1987_H

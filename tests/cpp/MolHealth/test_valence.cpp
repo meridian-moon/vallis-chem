@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
-#include "oehealth/assessments/valence.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/assessments/valence.h"
 
 #include <set>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -109,4 +109,4 @@ TEST(ValenceAssessment, EmptyMoleculeIsNotApplicable) {
     EXPECT_FALSE(result.message.empty());
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

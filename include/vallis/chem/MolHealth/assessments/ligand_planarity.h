@@ -1,9 +1,9 @@
-#ifndef OEHEALTH_ASSESSMENTS_LIGAND_PLANARITY_H
-#define OEHEALTH_ASSESSMENTS_LIGAND_PLANARITY_H
+#ifndef VALLIS_MOLHEALTH_ASSESSMENTS_LIGAND_PLANARITY_H
+#define VALLIS_MOLHEALTH_ASSESSMENTS_LIGAND_PLANARITY_H
 
-#include "oehealth/assessment.h"
+#include "vallis/chem/MolHealth/assessment.h"
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 /// \brief Settings for LigandPlanarityAssessment, in angstroms.
 struct LigandPlanarityOptions {
@@ -39,6 +39,6 @@ private:
     LigandPlanarityOptions options_;
 };
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth
 
-#endif // OEHEALTH_ASSESSMENTS_LIGAND_PLANARITY_H
+#endif // VALLIS_MOLHEALTH_ASSESSMENTS_LIGAND_PLANARITY_H

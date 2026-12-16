@@ -1,15 +1,18 @@
 #include <gtest/gtest.h>
 
-#include "oehealth/oehealth.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/MolHealth.h"
+#include "vallis/chem/MolHealth/detail/common.h"
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -91,6 +94,77 @@ std::vector<int> residue_numbers(const std::vector<ResidueSeverity>& severities)
     return numbers;
 }
 
+/// A reference to a real atom of mol, so that annotate_molecule accepts it.
+AtomRef atom_of(const OEChem::OEMolBase& mol, int residue_number, const std::string& name,
+                AtomRole role = AtomRole::SUBJECT) {
+    const OEChem::OEAtomBase* atom = find_atom(mol, residue_number, name);
+    if (atom == nullptr) {
+        throw std::runtime_error("no atom " + name + " in residue " +
+                                 std::to_string(residue_number));
+    }
+    AtomRef ref = make_atom_ref(atom);
+    ref.role = role;
+    return ref;
+}
+
+/// A hand-built result on crambin in the shape of the protein suite's findings.
+///
+/// No vallis-chem check emits PARTNER atoms or RESIDUE findings, so the index
+/// and annotation rules for them are tested on this result instead. CYS 4 O is
+/// only ever a PARTNER; ALA 45 N is the subject of an angle finding and a
+/// buried finding; TYR 29 N has an INFO finding of its own while another TYR 29
+/// atom has a WARNING; ALA 45 C is in no finding. With \p missing_atoms, a
+/// RESIDUE finding whose only atom is ARG 10 N as CONTEXT is added, as the
+/// missing-atom check reports a truncated ARG 10.
+AssessmentResult crambin_result(const OEChem::OEMolBase& mol, bool missing_atoms = false) {
+    AssessmentResult angles;
+    angles.assessment = "bond_angles";
+    angles.status = Status::WARN;
+    angles.findings = {
+        finding("bond_angle_outlier", Severity::WARNING,
+                {atom_of(mol, 29, "CA"), atom_of(mol, 29, "CB"), atom_of(mol, 29, "CG")}),
+        finding("bond_angle_outlier", Severity::WARNING,
+                {atom_of(mol, 44, "C"), atom_of(mol, 45, "N"), atom_of(mol, 45, "CA")}),
+    };
+    AssessmentResult buried;
+    buried.assessment = "buried_unsatisfied_hbonds";
+    buried.status = Status::WARN;
+    buried.findings = {
+        finding("buried_highly_unsatisfied", Severity::WARNING,
+                {atom_of(mol, 6, "N"), atom_of(mol, 4, "O", AtomRole::PARTNER)}),
+        finding("buried_unsatisfied", Severity::INFO, {atom_of(mol, 29, "N")}),
+        finding("buried_highly_unsatisfied", Severity::WARNING,
+                {atom_of(mol, 45, "N"), atom_of(mol, 4, "O", AtomRole::PARTNER)}),
+    };
+    AssessmentResult root;
+    root.assessment = "hand_built";
+    root.status = Status::WARN;
+    root.children = {angles};
+    if (missing_atoms) {
+        AssessmentResult missing;
+        missing.assessment = "missing_atoms";
+        missing.status = Status::WARN;
+        missing.findings = {finding("missing_atoms", Severity::WARNING,
+                                    {atom_of(mol, 10, "N", AtomRole::CONTEXT)},
+                                    FindingKind::RESIDUE)};
+        root.children.push_back(missing);
+    }
+    root.children.push_back(buried);
+    return root;
+}
+
+/// Atom indices of the subjects in crambin_result, sorted as AtomSeverities sorts them.
+std::vector<unsigned int> crambin_result_subjects(const OEChem::OEMolBase& mol) {
+    const std::vector<std::pair<int, std::string>> subjects = {
+        {6, "N"}, {29, "N"}, {29, "CA"}, {29, "CB"}, {29, "CG"}, {44, "C"}, {45, "N"}, {45, "CA"}};
+    std::vector<unsigned int> indices;
+    for (const auto& [residue_number, name] : subjects) {
+        indices.push_back(find_atom(mol, residue_number, name)->GetIdx());
+    }
+    std::sort(indices.begin(), indices.end());
+    return indices;
+}
+
 } // namespace
 
 TEST(FindingIndex, FindingsAreDepthFirst) {
@@ -129,11 +203,11 @@ TEST(FindingIndex, OutlivesTheResult) {
 TEST(FindingIndex, CrambinForAtomFindsAPartner) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const FindingIndex index(make_protein_health_suite()->Run(mol));
-    // bond_lengths 2, bond_angles 3, buried_unsatisfied_hbonds 5.
-    ASSERT_EQ(index.Findings().size(), 10U);
-    EXPECT_EQ(index.Findings()[0].assessment, "bond_lengths");
-    EXPECT_EQ(index.Findings()[9].assessment, "buried_unsatisfied_hbonds");
+    const FindingIndex index(crambin_result(mol));
+    // bond_angles 2, buried_unsatisfied_hbonds 3.
+    ASSERT_EQ(index.Findings().size(), 5U);
+    EXPECT_EQ(index.Findings()[0].assessment, "bond_angles");
+    EXPECT_EQ(index.Findings()[4].assessment, "buried_unsatisfied_hbonds");
     // CYS 4 O is the PARTNER of the buried SER 6 N and ALA 45 N, and no subject.
     const std::vector<LocatedFinding> found = index.ForAtom(find_atom(mol, 4, "O")->GetIdx());
     ASSERT_EQ(found.size(), 2U);
@@ -150,7 +224,7 @@ TEST(FindingIndex, CrambinForAtomFindsAPartner) {
 TEST(FindingIndex, CrambinForResidue) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const FindingIndex index(make_protein_health_suite()->Run(mol));
+    const FindingIndex index(crambin_result(mol));
     // CYS 4 holds only partner atoms, which ForResidue counts in any role.
     EXPECT_EQ(index.ForResidue("A", 4).size(), 2U);
     EXPECT_EQ(codes(index.ForResidue("A", 45)),
@@ -219,32 +293,32 @@ TEST(FindingIndex, ResidueSeveritiesSortByChainNumberAndInsertion) {
 TEST(FindingIndex, CrambinSeverities) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const FindingIndex index(make_protein_health_suite()->Run(mol));
+    const FindingIndex index(crambin_result(mol));
     const std::vector<AtomSeverity> atoms = index.AtomSeverities();
-    // Seven bond and angle atoms (ALA 45 N counted once) and five buried atoms;
-    // the partners CYS 4 O, SER 6 O and ASN 46 N are not listed.
-    EXPECT_EQ(atom_indices(atoms),
-              (std::vector<unsigned int>{33, 47, 66, 67, 69, 166, 167, 204, 205, 206, 260, 261, 269,
-                                         304, 313, 314, 317}));
+    // Six angle atoms and three buried atoms, ALA 45 N counted once; the
+    // partner CYS 4 O is not listed.
+    EXPECT_EQ(atom_indices(atoms), crambin_result_subjects(mol));
+    const unsigned int tyr29_n = find_atom(mol, 29, "N")->GetIdx();
     for (const AtomSeverity& entry : atoms) {
-        EXPECT_EQ(entry.severity, Severity::WARNING);
+        EXPECT_EQ(entry.severity,
+                  entry.atom.atom_idx == tyr29_n ? Severity::INFO : Severity::WARNING)
+            << entry.atom.atom_idx;
     }
-    EXPECT_EQ(residue_numbers(index.ResidueSeverities()),
-              (std::vector<int>{6, 8, 10, 23, 29, 37, 39, 44, 45}));
+    // CYS 4 holds only the partner, so it is not listed either.
+    EXPECT_EQ(residue_numbers(index.ResidueSeverities()), (std::vector<int>{6, 29, 44, 45}));
 }
 
 TEST(FindingIndex, DamagedCrambinSeveritiesIncludeTheMissingAtomsResidue) {
     OEChem::OEGraphMol mol;
     read_damaged_crambin(mol);
-    const FindingIndex index(make_protein_health_suite()->Run(mol));
+    const FindingIndex index(crambin_result(mol, true));
     const unsigned int arg10_n = find_atom(mol, 10, "N")->GetIdx();
     const std::vector<AtomSeverity> atoms = index.AtomSeverities();
     for (const AtomSeverity& entry : atoms) {
         EXPECT_NE(entry.atom.atom_idx, arg10_n) << "ARG 10 N is only context";
     }
     const std::vector<ResidueSeverity> residues = index.ResidueSeverities();
-    EXPECT_EQ(residue_numbers(residues),
-              (std::vector<int>{6, 8, 10, 23, 24, 26, 29, 37, 39, 44, 45}));
+    EXPECT_EQ(residue_numbers(residues), (std::vector<int>{6, 10, 29, 44, 45}));
     std::map<int, Severity> by_number;
     for (const ResidueSeverity& entry : residues) {
         by_number[entry.residue_number] = entry.severity;
@@ -263,7 +337,7 @@ TEST(FindingIndex, DamagedCrambinSeveritiesIncludeTheMissingAtomsResidue) {
 TEST(AnnotateMolecule, CrambinBfactorsAndTags) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = make_protein_health_suite()->Run(mol);
+    const AssessmentResult result = crambin_result(mol);
     annotate_molecule(mol, result);
     const OEChem::OEAtomBase* ala45_n = find_atom(mol, 45, "N");
     EXPECT_EQ(bfactor_of(ala45_n), 2.0F);
@@ -283,7 +357,7 @@ TEST(AnnotateMolecule, CrambinBfactorsAndTags) {
 TEST(AnnotateMolecule, ByResidueSpreadsSeverityAndCodes) {
     OEChem::OEGraphMol mol;
     read_damaged_crambin(mol);
-    const AssessmentResult result = make_protein_health_suite()->Run(mol);
+    const AssessmentResult result = crambin_result(mol, true);
     AnnotationOptions options;
     options.by_residue = true;
     annotate_molecule(mol, result, options);
@@ -303,7 +377,7 @@ TEST(AnnotateMolecule, ByResidueSpreadsSeverityAndCodes) {
 TEST(AnnotateMolecule, SwitchesLimitWhatIsWritten) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = make_protein_health_suite()->Run(mol);
+    const AssessmentResult result = crambin_result(mol);
     const OEChem::OEAtomBase* ala45_n = find_atom(mol, 45, "N");
     const float original = bfactor_of(ala45_n);
     ASSERT_NE(original, 2.0F);
@@ -328,7 +402,7 @@ TEST(AnnotateMolecule, SwitchesLimitWhatIsWritten) {
 TEST(AnnotateMolecule, AnnotatingAgainReplacesTags) {
     OEChem::OEGraphMol mol;
     read_damaged_crambin(mol);
-    const AssessmentResult result = make_protein_health_suite()->Run(mol);
+    const AssessmentResult result = crambin_result(mol, true);
     AnnotationOptions by_residue;
     by_residue.by_residue = true;
     annotate_molecule(mol, result, by_residue);
@@ -352,7 +426,7 @@ TEST(AnnotateMolecule, AnnotatingAgainReplacesTags) {
 TEST(AnnotateMolecule, ReplacesTagsHoldingTheWrongType) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = make_protein_health_suite()->Run(mol);
+    const AssessmentResult result = crambin_result(mol);
     OEChem::OEAtomBase* ala45_n = find_atom(mol, 45, "N");
     // OEChem refuses a write whose type differs from the tag's existing type.
     ala45_n->SetStringData(OESystem::OEGetTag("oehealth_severity"), "stale");
@@ -378,7 +452,7 @@ TEST(AnnotateMolecule, NoFindingsGivesZeroEverywhere) {
 TEST(AnnotateMolecule, MismatchThrowsAndLeavesTheMoleculeUnchanged) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = make_protein_health_suite()->Run(mol);
+    const AssessmentResult result = crambin_result(mol);
     // The last finding is ALA 45 N's buried finding; change its partner, CYS 4 O,
     // so that the check must reach past the subject atoms.
     const std::vector<std::pair<std::string, void (*)(AtomRef&)>> edits = {
@@ -416,4 +490,4 @@ TEST(AnnotateMolecule, MismatchThrowsAndLeavesTheMoleculeUnchanged) {
     }
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

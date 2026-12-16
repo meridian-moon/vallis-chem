@@ -6,7 +6,7 @@
 #include <cmath>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 using Matrix = std::array<std::array<double, 3>, 3>;
 
@@ -63,4 +63,4 @@ TEST(PlaneDistances, CollinearAndCoincidentPointsAreAtZero) {
     EXPECT_EQ(geometry::plane_distances(same).max_distance, 0.0);
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test

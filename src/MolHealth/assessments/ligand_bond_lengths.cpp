@@ -1,17 +1,17 @@
-#include "oehealth/assessments/ligand_bond_lengths.h"
+#include "vallis/chem/MolHealth/assessments/ligand_bond_lengths.h"
 
-#include "common.h"
-#include "geometry/measure.h"
 #include "ligand/allen_matcher.h"
 #include "ligand/atom_labels.h"
 #include "ligand/working_copy.h"
+#include "vallis/chem/MolHealth/detail/common.h"
+#include "vallis/chem/MolHealth/detail/measure.h"
 
 #include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 LigandBondLengthAssessment::LigandBondLengthAssessment(const LigandBondLengthOptions& options)
     : options_(options) {
@@ -111,4 +111,4 @@ AssessmentResult LigandBondLengthAssessment::Assess(const StructureContext& ctx)
     return result;
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

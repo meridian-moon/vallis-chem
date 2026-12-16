@@ -1,11 +1,11 @@
-#include "oehealth/assessments/ligand_planarity.h"
+#include "vallis/chem/MolHealth/assessments/ligand_planarity.h"
 
-#include "common.h"
-#include "geometry/measure.h"
 #include "geometry/plane_fit.h"
 #include "ligand/atom_labels.h"
 #include "ligand/planar_groups.h"
 #include "ligand/working_copy.h"
+#include "vallis/chem/MolHealth/detail/common.h"
+#include "vallis/chem/MolHealth/detail/measure.h"
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 namespace {
 
@@ -117,4 +117,4 @@ AssessmentResult LigandPlanarityAssessment::Assess(const StructureContext& ctx) 
     return result;
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

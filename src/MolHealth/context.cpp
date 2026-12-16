@@ -1,12 +1,12 @@
-#include "oehealth/context.h"
+#include "vallis/chem/MolHealth/context.h"
 
-#include "common.h"
+#include "vallis/chem/MolHealth/detail/common.h"
 
 #include <map>
 #include <memory>
 #include <tuple>
 
-namespace OEHEALTH {
+namespace Vallis::MolHealth {
 
 const OEChem::OEAtomBase* ResidueInfo::FindAtom(const std::string& atom_name) const {
     const std::string wanted = trim(atom_name);
@@ -83,4 +83,4 @@ const std::vector<ResidueInfo>& StructureContext::GetResidues() const {
     return *residues_;
 }
 
-} // namespace OEHEALTH
+} // namespace Vallis::MolHealth

@@ -2,9 +2,9 @@
 
 #include "ligand/allen_matcher.h"
 #include "ligand/working_copy.h"
-#include "oehealth/assessments/ligand_bond_lengths.h"
-#include "oehealth/context.h"
 #include "test_helpers.h"
+#include "vallis/chem/MolHealth/assessments/ligand_bond_lengths.h"
+#include "vallis/chem/MolHealth/context.h"
 
 #include <oechem.h>
 
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEHEALTH::test {
+namespace Vallis::MolHealth::test {
 
 namespace {
 
@@ -299,4 +299,4 @@ TEST(LigandBondLengths, BondBetweenTwoSugarsGivesOneFinding) {
     EXPECT_EQ(findings_for(result, first, second).size(), 1U);
 }
 
-} // namespace OEHEALTH::test
+} // namespace Vallis::MolHealth::test
