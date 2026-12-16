@@ -128,6 +128,7 @@ def test_restaging_keeps_unchanged_files():
 
 @pytest.mark.slow
 def test_restaging_removes_stale_headers():
+    _skip_outside_checkout()
     stale = Path(get_include(), "vallis", "chem", "stale_test_header.h")
     stale.write_text("// not in include/\n")
     try:

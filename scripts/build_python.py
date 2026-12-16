@@ -494,6 +494,9 @@ def run_delocate(project_dir, python_exe, wheel_file, openeye_info, config,
             '-w', str(delocated_dir),
             '-v',
             '--ignore-missing-dependencies',
+            # Delocate only treats @loader_path/ and @executable_path/ rpaths
+            # as safe, so it would drop the extensions' bare @loader_path.
+            '--no-sanitize-rpaths',
             *exclude_args,
             str(wheel_file)
         ], capture_output=True, text=True)
@@ -552,7 +555,8 @@ def run_delocate(project_dir, python_exe, wheel_file, openeye_info, config,
             wheel_file = final_path
 
             # Add RPATH back for OpenEye libraries
-            print_step("Adding RPATH for openeye-toolkits libraries...")
+            if config.get('rpath-strategy', 'platform') != 'none':
+                print_step("Adding RPATH for openeye-toolkits libraries...")
             wheel_file = fix_rpath_and_sign(wheel_file, openeye_info, config)
 
     except Exception as e:

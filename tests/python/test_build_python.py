@@ -79,3 +79,6 @@ def test_delocate_excludes_configured_libraries(tmp_path, wheel, monkeypatch):
     )
     cmd = next(c for c in recorded if "delocate.cmd.delocate_wheel" in c)
     assert cmd[cmd.index("--exclude") + 1] == "libvallis_chem"
+    # The bare @loader_path rpath is not "sanitary" to delocate and would be
+    # deleted from the extensions without this flag.
+    assert "--no-sanitize-rpaths" in cmd
