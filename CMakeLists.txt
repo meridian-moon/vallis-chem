@@ -102,6 +102,29 @@ endif()
 
 find_package(OpenEye REQUIRED)
 
+# The mmCIF reader needs zlib. FindOpenEye defines ZLIB::ZLIB everywhere
+# except a Windows shared build, where OpenEye's zlib stays inside
+# oeplatform.dll and nothing reaches the link line. Fetch the zlib release
+# FindOpenEye uses for static Windows builds and link it statically into
+# vallis_chem; SKIP_INSTALL_ALL keeps zlib's own files out of the wheel.
+if(WIN32 AND NOT TARGET ZLIB::ZLIB)
+    set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(SKIP_INSTALL_ALL ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(
+        zlib
+        GIT_REPOSITORY https://github.com/madler/zlib.git
+        GIT_TAG v1.3.1
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(zlib)
+    # zlib 1.3.1 sets its include directories per directory, not on the target.
+    target_include_directories(zlibstatic INTERFACE
+        $<BUILD_INTERFACE:${zlib_SOURCE_DIR}>
+        $<BUILD_INTERFACE:${zlib_BINARY_DIR}>
+    )
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
+endif()
+
 # Library
 #
 # Each module in VALLIS_CHEM_MODULES contributes the sources listed in
@@ -225,10 +248,10 @@ target_link_libraries(vallis_chem
         OpenEye::OEGrid
         OpenEye::OEBio
     PRIVATE
-        # The mmCIF reader verifies gzip input with zlib. FindOpenEye already
-        # defines ZLIB::ZLIB because OEPlatform links it. BUILD_INTERFACE keeps
-        # install(EXPORT) working on Windows, where ZLIB::ZLIB aliases the
-        # unexported FetchContent target zlibstatic.
+        # The mmCIF reader verifies gzip input with zlib (see the ZLIB::ZLIB
+        # block above). BUILD_INTERFACE keeps install(EXPORT) working on
+        # Windows, where ZLIB::ZLIB aliases the unexported FetchContent target
+        # zlibstatic.
         $<BUILD_INTERFACE:ZLIB::ZLIB>
         # MolHealth's ligand working copy uses QuacPac's hypervalent
         # normalization.
