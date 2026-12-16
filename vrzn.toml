@@ -7,35 +7,32 @@ file = "python/pyproject.toml"
 type = "pyproject-version"
 
 [[locations]]
-file = "python/vallischem/__init__.py"
+file = "python/vallis/chem/__init__.py"
 type = "python-dunder"
 
 [[locations]]
-file = "python/vallischem/__init__.py"
+file = "python/vallis/chem/__init__.py"
 type = "python-version-info"
 
 [[locations]]
 file = "CMakeLists.txt"
 type = "cmake-project"
 
+# The one definition of the version macros. MolHealth.i and MolIO.i both
+# %include it, and MolIO's Python proxy builds its __version__ from them.
 [[locations]]
-file = "include/vallischem/vallischem.h"
+file = "include/vallis/chem/MolIO/version.h"
 type = "c-define"
-prefix = "VALLISCHEM"
+prefix = "VALLIS_CHEM"
 
 [[locations]]
-file = "swig/vallischem.i"
-type = "c-define"
-prefix = "VALLISCHEM"
-
-[[locations]]
-file = "tests/python/test_vallischem.py"
+file = "tests/python/test_runtime.py"
 type = "custom"
-template = 'vallischem\.__version__ == "{version}"'
+template = 'vallis\.chem\.__version__ == "{version}"'
 label = "test-version-string"
 
 [[locations]]
-file = "tests/python/test_vallischem.py"
+file = "tests/python/test_runtime.py"
 type = "custom"
-template = 'vallischem\.__version_info__ == \({info_tuple}\)'
+template = 'vallis\.chem\.__version_info__ == \({info_tuple}\)'
 label = "test-version-info"

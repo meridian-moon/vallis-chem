@@ -149,9 +149,8 @@ void _install_exception_types(PyObject* err,
 // ============================================================================
 // Version macros
 // ============================================================================
-#define VALLIS_CHEM_VERSION_MAJOR 0
-#define VALLIS_CHEM_VERSION_MINOR 1
-#define VALLIS_CHEM_VERSION_PATCH 0
+// The one definition lives in version.h, which vrzn keeps current.
+%include "vallis/chem/MolIO/version.h"
 
 // ============================================================================
 // Header includes for SWIG compilation
@@ -1192,7 +1191,9 @@ def formats():
     return list(FormatRegistry.instance().formats())
 
 
-__version__ = "0.5.0"
+__version__ = (
+    f"{VALLIS_CHEM_VERSION_MAJOR}.{VALLIS_CHEM_VERSION_MINOR}.{VALLIS_CHEM_VERSION_PATCH}"
+)
 
 _install_exception_types(Error, FormatError, FileError)
 %}

@@ -1,0 +1,39 @@
+# Changelog
+
+## 0.1.0
+
+First release of vallis-chem. It is a fresh import of two projects, without
+their histories:
+
+- oeio 0.7.6 (commit 9bfde6c) becomes the `MolIO` module, `vallis.chem.MolIO`
+  in Python and `Vallis::MolIO` in C++.
+- oehealth 0.4.0 (commit 31aa4dc), its framework, generic checks and ligand
+  checks, becomes the `MolHealth` module, `vallis.chem.MolHealth` and
+  `Vallis::MolHealth`. The protein checks and protein suites moved to
+  vallis-bio.
+
+Changes from the sources:
+
+- One shared library, `libvallis_chem`, replaces `liboeio.a` and
+  `liboehealth.a`, and OpenEye is linked as shared libraries from the
+  `openeye-toolkits` wheel. One SWIG extension per module
+  (`_MolIO_ext`, `_MolHealth_ext`) is written beside it.
+- Public headers moved to `vallis/chem/MolIO/` and `vallis/chem/MolHealth/`;
+  header guards, macros and CMake options use the `VALLIS_MOLIO_*`,
+  `VALLIS_MOLHEALTH_*` and `VALLIS_CHEM_*` prefixes; the version macros are
+  `VALLIS_CHEM_VERSION_*`, defined once in `vallis/chem/MolIO/version.h`.
+- The format plugin entry-point group is `vallis.chem.MolIO.plugins`.
+- mmCIF private categories are named `_vallis_*`. The `_oeio_*` categories
+  written by oeio 0.7.x are not read: such a file still reads, but the data
+  those categories carried is not restored.
+- The command line is `molhealth` (`check` and `list`), built from tables of
+  suites and assessments so that vallis-bio can add `structurehealth`. Its
+  default suite is `ligand_geometry`.
+- The package provides `vallis.chem.get_include()`, `get_swig_dir()`,
+  `get_cmake_dir()` and `get_library_dir()`, and every build stages an SDK for
+  downstream libraries.
+- The JSON report keeps schema version 2 and the key `oehealth_version`; the
+  annotation tags keep the names `oehealth_severity` and `oehealth_codes`.
+- Decision records of oehealth whose subject is the framework, the generic
+  checks or the ligand checks are in `docs/hyperpowers/decisions/`.
+- Versions are managed with vrzn (`vrzn.toml`).
