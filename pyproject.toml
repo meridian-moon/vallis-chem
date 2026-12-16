@@ -40,7 +40,7 @@ addopts = "-v"
 cmake.version = ">=3.21"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_MolIO_python"]
+build.targets = ["_MolIO_python", "_MolHealth_python"]
 wheel.install-dir = "."
 logging.level = "INFO"
 strict-config = false

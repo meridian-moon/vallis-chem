@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
-TABLE = ROOT / "src" / "data" / "allen_1987_organic_bonds.csv"
+ROOT = Path(__file__).resolve().parents[3]
+TABLE = ROOT / "src" / "MolHealth" / "data" / "allen_1987_organic_bonds.csv"
 CHECKER = ROOT / "scripts" / "check_allen_1987.py"
 
 EXTRACTED_FIELDS = ["Bond", "Substructure", "d", "m", "sigma", "q_l", "q_u", "n", "Note"]

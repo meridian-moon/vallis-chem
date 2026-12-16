@@ -9,11 +9,11 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "scripts" / "generate_allen_1987.py"
 EXCERPT = ROOT / "tests" / "data" / "allen_1987_excerpt.csv"
-TABLE_CSV = ROOT / "src" / "data" / "allen_1987_organic_bonds.csv"
-COMMITTED_TABLE = ROOT / "src" / "data" / "allen_1987.cpp"
+TABLE_CSV = ROOT / "src" / "MolHealth" / "data" / "allen_1987_organic_bonds.csv"
+COMMITTED_TABLE = ROOT / "src" / "MolHealth" / "data" / "allen_1987.cpp"
 COMMITTED_EXAMPLES = ROOT / "tests" / "cpp" / "allen_1987_examples.h"
 
 

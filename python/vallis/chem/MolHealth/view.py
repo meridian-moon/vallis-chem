@@ -1,6 +1,6 @@
-"""Draw oehealth findings in cnotebook's 3D viewer and in 2D depictions.
+"""Draw MolHealth findings in cnotebook's 3D viewer and in 2D depictions.
 
-Install the optional dependencies with ``pip install "oehealth[view]"``.
+Install the optional dependencies with ``pip install "vallis-chem[view]"``.
 """
 
 from __future__ import annotations
@@ -16,23 +16,23 @@ try:
     from cnotebook.core.convert import convert_molecule
 except ImportError as error:
     raise ImportError(
-        'oehealth.view needs cnotebook; install it with: pip install "oehealth[view]"'
+        'vallis.chem.MolHealth.view needs cnotebook; install it with: '
+        'pip install "vallis-chem[view]"'
     ) from error
 
 from openeye import oechem, oedepict
-
-import oehealth
+from vallis.chem import MolHealth
 
 __all__ = ["SEVERITY_COLORS", "depict_2d", "show_3d"]
 
 SEVERITY_COLORS: dict[int, str] = {
-    oehealth.Severity_INFO: "#4C78A8",
-    oehealth.Severity_WARNING: "#F58518",
-    oehealth.Severity_ERROR: "#E45756",
+    MolHealth.Severity_INFO: "#4C78A8",
+    MolHealth.Severity_WARNING: "#F58518",
+    MolHealth.Severity_ERROR: "#E45756",
 }
 
 # Severities in drawing order, so that a later (worse) colour wins on an atom.
-_SEVERITY_ORDER = (oehealth.Severity_INFO, oehealth.Severity_WARNING, oehealth.Severity_ERROR)
+_SEVERITY_ORDER = (MolHealth.Severity_INFO, MolHealth.Severity_WARNING, MolHealth.Severity_ERROR)
 
 # Five columns hold the serial of a PDB atom record.
 _MAX_PDB_ATOMS = 99_999
@@ -54,11 +54,11 @@ _ResidueKey = tuple[str, int, str]
 _Record = tuple[str, int, str]
 
 
-def _findings(result: oehealth.AssessmentResult, min_severity: int) -> list[oehealth.Finding]:
+def _findings(result: MolHealth.AssessmentResult, min_severity: int) -> list[MolHealth.Finding]:
     """Return the findings of a result tree at or above a severity, depth first."""
     return [
         located.finding
-        for located in oehealth.FindingIndex(result).Findings()
+        for located in MolHealth.FindingIndex(result).Findings()
         if located.finding.severity >= min_severity
     ]
 
@@ -148,7 +148,7 @@ def _selection(entry: str, serials: Iterable[int]) -> str:
     return f"entry {entry} and ({terms})"
 
 
-def _points_molecule(points: list[oehealth.Point], title: str) -> oechem.OEGraphMol:
+def _points_molecule(points: list[MolHealth.Point], title: str) -> oechem.OEGraphMol:
     """Return a molecule with one unbonded atom at each point."""
     mol = oechem.OEGraphMol()
     mol.SetTitle(title)
@@ -162,9 +162,9 @@ def _points_molecule(points: list[oehealth.Point], title: str) -> oechem.OEGraph
 
 def show_3d(
     mol: oechem.OEMolBase,
-    result: oehealth.AssessmentResult,
+    result: MolHealth.AssessmentResult,
     *,
-    min_severity: int = oehealth.Severity_INFO,
+    min_severity: int = MolHealth.Severity_INFO,
     viewer: C3D | None = None,
     name: str | None = None,
 ) -> C3D:
@@ -216,7 +216,7 @@ def show_3d(
 
     unmatched = 0
 
-    def serial(ref: oehealth.AtomRef) -> int | None:
+    def serial(ref: MolHealth.AtomRef) -> int | None:
         nonlocal unmatched
         found = serial_of.get(position_of.get(ref.atom_idx, -1))
         record = None if found is None else found[1]
@@ -246,7 +246,7 @@ def show_3d(
     colored: dict[int, set[int]] = defaultdict(set)
     distances: list[tuple[int, int]] = []
     labels: list[tuple[int, str]] = []
-    points: list[oehealth.Point] = []
+    points: list[MolHealth.Point] = []
     for finding in findings:
         mapped = [(ref, serial(ref)) for ref in finding.atoms]
         for ref, number in mapped:
@@ -254,26 +254,26 @@ def show_3d(
                 continue
             referenced.add(number)
             residues.add((ref.chain_id, ref.residue_number, ref.insert_code))
-            if ref.role == oehealth.AtomRole_SUBJECT:
+            if ref.role == MolHealth.AtomRole_SUBJECT:
                 colored[finding.severity].add(number)
         kind = finding.kind
         numbers = [number for _, number in mapped]
-        if kind in (oehealth.FindingKind_CONTACT, oehealth.FindingKind_LINK):
+        if kind in (MolHealth.FindingKind_CONTACT, MolHealth.FindingKind_LINK):
             ends = [number for number in numbers if number is not None]
             if len(numbers) == 2 and len(ends) == 2:
                 distances.append((ends[0], ends[1]))
-        elif kind == oehealth.FindingKind_ATOM:
+        elif kind == MolHealth.FindingKind_ATOM:
             subject = next(
-                (n for r, n in mapped if r.role == oehealth.AtomRole_SUBJECT and n is not None),
+                (n for r, n in mapped if r.role == MolHealth.AtomRole_SUBJECT and n is not None),
                 None,
             )
             partner = next(
-                (n for r, n in mapped if r.role == oehealth.AtomRole_PARTNER and n is not None),
+                (n for r, n in mapped if r.role == MolHealth.AtomRole_PARTNER and n is not None),
                 None,
             )
             if subject is not None and partner is not None:
                 distances.append((subject, partner))
-        elif kind == oehealth.FindingKind_RESIDUE:
+        elif kind == MolHealth.FindingKind_RESIDUE:
             anchor = next((n for r, n in mapped if r.atom_name == "CA" and n is not None), None)
             if anchor is None:
                 anchor = numbers[0] if numbers else None
@@ -359,10 +359,10 @@ def _color(severity: int) -> oechem.OEColor:
 
 def depict_2d(
     mol: oechem.OEMolBase,
-    result: oehealth.AssessmentResult,
+    result: MolHealth.AssessmentResult,
     *,
     residue: tuple[str, int] | tuple[str, int, str] | None = None,
-    min_severity: int = oehealth.Severity_INFO,
+    min_severity: int = MolHealth.Severity_INFO,
     width: float = 400,
     height: float = 300,
 ) -> oedepict.OE2DMolDisplay:
@@ -391,30 +391,30 @@ def depict_2d(
     display = oedepict.OE2DMolDisplay(depicted, opts)
     # The display refers to the molecule rather than copying it, and rendering a
     # display whose molecule was collected hangs, so the display keeps it alive.
-    display._oehealth_molecule = depicted
+    display._molhealth_molecule = depicted
     findings = _findings(result, min_severity)
     for severity in _SEVERITY_ORDER:
         for finding in findings:
             if finding.severity != severity:
                 continue
-            subjects = [ref for ref in finding.atoms if ref.role == oehealth.AtomRole_SUBJECT]
+            subjects = [ref for ref in finding.atoms if ref.role == MolHealth.AtomRole_SUBJECT]
             if not subjects or any(ref.atom_idx not in atom_of for ref in subjects):
                 continue
             atoms = [atom_of[ref.atom_idx] for ref in subjects]
             highlight = oechem.OEAtomBondSet()
-            if finding.kind == oehealth.FindingKind_BOND and len(atoms) == 2:
+            if finding.kind == MolHealth.FindingKind_BOND and len(atoms) == 2:
                 bond = depicted.GetBond(atoms[0], atoms[1])
                 if bond is not None:
                     highlight.AddBond(bond)
                     highlight.AddAtoms(atoms)
-            elif finding.kind == oehealth.FindingKind_GROUP:
+            elif finding.kind == MolHealth.FindingKind_GROUP:
                 highlight.AddAtoms(atoms)
                 for i, first in enumerate(atoms):
                     for second in atoms[i + 1 :]:
                         bond = depicted.GetBond(first, second)
                         if bond is not None:
                             highlight.AddBond(bond)
-            elif finding.kind == oehealth.FindingKind_ATOM:
+            elif finding.kind == MolHealth.FindingKind_ATOM:
                 highlight.AddAtom(atoms[0])
             else:
                 continue

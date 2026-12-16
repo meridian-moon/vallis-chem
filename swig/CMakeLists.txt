@@ -60,3 +60,22 @@ set_target_properties(_MolIO_python PROPERTIES
     OUTPUT_NAME _MolIO_ext
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
+
+openeye_add_swig_module(
+    NAME _MolHealth
+    SWIG_FILE MolHealth.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS "-doxygen" "-interface" "_MolHealth_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+    # windows.h, reached through OpenEye's headers, pulls in wingdi.h, whose
+    # ERROR macro breaks the wrapper's uses of Severity::ERROR and
+    # Status::ERROR. NOGDI keeps wingdi.h out, as for vallis_chem.
+    COMPILE_DEFS $<$<PLATFORM_ID:Windows>:NOGDI>
+)
+set_target_properties(_MolHealth_python PROPERTIES
+    OUTPUT_NAME _MolHealth_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
