@@ -68,7 +68,7 @@ namespace {
 ///
 /// OEGetFormatExtension returns a comma-separated list without dots
 /// (e.g. "sdf,sd"). Deriving the list from OEChem means formats OEChem adds
-/// open through MolIO without an MolIO change.
+/// open through MolIO without a MolIO change.
 std::vector<std::string> oechem_extensions() {
     std::vector<std::string> exts;
     auto add = [&exts](const std::string& ext) {

@@ -170,7 +170,7 @@ void expect_alt_loc_parity(unsigned int pdb_flavor, unsigned int mmcif_flavor,
     for (const OEChem::OEAtomBase* a : atoms_of(theirs))
         their_alt_locs += OEChem::OEAtomGetResidue(a).GetAlternateLocation();
     // Pins the observed OEChem rule itself, so a toolkit change shows up here
-    // rather than only as an MolIO parity failure.
+    // rather than only as a MolIO parity failure.
     EXPECT_EQ(their_alt_locs, expected_alt_locs);
     expect_same_molecule_atoms(ours, theirs);
 }

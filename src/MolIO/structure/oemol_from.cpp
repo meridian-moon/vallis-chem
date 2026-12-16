@@ -58,7 +58,7 @@ struct Built {
     /// [chain][residue][atom] -> molecule atom, and its inverse.
     std::vector<std::vector<std::vector<const OEChem::OEAtomBase*>>> by_ref;
     std::unordered_map<const OEChem::OEAtomBase*, AtomRef> ref_of;
-    /// [chain][residue]: label ids came from the molecule (an MolIO or OEChem
+    /// [chain][residue]: label ids came from the molecule (a MolIO or OEChem
     /// mmCIF read), not from OEChem's PDB reader or a built molecule.
     std::vector<std::vector<bool>> labelled;
     std::vector<std::vector<Kind>> kind;
