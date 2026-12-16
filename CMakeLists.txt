@@ -275,20 +275,25 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         COMPATIBILITY ExactVersion
     )
 
-    # Runs on every build. include/ is removed and copied fresh so a header
-    # deleted from the source tree also disappears from the SDK.
+    # Runs on every build but copies only changed files, so a staged file
+    # keeps its timestamp until its source changes and vallis-bio rebuilds
+    # only when vallis-chem's headers or interfaces do. The prune step drops
+    # staged headers deleted from include/.
     add_custom_target(vallis_chem_sdk ALL
-        COMMAND ${CMAKE_COMMAND} -E rm -rf "${VALLIS_CHEM_SDK_DIR}/include"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
+        COMMAND ${CMAKE_COMMAND}
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
+            "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/include"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VallisChemPruneSdk.cmake"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/include" "${VALLIS_CHEM_SDK_DIR}/include"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/swig"
-        COMMAND ${CMAKE_COMMAND} -E copy
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolIO.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolHealth.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
-        COMMAND ${CMAKE_COMMAND} -E copy
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${_VALLIS_CHEM_SDK_CONFIG_DIR}/VallisChemConfig.cmake"
             "${_VALLIS_CHEM_SDK_CONFIG_DIR}/VallisChemConfigVersion.cmake"
             "${VALLIS_CHEM_SDK_DIR}/cmake/"

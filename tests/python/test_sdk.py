@@ -7,11 +7,38 @@ import pytest
 import vallis.chem
 from vallis.chem import get_cmake_dir, get_include, get_library_dir, get_swig_dir
 
-REPO_INCLUDE = Path(__file__).resolve().parents[2] / "include"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_INCLUDE = REPO_ROOT / "include"
+BUILD_DIR = REPO_ROOT / "build" / "debug"
 
 
 def _relative_files(root: Path) -> set[Path]:
     return {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
+
+
+def _stage_sdk() -> None:
+    """Run the SDK staging target in ``build/debug`` without its dependencies.
+
+    The ``/fast`` target of the Makefile generator skips rebuilding the
+    extensions, which this test process has already loaded.
+    """
+    cache = BUILD_DIR / "CMakeCache.txt"
+    if not cache.is_file():
+        pytest.skip(f"no build at {BUILD_DIR}")
+    if "CMAKE_GENERATOR:INTERNAL=Unix Makefiles" not in cache.read_text():
+        pytest.skip("staging the SDK alone needs the Unix Makefiles generator")
+    result = subprocess.run(
+        ["cmake", "--build", str(BUILD_DIR), "--target", "vallis_chem_sdk/fast"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _staged_mtimes() -> dict[Path, int]:
+    sdk = Path(get_cmake_dir()).parent
+    return {p: p.stat().st_mtime_ns for p in sdk.rglob("*") if p.is_file()}
 
 
 def test_cmake_dir_has_config():
@@ -59,3 +86,24 @@ def test_config_is_consumable(tmp_path):
     location = Path((build / "location.txt").read_text().strip())
     assert location.name.startswith("libvallis_chem")
     assert location.is_file()
+
+
+@pytest.mark.slow
+def test_restaging_keeps_unchanged_files():
+    # vallis-bio rebuilds whenever a staged file gets newer, so a vallis-chem
+    # build that changes no header or interface must not touch them.
+    _stage_sdk()
+    before = _staged_mtimes()
+    _stage_sdk()
+    assert _staged_mtimes() == before
+
+
+@pytest.mark.slow
+def test_restaging_removes_stale_headers():
+    stale = Path(get_include(), "vallis", "chem", "stale_test_header.h")
+    stale.write_text("// not in include/\n")
+    try:
+        _stage_sdk()
+        assert not stale.exists()
+    finally:
+        stale.unlink(missing_ok=True)
