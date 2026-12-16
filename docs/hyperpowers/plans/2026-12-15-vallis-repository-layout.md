@@ -430,6 +430,8 @@ Expected: FAIL (no helpers).
 
 A custom target `vallis_chem_sdk`, created only when `VALLIS_CHEM_BUILD_PYTHON` is ON (the SDK lives inside the Python package; a C++-only build has no package and no SDK), `ALL`, depending on both `_*_python` targets, that removes `_sdk/include` and copies `include/` fresh, copies the `.i` files, and copies the configured config/version files. `configure_file` from `cmake/VallisChemConfig.cmake.in`; `write_basic_package_version_file`.
 
+Correction (2026-12-15), SDK staging: a fresh copy resets every staged file's timestamp on every build, so vallis-bio would re-configure and recompile after any vallis-chem build, against the spec's "vallis-bio needs a rebuild only when vallis-chem's headers or `.i` files change". The target copies only changed files (`copy_directory_if_different` for `include/`, `copy_if_different` for the `.i`, config and version files) and prunes files under `_sdk/include` that no longer exist under `include/`, so a staged file keeps its timestamp until its source changes and stale headers still disappear.
+
 - [ ] **Step 4: Build and run**
 
 Run: `cmake --build build/debug && .venv/bin/python -m pytest tests/python/test_sdk.py -q`
