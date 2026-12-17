@@ -12,7 +12,6 @@
 #include <iomanip>
 #include <limits>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace Vallis::MolIO::builtin {
@@ -37,7 +36,9 @@ void require_finite(double value, const char* what) {
 }
 } // namespace
 
-CubeMolSink::CubeMolSink(std::string path) : path_(std::move(path)) {}
+// Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
+// NOLINTNEXTLINE(modernize-pass-by-value)
+CubeMolSink::CubeMolSink(const std::string& path) : path_(path) {}
 
 bool CubeMolSink::write(const OEChem::OEMolBase&) {
     throw FormatError(
@@ -145,7 +146,7 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     const std::array<double, 3> mid_ang = {midx, midy, midz};
     const std::array<int, 3> nvox = {nx, ny, nz};
     std::array<double, 3> origin_ang{};
-    cube::mid_to_origin(mid_ang, nvox, spacing, origin_ang);
+    cube::mid_to_origin(mid_ang.data(), nvox.data(), spacing, origin_ang.data());
     const std::array<double, 3> origin_bohr = {origin_ang[0] * inv, origin_ang[1] * inv,
                                                origin_ang[2] * inv};
 

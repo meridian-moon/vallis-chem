@@ -18,7 +18,7 @@ namespace Vallis::MolIO::builtin {
 /// \brief MolSource that reads Gaussian CUBE files (molecule + N scalar grids).
 class CubeMolSource : public MolSource {
 public:
-    explicit CubeMolSource(std::string path);
+    explicit CubeMolSource(const std::string& path);
 
     bool next(OEChem::OEGraphMol& mol) override;
     bool next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
@@ -37,7 +37,7 @@ private:
 /// \brief MolSink that writes Gaussian CUBE files (molecule + N scalar grids).
 class CubeMolSink : public MolSink {
 public:
-    explicit CubeMolSink(std::string path);
+    explicit CubeMolSink(const std::string& path);
 
     /// Writing a CUBE requires at least one grid; this raises FormatError.
     bool write(const OEChem::OEMolBase& mol) override;

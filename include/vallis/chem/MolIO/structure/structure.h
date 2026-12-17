@@ -7,7 +7,6 @@
 /// Plain data only: no OpenEye or gemmi types, so any adapter can fill it and
 /// the OEMol bridge (oemol_bridge.h) can convert it.
 
-#include <array>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -24,8 +23,11 @@ struct Vec3 {
 
 /// 3x3 matrix plus translation, row-major (PDB ORIGX/SCALE/MTRIX/BIOMT layout).
 struct Transform {
-    std::array<std::array<double, 3>, 3> m = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
-    std::array<double, 3> t = {0, 0, 0};
+    // Installed SDK type; changing it breaks source and binary compatibility for SDK consumers.
+    // NOLINTBEGIN(modernize-avoid-c-arrays)
+    double m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    double t[3] = {0, 0, 0};
+    // NOLINTEND(modernize-avoid-c-arrays)
 };
 
 /// Author-numbered residue identity, as PDB records cite residues.

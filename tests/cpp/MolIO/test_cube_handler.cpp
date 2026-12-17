@@ -12,7 +12,6 @@
 #include <oegrid.h>
 
 #include <unistd.h>
-#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -214,11 +213,10 @@ TEST(CubeGrid, ReflectedRejected) {
 }
 
 TEST(CubeGrid, OriginMidpointRoundTrip) {
-    const std::array<double, 3> origin = {1.0, 2.0, 3.0};
-    const std::array<int, 3> nvox = {3, 5, 7};
+    double origin[3] = {1.0, 2.0, 3.0};
+    int nvox[3] = {3, 5, 7};
     double spacing = 0.5;
-    std::array<double, 3> mid{};
-    std::array<double, 3> origin_back{};
+    double mid[3], origin_back[3];
     Vallis::MolIO::cube::origin_to_mid(origin, nvox, spacing, mid);
     // mid = origin + s*((n-1)/2)
     EXPECT_DOUBLE_EQ(mid[0], 1.0 + 0.5 * 1.0); // (3-1)/2 = 1

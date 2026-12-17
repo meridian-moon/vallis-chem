@@ -15,7 +15,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace Vallis::MolIO::builtin {
@@ -68,7 +67,9 @@ std::vector<double> parse_doubles(std::istringstream& line, int count, const cha
 
 } // namespace
 
-CubeMolSource::CubeMolSource(std::string path) : path_(std::move(path)) {}
+// Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
+// NOLINTNEXTLINE(modernize-pass-by-value)
+CubeMolSource::CubeMolSource(const std::string& path) : path_(path) {}
 
 bool CubeMolSource::next(OEChem::OEGraphMol& mol) {
     std::vector<OESystem::OEScalarGrid> grids; // discarded
@@ -215,7 +216,7 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
     const std::array<double, 3> origin_ang = {ax.origin[0] * to_ang, ax.origin[1] * to_ang,
                                               ax.origin[2] * to_ang};
     std::array<double, 3> mid{};
-    cube::origin_to_mid(origin_ang, ax.nvox, spacing_ang, mid);
+    cube::origin_to_mid(origin_ang.data(), ax.nvox, spacing_ang, mid.data());
 
     const std::size_t voxels = static_cast<std::size_t>(ax.nvox[0]) * ax.nvox[1] * ax.nvox[2];
 

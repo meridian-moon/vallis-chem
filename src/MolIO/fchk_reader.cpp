@@ -186,7 +186,9 @@ double parse_finite_double(const std::string& tok, const char* what) {
 }
 } // namespace
 
-FchkMolSource::FchkMolSource(std::string path) : path_(std::move(path)) {}
+// Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
+// NOLINTNEXTLINE(modernize-pass-by-value)
+FchkMolSource::FchkMolSource(const std::string& path) : path_(path) {}
 
 bool FchkMolSource::next(OEChem::OEGraphMol& mol) { return read_record(mol); }
 

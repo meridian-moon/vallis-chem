@@ -19,7 +19,7 @@ namespace Vallis::MolIO::builtin {
 /// An FCHK file holds exactly one molecule; the second next() returns false.
 class FchkMolSource : public MolSource {
 public:
-    explicit FchkMolSource(std::string path);
+    explicit FchkMolSource(const std::string& path);
 
     bool next(OEChem::OEGraphMol& mol) override;
     bool next(OEChem::OEMolBase& mol) override;

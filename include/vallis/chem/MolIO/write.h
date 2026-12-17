@@ -85,7 +85,7 @@ Writer write(const std::string& path);
 /// \param path The file path to write to.
 /// \param config Format-specific configuration (type-erased via std::any).
 /// \returns A Writer for writing molecules to the file.
-Writer write(const std::string& path, const std::any& config);
+Writer write(const std::string& path, std::any config);
 
 // ============================================================================
 // Tier 2: Compile-time dispatch for type-safe configuration

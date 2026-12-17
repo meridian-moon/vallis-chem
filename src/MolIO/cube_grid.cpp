@@ -70,15 +70,17 @@ bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out
     return true;
 }
 
-void origin_to_mid(const std::array<double, 3>& origin, const std::array<int, 3>& nvox,
-                   double spacing, std::array<double, 3>& mid_out) {
+// Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
+// NOLINTNEXTLINE(modernize-avoid-c-arrays)
+void origin_to_mid(const double origin[3], const int nvox[3], double spacing, double mid_out[3]) {
     for (int i = 0; i < 3; ++i) {
         mid_out[i] = origin[i] + spacing * ((nvox[i] - 1) / 2.0);
     }
 }
 
-void mid_to_origin(const std::array<double, 3>& mid, const std::array<int, 3>& nvox, double spacing,
-                   std::array<double, 3>& origin_out) {
+// Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
+// NOLINTNEXTLINE(modernize-avoid-c-arrays)
+void mid_to_origin(const double mid[3], const int nvox[3], double spacing, double origin_out[3]) {
     for (int i = 0; i < 3; ++i) {
         origin_out[i] = mid[i] - spacing * ((nvox[i] - 1) / 2.0);
     }

@@ -49,7 +49,9 @@ Writer write(const std::string& path) {
     return Writer(std::move(sink), path);
 }
 
-Writer write(const std::string& path, const std::any& config) {
+// Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+Writer write(const std::string& path, std::any config) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
         throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
