@@ -5,6 +5,10 @@ the shared build too. vallis-chem links OpenEye only as shared libraries, so
 oeio's static-build lane (``scripts/test_static.sh``) was removed.
 """
 
+import subprocess
+import sys
+import textwrap
+
 import pytest
 from openeye import oechem, oegrid
 
@@ -276,3 +280,27 @@ class TestNonMoleculeArguments:
     def test_append_rejects_none(self, tmp_path):
         with MolIO.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(TypeError):
             writer.append(None)
+
+    def test_overridden_this_raises_type_error(self):
+        # A crash must not take pytest down, so the conversion runs in a child.
+        script = textwrap.dedent(
+            """
+            from openeye import oechem
+            from vallis.chem import MolHealth
+
+            class Bad(oechem.OEGraphMol):
+                pass
+
+            m = Bad()
+            object.__setattr__(m, "this", 42)
+            try:
+                MolHealth.ClashAssessment().Run(m)
+            except TypeError as e:
+                print("TypeError", e)
+            """
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
+        )
+        assert result.returncode == 0, result.stderr
+        assert "TypeError OpenEye object's 'this' is not a SWIG pointer" in result.stdout

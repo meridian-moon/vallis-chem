@@ -82,10 +82,37 @@ struct _SwigPyObjectCompat {
     void *ptr;
 };
 
+/// True when obj is a SWIG pointer object from any SWIG runtime. The type
+/// objects differ between runtimes, so only the name can be compared: OpenEye's
+/// runtime calls the type "SwigPyObject", and SWIG 4.4 and later qualify it
+/// with the runtime module, as in "swig_runtime_data5.SwigPyObject". __name__
+/// drops that qualifier, and the stable ABI these modules build against hides
+/// tp_name.
+static bool _vallis_is_swig_pointer(PyObject* obj) {
+    PyObject* name = PyObject_GetAttrString((PyObject*)Py_TYPE(obj), "__name__");
+    if (!name) {
+        PyErr_Clear();
+        return false;
+    }
+    bool is_swig_pointer = PyUnicode_Check(name) &&
+                           PyUnicode_CompareWithASCIIString(name, "SwigPyObject") == 0;
+    Py_DECREF(name);
+    return is_swig_pointer;
+}
+
+/// Read the C++ pointer out of an OpenEye proxy's 'this'. Returns NULL with no
+/// Python error when there is no 'this', and NULL with a TypeError set when
+/// 'this' is not a SWIG pointer object, which a caller-overridden 'this' can
+/// be; casting such an object to the SWIG layout would crash the interpreter.
 static void* _vallis_extract_swig_ptr(PyObject* obj) {
     PyObject* thisAttr = PyObject_GetAttrString(obj, "this");
     if (!thisAttr) {
         PyErr_Clear();
+        return NULL;
+    }
+    if (!_vallis_is_swig_pointer(thisAttr)) {
+        Py_DECREF(thisAttr);
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
         return NULL;
     }
     void* ptr = ((_SwigPyObjectCompat*)thisAttr)->ptr;
@@ -214,6 +241,7 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
         if (CHECKER($input)) {
             argp = _vallis_extract_swig_ptr($input);
             if (argp) res = SWIG_OK;
+            else if (PyErr_Occurred()) SWIG_fail;
         }
     }
     if (!SWIG_IsOK(res)) {
@@ -237,6 +265,7 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
         if (CHECKER($input)) {
             argp = _vallis_extract_swig_ptr($input);
             if (argp) res = SWIG_OK;
+            else if (PyErr_Occurred()) SWIG_fail;
         }
     }
     if (!SWIG_IsOK(res)) {
@@ -268,6 +297,7 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
             if (CHECKER($input)) {
                 argp = _vallis_extract_swig_ptr($input);
                 if (argp) res = SWIG_OK;
+                else if (PyErr_Occurred()) SWIG_fail;
             }
         }
         if (!SWIG_IsOK(res)) {
