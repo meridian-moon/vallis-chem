@@ -85,7 +85,7 @@ BACKLOG: "the name is recorded before `add_molecule` runs, so if converting or a
 
 **Risk tier:** low — test-only change
 
-**Depends on:** none
+**Depends on:** Task 1
 
 **Files:**
 - Test: `tests/python/MolHealth/test_view.py` (class `TestDepict2d`)
@@ -132,7 +132,7 @@ Two BACKLOG items. (a) "when writing the `--annotate` file fails while the repor
 
 **Risk tier:** standard — user-visible output change
 
-**Depends on:** none
+**Depends on:** Task 3
 
 **Files:**
 - Modify: `python/vallis/chem/MolHealth/cli/writers.py:105-119`, `:325-340`
@@ -155,7 +155,7 @@ BACKLOG: (a) "formats metrics with `f\"{value:g}\"`, which keeps 6 significant d
 
 **Risk tier:** standard — new validation in a public factory used by vallis-bio
 
-**Depends on:** none
+**Depends on:** Task 4
 
 **Files:**
 - Modify: `python/vallis/chem/MolHealth/cli/__init__.py:101-131`
@@ -250,7 +250,7 @@ BACKLOG: "`test_prepare_is_idempotent` cannot fail on idempotency (monkeypatch `
 
 **Risk tier:** low — test configuration only
 
-**Depends on:** none
+**Depends on:** Task 9
 
 **Files:**
 - Modify: `pyproject.toml` (`[tool.pytest.ini_options] filterwarnings`)
@@ -454,7 +454,7 @@ BACKLOG: "it casts `.this` without checking that it is a `SwigPyObject`, so call
 
 **Risk tier:** standard — changes compiler include resolution for the library target, plus comment and test edits
 
-**Depends on:** none
+**Depends on:** Task 16
 
 **Files:**
 - Modify: `include/vallis/chem/MolHealth/detail/sasa.h:41-49`
