@@ -138,13 +138,13 @@ A plain `Annotation` with any kind not in the table is valid with no required fi
 
 `AnnotationSet` owns annotations, reference sequences and sequence maps.
 
-- `Add(annotation)` returns the id. An empty id is replaced by the next free `a<N>`; a given id that is already used throws `std::invalid_argument`.
+- `Add(annotation)` returns the id. An empty id is replaced by the next free `a<N>` (N a positive integer without leading zeros). Ids of that form are reserved for generated ids: `Add` and `Replace` reject a caller-given id of that form with `std::invalid_argument`, and only `from_json` and `Merge` place them, as they restore or move ids the set generated. A given id that is already used throws `std::invalid_argument`.
 - `Remove(id)` and `Replace(annotation)` (matched by id) throw `std::out_of_range` for an unknown id.
 - `Get(id)` returns a copy; `Get<T>(id)` in C++ returns the typed copy through `T::FromAnnotation`.
 - Iteration returns copies in insertion order; `Size()`; Python supports `len()`, iteration and `in` (by id).
-- `AddReference(ReferenceSequence)`, `GetReference(id)`, `References()`. A reference id already in the set throws `std::invalid_argument` unless the sequence is identical, in which case the call does nothing.
-- `AddSequenceMap(SequenceMap)`, `GetSequenceMaps(reference_id)`, `GetSequenceMap(reference_id, chain, component = "")`. A map's identity is (reference id, component, chain); adding a map whose identity is taken throws `std::invalid_argument` unless its runs and residues are identical, in which case the call does nothing. A map's reference must already be in the set.
-- `Merge(other)` adds another set's references, then maps, then annotations, in that order and each in the other set's order, with the same rules for references and maps. Generated annotation ids (`a<N>`) that clash are renumbered; a clash between given ids throws `std::invalid_argument`, and a throwing merge leaves the set unchanged.
+- `AddReference(ReferenceSequence)`, `GetReference(id)`, `References()`. A reference id already in the set throws `std::invalid_argument` unless every field (sequence, description, organism, taxon id, provenance) is equal, in which case the call does nothing.
+- `AddSequenceMap(SequenceMap)`, `GetSequenceMaps(reference_id)`, `GetSequenceMap(reference_id, chain, component = "")`. A map's identity is (reference id, component, chain); adding a map whose identity is taken throws `std::invalid_argument` unless its runs and residues are equal, in which case the call does nothing. `identity` and `coverage` are derived from the runs, the residues and the reference, are recomputed when a map is built or read, and are never compared. A map's reference must already be in the set.
+- `Merge(other)` adds another set's references, then maps, then annotations, in that order and each in the other set's order, with the same rules for references and maps. An incoming id of the reserved `a<N>` form that is already used is renumbered to the next free `a<N>`; any other incoming id that is already used throws `std::invalid_argument`. A throwing merge leaves the set unchanged.
 
 Annotations are stored by value. Editing an annotation obtained from a set changes only the copy; `Replace` writes it back. Const methods are safe to call from several threads at once; edits are not.
 
@@ -363,7 +363,7 @@ Part 1:
 
 - Values: each alternative round-trips through `Value` and JSON; integers and reals keep their type; non-finite reals; molecule values are independent of the caller's molecule.
 - Classes: each class's `Validate()` accepts its required shape and rejects each missing field; named constructors give valid annotations; `FromAnnotation` refuses another kind; the size check.
-- Set and indexes: reference and map identity rules and every `Merge` collision case; add, remove, replace and merge keep every index correct (checked against a brute-force scan over a generated set of a few thousand annotations); each `Query` criterion; residue queries find reference-range annotations through maps.
+- Set and indexes: reference and map identity rules (a same-id reference differing only in organism or provenance throws; maps differing only in recomputed identity or coverage cannot occur), the reserved `a<N>` id form, and every `Merge` collision case; add, remove, replace and merge keep every index correct (checked against a brute-force scan over a generated set of a few thousand annotations); each `Query` criterion; residue queries find reference-range annotations through maps.
 - Aligner: hand-checked small alignments; a short high-identity fragment rejected on coverage; a construct inside a much longer reference (6LU7's Mpro chain inside P0DTD1); deterministic ties; modified residues aligned as their parents; identity below threshold throws.
 - Differences and breaks: substitution, insertion, deletion, delins, missing internal and terminal segments, expression tags; anchors name the right C and N atoms; chain breaks on a structure with a removed loop and no header.
 - Motifs: PROSITE translation and regex matches, overlapping matches.
