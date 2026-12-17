@@ -194,6 +194,7 @@ def test_preset_empty_override_does_not_fall_back_to_hidden_parent(tmp_path):
     assert bp.get_openeye_root_from_cmake_presets(tmp_path) is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a /bin/sh wrapper")
 def test_version_check_reports_unimportable_packaging(tmp_path, capsys):
     _write_requires(tmp_path, ["pytest>=1"])
     shadow = tmp_path / "shadow"
@@ -234,3 +235,17 @@ def test_backend_check_skips_requirements_with_false_markers(tmp_path):
 def test_backend_check_still_imports_requirements_without_markers(tmp_path):
     _write_backend_pyproject(tmp_path, ["pytest", "vallis-no-such-dist"])
     assert bp.check_build_backend_available(tmp_path, sys.executable) is False
+
+
+def test_version_check_reports_an_interpreter_that_cannot_run(tmp_path, capsys):
+    _write_requires(tmp_path, ["pytest>=1"])
+    missing = str(tmp_path / "no-such-python")
+    assert bp.check_build_requirement_versions(tmp_path, missing) is False
+    assert missing in capsys.readouterr().err
+
+
+def test_backend_check_reports_an_interpreter_that_cannot_run(tmp_path, capsys):
+    _write_backend_pyproject(tmp_path, ["pytest"])
+    missing = str(tmp_path / "no-such-python")
+    assert bp.check_build_backend_available(tmp_path, missing) is False
+    assert missing in capsys.readouterr().err

@@ -147,11 +147,15 @@ def _applicable_requirements(requires, python_exe):
         "        keep.append(text)\n"
         "json.dump(keep, sys.stdout)\n"
     )
-    result = subprocess.run(
-        [python_exe, '-c', filter_script],
-        input=json.dumps(list(requires)),
-        capture_output=True, text=True, check=False,
-    )
+    try:
+        result = subprocess.run(
+            [python_exe, '-c', filter_script],
+            input=json.dumps(list(requires)),
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        # The caller's own run of python_exe reports the failure.
+        return list(requires)
     try:
         kept = json.loads(result.stdout)
     except ValueError:
@@ -223,10 +227,14 @@ def check_build_backend_available(project_dir, python_exe):
         "    except Exception: missing.append(m)\n"
         "sys.stdout.write(','.join(missing))\n"
     )
-    result = subprocess.run(
-        [python_exe, '-c', check_script],
-        capture_output=True, text=True, check=False,
-    )
+    try:
+        result = subprocess.run(
+            [python_exe, '-c', check_script],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError as exc:
+        print_error(f"Cannot run {python_exe}: {exc}")
+        return False
     missing = [m for m in result.stdout.strip().split(',') if m]
     if not missing:
         return True
@@ -306,11 +314,15 @@ def check_build_requirement_versions(project_dir, python_exe):
         "                         'required': str(req.specifier)})\n"
         "json.dump(problems, sys.stdout)\n"
     )
-    result = subprocess.run(
-        [python_exe, '-c', check_script],
-        input=json.dumps(requires),
-        capture_output=True, text=True, check=False,
-    )
+    try:
+        result = subprocess.run(
+            [python_exe, '-c', check_script],
+            input=json.dumps(requires),
+            capture_output=True, text=True, check=False,
+        )
+    except OSError as exc:
+        print_error(f"Cannot run {python_exe}: {exc}")
+        return False
     try:
         problems = json.loads(result.stdout)
     except ValueError:
