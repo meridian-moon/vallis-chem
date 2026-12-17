@@ -1,6 +1,7 @@
 """Tests for finding locations, the finding index and annotation in the Python bindings."""
 
 import gc
+import json
 
 import pytest
 
@@ -55,6 +56,22 @@ class TestDataModel:
         point.name = "ideal_cb"
         point.x, point.y, point.z = 1.0, 2.0, 3.0
         assert (point.name, point.x, point.y, point.z) == ("ideal_cb", 1.0, 2.0, 3.0)
+
+    def test_missing_atom_names_and_points(self):
+        point = MolHealth.Point()
+        point.name = "ideal_cb"
+        point.x, point.y, point.z = 1.0, 2.0, 3.0
+        finding = MolHealth.Finding()
+        finding.missing_atom_names = ("CB", "CG")
+        finding.points = (point,)
+        assert finding.missing_atom_names == ("CB", "CG")
+        assert [(p.name, p.x, p.y, p.z) for p in finding.points] == [("ideal_cb", 1.0, 2.0, 3.0)]
+
+        result = MolHealth.AssessmentResult()
+        result.findings = (finding,)
+        serialized = json.loads(MolHealth.to_json(result))["findings"][0]
+        assert serialized["missing_atom_names"] == ["CB", "CG"]
+        assert serialized["points"] == [{"name": "ideal_cb", "x": 1.0, "y": 2.0, "z": 3.0}]
 
     def test_partner_and_kind_survive_collection(self, crambin_with_hydrogens):
         findings = MolHealth.ClashAssessment().Run(crambin_with_hydrogens).findings
