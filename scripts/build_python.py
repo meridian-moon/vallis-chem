@@ -209,6 +209,103 @@ def check_build_backend_available(project_dir, python_exe):
     return False
 
 
+def check_build_requirement_versions(project_dir, python_exe):
+    """Verify installed versions satisfy ``[build-system] requires``.
+
+    With ``--no-build-isolation`` pip uses whatever is installed, so an
+    out-of-date build requirement fails late and obscurely. The check runs
+    inside ``python_exe`` so that markers and installed metadata are those of
+    the interpreter that will run the build.
+
+    :param project_dir: Root directory of the project.
+    :param python_exe: Python interpreter that will run the build.
+    :returns: ``True`` if every applicable requirement is satisfied.
+    """
+    pyproject_path = Path(project_dir) / 'pyproject.toml'
+    if not pyproject_path.exists():
+        return True
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        try:
+            import tomllib
+        except ImportError:
+            import tomli as tomllib
+
+    with open(pyproject_path, 'rb') as f:
+        data = tomllib.load(f)
+
+    requires = data.get('build-system', {}).get('requires', [])
+    if not requires:
+        return True
+
+    # The requirement strings travel as JSON on stdin so that no
+    # pyproject.toml content is ever interpolated into source code.
+    check_script = (
+        "import json, sys\n"
+        "try:\n"
+        "    from importlib.metadata import PackageNotFoundError, version\n"
+        "    from packaging.requirements import Requirement\n"
+        "except Exception as exc:\n"
+        "    json.dump([{'name': 'packaging', 'installed': None,\n"
+        "                'required': 'importable (%s)' % exc}], sys.stdout)\n"
+        "    sys.exit(0)\n"
+        "problems = []\n"
+        "for text in json.load(sys.stdin):\n"
+        "    req = Requirement(text)\n"
+        "    if req.marker is not None and not req.marker.evaluate():\n"
+        "        continue\n"
+        "    try:\n"
+        "        installed = version(req.name)\n"
+        "    except PackageNotFoundError:\n"
+        "        installed = None\n"
+        "    if installed is None or not req.specifier.contains(\n"
+        "            installed, prereleases=True):\n"
+        "        problems.append({'name': req.name, 'installed': installed,\n"
+        "                         'required': str(req.specifier)})\n"
+        "json.dump(problems, sys.stdout)\n"
+    )
+    result = subprocess.run(
+        [python_exe, '-c', check_script],
+        input=json.dumps(requires),
+        capture_output=True, text=True, check=False,
+    )
+    try:
+        problems = json.loads(result.stdout)
+    except ValueError:
+        print_error(
+            f"Could not check build requirement versions in {python_exe}"
+        )
+        if result.stderr:
+            print(result.stderr.strip())
+        return False
+    if not problems:
+        return True
+
+    print_error("Installed build requirements do not match pyproject.toml:")
+    for problem in problems:
+        name = problem['name']
+        required = problem['required']
+        if problem['installed'] is None:
+            print(
+                f"{name} is not installed (no distribution metadata) in "
+                f"{python_exe}, but the build requires {name}{required}"
+            )
+        else:
+            print(
+                f"{name} {problem['installed']} is installed in "
+                f"{python_exe}, but the build requires {name}{required}"
+            )
+    print()
+    print("Fix:")
+    print(f"  pip install {' '.join(requires)}")
+    print()
+    print("Or run the build from an environment that already has these")
+    print("packages installed (e.g. your 'main' env).")
+    return False
+
+
 def load_build_config(project_dir):
     """Load [tool.oe-build] configuration from pyproject.toml.
 
@@ -367,6 +464,10 @@ def get_openeye_root_from_cmake_presets(project_dir):
                 continue
             cache_vars = resolve_cache_variables(name)
             value = cache_vars.get("OPENEYE_ROOT")
+            # A cache variable is either a bare string or {"type", "value"}.
+            # Macros such as $env{...} are not expanded, in either form.
+            if isinstance(value, dict):
+                value = value.get("value")
             if value and isinstance(value, str):
                 return value
 
@@ -813,6 +914,9 @@ def main():
         return 1
 
     if not check_build_backend_available(project_dir, args.python):
+        return 1
+
+    if not check_build_requirement_versions(project_dir, args.python):
         return 1
 
     wheel = build_wheel(

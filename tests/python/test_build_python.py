@@ -1,7 +1,9 @@
 """Tests for the wheel post-processing steps of ``scripts/build_python.py``."""
 
 import importlib.util
+import json
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -104,3 +106,61 @@ def test_vallis_chem_requirement_resolves_to_its_namespace_package(
     # namespace ``vallis.chem``.
     assert "'vallis.chem'" in scripts[0]
     assert "'vallis_chem'" not in scripts[0]
+
+
+def _write_requires(tmp_path, requires):
+    quoted = ", ".join(json.dumps(r) for r in requires)
+    (tmp_path / "pyproject.toml").write_text(
+        f"[build-system]\nrequires = [{quoted}]\n"
+    )
+
+
+def test_version_check_rejects_an_installed_mismatch(tmp_path, capsys):
+    _write_requires(tmp_path, ["pytest==0.0.1"])
+    assert bp.check_build_requirement_versions(tmp_path, sys.executable) is False
+    text = capsys.readouterr().out
+    assert "pytest" in text
+    assert pytest.__version__ in text
+    assert "==0.0.1" in text
+
+
+def test_version_check_accepts_satisfied_requirements(tmp_path):
+    _write_requires(tmp_path, ["pytest>=1"])
+    assert bp.check_build_requirement_versions(tmp_path, sys.executable) is True
+
+
+def test_version_check_reports_missing_distribution(tmp_path, capsys):
+    _write_requires(tmp_path, ["vallis-no-such-dist==1.0"])
+    assert bp.check_build_requirement_versions(tmp_path, sys.executable) is False
+    assert "not installed" in capsys.readouterr().out
+
+
+def test_version_check_skips_false_markers(tmp_path):
+    _write_requires(tmp_path, ['pytest==0.0.1; python_version < "3"'])
+    assert bp.check_build_requirement_versions(tmp_path, sys.executable) is True
+
+
+def _write_presets(tmp_path, value):
+    presets = {
+        "version": 6,
+        "configurePresets": [
+            {"name": "base", "hidden": True, "cacheVariables": {"OPENEYE_ROOT": value}},
+            {"name": "local", "inherits": ["base"]},
+        ],
+    }
+    (tmp_path / "CMakeUserPresets.json").write_text(json.dumps(presets))
+
+
+def test_preset_typed_value_resolves(tmp_path):
+    _write_presets(tmp_path, {"type": "PATH", "value": "/x/oe"})
+    assert bp.get_openeye_root_from_cmake_presets(tmp_path) == "/x/oe"
+
+
+def test_preset_string_value_still_resolves(tmp_path):
+    _write_presets(tmp_path, "/x/oe")
+    assert bp.get_openeye_root_from_cmake_presets(tmp_path) == "/x/oe"
+
+
+def test_preset_typed_empty_value_is_unset(tmp_path):
+    _write_presets(tmp_path, {"type": "PATH", "value": ""})
+    assert bp.get_openeye_root_from_cmake_presets(tmp_path) is None
