@@ -570,7 +570,9 @@ About 120 findings: `avoid-c-arrays`, static `const std::string` fixtures (`thro
 
 **Risk tier:** low — documentation
 
-**Depends on:** Task 1, Task 2, Task 3, Task 4, Task 5, Task 6, Task 7, Task 8, Task 9, Task 10, Task 11, Task 12, Task 13, Task 14, Task 15, Task 16, Task 17, Task 18, Task 19, Task 20, Task 21, Task 22, Task 23, Task 24, Task 25 (Task 18 and Task 20 count as done when complete or recorded BLOCKED; see Global Constraints)
+**Depends on:** Task 1, Task 2, Task 3, Task 4, Task 5, Task 6, Task 7, Task 8, Task 9, Task 10, Task 11, Task 12, Task 13, Task 14, Task 15, Task 16, Task 17, Task 18, Task 19, Task 20, Task 21, Task 22, Task 23, Task 24, Task 25
+
+Task 18 and Task 20 count as done here when complete or recorded BLOCKED (see Global Constraints).
 
 **Files:**
 - Modify: `BACKLOG.md`, `CHANGELOG.md`
