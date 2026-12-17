@@ -1149,3 +1149,8 @@ def test_module_entry_point():
     assert completed.returncode == 0, completed.stderr
     assert "list" in completed.stdout
     assert "check" in completed.stdout
+
+
+def test_make_cli_rejects_an_unknown_default_suite():
+    with pytest.raises(ValueError, match=r"default suite 'nope' is not in the suite table"):
+        make_cli("x", "0", SUITES, ASSESSMENTS, ["nope"])

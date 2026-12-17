@@ -130,7 +130,11 @@ def make_cli(
         leaves it out and passes ``MolHealth.Severity_WARNING`` to every
         factory.
     :returns: The click group.
+    :raises ValueError: When a default suite is not a key of ``suite_table``.
     """
+    for name in default_suites:
+        if name not in suite_table:
+            raise ValueError(f"default suite {name!r} is not in the suite table")
     completeness: Callable[[Callable[..., None]], Callable[..., None]] = (
         click.option(
             "--completeness-severity",
