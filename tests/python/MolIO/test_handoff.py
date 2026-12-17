@@ -281,10 +281,32 @@ class TestNonMoleculeArguments:
         with MolIO.write(str(tmp_path / "out.sdf")) as writer, pytest.raises(TypeError):
             writer.append(None)
 
-    def test_overridden_this_raises_type_error(self):
+    # The forged cases are Python classes that copy the SWIG type's name but not
+    # a layout the typemaps may read, so a name-only check would cast and crash.
+    # The datetime case has a non-GC base and an instance large enough to pass a
+    # size check; the OpenEye case subclasses a real SWIG pointer type.
+    @pytest.mark.parametrize(
+        "bogus_this",
+        [
+            "42",
+            "type('SwigPyObject', (), {})()",
+            "type('SwigPyObject', (), {'__slots__': ()})()",
+            "type('SwigPyObject', (__import__('datetime').datetime,),"
+            " {'__slots__': ()})(2020, 1, 1)",
+            "type('SwigPyObject', (type(oechem.OEGraphMol().this),), {'__slots__': ()})()",
+        ],
+        ids=[
+            "integer",
+            "class-named-SwigPyObject",
+            "empty-slots",
+            "datetime-subclass",
+            "openeye-this-subclass",
+        ],
+    )
+    def test_overridden_this_raises_type_error(self, bogus_this):
         # A crash must not take pytest down, so the conversion runs in a child.
         script = textwrap.dedent(
-            """
+            f"""
             from openeye import oechem
             from vallis.chem import MolHealth
 
@@ -292,7 +314,7 @@ class TestNonMoleculeArguments:
                 pass
 
             m = Bad()
-            object.__setattr__(m, "this", 42)
+            object.__setattr__(m, "this", {bogus_this})
             try:
                 MolHealth.ClashAssessment().Run(m)
             except TypeError as e:

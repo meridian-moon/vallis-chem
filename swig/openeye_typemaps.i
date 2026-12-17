@@ -82,22 +82,57 @@ struct _SwigPyObjectCompat {
     void *ptr;
 };
 
-/// True when obj is a SWIG pointer object from any SWIG runtime. The type
-/// objects differ between runtimes, so only the name can be compared: OpenEye's
-/// runtime calls the type "SwigPyObject", and SWIG 4.4 and later qualify it
-/// with the runtime module, as in "swig_runtime_data5.SwigPyObject". __name__
-/// drops that qualifier, and the stable ABI these modules build against hides
-/// tp_name.
+/// True when obj is a SWIG pointer object whose memory can be read through
+/// _SwigPyObjectCompat. Our own runtime's type is compared by identity. OpenEye
+/// creates one heap type per extension module and the stable ABI hides tp_name,
+/// so its types can only be recognised by shape: named "SwigPyObject", not
+/// garbage-collected, large enough, and derived directly from object. Every
+/// class a Python class statement or type() creates has Py_TPFLAGS_HAVE_GC, so
+/// Python code cannot forge such a type; the __base__ condition also refuses a
+/// Python subclass of a real SWIG pointer type. Any lookup failure rejects.
 static bool _vallis_is_swig_pointer(PyObject* obj) {
-    PyObject* name = PyObject_GetAttrString((PyObject*)Py_TYPE(obj), "__name__");
+    PyTypeObject* type = Py_TYPE(obj);
+    if (type == SwigPyObject_Type()) {
+        return true;
+    }
+    if (PyType_GetFlags(type) & Py_TPFLAGS_HAVE_GC) {
+        return false;
+    }
+
+    PyObject* name = PyObject_GetAttrString((PyObject*)type, "__name__");
     if (!name) {
         PyErr_Clear();
         return false;
     }
-    bool is_swig_pointer = PyUnicode_Check(name) &&
-                           PyUnicode_CompareWithASCIIString(name, "SwigPyObject") == 0;
+    bool named_swig = PyUnicode_Check(name) &&
+                      PyUnicode_CompareWithASCIIString(name, "SwigPyObject") == 0;
     Py_DECREF(name);
-    return is_swig_pointer;
+    if (!named_swig) {
+        return false;
+    }
+
+    PyObject* basicsize = PyObject_GetAttrString((PyObject*)type, "__basicsize__");
+    if (!basicsize) {
+        PyErr_Clear();
+        return false;
+    }
+    Py_ssize_t size = PyLong_Check(basicsize) ? PyLong_AsSsize_t(basicsize) : -1;
+    Py_DECREF(basicsize);
+    if (size == -1 && PyErr_Occurred()) {
+        PyErr_Clear();
+    }
+    if (size < (Py_ssize_t)sizeof(_SwigPyObjectCompat)) {
+        return false;
+    }
+
+    PyObject* base = PyObject_GetAttrString((PyObject*)type, "__base__");
+    if (!base) {
+        PyErr_Clear();
+        return false;
+    }
+    bool base_is_object = base == (PyObject*)&PyBaseObject_Type;
+    Py_DECREF(base);
+    return base_is_object;
 }
 
 /// Read the C++ pointer out of an OpenEye proxy's 'this'. Returns NULL with no
