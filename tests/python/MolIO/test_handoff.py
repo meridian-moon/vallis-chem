@@ -329,3 +329,40 @@ class TestNonMoleculeArguments:
         )
         assert result.returncode == 0, result.stderr
         assert "TypeError OpenEye object's 'this' is not a SWIG pointer" in result.stdout
+
+    # The grid wrapper looks OEScalarGrid up on every call, so replacing the
+    # class in the child makes it read 'this' from an object it did not expect.
+    def _read_grid_with_replaced_class(self, cube, class_body, error):
+        script = textwrap.dedent(
+            f"""
+            from openeye import oegrid
+            from vallis.chem import MolIO
+
+            class Fake:
+                {class_body}
+
+            oegrid.OEScalarGrid = Fake
+            try:
+                next(iter(MolIO.read({cube!r}).with_grids()))
+            except {error} as e:
+                print("{error}", e, flush=True)
+            # Only the wrapper is under test, so skip finalization.
+            __import__("os")._exit(0)
+            """
+        )
+        return subprocess.run(
+            [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
+        )
+
+    def test_forged_grid_this_raises_type_error(self, h2o_dens_cube_file):
+        result = self._read_grid_with_replaced_class(
+            h2o_dens_cube_file, "this = object()", "TypeError"
+        )
+        assert result.returncode == 0, result.stderr
+        assert "TypeError OpenEye object's 'this' is not a SWIG pointer" in result.stdout
+
+    def test_grid_wrapper_without_this_raises_attribute_error(self, h2o_dens_cube_file):
+        result = self._read_grid_with_replaced_class(h2o_dens_cube_file, "pass", "AttributeError")
+        assert result.returncode == 0, result.stderr
+        assert "AttributeError" in result.stdout
+        assert "'this'" in result.stdout

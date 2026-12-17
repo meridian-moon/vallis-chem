@@ -245,11 +245,22 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
         delete grid;
         return NULL;
     }
+    // Until the swap below, grid is ours and oe_grid is a separate new object,
+    // so every failure releases both. The class is looked up on each call and
+    // can be replaced, so 'this' gets the same check as _vallis_extract_swig_ptr
+    // before the cast. The AttributeError from a missing 'this' stays set:
+    // returning NULL without an error surfaces as SystemError.
     PyObject* thisAttr = PyObject_GetAttrString(oe_grid, "this");
     if (!thisAttr) {
-        PyErr_Clear();
         Py_DECREF(oe_grid);
         delete grid;
+        return NULL;
+    }
+    if (!_vallis_is_swig_pointer(thisAttr)) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
         return NULL;
     }
     _SwigPyObjectCompat* swig_this = (_SwigPyObjectCompat*)thisAttr;
