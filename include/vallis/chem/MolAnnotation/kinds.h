@@ -5,6 +5,7 @@
 #include "vallis/chem/MolAnnotation/annotation.h"
 
 #include <string>
+#include <utility>
 
 namespace Vallis::MolAnnotation {
 
