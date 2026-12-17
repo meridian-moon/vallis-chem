@@ -254,3 +254,13 @@ def test_backend_check_reports_an_interpreter_that_cannot_run(tmp_path, capsys):
     missing = str(tmp_path / "no-such-python")
     assert bp.check_build_backend_available(tmp_path, missing) is False
     assert missing in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs a /bin/sh wrapper")
+def test_version_check_reports_an_unparseable_reply(tmp_path, capsys):
+    _write_requires(tmp_path, ["pytest>=1"])
+    wrapper = tmp_path / "python-wrapper"
+    wrapper.write_text("#!/bin/sh\necho 'not json'\n")
+    wrapper.chmod(0o755)
+    assert bp.check_build_requirement_versions(tmp_path, str(wrapper)) is False
+    assert "Could not check build requirement versions in" in capsys.readouterr().err

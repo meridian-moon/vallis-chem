@@ -236,10 +236,16 @@ def test_linking_on_the_installed_package():
         assert report.notes == []  # an installed wheel must not take the editable branch
 
 
+def _installed_package_is_editable() -> bool:
+    spec = importlib.util.find_spec("vallis.chem")
+    locations = spec.submodule_search_locations if spec else None
+    return bool(locations) and check._is_editable(Path(next(iter(locations))))
+
+
 # CI runs this module against an installed wheel, where no note is due.
 @pytest.mark.skipif(
-    os.environ.get("VALLIS_CHEM_CHECK_INSTALLED") == "1",
-    reason="needs the editable install of this checkout",
+    not _installed_package_is_editable(),
+    reason="vallis.chem is not an editable install",
 )
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no search-path checks to skip")
 def test_editable_install_prints_a_note(capsys):
