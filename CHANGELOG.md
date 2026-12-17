@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- `mol_doctor check --annotate` writes the annotated file atomically, through a
+  temporary file renamed into place, and replaces a symlink at its path
+  instead of writing through it. A failure while annotating keeps the report
+  written so far, and an annotation write error no longer drops report lines
+  still in the buffer.
+- The summary table prints whole metric values in full instead of rounding
+  them to six significant digits.
+- When a molecule's result cannot be recorded because it holds text that is
+  not valid UTF-8, `mol_doctor check` says so instead of printing the JSON
+  library's raw message.
+- `vallis.chem.MolHealth.view.show_3d` accepts a retry with the same entry name
+  after a failed add.
+- `make_cli` rejects a default suite that is missing from the suite table with
+  a clear message.
+- SWIG argument conversion raises `TypeError` for an OpenEye object whose
+  `this` is not a SWIG pointer, instead of crashing the interpreter.
+- Wheel builds no longer write into the checkout's `python/vallis/chem/`
+  directory.
+
 ## 0.1.0
 
 First release of vallis-chem. It is a fresh import of two projects, without
