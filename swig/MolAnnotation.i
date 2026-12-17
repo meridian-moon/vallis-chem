@@ -68,6 +68,17 @@ using namespace Vallis::MolAnnotation;
 }
 %enddef
 
+// The typemaps must precede the %template lines below so vector element access
+// (a const reference into the vector) copies as well.
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Point3)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Value)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Blob)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ResidueKey)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::AtomKey)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Target)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Provenance)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Reference)
+
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
 %ignore Vallis::MolAnnotation::Blob::bytes;
@@ -121,7 +132,6 @@ using namespace Vallis::MolAnnotation;
 namespace Vallis { namespace MolAnnotation { class Value; } }
 %template(ValueVector) std::vector<Vallis::MolAnnotation::Value>;
 
-MOLANNOTATION_RETURN_COPY(Blob)
 MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Value>)
 
 // The shared molecule pointer is for C++ callers; Python gets copies through
@@ -139,11 +149,6 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Value>)
 %template(AtomKeyVector) std::vector<Vallis::MolAnnotation::AtomKey>;
 %template(TargetVector) std::vector<Vallis::MolAnnotation::Target>;
 
-MOLANNOTATION_RETURN_COPY(ResidueKey)
-MOLANNOTATION_RETURN_COPY(AtomKey)
-MOLANNOTATION_RETURN_COPY(Target)
-MOLANNOTATION_RETURN_COPY(Provenance)
-MOLANNOTATION_RETURN_COPY(Reference)
 
 // The hash specializations are for C++ containers; the ordering operators have
 // no Python spelling SWIG can wrap.

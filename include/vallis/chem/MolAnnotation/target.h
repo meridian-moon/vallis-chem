@@ -108,7 +108,7 @@ struct Target {
     std::string reference_id; ///< REFERENCE_RANGE
     int begin = 0;            ///< 1-based, inclusive; ``begin == end + 1`` is an empty range.
     int end = 0;
-    std::string atom_name;    ///< Optional atom of a one-position REFERENCE_RANGE.
+    std::string atom_name; ///< Optional atom of a one-position REFERENCE_RANGE.
 
     std::vector<AtomKey> atoms;       ///< FRAGMENT of atoms
     std::vector<ResidueKey> residues; ///< FRAGMENT of residues
@@ -117,7 +117,7 @@ struct Target {
     std::vector<AtomKey> begin_atoms;
     std::vector<AtomKey> end_atoms;
 
-    Point3 point;     ///< POINT
+    Point3 point;       ///< POINT
     int conformer = -1; ///< Conformer index, -1 when unset.
 
     bool operator==(const Target& other) const;

@@ -77,12 +77,23 @@ TEST(Keys, AtomKeysOrderByResidueThenAtom) {
     EXPECT_FALSE(c < a);
 }
 
-TEST(Keys, SdfAtomHasEmptyChain) {
+TEST(Keys, SdfAtomHasEmptyChainAndNumberZero) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "STI_ideal.sdf");
     ResidueKey k = residue_key_of(*mol.GetAtom(OEChem::OEHasAtomIdx(0)));
     EXPECT_EQ(k.chain, "");
-    EXPECT_EQ(k.number, 1); // OpenEye's default residue number
+    EXPECT_EQ(k.number, 0);
+    EXPECT_EQ(k.insertion_code, ' ');
+    EXPECT_EQ(k.name, "");
+}
+
+TEST(Keys, PdbAtomKeepsItsResidue) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    ResidueKey k = residue_key_of(*mol.GetAtom(OEChem::OEHasAtomIdx(0)));
+    EXPECT_EQ(k.chain, "A");
+    EXPECT_EQ(k.number, 1);
+    EXPECT_EQ(k.name, "THR");
 }
 
 TEST(Targets, ResidueOrderPutsInsertionCodesBetweenNumbers) {

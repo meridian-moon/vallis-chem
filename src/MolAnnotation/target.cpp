@@ -26,13 +26,18 @@ bool SameName(const ResidueKey& a, const ResidueKey& b) {
 }
 
 ResidueKey residue_key_of(const OEChem::OEAtomBase& atom, const std::string& component) {
-    const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&atom);
     ResidueKey key;
+    key.component = component;
+    // OpenEye gives atoms of a molecule without residue data a default residue
+    // number of 1, which would read as a real residue.
+    if (!OEChem::OEHasResidues(*atom.GetParent())) {
+        return key;
+    }
+    const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&atom);
     key.chain = trim(residue.GetExtChainID());
     key.number = residue.GetResidueNumber();
     key.insertion_code = blank_to_space(residue.GetInsertCode());
     key.name = trim(residue.GetName());
-    key.component = component;
     return key;
 }
 
@@ -151,45 +156,45 @@ void Target::Check() const {
         throw std::invalid_argument("target conformer must be -1 (unset) or a valid index");
     }
     switch (form) {
-    case TargetForm::REFERENCE_RANGE:
-        if (reference_id.empty()) {
-            throw std::invalid_argument("reference range target needs a reference_id");
-        }
-        if (begin > end + 1) {
-            throw std::invalid_argument("reference range begin must not exceed end + 1");
-        }
-        if (!atom_name.empty() && begin != end) {
-            throw std::invalid_argument("atom_name needs a reference range of one position");
-        }
-        break;
-    case TargetForm::RESIDUE_RANGE:
-        if (residue_order(end_number, end_insertion_code) <
-            residue_order(begin_number, begin_insertion_code)) {
-            throw std::invalid_argument("residue range ends before it begins");
-        }
-        break;
-    case TargetForm::FRAGMENT:
-        if (atoms.empty() && residues.empty()) {
-            throw std::invalid_argument("fragment target needs at least one atom or residue");
-        }
-        break;
-    case TargetForm::COMPONENT:
-        if (component.empty()) {
-            throw std::invalid_argument("component target needs a tag");
-        }
-        break;
-    case TargetForm::INTERACTION:
-        if (interaction_type.empty()) {
-            throw std::invalid_argument("interaction target needs a type");
-        }
-        if (begin_atoms.empty() || end_atoms.empty()) {
-            throw std::invalid_argument("interaction target needs atoms on both sides");
-        }
-        break;
-    case TargetForm::ATOM:
-    case TargetForm::RESIDUE:
-    case TargetForm::POINT:
-        break;
+        case TargetForm::REFERENCE_RANGE:
+            if (reference_id.empty()) {
+                throw std::invalid_argument("reference range target needs a reference_id");
+            }
+            if (begin > end + 1) {
+                throw std::invalid_argument("reference range begin must not exceed end + 1");
+            }
+            if (!atom_name.empty() && begin != end) {
+                throw std::invalid_argument("atom_name needs a reference range of one position");
+            }
+            break;
+        case TargetForm::RESIDUE_RANGE:
+            if (residue_order(end_number, end_insertion_code) <
+                residue_order(begin_number, begin_insertion_code)) {
+                throw std::invalid_argument("residue range ends before it begins");
+            }
+            break;
+        case TargetForm::FRAGMENT:
+            if (atoms.empty() && residues.empty()) {
+                throw std::invalid_argument("fragment target needs at least one atom or residue");
+            }
+            break;
+        case TargetForm::COMPONENT:
+            if (component.empty()) {
+                throw std::invalid_argument("component target needs a tag");
+            }
+            break;
+        case TargetForm::INTERACTION:
+            if (interaction_type.empty()) {
+                throw std::invalid_argument("interaction target needs a type");
+            }
+            if (begin_atoms.empty() || end_atoms.empty()) {
+                throw std::invalid_argument("interaction target needs atoms on both sides");
+            }
+            break;
+        case TargetForm::ATOM:
+        case TargetForm::RESIDUE:
+        case TargetForm::POINT:
+            break;
     }
 }
 
@@ -197,7 +202,7 @@ void Target::Check() const {
 
 namespace {
 std::size_t combine_hash(std::size_t seed, std::size_t value) {
-    return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2));
+    return seed ^ (value + 0x9e3779b97f4a7c15ULL + (seed << 6U) + (seed >> 2U));
 }
 } // namespace
 

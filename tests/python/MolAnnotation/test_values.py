@@ -80,3 +80,17 @@ def test_bytes_point_and_blob_conversions():
     assert from_value(to_value(Point3(1.0, 2.0, 3.0))).z == 3.0
     assert from_value(to_value(Blob(b"\x00a", "x/y"))).GetBytes() == b"\x00a"
     assert from_value(to_value((1, 2))) == [1, 2]
+
+
+def test_value_vector_element_is_an_owned_copy():
+    import gc
+
+    from vallis.chem import MolAnnotation
+
+    values = MolAnnotation.ValueVector()
+    values.push_back(MolAnnotation.Value.FromInt(7))
+    element = values[0]
+    assert element.thisown
+    del values
+    gc.collect()
+    assert element.AsInt() == 7
