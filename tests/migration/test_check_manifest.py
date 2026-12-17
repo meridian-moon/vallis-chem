@@ -552,3 +552,34 @@ def test_emit_baseline_refuses_truncated_report_log(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert f"invalid-results: {log}: line {line} is not valid JSON" in captured.err
+
+
+def test_extra_cells_are_an_error(tmp_path: Path) -> None:
+    # A tab inside a reason would otherwise be dropped silently.
+    disposition = write_disposition(
+        tmp_path / "disposition.tsv",
+        [("oeio", "old", "chem", "new", "1", "reason\twith a tab")],
+    )
+    with pytest.raises(ValueError, match=r"line 2 has 7 cells, expected 6"):
+        check_manifest.read_disposition(disposition)
+
+    baseline = tmp_path / "baseline.tsv"
+    baseline.write_text(BASELINE_HEADER + "oeio\told\tpassed\textra\n")
+    with pytest.raises(ValueError, match=r"line 2 has 4 cells, expected 3"):
+        check_manifest.read_baseline([baseline])
+
+
+def test_incomplete_test_report_invalidates_results(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = required_test_argv(tmp_path)
+    log = write_report_log(tmp_path / "results" / "a-py.jsonl", passing_phases(REQUIRED_ID))
+    lines = log.read_text().splitlines()
+    # Line 3 is the call report; drop its "when".
+    record = json.loads(lines[2])
+    del record["when"]
+    lines[2] = json.dumps(record)
+    log.write_text("\n".join(lines) + "\n")
+    assert check_manifest.main(argv) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert f"invalid-results: {log}: line 3 TestReport lacks when" in out

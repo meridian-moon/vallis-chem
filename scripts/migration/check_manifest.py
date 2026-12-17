@@ -41,8 +41,12 @@ Problem lines (exit status 1):
     A result file from an incomplete or aborted run: unparsable XML, a
     GoogleTest error outside any test case, a JSON Lines line that is not a
     JSON object (such as a partial final line), a pytest collection error, a
-    missing or abnormal ``SessionFinish``, or a test without its call or
+    missing or abnormal ``SessionFinish``, a ``TestReport`` line without
+    ``nodeid``, ``when`` or ``outcome``, or a test without its call or
     teardown report.
+
+A disposition or baseline row with more cells than columns (usually a tab
+inside a reason) raises ``ValueError`` rather than losing the extra cells.
 
 Example::
 
@@ -190,6 +194,10 @@ def read_report_log(path: Path) -> tuple[dict[str, str], list[str]]:
             elif report_type == "SessionFinish":
                 exitstatus = record.get("exitstatus")
             elif report_type == "TestReport":
+                missing = [key for key in ("nodeid", "when", "outcome") if key not in record]
+                if missing:
+                    reasons.append(f"line {number} TestReport lacks {', '.join(missing)}")
+                    continue
                 phases.setdefault(record["nodeid"], {})[record["when"]] = record["outcome"]
 
     if exitstatus is None:
@@ -241,7 +249,8 @@ def _read_tsv(path: Path, columns: Sequence[str]) -> list[dict[str, str]]:
     :param path: The TSV file.
     :param columns: The expected header columns, in order.
     :returns: One dict per data row; missing trailing cells are empty strings.
-    :raises ValueError: When the header does not match ``columns``.
+    :raises ValueError: When the header does not match ``columns`` or a row
+        has more cells than columns.
     """
     with path.open(encoding="utf-8", newline="") as stream:
         reader = csv.reader(stream, delimiter="\t", quoting=csv.QUOTE_NONE)
@@ -252,8 +261,13 @@ def _read_tsv(path: Path, columns: Sequence[str]) -> list[dict[str, str]]:
         for cells in reader:
             if not any(cells):
                 continue
+            if len(cells) > len(columns):
+                raise ValueError(
+                    f"{path}: line {reader.line_num} has {len(cells)} cells, "
+                    f"expected {len(columns)}"
+                )
             cells = cells + [""] * (len(columns) - len(cells))
-            rows.append(dict(zip(columns, cells, strict=False)))
+            rows.append(dict(zip(columns, cells, strict=True)))
         return rows
 
 
