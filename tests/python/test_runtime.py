@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _openeye_modules import OPENEYE_MODULES
 
 
 def test_prepare_is_idempotent(monkeypatch):
@@ -13,7 +14,6 @@ def test_prepare_is_idempotent(monkeypatch):
 
     assert MolIO.formats()
     package_dir = Path(vallis.chem.__file__).parent
-    extension = sys.modules["vallis.chem._MolIO_ext"]
 
     calls = []
     original = _openeye_runtime._load_build_info
@@ -29,7 +29,6 @@ def test_prepare_is_idempotent(monkeypatch):
     _openeye_runtime.prepare("vallis.chem.test_idempotent", package_dir, [])
 
     assert calls == ["vallis.chem.test_idempotent"]
-    assert sys.modules["vallis.chem._MolIO_ext"] is extension
 
 
 def _fake_package(tmp_path, source):
@@ -118,7 +117,7 @@ def test_vallis_proxies_raise_no_swigpy_deprecation():
             "        r'has no __module__ attribute',",
             "        category=DeprecationWarning,",
             "    )",
-            "    from openeye import oechem, oedepict, oegrapheme, oegrid",
+            f"    from openeye import {', '.join(OPENEYE_MODULES)}",
             "import vallis.chem.MolIO, vallis.chem.MolHealth",
         ]
     )

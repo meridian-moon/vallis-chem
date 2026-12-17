@@ -578,6 +578,7 @@ class TestDepict2d:
             for atom in mol.GetAtoms()
             if oechem.OEAtomGetResidue(atom).GetChainID() == "A"
             and oechem.OEAtomGetResidue(atom).GetResidueNumber() == 201
+            and oechem.OEAtomGetResidue(atom).GetInsertCode().strip() == ""
         }
         view.depict_2d(mol, result, residue=("A", 201))
         assert highlights

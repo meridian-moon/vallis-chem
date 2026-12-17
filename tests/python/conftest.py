@@ -1,11 +1,14 @@
 """Shared fixtures and configuration for the vallis-chem Python tests."""
 
+import importlib
 import warnings
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("openeye.oechem", reason="OpenEye Toolkits not installed")
+
+from _openeye_modules import OPENEYE_MODULES
 
 # OpenEye's own SWIG modules (not vallis-chem's) raise this DeprecationWarning when
 # first imported under Python 3.12+. Importing them once here, with only that message
@@ -17,7 +20,8 @@ with warnings.catch_warnings():
         message=r"builtin type (SwigPyPacked|SwigPyObject|swigvarlink) has no __module__ attribute",
         category=DeprecationWarning,
     )
-    from openeye import oechem, oedepict, oegrapheme, oegraphsim, oegrid  # noqa: F401
+    for _module in OPENEYE_MODULES:
+        importlib.import_module(f"openeye.{_module}")
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
