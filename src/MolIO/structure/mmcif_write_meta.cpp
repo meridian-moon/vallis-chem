@@ -29,8 +29,7 @@
 #include "pdb_records_internal.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -181,6 +180,7 @@ std::vector<Row> entry_rows(const Structure& s, const std::string& category) {
 
 std::vector<Row> exptl_rows(const Structure& s) {
     std::vector<Row> rows;
+    rows.reserve(s.meta.methods.size());
     for (const std::string& method : s.meta.methods) {
         rows.push_back({{"entry_id", unstored(entry_key(s.meta))}, {"method", Cell::of(method)}});
     }
@@ -189,6 +189,7 @@ std::vector<Row> exptl_rows(const Structure& s) {
 
 std::vector<Row> author_rows(const Structure& s) {
     std::vector<Row> rows;
+    rows.reserve(s.meta.authors.size());
     for (std::size_t i = 0; i < s.meta.authors.size(); ++i) {
         rows.push_back(
             {{"name", Cell::of(s.meta.authors[i])}, {"pdbx_ordinal", unstored(ordinal_key(i))}});
@@ -485,6 +486,7 @@ std::vector<Row> modres_rows(const Structure& s) {
 
 std::vector<Row> chem_comp_rows(const Structure& s) {
     std::vector<Row> rows;
+    rows.reserve(s.components.size());
     for (const Component& c : s.components) {
         rows.push_back({{"id", Cell::of(c.id)},
                         {"type", Cell::of(c.type)},
@@ -539,6 +541,7 @@ std::vector<Row> conf_type_rows(const Structure& s) {
 
 std::vector<Row> sheet_rows(const Structure& s) {
     std::vector<Row> rows;
+    rows.reserve(s.sheets.size());
     for (const Sheet& sh : s.sheets) {
         rows.push_back({{"id", Cell::of(sh.id)}, {"number_strands", integer(sh.num_strands)}});
     }
@@ -667,6 +670,7 @@ std::vector<Row> cis_rows(const Structure& s) {
 
 std::vector<Row> site_rows(const Structure& s) {
     std::vector<Row> rows;
+    rows.reserve(s.sites.size());
     for (const Site& st : s.sites) {
         rows.push_back({{"id", Cell::of(st.id)},
                         {"pdbx_evidence_code", Cell::of(st.evidence)},
@@ -952,6 +956,7 @@ std::vector<Row> atom_type_rows(const Structure& s) {
         }
     }
     std::vector<Row> rows;
+    rows.reserve(elements.size());
     for (const std::string& e : elements) rows.push_back({{"symbol", Cell::of(e)}});
     return rows;
 }
@@ -1079,5 +1084,4 @@ std::vector<SpecToken> derived_source(const Structure& s, const Entity& e) {
     return derive_source(category, written_src_method(s, e), value);
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

@@ -16,8 +16,7 @@
 #include "gemmi/cif.hpp"
 #include "vallis/chem/MolIO/structure/structure.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief One carrier category.
 ///
@@ -444,5 +443,4 @@ private:
 /// values raw (unquoted, `?` and `.` kept).
 std::vector<RawCategory> raw_categories(const gemmi::cif::Block& block);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

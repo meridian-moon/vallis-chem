@@ -7,6 +7,7 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <sstream>
 #include <string>
@@ -22,8 +23,7 @@
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -174,8 +174,8 @@ CreatedAtoms create_atoms(const Structure& s, const Model& model, bool all_alt_l
 
                 OEChem::OEAtomBase* oa = mol.NewAtom(OEChem::OEGetAtomicNum(atom.element.c_str()));
                 if (oa == nullptr) throw FormatError("MolIO: to_oemol: failed to create atom");
-                const double xyz[3] = {atom.xyz.x, atom.xyz.y, atom.xyz.z};
-                mol.SetCoords(oa, xyz);
+                const std::array<double, 3> xyz = {atom.xyz.x, atom.xyz.y, atom.xyz.z};
+                mol.SetCoords(oa, xyz.data());
                 oa->SetName(pdb_atom_name(atom.name, atom.element).c_str());
 
                 OEChem::OEResidue r;
@@ -306,7 +306,8 @@ void apply_template_overlay(const std::vector<TemplateResidue>& templates, OEChe
         std::unordered_map<std::string, int> template_charge;
         for (const ComponentAtom& ca : tr.comp->atoms) {
             template_atoms.insert(ca.name);
-            template_charge.emplace(ca.name, *ca.charge);
+            // template_for takes only templates that charge every atom.
+            if (ca.charge) template_charge.emplace(ca.name, *ca.charge);
         }
         for (const ComponentBond& tb : tr.comp->bonds) {
             bond_order[name_pair(tb.atom1, tb.atom2)] = tb.order;
@@ -520,5 +521,4 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
     }
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

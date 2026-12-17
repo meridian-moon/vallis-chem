@@ -4,8 +4,7 @@
 #include <cmath>
 #include <type_traits>
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 std::string het_key(const ResidueId& id) {
     std::string key = id.chain + " " + std::to_string(id.seq_num);
@@ -533,5 +532,4 @@ bool structures_equal(const Structure& a, const Structure& b, std::string* why) 
 
 #undef VALLIS_MOLIO_CMP
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

@@ -7,6 +7,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <climits>
 #include <cstdlib>
@@ -22,8 +23,7 @@
 #include "mmcif_carriers.h"
 #include "pdb_format.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -86,8 +86,7 @@ std::string guess_element(const std::string& atom_name, bool het) {
     if (!atom_name.empty() && std::isdigit(static_cast<unsigned char>(atom_name[0]))) {
         for (char c : atom_name)
             if (std::isalpha(static_cast<unsigned char>(c)))
-                return std::string(1,
-                                   static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+                return {static_cast<char>(std::toupper(static_cast<unsigned char>(c)))};
         return {};
     }
     std::string letters;
@@ -236,10 +235,13 @@ void read_bonds(const gemmi::cif::Block& block, const AtomIds& ids, Structure& s
         if (mi == s.models.size()) continue;
         const auto x = ids[mi].find(t.str(row, "atom_id_1", ""));
         const auto y = ids[mi].find(t.str(row, "atom_id_2", ""));
-        if (x == ids[mi].end() || y == ids[mi].end() || !x->second || !y->second) continue;
+        if (x == ids[mi].end() || y == ids[mi].end()) continue;
+        const std::optional<AtomRef>& ref_a = x->second;
+        const std::optional<AtomRef>& ref_b = y->second;
+        if (!ref_a || !ref_b) continue;
         Bond b;
-        b.a = *x->second;
-        b.b = *y->second;
+        b.a = *ref_a;
+        b.b = *ref_b;
         b.order = value_order_number(t.str(row, "value_order", ""));
         b.aromatic = upper(t.str(row, "pdbx_aromatic_flag", "")) == "Y";
         b.source = BondSource::PERCEIVED;
@@ -389,13 +391,16 @@ Structure convert_block(const gemmi::cif::Block& block) {
 
 namespace {
 
+/// Bytes read or inflated per step.
+constexpr std::size_t GZ_CHUNK = std::size_t{1} << 16U;
+
 std::string drain(OEPlatform::oeistream& in) {
     std::string out;
-    char buf[1 << 16];
+    std::array<char, GZ_CHUNK> buf{};
     for (;;) {
-        const std::size_t n = in.read(buf, sizeof buf);
+        const std::size_t n = in.read(buf.data(), buf.size());
         if (n == 0) break;
-        out.append(buf, n);
+        out.append(buf.data(), n);
     }
     return out;
 }
@@ -418,7 +423,7 @@ std::string gunzip(const std::string& bytes, const std::string& path) {
     // avail_in is 32 bits wide, so larger inputs are fed in pieces.
     std::size_t fed = 0;
     std::string out;
-    char buf[1 << 16];
+    std::array<char, GZ_CHUNK> buf{};
     for (;;) {
         if (zs.avail_in == 0 && fed < bytes.size()) {
             const std::size_t n = std::min<std::size_t>(bytes.size() - fed, UINT_MAX);
@@ -426,10 +431,10 @@ std::string gunzip(const std::string& bytes, const std::string& path) {
             zs.avail_in = static_cast<uInt>(n);
             fed += n;
         }
-        zs.next_out = reinterpret_cast<Bytef*>(buf);
-        zs.avail_out = sizeof buf;
+        zs.next_out = reinterpret_cast<Bytef*>(buf.data());
+        zs.avail_out = static_cast<uInt>(buf.size());
         const int rc = inflate(&zs, Z_NO_FLUSH);
-        out.append(buf, sizeof buf - zs.avail_out);
+        out.append(buf.data(), buf.size() - zs.avail_out);
         if (rc == Z_OK) continue;
         if (rc == Z_STREAM_END) {
             const std::size_t used = fed - zs.avail_in;
@@ -515,5 +520,4 @@ std::vector<RawCategory> MmcifDocument::raw_categories(std::size_t i) const {
     return structure::raw_categories(impl_->doc.blocks.at(impl_->coordinate_blocks.at(i)));
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

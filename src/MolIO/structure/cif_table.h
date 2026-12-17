@@ -13,8 +13,7 @@
 #include "gemmi/cif.hpp"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief True for the CIF null markers `?` and `.`.
 bool is_null(const std::string& raw);
@@ -74,5 +73,4 @@ struct Table {
 /// has no columns when the category is absent.
 Table find_table(const gemmi::cif::Block& block, const std::string& category);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

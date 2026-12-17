@@ -9,6 +9,7 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -28,8 +29,7 @@
 #include "pdb_records_internal.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -81,10 +81,12 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
     Built out;
     // chain, name, subchain, sequence number, insertion code, fragment
     using Key = std::tuple<std::string, std::string, std::string, int, char, int>;
+    // OEResidue has no move constructor, so a Group holding one would copy
+    // it, and could throw, whenever the vector grows; the residue data is
+    // read from the group's first atom instead.
     struct Group {
         Key key;
-        OEChem::OEResidue first; ///< residue data of the group's first atom
-        std::vector<const OEChem::OEAtomBase*> atoms;
+        std::vector<const OEChem::OEAtomBase*> atoms; ///< the first created the group
     };
     std::vector<Group> groups;
     std::map<Key, std::size_t> group_of;
@@ -124,7 +126,7 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
         }
         const auto [it, added] = group_of.emplace(key, groups.size());
         if (added) {
-            groups.push_back({std::move(key), r, {}});
+            groups.push_back({std::move(key), {}});
             min_fragment = std::min(min_fragment, r.GetFragmentNumber());
         }
         last = it->second;
@@ -138,7 +140,7 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
     std::size_t count = 0;
     for (const Group& g : groups) {
         const auto& [chain, name, subchain, seq, icode, fragment] = g.key;
-        const OEChem::OEResidue& r = g.first;
+        const OEChem::OEResidue r = OEChem::OEAtomGetResidue(g.atoms.front());
         if (model.chains.empty() || model.chains.back().auth_id != chain) {
             Chain c;
             c.auth_id = chain;
@@ -172,8 +174,8 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
             atom.name = trim(a->GetName());
             atom.element = upper(OEChem::OEGetAtomicSymbol(a->GetAtomicNum()));
             atom.alt_loc = blank_if_nul(ar.GetAlternateLocation());
-            double xyz[3] = {0.0, 0.0, 0.0};
-            mol.GetCoords(a, xyz);
+            std::array<double, 3> xyz{};
+            mol.GetCoords(a, xyz.data());
             atom.xyz = {xyz[0], xyz[1], xyz[2]};
             atom.occupancy = ar.GetOccupancy();
             atom.b_iso = ar.GetBFactor();
@@ -258,8 +260,8 @@ void add_conformer_models(const OEChem::OEMCMolBase& mc, const Built& b, Structu
             for (std::size_t ri = 0; ri < m.chains[ci].residues.size(); ++ri) {
                 std::vector<Atom>& atoms = m.chains[ci].residues[ri].atoms;
                 for (std::size_t ai = 0; ai < atoms.size(); ++ai) {
-                    double xyz[3] = {0.0, 0.0, 0.0};
-                    conf->GetCoords(b.by_ref[ci][ri][ai], xyz);
+                    std::array<double, 3> xyz{};
+                    conf->GetCoords(b.by_ref[ci][ri][ai], xyz.data());
                     atoms[ai].xyz = {xyz[0], xyz[1], xyz[2]};
                 }
             }
@@ -780,6 +782,7 @@ void assign_label_ids(Structure& s, const Built& b, bool keep = false,
             }
             if (id.empty()) {
                 std::vector<std::string> names;
+                names.reserve(u.residues.size());
                 for (const Residue* r : u.residues) names.push_back(r->name);
                 auto it = by_sequence.find(names);
                 if (it == by_sequence.end()) it = by_sequence.emplace(names, new_entity()).first;
@@ -1396,5 +1399,4 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     return s;
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

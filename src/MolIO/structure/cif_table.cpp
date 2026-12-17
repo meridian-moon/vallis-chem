@@ -9,8 +9,7 @@
 
 #include "pdb_format.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -31,11 +30,10 @@ const std::string* cell_at(const Table::Column& c, std::size_t row) {
 
 /// The text a non-null cell stands for. A cell that does not start with a
 /// quote or ';' is its own text (gemmi's as_string returns it unchanged), so
-/// it is used in place; any other goes through as_string into \p buffer.
-const std::string& cell_text(const std::string& value, std::string& buffer) {
+/// it is copied as is; any other goes through as_string.
+std::string cell_text(const std::string& value) {
     if (!value.empty() && value[0] != '\'' && value[0] != '"' && value[0] != ';') return value;
-    buffer = gemmi::cif::as_string(value);
-    return buffer;
+    return gemmi::cif::as_string(value);
 }
 
 /// True when \p tag begins with \p prefix (lower case), comparing each of
@@ -95,8 +93,7 @@ std::string Table::str(std::size_t row, const Column& c, const std::string& dflt
     // raw_literal(literal_raw(text)) is text, so the raw value is skipped.
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return dflt;
-    std::string buffer;
-    return cell_text(*value, buffer);
+    return cell_text(*value);
 }
 
 std::optional<double> Table::num(std::size_t row, const std::string& item) const {
@@ -109,8 +106,7 @@ std::optional<double> Table::num(std::size_t row, const Column& c) const {
     // the identity), so a quoted '?' is still "not a number: ?".
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return std::nullopt;
-    std::string buffer;
-    const std::string& v = cell_text(*value, buffer);
+    const std::string v = cell_text(*value);
     const char* begin = v.c_str();
     char* end = nullptr;
     const double d = std::strtod(begin, &end);
@@ -128,8 +124,7 @@ std::optional<int> Table::integer(std::size_t row, const std::string& item) cons
 std::optional<int> Table::integer(std::size_t row, const Column& c) const {
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return std::nullopt;
-    std::string buffer;
-    const std::string& v = cell_text(*value, buffer);
+    const std::string v = cell_text(*value);
     const char* begin = v.c_str();
     char* end = nullptr;
     errno = 0;
@@ -178,5 +173,4 @@ Table find_table(const gemmi::cif::Block& block, const std::string& category) {
     return table;
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

@@ -5,6 +5,7 @@
 #include "mmcif_carriers.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -16,12 +17,9 @@
 
 #include "pdb_format.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
-
-const std::vector<const char*> GEN_KEY = {"entity_id", "pdbx_src_id"};
 
 std::vector<const char*> with_items(std::vector<const char*> head,
                                     const std::vector<TokenCarrier>& tokens) {
@@ -155,6 +153,7 @@ std::vector<SpecToken> derive_source(const std::string& category, const std::str
 
 const std::vector<CarrierSpec>& carrier_specs() {
     using V = std::vector<const char*>;
+    static const V GEN_KEY = {"entity_id", "pdbx_src_id"};
     static const std::vector<CarrierSpec> SPECS = {
         {"_struct_keywords", {"entry_id"}, {"entry_id", "pdbx_keywords", "text"}, false},
         {"_pdbx_database_status", {"entry_id"}, {"recvd_initial_deposition_date"}, true},
@@ -360,7 +359,7 @@ std::string oper_expression(const std::vector<int>& ids) {
     for (std::size_t i = 0; i < ids.size();) {
         std::size_t j = i;
         while (j + 1 < ids.size() && ids[j + 1] == ids[j] + 1) ++j;
-        if (!out.empty()) out += ",";
+        if (!out.empty()) out += ',';
         if (j - i >= 2) {
             out += std::to_string(ids[i]) + "-" + std::to_string(ids[j]);
             i = j + 1;
@@ -446,9 +445,9 @@ Fields partner_fields(const ConnPartner& p) {
 // Exact to the last bit, so two elements read from different values never
 // share a full identity; the reader and the writer format the same double.
 std::string real_text(double v) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%.17g", v);
-    return buf;
+    std::array<char, 32> buf{};
+    std::snprintf(buf.data(), buf.size(), "%.17g", v);
+    return buf.data();
 }
 
 /// Appends "#n" to the n-th repeat of an identity (n >= 2), so keys stay
@@ -478,7 +477,7 @@ std::string compose_key(const std::vector<std::string>& fields) {
 }
 
 const char* positional_id_item(const std::string& category) {
-    static const std::pair<const char*, const char*> IDS[] = {
+    static const std::array<std::pair<const char*, const char*>, 9> IDS = {{
         {"_audit_author", "pdbx_ordinal"},
         {"_struct_ref_seq", "align_id"},
         {"_struct_ref_seq_dif", "pdbx_ordinal"},
@@ -488,7 +487,7 @@ const char* positional_id_item(const std::string& category) {
         {"_struct_site_gen", "id"},
         {"_pdbx_unobs_or_zero_occ_residues", "id"},
         {"_pdbx_unobs_or_zero_occ_atoms", "id"},
-    };
+    }};
     const std::string name = lower(category);
     for (const auto& id : IDS) {
         if (name == id.first) return id.second;
@@ -805,9 +804,9 @@ std::string label_fingerprint(const Model& m) {
                 (r.label_seq_id ? std::to_string(*r.label_seq_id) : std::string(".")) + '\n');
         }
     }
-    char text[17];
-    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash));
-    return text;
+    std::array<char, 17> text{};
+    std::snprintf(text.data(), text.size(), "%016llx", static_cast<unsigned long long>(hash));
+    return text.data();
 }
 
 std::string derived_title(const Structure& s, bool has_pairs) {
@@ -907,5 +906,4 @@ const std::string* PartnerAtoms::element_of(const ConnPartner& p) const {
     return it == element.end() ? nullptr : &it->second;
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

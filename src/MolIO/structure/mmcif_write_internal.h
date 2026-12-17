@@ -11,8 +11,7 @@
 
 #include "vallis/chem/MolIO/structure/structure.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief One value of a written row.
 ///
@@ -121,5 +120,4 @@ OutTable seqres_names_table(const Structure& s);
 /// must agree with what the reader of the block derives.
 bool written_block_has_pdb_pairs(const Structure& s);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

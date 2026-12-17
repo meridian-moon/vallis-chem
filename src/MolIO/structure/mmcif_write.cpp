@@ -9,6 +9,7 @@
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstddef>
@@ -27,8 +28,7 @@
 #include "pdb_records_internal.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -243,6 +243,7 @@ OutTable raw_table(const RawCategory& raw) {
     table.items = raw.items;
     for (const auto& values : raw.rows) {
         std::vector<std::string> tokens;
+        tokens.reserve(raw.items.size());
         for (std::size_t i = 0; i < raw.items.size(); ++i) {
             tokens.push_back(i < values.size() ? raw_token(values[i], raw.name + "." + raw.items[i])
                                                : "?");
@@ -365,10 +366,10 @@ void patch_categories(const Structure& s, std::vector<RawCategory>& cats,
                            {{entry, literal_raw(m.deposition_date)}}});
     }
 
-    const std::pair<const char*, const char*> CARRIERS[] = {
-        {"_refine", "ls_d_res_high"},
-        {"_reflns", "d_resolution_high"},
-        {"_em_3d_reconstruction", "resolution"}};
+    const std::array<std::pair<const char*, const char*>, 3> CARRIERS = {
+        {{"_refine", "ls_d_res_high"},
+         {"_reflns", "d_resolution_high"},
+         {"_em_3d_reconstruction", "resolution"}}};
     std::vector<RawCategory*> found;
     const std::string* read_back = nullptr;
     for (const auto& c : CARRIERS) {
@@ -451,7 +452,7 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
     for (const char* item :
          {"asym_id", "entity_id", "mon_id", "num", "pdb_asym_id", "pdb_mon_id", "pdb_seq_num",
           "auth_asym_id", "auth_mon_id", "auth_seq_num", "hetero"}) {
-        if (item_index(out, item) < 0) out.items.push_back(item);
+        if (item_index(out, item) < 0) out.items.emplace_back(item);
     }
     // The string a cell stands for, to compare with the model's text.
     const auto value = [](const RawCategory& c, const std::vector<std::string>& row,
@@ -573,8 +574,10 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
     std::set<std::string> edited;
     for (std::size_t i = 0; i < residues.size(); ++i) {
         const std::string& asym = residues[i].second->label_asym_id;
-        if (found[i] == Found::BY_PDB || found[i] == Found::BY_AUTH) {
-            atom_order[asym].push_back(*match[i]);
+        // Every residue a pass found has its row in match.
+        const std::optional<std::size_t>& row = match[i];
+        if (row && (found[i] == Found::BY_PDB || found[i] == Found::BY_AUTH)) {
+            atom_order[asym].push_back(*row);
         } else {
             edited.insert(asym);
         }
@@ -587,7 +590,8 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
     for (std::size_t i = 0; i < residues.size(); ++i) {
         const auto& [c, r] = residues[i];
         std::vector<std::string> row(out.items.size(), "?");
-        const bool kept = match[i].has_value();
+        const std::optional<std::size_t>& source_row = match[i];
+        const bool kept = source_row.has_value();
         const auto put = [&out, &row, &value, kept](const char* item, const std::string& v) {
             // A kept row rewrites only a changed value, so an unedited row stays exact.
             if (kept && value(out, row, item) == v) return;
@@ -597,8 +601,8 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
         // are stale; its auth_* are the depositor's only if the source held
         // them apart from pdb_*.
         bool depositor_auth = found[i] == Found::BY_PDB;
-        if (kept) {
-            const std::vector<std::string>& src = raw->rows[*match[i]];
+        if (source_row) {
+            const std::vector<std::string>& src = raw->rows[*source_row];
             std::copy(src.begin(),
                       src.begin() + static_cast<std::ptrdiff_t>(std::min(src.size(), row.size())),
                       row.begin());
@@ -680,20 +684,20 @@ void write_atom_site(const Structure& s, std::ostream& out) {
     const std::string TYPE_SYMBOL = "_atom_site.type_symbol";
     const std::string ALT_ID = "_atom_site.label_alt_id";
     const std::string AUTH_ASYM = "_atom_site.auth_asym_id";
-    static const char* const COLUMNS[] = {"group_PDB",         "id",
-                                          "type_symbol",       "label_atom_id",
-                                          "label_alt_id",      "label_comp_id",
-                                          "label_asym_id",     "label_entity_id",
-                                          "label_seq_id",      "pdbx_PDB_ins_code",
-                                          "Cartn_x",           "Cartn_y",
-                                          "Cartn_z",           "occupancy",
-                                          "B_iso_or_equiv",    "pdbx_formal_charge",
-                                          "auth_seq_id",       "auth_comp_id",
-                                          "auth_asym_id",      "auth_atom_id",
-                                          "pdbx_PDB_model_num"};
+    static const std::array<const char*, 21> COLUMNS = {"group_PDB",         "id",
+                                                        "type_symbol",       "label_atom_id",
+                                                        "label_alt_id",      "label_comp_id",
+                                                        "label_asym_id",     "label_entity_id",
+                                                        "label_seq_id",      "pdbx_PDB_ins_code",
+                                                        "Cartn_x",           "Cartn_y",
+                                                        "Cartn_z",           "occupancy",
+                                                        "B_iso_or_equiv",    "pdbx_formal_charge",
+                                                        "auth_seq_id",       "auth_comp_id",
+                                                        "auth_asym_id",      "auth_atom_id",
+                                                        "pdbx_PDB_model_num"};
     out << "loop_\n";
     for (const char* c : COLUMNS) out << "_atom_site." << c << '\n';
-    char numbers[160];
+    std::array<char, 160> numbers{};
     for (const Model& m : s.models) {
         const int model_number = std::max(m.number, 1);
         const std::vector<int> ids = written_ids(m);
@@ -721,10 +725,11 @@ void write_atom_site(const Structure& s, std::ostream& out) {
                         << icode << ' ';
                     // "nan" and "inf" would print, but MolIO's reader rejects
                     // them, so the write would succeed into an unreadable file.
-                    const double values[] = {a.xyz.x, a.xyz.y, a.xyz.z, a.occupancy, a.b_iso};
-                    static const char* const NAMES[] = {"Cartn_x", "Cartn_y", "Cartn_z",
-                                                        "occupancy", "B_iso_or_equiv"};
-                    for (int k = 0; k < 5; ++k) {
+                    const std::array<double, 5> values = {a.xyz.x, a.xyz.y, a.xyz.z, a.occupancy,
+                                                          a.b_iso};
+                    static const std::array<const char*, 5> NAMES = {
+                        "Cartn_x", "Cartn_y", "Cartn_z", "occupancy", "B_iso_or_equiv"};
+                    for (std::size_t k = 0; k < values.size(); ++k) {
                         if (!std::isfinite(values[k])) {
                             throw FormatError("MolIO: mmCIF: atom " + a.name + " of " + r.name +
                                               " " + c.auth_id + std::to_string(r.seq_num) +
@@ -732,9 +737,10 @@ void write_atom_site(const Structure& s, std::ostream& out) {
                                               " has a non-finite " + NAMES[k]);
                         }
                     }
-                    std::snprintf(numbers, sizeof numbers, "%.3f %.3f %.3f %.2f %.2f", a.xyz.x,
-                                  a.xyz.y, a.xyz.z, a.occupancy, a.b_iso);
-                    out << numbers << ' ' << (a.charge ? std::to_string(*a.charge) : "?") << ' '
+                    std::snprintf(numbers.data(), numbers.size(), "%.3f %.3f %.3f %.2f %.2f",
+                                  a.xyz.x, a.xyz.y, a.xyz.z, a.occupancy, a.b_iso);
+                    const std::optional<int>& charge = a.charge;
+                    out << numbers.data() << ' ' << (charge ? std::to_string(*charge) : "?") << ' '
                         << r.seq_num << ' ' << comp << ' ' << chain << ' ' << name << ' '
                         << model_number << '\n';
                 }
@@ -800,14 +806,14 @@ void write_private(const Structure& s, const WrittenHeader& header,
                    std::ostream& out) {
     OutTable st{"_vallis_structure", {}, {{}}};
     if (s.meta.model_numbers_explicit) {
-        st.items.push_back("model_numbers_explicit");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("model_numbers_explicit");
+        st.rows[0].emplace_back("yes");
     }
     // The reader upper-cases free text for the PDB view unless told the text
     // came verbatim from PDB records.
     if (!s.meta.pdb_text_upper) {
-        st.items.push_back("pdb_text_verbatim");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("pdb_text_verbatim");
+        st.rows[0].emplace_back("yes");
     }
     // The reader derives a COMPND CHAIN token from every polymer's strand ids,
     // so a model without COMPND tokens (a PDB file without COMPND, a deleted
@@ -815,39 +821,39 @@ void write_private(const Structure& s, const WrittenHeader& header,
     const bool any_compnd = std::any_of(s.entities.begin(), s.entities.end(),
                                         [](const Entity& e) { return !e.compnd.empty(); });
     if (!any_compnd && has_polymer_entity(s)) {
-        st.items.push_back("compnd_absent");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("compnd_absent");
+        st.rows[0].emplace_back("yes");
     }
     if (s.meta.headerless) {
-        st.items.push_back("headerless");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("headerless");
+        st.rows[0].emplace_back("yes");
     }
     // Provenance the mmCIF items cannot show: the title came from a PDB
     // TITLE without COMPND MOLECULE, so the molecule gets none.
     if (s.meta.pdb_title_without_molecule) {
-        st.items.push_back("pdb_title_without_molecule");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("pdb_title_without_molecule");
+        st.rows[0].emplace_back("yes");
     }
     // HET and water FORMUL records follow from the atoms on every read.
     if (!s.meta.het_absent.empty()) {
-        st.items.push_back("het_absent");
+        st.items.emplace_back("het_absent");
         st.rows[0].push_back(cif_quote(s.meta.het_absent, "_vallis_structure.het_absent"));
     }
     // The HEADER line passes through in _vallis_pdb_record; this says its typed
     // fields are the ones decoded from it. A stale one is dropped with the line.
     if (!s.meta.header_verbatim.empty() && !header_verbatim_stale(s.meta)) {
-        st.items.push_back("header_verbatim");
+        st.items.emplace_back("header_verbatim");
         st.rows[0].push_back(
             cif_quote(s.meta.header_verbatim, "_vallis_structure.header_verbatim"));
     }
     if (!s.meta.water_formul_absent.empty()) {
-        st.items.push_back("water_formul_absent");
+        st.items.emplace_back("water_formul_absent");
         st.rows[0].push_back(
             cif_quote(s.meta.water_formul_absent, "_vallis_structure.water_formul_absent"));
     }
     // Provenance: the label ids are from_oemol's, not the source's.
     if (!s.meta.labels_derived.empty()) {
-        st.items.push_back("labels_derived");
+        st.items.emplace_back("labels_derived");
         st.rows[0].push_back(cif_quote(s.meta.labels_derived, "_vallis_structure.labels_derived"));
     }
     // The reader derives the molecule title from the header and the block
@@ -864,28 +870,28 @@ void write_private(const Structure& s, const WrittenHeader& header,
         return none == named || (title == none) == written_block_has_pdb_pairs(s);
     };
     if (s.meta.molecule_title && !s.meta.headerless && !derivable(*s.meta.molecule_title)) {
-        st.items.push_back("molecule_title");
+        st.items.emplace_back("molecule_title");
         st.rows[0].push_back(cif_quote(*s.meta.molecule_title, "_vallis_structure.molecule_title"));
     }
     // The reader derives these for wwPDB blocks (NOT APPLICABLE from the
     // method; a unit cell and identity ORIGX from SCALE). A model from a PDB
     // file can disagree, and the PDB view must then not gain or lose a record.
     if (s.meta.resolution_not_applicable != resolution_not_applicable_by_method(s.meta)) {
-        st.items.push_back("resolution_not_applicable");
-        st.rows[0].push_back(s.meta.resolution_not_applicable ? "yes" : "no");
+        st.items.emplace_back("resolution_not_applicable");
+        st.rows[0].emplace_back(s.meta.resolution_not_applicable ? "yes" : "no");
     }
     if (s.crystal.has_scale && !s.crystal.has_cell) {
-        st.items.push_back("cell_absent");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("cell_absent");
+        st.rows[0].emplace_back("yes");
     }
     if (s.crystal.has_scale && !s.crystal.has_origx) {
-        st.items.push_back("origx_absent");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("origx_absent");
+        st.rows[0].emplace_back("yes");
     }
     // A null Z_PDB reads as 1 (wwPDB files), so a CRYST1 without Z says so.
     if (s.crystal.has_cell && !s.crystal.z) {
-        st.items.push_back("cell_z_absent");
-        st.rows[0].push_back("yes");
+        st.items.emplace_back("cell_z_absent");
+        st.rows[0].emplace_back("yes");
     }
     print_table(out, st);
 
@@ -1065,7 +1071,7 @@ void write_private(const Structure& s, const WrittenHeader& header,
     for (std::size_t i = 0; i < s.extra_pdb_records.size(); ++i) {
         any_position = any_position || (i != stale_header && position(i) >= 0);
     }
-    if (any_position) rec.items.push_back("rank_position");
+    if (any_position) rec.items.emplace_back("rank_position");
     for (std::size_t i = 0; i < s.extra_pdb_records.size(); ++i) {
         if (i == stale_header) continue;
         std::string tag = s.extra_pdb_records[i].first;
@@ -1153,7 +1159,7 @@ void write_bonds(const Structure& s, std::ostream& out) {
 
 std::string format_real(double v) {
     if (v == 0.0) return "0";
-    char buf[64];
+    std::array<char, 64> buf{};
     // Fixed notation where it stays short: the shortest %g form of a round
     // number is an exponent form (90 -> "9e+01"), valid CIF but unlike what
     // other writers emit. Below 1e-4 or from 1e15 up, %g is the shorter text.
@@ -1161,15 +1167,15 @@ std::string format_real(double v) {
     const double magnitude = std::fabs(v);
     if (magnitude >= 1e-4 && magnitude < 1e15) {
         for (int decimals = 0; decimals <= 21; ++decimals) {
-            std::snprintf(buf, sizeof buf, "%.*f", decimals, v);
-            if (std::strtod(buf, nullptr) == v) return buf;
+            std::snprintf(buf.data(), buf.size(), "%.*f", decimals, v);
+            if (std::strtod(buf.data(), nullptr) == v) return buf.data();
         }
     }
     for (int precision = 1; precision <= 17; ++precision) {
-        std::snprintf(buf, sizeof buf, "%.*g", precision, v);
-        if (std::strtod(buf, nullptr) == v) break;
+        std::snprintf(buf.data(), buf.size(), "%.*g", precision, v);
+        if (std::strtod(buf.data(), nullptr) == v) break;
     }
-    return buf;
+    return buf.data();
 }
 
 std::string raw_token(const std::string& value, const std::string& item) {
@@ -1363,5 +1369,4 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
     out << text.str();
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

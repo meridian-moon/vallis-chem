@@ -14,12 +14,12 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -30,8 +30,7 @@
 #include "pdb_format.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -72,7 +71,7 @@ bool parse_int(const std::string& text, int& out) {
         })) {
         return false;
     }
-    out = std::atoi(text.c_str());
+    out = leading_int(text);
     return true;
 }
 
@@ -276,6 +275,7 @@ std::set<std::size_t> repeated_keys(const Table& t, const std::string& item) {
 std::vector<std::string> raw_row(const Table& t, std::size_t row,
                                  const std::vector<std::string>& items) {
     std::vector<std::string> values;
+    values.reserve(items.size());
     for (const std::string& item : items) values.push_back(t.raw(row, item).value_or("?"));
     return values;
 }
@@ -1161,7 +1161,7 @@ void read_sheets(const gemmi::cif::Block& block, RowLedger& ledger, Structure& s
         const std::string range_id = range.str(row, "id", "");
         Sheet& sh = find_sheet(sheet_id);
         Strand st;
-        const int number = std::atoi(range_id.c_str());
+        const int number = leading_int(range_id);
         st.strand = number > 0 ? number : static_cast<int>(sh.strands.size()) + 1;
         st.begin = residue_at(range, row, "beg_auth_comp_id", "beg_auth_asym_id", "beg_auth_seq_id",
                               "pdbx_beg_PDB_ins_code");
@@ -1257,9 +1257,13 @@ ConnPartner read_partner(const Table& t, std::size_t row, const std::string& n,
     // atoms by Atom::name (auth_atom_id): translate where the two differ and
     // file the label value so the written row keeps it.
     c.atom = t.str(row, p + "label_atom_id", "");
-    const auto named = index.partners->label_name.find(
+    // read_metadata builds the partner atoms whenever _struct_conn has rows,
+    // and only read_connections, reading those rows, calls this.
+    if (!index.partners) throw std::logic_error("MolIO: connection partners read without an index");
+    const PartnerAtoms& partners = *index.partners;
+    const auto named = partners.label_name.find(
         PartnerAtoms::atom_key(c.res.chain, c.res.seq_num, c.res.icode, c.res.name, c.atom));
-    if (named != index.partners->label_name.end()) c.atom = named->second;
+    if (named != partners.label_name.end()) c.atom = named->second;
     c.alt_loc = first_char_or_space(t.str(row, x + "label_alt_id", ""));
     const std::string symmetry = t.str(row, p + "symmetry", "");
     c.symmetry = symmetry;
@@ -1272,7 +1276,7 @@ ConnPartner read_partner(const Table& t, std::size_t row, const std::string& n,
         t, row, p + "symmetry",
         symmetry.empty() || (digits > 3 && symmetry == c.symmetry.substr(0, digits - 3) + "_" +
                                                            c.symmetry.substr(digits - 3)));
-    c.element = derived_conn_element(c, index.partners->element_of(c));
+    c.element = derived_conn_element(c, partners.element_of(c));
     return c;
 }
 
@@ -1466,7 +1470,7 @@ void read_crystal(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
     const Table ncs = find_table(block, "_struct_ncs_oper");
     for (std::size_t row = 0; row < ncs.rows(); ++row) {
         Crystal::Ncs n;
-        const int id = std::atoi(ncs.str(row, "id", "").c_str());
+        const int id = leading_int(ncs.str(row, "id", ""));
         n.serial = id > 0 ? id : static_cast<int>(row) + 1;
         read_transform(ncs, row, "matrix", "vector", n.op);
         const std::string code = ncs.str(row, "code", "");
@@ -1842,5 +1846,4 @@ std::vector<RawCategory> raw_categories(const gemmi::cif::Block& block) {
     return out;
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

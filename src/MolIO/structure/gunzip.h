@@ -6,8 +6,7 @@
 
 #include <string>
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief Decompress every gzip member of \p bytes, verifying each member's
 /// CRC-32 and length (zero padding after the last member is accepted).
@@ -16,5 +15,4 @@ namespace structure {
 /// \throws FormatError when the data is truncated or corrupt.
 std::string gunzip(const std::string& bytes, const std::string& path);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure
