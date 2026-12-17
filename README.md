@@ -33,9 +33,11 @@ dependency only on its own package index, so install it from that index alone
 first, then install vallis-chem from PyPI:
 
 ```bash
-pip install openeye-toolkits --index-url https://pypi.anaconda.org/openeye/simple
+pip install --upgrade "openeye-toolkits>=2026.1" --index-url https://pypi.anaconda.org/openeye/simple
 pip install vallis-chem
 ```
+
+`--upgrade` replaces an older `openeye-toolkits` already in the environment.
 
 ## Prerequisites
 
@@ -60,7 +62,7 @@ dependencies (click, rich, rich-click) from PyPI:
 
 ```bash
 uv venv --python 3.12
-uv pip install openeye-toolkits --index-url https://pypi.anaconda.org/openeye/simple
+uv pip install --upgrade "openeye-toolkits>=2026.1" --index-url https://pypi.anaconda.org/openeye/simple
 uv pip install pytest click rich rich-click
 ```
 

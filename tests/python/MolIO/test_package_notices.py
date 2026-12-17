@@ -23,6 +23,8 @@ def test_notice_and_licenses_exist_and_are_packaged():
     notices = (ROOT / "THIRD_PARTY_NOTICES.txt").read_text()
     assert "gemmi" in notices and "v0.7.5" in notices and "MPL-2.0" in notices
     assert "https://github.com/project-gemmi/gemmi" in notices
+    assert ("zlib 1.3.1" in notices and "Windows" in notices
+            and "Jean-loup Gailly and Mark Adler" in notices)
     assert (ROOT / "LICENSES" / "gemmi-MPL-2.0.txt").exists()
     assert (ROOT / "LICENSES" / "PEGTL-MIT.txt").exists()
     import tomllib
