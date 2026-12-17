@@ -7,8 +7,8 @@
 /// lost, invented, reordered or renumbered. Serial numbers are stored as read.
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
-#include <cstdlib>
 #include <set>
 #include <string>
 #include <vector>
@@ -16,13 +16,16 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
-const std::string TAG_HELIX = "HELIX ", TAG_SHEET = "SHEET ", TAG_SSBOND = "SSBOND",
-                  TAG_LINK = "LINK  ", TAG_CISPEP = "CISPEP", TAG_SITE = "SITE  ";
+constexpr const char* TAG_HELIX = "HELIX ";
+constexpr const char* TAG_SHEET = "SHEET ";
+constexpr const char* TAG_SSBOND = "SSBOND";
+constexpr const char* TAG_LINK = "LINK  ";
+constexpr const char* TAG_CISPEP = "CISPEP";
+constexpr const char* TAG_SITE = "SITE  ";
 
 constexpr std::size_t SITE_SLOTS = 4;
 constexpr int SITE_FIRST_SLOT_COL = 18;
@@ -61,10 +64,10 @@ std::string chain_field(const std::string& chain) {
 }
 
 std::string distance_field(const std::optional<double>& distance) {
-    if (!distance) return std::string();
-    char buffer[32];
-    std::snprintf(buffer, sizeof(buffer), "%5.2f", *distance);
-    return buffer;
+    if (!distance) return {};
+    std::array<char, 32> buffer{};
+    std::snprintf(buffer.data(), buffer.size(), "%5.2f", *distance);
+    return buffer.data();
 }
 
 PdbRecord make_record(const std::string& tag, const std::string& rest) {
@@ -76,7 +79,7 @@ PdbRecord make_record(const std::string& tag, const std::string& rest) {
 // step then rejects the group, so these need no error handling of their own.
 
 int int_at(const std::string& line, int first, int last) {
-    return std::atoi(col(line, first, last).c_str());
+    return leading_int(col(line, first, last));
 }
 
 char char_at(const std::string& line, int column) { return col_raw(line, column, column)[0]; }
@@ -225,7 +228,7 @@ void emit_links(const std::vector<Connection>& connections, std::vector<PdbRecor
 
 void read_distance(const std::string& line, Connection& c) {
     const std::string text = col(line, 74, 78);
-    if (!text.empty()) c.distance = std::atof(text.c_str());
+    if (!text.empty()) c.distance = leading_double(text);
 }
 
 std::vector<Connection> parse_ssbonds(const std::vector<PdbRecord>& group) {
@@ -279,15 +282,15 @@ std::vector<Connection> parse_links(const std::vector<PdbRecord>& group) {
 
 void emit_cispeps(const std::vector<CisPep>& cispeps, std::vector<PdbRecord>& out) {
     for (const CisPep& c : cispeps) {
-        char angle[32];
-        std::snprintf(angle, sizeof(angle), "%6.2f", c.angle);
+        std::array<char, 32> angle{};
+        std::snprintf(angle.data(), angle.size(), "%6.2f", c.angle);
         out.push_back(make_record(
             TAG_CISPEP, " " + num(c.serial, 3) + " " + rjust(c.pep1.name, 3) + " " +
                             chain_field(c.pep1.chain) + " " + num(c.pep1.seq_num, 4) +
                             std::string(1, c.pep1.icode) + "   " + rjust(c.pep2.name, 3) + " " +
                             chain_field(c.pep2.chain) + " " + num(c.pep2.seq_num, 4) +
                             std::string(1, c.pep2.icode) + std::string(7, ' ') + num(c.model, 3) +
-                            std::string(7, ' ') + angle));
+                            std::string(7, ' ') + angle.data()));
     }
 }
 
@@ -300,7 +303,7 @@ std::vector<CisPep> parse_cispeps(const std::vector<PdbRecord>& group) {
         c.pep1 = residue_at(line, 12, 16, 18);
         c.pep2 = residue_at(line, 26, 30, 32);
         c.model = int_at(line, 44, 46);
-        c.angle = std::atof(col(line, 54, 59).c_str());
+        c.angle = leading_double(col(line, 54, 59));
         out.push_back(c);
     }
     return out;
@@ -442,5 +445,4 @@ void read_annotations(const std::vector<PdbRecord>& records, Structure& s) {
     map(group_of(TAG_SITE), parse_sites, emit_sites, s.sites);
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

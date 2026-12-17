@@ -14,8 +14,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -170,9 +169,9 @@ void emit_continued(const std::string& tag, const std::vector<std::string>& line
                     std::vector<PdbRecord>& out) {
     for (std::size_t i = 0; i < lines.size(); ++i) {
         if (i == 0) {
-            out.push_back({tag, "    " + lines[i]});
+            out.emplace_back(tag, "    " + lines[i]);
         } else {
-            out.push_back({tag, "  " + rjust(std::to_string(i + 1), 2) + " " + lines[i]});
+            out.emplace_back(tag, "  " + rjust(std::to_string(i + 1), 2) + " " + lines[i]);
         }
     }
 }
@@ -460,9 +459,9 @@ void decode_loose_header(const std::string& line, Metadata& m) {
 
 void render_header(const HeaderFields& h, std::vector<PdbRecord>& out) {
     if (h.classification.empty() && h.date.empty() && h.id_code.empty()) return;
-    out.push_back(
-        {"HEADER", rtrim("    " + fixed(h.classification, 40) + fixed(iso_to_pdb_date(h.date), 9) +
-                         "   " + fixed(h.id_code, 4))});
+    out.emplace_back(
+        "HEADER", rtrim("    " + fixed(h.classification, 40) + fixed(iso_to_pdb_date(h.date), 9) +
+                        "   " + fixed(h.id_code, 4)));
 }
 
 /// Renders \p text as one continued, word-wrapped TITLE/KEYWDS/EXPDTA record.
@@ -484,6 +483,7 @@ void render_methods(const std::vector<std::string>& methods, std::vector<PdbReco
 
 void render_authors(const std::vector<std::string>& authors, std::vector<PdbRecord>& out) {
     std::vector<std::string> names;
+    names.reserve(authors.size());
     for (const std::string& author : authors) names.push_back(author_to_pdb(author));
     emit_continued("AUTHOR", wrap_at_commas(names), out);
 }
@@ -499,6 +499,7 @@ void write_free_text(const Structure& s, std::vector<PdbRecord>& out) {
     text_renderer("TITLE ")(pdb_free_text(m, m.title), out);
     text_renderer("KEYWDS")(pdb_free_text(m, m.keywords), out);
     std::vector<std::string> methods;
+    methods.reserve(m.methods.size());
     for (const std::string& method : m.methods) methods.push_back(pdb_free_text(m, method));
     render_methods(methods, out);
     render_authors(m.authors, out);
@@ -655,7 +656,7 @@ std::vector<PdbRecord> to_pdb_records(const Structure& s) {
         if (i == stale_header) continue;
         const PdbRecord& r = s.extra_pdb_records[i];
         const auto range = std::equal_range(out.begin(), out.end(), r, by_rank);
-        const std::size_t size = static_cast<std::size_t>(range.second - range.first);
+        const auto size = static_cast<std::size_t>(range.second - range.first);
         std::size_t& floor = earliest[pdb_record_rank(r)];
         std::size_t at = size;
         if (i < s.extra_pdb_positions.size() && s.extra_pdb_positions[i] >= 0) {
@@ -706,5 +707,4 @@ void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s) {
     from_pdb_records(records, s, {});
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

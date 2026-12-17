@@ -8,10 +8,10 @@
 /// it is neither lost nor written twice.
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <optional>
 #include <set>
@@ -22,8 +22,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -44,9 +43,9 @@ bool is_numeric(const std::string& text) {
 
 template <typename... Args>
 std::string format_line(const char* fmt, Args... args) {
-    char buffer[256];
-    std::snprintf(buffer, sizeof(buffer), fmt, args...);
-    return buffer;
+    std::array<char, 256> buffer{};
+    std::snprintf(buffer.data(), buffer.size(), fmt, args...);
+    return buffer.data();
 }
 
 /// A HETATM residue of models[0] that is not water.
@@ -132,9 +131,9 @@ std::string residue_fingerprint(const Structure& s, bool water) {
         if (water && is_water(c.id) && !c.formula.empty())
             add("formula " + c.id + " " + c.formula + "\n");
     }
-    char text[17];
-    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash));
-    return text;
+    std::array<char, 17> text{};
+    std::snprintf(text.data(), text.size(), "%016llx", static_cast<unsigned long long>(hash));
+    return text.data();
 }
 
 const Component* find_component(const Structure& s, const std::string& id) {
@@ -156,7 +155,7 @@ std::vector<HetGroup> het_groups(const Structure& s) {
     int highest = 0;
     // Reserve every number a group may take from its entity so a fallback never collides.
     for (const Entity& e : s.entities) {
-        if (is_numeric(e.id)) highest = std::max(highest, std::atoi(e.id.c_str()));
+        if (is_numeric(e.id)) highest = std::max(highest, leading_int(e.id));
     }
     std::set<int> taken;
     for (const HetGroup& g : groups) {
@@ -169,7 +168,7 @@ std::vector<HetGroup> het_groups(const Structure& s) {
             // Water has an entity number in wwPDB files, so it counts as a non-polymer here.
             const bool non_polymer = e.type == "non-polymer" || e.type == "water";
             if (non_polymer && e.id == g.entity_id && is_numeric(e.id)) {
-                g.number = std::atoi(e.id.c_str());
+                g.number = leading_int(e.id);
                 break;
             }
         }
@@ -269,7 +268,7 @@ Component& find_or_create(Structure& s, const std::string& id) {
 /// The HETATM residue a HET line names (columns 8-18), or null.
 const HetResidue* residue_named(const std::vector<HetResidue>& residues, const std::string& line) {
     for (const HetResidue& r : residues) {
-        if (r.id.name == col(line, 8, 10) && r.id.seq_num == std::atoi(col(line, 14, 17).c_str()) &&
+        if (r.id.name == col(line, 8, 10) && r.id.seq_num == leading_int(col(line, 14, 17)) &&
             r.id.icode == col_raw(line, 18, 18)[0] &&
             chain_char(r.id.chain) == col_raw(line, 13, 13)[0]) {
             return &r;
@@ -406,9 +405,8 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
                 h.text[key] = col(line, 31, 70);
                 // A count that differs from the atoms (alternate conformers) is kept.
                 const std::string count = col(line, 21, 25);
-                if (is_numeric(count) &&
-                    std::atoi(count.c_str()) != static_cast<int>(res.atom_count)) {
-                    h.counts[key] = {std::atoi(count.c_str()), static_cast<int>(res.atom_count)};
+                if (is_numeric(count) && leading_int(count) != static_cast<int>(res.atom_count)) {
+                    h.counts[key] = {leading_int(count), static_cast<int>(res.atom_count)};
                 }
             }
             return h;
@@ -425,6 +423,7 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
 
     const auto group_records = [&records](const RecordGroup& g) {
         std::vector<PdbRecord> out;
+        out.reserve(g.indices.size());
         for (std::size_t i : g.indices) out.push_back(records[i]);
         return out;
     };
@@ -467,7 +466,7 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
             Component c;
             c.id = g.id;
             c.formula = formula_of(text);
-            c.formul_number = std::atoi(col(join_line(group.front()), 9, 10).c_str());
+            c.formul_number = leading_int(col(join_line(group.front()), 9, 10));
             return std::optional<Component>(c);
         };
         const auto render = [&counted](const Component& c, std::vector<PdbRecord>& out) {
@@ -494,6 +493,7 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
         }
         std::sort(indices.begin(), indices.end());
         std::vector<PdbRecord> lines;
+        lines.reserve(indices.size());
         for (std::size_t i : indices) lines.push_back(records[i]);
         const auto render = [&](const std::set<std::string>& ids, std::vector<PdbRecord>& out) {
             for (const HetGroup& g : het_groups(s)) {
@@ -534,5 +534,4 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
         has_water && !water_formul ? residue_fingerprint(s, true) : std::string();
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

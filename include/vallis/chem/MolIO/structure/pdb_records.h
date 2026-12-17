@@ -12,8 +12,7 @@
 
 #include "vallis/chem/MolIO/structure/structure.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief One PDB record: (tag padded to 6, columns 7-80 right-trimmed).
 using PdbRecord = std::pair<std::string, std::string>;
@@ -74,5 +73,4 @@ bool is_free_text_tag(const std::string& tag);
 /// logically equal when their normal forms are equal.
 std::vector<std::string> logical_pdb_records(const std::vector<PdbRecord>& records);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

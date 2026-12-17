@@ -4,6 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <climits>
+#include <cstdlib>
+#include <string>
+
 #include "../../../../src/MolIO/structure/pdb_format.h"
 #include "../../../../src/MolIO/structure/pdb_records_internal.h"
 #include "../support/fixtures.h"
@@ -27,6 +31,30 @@ TEST(PdbFormat, AuthorConversion) {
     EXPECT_EQ(author_to_pdb(author_from_pdb("M.M.TEETER")), "M.M.TEETER");
     EXPECT_EQ(author_from_pdb("SMITH"), "SMITH");
     EXPECT_EQ(author_to_pdb("SMITH"), "SMITH");
+}
+
+/// The leading-number helpers replace atoi/atol/atof in the codec, so they
+/// must read every representable value the way the C library does.
+TEST(PdbFormat, LeadingNumbersMatchTheCLibrary) {
+    for (const std::string s :
+         {"", "   ", "42", "  -7", "+3", "12abc", "abc", " 1.5e2x", "-0.25"}) {
+        SCOPED_TRACE("\"" + s + "\"");
+        // The test compares against the C library on purpose.
+        // NOLINTNEXTLINE(bugprone-unchecked-string-to-number-conversion)
+        EXPECT_EQ(leading_int(s), std::atoi(s.c_str()));
+        // The test compares against the C library on purpose.
+        // NOLINTNEXTLINE(bugprone-unchecked-string-to-number-conversion)
+        EXPECT_EQ(leading_long(s), std::atol(s.c_str()));
+        // The test compares against the C library on purpose.
+        // NOLINTNEXTLINE(bugprone-unchecked-string-to-number-conversion)
+        EXPECT_EQ(leading_double(s), std::atof(s.c_str()));
+    }
+}
+
+/// Where atoi has undefined behaviour, leading_int clamps to the int range.
+TEST(PdbFormat, LeadingIntClampsOutOfRange) {
+    EXPECT_EQ(leading_int("99999999999"), INT_MAX);
+    EXPECT_EQ(leading_int("-99999999999"), INT_MIN);
 }
 
 TEST(PdbRecords, CanonicalRankOrdersRemarksByNumber) {

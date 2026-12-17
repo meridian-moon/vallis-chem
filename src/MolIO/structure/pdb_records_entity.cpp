@@ -13,8 +13,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -100,7 +99,7 @@ bool parse_blocks(const std::string& text, std::vector<Block>& blocks) {
             blocks.push_back({value, {}});
         } else {
             if (blocks.empty()) return false;
-            blocks.back().tokens.push_back({name, value});
+            blocks.back().tokens.emplace_back(name, value);
         }
         pos = next;
     }
@@ -260,9 +259,9 @@ void emit_family(const std::string& tag, bool is_compnd, const Structure& s,
     }
     for (std::size_t i = 0; i < lines.size(); ++i) {
         if (i == 0) {
-            out.push_back({tag, "    " + lines[i]});
+            out.emplace_back(tag, "    " + lines[i]);
         } else {
-            out.push_back({tag, " " + rjust(std::to_string(i + 1), 3) + " " + lines[i]});
+            out.emplace_back(tag, " " + rjust(std::to_string(i + 1), 3) + " " + lines[i]);
         }
     }
 }
@@ -317,6 +316,7 @@ void read_compnd_source(const std::vector<PdbRecord>& records, Structure& s) {
     const auto decode = [&s, &names_from_compnd](bool is_compnd) {
         return [&s, &names_from_compnd, is_compnd](const std::vector<PdbRecord>& group) {
             std::vector<const PdbRecord*> lines;
+            lines.reserve(group.size());
             for (const PdbRecord& r : group) lines.push_back(&r);
             std::string text;
             std::optional<std::vector<Block>> blocks(std::vector<Block>{});
@@ -425,5 +425,4 @@ std::vector<PdbRecord> repair_oechem_compnd(std::vector<PdbRecord> records) {
     return records;
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

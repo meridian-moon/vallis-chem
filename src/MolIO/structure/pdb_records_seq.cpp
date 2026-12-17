@@ -2,9 +2,9 @@
 /// \brief PDB-record codec: DBREF, DBREF1, DBREF2, SEQADV, SEQRES and MODRES.
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <optional>
 #include <set>
@@ -14,8 +14,7 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
@@ -32,13 +31,10 @@ constexpr std::size_t SEQRES_PER_LINE = 13;
 /// Formats with snprintf into a buffer that holds any record written here.
 template <typename... Args>
 std::string format_line(const char* fmt, Args... args) {
-    char buffer[256];
-    std::snprintf(buffer, sizeof(buffer), fmt, args...);
-    return buffer;
+    std::array<char, 256> buffer{};
+    std::snprintf(buffer.data(), buffer.size(), fmt, args...);
+    return buffer.data();
 }
-
-int to_int(const std::string& text) { return text.empty() ? 0 : std::atoi(text.c_str()); }
-long to_long(const std::string& text) { return text.empty() ? 0 : std::atol(text.c_str()); }
 
 char char_at(const std::string& line, int column) { return col_raw(line, column, column)[0]; }
 
@@ -71,9 +67,9 @@ std::string dbref2_line(const DbRef& d) {
 void parse_dbref_head(const std::string& line, DbRef& d) {
     d.id_code = col(line, 8, 11);
     d.chain = chain_at(line, 13);
-    d.seq_begin = to_int(col(line, 15, 18));
+    d.seq_begin = leading_int(col(line, 15, 18));
     d.ins_begin = char_at(line, 19);
-    d.seq_end = to_int(col(line, 21, 24));
+    d.seq_end = leading_int(col(line, 21, 24));
     d.ins_end = char_at(line, 25);
 }
 
@@ -90,9 +86,9 @@ std::optional<std::vector<DbRef>> parse_dbrefs(const std::vector<PdbRecord>& rec
             d.db_name = col(line, 27, 32);
             d.db_accession = col(line, 34, 41);
             d.db_id_code = col(line, 43, 54);
-            d.db_seq_begin = to_long(col(line, 56, 60));
+            d.db_seq_begin = leading_long(col(line, 56, 60));
             d.db_ins_begin = char_at(line, 61);
-            d.db_seq_end = to_long(col(line, 63, 67));
+            d.db_seq_end = leading_long(col(line, 63, 67));
             d.db_ins_end = char_at(line, 68);
         } else if (tag == "DBREF1" && i + 1 < records.size() &&
                    col(records[i + 1].first, 1, 6) == "DBREF2") {
@@ -101,8 +97,8 @@ std::optional<std::vector<DbRef>> parse_dbrefs(const std::vector<PdbRecord>& rec
             d.db_name = col(line, 27, 47);
             d.db_id_code = col(line, 48, 67);
             d.db_accession = col(line2, 19, 40);
-            d.db_seq_begin = to_long(col(line2, 46, 55));
-            d.db_seq_end = to_long(col(line2, 58, 67));
+            d.db_seq_begin = leading_long(col(line2, 46, 55));
+            d.db_seq_end = leading_long(col(line2, 58, 67));
         } else {
             return std::nullopt; // DBREF2 without a preceding DBREF1, or DBREF1 without DBREF2
         }
@@ -140,7 +136,7 @@ void parse_residue_head(const std::string& line, std::string& id_code, ResidueId
     id_code = col(line, 8, 11);
     res.name = col(line, 13, 15);
     res.chain = chain_at(line, 17);
-    res.seq_num = to_int(col(line, 19, 22));
+    res.seq_num = leading_int(col(line, 19, 22));
     res.icode = char_at(line, 23);
 }
 
@@ -154,7 +150,7 @@ std::vector<SeqAdv> parse_seqadvs(const std::vector<PdbRecord>& records) {
         a.db_accession = col(line, 30, 38);
         a.db_res = col(line, 40, 42);
         const std::string db_seq = col(line, 44, 48);
-        if (!db_seq.empty()) a.db_seq = to_long(db_seq);
+        if (!db_seq.empty()) a.db_seq = leading_long(db_seq);
         a.conflict = col(line, 50, 70);
         out.push_back(a);
     }
@@ -258,6 +254,9 @@ std::vector<ChainSequence> seqres_chain_order(const std::vector<Entity>& entitie
             }
             return std::string::npos;
         };
+        // The key is the first-residue offset, not the pointer value, and the
+        // stable sort keeps entity order on ties, so the order is deterministic.
+        // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
         std::stable_sort(c.entities.begin(), c.entities.end(),
                          [&first_residue](const Entity* a, const Entity* b) {
                              return first_residue(a) < first_residue(b);
@@ -350,7 +349,7 @@ std::string next_entity_id(const std::vector<Entity>& entities) {
         const bool numeric = !e.id.empty() && std::all_of(e.id.begin(), e.id.end(), [](char c) {
             return std::isdigit(static_cast<unsigned char>(c)) != 0;
         });
-        if (numeric) highest = std::max(highest, std::atol(e.id.c_str()));
+        if (numeric) highest = std::max(highest, leading_long(e.id));
     }
     return std::to_string(highest + 1);
 }
@@ -604,5 +603,4 @@ void read_seq(const std::vector<PdbRecord>& records, Structure& s, const Sequenc
     if (!modres.empty()) map_or_pass(modres, parse_modres, render_modres, s.modres, s);
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

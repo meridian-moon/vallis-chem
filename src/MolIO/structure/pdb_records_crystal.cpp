@@ -1,6 +1,7 @@
 /// \file pdb_records_crystal.cpp
 /// \brief PDB-record codec: CRYST1, ORIGX, SCALE, MTRIX and REMARK 2.
 
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -12,17 +13,16 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
 /// Formats with snprintf into a line buffer large enough for any record here.
 template <typename... Args>
 std::string format_line(const char* fmt, Args... args) {
-    char buffer[128];
-    std::snprintf(buffer, sizeof(buffer), fmt, args...);
-    return buffer;
+    std::array<char, 128> buffer{};
+    std::snprintf(buffer.data(), buffer.size(), fmt, args...);
+    return buffer.data();
 }
 
 /// \p text as a number, or \p fallback when it is empty or not wholly a
@@ -96,7 +96,7 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
     // passes through verbatim, because writing it back would invent the missing rows.
     struct Rows {
         std::vector<PdbRecord> all;
-        int count[3] = {0, 0, 0};
+        std::array<int, 3> count{};
         bool complete() const { return count[0] == 1 && count[1] == 1 && count[2] == 1; }
     };
     Rows origx_rows;
@@ -223,7 +223,7 @@ void read_remark2(const std::vector<PdbRecord>& records, Structure& s) {
             !(std::isdigit(static_cast<unsigned char>(value[0])) || value[0] == '.')) {
             continue;
         }
-        const double v = std::atof(value.c_str());
+        const double v = leading_double(value);
         if (r == split_line(format_line("REMARK   2 RESOLUTION.%8.2f ANGSTROMS.", v))) {
             ++resolution_count;
             resolution = v;
@@ -237,7 +237,6 @@ void read_remark2(const std::vector<PdbRecord>& records, Structure& s) {
     for (const PdbRecord& r : records) {
         if (canonical) {
             if (r == blank) continue;
-            const std::string text = col(join_line(r), 12, 80);
             const bool is_res =
                 (not_applicable && r == split_line("REMARK   2 RESOLUTION. NOT APPLICABLE.")) ||
                 (resolution && r == split_line(format_line("REMARK   2 RESOLUTION.%8.2f ANGSTROMS.",
@@ -248,5 +247,4 @@ void read_remark2(const std::vector<PdbRecord>& records, Structure& s) {
     }
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

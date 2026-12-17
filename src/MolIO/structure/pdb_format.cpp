@@ -4,16 +4,18 @@
 #include "pdb_format.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
+#include <limits>
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
-const char* const MONTHS[12] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
-                                "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+const std::array<const char*, 12> MONTHS = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                            "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
 
 std::string rtrim(const std::string& s) {
     std::size_t end = s.find_last_not_of(" \t\r\n");
@@ -22,7 +24,7 @@ std::string rtrim(const std::string& s) {
 
 std::string trim(const std::string& s) {
     std::size_t begin = s.find_first_not_of(" \t\r\n");
-    if (begin == std::string::npos) return std::string();
+    if (begin == std::string::npos) return {};
     return s.substr(begin, s.find_last_not_of(" \t\r\n") - begin + 1);
 }
 
@@ -39,7 +41,7 @@ bool all_digits(const std::string& s) {
 
 /// Days of \p month (1-12) in \p year, Gregorian.
 int days_in_month(int year, int month) {
-    static const int DAYS[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    static const std::array<int, 12> DAYS = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
     return month == 2 && leap ? 29 : DAYS[month - 1];
 }
@@ -132,9 +134,9 @@ std::string pdb_date_to_iso(const std::string& date) {
     const int year = (y >= 70 ? 1900 : 2000) + y;
     const int d_num = std::stoi(day);
     if (d_num < 1 || d_num > days_in_month(year, month)) return {};
-    char buf[16];
-    std::snprintf(buf, sizeof buf, "%d-%02d-%s", year, month, day.c_str());
-    return buf;
+    std::array<char, 16> buf{};
+    std::snprintf(buf.data(), buf.size(), "%d-%02d-%s", year, month, day.c_str());
+    return buf.data();
 }
 
 std::string iso_to_pdb_date(const std::string& iso) {
@@ -189,6 +191,18 @@ std::string col(const std::string& line, int first, int last) {
     return trim(col_raw(line, first, last));
 }
 
+// atoi, atol and atof are specified as strtol(..., 10) and strtod without the
+// error report, so these read exactly what they read. strtol already clamps
+// to the long range.
+int leading_int(const std::string& text) {
+    return static_cast<int>(std::clamp<long>(leading_long(text), std::numeric_limits<int>::min(),
+                                             std::numeric_limits<int>::max()));
+}
+
+long leading_long(const std::string& text) { return std::strtol(text.c_str(), nullptr, 10); }
+
+double leading_double(const std::string& text) { return std::strtod(text.c_str(), nullptr); }
+
 std::vector<std::string> compnd_chain_ids(const std::string& value) {
     std::vector<std::string> chains;
     std::size_t pos = 0;
@@ -222,5 +236,4 @@ std::string element_from_pdb_field(const std::string& field4) {
     return upper(raw.substr(0, 2));
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

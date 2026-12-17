@@ -10,12 +10,18 @@
 /// stored as read.
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <oesystem.h>
@@ -23,26 +29,27 @@
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 namespace {
 
-const std::string TAG_REMARK = "REMARK";
+constexpr std::string_view TAG_REMARK = "REMARK";
 
-const std::string PROP_ABSA = "ABSA (A^2)", PROP_SSA = "SSA (A^2)", PROP_MORE = "MORE";
+constexpr std::string_view PROP_ABSA = "ABSA (A^2)";
+constexpr std::string_view PROP_SSA = "SSA (A^2)";
+constexpr std::string_view PROP_MORE = "MORE";
 
-const std::string BIOMOLECULE = "BIOMOLECULE: ";
-const std::string AUTHOR_UNIT = "AUTHOR DETERMINED BIOLOGICAL UNIT: ";
-const std::string SOFTWARE_UNIT = "SOFTWARE DETERMINED QUATERNARY STRUCTURE: ";
-const std::string SOFTWARE_USED = "SOFTWARE USED: ";
-const std::string ABSA_LABEL = "TOTAL BURIED SURFACE AREA: ";
-const std::string SSA_LABEL = "SURFACE AREA OF THE COMPLEX: ";
-const std::string MORE_LABEL = "CHANGE IN SOLVENT FREE ENERGY: ";
-const std::string APPLY_LABEL = "APPLY THE FOLLOWING TO CHAINS:";
-const std::string AND_LABEL = "AND CHAINS:";
-const std::string AND_PREFIX = "                   "; // right-aligns AND_LABEL under APPLY_LABEL
-const std::string BIOMT_LABEL = "BIOMT";
+constexpr std::string_view BIOMOLECULE = "BIOMOLECULE: ";
+constexpr std::string_view AUTHOR_UNIT = "AUTHOR DETERMINED BIOLOGICAL UNIT: ";
+constexpr std::string_view SOFTWARE_UNIT = "SOFTWARE DETERMINED QUATERNARY STRUCTURE: ";
+constexpr std::string_view SOFTWARE_USED = "SOFTWARE USED: ";
+constexpr std::string_view ABSA_LABEL = "TOTAL BURIED SURFACE AREA: ";
+constexpr std::string_view SSA_LABEL = "SURFACE AREA OF THE COMPLEX: ";
+constexpr std::string_view MORE_LABEL = "CHANGE IN SOLVENT FREE ENERGY: ";
+constexpr std::string_view APPLY_LABEL = "APPLY THE FOLLOWING TO CHAINS:";
+// The leading spaces right-align "AND CHAINS:" under APPLY_LABEL.
+constexpr std::string_view AND_LABEL = "                   AND CHAINS:";
+constexpr std::string_view BIOMT_LABEL = "  BIOMT";
 
 // wwPDB wraps the chain list of REMARK 350 at fixed 29-character steps of
 // the ", "-joined list: a chain goes on the line whose step holds its last
@@ -62,9 +69,9 @@ std::string rtrim(const std::string& s) {
 std::string num(int value, std::size_t width) { return rjust(std::to_string(value), width); }
 
 std::string format(const char* fmt, double a, double b = 0.0, double c = 0.0, double d = 0.0) {
-    char buffer[128];
-    std::snprintf(buffer, sizeof(buffer), fmt, a, b, c, d);
-    return buffer;
+    std::array<char, 128> buffer{};
+    std::snprintf(buffer.data(), buffer.size(), fmt, a, b, c, d);
+    return buffer.data();
 }
 
 /// \p value with the decimals it has ("1230", "1230.5"), so a fractional area
@@ -78,7 +85,7 @@ std::string area(double value) {
 
 PdbRecord remark(int number, const std::string& text) {
     const std::string head = " " + std::to_string(number);
-    return {TAG_REMARK, rtrim(text.empty() ? head : head + " " + text)};
+    return {std::string(TAG_REMARK), rtrim(text.empty() ? head : head + " " + text)};
 }
 
 /// Text after the remark number ("" for a bare number line).
@@ -87,7 +94,7 @@ std::string body_of(const PdbRecord& r) {
     return value.size() > 5 ? value.substr(5) : std::string();
 }
 
-bool starts_with(const std::string& s, const std::string& prefix) {
+bool starts_with(const std::string& s, std::string_view prefix) {
     return s.compare(0, prefix.size(), prefix) == 0;
 }
 
@@ -112,7 +119,7 @@ const Operator* find_operator(const Structure& s, int id) {
 }
 
 void emit_chains(const std::vector<std::string>& chains, std::vector<PdbRecord>& out) {
-    std::string line = remark(R350, APPLY_LABEL).second;
+    std::string line = remark(R350, std::string(APPLY_LABEL)).second;
     std::size_t offset = 0; // start of the chain in the ", "-joined list
     std::size_t step = 0;
     bool line_has_chain = false;
@@ -120,15 +127,15 @@ void emit_chains(const std::vector<std::string>& chains, std::vector<PdbRecord>&
         const bool last = i + 1 == chains.size();
         const std::size_t end = offset + chains[i].size() - (last ? 1 : 0);
         if (line_has_chain && end / CHAIN_STEP > step) {
-            out.push_back({TAG_REMARK, line});
-            line = remark(R350, AND_PREFIX + AND_LABEL).second;
+            out.emplace_back(TAG_REMARK, line);
+            line = remark(R350, std::string(AND_LABEL)).second;
         }
         step = std::max(step, end / CHAIN_STEP);
         line += " " + chains[i] + (last ? "" : ",");
         line_has_chain = true;
         offset += chains[i].size() + 2;
     }
-    out.push_back({TAG_REMARK, line});
+    out.emplace_back(TAG_REMARK, line);
 }
 
 /// Operator ids referenced by \p a that are absent from the structure; empty when it can be written
@@ -168,21 +175,25 @@ void emit_assemblies(const Structure& s, std::vector<PdbRecord>& out) {
     for (const Assembly* ap : writable) {
         const Assembly& a = *ap;
         out.push_back(remark(R350, ""));
-        out.push_back(remark(R350, BIOMOLECULE + a.id));
+        out.push_back(remark(R350, std::string(BIOMOLECULE) + a.id));
         const auto text = [&s](const std::string& t) { return pdb_free_text(s.meta, t); };
-        if (!a.author_unit.empty()) out.push_back(remark(R350, AUTHOR_UNIT + text(a.author_unit)));
+        if (!a.author_unit.empty())
+            out.push_back(remark(R350, std::string(AUTHOR_UNIT) + text(a.author_unit)));
         if (!a.software_unit.empty()) {
-            out.push_back(remark(R350, SOFTWARE_UNIT + text(a.software_unit)));
+            out.push_back(remark(R350, std::string(SOFTWARE_UNIT) + text(a.software_unit)));
         }
-        if (!a.software.empty()) out.push_back(remark(R350, SOFTWARE_USED + text(a.software)));
+        if (!a.software.empty())
+            out.push_back(remark(R350, std::string(SOFTWARE_USED) + text(a.software)));
         for (const auto& property : a.properties) {
             if (property.first == PROP_ABSA) {
-                out.push_back(remark(R350, ABSA_LABEL + area(property.second) + " ANGSTROM**2"));
-            } else if (property.first == PROP_SSA) {
-                out.push_back(remark(R350, SSA_LABEL + area(property.second) + " ANGSTROM**2"));
-            } else if (property.first == PROP_MORE) {
                 out.push_back(
-                    remark(R350, MORE_LABEL + format("%.1f", property.second) + " KCAL/MOL"));
+                    remark(R350, std::string(ABSA_LABEL) + area(property.second) + " ANGSTROM**2"));
+            } else if (property.first == PROP_SSA) {
+                out.push_back(
+                    remark(R350, std::string(SSA_LABEL) + area(property.second) + " ANGSTROM**2"));
+            } else if (property.first == PROP_MORE) {
+                out.push_back(remark(
+                    R350, std::string(MORE_LABEL) + format("%.1f", property.second) + " KCAL/MOL"));
             }
         }
         for (const AssemblyGen& gen : a.gens) {
@@ -191,8 +202,8 @@ void emit_assemblies(const Structure& s, std::vector<PdbRecord>& out) {
                 const Operator* op = find_operator(s, id);
                 const int serial = op->pdb_serial != 0 ? op->pdb_serial : id;
                 for (int row = 0; row < 3; ++row) {
-                    out.push_back(remark(R350, "  " + BIOMT_LABEL + std::to_string(row + 1) + " " +
-                                                   num(serial, 3) +
+                    out.push_back(remark(R350, std::string(BIOMT_LABEL) + std::to_string(row + 1) +
+                                                   " " + num(serial, 3) +
                                                    format("%10.6f%10.6f%10.6f", op->op.m[row][0],
                                                           op->op.m[row][1], op->op.m[row][2]) +
                                                    "     " + format("%10.5f", op->op.t[row])));
@@ -211,6 +222,43 @@ void add_chains(const std::string& list, std::vector<std::string>& chains) {
         if (!item.empty()) chains.push_back(item);
         pos = end + 1;
     }
+}
+
+/// The numbers of a BIOMT line: row, serial, then the matrix row and the translation.
+struct BiomtFields {
+    int row = 0;
+    int serial = 0;
+    std::array<double, 4> values{};
+};
+
+/// Reads the numbers of a BIOMT line into \p f in order and returns how many
+/// were read (0-6), as sscanf(body, "  BIOMT%d %d %lf %lf %lf %lf") did: any
+/// leading whitespace, the label, then numbers each after optional whitespace.
+/// The first field that is not a number ends the read; text after the sixth is
+/// ignored. An integer outside the int range clamps to it.
+int read_biomt(const std::string& body, BiomtFields& f) {
+    const char* p = body.c_str();
+    while (std::isspace(static_cast<unsigned char>(*p)) != 0) ++p;
+    constexpr std::string_view LABEL = "BIOMT";
+    if (std::strncmp(p, LABEL.data(), LABEL.size()) != 0) return 0;
+    p += LABEL.size();
+    int count = 0;
+    char* end = nullptr;
+    for (int* field : {&f.row, &f.serial}) {
+        const long value = std::strtol(p, &end, 10);
+        if (end == p) return count;
+        *field = static_cast<int>(std::clamp<long>(value, std::numeric_limits<int>::min(),
+                                                   std::numeric_limits<int>::max()));
+        p = end;
+        ++count;
+    }
+    for (double& value : f.values) {
+        value = std::strtod(p, &end);
+        if (end == p) return count;
+        p = end;
+        ++count;
+    }
+    return count;
 }
 
 bool same_matrix(const Transform& a, const Transform& b) {
@@ -233,9 +281,8 @@ bool parse_assemblies(const std::vector<PdbRecord>& group, std::vector<Assembly>
                       std::vector<Operator>& operators) {
     int next_id = 1;
     for (const PdbRecord& r : group) {
-        int row = 0, serial = 0;
-        if (std::sscanf(body_of(r).c_str(), "  BIOMT%d %d", &row, &serial) == 2)
-            next_id = std::max(next_id, serial + 1);
+        BiomtFields f;
+        if (read_biomt(body_of(r), f) >= 2) next_id = std::max(next_id, f.serial + 1);
     }
     Operator pending;
     for (const PdbRecord& r : group) {
@@ -257,26 +304,23 @@ bool parse_assemblies(const std::vector<PdbRecord>& group, std::vector<Assembly>
         } else if (starts_with(body, SOFTWARE_USED)) {
             a.software = col(body, static_cast<int>(SOFTWARE_USED.size()) + 1, 80);
         } else if (starts_with(body, ABSA_LABEL)) {
-            a.properties.emplace_back(PROP_ABSA, std::atof(body.c_str() + ABSA_LABEL.size()));
+            a.properties.emplace_back(PROP_ABSA, leading_double(body.substr(ABSA_LABEL.size())));
         } else if (starts_with(body, SSA_LABEL)) {
-            a.properties.emplace_back(PROP_SSA, std::atof(body.c_str() + SSA_LABEL.size()));
+            a.properties.emplace_back(PROP_SSA, leading_double(body.substr(SSA_LABEL.size())));
         } else if (starts_with(body, MORE_LABEL)) {
-            a.properties.emplace_back(PROP_MORE, std::atof(body.c_str() + MORE_LABEL.size()));
+            a.properties.emplace_back(PROP_MORE, leading_double(body.substr(MORE_LABEL.size())));
         } else if (starts_with(body, APPLY_LABEL)) {
             a.gens.emplace_back();
             add_chains(body.substr(APPLY_LABEL.size()), a.gens.back().chains);
-        } else if (starts_with(body, AND_PREFIX + AND_LABEL)) {
-            if (!a.gens.empty()) {
-                add_chains(body.substr(AND_PREFIX.size() + AND_LABEL.size()), a.gens.back().chains);
-            }
-        } else if (starts_with(body, "  " + BIOMT_LABEL) && !a.gens.empty()) {
-            int row = 0, serial = 0;
-            double v[4] = {0, 0, 0, 0};
-            if (std::sscanf(body.c_str(), "  BIOMT%d %d %lf %lf %lf %lf", &row, &serial, &v[0],
-                            &v[1], &v[2], &v[3]) != 6 ||
-                row < 1 || row > 3) {
+        } else if (starts_with(body, AND_LABEL)) {
+            if (!a.gens.empty()) add_chains(body.substr(AND_LABEL.size()), a.gens.back().chains);
+        } else if (starts_with(body, BIOMT_LABEL) && !a.gens.empty()) {
+            BiomtFields f;
+            if (read_biomt(body, f) != 6 || f.row < 1 || f.row > 3) {
                 continue; // regeneration will not reproduce the line, so the group passes through
             }
+            const int row = f.row, serial = f.serial;
+            const std::array<double, 4>& v = f.values;
             if (row == 1) {
                 pending = Operator();
                 pending.id = serial;
@@ -358,7 +402,7 @@ ResidueId row_residue(const std::string& line, int seq_first, int seq_last) {
     id.name = col(line, 16, 18);
     const char chain = char_at(line, 20);
     if (chain != ' ') id.chain = std::string(1, chain);
-    id.seq_num = std::atoi(col(line, seq_first, seq_last).c_str());
+    id.seq_num = leading_int(col(line, seq_first, seq_last));
     id.icode = char_at(line, seq_last + 1);
     return id;
 }
@@ -368,7 +412,7 @@ std::vector<MissingResidue> parse_missing_residues(const std::vector<PdbRecord>&
     for (std::size_t i = rows_start(group, preamble_465().back()); i < group.size(); ++i) {
         const std::string line = join_line(group[i]);
         MissingResidue m;
-        m.model = std::atoi(col(line, 12, 14).c_str());
+        m.model = leading_int(col(line, 12, 14));
         m.res = row_residue(line, 22, 26);
         out.push_back(m);
     }
@@ -429,7 +473,7 @@ std::vector<MissingAtoms> parse_missing_atoms(const std::vector<PdbRecord>& grou
         previous_prefix = prefix;
         if (!continuation) {
             MissingAtoms m;
-            m.model = std::atoi(col(line, 12, 14).c_str());
+            m.model = leading_int(col(line, 12, 14));
             m.res = row_residue(line, 21, 24);
             out.push_back(m);
         }
@@ -492,5 +536,4 @@ void read_remarks(const std::vector<PdbRecord>& records, Structure& s) {
     }
 }
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

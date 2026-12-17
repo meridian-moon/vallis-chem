@@ -16,8 +16,7 @@
 
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief True when \p rendered equals \p source line for line: same tags and
 /// the same values once right-trimmed.
@@ -47,7 +46,7 @@ std::optional<T> as_optional(T value) {
 /// \param render `void(const T&, std::vector<PdbRecord>&)`.
 /// \return true when the group was decoded.
 template <typename T, typename Decode, typename Render>
-bool map_or_pass(const std::vector<PdbRecord>& group, Decode decode, Render render, T& out,
+bool map_or_pass(const std::vector<PdbRecord>& group, Decode decode, const Render& render, T& out,
                  Structure& s) {
     std::optional<T> decoded = detail::as_optional(decode(group));
     if (decoded) {
@@ -124,5 +123,4 @@ void read_annotations(const std::vector<PdbRecord>& records, Structure& s);
 void write_remarks(const Structure& s, std::vector<PdbRecord>& out);
 void read_remarks(const std::vector<PdbRecord>& records, Structure& s);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

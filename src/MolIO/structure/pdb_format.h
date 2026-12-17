@@ -10,8 +10,7 @@
 
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief ASCII lower case of \p s; CIF names and enumerated values compare
 /// case-insensitively.
@@ -62,6 +61,21 @@ std::string col(const std::string& line, int first, int last);
 /// \brief Like col() but untrimmed; missing columns read as spaces.
 std::string col_raw(const std::string& line, int first, int last);
 
+/// \brief The integer at the start of \p text, read as std::atoi reads it.
+///
+/// Leading whitespace is skipped, then an optional sign and decimal digits are
+/// read up to the first other character; 0 when there is no number. Values
+/// outside the int range clamp to its limits, where atoi is undefined.
+int leading_int(const std::string& text);
+
+/// \brief The integer at the start of \p text, read as std::atol reads it;
+/// clamps to the long range like leading_int().
+long leading_long(const std::string& text);
+
+/// \brief The number at the start of \p text, read as std::atof reads it; 0
+/// when there is no number.
+double leading_double(const std::string& text);
+
 /// \brief Chain ids of a COMPND CHAIN value such as "A, C", in order.
 ///
 /// The PDB codec and the mmCIF writer's stale-CHAIN check must split a list
@@ -88,5 +102,4 @@ std::string pdb_atom_name(const std::string& name, const std::string& element);
 /// field wwPDB writes.
 std::string element_from_pdb_field(const std::string& field4);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure
