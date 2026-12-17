@@ -6,6 +6,7 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -533,6 +534,32 @@ class TestAnnotate:
         assert existing.read_bytes() == before
         assert sorted(p.name for p in tmp_path.iterdir()) == [existing.name]
 
+    def test_directory_as_annotation_keeps_an_existing_report_file(self, tmp_path):
+        report = tmp_path / "report.json"
+        report.write_bytes(b"previous report\n")
+        out = tmp_path / "out.pdb"
+        out.mkdir()
+        result = run("check", CRAMBIN, "--format", "json", "-o", report, "--annotate", out)
+        assert result.exit_code == 2
+        assert f"{out}: cannot be opened for writing" in result.stderr
+        assert report.read_bytes() == b"previous report\n"
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out.pdb", "report.json"]
+        assert list(out.iterdir()) == []
+
+    # 0o277 removes the owner's write bit, which a direct open would not mind.
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+    @pytest.mark.parametrize("umask", [0o022, 0o027, 0o277], ids=oct)
+    def test_annotation_file_gets_the_mode_a_direct_open_would(self, tmp_path, umask):
+        out = tmp_path / "out.pdb"
+        previous = os.umask(umask)
+        try:
+            result = run("check", CRAMBIN, "--format", "json", "--annotate", out)
+        finally:
+            os.umask(previous)
+        assert result.exit_code in (0, 1), result.output
+        assert stat.S_IMODE(out.stat().st_mode) == 0o666 & ~umask
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out.pdb"]
+
 
 class TestExitStatus:
     def test_warnings_pass_by_default(self, tmp_path):
@@ -707,8 +734,8 @@ class TestWriteFailures:
         assert "Traceback" not in result.stderr
 
     def test_annotation_failure_keeps_buffered_report_lines(self, tmp_path):
-        # Standard output is a pipe, so the first record is still in the buffer
-        # when the second molecule's annotation fails.
+        # The json writer leaves its document open until close(), so the first
+        # record is held back when the second molecule's annotation fails.
         script = """
 import sys
 from vallis.chem.MolHealth.cli import main
@@ -728,7 +755,7 @@ main(sys.argv[1:], prog_name="mol_doctor")
 """
         env = dict(os.environ)
         env["PYTHONPATH"] = str(Path(vallis.chem.__file__).resolve().parents[2])
-        command = ["check", CRAMBIN, MYOGLOBIN, "--format", "jsonl"]
+        command = ["check", CRAMBIN, MYOGLOBIN, "--format", "json"]
         command += ["--annotate", str(tmp_path / "out.pdb")]
         proc = subprocess.run(
             [sys.executable, "-c", script, *command],
@@ -740,9 +767,8 @@ main(sys.argv[1:], prog_name="mol_doctor")
         assert proc.returncode == 2
         assert "could not write molecule" in proc.stderr
         assert "Traceback" not in proc.stderr
-        lines = proc.stdout.splitlines()
-        assert len(lines) == 1
-        assert json.loads(lines[0])["source"] == CRAMBIN
+        [record] = json.loads(proc.stdout)["molecules"]
+        assert record["source"] == CRAMBIN
 
     def test_annotation_failure_keeps_the_table_rows_so_far(self, tmp_path, monkeypatch):
         original = AnnotationWriter.write

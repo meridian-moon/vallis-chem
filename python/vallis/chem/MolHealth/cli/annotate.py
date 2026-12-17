@@ -7,8 +7,10 @@ as it was.
 
 from __future__ import annotations
 
+import errno
 import os
-import tempfile
+import secrets
+import stat
 from typing import Any
 
 from openeye import oechem
@@ -42,15 +44,35 @@ def _annotation_suffix(path: str) -> str:
     return gz
 
 
-def _default_mode() -> int:
-    """Return the mode a new file gets under the current umask.
+# As many names as tempfile tries before it gives up.
+_TEMP_ATTEMPTS = 100
 
-    mkstemp creates its file readable only by its owner; the output should
-    get the mode it would have had if it were opened directly.
+
+def _create_temp(directory: str, prefix: str, suffix: str) -> tuple[str, int]:
+    """Create an empty file under an unused random name.
+
+    The file is created with mode 0o666, so the kernel applies the umask as it
+    would for the output opened directly, and that mode is returned. Reading
+    the umask instead means setting it, which races with any other thread
+    creating a file; mkstemp would leave the file readable only by its owner.
+
+    :returns: The file's path and its mode.
+    :raises OSError: If no file can be created.
     """
-    umask = os.umask(0)
-    os.umask(umask)
-    return 0o666 & ~umask
+    for _ in range(_TEMP_ATTEMPTS):
+        name = os.path.join(directory, prefix + secrets.token_hex(4) + suffix)
+        try:
+            # O_EXCL also refuses a symbolic link planted at the name.
+            descriptor = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o666)
+        except FileExistsError:
+            continue
+        try:
+            mode = stat.S_IMODE(os.fstat(descriptor).st_mode)
+        finally:
+            # Windows cannot open a file a second time while the descriptor holds it.
+            os.close(descriptor)
+        return name, mode
+    raise FileExistsError(errno.EEXIST, "no unused temporary file name", directory)
 
 
 class AnnotationWriter:
@@ -70,22 +92,29 @@ class AnnotationWriter:
         """
         self.path = path
         self._finished = False
+        # A directory at the path would only be found when the file is moved
+        # there, after the report has been rewritten.
+        if os.path.isdir(path):
+            raise OSError(f"{path}: cannot be opened for writing")
         basename = os.path.basename(path)
         try:
-            descriptor, self._temp = tempfile.mkstemp(
-                prefix="." + basename + ".",
-                suffix=_annotation_suffix(basename),
-                dir=os.path.dirname(path) or ".",
+            self._temp, self._mode = _create_temp(
+                os.path.dirname(path) or ".",
+                "." + basename + ".",
+                _annotation_suffix(basename),
             )
         except OSError as error:
             raise OSError(f"{path}: cannot be opened for writing") from error
-        # Windows cannot open a file a second time while the descriptor holds it.
-        os.close(descriptor)
-        try:
-            os.chmod(self._temp, _default_mode())
-        except OSError:
-            # A file system without POSIX modes keeps its own; the file is still usable.
-            pass
+        # The stream reopens the file by name, which a umask that removes the
+        # owner's access would refuse; a direct open would have written through
+        # the descriptor it created. commit() puts the umask's mode back.
+        self._writable_mode = self._mode | stat.S_IRUSR | stat.S_IWUSR
+        if self._writable_mode != self._mode:
+            try:
+                os.chmod(self._temp, self._writable_mode)
+            except OSError:
+                # The stream open below reports a file that stays unwritable.
+                pass
         self._stream = oechem.oemolostream()
         if not self._stream.open(self._temp):
             self._remove_temp()
@@ -111,6 +140,12 @@ class AnnotationWriter:
         """
         self._finished = True
         self._stream.close()
+        if self._writable_mode != self._mode:
+            try:
+                os.chmod(self._temp, self._mode)
+            except OSError:
+                # Only the owner gains access, and the file is still usable.
+                pass
         try:
             # os.replace, unlike os.rename, replaces an existing target on Windows too.
             os.replace(self._temp, self.path)
