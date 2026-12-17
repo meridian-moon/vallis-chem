@@ -169,6 +169,9 @@ set(VALLIS_CHEM_MolIO_SOURCES
 
 set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/annotation.cpp
+    src/MolAnnotation/kinds/region.cpp
+    src/MolAnnotation/kinds/segment.cpp
+    src/MolAnnotation/registry.cpp
     src/MolAnnotation/target.cpp
     src/MolAnnotation/value.cpp
 )

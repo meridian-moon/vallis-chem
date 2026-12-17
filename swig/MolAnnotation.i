@@ -79,6 +79,8 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Target)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Provenance)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Reference)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Annotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::RegionAnnotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SegmentAnnotation)
 
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
@@ -186,3 +188,13 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 }
 
 %include "vallis/chem/MolAnnotation/annotation.h"
+
+// ============================================================================
+// Kinds
+// ============================================================================
+// The registry holds C++ validators, so it stays out of Python; the typed
+// classes inherit the properties and tags views from Annotation.
+%ignore Vallis::MolAnnotation::RegionAnnotation::RegionAnnotation(RegionAnnotation&&);
+%ignore Vallis::MolAnnotation::SegmentAnnotation::SegmentAnnotation(SegmentAnnotation&&);
+
+%include "vallis/chem/MolAnnotation/kinds.h"

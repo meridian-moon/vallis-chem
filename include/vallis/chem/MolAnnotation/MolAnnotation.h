@@ -7,6 +7,8 @@
 #include "vallis/chem/MolIO/version.h"
 
 #include "vallis/chem/MolAnnotation/annotation.h"
+#include "vallis/chem/MolAnnotation/kinds.h"
 #include "vallis/chem/MolAnnotation/provenance.h"
+#include "vallis/chem/MolAnnotation/registry.h"
 #include "vallis/chem/MolAnnotation/target.h"
 #include "vallis/chem/MolAnnotation/value.h"
