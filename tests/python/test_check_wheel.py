@@ -154,9 +154,62 @@ def test_malformed_entry_points_is_a_problem(tmp_path, capsys):
     wheel = make(tmp_path, MAC, COMPLETE, entry_points=text)
     assert check.main(["manifest", str(wheel)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        f"entry-point: entry_points.txt is malformed: {error.value}",
+        f"entry-point: entry_points.txt is malformed: {' '.join(str(error.value).split())}",
         "failed: 1 problems",
     ]
+
+
+def test_malformed_entry_points_prints_one_line(tmp_path, capsys):
+    # configparser's message spans several lines, which would split one problem
+    # over several output lines.
+    wheel = make(tmp_path, MAC, COMPLETE, entry_points="[console_scripts]\n[console_scripts]\n")
+    assert check.main(["manifest", str(wheel)]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("entry-point: entry_points.txt is malformed: ")
+    assert lines[1] == "failed: 1 problems"
+
+
+def test_manifest_reports_unreadable_wheel(tmp_path, monkeypatch, capsys):
+    wheel = make(tmp_path, MAC, COMPLETE)
+
+    def deny(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(check.zipfile, "ZipFile", deny)
+    assert check.main(["manifest", str(wheel)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"wheel: {wheel}: Permission denied",
+        "failed: 1 problems",
+    ]
+
+
+def test_manifest_reports_non_utf8_entry_points(tmp_path, capsys):
+    wheel = tmp_path / MAC
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for file in [*COMPLETE, "vallis/chem/openeye/stale.py"]:
+            archive.writestr(file, "")
+        archive.writestr("vallis_chem-0.1.0.dist-info/entry_points.txt", b"\xff\xfe")
+    assert check.main(["manifest", str(wheel)]) == 1
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert "forbidden: vallis/chem/openeye/stale.py" in lines
+    assert (
+        sum(line.startswith("entry-point: entry_points.txt is not UTF-8: ") for line in lines) == 1
+    )
+    assert "not declared" not in out
+    assert lines[-1] == "failed: 2 problems"
+
+
+def test_extra_sdk_file_is_a_problem(tmp_path):
+    stale = "vallis/chem/_sdk/include/vallis/chem/stale.h"
+    wheel = make(tmp_path, MAC, [*COMPLETE, stale])
+    assert check.check_manifest(wheel) == [f"unexpected: {stale}"]
+
+
+def test_sdk_directory_entries_are_not_problems(tmp_path):
+    directories = ["vallis/chem/_sdk/", "vallis/chem/_sdk/include/"]
+    assert check.check_manifest(make(tmp_path, MAC, [*COMPLETE, *directories])) == []
 
 
 def test_rpath_problems():
@@ -314,3 +367,20 @@ def test_failed_package_import_counts_one_check():
     report = check.check_linking("check_wheel_no_such_package")
     assert report.checks == 1
     assert report.problems[0].startswith("import: check_wheel_no_such_package: ")
+
+
+def test_linking_reports_a_tool_failure_and_counts_it(fake_package, monkeypatch):
+    name, package = fake_package
+    _mock_linking(monkeypatch, package, "linux")
+
+    def run(command: list[str]) -> str:
+        tool = " ".join(command[:-1])
+        if tool == "readelf -d" and Path(command[-1]).name == "libfake.so":
+            raise RuntimeError("readelf unavailable: x")
+        return GOOD[tool]
+
+    monkeypatch.setattr(check, "_run", run)
+    report = check.check_linking(name)
+    assert report.problems == ["tool: libfake.so: readelf unavailable: x"]
+    # Two imports, both checks of the extension, the one invoked check of libfake.so.
+    assert report.checks == 2 + 2 + 1
