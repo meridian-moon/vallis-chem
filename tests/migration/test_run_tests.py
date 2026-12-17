@@ -55,8 +55,7 @@ def test_repo_venv_is_used_when_python_is_unset(tmp_path: Path) -> None:
     interpreter.parent.mkdir(parents=True)
     interpreter.write_text(f'#!/bin/sh\necho "$0" > "{repo / "used.txt"}"\nexit 0\n')
     interpreter.chmod(0o755)
-    env = {key: value for key, value in os.environ.items() if key != "PYTHON"}
-    result = run_script(repo, build, env)
+    result = run_script(repo, build, env_without_python())
     assert result.returncode == 0
     assert (repo / "used.txt").read_text().strip() == str(interpreter)
 
