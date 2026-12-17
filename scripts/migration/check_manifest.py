@@ -162,7 +162,8 @@ def read_report_log(path: Path) -> tuple[dict[str, str], list[str]]:
     otherwise any skipped phase gives ``skipped``; otherwise ``passed``.
 
     The file is invalid when a line is not a JSON object (an interrupted
-    write leaves a partial final line), or when it shows a run that did not
+    write leaves a partial final line) or a ``TestReport`` line lacks
+    ``nodeid``, ``when`` or ``outcome``, or when it shows a run that did not
     finish normally: a failed ``CollectReport`` (the tests it hides have no ``TestReport``), no
     ``SessionFinish`` line, a ``SessionFinish`` exit status other than 0 (all
     passed) or 1 (tests failed), or a test whose setup passed but that has no
