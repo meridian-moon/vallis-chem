@@ -185,7 +185,8 @@ class TestMmcifTokens:
         mol = oechem.OEGraphMol()
         oechem.OESmilesToMol(mol, "CCO")
         mol.SetTitle("ethanol")
-        oechem.OEAddPDBData(mol, "HEADER", "    TEST                                    01-JAN-20   9ZZZ")
+        header = "    TEST                                    01-JAN-20   9ZZZ"
+        oechem.OEAddPDBData(mol, "HEADER", header)
         text = MolIO.to_string(mol, "cif")
         assert "_struct_keywords.pdbx_keywords" in text
         back = MolIO.from_string(text, "mmcif")
@@ -223,11 +224,11 @@ class TestMmcifTokens:
         # in CIF 1.1; the C++ FormatError reaches Python as MolIO.FormatError.
         mol = _ethanol()
         oechem.OEAddPDBData(mol, "USER  ", "line one\n;line two")
-        with pytest.raises(MolIO.FormatError, match="CIF 1.1"):
+        with pytest.raises(MolIO.FormatError, match=r"CIF 1\.1"):
             MolIO.to_string(mol, "cif")
-        with pytest.raises(MolIO.FormatError, match="CIF 1.1"):
+        with pytest.raises(MolIO.FormatError, match=r"CIF 1\.1"):
             MolIO.to_bytes(mol, "mmcif")
-        with pytest.raises(MolIO.FormatError, match="CIF 1.1"):
+        with pytest.raises(MolIO.FormatError, match=r"CIF 1\.1"):
             MolIO.to_bytes(mol, "cif", gzip=True)
         # The failed write leaves the caller's pairs as they were.
         assert [(p.GetTag(), p.GetValue()) for p in oechem.OEGetPDBDataPairs(mol)] == [

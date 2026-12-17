@@ -105,8 +105,7 @@ exclude = [
 # Ruff (lint) and mypy (type check)
 # =============================================================================
 # Both cover the package, the scripts, and the tests. The SWIG-generated
-# proxies, the generated build info, and the shared scripts/build_python.py
-# (kept identical across projects) are excluded.
+# proxies and the generated build info are excluded.
 [tool.ruff]
 line-length = 100
 target-version = "py311"
@@ -120,7 +119,6 @@ extend-exclude = [
     "python/vallis/chem/_MolHealth.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
-    "scripts/build_python.py",
 ]
 force-exclude = true
 
@@ -136,11 +134,9 @@ known-first-party = ["vallis"]
 [tool.ruff.lint.per-file-ignores]
 # The template's warnings keep their default stack level.
 "python/vallis/chem/_openeye_runtime.py" = ["B028"]
-# MolIO tests stay as copied from oeio apart from imports and annotations
-# until MolIO's own lint pass (see BACKLOG.md).
-"tests/python/MolIO/test_cube.py" = ["RUF059"]
-"tests/python/MolIO/test_package_imports.py" = ["E501"]
-"tests/python/MolIO/test_serialize.py" = ["E501", "RUF043"]
+# The script also runs under older interpreters and is kept identical across
+# repositories, so its version checks stay as written.
+"scripts/build_python.py" = ["UP036"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -153,7 +149,6 @@ exclude = [
     '^python/vallis/chem/_MolHealth\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
-    '^scripts/build_python\.py$',
 ]
 warn_unused_ignores = true
 warn_redundant_casts = true

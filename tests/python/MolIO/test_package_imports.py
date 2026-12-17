@@ -106,7 +106,14 @@ def test_import_uses_user_cache_for_broken_openeye_runtime_compat_symlink(
         "OPENEYE_BUILD_VERSION = '2025.2.1'\n"
     )
     (source_dir / "_MolIO.py").write_text(
-        'class _Stub:\n    def __init__(self, *args, **kwargs):\n        pass\n    def __call__(self, *args, **kwargs):\n        return None\n\ndef __getattr__(name):\n    return _Stub\n'
+        "class _Stub:\n"
+        "    def __init__(self, *args, **kwargs):\n"
+        "        pass\n"
+        "    def __call__(self, *args, **kwargs):\n"
+        "        return None\n"
+        "\n"
+        "def __getattr__(name):\n"
+        "    return _Stub\n"
     )
 
     fake_openeye = tmp_path / "openeye"

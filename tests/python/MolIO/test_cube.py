@@ -60,7 +60,7 @@ class TestCubeRead:
     def test_with_grids_mo_three(self, mo_cube_file):
         from vallis.chem import MolIO
         with MolIO.read(mo_cube_file) as reader:
-            mol, grids = next(iter(reader.with_grids()))
+            _mol, grids = next(iter(reader.with_grids()))
         assert len(grids) == 3
         # Orbital-fastest de-interleave (matches the C++ reader tests).
         assert grids[0].GetValues()[0] == 0.0
@@ -106,7 +106,7 @@ class TestCubeWrite:
         with MolIO.write(out) as writer:
             writer.append(mol, grids[0])
         with MolIO.read(out) as reader:
-            mol2, grids2 = next(iter(reader.with_grids()))
+            _mol2, grids2 = next(iter(reader.with_grids()))
         assert len(grids2) == 1
         assert grids2[0].GetValues()[5] == 5.0
 
@@ -119,7 +119,7 @@ class TestCubeWrite:
         with MolIO.write(out) as writer:
             writer.append(mol, *grids)
         with MolIO.read(out) as reader:
-            mol2, grids2 = next(iter(reader.with_grids()))
+            _mol2, grids2 = next(iter(reader.with_grids()))
         assert len(grids2) == 3
         assert grids2[0].GetValues()[1] == 10.0
         assert grids2[2].GetValues()[1] == 12.0
