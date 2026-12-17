@@ -168,6 +168,7 @@ set(VALLIS_CHEM_MolIO_SOURCES
 )
 
 set(VALLIS_CHEM_MolAnnotation_SOURCES
+    src/MolAnnotation/annotation.cpp
     src/MolAnnotation/target.cpp
     src/MolAnnotation/value.cpp
 )

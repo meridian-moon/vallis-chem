@@ -78,6 +78,7 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::AtomKey)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Target)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Provenance)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Reference)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Annotation)
 
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
@@ -148,6 +149,10 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Value>)
 %template(ResidueKeyVector) std::vector<Vallis::MolAnnotation::ResidueKey>;
 %template(AtomKeyVector) std::vector<Vallis::MolAnnotation::AtomKey>;
 %template(TargetVector) std::vector<Vallis::MolAnnotation::Target>;
+%template(AnnotationVector) std::vector<Vallis::MolAnnotation::Annotation>;
+
+// GetTargets returns a reference into the annotation, so it copies too.
+MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 
 
 // The hash specializations are for C++ containers; the ordering operators have
@@ -158,3 +163,26 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Value>)
 
 %include "vallis/chem/MolAnnotation/provenance.h"
 %include "vallis/chem/MolAnnotation/target.h"
+
+// ============================================================================
+// Annotation
+// ============================================================================
+%ignore Vallis::MolAnnotation::Annotation::Annotation(Annotation&&);
+%ignore Vallis::MolAnnotation::Annotation::operator=;
+
+// The views write through to the annotation; the helpers live in _views.py.
+%extend Vallis::MolAnnotation::Annotation {
+%pythoncode %{
+    @property
+    def properties(self):
+        from vallis.chem.MolAnnotation._views import PropertiesView
+        return PropertiesView(self)
+
+    @property
+    def tags(self):
+        from vallis.chem.MolAnnotation._views import TagsView
+        return TagsView(self)
+%}
+}
+
+%include "vallis/chem/MolAnnotation/annotation.h"
