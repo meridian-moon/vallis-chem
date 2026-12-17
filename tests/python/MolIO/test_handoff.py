@@ -318,7 +318,10 @@ class TestNonMoleculeArguments:
             try:
                 MolHealth.ClashAssessment().Run(m)
             except TypeError as e:
-                print("TypeError", e)
+                print("TypeError", e, flush=True)
+            # A forged SWIG object can crash OpenEye's own dealloc at shutdown;
+            # only the conversion above is under test, so skip finalization.
+            __import__("os")._exit(0)
             """
         )
         result = subprocess.run(
