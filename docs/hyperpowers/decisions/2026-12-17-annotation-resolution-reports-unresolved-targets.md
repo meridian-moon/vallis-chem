@@ -1,0 +1,3 @@
+# Annotation resolution reports unresolved targets by default
+
+`resolve` maps an annotation set onto a molecule or design unit and returns a `Resolution` of plain values, listing every target it cannot place; only its `strict` option throws. This departs from the MolHealth record "Annotation refuses a molecule that does not match the result" on purpose: annotations are often carried to related structures, such as another construct of the same protein or a prepared design unit, where a partial match is expected and useful, while a MolHealth result is only meaningful for the molecule it assessed. Writing MolHealth findings stays strict. Always throwing was rejected because one missing residue would make a whole UniProtKB annotation set unusable on a construct.
