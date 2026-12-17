@@ -38,7 +38,7 @@
 - Alternate locations: a residue with A and B atoms. A residue target resolves to both; an atom target keyed with `alt_loc` B resolves only to B; `ForAtom` on the B atom finds it. Test: Task 19 on `1A6M.pdb`.
 - Insertion codes inside residue ranges: a range 52 to 53 contains 52A and 52B and not 51A. Test: Task 9.
 - Multi-character chain ids: chains `AA` and `AB` never collide in keys, indexes or resolution. Test: Task 3 and Task 19.
-- Molecules with no residue data or no header (an SDF ligand): keys have an empty chain and the residue number OpenEye assigns (1), `annotate_from_header` adds nothing, `align_to_reference` on such a molecule throws `std::invalid_argument` naming the chain. Test: Task 3, Task 14, Task 23 on `STI_ideal.sdf`.
+- Molecules with no residue data or no header (an SDF ligand): keys have an empty chain and number 0, `annotate_from_header` adds nothing, `align_to_reference` on such a molecule throws `std::invalid_argument` naming the chain. Test: Task 3, Task 14, Task 23 on `STI_ideal.sdf`.
 - Non-ASCII text and large values: a label, property and provenance with UTF-8 text and a 200 KB string survive JSON and attaching unchanged. Test: Task 11 and Task 20.
 
 ## Grounding
@@ -298,10 +298,10 @@ TEST(Keys, ResidueNameIsNotPartOfIdentity) {
     EXPECT_EQ((ResidueKey{"A", 5, ' ', "ALA", ""}), (ResidueKey{"A", 5, ' ', "GLY", ""}));
     EXPECT_FALSE(SameName({"A", 5, ' ', "ALA", ""}, {"A", 5, ' ', "GLY", ""}));
 }
-TEST(Keys, SdfAtomHasEmptyChain) {
+TEST(Keys, SdfAtomHasEmptyChainAndNumberZero) {
     OEChem::OEGraphMol mol; read_test_molecule(mol, "STI_ideal.sdf");
     ResidueKey k = residue_key_of(*mol.GetAtoms());
-    EXPECT_EQ(k.chain, ""); EXPECT_EQ(k.number, 1);  // OpenEye default residue number
+    EXPECT_EQ(k.chain, ""); EXPECT_EQ(k.number, 0);
 }
 TEST(Targets, ResidueOrderPutsInsertionCodesBetweenNumbers) {
     EXPECT_LT(residue_order(52, ' '), residue_order(52, 'A'));
