@@ -1,0 +1,165 @@
+"""Load ``vallis.chem`` through the OpenEye alias cache with real binaries.
+
+The unit tests in ``test_runtime.py`` drive the alias-cache path with stub
+files. This test runs it end to end on copies of the built extensions and
+``libvallis_chem``, so a release cannot ship a cache layout that the dynamic
+linker rejects.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import vallis.chem
+
+DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+
+# A version no openeye-toolkits release ships, so the runtime directory lacks
+# the drifted file name and the runtime layer has to alias it.
+DRIFTED_VERSION = "99.0.0.0"
+
+LOAD_SCRIPT = """
+import sys
+from pathlib import Path
+
+import vallis.chem
+from vallis.chem import MolHealth, MolIO, _MolIO_ext
+
+mol = next(iter(MolIO.read(sys.argv[1])))
+result = MolHealth.make_ligand_geometry_suite().Run(mol)
+print("package=" + str(Path(vallis.chem.__file__).resolve()))
+print("status=" + str(result.status))
+print("extension=" + str(Path(_MolIO_ext.__file__).resolve()))
+"""
+
+
+def _drifted_name(lib_name: str) -> str:
+    """Return ``lib_name`` with its version replaced by :data:`DRIFTED_VERSION`."""
+    return re.sub(r"-[\d.]+?(?=\.(?:so|dylib))", f"-{DRIFTED_VERSION}", lib_name, count=1)
+
+
+def _mach_o_dependency(binary: Path, lib_name: str) -> str | None:
+    """Return the load command in ``binary`` that names ``lib_name``, if any."""
+    listing = subprocess.run(
+        ["otool", "-L", str(binary)], capture_output=True, text=True, check=True
+    ).stdout
+    for line in listing.splitlines()[1:]:
+        dependency = line.strip().split(" ", 1)[0]
+        if os.path.basename(dependency) == lib_name:
+            return dependency
+    return None
+
+
+def _rename_dependency(binary: Path, old_name: str, new_name: str) -> None:
+    """Rewrite ``binary``'s dependency on ``old_name`` to ``new_name``."""
+    if sys.platform == "darwin":
+        old = _mach_o_dependency(binary, old_name)
+        assert old is not None, f"{binary.name} does not link {old_name}"
+        new = old[: -len(old_name)] + new_name
+        subprocess.run(
+            ["install_name_tool", "-change", old, new, str(binary)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        # Editing a load command invalidates the signature, and arm64 macOS
+        # refuses to load an unsigned or wrongly signed binary.
+        subprocess.run(
+            ["codesign", "-f", "-s", "-", str(binary)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    else:
+        subprocess.run(
+            ["patchelf", "--replace-needed", old_name, new_name, str(binary)],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+
+@pytest.mark.slow
+def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
+    """A drifted ``liboechem`` name loads through an expected-name alias.
+
+    Simulates an openeye-toolkits upgrade that renamed ``liboechem``: the
+    copied binaries and ``_build_info.OPENEYE_EXPECTED_LIBS`` name
+    ``liboechem-99.0.0.0``, which the runtime directory lacks. Because the
+    ``liboechem`` family has a single candidate there,
+    ``_ensure_library_compat`` aliases the drifted name to the real library
+    in ``$XDG_CACHE_HOME/vallis/openeye-libs/<key>/`` and the extensions load
+    from that directory.
+    """
+    if sys.platform == "darwin":
+        tools = ["install_name_tool", "codesign", "otool"]
+    elif sys.platform.startswith("linux"):
+        tools = ["patchelf", "readelf"]
+    else:
+        pytest.skip("renaming a dependency needs macOS or Linux")
+    missing = [tool for tool in tools if shutil.which(tool) is None]
+    if missing:
+        pytest.skip(f"not on PATH: {', '.join(missing)}")
+
+    from vallis.chem import _build_info
+
+    if getattr(_build_info, "OPENEYE_LIBRARY_TYPE", "STATIC") != "SHARED":
+        pytest.skip("vallis.chem links the static OpenEye libraries")
+    old_name = next(
+        (lib for lib in _build_info.OPENEYE_EXPECTED_LIBS if lib.startswith("liboechem-")),
+        None,
+    )
+    if old_name is None:
+        pytest.skip("the build records no versioned liboechem")
+    new_name = _drifted_name(old_name)
+    assert new_name != old_name
+
+    source_dir = Path(vallis.chem.__file__).resolve().parent
+    package_dir = tmp_path / "pkg" / "vallis" / "chem"
+    shutil.copytree(source_dir, package_dir, ignore=shutil.ignore_patterns("__pycache__"))
+    binaries = sorted(package_dir.glob("_*_ext.*")) + sorted(package_dir.glob("libvallis_chem.*"))
+    binaries = [path for path in binaries if path.suffix in (".so", ".dylib")]
+    if len(binaries) != 3:
+        pytest.skip(f"expected two extensions and libvallis_chem, found {binaries}")
+
+    for binary in binaries:
+        _rename_dependency(binary, old_name, new_name)
+    build_info_path = package_dir / "_build_info.py"
+    build_info_text = build_info_path.read_text()
+    assert f'"{old_name}"' in build_info_text
+    build_info_path.write_text(build_info_text.replace(f'"{old_name}"', f'"{new_name}"'))
+
+    cache_home = tmp_path / "cache"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(tmp_path / "pkg")
+    env["XDG_CACHE_HOME"] = str(cache_home)
+    completed = subprocess.run(
+        [sys.executable, "-c", LOAD_SCRIPT, str(DATA_DIR / "STI_ideal.sdf")],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=tmp_path,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+
+    printed = dict(line.split("=", 1) for line in completed.stdout.splitlines() if "=" in line)
+    assert Path(printed["package"]).is_relative_to(package_dir.resolve())
+    assert printed["status"]
+    extension = Path(printed["extension"])
+    assert extension.is_relative_to(cache_home.resolve()), completed.stdout
+
+    alias = extension.parent / new_name
+    assert alias.is_symlink()
+    import openeye
+
+    real_libs = [
+        path for root in openeye.__path__ for path in (Path(root) / "libs").rglob(old_name)
+    ]
+    assert len(real_libs) == 1, real_libs
+    assert alias.resolve() == real_libs[0].resolve()
