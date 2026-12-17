@@ -1,0 +1,266 @@
+language	source_header	old	new	disposition	note
+C++	oefp/atom_descriptor.h	OEFP::AtomDescriptorBatch	descriptor::AtomBatch	renamed	
+C++	oefp/atom_descriptor_arrow.h	OEFP::AtomDescriptorBatchFromArrow	descriptor::AtomBatch::FromArrow	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::AtomDescriptorBatchToArrow	descriptor::AtomBatch::ToArrow	replaced	one row per molecule with list columns
+C++	oefp/atom_descriptor.h	OEFP::AtomDescriptorSet	descriptor::AtomRow	renamed	
+C++	oefp/stereo.h	OEFP::AtomPairChiralityBits	descriptor::detail::atom_pair_chirality_bits	internal	as AtomStereoLabel
+C++	oefp/atom_pair.h	OEFP::AtomPairGenerationProfile	fingerprint::AtomPairProfile	renamed	
+C++	oefp/atom_pair.h	OEFP::AtomPairGenerator	fingerprint::AtomPairGenerator	renamed	derives from the new fingerprint::Generator
+C++	oefp/atom_pair.h	OEFP::AtomPairOptions	fingerprint::AtomPairOptions	renamed	
+C++	oefp/stereo.h	OEFP::AtomStereoLabel	descriptor::detail::AtomStereoLabel	internal	used by fingerprints and RDKit descriptors; not public API
+C++	oefp/molecular_properties.h	OEFP::AverageMolecularWeight	descriptor::average_molecular_weight	renamed	
+C++	oefp/kallisto_data.h	OEFP::BOHR_RADIUS_ANGSTROM	descriptor::detail::BOHR_RADIUS_ANGSTROM	internal	kallisto data table; the other kallisto tables (COVALENT_RADIUS, PAULING_EN, EEQ_*, D4_*, CHEMICAL_SYMBOLS) move with it
+C++	oefp/batch_kernel_options.h	OEFP::BatchKernelOptions	similarity::KernelOptions	renamed	
+C++	oefp/atom_descriptor.h	OEFP::BondDescriptorBatch	descriptor::BondBatch	renamed	
+C++	oefp/atom_descriptor_arrow.h	OEFP::BondDescriptorBatchFromArrow	descriptor::BondBatch::FromArrow	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::BondDescriptorBatchToArrow	descriptor::BondBatch::ToArrow	replaced	one row per molecule with list columns
+C++	oefp/atom_descriptor.h	OEFP::BondDescriptorSet	descriptor::BondRow	renamed	
+C++	oefp/stereo.h	OEFP::BondStereoLabel	descriptor::detail::BondStereoLabel	internal	as AtomStereoLabel
+C++	oefp/compare.h	OEFP::CDist	similarity::cdist	renamed	fingerprint and descriptor overloads
+C++	oefp/compare.h	OEFP::CDistInto	similarity::detail::cdist_into	internal	SWIG buffer entry point
+C++	oefp/compare.h	OEFP::CDistIntoAddress	similarity::detail::cdist_into_address	internal	SWIG buffer entry point
+C++	oefp/descriptor_compare.h	OEFP::CDistNumeric	similarity::cdist_numeric	renamed	
+C++	oefp/descriptor_compare.h	OEFP::CDistNumericAddress	similarity::detail::cdist_numeric_address	internal	SWIG buffer entry point
+C++	oefp/descriptor_compare.h	OEFP::CDistNumericInto	similarity::detail::cdist_numeric_into	internal	SWIG buffer entry point
+C++	oefp/descriptor_compare.h	OEFP::CDistNumericIntoAddress	similarity::detail::cdist_numeric_into_address	internal	SWIG buffer entry point
+C++	oefp/column_request.h	OEFP::ColumnRequest	descriptor::ColumnRequest	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::ColumnStatistics	descriptor::column_statistics	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::ColumnStatisticsAddress	descriptor::detail::column_statistics_address	internal	SWIG buffer entry point
+C++	oefp/compare.h	OEFP::Compare	similarity::compare	renamed	
+C++	oefp/compare.h	OEFP::CompareInto	similarity::detail::compare_into	internal	SWIG buffer entry point
+C++	oefp/compare.h	OEFP::CompareIntoAddress	similarity::detail::compare_into_address	internal	SWIG buffer entry point
+C++	oefp/compute_context.h	OEFP::ComputeContext	descriptor::ComputeContext	renamed	
+C++	oefp/descriptor_value.h	OEFP::CountedIntegerKeyValues	descriptor::CountedIntegerKeys	renamed	
+C++	oefp/descriptor_value.h	OEFP::CountedStringKeyValues	descriptor::CountedStringKeys	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::CovarianceMatrix	descriptor::covariance_matrix	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::CovarianceMatrixAddress	descriptor::detail::covariance_matrix_address	internal	SWIG buffer entry point
+C++	oefp/fingerprint.h	OEFP::DenseWordCount	fingerprint::dense_word_count	renamed	
+C++	oefp/descriptor_batch.h	OEFP::DescriptorBatch	descriptor::Batch	renamed	
+C++	oefp/descriptor_calculator.h	OEFP::DescriptorCalculator	descriptor::Calculator	renamed	gains a CalculateBatch(io::Reader&&, BuildOptions) overload
+C++	oefp/descriptor_statistics.h	OEFP::DescriptorColumnStatistics	descriptor::ColumnStatistics	renamed	
+C++	oefp/descriptor.h	OEFP::DescriptorComparisonMode	descriptor::ComparisonMode	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::DescriptorCovariance	descriptor::Covariance	renamed	
+C++	oefp/descriptor_schema.h	OEFP::DescriptorDefinition	descriptor::Definition	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::DescriptorInverseCovariance	descriptor::InverseCovariance	renamed	
+C++	oefp/descriptor_compare.h	OEFP::DescriptorMissingPolicy	similarity::MissingPolicy	renamed	
+C++	oefp/descriptor_batch.h	OEFP::DescriptorNumericMatrix	descriptor::NumericMatrix	renamed	
+C++	oefp/descriptor_compare.h	OEFP::DescriptorNumericOptions	similarity::NumericOptions	renamed	
+C++	oefp/descriptor_schema.h	OEFP::DescriptorPrerequisitesSatisfied	descriptor::prerequisites_satisfied	renamed	
+C++	oefp/descriptor_schema.h	OEFP::DescriptorSchema	descriptor::Schema	renamed	
+C++	oefp/descriptor_schema.h	OEFP::DescriptorSchemaBuilder	descriptor::SchemaBuilder	renamed	
+C++	oefp/descriptor.h	OEFP::DescriptorSelection	descriptor::Selection	renamed	
+C++	oefp/descriptor.h	OEFP::DescriptorSet	descriptor::Row	renamed	
+C++	oefp/descriptor.h	OEFP::DescriptorSetBuilder	descriptor::RowBuilder	renamed	
+C++	oefp/descriptor_schema.h	OEFP::DescriptorShape	descriptor::Shape	renamed	
+C++	oefp/descriptor_source.h	OEFP::DescriptorSource	descriptor::Source	renamed	
+C++	oefp/descriptor_calculator.h	OEFP::DescriptorSourceEntry	descriptor::SourceEntry	renamed	
+C++	oefp/descriptor.h	OEFP::DescriptorSpec	descriptor::Spec	renamed	
+C++	oefp/descriptor_value.h	OEFP::DescriptorValue	descriptor::Value	renamed	
+C++	oefp/descriptor_schema.h	OEFP::DescriptorValueKind	descriptor::ValueKind	renamed	
+C++	oefp/descriptor.h	OEFP::DescriptorValueType	descriptor::ValueType	renamed	
+C++	oefp/molecular_properties.h	OEFP::ExactMolecularWeight	descriptor::exact_molecular_weight	renamed	
+C++	oefp/fingerprint.h	OEFP::FingerprintSpec	fingerprint::Spec	renamed	
+C++	oefp/fingerprint.h	OEFP::FingerprintValueType	fingerprint::ValueType	renamed	
+C++	oefp/descriptor_arrow.h	OEFP::FromArrowRecordBatch	descriptor::Batch::FromArrow	replaced	takes io::ArrowStream
+C++	oefp/openeye.h	OEFP::FromOEFingerPrint	fingerprint::from_openeye	renamed	
+C++	oefp/molecular_properties.h	OEFP::HeavyAtomCount	descriptor::heavy_atom_count	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::InverseCovarianceMatrix	descriptor::inverse_covariance_matrix	renamed	
+C++	oefp/descriptor_statistics.h	OEFP::InverseCovarianceMatrixAddress	descriptor::detail::inverse_covariance_matrix_address	internal	SWIG buffer entry point
+C++	oefp/kallisto_descriptors.h	OEFP::KallistoAtomDescriptorSchema	descriptor::kallisto_atom_schema	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::KallistoAtomDescriptorSource	descriptor::KallistoAtomSource	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::KallistoBondDescriptorSchema	descriptor::kallisto_bond_schema	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::KallistoBondDescriptorSource	descriptor::KallistoBondSource	renamed	
+C++	oefp/kallisto_geometry.h	OEFP::KallistoGeometryContext	descriptor::KallistoGeometryContext	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::KallistoSterimol	descriptor::kallisto_sterimol	renamed	
+C++	oefp/atom_pair.h	OEFP::MakeAtomPairCountFingerprint	fingerprint::atom_pair_count	renamed	
+C++	oefp/atom_pair.h	OEFP::MakeAtomPairDescriptors	descriptor::atom_pair	renamed	counted-key row
+C++	oefp/atom_pair.h	OEFP::MakeAtomPairFingerprint	fingerprint::atom_pair	renamed	
+C++	oefp/atom_pair.h	OEFP::MakeAtomPairSparseCountFingerprint	fingerprint::atom_pair_sparse_count	renamed	
+C++	oefp/atom_pair.h	OEFP::MakeAtomPairSparseFingerprint	fingerprint::atom_pair_sparse	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::MakeKallistoAtomDescriptorBatch	descriptor::kallisto_atom_batch	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::MakeKallistoAtomDescriptors	descriptor::kallisto_atoms	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::MakeKallistoBondDescriptors	descriptor::kallisto_bonds	renamed	
+C++	oefp/mordred.h	OEFP::MakeMordredDescriptors	descriptor::mordred	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganCountFingerprint	fingerprint::morgan_count	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganCountFingerprintWithMapping	fingerprint::morgan_count_with_mapping	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganDescriptors	descriptor::morgan	renamed	counted-key row
+C++	oefp/morgan.h	OEFP::MakeMorganFingerprint	fingerprint::morgan	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganFingerprintWithMapping	fingerprint::morgan_with_mapping	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganSparseCountFingerprint	fingerprint::morgan_sparse_count	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganSparseCountFingerprintWithMapping	fingerprint::morgan_sparse_count_with_mapping	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganSparseFingerprint	fingerprint::morgan_sparse	renamed	
+C++	oefp/morgan.h	OEFP::MakeMorganSparseFingerprintWithMapping	fingerprint::morgan_sparse_with_mapping	renamed	
+C++	oefp/rdkit_descriptors.h	OEFP::MakeRDKitDescriptors	descriptor::rdkit	renamed	
+C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsCountFingerprint	fingerprint::topological_torsion_count	renamed	
+C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsDescriptors	descriptor::topological_torsion	renamed	counted-key row
+C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsFingerprint	fingerprint::topological_torsion	renamed	
+C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsSparseCountFingerprint	fingerprint::topological_torsion_sparse_count	renamed	
+C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsSparseFingerprint	fingerprint::topological_torsion_sparse	renamed	
+C++	oefp/metric.h	OEFP::Metric	similarity::Metric	renamed	
+C++	oefp/metric.h	OEFP::MetricName	similarity::Metric::Name	renamed	
+C++	oefp/metric.h	OEFP::MetricSpace	similarity::Metric::Space	renamed	
+C++	oefp/metric.h	OEFP::MetricType	similarity::Metric::Type	renamed	
+C++	oefp/descriptor_schema.h	OEFP::MissingDescriptorPrerequisites	descriptor::missing_prerequisites	renamed	
+C++	oefp/mordred_intermediates.h	OEFP::MordredBCUTEigenvalues	descriptor::detail::MordredBCUTEigenvalues	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::MordredCrippenAtomContributions	descriptor::detail::MordredCrippenAtomContributions	internal	Mordred intermediate
+C++	oefp/mordred.h	OEFP::MordredDescriptorSchema	descriptor::mordred_schema	renamed	
+C++	oefp/descriptor_source.h	OEFP::MordredDescriptorSource	descriptor::MordredSource	renamed	
+C++	oefp/mordred_intermediates.h	OEFP::MordredGasteigerAtomCharges	descriptor::detail::MordredGasteigerAtomCharges	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::MordredHeavyAtomGraph	descriptor::detail::MordredHeavyAtomGraph	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::MordredLabuteAsaValues	descriptor::detail::MordredLabuteAsaValues	internal	Mordred intermediate
+C++	oefp/stereo.h	OEFP::MorganAtomChiralityValue	descriptor::detail::morgan_atom_chirality_value	internal	as AtomStereoLabel
+C++	oefp/morgan.h	OEFP::MorganCountFingerprintResult	fingerprint::MappedCountFingerprint	renamed	
+C++	oefp/stereo.h	OEFP::MorganDoubleBondStereoValue	descriptor::detail::morgan_double_bond_stereo_value	internal	as AtomStereoLabel
+C++	oefp/morgan.h	OEFP::MorganFingerprintResult	fingerprint::MappedFingerprint	renamed	
+C++	oefp/morgan.h	OEFP::MorganGenerationProfile	fingerprint::MorganProfile	renamed	
+C++	oefp/morgan.h	OEFP::MorganGenerator	fingerprint::MorganGenerator	renamed	derives from the new fingerprint::Generator
+C++	oefp/morgan.h	OEFP::MorganOptions	fingerprint::MorganOptions	renamed	
+C++	oefp/morgan.h	OEFP::MorganSparseCountFingerprintResult	fingerprint::MappedSparseCountFingerprint	renamed	
+C++	oefp/morgan.h	OEFP::MorganSparseFingerprintResult	fingerprint::MappedSparseFingerprint	renamed	
+C++	oefp/fingerprint.h	OEFP::OEFP	fingerprint::Fingerprint	renamed	
+C++	oefp/annotation.h	OEFP::OEFPAnnotationSet	fingerprint::BitLabels	renamed	phase 2 connects it to annotation
+C++	oefp/batch.h	OEFP::OEFPBatch	fingerprint::Batch	renamed	
+C++	oefp/annotation.h	OEFP::OEFPBitEnvironment	fingerprint::BitEnvironment	renamed	phase 2 connects it to annotation
+C++	oefp/count.h	OEFP::OEFPCount	fingerprint::CountFingerprint	renamed	
+C++	oefp/count.h	OEFP::OEFPCount64	fingerprint::CountFingerprint64	renamed	
+C++	oefp/count_batch.h	OEFP::OEFPCountBatch	fingerprint::CountBatch	renamed	
+C++	oefp/annotation.h	OEFP::OEFPMappingSet	fingerprint::BitMapping	renamed	phase 2 connects it to annotation
+C++	oefp/sparse.h	OEFP::OEFPSparse	fingerprint::SparseFingerprint	renamed	
+C++	oefp/sparse_batch.h	OEFP::OEFPSparseBatch	fingerprint::SparseBatch	renamed	
+C++	oefp/descriptor_source.h	OEFP::OpenEyePropertyDescriptorSource	descriptor::PropertySource	renamed	
+C++	oefp/compare.h	OEFP::PDist	similarity::pdist	renamed	fingerprint and descriptor overloads
+C++	oefp/compare.h	OEFP::PDistInto	similarity::detail::pdist_into	internal	SWIG buffer entry point
+C++	oefp/compare.h	OEFP::PDistIntoAddress	similarity::detail::pdist_into_address	internal	SWIG buffer entry point
+C++	oefp/descriptor_compare.h	OEFP::PDistNumeric	similarity::pdist_numeric	renamed	
+C++	oefp/descriptor_compare.h	OEFP::PDistNumericAddress	similarity::detail::pdist_numeric_address	internal	SWIG buffer entry point
+C++	oefp/descriptor_compare.h	OEFP::PDistNumericInto	similarity::detail::pdist_numeric_into	internal	SWIG buffer entry point
+C++	oefp/descriptor_compare.h	OEFP::PDistNumericIntoAddress	similarity::detail::pdist_numeric_into_address	internal	SWIG buffer entry point
+C++	oefp/mordred_intermediates.h	OEFP::PathCountNeighbor	descriptor::detail::PathCountNeighbor	internal	Mordred intermediate
+C++	oefp/stereo.h	OEFP::PerceiveAtomStereo	descriptor::detail::perceive_atom_stereo	internal	as AtomStereoLabel
+C++	oefp/stereo.h	OEFP::PerceiveBondStereo	descriptor::detail::perceive_bond_stereo	internal	as AtomStereoLabel
+C++	oefp/atom_pair.h	OEFP::ProfileAtomPairFingerprint	fingerprint::profile_atom_pair	renamed	
+C++	oefp/morgan.h	OEFP::ProfileMorganFingerprint	fingerprint::profile_morgan	renamed	
+C++	oefp/rdkit_descriptors.h	OEFP::RDKitDescriptorSchema	descriptor::rdkit_schema	renamed	
+C++	oefp/descriptor_source.h	OEFP::RDKitDescriptorSource	descriptor::RDKitSource	renamed	
+C++	oefp/rdkit_stereogenicity.h	OEFP::RDKitStereogenicity	descriptor::detail::RDKitStereogenicity	internal	RDKit descriptor internals
+C++	oefp/descriptor_arrow.h	OEFP::ReadDescriptorIpc	descriptor::Batch::FromArrow(io::read_table(path))	replaced	
+C++	oefp/descriptor_arrow.h	OEFP::ReadDescriptorParquet	descriptor::Batch::FromArrow(io::read_table(path))	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::ReadKallistoAtomIpc	descriptor::AtomBatch::FromArrow(io::read_table(path))	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::ReadKallistoAtomParquet	descriptor::AtomBatch::FromArrow(io::read_table(path))	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::ReadKallistoBondIpc	descriptor::BondBatch::FromArrow(io::read_table(path))	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::ReadKallistoBondParquet	descriptor::BondBatch::FromArrow(io::read_table(path))	replaced	
+C++	oefp/molecular_properties.h	OEFP::RoundTopologicalPsa	descriptor::round_topological_psa	renamed	
+C++	oefp/molecular_properties.h	OEFP::StandardMolecularWeight	descriptor::standard_molecular_weight	renamed	
+C++	oefp/kallisto_descriptors.h	OEFP::Sterimol	descriptor::Sterimol	renamed	
+C++	oefp/descriptor_arrow.h	OEFP::ToArrowRecordBatch	descriptor::Batch::ToArrow	replaced	returns io::ArrowStream; no arrow:: types in public headers
+C++	oefp/openeye.h	OEFP::ToOEFingerPrint	fingerprint::to_openeye	renamed	
+C++	oefp/topological_torsions.h	OEFP::TopologicalTorsionsGenerator	fingerprint::TopologicalTorsionGenerator	renamed	derives from the new fingerprint::Generator
+C++	oefp/topological_torsions.h	OEFP::TopologicalTorsionsOptions	fingerprint::TopologicalTorsionOptions	renamed	
+C++	oefp/molecular_properties.h	OEFP::TotalAtomCount	descriptor::total_atom_count	renamed	
+C++	oefp/descriptor_arrow.h	OEFP::WriteDescriptorIpc	io::write_table(path, batch.ToArrow())	replaced	.arrow/.feather extension
+C++	oefp/descriptor_arrow.h	OEFP::WriteDescriptorParquet	io::write_table(path, batch.ToArrow())	replaced	.parquet extension
+C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoAtomIpc	io::write_table(path, batch.ToArrow())	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoAtomParquet	io::write_table(path, batch.ToArrow())	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoBondIpc	io::write_table(path, batch.ToArrow())	replaced	
+C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoBondParquet	io::write_table(path, batch.ToArrow())	replaced	
+C++	oefp/descriptor_schema.h	OEFP::DescriptorPrerequisites	descriptor::Prerequisites	renamed	bit-flag typedef
+C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteNone	descriptor::PREREQUISITE_NONE	renamed	
+C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteGraph	descriptor::PREREQUISITE_GRAPH	renamed	
+C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteCoordinates2D	descriptor::PREREQUISITE_COORDINATES_2D	renamed	
+C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteCoordinates3D	descriptor::PREREQUISITE_COORDINATES_3D	renamed	
+C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteAll	descriptor::PREREQUISITE_ALL	renamed	
+Python	oefp	oefp.__version__	vallis.chem.__version__	renamed	
+Python	oefp	oefp.__version_info__	vallis.chem.__version_info__	renamed	
+Python	oefp	oefp.AtomPairGenerator	vallis.chem.fingerprint.AtomPairGenerator	renamed	use_2d option removed: use_2d=False only raised 'not implemented'
+Python	oefp	oefp.DescriptorBatch	vallis.chem.descriptor.Batch	renamed	
+Python	oefp	oefp.DescriptorCalculator	vallis.chem.descriptor.Calculator	renamed	
+Python	oefp	oefp.DescriptorColumnStatistics	vallis.chem.descriptor.ColumnStatistics	renamed	
+Python	oefp	oefp.DescriptorCovariance	vallis.chem.descriptor.Covariance	renamed	
+Python	oefp	oefp.DescriptorDefinition	vallis.chem.descriptor.Definition	renamed	
+Python	oefp	oefp.DescriptorInverseCovariance	vallis.chem.descriptor.InverseCovariance	renamed	
+Python	oefp	oefp.DescriptorSchema	vallis.chem.descriptor.Schema	renamed	
+Python	oefp	oefp.DescriptorSet	vallis.chem.descriptor.Row	renamed	
+Python	oefp	oefp.DescriptorSpec	vallis.chem.descriptor.Spec	renamed	
+Python	oefp	oefp.DESCRIPTOR_PREREQUISITE_ALL	vallis.chem.descriptor.PREREQUISITE_ALL	renamed	
+Python	oefp	oefp.DESCRIPTOR_PREREQUISITE_COORDINATES_2D	vallis.chem.descriptor.PREREQUISITE_COORDINATES_2D	renamed	
+Python	oefp	oefp.DESCRIPTOR_PREREQUISITE_COORDINATES_3D	vallis.chem.descriptor.PREREQUISITE_COORDINATES_3D	renamed	
+Python	oefp	oefp.DESCRIPTOR_PREREQUISITE_GRAPH	vallis.chem.descriptor.PREREQUISITE_GRAPH	renamed	
+Python	oefp	oefp.DESCRIPTOR_PREREQUISITE_NONE	vallis.chem.descriptor.PREREQUISITE_NONE	renamed	
+Python	oefp	oefp.DISTANCE_ATOM_PAIR_PREREQUISITES		removed	only described the unimplemented distance atom pair
+Python	oefp	oefp.FingerprintSpec	vallis.chem.fingerprint.Spec	renamed	
+Python	oefp	oefp.KallistoAtomDescriptors	vallis.chem.descriptor.AtomRow	renamed	
+Python	oefp	oefp.Metric	vallis.chem.similarity.Metric	renamed	
+Python	oefp	oefp.MordredDescriptorSource	vallis.chem.descriptor.MordredSource	renamed	
+Python	oefp	oefp.MorganGenerator	vallis.chem.fingerprint.MorganGenerator	renamed	
+Python	oefp	oefp.OEFP	vallis.chem.fingerprint.Fingerprint	renamed	
+Python	oefp	oefp.OpenEyePropertyDescriptorSource	vallis.chem.descriptor.PropertySource	renamed	
+Python	oefp	oefp.RDKitDescriptorSource	vallis.chem.descriptor.RDKitSource	renamed	
+Python	oefp	oefp.OEFPBatch	vallis.chem.fingerprint.Batch	renamed	
+Python	oefp	oefp.OEFPCount	vallis.chem.fingerprint.CountFingerprint	renamed	
+Python	oefp	oefp.OEFPCount64	vallis.chem.fingerprint.CountFingerprint64	renamed	
+Python	oefp	oefp.OEFPCountBatch	vallis.chem.fingerprint.CountBatch	renamed	
+Python	oefp	oefp.OEFPMappingSet	vallis.chem.fingerprint.BitMapping	renamed	
+Python	oefp	oefp.OEFPSparse	vallis.chem.fingerprint.SparseFingerprint	renamed	
+Python	oefp	oefp.OEFPSparseBatch	vallis.chem.fingerprint.SparseBatch	renamed	
+Python	oefp	oefp.MorganCountFingerprintResult	vallis.chem.fingerprint.MappedCountFingerprint	renamed	
+Python	oefp	oefp.MorganFingerprintResult	vallis.chem.fingerprint.MappedFingerprint	renamed	
+Python	oefp	oefp.MorganSparseCountFingerprintResult	vallis.chem.fingerprint.MappedSparseCountFingerprint	renamed	
+Python	oefp	oefp.MorganSparseFingerprintResult	vallis.chem.fingerprint.MappedSparseFingerprint	renamed	
+Python	oefp	oefp.TOPOLOGICAL_ATOM_PAIR_PREREQUISITES	vallis.chem.descriptor.ATOM_PAIR_PREREQUISITES	renamed	
+Python	oefp	oefp.TOPOLOGICAL_TORSIONS_PREREQUISITES	vallis.chem.descriptor.TOPOLOGICAL_TORSION_PREREQUISITES	renamed	
+Python	oefp	oefp.TopologicalAtomPairGenerator	vallis.chem.fingerprint.AtomPairGenerator	removed	alias of the same generator; one name kept
+Python	oefp	oefp.TopologicalTorsionsGenerator	vallis.chem.fingerprint.TopologicalTorsionGenerator	renamed	
+Python	oefp	oefp.atom_pair_count_fingerprint	vallis.chem.fingerprint.atom_pair_count	renamed	
+Python	oefp	oefp.atom_pair_descriptors	vallis.chem.descriptor.atom_pair	renamed	
+Python	oefp	oefp.atom_pair_fingerprint	vallis.chem.fingerprint.atom_pair	renamed	
+Python	oefp	oefp.atom_pair_sparse_count_fingerprint	vallis.chem.fingerprint.atom_pair_sparse_count	renamed	
+Python	oefp	oefp.atom_pair_sparse_fingerprint	vallis.chem.fingerprint.atom_pair_sparse	renamed	
+Python	oefp	oefp.cdist	vallis.chem.similarity.cdist	renamed	
+Python	oefp	oefp.column_statistics	vallis.chem.descriptor.column_statistics	renamed	
+Python	oefp	oefp.compare	vallis.chem.similarity.compare	renamed	
+Python	oefp	oefp.covariance_matrix	vallis.chem.descriptor.covariance_matrix	renamed	
+Python	oefp	oefp.descriptor_missing_prerequisites	vallis.chem.descriptor.missing_prerequisites	renamed	
+Python	oefp	oefp.descriptor_prerequisites_satisfied	vallis.chem.descriptor.prerequisites_satisfied	renamed	
+Python	oefp	oefp.distance_atom_pair_count_fingerprint		removed	always raised NotImplementedError
+Python	oefp	oefp.distance_atom_pair_descriptors		removed	always raised NotImplementedError
+Python	oefp	oefp.distance_atom_pair_fingerprint		removed	always raised NotImplementedError
+Python	oefp	oefp.distance_atom_pair_sparse_count_fingerprint		removed	always raised NotImplementedError
+Python	oefp	oefp.distance_atom_pair_sparse_fingerprint		removed	always raised NotImplementedError
+Python	oefp	oefp.from_openeye_fingerprint	vallis.chem.fingerprint.from_openeye	renamed	
+Python	oefp	oefp.inverse_covariance_matrix	vallis.chem.descriptor.inverse_covariance_matrix	renamed	
+Python	oefp	oefp.kallisto_atom_descriptors	vallis.chem.descriptor.kallisto_atoms	renamed	
+Python	oefp	oefp.kallisto_atom_descriptors_batch	vallis.chem.descriptor.kallisto_atom_batch	renamed	
+Python	oefp	oefp.kallisto_atom_schema	vallis.chem.descriptor.kallisto_atom_schema	renamed	
+Python	oefp	oefp.kallisto_bond_descriptors	vallis.chem.descriptor.kallisto_bonds	renamed	
+Python	oefp	oefp.kallisto_bond_descriptors_batch	vallis.chem.descriptor.kallisto_bond_batch	renamed	C++ gains kallisto_bond_batch to match
+Python	oefp	oefp.kallisto_bond_schema	vallis.chem.descriptor.kallisto_bond_schema	renamed	
+Python	oefp	oefp.sterimol	vallis.chem.descriptor.kallisto_sterimol	renamed	
+Python	oefp	oefp.KallistoAtomDescriptorsBatch	vallis.chem.descriptor.AtomBatch	renamed	
+Python	oefp	oefp.KallistoBondDescriptors	vallis.chem.descriptor.BondRow	renamed	
+Python	oefp	oefp.KallistoBondDescriptorsBatch	vallis.chem.descriptor.BondBatch	renamed	
+Python	oefp	oefp.Sterimol	vallis.chem.descriptor.Sterimol	renamed	
+Python	oefp	oefp.morgan_count_fingerprint	vallis.chem.fingerprint.morgan_count	renamed	
+Python	oefp	oefp.morgan_count_fingerprint_with_mapping	vallis.chem.fingerprint.morgan_count_with_mapping	renamed	
+Python	oefp	oefp.morgan_descriptors	vallis.chem.descriptor.morgan	renamed	
+Python	oefp	oefp.morgan_fingerprint	vallis.chem.fingerprint.morgan	renamed	
+Python	oefp	oefp.morgan_fingerprint_with_mapping	vallis.chem.fingerprint.morgan_with_mapping	renamed	
+Python	oefp	oefp.mordred_descriptors	vallis.chem.descriptor.mordred	renamed	
+Python	oefp	oefp.mordred_schema	vallis.chem.descriptor.mordred_schema	renamed	
+Python	oefp	oefp.rdkit_descriptors	vallis.chem.descriptor.rdkit	renamed	
+Python	oefp	oefp.rdkit_schema	vallis.chem.descriptor.rdkit_schema	renamed	
+Python	oefp	oefp.morgan_sparse_count_fingerprint	vallis.chem.fingerprint.morgan_sparse_count	renamed	
+Python	oefp	oefp.morgan_sparse_count_fingerprint_with_mapping	vallis.chem.fingerprint.morgan_sparse_count_with_mapping	renamed	
+Python	oefp	oefp.morgan_sparse_fingerprint	vallis.chem.fingerprint.morgan_sparse	renamed	
+Python	oefp	oefp.morgan_sparse_fingerprint_with_mapping	vallis.chem.fingerprint.morgan_sparse_with_mapping	renamed	
+Python	oefp	oefp.pdist	vallis.chem.similarity.pdist	renamed	
+Python	oefp	oefp.to_openeye_fingerprint	vallis.chem.fingerprint.to_openeye	renamed	
+Python	oefp	oefp.topological_atom_pair_count_fingerprint	vallis.chem.fingerprint.atom_pair_count	removed	alias; one name kept
+Python	oefp	oefp.topological_atom_pair_descriptors	vallis.chem.descriptor.atom_pair	removed	alias of atom_pair_descriptors; one name kept
+Python	oefp	oefp.topological_atom_pair_fingerprint	vallis.chem.fingerprint.atom_pair	removed	alias of atom_pair_fingerprint; one name kept
+Python	oefp	oefp.topological_atom_pair_sparse_count_fingerprint	vallis.chem.fingerprint.atom_pair_sparse_count	removed	alias; one name kept
+Python	oefp	oefp.topological_atom_pair_sparse_fingerprint	vallis.chem.fingerprint.atom_pair_sparse	removed	alias; one name kept
+Python	oefp	oefp.topological_torsions_count_fingerprint	vallis.chem.fingerprint.topological_torsion_count	renamed	
+Python	oefp	oefp.topological_torsions_descriptors	vallis.chem.descriptor.topological_torsion	renamed	
+Python	oefp	oefp.topological_torsions_fingerprint	vallis.chem.fingerprint.topological_torsion	renamed	
+Python	oefp	oefp.topological_torsions_sparse_count_fingerprint	vallis.chem.fingerprint.topological_torsion_sparse_count	renamed	
+Python	oefp	oefp.topological_torsions_sparse_fingerprint	vallis.chem.fingerprint.topological_torsion_sparse	renamed	

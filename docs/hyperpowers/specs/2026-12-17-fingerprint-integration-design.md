@@ -198,11 +198,22 @@ snake_case as listed.
 | `*Into`, `*IntoAddress`, `*Address` buffer entry points | kept for the SWIG layer under `similarity::detail` and `descriptor::detail`; not part of the public C++ API |
 | headers `oefp/x.h` | `vallis/chem/<module>/x.h`; umbrella `oefp/oefp.h` is replaced by the three module umbrella headers |
 
-Python names follow the C++ names under the convention, so oefp's Python
-functions map as `oefp.morgan_fingerprint` to `fingerprint.morgan`,
-`oefp.mordred_descriptors` to `descriptor.mordred`, `oefp.pdist` to
-`similarity.pdist`, `oefp.OEFPBatch` to `fingerprint.Batch`, and so on. The
-plan writes the full Python mapping from oefp's `__all__` as part of Stage 4.
+The complete mapping is `2026-12-17-fingerprint-integration-api-map.tsv`,
+beside this spec. It has one row for every public type, free function and
+constant in oefp's C++ headers and for every name in oefp's Python `__all__`
+(265 rows), each with its destination and a disposition: `renamed` (205),
+`replaced` (18: the Arrow functions, now `ToArrow`/`FromArrow` and
+`io::read_table`/`io::write_table`), `internal` (30: moved to a `detail`
+namespace, not public API) or `removed` (12, each with its reason). The
+removals are the five Python `distance_atom_pair_*` functions and
+`DISTANCE_ATOM_PAIR_PREREQUISITES` (they only raised "not implemented"), and
+six Python aliases that duplicated another name: `TopologicalAtomPairGenerator`
+and the five `topological_atom_pair_*` functions, which called the
+`atom_pair_*` functions with the same arguments. `AtomPairGenerator` also loses
+its `use_2d` option, whose only other value raised "not implemented". Where
+the table above and the map disagree, the map is right. Methods are not listed
+in the map: they keep their names, apart from the convention's changes
+(PascalCase in C++, snake_case in Python).
 
 ## Computing from readers
 
@@ -213,14 +224,40 @@ Every batch type (`fingerprint::Batch`, `SparseBatch`, `CountBatch`,
 data: `Titles()` (`std::vector<std::string>`) and `RecordIndices()`
 (`std::vector<std::uint64_t>`).
 
-A record index is the zero-based position of the record in the source,
-counting records that failed to parse. A skipped record leaves a gap, so each
-row points at exactly one input record. io's `Source` already reports a
-per-record parse failure (`ReadStatus::RecordError`), so the count comes from
-the existing interface; `io::Reader` gains `RecordIndex()` for the record it
-last yielded. A batch built from a list of molecules gets indices 0 to n-1 and
-each molecule's `GetTitle()`. oefp's existing row ids (`oefp.row_ids_json`
+A record index is the zero-based position of the record among the records
+the reader reports: each `ReadStatus::Ok` result and each
+`ReadStatus::RecordError` result takes the next index. `io::Reader` keeps the
+count and gains `RecordIndex()` for the record it last reported. What that
+means in practice:
+
+- A record whose computation fails (it throws) has an index, and under
+  `OnError::SKIP` its index is missing from the batch, so the gap shows which
+  input record was dropped.
+- A record that fails to parse in a source that can resynchronize
+  (`can_resynchronize()` is true) also takes an index and leaves a gap.
+- A record that fails to parse in a source that cannot resynchronize ends the
+  input; see "Errors". OEChem's sources cannot resynchronize
+  (`oechem_handler.cpp`), so for OEChem formats a reported parse failure is
+  always the last record read.
+- A malformed record that the format reader skips without reporting it takes
+  no index. OEChem's SDF reader does this (documented by
+  `OEChemBehavior.SdfReaderIsLenientAboutMalformedCountsLines` in
+  `tests/cpp/MolIO/test_read_status.cpp`), so for such files record indices
+  count the records OEChem returned, not the records in the file. Detecting
+  those records needs raw-record framing, which phase 1 does not add; the
+  README says so next to `from_reader`.
+
+A batch built from a list of molecules gets indices 0 to n-1 and each
+molecule's `GetTitle()`. oefp's existing row ids (`oefp.row_ids_json`
 metadata) are replaced by these columns.
+
+Titles are stored in Arrow's string layout inside the batch (an int64 offsets
+array and one character buffer, `large_string`), and record indices as one
+contiguous `uint64` array, so both export without copying.
+
+For `AtomBatch` and `BondBatch`, which hold a variable number of atoms or
+bonds per molecule, titles and record indices are per molecule (one per
+segment), including molecules with zero atoms or bonds.
 
 ### API
 
@@ -259,8 +296,9 @@ metadata) are replaced by these columns.
   rule.
 - A collector appends finished chunks to the batch in input order.
 - `BuildOptions{threads = 0, chunk_size = 256, on_error = OnError::SKIP}`.
-  `threads = 0` means `std::thread::hardware_concurrency()`. The queue holds
-  at most `2 * threads` chunks, so memory stays bounded.
+  `threads = 0` means `max(1, std::thread::hardware_concurrency())`, since
+  the standard allows that call to return 0. The queue holds at most
+  `2 * threads` chunks, so memory stays bounded.
 - Output is identical whatever the thread count.
 - io's `ReaderConfig.num_threads` already turns on OEChem's own threaded
   parsing. The benchmarks measure with and without it. Parallel parsing of
@@ -269,13 +307,22 @@ metadata) are replaced by these columns.
 
 ### Errors
 
-- `OnError::SKIP`: a record that fails to parse or throws during compute is
-  left out, its index leaves a gap, and the build ends with one warning,
+- `OnError::SKIP`: a record that throws during compute, or fails to parse in
+  a source that can resynchronize, is left out and its index leaves a gap. A
+  parse failure in a source that cannot resynchronize ends the input: the
+  batch keeps every row read before it, and the build does not throw. The
+  build ends with one warning, matching the one warning io's
+  `Reader | Writer` pipe gives today:
   `<module>: N of M records were skipped (first: <message> at record K)`,
-  matching the one warning io's `Reader | Writer` pipe gives today. No warning
-  is written when nothing was skipped.
-- `OnError::RAISE`: the build stops at the first failure and throws (Python:
-  raises) an error naming the record index and the message.
+  with `; input ended at record K: <message>` appended when a parse failure
+  ended the input. No warning is written when nothing was skipped and the
+  input ran to its end.
+- `OnError::RAISE`: any failure, including a parse failure that ends the
+  input, throws (Python: raises) an error naming the record index and the
+  message. When several workers fail, the error reported is the one with the
+  lowest record index, so the result does not depend on the thread count:
+  the collector stops accepting chunks past the first failing one, workers
+  finish the chunks they hold, and the error is thrown after they join.
 - A descriptor whose prerequisites are missing (3D coordinates, for example)
   is still a missing value, not an error, as in oefp today.
 
@@ -313,8 +360,8 @@ metadata) are replaced by these columns.
 - Every batch type has `io::ArrowStream ToArrow() const` and
   `static FromArrow(io::ArrowStream&&)`. In Python each batch implements
   `__arrow_c_stream__`, and `from_arrow` accepts any object implementing it.
-- Every exported table starts with `record_index` (uint64) and `title`
-  (string).
+- Every exported table has one row per molecule and starts with
+  `record_index` (uint64) and `title` (large_string).
 - Layouts:
   - `descriptor::Batch`: one column per descriptor, typed float64, int64,
     bool or string by the definition's value type, as oefp's Arrow export does
@@ -324,12 +371,25 @@ metadata) are replaced by these columns.
   - `fingerprint::SparseBatch`: an `indices` column of `list<uint32>`, or
     `list<uint64>` when the spec needs 64-bit ids.
   - `fingerprint::CountBatch`: `indices` and `counts` list columns.
-  - `AtomBatch`, `BondBatch`: oefp's current kallisto layouts.
+  - `AtomBatch`: one row per molecule, with `atom_index` as
+    `large_list<uint32>` and one `large_list<float64>` column per descriptor,
+    all sharing the batch's segment offsets as the list offsets. A molecule
+    with no atoms is a row with empty lists, so empty segments and their
+    identity survive a round trip without metadata.
+  - `BondBatch`: the same, with `begin` and `end` as `large_list<uint32>`.
+  - This replaces oefp's long layout (one row per atom or bond, a
+    `molecule_id` column and `oefp.kallisto.molecule_count` metadata), which
+    has no place for per-molecule identity. Assumption: oefp's segment offsets
+    are a contiguous unsigned 64-bit array starting at 0, so they serve as
+    Arrow int64 offsets without copying, validate via Stage 6's zero-copy
+    test on an `AtomBatch`; if they are not, export builds an offsets array,
+    a linear pass over the molecules.
 - The fingerprint spec (bit count, algorithm, options) and the descriptor
   schema are stored in schema metadata under `vallis.*` keys
   (`vallis.format_version`, `vallis.schema_id`, `vallis.descriptor_schema_json`,
-  `vallis.fingerprint_spec_json`, `vallis.kallisto.molecule_count`). A round
-  trip through `ToArrow` and `FromArrow`, or through a file, is lossless.
+  `vallis.fingerprint_spec_json`). A round trip through `ToArrow` and
+  `FromArrow`, or through a file, is lossless, titles and record indices
+  included.
 
 ### Export without copying
 
@@ -340,9 +400,13 @@ metadata) are replaced by these columns.
   consumer releases on another thread.
 - The few methods that change a built batch (oefp's `Append` and `Reserve*`)
   copy the storage first when it is shared.
-- Descriptor validity stays one byte per entry inside the batch and is packed
-  into an Arrow bitmap on export, a linear pass over the validity alone.
-  Changing the stored layout waits until the benchmarks show the pass matters.
+- What export does per batch type: fingerprint batches, titles, record
+  indices, descriptor value columns and atom/bond lists are exported without
+  copying, so their export time does not grow with the row count. Descriptor
+  validity stays one byte per entry inside the batch and is packed into an
+  Arrow bitmap on export, a linear pass over the validity bytes alone (one bit
+  written per byte read). Changing the stored layout waits until the
+  benchmarks show the pass matters.
 - `FromArrow` copies into batch storage, because Arrow's layout and the
   batch's differ (validity in particular) and import is not the hot path.
 
@@ -458,8 +522,24 @@ Phase 1 is done when, in the worktree, built from a clean build directory:
   outcome, including the RDKit, Mordred, kallisto, SciPy and scikit-learn
   conformance tests at oefp's tolerance tiers;
 - these new tests pass:
-  - a file with one unparsable record yields a batch whose record indices
-    skip that record, and one warning;
+  - a C++ test with a test-only `fingerprint::Generator` that throws for one
+    title yields a batch whose record indices skip that record, and one
+    warning;
+  - a source that cannot resynchronize and reports a parse error at record
+    K yields, under `SKIP`, the K rows before it and the "input ended"
+    warning, and under `RAISE` an error naming record K;
+  - a source that can resynchronize (a test `io::Source` in C++) and reports
+    a parse error at record K yields a gap at K under `SKIP`;
+  - the lenient SDF fixture (`OEChemBehavior` tests) yields record indices
+    0 and 1 for its two returned molecules, documenting the silent-skip
+    limit;
+  - with several failing records under `RAISE`, the error names the lowest
+    record index at 1 and at 8 threads;
+  - an `AtomBatch` containing a molecule with no atoms round-trips through
+    Parquet with that molecule's title and record index;
+  - every `renamed` and `replaced` destination in the API map exists in the
+    built package or headers, and every `removed` and `internal` source name
+    is absent from the public Python modules (a test reads the map);
   - a batch built with 1 thread and with 8 threads is identical (data, titles,
     record indices);
   - `on_error="raise"` raises with the record index;
@@ -493,7 +573,8 @@ oefp's numbers come from the Stage 0 baseline on the same machine.
 | File to Morgan-2048 `fingerprint::Batch`, 1 thread | at least as fast as oefp's path (read the file in Python, then `from_molecules`) |
 | File to Morgan-2048 batch, 1/2/4/8 threads, with and without OEChem's threaded reader | at least 80% of the parse-only ceiling (reading the file with no compute) at the best setting |
 | File to Mordred and RDKit `descriptor::Batch` | at least 5 times faster at 8 threads than at 1 |
-| `ToArrow` export | time does not grow with row count (100 rows against 100,000 rows) |
+| `ToArrow` export of a fingerprint batch | time does not grow with row count: 100,000 rows within 2 times the time for 100 rows |
+| `ToArrow` export of a descriptor batch | no more than 2 times the time of a `memcpy` of the batch's validity bytes, at 100,000 rows of Mordred descriptors |
 | Parquet write of a descriptor batch | within 10% of pyarrow writing the same table |
 | `pdist`, `cdist` on fingerprint and descriptor batches | within 5% of oefp |
 
@@ -610,9 +691,23 @@ Recorded here and in `BACKLOG.md` for the separate vallis-bio rename:
   `io::write_table` take and return Arrow streams; the molecule format
   registry is not extended. Rejected: registering Parquet and IPC as format
   handlers, because handlers produce molecule records and a table is not one.
-- **Rows carry the source record index, counting failed records.** Gaps show
-  which input records were skipped. Rejected: renumbering rows densely, which
-  loses the link back to the input file.
+- **Rows carry the record index the reader reports.** Every record the reader
+  reports, as a molecule or as a parse error, takes an index, so gaps show
+  which reported records were dropped. Rejected: renumbering rows densely,
+  which loses the link back to the input; and raw-record framing so that
+  records OEChem skips silently also take an index, which means a record
+  splitter per format and is not needed to deliver the reader integration.
+  Accepted cost: for lenient OEChem formats such as SDF, indices count the
+  records OEChem returned.
+- **A parse failure that ends the input is not an error under `SKIP`.**
+  OEChem sources cannot resynchronize, so the batch keeps the rows read so
+  far and the warning says where the input ended. Rejected: throwing under
+  `SKIP`, which would discard a long run's results for one bad record at the
+  end.
+- **Atom and bond tables have one row per molecule with list columns.**
+  Rejected: oefp's one-row-per-atom layout with a molecule-count in metadata,
+  which cannot carry per-molecule titles and record indices or tell which
+  empty molecule was which.
 - **Failures are skipped with one warning by default.** Matches io's pipe.
   Rejected: raising by default, which stops a 10-million-record run on one bad
   record; `on_error="raise"` is available.
