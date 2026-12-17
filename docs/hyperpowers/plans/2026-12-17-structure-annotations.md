@@ -266,7 +266,7 @@ git commit -m "feat: add MolAnnotation values with Python conversions"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/provenance.h`, `include/vallis/chem/MolAnnotation/target.h`, `src/MolAnnotation/target.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_target.cpp`, `tests/python/MolAnnotation/test_targets.py`
 
 **Interfaces:**
@@ -349,7 +349,7 @@ git commit -m "feat: add annotation provenance, residue and atom keys and target
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/annotation.h`, `src/MolAnnotation/annotation.cpp`, `python/vallis/chem/MolAnnotation/_views.py`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_annotation.cpp`, `tests/python/MolAnnotation/test_annotations.py`
 
 **Interfaces:**
@@ -420,7 +420,7 @@ git commit -m "feat: add the Annotation record with property and tag views"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/kinds.h`, `include/vallis/chem/MolAnnotation/registry.h`, `src/MolAnnotation/registry.cpp`, `src/MolAnnotation/kinds/region.cpp`, `src/MolAnnotation/kinds/segment.cpp`, `python/vallis/chem/MolAnnotation/_typed.py`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_kinds.cpp`, `tests/cpp/MolAnnotation/test_registry.cpp`, `tests/python/MolAnnotation/test_kinds.py`
 
 **Interfaces:**
@@ -635,7 +635,7 @@ git commit -m "feat: add variant and missing annotations"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/annotation_set.h`, `include/vallis/chem/MolAnnotation/sequence.h` (`ReferenceSequence` only in this task), `src/MolAnnotation/annotation_set.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_annotation_set.cpp`, `tests/python/MolAnnotation/test_set.py`
 
 **Interfaces:**
@@ -778,7 +778,7 @@ git commit -m "feat: index annotation sets and add queries"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/mime.h`, `src/MolAnnotation/codec.h`, `src/MolAnnotation/codec.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_codec.cpp`
 
 **Interfaces:**
@@ -835,7 +835,7 @@ git commit -m "feat: add base64 and molecule codecs with MIME types"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/json.h`, `src/MolAnnotation/json_write.cpp`, `src/MolAnnotation/json_read.cpp`, `src/MolAnnotation/json_common.h`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`, `tests/cpp/MolAnnotation/CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_json.cpp`, `tests/python/MolAnnotation/test_json.py`
 
 **Interfaces:**
@@ -1178,7 +1178,7 @@ git commit -m "feat: merge annotation sets with id and reference collision rules
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/differences.h`, `src/MolAnnotation/differences.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_differences.cpp`, `tests/python/MolAnnotation/test_sequences.py`
 
 **Interfaces:**
@@ -1275,7 +1275,7 @@ git commit -m "feat: annotate chain breaks in structures without a header"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/motifs.h`, `src/MolAnnotation/motifs.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_motifs.cpp`, `tests/python/MolAnnotation/test_sequences.py`
 
 **Interfaces:**
@@ -1326,7 +1326,7 @@ git commit -m "feat: find PROSITE and regex motifs in references and chains"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/resolve.h`, `src/MolAnnotation/resolve.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_resolve.cpp`, `tests/python/MolAnnotation/test_attach_resolve.py`
 
 **Interfaces:**
@@ -1383,7 +1383,7 @@ git commit -m "feat: resolve annotation targets against molecules and design uni
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/attach.h`, `src/MolAnnotation/attach.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_attach.cpp`, `tests/python/MolAnnotation/test_attach_resolve.py`
 
 **Interfaces:**
@@ -1442,7 +1442,7 @@ git commit -m "feat: attach annotation sets to molecules and design units"
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/interactions.h`, `src/MolAnnotation/interactions.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `annotation_set.h`, `src/MolAnnotation/annotation_set.cpp`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `annotation_set.h`, `src/MolAnnotation/annotation_set.cpp`, `python/vallis/chem/MolAnnotation/__init__.py`, `CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_interactions.cpp`, `tests/python/MolAnnotation/test_attach_resolve.py`
 
 **Interfaces:**
@@ -1552,7 +1552,7 @@ git commit -m "test: pin the header data from_oemol recovers for annotation fixt
 
 **Files:**
 - Create: `include/vallis/chem/MolAnnotation/header.h`, `src/MolAnnotation/header.cpp`
-- Modify: `MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
+- Modify: `include/vallis/chem/MolAnnotation/MolAnnotation.h`, `swig/MolAnnotation.i`, `CMakeLists.txt`
 - Test: `tests/cpp/MolAnnotation/test_header.cpp`, `tests/python/MolAnnotation/test_header.py`
 
 **Interfaces:**
@@ -1712,7 +1712,7 @@ git commit -m "feat: add the StructureAnnotation module scaffold on vallis-chem 
 
 **Files (vallis-bio worktree):**
 - Create: `include/vallis/bio/StructureAnnotation/uniprot_entry.h`, `src/StructureAnnotation/uniprot_entry.cpp`, `tests/data/uniprot/P0DTD1.json.gz`, `P07550.json.gz`, `P18762.json.gz`, `P00720.json.gz`, `P00533.json.gz`, `P00533-2.json.gz`, `tests/data/mmcif/2rh1.cif.gz`, `tests/data/mmcif/1l63.cif.gz`, `tests/data/mmcif/1ivo.cif.gz`
-- Modify: `StructureAnnotation.h`, `swig/StructureAnnotation.i`, `CMakeLists.txt`, `tests/cpp/StructureAnnotation/CMakeLists.txt`
+- Modify: `include/vallis/bio/StructureAnnotation/StructureAnnotation.h`, `swig/StructureAnnotation.i`, `CMakeLists.txt`, `tests/cpp/StructureAnnotation/CMakeLists.txt`
 - Create: `THIRD_PARTY_NOTICES.txt` (vallis-bio has none; start it with the header format of vallis-chem's `THIRD_PARTY_NOTICES.txt:1-3` and the UniProtKB entry worded as in Task 12; add the file to the wheel's license files where `python/pyproject.toml` lists vallis-bio's `LICENSE`)
 - Test: `tests/cpp/StructureAnnotation/test_uniprot_entry.cpp`, `tests/python/StructureAnnotation/test_uniprot_entry.py`
 
@@ -1818,7 +1818,7 @@ git commit -m "feat: convert UniProtKB features to annotations"
 
 **Files (vallis-bio worktree):**
 - Create: `include/vallis/bio/StructureAnnotation/uniprot_annotator.h`, `src/StructureAnnotation/uniprot_annotator.cpp`
-- Modify: `StructureAnnotation.h`, `swig/StructureAnnotation.i`, `python/vallis/bio/StructureAnnotation/__init__.py`, `CMakeLists.txt`
+- Modify: `include/vallis/bio/StructureAnnotation/StructureAnnotation.h`, `swig/StructureAnnotation.i`, `python/vallis/bio/StructureAnnotation/__init__.py`, `CMakeLists.txt`
 - Test: `tests/cpp/StructureAnnotation/test_uniprot_annotator.cpp`, `tests/python/StructureAnnotation/test_uniprot_annotator.py`
 
 **Interfaces:**
