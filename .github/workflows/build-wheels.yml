@@ -63,7 +63,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -217,7 +217,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -369,7 +369,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
