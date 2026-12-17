@@ -10,7 +10,7 @@ The data model and every annotation class live in a new vallis-chem module, MolA
 
 In scope:
 
-- vallis-chem: the MolAnnotation module (C++, SWIG, Python): values, provenance, targets, the annotation classes and kind registry, `AnnotationSet` with its indexes and queries, reference sequences and sequence maps with a built-in aligner, sequence-difference and chain-break annotation, motif search, attaching to and resolving against molecules, multi-conformer molecules, design units and interaction hints, annotations from mmCIF and PDB headers, and JSON reading and writing.
+- vallis-chem: the MolAnnotation module (C++, SWIG, Python): values, provenance, targets, the annotation classes and kind registry, `AnnotationSet` with its indexes and queries, reference sequences and sequence maps with a built-in aligner, sequence-difference and chain-break annotation, motif search, attaching to and resolving against molecules, multi-conformer molecules and design units, matching annotations to perceived interaction hints, annotations from mmCIF and PDB headers, and JSON reading and writing.
 - vallis-bio: the StructureAnnotation module (C++, SWIG, Python): a UniProtKB REST JSON parser, the UniProtKB annotator and its report, and a Python fetch helper.
 - Tests, README and CHANGELOG entries, and a minor version bump in both repositories.
 
@@ -81,7 +81,7 @@ The forms:
 | `ATOM` | `AtomKey`, optional `conformer` | the SG of a catalytic Cys |
 | `RESIDUE` | `ResidueKey` | a binding residue |
 | `RESIDUE_RANGE` | `chain`, `component`, begin and end (number, insertion code), inclusive | a helix in author numbering |
-| `REFERENCE_RANGE` | `reference_id`, `begin`, `end` (1-based, inclusive), optional `chain`, optional `atom_name` (only when `begin == end`) | a UniProtKB domain; the SG of a disulfide position |
+| `REFERENCE_RANGE` | `reference_id`, `begin`, `end` (1-based, inclusive; `begin == end + 1` is the empty range between positions `end` and `begin`, used for insertions), optional `chain` and `component`, optional `atom_name` (only when `begin == end`) | a UniProtKB domain; the SG of a disulfide position; the point of an insertion |
 | `FRAGMENT` | a list of `AtomKey` or a list of `ResidueKey` | a ligand's warhead atoms |
 | `COMPONENT` | `component` tag | a design unit's ligand |
 | `INTERACTION` | `interaction_type` (the hint type name), `begin` and `end` lists of `AtomKey`, optional `conformer` | a hydrogen bond given extra context |
@@ -90,6 +90,8 @@ The forms:
 Residue ranges order residues by number, then insertion code, with a blank insertion code before any letter (52, 52A, 52B, 53), the PDB convention. A chain whose author numbering is not monotonic in file order resolves a range by this order, not by file order; the documentation states this.
 
 Roles are strings with defined constants: `SUBJECT` (default), `ANCHOR`, `REACTIVE_ATOM`, `PARTNER`, `CONTEXT`, `BEGIN`, `END`. Any other string is allowed.
+
+A `conformer` is a 0-based index into the molecule's conformers in `GetConfs()` order, and is unset by default. Unset means the target holds for every conformer. A single-conformer molecule has only conformer 0. Atom identity is the same in every conformer, so a conformer index never changes which atoms a target names; it tells consumers which coordinates the annotation describes.
 
 ### Annotation
 
@@ -116,7 +118,7 @@ A class is added only when its target shape or required fields differ from every
 | `SegmentAnnotation` | `segment` | `reference`, `expression_tag`, `linker`, `fusion_partner` | one `SUBJECT` target, either a `RESIDUE_RANGE` in author numbering (whose ends may be unobserved residues, as DBREF gives them) or a `REFERENCE_RANGE` on an `entity:` reference; for type `reference` and `fusion_partner`, the source `reference_id`, `source_begin`, `source_end` properties | `source_reference`, `source_range`, `organism`, `taxon_id` |
 | `SiteAnnotation` | `site` | `catalytic`, `covalent`, `binding`, `metal`, `modified_residue`, `ptm`, `glycosylation`, `lipidation`, `site` | at least one `SUBJECT` target of form `RESIDUE`, `ATOM` or `REFERENCE_RANGE` | `site_type`, `mechanism` (nucleophile, proton donor, ...), `reactive_atom`, `partner`, `ligand_name`, `ligand_id` |
 | `ConnectionAnnotation` | `connection` | `disulfide`, `covalent`, `metal_coordination`, `cross_link` | exactly two `SUBJECT` targets of form `ATOM`, or of form `REFERENCE_RANGE` with `begin == end` | `connection_type`, `distance` |
-| `VariantAnnotation` | `variant` | `substitution`, `insertion`, `deletion`, `delins` | `reference_id`, `reference_begin`, `reference_end` (an empty range is `begin == end + 1`, for insertions), `reference_residues` and `observed_residues` (one-letter strings; either may be empty) properties; `origin`. The reference need not be in the set (a header SEQADV names a UniProtKB accession the set may not hold) | `variant_type`, `origin`, `reference_residues`, `observed_residues`; structure residues as `SUBJECT` targets, flanking residues of an insertion or deletion as `ANCHOR` targets |
+| `VariantAnnotation` | `variant` | `substitution`, `insertion`, `deletion`, `delins` | at least one `SUBJECT` target: a `REFERENCE_RANGE` for the replaced reference positions (an empty range for an insertion) whenever the reference position is known, and `RESIDUE` targets for the observed structure residues; `reference_residues` and `observed_residues` (one-letter strings; either may be empty) properties; `origin`. The reference need not be in the set (a header SEQADV names a UniProtKB accession the set may not hold), so the range is indexed and searchable even when it cannot be resolved | `variant_type`, `origin`, `reference_range`, `reference_residues`, `observed_residues`; flanking residues of an insertion or deletion as `ANCHOR` targets |
 | `MissingAnnotation` | `missing` | `residues`, `atoms` | for `residues`: `segment_position` (`n_terminal`, `internal`, `c_terminal`), `length` (integer, or unset when unknown), and the anchors that exist; for `atoms`: one `RESIDUE` target and `atom_names` | `missing_type`, `length`, `segment_position`, `anchors` |
 | `InteractionAnnotation` | `interaction` | the hint type name | exactly one `SUBJECT` target of form `INTERACTION` | `interaction_type`, `note` |
 
@@ -140,8 +142,9 @@ A plain `Annotation` with any kind not in the table is valid with no required fi
 - `Remove(id)` and `Replace(annotation)` (matched by id) throw `std::out_of_range` for an unknown id.
 - `Get(id)` returns a copy; `Get<T>(id)` in C++ returns the typed copy through `T::FromAnnotation`.
 - Iteration returns copies in insertion order; `Size()`; Python supports `len()`, iteration and `in` (by id).
-- `AddReference(ReferenceSequence)`, `GetReference(id)`, `References()`; `AddSequenceMap(SequenceMap)`, `GetSequenceMaps(reference_id)`, `GetSequenceMap(reference_id, chain)`.
-- `Merge(other)` adds another set's references, maps and annotations, renumbering clashing generated ids and throwing on a clash between given ids.
+- `AddReference(ReferenceSequence)`, `GetReference(id)`, `References()`. A reference id already in the set throws `std::invalid_argument` unless the sequence is identical, in which case the call does nothing.
+- `AddSequenceMap(SequenceMap)`, `GetSequenceMaps(reference_id)`, `GetSequenceMap(reference_id, chain, component = "")`. A map's identity is (reference id, component, chain); adding a map whose identity is taken throws `std::invalid_argument` unless its runs and residues are identical, in which case the call does nothing. A map's reference must already be in the set.
+- `Merge(other)` adds another set's references, then maps, then annotations, in that order and each in the other set's order, with the same rules for references and maps. Generated annotation ids (`a<N>`) that clash are renumbered; a clash between given ids throws `std::invalid_argument`, and a throwing merge leaves the set unchanged.
 
 Annotations are stored by value. Editing an annotation obtained from a set changes only the copy; `Replace` writes it back. Const methods are safe to call from several threads at once; edits are not.
 
@@ -163,7 +166,7 @@ A residue query also looks up the residue's position in every sequence map that 
 
 `ReferenceSequence` has `id` (unique in the set, by convention `UniProtKB:<accession>`, `UniProtKB:<accession>-<n>` for an isoform, `entity:<entity id>` for a header sequence), `sequence` (one-letter codes, upper case, `X` for unknown), and optional `description`, `organism`, `taxon_id` and `provenance`. Positions are 1-based.
 
-`SequenceMap` links one reference to one chain (with component). It stores the alignment as ordered runs, each `MATCH` (reference and construct positions advance together), `REFERENCE_ONLY` or `CONSTRUCT_ONLY`, plus, for each construct position, the observed `ResidueKey` or none. It also records `identity` (identical aligned columns over aligned columns) and `coverage` (aligned construct positions over construct positions). Lookups: `ReferenceToResidue(position)` by binary search over runs; `ResidueToReference(ResidueKey)` through a hash table built on construction; `ReferenceToConstruct` and `ConstructToReference`.
+`SequenceMap` links one reference to one chain of one component (the component is empty outside design units). It stores the alignment as ordered runs, each `MATCH` (reference and construct positions advance together), `REFERENCE_ONLY` or `CONSTRUCT_ONLY`, plus, for each construct position, the observed `ResidueKey` or none. It also records `identity` (identical aligned columns over aligned columns) and `coverage` (aligned construct positions over construct positions, after removing construct positions the header marks as expression tags). Lookups: `ReferenceToResidue(position)` by binary search over runs; `ResidueToReference(ResidueKey)` through a hash table built on construction; `ReferenceToConstruct` and `ConstructToReference`.
 
 The construct of a chain is:
 
@@ -172,8 +175,8 @@ The construct of a chain is:
 
 Building a map:
 
-- `align_to_reference(set, reference_id, mol, chain, options)` (and an `OEDesignUnit` overload taking a component tag) builds the construct, aligns it, adds the map to the set and returns it. `AlignmentOptions`: `min_identity` (default 0.9), `gap_open` (default 10), `gap_extend` (default 1). Below `min_identity` it throws `std::invalid_argument` with the identity reached.
-- `sequence_map_from_pairs(reference_id, chain, pairs)` builds a map from explicit (reference position, `ResidueKey`) pairs, for callers with an external mapping such as SIFTS.
+- `align_to_reference(set, reference_id, mol, chain, options)` (and an `OEDesignUnit` overload taking a component tag) builds the construct, aligns it, adds the map to the set and returns it. `AlignmentOptions`: `min_identity` (default 0.9), `min_coverage` (default 0.5), `gap_open` (default 10), `gap_extend` (default 1). Below either threshold it throws `std::invalid_argument` with the identity and coverage reached, so a short conserved fragment cannot pass on identity alone.
+- `sequence_map_from_pairs(reference_id, chain, pairs, component = "")` builds a map from explicit (reference position, `ResidueKey`) pairs, for callers with an external mapping such as SIFTS.
 
 The aligner is a semi-global Needleman-Wunsch with affine gaps (Gotoh) and BLOSUM62: end gaps on the reference cost nothing, so a construct can lie anywhere inside a longer reference; end gaps on the construct cost as internal gaps. Ties break by preferring, in order, match, then a gap in the construct, then a gap in the reference, so equal inputs always give the same alignment. Residues align by their one-letter code; a modified residue uses its parent (from MODRES, or the component's parent in OEBio's residue data), and an unknown residue is `X`, scoring as BLOSUM62's X.
 
@@ -182,7 +185,7 @@ The aligner is a semi-global Needleman-Wunsch with affine gaps (Gotoh) and BLOSU
 `annotate_sequence_differences(set, map, options)` walks a map and adds:
 
 - a `SegmentAnnotation` of type `reference` for each maximal run of `MATCH` columns, with the source range in the reference;
-- a `VariantAnnotation` of type `substitution` for each aligned column whose residues differ, `insertion` for each internal `CONSTRUCT_ONLY` run, `deletion` for each internal `REFERENCE_ONLY` run in the alignment's span, and `delins` where a reference-only run and a construct-only run are adjacent. Origin is `options.origin` (default `unclassified`). Leading and trailing reference-only columns are outside the construct and get no annotation;
+- a `VariantAnnotation` of type `substitution` for each aligned column whose residues differ, `insertion` for each internal `CONSTRUCT_ONLY` run, `deletion` for each internal `REFERENCE_ONLY` run in the alignment's span, and `delins` where a reference-only run and a construct-only run are adjacent. Each carries its `REFERENCE_RANGE` subject on the map's reference, with the map's chain and component. Origin is `options.origin` (default `unclassified`). Leading and trailing reference-only columns are outside the construct and get no annotation;
 - a `MissingAnnotation` of type `residues` for each run of construct positions with no observed residue, with its reference range (when aligned), length, segment position and anchors.
 
 Construct-only runs at the ends are `SegmentAnnotation`s of type `expression_tag` when the header's SEQADV marks them as expression tags, and `insertion` variants otherwise.
@@ -191,7 +194,7 @@ Annotations from different sources or calls are kept side by side, not merged: a
 
 `annotate_chain_breaks(set, mol)` adds a `MissingAnnotation` of type `residues` with unknown length for each pair of consecutive amino-acid residues in a chain that are not joined by a C-N bond, skipping pairs already covered by a missing-residues annotation in the set. It is for structures with no header and no reference.
 
-`find_motifs(set, pattern, options)` searches the set's reference sequences, or a chain's construct sequence given as `options.chain`, for a pattern and adds a `RegionAnnotation` of type `motif` per match, with the pattern as a property. A pattern is PROSITE syntax (`C-x(2,4)-C-x(3)-[LIVMFYWC]`) when `options.syntax` is `PROSITE` (default) or an ECMAScript regular expression when it is `REGEX`. Matches may overlap.
+`find_motifs(set, pattern, options)` searches the set's reference sequences, or a chain's construct sequence given as `options.chain`, for a pattern and adds a `RegionAnnotation` of type `motif` per match, with the pattern as a property. A match in a reference sequence gets a `REFERENCE_RANGE` subject on that reference. A match in a chain's construct gets a `FRAGMENT` subject listing the observed residues it covers, which does not depend on author numbering being monotonic; when the construct is an `entity:` reference it also gets that `REFERENCE_RANGE`; and when some matched positions are unobserved it gets `partially_observed = true`. A construct match with no observed residue and no entity reference is not added. `options.component` selects the component for a design unit. A pattern is PROSITE syntax (`C-x(2,4)-C-x(3)-[LIVMFYWC]`) when `options.syntax` is `PROSITE` (default) or an ECMAScript regular expression when it is `REGEX`. Matches may overlap.
 
 ### Annotations from mmCIF and PDB headers
 
@@ -200,7 +203,7 @@ Annotations from different sources or calls are kept side by side, not merged: a
 | Header data (`MolIO::structure::Structure`) | Annotations |
 |---|---|
 | polymer entities with a full sequence | a `ReferenceSequence` `entity:<id>` per entity, and a sequence map per strand built from `label_seq_id` without alignment |
-| `dbrefs` | a `SegmentAnnotation` of type `reference` per DBREF (accession, database, both ranges); a chain with DBREFs to two or more accessions is tagged `fusion` |
+| `dbrefs` | a `SegmentAnnotation` per DBREF, with the database and accession as its source reference, the database range as its source range, and the author residue range as its subject. When the chain's DBREFs name two or more distinct accessions, each of that chain's segments has type `fusion_partner` and the tag `fusion`; otherwise type `reference` |
 | `seqadvs` | a `VariantAnnotation` per record, origin from the conflict text: `ENGINEERED MUTATION` and `ENGINEERED` to `engineered`, `CONFLICT` to `conflict`, `VARIANT` to `natural`, `DELETION` to a `deletion` variant, `INSERTION` to an `insertion` variant, `EXPRESSION TAG` to a `SegmentAnnotation` of type `expression_tag`, `LINKER` to type `linker`, any other text to `unclassified` with the text kept in a `conflict` property |
 | `missing_residues` | contiguous runs per chain and model become `MissingAnnotation`s of type `residues`, with the reference range in `entity:<id>` when known |
 | `missing_atoms` | a `MissingAnnotation` of type `atoms` per residue |
@@ -214,25 +217,27 @@ A molecule with no header (`Metadata::headerless`) adds nothing and is not an er
 
 ### Attaching to OpenEye objects
 
-`set_annotations(obj, set)`, `get_annotations(obj)` and `clear_annotations(obj)` have overloads for `OEChem::OEMolBase` (which covers `OEMol` and multi-conformer molecules), `OEBio::OEDesignUnit` and `OEBio::OEInteractionHint`. The set is stored under the generic data tag `vallis.annotations` as one string holding the set's full JSON (every annotation, reference, map and value; molecules as base64 OEB). `get_annotations` on an object without the tag returns an empty set. Setting replaces any earlier value. Hints are perceived objects that OpenEye does not save, so a set on a hint lasts only in memory.
+`set_annotations(obj, set)`, `get_annotations(obj)` and `clear_annotations(obj)` have overloads for `OEChem::OEMolBase` (which covers `OEMol` and multi-conformer molecules) and `OEBio::OEDesignUnit`. The set is stored under the generic data tag `vallis.annotations` as one string holding the set's full JSON (every annotation, reference, map and value; molecules as base64 OEB). `get_annotations` on an object without the tag returns an empty set. Setting replaces any earlier value. A probe on OpenEye Toolkits 2026.1.0 (2026-12-17) wrote a 200 KB string with non-ASCII characters and newlines this way to an `.oedu` file (a 6LU7 design unit with protein and ligand components) and to `.oeb` files (a single-conformer and a multi-conformer molecule), and read each back identical.
 
-For a multi-conformer molecule, annotations belong to the molecule; a target's `conformer` names a conformer index where coordinates matter.
+Interaction hints get no attachment overloads. `OEInteractionHintContainer` gives out its perceived hints as `const`, and generic data on a hint cannot be set through a `const` pointer, so a set attached to a hint copy would not reach the container's hint. Context for an interaction is an `InteractionAnnotation` in the set, found from a hint through the interaction key (see Resolving against a structure).
+
+For a multi-conformer molecule, annotations belong to the molecule; a target's `conformer` names a conformer as defined under Targets.
 
 `mirror_to_atoms(mol, set, options)` is an optional one-way copy for tools that read per-atom data. It writes, on each resolved atom, the string generic data `vallis.annotation_ids` (space-separated ids) and a boolean tag `vallis.<kind>` or `vallis.<kind>.<type>` for each kind and type in `options.kinds`. It never reads them back; the set stays the source of truth. `clear_atom_mirror(mol)` removes these tags.
 
 ### Resolving against a structure
 
-`resolve(set, mol, options)` makes one pass over the molecule's atoms and returns a `Resolution` value holding plain values. An atom position is an `AtomPosition` (`component` tag, empty for a molecule, and `index`, the atom index):
+`resolve(set, mol, options)` makes one pass over the molecule's atoms and returns a `Resolution` value holding plain values. An atom position is an `AtomPosition`: `component` (tag, empty for a molecule), `index` (the atom index) and `conformer` (copied from the target, -1 when the target names none):
 
 - `AtomsFor(annotation_id)`: atom positions covered by the annotation's targets (all roles), and `AtomsFor(annotation_id, role)`;
 - `AnnotationsOn(position)`, with an `AnnotationsOn(atom_index)` shortcut for molecules: ids of annotations covering the atom, a hash-table lookup;
 - `Unresolved()`: a list of (annotation id, target index, reason).
 
-Range targets resolve to every atom of every residue in the range; `REFERENCE_RANGE` targets resolve through the set's sequence maps for the reference (all mapped chains, or the target's chain); a residue key with a name must match the residue's name; `POINT` and `COMPONENT` targets resolve to nothing on a molecule. By default unresolved targets are reported. With `options.strict` the first one throws `std::invalid_argument` naming the annotation and target.
+Range targets resolve to every atom of every residue in the range; `REFERENCE_RANGE` targets resolve through the set's sequence maps for the reference (all mapped chains, or the target's chain); a residue key with a name must match the residue's name; `POINT` and `COMPONENT` targets resolve to nothing on a molecule; a `conformer` at or beyond the molecule's conformer count makes the target unresolved with the reason `conformer out of range`. A `REFERENCE_RANGE` target with a component resolves only through maps of that component. By default unresolved targets are reported. With `options.strict` the first one throws `std::invalid_argument` naming the annotation and target.
 
 `resolve(set, du, options)` for a design unit reads atoms through `GetTaggedComponents`, and each `AtomPosition` holds the component tag and the atom index within that component's molecule. A target with a component tag resolves only within that component, a target without one in every component, and a `COMPONENT` target to every atom of the component.
 
-For interactions, `annotations_for_hint(set, hint)` returns the annotations whose interaction key matches the hint (type name and the atom keys of its begin and end fragments), and `find_hint(container, annotation)` returns the hint in an `OEInteractionHintContainer` that an `InteractionAnnotation` describes, or none. `interaction_target(hint)` builds the target for a perceived hint.
+For interactions, `annotations_for_hint(set, hint)` returns the annotations whose interaction key matches the hint (type name and the atom keys of its begin and end fragments), and `find_hint(container, annotation)` returns the hint in an `OEInteractionHintContainer` that an `InteractionAnnotation` describes, or none. `interaction_target(hint)` builds the target for a perceived hint. All three take `const` hints and containers, so they work on the hints a container gives out.
 
 ### JSON
 
@@ -244,7 +249,7 @@ A document is one object:
   "schema_version": 1,
   "references": [ { "id": "UniProtKB:P00533", "sequence": "MRPSG...", "organism": "Homo sapiens", "taxon_id": 9606, "provenance": { } } ],
   "sequence_maps": [ { "reference_id": "UniProtKB:P00533", "chain": "A", "component": "", "identity": 0.99, "coverage": 1.0, "runs": [ ["MATCH", 696, 1, 320] ], "residues": [ ["A", 696, " ", "GLY"], null ] } ],
-  "annotations": [ { "id": "a1", "kind": "site", "type": "catalytic", "label": "C797", "tags": [], "provenance": { }, "properties": { }, "targets": [ { "form": "ATOM", "role": "REACTIVE_ATOM", "chain": "A", "number": 797, "insertion_code": " ", "name": "CYS", "component": "", "atom_name": "SG", "alt_loc": " " } ] } ]
+  "annotations": [ { "id": "a1", "kind": "site", "type": "catalytic", "label": "C797", "tags": [], "provenance": { }, "properties": { }, "targets": [ { "form": "RESIDUE", "role": "SUBJECT", "chain": "A", "number": 797, "insertion_code": " ", "name": "CYS", "component": "" }, { "form": "ATOM", "role": "REACTIVE_ATOM", "chain": "A", "number": 797, "insertion_code": " ", "name": "CYS", "component": "", "atom_name": "SG", "alt_loc": " " } ] } ]
 }
 ```
 
@@ -293,13 +298,13 @@ Malformed JSON or a missing accession or sequence throws `std::invalid_argument`
 
 - `feature_types`: UniProtKB types to convert; empty means all.
 - `chains`: chains to annotate; empty means every protein chain.
-- `min_identity`: passed to alignment (default 0.9).
+- `min_identity` and `min_coverage`: passed to alignment (defaults 0.9 and 0.5).
 - `annotate_differences` (default true).
 - `infer_reactive_atoms` (default true).
 
 Steps:
 
-1. Add the canonical sequence as reference `UniProtKB:<accession>` and, when an isoform entry is given, the isoform as `UniProtKB:<isoform accession>`. The selected reference is the isoform when given, else the canonical. An isoform entry whose accession is not listed in the canonical entry's isoforms throws `std::invalid_argument`.
+1. Add the canonical sequence as reference `UniProtKB:<accession>` and, when an isoform entry is given, the isoform as `UniProtKB:<isoform accession>`. The selected reference is the isoform when given, else the canonical. An isoform entry whose accession is not listed in the canonical entry's isoforms throws `std::invalid_argument`. Selecting the isoform the canonical entry marks `Displayed` (such as `P00533-1`) is the same as selecting the canonical sequence: no second reference is added. Isoform entries carry no features of their own (confirmed for `P00533-2`), so features always come from the canonical entry.
 2. For each chain, call `align_to_reference` against the selected reference. A chain below `min_identity`, or with no protein residues, is skipped and reported with the identity reached.
 3. Convert features. UniProtKB gives feature positions on the canonical sequence. With an isoform selected, positions are carried to the isoform through a global alignment of the canonical and isoform sequences; a feature partly inside an isoform-specific region keeps its mapped part and gets the property `partial = true`; a feature with no mapped position is not converted and is reported.
 4. With `annotate_differences`, call `annotate_sequence_differences` for each aligned chain's map. A substitution at a residue where the set already holds a header `VariantAnnotation` takes that annotation's origin. When the structure's source organism (entity SOURCE `ORGANISM_TAXID`, read through `from_oemol`) is known and differs from the entry's taxon id, otherwise unclassified substitutions get origin `species_difference`.
@@ -331,7 +336,24 @@ Reactive atoms: with `infer_reactive_atoms`, an active site whose mechanism is `
 
 `vallis.bio.StructureAnnotation.fetch_uniprot_entry(accession, cache_dir=None, refresh=False, timeout=30.0) -> str` returns entry JSON text from `https://rest.uniprot.org/uniprotkb/<accession>.json` with `urllib.request`, which reads the standard proxy environment variables. Accessions are checked against UniProtKB's accession pattern, with an optional `-<n>` isoform suffix, before any request. With `cache_dir`, the text is stored as `<cache_dir>/<accession>.json` and read from there unless `refresh` is true; the cache never expires on its own. HTTP and network failures raise `UniProtFetchError` with the accession, the HTTP status when there is one, and the reason. `load_uniprot_entry(accession, **kwargs)` returns the parsed `UniProtEntry`.
 
-Assumption: `https://rest.uniprot.org/uniprotkb/<accession>-<n>.json` returns the isoform's own entry with its sequence; validate via one manual request during Part 2 and record the result in the plan.
+A request on 2026-12-17 confirmed the isoform form: `https://rest.uniprot.org/uniprotkb/P00533-2.json` returned an entry with `primaryAccession` `P00533-2`, its own 405-residue sequence, and no features. The canonical entry's ALTERNATIVE PRODUCTS comment names its displayed isoform `P00533-1` with `isoformSequenceStatus` `Displayed`.
+
+## Stages
+
+The plan runs these stages in order. Each ends with its tests passing and is committed before the next starts. The two storage and retrieval assumptions were probed before this spec was approved (see Attaching to OpenEye objects and Fetch helper), so no stage waits on them.
+
+1. vallis-chem module scaffold (CMake target sources, SWIG extension, Python package, SDK staging) with `Value`, `Provenance`, `Target`, `Annotation` and their Python conversions.
+2. The seven classes, named constructors and the kind registry.
+3. `AnnotationSet`, its indexes, `Query` and `Merge`.
+4. JSON reading and writing with `JsonWriteOptions`.
+5. Reference sequences, sequence maps and the aligner.
+6. `annotate_sequence_differences`, `annotate_chain_breaks` and `find_motifs`.
+7. Attaching, `mirror_to_atoms`, resolution, and interaction matching.
+8. `annotate_from_header`, starting with a test that checks the header data `from_oemol` recovers from each fixture.
+9. vallis-chem README, CHANGELOG and version 0.2.0.
+10. vallis-bio StructureAnnotation scaffold against the vallis-chem 0.2.0 SDK, the exact `vallis-chem==0.2.0` pin, and `UniProtEntry`.
+11. `UniProtAnnotator` and its report.
+12. The fetch helper, then vallis-bio README, CHANGELOG, THIRD_PARTY_NOTICES and version 0.2.0.
 
 ## Testing
 
@@ -341,20 +363,20 @@ Part 1:
 
 - Values: each alternative round-trips through `Value` and JSON; integers and reals keep their type; non-finite reals; molecule values are independent of the caller's molecule.
 - Classes: each class's `Validate()` accepts its required shape and rejects each missing field; named constructors give valid annotations; `FromAnnotation` refuses another kind; the size check.
-- Set and indexes: add, remove, replace and merge keep every index correct (checked against a brute-force scan over a generated set of a few thousand annotations); each `Query` criterion; residue queries find reference-range annotations through maps.
-- Aligner: hand-checked small alignments; a construct inside a much longer reference (6LU7's Mpro chain inside P0DTD1); deterministic ties; modified residues aligned as their parents; identity below threshold throws.
+- Set and indexes: reference and map identity rules and every `Merge` collision case; add, remove, replace and merge keep every index correct (checked against a brute-force scan over a generated set of a few thousand annotations); each `Query` criterion; residue queries find reference-range annotations through maps.
+- Aligner: hand-checked small alignments; a short high-identity fragment rejected on coverage; a construct inside a much longer reference (6LU7's Mpro chain inside P0DTD1); deterministic ties; modified residues aligned as their parents; identity below threshold throws.
 - Differences and breaks: substitution, insertion, deletion, delins, missing internal and terminal segments, expression tags; anchors name the right C and N atoms; chain breaks on a structure with a removed loop and no header.
 - Motifs: PROSITE translation and regex matches, overlapping matches.
-- Header annotations: committed mmCIF and PDB fixtures with missing residues, an engineered mutation (SEQADV) and an expression tag; a fusion entry with DBREFs to two accessions (such as 2RH1, beta-2 adrenergic receptor with T4 lysozyme); connections, MODRES, helices, sheets and SITE records; a headerless molecule adds nothing.
-- Attaching: set, get and clear on `OEMol`, a multi-conformer molecule, an `OEDesignUnit` and an `OEInteractionHint`; `.oeb` and `.oedu` file round trips keep the set exactly (the `.oedu` test is written first and proves the storage choice before other work depends on it); `mirror_to_atoms`.
-- Resolution: every target form, names that do not match, strict mode, design-unit components, conformer indices, hint matching against perceived hints on 6LU7.
+- Header annotations: 6LU7 (the DBREF to P0DTD1 3264-3569 and the covalent LINK from Cys145 SG to the inhibitor's PJE C20); committed mmCIF and PDB fixtures with missing residues, an engineered mutation (SEQADV) and an expression tag; a fusion entry with DBREFs to two accessions (such as 2RH1, beta-2 adrenergic receptor with T4 lysozyme); connections, MODRES, helices, sheets and SITE records; a headerless molecule adds nothing.
+- Attaching: set, get and clear on `OEMol`, a multi-conformer molecule and an `OEDesignUnit`; `.oeb` and `.oedu` file round trips keep the set exactly; `mirror_to_atoms`.
+- Resolution: every target form, names that do not match, strict mode, design-unit components (including the same chain id in two components), conformer indices in and out of range, and `annotations_for_hint` and `find_hint` against hints perceived on 6LU7.
 - JSON: lossless round trip with default options; each `JsonWriteOptions` filter and format; omitted molecules and blobs; each reader error names its path.
 - Python: native values, `properties` and `tags` views, typed results, `find`, ownership (an annotation or `Resolution` outlives its set and molecule), mypy over the package.
 
 Part 2:
 
 - Parser: committed entries (a small protein, an enzyme with active sites and disulfides, one with isoforms and an alternative-sequence feature); malformed inputs.
-- Annotator: 6LU7 against P0DTD1 (construct inside the polyprotein, the catalytic Cys145 with an inferred SG, the covalent N3 ligand); an isoform selected, with partial and unmapped features; a structure with an engineered mutation whose origin comes from the header; a species difference against an ortholog's entry; skipped chains; the report.
+- Annotator: 6LU7 against P0DTD1 (construct inside the polyprotein, the catalytic Cys145 with an inferred SG); an isoform selected, with partial and unmapped features; a structure with an engineered mutation whose origin comes from the header; a species difference against an ortholog's entry; skipped chains; the report.
 - Fetch helper: `urlopen` monkeypatched for success, HTTP error, timeout and cache use; no test opens a connection.
 
 Fixtures are chosen in the plan; each states which requirement it tests. UniProtKB fixtures are trimmed to the fields the parser reads only if the trimmed file stays valid REST JSON.
@@ -364,7 +386,7 @@ Fixtures are chosen in the plan; each states which requirement it tests. UniProt
 - **Typed annotation classes over one common record.** Every annotation is one `Annotation` record (id, kind, type, label, tags, provenance, properties, targets); `<Kind>Annotation` subclasses add typed accessors, named constructors and validation but no data, so one JSON serializer and one set of indexes serve every kind, and an unregistered kind round-trips as a plain `Annotation`. Rejected: normalized tables with typed handles into the set (compact, but a handle dangles once Python collects its set, the failure the by-value rule prevents, and editing is awkward); a property graph of annotations and structure nodes (the most to build and validate, and every requirement fits role-tagged targets). Recorded in `decisions/2026-12-17-typed-annotation-classes-over-one-common-record.md`.
 - **Seven general classes, with meaning in an open type string.** A class is added only when the target shape or required fields differ; a new meaning on an existing shape is a new `type` value, and kind and type are indexed together. Substitutions, insertions, deletions and delins share one edit model (a reference range replaced by observed residues). Rejected: about seventeen classes, one per meaning (catalytic site, covalent site, mutation, insertion, deletion, ...), which adds SWIG wrappers, documentation and tests per class and makes every new meaning a code change. Recorded in `decisions/2026-12-17-seven-general-annotation-classes-with-open-types.md`.
 - **Sequence positions are named in reference sequences, through two-layer maps.** Sets hold reference sequences and per-chain maps that separate the construct (the entity's full sequence when the header has it) from the observed residues, so missing loops, deletions and insertions are distinguished and features keep their extent outside the model. Rejected: structure numbering only (features mostly outside the model lose their extent, and UniProtKB numbering is lost). Recorded in `decisions/2026-12-17-sequence-positions-use-reference-sequences-and-two-layer-maps.md`.
-- **A set attaches to an OpenEye object as one JSON string under `vallis.annotations`.** OEB and `.oedu` files keep string generic data with no custom handler; the set's own JSON is lossless. Per-atom tags are only an optional one-way mirror, since finding annotations through them would scan every atom. Rejected: per-atom or per-residue tags as the store (requirement 11); a custom `OEBase` subclass (needs an OpenEye data type handler to survive files); a standalone set only (annotations and structure would separate). Recorded in `decisions/2026-12-17-annotation-sets-attach-as-one-json-string.md`.
+- **A set attaches to an OpenEye object as one JSON string under `vallis.annotations`.** OEB and `.oedu` files keep string generic data with no custom handler (probed on OpenEye Toolkits 2026.1.0); the set's own JSON is lossless. Molecules and design units get attachment overloads; interaction hints do not, because a container gives out its hints as `const`, so interaction context is an `InteractionAnnotation` found through the interaction key. Per-atom tags are only an optional one-way mirror, since finding annotations through them would scan every atom. Rejected: per-atom or per-residue tags as the store (requirement 11); a custom `OEBase` subclass (needs an OpenEye data type handler to survive files); a standalone set only (annotations and structure would separate). Recorded in `decisions/2026-12-17-annotation-sets-attach-as-one-json-string.md`.
 - **Resolution reports unresolved targets by default.** `resolve` returns a `Resolution` of plain integers and lists targets it cannot place; `strict` throws. This departs from MolHealth's record "Annotation refuses a molecule that does not match the result" because annotations are often carried to related structures (another construct, a prepared design unit), where a partial match is expected; writing MolHealth findings stays strict. Rejected: always throwing (one missing residue would make a whole UniProtKB set unusable on a construct). Recorded in `decisions/2026-12-17-annotation-resolution-reports-unresolved-targets.md`.
 - **JSON schema version 1 with `$type` objects and MIME types.** Plain JSON for unambiguous values, `$type` objects for points, non-finite reals, molecules and blobs, and a MIME type on every embedded object; `chemical/x-openeye-oeb` is a vendor-style type because OEB has no registered one. Writer options filter and choose formats; attaching always writes the full form. Rejected: a MolHealth-style schema without typed values (reals and integers, and molecules in different formats, would be indistinguishable on reading). Recorded in `decisions/2026-12-17-annotation-json-uses-type-objects-and-mime-types.md`.
 - **A built-in semi-global aligner.** Gotoh affine-gap Needleman-Wunsch with BLOSUM62 and free reference end gaps, with deterministic ties. Rejected: OEBio's `OEGetAlignment` (it aligns two molecules, so a UniProtKB sequence would first become a molecule, and it gives no control over end gaps). Easy to replace later; no record.
@@ -374,6 +396,4 @@ Fixtures are chosen in the plan; each states which requirement it tests. UniProt
 
 ## Assumptions
 
-- Assumption: `.oedu` files written by OpenEye Toolkits 2026.1 keep string generic data set on an `OEDesignUnit`; validate via the first Part 1 attach test, written before the rest of attaching.
-- Assumption: `https://rest.uniprot.org/uniprotkb/<accession>-<n>.json` returns an isoform's own entry and sequence; validate via one manual request during Part 2.
 - Assumption: MolIO's `from_oemol` recovers the header data listed above from molecules read by OEChem's mmCIF and PDB readers (both carry the PDB data pairs and the MMCIF block); validate via the header-annotation tests on the committed fixtures before writing the conversion.
