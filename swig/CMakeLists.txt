@@ -7,8 +7,15 @@ set(SWIG_USE_SWIG_DEPENDENCIES TRUE)
 # Every extension, libvallis_chem and _build_info.py land in this one
 # directory: openeye_add_swig_module copies its first LINK_LIBS target beside
 # the extension, so separate directories would leave several copies of the
-# library, and with them several MolIO format registries.
-set(VALLIS_CHEM_PYTHON_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/python/vallis/chem")
+# library, and with them several MolIO format registries. A wheel build
+# (SKBUILD) copies them into the build tree instead, so it leaves the
+# checkout's editable debug copies alone; the wheel installs from the build
+# targets anyway.
+if(SKBUILD)
+    set(VALLIS_CHEM_PYTHON_OUTPUT_DIR "${CMAKE_BINARY_DIR}/python/vallis/chem")
+else()
+    set(VALLIS_CHEM_PYTHON_OUTPUT_DIR "${CMAKE_SOURCE_DIR}/python/vallis/chem")
+endif()
 
 # Each openeye_add_swig_module call rewrites the shared _build_info.py, so all
 # calls pass the same list (oeio's and oehealth's merged) and the file does

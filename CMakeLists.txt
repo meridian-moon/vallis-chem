@@ -279,10 +279,19 @@ endif()
 # three are staged inside the Python package, where the vallis.chem path
 # helpers find them in an editable checkout and in a wheel alike. A C++-only
 # build has no package to stage into, hence no SDK.
+#
+# An editable build stages into the checkout's python/vallis/chem/_sdk. A
+# wheel build (SKBUILD) stages into the build tree and installs that as
+# vallis/chem/_sdk, so files left in the checkout's _sdk cannot reach the
+# wheel.
 if(VALLIS_CHEM_BUILD_PYTHON)
     include(CMakePackageConfigHelpers)
 
-    set(VALLIS_CHEM_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/python/vallis/chem/_sdk")
+    if(SKBUILD)
+        set(VALLIS_CHEM_SDK_DIR "${CMAKE_CURRENT_BINARY_DIR}/sdk-stage")
+    else()
+        set(VALLIS_CHEM_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/python/vallis/chem/_sdk")
+    endif()
     set(_VALLIS_CHEM_SDK_CONFIG_DIR "${CMAKE_CURRENT_BINARY_DIR}/sdk")
 
     set(VALLIS_CHEM_SDK_LIBRARY_NAME
@@ -314,7 +323,17 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # keeps its timestamp until its source changes and vallis-bio rebuilds
     # only when vallis-chem's headers or interfaces do. The prune step drops
     # staged headers deleted from include/.
+    #
+    # scikit-build-core reuses build/{wheel_tag} between local wheel builds,
+    # so a wheel build clears its staging directory first; nothing consumes
+    # those timestamps, and a file dropped from the SDK must not linger.
+    set(_VALLIS_CHEM_SDK_CLEAN_COMMAND)
+    if(SKBUILD)
+        set(_VALLIS_CHEM_SDK_CLEAN_COMMAND
+            COMMAND ${CMAKE_COMMAND} -E rm -rf "${VALLIS_CHEM_SDK_DIR}")
+    endif()
     add_custom_target(vallis_chem_sdk ALL
+        ${_VALLIS_CHEM_SDK_CLEAN_COMMAND}
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
             "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/include"
@@ -369,9 +388,11 @@ install(EXPORT vallis_chem-targets
 
 # Wheel contents. The "python" component is all scikit-build-core installs
 # (pyproject sets install.components), so the C++ development rules above stay
-# out of the wheel. Targets come from install(TARGETS), never from the
-# editable copies in python/vallis/chem, so stale editable artifacts cannot
-# reach the wheel.
+# out of the wheel. Targets come from install(TARGETS) and the SDK from the
+# build tree's staging directory. A wheel build writes nothing into the
+# checkout's python/vallis/chem (see swig/CMakeLists.txt and "Build SDK"),
+# so stale editable artifacts there can neither reach the wheel nor be
+# replaced by release copies.
 if(VALLIS_CHEM_BUILD_PYTHON)
     install(TARGETS vallis_chem
         LIBRARY DESTINATION vallis/chem COMPONENT python
