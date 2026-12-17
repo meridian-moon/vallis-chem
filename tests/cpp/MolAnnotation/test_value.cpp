@@ -64,6 +64,12 @@ TEST(Value, MoleculeIsACopyIndependentOfTheCaller) {
     EXPECT_EQ(out.NumAtoms(), 3u);
 }
 
+TEST(Value, QueryMoleculeIsRejected) {
+    OEChem::OEQMol qmol;
+    ASSERT_TRUE(OEChem::OEParseSmarts(qmol, "[#6]~[#8]"));
+    EXPECT_THROW(Value::FromMolecule(qmol), std::invalid_argument);
+}
+
 TEST(Value, CopyingAValueSharesTheMolecule) {
     OEChem::OEGraphMol mol;
     OEChem::OESmilesToMol(mol, "CCO");

@@ -3,6 +3,7 @@
 #include <oechem.h>
 
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
 
@@ -92,12 +93,19 @@ Value Value::FromPoint(Point3 point) {
 }
 
 Value Value::FromMolecule(const OEChem::OEMolBase& mol) {
+    // A value is a plain molecule copy; a query molecule would silently lose
+    // its query semantics, so it is refused.
+    if (dynamic_cast<const OEChem::OEQMolBase*>(&mol) != nullptr) {
+        throw std::invalid_argument("query molecules are not supported as values");
+    }
     Value v;
     // CreateCopy keeps the dynamic type, so a multi-conformer molecule keeps
-    // its conformers.
-    auto* copy = dynamic_cast<OEChem::OEMolBase*>(mol.CreateCopy());
-    if (copy == nullptr) throw std::runtime_error("could not copy the molecule");
-    v.data_ = Molecule(copy);
+    // its conformers. The unique_ptr frees the copy if the cast fails.
+    std::unique_ptr<OESystem::OEBase> base(mol.CreateCopy());
+    if (dynamic_cast<OEChem::OEMolBase*>(base.get()) == nullptr) {
+        throw std::runtime_error("could not copy the molecule");
+    }
+    v.data_ = Molecule(static_cast<OEChem::OEMolBase*>(base.release()));
     return v;
 }
 
