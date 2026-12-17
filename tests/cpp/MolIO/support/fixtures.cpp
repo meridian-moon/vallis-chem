@@ -9,6 +9,7 @@
 #include <oesystem.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <map>
@@ -18,8 +19,7 @@
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
-namespace Vallis::MolIO {
-namespace test {
+namespace Vallis::MolIO::test {
 
 namespace {
 
@@ -241,9 +241,10 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
         };
         cmp("element", a->GetAtomicNum(), b->GetAtomicNum());
         cmp("name", std::string(a->GetName()), std::string(b->GetName()));
-        double xa[3], xb[3];
-        our_mol.GetCoords(a, xa);
-        their_mol.GetCoords(b, xb);
+        std::array<double, 3> xa;
+        std::array<double, 3> xb;
+        our_mol.GetCoords(a, xa.data());
+        their_mol.GetCoords(b, xb.data());
         near("x", xa[0], xb[0], COORD_TOL);
         near("y", xa[1], xb[1], COORD_TOL);
         near("z", xa[2], xb[2], COORD_TOL);
@@ -300,5 +301,4 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
     return d.result();
 }
 
-} // namespace test
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::test

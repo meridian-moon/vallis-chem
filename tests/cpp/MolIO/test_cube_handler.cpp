@@ -12,6 +12,7 @@
 #include <oegrid.h>
 
 #include <unistd.h>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -213,16 +214,17 @@ TEST(CubeGrid, ReflectedRejected) {
 }
 
 TEST(CubeGrid, OriginMidpointRoundTrip) {
-    double origin[3] = {1.0, 2.0, 3.0};
-    int nvox[3] = {3, 5, 7};
+    const std::array<double, 3> origin = {1.0, 2.0, 3.0};
+    const std::array<int, 3> nvox = {3, 5, 7};
     double spacing = 0.5;
-    double mid[3], origin_back[3];
-    Vallis::MolIO::cube::origin_to_mid(origin, nvox, spacing, mid);
+    std::array<double, 3> mid;
+    std::array<double, 3> origin_back;
+    Vallis::MolIO::cube::origin_to_mid(origin.data(), nvox.data(), spacing, mid.data());
     // mid = origin + s*((n-1)/2)
     EXPECT_DOUBLE_EQ(mid[0], 1.0 + 0.5 * 1.0); // (3-1)/2 = 1
     EXPECT_DOUBLE_EQ(mid[1], 2.0 + 0.5 * 2.0); // (5-1)/2 = 2
     EXPECT_DOUBLE_EQ(mid[2], 3.0 + 0.5 * 3.0); // (7-1)/2 = 3
-    Vallis::MolIO::cube::mid_to_origin(mid, nvox, spacing, origin_back);
+    Vallis::MolIO::cube::mid_to_origin(mid.data(), nvox.data(), spacing, origin_back.data());
     EXPECT_DOUBLE_EQ(origin_back[0], origin[0]);
     EXPECT_DOUBLE_EQ(origin_back[1], origin[1]);
     EXPECT_DOUBLE_EQ(origin_back[2], origin[2]);
@@ -392,10 +394,10 @@ TEST(CubeReader, AngstromUnitsNoBohrConversion) {
     ASSERT_EQ(grids.size(), 1u);
     EXPECT_NEAR(grids[0].GetSpacing(), 0.5f, 1e-5); // NOT scaled by Bohr factor
     // Atom at (1,0,0) Angstrom stays at x=1.0 (no Bohr->A scaling).
-    float xyz[3];
+    std::array<float, 3> xyz;
     OESystem::OEIter<const OEChem::OEAtomBase> ai = mol.GetAtoms();
     ASSERT_TRUE(bool(ai));
-    mol.GetCoords(&*ai, xyz);
+    mol.GetCoords(&*ai, xyz.data());
     EXPECT_NEAR(xyz[0], 1.0f, 1e-4);
 }
 
@@ -559,8 +561,8 @@ TEST(CubeWriter, RoundTripSingleGridPreservesOriginAndValues) {
     // non-zero origin so the origin<->midpoint mapping is exercised.
     OEChem::OEMol mol;
     OEChem::OEAtomBase* a = mol.NewAtom(6);
-    float coords[3] = {1.0f, 2.0f, 3.0f};
-    mol.SetCoords(a, coords);
+    const std::array<float, 3> coords = {1.0f, 2.0f, 3.0f};
+    mol.SetCoords(a, coords.data());
 
     // midpoint chosen so derived origin is (0.5,0.5,0.5) A with spacing 0.5, n=2:
     // mid = origin + s*((2-1)/2) = 0.5 + 0.25 = 0.75
@@ -943,8 +945,8 @@ TEST(CubeWriter, RoundTripPreservesNonRoundValues) {
 
     OEChem::OEMol mol;
     OEChem::OEAtomBase* a = mol.NewAtom(6);
-    const float coords[3] = {1.23456789f, -9.87654321f, 3.14159274f};
-    mol.SetCoords(a, coords);
+    const std::array<float, 3> coords = {1.23456789f, -9.87654321f, 3.14159274f};
+    mol.SetCoords(a, coords.data());
 
     OESystem::OEScalarGrid g(2, 2, 2, 0.75f, 0.75f, 0.75f, 0.5f);
     const std::vector<float> vals = {0.123456791f, 1.98765433f, 2.71828175f, 3.14159274f,
@@ -965,10 +967,10 @@ TEST(CubeWriter, RoundTripPreservesNonRoundValues) {
     ASSERT_EQ(back.NumAtoms(), 1u);
     ASSERT_EQ(back_grids.size(), 1u);
 
-    float back_xyz[3];
+    std::array<float, 3> back_xyz;
     OESystem::OEIter<const OEChem::OEAtomBase> bi = back.GetAtoms();
     ASSERT_TRUE(bool(bi));
-    back.GetCoords(&*bi, back_xyz);
+    back.GetCoords(&*bi, back_xyz.data());
     EXPECT_NEAR(back_xyz[0], coords[0], 1e-5);
     EXPECT_NEAR(back_xyz[1], coords[1], 1e-5);
     EXPECT_NEAR(back_xyz[2], coords[2], 1e-5);

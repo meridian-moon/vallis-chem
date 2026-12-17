@@ -5,8 +5,7 @@
 #include <filesystem>
 #include <string>
 
-namespace Vallis::MolIO {
-namespace test {
+namespace Vallis::MolIO::test {
 
 class ExceptionsTest : public ::testing::Test {
 protected:
@@ -56,5 +55,4 @@ TEST_F(ExceptionsTest, ErrorIsAStdException) {
     }
 }
 
-} // namespace test
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::test

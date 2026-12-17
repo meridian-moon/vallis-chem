@@ -12,6 +12,7 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+#include <array>
 #include <cerrno>
 #include <csignal>
 #include <cstdint>
@@ -320,14 +321,16 @@ namespace {
 
 std::string read_bytes(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
-    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 /// ISIZE of the last gzip member: the uncompressed length mod 2^32,
 /// little-endian in the final four bytes (RFC 1952).
 std::uint32_t gzip_isize(const std::string& bytes) {
     std::uint32_t v = 0;
-    for (int i = 1; i <= 4; ++i) v = (v << 8) | static_cast<unsigned char>(bytes[bytes.size() - i]);
+    for (std::size_t i = 1; i <= 4; ++i)
+        v = (v << 8U) |
+            static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[bytes.size() - i]));
     return v;
 }
 
@@ -349,7 +352,8 @@ TEST_F(MmcifHandlerTest, IntactGzipFixturesReadInFull) {
 TEST_F(MmcifHandlerTest, TruncatedOrCorruptGzipIsFormatErrorAtOpen) {
     const std::string whole = read_bytes(Vallis::MolIO::test::fixture_path("1crn.cif.gz"));
     std::string bad_crc = whole;
-    bad_crc[bad_crc.size() - 6] = static_cast<char>(bad_crc[bad_crc.size() - 6] ^ 0xff);
+    bad_crc[bad_crc.size() - 6] =
+        static_cast<char>(static_cast<unsigned char>(bad_crc[bad_crc.size() - 6]) ^ 0xffU);
     const std::vector<std::pair<std::string, std::string>> cases = {
         {"half", whole.substr(0, whole.size() / 2)},
         {"last_block", whole.substr(0, whole.size() - 100)},
@@ -437,7 +441,7 @@ TEST_F(MmcifHandlerTest, GzSuffixWithoutGzipMagicIsFormatErrorAtOpen) {
     // A damaged magic number must not let a .gz file bypass the gzip checks,
     // on either the native or the explicit-format (OEChem) path.
     std::string bad_magic = read_bytes(Vallis::MolIO::test::fixture_path("1crn.cif.gz"));
-    bad_magic[0] = static_cast<char>(bad_magic[0] ^ 0xff);
+    bad_magic[0] = static_cast<char>(static_cast<unsigned char>(bad_magic[0]) ^ 0xffU);
     const std::vector<std::pair<std::string, std::string>> cases = {
         {"bad_magic", bad_magic},
         {"plain_text", good_block_text()},
@@ -521,8 +525,8 @@ TEST_F(MmcifHandlerTest, WritesMmcifThatOEChemReads) {
         if (std::string(name).size() > 3 &&
             std::string(name).substr(std::string(name).size() - 3) == ".gz") {
             std::ifstream raw(path, std::ios::binary);
-            unsigned char magic[2] = {0, 0};
-            raw.read(reinterpret_cast<char*>(magic), 2);
+            std::array<unsigned char, 2> magic = {0, 0};
+            raw.read(reinterpret_cast<char*>(magic.data()), 2);
             EXPECT_TRUE(magic[0] == 0x1f && magic[1] == 0x8b) << name;
         }
     }
@@ -554,11 +558,11 @@ TEST_F(MmcifHandlerTest, MultiConformerMoleculeWritesOneModelPerConformer) {
     OEChem::OESmilesToMol(mol, "CCO");
     mol.SetTitle("ethanol");
     {
-        float xyz[9] = {0, 0, 0, 1.5f, 0, 0, 2.0f, 1.4f, 0};
-        mol.GetActive()->SetCoords(xyz);
+        std::array<float, 9> xyz = {0, 0, 0, 1.5f, 0, 0, 2.0f, 1.4f, 0};
+        mol.GetActive()->SetCoords(xyz.data());
         OEChem::OEConfBase* second = mol.NewConf(mol.GetActive());
-        float moved[9] = {0, 0, 1, 1.5f, 0, 1, 2.0f, 1.4f, 1};
-        second->SetCoords(moved);
+        std::array<float, 9> moved = {0, 0, 1, 1.5f, 0, 1, 2.0f, 1.4f, 1};
+        second->SetCoords(moved.data());
     }
     ASSERT_EQ(mol.NumConfs(), 2u);
     {
@@ -570,9 +574,9 @@ TEST_F(MmcifHandlerTest, MultiConformerMoleculeWritesOneModelPerConformer) {
     std::vector<double> z;
     for (auto& back : Vallis::MolIO::read(path)) {
         ASSERT_EQ(back.NumAtoms(), 3u);
-        float c[3];
+        std::array<float, 3> c;
         OESystem::OEIter<OEChem::OEAtomBase> first = back.GetAtoms();
-        back.GetCoords(static_cast<const OEChem::OEAtomBase*>(first), c);
+        back.GetCoords(static_cast<const OEChem::OEAtomBase*>(first), c.data());
         z.push_back(c[2]);
     }
     ASSERT_EQ(z.size(), 2u);

@@ -8,8 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace test {
+namespace Vallis::MolIO::test {
 
 namespace {
 std::vector<std::string> split_extensions(const char* list) {
@@ -30,7 +29,7 @@ TEST(ExtensionMatchingTest, EveryOEChemExtensionResolvesToOEChem) {
             // ".cif" (OEChem's CIF and MMCIF) belongs to MolIO's mmCIF
             // handler, which hands small-molecule CIF back to OEChem.
             const std::string expected = ext == "cif" ? "mmCIF" : "OEChem";
-            for (const std::string path : {"x." + ext, "x." + ext + ".gz"}) {
+            for (const std::string& path : {"x." + ext, "x." + ext + ".gz"}) {
                 const auto* handler = registry.lookup(path);
                 ASSERT_NE(handler, nullptr) << path;
                 EXPECT_EQ(handler->info().name, expected) << path;
@@ -98,5 +97,4 @@ TEST(ExtensionMatchingTest, OebGzExtension) {
     EXPECT_EQ(handler->info().name, "OEChem");
 }
 
-} // namespace test
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::test

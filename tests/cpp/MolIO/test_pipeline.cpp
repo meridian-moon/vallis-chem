@@ -129,7 +129,7 @@ TEST_F(PipelineTest, TransformModifiesMolecules) {
     auto range = Vallis::MolIO::read(out_path);
     std::vector<std::string> titles;
     for (auto& mol : range) {
-        titles.push_back(mol.GetTitle());
+        titles.emplace_back(mol.GetTitle());
     }
 
     ASSERT_EQ(titles.size(), 4);
@@ -159,7 +159,7 @@ TEST_F(PipelineTest, ChainedFilterTransformWrite) {
 
     for (auto& mol : range) {
         count++;
-        titles.push_back(mol.GetTitle());
+        titles.emplace_back(mol.GetTitle());
     }
 
     EXPECT_EQ(count, 3);
@@ -212,7 +212,7 @@ TEST_F(PipelineTest, TransformAcceptsOEMolBaseCallback) {
 
     auto range = Vallis::MolIO::read(out_path);
     std::vector<std::string> titles;
-    for (auto& mol : range) titles.push_back(mol.GetTitle());
+    for (auto& mol : range) titles.emplace_back(mol.GetTitle());
     ASSERT_EQ(titles.size(), 4u);
     EXPECT_EQ(titles[0].rfind("x_", 0), 0u); // starts with "x_"
 }
@@ -223,7 +223,7 @@ TEST_F(PipelineTest, TransformPreservesConformers) {
         OEChem::OEMol mc;
         OEChem::OESmilesToMol(mc, "CCO");
         OEChem::OEAddExplicitHydrogens(mc);
-        std::vector<float> c(mc.NumAtoms() * 3);
+        std::vector<float> c(3UL * mc.NumAtoms());
         mc.GetCoords(c.data());
         mc.NewConf(c.data()); // 2 confs
         OEChem::oemolostream ofs;
@@ -244,7 +244,7 @@ TEST_F(PipelineTest, PipeMultiConformerPreservesConformersOnDisk) {
         OEChem::OEMol mc;
         OEChem::OESmilesToMol(mc, "CCO");
         OEChem::OEAddExplicitHydrogens(mc);
-        std::vector<float> c(mc.NumAtoms() * 3);
+        std::vector<float> c(3UL * mc.NumAtoms());
         mc.GetCoords(c.data());
         mc.NewConf(c.data()); // 3 confs total
         mc.NewConf(c.data());

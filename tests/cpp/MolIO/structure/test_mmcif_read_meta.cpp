@@ -7,6 +7,7 @@
 #include <oesystem.h>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <set>
 #include <sstream>
@@ -1452,7 +1453,7 @@ std::vector<PdbRecord> oechem_pairs(const std::string& path) {
     EXPECT_TRUE(OEChem::OEReadMolecule(ifs, mol));
     std::vector<PdbRecord> out;
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p)
-        out.push_back({p->GetTag(), p->GetValue()});
+        out.emplace_back(p->GetTag(), p->GetValue());
     return out;
 }
 
@@ -1638,8 +1639,8 @@ TEST(MmcifMeta, SeqresNamesByLabelId) {
 }
 
 TEST(MmcifMeta, ConnIdsMatchConnIdForInterleavedTypes) {
-    const char* const types[] = {"covale", "disulf", "covale", "metalc",
-                                 "disulf", "covale", "hydrog"};
+    const std::array<const char*, 7> types = {"covale", "disulf", "covale", "metalc",
+                                              "disulf", "covale", "hydrog"};
     std::vector<Connection> connections(7);
     for (std::size_t i = 0; i < connections.size(); ++i) connections[i].type = types[i];
     const std::vector<std::string> ids = conn_ids(connections);

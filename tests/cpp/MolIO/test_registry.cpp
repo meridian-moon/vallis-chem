@@ -10,11 +10,14 @@ extern void oeio_force_link_oechem_handler();
 namespace {
 struct ForceLink {
     ForceLink() { Vallis::MolIO::oeio_force_link_oechem_handler(); }
-} force_link_instance;
+};
+// Static initialization is the design: the object exists only to reference the
+// handler's translation unit so a static library keeps its registration.
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
+const ForceLink force_link_instance;
 } // namespace
 
-namespace Vallis::MolIO {
-namespace test {
+namespace Vallis::MolIO::test {
 
 TEST(FormatRegistryTest, SingletonReturnsConsistentInstance) {
     const auto& instance1 = FormatRegistry::instance();
@@ -53,5 +56,4 @@ TEST(FormatRegistryTest, FormatsContainsOEChem) {
     EXPECT_TRUE(found_oechem);
 }
 
-} // namespace test
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::test

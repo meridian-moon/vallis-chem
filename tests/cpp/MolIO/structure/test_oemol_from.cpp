@@ -6,6 +6,7 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
@@ -39,8 +40,8 @@ void read_pdb(const std::string& id, OEChem::OEMolBase& mol) {
 OEChem::OEAtomBase* add_atom(OEChem::OEMolBase& mol, const char* name, unsigned int elem,
                              const char* res_name, int res_num, double x) {
     OEChem::OEAtomBase* a = mol.NewAtom(elem);
-    const double xyz[3] = {x, 0.0, 0.0};
-    mol.SetCoords(a, xyz);
+    const std::array<double, 3> xyz = {x, 0.0, 0.0};
+    mol.SetCoords(a, xyz.data());
     a->SetName(name);
     OEChem::OEResidue r;
     r.SetName(res_name);
@@ -150,8 +151,8 @@ void crambin_with_free_glu(OEChem::OEGraphMol& mol) {
     ASSERT_EQ(std::string(OEChem::OEAtomGetResidue(from[0]).GetName()), "GLU");
     std::map<const OEChem::OEAtomBase*, OEChem::OEAtomBase*> copy;
     for (OEChem::OEAtomBase* a : from) {
-        double xyz[3];
-        mol.GetCoords(a, xyz);
+        std::array<double, 3> xyz;
+        mol.GetCoords(a, xyz.data());
         OEChem::OEAtomBase* b =
             add_atom(mol, a->GetName(), a->GetAtomicNum(), "GLU", 101, xyz[0] + 30.0);
         b->SetFormalCharge(a->GetFormalCharge());
@@ -177,7 +178,7 @@ void build_two_conformer_mol(OEChem::OEMol& mc) {
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, first));
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, second));
     mc = OEChem::OEMol(first);
-    std::vector<double> coords(3 * second.GetMaxAtomIdx());
+    std::vector<double> coords(3UL * second.GetMaxAtomIdx());
     second.GetCoords(coords.data());
     mc.NewConf(coords.data());
 }
@@ -457,6 +458,7 @@ TEST(FromOEMol, SerialsGivenAndMissingStayDistinct) {
     // for atom 1 must not repeat it.
     OEChem::OEGraphMol mol;
     std::vector<OEChem::OEAtomBase*> atoms;
+    atoms.reserve(3);
     for (int i = 0; i < 3; ++i)
         atoms.push_back(add_atom(mol, " C  ", OEChem::OEElemNo::C, "LIG", 1 + i, 1.4 * i));
     OEChem::OEResidue r = OEChem::OEAtomGetResidue(atoms[1]);
@@ -496,7 +498,7 @@ TEST(FromOEMol, InterleavedAtomsGroupByResidue) {
     mol.NewBond(c1, n2, 1);
     mol.NewBond(n2, ca2, 1);
     mol.NewBond(ca2, c2, 1);
-    std::vector<double> coords(3 * mol.GetMaxAtomIdx());
+    std::vector<double> coords(3UL * mol.GetMaxAtomIdx());
     mol.GetCoords(coords.data());
     for (std::size_t i = 1; i < coords.size(); i += 3) coords[i] += 10.0;
     mol.NewConf(coords.data());
@@ -508,6 +510,7 @@ TEST(FromOEMol, InterleavedAtomsGroupByResidue) {
     ASSERT_EQ(chain.residues.size(), 2u);
     const auto names = [](const Residue& r) {
         std::vector<std::string> out;
+        out.reserve(r.atoms.size());
         for (const Atom& a : r.atoms) out.push_back(a.name);
         return out;
     };
@@ -528,8 +531,8 @@ TEST(FromOEMol, InterleavedAtomsGroupByResidue) {
         const Model& m = s.models[static_cast<std::size_t>(conf_index)];
         for (const Residue& r : m.chains[0].residues) {
             for (const Atom& a : r.atoms) {
-                double xyz[3];
-                conf->GetCoords(by_key.at({r.seq_num, a.name}), xyz);
+                std::array<double, 3> xyz;
+                conf->GetCoords(by_key.at({r.seq_num, a.name}), xyz.data());
                 EXPECT_DOUBLE_EQ(a.xyz.x, xyz[0]) << r.seq_num << a.name;
                 EXPECT_DOUBLE_EQ(a.xyz.y, xyz[1]) << r.seq_num << a.name;
             }
@@ -814,6 +817,7 @@ TEST(FromOEMol, ConformerBondsSurviveMmcifPerModel) {
         std::vector<std::tuple<std::size_t, std::size_t, std::size_t, std::size_t, std::size_t,
                                std::size_t, int, bool>>
             out;
+        out.reserve(bonds.size());
         for (const Bond& b : bonds)
             out.emplace_back(b.a.chain, b.a.residue, b.a.atom, b.b.chain, b.b.residue, b.b.atom,
                              b.order, b.aromatic);

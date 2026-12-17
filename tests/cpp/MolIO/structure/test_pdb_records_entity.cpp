@@ -7,11 +7,14 @@ namespace {
 using namespace Vallis::MolIO::structure;
 using Vallis::MolIO::test::pdb_logically_equal;
 
-const std::vector<PdbRecord> COMPND_3HTB = {
-    {"COMPND", "    MOL_ID: 1;"},        {"COMPND", "   2 MOLECULE: LYSOZYME;"},
-    {"COMPND", "   3 CHAIN: A;"},        {"COMPND", "   4 EC: 3.2.1.17;"},
-    {"COMPND", "   5 ENGINEERED: YES;"}, {"COMPND", "   6 MUTATION: YES"},
-};
+const std::vector<PdbRecord>& compnd_3htb() {
+    static const std::vector<PdbRecord> value = {
+        {"COMPND", "    MOL_ID: 1;"},        {"COMPND", "   2 MOLECULE: LYSOZYME;"},
+        {"COMPND", "   3 CHAIN: A;"},        {"COMPND", "   4 EC: 3.2.1.17;"},
+        {"COMPND", "   5 ENGINEERED: YES;"}, {"COMPND", "   6 MUTATION: YES"},
+    };
+    return value;
+}
 
 std::string as_text(const std::vector<PdbRecord>& records) {
     std::string text;
@@ -27,7 +30,7 @@ std::vector<PdbRecord> roundtrip(const std::vector<PdbRecord>& in) {
 
 TEST(PdbEntity, CompndParsesTokens) {
     Structure s;
-    from_pdb_records(COMPND_3HTB, s);
+    from_pdb_records(compnd_3htb(), s);
     ASSERT_EQ(s.entities.size(), 1u);
     EXPECT_EQ(s.entities[0].id, "1");
     EXPECT_EQ(s.entities[0].compnd.front(), (SpecToken{"MOLECULE", "LYSOZYME"}));
@@ -35,13 +38,13 @@ TEST(PdbEntity, CompndParsesTokens) {
 }
 
 TEST(PdbEntity, CompndAndSourceRoundTripLogically) {
-    std::vector<PdbRecord> in = COMPND_3HTB;
-    in.push_back({"SOURCE", "    MOL_ID: 1;"});
-    in.push_back({"SOURCE", "   2 ORGANISM_SCIENTIFIC: ENTEROBACTERIA PHAGE T4;"});
-    in.push_back({"SOURCE", "   3 ORGANISM_TAXID: 10665;"});
-    in.push_back({"SOURCE", "   4 GENE: E;"});
-    in.push_back({"SOURCE", "   5 EXPRESSION_SYSTEM: ESCHERICHIA COLI;"});
-    in.push_back({"SOURCE", "   6 EXPRESSION_SYSTEM_TAXID: 562"});
+    std::vector<PdbRecord> in = compnd_3htb();
+    in.emplace_back("SOURCE", "    MOL_ID: 1;");
+    in.emplace_back("SOURCE", "   2 ORGANISM_SCIENTIFIC: ENTEROBACTERIA PHAGE T4;");
+    in.emplace_back("SOURCE", "   3 ORGANISM_TAXID: 10665;");
+    in.emplace_back("SOURCE", "   4 GENE: E;");
+    in.emplace_back("SOURCE", "   5 EXPRESSION_SYSTEM: ESCHERICHIA COLI;");
+    in.emplace_back("SOURCE", "   6 EXPRESSION_SYSTEM_TAXID: 562");
     Structure s;
     from_pdb_records(in, s);
     EXPECT_TRUE(s.extra_pdb_records.empty());
@@ -70,8 +73,8 @@ TEST(PdbEntity, TwoMoleculesAndWrappedValue) {
 
 TEST(PdbEntity, WrittenLinesAreContinuedAndWithinColumns) {
     Structure s;
-    from_pdb_records(COMPND_3HTB, s);
-    EXPECT_EQ(to_pdb_records(s), COMPND_3HTB);
+    from_pdb_records(compnd_3htb(), s);
+    EXPECT_EQ(to_pdb_records(s), compnd_3htb());
 }
 
 TEST(PdbEntity, UnstructuredCompndPassesThroughUnchanged) {
@@ -119,8 +122,8 @@ TEST(PdbEntity, DuplicateMolIdPassesThrough) {
 TEST(PdbEntity, UnstructuredCompndStillMapsSource) {
     const std::vector<PdbRecord> compnd = {{"COMPND", "    LYSOZYME"}};
     std::vector<PdbRecord> in = compnd;
-    in.push_back({"SOURCE", "    MOL_ID: 1;"});
-    in.push_back({"SOURCE", "   2 ORGANISM_TAXID: 10665"});
+    in.emplace_back("SOURCE", "    MOL_ID: 1;");
+    in.emplace_back("SOURCE", "   2 ORGANISM_TAXID: 10665");
     Structure s;
     from_pdb_records(in, s);
     ASSERT_EQ(s.entities.size(), 1u);
@@ -617,7 +620,7 @@ TEST(PdbEntity, RepairOechemCompndRestoresMoleculeSemicolon) {
         {"SOURCE", "    MOL_ID: 1;"},
     };
     std::vector<PdbRecord> expected = oechem;
-    expected[1].second += ";";
+    expected[1].second += ';';
     EXPECT_EQ(repair_oechem_compnd(oechem), expected);
     // Already terminated, or the last token of the record: left alone.
     EXPECT_EQ(repair_oechem_compnd(expected), expected);

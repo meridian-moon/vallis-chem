@@ -36,7 +36,7 @@ using Vallis::MolIO::test::charges_match;
 std::string mapped_pairs(const OEChem::OEMolBase& mol, bool repair_compnd) {
     std::vector<PdbRecord> records;
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p)
-        records.push_back({p->GetTag(), p->GetValue()});
+        records.emplace_back(p->GetTag(), p->GetValue());
     // OEChem's PDB reader drops the ';' after the first COMPND MOLECULE line.
     if (repair_compnd) records = repair_oechem_compnd(std::move(records));
     std::string text;

@@ -11,8 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace test {
+namespace Vallis::MolIO::test {
 
 /// \brief The `loop_ _atom_site` table of a minimal three-atom block (two GLY
 /// atoms of chain A, one water), shared by the mmCIF test suites; prepend a
@@ -76,5 +75,4 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol);
                                        const OEChem::OEMolBase& their_mol,
                                        const std::vector<const OEChem::OEAtomBase*>& theirs);
 
-} // namespace test
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::test

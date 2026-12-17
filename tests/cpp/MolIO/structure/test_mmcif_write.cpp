@@ -89,8 +89,7 @@ TEST(CifQuote, EveryCaseReparsesToSameValue) {
                                 "tab\there",
                                 "CAF\xc9",
                                 "\xc3\xa9t\xc3\xa9",
-                                "a\x01"
-                                "b",
+                                "a\001b",
                                 "del\x7f"}) {
         std::string text =
             "data_t\n_t.v " + cif_quote(v, "_t.v") + "\n" + std::string(MINIMAL_ATOMS);
@@ -943,7 +942,7 @@ TEST(MmcifWrite, OeioSegmentRowsPerModel) {
 TEST(MmcifWrite, ExtraItemWinsOverDerivedValueButNotAFiledNullOverAnEdit) {
     Structure s = read_fixture("3htb.cif.gz");
     // A filed null does not erase a value set after reading.
-    s.extra_items["_struct"][s.meta.entry_id].push_back({"title", "?"});
+    s.extra_items["_struct"][s.meta.entry_id].emplace_back("title", "?");
     s.meta.title = "Edited title";
     std::ostringstream out;
     write_mmcif_block(s, out);
@@ -1031,7 +1030,7 @@ TEST(MmcifWrite, PdbSourcedMetadataKeepsItsPdbView) {
             const std::string e =
                 i < expected.size() ? expected[i].first + expected[i].second : "<none>";
             const std::string g = i < actual.size() ? actual[i].first + actual[i].second : "<none>";
-            if (e != g) diff += "\n  want: " + e + "\n  got:  " + g;
+            if (e != g) diff.append("\n  want: ").append(e).append("\n  got:  ").append(g);
         }
         EXPECT_TRUE(diff.empty()) << id << diff;
     }
@@ -1070,6 +1069,7 @@ std::map<std::string, ParsedCategory> parse_categories(const std::string& text) 
         } else if (item.type == gemmi::cif::ItemType::Loop) {
             for (std::size_t c = 0; c < item.loop.tags.size(); ++c) {
                 std::vector<std::string> column;
+                column.reserve(item.loop.length());
                 for (std::size_t r = 0; r < item.loop.length(); ++r)
                     column.push_back(item.loop.val(r, c));
                 add(item.loop.tags[c], column);
@@ -1416,6 +1416,7 @@ TEST(MmcifWriteValues, LabelAtomIdsThatDifferFromAuthorNamesSurvive) {
     const int auth = sites.column("auth_atom_id");
     ASSERT_TRUE(label >= 0 && auth >= 0);
     std::vector<std::pair<std::string, std::string>> names;
+    names.reserve(sites.rows.size());
     for (const auto& row : sites.rows)
         names.emplace_back(row[static_cast<std::size_t>(label)],
                            row[static_cast<std::size_t>(auth)]);
@@ -2045,7 +2046,7 @@ TEST(MmcifWrite, LongTokenWrittenAsTextField) {
     std::vector<std::string> items, row;
     for (int i = 0; i < 60; ++i) {
         items.push_back("i" + std::to_string(i));
-        row.push_back(std::string(40, 'a' + static_cast<char>(i % 26)));
+        row.emplace_back(40, 'a' + static_cast<char>(i % 26));
     }
     s.extra_categories.push_back({"_w", items, {row, row}});
     std::ostringstream out;
@@ -2108,11 +2109,14 @@ TEST(MmcifWrite, LiteralNullTokenValuesNeedNoFromItemColumn) {
 
 /// Literal strings a caller may store, including ones that look like a null
 /// marker or like an encoded literal.
-const std::vector<std::string> CALLER_LITERALS = {"?",   ".",     "'?'",   "''?''",
-                                                  "'.'", "'abc'", "plain", ""};
+const std::vector<std::string>& caller_literals() {
+    static const std::vector<std::string> value = {"?",   ".",     "'?'",   "''?''",
+                                                   "'.'", "'abc'", "plain", ""};
+    return value;
+}
 
 TEST(MmcifRawValues, HelpersRoundTripEveryLiteral) {
-    for (const std::string& text : CALLER_LITERALS) {
+    for (const std::string& text : caller_literals()) {
         const std::string raw = raw_from_text(text);
         EXPECT_FALSE(raw_is_null(raw)) << text;
         EXPECT_EQ(text_from_raw(raw), text);
@@ -2153,9 +2157,9 @@ TEST(MmcifRawValues, CallerLiteralsSurviveWriteAndRead) {
 
     RawCategory extra{"_t", {"id", "v"}, {}};
     std::vector<std::pair<std::string, std::string>> items;
-    for (std::size_t i = 0; i < CALLER_LITERALS.size(); ++i) {
-        extra.rows.push_back({std::to_string(i + 1), raw_from_text(CALLER_LITERALS[i])});
-        items.emplace_back("v" + std::to_string(i + 1), raw_from_text(CALLER_LITERALS[i]));
+    for (std::size_t i = 0; i < caller_literals().size(); ++i) {
+        extra.rows.push_back({std::to_string(i + 1), raw_from_text(caller_literals()[i])});
+        items.emplace_back("v" + std::to_string(i + 1), raw_from_text(caller_literals()[i]));
     }
     extra.rows.push_back({"unknown", RAW_UNKNOWN});
     extra.rows.push_back({"inapplicable", RAW_INAPPLICABLE});
@@ -2170,18 +2174,18 @@ TEST(MmcifRawValues, CallerLiteralsSurviveWriteAndRead) {
         gemmi::cif::read_memory(out.str().data(), out.str().size(), "w");
     gemmi::cif::Block block = doc.blocks.at(0);
     gemmi::cif::Table loop = block.find("_t.", {"id", "v"});
-    ASSERT_EQ(loop.length(), CALLER_LITERALS.size() + 2) << out.str();
-    for (std::size_t i = 0; i < CALLER_LITERALS.size(); ++i) {
-        const std::string& token = loop[i][1];
-        EXPECT_FALSE(gemmi::cif::is_null(token)) << CALLER_LITERALS[i] << "\n" << out.str();
-        EXPECT_EQ(gemmi::cif::as_string(token), CALLER_LITERALS[i]) << out.str();
+    ASSERT_EQ(loop.length(), caller_literals().size() + 2) << out.str();
+    for (std::size_t i = 0; i < caller_literals().size(); ++i) {
+        const std::string& token = loop[static_cast<int>(i)][1];
+        EXPECT_FALSE(gemmi::cif::is_null(token)) << caller_literals()[i] << "\n" << out.str();
+        EXPECT_EQ(gemmi::cif::as_string(token), caller_literals()[i]) << out.str();
         const std::string* pair = block.find_value("_struct.v" + std::to_string(i + 1));
         ASSERT_NE(pair, nullptr) << out.str();
-        EXPECT_FALSE(gemmi::cif::is_null(*pair)) << CALLER_LITERALS[i];
-        EXPECT_EQ(gemmi::cif::as_string(*pair), CALLER_LITERALS[i]);
+        EXPECT_FALSE(gemmi::cif::is_null(*pair)) << caller_literals()[i];
+        EXPECT_EQ(gemmi::cif::as_string(*pair), caller_literals()[i]);
     }
-    EXPECT_EQ(loop[CALLER_LITERALS.size()][1], "?");
-    EXPECT_EQ(loop[CALLER_LITERALS.size() + 1][1], ".");
+    EXPECT_EQ(loop[caller_literals().size()][1], "?");
+    EXPECT_EQ(loop[caller_literals().size() + 1][1], ".");
     const std::string* unknown = block.find_value("_struct.unknown");
     ASSERT_NE(unknown, nullptr) << out.str();
     EXPECT_EQ(*unknown, "?");
@@ -2193,18 +2197,18 @@ TEST(MmcifRawValues, CallerLiteralsSurviveWriteAndRead) {
         if (c.name == "_t") back = &c;
     }
     ASSERT_NE(back, nullptr);
-    ASSERT_EQ(back->rows.size(), CALLER_LITERALS.size() + 2);
+    ASSERT_EQ(back->rows.size(), caller_literals().size() + 2);
     std::map<std::string, std::string> filed;
     for (const auto& [item, raw] : b.extra_items.at("_struct").at("LITERALS")) filed[item] = raw;
-    for (std::size_t i = 0; i < CALLER_LITERALS.size(); ++i) {
-        EXPECT_FALSE(raw_is_null(back->rows[i][1])) << CALLER_LITERALS[i];
-        EXPECT_EQ(text_from_raw(back->rows[i][1]), CALLER_LITERALS[i]);
+    for (std::size_t i = 0; i < caller_literals().size(); ++i) {
+        EXPECT_FALSE(raw_is_null(back->rows[i][1])) << caller_literals()[i];
+        EXPECT_EQ(text_from_raw(back->rows[i][1]), caller_literals()[i]);
         const std::string& raw = filed.at("v" + std::to_string(i + 1));
-        EXPECT_FALSE(raw_is_null(raw)) << CALLER_LITERALS[i];
-        EXPECT_EQ(text_from_raw(raw), CALLER_LITERALS[i]);
+        EXPECT_FALSE(raw_is_null(raw)) << caller_literals()[i];
+        EXPECT_EQ(text_from_raw(raw), caller_literals()[i]);
     }
-    EXPECT_EQ(back->rows[CALLER_LITERALS.size()][1], RAW_UNKNOWN);
-    EXPECT_EQ(back->rows[CALLER_LITERALS.size() + 1][1], RAW_INAPPLICABLE);
+    EXPECT_EQ(back->rows[caller_literals().size()][1], RAW_UNKNOWN);
+    EXPECT_EQ(back->rows[caller_literals().size() + 1][1], RAW_INAPPLICABLE);
     EXPECT_EQ(filed.at("unknown"), RAW_UNKNOWN);
     std::string why;
     EXPECT_TRUE(structures_equal(s, b, &why)) << why;
@@ -2336,7 +2340,7 @@ _audit_author.identifier_ORCID
 )";
     Structure s = MmcifDocument("data_t\n" + categories + MINIMAL_ATOMS, "t").read_block(0);
     s.meta.authors.erase(s.meta.authors.begin());
-    s.meta.authors.push_back("New, N.");
+    s.meta.authors.emplace_back("New, N.");
     std::ostringstream out;
     write_mmcif_block(s, out);
     const ParsedCategory authors = parse_categories(out.str()).at("_audit_author");
@@ -2344,6 +2348,7 @@ _audit_author.identifier_ORCID
     const int ordinal = authors.column("pdbx_ordinal");
     ASSERT_TRUE(name >= 0 && ordinal >= 0);
     std::vector<std::pair<std::string, std::string>> rows;
+    rows.reserve(authors.rows.size());
     for (const auto& row : authors.rows) {
         rows.emplace_back(row[static_cast<std::size_t>(name)],
                           row[static_cast<std::size_t>(ordinal)]);

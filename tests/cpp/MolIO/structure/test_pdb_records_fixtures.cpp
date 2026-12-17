@@ -31,7 +31,7 @@ std::vector<PdbRecord> oechem_pairs(const std::string& path) {
     EXPECT_TRUE(OEChem::OEReadMolecule(ifs, mol));
     std::vector<PdbRecord> out;
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p)
-        out.push_back({p->GetTag(), p->GetValue()});
+        out.emplace_back(p->GetTag(), p->GetValue());
     // from_oemol undoes OEChem's rewrite of the first MOLECULE line the same way.
     return Vallis::MolIO::structure::repair_oechem_compnd(std::move(out));
 }

@@ -30,17 +30,20 @@ Structure with_hets() {
     return s;
 }
 
-const std::vector<PdbRecord> CANONICAL = {
-    {"HET   ", " PO4  A 165       5"},    {"HET   ", " PO4  A 166       5"},
-    {"HETNAM", "     PO4 PHOSPHATE ION"}, {"FORMUL", "   2  PO4    2(O4 P 3-)"},
-    {"FORMUL", "   3  HOH   *1(H2 O)"},
-};
+const std::vector<PdbRecord>& canonical() {
+    static const std::vector<PdbRecord> value = {
+        {"HET   ", " PO4  A 165       5"},    {"HET   ", " PO4  A 166       5"},
+        {"HETNAM", "     PO4 PHOSPHATE ION"}, {"FORMUL", "   2  PO4    2(O4 P 3-)"},
+        {"FORMUL", "   3  HOH   *1(H2 O)"},
+    };
+    return value;
+}
 
 TEST(PdbHet, HetRecordsFromAtomsAndText) {
     Structure s = with_hets();
-    from_pdb_records(CANONICAL, s);
+    from_pdb_records(canonical(), s);
     EXPECT_TRUE(s.extra_pdb_records.empty());
-    EXPECT_EQ(to_pdb_records(s), CANONICAL);
+    EXPECT_EQ(to_pdb_records(s), canonical());
 }
 
 TEST(PdbHet, HetnamRightJustifiesShortIds) {
@@ -113,7 +116,7 @@ TEST(PdbHet, HetsynContinuation) {
 
 TEST(PdbHet, ComponentFieldsAndWrapping) {
     Structure s = with_hets();
-    from_pdb_records(CANONICAL, s);
+    from_pdb_records(canonical(), s);
     ASSERT_EQ(s.components.size(), 2u);
     EXPECT_EQ(s.components[0].id, "PO4");
     EXPECT_EQ(s.components[0].name, "PHOSPHATE ION");
@@ -189,7 +192,7 @@ TEST(PdbHet, HetRecordForResidueAbsentFromAtomsPassesThrough) {
 
 TEST(PdbHet, HetnamForComponentWithoutHetatmResiduesPassesThrough) {
     Structure s = with_hets();
-    std::vector<PdbRecord> in = CANONICAL;
+    std::vector<PdbRecord> in = canonical();
     in.insert(in.begin() + 3, PdbRecord{"HETNAM", "     GOL GLYCEROL"});
     from_pdb_records(in, s);
     ASSERT_EQ(s.extra_pdb_records.size(), 1u);
@@ -348,7 +351,7 @@ TEST(PdbHet, HetAbsentOnlyWhenNoHetIsDecoded) {
     EXPECT_EQ(to_pdb_records(orphan), (std::vector<PdbRecord>{{"HET   ", " GOL  B   7       6"}}));
 
     Structure decoded = with_hets();
-    from_pdb_records(CANONICAL, decoded);
+    from_pdb_records(canonical(), decoded);
     EXPECT_TRUE(decoded.meta.het_absent.empty());
     EXPECT_TRUE(decoded.meta.water_formul_absent.empty());
 

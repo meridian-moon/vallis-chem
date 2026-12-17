@@ -9,8 +9,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace test {
+namespace Vallis::MolIO::test {
 
 class MolRangeTest : public ::testing::Test {
 protected:
@@ -110,7 +109,7 @@ TEST_F(MolRangeTest, MoleculeDataPreserved) {
     std::vector<unsigned int> atom_counts;
 
     for (auto& mol : range) {
-        titles.push_back(mol.GetTitle());
+        titles.emplace_back(mol.GetTitle());
         atom_counts.push_back(mol.NumAtoms());
     }
 
@@ -139,7 +138,7 @@ TEST_F(MolRangeTest, DefaultIterationPreservesConformers) {
         OEChem::OEMol mc;
         OEChem::OESmilesToMol(mc, "CCO");
         OEChem::OEAddExplicitHydrogens(mc);
-        std::vector<float> c(mc.NumAtoms() * 3);
+        std::vector<float> c(3UL * mc.NumAtoms());
         mc.GetCoords(c.data());
         mc.NewConf(c.data());         // 2 confs total
         ASSERT_EQ(mc.NumConfs(), 2u); // confirm multi-conformer write before testing read
@@ -175,7 +174,7 @@ TEST_F(MolRangeTest, ReadIntoOEMolPreservesConformers) {
         OEChem::OEMol mc;
         OEChem::OESmilesToMol(mc, "CCO");
         OEChem::OEAddExplicitHydrogens(mc);
-        std::vector<float> c(mc.NumAtoms() * 3);
+        std::vector<float> c(3UL * mc.NumAtoms());
         mc.GetCoords(c.data());
         mc.NewConf(c.data()); // 2 confs
         OEChem::oemolostream ofs;
@@ -207,7 +206,7 @@ TEST_F(MolRangeTest, AsOEMolPreservesConformers) {
         OEChem::OEMol mc;
         OEChem::OESmilesToMol(mc, "CCO");
         OEChem::OEAddExplicitHydrogens(mc);
-        std::vector<float> c(mc.NumAtoms() * 3);
+        std::vector<float> c(3UL * mc.NumAtoms());
         mc.GetCoords(c.data());
         mc.NewConf(c.data()); // 2 confs
         OEChem::oemolostream ofs;
@@ -233,11 +232,10 @@ TEST_F(MolRangeTest, AsOEQMolReads) {
 }
 
 TEST_F(MolRangeTest, AsTypeConstraintTraits) {
-    EXPECT_TRUE((std::is_convertible<OEChem::OEMol&, OEChem::OEMolBase&>::value));
-    EXPECT_TRUE((std::is_convertible<OEChem::OEGraphMol&, OEChem::OEMolBase&>::value));
-    EXPECT_TRUE((std::is_convertible<OEChem::OEQMol&, OEChem::OEMolBase&>::value));
-    EXPECT_FALSE((std::is_convertible<int&, OEChem::OEMolBase&>::value));
+    EXPECT_TRUE((std::is_convertible_v<OEChem::OEMol&, OEChem::OEMolBase&>));
+    EXPECT_TRUE((std::is_convertible_v<OEChem::OEGraphMol&, OEChem::OEMolBase&>));
+    EXPECT_TRUE((std::is_convertible_v<OEChem::OEQMol&, OEChem::OEMolBase&>));
+    EXPECT_FALSE((std::is_convertible_v<int&, OEChem::OEMolBase&>));
 }
 
-} // namespace test
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::test

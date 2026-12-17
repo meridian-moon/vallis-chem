@@ -289,9 +289,11 @@ TEST(ToOEMol, FileTemplatesSurvivePerception) {
                     << r.name << r.seq_num << " " << b.atom1 << "-" << b.atom2;
                 ++checked;
             }
-            for (const Atom& at : r.atoms)
-                EXPECT_EQ(atom_named(mol, r.seq_num, at.name)->GetFormalCharge(), at.charge.value())
+            for (const Atom& at : r.atoms) {
+                ASSERT_TRUE(at.charge.has_value()) << r.name << r.seq_num << " " << at.name;
+                EXPECT_EQ(atom_named(mol, r.seq_num, at.name)->GetFormalCharge(), *at.charge)
                     << r.name << r.seq_num << " " << at.name;
+            }
         }
     }
     EXPECT_EQ(checked, 59); // every template bond of the seven residues
@@ -1079,7 +1081,7 @@ TEST(ToOEMol, ShortResidueNamesRightJustifiedInThreeColumns) {
     to_oemol(s, 0, mol);
     std::vector<std::string> names;
     for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a)
-        names.push_back(OEChem::OEAtomGetResidue(a).GetName());
+        names.emplace_back(OEChem::OEAtomGetResidue(a).GetName());
     EXPECT_EQ(names, (std::vector<std::string>{" DC", " DC", "ABCDE"}));
 }
 

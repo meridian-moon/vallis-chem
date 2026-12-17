@@ -12,6 +12,7 @@
 #include <oesystem.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -569,9 +570,12 @@ TEST(Roundtrip, NamedEntityThrowsWhenAbsent) {
     EXPECT_THROW(named_entity(s), std::runtime_error);
 }
 
-const std::vector<std::string> UNKNOWN_TOKENS_SOURCE = {
-    "SOURCE    MOL_ID: 1;", "SOURCE   2 ORGANISM_TAXID: 9606;", "SOURCE   3 SECRETION: NONE;",
-    "SOURCE   4 ORGANISM_SCIENTIFIC: HOMO SAPIENS"};
+const std::vector<std::string>& unknown_tokens_source() {
+    static const std::vector<std::string> value = {
+        "SOURCE    MOL_ID: 1;", "SOURCE   2 ORGANISM_TAXID: 9606;", "SOURCE   3 SECRETION: NONE;",
+        "SOURCE   4 ORGANISM_SCIENTIFIC: HOMO SAPIENS"};
+    return value;
+}
 
 /// MOLECULE comes from `_entity.pdbx_description`, so an edited entity
 /// description reaches COMPND through mmCIF even when the token list is one
@@ -585,14 +589,14 @@ TEST(Roundtrip, Lossless_CompndTokensDescriptionEdited) {
     named_entity(r.structure).description = "EDITED PROTEIN";
     const Structure from_pdb = mmcif_round_trip(r.structure);
     EXPECT_EQ(record_lines(from_pdb, "COMPND"), expected);
-    EXPECT_EQ(record_lines(from_pdb, "SOURCE"), UNKNOWN_TOKENS_SOURCE);
+    EXPECT_EQ(record_lines(from_pdb, "SOURCE"), unknown_tokens_source());
     // ... and one read from MolIO's mmCIF, whose description the reader set.
     Structure s =
         structure_via_mmcif("compnd_description_edit2.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
     named_entity(s).description = "EDITED PROTEIN";
     const Structure from_mmcif = mmcif_round_trip(s);
     EXPECT_EQ(record_lines(from_mmcif, "COMPND"), expected);
-    EXPECT_EQ(record_lines(from_mmcif, "SOURCE"), UNKNOWN_TOKENS_SOURCE);
+    EXPECT_EQ(record_lines(from_mmcif, "SOURCE"), unknown_tokens_source());
 }
 
 /// Replaces the first \p from after \p anchor in \p text with \p to.
@@ -2335,9 +2339,11 @@ std::multiset<std::vector<std::string>> rows_of(const RawCategory& c,
                                                 const std::vector<std::string>& items) {
     std::multiset<std::vector<std::string>> out;
     std::vector<int> cols;
+    cols.reserve(items.size());
     for (const std::string& item : items) cols.push_back(column(c, item));
     for (const auto& row : c.rows) {
         std::vector<std::string> values;
+        values.reserve(cols.size());
         for (int col : cols)
             values.push_back(col < 0 ? "<absent>" : row[static_cast<std::size_t>(col)]);
         out.insert(std::move(values));
@@ -3166,7 +3172,8 @@ TEST(Roundtrip, RenumberedGlycanRowKeepsEqualPdbAndAuth) {
 }
 
 /// Components of the auth_convention_glycan residues, in order.
-constexpr const char* AUTH_CONVENTION_COMPONENTS[] = {"NAG", "NAG", "BMA", "MAN", "MAN", "MAN"};
+constexpr std::array<const char*, 6> AUTH_CONVENTION_COMPONENTS = {"NAG", "NAG", "BMA",
+                                                                   "MAN", "MAN", "MAN"};
 
 /// An mmCIF block whose only chain is a glycan, label asym B on author chain
 /// B, with `_atom_site` author numbers \p author (one per residue, in order)
@@ -3336,7 +3343,7 @@ TEST(Roundtrip, BranchSchemeSwappedSameComponentNumbersKeepMatchedRowsAuth) {
     // Rows follow the atoms: the residue at atom position 3 (now MAN 5) has
     // source row 4, and the one at position 4 (now MAN 4) has source row 3,
     // each renumbered num as the edited subchain's rows are.
-    const std::size_t matched[] = {0, 1, 2, 4, 3, 5};
+    constexpr std::array<std::size_t, 6> matched = {0, 1, 2, 4, 3, 5};
     for (std::size_t i = 0; i < rows.size(); ++i) {
         std::map<std::string, std::string> expected = source[matched[i]];
         expected["num"] = std::to_string(i + 1);
@@ -3393,7 +3400,7 @@ TEST(Roundtrip, GlycoproteinBranchSchemeNewResidueFollowsWwpdb) {
         {"pdb_asym_id", "A"},   {"pdb_mon_id", "MAN"}, {"pdb_seq_num", "7"}, {"auth_asym_id", "A"},
         {"auth_mon_id", "MAN"}, {"auth_seq_num", "7"}, {"hetero", "n"}};
     EXPECT_EQ(rows[6], expected);
-    const char* const kept_auth_mon[] = {"NAG", "NAG", "MAN", "MAN", "MAN", "MAN"};
+    const std::array<const char*, 6> kept_auth_mon = {"NAG", "NAG", "MAN", "MAN", "MAN", "MAN"};
     for (std::size_t i = 0; i < 6; ++i) {
         EXPECT_EQ(rows[i].at("num"), std::to_string(i + 1)) << i;
         EXPECT_EQ(rows[i].at("pdb_asym_id"), "A") << i;
@@ -3934,16 +3941,16 @@ TEST(Roundtrip, Lossless_MaestroHetnamColumn16) {
 /// keeps one conformer (6 atoms).
 TEST(Roundtrip, Lossless_AltLocLigandHetCount) {
     std::string atoms;
-    const char* names[] = {"C1", "O1", "C2", "O2", "C3", "O3"};
+    const std::array<const char*, 6> names = {"C1", "O1", "C2", "O2", "C3", "O3"};
     int serial = 6;
     for (char alt : {'A', 'B'}) {
         for (int i = 0; i < 6; ++i) {
-            char line[96];
+            std::array<char, 96> line;
             std::snprintf(
-                line, sizeof line,
+                line.data(), line.size(),
                 "HETATM%5d  %-3s%cGOL A 301    %8.3f%8.3f%8.3f  0.50 20.00           %c\n",
                 serial++, names[i], alt, 6.0 + i, alt == 'A' ? 0.0 : 0.3, 0.0, names[i][0]);
-            atoms += line;
+            atoms += line.data();
         }
     }
     const std::string text =
@@ -4921,8 +4928,8 @@ TEST(Roundtrip, EditedSharedSeqresPassesThrough) {
 /// as a docking program would.
 void add_unlabelled_ligand(OEChem::OEGraphMol& mol) {
     OEChem::OEAtomBase* atom = mol.NewAtom(8);
-    const float xyz[3] = {9.0f, 9.0f, 9.0f};
-    mol.SetCoords(atom, xyz);
+    const std::array<float, 3> xyz = {9.0f, 9.0f, 9.0f};
+    mol.SetCoords(atom, xyz.data());
     OEChem::OEResidue r;
     r.SetName("LIG");
     r.SetChainID('L');

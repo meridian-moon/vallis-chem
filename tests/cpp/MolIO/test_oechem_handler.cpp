@@ -11,8 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace test {
+namespace Vallis::MolIO::test {
 
 class OEChemHandlerTest : public ::testing::Test {
 protected:
@@ -85,7 +84,7 @@ TEST_F(OEChemHandlerTest, ReadSMILES) {
 
     for (auto& mol : range) {
         count++;
-        titles.push_back(mol.GetTitle());
+        titles.emplace_back(mol.GetTitle());
     }
 
     EXPECT_EQ(count, 2);
@@ -148,7 +147,7 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
     {
         auto range = Vallis::MolIO::read(in_path);
         for (auto& mol : range) {
-            original_titles.push_back(mol.GetTitle());
+            original_titles.emplace_back(mol.GetTitle());
             original_atom_counts.push_back(mol.NumAtoms());
         }
     }
@@ -170,7 +169,7 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
     {
         auto range = Vallis::MolIO::read(out_path);
         for (auto& mol : range) {
-            roundtrip_titles.push_back(mol.GetTitle());
+            roundtrip_titles.emplace_back(mol.GetTitle());
             roundtrip_atom_counts.push_back(mol.NumAtoms());
         }
     }
@@ -212,7 +211,7 @@ TEST_F(OEChemHandlerTest, NextOEMolReadsMultiConformer) {
         OEChem::OESmilesToMol(mc, "CCO");
         mc.SetTitle("ethanol_mc");
         OEChem::OEAddExplicitHydrogens(mc);
-        std::vector<float> coords(mc.NumAtoms() * 3);
+        std::vector<float> coords(3UL * mc.NumAtoms());
         mc.GetCoords(coords.data());
         mc.NewConf(coords.data());
         mc.NewConf(coords.data());
@@ -245,7 +244,7 @@ TEST_F(OEChemHandlerTest, NextOEGraphMolFlattensMultiConformer) {
         OEChem::OESmilesToMol(mc, "CCO");
         mc.SetTitle("ethanol_mc");
         OEChem::OEAddExplicitHydrogens(mc);
-        std::vector<float> coords(mc.NumAtoms() * 3);
+        std::vector<float> coords(3UL * mc.NumAtoms());
         mc.GetCoords(coords.data());
         mc.NewConf(coords.data());
         mc.NewConf(coords.data());
@@ -351,7 +350,7 @@ std::string write_two_conformer_sdf(const std::filesystem::path& dir) {
     OEChem::OEMol ethanol;
     OEChem::OESmilesToMol(ethanol, "CCO");
     ethanol.SetTitle("ethanol");
-    std::vector<float> coords(ethanol.NumAtoms() * 3);
+    std::vector<float> coords(3UL * ethanol.NumAtoms());
     ethanol.GetCoords(coords.data());
     ethanol.NewConf(coords.data());
     OEChem::OEGraphMol methane;
@@ -469,5 +468,4 @@ TEST_F(OEChemHandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
     }
 }
 
-} // namespace test
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::test

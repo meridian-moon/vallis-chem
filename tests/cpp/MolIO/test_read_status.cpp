@@ -23,7 +23,7 @@ namespace {
 class ScriptedMolSource : public Vallis::MolIO::MolSource {
 public:
     explicit ScriptedMolSource(std::vector<Vallis::MolIO::ReadResult> script, bool resync = false)
-        : script_(std::move(script)), can_resync_(resync), index_(0) {}
+        : script_(std::move(script)), can_resync_(resync) {}
 
     bool next(OEChem::OEGraphMol&) override {
         // Not used in try_read_into path
@@ -43,7 +43,7 @@ public:
 private:
     std::vector<Vallis::MolIO::ReadResult> script_;
     bool can_resync_;
-    std::size_t index_;
+    std::size_t index_{0};
 };
 
 // ============================================================================
@@ -159,9 +159,15 @@ TEST(ReadStatus, RecordErrorLeavesMolCleared) {
 // OEChem Behavior Documentation Tests
 // ============================================================================
 
-const std::string LENIENT_SDF =
-    std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/corrupt_middle_record.sdf";
-const std::string CLEAN_SDF = std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/two_molecules.sdf";
+const std::string& lenient_sdf() {
+    static const std::string value =
+        std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/corrupt_middle_record.sdf";
+    return value;
+}
+const std::string& clean_sdf() {
+    static const std::string value = std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/two_molecules.sdf";
+    return value;
+}
 
 TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
     // This test documents OEChem's actual behavior: the SDF reader is very
@@ -172,7 +178,7 @@ TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
     // because the underlying reader almost never fails. If a future OEChem
     // release becomes stricter, this test will fail and alert us that the
     // RecordError path is now reachable for SDF.
-    Vallis::MolIO::MolRange range = Vallis::MolIO::read(LENIENT_SDF);
+    Vallis::MolIO::MolRange range = Vallis::MolIO::read(lenient_sdf());
 
     std::vector<std::string> titles;
     std::vector<Vallis::MolIO::ReadStatus> statuses;
@@ -205,7 +211,7 @@ TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
 TEST(OEChemBehavior, OEChemSourceReportsNoResynchronization) {
     // OEChem provides no skip-to-next-record primitive, so can_resynchronize()
     // correctly returns false regardless of format.
-    Vallis::MolIO::MolRange range = Vallis::MolIO::read(LENIENT_SDF);
+    Vallis::MolIO::MolRange range = Vallis::MolIO::read(lenient_sdf());
     EXPECT_FALSE(range.can_resynchronize());
 }
 
@@ -213,7 +219,7 @@ TEST(OEChemBehavior, BooleanReadStillTruncatesOnError) {
     // The legacy contract is unchanged: read_into() (boolean API) returns
     // false when next() returns false, regardless of reason. Documenting this
     // here keeps a future cleanup honest.
-    Vallis::MolIO::MolRange range = Vallis::MolIO::read(LENIENT_SDF);
+    Vallis::MolIO::MolRange range = Vallis::MolIO::read(lenient_sdf());
     std::size_t count = 0;
     OEChem::OEGraphMol mol;
     while (range.read_into(mol)) {
@@ -224,7 +230,7 @@ TEST(OEChemBehavior, BooleanReadStillTruncatesOnError) {
 }
 
 TEST(OEChemBehavior, CleanFileReportsOkThenEndOfStream) {
-    Vallis::MolIO::MolRange range = Vallis::MolIO::read(CLEAN_SDF);
+    Vallis::MolIO::MolRange range = Vallis::MolIO::read(clean_sdf());
     OEChem::OEGraphMol mol;
     EXPECT_EQ(Vallis::MolIO::ReadStatus::Ok, range.try_read_into(mol).status);
     EXPECT_EQ(Vallis::MolIO::ReadStatus::Ok, range.try_read_into(mol).status);
@@ -290,7 +296,7 @@ TEST(PipelineAdapters, FilterSkipsRejectedRecordsButPreservesErrors) {
     class IndexedScriptedSource : public Vallis::MolIO::MolSource {
     public:
         explicit IndexedScriptedSource(std::vector<Vallis::MolIO::ReadResult> script)
-            : script_(std::move(script)), index_(0) {}
+            : script_(std::move(script)) {}
 
         bool next(OEChem::OEGraphMol&) override { return false; }
         bool can_resynchronize() const override { return true; }
@@ -304,7 +310,7 @@ TEST(PipelineAdapters, FilterSkipsRejectedRecordsButPreservesErrors) {
 
     private:
         std::vector<Vallis::MolIO::ReadResult> script_;
-        std::size_t index_;
+        std::size_t index_{0};
     };
 
     std::vector<Vallis::MolIO::ReadResult> script = {
@@ -380,7 +386,7 @@ TEST(PipelineAdapters, TransformPreservesRecordError) {
 TEST(OEChemBehavior, OEChemSourceCannotResynchronize) {
     // OEChem provides no skip-to-next-record primitive, so can_resynchronize()
     // correctly returns false to prevent retry loops.
-    Vallis::MolIO::MolRange range = Vallis::MolIO::read(CLEAN_SDF);
+    Vallis::MolIO::MolRange range = Vallis::MolIO::read(clean_sdf());
     EXPECT_FALSE(range.can_resynchronize());
 }
 
@@ -388,7 +394,7 @@ TEST(OEChemBehavior, NonEofFailureTransitionsToTerminalState) {
     // A MolSource that simulates OEReadMolecule returning false without eof
     class NonEofFailingSource : public Vallis::MolIO::MolSource {
     public:
-        NonEofFailingSource() : call_count_(0) {}
+        NonEofFailingSource() = default;
         bool next(OEChem::OEGraphMol&) override { return false; }
         bool can_resynchronize() const override { return false; }
 
@@ -405,7 +411,7 @@ TEST(OEChemBehavior, NonEofFailureTransitionsToTerminalState) {
         }
 
     private:
-        int call_count_;
+        int call_count_{0};
     };
 
     Vallis::MolIO::MolRange range(std::make_unique<NonEofFailingSource>());

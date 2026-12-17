@@ -1,4 +1,7 @@
 #include <gtest/gtest.h>
+
+#include <optional>
+
 #include "../../../../src/MolIO/structure/pdb_format.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
 
@@ -79,8 +82,9 @@ TEST(PdbAnnot, ParsesModel) {
     EXPECT_EQ(s.connections[0].p1.atom, "SG");
     EXPECT_EQ(s.connections[0].p1.element, "S");
     EXPECT_EQ(s.connections[0].p1.symmetry, "1555");
-    ASSERT_TRUE(s.connections[0].distance.has_value());
-    EXPECT_DOUBLE_EQ(*s.connections[0].distance, 2.0);
+    const std::optional<double>& distance = s.connections[0].distance;
+    ASSERT_TRUE(distance.has_value());
+    EXPECT_DOUBLE_EQ(*distance, 2.0);
     EXPECT_EQ(s.connections[1].type, "metalc");
     EXPECT_EQ(s.connections[1].p1.atom, "ZN");
     EXPECT_EQ(s.connections[1].p1.element, "ZN");
@@ -136,7 +140,6 @@ TEST(PdbAnnot, SsbondAndLinkOnSameSgPairBothRoundTrip) {
 
 TEST(PdbAnnot, MissingMetalsClassifyAsMetalc) {
     for (const char* el : {"RA", "PU", "TH"}) {
-        const std::string name = std::string(el) + "  ";
         const std::string rest =
             "      " + std::string(el) + std::string(4 - std::string(el).size(), ' ') + "  " +
             std::string(el) + " A 201                 SG  CYS A  97     1555   1555  2.31";

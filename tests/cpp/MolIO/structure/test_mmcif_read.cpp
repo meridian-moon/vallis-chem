@@ -11,10 +11,13 @@
 namespace {
 using namespace Vallis::MolIO::structure;
 
-const std::string MINIMAL = std::string("data_min\n") + Vallis::MolIO::test::MINIMAL_ATOMS;
+const std::string& minimal() {
+    static const std::string value = std::string("data_min\n") + Vallis::MolIO::test::MINIMAL_ATOMS;
+    return value;
+}
 
 TEST(MmcifRead, MinimalBlock) {
-    MmcifDocument doc(MINIMAL, "mem");
+    MmcifDocument doc(minimal(), "mem");
     ASSERT_EQ(doc.kind(), DocumentKind::MMCIF);
     ASSERT_EQ(doc.num_blocks(), 1u);
     Structure s = doc.read_block(0);
@@ -111,7 +114,7 @@ HETATM 7 O O  HOH E . . 9.000 5.000 9.000 101 B
 }
 
 TEST(MmcifRead, OeioBondFillsModelBondsAndSkipsUnknownAtoms) {
-    const std::string text = MINIMAL + R"(loop_
+    const std::string text = minimal() + R"(loop_
 _vallis_bond.model_num
 _vallis_bond.atom_id_1
 _vallis_bond.atom_id_2
@@ -143,7 +146,7 @@ _vallis_bond.pdbx_aromatic_flag
 TEST(MmcifRead, OeioBondSkipsAnAtomIdRepeatedInTheModel) {
     // A fourth atom reuses id 2, so a row naming 2 could mean either atom.
     const std::string text =
-        MINIMAL + "HETATM 2 O O . HOH B 2 . ? 6.000 0.000 0.000 0.50 20.00 ? 102 HOH A O 1\n" +
+        minimal() + "HETATM 2 O O . HOH B 2 . ? 6.000 0.000 0.000 0.50 20.00 ? 102 HOH A O 1\n" +
         R"(loop_
 _vallis_bond.model_num
 _vallis_bond.atom_id_1
@@ -226,7 +229,7 @@ _vallis_bond.pdbx_aromatic_flag
 }
 
 TEST(MmcifRead, NoOeioBondLeavesModelBondsEmpty) {
-    const Structure s = MmcifDocument(MINIMAL, "mem").read_block(0);
+    const Structure s = MmcifDocument(minimal(), "mem").read_block(0);
     EXPECT_TRUE(s.models[0].bonds.empty());
 }
 
@@ -353,7 +356,7 @@ TEST(MmcifRead, SyntaxErrorIsFormatErrorWithLine) {
 }
 
 TEST(MmcifRead, NonNumericAtomIdFallsBackToRowNumber) {
-    std::string text(MINIMAL);
+    std::string text(minimal());
     text.replace(text.find("ATOM   1 "), 9, "ATOM   10 ");
     text.replace(text.find("ATOM   2 "), 9, "ATOM   N2 ");
     text.replace(text.find("HETATM 3 "), 9, "HETATM 30 ");
@@ -365,14 +368,14 @@ TEST(MmcifRead, NonNumericAtomIdFallsBackToRowNumber) {
 }
 
 TEST(MmcifRead, DuplicateItemDifferingOnlyInCaseIsBlockError) {
-    std::string text = std::string(MINIMAL) + "_cell.length_a 10\n_CELL.Length_A 11\n";
+    std::string text = std::string(minimal()) + "_cell.length_a 10\n_CELL.Length_A 11\n";
     MmcifDocument doc(text, "dup");
     EXPECT_THROW(doc.read_block(0), BlockError);
 }
 
 TEST(MmcifRead, NullLabelSeqIdLeavesItUnset) {
     for (const char* null_value : {".", "?"}) {
-        std::string text(MINIMAL);
+        std::string text(minimal());
         for (std::size_t at = text.find("GLY A 1 1 ?"); at != std::string::npos;
              at = text.find("GLY A 1 1 ?", at))
             text.replace(at, 11, std::string("GLY A 1 ") + null_value + " ?");
@@ -390,13 +393,13 @@ TEST(MmcifRead, MissingCoordinatesIsBlockError) {
 }
 
 TEST(MmcifRead, DuplicateItemIsBlockError) {
-    std::string text = std::string(MINIMAL) + "_cell.length_a 10\n_cell.length_a 11\n";
+    std::string text = std::string(minimal()) + "_cell.length_a 10\n_cell.length_a 11\n";
     MmcifDocument doc(text, "dup");
     EXPECT_THROW(doc.read_block(0), BlockError);
 }
 
 TEST(MmcifRead, BadNumberIsBlockError) {
-    std::string text(MINIMAL);
+    std::string text(minimal());
     text.replace(text.find("1.458"), 5, "1.4x8");
     MmcifDocument doc(text, "num");
     EXPECT_THROW(doc.read_block(0), BlockError);
@@ -404,7 +407,7 @@ TEST(MmcifRead, BadNumberIsBlockError) {
 
 TEST(MmcifRead, NullCoordinateIsBlockError) {
     for (const char* null_value : {"?", "."}) {
-        std::string text(MINIMAL);
+        std::string text(minimal());
         text.replace(text.find("1.458"), 5, null_value);
         MmcifDocument doc(text, "null");
         EXPECT_THROW(doc.read_block(0), BlockError) << null_value;
@@ -443,7 +446,7 @@ TEST(MmcifRead, ElementFallbackWithoutTypeSymbol) {
 }
 
 TEST(MmcifRead, MetadataOnlyFirstBlockIsSkipped) {
-    std::string text = "data_meta\n_entry.id META\n" + std::string(MINIMAL);
+    std::string text = "data_meta\n_entry.id META\n" + std::string(minimal());
     MmcifDocument doc(text, "multi");
     EXPECT_EQ(doc.kind(), DocumentKind::MMCIF);
     EXPECT_EQ(doc.num_blocks(), 1u);

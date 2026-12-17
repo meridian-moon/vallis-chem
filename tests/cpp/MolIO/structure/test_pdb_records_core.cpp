@@ -217,7 +217,7 @@ TEST(PdbRecords, LongFreeTextWrapsAndReadsBack) {
         "ALPHA BETA PROTEIN, HYDROLASE, GLYCOSIDASE, PROTEIN-LIGAND COMPLEX, "
         "STRUCTURAL GENOMICS, ENZYME";
     s.meta.methods = {"X-RAY DIFFRACTION", "NEUTRON DIFFRACTION"};
-    for (int i = 0; i < 8; ++i) s.meta.authors.push_back("LONGSURNAME, A.B.");
+    for (int i = 0; i < 8; ++i) s.meta.authors.emplace_back("LONGSURNAME, A.B.");
     const auto records = to_pdb_records(s);
     for (const auto& r : records) EXPECT_LE(join_line(r).size(), 80u);
     Structure back;
@@ -479,7 +479,7 @@ TEST(PdbRecords, AuthorSpaceRunNeverWritesAnEmptyLine) {
         if (r.first != "AUTHOR") continue;
         const std::string line = join_line(r);
         EXPECT_LE(line.size(), 80u) << line;
-        EXPECT_NE(line.find_first_not_of(" ", 10), std::string::npos) << "all-space AUTHOR line";
+        EXPECT_NE(line.find_first_not_of(' ', 10), std::string::npos) << "all-space AUTHOR line";
     }
     Structure back;
     from_pdb_records(records, back);
