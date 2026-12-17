@@ -14,12 +14,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <exception>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
