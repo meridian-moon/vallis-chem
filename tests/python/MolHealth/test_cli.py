@@ -1090,6 +1090,7 @@ class TestMetricText:
             (0.0, "0"),
             (1.1100680495936222, "1.11007"),
             (float("nan"), "nan"),
+            (float("inf"), "inf"),
         ],
     )
     def test_integers_print_whole(self, value, text):
