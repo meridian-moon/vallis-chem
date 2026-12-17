@@ -65,8 +65,9 @@ void check_representable(const std::string& value, const std::string& item) {
     for (std::size_t pos = value.find_first_of("\n\r"); pos != std::string::npos;
          pos = value.find_first_of("\n\r", pos + 1)) {
         if (pos + 1 < value.size() && value[pos + 1] == ';') {
-            throw FormatError("MolIO: mmCIF: value of " + item +
-                              " cannot be written in CIF 1.1 (a line after the first starts with ';')");
+            throw FormatError(
+                "MolIO: mmCIF: value of " + item +
+                " cannot be written in CIF 1.1 (a line after the first starts with ';')");
         }
     }
     if (!value.empty() && value.back() == '\r') {
@@ -79,7 +80,8 @@ void check_representable(const std::string& value, const std::string& item) {
 /// spaces survive (used for `_vallis_pdb_record.value`).
 std::string always_quoted(const std::string& value, const std::string& item) {
     check_representable(value, item);
-    if (value.find_first_of("\n\r") != std::string::npos || value.size() + 2 > MAX_LINE) return text_field(value);
+    if (value.find_first_of("\n\r") != std::string::npos || value.size() + 2 > MAX_LINE)
+        return text_field(value);
     if (!quote_breaks(value, '\'')) return "'" + value + "'";
     if (!quote_breaks(value, '"')) return "\"" + value + "\"";
     return text_field(value);
@@ -87,9 +89,12 @@ std::string always_quoted(const std::string& value, const std::string& item) {
 
 std::string token_of(const Cell& cell, const std::string& item) {
     switch (cell.kind) {
-        case Cell::ABSENT: return "?";
-        case Cell::RAW: return raw_token(cell.text, item);
-        case Cell::TEXT: break;
+        case Cell::ABSENT:
+            return "?";
+        case Cell::RAW:
+            return raw_token(cell.text, item);
+        case Cell::TEXT:
+            break;
     }
     return cif_quote(cell.text, item);
 }
@@ -138,7 +143,8 @@ void merge_extra(Row& row, const std::vector<std::pair<std::string, std::string>
     }
     std::vector<std::size_t> order(row.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank[a] < rank[b]; });
+    std::stable_sort(order.begin(), order.end(),
+                     [&](std::size_t a, std::size_t b) { return rank[a] < rank[b]; });
     Row sorted;
     for (std::size_t i : order) sorted.push_back(std::move(row[i]));
     row = std::move(sorted);
@@ -166,7 +172,8 @@ void keep_ids_unique(std::vector<Row>& rows, const std::string& id_item) {
         if (taken.insert(cell->text).second) continue;
         const std::size_t digits = cell->text.find_last_not_of("0123456789") + 1;
         const std::string prefix = cell->text.substr(0, digits);
-        long n = digits < cell->text.size() ? std::strtol(cell->text.c_str() + digits, nullptr, 10) : 1;
+        long n =
+            digits < cell->text.size() ? std::strtol(cell->text.c_str() + digits, nullptr, 10) : 1;
         do {
             ++n;
         } while (!taken.insert(prefix + std::to_string(n)).second);
@@ -181,8 +188,8 @@ void keep_ids_unique(std::vector<Row>& rows, const std::string& id_item) {
 OutTable build_table(const std::string& category, const std::vector<Row>& rows,
                      const std::set<std::string>* source_items = nullptr) {
     std::vector<std::string> columns;
-    std::map<std::string, std::size_t> index;    // lower-cased item -> column
-    std::map<std::string, std::size_t> spelled;  // item as written in a row -> column
+    std::map<std::string, std::size_t> index;   // lower-cased item -> column
+    std::map<std::string, std::size_t> spelled; // item as written in a row -> column
     std::vector<bool> has_value, needed;
     for (const Row& row : rows) {
         for (const auto& item : row) {
@@ -202,7 +209,8 @@ OutTable build_table(const std::string& category, const std::vector<Row>& rows,
             const std::size_t c = known->second;
             const Cell& cell = item.second;
             if (cell.kind != Cell::ABSENT) has_value[c] = true;
-            if (cell.kind == Cell::RAW || (cell.kind == Cell::TEXT && !cell.null_equiv)) needed[c] = true;
+            if (cell.kind == Cell::RAW || (cell.kind == Cell::TEXT && !cell.null_equiv))
+                needed[c] = true;
         }
     }
     for (std::size_t c = 0; c < columns.size(); ++c) has_value[c] = has_value[c] && needed[c];
@@ -236,7 +244,8 @@ OutTable raw_table(const RawCategory& raw) {
     for (const auto& values : raw.rows) {
         std::vector<std::string> tokens;
         for (std::size_t i = 0; i < raw.items.size(); ++i) {
-            tokens.push_back(i < values.size() ? raw_token(values[i], raw.name + "." + raw.items[i]) : "?");
+            tokens.push_back(i < values.size() ? raw_token(values[i], raw.name + "." + raw.items[i])
+                                               : "?");
         }
         table.rows.push_back(std::move(tokens));
     }
@@ -250,7 +259,8 @@ void print_table(std::ostream& out, const OutTable& t) {
     if (t.rows.empty() || t.items.empty()) return;
     if (t.rows.size() == 1) {
         std::size_t width = 0;
-        for (const std::string& item : t.items) width = std::max(width, t.name.size() + 1 + item.size());
+        for (const std::string& item : t.items)
+            width = std::max(width, t.name.size() + 1 + item.size());
         for (std::size_t i = 0; i < t.items.size(); ++i) {
             const std::string tag = t.name + "." + t.items[i];
             // A text field starts on its own line; padding would only trail.
@@ -267,12 +277,12 @@ void print_table(std::ostream& out, const OutTable& t) {
         out << "loop_\n";
         for (const std::string& item : t.items) out << t.name << '.' << item << '\n';
         for (const auto& row : t.rows) {
-            std::size_t line = 0;  // characters on the current line
+            std::size_t line = 0; // characters on the current line
             for (std::size_t i = 0; i < row.size(); ++i) {
                 const std::string& token = row[i];
                 if (token[0] == '\n') {
                     out << token;
-                    line = 1;  // the closing ';'
+                    line = 1; // the closing ';'
                 } else if (i > 0 && line + 1 + token.size() > MAX_LINE) {
                     out << '\n' << token;
                     line = token.size();
@@ -334,7 +344,8 @@ bool parses_to(const std::string* raw, double value) {
 /// from is set only when it would not read back the model's value, so equal
 /// raw text ("1.50" for 1.5) is kept; without a model value the items become
 /// `?`; a carrier is created only for a model value with none present.
-void patch_categories(const Structure& s, std::vector<RawCategory>& cats, std::vector<RawCategory>& created) {
+void patch_categories(const Structure& s, std::vector<RawCategory>& cats,
+                      std::vector<RawCategory>& created) {
     const Metadata& m = s.meta;
     const std::string entry = entry_key(m).empty() ? "?" : literal_raw(entry_key(m));
 
@@ -349,11 +360,15 @@ void patch_categories(const Structure& s, std::vector<RawCategory>& cats, std::v
             set_first(*status, DATE, "?");
         }
     } else if (!m.deposition_date.empty()) {
-        created.push_back({"_pdbx_database_status", {"entry_id", DATE}, {{entry, literal_raw(m.deposition_date)}}});
+        created.push_back({"_pdbx_database_status",
+                           {"entry_id", DATE},
+                           {{entry, literal_raw(m.deposition_date)}}});
     }
 
     const std::pair<const char*, const char*> CARRIERS[] = {
-        {"_refine", "ls_d_res_high"}, {"_reflns", "d_resolution_high"}, {"_em_3d_reconstruction", "resolution"}};
+        {"_refine", "ls_d_res_high"},
+        {"_reflns", "d_resolution_high"},
+        {"_em_3d_reconstruction", "resolution"}};
     std::vector<RawCategory*> found;
     const std::string* read_back = nullptr;
     for (const auto& c : CARRIERS) {
@@ -371,7 +386,8 @@ void patch_categories(const Structure& s, std::vector<RawCategory>& cats, std::v
         }
         created.push_back({"_refine",
                            {"entry_id", "pdbx_refine_id", "ls_d_res_high"},
-                           {{entry, m.methods.empty() ? "?" : literal_raw(m.methods[0]), format_real(*m.resolution)}}});
+                           {{entry, m.methods.empty() ? "?" : literal_raw(m.methods[0]),
+                             format_real(*m.resolution)}}});
     } else {
         for (std::size_t i = 0; i < found.size(); ++i) {
             const std::string* v = first_value(found[i], CARRIERS[i].second);
@@ -422,7 +438,8 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
     std::vector<std::pair<const Chain*, const Residue*>> residues;
     for (const Chain& c : s.models[0].chains) {
         for (const Residue& r : c.residues) {
-            if (branched.count(r.entity_id) != 0 && !r.label_asym_id.empty()) residues.emplace_back(&c, &r);
+            if (branched.count(r.entity_id) != 0 && !r.label_asym_id.empty())
+                residues.emplace_back(&c, &r);
         }
     }
     RawCategory* raw = find_raw(cats, "_pdbx_branch_scheme");
@@ -431,17 +448,22 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
     RawCategory out;
     out.name = raw != nullptr ? raw->name : "_pdbx_branch_scheme";
     if (raw != nullptr) out.items = raw->items;
-    for (const char* item : {"asym_id", "entity_id", "mon_id", "num", "pdb_asym_id", "pdb_mon_id", "pdb_seq_num",
-                             "auth_asym_id", "auth_mon_id", "auth_seq_num", "hetero"}) {
+    for (const char* item :
+         {"asym_id", "entity_id", "mon_id", "num", "pdb_asym_id", "pdb_mon_id", "pdb_seq_num",
+          "auth_asym_id", "auth_mon_id", "auth_seq_num", "hetero"}) {
         if (item_index(out, item) < 0) out.items.push_back(item);
     }
     // The string a cell stands for, to compare with the model's text.
-    const auto value = [](const RawCategory& c, const std::vector<std::string>& row, const char* item) {
+    const auto value = [](const RawCategory& c, const std::vector<std::string>& row,
+                          const char* item) {
         const int i = item_index(c, item);
-        return i >= 0 && static_cast<std::size_t>(i) < row.size() ? raw_literal(row[static_cast<std::size_t>(i)])
-                                                                   : std::string();
+        return i >= 0 && static_cast<std::size_t>(i) < row.size()
+                   ? raw_literal(row[static_cast<std::size_t>(i)])
+                   : std::string();
     };
-    const auto mon_id = [](const Residue& r) { return r.label_comp_id.empty() ? r.name : r.label_comp_id; };
+    const auto mon_id = [](const Residue& r) {
+        return r.label_comp_id.empty() ? r.name : r.label_comp_id;
+    };
 
     const std::size_t source_rows = raw != nullptr ? raw->rows.size() : 0;
     std::vector<bool> used(source_rows, false);
@@ -453,7 +475,8 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
         for (std::size_t i = 0; i < residues.size(); ++i) {
             if (match[i]) continue;
             for (std::size_t row = 0; row < source_rows; ++row) {
-                if (used[row] || !same(*residues[i].first, *residues[i].second, raw->rows[row])) continue;
+                if (used[row] || !same(*residues[i].first, *residues[i].second, raw->rows[row]))
+                    continue;
                 used[row] = true;
                 match[i] = row;
                 found[i] = how;
@@ -462,8 +485,10 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
         }
     };
     const auto names = [&](const char* asym, const char* mon, const char* seq) {
-        return [&value, &raw, asym, mon, seq](const Chain& c, const Residue& r, const std::vector<std::string>& row) {
-            return value(*raw, row, asym) == c.auth_id && value(*raw, row, seq) == std::to_string(r.seq_num) &&
+        return [&value, &raw, asym, mon, seq](const Chain& c, const Residue& r,
+                                              const std::vector<std::string>& row) {
+            return value(*raw, row, asym) == c.auth_id &&
+                   value(*raw, row, seq) == std::to_string(r.seq_num) &&
                    value(*raw, row, mon) == r.name;
         };
     };
@@ -487,7 +512,8 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
             if (!match[i]) continue;
             ++matched.first;
             const auto rows = source_order.find(asym);
-            if (rows != source_order.end() && k < rows->second.size() && rows->second[k] == *match[i]) {
+            if (rows != source_order.end() && k < rows->second.size() &&
+                rows->second[k] == *match[i]) {
                 ++matched.second;
             }
         }
@@ -529,7 +555,8 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
         if (named.count(asym) != 0 || rows.size() != members.size()) continue;
         bool same_components = true;
         for (std::size_t k = 0; k < rows.size() && same_components; ++k) {
-            same_components = value(*raw, raw->rows[rows[k]], "mon_id") == mon_id(*residues[members[k]].second);
+            same_components =
+                value(*raw, raw->rows[rows[k]], "mon_id") == mon_id(*residues[members[k]].second);
         }
         if (!same_components) continue;
         for (std::size_t k = 0; k < rows.size(); ++k) {
@@ -572,12 +599,14 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
         bool depositor_auth = found[i] == Found::BY_PDB;
         if (kept) {
             const std::vector<std::string>& src = raw->rows[*match[i]];
-            std::copy(src.begin(), src.begin() + static_cast<std::ptrdiff_t>(std::min(src.size(), row.size())),
+            std::copy(src.begin(),
+                      src.begin() + static_cast<std::ptrdiff_t>(std::min(src.size(), row.size())),
                       row.begin());
             if (found[i] == Found::BY_COMPONENT) {
-                depositor_auth = value(*raw, src, "auth_asym_id") != value(*raw, src, "pdb_asym_id") ||
-                                 value(*raw, src, "auth_mon_id") != value(*raw, src, "pdb_mon_id") ||
-                                 value(*raw, src, "auth_seq_num") != value(*raw, src, "pdb_seq_num");
+                depositor_auth =
+                    value(*raw, src, "auth_asym_id") != value(*raw, src, "pdb_asym_id") ||
+                    value(*raw, src, "auth_mon_id") != value(*raw, src, "pdb_mon_id") ||
+                    value(*raw, src, "auth_seq_num") != value(*raw, src, "pdb_seq_num");
             }
         } else {
             put("hetero", "n");
@@ -587,7 +616,8 @@ void regenerate_branch_scheme(const Structure& s, std::vector<RawCategory>& cats
             put("pdb_mon_id", r->name);
             put("pdb_seq_num", std::to_string(r->seq_num));
         }
-        if (edited.count(r->label_asym_id) != 0) put("num", std::to_string(++last_num[r->label_asym_id]));
+        if (edited.count(r->label_asym_id) != 0)
+            put("num", std::to_string(++last_num[r->label_asym_id]));
         put("asym_id", r->label_asym_id);
         put("entity_id", r->entity_id);
         put("mon_id", mon_id(*r));
@@ -650,12 +680,17 @@ void write_atom_site(const Structure& s, std::ostream& out) {
     const std::string TYPE_SYMBOL = "_atom_site.type_symbol";
     const std::string ALT_ID = "_atom_site.label_alt_id";
     const std::string AUTH_ASYM = "_atom_site.auth_asym_id";
-    static const char* const COLUMNS[] = {
-        "group_PDB",       "id",           "type_symbol",       "label_atom_id",  "label_alt_id",
-        "label_comp_id",   "label_asym_id", "label_entity_id",  "label_seq_id",   "pdbx_PDB_ins_code",
-        "Cartn_x",         "Cartn_y",      "Cartn_z",           "occupancy",      "B_iso_or_equiv",
-        "pdbx_formal_charge", "auth_seq_id", "auth_comp_id",    "auth_asym_id",   "auth_atom_id",
-        "pdbx_PDB_model_num"};
+    static const char* const COLUMNS[] = {"group_PDB",         "id",
+                                          "type_symbol",       "label_atom_id",
+                                          "label_alt_id",      "label_comp_id",
+                                          "label_asym_id",     "label_entity_id",
+                                          "label_seq_id",      "pdbx_PDB_ins_code",
+                                          "Cartn_x",           "Cartn_y",
+                                          "Cartn_z",           "occupancy",
+                                          "B_iso_or_equiv",    "pdbx_formal_charge",
+                                          "auth_seq_id",       "auth_comp_id",
+                                          "auth_asym_id",      "auth_atom_id",
+                                          "pdbx_PDB_model_num"};
     out << "loop_\n";
     for (const char* c : COLUMNS) out << "_atom_site." << c << '\n';
     char numbers[160];
@@ -673,32 +708,35 @@ void write_atom_site(const Structure& s, std::ostream& out) {
                 const std::string asym = name_token(r.label_asym_id, LABEL_ASYM);
                 const std::string entity = name_token(r.entity_id, LABEL_ENTITY);
                 const std::string seq = r.label_seq_id ? std::to_string(*r.label_seq_id) : ".";
-                const std::string icode = r.icode == ' ' ? "?" : name_token(std::string(1, r.icode), INS_CODE);
+                const std::string icode =
+                    r.icode == ' ' ? "?" : name_token(std::string(1, r.icode), INS_CODE);
                 for (const Atom& a : r.atoms) {
                     const std::string name = name_token(a.name, LABEL_ATOM);
                     const std::string label =
                         a.label_name.empty() ? name : name_token(a.label_name, LABEL_ATOM);
                     out << (r.het ? "HETATM" : "ATOM") << ' ' << ids[next++] << ' '
                         << name_token(a.element, TYPE_SYMBOL) << ' ' << label << ' '
-                        << (a.alt_loc == ' ' ? "." : name_token(std::string(1, a.alt_loc), ALT_ID)) << ' '
-                        << label_comp << ' ' << asym << ' ' << entity << ' ' << seq << ' ' << icode << ' ';
+                        << (a.alt_loc == ' ' ? "." : name_token(std::string(1, a.alt_loc), ALT_ID))
+                        << ' ' << label_comp << ' ' << asym << ' ' << entity << ' ' << seq << ' '
+                        << icode << ' ';
                     // "nan" and "inf" would print, but MolIO's reader rejects
                     // them, so the write would succeed into an unreadable file.
                     const double values[] = {a.xyz.x, a.xyz.y, a.xyz.z, a.occupancy, a.b_iso};
-                    static const char* const NAMES[] = {"Cartn_x", "Cartn_y", "Cartn_z", "occupancy",
-                                                        "B_iso_or_equiv"};
+                    static const char* const NAMES[] = {"Cartn_x", "Cartn_y", "Cartn_z",
+                                                        "occupancy", "B_iso_or_equiv"};
                     for (int k = 0; k < 5; ++k) {
                         if (!std::isfinite(values[k])) {
-                            throw FormatError("MolIO: mmCIF: atom " + a.name + " of " + r.name + " " + c.auth_id +
-                                              std::to_string(r.seq_num) +
+                            throw FormatError("MolIO: mmCIF: atom " + a.name + " of " + r.name +
+                                              " " + c.auth_id + std::to_string(r.seq_num) +
                                               (r.icode == ' ' ? "" : std::string(1, r.icode)) +
                                               " has a non-finite " + NAMES[k]);
                         }
                     }
-                    std::snprintf(numbers, sizeof numbers, "%.3f %.3f %.3f %.2f %.2f", a.xyz.x, a.xyz.y,
-                                  a.xyz.z, a.occupancy, a.b_iso);
-                    out << numbers << ' ' << (a.charge ? std::to_string(*a.charge) : "?") << ' ' << r.seq_num
-                        << ' ' << comp << ' ' << chain << ' ' << name << ' ' << model_number << '\n';
+                    std::snprintf(numbers, sizeof numbers, "%.3f %.3f %.3f %.2f %.2f", a.xyz.x,
+                                  a.xyz.y, a.xyz.z, a.occupancy, a.b_iso);
+                    out << numbers << ' ' << (a.charge ? std::to_string(*a.charge) : "?") << ' '
+                        << r.seq_num << ' ' << comp << ' ' << chain << ' ' << name << ' '
+                        << model_number << '\n';
                 }
             }
         }
@@ -729,8 +767,10 @@ std::vector<std::string> written_values(const OutTable& t, const std::string& it
         for (const std::vector<std::string>& row : t.rows) {
             const std::string& token = row[i];
             // text_field puts the field on a line of its own.
-            values.push_back(is_null_marker(token) ? std::string()
-                                                   : gemmi::cif::as_string(token[0] == '\n' ? token.substr(1) : token));
+            values.push_back(
+                is_null_marker(token)
+                    ? std::string()
+                    : gemmi::cif::as_string(token[0] == '\n' ? token.substr(1) : token));
         }
         break;
     }
@@ -747,16 +787,17 @@ std::string written_value(const OutTable& t, const std::string& item) {
 /// The header values a reader of the written block takes, for the title
 /// check: owned rows can carry extra items overriding the model's.
 struct WrittenHeader {
-    std::string block_name;  ///< printed after `data_` (printed_block_name)
-    std::string entry_id;    ///< `_entry.id`
-    std::string title;       ///< `_struct.title`
+    std::string block_name; ///< printed after `data_` (printed_block_name)
+    std::string entry_id;   ///< `_entry.id`
+    std::string title;      ///< `_struct.title`
 };
 
 /// \param conn_ids the `_struct_conn.id` written for each connection, in order.
 /// \param assembly_gens the `_pdbx_struct_assembly_gen` table as written; its
 /// first rows are the generators of Structure::assemblies, in order.
-void write_private(const Structure& s, const WrittenHeader& header, const std::vector<std::string>& conn_ids,
-                   const OutTable& assembly_gens, std::ostream& out) {
+void write_private(const Structure& s, const WrittenHeader& header,
+                   const std::vector<std::string>& conn_ids, const OutTable& assembly_gens,
+                   std::ostream& out) {
     OutTable st{"_vallis_structure", {}, {{}}};
     if (s.meta.model_numbers_explicit) {
         st.items.push_back("model_numbers_explicit");
@@ -796,11 +837,13 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // fields are the ones decoded from it. A stale one is dropped with the line.
     if (!s.meta.header_verbatim.empty() && !header_verbatim_stale(s.meta)) {
         st.items.push_back("header_verbatim");
-        st.rows[0].push_back(cif_quote(s.meta.header_verbatim, "_vallis_structure.header_verbatim"));
+        st.rows[0].push_back(
+            cif_quote(s.meta.header_verbatim, "_vallis_structure.header_verbatim"));
     }
     if (!s.meta.water_formul_absent.empty()) {
         st.items.push_back("water_formul_absent");
-        st.rows[0].push_back(cif_quote(s.meta.water_formul_absent, "_vallis_structure.water_formul_absent"));
+        st.rows[0].push_back(
+            cif_quote(s.meta.water_formul_absent, "_vallis_structure.water_formul_absent"));
     }
     // Provenance: the label ids are from_oemol's, not the source's.
     if (!s.meta.labels_derived.empty()) {
@@ -813,8 +856,10 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // Whether the record has PDB pairs decides only between no title and the
     // block name, so to_pdb_records runs only for a title that is one of them.
     const auto derivable = [&](const std::string& title) {
-        const std::string none = derived_title(s, true, header.title, header.entry_id, header.block_name);
-        const std::string named = derived_title(s, false, header.title, header.entry_id, header.block_name);
+        const std::string none =
+            derived_title(s, true, header.title, header.entry_id, header.block_name);
+        const std::string named =
+            derived_title(s, false, header.title, header.entry_id, header.block_name);
         if (title != none && title != named) return false;
         return none == named || (title == none) == written_block_has_pdb_pairs(s);
     };
@@ -851,8 +896,10 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     const std::map<std::string, int> derived = derived_formul_numbers(s);
     for (const Component& c : s.components) {
         const auto it = derived.find(c.id);
-        if (c.formul_number == 0 || (it != derived.end() && c.formul_number == it->second)) continue;
-        formul.rows.push_back({cif_quote(c.id, "_vallis_formul.comp_id"), std::to_string(c.formul_number)});
+        if (c.formul_number == 0 || (it != derived.end() && c.formul_number == it->second))
+            continue;
+        formul.rows.push_back(
+            {cif_quote(c.id, "_vallis_formul.comp_id"), std::to_string(c.formul_number)});
     }
     print_table(out, formul);
 
@@ -862,9 +909,11 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // value an item carries gets a null value, and the reader takes the
     // item's, so an edit of the item (in the model or in the file) reaches
     // the token. Every other value is listed.
-    OutTable tokens{"_vallis_entity_token", {"entity_id", "record", "ordinal", "token", "value"}, {}};
+    OutTable tokens{
+        "_vallis_entity_token", {"entity_id", "record", "ordinal", "token", "value"}, {}};
     const auto list = [&](const Entity& e, const char* record, const std::vector<SpecToken>& given,
-                          const std::vector<SpecToken>& derived, const std::vector<SpecToken>& carried) {
+                          const std::vector<SpecToken>& derived,
+                          const std::vector<SpecToken>& carried) {
         if (given == derived) return;
         const std::string id = cif_quote(e.id, "_vallis_entity_token.entity_id");
         if (given.empty()) tokens.rows.push_back({id, record, "1", ".", "."});
@@ -872,14 +921,16 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
             // A CHAIN list naming other chains than the entity's is stale (the
             // chains were edited); the item's list takes its place.
             const bool stale_chain = given[i].first == "CHAIN" && std::string(record) == "COMPND" &&
-                                     !e.strand_ids.empty() && compnd_chain_ids(given[i].second) != e.strand_ids;
+                                     !e.strand_ids.empty() &&
+                                     compnd_chain_ids(given[i].second) != e.strand_ids;
             // A value is always quoted, so a literal "." or "?" is told from
             // the null that stands for an item's value.
             const bool from_item =
                 stale_chain || std::find(carried.begin(), carried.end(), given[i]) != carried.end();
-            tokens.rows.push_back({id, record, std::to_string(i + 1),
-                                   cif_quote(given[i].first, "_vallis_entity_token.token"),
-                                   from_item ? "." : always_quoted(given[i].second, "_vallis_entity_token.value")});
+            tokens.rows.push_back(
+                {id, record, std::to_string(i + 1),
+                 cif_quote(given[i].first, "_vallis_entity_token.token"),
+                 from_item ? "." : always_quoted(given[i].second, "_vallis_entity_token.value")});
         }
     };
     for (const Entity& e : s.entities) {
@@ -897,38 +948,45 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
 
     // HET text (columns 31-70) has no mmCIF item; the reader derives none,
     // so only non-empty text is listed.
-    OutTable het{"_vallis_het_text", {"auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "auth_comp_id", "text"}, {}};
+    OutTable het{"_vallis_het_text",
+                 {"auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "auth_comp_id", "text"},
+                 {}};
     const std::vector<Chain> no_chains;
     for (const Chain& c : s.models.empty() ? no_chains : s.models[0].chains) {
         for (const Residue& r : c.residues) {
             const auto text = s.het_text.find(het_key({c.auth_id, r.seq_num, r.icode, r.name}));
             if (!r.het || text == s.het_text.end() || text->second.empty()) continue;
             const std::string icode(1, r.icode);
-            het.rows.push_back({cif_quote(c.auth_id, "_vallis_het_text.auth_asym_id"), std::to_string(r.seq_num),
-                                r.icode == ' ' ? "." : cif_quote(icode, "_vallis_het_text.pdbx_PDB_ins_code"),
-                                cif_quote(r.name, "_vallis_het_text.auth_comp_id"),
-                                always_quoted(text->second, "_vallis_het_text.text")});
+            het.rows.push_back(
+                {cif_quote(c.auth_id, "_vallis_het_text.auth_asym_id"), std::to_string(r.seq_num),
+                 r.icode == ' ' ? "." : cif_quote(icode, "_vallis_het_text.pdbx_PDB_ins_code"),
+                 cif_quote(r.name, "_vallis_het_text.auth_comp_id"),
+                 always_quoted(text->second, "_vallis_het_text.text")});
         }
     }
     print_table(out, het);
 
     // HET atom counts follow from the atoms on every read; a count the PDB
     // record gave otherwise (alternate conformers) is listed while it applies.
-    OutTable counts{"_vallis_het_count",
-                    {"auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "auth_comp_id", "count", "atoms"}, {}};
+    OutTable counts{
+        "_vallis_het_count",
+        {"auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code", "auth_comp_id", "count", "atoms"},
+        {}};
     for (const Chain& c : s.models.empty() ? no_chains : s.models[0].chains) {
         for (const Residue& r : c.residues) {
-            const auto count = s.het_atom_counts.find(het_key({c.auth_id, r.seq_num, r.icode, r.name}));
+            const auto count =
+                s.het_atom_counts.find(het_key({c.auth_id, r.seq_num, r.icode, r.name}));
             const int atoms = static_cast<int>(r.atoms.size());
             if (!r.het || count == s.het_atom_counts.end() || count->second.second != atoms ||
                 count->second.first == atoms) {
                 continue;
             }
             const std::string icode(1, r.icode);
-            counts.rows.push_back({cif_quote(c.auth_id, "_vallis_het_count.auth_asym_id"), std::to_string(r.seq_num),
-                                   r.icode == ' ' ? "." : cif_quote(icode, "_vallis_het_count.pdbx_PDB_ins_code"),
-                                   cif_quote(r.name, "_vallis_het_count.auth_comp_id"),
-                                   std::to_string(count->second.first), std::to_string(atoms)});
+            counts.rows.push_back(
+                {cif_quote(c.auth_id, "_vallis_het_count.auth_asym_id"), std::to_string(r.seq_num),
+                 r.icode == ' ' ? "." : cif_quote(icode, "_vallis_het_count.pdbx_PDB_ins_code"),
+                 cif_quote(r.name, "_vallis_het_count.auth_comp_id"),
+                 std::to_string(count->second.first), std::to_string(atoms)});
         }
     }
     print_table(out, counts);
@@ -947,12 +1005,14 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
     // without atoms do not reach it. A generator whose chains the reader
     // would not derive from its list as written is listed under the row's
     // written key items, which an edited or removed row no longer matches.
-    OutTable chains{"_vallis_assembly_chains", {"assembly_id", "oper_expression", "asym_id_list", "auth_asym_id_list"},
+    OutTable chains{"_vallis_assembly_chains",
+                    {"assembly_id", "oper_expression", "asym_id_list", "auth_asym_id_list"},
                     {}};
     if (!s.assemblies.empty()) {
         const std::map<std::string, std::string> label_chains = label_asym_chains(s);
         const std::vector<std::string> ids = written_values(assembly_gens, "assembly_id");
-        const std::vector<std::string> expressions = written_values(assembly_gens, "oper_expression");
+        const std::vector<std::string> expressions =
+            written_values(assembly_gens, "oper_expression");
         const std::vector<std::string> lists = written_values(assembly_gens, "asym_id_list");
         std::size_t row = 0;
         for (const Assembly& a : s.assemblies) {
@@ -964,10 +1024,11 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
                 if (derived_assembly_chains(label_chains, written(lists)) == g.chains) continue;
                 std::string listed;
                 for (const std::string& c : g.chains) listed += (listed.empty() ? "" : ",") + c;
-                chains.rows.push_back({cif_quote(written(ids), "_vallis_assembly_chains.assembly_id"),
-                                       cif_quote(written(expressions), "_vallis_assembly_chains.oper_expression"),
-                                       cif_quote(written(lists), "_vallis_assembly_chains.asym_id_list"),
-                                       cif_quote(listed, "_vallis_assembly_chains.auth_asym_id_list")});
+                chains.rows.push_back(
+                    {cif_quote(written(ids), "_vallis_assembly_chains.assembly_id"),
+                     cif_quote(written(expressions), "_vallis_assembly_chains.oper_expression"),
+                     cif_quote(written(lists), "_vallis_assembly_chains.asym_id_list"),
+                     cif_quote(listed, "_vallis_assembly_chains.auth_asym_id_list")});
             }
         }
     }
@@ -982,9 +1043,11 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
         const PartnerAtoms partners(s);
         for (std::size_t i = 0; i < s.connections.size() && i < conn_ids.size(); ++i) {
             const Connection& c = s.connections[i];
-            for (const auto& [partner, p] : {std::make_pair("1", &c.p1), std::make_pair("2", &c.p2)}) {
+            for (const auto& [partner, p] :
+                 {std::make_pair("1", &c.p1), std::make_pair("2", &c.p2)}) {
                 if (p->element == derived_conn_element(*p, partners.element_of(*p))) continue;
-                elements.rows.push_back({cif_quote(conn_ids[i], "_vallis_conn_element.conn_id"), partner,
+                elements.rows.push_back({cif_quote(conn_ids[i], "_vallis_conn_element.conn_id"),
+                                         partner,
                                          cif_quote(p->element, "_vallis_conn_element.element")});
             }
         }
@@ -1007,9 +1070,11 @@ void write_private(const Structure& s, const WrittenHeader& header, const std::v
         if (i == stale_header) continue;
         std::string tag = s.extra_pdb_records[i].first;
         tag.erase(tag.find_last_not_of(' ') + 1);
-        rec.rows.push_back({std::to_string(i + 1), cif_quote(tag, "_vallis_pdb_record.tag"),
-                            always_quoted(s.extra_pdb_records[i].second, "_vallis_pdb_record.value")});
-        if (any_position) rec.rows.back().push_back(position(i) >= 0 ? std::to_string(position(i)) : "?");
+        rec.rows.push_back(
+            {std::to_string(i + 1), cif_quote(tag, "_vallis_pdb_record.tag"),
+             always_quoted(s.extra_pdb_records[i].second, "_vallis_pdb_record.value")});
+        if (any_position)
+            rec.rows.back().push_back(position(i) >= 0 ? std::to_string(position(i)) : "?");
     }
     print_table(out, rec);
 }
@@ -1022,7 +1087,7 @@ void write_segments(const Structure& s, std::ostream& out) {
     OutTable t{"_vallis_segment", {"model_num", "residue_ordinal", "segment"}, {}};
     for (const Model& m : s.models) {
         const std::vector<int> derived = derived_segments(s, m);
-        std::vector<std::pair<std::size_t, int>> starts;  // written ordinal, segment
+        std::vector<std::pair<std::size_t, int>> starts; // written ordinal, segment
         bool differs = false;
         std::size_t index = 0, ordinal = 0;
         for (const Chain& c : m.chains) {
@@ -1031,7 +1096,8 @@ void write_segments(const Structure& s, std::ostream& out) {
                 if (r.atoms.empty()) continue;
                 ++ordinal;
                 differs = differs || r.segment != derived_segment;
-                if (starts.empty() || starts.back().second != r.segment) starts.emplace_back(ordinal, r.segment);
+                if (starts.empty() || starts.back().second != r.segment)
+                    starts.emplace_back(ordinal, r.segment);
             }
         }
         if (!differs) continue;
@@ -1047,7 +1113,9 @@ void write_segments(const Structure& s, std::ostream& out) {
 /// instead of perceiving one. Atoms are named by the ids written in
 /// `_atom_site`, so the category needs the coordinates beside it.
 void write_bonds(const Structure& s, std::ostream& out) {
-    OutTable t{"_vallis_bond", {"model_num", "atom_id_1", "atom_id_2", "value_order", "pdbx_aromatic_flag"}, {}};
+    OutTable t{"_vallis_bond",
+               {"model_num", "atom_id_1", "atom_id_2", "value_order", "pdbx_aromatic_flag"},
+               {}};
     for (const Model& m : s.models) {
         if (m.bonds.empty()) continue;
         const std::vector<int> ids = written_ids(m);
@@ -1072,14 +1140,14 @@ void write_bonds(const Structure& s, std::ostream& out) {
             const int* x = id_of(b.a);
             const int* y = id_of(b.b);
             if (x == nullptr || y == nullptr) continue;
-            t.rows.push_back({model_number, std::to_string(*x), std::to_string(*y), value_order_text(b.order),
-                              b.aromatic ? "Y" : "N"});
+            t.rows.push_back({model_number, std::to_string(*x), std::to_string(*y),
+                              value_order_text(b.order), b.aromatic ? "Y" : "N"});
         }
     }
     print_table(out, t);
 }
 
-}  // namespace
+} // namespace
 
 // --- shared helpers ---------------------------------------------------------------------------
 
@@ -1122,7 +1190,8 @@ OutTable owned_table(const Structure& s, const std::string& category) {
         // Rows numbered by position are filed by element identity, one key per model row.
         const std::vector<std::string> identities = identity_keys(s, spec.category);
         for (std::size_t i = 0; i < rows.size(); ++i) {
-            const std::string key = i < identities.size() ? identities[i] : join_key(rows[i], spec.key_items);
+            const std::string key =
+                i < identities.size() ? identities[i] : join_key(rows[i], spec.key_items);
             const auto items = extra->second.find(key);
             if (items != extra->second.end()) merge_extra(rows[i], items->second, modelled);
         }
@@ -1175,7 +1244,8 @@ std::string cif_quote(const std::string& value, const std::string& item) {
     if (value.empty()) return "''";
     const bool single = value.find('\'') != std::string::npos;
     const bool dbl = value.find('"') != std::string::npos;
-    if (value.find_first_of("\n\r") != std::string::npos || (single && dbl)) return text_field(value);
+    if (value.find_first_of("\n\r") != std::string::npos || (single && dbl))
+        return text_field(value);
     // gemmi, like CIF 1.1, reads a bare value only as printable ASCII ('!'..'~');
     // any other byte (a space, a control character, a Latin-1 or UTF-8 byte) is
     // accepted only inside quotes.
@@ -1183,7 +1253,8 @@ std::string cif_quote(const std::string& value, const std::string& item) {
         return static_cast<unsigned char>(c) >= '!' && static_cast<unsigned char>(c) <= '~';
     });
     static const std::string LEADING = "_#$'\"[];";
-    const bool bare = bare_chars && LEADING.find(value[0]) == std::string::npos && !reserved_word(value);
+    const bool bare =
+        bare_chars && LEADING.find(value[0]) == std::string::npos && !reserved_word(value);
     // A token longer than a line cannot be written within the limit; a text
     // field at least keeps everything else off its line.
     if (value.size() + (bare ? 0 : 2) > MAX_LINE) return text_field(value);
@@ -1244,7 +1315,8 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
     // Spec 7.2: entry, audit_conform, then the owned carriers in table order
     // with the regenerated categories beside their related ones.
     const OutTable entry = owned_table(s, "_entry");
-    const WrittenHeader header{name, written_value(entry, "id"), written_value(owned_table(s, "_struct"), "title")};
+    const WrittenHeader header{name, written_value(entry, "id"),
+                               written_value(owned_table(s, "_struct"), "title")};
     print_table(text, entry);
     RawCategory* conform = find_raw(extra, "_audit_conform");
     if (conform != nullptr) print_table(text, raw_table(*conform));
@@ -1262,10 +1334,13 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
         if (cat == "_entity_poly") {
             print_table(text, plain_table("_struct_asym", regenerated_rows(s, "_struct_asym")));
         } else if (cat == "_pdbx_poly_seq_scheme") {
-            print_table(text, plain_table("_pdbx_nonpoly_scheme", regenerated_rows(s, "_pdbx_nonpoly_scheme")));
+            print_table(text, plain_table("_pdbx_nonpoly_scheme",
+                                          regenerated_rows(s, "_pdbx_nonpoly_scheme")));
         } else if (cat == "_chem_comp") {
-            print_table(text, plain_table("_chem_comp_atom", regenerated_rows(s, "_chem_comp_atom")));
-            print_table(text, plain_table("_chem_comp_bond", regenerated_rows(s, "_chem_comp_bond")));
+            print_table(text,
+                        plain_table("_chem_comp_atom", regenerated_rows(s, "_chem_comp_atom")));
+            print_table(text,
+                        plain_table("_chem_comp_bond", regenerated_rows(s, "_chem_comp_bond")));
         }
     }
     if (include_atoms) {
@@ -1288,5 +1363,5 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
     out << text.str();
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

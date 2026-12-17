@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Check MolHealth's C++ with clang-format and clang-tidy; exit non-zero on any
-# finding. MolIO is left out until its own formatting pass (see BACKLOG.md).
+# Check MolHealth's and MolIO's C++ with clang-format and clang-tidy; exit
+# non-zero on any finding.
 #
 # Usage: bash scripts/lint_cpp.sh <build-dir>
 #   <build-dir> must hold the compile_commands.json clang-tidy reads.
@@ -21,15 +21,24 @@ build_dir=$(cd "$build_dir" && pwd)
 cd "$repo_root"
 
 # git ls-files keeps generated sources (SWIG wrappers, build outputs) out.
-lint_dirs=(include/vallis/chem/MolHealth src/MolHealth tests/cpp/MolHealth)
+lint_dirs=(
+    include/vallis/chem/MolHealth src/MolHealth tests/cpp/MolHealth
+    include/vallis/chem/MolIO src/MolIO tests/cpp/MolIO
+)
+listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }
+# grep exits 1 on no match; "|| true" lets the empty-list guard report it.
 format_files=()
 while IFS= read -r f; do format_files+=("$f"); done \
-    < <(git ls-files -- "${lint_dirs[@]}" | grep -E '\.(h|hpp|cpp)$')
+    < <(grep -E '\.(h|hpp|cpp)$' <<<"$listing" || true)
+if [[ ${#format_files[@]} -eq 0 ]]; then
+    echo "error: no C++ files to lint" >&2
+    exit 2
+fi
 # Headers are checked through the translation units that include them
 # (.clang-tidy's HeaderFilterRegex); they have no compile command of their own.
 tidy_files=()
 while IFS= read -r f; do tidy_files+=("$f"); done \
-    < <(printf '%s\n' "${format_files[@]}" | grep -E '\.cpp$')
+    < <(grep -E '\.cpp$' <<<"$listing" || true)
 
 status=0
 

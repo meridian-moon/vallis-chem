@@ -32,7 +32,7 @@ std::string raw_literal(const std::string& raw);
 
 /// \brief A category of a data block; a tag-value category is one row.
 struct Table {
-    std::string category;   ///< "_atom_site"
+    std::string category; ///< "_atom_site"
     std::size_t row_count = 0;
     /// Lower-cased item name -> (CIF item, column within a loop item).
     std::map<std::string, std::pair<const gemmi::cif::Item*, std::size_t>> columns;
@@ -57,9 +57,9 @@ struct Table {
     /// \brief A resolved column, so a loop over many rows looks the item
     /// up once.
     struct Column {
-        const gemmi::cif::Item* item = nullptr;  ///< null for a missing column
-        std::size_t col = 0;                     ///< column within a loop item
-        std::string name;                        ///< item name as asked, for messages
+        const gemmi::cif::Item* item = nullptr; ///< null for a missing column
+        std::size_t col = 0;                    ///< column within a loop item
+        std::string name;                       ///< item name as asked, for messages
     };
     Column column(const std::string& item) const;
     /// The item-name accessors above, for a resolved column; each returns
@@ -74,5 +74,5 @@ struct Table {
 /// has no columns when the category is absent.
 Table find_table(const gemmi::cif::Block& block, const std::string& category);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

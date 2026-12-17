@@ -44,12 +44,13 @@ const std::string& cell_text(const std::string& value, std::string& buffer) {
 bool starts_with_lower(const std::string& tag, const std::string& prefix) {
     if (tag.size() < prefix.size()) return false;
     for (std::size_t i = 0; i < prefix.size(); ++i) {
-        if (static_cast<char>(std::tolower(static_cast<unsigned char>(tag[i]))) != prefix[i]) return false;
+        if (static_cast<char>(std::tolower(static_cast<unsigned char>(tag[i]))) != prefix[i])
+            return false;
     }
     return true;
 }
 
-}  // namespace
+} // namespace
 
 bool is_null(const std::string& raw) { return raw_is_null(raw); }
 
@@ -57,9 +58,7 @@ std::string literal_raw(const std::string& text) { return raw_from_text(text); }
 
 std::string raw_literal(const std::string& raw) { return text_from_raw(raw); }
 
-bool Table::has(const std::string& item) const {
-    return columns.count(lower(item)) != 0;
-}
+bool Table::has(const std::string& item) const { return columns.count(lower(item)) != 0; }
 
 Table::Column Table::column(const std::string& item) const {
     Column c;
@@ -179,5 +178,5 @@ Table find_table(const gemmi::cif::Block& block, const std::string& category) {
     return table;
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

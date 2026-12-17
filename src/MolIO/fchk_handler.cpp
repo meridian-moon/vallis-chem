@@ -12,26 +12,25 @@ namespace builtin {
 FormatInfo FchkHandler::info() const {
     return {
         "FCHK",
-        { ".fchk", ".fch" },
+        {".fchk", ".fch"},
         "Gaussian formatted checkpoint (molecule + QM scalars; read-only)",
-        true,   // supports_read
-        false,  // supports_write
-        false,  // supports_threaded_read
-        false   // supports_threaded_write
+        true,  // supports_read
+        false, // supports_write
+        false, // supports_threaded_read
+        false  // supports_threaded_write
     };
 }
 
-std::unique_ptr<MolSource> FchkHandler::make_reader(
-    const std::string& path, const std::any&) const {
+std::unique_ptr<MolSource> FchkHandler::make_reader(const std::string& path,
+                                                    const std::any&) const {
     return std::make_unique<FchkMolSource>(path);
 }
 
-std::unique_ptr<MolSink> FchkHandler::make_writer(
-    const std::string&, const std::any&) const {
+std::unique_ptr<MolSink> FchkHandler::make_writer(const std::string&, const std::any&) const {
     throw FormatError("MolIO: FCHK is read-only; writing is not supported");
 }
 
-}  // namespace builtin
+} // namespace builtin
 
 /// Force-link function so the FCHK handler's static registration survives static
 /// linking (mirrors oeio_force_link_cube_handler).
@@ -41,6 +40,6 @@ void oeio_force_link_fchk_handler() {
     // initializer) from the static library.
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO
 
 VALLIS_MOLIO_REGISTER_FORMAT(Vallis::MolIO::builtin::FchkHandler)

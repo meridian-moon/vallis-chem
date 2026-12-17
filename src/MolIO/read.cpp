@@ -10,13 +10,11 @@ namespace Vallis::MolIO {
 MolRange read(const std::string& path) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
-        throw FormatError(
-            "MolIO: unrecognized file extension for '" + path + "'");
+        throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
     }
     auto source = handler->make_reader(path, std::any{});
     if (!source) {
-        throw FileError(
-            "MolIO: failed to create reader for '" + path + "'");
+        throw FileError("MolIO: failed to create reader for '" + path + "'");
     }
     return MolRange(std::move(source));
 }
@@ -24,21 +22,18 @@ MolRange read(const std::string& path) {
 MolRange read(const std::string& path, std::any config) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
-        throw FormatError(
-            "MolIO: unrecognized file extension for '" + path + "'");
+        throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
     }
     auto source = handler->make_reader(path, config);
     if (!source) {
-        throw FileError(
-            "MolIO: failed to create reader for '" + path + "'");
+        throw FileError("MolIO: failed to create reader for '" + path + "'");
     }
     return MolRange(std::move(source));
 }
 
 MolRange read(OEPlatform::oeifstream& stream, const std::string& format_hint) {
     if (format_hint.empty()) {
-        throw FormatError(
-            "MolIO: stream-based read requires a format hint");
+        throw FormatError("MolIO: stream-based read requires a format hint");
     }
 
     // Construct the extension with a leading dot if not already present.
@@ -49,16 +44,14 @@ MolRange read(OEPlatform::oeifstream& stream, const std::string& format_hint) {
 
     auto* handler = FormatRegistry::instance().lookup_ext(ext);
     if (!handler) {
-        throw FormatError(
-            "MolIO: unrecognized format hint '" + format_hint + "'");
+        throw FormatError("MolIO: unrecognized format hint '" + format_hint + "'");
     }
 
     auto source = handler->make_reader(stream, std::any{});
     if (!source) {
-        throw FileError(
-            "MolIO: failed to create stream reader for format '" + format_hint + "'");
+        throw FileError("MolIO: failed to create stream reader for format '" + format_hint + "'");
     }
     return MolRange(std::move(source));
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

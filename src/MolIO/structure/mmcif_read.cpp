@@ -17,10 +17,10 @@
 
 #include "../gz_suffix.h"
 #include "cif_table.h"
+#include "gemmi/cif.hpp"
 #include "gunzip.h"
 #include "mmcif_carriers.h"
 #include "pdb_format.h"
-#include "gemmi/cif.hpp"
 
 namespace Vallis::MolIO {
 namespace structure {
@@ -71,13 +71,12 @@ void check_duplicates(const gemmi::cif::Block& block) {
 /// in a residue).
 bool is_two_letter_element(const std::string& sym) {
     static const std::set<std::string> ELEMENTS = {
-        "HE", "LI", "BE", "NE", "NA", "MG", "AL", "SI", "CL", "AR", "CA", "SC", "TI", "CR",
-        "MN", "FE", "CO", "NI", "CU", "ZN", "GA", "GE", "AS", "SE", "BR", "KR", "RB", "SR",
-        "ZR", "NB", "MO", "TC", "RU", "RH", "PD", "AG", "CD", "IN", "SN", "SB", "TE", "XE",
-        "CS", "BA", "LA", "CE", "PR", "ND", "PM", "SM", "EU", "GD", "TB", "DY", "HO", "ER",
-        "TM", "YB", "LU", "HF", "TA", "RE", "OS", "IR", "PT", "AU", "HG", "TL", "PB", "BI",
-        "PO", "AT", "RN", "FR", "RA", "AC", "TH", "PA", "NP", "PU", "AM", "CM", "BK", "CF",
-        "ES", "FM", "MD", "NO", "LR"};
+        "HE", "LI", "BE", "NE", "NA", "MG", "AL", "SI", "CL", "AR", "CA", "SC", "TI", "CR", "MN",
+        "FE", "CO", "NI", "CU", "ZN", "GA", "GE", "AS", "SE", "BR", "KR", "RB", "SR", "ZR", "NB",
+        "MO", "TC", "RU", "RH", "PD", "AG", "CD", "IN", "SN", "SB", "TE", "XE", "CS", "BA", "LA",
+        "CE", "PR", "ND", "PM", "SM", "EU", "GD", "TB", "DY", "HO", "ER", "TM", "YB", "LU", "HF",
+        "TA", "RE", "OS", "IR", "PT", "AU", "HG", "TL", "PB", "BI", "PO", "AT", "RN", "FR", "RA",
+        "AC", "TH", "PA", "NP", "PU", "AM", "CM", "BK", "CF", "ES", "FM", "MD", "NO", "LR"};
     return ELEMENTS.count(sym) != 0;
 }
 
@@ -87,7 +86,8 @@ std::string guess_element(const std::string& atom_name, bool het) {
     if (!atom_name.empty() && std::isdigit(static_cast<unsigned char>(atom_name[0]))) {
         for (char c : atom_name)
             if (std::isalpha(static_cast<unsigned char>(c)))
-                return std::string(1, static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
+                return std::string(1,
+                                   static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
         return {};
     }
     std::string letters;
@@ -144,8 +144,7 @@ struct TypeTables {
     /// HETATM decision for a file without a group_PDB column.
     bool is_het(const std::string& entity_id, const std::string& label_comp,
                 const std::string& name) const {
-        if (!have_entity && !have_chem_comp)
-            return name == "HOH" || name == "WAT" || name == "DOD";
+        if (!have_entity && !have_chem_comp) return name == "HOH" || name == "WAT" || name == "DOD";
         const std::string kind = entity_kind(entity_id);
         if (kind == "non-polymer" || kind == "water") return true;
         auto it = comp_type.find(label_comp);
@@ -162,8 +161,8 @@ struct ResidueKey {
     int seq = 0;
     char icode = ' ';
     bool operator==(const ResidueKey& o) const {
-        return chain == o.chain && name == o.name && label_asym == o.label_asym &&
-               seq == o.seq && icode == o.icode;
+        return chain == o.chain && name == o.name && label_asym == o.label_asym && seq == o.seq &&
+               icode == o.icode;
     }
 };
 
@@ -201,7 +200,7 @@ void assign_segments(const gemmi::cif::Block& block, Structure& s) {
         }
     }
     const Table t = find_table(block, "_vallis_segment");
-    std::map<std::size_t, std::map<int, int>> listed;  // model index -> ordinal -> segment
+    std::map<std::size_t, std::map<int, int>> listed; // model index -> ordinal -> segment
     for (std::size_t row = 0; row < t.rows(); ++row) {
         const std::optional<int> number = parse_int(t.str(row, "model_num", "1"));
         const std::optional<int> ordinal = parse_int(t.str(row, "residue_ordinal", ""));
@@ -253,8 +252,8 @@ Structure convert_block(const gemmi::cif::Block& block) {
     const Table atoms = find_table(block, "_atom_site");
     for (const char* required : {"Cartn_x", "Cartn_y", "Cartn_z"}) {
         if (!atoms.has(required))
-            throw BlockError(std::string("MolIO: block ") + block.name +
-                             ": _atom_site." + required + " is missing");
+            throw BlockError(std::string("MolIO: block ") + block.name + ": _atom_site." +
+                             required + " is missing");
     }
     if (!atoms.has("auth_atom_id") && !atoms.has("label_atom_id"))
         throw BlockError("MolIO: block " + block.name +
@@ -273,7 +272,7 @@ Structure convert_block(const gemmi::cif::Block& block) {
         ResidueKey key;
         bool have_key = false;
     };
-    std::vector<Cursor> cursors;  // parallel to s.models
+    std::vector<Cursor> cursors; // parallel to s.models
     std::unordered_map<int, std::size_t> model_index;
     // Looked up once: the loop below reads every column on every row.
     const Table::Column model_num = atoms.column("pdbx_PDB_model_num");
@@ -372,7 +371,8 @@ Structure convert_block(const gemmi::cif::Block& block) {
         residue.atoms.push_back(std::move(a));
         const std::string id = atoms.str(row, atom_id, "");
         if (!id.empty()) {
-            const AtomRef ref{model.chains.size() - 1, chain.residues.size() - 1, residue.atoms.size() - 1};
+            const AtomRef ref{model.chains.size() - 1, chain.residues.size() - 1,
+                              residue.atoms.size() - 1};
             const auto [it, fresh] = ids[mi].emplace(id, ref);
             if (!fresh) it->second.reset();
         }
@@ -385,7 +385,7 @@ Structure convert_block(const gemmi::cif::Block& block) {
     return s;
 }
 
-}  // namespace
+} // namespace
 
 namespace {
 
@@ -400,7 +400,7 @@ std::string drain(OEPlatform::oeistream& in) {
     return out;
 }
 
-}  // namespace
+} // namespace
 
 // OEPlatform's oeigzstream reports a truncated or corrupt stream as a clean
 // end of input, so a file cut where the decoded text happens to end a data
@@ -408,7 +408,8 @@ std::string drain(OEPlatform::oeistream& in) {
 // trailer and reports input that ends inside a member.
 std::string gunzip(const std::string& bytes, const std::string& path) {
     z_stream zs{};
-    if (inflateInit2(&zs, 15 + 16) != Z_OK) throw FileError("MolIO: cannot initialize gzip decoder for " + path);
+    if (inflateInit2(&zs, 15 + 16) != Z_OK)
+        throw FileError("MolIO: cannot initialize gzip decoder for " + path);
     struct InflateEnd {
         z_stream* zs;
         ~InflateEnd() { inflateEnd(zs); }
@@ -443,7 +444,8 @@ std::string gunzip(const std::string& bytes, const std::string& path) {
         }
         if (rc == Z_BUF_ERROR && zs.avail_in == 0 && fed == bytes.size())
             throw FormatError("MolIO: truncated gzip file: " + path);
-        throw FormatError("MolIO: corrupt gzip file: " + path + (zs.msg ? std::string(" (") + zs.msg + ")" : ""));
+        throw FormatError("MolIO: corrupt gzip file: " + path +
+                          (zs.msg ? std::string(" (") + zs.msg + ")" : ""));
     }
 }
 
@@ -472,12 +474,11 @@ struct MmcifDocument::Impl {
     std::vector<std::string> skipped;
 };
 
-MmcifDocument::MmcifDocument(std::string text, const std::string& source_name)
-    : impl_(new Impl) {
+MmcifDocument::MmcifDocument(std::string text, const std::string& source_name) : impl_(new Impl) {
     impl_->text = std::move(text);
     try {
-        impl_->doc = gemmi::cif::read_memory(impl_->text.data(), impl_->text.size(),
-                                             source_name.c_str(), 0);
+        impl_->doc =
+            gemmi::cif::read_memory(impl_->text.data(), impl_->text.size(), source_name.c_str(), 0);
     } catch (const std::exception& e) {
         throw FormatError(std::string("MolIO: mmCIF syntax error: ") + e.what());
     }
@@ -514,5 +515,5 @@ std::vector<RawCategory> MmcifDocument::raw_categories(std::size_t i) const {
     return structure::raw_categories(impl_->doc.blocks.at(impl_->coordinate_blocks.at(i)));
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

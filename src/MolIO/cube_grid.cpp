@@ -11,8 +11,7 @@
 namespace Vallis::MolIO {
 namespace cube {
 
-void validate_cube_shape(unsigned long natom, std::size_t ngrid,
-                         int nx, int ny, int nz) {
+void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny, int nz) {
     if (ngrid == 0) {
         throw FormatError("MolIO: CUBE requires at least one grid");
     }
@@ -36,16 +35,14 @@ void validate_cube_shape(unsigned long natom, std::size_t ngrid,
     if (nx < 1 || ny < 1 || nz < 1) {
         throw FormatError("MolIO: CUBE: grid dimensions must be positive");
     }
-    if (nx > MAX_VOXELS_PER_DIM || ny > MAX_VOXELS_PER_DIM ||
-        nz > MAX_VOXELS_PER_DIM) {
+    if (nx > MAX_VOXELS_PER_DIM || ny > MAX_VOXELS_PER_DIM || nz > MAX_VOXELS_PER_DIM) {
         throw FormatError("MolIO: CUBE: voxel count per dimension must be <= " +
                           std::to_string(MAX_VOXELS_PER_DIM));
     }
     // Bound the total element count (voxels * ngrid) to the reader's ceiling.
     // The division form is overflow-safe: ngrid >= 1, so no product is formed.
     const std::size_t voxels =
-        static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) *
-        static_cast<std::size_t>(nz);
+        static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz);
     if (voxels > MAX_TOTAL_ELEMENTS / ngrid) {
         throw FormatError("MolIO: CUBE: total grid element count exceeds limit (" +
                           std::to_string(MAX_TOTAL_ELEMENTS) + " floats)");
@@ -62,31 +59,29 @@ bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
             if (i == j) continue;
-            if (std::fabs(ax.vec[i][j]) > tol) return false;  // off-diagonal -> skew
+            if (std::fabs(ax.vec[i][j]) > tol) return false; // off-diagonal -> skew
         }
     }
     const double s0 = ax.vec[0][0];
     const double s1 = ax.vec[1][1];
     const double s2 = ax.vec[2][2];
-    if (s0 <= tol || s1 <= tol || s2 <= tol) return false;    // reflected/zero
-    if (std::fabs(s0 - s1) > tol || std::fabs(s0 - s2) > tol) return false;  // anisotropic
+    if (s0 <= tol || s1 <= tol || s2 <= tol) return false;                  // reflected/zero
+    if (std::fabs(s0 - s1) > tol || std::fabs(s0 - s2) > tol) return false; // anisotropic
     spacing_out = s0;
     return true;
 }
 
-void origin_to_mid(const double origin[3], const int nvox[3], double spacing,
-                   double mid_out[3]) {
+void origin_to_mid(const double origin[3], const int nvox[3], double spacing, double mid_out[3]) {
     for (int i = 0; i < 3; ++i) {
         mid_out[i] = origin[i] + spacing * ((nvox[i] - 1) / 2.0);
     }
 }
 
-void mid_to_origin(const double mid[3], const int nvox[3], double spacing,
-                   double origin_out[3]) {
+void mid_to_origin(const double mid[3], const int nvox[3], double spacing, double origin_out[3]) {
     for (int i = 0; i < 3; ++i) {
         origin_out[i] = mid[i] - spacing * ((nvox[i] - 1) / 2.0);
     }
 }
 
-}  // namespace cube
-}  // namespace Vallis::MolIO
+} // namespace cube
+} // namespace Vallis::MolIO

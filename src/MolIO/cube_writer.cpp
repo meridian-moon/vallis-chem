@@ -20,8 +20,8 @@ namespace {
 constexpr double GEOM_TOL = 1e-4;
 
 bool same_geometry(const OESystem::OEScalarGrid& a, const OESystem::OEScalarGrid& b) {
-    if (a.GetXDim() != b.GetXDim() || a.GetYDim() != b.GetYDim() ||
-        a.GetZDim() != b.GetZDim()) return false;
+    if (a.GetXDim() != b.GetXDim() || a.GetYDim() != b.GetYDim() || a.GetZDim() != b.GetZDim())
+        return false;
     if (std::fabs(a.GetSpacing() - b.GetSpacing()) > GEOM_TOL) return false;
     return std::fabs(a.GetXMin() - b.GetXMin()) <= GEOM_TOL &&
            std::fabs(a.GetYMin() - b.GetYMin()) <= GEOM_TOL &&
@@ -34,17 +34,18 @@ void require_finite(double value, const char* what) {
         throw FormatError(std::string("MolIO: CUBE: non-finite ") + what);
     }
 }
-}  // namespace
+} // namespace
 
 CubeMolSink::CubeMolSink(const std::string& path) : path_(path) {}
 
 bool CubeMolSink::write(const OEChem::OEMolBase&) {
-    throw FormatError("MolIO: CUBE requires at least one grid; use "
-                      "append(mol, grid) / writer.append(mol, *grids)");
+    throw FormatError(
+        "MolIO: CUBE requires at least one grid; use "
+        "append(mol, grid) / writer.append(mol, *grids)");
 }
 
 bool CubeMolSink::write(const OEChem::OEMolBase& mol,
-                       const std::vector<const OESystem::OEScalarGrid*>& grids) {
+                        const std::vector<const OESystem::OEScalarGrid*>& grids) {
     if (grids.empty()) {
         throw FormatError("MolIO: CUBE requires at least one grid");
     }
@@ -90,8 +91,7 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     // axis tolerance, since is_axis_aligned_uniform() would then treat the axis
     // as degenerate and refuse the file. For an Angstrom-origin grid the file
     // stores spacing in Bohr, so the Bohr magnitude is what must clear the tol.
-    const double spacing_bohr_check =
-        static_cast<double>(spacing) / cube::BOHR_TO_ANGSTROM;
+    const double spacing_bohr_check = static_cast<double>(spacing) / cube::BOHR_TO_ANGSTROM;
     if (!std::isfinite(spacing) || spacing_bohr_check <= cube::AXIS_TOL) {
         throw FormatError("MolIO: CUBE: grid spacing must be finite and positive");
     }
@@ -139,20 +139,19 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     // Convert Angstrom geometry back to Bohr for the file.
     const double inv = 1.0 / cube::BOHR_TO_ANGSTROM;
     const double spacing_bohr = spacing * inv;
-    const double mid_ang[3] = { midx, midy, midz };
-    const int nvox[3] = { nx, ny, nz };
+    const double mid_ang[3] = {midx, midy, midz};
+    const int nvox[3] = {nx, ny, nz};
     double origin_ang[3];
     cube::mid_to_origin(mid_ang, nvox, spacing, origin_ang);
-    const double origin_bohr[3] = { origin_ang[0] * inv, origin_ang[1] * inv,
-                                    origin_ang[2] * inv };
+    const double origin_bohr[3] = {origin_ang[0] * inv, origin_ang[1] * inv, origin_ang[2] * inv};
 
     out << "CUBE file written by MolIO\n";
     out << "OEScalarGrid volumetric data\n";
 
     // Atom count: negative if multi-grid (MO cube).
     const int atom_count_field = (ngrid > 1) ? -natom : natom;
-    out << atom_count_field << " " << origin_bohr[0] << " " << origin_bohr[1]
-        << " " << origin_bohr[2] << "\n";
+    out << atom_count_field << " " << origin_bohr[0] << " " << origin_bohr[1] << " "
+        << origin_bohr[2] << "\n";
 
     // Axis vectors: positive diagonal = spacing (Bohr), zero off-diagonal.
     out << nx << " " << spacing_bohr << " 0.0 0.0\n";
@@ -164,8 +163,8 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
         float xyz[3];
         mol.GetCoords(&*ai, xyz);
         const int z = ai->GetAtomicNum();
-        out << z << " " << static_cast<double>(z) << " "
-            << xyz[0] * inv << " " << xyz[1] * inv << " " << xyz[2] * inv << "\n";
+        out << z << " " << static_cast<double>(z) << " " << xyz[0] * inv << " " << xyz[1] * inv
+            << " " << xyz[2] * inv << "\n";
     }
 
     // MO orbital header line for multi-grid.
@@ -200,5 +199,5 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
 
 void CubeMolSink::close() {}
 
-}  // namespace builtin
-}  // namespace Vallis::MolIO
+} // namespace builtin
+} // namespace Vallis::MolIO

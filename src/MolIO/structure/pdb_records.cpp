@@ -26,50 +26,110 @@ constexpr int NON_STANDARD_RANK = 100;
 /// Canonical tag ranks, wwPDB format guide v3.3 (spec section 6).
 const std::map<std::string, int>& tag_ranks() {
     static const std::map<std::string, int> RANKS = {
-        {"HEADER", 0},  {"OBSLTE", 1},  {"TITLE", 2},   {"SPLIT", 3},   {"CAVEAT", 4},
-        {"COMPND", 5},  {"SOURCE", 6},  {"KEYWDS", 7},  {"EXPDTA", 8},  {"NUMMDL", 9},
-        {"MDLTYP", 10}, {"AUTHOR", 11}, {"REVDAT", 12}, {"SPRSDE", 13}, {"JRNL", 14},
+        {"HEADER", 0},
+        {"OBSLTE", 1},
+        {"TITLE", 2},
+        {"SPLIT", 3},
+        {"CAVEAT", 4},
+        {"COMPND", 5},
+        {"SOURCE", 6},
+        {"KEYWDS", 7},
+        {"EXPDTA", 8},
+        {"NUMMDL", 9},
+        {"MDLTYP", 10},
+        {"AUTHOR", 11},
+        {"REVDAT", 12},
+        {"SPRSDE", 13},
+        {"JRNL", 14},
         {"REMARK", REMARK_RANK},
         // One rank so DBREF1/DBREF2 pairs stay adjacent to each other and in file order.
-        {"DBREF", 16},  {"DBREF1", 16}, {"DBREF2", 16},
-        {"SEQADV", 19}, {"SEQRES", 20}, {"MODRES", 21}, {"HET", 22},    {"HETNAM", 23},
-        {"HETSYN", 24}, {"FORMUL", 25}, {"HELIX", 26},  {"SHEET", 27},  {"SSBOND", 28},
-        {"LINK", 29},   {"CISPEP", 30}, {"SITE", 31},   {"CRYST1", 32},
-        {"ORIGX1", 33}, {"ORIGX2", 34}, {"ORIGX3", 35},
-        {"SCALE1", 36}, {"SCALE2", 37}, {"SCALE3", 38},
+        {"DBREF", 16},
+        {"DBREF1", 16},
+        {"DBREF2", 16},
+        {"SEQADV", 19},
+        {"SEQRES", 20},
+        {"MODRES", 21},
+        {"HET", 22},
+        {"HETNAM", 23},
+        {"HETSYN", 24},
+        {"FORMUL", 25},
+        {"HELIX", 26},
+        {"SHEET", 27},
+        {"SSBOND", 28},
+        {"LINK", 29},
+        {"CISPEP", 30},
+        {"SITE", 31},
+        {"CRYST1", 32},
+        {"ORIGX1", 33},
+        {"ORIGX2", 34},
+        {"ORIGX3", 35},
+        {"SCALE1", 36},
+        {"SCALE2", 37},
+        {"SCALE3", 38},
         // One rank so the stable sort keeps MTRIX rows interleaved per serial.
-        {"MTRIX1", 39}, {"MTRIX2", 39}, {"MTRIX3", 39},
+        {"MTRIX1", 39},
+        {"MTRIX2", 39},
+        {"MTRIX3", 39},
     };
     return RANKS;
 }
 
 enum class Family {
-    FREE_TEXT, CRYSTAL, REMARK2, COMPND_SOURCE, SEQ, HET, ANNOTATIONS, REMARKS,
-    COORDINATES, COUNT
+    FREE_TEXT,
+    CRYSTAL,
+    REMARK2,
+    COMPND_SOURCE,
+    SEQ,
+    HET,
+    ANNOTATIONS,
+    REMARKS,
+    COORDINATES,
+    COUNT
 };
 
 /// Family handling \p tag, ignoring REMARK numbers (see family_of).
 const std::map<std::string, Family>& tag_families() {
     static const std::map<std::string, Family> FAMILIES = {
-        {"HEADER", Family::FREE_TEXT}, {"TITLE", Family::FREE_TEXT},
-        {"KEYWDS", Family::FREE_TEXT}, {"EXPDTA", Family::FREE_TEXT},
+        {"HEADER", Family::FREE_TEXT},
+        {"TITLE", Family::FREE_TEXT},
+        {"KEYWDS", Family::FREE_TEXT},
+        {"EXPDTA", Family::FREE_TEXT},
         {"AUTHOR", Family::FREE_TEXT},
-        {"CRYST1", Family::CRYSTAL}, {"ORIGX1", Family::CRYSTAL}, {"ORIGX2", Family::CRYSTAL},
-        {"ORIGX3", Family::CRYSTAL}, {"SCALE1", Family::CRYSTAL}, {"SCALE2", Family::CRYSTAL},
-        {"SCALE3", Family::CRYSTAL}, {"MTRIX1", Family::CRYSTAL}, {"MTRIX2", Family::CRYSTAL},
+        {"CRYST1", Family::CRYSTAL},
+        {"ORIGX1", Family::CRYSTAL},
+        {"ORIGX2", Family::CRYSTAL},
+        {"ORIGX3", Family::CRYSTAL},
+        {"SCALE1", Family::CRYSTAL},
+        {"SCALE2", Family::CRYSTAL},
+        {"SCALE3", Family::CRYSTAL},
+        {"MTRIX1", Family::CRYSTAL},
+        {"MTRIX2", Family::CRYSTAL},
         {"MTRIX3", Family::CRYSTAL},
-        {"COMPND", Family::COMPND_SOURCE}, {"SOURCE", Family::COMPND_SOURCE},
-        {"DBREF", Family::SEQ}, {"DBREF1", Family::SEQ}, {"DBREF2", Family::SEQ},
-        {"SEQADV", Family::SEQ}, {"SEQRES", Family::SEQ}, {"MODRES", Family::SEQ},
-        {"HET", Family::HET}, {"HETNAM", Family::HET}, {"HETSYN", Family::HET},
+        {"COMPND", Family::COMPND_SOURCE},
+        {"SOURCE", Family::COMPND_SOURCE},
+        {"DBREF", Family::SEQ},
+        {"DBREF1", Family::SEQ},
+        {"DBREF2", Family::SEQ},
+        {"SEQADV", Family::SEQ},
+        {"SEQRES", Family::SEQ},
+        {"MODRES", Family::SEQ},
+        {"HET", Family::HET},
+        {"HETNAM", Family::HET},
+        {"HETSYN", Family::HET},
         {"FORMUL", Family::HET},
-        {"HELIX", Family::ANNOTATIONS}, {"SHEET", Family::ANNOTATIONS},
-        {"SSBOND", Family::ANNOTATIONS}, {"LINK", Family::ANNOTATIONS},
-        {"CISPEP", Family::ANNOTATIONS}, {"SITE", Family::ANNOTATIONS},
+        {"HELIX", Family::ANNOTATIONS},
+        {"SHEET", Family::ANNOTATIONS},
+        {"SSBOND", Family::ANNOTATIONS},
+        {"LINK", Family::ANNOTATIONS},
+        {"CISPEP", Family::ANNOTATIONS},
+        {"SITE", Family::ANNOTATIONS},
         // Coordinate-section records are carried by the atom adapters, not the codec.
-        {"ATOM", Family::COORDINATES}, {"HETATM", Family::COORDINATES},
-        {"MODEL", Family::COORDINATES}, {"ENDMDL", Family::COORDINATES},
-        {"TER", Family::COORDINATES}, {"CONECT", Family::COORDINATES},
+        {"ATOM", Family::COORDINATES},
+        {"HETATM", Family::COORDINATES},
+        {"MODEL", Family::COORDINATES},
+        {"ENDMDL", Family::COORDINATES},
+        {"TER", Family::COORDINATES},
+        {"CONECT", Family::COORDINATES},
     };
     return FAMILIES;
 }
@@ -79,9 +139,14 @@ Family family_of(const PdbRecord& r) {
     const std::string tag = trim_tag(r.first);
     if (tag == "REMARK") {
         switch (remark_number(r)) {
-            case 2: return Family::REMARK2;
-            case 350: case 465: case 470: return Family::REMARKS;
-            default: return Family::COUNT;
+            case 2:
+                return Family::REMARK2;
+            case 350:
+            case 465:
+            case 470:
+                return Family::REMARKS;
+            default:
+                return Family::COUNT;
         }
     }
     const auto it = tag_families().find(tag);
@@ -96,8 +161,8 @@ bool is_regenerated(const PdbRecord& r) {
 
 // --- free-text families -----------------------------------------------------
 
-constexpr std::size_t FIRST_TEXT_WIDTH = 70;  // columns 11-80
-constexpr std::size_t NEXT_TEXT_WIDTH = 69;   // columns 12-80
+constexpr std::size_t FIRST_TEXT_WIDTH = 70; // columns 11-80
+constexpr std::size_t NEXT_TEXT_WIDTH = 69;  // columns 12-80
 
 /// Appends \p lines as one continued record: text from column 11, then
 /// "%2d" continuation numbers in columns 9-10 with text from column 12.
@@ -140,7 +205,8 @@ std::vector<std::string> wrap_at_commas(const std::vector<std::string>& items) {
             // (the longest run AUTHOR columns can carry, with the one space
             // the previous short line's join adds).
             const std::size_t lead = piece.find_first_not_of(' ');
-            if (lead != std::string::npos && lead >= line_width) piece.erase(0, lead - (line_width - 1));
+            if (lead != std::string::npos && lead >= line_width)
+                piece.erase(0, lead - (line_width - 1));
             std::size_t space = piece.rfind(' ', line_width - 1);
             while (space != std::string::npos && space > 0 && piece[space - 1] == ' ') --space;
             if (space != std::string::npos && space > 0) {
@@ -194,7 +260,8 @@ std::vector<std::string> split_trimmed(const std::string& text, char sep) {
         // Trimmed without a column cap: a joined item may be wider than one line.
         const std::size_t first = text.find_first_not_of(" \t\r\n", pos);
         if (first < end) {
-            parts.push_back(text.substr(first, text.find_last_not_of(" \t\r\n", end - 1) - first + 1));
+            parts.push_back(
+                text.substr(first, text.find_last_not_of(" \t\r\n", end - 1) - first + 1));
         }
         pos = end + 1;
     }
@@ -260,7 +327,7 @@ std::vector<int> rank_positions(const std::vector<PdbRecord>& records,
     return out;
 }
 
-}  // namespace
+} // namespace
 
 bool reproduces(const std::vector<PdbRecord>& source, const std::vector<PdbRecord>& rendered) {
     if (source.size() != rendered.size()) return false;
@@ -289,10 +356,12 @@ bool header_verbatim_stale(const Metadata& m) {
 }
 
 bool title_without_molecule(const Structure& s) {
-    const bool any_molecule = std::any_of(s.entities.begin(), s.entities.end(), [](const Entity& e) {
-        return std::any_of(e.compnd.begin(), e.compnd.end(),
-                           [](const SpecToken& t) { return t.first == "MOLECULE" && !t.second.empty(); });
-    });
+    const bool any_molecule =
+        std::any_of(s.entities.begin(), s.entities.end(), [](const Entity& e) {
+            return std::any_of(e.compnd.begin(), e.compnd.end(), [](const SpecToken& t) {
+                return t.first == "MOLECULE" && !t.second.empty();
+            });
+        });
     return !s.meta.title.empty() && !any_molecule;
 }
 
@@ -309,7 +378,8 @@ int remark_number(const PdbRecord& r) {
     const std::size_t begin = r.second.find_first_not_of(' ');
     if (begin == std::string::npos) return 0;
     int number = 0;
-    for (std::size_t i = begin; i < r.second.size() && std::isdigit(static_cast<unsigned char>(r.second[i])); ++i) {
+    for (std::size_t i = begin;
+         i < r.second.size() && std::isdigit(static_cast<unsigned char>(r.second[i])); ++i) {
         number = number * 10 + (r.second[i] - '0');
         if (number > RANK_STRIDE - 1) return RANK_STRIDE - 1;
     }
@@ -323,12 +393,10 @@ int pdb_record_rank(const PdbRecord& r) {
     return it->second * RANK_STRIDE;
 }
 
-bool is_mapped_record(const PdbRecord& r) {
-    return family_of(r) != Family::COUNT;
-}
+bool is_mapped_record(const PdbRecord& r) { return family_of(r) != Family::COUNT; }
 
 bool is_free_text_tag(const std::string& tag) {
-    static const std::set<std::string> TAGS = {"TITLE", "COMPND", "SOURCE", "KEYWDS",
+    static const std::set<std::string> TAGS = {"TITLE",  "COMPND", "SOURCE", "KEYWDS",
                                                "EXPDTA", "AUTHOR", "HETNAM", "HETSYN"};
     return TAGS.count(trim_tag(tag)) != 0;
 }
@@ -340,12 +408,14 @@ struct HeaderFields {
     std::string classification, date, id_code;
 };
 
-constexpr std::size_t ISO_WIDTH = 10;  // YYYY-MM-DD
+constexpr std::size_t ISO_WIDTH = 10; // YYYY-MM-DD
 
 /// Start of the first valid ISO date in \p text that stands as a word of its
 /// own (whitespace or the text's ends on both sides), or npos.
 std::size_t find_iso_date(const std::string& text) {
-    const auto blank = [&text](std::size_t i) { return std::isspace(static_cast<unsigned char>(text[i])) != 0; };
+    const auto blank = [&text](std::size_t i) {
+        return std::isspace(static_cast<unsigned char>(text[i])) != 0;
+    };
     for (std::size_t at = 0; at + ISO_WIDTH <= text.size(); ++at) {
         if (at > 0 && !blank(at - 1)) continue;
         if (at + ISO_WIDTH < text.size() && !blank(at + ISO_WIDTH)) continue;
@@ -357,7 +427,7 @@ std::size_t find_iso_date(const std::string& text) {
 /// Field-by-field decode of a HEADER the codec cannot re-render (spec 10.1).
 void decode_loose_header(const std::string& line, Metadata& m) {
     m.classification = col(line, 11, 50);
-    std::string rest = col_raw(line, 60, 80);  // the text after the date
+    std::string rest = col_raw(line, 60, 80); // the text after the date
     const std::string pdb_date = pdb_date_to_iso(col(line, 51, 59));
     if (!pdb_date.empty()) {
         m.deposition_date = pdb_date;
@@ -373,8 +443,9 @@ void decode_loose_header(const std::string& line, Metadata& m) {
     // idCode and a line number in columns 73-80 ("1CRN      1CRN   3"),
     // which are no part of it. The verbatim line keeps them for the PDB view.
     const std::size_t first = rest.find_first_not_of(' ');
-    const std::string id =
-        first == std::string::npos ? std::string() : rest.substr(first, rest.find(' ', first) - first);
+    const std::string id = first == std::string::npos
+                               ? std::string()
+                               : rest.substr(first, rest.find(' ', first) - first);
     // Only a PDB id fits HEADER's idCode column; any other id is the entry's.
     // A decoded id also drops an entry id held from elsewhere (from_oemol
     // keeps its MMCIF block's), which _entry.id would otherwise prefer.
@@ -389,8 +460,9 @@ void decode_loose_header(const std::string& line, Metadata& m) {
 
 void render_header(const HeaderFields& h, std::vector<PdbRecord>& out) {
     if (h.classification.empty() && h.date.empty() && h.id_code.empty()) return;
-    out.push_back({"HEADER", rtrim("    " + fixed(h.classification, 40) + fixed(iso_to_pdb_date(h.date), 9) +
-                                   "   " + fixed(h.id_code, 4))});
+    out.push_back(
+        {"HEADER", rtrim("    " + fixed(h.classification, 40) + fixed(iso_to_pdb_date(h.date), 9) +
+                         "   " + fixed(h.id_code, 4))});
 }
 
 /// Renders \p text as one continued, word-wrapped TITLE/KEYWDS/EXPDTA record.
@@ -416,13 +488,14 @@ void render_authors(const std::vector<std::string>& authors, std::vector<PdbReco
     emit_continued("AUTHOR", wrap_at_commas(names), out);
 }
 
-}  // namespace
+} // namespace
 
 void write_free_text(const Structure& s, std::vector<PdbRecord>& out) {
     const Metadata& m = s.meta;
     // While the typed fields are unedited, the passthrough HEADER stands for them.
     const bool verbatim = !m.header_verbatim.empty() && !header_verbatim_stale(m);
-    if (!verbatim) render_header({pdb_free_text(m, m.classification), m.deposition_date, m.id_code}, out);
+    if (!verbatim)
+        render_header({pdb_free_text(m, m.classification), m.deposition_date, m.id_code}, out);
     text_renderer("TITLE ")(pdb_free_text(m, m.title), out);
     text_renderer("KEYWDS")(pdb_free_text(m, m.keywords), out);
     std::vector<std::string> methods;
@@ -448,7 +521,8 @@ void read_free_text(const std::vector<PdbRecord>& records, Structure& s) {
     if (!headers.empty()) {
         const auto decode = [](const std::vector<PdbRecord>& group) {
             const std::string line = join_line(group.front());
-            return HeaderFields{col(line, 11, 50), pdb_date_to_iso(col(line, 51, 59)), col(line, 63, 66)};
+            return HeaderFields{col(line, 11, 50), pdb_date_to_iso(col(line, 51, 59)),
+                                col(line, 63, 66)};
         };
         HeaderFields h;
         if (map_or_pass({headers.front()}, decode, render_header, h, s)) {
@@ -466,10 +540,14 @@ void read_free_text(const std::vector<PdbRecord>& records, Structure& s) {
         // The model holds one HEADER; any later one is kept verbatim.
         s.extra_pdb_records.insert(s.extra_pdb_records.end(), headers.begin() + 1, headers.end());
     }
-    const auto text_of = [](const std::vector<PdbRecord>& group) { return join_continued(group, false); };
-    for (const auto& field : {std::make_pair("TITLE", &m.title), std::make_pair("KEYWDS", &m.keywords)}) {
+    const auto text_of = [](const std::vector<PdbRecord>& group) {
+        return join_continued(group, false);
+    };
+    for (const auto& field :
+         {std::make_pair("TITLE", &m.title), std::make_pair("KEYWDS", &m.keywords)}) {
         const std::vector<PdbRecord>& group = by_tag[field.first];
-        if (!group.empty()) map_or_pass(group, text_of, text_renderer(fixed(field.first, 6)), *field.second, s);
+        if (!group.empty())
+            map_or_pass(group, text_of, text_renderer(fixed(field.first, 6)), *field.second, s);
     }
     const std::vector<PdbRecord>& expdta = by_tag["EXPDTA"];
     if (!expdta.empty()) {
@@ -504,7 +582,7 @@ std::vector<std::string> logical_pdb_records(const std::vector<PdbRecord>& in) {
     });
 
     std::vector<std::string> out;
-    std::string open_tag, open_key, open_text;  // the free-text record being joined
+    std::string open_tag, open_key, open_text; // the free-text record being joined
     const auto flush = [&]() {
         if (open_tag.empty()) return;
         std::string text = collapse(open_text);
@@ -581,7 +659,8 @@ std::vector<PdbRecord> to_pdb_records(const Structure& s) {
         std::size_t& floor = earliest[pdb_record_rank(r)];
         std::size_t at = size;
         if (i < s.extra_pdb_positions.size() && s.extra_pdb_positions[i] >= 0) {
-            at = std::min(std::max(static_cast<std::size_t>(s.extra_pdb_positions[i]), floor), size);
+            at =
+                std::min(std::max(static_cast<std::size_t>(s.extra_pdb_positions[i]), floor), size);
         }
         out.insert(range.first + static_cast<std::ptrdiff_t>(at), r);
         floor = at + 1;
@@ -589,7 +668,8 @@ std::vector<PdbRecord> to_pdb_records(const Structure& s) {
     return out;
 }
 
-void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s, const SequenceHints& hints) {
+void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s,
+                      const SequenceHints& hints) {
     // The pairs are the complete PDB record set, so passthrough records already
     // on the Structure (e.g. from _vallis_pdb_record) are superseded; keeping them
     // would duplicate or contradict the records re-modelled below.
@@ -622,7 +702,9 @@ void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s, const
     s.meta.pdb_title_without_molecule = title_without_molecule(s);
 }
 
-void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s) { from_pdb_records(records, s, {}); }
+void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s) {
+    from_pdb_records(records, s, {});
+}
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

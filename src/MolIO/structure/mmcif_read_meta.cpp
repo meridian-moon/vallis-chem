@@ -27,8 +27,8 @@
 
 #include "cif_table.h"
 #include "mmcif_carriers.h"
-#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "pdb_format.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 namespace Vallis::MolIO {
 namespace structure {
@@ -129,8 +129,7 @@ std::vector<CategoryItems> categories_in_order(const gemmi::cif::Block& block) {
 
 bool contains_ci(const std::vector<const char*>& names, const std::string& name) {
     const std::string l = lower(name);
-    return std::any_of(names.begin(), names.end(),
-                       [&](const char* n) { return lower(n) == l; });
+    return std::any_of(names.begin(), names.end(), [&](const char* n) { return lower(n) == l; });
 }
 
 /// What became of each row of the owned categories (spec 6.1, value-level
@@ -145,7 +144,9 @@ bool contains_ci(const std::vector<const char*>& names, const std::string& name)
 /// as an empty or absent value.
 class RowLedger {
 public:
-    void skip(const std::string& category, std::size_t row) { skipped_[lower(category)].insert(row); }
+    void skip(const std::string& category, std::size_t row) {
+        skipped_[lower(category)].insert(row);
+    }
     bool skipped(const std::string& category, std::size_t row) const {
         const auto it = skipped_.find(lower(category));
         return it != skipped_.end() && it->second.count(row) != 0;
@@ -172,7 +173,8 @@ public:
         for (const std::string& item : items) hold(t, row, item);
     }
     /// Holds \p item when the model's value \p stored is the one written.
-    void hold_eq(const Table& t, std::size_t row, const std::string& item, const std::string& stored) {
+    void hold_eq(const Table& t, std::size_t row, const std::string& item,
+                 const std::string& stored) {
         hold(t, row, item, t.str(row, item, "") == stored);
     }
     /// Numeric items are held only when they parse: the model keeps a
@@ -201,7 +203,8 @@ public:
     }
     /// Every (row, lower-cased item) of \p category that holds() accepts, or
     /// nullptr for none; for a loop over a whole category.
-    const std::set<std::pair<std::size_t, std::string>>* held_items(const std::string& category) const {
+    const std::set<std::pair<std::size_t, std::string>>* held_items(
+        const std::string& category) const {
         const auto it = held_.find(lower(category));
         return it == held_.end() ? nullptr : &it->second;
     }
@@ -270,7 +273,8 @@ std::set<std::size_t> repeated_keys(const Table& t, const std::string& item) {
 }
 
 /// Raw values of one row, `?` for an item the row lacks.
-std::vector<std::string> raw_row(const Table& t, std::size_t row, const std::vector<std::string>& items) {
+std::vector<std::string> raw_row(const Table& t, std::size_t row,
+                                 const std::vector<std::string>& items) {
     std::vector<std::string> values;
     for (const std::string& item : items) values.push_back(t.raw(row, item).value_or("?"));
     return values;
@@ -280,7 +284,8 @@ std::vector<std::string> raw_row(const Table& t, std::size_t row, const std::vec
 /// carrier's modelled items in table order, then every other item in file
 /// order. extra_items and extra_rows keep this order, so a written and re-read
 /// block files them exactly as the first read did.
-std::vector<std::string> writer_order(const CarrierSpec& spec, const std::vector<std::string>& items) {
+std::vector<std::string> writer_order(const CarrierSpec& spec,
+                                      const std::vector<std::string>& items) {
     std::vector<std::string> out;
     for (const char* m : spec.modelled_items) {
         const auto it = std::find_if(items.begin(), items.end(),
@@ -309,9 +314,9 @@ void collect_extra_items(const gemmi::cif::Block& block, const std::vector<Categ
     // category: thousands of scheme and connection rows each have a dozen
     // items.
     struct ItemFacts {
-        std::string name;    ///< as written
-        std::string folded;  ///< lower-cased, as the ledger stores it
-        std::optional<std::size_t> key;  ///< index among spec.key_items
+        std::string name;               ///< as written
+        std::string folded;             ///< lower-cased, as the ledger stores it
+        std::optional<std::size_t> key; ///< index among spec.key_items
         bool positional = false;
     };
     for (const CategoryItems& cat : cats) {
@@ -357,7 +362,8 @@ void collect_extra_items(const gemmi::cif::Block& block, const std::vector<Categ
                     // column the model has no value for. A position-numbered
                     // id is filed even when it is the position, so it stays
                     // with its row when an earlier row is deleted.
-                    if (*v != literal_raw(key[*item.key]) || item.positional) extra.emplace_back(item.name, *v);
+                    if (*v != literal_raw(key[*item.key]) || item.positional)
+                        extra.emplace_back(item.name, *v);
                     continue;
                 }
                 if (held != nullptr && held->count({row, item.folded}) != 0) continue;
@@ -406,7 +412,8 @@ void collect_extra_categories(const gemmi::cif::Block& block,
         RawCategory raw;
         raw.name = cat.name;
         raw.items = cat.items;
-        for (std::size_t row = 0; row < t.rows(); ++row) raw.rows.push_back(raw_row(t, row, cat.items));
+        for (std::size_t row = 0; row < t.rows(); ++row)
+            raw.rows.push_back(raw_row(t, row, cat.items));
         s.extra_categories.push_back(std::move(raw));
     }
 }
@@ -448,8 +455,8 @@ bool read_transform(const Table& t, std::size_t row, const std::string& matrix,
     bool any = false;
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
-            const auto v = t.num(row, matrix + "[" + std::to_string(i + 1) + "][" +
-                                          std::to_string(j + 1) + "]");
+            const auto v = t.num(
+                row, matrix + "[" + std::to_string(i + 1) + "][" + std::to_string(j + 1) + "]");
             if (v) out.m[i][j] = *v == 0.0 ? 0.0 : *v;
             any = any || v.has_value();
         }
@@ -462,14 +469,15 @@ bool read_transform(const Table& t, std::size_t row, const std::string& matrix,
 
 /// Lookups into models[0] shared by several carriers.
 struct ModelIndex {
-    std::map<std::string, std::string> label_asym_chain;           ///< label_asym_id -> auth chain
-    std::map<std::string, const Residue*> by_label;                ///< "asym|seq" -> residue
+    std::map<std::string, std::string> label_asym_chain; ///< label_asym_id -> auth chain
+    std::map<std::string, const Residue*> by_label;      ///< "asym|seq" -> residue
     /// Connection partners' atoms, shared with the writer's
     /// `_vallis_conn_element` check; set only when partners are read.
     std::optional<PartnerAtoms> partners;
     std::map<std::string, const Chain*> residue_chain;             ///< "asym|seq" -> chain
     std::vector<std::pair<std::string, std::string>> entity_chain; ///< (entity, chain), first seen
-    std::vector<std::pair<std::string, std::string>> entity_asym;  ///< (entity, label asym), first seen
+    std::vector<std::pair<std::string, std::string>>
+        entity_asym; ///< (entity, label asym), first seen
 
     /// \param partner_atoms build partners, which only connection partners
     /// read; every atom of every model costs two keys.
@@ -483,7 +491,8 @@ struct ModelIndex {
         auto note = [](std::vector<std::pair<std::string, std::string>>& v, const std::string& a,
                        const std::string& b) {
             if (!v.empty() && v.back().first == a && v.back().second == b) return;
-            if (std::find(v.begin(), v.end(), std::make_pair(a, b)) == v.end()) v.emplace_back(a, b);
+            if (std::find(v.begin(), v.end(), std::make_pair(a, b)) == v.end())
+                v.emplace_back(a, b);
         };
         for (const Chain& c : s.models[0].chains) {
             for (const Residue& r : c.residues) {
@@ -573,7 +582,8 @@ void read_header(const gemmi::cif::Block& block, RowLedger& ledger, Structure& s
     // unless MolIO wrote a model that disagrees (a PDB file whose REMARK 2 was
     // not decoded, or that had none).
     const std::string flag = private_flag(block, "resolution_not_applicable");
-    m.resolution_not_applicable = flag.empty() ? resolution_not_applicable_by_method(m) : flag == "yes";
+    m.resolution_not_applicable =
+        flag.empty() ? resolution_not_applicable_by_method(m) : flag == "yes";
 }
 
 void read_private(const gemmi::cif::Block& block, Structure& s) {
@@ -582,7 +592,8 @@ void read_private(const gemmi::cif::Block& block, Structure& s) {
         const std::string v = lower(st.str(0, "model_numbers_explicit", ""));
         s.meta.model_numbers_explicit = v == "yes" || v == "y" || v == "true" || v == "1";
         s.meta.headerless = lower(st.str(0, "headerless", "")) == "yes";
-        s.meta.pdb_title_without_molecule = lower(st.str(0, "pdb_title_without_molecule", "")) == "yes";
+        s.meta.pdb_title_without_molecule =
+            lower(st.str(0, "pdb_title_without_molecule", "")) == "yes";
         s.meta.het_absent = st.str(0, "het_absent", "");
         s.meta.header_verbatim = st.str(0, "header_verbatim", "");
         s.meta.water_formul_absent = st.str(0, "water_formul_absent", "");
@@ -594,14 +605,16 @@ void read_private(const gemmi::cif::Block& block, Structure& s) {
     const Table het = find_table(block, "_vallis_het_text");
     for (std::size_t i = 0; i < het.rows(); ++i) {
         const std::string icode = het.str(i, "pdbx_PDB_ins_code", "");
-        const ResidueId id{het.str(i, "auth_asym_id", ""), het.integer(i, "auth_seq_id").value_or(0),
+        const ResidueId id{het.str(i, "auth_asym_id", ""),
+                           het.integer(i, "auth_seq_id").value_or(0),
                            icode.empty() ? ' ' : icode[0], het.str(i, "auth_comp_id", "")};
         s.het_text[het_key(id)] = het.str(i, "text", "");
     }
     const Table counts = find_table(block, "_vallis_het_count");
     for (std::size_t i = 0; i < counts.rows(); ++i) {
         const std::string icode = counts.str(i, "pdbx_PDB_ins_code", "");
-        const ResidueId id{counts.str(i, "auth_asym_id", ""), counts.integer(i, "auth_seq_id").value_or(0),
+        const ResidueId id{counts.str(i, "auth_asym_id", ""),
+                           counts.integer(i, "auth_seq_id").value_or(0),
                            icode.empty() ? ' ' : icode[0], counts.str(i, "auth_comp_id", "")};
         const std::optional<int> count = counts.integer(i, "count");
         const std::optional<int> atoms = counts.integer(i, "atoms");
@@ -609,8 +622,7 @@ void read_private(const gemmi::cif::Block& block, Structure& s) {
     }
     // mmCIF text keeps its case in the model and the PDB view upper-cases it,
     // unless MolIO wrote the block from verbatim PDB text and said so.
-    s.meta.pdb_text_upper =
-        st.rows() == 0 || lower(st.str(0, "pdb_text_verbatim", "")) != "yes";
+    s.meta.pdb_text_upper = st.rows() == 0 || lower(st.str(0, "pdb_text_verbatim", "")) != "yes";
     // Every row comes back, mapped tags included: the writer emits only the
     // records no adapter could decode (a duplicate HET, a free-text COMPND),
     // so none of them repeats what the categories produce.
@@ -626,8 +638,10 @@ void read_private(const gemmi::cif::Block& block, Structure& s) {
         rows.push_back({rec.integer(i, "ordinal").value_or(static_cast<int>(i) + 1), std::move(r),
                         rec.integer(i, "rank_position").value_or(-1)});
     }
-    std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.ordinal < b.ordinal; });
-    const bool any_position = std::any_of(rows.begin(), rows.end(), [](const Row& r) { return r.position >= 0; });
+    std::stable_sort(rows.begin(), rows.end(),
+                     [](const Row& a, const Row& b) { return a.ordinal < b.ordinal; });
+    const bool any_position =
+        std::any_of(rows.begin(), rows.end(), [](const Row& r) { return r.position >= 0; });
     if (any_position) s.extra_pdb_positions.resize(s.extra_pdb_records.size(), -1);
     for (Row& r : rows) {
         s.extra_pdb_records.push_back(std::move(r.record));
@@ -640,7 +654,7 @@ void read_private(const gemmi::cif::Block& block, Structure& s) {
 /// One of the three SOURCE carriers.
 struct SourceTable {
     Table table;
-    std::size_t position;    ///< index of the category in the block
+    std::size_t position; ///< index of the category in the block
 };
 
 /// Index of \p category among the block's categories; their count when absent.
@@ -657,7 +671,8 @@ void take_source(const SourceTable& src, std::size_t row, RowLedger& ledger, Ent
     const Table& t = src.table;
     const auto value = [&t, row](const std::string& item) { return text_of(t, row, item); };
     e.source = derive_source(t.category, "", value);
-    for (const TokenCarrier& tc : *source_token_carriers(t.category)) ledger.hold(t, row, tc.item, !value(tc.item).empty());
+    for (const TokenCarrier& tc : *source_token_carriers(t.category))
+        ledger.hold(t, row, tc.item, !value(tc.item).empty());
     e.source_category = t.category;
     e.source_id = t.str(row, "pdbx_src_id", "");
     ledger.rekey(t, row, {e.id, source_row_id(e)});
@@ -684,7 +699,8 @@ void read_scheme(const gemmi::cif::Block& block, const ModelIndex& index, RowLed
         int pos = 0;
         if (e == by_subchain.end() || !parse_int(seq_id, pos) || pos < 1 ||
             static_cast<std::size_t>(pos) > e->second->sequence.size() ||
-            e->second->sequence[static_cast<std::size_t>(pos) - 1] != scheme.str(row, "mon_id", "") ||
+            e->second->sequence[static_cast<std::size_t>(pos) - 1] !=
+                scheme.str(row, "mon_id", "") ||
             !seen.insert({asym_id, seq_id}).second) {
             ledger.skip(scheme.category, row);
             continue;
@@ -698,9 +714,11 @@ void read_scheme(const gemmi::cif::Block& block, const ModelIndex& index, RowLed
         for (const char* item : {"pdb_seq_num", "auth_seq_num"}) {
             ledger.hold_eq(scheme, row, item, std::to_string(res.seq_num));
         }
-        for (const char* item : {"pdb_mon_id", "auth_mon_id"}) ledger.hold_eq(scheme, row, item, res.name);
+        for (const char* item : {"pdb_mon_id", "auth_mon_id"})
+            ledger.hold_eq(scheme, row, item, res.name);
         ledger.hold_eq(scheme, row, "pdb_strand_id", index.residue_chain.at(key)->auth_id);
-        ledger.hold_eq(scheme, row, "pdb_ins_code", res.icode == ' ' ? "" : std::string(1, res.icode));
+        ledger.hold_eq(scheme, row, "pdb_ins_code",
+                       res.icode == ' ' ? "" : std::string(1, res.icode));
     }
 }
 
@@ -719,13 +737,14 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
         {find_table(block, "_pdbx_entity_src_syn"), 0},
     };
     for (SourceTable& src : sources) src.position = position_of(cats, src.table.category);
-    std::stable_sort(sources.begin(), sources.end(),
-                     [](const SourceTable& a, const SourceTable& b) { return a.position < b.position; });
+    std::stable_sort(
+        sources.begin(), sources.end(),
+        [](const SourceTable& a, const SourceTable& b) { return a.position < b.position; });
 
     // Rows the model takes. Every other row of these carriers (orphans, rows
     // of non-polymers, repeats) is kept whole.
     std::set<std::size_t> poly_taken, seq_taken, name_taken;
-    std::set<std::pair<std::size_t, std::size_t>> source_taken;  // (source table, row)
+    std::set<std::pair<std::size_t, std::size_t>> source_taken; // (source table, row)
     std::set<std::pair<std::string, std::string>> seen_positions;
     // Every polymer has _entity_poly.pdbx_strand_id, from which a CHAIN token
     // would follow, so MolIO says when the model had no COMPND tokens at all.
@@ -813,14 +832,17 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
             for (std::size_t k = 0; k < sources.size() && !any; ++k) {
                 const Table& t = sources[k].table;
                 for (std::size_t r = 0; r < t.rows(); ++r) {
-                    if (t.str(r, "entity_id", "") != e.id || source_taken.count({k, r}) != 0) continue;
+                    if (t.str(r, "entity_id", "") != e.id || source_taken.count({k, r}) != 0)
+                        continue;
                     take_source(sources[k], r, ledger, e);
                     source_taken.insert({k, r});
                     any = true;
                     break;
                 }
             }
-            if (!any) e.source = derive_source("", method, [](const std::string&) { return std::string(); });
+            if (!any)
+                e.source =
+                    derive_source("", method, [](const std::string&) { return std::string(); });
         }
         s.entities.push_back(std::move(e));
     }
@@ -839,15 +861,17 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
     for (std::size_t row = 0; row < given.rows(); ++row) {
         auto& list = lists[{given.str(row, "entity_id", ""), upper(given.str(row, "record", ""))}];
         const std::string name = given.str(row, "token", "");
-        if (name.empty()) continue;  // the entity has no tokens
+        if (name.empty()) continue; // the entity has no tokens
         const std::optional<std::string> value = given.raw(row, "value");
         const bool from_item = !value || is_null(*value);
         list.push_back({given.integer(row, "ordinal").value_or(static_cast<int>(row) + 1),
-                        {name, from_item ? std::string() : raw_literal(*value)}, from_item});
+                        {name, from_item ? std::string() : raw_literal(*value)},
+                        from_item});
     }
     for (auto& [key, list] : lists) {
-        std::stable_sort(list.begin(), list.end(),
-                         [](const GivenToken& a, const GivenToken& b) { return a.ordinal < b.ordinal; });
+        std::stable_sort(list.begin(), list.end(), [](const GivenToken& a, const GivenToken& b) {
+            return a.ordinal < b.ordinal;
+        });
         for (Entity& e : s.entities) {
             if (e.id != key.first || (key.second != "COMPND" && key.second != "SOURCE")) continue;
             std::vector<SpecToken>& tokens = key.second == "COMPND" ? e.compnd : e.source;
@@ -859,8 +883,9 @@ void read_entities(const gemmi::cif::Block& block, const std::vector<CategoryIte
                     continue;
                 }
                 // An item edited to null drops its token.
-                const auto d = std::find_if(derived.begin(), derived.end(),
-                                            [&t](const SpecToken& x) { return x.first == t.token.first; });
+                const auto d =
+                    std::find_if(derived.begin(), derived.end(),
+                                 [&t](const SpecToken& x) { return x.first == t.token.first; });
                 if (d != derived.end()) tokens.push_back(*d);
             }
         }
@@ -908,9 +933,10 @@ void read_references(const gemmi::cif::Block& block, RowLedger& ledger, Structur
         }
         ledger.rekey(seq, row, {ordinal_key(row)});
         ledger.identify(seq, row, row);
-        ledger.hold(seq, row, {"pdbx_PDB_id_code", "pdbx_strand_id", "pdbx_auth_seq_align_beg",
-                               "pdbx_auth_seq_align_end", "pdbx_db_accession", "db_align_beg",
-                               "db_align_end"});
+        ledger.hold(
+            seq, row,
+            {"pdbx_PDB_id_code", "pdbx_strand_id", "pdbx_auth_seq_align_beg",
+             "pdbx_auth_seq_align_end", "pdbx_db_accession", "db_align_beg", "db_align_end"});
         for (const char* ins : {"pdbx_seq_align_beg_ins_code", "pdbx_seq_align_end_ins_code",
                                 "pdbx_db_align_beg_ins_code", "pdbx_db_align_end_ins_code"}) {
             ledger.hold_char(seq, row, ins);
@@ -923,7 +949,8 @@ void read_references(const gemmi::cif::Block& block, RowLedger& ledger, Structur
         d.ins_end = first_char_or_space(seq.str(row, "pdbx_seq_align_end_ins_code", ""));
         const std::string accession = seq.str(row, "pdbx_db_accession", "");
         if (!accession.empty()) d.db_accession = accession;
-        if (cited_row < ref.rows() && ref.str(cited_row, "pdbx_db_accession", "") != d.db_accession) {
+        if (cited_row < ref.rows() &&
+            ref.str(cited_row, "pdbx_db_accession", "") != d.db_accession) {
             accession_held[cited_row] = false;
         }
         d.db_seq_begin = seq.integer(row, "db_align_beg").value_or(0);
@@ -945,9 +972,10 @@ void read_references(const gemmi::cif::Block& block, RowLedger& ledger, Structur
 
     const Table dif = find_table(block, "_struct_ref_seq_dif");
     for (std::size_t row = 0; row < dif.rows(); ++row) {
-        ledger.hold(dif, row, {"pdbx_pdb_id_code", "mon_id", "pdbx_pdb_strand_id", "pdbx_auth_seq_num",
-                               "pdbx_seq_db_name", "pdbx_seq_db_accession_code", "db_mon_id",
-                               "pdbx_seq_db_seq_num", "details"});
+        ledger.hold(dif, row,
+                    {"pdbx_pdb_id_code", "mon_id", "pdbx_pdb_strand_id", "pdbx_auth_seq_num",
+                     "pdbx_seq_db_name", "pdbx_seq_db_accession_code", "db_mon_id",
+                     "pdbx_seq_db_seq_num", "details"});
         ledger.hold_char(dif, row, "pdbx_pdb_ins_code");
         ledger.rekey(dif, row, {ordinal_key(row)});
         ledger.identify(dif, row, row);
@@ -973,7 +1001,8 @@ void read_references(const gemmi::cif::Block& block, RowLedger& ledger, Structur
         m.res = residue_at(mod, row, "auth_comp_id", "auth_asym_id", "auth_seq_id", "PDB_ins_code");
         m.std_res = mod.str(row, "parent_comp_id", "");
         m.comment = text_of(mod, row, "details");
-        ledger.hold_residue(mod, row, "auth_comp_id", "auth_asym_id", "auth_seq_id", "PDB_ins_code");
+        ledger.hold_residue(mod, row, "auth_comp_id", "auth_asym_id", "auth_seq_id",
+                            "PDB_ins_code");
         ledger.hold(mod, row, {"parent_comp_id", "details"});
         ledger.rekey(mod, row, {ordinal_key(row)});
         ledger.identify(mod, row, row);
@@ -1064,7 +1093,7 @@ void read_components(const gemmi::cif::Block& block, RowLedger& ledger, Structur
 
 void read_helices(const gemmi::cif::Block& block, RowLedger& ledger, Structure& s) {
     const Table conf = find_table(block, "_struct_conf");
-    std::set<std::string> helix_types;  // as written; the writer lists these
+    std::set<std::string> helix_types; // as written; the writer lists these
     for (std::size_t row = 0; row < conf.rows(); ++row) {
         // Other conformation types (turns, strands in old files) are not HELIX.
         const std::string type = upper(conf.str(row, "conf_type_id", "HELX_P"));
@@ -1147,7 +1176,8 @@ void read_sheets(const gemmi::cif::Block& block, RowLedger& ledger, Structure& s
         // before it, in the first row whose second range is this strand. The
         // writer states them for every strand but the first, so rows naming
         // the first strand of a sheet are kept whole.
-        const std::string prev_id = sh.strands.empty() ? std::string() : strand_range_id(sh.strands.back());
+        const std::string prev_id =
+            sh.strands.empty() ? std::string() : strand_range_id(sh.strands.back());
         for (std::size_t o = 0; o < order.rows() && !sh.strands.empty(); ++o) {
             if (order.str(o, "sheet_id", "") != sheet_id ||
                 order.str(o, "range_id_2", "") != range_id) {
@@ -1215,7 +1245,8 @@ ConnPartner read_partner(const Table& t, std::size_t row, const std::string& n,
         // Author items beside a null auth_seq_id count only where they agree.
         ledger.hold_eq(t, row, p + "auth_asym_id", c.res.chain);
         ledger.hold_eq(t, row, p + "auth_comp_id", c.res.name);
-        ledger.hold_eq(t, row, x + "PDB_ins_code", c.res.icode == ' ' ? "" : std::string(1, c.res.icode));
+        ledger.hold_eq(t, row, x + "PDB_ins_code",
+                       c.res.icode == ' ' ? "" : std::string(1, c.res.icode));
     } else {
         c.res = residue_at(t, row, p + "auth_comp_id", p + "auth_asym_id", p + "auth_seq_id",
                            x + "PDB_ins_code");
@@ -1237,10 +1268,10 @@ ConnPartner read_partner(const Table& t, std::size_t row, const std::string& n,
     ledger.hold_char(t, row, x + "label_alt_id");
     // "1555" gives back only the dictionary form "1_555".
     const std::size_t digits = c.symmetry.size();
-    ledger.hold(t, row, p + "symmetry",
-                symmetry.empty() ||
-                    (digits > 3 && symmetry == c.symmetry.substr(0, digits - 3) + "_" +
-                                                   c.symmetry.substr(digits - 3)));
+    ledger.hold(
+        t, row, p + "symmetry",
+        symmetry.empty() || (digits > 3 && symmetry == c.symmetry.substr(0, digits - 3) + "_" +
+                                                           c.symmetry.substr(digits - 3)));
     c.element = derived_conn_element(c, index.partners->element_of(c));
     return c;
 }
@@ -1257,7 +1288,7 @@ void read_connections(const gemmi::cif::Block& block, const ModelIndex& index, R
                       Structure& s) {
     const Table conn = find_table(block, "_struct_conn");
     int disulfides = 0;
-    std::vector<std::string> written_ids;  // _struct_conn.id of each connection
+    std::vector<std::string> written_ids; // _struct_conn.id of each connection
     // Connections of each type so far, for the id conn_id would give the
     // connection appended last (it counts again from the start each call).
     std::map<std::string, std::size_t> type_counts;
@@ -1271,8 +1302,8 @@ void read_connections(const gemmi::cif::Block& block, const ModelIndex& index, R
         c.p2 = read_partner(conn, row, "2", index, ledger);
         if (c.type == "disulf") {
             // Alternate-location rows of one bridge share its SSBOND serial.
-            const auto same = std::find_if(
-                s.connections.begin(), s.connections.end(), [&c](const Connection& o) {
+            const auto same =
+                std::find_if(s.connections.begin(), s.connections.end(), [&c](const Connection& o) {
                     return o.type == "disulf" && same_residue(o.p1.res, c.p1.res) &&
                            same_residue(o.p2.res, c.p2.res);
                 });
@@ -1287,7 +1318,8 @@ void read_connections(const gemmi::cif::Block& block, const ModelIndex& index, R
     // A partner element the name rules above would not give (an absent HEM FE).
     const Table elements = find_table(block, "_vallis_conn_element");
     for (std::size_t row = 0; row < elements.rows(); ++row) {
-        const auto k = std::find(written_ids.begin(), written_ids.end(), elements.str(row, "conn_id", ""));
+        const auto k =
+            std::find(written_ids.begin(), written_ids.end(), elements.str(row, "conn_id", ""));
         if (k == written_ids.end()) continue;
         Connection& c = s.connections[static_cast<std::size_t>(k - written_ids.begin())];
         const std::string partner = elements.str(row, "partner", "");
@@ -1317,7 +1349,8 @@ void read_connections(const gemmi::cif::Block& block, const ModelIndex& index, R
         c.model = pdb_model_number(s, cis, row, "pdbx_PDB_model_num");
         c.angle = cis.num(row, "pdbx_omega_angle").value_or(0.0);
         s.cispeps.push_back(c);
-        ledger.hold_residue(cis, row, "auth_comp_id", "auth_asym_id", "auth_seq_id", "pdbx_PDB_ins_code");
+        ledger.hold_residue(cis, row, "auth_comp_id", "auth_asym_id", "auth_seq_id",
+                            "pdbx_PDB_ins_code");
         ledger.hold_residue(cis, row, "pdbx_auth_comp_id_2", "pdbx_auth_asym_id_2",
                             "pdbx_auth_seq_id_2", "pdbx_PDB_ins_code_2");
         ledger.hold(cis, row, "pdbx_omega_angle");
@@ -1348,17 +1381,20 @@ void read_connections(const gemmi::cif::Block& block, const ModelIndex& index, R
         ledger.hold(site, row, {"pdbx_evidence_code", "details"});
     }
     // The writer numbers site residues 1..n site by site.
-    std::vector<std::pair<std::size_t, std::size_t>> gen_slot;  // (site, residue) per row
+    std::vector<std::pair<std::size_t, std::size_t>> gen_slot; // (site, residue) per row
     for (std::size_t row = 0; row < gen.rows(); ++row) {
         Site& st = find_site(gen.str(row, "site_id", ""));
         st.residues.push_back(residue_at(gen, row, "auth_comp_id", "auth_asym_id", "auth_seq_id",
                                          "pdbx_auth_ins_code"));
-        gen_slot.emplace_back(static_cast<std::size_t>(&st - s.sites.data()), st.residues.size() - 1);
+        gen_slot.emplace_back(static_cast<std::size_t>(&st - s.sites.data()),
+                              st.residues.size() - 1);
         ledger.hold(gen, row, "site_id");
-        ledger.hold_residue(gen, row, "auth_comp_id", "auth_asym_id", "auth_seq_id", "pdbx_auth_ins_code");
+        ledger.hold_residue(gen, row, "auth_comp_id", "auth_asym_id", "auth_seq_id",
+                            "pdbx_auth_ins_code");
     }
     std::vector<std::size_t> first(s.sites.size(), 0);
-    for (std::size_t i = 1; i < s.sites.size(); ++i) first[i] = first[i - 1] + s.sites[i - 1].residues.size();
+    for (std::size_t i = 1; i < s.sites.size(); ++i)
+        first[i] = first[i - 1] + s.sites[i - 1].residues.size();
     for (std::size_t row = 0; row < gen.rows(); ++row) {
         const std::size_t element = first[gen_slot[row].first] + gen_slot[row].second;
         ledger.rekey(gen, row, {ordinal_key(element)});
@@ -1383,7 +1419,8 @@ void read_crystal(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
         c.gamma = cell.num_if(0, "angle_gamma").value_or(c.gamma);
         c.z = cell.integer_if(0, "Z_PDB");
         if (!c.z && private_flag(block, "cell_z_absent") != "yes") c.z = 1;
-        for (const char* item : {"length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"}) {
+        for (const char* item :
+             {"length_a", "length_b", "length_c", "angle_alpha", "angle_beta", "angle_gamma"}) {
             ledger.hold_num(cell, 0, item);
         }
         ledger.hold_int(cell, 0, "Z_PDB");
@@ -1391,7 +1428,8 @@ void read_crystal(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
         const Table group = find_table(block, "_space_group");
         c.space_group = sym.rows() > 0 ? sym.str(0, "space_group_name_H-M", "") : std::string();
         // Schrodinger exports carry only the DDL2 _space_group category.
-        if (c.space_group.empty() && group.rows() > 0) c.space_group = group.str(0, "name_H-M_alt", "");
+        if (c.space_group.empty() && group.rows() > 0)
+            c.space_group = group.str(0, "name_H-M_alt", "");
     } else if (sites.rows() > 0 && private_flag(block, "cell_absent") != "yes") {
         // wwPDB writes a unit CRYST1 for entries without a cell (NMR), next
         // to the SCALE rows that _atom_sites carries. A PDB file need not, so
@@ -1409,7 +1447,8 @@ void read_crystal(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
         c.has_origx = sites.rows() > 0 && private_flag(block, "origx_absent") != "yes";
     }
     if (sites.rows() > 0) {
-        c.has_scale = read_transform(sites, 0, "fract_transf_matrix", "fract_transf_vector", c.scale);
+        c.has_scale =
+            read_transform(sites, 0, "fract_transf_matrix", "fract_transf_vector", c.scale);
         ledger.hold(sites, 0, transform_items("fract_transf_matrix", "fract_transf_vector"));
     }
     // The crystal is held once, and a carrier row with nothing for the model
@@ -1456,8 +1495,8 @@ bool parse_oper_expression(std::string expr, std::vector<int>& ids) {
         if (dash == std::string::npos) {
             if (!parse_int(part, first)) return false;
             last = first;
-        } else if (!parse_int(part.substr(0, dash), first) || !parse_int(part.substr(dash + 1), last) ||
-                   last < first) {
+        } else if (!parse_int(part.substr(0, dash), first) ||
+                   !parse_int(part.substr(dash + 1), last) || last < first) {
             return false;
         }
         for (int id = first; id <= last; ++id) ids.push_back(id);
@@ -1566,8 +1605,9 @@ void read_assemblies(const gemmi::cif::Block& block, const ModelIndex& index, Ro
         // only the first of them is the model's.
         std::vector<AssemblyGen> claimed;
         for (std::size_t i = 0; i < gen_rows.size(); ++i) {
-            if (ledger.claim(gen, gen_rows[i], {a.id, oper_expression(a.gens[i].oper_ids),
-                                                assembly_asym_ids(s, a.gens[i].chains)})) {
+            if (ledger.claim(gen, gen_rows[i],
+                             {a.id, oper_expression(a.gens[i].oper_ids),
+                              assembly_asym_ids(s, a.gens[i].chains)})) {
                 claimed.push_back(std::move(a.gens[i]));
             } else {
                 ledger.skip(gen.category, gen_rows[i]);
@@ -1600,7 +1640,8 @@ void read_assemblies(const gemmi::cif::Block& block, const ModelIndex& index, Ro
 /// True for rows REMARK 465/470 list: polymer residues that were not observed
 /// (zero-occupancy rows belong to other remarks).
 bool unobserved_polymer(const Table& t, std::size_t row) {
-    return upper(t.str(row, "polymer_flag", "Y")) == "Y" && t.str(row, "occupancy_flag", "1") == "1";
+    return upper(t.str(row, "polymer_flag", "Y")) == "Y" &&
+           t.str(row, "occupancy_flag", "1") == "1";
 }
 
 /// Items of a REMARK 465/470 row: the residue, the model number, and the
@@ -1640,7 +1681,8 @@ void read_missing(const gemmi::cif::Block& block, RowLedger& ledger, Structure& 
         ledger.hold(atoms, row, "auth_atom_id");
         MissingAtoms m;
         m.model = pdb_model_number(s, atoms, row, "PDB_model_num");
-        m.res = residue_at(atoms, row, "auth_comp_id", "auth_asym_id", "auth_seq_id", "PDB_ins_code");
+        m.res =
+            residue_at(atoms, row, "auth_comp_id", "auth_asym_id", "auth_seq_id", "PDB_ins_code");
         const std::string atom = atoms.str(row, "auth_atom_id", "");
         if (!s.missing_atoms.empty()) {
             MissingAtoms& last = s.missing_atoms.back();
@@ -1669,9 +1711,11 @@ bool opens_with_data_header(const std::string& text) {
     return false;
 }
 
-}  // namespace
+} // namespace
 
-void read_metadata_text(const std::string& text, Structure& s) { ParsedMetadata(text).read_into(s); }
+void read_metadata_text(const std::string& text, Structure& s) {
+    ParsedMetadata(text).read_into(s);
+}
 
 struct ParsedMetadata::Impl {
     gemmi::cif::Document doc;
@@ -1791,11 +1835,12 @@ std::vector<RawCategory> raw_categories(const gemmi::cif::Block& block) {
     for (const CategoryItems& cat : categories_in_order(block)) {
         const Table t = find_table(block, cat.name);
         RawCategory raw{cat.name, cat.items, {}};
-        for (std::size_t row = 0; row < t.rows(); ++row) raw.rows.push_back(raw_row(t, row, cat.items));
+        for (std::size_t row = 0; row < t.rows(); ++row)
+            raw.rows.push_back(raw_row(t, row, cat.items));
         out.push_back(std::move(raw));
     }
     return out;
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

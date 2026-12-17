@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "vallis/chem/MolIO/MolIO.h"
 #include "support/fixtures.h"
+#include "vallis/chem/MolIO/MolIO.h"
 
 #include <oechem.h>
 
@@ -14,8 +14,8 @@ namespace test {
 namespace {
 /// Tag type for the TypedMolRange specialization below.
 struct SourceProbe {};
-}  // namespace
-}  // namespace test
+} // namespace
+} // namespace test
 
 /// MolRange::release_source() is private, so a test cannot reach the source
 /// behind a filter() or transform() range. MolRange::as<T>() hands its source
@@ -32,14 +32,12 @@ namespace test {
 class PipelineTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        tmpdir_ = std::filesystem::temp_directory_path() /
-                  ("oeio_test_" + std::to_string(getpid()));
+        tmpdir_ =
+            std::filesystem::temp_directory_path() / ("oeio_test_" + std::to_string(getpid()));
         std::filesystem::create_directories(tmpdir_);
     }
 
-    void TearDown() override {
-        std::filesystem::remove_all(tmpdir_);
-    }
+    void TearDown() override { std::filesystem::remove_all(tmpdir_); }
 
     std::string write_test_molecules() {
         std::string path = (tmpdir_ / "input.smi").string();
@@ -146,14 +144,13 @@ TEST_F(PipelineTest, ChainedFilterTransformWrite) {
 
     // Filter to molecules with > 2 heavy atoms, then add prefix to titles
     Vallis::MolIO::transform(
-        Vallis::MolIO::filter(Vallis::MolIO::read(in_path), [](const OEChem::OEMolBase& mol) {
-            return mol.NumAtoms() > 2;
-        }),
+        Vallis::MolIO::filter(Vallis::MolIO::read(in_path),
+                              [](const OEChem::OEMolBase& mol) { return mol.NumAtoms() > 2; }),
         [](OEChem::OEMolBase& mol) {
             std::string old_title = mol.GetTitle();
             mol.SetTitle("filtered_" + old_title);
-        }
-    ) | Vallis::MolIO::write(out_path);
+        }) |
+        Vallis::MolIO::write(out_path);
 
     // Read back and verify
     auto range = Vallis::MolIO::read(out_path);
@@ -191,14 +188,14 @@ TEST_F(PipelineTest, ChainedFiltersCollapse) {
     std::string out_path = (tmpdir_ / "double_filtered.sdf").string();
 
     // Chain two filters — should produce same result as a single combined filter
-    Vallis::MolIO::filter(
-        Vallis::MolIO::filter(Vallis::MolIO::read(in_path), [](const OEChem::OEMolBase& mol) {
-            return mol.NumAtoms() > 1;  // excludes methane
-        }),
-        [](const OEChem::OEMolBase& mol) {
-            return mol.NumAtoms() > 3;  // excludes ethanol
-        }
-    ) | Vallis::MolIO::write(out_path);
+    Vallis::MolIO::filter(Vallis::MolIO::filter(Vallis::MolIO::read(in_path),
+                                                [](const OEChem::OEMolBase& mol) {
+                                                    return mol.NumAtoms() > 1; // excludes methane
+                                                }),
+                          [](const OEChem::OEMolBase& mol) {
+                              return mol.NumAtoms() > 3; // excludes ethanol
+                          }) |
+        Vallis::MolIO::write(out_path);
 
     // Should have 2 molecules: benzene (6) and acetic_acid (4)
     EXPECT_EQ(count_molecules(out_path), 2);
@@ -217,7 +214,7 @@ TEST_F(PipelineTest, TransformAcceptsOEMolBaseCallback) {
     std::vector<std::string> titles;
     for (auto& mol : range) titles.push_back(mol.GetTitle());
     ASSERT_EQ(titles.size(), 4u);
-    EXPECT_EQ(titles[0].rfind("x_", 0), 0u);  // starts with "x_"
+    EXPECT_EQ(titles[0].rfind("x_", 0), 0u); // starts with "x_"
 }
 
 TEST_F(PipelineTest, TransformPreservesConformers) {
@@ -228,14 +225,14 @@ TEST_F(PipelineTest, TransformPreservesConformers) {
         OEChem::OEAddExplicitHydrogens(mc);
         std::vector<float> c(mc.NumAtoms() * 3);
         mc.GetCoords(c.data());
-        mc.NewConf(c.data());  // 2 confs
+        mc.NewConf(c.data()); // 2 confs
         OEChem::oemolostream ofs;
         ASSERT_TRUE(ofs.open(in_path));
         OEChem::OEWriteMolecule(ofs, mc);
         ofs.close();
     }
     auto range = Vallis::MolIO::transform(Vallis::MolIO::read(in_path),
-                                 [](OEChem::OEMolBase&) { /* no-op */ });
+                                          [](OEChem::OEMolBase&) { /* no-op */ });
     auto it = range.begin();
     ASSERT_NE(it, range.end());
     EXPECT_EQ((*it).NumConfs(), 2u);
@@ -249,7 +246,7 @@ TEST_F(PipelineTest, PipeMultiConformerPreservesConformersOnDisk) {
         OEChem::OEAddExplicitHydrogens(mc);
         std::vector<float> c(mc.NumAtoms() * 3);
         mc.GetCoords(c.data());
-        mc.NewConf(c.data());  // 3 confs total
+        mc.NewConf(c.data()); // 3 confs total
         mc.NewConf(c.data());
         ASSERT_EQ(mc.NumConfs(), 3u);
         OEChem::oemolostream ofs;
@@ -279,16 +276,20 @@ TEST_F(PipelineTest, FilterAndTransformForwardPosition) {
     ASSERT_TRUE(after_two.has_value());
 
     // The filter skips ethanol (record 1) and yields benzene (record 2).
-    auto filtered = Vallis::MolIO::filter(Vallis::MolIO::read(in_path), [](const OEChem::OEMolBase& m) {
-        return m.NumAtoms() > 3;
-    }).as<SourceProbe>().source;
+    auto filtered =
+        Vallis::MolIO::filter(Vallis::MolIO::read(in_path),
+                              [](const OEChem::OEMolBase& m) { return m.NumAtoms() > 3; })
+            .as<SourceProbe>()
+            .source;
     EXPECT_EQ(filtered->position(), std::optional<std::uint64_t>{0});
     ASSERT_TRUE(filtered->next(mol));
     EXPECT_EQ(std::string(mol.GetTitle()), "benzene");
     EXPECT_EQ(filtered->position(), after_two);
 
-    auto transformed = Vallis::MolIO::transform(Vallis::MolIO::read(in_path), [](OEChem::OEMolBase&) {})
-                           .as<SourceProbe>().source;
+    auto transformed =
+        Vallis::MolIO::transform(Vallis::MolIO::read(in_path), [](OEChem::OEMolBase&) {})
+            .as<SourceProbe>()
+            .source;
     EXPECT_EQ(transformed->position(), std::optional<std::uint64_t>{0});
     ASSERT_TRUE(transformed->next(mol));
     ASSERT_TRUE(transformed->next(mol));
@@ -304,13 +305,14 @@ void make_unwritable(OEChem::OEMolBase& mol) {
         OEChem::OEAddPDBData(mol, "USER  ", "line one\n;line two");
 }
 
-}  // namespace
+} // namespace
 
 TEST_F(PipelineTest, PipeWarnsOnceAboutRejectedRecords) {
     const std::string in_path = write_test_molecules();
     const std::string out_path = (tmpdir_ / "out.cif").string();
     CapturedWarnings warnings;
-    Vallis::MolIO::transform(Vallis::MolIO::read(in_path), make_unwritable) | Vallis::MolIO::write(out_path);
+    Vallis::MolIO::transform(Vallis::MolIO::read(in_path), make_unwritable) |
+        Vallis::MolIO::write(out_path);
     const std::string text = warnings.str();
     const std::string summary = "MolIO: 1 of 4 records were not written to " + out_path;
     EXPECT_EQ(count_of(text, summary), 1u) << text;
@@ -326,7 +328,8 @@ TEST_F(PipelineTest, PipeIntoBorrowedWriterWarnsAboutRejectedRecords) {
     {
         auto writer = Vallis::MolIO::write(out_path);
         Vallis::MolIO::transform(Vallis::MolIO::read(in_path), make_unwritable) | writer;
-        EXPECT_EQ(count_of(warnings.str(), "MolIO: 1 of 4 records were not written to " + out_path), 1u)
+        EXPECT_EQ(count_of(warnings.str(), "MolIO: 1 of 4 records were not written to " + out_path),
+                  1u)
             << warnings.str();
     }
     EXPECT_EQ(count_molecules(out_path), 3);
@@ -337,18 +340,17 @@ namespace {
 /// A user-defined format for the compile-time write<Format>() overload.
 struct CifFormat {
     using WriterConfig = Vallis::MolIO::oechem::WriterConfig;
-    static const FormatHandler* handler() {
-        return FormatRegistry::instance().lookup("x.cif");
-    }
+    static const FormatHandler* handler() { return FormatRegistry::instance().lookup("x.cif"); }
 };
 
-}  // namespace
+} // namespace
 
 TEST_F(PipelineTest, PipeIntoCompileTimeWriterNamesThePath) {
     const std::string in_path = write_test_molecules();
     const std::string out_path = (tmpdir_ / "typed.cif").string();
     CapturedWarnings warnings;
-    Vallis::MolIO::transform(Vallis::MolIO::read(in_path), make_unwritable) | Vallis::MolIO::write<CifFormat>(out_path);
+    Vallis::MolIO::transform(Vallis::MolIO::read(in_path), make_unwritable) |
+        Vallis::MolIO::write<CifFormat>(out_path);
     EXPECT_EQ(count_of(warnings.str(), "MolIO: 1 of 4 records were not written to " + out_path), 1u)
         << warnings.str();
     EXPECT_EQ(count_molecules(out_path), 3);
@@ -361,5 +363,5 @@ TEST_F(PipelineTest, PipeWithEveryRecordWrittenIsSilent) {
     EXPECT_EQ(warnings.str(), "");
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

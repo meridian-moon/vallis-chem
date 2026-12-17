@@ -1,12 +1,12 @@
 /// \file oechem_handler.cpp
 /// \brief Built-in OEChem format handler for native OpenEye file formats.
 
+#include "oechem_internal.h"
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/format_handler.h"
 #include "vallis/chem/MolIO/format_registry.h"
 #include "vallis/chem/MolIO/oechem_config.h"
 #include "vallis/chem/MolIO/read_status.h"
-#include "oechem_internal.h"
 
 #include <oechem.h>
 #include <oesystem.h>
@@ -58,7 +58,7 @@ const OEChem::OEMCMolBase* mcmol_for_write(const OEChem::OEMolBase& mol,
     return mc;
 }
 
-}  // namespace detail
+} // namespace detail
 
 namespace builtin {
 
@@ -125,7 +125,7 @@ bool read_dispatched(OEChem::oemolistream& ifs, OEChem::OEMolBase& mol) {
     return OEChem::OEReadMolecule(ifs, mol);
 }
 
-}  // namespace
+} // namespace
 
 // ============================================================================
 // OEChemMolSource — reads molecules via oemolistream
@@ -140,8 +140,7 @@ public:
     /// \param cfg Reader configuration.
     /// \param quiet_open Suppress OEChem's unknown-extension warning on open;
     /// see make_oechem_source.
-    OEChemMolSource(const std::string& path, const oechem::ReaderConfig& cfg,
-                    bool quiet_open) {
+    OEChemMolSource(const std::string& path, const oechem::ReaderConfig& cfg, bool quiet_open) {
         // Check the format before opening: oemolistream falls back to SMILES
         // for a format it cannot read (e.g. ".inchikey") instead of failing.
         const unsigned int format = cfg.format;
@@ -155,8 +154,7 @@ public:
             ifs_.SetFormat(format);
         }
         if (cfg.iflavor != 0) {
-            unsigned int fmt = cfg.iflavor_format ? cfg.iflavor_format
-                                                  : ifs_.GetFormat();
+            unsigned int fmt = cfg.iflavor_format ? cfg.iflavor_format : ifs_.GetFormat();
             ifs_.SetFlavor(fmt, cfg.iflavor);
         }
         switch (cfg.conf_test) {
@@ -251,7 +249,7 @@ public:
 private:
     mutable OEChem::oemolistream ifs_;
     std::size_t records_read_ = 0;
-    bool failed_ = false;  // Terminal state: true after first non-EOF failure
+    bool failed_ = false; // Terminal state: true after first non-EOF failure
 };
 
 // ============================================================================
@@ -267,8 +265,7 @@ public:
     /// \param cfg Writer configuration.
     /// \param quiet_open Suppress OEChem's unknown-extension warning on open;
     /// see make_oechem_sink.
-    OEChemMolSink(const std::string& path, const oechem::WriterConfig& cfg,
-                  bool quiet_open) {
+    OEChemMolSink(const std::string& path, const oechem::WriterConfig& cfg, bool quiet_open) {
         // Check the format before opening, which creates the file:
         // oemolostream falls back to SMILES for a format it cannot write
         // (e.g. ".rdf") instead of failing.
@@ -283,8 +280,7 @@ public:
             ofs_.SetFormat(format);
         }
         if (cfg.oflavor != 0) {
-            unsigned int fmt = cfg.oflavor_format ? cfg.oflavor_format
-                                                  : ofs_.GetFormat();
+            unsigned int fmt = cfg.oflavor_format ? cfg.oflavor_format : ofs_.GetFormat();
             ofs_.SetFlavor(fmt, cfg.oflavor);
         }
     }
@@ -303,14 +299,10 @@ public:
         return succeeded(OEChem::OEWriteConstMolecule(ofs_, mol));
     }
 
-    void close() override {
-        ofs_.close();
-    }
+    void close() override { ofs_.close(); }
 
 private:
-    static bool succeeded(int code) {
-        return code == OEChem::OEWriteMolReturnCode::Success;
-    }
+    static bool succeeded(int code) { return code == OEChem::OEWriteMolReturnCode::Success; }
 
     OEChem::oemolostream ofs_;
 };
@@ -324,19 +316,16 @@ class OEChemHandler : public FormatHandler {
 public:
     FormatInfo info() const override {
         return {
-            "OEChem",
-            oechem_extensions(),
-            "OpenEye OEChem native formats",
-            true,   // supports_read
-            true,   // supports_write
-            false,  // supports_threaded_read  (oemolithread is separate)
-            false   // supports_threaded_write (oemolothread is separate)
+            "OEChem", oechem_extensions(), "OpenEye OEChem native formats",
+            true,  // supports_read
+            true,  // supports_write
+            false, // supports_threaded_read  (oemolithread is separate)
+            false  // supports_threaded_write (oemolothread is separate)
         };
     }
 
-    std::unique_ptr<MolSource> make_reader(
-        const std::string& path, const std::any& config) const override
-    {
+    std::unique_ptr<MolSource> make_reader(const std::string& path,
+                                           const std::any& config) const override {
         oechem::ReaderConfig cfg;
         if (config.has_value()) {
             try {
@@ -350,9 +339,8 @@ public:
         return std::make_unique<OEChemMolSource>(path, cfg, /*quiet_open=*/false);
     }
 
-    std::unique_ptr<MolSink> make_writer(
-        const std::string& path, const std::any& config) const override
-    {
+    std::unique_ptr<MolSink> make_writer(const std::string& path,
+                                         const std::any& config) const override {
         oechem::WriterConfig cfg;
         if (config.has_value()) {
             try {
@@ -377,7 +365,7 @@ std::unique_ptr<MolSink> make_oechem_sink(const std::string& path,
     return std::make_unique<OEChemMolSink>(path, cfg, /*quiet_open=*/cfg.format != 0);
 }
 
-}  // namespace builtin
+} // namespace builtin
 
 /// Force-link function to ensure OEChem handler gets registered
 /// when linking statically.
@@ -386,6 +374,6 @@ void oeio_force_link_oechem_handler() {
     // to prevent the linker from dropping oechem_handler.o
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO
 
 VALLIS_MOLIO_REGISTER_FORMAT(Vallis::MolIO::builtin::OEChemHandler)

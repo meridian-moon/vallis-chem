@@ -40,8 +40,7 @@ bool is_mmcif_token(const std::string& fmt);
 /// \param flavor Output flavor; 0 uses the per-format default.
 /// \returns The serialized text.
 /// \raises FormatError if the format is not writeable.
-std::string mol_to_string(const OEChem::OEMolBase& mol, unsigned fmt,
-                          unsigned flavor = 0);
+std::string mol_to_string(const OEChem::OEMolBase& mol, unsigned fmt, unsigned flavor = 0);
 
 /// \brief String-format overload of mol_to_string.
 /// \raises FormatError for an mmCIF token when the molecule cannot be written
@@ -56,16 +55,16 @@ std::string mol_to_string(const OEChem::OEMolBase& mol, const std::string& fmt,
 /// \param flavor Input flavor; 0 uses the per-format default.
 /// \returns true if a molecule was read, false otherwise.
 /// \raises FormatError if the format is not readable.
-bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
-                     unsigned fmt, unsigned flavor = 0);
+bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data, unsigned fmt,
+                     unsigned flavor = 0);
 
 /// \brief String-format overload of mol_from_string.
 ///
 /// For an mmCIF token, text that cannot be read (a CIF syntax error, a block
 /// that cannot be converted, or a model with no atom outside alternate
 /// locations) returns false with a warning, as OEChem's readers do.
-bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
-                     const std::string& fmt, unsigned flavor = 0);
+bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data, const std::string& fmt,
+                     unsigned flavor = 0);
 
 /// \brief Serialize a molecule to binary bytes (default OEB).
 /// \param mol The molecule (single- or multi-conformer; dispatch is internal).
@@ -74,29 +73,26 @@ bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
 /// \param gzip Whether to gzip-compress the output.
 /// \returns The serialized bytes as a std::string.
 /// \raises FormatError if the format is not writeable.
-std::string mol_to_bytes(const OEChem::OEMolBase& mol,
-                         unsigned fmt = OEChem::OEFormat::OEB,
+std::string mol_to_bytes(const OEChem::OEMolBase& mol, unsigned fmt = OEChem::OEFormat::OEB,
                          unsigned flavor = 0, bool gzip = false);
 
 /// \brief String-format overload of mol_to_bytes.
 /// \raises FormatError for an mmCIF token, as mol_to_string does.
-std::string mol_to_bytes(const OEChem::OEMolBase& mol, const std::string& fmt,
-                         unsigned flavor = 0, bool gzip = false);
+std::string mol_to_bytes(const OEChem::OEMolBase& mol, const std::string& fmt, unsigned flavor = 0,
+                         bool gzip = false);
 
 /// \brief Parse a molecule from binary bytes (default OEB).
 /// \returns true if a molecule was read, false otherwise.
 /// \raises FormatError if the format is not readable.
 bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data,
-                    unsigned fmt = OEChem::OEFormat::OEB,
-                    unsigned flavor = 0, bool gzip = false);
+                    unsigned fmt = OEChem::OEFormat::OEB, unsigned flavor = 0, bool gzip = false);
 
 /// \brief String-format overload of mol_from_bytes.
 ///
 /// For an mmCIF token, gzip input is decompressed with every member's CRC-32
 /// and length checked, so truncated or corrupt data returns false (with a
 /// warning) rather than a shorter record.
-bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data,
-                    const std::string& fmt, unsigned flavor = 0,
-                    bool gzip = false);
+bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data, const std::string& fmt,
+                    unsigned flavor = 0, bool gzip = false);
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

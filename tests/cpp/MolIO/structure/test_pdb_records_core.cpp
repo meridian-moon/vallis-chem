@@ -4,10 +4,10 @@
 
 #include <gtest/gtest.h>
 
-#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "../../../../src/MolIO/structure/pdb_format.h"
 #include "../../../../src/MolIO/structure/pdb_records_internal.h"
 #include "../support/fixtures.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 namespace {
 using namespace Vallis::MolIO::structure;
@@ -72,7 +72,7 @@ TEST(PdbRecords, PassthroughKeptVerbatimAndMergedCanonically) {
     ASSERT_EQ(out.size(), 4u);
     EXPECT_EQ(out[1], in[1]);
     EXPECT_EQ(out[2], in[2]);
-    EXPECT_EQ(out[3], in[3]);  // non-standard tag last, value untouched
+    EXPECT_EQ(out[3], in[3]); // non-standard tag last, value untouched
 }
 
 TEST(PdbRecords, ExtraHeaderPassesThrough) {
@@ -117,7 +117,8 @@ TEST(PdbRecords, FromPdbRecordsLeavesMmcifPassthroughAlone) {
     s.extra_categories.push_back({"_software", {"name"}, {{"REFMAC"}}});
     s.extra_rows.push_back({"_struct_conf", {"conf_type_id", "id"}, {{"TURN_P", "TURN_P1"}}});
     const std::vector<RawCategory> rows = s.extra_rows;
-    from_pdb_records({{"HEADER", "    PLANT PROTEIN                           30-APR-81   1CRN"}}, s);
+    from_pdb_records({{"HEADER", "    PLANT PROTEIN                           30-APR-81   1CRN"}},
+                     s);
     ASSERT_EQ(s.extra_rows.size(), 1u);
     EXPECT_EQ(s.extra_rows[0].name, rows[0].name);
     EXPECT_EQ(s.extra_rows[0].items, rows[0].items);
@@ -155,8 +156,12 @@ TEST(PdbRecords, PdbTextUpperFlagUpperCasesFreeTextOnly) {
     e.source = {{"ORGANISM_SCIENTIFIC", "Escherichia coli"}};
     s.entities.push_back(e);
     Helix h;
-    h.serial = 1; h.id = "h1"; h.begin = {"a", 1, ' ', "ALA"}; h.end = {"a", 5, ' ', "GLY"};
-    h.comment = "kinked"; h.length = 5;
+    h.serial = 1;
+    h.id = "h1";
+    h.begin = {"a", 1, ' ', "ALA"};
+    h.end = {"a", 5, ' ', "GLY"};
+    h.comment = "kinked";
+    h.length = 5;
     s.helices.push_back(h);
     std::string text;
     for (const PdbRecord& r : to_pdb_records(s)) text += join_line(r) + "\n";
@@ -169,17 +174,20 @@ TEST(PdbRecords, PdbTextUpperFlagUpperCasesFreeTextOnly) {
     EXPECT_NE(text.find("MOLECULE: LYSOZYME;"), std::string::npos) << text;
     EXPECT_NE(text.find("CHAIN: a, b"), std::string::npos) << text;
     EXPECT_NE(text.find("ORGANISM_SCIENTIFIC: ESCHERICHIA COLI"), std::string::npos) << text;
-    EXPECT_NE(text.find("HELIX    1  h1 ALA a    1  GLY a    5  1KINKED"), std::string::npos) << text;
+    EXPECT_NE(text.find("HELIX    1  h1 ALA a    1  GLY a    5  1KINKED"), std::string::npos)
+        << text;
     // The model itself keeps the original case.
     EXPECT_EQ(s.meta.title, "Lysozyme in complex");
 }
 
 TEST(PdbRecords, LongFreeTextWrapsAndReadsBack) {
     Structure s;
-    s.meta.title = "A VERY LONG TITLE ABOUT STRUCTURE DETERMINATION OF A PROTEIN COMPLEX "
-                   "WITH SEVERAL BOUND LIGANDS AND ORDERED WATER MOLECULES";
-    s.meta.keywords = "ALPHA BETA PROTEIN, HYDROLASE, GLYCOSIDASE, PROTEIN-LIGAND COMPLEX, "
-                      "STRUCTURAL GENOMICS, ENZYME";
+    s.meta.title =
+        "A VERY LONG TITLE ABOUT STRUCTURE DETERMINATION OF A PROTEIN COMPLEX "
+        "WITH SEVERAL BOUND LIGANDS AND ORDERED WATER MOLECULES";
+    s.meta.keywords =
+        "ALPHA BETA PROTEIN, HYDROLASE, GLYCOSIDASE, PROTEIN-LIGAND COMPLEX, "
+        "STRUCTURAL GENOMICS, ENZYME";
     s.meta.methods = {"X-RAY DIFFRACTION", "NEUTRON DIFFRACTION"};
     for (int i = 0; i < 8; ++i) s.meta.authors.push_back("LONGSURNAME, A.B.");
     const auto records = to_pdb_records(s);
@@ -193,8 +201,12 @@ TEST(PdbRecords, LongFreeTextWrapsAndReadsBack) {
 }
 
 TEST(FixtureSupport, LogicalEqualityIgnoresWrapAndTrailingSpace) {
-    const std::string a = "TITLE     ONE TWO\nTITLE    2 THREE\nCRYST1   40.960   18.650   22.520  90.00  90.77  90.00 P 1 21 1      2\n";
-    const std::string b = "TITLE     ONE\nTITLE    2 TWO THREE\nCRYST1   40.960   18.650   22.520  90.00  90.77  90.00 P 1 21 1      2   \n";
+    const std::string a =
+        "TITLE     ONE TWO\nTITLE    2 THREE\nCRYST1   40.960   18.650   22.520  90.00  90.77  "
+        "90.00 P 1 21 1      2\n";
+    const std::string b =
+        "TITLE     ONE\nTITLE    2 TWO THREE\nCRYST1   40.960   18.650   22.520  90.00  90.77  "
+        "90.00 P 1 21 1      2   \n";
     EXPECT_TRUE(pdb_logically_equal(a, b));
     EXPECT_FALSE(pdb_logically_equal(a, "TITLE     ONE TWO THREE FOUR\n"));
 }
@@ -207,17 +219,19 @@ TEST(FixtureSupport, LogicalEqualityExcludesMasterAndEnd) {
 /// there; KEYWDS lines join with a space, so a comma space is text.
 TEST(FixtureSupport, LogicalEqualityDropsCommaSpacesInAuthorOnly) {
     EXPECT_TRUE(pdb_logically_equal("AUTHOR    A.SMITH, B.JONES\n", "AUTHOR    A.SMITH,B.JONES\n"));
-    EXPECT_FALSE(pdb_logically_equal("KEYWDS    PLANT PROTEIN, TOXIN\n", "KEYWDS    PLANT PROTEIN,TOXIN\n"));
+    EXPECT_FALSE(
+        pdb_logically_equal("KEYWDS    PLANT PROTEIN, TOXIN\n", "KEYWDS    PLANT PROTEIN,TOXIN\n"));
 }
 
 /// A HEADER the writer cannot re-render (text from column 63 wider than the
 /// idCode) passes through, and no decoded HEADER is written next to it.
 TEST(PdbRecords, UnrenderableHeaderPassesThroughWithoutTwin) {
-    const std::vector<PdbRecord> in = {{"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}};
+    const std::vector<PdbRecord> in = {
+        {"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}};
     Structure s;
     from_pdb_records(in, s);
     EXPECT_TRUE(s.meta.id_code.empty());
-    EXPECT_EQ(s.meta.classification, "SIGNALING PROTEIN");   // typed as well (NonWwpdbHeaderIsTyped)
+    EXPECT_EQ(s.meta.classification, "SIGNALING PROTEIN"); // typed as well (NonWwpdbHeaderIsTyped)
     EXPECT_EQ(s.extra_pdb_records, in);
     EXPECT_EQ(to_pdb_records(s), in);
 }
@@ -225,20 +239,22 @@ TEST(PdbRecords, UnrenderableHeaderPassesThroughWithoutTwin) {
 /// A HEADER the codec cannot re-render is typed field by field and kept verbatim.
 TEST(PdbRecords, NonWwpdbHeaderIsTyped) {
     Structure s;
-    from_pdb_records({{"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}}, s);
+    from_pdb_records(
+        {{"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}}, s);
     EXPECT_EQ(s.meta.classification, "SIGNALING PROTEIN");
     EXPECT_EQ(s.meta.deposition_date, "2020-01-01");
     EXPECT_EQ(s.meta.entry_id, "IL2-CD25");
     EXPECT_TRUE(s.meta.id_code.empty());
     EXPECT_FALSE(s.meta.header_verbatim.empty());
-    ASSERT_EQ(s.extra_pdb_records.size(), 1u);   // the verbatim line
+    ASSERT_EQ(s.extra_pdb_records.size(), 1u); // the verbatim line
     EXPECT_EQ(to_pdb_records(s), (std::vector<PdbRecord>{s.extra_pdb_records[0]}));
 }
 
 /// ISO date with a 4-character id: the id goes to id_code.
 TEST(PdbRecords, IsoDateHeaderWithFourCharacterId) {
     Structure s;
-    from_pdb_records({{"HEADER", "    HYDROLASE                               2007-08-20  9ZZX"}}, s);
+    from_pdb_records({{"HEADER", "    HYDROLASE                               2007-08-20  9ZZX"}},
+                     s);
     EXPECT_EQ(s.meta.classification, "HYDROLASE");
     EXPECT_EQ(s.meta.deposition_date, "2007-08-20");
     EXPECT_EQ(s.meta.id_code, "9ZZX");
@@ -248,7 +264,8 @@ TEST(PdbRecords, IsoDateHeaderWithFourCharacterId) {
 /// repeats the idCode and a line number in columns 73-80, which belong to
 /// no field, so they must not reach the id.
 TEST(PdbRecords, OldFormatHeaderIdIgnoresColumns73To80) {
-    const std::string line = "HEADER    PLANT SEED PROTEIN                      30-APR-81   1CRN      1CRN   3";
+    const std::string line =
+        "HEADER    PLANT SEED PROTEIN                      30-APR-81   1CRN      1CRN   3";
     ASSERT_EQ(line.size(), 80u);
     Structure s;
     from_pdb_records({split_line(line)}, s);
@@ -256,22 +273,27 @@ TEST(PdbRecords, OldFormatHeaderIdIgnoresColumns73To80) {
     EXPECT_EQ(s.meta.deposition_date, "1981-04-30");
     EXPECT_EQ(s.meta.id_code, "1CRN");
     EXPECT_TRUE(s.meta.entry_id.empty()) << s.meta.entry_id;
-    EXPECT_FALSE(s.meta.header_verbatim.empty());  // the re-render drops 73-80, so the line passes through
+    EXPECT_FALSE(
+        s.meta.header_verbatim.empty()); // the re-render drops 73-80, so the line passes through
     EXPECT_EQ(to_pdb_records(s), (std::vector<PdbRecord>{split_line(line)}));
 }
 
 /// spec 10.1: an impossible date is left empty; the first valid ISO token wins.
 TEST(PdbRecords, LooseHeaderDateBoundaries) {
     Structure bad;
-    from_pdb_records({{"HEADER", "    HYDROLASE                               2007-02-30  MYID5"}}, bad);
+    from_pdb_records({{"HEADER", "    HYDROLASE                               2007-02-30  MYID5"}},
+                     bad);
     EXPECT_EQ(bad.meta.deposition_date, "");
     EXPECT_EQ(bad.meta.classification, "HYDROLASE");
     Structure later;
-    from_pdb_records({{"HEADER", "    HYDROLASE                               X 2007-08-20 MYID5"}}, later);
+    from_pdb_records({{"HEADER", "    HYDROLASE                               X 2007-08-20 MYID5"}},
+                     later);
     EXPECT_EQ(later.meta.deposition_date, "2007-08-20");
     EXPECT_EQ(later.meta.entry_id, "MYID5");
-    Structure embedded;   // a date-shaped substring inside a word is not a token
-    from_pdb_records({{"HEADER", "    HYDROLASE                               X2007-08-20Y 2008-01-02 MYID5"}}, embedded);
+    Structure embedded; // a date-shaped substring inside a word is not a token
+    from_pdb_records(
+        {{"HEADER", "    HYDROLASE                               X2007-08-20Y 2008-01-02 MYID5"}},
+        embedded);
     EXPECT_EQ(embedded.meta.deposition_date, "2008-01-02");
     EXPECT_EQ(embedded.meta.entry_id, "MYID5");
 }
@@ -279,11 +301,14 @@ TEST(PdbRecords, LooseHeaderDateBoundaries) {
 /// Moving a character between classification and id is an edit.
 TEST(PdbRecords, HeaderFingerprintHasNoFieldCollisions) {
     Metadata a, b;
-    a.classification = "A";  a.entry_id = "|B";
-    b.classification = "A|"; b.entry_id = "B";
+    a.classification = "A";
+    a.entry_id = "|B";
+    b.classification = "A|";
+    b.entry_id = "B";
     EXPECT_NE(header_fingerprint(a), header_fingerprint(b));
     a.header_verbatim = header_fingerprint(a);
-    a.classification = "A|"; a.entry_id = "B";
+    a.classification = "A|";
+    a.entry_id = "B";
     EXPECT_TRUE(header_verbatim_stale(a));
 }
 
@@ -291,10 +316,12 @@ TEST(PdbRecords, HeaderFingerprintHasNoFieldCollisions) {
 /// non-PDB entry_id has no HEADER column.
 TEST(PdbRecords, EditedNonWwpdbHeaderIsRegenerated) {
     Structure s;
-    from_pdb_records({{"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}}, s);
+    from_pdb_records(
+        {{"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}}, s);
     s.meta.classification = "HYDROLASE";
     std::vector<std::string> headers;
-    for (const PdbRecord& r : to_pdb_records(s)) if (r.first == "HEADER") headers.push_back(join_line(r));
+    for (const PdbRecord& r : to_pdb_records(s))
+        if (r.first == "HEADER") headers.push_back(join_line(r));
     ASSERT_EQ(headers.size(), 1u);
     EXPECT_NE(headers[0].find("HYDROLASE"), std::string::npos);
     EXPECT_NE(headers[0].find("01-JAN-20"), std::string::npos);
@@ -304,7 +331,8 @@ TEST(PdbRecords, EditedNonWwpdbHeaderIsRegenerated) {
 /// Free text the writer would wrap otherwise (a line broken early) passes
 /// through whole.
 TEST(PdbRecords, TitleWrappedOtherwisePassesThrough) {
-    const std::vector<PdbRecord> in = {{"TITLE ", "    SHORT FIRST LINE"}, {"TITLE ", "   2 AND THE REST"}};
+    const std::vector<PdbRecord> in = {{"TITLE ", "    SHORT FIRST LINE"},
+                                       {"TITLE ", "   2 AND THE REST"}};
     Structure s;
     from_pdb_records(in, s);
     EXPECT_TRUE(s.meta.title.empty());
@@ -375,7 +403,8 @@ TEST(PdbRecords, AuthorShapesRoundTripExactly) {
          {"SMITH, J.", std::string(72, 'Q') + " R, E."}},
         {"space right after the split point, continuation (case a)",
          {"SMITH, J.", std::string(67, 'V') + " R, E."}},
-        {"space right after the split point, first line (case a)", {std::string(68, 'V') + " R, E."}},
+        {"space right after the split point, first line (case a)",
+         {std::string(68, 'V') + " R, E."}},
         {"run of spaces where the name breaks (case b)",
          {std::string(40, 'Y') + "  " + std::string(40, 'Z') + ", C."}},
         {"run of spaces straddling the full width",
@@ -385,7 +414,8 @@ TEST(PdbRecords, AuthorShapesRoundTripExactly) {
         {"spaced name over three lines",
          {"WORDS " + std::string(60, 'W') + " " + std::string(70, 'X') + " END, H.", "JONES, B."}},
         {"long name on a continuation line", {"SMITH, J.", std::string(75, 'X') + ", A."}},
-        {"name filling a line so only its comma wraps", {std::string(68, 'W') + ", D.", "JONES, B."}},
+        {"name filling a line so only its comma wraps",
+         {std::string(68, 'W') + ", D.", "JONES, B."}},
     };
     for (const auto& c : cases) {
         SCOPED_TRACE(c.first);
@@ -431,7 +461,8 @@ TEST(PdbRecords, AuthorSpaceRunNeverWritesAnEmptyLine) {
     // so at most 1 + 68 leading spaces of a 69-column continuation survive.
     // Longer runs are shortened to 69; logical PDB equality collapses
     // whitespace runs anyway (spec section 9).
-    EXPECT_EQ(back.meta.authors, (std::vector<std::string>{"A" + std::string(69, ' ') + "B, C.", "SMITH, J."}));
+    EXPECT_EQ(back.meta.authors,
+              (std::vector<std::string>{"A" + std::string(69, ' ') + "B, C.", "SMITH, J."}));
 }
 
 /// A run that fits still reads back exactly.
@@ -447,7 +478,7 @@ TEST(PdbRecords, AuthorSpaceRunThatFitsReadsBackExactly) {
 TEST(PdbFormat, AuthorCommaInsideNameHasOneFixedForm) {
     EXPECT_EQ(author_to_pdb("Smith, J., Jr."), "J.JR.SMITH");
     EXPECT_EQ(author_from_pdb("J.JR.SMITH"), "SMITH, J.JR.");
-    EXPECT_EQ(author_to_pdb("Hendrickson, W.A."), "W.A.HENDRICKSON");   // unchanged
+    EXPECT_EQ(author_to_pdb("Hendrickson, W.A."), "W.A.HENDRICKSON"); // unchanged
 }
 
-}  // namespace
+} // namespace

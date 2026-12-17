@@ -25,10 +25,14 @@ bool reproduces(const std::vector<PdbRecord>& source, const std::vector<PdbRecor
 
 namespace detail {
 template <typename T>
-std::optional<T> as_optional(std::optional<T> value) { return value; }
+std::optional<T> as_optional(std::optional<T> value) {
+    return value;
+}
 template <typename T>
-std::optional<T> as_optional(T value) { return std::optional<T>(std::move(value)); }
-}  // namespace detail
+std::optional<T> as_optional(T value) {
+    return std::optional<T>(std::move(value));
+}
+} // namespace detail
 
 /// \brief The codec's passthrough rule, shared by every mapped family.
 ///
@@ -43,7 +47,8 @@ std::optional<T> as_optional(T value) { return std::optional<T>(std::move(value)
 /// \param render `void(const T&, std::vector<PdbRecord>&)`.
 /// \return true when the group was decoded.
 template <typename T, typename Decode, typename Render>
-bool map_or_pass(const std::vector<PdbRecord>& group, Decode decode, Render render, T& out, Structure& s) {
+bool map_or_pass(const std::vector<PdbRecord>& group, Decode decode, Render render, T& out,
+                 Structure& s) {
     std::optional<T> decoded = detail::as_optional(decode(group));
     if (decoded) {
         std::vector<PdbRecord> rendered;
@@ -104,7 +109,8 @@ std::map<std::string, std::string> seqres_names(const Structure& s);
 using SequenceHints = std::map<std::string, std::vector<std::string>>;
 
 void read_seq(const std::vector<PdbRecord>& records, Structure& s, const SequenceHints& hints = {});
-void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s, const SequenceHints& hints);
+void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s,
+                      const SequenceHints& hints);
 
 // HET, HETNAM, HETSYN, FORMUL.
 void write_het(const Structure& s, std::vector<PdbRecord>& out);
@@ -118,5 +124,5 @@ void read_annotations(const std::vector<PdbRecord>& records, Structure& s);
 void write_remarks(const Structure& s, std::vector<PdbRecord>& out);
 void read_remarks(const std::vector<PdbRecord>& records, Structure& s);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

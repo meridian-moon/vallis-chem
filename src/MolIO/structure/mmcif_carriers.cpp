@@ -30,18 +30,22 @@ std::vector<const char*> with_items(std::vector<const char*> head,
 }
 
 /// The twelve items of a 3x3 matrix plus translation, as mmCIF names them.
-#define VALLIS_MOLIO_MATRIX_ITEMS(m, v)                                                     \
+#define VALLIS_MOLIO_MATRIX_ITEMS(m, v)                                                 \
     m "[1][1]", m "[1][2]", m "[1][3]", m "[2][1]", m "[2][2]", m "[2][3]", m "[3][1]", \
         m "[3][2]", m "[3][3]", v "[1]", v "[2]", v "[3]"
 
-}  // namespace
+} // namespace
 
 const std::vector<TokenCarrier>& compnd_token_carriers() {
     static const std::vector<TokenCarrier> TOKENS = {
-        {"MOLECULE", "_entity.pdbx_description"}, {"CHAIN", "_entity_poly.pdbx_strand_id"},
-        {"FRAGMENT", "_entity.pdbx_fragment"},    {"SYNONYM", "_entity_name_com.name"},
-        {"EC", "_entity.pdbx_ec"},                {"ENGINEERED", "_entity.src_method"},
-        {"MUTATION", "_entity.pdbx_mutation"},    {"OTHER_DETAILS", "_entity.details"},
+        {"MOLECULE", "_entity.pdbx_description"},
+        {"CHAIN", "_entity_poly.pdbx_strand_id"},
+        {"FRAGMENT", "_entity.pdbx_fragment"},
+        {"SYNONYM", "_entity_name_com.name"},
+        {"EC", "_entity.pdbx_ec"},
+        {"ENGINEERED", "_entity.src_method"},
+        {"MUTATION", "_entity.pdbx_mutation"},
+        {"OTHER_DETAILS", "_entity.details"},
     };
     return TOKENS;
 }
@@ -160,7 +164,9 @@ const std::vector<CarrierSpec>& carrier_specs() {
         {"_audit_author", {"pdbx_ordinal"}, {"name", "pdbx_ordinal"}, false},
         // src_method and pdbx_mutation only show as "YES" in COMPND, so their
         // values are not modelled and survive as extra items.
-        {"_entity", {"id"}, {"id", "type", "pdbx_description", "pdbx_fragment", "pdbx_ec", "details"},
+        {"_entity",
+         {"id"},
+         {"id", "type", "pdbx_description", "pdbx_fragment", "pdbx_ec", "details"},
          false},
         {"_entity_name_com", {"entity_id"}, {"entity_id", "name"}, false},
         {"_entity_poly", {"entity_id"}, {"entity_id", "type", "pdbx_strand_id"}, false},
@@ -168,28 +174,33 @@ const std::vector<CarrierSpec>& carrier_specs() {
         {"_entity_src_nat", GEN_KEY, with_items(GEN_KEY, source_nat_token_carriers()), false},
         {"_pdbx_entity_src_syn", GEN_KEY, with_items(GEN_KEY, source_syn_token_carriers()), false},
         {"_struct_ref", {"id"}, {"id", "db_name", "db_code", "pdbx_db_accession"}, false},
-        {"_struct_ref_seq", {"align_id"},
+        {"_struct_ref_seq",
+         {"align_id"},
          V{"align_id", "ref_id", "pdbx_PDB_id_code", "pdbx_strand_id", "pdbx_auth_seq_align_beg",
            "pdbx_seq_align_beg_ins_code", "pdbx_auth_seq_align_end", "pdbx_seq_align_end_ins_code",
            "pdbx_db_accession", "db_align_beg", "pdbx_db_align_beg_ins_code", "db_align_end",
            "pdbx_db_align_end_ins_code"},
          false},
-        {"_struct_ref_seq_dif", {"pdbx_ordinal"},
+        {"_struct_ref_seq_dif",
+         {"pdbx_ordinal"},
          V{"pdbx_ordinal", "pdbx_pdb_id_code", "mon_id", "pdbx_pdb_strand_id", "pdbx_auth_seq_num",
            "pdbx_pdb_ins_code", "pdbx_seq_db_name", "pdbx_seq_db_accession_code", "db_mon_id",
            "pdbx_seq_db_seq_num", "details"},
          false},
         {"_entity_poly_seq", {"entity_id", "num", "mon_id"}, {"entity_id", "num", "mon_id"}, false},
-        {"_pdbx_poly_seq_scheme", {"asym_id", "seq_id", "mon_id"},
+        {"_pdbx_poly_seq_scheme",
+         {"asym_id", "seq_id", "mon_id"},
          V{"asym_id", "entity_id", "seq_id", "mon_id", "ndb_seq_num", "pdb_seq_num", "auth_seq_num",
            "pdb_mon_id", "auth_mon_id", "pdb_strand_id", "pdb_ins_code", "hetero"},
          false},
-        {"_pdbx_struct_mod_residue", {"id"},
+        {"_pdbx_struct_mod_residue",
+         {"id"},
          V{"id", "auth_asym_id", "auth_comp_id", "auth_seq_id", "PDB_ins_code", "parent_comp_id",
            "details"},
          false},
         {"_chem_comp", {"id"}, {"id", "type", "name", "pdbx_synonyms", "formula"}, false},
-        {"_struct_conf", {"id"},
+        {"_struct_conf",
+         {"id"},
          V{"conf_type_id", "id", "pdbx_PDB_helix_id", "beg_auth_comp_id", "beg_auth_asym_id",
            "beg_auth_seq_id", "pdbx_beg_PDB_ins_code", "end_auth_comp_id", "end_auth_asym_id",
            "end_auth_seq_id", "pdbx_end_PDB_ins_code", "pdbx_PDB_helix_class", "details",
@@ -197,20 +208,25 @@ const std::vector<CarrierSpec>& carrier_specs() {
          false},
         {"_struct_conf_type", {"id"}, {"id"}, false},
         {"_struct_sheet", {"id"}, {"id", "number_strands"}, false},
-        {"_struct_sheet_order", {"sheet_id", "range_id_1", "range_id_2"},
-         {"sheet_id", "range_id_1", "range_id_2", "sense"}, false},
-        {"_struct_sheet_range", {"sheet_id", "id"},
+        {"_struct_sheet_order",
+         {"sheet_id", "range_id_1", "range_id_2"},
+         {"sheet_id", "range_id_1", "range_id_2", "sense"},
+         false},
+        {"_struct_sheet_range",
+         {"sheet_id", "id"},
          V{"sheet_id", "id", "beg_auth_comp_id", "beg_auth_asym_id", "beg_auth_seq_id",
            "pdbx_beg_PDB_ins_code", "end_auth_comp_id", "end_auth_asym_id", "end_auth_seq_id",
            "pdbx_end_PDB_ins_code"},
          false},
-        {"_pdbx_struct_sheet_hbond", {"sheet_id", "range_id_1", "range_id_2"},
+        {"_pdbx_struct_sheet_hbond",
+         {"sheet_id", "range_id_1", "range_id_2"},
          V{"sheet_id", "range_id_1", "range_id_2", "range_1_auth_atom_id", "range_1_auth_comp_id",
            "range_1_auth_asym_id", "range_1_auth_seq_id", "range_1_PDB_ins_code",
            "range_2_auth_atom_id", "range_2_auth_comp_id", "range_2_auth_asym_id",
            "range_2_auth_seq_id", "range_2_PDB_ins_code"},
          false},
-        {"_struct_conn", {"id"},
+        {"_struct_conn",
+         {"id"},
          V{"id", "conn_type_id", "ptnr1_auth_asym_id", "ptnr1_auth_comp_id", "ptnr1_auth_seq_id",
            "pdbx_ptnr1_PDB_ins_code", "ptnr1_label_atom_id", "pdbx_ptnr1_label_alt_id",
            "ptnr1_symmetry", "ptnr2_auth_asym_id", "ptnr2_auth_comp_id", "ptnr2_auth_seq_id",
@@ -218,40 +234,58 @@ const std::vector<CarrierSpec>& carrier_specs() {
            "ptnr2_symmetry", "pdbx_dist_value"},
          false},
         {"_struct_conn_type", {"id"}, {"id"}, false},
-        {"_struct_mon_prot_cis", {"pdbx_id"},
+        {"_struct_mon_prot_cis",
+         {"pdbx_id"},
          V{"pdbx_id", "auth_comp_id", "auth_seq_id", "auth_asym_id", "pdbx_PDB_ins_code",
            "pdbx_auth_comp_id_2", "pdbx_auth_seq_id_2", "pdbx_auth_asym_id_2",
            "pdbx_PDB_ins_code_2", "pdbx_PDB_model_num", "pdbx_omega_angle"},
          false},
         {"_struct_site", {"id"}, {"id", "pdbx_evidence_code", "details"}, false},
-        {"_struct_site_gen", {"id"},
+        {"_struct_site_gen",
+         {"id"},
          V{"id", "site_id", "auth_comp_id", "auth_asym_id", "auth_seq_id", "pdbx_auth_ins_code"},
          false},
-        {"_cell", {"entry_id"},
+        {"_cell",
+         {"entry_id"},
          V{"entry_id", "length_a", "length_b", "length_c", "angle_alpha", "angle_beta",
            "angle_gamma", "Z_PDB"},
          false},
         {"_symmetry", {"entry_id"}, {"entry_id", "space_group_name_H-M"}, false},
-        {"_database_PDB_matrix", {"entry_id"},
-         V{"entry_id", VALLIS_MOLIO_MATRIX_ITEMS("origx", "origx_vector")}, false},
-        {"_atom_sites", {"entry_id"},
-         V{"entry_id", VALLIS_MOLIO_MATRIX_ITEMS("fract_transf_matrix", "fract_transf_vector")}, false},
-        {"_struct_ncs_oper", {"id"}, V{"id", "code", VALLIS_MOLIO_MATRIX_ITEMS("matrix", "vector")}, false},
+        {"_database_PDB_matrix",
+         {"entry_id"},
+         V{"entry_id", VALLIS_MOLIO_MATRIX_ITEMS("origx", "origx_vector")},
+         false},
+        {"_atom_sites",
+         {"entry_id"},
+         V{"entry_id", VALLIS_MOLIO_MATRIX_ITEMS("fract_transf_matrix", "fract_transf_vector")},
+         false},
+        {"_struct_ncs_oper",
+         {"id"},
+         V{"id", "code", VALLIS_MOLIO_MATRIX_ITEMS("matrix", "vector")},
+         false},
         {"_refine", {"pdbx_refine_id"}, {"ls_d_res_high"}, true},
         {"_reflns", {"entry_id"}, {"d_resolution_high"}, true},
         {"_em_3d_reconstruction", {"id"}, {"resolution"}, true},
-        {"_pdbx_struct_assembly", {"id"}, {"id", "details", "method_details", "oligomeric_details"},
+        {"_pdbx_struct_assembly",
+         {"id"},
+         {"id", "details", "method_details", "oligomeric_details"},
          false},
-        {"_pdbx_struct_assembly_gen", {"assembly_id", "oper_expression", "asym_id_list"},
-         {"assembly_id", "oper_expression", "asym_id_list"}, false},
+        {"_pdbx_struct_assembly_gen",
+         {"assembly_id", "oper_expression", "asym_id_list"},
+         {"assembly_id", "oper_expression", "asym_id_list"},
+         false},
         {"_pdbx_struct_assembly_prop", {"biol_id", "type"}, {"biol_id", "type", "value"}, false},
-        {"_pdbx_struct_oper_list", {"id"}, V{"id", "type", VALLIS_MOLIO_MATRIX_ITEMS("matrix", "vector")},
+        {"_pdbx_struct_oper_list",
+         {"id"},
+         V{"id", "type", VALLIS_MOLIO_MATRIX_ITEMS("matrix", "vector")},
          false},
-        {"_pdbx_unobs_or_zero_occ_residues", {"id"},
+        {"_pdbx_unobs_or_zero_occ_residues",
+         {"id"},
          V{"id", "PDB_model_num", "polymer_flag", "occupancy_flag", "auth_asym_id", "auth_comp_id",
            "auth_seq_id", "PDB_ins_code"},
          false},
-        {"_pdbx_unobs_or_zero_occ_atoms", {"id"},
+        {"_pdbx_unobs_or_zero_occ_atoms",
+         {"id"},
          V{"id", "PDB_model_num", "polymer_flag", "occupancy_flag", "auth_asym_id", "auth_comp_id",
            "auth_seq_id", "PDB_ins_code", "auth_atom_id"},
          false},
@@ -306,10 +340,11 @@ std::string conn_id(const std::vector<Connection>& connections, std::size_t i) {
 }
 
 std::vector<std::string> conn_ids(const std::vector<Connection>& connections) {
-    std::map<std::string, std::size_t> counts;  // connections of each type so far
+    std::map<std::string, std::size_t> counts; // connections of each type so far
     std::vector<std::string> ids;
     ids.reserve(connections.size());
-    for (const Connection& c : connections) ids.push_back(c.type + std::to_string(++counts[c.type]));
+    for (const Connection& c : connections)
+        ids.push_back(c.type + std::to_string(++counts[c.type]));
     return ids;
 }
 
@@ -367,8 +402,8 @@ std::map<std::string, std::string> label_asym_chains(const Structure& s) {
     return out;
 }
 
-std::vector<std::string> derived_assembly_chains(const std::map<std::string, std::string>& label_asym_chain,
-                                                 const std::string& asym_id_list) {
+std::vector<std::string> derived_assembly_chains(
+    const std::map<std::string, std::string>& label_asym_chain, const std::string& asym_id_list) {
     std::vector<std::string> chains;
     std::size_t pos = 0;
     while (pos <= asym_id_list.size()) {
@@ -428,7 +463,7 @@ std::vector<std::string> with_occurrences(std::vector<std::string> ids) {
     return ids;
 }
 
-}  // namespace
+} // namespace
 
 std::string compose_key(const std::vector<std::string>& fields) {
     std::string out;
@@ -464,11 +499,12 @@ const char* positional_id_item(const std::string& category) {
 RowIdentity author_identity(const std::string& name) { return {{name}, {}}; }
 
 RowIdentity dbref_identity(const DbRef& ref) {
-    return {{ref.chain, std::to_string(ref.seq_begin), icode_text(ref.ins_begin), std::to_string(ref.seq_end),
-             icode_text(ref.ins_end)},
-            {ref.id_code, ref.db_name, ref.db_accession, ref.db_id_code, std::to_string(ref.db_seq_begin),
-             icode_text(ref.db_ins_begin), std::to_string(ref.db_seq_end), icode_text(ref.db_ins_end),
-             ref.long_form ? "1" : "0"}};
+    return {
+        {ref.chain, std::to_string(ref.seq_begin), icode_text(ref.ins_begin),
+         std::to_string(ref.seq_end), icode_text(ref.ins_end)},
+        {ref.id_code, ref.db_name, ref.db_accession, ref.db_id_code,
+         std::to_string(ref.db_seq_begin), icode_text(ref.db_ins_begin),
+         std::to_string(ref.db_seq_end), icode_text(ref.db_ins_end), ref.long_form ? "1" : "0"}};
 }
 
 RowIdentity seqadv_identity(const SeqAdv& adv) {
@@ -483,13 +519,14 @@ RowIdentity modres_identity(const ModRes& mod) {
 
 RowIdentity helix_identity(const Helix& helix) {
     return {residue_fields(helix.begin) + residue_fields(helix.end),
-            {helix.id, std::to_string(helix.helix_class), helix.comment, std::to_string(helix.length),
-             std::to_string(helix.serial)}};
+            {helix.id, std::to_string(helix.helix_class), helix.comment,
+             std::to_string(helix.length), std::to_string(helix.serial)}};
 }
 
 RowIdentity conn_identity(const Connection& conn) {
     return {Fields{conn.type} + partner_fields(conn.p1) + partner_fields(conn.p2),
-            {conn.p1.element, conn.p2.element, conn.distance ? real_text(*conn.distance) : std::string()}};
+            {conn.p1.element, conn.p2.element,
+             conn.distance ? real_text(*conn.distance) : std::string()}};
 }
 
 RowIdentity cis_identity(const CisPep& cis) {
@@ -531,7 +568,8 @@ std::vector<std::string> identity_keys(const Structure& s, const std::string& ca
             for (const ResidueId& r : site.residues) ids.push_back(site_gen_identity(site, r));
         }
     } else if (name == "_pdbx_unobs_or_zero_occ_residues") {
-        for (const MissingResidue& m : s.missing_residues) ids.push_back(missing_residue_identity(m));
+        for (const MissingResidue& m : s.missing_residues)
+            ids.push_back(missing_residue_identity(m));
     } else if (name == "_pdbx_unobs_or_zero_occ_atoms") {
         for (const MissingAtoms& m : s.missing_atoms) {
             for (const std::string& atom : m.atoms) ids.push_back(missing_atom_identity(m, atom));
@@ -588,7 +626,7 @@ bool all_digits(const std::string& s) {
     });
 }
 
-}  // namespace
+} // namespace
 
 std::string pdb_formula(const std::string& formula) {
     std::string up = formula;
@@ -631,10 +669,14 @@ std::string mmcif_formula(const std::string& pdb) {
 
 const char* value_order_text(int order) {
     switch (order) {
-        case 2: return "doub";
-        case 3: return "trip";
-        case 4: return "quad";
-        default: return "sing";
+        case 2:
+            return "doub";
+        case 3:
+            return "trip";
+        case 4:
+            return "quad";
+        default:
+            return "sing";
     }
 }
 
@@ -662,7 +704,8 @@ std::map<std::string, int> derived_formul_numbers(const Structure& s) {
     const auto is_water = [](const std::string& name) { return name == "HOH" || name == "DOD"; };
     std::set<std::string> polymer_chains;
     for (const Entity& e : s.entities) {
-        if (lower(e.type) == "polymer") polymer_chains.insert(e.strand_ids.begin(), e.strand_ids.end());
+        if (lower(e.type) == "polymer")
+            polymer_chains.insert(e.strand_ids.begin(), e.strand_ids.end());
     }
     if (polymer_chains.empty()) {
         for (const Chain& c : s.models[0].chains) {
@@ -671,13 +714,14 @@ std::map<std::string, int> derived_formul_numbers(const Structure& s) {
             }
         }
     }
-    std::vector<std::pair<std::string, int>> groups;  // non-water name, residue count
+    std::vector<std::pair<std::string, int>> groups; // non-water name, residue count
     std::vector<std::string> waters;
     for (const Chain& c : s.models[0].chains) {
         for (const Residue& r : c.residues) {
             if (!r.het) continue;
             if (is_water(r.name)) {
-                if (std::find(waters.begin(), waters.end(), r.name) == waters.end()) waters.push_back(r.name);
+                if (std::find(waters.begin(), waters.end(), r.name) == waters.end())
+                    waters.push_back(r.name);
                 continue;
             }
             auto it = std::find_if(groups.begin(), groups.end(),
@@ -732,7 +776,8 @@ std::vector<int> derived_segments(const Structure& s, const Model& m) {
     for (const Chain& c : m.chains) {
         for (const Residue& r : c.residues) {
             if (!r.atoms.empty()) {
-                if (prev != nullptr && is_polymer(*prev) && prev->label_asym_id != r.label_asym_id) ++segment;
+                if (prev != nullptr && is_polymer(*prev) && prev->label_asym_id != r.label_asym_id)
+                    ++segment;
                 prev = &r;
             }
             out.push_back(segment);
@@ -754,10 +799,10 @@ std::string label_fingerprint(const Model& m) {
     // CIF values.
     for (const Chain& c : m.chains) {
         for (const Residue& r : c.residues) {
-            add(c.auth_id + '\x1f' + std::to_string(r.seq_num) + '\x1f' + r.icode + '\x1f' + r.name + '\x1f' +
-                (r.het ? "H" : "A") + '\x1f' + std::to_string(r.segment) + '\x1f' + r.label_asym_id + '\x1f' +
-                r.entity_id + '\x1f' + (r.label_seq_id ? std::to_string(*r.label_seq_id) : std::string(".")) +
-                '\n');
+            add(c.auth_id + '\x1f' + std::to_string(r.seq_num) + '\x1f' + r.icode + '\x1f' +
+                r.name + '\x1f' + (r.het ? "H" : "A") + '\x1f' + std::to_string(r.segment) +
+                '\x1f' + r.label_asym_id + '\x1f' + r.entity_id + '\x1f' +
+                (r.label_seq_id ? std::to_string(*r.label_seq_id) : std::string(".")) + '\n');
         }
     }
     char text[17];
@@ -793,10 +838,12 @@ std::string derived_conn_element(const ConnPartner& p, const std::string* atom_e
     // A monatomic ion names its component and its atom by its element (MG,
     // ZN, NA), and a two-letter element decides the LINK atom-name alignment.
     const bool ion_name = p.atom.size() == 2 && p.atom == p.res.name &&
-                          std::all_of(p.atom.begin(), p.atom.end(), [](unsigned char ch) { return std::isalpha(ch); });
+                          std::all_of(p.atom.begin(), p.atom.end(),
+                                      [](unsigned char ch) { return std::isalpha(ch); });
     if (ion_name) {
         std::string element = p.atom;
-        for (char& ch : element) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        for (char& ch : element)
+            ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
         return element;
     }
     return element_from_pdb_field(p.atom.size() >= 4 ? p.atom : fixed(" " + p.atom, 4));
@@ -805,7 +852,8 @@ std::string derived_conn_element(const ConnPartner& p, const std::string* atom_e
 namespace {
 
 /// PartnerAtoms::atom_key without its atom name, shared by a residue's atoms.
-std::string partner_residue_key(const std::string& chain, int seq, char icode, const std::string& name) {
+std::string partner_residue_key(const std::string& chain, int seq, char icode,
+                                const std::string& name) {
     std::string key = chain;
     key += '|';
     key += std::to_string(seq);
@@ -817,7 +865,7 @@ std::string partner_residue_key(const std::string& chain, int seq, char icode, c
     return key;
 }
 
-}  // namespace
+} // namespace
 
 PartnerAtoms::PartnerAtoms(const Structure& s) {
     if (s.models.empty()) return;
@@ -832,7 +880,8 @@ PartnerAtoms::PartnerAtoms(const Structure& s) {
     for (std::size_t mi = 0; mi < s.models.size(); ++mi) {
         for (const Chain& c : s.models[mi].chains) {
             for (const Residue& r : c.residues) {
-                const std::string prefix = partner_residue_key(c.auth_id, r.seq_num, r.icode, r.name);
+                const std::string prefix =
+                    partner_residue_key(c.auth_id, r.seq_num, r.icode, r.name);
                 for (const Atom& a : r.atoms) {
                     std::string key = prefix + a.name;
                     // Most atoms have no label name of their own, so
@@ -847,15 +896,16 @@ PartnerAtoms::PartnerAtoms(const Structure& s) {
     }
 }
 
-std::string PartnerAtoms::atom_key(const std::string& chain, int seq, char icode, const std::string& name,
-                                   const std::string& atom) {
+std::string PartnerAtoms::atom_key(const std::string& chain, int seq, char icode,
+                                   const std::string& name, const std::string& atom) {
     return partner_residue_key(chain, seq, icode, name) + atom;
 }
 
 const std::string* PartnerAtoms::element_of(const ConnPartner& p) const {
-    const auto it = element.find(atom_key(p.res.chain, p.res.seq_num, p.res.icode, p.res.name, p.atom));
+    const auto it =
+        element.find(atom_key(p.res.chain, p.res.seq_num, p.res.icode, p.res.name, p.atom));
     return it == element.end() ? nullptr : &it->second;
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

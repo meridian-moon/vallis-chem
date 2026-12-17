@@ -16,5 +16,5 @@ namespace structure {
 /// \throws FormatError when the data is truncated or corrupt.
 std::string gunzip(const std::string& bytes, const std::string& path);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

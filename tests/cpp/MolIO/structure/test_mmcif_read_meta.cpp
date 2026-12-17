@@ -17,10 +17,10 @@
 
 #include "../../../../src/MolIO/structure/mmcif_carriers.h"
 #include "../../../../src/MolIO/structure/pdb_format.h"
+#include "support/fixtures.h"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
-#include "support/fixtures.h"
 
 namespace {
 using namespace Vallis::MolIO::structure;
@@ -105,7 +105,8 @@ TEST(MmcifMeta, TitleKeywordsAndAuthors) {
     EXPECT_EQ(s.meta.keywords, "miniprotein, DE NOVO");
     EXPECT_TRUE(s.meta.pdb_text_upper);
     EXPECT_EQ(records_of(s, "TITLE"), (std::vector<std::string>{"TITLE     TRP-CAGE MINIPROTEIN"}));
-    EXPECT_EQ(records_of(s, "KEYWDS"), (std::vector<std::string>{"KEYWDS    MINIPROTEIN, DE NOVO"}));
+    EXPECT_EQ(records_of(s, "KEYWDS"),
+              (std::vector<std::string>{"KEYWDS    MINIPROTEIN, DE NOVO"}));
     EXPECT_EQ(s.meta.authors, (std::vector<std::string>{"Neidigh, J.W.", "Andersen, N.H."}));
     // Author rows are numbered by position, so their items are keyed by name,
     // the raw ordinal first.
@@ -118,18 +119,21 @@ TEST(MmcifMeta, TitleKeywordsAndAuthors) {
 
 TEST(MmcifMeta, MixedCaseKeptInModelAndUpperCasedInPdbView) {
     const Structure s =
-        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("3htb.cif.gz")), "3htb").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("3htb.cif.gz")), "3htb")
+            .read_block(0);
     EXPECT_EQ(s.meta.title, "2-propylphenol in complex with T4 lysozyme L99A/M102Q");
     EXPECT_EQ(s.meta.keywords, "HYDROLASE, GLYCOSIDASE, BACTERIOLYTIC ENZYME, Antimicrobial");
     EXPECT_TRUE(s.meta.pdb_text_upper);
     EXPECT_EQ(records_of(s, "TITLE"),
-              (std::vector<std::string>{"TITLE     2-PROPYLPHENOL IN COMPLEX WITH T4 LYSOZYME L99A/M102Q"}));
+              (std::vector<std::string>{
+                  "TITLE     2-PROPYLPHENOL IN COMPLEX WITH T4 LYSOZYME L99A/M102Q"}));
 }
 
 TEST(MmcifMeta, PrivateVerbatimFlagKeepsPdbTextCase) {
     // A block MolIO wrote from verbatim PDB text says so; its PDB view keeps case.
-    Structure s = read_meta("_vallis_structure.pdb_text_verbatim YES\n"
-                            "_struct.entry_id X\n_struct.title 'Trp-cage miniprotein'\n");
+    Structure s = read_meta(
+        "_vallis_structure.pdb_text_verbatim YES\n"
+        "_struct.entry_id X\n_struct.title 'Trp-cage miniprotein'\n");
     EXPECT_FALSE(s.meta.pdb_text_upper);
     EXPECT_EQ(records_of(s, "TITLE"), (std::vector<std::string>{"TITLE     Trp-cage miniprotein"}));
     EXPECT_TRUE(read_meta("_vallis_structure.pdb_text_verbatim no\n").meta.pdb_text_upper);
@@ -142,8 +146,9 @@ TEST(MmcifMeta, PrivateHeaderlessFlag) {
 }
 
 TEST(MmcifMeta, LowerCaseExptlMethodKeyMatchesItsExtraItems) {
-    Structure s = read_meta("_entry.id X\n_exptl.entry_id X\n_exptl.method 'x-ray diffraction'\n"
-                            "_exptl.crystals_number 1\n");
+    Structure s = read_meta(
+        "_entry.id X\n_exptl.entry_id X\n_exptl.method 'x-ray diffraction'\n"
+        "_exptl.crystals_number 1\n");
     EXPECT_EQ(s.meta.methods, (std::vector<std::string>{"x-ray diffraction"}));
     // The stored method is the key the writer will produce for this row.
     EXPECT_EQ(s.extra_items.at("_exptl").count("X|" + s.meta.methods[0]), 1u);
@@ -153,7 +158,10 @@ TEST(MmcifMeta, LowerCaseExptlMethodKeyMatchesItsExtraItems) {
 }
 
 TEST(MmcifMeta, EntryIdLongerThanFourIsNotIdCode) {
-    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s =
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     EXPECT_EQ(s.meta.id_code, "");
     EXPECT_EQ(s.meta.entry_id, "SYNTHETIC - 1");
 }
@@ -164,7 +172,8 @@ TEST(MmcifMeta, ExptlMethodsAndResolutionPrecedence) {
         "X 'X-RAY DIFFRACTION' 1\nX 'NEUTRON DIFFRACTION' ?\n"
         "_reflns.entry_id X\n_reflns.d_resolution_high 1.90\n_reflns.number_obs 100\n"
         "_em_3d_reconstruction.id 1\n_em_3d_reconstruction.resolution 3.5\n");
-    EXPECT_EQ(s.meta.methods, (std::vector<std::string>{"X-RAY DIFFRACTION", "NEUTRON DIFFRACTION"}));
+    EXPECT_EQ(s.meta.methods,
+              (std::vector<std::string>{"X-RAY DIFFRACTION", "NEUTRON DIFFRACTION"}));
     ASSERT_TRUE(s.meta.resolution.has_value());
     EXPECT_DOUBLE_EQ(*s.meta.resolution, 1.90);
     EXPECT_FALSE(s.meta.resolution_not_applicable);
@@ -180,8 +189,9 @@ TEST(MmcifMeta, RefineWinsAndEmIsLastResort) {
         "'NEUTRON DIFFRACTION' 2.5\n_reflns.entry_id X\n_reflns.d_resolution_high 1.90\n");
     ASSERT_TRUE(s.meta.resolution.has_value());
     EXPECT_DOUBLE_EQ(*s.meta.resolution, 1.5);
-    Structure em = read_meta("_exptl.entry_id X\n_exptl.method 'ELECTRON MICROSCOPY'\n"
-                             "_em_3d_reconstruction.id 1\n_em_3d_reconstruction.resolution 3.5\n");
+    Structure em = read_meta(
+        "_exptl.entry_id X\n_exptl.method 'ELECTRON MICROSCOPY'\n"
+        "_em_3d_reconstruction.id 1\n_em_3d_reconstruction.resolution 3.5\n");
     ASSERT_TRUE(em.meta.resolution.has_value());
     EXPECT_DOUBLE_EQ(*em.meta.resolution, 3.5);
 }
@@ -196,8 +206,9 @@ TEST(MmcifMeta, NmrWithoutResolutionIsNotApplicable) {
 
 TEST(MmcifMeta, PrivateNotApplicableFlagOverridesTheMethod) {
     // MolIO says so when its model disagrees with what the method implies.
-    Structure nmr = read_meta("_vallis_structure.resolution_not_applicable no\n"
-                              "_exptl.entry_id X\n_exptl.method 'SOLUTION NMR'\n");
+    Structure nmr = read_meta(
+        "_vallis_structure.resolution_not_applicable no\n"
+        "_exptl.entry_id X\n_exptl.method 'SOLUTION NMR'\n");
     EXPECT_FALSE(nmr.meta.resolution_not_applicable);
     EXPECT_TRUE(records_of(nmr, "REMARK").empty());
     Structure none = read_meta("_vallis_structure.resolution_not_applicable YES\n");
@@ -219,7 +230,8 @@ TEST(MmcifMeta, PrivateCrystalFlagsStopUnitCellAndOrigx) {
     Structure wwpdb = read_meta(sites);
     EXPECT_TRUE(wwpdb.crystal.has_cell);
     EXPECT_TRUE(wwpdb.crystal.has_origx);
-    Structure s = read_meta("_vallis_structure.cell_absent yes\n_vallis_structure.origx_absent yes\n" + sites);
+    Structure s = read_meta(
+        "_vallis_structure.cell_absent yes\n_vallis_structure.origx_absent yes\n" + sites);
     EXPECT_TRUE(s.crystal.has_scale);
     EXPECT_FALSE(s.crystal.has_cell);
     EXPECT_FALSE(s.crystal.has_origx);
@@ -229,9 +241,12 @@ TEST(MmcifMeta, OeioPrivateCategories) {
     // The writer emits only records no adapter could decode, so every
     // private row comes back, a mapped tag included, even when an adapter
     // produces that family too (_entry gives the HEADER id code).
-    std::string cif = std::string("data_p\n_entry.id 1CRN\n_vallis_structure.model_numbers_explicit yes\n"
-        "loop_\n_vallis_pdb_record.ordinal\n_vallis_pdb_record.tag\n_vallis_pdb_record.value\n"
-        "1 REVDAT '   1   16-JUL-81 1CRN    0'\n2 HEADER 'UNDECODED HEADER TEXT'\n") + MINIMAL_ATOMS;
+    std::string cif =
+        std::string(
+            "data_p\n_entry.id 1CRN\n_vallis_structure.model_numbers_explicit yes\n"
+            "loop_\n_vallis_pdb_record.ordinal\n_vallis_pdb_record.tag\n_vallis_pdb_record.value\n"
+            "1 REVDAT '   1   16-JUL-81 1CRN    0'\n2 HEADER 'UNDECODED HEADER TEXT'\n") +
+        MINIMAL_ATOMS;
     Structure s = MmcifDocument(cif, "p").read_block(0);
     EXPECT_TRUE(s.meta.model_numbers_explicit);
     ASSERT_EQ(s.extra_pdb_records.size(), 2u);
@@ -247,10 +262,11 @@ TEST(MmcifMeta, UnconsumedCategoriesPassThroughInFileOrder) {
         "_software.name REFMAC\n_software.version 5.8\n"
         "loop_\n_citation_author.citation_id\n_citation_author.name\nprimary 'Doe, J.'\nprimary ?\n"
         "_atom_type.symbol C\n_space_group.name_H-M_alt 'P 1'\n");
-    ASSERT_EQ(s.extra_categories.size(), 3u);  // _atom_type is regenerated
+    ASSERT_EQ(s.extra_categories.size(), 3u); // _atom_type is regenerated
     EXPECT_EQ(s.extra_categories[0].name, "_software");
     EXPECT_EQ(s.extra_categories[0].items, (std::vector<std::string>{"name", "version"}));
-    EXPECT_EQ(s.extra_categories[0].rows, (std::vector<std::vector<std::string>>{{"REFMAC", "5.8"}}));
+    EXPECT_EQ(s.extra_categories[0].rows,
+              (std::vector<std::vector<std::string>>{{"REFMAC", "5.8"}}));
     EXPECT_EQ(s.extra_categories[1].name, "_citation_author");
     ASSERT_EQ(s.extra_categories[1].rows.size(), 2u);
     EXPECT_EQ(s.extra_categories[1].rows[1][1], "?");
@@ -305,7 +321,8 @@ _entity_src_gen.gene_src_genus ?
                                                 {"EXPRESSION_SYSTEM", "Escherichia coli"},
                                                 {"EXPRESSION_SYSTEM_PLASMID", "M13"}}));
     EXPECT_EQ(records_of(s, "COMPND")[1], "COMPND   2 MOLECULE: LYSOZYME;");
-    EXPECT_EQ(records_of(s, "SOURCE")[1], "SOURCE   2 ORGANISM_SCIENTIFIC: ENTEROBACTERIA PHAGE T4;");
+    EXPECT_EQ(records_of(s, "SOURCE")[1],
+              "SOURCE   2 ORGANISM_SCIENTIFIC: ENTEROBACTERIA PHAGE T4;");
     // Water gets no COMPND block: wwPDB lists polymer entities only.
     EXPECT_TRUE(s.entities[1].compnd.empty());
     EXPECT_EQ(s.entities[1].type, "water");
@@ -353,12 +370,14 @@ TEST(MmcifMeta, CompndSynonymJoinsEveryNameRowOfTheEntity) {
     // The model keeps the rows as rows: the first name is the token, the
     // others pass through whole.
     EXPECT_EQ(s.entities[0].compnd,
-              (std::vector<SpecToken>{{"MOLECULE", "Lysozyme"}, {"CHAIN", "A"}, {"SYNONYM", "FIRST NAME"}}));
+              (std::vector<SpecToken>{
+                  {"MOLECULE", "Lysozyme"}, {"CHAIN", "A"}, {"SYNONYM", "FIRST NAME"}}));
     const RawCategory* rows = find_rows(s, "_entity_name_com");
     ASSERT_NE(rows, nullptr);
     EXPECT_EQ(column(*rows, "name"), (std::vector<std::string>{"?", "Second name", "LIGAND NAME"}));
     // COMPND lists every name of the entity, as wwPDB does: joined with ", ".
-    EXPECT_NE(compnd_text(s).find("SYNONYM: FIRST NAME, SECOND NAME\n"), std::string::npos) << compnd_text(s);
+    EXPECT_NE(compnd_text(s).find("SYNONYM: FIRST NAME, SECOND NAME\n"), std::string::npos)
+        << compnd_text(s);
     EXPECT_EQ(compnd_text(s).find("LIGAND"), std::string::npos) << compnd_text(s);
 
     // mmCIF -> mmCIF writes every row back.
@@ -367,7 +386,8 @@ TEST(MmcifMeta, CompndSynonymJoinsEveryNameRowOfTheEntity) {
     const Structure back = MmcifDocument(out.str(), "w").read_block(0);
     EXPECT_EQ(back.entities[0].compnd, s.entities[0].compnd) << out.str();
     ASSERT_NE(find_rows(back, "_entity_name_com"), nullptr) << out.str();
-    EXPECT_EQ(column(*find_rows(back, "_entity_name_com"), "name"), column(*rows, "name")) << out.str();
+    EXPECT_EQ(column(*find_rows(back, "_entity_name_com"), "name"), column(*rows, "name"))
+        << out.str();
     EXPECT_EQ(records_of(back, "COMPND"), records_of(s, "COMPND"));
 }
 
@@ -401,7 +421,8 @@ TEST(MmcifMeta, CompndSynonymDecodedAgainstTheNameRows) {
     for (PdbRecord& r : edited) {
         const std::size_t at = r.second.find("SYNONYM: FIRST NAME, SECOND NAME");
         if (at == std::string::npos) continue;
-        r.second.replace(at, std::string("SYNONYM: FIRST NAME, SECOND NAME").size(), "SYNONYM: ONLY NAME");
+        r.second.replace(at, std::string("SYNONYM: FIRST NAME, SECOND NAME").size(),
+                         "SYNONYM: ONLY NAME");
         replaced = true;
     }
     ASSERT_TRUE(replaced);
@@ -411,7 +432,8 @@ TEST(MmcifMeta, CompndSynonymDecodedAgainstTheNameRows) {
     ASSERT_NE(find_rows(changed, "_entity_name_com"), nullptr);
     EXPECT_EQ(column(*find_rows(changed, "_entity_name_com"), "name"),
               (std::vector<std::string>{"?", "LIGAND NAME"}));
-    EXPECT_NE(compnd_text(changed).find("SYNONYM: ONLY NAME\n"), std::string::npos) << compnd_text(changed);
+    EXPECT_NE(compnd_text(changed).find("SYNONYM: ONLY NAME\n"), std::string::npos)
+        << compnd_text(changed);
 }
 
 TEST(MmcifMeta, NatAndSynSources) {
@@ -436,13 +458,16 @@ _pdbx_entity_src_syn.organism_scientific ?
 _pdbx_entity_src_syn.details 'Solid-phase synthesis.'
 )");
     ASSERT_EQ(s.entities.size(), 4u);
-    EXPECT_EQ(s.entities[0].source, (std::vector<SpecToken>{{"ORGANISM_SCIENTIFIC", "Androctonus australis"},
-                                                            {"ORGANISM_TAXID", "70175"},
-                                                            {"STRAIN", "hector"}}));
+    EXPECT_EQ(s.entities[0].source,
+              (std::vector<SpecToken>{{"ORGANISM_SCIENTIFIC", "Androctonus australis"},
+                                      {"ORGANISM_TAXID", "70175"},
+                                      {"STRAIN", "hector"}}));
     // The GLY residue of MINIMAL_ATOMS is entity 1, so its chain is the strand.
-    EXPECT_EQ(s.entities[0].compnd, (std::vector<SpecToken>{{"MOLECULE", "Toxin II"}, {"CHAIN", "A"}}));
-    EXPECT_EQ(s.entities[1].source, (std::vector<SpecToken>{{"SYNTHETIC", "YES"},
-                                                            {"OTHER_DETAILS", "Solid-phase synthesis."}}));
+    EXPECT_EQ(s.entities[0].compnd,
+              (std::vector<SpecToken>{{"MOLECULE", "Toxin II"}, {"CHAIN", "A"}}));
+    EXPECT_EQ(s.entities[1].source,
+              (std::vector<SpecToken>{{"SYNTHETIC", "YES"},
+                                      {"OTHER_DETAILS", "Solid-phase synthesis."}}));
     // A synthetic entity is ENGINEERED in wwPDB files too.
     EXPECT_EQ(s.entities[1].compnd.back(), (SpecToken{"ENGINEERED", "YES"}));
     // A synthetic polymer without a source row still says SYNTHETIC (1BNA).
@@ -452,8 +477,9 @@ _pdbx_entity_src_syn.details 'Solid-phase synthesis.'
 }
 
 TEST(MmcifMeta, StrandIdsDerivedFromResiduesWhenAbsent) {
-    Structure s = read_meta("_entity.id 1\n_entity.type polymer\n"
-                            "_entity_poly_seq.entity_id 1\n_entity_poly_seq.num 1\n_entity_poly_seq.mon_id GLY\n");
+    Structure s = read_meta(
+        "_entity.id 1\n_entity.type polymer\n"
+        "_entity_poly_seq.entity_id 1\n_entity_poly_seq.num 1\n_entity_poly_seq.mon_id GLY\n");
     ASSERT_EQ(s.entities.size(), 1u);
     EXPECT_EQ(s.entities[0].strand_ids, (std::vector<std::string>{"A"}));
     EXPECT_EQ(s.entities[0].subchains, (std::vector<std::string>{"A"}));
@@ -462,7 +488,8 @@ TEST(MmcifMeta, StrandIdsDerivedFromResiduesWhenAbsent) {
 
 TEST(MmcifMeta, SequenceKeepsFirstHeterogeneityAlternative) {
     Structure s = read_meta(
-        "_entity.id 1\n_entity.type polymer\n_entity_poly.entity_id 1\n_entity_poly.pdbx_strand_id A\n"
+        "_entity.id 1\n_entity.type polymer\n_entity_poly.entity_id 1\n_entity_poly.pdbx_strand_id "
+        "A\n"
         "loop_\n_entity_poly_seq.entity_id\n_entity_poly_seq.num\n_entity_poly_seq.mon_id\n"
         "_entity_poly_seq.hetero\n1 1 GLY n\n1 2 ALA y\n1 2 SER y\n1 3 CYS n\n");
     EXPECT_EQ(s.entities[0].sequence, (std::vector<std::string>{"GLY", "ALA", "CYS"}));
@@ -477,9 +504,13 @@ TEST(MmcifMeta, SequenceKeepsFirstHeterogeneityAlternative) {
 }
 
 TEST(MmcifMeta, SeqresJoinsSegmentsSharingAuthorChain) {
-    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s =
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     std::vector<std::string> seqres;
-    for (const auto& r : to_pdb_records(s)) if (r.first == "SEQRES") seqres.push_back(r.second);
+    for (const auto& r : to_pdb_records(s))
+        if (r.first == "SEQRES") seqres.push_back(r.second);
     ASSERT_EQ(seqres.size(), 1u);
     EXPECT_EQ(seqres[0], "   1 R    6  ALA GLY CYS CYS GLY SER");
 }
@@ -558,11 +589,15 @@ _struct_ncs_oper.vector[3]
     EXPECT_EQ(s.extra_items.at("_cell").at("X").at(0),
               (std::pair<std::string, std::string>{"pdbx_unique_axis", "?"}));
     EXPECT_EQ(records_of(s, "CRYST1"),
-              (std::vector<std::string>{"CRYST1   40.960   18.650   22.520  90.00  90.77  90.00 P 1 21 1      2"}));
+              (std::vector<std::string>{
+                  "CRYST1   40.960   18.650   22.520  90.00  90.77  90.00 P 1 21 1      2"}));
 }
 
 TEST(MmcifMeta, SpaceGroupFallsBackToSpaceGroupCategory) {
-    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s =
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     EXPECT_TRUE(s.crystal.has_cell);
     EXPECT_EQ(s.crystal.space_group, "P 1");
     EXPECT_EQ(s.crystal.z, 1);
@@ -570,10 +605,10 @@ TEST(MmcifMeta, SpaceGroupFallsBackToSpaceGroupCategory) {
 
 TEST(MmcifMeta, UnitCellDefaultsWhenOnlyScaleExists) {
     // wwPDB writes CRYST1 1 1 1 90 90 90 P 1 for entries without a cell (1L2Y).
-    Structure s = read_meta(
-        "_atom_sites.entry_id X\n_atom_sites.fract_transf_matrix[1][1] 1.0\n");
+    Structure s = read_meta("_atom_sites.entry_id X\n_atom_sites.fract_transf_matrix[1][1] 1.0\n");
     EXPECT_EQ(records_of(s, "CRYST1"),
-              (std::vector<std::string>{"CRYST1    1.000    1.000    1.000  90.00  90.00  90.00 P 1           1"}));
+              (std::vector<std::string>{
+                  "CRYST1    1.000    1.000    1.000  90.00  90.00  90.00 P 1           1"}));
     EXPECT_TRUE(records_of(read_meta(""), "CRYST1").empty());
 }
 
@@ -704,7 +739,7 @@ BEN C1 C1 delo ?
     EXPECT_EQ(ben.atoms[1].name, "N1");
     EXPECT_EQ(ben.atoms[1].element, "N");
     EXPECT_EQ(ben.atoms[1].charge, 1);
-    EXPECT_FALSE(ben.atoms[2].charge.has_value());  // `?` is no charge, not 0
+    EXPECT_FALSE(ben.atoms[2].charge.has_value()); // `?` is no charge, not 0
     ASSERT_EQ(ben.bonds.size(), 5u);
     EXPECT_EQ(ben.bonds[0].atom1, "C1");
     EXPECT_EQ(ben.bonds[0].atom2, "N1");
@@ -743,12 +778,15 @@ ALA CA C
 )");
     ASSERT_EQ(s.components.size(), 1u);
     ASSERT_EQ(s.components[0].atoms.size(), 2u);
-    for (const ComponentAtom& a : s.components[0].atoms) EXPECT_FALSE(a.charge.has_value()) << a.name;
+    for (const ComponentAtom& a : s.components[0].atoms)
+        EXPECT_FALSE(a.charge.has_value()) << a.name;
 }
 
 TEST(MmcifMeta, SchrodingerTemplates) {
-    const Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s")
-                            .read_block(0);
+    const Structure s =
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     const std::vector<std::tuple<std::string, std::size_t, std::size_t>> expected = {
         {"ALA1", 12, 11}, {"GLY", 7, 6}, {"CYS", 10, 9}, {"SER1", 13, 12}, {"LIG", 7, 6}};
     ASSERT_EQ(s.components.size(), expected.size());
@@ -896,16 +934,21 @@ hydrog1 hydrog A DC 1 ? N3 ? 1_555 B DG 24 ? N1 ? 1_555 ? ?
               (std::pair<std::string, std::string>{"pdbx_ptnr1_PDB_ins_code", "?"}));
     EXPECT_EQ(s.extra_items.at("_struct_conn").at(ss_key).back(),
               (std::pair<std::string, std::string>{"details", "?"}));
-    EXPECT_EQ(records_of(s, "SSBOND"),
-              (std::vector<std::string>{
-                  "SSBOND   1 CYS A    3    CYS A   40                          1555   1555  2.00"}));
-    EXPECT_EQ(records_of(s, "LINK"),
-              (std::vector<std::string>{
-                  "LINK         CA  GLY A   5                 O   HOH A 101     1555   1555  2.15"}));
+    EXPECT_EQ(
+        records_of(s, "SSBOND"),
+        (std::vector<std::string>{
+            "SSBOND   1 CYS A    3    CYS A   40                          1555   1555  2.00"}));
+    EXPECT_EQ(
+        records_of(s, "LINK"),
+        (std::vector<std::string>{
+            "LINK         CA  GLY A   5                 O   HOH A 101     1555   1555  2.15"}));
 }
 
 TEST(MmcifMeta, StructConnLabelOnlyPartnersMapToAuthor) {
-    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    Structure s =
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     ASSERT_EQ(s.connections.size(), 1u);
     EXPECT_EQ(s.connections[0].p1.res.chain, "R");
     EXPECT_EQ(s.connections[0].p1.res.seq_num, 47);
@@ -940,8 +983,9 @@ _struct_site_gen.symmetry
 2 AC1 HOH A 296 ? 1_555
 )");
     // A single-model entry writes model 0, as wwPDB does.
-    EXPECT_EQ(records_of(s, "CISPEP"),
-              (std::vector<std::string>{"CISPEP   1 LYS A  162    ASN A  163          0       -10.12"}));
+    EXPECT_EQ(
+        records_of(s, "CISPEP"),
+        (std::vector<std::string>{"CISPEP   1 LYS A  162    ASN A  163          0       -10.12"}));
     ASSERT_EQ(s.sites.size(), 1u);
     EXPECT_EQ(s.sites[0].evidence, "Software");
     EXPECT_EQ(s.sites[0].description, "BINDING SITE FOR RESIDUE PO4 A 165");
@@ -1052,9 +1096,9 @@ _pdbx_unobs_or_zero_occ_residues.auth_seq_id
     ASSERT_EQ(s.helices.size(), 1u);
     const RawCategory* conf = find_rows(s, "_struct_conf");
     ASSERT_NE(conf, nullptr);
-    EXPECT_EQ(conf->rows, (std::vector<std::vector<std::string>>{
-                              {"TURN_P", "TURN_P1", "GLY", "A", "20", "ALA", "A", "23", "type I turn",
-                               "GLY"}}));
+    EXPECT_EQ(conf->rows,
+              (std::vector<std::vector<std::string>>{{"TURN_P", "TURN_P1", "GLY", "A", "20", "ALA",
+                                                      "A", "23", "type I turn", "GLY"}}));
     // The helix row keeps its unmodelled item; the skipped row files none.
     EXPECT_EQ(s.extra_items.at("_struct_conf").count("A|7||ILE|A|19||PRO"), 1u);
     EXPECT_EQ(s.extra_items.at("_struct_conf").count("A|20||GLY|A|23||ALA"), 0u);
@@ -1076,7 +1120,8 @@ TEST(MmcifMeta, IcosahedralAssembliesKeptWhole) {
     // 2BUK: REMARK 350 lists only the complete assembly; the sub-assemblies
     // and the non-numeric operators survive in extra_rows with raw values.
     const Structure s =
-        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk")
+            .read_block(0);
     ASSERT_EQ(s.assemblies.size(), 1u);
     EXPECT_EQ(s.assemblies[0].id, "1");
     const RawCategory* assembly = find_rows(s, "_pdbx_struct_assembly");
@@ -1091,7 +1136,8 @@ TEST(MmcifMeta, IcosahedralAssembliesKeptWhole) {
     const RawCategory* opers = find_rows(s, "_pdbx_struct_oper_list");
     ASSERT_NE(opers, nullptr);
     EXPECT_EQ(column(*opers, "id"), (std::vector<std::string>{"P", "X0"}));
-    EXPECT_EQ(column(*opers, "matrix[1][1]"), (std::vector<std::string>{"-0.46431533", "1.00000000"}));
+    EXPECT_EQ(column(*opers, "matrix[1][1]"),
+              (std::vector<std::string>{"-0.46431533", "1.00000000"}));
     EXPECT_EQ(column(*opers, "vector[2]")[0], "43.44080");
     EXPECT_EQ(column(*opers, "symmetry_operation")[1], "x,y,z");
     for (const char* id : {"2", "3", "4", "5", "6"}) {
@@ -1144,17 +1190,19 @@ TEST(MmcifMeta, KeptAssemblyTextsNotHeldGoToExtraItems) {
     // 2BUK assembly 1 is neither author- nor software-defined, so Assembly
     // holds none of its texts; they stay for the writer.
     const Structure s =
-        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk")
+            .read_block(0);
     EXPECT_EQ(s.extra_items.at("_pdbx_struct_assembly").at("1"),
               (Items{{"details", "complete icosahedral assembly"},
                      {"method_details", "?"},
                      {"oligomeric_details", "60-MERIC"},
                      {"oligomeric_count", "60"}}));
     // An author-defined assembly holds its oligomeric text but not details.
-    const Structure a = read_meta("_pdbx_struct_assembly.id 1\n"
-                                  "_pdbx_struct_assembly.details author_defined_assembly\n"
-                                  "_pdbx_struct_assembly.method_details PISA\n"
-                                  "_pdbx_struct_assembly.oligomeric_details dimeric\n");
+    const Structure a = read_meta(
+        "_pdbx_struct_assembly.id 1\n"
+        "_pdbx_struct_assembly.details author_defined_assembly\n"
+        "_pdbx_struct_assembly.method_details PISA\n"
+        "_pdbx_struct_assembly.oligomeric_details dimeric\n");
     ASSERT_EQ(a.assemblies.size(), 1u);
     EXPECT_EQ(a.assemblies[0].author_unit, "dimeric");
     EXPECT_EQ(a.extra_items.at("_pdbx_struct_assembly").at("1"),
@@ -1174,8 +1222,9 @@ _entity.details
 )");
     ASSERT_EQ(s.entities.size(), 2u);
     EXPECT_TRUE(s.entities[1].compnd.empty());
-    EXPECT_EQ(s.extra_items.at("_entity").at("2"),
-              (Items{{"pdbx_fragment", "residues 1-2"}, {"pdbx_ec", "1.2.3.4"}, {"details", "bound ion"}}));
+    EXPECT_EQ(s.extra_items.at("_entity").at("2"), (Items{{"pdbx_fragment", "residues 1-2"},
+                                                          {"pdbx_ec", "1.2.3.4"},
+                                                          {"details", "bound ion"}}));
     // The polymer row holds no null, so its `?` markers stay as written.
     EXPECT_EQ(s.extra_items.at("_entity").at("1"),
               (Items{{"pdbx_fragment", "?"}, {"pdbx_ec", "?"}, {"details", "?"}}));
@@ -1196,7 +1245,8 @@ _entity.pdbx_ec
     EXPECT_EQ(s.entities[0].description, "");
     EXPECT_EQ(s.extra_items.at("_entity").at("1"),
               (Items{{"pdbx_description", "."}, {"pdbx_fragment", "."}}));
-    EXPECT_EQ(s.extra_items.at("_entity").at("2"), (Items{{"pdbx_fragment", "."}, {"pdbx_ec", "?"}}));
+    EXPECT_EQ(s.extra_items.at("_entity").at("2"),
+              (Items{{"pdbx_fragment", "."}, {"pdbx_ec", "?"}}));
 }
 
 TEST(MmcifMeta, UnreferencedStructRefKeptWhole) {
@@ -1223,7 +1273,8 @@ _struct_ref_seq.pdbx_auth_seq_align_end 164
     EXPECT_EQ(s.extra_items.at("_struct_ref").count("2"), 0u);
     EXPECT_EQ(s.extra_items.at("_struct_ref").at("1"), (Items{{"entity_id", "1"}}));
     // DbRef does not hold the link to its _struct_ref row.
-    EXPECT_EQ(s.extra_items.at("_struct_ref_seq").at("A|1||164|"), (Items{{"align_id", "1"}, {"ref_id", "1"}}));
+    EXPECT_EQ(s.extra_items.at("_struct_ref_seq").at("A|1||164|"),
+              (Items{{"align_id", "1"}, {"ref_id", "1"}}));
 }
 
 TEST(MmcifMeta, LaterSourceRowsOfAnEntityKeptWhole) {
@@ -1241,14 +1292,16 @@ _entity_src_gen.pdbx_gene_src_gene
 )");
     ASSERT_EQ(s.entities.size(), 1u);
     const Entity& e = s.entities[0];
-    EXPECT_EQ(e.source, (std::vector<SpecToken>{{"ORGANISM_SCIENTIFIC", "Homo sapiens"}, {"GENE", "ABC"}}));
+    EXPECT_EQ(e.source,
+              (std::vector<SpecToken>{{"ORGANISM_SCIENTIFIC", "Homo sapiens"}, {"GENE", "ABC"}}));
     EXPECT_EQ(e.source_category, "_entity_src_gen");
     EXPECT_EQ(e.source_id, "1");
     const RawCategory* gen = find_rows(s, "_entity_src_gen");
     ASSERT_NE(gen, nullptr);
     // Items of a kept-whole row are in writer order: modelled items first.
-    EXPECT_EQ(gen->items, (std::vector<std::string>{"entity_id", "pdbx_src_id", "pdbx_gene_src_scientific_name",
-                                                    "pdbx_gene_src_gene", "pdbx_beg_seq_num"}));
+    EXPECT_EQ(gen->items,
+              (std::vector<std::string>{"entity_id", "pdbx_src_id", "pdbx_gene_src_scientific_name",
+                                        "pdbx_gene_src_gene", "pdbx_beg_seq_num"}));
     EXPECT_EQ(gen->rows, (Rows{{"1", "2", "Mus musculus", "XYZ", "50"}}));
     EXPECT_EQ(s.extra_items.at("_entity_src_gen").at("1|1"), (Items{{"pdbx_beg_seq_num", "1"}}));
     EXPECT_EQ(s.extra_items.at("_entity_src_gen").count("1|2"), 0u);
@@ -1382,7 +1435,8 @@ X ?
     // Subchain Z belongs to no entity, so the writer would not produce the row.
     const RawCategory* scheme = find_rows(s, "_pdbx_poly_seq_scheme");
     ASSERT_NE(scheme, nullptr);
-    EXPECT_EQ(scheme->rows, (Rows{{"Z", "1", "1", "GLY", "1", "1", "1", "GLY", "GLY", "Z", ".", "n"}}));
+    EXPECT_EQ(scheme->rows,
+              (Rows{{"Z", "1", "1", "GLY", "1", "1", "1", "GLY", "GLY", "Z", ".", "n"}}));
     // An _exptl row without a method is not one of Metadata::methods.
     EXPECT_EQ(s.meta.methods, (std::vector<std::string>{"X-RAY DIFFRACTION"}));
     const RawCategory* exptl = find_rows(s, "_exptl");
@@ -1414,10 +1468,12 @@ std::string mapped_text(const std::vector<PdbRecord>& records) {
 
 ::testing::AssertionResult header_matches(const std::string& id) {
     const Structure s =
-        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(id + ".cif.gz")), id).read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(id + ".cif.gz")), id)
+            .read_block(0);
     const std::vector<PdbRecord> expected =
         repair_oechem_compnd(oechem_pairs(Vallis::MolIO::test::fixture_path(id + ".pdb.gz")));
-    return Vallis::MolIO::test::pdb_logically_equal(mapped_text(expected), mapped_text(to_pdb_records(s)));
+    return Vallis::MolIO::test::pdb_logically_equal(mapped_text(expected),
+                                                    mapped_text(to_pdb_records(s)));
 }
 
 TEST(MmcifMeta, RowsAreKeyedByTheWriterKeyAndDifferingRawKeysFiled) {
@@ -1489,7 +1545,8 @@ ZN  non-polymer 'Zn +2'
 )");
     ASSERT_EQ(s.components.size(), 3u);
     EXPECT_EQ(s.components[1].formula, "CL 1-");
-    EXPECT_EQ(s.extra_items.count("_chem_comp") ? s.extra_items.at("_chem_comp").count("PO4") : 0u, 0u);
+    EXPECT_EQ(s.extra_items.count("_chem_comp") ? s.extra_items.at("_chem_comp").count("PO4") : 0u,
+              0u);
     EXPECT_EQ(s.extra_items.at("_chem_comp").count("CL"), 0u);
     EXPECT_EQ(s.extra_items.at("_chem_comp").at("ZN"), (Items{{"formula", "Zn +2"}}));
 }
@@ -1498,7 +1555,7 @@ TEST(MmcifMeta, FixtureHeadersMatchOEChemPdb) {
     for (const char* id : {"1crn", "3htb", "1bna", "1aho", "2buk", "1l2y"}) {
         // compare to_pdb_records(read_block(0)) with OEGetPDBDataPairs of the .pdb.gz
         SCOPED_TRACE(id);
-        EXPECT_TRUE(header_matches(id));  // helper defined in this file
+        EXPECT_TRUE(header_matches(id)); // helper defined in this file
     }
 }
 
@@ -1535,29 +1592,34 @@ _t.v
     EXPECT_EQ(std::set<std::string>(v.begin(), v.end()).size(), 5u) << ::testing::PrintToString(v);
     EXPECT_NE(v[1], "?");
     EXPECT_NE(v[3], ".");
-    EXPECT_EQ(v[1], v[5]);  // a text field holding "?" is the same string
+    EXPECT_EQ(v[1], v[5]); // a text field holding "?" is the same string
 }
 
 TEST(MmcifMeta, NonpolyComponentsFromEitherCategory) {
     const std::string scheme_head =
-        "loop_\n_pdbx_nonpoly_scheme.asym_id\n_pdbx_nonpoly_scheme.entity_id\n_pdbx_nonpoly_scheme.mon_id\n";
+        "loop_\n_pdbx_nonpoly_scheme.asym_id\n_pdbx_nonpoly_scheme.entity_id\n_pdbx_nonpoly_scheme."
+        "mon_id\n";
     using Map = std::map<std::string, std::string>;
     // `_pdbx_entity_nonpoly` first; the scheme only for entities it lacks.
-    const std::string both = "data_t\nloop_\n_pdbx_entity_nonpoly.entity_id\n_pdbx_entity_nonpoly.name\n"
-                             "_pdbx_entity_nonpoly.comp_id\n2 HEME HEM\n3 'SULFATE ION' SO4\n" +
-                             scheme_head + "C 2 XXX\nD 4 ZN\n";
-    EXPECT_EQ(ParsedMetadata(both).nonpoly_components(), (Map{{"HEM", "2"}, {"SO4", "3"}, {"ZN", "4"}}));
+    const std::string both =
+        "data_t\nloop_\n_pdbx_entity_nonpoly.entity_id\n_pdbx_entity_nonpoly.name\n"
+        "_pdbx_entity_nonpoly.comp_id\n2 HEME HEM\n3 'SULFATE ION' SO4\n" +
+        scheme_head + "C 2 XXX\nD 4 ZN\n";
+    EXPECT_EQ(ParsedMetadata(both).nonpoly_components(),
+              (Map{{"HEM", "2"}, {"SO4", "3"}, {"ZN", "4"}}));
     const std::string scheme_only = "data_t\n" + scheme_head + "B 2 HEM\nC 2 HEM\nD 5 HOH\n";
     EXPECT_EQ(ParsedMetadata(scheme_only).nonpoly_components(), (Map{{"HEM", "2"}, {"HOH", "5"}}));
     // GOL under two entities, entity 4 under two components: all left out.
-    const std::string ambiguous = "data_t\n" + scheme_head + "B 2 GOL\nC 3 GOL\nD 4 EDO\nE 4 PEG\nF 6 MG\n";
+    const std::string ambiguous =
+        "data_t\n" + scheme_head + "B 2 GOL\nC 3 GOL\nD 4 EDO\nE 4 PEG\nF 6 MG\n";
     EXPECT_EQ(ParsedMetadata(ambiguous).nonpoly_components(), (Map{{"MG", "6"}}));
 }
 
 TEST(MmcifMeta, EntityAtomChainsByEntity) {
     using Map = std::map<std::string, std::vector<std::string>>;
-    const std::string text = "data_t\nloop_\n_vallis_entity_atom_chains.entity_id\n"
-                             "_vallis_entity_atom_chains.auth_asym_ids\n1 A,C\n2 ?\n";
+    const std::string text =
+        "data_t\nloop_\n_vallis_entity_atom_chains.entity_id\n"
+        "_vallis_entity_atom_chains.auth_asym_ids\n1 A,C\n2 ?\n";
     EXPECT_EQ(ParsedMetadata(text).entity_atom_chains(), (Map{{"1", {"A", "C"}}, {"2", {}}}));
     EXPECT_EQ(ParsedMetadata("data_t\n_entry.id x\n").entity_atom_chains(), Map{});
 }
@@ -1569,21 +1631,24 @@ TEST(MmcifMeta, SeqresNamesByLabelId) {
     const std::string text =
         "data_t\nloop_\n_vallis_seqres_names.label_comp_id\n_vallis_seqres_names.auth_comp_id\n"
         "ALA1 ALA\nGLY GLY\nSER1 ?\n? CYS\n'' CYS\nTRP ''\nALA1 VAL\nHIS HIE\n";
-    EXPECT_EQ(ParsedMetadata(text).seqres_names(),
-              (std::map<std::string, std::string>{{"ALA1", "ALA"}, {"GLY", "GLY"}, {"HIS", "HIE"}}));
+    EXPECT_EQ(
+        ParsedMetadata(text).seqres_names(),
+        (std::map<std::string, std::string>{{"ALA1", "ALA"}, {"GLY", "GLY"}, {"HIS", "HIE"}}));
     EXPECT_TRUE(ParsedMetadata("data_t\n_entry.id x\n").seqres_names().empty());
 }
 
 TEST(MmcifMeta, ConnIdsMatchConnIdForInterleavedTypes) {
-    const char* const types[] = {"covale", "disulf", "covale", "metalc", "disulf", "covale", "hydrog"};
+    const char* const types[] = {"covale", "disulf", "covale", "metalc",
+                                 "disulf", "covale", "hydrog"};
     std::vector<Connection> connections(7);
     for (std::size_t i = 0; i < connections.size(); ++i) connections[i].type = types[i];
     const std::vector<std::string> ids = conn_ids(connections);
     ASSERT_EQ(ids.size(), connections.size());
-    for (std::size_t i = 0; i < connections.size(); ++i) EXPECT_EQ(ids[i], conn_id(connections, i)) << i;
+    for (std::size_t i = 0; i < connections.size(); ++i)
+        EXPECT_EQ(ids[i], conn_id(connections, i)) << i;
     EXPECT_EQ(ids, (std::vector<std::string>{"covale1", "disulf1", "covale2", "metalc1", "disulf2",
                                              "covale3", "hydrog1"}));
     EXPECT_TRUE(conn_ids({}).empty());
 }
 
-}  // namespace
+} // namespace

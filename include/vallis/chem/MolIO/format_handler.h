@@ -87,12 +87,11 @@ public:
     ///
     /// Default reads the molecule only and reports N=0, so non-grid handlers
     /// ignore grids for free.
-    virtual bool next(OEChem::OEMolBase& mol,
-                      const std::vector<OESystem::OEScalarGrid*>& grids,
+    virtual bool next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
                       int* num_grids = nullptr) {
         (void)grids;
-        if (!next(mol)) return false;   // EOF: return false, do NOT touch *num_grids
-        if (num_grids) *num_grids = 0;  // success: molecule only, N=0
+        if (!next(mol)) return false;  // EOF: return false, do NOT touch *num_grids
+        if (num_grids) *num_grids = 0; // success: molecule only, N=0
         return true;
     }
 
@@ -106,8 +105,7 @@ public:
     /// \returns true if a record was read, false at end-of-stream.
     ///
     /// Default reads the molecule only and clears grids (N=0).
-    virtual bool next(OEChem::OEMolBase& mol,
-                      std::vector<OESystem::OEScalarGrid>& grids) {
+    virtual bool next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
         grids.clear();
         return next(mol);
     }
@@ -189,7 +187,7 @@ public:
     /// \param config Format-specific configuration (type-erased via std::any).
     /// \returns A unique_ptr to a MolSource for reading molecules.
     virtual std::unique_ptr<MolSource> make_reader(const std::string& path,
-                                                    const std::any& config) const = 0;
+                                                   const std::any& config) const = 0;
 
     /// \brief Create a reader for an input stream.
     ///
@@ -199,7 +197,7 @@ public:
     /// \param config Format-specific configuration (type-erased via std::any).
     /// \returns A unique_ptr to a MolSource for reading molecules.
     virtual std::unique_ptr<MolSource> make_reader(OEPlatform::oeifstream& stream,
-                                                    const std::any& config) const;
+                                                   const std::any& config) const;
 
     /// \brief Create a writer for a file path.
     ///
@@ -207,7 +205,7 @@ public:
     /// \param config Format-specific configuration (type-erased via std::any).
     /// \returns A unique_ptr to a MolSink for writing molecules.
     virtual std::unique_ptr<MolSink> make_writer(const std::string& path,
-                                                  const std::any& config) const = 0;
+                                                 const std::any& config) const = 0;
 };
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

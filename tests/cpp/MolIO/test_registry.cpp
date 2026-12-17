@@ -11,7 +11,7 @@ namespace {
 struct ForceLink {
     ForceLink() { Vallis::MolIO::oeio_force_link_oechem_handler(); }
 } force_link_instance;
-}
+} // namespace
 
 namespace Vallis::MolIO {
 namespace test {
@@ -53,5 +53,5 @@ TEST(FormatRegistryTest, FormatsContainsOEChem) {
     EXPECT_TRUE(found_oechem);
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

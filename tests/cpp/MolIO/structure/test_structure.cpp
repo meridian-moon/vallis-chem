@@ -12,10 +12,19 @@ using namespace Vallis::MolIO::structure;
 
 Structure one_atom() {
     Structure s;
-    Model m; Chain c; c.auth_id = "A";
-    Residue r; r.name = "ALA"; r.seq_num = 1;
-    Atom a; a.name = "CA"; a.element = "C"; a.xyz = {1.0, 2.0, 3.0};
-    r.atoms.push_back(a); c.residues.push_back(r); m.chains.push_back(c);
+    Model m;
+    Chain c;
+    c.auth_id = "A";
+    Residue r;
+    r.name = "ALA";
+    r.seq_num = 1;
+    Atom a;
+    a.name = "CA";
+    a.element = "C";
+    a.xyz = {1.0, 2.0, 3.0};
+    r.atoms.push_back(a);
+    c.residues.push_back(r);
+    m.chains.push_back(c);
     s.models.push_back(m);
     return s;
 }
@@ -118,4 +127,4 @@ TEST(StructureEqual, HetKeyFormat) {
     EXPECT_EQ(het_key({"B", 7, 'A', "HOH"}), "B 7A HOH");
 }
 
-}  // namespace
+} // namespace

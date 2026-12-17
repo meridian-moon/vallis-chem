@@ -76,5 +76,5 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol);
                                        const OEChem::OEMolBase& their_mol,
                                        const std::vector<const OEChem::OEAtomBase*>& theirs);
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

@@ -79,7 +79,7 @@ private:
     mutable const FormatHandler* cached_handler_ = nullptr;
 };
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO
 
 /// \brief Register a format handler at static initialization time.
 ///
@@ -97,5 +97,5 @@ private:
     }();                                                              \
     }
 
-#define VALLIS_MOLIO_REGISTER_FORMAT(HandlerClass)                    \
+#define VALLIS_MOLIO_REGISTER_FORMAT(HandlerClass) \
     VALLIS_MOLIO_REGISTER_FORMAT_IMPL(HandlerClass, __COUNTER__)

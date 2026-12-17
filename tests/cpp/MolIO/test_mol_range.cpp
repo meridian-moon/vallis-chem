@@ -15,14 +15,12 @@ namespace test {
 class MolRangeTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        tmpdir_ = std::filesystem::temp_directory_path() /
-                  ("oeio_test_" + std::to_string(getpid()));
+        tmpdir_ =
+            std::filesystem::temp_directory_path() / ("oeio_test_" + std::to_string(getpid()));
         std::filesystem::create_directories(tmpdir_);
     }
 
-    void TearDown() override {
-        std::filesystem::remove_all(tmpdir_);
-    }
+    void TearDown() override { std::filesystem::remove_all(tmpdir_); }
 
     std::string write_temp_file(int num_mols) {
         std::string path = (tmpdir_ / "test_mols.smi").string();
@@ -121,8 +119,8 @@ TEST_F(MolRangeTest, MoleculeDataPreserved) {
     EXPECT_EQ(titles[1], "benzene");
 
     ASSERT_EQ(atom_counts.size(), 2);
-    EXPECT_EQ(atom_counts[0], 3);  // C-C-O
-    EXPECT_EQ(atom_counts[1], 6);  // benzene ring
+    EXPECT_EQ(atom_counts[0], 3); // C-C-O
+    EXPECT_EQ(atom_counts[1], 6); // benzene ring
 }
 
 TEST_F(MolRangeTest, DefaultIterationYieldsOEMol) {
@@ -143,8 +141,8 @@ TEST_F(MolRangeTest, DefaultIterationPreservesConformers) {
         OEChem::OEAddExplicitHydrogens(mc);
         std::vector<float> c(mc.NumAtoms() * 3);
         mc.GetCoords(c.data());
-        mc.NewConf(c.data());  // 2 confs total
-        ASSERT_EQ(mc.NumConfs(), 2u);  // confirm multi-conformer write before testing read
+        mc.NewConf(c.data());         // 2 confs total
+        ASSERT_EQ(mc.NumConfs(), 2u); // confirm multi-conformer write before testing read
         OEChem::oemolostream ofs;
         ASSERT_TRUE(ofs.open(path));
         OEChem::OEWriteMolecule(ofs, mc);
@@ -179,7 +177,7 @@ TEST_F(MolRangeTest, ReadIntoOEMolPreservesConformers) {
         OEChem::OEAddExplicitHydrogens(mc);
         std::vector<float> c(mc.NumAtoms() * 3);
         mc.GetCoords(c.data());
-        mc.NewConf(c.data());  // 2 confs
+        mc.NewConf(c.data()); // 2 confs
         OEChem::oemolostream ofs;
         ASSERT_TRUE(ofs.open(path));
         OEChem::OEWriteMolecule(ofs, mc);
@@ -211,7 +209,7 @@ TEST_F(MolRangeTest, AsOEMolPreservesConformers) {
         OEChem::OEAddExplicitHydrogens(mc);
         std::vector<float> c(mc.NumAtoms() * 3);
         mc.GetCoords(c.data());
-        mc.NewConf(c.data());  // 2 confs
+        mc.NewConf(c.data()); // 2 confs
         OEChem::oemolostream ofs;
         ASSERT_TRUE(ofs.open(path));
         OEChem::OEWriteMolecule(ofs, mc);
@@ -224,10 +222,10 @@ TEST_F(MolRangeTest, AsOEMolPreservesConformers) {
 }
 
 TEST_F(MolRangeTest, AsOEQMolReads) {
-    std::string path = write_temp_file(2);  // 2 single-conf mols
+    std::string path = write_temp_file(2); // 2 single-conf mols
     int count = 0;
     for (auto& mol : Vallis::MolIO::read(path).as<OEChem::OEQMol>()) {
-        OEChem::OEQMol& q = mol;  // binds only if value_type is OEQMol
+        OEChem::OEQMol& q = mol; // binds only if value_type is OEQMol
         EXPECT_GT(q.NumAtoms(), 0u);
         ++count;
     }
@@ -241,5 +239,5 @@ TEST_F(MolRangeTest, AsTypeConstraintTraits) {
     EXPECT_FALSE((std::is_convertible<int&, OEChem::OEMolBase&>::value));
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

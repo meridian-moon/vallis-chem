@@ -2,8 +2,8 @@
 
 #include "vallis/chem/MolIO/MolIO.h"
 
-#include <string>
 #include <filesystem>
+#include <string>
 
 namespace Vallis::MolIO {
 namespace test {
@@ -11,14 +11,12 @@ namespace test {
 class ExceptionsTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        tmpdir_ = std::filesystem::temp_directory_path() /
-                  ("oeio_exc_test_" + std::to_string(getpid()));
+        tmpdir_ =
+            std::filesystem::temp_directory_path() / ("oeio_exc_test_" + std::to_string(getpid()));
         std::filesystem::create_directories(tmpdir_);
     }
 
-    void TearDown() override {
-        std::filesystem::remove_all(tmpdir_);
-    }
+    void TearDown() override { std::filesystem::remove_all(tmpdir_); }
 
     std::filesystem::path tmpdir_;
 };
@@ -58,5 +56,5 @@ TEST_F(ExceptionsTest, ErrorIsAStdException) {
     }
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

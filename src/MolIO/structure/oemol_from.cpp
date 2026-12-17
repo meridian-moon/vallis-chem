@@ -23,10 +23,10 @@
 
 #include "mmcif_carriers.h"
 #include "mmcif_write_internal.h"
-#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "oemol_internal.h"
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 namespace Vallis::MolIO {
 namespace structure {
@@ -47,7 +47,9 @@ std::string upper(std::string s) {
 
 char blank_if_nul(char c) { return c == '\0' ? ' ' : c; }
 
-bool is_water_name(const std::string& name) { return name == "HOH" || name == "DOD" || name == "WAT"; }
+bool is_water_name(const std::string& name) {
+    return name == "HOH" || name == "DOD" || name == "WAT";
+}
 
 /// What a residue of models[0] is, for subchain and entity derivation.
 enum class Kind { POLYMER, NON_POLYMER, WATER };
@@ -81,12 +83,12 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
     using Key = std::tuple<std::string, std::string, std::string, int, char, int>;
     struct Group {
         Key key;
-        OEChem::OEResidue first;  ///< residue data of the group's first atom
+        OEChem::OEResidue first; ///< residue data of the group's first atom
         std::vector<const OEChem::OEAtomBase*> atoms;
     };
     std::vector<Group> groups;
     std::map<Key, std::size_t> group_of;
-    std::size_t last = 0;  ///< group of the previous atom
+    std::size_t last = 0; ///< group of the previous atom
     int min_fragment = 1;
     bool first = true;
     // Atoms without a serial take their index + 1 unless another atom
@@ -108,8 +110,12 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
         if (chain.empty()) chain = trim(std::string(1, blank_if_nul(r.GetChainID())));
         // OEChem's PDB reader and to_oemol keep columns 18-20 verbatim, so
         // wwPDB's right-justified short names arrive as " DC".
-        Key key{chain, trim(r.GetName()), trim(r.GetSubChainID()), r.GetResidueNumber(),
-                blank_if_nul(r.GetInsertCode()), r.GetFragmentNumber()};
+        Key key{chain,
+                trim(r.GetName()),
+                trim(r.GetSubChainID()),
+                r.GetResidueNumber(),
+                blank_if_nul(r.GetInsertCode()),
+                r.GetFragmentNumber()};
         // Atoms of a residue are nearly always consecutive, so the previous
         // atom's group spares the map lookup.
         if (!groups.empty() && groups[last].key == key) {
@@ -178,7 +184,8 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
                 while (!taken.insert(atom.serial).second) ++atom.serial;
             }
             ++count;
-            out.ref_of.emplace(a, AtomRef{model.chains.size() - 1, c.residues.size(), res.atoms.size()});
+            out.ref_of.emplace(
+                a, AtomRef{model.chains.size() - 1, c.residues.size(), res.atoms.size()});
             out.by_ref.back().back().push_back(a);
             res.atoms.push_back(std::move(atom));
         }
@@ -221,7 +228,6 @@ void classify(const Model& m, Built& b) {
         }
     }
 }
-
 
 /// Every molecule bond, in models[0] atom references.
 void add_bonds(const OEChem::OEMolBase& mol, const Built& b, Model& model) {
@@ -438,7 +444,8 @@ std::set<std::string> polymer_atom_chains(const Structure& s) {
 }
 
 /// The records of \p records tagged \p tag (COMPND or SOURCE), as logical records.
-std::vector<std::string> logical_family(const std::vector<PdbRecord>& records, const std::string& tag) {
+std::vector<std::string> logical_family(const std::vector<PdbRecord>& records,
+                                        const std::string& tag) {
     std::vector<PdbRecord> family;
     for (const PdbRecord& r : records) {
         if (trim_tag(r.first) == tag) family.push_back(r);
@@ -464,8 +471,9 @@ std::vector<std::string> logical_family(const std::vector<PdbRecord>& records, c
 /// Entities are matched by id. An entity the block lacks came from the other,
 /// edited family and keeps what pass 2 gave it; the caller ensures this
 /// family gave it no tokens, so the family renders no block for it.
-void restore_family(Structure& s, const Structure& block, bool is_compnd, const EntityChains& listed,
-                    const EntityChains& recorded, std::set<std::string>& ruled) {
+void restore_family(Structure& s, const Structure& block, bool is_compnd,
+                    const EntityChains& listed, const EntityChains& recorded,
+                    std::set<std::string>& ruled) {
     for (Entity& e : s.entities) {
         const auto it = std::find_if(block.entities.begin(), block.entities.end(),
                                      [&e](const Entity& b) { return b.id == e.id; });
@@ -498,7 +506,8 @@ void restore_family(Structure& s, const Structure& block, bool is_compnd, const 
         // pass 2: a SEQRES the caller added names its strands.
         const auto row = recorded.find(e.id);
         const auto list = listed.find(e.id);
-        if (b.compnd.empty() && e.sequence.empty() && row != recorded.end() && list != listed.end()) {
+        if (b.compnd.empty() && e.sequence.empty() && row != recorded.end() &&
+            list != listed.end()) {
             e.strand_ids = strands_after_move(list->second, row->second, atom_chains(s, e.id));
             ruled.insert(e.id);
         } else if (!b.compnd.empty() || agrees) {
@@ -508,12 +517,16 @@ void restore_family(Structure& s, const Structure& block, bool is_compnd, const 
     if (is_compnd) {
         // Nothing else in pass 2 touches extra_rows, so the block's name
         // categories go back where they were among the others.
-        const auto is_name_com = [](const RawCategory& raw) { return lower(raw.name) == "_entity_name_com"; };
-        s.extra_rows.erase(std::remove_if(s.extra_rows.begin(), s.extra_rows.end(), is_name_com), s.extra_rows.end());
+        const auto is_name_com = [](const RawCategory& raw) {
+            return lower(raw.name) == "_entity_name_com";
+        };
+        s.extra_rows.erase(std::remove_if(s.extra_rows.begin(), s.extra_rows.end(), is_name_com),
+                           s.extra_rows.end());
         for (std::size_t c = 0; c < block.extra_rows.size(); ++c) {
             if (!is_name_com(block.extra_rows[c])) continue;
             const std::size_t at = std::min(c, s.extra_rows.size());
-            s.extra_rows.insert(s.extra_rows.begin() + static_cast<std::ptrdiff_t>(at), block.extra_rows[c]);
+            s.extra_rows.insert(s.extra_rows.begin() + static_cast<std::ptrdiff_t>(at),
+                                block.extra_rows[c]);
         }
         // from_pdb_records decided this from the parsed family; the block's
         // MOLECULE tokens now decide it.
@@ -560,9 +573,11 @@ std::string asym_name(std::size_t n) {
 /// Positions of \p res in \p seq (1-based), or empty when the author names do
 /// not appear in order. Author numbering is tried first, as a constant
 /// offset; otherwise each residue takes the next matching position.
-std::vector<int> align_to_sequence(const std::vector<Residue*>& res, const std::vector<std::string>& seq) {
+std::vector<int> align_to_sequence(const std::vector<Residue*>& res,
+                                   const std::vector<std::string>& seq) {
     const int n = static_cast<int>(seq.size());
-    const bool icodes = std::any_of(res.begin(), res.end(), [](const Residue* r) { return r->icode != ' '; });
+    const bool icodes =
+        std::any_of(res.begin(), res.end(), [](const Residue* r) { return r->icode != ' '; });
     if (!icodes) {
         for (int p = 0; p < n; ++p) {
             if (seq[static_cast<std::size_t>(p)] != res[0]->name) continue;
@@ -600,9 +615,12 @@ Entity& find_or_add_entity(Structure& s, const std::string& id) {
 
 const char* entity_type(Kind k) {
     switch (k) {
-        case Kind::POLYMER: return "polymer";
-        case Kind::WATER: return "water";
-        case Kind::NON_POLYMER: break;
+        case Kind::POLYMER:
+            return "polymer";
+        case Kind::WATER:
+            return "water";
+        case Kind::NON_POLYMER:
+            break;
     }
     return "non-polymer";
 }
@@ -611,9 +629,11 @@ void note_entity(Structure& s, const std::string& id, Kind kind, const std::stri
                  const std::string& asym) {
     Entity& e = find_or_add_entity(s, id);
     if (e.type.empty()) e.type = entity_type(kind);
-    if (kind == Kind::POLYMER && std::find(e.strand_ids.begin(), e.strand_ids.end(), chain) == e.strand_ids.end())
+    if (kind == Kind::POLYMER &&
+        std::find(e.strand_ids.begin(), e.strand_ids.end(), chain) == e.strand_ids.end())
         e.strand_ids.push_back(chain);
-    if (!asym.empty() && std::find(e.subchains.begin(), e.subchains.end(), asym) == e.subchains.end())
+    if (!asym.empty() &&
+        std::find(e.subchains.begin(), e.subchains.end(), asym) == e.subchains.end())
         e.subchains.push_back(asym);
 }
 
@@ -627,8 +647,9 @@ void drop_derived_entity_records(Structure& s) {
     s.entities.erase(std::remove_if(s.entities.begin(), s.entities.end(),
                                     [](const Entity& e) {
                                         const std::string type = lower(e.type);
-                                        return (type == "non-polymer" || type == "water") && e.description.empty() &&
-                                               e.compnd.empty() && e.source.empty() && e.sequence.empty() &&
+                                        return (type == "non-polymer" || type == "water") &&
+                                               e.description.empty() && e.compnd.empty() &&
+                                               e.source.empty() && e.sequence.empty() &&
                                                e.polymer_type.empty() && e.strand_ids.empty();
                                     }),
                      s.entities.end());
@@ -664,7 +685,9 @@ void assign_label_ids(Structure& s, const Built& b, bool keep = false,
                       const std::map<std::string, std::string>& component_entities = {},
                       const std::map<std::string, std::string>& subchain_entities = {}) {
     Model& m = s.models[0];
-    const auto labelled = [&](std::size_t ci, std::size_t ri) { return keep || b.labelled[ci][ri]; };
+    const auto labelled = [&](std::size_t ci, std::size_t ri) {
+        return keep || b.labelled[ci][ri];
+    };
     std::set<std::string> used_asym, used_entity;
     for (const Entity& e : s.entities) used_entity.insert(e.id);
     for (std::size_t ci = 0; ci < m.chains.size(); ++ci) {
@@ -691,8 +714,8 @@ void assign_label_ids(Structure& s, const Built& b, bool keep = false,
     };
 
     std::vector<Unit> units;
-    std::map<std::string, std::size_t> water_unit;  // author chain -> unit
-    bool polymer_open = false;                      // the previous residue continues a polymer unit
+    std::map<std::string, std::size_t> water_unit; // author chain -> unit
+    bool polymer_open = false;                     // the previous residue continues a polymer unit
     std::size_t open_chain = 0;
     int open_segment = 0;
     for (std::size_t ci = 0; ci < m.chains.size(); ++ci) {
@@ -734,7 +757,8 @@ void assign_label_ids(Structure& s, const Built& b, bool keep = false,
     for (const auto& [component, id] : component_entities) {
         const auto e = std::find_if(s.entities.begin(), s.entities.end(),
                                     [&id = id](const Entity& x) { return x.id == id; });
-        if (e != s.entities.end() && lower(e->type) == "non-polymer") by_name.emplace(component, id);
+        if (e != s.entities.end() && lower(e->type) == "non-polymer")
+            by_name.emplace(component, id);
     }
     std::string water_entity;
     for (const Entity& e : s.entities) {
@@ -748,7 +772,8 @@ void assign_label_ids(Structure& s, const Built& b, bool keep = false,
         } else if (u.kind == Kind::POLYMER) {
             for (const Entity& e : s.entities) {
                 const bool polymer = e.type.empty() || is_polymer_entity(e);
-                if (polymer && std::find(e.strand_ids.begin(), e.strand_ids.end(), u.chain) != e.strand_ids.end()) {
+                if (polymer && std::find(e.strand_ids.begin(), e.strand_ids.end(), u.chain) !=
+                                   e.strand_ids.end()) {
                     id = e.id;
                     break;
                 }
@@ -765,7 +790,8 @@ void assign_label_ids(Structure& s, const Built& b, bool keep = false,
             id = water_entity;
         } else {
             auto it = by_name.find(u.residues.front()->name);
-            if (it == by_name.end()) it = by_name.emplace(u.residues.front()->name, new_entity()).first;
+            if (it == by_name.end())
+                it = by_name.emplace(u.residues.front()->name, new_entity()).first;
             id = it->second;
         }
         note_entity(s, id, u.kind, u.chain, u.asym);
@@ -785,7 +811,8 @@ void assign_label_ids(Structure& s, const Built& b, bool keep = false,
             }
         }
         for (std::size_t i = 0; i < u.residues.size(); ++i) {
-            u.residues[i]->label_seq_id = positions.empty() ? static_cast<int>(i) + 1 : positions[i];
+            u.residues[i]->label_seq_id =
+                positions.empty() ? static_cast<int>(i) + 1 : positions[i];
         }
     }
 
@@ -813,7 +840,8 @@ void clear_label_ids(Model& m) {
 /// residues, bonds and PDB \p pairs, and returns their label_fingerprint.
 /// from_pdb_records reads only models[0], for the chains SEQRES belongs to
 /// and the HET counts.
-std::string label_from_pairs(const std::vector<PdbRecord>& pairs, const Built& b, std::vector<Model>& models) {
+std::string label_from_pairs(const std::vector<PdbRecord>& pairs, const Built& b,
+                             std::vector<Model>& models) {
     Structure derived;
     derived.models = std::move(models);
     from_pdb_records(pairs, derived);
@@ -834,7 +862,8 @@ std::string label_from_pairs(const std::vector<PdbRecord>& pairs, const Built& b
 /// Unedited residues thus get their label ids back, while an edited
 /// residue, bond or segment moves the subchains and an edited entity
 /// sequence the sequence ids, either of which changes the fingerprint.
-std::string label_from_block(const std::vector<Entity>& entities, const Built& b, std::vector<Model>& models) {
+std::string label_from_block(const std::vector<Entity>& entities, const Built& b,
+                             std::vector<Model>& models) {
     std::map<std::string, std::string> subchain_entities;
     for (const Entity& e : entities) {
         for (const std::string& sc : e.subchains) subchain_entities.emplace(sc, e.id);
@@ -864,7 +893,8 @@ bool rederive_label_ids(const ParsedMetadata& parsed, const std::vector<PdbRecor
         parsed.read_into(relabelled);
         // SEQRES or COMPND pairs edited after to_oemol: the block's
         // labels_derived no longer covers the metadata from_oemol installs.
-        if (pairs.empty() || logical_pdb_records(pairs) == logical_pdb_records(to_pdb_records(relabelled))) {
+        if (pairs.empty() ||
+            logical_pdb_records(pairs) == logical_pdb_records(to_pdb_records(relabelled))) {
             s = std::move(relabelled);
             return true;
         }
@@ -876,8 +906,8 @@ bool rederive_label_ids(const ParsedMetadata& parsed, const std::vector<PdbRecor
 
 /// The entries of \p components whose entity \p s describes: the kept
 /// non-polymer entities a fresh derivation reuses (spec 10.1).
-std::map<std::string, std::string> described_components(const Structure& s,
-                                                        const std::map<std::string, std::string>& components) {
+std::map<std::string, std::string> described_components(
+    const Structure& s, const std::map<std::string, std::string>& components) {
     std::map<std::string, std::string> out;
     for (const auto& [component, id] : components) {
         const auto e = std::find_if(s.entities.begin(), s.entities.end(),
@@ -949,7 +979,8 @@ std::vector<std::vector<Template>> residue_templates(const Model& m) {
         }
     }
     std::vector<std::vector<std::set<std::pair<std::string, std::string>>>> seen(m.chains.size());
-    for (std::size_t ci = 0; ci < m.chains.size(); ++ci) seen[ci].resize(m.chains[ci].residues.size());
+    for (std::size_t ci = 0; ci < m.chains.size(); ++ci)
+        seen[ci].resize(m.chains[ci].residues.size());
     for (const Bond& bond : m.bonds) {
         if (bond.a.chain != bond.b.chain || bond.a.residue != bond.b.residue) continue;
         std::string x = atom_at(m, bond.a).name, y = atom_at(m, bond.b).name;
@@ -957,7 +988,8 @@ std::vector<std::vector<Template>> residue_templates(const Model& m) {
         if (y < x) std::swap(x, y);
         if (!seen[bond.a.chain][bond.a.residue].insert({x, y}).second) continue;
         Template& t = out[bond.a.chain][bond.a.residue];
-        t.bonds.push_back({atom_at(m, bond.a).name, atom_at(m, bond.b).name, bond.order, bond.aromatic});
+        t.bonds.push_back(
+            {atom_at(m, bond.a).name, atom_at(m, bond.b).name, bond.order, bond.aromatic});
         t.key.bonds.emplace_back(x, y, bond.order, bond.aromatic);
     }
     for (auto& chain : out) {
@@ -975,7 +1007,8 @@ std::vector<std::vector<Template>> residue_templates(const Model& m) {
 /// with no backbone link, so PDB-read glycans are non-polymers.
 bool keeps_auth_name(const Structure& s, const Residue& r, Kind kind) {
     for (const Entity& e : s.entities) {
-        if (e.id == r.entity_id && !e.type.empty()) return is_polymer_entity(e) || lower(e.type) == "branched";
+        if (e.id == r.entity_id && !e.type.empty())
+            return is_polymer_entity(e) || lower(e.type) == "branched";
     }
     return kind == Kind::POLYMER;
 }
@@ -1158,7 +1191,7 @@ void copy_labels_to_later_models(Structure& s) {
     }
 }
 
-}  // namespace
+} // namespace
 
 bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerprint) {
     Structure s;
@@ -1167,7 +1200,8 @@ bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerpr
     add_bonds(mol, built, s.models[0]);
     classify(s.models[0], built);
     if (any_labelled(built) || s.models[0].chains.empty()) return false;
-    if (!OEChem::OEHasMMCIFData(mol)) return label_from_pairs(molecule_pairs(mol), built, s.models) == fingerprint;
+    if (!OEChem::OEHasMMCIFData(mol))
+        return label_from_pairs(molecule_pairs(mol), built, s.models) == fingerprint;
     // The same decision as from_oemol's, from the block read against the
     // unlabelled residues. Of that read, rederive_label_ids uses only the
     // entities (the rest of s is dropped here), so they are read alone.
@@ -1231,7 +1265,8 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     // the block read again against them. Decided before pass 2, which clears
     // the flag with the rest of the metadata, and only when pass 2 would not
     // run (rederive_label_ids).
-    const bool rederived = unlabelled && parsed && rederive_label_ids(*parsed, pairs, s.meta.labels_derived, built, s);
+    const bool rederived =
+        unlabelled && parsed && rederive_label_ids(*parsed, pairs, s.meta.labels_derived, built, s);
     // A block with labels_derived that the molecule no longer derives: its
     // residues or PDB pairs were edited after to_oemol, and get a fresh
     // derivation.
@@ -1248,8 +1283,9 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     // Rederived label ids already imply it does not run.
     std::vector<PdbRecord> block_records;
     if (!rederived && !pairs.empty() && has_block) block_records = to_pdb_records(s);
-    const bool pass2 = !rederived && !pairs.empty() &&
-                       (!has_block || logical_pdb_records(pairs) != logical_pdb_records(block_records));
+    const bool pass2 =
+        !rederived && !pairs.empty() &&
+        (!has_block || logical_pdb_records(pairs) != logical_pdb_records(block_records));
     if (pass2) {
         // An unedited COMPND or SOURCE family keeps the block's values
         // (restore_family), decided against the Structure the block gave.
@@ -1310,14 +1346,17 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
         // its passthrough as well would render the family twice, so such a
         // family keeps what pass 2 parsed.
         const auto restorable = [&s, &block](bool is_compnd) {
-            return std::none_of(s.entities.begin(), s.entities.end(), [&block, is_compnd](const Entity& e) {
-                return !(is_compnd ? e.compnd : e.source).empty() &&
-                       std::none_of(block.entities.begin(), block.entities.end(),
-                                    [&e](const Entity& b) { return b.id == e.id; });
-            });
+            return std::none_of(
+                s.entities.begin(), s.entities.end(), [&block, is_compnd](const Entity& e) {
+                    return !(is_compnd ? e.compnd : e.source).empty() &&
+                           std::none_of(block.entities.begin(), block.entities.end(),
+                                        [&e](const Entity& b) { return b.id == e.id; });
+                });
         };
-        if (keep_compnd && restorable(true)) restore_family(s, block, true, listed, recorded, ruled);
-        if (keep_source && restorable(false)) restore_family(s, block, false, listed, recorded, ruled);
+        if (keep_compnd && restorable(true))
+            restore_family(s, block, true, listed, recorded, ruled);
+        if (keep_source && restorable(false))
+            restore_family(s, block, false, listed, recorded, ruled);
     }
 
     if (stale) drop_derived_entity_records(s);
@@ -1357,5 +1396,5 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     return s;
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

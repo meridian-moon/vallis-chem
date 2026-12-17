@@ -21,7 +21,7 @@ std::vector<std::string> split_extensions(const char* list) {
     }
     return out;
 }
-}  // namespace
+} // namespace
 
 TEST(ExtensionMatchingTest, EveryOEChemExtensionResolvesToOEChem) {
     const auto& registry = FormatRegistry::instance();
@@ -98,5 +98,5 @@ TEST(ExtensionMatchingTest, OebGzExtension) {
     EXPECT_EQ(handler->info().name, "OEChem");
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

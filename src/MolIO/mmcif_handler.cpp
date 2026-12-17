@@ -4,14 +4,14 @@
 
 #include "vallis/chem/MolIO/mmcif_handler.h"
 
+#include "gz_suffix.h"
+#include "oechem_internal.h"
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/format_registry.h"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/oemol_bridge.h"
 #include "vallis/chem/MolIO/structure/structure.h"
-#include "gz_suffix.h"
-#include "oechem_internal.h"
 
 #include <oesystem.h>
 
@@ -88,8 +88,7 @@ bool MmcifMolSource::next(OEChem::OEMolBase& mol) {
     ReadResult r = read_record(mol);
     if (r.status == ReadStatus::RecordError) {
         next_failed_ = true;
-        OESystem::OEThrow.Warning("%s; reading of '%s' stopped", r.message.c_str(),
-                                  path_.c_str());
+        OESystem::OEThrow.Warning("%s; reading of '%s' stopped", r.message.c_str(), path_.c_str());
     }
     return r.status == ReadStatus::Ok;
 }
@@ -162,8 +161,7 @@ void MmcifMolSource::warn_skipped() {
 // MmcifMolSink
 // ============================================================================
 
-MmcifMolSink::MmcifMolSink(const std::string& path, const oechem::WriterConfig& cfg)
-    : path_(path) {
+MmcifMolSink::MmcifMolSink(const std::string& path, const oechem::WriterConfig& cfg) : path_(path) {
     if (cfg.format != 0) {
         delegate_ = make_oechem_sink(path, cfg);
         return;
@@ -179,8 +177,7 @@ MmcifMolSink::MmcifMolSink(const std::string& path, const oechem::WriterConfig& 
     }
     if (cfg.oflavor != 0 || cfg.oflavor_format != 0) {
         OESystem::OEThrow.Warning(
-            "MolIO: oflavor and oflavor_format are ignored when writing mmCIF '%s'",
-            path.c_str());
+            "MolIO: oflavor and oflavor_format are ignored when writing mmCIF '%s'", path.c_str());
     }
 }
 
@@ -199,8 +196,7 @@ bool MmcifMolSink::write(const OEChem::OEMolBase& mol) {
     } catch (const Vallis::MolIO::Error& e) {
         // A record that writes nothing must not reserve its block name.
         if (!name.empty()) used_names_.release(name);
-        OESystem::OEThrow.Warning("MolIO: '%s' not written as mmCIF: %s", mol.GetTitle(),
-                                  e.what());
+        OESystem::OEThrow.Warning("MolIO: '%s' not written as mmCIF: %s", mol.GetTitle(), e.what());
         return false;
     }
     const std::string text = block.str();
@@ -248,13 +244,11 @@ void MmcifMolSink::close() {
 
 FormatInfo MmcifHandler::info() const {
     return {
-        "mmCIF",
-        {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"},
-        "Macromolecular CIF (MolIO native)",
-        true,   // supports_read
-        true,   // supports_write
-        false,  // supports_threaded_read
-        false   // supports_threaded_write
+        "mmCIF", {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"}, "Macromolecular CIF (MolIO native)",
+        true,  // supports_read
+        true,  // supports_write
+        false, // supports_threaded_read
+        false  // supports_threaded_write
     };
 }
 
@@ -286,7 +280,7 @@ std::unique_ptr<MolSink> MmcifHandler::make_writer(const std::string& path,
     return std::make_unique<MmcifMolSink>(path, cfg);
 }
 
-}  // namespace builtin
+} // namespace builtin
 
 /// Force-link function so the mmCIF handler's static registration survives
 /// static linking (mirrors oeio_force_link_fchk_handler).
@@ -296,6 +290,6 @@ void oeio_force_link_mmcif_handler() {
     // static initializer) from the static library.
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO
 
 VALLIS_MOLIO_REGISTER_FORMAT(Vallis::MolIO::builtin::MmcifHandler)

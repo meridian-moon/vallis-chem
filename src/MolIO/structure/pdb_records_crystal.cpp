@@ -6,8 +6,8 @@
 #include <cstdlib>
 #include <map>
 #include <optional>
-#include <vector>
 #include <string>
+#include <vector>
 
 #include "pdb_format.h"
 #include "pdb_records_internal.h"
@@ -58,17 +58,17 @@ void read_matrix_row(const std::string& line, int row, Transform& t) {
 }
 
 void render_cell(const Crystal& c, std::vector<PdbRecord>& out) {
-    std::string line = format_line("CRYST1%9.3f%9.3f%9.3f%7.2f%7.2f%7.2f %-11s", c.a, c.b, c.c, c.alpha, c.beta,
-                                   c.gamma, c.space_group.c_str());
+    std::string line = format_line("CRYST1%9.3f%9.3f%9.3f%7.2f%7.2f%7.2f %-11s", c.a, c.b, c.c,
+                                   c.alpha, c.beta, c.gamma, c.space_group.c_str());
     if (c.z) line += format_line("%4d", *c.z);
     out.push_back(split_line(line));
 }
 
 void render_ncs(const Crystal::Ncs& n, std::vector<PdbRecord>& out) {
     for (int row = 0; row < 3; ++row) {
-        out.push_back(split_line(format_line("MTRIX%d %3d%10.6f%10.6f%10.6f     %10.5f    %c", row + 1,
-                                             n.serial, n.op.m[row][0], n.op.m[row][1], n.op.m[row][2],
-                                             n.op.t[row], n.given ? '1' : ' ')));
+        out.push_back(split_line(format_line("MTRIX%d %3d%10.6f%10.6f%10.6f     %10.5f    %c",
+                                             row + 1, n.serial, n.op.m[row][0], n.op.m[row][1],
+                                             n.op.m[row][2], n.op.t[row], n.given ? '1' : ' ')));
     }
 }
 
@@ -79,7 +79,7 @@ Transform decode_matrix(const std::vector<PdbRecord>& rows) {
     return t;
 }
 
-}  // namespace
+} // namespace
 
 void write_crystal(const Structure& s, std::vector<PdbRecord>& out) {
     const Crystal& c = s.crystal;
@@ -97,9 +97,7 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
     struct Rows {
         std::vector<PdbRecord> all;
         int count[3] = {0, 0, 0};
-        bool complete() const {
-            return count[0] == 1 && count[1] == 1 && count[2] == 1;
-        }
+        bool complete() const { return count[0] == 1 && count[1] == 1 && count[2] == 1; }
     };
     Rows origx_rows;
     Rows scale_rows;
@@ -110,9 +108,9 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
     for (const PdbRecord& r : records) {
         const std::string tag = col(r.first, 1, 6);
         const std::string line = join_line(r);
-        const bool is_matrix = tag.size() == 6 && (tag.compare(0, 5, "ORIGX") == 0 ||
-                                                   tag.compare(0, 5, "SCALE") == 0 ||
-                                                   tag.compare(0, 5, "MTRIX") == 0);
+        const bool is_matrix =
+            tag.size() == 6 && (tag.compare(0, 5, "ORIGX") == 0 ||
+                                tag.compare(0, 5, "SCALE") == 0 || tag.compare(0, 5, "MTRIX") == 0);
         const int row = is_matrix ? tag[5] - '1' : -1;
         if (tag == "CRYST1" && !cell_seen) {
             cell_seen = true;
@@ -154,13 +152,16 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
     const auto keep = [&s](const std::vector<PdbRecord>& rs) {
         s.extra_pdb_records.insert(s.extra_pdb_records.end(), rs.begin(), rs.end());
     };
-    const auto map_matrix = [&s, &keep](const Rows& rows, const char* tag, Transform& t, bool& has) {
+    const auto map_matrix = [&s, &keep](const Rows& rows, const char* tag, Transform& t,
+                                        bool& has) {
         if (rows.all.empty()) return;
         if (!rows.complete()) {
             keep(rows.all);
             return;
         }
-        const auto render = [tag](const Transform& m, std::vector<PdbRecord>& out) { write_matrix_rows(tag, m, out); };
+        const auto render = [tag](const Transform& m, std::vector<PdbRecord>& out) {
+            write_matrix_rows(tag, m, out);
+        };
         has = map_or_pass(rows.all, decode_matrix, render, t, s);
     };
     map_matrix(origx_rows, "ORIGX", c.origx, c.has_origx);
@@ -188,7 +189,8 @@ void write_remark2(const Structure& s, std::vector<PdbRecord>& out) {
     if (!m.resolution && !m.resolution_not_applicable) return;
     out.push_back(split_line("REMARK   2"));
     if (m.resolution) {
-        out.push_back(split_line(format_line("REMARK   2 RESOLUTION.%8.2f ANGSTROMS.", *m.resolution)));
+        out.push_back(
+            split_line(format_line("REMARK   2 RESOLUTION.%8.2f ANGSTROMS.", *m.resolution)));
     } else {
         out.push_back(split_line("REMARK   2 RESOLUTION. NOT APPLICABLE."));
     }
@@ -217,7 +219,8 @@ void read_remark2(const std::vector<PdbRecord>& records, Structure& s) {
             continue;
         }
         const std::string value = col(text, 12, 80);
-        if (value.empty() || !(std::isdigit(static_cast<unsigned char>(value[0])) || value[0] == '.')) {
+        if (value.empty() ||
+            !(std::isdigit(static_cast<unsigned char>(value[0])) || value[0] == '.')) {
             continue;
         }
         const double v = std::atof(value.c_str());
@@ -235,13 +238,15 @@ void read_remark2(const std::vector<PdbRecord>& records, Structure& s) {
         if (canonical) {
             if (r == blank) continue;
             const std::string text = col(join_line(r), 12, 80);
-            const bool is_res = (not_applicable && r == split_line("REMARK   2 RESOLUTION. NOT APPLICABLE.")) ||
-                                (resolution && r == split_line(format_line("REMARK   2 RESOLUTION.%8.2f ANGSTROMS.", *resolution)));
+            const bool is_res =
+                (not_applicable && r == split_line("REMARK   2 RESOLUTION. NOT APPLICABLE.")) ||
+                (resolution && r == split_line(format_line("REMARK   2 RESOLUTION.%8.2f ANGSTROMS.",
+                                                           *resolution)));
             if (is_res) continue;
         }
         s.extra_pdb_records.push_back(r);
     }
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

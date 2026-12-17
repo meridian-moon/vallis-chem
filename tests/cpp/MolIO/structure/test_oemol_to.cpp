@@ -12,20 +12,22 @@
 #include <utility>
 #include <vector>
 
+#include "../../../../src/MolIO/structure/mmcif_carriers.h"
+#include "../../../../src/MolIO/structure/oemol_internal.h"
+#include "../support/fixtures.h"
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/oemol_bridge.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
-#include "../support/fixtures.h"
-#include "../../../../src/MolIO/structure/mmcif_carriers.h"
-#include "../../../../src/MolIO/structure/oemol_internal.h"
 
 namespace {
 using namespace Vallis::MolIO::structure;
 
 Structure schrodinger() {
-    return MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    return MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                         "s")
+        .read_block(0);
 }
 
 TEST(ToOEMol, SchrodingerReadsEveryResidueWithTemplateChemistry) {
@@ -39,7 +41,8 @@ TEST(ToOEMol, SchrodingerReadsEveryResidueWithTemplateChemistry) {
     }
     EXPECT_EQ(residues.size(), 7u);
     // acetate C=O double bond and O- charge come from the template/file
-    bool found_double = false; int lig_charge = 0;
+    bool found_double = false;
+    int lig_charge = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
         if (std::string(OEChem::OEAtomGetResidue(a).GetName()) != "LIG") continue;
         lig_charge += a->GetFormalCharge();
@@ -83,7 +86,8 @@ _entity.type polymer
 _entity.pdbx_description 'TEST PROTEIN'
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
-_entity_poly.pdbx_strand_id )") + strands + R"(
+_entity_poly.pdbx_strand_id )") +
+           strands + R"(
 _vallis_structure.compnd_absent yes
 loop_
 _vallis_pdb_record.ordinal
@@ -114,8 +118,10 @@ TEST(ToOEMol, BlockRecordsNoAtomChainsForSequencedEntities) {
     // The same tokenless entity with a sequence: SEQRES names its strands.
     std::string cif = tokenless_unsequenced("A,C");
     const std::string poly = "_entity_poly.pdbx_strand_id A,C\n";
-    cif.replace(cif.find(poly), poly.size(),
-                poly + "_entity_poly_seq.entity_id 1\n_entity_poly_seq.num 1\n_entity_poly_seq.mon_id GLY\n");
+    cif.replace(
+        cif.find(poly), poly.size(),
+        poly +
+            "_entity_poly_seq.entity_id 1\n_entity_poly_seq.num 1\n_entity_poly_seq.mon_id GLY\n");
     const Structure s = MmcifDocument(cif, "t").read_block(0);
     ASSERT_FALSE(s.entities.empty());
     ASSERT_EQ(s.entities[0].sequence, (std::vector<std::string>{"GLY"}));
@@ -183,7 +189,8 @@ TEST(ToOEMol, BlockRecordsSeqresNames) {
     to_oemol(s, 0, mol);
     const std::string block = OEChem::OEGetMMCIFData(mol);
     EXPECT_EQ(ParsedMetadata(block).seqres_names(),
-              (std::map<std::string, std::string>{{"ALA1", "ALA"}, {"CYS", "CYS"}, {"GLY", "GLY"}, {"SER1", "SER"}}))
+              (std::map<std::string, std::string>{
+                  {"ALA1", "ALA"}, {"CYS", "CYS"}, {"GLY", "GLY"}, {"SER1", "SER"}}))
         << block;
     std::ostringstream file;
     write_mmcif_block(s, file);
@@ -194,16 +201,24 @@ TEST(ToOEMol, FlagMatrixEachFlagGatesOnlyItsStep) {
     // 1CRN's wwPDB templates carry no charges, so they add no bonds and only
     // perception decides orders and charges.
     const Structure s =
-        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("1crn.cif.gz")), "c").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("1crn.cif.gz")), "c")
+            .read_block(0);
     namespace F = OEChem::OEIFlavor::MMCIF;
-    OEChem::OEGraphMol all; to_oemol(s, 0, all, F::DEFAULT);
-    OEChem::OEGraphMol noconn; to_oemol(s, 0, noconn, F::DEFAULT & ~F::Connect);
+    OEChem::OEGraphMol all;
+    to_oemol(s, 0, all, F::DEFAULT);
+    OEChem::OEGraphMol noconn;
+    to_oemol(s, 0, noconn, F::DEFAULT & ~F::Connect);
     EXPECT_LT(noconn.NumBonds(), all.NumBonds());
-    OEChem::OEGraphMol noorder; to_oemol(s, 0, noorder, F::DEFAULT & ~F::BondOrder);
-    for (OESystem::OEIter<OEChem::OEBondBase> b = noorder.GetBonds(); b; ++b) EXPECT_EQ(b->GetOrder(), 1u);
-    OEChem::OEGraphMol nocharge; to_oemol(s, 0, nocharge, F::DEFAULT & ~F::FormalCrg);
-    for (OESystem::OEIter<OEChem::OEAtomBase> a = nocharge.GetAtoms(); a; ++a) EXPECT_EQ(a->GetFormalCharge(), 0);
-    OEChem::OEGraphMol nosec; to_oemol(s, 0, nosec, F::DEFAULT & ~F::SecStruct);
+    OEChem::OEGraphMol noorder;
+    to_oemol(s, 0, noorder, F::DEFAULT & ~F::BondOrder);
+    for (OESystem::OEIter<OEChem::OEBondBase> b = noorder.GetBonds(); b; ++b)
+        EXPECT_EQ(b->GetOrder(), 1u);
+    OEChem::OEGraphMol nocharge;
+    to_oemol(s, 0, nocharge, F::DEFAULT & ~F::FormalCrg);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = nocharge.GetAtoms(); a; ++a)
+        EXPECT_EQ(a->GetFormalCharge(), 0);
+    OEChem::OEGraphMol nosec;
+    to_oemol(s, 0, nosec, F::DEFAULT & ~F::SecStruct);
     for (OESystem::OEIter<OEChem::OEAtomBase> a = nosec.GetAtoms(); a; ++a)
         EXPECT_EQ(OEChem::OEAtomGetResidue(a).GetSecondaryStructure(), 0);
     // The defaults find 1CRN's rings and hydrogens, so their absence below is
@@ -217,13 +232,19 @@ TEST(ToOEMol, FlagMatrixEachFlagGatesOnlyItsStep) {
     // Bond-order perception finds rings itself, so the Rings step shows only
     // with BondOrder off: noorder (above) has rings, norings has none.
     bool noorder_ring = false;
-    for (OESystem::OEIter<OEChem::OEAtomBase> a = noorder.GetAtoms(); a; ++a) noorder_ring = noorder_ring || a->IsInRing();
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = noorder.GetAtoms(); a; ++a)
+        noorder_ring = noorder_ring || a->IsInRing();
     EXPECT_TRUE(noorder_ring);
-    OEChem::OEGraphMol norings; to_oemol(s, 0, norings, F::DEFAULT & ~F::Rings & ~F::BondOrder);
-    for (OESystem::OEIter<OEChem::OEAtomBase> a = norings.GetAtoms(); a; ++a) EXPECT_FALSE(a->IsInRing());
-    for (OESystem::OEIter<OEChem::OEBondBase> b = norings.GetBonds(); b; ++b) EXPECT_FALSE(b->IsInRing());
-    OEChem::OEGraphMol noh; to_oemol(s, 0, noh, F::DEFAULT & ~F::ImplicitH);
-    for (OESystem::OEIter<OEChem::OEAtomBase> a = noh.GetAtoms(); a; ++a) EXPECT_EQ(a->GetImplicitHCount(), 0u);
+    OEChem::OEGraphMol norings;
+    to_oemol(s, 0, norings, F::DEFAULT & ~F::Rings & ~F::BondOrder);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = norings.GetAtoms(); a; ++a)
+        EXPECT_FALSE(a->IsInRing());
+    for (OESystem::OEIter<OEChem::OEBondBase> b = norings.GetBonds(); b; ++b)
+        EXPECT_FALSE(b->IsInRing());
+    OEChem::OEGraphMol noh;
+    to_oemol(s, 0, noh, F::DEFAULT & ~F::ImplicitH);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = noh.GetAtoms(); a; ++a)
+        EXPECT_EQ(a->GetImplicitHCount(), 0u);
 }
 
 std::string trimmed(const std::string& s) {
@@ -233,7 +254,9 @@ std::string trimmed(const std::string& s) {
 
 OEChem::OEAtomBase* atom_named(OEChem::OEMolBase& mol, int res_num, const std::string& name) {
     for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a)
-        if (OEChem::OEAtomGetResidue(a).GetResidueNumber() == res_num && trimmed(a->GetName()) == name) return a;
+        if (OEChem::OEAtomGetResidue(a).GetResidueNumber() == res_num &&
+            trimmed(a->GetName()) == name)
+            return a;
     return nullptr;
 }
 
@@ -271,7 +294,7 @@ TEST(ToOEMol, FileTemplatesSurvivePerception) {
                     << r.name << r.seq_num << " " << at.name;
         }
     }
-    EXPECT_EQ(checked, 59);  // every template bond of the seven residues
+    EXPECT_EQ(checked, 59); // every template bond of the seven residues
 }
 
 TEST(ToOEMol, ReadTemplatesSupplyOrdersAndChargesWithoutPerception) {
@@ -310,9 +333,11 @@ Topology topology_of(OEChem::OEMolBase& mol) {
 TEST(ToOEMol, ChargelessWwpdbTemplatesLeaveTopologyToPerception) {
     // Decision 8: wwPDB templates have no charges, so they are data only and
     // to_oemol gives what the same Structure without templates gives.
-    for (const char* name : {"1crn.cif.gz", "3htb.cif.gz", "1l2y.cif.gz", "1bna.cif.gz", "1aho.cif.gz",
-                             "2buk.cif.gz"}) {
-        const Structure with = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(name)), name).read_block(0);
+    for (const char* name : {"1crn.cif.gz", "3htb.cif.gz", "1l2y.cif.gz", "1bna.cif.gz",
+                             "1aho.cif.gz", "2buk.cif.gz"}) {
+        const Structure with =
+            MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(name)), name)
+                .read_block(0);
         Structure without = with;
         std::size_t cleared = 0;
         for (Component& c : without.components) {
@@ -347,7 +372,7 @@ TEST(ToOEMol, TemplateMissingOneChargeIsNotApplied) {
     Structure s = schrodinger();
     for (Atom& a : lig(s).atoms) a.charge.reset();
     Component& c = lig_component(s);
-    c.atoms.back().charge.reset();  // H23
+    c.atoms.back().charge.reset(); // H23
     c.bonds.erase(std::remove_if(c.bonds.begin(), c.bonds.end(),
                                  [](const ComponentBond& b) { return b.atom2 == "H21"; }),
                   c.bonds.end());
@@ -376,11 +401,11 @@ TEST(ToOEMol, TemplateOverlayOverridesPerceivedOrdersAndCharges) {
     Component& c = *std::find_if(s.components.begin(), s.components.end(),
                                  [](const Component& x) { return x.id == "LIG"; });
     c.has_template = true;
-    c.atoms = {{"C1", "C", 0}, {"C2", "C", 0}, {"O1", "O", -1}, {"O2", "O", 0},
+    c.atoms = {{"C1", "C", 0},  {"C2", "C", 0},  {"O1", "O", -1}, {"O2", "O", 0},
                {"H21", "H", 0}, {"H22", "H", 0}, {"H23", "H", 0}};
-    c.bonds = {{"C1", "C2", 1, false}, {"C1", "O1", 1, false}, {"C1", "O2", 2, false},
+    c.bonds = {{"C1", "C2", 1, false},  {"C1", "O1", 1, false},  {"C1", "O2", 2, false},
                {"C2", "H21", 1, false}, {"C2", "H22", 1, false}, {"C2", "H23", 1, false}};
-    for (Atom& a : lig(s).atoms) a.charge.reset();  // template charges apply
+    for (Atom& a : lig(s).atoms) a.charge.reset(); // template charges apply
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     OEChem::OEAtomBase* c1 = atom_named(mol, 401, "C1");
@@ -399,7 +424,7 @@ TEST(ToOEMol, TemplateOverlayDeletesUnlistedBondsAndPrefersFileCharges) {
     c.bonds.erase(std::remove_if(c.bonds.begin(), c.bonds.end(),
                                  [](const ComponentBond& b) { return b.atom2 == "H21"; }),
                   c.bonds.end());
-    for (ComponentAtom& a : c.atoms) a.charge = 0;  // the file's O2 -1 must win
+    for (ComponentAtom& a : c.atoms) a.charge = 0; // the file's O2 -1 must win
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     EXPECT_EQ(mol.GetBond(atom_named(mol, 401, "C2"), atom_named(mol, 401, "H21")), nullptr);
@@ -439,24 +464,25 @@ TEST(ToOEMol, ModelBondsAreTheCompleteBondList) {
     ss.a = ref_of(s, 47, "SG");
     ss.b = ref_of(s, 60, "SG");
     ss.order = 2;
-    Bond co1;  // the template says doub
+    Bond co1; // the template says doub
     co1.a = ref_of(s, 401, "C1");
     co1.b = ref_of(s, 401, "O1");
     co1.aromatic = true;
-    Bond co2;  // the template says sing
+    Bond co2; // the template says sing
     co2.a = ref_of(s, 401, "C1");
     co2.b = ref_of(s, 401, "O2");
     co2.order = 2;
     s.models[0].bonds = {ss, co1, co2};
     for (Atom& a : lig(s).atoms) {
         if (a.name == "O1") a.charge = -1;
-        if (a.name == "O2") a.charge.reset();  // -1 in the file and the template
+        if (a.name == "O2") a.charge.reset(); // -1 in the file and the template
     }
     namespace F = OEChem::OEIFlavor::MMCIF;
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol, F::DEFAULT & ~F::BondOrder);
     EXPECT_EQ(mol.NumBonds(), 3u);
-    const OEChem::OEBondBase* disulfide = mol.GetBond(atom_named(mol, 47, "SG"), atom_named(mol, 60, "SG"));
+    const OEChem::OEBondBase* disulfide =
+        mol.GetBond(atom_named(mol, 47, "SG"), atom_named(mol, 60, "SG"));
     ASSERT_NE(disulfide, nullptr);
     EXPECT_EQ(disulfide->GetOrder(), 2u);
     OEChem::OEAtomBase* c1 = atom_named(mol, 401, "C1");
@@ -484,7 +510,8 @@ TEST(ToOEMol, ModelBondsAreTheCompleteBondList) {
     EXPECT_EQ(only.NumBonds(), 1u);
     EXPECT_EQ(only.GetBond(atom_named(only, 47, "SG"), atom_named(only, 60, "SG")), nullptr);
     // With BondOrder, aromaticity is perceived from the bonds as given.
-    EXPECT_FALSE(only.GetBond(atom_named(only, 401, "C1"), atom_named(only, 401, "O1"))->IsAromatic());
+    EXPECT_FALSE(
+        only.GetBond(atom_named(only, 401, "C1"), atom_named(only, 401, "O1"))->IsAromatic());
     EXPECT_FALSE(atom_named(only, 401, "C1")->IsAromatic());
 }
 
@@ -493,7 +520,8 @@ TEST(ToOEMol, ConnectionPartnerNamedByLabelAtomIdIsBondedWithoutConnect) {
     // auth_atom_id. Only the connection can bond the two SG atoms here.
     namespace F = OEChem::OEIFlavor::MMCIF;
     const Structure s =
-        MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::LABEL_ATOM_DISULFIDE, "t").read_block(0);
+        MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::LABEL_ATOM_DISULFIDE, "t")
+            .read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol, F::DEFAULT & ~F::Connect);
     OEChem::OEAtomBase* sg3 = atom_named(mol, 3, "SG");
@@ -564,7 +592,9 @@ ATOM 5 C CB  . CYS A 1 1 ? -1.500 0.100 0.000 1.00 10.00 3  CYS A CB 2
 ATOM 6 S SG1 . CYS A 1 1 ? 0.000  0.100 0.000 1.00 10.00 3  CYS A SX 2
 ATOM 7 S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SX 2
 ATOM 8 C CB  . CYS A 1 2 ? 3.550  0.100 0.000 1.00 10.00 40 CYS A CB 2
-)", "t").read_block(0);
+)",
+                                      "t")
+                            .read_block(0);
     ASSERT_EQ(s.models.size(), 2u);
     for (std::size_t m = 0; m < 2; ++m) {
         const std::string sg = m == 0 ? "SG" : "SX";
@@ -627,7 +657,9 @@ ATOM 1  S SG1 . CYS A 1 1 ? 0.000  0.000 0.000 1.00 10.00 3  CYS A SG 1
 ATOM 2  S SG1 . CYS A 1 2 ? 2.050  0.000 0.000 1.00 10.00 40 CYS A SG 1
 ATOM 3  S SG1 . CYS A 1 1 ? 0.000  0.100 0.000 1.00 10.00 3  CYS A SG 2
 ATOM 4  S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SG 2
-)", "t").read_block(0);
+)",
+                                "t")
+                      .read_block(0);
     ASSERT_EQ(s.models.size(), 2u);
     ASSERT_FALSE(s.connections.empty());
     EXPECT_FALSE(needs_label_index(s, s.models[0]));
@@ -654,7 +686,9 @@ ATOM 5  S SG1 . CYS A 1 1 ? 0.000  0.100 0.000 1.00 10.00 3  CYS A SX 2
 ATOM 6  O OX  . CYS A 1 1 ? 0.000  6.100 0.000 1.00 10.00 3  CYS A SG 2
 ATOM 7  S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SX 2
 ATOM 8  O OX  . CYS A 1 2 ? 2.050  6.100 0.000 1.00 10.00 40 CYS A SG 2
-)", "t").read_block(0);
+)",
+                                      "t")
+                            .read_block(0);
     ASSERT_EQ(s.models.size(), 2u);
     OEChem::OEGraphMol mol;
     to_oemol(s, 1, mol, F::DEFAULT & ~F::Connect);
@@ -677,7 +711,9 @@ ATOM 2  C CB  . CYS A 1 2 ? 3.550  0.000 0.000 1.00 10.00 40 CYS A CB 1
 ATOM 3  S SG1 . CYS A 1 1 ? 0.000  0.100 0.000 1.00 10.00 3  CYS A SG 2
 ATOM 4  S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SX 2
 ATOM 5  C CB  . CYS A 1 2 ? 3.550  0.100 0.000 1.00 10.00 40 CYS A CB 2
-)", "t").read_block(0);
+)",
+                                      "t")
+                            .read_block(0);
     ASSERT_EQ(s.connections.size(), 1u);
     EXPECT_EQ(s.connections[0].p1.atom, "SG");
     EXPECT_EQ(s.connections[0].p2.atom, "SX");
@@ -743,7 +779,9 @@ ATOM   3 S  SG . CYS A 1 2 ? 2.050  0.000 0.000 1.00 10.00 40  CYS A SG 1
 ATOM   4 C  CB . CYS A 1 2 ? 3.550  0.000 0.000 1.00 10.00 40  CYS A CB 1
 HETATM 5 C  C1 . LIG B 2 . ? 5.050  0.000 0.000 1.00 10.00 101 LIG A C1 1
 HETATM 6 CA CA . CA  C 3 . ? 0.000  2.400 0.000 1.00 10.00 201 CA  A CA 1
-)", "t").read_block(0);
+)",
+                                      "t")
+                            .read_block(0);
     ASSERT_EQ(s.connections.size(), 3u);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol, F::DEFAULT & ~F::Connect);
@@ -763,7 +801,8 @@ TEST(ToOEMol, MetalLinksStillWrittenAsLinkRecordsAndStructConnRows) {
     // 2BUK's nine Ca links are not bonds, but stay in the PDB pairs and in
     // written _struct_conn rows.
     const Structure s =
-        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("2buk.cif.gz")), "2buk")
+            .read_block(0);
     const auto metalc = std::count_if(s.connections.begin(), s.connections.end(),
                                       [](const Connection& c) { return c.type == "metalc"; });
     ASSERT_EQ(metalc, 9);
@@ -809,7 +848,9 @@ TEST(ToOEMol, OEMolReceivesOneConformerAndMetadata) {
 }
 
 TEST(ToOEMol, AltLocAOrOneKeptByDefaultAllWithFlag) {
-    Structure s = MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("1aho.cif.gz")), "a").read_block(0);
+    Structure s =
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("1aho.cif.gz")), "a")
+            .read_block(0);
     OEChem::OEGraphMol def, all;
     to_oemol(s, 0, def);
     to_oemol(s, 0, all, OEChem::OEIFlavor::MMCIF::DEFAULT | OEChem::OEIFlavor::MMCIF::ALTLOC);
@@ -821,7 +862,8 @@ int edo_het_count(const OEChem::OEMolBase& mol) {
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p) {
         const std::string value = p->GetValue();
         // Columns 8-10 het id, 13 chain, 14-17 number, 21-25 atom count.
-        if (std::string(p->GetTag()).rfind("HET ", 0) == 0 && value.compare(1, 10, "EDO  A 101") == 0)
+        if (std::string(p->GetTag()).rfind("HET ", 0) == 0 &&
+            value.compare(1, 10, "EDO  A 101") == 0)
             return std::stoi(value.substr(14, 5));
     }
     return -1;
@@ -870,7 +912,8 @@ TEST(ToOEMol, HeaderAttachedToFirstModelOnly) {
     // OEChem's PDB and mmCIF readers both give the header to the first record
     // of a multi-model entry and leave later records bare.
     const Structure s =
-        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("1l2y.cif.gz")), "l").read_block(0);
+        MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path("1l2y.cif.gz")), "l")
+            .read_block(0);
     ASSERT_GT(s.models.size(), 1u);
     OEChem::OEGraphMol first, second;
     to_oemol(s, 0, first);
@@ -886,7 +929,8 @@ TEST(ToOEMol, HeaderAttachedToFirstModelOnly) {
 TEST(ToOEMol, PdbTitleWithoutCompndMoleculeGivesNoTitle) {
     // OEChem's PDB reader titles a record from COMPND only, and its writer
     // would print a title as COMPND when the record has no HEADER.
-    Structure s = MmcifDocument(std::string("data_x\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "x").read_block(0);
+    Structure s = MmcifDocument(std::string("data_x\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "x")
+                      .read_block(0);
     from_pdb_records({{"TITLE ", "    A TITLE RECORD"}}, s);
     ASSERT_EQ(s.meta.title, "A TITLE RECORD");
     OEChem::OEGraphMol from_pdb;
@@ -906,7 +950,9 @@ TEST(ToOEMol, PdbTitleWithoutCompndMoleculeGivesNoTitle) {
 TEST(ToOEMol, TitleOfAStructureBuiltInMemory) {
     // The text casing flag is no provenance: a Structure built through the
     // public API keeps its title whatever the flag says.
-    const Structure read = MmcifDocument(std::string("data_x\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "x").read_block(0);
+    const Structure read =
+        MmcifDocument(std::string("data_x\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "x")
+            .read_block(0);
     Structure s;
     s.models = read.models;
     s.meta.title = "A TITLE SET IN MEMORY";
@@ -951,7 +997,8 @@ TEST(ToOEMol, TitleSurvivesMmcifWhenNotDerivable) {
 /// The molecule title after write_mmcif_block, MmcifDocument and to_oemol of
 /// a record without PDB pairs named \p block_name and titled \p title.
 std::string title_through_mmcif(const std::string& block_name, const std::string& title) {
-    Structure s = MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+    Structure s = MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "t")
+                      .read_block(0);
     s.block_name = block_name;
     s.meta.molecule_title = title;
     std::ostringstream text;
@@ -971,12 +1018,14 @@ TEST(ToOEMol, TitleJudgedAgainstThePrintedBlockName) {
 
 TEST(ToOEMol, EmptyTitleWithoutPairsSurvivesMmcif) {
     // Without pairs the reader would title the record from its block name.
-    Structure s = MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+    Structure s = MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "t")
+                      .read_block(0);
     s.block_name = "named";
     s.meta.molecule_title = "";
     std::ostringstream text;
     write_mmcif_block(s, text);
-    EXPECT_NE(text.str().find("_vallis_structure.molecule_title ''"), std::string::npos) << text.str();
+    EXPECT_NE(text.str().find("_vallis_structure.molecule_title ''"), std::string::npos)
+        << text.str();
     const Structure back = MmcifDocument(text.str(), "title").read_block(0);
     ASSERT_TRUE(back.meta.molecule_title.has_value());
     EXPECT_EQ(*back.meta.molecule_title, "");
@@ -1022,7 +1071,8 @@ TEST(ToOEMol, HeaderlessRecordStaysHeaderlessThroughMmcif) {
 
 TEST(ToOEMol, ShortResidueNamesRightJustifiedInThreeColumns) {
     // OEChem's PDB reader keeps columns 18-20 verbatim, so " DC" and " CA".
-    Structure s = MmcifDocument(std::string("data_x\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "x").read_block(0);
+    Structure s = MmcifDocument(std::string("data_x\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "x")
+                      .read_block(0);
     s.models[0].chains[0].residues[0].name = "DC";
     s.models[0].chains[0].residues[1].name = "ABCDE";
     OEChem::OEGraphMol mol;
@@ -1038,7 +1088,8 @@ TEST(ToOEMol, ShortResidueNamesRightJustifiedInThreeColumns) {
 ::testing::AssertionResult labels_as_pdb_reader(const OEChem::OEMolBase& mol) {
     for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
         const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
-        if (std::string(r.GetEntityID()) != " " || std::string(r.GetSubChainID()) != r.GetExtChainID() ||
+        if (std::string(r.GetEntityID()) != " " ||
+            std::string(r.GetSubChainID()) != r.GetExtChainID() ||
             r.GetSequenceID() != r.GetResidueNumber()) {
             return ::testing::AssertionFailure()
                    << r.GetName() << " " << r.GetResidueNumber() << ": entity '" << r.GetEntityID()
@@ -1099,7 +1150,8 @@ TEST(ToOEMol, DerivedLabelIdsOfAnEditedMoleculeAreDerivedAfresh) {
     std::vector<OEChem::OEAtomBase*> removed;
     for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
         const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
-        if (r.GetResidueNumber() == last.seq_num && std::string(r.GetExtChainID()) == s.models[0].chains.back().auth_id)
+        if (r.GetResidueNumber() == last.seq_num &&
+            std::string(r.GetExtChainID()) == s.models[0].chains.back().auth_id)
             removed.push_back(a);
     }
     ASSERT_FALSE(removed.empty());
@@ -1150,16 +1202,19 @@ TEST(ToOEMol, EditedDerivedLabelIdIsSetOnTheMolecule) {
     }
     for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
         const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
-        const auto it = by_auth.find(
-            {trimmed(r.GetExtChainID()), r.GetResidueNumber(), r.GetInsertCode(), trimmed(r.GetName())});
-        if (it == by_auth.end()) return ::testing::AssertionFailure() << "no residue for " << r.GetName();
+        const auto it = by_auth.find({trimmed(r.GetExtChainID()), r.GetResidueNumber(),
+                                      r.GetInsertCode(), trimmed(r.GetName())});
+        if (it == by_auth.end())
+            return ::testing::AssertionFailure() << "no residue for " << r.GetName();
         const Residue& want = *it->second;
-        if (std::string(r.GetSubChainID()) != want.label_asym_id || std::string(r.GetEntityID()) != want.entity_id ||
+        if (std::string(r.GetSubChainID()) != want.label_asym_id ||
+            std::string(r.GetEntityID()) != want.entity_id ||
             r.GetSequenceID() != want.label_seq_id.value_or(0)) {
             return ::testing::AssertionFailure()
-                   << r.GetName() << " " << r.GetResidueNumber() << ": entity '" << r.GetEntityID() << "' subchain '"
-                   << r.GetSubChainID() << "' sequence " << r.GetSequenceID() << ", expected '" << want.entity_id
-                   << "' '" << want.label_asym_id << "' " << want.label_seq_id.value_or(0);
+                   << r.GetName() << " " << r.GetResidueNumber() << ": entity '" << r.GetEntityID()
+                   << "' subchain '" << r.GetSubChainID() << "' sequence " << r.GetSequenceID()
+                   << ", expected '" << want.entity_id << "' '" << want.label_asym_id << "' "
+                   << want.label_seq_id.value_or(0);
         }
     }
     return ::testing::AssertionSuccess();
@@ -1173,15 +1228,17 @@ TEST(ToOEMol, EditedDerivedLabelIdIsSetOnTheMolecule) {
         for (const Residue& r : c.residues) x.push_back(&r);
     for (const Chain& c : b.models[0].chains)
         for (const Residue& r : c.residues) y.push_back(&r);
-    if (x.size() != y.size()) return ::testing::AssertionFailure() << x.size() << " vs " << y.size() << " residues";
+    if (x.size() != y.size())
+        return ::testing::AssertionFailure() << x.size() << " vs " << y.size() << " residues";
     for (std::size_t i = 0; i < x.size(); ++i) {
-        if (x[i]->name != y[i]->name || x[i]->seq_num != y[i]->seq_num || x[i]->label_asym_id != y[i]->label_asym_id ||
-            x[i]->entity_id != y[i]->entity_id || x[i]->label_seq_id != y[i]->label_seq_id) {
+        if (x[i]->name != y[i]->name || x[i]->seq_num != y[i]->seq_num ||
+            x[i]->label_asym_id != y[i]->label_asym_id || x[i]->entity_id != y[i]->entity_id ||
+            x[i]->label_seq_id != y[i]->label_seq_id) {
             return ::testing::AssertionFailure()
-                   << x[i]->name << " " << x[i]->seq_num << ": '" << x[i]->label_asym_id << "' '" << x[i]->entity_id
-                   << "' " << x[i]->label_seq_id.value_or(0) << " vs " << y[i]->name << " " << y[i]->seq_num
-                   << ": '" << y[i]->label_asym_id << "' '" << y[i]->entity_id << "' "
-                   << y[i]->label_seq_id.value_or(0);
+                   << x[i]->name << " " << x[i]->seq_num << ": '" << x[i]->label_asym_id << "' '"
+                   << x[i]->entity_id << "' " << x[i]->label_seq_id.value_or(0) << " vs "
+                   << y[i]->name << " " << y[i]->seq_num << ": '" << y[i]->label_asym_id << "' '"
+                   << y[i]->entity_id << "' " << y[i]->label_seq_id.value_or(0);
         }
     }
     return ::testing::AssertionSuccess();
@@ -1211,7 +1268,8 @@ TEST(ToOEMol, SegmentEditOfDerivedLabelIdsSetsThemOnTheMolecule) {
         for (const Residue& r : c.residues) last = std::max(last, r.segment);
     const int first_segment = residues[0].segment;
     for (std::size_t i = 10; i < residues.size(); ++i) {
-        if (residues[i].segment == first_segment && residues[i].label_seq_id) residues[i].segment = last + 1;
+        if (residues[i].segment == first_segment && residues[i].label_seq_id)
+            residues[i].segment = last + 1;
     }
     expect_label_ids_set_and_kept(s);
 }
@@ -1330,8 +1388,10 @@ TEST(ToOEMol, SeqresEditOnTheMoleculeDerivesLabelIdsAfresh) {
             const Residue& after = again.models[0].chains[ci].residues[ri];
             if (before.entity_id != polymer->id) continue;
             EXPECT_EQ(after.entity_id, polymer->id) << after.name << " " << after.seq_num;
-            ASSERT_TRUE(before.label_seq_id && after.label_seq_id) << after.name << " " << after.seq_num;
-            EXPECT_EQ(*after.label_seq_id, *before.label_seq_id + 1) << after.name << " " << after.seq_num;
+            ASSERT_TRUE(before.label_seq_id && after.label_seq_id)
+                << after.name << " " << after.seq_num;
+            EXPECT_EQ(*after.label_seq_id, *before.label_seq_id + 1)
+                << after.name << " " << after.seq_num;
             ++moved;
         }
     }
@@ -1373,11 +1433,12 @@ TEST(ToOEMol, BlockDerivedLabelIdsStayOffTheMolecule) {
     OEChem::OEGraphMol source;
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, source));
     ASSERT_TRUE(labels_as_pdb_reader(source));
-    OEChem::OESetMMCIFData(source,
-                           "data_x\nloop_\n_entity.id\n_entity.type\n_entity.pdbx_description\n"
-                           "1 polymer PEPTIDE\n3 non-polymer 'MAGNESIUM ION'\n"
-                           "_pdbx_entity_nonpoly.entity_id 3\n_pdbx_entity_nonpoly.name 'MAGNESIUM ION'\n"
-                           "_pdbx_entity_nonpoly.comp_id MG\n");
+    OEChem::OESetMMCIFData(
+        source,
+        "data_x\nloop_\n_entity.id\n_entity.type\n_entity.pdbx_description\n"
+        "1 polymer PEPTIDE\n3 non-polymer 'MAGNESIUM ION'\n"
+        "_pdbx_entity_nonpoly.entity_id 3\n_pdbx_entity_nonpoly.name 'MAGNESIUM ION'\n"
+        "_pdbx_entity_nonpoly.comp_id MG\n");
     const Structure s = from_oemol(source);
     std::size_t mg = 0;
     for (const Chain& c : s.models[0].chains) {
@@ -1413,14 +1474,17 @@ Model without_label_ids(Model m) {
     return m;
 }
 
-::testing::AssertionResult same_entities(const std::vector<Entity>& a, const std::vector<Entity>& b) {
+::testing::AssertionResult same_entities(const std::vector<Entity>& a,
+                                         const std::vector<Entity>& b) {
     const auto fields = [](const Entity& e) {
-        return std::tie(e.id, e.type, e.polymer_type, e.description, e.sequence, e.strand_ids, e.subchains, e.compnd,
-                        e.source, e.source_category, e.source_id);
+        return std::tie(e.id, e.type, e.polymer_type, e.description, e.sequence, e.strand_ids,
+                        e.subchains, e.compnd, e.source, e.source_category, e.source_id);
     };
-    if (a.size() != b.size()) return ::testing::AssertionFailure() << a.size() << " vs " << b.size() << " entities";
+    if (a.size() != b.size())
+        return ::testing::AssertionFailure() << a.size() << " vs " << b.size() << " entities";
     for (std::size_t i = 0; i < a.size(); ++i) {
-        if (fields(a[i]) != fields(b[i])) return ::testing::AssertionFailure() << "entity " << a[i].id << " differs";
+        if (fields(a[i]) != fields(b[i]))
+            return ::testing::AssertionFailure() << "entity " << a[i].id << " differs";
     }
     return ::testing::AssertionSuccess();
 }
@@ -1433,10 +1497,12 @@ TEST(ToOEMol, EntitiesReadAloneMatchTheFullRead) {
     // ids, against residues with and without label ids.
     std::vector<std::pair<std::string, std::vector<Model>>> cases;
     for (const char* id : {"1crn", "3htb", "1aho", "2buk", "1bna", "1l2y"}) {
-        const std::string text = read_text_file(Vallis::MolIO::test::fixture_path(std::string(id) + ".cif.gz"));
+        const std::string text =
+            read_text_file(Vallis::MolIO::test::fixture_path(std::string(id) + ".cif.gz"));
         cases.emplace_back(text, MmcifDocument(text, id).read_block(0).models);
     }
-    const std::string schrodinger_text = read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    const std::string schrodinger_text =
+        read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     cases.emplace_back(schrodinger_text, MmcifDocument(schrodinger_text, "s").read_block(0).models);
     std::vector<OEChem::OEGraphMol> sources;
     for (const char* pdb : {PDB_ACE_CAP, PDB_THR_MG_HOH}) {
@@ -1458,12 +1524,14 @@ TEST(ToOEMol, EntitiesReadAloneMatchTheFullRead) {
         const ParsedMetadata parsed(text);
         for (const bool labelled : {true, false}) {
             Structure full, alone;
-            for (const Model& m : models) full.models.push_back(labelled ? m : without_label_ids(m));
+            for (const Model& m : models)
+                full.models.push_back(labelled ? m : without_label_ids(m));
             alone.models = full.models;
             parsed.read_into(full);
             parsed.read_entities_into(alone);
             EXPECT_FALSE(full.entities.empty()) << text.substr(0, 40);
-            EXPECT_TRUE(same_entities(alone.entities, full.entities)) << text.substr(0, 40) << " labelled " << labelled;
+            EXPECT_TRUE(same_entities(alone.entities, full.entities))
+                << text.substr(0, 40) << " labelled " << labelled;
         }
     }
 }
@@ -1471,17 +1539,21 @@ TEST(ToOEMol, EntitiesReadAloneMatchTheFullRead) {
 TEST(ToOEMol, WwpdbMmcifKeepsLabelIdsOnTheMolecule) {
     for (const char* id : {"1crn", "3htb", "1aho", "2buk", "1bna", "1l2y"}) {
         const Structure s =
-            MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(std::string(id) + ".cif.gz")), id).read_block(0);
+            MmcifDocument(
+                read_text_file(Vallis::MolIO::test::fixture_path(std::string(id) + ".cif.gz")), id)
+                .read_block(0);
         EXPECT_TRUE(s.meta.labels_derived.empty()) << id;
         OEChem::OEGraphMol mol;
         to_oemol(s, 0, mol);
         for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
             const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
-            ASSERT_NE(std::string(r.GetEntityID()), " ") << id << " " << r.GetName() << " " << r.GetResidueNumber();
-            ASSERT_NE(std::string(r.GetEntityID()), "") << id << " " << r.GetName() << " " << r.GetResidueNumber();
+            ASSERT_NE(std::string(r.GetEntityID()), " ")
+                << id << " " << r.GetName() << " " << r.GetResidueNumber();
+            ASSERT_NE(std::string(r.GetEntityID()), "")
+                << id << " " << r.GetName() << " " << r.GetResidueNumber();
         }
         EXPECT_TRUE(from_oemol(mol).meta.labels_derived.empty()) << id;
     }
 }
 
-}  // namespace
+} // namespace

@@ -64,5 +64,5 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

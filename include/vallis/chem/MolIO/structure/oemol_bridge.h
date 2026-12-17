@@ -68,5 +68,5 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
 /// fingerprinted in Metadata::labels_derived.
 Structure from_oemol(const OEChem::OEMolBase& mol);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

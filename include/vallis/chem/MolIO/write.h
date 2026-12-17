@@ -101,10 +101,9 @@ Writer write(const std::string& path, std::any config);
 /// \param config Format-specific configuration (defaults to default-constructed).
 /// \returns A Writer for writing molecules to the file.
 template <typename Format>
-Writer write(const std::string& path,
-             const typename Format::WriterConfig& config = {}) {
+Writer write(const std::string& path, const typename Format::WriterConfig& config = {}) {
     auto sink = Format::handler()->make_writer(path, std::any(config));
     return Writer(std::move(sink), path);
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

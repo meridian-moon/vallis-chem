@@ -1,6 +1,7 @@
 #pragma once
 /// \file gz_suffix.h
-/// \brief Case-insensitive ".gz" suffix test shared by the mmCIF handler and reader (not installed).
+/// \brief Case-insensitive ".gz" suffix test shared by the mmCIF handler and reader (not
+/// installed).
 
 #include <cctype>
 #include <string>
@@ -14,4 +15,4 @@ inline bool has_gz_suffix(const std::string& path) {
     return tail == ".gz";
 }
 
-}  // namespace Vallis::MolIO::detail
+} // namespace Vallis::MolIO::detail

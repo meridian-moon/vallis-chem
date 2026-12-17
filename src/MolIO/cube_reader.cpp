@@ -65,35 +65,33 @@ std::vector<double> parse_doubles(std::istringstream& line, int count, const cha
     return out;
 }
 
-}  // namespace
+} // namespace
 
 CubeMolSource::CubeMolSource(const std::string& path) : path_(path) {}
 
 bool CubeMolSource::next(OEChem::OEGraphMol& mol) {
-    std::vector<OESystem::OEScalarGrid> grids;  // discarded
+    std::vector<OESystem::OEScalarGrid> grids; // discarded
     return read_record(mol, grids);
 }
 
-bool CubeMolSource::next(OEChem::OEMolBase& mol,
-                        const std::vector<OESystem::OEScalarGrid*>& grids,
-                        int* num_grids) {
+bool CubeMolSource::next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
+                         int* num_grids) {
     std::vector<OESystem::OEScalarGrid> owned;
     if (!read_record(mol, owned)) return false;
     if (num_grids) *num_grids = static_cast<int>(owned.size());
     const std::size_t k = std::min(grids.size(), owned.size());
     for (std::size_t i = 0; i < k; ++i) {
-        if (grids[i]) *grids[i] = owned[i];  // copy-assign into caller's grid
+        if (grids[i]) *grids[i] = owned[i]; // copy-assign into caller's grid
     }
     return true;
 }
 
-bool CubeMolSource::next(OEChem::OEMolBase& mol,
-                        std::vector<OESystem::OEScalarGrid>& grids) {
+bool CubeMolSource::next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
     return read_record(mol, grids);
 }
 
 bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
-                               std::vector<OESystem::OEScalarGrid>& grids) {
+                                std::vector<OESystem::OEScalarGrid>& grids) {
     mol.Clear();
     grids.clear();
     if (consumed_) return false;
@@ -125,13 +123,15 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
 
     // Lines 4-6: voxel counts + axis vectors.
     cube::CubeAxes ax{};
-    ax.origin[0] = origin[0]; ax.origin[1] = origin[1]; ax.origin[2] = origin[2];
+    ax.origin[0] = origin[0];
+    ax.origin[1] = origin[1];
+    ax.origin[2] = origin[2];
     bool angstrom = false;
     for (int i = 0; i < 3; ++i) {
         // Each voxel count + axis vector is a single fixed record line.
         std::istringstream axis_line = next_record_line(in, "voxel count line");
         const long nv = parse_int_token(axis_line, "CUBE voxel count");
-        if (nv < 0) angstrom = true;   // negative voxel count -> Angstrom
+        if (nv < 0) angstrom = true; // negative voxel count -> Angstrom
         const long nv_abs = checked_abs(nv, "CUBE voxel count");
         if (nv_abs < 1 || nv_abs > MAX_VOXELS_PER_DIM) {
             throw FormatError("MolIO: CUBE: voxel count per dimension must be in [1, " +
@@ -139,7 +139,9 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
         }
         ax.nvox[i] = static_cast<int>(nv_abs);
         auto row = parse_doubles(axis_line, 3, "axis vector");
-        ax.vec[i][0] = row[0]; ax.vec[i][1] = row[1]; ax.vec[i][2] = row[2];
+        ax.vec[i][0] = row[0];
+        ax.vec[i][1] = row[1];
+        ax.vec[i][2] = row[2];
     }
 
     double spacing = 0.0;
@@ -173,11 +175,9 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
         // non-finite or overflow the float range (a finite double like 1e308
         // becomes +/-inf once cast). Validating the converted value guards the
         // coordinate that actually reaches the molecule.
-        const float coords[3] = {
-            to_finite_float(atom_line[2] * to_ang, "CUBE atom coordinate"),
-            to_finite_float(atom_line[3] * to_ang, "CUBE atom coordinate"),
-            to_finite_float(atom_line[4] * to_ang, "CUBE atom coordinate")
-        };
+        const float coords[3] = {to_finite_float(atom_line[2] * to_ang, "CUBE atom coordinate"),
+                                 to_finite_float(atom_line[3] * to_ang, "CUBE atom coordinate"),
+                                 to_finite_float(atom_line[4] * to_ang, "CUBE atom coordinate")};
         OEChem::OEAtomBase* atom = mol.NewAtom(static_cast<unsigned int>(z));
         if (!atom) {
             throw FormatError("MolIO: CUBE: failed to create atom");
@@ -210,13 +210,11 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
 
     // Grid geometry in Angstrom.
     const double spacing_ang = spacing * to_ang;
-    double origin_ang[3] = { ax.origin[0] * to_ang, ax.origin[1] * to_ang,
-                             ax.origin[2] * to_ang };
+    double origin_ang[3] = {ax.origin[0] * to_ang, ax.origin[1] * to_ang, ax.origin[2] * to_ang};
     double mid[3];
     cube::origin_to_mid(origin_ang, ax.nvox, spacing_ang, mid);
 
-    const std::size_t voxels =
-        static_cast<std::size_t>(ax.nvox[0]) * ax.nvox[1] * ax.nvox[2];
+    const std::size_t voxels = static_cast<std::size_t>(ax.nvox[0]) * ax.nvox[1] * ax.nvox[2];
 
     // Bound the total element count (voxels * ngrid) that a well-formed file may
     // request. The division form is overflow-safe: ngrid is already >= 1, so the
@@ -225,10 +223,9 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
     // accepted. This ceiling also guarantees voxels <= MAX_TOTAL_ELEMENTS <
     // UINT_MAX, so the SetValues() length cast below cannot truncate.
     if (voxels > MAX_TOTAL_ELEMENTS / static_cast<std::size_t>(ngrid)) {
-        throw FormatError("MolIO: CUBE: total grid element count (" +
-                          std::to_string(voxels) + " x " + std::to_string(ngrid) +
-                          ") exceeds limit (" + std::to_string(MAX_TOTAL_ELEMENTS) +
-                          " floats)");
+        throw FormatError("MolIO: CUBE: total grid element count (" + std::to_string(voxels) +
+                          " x " + std::to_string(ngrid) + ") exceeds limit (" +
+                          std::to_string(MAX_TOTAL_ELEMENTS) + " floats)");
     }
 
     // Read the volumetric block, growing per-grid buffers as values are actually
@@ -238,7 +235,7 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
     // the bytes it genuinely contains rather than to the untrusted length prefix.
     // The MAX_TOTAL_ELEMENTS ceiling above still bounds a well-formed oversized
     // file. Values are interleaved orbital-fastest, then z, y, x.
-    std::vector<std::vector<float>> buffers(ngrid);  // ngrid empty buffers
+    std::vector<std::vector<float>> buffers(ngrid); // ngrid empty buffers
     // Parse line-by-line with strtod rather than istream::operator>>. The stream
     // extractor's per-value locale/sentry machinery dominates the read for large
     // grids (measured ~7x slower than this path). Volumetric values are written
@@ -247,14 +244,14 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
     // each token directly. Values are interleaved orbital-fastest, then z, y, x.
     const std::size_t total = voxels * static_cast<std::size_t>(ngrid);
     std::size_t count = 0;
-    int gslot = 0;  // running orbital index, faster and clearer than count % ngrid
+    int gslot = 0; // running orbital index, faster and clearer than count % ngrid
     std::string vline;
     while (count < total && std::getline(in, vline)) {
         const char* p = vline.c_str();
         char* endp = nullptr;
         while (count < total) {
             const double val = std::strtod(p, &endp);
-            if (endp == p) break;  // no further numeric token on this line
+            if (endp == p) break; // no further numeric token on this line
             // Physical density/orbital values are finite; reject NaN/Inf and
             // magnitudes that overflow float rather than storing corrupt data.
             buffers[gslot].push_back(to_finite_float(val, "CUBE volumetric value"));
@@ -273,24 +270,21 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
     // Narrow the geometry to float once, rejecting values that overflow the
     // float range after unit conversion, so the grid never receives a non-finite
     // midpoint or spacing.
-    const float mid_f[3] = {
-        to_finite_float(mid[0], "CUBE grid midpoint"),
-        to_finite_float(mid[1], "CUBE grid midpoint"),
-        to_finite_float(mid[2], "CUBE grid midpoint")
-    };
+    const float mid_f[3] = {to_finite_float(mid[0], "CUBE grid midpoint"),
+                            to_finite_float(mid[1], "CUBE grid midpoint"),
+                            to_finite_float(mid[2], "CUBE grid midpoint")};
     const float spacing_f = to_finite_float(spacing_ang, "CUBE grid spacing");
     grids.reserve(ngrid);
     for (int g = 0; g < ngrid; ++g) {
-        OESystem::OEScalarGrid grid(
-            ax.nvox[0], ax.nvox[1], ax.nvox[2],
-            mid_f[0], mid_f[1], mid_f[2], spacing_f);
+        OESystem::OEScalarGrid grid(ax.nvox[0], ax.nvox[1], ax.nvox[2], mid_f[0], mid_f[1],
+                                    mid_f[2], spacing_f);
         grid.SetValues(buffers[g].data(), static_cast<unsigned int>(voxels));
         grids.push_back(grid);
-        std::vector<float>().swap(buffers[g]);  // release source buffer
+        std::vector<float>().swap(buffers[g]); // release source buffer
     }
 
     return true;
 }
 
-}  // namespace builtin
-}  // namespace Vallis::MolIO
+} // namespace builtin
+} // namespace Vallis::MolIO

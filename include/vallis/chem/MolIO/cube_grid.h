@@ -31,7 +31,7 @@ constexpr int MAX_VOXELS_PER_DIM = 8192;
 /// Maximum total bytes across all grid buffers (bounds the whole allocation by
 /// memory footprint). The derived element ceiling stays well below UINT_MAX, so
 /// OEScalarGrid::SetValues() length casts never truncate.
-constexpr std::size_t MAX_TOTAL_BYTES = 512u * 1024u * 1024u;  // 512 MiB
+constexpr std::size_t MAX_TOTAL_BYTES = 512u * 1024u * 1024u; // 512 MiB
 constexpr std::size_t MAX_TOTAL_ELEMENTS = MAX_TOTAL_BYTES / sizeof(float);
 
 /// Maximum orbital (grid) count for a multi-grid MO cube.
@@ -49,7 +49,7 @@ constexpr long MAX_ATOM_COUNT = detail::MAX_ATOM_COUNT;
 struct CubeAxes {
     double origin[3];
     int nvox[3];
-    double vec[3][3];  // vec[i] is the step vector along grid dimension i
+    double vec[3][3]; // vec[i] is the step vector along grid dimension i
 };
 
 /// \brief Test whether the axes describe an axis-aligned, positively-oriented,
@@ -82,20 +82,17 @@ bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out
 /// \param ny Y voxel count.
 /// \param nz Z voxel count.
 /// \raises Vallis::MolIO::FormatError When any scalar shape constraint is violated.
-void validate_cube_shape(unsigned long natom, std::size_t ngrid,
-                         int nx, int ny, int nz);
+void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny, int nz);
 
 /// \brief Convert a CUBE origin (corner) to an OEScalarGrid midpoint.
 ///
 /// mid = origin + spacing * ((nx-1)/2, (ny-1)/2, (nz-1)/2)
-void origin_to_mid(const double origin[3], const int nvox[3], double spacing,
-                   double mid_out[3]);
+void origin_to_mid(const double origin[3], const int nvox[3], double spacing, double mid_out[3]);
 
 /// \brief Convert an OEScalarGrid midpoint to a CUBE origin (corner).
 ///
 /// origin = mid - spacing * ((nx-1)/2, (ny-1)/2, (nz-1)/2)
-void mid_to_origin(const double mid[3], const int nvox[3], double spacing,
-                   double origin_out[3]);
+void mid_to_origin(const double mid[3], const int nvox[3], double spacing, double origin_out[3]);
 
-}  // namespace cube
-}  // namespace Vallis::MolIO
+} // namespace cube
+} // namespace Vallis::MolIO

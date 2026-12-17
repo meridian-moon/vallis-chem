@@ -28,12 +28,18 @@ using detail::to_finite_float;
 /// formats: 6I12 / 5E16.8 / 5A12 / 72L1 / 9A8). Drives the line-based skip.
 int values_per_line(char type) {
     switch (type) {
-        case 'I': return 6;
-        case 'R': return 5;
-        case 'C': return 5;
-        case 'L': return 72;
-        case 'H': return 9;
-        default: return 0;
+        case 'I':
+            return 6;
+        case 'R':
+            return 5;
+        case 'C':
+            return 5;
+        case 'L':
+            return 72;
+        case 'H':
+            return 9;
+        default:
+            return 0;
     }
 }
 
@@ -59,14 +65,14 @@ std::string trim(const std::string& s) {
 /// signed-long overflow. It is far above any legitimate array (e.g. a 10k-basis
 /// job's MO coefficients are ~1e8, still under this bound only if genuinely
 /// present — and such a payload would be bounded by the file's own line count).
-constexpr long MAX_ARRAY_COUNT = 1000000000L;  // 1e9
+constexpr long MAX_ARRAY_COUNT = 1000000000L; // 1e9
 
 /// A parsed FCHK record header. is_array indicates an "N=" array declaration.
 struct Header {
-    std::string label;  // columns 1-40, right-trimmed
-    char type = ' ';    // column 44 (A40,3X,A1)
+    std::string label; // columns 1-40, right-trimmed
+    char type = ' ';   // column 44 (A40,3X,A1)
     bool is_array = false;
-    long count = 0;     // N= for arrays
+    long count = 0; // N= for arrays
 };
 
 /// Parse a record header line by fixed columns. Throws on an unrecognized type
@@ -81,10 +87,8 @@ Header parse_header(const std::string& line) {
         throw FormatError("MolIO: FCHK: missing record label");
     }
     h.type = line[43];
-    if (h.type != 'I' && h.type != 'R' && h.type != 'C' &&
-        h.type != 'L' && h.type != 'H') {
-        throw FormatError("MolIO: FCHK: unrecognized type code in record '" +
-                          h.label + "'");
+    if (h.type != 'I' && h.type != 'R' && h.type != 'C' && h.type != 'L' && h.type != 'H') {
+        throw FormatError("MolIO: FCHK: unrecognized type code in record '" + h.label + "'");
     }
     std::size_t npos = line.find("N=", 44);
     if (npos != std::string::npos) {
@@ -96,8 +100,7 @@ Header parse_header(const std::string& line) {
         // and an absurd count fails cleanly rather than misbehaving.
         if (h.count < 0 || h.count > MAX_ARRAY_COUNT) {
             throw FormatError("MolIO: FCHK: array count out of range [0, " +
-                              std::to_string(MAX_ARRAY_COUNT) + "] for '" +
-                              h.label + "'");
+                              std::to_string(MAX_ARRAY_COUNT) + "] for '" + h.label + "'");
         }
     }
     return h;
@@ -115,15 +118,14 @@ bool looks_like_header(const std::string& line) {
 long payload_lines(long n, char type) {
     int per = values_per_line(type);
     if (per <= 0 || n <= 0) return 0;
-    return (n + per - 1) / per;  // ceil(n / per)
+    return (n + per - 1) / per; // ceil(n / per)
 }
 
 /// Read exactly `n` whitespace-delimited tokens from `nlines` lines of `lines`
 /// starting at index `first`, erroring on too few tokens. The caller has already
 /// bounds-checked that `first + nlines <= lines.size()`.
-std::vector<std::string> read_tokens(const std::vector<std::string>& lines,
-                                     std::size_t first, long n, long nlines,
-                                     const std::string& label) {
+std::vector<std::string> read_tokens(const std::vector<std::string>& lines, std::size_t first,
+                                     long n, long nlines, const std::string& label) {
     std::vector<std::string> out;
     out.reserve(static_cast<std::size_t>(n));
     for (long i = 0; i < nlines; ++i) {
@@ -182,17 +184,13 @@ double parse_finite_double(const std::string& tok, const char* what) {
         throw FormatError(std::string("MolIO: ") + what + " out of range");
     }
 }
-}  // namespace
+} // namespace
 
 FchkMolSource::FchkMolSource(const std::string& path) : path_(path) {}
 
-bool FchkMolSource::next(OEChem::OEGraphMol& mol) {
-    return read_record(mol);
-}
+bool FchkMolSource::next(OEChem::OEGraphMol& mol) { return read_record(mol); }
 
-bool FchkMolSource::next(OEChem::OEMolBase& mol) {
-    return read_record(mol);
-}
+bool FchkMolSource::next(OEChem::OEMolBase& mol) { return read_record(mol); }
 
 bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
     mol.Clear();
@@ -215,7 +213,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
     // payload before the main loop reclassifies it.
     auto next_line = [&](std::string& out) -> bool {
         if (!std::getline(in, out)) return false;
-        if (!out.empty() && out.back() == '\r') out.pop_back();  // tolerate CRLF
+        if (!out.empty() && out.back() == '\r') out.pop_back(); // tolerate CRLF
         return true;
     };
     auto is_blank = [](const std::string& s) -> bool {
@@ -236,7 +234,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
     }
     auto col = [&](std::size_t a, std::size_t len) -> std::string {
         if (a >= calc_line.size()) return std::string();
-        return trim(calc_line.substr(a, len));  // both-sides trim: fields are space-padded
+        return trim(calc_line.substr(a, len)); // both-sides trim: fields are space-padded
     };
     const std::string method = col(10, 30);
     const std::string basis = col(40, 30);
@@ -250,25 +248,25 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
     std::vector<long> atomic_numbers;
     std::vector<double> coords_bohr;
 
-    bool have = next_line(line);  // first record header candidate
+    bool have = next_line(line); // first record header candidate
     while (have) {
         if (is_blank(line)) {
             // A blank line is allowed only as trailing EOF padding: if anything
             // non-blank follows, a header was expected here -> malformed.
             while ((have = next_line(line))) {
                 if (!is_blank(line)) {
-                    throw FormatError("MolIO: FCHK: unexpected blank line where a "
-                                      "record header was expected");
+                    throw FormatError(
+                        "MolIO: FCHK: unexpected blank line where a "
+                        "record header was expected");
                 }
             }
-            break;  // only trailing blanks remain
+            break; // only trailing blanks remain
         }
         Header h = parse_header(line);
 
         if (!h.is_array) {
             // Scalar: value is inline on the header line, after the type code.
-            const std::string value =
-                line.size() > 44 ? rtrim(line.substr(44)) : std::string();
+            const std::string value = line.size() > 44 ? rtrim(line.substr(44)) : std::string();
             if (h.label == "Number of atoms") {
                 natom = parse_strict_int(value, "FCHK atom count");
                 have_natom = true;
@@ -277,10 +275,10 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
             } else if (h.label == "Multiplicity") {
                 mol.SetData("Multiplicity", parse_strict_int32(value, "FCHK multiplicity"));
             } else if (h.label == "Number of electrons") {
-                mol.SetData("Number of electrons", parse_strict_int32(value, "FCHK electron count"));
+                mol.SetData("Number of electrons",
+                            parse_strict_int32(value, "FCHK electron count"));
             } else if (h.label == "Total Energy") {
-                mol.SetData("Total Energy",
-                    parse_finite_double(value, "FCHK total energy"));
+                mol.SetData("Total Energy", parse_finite_double(value, "FCHK total energy"));
             }
             // Unrecognized scalar: ignore value.
             have = next_line(line);
@@ -291,9 +289,8 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
         // them from the stream, retaining line text only for the two arrays we
         // actually parse; every other payload is read and discarded.
         const long plines = payload_lines(h.count, h.type);
-        const bool want =
-            (h.label == "Atomic numbers" && h.type == 'I') ||
-            (h.label == "Current cartesian coordinates" && h.type == 'R');
+        const bool want = (h.label == "Atomic numbers" && h.type == 'I') ||
+                          (h.label == "Current cartesian coordinates" && h.type == 'R');
         std::vector<std::string> payload;
         if (want) payload.reserve(static_cast<std::size_t>(plines));
         for (long k = 0; k < plines; ++k) {
@@ -364,8 +361,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
             to_finite_float(coords_bohr[static_cast<std::size_t>(3 * a + 1)] * BOHR_TO_ANGSTROM,
                             "FCHK atom coordinate"),
             to_finite_float(coords_bohr[static_cast<std::size_t>(3 * a + 2)] * BOHR_TO_ANGSTROM,
-                            "FCHK atom coordinate")
-        };
+                            "FCHK atom coordinate")};
         OEChem::OEAtomBase* atom = mol.NewAtom(static_cast<unsigned int>(z));
         if (!atom) {
             throw FormatError("MolIO: FCHK: failed to create atom");
@@ -375,5 +371,5 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
     return true;
 }
 
-}  // namespace builtin
-}  // namespace Vallis::MolIO
+} // namespace builtin
+} // namespace Vallis::MolIO

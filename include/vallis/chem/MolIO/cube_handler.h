@@ -22,20 +22,17 @@ public:
     explicit CubeMolSource(const std::string& path);
 
     bool next(OEChem::OEGraphMol& mol) override;
-    bool next(OEChem::OEMolBase& mol,
-              const std::vector<OESystem::OEScalarGrid*>& grids,
+    bool next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
               int* num_grids = nullptr) override;
-    bool next(OEChem::OEMolBase& mol,
-              std::vector<OESystem::OEScalarGrid>& grids) override;
+    bool next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) override;
 
 private:
     /// Reads one CUBE record from the file into mol + owned grids.
     /// Returns false if the stream is exhausted (already consumed the single record).
-    bool read_record(OEChem::OEMolBase& mol,
-                     std::vector<OESystem::OEScalarGrid>& grids);
+    bool read_record(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids);
 
     std::string path_;
-    bool consumed_ = false;  // CUBE holds exactly one record
+    bool consumed_ = false; // CUBE holds exactly one record
 };
 
 /// \brief MolSink that writes Gaussian CUBE files (molecule + N scalar grids).
@@ -53,7 +50,7 @@ public:
 
 private:
     std::string path_;
-    bool written_ = false;  // CUBE holds exactly one record; reject a second write
+    bool written_ = false; // CUBE holds exactly one record; reject a second write
 };
 
 /// \brief FormatHandler for Gaussian CUBE files.
@@ -66,5 +63,5 @@ public:
                                          const std::any& config) const override;
 };
 
-}  // namespace builtin
-}  // namespace Vallis::MolIO
+} // namespace builtin
+} // namespace Vallis::MolIO

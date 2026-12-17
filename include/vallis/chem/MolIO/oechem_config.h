@@ -10,11 +10,12 @@ namespace oechem {
 /// records group into one multi-conformer molecule when reading into an OEMol,
 /// matching oemolistream::SetConfTest with the named OEChem test. Reads into
 /// an OEGraphMol ignore them.
-constexpr unsigned int CONF_TEST_DEFAULT = 0;        ///< OEDefaultConfTest: every record is its own molecule.
-constexpr unsigned int CONF_TEST_OMEGA = 1;          ///< OEOmegaConfTest
-constexpr unsigned int CONF_TEST_ABSOLUTE = 2;       ///< OEAbsoluteConfTest
-constexpr unsigned int CONF_TEST_ISOMERIC = 3;       ///< OEIsomericConfTest
-constexpr unsigned int CONF_TEST_ABS_CANONICAL = 4;  ///< OEAbsCanonicalConfTest
+constexpr unsigned int CONF_TEST_DEFAULT =
+    0; ///< OEDefaultConfTest: every record is its own molecule.
+constexpr unsigned int CONF_TEST_OMEGA = 1;         ///< OEOmegaConfTest
+constexpr unsigned int CONF_TEST_ABSOLUTE = 2;      ///< OEAbsoluteConfTest
+constexpr unsigned int CONF_TEST_ISOMERIC = 3;      ///< OEIsomericConfTest
+constexpr unsigned int CONF_TEST_ABS_CANONICAL = 4; ///< OEAbsCanonicalConfTest
 
 /// \brief Configuration for OEChem-based molecule readers.
 struct ReaderConfig {
@@ -49,5 +50,5 @@ struct WriterConfig {
     unsigned int num_threads = 0;
 };
 
-}  // namespace oechem
-}  // namespace Vallis::MolIO
+} // namespace oechem
+} // namespace Vallis::MolIO

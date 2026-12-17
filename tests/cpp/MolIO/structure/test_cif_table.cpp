@@ -19,10 +19,11 @@ gemmi::cif::Document parse(const std::string& text) {
     return gemmi::cif::read_memory(text.data(), text.size(), "t");
 }
 
-}  // namespace
+} // namespace
 
 TEST(CifTable, FindTableMatchesTagsWhateverTheirCase) {
-    const gemmi::cif::Document doc = parse("data_t\n_Struct.Title 'A'\n_STRUCT.pdbx_Descriptor B\n");
+    const gemmi::cif::Document doc =
+        parse("data_t\n_Struct.Title 'A'\n_STRUCT.pdbx_Descriptor B\n");
     const Table t = find_table(doc.blocks.at(0), "_struct");
     EXPECT_EQ(t.category, "_struct");
     EXPECT_EQ(t.rows(), 1u);
@@ -110,7 +111,7 @@ std::string outcome(F f) {
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(CifTable, NumberCellsParseTheTextTheyStandFor) {
     const gemmi::cif::Document doc = parse(CELLS);
@@ -122,10 +123,12 @@ TEST(CifTable, NumberCellsParseTheTextTheyStandFor) {
     EXPECT_EQ(outcome([&] { return t.num(4, "v"); }), "null");
     EXPECT_EQ(outcome([&] { return t.num(5, "v"); }), "null");
     EXPECT_EQ(outcome([&] { return t.num(6, "v"); }), "error: MolIO: _t.v row 7: not a number: ?");
-    EXPECT_EQ(outcome([&] { return t.num(7, "v"); }), "error: MolIO: _t.v row 8: not a number: abc");
+    EXPECT_EQ(outcome([&] { return t.num(7, "v"); }),
+              "error: MolIO: _t.v row 8: not a number: abc");
     EXPECT_EQ(outcome([&] { return t.num(0, "missing"); }), "null");
     EXPECT_EQ(outcome([&] { return t.integer(0, "id"); }), "1");
-    EXPECT_EQ(outcome([&] { return t.integer(0, "v"); }), "error: MolIO: _t.v row 1: not an integer: 1.5");
+    EXPECT_EQ(outcome([&] { return t.integer(0, "v"); }),
+              "error: MolIO: _t.v row 1: not an integer: 1.5");
     const Table w = find_table(doc.blocks.at(0), "_w");
     EXPECT_EQ(outcome([&] { return w.integer(0, "n"); }), "12");
     EXPECT_EQ(outcome([&] { return w.integer(0, "big"); }),
@@ -153,11 +156,17 @@ TEST(CifTable, ColumnHandlesGiveWhatItemNamesGive) {
             const Table::Column c = t.column(item);
             EXPECT_EQ(c.name, item);
             for (std::size_t row = 0; row < 9; ++row) {
-                const std::string where = std::string(category) + "." + item + " row " + std::to_string(row);
-                EXPECT_EQ(outcome([&] { return t.raw(row, c); }), outcome([&] { return t.raw(row, item); })) << where;
+                const std::string where =
+                    std::string(category) + "." + item + " row " + std::to_string(row);
+                EXPECT_EQ(outcome([&] { return t.raw(row, c); }),
+                          outcome([&] { return t.raw(row, item); }))
+                    << where;
                 EXPECT_EQ(t.str(row, c, "d"), t.str(row, item, "d")) << where;
-                EXPECT_EQ(outcome([&] { return t.num(row, c); }), outcome([&] { return t.num(row, item); })) << where;
-                EXPECT_EQ(outcome([&] { return t.integer(row, c); }), outcome([&] { return t.integer(row, item); }))
+                EXPECT_EQ(outcome([&] { return t.num(row, c); }),
+                          outcome([&] { return t.num(row, item); }))
+                    << where;
+                EXPECT_EQ(outcome([&] { return t.integer(row, c); }),
+                          outcome([&] { return t.integer(row, item); }))
                     << where;
             }
         }

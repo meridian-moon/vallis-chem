@@ -28,23 +28,19 @@ public:
 
     VALLIS_MOLIO_HOT bool next(OEChem::OEGraphMol& mol) override {
         while (upstream_->next(mol)) {
-            if (pred_(mol))
-                return true;
+            if (pred_(mol)) return true;
         }
         return false;
     }
 
     VALLIS_MOLIO_HOT bool next(OEChem::OEMolBase& mol) override {
         while (upstream_->next(mol)) {
-            if (pred_(mol))
-                return true;
+            if (pred_(mol)) return true;
         }
         return false;
     }
 
-    bool can_resynchronize() const override {
-        return upstream_ && upstream_->can_resynchronize();
-    }
+    bool can_resynchronize() const override { return upstream_ && upstream_->can_resynchronize(); }
 
     std::optional<std::uint64_t> position() override {
         return upstream_ ? upstream_->position() : std::nullopt;
@@ -71,13 +67,10 @@ public:
     /// Collapse a second predicate into this filter, returning a new
     /// FilteredMolSource that combines both predicates.
     std::unique_ptr<MolSource> collapse_with(
-            std::function<bool(const OEChem::OEMolBase&)> other_pred) {
-        auto combined = [p1 = std::move(pred_), p2 = std::move(other_pred)]
-                        (const OEChem::OEMolBase& mol) {
-            return p1(mol) && p2(mol);
-        };
-        return std::make_unique<FilteredMolSource>(
-            std::move(upstream_), std::move(combined));
+        std::function<bool(const OEChem::OEMolBase&)> other_pred) {
+        auto combined = [p1 = std::move(pred_), p2 = std::move(other_pred)](
+                            const OEChem::OEMolBase& mol) { return p1(mol) && p2(mol); };
+        return std::make_unique<FilteredMolSource>(std::move(upstream_), std::move(combined));
     }
 
 private:
@@ -101,8 +94,7 @@ public:
         : upstream_(std::move(upstream)), fn_(std::move(fn)) {}
 
     VALLIS_MOLIO_HOT bool next(OEChem::OEGraphMol& mol) override {
-        if (!upstream_->next(mol))
-            return false;
+        if (!upstream_->next(mol)) return false;
         fn_(mol);
         return true;
     }
@@ -110,15 +102,12 @@ public:
     VALLIS_MOLIO_HOT bool next(OEChem::OEMolBase& mol) override {
         // Forward the caller's OEMolBase& unchanged so the dynamic type reaches
         // the upstream source and multi-conformer records are preserved.
-        if (!upstream_->next(mol))
-            return false;
+        if (!upstream_->next(mol)) return false;
         fn_(mol);
         return true;
     }
 
-    bool can_resynchronize() const override {
-        return upstream_ && upstream_->can_resynchronize();
-    }
+    bool can_resynchronize() const override { return upstream_ && upstream_->can_resynchronize(); }
 
     std::optional<std::uint64_t> position() override {
         return upstream_ ? upstream_->position() : std::nullopt;
@@ -138,7 +127,7 @@ private:
     std::function<void(OEChem::OEMolBase&)> fn_;
 };
 
-}  // namespace detail
+} // namespace detail
 
 // ============================================================================
 // Pipe operators
@@ -166,11 +155,11 @@ PipeCounts pipe_into(MolRange& range, Writer& writer) {
 /// One summary, rather than a throw, keeps the records that were written.
 void warn_rejected(const PipeCounts& counts, const std::string& path) {
     if (counts.rejected == 0) return;
-    OESystem::OEThrow.Warning("MolIO: %zu of %zu records were not written to %s",
-                              counts.rejected, counts.total, path.c_str());
+    OESystem::OEThrow.Warning("MolIO: %zu of %zu records were not written to %s", counts.rejected,
+                              counts.total, path.c_str());
 }
 
-}  // namespace
+} // namespace
 
 VALLIS_MOLIO_FLATTEN void operator|(MolRange&& range, Writer&& writer) {
     const PipeCounts counts = pipe_into(range, writer);
@@ -203,14 +192,14 @@ MolRange filter(MolRange&& range, std::function<bool(const OEChem::OEMolBase&)> 
         return MolRange(std::move(combined_source));
     }
 
-    return MolRange(std::make_unique<detail::FilteredMolSource>(
-        std::move(source), std::move(pred)));
+    return MolRange(
+        std::make_unique<detail::FilteredMolSource>(std::move(source), std::move(pred)));
 }
 
 MolRange transform(MolRange&& range, std::function<void(OEChem::OEMolBase&)> fn) {
     auto source = range.release_source();
-    return MolRange(std::make_unique<detail::TransformedMolSource>(
-        std::move(source), std::move(fn)));
+    return MolRange(
+        std::make_unique<detail::TransformedMolSource>(std::move(source), std::move(fn)));
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

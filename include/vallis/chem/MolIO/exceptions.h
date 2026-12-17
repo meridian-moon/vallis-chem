@@ -26,4 +26,4 @@ public:
     using Error::Error;
 };
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

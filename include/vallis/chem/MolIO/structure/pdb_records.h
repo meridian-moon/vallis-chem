@@ -74,5 +74,5 @@ bool is_free_text_tag(const std::string& tag);
 /// logically equal when their normal forms are equal.
 std::vector<std::string> logical_pdb_records(const std::vector<PdbRecord>& records);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

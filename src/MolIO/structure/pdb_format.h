@@ -88,5 +88,5 @@ std::string pdb_atom_name(const std::string& name, const std::string& element);
 /// field wwPDB writes.
 std::string element_from_pdb_field(const std::string& field4);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

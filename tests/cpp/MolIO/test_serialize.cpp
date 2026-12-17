@@ -2,9 +2,9 @@
 
 #include <oechem.h>
 
-#include "vallis/chem/MolIO/serialize.h"
-#include "vallis/chem/MolIO/exceptions.h"
 #include "support/fixtures.h"
+#include "vallis/chem/MolIO/exceptions.h"
+#include "vallis/chem/MolIO/serialize.h"
 
 using namespace OEChem;
 
@@ -17,7 +17,7 @@ OEGraphMol make_ethanol() {
     return mol;
 }
 
-}  // namespace
+} // namespace
 
 TEST(Serialize, StringRoundTripSmiles) {
     OEGraphMol mol = make_ethanol();
@@ -71,7 +71,7 @@ OEMol make_tagged_oemol() {
     return mol;
 }
 
-}  // namespace
+} // namespace
 
 class SerializeSingleConfOEMol : public ::testing::TestWithParam<const char*> {};
 
@@ -99,12 +99,11 @@ TEST_P(SerializeSingleConfOEMol, MoleculeTitleWinsAndCallerIsUnchanged) {
     EXPECT_STREQ(mol.GetActive()->GetTitle(), "ethanol");
 }
 
-INSTANTIATE_TEST_SUITE_P(Formats, SerializeSingleConfOEMol,
-                         ::testing::Values("oeb", "sdf"));
+INSTANTIATE_TEST_SUITE_P(Formats, SerializeSingleConfOEMol, ::testing::Values("oeb", "sdf"));
 
 TEST(Serialize, OebBytesRoundTrip) {
     OEGraphMol mol = make_ethanol();
-    const std::string b = Vallis::MolIO::mol_to_bytes(mol);  // default OEB
+    const std::string b = Vallis::MolIO::mol_to_bytes(mol); // default OEB
     ASSERT_FALSE(b.empty());
     OEGraphMol back;
     ASSERT_TRUE(Vallis::MolIO::mol_from_bytes(back, b));
@@ -133,7 +132,7 @@ TEST(Serialize, MultiConformerOebPreservesConformers) {
     }
     ASSERT_GT(mol.NumConfs(), 1u);
 
-    const std::string b = Vallis::MolIO::mol_to_bytes(mol);  // OEB
+    const std::string b = Vallis::MolIO::mol_to_bytes(mol); // OEB
     OEMol back;
     ASSERT_TRUE(Vallis::MolIO::mol_from_bytes(back, b));
     EXPECT_EQ(back.NumConfs(), mol.NumConfs());
@@ -145,9 +144,12 @@ TEST(Serialize, MultiConformerOebPreservesConformers) {
 
 TEST(Serialize, MmcifTokenUsesOeioAdapter) {
     OEChem::OEGraphMol mol;
-    { OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path("1crn.pdb.gz")); ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol)); }
+    {
+        OEChem::oemolistream ifs(Vallis::MolIO::test::fixture_path("1crn.pdb.gz"));
+        ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol));
+    }
     const std::string text = Vallis::MolIO::mol_to_string(mol, "cif");
-    EXPECT_NE(text.find("_vallis_pdb_record"), std::string::npos);  // REVDAT etc. passthrough
+    EXPECT_NE(text.find("_vallis_pdb_record"), std::string::npos); // REVDAT etc. passthrough
     OEChem::OEGraphMol back;
     ASSERT_TRUE(Vallis::MolIO::mol_from_string(back, text, ".MMCIF"));
     EXPECT_EQ(back.NumAtoms(), mol.NumAtoms());
@@ -155,7 +157,9 @@ TEST(Serialize, MmcifTokenUsesOeioAdapter) {
 }
 
 TEST(Serialize, MmcifBytesGzipRoundTrip) {
-    OEChem::OEGraphMol mol; OEChem::OESmilesToMol(mol, "CCO"); mol.SetTitle("ethanol");
+    OEChem::OEGraphMol mol;
+    OEChem::OESmilesToMol(mol, "CCO");
+    mol.SetTitle("ethanol");
     const std::string gz = Vallis::MolIO::mol_to_bytes(mol, "cif", 0, true);
     ASSERT_GE(gz.size(), 2u);
     EXPECT_EQ(static_cast<unsigned char>(gz[0]), 0x1f);
@@ -165,7 +169,8 @@ TEST(Serialize, MmcifBytesGzipRoundTrip) {
 }
 
 TEST(Serialize, NumericMmcifCodeStillUsesOEChem) {
-    OEChem::OEGraphMol mol; OEChem::OESmilesToMol(mol, "CCO");
+    OEChem::OEGraphMol mol;
+    OEChem::OESmilesToMol(mol, "CCO");
     const std::string text = Vallis::MolIO::mol_to_string(mol, OEChem::OEFormat::MMCIF);
     EXPECT_EQ(text.find("_vallis_"), std::string::npos);
 }

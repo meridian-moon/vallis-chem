@@ -48,8 +48,8 @@ public:
 
 private:
     friend std::string make_block_name(const std::string& title, BlockNames& names);
-    std::set<std::string> used_;            ///< lower-cased names
-    std::map<std::string, int> next_suffix_;  ///< lower-cased base -> next suffix to try
+    std::set<std::string> used_;             ///< lower-cased names
+    std::map<std::string, int> next_suffix_; ///< lower-cased base -> next suffix to try
 };
 
 /// \brief CIF-safe block name from a title, unique ignoring case.
@@ -60,5 +60,5 @@ private:
 /// added to \p names.
 std::string make_block_name(const std::string& title, BlockNames& names);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

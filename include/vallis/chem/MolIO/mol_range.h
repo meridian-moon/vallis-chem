@@ -110,8 +110,7 @@ public:
     /// \returns true while records remain, false at end-of-stream (same
     /// truthiness as read_into(mol), so `while (read_into(mol, grids, &n))`
     /// terminates correctly).
-    bool read_into(OEChem::OEMolBase& mol,
-                   const std::vector<OESystem::OEScalarGrid*>& grids,
+    bool read_into(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
                    int* num_grids = nullptr);
 
     /// \brief Return a view that yields (molecule, all-N-grids) per record.
@@ -156,8 +155,7 @@ class TypedMolRange {
                   "TypedMolRange<T>: T must be default-constructible");
 
 public:
-    explicit TypedMolRange(std::unique_ptr<MolSource> source)
-        : source_(std::move(source)) {}
+    explicit TypedMolRange(std::unique_ptr<MolSource> source) : source_(std::move(source)) {}
 
     TypedMolRange(TypedMolRange&&) noexcept = default;
     TypedMolRange& operator=(TypedMolRange&&) noexcept = default;
@@ -179,7 +177,7 @@ public:
         reference operator*() { return mol_; }
         pointer operator->() { return &mol_; }
         Iterator& operator++() {
-            OEChem::OEMolBase& ref = mol_;  // rely on operator OEMolBase&()
+            OEChem::OEMolBase& ref = mol_; // rely on operator OEMolBase&()
             done_ = !source_ || !source_->next(ref);
             return *this;
         }
@@ -189,9 +187,7 @@ public:
     private:
         friend class TypedMolRange;
 
-        explicit Iterator(MolSource* source) : source_(source), done_(false) {
-            ++(*this);
-        }
+        explicit Iterator(MolSource* source) : source_(source), done_(false) { ++(*this); }
 
         MolSource* source_ = nullptr;
         T mol_;
@@ -219,8 +215,7 @@ class GridMolRange {
 public:
     using Value = std::pair<OEChem::OEMol, std::vector<OESystem::OEScalarGrid>>;
 
-    explicit GridMolRange(std::unique_ptr<MolSource> source)
-        : source_(std::move(source)) {}
+    explicit GridMolRange(std::unique_ptr<MolSource> source) : source_(std::move(source)) {}
 
     GridMolRange(GridMolRange&&) noexcept = default;
     GridMolRange& operator=(GridMolRange&&) noexcept = default;
@@ -250,9 +245,7 @@ public:
 
     private:
         friend class GridMolRange;
-        explicit Iterator(MolSource* source) : source_(source), done_(false) {
-            ++(*this);
-        }
+        explicit Iterator(MolSource* source) : source_(source), done_(false) { ++(*this); }
         MolSource* source_ = nullptr;
         Value value_;
         bool done_ = true;
@@ -265,4 +258,4 @@ private:
     std::unique_ptr<MolSource> source_;
 };
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

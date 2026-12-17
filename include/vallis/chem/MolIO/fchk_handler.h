@@ -31,7 +31,7 @@ private:
     bool read_record(OEChem::OEMolBase& mol);
 
     std::string path_;
-    bool consumed_ = false;  // FCHK holds exactly one record
+    bool consumed_ = false; // FCHK holds exactly one record
 };
 
 /// \brief FormatHandler for Gaussian FCHK files (read-only; no writer).
@@ -46,5 +46,5 @@ public:
                                          const std::any& config) const override;
 };
 
-}  // namespace builtin
-}  // namespace Vallis::MolIO
+} // namespace builtin
+} // namespace Vallis::MolIO

@@ -21,13 +21,12 @@ namespace {
 
 /// ASCII lowercase copy; extensions and path suffixes compare case-insensitively.
 std::string ascii_lower(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-        return static_cast<char>(std::tolower(c));
-    });
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return s;
 }
 
-}  // namespace
+} // namespace
 
 FormatRegistry& FormatRegistry::instance() {
     static FormatRegistry registry;
@@ -55,10 +54,8 @@ void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
             for (auto& entry : compound_ext_map_) {
                 if (entry.extension == ext) {
                     OESystem::OEThrow.Warning(
-                        "MolIO: extension '%s' re-registered (was %s, now %s)",
-                        ext.c_str(),
-                        handlers_[entry.handler_index]->info().name.c_str(),
-                        info.name.c_str());
+                        "MolIO: extension '%s' re-registered (was %s, now %s)", ext.c_str(),
+                        handlers_[entry.handler_index]->info().name.c_str(), info.name.c_str());
                     entry.handler_index = index;
                     found = true;
                     break;
@@ -71,11 +68,9 @@ void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
             // Simple extension (e.g., ".sdf") → hash map
             auto it = ext_hash_.find(ext);
             if (it != ext_hash_.end()) {
-                OESystem::OEThrow.Warning(
-                    "MolIO: extension '%s' re-registered (was %s, now %s)",
-                    ext.c_str(),
-                    handlers_[it->second]->info().name.c_str(),
-                    info.name.c_str());
+                OESystem::OEThrow.Warning("MolIO: extension '%s' re-registered (was %s, now %s)",
+                                          ext.c_str(), handlers_[it->second]->info().name.c_str(),
+                                          info.name.c_str());
                 it->second = index;
             } else {
                 ext_hash_.emplace(ext, index);
@@ -102,18 +97,16 @@ const FormatHandler* FormatRegistry::lookup(const std::string& raw_path) const {
     const std::string path = ascii_lower(raw_path);
 
     // Fast path: single-entry cache
-    if (!cached_ext_.empty() &&
-        path.size() >= cached_ext_.size() &&
-        path.compare(path.size() - cached_ext_.size(),
-                     cached_ext_.size(), cached_ext_) == 0) {
+    if (!cached_ext_.empty() && path.size() >= cached_ext_.size() &&
+        path.compare(path.size() - cached_ext_.size(), cached_ext_.size(), cached_ext_) == 0) {
         return cached_handler_;
     }
 
     // Tier 1: compound extensions (longest match wins)
     for (const auto& entry : compound_ext_map_) {
         if (path.size() >= entry.extension.size() &&
-            path.compare(path.size() - entry.extension.size(),
-                         entry.extension.size(), entry.extension) == 0) {
+            path.compare(path.size() - entry.extension.size(), entry.extension.size(),
+                         entry.extension) == 0) {
             cached_ext_ = entry.extension;
             cached_handler_ = handlers_[entry.handler_index].get();
             return cached_handler_;
@@ -179,10 +172,9 @@ std::vector<FormatInfo> FormatRegistry::formats() const {
 // FormatHandler default stream-based reader
 // ============================================================================
 
-std::unique_ptr<MolSource> FormatHandler::make_reader(
-    OEPlatform::oeifstream& /*stream*/, const std::any& /*config*/) const {
-    throw FormatError(
-        "MolIO: stream-based reading not supported for this format");
+std::unique_ptr<MolSource> FormatHandler::make_reader(OEPlatform::oeifstream& /*stream*/,
+                                                      const std::any& /*config*/) const {
+    throw FormatError("MolIO: stream-based reading not supported for this format");
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

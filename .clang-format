@@ -8,4 +8,8 @@ SpacesBeforeTrailingComments: 1
 PointerAlignment: Left
 DerivePointerAlignment: false
 IncludeBlocks: Preserve
+# The macro expands to a full if-statement but is invoked without a semicolon;
+# without this clang-format chains the invocations onto shared lines.
+StatementMacros:
+  - VALLIS_MOLIO_CMP
 ...

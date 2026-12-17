@@ -55,7 +55,8 @@ public:
     }
     ::testing::AssertionResult result() const {
         if (count_ == 0) return ::testing::AssertionSuccess();
-        auto failure = ::testing::AssertionFailure() << count_ << " " << what_ << " differ" << text_;
+        auto failure = ::testing::AssertionFailure()
+                       << count_ << " " << what_ << " differ" << text_;
         if (count_ > MAX_LISTED) failure << "\n  ... " << (count_ - MAX_LISTED) << " more";
         return failure;
     }
@@ -88,7 +89,7 @@ std::map<std::pair<std::size_t, std::size_t>, unsigned int> bond_set(
     return out;
 }
 
-}  // namespace
+} // namespace
 
 const char* const MINIMAL_ATOMS = R"(loop_
 _atom_site.group_PDB
@@ -177,7 +178,9 @@ std::string read_text_gz(const std::string& path) {
 
 std::size_t count_of(const std::string& text, const std::string& needle) {
     std::size_t n = 0;
-    for (std::size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1)) ++n;
+    for (std::size_t at = text.find(needle); at != std::string::npos;
+         at = text.find(needle, at + 1))
+        ++n;
     return n;
 }
 
@@ -199,16 +202,14 @@ std::vector<std::string> logical_records(const std::string& pdb_text) {
     const std::size_t n = std::min(a.size(), b.size());
     for (std::size_t i = 0; i < n; ++i) {
         if (a[i] != b[i]) {
-            return ::testing::AssertionFailure()
-                   << "record " << i << " differs\n  expected: [" << a[i] << "]\n  actual:   ["
-                   << b[i] << "]";
+            return ::testing::AssertionFailure() << "record " << i << " differs\n  expected: ["
+                                                 << a[i] << "]\n  actual:   [" << b[i] << "]";
         }
     }
     if (a.size() != b.size()) {
         return ::testing::AssertionFailure()
                << "record count differs: expected " << a.size() << ", actual " << b.size()
-               << "; first extra record: ["
-               << (a.size() > b.size() ? a[n] : b[n]) << "]";
+               << "; first extra record: [" << (a.size() > b.size() ? a[n] : b[n]) << "]";
     }
     return ::testing::AssertionSuccess();
 }
@@ -231,10 +232,12 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
         const OEChem::OEResidue& rb = OEChem::OEAtomGetResidue(b);
         std::string fields;
         auto cmp = [&fields](const char* name, const auto& x, const auto& y) {
-            if (!(x == y)) fields += std::string(" ") + name + " ours=" + show(x) + " theirs=" + show(y);
+            if (!(x == y))
+                fields += std::string(" ") + name + " ours=" + show(x) + " theirs=" + show(y);
         };
         auto near = [&fields](const char* name, double x, double y, double tol) {
-            if (std::fabs(x - y) > tol) fields += std::string(" ") + name + " ours=" + show(x) + " theirs=" + show(y);
+            if (std::fabs(x - y) > tol)
+                fields += std::string(" ") + name + " ours=" + show(x) + " theirs=" + show(y);
         };
         cmp("element", a->GetAtomicNum(), b->GetAtomicNum());
         cmp("name", std::string(a->GetName()), std::string(b->GetName()));
@@ -297,5 +300,5 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
     return d.result();
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

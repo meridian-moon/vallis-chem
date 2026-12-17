@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "vallis/chem/MolIO/MolIO.h"
 #include "support/fixtures.h"
+#include "vallis/chem/MolIO/MolIO.h"
 
 #include <oechem.h>
 
@@ -17,14 +17,12 @@ namespace test {
 class OEChemHandlerTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        tmpdir_ = std::filesystem::temp_directory_path() /
-                  ("oeio_test_" + std::to_string(getpid()));
+        tmpdir_ =
+            std::filesystem::temp_directory_path() / ("oeio_test_" + std::to_string(getpid()));
         std::filesystem::create_directories(tmpdir_);
     }
 
-    void TearDown() override {
-        std::filesystem::remove_all(tmpdir_);
-    }
+    void TearDown() override { std::filesystem::remove_all(tmpdir_); }
 
     std::string write_temp_smi() {
         std::string path = (tmpdir_ / "test_mols.smi").string();
@@ -265,8 +263,10 @@ TEST_F(OEChemHandlerTest, NextOEGraphMolFlattensMultiConformer) {
     OEChem::OEGraphMol mol;
     OEChem::OEMolBase& ref = mol;
     int count = 0;
-    while (source->next(ref)) { ++count; }
-    EXPECT_EQ(count, 3);  // one single-conformer record per conformer
+    while (source->next(ref)) {
+        ++count;
+    }
+    EXPECT_EQ(count, 3); // one single-conformer record per conformer
 }
 
 TEST_F(OEChemHandlerTest, AppendReturnsTrueOnSuccess) {
@@ -337,7 +337,7 @@ class NoPositionSource : public MolSource {
 public:
     bool next(OEChem::OEGraphMol&) override { return false; }
 };
-}  // namespace
+} // namespace
 
 TEST(MolSourceTest, PositionDefaultsToNullopt) {
     NoPositionSource source;
@@ -359,12 +359,12 @@ std::string write_two_conformer_sdf(const std::filesystem::path& dir) {
     methane.SetTitle("methane");
     OEChem::oemolostream ofs;
     if (!ofs.open(path)) throw std::runtime_error("cannot open " + path);
-    OEChem::OEWriteMolecule(ofs, ethanol);  // SDF writes one record per conformer
+    OEChem::OEWriteMolecule(ofs, ethanol); // SDF writes one record per conformer
     OEChem::OEWriteMolecule(ofs, methane);
     ofs.close();
     return path;
 }
-}  // namespace
+} // namespace
 
 TEST_F(OEChemHandlerTest, ConfTestMergesConsecutiveRecords) {
     std::string path = write_two_conformer_sdf(tmpdir_);
@@ -454,7 +454,8 @@ TEST_F(OEChemHandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
         auto src = handler->make_reader(odd_in, std::any{rcfg});
         OEChem::OEGraphMol mol;
         EXPECT_TRUE(src->next(mol));
-        EXPECT_NE(warnings.str().find("Unable to set unknown read format"), std::string::npos) << warnings.str();
+        EXPECT_NE(warnings.str().find("Unable to set unknown read format"), std::string::npos)
+            << warnings.str();
     }
 
     oechem::WriterConfig wcfg;
@@ -463,9 +464,10 @@ TEST_F(OEChemHandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
         CapturedWarnings warnings;
         auto sink = handler->make_writer((tmpdir_ / "out.oeioodd").string(), std::any{wcfg});
         sink->close();
-        EXPECT_NE(warnings.str().find("Unable to set unknown write format"), std::string::npos) << warnings.str();
+        EXPECT_NE(warnings.str().find("Unable to set unknown write format"), std::string::npos)
+            << warnings.str();
     }
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

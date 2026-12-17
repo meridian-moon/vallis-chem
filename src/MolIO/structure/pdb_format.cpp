@@ -44,7 +44,7 @@ int days_in_month(int year, int month) {
     return month == 2 && leap ? 29 : DAYS[month - 1];
 }
 
-}  // namespace
+} // namespace
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(),
@@ -78,9 +78,7 @@ PdbRecord split_line(const std::string& line) {
     return {tag, line.size() > 6 ? rtrim(line.substr(6)) : std::string()};
 }
 
-std::string join_line(const PdbRecord& r) {
-    return fixed(r.first, 6) + r.second;
-}
+std::string join_line(const PdbRecord& r) { return fixed(r.first, 6) + r.second; }
 
 std::vector<std::string> wrap_words(const std::string& text, std::size_t first_width,
                                     std::size_t next_width) {
@@ -219,9 +217,10 @@ std::string element_from_pdb_field(const std::string& field4) {
     if (name.empty()) return {};
     if (raw[0] == ' ') return upper(std::string(1, raw[1]));
     // A leading digit (1HG1) is a hydrogen numbering prefix, not the element.
-    if (name.size() == 4) return upper(std::string(1, raw[0] >= '0' && raw[0] <= '9' ? raw[1] : raw[0]));
+    if (name.size() == 4)
+        return upper(std::string(1, raw[0] >= '0' && raw[0] <= '9' ? raw[1] : raw[0]));
     return upper(raw.substr(0, 2));
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

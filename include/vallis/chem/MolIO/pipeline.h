@@ -49,7 +49,8 @@ VALLIS_MOLIO_FLATTEN void operator|(MolRange&& range, Writer& writer);
 /// \param range The input molecule range (rvalue).
 /// \param pred The predicate function (returns true to keep the molecule).
 /// \returns A new MolRange with filtered molecules.
-VALLIS_MOLIO_HOT MolRange filter(MolRange&& range, std::function<bool(const OEChem::OEMolBase&)> pred);
+VALLIS_MOLIO_HOT MolRange filter(MolRange&& range,
+                                 std::function<bool(const OEChem::OEMolBase&)> pred);
 
 /// \brief Transform molecules by applying a function.
 ///
@@ -61,4 +62,4 @@ VALLIS_MOLIO_HOT MolRange filter(MolRange&& range, std::function<bool(const OECh
 /// \returns A new MolRange with transformed molecules.
 VALLIS_MOLIO_HOT MolRange transform(MolRange&& range, std::function<void(OEChem::OEMolBase&)> fn);
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

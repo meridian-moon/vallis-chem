@@ -12,12 +12,12 @@
 #include <sstream>
 #include <vector>
 
+#include "structure/gunzip.h"
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/oemol_bridge.h"
 #include "vallis/chem/MolIO/structure/structure.h"
-#include "structure/gunzip.h"
 
 namespace Vallis::MolIO {
 
@@ -26,7 +26,7 @@ namespace detail {
 // it too, so files and byte payloads carry the same data.
 const OEChem::OEMCMolBase* mcmol_for_write(const OEChem::OEMolBase& mol,
                                            std::optional<OEChem::OEMol>& retitled);
-}  // namespace detail
+} // namespace detail
 
 namespace {
 
@@ -50,8 +50,7 @@ unsigned in_flavor(unsigned fmt, unsigned flavor) {
 /// (OEWriteMolToString(fmt, flavor, gzip, mol)); there is no (fmt, flavor, mol)
 /// overload — so gzip is threaded through from the start (text callers pass
 /// false).
-std::string write_dispatch(const OEChem::OEMolBase& mol, unsigned fmt,
-                           unsigned flavor, bool gzip) {
+std::string write_dispatch(const OEChem::OEMolBase& mol, unsigned fmt, unsigned flavor, bool gzip) {
     const unsigned fl = out_flavor(fmt, flavor);
     std::optional<OEChem::OEMol> retitled;
     if (const auto* mc = detail::mcmol_for_write(mol, retitled)) {
@@ -61,8 +60,8 @@ std::string write_dispatch(const OEChem::OEMolBase& mol, unsigned fmt,
 }
 
 /// Guarded read dispatch mirroring OEChemMolSource::next(OEMolBase&).
-bool read_dispatch(OEChem::OEMolBase& mol, const std::string& data,
-                   unsigned fmt, unsigned flavor, bool gzip) {
+bool read_dispatch(OEChem::OEMolBase& mol, const std::string& data, unsigned fmt, unsigned flavor,
+                   bool gzip) {
     const unsigned fl = in_flavor(fmt, flavor);
     if (auto* mc = dynamic_cast<OEChem::OEMCMolBase*>(&mol)) {
         return OEChem::OEReadMolFromString(*mc, fmt, fl, gzip, data);
@@ -94,8 +93,8 @@ std::string mmcif_write(const OEChem::OEMolBase& mol, unsigned flavor, bool gzip
     return raw.str();
 }
 
-bool mmcif_read(OEChem::OEMolBase& mol, const std::string& data, unsigned flavor,
-                bool gzip, const char* source) {
+bool mmcif_read(OEChem::OEMolBase& mol, const std::string& data, unsigned flavor, bool gzip,
+                const char* source) {
     try {
         // Not oeigzstream: it reads truncated gzip as a clean, shorter text.
         structure::MmcifDocument doc(gzip ? structure::gunzip(data, source) : data, source);
@@ -123,7 +122,7 @@ bool mmcif_read(OEChem::OEMolBase& mol, const std::string& data, unsigned flavor
     return true;
 }
 
-}  // namespace
+} // namespace
 
 bool is_mmcif_token(const std::string& fmt) {
     std::string t = fmt;
@@ -144,60 +143,57 @@ unsigned resolve_format(const std::string& fmt) {
     return code;
 }
 
-std::string mol_to_string(const OEChem::OEMolBase& mol, unsigned fmt,
-                          unsigned flavor) {
+std::string mol_to_string(const OEChem::OEMolBase& mol, unsigned fmt, unsigned flavor) {
     if (!OEChem::OEIsWriteable(fmt)) {
         throw FormatError("MolIO: format is not writeable as a string");
     }
     return write_dispatch(mol, fmt, flavor, /*gzip=*/false);
 }
 
-std::string mol_to_string(const OEChem::OEMolBase& mol, const std::string& fmt,
-                          unsigned flavor) {
+std::string mol_to_string(const OEChem::OEMolBase& mol, const std::string& fmt, unsigned flavor) {
     if (is_mmcif_token(fmt)) return mmcif_write(mol, flavor, /*gzip=*/false);
     return mol_to_string(mol, resolve_format(fmt), flavor);
 }
 
-bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
-                     unsigned fmt, unsigned flavor) {
+bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data, unsigned fmt,
+                     unsigned flavor) {
     if (!OEChem::OEIsReadable(fmt)) {
         throw FormatError("MolIO: format is not readable from a string");
     }
     return read_dispatch(mol, data, fmt, flavor, /*gzip=*/false);
 }
 
-bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
-                     const std::string& fmt, unsigned flavor) {
+bool mol_from_string(OEChem::OEMolBase& mol, const std::string& data, const std::string& fmt,
+                     unsigned flavor) {
     if (is_mmcif_token(fmt)) return mmcif_read(mol, data, flavor, /*gzip=*/false, "<string>");
     return mol_from_string(mol, data, resolve_format(fmt), flavor);
 }
 
-std::string mol_to_bytes(const OEChem::OEMolBase& mol, unsigned fmt,
-                         unsigned flavor, bool gzip) {
+std::string mol_to_bytes(const OEChem::OEMolBase& mol, unsigned fmt, unsigned flavor, bool gzip) {
     if (!OEChem::OEIsWriteable(fmt)) {
         throw FormatError("MolIO: format is not writeable as bytes");
     }
     return write_dispatch(mol, fmt, flavor, gzip);
 }
 
-std::string mol_to_bytes(const OEChem::OEMolBase& mol, const std::string& fmt,
-                         unsigned flavor, bool gzip) {
+std::string mol_to_bytes(const OEChem::OEMolBase& mol, const std::string& fmt, unsigned flavor,
+                         bool gzip) {
     if (is_mmcif_token(fmt)) return mmcif_write(mol, flavor, gzip);
     return mol_to_bytes(mol, resolve_format(fmt), flavor, gzip);
 }
 
-bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data,
-                    unsigned fmt, unsigned flavor, bool gzip) {
+bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data, unsigned fmt, unsigned flavor,
+                    bool gzip) {
     if (!OEChem::OEIsReadable(fmt)) {
         throw FormatError("MolIO: format is not readable from bytes");
     }
     return read_dispatch(mol, data, fmt, flavor, gzip);
 }
 
-bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data,
-                    const std::string& fmt, unsigned flavor, bool gzip) {
+bool mol_from_bytes(OEChem::OEMolBase& mol, const std::string& data, const std::string& fmt,
+                    unsigned flavor, bool gzip) {
     if (is_mmcif_token(fmt)) return mmcif_read(mol, data, flavor, gzip, "<bytes>");
     return mol_from_bytes(mol, data, resolve_format(fmt), flavor, gzip);
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

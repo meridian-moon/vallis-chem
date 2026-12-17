@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include "vallis/chem/MolIO/mmcif_handler.h"
-#include "vallis/chem/MolIO/MolIO.h"
-#include "vallis/chem/MolIO/structure/mmcif.h"
 #include "support/fixtures.h"
+#include "vallis/chem/MolIO/MolIO.h"
+#include "vallis/chem/MolIO/mmcif_handler.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
 
 #include <oechem.h>
 #include <oeplatform.h>
@@ -81,7 +81,7 @@ private:
     std::string error_;
 };
 
-}  // namespace
+} // namespace
 
 class MmcifHandlerTest : public ::testing::Test {
 protected:
@@ -133,12 +133,14 @@ Cl1 Cl 0.5 0.5 0.5
 
 TEST_F(MmcifHandlerTest, CifAndMmcifRouteToNewHandler) {
     for (const char* ext : {"x.cif", "x.mmcif", "x.cif.gz", "X.MMCIF.GZ"})
-        EXPECT_EQ(Vallis::MolIO::FormatRegistry::instance().lookup(ext)->info().name, "mmCIF") << ext;
+        EXPECT_EQ(Vallis::MolIO::FormatRegistry::instance().lookup(ext)->info().name, "mmCIF")
+            << ext;
 }
 
 TEST_F(MmcifHandlerTest, ReadsSchrodingerFileThroughRegistry) {
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"))) {
+    for (auto& mol :
+         Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"))) {
         ++n;
         EXPECT_TRUE(OEChem::OEHasPDBData(mol, "SEQRES"));
     }
@@ -147,7 +149,10 @@ TEST_F(MmcifHandlerTest, ReadsSchrodingerFileThroughRegistry) {
 
 TEST_F(MmcifHandlerTest, MultiModelYieldsOneRecordPerModel) {
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("1l2y.cif.gz"))) { (void)mol; ++n; }
+    for (auto& mol : Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("1l2y.cif.gz"))) {
+        (void)mol;
+        ++n;
+    }
     EXPECT_EQ(n, 38u);
 }
 
@@ -175,16 +180,21 @@ TEST_F(MmcifHandlerTest, SmallMoleculeCifDelegatesToOEChem) {
     const auto path = tmpdir_ / "nacl.cif";
     write_small_molecule_cif(path);
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(path.string())) { EXPECT_GT(mol.NumAtoms(), 0u); ++n; }
+    for (auto& mol : Vallis::MolIO::read(path.string())) {
+        EXPECT_GT(mol.NumAtoms(), 0u);
+        ++n;
+    }
     EXPECT_EQ(n, 1u);
 }
 
 TEST_F(MmcifHandlerTest, ExplicitFormatUsesOEChem) {
-    Vallis::MolIO::oechem::ReaderConfig cfg; cfg.format = OEChem::OEFormat::MMCIF;
+    Vallis::MolIO::oechem::ReaderConfig cfg;
+    cfg.format = OEChem::OEFormat::MMCIF;
     auto src = Vallis::MolIO::FormatRegistry::instance().lookup("x.cif")->make_reader(
         Vallis::MolIO::test::fixture_path("1crn.cif.gz"), cfg);
-    OEChem::OEGraphMol mol; ASSERT_TRUE(src->next(mol));
-    EXPECT_FALSE(OEChem::OEHasPDBData(mol));  // OEChem's own reader attaches no PDB pairs
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(src->next(mol));
+    EXPECT_FALSE(OEChem::OEHasPDBData(mol)); // OEChem's own reader attaches no PDB pairs
 }
 
 TEST_F(MmcifHandlerTest, ExplicitFormatOnMmcifExtensionIsQuiet) {
@@ -192,18 +202,25 @@ TEST_F(MmcifHandlerTest, ExplicitFormatOnMmcifExtensionIsQuiet) {
     // about the extension it is about to override.
     const auto copy = tmpdir_ / "crambin.mmcif.gz";
     std::filesystem::copy_file(Vallis::MolIO::test::fixture_path("1crn.cif.gz"), copy);
-    Vallis::MolIO::oechem::ReaderConfig cfg; cfg.format = OEChem::OEFormat::MMCIF;
+    Vallis::MolIO::oechem::ReaderConfig cfg;
+    cfg.format = OEChem::OEFormat::MMCIF;
     CapturedWarnings warnings;
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(copy.string(), std::any{cfg})) { EXPECT_GT(mol.NumAtoms(), 0u); ++n; }
+    for (auto& mol : Vallis::MolIO::read(copy.string(), std::any{cfg})) {
+        EXPECT_GT(mol.NumAtoms(), 0u);
+        ++n;
+    }
     EXPECT_EQ(n, 1u);
     EXPECT_EQ(warnings.str(), "");
 }
 
 TEST_F(MmcifHandlerTest, BadBlockResynchronizes) {
     const auto path = tmpdir_ / "two.cif";
-    write_text(path, "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" + good_block_text());
-    auto src = Vallis::MolIO::FormatRegistry::instance().lookup(path.string())->make_reader(path.string(), {});
+    write_text(path, "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
+                         good_block_text());
+    auto src = Vallis::MolIO::FormatRegistry::instance()
+                   .lookup(path.string())
+                   ->make_reader(path.string(), {});
     EXPECT_TRUE(src->can_resynchronize());
     EXPECT_FALSE(src->position().has_value());
     OEChem::OEGraphMol mol;
@@ -218,20 +235,27 @@ TEST_F(MmcifHandlerTest, BooleanNextStopsAtBadBlockWithWarning) {
     // Spec 5.6: next() returns false at a failing block, as other MolIO
     // readers do; only try_next() resynchronizes past it.
     const auto path = tmpdir_ / "three.cif";
-    write_text(path, good_block_text() + "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
+    write_text(path, good_block_text() +
+                         "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
                          "data_after\n" + MINIMAL_ATOMS);
     CapturedWarnings warnings;
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(path.string())) { EXPECT_EQ(mol.NumAtoms(), 3u); ++n; }
+    for (auto& mol : Vallis::MolIO::read(path.string())) {
+        EXPECT_EQ(mol.NumAtoms(), 3u);
+        ++n;
+    }
     EXPECT_EQ(n, 1u);
     EXPECT_NE(warnings.str().find("bad"), std::string::npos) << warnings.str();
 }
 
 TEST_F(MmcifHandlerTest, BooleanNextStaysFalseAfterBadBlock) {
     const auto path = tmpdir_ / "two.cif";
-    write_text(path, "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" + good_block_text());
+    write_text(path, "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
+                         good_block_text());
     CapturedWarnings warnings;
-    auto src = Vallis::MolIO::FormatRegistry::instance().lookup(path.string())->make_reader(path.string(), {});
+    auto src = Vallis::MolIO::FormatRegistry::instance()
+                   .lookup(path.string())
+                   ->make_reader(path.string(), {});
     OEChem::OEGraphMol mol;
     EXPECT_FALSE(src->next(mol));
     EXPECT_EQ(mol.NumAtoms(), 0u);
@@ -256,7 +280,10 @@ TEST_F(MmcifHandlerTest, AltLocOnlyModelIsSkippedAndCountedOnce) {
     CapturedWarnings warnings;
     std::size_t n = 0;
     {
-        for (auto& mol : Vallis::MolIO::read(path.string())) { EXPECT_EQ(mol.NumAtoms(), 3u); ++n; }
+        for (auto& mol : Vallis::MolIO::read(path.string())) {
+            EXPECT_EQ(mol.NumAtoms(), 3u);
+            ++n;
+        }
     }
     EXPECT_EQ(n, 1u);
     const std::string text = warnings.str();
@@ -272,7 +299,11 @@ TEST_F(MmcifHandlerTest, ConfigWarningsAreIssuedOncePerReader) {
     cfg.iflavor = OEChem::OEIFlavor::PDB::DEFAULT;
     CapturedWarnings warnings;
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("1l2y.cif.gz"), std::any{cfg})) { (void)mol; ++n; }
+    for (auto& mol :
+         Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("1l2y.cif.gz"), std::any{cfg})) {
+        (void)mol;
+        ++n;
+    }
     EXPECT_EQ(n, 38u);
     const std::string text = warnings.str();
     EXPECT_EQ(count_of(text, "conf_test"), 1u) << text;
@@ -300,14 +331,17 @@ std::uint32_t gzip_isize(const std::string& bytes) {
     return v;
 }
 
-}  // namespace
+} // namespace
 
 TEST_F(MmcifHandlerTest, IntactGzipFixturesReadInFull) {
     for (const char* id : {"1aho", "1bna", "1crn", "1l2y", "2buk", "3htb"}) {
         const std::string path = Vallis::MolIO::test::fixture_path(std::string(id) + ".cif.gz");
         EXPECT_EQ(read_text_file(path).size(), gzip_isize(read_bytes(path))) << id;
         std::size_t n = 0;
-        for (auto& mol : Vallis::MolIO::read(path)) { EXPECT_GT(mol.NumAtoms(), 0u) << id; ++n; }
+        for (auto& mol : Vallis::MolIO::read(path)) {
+            EXPECT_GT(mol.NumAtoms(), 0u) << id;
+            ++n;
+        }
         EXPECT_EQ(n, std::string(id) == "1l2y" ? 38u : 1u) << id;
     }
 }
@@ -349,7 +383,10 @@ TEST_F(MmcifHandlerTest, GzipCutAtBlockBoundaryIsFormatErrorAtOpen) {
     const std::string whole = (tmpdir_ / "whole.cif.gz").string();
     write_text(whole, first + second);
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(whole)) { (void)mol; ++n; }
+    for (auto& mol : Vallis::MolIO::read(whole)) {
+        (void)mol;
+        ++n;
+    }
     ASSERT_EQ(n, 2u);
 
     const std::string cut = (tmpdir_ / "cut.cif.gz").string();
@@ -376,7 +413,8 @@ TEST_F(MmcifHandlerTest, ExplicitFormatTruncatedGzipIsFormatErrorAtOpen) {
     const std::string whole = read_bytes(Vallis::MolIO::test::fixture_path("1crn.cif.gz"));
     const std::string cut = (tmpdir_ / "cut.cif.gz").string();
     write_text(cut, whole.substr(0, whole.size() - 4));
-    Vallis::MolIO::oechem::ReaderConfig cfg; cfg.format = OEChem::OEFormat::MMCIF;
+    Vallis::MolIO::oechem::ReaderConfig cfg;
+    cfg.format = OEChem::OEFormat::MMCIF;
     try {
         Vallis::MolIO::read(cut, std::any{cfg});
         ADD_FAILURE() << "no exception";
@@ -387,7 +425,8 @@ TEST_F(MmcifHandlerTest, ExplicitFormatTruncatedGzipIsFormatErrorAtOpen) {
     }
     // The intact file still reads through OEChem.
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("1crn.cif.gz"), std::any{cfg})) {
+    for (auto& mol :
+         Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("1crn.cif.gz"), std::any{cfg})) {
         EXPECT_GT(mol.NumAtoms(), 0u);
         ++n;
     }
@@ -403,15 +442,18 @@ TEST_F(MmcifHandlerTest, GzSuffixWithoutGzipMagicIsFormatErrorAtOpen) {
         {"bad_magic", bad_magic},
         {"plain_text", good_block_text()},
     };
-    Vallis::MolIO::oechem::ReaderConfig explicit_cfg; explicit_cfg.format = OEChem::OEFormat::MMCIF;
+    Vallis::MolIO::oechem::ReaderConfig explicit_cfg;
+    explicit_cfg.format = OEChem::OEFormat::MMCIF;
     for (const auto& [name, bytes] : cases) {
         const std::string path = (tmpdir_ / (name + ".cif.gz")).string();
         write_text(path, bytes);
         for (const bool explicit_format : {false, true}) {
             const std::string label = name + (explicit_format ? " (explicit)" : " (native)");
             try {
-                if (explicit_format) Vallis::MolIO::read(path, std::any{explicit_cfg});
-                else Vallis::MolIO::read(path);
+                if (explicit_format)
+                    Vallis::MolIO::read(path, std::any{explicit_cfg});
+                else
+                    Vallis::MolIO::read(path);
                 ADD_FAILURE() << label << ": no exception";
             } catch (const Vallis::MolIO::FormatError& e) {
                 const std::string what = e.what();
@@ -436,7 +478,10 @@ TEST_F(MmcifHandlerTest, MultiMemberGzipReadsEveryMember) {
     write_text(path, one + one);
     EXPECT_EQ(read_text_file(path).size(), 2u * gzip_isize(one));
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(path)) { EXPECT_EQ(mol.NumAtoms(), 327u); ++n; }
+    for (auto& mol : Vallis::MolIO::read(path)) {
+        EXPECT_EQ(mol.NumAtoms(), 327u);
+        ++n;
+    }
     EXPECT_EQ(n, 2u);
 }
 
@@ -444,22 +489,37 @@ TEST_F(MmcifHandlerTest, ZeroPaddingAfterGzipIsIgnored) {
     // Tape and block-device copies pad the file with zero bytes after the
     // last member; gzip itself accepts that.
     const std::string path = (tmpdir_ / "padded.cif.gz").string();
-    write_text(path, read_bytes(Vallis::MolIO::test::fixture_path("1crn.cif.gz")) + std::string(512, '\0'));
+    write_text(path, read_bytes(Vallis::MolIO::test::fixture_path("1crn.cif.gz")) +
+                         std::string(512, '\0'));
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(path)) { (void)mol; ++n; }
+    for (auto& mol : Vallis::MolIO::read(path)) {
+        (void)mol;
+        ++n;
+    }
     EXPECT_EQ(n, 1u);
 }
 
 TEST_F(MmcifHandlerTest, WritesMmcifThatOEChemReads) {
     for (const char* name : {"out.cif", "out.mmcif", "out.mmcif.gz"}) {
         const std::string path = (tmpdir_ / name).string();
-        { auto w = Vallis::MolIO::write(path); OEChem::OEGraphMol m; OEChem::OESmilesToMol(m, "CCO"); m.SetTitle("ethanol"); EXPECT_TRUE(w.append(m)); }
+        {
+            auto w = Vallis::MolIO::write(path);
+            OEChem::OEGraphMol m;
+            OEChem::OESmilesToMol(m, "CCO");
+            m.SetTitle("ethanol");
+            EXPECT_TRUE(w.append(m));
+        }
         OEChem::oemolistream ifs;
-        { OESystem::OEScopedErrorLevelOverride quiet(OESystem::OEErrorLevel::Error); ASSERT_TRUE(ifs.open(path)); }
+        {
+            OESystem::OEScopedErrorLevelOverride quiet(OESystem::OEErrorLevel::Error);
+            ASSERT_TRUE(ifs.open(path));
+        }
         ifs.SetFormat(OEChem::OEFormat::MMCIF);
-        OEChem::OEGraphMol back; ASSERT_TRUE(OEChem::OEReadMolecule(ifs, back)) << name;
+        OEChem::OEGraphMol back;
+        ASSERT_TRUE(OEChem::OEReadMolecule(ifs, back)) << name;
         EXPECT_EQ(back.NumAtoms(), 3u) << name;
-        if (std::string(name).size() > 3 && std::string(name).substr(std::string(name).size() - 3) == ".gz") {
+        if (std::string(name).size() > 3 &&
+            std::string(name).substr(std::string(name).size() - 3) == ".gz") {
             std::ifstream raw(path, std::ios::binary);
             unsigned char magic[2] = {0, 0};
             raw.read(reinterpret_cast<char*>(magic), 2);
@@ -470,11 +530,14 @@ TEST_F(MmcifHandlerTest, WritesMmcifThatOEChemReads) {
 
 TEST_F(MmcifHandlerTest, ExplicitFormatWritesThroughOEChem) {
     const std::string path = (tmpdir_ / "out.mmcif").string();
-    Vallis::MolIO::oechem::WriterConfig cfg; cfg.format = OEChem::OEFormat::MMCIF;
+    Vallis::MolIO::oechem::WriterConfig cfg;
+    cfg.format = OEChem::OEFormat::MMCIF;
     {
         CapturedWarnings warnings;
         auto w = Vallis::MolIO::write(path, std::any{cfg});
-        OEChem::OEGraphMol m; OEChem::OESmilesToMol(m, "CCO"); m.SetTitle("ethanol");
+        OEChem::OEGraphMol m;
+        OEChem::OESmilesToMol(m, "CCO");
+        m.SetTitle("ethanol");
         EXPECT_TRUE(w.append(m));
         w.close();
         EXPECT_EQ(warnings.str(), "");
@@ -503,7 +566,7 @@ TEST_F(MmcifHandlerTest, MultiConformerMoleculeWritesOneModelPerConformer) {
         EXPECT_TRUE(w.append(mol));
     }
     const std::string text = read_text_file(path);
-    EXPECT_EQ(count_of(text, "data_ethanol"), 1u) << text;  // one block, two models
+    EXPECT_EQ(count_of(text, "data_ethanol"), 1u) << text; // one block, two models
     std::vector<double> z;
     for (auto& back : Vallis::MolIO::read(path)) {
         ASSERT_EQ(back.NumAtoms(), 3u);
@@ -523,7 +586,9 @@ TEST_F(MmcifHandlerTest, FailedWriteFailsEveryLaterAppendAndWarnsOnce) {
         auto range = Vallis::MolIO::read(Vallis::MolIO::test::fixture_path("1crn.cif.gz"));
         ASSERT_TRUE(range.read_into(crn));
     }
-    OEChem::OEGraphMol after; OEChem::OESmilesToMol(after, "CCO"); after.SetTitle("after");
+    OEChem::OEGraphMol after;
+    OEChem::OESmilesToMol(after, "CCO");
+    after.SetTitle("after");
     const std::string path = (tmpdir_ / "full.cif").string();
     CapturedWarnings warnings;
     {
@@ -545,7 +610,9 @@ TEST_F(MmcifHandlerTest, FailedWriteFailsEveryLaterAppendAndWarnsOnce) {
 }
 
 TEST_F(MmcifHandlerTest, GzipFailureAtCloseIsReported) {
-    OEChem::OEGraphMol mol; OEChem::OESmilesToMol(mol, "CCO"); mol.SetTitle("ethanol");
+    OEChem::OEGraphMol mol;
+    OEChem::OESmilesToMol(mol, "CCO");
+    mol.SetTitle("ethanol");
     const std::string path = (tmpdir_ / "full.cif.gz").string();
     CapturedWarnings warnings;
     {
@@ -590,13 +657,18 @@ TEST_F(MmcifHandlerTest, SuccessfulCloseIsSilent) {
         CapturedWarnings warnings;
         {
             auto w = Vallis::MolIO::write(path);
-            OEChem::OEGraphMol m; OEChem::OESmilesToMol(m, "CCO"); m.SetTitle("ethanol");
+            OEChem::OEGraphMol m;
+            OEChem::OESmilesToMol(m, "CCO");
+            m.SetTitle("ethanol");
             EXPECT_TRUE(w.append(m));
             w.close();
         }
         EXPECT_EQ(warnings.str(), "") << name;
         std::size_t n = 0;
-        for (auto& mol : Vallis::MolIO::read(path)) { (void)mol; ++n; }
+        for (auto& mol : Vallis::MolIO::read(path)) {
+            (void)mol;
+            ++n;
+        }
         EXPECT_EQ(n, 1u) << name;
     }
 }
@@ -605,21 +677,30 @@ TEST_F(MmcifHandlerTest, UnrepresentableRecordWritesNothingAndKeepsEarlierBlocks
     const std::string path = (tmpdir_ / "partial.cif").string();
     {
         auto w = Vallis::MolIO::write(path);
-        OEChem::OEGraphMol good; OEChem::OESmilesToMol(good, "CCO"); good.SetTitle("good");
+        OEChem::OEGraphMol good;
+        OEChem::OESmilesToMol(good, "CCO");
+        good.SetTitle("good");
         EXPECT_TRUE(w.append(good));
-        OEChem::OEGraphMol bad; OEChem::OESmilesToMol(bad, "CC"); bad.SetTitle("bad");
-        OEChem::OEAddPDBData(bad, "USER  ", "line one\n;line two");  // passthrough value CIF cannot hold
+        OEChem::OEGraphMol bad;
+        OEChem::OESmilesToMol(bad, "CC");
+        bad.SetTitle("bad");
+        OEChem::OEAddPDBData(bad, "USER  ",
+                             "line one\n;line two"); // passthrough value CIF cannot hold
         CapturedWarnings warnings;
         EXPECT_FALSE(w.append(bad));
-        EXPECT_NE(warnings.str().find("'bad' not written as mmCIF"), std::string::npos) << warnings.str();
+        EXPECT_NE(warnings.str().find("'bad' not written as mmCIF"), std::string::npos)
+            << warnings.str();
     }
     const std::string text = read_text_file(path);
     EXPECT_NE(text.find("data_good"), std::string::npos);
     EXPECT_EQ(text.find("data_bad"), std::string::npos);
     std::size_t n = 0;
-    for (auto& mol : Vallis::MolIO::read(path)) { (void)mol; ++n; }
+    for (auto& mol : Vallis::MolIO::read(path)) {
+        (void)mol;
+        ++n;
+    }
     EXPECT_EQ(n, 1u);
 }
 
-}  // namespace test
-}  // namespace Vallis::MolIO
+} // namespace test
+} // namespace Vallis::MolIO

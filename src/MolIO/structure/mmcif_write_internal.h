@@ -18,11 +18,10 @@ namespace structure {
 ///
 /// A model value is TEXT (quoted as needed) or ABSENT (the model has none;
 /// written `?`, and a column of nothing else is left out; its text, normally
-/// empty, is only the key value a key item stands for). A RAW value comes from the file through extra_items or
-/// extra_rows; its null markers are written bare. \p null_equiv says that a
-/// null reads back as this model value, so a filed null may replace it
-/// without loss (decision: a filed null never overrides a value the model
-/// holds, e.g. one edited after reading).
+/// empty, is only the key value a key item stands for). A RAW value comes from the file through
+/// extra_items or extra_rows; its null markers are written bare. \p null_equiv says that a null
+/// reads back as this model value, so a filed null may replace it without loss (decision: a filed
+/// null never overrides a value the model holds, e.g. one edited after reading).
 struct Cell {
     enum Kind { ABSENT, TEXT, RAW };
     Kind kind = ABSENT;
@@ -122,5 +121,5 @@ OutTable seqres_names_table(const Structure& s);
 /// must agree with what the reader of the block derives.
 bool written_block_has_pdb_pairs(const Structure& s);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

@@ -30,4 +30,4 @@ bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerpr
 /// connection that becomes a bond, resolves partners at all.
 bool needs_label_index(const Structure& s, const Model& model);
 
-}  // namespace Vallis::MolIO::structure
+} // namespace Vallis::MolIO::structure

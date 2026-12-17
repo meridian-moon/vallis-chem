@@ -16,11 +16,11 @@
 #include <vector>
 
 #include "mmcif_carriers.h"
+#include "oemol_internal.h"
+#include "pdb_format.h"
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
-#include "oemol_internal.h"
-#include "pdb_format.h"
 
 namespace Vallis::MolIO {
 namespace structure {
@@ -96,7 +96,9 @@ struct CreatedAtoms {
     std::vector<TemplateResidue> templates;
 };
 
-const std::string& label_atom_id(const Atom& a) { return a.label_name.empty() ? a.name : a.label_name; }
+const std::string& label_atom_id(const Atom& a) {
+    return a.label_name.empty() ? a.name : a.label_name;
+}
 
 int model_number_for(const Structure& s, const Model& model) {
     if (s.meta.model_numbers_explicit) return model.number;
@@ -107,21 +109,25 @@ int model_number_for(const Structure& s, const Model& model) {
 /// wwPDB entries copy CCD templates without charges, in one fixed protonation
 /// state; applying them would undo the PDB-reader perception they must match.
 bool charges_every_atom(const Component& c) {
-    return !c.atoms.empty() && std::all_of(c.atoms.begin(), c.atoms.end(),
-                                           [](const ComponentAtom& a) { return a.charge.has_value(); });
+    return !c.atoms.empty() &&
+           std::all_of(c.atoms.begin(), c.atoms.end(),
+                       [](const ComponentAtom& a) { return a.charge.has_value(); });
 }
 
 /// Connections that become bonds of a model without Model::bonds. metalc
 /// links stay data only: OEChem's PDB reader leaves metals unbonded despite
 /// LINK records, and bonding them would neutralize the metal and the
 /// coordinating carboxylates during charge and bond-order perception.
-bool bonds_through_connection(const Connection& c) { return c.type == "disulf" || c.type == "covale"; }
+bool bonds_through_connection(const Connection& c) {
+    return c.type == "disulf" || c.type == "covale";
+}
 
 const Component* template_for(const Residue& res,
                               const std::unordered_map<std::string, const Component*>& comps) {
     auto it = comps.find(res.label_comp_id);
     if (it == comps.end()) it = comps.find(res.name);
-    if (it == comps.end() || !it->second->has_template || !charges_every_atom(*it->second)) return nullptr;
+    if (it == comps.end() || !it->second->has_template || !charges_every_atom(*it->second))
+        return nullptr;
     return it->second;
 }
 
@@ -146,7 +152,8 @@ CreatedAtoms create_atoms(const Structure& s, const Model& model, bool all_alt_l
             for (const Residue& r : c.residues) {
                 for (const Atom& a : r.atoms) {
                     out.first_model_label.emplace(
-                        partner_key(c.auth_id, r.seq_num, r.icode, r.name, a.name, ' '), label_atom_id(a));
+                        partner_key(c.auth_id, r.seq_num, r.icode, r.name, a.name, ' '),
+                        label_atom_id(a));
                 }
             }
         }
@@ -177,7 +184,8 @@ CreatedAtoms create_atoms(const Structure& s, const Model& model, bool all_alt_l
                 r.SetName(res.name.size() < 3 ? rjust(res.name, 3) : res.name);
                 // SetChainID would truncate a multi-character author chain;
                 // ChainID is the first character of ExtChainID anyway.
-                const std::string ext_chain = chain.auth_id.empty() ? std::string(" ") : chain.auth_id;
+                const std::string ext_chain =
+                    chain.auth_id.empty() ? std::string(" ") : chain.auth_id;
                 r.SetExtChainID(ext_chain);
                 r.SetResidueNumber(res.seq_num);
                 r.SetInsertCode(res.icode);
@@ -204,14 +212,16 @@ CreatedAtoms create_atoms(const Structure& s, const Model& model, bool all_alt_l
                                                    atom.name, atom.alt_loc),
                                        oa);
                 out.by_partner_any_alt.emplace(
-                    partner_key(chain.auth_id, res.seq_num, res.icode, res.name, atom.name, ' '), oa);
+                    partner_key(chain.auth_id, res.seq_num, res.icode, res.name, atom.name, ' '),
+                    oa);
                 if (out.labels_indexed) {
                     const std::string& label = label_atom_id(atom);
-                    out.by_label.emplace(partner_key(chain.auth_id, res.seq_num, res.icode, res.name,
-                                                     label, atom.alt_loc),
+                    out.by_label.emplace(partner_key(chain.auth_id, res.seq_num, res.icode,
+                                                     res.name, label, atom.alt_loc),
                                          oa);
                     out.by_label_any_alt.emplace(
-                        partner_key(chain.auth_id, res.seq_num, res.icode, res.name, label, ' '), oa);
+                        partner_key(chain.auth_id, res.seq_num, res.icode, res.name, label, ' '),
+                        oa);
                 }
                 if (tr.comp != nullptr) tr.atoms.emplace_back(&atom, oa);
             }
@@ -234,16 +244,19 @@ OEChem::OEAtomBase* find_in(const std::unordered_map<std::string, OEChem::OEAtom
 }
 
 OEChem::OEAtomBase* find_partner(const CreatedAtoms& atoms, const ConnPartner& p) {
-    if (!atoms.labels_indexed) return find_in(atoms.by_partner, atoms.by_partner_any_alt, p, p.atom);
+    if (!atoms.labels_indexed)
+        return find_in(atoms.by_partner, atoms.by_partner_any_alt, p, p.atom);
     // p.atom names an atom of models[0]: its label atom id names the same
     // atom in every model, whatever author name this one gives it, and this
     // model's atom of that author name may be another one.
     const auto it = atoms.first_model_label.find(
         partner_key(p.res.chain, p.res.seq_num, p.res.icode, p.res.name, p.atom, ' '));
-    if (it != atoms.first_model_label.end()) return find_in(atoms.by_label, atoms.by_label_any_alt, p, it->second);
+    if (it != atoms.first_model_label.end())
+        return find_in(atoms.by_label, atoms.by_label_any_alt, p, it->second);
     // An atom models[0] lacks: the reader took its author name from a later
     // model, else left the label atom id.
-    if (OEChem::OEAtomBase* a = find_in(atoms.by_partner, atoms.by_partner_any_alt, p, p.atom)) return a;
+    if (OEChem::OEAtomBase* a = find_in(atoms.by_partner, atoms.by_partner_any_alt, p, p.atom))
+        return a;
     return find_in(atoms.by_label, atoms.by_label_any_alt, p, p.atom);
 }
 
@@ -286,8 +299,7 @@ void add_explicit_bonds(const Structure& s, const CreatedAtoms& atoms, OEChem::O
 }
 
 /// Restores template bond orders and charges that perception overwrote.
-void apply_template_overlay(const std::vector<TemplateResidue>& templates,
-                            OEChem::OEMolBase& mol) {
+void apply_template_overlay(const std::vector<TemplateResidue>& templates, OEChem::OEMolBase& mol) {
     for (const TemplateResidue& tr : templates) {
         std::map<std::pair<std::string, std::string>, int> bond_order;
         std::unordered_set<std::string> template_atoms;
@@ -475,10 +487,11 @@ void build(const Structure& s, const Model& model, bool with_header, unsigned in
     // built and on the entity data in the MMCIF block, so it is checked on the
     // finished molecule, by the derivation from_oemol itself runs. If it
     // would not, the residues get their label ids.
-    if (atoms.reader_labels && !derives_label_ids(mol, s.meta.labels_derived)) set_label_ids(model, atoms);
+    if (atoms.reader_labels && !derives_label_ids(mol, s.meta.labels_derived))
+        set_label_ids(model, atoms);
 }
 
-}  // namespace
+} // namespace
 
 bool needs_label_index(const Structure& s, const Model& model) {
     // Only add_explicit_bonds resolves partners, for a model without bonds.
@@ -507,5 +520,5 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
     }
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

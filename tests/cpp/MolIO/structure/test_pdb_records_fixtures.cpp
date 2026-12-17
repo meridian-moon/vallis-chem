@@ -14,8 +14,8 @@
 #include <vector>
 
 #include "../../../../src/MolIO/structure/pdb_format.h"
-#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "support/fixtures.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 namespace {
 
@@ -91,8 +91,8 @@ TEST(PdbRecordsFixtures, Buk) { expect_round_trip("2buk.pdb.gz"); }
 TEST(PdbRecordsFixtures, InterleavedOrderCanonicalizes) {
     const std::vector<PdbRecord> in = oechem_pairs(fixture_path("interleaved_model1.pdb"));
     // The test means something only if the input puts USER before REMARK 2.
-    const auto user =
-        std::find_if(in.begin(), in.end(), [](const PdbRecord& r) { return trim_tag(r.first) == "USER"; });
+    const auto user = std::find_if(in.begin(), in.end(),
+                                   [](const PdbRecord& r) { return trim_tag(r.first) == "USER"; });
     const auto remark = std::find_if(in.begin(), in.end(), [](const PdbRecord& r) {
         return Vallis::MolIO::structure::remark_number(r) == 2;
     });
@@ -107,4 +107,4 @@ TEST(PdbRecordsFixtures, InterleavedOrderCanonicalizes) {
     EXPECT_TRUE(pdb_logically_equal(joined(in), joined(out)));
 }
 
-}  // namespace
+} // namespace

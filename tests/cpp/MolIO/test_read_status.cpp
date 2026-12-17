@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
 #include <vallis/chem/MolIO/mol_range.h>
+#include <vallis/chem/MolIO/pipeline.h>
 #include <vallis/chem/MolIO/read.h>
 #include <vallis/chem/MolIO/read_status.h>
-#include <vallis/chem/MolIO/pipeline.h>
 
 #include <oechem.h>
 
@@ -124,6 +124,7 @@ TEST(ReadStatus, DefaultAdapterCannotDistinguishEofFromError) {
     public:
         explicit BooleanOnlySource(bool will_succeed) : will_succeed_(will_succeed) {}
         bool next(OEChem::OEGraphMol&) override { return will_succeed_; }
+
     private:
         bool will_succeed_;
     };
@@ -151,14 +152,15 @@ TEST(ReadStatus, RecordErrorLeavesMolCleared) {
 
     Vallis::MolIO::ReadResult result = range.try_read_into(mol);
     EXPECT_EQ(Vallis::MolIO::ReadStatus::RecordError, result.status);
-    EXPECT_EQ(0u, mol.NumAtoms());  // Cleared
+    EXPECT_EQ(0u, mol.NumAtoms()); // Cleared
 }
 
 // ============================================================================
 // OEChem Behavior Documentation Tests
 // ============================================================================
 
-const std::string LENIENT_SDF = std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/corrupt_middle_record.sdf";
+const std::string LENIENT_SDF =
+    std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/corrupt_middle_record.sdf";
 const std::string CLEAN_SDF = std::string(VALLIS_MOLIO_TEST_DATA_DIR) + "/two_molecules.sdf";
 
 TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
@@ -178,7 +180,9 @@ TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
         OEChem::OEGraphMol mol;
         const Vallis::MolIO::ReadResult result = range.try_read_into(mol);
         statuses.push_back(result.status);
-        if (result.status == Vallis::MolIO::ReadStatus::EndOfStream) { break; }
+        if (result.status == Vallis::MolIO::ReadStatus::EndOfStream) {
+            break;
+        }
         if (result.status == Vallis::MolIO::ReadStatus::Ok) {
             titles.emplace_back(mol.GetTitle());
         }
@@ -189,13 +193,13 @@ TEST(OEChemBehavior, SdfReaderIsLenientAboutMalformedCountsLines) {
     // only returns two: it reads ethanol, internally skips the malformed "broken"
     // record (which has no valid counts line), and reads methanol directly.
     ASSERT_EQ(3u, statuses.size());
-    EXPECT_EQ(Vallis::MolIO::ReadStatus::Ok, statuses[0]);        // ethanol
-    EXPECT_EQ(Vallis::MolIO::ReadStatus::Ok, statuses[1]);        // methanol (broken skipped)
+    EXPECT_EQ(Vallis::MolIO::ReadStatus::Ok, statuses[0]); // ethanol
+    EXPECT_EQ(Vallis::MolIO::ReadStatus::Ok, statuses[1]); // methanol (broken skipped)
     EXPECT_EQ(Vallis::MolIO::ReadStatus::EndOfStream, statuses[2]);
 
     EXPECT_EQ(2u, titles.size());
     EXPECT_EQ("ethanol", titles[0]);
-    EXPECT_EQ("methanol", titles[1]);  // broken was silently skipped
+    EXPECT_EQ("methanol", titles[1]); // broken was silently skipped
 }
 
 TEST(OEChemBehavior, OEChemSourceReportsNoResynchronization) {
@@ -212,7 +216,9 @@ TEST(OEChemBehavior, BooleanReadStillTruncatesOnError) {
     Vallis::MolIO::MolRange range = Vallis::MolIO::read(LENIENT_SDF);
     std::size_t count = 0;
     OEChem::OEGraphMol mol;
-    while (range.read_into(mol)) { ++count; }
+    while (range.read_into(mol)) {
+        ++count;
+    }
     // OEChem silently skipped the broken record, returning only 2 molecules
     EXPECT_EQ(2u, count);
 }
@@ -242,7 +248,7 @@ TEST(ReadStatus, DynamicDispatchPreservedInTryNext) {
     SUCCEED();
 }
 
-}  // namespace
+} // namespace
 
 // ============================================================================
 // Pipeline Adapter Tests
@@ -258,9 +264,8 @@ TEST(PipelineAdapters, FilterPreservesRecordError) {
     Vallis::MolIO::MolRange range(std::make_unique<ScriptedMolSource>(script, true));
 
     // Filter that accepts all molecules
-    auto filtered = Vallis::MolIO::filter(std::move(range), [](const OEChem::OEMolBase&) {
-        return true;
-    });
+    auto filtered =
+        Vallis::MolIO::filter(std::move(range), [](const OEChem::OEMolBase&) { return true; });
 
     EXPECT_TRUE(filtered.can_resynchronize());
 
@@ -347,9 +352,8 @@ TEST(PipelineAdapters, TransformPreservesRecordError) {
     Vallis::MolIO::MolRange range(std::make_unique<ScriptedMolSource>(script, false));
 
     // Transform that sets a property
-    auto transformed = Vallis::MolIO::transform(std::move(range), [](OEChem::OEMolBase& mol) {
-        mol.SetTitle("transformed");
-    });
+    auto transformed = Vallis::MolIO::transform(
+        std::move(range), [](OEChem::OEMolBase& mol) { mol.SetTitle("transformed"); });
 
     EXPECT_FALSE(transformed.can_resynchronize());
 

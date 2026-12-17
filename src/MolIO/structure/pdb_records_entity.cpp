@@ -18,8 +18,8 @@ namespace structure {
 
 namespace {
 
-constexpr std::size_t FIRST_TEXT_WIDTH = 70;  // columns 11-80
-constexpr std::size_t NEXT_TEXT_WIDTH = 69;   // columns 12-80
+constexpr std::size_t FIRST_TEXT_WIDTH = 70; // columns 11-80
+constexpr std::size_t NEXT_TEXT_WIDTH = 69;  // columns 12-80
 
 /// One MOL_ID block of a COMPND or SOURCE record.
 struct Block {
@@ -133,7 +133,8 @@ std::string normalized_name(const std::string& text) {
 /// (Metadata::pdb_text_upper) and "; molecule: " then becomes a token.
 bool compnd_safe(std::string name) {
     for (char& ch : name) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    for (std::size_t semi = name.find(';'); semi != std::string::npos; semi = name.find(';', semi + 1)) {
+    for (std::size_t semi = name.find(';'); semi != std::string::npos;
+         semi = name.find(';', semi + 1)) {
         std::size_t at = semi + 1;
         while (at < name.size() && name[at] == ' ') ++at;
         if (token_end(name, at) != std::string::npos) return false;
@@ -162,7 +163,9 @@ void for_each_extra_name(const Structure& s, const std::string& id, F f) {
         if (entity == raw.items.size() || name == raw.items.size()) continue;
         for (std::size_t r = 0; r < raw.rows.size(); ++r) {
             const std::vector<std::string>& row = raw.rows[r];
-            if (row.size() <= std::max(entity, name) || raw_is_null(row[entity]) || raw_is_null(row[name])) continue;
+            if (row.size() <= std::max(entity, name) || raw_is_null(row[entity]) ||
+                raw_is_null(row[name]))
+                continue;
             if (text_from_raw(row[entity]) != id) continue;
             const std::string text = text_from_raw(row[name]);
             if (!text.empty() && compnd_safe(text)) f(c, r, text);
@@ -173,8 +176,9 @@ void for_each_extra_name(const Structure& s, const std::string& id, F f) {
 /// Names of entity \p id past the first, in row order.
 std::vector<std::string> extra_names(const Structure& s, const std::string& id) {
     std::vector<std::string> names;
-    for_each_extra_name(s, id,
-                        [&names](std::size_t, std::size_t, const std::string& name) { names.push_back(name); });
+    for_each_extra_name(s, id, [&names](std::size_t, std::size_t, const std::string& name) {
+        names.push_back(name);
+    });
     return names;
 }
 
@@ -190,7 +194,9 @@ std::string names_suffix(const std::vector<std::string>& names) {
 /// \p names is empty. \p names is empty or has one name per row.
 void set_extra_names(Structure& s, const std::string& id, const std::vector<std::string>& names) {
     std::vector<std::pair<std::size_t, std::size_t>> rows;
-    for_each_extra_name(s, id, [&rows](std::size_t c, std::size_t r, const std::string&) { rows.emplace_back(c, r); });
+    for_each_extra_name(s, id, [&rows](std::size_t c, std::size_t r, const std::string&) {
+        rows.emplace_back(c, r);
+    });
     if (rows.empty()) return;
     // One counter across categories, so each category takes its own share of \p names.
     std::size_t k = 0;
@@ -221,7 +227,8 @@ void set_extra_names(Structure& s, const std::string& id, const std::vector<std:
 /// entity's names in one comma-separated SYNONYM, mmCIF gives each its own
 /// `_entity_name_com` row.
 void emit_block(const Metadata& meta, const Entity& e, const std::vector<SpecToken>& tokens,
-                const std::string& synonym_suffix, bool last_block, std::vector<std::string>& lines) {
+                const std::string& synonym_suffix, bool last_block,
+                std::vector<std::string>& lines) {
     std::vector<std::pair<std::string, std::string>> items = {{"MOL_ID", e.id}};
     for (const SpecToken& t : tokens) {
         // CHAIN lists chain ids, which may be lower case; every other value is text.
@@ -247,8 +254,9 @@ void emit_family(const std::string& tag, bool is_compnd, const Structure& s,
     std::vector<std::string> lines;
     for (std::size_t i = 0; i < with_tokens.size(); ++i) {
         const Entity& e = *with_tokens[i];
-        emit_block(s.meta, e, is_compnd ? e.compnd : e.source, is_compnd ? names_suffix(extra_names(s, e.id)) : "",
-                   i + 1 == with_tokens.size(), lines);
+        emit_block(s.meta, e, is_compnd ? e.compnd : e.source,
+                   is_compnd ? names_suffix(extra_names(s, e.id)) : "", i + 1 == with_tokens.size(),
+                   lines);
     }
     for (std::size_t i = 0; i < lines.size(); ++i) {
         if (i == 0) {
@@ -284,7 +292,7 @@ bool in_entity_order(const std::vector<Block>& blocks, const Structure& s) {
     return true;
 }
 
-}  // namespace
+} // namespace
 
 void write_compnd_source(const Structure& s, std::vector<PdbRecord>& out) {
     emit_family("COMPND", true, s, out);
@@ -293,7 +301,8 @@ void write_compnd_source(const Structure& s, std::vector<PdbRecord>& out) {
 
 void read_compnd_source(const std::vector<PdbRecord>& records, Structure& s) {
     std::vector<PdbRecord> compnd, source;
-    for (const PdbRecord& r : records) (col(r.first, 1, 6) == "COMPND" ? compnd : source).push_back(r);
+    for (const PdbRecord& r : records)
+        (col(r.first, 1, 6) == "COMPND" ? compnd : source).push_back(r);
     for (Entity& e : s.entities) {
         e.compnd.clear();
         e.source.clear();
@@ -311,7 +320,8 @@ void read_compnd_source(const std::vector<PdbRecord>& records, Structure& s) {
             for (const PdbRecord& r : group) lines.push_back(&r);
             std::string text;
             std::optional<std::vector<Block>> blocks(std::vector<Block>{});
-            if (!join_text(lines, text) || !parse_blocks(text, *blocks) || !in_entity_order(*blocks, s)) {
+            if (!join_text(lines, text) || !parse_blocks(text, *blocks) ||
+                !in_entity_order(*blocks, s)) {
                 blocks.reset();
                 return blocks;
             }
@@ -332,7 +342,7 @@ void read_compnd_source(const std::vector<PdbRecord>& records, Structure& s) {
                         // lower() keeps lengths, so each name sits where its row's did.
                         std::size_t at = start;
                         for (const std::string& row : rows) {
-                            at += 2;  // ", "
+                            at += 2; // ", "
                             names.push_back(t.second.substr(at, row.size()));
                             at += row.size();
                         }
@@ -358,15 +368,18 @@ void read_compnd_source(const std::vector<PdbRecord>& records, Structure& s) {
     // The family as the writer would give it once the blocks are applied,
     // verbatim since the records are.
     const auto renderer = [&s, &names_from_compnd](bool is_compnd) {
-        return [&s, &names_from_compnd, is_compnd](const std::vector<Block>& blocks, std::vector<PdbRecord>& out) {
+        return [&s, &names_from_compnd, is_compnd](const std::vector<Block>& blocks,
+                                                   std::vector<PdbRecord>& out) {
             Structure scratch;
             scratch.entities = s.entities;
             if (is_compnd) {
                 scratch.extra_rows = s.extra_rows;
-                for (const auto& [id, names] : names_from_compnd) set_extra_names(scratch, id, names);
+                for (const auto& [id, names] : names_from_compnd)
+                    set_extra_names(scratch, id, names);
             }
-            for (const Block& b : blocks) (is_compnd ? find_or_create(scratch, b.id).compnd
-                                                     : find_or_create(scratch, b.id).source) = b.tokens;
+            for (const Block& b : blocks)
+                (is_compnd ? find_or_create(scratch, b.id).compnd
+                           : find_or_create(scratch, b.id).source) = b.tokens;
             emit_family(is_compnd ? "COMPND" : "SOURCE", is_compnd, scratch, out);
         };
     };
@@ -397,8 +410,8 @@ std::vector<PdbRecord> repair_oechem_compnd(std::vector<PdbRecord> records) {
     };
     const auto is_compnd = [](const PdbRecord& r) { return col(r.first, 1, 6) == "COMPND"; };
     std::size_t first = 0;
-    while (first < records.size() &&
-           !(is_compnd(records[first]) && text_of(records[first]).compare(0, 10, "MOLECULE: ") == 0)) {
+    while (first < records.size() && !(is_compnd(records[first]) &&
+                                       text_of(records[first]).compare(0, 10, "MOLECULE: ") == 0)) {
         ++first;
     }
     // The value may wrap; its last line is the one before the next token line.
@@ -412,5 +425,5 @@ std::vector<PdbRecord> repair_oechem_compnd(std::vector<PdbRecord> records) {
     return records;
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

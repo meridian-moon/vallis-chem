@@ -6,10 +6,10 @@
 #include <oeplatform.h>
 #include <oesystem.h>
 
-#include "vallis/chem/MolIO/structure/mmcif.h"
-#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "../../../../src/MolIO/structure/pdb_format.h"
 #include "../support/fixtures.h"
+#include "vallis/chem/MolIO/structure/mmcif.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 namespace {
 using namespace Vallis::MolIO::structure;
@@ -63,7 +63,8 @@ TEST(PdbRemark, Remark350Monomer) {
         " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
         " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
     });
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     ASSERT_EQ(s.assemblies.size(), 1u);
     EXPECT_EQ(s.assemblies[0].software, "PISA");
     EXPECT_TRUE(s.extra_pdb_records.empty());
@@ -95,9 +96,10 @@ TEST(PdbRemark, Remark350TwoAssembliesSharingOperatorAndProperties) {
         " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
         " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
     }));
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     ASSERT_EQ(s.assemblies.size(), 2u);
-    EXPECT_EQ(s.operators.size(), 2u);  // id 1 is shared, not duplicated
+    EXPECT_EQ(s.operators.size(), 2u); // id 1 is shared, not duplicated
     ASSERT_EQ(s.assemblies[0].properties.size(), 3u);
     EXPECT_EQ(s.assemblies[0].properties[0].first, "ABSA (A^2)");
     EXPECT_DOUBLE_EQ(s.assemblies[0].properties[2].second, -25.0);
@@ -121,7 +123,8 @@ TEST(PdbRemark, Remark350ChainContinuationAndSeveralGens) {
         " 350   BIOMT2   2  1.000000  0.000000  0.000000        0.00000",
         " 350   BIOMT3   2  0.000000  0.000000 -1.000000        3.25000",
     }));
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     ASSERT_EQ(s.assemblies.size(), 1u);
     ASSERT_EQ(s.assemblies[0].gens.size(), 2u);
     EXPECT_EQ(s.assemblies[0].gens[0].chains.size(), 14u);
@@ -139,7 +142,8 @@ TEST(PdbRemark, Remark350UnrecognizedLinePassesThroughWholeAndInOrder) {
         " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
         " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
     }));
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.assemblies.empty());
     EXPECT_TRUE(s.operators.empty());
     EXPECT_EQ(s.extra_pdb_records, in);
@@ -164,7 +168,8 @@ TEST(PdbRemark, Remark350SerialReusedWithDifferentMatrixIsMapped) {
         " 350   BIOMT2   1  0.000000 -1.000000  0.000000        0.00000",
         " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
     }));
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     ASSERT_EQ(s.assemblies.size(), 2u);
     ASSERT_EQ(s.operators.size(), 2u);
     EXPECT_NE(s.operators[0].id, s.operators[1].id);
@@ -203,13 +208,13 @@ TEST(PdbRemark, Remark350SkipsAssemblyWithUnresolvedOperator) {
     EXPECT_NE(warnings.str().find("assembly '2': unresolved operator id(s) 7"), std::string::npos)
         << warnings.str();
     EXPECT_EQ(out, R(with_preamble({
-        " 350",
-        " 350 BIOMOLECULE: 1",
-        " 350 APPLY THE FOLLOWING TO CHAINS: A",
-        " 350   BIOMT1   1  1.000000  0.000000  0.000000        0.00000",
-        " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
-        " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
-    })));
+                       " 350",
+                       " 350 BIOMOLECULE: 1",
+                       " 350 APPLY THE FOLLOWING TO CHAINS: A",
+                       " 350   BIOMT1   1  1.000000  0.000000  0.000000        0.00000",
+                       " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
+                       " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
+                   })));
 }
 
 TEST(PdbRemark, Remark350OnlyUnresolvedAssemblyWritesNothing) {
@@ -235,7 +240,8 @@ TEST(PdbRemark, Remark465And470) {
         " 465     MET A     0",
         " 465     ALA A     1",
     });
-    Structure s; from_pdb_records(in465, s);
+    Structure s;
+    from_pdb_records(in465, s);
     ASSERT_EQ(s.missing_residues.size(), 2u);
     EXPECT_EQ(to_pdb_records(s), in465);
 
@@ -249,7 +255,8 @@ TEST(PdbRemark, Remark465And470) {
         " 470     ASP A   9    OD2",
         " 470     LYS A  30    CD   CE   NZ",
     });
-    Structure t; from_pdb_records(in470, t);
+    Structure t;
+    from_pdb_records(in470, t);
     ASSERT_EQ(t.missing_atoms.size(), 2u);
     EXPECT_EQ(t.missing_atoms[1].atoms, (std::vector<std::string>{"CD", "CE", "NZ"}));
     EXPECT_EQ(to_pdb_records(t), in470);
@@ -275,7 +282,8 @@ TEST(PdbRemark, Remark470WrapsLongAtomListAcrossRows) {
     m.res.name = "ASP";
     m.res.chain = "A";
     m.res.seq_num = 9;
-    for (int i = 1; i <= 12; ++i) m.atoms.push_back(i < 10 ? "AA0" + std::to_string(i) : "AA" + std::to_string(i));
+    for (int i = 1; i <= 12; ++i)
+        m.atoms.push_back(i < 10 ? "AA0" + std::to_string(i) : "AA" + std::to_string(i));
     s.missing_atoms.push_back(m);
 
     const auto records = to_pdb_records(s);
@@ -285,7 +293,8 @@ TEST(PdbRemark, Remark470WrapsLongAtomListAcrossRows) {
     EXPECT_EQ(records, R(expected));
     for (const auto& r : records) EXPECT_LE(r.first.size() + r.second.size(), 80u);
 
-    Structure t; from_pdb_records(records, t);
+    Structure t;
+    from_pdb_records(records, t);
     ASSERT_EQ(t.missing_atoms.size(), 1u);
     EXPECT_EQ(t.missing_atoms[0].atoms, m.atoms);
     EXPECT_TRUE(t.extra_pdb_records.empty());
@@ -296,7 +305,8 @@ TEST(PdbRemark, Remark470ContinuationRowsMergeIntoOneEntry) {
     auto values = HEADER_470;
     values.push_back(ROW_470_FIRST);
     values.push_back(ROW_470_SECOND);
-    Structure s; from_pdb_records(R(values), s);
+    Structure s;
+    from_pdb_records(R(values), s);
     ASSERT_EQ(s.missing_atoms.size(), 1u);
     EXPECT_EQ(s.missing_atoms[0].atoms.size(), 12u);
     EXPECT_EQ(s.missing_atoms[0].atoms.front(), "AA01");
@@ -308,7 +318,8 @@ TEST(PdbRemark, Remark470SplitAtOtherPointPassesThrough) {
     values.push_back(" 470     ASP A   9    AA01 AA02 AA03 AA04 AA05 AA06");
     values.push_back(" 470     ASP A   9    AA07 AA08 AA09 AA10 AA11 AA12");
     const auto in = R(values);
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.missing_atoms.empty());
     EXPECT_EQ(s.extra_pdb_records.size(), in.size());
     EXPECT_EQ(to_pdb_records(s), in);
@@ -319,7 +330,8 @@ TEST(PdbRemark, Remark465WithInsertionCodeAndModelColumn) {
     values.push_back(" 465   1 MET A    12A");
     values.push_back(" 465   2 GLY B    -3");
     const auto in = R(values);
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     ASSERT_EQ(s.missing_residues.size(), 2u);
     EXPECT_EQ(s.missing_residues[0].model, 1);
     EXPECT_EQ(s.missing_residues[0].res.icode, 'A');
@@ -335,7 +347,8 @@ TEST(PdbRemark, Remark465MalformedRowPassesThroughWholeAndInOrder) {
     values.push_back(" 465     ALA A     X");
     values.push_back(" 465     GLY A     2");
     const auto in = R(values);
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.missing_residues.empty());
     EXPECT_EQ(s.extra_pdb_records, in);
     EXPECT_EQ(to_pdb_records(s), in);
@@ -349,7 +362,8 @@ TEST(PdbRemark, Remark470MalformedAndUnknownTextPassThrough) {
         " 470   M RES CSSEQI  ATOMS",
         " 470     ASP A   9    OD2",
     });
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.missing_atoms.empty());
     EXPECT_EQ(s.extra_pdb_records, in);
     EXPECT_EQ(to_pdb_records(s), in);
@@ -370,7 +384,8 @@ TEST(PdbRemark, RemarksSortByNumberAmongOtherRemarks) {
     in.insert(in.end(), r350.begin(), r350.end());
     in.insert(in.end(), other.begin(), other.end());
     in.insert(in.end(), r465.begin(), r465.end());
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_EQ(to_pdb_records(s), in);
 }
 
@@ -379,10 +394,10 @@ std::vector<PdbRecord> assembly_over(const std::vector<std::string>& chain_lines
     std::vector<std::string> lines = {" 350", " 350 BIOMOLECULE: 1"};
     lines.insert(lines.end(), chain_lines.begin(), chain_lines.end());
     lines.insert(lines.end(), {
-        " 350   BIOMT1   1  1.000000  0.000000  0.000000        0.00000",
-        " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
-        " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
-    });
+                                  " 350   BIOMT1   1  1.000000  0.000000  0.000000        0.00000",
+                                  " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
+                                  " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
+                              });
     return R(with_preamble(lines));
 }
 
@@ -403,7 +418,8 @@ TEST(PdbRemark, Remark350WwpdbChainWrapping) {
     };
     for (const auto& list : lists) {
         const auto in = assembly_over(list);
-        Structure s; from_pdb_records(in, s);
+        Structure s;
+        from_pdb_records(in, s);
         ASSERT_EQ(s.assemblies.size(), 1u) << list.front();
         EXPECT_TRUE(s.extra_pdb_records.empty()) << list.front();
         EXPECT_EQ(to_pdb_records(s), in) << list.front();
@@ -419,7 +435,8 @@ TEST(PdbRemark, Remark350FixtureAon) {
         records.push_back(split_line(line));
         if (remark_number(records.back()) == 350) source_350.push_back(records.back());
     }
-    Structure s; from_pdb_records(records, s);
+    Structure s;
+    from_pdb_records(records, s);
     ASSERT_EQ(s.assemblies.size(), 1u);
     EXPECT_EQ(s.assemblies[0].gens[0].chains.size(), 21u);
     for (const PdbRecord& r : s.extra_pdb_records) EXPECT_NE(remark_number(r), 350) << r.second;
@@ -443,7 +460,8 @@ TEST(PdbRemark, Remark350FractionalAreasMapped) {
         " 350   BIOMT2   1  0.000000  1.000000  0.000000        0.00000",
         " 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000",
     }));
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     ASSERT_EQ(s.assemblies.size(), 1u);
     EXPECT_DOUBLE_EQ(s.assemblies[0].properties[0].second, 1230.5);
     EXPECT_EQ(to_pdb_records(s), in);
@@ -453,7 +471,8 @@ TEST(PdbRemark, Remark350FractionalAreasMapped) {
 /// operator once.
 TEST(PdbRemark, UnresolvedOperatorWarningListsEachIdOnce) {
     Structure s;
-    s.assemblies.push_back(Assembly{"1", "", "", "", {}, {AssemblyGen{{"A"}, {3}}, AssemblyGen{{"B"}, {3, 4}}}});
+    s.assemblies.push_back(
+        Assembly{"1", "", "", "", {}, {AssemblyGen{{"A"}, {3}}, AssemblyGen{{"B"}, {3, 4}}}});
     OEPlatform::oeosstream text;
     OESystem::OEThrow.SetOutputStream(text);
     to_pdb_records(s);
@@ -466,13 +485,14 @@ TEST(PdbRemark, UnresolvedOperatorWarningListsEachIdOnce) {
 TEST(PdbRemark, Remark350OtherPropertiesWriteNoLine) {
     Structure s;
     s.operators.push_back(Operator{1, Transform(), "identity operation"});
-    s.assemblies.push_back(Assembly{"1", "", "", "", {{"ABSA (A^2)", 1230.0}, {"OTHER (X)", 5.0}},
-                                    {AssemblyGen{{"A"}, {1}}}});
+    s.assemblies.push_back(Assembly{
+        "1", "", "", "", {{"ABSA (A^2)", 1230.0}, {"OTHER (X)", 5.0}}, {AssemblyGen{{"A"}, {1}}}});
     const auto out = to_pdb_records(s);
     for (const PdbRecord& r : out) EXPECT_EQ(r.second.find("OTHER"), std::string::npos) << r.second;
-    EXPECT_NE(std::find(out.begin(), out.end(), PdbRecord{"REMARK", " 350 TOTAL BURIED SURFACE AREA: 1230 ANGSTROM**2"}),
+    EXPECT_NE(std::find(out.begin(), out.end(),
+                        PdbRecord{"REMARK", " 350 TOTAL BURIED SURFACE AREA: 1230 ANGSTROM**2"}),
               out.end());
     EXPECT_EQ(s.assemblies[0].properties.size(), 2u);
 }
 
-}  // namespace
+} // namespace

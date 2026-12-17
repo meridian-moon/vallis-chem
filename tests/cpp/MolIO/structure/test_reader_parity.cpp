@@ -17,10 +17,10 @@
 #include <vector>
 
 #include "../../../../src/MolIO/structure/pdb_format.h"
+#include "support/fixtures.h"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/oemol_bridge.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
-#include "support/fixtures.h"
 
 namespace {
 
@@ -59,7 +59,8 @@ void expect_same_molecule_atoms(const OEChem::OEMolBase& ours, const OEChem::OEM
 void expect_same_molecule(const OEChem::OEMolBase& ours, const OEChem::OEMolBase& theirs) {
     expect_same_molecule_atoms(ours, theirs);
     EXPECT_EQ(std::string(ours.GetTitle()), std::string(theirs.GetTitle()));
-    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(mapped_pairs(theirs, true), mapped_pairs(ours, false)));
+    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(mapped_pairs(theirs, true),
+                                                         mapped_pairs(ours, false)));
 }
 
 void expect_parity(const std::string& id) {
@@ -75,7 +76,8 @@ void expect_parity(const std::string& id) {
         expect_same_molecule(ours, theirs);
     }
     OEChem::OEGraphMol extra;
-    EXPECT_FALSE(OEChem::OEReadMolecule(ifs, extra)) << id << ": OEChem read more records than models";
+    EXPECT_FALSE(OEChem::OEReadMolecule(ifs, extra))
+        << id << ": OEChem read more records than models";
 }
 
 TEST(ReaderParity, Crn) { expect_parity("1crn"); }
@@ -91,7 +93,8 @@ TEST(ReaderParity, Buk) { expect_parity("2buk"); }
 // "first alt loc of each atom" all disagree with OEChem, which keeps only
 // alt loc ' ', 'A' or '1': N is B then A, CA is A (0.30) then B (0.70), CB
 // is C, B, A, OG has only B and C, and ILE CB is '2' then '1'.
-constexpr const char* ALT_LOC_PDB = R"(ATOM      1  N  BSER A   6       8.975   6.686  14.796  0.40  4.10           N
+constexpr const char* ALT_LOC_PDB =
+    R"(ATOM      1  N  BSER A   6       8.975   6.686  14.796  0.40  4.10           N
 ATOM      2  N  ASER A   6       8.875   6.686  14.796  0.60  4.20           N
 ATOM      3  CA ASER A   6       8.673   5.314  15.279  0.30  4.30           C
 ATOM      4  CA BSER A   6       8.773   5.314  15.279  0.70  4.40           C
@@ -187,4 +190,4 @@ TEST(ReaderParity, AltLocFlagKeepsEveryAlternateInFileOrder) {
                           "BAAB  CBABC    21");
 }
 
-}  // namespace
+} // namespace

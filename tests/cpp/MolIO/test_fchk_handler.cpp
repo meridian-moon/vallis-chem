@@ -8,13 +8,15 @@
 #include <vector>
 
 #include <oechem.h>
-#include <oesystem.h>  // OESystem::OEIter for GetAtoms()
+#include <oesystem.h> // OESystem::OEIter for GetAtoms()
 
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/fchk_handler.h"
 #include "vallis/chem/MolIO/format_registry.h"
 
-namespace Vallis::MolIO { void oeio_force_link_fchk_handler(); }
+namespace Vallis::MolIO {
+void oeio_force_link_fchk_handler();
+}
 
 namespace {
 
@@ -65,9 +67,9 @@ TEST(FchkReader, RealExampleReadsHofAndSkipsLargeArrays) {
         zs.push_back(it->GetAtomicNum());
     }
     ASSERT_EQ(zs.size(), 3u);
-    EXPECT_EQ(zs[0], 8u);  // O
-    EXPECT_EQ(zs[1], 9u);  // F
-    EXPECT_EQ(zs[2], 1u);  // H
+    EXPECT_EQ(zs[0], 8u); // O
+    EXPECT_EQ(zs[1], 9u); // F
+    EXPECT_EQ(zs[2], 1u); // H
 
     EXPECT_STREQ(mol.GetTitle(), "Example");
     EXPECT_NEAR(mol.GetDoubleData("Total Energy"), -175.4626954507162, 1e-9);
@@ -128,7 +130,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(FchkReader, ReadsTypedDataIntoOEMolBasePath) {
     Vallis::MolIO::builtin::FchkMolSource src(data_path("fchk_min.fchk"));
-    OEChem::OEMol mol;  // exercises next(OEMolBase&), the path SWIG/Python uses
+    OEChem::OEMol mol; // exercises next(OEMolBase&), the path SWIG/Python uses
     ASSERT_TRUE(src.next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
     EXPECT_TRUE(mol.HasData("Total Energy"));
@@ -171,13 +173,15 @@ TEST(FchkReader, SkipsHollerithArray) {
 }
 
 TEST(FchkRegistry, ResolvesExtensionsAndIsReadOnly) {
-    Vallis::MolIO::oeio_force_link_fchk_handler();  // ensure the TU is linked in
-    const Vallis::MolIO::FormatHandler* h = Vallis::MolIO::FormatRegistry::instance().lookup("mol.fchk");
+    Vallis::MolIO::oeio_force_link_fchk_handler(); // ensure the TU is linked in
+    const Vallis::MolIO::FormatHandler* h =
+        Vallis::MolIO::FormatRegistry::instance().lookup("mol.fchk");
     ASSERT_NE(h, nullptr);
     EXPECT_EQ(h->info().name, "FCHK");
     EXPECT_FALSE(h->info().supports_write);
 
-    const Vallis::MolIO::FormatHandler* h2 = Vallis::MolIO::FormatRegistry::instance().lookup("mol.fch");
+    const Vallis::MolIO::FormatHandler* h2 =
+        Vallis::MolIO::FormatRegistry::instance().lookup("mol.fch");
     ASSERT_NE(h2, nullptr);
     EXPECT_EQ(h2->info().name, "FCHK");
 }
@@ -187,4 +191,4 @@ TEST(FchkRegistry, MakeWriterThrows) {
     EXPECT_THROW(handler.make_writer("out.fchk", std::any{}), Vallis::MolIO::FormatError);
 }
 
-}  // namespace
+} // namespace

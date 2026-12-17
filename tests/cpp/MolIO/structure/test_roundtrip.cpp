@@ -26,11 +26,11 @@
 #include "../../../../src/MolIO/structure/mmcif_carriers.h"
 #include "../../../../src/MolIO/structure/pdb_format.h"
 #include "gemmi/cif.hpp"
+#include "support/fixtures.h"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/oemol_bridge.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
-#include "support/fixtures.h"
 
 namespace {
 
@@ -125,7 +125,8 @@ std::string repair_compnd(const std::string& pdb_text) {
 
 void expect_lossless(const std::string& file) {
     const std::string path = fixture_path(file);
-    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)), pdb_via_oeio_mmcif(path)));
+    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)),
+                                                         pdb_via_oeio_mmcif(path)));
 }
 
 TEST(Roundtrip, Lossless_Crn) { expect_lossless("1crn.pdb.gz"); }
@@ -138,7 +139,8 @@ TEST(Roundtrip, Lossless_InterleavedModel1) { expect_lossless("interleaved_model
 
 /// A PDB file from a program that writes COMPND as free text, without
 /// tokens: the family cannot be decoded, so it passes through verbatim.
-constexpr const char* FREE_TEXT_COMPND = R"(HEADER    TEST STRUCTURE                          01-JAN-20   9ZZZ
+constexpr const char* FREE_TEXT_COMPND =
+    R"(HEADER    TEST STRUCTURE                          01-JAN-20   9ZZZ
 COMPND    LYSOZYME FROM AN OLDER PROGRAM
 ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
 ATOM      2  CA  GLY A   1       1.458   0.000   0.000  1.00 10.00           C
@@ -157,12 +159,15 @@ std::string expect_lossless_text(const std::string& name, const std::string& tex
         out << text;
     }
     const std::string via = pdb_via_oeio_mmcif(path);
-    EXPECT_TRUE(Vallis::MolIO::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)), via));
+    EXPECT_TRUE(
+        Vallis::MolIO::test::pdb_logically_equal(repair_compnd(oechem_pdb_to_pdb(path)), via));
     std::remove(path.c_str());
     return via;
 }
 
-TEST(Roundtrip, Lossless_FreeTextCompnd) { expect_lossless_text("free_text_compnd.pdb", FREE_TEXT_COMPND); }
+TEST(Roundtrip, Lossless_FreeTextCompnd) {
+    expect_lossless_text("free_text_compnd.pdb", FREE_TEXT_COMPND);
+}
 
 /// Lines of \p pdb_text starting with \p prefix.
 std::vector<std::string> lines_starting(const std::string& pdb_text, const std::string& prefix) {
@@ -170,14 +175,16 @@ std::vector<std::string> lines_starting(const std::string& pdb_text, const std::
     std::istringstream in(pdb_text);
     std::string line;
     while (std::getline(in, line)) {
-        if (line.compare(0, prefix.size(), prefix) == 0) out.push_back(line.substr(0, line.find_last_not_of(' ') + 1));
+        if (line.compare(0, prefix.size(), prefix) == 0)
+            out.push_back(line.substr(0, line.find_last_not_of(' ') + 1));
     }
     return out;
 }
 
 /// A glycine and an EDO ligand; HET_LINES go between HEADER and the atoms.
 std::string het_test_pdb(const std::string& het_lines) {
-    return std::string("HEADER    TEST STRUCTURE                          01-JAN-20   9ZZY\n") + het_lines +
+    return std::string("HEADER    TEST STRUCTURE                          01-JAN-20   9ZZY\n") +
+           het_lines +
            R"(ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
 ATOM      2  CA  GLY A   1       1.458   0.000   0.000  1.00 10.00           C
 ATOM      3  C   GLY A   1       2.009   1.420   0.000  1.00 10.00           C
@@ -197,20 +204,25 @@ constexpr const char* ORPHAN_HET = "HET    SO4  A 201       5\n";
 /// The codec decodes the first HET of a residue and passes a duplicate
 /// through; the decoded one must not take the duplicate's private row with it.
 TEST(Roundtrip, Lossless_DuplicateHet) {
-    const std::string via = expect_lossless_text("duplicate_het.pdb", het_test_pdb(std::string(EDO_HET) + EDO_HET));
+    const std::string via =
+        expect_lossless_text("duplicate_het.pdb", het_test_pdb(std::string(EDO_HET) + EDO_HET));
     EXPECT_EQ(lines_starting(via, "HET   ").size(), 2u) << via;
 }
 
 /// A HET for a residue absent from the atoms cannot be decoded, so it passes
 /// through next to the HET regenerated for the residue that is present.
 TEST(Roundtrip, Lossless_HetWithoutAtoms) {
-    const std::string via = expect_lossless_text("orphan_het.pdb", het_test_pdb(std::string(EDO_HET) + ORPHAN_HET));
-    EXPECT_EQ(lines_starting(via, "HET    SO4"), (std::vector<std::string>{"HET    SO4  A 201       5"})) << via;
+    const std::string via =
+        expect_lossless_text("orphan_het.pdb", het_test_pdb(std::string(EDO_HET) + ORPHAN_HET));
+    EXPECT_EQ(lines_starting(via, "HET    SO4"),
+              (std::vector<std::string>{"HET    SO4  A 201       5"}))
+        << via;
 }
 
 /// The orphan HET comes before the decoded one, and must stay there.
 TEST(Roundtrip, Lossless_HetWithoutAtomsBeforeDecodedHet) {
-    const std::string via = expect_lossless_text("orphan_first.pdb", het_test_pdb(std::string(ORPHAN_HET) + EDO_HET));
+    const std::string via =
+        expect_lossless_text("orphan_first.pdb", het_test_pdb(std::string(ORPHAN_HET) + EDO_HET));
     EXPECT_EQ(lines_starting(via, "HET   "),
               (std::vector<std::string>{"HET    SO4  A 201       5", "HET    EDO  A 101       4"}))
         << via;
@@ -220,7 +232,8 @@ TEST(Roundtrip, Lossless_HetWithoutAtomsBeforeDecodedHet) {
 TEST(Roundtrip, Lossless_SecondHeader) {
     const std::string via = expect_lossless_text(
         "second_header.pdb",
-        het_test_pdb(std::string(EDO_HET) + "HEADER    SECOND HEADER                           02-FEB-21   8YYY\n"));
+        het_test_pdb(std::string(EDO_HET) +
+                     "HEADER    SECOND HEADER                           02-FEB-21   8YYY\n"));
     EXPECT_EQ(lines_starting(via, "HEADER").size(), 2u) << via;
 }
 
@@ -232,16 +245,17 @@ TEST(Roundtrip, Lossless_SecondHeader) {
 /// the method must not make the reader regenerate REMARK 2 next to it.
 TEST(Roundtrip, Lossless_NmrNonCanonicalRemark2) {
     const std::string via = expect_lossless_text(
-        "nmr_remark2.pdb", het_test_pdb(std::string(EDO_HET) + "EXPDTA    SOLUTION NMR\n"
-                                                               "REMARK   2 RESOLUTION. NOT APPLICABLE.\n"));
+        "nmr_remark2.pdb",
+        het_test_pdb(std::string(EDO_HET) + "EXPDTA    SOLUTION NMR\n"
+                                            "REMARK   2 RESOLUTION. NOT APPLICABLE.\n"));
     EXPECT_EQ(lines_starting(via, "REMARK   2"),
               (std::vector<std::string>{"REMARK   2 RESOLUTION. NOT APPLICABLE."}))
         << via;
 }
 
 TEST(Roundtrip, Lossless_NmrWithoutRemark2) {
-    const std::string via =
-        expect_lossless_text("nmr_no_remark2.pdb", het_test_pdb(std::string(EDO_HET) + "EXPDTA    SOLUTION NMR\n"));
+    const std::string via = expect_lossless_text(
+        "nmr_no_remark2.pdb", het_test_pdb(std::string(EDO_HET) + "EXPDTA    SOLUTION NMR\n"));
     EXPECT_TRUE(lines_starting(via, "REMARK   2").empty()) << via;
 }
 
@@ -249,34 +263,38 @@ TEST(Roundtrip, Lossless_NmrWithoutRemark2) {
 TEST(Roundtrip, Lossless_NotApplicableWithoutNmrMethod) {
     const std::string pair = "REMARK   2\nREMARK   2 RESOLUTION. NOT APPLICABLE.\n";
     expect_lossless_text("na_no_method.pdb", het_test_pdb(std::string(EDO_HET) + pair));
-    expect_lossless_text("na_xray.pdb",
-                         het_test_pdb(std::string(EDO_HET) + "EXPDTA    X-RAY DIFFRACTION\n" + pair));
+    expect_lossless_text(
+        "na_xray.pdb", het_test_pdb(std::string(EDO_HET) + "EXPDTA    X-RAY DIFFRACTION\n" + pair));
 }
 
 // The reader also derives a unit cell and an identity ORIGX from SCALE
 // (_atom_sites) for wwPDB files, which a PDB file need not have.
 
-constexpr const char* TEST_CRYST1 = "CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1           1\n";
-constexpr const char* TEST_SCALE = "SCALE1      0.100000  0.000000  0.000000        0.00000\n"
-                                   "SCALE2      0.000000  0.100000  0.000000        0.00000\n"
-                                   "SCALE3      0.000000  0.000000  0.100000        0.00000\n";
+constexpr const char* TEST_CRYST1 =
+    "CRYST1   10.000   10.000   10.000  90.00  90.00  90.00 P 1           1\n";
+constexpr const char* TEST_SCALE =
+    "SCALE1      0.100000  0.000000  0.000000        0.00000\n"
+    "SCALE2      0.000000  0.100000  0.000000        0.00000\n"
+    "SCALE3      0.000000  0.000000  0.100000        0.00000\n";
 
 /// An incomplete ORIGX passes through; it must not be regenerated as well.
 TEST(Roundtrip, Lossless_PartialOrigxWithScale) {
     const std::string via = expect_lossless_text(
-        "partial_origx.pdb", het_test_pdb(std::string(EDO_HET) + TEST_CRYST1 +
-                                          "ORIGX1      1.000000  0.000000  0.000000        0.00000\n" + TEST_SCALE));
+        "partial_origx.pdb",
+        het_test_pdb(std::string(EDO_HET) + TEST_CRYST1 +
+                     "ORIGX1      1.000000  0.000000  0.000000        0.00000\n" + TEST_SCALE));
     EXPECT_EQ(lines_starting(via, "ORIGX").size(), 1u) << via;
 }
 
 TEST(Roundtrip, Lossless_ScaleWithoutOrigx) {
-    const std::string via =
-        expect_lossless_text("no_origx.pdb", het_test_pdb(std::string(EDO_HET) + TEST_CRYST1 + TEST_SCALE));
+    const std::string via = expect_lossless_text(
+        "no_origx.pdb", het_test_pdb(std::string(EDO_HET) + TEST_CRYST1 + TEST_SCALE));
     EXPECT_TRUE(lines_starting(via, "ORIGX").empty()) << via;
 }
 
 TEST(Roundtrip, Lossless_ScaleWithoutCryst1) {
-    const std::string via = expect_lossless_text("no_cryst1.pdb", het_test_pdb(std::string(EDO_HET) + TEST_SCALE));
+    const std::string via =
+        expect_lossless_text("no_cryst1.pdb", het_test_pdb(std::string(EDO_HET) + TEST_SCALE));
     EXPECT_TRUE(lines_starting(via, "CRYST1").empty()) << via;
 }
 
@@ -355,7 +373,8 @@ TEST(Roundtrip, Lossless_NoHetRecordsEdited) {
     Component* edo = component_named(s, "EDO");
     ASSERT_NE(edo, nullptr);
     edo->name = "1,2-ETHANEDIOL";
-    EXPECT_EQ(record_lines(s, "HETNAM"), (std::vector<std::string>{"HETNAM     EDO 1,2-ETHANEDIOL"}));
+    EXPECT_EQ(record_lines(s, "HETNAM"),
+              (std::vector<std::string>{"HETNAM     EDO 1,2-ETHANEDIOL"}));
 }
 
 /// Inserts a copy of the first \p name residue of models[0] right after it,
@@ -378,7 +397,8 @@ void add_residue_copy(Structure& s, const std::string& name, int seq_num) {
 TEST(Roundtrip, Lossless_NoHetRecordsHetTextEdited) {
     Structure s = structure_via_mmcif("no_het_text_edit.pdb", het_water_pdb(""));
     s.het_text["A 101 EDO"] = "DOCKED POSE";
-    EXPECT_EQ(record_lines(s, "HET"), (std::vector<std::string>{"HET    EDO  A 101       4     DOCKED POSE"}));
+    EXPECT_EQ(record_lines(s, "HET"),
+              (std::vector<std::string>{"HET    EDO  A 101       4     DOCKED POSE"}));
 }
 
 /// So is a ligand added to docking output; the docked ligand gets its HET too.
@@ -411,12 +431,14 @@ TEST(Roundtrip, Lossless_NoWaterFormulFormulaEdited) {
 
 /// HET text is free text a program adds after the atom count; mmCIF has no
 /// item for it.
-constexpr const char* EDO_HET_WITH_TEXT = "HET    EDO  A 101       4     ETHYLENE GLYCOL FROM DOCKING\n";
+constexpr const char* EDO_HET_WITH_TEXT =
+    "HET    EDO  A 101       4     ETHYLENE GLYCOL FROM DOCKING\n";
 
 TEST(Roundtrip, Lossless_HetText) {
     const std::string via = expect_lossless_text("het_text.pdb", het_test_pdb(EDO_HET_WITH_TEXT));
-    EXPECT_EQ(lines_starting(via, "HET   "),
-              (std::vector<std::string>{"HET    EDO  A 101       4     ETHYLENE GLYCOL FROM DOCKING"}))
+    EXPECT_EQ(
+        lines_starting(via, "HET   "),
+        (std::vector<std::string>{"HET    EDO  A 101       4     ETHYLENE GLYCOL FROM DOCKING"}))
         << via;
 }
 
@@ -429,7 +451,8 @@ TEST(Roundtrip, WwpdbPdbFixturesWriteNoHetFamilyItems) {
         OEChem::OEGraphMol mol;
         ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol)) << id;
         const std::string text = write_blocks({record_of(mol)});
-        for (const char* item : {"_vallis_het_text", "het_absent", "water_formul_absent", "pdb_title_without_molecule"}) {
+        for (const char* item : {"_vallis_het_text", "het_absent", "water_formul_absent",
+                                 "pdb_title_without_molecule"}) {
             EXPECT_EQ(text.find(item), std::string::npos) << id << ": " << item;
         }
     }
@@ -439,7 +462,8 @@ TEST(Roundtrip, Lossless_HetTextEdited) {
     Structure s = structure_via_mmcif("het_text_edit.pdb", het_test_pdb(EDO_HET_WITH_TEXT));
     EXPECT_EQ(s.het_text["A 101 EDO"], "ETHYLENE GLYCOL FROM DOCKING");
     s.het_text["A 101 EDO"] = "SECOND POSE";
-    EXPECT_EQ(record_lines(s, "HET"), (std::vector<std::string>{"HET    EDO  A 101       4     SECOND POSE"}));
+    EXPECT_EQ(record_lines(s, "HET"),
+              (std::vector<std::string>{"HET    EDO  A 101       4     SECOND POSE"}));
 }
 
 /// The '*' sits in the continuation column, so the codec cannot decode it.
@@ -448,14 +472,16 @@ constexpr const char* UNDECODABLE_WATER_FORMUL = "FORMUL   3  HOH  *2(H2 O)\n";
 TEST(Roundtrip, Lossless_UndecodableWaterFormul) {
     const std::string via = expect_lossless_text(
         "water_formul.pdb", het_water_pdb(std::string(EDO_HET) + UNDECODABLE_WATER_FORMUL));
-    EXPECT_EQ(lines_starting(via, "FORMUL"), (std::vector<std::string>{"FORMUL   3  HOH  *2(H2 O)"})) << via;
+    EXPECT_EQ(lines_starting(via, "FORMUL"),
+              (std::vector<std::string>{"FORMUL   3  HOH  *2(H2 O)"}))
+        << via;
 }
 
 /// An edited HET family is regenerated, but the water FORMUL kept verbatim
 /// still stands in for the one the writer would add.
 TEST(Roundtrip, Lossless_UndecodableWaterFormulEdited) {
-    Structure s = structure_via_mmcif("water_formul_edit.pdb",
-                                      het_water_pdb(std::string(EDO_HET) + UNDECODABLE_WATER_FORMUL));
+    Structure s = structure_via_mmcif(
+        "water_formul_edit.pdb", het_water_pdb(std::string(EDO_HET) + UNDECODABLE_WATER_FORMUL));
     Component* edo = component_named(s, "EDO");
     ASSERT_NE(edo, nullptr);
     edo->formula = "C2 H6 O2";
@@ -463,41 +489,48 @@ TEST(Roundtrip, Lossless_UndecodableWaterFormulEdited) {
     ASSERT_EQ(formul.size(), 2u) << formul.size();
     EXPECT_EQ(std::count(formul.begin(), formul.end(), "FORMUL   3  HOH  *2(H2 O)"), 1);
     EXPECT_EQ(std::count_if(formul.begin(), formul.end(),
-                            [](const std::string& l) { return l.find("EDO    C2 H6 O2") != std::string::npos; }),
+                            [](const std::string& l) {
+                                return l.find("EDO    C2 H6 O2") != std::string::npos;
+                            }),
               1);
 }
 
 /// COMPND and SOURCE as some programs write them: no MOL_ID, no CHAIN.
-constexpr const char* COMPND_WITHOUT_MOL_ID = "COMPND    ENGINEERED: YES;\n"
-                                              "COMPND   2 MOLECULE: TEST PROTEIN;\n"
-                                              "COMPND   3 BIOLOGICAL_UNIT: MONOMER\n"
-                                              "SOURCE    ORGANISM_TAXID: 9606;\n"
-                                              "SOURCE   2 ORGANISM_SCIENTIFIC: HOMO SAPIENS\n";
+constexpr const char* COMPND_WITHOUT_MOL_ID =
+    "COMPND    ENGINEERED: YES;\n"
+    "COMPND   2 MOLECULE: TEST PROTEIN;\n"
+    "COMPND   3 BIOLOGICAL_UNIT: MONOMER\n"
+    "SOURCE    ORGANISM_TAXID: 9606;\n"
+    "SOURCE   2 ORGANISM_SCIENTIFIC: HOMO SAPIENS\n";
 
 /// With MOL_ID but no CHAIN, tokens out of wwPDB order and an unknown token:
 /// the codec decodes them, mmCIF has no item for BIOLOGICAL_UNIT or SECRETION
 /// and its own token order.
-constexpr const char* COMPND_UNKNOWN_TOKENS = "COMPND    MOL_ID: 1;\n"
-                                              "COMPND   2 ENGINEERED: YES;\n"
-                                              "COMPND   3 MOLECULE: TEST PROTEIN;\n"
-                                              "COMPND   4 BIOLOGICAL_UNIT: MONOMER\n"
-                                              "SOURCE    MOL_ID: 1;\n"
-                                              "SOURCE   2 ORGANISM_TAXID: 9606;\n"
-                                              "SOURCE   3 SECRETION: NONE;\n"
-                                              "SOURCE   4 ORGANISM_SCIENTIFIC: HOMO SAPIENS\n";
+constexpr const char* COMPND_UNKNOWN_TOKENS =
+    "COMPND    MOL_ID: 1;\n"
+    "COMPND   2 ENGINEERED: YES;\n"
+    "COMPND   3 MOLECULE: TEST PROTEIN;\n"
+    "COMPND   4 BIOLOGICAL_UNIT: MONOMER\n"
+    "SOURCE    MOL_ID: 1;\n"
+    "SOURCE   2 ORGANISM_TAXID: 9606;\n"
+    "SOURCE   3 SECRETION: NONE;\n"
+    "SOURCE   4 ORGANISM_SCIENTIFIC: HOMO SAPIENS\n";
 
 TEST(Roundtrip, Lossless_CompndTokensVerbatim) {
-    const std::string a = expect_lossless_text("compnd_no_mol_id.pdb", het_test_pdb(COMPND_WITHOUT_MOL_ID));
+    const std::string a =
+        expect_lossless_text("compnd_no_mol_id.pdb", het_test_pdb(COMPND_WITHOUT_MOL_ID));
     EXPECT_EQ(lines_starting(a, "COMPND").size(), 3u) << a;
     EXPECT_EQ(lines_starting(a, "SOURCE").size(), 2u) << a;
-    const std::string b = expect_lossless_text("compnd_tokens.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
+    const std::string b =
+        expect_lossless_text("compnd_tokens.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
     EXPECT_EQ(lines_starting(b, "COMPND").size(), 4u) << b;
     EXPECT_EQ(lines_starting(b, "SOURCE").size(), 4u) << b;
 }
 
 /// An edited token is written, in the source's token order.
 TEST(Roundtrip, Lossless_CompndTokensEdited) {
-    Structure s = structure_via_mmcif("compnd_tokens_edit.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
+    Structure s =
+        structure_via_mmcif("compnd_tokens_edit.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
     ASSERT_FALSE(s.entities.empty());
     Entity& e = s.entities.front();
     for (SpecToken& t : e.compnd) {
@@ -523,7 +556,8 @@ TEST(Roundtrip, Lossless_CompndTokensEdited) {
 /// end() and leave the test binary faulting.
 Entity& named_entity(Structure& s) {
     const auto e = std::find_if(s.entities.begin(), s.entities.end(), [](const Entity& x) {
-        return std::any_of(x.compnd.begin(), x.compnd.end(), [](const SpecToken& t) { return t.first == "MOLECULE"; });
+        return std::any_of(x.compnd.begin(), x.compnd.end(),
+                           [](const SpecToken& t) { return t.first == "MOLECULE"; });
     });
     if (e == s.entities.end()) throw std::runtime_error("no entity with a COMPND MOLECULE token");
     return *e;
@@ -543,9 +577,9 @@ const std::vector<std::string> UNKNOWN_TOKENS_SOURCE = {
 /// description reaches COMPND through mmCIF even when the token list is one
 /// the carriers cannot reproduce; the other tokens and their order stay.
 TEST(Roundtrip, Lossless_CompndTokensDescriptionEdited) {
-    const std::vector<std::string> expected = {"COMPND    MOL_ID: 1;", "COMPND   2 ENGINEERED: YES;",
-                                               "COMPND   3 MOLECULE: EDITED PROTEIN;",
-                                               "COMPND   4 BIOLOGICAL_UNIT: MONOMER"};
+    const std::vector<std::string> expected = {
+        "COMPND    MOL_ID: 1;", "COMPND   2 ENGINEERED: YES;",
+        "COMPND   3 MOLECULE: EDITED PROTEIN;", "COMPND   4 BIOLOGICAL_UNIT: MONOMER"};
     // A Structure from the PDB records (no description of its own) ...
     Record r = record_of_pdb("compnd_description_edit.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
     named_entity(r.structure).description = "EDITED PROTEIN";
@@ -553,7 +587,8 @@ TEST(Roundtrip, Lossless_CompndTokensDescriptionEdited) {
     EXPECT_EQ(record_lines(from_pdb, "COMPND"), expected);
     EXPECT_EQ(record_lines(from_pdb, "SOURCE"), UNKNOWN_TOKENS_SOURCE);
     // ... and one read from MolIO's mmCIF, whose description the reader set.
-    Structure s = structure_via_mmcif("compnd_description_edit2.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
+    Structure s =
+        structure_via_mmcif("compnd_description_edit2.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS));
     named_entity(s).description = "EDITED PROTEIN";
     const Structure from_mmcif = mmcif_round_trip(s);
     EXPECT_EQ(record_lines(from_mmcif, "COMPND"), expected);
@@ -561,7 +596,8 @@ TEST(Roundtrip, Lossless_CompndTokensDescriptionEdited) {
 }
 
 /// Replaces the first \p from after \p anchor in \p text with \p to.
-void replace_after(std::string& text, const std::string& anchor, const std::string& from, const std::string& to) {
+void replace_after(std::string& text, const std::string& anchor, const std::string& from,
+                   const std::string& to) {
     const std::size_t at = text.find(anchor);
     ASSERT_NE(at, std::string::npos) << anchor;
     const std::size_t value = text.find(from, at);
@@ -572,7 +608,8 @@ void replace_after(std::string& text, const std::string& anchor, const std::stri
 /// The same for the carrier items edited in the mmCIF text: COMPND MOLECULE
 /// follows `_entity.pdbx_description`, SOURCE ORGANISM_TAXID its taxonomy item.
 TEST(Roundtrip, Lossless_CompndTokensItemsEditedInMmcif) {
-    std::string text = write_blocks({record_of_pdb("compnd_items_edit.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS))});
+    std::string text =
+        write_blocks({record_of_pdb("compnd_items_edit.pdb", het_test_pdb(COMPND_UNKNOWN_TOKENS))});
     replace_after(text, "_entity.pdbx_description", "TEST PROTEIN", "EDITED PROTEIN");
     replace_after(text, "taxonomy_id", "9606", "10090");
     const Structure s = MmcifDocument(text, "edited").read_block(0);
@@ -588,10 +625,11 @@ TEST(Roundtrip, Lossless_CompndTokensItemsEditedInMmcif) {
 }
 
 /// A COMPND synonym list, which wwPDB mmCIF holds as one comma-joined row.
-constexpr const char* COMPND_SYNONYM_LIST = "COMPND    MOL_ID: 1;\n"
-                                            "COMPND   2 MOLECULE: TEST PROTEIN;\n"
-                                            "COMPND   3 CHAIN: A;\n"
-                                            "COMPND   4 SYNONYM: FIRST NAME, SECOND NAME\n";
+constexpr const char* COMPND_SYNONYM_LIST =
+    "COMPND    MOL_ID: 1;\n"
+    "COMPND   2 MOLECULE: TEST PROTEIN;\n"
+    "COMPND   3 CHAIN: A;\n"
+    "COMPND   4 SYNONYM: FIRST NAME, SECOND NAME\n";
 
 /// Name rows of entity 1 in \p text as MolIO's mmCIF writer printed them.
 std::vector<std::string> written_name_rows(const std::string& text) {
@@ -605,11 +643,15 @@ std::vector<std::string> written_name_rows(const std::string& text) {
 }
 
 TEST(Roundtrip, Lossless_CompndSynonymList) {
-    const std::string pdb = expect_lossless_text("compnd_synonym.pdb", het_test_pdb(COMPND_SYNONYM_LIST));
-    EXPECT_EQ(lines_starting(pdb, "COMPND   4"), (std::vector<std::string>{"COMPND   4 SYNONYM: FIRST NAME, SECOND NAME"}))
+    const std::string pdb =
+        expect_lossless_text("compnd_synonym.pdb", het_test_pdb(COMPND_SYNONYM_LIST));
+    EXPECT_EQ(lines_starting(pdb, "COMPND   4"),
+              (std::vector<std::string>{"COMPND   4 SYNONYM: FIRST NAME, SECOND NAME"}))
         << pdb;
-    const std::string text = write_blocks({record_of_pdb("compnd_synonym2.pdb", het_test_pdb(COMPND_SYNONYM_LIST))});
-    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME, SECOND NAME'"})) << text;
+    const std::string text =
+        write_blocks({record_of_pdb("compnd_synonym2.pdb", het_test_pdb(COMPND_SYNONYM_LIST))});
+    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME, SECOND NAME'"}))
+        << text;
 }
 
 /// mmCIF with several name rows -> OEMol -> mmCIF, through the bridge's
@@ -634,10 +676,12 @@ _entity_poly.pdbx_strand_id A
     to_oemol(s, 0, mol);
     OEChem::OEAddPDBData(mol, "REMARK", "  99 FORCES THE PAIRS PASS");
     const std::string text = write_blocks({record_of(mol)});
-    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", "'SECOND NAME'"})) << text;
+    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", "'SECOND NAME'"}))
+        << text;
     const Structure back = MmcifDocument(text, "w").read_block(0);
     EXPECT_EQ(record_lines(back, "COMPND"), record_lines(s, "COMPND"));
-    EXPECT_NE(record_lines(s, "COMPND").back().find("SYNONYM: FIRST NAME, SECOND NAME"), std::string::npos);
+    EXPECT_NE(record_lines(s, "COMPND").back().find("SYNONYM: FIRST NAME, SECOND NAME"),
+              std::string::npos);
 
     // An edited synonym in the pairs replaces both rows.
     OEChem::OEGraphMol edited;
@@ -649,11 +693,13 @@ _entity_poly.pdbx_strand_id A
     OEChem::OEClearPDBData(edited);
     for (auto& [tag, value] : pairs) {
         const std::size_t at = value.find("FIRST NAME, SECOND NAME");
-        if (at != std::string::npos) value.replace(at, std::string("FIRST NAME, SECOND NAME").size(), "ONLY NAME");
+        if (at != std::string::npos)
+            value.replace(at, std::string("FIRST NAME, SECOND NAME").size(), "ONLY NAME");
         OEChem::OEAddPDBData(edited, tag, value);
     }
     const std::string edited_text = write_blocks({record_of(edited)});
-    EXPECT_EQ(written_name_rows(edited_text), (std::vector<std::string>{"'ONLY NAME'"})) << edited_text;
+    EXPECT_EQ(written_name_rows(edited_text), (std::vector<std::string>{"'ONLY NAME'"}))
+        << edited_text;
 }
 
 /// An mmCIF block whose polymer entity 1 has the name rows 'FIRST NAME' and
@@ -667,7 +713,8 @@ loop_
 _entity_name_com.entity_id
 _entity_name_com.name
 1 'FIRST NAME'
-1 )") + second + R"(
+1 )") + second +
+           R"(
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
 _entity_poly.pdbx_strand_id A
@@ -688,10 +735,12 @@ std::string written_after_pairs_pass(const Structure& s) {
 TEST(Roundtrip, CompndSynonymSpacingKeepsItsRows) {
     for (const std::string second : {"'SECOND  NAME'", "'SECOND NAME '"}) {
         const Structure s = MmcifDocument(two_name_rows(second), "t").read_block(0);
-        EXPECT_NE(record_lines(s, "COMPND").back().find("SYNONYM: FIRST NAME, SECOND NAME"), std::string::npos)
+        EXPECT_NE(record_lines(s, "COMPND").back().find("SYNONYM: FIRST NAME, SECOND NAME"),
+                  std::string::npos)
             << second;
         const std::string text = written_after_pairs_pass(s);
-        EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", second})) << text;
+        EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", second}))
+            << text;
         const Structure back = MmcifDocument(text, "w").read_block(0);
         EXPECT_EQ(record_lines(back, "COMPND"), record_lines(s, "COMPND")) << text;
     }
@@ -706,11 +755,14 @@ TEST(Roundtrip, CompndUnsafeSynonymStaysOutOfCompnd) {
         const std::vector<std::string> compnd = record_lines(s, "COMPND");
         ASSERT_FALSE(compnd.empty()) << second;
         EXPECT_NE(compnd.back().find("SYNONYM: FIRST NAME"), std::string::npos) << second;
-        for (const std::string& line : compnd) EXPECT_EQ(line.find("MOLECULE: X"), std::string::npos) << line;
-        for (const std::string& line : compnd) EXPECT_EQ(line.find("FIRST NAME,"), std::string::npos) << line;
+        for (const std::string& line : compnd)
+            EXPECT_EQ(line.find("MOLECULE: X"), std::string::npos) << line;
+        for (const std::string& line : compnd)
+            EXPECT_EQ(line.find("FIRST NAME,"), std::string::npos) << line;
 
         const std::string text = written_after_pairs_pass(s);
-        EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", second})) << text;
+        EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", second}))
+            << text;
         EXPECT_EQ(text.find("compnd_absent"), std::string::npos) << text;
         const Structure back = MmcifDocument(text, "w").read_block(0);
         ASSERT_FALSE(back.entities.empty()) << second;
@@ -742,13 +794,15 @@ _entity_poly.pdbx_strand_id A
 
 TEST(Roundtrip, UneditedCompndKeepsUndelimitableValues) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t")
+            .read_block(0);
     ASSERT_FALSE(s.entities.empty());
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
     ASSERT_FALSE(back.entities.empty()) << text;
     EXPECT_EQ(back.entities[0].description, "TEST PROTEIN; EC: 1.1.1.1") << text;
-    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST; EC: 2.2.2.2'", "'SECOND NAME;'"}))
+    EXPECT_EQ(written_name_rows(text),
+              (std::vector<std::string>{"'FIRST; EC: 2.2.2.2'", "'SECOND NAME;'"}))
         << text;
     EXPECT_EQ(back.entities[0].compnd, s.entities[0].compnd) << text;
     EXPECT_EQ(back.entities[0].strand_ids, s.entities[0].strand_ids) << text;
@@ -780,7 +834,8 @@ std::vector<std::string> written_scientific_names(const std::string& text) {
     const gemmi::cif::Document doc = gemmi::cif::read_memory(text.data(), text.size(), "w");
     gemmi::cif::Block block = doc.blocks.at(0);
     std::vector<std::string> names;
-    for (const auto& row : block.find("_entity_src_gen.", {"entity_id", "pdbx_gene_src_scientific_name"})) {
+    for (const auto& row :
+         block.find("_entity_src_gen.", {"entity_id", "pdbx_gene_src_scientific_name"})) {
         if (row[0] == "1") names.push_back(row[1]);
     }
     return names;
@@ -788,10 +843,12 @@ std::vector<std::string> written_scientific_names(const std::string& text) {
 
 TEST(Roundtrip, UneditedSourceKeepsUndelimitableValues) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + Vallis::MolIO::test::MINIMAL_ATOMS, "t")
+            .read_block(0);
     ASSERT_FALSE(s.entities.empty());
     const std::string text = written_after_pairs_pass(s);
-    EXPECT_EQ(written_scientific_names(text), (std::vector<std::string>{"'HOMO SAPIENS; EXPRESSION_SYSTEM: X'"}))
+    EXPECT_EQ(written_scientific_names(text),
+              (std::vector<std::string>{"'HOMO SAPIENS; EXPRESSION_SYSTEM: X'"}))
         << text;
     const Structure back = MmcifDocument(text, "w").read_block(0);
     ASSERT_FALSE(back.entities.empty()) << text;
@@ -809,7 +866,8 @@ std::vector<PdbRecord> passthrough_records(const Structure& s, const std::string
 }
 
 /// COMPND and SOURCE as free text, which the codec cannot decode.
-constexpr const char* FREE_TEXT_COMPND_SOURCE = R"(HEADER    TEST STRUCTURE                          01-JAN-20   9ZZZ
+constexpr const char* FREE_TEXT_COMPND_SOURCE =
+    R"(HEADER    TEST STRUCTURE                          01-JAN-20   9ZZZ
 COMPND    LYSOZYME FROM AN OLDER PROGRAM
 SOURCE    HEN EGG WHITE
 ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
@@ -824,7 +882,8 @@ END
 /// pairs pass keeps its records.
 TEST(Roundtrip, UneditedPassthroughFamiliesSurviveThePairsPass) {
     const Structure s = structure_via_mmcif("free_text_families.pdb", FREE_TEXT_COMPND_SOURCE);
-    for (const std::string tag : {"COMPND", "SOURCE"}) ASSERT_EQ(passthrough_records(s, tag).size(), 1u) << tag;
+    for (const std::string tag : {"COMPND", "SOURCE"})
+        ASSERT_EQ(passthrough_records(s, tag).size(), 1u) << tag;
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
     for (const std::string tag : {"COMPND", "SOURCE"}) {
@@ -857,7 +916,9 @@ _vallis_pdb_record.value
 /// renders exactly its passthrough record.
 TEST(Roundtrip, UneditedPassthroughCompndKeepsDescriptionAndStrandIds) {
     const Structure s =
-        MmcifDocument(std::string(PASSTHROUGH_ONLY_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(PASSTHROUGH_ONLY_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS,
+                      "t")
+            .read_block(0);
     ASSERT_FALSE(s.entities.empty());
     ASSERT_TRUE(s.entities[0].compnd.empty());
     ASSERT_EQ(s.entities[0].description, "TEST PROTEIN");
@@ -885,7 +946,8 @@ _entity.type polymer
 _entity.pdbx_description 'TEST PROTEIN'
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
-_entity_poly.pdbx_strand_id )") + strands + R"(
+_entity_poly.pdbx_strand_id )") +
+           strands + R"(
 _entity_poly_seq.entity_id 1
 _entity_poly_seq.num 1
 _entity_poly_seq.mon_id GLY
@@ -935,7 +997,8 @@ TEST(Roundtrip, PassthroughCompndPolymerMovedToAnotherChainKeepsOnlyTheNewChain)
     const Structure back = MmcifDocument(text, "w").read_block(0);
     ASSERT_FALSE(back.entities.empty()) << text;
     EXPECT_EQ(back.entities[0].strand_ids, (std::vector<std::string>{"B"})) << text;
-    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 B    1  GLY"})) << text;
+    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 B    1  GLY"}))
+        << text;
     // The unedited family still renders as before, description included.
     EXPECT_EQ(back.entities[0].description, "TEST PROTEIN") << text;
     EXPECT_EQ(record_lines(back, "COMPND"), record_lines(s, "COMPND")) << text;
@@ -972,7 +1035,8 @@ TEST(Roundtrip, PassthroughCompndDroppedSeqresChainStaysDropped) {
     const Structure back = MmcifDocument(text, "w").read_block(0);
     ASSERT_FALSE(back.entities.empty()) << text;
     EXPECT_EQ(back.entities[0].strand_ids, (std::vector<std::string>{"A"})) << text;
-    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 A    1  GLY"})) << text;
+    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 A    1  GLY"}))
+        << text;
     EXPECT_EQ(back.entities[0].description, "TEST PROTEIN") << text;
 }
 
@@ -985,7 +1049,8 @@ _entity.type polymer
 _entity.pdbx_description 'TEST PROTEIN'
 _entity_poly.entity_id 1
 _entity_poly.type 'polypeptide(L)'
-_entity_poly.pdbx_strand_id )") + strands + R"(
+_entity_poly.pdbx_strand_id )") +
+           strands + R"(
 _vallis_structure.compnd_absent yes
 loop_
 _vallis_pdb_record.ordinal
@@ -1092,7 +1157,8 @@ TEST(Roundtrip, TokenlessUnsequencedUnlabelledMoleculeKeepsOneEntity) {
     // A PDB-origin record (so its label ids are derived, not on the residues)
     // whose COMPND passes through, with no SEQRES. The polymer entity gets the
     // strand list another program would have written for it.
-    Record r = record_of_pdb("unlabelled_tokenless.pdb", het_test_pdb("COMPND    LYSOZYME FROM AN OLDER PROGRAM\n"));
+    Record r = record_of_pdb("unlabelled_tokenless.pdb",
+                             het_test_pdb("COMPND    LYSOZYME FROM AN OLDER PROGRAM\n"));
     const auto polymer = std::find_if(r.structure.entities.begin(), r.structure.entities.end(),
                                       [](const Entity& e) { return e.type == "polymer"; });
     ASSERT_NE(polymer, r.structure.entities.end());
@@ -1188,7 +1254,8 @@ ATOM 4 C CA . ALA B 2 1 ? 10.458 0.000 0.000 1.00 10.00 ? 6 ALA B CA 1
 
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
-    ASSERT_NE(std::string(OEChem::OEGetMMCIFData(mol)).find("_vallis_entity_atom_chains"), std::string::npos);
+    ASSERT_NE(std::string(OEChem::OEGetMMCIFData(mol)).find("_vallis_entity_atom_chains"),
+              std::string::npos);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         OEChem::OEResidue res = OEChem::OEAtomGetResidue(atom);
         if (std::string(res.GetName()) != "GLY") continue;
@@ -1243,7 +1310,8 @@ _vallis_pdb_record.value
 /// A sequenced tokenless entity with no atoms: SEQRES must still find it on
 /// pass 2, so it keeps its sequence and no new entity takes its chain.
 TEST(Roundtrip, AtomlessTokenlessEntityKeepsItsSequence) {
-    const std::string cif = std::string(R"(data_t
+    const std::string cif =
+        std::string(R"(data_t
 loop_
 _entity.id
 _entity.type
@@ -1257,7 +1325,8 @@ _entity_poly_seq.entity_id 1
 _entity_poly_seq.num 1
 _entity_poly_seq.mon_id GLY
 )") + PASSTHROUGH_COMPND +
-                            atom_site_with("HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
+        atom_site_with(
+            "HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
     const Structure s = MmcifDocument(cif, "t").read_block(0);
     ASSERT_EQ(record_lines(s, "SEQRES"), (std::vector<std::string>{"SEQRES   1 A    1  GLY"}));
     const std::string text = written_after_pairs_pass(s);
@@ -1275,7 +1344,8 @@ _entity_poly_seq.mon_id GLY
 /// so none lacks label ids and the entity still finds its chain on pass 2
 /// instead of a second entity taking the SEQRES chain.
 TEST(Roundtrip, AtomlessTokenlessEntityWithoutAnyAtomsKeepsItsSequence) {
-    const std::string cif = std::string(R"(data_t
+    const std::string cif =
+        std::string(R"(data_t
 loop_
 _entity.id
 _entity.type
@@ -1289,7 +1359,8 @@ _entity_poly_seq.entity_id 1
 _entity_poly_seq.num 1
 _entity_poly_seq.mon_id GLY
 )") + PASSTHROUGH_COMPND +
-                            atom_site_with("HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
+        atom_site_with(
+            "HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
     const Structure s = MmcifDocument(cif, "t").read_block(0);
     ASSERT_EQ(record_lines(s, "SEQRES"), (std::vector<std::string>{"SEQRES   1 A    1  GLY"}));
     OEChem::OEGraphMol mol;
@@ -1313,7 +1384,8 @@ _entity_poly_seq.mon_id GLY
 /// The same entity next to a polymer that holds atoms: SEQRES used to pass
 /// through as text, and both entities lost their sequences.
 TEST(Roundtrip, AtomlessTokenlessEntityBesidePolymerKeepsBothSequences) {
-    const std::string cif = std::string(R"(data_t
+    const std::string cif =
+        std::string(R"(data_t
 loop_
 _entity.id
 _entity.type
@@ -1334,8 +1406,9 @@ _entity_poly_seq.mon_id
 1 1 GLY
 3 1 ALA
 )") + PASSTHROUGH_COMPND +
-                            atom_site_with("ATOM   2 N N  . ALA C 3 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA B N  1\n"
-                                           "HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
+        atom_site_with(
+            "ATOM   2 N N  . ALA C 3 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA B N  1\n"
+            "HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
     const Structure s = MmcifDocument(cif, "t").read_block(0);
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
@@ -1343,7 +1416,9 @@ _entity_poly_seq.mon_id
     for (const Entity& e : back.entities) {
         if (e.type == "polymer") sequences[e.id] = e.sequence;
     }
-    EXPECT_EQ(sequences, (std::map<std::string, std::vector<std::string>>{{"1", {"GLY"}}, {"3", {"ALA"}}})) << text;
+    EXPECT_EQ(sequences,
+              (std::map<std::string, std::vector<std::string>>{{"1", {"GLY"}}, {"3", {"ALA"}}}))
+        << text;
 }
 
 /// An entity listed A,C with atoms only on A keeps its sequence and both
@@ -1365,7 +1440,8 @@ TEST(Roundtrip, TokenlessEntityWithAtomlessSeqresStrandKeepsItsSequence) {
 /// lacking label ids, the molecule is partly labelled, so the earlier seed
 /// (the chains holding the entity's atoms) must apply and chain C stays out.
 TEST(Roundtrip, PartlyUnlabelledMoleculeKeepsTheEarlierSeqresSeed) {
-    const std::string cif = std::string(R"(data_t
+    const std::string cif =
+        std::string(R"(data_t
 loop_
 _entity.id
 _entity.type
@@ -1385,11 +1461,13 @@ _entity_poly_seq.mon_id
 1 1 GLY
 3 1 ALA
 )") + PASSTHROUGH_COMPND +
-                            atom_site_with("ATOM 1 N N  . GLY A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 5 GLY A N  1\n"
-                                           "ATOM 2 N N  . ALA B 3 1 ? 9.000 0.000 0.000 1.00 10.00 ? 6 ALA B N  1\n");
+        atom_site_with(
+            "ATOM 1 N N  . GLY A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 5 GLY A N  1\n"
+            "ATOM 2 N N  . ALA B 3 1 ? 9.000 0.000 0.000 1.00 10.00 ? 6 ALA B N  1\n");
     const Structure s = MmcifDocument(cif, "t").read_block(0);
     ASSERT_EQ(record_lines(s, "SEQRES"),
-              (std::vector<std::string>{"SEQRES   1 A    1  GLY", "SEQRES   1 B    1  ALA", "SEQRES   1 C    1  GLY"}));
+              (std::vector<std::string>{"SEQRES   1 A    1  GLY", "SEQRES   1 B    1  ALA",
+                                        "SEQRES   1 C    1  GLY"}));
 
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
@@ -1419,7 +1497,8 @@ TEST(Roundtrip, UneditedMixedFamiliesKeepTypedAndPassthroughRecords) {
     ASSERT_FALSE(s.entities.empty());
     ASSERT_TRUE(s.extra_pdb_records.empty());
     s.entities[0].source = {{"ORGANISM_SCIENTIFIC", "HOMO SAPIENS"}};
-    s.extra_pdb_records = {{"COMPND", "   5 A NOTE FROM ANOTHER PROGRAM"}, {"SOURCE", "   3 ANOTHER NOTE"}};
+    s.extra_pdb_records = {{"COMPND", "   5 A NOTE FROM ANOTHER PROGRAM"},
+                           {"SOURCE", "   3 ANOTHER NOTE"}};
     const std::vector<std::string> compnd = record_lines(s, "COMPND");
     const std::vector<std::string> source = record_lines(s, "SOURCE");
     ASSERT_EQ(compnd.back(), "COMPND   5 A NOTE FROM ANOTHER PROGRAM");
@@ -1431,7 +1510,8 @@ TEST(Roundtrip, UneditedMixedFamiliesKeepTypedAndPassthroughRecords) {
     EXPECT_EQ(back.entities[0].description, "TEST PROTEIN") << text;
     EXPECT_EQ(back.entities[0].compnd, s.entities[0].compnd) << text;
     EXPECT_EQ(back.entities[0].source, s.entities[0].source) << text;
-    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", "'SECOND NAME'"})) << text;
+    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST NAME'", "'SECOND NAME'"}))
+        << text;
     EXPECT_EQ(record_lines(back, "COMPND"), compnd) << text;
     EXPECT_EQ(record_lines(back, "SOURCE"), source) << text;
 }
@@ -1440,7 +1520,8 @@ TEST(Roundtrip, UneditedMixedFamiliesKeepTypedAndPassthroughRecords) {
 /// \p tag (COMPND or SOURCE) records: each string is one continuation line's
 /// text, numbered after the family's existing lines. This edits that family
 /// alone and forces the bridge's second pass.
-Structure after_family_extended(const Structure& s, const std::string& tag, const std::vector<std::string>& added) {
+Structure after_family_extended(const Structure& s, const std::string& tag,
+                                const std::vector<std::string>& added) {
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     std::vector<std::pair<std::string, std::string>> pairs;
@@ -1456,7 +1537,8 @@ Structure after_family_extended(const Structure& s, const std::string& tag, cons
     std::vector<std::pair<std::string, std::string>> lines;
     for (const std::string& text : added) {
         ++count;
-        lines.emplace_back(tag, count == 1 ? "    " + text : " " + rjust(std::to_string(count), 3) + " " + text);
+        lines.emplace_back(
+            tag, count == 1 ? "    " + text : " " + rjust(std::to_string(count), 3) + " " + text);
     }
     if (last == pairs.size()) {
         pairs.insert(pairs.end(), lines.begin(), lines.end());
@@ -1464,7 +1546,8 @@ Structure after_family_extended(const Structure& s, const std::string& tag, cons
         // The family's last token now has a successor, so it takes the ';'.
         std::string& value = pairs[last].second;
         value = value.substr(0, value.find_last_not_of(' ') + 1) + ";";
-        pairs.insert(pairs.begin() + static_cast<std::ptrdiff_t>(last) + 1, lines.begin(), lines.end());
+        pairs.insert(pairs.begin() + static_cast<std::ptrdiff_t>(last) + 1, lines.begin(),
+                     lines.end());
     }
     OEChem::OEClearPDBData(mol);
     for (const auto& [t, value] : pairs) OEChem::OEAddPDBData(mol, t, value);
@@ -1483,7 +1566,8 @@ const Entity* entity_with_id(const Structure& s, const std::string& id) {
 /// renders no block for the new one.
 TEST(Roundtrip, UneditedSourceKeepsValuesWhenCompndAddsAnEntity) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_SOURCE) + Vallis::MolIO::test::MINIMAL_ATOMS, "t")
+            .read_block(0);
     ASSERT_EQ(entity_with_id(s, "3"), nullptr);
     const Structure t = after_family_extended(s, "COMPND", {"MOL_ID: 3;", "MOLECULE: NEW PART"});
     const Entity* added = entity_with_id(t, "3");
@@ -1497,7 +1581,8 @@ TEST(Roundtrip, UneditedSourceKeepsValuesWhenCompndAddsAnEntity) {
     EXPECT_TRUE(passthrough_records(t, "SOURCE").empty());
 
     const std::string text = write_blocks({{t, "edited"}});
-    EXPECT_EQ(written_scientific_names(text), (std::vector<std::string>{"'HOMO SAPIENS; EXPRESSION_SYSTEM: X'"}))
+    EXPECT_EQ(written_scientific_names(text),
+              (std::vector<std::string>{"'HOMO SAPIENS; EXPRESSION_SYSTEM: X'"}))
         << text;
 }
 
@@ -1506,10 +1591,12 @@ TEST(Roundtrip, UneditedSourceKeepsValuesWhenCompndAddsAnEntity) {
 /// entity.
 TEST(Roundtrip, UneditedCompndKeepsValuesWhenSourceAddsAnEntity) {
     const Structure s =
-        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+        MmcifDocument(std::string(UNDELIMITABLE_COMPND) + Vallis::MolIO::test::MINIMAL_ATOMS, "t")
+            .read_block(0);
     ASSERT_EQ(entity_with_id(s, "3"), nullptr);
     ASSERT_TRUE(record_lines(s, "SOURCE").empty());
-    const Structure t = after_family_extended(s, "SOURCE", {"MOL_ID: 3;", "ORGANISM_SCIENTIFIC: MUS MUSCULUS"});
+    const Structure t =
+        after_family_extended(s, "SOURCE", {"MOL_ID: 3;", "ORGANISM_SCIENTIFIC: MUS MUSCULUS"});
     const Entity* added = entity_with_id(t, "3");
     ASSERT_NE(added, nullptr);
     EXPECT_EQ(added->source, (std::vector<SpecToken>{{"ORGANISM_SCIENTIFIC", "MUS MUSCULUS"}}));
@@ -1523,7 +1610,8 @@ TEST(Roundtrip, UneditedCompndKeepsValuesWhenSourceAddsAnEntity) {
     EXPECT_TRUE(passthrough_records(t, "COMPND").empty());
 
     const std::string text = write_blocks({{t, "edited"}});
-    EXPECT_EQ(written_name_rows(text), (std::vector<std::string>{"'FIRST; EC: 2.2.2.2'", "'SECOND NAME;'"}))
+    EXPECT_EQ(written_name_rows(text),
+              (std::vector<std::string>{"'FIRST; EC: 2.2.2.2'", "'SECOND NAME;'"}))
         << text;
 }
 
@@ -1534,7 +1622,8 @@ TEST(Roundtrip, UneditedCompndKeepsValuesWhenSourceAddsAnEntity) {
 TEST(Roundtrip, UneditedPassthroughFamilyNamingANewEntityRendersOnce) {
     Structure s = MmcifDocument(two_name_rows("'SECOND NAME'"), "t").read_block(0);
     ASSERT_EQ(entity_with_id(s, "3"), nullptr);
-    s.extra_pdb_records = {{"SOURCE", "    MOL_ID: 3;"}, {"SOURCE", "   2 ORGANISM_SCIENTIFIC: MUS MUSCULUS"}};
+    s.extra_pdb_records = {{"SOURCE", "    MOL_ID: 3;"},
+                           {"SOURCE", "   2 ORGANISM_SCIENTIFIC: MUS MUSCULUS"}};
     const std::vector<std::string> source = record_lines(s, "SOURCE");
     ASSERT_EQ(source.size(), 2u);
     OEChem::OEGraphMol mol;
@@ -1545,15 +1634,18 @@ TEST(Roundtrip, UneditedPassthroughFamilyNamingANewEntityRendersOnce) {
 }
 
 /// FORMUL numbers a program chose, not the wwPDB numbering (EDO would be 2).
-constexpr const char* NUMBERED_FORMUL = "HET    EDO  A 101       4\n"
-                                        "HETNAM     EDO 1,2-ETHANEDIOL\n"
-                                        "FORMUL   7  EDO    C2 H6 O2\n"
-                                        "FORMUL   9  HOH   *2(H2 O)\n";
+constexpr const char* NUMBERED_FORMUL =
+    "HET    EDO  A 101       4\n"
+    "HETNAM     EDO 1,2-ETHANEDIOL\n"
+    "FORMUL   7  EDO    C2 H6 O2\n"
+    "FORMUL   9  HOH   *2(H2 O)\n";
 
 TEST(Roundtrip, Lossless_FormulNumbers) {
-    const std::string via = expect_lossless_text("formul_numbers.pdb", het_water_pdb(NUMBERED_FORMUL));
-    EXPECT_EQ(lines_starting(via, "FORMUL"),
-              (std::vector<std::string>{"FORMUL   7  EDO    C2 H6 O2", "FORMUL   9  HOH   *2(H2 O)"}))
+    const std::string via =
+        expect_lossless_text("formul_numbers.pdb", het_water_pdb(NUMBERED_FORMUL));
+    EXPECT_EQ(
+        lines_starting(via, "FORMUL"),
+        (std::vector<std::string>{"FORMUL   7  EDO    C2 H6 O2", "FORMUL   9  HOH   *2(H2 O)"}))
         << via;
 }
 
@@ -1563,8 +1655,8 @@ TEST(Roundtrip, Lossless_FormulNumbersEdited) {
     ASSERT_NE(edo, nullptr);
     EXPECT_EQ(edo->formul_number, 7);
     edo->formul_number = 5;
-    EXPECT_EQ(record_lines(s, "FORMUL"),
-              (std::vector<std::string>{"FORMUL   5  EDO    C2 H6 O2", "FORMUL   9  HOH   *2(H2 O)"}));
+    EXPECT_EQ(record_lines(s, "FORMUL"), (std::vector<std::string>{"FORMUL   5  EDO    C2 H6 O2",
+                                                                   "FORMUL   9  HOH   *2(H2 O)"}));
 }
 
 constexpr const char* TITLE_ONLY = "TITLE     A TITLE WITHOUT ANY COMPND RECORD\n";
@@ -1607,8 +1699,9 @@ TEST(Roundtrip, Lossless_TitleWithoutCompndEdited) {
                                       [](const Entity& e) { return lower(e.type) == "polymer"; });
     ASSERT_NE(polymer, s.entities.end());
     polymer->compnd = {{"MOLECULE", "AN ADDED PROTEIN"}};
-    EXPECT_EQ(record_lines(s, "COMPND"), (std::vector<std::string>{"COMPND    MOL_ID: 1;",
-                                                                    "COMPND   2 MOLECULE: AN ADDED PROTEIN"}));
+    EXPECT_EQ(record_lines(s, "COMPND"),
+              (std::vector<std::string>{"COMPND    MOL_ID: 1;",
+                                        "COMPND   2 MOLECULE: AN ADDED PROTEIN"}));
     OEChem::OEGraphMol named;
     to_oemol(s, 0, named);
     EXPECT_EQ(std::string(named.GetTitle()), "AN ADDED PROTEIN");
@@ -1616,17 +1709,18 @@ TEST(Roundtrip, Lossless_TitleWithoutCompndEdited) {
 
 /// Two incomplete MTRIX sets whose rows interleave by serial, then a
 /// complete one the codec decodes.
-constexpr const char* INTERLEAVED_MTRIX = "MTRIX1   1  1.000000  0.000000  0.000000        0.00000    1\n"
-                                          "MTRIX1   2  0.000000  1.000000  0.000000        1.00000    1\n"
-                                          "MTRIX2   1  0.000000  1.000000  0.000000        0.00000    1\n"
-                                          "MTRIX2   2  1.000000  0.000000  0.000000        2.00000    1\n"
-                                          "MTRIX1   3  1.000000  0.000000  0.000000        3.00000    1\n"
-                                          "MTRIX2   3  0.000000  1.000000  0.000000        3.00000    1\n"
-                                          "MTRIX3   3  0.000000  0.000000  1.000000        3.00000    1\n";
+constexpr const char* INTERLEAVED_MTRIX =
+    "MTRIX1   1  1.000000  0.000000  0.000000        0.00000    1\n"
+    "MTRIX1   2  0.000000  1.000000  0.000000        1.00000    1\n"
+    "MTRIX2   1  0.000000  1.000000  0.000000        0.00000    1\n"
+    "MTRIX2   2  1.000000  0.000000  0.000000        2.00000    1\n"
+    "MTRIX1   3  1.000000  0.000000  0.000000        3.00000    1\n"
+    "MTRIX2   3  0.000000  1.000000  0.000000        3.00000    1\n"
+    "MTRIX3   3  0.000000  0.000000  1.000000        3.00000    1\n";
 
 TEST(Roundtrip, Lossless_InterleavedIncompleteMtrix) {
-    const std::string via =
-        expect_lossless_text("interleaved_mtrix.pdb", het_test_pdb(std::string(EDO_HET) + INTERLEAVED_MTRIX));
+    const std::string via = expect_lossless_text(
+        "interleaved_mtrix.pdb", het_test_pdb(std::string(EDO_HET) + INTERLEAVED_MTRIX));
     const std::vector<std::string> mtrix = lines_starting(via, "MTRIX");
     ASSERT_EQ(mtrix.size(), 7u) << via;
     EXPECT_EQ(mtrix[1].substr(0, 10), "MTRIX1   2");
@@ -1661,7 +1755,8 @@ std::string coordinate_section(const std::string& pdb_text) {
     std::string line, out;
     while (std::getline(in, line)) {
         const std::string tag = line.substr(0, 6);
-        if (tag == "MODEL " || tag == "ATOM  " || tag == "HETATM" || tag == "TER   " || tag == "ENDMDL") {
+        if (tag == "MODEL " || tag == "ATOM  " || tag == "HETATM" || tag == "TER   " ||
+            tag == "ENDMDL") {
             line.erase(line.find_last_not_of(' ') + 1);
             out += line + "\n";
         }
@@ -1686,7 +1781,8 @@ TEST(Roundtrip, TerPlacement_L2y) { expect_same_coordinate_section("1l2y.pdb.gz"
 
 /// A protein residue and a ligand without chain ids and with no TER between
 /// them, as modelling programs write.
-constexpr const char* BLANK_CHAINS = R"(ATOM      1  N   ALA     1       0.000   0.000   0.000  1.00  0.00           N
+constexpr const char* BLANK_CHAINS =
+    R"(ATOM      1  N   ALA     1       0.000   0.000   0.000  1.00  0.00           N
 ATOM      2  CA  ALA     1       1.458   0.000   0.000  1.00  0.00           C
 ATOM      3  C   ALA     1       2.009   1.420   0.000  1.00  0.00           C
 ATOM      4  O   ALA     1       1.251   2.390   0.000  1.00  0.00           O
@@ -1705,7 +1801,8 @@ TEST(Roundtrip, Lossless_BlankChainIds) {
 
 /// MOE's layout: a chain, then a ligand without a chain id that no HET
 /// record describes.
-constexpr const char* MOE_LIGAND = R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
+constexpr const char* MOE_LIGAND =
+    R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
 ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
 ATOM      2  CA  GLY A   1       1.458   0.000   0.000  1.00 10.00           C
 ATOM      3  C   GLY A   1       2.009   1.420   0.000  1.00 10.00           C
@@ -1726,7 +1823,8 @@ TEST(Roundtrip, Lossless_BlankChainLigandWithHetAbsent) {
 
 /// Phenix's layout: a metal of the chain written after its last residue,
 /// and the chain's TER after the metal.
-constexpr const char* PHENIX_TER = R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
+constexpr const char* PHENIX_TER =
+    R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
 ATOM      1  N   GLY B 427       0.000   0.000   0.000  1.00 10.00           N
 ATOM      2  CA  GLY B 427       1.458   0.000   0.000  1.00 10.00           C
 ATOM      3  C   GLY B 427       2.009   1.420   0.000  1.00 10.00           C
@@ -1748,7 +1846,8 @@ TEST(Roundtrip, Lossless_PhenixTerAfterHetatm) {
 
 /// A chain ending in an NME cap written as HETATM, then the chain's TER and
 /// a water.
-constexpr const char* HETATM_CAP = R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
+constexpr const char* HETATM_CAP =
+    R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
 ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
 ATOM      2  CA  GLY A   1       1.458   0.000   0.000  1.00 10.00           C
 ATOM      3  C   GLY A   1       2.009   1.420   0.000  1.00 10.00           C
@@ -1769,7 +1868,8 @@ TEST(Roundtrip, Lossless_HetatmCapStaysInChain) {
 
 /// Phenix real_space_refine output: a unit cell and atoms, no COMPND or
 /// TITLE to name the record.
-constexpr const char* PAIRS_WITHOUT_TITLE = R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
+constexpr const char* PAIRS_WITHOUT_TITLE =
+    R"(CRYST1   40.000   50.000   60.000  90.00  90.00  90.00 P 1           1
 ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
 ATOM      2  CA  GLY A   1       1.458   0.000   0.000  1.00 10.00           C
 ATOM      3  C   GLY A   1       2.009   1.420   0.000  1.00 10.00           C
@@ -1797,7 +1897,8 @@ END
 )";
 
 TEST(Roundtrip, Lossless_HeaderPairsWithoutCompndOrTitle) {
-    const std::string via = expect_lossless_text("header_pairs_without_title.pdb", HEADER_PAIRS_WITHOUT_TITLE);
+    const std::string via =
+        expect_lossless_text("header_pairs_without_title.pdb", HEADER_PAIRS_WITHOUT_TITLE);
     EXPECT_TRUE(lines_starting(via, "COMPND").empty()) << via;
 
     // OEChem's PDB writer prints no COMPND for a title when there is a
@@ -1822,7 +1923,8 @@ TEST(Roundtrip, Lossless_HeaderPairsWithoutCompndOrTitle) {
 // --- Task 25: PDB pairs win over bond-derived connections ---------------------------------
 
 /// Two cysteines whose SG atoms OEChem bonds, in a file with no SSBOND.
-constexpr const char* UNLISTED_DISULFIDE = R"(HEADER    TEST                                    01-JAN-20   9ZZW
+constexpr const char* UNLISTED_DISULFIDE =
+    R"(HEADER    TEST                                    01-JAN-20   9ZZW
 COMPND    MOL_ID: 1;
 COMPND   2 MOLECULE: TEST;
 COMPND   3 CHAIN: A
@@ -1851,7 +1953,8 @@ TEST(Roundtrip, Lossless_UnlistedDisulfide) {
 /// Maestro's Protein Preparation Wizard appends caps after every other atom,
 /// so the NME cap of chain A follows chain B, numbered 1, bonded to THR 680
 /// through CONECT only.
-constexpr const char* MAESTRO_NME_CAP = R"(HEADER    TRANSFERASE                             01-JAN-20   9ZZV
+constexpr const char* MAESTRO_NME_CAP =
+    R"(HEADER    TRANSFERASE                             01-JAN-20   9ZZV
 COMPND    MOL_ID: 1;
 COMPND   2 MOLECULE: TEST KINASE;
 COMPND   3 CHAIN: A, B
@@ -1892,7 +1995,8 @@ TEST(Roundtrip, Lossless_MaestroNmeCap) {
 
 /// Docking output: two poses share the residue id LIG A 101, each after its
 /// own TER, with an EDO between them.
-constexpr const char* REPEATED_RESIDUE_ID = R"(HEADER    TEST                                    01-JAN-20   9ZZU
+constexpr const char* REPEATED_RESIDUE_ID =
+    R"(HEADER    TEST                                    01-JAN-20   9ZZU
 COMPND    MOL_ID: 1;
 COMPND   2 MOLECULE: TEST;
 COMPND   3 CHAIN: A
@@ -1920,7 +2024,8 @@ TEST(Roundtrip, Lossless_RepeatedResidueIdInOtherSegments) {
 
 /// The layout of wwPDB entry 1AON after each chain's TER: MG 550 before
 /// ADP 1 in one segment.
-constexpr const char* HET_RESIDUES_OUT_OF_NUMBER_ORDER = R"(HEADER    CHAPERONE                               01-JAN-20   9ZZT
+constexpr const char* HET_RESIDUES_OUT_OF_NUMBER_ORDER =
+    R"(HEADER    CHAPERONE                               01-JAN-20   9ZZT
 COMPND    MOL_ID: 1;
 COMPND   2 MOLECULE: TEST CHAPERONIN;
 COMPND   3 CHAIN: A
@@ -1950,7 +2055,8 @@ TEST(Roundtrip, Lossless_HetResiduesOutOfNumberOrder) {
 /// The 1AON pattern of a PDB entry whose ADP copies differ (here chain B's
 /// lacks O3B), so from_oemol writes the second as component variant ADP1,
 /// named after ADP's HETNAM. COMPND and SEQRES name chains A and B.
-constexpr const char* PDB_COMPONENT_VARIANT = R"(HEADER    CHAPERONE                               01-JAN-20   9ZZS
+constexpr const char* PDB_COMPONENT_VARIANT =
+    R"(HEADER    CHAPERONE                               01-JAN-20   9ZZS
 COMPND    MOL_ID: 1;
 COMPND   2 MOLECULE: TEST CHAPERONIN;
 COMPND   3 CHAIN: A, B
@@ -2029,7 +2135,8 @@ TEST(Roundtrip, MmcifToMmcif_PdbOriginVariantFormulaEditIsKept) {
     ASSERT_NE(text1.find("_vallis_structure.labels_derived"), std::string::npos);
     ASSERT_NE(text1.find(row), std::string::npos) << text1;
     std::string edited = text1;
-    edited.replace(edited.find(row), row.size(), "ADP1 ADENOSINE-5'-DIPHOSPHATE 'C10 H14 N5 O10 P2'");
+    edited.replace(edited.find(row), row.size(),
+                   "ADP1 ADENOSINE-5'-DIPHOSPHATE 'C10 H14 N5 O10 P2'");
     EXPECT_EQ(through_oemol(edited, title), edited);
 }
 
@@ -2156,8 +2263,9 @@ std::vector<FlatAtom> flat_atoms(const Model& m) {
 std::string describe(const FlatAtom& f) {
     std::ostringstream out;
     out << "[" << f.chain->auth_id << "] " << (f.res->het ? "HETATM " : "") << f.res->name << " "
-        << f.res->seq_num << (f.res->icode == ' ' ? "" : std::string(1, f.res->icode)) << " " << f.atom->name
-        << (f.atom->alt_loc == ' ' ? "" : std::string(1, f.atom->alt_loc)) << " " << f.atom->element;
+        << f.res->seq_num << (f.res->icode == ' ' ? "" : std::string(1, f.res->icode)) << " "
+        << f.atom->name << (f.atom->alt_loc == ' ' ? "" : std::string(1, f.atom->alt_loc)) << " "
+        << f.atom->element;
     return out.str();
 }
 
@@ -2173,21 +2281,23 @@ std::string describe(const FlatAtom& f) {
     if (a.size() != b.size())
         return ::testing::AssertionFailure() << "atom count " << a.size() << " -> " << b.size();
     if (charges.size() != a.size())
-        return ::testing::AssertionFailure() << "molecule has " << charges.size() << " atoms, model " << a.size();
+        return ::testing::AssertionFailure()
+               << "molecule has " << charges.size() << " atoms, model " << a.size();
     std::size_t diffs = 0;
     std::string text;
     for (std::size_t i = 0; i < a.size(); ++i) {
         const Atom& x = *a[i].atom;
         const Atom& y = *b[i].atom;
-        const bool same = a[i].chain->auth_id == b[i].chain->auth_id && a[i].res->het == b[i].res->het &&
-                          a[i].res->name == b[i].res->name && a[i].res->seq_num == b[i].res->seq_num &&
-                          a[i].res->icode == b[i].res->icode && x.name == y.name && x.element == y.element &&
-                          x.alt_loc == y.alt_loc &&
-                          std::fabs(x.xyz.x - y.xyz.x) < 0.0005 && std::fabs(x.xyz.y - y.xyz.y) < 0.0005 &&
-                          std::fabs(x.xyz.z - y.xyz.z) < 0.0005 &&
-                          std::fabs(x.occupancy - y.occupancy) < 0.005 && std::fabs(x.b_iso - y.b_iso) < 0.005 &&
-                          y.charge == charges[i] && (!x.charge || x.charge == y.charge);
-        if (!same && diffs++ < 10) text += "\n  " + std::to_string(i) + ": " + describe(a[i]) + " -> " + describe(b[i]);
+        const bool same =
+            a[i].chain->auth_id == b[i].chain->auth_id && a[i].res->het == b[i].res->het &&
+            a[i].res->name == b[i].res->name && a[i].res->seq_num == b[i].res->seq_num &&
+            a[i].res->icode == b[i].res->icode && x.name == y.name && x.element == y.element &&
+            x.alt_loc == y.alt_loc && std::fabs(x.xyz.x - y.xyz.x) < 0.0005 &&
+            std::fabs(x.xyz.y - y.xyz.y) < 0.0005 && std::fabs(x.xyz.z - y.xyz.z) < 0.0005 &&
+            std::fabs(x.occupancy - y.occupancy) < 0.005 && std::fabs(x.b_iso - y.b_iso) < 0.005 &&
+            y.charge == charges[i] && (!x.charge || x.charge == y.charge);
+        if (!same && diffs++ < 10)
+            text += "\n  " + std::to_string(i) + ": " + describe(a[i]) + " -> " + describe(b[i]);
     }
     if (diffs == 0) return ::testing::AssertionSuccess();
     return ::testing::AssertionFailure() << diffs << " atoms differ" << text;
@@ -2221,13 +2331,15 @@ int column(const RawCategory& c, const std::string& item) {
 
 /// Rows of \p c restricted to \p items, as a multiset: owned categories are
 /// rewritten in model order, so rows the model cannot represent may move.
-std::multiset<std::vector<std::string>> rows_of(const RawCategory& c, const std::vector<std::string>& items) {
+std::multiset<std::vector<std::string>> rows_of(const RawCategory& c,
+                                                const std::vector<std::string>& items) {
     std::multiset<std::vector<std::string>> out;
     std::vector<int> cols;
     for (const std::string& item : items) cols.push_back(column(c, item));
     for (const auto& row : c.rows) {
         std::vector<std::string> values;
-        for (int col : cols) values.push_back(col < 0 ? "<absent>" : row[static_cast<std::size_t>(col)]);
+        for (int col : cols)
+            values.push_back(col < 0 ? "<absent>" : row[static_cast<std::size_t>(col)]);
         out.insert(std::move(values));
     }
     return out;
@@ -2238,7 +2350,8 @@ std::multiset<std::vector<std::string>> rows_of(const RawCategory& c, const std:
 /// owned category keeps its values, except the patched items the writer
 /// rewrites from the model. An owned category's key items go with its
 /// unmodelled items, so each row's values stay with their row.
-void expect_raw_values_survive(const std::vector<RawCategory>& before, const std::vector<RawCategory>& after) {
+void expect_raw_values_survive(const std::vector<RawCategory>& before,
+                               const std::vector<RawCategory>& after) {
     for (const RawCategory& src : before) {
         const std::string cat = lower(src.name);
         if (is_regenerated_category(cat) || cat.rfind("_vallis_", 0) == 0) continue;
@@ -2252,7 +2365,8 @@ void expect_raw_values_survive(const std::vector<RawCategory>& before, const std
         for (const std::string& item : src.items) {
             if (rewritten_from_model(cat, item)) continue;
             const auto named = [&](const char* m) { return lower(m) == lower(item); };
-            if (owned != nullptr && std::none_of(owned->key_items.begin(), owned->key_items.end(), named) &&
+            if (owned != nullptr &&
+                std::none_of(owned->key_items.begin(), owned->key_items.end(), named) &&
                 std::any_of(owned->modelled_items.begin(), owned->modelled_items.end(), named)) {
                 continue;
             }
@@ -2269,7 +2383,8 @@ void expect_raw_values_survive(const std::vector<RawCategory>& before, const std
             for (std::size_t i = 0; i < items.size(); ++i) text += " " + items[i] + "=" + row[i];
             if (text.size() > 2000) break;
         }
-        ADD_FAILURE() << cat << " values differ (" << want.size() << " rows -> " << got.size() << ")" << text;
+        ADD_FAILURE() << cat << " values differ (" << want.size() << " rows -> " << got.size()
+                      << ")" << text;
     }
 }
 
@@ -2282,8 +2397,9 @@ void expect_mmcif_round_trip(const std::string& id, bool altloc = true) {
     const Structure a = source.read_block(0);
     std::vector<Record> written;
     std::vector<std::vector<int>> charges;
-    const unsigned int flavor = altloc ? OEChem::OEIFlavor::MMCIF::DEFAULT | OEChem::OEIFlavor::MMCIF::ALTLOC
-                                       : OEChem::OEIFlavor::MMCIF::DEFAULT;
+    const unsigned int flavor =
+        altloc ? OEChem::OEIFlavor::MMCIF::DEFAULT | OEChem::OEIFlavor::MMCIF::ALTLOC
+               : OEChem::OEIFlavor::MMCIF::DEFAULT;
     for (std::size_t m = 0; m < a.models.size(); ++m) {
         OEChem::OEGraphMol mol;
         to_oemol(a, m, mol, flavor);
@@ -2325,7 +2441,8 @@ TEST(Roundtrip, MmcifToMmcifDefaultFlavor_Buk) { expect_mmcif_round_trip("2buk",
 /// from_oemol rebuilds only non-polymer templates, so the header comparison
 /// still sees a polymer residue's template.
 TEST(Roundtrip, HeaderComparisonKeepsPolymerTemplates) {
-    const Structure a = MmcifDocument(read_text_file(fixture_path("1crn.cif.gz")), "1crn").read_block(0);
+    const Structure a =
+        MmcifDocument(read_text_file(fixture_path("1crn.cif.gz")), "1crn").read_block(0);
     Structure b = a;
     const auto ala = std::find_if(b.components.begin(), b.components.end(),
                                   [](const Component& c) { return c.id == "ALA"; });
@@ -2735,9 +2852,11 @@ HETATM 50 O  O    . HOH C 3 . ?  13.103  14.756   3.680 1.00 30.00 ? 202 HOH A O
 /// \p before. The regenerated subchain categories have the same rows over the
 /// items the writer gives them (it leaves out wwPDB's constant flags), so the
 /// glycan is listed in `_struct_asym` and not in `_pdbx_nonpoly_scheme`.
-void expect_branch_categories_equal(const std::vector<RawCategory>& before, const std::vector<RawCategory>& after) {
-    for (const char* name : {"_pdbx_entity_branch", "_pdbx_entity_branch_descriptor", "_pdbx_entity_branch_list",
-                             "_pdbx_entity_branch_link", "_pdbx_branch_scheme"}) {
+void expect_branch_categories_equal(const std::vector<RawCategory>& before,
+                                    const std::vector<RawCategory>& after) {
+    for (const char* name :
+         {"_pdbx_entity_branch", "_pdbx_entity_branch_descriptor", "_pdbx_entity_branch_list",
+          "_pdbx_entity_branch_link", "_pdbx_branch_scheme"}) {
         SCOPED_TRACE(name);
         const RawCategory* x = find_category(before, name);
         const RawCategory* y = find_category(after, name);
@@ -2870,8 +2989,9 @@ TEST(Roundtrip, BranchSchemeListsAnAddedGlycanResidue) {
     Structure s = MmcifDocument(GLYCOPEPTIDE, "9gly").read_block(0);
     bool inserted = false;
     for (Chain& chain : s.models[0].chains) {
-        const auto last = std::find_if(chain.residues.begin(), chain.residues.end(),
-                                       [](const Residue& r) { return r.name == "NAG" && r.seq_num == 102; });
+        const auto last =
+            std::find_if(chain.residues.begin(), chain.residues.end(),
+                         [](const Residue& r) { return r.name == "NAG" && r.seq_num == 102; });
         if (last == chain.residues.end()) continue;
         Residue added = *last;
         added.seq_num = 103;
@@ -2886,27 +3006,34 @@ TEST(Roundtrip, BranchSchemeListsAnAddedGlycanResidue) {
     ASSERT_TRUE(inserted);
     std::ostringstream text;
     write_mmcif_block(s, text);
-    const auto rows = row_maps(MmcifDocument(text.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
+    const auto rows =
+        row_maps(MmcifDocument(text.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(rows.size(), 3u);
     const std::map<std::string, std::string> expected = {
-        {"asym_id", "B"},       {"entity_id", "2"},    {"mon_id", "NAG"},       {"num", "3"},
-        {"pdb_asym_id", "A"},   {"pdb_mon_id", "NAG"}, {"pdb_seq_num", "103"},  {"auth_asym_id", "A"},
-        {"auth_mon_id", "NAG"}, {"auth_seq_num", "103"}, {"hetero", "n"}};
+        {"asym_id", "B"},       {"entity_id", "2"},
+        {"mon_id", "NAG"},      {"num", "3"},
+        {"pdb_asym_id", "A"},   {"pdb_mon_id", "NAG"},
+        {"pdb_seq_num", "103"}, {"auth_asym_id", "A"},
+        {"auth_mon_id", "NAG"}, {"auth_seq_num", "103"},
+        {"hetero", "n"}};
     EXPECT_EQ(rows[2], expected);
 }
 
 /// GLYCOPEPTIDE's branch scheme after NAG 101 is deleted and a copy of NAG
 /// 102 named \p name is added as residue 103.
-std::vector<std::map<std::string, std::string>> scheme_after_replacing_first_nag(const std::string& name) {
+std::vector<std::map<std::string, std::string>> scheme_after_replacing_first_nag(
+    const std::string& name) {
     Structure s = MmcifDocument(GLYCOPEPTIDE, "9gly").read_block(0);
     bool replaced = false;
     for (Chain& chain : s.models[0].chains) {
-        const auto first = std::find_if(chain.residues.begin(), chain.residues.end(),
-                                        [](const Residue& r) { return r.name == "NAG" && r.seq_num == 101; });
+        const auto first =
+            std::find_if(chain.residues.begin(), chain.residues.end(),
+                         [](const Residue& r) { return r.name == "NAG" && r.seq_num == 101; });
         if (first == chain.residues.end()) continue;
         chain.residues.erase(first);
-        const auto last = std::find_if(chain.residues.begin(), chain.residues.end(),
-                                       [](const Residue& r) { return r.name == "NAG" && r.seq_num == 102; });
+        const auto last =
+            std::find_if(chain.residues.begin(), chain.residues.end(),
+                         [](const Residue& r) { return r.name == "NAG" && r.seq_num == 102; });
         Residue added = *last;
         added.seq_num = 103;
         added.name = name;
@@ -2962,13 +3089,16 @@ std::string glycopeptide_with_nums(const std::string& n1, const std::string& n2)
 /// spec 10.1: an unedited subchain keeps its source rows exactly, duplicate
 /// or gapped num values included.
 TEST(Roundtrip, UneditedBranchSchemeKeepsGappedAndDuplicateNum) {
-    for (const auto& [n1, n2] : std::vector<std::pair<std::string, std::string>>{{"1", "3"}, {"1", "1"}}) {
+    for (const auto& [n1, n2] :
+         std::vector<std::pair<std::string, std::string>>{{"1", "3"}, {"1", "1"}}) {
         const std::string text = glycopeptide_with_nums(n1, n2);
         const Structure s = MmcifDocument(text, "9gly").read_block(0);
         std::ostringstream out;
         write_mmcif_block(s, out);
-        const auto before = row_maps(MmcifDocument(text, "a").raw_categories(0), "_pdbx_branch_scheme");
-        const auto after = row_maps(MmcifDocument(out.str(), "b").raw_categories(0), "_pdbx_branch_scheme");
+        const auto before =
+            row_maps(MmcifDocument(text, "a").raw_categories(0), "_pdbx_branch_scheme");
+        const auto after =
+            row_maps(MmcifDocument(out.str(), "b").raw_categories(0), "_pdbx_branch_scheme");
         EXPECT_EQ(after, before) << n1 << "," << n2;
     }
 }
@@ -2979,21 +3109,23 @@ TEST(Roundtrip, MovedGlycanResidueRenumbersNum) {
     Structure s = MmcifDocument(glycopeptide_with_nums("1", "3"), "9gly").read_block(0);
     bool moved = false;
     for (Chain& chain : s.models[0].chains) {
-        const auto first = std::find_if(chain.residues.begin(), chain.residues.end(),
-                                        [](const Residue& r) { return r.name == "NAG" && r.seq_num == 101; });
+        const auto first =
+            std::find_if(chain.residues.begin(), chain.residues.end(),
+                         [](const Residue& r) { return r.name == "NAG" && r.seq_num == 101; });
         if (first == chain.residues.end() || first + 1 == chain.residues.end()) continue;
-        std::iter_swap(first, first + 1);  // atom order now 102 then 101
+        std::iter_swap(first, first + 1); // atom order now 102 then 101
         moved = true;
         break;
     }
     ASSERT_TRUE(moved);
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const auto rows = row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
+    const auto rows =
+        row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(rows.size(), 2u);
     EXPECT_EQ(rows[0].at("num"), "1");
     EXPECT_EQ(rows[0].at("auth_seq_num"), "102");
-    EXPECT_EQ(rows[0].at("pdb_seq_num"), "2");  // the matched source row's own value
+    EXPECT_EQ(rows[0].at("pdb_seq_num"), "2"); // the matched source row's own value
     EXPECT_EQ(rows[1].at("num"), "2");
     EXPECT_EQ(rows[1].at("auth_seq_num"), "101");
     EXPECT_EQ(rows[1].at("pdb_seq_num"), "1");
@@ -3005,10 +3137,12 @@ TEST(Roundtrip, MovedGlycanResidueRenumbersNum) {
 TEST(Roundtrip, RenumberedGlycanRowKeepsEqualPdbAndAuth) {
     std::string text = GLYCOPEPTIDE;
     for (const char* n : {"1", "2"}) {
-        const std::string from = std::string("B 2 NAG ") + n + " B NAG " + n + " A NAG 10" + n + " n";
+        const std::string from =
+            std::string("B 2 NAG ") + n + " B NAG " + n + " A NAG 10" + n + " n";
         const std::size_t at = text.find(from);
         ASSERT_NE(at, std::string::npos) << from;
-        text.replace(at, from.size(), std::string("B 2 NAG ") + n + " A NAG 10" + n + " A NAG 10" + n + " n");
+        text.replace(at, from.size(),
+                     std::string("B 2 NAG ") + n + " A NAG 10" + n + " A NAG 10" + n + " n");
     }
     Structure s = MmcifDocument(text, "9gly").read_block(0);
     for (Chain& chain : s.models[0].chains) {
@@ -3018,7 +3152,8 @@ TEST(Roundtrip, RenumberedGlycanRowKeepsEqualPdbAndAuth) {
     }
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const auto rows = row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
+    const auto rows =
+        row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(rows.size(), 2u);
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const std::string seq = std::to_string(201 + i);
@@ -3038,7 +3173,8 @@ constexpr const char* AUTH_CONVENTION_COMPONENTS[] = {"NAG", "NAG", "BMA", "MAN"
 /// and a branch scheme whose pdb_* hold label values (chain B, the component,
 /// num) and whose auth_* hold chain \p scheme_auth_chain, the component and
 /// \p scheme_auth. Residues are NAG NAG BMA MAN MAN MAN, one C1 atom each.
-std::string branch_scheme_glycan(const std::vector<int>& author, const std::string& scheme_auth_chain,
+std::string branch_scheme_glycan(const std::vector<int>& author,
+                                 const std::string& scheme_auth_chain,
                                  const std::vector<int>& scheme_auth) {
     std::ostringstream text;
     text << "data_t\n#\n"
@@ -3046,26 +3182,35 @@ std::string branch_scheme_glycan(const std::vector<int>& author, const std::stri
             "_pdbx_entity_branch.entity_id 1\n_pdbx_entity_branch.type oligosaccharide\n#\n"
             "_struct_asym.id B\n_struct_asym.entity_id 1\n#\n"
             "loop_\n";
-    for (const char* item : {"asym_id", "entity_id", "mon_id", "num", "pdb_asym_id", "pdb_mon_id", "pdb_seq_num",
-                             "auth_asym_id", "auth_mon_id", "auth_seq_num", "hetero"}) {
+    for (const char* item :
+         {"asym_id", "entity_id", "mon_id", "num", "pdb_asym_id", "pdb_mon_id", "pdb_seq_num",
+          "auth_asym_id", "auth_mon_id", "auth_seq_num", "hetero"}) {
         text << "_pdbx_branch_scheme." << item << "\n";
     }
     for (std::size_t k = 0; k < author.size(); ++k) {
         const std::string comp = AUTH_CONVENTION_COMPONENTS[k];
-        text << "B 1 " << comp << " " << k + 1 << " B " << comp << " " << k + 1 << " " << scheme_auth_chain << " "
-             << comp << " " << scheme_auth.at(k) << " n\n";
+        text << "B 1 " << comp << " " << k + 1 << " B " << comp << " " << k + 1 << " "
+             << scheme_auth_chain << " " << comp << " " << scheme_auth.at(k) << " n\n";
     }
     text << "#\nloop_\n";
-    for (const char* item : {"group_PDB", "id", "type_symbol", "label_atom_id", "label_alt_id", "label_comp_id",
-                             "label_asym_id", "label_entity_id", "label_seq_id", "pdbx_PDB_ins_code", "Cartn_x",
-                             "Cartn_y", "Cartn_z", "occupancy", "B_iso_or_equiv", "pdbx_formal_charge", "auth_seq_id",
-                             "auth_comp_id", "auth_asym_id", "auth_atom_id", "pdbx_PDB_model_num"}) {
+    for (const char* item : {"group_PDB",         "id",
+                             "type_symbol",       "label_atom_id",
+                             "label_alt_id",      "label_comp_id",
+                             "label_asym_id",     "label_entity_id",
+                             "label_seq_id",      "pdbx_PDB_ins_code",
+                             "Cartn_x",           "Cartn_y",
+                             "Cartn_z",           "occupancy",
+                             "B_iso_or_equiv",    "pdbx_formal_charge",
+                             "auth_seq_id",       "auth_comp_id",
+                             "auth_asym_id",      "auth_atom_id",
+                             "pdbx_PDB_model_num"}) {
         text << "_atom_site." << item << "\n";
     }
     for (std::size_t k = 0; k < author.size(); ++k) {
         const std::string comp = AUTH_CONVENTION_COMPONENTS[k];
-        text << "HETATM " << k + 1 << " C C1 . " << comp << " B 1 . ? " << 1.5 * static_cast<double>(k) << " "
-             << 2.0 + static_cast<double>(k) << " 3.000 1.00 20.00 ? " << author[k] << " " << comp << " B C1 1\n";
+        text << "HETATM " << k + 1 << " C C1 . " << comp << " B 1 . ? "
+             << 1.5 * static_cast<double>(k) << " " << 2.0 + static_cast<double>(k)
+             << " 3.000 1.00 20.00 ? " << author[k] << " " << comp << " B C1 1\n";
     }
     text << "#\n";
     return text.str();
@@ -3080,14 +3225,17 @@ std::string auth_convention_glycan(const std::vector<int>& author) {
 
 /// "chain component number" of \p row's pdb_* (\p prefix "pdb") or auth_*
 /// (\p prefix "auth") items.
-std::string scheme_triple(const std::map<std::string, std::string>& row, const std::string& prefix) {
-    return row.at(prefix + "_asym_id") + " " + row.at(prefix + "_mon_id") + " " + row.at(prefix + "_seq_num");
+std::string scheme_triple(const std::map<std::string, std::string>& row,
+                          const std::string& prefix) {
+    return row.at(prefix + "_asym_id") + " " + row.at(prefix + "_mon_id") + " " +
+           row.at(prefix + "_seq_num");
 }
 
 /// Reads auth_convention_glycan(\p author) and checks its premise: each
 /// residue's label asym is its author chain B, and the scheme rows read back
 /// as written. Returns each residue's "chain component number", in atom order.
-std::vector<std::string> auth_convention_premise(const std::string& text, const std::vector<int>& author) {
+std::vector<std::string> auth_convention_premise(const std::string& text,
+                                                 const std::vector<int>& author) {
     const Structure s = MmcifDocument(text, "t").read_block(0);
     std::vector<std::string> residues;
     for (const Chain& c : s.models.at(0).chains) {
@@ -3104,10 +3252,12 @@ std::vector<std::string> auth_convention_premise(const std::string& text, const 
         const std::string comp = AUTH_CONVENTION_COMPONENTS[k];
         const std::string num = std::to_string(k + 1);
         const std::map<std::string, std::string> expected = {
-            {"asym_id", "B"},      {"entity_id", "1"},    {"mon_id", comp},
-            {"num", num},          {"pdb_asym_id", "B"},  {"pdb_mon_id", comp},
-            {"pdb_seq_num", num},  {"auth_asym_id", "B"}, {"auth_mon_id", comp},
-            {"auth_seq_num", std::to_string(author[k])},  {"hetero", "n"}};
+            {"asym_id", "B"},      {"entity_id", "1"},
+            {"mon_id", comp},      {"num", num},
+            {"pdb_asym_id", "B"},  {"pdb_mon_id", comp},
+            {"pdb_seq_num", num},  {"auth_asym_id", "B"},
+            {"auth_mon_id", comp}, {"auth_seq_num", std::to_string(author[k])},
+            {"hetero", "n"}};
         EXPECT_EQ(rows[k], expected) << k;
     }
     return residues;
@@ -3128,7 +3278,8 @@ TEST(Roundtrip, BranchSchemeAuthConventionOffsetNumbersKeepRows) {
     EXPECT_EQ(scheme_triple(source[1], "pdb"), residues[0]);
     std::ostringstream out;
     write_mmcif_block(MmcifDocument(text, "t").read_block(0), out);
-    EXPECT_EQ(row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme"), source);
+    EXPECT_EQ(row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme"),
+              source);
 }
 
 /// spec 10.2: MAN 5 and MAN 6 swap author numbers, so pdb_* and auth_* each
@@ -3153,7 +3304,8 @@ TEST(Roundtrip, BranchSchemeAuthConventionPermutedNumbersKeepRows) {
     }
     std::ostringstream out;
     write_mmcif_block(MmcifDocument(text, "t").read_block(0), out);
-    EXPECT_EQ(row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme"), source);
+    EXPECT_EQ(row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme"),
+              source);
 }
 
 /// Known limit (spec 7.2): in a wwPDB-convention glycan, whose pdb_* hold the
@@ -3163,7 +3315,8 @@ TEST(Roundtrip, BranchSchemeAuthConventionPermutedNumbersKeepRows) {
 /// keeps the depositor auth_* of the row it matched, not its own residue's:
 /// the residue now numbered 5 gets N MAN 205. Nothing gets a fresh row.
 TEST(Roundtrip, BranchSchemeSwappedSameComponentNumbersKeepMatchedRowsAuth) {
-    const std::string text = branch_scheme_glycan({1, 2, 3, 4, 5, 6}, "N", {201, 202, 203, 204, 205, 206});
+    const std::string text =
+        branch_scheme_glycan({1, 2, 3, 4, 5, 6}, "N", {201, 202, 203, 204, 205, 206});
     const auto source = row_maps(MmcifDocument(text, "s").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(source.size(), 6u);
     Structure s = MmcifDocument(text, "t").read_block(0);
@@ -3177,7 +3330,8 @@ TEST(Roundtrip, BranchSchemeSwappedSameComponentNumbersKeepMatchedRowsAuth) {
     std::swap(residues[3].seq_num, residues[4].seq_num);
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const auto rows = row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
+    const auto rows =
+        row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(rows.size(), 6u);
     // Rows follow the atoms: the residue at atom position 3 (now MAN 5) has
     // source row 4, and the one at position 4 (now MAN 4) has source row 3,
@@ -3213,9 +3367,10 @@ TEST(Roundtrip, GlycoproteinBranchSchemeNewResidueFollowsWwpdb) {
     Structure s = MmcifDocument(read_text_file(fixture_path("1a14.cif.gz")), "1a14").read_block(0);
     bool inserted = false;
     for (Chain& chain : s.models[0].chains) {
-        const auto last = std::find_if(chain.residues.begin(), chain.residues.end(), [](const Residue& r) {
-            return r.label_asym_id == "D" && r.name == "MAN" && r.seq_num == 6;
-        });
+        const auto last =
+            std::find_if(chain.residues.begin(), chain.residues.end(), [](const Residue& r) {
+                return r.label_asym_id == "D" && r.name == "MAN" && r.seq_num == 6;
+            });
         if (last == chain.residues.end()) continue;
         Residue added = *last;
         added.seq_num = 7;
@@ -3230,11 +3385,12 @@ TEST(Roundtrip, GlycoproteinBranchSchemeNewResidueFollowsWwpdb) {
     ASSERT_TRUE(inserted);
     std::ostringstream text;
     write_mmcif_block(s, text);
-    const auto rows = row_maps(MmcifDocument(text.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
+    const auto rows =
+        row_maps(MmcifDocument(text.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(rows.size(), 7u);
     const std::map<std::string, std::string> expected = {
-        {"asym_id", "D"},       {"entity_id", "4"},    {"mon_id", "MAN"},     {"num", "7"},
-        {"pdb_asym_id", "A"},   {"pdb_mon_id", "MAN"}, {"pdb_seq_num", "7"},  {"auth_asym_id", "A"},
+        {"asym_id", "D"},       {"entity_id", "4"},    {"mon_id", "MAN"},    {"num", "7"},
+        {"pdb_asym_id", "A"},   {"pdb_mon_id", "MAN"}, {"pdb_seq_num", "7"}, {"auth_asym_id", "A"},
         {"auth_mon_id", "MAN"}, {"auth_seq_num", "7"}, {"hetero", "n"}};
     EXPECT_EQ(rows[6], expected);
     const char* const kept_auth_mon[] = {"NAG", "NAG", "MAN", "MAN", "MAN", "MAN"};
@@ -3266,7 +3422,8 @@ TEST(Roundtrip, GlycoproteinBranchSchemeFollowsRenumberedGlycan) {
     ASSERT_EQ(renumbered, 6);
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const auto rows = row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
+    const auto rows =
+        row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
     const auto source = row_maps(MmcifDocument(text, "s").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(rows.size(), 6u);
     ASSERT_EQ(source.size(), 6u);
@@ -3279,7 +3436,8 @@ TEST(Roundtrip, GlycoproteinBranchSchemeFollowsRenumberedGlycan) {
 
 /// 1A14's branch scheme after MAN 4 of glycan subchain D is deleted and a copy
 /// of MAN 6 is added as MAN 7, after MAN 6 or where MAN 4 was (\p in_place).
-std::vector<std::map<std::string, std::string>> glycoprotein_scheme_after_replacing_man4(bool in_place) {
+std::vector<std::map<std::string, std::string>> glycoprotein_scheme_after_replacing_man4(
+    bool in_place) {
     Structure s = MmcifDocument(read_text_file(fixture_path("1a14.cif.gz")), "1a14").read_block(0);
     bool replaced = false;
     for (Chain& chain : s.models[0].chains) {
@@ -3288,11 +3446,13 @@ std::vector<std::map<std::string, std::string>> glycoprotein_scheme_after_replac
                 return r.label_asym_id == "D" && r.name == name && r.seq_num == seq;
             };
         };
-        const auto man4 = std::find_if(chain.residues.begin(), chain.residues.end(), in_d("MAN", 4));
+        const auto man4 =
+            std::find_if(chain.residues.begin(), chain.residues.end(), in_d("MAN", 4));
         if (man4 == chain.residues.end()) continue;
         const std::ptrdiff_t where = man4 - chain.residues.begin();
         chain.residues.erase(man4);
-        const auto man6 = std::find_if(chain.residues.begin(), chain.residues.end(), in_d("MAN", 6));
+        const auto man6 =
+            std::find_if(chain.residues.begin(), chain.residues.end(), in_d("MAN", 6));
         if (man6 == chain.residues.end()) break;
         Residue added = *man6;
         added.seq_num = 7;
@@ -3321,9 +3481,12 @@ TEST(Roundtrip, GlycoproteinBranchSchemeDeletePlusAddGetsNewRow_A14) {
         ASSERT_EQ(rows.size(), 6u);
         const std::size_t added = in_place ? 3 : 5;
         const std::map<std::string, std::string> expected = {
-            {"asym_id", "D"},       {"entity_id", "4"},    {"mon_id", "MAN"},     {"num", std::to_string(added + 1)},
-            {"pdb_asym_id", "A"},   {"pdb_mon_id", "MAN"}, {"pdb_seq_num", "7"},  {"auth_asym_id", "A"},
-            {"auth_mon_id", "MAN"}, {"auth_seq_num", "7"}, {"hetero", "n"}};
+            {"asym_id", "D"},       {"entity_id", "4"},
+            {"mon_id", "MAN"},      {"num", std::to_string(added + 1)},
+            {"pdb_asym_id", "A"},   {"pdb_mon_id", "MAN"},
+            {"pdb_seq_num", "7"},   {"auth_asym_id", "A"},
+            {"auth_mon_id", "MAN"}, {"auth_seq_num", "7"},
+            {"hetero", "n"}};
         EXPECT_EQ(rows[added], expected);
         const std::vector<std::string> kept_pdb_seq = {"1", "2", "3", "5", "6"};
         std::size_t k = 0;
@@ -3355,7 +3518,8 @@ TEST(Roundtrip, GlycoproteinBranchSchemePartialRenumberGetsFreshRow_A14) {
     ASSERT_EQ(renumbered, 1);
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const auto rows = row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
+    const auto rows =
+        row_maps(MmcifDocument(out.str(), "w").raw_categories(0), "_pdbx_branch_scheme");
     ASSERT_EQ(rows.size(), 6u);
     std::size_t fresh = rows.size();
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -3386,8 +3550,10 @@ TEST(Roundtrip, GlycoproteinPdbFileMatchesBranchSchemePdbItems) {
     std::vector<std::map<std::string, std::string>> glycan;
     for (const Chain& chain : pdb.models[0].chains) {
         for (const Residue& r : chain.residues) {
-            if (chain.auth_id != "A" || (r.name != "NAG" && r.name != "BMA" && r.name != "MAN")) continue;
-            glycan.push_back({{"pdb_asym_id", chain.auth_id}, {"pdb_mon_id", r.name},
+            if (chain.auth_id != "A" || (r.name != "NAG" && r.name != "BMA" && r.name != "MAN"))
+                continue;
+            glycan.push_back({{"pdb_asym_id", chain.auth_id},
+                              {"pdb_mon_id", r.name},
                               {"pdb_seq_num", std::to_string(r.seq_num)}});
         }
     }
@@ -3395,7 +3561,8 @@ TEST(Roundtrip, GlycoproteinPdbFileMatchesBranchSchemePdbItems) {
     for (const auto& row :
          row_maps(MmcifDocument(read_text_file(fixture_path("1a14.cif.gz")), "s").raw_categories(0),
                   "_pdbx_branch_scheme")) {
-        scheme.push_back({{"pdb_asym_id", row.at("pdb_asym_id")}, {"pdb_mon_id", row.at("pdb_mon_id")},
+        scheme.push_back({{"pdb_asym_id", row.at("pdb_asym_id")},
+                          {"pdb_mon_id", row.at("pdb_mon_id")},
                           {"pdb_seq_num", row.at("pdb_seq_num")}});
     }
     ASSERT_EQ(scheme.size(), 6u);
@@ -3420,7 +3587,8 @@ void set_pairs(OEChem::OEMolBase& mol, const std::vector<PdbRecord>& records) {
 
 /// 3HTB read from mmCIF.
 void read_htb(OEChem::OEGraphMol& mol) {
-    to_oemol(MmcifDocument(read_text_file(fixture_path("3htb.cif.gz")), "3htb").read_block(0), 0, mol);
+    to_oemol(MmcifDocument(read_text_file(fixture_path("3htb.cif.gz")), "3htb").read_block(0), 0,
+             mol);
     ASSERT_TRUE(OEChem::OEHasMMCIFData(mol));
 }
 
@@ -3444,13 +3612,15 @@ std::string value_of(const std::vector<RawCategory>& cats, const std::string& ca
 }
 
 /// Every item of \p category except \p skip keeps its source value.
-void expect_other_items_intact(const std::vector<RawCategory>& before, const std::vector<RawCategory>& after,
-                               const std::string& category, const std::string& skip) {
+void expect_other_items_intact(const std::vector<RawCategory>& before,
+                               const std::vector<RawCategory>& after, const std::string& category,
+                               const std::string& skip) {
     const RawCategory* src = find_category(before, category);
     ASSERT_NE(src, nullptr) << category;
     for (const std::string& item : src->items) {
         if (lower(item) == lower(skip)) continue;
-        EXPECT_EQ(value_of(after, category, item), value_of(before, category, item)) << category << "." << item;
+        EXPECT_EQ(value_of(after, category, item), value_of(before, category, item))
+            << category << "." << item;
     }
 }
 
@@ -3485,9 +3655,10 @@ TEST(Roundtrip, EditedSeqresReplacesEntityPolySeq) {
 TEST(Roundtrip, RemovedRemark2ClearsEveryResolutionItem) {
     OEChem::OEGraphMol mol;
     read_htb(mol);
-    const std::string em = "\n_em_3d_reconstruction.id 1\n_em_3d_reconstruction.entry_id 3HTB\n"
-                           "_em_3d_reconstruction.resolution 1.81\n"
-                           "_em_3d_reconstruction.resolution_method 'FSC 0.143 CUT-OFF'\n";
+    const std::string em =
+        "\n_em_3d_reconstruction.id 1\n_em_3d_reconstruction.entry_id 3HTB\n"
+        "_em_3d_reconstruction.resolution 1.81\n"
+        "_em_3d_reconstruction.resolution_method 'FSC 0.143 CUT-OFF'\n";
     OEChem::OESetMMCIFData(mol, OEChem::OEGetMMCIFData(mol) + em);
     const std::vector<RawCategory> before = write_and_parse(mol);
     ASSERT_EQ(value_of(before, "_refine", "ls_d_res_high"), "1.81");
@@ -3521,12 +3692,14 @@ TEST(Roundtrip, RemovedHeaderClearsDepositionDate) {
     OEChem::OEGraphMol mol;
     read_htb(mol);
     const std::vector<RawCategory> before = write_and_parse(mol);
-    ASSERT_EQ(value_of(before, "_pdbx_database_status", "recvd_initial_deposition_date"), "2009-06-11");
+    ASSERT_EQ(value_of(before, "_pdbx_database_status", "recvd_initial_deposition_date"),
+              "2009-06-11");
     OEChem::OEDeletePDBData(mol, "HEADER");
     Structure back;
     const auto after = write_and_parse(mol, &back);
     EXPECT_EQ(value_of(after, "_pdbx_database_status", "recvd_initial_deposition_date"), "?");
-    expect_other_items_intact(before, after, "_pdbx_database_status", "recvd_initial_deposition_date");
+    expect_other_items_intact(before, after, "_pdbx_database_status",
+                              "recvd_initial_deposition_date");
     EXPECT_TRUE(back.meta.deposition_date.empty());
     EXPECT_NE(value_of(after, "_entity", "formula_weight"), "?");
 }
@@ -3540,14 +3713,16 @@ TEST(Roundtrip, UneditedMoleculeKeepsEntityFormulaWeight) {
     const RawCategory* entity = find_category(source, "_entity");
     ASSERT_NE(entity, nullptr);
     for (std::size_t row = 0; row < entity->rows.size(); ++row)
-        EXPECT_EQ(value_of(after, "_entity", "formula_weight", row), value_of(source, "_entity", "formula_weight", row));
+        EXPECT_EQ(value_of(after, "_entity", "formula_weight", row),
+                  value_of(source, "_entity", "formula_weight", row));
 }
 
 // --- Task 24: records the codec cannot re-render pass through ----------------
 
 /// A glycine and a residue-free header: HEADER_LINES go before the atoms.
 std::string glycine_pdb(const std::string& header_lines) {
-    return header_lines + R"(ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
+    return header_lines +
+           R"(ATOM      1  N   GLY A   1       0.000   0.000   0.000  1.00 10.00           N
 ATOM      2  CA  GLY A   1       1.458   0.000   0.000  1.00 10.00           C
 ATOM      3  C   GLY A   1       2.009   1.420   0.000  1.00 10.00           C
 ATOM      4  O   GLY A   1       1.251   2.390   0.000  1.00 10.00           O
@@ -3557,7 +3732,8 @@ END
 }
 
 /// A HEADER whose text from column 63 is \p id: wider than the 4-column idCode.
-std::string header_with_id(const std::string& classification, const std::string& date, const std::string& id) {
+std::string header_with_id(const std::string& classification, const std::string& date,
+                           const std::string& id) {
     return "HEADER    " + fixed(classification, 40) + fixed(date, 12) + id + "\n";
 }
 
@@ -3565,7 +3741,9 @@ std::string header_with_id(const std::string& classification, const std::string&
 TEST(Roundtrip, Lossless_MaestroHeader) {
     const std::string header = header_with_id("", "", "P1PK0");
     const std::string via = expect_lossless_text("maestro_header.pdb", glycine_pdb(header));
-    EXPECT_EQ(lines_starting(via, "HEADER"), (std::vector<std::string>{header.substr(0, header.size() - 1)})) << via;
+    EXPECT_EQ(lines_starting(via, "HEADER"),
+              (std::vector<std::string>{header.substr(0, header.size() - 1)}))
+        << via;
 }
 
 /// MOE writes a free-form name there (IL2-CD25, "NSD2 - MODEL", 1ZMV_-_protein).
@@ -3573,16 +3751,20 @@ TEST(Roundtrip, Lossless_MoeHeader) {
     for (const char* id : {"IL2-CD25", "NSD2 - MODEL", "1ZMV_-_protein"}) {
         const std::string header = header_with_id("SIGNALING PROTEIN", "01-JAN-20", id);
         const std::string via = expect_lossless_text("moe_header.pdb", glycine_pdb(header));
-        EXPECT_EQ(lines_starting(via, "HEADER"), (std::vector<std::string>{header.substr(0, header.size() - 1)}))
+        EXPECT_EQ(lines_starting(via, "HEADER"),
+                  (std::vector<std::string>{header.substr(0, header.size() - 1)}))
             << via;
     }
 }
 
 /// An ISO date in the date columns cannot be decoded, so the line is kept.
 TEST(Roundtrip, Lossless_IsoDateHeader) {
-    const std::string header = "HEADER    HYDROLASE                               2007-08-20  9ZZX\n";
+    const std::string header =
+        "HEADER    HYDROLASE                               2007-08-20  9ZZX\n";
     const std::string via = expect_lossless_text("iso_date_header.pdb", glycine_pdb(header));
-    EXPECT_EQ(lines_starting(via, "HEADER"), (std::vector<std::string>{header.substr(0, header.size() - 1)})) << via;
+    EXPECT_EQ(lines_starting(via, "HEADER"),
+              (std::vector<std::string>{header.substr(0, header.size() - 1)}))
+        << via;
 }
 
 /// spec 10.1: a 4-character-id non-re-renderable HEADER keeps its line through
@@ -3590,7 +3772,9 @@ TEST(Roundtrip, Lossless_IsoDateHeader) {
 TEST(Roundtrip, Lossless_IsoDateHeaderWithPdbId) {
     const std::string header = header_with_id("TRANSFERASE", "2007-08-20", "1ABC");
     const std::string via = expect_lossless_text("iso_date_pdb_id.pdb", glycine_pdb(header));
-    EXPECT_EQ(lines_starting(via, "HEADER"), (std::vector<std::string>{header.substr(0, header.size() - 1)})) << via;
+    EXPECT_EQ(lines_starting(via, "HEADER"),
+              (std::vector<std::string>{header.substr(0, header.size() - 1)}))
+        << via;
 }
 
 /// The non-PDB id case: typed into _entry.id and _struct_keywords, and the
@@ -3612,13 +3796,16 @@ TEST(Roundtrip, NonWwpdbHeaderIsTypedInMmcif) {
     EXPECT_EQ(back.meta.deposition_date, "2020-01-01") << cif;
     EXPECT_EQ(back.meta.header_verbatim, s.meta.header_verbatim) << cif;
     const std::string via = expect_lossless_text("moe_typed_header.pdb", glycine_pdb(header));
-    EXPECT_EQ(lines_starting(via, "HEADER"), (std::vector<std::string>{header.substr(0, header.size() - 1)})) << via;
+    EXPECT_EQ(lines_starting(via, "HEADER"),
+              (std::vector<std::string>{header.substr(0, header.size() - 1)}))
+        << via;
 }
 
 /// HEADER lines of the PDB view of \p s.
 std::vector<std::string> pdb_headers(const Structure& s) {
     std::vector<std::string> headers;
-    for (const PdbRecord& r : to_pdb_records(s)) if (r.first == "HEADER") headers.push_back(join_line(r));
+    for (const PdbRecord& r : to_pdb_records(s))
+        if (r.first == "HEADER") headers.push_back(join_line(r));
     return headers;
 }
 
@@ -3664,7 +3851,8 @@ TEST(Roundtrip, LooseHeaderIdReplacesStaleEntryId) {
 TEST(Roundtrip, RenderedHeaderIdReplacesStaleEntryId) {
     Structure s;
     s.meta.entry_id = "OLD1";
-    from_pdb_records({{"HEADER", "    TRANSFERASE                             20-AUG-07   1ABC"}}, s);
+    from_pdb_records({{"HEADER", "    TRANSFERASE                             20-AUG-07   1ABC"}},
+                     s);
     EXPECT_EQ(s.meta.id_code, "1ABC");
     EXPECT_TRUE(s.meta.header_verbatim.empty());
     EXPECT_TRUE(s.meta.entry_id.empty());
@@ -3685,7 +3873,8 @@ TEST(Roundtrip, RenderedHeaderIdReplacesStaleEntryId) {
 /// as the 1981 1CRN entry had) writes its idCode alone to _entry.id, and the
 /// PDB view keeps the line verbatim through mmCIF.
 TEST(Roundtrip, OldFormatHeaderWritesItsIdCode) {
-    const std::string line = "HEADER    PLANT SEED PROTEIN                      30-APR-81   1CRN      1CRN   3";
+    const std::string line =
+        "HEADER    PLANT SEED PROTEIN                      30-APR-81   1CRN      1CRN   3";
     Structure s;
     from_pdb_records({split_line(line)}, s);
     std::ostringstream written;
@@ -3703,7 +3892,8 @@ TEST(Roundtrip, OldFormatHeaderWritesItsIdCode) {
 /// fingerprint, and the PDB view holds only the regenerated HEADER.
 TEST(Roundtrip, EditedNonWwpdbHeaderLeavesNoStaleCarrier) {
     Structure s;
-    from_pdb_records({{"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}}, s);
+    from_pdb_records(
+        {{"HEADER", "    SIGNALING PROTEIN                       01-JAN-20   IL2-CD25"}}, s);
     s.meta.classification = "HYDROLASE";
     std::ostringstream written;
     write_mmcif_block(s, written);
@@ -3713,7 +3903,8 @@ TEST(Roundtrip, EditedNonWwpdbHeaderLeavesNoStaleCarrier) {
     Structure back;
     read_metadata_text(written.str(), back);
     std::vector<std::string> headers;
-    for (const PdbRecord& r : to_pdb_records(back)) if (r.first == "HEADER") headers.push_back(join_line(r));
+    for (const PdbRecord& r : to_pdb_records(back))
+        if (r.first == "HEADER") headers.push_back(join_line(r));
     ASSERT_EQ(headers.size(), 1u);
     EXPECT_NE(headers[0].find("HYDROLASE"), std::string::npos);
 }
@@ -3721,7 +3912,8 @@ TEST(Roundtrip, EditedNonWwpdbHeaderLeavesNoStaleCarrier) {
 /// Phenix omits Z; the CRYST1 line must not gain "   1".
 TEST(Roundtrip, Lossless_PhenixCryst1NoZ) {
     const std::string cryst1 = "CRYST1   50.000   60.000   70.000  90.00  90.00  90.00 P 21 21 21";
-    const std::string via = expect_lossless_text("phenix_cryst1.pdb", het_test_pdb(std::string(EDO_HET) + cryst1 + "\n"));
+    const std::string via = expect_lossless_text(
+        "phenix_cryst1.pdb", het_test_pdb(std::string(EDO_HET) + cryst1 + "\n"));
     EXPECT_EQ(lines_starting(via, "CRYST1"), (std::vector<std::string>{cryst1})) << via;
 }
 
@@ -3731,7 +3923,8 @@ TEST(Roundtrip, Lossless_MaestroHetnamColumn16) {
     const std::string first = "2-[4-(1-METHYL-1H-PYRAZOL-4-YL)PHENYL]ETHANE-1,2-PYRAZO";
     ASSERT_EQ(first.size(), 55u);
     const std::string hetnam = "HETNAM     EDO " + first + "\nHETNAM   2 EDO L-4-YL-DIOL\n";
-    const std::string via = expect_lossless_text("maestro_hetnam.pdb", het_test_pdb(std::string(EDO_HET) + hetnam));
+    const std::string via =
+        expect_lossless_text("maestro_hetnam.pdb", het_test_pdb(std::string(EDO_HET) + hetnam));
     EXPECT_EQ(lines_starting(via, "HETNAM"),
               (std::vector<std::string>{"HETNAM     EDO " + first, "HETNAM   2 EDO L-4-YL-DIOL"}))
         << via;
@@ -3746,27 +3939,33 @@ TEST(Roundtrip, Lossless_AltLocLigandHetCount) {
     for (char alt : {'A', 'B'}) {
         for (int i = 0; i < 6; ++i) {
             char line[96];
-            std::snprintf(line, sizeof line, "HETATM%5d  %-3s%cGOL A 301    %8.3f%8.3f%8.3f  0.50 20.00           %c\n",
-                          serial++, names[i], alt, 6.0 + i, alt == 'A' ? 0.0 : 0.3, 0.0, names[i][0]);
+            std::snprintf(
+                line, sizeof line,
+                "HETATM%5d  %-3s%cGOL A 301    %8.3f%8.3f%8.3f  0.50 20.00           %c\n",
+                serial++, names[i], alt, 6.0 + i, alt == 'A' ? 0.0 : 0.3, 0.0, names[i][0]);
             atoms += line;
         }
     }
-    const std::string text = std::string("HEADER    TEST STRUCTURE                          01-JAN-20   9ZZW\n") +
-                             "HET    GOL  A 301      12\n" + glycine_pdb("").substr(0, glycine_pdb("").rfind("END")) +
-                             atoms + "END\n";
+    const std::string text =
+        std::string("HEADER    TEST STRUCTURE                          01-JAN-20   9ZZW\n") +
+        "HET    GOL  A 301      12\n" + glycine_pdb("").substr(0, glycine_pdb("").rfind("END")) +
+        atoms + "END\n";
     const std::string via = expect_lossless_text("altloc_gol.pdb", text);
-    EXPECT_EQ(lines_starting(via, "HET   "), (std::vector<std::string>{"HET    GOL  A 301      12"})) << via;
+    EXPECT_EQ(lines_starting(via, "HET   "),
+              (std::vector<std::string>{"HET    GOL  A 301      12"}))
+        << via;
 }
 
 /// Maestro IFD lists HET ZN before HET LIG although LIG's atoms come first.
 TEST(Roundtrip, Lossless_HetOrderKept) {
-    const std::string text = std::string("HEADER    TEST STRUCTURE                          01-JAN-20   9ZZV\n") +
-                             "HET     ZN  A 402       1\nHET    LIG  A 401       2\n" +
-                             glycine_pdb("").substr(0, glycine_pdb("").rfind("END")) +
-                             "HETATM    6  C1  LIG A 401       6.000   0.000   0.000  1.00 20.00           C\n"
-                             "HETATM    7  O1  LIG A 401       6.000   1.430   0.000  1.00 20.00           O\n"
-                             "HETATM    8 ZN    ZN A 402       9.000   0.000   0.000  1.00 20.00          ZN\n"
-                             "END\n";
+    const std::string text =
+        std::string("HEADER    TEST STRUCTURE                          01-JAN-20   9ZZV\n") +
+        "HET     ZN  A 402       1\nHET    LIG  A 401       2\n" +
+        glycine_pdb("").substr(0, glycine_pdb("").rfind("END")) +
+        "HETATM    6  C1  LIG A 401       6.000   0.000   0.000  1.00 20.00           C\n"
+        "HETATM    7  O1  LIG A 401       6.000   1.430   0.000  1.00 20.00           O\n"
+        "HETATM    8 ZN    ZN A 402       9.000   0.000   0.000  1.00 20.00          ZN\n"
+        "END\n";
     const std::string via = expect_lossless_text("het_order.pdb", text);
     EXPECT_EQ(lines_starting(via, "HET   "),
               (std::vector<std::string>{"HET     ZN  A 402       1", "HET    LIG  A 401       2"}))
@@ -3836,7 +4035,8 @@ REMARK 350   BIOMT1   1 -1.000000  0.000000  0.000000        0.00000
 REMARK 350   BIOMT2   1  0.000000 -1.000000  0.000000        0.00000
 REMARK 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000
 )";
-    const std::string via = expect_lossless_text("repeated_biomt.pdb", het_test_pdb(std::string(EDO_HET) + r350));
+    const std::string via =
+        expect_lossless_text("repeated_biomt.pdb", het_test_pdb(std::string(EDO_HET) + r350));
     OEChem::oemolistream ifs;
     const std::string path = ::testing::TempDir() + "repeated_biomt.pdb";
     {
@@ -3885,28 +4085,33 @@ REMARK 350   BIOMT3   1  0.000000  0.000000  1.000000        0.00000
 /// A token whose literal value is "." or "?" is a value, not a stand-in for
 /// an item's.
 TEST(Roundtrip, Lossless_CompndTokenLiteralNullMarkers) {
-    const std::string compnd = "COMPND    MOL_ID: 1;\n"
-                               "COMPND   2 ENGINEERED: YES;\n"
-                               "COMPND   3 MOLECULE: TEST PROTEIN;\n"
-                               "COMPND   4 BIOLOGICAL_UNIT: .;\n"
-                               "COMPND   5 OTHER_DETAILS: ?\n";
+    const std::string compnd =
+        "COMPND    MOL_ID: 1;\n"
+        "COMPND   2 ENGINEERED: YES;\n"
+        "COMPND   3 MOLECULE: TEST PROTEIN;\n"
+        "COMPND   4 BIOLOGICAL_UNIT: .;\n"
+        "COMPND   5 OTHER_DETAILS: ?\n";
     const std::string via = expect_lossless_text("compnd_literal_null.pdb", het_test_pdb(compnd));
     EXPECT_EQ(lines_starting(via, "COMPND").size(), 5u) << via;
     Structure s = structure_via_mmcif("compnd_literal_null2.pdb", het_test_pdb(compnd));
     const std::vector<SpecToken>& tokens = named_entity(s).compnd;
-    EXPECT_NE(std::find(tokens.begin(), tokens.end(), SpecToken{"BIOLOGICAL_UNIT", "."}), tokens.end());
-    EXPECT_NE(std::find(tokens.begin(), tokens.end(), SpecToken{"OTHER_DETAILS", "?"}), tokens.end());
+    EXPECT_NE(std::find(tokens.begin(), tokens.end(), SpecToken{"BIOLOGICAL_UNIT", "."}),
+              tokens.end());
+    EXPECT_NE(std::find(tokens.begin(), tokens.end(), SpecToken{"OTHER_DETAILS", "?"}),
+              tokens.end());
 }
 
 /// A COMPND CHAIN list written another way than MolIO would ("A,B") is kept
 /// privately; an edit of the entity's chains must still reach it.
 TEST(Roundtrip, CompndChainTokenFollowsStrandEdit) {
-    const std::string compnd = "COMPND    MOL_ID: 1;\n"
-                               "COMPND   2 MOLECULE: TEST PROTEIN;\n"
-                               "COMPND   3 CHAIN: A,B\n";
+    const std::string compnd =
+        "COMPND    MOL_ID: 1;\n"
+        "COMPND   2 MOLECULE: TEST PROTEIN;\n"
+        "COMPND   3 CHAIN: A,B\n";
     Structure s = structure_via_mmcif("compnd_chain_edit.pdb", het_test_pdb(compnd));
     Entity& e = named_entity(s);
-    ASSERT_NE(std::find(e.compnd.begin(), e.compnd.end(), SpecToken{"CHAIN", "A,B"}), e.compnd.end());
+    ASSERT_NE(std::find(e.compnd.begin(), e.compnd.end(), SpecToken{"CHAIN", "A,B"}),
+              e.compnd.end());
     e.strand_ids = {"A"};
     Structure t = mmcif_round_trip(s);
     const std::vector<SpecToken>& tokens = named_entity(t).compnd;
@@ -3916,7 +4121,8 @@ TEST(Roundtrip, CompndChainTokenFollowsStrandEdit) {
 /// Free text that is a lone "?" or "." is written quoted in mmCIF and must
 /// not come back as a null (an empty title, no keywords).
 TEST(Roundtrip, Lossless_FreeTextThatIsANullMarker) {
-    const std::string via = expect_lossless_text("null_marker_text.pdb", het_test_pdb("TITLE     ?\nKEYWDS    .\n"));
+    const std::string via =
+        expect_lossless_text("null_marker_text.pdb", het_test_pdb("TITLE     ?\nKEYWDS    .\n"));
     EXPECT_EQ(lines_starting(via, "TITLE"), std::vector<std::string>{"TITLE     ?"}) << via;
     EXPECT_EQ(lines_starting(via, "KEYWDS"), std::vector<std::string>{"KEYWDS    ."}) << via;
 }
@@ -3925,9 +4131,12 @@ TEST(Roundtrip, Lossless_FreeTextThatIsANullMarker) {
 /// within CIF's 75 characters; every record still comes back.
 TEST(Roundtrip, BlockNamesOfARecordStreamAreValidCif) {
     std::vector<Record> records;
-    for (const char* title : {"Mol", "MOL", "mol", "a very long title that goes on and on well past the seventy five "
-                                                   "characters a CIF block code may hold"}) {
-        Structure s = MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "t").read_block(0);
+    for (const char* title : {"Mol", "MOL", "mol",
+                              "a very long title that goes on and on well past the seventy five "
+                              "characters a CIF block code may hold"}) {
+        Structure s =
+            MmcifDocument(std::string("data_t\n") + Vallis::MolIO::test::MINIMAL_ATOMS, "t")
+                .read_block(0);
         records.push_back({std::move(s), title});
     }
     records.push_back(records.back());
@@ -3965,7 +4174,8 @@ std::map<std::string, std::vector<std::string>> sequences_of(const Structure& s)
 /// unedited molecule must render the SEQRES its pairs hold, so pass 2 does
 /// not run and the block's sequences come back exactly (spec 10.4).
 TEST(Roundtrip, SchrodingerUneditedKeepsItsSequences) {
-    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(
+        Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const Structure s = MmcifDocument(source, "s").read_block(0);
     ASSERT_FALSE(poly_seq_rows(source).empty());
     OEChem::OEGraphMol mol;
@@ -3999,14 +4209,18 @@ TEST(Roundtrip, RenamedResidueIsNotTakenForAVariant) {
     const Structure back = MmcifDocument(text, "w").read_block(0);
     ASSERT_FALSE(back.entities.empty()) << text;
     EXPECT_EQ(back.entities[0].sequence, (std::vector<std::string>{"GLY"})) << text;
-    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 A    1  GLY"})) << text;
+    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 A    1  GLY"}))
+        << text;
 }
 
 /// Removing the SEQRES pairs is an edit: pass 2 runs, so the written
 /// sequences are not the block's rows with their variant ids (spec 10.4).
 TEST(Roundtrip, SchrodingerSeqresRemovalIsAnEdit) {
-    const Structure s = MmcifDocument(
-        Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    const Structure s =
+        MmcifDocument(Vallis::MolIO::structure::read_text_file(
+                          Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     std::vector<std::pair<std::string, std::string>> pairs;
@@ -4027,19 +4241,26 @@ TEST(Roundtrip, SchrodingerSeqresRemovalIsAnEdit) {
 /// from_oemol keeps the SEQRES names the block recorded, one per sequence
 /// id, unmapped ones included (spec 10.5).
 TEST(Roundtrip, FromOemolRecordsSeqresNames) {
-    const Structure s = MmcifDocument(
-        Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    const Structure s =
+        MmcifDocument(Vallis::MolIO::structure::read_text_file(
+                          Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     EXPECT_EQ(from_oemol(mol).meta.seqres_names,
-              (std::map<std::string, std::string>{{"ALA1", "ALA"}, {"CYS", "CYS"}, {"GLY", "GLY"}, {"SER1", "SER"}}));
+              (std::map<std::string, std::string>{
+                  {"ALA1", "ALA"}, {"CYS", "CYS"}, {"GLY", "GLY"}, {"SER1", "SER"}}));
 }
 
 /// Pass 2 resets the metadata, but the recorded SEQRES names survive it, so
 /// SEQRES read there still renders under them (spec 10.5).
 TEST(Roundtrip, PairsPassKeepsSeqresNames) {
-    const Structure s = MmcifDocument(
-        Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+    const Structure s =
+        MmcifDocument(Vallis::MolIO::structure::read_text_file(
+                          Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     OEChem::OEAddPDBData(mol, "REMARK", "  99 FORCES THE PAIRS PASS");
@@ -4047,15 +4268,19 @@ TEST(Roundtrip, PairsPassKeepsSeqresNames) {
     // Only pass 2 reads the pairs, so the added REMARK in the result shows
     // it ran.
     const std::vector<std::string> remarks = record_lines(back, "REMARK");
-    EXPECT_NE(std::find(remarks.begin(), remarks.end(), "REMARK  99 FORCES THE PAIRS PASS"), remarks.end());
+    EXPECT_NE(std::find(remarks.begin(), remarks.end(), "REMARK  99 FORCES THE PAIRS PASS"),
+              remarks.end());
     EXPECT_EQ(back.meta.seqres_names,
-              (std::map<std::string, std::string>{{"ALA1", "ALA"}, {"CYS", "CYS"}, {"GLY", "GLY"}, {"SER1", "SER"}}));
+              (std::map<std::string, std::string>{
+                  {"ALA1", "ALA"}, {"CYS", "CYS"}, {"GLY", "GLY"}, {"SER1", "SER"}}));
 }
 
 /// The Schrodinger fixture as read.
 Structure schrodinger_structure() {
-    return MmcifDocument(Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
-                         "s").read_block(0);
+    return MmcifDocument(Vallis::MolIO::structure::read_text_file(
+                             Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                         "s")
+        .read_block(0);
 }
 
 /// Replaces \p from with \p to in every SEQRES pair of \p mol.
@@ -4064,7 +4289,8 @@ void edit_seqres(OEChem::OEMolBase& mol, const std::string& from, const std::str
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p) {
         std::string value = p->GetValue();
         if (std::string(p->GetTag()) == "SEQRES") {
-            for (std::size_t at = value.find(from); at != std::string::npos; at = value.find(from, at + to.size()))
+            for (std::size_t at = value.find(from); at != std::string::npos;
+                 at = value.find(from, at + to.size()))
                 value.replace(at, from.size(), to);
         }
         pairs.emplace_back(p->GetTag(), value);
@@ -4088,7 +4314,8 @@ std::string without_seqres_names(std::string block) {
 /// ALA1 to ALA, so the block renders the pairs' SEQRES, pass 2 does not run,
 /// and the sequences come back as read (spec 10.5).
 TEST(Roundtrip, SchrodingerRenamedVariantResidueKeepsSequences) {
-    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(
+        Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     OEChem::OEGraphMol mol;
     to_oemol(schrodinger_structure(), 0, mol);
     rename_residues(mol, "ALA", "VAL");
@@ -4175,10 +4402,11 @@ _entity_poly_seq.mon_id
 1 1 HIS
 2 1 GLY
 )") + PASSTHROUGH_COMPND +
-           atom_site_with("ATOM   1 N N  . HIS A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 HIE A N  1\n"
-                          "ATOM   2 C CA . HIS A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 HIE A CA 1\n"
-                          "ATOM   3 N N  . GLY B 2 1 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
-                          "ATOM   4 C CA . GLY B 2 1 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n");
+           atom_site_with(
+               "ATOM   1 N N  . HIS A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 HIE A N  1\n"
+               "ATOM   2 C CA . HIS A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 HIE A CA 1\n"
+               "ATOM   3 N N  . GLY B 2 1 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
+               "ATOM   4 C CA . GLY B 2 1 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n");
 }
 
 /// A three-character label variant (HIS labelled, HIE author) on a shared
@@ -4187,7 +4415,8 @@ _entity_poly_seq.mon_id
 TEST(Roundtrip, ThreeCharacterVariantOnSharedChainKeepsSequences) {
     const Structure s = MmcifDocument(three_character_variant_sharing_chain_a(), "t").read_block(0);
     const std::map<std::string, std::vector<std::string>> before = sequences_of(s);
-    ASSERT_EQ(before, (std::map<std::string, std::vector<std::string>>{{"1", {"HIS"}}, {"2", {"GLY"}}}));
+    ASSERT_EQ(before,
+              (std::map<std::string, std::vector<std::string>>{{"1", {"HIS"}}, {"2", {"GLY"}}}));
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     const std::string text = write_blocks({record_of(mol)});
@@ -4200,7 +4429,10 @@ TEST(Roundtrip, ThreeCharacterVariantOnSharedChainKeepsSequences) {
 /// both sequences (spec 10.4).
 TEST(Roundtrip, SchrodingerPass2KeepsSharedChainSequences) {
     const Structure s =
-        MmcifDocument(Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif")), "s").read_block(0);
+        MmcifDocument(Vallis::MolIO::structure::read_text_file(
+                          Vallis::MolIO::test::fixture_path("schrodinger_style.cif")),
+                      "s")
+            .read_block(0);
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
     EXPECT_EQ(sequences_of(back), sequences_of(s)) << text;
@@ -4227,17 +4459,19 @@ _entity_poly_seq.mon_id
 1 1 HIS
 1 2 GLY
 )") + PASSTHROUGH_COMPND +
-           atom_site_with("ATOM   1 N N  . HIS A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 HIE A N  1\n"
-                          "ATOM   2 C CA . HIS A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 HIE A CA 1\n"
-                          "ATOM   3 N N  . GLY A 1 2 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
-                          "ATOM   4 C CA . GLY A 1 2 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n");
+           atom_site_with(
+               "ATOM   1 N N  . HIS A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 HIE A N  1\n"
+               "ATOM   2 C CA . HIS A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 HIE A CA 1\n"
+               "ATOM   3 N N  . GLY A 1 2 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
+               "ATOM   4 C CA . GLY A 1 2 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n");
 }
 
 /// A three-character label variant on a chain of its own, unedited: the
 /// sequence keeps the label id HIS (0.7.3 ran pass 2 and wrote HIE).
 TEST(Roundtrip, ThreeCharacterVariantOnOwnChainKeepsTheLabelId) {
     const Structure s = MmcifDocument(three_character_variant_on_own_chain(), "t").read_block(0);
-    ASSERT_EQ(sequences_of(s), (std::map<std::string, std::vector<std::string>>{{"1", {"HIS", "GLY"}}}));
+    ASSERT_EQ(sequences_of(s),
+              (std::map<std::string, std::vector<std::string>>{{"1", {"HIS", "GLY"}}}));
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     const std::string text = write_blocks({record_of(mol)});
@@ -4263,15 +4497,16 @@ std::vector<std::string> oemol_hops(std::string text, int hops) {
 /// variant (HIS, spec 10.6; HIE before), so the next molecule's SEQRES pairs
 /// say HIS: this guards the sequences on every hop.
 TEST(Roundtrip, ThreeCharacterVariantKeepsSequencesOverThreeHops) {
-    for (const std::string& source : {three_character_variant_on_own_chain(),
-                                      three_character_variant_sharing_chain_a()}) {
+    for (const std::string& source :
+         {three_character_variant_on_own_chain(), three_character_variant_sharing_chain_a()}) {
         const auto before = sequences_of(MmcifDocument(source, "t").read_block(0));
         ASSERT_FALSE(before.empty()) << source;
         const std::vector<std::string> hops = oemol_hops(source, 3);
         for (std::size_t hop = 0; hop < hops.size(); ++hop) {
             const Structure back = MmcifDocument(hops[hop], "w").read_block(0);
             EXPECT_EQ(sequences_of(back), before) << "hop " << hop + 1 << "\n" << hops[hop];
-            EXPECT_EQ(hops[hop].find("SEQRES"), std::string::npos) << "hop " << hop + 1 << "\n" << hops[hop];
+            EXPECT_EQ(hops[hop].find("SEQRES"), std::string::npos) << "hop " << hop + 1 << "\n"
+                                                                   << hops[hop];
         }
     }
 }
@@ -4279,18 +4514,22 @@ TEST(Roundtrip, ThreeCharacterVariantKeepsSequencesOverThreeHops) {
 /// The Schrodinger fixture, unedited, through two hops keeps its sequences
 /// on both (0.7.3 lost them on the second).
 TEST(Roundtrip, SchrodingerUneditedKeepsSequencesOnASecondHop) {
-    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(
+        Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::vector<std::string> hops = oemol_hops(source, 2);
     for (std::size_t hop = 0; hop < hops.size(); ++hop) {
-        EXPECT_EQ(poly_seq_rows(hops[hop]), poly_seq_rows(source)) << "hop " << hop + 1 << "\n" << hops[hop];
-        EXPECT_EQ(hops[hop].find("SEQRES"), std::string::npos) << "hop " << hop + 1 << "\n" << hops[hop];
+        EXPECT_EQ(poly_seq_rows(hops[hop]), poly_seq_rows(source)) << "hop " << hop + 1 << "\n"
+                                                                   << hops[hop];
+        EXPECT_EQ(hops[hop].find("SEQRES"), std::string::npos) << "hop " << hop + 1 << "\n"
+                                                               << hops[hop];
     }
 }
 
 /// The Schrodinger fixture with a `_pdbx_poly_seq_scheme` whose pdb_mon_id
 /// holds the label ids (ALA1, SER1), as some exports write it.
 std::string schrodinger_with_label_scheme() {
-    std::string text = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    std::string text = Vallis::MolIO::structure::read_text_file(
+        Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::size_t at = text.find("loop_\n_struct_conn.");
     EXPECT_NE(at, std::string::npos);
     text.insert(at, R"(loop_
@@ -4342,10 +4581,11 @@ _entity_poly_seq.mon_id
 1 1 ALA1
 1 2 GLY
 )") + PASSTHROUGH_COMPND +
-           atom_site_with("ATOM   1 N N  . ALA1 A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA A N  1\n"
-                          "ATOM   2 C CA . ALA1 A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 ALA A CA 1\n"
-                          "ATOM   3 N N  . GLY  A 1 2 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
-                          "ATOM   4 C CA . GLY  A 1 2 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n");
+           atom_site_with(
+               "ATOM   1 N N  . ALA1 A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA A N  1\n"
+               "ATOM   2 C CA . ALA1 A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 ALA A CA 1\n"
+               "ATOM   3 N N  . GLY  A 1 2 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
+               "ATOM   4 C CA . GLY  A 1 2 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n");
 }
 
 /// An unrelated pair edit forces pass 2; the chain's SEQRES is unedited, so
@@ -4354,13 +4594,16 @@ TEST(Roundtrip, ThreeCharacterVariantOnOwnChainKeepsTheLabelIdInPass2) {
     const Structure s = MmcifDocument(three_character_variant_on_own_chain(), "t").read_block(0);
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
-    EXPECT_EQ(sequences_of(back), (std::map<std::string, std::vector<std::string>>{{"1", {"HIS", "GLY"}}})) << text;
+    EXPECT_EQ(sequences_of(back),
+              (std::map<std::string, std::vector<std::string>>{{"1", {"HIS", "GLY"}}}))
+        << text;
 }
 
 /// The same for a variant SEQRES cannot hold (ALA1; 0.7.4 wrote ALA).
 TEST(Roundtrip, VariantOnOwnChainKeepsTheLabelIdInPass2) {
     const Structure s = MmcifDocument(variant_on_own_chain(), "t").read_block(0);
-    ASSERT_EQ(sequences_of(s), (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1", "GLY"}}}));
+    ASSERT_EQ(sequences_of(s),
+              (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1", "GLY"}}}));
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
     EXPECT_EQ(sequences_of(back), sequences_of(s)) << text;
@@ -4390,7 +4633,9 @@ TEST(Roundtrip, LiteralLabelIdSeqresEditIsReadAsBefore) {
     edit_seqres(mol, "HIE GLY", "HIE HIS");
     const std::string text = write_blocks({record_of(mol)});
     const Structure back = MmcifDocument(text, "w").read_block(0);
-    EXPECT_EQ(sequences_of(back), (std::map<std::string, std::vector<std::string>>{{"1", {"HIE", "HIS"}}})) << text;
+    EXPECT_EQ(sequences_of(back),
+              (std::map<std::string, std::vector<std::string>>{{"1", {"HIE", "HIS"}}}))
+        << text;
     EXPECT_EQ(text.find("SEQRES"), std::string::npos) << text;
 }
 
@@ -4407,7 +4652,9 @@ TEST(Roundtrip, OldBlockSingleEntityRenameAlikeKeepsTheVariant) {
     edit_seqres(mol, "ALA", "VAL");
     const std::string text = write_blocks({record_of(mol)});
     const Structure back = MmcifDocument(text, "w").read_block(0);
-    EXPECT_EQ(sequences_of(back), (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1", "GLY"}}})) << text;
+    EXPECT_EQ(sequences_of(back),
+              (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1", "GLY"}}}))
+        << text;
 }
 
 /// The label_comp_id of every residue of models[0] named \p name.
@@ -4436,20 +4683,25 @@ TEST(Roundtrip, FallbackReadClearsTheRecordedNames) {
     edit_seqres(mol, "HIE GLY", "HIS GLY");
     const std::string text = write_blocks({record_of(mol)});
     const Structure back = MmcifDocument(text, "w").read_block(0);
-    EXPECT_EQ(sequences_of(back), (std::map<std::string, std::vector<std::string>>{{"1", {"HIS", "GLY"}}})) << text;
+    EXPECT_EQ(sequences_of(back),
+              (std::map<std::string, std::vector<std::string>>{{"1", {"HIS", "GLY"}}}))
+        << text;
     EXPECT_EQ(label_ids_of(back, "HIE"), (std::set<std::string>{"HIE"})) << text;
 }
 
 /// An unedited variant residue gets its label id back after an OEMol hop
 /// (0.7.4 wrote ALA and SER), with a component for it (spec 10.6).
 TEST(Roundtrip, SchrodingerHopRestoresVariantLabelIds) {
-    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(
+        Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::string text = oemol_hops(source, 1).front();
     const Structure back = MmcifDocument(text, "w").read_block(0);
     EXPECT_EQ(label_ids_of(back, "ALA"), (std::set<std::string>{"ALA1"})) << text;
     EXPECT_EQ(label_ids_of(back, "SER"), (std::set<std::string>{"SER1"})) << text;
-    // A bare component (id only) would have no type or name; these come from the block's _chem_comp rows.
-    for (const auto& [id, name] : {std::pair<const char*, const char*>{"ALA1", "ALANINE"}, {"SER1", "SERINE"}}) {
+    // A bare component (id only) would have no type or name; these come from the block's _chem_comp
+    // rows.
+    for (const auto& [id, name] :
+         {std::pair<const char*, const char*>{"ALA1", "ALANINE"}, {"SER1", "SERINE"}}) {
         const Component* c = find_component(back, id);
         ASSERT_NE(c, nullptr) << id << "\n" << text;
         EXPECT_EQ(c->type, "L-peptide linking") << id;
@@ -4461,7 +4713,8 @@ TEST(Roundtrip, SchrodingerHopRestoresVariantLabelIds) {
 /// The molecule built from that file carries chain R's SEQRES pair again
 /// (0.7.4 had none from the second hop on).
 TEST(Roundtrip, SchrodingerSecondHopMoleculeCarriesChainRSeqres) {
-    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(
+        Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     const std::string text = oemol_hops(source, 1).front();
     OEChem::OEGraphMol mol;
     to_oemol(MmcifDocument(text, "w").read_block(0), 0, mol);
@@ -4485,7 +4738,8 @@ TEST(Roundtrip, ThreeCharacterVariantHopRestoresTheLabelId) {
 /// A residue renamed in the OEMol keeps its new name as its label id, and
 /// the sequences are kept (round 5).
 TEST(Roundtrip, RenamedVariantResidueKeepsItsNameAsLabelId) {
-    const std::string source = Vallis::MolIO::structure::read_text_file(Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
+    const std::string source = Vallis::MolIO::structure::read_text_file(
+        Vallis::MolIO::test::fixture_path("schrodinger_style.cif"));
     OEChem::OEGraphMol mol;
     to_oemol(schrodinger_structure(), 0, mol);
     rename_residues(mol, "ALA", "VAL");
@@ -4520,7 +4774,8 @@ _entity_poly_seq.mon_id
 1 2 SER
 2 1 ALA
 )") + PASSTHROUGH_COMPND +
-           atom_site_with("HETATM 1 O O  . HOH B 3 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
+           atom_site_with(
+               "HETATM 1 O O  . HOH B 3 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
 }
 
 /// An entity with a variant sequence (ALA1) that owns a chain of its own (C,
@@ -4548,14 +4803,16 @@ _entity_poly_seq.mon_id
 1 1 ALA1
 2 1 GLY
 )") + PASSTHROUGH_COMPND +
-           atom_site_with("ATOM   1 N N  . ALA1 C 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA C N  1\n"
-                          "ATOM   2 C CA . ALA1 C 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 ALA C CA 1\n");
+           atom_site_with(
+               "ATOM   1 N N  . ALA1 C 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA C N  1\n"
+               "ATOM   2 C CA . ALA1 C 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 ALA C CA 1\n");
 }
 
 TEST(Roundtrip, SharedChainSplitDoesNotDependOnChainOrder) {
     const Structure s = MmcifDocument(variant_entity_on_own_and_shared_chain(), "t").read_block(0);
     const std::map<std::string, std::vector<std::string>> before = sequences_of(s);
-    ASSERT_EQ(before, (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1"}}, {"2", {"GLY"}}}));
+    ASSERT_EQ(before,
+              (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1"}}, {"2", {"GLY"}}}));
     ASSERT_EQ(record_lines(s, "SEQRES"),
               (std::vector<std::string>{"SEQRES   1 C    1  ALA", "SEQRES   1 A    2  ALA GLY"}));
     const std::string text = written_after_pairs_pass(s);
@@ -4587,20 +4844,23 @@ _entity_poly_seq.mon_id
 1 1 ALA1
 2 1 GLY
 )") + PASSTHROUGH_COMPND +
-           atom_site_with("ATOM   1 N N  . ALA1 A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA A N  1\n"
-                          "ATOM   2 C CA . ALA1 A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 ALA A CA 1\n"
-                          "ATOM   3 N N  . GLY  B 2 1 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
-                          "ATOM   4 C CA . GLY  B 2 1 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n"
-                          "ATOM   5 N N  . ALA1 C 1 1 ? 9.000 0.000 0.000 1.00 10.00 ? 1 ALA C N  1\n"
-                          "ATOM   6 C CA . ALA1 C 1 1 ? 9.458 0.000 0.000 1.00 10.00 ? 1 ALA C CA 1\n");
+           atom_site_with(
+               "ATOM   1 N N  . ALA1 A 1 1 ? 0.000 0.000 0.000 1.00 10.00 ? 1 ALA A N  1\n"
+               "ATOM   2 C CA . ALA1 A 1 1 ? 1.458 0.000 0.000 1.00 10.00 ? 1 ALA A CA 1\n"
+               "ATOM   3 N N  . GLY  B 2 1 ? 5.000 0.000 0.000 1.00 10.00 ? 2 GLY A N  1\n"
+               "ATOM   4 C CA . GLY  B 2 1 ? 6.458 0.000 0.000 1.00 10.00 ? 2 GLY A CA 1\n"
+               "ATOM   5 N N  . ALA1 C 1 1 ? 9.000 0.000 0.000 1.00 10.00 ? 1 ALA C N  1\n"
+               "ATOM   6 C CA . ALA1 C 1 1 ? 9.458 0.000 0.000 1.00 10.00 ? 1 ALA C CA 1\n");
 }
 
 /// Unedited, the molecule round-trips without pass 2: the block's rows come
 /// back and no SEQRES passes through as text.
 TEST(Roundtrip, SharedChainListedFirstKeepsSequencesUnedited) {
-    const Structure s = MmcifDocument(variant_entity_sharing_chain_a_listed_first(), "t").read_block(0);
+    const Structure s =
+        MmcifDocument(variant_entity_sharing_chain_a_listed_first(), "t").read_block(0);
     const std::map<std::string, std::vector<std::string>> before = sequences_of(s);
-    ASSERT_EQ(before, (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1"}}, {"2", {"GLY"}}}));
+    ASSERT_EQ(before,
+              (std::map<std::string, std::vector<std::string>>{{"1", {"ALA1"}}, {"2", {"GLY"}}}));
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     const std::string text = write_blocks({record_of(mol)});
@@ -4612,7 +4872,8 @@ TEST(Roundtrip, SharedChainListedFirstKeepsSequencesUnedited) {
 /// With pass 2 forced, the relaxed single-owner branch accepts the shared
 /// chain listed first and both entities keep their sequences.
 TEST(Roundtrip, SharedChainListedFirstKeepsSequencesInPass2) {
-    const Structure s = MmcifDocument(variant_entity_sharing_chain_a_listed_first(), "t").read_block(0);
+    const Structure s =
+        MmcifDocument(variant_entity_sharing_chain_a_listed_first(), "t").read_block(0);
     const std::map<std::string, std::vector<std::string>> before = sequences_of(s);
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
@@ -4621,11 +4882,12 @@ TEST(Roundtrip, SharedChainListedFirstKeepsSequencesInPass2) {
 
 TEST(Roundtrip, AtomlessEntitiesSharingAChainKeepBothSequences) {
     const Structure s = MmcifDocument(two_atomless_entities_sharing_a(), "t").read_block(0);
-    ASSERT_EQ(record_lines(s, "SEQRES"), (std::vector<std::string>{"SEQRES   1 A    3  GLY SER ALA"}));
+    ASSERT_EQ(record_lines(s, "SEQRES"),
+              (std::vector<std::string>{"SEQRES   1 A    3  GLY SER ALA"}));
     const std::string text = written_after_pairs_pass(s);
     const Structure back = MmcifDocument(text, "w").read_block(0);
-    EXPECT_EQ(sequences_of(back),
-              (std::map<std::string, std::vector<std::string>>{{"1", {"GLY", "SER"}}, {"2", {"ALA"}}}))
+    EXPECT_EQ(sequences_of(back), (std::map<std::string, std::vector<std::string>>{
+                                      {"1", {"GLY", "SER"}}, {"2", {"ALA"}}}))
         << text;
 }
 
@@ -4639,7 +4901,8 @@ TEST(Roundtrip, EditedSharedSeqresPassesThrough) {
     bool edited = false;
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p) {
         std::string value = p->GetValue();
-        if (std::string(p->GetTag()) == "SEQRES" && value.find("GLY SER ALA") != std::string::npos) {
+        if (std::string(p->GetTag()) == "SEQRES" &&
+            value.find("GLY SER ALA") != std::string::npos) {
             value.replace(value.find("GLY SER ALA"), 11, "GLY THR ALA");
             edited = true;
         }
@@ -4690,7 +4953,8 @@ TEST(Roundtrip, MovedEntityRuleIgnoresAnUnlabelledLigand) {
 
 /// The same holds for the pass-2 seed: an atomless entity keeps its sequence.
 TEST(Roundtrip, SeqresSeedIgnoresAnUnlabelledLigand) {
-    const std::string cif = std::string(R"(data_t
+    const std::string cif =
+        std::string(R"(data_t
 loop_
 _entity.id
 _entity.type
@@ -4704,7 +4968,8 @@ _entity_poly_seq.entity_id 1
 _entity_poly_seq.num 1
 _entity_poly_seq.mon_id GLY
 )") + PASSTHROUGH_COMPND +
-                            atom_site_with("HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
+        atom_site_with(
+            "HETATM 1 O O  . HOH B 2 . ? 5.000 0.000 0.000 0.50 20.00 ? 101 HOH A O 1\n");
     const Structure s = MmcifDocument(cif, "t").read_block(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
@@ -4740,7 +5005,8 @@ TEST(Roundtrip, AddedSeqresNamesTheStrandOfARecordedEntity) {
     ASSERT_FALSE(back.entities.empty()) << text;
     EXPECT_EQ(back.entities[0].strand_ids, (Strands{"B"})) << text;
     EXPECT_EQ(back.entities[0].sequence, (std::vector<std::string>{"GLY"})) << text;
-    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 B    1  GLY"})) << text;
+    EXPECT_EQ(record_lines(back, "SEQRES"), (std::vector<std::string>{"SEQRES   1 B    1  GLY"}))
+        << text;
 }
 
-}  // namespace
+} // namespace

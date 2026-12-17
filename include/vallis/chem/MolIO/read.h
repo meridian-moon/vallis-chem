@@ -52,10 +52,9 @@ MolRange read(OEPlatform::oeifstream& stream, const std::string& format_hint = "
 /// \param config Format-specific configuration (defaults to default-constructed).
 /// \returns A MolRange for iterating over molecules in the file.
 template <typename Format>
-MolRange read(const std::string& path,
-              const typename Format::ReaderConfig& config = {}) {
+MolRange read(const std::string& path, const typename Format::ReaderConfig& config = {}) {
     auto source = Format::handler()->make_reader(path, std::any(config));
     return MolRange(std::move(source));
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

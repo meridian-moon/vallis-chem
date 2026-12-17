@@ -14,16 +14,12 @@ namespace Vallis::MolIO {
 Writer::Writer(std::unique_ptr<MolSink> sink, std::string path)
     : sink_(std::move(sink)), path_(std::move(path)) {}
 
-Writer::~Writer() {
-    close();
-}
+Writer::~Writer() { close(); }
 
 Writer::Writer(Writer&&) noexcept = default;
 Writer& Writer::operator=(Writer&&) noexcept = default;
 
-bool Writer::append(const OEChem::OEMolBase& mol) {
-    return sink_ ? sink_->write(mol) : false;
-}
+bool Writer::append(const OEChem::OEMolBase& mol) { return sink_ ? sink_->write(mol) : false; }
 
 bool Writer::append(const OEChem::OEMolBase& mol,
                     const std::vector<const OESystem::OEScalarGrid*>& grids) {
@@ -44,13 +40,11 @@ void Writer::close() {
 Writer write(const std::string& path) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
-        throw FormatError(
-            "MolIO: unrecognized file extension for '" + path + "'");
+        throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->make_writer(path, std::any{});
     if (!sink) {
-        throw FileError(
-            "MolIO: failed to create writer for '" + path + "'");
+        throw FileError("MolIO: failed to create writer for '" + path + "'");
     }
     return Writer(std::move(sink), path);
 }
@@ -58,15 +52,13 @@ Writer write(const std::string& path) {
 Writer write(const std::string& path, std::any config) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
-        throw FormatError(
-            "MolIO: unrecognized file extension for '" + path + "'");
+        throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->make_writer(path, config);
     if (!sink) {
-        throw FileError(
-            "MolIO: failed to create writer for '" + path + "'");
+        throw FileError("MolIO: failed to create writer for '" + path + "'");
     }
     return Writer(std::move(sink), path);
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO

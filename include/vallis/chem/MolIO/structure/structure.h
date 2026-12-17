@@ -18,7 +18,9 @@
 namespace Vallis::MolIO {
 namespace structure {
 
-struct Vec3 { double x = 0.0, y = 0.0, z = 0.0; };
+struct Vec3 {
+    double x = 0.0, y = 0.0, z = 0.0;
+};
 
 /// 3x3 matrix plus translation, row-major (PDB ORIGX/SCALE/MTRIX/BIOMT layout).
 struct Transform {
@@ -28,20 +30,20 @@ struct Transform {
 
 /// Author-numbered residue identity, as PDB records cite residues.
 struct ResidueId {
-    std::string chain;      ///< auth_asym_id
-    int seq_num = 0;        ///< auth_seq_id
-    char icode = ' ';       ///< pdbx_PDB_ins_code (' ' when none)
-    std::string name;       ///< auth_comp_id; may be empty where a record omits it
+    std::string chain; ///< auth_asym_id
+    int seq_num = 0;   ///< auth_seq_id
+    char icode = ' ';  ///< pdbx_PDB_ins_code (' ' when none)
+    std::string name;  ///< auth_comp_id; may be empty where a record omits it
 };
 
 struct Atom {
-    std::string name;            ///< auth_atom_id, unpadded ("CA")
-    std::string element;         ///< type_symbol, upper case ("C", "CL")
+    std::string name;    ///< auth_atom_id, unpadded ("CA")
+    std::string element; ///< type_symbol, upper case ("C", "CL")
     char alt_loc = ' ';
     Vec3 xyz;
     double occupancy = 1.0;
     double b_iso = 0.0;
-    std::optional<int> charge;   ///< unset = unknown (distinct from 0)
+    std::optional<int> charge; ///< unset = unknown (distinct from 0)
     int serial = 0;
     /// label_atom_id where it differs from `name`, else empty. `name` is the
     /// one name the model resolves atoms by; this only lets mmCIF keep both.
@@ -49,25 +51,27 @@ struct Atom {
 };
 
 struct Residue {
-    std::string name;            ///< auth_comp_id
-    int seq_num = 0;             ///< auth_seq_id
+    std::string name; ///< auth_comp_id
+    int seq_num = 0;  ///< auth_seq_id
     char icode = ' ';
-    bool het = false;            ///< HETATM record
+    bool het = false; ///< HETATM record
     std::string label_asym_id;
     std::optional<int> label_seq_id;
     std::string label_comp_id;
     std::string entity_id;
-    int segment = 1;             ///< 1-based TER segment (OEResidue::FragmentNumber)
+    int segment = 1; ///< 1-based TER segment (OEResidue::FragmentNumber)
     std::vector<Atom> atoms;
 };
 
 struct Chain {
-    std::string auth_id;         ///< auth_asym_id, possibly multi-character
+    std::string auth_id; ///< auth_asym_id, possibly multi-character
     std::vector<Residue> residues;
 };
 
 /// Index path to an atom inside one Model.
-struct AtomRef { std::size_t chain = 0, residue = 0, atom = 0; };
+struct AtomRef {
+    std::size_t chain = 0, residue = 0, atom = 0;
+};
 
 enum class BondSource { TEMPLATE, STRUCT_CONN, CONECT, PERCEIVED };
 
@@ -79,44 +83,52 @@ struct Bond {
 };
 
 struct Model {
-    int number = 1;              ///< pdbx_PDB_model_num (>= 1)
+    int number = 1; ///< pdbx_PDB_model_num (>= 1)
     std::vector<Chain> chains;
     std::vector<Bond> bonds;
 };
 
 struct ComponentAtom {
     std::string name, element;
-    std::optional<int> charge;   ///< unset = not in the file (wwPDB templates); distinct from 0
+    std::optional<int> charge; ///< unset = not in the file (wwPDB templates); distinct from 0
 };
-struct ComponentBond { std::string atom1, atom2; int order = 1; bool aromatic = false; };
+struct ComponentBond {
+    std::string atom1, atom2;
+    int order = 1;
+    bool aromatic = false;
+};
 
 /// A chemical component (_chem_comp) with an optional bond template.
 struct Component {
-    std::string id;              ///< label_comp_id as written in the file
-    std::string name;            ///< HETNAM text
-    std::string type;            ///< _chem_comp.type ("L-peptide linking", "non-polymer", ...)
-    std::string formula;         ///< FORMUL text without count ("O4 P 3-")
-    std::string synonyms;        ///< HETSYN text, ';'-separated
-    int formul_number = 0;       ///< FORMUL component number; 0 = derive from entity
+    std::string id;        ///< label_comp_id as written in the file
+    std::string name;      ///< HETNAM text
+    std::string type;      ///< _chem_comp.type ("L-peptide linking", "non-polymer", ...)
+    std::string formula;   ///< FORMUL text without count ("O4 P 3-")
+    std::string synonyms;  ///< HETSYN text, ';'-separated
+    int formul_number = 0; ///< FORMUL component number; 0 = derive from entity
     bool has_template = false;
     std::vector<ComponentAtom> atoms;
     std::vector<ComponentBond> bonds;
 };
 
 struct DbRef {
-    std::string id_code;         ///< PDB idCode column
+    std::string id_code; ///< PDB idCode column
     std::string chain;
-    int seq_begin = 0; char ins_begin = ' ';
-    int seq_end = 0;   char ins_end = ' ';
+    int seq_begin = 0;
+    char ins_begin = ' ';
+    int seq_end = 0;
+    char ins_end = ' ';
     std::string db_name, db_accession, db_id_code;
-    long db_seq_begin = 0; char db_ins_begin = ' ';
-    long db_seq_end = 0;   char db_ins_end = ' ';
-    bool long_form = false;      ///< written as DBREF1/DBREF2
+    long db_seq_begin = 0;
+    char db_ins_begin = ' ';
+    long db_seq_end = 0;
+    char db_ins_end = ' ';
+    bool long_form = false; ///< written as DBREF1/DBREF2
 };
 
 struct SeqAdv {
     std::string id_code;
-    ResidueId res;               ///< name empty for a deletion
+    ResidueId res; ///< name empty for a deletion
     std::string db_name, db_accession, db_res;
     std::optional<long> db_seq;
     std::string conflict;
@@ -126,10 +138,10 @@ struct SeqAdv {
 using SpecToken = std::pair<std::string, std::string>;
 
 struct Entity {
-    std::string id;              ///< _entity.id == COMPND MOL_ID
-    std::string type;            ///< polymer, non-polymer, water, branched
-    std::string polymer_type;    ///< _entity_poly.type
-    std::string description;     ///< _entity.pdbx_description
+    std::string id;                      ///< _entity.id == COMPND MOL_ID
+    std::string type;                    ///< polymer, non-polymer, water, branched
+    std::string polymer_type;            ///< _entity_poly.type
+    std::string description;             ///< _entity.pdbx_description
     std::vector<std::string> sequence;   ///< full sequence, one component id per position
     std::vector<std::string> strand_ids; ///< author chains (pdbx_strand_id)
     std::vector<std::string> subchains;  ///< label_asym_ids
@@ -145,68 +157,107 @@ struct Entity {
 };
 
 struct Helix {
-    int serial = 0; std::string id;
+    int serial = 0;
+    std::string id;
     ResidueId begin, end;
-    int helix_class = 1; std::string comment; int length = 0;
+    int helix_class = 1;
+    std::string comment;
+    int length = 0;
 };
 
 struct Strand {
-    int strand = 0; ResidueId begin, end; int sense = 0;
-    std::string cur_atom; ResidueId cur;   ///< registration (empty when absent)
-    std::string prev_atom; ResidueId prev;
+    int strand = 0;
+    ResidueId begin, end;
+    int sense = 0;
+    std::string cur_atom;
+    ResidueId cur; ///< registration (empty when absent)
+    std::string prev_atom;
+    ResidueId prev;
 };
-struct Sheet { std::string id; int num_strands = 0; std::vector<Strand> strands; };
+struct Sheet {
+    std::string id;
+    int num_strands = 0;
+    std::vector<Strand> strands;
+};
 
 struct ConnPartner {
-    ResidueId res; std::string atom;
-    std::string element;         ///< upper case; decides PDB atom-name alignment in LINK
-    char alt_loc = ' '; std::string symmetry; ///< "1555"
+    ResidueId res;
+    std::string atom;
+    std::string element; ///< upper case; decides PDB atom-name alignment in LINK
+    char alt_loc = ' ';
+    std::string symmetry; ///< "1555"
 };
 struct Connection {
-    std::string type;            ///< "disulf", "covale", "metalc", ...
-    int serial = 0;              ///< SSBOND serial (0 for LINK)
+    std::string type; ///< "disulf", "covale", "metalc", ...
+    int serial = 0;   ///< SSBOND serial (0 for LINK)
     ConnPartner p1, p2;
     std::optional<double> distance;
 };
 
 struct CisPep {
-    int serial = 0; ResidueId pep1, pep2; int model = 0; double angle = 0.0;
+    int serial = 0;
+    ResidueId pep1, pep2;
+    int model = 0;
+    double angle = 0.0;
 };
 
-struct ModRes { std::string id_code; ResidueId res; std::string std_res, comment; };
+struct ModRes {
+    std::string id_code;
+    ResidueId res;
+    std::string std_res, comment;
+};
 
 struct Site {
-    std::string id; std::string evidence, description;
+    std::string id;
+    std::string evidence, description;
     std::vector<ResidueId> residues;
 };
 
-struct AssemblyGen { std::vector<std::string> chains; std::vector<int> oper_ids; };
+struct AssemblyGen {
+    std::vector<std::string> chains;
+    std::vector<int> oper_ids;
+};
 struct Assembly {
     std::string id;
-    std::string author_unit, software_unit, software;  ///< REMARK 350 text fields
+    std::string author_unit, software_unit, software;       ///< REMARK 350 text fields
     std::vector<std::pair<std::string, double>> properties; ///< ("ABSA (A^2)", 1230.0), ...
     std::vector<AssemblyGen> gens;
 };
 struct Operator {
-    int id = 0; Transform op; std::string type;
+    int id = 0;
+    Transform op;
+    std::string type;
     /// BIOMT serial the PDB view writes when it is not \c id: serials restart
     /// per biomolecule, so one serial can name different matrices. 0 = id.
     int pdb_serial = 0;
 };
 
-struct MissingResidue { int model = 0; ResidueId res; };
-struct MissingAtoms { int model = 0; ResidueId res; std::vector<std::string> atoms; };
+struct MissingResidue {
+    int model = 0;
+    ResidueId res;
+};
+struct MissingAtoms {
+    int model = 0;
+    ResidueId res;
+    std::vector<std::string> atoms;
+};
 
 struct Crystal {
     bool has_cell = false;
     double a = 1, b = 1, c = 1, alpha = 90, beta = 90, gamma = 90;
-    std::string space_group;     ///< H-M symbol as in CRYST1
+    std::string space_group; ///< H-M symbol as in CRYST1
     /// Z of CRYST1; unset when the record leaves it out (Phenix), so the PDB
     /// view writes none.
     std::optional<int> z = 1;
-    bool has_origx = false; Transform origx;
-    bool has_scale = false; Transform scale;
-    struct Ncs { int serial = 0; Transform op; bool given = false; };
+    bool has_origx = false;
+    Transform origx;
+    bool has_scale = false;
+    Transform scale;
+    struct Ncs {
+        int serial = 0;
+        Transform op;
+        bool given = false;
+    };
     std::vector<Ncs> ncs;
 };
 
@@ -218,7 +269,7 @@ struct Metadata {
     std::string title;
     std::string keywords;
     std::vector<std::string> methods;
-    std::vector<std::string> authors;   ///< mmCIF form "Last, I.N."
+    std::vector<std::string> authors; ///< mmCIF form "Last, I.N."
     std::optional<double> resolution;
     bool resolution_not_applicable = false;
     bool model_numbers_explicit = false;
@@ -309,8 +360,8 @@ struct Metadata {
 /// end the text field, and a literal that ends with `\r`.
 /// @{
 
-constexpr const char* RAW_UNKNOWN = "?";       ///< CIF null: value unknown
-constexpr const char* RAW_INAPPLICABLE = ".";  ///< CIF null: value inapplicable
+constexpr const char* RAW_UNKNOWN = "?";      ///< CIF null: value unknown
+constexpr const char* RAW_INAPPLICABLE = "."; ///< CIF null: value inapplicable
 
 /// \brief True when \p raw is a null (RAW_UNKNOWN or RAW_INAPPLICABLE).
 bool raw_is_null(std::string_view raw);
@@ -326,8 +377,8 @@ std::string text_from_raw(std::string_view raw);
 
 /// An mmCIF category kept as raw values.
 struct RawCategory {
-    std::string name;                          ///< "_refine"
-    std::vector<std::string> items;            ///< item names without prefix
+    std::string name;               ///< "_refine"
+    std::vector<std::string> items; ///< item names without prefix
     /// Raw values (see "Raw values" above): raw_from_text of a literal, or a
     /// bare RAW_UNKNOWN / RAW_INAPPLICABLE for a null.
     std::vector<std::vector<std::string>> rows;
@@ -348,8 +399,8 @@ struct RawCategory {
 /// writer renumbers rows, so the key is built the same way from the
 /// element's content instead, with `#n` appended to its n-th repeat
 /// (n >= 2).
-using ExtraItems = std::map<std::string,
-                   std::map<std::string, std::vector<std::pair<std::string, std::string>>>>;
+using ExtraItems =
+    std::map<std::string, std::map<std::string, std::vector<std::pair<std::string, std::string>>>>;
 
 struct Structure {
     std::string block_name;
@@ -402,5 +453,5 @@ std::string het_key(const ResidueId& id);
 /// *why when why is not null.
 bool structures_equal(const Structure& a, const Structure& b, std::string* why = nullptr);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

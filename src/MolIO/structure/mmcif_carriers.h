@@ -52,8 +52,8 @@ bool is_regenerated_category(const std::string& category);
 
 /// \brief A COMPND or SOURCE token and the mmCIF item that carries it.
 struct TokenCarrier {
-    const char* token;    ///< "ORGANISM_SCIENTIFIC"
-    const char* item;     ///< item name within the carrier category
+    const char* token; ///< "ORGANISM_SCIENTIFIC"
+    const char* item;  ///< item name within the carrier category
 };
 
 /// \brief COMPND tokens in regeneration order, each with its carrier as
@@ -75,14 +75,14 @@ const std::vector<TokenCarrier>& source_syn_token_carriers();
 /// \brief Values of the items a polymer entity's COMPND tokens come from, as
 /// a reader of the block holds them (an empty value gives no token).
 struct CompndItems {
-    std::string description;  ///< `_entity.pdbx_description`
-    std::string chains;       ///< the entity's strand ids joined with ", "
-    std::string fragment;     ///< `_entity.pdbx_fragment`
-    std::string synonym;      ///< `_entity_name_com.name`
-    std::string ec;           ///< `_entity.pdbx_ec`
-    std::string src_method;   ///< `_entity.src_method`
-    std::string mutation;     ///< `_entity.pdbx_mutation`
-    std::string details;      ///< `_entity.details`
+    std::string description; ///< `_entity.pdbx_description`
+    std::string chains;      ///< the entity's strand ids joined with ", "
+    std::string fragment;    ///< `_entity.pdbx_fragment`
+    std::string synonym;     ///< `_entity_name_com.name`
+    std::string ec;          ///< `_entity.pdbx_ec`
+    std::string src_method;  ///< `_entity.src_method`
+    std::string mutation;    ///< `_entity.pdbx_mutation`
+    std::string details;     ///< `_entity.details`
 };
 
 /// \brief COMPND tokens of a polymer entity with \p items, in
@@ -168,8 +168,8 @@ std::map<std::string, std::string> label_asym_chains(const Structure& s);
 /// comma-separated id (blanks trimmed) maps through \p label_asym_chain, an
 /// id it lacks stands for itself, and repeats are dropped. The writer lists a
 /// generator whose chains differ (`_vallis_assembly_chains`).
-std::vector<std::string> derived_assembly_chains(const std::map<std::string, std::string>& label_asym_chain,
-                                                 const std::string& asym_id_list);
+std::vector<std::string> derived_assembly_chains(
+    const std::map<std::string, std::string>& label_asym_chain, const std::string& asym_id_list);
 
 // --- extra_items keys of position-numbered rows ------------------------------------
 //
@@ -203,8 +203,8 @@ const char* positional_id_item(const std::string& category);
 
 /// \brief Identity of one position-numbered row, in two tiers.
 struct RowIdentity {
-    std::vector<std::string> brief;  ///< the short identity
-    std::vector<std::string> rest;   ///< every other field the model stores for the element
+    std::vector<std::string> brief; ///< the short identity
+    std::vector<std::string> rest;  ///< every other field the model stores for the element
 };
 
 /// \brief `_audit_author` row: the name (the model stores nothing else).
@@ -376,8 +376,8 @@ struct PartnerAtoms {
 
     explicit PartnerAtoms(const Structure& s);
     /// Key of an atom: chain, number, insertion code and component, then the atom name.
-    static std::string atom_key(const std::string& chain, int seq, char icode, const std::string& name,
-                                const std::string& atom);
+    static std::string atom_key(const std::string& chain, int seq, char icode,
+                                const std::string& name, const std::string& atom);
     /// Element of the atom \p p names (by Atom::name), else nullptr.
     const std::string* element_of(const ConnPartner& p) const;
 };
@@ -444,5 +444,5 @@ private:
 /// values raw (unquoted, `?` and `.` kept).
 std::vector<RawCategory> raw_categories(const gemmi::cif::Block& block);
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

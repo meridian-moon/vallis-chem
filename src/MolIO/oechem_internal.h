@@ -28,8 +28,7 @@ std::unique_ptr<MolSource> make_oechem_source(const std::string& path,
 /// \brief The sink counterpart of make_oechem_source.
 /// \throws FormatError when OEChem cannot write the format.
 /// \throws FileError when the file cannot be opened.
-std::unique_ptr<MolSink> make_oechem_sink(const std::string& path,
-                                          const oechem::WriterConfig& cfg);
+std::unique_ptr<MolSink> make_oechem_sink(const std::string& path, const oechem::WriterConfig& cfg);
 
-}  // namespace builtin
-}  // namespace Vallis::MolIO
+} // namespace builtin
+} // namespace Vallis::MolIO

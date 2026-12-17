@@ -27,10 +27,10 @@ namespace structure {
 
 namespace {
 
-constexpr std::size_t HETNAM_FIRST_WIDTH = 55;  // columns 16-70
-constexpr std::size_t HETNAM_NEXT_WIDTH = 54;   // columns 17-70
-constexpr std::size_t FORMUL_WIDTH = 51;        // columns 20-70
-constexpr std::size_t HET_TEXT_WIDTH = 40;      // columns 31-70
+constexpr std::size_t HETNAM_FIRST_WIDTH = 55; // columns 16-70
+constexpr std::size_t HETNAM_NEXT_WIDTH = 54;  // columns 17-70
+constexpr std::size_t FORMUL_WIDTH = 51;       // columns 20-70
+constexpr std::size_t HET_TEXT_WIDTH = 40;     // columns 31-70
 
 bool is_water(const std::string& name) { return name == "HOH" || name == "DOD"; }
 
@@ -58,9 +58,9 @@ struct HetResidue {
 /// Per-component facts the writer derives from the atoms.
 struct HetGroup {
     const Component* component = nullptr;
-    std::size_t count = 0;        ///< HETATM residues of this component
-    std::string entity_id;        ///< entity of its first residue
-    int number = 0;               ///< FORMUL number, explicit or derived
+    std::size_t count = 0; ///< HETATM residues of this component
+    std::string entity_id; ///< entity of its first residue
+    int number = 0;        ///< FORMUL number, explicit or derived
 };
 
 const Chain* first_model_chains(const Structure& s, std::size_t& count) {
@@ -129,7 +129,8 @@ std::string residue_fingerprint(const Structure& s, bool water) {
     // An empty formula adds nothing, so fingerprints from before formulas
     // counted still match.
     for (const Component& c : s.components) {
-        if (water && is_water(c.id) && !c.formula.empty()) add("formula " + c.id + " " + c.formula + "\n");
+        if (water && is_water(c.id) && !c.formula.empty())
+            add("formula " + c.id + " " + c.formula + "\n");
     }
     char text[17];
     std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(hash));
@@ -212,7 +213,8 @@ void emit_formul(const HetGroup& g, std::vector<PdbRecord>& out) {
     }
     const std::vector<std::string> lines = wrap_words(text, FORMUL_WIDTH, FORMUL_WIDTH);
     for (std::size_t i = 0; i < lines.size(); ++i) {
-        const std::string head = format_line("FORMUL  %2d  %3s ", g.number, g.component->id.c_str());
+        const std::string head =
+            format_line("FORMUL  %2d  %3s ", g.number, g.component->id.c_str());
         out.push_back(split_line(head + (i == 0 ? "  " : rjust(std::to_string(i + 1), 2)) +
                                  (water && i == 0 ? "*" : " ") + lines[i]));
     }
@@ -229,8 +231,8 @@ struct RecordGroup {
 /// Joined text of a group's lines, or false when the writer would not
 /// regenerate it: the first line must carry no continuation number and later
 /// ones exactly 2, 3, ....
-bool group_text(const std::vector<PdbRecord>& lines, int cont_first, int cont_last,
-                int first_col, int next_col, std::string& text) {
+bool group_text(const std::vector<PdbRecord>& lines, int cont_first, int cont_last, int first_col,
+                int next_col, std::string& text) {
     text.clear();
     for (std::size_t i = 0; i < lines.size(); ++i) {
         const std::string line = join_line(lines[i]);
@@ -268,7 +270,8 @@ Component& find_or_create(Structure& s, const std::string& id) {
 const HetResidue* residue_named(const std::vector<HetResidue>& residues, const std::string& line) {
     for (const HetResidue& r : residues) {
         if (r.id.name == col(line, 8, 10) && r.id.seq_num == std::atoi(col(line, 14, 17).c_str()) &&
-            r.id.icode == col_raw(line, 18, 18)[0] && chain_char(r.id.chain) == col_raw(line, 13, 13)[0]) {
+            r.id.icode == col_raw(line, 18, 18)[0] &&
+            chain_char(r.id.chain) == col_raw(line, 13, 13)[0]) {
             return &r;
         }
     }
@@ -283,20 +286,23 @@ struct HetLines {
 
 /// The HET line of every non-water HETATM residue of models[0], in model order.
 void render_het_lines(const Structure& s, const std::map<std::string, std::string>& texts,
-                      const std::map<std::string, std::pair<int, int>>& counts, std::vector<PdbRecord>& out) {
+                      const std::map<std::string, std::pair<int, int>>& counts,
+                      std::vector<PdbRecord>& out) {
     for (const HetResidue& r : het_residues(s)) {
         const std::string key = het_key(r.id);
         const auto text = texts.find(key);
         const auto count = counts.find(key);
-        const bool kept = count != counts.end() && count->second.second == static_cast<int>(r.atom_count);
-        out.push_back(split_line(
-            format_line("HET    %3s  %c%4d%c  %5d     ", r.id.name.c_str(), chain_char(r.id.chain), r.id.seq_num,
-                        r.id.icode, kept ? count->second.first : static_cast<int>(r.atom_count)) +
-            fixed(text == texts.end() ? std::string() : text->second, HET_TEXT_WIDTH)));
+        const bool kept =
+            count != counts.end() && count->second.second == static_cast<int>(r.atom_count);
+        out.push_back(
+            split_line(format_line("HET    %3s  %c%4d%c  %5d     ", r.id.name.c_str(),
+                                   chain_char(r.id.chain), r.id.seq_num, r.id.icode,
+                                   kept ? count->second.first : static_cast<int>(r.atom_count)) +
+                       fixed(text == texts.end() ? std::string() : text->second, HET_TEXT_WIDTH)));
     }
 }
 
-}  // namespace
+} // namespace
 
 void write_het(const Structure& s, std::vector<PdbRecord>& out) {
     // A source without these records gains none while the family is unedited.
@@ -305,11 +311,12 @@ void write_het(const Structure& s, std::vector<PdbRecord>& out) {
     // HET records kept verbatim where none was decoded stand for the family,
     // as a family passed through does elsewhere: lines derived after an atom
     // edit would list their residues a second time.
-    const bool het_kept = !s.meta.het_absent.empty() &&
-                          std::any_of(s.extra_pdb_records.begin(), s.extra_pdb_records.end(),
-                                      [](const PdbRecord& r) { return col(r.first, 1, 6) == "HET"; });
-    const bool water_formul_absent =
-        !s.meta.water_formul_absent.empty() && residue_fingerprint(s, true) == s.meta.water_formul_absent;
+    const bool het_kept =
+        !s.meta.het_absent.empty() &&
+        std::any_of(s.extra_pdb_records.begin(), s.extra_pdb_records.end(),
+                    [](const PdbRecord& r) { return col(r.first, 1, 6) == "HET"; });
+    const bool water_formul_absent = !s.meta.water_formul_absent.empty() &&
+                                     residue_fingerprint(s, true) == s.meta.water_formul_absent;
     if (!het_absent && !het_kept) render_het_lines(s, s.het_text, s.het_atom_counts, out);
     // A component whose FORMUL passes through verbatim already has its record.
     std::set<std::string> kept_formul;
@@ -324,7 +331,8 @@ void write_het(const Structure& s, std::vector<PdbRecord>& out) {
     }
     for (const HetGroup& g : groups) {
         if (!is_water(g.component->id)) {
-            emit_named("HETSYN", g.component->id, pdb_free_text(s.meta, g.component->synonyms), out);
+            emit_named("HETSYN", g.component->id, pdb_free_text(s.meta, g.component->synonyms),
+                       out);
         }
     }
     for (const HetGroup& g : groups) {
@@ -347,7 +355,7 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
 
     const std::vector<HetResidue> residues = het_residues(s);
     std::set<std::string> named_ids;
-    std::map<std::string, std::size_t> residue_counts;  // HETATM residues per component
+    std::map<std::string, std::size_t> residue_counts; // HETATM residues per component
     for (const HetName& h : het_names(s)) {
         residue_counts[h.name] = h.count;
         if (!is_water(h.name)) named_ids.insert(h.name);
@@ -371,7 +379,9 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
             }
             continue;
         }
-        std::vector<RecordGroup>& family = tag == "HETNAM" ? hetnam : tag == "HETSYN" ? hetsyn : formul;
+        std::vector<RecordGroup>& family = tag == "HETNAM"   ? hetnam
+                                           : tag == "HETSYN" ? hetsyn
+                                                             : formul;
         const std::string id = tag == "FORMUL" ? col(line, 13, 15) : col(line, 12, 14);
         auto g = std::find_if(family.begin(), family.end(),
                               [&](const RecordGroup& r) { return r.id == id; });
@@ -396,7 +406,8 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
                 h.text[key] = col(line, 31, 70);
                 // A count that differs from the atoms (alternate conformers) is kept.
                 const std::string count = col(line, 21, 25);
-                if (is_numeric(count) && std::atoi(count.c_str()) != static_cast<int>(res.atom_count)) {
+                if (is_numeric(count) &&
+                    std::atoi(count.c_str()) != static_cast<int>(res.atom_count)) {
                     h.counts[key] = {std::atoi(count.c_str()), static_cast<int>(res.atom_count)};
                 }
             }
@@ -426,7 +437,8 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
             }
             const auto decode = [&g](const std::vector<PdbRecord>& group) {
                 std::string text;
-                return group_text(group, 9, 10, 16, 17, text) ? std::optional<std::string>(text) : std::nullopt;
+                return group_text(group, 9, 10, 16, 17, text) ? std::optional<std::string>(text)
+                                                              : std::nullopt;
             };
             const auto render = [&g](const std::string& text, std::vector<PdbRecord>& out) {
                 emit_named(g.tag, g.id, text, out);
@@ -473,11 +485,12 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
     // The writer orders a tag's groups itself (het_groups), so the decoded
     // groups of a tag are one group too: listed in another order, they keep
     // theirs verbatim and none is decoded.
-    const auto keep_order = [&](const std::vector<RecordGroup>& family, std::set<std::string>& decoded,
-                                const std::string& tag, auto undo) {
+    const auto keep_order = [&](const std::vector<RecordGroup>& family,
+                                std::set<std::string>& decoded, const std::string& tag, auto undo) {
         std::vector<std::size_t> indices;
         for (const RecordGroup& g : family) {
-            if (decoded.count(g.id) != 0) indices.insert(indices.end(), g.indices.begin(), g.indices.end());
+            if (decoded.count(g.id) != 0)
+                indices.insert(indices.end(), g.indices.begin(), g.indices.end());
         }
         std::sort(indices.begin(), indices.end());
         std::vector<PdbRecord> lines;
@@ -488,12 +501,15 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
                 if (tag == "FORMUL") {
                     emit_formul(g, out);
                 } else {
-                    emit_named(tag, g.component->id, tag == "HETNAM" ? g.component->name : g.component->synonyms, out);
+                    emit_named(tag, g.component->id,
+                               tag == "HETNAM" ? g.component->name : g.component->synonyms, out);
                 }
             }
         };
         std::set<std::string> kept;
-        if (lines.empty() || map_or_pass(lines, [&decoded](const auto&) { return decoded; }, render, kept, s)) return;
+        if (lines.empty() ||
+            map_or_pass(lines, [&decoded](const auto&) { return decoded; }, render, kept, s))
+            return;
         for (const std::string& id : decoded) undo(find_or_create(s, id));
         decoded.clear();
     };
@@ -508,13 +524,15 @@ void read_het(const std::vector<PdbRecord>& records, Structure& s) {
     // that has none of them (docking output) must not gain them. Set only
     // where the writer would emit such a record, so files without HETATM
     // residues carry no fingerprint.
-    s.meta.het_absent = !residues.empty() && s.het_text.empty() ? residue_fingerprint(s, false) : std::string();
+    s.meta.het_absent =
+        !residues.empty() && s.het_text.empty() ? residue_fingerprint(s, false) : std::string();
     const bool has_water = std::any_of(residue_counts.begin(), residue_counts.end(),
                                        [](const auto& entry) { return is_water(entry.first); });
     const bool water_formul = std::any_of(formul.begin(), formul.end(),
                                           [](const RecordGroup& g) { return is_water(g.id); });
-    s.meta.water_formul_absent = has_water && !water_formul ? residue_fingerprint(s, true) : std::string();
+    s.meta.water_formul_absent =
+        has_water && !water_formul ? residue_fingerprint(s, true) : std::string();
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

@@ -26,7 +26,7 @@ namespace Vallis::MolIO {
 namespace structure {
 class MmcifDocument;
 struct Structure;
-}  // namespace structure
+} // namespace structure
 
 namespace builtin {
 
@@ -69,13 +69,13 @@ private:
     std::string path_;
     std::unique_ptr<MolSource> delegate_;
     std::unique_ptr<structure::MmcifDocument> doc_;
-    std::unique_ptr<structure::Structure> block_;  // block being read, if any
+    std::unique_ptr<structure::Structure> block_; // block being read, if any
     std::size_t next_block_ = 0;
     std::size_t next_model_ = 0;
     unsigned int iflavor_ = 0;
     std::size_t empty_models_ = 0;
     bool skipped_warned_ = false;
-    bool next_failed_ = false;  // next() hit a bad block; it stays at end
+    bool next_failed_ = false; // next() hit a bad block; it stays at end
 };
 
 /// \brief MolSink that writes one mmCIF data block per molecule.
@@ -108,7 +108,7 @@ private:
     std::unique_ptr<MolSink> delegate_;
     std::unique_ptr<OEPlatform::oeofstream> file_;
     std::unique_ptr<OEPlatform::oeogzstream> gz_;
-    OEPlatform::oeostream* out_ = nullptr;  // gz_ or file_; null once closed
+    OEPlatform::oeostream* out_ = nullptr; // gz_ or file_; null once closed
     structure::BlockNames used_names_;
     bool output_failed_ = false;
 };
@@ -123,5 +123,5 @@ public:
                                          const std::any& config) const override;
 };
 
-}  // namespace builtin
-}  // namespace Vallis::MolIO
+} // namespace builtin
+} // namespace Vallis::MolIO

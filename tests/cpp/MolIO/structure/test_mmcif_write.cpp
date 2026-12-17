@@ -22,18 +22,19 @@
 #include "../../../../src/MolIO/structure/mmcif_write_internal.h"
 #include "../../../../src/MolIO/structure/pdb_format.h"
 #include "gemmi/cif.hpp"
+#include "support/fixtures.h"
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/structure/mmcif.h"
 #include "vallis/chem/MolIO/structure/mmcif_write.h"
 #include "vallis/chem/MolIO/structure/pdb_records.h"
-#include "support/fixtures.h"
 
 namespace {
 using namespace Vallis::MolIO::structure;
 using Vallis::MolIO::test::MINIMAL_ATOMS;
 
 Structure read_fixture(const std::string& name) {
-    return MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(name)), name).read_block(0);
+    return MmcifDocument(read_text_file(Vallis::MolIO::test::fixture_path(name)), name)
+        .read_block(0);
 }
 
 TEST(CifQuote, Table) {
@@ -48,7 +49,11 @@ TEST(CifQuote, Table) {
     // Bare values are printable ASCII only; gemmi takes any other byte only
     // inside quotes.
     EXPECT_EQ(cif_quote("CAF\xc9", "x"), "'CAF\xc9'");
-    EXPECT_EQ(cif_quote("a\x01" "b", "x"), "'a\x01" "b'");
+    EXPECT_EQ(cif_quote("a\x01"
+                        "b",
+                        "x"),
+              "'a\x01"
+              "b'");
     EXPECT_EQ(cif_quote("a\nb", "x"), "\n;a\nb\n;");
     EXPECT_EQ(cif_quote(";first\nsecond", "x"), "\n;;first\nsecond\n;");
     EXPECT_THROW(cif_quote("first\n;second", "_refine.details"), Vallis::MolIO::FormatError);
@@ -64,11 +69,31 @@ TEST(CifQuote, ErrorNamesTheItem) {
 }
 
 TEST(CifQuote, EveryCaseReparsesToSameValue) {
-    for (const std::string v : {"ABC", "", "two words", "_lead", "data_x", "it's here", "a\nb",
-                                ";first\nsecond", "both ' and \"", "ends'", "a b'", "#hash",
-                                "$x", "[x", ".", "?", "STOP_", "tab\there", "CAF\xc9",
-                                "\xc3\xa9t\xc3\xa9", "a\x01" "b", "del\x7f"}) {
-        std::string text = "data_t\n_t.v " + cif_quote(v, "_t.v") + "\n" + std::string(MINIMAL_ATOMS);
+    for (const std::string v : {"ABC",
+                                "",
+                                "two words",
+                                "_lead",
+                                "data_x",
+                                "it's here",
+                                "a\nb",
+                                ";first\nsecond",
+                                "both ' and \"",
+                                "ends'",
+                                "a b'",
+                                "#hash",
+                                "$x",
+                                "[x",
+                                ".",
+                                "?",
+                                "STOP_",
+                                "tab\there",
+                                "CAF\xc9",
+                                "\xc3\xa9t\xc3\xa9",
+                                "a\x01"
+                                "b",
+                                "del\x7f"}) {
+        std::string text =
+            "data_t\n_t.v " + cif_quote(v, "_t.v") + "\n" + std::string(MINIMAL_ATOMS);
         Structure s = MmcifDocument(text, "q").read_block(0);
         ASSERT_EQ(s.extra_categories.size(), 1u) << v;
         // Raw values hold a quoted "?" or "." apart from the null markers.
@@ -149,10 +174,13 @@ TEST(FormatReal, CellAndResolutionWrittenWithoutExponents) {
     s.meta.resolution = 2.0;
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const gemmi::cif::Document doc = gemmi::cif::read_memory(out.str().data(), out.str().size(), "w");
+    const gemmi::cif::Document doc =
+        gemmi::cif::read_memory(out.str().data(), out.str().size(), "w");
     const gemmi::cif::Block& block = doc.blocks.at(0);
-    for (const auto& [item, want] : std::vector<std::pair<std::string, std::string>>{
-             {"_cell.length_a", "50"}, {"_cell.angle_alpha", "90"}, {"_refine.ls_d_res_high", "2"}}) {
+    for (const auto& [item, want] :
+         std::vector<std::pair<std::string, std::string>>{{"_cell.length_a", "50"},
+                                                          {"_cell.angle_alpha", "90"},
+                                                          {"_refine.ls_d_res_high", "2"}}) {
         const std::string* value = block.find_value(item);
         ASSERT_NE(value, nullptr) << item << "\n" << out.str();
         EXPECT_EQ(*value, want) << item;
@@ -203,23 +231,26 @@ TEST(MmcifWrite, ComponentTemplatesRoundTrip) {
 /// an absent column yields no entries.
 std::map<std::string, std::string> written_template_charges(const std::string& text) {
     gemmi::cif::Document doc = gemmi::cif::read_memory(text.data(), text.size(), "t");
-    gemmi::cif::Table t = doc.blocks.at(0).find("_chem_comp_atom.", {"comp_id", "atom_id", "?charge"});
+    gemmi::cif::Table t =
+        doc.blocks.at(0).find("_chem_comp_atom.", {"comp_id", "atom_id", "?charge"});
     std::map<std::string, std::string> out;
     if (!t.ok() || !t.has_column(2)) return out;
-    for (auto row : t) out[gemmi::cif::as_string(row[0]) + "/" + gemmi::cif::as_string(row[1])] = row[2];
+    for (auto row : t)
+        out[gemmi::cif::as_string(row[0]) + "/" + gemmi::cif::as_string(row[1])] = row[2];
     return out;
 }
 
 TEST(MmcifWrite, WwpdbTemplatesKeepTheirUnsetCharges) {
     // wwPDB templates have no charge column; writing them must not invent 0.
-    for (const char* name : {"1crn.cif.gz", "3htb.cif.gz", "1l2y.cif.gz", "1bna.cif.gz", "1aho.cif.gz",
-                             "2buk.cif.gz"}) {
+    for (const char* name : {"1crn.cif.gz", "3htb.cif.gz", "1l2y.cif.gz", "1bna.cif.gz",
+                             "1aho.cif.gz", "2buk.cif.gz"}) {
         const Structure a = read_fixture(name);
         std::size_t templated = 0;
         for (const Component& c : a.components) {
             if (!c.has_template) continue;
             ++templated;
-            for (const ComponentAtom& at : c.atoms) EXPECT_FALSE(at.charge.has_value()) << name << " " << c.id;
+            for (const ComponentAtom& at : c.atoms)
+                EXPECT_FALSE(at.charge.has_value()) << name << " " << c.id;
         }
         EXPECT_GT(templated, 0u) << name;
         std::ostringstream out;
@@ -237,7 +268,7 @@ TEST(MmcifWrite, UnsetTemplateChargeIsWrittenAsNull) {
     Structure a = read_fixture("schrodinger_style.cif");
     Component& lig = *std::find_if(a.components.begin(), a.components.end(),
                                    [](const Component& c) { return c.id == "LIG"; });
-    lig.atoms[2].charge.reset();  // O1
+    lig.atoms[2].charge.reset(); // O1
     std::ostringstream out;
     write_mmcif_block(a, out);
     const std::map<std::string, std::string> charges = written_template_charges(out.str());
@@ -271,22 +302,26 @@ TEST(MmcifWrite, PatchedCategoriesCreatedPatchedAndCleared) {
     s.meta.resolution = 1.5;
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_NE(out.str().find("_pdbx_database_status.recvd_initial_deposition_date"), std::string::npos);
+    EXPECT_NE(out.str().find("_pdbx_database_status.recvd_initial_deposition_date"),
+              std::string::npos);
     EXPECT_NE(out.str().find("_refine.ls_d_res_high"), std::string::npos);
     // now with existing _refine/_reflns/_em_3d_reconstruction and no model values -> '?'
     s.meta.resolution.reset();
     s.meta.deposition_date.clear();
-    s.extra_categories = {
-        {"_refine", {"pdbx_refine_id", "ls_d_res_high", "ls_R_factor_obs"}, {{"X-RAY DIFFRACTION", "1.50", "0.19"}}},
-        {"_reflns", {"entry_id", "d_resolution_high"}, {{"1ABC", "1.40"}}},
-        {"_em_3d_reconstruction", {"id", "resolution"}, {{"1", "3.1"}}},
-        {"_pdbx_database_status", {"entry_id", "recvd_initial_deposition_date"}, {{"1ABC", "1981-04-30"}}}};
+    s.extra_categories = {{"_refine",
+                           {"pdbx_refine_id", "ls_d_res_high", "ls_R_factor_obs"},
+                           {{"X-RAY DIFFRACTION", "1.50", "0.19"}}},
+                          {"_reflns", {"entry_id", "d_resolution_high"}, {{"1ABC", "1.40"}}},
+                          {"_em_3d_reconstruction", {"id", "resolution"}, {{"1", "3.1"}}},
+                          {"_pdbx_database_status",
+                           {"entry_id", "recvd_initial_deposition_date"},
+                           {{"1ABC", "1981-04-30"}}}};
     std::ostringstream out2;
     write_mmcif_block(s, out2);
     Structure back = MmcifDocument(out2.str() + "", "w").read_block(0);
     EXPECT_FALSE(back.meta.resolution.has_value());
     EXPECT_TRUE(back.meta.deposition_date.empty());
-    EXPECT_NE(out2.str().find("0.19"), std::string::npos);  // other items kept
+    EXPECT_NE(out2.str().find("0.19"), std::string::npos); // other items kept
 }
 
 TEST(MmcifWrite, PatchKeepsEquivalentRawValueAndCreatesNothingTwice) {
@@ -319,8 +354,11 @@ TEST(MmcifWrite, NonFiniteAtomValuesAreAFormatError) {
         Atom& a = s.models[0].chains[0].residues[0].atoms[0];
         const double bad = field % 2 ? std::numeric_limits<double>::infinity()
                                      : std::numeric_limits<double>::quiet_NaN();
-        (field == 0 ? a.xyz.x : field == 1 ? a.xyz.y : field == 2 ? a.xyz.z
-                     : field == 3 ? a.occupancy : a.b_iso) = bad;
+        (field == 0   ? a.xyz.x
+         : field == 1 ? a.xyz.y
+         : field == 2 ? a.xyz.z
+         : field == 3 ? a.occupancy
+                      : a.b_iso) = bad;
         std::ostringstream out;
         EXPECT_THROW(write_mmcif_block(s, out), Vallis::MolIO::FormatError) << field;
         EXPECT_TRUE(out.str().empty()) << field;
@@ -333,7 +371,8 @@ TEST(MmcifWrite, NonFiniteAtomValuesAreAFormatError) {
         write_mmcif_block(s, out);
         ADD_FAILURE() << "no FormatError";
     } catch (const Vallis::MolIO::FormatError& e) {
-        EXPECT_EQ(std::string(e.what()), "MolIO: mmCIF: atom N of GLY A5 has a non-finite B_iso_or_equiv");
+        EXPECT_EQ(std::string(e.what()),
+                  "MolIO: mmCIF: atom N of GLY A5 has a non-finite B_iso_or_equiv");
     }
 }
 
@@ -343,7 +382,7 @@ TEST(MmcifWrite, MetadataBlockOmitsCoordinatesKeepsOwnedCategories) {
     write_mmcif_block(s, out, /*include_atoms=*/false);
     EXPECT_EQ(out.str().find("_atom_site."), std::string::npos);
     EXPECT_NE(out.str().find("_entity_poly_seq."), std::string::npos);
-    EXPECT_NE(out.str().find("_entity.formula_weight"), std::string::npos);  // extra_items survive
+    EXPECT_NE(out.str().find("_entity.formula_weight"), std::string::npos); // extra_items survive
 }
 
 TEST(MmcifWrite, BlockNames) {
@@ -408,7 +447,8 @@ TEST(MmcifWrite, PrintedBlockNameIsValidCif) {
         std::ostringstream text;
         write_mmcif_block(s, text);
         const Structure b = MmcifDocument(text.str(), "w").read_block(0);
-        EXPECT_EQ(b.meta.molecule_title.value_or(derived_title(b, !to_pdb_records(b).empty())), title);
+        EXPECT_EQ(b.meta.molecule_title.value_or(derived_title(b, !to_pdb_records(b).empty())),
+                  title);
     }
 }
 
@@ -477,7 +517,8 @@ TEST(MmcifWrite, WriterAndReaderAgreeOnPdbPairs) {
         return s;
     };
     std::set<bool> seen;
-    for (const Structure& s : {read_fixture("1crn.cif.gz"), headerless(), title_only(), edited_entry_id()}) {
+    for (const Structure& s :
+         {read_fixture("1crn.cif.gz"), headerless(), title_only(), edited_entry_id()}) {
         const bool writer = written_block_has_pdb_pairs(s);
         std::ostringstream out;
         write_mmcif_block(s, out);
@@ -595,7 +636,8 @@ TEST(MmcifWrite, UndecodedMappedRecordsPassThrough) {
     EXPECT_EQ(b.extra_pdb_records, s.extra_pdb_records);
 
     Structure tokens = read_fixture("1crn.cif.gz");
-    tokens.extra_pdb_records = {{"COMPND", "    LYSOZYME FROM AN OLDER PROGRAM"}, {"REMARK", "   3 KEPT"}};
+    tokens.extra_pdb_records = {{"COMPND", "    LYSOZYME FROM AN OLDER PROGRAM"},
+                                {"REMARK", "   3 KEPT"}};
     std::ostringstream again;
     write_mmcif_block(tokens, again);
     const Structure c = MmcifDocument(again.str(), "w").read_block(0);
@@ -651,7 +693,8 @@ TEST(MmcifWrite, AbsentCompndStaysAbsent) {
     std::ostringstream again;
     write_mmcif_block(src, again);
     EXPECT_EQ(again.str().find("compnd_absent"), std::string::npos);
-    EXPECT_EQ(MmcifDocument(again.str(), "w").read_block(0).entities[0].compnd, src.entities[0].compnd);
+    EXPECT_EQ(MmcifDocument(again.str(), "w").read_block(0).entities[0].compnd,
+              src.entities[0].compnd);
 }
 
 TEST(MmcifWrite, WwpdbFixturesWriteNoPrivateItems) {
@@ -695,8 +738,8 @@ TEST(MmcifWrite, PdbHeaderFamiliesTheCarriersCannotHoldRoundTrip) {
     e.source = {{"SECRETION", "NONE"}, {"ORGANISM_TAXID", "10665"}};
     std::ostringstream out;
     write_mmcif_block(s, out);
-    for (const char* text : {"pdb_title_without_molecule", "het_absent", "water_formul_absent", "_vallis_het_text.",
-                             "_vallis_formul.", "_vallis_entity_token."}) {
+    for (const char* text : {"pdb_title_without_molecule", "het_absent", "water_formul_absent",
+                             "_vallis_het_text.", "_vallis_formul.", "_vallis_entity_token."}) {
         EXPECT_NE(out.str().find(text), std::string::npos) << text;
     }
     const Structure b = MmcifDocument(out.str(), "w").read_block(0);
@@ -770,8 +813,8 @@ TEST(MmcifWrite, AtomSiteColumnsAndFormats) {
 std::vector<std::string> oeio_bond_rows(const std::string& text) {
     gemmi::cif::Document doc = gemmi::cif::read_memory(text.data(), text.size(), "w", 0);
     std::vector<std::string> out;
-    for (auto row : doc.blocks[0].find(
-             "_vallis_bond.", {"model_num", "atom_id_1", "atom_id_2", "value_order", "pdbx_aromatic_flag"})) {
+    for (auto row : doc.blocks[0].find("_vallis_bond.", {"model_num", "atom_id_1", "atom_id_2",
+                                                         "value_order", "pdbx_aromatic_flag"})) {
         out.push_back(row[0] + " " + row[1] + " " + row[2] + " " + row[3] + " " + row[4]);
     }
     return out;
@@ -799,7 +842,8 @@ TEST(MmcifWrite, OeioBondNamesTheWrittenAtomIds) {
     std::ostringstream out;
     write_mmcif_block(s, out);
     const std::string text = out.str();
-    EXPECT_EQ(oeio_bond_rows(text), (std::vector<std::string>{"1 11 12 doub Y", "1 12 3 sing N"})) << text;
+    EXPECT_EQ(oeio_bond_rows(text), (std::vector<std::string>{"1 11 12 doub Y", "1 12 3 sing N"}))
+        << text;
     // After _atom_site, the category it refers to.
     EXPECT_LT(text.find("_atom_site.id"), text.find("_vallis_bond.model_num"));
     const Structure b = MmcifDocument(text, "w").read_block(0);
@@ -823,7 +867,8 @@ TEST(MmcifWrite, OeioBondStaysUnambiguousWithRepeatedSerials) {
     for (Atom& a : s.models[0].chains[0].residues[0].atoms) a.serial = 7;
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_EQ(oeio_bond_rows(out.str()), (std::vector<std::string>{"1 1 2 doub Y", "1 2 3 sing N"})) << out.str();
+    EXPECT_EQ(oeio_bond_rows(out.str()), (std::vector<std::string>{"1 1 2 doub Y", "1 2 3 sing N"}))
+        << out.str();
     const Structure b = MmcifDocument(out.str(), "w").read_block(0);
     ASSERT_EQ(b.models[0].bonds.size(), 2u);
     EXPECT_EQ(b.models[0].bonds[0].b.atom, 1u);
@@ -840,7 +885,8 @@ TEST(MmcifWrite, OeioBondFindsARepeatedSerialOutOfOrder) {
     s.models[0].chains[0].residues[1].atoms[0].serial = 5;
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_EQ(oeio_bond_rows(out.str()), (std::vector<std::string>{"1 1 2 doub Y", "1 2 3 sing N"})) << out.str();
+    EXPECT_EQ(oeio_bond_rows(out.str()), (std::vector<std::string>{"1 1 2 doub Y", "1 2 3 sing N"}))
+        << out.str();
 }
 
 TEST(MmcifWrite, OeioBondRowsPerModel) {
@@ -876,7 +922,8 @@ TEST(MmcifWrite, OeioSegmentRowsPerModel) {
     write_mmcif_block(s, out);
     gemmi::cif::Document doc = gemmi::cif::read_memory(out.str().data(), out.str().size(), "w", 0);
     std::vector<std::string> rows;
-    for (auto row : doc.blocks[0].find("_vallis_segment.", {"model_num", "residue_ordinal", "segment"})) {
+    for (auto row :
+         doc.blocks[0].find("_vallis_segment.", {"model_num", "residue_ordinal", "segment"})) {
         rows.push_back(row[0] + " " + row[1] + " " + row[2]);
     }
     EXPECT_EQ(rows, (std::vector<std::string>{"2 1 1", "3 1 2", "3 2 5"})) << out.str();
@@ -886,7 +933,8 @@ TEST(MmcifWrite, OeioSegmentRowsPerModel) {
     ASSERT_EQ(b.models.size(), 3u);
     for (std::size_t m = 0; m < 3; ++m) {
         for (std::size_t r = 0; r < 2; ++r) {
-            EXPECT_EQ(b.models[m].chains[0].residues[r].segment, s.models[m].chains[0].residues[r].segment)
+            EXPECT_EQ(b.models[m].chains[0].residues[r].segment,
+                      s.models[m].chains[0].residues[r].segment)
                 << "model " << m + 1 << " residue " << r;
         }
     }
@@ -978,8 +1026,10 @@ TEST(MmcifWrite, PdbSourcedMetadataKeepsItsPdbView) {
         const std::vector<PdbRecord> expected = to_pdb_records(p);
         const std::vector<PdbRecord> actual = to_pdb_records(b);
         std::string diff;
-        for (std::size_t i = 0; i < std::max(expected.size(), actual.size()) && diff.size() < 2000; ++i) {
-            const std::string e = i < expected.size() ? expected[i].first + expected[i].second : "<none>";
+        for (std::size_t i = 0; i < std::max(expected.size(), actual.size()) && diff.size() < 2000;
+             ++i) {
+            const std::string e =
+                i < expected.size() ? expected[i].first + expected[i].second : "<none>";
             const std::string g = i < actual.size() ? actual[i].first + actual[i].second : "<none>";
             if (e != g) diff += "\n  want: " + e + "\n  got:  " + g;
         }
@@ -1020,7 +1070,8 @@ std::map<std::string, ParsedCategory> parse_categories(const std::string& text) 
         } else if (item.type == gemmi::cif::ItemType::Loop) {
             for (std::size_t c = 0; c < item.loop.tags.size(); ++c) {
                 std::vector<std::string> column;
-                for (std::size_t r = 0; r < item.loop.length(); ++r) column.push_back(item.loop.val(r, c));
+                for (std::size_t r = 0; r < item.loop.length(); ++r)
+                    column.push_back(item.loop.val(r, c));
                 add(item.loop.tags[c], column);
             }
         }
@@ -1046,7 +1097,7 @@ metalc_src metalc A GLY 5 N A HEM 201 FE
 )";
     Structure s = MmcifDocument(text, "t").read_block(0);
     ASSERT_EQ(s.connections.size(), 1u);
-    ASSERT_NE(s.connections[0].p2.element, "FE");   // the name rule's guess for an absent " FE "
+    ASSERT_NE(s.connections[0].p2.element, "FE"); // the name rule's guess for an absent " FE "
     s.connections[0].p2.element = "FE";
     std::ostringstream out;
     write_mmcif_block(s, out);
@@ -1286,7 +1337,8 @@ void expect_values_survive(const std::string& name, const std::string& source) {
         std::vector<bool> used(dst.rows.size(), false);
         for (const auto& row : src.rows) {
             const bool whole_raw = spec == nullptr || raw.kept_whole(src, row);
-            const auto matches = [&](const std::vector<std::string>& other, const std::vector<std::string>& items) {
+            const auto matches = [&](const std::vector<std::string>& other,
+                                     const std::vector<std::string>& items) {
                 for (const std::string& item : items) {
                     const int s = src.column(item);
                     const int d = dst.column(item);
@@ -1296,7 +1348,8 @@ void expect_values_survive(const std::string& name, const std::string& source) {
                     const std::string& a = row[static_cast<std::size_t>(s)];
                     const std::string& b = other[static_cast<std::size_t>(d)];
                     if (a == b) continue;
-                    const bool stored = !whole_raw && modelled.count(item) != 0 && raw.filed.count({item, a}) == 0;
+                    const bool stored =
+                        !whole_raw && modelled.count(item) != 0 && raw.filed.count({item, a}) == 0;
                     double x = 0, y = 0;
                     if (!(stored && as_number(a, x) && as_number(b, y) && x == y)) return false;
                 }
@@ -1314,8 +1367,10 @@ void expect_values_survive(const std::string& name, const std::string& source) {
                                            [&](const auto& other) { return matches(other, keys); });
             if (failures++ < 25) {
                 std::string text;
-                for (std::size_t i = 0; i < src.items.size(); ++i) text += " " + src.items[i] + "=" + row[i];
-                ADD_FAILURE() << name << ": " << cat << (keyed ? " row differs:" : " row missing:") << text;
+                for (std::size_t i = 0; i < src.items.size(); ++i)
+                    text += " " + src.items[i] + "=" + row[i];
+                ADD_FAILURE() << name << ": " << cat << (keyed ? " row differs:" : " row missing:")
+                              << text;
             }
         }
     }
@@ -1323,8 +1378,8 @@ void expect_values_survive(const std::string& name, const std::string& source) {
 }
 
 TEST(MmcifWriteValues, EverySourceValueSurvives) {
-    for (const char* name : {"1crn.cif.gz", "3htb.cif.gz", "1aho.cif.gz", "2buk.cif.gz", "1bna.cif.gz",
-                             "1l2y.cif.gz", "schrodinger_style.cif"}) {
+    for (const char* name : {"1crn.cif.gz", "3htb.cif.gz", "1aho.cif.gz", "2buk.cif.gz",
+                             "1bna.cif.gz", "1l2y.cif.gz", "schrodinger_style.cif"}) {
         expect_values_survive(name, read_text_file(Vallis::MolIO::test::fixture_path(name)));
     }
 }
@@ -1362,7 +1417,8 @@ TEST(MmcifWriteValues, LabelAtomIdsThatDifferFromAuthorNamesSurvive) {
     ASSERT_TRUE(label >= 0 && auth >= 0);
     std::vector<std::pair<std::string, std::string>> names;
     for (const auto& row : sites.rows)
-        names.emplace_back(row[static_cast<std::size_t>(label)], row[static_cast<std::size_t>(auth)]);
+        names.emplace_back(row[static_cast<std::size_t>(label)],
+                           row[static_cast<std::size_t>(auth)]);
     EXPECT_EQ(names, (std::vector<std::pair<std::string, std::string>>{
                          {"CB", "CB"}, {"SG1", "SG"}, {"SG1", "SG"}, {"CB", "CB"}}));
 }
@@ -1448,7 +1504,9 @@ _cell.Z_PDB ?
 
 TEST(MmcifWriteValues, EditedValueIsNotErasedByAFiledNull) {
     Structure s = MmcifDocument(std::string("data_t\n_cell.length_a 10\n_cell.length_b 10\n"
-                                            "_cell.length_c 10\n_cell.Z_PDB ?\n") + MINIMAL_ATOMS, "t")
+                                            "_cell.length_c 10\n_cell.Z_PDB ?\n") +
+                                    MINIMAL_ATOMS,
+                                "t")
                       .read_block(0);
     s.crystal.z = 4;
     std::ostringstream out;
@@ -1483,9 +1541,12 @@ TEST(MmcifWriteValues, Cryst1WithoutZKeepsTypedCell) {
     }
     EXPECT_EQ(cryst1, std::vector<PdbRecord>{crystal[0]});
 
-    const Structure wwpdb = MmcifDocument(std::string("data_t\n_cell.length_a 10\n_cell.length_b 10\n"
-                                                      "_cell.length_c 10\n_cell.Z_PDB ?\n") + MINIMAL_ATOMS, "t")
-                                .read_block(0);
+    const Structure wwpdb =
+        MmcifDocument(std::string("data_t\n_cell.length_a 10\n_cell.length_b 10\n"
+                                  "_cell.length_c 10\n_cell.Z_PDB ?\n") +
+                          MINIMAL_ATOMS,
+                      "t")
+            .read_block(0);
     EXPECT_EQ(wwpdb.crystal.z, 1);
 }
 
@@ -1515,9 +1576,11 @@ _entity_src_gen.pdbx_alt_source_flag
     ASSERT_NE(items, b.extra_items.end()) << out.str();
     using Items = std::vector<std::pair<std::string, std::string>>;
     ASSERT_EQ(items->second.count("1|1"), 1u) << out.str();
-    EXPECT_EQ(items->second.at("1|1"), (Items{{"pdbx_src_id", "?"}, {"pdbx_alt_source_flag", "sample"}}));
+    EXPECT_EQ(items->second.at("1|1"),
+              (Items{{"pdbx_src_id", "?"}, {"pdbx_alt_source_flag", "sample"}}));
     ASSERT_EQ(items->second.count("2|1"), 1u) << out.str();
-    EXPECT_EQ(items->second.at("2|1"), (Items{{"pdbx_src_id", "."}, {"pdbx_alt_source_flag", "model"}}));
+    EXPECT_EQ(items->second.at("2|1"),
+              (Items{{"pdbx_src_id", "."}, {"pdbx_alt_source_flag", "model"}}));
 }
 
 TEST(MmcifWriteValues, IdenticalRowsAreEachWritten) {
@@ -1567,8 +1630,11 @@ _entity_src_gen.pdbx_alt_source_flag
     const ParsedCategory& gen = written.at("_entity_src_gen");
     ASSERT_EQ(gen.rows.size(), 1u) << out.str();
     const std::vector<std::pair<std::string, std::string>> expected = {
-        {"entity_id", "2"}, {"pdbx_src_id", "1"}, {"pdbx_gene_src_scientific_name", "Mus musculus"},
-        {"pdbx_gene_src_gene", "GENE2"}, {"pdbx_alt_source_flag", "model"}};
+        {"entity_id", "2"},
+        {"pdbx_src_id", "1"},
+        {"pdbx_gene_src_scientific_name", "Mus musculus"},
+        {"pdbx_gene_src_gene", "GENE2"},
+        {"pdbx_alt_source_flag", "model"}};
     for (const auto& item : expected) {
         const int c = gen.column(item.first);
         ASSERT_GE(c, 0) << item.first;
@@ -1654,7 +1720,8 @@ void expect_deletion_keeps_items(const std::string& categories, const std::strin
             const int c = dst.column(src.items[i]);
             ASSERT_GE(c, 0) << src.items[i];
             EXPECT_EQ(dst.rows[d][static_cast<std::size_t>(c)], src.rows[r][i])
-                << "source row " << r << ", " << src.items[i] << "\n" << out.str();
+                << "source row " << r << ", " << src.items[i] << "\n"
+                << out.str();
         }
         ++d;
     }
@@ -1683,8 +1750,9 @@ _audit_author.identifier_ORCID
 'Roe, R.' 20 0000-0002
 'Poe, E.' 30 0000-0003
 )",
-                                "_audit_author", 1, "0000-0002",
-                                [](Structure& s) { s.meta.authors.erase(s.meta.authors.begin() + 1); });
+                                "_audit_author", 1, "0000-0002", [](Structure& s) {
+                                    s.meta.authors.erase(s.meta.authors.begin() + 1);
+                                });
 }
 
 TEST(MmcifWriteValues, DeletedMiddleUnobservedResidueTakesItsItemsAlong) {
@@ -1746,19 +1814,24 @@ _audit_author.identifier_ORCID
     const Structure a = MmcifDocument("data_t\n" + categories + MINIMAL_ATOMS, "t").read_block(0);
     const auto& filed = a.extra_items.at("_audit_author");
     ASSERT_EQ(filed.size(), 3u);
-    EXPECT_EQ(filed.at("Smith, J."), (Items{{"pdbx_ordinal", "1"}, {"identifier_ORCID", "0000-0001"}}));
-    EXPECT_EQ(filed.at("Doe, J."), (Items{{"pdbx_ordinal", "2"}, {"identifier_ORCID", "0000-0002"}}));
-    EXPECT_EQ(filed.at("Smith, J.#2"), (Items{{"pdbx_ordinal", "3"}, {"identifier_ORCID", "0000-0003"}}));
+    EXPECT_EQ(filed.at("Smith, J."),
+              (Items{{"pdbx_ordinal", "1"}, {"identifier_ORCID", "0000-0001"}}));
+    EXPECT_EQ(filed.at("Doe, J."),
+              (Items{{"pdbx_ordinal", "2"}, {"identifier_ORCID", "0000-0002"}}));
+    EXPECT_EQ(filed.at("Smith, J.#2"),
+              (Items{{"pdbx_ordinal", "3"}, {"identifier_ORCID", "0000-0003"}}));
 }
 
 /// Round-trips \p categories and checks that the first read files one key per
 /// source row of \p category, so no row's extra items overwrote another's.
-void expect_one_key_per_row(const std::string& categories, const std::string& category, std::size_t rows) {
+void expect_one_key_per_row(const std::string& categories, const std::string& category,
+                            std::size_t rows) {
     expect_block_round_trips(categories);
     const Structure a = MmcifDocument("data_t\n" + categories + MINIMAL_ATOMS, "t").read_block(0);
     const std::vector<std::string> keys = identity_keys(a, category);
     ASSERT_EQ(keys.size(), rows);
-    EXPECT_EQ(std::set<std::string>(keys.begin(), keys.end()).size(), rows) << ::testing::PrintToString(keys);
+    EXPECT_EQ(std::set<std::string>(keys.begin(), keys.end()).size(), rows)
+        << ::testing::PrintToString(keys);
     EXPECT_EQ(a.extra_items.at(category).size(), rows);
 }
 
@@ -1838,10 +1911,11 @@ TEST(MmcifWriteValues, CollidingHelicesRoundTripWithTheirOwnItems) {
 TEST(MmcifWriteValues, DeletedCollidingHelixTakesItsItemsAlong) {
     for (std::size_t gone = 0; gone < 2; ++gone) {
         SCOPED_TRACE("deleted helix " + std::to_string(gone));
-        expect_deletion_keeps_items(COLLIDING_HELICES, "_struct_conf", gone, gone == 0 ? "107" : "207",
-                                    [gone](Structure& s) {
-                                        s.helices.erase(s.helices.begin() + static_cast<std::ptrdiff_t>(gone));
-                                    });
+        expect_deletion_keeps_items(
+            COLLIDING_HELICES, "_struct_conf", gone, gone == 0 ? "107" : "207",
+            [gone](Structure& s) {
+                s.helices.erase(s.helices.begin() + static_cast<std::ptrdiff_t>(gone));
+            });
     }
 }
 
@@ -1874,10 +1948,11 @@ TEST(MmcifWriteValues, HelicesApartBySerialRoundTripWithTheirOwnItems) {
 TEST(MmcifWriteValues, DeletedHelixApartBySerialTakesItsItemsAlong) {
     for (std::size_t gone = 0; gone < 2; ++gone) {
         SCOPED_TRACE("deleted helix " + std::to_string(gone));
-        expect_deletion_keeps_items(HELICES_APART_BY_SERIAL, "_struct_conf", gone, gone == 0 ? "107" : "207",
-                                    [gone](Structure& s) {
-                                        s.helices.erase(s.helices.begin() + static_cast<std::ptrdiff_t>(gone));
-                                    });
+        expect_deletion_keeps_items(
+            HELICES_APART_BY_SERIAL, "_struct_conf", gone, gone == 0 ? "107" : "207",
+            [gone](Structure& s) {
+                s.helices.erase(s.helices.begin() + static_cast<std::ptrdiff_t>(gone));
+            });
     }
 }
 
@@ -1914,18 +1989,19 @@ TEST(MmcifWriteValues, CollidingDbRefsRoundTripWithTheirOwnItems) {
 // Deleting either alignment leaves the other with its own ref_id, so the one
 // reference written is the survivor's, with its own accession and sequence.
 TEST(MmcifWriteValues, DeletedCollidingDbRefTakesItsReferenceAlong) {
-    const std::vector<std::vector<std::string>> refs = {{"1", "UNP", "LYS_HUMAN", "P00001", "MKAAA"},
-                                                        {"2", "UNP", "LYS_HUMAN", "P00002", "MKBBB"}};
+    const std::vector<std::vector<std::string>> refs = {
+        {"1", "UNP", "LYS_HUMAN", "P00001", "MKAAA"}, {"2", "UNP", "LYS_HUMAN", "P00002", "MKBBB"}};
     const std::vector<std::string> items = {"id", "db_name", "db_code", "pdbx_db_accession",
                                             "pdbx_seq_one_letter_code"};
     for (std::size_t gone = 0; gone < 2; ++gone) {
         SCOPED_TRACE("deleted alignment " + std::to_string(gone));
         std::string written;
-        expect_deletion_keeps_items(COLLIDING_DBREFS, "_struct_ref_seq", gone, gone == 0 ? "101" : "201",
-                                    [gone](Structure& s) {
-                                        s.dbrefs.erase(s.dbrefs.begin() + static_cast<std::ptrdiff_t>(gone));
-                                    },
-                                    &written);
+        expect_deletion_keeps_items(
+            COLLIDING_DBREFS, "_struct_ref_seq", gone, gone == 0 ? "101" : "201",
+            [gone](Structure& s) {
+                s.dbrefs.erase(s.dbrefs.begin() + static_cast<std::ptrdiff_t>(gone));
+            },
+            &written);
         ASSERT_FALSE(written.empty());
         const ParsedCategory ref = parse_categories(written).at("_struct_ref");
         ASSERT_EQ(ref.rows.size(), 1u) << written;
@@ -1933,7 +2009,8 @@ TEST(MmcifWriteValues, DeletedCollidingDbRefTakesItsReferenceAlong) {
         for (std::size_t i = 0; i < items.size(); ++i) {
             const int c = ref.column(items[i]);
             ASSERT_GE(c, 0) << items[i];
-            EXPECT_EQ(ref.rows[0][static_cast<std::size_t>(c)], survivor[i]) << items[i] << "\n" << written;
+            EXPECT_EQ(ref.rows[0][static_cast<std::size_t>(c)], survivor[i]) << items[i] << "\n"
+                                                                             << written;
         }
     }
 }
@@ -1960,7 +2037,8 @@ TEST(MmcifWrite, LongTokenWrittenAsTextField) {
     // of many values is wrapped. gemmi reads the same values back.
     Structure s = MmcifDocument(std::string("data_t\n") + MINIMAL_ATOMS, "t").read_block(0);
     std::string list;
-    for (int i = 0; i < 1500; ++i) list += (i == 0 ? "" : ",") + std::string("A") + std::to_string(i);
+    for (int i = 0; i < 1500; ++i)
+        list += (i == 0 ? "" : ",") + std::string("A") + std::to_string(i);
     ASSERT_GT(list.size(), 2048u);
     s.extra_categories.push_back({"_t", {"v", "w"}, {{list, "x"}, {"y", list}}});
     s.extra_categories.push_back({"_u", {"v"}, {{list}}});
@@ -1981,7 +2059,8 @@ TEST(MmcifWrite, LongTokenWrittenAsTextField) {
     }
     EXPECT_NE(out.str().find("\n;" + list + "\n;"), std::string::npos);
     const auto parsed = parse_categories(out.str());
-    EXPECT_EQ(parsed.at("_t").rows, (std::vector<std::vector<std::string>>{{list, "x"}, {"y", list}}));
+    EXPECT_EQ(parsed.at("_t").rows,
+              (std::vector<std::vector<std::string>>{{list, "x"}, {"y", list}}));
     EXPECT_EQ(parsed.at("_u").rows, (std::vector<std::vector<std::string>>{{list}}));
     EXPECT_EQ(parsed.at("_w").rows, (std::vector<std::vector<std::string>>{row, row}));
     const Structure b = MmcifDocument(out.str(), "w").read_block(0);
@@ -1992,8 +2071,11 @@ TEST(MmcifWrite, LongTokenWrittenAsTextField) {
 TEST(MmcifWrite, QuotedNullMarkersComeBackQuoted) {
     // '?' and '.' in quotes are the strings, not nulls; the writer keeps
     // them quoted, and bare nulls bare.
-    const std::string text = std::string("data_t\n_struct.title '?'\nloop_\n_t.id\n_t.v\n1 ?\n2 '?'\n3 .\n4 '.'\n"
-                                         "5 \"'?'\"\n") + MINIMAL_ATOMS;
+    const std::string text =
+        std::string(
+            "data_t\n_struct.title '?'\nloop_\n_t.id\n_t.v\n1 ?\n2 '?'\n3 .\n4 '.'\n"
+            "5 \"'?'\"\n") +
+        MINIMAL_ATOMS;
     const Structure a = MmcifDocument(text, "t").read_block(0);
     std::ostringstream out;
     write_mmcif_block(a, out);
@@ -2026,7 +2108,8 @@ TEST(MmcifWrite, LiteralNullTokenValuesNeedNoFromItemColumn) {
 
 /// Literal strings a caller may store, including ones that look like a null
 /// marker or like an encoded literal.
-const std::vector<std::string> CALLER_LITERALS = {"?", ".", "'?'", "''?''", "'.'", "'abc'", "plain", ""};
+const std::vector<std::string> CALLER_LITERALS = {"?",   ".",     "'?'",   "''?''",
+                                                  "'.'", "'abc'", "plain", ""};
 
 TEST(MmcifRawValues, HelpersRoundTripEveryLiteral) {
     for (const std::string& text : CALLER_LITERALS) {
@@ -2083,7 +2166,8 @@ TEST(MmcifRawValues, CallerLiteralsSurviveWriteAndRead) {
     write_mmcif_block(s, out);
 
     // gemmi reads every literal as written and the nulls as nulls.
-    const gemmi::cif::Document doc = gemmi::cif::read_memory(out.str().data(), out.str().size(), "w");
+    const gemmi::cif::Document doc =
+        gemmi::cif::read_memory(out.str().data(), out.str().size(), "w");
     gemmi::cif::Block block = doc.blocks.at(0);
     gemmi::cif::Table loop = block.find("_t.", {"id", "v"});
     ASSERT_EQ(loop.length(), CALLER_LITERALS.size() + 2) << out.str();
@@ -2152,11 +2236,12 @@ _exptl.crystals_number
 1ABC 'X-RAY DIFFRACTION' 1
 1ABC 'X-RAY DIFFRACTION' 2
 )");
-    const Structure a = MmcifDocument(std::string("data_t\n_entry.id 1ABC\nloop_\n_exptl.entry_id\n_exptl.method\n"
-                                                  "1ABC 'X-RAY DIFFRACTION'\n1ABC 'X-RAY DIFFRACTION'\n") +
-                                          MINIMAL_ATOMS,
-                                      "t")
-                            .read_block(0);
+    const Structure a =
+        MmcifDocument(std::string("data_t\n_entry.id 1ABC\nloop_\n_exptl.entry_id\n_exptl.method\n"
+                                  "1ABC 'X-RAY DIFFRACTION'\n1ABC 'X-RAY DIFFRACTION'\n") +
+                          MINIMAL_ATOMS,
+                      "t")
+            .read_block(0);
     EXPECT_EQ(a.meta.methods, std::vector<std::string>{"X-RAY DIFFRACTION"});
 }
 
@@ -2260,7 +2345,8 @@ _audit_author.identifier_ORCID
     ASSERT_TRUE(name >= 0 && ordinal >= 0);
     std::vector<std::pair<std::string, std::string>> rows;
     for (const auto& row : authors.rows) {
-        rows.emplace_back(row[static_cast<std::size_t>(name)], row[static_cast<std::size_t>(ordinal)]);
+        rows.emplace_back(row[static_cast<std::size_t>(name)],
+                          row[static_cast<std::size_t>(ordinal)]);
     }
     EXPECT_EQ(rows, (std::vector<std::pair<std::string, std::string>>{
                         {"Roe, R.", "2"}, {"Poe, E.", "3"}, {"New, N.", "4"}}))
@@ -2279,7 +2365,8 @@ _audit_author.identifier_ORCID
     for (std::size_t r = 0; r < src.rows.size(); ++r) {
         if (r != 1) expected.push_back(src.rows[r][static_cast<std::size_t>(src.column("id"))]);
     }
-    for (const auto& row : dst.rows) actual.push_back(row[static_cast<std::size_t>(dst.column("id"))]);
+    for (const auto& row : dst.rows)
+        actual.push_back(row[static_cast<std::size_t>(dst.column("id"))]);
     EXPECT_EQ(actual, expected);
 }
 
@@ -2293,16 +2380,22 @@ TEST(MmcifWrite, CompndAndSourceTokensShareTheReadersDerivation) {
     items.src_method = "man";
     items.mutation = "yes";
     items.details = "D";
-    EXPECT_EQ(derive_compnd(items),
-              (std::vector<SpecToken>{{"MOLECULE", "Lysozyme"}, {"CHAIN", "A, B"}, {"FRAGMENT", "F"},
-                                      {"SYNONYM", "S"}, {"EC", "3.2.1.17"}, {"ENGINEERED", "YES"},
-                                      {"MUTATION", "YES"}, {"OTHER_DETAILS", "D"}}));
+    EXPECT_EQ(derive_compnd(items), (std::vector<SpecToken>{{"MOLECULE", "Lysozyme"},
+                                                            {"CHAIN", "A, B"},
+                                                            {"FRAGMENT", "F"},
+                                                            {"SYNONYM", "S"},
+                                                            {"EC", "3.2.1.17"},
+                                                            {"ENGINEERED", "YES"},
+                                                            {"MUTATION", "YES"},
+                                                            {"OTHER_DETAILS", "D"}}));
     items.src_method = "nat";
     items.mutation.clear();
     items.fragment.clear();
-    EXPECT_EQ(derive_compnd(items),
-              (std::vector<SpecToken>{{"MOLECULE", "Lysozyme"}, {"CHAIN", "A, B"}, {"SYNONYM", "S"},
-                                      {"EC", "3.2.1.17"}, {"OTHER_DETAILS", "D"}}));
+    EXPECT_EQ(derive_compnd(items), (std::vector<SpecToken>{{"MOLECULE", "Lysozyme"},
+                                                            {"CHAIN", "A, B"},
+                                                            {"SYNONYM", "S"},
+                                                            {"EC", "3.2.1.17"},
+                                                            {"OTHER_DETAILS", "D"}}));
 
     const std::map<std::string, std::string> row = {{"organism_scientific", "synthetic construct"},
                                                     {"ncbi_taxonomy_id", "32630"}};
@@ -2311,7 +2404,8 @@ TEST(MmcifWrite, CompndAndSourceTokensShareTheReadersDerivation) {
         return it == row.end() ? std::string() : it->second;
     };
     EXPECT_EQ(derive_source("_pdbx_entity_src_syn", "syn", value),
-              (std::vector<SpecToken>{{"SYNTHETIC", "YES"}, {"ORGANISM_SCIENTIFIC", "synthetic construct"},
+              (std::vector<SpecToken>{{"SYNTHETIC", "YES"},
+                                      {"ORGANISM_SCIENTIFIC", "synthetic construct"},
                                       {"ORGANISM_TAXID", "32630"}}));
     // Without a source row, only a synthetic method gives a token.
     EXPECT_EQ(derive_source("", "syn", value), (std::vector<SpecToken>{{"SYNTHETIC", "YES"}}));
@@ -2348,4 +2442,4 @@ _pdbx_entity_src_syn.ncbi_taxonomy_id 32630
     EXPECT_EQ(s.entities[0].source, derive_source("_pdbx_entity_src_syn", "syn", value));
 }
 
-}  // namespace
+} // namespace

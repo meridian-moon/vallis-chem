@@ -35,9 +35,9 @@ const std::set<std::string>& metals() {
         // alkali and alkaline earth
         "LI", "NA", "K", "RB", "CS", "FR", "BE", "MG", "CA", "SR", "BA", "RA",
         // transition metals
-        "SC", "TI", "V", "CR", "MN", "FE", "CO", "NI", "CU", "ZN", "Y", "ZR", "NB", "MO", "TC", "RU",
-        "RH", "PD", "AG", "CD", "HF", "TA", "W", "RE", "OS", "IR", "PT", "AU", "HG", "RF", "DB", "SG",
-        "BH", "HS", "MT", "DS", "RG", "CN",
+        "SC", "TI", "V", "CR", "MN", "FE", "CO", "NI", "CU", "ZN", "Y", "ZR", "NB", "MO", "TC",
+        "RU", "RH", "PD", "AG", "CD", "HF", "TA", "W", "RE", "OS", "IR", "PT", "AU", "HG", "RF",
+        "DB", "SG", "BH", "HS", "MT", "DS", "RG", "CN",
         // lanthanides
         "LA", "CE", "PR", "ND", "PM", "SM", "EU", "GD", "TB", "DY", "HO", "ER", "TM", "YB", "LU",
         // actinides
@@ -56,7 +56,9 @@ std::string tag_of(const PdbRecord& r) { return fixed(rtrim(r.first), 6); }
 
 std::string num(int value, std::size_t width) { return rjust(std::to_string(value), width); }
 
-std::string chain_field(const std::string& chain) { return chain.empty() ? " " : chain.substr(0, 1); }
+std::string chain_field(const std::string& chain) {
+    return chain.empty() ? " " : chain.substr(0, 1);
+}
 
 std::string distance_field(const std::optional<double>& distance) {
     if (!distance) return std::string();
@@ -103,12 +105,13 @@ void emit_helices(const Metadata& meta, const std::vector<Helix>& helices,
                   std::vector<PdbRecord>& out) {
     for (const Helix& h : helices) {
         out.push_back(make_record(
-            TAG_HELIX, " " + num(h.serial, 3) + " " + rjust(h.id, 3) + " " + rjust(h.begin.name, 3) +
-                           " " + chain_field(h.begin.chain) + " " + num(h.begin.seq_num, 4) +
-                           std::string(1, h.begin.icode) + " " + rjust(h.end.name, 3) + " " +
-                           chain_field(h.end.chain) + " " + num(h.end.seq_num, 4) +
-                           std::string(1, h.end.icode) + num(h.helix_class, 2) +
-                           fixed(pdb_free_text(meta, h.comment), 30) + " " + num(h.length, 5)));
+            TAG_HELIX, " " + num(h.serial, 3) + " " + rjust(h.id, 3) + " " +
+                           rjust(h.begin.name, 3) + " " + chain_field(h.begin.chain) + " " +
+                           num(h.begin.seq_num, 4) + std::string(1, h.begin.icode) + " " +
+                           rjust(h.end.name, 3) + " " + chain_field(h.end.chain) + " " +
+                           num(h.end.seq_num, 4) + std::string(1, h.end.icode) +
+                           num(h.helix_class, 2) + fixed(pdb_free_text(meta, h.comment), 30) + " " +
+                           num(h.length, 5)));
     }
 }
 
@@ -138,11 +141,13 @@ bool has_registration(const Strand& st) {
 
 void emit_sheets(const std::vector<Sheet>& sheets, std::vector<PdbRecord>& out) {
     for (const Sheet& sh : sheets) {
-        const int declared = sh.num_strands > 0 ? sh.num_strands : static_cast<int>(sh.strands.size());
+        const int declared =
+            sh.num_strands > 0 ? sh.num_strands : static_cast<int>(sh.strands.size());
         for (const Strand& st : sh.strands) {
             std::string rest = " " + num(st.strand, 3) + " " + rjust(sh.id, 3) + num(declared, 2) +
                                " " + rjust(st.begin.name, 3) + " " + residue_field(st.begin) + " " +
-                               rjust(st.end.name, 3) + " " + residue_field(st.end) + num(st.sense, 2);
+                               rjust(st.end.name, 3) + " " + residue_field(st.end) +
+                               num(st.sense, 2);
             if (has_registration(st)) {
                 rest += " " + pdb_atom_name(st.cur_atom, "") + rjust(st.cur.name, 3) + " " +
                         residue_field(st.cur) + " " + pdb_atom_name(st.prev_atom, "") +
@@ -196,24 +201,25 @@ void emit_ssbonds(const std::vector<Connection>& connections, std::vector<PdbRec
         });
         if (repeated) continue;
         out.push_back(make_record(
-            TAG_SSBOND, " " + num(c.serial, 3) + " CYS " + residue_field(c.p1.res, " ") + "   CYS " +
-                            residue_field(c.p2.res, " ") + std::string(23, ' ') + rjust(c.p1.symmetry, 6) +
-                            " " + rjust(c.p2.symmetry, 6) + " " + distance_field(c.distance)));
+            TAG_SSBOND, " " + num(c.serial, 3) + " CYS " + residue_field(c.p1.res, " ") +
+                            "   CYS " + residue_field(c.p2.res, " ") + std::string(23, ' ') +
+                            rjust(c.p1.symmetry, 6) + " " + rjust(c.p2.symmetry, 6) + " " +
+                            distance_field(c.distance)));
     }
 }
 
 std::string link_partner(const ConnPartner& p) {
-    return pdb_atom_name(p.atom, p.element) + std::string(1, p.alt_loc) + rjust(p.res.name, 3) + " " +
-           residue_field(p.res);
+    return pdb_atom_name(p.atom, p.element) + std::string(1, p.alt_loc) + rjust(p.res.name, 3) +
+           " " + residue_field(p.res);
 }
 
 void emit_links(const std::vector<Connection>& connections, std::vector<PdbRecord>& out) {
     for (const Connection& c : connections) {
         if (c.type != "covale" && c.type != "metalc") continue;
-        out.push_back(make_record(
-            TAG_LINK, std::string(6, ' ') + link_partner(c.p1) + std::string(15, ' ') +
-                          link_partner(c.p2) + "  " + rjust(c.p1.symmetry, 6) + " " +
-                          rjust(c.p2.symmetry, 6) + " " + distance_field(c.distance)));
+        out.push_back(
+            make_record(TAG_LINK, std::string(6, ' ') + link_partner(c.p1) + std::string(15, ' ') +
+                                      link_partner(c.p2) + "  " + rjust(c.p1.symmetry, 6) + " " +
+                                      rjust(c.p2.symmetry, 6) + " " + distance_field(c.distance)));
     }
 }
 
@@ -262,7 +268,7 @@ std::vector<Connection> parse_links(const std::vector<PdbRecord>& group) {
         c.p1.symmetry = col(line, 60, 65);
         c.p2.symmetry = col(line, 67, 72);
         c.type = metals().count(c.p1.element) != 0 || metals().count(c.p2.element) != 0 ? "metalc"
-                                                                                       : "covale";
+                                                                                        : "covale";
         read_distance(line, c);
         out.push_back(c);
     }
@@ -307,8 +313,8 @@ void emit_sites(const std::vector<Site>& sites, std::vector<PdbRecord>& out) {
         const std::size_t n = site.residues.size();
         const std::size_t lines = std::max<std::size_t>(1, (n + SITE_SLOTS - 1) / SITE_SLOTS);
         for (std::size_t i = 0; i < lines; ++i) {
-            std::string rest = " " + num(static_cast<int>(i + 1), 3) + " " + rjust(site.id, 3) + " " +
-                               num(static_cast<int>(n), 2);
+            std::string rest = " " + num(static_cast<int>(i + 1), 3) + " " + rjust(site.id, 3) +
+                               " " + num(static_cast<int>(n), 2);
             for (std::size_t k = i * SITE_SLOTS; k < std::min(n, (i + 1) * SITE_SLOTS); ++k) {
                 const ResidueId& id = site.residues[k];
                 rest += " " + rjust(id.name, 3) + " " + residue_field(id);
@@ -343,8 +349,9 @@ bool same_partner(const ConnPartner& a, const ConnPartner& b) {
     // Residues sharing a number (microheterogeneity) differ by name; an
     // unnamed partner matches any.
     const bool same_name = a.res.name.empty() || b.res.name.empty() || a.res.name == b.res.name;
-    return a.res.chain == b.res.chain && a.res.seq_num == b.res.seq_num && a.res.icode == b.res.icode &&
-           same_name && a.atom == b.atom && a.alt_loc == b.alt_loc && a.symmetry == b.symmetry;
+    return a.res.chain == b.res.chain && a.res.seq_num == b.res.seq_num &&
+           a.res.icode == b.res.icode && same_name && a.atom == b.atom && a.alt_loc == b.alt_loc &&
+           a.symmetry == b.symmetry;
 }
 
 bool same_pair(const Connection& a, const Connection& b) {
@@ -377,7 +384,7 @@ void merge_connections(const std::vector<Connection>& parsed, Structure& s, std:
     }
 }
 
-}  // namespace
+} // namespace
 
 void write_annotations(const Structure& s, std::vector<PdbRecord>& out) {
     emit_helices(s.meta, s.helices, out);
@@ -408,7 +415,8 @@ void read_annotations(const std::vector<PdbRecord>& records, Structure& s) {
         return !group.empty() && map_or_pass(group, parse, emit, out, s);
     };
     // Records read are verbatim text, so they are regenerated without re-casing.
-    const auto emit_verbatim_helices = [](const std::vector<Helix>& h, std::vector<PdbRecord>& out) {
+    const auto emit_verbatim_helices = [](const std::vector<Helix>& h,
+                                          std::vector<PdbRecord>& out) {
         emit_helices(Metadata{}, h, out);
     };
     map(group_of(TAG_HELIX), parse_helices, emit_verbatim_helices, s.helices);
@@ -434,5 +442,5 @@ void read_annotations(const std::vector<PdbRecord>& records, Structure& s) {
     map(group_of(TAG_SITE), parse_sites, emit_sites, s.sites);
 }
 
-}  // namespace structure
-}  // namespace Vallis::MolIO
+} // namespace structure
+} // namespace Vallis::MolIO

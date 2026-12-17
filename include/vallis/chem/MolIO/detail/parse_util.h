@@ -7,7 +7,7 @@
 /// "FCHK atomic number") so the message names the right format.
 
 #include <cmath>
-#include <cstdlib>   // std::labs
+#include <cstdlib> // std::labs
 #include <istream>
 #include <limits>
 #include <stdexcept>
@@ -50,7 +50,7 @@ inline long parse_int_token(std::istream& line, const char* what) {
     }
     std::size_t i = 0;
     if (i < tok.size() && (tok[i] == '+' || tok[i] == '-')) ++i;
-    if (i == tok.size()) {  // sign with no digits
+    if (i == tok.size()) { // sign with no digits
         throw FormatError(std::string("MolIO: malformed ") + what);
     }
     for (std::size_t j = i; j < tok.size(); ++j) {
@@ -78,11 +78,10 @@ inline long parse_int_token(std::istream& line, const char* what) {
 inline float to_finite_float(double value, const char* what) {
     if (!std::isfinite(value) ||
         std::fabs(value) > static_cast<double>(std::numeric_limits<float>::max())) {
-        throw FormatError(std::string("MolIO: ") + what +
-                          " is non-finite or out of range");
+        throw FormatError(std::string("MolIO: ") + what + " is non-finite or out of range");
     }
     return static_cast<float>(value);
 }
 
-}  // namespace detail
-}  // namespace Vallis::MolIO
+} // namespace detail
+} // namespace Vallis::MolIO

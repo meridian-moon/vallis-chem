@@ -1,17 +1,17 @@
 #include <gtest/gtest.h>
-#include "vallis/chem/MolIO/structure/pdb_records.h"
 #include "../../../../src/MolIO/structure/pdb_format.h"
+#include "vallis/chem/MolIO/structure/pdb_records.h"
 
 namespace {
 using namespace Vallis::MolIO::structure;
 
 std::vector<PdbRecord> roundtrip(const std::vector<PdbRecord>& in) {
-    Structure s; from_pdb_records(in, s); return to_pdb_records(s);
+    Structure s;
+    from_pdb_records(in, s);
+    return to_pdb_records(s);
 }
 
-void expect_roundtrip(const std::vector<PdbRecord>& in) {
-    EXPECT_EQ(roundtrip(in), in);
-}
+void expect_roundtrip(const std::vector<PdbRecord>& in) { EXPECT_EQ(roundtrip(in), in); }
 
 TEST(PdbAnnot, HelixSheet) {
     expect_roundtrip({
@@ -58,15 +58,17 @@ TEST(PdbAnnot, SiteWithContinuation) {
 
 TEST(PdbAnnot, ParsesModel) {
     Structure s;
-    from_pdb_records({
-        {"HELIX ", "   1   1 ASN A    2  GLY A   12  1                                  11"},
-        {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"},
-        {"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"},
-        {"LINK  ", "       O   HOH A 300                 CA  ASP A   5A    1555   2655  2.40"},
-        {"CISPEP", "   1 LYS A  162    ASN A  163          0       -10.12"},
-        {"SITE  ", "   1 AC1  5 ARG A  14  LYS A  19  ARG A 125  TRP A 126"},
-        {"SITE  ", "   2 AC1  5 HOH A 213"},
-    }, s);
+    from_pdb_records(
+        {
+            {"HELIX ", "   1   1 ASN A    2  GLY A   12  1                                  11"},
+            {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"},
+            {"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"},
+            {"LINK  ", "       O   HOH A 300                 CA  ASP A   5A    1555   2655  2.40"},
+            {"CISPEP", "   1 LYS A  162    ASN A  163          0       -10.12"},
+            {"SITE  ", "   1 AC1  5 ARG A  14  LYS A  19  ARG A 125  TRP A 126"},
+            {"SITE  ", "   2 AC1  5 HOH A 213"},
+        },
+        s);
     ASSERT_EQ(s.helices.size(), 1u);
     EXPECT_EQ(s.helices[0].begin.name, "ASN");
     EXPECT_EQ(s.helices[0].end.seq_num, 12);
@@ -125,8 +127,9 @@ TEST(PdbAnnot, SsbondAndLinkOnSameSgPairBothRoundTrip) {
         {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"},
         {"LINK  ", "       SG  CYS A   3                 SG  CYS A  40     1555   1555  2.03"},
     };
-    Structure s; from_pdb_records(in, s);
-    EXPECT_TRUE(s.extra_pdb_records.empty());  // the LINK was mapped, not passed through
+    Structure s;
+    from_pdb_records(in, s);
+    EXPECT_TRUE(s.extra_pdb_records.empty()); // the LINK was mapped, not passed through
     EXPECT_EQ(s.connections.size(), 2u);
     EXPECT_EQ(to_pdb_records(s), in);
 }
@@ -134,16 +137,19 @@ TEST(PdbAnnot, SsbondAndLinkOnSameSgPairBothRoundTrip) {
 TEST(PdbAnnot, MissingMetalsClassifyAsMetalc) {
     for (const char* el : {"RA", "PU", "TH"}) {
         const std::string name = std::string(el) + "  ";
-        const std::string rest = "      " + std::string(el) + std::string(4 - std::string(el).size(), ' ') +
-                                 "  " + std::string(el) + " A 201                 SG  CYS A  97     1555   1555  2.31";
-        Structure s; from_pdb_records({{"LINK  ", rest}}, s);
+        const std::string rest =
+            "      " + std::string(el) + std::string(4 - std::string(el).size(), ' ') + "  " +
+            std::string(el) + " A 201                 SG  CYS A  97     1555   1555  2.31";
+        Structure s;
+        from_pdb_records({{"LINK  ", rest}}, s);
         ASSERT_EQ(s.connections.size(), 1u) << el;
         EXPECT_EQ(s.connections[0].type, "metalc") << el;
     }
 }
 
 TEST(PdbAnnot, ReversedExistingConnectionIsReplaced) {
-    const PdbRecord link = {"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"};
+    const PdbRecord link = {
+        "LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"};
     Structure s;
     from_pdb_records({link}, s);
     std::swap(s.connections[0].p1, s.connections[0].p2);
@@ -161,7 +167,8 @@ TEST(PdbAnnot, MisalignedLinkPassesThrough) {
         {"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"},
         {"LINK  ", "        ZN    ZN A 202                 SG  CYS A 120     1555   1555  2.30"},
     };
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.connections.empty());
     EXPECT_EQ(s.extra_pdb_records.size(), 2u);
     EXPECT_EQ(to_pdb_records(s), in);
@@ -174,7 +181,8 @@ TEST(PdbAnnot, OddSheetRegistrationPassesThroughWholeTag) {
         {"SHEET ", "   2   A 2 TYR A  25  ILE A  29 -1 O   TYR A  25  N   ARG A  14"},
         {"SHEET ", "   1   B 2 ARG A  44  LYS A  49  0"},
     };
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.sheets.empty());
     EXPECT_EQ(to_pdb_records(s), in);
 }
@@ -184,7 +192,8 @@ TEST(PdbAnnot, SiteWithBadContinuationPassesThrough) {
         {"SITE  ", "   1 AC1  5 ARG A  14  LYS A  19  ARG A 125  TRP A 126"},
         {"SITE  ", "   3 AC1  5 HOH A 213"},
     };
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.sites.empty());
     EXPECT_EQ(to_pdb_records(s), in);
 }
@@ -203,7 +212,8 @@ TEST(PdbAnnot, UnreproducibleHelixPassesThroughOnlyHelices) {
         {"HELIX ", "   1   1 ASN A    2  GLY A   12  1"},
         {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"},
     };
-    Structure s; from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
     EXPECT_TRUE(s.helices.empty());
     EXPECT_EQ(s.connections.size(), 1u);
     EXPECT_EQ(to_pdb_records(s), in);
@@ -221,7 +231,8 @@ TEST(PdbAnnot, SerialsAndOrderAreKeptAsRead) {
 }
 
 TEST(PdbAnnot, DuplicateLinkRecordsAreBothKept) {
-    const PdbRecord link = {"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"};
+    const PdbRecord link = {
+        "LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"};
     expect_roundtrip({link, link});
 }
 
@@ -231,7 +242,9 @@ TEST(PdbAnnot, RereadReplacesInsteadOfDuplicating) {
         {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"},
         {"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"},
     };
-    Structure s; from_pdb_records(in, s); from_pdb_records(in, s);
+    Structure s;
+    from_pdb_records(in, s);
+    from_pdb_records(in, s);
     EXPECT_EQ(s.helices.size(), 1u);
     EXPECT_EQ(s.connections.size(), 2u);
     EXPECT_EQ(to_pdb_records(s), in);
@@ -239,24 +252,31 @@ TEST(PdbAnnot, RereadReplacesInsteadOfDuplicating) {
 
 TEST(PdbAnnot, RereadKeepsUnrelatedConnections) {
     Structure s;
-    Connection hydrog; hydrog.type = "hydrog"; hydrog.p1.atom = "N"; hydrog.p2.atom = "O";
+    Connection hydrog;
+    hydrog.type = "hydrog";
+    hydrog.p1.atom = "N";
+    hydrog.p2.atom = "O";
     s.connections.push_back(hydrog);
-    from_pdb_records({{"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"}}, s);
+    from_pdb_records(
+        {{"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"}},
+        s);
     ASSERT_EQ(s.connections.size(), 2u);
     EXPECT_EQ(s.connections[0].type, "hydrog");
-    EXPECT_EQ(to_pdb_records(s).size(), 1u);  // hydrog has no PDB record
+    EXPECT_EQ(to_pdb_records(s).size(), 1u); // hydrog has no PDB record
 }
 
 /// A second read whose LINK group does not reproduce keeps it verbatim; the
 /// connection the first read decoded must not be written next to it.
 TEST(PdbAnnot, UnreproducibleRereadReplacesEarlierConnections) {
     Structure s;
-    from_pdb_records({{"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"},
-                      {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"}},
-                     s);
+    from_pdb_records(
+        {{"LINK  ", "      ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"},
+         {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00"}},
+        s);
     ASSERT_EQ(s.connections.size(), 2u);
     const std::vector<PdbRecord> again = {
-        {"SSBOND", "   1 CYS A    3    CYS A   40                          1555   1555  2.00 EXTRA"},
+        {"SSBOND",
+         "   1 CYS A    3    CYS A   40                          1555   1555  2.00 EXTRA"},
         {"LINK  ", "        ZN    ZN A 201                 SG  CYS A  97     1555   1555  2.31"},
     };
     from_pdb_records(again, s);
@@ -270,13 +290,20 @@ TEST(PdbAnnot, MergeTellsPartnersApartByResidueName) {
     Structure s;
     Connection c;
     c.type = "covale";
-    c.p1.res = {"A", 10, ' ', "THR"}; c.p1.atom = "OG1"; c.p1.element = "O"; c.p1.symmetry = "1555";
-    c.p2.res = {"A", 201, ' ', "NAG"}; c.p2.atom = "C1"; c.p2.element = "C"; c.p2.symmetry = "1555";
+    c.p1.res = {"A", 10, ' ', "THR"};
+    c.p1.atom = "OG1";
+    c.p1.element = "O";
+    c.p1.symmetry = "1555";
+    c.p2.res = {"A", 201, ' ', "NAG"};
+    c.p2.atom = "C1";
+    c.p2.element = "C";
+    c.p2.symmetry = "1555";
     s.connections.push_back(c);
-    from_pdb_records({{"LINK  ", "       OG1 SER A  10                 C1  NAG A 201     1555   1555"}}, s);
+    from_pdb_records(
+        {{"LINK  ", "       OG1 SER A  10                 C1  NAG A 201     1555   1555"}}, s);
     ASSERT_EQ(s.connections.size(), 2u);
     EXPECT_EQ(s.connections[0].p1.res.name, "THR");
     EXPECT_EQ(s.connections[1].p1.res.name, "SER");
 }
 
-}  // namespace
+} // namespace

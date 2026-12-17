@@ -14,9 +14,9 @@
 namespace Vallis::MolIO {
 
 enum class ReadStatus {
-    Ok,           ///< A molecule was read.
-    EndOfStream,  ///< No more records; the stream ended cleanly.
-    RecordError,  ///< One record failed. See resynchronized for whether to continue.
+    Ok,          ///< A molecule was read.
+    EndOfStream, ///< No more records; the stream ended cleanly.
+    RecordError, ///< One record failed. See resynchronized for whether to continue.
 };
 
 struct ReadResult {
@@ -39,4 +39,4 @@ inline ReadResult read_error(std::string message, bool resynchronized) {
     return ReadResult{ReadStatus::RecordError, std::move(message), resynchronized};
 }
 
-}  // namespace Vallis::MolIO
+} // namespace Vallis::MolIO
