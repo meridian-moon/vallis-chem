@@ -44,7 +44,7 @@ ConnectionAnnotation ConnectionAnnotation::Between(std::string connection_type, 
 }
 
 ConnectionAnnotation ConnectionAnnotation::BetweenPositions(std::string connection_type,
-                                                            std::string reference_id,
+                                                            const std::string& reference_id,
                                                             int position_a, std::string atom_a,
                                                             int position_b, std::string atom_b) {
     ConnectionAnnotation connection;
