@@ -1181,3 +1181,14 @@ def test_module_entry_point():
 def test_make_cli_rejects_an_unknown_default_suite():
     with pytest.raises(ValueError, match=r"default suite 'nope' is not in the suite table"):
         make_cli("x", "0", SUITES, ASSESSMENTS, ["nope"])
+
+
+def test_make_cli_rejects_a_bare_string_for_default_suites():
+    msg = "default_suites must be a sequence of suite names, not a str"
+    with pytest.raises(TypeError, match=msg):
+        make_cli("x", "0", SUITES, ASSESSMENTS, "nope")
+
+
+def test_make_cli_reports_the_unknown_suite_after_a_valid_one():
+    with pytest.raises(ValueError, match=r"default suite 'nope' is not in the suite table"):
+        make_cli("x", "0", SUITES, ASSESSMENTS, ["ligand_geometry", "nope"])

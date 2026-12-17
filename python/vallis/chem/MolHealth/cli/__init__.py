@@ -130,8 +130,11 @@ def make_cli(
         leaves it out and passes ``MolHealth.Severity_WARNING`` to every
         factory.
     :returns: The click group.
+    :raises TypeError: When ``default_suites`` is a str instead of a sequence.
     :raises ValueError: When a default suite is not a key of ``suite_table``.
     """
+    if isinstance(default_suites, str):
+        raise TypeError("default_suites must be a sequence of suite names, not a str")
     for name in default_suites:
         if name not in suite_table:
             raise ValueError(f"default suite {name!r} is not in the suite table")
