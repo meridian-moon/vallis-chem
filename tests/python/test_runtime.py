@@ -59,6 +59,25 @@ def test_load_cached_extension_loads_from_the_cache(tmp_path, monkeypatch):
     assert (cache / "libvallis_chem.dylib").read_bytes() == b"dummy"
 
 
+def test_load_cached_extension_sets_the_parent_attribute(tmp_path, monkeypatch):
+    """The loaded module is reachable as an attribute of its parent package."""
+    import types
+
+    from vallis.chem import _openeye_runtime
+
+    pkg_dir = _fake_package(tmp_path, "VALUE = 42\n")
+    monkeypatch.setitem(sys.modules, "vallis_fakepkg", types.ModuleType("vallis_fakepkg"))
+    monkeypatch.setitem(sys.modules, "vallis_fakepkg.fake_ext", None)
+    monkeypatch.delitem(sys.modules, "vallis_fakepkg.fake_ext")
+
+    _openeye_runtime._load_cached_extension(
+        "vallis_fakepkg", pkg_dir, "fake_ext", pkg_dir / "fake_ext.py", tmp_path / "cache"
+    )
+
+    parent = sys.modules["vallis_fakepkg"]
+    assert parent.fake_ext is sys.modules["vallis_fakepkg.fake_ext"]
+
+
 def test_load_cached_extension_unregisters_a_failed_module(tmp_path, monkeypatch):
     """A module whose import fails does not stay in ``sys.modules``."""
     from vallis.chem import _openeye_runtime

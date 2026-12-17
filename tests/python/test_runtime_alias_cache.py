@@ -28,13 +28,13 @@ import sys
 from pathlib import Path
 
 import vallis.chem
-from vallis.chem import MolHealth, MolIO, _MolIO_ext
+from vallis.chem import MolHealth, MolIO
 
 mol = next(iter(MolIO.read(sys.argv[1])))
 result = MolHealth.make_ligand_geometry_suite().Run(mol)
 print("package=" + str(Path(vallis.chem.__file__).resolve()))
 print("status=" + str(result.status))
-print("extension=" + str(Path(_MolIO_ext.__file__).resolve()))
+print("extension=" + str(Path(vallis.chem._MolIO_ext.__file__).resolve()))
 """
 
 
