@@ -83,10 +83,16 @@ def test_missing_sdk_raises(tmp_path, monkeypatch):
         get_cmake_dir()
 
 
-def test_restaging_skips_outside_checkout(monkeypatch, tmp_path):
+def test_installed_from_checkout_detects_both_cases(monkeypatch, tmp_path):
     monkeypatch.setattr(vallis.chem, "_SDK_ROOT", tmp_path)
     (tmp_path / "cmake").mkdir()
     assert not _installed_from_checkout()
+
+    checkout_sdk = REPO_ROOT / "python" / "vallis" / "chem" / "_sdk"
+    if not (checkout_sdk / "cmake").is_dir():
+        pytest.skip("the checkout has no staged SDK; build first")
+    monkeypatch.setattr(vallis.chem, "_SDK_ROOT", checkout_sdk)
+    assert _installed_from_checkout()
 
 
 @pytest.mark.slow
