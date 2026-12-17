@@ -7,6 +7,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace Vallis::MolAnnotation;
 %}
@@ -114,5 +115,17 @@ using namespace Vallis::MolAnnotation;
         $self->bytes.assign(buffer, static_cast<std::size_t>(length));
     }
 }
+
+// Value is recursive through its list alternative, so the vector template
+// needs the class declared before value.h is parsed.
+namespace Vallis { namespace MolAnnotation { class Value; } }
+%template(ValueVector) std::vector<Vallis::MolAnnotation::Value>;
+
+MOLANNOTATION_RETURN_COPY(Blob)
+MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Value>)
+
+// The shared molecule pointer is for C++ callers; Python gets copies through
+// GetMolecule.
+%ignore Vallis::MolAnnotation::Value::MoleculePtr;
 
 %include "vallis/chem/MolAnnotation/value.h"
