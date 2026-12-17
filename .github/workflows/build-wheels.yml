@@ -156,7 +156,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           /opt/testenv/bin/pip install pytest dist/vallis_chem-*.whl
-          /opt/testenv/bin/python -c "import importlib.metadata as m, sys; v = m.version('openeye-toolkits'); sys.exit(0 if v == sys.argv[1] else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          /opt/testenv/bin/python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           /opt/testenv/bin/python scripts/check_wheel.py linking vallis.chem
           # The alias-cache test skips when patchelf or readelf is missing;
           # here it must run, so anything but "1 passed" fails the step.
@@ -300,7 +300,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           "$RUNNER_TEMP/testenv/bin/pip" install pytest dist/vallis_chem-*.whl
-          "$RUNNER_TEMP/testenv/bin/python" -c "import importlib.metadata as m, sys; v = m.version('openeye-toolkits'); sys.exit(0 if v == sys.argv[1] else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          "$RUNNER_TEMP/testenv/bin/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/bin/python" scripts/check_wheel.py linking vallis.chem
           # The alias-cache test skips when install_name_tool, codesign or
           # otool is missing; here it must run, so anything but "1 passed"
@@ -475,7 +475,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           "$RUNNER_TEMP/testenv/Scripts/pip" install pytest dist/vallis_chem-*.whl
-          "$RUNNER_TEMP/testenv/Scripts/python" -c "import importlib.metadata as m, sys; v = m.version('openeye-toolkits'); sys.exit(0 if v == sys.argv[1] else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          "$RUNNER_TEMP/testenv/Scripts/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_wheel.py linking vallis.chem
           VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/Scripts/python" -m pytest tests/python/ -v
 
@@ -497,7 +497,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           pip install dist/vallis_chem-*.whl
-          python -c "import importlib.metadata as m, sys; v = m.version('openeye-toolkits'); sys.exit(0 if v == sys.argv[1] else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           python -c "import sys, vallis.chem, vallis.chem.MolIO, vallis.chem.MolHealth; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact
