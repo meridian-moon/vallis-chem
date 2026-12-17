@@ -333,22 +333,23 @@ class TestNonMoleculeArguments:
     # The grid wrapper looks OEScalarGrid up on every call, so replacing the
     # class in the child makes it read 'this' from an object it did not expect.
     def _read_grid_with_replaced_class(self, cube, class_body, error, replacement="Fake"):
-        script = textwrap.dedent(
-            f"""
-            from openeye import oechem, oegrid
-            from vallis.chem import MolIO
-
-            class Fake:
-                {class_body}
-
-            oegrid.OEScalarGrid = {replacement}
-            try:
-                next(iter(MolIO.read({cube!r}).with_grids()))
-            except {error} as e:
-                print("{error}", e, flush=True)
-            # Only the wrapper is under test, so skip finalization.
-            __import__("os")._exit(0)
-            """
+        # The fake class is needed only when it is the replacement.
+        fake_class = f"class Fake:\n    {class_body}\n" if replacement == "Fake" else ""
+        script = (
+            "from openeye import oechem, oegrid\n"
+            "from vallis.chem import MolIO\n\n"
+            f"{fake_class}\n"
+            + textwrap.dedent(
+                f"""\
+                oegrid.OEScalarGrid = {replacement}
+                try:
+                    next(iter(MolIO.read({cube!r}).with_grids()))
+                except {error} as e:
+                    print("{error}", e, flush=True)
+                # Only the wrapper is under test, so skip finalization.
+                __import__("os")._exit(0)
+                """
+            )
         )
         return subprocess.run(
             [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
