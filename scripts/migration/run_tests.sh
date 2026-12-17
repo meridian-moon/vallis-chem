@@ -6,7 +6,13 @@
 # Writes <build-dir>/results/<binary>-cpp.xml for every executable named
 # *_tests under <build-dir>/tests/cpp, and <build-dir>/results/<repo>-py.jsonl
 # from `python -m pytest tests` run in <repo-root> (so node IDs are relative to
-# the repository root), using the first `python` on PATH.
+# the repository root).
+#
+# The Python interpreter is $PYTHON when set; otherwise the checkout's own
+# <repo-root>/.venv (bin/python, or Scripts/python.exe on Windows) when it is
+# executable; otherwise `python3` from PATH. An interpreter that cannot be found
+# is a usage error, so a missing pytest is not left for check_manifest.py to
+# discover.
 #
 # The script exits 0 even when tests fail: the verdict comes from
 # check_manifest.py reading the result files, not from this exit status. It
@@ -22,6 +28,20 @@ fi
 repo_root=$(cd "$1" && pwd) || exit 2
 build_dir=$(cd "$2" && pwd) || exit 2
 shift 2
+
+if [ -n "${PYTHON:-}" ]; then
+    python=$PYTHON
+elif [ -x "$repo_root/.venv/bin/python" ]; then
+    python="$repo_root/.venv/bin/python"
+elif [ -x "$repo_root/.venv/Scripts/python.exe" ]; then
+    python="$repo_root/.venv/Scripts/python.exe"
+else
+    python=python3
+fi
+if ! command -v "$python" >/dev/null 2>&1; then
+    echo "error: Python interpreter not found: $python; set PYTHON" >&2
+    exit 2
+fi
 
 results="$build_dir/results"
 rm -rf "${results:?}"
@@ -42,7 +62,7 @@ fi
 
 repo_name=$(basename "$repo_root")
 echo "--- pytest ($repo_name)"
-(cd "$repo_root" && python -m pytest tests --report-log="$results/$repo_name-py.jsonl" "$@")
+(cd "$repo_root" && "$python" -m pytest tests --report-log="$results/$repo_name-py.jsonl" "$@")
 echo "--- pytest exit status $?"
 
 exit 0
