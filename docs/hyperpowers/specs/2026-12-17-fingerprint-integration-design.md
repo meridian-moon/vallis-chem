@@ -199,12 +199,14 @@ snake_case as listed.
 | headers `oefp/x.h` | `vallis/chem/<module>/x.h`; umbrella `oefp/oefp.h` is replaced by the three module umbrella headers |
 
 The complete mapping is `2026-12-17-fingerprint-integration-api-map.tsv`,
-beside this spec. It has one row for every public type, free function and
-constant in oefp's C++ headers and for every name in oefp's Python `__all__`
-(265 rows), each with its destination and a disposition: `renamed` (205),
-`replaced` (18: the Arrow functions, now `ToArrow`/`FromArrow` and
-`io::read_table`/`io::write_table`), `internal` (30: moved to a `detail`
-namespace, not public API) or `removed` (12, each with its reason). The
+beside this spec. It has one row for every public type, type alias, free
+function, comparison operator, constant, parameter table and macro in oefp's
+C++ headers at `df00397` (include guards excepted) and for every name in
+oefp's Python `__all__` (317 rows), each with its destination and a
+disposition: `renamed` (236), `replaced` (18: the Arrow functions, now
+`ToArrow`/`FromArrow` and `io::read_table`/`io::write_table`), `internal`
+(52: moved to a `detail` namespace, not public API) or `removed` (12, each
+with its reason). The
 removals are the five Python `distance_atom_pair_*` functions and
 `DISTANCE_ATOM_PAIR_PREREQUISITES` (they only raised "not implemented"), and
 six Python aliases that duplicated another name: `TopologicalAtomPairGenerator`
@@ -368,9 +370,12 @@ segment), including molecules with zero atoms or bonds.
     today. Counted-key rows keep oefp's current Arrow layout.
   - `fingerprint::Batch`: one `fingerprint` column of
     `fixed_size_list<uint64, words>` over the existing words.
-  - `fingerprint::SparseBatch`: an `indices` column of `list<uint32>`, or
-    `list<uint64>` when the spec needs 64-bit ids.
-  - `fingerprint::CountBatch`: `indices` and `counts` list columns.
+  - `fingerprint::SparseBatch`: an `indices` column of `large_list<uint32>`.
+    `large_list` has 64-bit offsets, so the batch's existing `uint64` row
+    offsets (`RowOffsets()`, starting at 0) serve as the list offsets without
+    copying.
+  - `fingerprint::CountBatch`: `indices` and `counts` columns of
+    `large_list`, sharing the batch's `uint64` row offsets the same way.
   - `AtomBatch`: one row per molecule, with `atom_index` as
     `large_list<uint32>` and one `large_list<float64>` column per descriptor,
     all sharing the batch's segment offsets as the list offsets. A molecule
@@ -540,15 +545,22 @@ Phase 1 is done when, in the worktree, built from a clean build directory:
   - every `renamed` and `replaced` destination in the API map exists in the
     built package or headers, and every `removed` and `internal` source name
     is absent from the public Python modules (a test reads the map);
+  - an independent inventory, written in Stage 0 from oefp's headers at
+    `df00397` (Clang's AST dump or Doxygen XML over `include/oefp/`, not the
+    regular expressions that built the map) and from oefp's Python `__all__`,
+    finds no public symbol without a row in the map;
   - a batch built with 1 thread and with 8 threads is identical (data, titles,
     record indices);
   - `on_error="raise"` raises with the record index;
   - building from a Python iterable gives the same batch as building from the
     `io.Reader` over the same file;
   - export without copying: the address of a pyarrow buffer imported from a
-    batch equals the address of the batch's own storage, for a fingerprint
-    batch's words and a descriptor batch's value columns (descriptor validity
-    is packed on export, so its bitmap is a new buffer);
+    batch equals the address of the batch's own storage, for a
+    `fingerprint::Batch`'s words, a `SparseBatch`'s indices and offsets, a
+    `CountBatch`'s indices, counts and offsets, an `AtomBatch`'s offsets and
+    values, the title and record-index columns, and a descriptor batch's value
+    columns (descriptor validity is packed on export, so its bitmap is a new
+    buffer);
   - Parquet and IPC round trips are lossless for every batch type;
   - pyarrow and polars consume a batch's stream and an `io.read_table` stream;
   - an Arrow file written by oefp 0.3 reads as a plain table, and
@@ -573,7 +585,7 @@ oefp's numbers come from the Stage 0 baseline on the same machine.
 | File to Morgan-2048 `fingerprint::Batch`, 1 thread | at least as fast as oefp's path (read the file in Python, then `from_molecules`) |
 | File to Morgan-2048 batch, 1/2/4/8 threads, with and without OEChem's threaded reader | at least 80% of the parse-only ceiling (reading the file with no compute) at the best setting |
 | File to Mordred and RDKit `descriptor::Batch` | at least 5 times faster at 8 threads than at 1 |
-| `ToArrow` export of a fingerprint batch | time does not grow with row count: 100,000 rows within 2 times the time for 100 rows |
+| `ToArrow` export of `fingerprint::Batch`, `SparseBatch` and `CountBatch` | time does not grow with row count: 100,000 rows within 2 times the time for 100 rows, for each type |
 | `ToArrow` export of a descriptor batch | no more than 2 times the time of a `memcpy` of the batch's validity bytes, at 100,000 rows of Mordred descriptors |
 | Parquet write of a descriptor batch | within 10% of pyarrow writing the same table |
 | `pdist`, `cdist` on fingerprint and descriptor batches | within 5% of oefp |

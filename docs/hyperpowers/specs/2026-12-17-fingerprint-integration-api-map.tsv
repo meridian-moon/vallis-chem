@@ -9,7 +9,7 @@ C++	oefp/atom_pair.h	OEFP::AtomPairGenerator	fingerprint::AtomPairGenerator	rena
 C++	oefp/atom_pair.h	OEFP::AtomPairOptions	fingerprint::AtomPairOptions	renamed	
 C++	oefp/stereo.h	OEFP::AtomStereoLabel	descriptor::detail::AtomStereoLabel	internal	used by fingerprints and RDKit descriptors; not public API
 C++	oefp/molecular_properties.h	OEFP::AverageMolecularWeight	descriptor::average_molecular_weight	renamed	
-C++	oefp/kallisto_data.h	OEFP::BOHR_RADIUS_ANGSTROM	descriptor::detail::BOHR_RADIUS_ANGSTROM	internal	kallisto data table; the other kallisto tables (COVALENT_RADIUS, PAULING_EN, EEQ_*, D4_*, CHEMICAL_SYMBOLS) move with it
+C++	oefp/kallisto_data.h	OEFP::BOHR_RADIUS_ANGSTROM	descriptor::detail::BOHR_RADIUS_ANGSTROM	internal	kallisto constant
 C++	oefp/batch_kernel_options.h	OEFP::BatchKernelOptions	similarity::KernelOptions	renamed	
 C++	oefp/atom_descriptor.h	OEFP::BondDescriptorBatch	descriptor::BondBatch	renamed	
 C++	oefp/atom_descriptor_arrow.h	OEFP::BondDescriptorBatchFromArrow	descriptor::BondBatch::FromArrow	replaced	
@@ -163,12 +163,65 @@ C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoAtomIpc	io::write_table(path
 C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoAtomParquet	io::write_table(path, batch.ToArrow())	replaced	
 C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoBondIpc	io::write_table(path, batch.ToArrow())	replaced	
 C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoBondParquet	io::write_table(path, batch.ToArrow())	replaced	
+C++	oefp/annotation.h	OEFP::operator==(OEFPBitEnvironment, OEFPBitEnvironment)	operator==(fingerprint::BitEnvironment, fingerprint::BitEnvironment)	renamed	follows its type
+C++	oefp/annotation.h	OEFP::operator!=(OEFPBitEnvironment, OEFPBitEnvironment)	operator!=(fingerprint::BitEnvironment, fingerprint::BitEnvironment)	renamed	follows its type
+C++	oefp/count.h	OEFP::operator==(OEFPCount, OEFPCount)	operator==(fingerprint::CountFingerprint, fingerprint::CountFingerprint)	renamed	follows its type
+C++	oefp/count.h	OEFP::operator!=(OEFPCount, OEFPCount)	operator!=(fingerprint::CountFingerprint, fingerprint::CountFingerprint)	renamed	follows its type
+C++	oefp/count.h	OEFP::operator==(OEFPCount64, OEFPCount64)	operator==(fingerprint::CountFingerprint64, fingerprint::CountFingerprint64)	renamed	follows its type
+C++	oefp/count.h	OEFP::operator!=(OEFPCount64, OEFPCount64)	operator!=(fingerprint::CountFingerprint64, fingerprint::CountFingerprint64)	renamed	follows its type
+C++	oefp/count_batch.h	OEFP::operator==(OEFPCountBatch, OEFPCountBatch)	operator==(fingerprint::CountBatch, fingerprint::CountBatch)	renamed	follows its type
+C++	oefp/count_batch.h	OEFP::operator!=(OEFPCountBatch, OEFPCountBatch)	operator!=(fingerprint::CountBatch, fingerprint::CountBatch)	renamed	follows its type
+C++	oefp/descriptor.h	OEFP::operator==(DescriptorSpec, DescriptorSpec)	operator==(descriptor::Spec, descriptor::Spec)	renamed	follows its type
+C++	oefp/descriptor.h	OEFP::operator!=(DescriptorSpec, DescriptorSpec)	operator!=(descriptor::Spec, descriptor::Spec)	renamed	follows its type
+C++	oefp/descriptor.h	OEFP::operator==(DescriptorSet, DescriptorSet)	operator==(descriptor::Row, descriptor::Row)	renamed	follows its type
+C++	oefp/descriptor.h	OEFP::operator!=(DescriptorSet, DescriptorSet)	operator!=(descriptor::Row, descriptor::Row)	renamed	follows its type
+C++	oefp/descriptor_batch.h	OEFP::operator==(DescriptorBatch, DescriptorBatch)	operator==(descriptor::Batch, descriptor::Batch)	renamed	follows its type
+C++	oefp/descriptor_batch.h	OEFP::operator!=(DescriptorBatch, DescriptorBatch)	operator!=(descriptor::Batch, descriptor::Batch)	renamed	follows its type
+C++	oefp/descriptor_value.h	OEFP::operator==(CountedStringKeyValues, CountedStringKeyValues)	operator==(descriptor::CountedStringKeys, descriptor::CountedStringKeys)	renamed	follows its type
+C++	oefp/descriptor_value.h	OEFP::operator!=(CountedStringKeyValues, CountedStringKeyValues)	operator!=(descriptor::CountedStringKeys, descriptor::CountedStringKeys)	renamed	follows its type
+C++	oefp/descriptor_value.h	OEFP::operator==(CountedIntegerKeyValues, CountedIntegerKeyValues)	operator==(descriptor::CountedIntegerKeys, descriptor::CountedIntegerKeys)	renamed	follows its type
+C++	oefp/descriptor_value.h	OEFP::operator!=(CountedIntegerKeyValues, CountedIntegerKeyValues)	operator!=(descriptor::CountedIntegerKeys, descriptor::CountedIntegerKeys)	renamed	follows its type
+C++	oefp/descriptor_value.h	OEFP::operator==(DescriptorValue, DescriptorValue)	operator==(descriptor::Value, descriptor::Value)	renamed	follows its type
+C++	oefp/descriptor_value.h	OEFP::operator!=(DescriptorValue, DescriptorValue)	operator!=(descriptor::Value, descriptor::Value)	renamed	follows its type
+C++	oefp/fingerprint.h	OEFP::operator==(FingerprintSpec, FingerprintSpec)	operator==(fingerprint::Spec, fingerprint::Spec)	renamed	follows its type
+C++	oefp/fingerprint.h	OEFP::operator!=(FingerprintSpec, FingerprintSpec)	operator!=(fingerprint::Spec, fingerprint::Spec)	renamed	follows its type
+C++	oefp/fingerprint.h	OEFP::operator==(OEFP, OEFP)	operator==(fingerprint::Fingerprint, fingerprint::Fingerprint)	renamed	follows its type
+C++	oefp/fingerprint.h	OEFP::operator!=(OEFP, OEFP)	operator!=(fingerprint::Fingerprint, fingerprint::Fingerprint)	renamed	follows its type
+C++	oefp/kallisto_data.h	OEFP::COVALENT_RADIUS	descriptor::detail::COVALENT_RADIUS	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::PAULING_EN	descriptor::detail::PAULING_EN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::EEQ_EN	descriptor::detail::EEQ_EN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::EEQ_GAMM	descriptor::detail::EEQ_GAMM	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::EEQ_CNFAK	descriptor::detail::EEQ_CNFAK	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::EEQ_ALP	descriptor::detail::EEQ_ALP	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::CHEMICAL_SYMBOLS	descriptor::detail::CHEMICAL_SYMBOLS	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_REFN	descriptor::detail::D4_REFN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_GAM	descriptor::detail::D4_GAM	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_ZEFF	descriptor::detail::D4_ZEFF	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_REFX	descriptor::detail::D4_REFX	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_REFH	descriptor::detail::D4_REFH	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_HCOUNT	descriptor::detail::D4_HCOUNT	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_ASCALE	descriptor::detail::D4_ASCALE	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_REFCN	descriptor::detail::D4_REFCN	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_REFSYS	descriptor::detail::D4_REFSYS	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_ALPHAIW	descriptor::detail::D4_ALPHAIW	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_SSCALE	descriptor::detail::D4_SSCALE	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::D4_SECIW	descriptor::detail::D4_SECIW	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::VDW_RAHM	descriptor::detail::VDW_RAHM	internal	kallisto parameter table
+C++	oefp/kallisto_data.h	OEFP::VDW_TRUHLAR	descriptor::detail::VDW_TRUHLAR	internal	kallisto parameter table
+C++	oefp/oefp.h	OEFP_VERSION_MAJOR	VALLIS_CHEM_VERSION_MAJOR	renamed	macro; vallis-chem's existing version macros
+C++	oefp/oefp.h	OEFP_VERSION_MINOR	VALLIS_CHEM_VERSION_MINOR	renamed	macro; vallis-chem's existing version macros
+C++	oefp/oefp.h	OEFP_VERSION_PATCH	VALLIS_CHEM_VERSION_PATCH	renamed	macro; vallis-chem's existing version macros
+C++	oefp/sparse.h	OEFP::operator==(OEFPSparse, OEFPSparse)	operator==(fingerprint::SparseFingerprint, fingerprint::SparseFingerprint)	renamed	follows its type
+C++	oefp/sparse.h	OEFP::operator!=(OEFPSparse, OEFPSparse)	operator!=(fingerprint::SparseFingerprint, fingerprint::SparseFingerprint)	renamed	follows its type
+C++	oefp/sparse_batch.h	OEFP::operator==(OEFPSparseBatch, OEFPSparseBatch)	operator==(fingerprint::SparseBatch, fingerprint::SparseBatch)	renamed	follows its type
+C++	oefp/sparse_batch.h	OEFP::operator!=(OEFPSparseBatch, OEFPSparseBatch)	operator!=(fingerprint::SparseBatch, fingerprint::SparseBatch)	renamed	follows its type
 C++	oefp/descriptor_schema.h	OEFP::DescriptorPrerequisites	descriptor::Prerequisites	renamed	bit-flag typedef
 C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteNone	descriptor::PREREQUISITE_NONE	renamed	
 C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteGraph	descriptor::PREREQUISITE_GRAPH	renamed	
 C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteCoordinates2D	descriptor::PREREQUISITE_COORDINATES_2D	renamed	
 C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteCoordinates3D	descriptor::PREREQUISITE_COORDINATES_3D	renamed	
 C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteAll	descriptor::PREREQUISITE_ALL	renamed	
+C++	oefp/descriptor_value.h	OEFP::DescriptorScalarStorage	descriptor::detail::ScalarStorage	internal	storage alias behind descriptor::Value
 Python	oefp	oefp.__version__	vallis.chem.__version__	renamed	
 Python	oefp	oefp.__version_info__	vallis.chem.__version_info__	renamed	
 Python	oefp	oefp.AtomPairGenerator	vallis.chem.fingerprint.AtomPairGenerator	renamed	use_2d option removed: use_2d=False only raised 'not implemented'
