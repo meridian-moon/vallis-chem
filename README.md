@@ -430,6 +430,10 @@ with the table format without `--findings`, is a usage error (exit status 2).
 `--by-residue` gives every atom its residue's worst severity. The path must end
 in `.pdb`, `.ent`, `.cif` or `.oeb`, optionally followed by `.gz`, because
 other formats drop the B-factor.
+The directory of PATH must be writable, because the file is written to a
+temporary file beside PATH and renamed into place. The replaced file has a new
+inode, so hard links to the old file are not kept; on Windows the file takes
+the directory's ACL, so a custom per-file ACL is not kept.
 
 The exit status is 0 when no molecule's root status is FAIL or ERROR, and 1
 when one is; `--fail-on warn` makes WARN fail too. It is 2 for a usage or

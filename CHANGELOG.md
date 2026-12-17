@@ -6,7 +6,9 @@
   temporary file renamed into place, and replaces a symlink at its path
   instead of writing through it. A failure while annotating keeps the report
   written so far, and an annotation write error no longer drops report lines
-  still in the buffer.
+  still in the buffer. The target's directory must be writable, because the
+  temporary file is created beside it. Replacing the file gives it a new
+  inode, so hard links to the old file and its owner are not kept.
 - The summary table prints whole metric values below 1e15 in full instead of
   rounding them to six significant digits, and larger ones in exponent form. A
   metric that is not a finite number prints `n/a` instead of stopping the run.
@@ -19,6 +21,16 @@
   a clear message.
 - SWIG argument conversion raises `TypeError` for an OpenEye object whose
   `this` is not a SWIG pointer, instead of crashing the interpreter.
+- `VALLIS_MOLIO_REGISTER_FORMAT` can be used more than once in one translation
+  unit.
+- `make_cli` rejects a bare string for `default_suites`.
+- `check_wheel.py manifest` reports an unreadable wheel, a non-UTF-8
+  `entry_points.txt` and unexpected files under `vallis/chem/_sdk/`.
+- The grid-returning SWIG wrapper raises `TypeError` for a `this` that is not
+  a SWIG pointer, or is a SWIG pointer of another type, and a missing `this`
+  raises `AttributeError` instead of `SystemError`.
+- A cached extension load sets the module as an attribute of the `vallis.chem`
+  package, so `vallis.chem._MolIO_ext` no longer raises `AttributeError`.
 - Wheel builds no longer write into the checkout's `python/vallis/chem/`
   directory.
 
