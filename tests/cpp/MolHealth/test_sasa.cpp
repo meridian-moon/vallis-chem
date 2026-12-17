@@ -108,7 +108,7 @@ TEST(Sasa, AlternateLocationsNeverShieldAcrossConformers) {
     EXPECT_NEAR(areas[1], alone[0], 1e-9);
 }
 
-TEST(Sasa, BlankTargetUsesCodesFromAnySphere) {
+TEST(Sasa, FarCodedSpheresAddNoView) {
     // The only coded spheres are far from the target, so every view sees the
     // same blank shield and the area is the blank-only area.
     const std::vector<SasaSphere> spheres{{{0.0, 0.0, 0.0}, 1.6, ' '},

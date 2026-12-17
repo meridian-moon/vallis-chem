@@ -266,6 +266,10 @@ _oeio_bond.pdbx_aromatic_flag
         for (const Residue& r : c.residues) atoms += r.atoms.size();
     EXPECT_EQ(atoms, 2u);
     EXPECT_TRUE(s.models[0].bonds.empty());
+    std::size_t old_bond_categories = 0;
+    for (const RawCategory& c : s.extra_categories)
+        if (c.name == "_oeio_bond") ++old_bond_categories;
+    EXPECT_EQ(old_bond_categories, 1u);
 }
 
 TEST(MmcifRead, SchrodingerStyleDefaultsAndAuthNames) {

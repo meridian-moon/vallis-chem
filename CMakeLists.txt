@@ -228,13 +228,17 @@ set_target_properties(vallis_chem PROPERTIES
     WINDOWS_EXPORT_ALL_SYMBOLS ON
 )
 
-# MolHealth's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
-# are included relative to src/MolHealth, as they were in oehealth's src/.
 target_include_directories(vallis_chem
     PRIVATE
         ${gemmi_SOURCE_DIR}/include
-        ${CMAKE_CURRENT_SOURCE_DIR}/src/MolHealth
 )
+
+# MolHealth's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
+# are included relative to src/MolHealth, as they were in oehealth's src/. The
+# directory is set on MolHealth's sources alone so MolIO sources cannot resolve
+# those relative includes by accident.
+set_property(SOURCE ${VALLIS_CHEM_MolHealth_SOURCES} APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/MolHealth")
 
 target_include_directories(vallis_chem
     PUBLIC
