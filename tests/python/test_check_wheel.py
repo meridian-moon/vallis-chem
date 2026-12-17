@@ -178,6 +178,8 @@ def test_linking_on_the_installed_package():
     report = check.check_linking("vallis.chem")
     assert report.problems == []
     assert report.checks > 1
+    if os.environ.get("VALLIS_CHEM_CHECK_INSTALLED") == "1":
+        assert report.notes == []  # an installed wheel must not take the editable branch
 
 
 # CI runs this module against an installed wheel, where no note is due.
