@@ -4,21 +4,13 @@
 
 namespace Vallis::MolAnnotation {
 
-std::vector<std::string> Annotation::GetTags() const {
-    return {tags_.begin(), tags_.end()};
-}
+std::vector<std::string> Annotation::GetTags() const { return {tags_.begin(), tags_.end()}; }
 
-void Annotation::AddTag(const std::string& tag) {
-    tags_.insert(tag);
-}
+void Annotation::AddTag(const std::string& tag) { tags_.insert(tag); }
 
-void Annotation::RemoveTag(const std::string& tag) {
-    tags_.erase(tag);
-}
+void Annotation::RemoveTag(const std::string& tag) { tags_.erase(tag); }
 
-bool Annotation::HasTag(const std::string& tag) const {
-    return tags_.count(tag) != 0;
-}
+bool Annotation::HasTag(const std::string& tag) const { return tags_.count(tag) != 0; }
 
 const Value& Annotation::GetProperty(const std::string& name) const {
     const auto it = properties_.find(name);
@@ -32,13 +24,9 @@ void Annotation::SetProperty(const std::string& name, Value value) {
     properties_.insert_or_assign(name, std::move(value));
 }
 
-bool Annotation::HasProperty(const std::string& name) const {
-    return properties_.count(name) != 0;
-}
+bool Annotation::HasProperty(const std::string& name) const { return properties_.count(name) != 0; }
 
-void Annotation::RemoveProperty(const std::string& name) {
-    properties_.erase(name);
-}
+void Annotation::RemoveProperty(const std::string& name) { properties_.erase(name); }
 
 std::vector<std::string> Annotation::PropertyNames() const {
     std::vector<std::string> names;
