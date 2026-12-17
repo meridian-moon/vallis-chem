@@ -33,6 +33,8 @@ STI = "tests/data/STI_ideal.sdf"
 # report and the baseline's. Builds differ by a handful of units; 256 leaves room
 # for other compilers while still demanding about 13 matching significant digits.
 MAX_ULPS = 256
+# Values near zero, such as cis-proline omega torsions, drift by more ulps than they are worth.
+ABS_FLOOR = 1e-12
 
 
 @pytest.fixture
@@ -100,20 +102,21 @@ def normalized_golden(name):
         root = record["result"]
         assert root["assessment"] == "oehealth"
         root["assessment"] = "mol_doctor"
-        if "description" in root:
-            root["description"] = "Assessments chosen on the mol_doctor command line."
         root["health_version"] = vallis.chem.__version__
     return document
 
 
 def differences(actual, expected, path="$"):
-    """Return where two parsed reports differ, floats to within :data:`MAX_ULPS`.
+    """Return where two parsed reports differ.
+
+    Floats match to within :data:`MAX_ULPS` units in the last place or the
+    absolute :data:`ABS_FLOOR`, whichever is larger.
 
     Types are compared exactly, so an integer where the baseline has a float
     (or a bool where it has an integer) is a difference.
     """
     if isinstance(expected, float) and isinstance(actual, float):
-        if abs(actual - expected) <= MAX_ULPS * math.ulp(expected):
+        if abs(actual - expected) <= max(MAX_ULPS * math.ulp(expected), ABS_FLOOR):
             return []
         return [f"{path}: {actual!r} != {expected!r}"]
     if isinstance(expected, dict) and isinstance(actual, dict):
@@ -133,6 +136,12 @@ def differences(actual, expected, path="$"):
     if type(actual) is type(expected) and actual == expected:
         return []
     return [f"{path}: {actual!r} != {expected!r}"]
+
+
+def test_float_tolerance_has_an_absolute_floor():
+    assert differences(1e-13, 0.0) == []
+    assert differences(1e-9, 0.0) != []
+    assert differences(1.0 + 100 * math.ulp(1.0), 1.0) == []
 
 
 def check_json(path, exit_code):
