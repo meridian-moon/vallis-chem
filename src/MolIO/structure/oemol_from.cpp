@@ -86,7 +86,8 @@ Built build_first_model(const OEChem::OEMolBase& mol, Model& model) {
     // read from the group's first atom instead.
     struct Group {
         Key key;
-        std::vector<const OEChem::OEAtomBase*> atoms; ///< the first created the group
+        std::vector<const OEChem::OEAtomBase*>
+            atoms; ///< in index order; the first atom created the group
     };
     std::vector<Group> groups;
     std::map<Key, std::size_t> group_of;
