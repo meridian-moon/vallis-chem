@@ -362,8 +362,8 @@ class TableWriter:
                 sum(1 for f in leaf["findings"] if f["severity"] == severity)
                 for severity in SEVERITY_RANK
             ]
-            # The metrics are the to_json values: whole numbers in full ("1445"),
-            # others to six digits ("1.14466").
+            # The metrics are the to_json values: whole numbers below 1e15 in full
+            # ("1445"), others to six digits ("1.14466"), non-finite ones as "n/a".
             metrics = ", ".join(
                 f"{name}={_metric_text(value)}" for name, value in leaf["metrics"].items()
             )
