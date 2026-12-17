@@ -90,6 +90,8 @@ field
 8 abc x
 _w.n '12'
 _w.big 99999999999
+_w.sq '42'
+_w.dq "7"
 _u.a 1
 loop_
 _u.b
@@ -133,6 +135,8 @@ TEST(CifTable, NumberCellsParseTheTextTheyStandFor) {
     EXPECT_EQ(outcome([&] { return w.integer(0, "n"); }), "12");
     EXPECT_EQ(outcome([&] { return w.integer(0, "big"); }),
               "error: MolIO: _w.big row 1: not an integer: 99999999999");
+    EXPECT_EQ(outcome([&] { return w.integer(0, "sq"); }), "42");
+    EXPECT_EQ(outcome([&] { return w.integer(0, "dq"); }), "7");
 }
 
 TEST(CifTable, StringCellsAreUnquoted) {

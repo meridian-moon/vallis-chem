@@ -28,11 +28,17 @@ const std::string* cell_at(const Table::Column& c, std::size_t row) {
     return &cell(ci, c.col, row);
 }
 
+/// True when \p value is its own text: gemmi's as_string returns a cell that
+/// does not start with a quote or ';' unchanged.
+bool is_plain(const std::string& value) {
+    return !value.empty() && value[0] != '\'' && value[0] != '"' && value[0] != ';';
+}
+
 /// The text a non-null cell stands for. A cell that does not start with a
 /// quote or ';' is its own text (gemmi's as_string returns it unchanged), so
 /// it is copied as is; any other goes through as_string.
 std::string cell_text(const std::string& value) {
-    if (!value.empty() && value[0] != '\'' && value[0] != '"' && value[0] != ';') return value;
+    if (is_plain(value)) return value;
     return gemmi::cif::as_string(value);
 }
 
@@ -106,7 +112,11 @@ std::optional<double> Table::num(std::size_t row, const Column& c) const {
     // the identity), so a quoted '?' is still "not a number: ?".
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return std::nullopt;
-    const std::string v = cell_text(*value);
+    // Only a quoted or text-field cell needs as_string's copy; a plain one is
+    // parsed where it lies.
+    std::string unquoted;
+    if (!is_plain(*value)) unquoted = cell_text(*value);
+    const std::string& v = is_plain(*value) ? *value : unquoted;
     const char* begin = v.c_str();
     char* end = nullptr;
     const double d = std::strtod(begin, &end);
@@ -124,7 +134,11 @@ std::optional<int> Table::integer(std::size_t row, const std::string& item) cons
 std::optional<int> Table::integer(std::size_t row, const Column& c) const {
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return std::nullopt;
-    const std::string v = cell_text(*value);
+    // Only a quoted or text-field cell needs as_string's copy; a plain one is
+    // parsed where it lies.
+    std::string unquoted;
+    if (!is_plain(*value)) unquoted = cell_text(*value);
+    const std::string& v = is_plain(*value) ? *value : unquoted;
     const char* begin = v.c_str();
     char* end = nullptr;
     errno = 0;
