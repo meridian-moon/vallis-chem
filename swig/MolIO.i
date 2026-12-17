@@ -45,6 +45,7 @@ using namespace Vallis::MolIO;
         void* p = _vallis_extract_swig_ptr(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
+            if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError
             SWIG_exception_fail(SWIG_RuntimeError, "failed to extract grid pointer");
         }
         tmp.push_back(reinterpret_cast<OESystem::OEScalarGrid*>(p));
@@ -73,6 +74,7 @@ using namespace Vallis::MolIO;
         void* p = _vallis_extract_swig_ptr(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
+            if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError
             SWIG_exception_fail(SWIG_RuntimeError, "failed to extract grid pointer");
         }
         tmp.push_back(reinterpret_cast<const OESystem::OEScalarGrid*>(p));
