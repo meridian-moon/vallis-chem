@@ -19,7 +19,7 @@
   - C++ tests: `ctest --test-dir build/debug -j8 --output-on-failure` (about 70 s), or one binary: `build/debug/tests/cpp/MolIO/vallis_chem_molio_tests --gtest_filter=<Suite.Test>` / `build/debug/tests/cpp/MolHealth/vallis_chem_molhealth_tests --gtest_filter=...`
   - Python tests: `.venv/bin/python -m pytest tests/python tests/migration -q -p no:cacheprovider`
   - Baseline at 539e1fb: build clean; ctest all pass (`Timing.FromOemolMedianOfFive` skipped); pytest 537 passed, 2 skipped.
-- Python changes must pass `ruff check` and `mypy` (from the repository root, `mypy` reads `[tool.mypy]` in `pyproject.toml`). A hook runs ruff on every edited Python file.
+- Python changes must pass `ruff check` and `mypy` (run `mypy --python-executable .venv/bin/python` from the repository root; it reads `[tool.mypy]` in `pyproject.toml`, and plain `mypy` from the uv tool cannot see the venv's packages). A hook runs ruff on every edited Python file.
 - Python docstrings are reStructuredText (`:param x:`, `:returns:`, `:raises E:`). C++ naming: classes and methods PascalCase, free functions lower_snake_case, constants CAPITAL_SNAKE_CASE, Doxygen `///` comments.
 - Commits use conventional prefixes (`fix:`, `test:`, `build:`, `ci:`, `docs:`, `style:`, `refactor:`), no `Co-Authored-By` or any AI attribution line. Before each commit run `git diff --cached | python3 ~/.claude/scripts/realval-scan.py` and expect `hits: 0`.
 - **Merge-expected files:** `BACKLOG.md`, `CHANGELOG.md`, `pyproject.toml`
