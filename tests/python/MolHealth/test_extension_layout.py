@@ -20,7 +20,7 @@ def test_one_library_copy():
     package_dir = Path(vallis.chem.__file__).parent
 
     assert len(list(package_dir.glob(LIBRARY_GLOB))) == 1
-    for subpackage in ("MolIO", "MolHealth"):
+    for subpackage in ("MolIO", "MolHealth", "MolAnnotation"):
         assert list((package_dir / subpackage).glob(LIBRARY_GLOB)) == []
 
 

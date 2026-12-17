@@ -87,13 +87,29 @@ set_target_properties(_MolHealth_python PROPERTIES
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
+openeye_add_swig_module(
+    NAME _MolAnnotation
+    SWIG_FILE MolAnnotation.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS "-doxygen" "-interface" "_MolAnnotation_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+    COMPILE_DEFS $<$<PLATFORM_ID:Windows>:NOGDI>
+)
+set_target_properties(_MolAnnotation_python PROPERTIES
+    OUTPUT_NAME _MolAnnotation_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
 # Wheel contents. The proxies are installed from the build tree under their
 # final names; the editable copies in python/vallis/chem are not used.
-install(TARGETS _MolIO_python _MolHealth_python
+install(TARGETS _MolIO_python _MolHealth_python _MolAnnotation_python
     LIBRARY DESTINATION vallis/chem COMPONENT python
     RUNTIME DESTINATION vallis/chem COMPONENT python
 )
-foreach(_module IN ITEMS MolIO MolHealth)
+foreach(_module IN ITEMS MolIO MolHealth MolAnnotation)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
         DESTINATION vallis/chem
         RENAME "_${_module}.py"

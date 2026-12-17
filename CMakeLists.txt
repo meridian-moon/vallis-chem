@@ -131,7 +131,7 @@ endif()
 # VALLIS_CHEM_<Module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # MolIO format registry in particular).
-set(VALLIS_CHEM_MODULES MolIO MolHealth)
+set(VALLIS_CHEM_MODULES MolIO MolHealth MolAnnotation)
 
 set(VALLIS_CHEM_MolIO_SOURCES
     src/MolIO/format_registry.cpp
@@ -165,6 +165,10 @@ set(VALLIS_CHEM_MolIO_SOURCES
     src/MolIO/structure/mmcif_write_meta.cpp
     src/MolIO/structure/oemol_to.cpp
     src/MolIO/structure/oemol_from.cpp
+)
+
+set(VALLIS_CHEM_MolAnnotation_SOURCES
+    src/MolAnnotation/value.cpp
 )
 
 set(VALLIS_CHEM_MolHealth_SOURCES
@@ -349,6 +353,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolIO.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolHealth.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolAnnotation.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -360,7 +365,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     )
     # The extensions put libvallis_chem beside the package; the SDK's config
     # is only usable once that copy exists.
-    add_dependencies(vallis_chem_sdk _MolIO_python _MolHealth_python)
+    add_dependencies(vallis_chem_sdk _MolIO_python _MolHealth_python _MolAnnotation_python)
 endif()
 
 # Tests
@@ -415,6 +420,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "__pycache__" EXCLUDE
         PATTERN "_MolIO.py" EXCLUDE
         PATTERN "_MolHealth.py" EXCLUDE
+        PATTERN "_MolAnnotation.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"

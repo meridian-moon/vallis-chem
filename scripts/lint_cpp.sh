@@ -24,6 +24,7 @@ cd "$repo_root"
 lint_dirs=(
     include/vallis/chem/MolHealth src/MolHealth tests/cpp/MolHealth
     include/vallis/chem/MolIO src/MolIO tests/cpp/MolIO
+    include/vallis/chem/MolAnnotation src/MolAnnotation tests/cpp/MolAnnotation
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }
 # grep exits 1 on no match; "|| true" lets the empty-list guard report it.

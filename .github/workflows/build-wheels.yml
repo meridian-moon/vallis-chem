@@ -477,7 +477,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           pip install dist/vallis_chem-*.whl
-          python -c "import sys, vallis.chem, vallis.chem.MolIO, vallis.chem.MolHealth; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
+          python -c "import sys, vallis.chem, vallis.chem.MolIO, vallis.chem.MolHealth, vallis.chem.MolAnnotation; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7

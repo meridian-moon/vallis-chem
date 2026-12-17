@@ -1,0 +1,9 @@
+/// \file MolAnnotation.h
+/// \brief Umbrella header for the MolAnnotation module.
+#pragma once
+
+// MolAnnotation builds into libvallis_chem with the other modules, so the
+// version macros come from the one header that defines them.
+#include "vallis/chem/MolIO/version.h"
+
+#include "vallis/chem/MolAnnotation/value.h"

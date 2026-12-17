@@ -1,0 +1,118 @@
+// swig/MolAnnotation.i
+// SWIG interface file for the vallis.chem.MolAnnotation Python bindings
+%module(package="vallis.chem") _MolAnnotation
+
+%{
+#include "vallis/chem/MolAnnotation/MolAnnotation.h"
+
+#include <stdexcept>
+#include <string>
+
+using namespace Vallis::MolAnnotation;
+%}
+
+// ============================================================================
+// Cross-runtime OpenEye typemaps (shared with the other vallis modules)
+// ============================================================================
+%include "openeye_typemaps.i"
+
+// ============================================================================
+// Include STL typemaps
+// ============================================================================
+%include "std_string.i"
+%include "stdint.i"
+%include "exception.i"
+%include "std_vector.i"
+
+// ============================================================================
+// Exception handling
+// ============================================================================
+// std::invalid_argument (a malformed annotation or reference) becomes
+// ValueError and std::out_of_range (an unknown id or index) becomes
+// IndexError; every other C++ exception becomes RuntimeError. The out_of_range
+// handler precedes the generic one because it is also a std::exception.
+%exception {
+    try {
+        $action
+    } catch (const std::invalid_argument& e) {
+        SWIG_exception(SWIG_ValueError, e.what());
+    } catch (const std::out_of_range& e) {
+        SWIG_exception(SWIG_IndexError, e.what());
+    } catch (const std::exception& e) {
+        SWIG_exception(SWIG_RuntimeError, e.what());
+    } catch (...) {
+        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
+    }
+}
+
+// ============================================================================
+// Version macros
+// ============================================================================
+// MolAnnotation shares libvallis_chem's version, so the macros come from the
+// one header that defines it rather than from a second copy here.
+%include "vallis/chem/MolIO/version.h"
+
+// ============================================================================
+// Wrapped API
+// ============================================================================
+// Struct members are returned by value, not as views into a parent that Python
+// may collect first.
+%feature("naturalvar", "1");
+
+// Return by copy for the same reason: a reference into a temporary would
+// dangle once Python collects it.
+%define MOLANNOTATION_RETURN_COPY(TYPE)
+%typemap(out) const TYPE& {
+    $result = SWIG_NewPointerObj(new TYPE(*$1), $descriptor(TYPE*), SWIG_POINTER_OWN);
+}
+%enddef
+
+// Blob bytes can hold NUL bytes and are not text, so they cross as Python
+// bytes through the extensions below rather than as a std::string member.
+%ignore Vallis::MolAnnotation::Blob::bytes;
+
+// Only bytes are accepted, never a str or bytearray, so a text value cannot be
+// stored as binary data by accident.
+%typemap(in) PyObject* data {
+    if (!PyBytes_Check($input)) {
+        SWIG_exception_fail(SWIG_TypeError, "data must be bytes");
+    }
+    $1 = $input;
+}
+
+// The structs are aggregates, which SWIG gives only a default constructor.
+%extend Vallis::MolAnnotation::Point3 {
+    Point3(double x = 0.0, double y = 0.0, double z = 0.0) {
+        return new Vallis::MolAnnotation::Point3{x, y, z};
+    }
+}
+
+%extend Vallis::MolAnnotation::Blob {
+    Blob(PyObject* data, const std::string& mime_type) {
+        char* buffer = nullptr;
+        Py_ssize_t length = 0;
+        if (PyBytes_AsStringAndSize(data, &buffer, &length) != 0) {
+            throw std::runtime_error("could not read the bytes of data");
+        }
+        auto* blob = new Vallis::MolAnnotation::Blob();
+        blob->bytes.assign(buffer, static_cast<std::size_t>(length));
+        blob->mime_type = mime_type;
+        return blob;
+    }
+
+    PyObject* GetBytes() const {
+        return PyBytes_FromStringAndSize(
+            $self->bytes.data(), static_cast<Py_ssize_t>($self->bytes.size()));
+    }
+
+    void SetBytes(PyObject* data) {
+        char* buffer = nullptr;
+        Py_ssize_t length = 0;
+        if (PyBytes_AsStringAndSize(data, &buffer, &length) != 0) {
+            throw std::runtime_error("could not read the bytes of data");
+        }
+        $self->bytes.assign(buffer, static_cast<std::size_t>(length));
+    }
+}
+
+%include "vallis/chem/MolAnnotation/value.h"

@@ -1,0 +1,18 @@
+add_executable(vallis_chem_molannotation_tests
+    test_value.cpp
+)
+
+target_compile_definitions(vallis_chem_molannotation_tests
+    PRIVATE
+        VALLIS_MOLANNOTATION_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
+        $<$<PLATFORM_ID:Windows>:NOGDI>
+)
+
+target_link_libraries(vallis_chem_molannotation_tests
+    PRIVATE
+        vallis_chem
+        nlohmann_json::nlohmann_json
+        GTest::gtest_main
+)
+
+gtest_discover_tests(vallis_chem_molannotation_tests)

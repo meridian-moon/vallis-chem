@@ -30,6 +30,7 @@ packages = [
     "vallis.chem.MolIO",
     "vallis.chem.MolHealth",
     "vallis.chem.MolHealth.cli",
+    "vallis.chem.MolAnnotation",
 ]
 
 [tool.setuptools.package-data]

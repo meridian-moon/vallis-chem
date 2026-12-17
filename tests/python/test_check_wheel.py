@@ -23,14 +23,18 @@ SPEC.loader.exec_module(check)
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/MolIO/__init__.py", "vallis/chem/MolHealth/__init__.py",
+    "vallis/chem/MolAnnotation/__init__.py",
     "vallis/chem/MolHealth/cli/__init__.py", "vallis/chem/MolHealth/cli/__main__.py",
-    "vallis/chem/_MolIO.py", "vallis/chem/_MolHealth.py", "vallis/chem/_build_info.py",
+    "vallis/chem/_MolIO.py", "vallis/chem/_MolHealth.py", "vallis/chem/_MolAnnotation.py",
+    "vallis/chem/_build_info.py",
     "vallis/chem/_MolIO_ext.abi3.so", "vallis/chem/_MolHealth_ext.abi3.so",
+    "vallis/chem/_MolAnnotation_ext.abi3.so",
     "vallis/chem/libvallis_chem.dylib",
     "vallis/chem/_sdk/cmake/VallisChemConfig.cmake",
     "vallis/chem/_sdk/cmake/VallisChemConfigVersion.cmake",
     "vallis/chem/_sdk/swig/openeye_typemaps.i",
     "vallis/chem/_sdk/swig/MolIO.i", "vallis/chem/_sdk/swig/MolHealth.i",
+    "vallis/chem/_sdk/swig/MolAnnotation.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
