@@ -160,9 +160,10 @@ def test_malformed_entry_points_is_a_problem(tmp_path, capsys):
 
 
 def test_malformed_entry_points_prints_one_line(tmp_path, capsys):
-    # configparser's message spans several lines, which would split one problem
+    # A ParsingError message spans several lines ("...parsing errors: '<string>'"
+    # then a tab-indented "[line N]: ..." entry), which would split one problem
     # over several output lines.
-    wheel = make(tmp_path, MAC, COMPLETE, entry_points="[console_scripts]\n[console_scripts]\n")
+    wheel = make(tmp_path, MAC, COMPLETE, entry_points="[console_scripts]\ngarbage line\n")
     assert check.main(["manifest", str(wheel)]) == 1
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 2
