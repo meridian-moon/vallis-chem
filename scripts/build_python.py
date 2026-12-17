@@ -120,6 +120,45 @@ def run_command(cmd, cwd=None, check=True, capture_output=False, verbose=False):
     return result
 
 
+def _applicable_requirements(requires, python_exe):
+    """Drop requirements whose environment marker is false in ``python_exe``.
+
+    Markers must be evaluated by the interpreter that runs the build, not by
+    this script. If ``packaging`` cannot be imported there, every requirement
+    is kept so that nothing is silently skipped.
+
+    :param requires: Requirement strings from ``[build-system] requires``.
+    :param python_exe: Python interpreter that will run the build.
+    :returns: The requirement strings that apply, in their original order.
+    """
+    # The requirement strings travel as JSON on stdin so that no
+    # pyproject.toml content is ever interpolated into source code.
+    filter_script = (
+        "import json, sys\n"
+        "from packaging.requirements import Requirement\n"
+        "keep = []\n"
+        "for text in json.load(sys.stdin):\n"
+        "    try:\n"
+        "        req = Requirement(text)\n"
+        "        applies = req.marker is None or req.marker.evaluate()\n"
+        "    except Exception:\n"
+        "        applies = True\n"
+        "    if applies:\n"
+        "        keep.append(text)\n"
+        "json.dump(keep, sys.stdout)\n"
+    )
+    result = subprocess.run(
+        [python_exe, '-c', filter_script],
+        input=json.dumps(list(requires)),
+        capture_output=True, text=True, check=False,
+    )
+    try:
+        kept = json.loads(result.stdout)
+    except ValueError:
+        return list(requires)
+    return kept if isinstance(kept, list) else list(requires)
+
+
 def check_build_backend_available(project_dir, python_exe):
     """Verify that the build backend required by pyproject.toml is importable.
 
@@ -173,7 +212,7 @@ def check_build_backend_available(project_dir, python_exe):
     to_check = set()
     if backend:
         to_check.add(backend.split('.')[0])
-    for dep in requires:
+    for dep in _applicable_requirements(requires, python_exe):
         to_check.add(_import_name(dep))
 
     check_script = (
@@ -248,7 +287,10 @@ def check_build_requirement_versions(project_dir, python_exe):
         "    from importlib.metadata import PackageNotFoundError, version\n"
         "    from packaging.requirements import Requirement\n"
         "except Exception as exc:\n"
-        "    sys.exit('packaging is not importable: %s' % exc)\n"
+        "    json.dump([{'name': 'packaging', 'installed': None,\n"
+        "                'required': '', 'import_error': str(exc)}],\n"
+        "              sys.stdout)\n"
+        "    sys.exit(0)\n"
         "problems = []\n"
         "for text in json.load(sys.stdin):\n"
         "    req = Requirement(text)\n"
@@ -281,7 +323,18 @@ def check_build_requirement_versions(project_dir, python_exe):
     if not problems:
         return True
 
-    print_error("Installed build requirements do not match pyproject.toml:")
+    if any('import_error' in problem for problem in problems):
+        problem = problems[0]
+        print(
+            f"packaging is not importable in {python_exe} "
+            f"({problem['import_error']}), so build requirement versions "
+            "cannot be checked"
+        )
+        problems = []
+    else:
+        print_error(
+            "Installed build requirements do not match pyproject.toml:"
+        )
     for problem in problems:
         name = problem['name']
         required = problem['required']
@@ -406,6 +459,9 @@ def verify_openeye_root(openeye_root):
     return True
 
 
+_CMAKE_MACRO = re.compile(r"\$[A-Za-z]*\{")
+
+
 def get_openeye_root_from_cmake_presets(project_dir):
     """Read OPENEYE_ROOT from CMake preset files.
 
@@ -455,19 +511,29 @@ def get_openeye_root_from_cmake_presets(project_dir):
         merged.update(entry.get("cacheVariables", {}))
         return merged
 
-    # Check non-hidden presets first, then hidden ones
+    # Hidden presets are consulted only when no visible preset defines
+    # OPENEYE_ROOT at all, so an empty or macro override on a visible preset
+    # is not undone by the hidden parent it inherits.
     for hidden in (False, True):
+        defined = False
         for name, preset in all_presets.items():
             if preset.get("hidden", False) != hidden:
                 continue
             cache_vars = resolve_cache_variables(name)
-            value = cache_vars.get("OPENEYE_ROOT")
+            if "OPENEYE_ROOT" not in cache_vars:
+                continue
+            defined = True
+            value = cache_vars["OPENEYE_ROOT"]
             # A cache variable is either a bare string or {"type", "value"}.
-            # Macros such as $env{...} are not expanded, in either form.
             if isinstance(value, dict):
                 value = value.get("value")
-            if value and isinstance(value, str):
+            # CMake macros such as $env{...} are not expanded here; treating
+            # them as unset lets the environment variable and command-line
+            # option take precedence, as for a preset that sets nothing.
+            if value and isinstance(value, str) and not _CMAKE_MACRO.search(value):
                 return value
+        if defined:
+            return None
 
     return None
 
