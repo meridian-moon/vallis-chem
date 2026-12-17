@@ -2,7 +2,6 @@
 
 #include "kind_support.h"
 
-#include <cmath>
 #include <limits>
 #include <stdexcept>
 
