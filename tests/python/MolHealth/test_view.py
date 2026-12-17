@@ -501,6 +501,26 @@ class TestEntryNames:
         assert len(viewer._molecules) == count
 
 
+@pytest.fixture
+def highlights(monkeypatch):
+    """Record each depict_2d highlight as (hex colour, atom indices, bond index pairs)."""
+    recorded = []
+    original = view.oedepict.OEAddHighlighting
+
+    def record(display, color, style, atom_bond_set, *args):
+        recorded.append(
+            (
+                f"#{color.GetR():02x}{color.GetG():02x}{color.GetB():02x}",
+                {atom.GetIdx() for atom in atom_bond_set.GetAtoms()},
+                {frozenset((b.GetBgnIdx(), b.GetEndIdx())) for b in atom_bond_set.GetBonds()},
+            )
+        )
+        return original(display, color, style, atom_bond_set, *args)
+
+    monkeypatch.setattr(view.oedepict, "OEAddHighlighting", record)
+    return recorded
+
+
 class TestDepict2d:
     """depict_2d highlights findings on a small molecule or one residue."""
 
@@ -528,6 +548,46 @@ class TestDepict2d:
         error = view.SEVERITY_COLORS[MolHealth.Severity_ERROR].lower()
         assert error in svg(view.depict_2d(mol, result, residue=("A", 201)))
         assert error not in svg(view.depict_2d(mol, result, residue=("B", 202, "")))
+
+    def test_stretched_bonds_carry_the_error_colour(self, highlights):
+        mol = distorted_imatinib()
+        result = MolHealth.make_ligand_geometry_suite().Run(mol)
+        view.depict_2d(mol, result)
+        error = view.SEVERITY_COLORS[MolHealth.Severity_ERROR].lower()
+        atoms = set().union(*(a for color, a, _ in highlights if color == error))
+        bonds = set().union(*(b for color, _, b in highlights if color == error))
+        assert bonds == {frozenset({0, 1}), frozenset({0, 5})}
+        assert atoms == {0, 1, 5}
+
+    def test_residue_highlights_only_its_own_atoms(self, highlights):
+        mol = read("1IEP.pdb")
+        moved = next(
+            atom
+            for atom in mol.GetAtoms()
+            if oechem.OEAtomGetResidue(atom).GetName().strip() == "STI"
+            and oechem.OEAtomGetResidue(atom).GetChainID() == "A"
+        )
+        x, y, z = mol.GetCoords(moved)
+        mol.SetCoords(moved, oechem.OEFloatArray([x + 0.5, y, z]))
+        result = MolHealth.make_ligand_geometry_suite().Run(mol)
+        error = view.SEVERITY_COLORS[MolHealth.Severity_ERROR].lower()
+
+        # Deleting atoms from the copy does not renumber the rest, so indices match the input.
+        own = {
+            atom.GetIdx()
+            for atom in mol.GetAtoms()
+            if oechem.OEAtomGetResidue(atom).GetChainID() == "A"
+            and oechem.OEAtomGetResidue(atom).GetResidueNumber() == 201
+        }
+        view.depict_2d(mol, result, residue=("A", 201))
+        assert highlights
+        assert set().union(*(a for _, a, _ in highlights)) <= own
+        error_bonds = set().union(*(b for color, _, b in highlights if color == error))
+        assert any(moved.GetIdx() in bond for bond in error_bonds)
+
+        highlights.clear()
+        view.depict_2d(mol, result, residue=("B", 202, ""))
+        assert all(color != error for color, _, _ in highlights)
 
     def test_protein_needs_a_residue(self, crambin):
         with pytest.raises(ValueError, match="residue="):
