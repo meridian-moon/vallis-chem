@@ -332,16 +332,16 @@ class TestNonMoleculeArguments:
 
     # The grid wrapper looks OEScalarGrid up on every call, so replacing the
     # class in the child makes it read 'this' from an object it did not expect.
-    def _read_grid_with_replaced_class(self, cube, class_body, error):
+    def _read_grid_with_replaced_class(self, cube, class_body, error, replacement="Fake"):
         script = textwrap.dedent(
             f"""
-            from openeye import oegrid
+            from openeye import oechem, oegrid
             from vallis.chem import MolIO
 
             class Fake:
                 {class_body}
 
-            oegrid.OEScalarGrid = Fake
+            oegrid.OEScalarGrid = {replacement}
             try:
                 next(iter(MolIO.read({cube!r}).with_grids()))
             except {error} as e:
@@ -366,3 +366,12 @@ class TestNonMoleculeArguments:
         assert result.returncode == 0, result.stderr
         assert "AttributeError" in result.stdout
         assert "'this'" in result.stdout
+
+    def test_substituted_swig_class_for_grid_raises_type_error(self, h2o_dens_cube_file):
+        # A real OpenEye class passes the SWIG-pointer check, so only the type
+        # record tells its pointer apart from a grid's.
+        result = self._read_grid_with_replaced_class(
+            h2o_dens_cube_file, "pass", "TypeError", replacement="oechem.OEGraphMol"
+        )
+        assert result.returncode == 0, result.stderr
+        assert "TypeError OpenEye object's 'this' is not an OEScalarGrid" in result.stdout

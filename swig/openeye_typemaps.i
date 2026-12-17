@@ -224,6 +224,11 @@ DEFINE_OE_TYPE_CHECKER(oereceptor,   "openeye.oedocking", "OEReceptor")
 #undef DEFINE_OE_TYPE_CHECKER
 
 // ---- OEScalarGrid return-type helper (zero-copy pointer swap) ----
+// OpenEye's SWIG mangled name for OEScalarGrid*. If a future OpenEye release
+// renames it, every grid read raises "is not an OEScalarGrid" and the grid
+// tests in tests/python/MolIO/test_handoff.py fail.
+static const char* const _VALLIS_OE_SCALAR_GRID_SWIG_NAME = "_p_OESystem__OEScalarGrid";
+
 static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
     if (!grid) {
         Py_RETURN_NONE;
@@ -261,6 +266,18 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
         Py_DECREF(oe_grid);
         delete grid;
         PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
+        return NULL;
+    }
+    // Another real OpenEye class passes the check above, so the SWIG type
+    // record decides whether ptr is an OEScalarGrid. Every SWIG runtime puts
+    // ty right after ptr, and name is the first field of swig_type_info.
+    const swig_type_info* this_type = ((SwigPyObject*)thisAttr)->ty;
+    if (!this_type || !this_type->name ||
+        strcmp(this_type->name, _VALLIS_OE_SCALAR_GRID_SWIG_NAME) != 0) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not an OEScalarGrid");
         return NULL;
     }
     _SwigPyObjectCompat* swig_this = (_SwigPyObjectCompat*)thisAttr;
