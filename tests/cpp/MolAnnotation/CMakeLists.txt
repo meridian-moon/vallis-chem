@@ -1,4 +1,5 @@
 add_executable(vallis_chem_molannotation_tests
+    test_target.cpp
     test_value.cpp
 )
 

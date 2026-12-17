@@ -129,3 +129,27 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Value>)
 %ignore Vallis::MolAnnotation::Value::MoleculePtr;
 
 %include "vallis/chem/MolAnnotation/value.h"
+
+// ============================================================================
+// Provenance, keys and targets
+// ============================================================================
+%template(StringVector) std::vector<std::string>;
+%template(ReferenceVector) std::vector<Vallis::MolAnnotation::Reference>;
+%template(ResidueKeyVector) std::vector<Vallis::MolAnnotation::ResidueKey>;
+%template(AtomKeyVector) std::vector<Vallis::MolAnnotation::AtomKey>;
+%template(TargetVector) std::vector<Vallis::MolAnnotation::Target>;
+
+MOLANNOTATION_RETURN_COPY(ResidueKey)
+MOLANNOTATION_RETURN_COPY(AtomKey)
+MOLANNOTATION_RETURN_COPY(Target)
+MOLANNOTATION_RETURN_COPY(Provenance)
+MOLANNOTATION_RETURN_COPY(Reference)
+
+// The hash specializations are for C++ containers; the ordering operators have
+// no Python spelling SWIG can wrap.
+%ignore std::hash;
+%ignore Vallis::MolAnnotation::ResidueKey::operator<;
+%ignore Vallis::MolAnnotation::AtomKey::operator<;
+
+%include "vallis/chem/MolAnnotation/provenance.h"
+%include "vallis/chem/MolAnnotation/target.h"
