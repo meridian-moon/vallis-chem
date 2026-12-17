@@ -42,11 +42,6 @@ addopts = "-v"
 markers = [
     "slow: runs an external tool such as cmake; takes seconds rather than milliseconds",
 ]
-# OpenEye's own SWIG modules (not vallis-chem's) raise this when imported
-# under Python 3.12+; there is nothing to fix on this side.
-filterwarnings = [
-    "ignore:builtin type (SwigPyPacked|SwigPyObject|swigvarlink) has no __module__ attribute:DeprecationWarning",
-]
 
 [tool.scikit-build]
 cmake.version = ">=3.26"

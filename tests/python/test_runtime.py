@@ -99,3 +99,38 @@ def test_version():
 
     assert vallis.chem.__version__ == "0.1.0"
     assert vallis.chem.__version_info__ == (0, 1, 0)
+
+
+def test_vallis_proxies_raise_no_swigpy_deprecation():
+    """Only OpenEye's SWIG modules warn about SwigPy types, never vallis-chem's own."""
+    import os
+    import subprocess
+
+    import vallis.chem
+
+    code = "\n".join(
+        [
+            "import warnings",
+            "with warnings.catch_warnings():",
+            "    warnings.filterwarnings(",
+            "        'ignore',",
+            "        message=r'builtin type (SwigPyPacked|SwigPyObject|swigvarlink) '",
+            "        r'has no __module__ attribute',",
+            "        category=DeprecationWarning,",
+            "    )",
+            "    from openeye import oechem, oedepict, oegrapheme, oegrid",
+            "import vallis.chem.MolIO, vallis.chem.MolHealth",
+        ]
+    )
+    env = dict(os.environ)
+    package_root = str(Path(vallis.chem.__file__).resolve().parents[2])
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [package_root, env.get("PYTHONPATH")]))
+    completed = subprocess.run(
+        [sys.executable, "-W", "error::DeprecationWarning", "-c", code],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "has no __module__ attribute" not in completed.stderr
