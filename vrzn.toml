@@ -18,8 +18,8 @@ type = "python-version-info"
 file = "CMakeLists.txt"
 type = "cmake-project"
 
-# The one definition of the version macros. MolHealth.i and MolIO.i both
-# %include it, and MolIO's Python proxy builds its __version__ from them.
+# The one definition of the version macros. MolHealth.i, MolIO.i and MolAnnotation.i
+# all %include it, and MolIO's Python proxy builds its __version__ from them.
 [[locations]]
 file = "include/vallis/chem/MolIO/version.h"
 type = "c-define"
