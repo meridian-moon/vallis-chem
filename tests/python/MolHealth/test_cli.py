@@ -475,6 +475,64 @@ class TestAnnotate:
         assert result.exit_code == 2
         assert not report.exists()
 
+    def test_failed_run_keeps_an_existing_annotation_file(self, tmp_path, monkeypatch):
+        existing = copy_of_crambin(tmp_path)
+        before = existing.read_bytes()
+
+        def fail(self, mol, result):
+            raise OSError(f"{self.path}: could not write molecule")
+
+        monkeypatch.setattr(AnnotationWriter, "write", fail)
+        result = run("check", CRAMBIN, "--format", "jsonl", "--annotate", existing)
+        assert result.exit_code == 2
+        assert existing.read_bytes() == before
+        assert sorted(p.name for p in tmp_path.iterdir()) == [existing.name]
+
+    def test_successful_run_leaves_no_temporary_file(self, tmp_path):
+        out = tmp_path / "out.pdb.gz"
+        result = run("check", CRAMBIN, "--format", "json", "--annotate", out)
+        assert result.exit_code in (0, 1), result.output
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["out.pdb.gz"]
+        assert read_first(out).NumAtoms() > 0
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+    def test_annotation_replaces_a_symlink_instead_of_following_it(self, tmp_path):
+        target = tmp_path / "target.pdb"
+        target.write_text("keep\n")
+        link = tmp_path / "link.pdb"
+        link.symlink_to(target)
+        result = run("check", CRAMBIN, "--format", "json", "--annotate", link)
+        assert result.exit_code in (0, 1), result.output
+        assert target.read_text() == "keep\n"
+        assert not link.is_symlink()
+        assert bfactors(link)
+
+    def test_stream_open_failure_leaves_no_temporary_file(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(
+            "vallis.chem.MolHealth.cli.annotate.oechem.oemolostream.open",
+            lambda self, *args: False,
+        )
+        result = run("check", CRAMBIN, "--format", "jsonl", "--annotate", tmp_path / "out.pdb")
+        assert result.exit_code == 2
+        assert "cannot be opened for writing" in result.stderr
+        assert list(tmp_path.iterdir()) == []
+
+    def test_replace_failure_keeps_the_target_and_leaves_no_temporary_file(
+        self, tmp_path, monkeypatch
+    ):
+        existing = copy_of_crambin(tmp_path)
+        before = existing.read_bytes()
+
+        def fail(source, destination):
+            raise OSError(errno.EACCES, "Permission denied")
+
+        monkeypatch.setattr("vallis.chem.MolHealth.cli.annotate.os.replace", fail)
+        result = run("check", CRAMBIN, "--format", "jsonl", "--annotate", existing)
+        assert result.exit_code == 2
+        assert "Permission denied" in result.stderr
+        assert existing.read_bytes() == before
+        assert sorted(p.name for p in tmp_path.iterdir()) == [existing.name]
+
 
 class TestExitStatus:
     def test_warnings_pass_by_default(self, tmp_path):
@@ -648,6 +706,62 @@ class TestWriteFailures:
         assert "could not write molecule" in result.stderr
         assert "Traceback" not in result.stderr
 
+    def test_annotation_failure_keeps_buffered_report_lines(self, tmp_path):
+        # Standard output is a pipe, so the first record is still in the buffer
+        # when the second molecule's annotation fails.
+        script = """
+import sys
+from vallis.chem.MolHealth.cli import main
+from vallis.chem.MolHealth.cli.annotate import AnnotationWriter
+
+original = AnnotationWriter.write
+calls = []
+
+def write(self, mol, result):
+    calls.append(mol)
+    if len(calls) == 2:
+        raise OSError(f"{self.path}: could not write molecule")
+    original(self, mol, result)
+
+AnnotationWriter.write = write
+main(sys.argv[1:], prog_name="mol_doctor")
+"""
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(Path(vallis.chem.__file__).resolve().parents[2])
+        command = ["check", CRAMBIN, MYOGLOBIN, "--format", "jsonl"]
+        command += ["--annotate", str(tmp_path / "out.pdb")]
+        proc = subprocess.run(
+            [sys.executable, "-c", script, *command],
+            env=env,
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 2
+        assert "could not write molecule" in proc.stderr
+        assert "Traceback" not in proc.stderr
+        lines = proc.stdout.splitlines()
+        assert len(lines) == 1
+        assert json.loads(lines[0])["source"] == CRAMBIN
+
+    def test_annotation_failure_keeps_the_table_rows_so_far(self, tmp_path, monkeypatch):
+        original = AnnotationWriter.write
+        calls = []
+
+        def write(self, mol, result):
+            calls.append(mol)
+            if len(calls) == 2:
+                raise OSError(f"{self.path}: could not write molecule")
+            original(self, mol, result)
+
+        monkeypatch.setattr(AnnotationWriter, "write", write)
+        result = run(
+            "check", CRAMBIN, MYOGLOBIN, "--format", "table", "--annotate", tmp_path / "out.pdb"
+        )
+        assert result.exit_code == 2
+        assert "1crn.pdb" in result.stdout
+        assert "1A6M.pdb" not in result.stdout
+
     def test_writer_construction_failure_is_reported(self, monkeypatch):
         def fail(*args):
             raise OSError(errno.ENOSPC, "No space left on device")
@@ -705,10 +819,10 @@ class TestWriteFailures:
                 closed.append("report")
                 super().close()
 
-        def close_annotation(self):
+        def discard_annotation(self):
             closed.append("annotation")
 
-        monkeypatch.setattr(AnnotationWriter, "close", close_annotation)
+        monkeypatch.setattr(AnnotationWriter, "discard", discard_annotation)
         target = str(tmp_path / "report.json")
         monkeypatch.setattr(
             "vallis.chem.MolHealth.cli._open_report", lambda path: (UnemptiableFile(), False)

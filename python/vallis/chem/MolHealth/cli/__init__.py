@@ -286,7 +286,7 @@ def make_cli(
                 stream.truncate()
             except OSError as error:
                 if annotator is not None:
-                    annotator.close()
+                    annotator.discard()
                 _close_quietly(stream)
                 _report_problem(prog_name, f"{output}: {error.strerror or error}")
                 ctx.exit(2)
@@ -302,6 +302,7 @@ def make_cli(
         )
         problems = 0
         failed = False
+        annotation_failed = False
 
         def problem(path: str, reason: str) -> None:
             nonlocal problems
@@ -325,11 +326,20 @@ def make_cli(
                 except Exception as error:
                     problem(source, f"molecule {index}: {error}")
                     continue
-                writer.write(record)
+                # Annotating first keeps the report from naming a molecule that
+                # the annotation file lacks.
                 if annotator is not None:
-                    annotator.write(mol, result)
+                    try:
+                        annotator.write(mol, result)
+                    except OSError as error:
+                        _report_problem(prog_name, str(error))
+                        annotation_failed = True
+                        break
+                writer.write(record)
                 failed |= record["result"]["status"] in _FAILING[fail_on]
-            # A failed write skips this, so a broken report is not given an ending.
+            # A failed report write skips this, so a broken report is not given an
+            # ending. A failed annotation does not, so the report keeps the
+            # molecules written before it.
             writer.close()
             if output != "-":
                 stream.close()
@@ -341,9 +351,20 @@ def make_cli(
             )
             _close_quietly(stream)
             ctx.exit(2)
-        finally:
+        else:
+            if annotation_failed:
+                ctx.exit(2)
             if annotator is not None:
-                annotator.close()
+                try:
+                    annotator.commit()
+                except OSError as error:
+                    _report_problem(prog_name, str(error))
+                    ctx.exit(2)
+        finally:
+            # Every exit but a commit drops the annotation file, so an existing
+            # file at that path is kept.
+            if annotator is not None:
+                annotator.discard()
         ctx.exit(2 if problems else 1 if failed else 0)
 
     return cli
