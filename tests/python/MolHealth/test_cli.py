@@ -577,6 +577,30 @@ class TestAnnotate:
         assert bfactors(existing)
         assert sorted(p.name for p in tmp_path.iterdir()) == [existing.name]
 
+    # The temporary file holds the new contents for the whole run, so it must
+    # not be readable by others even when the umask would allow it.
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+    def test_temporary_file_is_private_while_it_is_written(self, tmp_path, monkeypatch):
+        existing = copy_of_crambin(tmp_path)
+        existing.chmod(0o600)
+        modes = []
+        original = AnnotationWriter.write
+
+        def recording_write(self, mol, result):
+            modes.append(stat.S_IMODE(os.stat(self._temp).st_mode))
+            original(self, mol, result)
+
+        monkeypatch.setattr(AnnotationWriter, "write", recording_write)
+        previous = os.umask(0o022)
+        try:
+            result = run("check", CRAMBIN, "--format", "json", "--annotate", existing)
+        finally:
+            os.umask(previous)
+        assert result.exit_code in (0, 1), result.output
+        assert modes == [0o600]
+        assert stat.S_IMODE(existing.stat().st_mode) == 0o600
+        assert sorted(p.name for p in tmp_path.iterdir()) == [existing.name]
+
     def test_root_construction_failure_leaves_no_annotation_file(self, tmp_path):
         def broken(severity):
             raise RuntimeError("factory failed")

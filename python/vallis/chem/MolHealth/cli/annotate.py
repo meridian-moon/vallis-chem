@@ -49,14 +49,16 @@ _TEMP_ATTEMPTS = 100
 
 
 def _create_temp(directory: str, prefix: str, suffix: str) -> tuple[str, int]:
-    """Create an empty file under an unused random name.
+    """Create an empty, owner-only file under an unused random name.
 
     The file is created with mode 0o666, so the kernel applies the umask as it
-    would for the output opened directly, and that mode is returned. Reading
-    the umask instead means setting it, which races with any other thread
-    creating a file; mkstemp would leave the file readable only by its owner.
+    would for the output opened directly, and that mode is returned for
+    :meth:`AnnotationWriter.commit` to apply. Reading the umask instead means
+    setting it, which races with any other thread creating a file. The file
+    is then made private before anything is written to it, since it holds the
+    new contents for the whole run, even when it replaces a private file.
 
-    :returns: The file's path and its mode.
+    :returns: The file's path and the mode the umask gave it.
     :raises OSError: If no file can be created.
     """
     for _ in range(_TEMP_ATTEMPTS):
@@ -68,6 +70,16 @@ def _create_temp(directory: str, prefix: str, suffix: str) -> tuple[str, int]:
             continue
         try:
             mode = stat.S_IMODE(os.fstat(descriptor).st_mode)
+            # Windows before Python 3.13 has no fchmod, and keeps no POSIX modes.
+            if hasattr(os, "fchmod"):
+                try:
+                    # This also restores the owner's access that a restrictive
+                    # umask removes; the stream reopens the file by name.
+                    os.fchmod(descriptor, stat.S_IRUSR | stat.S_IWUSR)
+                except OSError:
+                    # A file system refusing chmod keeps no modes to protect;
+                    # the stream open reports a file that stays unwritable.
+                    pass
         finally:
             # Windows cannot open a file a second time while the descriptor holds it.
             os.close(descriptor)
@@ -105,18 +117,6 @@ class AnnotationWriter:
             )
         except OSError as error:
             raise OSError(f"{path}: cannot be opened for writing") from error
-        # The stream reopens the file by name, which a umask that removes the
-        # owner's access would refuse; a direct open would have written through
-        # the descriptor it created. commit() sets the final mode.
-        self._temp_mode = self._mode
-        writable_mode = self._mode | stat.S_IRUSR | stat.S_IWUSR
-        if writable_mode != self._mode:
-            try:
-                os.chmod(self._temp, writable_mode)
-                self._temp_mode = writable_mode
-            except OSError:
-                # The stream open below reports a file that stays unwritable.
-                pass
         self._stream = oechem.oemolostream()
         if not self._stream.open(self._temp):
             self._remove_temp()
@@ -144,14 +144,12 @@ class AnnotationWriter:
         """
         self._finished = True
         self._stream.close()
-        mode = self._final_mode()
-        if mode != self._temp_mode:
-            try:
-                os.chmod(self._temp, mode)
-            except OSError:
-                # A file system that refuses chmod on a file its caller just
-                # created does not keep POSIX modes to protect.
-                pass
+        try:
+            os.chmod(self._temp, self._final_mode())
+        except OSError:
+            # A file system that refuses chmod on a file its caller just
+            # created does not keep POSIX modes to protect.
+            pass
         try:
             # os.replace, unlike os.rename, replaces an existing target on Windows too.
             os.replace(self._temp, self.path)
