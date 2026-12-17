@@ -207,10 +207,11 @@ def show_3d(
             f"entry {entry!r} or {entry + '_points'!r} was already added to this viewer; "
             "pass a different name"
         )
-    used |= names
 
     numbered = _numbered_copy(mol)
     viewer.add_molecule(numbered, name=entry, generate_3d=False)
+    # Reserved only now, so a failed add leaves the name free for a retry.
+    used |= names
     findings = _findings(result, min_severity)
     serial_of = _serials(numbered)
     position_of = {atom.GetIdx(): position for position, atom in enumerate(mol.GetAtoms())}

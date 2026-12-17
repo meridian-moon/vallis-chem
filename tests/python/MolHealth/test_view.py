@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("cnotebook")
 
+from cnotebook import C3D
 from openeye import oechem, oedepict
 
 from vallis.chem import MolHealth
@@ -472,6 +473,24 @@ class TestEntryNames:
         viewer = view.show_3d(crambin, MolHealth.AssessmentResult(), name="one")
         with pytest.raises(ValueError, match="already added"):
             view.show_3d(crambin, MolHealth.AssessmentResult(), viewer=viewer, name="one")
+
+    def test_failed_add_does_not_reserve_the_name(self, crambin, monkeypatch):
+        viewer = C3D()
+        add_molecule = viewer.add_molecule
+        calls = []
+
+        def flaky(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("boom")
+            return add_molecule(*args, **kwargs)
+
+        monkeypatch.setattr(viewer, "add_molecule", flaky)
+        with pytest.raises(RuntimeError):
+            view.show_3d(crambin, MolHealth.AssessmentResult(), viewer=viewer, name="one")
+        again = view.show_3d(crambin, MolHealth.AssessmentResult(), viewer=viewer, name="one")
+        assert again is viewer
+        assert viewer._molecules[-1].name == "one"
 
     @pytest.mark.parametrize(("first", "second"), [("a", "a_points"), ("a_points", "a")])
     def test_points_name_collision_raises_before_adding(self, crambin, first, second):
