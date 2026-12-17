@@ -487,7 +487,7 @@ def get_openeye_root_from_cmake_presets(project_dir):
     all_presets = {}
 
     for filename in ("CMakePresets.json", "CMakeUserPresets.json"):
-        filepath = project_dir / filename
+        filepath = Path(project_dir) / filename
         if not filepath.exists():
             continue
         try:

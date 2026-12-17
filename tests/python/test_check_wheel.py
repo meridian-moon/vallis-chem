@@ -187,6 +187,7 @@ def test_linking_on_the_installed_package():
     os.environ.get("VALLIS_CHEM_CHECK_INSTALLED") == "1",
     reason="needs the editable install of this checkout",
 )
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no search-path checks to skip")
 def test_editable_install_prints_a_note(capsys):
     assert check.main(["linking", "vallis.chem"]) == 0
     lines = capsys.readouterr().out.splitlines()

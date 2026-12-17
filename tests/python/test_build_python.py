@@ -162,6 +162,11 @@ def test_preset_string_value_still_resolves(tmp_path):
     assert bp.get_openeye_root_from_cmake_presets(tmp_path) == "/x/oe"
 
 
+def test_preset_accepts_str_project_dir(tmp_path):
+    _write_presets(tmp_path, "/x/oe")
+    assert bp.get_openeye_root_from_cmake_presets(str(tmp_path)) == "/x/oe"
+
+
 def test_preset_typed_empty_value_is_unset(tmp_path):
     _write_presets(tmp_path, {"type": "PATH", "value": ""})
     assert bp.get_openeye_root_from_cmake_presets(tmp_path) is None
