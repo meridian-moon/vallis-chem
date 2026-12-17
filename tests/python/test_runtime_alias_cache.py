@@ -13,8 +13,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-import openeye
 import pytest
+
+# Bind the package path, not the ``openeye`` module: pytest probes every module
+# attribute during collection, and the lazy ``openeye.__getattr__`` answers by
+# importing each OpenEye SWIG module, outside conftest's warnings filter.
+from openeye import __path__ as OPENEYE_PATH
 
 import vallis.chem
 
@@ -165,8 +169,6 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
     alias = extension.parent / new_name
     assert alias.is_symlink()
 
-    real_libs = [
-        path for root in openeye.__path__ for path in (Path(root) / "libs").rglob(old_name)
-    ]
+    real_libs = [path for root in OPENEYE_PATH for path in (Path(root) / "libs").rglob(old_name)]
     assert len(real_libs) == 1, real_libs
     assert alias.resolve() == real_libs[0].resolve()
