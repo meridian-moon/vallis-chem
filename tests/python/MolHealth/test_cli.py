@@ -17,7 +17,7 @@ from openeye import oechem
 
 import vallis.chem
 from vallis.chem import MolHealth
-from vallis.chem.MolHealth.cli import main
+from vallis.chem.MolHealth.cli import main, make_cli
 from vallis.chem.MolHealth.cli.annotate import AnnotationWriter
 from vallis.chem.MolHealth.cli.running import (
     ASSESSMENTS,
@@ -559,6 +559,34 @@ class TestAnnotate:
         assert result.exit_code in (0, 1), result.output
         assert stat.S_IMODE(out.stat().st_mode) == 0o666 & ~umask
         assert sorted(p.name for p in tmp_path.iterdir()) == ["out.pdb"]
+
+    # Under umask 0o022 a new file would be 0o644, so either mode surviving
+    # shows the existing file's bits were kept rather than the umask's.
+    @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX file modes")
+    @pytest.mark.parametrize("mode", [0o600, 0o640], ids=oct)
+    def test_replacing_a_file_keeps_its_mode(self, tmp_path, mode):
+        existing = copy_of_crambin(tmp_path)
+        existing.chmod(mode)
+        previous = os.umask(0o022)
+        try:
+            result = run("check", CRAMBIN, "--format", "json", "--annotate", existing)
+        finally:
+            os.umask(previous)
+        assert result.exit_code in (0, 1), result.output
+        assert stat.S_IMODE(existing.stat().st_mode) == mode
+        assert bfactors(existing)
+        assert sorted(p.name for p in tmp_path.iterdir()) == [existing.name]
+
+    def test_root_construction_failure_leaves_no_annotation_file(self, tmp_path):
+        def broken(severity):
+            raise RuntimeError("factory failed")
+
+        cli = make_cli("test_doctor", "0", {"broken": broken}, {}, ["broken"])
+        result = CliRunner().invoke(
+            cli, ["check", CRAMBIN, "--format", "jsonl", "--annotate", str(tmp_path / "out.pdb")]
+        )
+        assert isinstance(result.exception, RuntimeError)
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestExitStatus:

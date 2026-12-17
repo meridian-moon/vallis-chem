@@ -264,6 +264,18 @@ def make_cli(
             raise click.UsageError("--by-residue applies only with --annotate")
         _check_paths(files, output, annotate)
 
+        # Built before either output opens, so a factory that raises leaves no
+        # emptied report and no temporary annotation file behind.
+        root = build_root(
+            suite_table,
+            assessment_table,
+            default_suites,
+            suites,
+            assessments,
+            _COMPLETENESS[completeness_severity],
+            prog_name,
+        )
+
         # Both outputs must open before either is emptied, so a run that cannot
         # open one leaves an existing file at the other path intact.
         try:
@@ -291,15 +303,6 @@ def make_cli(
                 _report_problem(prog_name, f"{output}: {error.strerror or error}")
                 ctx.exit(2)
 
-        root = build_root(
-            suite_table,
-            assessment_table,
-            default_suites,
-            suites,
-            assessments,
-            _COMPLETENESS[completeness_severity],
-            prog_name,
-        )
         problems = 0
         failed = False
         annotation_failed = False

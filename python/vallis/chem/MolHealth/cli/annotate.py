@@ -107,11 +107,13 @@ class AnnotationWriter:
             raise OSError(f"{path}: cannot be opened for writing") from error
         # The stream reopens the file by name, which a umask that removes the
         # owner's access would refuse; a direct open would have written through
-        # the descriptor it created. commit() puts the umask's mode back.
-        self._writable_mode = self._mode | stat.S_IRUSR | stat.S_IWUSR
-        if self._writable_mode != self._mode:
+        # the descriptor it created. commit() sets the final mode.
+        self._temp_mode = self._mode
+        writable_mode = self._mode | stat.S_IRUSR | stat.S_IWUSR
+        if writable_mode != self._mode:
             try:
-                os.chmod(self._temp, self._writable_mode)
+                os.chmod(self._temp, writable_mode)
+                self._temp_mode = writable_mode
             except OSError:
                 # The stream open below reports a file that stays unwritable.
                 pass
@@ -136,15 +138,19 @@ class AnnotationWriter:
     def commit(self) -> None:
         """Close the file and move it to the output path, replacing any file there.
 
+        A regular file replaced this way keeps its permission bits.
+
         :raises OSError: If the file cannot be moved; it is removed.
         """
         self._finished = True
         self._stream.close()
-        if self._writable_mode != self._mode:
+        mode = self._final_mode()
+        if mode != self._temp_mode:
             try:
-                os.chmod(self._temp, self._mode)
+                os.chmod(self._temp, mode)
             except OSError:
-                # Only the owner gains access, and the file is still usable.
+                # A file system that refuses chmod on a file its caller just
+                # created does not keep POSIX modes to protect.
                 pass
         try:
             # os.replace, unlike os.rename, replaces an existing target on Windows too.
@@ -163,6 +169,22 @@ class AnnotationWriter:
         self._finished = True
         self._stream.close()
         self._remove_temp()
+
+    def _final_mode(self) -> int:
+        """Return the mode the output should get.
+
+        An existing regular file keeps its permission bits, as writing over
+        it in place would. A new file, or a symbolic link being replaced, gets
+        the mode the umask gives; lstat keeps a link's target from lending
+        its mode.
+        """
+        try:
+            status = os.lstat(self.path)
+        except OSError:
+            return self._mode
+        if stat.S_ISREG(status.st_mode):
+            return stat.S_IMODE(status.st_mode)
+        return self._mode
 
     def _remove_temp(self) -> None:
         try:
