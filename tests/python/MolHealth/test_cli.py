@@ -25,7 +25,7 @@ from vallis.chem.MolHealth.cli.running import (
     SUITES,
     build_root,
 )
-from vallis.chem.MolHealth.cli.writers import _valid_text
+from vallis.chem.MolHealth.cli.writers import _metric_text, _valid_text
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 CRAMBIN = str(DATA_DIR / "1crn.pdb")
@@ -1053,6 +1053,8 @@ class TestEncoding:
         assert result.exit_code == 2, result.output
         assert f"mol_doctor: {bad}: molecule 0: " in result.stderr
         assert "Traceback" not in result.stderr
+        assert "not valid UTF-8" in result.stderr
+        assert "json.exception" not in plain(result.stderr)
         # The molecule that could not be recorded is not written; the next one is.
         sources = [
             json.loads(line)["source"] for line in report.read_text(encoding="utf-8").splitlines()
@@ -1077,6 +1079,21 @@ class TestEncoding:
         assert proc.returncode == 1, proc.stderr
         assert "Traceback" not in proc.stderr
         assert "\\u03b1-tocopherol" in proc.stdout
+
+
+class TestMetricText:
+    @pytest.mark.parametrize(
+        ("value", "text"),
+        [
+            (1445.0, "1445"),
+            (1234567.0, "1234567"),
+            (0.0, "0"),
+            (1.1100680495936222, "1.11007"),
+            (float("nan"), "nan"),
+        ],
+    )
+    def test_integers_print_whole(self, value, text):
+        assert _metric_text(value) == text
 
 
 class TestValidText:

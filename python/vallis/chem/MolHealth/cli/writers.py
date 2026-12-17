@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import errno
 import json
+import math
 import re
 import sys
 from collections.abc import Iterator
@@ -111,12 +112,32 @@ def make_record(source: str, index: int, mol: oechem.OEMolBase, result: Any) -> 
     :param result: The ``AssessmentResult`` of the root suite.
     :returns: ``{"source", "index", "title", "result"}``.
     """
+    try:
+        text = MolHealth.to_json(result)
+    except RuntimeError as error:
+        if "invalid UTF-8" not in str(error):
+            raise
+        raise ValueError(
+            "the result holds text that is not valid UTF-8 "
+            "(a chain id, residue or atom name read from the file)"
+        ) from error
     return {
         "source": _valid_text(source),
         "index": index,
         "title": _valid_text(mol.GetTitle()),
-        "result": json.loads(MolHealth.to_json(result)),
+        "result": json.loads(text),
     }
+
+
+def _metric_text(value: float) -> str:
+    """Return a metric for the table: a whole number in full, else six significant digits.
+
+    ``to_json`` gives every metric as a float, so a count arrives as ``1445.0``;
+    ``:g`` would show a count of a million or more in exponent form.
+    """
+    if math.isfinite(value) and value.is_integer():
+        return str(int(value))
+    return f"{value:g}"
 
 
 def iter_findings(node: Node) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -329,8 +350,11 @@ class TableWriter:
                 sum(1 for f in leaf["findings"] if f["severity"] == severity)
                 for severity in SEVERITY_RANK
             ]
-            # The metrics are the to_json values, shown compactly ("337", "1.14466").
-            metrics = ", ".join(f"{name}={value:g}" for name, value in leaf["metrics"].items())
+            # The metrics are the to_json values: whole numbers in full ("1445"),
+            # others to six digits ("1.14466").
+            metrics = ", ".join(
+                f"{name}={_metric_text(value)}" for name, value in leaf["metrics"].items()
+            )
             self._summary.add_row(
                 Text(source),
                 Text(index),
