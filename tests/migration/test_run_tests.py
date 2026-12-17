@@ -93,6 +93,25 @@ def test_relative_python_resolves_from_the_callers_directory(tmp_path: Path) -> 
     )
 
 
+def test_windows_drive_path_is_not_anchored_to_the_callers_directory(tmp_path: Path) -> None:
+    # A directory named "C:" is legal on POSIX. A drive path resolves the same from
+    # any directory on Windows, so the script must leave it alone: after its cd the
+    # repository's fake runs. If it wrongly prefixes the caller's directory, the
+    # caller's fake (the one the pre-cd lookup finds) runs instead.
+    repo, build = make_dirs(tmp_path)
+    caller = tmp_path / "caller"
+    make_fake(caller / "C:" / "python", tmp_path / "caller_used.txt")
+    make_fake(repo / "C:" / "python", tmp_path / "repo_used.txt")
+    env = {**os.environ, "PYTHON": "C:/python"}
+    result = run_script(repo, build, env, cwd=caller)
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "caller_used.txt").exists()
+    lines = (tmp_path / "repo_used.txt").read_text().splitlines()
+    assert lines[1].startswith(
+        f"-m pytest tests --report-log={build.resolve()}/results/repo-py.jsonl"
+    )
+
+
 def test_scripts_python_exe_is_used_when_bin_python_is_missing(tmp_path: Path) -> None:
     repo, build = make_dirs(tmp_path)
     interpreter = make_fake(repo / ".venv" / "Scripts" / "python.exe", tmp_path / "used.txt")
