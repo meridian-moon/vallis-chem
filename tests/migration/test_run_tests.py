@@ -75,6 +75,7 @@ def make_fake(path: Path, record: Path) -> Path:
 
 
 def env_without_python() -> dict[str, str]:
+    """:returns: The current environment without ``PYTHON``."""
     return {key: value for key, value in os.environ.items() if key != "PYTHON"}
 
 
