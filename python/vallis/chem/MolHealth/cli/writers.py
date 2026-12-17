@@ -130,7 +130,7 @@ def make_record(source: str, index: int, mol: oechem.OEMolBase, result: Any) -> 
 
 
 def _metric_text(value: float | None) -> str:
-    """Return a metric for the table: a whole number in full, else six significant digits.
+    """Return a metric for the table: whole below 1e15 in full, else six significant digits.
 
     ``to_json`` gives every metric as a float, so a count arrives as ``1445.0``;
     ``:g`` would show a count of a million or more in exponent form. A whole
