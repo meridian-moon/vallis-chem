@@ -79,7 +79,7 @@ BACKLOG: "`_metric_text` prints integral floats of 1e15 and above in full, which
 
 **Risk tier:** standard — public API validation
 
-**Depends on:** none
+**Depends on:** Task 1
 
 **Files:**
 - Modify: `python/vallis/chem/MolHealth/cli/__init__.py:104-137`
