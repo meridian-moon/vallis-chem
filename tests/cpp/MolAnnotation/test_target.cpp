@@ -96,6 +96,22 @@ TEST(Keys, PdbAtomKeepsItsResidue) {
     EXPECT_EQ(k.name, "THR");
 }
 
+TEST(Keys, AtomWithoutResidueInPdbMoleculeHasEmptyKey) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    OEChem::OEAtomBase* added = mol.NewAtom(OEChem::OEElemNo::C);
+    ResidueKey k = residue_key_of(*added);
+    EXPECT_EQ(k.chain, "");
+    EXPECT_EQ(k.number, 0);
+    EXPECT_EQ(k.insertion_code, ' ');
+    EXPECT_EQ(k.name, "");
+    EXPECT_EQ(atom_key_of(*added).alt_loc, ' ');
+    ResidueKey original = residue_key_of(*mol.GetAtom(OEChem::OEHasAtomIdx(0)));
+    EXPECT_EQ(original.chain, "A");
+    EXPECT_EQ(original.number, 1);
+    EXPECT_EQ(original.name, "THR");
+}
+
 TEST(Targets, ResidueOrderPutsInsertionCodesBetweenNumbers) {
     EXPECT_LT(residue_order(52, ' '), residue_order(52, 'A'));
     EXPECT_LT(residue_order(52, 'B'), residue_order(53, ' '));
@@ -113,6 +129,11 @@ TEST(Targets, EmptyReferenceRangeMarksAnInsertionPoint) {
     EXPECT_THROW(Target::ReferenceRange("UniProtKB:P1", 12, 10, ROLE_SUBJECT).Check(),
                  std::invalid_argument);
     EXPECT_THROW(Target::ReferenceRange("", 1, 2, ROLE_SUBJECT).Check(), std::invalid_argument);
+    EXPECT_THROW(Target::ReferenceRange("UniProtKB:P1", 0, 0, ROLE_SUBJECT).Check(),
+                 std::invalid_argument);
+    EXPECT_THROW(Target::ReferenceRange("UniProtKB:P1", -1, 2, ROLE_SUBJECT).Check(),
+                 std::invalid_argument);
+    EXPECT_NO_THROW(Target::ReferenceRange("UniProtKB:P1", 1, 0, ROLE_SUBJECT).Check());
 }
 
 TEST(Targets, AtomNameNeedsAOnePositionRange) {

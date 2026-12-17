@@ -28,9 +28,10 @@ bool SameName(const ResidueKey& a, const ResidueKey& b) {
 ResidueKey residue_key_of(const OEChem::OEAtomBase& atom, const std::string& component) {
     ResidueKey key;
     key.component = component;
-    // OpenEye gives atoms of a molecule without residue data a default residue
-    // number of 1, which would read as a real residue.
-    if (!OEChem::OEHasResidues(*atom.GetParent())) {
+    // OpenEye synthesises a default residue (UNL, number 1) for any atom that
+    // has no residue data of its own, even inside a molecule that has residues
+    // elsewhere. The decision must be per atom so such atoms keep an empty key.
+    if (!OEChem::OEHasResidue(&atom)) {
         return key;
     }
     const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(&atom);
@@ -45,7 +46,9 @@ AtomKey atom_key_of(const OEChem::OEAtomBase& atom, const std::string& component
     AtomKey key;
     key.residue = residue_key_of(atom, component);
     key.atom_name = trim(atom.GetName());
-    key.alt_loc = blank_to_space(OEChem::OEAtomGetResidue(&atom).GetAlternateLocation());
+    key.alt_loc = OEChem::OEHasResidue(&atom)
+                      ? blank_to_space(OEChem::OEAtomGetResidue(&atom).GetAlternateLocation())
+                      : ' ';
     return key;
 }
 
@@ -159,6 +162,9 @@ void Target::Check() const {
         case TargetForm::REFERENCE_RANGE:
             if (reference_id.empty()) {
                 throw std::invalid_argument("reference range target needs a reference_id");
+            }
+            if (begin < 1) {
+                throw std::invalid_argument("reference range positions are 1-based");
             }
             if (begin > end + 1) {
                 throw std::invalid_argument("reference range begin must not exceed end + 1");
