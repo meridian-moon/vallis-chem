@@ -7,6 +7,10 @@ loads.
 
 from vallis.chem import __version__, __version_info__
 from vallis.chem._MolAnnotation import (
+    CONNECTION_COVALENT,
+    CONNECTION_CROSS_LINK,
+    CONNECTION_DISULFIDE,
+    CONNECTION_METAL_COORDINATION,
     KIND_CIS_PEPTIDE,
     KIND_CONNECTION,
     KIND_INTERACTION,
@@ -46,11 +50,22 @@ from vallis.chem._MolAnnotation import (
     SEGMENT_FUSION_PARTNER,
     SEGMENT_LINKER,
     SEGMENT_REFERENCE,
+    SITE_BINDING,
+    SITE_CATALYTIC,
+    SITE_COVALENT,
+    SITE_GLYCOSYLATION,
+    SITE_LIPIDATION,
+    SITE_METAL,
+    SITE_MODIFIED_RESIDUE,
+    SITE_PTM,
+    SITE_SITE,
     Annotation,
     AnnotationVector,
     AtomKey,
     AtomKeyVector,
     Blob,
+    ConnectionAnnotation,
+    InteractionAnnotation,
     Point3,
     Provenance,
     Reference,
@@ -60,6 +75,7 @@ from vallis.chem._MolAnnotation import (
     ResidueKeyVector,
     SameName,
     SegmentAnnotation,
+    SiteAnnotation,
     StringVector,
     Target,
     TargetForm_ATOM,
@@ -90,8 +106,15 @@ from vallis.chem.MolAnnotation._values import from_value, to_value
 
 register_kind_class(KIND_REGION, RegionAnnotation)
 register_kind_class(KIND_SEGMENT, SegmentAnnotation)
+register_kind_class(KIND_SITE, SiteAnnotation)
+register_kind_class(KIND_CONNECTION, ConnectionAnnotation)
+register_kind_class(KIND_INTERACTION, InteractionAnnotation)
 
 __all__ = [
+    "CONNECTION_COVALENT",
+    "CONNECTION_CROSS_LINK",
+    "CONNECTION_DISULFIDE",
+    "CONNECTION_METAL_COORDINATION",
     "KIND_CIS_PEPTIDE",
     "KIND_CLASSES",
     "KIND_CONNECTION",
@@ -132,11 +155,22 @@ __all__ = [
     "SEGMENT_FUSION_PARTNER",
     "SEGMENT_LINKER",
     "SEGMENT_REFERENCE",
+    "SITE_BINDING",
+    "SITE_CATALYTIC",
+    "SITE_COVALENT",
+    "SITE_GLYCOSYLATION",
+    "SITE_LIPIDATION",
+    "SITE_METAL",
+    "SITE_MODIFIED_RESIDUE",
+    "SITE_PTM",
+    "SITE_SITE",
     "Annotation",
     "AnnotationVector",
     "AtomKey",
     "AtomKeyVector",
     "Blob",
+    "ConnectionAnnotation",
+    "InteractionAnnotation",
     "Point3",
     "Provenance",
     "Reference",
@@ -146,6 +180,7 @@ __all__ = [
     "ResidueKeyVector",
     "SameName",
     "SegmentAnnotation",
+    "SiteAnnotation",
     "StringVector",
     "Target",
     "TargetForm_ATOM",

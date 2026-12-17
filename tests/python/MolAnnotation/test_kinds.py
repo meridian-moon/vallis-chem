@@ -85,3 +85,106 @@ def test_from_annotation_result_is_owned():
     del region
     gc.collect()
     assert target.begin == 1
+
+
+def test_typed_builds_site_connection_and_interaction():
+    from vallis.chem.MolAnnotation import (
+        Annotation,
+        AtomKey,
+        ConnectionAnnotation,
+        InteractionAnnotation,
+        ResidueKey,
+        SiteAnnotation,
+        Target,
+        typed,
+    )
+
+    cys = ResidueKey()
+    cys.chain, cys.number = "A", 145
+    sg = AtomKey()
+    sg.residue, sg.atom_name = cys, "SG"
+    site = SiteAnnotation.Catalytic(cys, sg)
+    assert isinstance(typed(Annotation(site)), SiteAnnotation)
+
+    conn = ConnectionAnnotation.BetweenPositions("disulfide", "UniProtKB:P1", 31, "SG", 85, "SG")
+    assert isinstance(typed(Annotation(conn)), ConnectionAnnotation)
+
+    begin = AtomKey()
+    begin.atom_name = "N"
+    end = AtomKey()
+    end.atom_name = "O"
+    target = Target.Interaction("hbond", [begin], [end])
+    assert isinstance(typed(Annotation(InteractionAnnotation.For(target))), InteractionAnnotation)
+
+
+def test_site_connection_interaction_constants():
+    from vallis.chem.MolAnnotation import (
+        CONNECTION_CROSS_LINK,
+        CONNECTION_DISULFIDE,
+        SITE_BINDING,
+        SITE_CATALYTIC,
+        SITE_MODIFIED_RESIDUE,
+    )
+
+    assert SITE_CATALYTIC == "catalytic"
+    assert SITE_BINDING == "binding"
+    assert SITE_MODIFIED_RESIDUE == "modified_residue"
+    assert CONNECTION_DISULFIDE == "disulfide"
+    assert CONNECTION_CROSS_LINK == "cross_link"
+
+
+def test_site_accessors_and_properties():
+    import math
+
+    from vallis.chem.MolAnnotation import ConnectionAnnotation, ResidueKey, SiteAnnotation
+
+    residue = ResidueKey()
+    residue.chain, residue.number = "A", 1
+    site = SiteAnnotation.Binding([residue], "ATP")
+    assert site.GetLigandName() == "ATP"
+    assert site.properties["ligand_name"] == "ATP"
+    site.SetMechanism("nucleophile")
+    assert site.properties["mechanism"] == "nucleophile"
+    assert len(site.ReactiveAtoms()) == 0
+
+    conn = ConnectionAnnotation.BetweenPositions("disulfide", "UniProtKB:P1", 31, "SG", 85, "SG")
+    assert math.isnan(conn.GetDistance())
+    conn.SetDistance(2.05)
+    assert conn.GetDistance() == 2.05
+
+
+def test_invalid_site_connection_interaction_raise_value_error():
+    from vallis.chem.MolAnnotation import (
+        Annotation,
+        ConnectionAnnotation,
+        InteractionAnnotation,
+        SiteAnnotation,
+        typed,
+    )
+
+    for cls in (SiteAnnotation, ConnectionAnnotation, InteractionAnnotation):
+        with pytest.raises(ValueError, match=r"annotation \(no id\):"):
+            cls().Validate()
+    for kind in ("site", "connection", "interaction"):
+        with pytest.raises(ValueError):
+            typed(Annotation(kind))
+
+
+def test_site_connection_interaction_results_are_owned():
+    from vallis.chem.MolAnnotation import ConnectionAnnotation, ResidueKey, SiteAnnotation
+
+    residue = ResidueKey()
+    residue.number = 5
+    site = SiteAnnotation.Binding([residue], "ATP")
+    assert site.thisown
+    target = site.GetTargets()[0]
+    del site
+    gc.collect()
+    assert target.residue.number == 5
+
+    conn = ConnectionAnnotation.BetweenPositions("disulfide", "UniProtKB:P1", 1, "SG", 2, "SG")
+    assert conn.thisown
+    target = conn.GetTargets()[0]
+    del conn
+    gc.collect()
+    assert target.begin == 1

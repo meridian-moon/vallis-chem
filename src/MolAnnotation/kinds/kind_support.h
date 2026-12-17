@@ -1,0 +1,26 @@
+/// \file kind_support.h
+/// \brief Helpers shared by the typed annotation classes; internal, not installed.
+#pragma once
+
+#include "vallis/chem/MolAnnotation/annotation.h"
+
+#include <stdexcept>
+#include <string>
+
+namespace Vallis::MolAnnotation::detail {
+
+/// \brief The ``annotation <id>: `` prefix of a validation message (``(no id)`` when unset).
+inline std::string describe(const Annotation& a) {
+    return "annotation " + (a.GetId().empty() ? std::string("(no id)") : a.GetId()) + ": ";
+}
+
+/// \brief Throw std::invalid_argument unless the annotation is of the expected kind.
+inline void require_kind(const Annotation& a, const std::string& expected) {
+    if (a.GetKind() != expected) {
+        throw std::invalid_argument("annotation " +
+                                    (a.GetId().empty() ? std::string("(no id)") : a.GetId()) +
+                                    " is kind '" + a.GetKind() + "', not '" + expected + "'");
+    }
+}
+
+} // namespace Vallis::MolAnnotation::detail

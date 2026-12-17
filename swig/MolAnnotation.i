@@ -81,6 +81,9 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Reference)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Annotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::RegionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SegmentAnnotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SiteAnnotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ConnectionAnnotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::InteractionAnnotation)
 
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
@@ -196,5 +199,9 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 // classes inherit the properties and tags views from Annotation.
 %ignore Vallis::MolAnnotation::RegionAnnotation::RegionAnnotation(RegionAnnotation&&);
 %ignore Vallis::MolAnnotation::SegmentAnnotation::SegmentAnnotation(SegmentAnnotation&&);
+%ignore Vallis::MolAnnotation::SiteAnnotation::SiteAnnotation(SiteAnnotation&&);
+%ignore Vallis::MolAnnotation::ConnectionAnnotation::ConnectionAnnotation(ConnectionAnnotation&&);
+%ignore Vallis::MolAnnotation::InteractionAnnotation::InteractionAnnotation(
+    InteractionAnnotation&&);
 
 %include "vallis/chem/MolAnnotation/kinds.h"

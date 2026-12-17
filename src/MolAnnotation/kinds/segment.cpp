@@ -1,5 +1,7 @@
 #include "vallis/chem/MolAnnotation/kinds.h"
 
+#include "kind_support.h"
+
 #include <stdexcept>
 
 namespace Vallis::MolAnnotation {
@@ -7,9 +9,7 @@ namespace Vallis::MolAnnotation {
 static_assert(sizeof(SegmentAnnotation) == sizeof(Annotation));
 
 namespace {
-std::string describe(const Annotation& a) {
-    return "annotation " + (a.GetId().empty() ? std::string("(no id)") : a.GetId()) + ": ";
-}
+using detail::describe;
 
 int get_int(const Annotation& a, const std::string& name) {
     return static_cast<int>(a.GetProperty(name).AsInt());
@@ -62,12 +62,7 @@ SegmentAnnotation SegmentAnnotation::OfResidues(std::string segment_type, std::s
 }
 
 SegmentAnnotation SegmentAnnotation::FromAnnotation(const Annotation& annotation) {
-    if (annotation.GetKind() != KIND_SEGMENT) {
-        throw std::invalid_argument(
-            "annotation " +
-            (annotation.GetId().empty() ? std::string("(no id)") : annotation.GetId()) +
-            " is kind '" + annotation.GetKind() + "', not 'segment'");
-    }
+    detail::require_kind(annotation, KIND_SEGMENT);
     SegmentAnnotation segment;
     static_cast<Annotation&>(segment) = annotation;
     segment.Validate();

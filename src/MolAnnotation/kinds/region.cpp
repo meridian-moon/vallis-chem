@@ -1,5 +1,7 @@
 #include "vallis/chem/MolAnnotation/kinds.h"
 
+#include "kind_support.h"
+
 #include <stdexcept>
 
 namespace Vallis::MolAnnotation {
@@ -7,9 +9,7 @@ namespace Vallis::MolAnnotation {
 static_assert(sizeof(RegionAnnotation) == sizeof(Annotation));
 
 namespace {
-std::string describe(const Annotation& a) {
-    return "annotation " + (a.GetId().empty() ? std::string("(no id)") : a.GetId()) + ": ";
-}
+using detail::describe;
 
 bool is_region_subject(const Target& target) {
     switch (target.form) {
@@ -52,12 +52,7 @@ RegionAnnotation RegionAnnotation::OfResidues(std::string region_type, std::stri
 }
 
 RegionAnnotation RegionAnnotation::FromAnnotation(const Annotation& annotation) {
-    if (annotation.GetKind() != KIND_REGION) {
-        throw std::invalid_argument(
-            "annotation " +
-            (annotation.GetId().empty() ? std::string("(no id)") : annotation.GetId()) +
-            " is kind '" + annotation.GetKind() + "', not 'region'");
-    }
+    detail::require_kind(annotation, KIND_REGION);
     RegionAnnotation region;
     static_cast<Annotation&>(region) = annotation;
     region.Validate();

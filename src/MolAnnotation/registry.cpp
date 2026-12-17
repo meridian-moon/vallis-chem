@@ -19,12 +19,14 @@ KindRegistry::KindRegistry() {
                         [](const Annotation& a) { RegionAnnotation::FromAnnotation(a); });
     validators_.emplace(KIND_SEGMENT,
                         [](const Annotation& a) { SegmentAnnotation::FromAnnotation(a); });
+    validators_.emplace(KIND_SITE, [](const Annotation& a) { SiteAnnotation::FromAnnotation(a); });
+    validators_.emplace(KIND_CONNECTION,
+                        [](const Annotation& a) { ConnectionAnnotation::FromAnnotation(a); });
+    validators_.emplace(KIND_INTERACTION,
+                        [](const Annotation& a) { InteractionAnnotation::FromAnnotation(a); });
     // The classes for these kinds arrive in a later task.
-    validators_.emplace(KIND_SITE, no_rules);
-    validators_.emplace(KIND_CONNECTION, no_rules);
     validators_.emplace(KIND_VARIANT, no_rules);
     validators_.emplace(KIND_MISSING, no_rules);
-    validators_.emplace(KIND_INTERACTION, no_rules);
 }
 
 KindRegistry& KindRegistry::Instance() {
