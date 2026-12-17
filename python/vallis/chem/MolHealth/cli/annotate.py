@@ -44,7 +44,7 @@ def _annotation_suffix(path: str) -> str:
     return gz
 
 
-# As many names as tempfile tries before it gives up.
+# Enough attempts that a collision on every random name means something is wrong.
 _TEMP_ATTEMPTS = 100
 
 
