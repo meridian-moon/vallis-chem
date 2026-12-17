@@ -29,7 +29,7 @@ MolRange read(const std::string& path);
 /// \param path The file path to read from.
 /// \param config Format-specific configuration (type-erased via std::any).
 /// \returns A MolRange for iterating over molecules in the file.
-MolRange read(const std::string& path, std::any config);
+MolRange read(const std::string& path, const std::any& config);
 
 /// \brief Read molecules from an input stream.
 ///

@@ -14,8 +14,7 @@
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/structure/structure.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief A data block that parsed but cannot be converted (missing
 /// coordinate columns, a bad number, duplicate items).
@@ -64,5 +63,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

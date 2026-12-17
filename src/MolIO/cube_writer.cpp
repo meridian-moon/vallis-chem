@@ -6,15 +6,16 @@
 #include "vallis/chem/MolIO/cube_grid.h"
 #include "vallis/chem/MolIO/exceptions.h"
 
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace builtin {
+namespace Vallis::MolIO::builtin {
 
 namespace {
 constexpr double GEOM_TOL = 1e-4;
@@ -36,7 +37,7 @@ void require_finite(double value, const char* what) {
 }
 } // namespace
 
-CubeMolSink::CubeMolSink(const std::string& path) : path_(path) {}
+CubeMolSink::CubeMolSink(std::string path) : path_(std::move(path)) {}
 
 bool CubeMolSink::write(const OEChem::OEMolBase&) {
     throw FormatError(
@@ -67,7 +68,6 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     }
 
     const int ngrid = static_cast<int>(grids.size());
-    const int natom = mol.NumAtoms();
 
     // Validate the ENTIRE serializable payload before opening the target, so an
     // invalid molecule/grid is rejected without truncating an existing file and
@@ -84,6 +84,8 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     const int ny = static_cast<int>(g0.GetYDim());
     const int nz = static_cast<int>(g0.GetZDim());
     cube::validate_cube_shape(mol.NumAtoms(), grids.size(), nx, ny, nz);
+    // validate_cube_shape() capped the atom count at MAX_ATOM_COUNT, so it fits in int.
+    const int natom = static_cast<int>(mol.NumAtoms());
 
     // Remaining checks below are finite/float concerns (not scalar shape).
     const float spacing = g0.GetSpacing();
@@ -105,13 +107,14 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
         // dummy/wildcard atom (Z == 0, common in OEChem) or an out-of-range Z
         // would therefore write a record the reader refuses. Guard here so the
         // round-trip is symmetric.
-        const int z = ai->GetAtomicNum();
+        // OEChem atomic numbers are small, so the cast cannot wrap; the range is checked next.
+        const int z = static_cast<int>(ai->GetAtomicNum());
         if (z < 1 || z > cube::MAX_ATOMIC_NUMBER) {
             throw FormatError("MolIO: CUBE: atomic number out of range [1, " +
                               std::to_string(cube::MAX_ATOMIC_NUMBER) + "]");
         }
-        float xyz[3];
-        mol.GetCoords(&*ai, xyz);
+        std::array<float, 3> xyz{};
+        mol.GetCoords(&*ai, xyz.data());
         require_finite(xyz[0], "atom coordinate");
         require_finite(xyz[1], "atom coordinate");
         require_finite(xyz[2], "atom coordinate");
@@ -139,11 +142,12 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     // Convert Angstrom geometry back to Bohr for the file.
     const double inv = 1.0 / cube::BOHR_TO_ANGSTROM;
     const double spacing_bohr = spacing * inv;
-    const double mid_ang[3] = {midx, midy, midz};
-    const int nvox[3] = {nx, ny, nz};
-    double origin_ang[3];
+    const std::array<double, 3> mid_ang = {midx, midy, midz};
+    const std::array<int, 3> nvox = {nx, ny, nz};
+    std::array<double, 3> origin_ang{};
     cube::mid_to_origin(mid_ang, nvox, spacing, origin_ang);
-    const double origin_bohr[3] = {origin_ang[0] * inv, origin_ang[1] * inv, origin_ang[2] * inv};
+    const std::array<double, 3> origin_bohr = {origin_ang[0] * inv, origin_ang[1] * inv,
+                                               origin_ang[2] * inv};
 
     out << "CUBE file written by MolIO\n";
     out << "OEScalarGrid volumetric data\n";
@@ -160,9 +164,10 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
 
     // Atoms: atomic number, charge (use atomic number as nuclear charge), x,y,z (Bohr).
     for (OESystem::OEIter<const OEChem::OEAtomBase> ai = mol.GetAtoms(); ai; ++ai) {
-        float xyz[3];
-        mol.GetCoords(&*ai, xyz);
-        const int z = ai->GetAtomicNum();
+        std::array<float, 3> xyz{};
+        mol.GetCoords(&*ai, xyz.data());
+        // Every atom passed the [1, MAX_ATOMIC_NUMBER] check above.
+        const int z = static_cast<int>(ai->GetAtomicNum());
         out << z << " " << static_cast<double>(z) << " " << xyz[0] * inv << " " << xyz[1] * inv
             << " " << xyz[2] * inv << "\n";
     }
@@ -199,5 +204,4 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
 
 void CubeMolSink::close() {}
 
-} // namespace builtin
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::builtin

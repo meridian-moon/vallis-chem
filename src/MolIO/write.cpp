@@ -49,7 +49,7 @@ Writer write(const std::string& path) {
     return Writer(std::move(sink), path);
 }
 
-Writer write(const std::string& path, std::any config) {
+Writer write(const std::string& path, const std::any& config) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
         throw FormatError("MolIO: unrecognized file extension for '" + path + "'");

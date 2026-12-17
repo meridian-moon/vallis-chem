@@ -15,8 +15,7 @@
 #include "vallis/chem/MolIO/exceptions.h"
 #include "vallis/chem/MolIO/structure/structure.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief Quote one value per CIF 1.1.
 /// \param value The value to write; an empty value becomes `''`.
@@ -60,5 +59,4 @@ private:
 /// added to \p names.
 std::string make_block_name(const std::string& title, BlockNames& names);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

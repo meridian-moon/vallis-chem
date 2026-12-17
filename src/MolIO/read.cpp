@@ -19,7 +19,7 @@ MolRange read(const std::string& path) {
     return MolRange(std::move(source));
 }
 
-MolRange read(const std::string& path, std::any config) {
+MolRange read(const std::string& path, const std::any& config) {
     auto* handler = FormatRegistry::instance().lookup(path);
     if (!handler) {
         throw FormatError("MolIO: unrecognized file extension for '" + path + "'");

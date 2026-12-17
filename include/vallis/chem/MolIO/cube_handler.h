@@ -13,13 +13,12 @@
 
 #include "vallis/chem/MolIO/format_handler.h"
 
-namespace Vallis::MolIO {
-namespace builtin {
+namespace Vallis::MolIO::builtin {
 
 /// \brief MolSource that reads Gaussian CUBE files (molecule + N scalar grids).
 class CubeMolSource : public MolSource {
 public:
-    explicit CubeMolSource(const std::string& path);
+    explicit CubeMolSource(std::string path);
 
     bool next(OEChem::OEGraphMol& mol) override;
     bool next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
@@ -38,7 +37,7 @@ private:
 /// \brief MolSink that writes Gaussian CUBE files (molecule + N scalar grids).
 class CubeMolSink : public MolSink {
 public:
-    explicit CubeMolSink(const std::string& path);
+    explicit CubeMolSink(std::string path);
 
     /// Writing a CUBE requires at least one grid; this raises FormatError.
     bool write(const OEChem::OEMolBase& mol) override;
@@ -63,5 +62,4 @@ public:
                                          const std::any& config) const override;
 };
 
-} // namespace builtin
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::builtin

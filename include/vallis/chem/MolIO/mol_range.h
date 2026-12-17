@@ -149,9 +149,9 @@ private:
 /// The iterator reuses a single T buffer, mirroring MolRange::Iterator.
 template <typename T>
 class TypedMolRange {
-    static_assert(std::is_convertible<T&, OEChem::OEMolBase&>::value,
+    static_assert(std::is_convertible_v<T&, OEChem::OEMolBase&>,
                   "TypedMolRange<T>: T must be convertible to OEChem::OEMolBase&");
-    static_assert(std::is_default_constructible<T>::value,
+    static_assert(std::is_default_constructible_v<T>,
                   "TypedMolRange<T>: T must be default-constructible");
 
 public:

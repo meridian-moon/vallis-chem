@@ -14,8 +14,7 @@
 
 #include "vallis/chem/MolIO/structure/structure.h"
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 /// \brief Convert model \p model_index of \p s into \p mol (cleared first).
 ///
@@ -68,5 +67,4 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
 /// fingerprinted in Metadata::labels_derived.
 Structure from_oemol(const OEChem::OEMolBase& mol);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure

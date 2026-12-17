@@ -7,6 +7,7 @@
 #include "vallis/chem/MolIO/detail/parse_util.h"
 #include "vallis/chem/MolIO/exceptions.h"
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -14,10 +15,10 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace builtin {
+namespace Vallis::MolIO::builtin {
 
 namespace {
 // CUBE limits (AXIS_TOL, MAX_VOXELS_PER_DIM, MAX_TOTAL_ELEMENTS,
@@ -67,7 +68,7 @@ std::vector<double> parse_doubles(std::istringstream& line, int count, const cha
 
 } // namespace
 
-CubeMolSource::CubeMolSource(const std::string& path) : path_(path) {}
+CubeMolSource::CubeMolSource(std::string path) : path_(std::move(path)) {}
 
 bool CubeMolSource::next(OEChem::OEGraphMol& mol) {
     std::vector<OESystem::OEScalarGrid> grids; // discarded
@@ -175,14 +176,15 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
         // non-finite or overflow the float range (a finite double like 1e308
         // becomes +/-inf once cast). Validating the converted value guards the
         // coordinate that actually reaches the molecule.
-        const float coords[3] = {to_finite_float(atom_line[2] * to_ang, "CUBE atom coordinate"),
-                                 to_finite_float(atom_line[3] * to_ang, "CUBE atom coordinate"),
-                                 to_finite_float(atom_line[4] * to_ang, "CUBE atom coordinate")};
+        const std::array<float, 3> coords = {
+            to_finite_float(atom_line[2] * to_ang, "CUBE atom coordinate"),
+            to_finite_float(atom_line[3] * to_ang, "CUBE atom coordinate"),
+            to_finite_float(atom_line[4] * to_ang, "CUBE atom coordinate")};
         OEChem::OEAtomBase* atom = mol.NewAtom(static_cast<unsigned int>(z));
         if (!atom) {
             throw FormatError("MolIO: CUBE: failed to create atom");
         }
-        mol.SetCoords(atom, coords);
+        mol.SetCoords(atom, coords.data());
     }
 
     // MO cube: extra header line "M id1 id2 ... idM". Parse it as a single
@@ -210,8 +212,9 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
 
     // Grid geometry in Angstrom.
     const double spacing_ang = spacing * to_ang;
-    double origin_ang[3] = {ax.origin[0] * to_ang, ax.origin[1] * to_ang, ax.origin[2] * to_ang};
-    double mid[3];
+    const std::array<double, 3> origin_ang = {ax.origin[0] * to_ang, ax.origin[1] * to_ang,
+                                              ax.origin[2] * to_ang};
+    std::array<double, 3> mid{};
     cube::origin_to_mid(origin_ang, ax.nvox, spacing_ang, mid);
 
     const std::size_t voxels = static_cast<std::size_t>(ax.nvox[0]) * ax.nvox[1] * ax.nvox[2];
@@ -270,9 +273,9 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
     // Narrow the geometry to float once, rejecting values that overflow the
     // float range after unit conversion, so the grid never receives a non-finite
     // midpoint or spacing.
-    const float mid_f[3] = {to_finite_float(mid[0], "CUBE grid midpoint"),
-                            to_finite_float(mid[1], "CUBE grid midpoint"),
-                            to_finite_float(mid[2], "CUBE grid midpoint")};
+    const std::array<float, 3> mid_f = {to_finite_float(mid[0], "CUBE grid midpoint"),
+                                        to_finite_float(mid[1], "CUBE grid midpoint"),
+                                        to_finite_float(mid[2], "CUBE grid midpoint")};
     const float spacing_f = to_finite_float(spacing_ang, "CUBE grid spacing");
     grids.reserve(ngrid);
     for (int g = 0; g < ngrid; ++g) {
@@ -286,5 +289,4 @@ bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
     return true;
 }
 
-} // namespace builtin
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::builtin

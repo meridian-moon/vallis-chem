@@ -6,16 +6,17 @@
 #include "vallis/chem/MolIO/detail/parse_util.h"
 #include "vallis/chem/MolIO/exceptions.h"
 
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <fstream>
 #include <limits>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace builtin {
+namespace Vallis::MolIO::builtin {
 
 namespace {
 using detail::BOHR_TO_ANGSTROM;
@@ -30,9 +31,8 @@ int values_per_line(char type) {
     switch (type) {
         case 'I':
             return 6;
-        case 'R':
-            return 5;
-        case 'C':
+        case 'R': // 5E16.8
+        case 'C': // 5A12
             return 5;
         case 'L':
             return 72;
@@ -54,7 +54,7 @@ std::string rtrim(const std::string& s) {
 /// example fixture's basis field is leading-space padded before "6-311+G(2d,p)").
 std::string trim(const std::string& s) {
     std::size_t begin = s.find_first_not_of(" \t\r\n");
-    if (begin == std::string::npos) return std::string();
+    if (begin == std::string::npos) return {};
     std::size_t end = s.find_last_not_of(" \t\r\n");
     return s.substr(begin, end - begin + 1);
 }
@@ -186,7 +186,7 @@ double parse_finite_double(const std::string& tok, const char* what) {
 }
 } // namespace
 
-FchkMolSource::FchkMolSource(const std::string& path) : path_(path) {}
+FchkMolSource::FchkMolSource(std::string path) : path_(std::move(path)) {}
 
 bool FchkMolSource::next(OEChem::OEGraphMol& mol) { return read_record(mol); }
 
@@ -233,7 +233,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
         throw FormatError("MolIO: FCHK: truncated header (missing calc line)");
     }
     auto col = [&](std::size_t a, std::size_t len) -> std::string {
-        if (a >= calc_line.size()) return std::string();
+        if (a >= calc_line.size()) return {};
         return trim(calc_line.substr(a, len)); // both-sides trim: fields are space-padded
     };
     const std::string method = col(10, 30);
@@ -355,7 +355,7 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
             throw FormatError("MolIO: FCHK: atomic number out of range [1, " +
                               std::to_string(MAX_ATOMIC_NUMBER) + "]");
         }
-        const float xyz[3] = {
+        const std::array<float, 3> xyz = {
             to_finite_float(coords_bohr[static_cast<std::size_t>(3 * a + 0)] * BOHR_TO_ANGSTROM,
                             "FCHK atom coordinate"),
             to_finite_float(coords_bohr[static_cast<std::size_t>(3 * a + 1)] * BOHR_TO_ANGSTROM,
@@ -366,10 +366,9 @@ bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
         if (!atom) {
             throw FormatError("MolIO: FCHK: failed to create atom");
         }
-        mol.SetCoords(atom, xyz);
+        mol.SetCoords(atom, xyz.data());
     }
     return true;
 }
 
-} // namespace builtin
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::builtin

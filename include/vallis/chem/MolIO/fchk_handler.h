@@ -11,8 +11,7 @@
 
 #include "vallis/chem/MolIO/format_handler.h"
 
-namespace Vallis::MolIO {
-namespace builtin {
+namespace Vallis::MolIO::builtin {
 
 /// \brief MolSource that reads a Gaussian formatted checkpoint file into one
 /// OEMol (atoms + Bohr->Angstrom coordinates) plus QM scalars as typed data.
@@ -20,7 +19,7 @@ namespace builtin {
 /// An FCHK file holds exactly one molecule; the second next() returns false.
 class FchkMolSource : public MolSource {
 public:
-    explicit FchkMolSource(const std::string& path);
+    explicit FchkMolSource(std::string path);
 
     bool next(OEChem::OEGraphMol& mol) override;
     bool next(OEChem::OEMolBase& mol) override;
@@ -46,5 +45,4 @@ public:
                                          const std::any& config) const override;
 };
 
-} // namespace builtin
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::builtin

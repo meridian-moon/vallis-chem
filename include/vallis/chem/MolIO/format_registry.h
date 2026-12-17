@@ -88,14 +88,22 @@ private:
 ///
 /// \param HandlerClass The fully-qualified name of the FormatHandler subclass
 ///        to instantiate and register.
+#define VALLIS_MOLIO_REGISTER_FORMAT(HandlerClass) \
+    VALLIS_MOLIO_REGISTER_FORMAT_EXPAND(HandlerClass, __COUNTER__)
+
+// The operand of ## is not macro-expanded, so this extra level makes __COUNTER__
+// expand to a number before VALLIS_MOLIO_REGISTER_FORMAT_IMPL pastes it.
+#define VALLIS_MOLIO_REGISTER_FORMAT_EXPAND(HandlerClass, uid) \
+    VALLIS_MOLIO_REGISTER_FORMAT_IMPL(HandlerClass, uid)
+
+// Registration at static initialization is the design; an exception there
+// terminates the process, which is the intended outcome for a broken handler.
 #define VALLIS_MOLIO_REGISTER_FORMAT_IMPL(HandlerClass, uid)          \
     namespace {                                                       \
+    /* NOLINTNEXTLINE(bugprone-throwing-static-initialization) */     \
     static const bool vallis_molio_reg_##uid = [] {                   \
         ::Vallis::MolIO::FormatRegistry::instance().register_handler( \
             std::make_unique<HandlerClass>());                        \
         return true;                                                  \
     }();                                                              \
     }
-
-#define VALLIS_MOLIO_REGISTER_FORMAT(HandlerClass) \
-    VALLIS_MOLIO_REGISTER_FORMAT_IMPL(HandlerClass, __COUNTER__)

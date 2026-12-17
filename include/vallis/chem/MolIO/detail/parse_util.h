@@ -15,8 +15,7 @@
 
 #include "vallis/chem/MolIO/exceptions.h"
 
-namespace Vallis::MolIO {
-namespace detail {
+namespace Vallis::MolIO::detail {
 
 /// CODATA Bohr radius in Angstrom (1 Bohr = 0.52917721067 A). Single numeric
 /// source of truth for every reader/writer that converts atomic-unit lengths.
@@ -83,5 +82,4 @@ inline float to_finite_float(double value, const char* what) {
     return static_cast<float>(value);
 }
 
-} // namespace detail
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::detail

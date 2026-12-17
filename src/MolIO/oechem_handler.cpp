@@ -302,7 +302,10 @@ public:
     void close() override { ofs_.close(); }
 
 private:
-    static bool succeeded(int code) { return code == OEChem::OEWriteMolReturnCode::Success; }
+    // Takes unsigned to match OEWriteConstMolecule's OEWriteMolReturnCode type.
+    static bool succeeded(unsigned int code) {
+        return code == OEChem::OEWriteMolReturnCode::Success;
+    }
 
     OEChem::oemolostream ofs_;
 };

@@ -8,8 +8,7 @@
 #include <cmath>
 #include <string>
 
-namespace Vallis::MolIO {
-namespace cube {
+namespace Vallis::MolIO::cube {
 
 void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny, int nz) {
     if (ngrid == 0) {
@@ -51,9 +50,9 @@ void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny,
 
 bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out) {
     if (!std::isfinite(tol)) return false;
-    for (int i = 0; i < 3; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            if (!std::isfinite(ax.vec[i][j])) return false;
+    for (const auto& row : ax.vec) {
+        for (double v : row) {
+            if (!std::isfinite(v)) return false;
         }
     }
     for (int i = 0; i < 3; ++i) {
@@ -71,17 +70,18 @@ bool is_axis_aligned_uniform(const CubeAxes& ax, double tol, double& spacing_out
     return true;
 }
 
-void origin_to_mid(const double origin[3], const int nvox[3], double spacing, double mid_out[3]) {
+void origin_to_mid(const std::array<double, 3>& origin, const std::array<int, 3>& nvox,
+                   double spacing, std::array<double, 3>& mid_out) {
     for (int i = 0; i < 3; ++i) {
         mid_out[i] = origin[i] + spacing * ((nvox[i] - 1) / 2.0);
     }
 }
 
-void mid_to_origin(const double mid[3], const int nvox[3], double spacing, double origin_out[3]) {
+void mid_to_origin(const std::array<double, 3>& mid, const std::array<int, 3>& nvox, double spacing,
+                   std::array<double, 3>& origin_out) {
     for (int i = 0; i < 3; ++i) {
         origin_out[i] = mid[i] - spacing * ((nvox[i] - 1) / 2.0);
     }
 }
 
-} // namespace cube
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::cube

@@ -10,8 +10,7 @@
 #include "vallis/chem/MolIO/format_handler.h"
 #include "vallis/chem/MolIO/oechem_config.h"
 
-namespace Vallis::MolIO {
-namespace builtin {
+namespace Vallis::MolIO::builtin {
 
 /// \brief An OEChem-backed source for a handler that delegates a path whose
 /// extension the registry maps to it (MmcifHandler is the only caller).
@@ -30,5 +29,4 @@ std::unique_ptr<MolSource> make_oechem_source(const std::string& path,
 /// \throws FileError when the file cannot be opened.
 std::unique_ptr<MolSink> make_oechem_sink(const std::string& path, const oechem::WriterConfig& cfg);
 
-} // namespace builtin
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::builtin

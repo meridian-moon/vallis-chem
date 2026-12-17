@@ -3,8 +3,7 @@
 /// \file oechem_config.h
 /// \brief Configuration structures for OEChem-based I/O.
 
-namespace Vallis::MolIO {
-namespace oechem {
+namespace Vallis::MolIO::oechem {
 
 /// Conformer tests for ReaderConfig::conf_test. They select how consecutive
 /// records group into one multi-conformer molecule when reading into an OEMol,
@@ -50,5 +49,4 @@ struct WriterConfig {
     unsigned int num_threads = 0;
 };
 
-} // namespace oechem
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::oechem

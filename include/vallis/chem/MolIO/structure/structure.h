@@ -7,6 +7,7 @@
 /// Plain data only: no OpenEye or gemmi types, so any adapter can fill it and
 /// the OEMol bridge (oemol_bridge.h) can convert it.
 
+#include <array>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -15,8 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace Vallis::MolIO {
-namespace structure {
+namespace Vallis::MolIO::structure {
 
 struct Vec3 {
     double x = 0.0, y = 0.0, z = 0.0;
@@ -24,8 +24,8 @@ struct Vec3 {
 
 /// 3x3 matrix plus translation, row-major (PDB ORIGX/SCALE/MTRIX/BIOMT layout).
 struct Transform {
-    double m[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-    double t[3] = {0, 0, 0};
+    std::array<std::array<double, 3>, 3> m = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    std::array<double, 3> t = {0, 0, 0};
 };
 
 /// Author-numbered residue identity, as PDB records cite residues.
@@ -453,5 +453,4 @@ std::string het_key(const ResidueId& id);
 /// *why when why is not null.
 bool structures_equal(const Structure& a, const Structure& b, std::string* why = nullptr);
 
-} // namespace structure
-} // namespace Vallis::MolIO
+} // namespace Vallis::MolIO::structure
