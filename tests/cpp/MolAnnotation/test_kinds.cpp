@@ -51,6 +51,13 @@ std::vector<BrokenCase> broken_cases() {
                          r.AddTarget(Target::Atom(atom(1)));
                          return std::make_shared<RegionAnnotation>(r);
                      }});
+    cases.push_back({"RegionSubjectIsFragmentOfResiduesAndAtoms", [] {
+                         RegionAnnotation r;
+                         Target fragment = Target::FragmentOfResidues({residue(1), residue(2)});
+                         fragment.atoms = {atom(1)};
+                         r.AddTarget(fragment);
+                         return std::make_shared<RegionAnnotation>(r);
+                     }});
     cases.push_back({"RegionSubjectIsFragmentOfAtoms", [] {
                          RegionAnnotation r;
                          r.AddTarget(Target::FragmentOfAtoms({atom(1), atom(2)}));
@@ -171,10 +178,18 @@ TEST(RegionAnnotation, FromAnnotationRefusesAnotherKind) {
     EXPECT_THROW(RegionAnnotation::FromAnnotation(Annotation("site")), std::invalid_argument);
 }
 
+TEST(RegionAnnotation, FromAnnotationValidates) {
+    EXPECT_THROW(RegionAnnotation::FromAnnotation(Annotation("region")), std::invalid_argument);
+    Annotation valid("region");
+    valid.AddTarget(Target::ResidueRange("A", 1, ' ', 5, ' '));
+    EXPECT_NO_THROW(RegionAnnotation::FromAnnotation(valid));
+}
+
 TEST(RegionAnnotation, FromAnnotationKeepsTheContent) {
     Annotation plain("region");
     plain.SetId("r2");
     plain.SetType("helix");
+    plain.AddTarget(Target::ResidueRange("A", 1, ' ', 5, ' '));
     const RegionAnnotation r = RegionAnnotation::FromAnnotation(plain);
     EXPECT_EQ(r.GetId(), "r2");
     EXPECT_EQ(r.GetRegionType(), "helix");
@@ -210,6 +225,12 @@ TEST(SegmentAnnotation, OrganismAndTaxonIdAreProperties) {
     EXPECT_EQ(s.GetOrganism(), "Homo sapiens");
     EXPECT_EQ(s.GetTaxonId(), 9606);
     EXPECT_EQ(s.GetProperty("taxon_id").AsInt(), 9606);
+}
+
+TEST(SegmentAnnotation, FromAnnotationValidates) {
+    EXPECT_THROW(SegmentAnnotation::FromAnnotation(Annotation("segment")), std::invalid_argument);
+    const SegmentAnnotation valid = valid_reference_segment();
+    EXPECT_NO_THROW(SegmentAnnotation::FromAnnotation(valid));
 }
 
 TEST(SegmentAnnotation, FromAnnotationRefusesAnotherKind) {

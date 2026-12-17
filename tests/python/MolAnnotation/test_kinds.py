@@ -48,6 +48,15 @@ def test_from_annotation_refuses_another_kind():
         RegionAnnotation.FromAnnotation(Annotation("site"))
 
 
+def test_typed_rejects_an_invalid_annotation_of_the_kind():
+    from vallis.chem.MolAnnotation import Annotation, typed
+
+    with pytest.raises(ValueError):
+        typed(Annotation("region"))
+    with pytest.raises(ValueError):
+        typed(Annotation("segment"))
+
+
 def test_constants_and_segment_accessors():
     from vallis.chem.MolAnnotation import (
         KIND_REGION,

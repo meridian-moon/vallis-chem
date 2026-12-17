@@ -65,7 +65,8 @@ public:
     static RegionAnnotation OfResidues(std::string region_type, std::string chain, int begin_number,
                                        char begin_icode, int end_number, char end_icode,
                                        std::string component = "");
-    /// \brief Copy a generic annotation; throws std::invalid_argument for another kind.
+    /// \brief Copy a generic annotation as a validated typed one.
+    /// \throws std::invalid_argument for another kind or an invalid annotation of this kind.
     static RegionAnnotation FromAnnotation(const Annotation& annotation);
 
     void Validate() const override;
@@ -103,7 +104,8 @@ public:
     static SegmentAnnotation OfResidues(std::string segment_type, std::string chain,
                                         int begin_number, char begin_icode, int end_number,
                                         char end_icode, std::string component = "");
-    /// \brief Copy a generic annotation; throws std::invalid_argument for another kind.
+    /// \brief Copy a generic annotation as a validated typed one.
+    /// \throws std::invalid_argument for another kind or an invalid annotation of this kind.
     static SegmentAnnotation FromAnnotation(const Annotation& annotation);
 
     void Validate() const override;

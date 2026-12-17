@@ -15,10 +15,10 @@ void no_rules(const Annotation&) {}
 } // namespace
 
 KindRegistry::KindRegistry() {
-    validators_.emplace(
-        KIND_REGION, [](const Annotation& a) { RegionAnnotation::FromAnnotation(a).Validate(); });
-    validators_.emplace(
-        KIND_SEGMENT, [](const Annotation& a) { SegmentAnnotation::FromAnnotation(a).Validate(); });
+    validators_.emplace(KIND_REGION,
+                        [](const Annotation& a) { RegionAnnotation::FromAnnotation(a); });
+    validators_.emplace(KIND_SEGMENT,
+                        [](const Annotation& a) { SegmentAnnotation::FromAnnotation(a); });
     // The classes for these kinds arrive in a later task.
     validators_.emplace(KIND_SITE, no_rules);
     validators_.emplace(KIND_CONNECTION, no_rules);

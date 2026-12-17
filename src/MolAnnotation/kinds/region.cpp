@@ -17,7 +17,7 @@ bool is_region_subject(const Target& target) {
         case TargetForm::RESIDUE_RANGE:
             return true;
         case TargetForm::FRAGMENT:
-            return !target.residues.empty();
+            return !target.residues.empty() && target.atoms.empty();
         default:
             return false;
     }
@@ -60,6 +60,7 @@ RegionAnnotation RegionAnnotation::FromAnnotation(const Annotation& annotation) 
     }
     RegionAnnotation region;
     static_cast<Annotation&>(region) = annotation;
+    region.Validate();
     return region;
 }
 

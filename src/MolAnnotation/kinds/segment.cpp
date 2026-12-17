@@ -70,6 +70,7 @@ SegmentAnnotation SegmentAnnotation::FromAnnotation(const Annotation& annotation
     }
     SegmentAnnotation segment;
     static_cast<Annotation&>(segment) = annotation;
+    segment.Validate();
     return segment;
 }
 
