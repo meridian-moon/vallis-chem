@@ -239,7 +239,9 @@ def test_linking_on_the_installed_package():
 def _installed_package_is_editable() -> bool:
     spec = importlib.util.find_spec("vallis.chem")
     locations = spec.submodule_search_locations if spec else None
-    return bool(locations) and check._is_editable(Path(next(iter(locations))))
+    if not locations:
+        return False
+    return check._is_editable(Path(next(iter(locations))))
 
 
 # CI runs this module against an installed wheel, where no note is due.

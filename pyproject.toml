@@ -140,7 +140,7 @@ known-first-party = ["vallis"]
 
 [tool.mypy]
 python_version = "3.11"
-mypy_path = "python"
+mypy_path = ["python", "tests/python"]
 namespace_packages = true
 explicit_package_bases = true
 files = ["python/vallis", "scripts", "tests"]
