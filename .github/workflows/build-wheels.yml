@@ -160,6 +160,7 @@ jobs:
           /opt/testenv/bin/python scripts/check_wheel.py linking vallis.chem
           # The alias-cache test skips when patchelf or readelf is missing;
           # here it must run, so anything but "1 passed" fails the step.
+          set -o pipefail
           VALLIS_CHEM_CHECK_INSTALLED=1 /opt/testenv/bin/python -m pytest tests/python/test_runtime_alias_cache.py -rs \
             | tee "$RUNNER_TEMP/alias-cache.log"
           if ! grep -Eq '[^0-9]1 passed' "$RUNNER_TEMP/alias-cache.log"; then
@@ -305,6 +306,7 @@ jobs:
           # The alias-cache test skips when install_name_tool, codesign or
           # otool is missing; here it must run, so anything but "1 passed"
           # fails the step.
+          set -o pipefail
           VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/bin/python" -m pytest tests/python/test_runtime_alias_cache.py -rs \
             | tee "$RUNNER_TEMP/alias-cache.log"
           if ! grep -Eq '[^0-9]1 passed' "$RUNNER_TEMP/alias-cache.log"; then
