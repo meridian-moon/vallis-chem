@@ -7,17 +7,21 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "migration" / "run_tests.sh"
 
 
-def run_script(repo: Path, build: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def run_script(
+    repo: Path, build: Path, env: dict[str, str], cwd: Path | None = None
+) -> subprocess.CompletedProcess[str]:
     """Run ``run_tests.sh`` over empty repository and build directories.
 
     :param repo: The repository root argument.
     :param build: The build directory argument.
     :param env: The complete environment for the script.
+    :param cwd: The directory to run the script from, or None for the current one.
     :returns: The completed process, with text output captured.
     """
     return subprocess.run(
         ["bash", str(SCRIPT), str(repo), str(build)],
         env=env,
+        cwd=cwd,
         capture_output=True,
         text=True,
         check=False,
@@ -55,3 +59,61 @@ def test_repo_venv_is_used_when_python_is_unset(tmp_path: Path) -> None:
     result = run_script(repo, build, env)
     assert result.returncode == 0
     assert (repo / "used.txt").read_text().strip() == str(interpreter)
+
+
+def make_fake(path: Path, record: Path) -> Path:
+    """Write an executable ``/bin/sh`` stand-in that records ``$0`` and its arguments.
+
+    :param path: Where to create the interpreter.
+    :param record: File the stand-in writes to.
+    :returns: ``path``.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f'#!/bin/sh\necho "$0" > "{record}"\necho "$@" >> "{record}"\nexit 0\n')
+    path.chmod(0o755)
+    return path
+
+
+def env_without_python() -> dict[str, str]:
+    return {key: value for key, value in os.environ.items() if key != "PYTHON"}
+
+
+def test_relative_python_resolves_from_the_callers_directory(tmp_path: Path) -> None:
+    repo, build = make_dirs(tmp_path)
+    caller = tmp_path / "caller"
+    interpreter = make_fake(caller / "bin" / "python", tmp_path / "used.txt")
+    env = {**os.environ, "PYTHON": "bin/python"}
+    result = run_script(repo, build, env, cwd=caller)
+    assert result.returncode == 0, result.stderr
+    lines = (tmp_path / "used.txt").read_text().splitlines()
+    assert Path(lines[0]).resolve() == interpreter.resolve()
+    assert lines[1].startswith(
+        f"-m pytest tests --report-log={build.resolve()}/results/repo-py.jsonl"
+    )
+
+
+def test_scripts_python_exe_is_used_when_bin_python_is_missing(tmp_path: Path) -> None:
+    repo, build = make_dirs(tmp_path)
+    interpreter = make_fake(repo / ".venv" / "Scripts" / "python.exe", tmp_path / "used.txt")
+    result = run_script(repo, build, env_without_python())
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "used.txt").read_text().splitlines()[0] == str(interpreter)
+
+
+def test_python3_on_path_is_the_fallback(tmp_path: Path) -> None:
+    repo, build = make_dirs(tmp_path)
+    interpreter = make_fake(tmp_path / "fakebin" / "python3", tmp_path / "used.txt")
+    env = env_without_python()
+    env["PATH"] = f"{interpreter.parent}{os.pathsep}{env['PATH']}"
+    result = run_script(repo, build, env)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "used.txt").read_text().splitlines()[0] == str(interpreter)
+
+
+def test_empty_python_falls_back_like_unset(tmp_path: Path) -> None:
+    repo, build = make_dirs(tmp_path)
+    interpreter = make_fake(repo / ".venv" / "bin" / "python", tmp_path / "used.txt")
+    env = {**os.environ, "PYTHON": ""}
+    result = run_script(repo, build, env)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "used.txt").read_text().splitlines()[0] == str(interpreter)
