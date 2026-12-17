@@ -129,13 +129,25 @@ def make_record(source: str, index: int, mol: oechem.OEMolBase, result: Any) -> 
     }
 
 
-def _metric_text(value: float) -> str:
+def _metric_text(value: float | None) -> str:
     """Return a metric for the table: a whole number in full, else six significant digits.
 
     ``to_json`` gives every metric as a float, so a count arrives as ``1445.0``;
-    ``:g`` would show a count of a million or more in exponent form.
+    ``:g`` would show a count of a million or more in exponent form. A whole
+    value of 1e15 or more is also left to ``:g`` so that one huge metric does not
+    make a very long cell.
+
+    ``None`` is how a non-finite metric arrives: ``to_json`` writes NaN as JSON
+    ``null`` (``number()`` in ``src/MolHealth/json.cpp``), and calling ``to_json``
+    on results holding ``inf`` and ``-inf`` showed that the JSON library dumps
+    those as ``null`` too.
+
+    :param value: The metric from the result tree, or ``None``.
+    :returns: The text for the table cell, ``"n/a"`` for ``None``.
     """
-    if math.isfinite(value) and value.is_integer():
+    if value is None:
+        return "n/a"
+    if math.isfinite(value) and value.is_integer() and abs(value) < 1e15:
         return str(int(value))
     return f"{value:g}"
 

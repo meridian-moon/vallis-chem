@@ -7,8 +7,9 @@
   instead of writing through it. A failure while annotating keeps the report
   written so far, and an annotation write error no longer drops report lines
   still in the buffer.
-- The summary table prints whole metric values in full instead of rounding
-  them to six significant digits.
+- The summary table prints whole metric values below 1e15 in full instead of
+  rounding them to six significant digits, and larger ones in exponent form. A
+  metric that is not a finite number prints `n/a` instead of stopping the run.
 - When a molecule's result cannot be recorded because it holds text that is
   not valid UTF-8, `mol_doctor check` says so instead of printing the JSON
   library's raw message.
