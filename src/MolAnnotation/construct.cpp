@@ -123,21 +123,28 @@ bool has_backbone(const std::set<std::string>& atom_names) {
 }
 
 /// The chain's observed protein polymer residues in residue order (first atom). A residue
-/// belongs to the polymer when its name gives a one-letter code, OEBio calls it a standard
-/// protein residue, or it has the N, CA and C backbone; an unknown or unrecognised modified
-/// residue stays in the chain as X. Waters and ligands without that backbone are left out.
+/// belongs to the polymer when its name gives a one-letter code or OEBio calls it a standard
+/// protein residue. A residue known only by its N, CA and C backbone atoms stays in the chain as
+/// X when the entity sequence names it or, without an entity, when it is peptide-bonded to a
+/// polymer residue. PDB files often put cofactors and free amino acids (SAM, SAH) under the
+/// protein's chain id, and those carry atoms named N, CA and C too; requiring the entity name or a
+/// peptide bond leaves them out with the waters and other ligands.
 Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& chain,
                              const std::string& component,
-                             const std::map<std::string, std::string>& parents) {
+                             const std::map<std::string, std::string>& parents,
+                             const structure::Entity* entity) {
     struct Candidate {
         int number = 0;
         char insertion = ' ';
         std::string name;
         bool standard = false;
         std::set<std::string> atom_names;
+        const OEChem::OEAtomBase* n_atom = nullptr;
+        const OEChem::OEAtomBase* c_atom = nullptr;
     };
     std::vector<Candidate> candidates;
     std::map<std::tuple<int, char, std::string>, std::size_t> index;
+    std::map<unsigned int, std::size_t> candidate_of_atom;
     for (OESystem::OEIter<const OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (!OEChem::OEHasResidue(atom)) {
             continue;
@@ -158,21 +165,75 @@ Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& ch
             candidate.standard = OEBio::OEIsStandardProteinResidue(residue);
             candidates.push_back(candidate);
         }
-        candidates[found->second].atom_names.insert(trimmed(atom->GetName()));
+        Candidate& candidate = candidates[found->second];
+        const std::string atom_name = trimmed(atom->GetName());
+        candidate.atom_names.insert(atom_name);
+        if (atom_name == "N" && candidate.n_atom == nullptr) {
+            candidate.n_atom = &*atom;
+        } else if (atom_name == "C" && candidate.c_atom == nullptr) {
+            candidate.c_atom = &*atom;
+        }
+        candidate_of_atom.emplace(atom->GetIdx(), found->second);
+    }
+
+    std::vector<char> letters(candidates.size(), 'X');
+    std::vector<bool> polymer(candidates.size(), false);
+    std::vector<std::size_t> backbone_only;
+    std::set<std::string> entity_names;
+    if (entity != nullptr) {
+        entity_names.insert(entity->sequence.begin(), entity->sequence.end());
+    }
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        const Candidate& candidate = candidates[i];
+        letters[i] = one_letter_code(candidate.name, parents);
+        if (letters[i] != 'X' || candidate.standard) {
+            polymer[i] = true;
+        } else if (has_backbone(candidate.atom_names)) {
+            if (entity == nullptr) {
+                backbone_only.push_back(i);
+            } else {
+                polymer[i] = entity_names.count(candidate.name) > 0;
+            }
+        }
+    }
+
+    // True when the atom is bonded to an atom of the given name in another polymer residue.
+    const auto links_polymer = [&](const OEChem::OEAtomBase* atom, std::size_t self,
+                                   const char* partner) {
+        if (atom == nullptr) {
+            return false;
+        }
+        for (OESystem::OEIter<const OEChem::OEAtomBase> other = atom->GetAtoms(); other; ++other) {
+            const auto owner = candidate_of_atom.find(other->GetIdx());
+            if (owner != candidate_of_atom.end() && owner->second != self &&
+                polymer[owner->second] && trimmed(other->GetName()) == partner) {
+                return true;
+            }
+        }
+        return false;
+    };
+    // Without an entity, a backbone-only residue joins the polymer through a peptide bond (its N
+    // to a C, or its C to an N) with a polymer residue; repeat so runs of such residues join too.
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const std::size_t i : backbone_only) {
+            if (!polymer[i] && (links_polymer(candidates[i].n_atom, i, "C") ||
+                                links_polymer(candidates[i].c_atom, i, "N"))) {
+                polymer[i] = true;
+                grew = true;
+            }
+        }
     }
 
     Construct construct;
     std::set<std::pair<int, char>> seen;
-    for (const Candidate& candidate : candidates) {
-        const char letter = one_letter_code(candidate.name, parents);
-        if (letter == 'X' && !candidate.standard && !has_backbone(candidate.atom_names)) {
-            continue;
-        }
-        if (!seen.emplace(candidate.number, candidate.insertion).second) {
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        const Candidate& candidate = candidates[i];
+        if (!polymer[i] || !seen.emplace(candidate.number, candidate.insertion).second) {
             continue;
         }
         ConstructResidue slot;
-        slot.code = letter;
+        slot.code = letters[i];
         slot.observed = true;
         slot.key =
             ResidueKey{chain, candidate.number, candidate.insertion, candidate.name, component};
@@ -405,14 +466,16 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
 }
 
 /// Place the observed residues of a chain by label_seq_id and mark expression tags; false when
-/// no observed residue could be placed at a position of the entity sequence. Throws
-/// std::invalid_argument when a placed residue's letter differs from the entity's there.
+/// no observed residue could be placed at a position of the entity sequence. A residue whose
+/// letter differs from the entity's is skipped, so another variant at the same label position
+/// can take it; throws std::invalid_argument when no variant at a position matches.
 bool place_residues(const structure::Structure& header, const structure::Entity& entity,
                     const std::string& chain, const std::string& component,
                     const std::map<std::string, std::string>& parents,
                     std::vector<ConstructResidue>& residues) {
     const auto tags = expression_tag_numbers(header, chain);
     std::vector<int> numbers(residues.size(), 0);
+    std::vector<bool> mismatched(residues.size(), false);
     bool placed_any = false;
     if (!header.models.empty()) {
         for (const structure::Chain& model_chain : header.models.front().chains) {
@@ -430,7 +493,9 @@ bool place_residues(const structure::Structure& header, const structure::Entity&
                 }
                 ConstructResidue& slot = residues[static_cast<std::size_t>(position) - 1];
                 if (one_letter_code(residue.name, parents) != slot.code) {
-                    throw std::invalid_argument(mismatch_message(chain));
+                    // Another variant at this position (microheterogeneity) may still match.
+                    mismatched[static_cast<std::size_t>(position) - 1] = true;
+                    continue;
                 }
                 slot.observed = true;
                 slot.key =
@@ -439,6 +504,11 @@ bool place_residues(const structure::Structure& header, const structure::Entity&
                 numbers[static_cast<std::size_t>(position) - 1] = residue.seq_num;
                 placed_any = true;
             }
+        }
+    }
+    for (std::size_t i = 0; i < residues.size(); ++i) {
+        if (mismatched[i] && !residues[i].observed) {
+            throw std::invalid_argument(mismatch_message(chain));
         }
     }
     if (placed_any) {
@@ -473,7 +543,7 @@ Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain
         } else {
             // Derived label ids number the observed residues from 1 and say nothing about
             // positions in the entity sequence (a PDB-format record), so place them by sequence.
-            const Construct observed = observed_construct(mol, chain, component, parents);
+            const Construct observed = observed_construct(mol, chain, component, parents, entity);
             if (!observed.residues.empty()) {
                 place_by_sequence(header, chain, observed, parents, construct.residues);
                 const auto tags = expression_tag_numbers(header, chain);
@@ -492,7 +562,7 @@ Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain
         }
     }
 
-    Construct construct = observed_construct(mol, chain, component, parents);
+    Construct construct = observed_construct(mol, chain, component, parents, entity);
     if (construct.residues.empty()) {
         throw std::invalid_argument("chain '" + chain + "' has no protein residues");
     }

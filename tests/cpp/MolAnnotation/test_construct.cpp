@@ -235,6 +235,52 @@ TEST(Construct, UnknownPolymerResidueIsKeptAsX) {
     EXPECT_EQ(c.residues[9].key.name, "ZZZ");
 }
 
+// Chain E: SEQRES ALA GLY SER, plus a SAH ligand (HETATM 201, atoms named N, CA and C) under
+// the same chain id that SEQRES does not list.
+TEST(Construct, LigandWithBackboneAtomNamesIsLeftOffTheEntity) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "construct_placement.pdb");
+    const Construct c = build_construct(mol, "E");
+    EXPECT_TRUE(c.from_entity);
+    EXPECT_EQ(construct_codes(c), "AGS");
+    EXPECT_EQ(count_observed(c), 3u);
+    EXPECT_EQ(c.residues.back().key.name, "SER");
+}
+
+TEST(Construct, LigandWithBackboneAtomNamesIsLeftOutWithoutHeader) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "construct_placement.pdb");
+    OEChem::OEClearPDBData(mol);
+    OEChem::OEClearMMCIFData(mol);
+    const Construct c = build_construct(mol, "E");
+    EXPECT_FALSE(c.from_entity);
+    EXPECT_EQ(construct_codes(c), "AGS");
+    EXPECT_EQ(c.residues.back().key.number, 3);
+}
+
+// Microheterogeneity: two residue names at one label position. The variant listed first
+// disagrees with the entity; the other matches and takes the position.
+TEST(Construct, LabelledVariantThatDisagreesYieldsToAMatchingVariant) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "mmcif/2rh1.cif.gz");
+    const Construct original = build_construct(mol, "A");
+    const ConstructResidue& expected = original.residues[35];
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);
+        if (residue.GetExtChainID() == std::string("A") && residue.GetResidueNumber() == 29) {
+            residue.SetName(expected.code == 'W' ? "ALA" : "TRP");
+            OEChem::OEAtomSetResidue(atom, residue);
+            break;
+        }
+    }
+    const Construct c = build_construct(mol, "A");
+    ASSERT_EQ(c.residues.size(), original.residues.size());
+    EXPECT_EQ(count_observed(c), count_observed(original));
+    EXPECT_TRUE(c.residues[35].observed);
+    EXPECT_EQ(c.residues[35].key.number, 29);
+    EXPECT_EQ(c.residues[35].key.name, expected.key.name);
+}
+
 TEST(Construct, WithoutHeaderUsesObservedResidues) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1crn.pdb");
