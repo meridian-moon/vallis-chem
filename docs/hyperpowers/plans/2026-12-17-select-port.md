@@ -36,7 +36,7 @@
 - A `Select` adapter used after the caller drops its last reference to the molecule (`pred = Select(mol, "all"); del mol; list(pred)`): the adapter keeps the molecule alive and iteration works (Task 6).
 - An adapter combined through OpenEye's own predicate combinators, which copy their arguments through `CreateCopy` (`oechem.OEAndAtom(Select(mol, "protein"), HasAtomName("CA"))`, `oechem.OENotAtom(ResidueSelector(...))`): counts match the selection language's `and`/`not`, and no crash when the originals are collected first (Task 6).
 - A `Selection` taken from `Select.get_selection()` after the `Select` is collected: still valid and prints the same canonical form (Task 5).
-- An empty or whitespace-only selection string: `select(mol, "")` and `select(mol, "   ")` return every atom index, `parse("").is_empty()` is true (Task 6).
+- An empty or whitespace-only selection string: `select(mol, "")` returns every atom index and `parse("").is_empty()` is true; `select(mol, "   ")` raises `ValueError`, as oeselect does (Task 6). Correction (2026-12-18): this line first expected whitespace to select all; oeselect raises on it (`src/Parser.cpp:284,1166` at 9245651), and the spec ports behavior unchanged.
 - A non-OpenEye object passed as the molecule (`select("not a mol", "all")`, `Select(None, "all")`): `TypeError`, not a crash (Task 6).
 
 ## Grounding
@@ -392,7 +392,7 @@ New tests in `test_select.py` (`TestPortAdditions`), each from the Review Focus 
 - `test_parse_errors_raise_value_error`: `"name CA and ("` raises `ValueError` from `parse`, `select`, `count` and `Select(mol, ...)`.
 - `test_select_keeps_molecule_alive`: `pred = Select(mol, "all"); n = mol.NumAtoms(); del mol; gc.collect(); assert len(list(pred)) == n`.
 - `test_adapters_in_openeye_combinators`: `oechem.OECount(mol, oechem.OEAndAtom(Select(mol, "resn ALA"), HasAtomName("CA"))) == count(mol, "resn ALA and name CA")`, and `oechem.OECount(mol, oechem.OENotAtom(ResidueSelector("ALA:1: :A"))) == count(mol, "not resn ALA")` with the originals created inline so only OpenEye's copies survive (run `gc.collect()` before counting).
-- `test_empty_selection_selects_all`: `select(mol, "") == select(mol, "   ") == list(range(mol.NumAtoms()))` for `simple_mol`, and `parse("").is_empty()`.
+- `test_empty_selection_selects_all`: `select(mol, "") == list(range(mol.NumAtoms()))` for `simple_mol`, `parse("").is_empty()`, and `select(mol, "   ")` raises `ValueError` (oeselect behavior; see the Review Focus correction).
 - `test_non_molecule_raises_type_error`: `select("not a mol", "all")` and `Select(None, "all")` raise `TypeError`.
 
 - [ ] **Step 2: Remove the collect-ignore and see the tests fail**
