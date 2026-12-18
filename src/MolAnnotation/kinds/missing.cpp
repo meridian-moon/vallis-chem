@@ -2,6 +2,7 @@
 
 #include "kind_support.h"
 
+#include <limits>
 #include <stdexcept>
 
 namespace Vallis::MolAnnotation {
@@ -124,23 +125,44 @@ void MissingAnnotation::Validate() const {
                                         "missing residues need a segment_position of "
                                         "n_terminal, internal or c_terminal");
         }
-        const std::size_t wanted = expected_anchors(GetSegmentPosition());
-        const std::size_t found = Anchors().size();
-        if (found != wanted) {
-            throw std::invalid_argument(describe(*this) + "a " + GetSegmentPosition() +
-                                        " gap needs " + std::to_string(wanted) +
-                                        " ANCHOR target(s), found " + std::to_string(found));
+        if (HasProperty("length")) {
+            const Value& length = GetProperty("length");
+            if (length.Kind() != ValueKind::INTEGER || length.AsInt() < 0 ||
+                length.AsInt() > std::numeric_limits<int>::max()) {
+                throw std::invalid_argument(describe(*this) +
+                                            "length must be a non-negative integer that fits in "
+                                            "an int");
+            }
+        }
+        const std::vector<Target> anchors = Anchors();
+        // The C anchor is the residue before the gap and the N anchor the one after it.
+        std::size_t c_anchors = 0;
+        std::size_t n_anchors = 0;
+        for (const Target& target : anchors) {
+            if (target.form != TargetForm::ATOM) {
+                throw std::invalid_argument(describe(*this) +
+                                            "missing-residue ANCHOR targets must be ATOM targets");
+            }
+            c_anchors += target.atom.atom_name == "C" ? 1 : 0;
+            n_anchors += target.atom.atom_name == "N" ? 1 : 0;
+        }
+        const std::string& position = GetSegmentPosition();
+        const std::size_t wanted_c = position == SEGMENT_N_TERMINAL ? 0 : 1;
+        const std::size_t wanted_n = position == SEGMENT_C_TERMINAL ? 0 : 1;
+        if (anchors.size() != expected_anchors(position) || c_anchors != wanted_c ||
+            n_anchors != wanted_n) {
+            throw std::invalid_argument(
+                describe(*this) + "a " + position + " gap needs " + std::to_string(wanted_c) +
+                " C and " + std::to_string(wanted_n) + " N ANCHOR atom target(s), found " +
+                std::to_string(anchors.size()) + " anchor(s)");
         }
     } else if (type == MISSING_ATOMS) {
-        std::size_t residues = 0;
-        for (const Target& target : TargetsWithRole(ROLE_SUBJECT)) {
-            residues += target.form == TargetForm::RESIDUE ? 1 : 0;
-        }
-        if (residues != 1) {
+        const std::vector<Target> subjects = TargetsWithRole(ROLE_SUBJECT);
+        if (subjects.size() != 1 || subjects[0].form != TargetForm::RESIDUE) {
             throw std::invalid_argument(describe(*this) +
-                                        "missing atoms need exactly one RESIDUE SUBJECT target, "
-                                        "found " +
-                                        std::to_string(residues));
+                                        "missing atoms need exactly one SUBJECT target, of form "
+                                        "RESIDUE, found " +
+                                        std::to_string(subjects.size()) + " subject(s)");
         }
         if (!HasProperty("atom_names") || GetProperty("atom_names").Kind() != ValueKind::LIST ||
             GetProperty("atom_names").AsList().empty()) {

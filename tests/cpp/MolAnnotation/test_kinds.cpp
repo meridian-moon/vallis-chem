@@ -586,6 +586,53 @@ std::vector<BrokenCase> broken_variant_missing_cases() {
                          return std::make_shared<MissingAnnotation>(
                              MissingAnnotation::Atoms(residue(1), {}));
                      }});
+    cases.push_back({"MissingInternalResidueFormAnchor", [] {
+                         MissingAnnotation m;
+                         m.SetMissingType(MISSING_RESIDUES);
+                         m.SetSegmentPosition(SEGMENT_INTERNAL);
+                         m.AddTarget(Target::Residue(residue(1), ROLE_ANCHOR));
+                         m.AddTarget(Target::Atom(AtomKey{residue(6), "N", ' '}, ROLE_ANCHOR));
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingInternalTwoCAnchors", [] {
+                         MissingAnnotation m;
+                         m.SetMissingType(MISSING_RESIDUES);
+                         m.SetSegmentPosition(SEGMENT_INTERNAL);
+                         m.AddTarget(Target::Atom(AtomKey{residue(1), "C", ' '}, ROLE_ANCHOR));
+                         m.AddTarget(Target::Atom(AtomKey{residue(6), "C", ' '}, ROLE_ANCHOR));
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingNTerminalCAnchor", [] {
+                         return std::make_shared<MissingAnnotation>(
+                             MissingAnnotation::ResiduesAfter(SEGMENT_N_TERMINAL, 4, residue(1)));
+                     }});
+    cases.push_back({"MissingCTerminalNAnchor", [] {
+                         return std::make_shared<MissingAnnotation>(
+                             MissingAnnotation::ResiduesBefore(SEGMENT_C_TERMINAL, 4, residue(6)));
+                     }});
+    cases.push_back({"MissingLengthString", [] {
+                         MissingAnnotation m = MissingAnnotation::ResiduesBetween(
+                             SEGMENT_INTERNAL, 4, residue(1), residue(6));
+                         m.SetProperty("length", Value::FromString("four"));
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingLengthNegative", [] {
+                         MissingAnnotation m = MissingAnnotation::ResiduesBetween(
+                             SEGMENT_INTERNAL, 4, residue(1), residue(6));
+                         m.SetProperty("length", Value::FromInt(-2));
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingLengthTooLargeForInt", [] {
+                         MissingAnnotation m = MissingAnnotation::ResiduesBetween(
+                             SEGMENT_INTERNAL, 4, residue(1), residue(6));
+                         m.SetProperty("length", Value::FromInt(std::int64_t{1099511627776}));
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingAtomsResidueAndPointSubjects", [] {
+                         MissingAnnotation m = MissingAnnotation::Atoms(residue(1), {"CG"});
+                         m.AddTarget(Target::Point(Point3{}));
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
     return cases;
 }
 
@@ -638,6 +685,28 @@ TEST(VariantAnnotation, DeletionNeedsMatchingResidueCount) {
     EXPECT_THROW(VariantAnnotation::Deletion("r", 10, 12, "AB", ORIGIN_CONFLICT).Validate(),
                  std::invalid_argument);
     EXPECT_NO_THROW(VariantAnnotation::Deletion("r", 10, 12, "ABC", ORIGIN_CONFLICT).Validate());
+}
+
+TEST(VariantAnnotation, DeletionLengthBoundaryForASinglePosition) {
+    EXPECT_NO_THROW(VariantAnnotation::Deletion("r", 10, 10, "A", ORIGIN_CONFLICT).Validate());
+    EXPECT_THROW(VariantAnnotation::Deletion("r", 10, 10, "", ORIGIN_CONFLICT).Validate(),
+                 std::invalid_argument);
+}
+
+TEST(MissingAnnotation, EachFactoryValidatesForItsSegmentPosition) {
+    EXPECT_NO_THROW(
+        MissingAnnotation::ResiduesBetween(SEGMENT_INTERNAL, 4, residue(1), residue(6)).Validate());
+    EXPECT_NO_THROW(
+        MissingAnnotation::ResiduesAfter(SEGMENT_C_TERMINAL, 3, residue(10)).Validate());
+    EXPECT_NO_THROW(
+        MissingAnnotation::ResiduesBefore(SEGMENT_N_TERMINAL, 2, residue(3)).Validate());
+    const ResidueKey before = residue(1);
+    const ResidueKey after = residue(6);
+    EXPECT_NO_THROW(MissingAnnotation::Residues(SEGMENT_INTERNAL, 4, &before, &after).Validate());
+    EXPECT_NO_THROW(
+        MissingAnnotation::Residues(SEGMENT_C_TERMINAL, -1, &before, nullptr).Validate());
+    EXPECT_NO_THROW(
+        MissingAnnotation::Residues(SEGMENT_N_TERMINAL, -1, nullptr, &after).Validate());
 }
 
 TEST(VariantAnnotation, MissingOriginIsInvalid) {
