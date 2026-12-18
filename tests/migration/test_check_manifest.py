@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -699,3 +700,108 @@ def test_fingerprint_disposition_covers_both_baselines(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     for prefix in ("undisposed", "duplicate", "invalid"):
         assert prefix not in result.stdout
+
+
+# Hand-written expectations, one or more per rename rule family, so a change
+# to the generator that drifts from the API map shows up here rather than being
+# confirmed by results synthesized from the disposition itself.
+EXPECTED_RENAMES = {
+    # OEFPBatch -> Batch, OEFPSparseBatch -> SparseBatch
+    "OEFPBatchTest.AppendRejectsMismatchedSpecs": "BatchTest.AppendRejectsMismatchedSpecs",
+    "OEFPSparseBatchTest.RowAccessRejectsOutOfRangeRows": (
+        "SparseBatchTest.RowAccessRejectsOutOfRangeRows"
+    ),
+    "tests/python/test_batch_kernels.py::test_oefp_batch_from_molecules_forwards_options": (
+        "tests/python/similarity/test_batch_kernels.py::test_batch_from_molecules_forwards_options"
+    ),
+    # OEFPCount64 -> CountFingerprint64; a bare oefp is dropped
+    "tests/python/test_repr.py::test_oefp_count64_repr": (
+        "tests/python/fingerprint/test_repr.py::test_count_fingerprint64_repr"
+    ),
+    "tests/python/test_repr.py::test_oefp_repr_reports_num_bits_popcount_and_source_type": (
+        "tests/python/fingerprint/test_repr.py::test_repr_reports_num_bits_popcount_and_source_type"
+    ),
+    # DescriptorSet(s) -> Row(s); <family>_descriptors keeps its word
+    "TypedDescriptorSetTest.PreservesMissingValues": "TypedRowTest.PreservesMissingValues",
+    "DescriptorBatchTest.BuildsCsrStorageFromDescriptorSets": (
+        "DescriptorBatchTest.BuildsCsrStorageFromRows"
+    ),
+    "tests/python/test_descriptor_set.py::test_descriptor_set_preserves_missing_values": (
+        "tests/python/descriptor/test_descriptor_set.py::test_row_preserves_missing_values"
+    ),
+    "tests/python/test_descriptor_api.py::test_morgan_descriptors_compare_as_descriptor_sets": (
+        "tests/python/descriptor/test_descriptor_api.py::test_morgan_descriptors_compare_as_rows"
+    ),
+    # DescriptorBatch -> Batch only in descriptor-only Python files
+    "tests/python/test_descriptor_batch.py::test_descriptor_batch_columns_and_subset": (
+        "tests/python/descriptor/test_descriptor_batch.py::test_batch_columns_and_subset"
+    ),
+    "tests/python/test_repr.py::test_descriptor_batch_reprs_and_len": (
+        "tests/python/fingerprint/test_repr.py::test_descriptor_batch_reprs_and_len"
+    ),
+    # Descriptor<Type> -> <Type>; a suite that would collide keeps its name
+    "tests/python/test_descriptor_schema.py::test_descriptor_schema_lookup_and_group_selection": (
+        "tests/python/descriptor/test_descriptor_schema.py::test_schema_lookup_and_group_selection"
+    ),
+    "OpenEyePropertyDescriptorSourceTest.SchemaTagsMatchMordred": (
+        "PropertySourceTest.SchemaTagsMatchMordred"
+    ),
+    "DescriptorSourceTest.OpenEyePrunesToRequestedColumns": (
+        "DescriptorSourceTest.OpenEyePrunesToRequestedColumns"
+    ),
+    "tests/python/test_mordred_descriptors.py::test_mordred_schema_marks_3d_descriptor_prerequisites": (  # noqa: E501
+        "tests/python/descriptor/test_mordred_descriptors.py::test_mordred_schema_marks_3d_prerequisites"
+    ),
+    # kallisto_atom_descriptors -> kallisto_atoms, ..._batch -> kallisto_atom_batch,
+    # sterimol() -> kallisto_sterimol
+    "KallistoDescriptors.MakeKallistoAtomDescriptors2D": "KallistoDescriptors.KallistoAtoms2D",
+    "tests/python/test_kallisto_descriptors.py::test_kallisto_atom_descriptors_conformance": (
+        "tests/python/descriptor/test_kallisto_descriptors.py::test_kallisto_atoms_conformance"
+    ),
+    "tests/python/test_kallisto_descriptors.py::test_kallisto_atom_descriptors_batch": (
+        "tests/python/descriptor/test_kallisto_descriptors.py::test_kallisto_atom_batch"
+    ),
+    "tests/python/test_kallisto_descriptors.py::test_sterimol_function": (
+        "tests/python/descriptor/test_kallisto_descriptors.py::test_kallisto_sterimol_function"
+    ),
+    # TopologicalTorsions -> TopologicalTorsion; <family>_fingerprint -> <family>;
+    # the file path and the parametrize id keep their spelling
+    "TopologicalTorsionsTest.RejectsInvalidOptions": "TopologicalTorsionTest.RejectsInvalidOptions",
+    "tests/python/test_topological_torsions_conformance.py::test_topological_torsions_sparse_fingerprint_matches_rdkit[False-C1CC1]": (  # noqa: E501
+        "tests/python/fingerprint/test_topological_torsions_conformance.py::test_topological_torsion_sparse_matches_rdkit[False-C1CC1]"
+    ),
+    "tests/python/test_morgan_generator.py::test_morgan_fingerprint_cache_distinguishes_options": (
+        "tests/python/fingerprint/test_morgan_generator.py::test_morgan_cache_distinguishes_options"
+    ),
+    # Other API-map type renames
+    "CompareTest.BatchKernelOptionsDefaultsAreStable": "CompareTest.KernelOptionsDefaultsAreStable",
+    "AtomPairTest.GeneratedDescriptorsUseCountedStringKeyValue": (
+        "AtomPairTest.GeneratedDescriptorsUseCountedStringKeys"
+    ),
+}
+
+
+def test_fingerprint_disposition_renames_by_the_api_map() -> None:
+    rows, _ = check_manifest.read_disposition(FINGERPRINT_DISPOSITION)
+    new_ids = {row.old_test_id: row.new_test_ids for row in rows if row.source == "oefp"}
+    assert {old: new_ids.get(old) for old in EXPECTED_RENAMES} == {
+        old: (new,) for old, new in EXPECTED_RENAMES.items()
+    }
+
+
+def test_fingerprint_disposition_drops_removed_oefp_names() -> None:
+    rows, _ = check_manifest.read_disposition(FINGERPRINT_DISPOSITION)
+    leftovers = []
+    for row in rows:
+        if row.source != "oefp":
+            continue
+        for new_id in row.new_test_ids:
+            # The file path keeps oefp's file names (Task 10), and parametrize
+            # ids name molecules, so only the suite, test or function name counts.
+            name = new_id.split("::", 1)[1].split("[", 1)[0] if "::" in new_id else new_id
+            segments = re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z0-9]+", name)
+            if "oefp" in (s.lower() for s in segments) or "descriptorset" in (
+                name.replace("_", "").lower()
+            ):
+                leftovers.append(new_id)
+    assert leftovers == []
