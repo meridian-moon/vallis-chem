@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 
 namespace vallis::chem::health::test {
 
@@ -13,7 +14,7 @@ namespace {
 
 using Point = std::array<double, 3>;
 
-constexpr double DEGREES_PER_RADIAN = 180.0 / 3.14159265358979323846;
+constexpr double DEGREES_PER_RADIAN = 180.0 / std::numbers::pi;
 
 double angle_at(const Point& a, const Point& vertex, const Point& c) {
     const Point u{a[0] - vertex[0], a[1] - vertex[1], a[2] - vertex[2]};

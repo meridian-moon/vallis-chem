@@ -6,6 +6,7 @@
 #include "vallis/chem/health/detail/measure.h"
 
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -13,7 +14,7 @@ namespace vallis::chem::health::test {
 
 namespace {
 
-constexpr double DEGREES_PER_RADIAN = 180.0 / 3.14159265358979323846;
+constexpr double DEGREES_PER_RADIAN = 180.0 / std::numbers::pi;
 
 void set_chain(OEChem::OEAtomBase* atom, const std::string& chain_id) {
     OEChem::OEResidue residue = OEChem::OEAtomGetResidue(atom);

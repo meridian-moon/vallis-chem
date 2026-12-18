@@ -133,7 +133,7 @@ std::vector<std::string> read_tokens(const std::vector<std::string>& lines, std:
         std::string tok;
         while (ss >> tok) out.push_back(tok);
     }
-    if (static_cast<long>(out.size()) < n) {
+    if (std::cmp_less(out.size(), n)) {
         throw FormatError("MolIO: FCHK: too few values for '" + label + "'");
     }
     out.resize(static_cast<std::size_t>(n));
@@ -340,7 +340,7 @@ bool FchkSource::ReadRecord(OEChem::OEMolBase& mol) {
     if (atomic_numbers.empty()) {
         throw FormatError("MolIO: FCHK: missing 'Atomic numbers'");
     }
-    if (static_cast<long>(atomic_numbers.size()) != natom) {
+    if (std::cmp_not_equal(atomic_numbers.size(), natom)) {
         throw FormatError("MolIO: FCHK: atomic-number count does not match atom count");
     }
     if (coords_bohr.empty()) {

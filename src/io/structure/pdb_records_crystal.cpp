@@ -109,8 +109,8 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
         const std::string tag = col(r.first, 1, 6);
         const std::string line = join_line(r);
         const bool is_matrix =
-            tag.size() == 6 && (tag.compare(0, 5, "ORIGX") == 0 ||
-                                tag.compare(0, 5, "SCALE") == 0 || tag.compare(0, 5, "MTRIX") == 0);
+            tag.size() == 6 &&
+            (tag.starts_with("ORIGX") || tag.starts_with("SCALE") || tag.starts_with("MTRIX"));
         const int row = is_matrix ? tag[5] - '1' : -1;
         if (tag == "CRYST1" && !cell_seen) {
             cell_seen = true;
@@ -212,7 +212,7 @@ void read_remark2(const std::vector<PdbRecord>& records, Structure& s) {
             continue;
         }
         const std::string text = col(join_line(r), 12, 80);
-        if (text.compare(0, 11, "RESOLUTION.") != 0) continue;
+        if (!text.starts_with("RESOLUTION.")) continue;
         if (r == split_line("REMARK   2 RESOLUTION. NOT APPLICABLE.")) {
             ++resolution_count;
             not_applicable = true;

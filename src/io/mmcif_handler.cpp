@@ -67,6 +67,10 @@ MmcifSource::MmcifSource(const std::string& path, const oechem::ReaderConfig& cf
     }
 }
 
+// WarnSkipped can throw only while building or reporting its warning (out of memory,
+// or an OEThrow handler that throws). Catching that here would hide the failure instead of
+// terminating, so the choice is left open (BACKLOG.md).
+// NOLINTNEXTLINE(bugprone-exception-escape)
 MmcifSource::~MmcifSource() { WarnSkipped(); }
 
 bool MmcifSource::Next(OEChem::OEGraphMol& mol) {

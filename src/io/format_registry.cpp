@@ -97,16 +97,13 @@ const FormatHandler* FormatRegistry::Lookup(const std::string& raw_path) const {
     const std::string path = ascii_lower(raw_path);
 
     // Fast path: single-entry cache
-    if (!cached_ext_.empty() && path.size() >= cached_ext_.size() &&
-        path.compare(path.size() - cached_ext_.size(), cached_ext_.size(), cached_ext_) == 0) {
+    if (!cached_ext_.empty() && path.ends_with(cached_ext_)) {
         return cached_handler_;
     }
 
     // Tier 1: compound extensions (longest match wins)
     for (const auto& entry : compound_ext_map_) {
-        if (path.size() >= entry.extension.size() &&
-            path.compare(path.size() - entry.extension.size(), entry.extension.size(),
-                         entry.extension) == 0) {
+        if (path.ends_with(entry.extension)) {
             cached_ext_ = entry.extension;
             cached_handler_ = handlers_[entry.handler_index].get();
             return cached_handler_;

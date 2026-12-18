@@ -336,6 +336,8 @@ TEST(MmcifWrite, PatchKeepsEquivalentRawValueAndCreatesNothingTwice) {
     write_mmcif_block(s, out2);
     Structure back = MmcifDocument(out2.str(), "w").ReadBlock(0);
     ASSERT_TRUE(back.meta.resolution.has_value());
+    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*back.meta.resolution, 2.25);
 }
 
@@ -1315,10 +1317,8 @@ void expect_values_survive(const std::string& name, const std::string& source) {
     const auto before = parse_categories(source);
     const auto after = parse_categories(out.str());
     int failures = 0;
-    for (const auto& entry : before) {
-        const std::string& cat = entry.first;
-        const ParsedCategory& src = entry.second;
-        if (is_regenerated_category(cat) || cat.rfind("_vallis_", 0) == 0) continue;
+    for (const auto& [cat, src] : before) {
+        if (is_regenerated_category(cat) || cat.starts_with("_vallis_")) continue;
         const auto found = after.find(cat);
         if (found == after.end()) {
             ADD_FAILURE() << name << ": category " << cat << " missing";

@@ -55,6 +55,8 @@ TEST(PdbCrystal, Remark2ResolutionAndNotApplicable) {
     Structure s;
     from_pdb_records(res, s);
     ASSERT_TRUE(s.meta.resolution);
+    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*s.meta.resolution, 1.5);
     EXPECT_EQ(to_pdb_records(s), res);
     const std::vector<PdbRecord> na = {{"REMARK", "   2"},

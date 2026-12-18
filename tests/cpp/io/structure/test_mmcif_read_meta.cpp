@@ -176,6 +176,8 @@ TEST(MmcifMeta, ExptlMethodsAndResolutionPrecedence) {
     EXPECT_EQ(s.meta.methods,
               (std::vector<std::string>{"X-RAY DIFFRACTION", "NEUTRON DIFFRACTION"}));
     ASSERT_TRUE(s.meta.resolution.has_value());
+    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*s.meta.resolution, 1.90);
     EXPECT_FALSE(s.meta.resolution_not_applicable);
     EXPECT_NE(find_extra(s, "_reflns"), nullptr);
@@ -189,11 +191,15 @@ TEST(MmcifMeta, RefineWinsAndEmIsLastResort) {
         "loop_\n_refine.pdbx_refine_id\n_refine.ls_d_res_high\n'X-RAY DIFFRACTION' 1.5\n"
         "'NEUTRON DIFFRACTION' 2.5\n_reflns.entry_id X\n_reflns.d_resolution_high 1.90\n");
     ASSERT_TRUE(s.meta.resolution.has_value());
+    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*s.meta.resolution, 1.5);
     Structure em = read_meta(
         "_exptl.entry_id X\n_exptl.method 'ELECTRON MICROSCOPY'\n"
         "_em_3d_reconstruction.id 1\n_em_3d_reconstruction.resolution 3.5\n");
     ASSERT_TRUE(em.meta.resolution.has_value());
+    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*em.meta.resolution, 3.5);
 }
 
@@ -918,6 +924,8 @@ hydrog1 hydrog A DC 1 ? N3 ? 1_555 B DG 24 ? N1 ? 1_555 ? ?
     EXPECT_EQ(ss.p2.res.seq_num, 40);
     EXPECT_EQ(ss.p1.symmetry, "1555");
     ASSERT_TRUE(ss.distance.has_value());
+    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*ss.distance, 2.004);
     // GLY 5 CA is an atom of the block, so its element comes from type_symbol;
     // the DG partner has no atom here, so its element comes from the name laid

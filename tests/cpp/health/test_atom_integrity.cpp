@@ -26,7 +26,7 @@ std::string crambin_with_copy(int residue_number, const std::string& name, char 
     std::string text;
     std::string line;
     while (std::getline(file, line)) {
-        const bool is_target = line.compare(0, 6, "ATOM  ") == 0 && line.size() >= 54 &&
+        const bool is_target = line.starts_with("ATOM  ") && line.size() >= 54 &&
                                trimmed(line.substr(12, 4)) == name &&
                                std::stoi(line.substr(22, 4)) == residue_number;
         if (!is_target) {

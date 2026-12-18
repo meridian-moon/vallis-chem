@@ -20,6 +20,9 @@
 namespace vallis::chem::health::data {
 namespace {
 
+// Lengths such as 1.443 and 1.414 are measurements that only happen to lie
+// near log2(e) and sqrt(2).
+// NOLINTBEGIN(modernize-use-std-numbers)
 // clang-format off
 constexpr std::array<AllenRow, 598> ALLEN_ROWS{{
     {1, "As(3)-As(3)", "X2-As-As-X2", "[AsX3:1]-[AsX3:2]", 2.459, 0.011, 8},
@@ -623,6 +626,7 @@ constexpr std::array<AllenRow, 598> ALLEN_ROWS{{
 }};
 // clang-format on
 
+// NOLINTEND(modernize-use-std-numbers)
 } // namespace
 
 RowSpan<AllenRow> allen_rows() { return {ALLEN_ROWS.data(), ALLEN_ROWS.size()}; }

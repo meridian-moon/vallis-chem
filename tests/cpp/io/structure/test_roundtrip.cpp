@@ -176,8 +176,7 @@ std::vector<std::string> lines_starting(const std::string& pdb_text, const std::
     std::istringstream in(pdb_text);
     std::string line;
     while (std::getline(in, line)) {
-        if (line.compare(0, prefix.size(), prefix) == 0)
-            out.push_back(line.substr(0, line.find_last_not_of(' ') + 1));
+        if (line.starts_with(prefix)) out.push_back(line.substr(0, line.find_last_not_of(' ') + 1));
     }
     return out;
 }
@@ -989,7 +988,7 @@ TEST(Roundtrip, PassthroughCompndPolymerMovedToAnotherChainKeepsOnlyTheNewChain)
     bool moved = false;
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p) {
         std::string value = p->GetValue();
-        if (std::string(p->GetTag()) == "SEQRES" && value.compare(0, 6, "   1 A") == 0) {
+        if (std::string(p->GetTag()) == "SEQRES" && value.starts_with("   1 A")) {
             value[5] = 'B';
             moved = true;
         }
@@ -1027,7 +1026,7 @@ TEST(Roundtrip, PassthroughCompndDroppedSeqresChainStaysDropped) {
     bool dropped = false;
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p) {
         const std::string value = p->GetValue();
-        if (std::string(p->GetTag()) == "SEQRES" && value.compare(0, 6, "   1 C") == 0) {
+        if (std::string(p->GetTag()) == "SEQRES" && value.starts_with("   1 C")) {
             dropped = true;
             continue;
         }
@@ -1749,7 +1748,7 @@ TEST(Roundtrip, Lossless_InterleavedIncompleteMtrixEdited) {
     const std::vector<std::string> all = [&] {
         std::vector<std::string> out;
         for (const PdbRecord& r : to_pdb_records(s)) {
-            if (r.first.compare(0, 5, "MTRIX") == 0) out.push_back(join_line(r).substr(0, 10));
+            if (r.first.starts_with("MTRIX")) out.push_back(join_line(r).substr(0, 10));
         }
         return out;
     }();
@@ -2364,7 +2363,7 @@ void expect_raw_values_survive(const std::vector<RawCategory>& before,
                                const std::vector<RawCategory>& after) {
     for (const RawCategory& src : before) {
         const std::string cat = lower(src.name);
-        if (is_regenerated_category(cat) || cat.rfind("_vallis_", 0) == 0) continue;
+        if (is_regenerated_category(cat) || cat.starts_with("_vallis_")) continue;
         const RawCategory* dst = find_category(after, src.name);
         if (dst == nullptr) {
             ADD_FAILURE() << cat << " missing";
@@ -3642,7 +3641,7 @@ TEST(Roundtrip, EditedSeqresReplacesEntityPolySeq) {
     bool edited = false;
     for (PdbRecord& r : pairs) {
         // "  1 A  164  MET ASN ..." -> first residue GLY.
-        if (r.first == "SEQRES" && r.second.compare(0, 6, "   1 A") == 0) {
+        if (r.first == "SEQRES" && r.second.starts_with("   1 A")) {
             const std::size_t met = r.second.find("MET");
             ASSERT_NE(met, std::string::npos);
             r.second.replace(met, 3, "GLY");

@@ -18,6 +18,7 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -943,13 +944,16 @@ TEST(CubeWriter, RoundTripPreservesNonRoundValues) {
     auto tmp = std::filesystem::temp_directory_path() /
                ("oeio_cube_prec_" + std::to_string(getpid()) + ".cube");
 
+    constexpr float E = std::numbers::e_v<float>;
+    constexpr float PI = std::numbers::pi_v<float>;
+
     OEChem::OEMol mol;
     OEChem::OEAtomBase* a = mol.NewAtom(6);
-    const std::array<float, 3> coords = {1.23456789f, -9.87654321f, 3.14159274f};
+    const std::array<float, 3> coords = {1.23456789f, -9.87654321f, PI};
     mol.SetCoords(a, coords.data());
 
     OESystem::OEScalarGrid g(2, 2, 2, 0.75f, 0.75f, 0.75f, 0.5f);
-    const std::vector<float> vals = {0.123456791f, 1.98765433f, 2.71828175f, 3.14159274f,
+    const std::vector<float> vals = {0.123456791f, 1.98765433f, E,           PI,
                                      4.55555553f,  5.12345675f, 6.66666651f, 7.89012337f};
     g.SetValues(vals.data(), 8);
 

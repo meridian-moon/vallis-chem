@@ -6,6 +6,8 @@
 #   modernize-use-nodiscard             not used in this codebase
 #   bugprone-easily-swappable-parameters  flags every (double, double) signature
 #   performance-enum-size               SWIG and JSON code expect plain int enums
+#   modernize-use-designated-initializers  C++20 came for Arrow, not for a style rewrite
+#   modernize-use-ranges                 C++20 came for Arrow, not for a style rewrite
 Checks: >
   -*,
   bugprone-*,
@@ -15,7 +17,9 @@ Checks: >
   -modernize-macro-to-enum,
   -modernize-use-nodiscard,
   -bugprone-easily-swappable-parameters,
-  -performance-enum-size
+  -performance-enum-size,
+  -modernize-use-designated-initializers,
+  -modernize-use-ranges
 WarningsAsErrors: ''
 HeaderFilterRegex: '.*/(include/vallis/chem/(health|io)|src/(health|io)|tests/cpp/(health|io))/.*'
 FormatStyle: file

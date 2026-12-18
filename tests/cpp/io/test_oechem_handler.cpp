@@ -5,8 +5,10 @@
 
 #include <oechem.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -317,18 +319,18 @@ TEST_F(HandlerTest, PositionAdvancesWithEachRecord) {
 
     auto start = source->Position();
     ASSERT_TRUE(start.has_value());
-    EXPECT_EQ(*start, 0u);
+    EXPECT_EQ(start, std::optional<std::uint64_t>{0});
 
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(source->Next(mol));
     auto first = source->Position();
     ASSERT_TRUE(first.has_value());
-    EXPECT_GT(*first, *start);
+    EXPECT_GT(first, start);
 
     ASSERT_TRUE(source->Next(mol));
     auto second = source->Position();
     ASSERT_TRUE(second.has_value());
-    EXPECT_GT(*second, *first);
+    EXPECT_GT(second, first);
 }
 
 namespace {

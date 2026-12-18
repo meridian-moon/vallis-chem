@@ -410,8 +410,8 @@ std::vector<PdbRecord> repair_oechem_compnd(std::vector<PdbRecord> records) {
     };
     const auto is_compnd = [](const PdbRecord& r) { return col(r.first, 1, 6) == "COMPND"; };
     std::size_t first = 0;
-    while (first < records.size() && !(is_compnd(records[first]) &&
-                                       text_of(records[first]).compare(0, 10, "MOLECULE: ") == 0)) {
+    while (first < records.size() &&
+           !(is_compnd(records[first]) && text_of(records[first]).starts_with("MOLECULE: "))) {
         ++first;
     }
     // The value may wrap; its last line is the one before the next token line.

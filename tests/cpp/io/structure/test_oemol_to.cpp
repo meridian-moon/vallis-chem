@@ -291,7 +291,7 @@ TEST(ToOEMol, FileTemplatesSurvivePerception) {
             }
             for (const Atom& at : r.atoms) {
                 ASSERT_TRUE(at.charge.has_value()) << r.name << r.seq_num << " " << at.name;
-                EXPECT_EQ(atom_named(mol, r.seq_num, at.name)->GetFormalCharge(), *at.charge)
+                EXPECT_EQ(atom_named(mol, r.seq_num, at.name)->GetFormalCharge(), at.charge)
                     << r.name << r.seq_num << " " << at.name;
             }
         }
@@ -864,8 +864,7 @@ int edo_het_count(const OEChem::OEMolBase& mol) {
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p) {
         const std::string value = p->GetValue();
         // Columns 8-10 het id, 13 chain, 14-17 number, 21-25 atom count.
-        if (std::string(p->GetTag()).rfind("HET ", 0) == 0 &&
-            value.compare(1, 10, "EDO  A 101") == 0)
+        if (std::string(p->GetTag()).starts_with("HET ") && value.compare(1, 10, "EDO  A 101") == 0)
             return std::stoi(value.substr(14, 5));
     }
     return -1;
@@ -1033,7 +1032,7 @@ TEST(ToOEMol, EmptyTitleWithoutPairsSurvivesMmcif) {
         << text.str();
     const Structure back = MmcifDocument(text.str(), "title").ReadBlock(0);
     ASSERT_TRUE(back.meta.molecule_title.has_value());
-    EXPECT_EQ(*back.meta.molecule_title, "");
+    EXPECT_EQ(back.meta.molecule_title, "");
     OEChem::OEGraphMol mol;
     to_oemol(back, 0, mol);
     EXPECT_EQ(std::string(mol.GetTitle()), "");
@@ -1396,6 +1395,8 @@ TEST(ToOEMol, SeqresEditOnTheMoleculeDerivesLabelIdsAfresh) {
             EXPECT_EQ(after.entity_id, polymer->id) << after.name << " " << after.seq_num;
             ASSERT_TRUE(before.label_seq_id && after.label_seq_id)
                 << after.name << " " << after.seq_num;
+            // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+            // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             EXPECT_EQ(*after.label_seq_id, *before.label_seq_id + 1)
                 << after.name << " " << after.seq_num;
             ++moved;

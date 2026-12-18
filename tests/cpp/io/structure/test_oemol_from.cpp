@@ -790,12 +790,12 @@ std::map<std::string, std::size_t> oeio_bond_rows_per_model(const std::string& t
     std::string line;
     bool rows = false;
     while (std::getline(in, line)) {
-        if (line.rfind("_vallis_bond.pdbx_aromatic_flag", 0) == 0) {
+        if (line.starts_with("_vallis_bond.pdbx_aromatic_flag")) {
             rows = true;
             continue;
         }
         if (!rows) continue;
-        if (line.empty() || line[0] == '#' || line[0] == '_' || line.rfind("loop_", 0) == 0) break;
+        if (line.empty() || line[0] == '#' || line[0] == '_' || line.starts_with("loop_")) break;
         ++out[line.substr(0, line.find(' '))];
     }
     return out;
@@ -908,6 +908,8 @@ TEST(FromOEMol, DisulfideBondsBecomeConnectionsOnce) {
     EXPECT_EQ(c.p1.element, "S");
     EXPECT_EQ(c.p1.res.name, "CYS");
     ASSERT_TRUE(c.distance.has_value());
+    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_NEAR(*c.distance, 2.0, 0.1);
 }
 

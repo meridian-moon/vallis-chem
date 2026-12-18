@@ -1038,7 +1038,7 @@ std::string restored_label_id(const Structure& s, const Residue& r) {
                                 [&r](const Entity& x) { return x.id == r.entity_id; });
     if (e == s.entities.end()) return r.name;
     const int n = *r.label_seq_id;
-    if (n < 1 || n > static_cast<int>(e->sequence.size())) return r.name;
+    if (n < 1 || std::cmp_greater(n, e->sequence.size())) return r.name;
     const std::string& entry = e->sequence[static_cast<std::size_t>(n - 1)];
     if (entry == r.name) return r.name;
     const auto recorded = s.meta.seqres_names.find(entry);

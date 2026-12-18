@@ -94,9 +94,7 @@ std::string body_of(const PdbRecord& r) {
     return value.size() > 5 ? value.substr(5) : std::string();
 }
 
-bool starts_with(const std::string& s, std::string_view prefix) {
-    return s.compare(0, prefix.size(), prefix) == 0;
-}
+bool starts_with(const std::string& s, std::string_view prefix) { return s.starts_with(prefix); }
 
 // --- REMARK 350 -------------------------------------------------------------
 

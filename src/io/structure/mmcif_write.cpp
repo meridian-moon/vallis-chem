@@ -51,7 +51,7 @@ bool quote_breaks(const std::string& value, char quote) {
 
 bool reserved_word(const std::string& value) {
     const std::string v = lower(value);
-    return v.rfind("data_", 0) == 0 || v.rfind("save_", 0) == 0 || v == "loop_" || v == "global_" ||
+    return v.starts_with("data_") || v.starts_with("save_") || v == "loop_" || v == "global_" ||
            v == "stop_" || v == "?" || v == ".";
 }
 

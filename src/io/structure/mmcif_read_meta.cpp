@@ -40,9 +40,7 @@ std::string upper(std::string s) {
     return s;
 }
 
-bool starts_with(const std::string& s, const std::string& prefix) {
-    return s.compare(0, prefix.size(), prefix) == 0;
-}
+bool starts_with(const std::string& s, const std::string& prefix) { return s.starts_with(prefix); }
 
 char first_char_or_space(const std::string& s) { return s.empty() ? ' ' : s[0]; }
 

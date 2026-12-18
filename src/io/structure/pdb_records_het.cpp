@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "pdb_format.h"
@@ -292,7 +293,7 @@ void render_het_lines(const Structure& s, const std::map<std::string, std::strin
         const auto text = texts.find(key);
         const auto count = counts.find(key);
         const bool kept =
-            count != counts.end() && count->second.second == static_cast<int>(r.atom_count);
+            count != counts.end() && std::cmp_equal(count->second.second, r.atom_count);
         out.push_back(
             split_line(format_line("HET    %3s  %c%4d%c  %5d     ", r.id.name.c_str(),
                                    chain_char(r.id.chain), r.id.seq_num, r.id.icode,

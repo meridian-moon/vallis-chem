@@ -1,6 +1,7 @@
 #include "vallis/chem/health/detail/measure.h"
 
 #include <cmath>
+#include <numbers>
 
 namespace vallis::chem::health::geometry {
 
@@ -8,7 +9,7 @@ namespace {
 
 using Vec3 = std::array<double, 3>;
 
-constexpr double PI = 3.14159265358979323846;
+constexpr double PI = std::numbers::pi;
 constexpr double RADIANS_TO_DEGREES = 180.0 / PI;
 
 Vec3 subtract(const Vec3& a, const Vec3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }

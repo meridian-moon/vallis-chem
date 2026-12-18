@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pdb_format.h"
@@ -297,7 +298,7 @@ std::map<std::string, std::string> author_names(
             if (e == by_id.end()) continue;
             const std::vector<std::string>& sequence = e->second->sequence;
             const int n = *r.label_seq_id;
-            if (n < 1 || n > static_cast<int>(sequence.size())) continue;
+            if (n < 1 || std::cmp_greater(n, sequence.size())) continue;
             const std::string& id = sequence[static_cast<std::size_t>(n - 1)];
             if (id.size() > 3 && id != r.name) names.emplace(id, r.name);
         }
@@ -327,7 +328,7 @@ std::optional<std::vector<SeqresBlock>> parse_seqres(const std::vector<PdbRecord
         for (; j < records.size(); ++j) {
             const std::string line = join_line(records[j]);
             if (chain_at(line, 12) != block.chain) break;
-            for (int k = 0; k < static_cast<int>(SEQRES_PER_LINE); ++k) {
+            for (int k = 0; std::cmp_less(k, SEQRES_PER_LINE); ++k) {
                 const std::string name = col(line, 20 + 4 * k, 22 + 4 * k);
                 if (name.empty()) break;
                 block.names.push_back(name);
