@@ -16,6 +16,7 @@
 #include "vallis/chem/MolAnnotation/provenance.h"
 #include "vallis/chem/MolAnnotation/query.h"
 #include "vallis/chem/MolAnnotation/registry.h"
+#include "vallis/chem/MolAnnotation/resolve.h"
 #include "vallis/chem/MolAnnotation/sequence.h"
 #include "vallis/chem/MolAnnotation/target.h"
 #include "vallis/chem/MolAnnotation/value.h"

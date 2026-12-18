@@ -92,6 +92,10 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::InteractionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::VariantAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::MissingAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Query)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::AtomPosition)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::UnresolvedTarget)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ResolveOptions)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Resolution)
 
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
@@ -400,6 +404,31 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::ConstructResidue>)
 %include "vallis/chem/MolAnnotation/annotation_set.h"
 %include "vallis/chem/MolAnnotation/differences.h"
 %include "vallis/chem/MolAnnotation/motifs.h"
+
+// ============================================================================
+// Resolution
+// ============================================================================
+// A Resolution owns its positions and unresolved targets as plain values, so
+// it stays valid after Python collects the set and the molecule. Unresolved
+// returns a reference into the Resolution, so the vector is copied as well.
+MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::UnresolvedTarget>)
+
+%template(AtomPositionVector) std::vector<Vallis::MolAnnotation::AtomPosition>;
+%template(UnresolvedTargetVector) std::vector<Vallis::MolAnnotation::UnresolvedTarget>;
+
+%ignore Vallis::MolAnnotation::AtomPosition::operator<;
+
+// Every cross-runtime OpenEye type checks at the same precedence, so SWIG
+// would treat the molecule and design-unit overloads of resolve as one
+// signature and drop the second. A distinct precedence for the design unit
+// keeps both; the check itself is unchanged.
+%typemap(typecheck, precedence=11) const OEBio::OEDesignUnit& {
+    void *vptr = 0;
+    int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
+    $1 = SWIG_IsOK(res) ? 1 : _vallis_is_oedesignunit($input) ? 1 : 0;
+}
+
+%include "vallis/chem/MolAnnotation/resolve.h"
 
 // ============================================================================
 // Molecule formats and MIME types

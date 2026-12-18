@@ -1,0 +1,147 @@
+"""Tests for resolving annotation targets against molecules and design units."""
+
+import gc
+
+import pytest
+
+
+def _read(name):
+    from openeye import oechem
+
+    mol = oechem.OEGraphMol()
+    assert oechem.OEReadMolecule(oechem.oemolistream(f"tests/data/{name}"), mol)
+    return mol
+
+
+def _key(number, chain="A", name=""):
+    from vallis.chem.MolAnnotation import ResidueKey
+
+    key = ResidueKey()
+    key.chain = chain
+    key.number = number
+    key.name = name
+    return key
+
+
+def _atom_key(number, atom_name):
+    from vallis.chem.MolAnnotation import AtomKey
+
+    key = AtomKey()
+    key.residue = _key(number)
+    key.atom_name = atom_name
+    return key
+
+
+def _add(s, target):
+    from vallis.chem.MolAnnotation import Annotation
+
+    note = Annotation("note")
+    note.AddTarget(target)
+    return s.Add(note)
+
+
+def _index_of(mol, number, atom_name):
+    from openeye import oechem
+
+    for atom in mol.GetAtoms():
+        residue = oechem.OEAtomGetResidue(atom)
+        if residue.GetResidueNumber() == number and atom.GetName().strip() == atom_name:
+            return atom.GetIdx()
+    raise AssertionError(f"no atom {atom_name} in residue {number}")
+
+
+def test_resolution_outlives_the_set_and_the_molecule():
+    from vallis.chem.MolAnnotation import AnnotationSet, Target, resolve
+
+    mol = _read("1crn.pdb")
+    sg = _index_of(mol, 3, "SG")
+    s = AnnotationSet()
+    sg_id = _add(s, Target.Atom(_atom_key(3, "SG")))
+    residue_id = _add(s, Target.Residue(_key(9)))
+    missing_id = _add(s, Target.Residue(_key(999)))
+    r = resolve(s, mol)
+    del mol, s
+    gc.collect()
+
+    positions = r.AtomsFor(sg_id)
+    assert [p.index for p in positions] == [sg]
+    assert positions[0].component == ""
+    assert positions[0].conformer == -1
+    assert len(r.AtomsFor(residue_id)) == 5  # ALA 9: N, CA, C, O, CB
+    assert list(r.AnnotationsOn(sg)) == [sg_id]
+    assert list(r.AnnotationsOn(positions[0])) == [sg_id]
+
+    unresolved = r.Unresolved()
+    assert len(unresolved) == 1
+    assert unresolved[0].annotation_id == missing_id
+    assert unresolved[0].target_index == 0
+    assert unresolved[0].reason == "no residue A:999"
+
+
+def test_values_taken_from_a_resolution_survive_it():
+    from vallis.chem.MolAnnotation import AnnotationSet, Target, resolve
+
+    mol = _read("1crn.pdb")
+    s = AnnotationSet()
+    sg_id = _add(s, Target.Atom(_atom_key(3, "SG")))
+    _add(s, Target.Residue(_key(999)))
+    r = resolve(s, mol)
+    position = r.AtomsFor(sg_id)[0]
+    unresolved = r.Unresolved()[0]
+    assert position.thisown
+    assert unresolved.thisown
+    del r
+    gc.collect()
+    assert position.index == _index_of(mol, 3, "SG")
+    assert unresolved.reason == "no residue A:999"
+
+
+def test_roles_and_names():
+    from vallis.chem.MolAnnotation import ROLE_ANCHOR, ROLE_SUBJECT, AnnotationSet, Target, resolve
+
+    mol = _read("1crn.pdb")
+    s = AnnotationSet()
+    anchored = _add(s, Target.Atom(_atom_key(3, "SG"), ROLE_ANCHOR))
+    wrong_name = _add(s, Target.Residue(_key(9, name="GLY")))
+    r = resolve(s, mol)
+    assert len(r.AtomsFor(anchored, ROLE_ANCHOR)) == 1
+    assert len(r.AtomsFor(anchored, ROLE_SUBJECT)) == 0
+    assert len(r.AtomsFor("unknown")) == 0
+    assert r.Unresolved()[0].annotation_id == wrong_name
+    assert r.Unresolved()[0].reason == "residue name GLY does not match ALA"
+
+
+def test_strict_mode_raises_value_error():
+    from vallis.chem.MolAnnotation import AnnotationSet, ResolveOptions, Target, resolve
+
+    s = AnnotationSet()
+    _add(s, Target.Residue(_key(999)))
+    options = ResolveOptions()
+    options.strict = True
+    with pytest.raises(ValueError, match="annotation a1 target 0: no residue A:999"):
+        resolve(s, _read("1crn.pdb"), options)
+
+
+def test_design_unit_positions_carry_component_tags():
+    from openeye import oechem
+
+    from vallis.chem.MolAnnotation import AnnotationSet, Target, resolve
+
+    ligand, protein, water, other = (oechem.OEGraphMol() for _ in range(4))
+    assert oechem.OESplitMolComplex(ligand, protein, water, other, _read("1IEP.pdb"))
+    du = oechem.OEDesignUnit(protein, ligand)
+    expected = [
+        sorted(a.GetIdx() for a in mol.GetAtoms())
+        for tag, mol in du.GetTaggedComponents(oechem.OEDesignUnitComponents_All)
+        if tag == "ligand"
+    ]
+    assert len(expected) == 1
+    assert expected[0]
+    s = AnnotationSet()
+    component_id = _add(s, Target.Component("ligand"))
+    r = resolve(s, du)
+    del du, s
+    gc.collect()
+    positions = r.AtomsFor(component_id)
+    assert {p.component for p in positions} == {"ligand"}
+    assert [p.index for p in positions] == expected[0]

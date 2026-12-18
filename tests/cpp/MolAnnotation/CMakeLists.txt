@@ -14,6 +14,7 @@ add_executable(vallis_chem_molannotation_tests
     test_query.cpp
     test_registry.cpp
     test_residue_codes.cpp
+    test_resolve.cpp
     test_sequence_map.cpp
     test_target.cpp
     test_value.cpp
