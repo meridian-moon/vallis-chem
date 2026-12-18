@@ -338,7 +338,7 @@ def selector_set(*args: Any) -> Any:
     :param args: A selector string; a molecule and a selection string or
         :class:`Selection`; or a :class:`Select`, whose molecule and
         selection are used.
-    :returns: A ``SelectorSet`` of the selectors.
+    :returns: A tuple of :class:`Selector` objects, in selector order.
     :raises ValueError: When a selector or selection cannot be parsed.
     """
     if len(args) == 1:
