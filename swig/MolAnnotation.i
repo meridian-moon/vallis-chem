@@ -356,3 +356,8 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 %include "vallis/chem/MolAnnotation/sequence.h"
 %include "vallis/chem/MolAnnotation/query.h"
 %include "vallis/chem/MolAnnotation/annotation_set.h"
+
+// ============================================================================
+// Molecule formats and MIME types
+// ============================================================================
+%include "vallis/chem/MolAnnotation/mime.h"

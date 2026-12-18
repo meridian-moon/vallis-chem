@@ -1,6 +1,7 @@
 add_executable(vallis_chem_molannotation_tests
     test_annotation.cpp
     test_annotation_set.cpp
+    test_codec.cpp
     test_kinds.cpp
     test_query.cpp
     test_registry.cpp
@@ -12,6 +13,12 @@ target_compile_definitions(vallis_chem_molannotation_tests
     PRIVATE
         VALLIS_MOLANNOTATION_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"
         $<$<PLATFORM_ID:Windows>:NOGDI>
+)
+
+# The codec declarations are private to libvallis_chem.
+target_include_directories(vallis_chem_molannotation_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/MolAnnotation
 )
 
 target_link_libraries(vallis_chem_molannotation_tests

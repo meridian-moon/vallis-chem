@@ -1,0 +1,238 @@
+#include <gtest/gtest.h>
+
+#include "annotation_test_helpers.h"
+#include "codec.h"
+#include "vallis/chem/MolAnnotation/mime.h"
+#include "vallis/chem/MolAnnotation/value.h"
+
+#include <oechem.h>
+
+#include <array>
+#include <cmath>
+#include <random>
+#include <stdexcept>
+#include <string>
+
+namespace Vallis::MolAnnotation {
+
+namespace {
+
+void read_ligand(OEChem::OEMol& mol) { test::read_test_molecule(mol, "STI_ideal.sdf"); }
+
+OEChem::OEMol round_trip(const OEChem::OEMol& in, MoleculeFormat format) {
+    OEChem::OEMol out;
+    decode_molecule(encode_molecule(in, format), mime_type_of(format), out);
+    return out;
+}
+
+} // namespace
+
+TEST(Base64, RoundTripsEveryByteValue) {
+    std::string all;
+    for (int i = 0; i < 256; ++i) all.push_back(static_cast<char>(i));
+    EXPECT_EQ(base64_decode(base64_encode(all)), all);
+}
+
+TEST(Base64, KnownVector) {
+    EXPECT_EQ(base64_encode("foob"), "Zm9vYg==");
+    EXPECT_EQ(base64_encode("fooba"), "Zm9vYmE=");
+    EXPECT_EQ(base64_encode("foobar"), "Zm9vYmFy");
+    EXPECT_EQ(base64_decode("Zm9vYg=="), "foob");
+}
+
+TEST(Base64, EmptyStringRoundTrips) {
+    EXPECT_EQ(base64_encode(""), "");
+    EXPECT_EQ(base64_decode(""), "");
+}
+
+TEST(Base64, RejectsInvalidInput) {
+    EXPECT_THROW(base64_decode("Zm9v!"), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zm9vY"), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Z=9v"), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zm9v!A=="), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zm9v Zm9v"), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zm9v\n"), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zm9vYg=="
+                               "Zm9v"),
+                 std::invalid_argument); // padding before the end
+    EXPECT_THROW(base64_decode("Zg="), std::invalid_argument);
+    EXPECT_THROW(base64_decode("===="), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zh=="), std::invalid_argument); // non-zero trailing bits
+    EXPECT_THROW(base64_decode(std::string("Zm9\0", 4)), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zm9\xff"), std::invalid_argument);
+    EXPECT_THROW(base64_decode("Zm-_"), std::invalid_argument); // URL-safe alphabet
+}
+
+TEST(Base64, ErrorMessageIsStable) {
+    try {
+        base64_decode("!");
+        FAIL();
+    } catch (const std::invalid_argument& e) {
+        EXPECT_STREQ(e.what(), "invalid base64");
+    }
+}
+
+TEST(MoleculeCodec, MimeTypesAreTheDocumentedStrings) {
+    EXPECT_STREQ(mime_type_of(MoleculeFormat::OEB), "chemical/x-openeye-oeb");
+    EXPECT_STREQ(mime_type_of(MoleculeFormat::SMILES), "chemical/x-daylight-smiles");
+    EXPECT_STREQ(mime_type_of(MoleculeFormat::SDF), "chemical/x-mdl-sdfile");
+    EXPECT_STREQ(mime_type_of(MoleculeFormat::MMCIF), "chemical/x-mmcif");
+    EXPECT_STREQ(mime_type_of(MoleculeFormat::PDB), "chemical/x-pdb");
+}
+
+TEST(MoleculeCodec, OnlyOebIsBase64) {
+    EXPECT_TRUE(encoding_is_base64(MoleculeFormat::OEB));
+    EXPECT_FALSE(encoding_is_base64(MoleculeFormat::SMILES));
+    EXPECT_FALSE(encoding_is_base64(MoleculeFormat::SDF));
+    EXPECT_FALSE(encoding_is_base64(MoleculeFormat::MMCIF));
+    EXPECT_FALSE(encoding_is_base64(MoleculeFormat::PDB));
+}
+
+TEST(MoleculeCodec, OebRoundTripKeepsCoordinatesAndTitle) {
+    OEChem::OEMol in;
+    read_ligand(in);
+    OEChem::OEMol out = round_trip(in, MoleculeFormat::OEB);
+    EXPECT_STREQ(out.GetTitle(), in.GetTitle());
+    ASSERT_EQ(out.NumAtoms(), in.NumAtoms());
+    ASSERT_EQ(out.GetMaxAtomIdx(), in.GetMaxAtomIdx());
+    ASSERT_GT(in.NumAtoms(), 0u);
+    std::array<double, 3> a{};
+    std::array<double, 3> b{};
+    for (unsigned int i = 0; i < in.GetMaxAtomIdx(); ++i) {
+        const OEChem::OEAtomBase* atom_in = in.GetAtom(OEChem::OEHasAtomIdx(i));
+        const OEChem::OEAtomBase* atom_out = out.GetAtom(OEChem::OEHasAtomIdx(i));
+        ASSERT_NE(atom_in, nullptr);
+        ASSERT_NE(atom_out, nullptr);
+        in.GetCoords(atom_in, a.data());
+        out.GetCoords(atom_out, b.data());
+        for (int k = 0; k < 3; ++k) EXPECT_NEAR(a[k], b[k], 1e-6);
+    }
+}
+
+TEST(MoleculeCodec, SmilesRoundTripKeepsGraph) {
+    OEChem::OEMol in;
+    read_ligand(in);
+    OEChem::OEMol out = round_trip(in, MoleculeFormat::SMILES);
+    std::string smiles_in;
+    std::string smiles_out;
+    OEChem::OECreateIsoSmiString(smiles_in, in);
+    OEChem::OECreateIsoSmiString(smiles_out, out);
+    EXPECT_FALSE(smiles_in.empty());
+    EXPECT_EQ(smiles_out, smiles_in);
+}
+
+TEST(MoleculeCodec, SdfRoundTripKeepsAtomCount) {
+    OEChem::OEMol in;
+    read_ligand(in);
+    EXPECT_EQ(round_trip(in, MoleculeFormat::SDF).NumAtoms(), in.NumAtoms());
+}
+
+TEST(MoleculeCodec, MmcifAndPdbRoundTripKeepAtomCount) {
+    OEChem::OEMol in;
+    test::read_test_molecule(in, "1crn.pdb");
+    EXPECT_EQ(round_trip(in, MoleculeFormat::MMCIF).NumAtoms(), in.NumAtoms());
+    EXPECT_EQ(round_trip(in, MoleculeFormat::PDB).NumAtoms(), in.NumAtoms());
+}
+
+TEST(MoleculeCodec, GarbageDataThrows) {
+    OEChem::OEMol m;
+    EXPECT_THROW(decode_molecule("not a molecule", MIME_SDF, m), std::invalid_argument);
+    EXPECT_THROW(decode_molecule("not a molecule", MIME_PDB, m), std::invalid_argument);
+    EXPECT_THROW(decode_molecule("not a molecule", MIME_MMCIF, m), std::invalid_argument);
+    EXPECT_THROW(decode_molecule("not a molecule", MIME_OEB, m), std::invalid_argument);
+}
+
+TEST(MoleculeCodec, GarbageErrorNamesTheMimeType) {
+    OEChem::OEMol m;
+    try {
+        decode_molecule("not a molecule", MIME_SDF, m);
+        FAIL();
+    } catch (const std::invalid_argument& e) {
+        EXPECT_STREQ(e.what(), "molecule data could not be read as chemical/x-mdl-sdfile");
+    }
+}
+
+TEST(MoleculeCodec, EmptyDataThrowsForEveryMimeType) {
+    for (const char* mime : {MIME_OEB, MIME_SMILES, MIME_SDF, MIME_MMCIF, MIME_PDB}) {
+        OEChem::OEMol m;
+        EXPECT_THROW(decode_molecule("", mime, m), std::invalid_argument) << mime;
+    }
+}
+
+TEST(MoleculeCodec, RandomBytesNeverCrashAndThrowOrDecode) {
+    // A fixed seed keeps a failure reproducible.
+    std::mt19937 rng(12345); // NOLINT(bugprone-random-generator-seed)
+    for (const char* mime : {MIME_OEB, MIME_SMILES, MIME_SDF, MIME_MMCIF, MIME_PDB}) {
+        for (int round = 0; round < 20; ++round) {
+            std::string bytes;
+            const std::size_t length = 1 + rng() % 300;
+            for (std::size_t i = 0; i < length; ++i) bytes.push_back(static_cast<char>(rng()));
+            OEChem::OEMol m;
+            try {
+                decode_molecule(bytes, mime, m);
+            } catch (const std::invalid_argument& e) {
+                EXPECT_NE(std::string(e.what()).find("could not be read"), std::string::npos);
+            }
+        }
+    }
+}
+
+TEST(MoleculeCodec, TruncatedOebThrows) {
+    OEChem::OEMol in;
+    read_ligand(in);
+    const std::string bytes = encode_molecule(in, MoleculeFormat::OEB);
+    ASSERT_GT(bytes.size(), 16u);
+    OEChem::OEMol m;
+    for (std::size_t keep : {std::size_t{1}, std::size_t{4}, bytes.size() / 2, bytes.size() - 1}) {
+        EXPECT_THROW(decode_molecule(bytes.substr(0, keep), MIME_OEB, m), std::invalid_argument)
+            << keep;
+    }
+}
+
+TEST(MoleculeCodec, FailedDecodeLeavesNoPartialMolecule) {
+    OEChem::OEMol m;
+    read_ligand(m);
+    EXPECT_THROW(decode_molecule("not a molecule", MIME_SDF, m), std::invalid_argument);
+    EXPECT_EQ(m.NumAtoms(), 0u);
+}
+
+TEST(MoleculeCodec, GarbageDoesNotWriteToStderr) {
+    OEChem::OEMol m;
+    testing::internal::CaptureStderr();
+    for (const char* mime : {MIME_OEB, MIME_SDF, MIME_MMCIF, MIME_PDB}) {
+        EXPECT_THROW(decode_molecule("not a molecule", mime, m), std::invalid_argument);
+    }
+    // OEChem's SMILES reader is lenient with prose, so use an unclosed branch
+    // and ring.
+    EXPECT_THROW(decode_molecule("C(C1CC", MIME_SMILES, m), std::invalid_argument);
+    EXPECT_THROW(decode_molecule("[Xx]", MIME_SMILES, m), std::invalid_argument);
+    EXPECT_EQ(testing::internal::GetCapturedStderr(), "");
+}
+
+TEST(MoleculeCodec, UnknownMimeThrows) {
+    OEChem::OEMol m;
+    EXPECT_THROW(decode_molecule("x", "image/png", m), std::invalid_argument);
+    try {
+        decode_molecule("x", "image/png", m);
+    } catch (const std::invalid_argument& e) {
+        EXPECT_STREQ(e.what(), "unknown molecule MIME type 'image/png'");
+    }
+}
+
+TEST(Value, MoleculeEqualAfterOebRoundTrip) {
+    OEChem::OEMol in;
+    read_ligand(in);
+    OEChem::OEMol out;
+    decode_molecule(encode_molecule(in, MoleculeFormat::OEB), MIME_OEB, out);
+    EXPECT_EQ(Value::FromMolecule(in), Value::FromMolecule(out));
+}
+
+TEST(Value, MoleculeEqualAfterOebRoundTripOfAProtein) {
+    OEChem::OEMol in;
+    test::read_test_molecule(in, "1crn.pdb");
+    OEChem::OEMol out;
+    decode_molecule(encode_molecule(in, MoleculeFormat::OEB), MIME_OEB, out);
+    EXPECT_EQ(Value::FromMolecule(in), Value::FromMolecule(out));
+}
+
+} // namespace Vallis::MolAnnotation
