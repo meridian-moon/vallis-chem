@@ -70,6 +70,19 @@ TEST(Value, QueryMoleculeIsRejected) {
     EXPECT_THROW(Value::FromMolecule(qmol), std::invalid_argument);
 }
 
+TEST(Value, EmptyMoleculeIsRejected) {
+    OEChem::OEGraphMol empty;
+    EXPECT_THROW(Value::FromMolecule(empty), std::invalid_argument);
+    OEChem::OEMol empty_multi;
+    EXPECT_THROW(Value::FromMolecule(empty_multi), std::invalid_argument);
+    try {
+        Value::FromMolecule(empty);
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_STREQ(e.what(), "empty molecules are not supported as values");
+    }
+}
+
 TEST(Value, CopyingAValueSharesTheMolecule) {
     OEChem::OEGraphMol mol;
     OEChem::OESmilesToMol(mol, "CCO");

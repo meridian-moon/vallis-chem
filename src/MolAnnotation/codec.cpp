@@ -167,21 +167,29 @@ std::string encode_molecule(const OEChem::OEMolBase& mol, MoleculeFormat format)
     // OEWriteMolecule takes a mutable molecule but does not modify it. The
     // multi-conformer overload keeps every conformer.
     auto& writable = const_cast<OEChem::OEMolBase&>(mol);
+    unsigned int code = OEChem::OEWriteMolReturnCode::Success;
     if (auto* mc = dynamic_cast<OEChem::OEMCMolBase*>(&writable)) {
-        OEChem::OEWriteMolecule(out, *mc);
+        code = OEChem::OEWriteMolecule(out, *mc);
     } else {
-        OEChem::OEWriteMolecule(out, writable);
+        code = OEChem::OEWriteMolecule(out, writable);
+    }
+    // A rejected molecule (for example NoConformer) leaves empty or partial
+    // bytes that a caller would otherwise store as a valid value.
+    if (code != OEChem::OEWriteMolReturnCode::Success) {
+        throw std::invalid_argument(std::string("molecule could not be written as ") +
+                                    mime_type_of(format));
     }
     return out.GetString();
 }
 
 void decode_molecule(std::string_view data, const std::string& mime_type, OEChem::OEMol& out) {
+    // Cleared before any check so no failure leaves the caller's old molecule.
+    out.Clear();
     MoleculeFormat format = MoleculeFormat::OEB;
     if (!format_for_mime(mime_type, format)) {
         throw std::invalid_argument("unknown molecule MIME type '" + mime_type + "'");
     }
     const std::string failure = "molecule data could not be read as " + mime_type;
-    out.Clear();
     if (data.empty()) throw std::invalid_argument(failure);
 
     const StreamSpec spec = stream_spec(format);

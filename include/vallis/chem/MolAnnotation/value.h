@@ -60,6 +60,7 @@ public:
     static Value FromList(std::vector<Value> items);
     static Value FromPoint(Point3 point);
     /// \brief Store a copy of ``mol``; later changes to ``mol`` do not affect the value.
+    /// \throws std::invalid_argument for a query molecule or a molecule without atoms.
     static Value FromMolecule(const OEChem::OEMolBase& mol);
     static Value FromBlob(Blob blob);
 

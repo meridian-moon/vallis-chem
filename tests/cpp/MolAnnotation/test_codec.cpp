@@ -220,6 +220,33 @@ TEST(MoleculeCodec, UnknownMimeThrows) {
     }
 }
 
+TEST(MoleculeCodec, UnknownMimeClearsTheCallersMolecule) {
+    OEChem::OEMol m;
+    read_ligand(m);
+    ASSERT_GT(m.NumAtoms(), 0u);
+    EXPECT_THROW(decode_molecule("x", "image/png", m), std::invalid_argument);
+    EXPECT_EQ(m.NumAtoms(), 0u);
+}
+
+TEST(MoleculeCodec, EncodeThrowsWhenTheFormatRejectsTheMolecule) {
+    // A multi-conformer molecule whose conformers were all deleted has atoms but
+    // no coordinates; OEWriteMolecule reports NoConformer for every format.
+    OEChem::OEMol no_conformer;
+    ASSERT_TRUE(OEChem::OESmilesToMol(no_conformer, "CCO"));
+    no_conformer.DeleteConfs();
+    ASSERT_EQ(no_conformer.NumConfs(), 0u);
+    for (MoleculeFormat format : {MoleculeFormat::OEB, MoleculeFormat::SMILES, MoleculeFormat::SDF,
+                                  MoleculeFormat::MMCIF, MoleculeFormat::PDB}) {
+        const std::string mime = mime_type_of(format);
+        try {
+            encode_molecule(no_conformer, format);
+            FAIL() << "expected std::invalid_argument for " << mime;
+        } catch (const std::invalid_argument& e) {
+            EXPECT_EQ(std::string(e.what()), "molecule could not be written as " + mime);
+        }
+    }
+}
+
 TEST(Value, MoleculeEqualAfterOebRoundTrip) {
     OEChem::OEMol in;
     read_ligand(in);

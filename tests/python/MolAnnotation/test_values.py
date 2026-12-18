@@ -54,6 +54,15 @@ def test_molecule_value_returns_a_new_oemol():
     assert isinstance(out, oechem.OEMol) and out.NumAtoms() == 3
 
 
+def test_empty_molecule_is_rejected():
+    from openeye import oechem
+
+    from vallis.chem.MolAnnotation import to_value
+
+    with pytest.raises(ValueError, match="empty molecules"):
+        to_value(oechem.OEMol())
+
+
 def test_query_molecule_is_rejected():
     from openeye import oechem
 

@@ -20,6 +20,8 @@ std::string base64_encode(std::string_view bytes);
 std::string base64_decode(std::string_view text);
 
 /// \brief Encode a molecule as OEB bytes or as text in the given format.
+/// \throws std::invalid_argument("molecule could not be written as <mime type>") when
+///         the format rejects the molecule (for example a molecule without conformers).
 std::string encode_molecule(const OEChem::OEMolBase& mol, MoleculeFormat format);
 
 /// \brief Decode molecule data of a MIME type into `out`.

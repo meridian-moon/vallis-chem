@@ -98,6 +98,11 @@ Value Value::FromMolecule(const OEChem::OEMolBase& mol) {
     if (dynamic_cast<const OEChem::OEQMolBase*>(&mol) != nullptr) {
         throw std::invalid_argument("query molecules are not supported as values");
     }
+    // The molecule codec cannot read back a zero-atom molecule, so such a value
+    // could not round-trip through a document.
+    if (mol.NumAtoms() == 0) {
+        throw std::invalid_argument("empty molecules are not supported as values");
+    }
     Value v;
     // CreateCopy keeps the dynamic type, so a multi-conformer molecule keeps
     // its conformers. The unique_ptr frees the copy if the cast fails.
