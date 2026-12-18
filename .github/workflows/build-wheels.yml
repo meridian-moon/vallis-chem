@@ -35,6 +35,10 @@ jobs:
 
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
+    env:
+      # A fixed path outside the build tree, so the cache can restore it and
+      # the wheel build can find it.
+      ARROW_PREFIX: /opt/vallis-arrow
 
     steps:
       - name: Install prerequisites
@@ -43,10 +47,36 @@ jobs:
           dnf config-manager --set-enabled ${{ matrix.dnf_repo }}
           dnf install -y --allowerasing \
             git curl unzip gcc gcc-c++ cmake ninja-build \
+            gcc-toolset-13-gcc gcc-toolset-13-gcc-c++ \
             python3.11 python3.11-devel \
             zlib-devel cairo
+          # The library and Arrow 26 need C++20, which the distro gcc 8 on
+          # rockylinux:8 cannot compile. gcc-toolset links the libstdc++ parts
+          # newer than the system's statically (libstdc++_nonshared), so the
+          # wheel keeps its manylinux tag.
+          echo "CC=/opt/rh/gcc-toolset-13/root/usr/bin/gcc" >> $GITHUB_ENV
+          echo "CXX=/opt/rh/gcc-toolset-13/root/usr/bin/g++" >> $GITHUB_ENV
 
       - uses: actions/checkout@v6
+
+      - name: Read the Arrow tag
+        id: arrow
+        run: |
+          tag=$(sed -n 's/^set(VALLIS_ARROW_TAG "\(.*\)")$/\1/p' cmake/VallisArrow.cmake)
+          if [ -z "$tag" ]; then
+            echo "::error::no VALLIS_ARROW_TAG in cmake/VallisArrow.cmake"
+            exit 1
+          fi
+          echo "tag=$tag" >> $GITHUB_OUTPUT
+
+      # On a hit the prefix holds the pinned Arrow and VallisArrow.cmake skips
+      # the Arrow build; on a miss the wheel build fills the prefix and the
+      # post step saves it.
+      - name: Cache the Arrow build
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ARROW_PREFIX }}
+          key: arrow-${{ runner.os }}-${{ matrix.arch }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
 
       - name: Setup Python environment
         run: |
@@ -122,6 +152,8 @@ jobs:
       - name: Build wheel
         env:
           OPENEYE_ROOT: /opt/openeye
+          # scikit-build-core appends CMAKE_ARGS to its CMake command line.
+          CMAKE_ARGS: -DVALLIS_ARROW_PREFIX=${{ env.ARROW_PREFIX }}
         run: |
           /opt/venv/bin/python scripts/build_python.py \
             --openeye-root /opt/openeye \
@@ -212,6 +244,26 @@ jobs:
           pip install --upgrade pip setuptools wheel
           pip install scikit-build-core ninja cmake build delocate swig
 
+      - name: Read the Arrow tag
+        id: arrow
+        run: |
+          tag=$(sed -n 's/^set(VALLIS_ARROW_TAG "\(.*\)")$/\1/p' cmake/VallisArrow.cmake)
+          if [ -z "$tag" ]; then
+            echo "::error::no VALLIS_ARROW_TAG in cmake/VallisArrow.cmake"
+            exit 1
+          fi
+          echo "tag=$tag" >> $GITHUB_OUTPUT
+
+      # On a hit the prefix holds the pinned Arrow and VallisArrow.cmake skips
+      # the Arrow build; on a miss the wheel build fills the prefix and the
+      # post step saves it. The path is fixed, outside the build tree, so the
+      # wheel build can be pointed at it.
+      - name: Cache the Arrow build
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/vallis-arrow
+          key: arrow-${{ runner.os }}-arm64-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
+
       - name: Validate configuration
         run: |
           errors=0
@@ -274,6 +326,8 @@ jobs:
       - name: Build wheel
         env:
           OPENEYE_ROOT: ${{ runner.temp }}/openeye
+          # scikit-build-core appends CMAKE_ARGS to its CMake command line.
+          CMAKE_ARGS: -DVALLIS_ARROW_PREFIX=${{ runner.temp }}/vallis-arrow
         run: |
           python scripts/build_python.py \
             --openeye-root ${{ runner.temp }}/openeye \
