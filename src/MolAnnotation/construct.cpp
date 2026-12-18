@@ -1,5 +1,6 @@
 #include "construct.h"
 
+#include "aligner.h"
 #include "residue_codes.h"
 #include "vallis/chem/MolIO/structure/oemol_bridge.h"
 
@@ -97,21 +98,159 @@ void tag_unobserved(const std::set<std::pair<int, char>>& tags, const std::vecto
         const bool has_right = right != observed_positions.end();
         const bool has_left = right != observed_positions.begin();
         int estimate = 0;
-        bool above_left = true;
         bool below_right = true;
         if (has_left) {
             const int left = *std::prev(right);
             const int left_number = numbers[static_cast<std::size_t>(left)];
             estimate = left_number + (position - left);
-            above_left = estimate > left_number;
         } else {
             estimate = numbers[static_cast<std::size_t>(*right)] - (*right - position);
         }
         if (has_right) {
             below_right = estimate < numbers[static_cast<std::size_t>(*right)];
         }
-        residues[i].expression_tag = above_left && below_right && tags.count({estimate, ' '}) > 0;
+        residues[i].expression_tag = below_right && tags.count({estimate, ' '}) > 0;
     }
+}
+
+Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& chain,
+                             const std::string& component,
+                             const std::map<std::string, std::string>& parents) {
+    Construct construct;
+    std::set<std::pair<int, char>> seen;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        if (!OEChem::OEHasResidue(atom)) {
+            continue;
+        }
+        const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(atom);
+        if (trimmed(residue.GetExtChainID()) != chain) {
+            continue;
+        }
+        const char insertion = residue.GetInsertCode() == '\0' ? ' ' : residue.GetInsertCode();
+        const std::string name = trimmed(residue.GetName());
+        const char letter = one_letter_code(name, parents);
+        if (letter == 'X' && !OEBio::OEIsStandardProteinResidue(residue)) {
+            continue;
+        }
+        if (!seen.emplace(residue.GetResidueNumber(), insertion).second) {
+            continue;
+        }
+        ConstructResidue slot;
+        slot.code = letter;
+        slot.observed = true;
+        slot.key = ResidueKey{chain, residue.GetResidueNumber(), insertion, name, component};
+        construct.residues.push_back(slot);
+    }
+    return construct;
+}
+
+/// Place observed residues, in residue order, onto the entity sequence of a chain whose
+/// label ids were derived and so say nothing about positions. The observed one-letter string is
+/// aligned to the entity as a check: every observed residue must land on an identical
+/// reference letter. Where residues are unobserved, the gaps are located by author number from
+/// the REMARK 465 records, because repeated letters leave the alignment's gap position
+/// uncertain; every unobserved position must then carry the letter its record names. Returns
+/// false, leaving \p residues untouched, when the placement cannot be shown right.
+bool place_by_sequence(const structure::Structure& header, const structure::Entity& entity,
+                       const std::string& chain, const Construct& observed,
+                       const std::map<std::string, std::string>& parents,
+                       std::vector<ConstructResidue>& residues) {
+    const std::size_t total = residues.size();
+    const std::size_t count = observed.residues.size();
+    if (count == 0 || count > total) {
+        return false;
+    }
+
+    std::string reference;
+    for (const ConstructResidue& slot : residues) {
+        reference.push_back(slot.code);
+    }
+    std::string codes;
+    for (const ConstructResidue& slot : observed.residues) {
+        codes.push_back(slot.code);
+    }
+    const AlignmentResult alignment = align_semi_global(reference, codes, 10, 1);
+    for (const Run& run : alignment.runs) {
+        if (run.type == RunType::CONSTRUCT_ONLY) {
+            return false;
+        }
+        for (int k = 0; run.type == RunType::MATCH && k < run.length; ++k) {
+            if (reference[static_cast<std::size_t>(run.reference_begin + k - 1)] !=
+                codes[static_cast<std::size_t>(run.construct_begin + k - 1)]) {
+                return false;
+            }
+        }
+    }
+
+    // Unobserved residues of the chain in the first model that has records.
+    std::vector<const structure::MissingResidue*> missing;
+    int first_model = 0;
+    for (const structure::MissingResidue& record : header.missing_residues) {
+        if (record.res.chain != chain) {
+            continue;
+        }
+        if (missing.empty()) {
+            first_model = record.model;
+        }
+        if (record.model == first_model) {
+            missing.push_back(&record);
+        }
+    }
+    if (missing.size() + count != total) {
+        return false;
+    }
+
+    // gaps[b] holds the unobserved residues that sit after the first b observed residues:
+    // those whose author number lies between two consecutive increasing observed numbers, below
+    // the first, or above the last. A number that no gap claims makes the placement unprovable.
+    std::vector<std::vector<char>> gaps(count + 1);
+    for (const structure::MissingResidue* record : missing) {
+        const int number = record->res.seq_num;
+        std::size_t boundary = count + 1;
+        if (number < observed.residues.front().key.number) {
+            boundary = 0;
+        } else if (number > observed.residues.back().key.number) {
+            boundary = count;
+        } else {
+            for (std::size_t i = 0; i + 1 < count; ++i) {
+                if (observed.residues[i].key.number < number &&
+                    number < observed.residues[i + 1].key.number) {
+                    boundary = i + 1;
+                    break;
+                }
+            }
+        }
+        if (boundary > count) {
+            return false;
+        }
+        gaps[boundary].push_back(one_letter_code(record->res.name, parents));
+    }
+
+    std::size_t position = 0;
+    std::vector<std::size_t> placed(count, 0);
+    for (std::size_t b = 0; b <= count; ++b) {
+        for (const char letter : gaps[b]) {
+            if (position >= total || reference[position] != letter) {
+                return false;
+            }
+            ++position;
+        }
+        if (b < count) {
+            if (position >= total || reference[position] != codes[b]) {
+                return false;
+            }
+            placed[b] = position++;
+        }
+    }
+    if (position != total) {
+        return false;
+    }
+
+    for (std::size_t i = 0; i < count; ++i) {
+        residues[placed[i]].observed = true;
+        residues[placed[i]].key = observed.residues[i].key;
+    }
+    return true;
 }
 
 /// Place the observed residues of a chain and mark expression tags; false when no observed
@@ -152,48 +291,14 @@ bool place_residues(const structure::Structure& header, const structure::Entity&
     return placed_any;
 }
 
-Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& chain,
-                             const std::string& component,
-                             const std::map<std::string, std::string>& parents) {
-    Construct construct;
-    std::set<std::pair<int, char>> seen;
-    for (OESystem::OEIter<const OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (!OEChem::OEHasResidue(atom)) {
-            continue;
-        }
-        const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(atom);
-        if (trimmed(residue.GetExtChainID()) != chain) {
-            continue;
-        }
-        const char insertion = residue.GetInsertCode() == '\0' ? ' ' : residue.GetInsertCode();
-        const std::string name = trimmed(residue.GetName());
-        const char letter = one_letter_code(name, parents);
-        if (letter == 'X' && !OEBio::OEIsStandardProteinResidue(residue)) {
-            continue;
-        }
-        if (!seen.emplace(residue.GetResidueNumber(), insertion).second) {
-            continue;
-        }
-        ConstructResidue slot;
-        slot.code = letter;
-        slot.observed = true;
-        slot.key = ResidueKey{chain, residue.GetResidueNumber(), insertion, name, component};
-        construct.residues.push_back(slot);
-    }
-    return construct;
-}
-
 } // namespace
 
 Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain,
                           const std::string& component) {
     const structure::Structure header = structure::from_oemol(mol);
     const auto parents = modres_parents(header);
+    const structure::Entity* entity = find_entity(header, chain);
 
-    // Label ids derived for a molecule that had none (a PDB-format record) number the observed
-    // residues from 1, so they say nothing about positions in the entity sequence.
-    const structure::Entity* entity =
-        header.meta.labels_derived.empty() ? find_entity(header, chain) : nullptr;
     if (entity != nullptr) {
         Construct construct;
         construct.entity_id = entity->id;
@@ -203,8 +308,31 @@ Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain
             slot.code = one_letter_code(name, parents);
             construct.residues.push_back(slot);
         }
+        bool placed = false;
+        if (header.meta.labels_derived.empty()) {
+            placed = place_residues(header, *entity, chain, component, construct.residues);
+        } else {
+            // Derived label ids number the observed residues from 1 and say nothing about
+            // positions in the entity sequence (a PDB-format record), so place them by sequence.
+            const Construct observed = observed_construct(mol, chain, component, parents);
+            placed =
+                place_by_sequence(header, *entity, chain, observed, parents, construct.residues);
+            if (placed) {
+                const auto tags = expression_tag_numbers(header, chain);
+                std::vector<int> numbers(construct.residues.size(), 0);
+                for (std::size_t i = 0; i < construct.residues.size(); ++i) {
+                    ConstructResidue& slot = construct.residues[i];
+                    if (slot.observed) {
+                        numbers[i] = slot.key.number;
+                        slot.expression_tag =
+                            tags.count({slot.key.number, slot.key.insertion_code}) > 0;
+                    }
+                }
+                tag_unobserved(tags, numbers, construct.residues);
+            }
+        }
         // An entity none of whose residues the chain holds falls back to the observed residues.
-        if (place_residues(header, *entity, chain, component, construct.residues)) {
+        if (placed) {
             return construct;
         }
     }

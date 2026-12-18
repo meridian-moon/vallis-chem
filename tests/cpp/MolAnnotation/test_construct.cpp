@@ -49,16 +49,32 @@ TEST(Construct, EntitySequenceGivesUnobservedPositions) {
     EXPECT_FALSE(c.residues[35].expression_tag);
 }
 
-// A PDB-format record's label ids are derived from its observed residues, so they cannot
-// place residues in the SEQRES sequence; the construct is then the observed residues.
-TEST(Construct, PdbFormatWithDerivedLabelsUsesObservedResidues) {
+// A PDB-format record's label ids are derived from its observed residues, so the observed
+// residues are placed on the SEQRES entity by sequence and REMARK 465 author numbers instead.
+TEST(Construct, PdbFormatPlacesObservedResiduesOnTheEntity) {
+    OEChem::OEGraphMol cif_mol;
+    read_test_molecule(cif_mol, "mmcif/2rh1.cif.gz");
+    const Construct expected = build_construct(cif_mol, "A");
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "mmcif/2rh1.pdb.gz");
     const Construct c = build_construct(mol, "A");
-    EXPECT_FALSE(c.from_entity);
-    EXPECT_EQ(c.residues.size(), 442u);
+    EXPECT_TRUE(c.from_entity);
+    ASSERT_EQ(c.residues.size(), expected.residues.size());
     EXPECT_EQ(count_observed(c), 442u);
-    EXPECT_EQ(c.residues.front().key.number, 29);
+    for (std::size_t i = 0; i < 7; ++i) {
+        EXPECT_FALSE(c.residues[i].observed);
+        EXPECT_TRUE(c.residues[i].expression_tag) << "position " << i + 1;
+    }
+    for (std::size_t i = 0; i < c.residues.size(); ++i) {
+        EXPECT_EQ(c.residues[i].code, expected.residues[i].code) << "position " << i + 1;
+        EXPECT_EQ(c.residues[i].observed, expected.residues[i].observed) << "position " << i + 1;
+        if (c.residues[i].observed) {
+            EXPECT_EQ(c.residues[i].key.number, expected.residues[i].key.number) << i + 1;
+            EXPECT_EQ(c.residues[i].key.insertion_code, expected.residues[i].key.insertion_code)
+                << i + 1;
+            EXPECT_EQ(c.residues[i].key.name, expected.residues[i].key.name) << i + 1;
+        }
+    }
 }
 
 TEST(Construct, WithoutHeaderUsesObservedResidues) {
