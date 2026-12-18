@@ -6,6 +6,8 @@
 
 #include <oechem.h>
 
+#include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -54,6 +56,62 @@ void split_chain(OEChem::OEMolBase& mol, int first) {
     ASSERT_NE(n_after, nullptr);
     ASSERT_NE(mol.GetBond(c_before, n_after), nullptr);
     mol.DeleteBond(mol.GetBond(c_before, n_after));
+}
+
+/// Copy the atoms of residue ``number`` (and the bonds among them) into ``mol`` with the
+/// residue fields ``edit`` sets. Returns the copies keyed by trimmed atom name.
+template <typename Edit>
+std::map<std::string, OEChem::OEAtomBase*> copy_residue(OEChem::OEMolBase& mol, int number,
+                                                        Edit edit) {
+    std::map<const OEChem::OEAtomBase*, OEChem::OEAtomBase*> copies;
+    std::vector<OEChem::OEAtomBase*> originals;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        if (OEChem::OEAtomGetResidue(&*atom).GetResidueNumber() == number) {
+            originals.push_back(&*atom);
+        }
+    }
+    std::map<std::string, OEChem::OEAtomBase*> by_name;
+    for (OEChem::OEAtomBase* original : originals) {
+        OEChem::OEAtomBase* copy = mol.NewAtom(*original);
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(original);
+        edit(residue);
+        OEChem::OEAtomSetResidue(copy, residue);
+        copies[original] = copy;
+        std::string name = original->GetName();
+        name.erase(std::remove(name.begin(), name.end(), ' '), name.end());
+        by_name[name] = copy;
+    }
+    for (OEChem::OEAtomBase* original : originals) {
+        for (OESystem::OEIter<OEChem::OEBondBase> bond = original->GetBonds(); bond; ++bond) {
+            const OEChem::OEAtomBase* other = bond->GetNbr(original);
+            const auto found = copies.find(other);
+            if (found != copies.end() && original->GetIdx() < other->GetIdx()) {
+                mol.NewBond(copies[original], found->second, bond->GetOrder());
+            }
+        }
+    }
+    return by_name;
+}
+
+/// The backbone atom ``name`` of residue ``number`` among the atoms read from the file.
+OEChem::OEAtomBase* backbone_atom(OEChem::OEMolBase& mol, int number, const std::string& name) {
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        if (OEChem::OEAtomGetResidue(&*atom).GetResidueNumber() == number &&
+            atom->GetName() == " " + name + std::string(3 - name.size(), ' ')) {
+            return &*atom;
+        }
+    }
+    return nullptr;
+}
+
+/// True when ``ids`` hold a break anchored on C of ``before`` and N of ``after``.
+bool has_break(const AnnotationSet& set, const std::vector<std::string>& ids,
+               const ResidueKey& before, const ResidueKey& after) {
+    return std::any_of(ids.begin(), ids.end(), [&](const std::string& id) {
+        const std::vector<Target> anchors = set.Get<MissingAnnotation>(id).Anchors();
+        return anchors.size() == 2 && anchors[0].atom.residue == before &&
+               anchors[1].atom.residue == after;
+    });
 }
 
 } // namespace
@@ -134,10 +192,82 @@ TEST(ChainBreaks, AlternateLocationAtomsShareOneResidue) {
     read_test_molecule(mol, "1A6M.pdb");
     AnnotationSet set;
     // A residue with A and B atoms must not look like two residues with a gap between them.
-    for (const std::string& id : annotate_chain_breaks(set, mol)) {
+    const std::vector<std::string> ids = annotate_chain_breaks(set, mol);
+    EXPECT_TRUE(ids.empty());
+    for (const std::string& id : ids) {
         const auto missing = set.Get<MissingAnnotation>(id);
         const std::vector<Target> anchors = missing.Anchors();
         ASSERT_EQ(anchors.size(), 2u);
         EXPECT_FALSE(anchors[0].atom.residue == anchors[1].atom.residue);
     }
+}
+
+TEST(ChainBreaks, MicroheterogeneityVariantsAreOnePosition) {
+    // Residue 10 modelled twice, as ARG (alternate location A) and LYS (B), both bonded to 9
+    // and 11. The copies come after residue 46 in atom order.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    OEChem::OEAtomBase* c_9 = backbone_atom(mol, 9, "C");
+    OEChem::OEAtomBase* c_10 = backbone_atom(mol, 10, "C");
+    OEChem::OEAtomBase* n_11 = backbone_atom(mol, 11, "N");
+    const auto variant = copy_residue(mol, 10, [](OEChem::OEResidue& residue) {
+        residue.SetName("LYS");
+        residue.SetAlternateLocation('B');
+    });
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(&*atom);
+        if (residue.GetResidueNumber() == 10 && std::string(residue.GetName()) == "ARG") {
+            residue.SetAlternateLocation('A');
+            OEChem::OEAtomSetResidue(&*atom, residue);
+        }
+    }
+    ASSERT_NE(mol.NewBond(c_9, variant.at("N"), 1), nullptr);
+    ASSERT_NE(mol.NewBond(variant.at("C"), n_11, 1), nullptr);
+
+    AnnotationSet set;
+    EXPECT_TRUE(annotate_chain_breaks(set, mol).empty());
+
+    // The variants still take part in break detection: cut both into residue 11.
+    ASSERT_TRUE(mol.DeleteBond(mol.GetBond(c_10, n_11)));
+    ASSERT_TRUE(mol.DeleteBond(mol.GetBond(variant.at("C"), n_11)));
+    const std::vector<std::string> ids = annotate_chain_breaks(set, mol);
+    ASSERT_EQ(ids.size(), 1u);
+    EXPECT_TRUE(has_break(set, ids, rkey(10), rkey(11)));
+}
+
+TEST(ChainBreaks, ResiduesSharingAnAddressInOtherFragmentsAreNotPooled) {
+    // A second TER fragment repeats chain A residues 19 and 24, bonded to each other. Its
+    // residue 24 is a relabelled copy of residue 20. The real 19 and 24 are not bonded.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    const auto second_fragment = [](OEChem::OEResidue& residue) { residue.SetFragmentNumber(2); };
+    const auto copy_19 = copy_residue(mol, 19, second_fragment);
+    const auto copy_24 = copy_residue(mol, 20, [&](OEChem::OEResidue& residue) {
+        second_fragment(residue);
+        residue.SetName("ALA");
+        residue.SetResidueNumber(24);
+    });
+    ASSERT_NE(mol.NewBond(copy_19.at("C"), copy_24.at("N"), 1), nullptr);
+    delete_residues(mol, 20, 23);
+
+    AnnotationSet set;
+    const std::vector<std::string> ids = annotate_chain_breaks(set, mol);
+    // The real gap must not borrow the bond between the copies.
+    EXPECT_TRUE(has_break(set, ids, rkey(19), rkey(24)));
+}
+
+TEST(ChainBreaks, AnchorsStoredNFirstStillCoverTheBreak) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    delete_residues(mol, 20, 23);
+    MissingAnnotation existing;
+    existing.SetMissingType(MISSING_RESIDUES);
+    existing.SetSegmentPosition(SEGMENT_INTERNAL);
+    existing.AddTarget(Target::Atom(AtomKey{rkey(24), "N", ' '}, ROLE_ANCHOR));
+    existing.AddTarget(Target::Atom(AtomKey{rkey(19), "C", ' '}, ROLE_ANCHOR));
+    existing.Validate();
+    AnnotationSet set;
+    set.Add(existing);
+    EXPECT_TRUE(annotate_chain_breaks(set, mol).empty());
+    EXPECT_EQ(set.Size(), 1u);
 }
