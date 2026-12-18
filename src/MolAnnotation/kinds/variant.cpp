@@ -161,7 +161,8 @@ void VariantAnnotation::Validate() const {
         if (!observed.empty()) {
             throw std::invalid_argument(describe(*this) + "a deletion has no observed residues");
         }
-        if (reference.size() != static_cast<std::size_t>(range.end - range.begin + 1)) {
+        const int range_length = range.end - range.begin + 1;
+        if (static_cast<int>(reference.size()) != range_length) {
             throw std::invalid_argument(describe(*this) +
                                         "a deletion's reference residues must match the length "
                                         "of its reference range");
