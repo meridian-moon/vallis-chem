@@ -9,6 +9,10 @@
 #include <string>
 #include <vector>
 
+namespace OEChem {
+class OEMolBase;
+}
+
 namespace Vallis::MolAnnotation {
 
 class AnnotationSet;
@@ -42,5 +46,19 @@ struct DifferenceOptions {
 /// \returns The ids of the added annotations, in the order they were added.
 std::vector<std::string> annotate_sequence_differences(AnnotationSet& set, const SequenceMap& map,
                                                        const DifferenceOptions& options = {});
+
+/// \brief Add a missing-residues annotation for each break in the backbone of a molecule.
+///
+/// Residues are grouped by chain, number and insertion code (alternate-location atoms share
+/// one residue) and ordered by their first atom. An amino-acid residue has atoms named ``N``,
+/// ``CA`` and ``C``. Of two consecutive amino-acid residues of one chain, the pair is a break
+/// when no ``C`` atom of the first is bonded to an ``N`` atom of the second. Each break gets
+/// an ``internal`` MissingAnnotation of unknown length (-1) anchored on that ``C`` and ``N``.
+/// A pair already covered by a missing-residues annotation in the set whose anchors name
+/// exactly those two residues is skipped. Needs no header and no coordinates; the set is
+/// unchanged when it throws.
+/// \returns The ids of the added annotations, in chain order of first appearance.
+std::vector<std::string> annotate_chain_breaks(AnnotationSet& set, const OEChem::OEMolBase& mol,
+                                               const Provenance& provenance = {});
 
 } // namespace Vallis::MolAnnotation

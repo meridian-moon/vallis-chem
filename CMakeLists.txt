@@ -173,6 +173,7 @@ set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/annotation.cpp
     src/MolAnnotation/annotation_set.cpp
     src/MolAnnotation/blosum62.cpp
+    src/MolAnnotation/chain_breaks.cpp
     src/MolAnnotation/codec.cpp
     src/MolAnnotation/construct.cpp
     src/MolAnnotation/differences.cpp
