@@ -276,7 +276,11 @@ The handler's `std::any` config accepts:
   adds for Arrow, also fails on an exported symbol that demangles into the
   `schrodinger::` or `boost::` namespaces.
 - `.github/workflows/build-wheels.yml` adds `boost-devel` to the Rocky Linux
-  `dnf install` line and `brew install boost` to the macOS job.
+  `dnf install` line and `brew install boost` to the macOS job. The existing
+  Windows wheel job gains oemaestro's pinned Boost 1.86.0 header download
+  (oemaestro `.github/workflows/build-wheels.yml` at `8410083`), so
+  `find_package(Boost REQUIRED)` does not break it; Windows testing stays
+  deferred.
 - `LICENSES/` and `THIRD_PARTY_NOTICES.txt` gain maeparser (MIT) and Boost
   (BSL-1.0).
 - oemaestro's static `liboemaestro.a`, its cmake-openeye v1.2.1 setup, its oeio
@@ -387,7 +391,9 @@ oemaestro's public API made independently of the API map, with the fingerprint
 plan's `scripts/migration/api_inventory.py`:
 `api_inventory.py cpp --include-root include/oemaestro --namespace OEMaestro`
 (over oemaestro's headers at `8410083`, with the OpenEye include directory on
-`-I`) and `api_inventory.py python --source python/oemaestro/__init__.py`.
+`-I`) and `api_inventory.py python --source python/oemaestro/__init__.py
+--package oemaestro` (the script's Python form gains a `--package` option,
+default `oefp`, so its fourth column names the package it read).
 Every inventory row must have a row in the API map; where it does not, the map
 gains one in Stage 0, so the map's 109 rows are a floor, not a fixed count.
 
