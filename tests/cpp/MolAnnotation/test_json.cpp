@@ -2,11 +2,17 @@
 #include "vallis/chem/MolAnnotation/json.h"
 
 #include "annotation_test_helpers.h"
+#include "json_common.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
 #include <oechem.h>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include <cmath>
 #include <cstdio>
@@ -914,5 +920,38 @@ TEST(Json, WriteKeepsTheExistingFilePermissionsAndHonoursTheUmaskForANewFile) {
     const fs::path fresh = dir.path / "fresh.json";
     write_json(fresh.string(), s);
     EXPECT_NE(fs::status(fresh).permissions() & fs::perms::owner_read, fs::perms::none);
+#endif
+}
+
+TEST(Json, TheTemporaryFileIsOwnerOnlyEvenWithAnOpenUmask) {
+#ifdef _WIN32
+    GTEST_SKIP() << "POSIX permission bits are not meaningful on Windows";
+#else
+    ScratchDir dir;
+    const mode_t previous = ::umask(0);
+    const auto created = detail::create_private_temporary((dir.path / "x.json").string());
+    ::umask(previous);
+    ASSERT_GE(created.first, 0);
+    struct stat info{};
+    ASSERT_EQ(::fstat(created.first, &info), 0);
+    ::close(created.first);
+    EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 07777U, 0600U);
+    EXPECT_NE(created.second.find("x.json.tmp-"), std::string::npos);
+    std::filesystem::remove(created.second);
+#endif
+}
+
+TEST(Json, AFreshFileGetsTheDefaultModeUnderTheUmask) {
+#ifdef _WIN32
+    GTEST_SKIP() << "POSIX permission bits are not meaningful on Windows";
+#else
+    ScratchDir dir;
+    const mode_t previous = ::umask(022);
+    const std::filesystem::path fresh = dir.path / "fresh.json";
+    write_json(fresh.string(), make_rich_set());
+    ::umask(previous);
+    EXPECT_EQ(std::filesystem::status(fresh).permissions(),
+              std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+                  std::filesystem::perms::group_read | std::filesystem::perms::others_read);
 #endif
 }

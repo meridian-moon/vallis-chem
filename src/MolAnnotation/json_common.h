@@ -10,11 +10,22 @@
 #include <array>
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace Vallis::MolAnnotation::detail {
 
 /// Ordered so the writer's key order is the order of insertion.
 using Json = nlohmann::ordered_json;
+
+#ifndef _WIN32
+/// \brief Creates a new file next to `path` that only its owner can access.
+///
+/// The name is `<path>.tmp-<counter>-<random>`; the file is created exclusively (mode 0600,
+/// whatever the umask) so its contents are never readable by others while being written.
+/// \returns the open descriptor and the file name, or a descriptor of -1 and an empty name
+///          when no file could be created.
+std::pair<int, std::string> create_private_temporary(const std::string& path);
+#endif
 
 /// Spellings of the three non-finite reals in the tagged ``real`` form.
 constexpr const char* REAL_NAN = "NaN";

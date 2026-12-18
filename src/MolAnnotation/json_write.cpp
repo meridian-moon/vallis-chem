@@ -13,6 +13,13 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <cerrno>
+#endif
+
 namespace Vallis::MolAnnotation {
 
 namespace {
@@ -321,6 +328,79 @@ std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options) {
     }
 }
 
+#ifndef _WIN32
+namespace detail {
+
+std::pair<int, std::string> create_private_temporary(const std::string& path) {
+    static std::atomic<unsigned long> counter{0};
+    // A name clash is improbable, but O_EXCL makes it detectable, so a few fresh names are tried.
+    constexpr int ATTEMPTS = 8;
+    for (int attempt = 0; attempt < ATTEMPTS; ++attempt) {
+        std::string name = path + ".tmp-" + std::to_string(counter.fetch_add(1)) + "-" +
+                           std::to_string(std::random_device{}());
+        // 0600 at creation, so no other user can read the text while it is being written.
+        const int fd = ::open(name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd >= 0) {
+            return {fd, std::move(name)};
+        }
+        if (errno != EEXIST) {
+            break;
+        }
+    }
+    return {-1, std::string()};
+}
+
+} // namespace detail
+
+namespace {
+
+/// Writes all of `text` to `fd`, retrying after partial writes and EINTR.
+bool write_all(int fd, const std::string& text) {
+    std::size_t done = 0;
+    while (done < text.size()) {
+        const ssize_t n = ::write(fd, text.data() + done, text.size() - done);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        done += static_cast<std::size_t>(n);
+    }
+    return true;
+}
+
+/// Creates the temporary owner-only and fills it; the name is returned even on failure so
+/// the caller can remove a partial file.
+bool write_private_temporary(const std::string& path, const std::string& text,
+                             std::string& temp_path) {
+    auto [fd, name] = detail::create_private_temporary(path);
+    if (fd < 0) {
+        return false;
+    }
+    temp_path = std::move(name);
+    const bool written = write_all(fd, text);
+    const bool synced = written && ::fsync(fd) == 0;
+    const bool closed = ::close(fd) == 0;
+    return synced && closed;
+}
+
+/// The mode of the file `write_json` replaces, or else the mode a new file gets by default.
+std::filesystem::perms final_permissions(const std::string& path, std::error_code& ec) {
+    if (std::filesystem::is_regular_file(path, ec)) {
+        return std::filesystem::status(path, ec).permissions();
+    }
+    ec.clear();
+    // umask can only be read by setting it; this is process-global and not thread-safe, so a
+    // concurrent file creation in another thread could briefly see an empty mask.
+    const mode_t mask = ::umask(0);
+    ::umask(mask);
+    return static_cast<std::filesystem::perms>(0666U & ~static_cast<unsigned>(mask));
+}
+
+} // namespace
+#endif
+
 void write_json(const std::string& path, const AnnotationSet& set,
                 const JsonWriteOptions& options) {
     // The document is built first so a failure to encode leaves any existing file alone.
@@ -328,11 +408,13 @@ void write_json(const std::string& path, const AnnotationSet& set,
     // The text goes to a sibling temporary file that is renamed over the destination, so a
     // failed write never damages a previous valid file. The rename is atomic on POSIX when
     // both paths share a directory.
-    static std::atomic<unsigned long> counter{0};
-    const std::string temp_path = path + ".tmp-" + std::to_string(counter.fetch_add(1)) + "-" +
-                                  std::to_string(std::random_device{}());
+    std::string temp_path;
     bool ok = false;
     try {
+#ifdef _WIN32
+        static std::atomic<unsigned long> counter{0};
+        temp_path = path + ".tmp-" + std::to_string(counter.fetch_add(1)) + "-" +
+                    std::to_string(std::random_device{}());
         {
             std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
             if (out) {
@@ -342,19 +424,21 @@ void write_json(const std::string& path, const AnnotationSet& set,
                 ok = !out.fail();
             }
         }
+#else
+        ok = write_private_temporary(path, text, temp_path);
         if (ok) {
-            // A replaced file keeps its mode, as the old truncating write did, so a private file
-            // is not widened by the umask. Ownership cannot be preserved without privileges.
+            // The temporary was private while it was written; only now does it take the mode
+            // of the file it replaces (so a private file is not widened by the umask), or the
+            // default for a new file. Ownership cannot be preserved without privileges.
             std::error_code ec;
-            if (std::filesystem::is_regular_file(path, ec)) {
-                const auto perms = std::filesystem::status(path, ec).permissions();
-                if (!ec) {
-                    std::filesystem::permissions(temp_path, perms,
-                                                 std::filesystem::perm_options::replace, ec);
-                }
-                ok = !ec;
+            const std::filesystem::perms perms = final_permissions(path, ec);
+            if (!ec) {
+                std::filesystem::permissions(temp_path, perms,
+                                             std::filesystem::perm_options::replace, ec);
             }
+            ok = !ec;
         }
+#endif
         if (ok) {
             std::filesystem::rename(temp_path, path);
         }
@@ -362,8 +446,10 @@ void write_json(const std::string& path, const AnnotationSet& set,
         ok = false;
     }
     if (!ok) {
-        std::error_code ignored;
-        std::filesystem::remove(temp_path, ignored);
+        if (!temp_path.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove(temp_path, ignored);
+        }
         throw std::runtime_error("cannot write " + path);
     }
 }
