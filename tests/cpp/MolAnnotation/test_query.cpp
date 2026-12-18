@@ -6,10 +6,12 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <array>
 #include <random>
 #include <set>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace Vallis::MolAnnotation;
@@ -24,6 +26,7 @@ ResidueKey rkey(const std::string& chain, int number, char code = ' ',
 
 std::vector<std::string> ids_of(const std::vector<Annotation>& found) {
     std::vector<std::string> ids;
+    ids.reserve(found.size());
     for (const Annotation& a : found) {
         ids.push_back(a.GetId());
     }
@@ -221,13 +224,15 @@ TEST(Query, RestoredAnnotationsAreIndexed) {
 namespace {
 
 constexpr int GENERATED = 3000;
-const char* const KINDS[] = {"alpha", "beta", "gamma"};
-const char* const TYPES[] = {"t1", "t2", "t3", "t4"};
-const char* const TAGS[] = {"red", "green", "blue", "gold", "teal"};
-const char* const SOURCES[] = {"", "UniProtKB", "PDB", "manual"};
-const char* const CHAINS[] = {"A", "B", "AA", "AB", ""};
-const char* const REFS[] = {"R1", "R2", "R3"};
-const char INSERTION_CODES[] = {' ', ' ', ' ', 'A', 'B', 'C'};
+const std::array<const char*, 3> KINDS = {"alpha", "beta", "gamma"};
+const std::array<const char*, 4> TYPES = {"t1", "t2", "t3", "t4"};
+const std::array<const char*, 5> TAGS = {"red", "green", "blue", "gold", "teal"};
+const std::array<const char*, 4> SOURCES = {"", "UniProtKB", "PDB", "manual"};
+const std::array<const char*, 5> CHAINS = {"A", "B", "AA", "AB", ""};
+const std::array<const char*, 3> REFS = {"R1", "R2", "R3"};
+const std::array<char, 6> INSERTION_CODES = {' ', ' ', ' ', 'A', 'B', 'C'};
+
+std::size_t index_of(int value) { return static_cast<std::size_t>(value); }
 
 template <class Rng>
 int pick(Rng& rng, int count) {
@@ -236,19 +241,20 @@ int pick(Rng& rng, int count) {
 
 template <class Rng>
 ResidueKey random_residue(Rng& rng) {
-    return rkey(CHAINS[pick(rng, 5)], pick(rng, 70) - 10, INSERTION_CODES[pick(rng, 6)]);
+    return rkey(CHAINS[index_of(pick(rng, 5))], pick(rng, 70) - 10,
+                INSERTION_CODES[index_of(pick(rng, 6))]);
 }
 
 template <class Rng>
 Annotation random_annotation(Rng& rng) {
-    Annotation a(KINDS[pick(rng, 3)]);
-    a.SetType(TYPES[pick(rng, 4)]);
+    Annotation a(KINDS[index_of(pick(rng, 3))]);
+    a.SetType(TYPES[index_of(pick(rng, 4))]);
     a.SetLabel(std::string("label ") + std::to_string(pick(rng, 30)));
     for (int t = pick(rng, 4); t > 0; --t) {
-        a.AddTag(TAGS[pick(rng, 5)]);
+        a.AddTag(TAGS[index_of(pick(rng, 5))]);
     }
     Provenance p;
-    p.source = SOURCES[pick(rng, 4)];
+    p.source = SOURCES[index_of(pick(rng, 4))];
     a.SetProvenance(p);
     for (int t = 1 + pick(rng, 3); t > 0; --t) {
         switch (pick(rng, 6)) {
@@ -263,23 +269,31 @@ Annotation random_annotation(Rng& rng) {
             case 2: {
                 const int begin = pick(rng, 60) - 10;
                 const int length = pick(rng, 4) == 0 ? pick(rng, 50) : pick(rng, 5);
-                const char begin_code = INSERTION_CODES[pick(rng, 6)];
-                const char end_code = length == 0 ? begin_code : INSERTION_CODES[pick(rng, 6)];
-                const std::string chain = CHAINS[pick(rng, 5)];
+                const char begin_code = INSERTION_CODES[index_of(pick(rng, 6))];
+                const char end_code =
+                    length == 0 ? begin_code : INSERTION_CODES[index_of(pick(rng, 6))];
+                const std::string chain = CHAINS[index_of(pick(rng, 5))];
                 Target range = Target::ResidueRange(
                     chain, begin, begin_code, begin + length,
                     length == 0 && end_code < begin_code ? begin_code : end_code);
+                bool valid = true;
                 try {
                     range.Check();
-                    a.AddTarget(range);
                 } catch (const std::invalid_argument&) {
+                    // The random range is malformed (for example an empty range with the
+                    // end code before the begin code); skip it, as the generator allows.
+                    valid = false;
+                }
+                if (valid) {
+                    a.AddTarget(range);
                 }
                 break;
             }
             case 3: {
                 const int begin = 1 + pick(rng, 100);
                 const int length = pick(rng, 5) == 0 ? pick(rng, 60) : pick(rng, 6);
-                a.AddTarget(Target::ReferenceRange(REFS[pick(rng, 3)], begin, begin + length - 1));
+                a.AddTarget(Target::ReferenceRange(REFS[index_of(pick(rng, 3))], begin,
+                                                   begin + length - 1));
                 break;
             }
             case 4: {
@@ -473,22 +487,22 @@ Query random_query(Rng& rng) {
     Query q;
     // Each criterion is switched on at random so single and combined filters all occur.
     if (pick(rng, 3) == 0) {
-        q.kind = KINDS[pick(rng, 3)];
+        q.kind = KINDS[index_of(pick(rng, 3))];
     }
     if (pick(rng, 4) == 0) {
-        q.type = TYPES[pick(rng, 4)];
+        q.type = TYPES[index_of(pick(rng, 4))];
     }
     if (pick(rng, 5) == 0) {
-        q.tags_all.push_back(TAGS[pick(rng, 5)]);
+        q.tags_all.push_back(TAGS[index_of(pick(rng, 5))]);
         if (pick(rng, 2)) {
-            q.tags_all.push_back(TAGS[pick(rng, 5)]);
+            q.tags_all.push_back(TAGS[index_of(pick(rng, 5))]);
         }
     }
     if (pick(rng, 6) == 0) {
-        q.tags_any = {TAGS[pick(rng, 5)], TAGS[pick(rng, 5)]};
+        q.tags_any = {TAGS[index_of(pick(rng, 5))], TAGS[index_of(pick(rng, 5))]};
     }
     if (pick(rng, 8) == 0) {
-        q.source = SOURCES[1 + pick(rng, 3)];
+        q.source = SOURCES[index_of(1 + pick(rng, 3))];
     }
     if (pick(rng, 3) == 0) {
         q.use_residue = true;
@@ -499,10 +513,10 @@ Query random_query(Rng& rng) {
         q.atom = AtomKey{random_residue(rng), pick(rng, 2) ? "CA" : "N", ' '};
     }
     if (pick(rng, 8) == 0) {
-        q.chain = CHAINS[pick(rng, 5)];
+        q.chain = CHAINS[index_of(pick(rng, 5))];
     }
     if (pick(rng, 3) == 0) {
-        q.reference_id = REFS[pick(rng, 3)];
+        q.reference_id = REFS[index_of(pick(rng, 3))];
         q.reference_begin = 1 + pick(rng, 100);
         q.reference_end = q.reference_begin + pick(rng, 20);
     }
@@ -520,6 +534,7 @@ AnnotationSet build_edited_set(std::mt19937& rng, std::vector<Annotation>& mirro
     }
     // Remove every 7th annotation (by original index), then replace every 11th of the rest.
     std::vector<Annotation> kept;
+    kept.reserve(mirror.size());
     for (int i = 0; i < GENERATED; ++i) {
         if (i % 7 == 6) {
             s.Remove(mirror[static_cast<std::size_t>(i)].GetId());
@@ -535,13 +550,15 @@ AnnotationSet build_edited_set(std::mt19937& rng, std::vector<Annotation>& mirro
             kept[i] = replacement;
         }
     }
-    mirror = kept;
+    mirror = std::move(kept);
     return s;
 }
 
 } // namespace
 
 TEST(Query, IndexesMatchABruteForceScanAfterEdits) {
+    // A fixed seed keeps the run reproducible.
+    // NOLINTNEXTLINE(bugprone-random-generator-seed)
     std::mt19937 rng(20261217);
     std::vector<Annotation> mirror;
     AnnotationSet s = build_edited_set(rng, mirror);
@@ -550,6 +567,7 @@ TEST(Query, IndexesMatchABruteForceScanAfterEdits) {
     for (int n = 0; n < 500; ++n) {
         const Query q = random_query(rng);
         std::vector<std::string> expected;
+        expected.reserve(mirror.size());
         for (const Annotation& a : mirror) {
             if (brute_force_matches(a, q)) {
                 expected.push_back(a.GetId());
@@ -569,19 +587,24 @@ TEST(Query, IndexesMatchABruteForceScanAfterEdits) {
 }
 
 TEST(Query, ConcurrentConstQueriesAgree) {
+    // A fixed seed keeps the run reproducible.
+    // NOLINTNEXTLINE(bugprone-random-generator-seed)
     std::mt19937 rng(20261217);
     std::vector<Annotation> mirror;
     const AnnotationSet s = build_edited_set(rng, mirror);
     std::vector<Query> queries;
+    queries.reserve(500);
     for (int n = 0; n < 500; ++n) {
         queries.push_back(random_query(rng));
     }
     std::vector<std::vector<std::string>> expected;
+    expected.reserve(queries.size());
     for (const Query& q : queries) {
         expected.push_back(ids_of(s.Find(q)));
     }
     std::vector<int> mismatches(8, 0);
     std::vector<std::thread> threads;
+    threads.reserve(8);
     for (int t = 0; t < 8; ++t) {
         threads.emplace_back([&, t]() {
             for (std::size_t i = 0; i < queries.size(); ++i) {

@@ -172,9 +172,9 @@ SetIndex::Entries SetIndex::Describe(const Annotation& annotation) {
                 break;
         }
     }
-    unique_sorted(entries.keys, std::less<std::string>());
-    unique_sorted(entries.residues, std::less<ResidueKey>());
-    unique_sorted(entries.atoms, std::less<AtomKey>());
+    unique_sorted(entries.keys, std::less<>());
+    unique_sorted(entries.residues, std::less<>());
+    unique_sorted(entries.atoms, std::less<>());
     const auto range_less = [](const Range& a, const Range& b) {
         return std::tie(a.key, a.begin, a.end) < std::tie(b.key, b.begin, b.end);
     };
@@ -206,6 +206,9 @@ void SetIndex::Reserve(const Entries& entries) {
     }
 }
 
+// Reserve has already allocated every list this inserts into, so the allocating calls below
+// cannot fail; clang-tidy cannot see that precondition, hence the suppression.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void SetIndex::Link(const Entries& entries, std::size_t serial) noexcept {
     for (const std::string& key : entries.keys) {
         link_serial(by_key_[key], serial);
