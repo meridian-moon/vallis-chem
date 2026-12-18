@@ -169,6 +169,7 @@ set(VALLIS_CHEM_MolIO_SOURCES
 
 set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/annotation.cpp
+    src/MolAnnotation/annotation_set.cpp
     src/MolAnnotation/kinds/connection.cpp
     src/MolAnnotation/kinds/interaction.cpp
     src/MolAnnotation/kinds/missing.cpp

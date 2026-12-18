@@ -79,6 +79,7 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Target)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Provenance)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Reference)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Annotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ReferenceSequence)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::RegionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SegmentAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SiteAnnotation)
@@ -157,6 +158,7 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Value>)
 %template(AtomKeyVector) std::vector<Vallis::MolAnnotation::AtomKey>;
 %template(TargetVector) std::vector<Vallis::MolAnnotation::Target>;
 %template(AnnotationVector) std::vector<Vallis::MolAnnotation::Annotation>;
+%template(ReferenceSequenceVector) std::vector<Vallis::MolAnnotation::ReferenceSequence>;
 
 // GetTargets returns a reference into the annotation, so it copies too.
 MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
@@ -213,3 +215,34 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 %ignore Vallis::MolAnnotation::MissingAnnotation::Residues;
 
 %include "vallis/chem/MolAnnotation/kinds.h"
+
+// ============================================================================
+// Annotation set
+// ============================================================================
+// The typed Get is for C++ callers; Python converts with typed().
+%ignore Vallis::MolAnnotation::AnnotationSet::Get(const std::string&) const;
+%rename(_GetAnnotation) Vallis::MolAnnotation::AnnotationSet::Get(const std::string&) const;
+
+%extend Vallis::MolAnnotation::AnnotationSet {
+%pythoncode %{
+    def Get(self, id):
+        """Return a copy of the annotation as the typed class of its kind."""
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return typed(self._GetAnnotation(id))
+
+    def __len__(self):
+        return self.Size()
+
+    def __contains__(self, id):
+        return self.Contains(id)
+
+    def __iter__(self):
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return iter([typed(a) for a in self.Annotations()])
+%}
+}
+
+%include "vallis/chem/MolAnnotation/sequence.h"
+%include "vallis/chem/MolAnnotation/annotation_set.h"
