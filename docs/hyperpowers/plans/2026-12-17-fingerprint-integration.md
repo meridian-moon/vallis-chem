@@ -503,6 +503,7 @@ git commit -m "test: check the SDK carries the io and health modules"
 - Create, tests: `tests/cpp/<x>.cpp` → `tests/cpp/<module>/` by the module of the header it tests (`test_descriptor_compare.cpp`, `test_descriptor_numeric_compare.cpp`, `test_compare.cpp`, `test_metric*.cpp` → similarity; `test_linear_algebra.cpp` → descriptor); `tests/python/*` → `tests/python/fingerprint/` (`test_atom_pair_*`, `test_canonical_identity_audit`, `test_fingerprint_core`, `test_morgan_*`, `test_openeye_interop`, `test_profile_generation_benchmark`, `test_surechembl_sweep_robustness`, `test_topological_torsions_*`, `test_repr`, `test_native_*`, `surechembl_identity_sweep.py`), `tests/python/descriptor/` (`test_descriptor_api`, `test_descriptor_arrow`, `test_descriptor_batch*`, `test_descriptor_calculator*`, `test_descriptor_schema`, `test_descriptor_set`, `test_kallisto_descriptors`, `test_mordred_descriptors`, `test_rdkit_descriptors`, the `generate_*`, `build_kallisto_panel.py`, `compare_mordred_parity.py`, the `*_references.json` and `mordred_divergences.json`), `tests/python/similarity/` (`test_batch_kernels`, `test_count_batch_kernels`, `test_descriptor_numeric*`, `test_metric_*`, `test_sparse_binary_*`); `conftest.py` to each of the three; `tests/data/kallisto_panel` → `tests/data/descriptor/kallisto_panel`. Tests the disposition marks `removed` are not copied.
 - Create, other: `benchmarks/fingerprint/` (`benchmark_cluster_fingerprint.cpp`/`.py` from `benchmark_oecluster_fingerprint.*`, `benchmark_rdkit_generation.py`, `profile_generation.py`, `fingerprint_vs_rdkit_benchmark.ipynb` from `oefp_vs_rdkit_benchmark.ipynb`, `CMakeLists.txt` from oefp's `benchmarks/CMakeLists.txt`), `benchmarks/similarity/descriptor_comparison.py`, `examples/fingerprint/` (`getting_started.ipynb`, `assets/`; not `.ipynb_checkpoints`); the text of oefp's `python/oefp/THIRD_PARTY_NOTICES` appended to `THIRD_PARTY_NOTICES.txt`.
 - Not copied: `python/oefp/*` and `swig/oefp.i` (Stage 4 reads them at `df00397`), oefp's `CMakeLists.txt`, docs, `tasks.py`, build output.
+- Modify: `tests/python/conftest.py` gains `collect_ignore = ["fingerprint", "descriptor", "similarity"]` with a comment saying why. Correction (2026-12-18): the copied tests still `import oefp`, and `run_tests.sh` collects all of `tests/`, so without this every full run from here to Stage 4 would end in collection errors, which `check_manifest.py` rejects as an incomplete run. Tasks 14, 15 and 16 each remove their directory's entry when they port its tests.
 
 - [ ] **Step 1: Copy with a script kept outside the repository; verify byte identity**
 
@@ -512,7 +513,7 @@ Expected: no output.
 - [ ] **Step 2: Commit**
 
 ```bash
-git add include/vallis/chem/fingerprint include/vallis/chem/descriptor include/vallis/chem/similarity src/fingerprint src/descriptor src/similarity src/detail tests/cpp/fingerprint tests/cpp/descriptor tests/cpp/similarity tests/python/fingerprint tests/python/descriptor tests/python/similarity tests/data/descriptor benchmarks examples THIRD_PARTY_NOTICES.txt
+git add include/vallis/chem/fingerprint include/vallis/chem/descriptor include/vallis/chem/similarity src/fingerprint src/descriptor src/similarity src/detail tests/cpp/fingerprint tests/cpp/descriptor tests/cpp/similarity tests/python/fingerprint tests/python/descriptor tests/python/similarity tests/data/descriptor benchmarks examples THIRD_PARTY_NOTICES.txt tests/python/conftest.py
 git commit -m "chore: import oefp@df00397 tracked sources unchanged"
 ```
 
@@ -614,6 +615,7 @@ git commit -m "style: lint the fingerprint, descriptor and similarity modules"
 **Depends on:** Task 13
 
 **Files:**
+- Modify: `tests/python/conftest.py` (remove `"fingerprint"` from `collect_ignore`, added by Task 10, so its ported tests are collected)
 - Create: `swig/fingerprint.i`, `python/vallis/chem/fingerprint/__init__.py`, `python/vallis/chem/fingerprint/_views.py`
 - Modify: `swig/CMakeLists.txt`, `python/vallis/chem/__init__.py` (`_prepare` list gains `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`), `python/pyproject.toml` (dependency `numpy>=1.24`), `tests/python/fingerprint/*`, `CMakeLists.txt` (SDK `add_dependencies`)
 
@@ -652,7 +654,7 @@ Expected: the ported tests pass with their baseline outcomes.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add swig/fingerprint.i swig/CMakeLists.txt python/vallis/chem python/pyproject.toml tests/python/fingerprint CMakeLists.txt
+git add swig/fingerprint.i swig/CMakeLists.txt python/vallis/chem python/pyproject.toml tests/python/fingerprint CMakeLists.txt tests/python/conftest.py
 git commit -m "feat: add the vallis.chem.fingerprint Python module"
 ```
 
@@ -663,6 +665,7 @@ git commit -m "feat: add the vallis.chem.fingerprint Python module"
 **Depends on:** Task 14
 
 **Files:**
+- Modify: `tests/python/conftest.py` (remove `"descriptor"` from `collect_ignore`, added by Task 10, so its ported tests are collected)
 - Create: `swig/descriptor.i`, `python/vallis/chem/descriptor/__init__.py`, `tests/python/descriptor/test_reference_schemas.py`
 - Modify: `swig/CMakeLists.txt`, `tests/python/descriptor/*`
 
@@ -727,7 +730,7 @@ Expected: baseline outcomes.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add swig/descriptor.i swig/CMakeLists.txt python/vallis/chem/descriptor tests/python/descriptor tests/data/descriptor src/descriptor tests/cpp/descriptor python/pyproject.toml
+git add swig/descriptor.i swig/CMakeLists.txt python/vallis/chem/descriptor tests/python/descriptor tests/data/descriptor src/descriptor tests/cpp/descriptor python/pyproject.toml tests/python/conftest.py
 git commit -m "feat: add the vallis.chem.descriptor Python module"
 ```
 
@@ -738,6 +741,7 @@ git commit -m "feat: add the vallis.chem.descriptor Python module"
 **Depends on:** Task 15
 
 **Files:**
+- Modify: `tests/python/conftest.py` (remove `"similarity"` from `collect_ignore`, added by Task 10, so its ported tests are collected)
 - Create: `swig/similarity.i`, `python/vallis/chem/similarity/__init__.py`, `include/vallis/chem/detail/identity.h`, `src/detail/identity.cpp`, `tests/cpp/fingerprint/test_identity.cpp`, `tests/python/test_cross_extension.py`
 - Modify: `swig/CMakeLists.txt`, the six batch classes (`fingerprint::Batch`, `SparseBatch`, `CountBatch`, `descriptor::Batch`, `AtomBatch`, `BondBatch`) and their `.i` declarations, `tests/python/similarity/*`
 
@@ -777,7 +781,7 @@ Expected: pass; ported similarity tests have baseline outcomes.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add swig python/vallis/chem/similarity include/vallis/chem src tests
+git add swig python/vallis/chem/similarity include/vallis/chem src tests tests/python/conftest.py
 git commit -m "feat: add vallis.chem.similarity and titles and record indices on every batch"
 ```
 
