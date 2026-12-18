@@ -122,17 +122,22 @@ bool has_backbone(const std::set<std::string>& atom_names) {
     return atom_names.count("N") > 0 && atom_names.count("CA") > 0 && atom_names.count("C") > 0;
 }
 
-/// The chain's observed protein polymer residues in residue order (first atom). A residue
+/// One author position (number, insertion code) of a chain's observed polymer: its residue-name
+/// variants in residue order, more than one under microheterogeneity.
+using ObservedPosition = std::vector<ConstructResidue>;
+
+/// The chain's observed protein polymer positions in residue order (first atom). A residue
 /// belongs to the polymer when its name gives a one-letter code or OEBio calls it a standard
 /// protein residue. A residue known only by its N, CA and C backbone atoms stays in the chain as
 /// X when the entity sequence names it or, without an entity, when it is peptide-bonded to a
 /// polymer residue. PDB files often put cofactors and free amino acids (SAM, SAH) under the
 /// protein's chain id, and those carry atoms named N, CA and C too; requiring the entity name or a
 /// peptide bond leaves them out with the waters and other ligands.
-Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& chain,
-                             const std::string& component,
-                             const std::map<std::string, std::string>& parents,
-                             const structure::Entity* entity) {
+std::vector<ObservedPosition> observed_positions(const OEChem::OEMolBase& mol,
+                                                 const std::string& chain,
+                                                 const std::string& component,
+                                                 const std::map<std::string, std::string>& parents,
+                                                 const structure::Entity* entity) {
     struct Candidate {
         int number = 0;
         char insertion = ' ';
@@ -225,11 +230,11 @@ Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& ch
         }
     }
 
-    Construct construct;
-    std::set<std::pair<int, char>> seen;
+    std::vector<ObservedPosition> positions;
+    std::map<std::pair<int, char>, std::size_t> position_of;
     for (std::size_t i = 0; i < candidates.size(); ++i) {
         const Candidate& candidate = candidates[i];
-        if (!polymer[i] || !seen.emplace(candidate.number, candidate.insertion).second) {
+        if (!polymer[i]) {
             continue;
         }
         ConstructResidue slot;
@@ -237,9 +242,35 @@ Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& ch
         slot.observed = true;
         slot.key =
             ResidueKey{chain, candidate.number, candidate.insertion, candidate.name, component};
-        construct.residues.push_back(slot);
+        const auto [found, added] = position_of.emplace(
+            std::make_pair(candidate.number, candidate.insertion), positions.size());
+        if (added) {
+            positions.emplace_back();
+        }
+        positions[found->second].push_back(slot);
+    }
+    return positions;
+}
+
+/// The chain's observed residues, one per author position: the first variant stands for it.
+Construct observed_construct(const OEChem::OEMolBase& mol, const std::string& chain,
+                             const std::string& component,
+                             const std::map<std::string, std::string>& parents,
+                             const structure::Entity* entity) {
+    Construct construct;
+    for (const ObservedPosition& variants :
+         observed_positions(mol, chain, component, parents, entity)) {
+        construct.residues.push_back(variants.front());
     }
     return construct;
+}
+
+/// The first variant whose one-letter code is the given entity letter; nullptr when none is.
+const ConstructResidue* variant_with_letter(const ObservedPosition& variants, char letter) {
+    const auto found =
+        std::find_if(variants.begin(), variants.end(),
+                     [letter](const ConstructResidue& v) { return v.code == letter; });
+    return found == variants.end() ? nullptr : &*found;
 }
 
 using ResidueOrder = std::pair<int, char>;
@@ -255,13 +286,13 @@ std::string mismatch_message(const std::string& chain) {
 /// numbering reset can make several pairs of observed neighbours enclose a number, and a record
 /// naming an observed residue contradicts it.
 std::vector<std::string> recorded_gaps(const structure::Structure& header, const std::string& chain,
-                                       const Construct& observed,
+                                       const std::vector<ObservedPosition>& observed,
                                        const std::map<std::string, std::string>& parents) {
-    const std::size_t count = observed.residues.size();
+    const std::size_t count = observed.size();
     std::vector<ResidueOrder> orders;
     orders.reserve(count);
-    for (const ConstructResidue& slot : observed.residues) {
-        orders.emplace_back(slot.key.number, slot.key.insertion_code);
+    for (const ObservedPosition& variants : observed) {
+        orders.emplace_back(variants.front().key.number, variants.front().key.insertion_code);
     }
     const std::set<ResidueOrder> observed_orders(orders.begin(), orders.end());
 
@@ -350,11 +381,16 @@ bool gap_agrees(const std::string& reference, std::size_t begin, std::size_t end
 /// position. When the alignment itself mismatches (a gapless mismatch can outscore two gaps),
 /// the closest identical-letter placement is used instead; only a chain with no such placement
 /// throws.
+///
+/// A position with several residue-name variants (microheterogeneity) may sit on an entity
+/// letter that any of its variants carries, and takes the key of the first variant with that
+/// letter. The aligner sees only the first variant's letter.
 void place_by_sequence(const structure::Structure& header, const std::string& chain,
-                       const Construct& observed, const std::map<std::string, std::string>& parents,
+                       const std::vector<ObservedPosition>& observed,
+                       const std::map<std::string, std::string>& parents,
                        std::vector<ConstructResidue>& residues) {
     const std::size_t total = residues.size();
-    const std::size_t count = observed.residues.size();
+    const std::size_t count = observed.size();
     if (count == 0) {
         return;
     }
@@ -367,8 +403,8 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
         reference.push_back(slot.code);
     }
     std::string codes;
-    for (const ConstructResidue& slot : observed.residues) {
-        codes.push_back(slot.code);
+    for (const ObservedPosition& variants : observed) {
+        codes.push_back(variants.front().code);
     }
 
     // The aligned entity position of each observed residue; none for a CONSTRUCT_ONLY one.
@@ -397,7 +433,7 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
     std::vector<std::vector<std::size_t>> from(count);
     for (std::size_t i = 0; i < count; ++i) {
         for (std::size_t p = i; p + count - i <= total; ++p) {
-            if (reference[p] == codes[i]) {
+            if (variant_with_letter(observed[i], reference[p]) != nullptr) {
                 positions[i].push_back(p);
             }
         }
@@ -460,7 +496,7 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
     for (std::size_t i = count; i-- > 0;) {
         ConstructResidue& slot = residues[positions[i][last]];
         slot.observed = true;
-        slot.key = observed.residues[i].key;
+        slot.key = variant_with_letter(observed[i], slot.code)->key;
         last = from[i][last];
     }
 }
@@ -543,8 +579,9 @@ Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain
         } else {
             // Derived label ids number the observed residues from 1 and say nothing about
             // positions in the entity sequence (a PDB-format record), so place them by sequence.
-            const Construct observed = observed_construct(mol, chain, component, parents, entity);
-            if (!observed.residues.empty()) {
+            const std::vector<ObservedPosition> observed =
+                observed_positions(mol, chain, component, parents, entity);
+            if (!observed.empty()) {
                 place_by_sequence(header, chain, observed, parents, construct.residues);
                 const auto tags = expression_tag_numbers(header, chain);
                 std::vector<int> numbers(construct.residues.size(), 0);

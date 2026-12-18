@@ -281,6 +281,46 @@ TEST(Construct, LabelledVariantThatDisagreesYieldsToAMatchingVariant) {
     EXPECT_EQ(c.residues[35].key.name, expected.key.name);
 }
 
+// Chain F: SEQRES MET SER LEU, with ALA and SER both at author number 2 and ALA listed first.
+// The reader's default flavor keeps only the first alternate location, so the variants are two
+// residues sharing a number rather than altloc records.
+TEST(Construct, PdbVariantThatDisagreesYieldsToAMatchingVariant) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "construct_placement.pdb");
+    const Construct c = build_construct(mol, "F");
+    EXPECT_TRUE(c.from_entity);
+    ASSERT_EQ(c.residues.size(), 3u);
+    EXPECT_EQ(construct_codes(c), "MSL");
+    EXPECT_EQ(count_observed(c), 3u);
+    EXPECT_EQ(c.residues[1].key.number, 2);
+    EXPECT_EQ(c.residues[1].key.name, "SER");
+    EXPECT_EQ(c.residues[2].key.number, 3);
+}
+
+// Chain G: SEQRES MET SER LEU, with ALA and TRP at author number 2; neither matches SER.
+TEST(Construct, PdbVariantsThatAllDisagreeThrow) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "construct_placement.pdb");
+    try {
+        build_construct(mol, "G");
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_STREQ(e.what(), "chain 'G' residues do not match its entity sequence");
+    }
+}
+
+// Without a header the first variant at an author number stands for it.
+TEST(Construct, VariantsWithoutHeaderKeepTheFirst) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "construct_placement.pdb");
+    OEChem::OEClearPDBData(mol);
+    OEChem::OEClearMMCIFData(mol);
+    const Construct c = build_construct(mol, "F");
+    EXPECT_FALSE(c.from_entity);
+    EXPECT_EQ(construct_codes(c), "MAL");
+    EXPECT_EQ(c.residues[1].key.name, "ALA");
+}
+
 TEST(Construct, WithoutHeaderUsesObservedResidues) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1crn.pdb");
