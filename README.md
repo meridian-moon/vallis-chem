@@ -445,7 +445,7 @@ auto sele = select::Selection::Parse("protein and not backbone");
 select::Select sel(mol, sele);
 
 // Compatible with OEChem's predicate interface
-for (auto atom = mol.GetAtoms(sel); atom; ++atom) {
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel); atom; ++atom) {
     std::cout << atom->GetName() << "\n";
 }
 
@@ -547,7 +547,7 @@ std::set<select::Selector> selectors =
 
 // Use selectors as an OpenEye-compatible atom predicate.
 select::ResidueSelector residue_sel(active_site);
-for (auto atom = mol.GetAtoms(residue_sel); atom; ++atom) {
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(residue_sel); atom; ++atom) {
     std::cout << atom->GetName() << "\n";
 }
 
@@ -555,7 +555,7 @@ for (auto atom = mol.GetAtoms(residue_sel); atom; ++atom) {
 select::Selector one = select::Selector::FromString("ALA:123: :A");
 std::string residue_id = one.ToString();
 
-auto atom = mol.GetAtoms();
+OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms();
 if (atom) {
     std::string atom_selector = select::get_selector_string(*atom);
 }
