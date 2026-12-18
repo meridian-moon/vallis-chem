@@ -144,3 +144,60 @@ def test_align_to_reference_design_unit_component():
     assert s.HasSequenceMap("UniProtKB:P0DTD1", "A", "protein")
     with pytest.raises(ValueError, match="no component"):
         align_to_reference(s, "UniProtKB:P0DTD1", du, "nothing", "A")
+
+
+def test_annotate_sequence_differences_adds_typed_annotations():
+    from vallis.chem.MolAnnotation import (
+        ORIGIN_ENGINEERED,
+        ORIGIN_UNCLASSIFIED,
+        SEGMENT_REFERENCE,
+        ConstructResidue,
+        DifferenceOptions,
+        Provenance,
+        Run,
+        RunType_MATCH,
+        SegmentAnnotation,
+        SequenceMap,
+        VariantAnnotation,
+        annotate_sequence_differences,
+    )
+
+    s = _set_with_reference()
+    residues = []
+    for number, code in enumerate("MMMTMM", start=1):
+        residue = ConstructResidue()
+        residue.code = code
+        residue.observed = True
+        residue.key = _key(number)
+        residues.append(residue)
+    run = Run()
+    run.type = RunType_MATCH
+    run.reference_begin = 5
+    run.construct_begin = 1
+    run.length = 6
+    m = SequenceMap("r", "A", "", [run], residues)
+
+    options = DifferenceOptions()
+    assert options.origin == ORIGIN_UNCLASSIFIED
+    options.origin = ORIGIN_ENGINEERED
+    provenance = Provenance()
+    provenance.source = "test"
+    options.provenance = provenance
+    ids = list(annotate_sequence_differences(s, m, options))
+
+    assert len(ids) == 2
+    segment = s.Get(ids[0])
+    assert isinstance(segment, SegmentAnnotation)
+    assert segment.GetSegmentType() == SEGMENT_REFERENCE
+    assert (segment.GetSourceBegin(), segment.GetSourceEnd()) == (5, 10)
+    variant = s.Get(ids[1])
+    assert isinstance(variant, VariantAnnotation)
+    assert variant.GetReferenceResidues() == "M"
+    assert variant.GetObservedResidues() == "T"
+    assert variant.GetOrigin() == ORIGIN_ENGINEERED
+    assert variant.GetProvenance().source == "test"
+    assert [k.number for k in variant.ObservedResidueKeys()] == [4]
+    kept = options.provenance
+    del options
+    gc.collect()
+    assert kept.source == "test"
