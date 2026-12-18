@@ -1,20 +1,12 @@
-"""
-Unit tests for OESelect Python bindings
+"""Tests of the ``vallis.chem.select`` Python API, ported from oeselect.
 
 These tests require the OpenEye Toolkits Python package to be installed.
 """
 
+import gc
+
 import pytest
-
-
-def test_generated_module_version_matches_package():
-    """Generated SWIG module version should not drift from package metadata."""
-    import importlib
-
-    import oeselect
-
-    generated = importlib.import_module("oeselect.oeselect")
-    assert generated.__version__ == oeselect.__version__
+from openeye import oechem
 
 
 @pytest.fixture
@@ -63,63 +55,63 @@ def protein_mol():
     return mol
 
 
-class TestOESelection:
-    """Tests for OESelection parsing."""
+class TestSelection:
+    """Tests for Selection parsing."""
 
     def test_parse_empty(self):
         """Empty selection should be valid."""
-        from oeselect import parse
+        from vallis.chem.select import parse
 
         sele = parse("")
-        assert sele.IsEmpty()
-        assert sele.ToCanonical() == "all"
+        assert sele.is_empty()
+        assert sele.to_canonical() == "all"
 
     def test_parse_name(self):
         """Name selection should parse correctly."""
-        from oeselect import parse
+        from vallis.chem.select import parse
 
         sele = parse("name CA")
-        assert not sele.IsEmpty()
-        assert "name" in sele.ToCanonical().lower()
+        assert not sele.is_empty()
+        assert "name" in sele.to_canonical().lower()
 
     def test_parse_logical_and(self):
         """AND expression should parse."""
-        from oeselect import parse
+        from vallis.chem.select import parse
 
         sele = parse("name CA and chain A")
-        canonical = sele.ToCanonical()
+        canonical = sele.to_canonical()
         assert "and" in canonical.lower()
 
     def test_parse_logical_or(self):
         """OR expression should parse."""
-        from oeselect import parse
+        from vallis.chem.select import parse
 
         sele = parse("name CA or name CB")
-        canonical = sele.ToCanonical()
+        canonical = sele.to_canonical()
         assert "or" in canonical.lower()
 
     def test_parse_invalid_raises(self):
         """Invalid selection should raise ValueError."""
-        from oeselect import parse
+        from vallis.chem.select import parse
 
         with pytest.raises(ValueError):
             parse("invalid_keyword xyz")
 
     def test_repr_and_str(self):
-        """OESelection should have repr and str methods."""
-        from oeselect import parse
+        """Selection should have repr and str methods."""
+        from vallis.chem.select import parse
 
         sele = parse("name CA")
-        assert "OESelection" in repr(sele)
-        assert str(sele) == sele.ToCanonical()
+        assert "Selection" in repr(sele)
+        assert str(sele) == sele.to_canonical()
 
 
-class TestSelect:
+class TestSelectFunction:
     """Tests for select() function."""
 
     def test_select_elem_carbon(self, simple_mol):
         """Select carbon atoms."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(simple_mol, "elem C")
         assert len(indices) > 0
@@ -131,49 +123,49 @@ class TestSelect:
 
     def test_select_all(self, simple_mol):
         """'all' should select all atoms."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(simple_mol, "all")
         assert len(indices) == simple_mol.NumAtoms()
 
     def test_select_none(self, simple_mol):
         """'none' should select no atoms."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(simple_mol, "none")
         assert len(indices) == 0
 
     def test_select_resn(self, protein_mol):
         """Select by residue name -- works with direct molecule passing."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         ala_indices = select(protein_mol, "resn ALA")
         assert len(ala_indices) == 5  # First 5 atoms are ALA
 
     def test_select_chain(self, protein_mol):
         """Select by chain -- works with direct molecule passing."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         chain_a_indices = select(protein_mol, "chain A")
         assert len(chain_a_indices) == protein_mol.NumAtoms()
 
     def test_select_resi_range(self, protein_mol):
         """Select by residue number range."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(protein_mol, "resi 1-2")
         assert len(indices) == protein_mol.NumAtoms()
 
     def test_select_resi_single(self, protein_mol):
         """Select by single residue number."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(protein_mol, "resi 1")
         assert len(indices) == 5  # First 5 atoms in residue 1
 
     def test_select_index_comparison(self, simple_mol):
         """Select by index comparison."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         # Select first 5 atoms
         indices = select(simple_mol, "index < 5")
@@ -181,34 +173,34 @@ class TestSelect:
         assert set(indices) == {0, 1, 2, 3, 4}
 
 
-class TestOESelect:
-    """Tests for OESelect predicate class."""
+class TestSelect:
+    """Tests for Select predicate class."""
 
-    def test_oeselect_call(self, simple_mol):
-        """OESelect should evaluate atoms."""
-        from oeselect import OESelect
+    def test_select_call(self, simple_mol):
+        """Select should evaluate atoms."""
+        from vallis.chem.select import Select
 
-        pred = OESelect(simple_mol, "elem C")
+        pred = Select(simple_mol, "elem C")
         # Test first atom
         atom = simple_mol.GetAtom(oechem.OEHasAtomIdx(0))
         result = pred(atom)
         assert isinstance(result, bool)
 
-    def test_oeselect_with_getatoms(self, simple_mol):
-        """OESelect should work with mol.GetAtoms()."""
-        from oeselect import OESelect
+    def test_select_with_getatoms(self, simple_mol):
+        """Select should work with mol.GetAtoms()."""
+        from vallis.chem.select import Select
 
-        pred = OESelect(simple_mol, "elem C")
+        pred = Select(simple_mol, "elem C")
         atoms = list(simple_mol.GetAtoms(pred))
         assert len(atoms) > 0
         for atom in atoms:
             assert atom.GetAtomicNum() == 6
 
-    def test_oeselect_with_oecount(self, simple_mol):
-        """OESelect should work with oechem.OECount()."""
-        from oeselect import OESelect
+    def test_select_with_oecount(self, simple_mol):
+        """Select should work with oechem.OECount()."""
+        from vallis.chem.select import Select
 
-        pred = OESelect(simple_mol, "elem C")
+        pred = Select(simple_mol, "elem C")
         count = oechem.OECount(simple_mol, pred)
         assert count > 0
 
@@ -216,21 +208,21 @@ class TestOESelect:
         manual_count = sum(1 for a in simple_mol.GetAtoms() if a.GetAtomicNum() == 6)
         assert count == manual_count
 
-    def test_oeselect_iter(self, simple_mol):
-        """OESelect should be iterable."""
-        from oeselect import OESelect
+    def test_select_iter(self, simple_mol):
+        """Select should be iterable."""
+        from vallis.chem.select import Select
 
-        pred = OESelect(simple_mol, "elem O")
+        pred = Select(simple_mol, "elem O")
         atoms = list(pred)
         assert len(atoms) > 0
         for atom in atoms:
             assert atom.GetAtomicNum() == 8
 
-    def test_oeselect_residue_info(self, protein_mol):
-        """OESelect should preserve residue info with direct molecule passing."""
-        from oeselect import OESelect
+    def test_select_residue_info(self, protein_mol):
+        """Select should preserve residue info with direct molecule passing."""
+        from vallis.chem.select import Select
 
-        pred = OESelect(protein_mol, "resn ALA")
+        pred = Select(protein_mol, "resn ALA")
         atoms = list(protein_mol.GetAtoms(pred))
         assert len(atoms) == 5
 
@@ -238,20 +230,20 @@ class TestOESelect:
             res = oechem.OEAtomGetResidue(atom)
             assert res.GetName().strip() == "ALA"
 
-    def test_oeselect_sele_property(self, simple_mol):
-        """OESelect.sele should return the underlying OESelection."""
-        from oeselect import OESelect
+    def test_select_get_selection(self, simple_mol):
+        """Select.get_selection() should return the underlying Selection."""
+        from vallis.chem.select import Select
 
-        pred = OESelect(simple_mol, "elem C")
-        sele = pred.sele
-        assert "elem" in sele.ToCanonical().lower()
+        pred = Select(simple_mol, "elem C")
+        sele = pred.get_selection()
+        assert "elem" in sele.to_canonical().lower()
 
-    def test_oeselect_repr(self, simple_mol):
-        """OESelect should have a repr."""
-        from oeselect import OESelect
+    def test_select_repr(self, simple_mol):
+        """Select should have a repr."""
+        from vallis.chem.select import Select
 
-        pred = OESelect(simple_mol, "elem C")
-        assert "OESelect" in repr(pred)
+        pred = Select(simple_mol, "elem C")
+        assert "Select" in repr(pred)
 
 
 class TestCount:
@@ -259,14 +251,14 @@ class TestCount:
 
     def test_count_all(self, simple_mol):
         """Count all atoms."""
-        from oeselect import count
+        from vallis.chem.select import count
 
         num = count(simple_mol, "all")
         assert num == simple_mol.NumAtoms()
 
     def test_count_elem(self, simple_mol):
         """Count carbon atoms."""
-        from oeselect import count
+        from vallis.chem.select import count
 
         num_carbons = count(simple_mol, "elem C")
         assert num_carbons > 0
@@ -277,7 +269,7 @@ class TestCount:
 
     def test_count_resn(self, protein_mol):
         """Count by residue name -- works with direct molecule passing."""
-        from oeselect import count
+        from vallis.chem.select import count
 
         num_ala = count(protein_mol, "resn ALA")
         assert num_ala == 5
@@ -291,7 +283,7 @@ class TestMultiValueSyntax:
 
     def test_multi_value_name(self, protein_mol):
         """Multi-value name syntax should work with direct molecule passing."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(protein_mol, "name CA+CB+N")
         assert len(indices) > 0
@@ -306,14 +298,14 @@ class TestHierarchicalMacro:
 
     def test_macro_chain(self, protein_mol):
         """Select by chain using macro syntax."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(protein_mol, "//A//")
         assert len(indices) == protein_mol.NumAtoms()
 
     def test_macro_chain_resi(self, protein_mol):
         """Select by chain and residue using macro syntax."""
-        from oeselect import select
+        from vallis.chem.select import select
 
         indices = select(protein_mol, "//A/1/")
         assert len(indices) == 5  # 5 atoms in residue 1
@@ -324,7 +316,7 @@ class TestLogicalOperators:
 
     def test_and_operator(self, simple_mol):
         """AND operator should work."""
-        from oeselect import count
+        from vallis.chem.select import count
 
         # elem C and index < 5 should select carbons in first 5 atoms
         total_c = count(simple_mol, "elem C")
@@ -334,7 +326,7 @@ class TestLogicalOperators:
 
     def test_or_operator(self, simple_mol):
         """OR operator should work."""
-        from oeselect import count
+        from vallis.chem.select import count
 
         c_count = count(simple_mol, "elem C")
         o_count = count(simple_mol, "elem O")
@@ -343,7 +335,7 @@ class TestLogicalOperators:
 
     def test_not_operator(self, simple_mol):
         """NOT operator should work."""
-        from oeselect import count
+        from vallis.chem.select import count
 
         total = simple_mol.NumAtoms()
         c_count = count(simple_mol, "elem C")
@@ -356,9 +348,9 @@ class TestSelector:
 
     def test_selector_from_string(self):
         """Parse selector from string."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
-        sel = Selector.FromString("ALA:123: :A")
+        sel = Selector.from_string("ALA:123: :A")
         assert sel.name == "ALA"
         assert sel.residue_number == 123
         assert sel.chain == "A"
@@ -366,32 +358,32 @@ class TestSelector:
 
     def test_selector_to_string(self):
         """Convert selector to string."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
         sel = Selector("ALA", 123, "A", " ")
-        assert sel.ToString() == "ALA:123: :A"
+        assert sel.to_string() == "ALA:123: :A"
 
     def test_selector_from_atom(self, protein_mol):
         """Extract selector from atom."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
         atom = next(iter(protein_mol.GetAtoms()))
-        sel = Selector.FromAtom(atom)
+        sel = Selector.from_atom(atom)
         assert sel.name.strip() == "ALA"
         assert sel.residue_number == 1
         assert sel.chain == "A"
 
     def test_selector_roundtrip(self):
-        """FromString -> ToString should roundtrip."""
-        from oeselect import Selector
+        """from_string -> to_string should roundtrip."""
+        from vallis.chem.select import Selector
 
         original = "ALA:123: :A"
-        sel = Selector.FromString(original)
-        assert sel.ToString() == original
+        sel = Selector.from_string(original)
+        assert sel.to_string() == original
 
     def test_selector_comparison(self):
         """Selectors should compare by (chain, residue_number, insert_code)."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
         sel_a1 = Selector("ALA", 1, "A")
         sel_a2 = Selector("GLY", 2, "A")
@@ -404,7 +396,7 @@ class TestSelector:
 
     def test_selector_equality(self):
         """Selector equality includes name."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
         sel1 = Selector("ALA", 1, "A")
         sel2 = Selector("GLY", 1, "A")
@@ -412,46 +404,46 @@ class TestSelector:
 
     def test_selector_hash(self):
         """Selectors should be hashable for use in sets."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
-        sel1 = Selector.FromString("ALA:1: :A")
-        sel2 = Selector.FromString("ALA:1: :A")
+        sel1 = Selector.from_string("ALA:1: :A")
+        sel2 = Selector.from_string("ALA:1: :A")
         assert hash(sel1) == hash(sel2)
         assert {sel1, sel2} == {sel1}
 
     def test_selector_invalid_string(self):
         """Invalid selector string should raise."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
         with pytest.raises(ValueError):
-            Selector.FromString("invalid")
+            Selector.from_string("invalid")
 
     def test_selector_invalid_residue_number(self):
         """Residue selector numbers should be fully validated."""
-        from oeselect import Selector
+        from vallis.chem.select import Selector
 
         with pytest.raises(ValueError):
-            Selector.FromString("ALA:12A: :A")
+            Selector.from_string("ALA:12A: :A")
         with pytest.raises(ValueError):
-            Selector.FromString("ALA:9999999999999999999999999: :A")
+            Selector.from_string("ALA:9999999999999999999999999: :A")
 
 
-class TestOEResidueSelector:
-    """Tests for OEResidueSelector predicate."""
+class TestResidueSelector:
+    """Tests for ResidueSelector predicate."""
 
     def test_residue_selector_single(self, protein_mol):
         """Select atoms by single residue selector."""
-        from oeselect import OEResidueSelector
+        from vallis.chem.select import ResidueSelector
 
-        sel = OEResidueSelector("ALA:1: :A")
+        sel = ResidueSelector("ALA:1: :A")
         atoms = list(protein_mol.GetAtoms(sel))
         assert len(atoms) == 5
 
     def test_residue_selector_multiple(self, protein_mol):
         """Select atoms by multiple residue selectors."""
-        from oeselect import OEResidueSelector
+        from vallis.chem.select import ResidueSelector
 
-        sel = OEResidueSelector("ALA:1: :A,GLY:2: :A")
+        sel = ResidueSelector("ALA:1: :A,GLY:2: :A")
         atoms = list(protein_mol.GetAtoms(sel))
         assert len(atoms) == protein_mol.NumAtoms()
 
@@ -459,7 +451,7 @@ class TestOEResidueSelector:
         """Selectors at the same position should still respect residue name."""
         from openeye import oechem
 
-        from oeselect import OEResidueSelector
+        from vallis.chem.select import ResidueSelector
 
         mol = oechem.OEGraphMol()
         ala = mol.NewAtom(6)
@@ -473,7 +465,7 @@ class TestOEResidueSelector:
             res.SetInsertCode(" ")
             oechem.OEAtomSetResidue(atom, res)
 
-        sel = OEResidueSelector("ALA:1: :A")
+        sel = ResidueSelector("ALA:1: :A")
         atoms = list(mol.GetAtoms(sel))
 
         assert atoms == [ala]
@@ -483,19 +475,19 @@ class TestCustomPredicates:
     """Tests for custom predicate classes."""
 
     def test_has_residue_name_case_insensitive(self, protein_mol):
-        """OEHasResidueName should be case-insensitive by default."""
-        from oeselect import OEHasResidueName
+        """HasResidueName should be case-insensitive by default."""
+        from vallis.chem.select import HasResidueName
 
-        pred = OEHasResidueName("ala")  # Lowercase
+        pred = HasResidueName("ala")  # Lowercase
         atoms = list(protein_mol.GetAtoms(pred))
         assert len(atoms) == 5
 
     def test_has_residue_name_case_sensitive(self, protein_mol):
-        """OEHasResidueName should respect case when case_sensitive=True."""
-        from oeselect import OEHasResidueName
+        """HasResidueName should respect case when case_sensitive=True."""
+        from vallis.chem.select import HasResidueName
 
-        pred_upper = OEHasResidueName("ALA", case_sensitive=True)
-        pred_lower = OEHasResidueName("ala", case_sensitive=True)
+        pred_upper = HasResidueName("ALA", case_sensitive=True)
+        pred_lower = HasResidueName("ala", case_sensitive=True)
 
         upper_atoms = list(protein_mol.GetAtoms(pred_upper))
         lower_atoms = list(protein_mol.GetAtoms(pred_lower))
@@ -504,20 +496,20 @@ class TestCustomPredicates:
         assert len(lower_atoms) == 0
 
     def test_has_atom_name_case_insensitive(self, protein_mol):
-        """OEHasAtomNameAdvanced should be case-insensitive by default."""
-        from oeselect import OEHasAtomNameAdvanced
+        """HasAtomName should be case-insensitive by default."""
+        from vallis.chem.select import HasAtomName
 
-        pred = OEHasAtomNameAdvanced("ca")  # Lowercase
+        pred = HasAtomName("ca")  # Lowercase
         atoms = list(protein_mol.GetAtoms(pred))
         assert len(atoms) > 0
         for atom in atoms:
             assert atom.GetName().strip().upper() == "CA"
 
     def test_has_atom_name_case_sensitive(self, protein_mol):
-        """OEHasAtomNameAdvanced should respect case when case_sensitive=True."""
-        from oeselect import OEHasAtomNameAdvanced
+        """HasAtomName should respect case when case_sensitive=True."""
+        from vallis.chem.select import HasAtomName
 
-        pred = OEHasAtomNameAdvanced("CA", case_sensitive=True)
+        pred = HasAtomName("CA", case_sensitive=True)
         atoms = list(protein_mol.GetAtoms(pred))
         assert len(atoms) > 0
 
@@ -527,7 +519,7 @@ class TestSelectorUtilities:
 
     def test_str_selector_set(self, protein_mol):
         """str_selector_set should return selector strings for matching atoms."""
-        from oeselect import str_selector_set
+        from vallis.chem.select import str_selector_set
 
         selectors = str_selector_set(protein_mol, "all")
         assert len(selectors) == 2  # ALA:1 and GLY:2
@@ -536,58 +528,58 @@ class TestSelectorUtilities:
 
     def test_selector_set_parse(self):
         """selector_set should parse multi-selector strings."""
-        from oeselect import selector_set
+        from vallis.chem.select import selector_set
 
         sels = selector_set("ALA:1: :A,GLY:2: :A")
         assert len(sels) == 2
 
     def test_selector_set_from_selection_string(self, protein_mol):
         """selector_set should extract Selector objects from a molecule selection."""
-        from oeselect import selector_set
+        from vallis.chem.select import selector_set
 
         selectors = selector_set(protein_mol, "all")
 
-        assert [selector.ToString() for selector in selectors] == [
+        assert [selector.to_string() for selector in selectors] == [
             "ALA:1: :A",
             "GLY:2: :A",
         ]
 
     def test_selector_set_from_parsed_selection(self, protein_mol):
-        """selector_set should accept an existing OESelection object."""
-        from oeselect import parse, selector_set
+        """selector_set should accept an existing Selection object."""
+        from vallis.chem.select import parse, selector_set
 
         selectors = selector_set(protein_mol, parse("resi 2"))
 
-        assert [selector.ToString() for selector in selectors] == ["GLY:2: :A"]
+        assert [selector.to_string() for selector in selectors] == ["GLY:2: :A"]
 
-    def test_selector_set_from_oeselect(self, protein_mol):
-        """selector_set should accept a molecule-bound OESelect object."""
-        from oeselect import OESelect, selector_set
+    def test_selector_set_from_select(self, protein_mol):
+        """selector_set should accept a molecule-bound Select object."""
+        from vallis.chem.select import Select, selector_set
 
-        pred = OESelect(protein_mol, "resi 2")
+        pred = Select(protein_mol, "resi 2")
         selectors = selector_set(pred)
 
-        assert [selector.ToString() for selector in selectors] == ["GLY:2: :A"]
+        assert [selector.to_string() for selector in selectors] == ["GLY:2: :A"]
 
     def test_selector_set_can_seed_residue_selector(self, protein_mol):
-        """selector_set results should be reusable with OEResidueSelector."""
-        from oeselect import OEResidueSelector, selector_set
+        """selector_set results should be reusable with ResidueSelector."""
+        from vallis.chem.select import ResidueSelector, selector_set
 
         selectors = selector_set(protein_mol, "resi 1")
-        pred = OEResidueSelector(selectors)
+        pred = ResidueSelector(selectors)
 
         assert len(list(protein_mol.GetAtoms(pred))) == 5
 
     def test_mol_to_selector_set(self, protein_mol):
         """mol_to_selector_set should extract all unique residue selectors."""
-        from oeselect import mol_to_selector_set
+        from vallis.chem.select import mol_to_selector_set
 
         selectors = mol_to_selector_set(protein_mol)
         assert len(selectors) == 2
 
     def test_get_selector_string(self, protein_mol):
         """get_selector_string should return selector for an atom."""
-        from oeselect import get_selector_string
+        from vallis.chem.select import get_selector_string
 
         atom = next(iter(protein_mol.GetAtoms()))
         sel_str = get_selector_string(atom)
@@ -610,7 +602,8 @@ class TestAtomBondSet:
     def test_atom_bond_set_all(self):
         """'all' includes every atom and bond, as a native OEAtomBondSet."""
         from openeye import oechem
-        from oeselect import atom_bond_set
+
+        from vallis.chem.select import atom_bond_set
 
         mol = self._propane()
         abset = atom_bond_set(mol, "all")
@@ -620,7 +613,7 @@ class TestAtomBondSet:
 
     def test_atom_bond_set_none_is_empty(self):
         """'none' yields an empty set."""
-        from oeselect import atom_bond_set
+        from vallis.chem.select import atom_bond_set
 
         abset = atom_bond_set(self._propane(), "none")
         assert abset.IsEmpty()
@@ -629,7 +622,7 @@ class TestAtomBondSet:
 
     def test_atom_bond_set_internal_bond(self):
         """Both endpoints selected -> the connecting bond is included."""
-        from oeselect import atom_bond_set
+        from vallis.chem.select import atom_bond_set
 
         abset = atom_bond_set(self._propane(), "index 0-1")
         assert abset.NumAtoms() == 2
@@ -637,26 +630,26 @@ class TestAtomBondSet:
 
     def test_atom_bond_set_excludes_dangling_bond(self):
         """One endpoint selected -> the dangling bond is excluded."""
-        from oeselect import atom_bond_set
+        from vallis.chem.select import atom_bond_set
 
         abset = atom_bond_set(self._propane(), "index 0")
         assert abset.NumAtoms() == 1
         assert abset.NumBonds() == 0
 
     def test_atom_bond_set_from_parsed_selection(self):
-        """atom_bond_set accepts (mol, OESelection)."""
-        from oeselect import atom_bond_set, parse
+        """atom_bond_set accepts (mol, Selection)."""
+        from vallis.chem.select import atom_bond_set, parse
 
         abset = atom_bond_set(self._propane(), parse("index 0-1"))
         assert abset.NumAtoms() == 2
         assert abset.NumBonds() == 1
 
-    def test_atom_bond_set_from_oeselect(self):
-        """atom_bond_set accepts a molecule-bound OESelect."""
-        from oeselect import OESelect, atom_bond_set
+    def test_atom_bond_set_from_select(self):
+        """atom_bond_set accepts a molecule-bound Select."""
+        from vallis.chem.select import Select, atom_bond_set
 
         mol = self._propane()
-        pred = OESelect(mol, "index 0-2")
+        pred = Select(mol, "index 0-2")
         abset = atom_bond_set(pred)
         assert abset.NumAtoms() == 3
         assert abset.NumBonds() == 2
@@ -665,7 +658,7 @@ class TestAtomBondSet:
         """A single-residue selection excludes the bond crossing to the next
         residue, but selecting both residues includes it (the both-endpoints
         rule on real chemistry)."""
-        from oeselect import atom_bond_set
+        from vallis.chem.select import atom_bond_set
 
         res1 = atom_bond_set(protein_mol, "resi 1")
         assert res1.NumAtoms() == 5
@@ -687,21 +680,84 @@ class TestPredicateType:
     """Tests for PredicateType enum."""
 
     def test_contains_predicate(self):
-        """ContainsPredicate should work."""
-        from oeselect import parse, PredicateType
+        """contains_predicate should work."""
+        from vallis.chem.select import PredicateType, parse
 
         sele = parse("name CA")
-        assert sele.ContainsPredicate(PredicateType.Name)
-        assert not sele.ContainsPredicate(PredicateType.Protein)
+        assert sele.contains_predicate(PredicateType.NAME)
+        assert not sele.contains_predicate(PredicateType.PROTEIN)
 
         sele2 = parse("protein and chain A")
-        assert sele2.ContainsPredicate(PredicateType.Protein)
-        assert sele2.ContainsPredicate(PredicateType.Chain)
-        assert sele2.ContainsPredicate(PredicateType.And)
+        assert sele2.contains_predicate(PredicateType.PROTEIN)
+        assert sele2.contains_predicate(PredicateType.CHAIN)
+        assert sele2.contains_predicate(PredicateType.AND)
 
 
-# Import oechem at module level for fixtures
-try:
-    from openeye import oechem
-except ImportError:
-    pytest.skip("OpenEye Toolkits not available", allow_module_level=True)
+class TestPortAdditions:
+    """Behavior the port adds or pins beyond oeselect's own tests."""
+
+    def test_selector_from_residue_matches_from_atom(self, protein_mol):
+        """Selector.from_residue gives the same Selector as from_atom on its atom."""
+        from vallis.chem.select import Selector
+
+        atom = next(iter(protein_mol.GetAtoms()))
+        assert Selector.from_residue(oechem.OEAtomGetResidue(atom)) == Selector.from_atom(atom)
+
+    def test_parse_errors_raise_value_error(self, protein_mol):
+        """A selection that fails to parse raises ValueError from every entry point."""
+        from vallis.chem.select import Select, count, parse, select
+
+        bad = "name CA and ("
+        with pytest.raises(ValueError):
+            parse(bad)
+        with pytest.raises(ValueError):
+            select(protein_mol, bad)
+        with pytest.raises(ValueError):
+            count(protein_mol, bad)
+        with pytest.raises(ValueError):
+            Select(protein_mol, bad)
+
+    def test_select_keeps_molecule_alive(self):
+        """A Select adapter keeps its molecule alive after the caller drops it."""
+        from vallis.chem.select import Select
+
+        # Built here rather than taken from a fixture, which would hold a
+        # second reference and hide a missing one in the adapter.
+        mol = oechem.OEGraphMol()
+        oechem.OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O")
+        pred = Select(mol, "all")
+        n = mol.NumAtoms()
+        del mol
+        gc.collect()
+        assert len(list(pred)) == n
+
+    def test_adapters_in_openeye_combinators(self, protein_mol):
+        """OpenEye combinators work on the adapters' copies once the originals are gone."""
+        from vallis.chem.select import HasAtomName, ResidueSelector, Select, count
+
+        and_pred = oechem.OEAndAtom(Select(protein_mol, "resn ALA"), HasAtomName("CA"))
+        not_pred = oechem.OENotAtom(ResidueSelector("ALA:1: :A"))
+        gc.collect()
+        assert oechem.OECount(protein_mol, and_pred) == count(protein_mol, "resn ALA and name CA")
+        assert oechem.OECount(protein_mol, not_pred) == count(protein_mol, "not resn ALA")
+
+    def test_empty_selection_selects_all(self, simple_mol):
+        """An empty selection selects every atom; whitespace alone does not parse.
+
+        This keeps oeselect's behavior: only the empty string is special-cased.
+        """
+        from vallis.chem.select import parse, select
+
+        assert select(simple_mol, "") == list(range(simple_mol.NumAtoms()))
+        assert parse("").is_empty()
+        with pytest.raises(ValueError):
+            select(simple_mol, "   ")
+
+    def test_non_molecule_raises_type_error(self):
+        """A non-OpenEye molecule raises TypeError rather than crashing."""
+        from vallis.chem.select import Select, select
+
+        with pytest.raises(TypeError):
+            select("not a mol", "all")
+        with pytest.raises(TypeError):
+            Select(None, "all")
