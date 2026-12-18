@@ -565,12 +565,6 @@ std::vector<BrokenCase> broken_variant_missing_cases() {
              return std::make_shared<MissingAnnotation>(
                  MissingAnnotation::ResiduesBetween(SEGMENT_N_TERMINAL, 4, residue(1), residue(6)));
          }});
-    cases.push_back({"MissingCTerminalNoAnchor", [] {
-                         MissingAnnotation m;
-                         m.SetMissingType(MISSING_RESIDUES);
-                         m.SetSegmentPosition(SEGMENT_C_TERMINAL);
-                         return std::make_shared<MissingAnnotation>(m);
-                     }});
     cases.push_back({"MissingAtomsNoSubject", [] {
                          MissingAnnotation m;
                          m.SetMissingType(MISSING_ATOMS);
@@ -707,6 +701,25 @@ TEST(MissingAnnotation, EachFactoryValidatesForItsSegmentPosition) {
         MissingAnnotation::Residues(SEGMENT_C_TERMINAL, -1, &before, nullptr).Validate());
     EXPECT_NO_THROW(
         MissingAnnotation::Residues(SEGMENT_N_TERMINAL, -1, nullptr, &after).Validate());
+}
+
+TEST(MissingAnnotation, ResiduesWithNoAnchorAreValid) {
+    // A construct with no observed residue has no flanking residue to anchor on.
+    for (const char* position : {SEGMENT_N_TERMINAL, SEGMENT_INTERNAL, SEGMENT_C_TERMINAL}) {
+        const MissingAnnotation m = MissingAnnotation::Residues(position, 12, nullptr, nullptr);
+        EXPECT_TRUE(m.Anchors().empty());
+        EXPECT_NO_THROW(m.Validate()) << position;
+    }
+    // Anchors that are present still follow the C-before and N-after rules.
+    MissingAnnotation residue_anchor =
+        MissingAnnotation::Residues(SEGMENT_N_TERMINAL, 2, nullptr, nullptr);
+    residue_anchor.AddTarget(Target::Residue(residue(3), ROLE_ANCHOR));
+    EXPECT_THROW(residue_anchor.Validate(), std::invalid_argument);
+    const ResidueKey before = residue(1);
+    EXPECT_THROW(MissingAnnotation::Residues(SEGMENT_N_TERMINAL, 2, &before, nullptr).Validate(),
+                 std::invalid_argument);
+    EXPECT_THROW(MissingAnnotation::Residues(SEGMENT_INTERNAL, 2, &before, nullptr).Validate(),
+                 std::invalid_argument);
 }
 
 TEST(VariantAnnotation, MissingOriginIsInvalid) {

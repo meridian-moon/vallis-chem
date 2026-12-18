@@ -293,7 +293,9 @@ public:
 /// \brief Residues or atoms absent from a structure.
 ///
 /// Adds no data members; the missing type is the annotation type. Missing
-/// residues carry ANCHOR atom targets where the gap attaches; missing atoms
+/// residues carry ANCHOR atom targets where the gap attaches: either none (no
+/// flanking residue is observed) or the full set for the segment position, a
+/// ``C`` atom before and an ``N`` atom after the gap; missing atoms
 /// have one RESIDUE SUBJECT and the ``atom_names`` list property.
 class MissingAnnotation : public Annotation {
 public:

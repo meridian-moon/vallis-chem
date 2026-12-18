@@ -149,8 +149,10 @@ void MissingAnnotation::Validate() const {
         const std::string& position = GetSegmentPosition();
         const std::size_t wanted_c = position == SEGMENT_N_TERMINAL ? 0 : 1;
         const std::size_t wanted_n = position == SEGMENT_C_TERMINAL ? 0 : 1;
-        if (anchors.size() != expected_anchors(position) || c_anchors != wanted_c ||
-            n_anchors != wanted_n) {
+        // The spec asks for "the anchors that exist": a gap with no observed residue on
+        // either side, such as a construct with nothing observed, has none at all.
+        if (!anchors.empty() && (anchors.size() != expected_anchors(position) ||
+                                 c_anchors != wanted_c || n_anchors != wanted_n)) {
             throw std::invalid_argument(
                 describe(*this) + "a " + position + " gap needs " + std::to_string(wanted_c) +
                 " C and " + std::to_string(wanted_n) + " N ANCHOR atom target(s), found " +

@@ -2,9 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace Vallis::MolAnnotation;
@@ -386,4 +388,139 @@ TEST(SequenceDifferences, UnknownReferenceAndOverrunThrow) {
     const SequenceMap overrun("r", "A", "", {{RunType::MATCH, 11, 1, 3}}, residues_of("RSX"));
     EXPECT_THROW(annotate_sequence_differences(s, overrun), std::invalid_argument);
     EXPECT_EQ(s.Size(), 0U);
+}
+
+TEST(SequenceDifferences, FullyUnobservedConstructIsOneMissingSegment) {
+    AnnotationSet s = set_with();
+    const SequenceMap m("r", "A", "", {{RunType::MATCH, 1, 1, 12}},
+                        residues_of(REFERENCE, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}));
+    const std::vector<std::string> ids = annotate_sequence_differences(s, m);
+
+    // No residue is observed and there is no entity, so the MATCH run has no segment.
+    ASSERT_EQ(ids.size(), 1U);
+    const auto missing = s.Get<MissingAnnotation>(ids[0]);
+    EXPECT_EQ(missing.GetMissingType(), MISSING_RESIDUES);
+    EXPECT_EQ(missing.GetLength(), 12);
+    EXPECT_EQ(missing.GetSegmentPosition(), SEGMENT_N_TERMINAL);
+    EXPECT_TRUE(missing.Anchors().empty());
+    ASSERT_EQ(missing.GetTargets().size(), 1U);
+    expect_range(missing.TargetsWithRole(ROLE_SUBJECT).at(0), "r", 1, 12);
+}
+
+TEST(SequenceDifferences, NonMonotonicNumberingSplitsReferenceSegments) {
+    // Author numbers 10, 11, 12, 1, 2, 3 over reference positions 1..6.
+    AnnotationSet s = set_with();
+    const SequenceMap pairs = sequence_map_from_pairs(
+        "r", "A",
+        {{1, rkey(10)}, {2, rkey(11)}, {3, rkey(12)}, {4, rkey(1)}, {5, rkey(2)}, {6, rkey(3)}});
+    const std::vector<std::string> ids = annotate_sequence_differences(s, pairs);
+    const std::vector<Annotation> segments = added(s, ids, KIND_SEGMENT, SEGMENT_REFERENCE);
+    ASSERT_EQ(segments.size(), 2U);
+    const SegmentAnnotation first = SegmentAnnotation::FromAnnotation(segments[0]);
+    const Target first_subject = first.TargetsWithRole(ROLE_SUBJECT).at(0);
+    EXPECT_EQ(first_subject.form, TargetForm::RESIDUE_RANGE);
+    EXPECT_EQ(first_subject.begin_number, 10);
+    EXPECT_EQ(first_subject.end_number, 12);
+    EXPECT_EQ(first.GetSourceBegin(), 1);
+    EXPECT_EQ(first.GetSourceEnd(), 3);
+    const SegmentAnnotation second = SegmentAnnotation::FromAnnotation(segments[1]);
+    const Target second_subject = second.TargetsWithRole(ROLE_SUBJECT).at(0);
+    EXPECT_EQ(second_subject.begin_number, 1);
+    EXPECT_EQ(second_subject.end_number, 3);
+    EXPECT_EQ(second.GetSourceBegin(), 4);
+    EXPECT_EQ(second.GetSourceEnd(), 6);
+
+    // An unobserved column stays inside its piece, and 1 < 1A < 2 is increasing order.
+    std::vector<ConstructResidue> residues = residues_of("MKVLAT", {2});
+    const std::vector<ResidueKey> keys = {rkey(10), {}, rkey(12), rkey(1), rkey(1), rkey(2)};
+    for (std::size_t i = 0; i < residues.size(); ++i) {
+        residues[i].key = keys[i];
+    }
+    residues[4].key.insertion_code = 'A';
+    AnnotationSet gapped = set_with();
+    const std::vector<std::string> gapped_ids = annotate_sequence_differences(
+        gapped, SequenceMap("r", "A", "", {{RunType::MATCH, 1, 1, 6}}, residues));
+    const std::vector<Annotation> pieces =
+        added(gapped, gapped_ids, KIND_SEGMENT, SEGMENT_REFERENCE);
+    ASSERT_EQ(pieces.size(), 2U);
+    const SegmentAnnotation head = SegmentAnnotation::FromAnnotation(pieces[0]);
+    EXPECT_EQ(head.TargetsWithRole(ROLE_SUBJECT).at(0).begin_number, 10);
+    EXPECT_EQ(head.TargetsWithRole(ROLE_SUBJECT).at(0).end_number, 12);
+    EXPECT_EQ(head.GetSourceBegin(), 1);
+    EXPECT_EQ(head.GetSourceEnd(), 3);
+    const SegmentAnnotation tail = SegmentAnnotation::FromAnnotation(pieces[1]);
+    const Target tail_subject = tail.TargetsWithRole(ROLE_SUBJECT).at(0);
+    EXPECT_EQ(tail_subject.begin_number, 1);
+    EXPECT_EQ(tail_subject.begin_insertion_code, ' ');
+    EXPECT_EQ(tail_subject.end_number, 2);
+    EXPECT_EQ(tail.GetSourceBegin(), 4);
+    EXPECT_EQ(tail.GetSourceEnd(), 6);
+}
+
+TEST(SequenceDifferences, UnobservedTerminalTagsTagTheMissingSegment) {
+    // The tag run has no observed residue and there is no entity, so no expression_tag
+    // segment can be built; the missing-residue annotation over it keeps the fact.
+    AnnotationSet s = set_with();
+    const SequenceMap m("r", "A", "",
+                        {{RunType::CONSTRUCT_ONLY, -1, 1, 3}, {RunType::MATCH, 1, 4, 12}},
+                        residues_of(std::string("GSH") + REFERENCE, {1, 2, 3, 11}, {1, 2, 3}));
+    const std::vector<std::string> ids = annotate_sequence_differences(s, m);
+
+    EXPECT_TRUE(added(s, ids, KIND_SEGMENT, SEGMENT_EXPRESSION_TAG).empty());
+    EXPECT_EQ(count_kind(s, ids, KIND_VARIANT), 0U);
+    const std::vector<Annotation> found = added(s, ids, KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(found.size(), 2U);
+    const MissingAnnotation tag = MissingAnnotation::FromAnnotation(found[0]);
+    EXPECT_EQ(tag.GetSegmentPosition(), SEGMENT_N_TERMINAL);
+    EXPECT_EQ(tag.GetLength(), 3);
+    EXPECT_TRUE(tag.HasTag("expression_tag"));
+    ASSERT_EQ(tag.Anchors().size(), 1U);
+    expect_anchor(tag.Anchors()[0], 4, "N");
+    EXPECT_TRUE(tag.TargetsWithRole(ROLE_SUBJECT).empty());
+
+    const MissingAnnotation internal = MissingAnnotation::FromAnnotation(found[1]);
+    EXPECT_EQ(internal.GetSegmentPosition(), SEGMENT_INTERNAL);
+    EXPECT_FALSE(internal.HasTag("expression_tag"));
+}
+
+TEST(SequenceDifferences, AFailedAddLeavesTheSetUnchanged) {
+    // Only one generated id is left, a<SIZE_MAX - 1>: the reference segment takes it and
+    // adding the substitution after it throws.
+    AnnotationSet s = set_with();
+    Annotation restored("note");
+    restored.SetId("a" + std::to_string(SIZE_MAX - 2));
+    detail::AnnotationSetAccess::AddRestoring(s, restored);
+    const SequenceMap m("r", "A", "", {{RunType::MATCH, 1, 1, 12}}, residues_of("MKVLTTGHEWRS"));
+
+    EXPECT_THROW(annotate_sequence_differences(s, m), std::overflow_error);
+    EXPECT_EQ(s.Size(), 1U);
+    EXPECT_FALSE(s.Contains("a" + std::to_string(SIZE_MAX - 1)));
+    // The counter did not move either.
+    EXPECT_EQ(s.Add(Annotation("note")), "a" + std::to_string(SIZE_MAX - 1));
+}
+
+TEST(SequenceDifferences, UnknownResiduesAreNotSubstitutions) {
+    // sequence_map_from_pairs gives every construct position the code X.
+    AnnotationSet pairs_set = set_with();
+    std::vector<std::pair<int, ResidueKey>> pairs;
+    for (int position = 1; position <= 12; ++position) {
+        pairs.emplace_back(position, rkey(position));
+    }
+    const std::vector<std::string> pairs_ids =
+        annotate_sequence_differences(pairs_set, sequence_map_from_pairs("r", "A", pairs));
+    EXPECT_EQ(count_kind(pairs_set, pairs_ids, KIND_VARIANT), 0U);
+
+    // X in the reference at 4 and in the construct at 7; the known pair A/T at 5 differs.
+    AnnotationSet s = set_with("r", "MKVXATGHEWRS");
+    const std::vector<std::string> ids = annotate_sequence_differences(
+        s, SequenceMap("r", "A", "", {{RunType::MATCH, 1, 1, 12}}, residues_of("MKVLTTXHEWRS")));
+    const std::vector<Annotation> found = added(s, ids, KIND_VARIANT, VARIANT_SUBSTITUTION);
+    ASSERT_EQ(found.size(), 1U);
+    EXPECT_EQ(count_kind(s, ids, KIND_VARIANT), 1U);
+    const VariantAnnotation v = VariantAnnotation::FromAnnotation(found[0]);
+    EXPECT_EQ(v.GetReferenceResidues(), "A");
+    EXPECT_EQ(v.GetObservedResidues(), "T");
+    Target range;
+    ASSERT_TRUE(v.GetReferenceRange(range));
+    expect_range(range, "r", 5, 5);
 }

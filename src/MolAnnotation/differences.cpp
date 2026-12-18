@@ -39,7 +39,23 @@ struct Block {
     std::size_t end = 0;
 };
 
+/// Part of a block whose observed residues are in increasing residue order on one chain:
+/// the columns [begin, end) and the first and last observed residue, null when none is.
+struct Piece {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    const ResidueKey* first = nullptr;
+    const ResidueKey* last = nullptr;
+};
+
 constexpr std::size_t NO_BLOCK = static_cast<std::size_t>(-1);
+
+/// True when ``next`` comes after ``previous`` on the same chain in residue order.
+bool follows(const ResidueKey& previous, const ResidueKey& next) {
+    return previous.chain == next.chain && previous.component == next.component &&
+           residue_order(previous.number, previous.insertion_code) <
+               residue_order(next.number, next.insertion_code);
+}
 
 /// Turns one map into the annotations it implies without touching the set, so that a
 /// failure part-way leaves the set unchanged.
@@ -59,7 +75,7 @@ public:
         for (std::size_t i = 0; i < blocks_.size(); ++i) {
             const Block& block = blocks_[i];
             if (block.type == RunType::MATCH) {
-                AddReferenceSegment(block);
+                AddReferenceSegments(block);
                 AddSubstitutions(block);
             } else if (first_match_ == NO_BLOCK || i < first_match_ || i > last_match_) {
                 // Reference-only columns outside the aligned span are outside the construct.
@@ -186,28 +202,42 @@ private:
         }
     }
 
-    /// The residue range of the observed residues in [first, last], else the range of those
-    /// construct positions on the entity, else nothing.
-    std::optional<Target> SegmentSubject(int first, int last) const {
-        const ResidueKey* begin = nullptr;
-        const ResidueKey* end = nullptr;
-        for (int position = first; position <= last; ++position) {
-            if (ObservedAt(position)) {
-                end = &ResidueAt(position).key;
-                begin = begin == nullptr ? end : begin;
+    /// The block split into maximal pieces whose observed residues increase in residue order
+    /// (spec: number, then insertion code, blank first). Author numbering need not increase
+    /// along a chain, and one range over a decrease would run backwards. An unobserved column
+    /// stays in the piece in progress, so leading ones join the first piece.
+    std::vector<Piece> Pieces(const Block& block) const {
+        std::vector<Piece> pieces{{block.begin, block.end}};
+        for (std::size_t i = block.begin; i < block.end; ++i) {
+            if (!ObservedAt(columns_[i].construct)) {
+                continue;
             }
+            const ResidueKey& key = ResidueAt(columns_[i].construct).key;
+            if (pieces.back().last != nullptr && !follows(*pieces.back().last, key)) {
+                pieces.back().end = i;
+                pieces.push_back({i, block.end});
+            }
+            Piece& piece = pieces.back();
+            piece.first = piece.first == nullptr ? &key : piece.first;
+            piece.last = &key;
         }
-        // Author numbering need not increase, and a backwards range would fail validation.
-        if (begin != nullptr && begin->chain == end->chain &&
-            !(residue_order(end->number, end->insertion_code) <
-              residue_order(begin->number, begin->insertion_code))) {
-            return Target::ResidueRange(begin->chain, begin->number, begin->insertion_code,
-                                        end->number, end->insertion_code, ROLE_SUBJECT,
-                                        begin->component);
+        return pieces;
+    }
+
+    /// The residue range of a piece's observed residues, else, for a piece with none, the
+    /// range of its construct positions on the entity, else nothing.
+    std::optional<Target> PieceSubject(const Piece& piece) const {
+        if (piece.first != nullptr) {
+            return Target::ResidueRange(piece.first->chain, piece.first->number,
+                                        piece.first->insertion_code, piece.last->number,
+                                        piece.last->insertion_code, ROLE_SUBJECT,
+                                        piece.first->component);
         }
         if (entity_map_ == nullptr) {
             return std::nullopt;
         }
+        const int first = columns_[piece.begin].construct;
+        const int last = columns_[piece.end - 1].construct;
         const int entity_first = entity_map_->ConstructToReference(first);
         const int entity_last = entity_map_->ConstructToReference(last);
         if (entity_first == -1 || entity_last == -1 || entity_last - entity_first != last - first) {
@@ -227,19 +257,21 @@ private:
         Finish(variant);
     }
 
-    void AddReferenceSegment(const Block& block) {
-        const Column& first = columns_[block.begin];
-        const Column& last = columns_[block.end - 1];
-        std::optional<Target> subject = SegmentSubject(first.construct, last.construct);
-        if (!subject) {
-            return;
+    /// One ``reference`` segment per piece of the MATCH block, each with its own source range.
+    void AddReferenceSegments(const Block& block) {
+        for (const Piece& piece : Pieces(block)) {
+            std::optional<Target> subject = PieceSubject(piece);
+            if (!subject) {
+                continue;
+            }
+            SegmentAnnotation segment;
+            segment.SetSegmentType(SEGMENT_REFERENCE);
+            segment.AddTarget(std::move(*subject));
+            segment.SetSourceReference(map_.GetReferenceId());
+            segment.SetSourceRange(columns_[piece.begin].reference,
+                                   columns_[piece.end - 1].reference);
+            Finish(segment);
         }
-        SegmentAnnotation segment;
-        segment.SetSegmentType(SEGMENT_REFERENCE);
-        segment.AddTarget(std::move(*subject));
-        segment.SetSourceReference(map_.GetReferenceId());
-        segment.SetSourceRange(first.reference, last.reference);
-        Finish(segment);
     }
 
     void AddSubstitutions(const Block& block) {
@@ -247,7 +279,9 @@ private:
             const Column& column = columns_[i];
             const ConstructResidue& residue = ResidueAt(column.construct);
             const char reference = ReferenceAt(column.reference);
-            // X is an unknown residue, not evidence of a difference.
+            // X is an unknown residue on either side, so the column says nothing about a
+            // difference: sequence_map_from_pairs gives every construct position X, and a
+            // reference may hold X where its residue is unknown.
             if (residue.code == reference || residue.code == 'X' || reference == 'X') {
                 continue;
             }
@@ -321,8 +355,16 @@ private:
             all_tags = all_tags && ResidueAt(position).expression_tag;
         }
         if (all_tags) {
-            std::optional<Target> subject = SegmentSubject(first, last);
-            if (subject) {
+            for (const Piece& piece : Pieces(block)) {
+                std::optional<Target> subject = PieceSubject(piece);
+                if (!subject) {
+                    // A segment's subject must be a residue range or an entity range, and a
+                    // tag run with no observed residue and no entity has neither. Every
+                    // position of it is then unobserved, so the MissingAnnotation over it
+                    // keeps the fact as a tag instead.
+                    untagged_runs_.emplace_back(first, last);
+                    continue;
+                }
                 SegmentAnnotation segment;
                 segment.SetSegmentType(SEGMENT_EXPRESSION_TAG);
                 segment.AddTarget(std::move(*subject));
@@ -352,16 +394,13 @@ private:
             while (position <= size && !ObservedAt(position)) {
                 ++position;
             }
-            const int last = position - 1;
-            // A construct with no observed residue has no anchor to hang a gap on.
-            if (first == 1 && last == size) {
-                return;
-            }
-            AddMissingRun(first, last, size);
+            AddMissingRun(first, position - 1, size);
         }
     }
 
     void AddMissingRun(int first, int last, int size) {
+        // A run over the whole construct (nothing observed) starts at position 1, so it is
+        // n_terminal like any other run that does, and it has no anchor.
         const char* segment_position = SEGMENT_INTERNAL;
         if (first == 1) {
             segment_position = SEGMENT_N_TERMINAL;
@@ -383,6 +422,11 @@ private:
             missing.AddTarget(
                 RangeOn(map_.GetReferenceId(), reference_first, reference_first + (last - first)));
         }
+        for (const auto& [tag_first, tag_last] : untagged_runs_) {
+            if (first <= tag_first && tag_last <= last) {
+                missing.AddTag(SEGMENT_EXPRESSION_TAG);
+            }
+        }
         Finish(missing);
     }
 
@@ -396,6 +440,8 @@ private:
     std::size_t first_match_ = NO_BLOCK;
     std::size_t last_match_ = NO_BLOCK;
     std::vector<Annotation> out_;
+    /// Construct positions [first, last] of expression-tag runs that got no segment.
+    std::vector<std::pair<int, int>> untagged_runs_;
 };
 
 } // namespace
@@ -406,11 +452,15 @@ std::vector<std::string> annotate_sequence_differences(AnnotationSet& set, const
         throw std::invalid_argument("unknown reference '" + map.GetReferenceId() + "'");
     }
     std::vector<Annotation> annotations = DifferenceWalker(set, map, options).Collect();
+    // Add to a copy and move it in, as Merge does, so a late Add failure (such as exhausted
+    // generated ids) leaves the set unchanged.
+    AnnotationSet staged(set);
     std::vector<std::string> ids;
     ids.reserve(annotations.size());
     for (Annotation& annotation : annotations) {
-        ids.push_back(set.Add(std::move(annotation)));
+        ids.push_back(staged.Add(std::move(annotation)));
     }
+    set = std::move(staged);
     return ids;
 }
 
