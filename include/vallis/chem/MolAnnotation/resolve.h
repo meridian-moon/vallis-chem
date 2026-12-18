@@ -100,13 +100,20 @@ private:
 ///
 /// ATOM, RESIDUE, RESIDUE_RANGE, FRAGMENT and INTERACTION targets resolve through atom and
 /// residue keys; a residue range covers the residues of its chain and component whose
-/// ``residue_order`` lies in the range, by that order rather than file order. A
-/// REFERENCE_RANGE resolves through every sequence map of its reference (only maps of the
-/// target's chain and component when they are set), and its ``atom_name`` selects that atom
-/// of each residue. POINT and COMPONENT targets resolve to nothing. A target is unresolved
-/// when it names an absent atom or residue, a residue name that does not match, a reference
-/// with no sequence map, or a conformer at or beyond the conformer count (``NumConfs`` for a
-/// multi-conformer molecule, else 1). Each position carries the target's conformer.
+/// ``residue_order`` lies in the range, by that order rather than file order. A residue name
+/// in a key selects the atoms whose own residue name matches, so at a microheterogeneous
+/// position (SER in alternate location A, THR in B) a key named SER yields SER's atoms only; a
+/// key without a name, like a RESIDUE without one, covers every atom of every alternate
+/// location. A REFERENCE_RANGE resolves through every sequence map of its reference (only
+/// maps of the target's chain and component when they are set), visiting only the reference
+/// positions that the maps' MATCH runs carry. The residue name of each map key selects atoms
+/// in the same way, and ``atom_name`` selects that atom name in each residue, which, as for
+/// a RESIDUE, includes every alternate location of it. POINT and COMPONENT targets resolve
+/// to nothing. A target is unresolved when it names an absent atom or residue, a residue name
+/// that matches no atom where it points (``residue name <name> does not match <actual>``,
+/// with the names present joined by ``/``), a reference with no sequence map, or a conformer
+/// at or beyond the conformer count (``NumConfs`` for a multi-conformer molecule, else 1).
+/// Each position carries the target's conformer.
 /// \throws std::invalid_argument ``annotation <id> target <i>: <reason>`` for the first
 /// unresolved target when ``options.strict`` is set.
 Resolution resolve(const AnnotationSet& set, const OEChem::OEMolBase& mol,
@@ -118,7 +125,12 @@ Resolution resolve(const AnnotationSet& set, const OEChem::OEMolBase& mol,
 /// position holds the component tag and the atom index within that component's molecule. A
 /// target with a component resolves only within it, one without in every component. A
 /// COMPONENT target covers every atom of the component, and an absent tag is unresolved.
-/// The conformer count is the smallest count of any component.
+///
+/// Conformers are counted per component. A target with a component, or a key naming one,
+/// checks its conformer against that component alone. One without resolves in every
+/// component that has the conformer, and is unresolved with ``conformer <n> out of range``
+/// only when no component it would search has it. OEDesignUnit currently stores one
+/// conformer per component, so in practice only conformer 0 (or none) resolves.
 Resolution resolve(const AnnotationSet& set, const OEBio::OEDesignUnit& du,
                    const ResolveOptions& options = {});
 

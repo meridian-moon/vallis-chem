@@ -6,6 +6,7 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -70,29 +71,29 @@ public:
 
     /// Add the atoms of a molecule, or of one design-unit component, to the tables.
     void AddComponent(const std::string& tag, const OEChem::OEMolBase& mol) {
-        tags_.push_back(tag);
         const int count = conformer_count(mol);
-        conformer_count_ = tags_.size() == 1 ? count : std::min(conformer_count_, count);
+        auto [conformers, new_tag] = conformer_counts_.try_emplace(tag, count);
+        if (new_tag) {
+            tags_.push_back(tag);
+        } else {
+            conformers->second = std::min(conformers->second, count);
+        }
         std::vector<AtomPosition>* component_atoms =
             design_unit_ ? &component_atoms_[tag] : nullptr;
         for (OESystem::OEIter<const OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
             AtomKey key = atom_key_of(*atom, tag);
-            const AtomPosition position{tag, atom->GetIdx(), -1};
+            const AtomEntry entry{key.atom_name, key.residue.name, {tag, atom->GetIdx(), -1}};
             auto [residue, inserted] = residues_.try_emplace(key.residue);
             if (inserted) {
                 chains_[{tag, key.residue.chain}].emplace(
                     residue_order(key.residue.number, key.residue.insertion_code),
                     &residue->second);
             }
-            std::vector<std::string>& names = residue->second.names;
-            if (std::find(names.begin(), names.end(), key.residue.name) == names.end()) {
-                names.push_back(key.residue.name);
-            }
-            residue->second.atoms.emplace_back(key.atom_name, position);
+            residue->second.push_back(entry);
             if (component_atoms != nullptr) {
-                component_atoms->push_back(position);
+                component_atoms->push_back(entry.position);
             }
-            atoms_by_key_[std::move(key)].push_back(position);
+            atoms_by_key_[std::move(key)].push_back(entry);
         }
     }
 
@@ -155,44 +156,104 @@ public:
     }
 
 private:
-    /// The atoms of one residue (every alternate location) and its distinct names.
-    struct ResidueAtoms {
-        std::vector<std::string> names;
-        std::vector<std::pair<std::string, AtomPosition>> atoms; ///< (atom name, position)
-
-        bool HasName(const std::string& name) const {
-            return name.empty() ||
-                   std::any_of(names.begin(), names.end(), [&](const std::string& actual) {
-                       return actual.empty() || actual == name;
-                   });
-        }
-
-        std::string NamesText() const {
-            std::string text;
-            for (const std::string& name : names) {
-                text += (text.empty() ? "" : "/") + name;
-            }
-            return text;
-        }
+    /// One atom with its own residue name. A position can hold residues of several names
+    /// (microheterogeneity, one per alternate location), so a name check selects atoms, not
+    /// positions.
+    struct AtomEntry {
+        std::string atom_name;
+        std::string residue_name;
+        AtomPosition position;
     };
 
-    /// Call ``visit`` with the tag itself, or with every tag when it is empty.
+    /// What Select found among a list of atoms.
+    struct Selection {
+        bool name_matched = false; ///< Some atom has the requested residue name.
+        bool appended = false;     ///< Some atom also has the requested atom name.
+    };
+
+    static bool NameMatches(const std::string& requested, const std::string& actual) {
+        return requested.empty() || actual.empty() || requested == actual;
+    }
+
+    /// Append the atoms whose residue name matches ``residue_name`` and, when ``atom_name`` is
+    /// not empty, whose atom name is ``atom_name``.
+    static Selection Select(const std::vector<AtomEntry>& entries, const std::string& residue_name,
+                            const std::string& atom_name, std::vector<AtomPosition>& out) {
+        Selection selection;
+        for (const AtomEntry& entry : entries) {
+            if (!NameMatches(residue_name, entry.residue_name)) {
+                continue;
+            }
+            selection.name_matched = true;
+            if (atom_name.empty() || entry.atom_name == atom_name) {
+                out.push_back(entry.position);
+                selection.appended = true;
+            }
+        }
+        return selection;
+    }
+
+    /// The distinct residue names of the atoms in first-seen order, joined by "/".
+    static std::string NamesText(const std::vector<AtomEntry>& entries) {
+        std::vector<std::string> names;
+        for (const AtomEntry& entry : entries) {
+            if (std::find(names.begin(), names.end(), entry.residue_name) == names.end()) {
+                names.push_back(entry.residue_name);
+            }
+        }
+        std::string text;
+        for (const std::string& name : names) {
+            text += (text.empty() ? "" : "/") + name;
+        }
+        return text;
+    }
+
+    static std::string MismatchReason(const std::string& requested,
+                                      const std::vector<AtomEntry>& entries) {
+        return "residue name " + requested + " does not match " + NamesText(entries);
+    }
+
+    std::string ConformerReason() const {
+        return "conformer " + std::to_string(conformer_) + " out of range";
+    }
+
+    /// True when the component has the current target's conformer. A tag the structure lacks
+    /// sets no limit: its lookups fail with their own reason.
+    bool HasConformer(const std::string& tag) const {
+        const auto count = conformer_counts_.find(tag);
+        return count == conformer_counts_.end() || conformer_ < count->second;
+    }
+
+    /// Call ``visit`` with the tag itself, or with every tag when it is empty, skipping the
+    /// components that lack the current target's conformer. False when components were
+    /// skipped and none was visited, so the conformer is out of range wherever it would look.
     template <class Visit>
-    void ForEachComponent(const std::string& component, Visit visit) const {
+    bool ForEachComponent(const std::string& component, Visit visit) const {
         if (!component.empty()) {
+            if (!HasConformer(component)) {
+                return false;
+            }
             visit(component);
-            return;
+            return true;
         }
+        bool visited = false;
+        bool skipped = false;
         for (const std::string& tag : tags_) {
-            visit(tag);
+            if (HasConformer(tag)) {
+                visit(tag);
+                visited = true;
+            } else {
+                skipped = true;
+            }
         }
+        return visited || !skipped;
     }
 
     bool FindAtom(const AtomKey& key, std::vector<AtomPosition>& out, std::string& reason) const {
         bool present = false;
-        const ResidueAtoms* mismatch = nullptr;
         bool found = false;
-        ForEachComponent(key.residue.component, [&](const std::string& tag) {
+        std::string mismatch;
+        const bool searched = ForEachComponent(key.residue.component, [&](const std::string& tag) {
             AtomKey lookup = key;
             lookup.residue.component = tag;
             const auto atoms = atoms_by_key_.find(lookup);
@@ -200,60 +261,53 @@ private:
                 return;
             }
             present = true;
-            const ResidueAtoms& residue = residues_.at(lookup.residue);
-            if (!residue.HasName(key.residue.name)) {
-                mismatch = mismatch == nullptr ? &residue : mismatch;
-                return;
+            if (Select(atoms->second, key.residue.name, "", out).appended) {
+                found = true;
+            } else if (mismatch.empty()) {
+                mismatch = MismatchReason(key.residue.name, atoms->second);
             }
-            found = true;
-            out.insert(out.end(), atoms->second.begin(), atoms->second.end());
         });
-        if (!found) {
-            reason = present ? "residue name " + key.residue.name + " does not match " +
-                                   mismatch->NamesText()
-                             : "no atom " + atom_path(key.residue, key.atom_name, key.alt_loc);
+        if (found) {
+            return true;
         }
-        return found;
+        if (!searched) {
+            reason = ConformerReason();
+        } else if (present) {
+            reason = mismatch;
+        } else {
+            reason = "no atom " + atom_path(key.residue, key.atom_name, key.alt_loc);
+        }
+        return false;
     }
 
     bool FindResidue(const ResidueKey& key, std::vector<AtomPosition>& out,
                      std::string& reason) const {
-        const ResidueAtoms* mismatch = nullptr;
         bool found = false;
-        ForEachComponent(key.component, [&](const std::string& tag) {
+        std::string mismatch;
+        const bool searched = ForEachComponent(key.component, [&](const std::string& tag) {
             ResidueKey lookup = key;
             lookup.component = tag;
             const auto residue = residues_.find(lookup);
             if (residue == residues_.end()) {
                 return;
             }
-            if (!residue->second.HasName(key.name)) {
-                mismatch = mismatch == nullptr ? &residue->second : mismatch;
-                return;
+            if (Select(residue->second, key.name, "", out).appended) {
+                found = true;
+            } else if (mismatch.empty()) {
+                mismatch = MismatchReason(key.name, residue->second);
             }
-            found = true;
-            AppendAtoms(residue->second, "", out);
         });
-        if (!found) {
-            reason = mismatch != nullptr
-                         ? "residue name " + key.name + " does not match " + mismatch->NamesText()
-                         : "no residue " + residue_path(key);
+        if (found) {
+            return true;
         }
-        return found;
-    }
-
-    /// Append the residue's atoms, or only those named ``atom_name`` when it is not empty;
-    /// false when no atom was appended.
-    static bool AppendAtoms(const ResidueAtoms& residue, const std::string& atom_name,
-                            std::vector<AtomPosition>& out) {
-        bool appended = false;
-        for (const auto& [name, position] : residue.atoms) {
-            if (atom_name.empty() || name == atom_name) {
-                out.push_back(position);
-                appended = true;
-            }
+        if (!searched) {
+            reason = ConformerReason();
+        } else if (!mismatch.empty()) {
+            reason = mismatch;
+        } else {
+            reason = "no residue " + residue_path(key);
         }
-        return appended;
+        return false;
     }
 
     bool FindResidueRange(const Target& target, std::vector<AtomPosition>& out,
@@ -261,18 +315,18 @@ private:
         const auto first = residue_order(target.begin_number, target.begin_insertion_code);
         const auto last = residue_order(target.end_number, target.end_insertion_code);
         const std::size_t before = out.size();
-        ForEachComponent(target.component, [&](const std::string& tag) {
+        const bool searched = ForEachComponent(target.component, [&](const std::string& tag) {
             const auto chain = chains_.find({tag, target.chain});
             if (chain == chains_.end()) {
                 return;
             }
             const auto end = chain->second.upper_bound(last);
             for (auto residue = chain->second.lower_bound(first); residue != end; ++residue) {
-                AppendAtoms(*residue->second, "", out);
+                Select(*residue->second, "", "", out);
             }
         });
         if (out.size() == before) {
-            reason = "no residue " + range_path(target);
+            reason = searched ? "no residue " + range_path(target) : ConformerReason();
             return false;
         }
         return true;
@@ -292,31 +346,53 @@ private:
             return true; // The empty range between two positions covers no residue.
         }
         bool any_map = false;
-        std::string missing_atom;
+        bool searched = false;
+        bool conformer_skipped = false;
+        std::string failure; // The first residue found without the requested atoms.
         const std::size_t before = out.size();
+        // 64-bit bounds, so a range ending at INT_MAX neither overflows nor wraps.
+        const std::int64_t first = target.begin;
+        const std::int64_t last = target.end;
         for (const SequenceMap& map : MapsFor(target.reference_id)) {
             if ((!target.chain.empty() && map.GetChain() != target.chain) ||
                 (!target.component.empty() && map.GetComponent() != target.component)) {
                 continue;
             }
             any_map = true;
-            for (int position = target.begin; position <= target.end; ++position) {
-                ResidueKey key;
-                if (!map.ReferenceToResidue(position, key)) {
+            // Only MATCH runs place reference positions on construct residues, so the walk
+            // visits the part of each MATCH run inside the range rather than every position.
+            for (const auto& run : map.GetRuns()) {
+                if (run.type != RunType::MATCH) {
                     continue;
                 }
-                ForEachComponent(key.component, [&](const std::string& tag) {
-                    ResidueKey lookup = key;
-                    lookup.component = tag;
-                    const auto residue = residues_.find(lookup);
-                    if (residue == residues_.end() || !residue->second.HasName(key.name)) {
-                        return;
+                const std::int64_t run_first = run.reference_begin;
+                const std::int64_t low = std::max(first, run_first);
+                const std::int64_t high = std::min(last, run_first + run.length - 1);
+                for (std::int64_t position = low; position <= high; ++position) {
+                    ResidueKey key;
+                    if (!map.ReferenceToResidue(static_cast<int>(position), key)) {
+                        continue;
                     }
-                    if (!AppendAtoms(residue->second, target.atom_name, out) &&
-                        missing_atom.empty()) {
-                        missing_atom = atom_path(lookup, target.atom_name, ' ');
-                    }
-                });
+                    const bool visited =
+                        ForEachComponent(key.component, [&](const std::string& tag) {
+                            ResidueKey lookup = key;
+                            lookup.component = tag;
+                            const auto residue = residues_.find(lookup);
+                            if (residue == residues_.end()) {
+                                return;
+                            }
+                            const Selection selection =
+                                Select(residue->second, key.name, target.atom_name, out);
+                            if (selection.appended || !failure.empty()) {
+                                return;
+                            }
+                            failure = selection.name_matched
+                                          ? "no atom " + atom_path(lookup, target.atom_name, ' ')
+                                          : MismatchReason(key.name, residue->second);
+                        });
+                    searched = searched || visited;
+                    conformer_skipped = conformer_skipped || !visited;
+                }
             }
         }
         if (!any_map) {
@@ -324,10 +400,14 @@ private:
             return false;
         }
         if (out.size() == before) {
-            reason = !missing_atom.empty()
-                         ? "no atom " + missing_atom
-                         : "no residue " + target.reference_id + ":" +
-                               std::to_string(target.begin) + "-" + std::to_string(target.end);
+            if (!failure.empty()) {
+                reason = failure;
+            } else if (conformer_skipped && !searched) {
+                reason = ConformerReason();
+            } else {
+                reason = "no residue " + target.reference_id + ":" + std::to_string(target.begin) +
+                         "-" + std::to_string(target.end);
+            }
             return false;
         }
         return true;
@@ -361,10 +441,7 @@ private:
     }
 
     bool ResolveTarget(const Target& target, std::vector<AtomPosition>& out, std::string& reason) {
-        if (target.conformer >= conformer_count_) {
-            reason = "conformer " + std::to_string(target.conformer) + " out of range";
-            return false;
-        }
+        conformer_ = target.conformer;
         switch (target.form) {
             case TargetForm::ATOM:
                 return FindAtom(target.atom, out, reason);
@@ -401,10 +478,18 @@ private:
                     reason = "no component " + target.component;
                     return false;
                 }
+                if (!HasConformer(target.component)) {
+                    reason = ConformerReason();
+                    return false;
+                }
                 out.insert(out.end(), atoms->second.begin(), atoms->second.end());
                 return true;
             }
             case TargetForm::POINT:
+                if (!ForEachComponent(target.component, [](const std::string& /*tag*/) {})) {
+                    reason = ConformerReason();
+                    return false;
+                }
                 return true;
         }
         return true;
@@ -412,15 +497,19 @@ private:
 
     const AnnotationSet& set_;
     bool design_unit_;
+    /// Distinct component tags in the order they were added.
     std::vector<std::string> tags_;
-    int conformer_count_ = 1;
-    std::unordered_map<AtomKey, std::vector<AtomPosition>> atoms_by_key_;
+    /// Conformer count of each component, the smallest when molecules share a tag.
+    std::unordered_map<std::string, int> conformer_counts_;
+    /// Conformer of the target being resolved; -1 names none and fits every component.
+    int conformer_ = -1;
+    std::unordered_map<AtomKey, std::vector<AtomEntry>> atoms_by_key_;
     /// Keyed without the residue name, so alternate-location variants share an entry.
-    std::unordered_map<ResidueKey, ResidueAtoms> residues_;
+    std::unordered_map<ResidueKey, std::vector<AtomEntry>> residues_;
     /// Residues of each (component, chain) by residue_order, so a range is a bounded walk.
     /// Unordered-map nodes do not move, so the pointers stay valid as residues are added.
     std::map<std::pair<std::string, std::string>,
-             std::multimap<std::pair<int, int>, const ResidueAtoms*>>
+             std::multimap<std::pair<int, int>, const std::vector<AtomEntry>*>>
         chains_;
     std::unordered_map<std::string, std::vector<AtomPosition>> component_atoms_;
     std::unordered_map<std::string, std::vector<SequenceMap>> maps_;

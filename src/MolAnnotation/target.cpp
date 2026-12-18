@@ -166,7 +166,8 @@ void Target::Check() const {
             if (begin < 1) {
                 throw std::invalid_argument("reference range positions are 1-based");
             }
-            if (begin > end + 1) {
+            // begin is at least 1 here, so begin - 1 cannot overflow where end + 1 would.
+            if (begin - 1 > end) {
                 throw std::invalid_argument("reference range begin must not exceed end + 1");
             }
             if (!atom_name.empty() && begin != end) {

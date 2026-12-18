@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -131,6 +132,73 @@ unsigned atom_index(const OEChem::OEMolBase& mol, const std::string& chain, int 
         }
     }
     throw std::runtime_error("no atom " + atom_name);
+}
+
+/// Add a carbon atom with residue data in chain A.
+unsigned add_residue_atom(OEChem::OEMolBase& mol, const std::string& residue_name, int number,
+                          char alt_loc, const std::string& atom_name) {
+    OEChem::OEAtomBase* a = mol.NewAtom(OEChem::OEElemNo::C);
+    a->SetName(atom_name);
+    OEChem::OEResidue res;
+    res.SetName(residue_name);
+    res.SetResidueNumber(number);
+    res.SetExtChainID("A");
+    res.SetAlternateLocation(alt_loc);
+    OEChem::OEAtomSetResidue(a, res);
+    return a->GetIdx();
+}
+
+/// GLY A:1, then a microheterogeneous A:2: SER in alternate location A, THR in B.
+struct Microheterogeneous {
+    OEChem::OEGraphMol mol;
+    std::vector<AtomPosition> gly;
+    std::vector<AtomPosition> ser;
+    std::vector<AtomPosition> thr;
+    unsigned ser_cb = 0;
+    unsigned thr_cb = 0;
+
+    Microheterogeneous() {
+        for (const char* name : {"N", "CA"}) {
+            gly.push_back({"", add_residue_atom(mol, "GLY", 1, ' ', name), -1});
+        }
+        for (const char* name : {"N", "CA", "CB", "OG"}) {
+            ser.push_back({"", add_residue_atom(mol, "SER", 2, 'A', name), -1});
+        }
+        for (const char* name : {"N", "CA", "CB", "OG1", "CG2"}) {
+            thr.push_back({"", add_residue_atom(mol, "THR", 2, 'B', name), -1});
+        }
+        ser_cb = ser[2].index;
+        thr_cb = thr[2].index;
+    }
+};
+
+/// A map of chain A onto a two-residue reference whose observed keys carry ``names``.
+SequenceMap two_residue_map(const std::string& reference_id, const std::string& codes,
+                            const std::vector<std::string>& names) {
+    std::vector<ConstructResidue> residues;
+    for (std::size_t i = 0; i < codes.size(); ++i) {
+        ConstructResidue construct;
+        construct.code = codes[i];
+        construct.observed = true;
+        construct.key = residue("A", static_cast<int>(i) + 1, ' ', names[i]);
+        residues.push_back(construct);
+    }
+    return SequenceMap(reference_id, "A", "", {{RunType::MATCH, 1, 1, 2}}, residues);
+}
+
+void add_two_residue_reference(AnnotationSet& set, const std::string& id,
+                               const std::string& sequence) {
+    ReferenceSequence reference;
+    reference.id = id;
+    reference.sequence = sequence;
+    set.AddReference(reference);
+}
+
+std::vector<AtomPosition> joined(std::vector<AtomPosition> first,
+                                 const std::vector<AtomPosition>& second) {
+    first.insert(first.end(), second.begin(), second.end());
+    std::sort(first.begin(), first.end());
+    return first;
 }
 
 /// The atoms of one chain of a molecule, without waters.
@@ -325,6 +393,116 @@ TEST(Resolve, NameMismatchIsUnresolved) {
     EXPECT_NE(resolution.Unresolved()[1].reason.find("does not match"), std::string::npos);
 }
 
+TEST(Resolve, ResidueNamesSelectAtomsAtMicroheterogeneousPositions) {
+    const Microheterogeneous structure;
+    AnnotationSet set;
+    const std::string ser_cb_b =
+        add_note(set, {Target::Atom(atom(residue("A", 2, ' ', "SER"), "CB", 'B'))});
+    const std::string thr_cb_b =
+        add_note(set, {Target::Atom(atom(residue("A", 2, ' ', "THR"), "CB", 'B'))});
+    const std::string ser_cb_a =
+        add_note(set, {Target::Atom(atom(residue("A", 2, ' ', "SER"), "CB", 'A'))});
+    const std::string unnamed_cb_b =
+        add_note(set, {Target::Atom(atom(residue("A", 2), "CB", 'B'))});
+    const std::string ser = add_note(set, {Target::Residue(residue("A", 2, ' ', "SER"))});
+    const std::string thr = add_note(set, {Target::Residue(residue("A", 2, ' ', "THR"))});
+    const std::string whole = add_note(set, {Target::Residue(residue("A", 2))});
+    const std::string gly = add_note(set, {Target::Residue(residue("A", 2, ' ', "GLY"))});
+    const std::string gly_cb_b =
+        add_note(set, {Target::Atom(atom(residue("A", 2, ' ', "GLY"), "CB", 'B'))});
+
+    add_two_residue_reference(set, "R", "GS");
+    set.AddSequenceMap(two_residue_map("R", "GS", {"GLY", "SER"}));
+    const std::string through_map = add_note(set, {Target::ReferenceRange("R", 2, 2)});
+    Target cb_through_map = Target::ReferenceRange("R", 2, 2);
+    cb_through_map.atom_name = "CB";
+    const std::string cb_map = add_note(set, {cb_through_map});
+
+    const Resolution resolution = resolve(set, structure.mol);
+    EXPECT_EQ(resolution.AtomsFor(thr_cb_b),
+              (std::vector<AtomPosition>{{"", structure.thr_cb, -1}}));
+    EXPECT_EQ(resolution.AtomsFor(ser_cb_a),
+              (std::vector<AtomPosition>{{"", structure.ser_cb, -1}}));
+    EXPECT_EQ(resolution.AtomsFor(unnamed_cb_b),
+              (std::vector<AtomPosition>{{"", structure.thr_cb, -1}}));
+    EXPECT_TRUE(resolution.AtomsFor(ser_cb_b).empty());
+    EXPECT_EQ(resolution.AtomsFor(ser), structure.ser);
+    EXPECT_EQ(resolution.AtomsFor(thr), structure.thr);
+    EXPECT_EQ(resolution.AtomsFor(whole), joined(structure.ser, structure.thr));
+    EXPECT_EQ(resolution.AtomsFor(through_map), structure.ser);
+    EXPECT_EQ(resolution.AtomsFor(cb_map), (std::vector<AtomPosition>{{"", structure.ser_cb, -1}}));
+
+    ASSERT_EQ(resolution.Unresolved().size(), 3u);
+    EXPECT_EQ(resolution.Unresolved()[0].annotation_id, ser_cb_b);
+    EXPECT_EQ(resolution.Unresolved()[0].reason, "residue name SER does not match THR");
+    EXPECT_EQ(resolution.Unresolved()[1].annotation_id, gly);
+    EXPECT_EQ(resolution.Unresolved()[1].reason, "residue name GLY does not match SER/THR");
+    EXPECT_EQ(resolution.Unresolved()[2].annotation_id, gly_cb_b);
+    EXPECT_EQ(resolution.Unresolved()[2].reason, "residue name GLY does not match THR");
+}
+
+TEST(Resolve, MapResidueNameMismatchIsReported) {
+    // The map names A:2 GLY, but the structure holds SER and THR there.
+    const Microheterogeneous structure;
+    AnnotationSet set;
+    add_two_residue_reference(set, "W", "GG");
+    set.AddSequenceMap(two_residue_map("W", "GG", {"GLY", "GLY"}));
+    const std::string mismatch = add_note(set, {Target::ReferenceRange("W", 2, 2)});
+    const std::string partial = add_note(set, {Target::ReferenceRange("W", 1, 2)});
+
+    const Resolution resolution = resolve(set, structure.mol);
+    EXPECT_TRUE(resolution.AtomsFor(mismatch).empty());
+    EXPECT_EQ(resolution.AtomsFor(partial), structure.gly);
+    ASSERT_EQ(resolution.Unresolved().size(), 1u);
+    EXPECT_EQ(resolution.Unresolved()[0].annotation_id, mismatch);
+    EXPECT_EQ(resolution.Unresolved()[0].reason, "residue name GLY does not match SER/THR");
+
+    ResolveOptions strict;
+    strict.strict = true;
+    try {
+        resolve(set, structure.mol, strict);
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_EQ(std::string(e.what()),
+                  "annotation " + mismatch + " target 0: residue name GLY does not match SER/THR");
+    }
+}
+
+TEST(Resolve, ReferenceRangeVisitsOnlyMappedPositions) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "6LU7.pdb");
+    AnnotationSet set;
+    ReferenceSequence reference;
+    reference.id = "UniProtKB:P0DTD1";
+    reference.sequence = read_fasta_sequence("P0DTD1.fasta");
+    set.AddReference(reference);
+    align_to_reference(set, "UniProtKB:P0DTD1", mol, "A");
+
+    const int last = std::numeric_limits<int>::max();
+    const std::string everything =
+        add_note(set, {Target::ReferenceRange("UniProtKB:P0DTD1", 1, last)});
+    const std::string beyond =
+        add_note(set, {Target::ReferenceRange("UniProtKB:P0DTD1", 100000, last)});
+    const Resolution resolution = resolve(set, mol);
+
+    const SequenceMap map = set.GetSequenceMap("UniProtKB:P0DTD1", "A");
+    std::vector<ResidueKey> mapped;
+    for (const ConstructResidue& construct : map.GetResidues()) {
+        if (construct.observed) {
+            mapped.push_back(construct.key);
+        }
+    }
+    ASSERT_FALSE(mapped.empty());
+    const auto is_mapped = [&](const OEChem::OEAtomBase& a) {
+        return std::find(mapped.begin(), mapped.end(), residue_key_of(a)) != mapped.end();
+    };
+    EXPECT_EQ(resolution.AtomsFor(everything), positions_where(mol, is_mapped));
+    ASSERT_EQ(resolution.Unresolved().size(), 1u);
+    EXPECT_EQ(resolution.Unresolved()[0].annotation_id, beyond);
+    EXPECT_EQ(resolution.Unresolved()[0].reason,
+              "no residue UniProtKB:P0DTD1:100000-" + std::to_string(last));
+}
+
 TEST(Resolve, StrictModeThrows) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1crn.pdb");
@@ -371,6 +549,61 @@ TEST(Resolve, ConformerOutOfRangeIsUnresolved) {
     // The lookup ignores the conformer of the position it is given.
     EXPECT_EQ(resolution.AnnotationsOn(AtomPosition{"", sg, 0}),
               (std::vector<std::string>{in_range}));
+}
+
+TEST(Resolve, DesignUnitConformersAreCheckedPerComponent) {
+    // OEDesignUnit keeps one conformer per component: both its constructor and
+    // OEUpdateDesignUnit drop the second conformer of this protein. Every component therefore
+    // has one conformer, and the test checks conformers against the component each target
+    // searches. Should a design unit ever keep several conformers, extend this test to a
+    // protein-qualified conformer 1 that resolves.
+    OEChem::OEMol protein;
+    read_test_molecule(protein, "1crn.pdb");
+    std::vector<float> coords(static_cast<std::size_t>(protein.GetMaxAtomIdx()) * 3);
+    protein.GetCoords(coords.data());
+    ASSERT_NE(protein.NewConf(coords.data()), nullptr);
+    ASSERT_EQ(protein.NumConfs(), 2u);
+    OEChem::OEGraphMol ligand;
+    ASSERT_TRUE(OEChem::OESmilesToMol(ligand, "CCO"));
+    const OEBio::OEDesignUnit du(protein, ligand);
+    const auto* protein_component = dynamic_cast<const OEChem::OEMCMolBase*>(&du.GetProtein());
+    EXPECT_TRUE(protein_component == nullptr || protein_component->NumConfs() == 1u);
+
+    AnnotationSet set;
+    Target protein_sg = Target::Atom(atom(residue("A", 3, ' ', "", "protein"), "SG"));
+    protein_sg.conformer = 0;
+    Target protein_sg_1 = protein_sg;
+    protein_sg_1.conformer = 1;
+    Target ligand_component = Target::Component("ligand");
+    ligand_component.conformer = 1;
+    Target anywhere = Target::Residue(residue("A", 3));
+    anywhere.conformer = 0;
+    Target beyond = Target::Residue(residue("A", 3));
+    beyond.conformer = 1;
+    const std::string in_protein = add_note(set, {protein_sg});
+    const std::string protein_beyond = add_note(set, {protein_sg_1});
+    const std::string in_ligand = add_note(set, {ligand_component});
+    const std::string unqualified = add_note(set, {anywhere});
+    const std::string out_everywhere = add_note(set, {beyond});
+    const Resolution resolution = resolve(set, du);
+
+    const unsigned sg = atom_index(du.GetProtein(), "A", 3, "SG");
+    EXPECT_EQ(resolution.AtomsFor(in_protein), (std::vector<AtomPosition>{{"protein", sg, 0}}));
+    std::vector<AtomPosition> residue_3 =
+        positions_where(du.GetProtein(), in_residue("A", 3), "protein");
+    for (AtomPosition& position : residue_3) {
+        position.conformer = 0;
+    }
+    EXPECT_EQ(resolution.AtomsFor(unqualified), residue_3);
+    EXPECT_TRUE(resolution.AtomsFor(in_ligand).empty());
+
+    ASSERT_EQ(resolution.Unresolved().size(), 3u);
+    EXPECT_EQ(resolution.Unresolved()[0].annotation_id, protein_beyond);
+    EXPECT_EQ(resolution.Unresolved()[0].reason, "conformer 1 out of range");
+    EXPECT_EQ(resolution.Unresolved()[1].annotation_id, in_ligand);
+    EXPECT_EQ(resolution.Unresolved()[1].reason, "conformer 1 out of range");
+    EXPECT_EQ(resolution.Unresolved()[2].annotation_id, out_everywhere);
+    EXPECT_EQ(resolution.Unresolved()[2].reason, "conformer 1 out of range");
 }
 
 TEST(Resolve, DesignUnitComponentsShareChainIds) {

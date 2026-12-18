@@ -6,6 +6,7 @@
 
 #include <oechem.h>
 
+#include <limits>
 #include <stdexcept>
 
 namespace Vallis::MolAnnotation {
@@ -134,6 +135,12 @@ TEST(Targets, EmptyReferenceRangeMarksAnInsertionPoint) {
     EXPECT_THROW(Target::ReferenceRange("UniProtKB:P1", -1, 2, ROLE_SUBJECT).Check(),
                  std::invalid_argument);
     EXPECT_NO_THROW(Target::ReferenceRange("UniProtKB:P1", 1, 0, ROLE_SUBJECT).Check());
+}
+
+TEST(Targets, ReferenceRangeMayEndAtTheLargestPosition) {
+    const int last = std::numeric_limits<int>::max();
+    EXPECT_NO_THROW(Target::ReferenceRange("UniProtKB:P1", 1, last, ROLE_SUBJECT).Check());
+    EXPECT_NO_THROW(Target::ReferenceRange("UniProtKB:P1", last, last, ROLE_SUBJECT).Check());
 }
 
 TEST(Targets, AtomNameNeedsAOnePositionRange) {
