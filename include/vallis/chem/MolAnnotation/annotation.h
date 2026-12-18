@@ -24,9 +24,9 @@ public:
     Annotation() = default;
     explicit Annotation(std::string kind) : kind_(std::move(kind)) {}
     Annotation(const Annotation&) = default;
-    Annotation(Annotation&&) = default;
+    Annotation(Annotation&&) noexcept = default;
     Annotation& operator=(const Annotation&) = default;
-    Annotation& operator=(Annotation&&) = default;
+    Annotation& operator=(Annotation&&) noexcept = default;
     virtual ~Annotation() = default;
 
     const std::string& GetId() const { return id_; }

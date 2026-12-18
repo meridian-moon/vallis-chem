@@ -1,18 +1,21 @@
 #include "interval_index.h"
 
 #include <algorithm>
+#include <cassert>
 
 namespace Vallis::MolAnnotation {
 
-void IntervalIndex::Reserve(const std::string& key) {
+void IntervalIndex::Reserve(const std::string& key, std::size_t count) {
     Bucket& bucket = buckets_[key];
-    bucket.entries.reserve(bucket.entries.size() + 1);
+    bucket.entries.reserve(bucket.entries.size() + count);
 }
 
 void IntervalIndex::Insert(const std::string& key, std::int64_t begin, std::int64_t end,
                            std::size_t position) noexcept(false) {
     Bucket& bucket = buckets_[key];
     const Entry entry{begin, end, position};
+    // Debug-only check of the Reserve contract that lets SetIndex::Link be noexcept.
+    assert(bucket.entries.capacity() > bucket.entries.size() && "Reserve missed an interval");
     bucket.entries.insert(std::lower_bound(bucket.entries.begin(), bucket.entries.end(), entry),
                           entry);
     bucket.max_length = std::max(bucket.max_length, end - begin);

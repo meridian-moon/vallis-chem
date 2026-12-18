@@ -20,10 +20,11 @@ namespace Vallis::MolAnnotation {
 /// annotation, which does not change when other annotations are removed.
 class IntervalIndex {
 public:
-    /// \brief Make room for one more entry under ``key`` so that Insert cannot throw.
+    /// \brief Make room for ``count`` more entries under ``key`` so that Insert cannot throw.
     ///
-    /// May throw std::bad_alloc; the index is unchanged in meaning when it does.
-    void Reserve(const std::string& key);
+    /// ``count`` must be every entry that will be inserted under the key before the next
+    /// Reserve. May throw std::bad_alloc; the index is unchanged in meaning when it does.
+    void Reserve(const std::string& key, std::size_t count);
     /// \brief Add a range; call Reserve for the key first when Insert must not throw.
     void Insert(const std::string& key, std::int64_t begin, std::int64_t end,
                 std::size_t position) noexcept(false);

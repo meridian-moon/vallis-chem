@@ -1,6 +1,7 @@
 #include "set_index.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <tuple>
 
@@ -78,7 +79,21 @@ void reserve_in(Map& map, const Key& key) {
     list.reserve(list.size() + 1);
 }
 
+/// Reserve room for every range of one annotation. The ranges are sorted by key, so each
+/// distinct key is reserved once for all the ranges the annotation adds under it.
+template <class Range>
+void reserve_ranges(IntervalIndex& index, const std::vector<Range>& ranges) {
+    for (auto first = ranges.begin(); first != ranges.end();) {
+        const auto last = std::find_if(first, ranges.end(),
+                                       [&first](const Range& r) { return r.key != first->key; });
+        index.Reserve(first->key, static_cast<std::size_t>(last - first));
+        first = last;
+    }
+}
+
 void link_serial(std::vector<std::size_t>& list, std::size_t serial) {
+    // Debug-only check of the Reserve contract that lets SetIndex::Link be noexcept.
+    assert(list.capacity() > list.size() && "Reserve missed a posting list");
     list.insert(std::lower_bound(list.begin(), list.end(), serial), serial);
 }
 
@@ -194,20 +209,19 @@ void SetIndex::Reserve(const Entries& entries) {
         for (const AtomKey& atom : entries.atoms) {
             reserve_in(by_atom_, atom);
         }
-        for (const Range& range : entries.residue_ranges) {
-            residue_ranges_.Reserve(range.key);
-        }
-        for (const Range& range : entries.reference_ranges) {
-            reference_ranges_.Reserve(range.key);
-        }
+        reserve_ranges(residue_ranges_, entries.residue_ranges);
+        reserve_ranges(reference_ranges_, entries.reference_ranges);
     } catch (...) {
         Prune(entries);
         throw;
     }
 }
 
-// Reserve has already allocated every list this inserts into, so the allocating calls below
-// cannot fail; clang-tidy cannot see that precondition, hence the suppression.
+// Precondition: Reserve(entries) succeeded and nothing was linked since. It left every
+// posting list with room for the one serial linked here (the entries are unique per list)
+// and every interval bucket with room for all of this annotation's ranges under that key
+// (reserved as size + count), so no insert below allocates. clang-tidy cannot see that
+// precondition, hence the suppression.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 void SetIndex::Link(const Entries& entries, std::size_t serial) noexcept {
     for (const std::string& key : entries.keys) {

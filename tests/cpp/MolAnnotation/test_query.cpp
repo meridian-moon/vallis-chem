@@ -632,3 +632,66 @@ TEST(Query, FailedIndexingLeavesTheSetUsable) {
     EXPECT_EQ(s.ForResidue(rkey("A", 3)).size(), 1u);
     EXPECT_EQ(s.OfKind(KIND_REGION).size(), 1u);
 }
+
+TEST(Query, SeveralRangesOnOneChainAreAllIndexed) {
+    AnnotationSet s;
+    Annotation a("multi");
+    a.AddTarget(Target::ResidueRange("A", 1, ' ', 5, ' '));
+    a.AddTarget(Target::ResidueRange("A", 20, ' ', 25, ' '));
+    a.AddTarget(Target::ResidueRange("A", 40, ' ', 45, ' '));
+    const std::string id = s.Add(a);
+    const std::string other = s.Add(RegionAnnotation::OfResidues("helix", "A", 22, ' ', 23, ' '));
+    EXPECT_EQ(ids_of(s.ForResidue(rkey("A", 3))), (std::vector<std::string>{id}));
+    EXPECT_EQ(ids_of(s.ForResidue(rkey("A", 22))), (std::vector<std::string>{id, other}));
+    EXPECT_EQ(ids_of(s.ForResidue(rkey("A", 44))), (std::vector<std::string>{id}));
+    EXPECT_EQ(s.ForResidue(rkey("A", 10)).size(), 0u);
+
+    // Replace with a different set of ranges under the same chain key.
+    Annotation b("multi");
+    b.SetId(id);
+    b.AddTarget(Target::ResidueRange("A", 10, ' ', 12, ' '));
+    b.AddTarget(Target::ResidueRange("A", 30, ' ', 32, ' '));
+    s.Replace(b);
+    EXPECT_EQ(s.ForResidue(rkey("A", 3)).size(), 0u);
+    EXPECT_EQ(ids_of(s.ForResidue(rkey("A", 11))), (std::vector<std::string>{id}));
+    EXPECT_EQ(ids_of(s.ForResidue(rkey("A", 31))), (std::vector<std::string>{id}));
+    EXPECT_EQ(ids_of(s.ForResidue(rkey("A", 22))), (std::vector<std::string>{other}));
+
+    s.Remove(id);
+    EXPECT_EQ(s.ForResidue(rkey("A", 11)).size(), 0u);
+    EXPECT_EQ(s.ForResidue(rkey("A", 31)).size(), 0u);
+    EXPECT_EQ(ids_of(s.ForResidue(rkey("A", 22))), (std::vector<std::string>{other}));
+}
+
+TEST(Query, SeveralReferenceRangesOnOneReferenceAreAllIndexed) {
+    AnnotationSet s;
+    Annotation a("multi");
+    a.AddTarget(Target::ReferenceRange("UniProtKB:P1", 10, 20));
+    a.AddTarget(Target::ReferenceRange("UniProtKB:P1", 100, 110));
+    a.AddTarget(Target::ReferenceRange("UniProtKB:P1", 200, 210));
+    const std::string id = s.Add(a);
+    const auto count_at = [&s](int begin, int end) {
+        Query q;
+        q.reference_id = "UniProtKB:P1";
+        q.reference_begin = begin;
+        q.reference_end = end;
+        return s.Find(q).size();
+    };
+    EXPECT_EQ(count_at(15, 15), 1u);
+    EXPECT_EQ(count_at(105, 105), 1u);
+    EXPECT_EQ(count_at(209, 300), 1u);
+    EXPECT_EQ(count_at(50, 60), 0u);
+
+    Annotation b("multi");
+    b.SetId(id);
+    b.AddTarget(Target::ReferenceRange("UniProtKB:P1", 300, 310));
+    b.AddTarget(Target::ReferenceRange("UniProtKB:P1", 400, 410));
+    s.Replace(b);
+    EXPECT_EQ(count_at(15, 15), 0u);
+    EXPECT_EQ(count_at(305, 305), 1u);
+    EXPECT_EQ(count_at(405, 405), 1u);
+
+    s.Remove(id);
+    EXPECT_EQ(count_at(305, 305), 0u);
+    EXPECT_EQ(count_at(405, 405), 0u);
+}

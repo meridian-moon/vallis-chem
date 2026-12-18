@@ -1,8 +1,14 @@
 #include "vallis/chem/MolAnnotation/annotation.h"
 
 #include <stdexcept>
+#include <type_traits>
 
 namespace Vallis::MolAnnotation {
+
+// AnnotationSet::Replace moves an annotation into place after its indexes have changed, so
+// the move must not throw; a throwing move would silently be a copy and break the guarantee.
+static_assert(std::is_nothrow_move_constructible_v<Annotation>);
+static_assert(std::is_nothrow_move_assignable_v<Annotation>);
 
 std::vector<std::string> Annotation::GetTags() const { return {tags_.begin(), tags_.end()}; }
 
