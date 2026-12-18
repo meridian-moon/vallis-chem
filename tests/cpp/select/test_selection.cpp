@@ -6,6 +6,7 @@
 
 #include <array>
 #include <atomic>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -169,13 +170,32 @@ TEST_F(SelectionTest, XorOperator) {
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
+        const std::string name = atom->GetName();
+        // AB1 matches both and X1 neither; A3, A4, etc. match only A*.
+        EXPECT_EQ(sel(*atom), name != "AB1" && name != "X1") << name;
         if (sel(*atom)) {
             count++;
         }
     }
-    // AB1 matches both, so XOR should NOT match it
-    // A3, A4, etc. match only A*, so XOR should match them
-    EXPECT_GT(count, 0);
+    EXPECT_EQ(count, static_cast<int>(mol_.NumAtoms()) - 2);
+}
+
+TEST(XorParseTest, TwoOperandsMakeOneXor) {
+    EXPECT_EQ(Selection::Parse("name A xor name B").ToCanonical(), "(name A xor name B)");
+}
+
+TEST(XorParseTest, AChainOfXorsMakesOneXor) {
+    EXPECT_EQ(Selection::Parse("name A xor name B xor name C").ToCanonical(),
+              "(name A xor name B xor name C)");
+}
+
+TEST(XorParseTest, AnXorInParenthesesIsKept) {
+    EXPECT_EQ(Selection::Parse("not (name A xor name B)").ToCanonical(), "not (name A xor name B)");
+}
+
+TEST(XorParseTest, OrBindsTighterThanXor) {
+    EXPECT_EQ(Selection::Parse("name A or name B xor name C").ToCanonical(),
+              "((name A or name B) xor name C)");
 }
 
 TEST_F(SelectionTest, ParenthesesGrouping) {

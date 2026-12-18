@@ -253,7 +253,10 @@ struct or_expr
 struct xor_expr
     : pegtl::seq<or_expr, pegtl::star<pegtl::seq<ws_required, xor_op, ws_required, or_expr>>> {};
 
-struct expression : xor_expr {};
+// Wrapped rather than derived: a rule that derives from xor_expr matches under
+// its own type, so PEGTL would never run Action<xor_expr> and the xor operands
+// would never be combined.
+struct expression : pegtl::seq<xor_expr> {};
 struct selection : pegtl::seq<ws, expression, ws, pegtl::eof> {};
 
 } // namespace Grammar

@@ -14,6 +14,9 @@
   `vallis_select_*`, which matters to code that reads them by name. The
   helper that returns an `OEAtomBondSet` to Python checks the SWIG type name
   of the object it wraps. Parse failures raise `ValueError`.
+- `select`: `xor` combines its operands. Before, `A xor B` selected what `B`
+  selects, and a chain of `xor`s selected its last operand (oeselect's fix
+  a9c6fc8, which landed after the port's baseline).
 - `mol_doctor check --annotate` writes the annotated file atomically, through a
   temporary file renamed into place, and replaces a symlink at its path
   instead of writing through it. A failure while annotating keeps the report
