@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- New `select` module: PyMOL-style atom selection for OpenEye molecules, as C++
+  `vallis::chem::select` and Python `vallis.chem.select`, ported from oeselect
+  1.4.1 with the `OE` prefixes dropped (`OESelection` is `Selection`,
+  `OESelect` is `Select`, `OEResidueSelector` is `ResidueSelector`,
+  `OEHasResidueName` is `HasResidueName`, `OEHasAtomNameAdvanced` is
+  `HasAtomName`). Python functions and methods are snake_case. `PredicateType`
+  members are spelled as in C++ and now include `CAPPING`. `EvaluateSelection`
+  and `CountSelection` are removed, because `select` and `count` do the same.
+  The OEChem tags the tagger writes on atoms are renamed from `OESel_*` to
+  `vallis_select_*`, which matters to code that reads them by name. The
+  helper that returns an `OEAtomBondSet` to Python checks the SWIG type name
+  of the object it wraps. Parse failures raise `ValueError`.
 - `mol_doctor check --annotate` writes the annotated file atomically, through a
   temporary file renamed into place, and replaces a symlink at its path
   instead of writing through it. A failure while annotating keeps the report
