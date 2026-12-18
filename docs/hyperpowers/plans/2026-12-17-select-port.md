@@ -460,6 +460,8 @@ Apply the CMake, `pyproject.toml` and `check_wheel.py` edits listed in Files.
 Run: `cmake --build --preset local && .venv/bin/python -m pytest tests/python/test_sdk.py tests/python/test_check_wheel.py -v && uv build --wheel && python3 scripts/check_wheel.py manifest dist/vallis_chem-*.whl`
 Expected: PASS; the manifest check reports no missing or forbidden files.
 
+Correction (2026-12-18): a plain `uv build --wheel` cannot configure on a developer machine: the isolated build environment has no `openeye-toolkits` (cmake-openeye's FindOpenEyePython needs it) and `OPENEYE_ROOT` is unset. CI builds through `scripts/build_python.py --no-build-isolation` with `OPENEYE_ROOT` set. Locally, build the wheel with `uv build --wheel --config-file <plan workspace>/task-7-uv.toml -C cmake.define.OPENEYE_ROOT=<the OPENEYE_ROOT in CMakeUserPresets.json>`, where `task-7-uv.toml` adds `openeye-toolkits==2026.1.0` as an extra build dependency from OpenEye's index; run it outside the sandbox (FetchContent clones).
+
 - [ ] **Step 5: Commit**
 
 ```bash
@@ -542,6 +544,8 @@ Then, in a fresh environment outside the repository's `.venv`:
 `W=$(mktemp -d)`; `uv venv --python 3.12 "$W/venv"`; `uv pip install --python "$W/venv/bin/python" "openeye-toolkits>=2026.1" --index-url https://pypi.anaconda.org/openeye/simple`; `uv pip install --python "$W/venv/bin/python" dist/vallis_chem-*.whl`; `"$W/venv/bin/python" scripts/check_wheel.py linking vallis.chem`; `"$W/venv/bin/python" -c 'from openeye import oechem; from vallis.chem import select; m = oechem.OEGraphMol(); oechem.OESmilesToMol(m, "CCO"); n = select.count(m, "all"); assert n == 3, n; print(n)'`
 Then: `bash scripts/lint_cpp.sh build/debug && ruff check && mypy`
 Expected: every command exits 0; the one-liner prints `3`.
+
+Correction (2026-12-18): a plain `uv build --wheel` cannot configure on a developer machine: the isolated build environment has no `openeye-toolkits` (cmake-openeye's FindOpenEyePython needs it) and `OPENEYE_ROOT` is unset. CI builds through `scripts/build_python.py --no-build-isolation` with `OPENEYE_ROOT` set. Locally, build the wheel with `uv build --wheel --config-file <plan workspace>/task-7-uv.toml -C cmake.define.OPENEYE_ROOT=<the OPENEYE_ROOT in CMakeUserPresets.json>`, where `task-7-uv.toml` adds `openeye-toolkits==2026.1.0` as an extra build dependency from OpenEye's index; run it outside the sandbox (FetchContent clones).
 
 - [ ] **Step 4: CI on all four platforms**
 
