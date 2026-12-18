@@ -214,6 +214,7 @@ TEST(MoleculeCodec, UnknownMimeThrows) {
     EXPECT_THROW(decode_molecule("x", "image/png", m), std::invalid_argument);
     try {
         decode_molecule("x", "image/png", m);
+        FAIL() << "expected std::invalid_argument";
     } catch (const std::invalid_argument& e) {
         EXPECT_STREQ(e.what(), "unknown molecule MIME type 'image/png'");
     }
