@@ -10,10 +10,14 @@ target_compile_definitions(vallis_chem_select_tests
         $<$<PLATFORM_ID:Windows>:NOGDI>
 )
 
+# test_selection.cpp starts std::threads; some Linux toolchains need -pthread.
+find_package(Threads REQUIRED)
+
 target_link_libraries(vallis_chem_select_tests
     PRIVATE
         vallis_chem
         GTest::gtest_main
+        Threads::Threads
 )
 
 gtest_discover_tests(vallis_chem_select_tests)

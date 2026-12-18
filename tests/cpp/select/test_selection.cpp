@@ -4,6 +4,10 @@
 #include <vallis/chem/select.h>
 #include <oechem.h>
 
+#include <atomic>
+#include <thread>
+#include <vector>
+
 using namespace vallis::chem::select;
 
 class SelectionTest : public ::testing::Test {
@@ -1257,6 +1261,76 @@ TEST(TaggerTest, ProtonationStateVariants) {
         for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
             EXPECT_TRUE(Tagger::HasComponent(*atom, ComponentFlag::PROTEIN))
                 << "Failed for protonation variant: " << res_name;
+        }
+    }
+}
+
+TEST(TaggerTest, ConcurrentTaggingOfDistinctMoleculesIsConsistent) {
+    // Run alone (a fresh process), the threads also race to initialize the
+    // tagger's lazily created tag IDs, which is the case this test guards.
+    constexpr int kThreads = 8;
+    constexpr int kIterations = 50;
+
+    struct Counts {
+        int protein = 0;
+        int water = 0;
+        int ligand = 0;
+    };
+    std::vector<std::vector<Counts>> results(kThreads);
+    std::atomic<bool> go{false};
+
+    auto worker = [&](const int thread_idx) {
+        while (!go.load()) {
+            std::this_thread::yield();
+        }
+        for (int iter = 0; iter < kIterations; ++iter) {
+            OEChem::OEGraphMol mol;
+            OEChem::OESmilesToMol(mol, "CC(N)C(=O)O.O.CCO");  // Alanine, water, ethanol
+
+            int atom_idx = 0;
+            for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+                OEChem::OEResidue res;
+                if (atom_idx < 6) {
+                    res.SetName("ALA");
+                } else if (atom_idx < 7) {
+                    res.SetName("HOH");
+                } else {
+                    res.SetName("ETH");
+                }
+                OEChem::OEAtomSetResidue(&(*atom), res);
+                ++atom_idx;
+            }
+
+            Select protein(mol, "protein");
+            Select water(mol, "water");
+            Select ligand(mol, "ligand");
+            Counts counts;
+            for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+                if (protein(*atom)) ++counts.protein;
+                if (water(*atom)) ++counts.water;
+                if (ligand(*atom)) ++counts.ligand;
+            }
+            results[thread_idx].push_back(counts);
+        }
+    };
+
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) {
+        threads.emplace_back(worker, i);
+    }
+    go.store(true);
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    // Assert on the main thread so failures report portably.
+    for (int i = 0; i < kThreads; ++i) {
+        ASSERT_EQ(results[i].size(), static_cast<size_t>(kIterations)) << "thread " << i;
+        for (const Counts& counts : results[i]) {
+            EXPECT_EQ(counts.protein, 6) << "thread " << i;
+            EXPECT_EQ(counts.water, 1) << "thread " << i;
+            EXPECT_EQ(counts.ligand, 3) << "thread " << i;
         }
     }
 }

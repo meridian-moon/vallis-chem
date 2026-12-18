@@ -25,7 +25,7 @@ namespace vallis::chem::select::detail {
  * :param text: String to test.
  * :returns: ``true`` if the pattern matches the entire text.
  */
-inline bool match_glob(const std::string& pattern, const std::string& text) {
+inline bool glob_match(const std::string& pattern, const std::string& text) {
     const size_t np = pattern.size();
     const size_t nt = text.size();
     size_t pi = 0;

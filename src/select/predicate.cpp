@@ -69,7 +69,7 @@ bool NamePredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     std::string name = trim_ascii_spaces(atom.GetName());
 
     if (has_wildcard_) {
-        return match_glob(pattern_, name);
+        return glob_match(pattern_, name);
     }
     return name == pattern_;
 }
@@ -198,7 +198,7 @@ bool ResnPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
 
     const std::string resn = res.GetName();
     if (has_wildcard_) {
-        return match_glob(pattern_, resn);
+        return glob_match(pattern_, resn);
     }
     return resn == pattern_;
 }

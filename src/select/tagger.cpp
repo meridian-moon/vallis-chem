@@ -16,22 +16,17 @@
 namespace vallis::chem::select {
 
 namespace {
-// Lazy-initialized global tags for atom and molecule data
-unsigned int g_component_tag = 0;
-unsigned int g_tagged_tag = 0;
-
+// Function-local statics give lazy initialization that the standard makes
+// thread-safe, so concurrent selections on distinct molecules do not race on
+// the tag IDs.
 unsigned int get_component_tag() {
-    if (g_component_tag == 0) {
-        g_component_tag = OESystem::OEGetTag("vallis_select_Component");
-    }
-    return g_component_tag;
+    static const unsigned int tag = OESystem::OEGetTag("vallis_select_Component");
+    return tag;
 }
 
 unsigned int get_tagged_tag() {
-    if (g_tagged_tag == 0) {
-        g_tagged_tag = OESystem::OEGetTag("vallis_select_Tagged");
-    }
-    return g_tagged_tag;
+    static const unsigned int tag = OESystem::OEGetTag("vallis_select_Tagged");
+    return tag;
 }
 
 // Standard residue name sets for classification
