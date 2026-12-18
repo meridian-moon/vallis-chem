@@ -35,9 +35,9 @@ constexpr int PROBE_ARROW_ERROR = 2;
 constexpr int PROBE_EXCEPTION = 3;
 
 arrow::Result<std::shared_ptr<arrow::RecordBatch>> make_batch() {
-    arrow::Int64Builder index_builder;
+    arrow::UInt64Builder index_builder;
     ARROW_RETURN_NOT_OK(index_builder.AppendValues({0, 1, 2}));
-    arrow::StringBuilder title_builder;
+    arrow::LargeStringBuilder title_builder;
     ARROW_RETURN_NOT_OK(title_builder.AppendValues({"a", "b", ""}));
     arrow::DoubleBuilder value_builder;
     ARROW_RETURN_NOT_OK(value_builder.Append(1.5));
@@ -49,8 +49,8 @@ arrow::Result<std::shared_ptr<arrow::RecordBatch>> make_batch() {
     ARROW_ASSIGN_OR_RAISE(auto value, value_builder.Finish());
 
     auto schema = arrow::schema({
-        arrow::field("record_index", arrow::int64(), /*nullable=*/false),
-        arrow::field("title", arrow::utf8()),
+        arrow::field("record_index", arrow::uint64(), /*nullable=*/false),
+        arrow::field("title", arrow::large_utf8()),
         arrow::field("value", arrow::float64()),
     });
     return arrow::RecordBatch::Make(std::move(schema), 3, {record_index, title, value});
@@ -63,12 +63,16 @@ arrow::Status make_stream(struct ArrowArrayStream* out) {
 }
 
 // Parquet with zstd and IPC with lz4 exercise two of the bundled codecs.
+// Parquet has no large_string type, so the Arrow schema is stored in the file
+// for readers to restore `title` as large_string rather than string.
 arrow::Status write_parquet(const arrow::Table& table, const std::string& path) {
     ARROW_ASSIGN_OR_RAISE(auto sink, arrow::io::FileOutputStream::Open(path));
     auto properties =
         parquet::WriterProperties::Builder().compression(parquet::Compression::ZSTD)->build();
+    auto arrow_properties = parquet::ArrowWriterProperties::Builder().store_schema()->build();
     ARROW_RETURN_NOT_OK(parquet::arrow::WriteTable(table, arrow::default_memory_pool(), sink,
-                                                   /*chunk_size=*/1024, properties));
+                                                   /*chunk_size=*/1024, properties,
+                                                   arrow_properties));
     return sink->Close();
 }
 

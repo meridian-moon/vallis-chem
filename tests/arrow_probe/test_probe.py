@@ -95,9 +95,17 @@ def make_stream_address(lib: ctypes.CDLL) -> int:
     return ctypes.addressof(stream)
 
 
+def assert_contract_types(schema: pa.Schema) -> None:
+    """Check the column types the global Arrow table contract requires."""
+    assert schema.field("record_index").type == pa.uint64()
+    assert schema.field("title").type == pa.large_string()
+    assert schema.field("value").type == pa.float64()
+
+
 def test_pyarrow_reads_the_probe_stream(probe_lib: ctypes.CDLL) -> None:
     reader = pa.RecordBatchReader._import_from_c(make_stream_address(probe_lib))
     table = reader.read_all()
+    assert_contract_types(table.schema)
     assert table.column("record_index").to_pylist() == [0, 1, 2]
     assert table.column("title").to_pylist() == ["a", "b", ""]
     assert table.column("value").to_pylist() == [1.5, None, 3.5]
@@ -106,12 +114,18 @@ def test_pyarrow_reads_the_probe_stream(probe_lib: ctypes.CDLL) -> None:
 def test_polars_reads_the_probe_stream(probe_lib: ctypes.CDLL) -> None:
     frame = pl.from_arrow(pa.RecordBatchReader._import_from_c(make_stream_address(probe_lib)))
     assert frame.shape == (3, 3)
+    assert frame.schema["record_index"] == pl.UInt64
+    assert frame.schema["title"] == pl.String
 
 
 def test_parquet_and_ipc_round_trip_in_cpp(probe_lib: ctypes.CDLL, tmp_path: Path) -> None:
     assert probe_lib.vallis_probe_roundtrip(str(tmp_path / "t").encode()) == 0
-    # pyarrow reads what static Arrow wrote.
-    assert pq.read_table(tmp_path / "t.parquet").num_rows == 3
+    # pyarrow reads what static Arrow wrote, with the contract's column types.
+    from_parquet = pq.read_table(tmp_path / "t.parquet")
+    assert from_parquet.num_rows == 3
+    assert_contract_types(from_parquet.schema)
+    with pa.ipc.open_file(tmp_path / "t.arrow") as ipc_reader:
+        assert_contract_types(ipc_reader.schema)
 
 
 def test_probe_exports_no_arrow_symbols(probe_lib_path: str) -> None:
