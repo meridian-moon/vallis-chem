@@ -230,8 +230,20 @@ bindings cannot drift from the headers. Specifically:
   a count) move from oeselect's global scope into a `%{ %}` block in
   `select.i` under internal names (`_select_indices`, `_select_count`), and
   are not exported from `vallis.chem.select`.
-- `atom_bond_set` overloads return a heap `OEChem::OEAtomBondSet*`, which the
-  shared out-typemap turns into a native `openeye.oechem.OEAtomBondSet`.
+- The public C++ `atom_bond_set` overloads return `OEChem::OEAtomBondSet` by
+  value and stay that way. `select.i` `%ignore`s all three and wraps three
+  internal helpers instead, defined in `select.i` as oeselect's
+  `AtomBondSetFrom*` helpers are: `_atom_bond_set_from_string(mol, str)`,
+  `_atom_bond_set_from_selection(mol, Selection)` and
+  `_atom_bond_set_from_select(Select)`. Each calls the matching public
+  overload and returns `new OEChem::OEAtomBondSet(...)`, which the shared
+  out-typemap turns into a native `openeye.oechem.OEAtomBondSet` that owns
+  it. The Python `atom_bond_set(*args)` dispatches on its arguments: one
+  `Select` adapter goes to `_atom_bond_set_from_select` with its SWIG object;
+  a molecule and a `Selection` go to `_atom_bond_set_from_selection`; a
+  molecule and anything else go to `_atom_bond_set_from_string` through
+  `str()`. The helpers are not exported. `openeye_typemaps.i` gains the
+  forward declaration `class OEAtomBondSet;` in its `OEChem` block.
 - Exceptions: `select::SelectionError` becomes `ValueError`; any other
   `std::exception` becomes `RuntimeError`.
 - `%extend` `__repr__`/`__str__` for `Selection` and `Selector`, and
@@ -277,8 +289,10 @@ defines:
   `HasResidueName(name, case_sensitive=False, whitespace=False)` and the same
   for `HasAtomName`. `Select` also has `get_selection()`, `get_mol()`,
   `__iter__` over its matching atoms, and `__repr__`.
-- `selector_set(*args)` and `atom_bond_set(*args)` accept an adapter and pass
-  its SWIG object on; other arguments go to the SWIG functions unchanged.
+- `selector_set(*args)` accepts a `Select` adapter and passes its SWIG object
+  to the SWIG `selector_set`; other arguments go to it unchanged.
+- `atom_bond_set(*args)` dispatches to the internal helpers as described
+  under "SWIG interface".
 
 `vallis.chem.__init__` adds `_select_ext` to the extensions it prepares and
 names `vallis.chem.select` in its docstring.
