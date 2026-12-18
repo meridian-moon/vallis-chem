@@ -79,3 +79,68 @@ def test_map_parts_survive_their_parent():
     assert first.reference_begin == 10
     assert residue.observed
     assert residue.key.number == 1
+
+
+def _mpro_set():
+    from pathlib import Path
+
+    from vallis.chem.MolAnnotation import AnnotationSet, ReferenceSequence
+
+    fasta = Path("tests/data/sequences/P0DTD1.fasta").read_text().splitlines()
+    reference = ReferenceSequence()
+    reference.id = "UniProtKB:P0DTD1"
+    reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
+    s = AnnotationSet()
+    s.AddReference(reference)
+    return s
+
+
+def _read_6lu7():
+    from openeye import oechem
+
+    mol = oechem.OEGraphMol()
+    assert oechem.OEReadMolecule(oechem.oemolistream("tests/data/6LU7.pdb"), mol)
+    return mol
+
+
+def test_align_to_reference_maps_mpro_inside_the_polyprotein():
+    from vallis.chem.MolAnnotation import align_to_reference
+
+    s = _mpro_set()
+    m = align_to_reference(s, "UniProtKB:P0DTD1", _read_6lu7(), "A")
+    assert m.ConstructToReference(1) == 3264
+    assert m.ConstructToReference(306) == 3569
+    assert m.GetIdentity() == 1.0
+    assert s.HasSequenceMap("UniProtKB:P0DTD1", "A")
+
+
+def test_align_to_reference_options_and_errors():
+    from vallis.chem.MolAnnotation import AlignmentOptions, align_to_reference
+
+    options = AlignmentOptions()
+    assert options.min_identity == 0.9
+    assert options.min_coverage == 0.5
+    assert (options.gap_open, options.gap_extend) == (10, 1)
+    options.min_coverage = 1.1
+    with pytest.raises(ValueError, match="coverage"):
+        align_to_reference(_mpro_set(), "UniProtKB:P0DTD1", _read_6lu7(), "A", options)
+    with pytest.raises(ValueError, match="unknown reference"):
+        align_to_reference(_mpro_set(), "nope", _read_6lu7(), "A")
+    with pytest.raises(ValueError, match="has no protein residues"):
+        align_to_reference(_mpro_set(), "UniProtKB:P0DTD1", _read_6lu7(), "Z")
+
+
+def test_align_to_reference_design_unit_component():
+    from openeye import oechem
+
+    from vallis.chem.MolAnnotation import align_to_reference
+
+    ligand, protein, water, other = (oechem.OEGraphMol() for _ in range(4))
+    assert oechem.OESplitMolComplex(ligand, protein, water, other, _read_6lu7())
+    du = oechem.OEDesignUnit(protein, ligand)
+    s = _mpro_set()
+    m = align_to_reference(s, "UniProtKB:P0DTD1", du, "protein", "A")
+    assert m.GetComponent() == "protein"
+    assert s.HasSequenceMap("UniProtKB:P0DTD1", "A", "protein")
+    with pytest.raises(ValueError, match="no component"):
+        align_to_reference(s, "UniProtKB:P0DTD1", du, "nothing", "A")

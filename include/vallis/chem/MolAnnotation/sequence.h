@@ -11,7 +11,17 @@
 #include <utility>
 #include <vector>
 
+namespace OEChem {
+class OEMolBase;
+}
+
+namespace OEBio {
+class OEDesignUnit;
+}
+
 namespace Vallis::MolAnnotation {
+
+class AnnotationSet;
 
 /// \brief A named sequence, such as a UniProtKB entry, that reference-range targets address.
 struct ReferenceSequence {
@@ -149,5 +159,31 @@ private:
 SequenceMap sequence_map_from_pairs(const std::string& reference_id, const std::string& chain,
                                     const std::vector<std::pair<int, ResidueKey>>& pairs,
                                     const std::string& component = "");
+
+/// \brief Thresholds and scoring for align_to_reference.
+struct AlignmentOptions {
+    double min_identity = 0.9; ///< Lowest identity a map may reach.
+    double min_coverage = 0.5; ///< Lowest coverage a map may reach.
+    int gap_open = 10;
+    int gap_extend = 1;
+};
+
+/// \brief Align a chain of a molecule to a reference of the set and add the map to the set.
+///
+/// The construct is the chain's full entity sequence when the molecule's header has one, else
+/// its observed protein residues. Throws std::invalid_argument for an unknown reference, a
+/// chain with no protein residues, or an alignment below ``min_identity`` or ``min_coverage``.
+/// \returns The map that was added.
+SequenceMap align_to_reference(AnnotationSet& set, const std::string& reference_id,
+                               const OEChem::OEMolBase& mol, const std::string& chain,
+                               const AlignmentOptions& options = {});
+
+/// \brief Like the molecule overload, for the component of a design unit with tag ``component``.
+///
+/// The map's component is ``component``. Throws std::invalid_argument when the design unit
+/// has no such component.
+SequenceMap align_to_reference(AnnotationSet& set, const std::string& reference_id,
+                               const OEBio::OEDesignUnit& du, const std::string& component,
+                               const std::string& chain, const AlignmentOptions& options = {});
 
 } // namespace Vallis::MolAnnotation
