@@ -721,7 +721,7 @@ EXPECTED_RENAMES = {
     "tests/python/test_repr.py::test_oefp_repr_reports_num_bits_popcount_and_source_type": (
         "tests/python/fingerprint/test_repr.py::test_repr_reports_num_bits_popcount_and_source_type"
     ),
-    # DescriptorSet(s) -> Row(s); <family>_descriptors keeps its word
+    # DescriptorSet(s) -> Row(s)
     "TypedDescriptorSetTest.PreservesMissingValues": "TypedRowTest.PreservesMissingValues",
     "DescriptorBatchTest.BuildsCsrStorageFromDescriptorSets": (
         "DescriptorBatchTest.BuildsCsrStorageFromRows"
@@ -730,7 +730,24 @@ EXPECTED_RENAMES = {
         "tests/python/descriptor/test_descriptor_set.py::test_row_preserves_missing_values"
     ),
     "tests/python/test_descriptor_api.py::test_morgan_descriptors_compare_as_descriptor_sets": (
-        "tests/python/descriptor/test_descriptor_api.py::test_morgan_descriptors_compare_as_rows"
+        "tests/python/descriptor/test_descriptor_api.py::test_morgan_compare_as_rows"
+    ),
+    # <family>_descriptors functions -> the mapped short names
+    "tests/python/test_descriptor_api.py::test_atom_pair_descriptors_expose_raw_keys_for_aromatic_heterocycle": (  # noqa: E501
+        "tests/python/descriptor/test_descriptor_api.py::test_atom_pair_expose_raw_keys_for_aromatic_heterocycle"
+    ),
+    "tests/python/test_mordred_descriptors.py::test_mordred_descriptors_match_copied_reference_values": (  # noqa: E501
+        "tests/python/descriptor/test_mordred_descriptors.py::test_mordred_match_copied_reference_values"
+    ),
+    "tests/python/test_rdkit_descriptors.py::test_rdkit_descriptors_free_function_returns_full_width_row": (  # noqa: E501
+        "tests/python/descriptor/test_rdkit_descriptors.py::test_rdkit_free_function_returns_full_width_row"
+    ),
+    "tests/python/test_topological_torsions_conformance.py::test_topological_torsions_descriptors_match_rdkit_with_chirality[C[C@](F)(Cl)CC]": (  # noqa: E501
+        "tests/python/fingerprint/test_topological_torsions_conformance.py::test_topological_torsion_match_rdkit_with_chirality[C[C@](F)(Cl)CC]"
+    ),
+    # Prose, not the function: the test drives DescriptorCalculator with RDKitDescriptorSource
+    "tests/python/test_rdkit_descriptors.py::test_enabled_rdkit_descriptors_match_reference_at_tier": (  # noqa: E501
+        "tests/python/descriptor/test_rdkit_descriptors.py::test_enabled_rdkit_descriptors_match_reference_at_tier"
     ),
     # DescriptorBatch -> Batch only in descriptor-only Python files
     "tests/python/test_descriptor_batch.py::test_descriptor_batch_columns_and_subset": (
@@ -804,4 +821,26 @@ def test_fingerprint_disposition_drops_removed_oefp_names() -> None:
                 name.replace("_", "").lower()
             ):
                 leftovers.append(new_id)
+    assert leftovers == []
+
+
+def test_fingerprint_disposition_drops_the_descriptors_suffix_of_renamed_functions() -> None:
+    # The API map renames morgan_descriptors, atom_pair_descriptors,
+    # topological_torsions_descriptors, mordred_descriptors and rdkit_descriptors
+    # to descriptor.morgan, .atom_pair, .topological_torsion, .mordred and .rdkit.
+    # The one exception is prose in a test name, not a call of the function.
+    prose = "test_enabled_rdkit_descriptors_match_reference_at_tier"
+    rows, _ = check_manifest.read_disposition(FINGERPRINT_DISPOSITION)
+    pattern = re.compile(
+        r"(?<![a-z0-9])(morgan|atom_pair|topological_torsions?|mordred|rdkit)_descriptors(?![a-z0-9])"
+    )
+    leftovers = [
+        new_id
+        for row in rows
+        if row.source == "oefp"
+        for new_id in row.new_test_ids
+        if "::" in new_id
+        and prose not in new_id
+        and pattern.search(new_id.split("::", 1)[1].split("[", 1)[0])
+    ]
     assert leftovers == []
