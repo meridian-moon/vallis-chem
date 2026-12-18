@@ -117,6 +117,7 @@ include = [
 extend-exclude = [
     "python/vallis/chem/_MolIO.py",
     "python/vallis/chem/_MolHealth.py",
+    "python/vallis/chem/_select.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -147,6 +148,7 @@ files = ["python/vallis", "scripts", "tests"]
 exclude = [
     '^python/vallis/chem/_MolIO\.py$',
     '^python/vallis/chem/_MolHealth\.py$',
+    '^python/vallis/chem/_select\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -158,6 +160,7 @@ warn_redundant_casts = true
 module = [
     "vallis.chem._MolIO",
     "vallis.chem._MolHealth",
+    "vallis.chem._select",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",
