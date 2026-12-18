@@ -201,3 +201,44 @@ def test_annotate_sequence_differences_adds_typed_annotations():
     del options
     gc.collect()
     assert kept.source == "test"
+
+
+def test_find_motifs_in_references_and_errors():
+    from vallis.chem.MolAnnotation import (
+        AnnotationSet,
+        MotifOptions,
+        MotifSyntax_REGEX,
+        ReferenceSequence,
+        RegionAnnotation,
+        find_motifs,
+        prosite_to_regex,
+    )
+
+    assert prosite_to_regex("<M-{P}-x.") == "^M[^P]."
+    s = AnnotationSet()
+    reference = ReferenceSequence()
+    reference.id = "r"
+    reference.sequence = "NNTT"
+    s.AddReference(reference)
+    options = MotifOptions()
+    options.label = "sequon"
+    ids = list(find_motifs(s, "N-x-T", options))
+    assert len(ids) == 2
+    region = s.Get(ids[1])
+    assert isinstance(region, RegionAnnotation)
+    assert region.GetPattern() == "N-x-T"
+    assert region.GetLabel() == "sequon"
+    target = region.GetTargets()[0]
+    assert (target.reference_id, target.begin, target.end) == ("r", 2, 4)
+
+    with pytest.raises(ValueError, match="invalid PROSITE pattern: C-"):
+        prosite_to_regex("C-?")
+    regex = MotifOptions()
+    regex.syntax = MotifSyntax_REGEX
+    with pytest.raises(ValueError, match=r"C\("):
+        find_motifs(s, "C(", regex)
+    chain = MotifOptions()
+    chain.chain = "Z"
+    with pytest.raises(ValueError, match="no sequence map for chain Z"):
+        find_motifs(s, "N-x-T", chain)
+    assert s.Size() == 2

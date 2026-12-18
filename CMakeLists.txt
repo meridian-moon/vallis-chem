@@ -187,6 +187,7 @@ set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/kinds/segment.cpp
     src/MolAnnotation/kinds/site.cpp
     src/MolAnnotation/kinds/variant.cpp
+    src/MolAnnotation/motifs.cpp
     src/MolAnnotation/registry.cpp
     src/MolAnnotation/residue_codes.cpp
     src/MolAnnotation/sequence_map.cpp

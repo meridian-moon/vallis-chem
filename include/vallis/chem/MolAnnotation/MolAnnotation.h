@@ -12,6 +12,7 @@
 #include "vallis/chem/MolAnnotation/json.h"
 #include "vallis/chem/MolAnnotation/kinds.h"
 #include "vallis/chem/MolAnnotation/mime.h"
+#include "vallis/chem/MolAnnotation/motifs.h"
 #include "vallis/chem/MolAnnotation/provenance.h"
 #include "vallis/chem/MolAnnotation/query.h"
 #include "vallis/chem/MolAnnotation/registry.h"

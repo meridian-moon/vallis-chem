@@ -10,6 +10,7 @@ add_executable(vallis_chem_molannotation_tests
     test_json.cpp
     test_kinds.cpp
     test_merge.cpp
+    test_motifs.cpp
     test_query.cpp
     test_registry.cpp
     test_residue_codes.cpp

@@ -1,0 +1,234 @@
+#include "vallis/chem/MolAnnotation/MolAnnotation.h"
+
+#include <gtest/gtest.h>
+
+#include <cstddef>
+#include <fstream>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace Vallis::MolAnnotation;
+
+namespace {
+
+ResidueKey rkey(int number, const std::string& chain = "A") {
+    return ResidueKey{chain, number, ' ', "", ""};
+}
+
+std::string read_fasta_sequence(const std::string& file_name) {
+    std::ifstream in(std::string(VALLIS_MOLANNOTATION_TEST_DATA_DIR) + "/sequences/" + file_name);
+    if (!in) {
+        throw std::runtime_error("cannot read " + file_name);
+    }
+    std::string line;
+    std::string sequence;
+    while (std::getline(in, line)) {
+        if (!line.empty() && line[0] != '>') {
+            sequence += line;
+        }
+    }
+    return sequence;
+}
+
+AnnotationSet set_with(const std::string& id, const std::string& sequence) {
+    AnnotationSet s;
+    ReferenceSequence reference;
+    reference.id = id;
+    reference.sequence = sequence;
+    s.AddReference(reference);
+    return s;
+}
+
+/// Construct residues for ``codes``: position i is residue A<i>, observed unless listed in
+/// ``unobserved``.
+std::vector<ConstructResidue> residues_of(const std::string& codes,
+                                          const std::set<int>& unobserved = {}) {
+    std::vector<ConstructResidue> residues;
+    for (std::size_t i = 0; i < codes.size(); ++i) {
+        const int position = static_cast<int>(i) + 1;
+        ConstructResidue residue;
+        residue.code = codes[i];
+        residue.observed = unobserved.count(position) == 0;
+        if (residue.observed) {
+            residue.key = rkey(position);
+        }
+        residues.push_back(residue);
+    }
+    return residues;
+}
+
+/// The (begin, end) of the single REFERENCE_RANGE subject of each annotation.
+std::vector<std::pair<int, int>> reference_ranges(const AnnotationSet& s,
+                                                  const std::vector<std::string>& ids) {
+    std::vector<std::pair<int, int>> ranges;
+    for (const std::string& id : ids) {
+        // Get returns a temporary, so it is bound before its targets are iterated.
+        const Annotation annotation = s.Get(id);
+        for (const Target& target : annotation.GetTargets()) {
+            if (target.form == TargetForm::REFERENCE_RANGE) {
+                ranges.emplace_back(target.begin, target.end);
+            }
+        }
+    }
+    return ranges;
+}
+
+} // namespace
+
+TEST(Prosite, TranslatesEveryElement) {
+    EXPECT_EQ(prosite_to_regex("C-x(2,4)-C-x(3)-[LIVMFYWC]"), "C.{2,4}C.{3}[LIVMFYWC]");
+    EXPECT_EQ(prosite_to_regex("<M-{P}-x."), "^M[^P].");
+    EXPECT_EQ(prosite_to_regex("[ST]-x-G>"), "[ST].G$");
+    EXPECT_THROW(prosite_to_regex("C-?"), std::invalid_argument);
+}
+
+TEST(Prosite, RejectsMalformedPatterns) {
+    for (const char* bad :
+         {"", "C--C", "C-x(", "C-x(a)", "C-x(2", "[]", "[AB", "{a}", "c", "C-x()"}) {
+        EXPECT_THROW(prosite_to_regex(bad), std::invalid_argument) << bad;
+    }
+    try {
+        prosite_to_regex("C-?");
+        FAIL();
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "invalid PROSITE pattern: C-?");
+    }
+}
+
+TEST(Motifs, OverlappingMatchesInAReference) {
+    AnnotationSet s = set_with("r", "NGTNGT");
+    const std::vector<std::string> ids = find_motifs(s, "N-{P}-[ST]");
+    EXPECT_EQ(reference_ranges(s, ids), (std::vector<std::pair<int, int>>{{1, 3}, {4, 6}}));
+    const RegionAnnotation region = RegionAnnotation::FromAnnotation(s.Get(ids[0]));
+    EXPECT_EQ(region.GetRegionType(), REGION_MOTIF);
+    EXPECT_EQ(region.GetPattern(), "N-{P}-[ST]");
+    EXPECT_EQ(region.GetLabel(), "");
+
+    // One match per start position, so NNTT gives N-N-T and N-T-T.
+    AnnotationSet overlap = set_with("r", "NNTT");
+    const std::vector<std::string> overlap_ids = find_motifs(overlap, "N-x-T");
+    EXPECT_EQ(reference_ranges(overlap, overlap_ids),
+              (std::vector<std::pair<int, int>>{{1, 3}, {2, 4}}));
+}
+
+TEST(Motifs, SearchesEveryReferenceAndStampsLabelAndProvenance) {
+    AnnotationSet s = set_with("a", "CAAC");
+    ReferenceSequence other;
+    other.id = "b";
+    other.sequence = "GCGGC";
+    s.AddReference(other);
+    MotifOptions options;
+    options.label = "zinc knuckle";
+    options.provenance.source = "test";
+    const std::vector<std::string> ids = find_motifs(s, "C-x(2)-C", options);
+    ASSERT_EQ(ids.size(), 2U);
+    EXPECT_EQ(s.Get(ids[0]).GetLabel(), "zinc knuckle");
+    EXPECT_EQ(s.Get(ids[1]).GetProvenance().source, "test");
+    EXPECT_EQ(s.Get(ids[0]).GetTargets()[0].reference_id, "a");
+    EXPECT_EQ(s.Get(ids[1]).GetTargets()[0].reference_id, "b");
+}
+
+TEST(Motifs, AnchorsAndSkipsZeroLengthMatches) {
+    AnnotationSet s = set_with("r", "MAAGAM");
+    EXPECT_EQ(reference_ranges(s, find_motifs(s, "<M")),
+              (std::vector<std::pair<int, int>>{{1, 1}}));
+    EXPECT_EQ(reference_ranges(s, find_motifs(s, "M>")),
+              (std::vector<std::pair<int, int>>{{6, 6}}));
+
+    MotifOptions regex;
+    regex.syntax = MotifSyntax::REGEX;
+    // "G*" matches nothing at most positions; only the real G is reported.
+    EXPECT_EQ(reference_ranges(s, find_motifs(s, "G*", regex)),
+              (std::vector<std::pair<int, int>>{{4, 4}}));
+}
+
+TEST(Motifs, ChainSearchUsesObservedResiduesAndEntityRange) {
+    AnnotationSet s = set_with("entity:1", "MNGTK");
+    s.AddSequenceMap(
+        SequenceMap("entity:1", "A", "", {{RunType::MATCH, 1, 1, 5}}, residues_of("MNGTK", {3})));
+    MotifOptions options;
+    options.chain = "A";
+    const std::vector<std::string> ids = find_motifs(s, "N-x-T", options);
+    ASSERT_EQ(ids.size(), 1U);
+    const RegionAnnotation region = RegionAnnotation::FromAnnotation(s.Get(ids[0]));
+    ASSERT_EQ(region.GetTargets().size(), 2U);
+    const Target& fragment = region.GetTargets()[0];
+    EXPECT_EQ(fragment.form, TargetForm::FRAGMENT);
+    EXPECT_EQ(fragment.residues, (std::vector<ResidueKey>{rkey(2), rkey(4)}));
+    EXPECT_EQ(reference_ranges(s, ids), (std::vector<std::pair<int, int>>{{2, 4}}));
+    EXPECT_EQ(region.GetTargets()[1].reference_id, "entity:1");
+    EXPECT_TRUE(region.GetProperty("partially_observed").AsBool());
+    EXPECT_EQ(region.GetPattern(), "N-x-T");
+}
+
+TEST(Motifs, ChainMatchOnAnotherReferenceHasNoRangeAndNoUnobservedOnlyMatch) {
+    AnnotationSet s = set_with("UniProtKB:X", "MNGTKNAT");
+    s.AddSequenceMap(SequenceMap("UniProtKB:X", "A", "", {{RunType::MATCH, 1, 1, 8}},
+                                 residues_of("MNGTKNAT", {6, 7, 8})));
+    MotifOptions options;
+    options.chain = "A";
+    const std::vector<std::string> ids = find_motifs(s, "N-x-T", options);
+    // N2-G-T4 is fully observed; N6-A-T8 has no observed residue and no entity range.
+    ASSERT_EQ(ids.size(), 1U);
+    const Annotation annotation = s.Get(ids[0]);
+    ASSERT_EQ(annotation.GetTargets().size(), 1U);
+    EXPECT_EQ(annotation.GetTargets()[0].residues,
+              (std::vector<ResidueKey>{rkey(2), rkey(3), rkey(4)}));
+    EXPECT_FALSE(annotation.HasProperty("partially_observed"));
+}
+
+TEST(Motifs, ChainWithoutMapThrows) {
+    AnnotationSet s = set_with("r", "NGT");
+    MotifOptions options;
+    options.chain = "Z";
+    try {
+        find_motifs(s, "N-x-T", options);
+        FAIL();
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "no sequence map for chain Z");
+    }
+    EXPECT_EQ(s.Size(), 0U);
+}
+
+TEST(Motifs, RegexSyntax) {
+    AnnotationSet s = set_with("r", "AACAACAAC");
+    MotifOptions regex;
+    regex.syntax = MotifSyntax::REGEX;
+    const std::vector<std::string> regex_ids = find_motifs(s, "C..C", regex);
+    AnnotationSet t = set_with("r", "AACAACAAC");
+    const std::vector<std::string> prosite_ids = find_motifs(t, "C-x(2)-C");
+    EXPECT_EQ(reference_ranges(s, regex_ids), reference_ranges(t, prosite_ids));
+    EXPECT_EQ(reference_ranges(s, regex_ids), (std::vector<std::pair<int, int>>{{3, 6}, {6, 9}}));
+}
+
+TEST(Motifs, MalformedRegexThrowsInvalidArgumentAndLeavesTheSetUnchanged) {
+    AnnotationSet s = set_with("r", "AACAAC");
+    MotifOptions regex;
+    regex.syntax = MotifSyntax::REGEX;
+    try {
+        find_motifs(s, "C(", regex);
+        FAIL();
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("C("), std::string::npos);
+    }
+    EXPECT_EQ(s.Size(), 0U);
+}
+
+TEST(Motifs, LongReferenceCompletes) {
+    const std::string sequence = read_fasta_sequence("P0DTD1.fasta");
+    ASSERT_GT(sequence.size(), 7000U);
+    // N-{P}-[ST]-{P}, counted by hand: the N-glycosylation sequon.
+    std::size_t expected = 0;
+    for (std::size_t i = 0; i + 4 <= sequence.size(); ++i) {
+        if (sequence[i] == 'N' && sequence[i + 1] != 'P' &&
+            (sequence[i + 2] == 'S' || sequence[i + 2] == 'T') && sequence[i + 3] != 'P') {
+            ++expected;
+        }
+    }
+    ASSERT_GT(expected, 0U);
+    AnnotationSet s = set_with("UniProtKB:P0DTD1", sequence);
+    EXPECT_EQ(find_motifs(s, "N-{P}-[ST]-{P}").size(), expected);
+}

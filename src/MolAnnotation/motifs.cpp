@@ -1,0 +1,246 @@
+#include "vallis/chem/MolAnnotation/motifs.h"
+
+#include "vallis/chem/MolAnnotation/annotation_set.h"
+#include "vallis/chem/MolAnnotation/kinds.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <regex>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Vallis::MolAnnotation {
+
+namespace {
+
+bool is_upper(char c) { return c >= 'A' && c <= 'Z'; }
+
+bool is_digit(char c) { return c >= '0' && c <= '9'; }
+
+[[noreturn]] void invalid_prosite(const std::string& pattern) {
+    throw std::invalid_argument("invalid PROSITE pattern: " + pattern);
+}
+
+/// Translate an optional ``(n)`` or ``(n,m)`` suffix starting at ``pos``; ``pos`` ends past it.
+std::string translate_repeat(const std::string& element, std::size_t& pos,
+                             const std::string& pattern) {
+    if (pos == element.size()) {
+        return "";
+    }
+    if (element[pos] != '(') {
+        invalid_prosite(pattern);
+    }
+    const std::size_t close = element.find(')', pos);
+    if (close == std::string::npos || close != element.size() - 1) {
+        invalid_prosite(pattern);
+    }
+    const std::string counts = element.substr(pos + 1, close - pos - 1);
+    const std::size_t comma = counts.find(',');
+    const std::string first = counts.substr(0, comma);
+    const std::string second = comma == std::string::npos ? "" : counts.substr(comma + 1);
+    const auto is_number = [](const std::string& s) {
+        return !s.empty() && std::all_of(s.begin(), s.end(), is_digit);
+    };
+    if (!is_number(first) || (comma != std::string::npos && !is_number(second))) {
+        invalid_prosite(pattern);
+    }
+    pos = element.size();
+    return "{" + counts + "}";
+}
+
+std::string translate_element(const std::string& element, const std::string& pattern) {
+    if (element.empty()) {
+        invalid_prosite(pattern);
+    }
+    std::size_t pos = 1;
+    std::string out;
+    if (element[0] == 'x') {
+        out = ".";
+    } else if (is_upper(element[0])) {
+        out = std::string(1, element[0]);
+    } else if (element[0] == '[' || element[0] == '{') {
+        const char closer = element[0] == '[' ? ']' : '}';
+        const std::size_t close = element.find(closer);
+        if (close == std::string::npos || close == 1) {
+            invalid_prosite(pattern);
+        }
+        const std::string letters = element.substr(1, close - 1);
+        if (!std::all_of(letters.begin(), letters.end(), is_upper)) {
+            invalid_prosite(pattern);
+        }
+        out = (element[0] == '[' ? "[" : "[^") + letters + "]";
+        pos = close + 1;
+    } else {
+        invalid_prosite(pattern);
+    }
+    return out + translate_repeat(element, pos, pattern);
+}
+
+/// One match as the half-open range [begin, end) of 0-based positions.
+using Span = std::pair<std::size_t, std::size_t>;
+
+std::vector<Span> find_spans(const std::string& sequence, const std::string& regex_text,
+                             const std::string& pattern) {
+    std::regex expression;
+    try {
+        expression = std::regex(regex_text, std::regex::ECMAScript);
+    } catch (const std::regex_error& error) {
+        throw std::invalid_argument("invalid regular expression '" + pattern +
+                                    "': " + error.what());
+    }
+    std::vector<Span> spans;
+    const char* const first = sequence.data();
+    const char* const last = first + sequence.size();
+    std::cmatch match;
+    for (std::size_t start = 0; start < sequence.size(); ++start) {
+        // Each search starts at a new beginning, so ``^`` would match at every position
+        // without match_not_bol. match_prev_avail is avoided: libc++ then still lets ``^``
+        // match.
+        auto flags = std::regex_constants::match_continuous;
+        if (start > 0) {
+            flags |= std::regex_constants::match_not_bol;
+        }
+        if (!std::regex_search(first + start, last, match, expression, flags)) {
+            continue;
+        }
+        // A pattern that can match nothing would add an empty region at every position,
+        // which has no residues to point at, so zero-length matches are skipped.
+        const auto length = static_cast<std::size_t>(match.length(0));
+        if (length > 0) {
+            spans.emplace_back(start, start + length);
+        }
+    }
+    return spans;
+}
+
+bool is_entity_reference(const std::string& reference_id) {
+    return reference_id.compare(0, 7, "entity:") == 0;
+}
+
+RegionAnnotation new_motif(const std::string& pattern, const MotifOptions& options) {
+    RegionAnnotation motif;
+    motif.SetRegionType(REGION_MOTIF);
+    motif.SetPattern(pattern);
+    if (!options.label.empty()) {
+        motif.SetLabel(options.label);
+    }
+    motif.SetProvenance(options.provenance);
+    return motif;
+}
+
+void collect_reference_matches(const AnnotationSet& set, const std::string& pattern,
+                               const std::string& regex_text, const MotifOptions& options,
+                               std::vector<Annotation>& out) {
+    for (const ReferenceSequence& reference : set.References()) {
+        for (const Span& span : find_spans(reference.sequence, regex_text, pattern)) {
+            RegionAnnotation motif = new_motif(pattern, options);
+            motif.AddTarget(Target::ReferenceRange(reference.id, static_cast<int>(span.first) + 1,
+                                                   static_cast<int>(span.second)));
+            out.push_back(std::move(motif));
+        }
+    }
+}
+
+void collect_chain_matches(const AnnotationSet& set, const std::string& pattern,
+                           const std::string& regex_text, const MotifOptions& options,
+                           std::vector<Annotation>& out) {
+    const std::vector<SequenceMap> maps = set.SequenceMaps();
+    const auto found = std::find_if(maps.begin(), maps.end(), [&](const SequenceMap& map) {
+        return map.GetChain() == options.chain && map.GetComponent() == options.component;
+    });
+    if (found == maps.end()) {
+        throw std::invalid_argument("no sequence map for chain " + options.chain);
+    }
+    const SequenceMap& map = *found;
+    const std::vector<ConstructResidue>& residues = map.GetResidues();
+    const bool entity = is_entity_reference(map.GetReferenceId());
+    for (const Span& span : find_spans(map.ConstructSequence(), regex_text, pattern)) {
+        std::vector<ResidueKey> observed;
+        int reference_begin = -1;
+        int reference_end = -1;
+        for (std::size_t i = span.first; i < span.second; ++i) {
+            if (residues[i].observed) {
+                observed.push_back(residues[i].key);
+            }
+            const int reference = entity ? map.ConstructToReference(static_cast<int>(i) + 1) : -1;
+            if (reference != -1) {
+                reference_begin = reference_begin == -1 ? reference : reference_begin;
+                reference_end = reference;
+            }
+        }
+        if (observed.empty() && reference_begin == -1) {
+            continue;
+        }
+        RegionAnnotation motif = new_motif(pattern, options);
+        if (!observed.empty()) {
+            if (observed.size() < span.second - span.first) {
+                motif.SetProperty("partially_observed", Value::FromBool(true));
+            }
+            motif.AddTarget(Target::FragmentOfResidues(std::move(observed)));
+        }
+        if (reference_begin != -1) {
+            motif.AddTarget(
+                Target::ReferenceRange(map.GetReferenceId(), reference_begin, reference_end));
+        }
+        out.push_back(std::move(motif));
+    }
+}
+
+} // namespace
+
+std::string prosite_to_regex(const std::string& pattern) {
+    std::string body = pattern;
+    if (!body.empty() && body.back() == '.') {
+        body.pop_back();
+    }
+    std::string prefix;
+    std::string suffix;
+    if (!body.empty() && body.front() == '<') {
+        prefix = "^";
+        body.erase(0, 1);
+    }
+    if (!body.empty() && body.back() == '>') {
+        suffix = "$";
+        body.pop_back();
+    }
+    std::string out = prefix;
+    std::size_t begin = 0;
+    while (true) {
+        const std::size_t dash = body.find('-', begin);
+        const std::size_t end = dash == std::string::npos ? body.size() : dash;
+        out += translate_element(body.substr(begin, end - begin), pattern);
+        if (dash == std::string::npos) {
+            break;
+        }
+        begin = dash + 1;
+    }
+    return out + suffix;
+}
+
+std::vector<std::string> find_motifs(AnnotationSet& set, const std::string& pattern,
+                                     const MotifOptions& options) {
+    const std::string regex_text =
+        options.syntax == MotifSyntax::PROSITE ? prosite_to_regex(pattern) : pattern;
+    std::vector<Annotation> motifs;
+    if (options.chain.empty()) {
+        collect_reference_matches(set, pattern, regex_text, options, motifs);
+    } else {
+        collect_chain_matches(set, pattern, regex_text, options, motifs);
+    }
+    if (motifs.empty()) {
+        return {};
+    }
+    // Add to a copy and move it in so a failing Add leaves the set unchanged.
+    AnnotationSet staged(set);
+    std::vector<std::string> ids;
+    ids.reserve(motifs.size());
+    for (Annotation& motif : motifs) {
+        ids.push_back(staged.Add(std::move(motif)));
+    }
+    set = std::move(staged);
+    return ids;
+}
+
+} // namespace Vallis::MolAnnotation
