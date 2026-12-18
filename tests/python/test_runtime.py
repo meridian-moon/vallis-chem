@@ -115,8 +115,8 @@ def test_version():
     """The package version starts at 0.1.0."""
     import vallis.chem
 
-    assert vallis.chem.__version__ == "0.1.0"
-    assert vallis.chem.__version_info__ == (0, 1, 0)
+    assert vallis.chem.__version__ == "0.2.0"
+    assert vallis.chem.__version_info__ == (0, 2, 0)
 
 
 def test_vallis_proxies_raise_no_swigpy_deprecation():
