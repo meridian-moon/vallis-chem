@@ -47,7 +47,7 @@ markers = [
 cmake.version = ">=3.26"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_MolIO_python", "_MolHealth_python", "vallis_chem_sdk"]
+build.targets = ["_MolIO_python", "_MolHealth_python", "_select_python", "vallis_chem_sdk"]
 install.components = ["python"]
 wheel.packages = []
 wheel.install-dir = "."

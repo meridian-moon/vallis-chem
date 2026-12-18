@@ -70,6 +70,9 @@ def test_paths_exist():
         assert Path(path).is_dir()
     assert Path(get_include(), "vallis/chem/MolHealth/detail/measure.h").is_file()
     assert Path(get_swig_dir(), "MolHealth.i").is_file()
+    assert Path(get_include(), "vallis/chem/select.h").is_file()
+    assert Path(get_include(), "vallis/chem/select/detail/context.h").is_file()
+    assert Path(get_swig_dir(), "select.i").is_file()
 
 
 def test_sdk_headers_mirror_include():

@@ -104,11 +104,11 @@ set_target_properties(_select_python PROPERTIES
 
 # Wheel contents. The proxies are installed from the build tree under their
 # final names; the editable copies in python/vallis/chem are not used.
-install(TARGETS _MolIO_python _MolHealth_python
+install(TARGETS _MolIO_python _MolHealth_python _select_python
     LIBRARY DESTINATION vallis/chem COMPONENT python
     RUNTIME DESTINATION vallis/chem COMPONENT python
 )
-foreach(_module IN ITEMS MolIO MolHealth)
+foreach(_module IN ITEMS MolIO MolHealth select)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
         DESTINATION vallis/chem
         RENAME "_${_module}.py"

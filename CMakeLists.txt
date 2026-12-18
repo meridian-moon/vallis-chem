@@ -66,14 +66,22 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(nlohmann_json)
 
 # select's parser and spatial index use PEGTL and nanoflann, both header-only
-# and linked PRIVATE: no public or detail header includes them.
+# and linked PRIVATE: no public or detail header includes them. Neither
+# project has an option to skip its install rules, which would put its
+# headers and CMake package into this project's install prefix, so each is
+# added EXCLUDE_FROM_ALL, which leaves its install script out of ours.
+# (FetchContent_Declare's own EXCLUDE_FROM_ALL needs CMake 3.28.)
 FetchContent_Declare(
     pegtl
     GIT_REPOSITORY https://github.com/taocpp/PEGTL.git
     GIT_TAG 3.2.7
     GIT_SHALLOW TRUE
 )
-FetchContent_MakeAvailable(pegtl)
+FetchContent_GetProperties(pegtl)
+if(NOT pegtl_POPULATED)
+    FetchContent_Populate(pegtl)
+    add_subdirectory("${pegtl_SOURCE_DIR}" "${pegtl_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endif()
 
 # nanoflann builds its examples and unit tests by default, which would add
 # its tests to this project's ctest run.
@@ -85,7 +93,11 @@ FetchContent_Declare(
     GIT_TAG v1.5.5
     GIT_SHALLOW TRUE
 )
-FetchContent_MakeAvailable(nanoflann)
+FetchContent_GetProperties(nanoflann)
+if(NOT nanoflann_POPULATED)
+    FetchContent_Populate(nanoflann)
+    add_subdirectory("${nanoflann_SOURCE_DIR}" "${nanoflann_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endif()
 
 if(VALLIS_CHEM_BUILD_PYTHON)
     find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
@@ -396,6 +408,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolIO.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolHealth.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/select.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -407,7 +420,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     )
     # The extensions put libvallis_chem beside the package; the SDK's config
     # is only usable once that copy exists.
-    add_dependencies(vallis_chem_sdk _MolIO_python _MolHealth_python)
+    add_dependencies(vallis_chem_sdk _MolIO_python _MolHealth_python _select_python)
 endif()
 
 # Tests
@@ -462,6 +475,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "__pycache__" EXCLUDE
         PATTERN "_MolIO.py" EXCLUDE
         PATTERN "_MolHealth.py" EXCLUDE
+        PATTERN "_select.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"
