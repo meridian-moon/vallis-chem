@@ -10,7 +10,7 @@
  *
  * auto sele = vallis::chem::select::Selection::Parse("protein and chain A");
  * vallis::chem::select::Select sel(mol, sele);
- * for (auto& atom : mol.GetAtoms(sel)) {
+ * for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel); atom; ++atom) {
  *     // process selected atoms
  * }
  * @endcode

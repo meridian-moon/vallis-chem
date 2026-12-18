@@ -29,14 +29,14 @@ namespace vallis::chem::select {
  * // Using with parsed selection
  * auto sele = Selection::Parse("protein and chain A");
  * Select sel(mol, sele);
- * for (auto& atom : mol.GetAtoms(sel)) {
+ * for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel); atom; ++atom) {
  *     // Process matching atoms
  * }
  *
  * // Direct string construction
  * Select sel2(mol, "name CA");
  * unsigned int count = 0;
- * for (auto& atom : mol.GetAtoms(sel2)) {
+ * for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel2); atom; ++atom) {
  *     count++;
  * }
  * @endcode

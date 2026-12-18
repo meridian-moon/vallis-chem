@@ -94,7 +94,7 @@ struct Selector {
  *
  * @code
  * ResidueSelector sel("ALA:123: :A,GLY:124: :A");
- * for (auto atom = mol.GetAtoms(sel); atom; ++atom) {
+ * for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel); atom; ++atom) {
  *     // Process matching atoms
  * }
  * @endcode
