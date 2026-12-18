@@ -1,11 +1,12 @@
-"""Reconcile migrated test results against the oeio/oehealth baseline.
+"""Reconcile migrated test results against the source repositories' baselines.
 
 The baseline TSVs record every test the source repositories ran and its
-outcome. The disposition TSV assigns each baseline test to a destination
-repository and names the tests that replace it. This script checks that the
-disposition covers the baseline exactly once (or exactly twice, as a split
-pair) and that every replacement due by a given stage appears in a set of
-result files with its expected outcome.
+outcome: oeio and oehealth for the first migration, oefp and vallis-chem 0.1
+for the fingerprint integration. The disposition TSV assigns each baseline
+test to a destination repository and names the tests that replace it. This
+script checks that the disposition covers the baseline exactly once (or
+exactly twice, as a split pair) and that every replacement due by a given
+stage appears in a set of result files with its expected outcome.
 
 A test whose chemistry assertions move to vallis-chem and whose protein
 assertions move to vallis-bio is a split pair: two rows for the same old test,
@@ -55,6 +56,12 @@ Example::
         --baseline docs/migration/baseline-oehealth.tsv \\
         --disposition docs/migration/disposition.tsv \\
         --repo chem --through-stage 1 --results build/debug/results
+
+    python scripts/migration/check_manifest.py \\
+        --baseline docs/migration/baseline-oefp.tsv \\
+        --baseline docs/migration/baseline-vallis-chem-0.1.tsv \\
+        --disposition docs/migration/disposition-fingerprint.tsv \\
+        --repo chem --through-stage 2 --results build/debug/results
 """
 
 from __future__ import annotations
@@ -71,7 +78,7 @@ from pathlib import Path
 OUTCOMES = ("passed", "failed", "skipped", "error")
 DESTINATIONS = ("chem", "bio", "both", "removed")
 REPOS = ("chem", "bio")
-STAGES = range(1, 5)
+STAGES = range(1, 8)
 SPLIT_PREFIX = "split:"
 
 # When one test ID appears in several result files, the worst outcome wins,
@@ -83,7 +90,8 @@ _SEVERITY = {"passed": 0, "skipped": 1, "failed": 2, "error": 3}
 class Disposition:
     """One row of the disposition manifest.
 
-    :param source: Source repository (``oeio`` or ``oehealth``).
+    :param source: Source repository (``oeio``, ``oehealth``, ``oefp`` or
+        ``vallis-chem``).
     :param old_test_id: The baseline test ID.
     :param destination: ``chem``, ``bio``, ``both`` or ``removed``.
     :param new_test_ids: The IDs of the tests that replace the old one.
@@ -332,7 +340,7 @@ def read_disposition(path: Path) -> tuple[list[Disposition], list[str]]:
         if destination not in DESTINATIONS:
             problem = f"unknown destination {destination!r}"
         elif stage not in STAGES:
-            problem = f"stage must be 1-4, found {row['stage']!r}"
+            problem = f"stage must be 1-7, found {row['stage']!r}"
         elif destination == "removed" and not reason:
             problem = "removed without a reason"
         elif destination == "removed" and new_ids:
@@ -458,7 +466,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     :returns: The parsed arguments.
     """
     parser = argparse.ArgumentParser(
-        description="Reconcile migrated test results against the oeio/oehealth baseline.",
+        description="Reconcile migrated test results against the baselines of the source "
+        "repositories (oeio and oehealth, or oefp and vallis-chem).",
         epilog="Problem prefixes: missing, unexpected-outcome, unexpected-failure, "
         "undisposed, duplicate, invalid, unknown, invalid-results. "
         "See the module docstring for their meaning.",

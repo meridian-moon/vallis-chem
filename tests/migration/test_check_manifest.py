@@ -2,12 +2,14 @@
 
 import importlib
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "scripts" / "migration"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = REPO_ROOT / "scripts" / "migration"
 sys.path.insert(0, str(SCRIPTS_DIR))
 check_manifest = importlib.import_module("check_manifest")
 
@@ -583,3 +585,114 @@ def test_incomplete_test_report_invalidates_results(
     assert check_manifest.main(argv) == 1
     out = capsys.readouterr().out.splitlines()
     assert f"invalid-results: {log}: line 3 TestReport lacks when" in out
+
+
+def test_stages_five_to_seven_are_valid(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    baseline = [("oefp", "Arrow.Exports", "passed")]
+    stage_7 = [("oefp", "Arrow.Exports", "chem", "Arrow.Exports", "7", "")]
+    # A stage 7 row is valid: ignored through stage 6, checked from stage 7.
+    assert check_manifest.main(make_argv(tmp_path, baseline, stage_7, through_stage=6)) == 0
+    argv = make_argv(tmp_path, baseline, stage_7, through_stage=7)
+    assert check_manifest.main(argv) == 1
+    assert capsys.readouterr().out.splitlines() == ["missing: Arrow.Exports"]
+    write_gtest_xml(tmp_path / "results" / "a-cpp.xml", [("Arrow", "Exports", "passed")])
+    assert check_manifest.main(argv) == 0
+
+    stage_8 = [("oefp", "Arrow.Exports", "chem", "Arrow.Exports", "8", "")]
+    assert check_manifest.main(make_argv(tmp_path, baseline, stage_8, through_stage=8)) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "invalid: Arrow.Exports: stage must be 1-7, found '8'"
+    ]
+
+
+def run_check(args: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run ``check_manifest.py`` from the repository root.
+
+    :param args: Command-line arguments; relative paths resolve from the root.
+    :returns: The completed process, with text output captured.
+    """
+    return subprocess.run(
+        [sys.executable, str(SCRIPTS_DIR / "check_manifest.py"), *args],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+FINGERPRINT_BASELINES = (
+    REPO_ROOT / "docs/migration/baseline-oefp.tsv",
+    REPO_ROOT / "docs/migration/baseline-vallis-chem-0.1.tsv",
+)
+FINGERPRINT_DISPOSITION = REPO_ROOT / "docs/migration/disposition-fingerprint.tsv"
+
+
+def synthesized_results(tmp_path: Path) -> Path:
+    """Write results in which every replacement test has its baseline outcome.
+
+    GoogleTest IDs go to one XML report and pytest node IDs to one report log,
+    named as ``run_tests.sh`` names them in this worktree; ``check_manifest.py``
+    reads every ``*.xml`` and ``*.jsonl`` whatever its name.
+
+    :param tmp_path: Scratch directory.
+    :returns: The results directory.
+    """
+    baseline = check_manifest.read_baseline(FINGERPRINT_BASELINES)
+    rows, problems = check_manifest.read_disposition(FINGERPRINT_DISPOSITION)
+    assert problems == []
+    cases: list[tuple[str, str, str]] = []
+    phases: list[tuple[str, str, str]] = []
+    for row in rows:
+        if row.destination == "removed":
+            continue
+        outcome = baseline[(row.source, row.old_test_id)]
+        for new_id in row.new_test_ids:
+            if "::" in new_id:
+                if outcome == "failed":
+                    phases += [
+                        (new_id, "setup", "passed"),
+                        (new_id, "call", "failed"),
+                        (new_id, "teardown", "passed"),
+                    ]
+                elif outcome == "skipped":
+                    phases += [(new_id, "setup", "skipped"), (new_id, "teardown", "passed")]
+                else:
+                    phases += passing_phases(new_id)
+            else:
+                classname, name = new_id.split(".", 1)
+                cases.append((classname, name, outcome))
+    results = tmp_path / "results"
+    results.mkdir()
+    write_gtest_xml(results / "vallis_chem_fingerprint_tests-cpp.xml", cases)
+    write_report_log(results / "fingerprint-integration-py.jsonl", phases)
+    return results
+
+
+def test_fingerprint_disposition_covers_both_baselines(tmp_path: Path) -> None:
+    rows, _ = check_manifest.read_disposition(FINGERPRINT_DISPOSITION)
+    assert {row.source for row in rows} == {"oefp", "vallis-chem"}
+    assert {row.destination for row in rows} == {"chem", "removed"}
+    assert {row.stage for row in rows} <= set(range(2, 8))
+    # Two old tests must never claim the same replacement.
+    new_ids = [new_id for row in rows for new_id in row.new_test_ids]
+    assert len(new_ids) == len(set(new_ids))
+
+    result = run_check(
+        [
+            "--baseline",
+            "docs/migration/baseline-oefp.tsv",
+            "--baseline",
+            "docs/migration/baseline-vallis-chem-0.1.tsv",
+            "--disposition",
+            "docs/migration/disposition-fingerprint.tsv",
+            "--repo",
+            "chem",
+            "--through-stage",
+            "7",
+            "--results",
+            str(synthesized_results(tmp_path)),
+        ]
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for prefix in ("undisposed", "duplicate", "invalid"):
+        assert prefix not in result.stdout
