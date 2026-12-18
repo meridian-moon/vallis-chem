@@ -598,12 +598,13 @@ AnnotationSet from_json(const std::string& text) {
 
     // The set is built aside so a failure anywhere leaves the caller nothing partial.
     AnnotationSet set;
-    if (const Json* references = optional_field(root, "references")) {
-        const Path list_path = root_path.Key("references");
-        check_array(*references, list_path);
-        for (std::size_t i = 0; i < references->size(); ++i) {
-            const Path item_path = list_path.Index(i);
-            ReferenceSequence reference = read_reference((*references)[i], item_path);
+    {
+        const Path refs_path = root_path.Key("references");
+        const Json& references = require_field(root, root_path, "references");
+        check_array(references, refs_path);
+        for (std::size_t i = 0; i < references.size(); ++i) {
+            const Path item_path = refs_path.Index(i);
+            ReferenceSequence reference = read_reference(references[i], item_path);
             try {
                 set.AddReference(std::move(reference));
             } catch (const std::invalid_argument& e) {
@@ -611,9 +612,7 @@ AnnotationSet from_json(const std::string& text) {
             }
         }
     }
-    if (const Json* maps = optional_field(root, "sequence_maps")) {
-        check_array(*maps, root_path.Key("sequence_maps"));
-    }
+    check_array(require_field(root, root_path, "sequence_maps"), root_path.Key("sequence_maps"));
     const Path list_path = root_path.Key("annotations");
     const Json& annotations = require_field(root, root_path, "annotations");
     check_array(annotations, list_path);

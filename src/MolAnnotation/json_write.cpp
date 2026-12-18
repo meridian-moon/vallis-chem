@@ -4,8 +4,11 @@
 #include "json_common.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -322,13 +325,32 @@ void write_json(const std::string& path, const AnnotationSet& set,
                 const JsonWriteOptions& options) {
     // The document is built first so a failure to encode leaves any existing file alone.
     const std::string text = to_json(set, options);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        throw std::runtime_error("cannot write " + path);
+    // The text goes to a sibling temporary file that is renamed over the destination, so a
+    // failed write never damages a previous valid file. The rename is atomic on POSIX when
+    // both paths share a directory.
+    static std::atomic<unsigned long> counter{0};
+    const std::string temp_path = path + ".tmp-" + std::to_string(counter.fetch_add(1)) + "-" +
+                                  std::to_string(std::random_device{}());
+    bool ok = false;
+    try {
+        {
+            std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
+            if (out) {
+                out.write(text.data(), static_cast<std::streamsize>(text.size()));
+                out.flush();
+                out.close();
+                ok = !out.fail();
+            }
+        }
+        if (ok) {
+            std::filesystem::rename(temp_path, path);
+        }
+    } catch (const std::exception&) {
+        ok = false;
     }
-    out.write(text.data(), static_cast<std::streamsize>(text.size()));
-    out.close();
-    if (!out) {
+    if (!ok) {
+        std::error_code ignored;
+        std::filesystem::remove(temp_path, ignored);
         throw std::runtime_error("cannot write " + path);
     }
 }

@@ -10,10 +10,15 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace Vallis::MolAnnotation;
 
@@ -322,6 +327,35 @@ TEST(Json, MoleculeFormatsUseTheirMimeTypes) {
     EXPECT_EQ(back.Get("a1").GetProperty("m").Kind(), ValueKind::MOLECULE);
 }
 
+TEST(Json, EveryTextMoleculeFormatRoundTrips) {
+    const std::vector<std::pair<MoleculeFormat, std::string>> cases = {
+        {MoleculeFormat::SDF, MIME_SDF},
+        {MoleculeFormat::MMCIF, MIME_MMCIF},
+        {MoleculeFormat::PDB, MIME_PDB}};
+    OEChem::OEMol original;
+    test::read_test_molecule(original, "STI_ideal.sdf");
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.second);
+        AnnotationSet s;
+        Annotation a("note");
+        a.SetProperty("m", Value::FromMolecule(original));
+        s.Add(a);
+        JsonWriteOptions o;
+        o.molecule_format = c.first;
+        const std::string text = to_json(s, o);
+        const Json doc = Json::parse(text);
+        const Json& m = doc["annotations"][0]["properties"]["m"];
+        EXPECT_EQ(m["mime"], c.second);
+        EXPECT_EQ(m["encoding"], "text");
+        AnnotationSet back = from_json(text);
+        const Value v = back.Get("a1").GetProperty("m");
+        ASSERT_EQ(v.Kind(), ValueKind::MOLECULE);
+        OEChem::OEMol read;
+        ASSERT_TRUE(v.GetMolecule(read));
+        EXPECT_EQ(read.NumAtoms(), original.NumAtoms());
+    }
+}
+
 TEST(Json, OmittedMoleculeIsMarkedAndSurvivesARewrite) {
     AnnotationSet s = make_rich_set();
     JsonWriteOptions o;
@@ -494,6 +528,21 @@ TEST(Json, ReaderRejectsWrongTypesAndMissingFields) {
     }
     {
         Json d = root;
+        d.erase("references");
+        expect_error(d, "references: missing required field");
+    }
+    {
+        Json d = root;
+        d.erase("sequence_maps");
+        expect_error(d, "sequence_maps: missing required field");
+    }
+    {
+        Json d = root;
+        d["sequence_maps"] = "x";
+        expect_error(d, "sequence_maps: ");
+    }
+    {
+        Json d = root;
         d["references"] = "x";
         expect_error(d, "references: ");
     }
@@ -647,7 +696,8 @@ TEST(Json, ReaderRejectsBadValues) {
 
 TEST(Json, IntegersOutsideInt64AreRejected) {
     const std::string head =
-        R"({"schema":"vallis.annotations","schema_version":1,"references":[],"annotations":)"
+        R"({"schema":"vallis.annotations","schema_version":1,"references":[],"sequence_maps":[],)"
+        R"("annotations":)"
         R"([{"id":"n1","kind":"note","properties":{"p":)";
     const std::string tail = "},\"targets\":[]}]}";
     EXPECT_NO_THROW(from_json(head + "9223372036854775807" + tail));
@@ -666,7 +716,8 @@ TEST(Json, DeeplyNestedListIsRejectedWithItsPath) {
     std::string nested(static_cast<std::size_t>(depth), '[');
     nested.append(static_cast<std::size_t>(depth), ']');
     const std::string text =
-        R"({"schema":"vallis.annotations","schema_version":1,"references":[],"annotations":)"
+        R"({"schema":"vallis.annotations","schema_version":1,"references":[],"sequence_maps":[],)"
+        R"("annotations":)"
         R"([{"id":"n1","kind":"note","properties":{"p":)" +
         nested + R"(},"targets":[]}]})";
     try {
@@ -686,7 +737,8 @@ TEST(Json, NestingAtTheLimitIsAccepted) {
         return text;
     };
     const std::string head =
-        R"({"schema":"vallis.annotations","schema_version":1,"references":[],"annotations":)"
+        R"({"schema":"vallis.annotations","schema_version":1,"references":[],"sequence_maps":[],)"
+        R"("annotations":)"
         R"([{"id":"n1","kind":"note","properties":{"p":)";
     const std::string tail = R"(},"targets":[]}]})";
     EXPECT_NO_THROW(from_json(head + nested(64) + tail));
@@ -765,4 +817,78 @@ TEST(Json, WriteAndReadFile) {
     } catch (const std::runtime_error& e) {
         EXPECT_NE(std::string(e.what()).find("cannot read "), std::string::npos);
     }
+}
+
+namespace {
+
+/// A scratch directory removed on destruction, so file tests never leak into the system temp.
+struct ScratchDir {
+    std::filesystem::path path;
+    ScratchDir() {
+        path = std::filesystem::temp_directory_path() /
+               ("vallis_annotation_json_" + std::to_string(std::rand()));
+        std::filesystem::remove_all(path);
+        std::filesystem::create_directories(path);
+    }
+    ~ScratchDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path, ec);
+    }
+};
+
+std::size_t count_entries(const std::filesystem::path& dir) {
+    std::size_t n = 0;
+    for (const auto& e : std::filesystem::directory_iterator(dir)) {
+        (void)e;
+        ++n;
+    }
+    return n;
+}
+
+} // namespace
+
+TEST(Json, WriteReplacesAnExistingFileAndLeavesNoTemporary) {
+    ScratchDir dir;
+    const std::filesystem::path file = dir.path / "a.json";
+    {
+        std::ofstream out(file);
+        out << std::string(100000, 'x');
+    }
+    AnnotationSet s = make_rich_set();
+    write_json(file.string(), s);
+    std::ifstream in(file, std::ios::binary);
+    const std::string content((std::istreambuf_iterator<char>(in)),
+                              std::istreambuf_iterator<char>());
+    EXPECT_EQ(content, to_json(s));
+    EXPECT_EQ(count_entries(dir.path), 1u);
+    for (const auto& e : std::filesystem::directory_iterator(dir.path)) {
+        EXPECT_EQ(e.path().filename().string().find(".tmp-"), std::string::npos);
+    }
+}
+
+TEST(Json, WriteToAMissingDirectoryThrowsAndLeavesNothingBehind) {
+    ScratchDir dir;
+    AnnotationSet s = make_rich_set();
+    EXPECT_THROW(write_json((dir.path / "missing" / "a.json").string(), s), std::runtime_error);
+    EXPECT_EQ(count_entries(dir.path), 0u);
+}
+
+TEST(Json, FailedRenameThrowsKeepsTheDestinationAndLeavesNoTemporary) {
+    ScratchDir dir;
+    const std::filesystem::path target = dir.path / "target";
+    std::filesystem::create_directories(target);
+    {
+        std::ofstream out(target / "keep.txt");
+        out << "keep";
+    }
+    AnnotationSet s = make_rich_set();
+    try {
+        write_json(target.string(), s);
+        FAIL() << "expected std::runtime_error";
+    } catch (const std::runtime_error& e) {
+        EXPECT_EQ(std::string(e.what()), "cannot write " + target.string());
+    }
+    EXPECT_TRUE(std::filesystem::exists(target / "keep.txt"));
+    EXPECT_EQ(count_entries(dir.path), 1u);
+    EXPECT_EQ(count_entries(target), 1u);
 }
