@@ -37,12 +37,19 @@ Out of scope:
 
 ## Global Constraints
 
-- The work builds on the `vallis::chem::io` names introduced by Stage 2 of the
-  fingerprint integration plan (`docs/hyperpowers/plans/2026-12-17-fingerprint-integration.md`),
-  and follows that spec's naming convention: C++ classes and methods
-  PascalCase, free functions lower_snake_case, constants and enumerators
-  CAPITAL_SNAKE_CASE; Python PEP 8 through the `%rename("%(undercase)s", ...)`
-  rule already in `io.i`.
+- The work builds on the `vallis::chem::io` API produced by Stage 2 of the
+  fingerprint integration plan (`docs/hyperpowers/plans/2026-12-17-fingerprint-integration.md`,
+  Tasks 6 to 9), and follows that spec's naming convention: C++ classes and
+  methods PascalCase, free functions lower_snake_case, constants and
+  enumerators CAPITAL_SNAKE_CASE; Python PEP 8 through the
+  `%rename("%(undercase)s", ...)` rule Stage 2 adds to `io.i`. Every io name
+  in this spec is the post-Stage-2 name: `io::Source` and `io::Sink` (formerly
+  `MolSource` and `MolSink`), `io::Reader` (formerly `MolRange`), and
+  PascalCase methods such as `FormatHandler::Info`, `MakeReader`,
+  `MakeWriter`, `Source::Next`, `TryNext`, `CanResynchronize`, `Position`,
+  `Sink::Write` and `Close`. The free functions `read_ok`, `read_end` and
+  `read_error` and the types `ReadResult`, `ReadStatus`, `FormatInfo`,
+  `Error`, `FileError` and `FormatError` keep their names.
 - C++17, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, cmake-openeye v1.3.0,
   OpenEye linked as shared libraries from the `openeye-toolkits` wheel.
 - All Maestro code compiles into `libvallis_chem` and binds into the existing
@@ -60,8 +67,11 @@ Out of scope:
 
 The port runs in its own worktree, `.worktrees/maestro-port`, on branch
 `maestro-port`, created from `fingerprint-integration` at the commit that
-completes that plan's Stage 2 (the io and health renames). Stage 0 below does
-not touch vallis-chem's source and can run before that commit exists.
+completes that plan's Stage 2 (Task 9, "Stage 2 verification"). That commit
+also carries Stage 0 and Stage 1 of the fingerprint plan, including
+`scripts/migration/api_inventory.py`, `scripts/migration/check_manifest.py`
+and `scripts/check_exported_symbols.py`, which this port reuses. Stage 0 below
+does not touch vallis-chem's source and can run before that commit exists.
 
 `maestro-port` merges into `main` after fingerprint integration phase 1 has
 merged, by merging `main` into `maestro-port` (resolving conflicts in the
@@ -73,6 +83,30 @@ files both branches edit: `CMakeLists.txt`, `swig/io.i`,
 The port has no version bump of its own. Its CHANGELOG entry goes under the
 first unreleased version that contains it (0.2.0 if fingerprint phase 1 has
 not been released when the port merges).
+
+### oemaestro archive note
+
+After `maestro-port` has merged into vallis-chem's `main`, one commit on
+oemaestro's default branch (`master`) adds an archive notice as the first
+section of oemaestro's `README.md`, above the existing content, which stays.
+The notice states:
+
+- oemaestro is archived and gets no further releases;
+- its code now lives in vallis-chem's `vallis.chem.io` (C++
+  `vallis::chem::io`), from the vallis-chem version whose CHANGELOG entry
+  carries the port;
+- the old-to-new name mapping is
+  `docs/hyperpowers/specs/2026-12-17-maestro-port-api-map.tsv` in
+  vallis-chem, with the three most common renames shown inline
+  (`OEMaestroReader` to `vallis.chem.io.MaestroReader`, `OEReadMaestro` to
+  `vallis.chem.io.read_maestro`, `OEMaestroReaderConfig` to
+  `vallis.chem.io.maestro.ReaderConfig`);
+- the `oemaestro` command has no replacement command, and `io.read` with
+  `io.write` converts files.
+
+The commit message is `docs: archive oemaestro in favor of vallis-chem's io
+module`. It is committed locally and not pushed; pushing is offered to the
+user. oemaestro's `CHANGELOG.md`, version and code are not changed.
 
 ## Naming
 
@@ -182,22 +216,29 @@ raises. `TryRead` returns io's `ReadResult`, whose fields match oemaestro's.
 `builtin::MaestroHandler` registers as format "Maestro" with the extensions
 `.mae.gz`, `.maegz` and `.mae`, read and write supported, and
 `supports_threaded_read` and `supports_threaded_write` false (as oemaestro's
-oeio handler declared). It registers the way io's other built-in handlers do,
-including the force-link function the io SWIG module calls, named like the
-others after Stage 2.
+oeio handler declared). It overrides `FormatHandler::Info`, `MakeReader` and
+`MakeWriter`; `MaestroSource` derives from `io::Source` and `MaestroSink` from
+`io::Sink`. It registers with io's registration macro in
+`src/io/maestro/maestro_handler.cpp`, which also defines
+`void vallis::chem::io::force_link_maestro_handler()`, an empty function. The
+io SWIG module declares it in its `%{ %}` block beside the force-link
+functions of the other built-in handlers and calls it from the same static
+initializer, so the linker keeps the handler's registration in
+`libvallis_chem`.
 
-`MaestroSource::can_resynchronize()` returns false and `position()` returns no
+`MaestroSource::CanResynchronize()` returns false and `Position()` returns no
 value: maeparser leaves no stream position after a failed CT block, so a
-record error ends the input. Following io's `MolSource` contract and the mmCIF
-source's behavior, `next()` at a CT block that fails to parse or convert
+record error ends the input. Following io's `Source` contract and the mmCIF
+source's behavior, `Next()` at a CT block that fails to parse or convert
 issues an OpenEye warning naming the block's record index (0-based, counting
 CT blocks) and the parse message, returns
-false, and returns false on every later call; `try_next()` returns a
+false, and returns false on every later call; `TryNext()` returns a
 `RecordError` with that message and `resynchronized` false, and
 `EndOfStream` on every later call. (oemaestro's oeio handler let
-`MaestroParseError` escape from `next()`; the port does not.)
+`MaestroParseError` escape from `next()`; the port does not.) `MaestroSink`'s
+`Write` and `Close` call `MaestroWriter::Write` and `Close`.
 
-When `next()` or `try_next()` is given a multi-conformer molecule
+When `Next()` or `TryNext()` is given a multi-conformer molecule
 (`OEMCMolBase`, which is what io's readers pass when reading `OEMol`, the
 default in Python), the source reads with `MaestroReader`'s conformer grouping
 under the config's `conf_test`; given a single-conformer molecule such as
@@ -231,8 +272,9 @@ The handler's `std::any` config accepts:
 - No public header includes maeparser or Boost (oemaestro's public classes
   already hide maeparser behind pimpl), so the SDK ships neither and vallis-bio
   never sees them.
-- The symbol-export check the fingerprint plan adds for Arrow also fails on an
-  exported symbol in the `schrodinger::mae` or `boost::` namespaces.
+- `scripts/check_exported_symbols.py`, which the fingerprint plan's Stage 1
+  adds for Arrow, also fails on an exported symbol that demangles into the
+  `schrodinger::` or `boost::` namespaces.
 - `.github/workflows/build-wheels.yml` adds `boost-devel` to the Rocky Linux
   `dnf install` line and `brew install boost` to the macOS job.
 - `LICENSES/` and `THIRD_PARTY_NOTICES.txt` gain maeparser (MIT) and Boost
@@ -281,8 +323,10 @@ oeio registration shim) is not carried.
   `read_maestro(source, mol=None, config=None)` returns a `MaestroReader` when
   `mol` is `None` and otherwise reads one molecule into `mol` and returns a
   bool; `read_maestro_design_unit` does the same with a design unit;
-  `write_maestro(source, mol, config=None)` writes one molecule and returns a
-  bool. `source` is a path string or an `oechem.oeifstream`/`oeofstream`.
+  `write_maestro(destination, mol, config=None)` writes one molecule and
+  returns a bool. For the two read functions `source` is a path string or an
+  `oechem.oeifstream`; for `write_maestro`, `destination` is a path string or
+  an `oechem.oeofstream`.
 - Dropped Python behaviors, listed in the CHANGELOG: the `num_threads=`
   keyword on the reader constructors (use `ReaderConfig.set_num_threads`) and
   `set_conf_test(conf_test_object)` (use `ReaderConfig.set_conf_test` with an
@@ -333,6 +377,20 @@ io's existing tests include `src/` headers. A test that fails or errors in the
 baseline keeps that outcome as its expected outcome and gets a `BACKLOG.md`
 line.
 
+The baseline must come from a build of `8410083` itself, confirmed by
+`git rev-parse HEAD` in the checkout that was built. If that build fails,
+Stage 0 stops and the failure goes to the user; no other build's outcomes
+stand in for it.
+
+Stage 0 also writes `docs/migration/oemaestro-inventory.tsv`, an inventory of
+oemaestro's public API made independently of the API map, with the fingerprint
+plan's `scripts/migration/api_inventory.py`:
+`api_inventory.py cpp --include-root include/oemaestro --namespace OEMaestro`
+(over oemaestro's headers at `8410083`, with the OpenEye include directory on
+`-I`) and `api_inventory.py python --source python/oemaestro/__init__.py`.
+Every inventory row must have a row in the API map; where it does not, the map
+gains one in Stage 0, so the map's 109 rows are a floor, not a fixed count.
+
 The vallis-chem baseline is the fingerprint integration's own Stage 2 result:
 every vallis-chem test at the branch point.
 
@@ -347,9 +405,9 @@ The port is done when, in the worktree, built from a clean build directory:
 - these new tests pass:
   - `io::read`/`io::write` round trips for `.mae`, `.mae.gz` and `.maegz`
     through the format registry, in C++ and in Python (`io.read`, `io.write`);
-  - `corrupt_second_ct.mae` read through the handler with `next()` yields one
+  - `corrupt_second_ct.mae` read through the handler with `Next()` yields one
     molecule, then false with one warning naming record 1, then false again;
-    with `try_next()` it yields `Ok`, then `RecordError` with
+    with `TryNext()` it yields `Ok`, then `RecordError` with
     `resynchronized` false, then `EndOfStream`;
   - reading `conformers.mae` through `io::read` into `OEMol` with
     `CONF_TEST_ISOMERIC` groups conformers, and into `OEGraphMol` gives one
@@ -369,21 +427,40 @@ The port is done when, in the worktree, built from a clean build directory:
     in the built package or headers; every `removed` and `internal` source name
     is absent from `vallis.chem.io` and `vallis.chem.io.maestro`; each `reused`
     name refers to the class its `renamed` row names (a test reads the map);
+  - every row of `docs/migration/oemaestro-inventory.tsv` has a row in the API
+    map (a test reads both);
+  - no legacy name survives in the shipped surface: the SDK headers under
+    `get_include()`, the `.i` files under `get_swig_dir()`, the CMake package
+    files under `get_cmake_dir()` and the Python sources of `vallis.chem.io`
+    contain no `OEMaestro`, `oemaestro/` include path or `OEMAESTRO_`
+    identifier, and no unqualified C++ source name from the map's `renamed`,
+    `replaced`, `internal` and `removed` rows appears as an identifier in the
+    SDK headers, except names that are also a destination in the map (such as
+    `MaestroReader`, `MaestroWriter`, `ReadResult` and `ReadStatus`) (a test
+    scans them);
   - `get_include()` contains `vallis/chem/io/maestro_reader.h` and no maeparser
     or Boost header, and `get_swig_dir()` contains `io_maestro.i`;
   - the symbol-export check finds no exported maeparser or Boost symbol;
 - ruff and mypy pass on all Python, and clang-format and clang-tidy pass where
   they ran before.
 
+After the merge into vallis-chem's `main`, the archive note is done when
+`git -C <oemaestro> log -1 -- README.md` shows the commit described under
+"oemaestro archive note" and the README's first section carries each fact that
+section lists.
+
 ## Build order
 
 One plan, in stages.
 
-0. **Baseline.** `docs/migration/baseline-oemaestro.tsv` and
-   `docs/migration/disposition-maestro.tsv`, in the format the fingerprint
-   work's manifests use and checked by its `scripts/migration/check_manifest.py`.
-   The oemaestro build can run before fingerprint Stage 2 lands; the two files
-   are committed in the worktree once it exists.
+0. **Baseline.** `docs/migration/baseline-oemaestro.tsv`,
+   `docs/migration/disposition-maestro.tsv` and
+   `docs/migration/oemaestro-inventory.tsv`, in the format the fingerprint
+   work's manifests use and checked by its `scripts/migration/check_manifest.py`;
+   any API map rows the inventory adds. The oemaestro build and the inventory
+   (run with the scripts from the fingerprint-integration checkout, read-only)
+   can run before fingerprint Stage 2 lands; the files are kept in the scratch
+   directory and committed in the worktree once it exists.
 1. **Worktree.** Create `.worktrees/maestro-port` from `fingerprint-integration`
    at its Stage 2 commit; confirm the vallis-chem baseline passes there.
 2. **Import.** One commit copies oemaestro's tracked files under `include/`,
@@ -397,9 +474,11 @@ One plan, in stages.
    `vallis/chem/io/maestro.py`, the convenience functions, the API-map test.
    Python tests pass.
 5. **Finish.** Wheel CI, `LICENSES/`, `THIRD_PARTY_NOTICES.txt`, README,
-   CHANGELOG, `BACKLOG.md` (the gzip merge), the decision records committed
-   with this spec checked against what was built, and an archive note in
-   oemaestro's README pointing to `vallis.chem.io`.
+   CHANGELOG, `BACKLOG.md` (the gzip merge), and the decision records
+   committed with this spec checked against what was built.
+6. **Merge and archive.** After fingerprint phase 1 is on `main`: merge
+   `main` into `maestro-port`, rerun the acceptance checks, merge into `main`,
+   then commit the oemaestro archive note as described above.
 
 ## Decisions
 
@@ -460,8 +539,8 @@ One plan, in stages.
   Stage 5.
 - Assumption: oemaestro at `8410083` still builds in a throwaway directory
   (it fetches oeio v0.6.0, cmake-openeye v1.2.1 and maeparser at configure
-  time), validate in Stage 0; if it does not, the baseline is taken from the
-  most recent successful local build and the gap is noted in the manifest.
+  time), validate in Stage 0; if it does not, Stage 0 stops and the failure
+  goes to the user.
 - Assumption: OpenEye's built-in atom predicates passed from Python through
   the new `OEUnaryAtomPred` typemap work with `MaestroDesignUnitReader`, which
   stores a `CreateCopy()` of the predicate, validate via the ported design unit

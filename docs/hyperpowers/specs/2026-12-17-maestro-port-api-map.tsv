@@ -60,7 +60,7 @@ cpp:OEMaestro::make_gzip_ostream	cpp:vallis::chem::io::maestro::detail::make_gzi
 cpp:MaestroFormatHandler	cpp:vallis::chem::io::builtin::MaestroHandler	renamed	was in an anonymous namespace in oeio_handler.cpp; now public in maestro_handler.h like the mmCIF handler
 cpp:MaestroMolSource	cpp:vallis::chem::io::builtin::MaestroSource	renamed	was in an anonymous namespace
 cpp:MaestroMolSink	cpp:vallis::chem::io::builtin::MaestroSink	renamed	was in an anonymous namespace
-cpp:OEMaestro::oemaestro_force_link_oeio_handler	cpp:vallis::chem::io force-link function for the Maestro handler	internal	named like io's other built-in force-link functions after Stage 2
+cpp:OEMaestro::oemaestro_force_link_oeio_handler	cpp:vallis::chem::io::force_link_maestro_handler	internal	defined in src/io/maestro/maestro_handler.cpp; declared and called in io.i beside the other built-in handlers' force-link functions
 cpp:header oemaestro/oemaestro.h	cpp:header vallis/chem/io.h	replaced	the io umbrella header includes the Maestro headers
 macro:OEMAESTRO_VERSION_MAJOR		removed	vallis-chem's own version macros apply
 macro:OEMAESTRO_VERSION_MINOR		removed	vallis-chem's own version macros apply
