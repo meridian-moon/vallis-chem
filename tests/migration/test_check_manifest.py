@@ -669,6 +669,9 @@ def synthesized_results(tmp_path: Path) -> Path:
 
 
 def test_fingerprint_disposition_covers_both_baselines(tmp_path: Path) -> None:
+    # The results are synthesized from the disposition itself, so this checks
+    # the manifest's shape (coverage, uniqueness, valid values), not that the
+    # predicted new IDs match where later tasks actually put the tests.
     rows, _ = check_manifest.read_disposition(FINGERPRINT_DISPOSITION)
     assert {row.source for row in rows} == {"oefp", "vallis-chem"}
     assert {row.destination for row in rows} == {"chem", "removed"}
