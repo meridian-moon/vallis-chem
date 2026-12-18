@@ -19,7 +19,8 @@ namespace Vallis::MolAnnotation {
 /// \brief The INTERACTION target describing a perceived hint.
 ///
 /// The type is the hint's interaction type name; the begin and end atoms are the atoms of the
-/// hint's begin and end fragments, read through atom_key_of.
+/// hint's begin and end fragments, read through atom_key_of. Perceived atoms carry no design
+/// unit component, so the keys have an empty component.
 Target interaction_target(const OEBio::OEInteractionHint& hint,
                           const std::string& role = ROLE_SUBJECT);
 
@@ -34,7 +35,7 @@ std::vector<Annotation> annotations_for_hint(const AnnotationSet& set,
 /// \brief The first hint of the container that the annotation describes, or nullptr.
 ///
 /// The pointer is owned by the container and valid while it lives. Python callers use
-/// find_hint, which this function backs.
+/// find_hint, which is built on find_hint_index.
 const OEBio::OEInteractionHint* find_hint(const OEBio::OEInteractionHintContainer& container,
                                           const Annotation& annotation);
 
