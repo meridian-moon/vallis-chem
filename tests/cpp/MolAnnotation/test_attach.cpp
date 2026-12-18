@@ -407,7 +407,9 @@ TEST(AtomMirror, ClearIgnoresRecordedTagsTheMirrorDoesNotOwn) {
         }
         string_flag = !string_flag;
         if (in_residue(*a, 3)) {
-            // Bool data under a recorded, well-formed tag is the mirror's to remove.
+            // Bool data under a recorded, well-formed tag is the mirror's to remove on an atom
+            // it marked with the ids string.
+            a->SetStringData(ANNOTATION_IDS_TAG, "a1");
             a->SetBoolData("vallis.site", true);
         } else {
             a->SetIntData("vallis.site", 5);
@@ -447,6 +449,7 @@ TEST(AtomMirror, ClearIgnoresRecordedTagsTheMirrorDoesNotOwn) {
     for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
         if (in_residue(*a, 3)) {
             EXPECT_FALSE(a->HasData("vallis.site"));
+            EXPECT_FALSE(a->HasData(ANNOTATION_IDS_TAG));
         }
     }
 
@@ -462,6 +465,36 @@ TEST(AtomMirror, ClearIgnoresRecordedTagsTheMirrorDoesNotOwn) {
             EXPECT_FALSE(a->HasData(ANNOTATION_IDS_TAG));
         }
     }
+}
+
+TEST(AtomMirror, ClearKeepsRecordedKindTagsOnAtomsTheMirrorDidNotMark) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    // A file's own flag, on atoms without the mirror's ids string, that a record names too.
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        a->SetBoolData("vallis.health.flag", true);
+    }
+    mol.SetStringData(ANNOTATION_MIRROR_TAGS_TAG, "vallis.health.flag");
+
+    const auto expect_flag_kept = [&]() {
+        for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+            EXPECT_TRUE(a->GetBoolData("vallis.health.flag"));
+        }
+    };
+
+    clear_atom_mirror(mol);
+    expect_flag_kept();
+    EXPECT_FALSE(mol.HasData(ANNOTATION_MIRROR_TAGS_TAG));
+
+    // The set covers only residue 3 and writes a different kind tag, so the flag stays on every
+    // atom through the mirror's own clear and the explicit one.
+    mol.SetStringData(ANNOTATION_MIRROR_TAGS_TAG, "vallis.health.flag");
+    MirrorOptions options;
+    options.kinds = {"site.catalytic"};
+    mirror_to_atoms(mol, catalytic_cys3_set(), options);
+    expect_flag_kept();
+    clear_atom_mirror(mol);
+    expect_flag_kept();
 }
 
 TEST(AtomMirror, RecordNamesEveryMirrorTagOnTheAtoms) {

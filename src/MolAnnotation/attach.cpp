@@ -229,9 +229,12 @@ void clear_atom_mirror(OEChem::OEMolBase& mol) {
     const void* string_type = OESystem::OEGetDataType<std::string>();
     const void* bool_type = OESystem::OEGetDataType<bool>();
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (holds_only(*atom, ids_tag, string_type)) {
-            atom->DeleteData(ids_tag);
+        // The mirror writes kind tags only on atoms it also gives the ids string, so an atom
+        // without it keeps a same-named flag that came from elsewhere.
+        if (!holds_only(*atom, ids_tag, string_type)) {
+            continue;
         }
+        atom->DeleteData(ids_tag);
         for (const unsigned tag : kind_tags) {
             if (holds_only(*atom, tag, bool_type)) {
                 atom->DeleteData(tag);

@@ -80,11 +80,13 @@ void mirror_to_atoms(OEChem::OEMolBase& mol, const AnnotationSet& set,
 
 /// \brief Remove the mirror written by mirror_to_atoms.
 ///
-/// Removes from every atom ANNOTATION_IDS_TAG when it holds a string, and each tag recorded in
-/// ANNOTATION_MIRROR_TAGS_TAG when it holds a bool, then removes the record itself. Only
-/// values of the type the mirror writes are removed. The record may come from a file, so a
-/// recorded name is acted on only when it is ANNOTATION_IDS_TAG or ``vallis.`` followed by a
-/// well-formed mirror entry; other names are ignored. No other generic data is touched.
+/// Removes from every atom ANNOTATION_IDS_TAG when it holds a string, and, only from atoms that
+/// carried that ids string, each tag recorded in ANNOTATION_MIRROR_TAGS_TAG when it holds a
+/// bool, then removes the record itself. Only values of the type the mirror writes are
+/// removed, and a recorded tag on an atom without the mirror's ids string is left alone. The
+/// record may come from a file, so a recorded name is acted on only when it is
+/// ANNOTATION_IDS_TAG or ``vallis.`` followed by a well-formed mirror entry; other names are
+/// ignored. No other generic data is touched.
 void clear_atom_mirror(OEChem::OEMolBase& mol);
 
 } // namespace Vallis::MolAnnotation
