@@ -111,9 +111,9 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> pimpl_;  ///< PIMPL for binary compatibility
+    std::unique_ptr<Impl> pimpl_; ///< PIMPL for binary compatibility
 };
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#endif  // VALLIS_SELECT_SELECT_H
+#endif // VALLIS_SELECT_SELECT_H

@@ -17,11 +17,11 @@
 namespace OEChem {
 class OEMolBase;
 class OEAtomBase;
-}
+} // namespace OEChem
 
 namespace vallis::chem::select {
 class Selection;
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
 namespace vallis::chem::select::detail {
 
@@ -159,9 +159,9 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> pimpl_;  ///< PIMPL for binary compatibility
+    std::unique_ptr<Impl> pimpl_; ///< PIMPL for binary compatibility
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_CONTEXT_H
+#endif // VALLIS_SELECT_DETAIL_CONTEXT_H

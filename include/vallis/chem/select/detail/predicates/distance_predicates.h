@@ -115,6 +115,6 @@ private:
     const std::vector<bool>& GetAroundMask(Context& ctx) const;
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PREDICATES_DISTANCE_PREDICATES_H
+#endif // VALLIS_SELECT_DETAIL_PREDICATES_DISTANCE_PREDICATES_H

@@ -90,6 +90,6 @@ namespace vallis::chem::select::detail {
  */
 Predicate::Ptr parse_selection(const std::string& sele);
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PARSER_H
+#endif // VALLIS_SELECT_DETAIL_PARSER_H

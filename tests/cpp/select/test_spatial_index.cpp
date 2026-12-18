@@ -1,10 +1,11 @@
 // tests/cpp/select/test_spatial_index.cpp
 #include <gtest/gtest.h>
 
-#include <vallis/chem/select/detail/spatial_index.h>
 #include <oechem.h>
+#include <vallis/chem/select/detail/spatial_index.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 using vallis::chem::select::detail::SpatialIndex;
@@ -31,9 +32,9 @@ TEST_F(SpatialIndexTest, EmptyMolecule) {
 
 TEST_F(SpatialIndexTest, SingleAtom) {
     // Create single atom at origin
-    OEChem::OEAtomBase* a1 = mol_->NewAtom(6);  // Carbon
-    float coords[3] = {0.0f, 0.0f, 0.0f};
-    mol_->SetCoords(a1, coords);
+    OEChem::OEAtomBase* a1 = mol_->NewAtom(6); // Carbon
+    const std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+    mol_->SetCoords(a1, coords.data());
 
     SpatialIndex index(*mol_);
     EXPECT_EQ(index.Size(), 1);
@@ -50,17 +51,17 @@ TEST_F(SpatialIndexTest, SingleAtom) {
 
 TEST_F(SpatialIndexTest, FindWithinRadius) {
     // Create atoms at specific positions
-    OEChem::OEAtomBase* a1 = mol_->NewAtom(6);  // C at origin
-    OEChem::OEAtomBase* a2 = mol_->NewAtom(6);  // C at (1,0,0)
-    OEChem::OEAtomBase* a3 = mol_->NewAtom(6);  // C at (5,0,0)
+    OEChem::OEAtomBase* a1 = mol_->NewAtom(6); // C at origin
+    OEChem::OEAtomBase* a2 = mol_->NewAtom(6); // C at (1,0,0)
+    OEChem::OEAtomBase* a3 = mol_->NewAtom(6); // C at (5,0,0)
 
-    float coords1[3] = {0.0f, 0.0f, 0.0f};
-    float coords2[3] = {1.0f, 0.0f, 0.0f};
-    float coords3[3] = {5.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords1 = {0.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords2 = {1.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords3 = {5.0f, 0.0f, 0.0f};
 
-    mol_->SetCoords(a1, coords1);
-    mol_->SetCoords(a2, coords2);
-    mol_->SetCoords(a3, coords3);
+    mol_->SetCoords(a1, coords1.data());
+    mol_->SetCoords(a2, coords2.data());
+    mol_->SetCoords(a3, coords3.data());
 
     SpatialIndex index(*mol_);
     EXPECT_EQ(index.Size(), 3);
@@ -85,19 +86,19 @@ TEST_F(SpatialIndexTest, FindWithinRadiusFromAtom) {
     OEChem::OEAtomBase* a2 = mol_->NewAtom(6);
     OEChem::OEAtomBase* a3 = mol_->NewAtom(6);
 
-    float coords1[3] = {0.0f, 0.0f, 0.0f};
-    float coords2[3] = {1.5f, 0.0f, 0.0f};
-    float coords3[3] = {5.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords1 = {0.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords2 = {1.5f, 0.0f, 0.0f};
+    const std::array<float, 3> coords3 = {5.0f, 0.0f, 0.0f};
 
-    mol_->SetCoords(a1, coords1);
-    mol_->SetCoords(a2, coords2);
-    mol_->SetCoords(a3, coords3);
+    mol_->SetCoords(a1, coords1.data());
+    mol_->SetCoords(a2, coords2.data());
+    mol_->SetCoords(a3, coords3.data());
 
     SpatialIndex index(*mol_);
 
     // Query from atom a1 with radius 2.0
     auto nearby = index.FindWithinRadius(*a1, 2.0f);
-    EXPECT_EQ(nearby.size(), 2);  // Should find a1 and a2
+    EXPECT_EQ(nearby.size(), 2); // Should find a1 and a2
 }
 
 TEST_F(SpatialIndexTest, ExactDistanceOnBoundary) {
@@ -107,11 +108,11 @@ TEST_F(SpatialIndexTest, ExactDistanceOnBoundary) {
     OEChem::OEAtomBase* a1 = mol_->NewAtom(6);
     OEChem::OEAtomBase* a2 = mol_->NewAtom(6);
 
-    float coords1[3] = {0.0f, 0.0f, 0.0f};
-    float coords2[3] = {2.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords1 = {0.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords2 = {2.0f, 0.0f, 0.0f};
 
-    mol_->SetCoords(a1, coords1);
-    mol_->SetCoords(a2, coords2);
+    mol_->SetCoords(a1, coords1.data());
+    mol_->SetCoords(a2, coords2.data());
 
     SpatialIndex index(*mol_);
 
@@ -136,13 +137,13 @@ TEST_F(SpatialIndexTest, ThreeDimensionalSearch) {
     // a1 at origin
     // a2 at (1,1,1) - distance from origin = sqrt(3) ~ 1.732
     // a3 at (2,2,2) - distance from origin = sqrt(12) ~ 3.464
-    float coords1[3] = {0.0f, 0.0f, 0.0f};
-    float coords2[3] = {1.0f, 1.0f, 1.0f};
-    float coords3[3] = {2.0f, 2.0f, 2.0f};
+    const std::array<float, 3> coords1 = {0.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords2 = {1.0f, 1.0f, 1.0f};
+    const std::array<float, 3> coords3 = {2.0f, 2.0f, 2.0f};
 
-    mol_->SetCoords(a1, coords1);
-    mol_->SetCoords(a2, coords2);
-    mol_->SetCoords(a3, coords3);
+    mol_->SetCoords(a1, coords1.data());
+    mol_->SetCoords(a2, coords2.data());
+    mol_->SetCoords(a3, coords3.data());
 
     SpatialIndex index(*mol_);
 
@@ -160,11 +161,11 @@ TEST_F(SpatialIndexTest, NegativeCoordinates) {
     OEChem::OEAtomBase* a1 = mol_->NewAtom(6);
     OEChem::OEAtomBase* a2 = mol_->NewAtom(6);
 
-    float coords1[3] = {-1.0f, -1.0f, -1.0f};
-    float coords2[3] = {1.0f, 1.0f, 1.0f};
+    const std::array<float, 3> coords1 = {-1.0f, -1.0f, -1.0f};
+    const std::array<float, 3> coords2 = {1.0f, 1.0f, 1.0f};
 
-    mol_->SetCoords(a1, coords1);
-    mol_->SetCoords(a2, coords2);
+    mol_->SetCoords(a1, coords1.data());
+    mol_->SetCoords(a2, coords2.data());
 
     SpatialIndex index(*mol_);
 
@@ -177,8 +178,8 @@ TEST_F(SpatialIndexTest, LargeRadius) {
     // Test with large radius that encompasses all atoms
     for (int i = 0; i < 10; ++i) {
         OEChem::OEAtomBase* atom = mol_->NewAtom(6);
-        float coords[3] = {static_cast<float>(i), 0.0f, 0.0f};
-        mol_->SetCoords(atom, coords);
+        const std::array<float, 3> coords = {static_cast<float>(i), 0.0f, 0.0f};
+        mol_->SetCoords(atom, coords.data());
     }
 
     SpatialIndex index(*mol_);
@@ -194,11 +195,11 @@ TEST_F(SpatialIndexTest, SmallRadius) {
     OEChem::OEAtomBase* a1 = mol_->NewAtom(6);
     OEChem::OEAtomBase* a2 = mol_->NewAtom(6);
 
-    float coords1[3] = {0.0f, 0.0f, 0.0f};
-    float coords2[3] = {0.001f, 0.0f, 0.0f};
+    const std::array<float, 3> coords1 = {0.0f, 0.0f, 0.0f};
+    const std::array<float, 3> coords2 = {0.001f, 0.0f, 0.0f};
 
-    mol_->SetCoords(a1, coords1);
-    mol_->SetCoords(a2, coords2);
+    mol_->SetCoords(a1, coords1.data());
+    mol_->SetCoords(a2, coords2.data());
 
     SpatialIndex index(*mol_);
 
@@ -213,8 +214,8 @@ TEST_F(SpatialIndexTest, ZeroRadius) {
     // Zero radius means only atoms at distance 0 with dist_sq < 0 would match
     // which is never true, so zero radius returns nothing
     OEChem::OEAtomBase* a1 = mol_->NewAtom(6);
-    float coords[3] = {0.0f, 0.0f, 0.0f};
-    mol_->SetCoords(a1, coords);
+    const std::array<float, 3> coords = {0.0f, 0.0f, 0.0f};
+    mol_->SetCoords(a1, coords.data());
 
     SpatialIndex index(*mol_);
 
@@ -232,8 +233,8 @@ TEST_F(SpatialIndexTest, ReturnsCorrectAtomIndices) {
     std::vector<unsigned int> expected_indices;
     for (int i = 0; i < 5; ++i) {
         OEChem::OEAtomBase* atom = mol_->NewAtom(6);
-        float coords[3] = {static_cast<float>(i), 0.0f, 0.0f};
-        mol_->SetCoords(atom, coords);
+        const std::array<float, 3> coords = {static_cast<float>(i), 0.0f, 0.0f};
+        mol_->SetCoords(atom, coords.data());
         expected_indices.push_back(atom->GetIdx());
     }
 

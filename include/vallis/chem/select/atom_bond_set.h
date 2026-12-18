@@ -31,8 +31,7 @@ class Select;
  * @param selection Parsed PyMOL-style selection.
  * @return OEAtomBondSet of selected atoms and fully-internal bonds.
  */
-OEChem::OEAtomBondSet atom_bond_set(
-    OEChem::OEMolBase& mol, const Selection& selection);
+OEChem::OEAtomBondSet atom_bond_set(OEChem::OEMolBase& mol, const Selection& selection);
 
 /**
  * @brief Build an OEAtomBondSet from a selection string.
@@ -42,8 +41,7 @@ OEChem::OEAtomBondSet atom_bond_set(
  * @return OEAtomBondSet of selected atoms and fully-internal bonds.
  * @throws SelectionError if the selection string cannot be parsed.
  */
-OEChem::OEAtomBondSet atom_bond_set(
-    OEChem::OEMolBase& mol, const std::string& selection_str);
+OEChem::OEAtomBondSet atom_bond_set(OEChem::OEMolBase& mol, const std::string& selection_str);
 
 /**
  * @brief Build an OEAtomBondSet from a molecule-bound selector.
@@ -55,6 +53,6 @@ OEChem::OEAtomBondSet atom_bond_set(
  */
 OEChem::OEAtomBondSet atom_bond_set(const Select& selector);
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#endif  // VALLIS_SELECT_ATOM_BOND_SET_H
+#endif // VALLIS_SELECT_ATOM_BOND_SET_H

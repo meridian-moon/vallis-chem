@@ -5,8 +5,8 @@
 
 #include "vallis/chem/select/residue_selector.h"
 #include "vallis/chem/select/error.h"
-#include "vallis/chem/select/selection.h"
 #include "vallis/chem/select/select.h"
+#include "vallis/chem/select/selection.h"
 
 #include <limits>
 #include <regex>
@@ -22,8 +22,7 @@ int parse_selector_residue_number(const std::string& token) {
     try {
         size_t consumed = 0;
         const long long value = std::stoll(token, &consumed);
-        if (consumed != token.size() ||
-            value < std::numeric_limits<int>::min() ||
+        if (consumed != token.size() || value < std::numeric_limits<int>::min() ||
             value > std::numeric_limits<int>::max()) {
             throw SelectionError("Invalid residue number in selector: " + token);
         }
@@ -34,7 +33,7 @@ int parse_selector_residue_number(const std::string& token) {
         throw SelectionError("Invalid residue number in selector: " + token);
     }
 }
-}  // namespace
+} // namespace
 
 // ============================================================================
 // Selector
@@ -46,12 +45,8 @@ Selector Selector::FromAtom(const OEChem::OEAtomBase& atom) {
 }
 
 Selector Selector::FromResidue(const OEChem::OEResidue& res) {
-    return {
-        res.GetName(),
-        res.GetResidueNumber(),
-        std::string(1, res.GetChainID()),
-        std::string(1, res.GetInsertCode())
-    };
+    return {res.GetName(), res.GetResidueNumber(), std::string(1, res.GetChainID()),
+            std::string(1, res.GetInsertCode())};
 }
 
 Selector Selector::FromString(const std::string& selector_str) {
@@ -85,8 +80,7 @@ Selector Selector::FromString(const std::string& selector_str) {
 }
 
 std::string Selector::ToString() const {
-    return name + ":" + std::to_string(residue_number) + ":" +
-           insert_code + ":" + chain;
+    return name + ":" + std::to_string(residue_number) + ":" + insert_code + ":" + chain;
 }
 
 bool Selector::operator<(const Selector& other) const {
@@ -94,26 +88,18 @@ bool Selector::operator<(const Selector& other) const {
            std::tie(other.chain, other.residue_number, other.insert_code, other.name);
 }
 
-bool Selector::operator>(const Selector& other) const {
-    return other < *this;
-}
+bool Selector::operator>(const Selector& other) const { return other < *this; }
 
-bool Selector::operator<=(const Selector& other) const {
-    return !(other < *this);
-}
+bool Selector::operator<=(const Selector& other) const { return !(other < *this); }
 
-bool Selector::operator>=(const Selector& other) const {
-    return !(*this < other);
-}
+bool Selector::operator>=(const Selector& other) const { return !(*this < other); }
 
 bool Selector::operator==(const Selector& other) const {
     return std::tie(name, residue_number, chain, insert_code) ==
            std::tie(other.name, other.residue_number, other.chain, other.insert_code);
 }
 
-bool Selector::operator!=(const Selector& other) const {
-    return !(*this == other);
-}
+bool Selector::operator!=(const Selector& other) const { return !(*this == other); }
 
 // ============================================================================
 // ResidueSelector
@@ -122,11 +108,9 @@ bool Selector::operator!=(const Selector& other) const {
 ResidueSelector::ResidueSelector(const std::string& selector_str)
     : selectors_(parse_selector_set(selector_str)) {}
 
-ResidueSelector::ResidueSelector(const std::set<Selector>& selectors)
-    : selectors_(selectors) {}
+ResidueSelector::ResidueSelector(const std::set<Selector>& selectors) : selectors_(selectors) {}
 
-ResidueSelector::ResidueSelector(const ResidueSelector& other)
-    : selectors_(other.selectors_) {}
+ResidueSelector::ResidueSelector(const ResidueSelector& other) : selectors_(other.selectors_) {}
 
 ResidueSelector::~ResidueSelector() = default;
 
@@ -135,8 +119,7 @@ bool ResidueSelector::operator()(const OEChem::OEAtomBase& atom) const {
     return selectors_.count(sel) > 0;
 }
 
-OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-ResidueSelector::CreateCopy() const {
+OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* ResidueSelector::CreateCopy() const {
     return new ResidueSelector(*this);
 }
 
@@ -149,8 +132,7 @@ std::set<Selector> parse_selector_set(const std::string& selector_str) {
     // Split on comma, semicolon, ampersand, tab, and newline
     static const std::regex delimiter(R"([,;&\t\n]+)");
 
-    std::sregex_token_iterator it(selector_str.begin(), selector_str.end(),
-                                  delimiter, -1);
+    std::sregex_token_iterator it(selector_str.begin(), selector_str.end(), delimiter, -1);
     for (std::sregex_token_iterator end; it != end; ++it) {
         std::string token = it->str();
         // Trim whitespace
@@ -174,8 +156,7 @@ std::set<Selector> mol_to_selector_set(const OEChem::OEMolBase& mol) {
     return result;
 }
 
-std::set<Selector> selector_set(
-        OEChem::OEMolBase& mol, const Selection& selection) {
+std::set<Selector> selector_set(OEChem::OEMolBase& mol, const Selection& selection) {
     const Select selector(mol, selection);
     return selector_set(selector);
 }
@@ -190,14 +171,12 @@ std::set<Selector> selector_set(const Select& selector) {
     return result;
 }
 
-std::set<Selector> selector_set(
-        OEChem::OEMolBase& mol, const std::string& selection_str) {
+std::set<Selector> selector_set(OEChem::OEMolBase& mol, const std::string& selection_str) {
     const Selection selection = Selection::Parse(selection_str);
     return selector_set(mol, selection);
 }
 
-std::set<std::string> str_selector_set(
-        OEChem::OEMolBase& mol, const std::string& selection_str) {
+std::set<std::string> str_selector_set(OEChem::OEMolBase& mol, const std::string& selection_str) {
     std::set<std::string> result;
     for (const Selector& selector : selector_set(mol, selection_str)) {
         result.insert(selector.ToString());
@@ -209,4 +188,4 @@ std::string get_selector_string(const OEChem::OEAtomBase& atom) {
     return Selector::FromAtom(atom).ToString();
 }
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select

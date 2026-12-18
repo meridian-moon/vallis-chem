@@ -4,8 +4,8 @@
  */
 
 #include "vallis/chem/select/detail/context.h"
-#include "vallis/chem/select/selection.h"
 #include "vallis/chem/select/detail/spatial_index.h"
+#include "vallis/chem/select/selection.h"
 
 #include <oechem.h>
 #include <unordered_map>
@@ -79,4 +79,4 @@ bool Context::HasAroundCache(const std::string& key) const {
     return pimpl_->around_cache.find(key) != pimpl_->around_cache.end();
 }
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail

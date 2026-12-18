@@ -30,8 +30,8 @@ inline bool glob_match(const std::string& pattern, const std::string& text) {
     const size_t nt = text.size();
     size_t pi = 0;
     size_t ti = 0;
-    size_t star_pi = std::string::npos;  // position in pattern after last '*'
-    size_t star_ti = 0;                  // position in text when we saw that '*'
+    size_t star_pi = std::string::npos; // position in pattern after last '*'
+    size_t star_ti = 0;                 // position in text when we saw that '*'
 
     while (ti < nt) {
         if (pi < np && (pattern[pi] == '?' || pattern[pi] == text[ti])) {
@@ -53,6 +53,6 @@ inline bool glob_match(const std::string& pattern, const std::string& text) {
     return pi == np;
 }
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_GLOB_MATCH_H
+#endif // VALLIS_SELECT_DETAIL_GLOB_MATCH_H

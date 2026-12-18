@@ -9,8 +9,8 @@
 #ifndef VALLIS_SELECT_DETAIL_PREDICATES_EXPANSION_PREDICATES_H
 #define VALLIS_SELECT_DETAIL_PREDICATES_EXPANSION_PREDICATES_H
 
-#include "vallis/chem/select/predicate.h"
 #include <unordered_set>
+#include "vallis/chem/select/predicate.h"
 
 namespace vallis::chem::select::detail {
 
@@ -78,6 +78,6 @@ private:
     const std::unordered_set<unsigned int>& GetMatchingChainAtoms(Context& ctx) const;
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PREDICATES_EXPANSION_PREDICATES_H
+#endif // VALLIS_SELECT_DETAIL_PREDICATES_EXPANSION_PREDICATES_H

@@ -15,7 +15,7 @@
 namespace OEChem {
 class OEMolBase;
 class OEAtomBase;
-}
+} // namespace OEChem
 
 namespace vallis::chem::select {
 
@@ -26,13 +26,13 @@ namespace vallis::chem::select {
  * using bitwise operators for atoms that belong to multiple categories.
  */
 enum class ComponentFlag : uint32_t {
-    NONE     = 0,       ///< No component assignment
-    PROTEIN  = 1 << 0,  ///< Standard amino acid residues
-    LIGAND   = 1 << 1,  ///< Small molecule ligands (default for unknowns)
-    SOLVENT  = 1 << 2,  ///< Common solvents (DMSO, DMF, etc.)
-    COFACTOR = 1 << 3,  ///< Enzyme cofactors (NAD, FAD, etc.)
-    NUCLEIC  = 1 << 4,  ///< Nucleic acid residues
-    WATER    = 1 << 5,  ///< Water molecules (HOH, WAT, etc.)
+    NONE = 0,            ///< No component assignment
+    PROTEIN = 1U << 0U,  ///< Standard amino acid residues
+    LIGAND = 1U << 1U,   ///< Small molecule ligands (default for unknowns)
+    SOLVENT = 1U << 2U,  ///< Common solvents (DMSO, DMF, etc.)
+    COFACTOR = 1U << 3U, ///< Enzyme cofactors (NAD, FAD, etc.)
+    NUCLEIC = 1U << 4U,  ///< Nucleic acid residues
+    WATER = 1U << 5U,    ///< Water molecules (HOH, WAT, etc.)
 };
 
 /**
@@ -42,8 +42,7 @@ enum class ComponentFlag : uint32_t {
  * @return Combined flags.
  */
 inline ComponentFlag operator|(ComponentFlag a, ComponentFlag b) {
-    return static_cast<ComponentFlag>(
-        static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
+    return static_cast<ComponentFlag>(static_cast<uint32_t>(a) | static_cast<uint32_t>(b));
 }
 
 /**
@@ -53,8 +52,7 @@ inline ComponentFlag operator|(ComponentFlag a, ComponentFlag b) {
  * @return Intersection of flags.
  */
 inline ComponentFlag operator&(ComponentFlag a, ComponentFlag b) {
-    return static_cast<ComponentFlag>(
-        static_cast<uint32_t>(a) & static_cast<uint32_t>(b));
+    return static_cast<ComponentFlag>(static_cast<uint32_t>(a) & static_cast<uint32_t>(b));
 }
 
 /**
@@ -106,6 +104,6 @@ public:
     static bool IsTagged(const OEChem::OEMolBase& mol);
 };
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#endif  // VALLIS_SELECT_TAGGER_H
+#endif // VALLIS_SELECT_TAGGER_H

@@ -29,9 +29,8 @@ std::string to_lower(const std::string& str) {
 }
 
 /// Normalize a name based on case and whitespace settings.
-std::string normalize_name(const std::string& name,
-                          const bool case_sensitive,
-                          const bool whitespace) {
+std::string normalize_name(const std::string& name, const bool case_sensitive,
+                           const bool whitespace) {
     std::string result = name;
     if (!case_sensitive) {
         result = to_lower(result);
@@ -42,7 +41,7 @@ std::string normalize_name(const std::string& name,
     return result;
 }
 
-}  // namespace
+} // namespace
 
 namespace vallis::chem::select {
 
@@ -50,9 +49,8 @@ namespace vallis::chem::select {
 // HasResidueName
 // ============================================================================
 
-HasResidueName::HasResidueName(const std::string& residue_name,
-                                   const bool case_sensitive,
-                                   const bool whitespace)
+HasResidueName::HasResidueName(const std::string& residue_name, const bool case_sensitive,
+                               const bool whitespace)
     : residue_name_(normalize_name(residue_name, case_sensitive, whitespace)),
       case_sensitive_(case_sensitive),
       whitespace_(whitespace) {}
@@ -70,8 +68,7 @@ bool HasResidueName::operator()(const OEChem::OEAtomBase& atom) const {
     return residue_name_ == resname;
 }
 
-OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-HasResidueName::CreateCopy() const {
+OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* HasResidueName::CreateCopy() const {
     return new HasResidueName(*this);
 }
 
@@ -79,9 +76,8 @@ HasResidueName::CreateCopy() const {
 // HasAtomName
 // ============================================================================
 
-HasAtomName::HasAtomName(const std::string& atom_name,
-                                             const bool case_sensitive,
-                                             const bool whitespace)
+HasAtomName::HasAtomName(const std::string& atom_name, const bool case_sensitive,
+                         const bool whitespace)
     : atom_name_(normalize_name(atom_name, case_sensitive, whitespace)),
       case_sensitive_(case_sensitive),
       whitespace_(whitespace) {}
@@ -98,9 +94,8 @@ bool HasAtomName::operator()(const OEChem::OEAtomBase& atom) const {
     return atom_name_ == name;
 }
 
-OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-HasAtomName::CreateCopy() const {
+OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* HasAtomName::CreateCopy() const {
     return new HasAtomName(*this);
 }
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select

@@ -33,8 +33,7 @@ public:
      * @brief Construct error with message only.
      * @param message Descriptive error message.
      */
-    explicit SelectionError(const std::string& message)
-        : std::runtime_error(message) {}
+    explicit SelectionError(const std::string& message) : std::runtime_error(message) {}
 
     /**
      * @brief Construct error with message and position.
@@ -51,9 +50,9 @@ public:
     [[nodiscard]] size_t Position() const { return position_; }
 
 private:
-    size_t position_ = 0;  ///< Character offset of error in input
+    size_t position_ = 0; ///< Character offset of error in input
 };
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#endif  // VALLIS_SELECT_ERROR_H
+#endif // VALLIS_SELECT_ERROR_H

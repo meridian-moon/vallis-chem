@@ -35,9 +35,8 @@ public:
      * @param case_sensitive If true, comparison is case-sensitive (default: false).
      * @param whitespace If true, whitespace is preserved in comparison (default: false).
      */
-    explicit HasResidueName(const std::string& residue_name,
-                              bool case_sensitive = false,
-                              bool whitespace = false);
+    explicit HasResidueName(const std::string& residue_name, bool case_sensitive = false,
+                            bool whitespace = false);
 
     /// @brief Copy constructor.
     HasResidueName(const HasResidueName& other);
@@ -56,8 +55,7 @@ public:
      * @brief Create a copy for OpenEye compatibility.
      * @return New instance (caller takes ownership).
      */
-    [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-    CreateCopy() const override;
+    [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* CreateCopy() const override;
 
 private:
     std::string residue_name_;
@@ -88,9 +86,8 @@ public:
      * @param case_sensitive If true, comparison is case-sensitive (default: false).
      * @param whitespace If true, whitespace is preserved in comparison (default: false).
      */
-    explicit HasAtomName(const std::string& atom_name,
-                                   bool case_sensitive = false,
-                                   bool whitespace = false);
+    explicit HasAtomName(const std::string& atom_name, bool case_sensitive = false,
+                         bool whitespace = false);
 
     /// @brief Copy constructor.
     HasAtomName(const HasAtomName& other);
@@ -109,8 +106,7 @@ public:
      * @brief Create a copy for OpenEye compatibility.
      * @return New instance (caller takes ownership).
      */
-    [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-    CreateCopy() const override;
+    [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* CreateCopy() const override;
 
 private:
     std::string atom_name_;
@@ -118,6 +114,6 @@ private:
     bool whitespace_;
 };
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#endif  // VALLIS_SELECT_CUSTOM_PREDICATES_H
+#endif // VALLIS_SELECT_CUSTOM_PREDICATES_H

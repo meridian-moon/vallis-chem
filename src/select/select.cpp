@@ -45,12 +45,8 @@ OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* Select::CreateCopy() const 
     return new Select(*this);
 }
 
-const Selection& Select::GetSelection() const {
-    return pimpl_->sele;
-}
+const Selection& Select::GetSelection() const { return pimpl_->sele; }
 
-const OEChem::OEMolBase& Select::GetMol() const {
-    return pimpl_->ctx->Mol();
-}
+const OEChem::OEMolBase& Select::GetMol() const { return pimpl_->ctx->Mol(); }
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select

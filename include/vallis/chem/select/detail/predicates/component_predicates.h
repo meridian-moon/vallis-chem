@@ -100,7 +100,9 @@ class SidechainPredicate : public Predicate {
 public:
     bool Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const override;
     [[nodiscard]] std::string ToCanonical() const override { return "sidechain"; }
-    [[nodiscard]] PredicateType Type() const override { return PredicateType::BACKBONE; }  // Reuses type
+    [[nodiscard]] PredicateType Type() const override {
+        return PredicateType::BACKBONE;
+    } // Reuses type
 };
 
 /**
@@ -130,6 +132,6 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::METAL; }
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PREDICATES_COMPONENT_PREDICATES_H
+#endif // VALLIS_SELECT_DETAIL_PREDICATES_COMPONENT_PREDICATES_H

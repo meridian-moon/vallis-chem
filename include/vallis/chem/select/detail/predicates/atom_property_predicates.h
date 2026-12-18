@@ -9,8 +9,8 @@
 #ifndef VALLIS_SELECT_DETAIL_PREDICATES_ATOM_PROPERTY_PREDICATES_H
 #define VALLIS_SELECT_DETAIL_PREDICATES_ATOM_PROPERTY_PREDICATES_H
 
-#include "vallis/chem/select/predicate.h"
 #include <string>
+#include "vallis/chem/select/predicate.h"
 
 namespace vallis::chem::select::detail {
 
@@ -130,8 +130,8 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::ELEM; }
 
 private:
-    unsigned int atomic_num_;  ///< Precomputed atomic number
-    std::string element_;      ///< Normalized element symbol
+    unsigned int atomic_num_; ///< Precomputed atomic number
+    std::string element_;     ///< Normalized element symbol
 };
 
 /**
@@ -324,6 +324,6 @@ private:
     Op op_;
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PREDICATES_ATOM_PROPERTY_PREDICATES_H
+#endif // VALLIS_SELECT_DETAIL_PREDICATES_ATOM_PROPERTY_PREDICATES_H

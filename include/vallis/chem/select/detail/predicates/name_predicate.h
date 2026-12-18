@@ -8,8 +8,8 @@
 #ifndef VALLIS_SELECT_DETAIL_PREDICATES_NAME_PREDICATE_H
 #define VALLIS_SELECT_DETAIL_PREDICATES_NAME_PREDICATE_H
 
-#include "vallis/chem/select/predicate.h"
 #include <string>
+#include "vallis/chem/select/predicate.h"
 
 namespace vallis::chem::select::detail {
 
@@ -42,10 +42,10 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::NAME; }
 
 private:
-    std::string pattern_;    ///< Name pattern (may contain wildcards)
-    bool has_wildcard_;      ///< True if pattern contains * or ?
+    std::string pattern_; ///< Name pattern (may contain wildcards)
+    bool has_wildcard_;   ///< True if pattern contains * or ?
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PREDICATES_NAME_PREDICATE_H
+#endif // VALLIS_SELECT_DETAIL_PREDICATES_NAME_PREDICATE_H

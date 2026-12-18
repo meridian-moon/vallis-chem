@@ -20,14 +20,12 @@ namespace detail {
  */
 class TruePredicate : public Predicate {
 public:
-    bool Evaluate(Context&, const OEChem::OEAtomBase&) const override {
-        return true;
-    }
+    bool Evaluate(Context&, const OEChem::OEAtomBase&) const override { return true; }
     [[nodiscard]] std::string ToCanonical() const override { return "all"; }
     [[nodiscard]] PredicateType Type() const override { return PredicateType::ALL_MATCH; }
 };
 
-}  // namespace detail
+} // namespace detail
 
 /// PIMPL implementation holding the root predicate
 struct Selection::Impl {
@@ -39,7 +37,7 @@ struct Selection::Impl {
 
 Selection Selection::Parse(const std::string& sele) {
     if (sele.empty()) {
-        return {};  // Empty string = select all
+        return {}; // Empty string = select all
     }
     const auto root = detail::parse_selection(sele);
     return Selection(root);
@@ -47,11 +45,9 @@ Selection Selection::Parse(const std::string& sele) {
 
 Selection::Selection() : pimpl_(std::make_unique<Impl>()) {}
 
-Selection::Selection(Predicate::Ptr root)
-    : pimpl_(std::make_unique<Impl>(std::move(root))) {}
+Selection::Selection(Predicate::Ptr root) : pimpl_(std::make_unique<Impl>(std::move(root))) {}
 
-Selection::Selection(const Selection& other)
-    : pimpl_(std::make_unique<Impl>(*other.pimpl_)) {}
+Selection::Selection(const Selection& other) : pimpl_(std::make_unique<Impl>(*other.pimpl_)) {}
 
 Selection::Selection(Selection&& other) noexcept = default;
 
@@ -66,9 +62,7 @@ Selection& Selection::operator=(Selection&& other) noexcept = default;
 
 Selection::~Selection() = default;
 
-std::string Selection::ToCanonical() const {
-    return pimpl_->root->ToCanonical();
-}
+std::string Selection::ToCanonical() const { return pimpl_->root->ToCanonical(); }
 
 namespace {
 /**
@@ -83,21 +77,18 @@ bool contains_predicate_recursive(const Predicate& pred, const PredicateType typ
         return true;
     }
     const auto& children = pred.Children();
-    return std::any_of(children.begin(), children.end(),
-        [type](const auto& child) { return contains_predicate_recursive(*child, type); });
+    return std::any_of(children.begin(), children.end(), [type](const auto& child) {
+        return contains_predicate_recursive(*child, type);
+    });
 }
-}  // namespace
+} // namespace
 
 bool Selection::ContainsPredicate(const PredicateType type) const {
     return contains_predicate_recursive(*pimpl_->root, type);
 }
 
-const Predicate& Selection::Root() const {
-    return *pimpl_->root;
-}
+const Predicate& Selection::Root() const { return *pimpl_->root; }
 
-bool Selection::IsEmpty() const {
-    return pimpl_->root->Type() == PredicateType::ALL_MATCH;
-}
+bool Selection::IsEmpty() const { return pimpl_->root->Type() == PredicateType::ALL_MATCH; }
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select

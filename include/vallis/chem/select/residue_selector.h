@@ -36,17 +36,18 @@ class Select;
  * @endcode
  */
 struct Selector {
-    std::string name;           ///< Residue name (e.g., "ALA", "GLY")
-    int residue_number;         ///< Residue sequence number
-    std::string chain;          ///< Chain identifier (e.g., "A", "B")
-    std::string insert_code;    ///< PDB insertion code (default " ")
+    std::string name;        ///< Residue name (e.g., "ALA", "GLY")
+    int residue_number;      ///< Residue sequence number
+    std::string chain;       ///< Chain identifier (e.g., "A", "B")
+    std::string insert_code; ///< PDB insertion code (default " ")
 
     Selector() : residue_number(0), insert_code(" ") {}
 
-    Selector(std::string name, int residue_number, std::string chain,
-             std::string insert_code = " ")
-        : name(std::move(name)), residue_number(residue_number),
-          chain(std::move(chain)), insert_code(std::move(insert_code)) {}
+    Selector(std::string name, int residue_number, std::string chain, std::string insert_code = " ")
+        : name(std::move(name)),
+          residue_number(residue_number),
+          chain(std::move(chain)),
+          insert_code(std::move(insert_code)) {}
 
     /**
      * @brief Create a Selector from an atom's residue information.
@@ -129,8 +130,7 @@ public:
      * @brief Create a copy for OpenEye compatibility.
      * @return New instance (caller takes ownership).
      */
-    [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-    CreateCopy() const override;
+    [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* CreateCopy() const override;
 
 private:
     std::set<Selector> selectors_;
@@ -172,8 +172,7 @@ std::set<Selector> mol_to_selector_set(const OEChem::OEMolBase& mol);
  * @param selection Parsed PyMOL-style selection.
  * @return Set of unique Selector objects.
  */
-std::set<Selector> selector_set(
-    OEChem::OEMolBase& mol, const Selection& selection);
+std::set<Selector> selector_set(OEChem::OEMolBase& mol, const Selection& selection);
 
 /**
  * @brief Extract unique Selector objects for atoms matching a selection string.
@@ -186,8 +185,7 @@ std::set<Selector> selector_set(
  * @return Set of unique Selector objects.
  * @throws SelectionError if the selection string cannot be parsed.
  */
-std::set<Selector> selector_set(
-    OEChem::OEMolBase& mol, const std::string& selection_str);
+std::set<Selector> selector_set(OEChem::OEMolBase& mol, const std::string& selection_str);
 
 /**
  * @brief Extract unique Selector objects for atoms matching an Select.
@@ -209,8 +207,7 @@ std::set<Selector> selector_set(const Select& selector);
  * @param selection_str PyMOL-style selection string.
  * @return Set of unique selector strings.
  */
-std::set<std::string> str_selector_set(
-    OEChem::OEMolBase& mol, const std::string& selection_str);
+std::set<std::string> str_selector_set(OEChem::OEMolBase& mol, const std::string& selection_str);
 
 /**
  * @brief Get the selector string for a single atom.
@@ -220,6 +217,6 @@ std::set<std::string> str_selector_set(
  */
 std::string get_selector_string(const OEChem::OEAtomBase& atom);
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#endif  // VALLIS_SELECT_RESIDUE_SELECTOR_H
+#endif // VALLIS_SELECT_RESIDUE_SELECTOR_H

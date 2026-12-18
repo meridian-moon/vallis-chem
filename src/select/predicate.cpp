@@ -14,19 +14,19 @@
  */
 
 #include "vallis/chem/select/predicate.h"
-#include "vallis/chem/select/error.h"
-#include "vallis/chem/select/detail/predicates/name_predicate.h"
-#include "vallis/chem/select/detail/predicates/logical_predicates.h"
+#include "vallis/chem/select/detail/context.h"
+#include "vallis/chem/select/detail/glob_match.h"
 #include "vallis/chem/select/detail/predicates/atom_property_predicates.h"
-#include "vallis/chem/select/detail/predicates/component_predicates.h"
 #include "vallis/chem/select/detail/predicates/atom_type_predicates.h"
+#include "vallis/chem/select/detail/predicates/component_predicates.h"
 #include "vallis/chem/select/detail/predicates/distance_predicates.h"
 #include "vallis/chem/select/detail/predicates/expansion_predicates.h"
+#include "vallis/chem/select/detail/predicates/logical_predicates.h"
+#include "vallis/chem/select/detail/predicates/name_predicate.h"
 #include "vallis/chem/select/detail/predicates/secondary_structure_predicates.h"
-#include "vallis/chem/select/detail/context.h"
-#include "vallis/chem/select/tagger.h"
 #include "vallis/chem/select/detail/spatial_index.h"
-#include "vallis/chem/select/detail/glob_match.h"
+#include "vallis/chem/select/error.h"
+#include "vallis/chem/select/tagger.h"
 
 #include <oechem.h>
 #include <algorithm>
@@ -38,7 +38,7 @@
 namespace vallis::chem::select::detail {
 
 namespace {
-std::string trim_ascii_spaces(std::string value) {
+std::string trim_ascii_spaces(const std::string& value) {
     const auto start = value.find_first_not_of(' ');
     if (start == std::string::npos) {
         return "";
@@ -56,13 +56,13 @@ void validate_distance_radius(const float radius) {
         throw SelectionError("Distance radius must be non-negative and finite");
     }
 }
-}  // namespace
+} // namespace
 
 // NamePredicate implementation
 
 NamePredicate::NamePredicate(std::string pattern)
-    : pattern_(std::move(pattern))
-    , has_wildcard_(pattern_.find('*') != std::string::npos ||
+    : pattern_(std::move(pattern)),
+      has_wildcard_(pattern_.find('*') != std::string::npos ||
                     pattern_.find('?') != std::string::npos) {}
 
 bool NamePredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
@@ -74,19 +74,16 @@ bool NamePredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     return name == pattern_;
 }
 
-std::string NamePredicate::ToCanonical() const {
-    return "name " + pattern_;
-}
+std::string NamePredicate::ToCanonical() const { return "name " + pattern_; }
 
 // AndPredicate implementation
 
-AndPredicate::AndPredicate(std::vector<Ptr> children)
-    : children_(std::move(children)) {}
+AndPredicate::AndPredicate(std::vector<Ptr> children) : children_(std::move(children)) {}
 
 bool AndPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const {
     for (const auto& child : children_) {
         if (!child->Evaluate(ctx, atom)) {
-            return false;  // Short-circuit
+            return false; // Short-circuit
         }
     }
     return true;
@@ -97,6 +94,7 @@ std::string AndPredicate::ToCanonical() const {
     if (children_.size() == 1) return children_[0]->ToCanonical();
 
     std::vector<std::string> parts;
+    parts.reserve(children_.size());
     for (const auto& child : children_) {
         parts.push_back(child->ToCanonical());
     }
@@ -111,13 +109,12 @@ std::string AndPredicate::ToCanonical() const {
 
 // OrPredicate implementation
 
-OrPredicate::OrPredicate(std::vector<Ptr> children)
-    : children_(std::move(children)) {}
+OrPredicate::OrPredicate(std::vector<Ptr> children) : children_(std::move(children)) {}
 
 bool OrPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const {
     for (const auto& child : children_) {
         if (child->Evaluate(ctx, atom)) {
-            return true;  // Short-circuit
+            return true; // Short-circuit
         }
     }
     return false;
@@ -128,6 +125,7 @@ std::string OrPredicate::ToCanonical() const {
     if (children_.size() == 1) return children_[0]->ToCanonical();
 
     std::vector<std::string> parts;
+    parts.reserve(children_.size());
     for (const auto& child : children_) {
         parts.push_back(child->ToCanonical());
     }
@@ -148,21 +146,18 @@ bool NotPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const 
     return !child_->Evaluate(ctx, atom);
 }
 
-std::string NotPredicate::ToCanonical() const {
-    return "not " + child_->ToCanonical();
-}
+std::string NotPredicate::ToCanonical() const { return "not " + child_->ToCanonical(); }
 
 // XOrPredicate implementation
 
-XOrPredicate::XOrPredicate(std::vector<Ptr> children)
-    : children_(std::move(children)) {}
+XOrPredicate::XOrPredicate(std::vector<Ptr> children) : children_(std::move(children)) {}
 
 bool XOrPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const {
     int match_count = 0;
     for (const auto& child : children_) {
         if (child->Evaluate(ctx, atom)) {
             match_count++;
-            if (match_count > 1) return false;  // Early exit
+            if (match_count > 1) return false; // Early exit
         }
     }
     return match_count == 1;
@@ -174,6 +169,7 @@ std::string XOrPredicate::ToCanonical() const {
     }
 
     std::vector<std::string> parts;
+    parts.reserve(children_.size());
     for (const auto& child : children_) {
         parts.push_back(child->ToCanonical());
     }
@@ -189,8 +185,8 @@ std::string XOrPredicate::ToCanonical() const {
 // ResnPredicate implementation
 
 ResnPredicate::ResnPredicate(std::string pattern)
-    : pattern_(std::move(pattern))
-    , has_wildcard_(pattern_.find('*') != std::string::npos ||
+    : pattern_(std::move(pattern)),
+      has_wildcard_(pattern_.find('*') != std::string::npos ||
                     pattern_.find('?') != std::string::npos) {}
 
 bool ResnPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
@@ -203,9 +199,7 @@ bool ResnPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     return resn == pattern_;
 }
 
-std::string ResnPredicate::ToCanonical() const {
-    return "resn " + pattern_;
-}
+std::string ResnPredicate::ToCanonical() const { return "resn " + pattern_; }
 
 // ResiPredicate implementation
 
@@ -220,32 +214,43 @@ bool ResiPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
 
     const int resi = res.GetResidueNumber();
     switch (op_) {
-        case Op::EQ:    return resi == value_;
-        case Op::LT:    return resi < value_;
-        case Op::LE:    return resi <= value_;
-        case Op::GT:    return resi > value_;
-        case Op::GE:    return resi >= value_;
-        case Op::RANGE: return resi >= value_ && resi <= end_value_;
+        case Op::EQ:
+            return resi == value_;
+        case Op::LT:
+            return resi < value_;
+        case Op::LE:
+            return resi <= value_;
+        case Op::GT:
+            return resi > value_;
+        case Op::GE:
+            return resi >= value_;
+        case Op::RANGE:
+            return resi >= value_ && resi <= end_value_;
     }
-    return false;  // Should never reach here
+    return false; // Should never reach here
 }
 
 std::string ResiPredicate::ToCanonical() const {
     switch (op_) {
-        case Op::EQ:    return "resi " + std::to_string(value_);
-        case Op::LT:    return "resi < " + std::to_string(value_);
-        case Op::LE:    return "resi <= " + std::to_string(value_);
-        case Op::GT:    return "resi > " + std::to_string(value_);
-        case Op::GE:    return "resi >= " + std::to_string(value_);
-        case Op::RANGE: return "resi " + std::to_string(value_) + "-" + std::to_string(end_value_);
+        case Op::EQ:
+            return "resi " + std::to_string(value_);
+        case Op::LT:
+            return "resi < " + std::to_string(value_);
+        case Op::LE:
+            return "resi <= " + std::to_string(value_);
+        case Op::GT:
+            return "resi > " + std::to_string(value_);
+        case Op::GE:
+            return "resi >= " + std::to_string(value_);
+        case Op::RANGE:
+            return "resi " + std::to_string(value_) + "-" + std::to_string(end_value_);
     }
-    return "resi " + std::to_string(value_);  // Default fallback
+    return "resi " + std::to_string(value_); // Default fallback
 }
 
 // ChainPredicate implementation
 
-ChainPredicate::ChainPredicate(std::string chain_id)
-    : chain_id_(std::move(chain_id)) {}
+ChainPredicate::ChainPredicate(std::string chain_id) : chain_id_(std::move(chain_id)) {}
 
 bool ChainPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
@@ -254,9 +259,7 @@ bool ChainPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     return chain_id_.size() == 1 && chain == chain_id_[0];
 }
 
-std::string ChainPredicate::ToCanonical() const {
-    return "chain " + chain_id_;
-}
+std::string ChainPredicate::ToCanonical() const { return "chain " + chain_id_; }
 
 // ElemPredicate implementation
 
@@ -271,19 +274,16 @@ std::string normalize_element(const std::string& elem) {
     }
     return result;
 }
-}  // namespace
+} // namespace
 
 ElemPredicate::ElemPredicate(const std::string& element)
-    : atomic_num_(OEChem::OEGetAtomicNum(element.c_str()))
-    , element_(normalize_element(element)) {}
+    : atomic_num_(OEChem::OEGetAtomicNum(element.c_str())), element_(normalize_element(element)) {}
 
 bool ElemPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     return atom.GetAtomicNum() == static_cast<int>(atomic_num_);
 }
 
-std::string ElemPredicate::ToCanonical() const {
-    return "elem " + element_;
-}
+std::string ElemPredicate::ToCanonical() const { return "elem " + element_; }
 
 // IndexPredicate implementation
 
@@ -296,32 +296,43 @@ IndexPredicate::IndexPredicate(const unsigned int start, const unsigned int end)
 bool IndexPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const unsigned int idx = atom.GetIdx();
     switch (op_) {
-        case Op::EQ:    return idx == value_;
-        case Op::LT:    return idx < value_;
-        case Op::LE:    return idx <= value_;
-        case Op::GT:    return idx > value_;
-        case Op::GE:    return idx >= value_;
-        case Op::RANGE: return idx >= value_ && idx <= end_value_;
+        case Op::EQ:
+            return idx == value_;
+        case Op::LT:
+            return idx < value_;
+        case Op::LE:
+            return idx <= value_;
+        case Op::GT:
+            return idx > value_;
+        case Op::GE:
+            return idx >= value_;
+        case Op::RANGE:
+            return idx >= value_ && idx <= end_value_;
     }
     return false;
 }
 
 std::string IndexPredicate::ToCanonical() const {
     switch (op_) {
-        case Op::EQ:    return "index " + std::to_string(value_);
-        case Op::LT:    return "index < " + std::to_string(value_);
-        case Op::LE:    return "index <= " + std::to_string(value_);
-        case Op::GT:    return "index > " + std::to_string(value_);
-        case Op::GE:    return "index >= " + std::to_string(value_);
-        case Op::RANGE: return "index " + std::to_string(value_) + "-" + std::to_string(end_value_);
+        case Op::EQ:
+            return "index " + std::to_string(value_);
+        case Op::LT:
+            return "index < " + std::to_string(value_);
+        case Op::LE:
+            return "index <= " + std::to_string(value_);
+        case Op::GT:
+            return "index > " + std::to_string(value_);
+        case Op::GE:
+            return "index >= " + std::to_string(value_);
+        case Op::RANGE:
+            return "index " + std::to_string(value_) + "-" + std::to_string(end_value_);
     }
     return "index " + std::to_string(value_);
 }
 
 // IdPredicate implementation
 
-IdPredicate::IdPredicate(const int value, const Op op)
-    : value_(value), end_value_(0), op_(op) {}
+IdPredicate::IdPredicate(const int value, const Op op) : value_(value), end_value_(0), op_(op) {}
 
 IdPredicate::IdPredicate(const int start, const int end)
     : value_(start), end_value_(end), op_(Op::RANGE) {}
@@ -330,32 +341,43 @@ bool IdPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
     const int serial = res.GetSerialNumber();
     switch (op_) {
-        case Op::EQ:    return serial == value_;
-        case Op::LT:    return serial < value_;
-        case Op::LE:    return serial <= value_;
-        case Op::GT:    return serial > value_;
-        case Op::GE:    return serial >= value_;
-        case Op::RANGE: return serial >= value_ && serial <= end_value_;
+        case Op::EQ:
+            return serial == value_;
+        case Op::LT:
+            return serial < value_;
+        case Op::LE:
+            return serial <= value_;
+        case Op::GT:
+            return serial > value_;
+        case Op::GE:
+            return serial >= value_;
+        case Op::RANGE:
+            return serial >= value_ && serial <= end_value_;
     }
     return false;
 }
 
 std::string IdPredicate::ToCanonical() const {
     switch (op_) {
-        case Op::EQ:    return "id " + std::to_string(value_);
-        case Op::LT:    return "id < " + std::to_string(value_);
-        case Op::LE:    return "id <= " + std::to_string(value_);
-        case Op::GT:    return "id > " + std::to_string(value_);
-        case Op::GE:    return "id >= " + std::to_string(value_);
-        case Op::RANGE: return "id " + std::to_string(value_) + "-" + std::to_string(end_value_);
+        case Op::EQ:
+            return "id " + std::to_string(value_);
+        case Op::LT:
+            return "id < " + std::to_string(value_);
+        case Op::LE:
+            return "id <= " + std::to_string(value_);
+        case Op::GT:
+            return "id > " + std::to_string(value_);
+        case Op::GE:
+            return "id >= " + std::to_string(value_);
+        case Op::RANGE:
+            return "id " + std::to_string(value_) + "-" + std::to_string(end_value_);
     }
     return "id " + std::to_string(value_);
 }
 
 // AltPredicate implementation
 
-AltPredicate::AltPredicate(std::string alt_id)
-    : alt_id_(std::move(alt_id)) {}
+AltPredicate::AltPredicate(std::string alt_id) : alt_id_(std::move(alt_id)) {}
 
 bool AltPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
@@ -363,9 +385,7 @@ bool AltPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     return alt_id_.size() == 1 && alt == alt_id_[0];
 }
 
-std::string AltPredicate::ToCanonical() const {
-    return "alt " + alt_id_;
-}
+std::string AltPredicate::ToCanonical() const { return "alt " + alt_id_; }
 
 // BFactorPredicate implementation
 
@@ -384,7 +404,7 @@ std::string format_float(const float value) {
     }
     return result;
 }
-}  // namespace
+} // namespace
 
 BFactorPredicate::BFactorPredicate(const float value, const Op op)
     : value_(value), end_value_(0.0f), op_(op) {}
@@ -394,26 +414,38 @@ BFactorPredicate::BFactorPredicate(const float start, const float end)
 
 bool BFactorPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
-    const float bfactor = static_cast<float>(res.GetBFactor());
+    const auto bfactor = static_cast<float>(res.GetBFactor());
     switch (op_) {
-        case Op::EQ:    return bfactor == value_;
-        case Op::LT:    return bfactor < value_;
-        case Op::LE:    return bfactor <= value_;
-        case Op::GT:    return bfactor > value_;
-        case Op::GE:    return bfactor >= value_;
-        case Op::RANGE: return bfactor >= value_ && bfactor <= end_value_;
+        case Op::EQ:
+            return bfactor == value_;
+        case Op::LT:
+            return bfactor < value_;
+        case Op::LE:
+            return bfactor <= value_;
+        case Op::GT:
+            return bfactor > value_;
+        case Op::GE:
+            return bfactor >= value_;
+        case Op::RANGE:
+            return bfactor >= value_ && bfactor <= end_value_;
     }
     return false;
 }
 
 std::string BFactorPredicate::ToCanonical() const {
     switch (op_) {
-        case Op::EQ:    return "b " + format_float(value_);
-        case Op::LT:    return "b < " + format_float(value_);
-        case Op::LE:    return "b <= " + format_float(value_);
-        case Op::GT:    return "b > " + format_float(value_);
-        case Op::GE:    return "b >= " + format_float(value_);
-        case Op::RANGE: return "b " + format_float(value_) + "-" + format_float(end_value_);
+        case Op::EQ:
+            return "b " + format_float(value_);
+        case Op::LT:
+            return "b < " + format_float(value_);
+        case Op::LE:
+            return "b <= " + format_float(value_);
+        case Op::GT:
+            return "b > " + format_float(value_);
+        case Op::GE:
+            return "b >= " + format_float(value_);
+        case Op::RANGE:
+            return "b " + format_float(value_) + "-" + format_float(end_value_);
     }
     return "b " + format_float(value_);
 }
@@ -430,24 +462,36 @@ bool FragmentPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
     const unsigned int frag = res.GetFragmentNumber();
     switch (op_) {
-        case Op::EQ:    return frag == value_;
-        case Op::LT:    return frag < value_;
-        case Op::LE:    return frag <= value_;
-        case Op::GT:    return frag > value_;
-        case Op::GE:    return frag >= value_;
-        case Op::RANGE: return frag >= value_ && frag <= end_value_;
+        case Op::EQ:
+            return frag == value_;
+        case Op::LT:
+            return frag < value_;
+        case Op::LE:
+            return frag <= value_;
+        case Op::GT:
+            return frag > value_;
+        case Op::GE:
+            return frag >= value_;
+        case Op::RANGE:
+            return frag >= value_ && frag <= end_value_;
     }
     return false;
 }
 
 std::string FragmentPredicate::ToCanonical() const {
     switch (op_) {
-        case Op::EQ:    return "frag " + std::to_string(value_);
-        case Op::LT:    return "frag < " + std::to_string(value_);
-        case Op::LE:    return "frag <= " + std::to_string(value_);
-        case Op::GT:    return "frag > " + std::to_string(value_);
-        case Op::GE:    return "frag >= " + std::to_string(value_);
-        case Op::RANGE: return "frag " + std::to_string(value_) + "-" + std::to_string(end_value_);
+        case Op::EQ:
+            return "frag " + std::to_string(value_);
+        case Op::LT:
+            return "frag < " + std::to_string(value_);
+        case Op::LE:
+            return "frag <= " + std::to_string(value_);
+        case Op::GT:
+            return "frag > " + std::to_string(value_);
+        case Op::GE:
+            return "frag >= " + std::to_string(value_);
+        case Op::RANGE:
+            return "frag " + std::to_string(value_) + "-" + std::to_string(end_value_);
     }
     return "frag " + std::to_string(value_);
 }
@@ -485,7 +529,7 @@ bool SolventPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) co
 
 bool OrganicPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const {
     // Check if atom is carbon or bonded to carbon (i.e., in organic molecule)
-    if (atom.GetAtomicNum() != 6) {  // Not carbon itself
+    if (atom.GetAtomicNum() != 6) { // Not carbon itself
         // Check if bonded to carbon
         bool bonded_to_carbon = false;
         for (OESystem::OEIter bond = atom.GetBonds(); bond; ++bond) {
@@ -542,11 +586,11 @@ bool MetalPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     // Common metals in biomolecular structures
     // Li(3), Na(11), Mg(12), Al(13), K(19), Ca(20), Sc(21)...Zn(30),
     // Rb(37)...Cd(48), Cs(55)...Hg(80)
-    return atomic_num == 3 ||   // Li
-           (atomic_num >= 11 && atomic_num <= 13) ||  // Na, Mg, Al
-           (atomic_num >= 19 && atomic_num <= 30) ||  // K through Zn
-           (atomic_num >= 37 && atomic_num <= 48) ||  // Rb through Cd
-           (atomic_num >= 55 && atomic_num <= 80);    // Cs through Hg
+    return atomic_num == 3 ||                        // Li
+           (atomic_num >= 11 && atomic_num <= 13) || // Na, Mg, Al
+           (atomic_num >= 19 && atomic_num <= 30) || // K through Zn
+           (atomic_num >= 37 && atomic_num <= 48) || // Rb through Cd
+           (atomic_num >= 55 && atomic_num <= 80);   // Cs through Hg
 }
 
 // HeavyPredicate implementation - non-hydrogen atoms
@@ -564,14 +608,14 @@ bool HydrogenPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const
 // PolarHydrogenPredicate implementation - H bonded to N(7), O(8), or S(16)
 
 bool PolarHydrogenPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
-    if (atom.GetAtomicNum() != 1) return false;  // Must be hydrogen
+    if (atom.GetAtomicNum() != 1) return false; // Must be hydrogen
 
     // Check what this hydrogen is bonded to
     for (OESystem::OEIter bond = atom.GetBonds(); bond; ++bond) {
         const OEChem::OEAtomBase* nbr = bond->GetNbr(&atom);
         if (const auto nbr_atomic_num = static_cast<int>(nbr->GetAtomicNum());
             nbr_atomic_num == 7 || nbr_atomic_num == 8 || nbr_atomic_num == 16) {
-            return true;  // Bonded to N, O, or S
+            return true; // Bonded to N, O, or S
         }
     }
     return false;
@@ -580,7 +624,7 @@ bool PolarHydrogenPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) 
 // NonpolarHydrogenPredicate implementation - H bonded to carbon
 
 bool NonpolarHydrogenPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
-    if (atom.GetAtomicNum() != 1) return false;  // Must be hydrogen
+    if (atom.GetAtomicNum() != 1) return false; // Must be hydrogen
 
     for (OESystem::OEIter bond = atom.GetBonds(); bond; ++bond) {
         const OEChem::OEAtomBase* nbr = bond->GetNbr(&atom);
@@ -605,7 +649,7 @@ std::string format_radius(const float radius) {
     if (result.find('.') != std::string::npos) {
         if (const auto last = result.find_last_not_of('0');
             last != std::string::npos && result[last] == '.') {
-            result = result.substr(0, last);  // Remove decimal point if no decimals
+            result = result.substr(0, last); // Remove decimal point if no decimals
         } else {
             result = result.substr(0, last + 1);
         }
@@ -617,10 +661,8 @@ std::string distance_cache_key(const float radius, const Predicate& reference) {
     return "around_" + format_radius(radius) + "_" + reference.ToCanonical();
 }
 
-const std::vector<bool>& get_distance_mask(
-    Context& ctx,
-    const float radius,
-    const Predicate& reference) {
+const std::vector<bool>& get_distance_mask(Context& ctx, const float radius,
+                                           const Predicate& reference) {
     const std::string cache_key = distance_cache_key(radius, reference);
     if (ctx.HasAroundCache(cache_key)) {
         return ctx.GetAroundCache(cache_key);
@@ -644,7 +686,7 @@ const std::vector<bool>& get_distance_mask(
     ctx.SetAroundCache(cache_key, std::move(mask));
     return ctx.GetAroundCache(cache_key);
 }
-}  // namespace
+} // namespace
 
 // AroundPredicate implementation (excludes reference atoms)
 
@@ -734,8 +776,7 @@ struct ResidueKey {
     char insertion_code;
 
     bool operator==(const ResidueKey& other) const {
-        return chain_id == other.chain_id &&
-               residue_number == other.residue_number &&
+        return chain_id == other.chain_id && residue_number == other.residue_number &&
                insertion_code == other.insertion_code;
     }
 };
@@ -746,7 +787,7 @@ struct ResidueKeyHash {
         const size_t h1 = std::hash<char>{}(k.chain_id);
         const size_t h2 = std::hash<int>{}(k.residue_number);
         const size_t h3 = std::hash<char>{}(k.insertion_code);
-        return h1 ^ h2 << 1 ^ h3 << 2;
+        return h1 ^ h2 << 1U ^ h3 << 2U;
     }
 };
 
@@ -754,10 +795,9 @@ ResidueKey get_residue_key(const OEChem::OEAtomBase& atom) {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
     return {res.GetChainID(), res.GetResidueNumber(), res.GetInsertCode()};
 }
-}  // namespace
+} // namespace
 
-ByResPredicate::ByResPredicate(Ptr child)
-    : child_(std::move(child)) {}
+ByResPredicate::ByResPredicate(Ptr child) : child_(std::move(child)) {}
 
 const std::unordered_set<unsigned int>& ByResPredicate::GetMatchingResidues(Context& ctx) const {
     const std::string cache_key = "byres_" + child_->ToCanonical();
@@ -797,16 +837,14 @@ bool ByResPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) cons
     return matching.count(idx) > 0;
 }
 
-std::string ByResPredicate::ToCanonical() const {
-    return "byres " + child_->ToCanonical();
-}
+std::string ByResPredicate::ToCanonical() const { return "byres " + child_->ToCanonical(); }
 
 // ByChainPredicate implementation
 
-ByChainPredicate::ByChainPredicate(Ptr child)
-    : child_(std::move(child)) {}
+ByChainPredicate::ByChainPredicate(Ptr child) : child_(std::move(child)) {}
 
-const std::unordered_set<unsigned int>& ByChainPredicate::GetMatchingChainAtoms(Context& ctx) const {
+const std::unordered_set<unsigned int>& ByChainPredicate::GetMatchingChainAtoms(
+    Context& ctx) const {
     const std::string cache_key = "bychain_" + child_->ToCanonical();
 
     // Check if already cached
@@ -845,25 +883,29 @@ bool ByChainPredicate::Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) co
     return matching.count(idx) > 0;
 }
 
-std::string ByChainPredicate::ToCanonical() const {
-    return "bychain " + child_->ToCanonical();
-}
+std::string ByChainPredicate::ToCanonical() const { return "bychain " + child_->ToCanonical(); }
 
 // HelixPredicate implementation
 bool HelixPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
+    // OEChem types the secondary-structure flags and GetSecondaryStructure() as int.
+    // NOLINTNEXTLINE(bugprone-signed-bitwise)
     return (res.GetSecondaryStructure() & OEBio::OESecondaryStructure::Helix) != 0;
 }
 
 // SheetPredicate implementation
 bool SheetPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
+    // OEChem types the secondary-structure flags and GetSecondaryStructure() as int.
+    // NOLINTNEXTLINE(bugprone-signed-bitwise)
     return (res.GetSecondaryStructure() & OEBio::OESecondaryStructure::Sheet) != 0;
 }
 
 // TurnPredicate implementation
 bool TurnPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
+    // OEChem types the secondary-structure flags and GetSecondaryStructure() as int.
+    // NOLINTNEXTLINE(bugprone-signed-bitwise)
     return (res.GetSecondaryStructure() & OEBio::OESecondaryStructure::Turn) != 0;
 }
 
@@ -871,10 +913,13 @@ bool TurnPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
 bool LoopPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
     const unsigned int ss = res.GetSecondaryStructure();
-    // Loop/coil is anything that's not helix, sheet, or turn
+    // Loop/coil is anything that's not helix, sheet, or turn. OEChem types the
+    // secondary-structure flags as int.
+    // NOLINTBEGIN(bugprone-signed-bitwise)
     return (ss & OEBio::OESecondaryStructure::Helix) == 0 &&
            (ss & OEBio::OESecondaryStructure::Sheet) == 0 &&
            (ss & OEBio::OESecondaryStructure::Turn) == 0;
+    // NOLINTEND(bugprone-signed-bitwise)
 }
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail

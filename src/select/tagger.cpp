@@ -29,52 +29,48 @@ unsigned int get_tagged_tag() {
     return tag;
 }
 
-// Standard residue name sets for classification
-const std::set<std::string> WATER_RESNAMES = {
-    "HOH", "WAT", "H2O", "DOD", "TIP", "TIP3", "SPC"
-};
+// Standard residue name sets for classification. These are built once at load time;
+// an allocation failure that early is unrecoverable, so the throw cannot be handled anyway.
+// NOLINTBEGIN(bugprone-throwing-static-initialization)
+const std::set<std::string> WATER_RESNAMES = {"HOH", "WAT", "H2O", "DOD", "TIP", "TIP3", "SPC"};
 
-const std::set<std::string> AMINO_ACIDS = {
-    "ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY", "HIS", "ILE",
-    "LEU", "LYS", "MET", "PHE", "PRO", "SER", "THR", "TRP", "TYR", "VAL",
-    // Common protonation states and modifications
-    "HID", "HIE", "HIP", "CYX", "ASH", "GLH",
-    // CHARMM histidine naming
-    "HSD", "HSE", "HSP",
-    // Additional protonation states
-    "CYM", "LYN",
-    // Non-standard amino acids
-    "MSE", "SEC", "PYL",
-    // Ambiguous codes
-    "ASX", "GLX",
-    // Terminal capping groups
-    "ACE", "NME"
-};
+const std::set<std::string> AMINO_ACIDS = {"ALA", "ARG", "ASN", "ASP", "CYS", "GLN", "GLU", "GLY",
+                                           "HIS", "ILE", "LEU", "LYS", "MET", "PHE", "PRO", "SER",
+                                           "THR", "TRP", "TYR", "VAL",
+                                           // Common protonation states and modifications
+                                           "HID", "HIE", "HIP", "CYX", "ASH", "GLH",
+                                           // CHARMM histidine naming
+                                           "HSD", "HSE", "HSP",
+                                           // Additional protonation states
+                                           "CYM", "LYN",
+                                           // Non-standard amino acids
+                                           "MSE", "SEC", "PYL",
+                                           // Ambiguous codes
+                                           "ASX", "GLX",
+                                           // Terminal capping groups
+                                           "ACE", "NME"};
 
-const std::set<std::string> NUCLEOTIDES = {
-    "A", "G", "C", "U", "T",
-    "DA", "DG", "DC", "DT", "DU",
-    "ADE", "GUA", "CYT", "URA", "THY",
-    "RA", "RG", "RC", "RU"
-};
+const std::set<std::string> NUCLEOTIDES = {"A",   "G",  "C",  "U",   "T",   "DA",  "DG",
+                                           "DC",  "DT", "DU", "ADE", "GUA", "CYT", "URA",
+                                           "THY", "RA", "RG", "RC",  "RU"};
 
 const std::set<std::string> COFACTORS = {
-    "NAD", "NAP", "NAI", "NDP",   // NAD variants
-    "FAD", "FMN", "FNR",          // Flavin cofactors
-    "HEM", "HEC", "HEA",          // Heme variants
-    "ATP", "ADP", "AMP",          // Adenine nucleotides
-    "GTP", "GDP", "GMP",          // Guanine nucleotides
-    "COA", "ACO",                 // Coenzyme A
-    "PLP",                        // Pyridoxal phosphate
-    "BTN",                        // Biotin
-    "B12", "CBY",                 // Vitamin B12
-    "SF4", "FES", "F3S",          // Iron-sulfur clusters
-    "MG", "CA", "ZN", "FE", "MN", "CU"  // Common metal cofactors
+    "NAD", "NAP", "NAI", "NDP",            // NAD variants
+    "FAD", "FMN", "FNR",                   // Flavin cofactors
+    "HEM", "HEC", "HEA",                   // Heme variants
+    "ATP", "ADP", "AMP",                   // Adenine nucleotides
+    "GTP", "GDP", "GMP",                   // Guanine nucleotides
+    "COA", "ACO",                          // Coenzyme A
+    "PLP",                                 // Pyridoxal phosphate
+    "BTN",                                 // Biotin
+    "B12", "CBY",                          // Vitamin B12
+    "SF4", "FES", "F3S",                   // Iron-sulfur clusters
+    "MG",  "CA",  "ZN",  "FE",  "MN", "CU" // Common metal cofactors
 };
 
-const std::set<std::string> SOLVENTS = {
-    "DMS", "DMF", "ACN", "MOH", "EOH", "IPA", "GOL", "PEG", "EDO"
-};
+const std::set<std::string> SOLVENTS = {"DMS", "DMF", "ACN", "MOH", "EOH",
+                                        "IPA", "GOL", "PEG", "EDO"};
+// NOLINTEND(bugprone-throwing-static-initialization)
 
 /**
  * @brief Remove leading and trailing whitespace from a string.
@@ -109,11 +105,11 @@ ComponentFlag classify_residue(const std::string& resname) {
     // Unknown residues default to ligand
     return ComponentFlag::LIGAND;
 }
-}  // namespace
+} // namespace
 
 void Tagger::TagMolecule(OEChem::OEMolBase& mol) {
     if (IsTagged(mol)) {
-        return;  // Idempotent - skip if already tagged
+        return; // Idempotent - skip if already tagged
     }
 
     // Iterate all atoms and assign component flags based on residue name
@@ -141,8 +137,6 @@ uint32_t Tagger::GetFlags(const OEChem::OEAtomBase& atom) {
     return atom.GetData<unsigned int>(get_component_tag());
 }
 
-bool Tagger::IsTagged(const OEChem::OEMolBase& mol) {
-    return mol.HasData(get_tagged_tag());
-}
+bool Tagger::IsTagged(const OEChem::OEMolBase& mol) { return mol.HasData(get_tagged_tag()); }
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select

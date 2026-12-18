@@ -7,8 +7,8 @@
 
 #include <vector>
 
-#include "vallis/chem/select/selection.h"
 #include "vallis/chem/select/select.h"
+#include "vallis/chem/select/selection.h"
 
 #include <oechem.h>
 
@@ -16,7 +16,7 @@ namespace vallis::chem::select {
 
 OEChem::OEAtomBondSet atom_bond_set(const Select& selector) {
     // OEAtomBondSet stores mutable pointers, so iterate the molecule mutably.
-    OEChem::OEMolBase& mol = const_cast<OEChem::OEMolBase&>(selector.GetMol());
+    auto& mol = const_cast<OEChem::OEMolBase&>(selector.GetMol());
 
     OEChem::OEAtomBondSet result;
 
@@ -36,8 +36,7 @@ OEChem::OEAtomBondSet atom_bond_set(const Select& selector) {
         const unsigned int end = bond->GetEnd()->GetIdx();
         // Bounds check is defensive: indices from this molecule are always in
         // range; the guard protects against malformed graphs.
-        if (bgn < selected.size() && end < selected.size() &&
-            selected[bgn] && selected[end]) {
+        if (bgn < selected.size() && end < selected.size() && selected[bgn] && selected[end]) {
             result.AddBond(&*bond);
         }
     }
@@ -45,16 +44,14 @@ OEChem::OEAtomBondSet atom_bond_set(const Select& selector) {
     return result;
 }
 
-OEChem::OEAtomBondSet atom_bond_set(
-        OEChem::OEMolBase& mol, const Selection& selection) {
+OEChem::OEAtomBondSet atom_bond_set(OEChem::OEMolBase& mol, const Selection& selection) {
     const Select selector(mol, selection);
     return atom_bond_set(selector);
 }
 
-OEChem::OEAtomBondSet atom_bond_set(
-        OEChem::OEMolBase& mol, const std::string& selection_str) {
+OEChem::OEAtomBondSet atom_bond_set(OEChem::OEMolBase& mol, const std::string& selection_str) {
     const Selection selection = Selection::Parse(selection_str);
     return atom_bond_set(mol, selection);
 }
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select

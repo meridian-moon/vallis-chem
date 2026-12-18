@@ -8,21 +8,21 @@
  */
 
 #include "vallis/chem/select/detail/parser.h"
-#include "vallis/chem/select/error.h"
-#include "vallis/chem/select/detail/predicates/name_predicate.h"
-#include "vallis/chem/select/detail/predicates/logical_predicates.h"
 #include "vallis/chem/select/detail/predicates/atom_property_predicates.h"
-#include "vallis/chem/select/detail/predicates/component_predicates.h"
 #include "vallis/chem/select/detail/predicates/atom_type_predicates.h"
+#include "vallis/chem/select/detail/predicates/component_predicates.h"
 #include "vallis/chem/select/detail/predicates/distance_predicates.h"
 #include "vallis/chem/select/detail/predicates/expansion_predicates.h"
+#include "vallis/chem/select/detail/predicates/logical_predicates.h"
+#include "vallis/chem/select/detail/predicates/name_predicate.h"
 #include "vallis/chem/select/detail/predicates/secondary_structure_predicates.h"
+#include "vallis/chem/select/error.h"
 
-#include <tao/pegtl.hpp>
 #include <cmath>
 #include <limits>
 #include <stack>
 #include <stdexcept>
+#include <tao/pegtl.hpp>
 
 // CMake compiles this file alone with TAO_PEGTL_NAMESPACE=vallis_select_pegtl
 // so PEGTL 3 stays out of tao::pegtl, where gemmi's bundled PEGTL 2 lives in
@@ -45,11 +45,8 @@ struct ws_required : pegtl::plus<pegtl::space> {};
 // Pattern matching for names and residues
 struct glob_char : pegtl::sor<pegtl::alnum, pegtl::one<'*', '?', '_', '-'>> {};
 struct glob_pattern : pegtl::plus<glob_char> {};
-struct quoted_string : pegtl::seq<
-    pegtl::one<'"'>,
-    pegtl::star<pegtl::not_one<'"'>>,
-    pegtl::one<'"'>
-> {};
+struct quoted_string
+    : pegtl::seq<pegtl::one<'"'>, pegtl::star<pegtl::not_one<'"'>>, pegtl::one<'"'>> {};
 struct value : pegtl::sor<quoted_string, glob_pattern> {};
 struct value_list : pegtl::list<value, pegtl::one<'+'>> {};
 
@@ -88,29 +85,25 @@ struct kw_capping : pegtl::sor<TAO_PEGTL_ISTRING("capping"), TAO_PEGTL_ISTRING("
 
 // Atom type keywords (order matters for disambiguation)
 struct kw_heavy : TAO_PEGTL_ISTRING("heavy") {};
-struct kw_polar_hydrogen : pegtl::sor<
-    TAO_PEGTL_ISTRING("polar_hydrogens"),
-    TAO_PEGTL_ISTRING("polar_hydrogen"),
-    TAO_PEGTL_ISTRING("polarh")> {};
-struct kw_nonpolar_hydrogen : pegtl::sor<
-    TAO_PEGTL_ISTRING("nonpolar_hydrogens"),
-    TAO_PEGTL_ISTRING("nonpolar_hydrogen"),
-    TAO_PEGTL_ISTRING("apolarh")> {};
+struct kw_polar_hydrogen
+    : pegtl::sor<TAO_PEGTL_ISTRING("polar_hydrogens"), TAO_PEGTL_ISTRING("polar_hydrogen"),
+                 TAO_PEGTL_ISTRING("polarh")> {};
+struct kw_nonpolar_hydrogen
+    : pegtl::sor<TAO_PEGTL_ISTRING("nonpolar_hydrogens"), TAO_PEGTL_ISTRING("nonpolar_hydrogen"),
+                 TAO_PEGTL_ISTRING("apolarh")> {};
 struct kw_hydrogen : pegtl::sor<TAO_PEGTL_ISTRING("hydrogen"), TAO_PEGTL_ISTRING("h")> {};
 
 // Numeric patterns
 struct number : pegtl::plus<pegtl::digit> {};
 struct range : pegtl::seq<number, pegtl::one<'-'>, number> {};
-struct float_num : pegtl::seq<
-    pegtl::plus<pegtl::digit>,
-    pegtl::opt<pegtl::seq<pegtl::one<'.'>, pegtl::star<pegtl::digit>>>
-> {};
+struct float_num : pegtl::seq<pegtl::plus<pegtl::digit>,
+                              pegtl::opt<pegtl::seq<pegtl::one<'.'>, pegtl::star<pegtl::digit>>>> {
+};
 
 // Float value for property comparisons (no leading minus sign)
-struct prop_float : pegtl::seq<
-    pegtl::plus<pegtl::digit>,
-    pegtl::opt<pegtl::seq<pegtl::one<'.'>, pegtl::star<pegtl::digit>>>
-> {};
+struct prop_float : pegtl::seq<pegtl::plus<pegtl::digit>,
+                               pegtl::opt<pegtl::seq<pegtl::one<'.'>, pegtl::star<pegtl::digit>>>> {
+};
 struct float_range : pegtl::seq<prop_float, pegtl::one<'-'>, prop_float> {};
 
 // Distance and expansion keywords
@@ -201,14 +194,8 @@ struct macro_prefix : pegtl::string<'/', '/'> {};
 struct macro_chain : pegtl::opt<chain_id> {};
 struct macro_resi : pegtl::opt<number> {};
 struct macro_name : pegtl::opt<glob_pattern> {};
-struct macro_spec : pegtl::seq<
-    macro_prefix,
-    macro_chain,
-    pegtl::one<'/'>,
-    macro_resi,
-    pegtl::one<'/'>,
-    macro_name
-> {};
+struct macro_spec : pegtl::seq<macro_prefix, macro_chain, pegtl::one<'/'>, macro_resi,
+                               pegtl::one<'/'>, macro_name> {};
 
 // Forward declarations for recursive grammar
 struct expression;
@@ -218,13 +205,7 @@ struct primary;
 struct open_paren : pegtl::one<'('> {};
 struct close_paren : pegtl::one<')'> {};
 
-struct paren_expr : pegtl::seq<
-    open_paren,
-    ws,
-    expression,
-    ws,
-    close_paren
-> {};
+struct paren_expr : pegtl::seq<open_paren, ws, expression, ws, close_paren> {};
 
 // Distance operator suffixes (infix syntax: <selection> around <radius>)
 struct around_suffix : pegtl::seq<kw_around, ws_required, float_num> {};
@@ -233,16 +214,13 @@ struct beyond_suffix : pegtl::seq<kw_beyond, ws_required, float_num> {};
 struct distance_suffix : pegtl::sor<expand_suffix, around_suffix, beyond_suffix> {};
 
 // All specifiers (order matters - longer matches first)
-struct specifier : pegtl::sor<
-    macro_spec,
-    name_spec, resn_spec, resi_spec, chain_spec, elem_spec, index_spec,
-    id_spec, alt_spec, b_spec, frag_spec,
-    protein_spec, ligand_spec, water_spec, solvent_spec, organic_spec,
-    backbone_spec, sidechain_spec, metal_spec, capping_spec,
-    helix_spec, sheet_spec, turn_spec, loop_spec,
-    heavy_spec, polar_hydrogen_spec, nonpolar_hydrogen_spec, hydrogen_spec,
-    all_spec, none_spec
-> {};
+struct specifier
+    : pegtl::sor<macro_spec, name_spec, resn_spec, resi_spec, chain_spec, elem_spec, index_spec,
+                 id_spec, alt_spec, b_spec, frag_spec, protein_spec, ligand_spec, water_spec,
+                 solvent_spec, organic_spec, backbone_spec, sidechain_spec, metal_spec,
+                 capping_spec, helix_spec, sheet_spec, turn_spec, loop_spec, heavy_spec,
+                 polar_hydrogen_spec, nonpolar_hydrogen_spec, hydrogen_spec, all_spec, none_spec> {
+};
 
 struct primary : pegtl::sor<paren_expr, specifier> {};
 
@@ -263,32 +241,22 @@ struct byres_expr : pegtl::seq<kw_byres, ws_required, not_expr> {};
 struct bychain_expr : pegtl::seq<kw_bychain, ws_required, not_expr> {};
 
 // Expression grammar with precedence
-struct not_expr : pegtl::sor<
-    pegtl::seq<not_op, ws_required, not_expr>,
-    byres_expr,
-    bychain_expr,
-    distance_expr
-> {};
+struct not_expr : pegtl::sor<pegtl::seq<not_op, ws_required, not_expr>, byres_expr, bychain_expr,
+                             distance_expr> {};
 
-struct and_expr : pegtl::seq<
-    not_expr,
-    pegtl::star<pegtl::seq<ws_required, and_op, ws_required, not_expr>>
-> {};
+struct and_expr
+    : pegtl::seq<not_expr, pegtl::star<pegtl::seq<ws_required, and_op, ws_required, not_expr>>> {};
 
-struct or_expr : pegtl::seq<
-    and_expr,
-    pegtl::star<pegtl::seq<ws_required, or_op, ws_required, and_expr>>
-> {};
+struct or_expr
+    : pegtl::seq<and_expr, pegtl::star<pegtl::seq<ws_required, or_op, ws_required, and_expr>>> {};
 
-struct xor_expr : pegtl::seq<
-    or_expr,
-    pegtl::star<pegtl::seq<ws_required, xor_op, ws_required, or_expr>>
-> {};
+struct xor_expr
+    : pegtl::seq<or_expr, pegtl::star<pegtl::seq<ws_required, xor_op, ws_required, or_expr>>> {};
 
 struct expression : xor_expr {};
 struct selection : pegtl::seq<ws, expression, ws, pegtl::eof> {};
 
-}  // namespace Grammar
+} // namespace Grammar
 
 // ============================================================================
 // Parser State
@@ -328,9 +296,7 @@ struct ParserState {
     // Operator context stack (one per nesting level)
     std::stack<OpContext> contexts;
 
-    ParserState() {
-        contexts.push(OpContext{});
-    }
+    ParserState() { contexts.push(OpContext{}); }
 
     OpContext& CurrentContext() { return contexts.top(); }
 
@@ -342,9 +308,7 @@ struct ParserState {
         }
     }
 
-    void PushOperand(Predicate::Ptr pred) {
-        operands.push(std::move(pred));
-    }
+    void PushOperand(Predicate::Ptr pred) { operands.push(std::move(pred)); }
 
     Predicate::Ptr PopOperand() {
         if (operands.empty()) {
@@ -387,8 +351,7 @@ int parse_int_token(const std::string& token) {
     try {
         size_t consumed = 0;
         const long long value = std::stoll(token, &consumed);
-        if (consumed != token.size() ||
-            value < std::numeric_limits<int>::min() ||
+        if (consumed != token.size() || value < std::numeric_limits<int>::min() ||
             value > std::numeric_limits<int>::max()) {
             throw SelectionError("Invalid integer value: " + token);
         }
@@ -419,13 +382,13 @@ float parse_float_token(const std::string& token) {
 // Parser Actions
 // ============================================================================
 
-template<typename Rule>
+template <typename Rule>
 struct Action : pegtl::nothing<Rule> {};
 
 // Value capture
-template<>
+template <>
 struct Action<Grammar::value> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         std::string val = in.string();
         // Strip quotes if present
@@ -438,32 +401,33 @@ struct Action<Grammar::value> {
 };
 
 // Clear value list on keyword
-template<>
+template <>
 struct Action<Grammar::kw_name> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.value_list.clear();
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::kw_resn> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.value_list.clear();
     }
 };
 
 // Name specifier with multi-value support
-template<>
+template <>
 struct Action<Grammar::name_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         if (state.value_list.size() == 1) {
             state.PushOperand(std::make_shared<NamePredicate>(state.value_list[0]));
         } else {
             // Multiple values become OR predicate
             std::vector<Predicate::Ptr> children;
+            children.reserve(state.value_list.size());
             for (const auto& val : state.value_list) {
                 children.push_back(std::make_shared<NamePredicate>(val));
             }
@@ -473,14 +437,15 @@ struct Action<Grammar::name_spec> {
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::resn_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         if (state.value_list.size() == 1) {
             state.PushOperand(std::make_shared<ResnPredicate>(state.value_list[0]));
         } else {
             std::vector<Predicate::Ptr> children;
+            children.reserve(state.value_list.size());
             for (const auto& val : state.value_list) {
                 children.push_back(std::make_shared<ResnPredicate>(val));
             }
@@ -491,9 +456,9 @@ struct Action<Grammar::resn_spec> {
 };
 
 // Number capture
-template<>
+template <>
 struct Action<Grammar::number> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         state.second_number = state.first_number;
         state.first_number = parse_int_token(in.string());
@@ -501,109 +466,120 @@ struct Action<Grammar::number> {
 };
 
 // Comparison operators
-template<>
+template <>
 struct Action<Grammar::comp_ge> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.comp_op = ResiPredicate::Op::GE;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::comp_le> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.comp_op = ResiPredicate::Op::LE;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::comp_gt> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.comp_op = ResiPredicate::Op::GT;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::comp_lt> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.comp_op = ResiPredicate::Op::LT;
     }
 };
 
 // Residue specifiers
-template<>
+template <>
 struct Action<Grammar::resi_comp_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<ResiPredicate>(state.first_number, state.comp_op));
         state.comp_op = ResiPredicate::Op::EQ;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::resi_range_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<ResiPredicate>(state.second_number, state.first_number));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::resi_exact_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
-        state.PushOperand(std::make_shared<ResiPredicate>(state.first_number, ResiPredicate::Op::EQ));
+        state.PushOperand(
+            std::make_shared<ResiPredicate>(state.first_number, ResiPredicate::Op::EQ));
     }
 };
 
 // Chain and element
-template<>
+template <>
 struct Action<Grammar::chain_id> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         state.current_value = in.string();
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::chain_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<ChainPredicate>(state.current_value));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::element_symbol> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         state.current_value = in.string();
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::elem_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<ElemPredicate>(state.current_value));
     }
 };
 
 // Index specifiers
-template<>
+template <>
 struct Action<Grammar::index_comp_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         IndexPredicate::Op index_op;
         switch (state.comp_op) {
-            case ResiPredicate::Op::LT: index_op = IndexPredicate::Op::LT; break;
-            case ResiPredicate::Op::LE: index_op = IndexPredicate::Op::LE; break;
-            case ResiPredicate::Op::GT: index_op = IndexPredicate::Op::GT; break;
-            case ResiPredicate::Op::GE: index_op = IndexPredicate::Op::GE; break;
-            default: index_op = IndexPredicate::Op::EQ; break;
+            case ResiPredicate::Op::LT:
+                index_op = IndexPredicate::Op::LT;
+                break;
+            case ResiPredicate::Op::LE:
+                index_op = IndexPredicate::Op::LE;
+                break;
+            case ResiPredicate::Op::GT:
+                index_op = IndexPredicate::Op::GT;
+                break;
+            case ResiPredicate::Op::GE:
+                index_op = IndexPredicate::Op::GE;
+                break;
+            default:
+                index_op = IndexPredicate::Op::EQ;
+                break;
         }
         state.PushOperand(std::make_shared<IndexPredicate>(
             static_cast<unsigned int>(state.first_number), index_op));
@@ -611,19 +587,19 @@ struct Action<Grammar::index_comp_spec> {
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::index_range_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
-        state.PushOperand(std::make_shared<IndexPredicate>(
-            static_cast<unsigned int>(state.second_number),
-            static_cast<unsigned int>(state.first_number)));
+        state.PushOperand(
+            std::make_shared<IndexPredicate>(static_cast<unsigned int>(state.second_number),
+                                             static_cast<unsigned int>(state.first_number)));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::index_exact_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<IndexPredicate>(
             static_cast<unsigned int>(state.first_number), IndexPredicate::Op::EQ));
@@ -631,94 +607,126 @@ struct Action<Grammar::index_exact_spec> {
 };
 
 // Id/serial specifiers
-template<>
+template <>
 struct Action<Grammar::id_comp_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         IdPredicate::Op id_op;
         switch (state.comp_op) {
-            case ResiPredicate::Op::LT: id_op = IdPredicate::Op::LT; break;
-            case ResiPredicate::Op::LE: id_op = IdPredicate::Op::LE; break;
-            case ResiPredicate::Op::GT: id_op = IdPredicate::Op::GT; break;
-            case ResiPredicate::Op::GE: id_op = IdPredicate::Op::GE; break;
-            default: id_op = IdPredicate::Op::EQ; break;
+            case ResiPredicate::Op::LT:
+                id_op = IdPredicate::Op::LT;
+                break;
+            case ResiPredicate::Op::LE:
+                id_op = IdPredicate::Op::LE;
+                break;
+            case ResiPredicate::Op::GT:
+                id_op = IdPredicate::Op::GT;
+                break;
+            case ResiPredicate::Op::GE:
+                id_op = IdPredicate::Op::GE;
+                break;
+            default:
+                id_op = IdPredicate::Op::EQ;
+                break;
         }
         state.PushOperand(std::make_shared<IdPredicate>(state.first_number, id_op));
         state.comp_op = ResiPredicate::Op::EQ;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::id_range_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<IdPredicate>(state.second_number, state.first_number));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::id_exact_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<IdPredicate>(state.first_number, IdPredicate::Op::EQ));
     }
 };
 
 // Alt specifier
-template<>
+template <>
 struct Action<Grammar::alt_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<AltPredicate>(state.current_value));
     }
 };
 
 // B-factor specifiers
-template<>
+template <>
 struct Action<Grammar::b_comp_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         BFactorPredicate::Op b_op;
         switch (state.comp_op) {
-            case ResiPredicate::Op::LT: b_op = BFactorPredicate::Op::LT; break;
-            case ResiPredicate::Op::LE: b_op = BFactorPredicate::Op::LE; break;
-            case ResiPredicate::Op::GT: b_op = BFactorPredicate::Op::GT; break;
-            case ResiPredicate::Op::GE: b_op = BFactorPredicate::Op::GE; break;
-            default: b_op = BFactorPredicate::Op::EQ; break;
+            case ResiPredicate::Op::LT:
+                b_op = BFactorPredicate::Op::LT;
+                break;
+            case ResiPredicate::Op::LE:
+                b_op = BFactorPredicate::Op::LE;
+                break;
+            case ResiPredicate::Op::GT:
+                b_op = BFactorPredicate::Op::GT;
+                break;
+            case ResiPredicate::Op::GE:
+                b_op = BFactorPredicate::Op::GE;
+                break;
+            default:
+                b_op = BFactorPredicate::Op::EQ;
+                break;
         }
         state.PushOperand(std::make_shared<BFactorPredicate>(state.first_float, b_op));
         state.comp_op = ResiPredicate::Op::EQ;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::b_range_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
-        state.PushOperand(std::make_shared<BFactorPredicate>(state.second_float, state.first_float));
+        state.PushOperand(
+            std::make_shared<BFactorPredicate>(state.second_float, state.first_float));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::b_exact_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
-        state.PushOperand(std::make_shared<BFactorPredicate>(state.first_float, BFactorPredicate::Op::EQ));
+        state.PushOperand(
+            std::make_shared<BFactorPredicate>(state.first_float, BFactorPredicate::Op::EQ));
     }
 };
 
 // Fragment specifiers
-template<>
+template <>
 struct Action<Grammar::frag_comp_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         FragmentPredicate::Op frag_op;
         switch (state.comp_op) {
-            case ResiPredicate::Op::LT: frag_op = FragmentPredicate::Op::LT; break;
-            case ResiPredicate::Op::LE: frag_op = FragmentPredicate::Op::LE; break;
-            case ResiPredicate::Op::GT: frag_op = FragmentPredicate::Op::GT; break;
-            case ResiPredicate::Op::GE: frag_op = FragmentPredicate::Op::GE; break;
-            default: frag_op = FragmentPredicate::Op::EQ; break;
+            case ResiPredicate::Op::LT:
+                frag_op = FragmentPredicate::Op::LT;
+                break;
+            case ResiPredicate::Op::LE:
+                frag_op = FragmentPredicate::Op::LE;
+                break;
+            case ResiPredicate::Op::GT:
+                frag_op = FragmentPredicate::Op::GT;
+                break;
+            case ResiPredicate::Op::GE:
+                frag_op = FragmentPredicate::Op::GE;
+                break;
+            default:
+                frag_op = FragmentPredicate::Op::EQ;
+                break;
         }
         state.PushOperand(std::make_shared<FragmentPredicate>(
             static_cast<unsigned int>(state.first_number), frag_op));
@@ -726,19 +734,19 @@ struct Action<Grammar::frag_comp_spec> {
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::frag_range_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
-        state.PushOperand(std::make_shared<FragmentPredicate>(
-            static_cast<unsigned int>(state.second_number),
-            static_cast<unsigned int>(state.first_number)));
+        state.PushOperand(
+            std::make_shared<FragmentPredicate>(static_cast<unsigned int>(state.second_number),
+                                                static_cast<unsigned int>(state.first_number)));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::frag_exact_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<FragmentPredicate>(
             static_cast<unsigned int>(state.first_number), FragmentPredicate::Op::EQ));
@@ -746,165 +754,165 @@ struct Action<Grammar::frag_exact_spec> {
 };
 
 // Component specifiers
-template<>
+template <>
 struct Action<Grammar::protein_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<ProteinPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::ligand_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<LigandPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::water_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<WaterPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::solvent_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<SolventPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::organic_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<OrganicPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::backbone_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<BackbonePredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::sidechain_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<SidechainPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::metal_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<MetalPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::capping_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<CappingPredicate>());
     }
 };
 
 // Atom type specifiers
-template<>
+template <>
 struct Action<Grammar::heavy_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<HeavyPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::hydrogen_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<HydrogenPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::polar_hydrogen_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<PolarHydrogenPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::nonpolar_hydrogen_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<NonpolarHydrogenPredicate>());
     }
 };
 
 // Secondary structure specifiers
-template<>
+template <>
 struct Action<Grammar::helix_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<HelixPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::sheet_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<SheetPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::turn_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<TurnPredicate>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::loop_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<LoopPredicate>());
     }
 };
 
 // Special specifiers
-template<>
+template <>
 struct Action<Grammar::all_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<TruePredicateImpl>());
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::none_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushOperand(std::make_shared<FalsePredicateImpl>());
     }
 };
 
 // Hierarchical macro actions
-template<>
+template <>
 struct Action<Grammar::macro_prefix> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.macro_chain.clear();
         state.macro_resi = -1;
@@ -912,17 +920,17 @@ struct Action<Grammar::macro_prefix> {
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::macro_chain> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         state.macro_chain = in.string();
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::macro_resi> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         if (std::string s = in.string(); !s.empty()) {
             state.macro_resi = parse_int_token(s);
@@ -930,17 +938,17 @@ struct Action<Grammar::macro_resi> {
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::macro_name> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         state.macro_name = in.string();
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::macro_spec> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         std::vector<Predicate::Ptr> conditions;
 
@@ -948,8 +956,8 @@ struct Action<Grammar::macro_spec> {
             conditions.push_back(std::make_shared<ChainPredicate>(state.macro_chain));
         }
         if (state.macro_resi >= 0) {
-            conditions.push_back(std::make_shared<ResiPredicate>(
-                state.macro_resi, ResiPredicate::Op::EQ));
+            conditions.push_back(
+                std::make_shared<ResiPredicate>(state.macro_resi, ResiPredicate::Op::EQ));
         }
         if (!state.macro_name.empty()) {
             conditions.push_back(std::make_shared<NamePredicate>(state.macro_name));
@@ -966,9 +974,9 @@ struct Action<Grammar::macro_spec> {
 };
 
 // Float capture for property predicates (b-factor)
-template<>
+template <>
 struct Action<Grammar::prop_float> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         state.second_float = state.first_float;
         state.first_float = parse_float_token(in.string());
@@ -976,55 +984,58 @@ struct Action<Grammar::prop_float> {
 };
 
 // Float capture for distance predicates
-template<>
+template <>
 struct Action<Grammar::float_num> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput& in, ParserState& state) {
         state.current_radius = parse_float_token(in.string());
     }
 };
 
 // Distance operator suffixes (infix: selection first, then operator + radius)
-template<>
+template <>
 struct Action<Grammar::around_suffix> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         auto reference = state.PopOperand();
-        state.PushOperand(std::make_shared<AroundPredicate>(state.current_radius, std::move(reference)));
+        state.PushOperand(
+            std::make_shared<AroundPredicate>(state.current_radius, std::move(reference)));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::expand_suffix> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         auto reference = state.PopOperand();
-        state.PushOperand(std::make_shared<ExpandPredicate>(state.current_radius, std::move(reference)));
+        state.PushOperand(
+            std::make_shared<ExpandPredicate>(state.current_radius, std::move(reference)));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::beyond_suffix> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         auto reference = state.PopOperand();
-        state.PushOperand(std::make_shared<BeyondPredicate>(state.current_radius, std::move(reference)));
+        state.PushOperand(
+            std::make_shared<BeyondPredicate>(state.current_radius, std::move(reference)));
     }
 };
 
 // Expansion operators (prefix on not_expr)
-template<>
+template <>
 struct Action<Grammar::byres_expr> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         auto child = state.PopOperand();
         state.PushOperand(std::make_shared<ByResPredicate>(std::move(child)));
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::bychain_expr> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         auto child = state.PopOperand();
         state.PushOperand(std::make_shared<ByChainPredicate>(std::move(child)));
@@ -1032,59 +1043,59 @@ struct Action<Grammar::bychain_expr> {
 };
 
 // Parentheses - context management
-template<>
+template <>
 struct Action<Grammar::open_paren> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PushContext();
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::close_paren> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.PopContext();
     }
 };
 
 // Operator tracking
-template<>
+template <>
 struct Action<Grammar::not_op> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.CurrentContext().not_count++;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::and_op> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.CurrentContext().and_count++;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::or_op> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.CurrentContext().or_count++;
     }
 };
 
-template<>
+template <>
 struct Action<Grammar::xor_op> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         state.CurrentContext().xor_count++;
     }
 };
 
 // Apply NOT
-template<>
+template <>
 struct Action<Grammar::not_expr> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         if (auto& ctx = state.CurrentContext(); ctx.not_count > 0) {
             const int not_count = ctx.not_count;
@@ -1101,9 +1112,9 @@ struct Action<Grammar::not_expr> {
 };
 
 // Apply AND
-template<>
+template <>
 struct Action<Grammar::and_expr> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         if (auto& ctx = state.CurrentContext(); ctx.and_count > 0) {
             const int and_count = ctx.and_count;
@@ -1122,9 +1133,9 @@ struct Action<Grammar::and_expr> {
 };
 
 // Apply OR
-template<>
+template <>
 struct Action<Grammar::or_expr> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         if (auto& ctx = state.CurrentContext(); ctx.or_count > 0) {
             const int or_count = ctx.or_count;
@@ -1143,9 +1154,9 @@ struct Action<Grammar::or_expr> {
 };
 
 // Apply XOR
-template<>
+template <>
 struct Action<Grammar::xor_expr> {
-    template<typename ActionInput>
+    template <typename ActionInput>
     static void apply(const ActionInput&, ParserState& state) {
         if (auto& ctx = state.CurrentContext(); ctx.xor_count > 0) {
             const int xor_count = ctx.xor_count;
@@ -1190,4 +1201,4 @@ Predicate::Ptr parse_selection(const std::string& sele) {
     return state.GetResult();
 }
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail

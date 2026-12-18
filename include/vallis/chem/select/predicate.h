@@ -21,7 +21,7 @@ namespace vallis::chem::select {
 
 namespace detail {
 class Context;
-}  // namespace detail
+} // namespace detail
 
 /**
  * @brief Enumeration of all predicate types for introspection.
@@ -31,58 +31,58 @@ class Context;
  */
 enum class PredicateType {
     // Logical operators
-    AND,    ///< Logical AND of child predicates
-    OR,     ///< Logical OR of child predicates
-    NOT,    ///< Logical negation of child predicate
-    XOR,    ///< Exclusive OR of child predicates
+    AND, ///< Logical AND of child predicates
+    OR,  ///< Logical OR of child predicates
+    NOT, ///< Logical negation of child predicate
+    XOR, ///< Exclusive OR of child predicates
 
     // Atom property predicates
-    NAME,   ///< Atom name matching (supports wildcards)
-    RESN,   ///< Residue name matching
-    RESI,   ///< Residue number (supports ranges/comparisons)
-    CHAIN,  ///< Chain identifier matching
-    ELEM,   ///< Element symbol matching
-    INDEX,  ///< Atom index (supports ranges/comparisons)
-    ID,     ///< Atom serial number (supports ranges/comparisons)
-    ALT,    ///< Alternate location identifier
-    B_FACTOR,       ///< B-factor / temperature factor (supports float ranges/comparisons)
-    FRAGMENT,       ///< Fragment number (supports ranges/comparisons)
-    SECONDARY_STRUCTURE,  ///< Secondary structure type
+    NAME,                ///< Atom name matching (supports wildcards)
+    RESN,                ///< Residue name matching
+    RESI,                ///< Residue number (supports ranges/comparisons)
+    CHAIN,               ///< Chain identifier matching
+    ELEM,                ///< Element symbol matching
+    INDEX,               ///< Atom index (supports ranges/comparisons)
+    ID,                  ///< Atom serial number (supports ranges/comparisons)
+    ALT,                 ///< Alternate location identifier
+    B_FACTOR,            ///< B-factor / temperature factor (supports float ranges/comparisons)
+    FRAGMENT,            ///< Fragment number (supports ranges/comparisons)
+    SECONDARY_STRUCTURE, ///< Secondary structure type
 
     // Molecular component predicates
-    PROTEIN,    ///< Protein atoms
-    LIGAND,     ///< Small molecule ligand atoms
-    WATER,      ///< Water molecules
-    SOLVENT,    ///< Solvent molecules (water + common solvents)
-    ORGANIC,    ///< Organic small molecules
-    BACKBONE,   ///< Protein backbone atoms (N, CA, C, O)
-    METAL,      ///< Metal ions
-    CAPPING,    ///< Terminal capping groups (ACE, NME)
+    PROTEIN,  ///< Protein atoms
+    LIGAND,   ///< Small molecule ligand atoms
+    WATER,    ///< Water molecules
+    SOLVENT,  ///< Solvent molecules (water + common solvents)
+    ORGANIC,  ///< Organic small molecules
+    BACKBONE, ///< Protein backbone atoms (N, CA, C, O)
+    METAL,    ///< Metal ions
+    CAPPING,  ///< Terminal capping groups (ACE, NME)
 
     // Atom type predicates
-    HEAVY,              ///< Non-hydrogen atoms
-    HYDROGEN,           ///< All hydrogen atoms
-    POLAR_HYDROGEN,     ///< Hydrogens bonded to N, O, S
-    NONPOLAR_HYDROGEN,  ///< Hydrogens bonded to C
+    HEAVY,             ///< Non-hydrogen atoms
+    HYDROGEN,          ///< All hydrogen atoms
+    POLAR_HYDROGEN,    ///< Hydrogens bonded to N, O, S
+    NONPOLAR_HYDROGEN, ///< Hydrogens bonded to C
 
     // Expansion operators
-    BY_RES,     ///< Expand selection to complete residues
-    BY_CHAIN,   ///< Expand selection to complete chains
+    BY_RES,   ///< Expand selection to complete residues
+    BY_CHAIN, ///< Expand selection to complete chains
 
     // Distance operators
-    AROUND,     ///< Atoms within distance of selection, excluding reference
-    EXPAND,     ///< Atoms within distance of selection, including reference
-    BEYOND,     ///< Atoms outside distance of selection
+    AROUND, ///< Atoms within distance of selection, excluding reference
+    EXPAND, ///< Atoms within distance of selection, including reference
+    BEYOND, ///< Atoms outside distance of selection
 
     // Secondary structure types
-    HELIX,  ///< Alpha helix
-    SHEET,  ///< Beta sheet
-    TURN,   ///< Turn
-    LOOP,   ///< Loop/coil
+    HELIX, ///< Alpha helix
+    SHEET, ///< Beta sheet
+    TURN,  ///< Turn
+    LOOP,  ///< Loop/coil
 
     // Constants
-    ALL_MATCH,  ///< Always matches (used for 'all' keyword and empty selections)
-    NO_MATCH    ///< Never matches (used for 'none' keyword)
+    ALL_MATCH, ///< Always matches (used for 'all' keyword and empty selections)
+    NO_MATCH   ///< Never matches (used for 'none' keyword)
 };
 
 /**
@@ -139,6 +139,6 @@ public:
     [[nodiscard]] virtual std::vector<Ptr> Children() const { return {}; }
 };
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#endif  // VALLIS_SELECT_PREDICATE_H
+#endif // VALLIS_SELECT_PREDICATE_H

@@ -9,8 +9,8 @@
 #ifndef VALLIS_SELECT_DETAIL_PREDICATES_LOGICAL_PREDICATES_H
 #define VALLIS_SELECT_DETAIL_PREDICATES_LOGICAL_PREDICATES_H
 
-#include "vallis/chem/select/predicate.h"
 #include <vector>
+#include "vallis/chem/select/predicate.h"
 
 namespace vallis::chem::select::detail {
 
@@ -105,6 +105,6 @@ private:
     std::vector<Ptr> children_;
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PREDICATES_LOGICAL_PREDICATES_H
+#endif // VALLIS_SELECT_DETAIL_PREDICATES_LOGICAL_PREDICATES_H

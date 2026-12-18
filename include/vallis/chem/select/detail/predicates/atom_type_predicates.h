@@ -64,6 +64,6 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::NONPOLAR_HYDROGEN; }
 };
 
-}  // namespace vallis::chem::select::detail
+} // namespace vallis::chem::select::detail
 
-#endif  // VALLIS_SELECT_DETAIL_PREDICATES_ATOM_TYPE_PREDICATES_H
+#endif // VALLIS_SELECT_DETAIL_PREDICATES_ATOM_TYPE_PREDICATES_H

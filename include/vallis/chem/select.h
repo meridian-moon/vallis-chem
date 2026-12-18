@@ -40,19 +40,19 @@ class Tagger;
  */
 namespace detail {
 class Context;
-}  // namespace detail
+} // namespace detail
 
-}  // namespace vallis::chem::select
+} // namespace vallis::chem::select
 
-#include "vallis/chem/select/error.h"
-#include "vallis/chem/select/predicate.h"
-#include "vallis/chem/select/selection.h"
-#include "vallis/chem/select/select.h"
+#include "vallis/chem/select/atom_bond_set.h"
+#include "vallis/chem/select/custom_predicates.h"
 #include "vallis/chem/select/detail/context.h"
 #include "vallis/chem/select/detail/parser.h"
-#include "vallis/chem/select/tagger.h"
+#include "vallis/chem/select/error.h"
+#include "vallis/chem/select/predicate.h"
 #include "vallis/chem/select/residue_selector.h"
-#include "vallis/chem/select/custom_predicates.h"
-#include "vallis/chem/select/atom_bond_set.h"
+#include "vallis/chem/select/select.h"
+#include "vallis/chem/select/selection.h"
+#include "vallis/chem/select/tagger.h"
 
-#endif  // VALLIS_SELECT_H
+#endif // VALLIS_SELECT_H
