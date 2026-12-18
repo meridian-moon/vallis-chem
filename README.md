@@ -427,7 +427,7 @@ print(sele.is_empty())  # False
 Functions are snake_case and classes are PascalCase. A parse failure raises
 `ValueError`. `Select`, `ResidueSelector`, `HasResidueName` and `HasAtomName`
 are Python classes that OpenEye accepts as atom predicates, so `mol.GetAtoms(pred)`
-calls back into C++ once per atom; use `select.select` or `select.count` when
+makes one Python call per atom; use `select.select` or `select.count` when
 you need only the result.
 
 ### C++
