@@ -1350,7 +1350,7 @@ oehealth	ReferenceData.ResidueBondsConnectExactlyTheHeavyAtoms	bio	ReferenceData
 oehealth	ReferenceData.SpotValuesMatchEnghHuber2001	bio	ReferenceData.SpotValuesMatchEnghHuber2001	4	
 oehealth	Sasa.AlternateLocationsNeverShieldAcrossConformers	chem	Sasa.AlternateLocationsNeverShieldAcrossConformers	1	
 oehealth	Sasa.BlankTargetIgnoresCodesOfSpheresTooFarToShield	chem	Sasa.BlankTargetIgnoresCodesOfSpheresTooFarToShield	1	
-oehealth	Sasa.BlankTargetUsesCodesFromAnySphere	chem	Sasa.BlankTargetUsesCodesFromAnySphere	1	
+oehealth	Sasa.BlankTargetUsesCodesFromAnySphere	chem	Sasa.FarCodedSpheresAddNoView	1	
 oehealth	Sasa.CoveringIsStrict	chem	Sasa.CoveringIsStrict	1	
 oehealth	Sasa.IsolatedSphereIsFullyExposed	chem	Sasa.IsolatedSphereIsFullyExposed	1	
 oehealth	Sasa.NonFiniteSpheresGiveNanAndNeverShield	chem	Sasa.NonFiniteSpheresGiveNanAndNeverShield	1	
