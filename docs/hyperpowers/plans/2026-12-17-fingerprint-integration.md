@@ -129,7 +129,7 @@ git commit -m "test: record oefp and vallis-chem baselines and the fingerprint d
 
 **Files:**
 - Create: `scripts/migration/api_inventory.py`, `docs/migration/oefp-inventory.tsv`
-- Test: `tests/migration/test_api_map.py`
+- Test: `tests/migration/test_oefp_inventory.py`
 
 **Interfaces:**
 - Produces: `api_inventory.py cpp --include-root <dir> --namespace <ns> [--methods] [-I <dir>...]`, printing TSV rows `language kind name header` (`language` is `C++`) for every public class, struct, enum, nested type, type alias, free function (one row per name), comparison operator (`operator==(T, T)`), `extern`/`constexpr` constant and non-guard macro declared in a header under `<dir>`; with `--methods`, also one row per public method as `Class::Method`. Declarations come from `clang++ -std=c++17 -Xclang -ast-dump=json -fsyntax-only` over each header (with the OpenEye include directory on `-I`), not regular expressions. Macros do not appear in that AST, so they come from a second pass, `clang++ -std=c++17 -E -dD` over each header, keeping `#define`s whose line marker names a file under `<dir>` and dropping each header's include guard (the macro tested by its leading `#ifndef`). Names are written relative to `<ns>` (`--namespace vallis::chem` turns `vallis::chem::fingerprint::Batch` into `fingerprint::Batch`).
@@ -159,7 +159,7 @@ def test_inventory_has_both_languages_and_the_version_macros():
 
 - [ ] **Step 2: Run it to verify it fails**
 
-Run: `.venv/bin/python -m pytest tests/migration/test_api_map.py -v`
+Run: `.venv/bin/python -m pytest tests/migration/test_oefp_inventory.py -v`
 Expected: FAIL (inventory file missing)
 
 - [ ] **Step 3: Implement `api_inventory.py` and generate `docs/migration/oefp-inventory.tsv` at `df00397`**
@@ -173,7 +173,7 @@ Expected: PASS. If the inventory finds a symbol the map lacks, add its row to th
 - [ ] **Step 5: Commit**
 
 ```bash
-git add scripts/migration/api_inventory.py docs/migration/oefp-inventory.tsv tests/migration/test_api_map.py docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv
+git add scripts/migration/api_inventory.py docs/migration/oefp-inventory.tsv tests/migration/test_oefp_inventory.py docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv
 git commit -m "test: inventory oefp's public API independently of the API map"
 ```
 
@@ -327,7 +327,7 @@ git commit -m "ci: cache the static Arrow build per platform and Arrow version"
 - Modify: `CMakeLists.txt`, `swig/CMakeLists.txt`, `tests/cpp/CMakeLists.txt`, `python/vallis/chem/__init__.py`, `python/pyproject.toml` and `pyproject.toml` (entry points, package data), `.clang-format`/`.clang-tidy`/`scripts/lint_cpp.sh` path filters, `cmake/VallisChemPruneSdk.cmake`, `README.md`, `docs/migration/disposition-fingerprint.tsv`
 
 **Interfaces:**
-- Produces: C++ namespaces `vallis::chem::io` (sub-namespaces `structure`, `builtin`, `cube`, `oechem`, `detail` unchanged) and `vallis::chem::health` (`ligand`, `geometry`, `data` unchanged); macros `VALLIS_IO_*`, `VALLIS_HEALTH_*`; SWIG modules `%module(package="vallis.chem") _io` and `_health`, extensions `_io_ext`, `_health_ext`; `VALLIS_CHEM_MODULES io health`; Python `vallis.chem.io`, `vallis.chem.health`, `vallis.chem.health.cli`, `vallis.chem.health.view`; entry-point group `vallis.chem.io.plugins`; console script `molhealth` → `vallis.chem.health.cli:main` (name unchanged).
+- Produces: C++ namespaces `vallis::chem::io` (sub-namespaces `structure`, `builtin`, `cube`, `oechem`, `detail` unchanged) and `vallis::chem::health` (`ligand`, `geometry`, `data` unchanged); macros `VALLIS_IO_*`, `VALLIS_HEALTH_*`; SWIG modules `%module(package="vallis.chem") _io` and `_health`, extensions `_io_ext`, `_health_ext`; `VALLIS_CHEM_MODULES io health`; Python `vallis.chem.io`, `vallis.chem.health`, `vallis.chem.health.cli`, `vallis.chem.health.view`; entry-point group `vallis.chem.io.plugins`; console script `mol_doctor` → `vallis.chem.health.cli:main` (name unchanged). Correction (2026-12-17), decision "The `molhealth` command keeps its name": the existing command is `mol_doctor` (`pyproject.toml`, `python/pyproject.toml`, README); it keeps that name.
 
 - [ ] **Step 1: Move the files with `git mv` and rewrite paths, namespaces, macros, include guards, SWIG module names and Python imports**
 
@@ -430,7 +430,7 @@ Expected: FAIL on the new names
 
 - [ ] **Step 3: Rename; update the CLI, view module and golden files' Python calls; add the vallis-bio follow-up to `BACKLOG.md`**
 
-The BACKLOG entry lists the spec's "vallis-bio follow-up" items verbatim. The `molhealth` CLI's output must not change: `tests/python/health/test_cli_golden.py` is the check.
+The BACKLOG entry lists the spec's "vallis-bio follow-up" items verbatim. The `mol_doctor` CLI's output must not change: `tests/python/health/test_cli_golden.py` is the check.
 
 - [ ] **Step 4: Rebuild and run the stage 2 manifest check**
 
@@ -800,7 +800,7 @@ def test_removed_and_internal_names_are_not_public():
         assert short_name(row["new"]) not in public, row["new"]
 
 def test_cpp_destinations_exist():
-    declared = inventory(include_root="include", namespace="vallis::chem")
+    declared = inventory(include_root="include/vallis/chem", namespace="vallis::chem")
     for row in api_rows(language="C++", dispositions={"renamed", "internal"}):
         assert row["new"] in declared, row["new"]
 ```
@@ -1058,7 +1058,7 @@ git commit -m "feat: read and write Arrow and Parquet tables in io"
 **Depends on:** Task 22, Task 20
 
 **Files:**
-- Create: `src/detail/arrow_export.h`, `src/detail/arrow_export.cpp`, `tests/cpp/fingerprint/test_arrow.cpp`, `tests/python/fingerprint/test_arrow.py`
+- Create: `src/detail/arrow_export.h`, `src/detail/arrow_export.cpp`, `tests/cpp/fingerprint/test_arrow.cpp`, `tests/python/fingerprint/test_fingerprint_arrow.py`
 - Modify: `fingerprint::Batch`, `SparseBatch`, `CountBatch` (storage and `IdentityColumns` held privately by `std::shared_ptr<Storage>` and `std::shared_ptr<IdentityColumns>`, exposed only through const accessors; `Append` and `Reserve*` replace the pointer with a copy first when `use_count() > 1`, and otherwise mutate in place), `swig/fingerprint.i`, `python/vallis/chem/fingerprint/__init__.py`
 
 **Interfaces:**
@@ -1107,7 +1107,7 @@ git commit -m "feat: export fingerprint batches to Arrow without copying"
 
 **Files:**
 - Delete: `include/vallis/chem/descriptor/arrow.h`, `include/vallis/chem/descriptor/atom_arrow.h` and their sources
-- Create: `tests/cpp/descriptor/test_arrow.cpp`, `tests/python/descriptor/test_arrow.py`, `tests/data/descriptor/oefp-0.3-descriptors.arrow` (written by oefp at `df00397`)
+- Create: `tests/cpp/descriptor/test_arrow.cpp`, `tests/python/descriptor/test_descriptor_batch_arrow.py`, `tests/data/descriptor/oefp-0.3-descriptors.arrow` (written by oefp at `df00397`)
 - Modify: `descriptor::Batch`, `AtomBatch`, `BondBatch` (shared storage as Task 23), `swig/descriptor.i`, `python/vallis/chem/descriptor/__init__.py`, ported Arrow tests (`test_descriptor_arrow.*`, `test_kallisto_batch_arrow.cpp`) rewritten to the new API, `cmake/VallisChemPruneSdk.cmake` (drop the exclusion Task 11 added)
 
 **Interfaces:**
@@ -1161,7 +1161,7 @@ git commit -m "feat: export descriptor batches through io tables and drop oefp's
 
 **Risk tier:** low — verification only
 
-**Depends on:** Task 24
+**Depends on:** Task 24, Task 17
 
 **Files:**
 - Modify: `tests/python/test_api_map.py`
@@ -1188,7 +1188,7 @@ def test_arrow_headers_are_gone():
 
 - [ ] **Step 2: Run the Arrow tests under pyarrow 14**
 
-Run: `uv pip install --python .venv-pyarrow14/bin/python "openeye-toolkits>=2026.1" --index-url https://pypi.anaconda.org/openeye/simple`, then `uv pip install --python .venv-pyarrow14/bin/python --config-settings editable_mode=compat -e python/`, then `.venv-pyarrow14/bin/python -m pytest tests/python/io/test_table.py tests/python/fingerprint/test_arrow.py tests/python/descriptor/test_arrow.py -v`
+Run: `uv pip install --python .venv-pyarrow14/bin/python "openeye-toolkits>=2026.1" --index-url https://pypi.anaconda.org/openeye/simple`, then `uv pip install --python .venv-pyarrow14/bin/python --config-settings editable_mode=compat -e python/`, then `.venv-pyarrow14/bin/python -m pytest tests/python/io/test_table.py tests/python/fingerprint/test_fingerprint_arrow.py tests/python/descriptor/test_descriptor_batch_arrow.py -v`
 Expected: the same outcomes as under `.venv`. A failure here means the README's "pyarrow 14 or newer" claim is wrong: surface it to your human partner, who decides between a fix and a narrower claim.
 
 - [ ] **Step 3: Clean build; manifest through stage 6; symbol check; lint**
