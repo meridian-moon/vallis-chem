@@ -31,7 +31,9 @@ public:
 ///
 /// Ids of the form ``a<N>`` (no leading zero) are reserved for ids the set
 /// generates, so a caller-chosen id can never collide with a later generated
-/// one. Reading code that restores saved annotations bypasses that rule.
+/// one. Every id matching that form is reserved, however many digits it has.
+/// Generation stops with std::overflow_error before a<SIZE_MAX>. Reading code that restores saved
+/// annotations bypasses that rule.
 class AnnotationSet {
 public:
     /// \brief Validate and store an annotation and return its id.
@@ -73,8 +75,11 @@ private:
     friend class detail::AnnotationSetAccess;
 
     /// \brief Like Add but allows reserved ids and keeps the counter above restored ones.
+    ///
+    /// Throws std::invalid_argument for a reserved id whose number does not fit
+    /// in size_t or equals SIZE_MAX, which would wrap the counter.
     std::string AddRestoring(Annotation annotation);
-    std::string Insert(Annotation annotation);
+    std::string Insert(Annotation annotation, bool restoring);
 
     std::vector<Annotation> annotations_;
     std::unordered_map<std::string, std::size_t> positions_;

@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 
@@ -169,4 +170,43 @@ TEST(AnnotationSet, RestoringKeepsTheGeneratedCounterAboveRestoredIds) {
     // A restored id below the counter does not lower it.
     detail::AnnotationSetAccess::AddRestoring(s, note_with_id("a2"));
     EXPECT_EQ(s.Add(Annotation("note")), "a7");
+}
+
+TEST(AnnotationSet, ReservedFormIsLexicalSoHugeNumbersAreRejectedToo) {
+    AnnotationSet s;
+    const std::string huge = "a" + std::string(100, '9');
+    try {
+        s.Add(note_with_id(huge));
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_EQ(std::string(e.what()), "id '" + huge + "' is reserved for generated ids");
+    }
+    EXPECT_THROW(s.Add(note_with_id("a18446744073709551616")), std::invalid_argument);
+    EXPECT_EQ(s.Size(), 0u);
+}
+
+TEST(AnnotationSet, RestoringAnIdTheCounterCannotPassThrowsAndLeavesTheSetUnchanged) {
+    AnnotationSet s;
+    const std::string max_id = "a" + std::to_string(SIZE_MAX);
+    try {
+        detail::AnnotationSetAccess::AddRestoring(s, note_with_id(max_id));
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_EQ(std::string(e.what()), "id '" + max_id + "' is too large for a generated id");
+    }
+    EXPECT_THROW(
+        detail::AnnotationSetAccess::AddRestoring(s, note_with_id("a18446744073709551616")),
+        std::invalid_argument);
+    EXPECT_EQ(s.Size(), 0u);
+    EXPECT_EQ(s.Add(Annotation("note")), "a1");
+}
+
+TEST(AnnotationSet, GeneratedIdsStopBeforeTheCounterWouldWrap) {
+    AnnotationSet s;
+    detail::AnnotationSetAccess::AddRestoring(s, note_with_id("a" + std::to_string(SIZE_MAX - 2)));
+    EXPECT_EQ(s.Add(Annotation("note")), "a" + std::to_string(SIZE_MAX - 1));
+    // a<SIZE_MAX> is never generated, so the counter cannot wrap to a0.
+    const std::size_t before = s.Size();
+    EXPECT_THROW(s.Add(Annotation("note")), std::overflow_error);
+    EXPECT_EQ(s.Size(), before);
 }
