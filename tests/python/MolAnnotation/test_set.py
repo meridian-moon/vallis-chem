@@ -222,3 +222,31 @@ def test_copied_set_keeps_working_queries():
     s.Remove("a1")
     assert len(c.find(residue=residue)) == 1
     assert s.find(residue=residue) == []
+
+
+def test_merge_renumbers_reserved_ids():
+    from vallis.chem.MolAnnotation import Annotation, AnnotationSet
+
+    a = AnnotationSet()
+    a.Add(Annotation("note"))
+    b = AnnotationSet()
+    b.Add(Annotation("note"))
+    a.Merge(b)
+    assert [x.GetId() for x in a.Annotations()] == ["a1", "a2"]
+
+
+def test_merge_given_id_clash_raises_value_error_and_keeps_the_set():
+    from vallis.chem.MolAnnotation import Annotation, AnnotationSet
+
+    a = AnnotationSet()
+    first = Annotation("note")
+    first.SetId("kinase")
+    a.Add(first)
+    b = AnnotationSet()
+    b.Add(Annotation("note"))
+    second = Annotation("note")
+    second.SetId("kinase")
+    b.Add(second)
+    with pytest.raises(ValueError, match="kinase"):
+        a.Merge(b)
+    assert len(a) == 1

@@ -127,6 +127,15 @@ public:
     /// \brief Copies of every sequence map in insertion order.
     std::vector<SequenceMap> SequenceMaps() const { return sequence_maps_; }
 
+    /// \brief Add another set's references, then maps, then annotations, each in its order.
+    ///
+    /// References and maps follow the rules of AddReference and AddSequenceMap. An incoming
+    /// id of the reserved ``a<N>`` form that is already used here is renumbered to the next
+    /// free ``a<N>``; any other used id throws std::invalid_argument. Annotations do not
+    /// refer to one another by id, so renumbering needs no further rewriting. On any throw
+    /// the set is unchanged.
+    void Merge(const AnnotationSet& other);
+
 private:
     friend class detail::AnnotationSetAccess;
 

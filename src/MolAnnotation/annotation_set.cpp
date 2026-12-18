@@ -140,6 +140,28 @@ std::string AnnotationSet::Insert(Annotation annotation, bool restoring) {
     return id;
 }
 
+void AnnotationSet::Merge(const AnnotationSet& other) {
+    // Work on a copy and swap it in, so a throw part-way leaves this set unchanged.
+    // The copy also makes merging a set into itself safe.
+    AnnotationSet merged(*this);
+    for (const ReferenceSequence& reference : other.references_) {
+        merged.AddReference(reference);
+    }
+    for (const SequenceMap& map : other.sequence_maps_) {
+        merged.AddSequenceMap(map);
+    }
+    for (const Annotation& incoming : other.annotations_) {
+        Annotation annotation = incoming;
+        const std::string& id = annotation.GetId();
+        if (is_generated_form(id) && merged.positions_.count(id) != 0) {
+            // An empty id makes Insert generate the next free a<N>.
+            annotation.SetId("");
+        }
+        merged.Insert(std::move(annotation), true);
+    }
+    *this = std::move(merged);
+}
+
 std::string AnnotationSet::Add(Annotation annotation) {
     const std::string& id = annotation.GetId();
     if (is_generated_form(id)) {
