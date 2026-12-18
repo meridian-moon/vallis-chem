@@ -202,9 +202,9 @@ function(vallis_link_arrow_private target)
         # options precede the libraries on the command line, so every archive
         # member is resolved, as hidden, from these entries; the plain archive
         # entries that follow have nothing left to supply.
-        foreach(_vallis_arrow_lib IN ITEMS VallisArrow::parquet VallisArrow::arrow VallisArrow::bundled)
+        foreach(_vallis_arrow_imported IN ITEMS VallisArrow::parquet VallisArrow::arrow VallisArrow::bundled)
             target_link_options(${target} PRIVATE
-                "LINKER:-load_hidden,$<TARGET_FILE:${_vallis_arrow_lib}>")
+                "LINKER:-load_hidden,$<TARGET_FILE:${_vallis_arrow_imported}>")
         endforeach()
     endif()
 endfunction()
