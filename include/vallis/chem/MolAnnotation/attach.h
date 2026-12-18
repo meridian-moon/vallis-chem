@@ -65,9 +65,10 @@ struct MirrorOptions {
 /// kind, or the kind and type, of one of the atom's annotations matches. The names of the atom
 /// tags written are recorded, sorted and separated by spaces, in the molecule's string
 /// ANNOTATION_MIRROR_TAGS_TAG. Unresolved targets are skipped. The mirror is never read back:
-/// the set stays the source of truth.
-/// \throws std::invalid_argument for an empty entry or one whose tag would be
-///         ANNOTATION_IDS_TAG.
+/// the set stays the source of truth. Existing atom data under a tag the mirror writes is
+/// replaced.
+/// \throws std::invalid_argument for an empty entry, one holding whitespace, or one whose tag
+///         would be ANNOTATION_IDS_TAG.
 void mirror_to_atoms(OEChem::OEMolBase& mol, const AnnotationSet& set,
                      const MirrorOptions& options = {});
 
