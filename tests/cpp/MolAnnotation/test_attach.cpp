@@ -9,6 +9,8 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -158,25 +160,44 @@ TEST(Attach, DesignUnitRoundTripThroughOedu) {
 
 TEST(Attach, LargeUtf8SetSurvives) {
     ScratchDir dir;
-    const std::string path = (dir.path / "large.oedu").string();
+    const std::string du_path = (dir.path / "large.oedu").string();
+    const std::string mol_path = (dir.path / "large.oeb").string();
     const std::string big(200000, 'y');
     const std::string label = "β-strand ✓";
+    Provenance provenance;
+    provenance.source = "Données «expérimentales»";
+    provenance.source_version = "版本 2026_01";
+    provenance.record_id = "Ω-P00533";
+    provenance.evidence = {"ECO:0000269 — vérifié", "証拠"};
+    provenance.references = {{"Литература", "№ 12345", "https://example.org/ü?q=β"}};
+    provenance.created_by = "Zoë Ångström";
     AnnotationSet set;
     RegionAnnotation region = RegionAnnotation::OfResidues(REGION_HELIX, "A", 10, ' ', 20, ' ');
     region.SetLabel(label);
     region.SetProperty("big", Value::FromString(big));
+    region.SetProvenance(provenance);
     const std::string id = set.Add(region);
     OEBio::OEDesignUnit du;
     make_6lu7_design_unit(du);
     set_annotations(du, set);
-    ASSERT_TRUE(OEBio::OEWriteDesignUnit(path, du));
+    ASSERT_TRUE(OEBio::OEWriteDesignUnit(du_path, du));
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    set_annotations(mol, set);
+    write_oeb(mol_path, mol);
 
-    OEBio::OEDesignUnit back;
-    ASSERT_TRUE(OEBio::OEReadDesignUnit(path, back));
-    const AnnotationSet read = get_annotations(back);
-    ASSERT_EQ(read.Size(), 1u);
-    EXPECT_EQ(read.Get(id).GetLabel(), label);
-    EXPECT_EQ(read.Get(id).GetProperty("big").AsString(), big);
+    OEBio::OEDesignUnit du_back;
+    ASSERT_TRUE(OEBio::OEReadDesignUnit(du_path, du_back));
+    OEChem::OEGraphMol mol_back;
+    read_oeb(mol_path, mol_back);
+    for (const AnnotationSet& read : {get_annotations(du_back), get_annotations(mol_back)}) {
+        ASSERT_EQ(read.Size(), 1u);
+        EXPECT_EQ(read.Get(id).GetLabel(), label);
+        EXPECT_EQ(read.Get(id).GetProperty("big").AsString(), big);
+        EXPECT_EQ(read.Get(id).GetProvenance(), provenance);
+        EXPECT_EQ(read.Get(id).GetProvenance().source, provenance.source);
+        EXPECT_EQ(read.Get(id).GetProvenance().created_by, provenance.created_by);
+    }
 }
 
 TEST(Attach, MissingTagGivesAnEmptySetAndClearRemovesIt) {
@@ -328,6 +349,148 @@ TEST(AtomMirror, EntriesThatCollideWithTheIdsTagAreRejected) {
     EXPECT_THROW(mirror_to_atoms(mol, catalytic_cys3_set(), options), std::invalid_argument);
     options.kinds = {""};
     EXPECT_THROW(mirror_to_atoms(mol, catalytic_cys3_set(), options), std::invalid_argument);
+    options.kinds = {".catalytic"};
+    EXPECT_THROW(mirror_to_atoms(mol, catalytic_cys3_set(), options), std::invalid_argument);
+    options.kinds = {"site."};
+    EXPECT_THROW(mirror_to_atoms(mol, catalytic_cys3_set(), options), std::invalid_argument);
+}
+
+TEST(AtomMirror, IdsWithWhitespaceAreRejectedBeforeTheMoleculeChanges) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        a->SetStringData("other", "kept");
+    }
+    MirrorOptions options;
+    options.kinds = {"site"};
+    mirror_to_atoms(mol, catalytic_cys3_set(), options);
+    const std::string record = mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG);
+
+    for (const std::string bad : {"active site", "active\tsite", "active\nsite"}) {
+        AnnotationSet set = catalytic_cys3_set();
+        const ResidueKey cys = residue("A", 3, "CYS");
+        SiteAnnotation site = SiteAnnotation::Catalytic(cys, atom(cys, "SG"));
+        site.SetId(bad);
+        ASSERT_EQ(set.Add(site), bad);
+        try {
+            mirror_to_atoms(mol, set, options);
+            FAIL() << "expected std::invalid_argument";
+        } catch (const std::invalid_argument& e) {
+            EXPECT_EQ(std::string(e.what()),
+                      "annotation id '" + bad + "' contains whitespace and cannot be mirrored");
+        }
+        EXPECT_EQ(mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG), record);
+        for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+            EXPECT_EQ(a->GetStringData("other"), "kept");
+            if (in_residue(*a, 3)) {
+                EXPECT_EQ(a->GetStringData(ANNOTATION_IDS_TAG), "a1");
+                EXPECT_TRUE(a->GetBoolData("vallis.site"));
+            } else {
+                EXPECT_FALSE(a->HasData(ANNOTATION_IDS_TAG));
+            }
+        }
+    }
+}
+
+TEST(AtomMirror, ClearIgnoresRecordedTagsTheMirrorDoesNotOwn) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    const std::vector<std::string> malformed = {"vallis.", "vallis..x", "vallis.site.",
+                                                "vallis.extra"};
+    bool string_flag = true;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        a->SetStringData("other", "kept");
+        if (string_flag) {
+            a->SetStringData("vallis.health.flag", "sick");
+        } else {
+            a->SetIntData("vallis.health.flag", 7);
+        }
+        string_flag = !string_flag;
+        if (in_residue(*a, 3)) {
+            // Bool data under a recorded, well-formed tag is the mirror's to remove.
+            a->SetBoolData("vallis.site", true);
+        } else {
+            a->SetIntData("vallis.site", 5);
+            a->SetIntData(ANNOTATION_IDS_TAG, 9);
+        }
+        for (const std::string& name : malformed) {
+            a->SetBoolData(name.c_str(), true);
+        }
+    }
+    mol.SetStringData(ANNOTATION_MIRROR_TAGS_TAG,
+                      "other vallis.health.flag vallis.site vallis.annotation_ids vallis. "
+                      "vallis..x vallis.site.");
+
+    const auto expect_kept = [&]() {
+        bool string_expected = true;
+        for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+            EXPECT_EQ(a->GetStringData("other"), "kept");
+            if (string_expected) {
+                EXPECT_EQ(a->GetStringData("vallis.health.flag"), "sick");
+            } else {
+                EXPECT_EQ(a->GetIntData("vallis.health.flag"), 7);
+            }
+            string_expected = !string_expected;
+            if (!in_residue(*a, 3)) {
+                EXPECT_EQ(a->GetIntData("vallis.site"), 5);
+                EXPECT_EQ(a->GetIntData(ANNOTATION_IDS_TAG), 9);
+            }
+            for (const std::string& name : malformed) {
+                EXPECT_TRUE(a->GetBoolData(name.c_str())) << name;
+            }
+        }
+    };
+
+    clear_atom_mirror(mol);
+    expect_kept();
+    EXPECT_FALSE(mol.HasData(ANNOTATION_MIRROR_TAGS_TAG));
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        if (in_residue(*a, 3)) {
+            EXPECT_FALSE(a->HasData("vallis.site"));
+        }
+    }
+
+    MirrorOptions options;
+    options.kinds = {"site.catalytic"};
+    mirror_to_atoms(mol, catalytic_cys3_set(), options);
+    expect_kept();
+    clear_atom_mirror(mol);
+    expect_kept();
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        EXPECT_FALSE(a->HasData("vallis.site.catalytic"));
+        if (in_residue(*a, 3)) {
+            EXPECT_FALSE(a->HasData(ANNOTATION_IDS_TAG));
+        }
+    }
+}
+
+TEST(AtomMirror, RecordNamesEveryMirrorTagOnTheAtoms) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    AnnotationSet set = catalytic_cys3_set();
+    set.Add(RegionAnnotation::OfResidues(REGION_HELIX, "A", 7, ' ', 19, ' '));
+    MirrorOptions options;
+    options.kinds = {"site", "region.helix", "region"};
+    mirror_to_atoms(mol, set, options);
+
+    std::set<std::string> on_atoms;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        for (OESystem::OEIter<OESystem::OEBaseData> d = a->GetDataIter(); d; ++d) {
+            on_atoms.insert(OESystem::OEGetTag(d->GetTag()));
+        }
+    }
+    std::istringstream record(mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG));
+    std::set<std::string> recorded;
+    for (std::string name; record >> name;) {
+        recorded.insert(name);
+    }
+    for (const std::string& name : on_atoms) {
+        if (name.rfind("vallis.", 0) == 0) {
+            EXPECT_EQ(recorded.count(name), 1u) << name;
+        }
+    }
+    EXPECT_EQ(recorded, (std::set<std::string>{ANNOTATION_IDS_TAG, "vallis.region",
+                                               "vallis.region.helix", "vallis.site"}));
 }
 
 } // namespace Vallis::MolAnnotation

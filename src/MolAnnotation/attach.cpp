@@ -32,12 +32,27 @@ const std::string* string_data(const OESystem::OEBase& obj, unsigned tag, bool& 
     return &obj.GetData<std::string>(tag);
 }
 
+/// True when ``tag`` holds data and every value under it has ``type``.
+bool holds_only(const OESystem::OEBase& obj, unsigned tag, const void* type) {
+    bool any = false;
+    for (OESystem::OEIter<OESystem::OEBaseData> data = obj.GetDataIter(tag); data; ++data) {
+        if (data->GetDataType() != type) {
+            return false;
+        }
+        any = true;
+    }
+    return any;
+}
+
 /// Replace whatever ``tag`` holds with ``value``.
 ///
-/// OEBase::SetData refuses to overwrite data of another type, so the old data goes first.
+/// OEBase::SetData refuses to overwrite data of another type, so such data goes first. Data of
+/// the same type is overwritten in place, so a failing SetData cannot lose it.
 template <typename T>
 void replace_data(OESystem::OEBase& obj, unsigned tag, const T& value) {
-    obj.DeleteData(tag);
+    if (obj.HasData(tag) && !holds_only(obj, tag, OESystem::OEGetDataType<T>())) {
+        obj.DeleteData(tag);
+    }
     if (!obj.SetData(tag, value)) {
         throw std::runtime_error(std::string("cannot set generic data '") +
                                  OESystem::OEGetTag(tag) + "'");
@@ -74,17 +89,44 @@ std::string joined(const std::vector<std::string>& words) {
     return text;
 }
 
+bool has_whitespace(const std::string& text) {
+    return std::any_of(text.begin(), text.end(),
+                       [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; });
+}
+
+/// True for ``<kind>`` or ``<kind>.<type>`` with a non-empty kind and type and no whitespace.
+///
+/// The same rule decides which entries mirror_to_atoms accepts and which recorded tags
+/// clear_atom_mirror acts on, so the clear can remove everything the mirror wrote and nothing
+/// a hand-edited record names outside that form.
+bool is_mirror_entry(const std::string& entry) {
+    if (entry.empty() || has_whitespace(entry)) {
+        return false;
+    }
+    const std::string::size_type dot = entry.find('.');
+    return dot == std::string::npos || (dot > 0 && dot + 1 < entry.size());
+}
+
 /// Every mirror entry becomes one atom tag name; the record of those names is space-separated,
 /// so an entry with whitespace would split into names clear_atom_mirror must not touch.
 void check_mirror_entries(const std::vector<std::string>& entries) {
     for (const std::string& entry : entries) {
-        const bool has_space = std::any_of(entry.begin(), entry.end(), [](char c) {
-            return std::isspace(static_cast<unsigned char>(c)) != 0;
-        });
-        if (entry.empty() || has_space || std::string("vallis.") + entry == ANNOTATION_IDS_TAG) {
+        if (!is_mirror_entry(entry) || std::string("vallis.") + entry == ANNOTATION_IDS_TAG) {
             throw std::invalid_argument("mirror kind entry '" + entry +
-                                        "' is empty, holds whitespace or names " +
+                                        "' is not <kind> or <kind>.<type> without whitespace, "
+                                        "or names " +
                                         ANNOTATION_IDS_TAG);
+        }
+    }
+}
+
+/// ANNOTATION_IDS_TAG joins ids with spaces, so an id holding whitespace would read back as
+/// several ids.
+void check_mirror_ids(const AnnotationSet& set) {
+    for (const Annotation& annotation : set.Annotations()) {
+        if (has_whitespace(annotation.GetId())) {
+            throw std::invalid_argument("annotation id '" + annotation.GetId() +
+                                        "' contains whitespace and cannot be mirrored");
         }
     }
 }
@@ -120,10 +162,18 @@ void clear_annotations(OEBio::OEDesignUnit& du) { du.DeleteData(ANNOTATIONS_TAG)
 void mirror_to_atoms(OEChem::OEMolBase& mol, const AnnotationSet& set,
                      const MirrorOptions& options) {
     check_mirror_entries(options.kinds);
+    check_mirror_ids(set);
     clear_atom_mirror(mol);
     const Resolution resolution = resolve(set, mol);
 
-    const unsigned ids_tag = OESystem::OEGetTag(ANNOTATION_IDS_TAG);
+    // Plan every write before making any, so the record can name each tag that may be present
+    // before the first atom changes; a failure part way then leaves a record clear can use.
+    struct AtomWrite {
+        OEChem::OEAtomBase* atom;
+        std::string ids;
+        std::set<std::string> tags;
+    };
+    std::vector<AtomWrite> writes;
     std::unordered_map<std::string, std::vector<std::string>> kind_tags_of;
     std::set<std::string> written;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -131,41 +181,61 @@ void mirror_to_atoms(OEChem::OEMolBase& mol, const AnnotationSet& set,
         if (ids.empty()) {
             continue;
         }
-        std::set<std::string> atom_tags;
+        AtomWrite write{&*atom, joined(ids), {}};
         for (const std::string& id : ids) {
             auto found = kind_tags_of.find(id);
             if (found == kind_tags_of.end()) {
                 found = kind_tags_of.emplace(id, kind_tags_for(set.Get(id), options.kinds)).first;
             }
-            atom_tags.insert(found->second.begin(), found->second.end());
+            write.tags.insert(found->second.begin(), found->second.end());
         }
-        replace_data(*atom, ids_tag, joined(ids));
         written.insert(ANNOTATION_IDS_TAG);
-        for (const std::string& name : atom_tags) {
-            replace_data(*atom, OESystem::OEGetTag(name), true);
-            written.insert(name);
-        }
+        written.insert(write.tags.begin(), write.tags.end());
+        writes.push_back(std::move(write));
     }
-    if (!written.empty()) {
-        replace_data(mol, OESystem::OEGetTag(ANNOTATION_MIRROR_TAGS_TAG),
-                     joined({written.begin(), written.end()}));
+    if (writes.empty()) {
+        return;
+    }
+
+    replace_data(mol, OESystem::OEGetTag(ANNOTATION_MIRROR_TAGS_TAG),
+                 joined({written.begin(), written.end()}));
+    const unsigned ids_tag = OESystem::OEGetTag(ANNOTATION_IDS_TAG);
+    for (const AtomWrite& write : writes) {
+        replace_data(*write.atom, ids_tag, write.ids);
+        for (const std::string& name : write.tags) {
+            replace_data(*write.atom, OESystem::OEGetTag(name), true);
+        }
     }
 }
 
 void clear_atom_mirror(OEChem::OEMolBase& mol) {
     const unsigned record_tag = OESystem::OEGetTag(ANNOTATION_MIRROR_TAGS_TAG);
-    std::set<unsigned> tags = {OESystem::OEGetTag(ANNOTATION_IDS_TAG)};
+    const unsigned ids_tag = OESystem::OEGetTag(ANNOTATION_IDS_TAG);
+    const std::string prefix = "vallis.";
+    // The record is read from files, so it only selects among names the mirror could have
+    // written; anything else it names is left alone.
+    std::set<unsigned> kind_tags;
     bool present = false;
     if (const std::string* record = string_data(mol, record_tag, present)) {
         std::istringstream names(*record);
         std::string name;
         while (names >> name) {
-            tags.insert(OESystem::OEGetTag(name));
+            if (name != ANNOTATION_IDS_TAG && name.rfind(prefix, 0) == 0 &&
+                is_mirror_entry(name.substr(prefix.size()))) {
+                kind_tags.insert(OESystem::OEGetTag(name));
+            }
         }
     }
+    const void* string_type = OESystem::OEGetDataType<std::string>();
+    const void* bool_type = OESystem::OEGetDataType<bool>();
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        for (const unsigned tag : tags) {
-            atom->DeleteData(tag);
+        if (holds_only(*atom, ids_tag, string_type)) {
+            atom->DeleteData(ids_tag);
+        }
+        for (const unsigned tag : kind_tags) {
+            if (holds_only(*atom, tag, bool_type)) {
+                atom->DeleteData(tag);
+            }
         }
     }
     mol.DeleteData(record_tag);

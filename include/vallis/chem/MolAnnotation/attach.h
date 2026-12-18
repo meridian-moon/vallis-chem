@@ -63,19 +63,28 @@ struct MirrorOptions {
 /// and writes on each resolved atom the string ANNOTATION_IDS_TAG (sorted ids separated by
 /// spaces) and ``true`` under ``vallis.<entry>`` for each entry of ``options.kinds`` that the
 /// kind, or the kind and type, of one of the atom's annotations matches. The names of the atom
-/// tags written are recorded, sorted and separated by spaces, in the molecule's string
-/// ANNOTATION_MIRROR_TAGS_TAG. Unresolved targets are skipped. The mirror is never read back:
-/// the set stays the source of truth. Existing atom data under a tag the mirror writes is
-/// replaced.
-/// \throws std::invalid_argument for an empty entry, one holding whitespace, or one whose tag
-///         would be ANNOTATION_IDS_TAG.
+/// tags it will write are recorded, sorted and separated by spaces, in the molecule's string
+/// ANNOTATION_MIRROR_TAGS_TAG before any atom data is written, so a failure part way leaves a
+/// record that clear_atom_mirror can use; nothing is written, record included, when no atom
+/// resolves. Unresolved targets are skipped. The mirror is never read back: the set stays the
+/// source of truth. Existing atom data under a tag the mirror writes is replaced.
+///
+/// The mirror owns ANNOTATION_IDS_TAG and the ``vallis.<entry>`` tag names on atoms, and
+/// ANNOTATION_MIRROR_TAGS_TAG on the molecule.
+/// \throws std::invalid_argument, before the molecule changes, for an entry that is not
+///         ``<kind>`` or ``<kind>.<type>`` with a non-empty kind and type and no whitespace,
+///         one whose tag would be ANNOTATION_IDS_TAG, or a set holding an annotation id with
+///         whitespace, which the space-separated ids string could not keep apart.
 void mirror_to_atoms(OEChem::OEMolBase& mol, const AnnotationSet& set,
                      const MirrorOptions& options = {});
 
 /// \brief Remove the mirror written by mirror_to_atoms.
 ///
-/// Removes ANNOTATION_IDS_TAG and the tags recorded in ANNOTATION_MIRROR_TAGS_TAG from every
-/// atom, then the record itself, and touches no other generic data.
+/// Removes from every atom ANNOTATION_IDS_TAG when it holds a string, and each tag recorded in
+/// ANNOTATION_MIRROR_TAGS_TAG when it holds a bool, then removes the record itself. Only
+/// values of the type the mirror writes are removed. The record may come from a file, so a
+/// recorded name is acted on only when it is ANNOTATION_IDS_TAG or ``vallis.`` followed by a
+/// well-formed mirror entry; other names are ignored. No other generic data is touched.
 void clear_atom_mirror(OEChem::OEMolBase& mol);
 
 } // namespace Vallis::MolAnnotation

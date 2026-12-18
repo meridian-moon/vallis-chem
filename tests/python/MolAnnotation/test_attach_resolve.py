@@ -270,3 +270,37 @@ def test_mirror_options_kinds_survive_the_options():
     del options
     gc.collect()
     assert list(kinds) == ["site", "region.helix"]
+
+
+def test_mirror_rejects_ids_with_whitespace_and_keeps_the_old_mirror():
+    from vallis.chem.MolAnnotation import (
+        ANNOTATION_IDS_TAG,
+        ANNOTATION_MIRROR_TAGS_TAG,
+        SiteAnnotation,
+        mirror_to_atoms,
+    )
+
+    mol = _read("1crn.pdb")
+    mirror_to_atoms(mol, _catalytic_cys3_set())
+    s = _catalytic_cys3_set()
+    site = SiteAnnotation.Catalytic(_key(3, name="CYS"), _atom_key(3, "SG"))
+    site.SetId("active site")
+    s.Add(site)
+    with pytest.raises(ValueError, match="annotation id 'active site' contains whitespace"):
+        mirror_to_atoms(mol, s)
+    assert mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG) == ANNOTATION_IDS_TAG
+    assert sum(1 for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)) == 6
+
+
+def test_clear_atom_mirror_keeps_data_the_mirror_does_not_own():
+    from vallis.chem.MolAnnotation import ANNOTATION_MIRROR_TAGS_TAG, clear_atom_mirror
+
+    mol = _read("1crn.pdb")
+    for atom in mol.GetAtoms():
+        atom.SetStringData("other", "kept")
+        atom.SetIntData("vallis.site", 5)
+    mol.SetStringData(ANNOTATION_MIRROR_TAGS_TAG, "other vallis.site")
+    clear_atom_mirror(mol)
+    assert all(a.GetStringData("other") == "kept" for a in mol.GetAtoms())
+    assert all(a.GetIntData("vallis.site") == 5 for a in mol.GetAtoms())
+    assert not mol.HasData(ANNOTATION_MIRROR_TAGS_TAG)
