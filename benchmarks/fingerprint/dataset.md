@@ -37,8 +37,10 @@ on a fixed prefix of the dataset, always the first N records in file order:
 | Parse-only, file to Morgan-2048 build, Morgan-2048 build from molecules | 100,000 |
 | Fingerprint `pdist` | first 10,000 |
 | Fingerprint `cdist` | first 1,000 queries against all 100,000 |
-| Mordred build, `pdist`, `cdist` (prefix against itself) | first 240 |
-| RDKit descriptor build, `pdist`, `cdist` (prefix against itself) | first 240 |
+| Mordred and RDKit descriptor builds | first 240 |
+| RDKit descriptor `pdist` | first 10,000 minus the 14 skip-list records (9,986) |
+| RDKit descriptor `cdist` | first 1,000 rows of that batch against the whole batch |
+| Mordred `pdist`, `cdist` | not measured (see below) |
 
 Descriptor builds are limited by one molecule. Record index 244 (0-based,
 CHEMBL439119, 84 heavy atoms) hangs both the oefp RDKit and Mordred
@@ -90,3 +92,36 @@ against 695 s in total).
 
 The SHA-256 of the smoke prefix `chembl_37_first1k.sdf` is
 `27fefb6b5bfd94831f3c80e63309b0a92f6bb56ecc01242d0f7d4755ebeb8d37`.
+
+## RDKit descriptor skip list
+
+Descriptor distances need a descriptor batch of the first 10,000 records, which
+the hang at index 244 and other very slow molecules rule out unless they are
+excluded. `descriptor_skip.tsv` lists every record among the first 10,000 whose
+single-molecule RDKit descriptor computation (oefp 0.3.0) took more than 30 s or
+failed. It was built by `build_skip_list.py` (one molecule per call in a worker
+that is killed on timeout, 8 workers at once, 346 s wall), and is the fixed
+exclusion set for the benchmarks, including Task 26. Timings near the 30 s limit
+depend on load, which is why the list is recorded instead of recomputed.
+
+| Index (0-based) | ChEMBL ID |
+|---:|---|
+| 244 | CHEMBL439119 |
+| 1124 | CHEMBL559353 |
+| 1509 | CHEMBL1085459 |
+| 1528 | CHEMBL606169 |
+| 1930 | CHEMBL604989 |
+| 2109 | CHEMBL1099238 |
+| 2248 | CHEMBL1185343 |
+| 2249 | CHEMBL1185344 |
+| 2300 | CHEMBL1185285 |
+| 2332 | CHEMBL1185860 |
+| 2402 | CHEMBL1185048 |
+| 2648 | CHEMBL410784 |
+| 2967 | CHEMBL1207478 |
+| 4592 | CHEMBL3143741 |
+
+The 240-record Mordred and RDKit build rows are unchanged: they are the build
+baseline. Mordred distance rows were dropped: a Mordred batch of 10,000 records
+is impractical (34 of the first 2,000 records time out at 60 s), and distances on
+240 Mordred records are not the distance baseline.

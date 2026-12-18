@@ -16,8 +16,11 @@ import resource
 import statistics
 import time
 from collections.abc import Callable
+from functools import partial
+from pathlib import Path
+from typing import Any
 
-import oefp
+import oefp  # type: ignore[import-not-found, unused-ignore]
 from openeye import oechem
 
 
@@ -44,7 +47,7 @@ def cpu_seconds() -> float:
     return usage.ru_utime + usage.ru_stime
 
 
-def measure(name: str, runs: int, count: int | None, func: Callable[[], object]) -> None:
+def measure(name: str, runs: int, count: int | None, func: Callable[[], Any]) -> None:
     """Run ``func`` several times and print the medians on one line.
 
     :param name: Measure name printed in the first column.
@@ -85,6 +88,21 @@ def parse_only(path: str) -> int:
     return count
 
 
+def read_skip_list(path: str) -> dict[int, str]:
+    """Read the descriptor skip list written by ``build_skip_list.py``.
+
+    :param path: Tab-separated file of record index and ChEMBL ID; ``#`` lines
+        are comments.
+    :returns: Mapping from 0-based record index to ChEMBL ID.
+    """
+    skips = {}
+    for line in Path(path).read_text().splitlines():
+        if line and not line.startswith("#"):
+            index, chembl_id = line.split("\t")
+            skips[int(index)] = chembl_id
+    return skips
+
+
 def file_to_morgan(path: str) -> int:
     """Read the file in Python, then build a Morgan-2048 batch.
 
@@ -103,7 +121,12 @@ def main() -> None:
     parser.add_argument("--sdf", required=True, help="SDF file to benchmark")
     parser.add_argument("--runs", type=int, default=3, help="runs per measure (median is printed)")
     parser.add_argument("--mordred-mols", type=int, default=240, help="Mordred prefix size")
-    parser.add_argument("--rdkit-mols", type=int, default=240, help="RDKit prefix size")
+    parser.add_argument("--rdkit-mols", type=int, default=240, help="RDKit build prefix size")
+    parser.add_argument("--descriptor-records", type=int, default=10000,
+                        help="leading records the RDKit distance batch is drawn from")
+    default_skips = Path(__file__).with_name("descriptor_skip.tsv")
+    parser.add_argument("--skip-records", default=str(default_skips),
+                        help="skip list of records excluded from the RDKit distance batch")
     parser.add_argument("--pdist-mols", type=int, default=10000, help="prefix size for pdist")
     parser.add_argument("--cdist-queries", type=int, default=1000, help="query rows for cdist")
     args = parser.parse_args()
@@ -115,6 +138,8 @@ def main() -> None:
     print(f"# openeye {oechem.OEChemGetVersion()}, cpu count {os.cpu_count()}")
     print(f"# prefixes: mordred {args.mordred_mols}, rdkit {args.rdkit_mols}, "
           f"pdist {args.pdist_mols}, cdist queries {args.cdist_queries}")
+    print(f"# rdkit distance batch: first {args.descriptor_records} records minus skip list "
+          f"{args.skip_records}")
     print(f"# descriptor build threads: oefp default (all {os.cpu_count()} cores); "
           "pdist/cdist as below")
     print("# threads: threads1 = num_threads=1; threads0 = num_threads=0 (oefp default); "
@@ -125,9 +150,10 @@ def main() -> None:
     measure("file_to_morgan2048_batch", runs, None, lambda: file_to_morgan(args.sdf))
 
     # The remaining measures start from molecules already in memory. The descriptor
-    # prefixes stop below record index 244 (CHEMBL439119): both the RDKit and the
-    # Mordred calculators hang on that molecule (no result after 15 minutes), so any
-    # batch that reaches it never finishes. See benchmarks/fingerprint/dataset.md.
+    # build prefixes stop below record index 244 (CHEMBL439119): both the RDKit and
+    # the Mordred calculators hang on that molecule, so any batch that reaches it
+    # never finishes. The RDKit distance batch instead skips the records on the
+    # skip list. See benchmarks/fingerprint/dataset.md.
     mols = read_molecules(args.sdf)
     total = len(mols)
     morgan = oefp.OEFPBatch.from_molecules(mols, oefp.morgan_fingerprint, radius=2, num_bits=2048)
@@ -143,30 +169,47 @@ def main() -> None:
     # num_threads=1 is the single-thread figure; 0 lets oefp pick its default.
     for threads in (1, 0):
         measure(f"morgan2048_pdist_jaccard_threads{threads}", runs, n_pdist,
-                lambda t=threads: oefp.pdist(small, jaccard, num_threads=t))
+                partial(oefp.pdist, small, jaccard, num_threads=threads))
         measure(f"morgan2048_cdist_jaccard_threads{threads}", runs, n_query,
-                lambda t=threads: oefp.cdist(queries, morgan, jaccard, num_threads=t))
+                partial(oefp.cdist, queries, morgan, jaccard, num_threads=threads))
 
     euclidean = oefp.Metric.euclidean()
+    # The 240-record builds are the descriptor build baseline; Mordred has no
+    # distance rows because a 10,000-record Mordred batch is out of reach.
     sources = (
         ("mordred", oefp.MordredDescriptorSource, args.mordred_mols),
         ("rdkit", oefp.RDKitDescriptorSource, args.rdkit_mols),
     )
     for label, source, prefix in sources:
         count = min(prefix, total)
-        calc = oefp.DescriptorCalculator([source()])
-        columns = list(calc.schema.names)
+        build_calc = oefp.DescriptorCalculator([source()])
         subset = mols[:count]
-        measure(f"{label}_batch_build", runs, count, lambda c=calc, m=subset: c.calculate_batch(m))
-        batch = calc.calculate_batch(subset)
-        # Descriptor pdist and cdist (prefix against itself) cover the whole built prefix.
-        for threads in (1, 0):
-            measure(f"{label}_pdist_euclidean_threads{threads}", runs, count,
-                    lambda t=threads, b=batch, cols=columns: oefp.pdist(
-                        b, euclidean, columns=cols, missing="ignore", num_threads=t))
-            measure(f"{label}_cdist_euclidean_threads{threads}", runs, count,
-                    lambda t=threads, b=batch, cols=columns: oefp.cdist(
-                        b, b, euclidean, columns=cols, missing="ignore", num_threads=t))
+        measure(f"{label}_batch_build", runs, count,
+                partial(build_calc.calculate_batch, subset))
+
+    # Descriptor distances run on a batch built once, untimed, from the leading
+    # records minus the skip list; cdist uses its first rows as queries.
+    skips = read_skip_list(args.skip_records)
+    pool = mols[:args.descriptor_records]
+    for index, chembl_id in skips.items():
+        if index < len(pool) and pool[index].GetTitle() != chembl_id:
+            raise SystemExit(f"skip list mismatch at record {index}: {chembl_id}")
+    kept = [m for i, m in enumerate(pool) if i not in skips]
+    calc = oefp.DescriptorCalculator([oefp.RDKitDescriptorSource()])
+    columns = list(calc.schema.names)
+    batch = calc.calculate_batch(kept)
+    query_batch = calc.calculate_batch(kept[:args.cdist_queries])
+    n_batch = len(kept)
+    n_queries = min(args.cdist_queries, n_batch)
+    print(f"# rdkit distance batch: {n_batch} molecules, {len(pool) - n_batch} skipped, "
+          f"{n_queries} cdist queries")
+    for threads in (1, 0):
+        measure(f"rdkit_pdist_euclidean_threads{threads}", runs, n_batch,
+                partial(oefp.pdist, batch, euclidean, columns=columns,
+                        missing="ignore", num_threads=threads))
+        measure(f"rdkit_cdist_euclidean_threads{threads}", runs, n_queries,
+                partial(oefp.cdist, query_batch, batch, euclidean, columns=columns,
+                        missing="ignore", num_threads=threads))
 
 
 if __name__ == "__main__":
