@@ -247,7 +247,8 @@ private:
             const Column& column = columns_[i];
             const ConstructResidue& residue = ResidueAt(column.construct);
             const char reference = ReferenceAt(column.reference);
-            if (residue.code == reference) {
+            // X is an unknown residue, not evidence of a difference.
+            if (residue.code == reference || residue.code == 'X' || reference == 'X') {
                 continue;
             }
             VariantAnnotation variant;
