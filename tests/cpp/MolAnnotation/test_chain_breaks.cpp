@@ -114,6 +114,37 @@ bool has_break(const AnnotationSet& set, const std::vector<std::string>& ids,
     });
 }
 
+/// Append a copy of every atom and bond of ``mol`` as model 2 (the originals become model 1),
+/// so the molecule holds the same structure twice.
+void add_second_model(OEChem::OEMolBase& mol) {
+    std::vector<OEChem::OEAtomBase*> originals;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(&*atom);
+        residue.SetModelNumber(1);
+        OEChem::OEAtomSetResidue(&*atom, residue);
+        originals.push_back(&*atom);
+    }
+    std::map<const OEChem::OEAtomBase*, OEChem::OEAtomBase*> copies;
+    for (OEChem::OEAtomBase* original : originals) {
+        OEChem::OEAtomBase* copy = mol.NewAtom(*original);
+        OEChem::OEResidue residue = OEChem::OEAtomGetResidue(original);
+        residue.SetModelNumber(2);
+        OEChem::OEAtomSetResidue(copy, residue);
+        copies[original] = copy;
+    }
+    std::vector<OEChem::OEBondBase*> bonds;
+    for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
+        bonds.push_back(&*bond);
+    }
+    for (OEChem::OEBondBase* bond : bonds) {
+        const auto begin = copies.find(bond->GetBgn());
+        const auto end = copies.find(bond->GetEnd());
+        if (begin != copies.end() && end != copies.end()) {
+            mol.NewBond(begin->second, end->second, bond->GetOrder());
+        }
+    }
+}
+
 } // namespace
 
 TEST(ChainBreaks, RemovedLoopIsFound) {
@@ -269,5 +300,26 @@ TEST(ChainBreaks, AnchorsStoredNFirstStillCoverTheBreak) {
     AnnotationSet set;
     set.Add(existing);
     EXPECT_TRUE(annotate_chain_breaks(set, mol).empty());
+    EXPECT_EQ(set.Size(), 1u);
+}
+
+TEST(ChainBreaks, ResiduesOfDifferentModelsAreNotPaired) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    add_second_model(mol);
+    AnnotationSet set;
+    EXPECT_TRUE(annotate_chain_breaks(set, mol).empty());
+    EXPECT_EQ(set.Size(), 0u);
+}
+
+TEST(ChainBreaks, SameBreakInSeveralModelsIsAnnotatedOnce) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    delete_residues(mol, 20, 23);
+    add_second_model(mol);
+    AnnotationSet set;
+    const std::vector<std::string> ids = annotate_chain_breaks(set, mol);
+    ASSERT_EQ(ids.size(), 1u);
+    EXPECT_TRUE(has_break(set, ids, rkey(19), rkey(24)));
     EXPECT_EQ(set.Size(), 1u);
 }
