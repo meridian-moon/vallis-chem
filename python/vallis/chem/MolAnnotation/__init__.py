@@ -5,6 +5,8 @@ which prepares the OpenEye runtime before the ``_MolAnnotation`` extension
 loads.
 """
 
+from typing import Any
+
 from vallis.chem import __version__, __version_info__
 from vallis.chem._MolAnnotation import (
     ANNOTATION_IDS_TAG,
@@ -158,6 +160,7 @@ from vallis.chem._MolAnnotation import (
     ValueKind_STRING,
     ValueVector,
     VariantAnnotation,
+    _annotations_for_hint,
     align_sequences,
     align_to_reference,
     annotate_chain_breaks,
@@ -165,9 +168,11 @@ from vallis.chem._MolAnnotation import (
     atom_key_of,
     clear_annotations,
     clear_atom_mirror,
+    find_hint_index,
     find_motifs,
     from_json,
     get_annotations,
+    interaction_target,
     mirror_to_atoms,
     prosite_to_regex,
     read_json,
@@ -181,6 +186,31 @@ from vallis.chem._MolAnnotation import (
 )
 from vallis.chem.MolAnnotation._typed import KIND_CLASSES, register_kind_class, typed
 from vallis.chem.MolAnnotation._values import from_value, to_value
+
+
+def annotations_for_hint(annotation_set: AnnotationSet, hint: Any) -> list[Any]:
+    """Return typed copies of the annotations that describe a perceived interaction hint.
+
+    :param annotation_set: The :class:`AnnotationSet` to search.
+    :param hint: An ``openeye.oebio.OEInteractionHint``.
+    :returns: The matching annotations in insertion order.
+    """
+    return [typed(a) for a in _annotations_for_hint(annotation_set, hint)]
+
+
+def find_hint(container: Any, annotation: Annotation) -> Any:
+    """Return the hint of a container that an interaction annotation describes.
+
+    :param container: An ``openeye.oebio.OEInteractionHintContainer``.
+    :param annotation: An annotation with an interaction target.
+    :returns: The first matching ``OEInteractionHint`` in ``GetInteractions()``
+        order, or ``None`` when no hint matches.
+    """
+    index = find_hint_index(container, annotation)
+    if index < 0:
+        return None
+    return list(container.GetInteractions())[index]
+
 
 register_kind_class(KIND_REGION, RegionAnnotation)
 register_kind_class(KIND_SEGMENT, SegmentAnnotation)
@@ -349,13 +379,17 @@ __all__ = [
     "align_to_reference",
     "annotate_chain_breaks",
     "annotate_sequence_differences",
+    "annotations_for_hint",
     "atom_key_of",
     "clear_annotations",
     "clear_atom_mirror",
+    "find_hint",
+    "find_hint_index",
     "find_motifs",
     "from_json",
     "from_value",
     "get_annotations",
+    "interaction_target",
     "mirror_to_atoms",
     "prosite_to_regex",
     "read_json",

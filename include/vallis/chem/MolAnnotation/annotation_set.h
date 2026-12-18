@@ -17,6 +17,10 @@ namespace OEChem {
 class OEAtomBase;
 }
 
+namespace OEBio {
+class OEInteractionHint;
+}
+
 namespace Vallis::MolAnnotation {
 
 class AnnotationSet;
@@ -96,6 +100,10 @@ public:
                                     const std::string& component = "") const;
     std::vector<Annotation> ForResidue(const OEChem::OEAtomBase& atom,
                                        const std::string& component = "") const;
+    /// \brief Annotations with an INTERACTION target matching a perceived hint, found by index.
+    ///
+    /// See annotations_for_hint, which returns the same result.
+    std::vector<Annotation> ForInteraction(const OEBio::OEInteractionHint& hint) const;
     /// \brief Annotations of a kind, and of a type when it is not empty.
     std::vector<Annotation> OfKind(const std::string& kind, const std::string& type = "") const;
     std::vector<Annotation> WithTag(const std::string& tag) const;

@@ -178,6 +178,7 @@ set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/codec.cpp
     src/MolAnnotation/construct.cpp
     src/MolAnnotation/differences.cpp
+    src/MolAnnotation/interactions.cpp
     src/MolAnnotation/interval_index.cpp
     src/MolAnnotation/json_read.cpp
     src/MolAnnotation/json_write.cpp

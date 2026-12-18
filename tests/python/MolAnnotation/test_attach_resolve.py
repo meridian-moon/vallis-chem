@@ -304,3 +304,111 @@ def test_clear_atom_mirror_keeps_data_the_mirror_does_not_own():
     assert all(a.GetStringData("other") == "kept" for a in mol.GetAtoms())
     assert all(a.GetIntData("vallis.site") == 5 for a in mol.GetAtoms())
     assert not mol.HasData(ANNOTATION_MIRROR_TAGS_TAG)
+
+
+def _perceived_hints():
+    """The interaction hints of 6LU7 (protein against its HETATM ligand), with their molecules."""
+    from openeye import oechem
+
+    mol = _read("6LU7.pdb")
+    protein = oechem.OEGraphMol()
+    ligand = oechem.OEGraphMol()
+
+    class Het(oechem.OEUnaryAtomPred):
+        def __init__(self, ligand):
+            oechem.OEUnaryAtomPred.__init__(self)
+            self.ligand = ligand
+
+        def __call__(self, atom):
+            residue = oechem.OEAtomGetResidue(atom)
+            het = residue.IsHetAtom() and residue.GetName().strip() != "HOH"
+            return het if self.ligand else not residue.IsHetAtom()
+
+        def CreateCopy(self):
+            copy = Het(self.ligand)
+            copy.__disown__()
+            return copy
+
+    oechem.OESubsetMol(protein, mol, Het(False))
+    oechem.OESubsetMol(ligand, mol, Het(True))
+    container = oechem.OEInteractionHintContainer(protein, ligand)
+    assert oechem.OEPerceiveInteractionHints(container)
+    return protein, ligand, container, list(container.GetInteractions())
+
+
+def test_interaction_hints_are_matched_by_key():
+    from vallis.chem.MolAnnotation import (
+        AnnotationSet,
+        InteractionAnnotation,
+        annotations_for_hint,
+        find_hint,
+        find_hint_index,
+        interaction_target,
+    )
+
+    _protein, _ligand, container, hints = _perceived_hints()
+    assert len(hints) >= 2
+    s = AnnotationSet()
+    s.Add(InteractionAnnotation.For(interaction_target(hints[0])))
+    found = annotations_for_hint(s, hints[0])
+    assert [type(a) for a in found] == [InteractionAnnotation]
+    assert [a.GetId() for a in s.ForInteraction(hints[0])] == [found[0].GetId()]
+    assert find_hint_index(container, s.Get("a1")) == 0
+    hint = find_hint(container, s.Get("a1"))
+    assert hint is not None
+    assert hint.GetInteractionType().GetName() == found[0].GetType()
+
+
+def test_other_hints_and_unrelated_annotations_do_not_match():
+    from vallis.chem.MolAnnotation import (
+        Annotation,
+        AnnotationSet,
+        InteractionAnnotation,
+        annotations_for_hint,
+        find_hint,
+        find_hint_index,
+        interaction_target,
+    )
+
+    _protein, _ligand, container, hints = _perceived_hints()
+    first = interaction_target(hints[0])
+    other = next(h for h in hints[1:] if interaction_target(h) != first)
+    s = AnnotationSet()
+    s.Add(InteractionAnnotation.For(first))
+    assert annotations_for_hint(s, other) == []
+    assert s.ForInteraction(other) == []
+
+    note = Annotation("note")
+    note.AddTarget(_target_atom(3, "SG"))
+    assert find_hint_index(container, note) == -1
+    assert find_hint(container, note) is None
+
+
+def _target_atom(number, atom_name):
+    from vallis.chem.MolAnnotation import Target
+
+    return Target.Atom(_atom_key(number, atom_name))
+
+
+def test_interaction_key_ignores_atom_order_within_a_side():
+    from vallis.chem.MolAnnotation import (
+        AnnotationSet,
+        AtomKeyVector,
+        InteractionAnnotation,
+        annotations_for_hint,
+        interaction_target,
+    )
+
+    _protein, _ligand, _container, hints = _perceived_hints()
+    # Most hints have one atom per side, where reversing is a no-op; pick one with several.
+    hint = next(
+        h
+        for h in hints
+        if len(interaction_target(h).begin_atoms) > 1 and len(interaction_target(h).end_atoms) > 1
+    )
+    target = interaction_target(hint)
+    target.begin_atoms = AtomKeyVector(list(reversed(list(target.begin_atoms))))
+    target.end_atoms = AtomKeyVector(list(reversed(list(target.end_atoms))))
+    s = AnnotationSet()
+    s.Add(InteractionAnnotation.For(target))
+    assert len(annotations_for_hint(s, hint)) == 1

@@ -238,6 +238,7 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 %rename(_Find) Vallis::MolAnnotation::AnnotationSet::Find;
 %rename(_ForResidue) Vallis::MolAnnotation::AnnotationSet::ForResidue;
 %rename(_ForAtom) Vallis::MolAnnotation::AnnotationSet::ForAtom;
+%rename(_ForInteraction) Vallis::MolAnnotation::AnnotationSet::ForInteraction;
 %rename(_OfKind) Vallis::MolAnnotation::AnnotationSet::OfKind;
 %rename(_WithTag) Vallis::MolAnnotation::AnnotationSet::WithTag;
 
@@ -264,6 +265,12 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
         from vallis.chem.MolAnnotation._typed import typed
 
         return [typed(a) for a in self._ForAtom(*args)]
+
+    def ForInteraction(self, hint):
+        """Return typed copies of the annotations matching an OEInteractionHint."""
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return [typed(a) for a in self._ForInteraction(hint)]
 
     def OfKind(self, kind, type=""):
         """Return typed copies of the annotations of a kind and, when given, a type."""
@@ -445,6 +452,17 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::UnresolvedTarget>)
 }
 
 %include "vallis/chem/MolAnnotation/attach.h"
+
+// ============================================================================
+// Interaction matching
+// ============================================================================
+// annotations_for_hint returns generic annotations and find_hint a pointer into
+// the container; the Python package wraps the first to return typed copies and
+// implements find_hint from find_hint_index, so the C++ names stay private.
+%rename(_annotations_for_hint) Vallis::MolAnnotation::annotations_for_hint;
+%ignore Vallis::MolAnnotation::find_hint;
+
+%include "vallis/chem/MolAnnotation/interactions.h"
 
 // ============================================================================
 // Molecule formats and MIME types

@@ -1,6 +1,7 @@
 #include "vallis/chem/MolAnnotation/annotation_set.h"
 
 #include "set_index.h"
+#include "vallis/chem/MolAnnotation/interactions.h"
 #include "vallis/chem/MolAnnotation/registry.h"
 
 #include <algorithm>
@@ -527,6 +528,21 @@ std::vector<Annotation> AnnotationSet::ForAtom(const OEChem::OEAtomBase& atom,
 std::vector<Annotation> AnnotationSet::ForResidue(const OEChem::OEAtomBase& atom,
                                                   const std::string& component) const {
     return ForResidue(residue_key_of(atom, component));
+}
+
+std::vector<Annotation> AnnotationSet::ForInteraction(const OEBio::OEInteractionHint& hint) const {
+    std::vector<Annotation> found;
+    if (!index_) {
+        return found;
+    }
+    const std::string key = SetIndex::InteractionKey(interaction_target(hint));
+    if (const SetIndex::Postings* serials = index_->ByInteraction(key)) {
+        found.reserve(serials->size());
+        for (const std::size_t serial : *serials) {
+            found.push_back(AtSerial(serial));
+        }
+    }
+    return found;
 }
 
 std::vector<Annotation> AnnotationSet::OfKind(const std::string& kind,
