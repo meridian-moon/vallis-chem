@@ -107,10 +107,11 @@ def test_parse_error_is_value_error():
 def test_unwrapped_names_absent():
     from vallis.chem import _select
 
-    for name in ("SelectionError", "Tagger", "Predicate", "atom_bond_set"):
+    for name in ("SelectionError", "Tagger", "Predicate", "ComponentFlag", "atom_bond_set"):
         assert not hasattr(_select, name)
     assert not hasattr(_select.Selection, "root")
     assert not hasattr(_select.Select, "create_copy")
+    assert not hasattr(_select.Select, "get_mol")
 
 
 def test_methods_are_snake_case(protein_mol):
