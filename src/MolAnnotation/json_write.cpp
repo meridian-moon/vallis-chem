@@ -343,6 +343,19 @@ void write_json(const std::string& path, const AnnotationSet& set,
             }
         }
         if (ok) {
+            // A replaced file keeps its mode, as the old truncating write did, so a private file
+            // is not widened by the umask. Ownership cannot be preserved without privileges.
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(path, ec)) {
+                const auto perms = std::filesystem::status(path, ec).permissions();
+                if (!ec) {
+                    std::filesystem::permissions(temp_path, perms,
+                                                 std::filesystem::perm_options::replace, ec);
+                }
+                ok = !ec;
+            }
+        }
+        if (ok) {
             std::filesystem::rename(temp_path, path);
         }
     } catch (const std::exception&) {

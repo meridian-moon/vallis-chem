@@ -892,3 +892,27 @@ TEST(Json, FailedRenameThrowsKeepsTheDestinationAndLeavesNoTemporary) {
     EXPECT_EQ(count_entries(dir.path), 1u);
     EXPECT_EQ(count_entries(target), 1u);
 }
+
+TEST(Json, WriteKeepsTheExistingFilePermissionsAndHonoursTheUmaskForANewFile) {
+#ifdef _WIN32
+    GTEST_SKIP() << "POSIX permission bits are not meaningful on Windows";
+#else
+    namespace fs = std::filesystem;
+    ScratchDir dir;
+    AnnotationSet s = make_rich_set();
+
+    const fs::path existing = dir.path / "existing.json";
+    {
+        std::ofstream out(existing);
+        out << "old";
+    }
+    fs::permissions(existing, fs::perms::owner_read | fs::perms::owner_write,
+                    fs::perm_options::replace);
+    write_json(existing.string(), s);
+    EXPECT_EQ(fs::status(existing).permissions(), fs::perms::owner_read | fs::perms::owner_write);
+
+    const fs::path fresh = dir.path / "fresh.json";
+    write_json(fresh.string(), s);
+    EXPECT_NE(fs::status(fresh).permissions() & fs::perms::owner_read, fs::perms::none);
+#endif
+}
