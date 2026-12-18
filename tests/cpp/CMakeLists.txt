@@ -12,3 +12,4 @@ include(GoogleTest)
 
 add_subdirectory(MolIO)
 add_subdirectory(MolHealth)
+add_subdirectory(select)

@@ -24,13 +24,17 @@ COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/MolIO/__init__.py", "vallis/chem/MolHealth/__init__.py",
     "vallis/chem/MolHealth/cli/__init__.py", "vallis/chem/MolHealth/cli/__main__.py",
-    "vallis/chem/_MolIO.py", "vallis/chem/_MolHealth.py", "vallis/chem/_build_info.py",
+    "vallis/chem/select/__init__.py",
+    "vallis/chem/_MolIO.py", "vallis/chem/_MolHealth.py", "vallis/chem/_select.py",
+    "vallis/chem/_build_info.py",
     "vallis/chem/_MolIO_ext.abi3.so", "vallis/chem/_MolHealth_ext.abi3.so",
+    "vallis/chem/_select_ext.abi3.so",
     "vallis/chem/libvallis_chem.dylib",
     "vallis/chem/_sdk/cmake/VallisChemConfig.cmake",
     "vallis/chem/_sdk/cmake/VallisChemConfigVersion.cmake",
     "vallis/chem/_sdk/swig/openeye_typemaps.i",
     "vallis/chem/_sdk/swig/MolIO.i", "vallis/chem/_sdk/swig/MolHealth.i",
+    "vallis/chem/_sdk/swig/select.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
@@ -63,6 +67,14 @@ def test_missing_sdk_file_is_reported(tmp_path, missing):
     files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
+
+
+def test_manifest_requires_select_extension(tmp_path):
+    files = [f for f in COMPLETE if f != "vallis/chem/_select_ext.abi3.so"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [
+        "missing: vallis/chem/_select_ext.*"
+    ]
 
 
 def test_sdk_headers_cover_the_include_tree():

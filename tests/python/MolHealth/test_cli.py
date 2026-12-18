@@ -837,8 +837,10 @@ main(sys.argv[1:], prog_name="mol_doctor")
             "check", CRAMBIN, MYOGLOBIN, "--format", "table", "--annotate", tmp_path / "out.pdb"
         )
         assert result.exit_code == 2
-        assert "1crn.pdb" in result.stdout
-        assert "1A6M.pdb" not in result.stdout
+        # The table truncates long source paths with an ellipsis, so identify
+        # the rows by molecule title instead of by path.
+        assert "CRAMBIN" in result.stdout
+        assert "MYOGLOBIN" not in result.stdout
 
     def test_writer_construction_failure_is_reported(self, monkeypatch):
         def fail(*args):
