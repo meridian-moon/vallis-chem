@@ -7,6 +7,7 @@
 
 #include <oechem.h>
 
+#include <array>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -120,6 +121,27 @@ TEST(Aligner, TiesBreakDeterministically) {
     EXPECT_EQ(r.runs[0].construct_begin, 1);
     EXPECT_EQ(r.runs[1].type, RunType::REFERENCE_ONLY);
     EXPECT_EQ(r.runs[1].reference_begin, 2);
+}
+
+TEST(Aligner, ConstructGapTiesPreferReferenceGapPredecessor) {
+    // Gap open 1 is cheaper than extend 2, so at the last cell a construct gap reached
+    // from a reference gap (score 5) ties with one extended from a construct gap (5).
+    // The stated tie order takes the reference gap before the construct gap.
+    auto r = align_semi_global("CW", "WCAA", 1, 2, false);
+    EXPECT_EQ(r.score, 5);
+    ASSERT_EQ(r.runs.size(), 5u);
+    const std::array<Vallis::MolAnnotation::Run, 5> expected = {
+        {{RunType::CONSTRUCT_ONLY, -1, 1, 1},
+         {RunType::MATCH, 1, 2, 1},
+         {RunType::CONSTRUCT_ONLY, -1, 3, 1},
+         {RunType::REFERENCE_ONLY, 2, -1, 1},
+         {RunType::CONSTRUCT_ONLY, -1, 4, 1}}};
+    for (std::size_t k = 0; k < r.runs.size(); ++k) {
+        EXPECT_EQ(r.runs[k].type, expected[k].type) << k;
+        EXPECT_EQ(r.runs[k].reference_begin, expected[k].reference_begin) << k;
+        EXPECT_EQ(r.runs[k].construct_begin, expected[k].construct_begin) << k;
+        EXPECT_EQ(r.runs[k].length, expected[k].length) << k;
+    }
 }
 
 TEST(Aligner, GlobalModeChargesReferenceEndGaps) {

@@ -130,10 +130,10 @@ void trace_back(const Matrices& matrices, std::string_view reference, std::strin
             reverse_steps.push_back(RunType::CONSTRUCT_ONLY);
             if (matrices.At(State::MATCH, i, j - 1) - gap_open == here) {
                 state = State::MATCH;
-            } else if (matrices.At(State::CONSTRUCT_GAP, i, j - 1) - gap_extend == here) {
-                state = State::CONSTRUCT_GAP;
-            } else {
+            } else if (matrices.At(State::REFERENCE_GAP, i, j - 1) - gap_open == here) {
                 state = State::REFERENCE_GAP;
+            } else {
+                state = State::CONSTRUCT_GAP;
             }
             --j;
         }
