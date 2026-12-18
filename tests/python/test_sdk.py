@@ -72,6 +72,13 @@ def test_paths_exist():
     assert Path(get_swig_dir(), "health.i").is_file()
 
 
+def test_sdk_has_the_renamed_modules():
+    assert (Path(get_include()) / "vallis/chem/io.h").is_file()
+    assert (Path(get_include()) / "vallis/chem/health.h").is_file()
+    assert (Path(get_swig_dir()) / "io.i").is_file()
+    assert not (Path(get_include()) / "vallis/chem/MolIO").exists()
+
+
 def test_sdk_headers_mirror_include():
     _skip_outside_checkout()
     assert _relative_files(Path(get_include())) == _relative_files(REPO_INCLUDE)
