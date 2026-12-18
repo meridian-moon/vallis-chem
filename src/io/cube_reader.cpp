@@ -1,0 +1,293 @@
+/// \file cube_reader.cpp
+/// \brief CUBE parsing: file -> OEMol + N OEScalarGrid.
+
+#include "vallis/chem/io/cube_handler.h"
+
+#include "vallis/chem/io/cube_grid.h"
+#include "vallis/chem/io/detail/parse_util.h"
+#include "vallis/chem/io/exceptions.h"
+
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace vallis::chem::io::builtin {
+
+namespace {
+// CUBE limits (AXIS_TOL, MAX_VOXELS_PER_DIM, MAX_TOTAL_ELEMENTS,
+// MAX_ORBITAL_COUNT, MAX_ATOMIC_NUMBER, MAX_ATOM_COUNT) are defined once in
+// cube_grid.h so the reader's validation and the writer's guards cannot drift.
+using cube::AXIS_TOL;
+using cube::MAX_ATOM_COUNT;
+using cube::MAX_ATOMIC_NUMBER;
+using cube::MAX_ORBITAL_COUNT;
+using cube::MAX_TOTAL_ELEMENTS;
+using cube::MAX_VOXELS_PER_DIM;
+using detail::checked_abs;
+using detail::parse_int_token;
+using detail::to_finite_float;
+
+/// Read the next line of a CUBE file into a stringstream for record-anchored
+/// parsing. Fixed CUBE records occupy exactly one line each; reading a whole
+/// line first prevents a short record from silently consuming tokens that
+/// belong to the following line. Throws FormatError at end-of-file.
+std::istringstream next_record_line(std::istream& in, const char* what) {
+    std::string line;
+    if (!std::getline(in, line)) {
+        throw FormatError(std::string("MolIO: CUBE: truncated file, expected ") + what);
+    }
+    return std::istringstream(line);
+}
+
+/// Parse exactly `count` doubles from a single record line, rejecting a line
+/// that has too few fields or trailing non-whitespace content. The trailing
+/// check keeps a malformed fixed record from being silently accepted.
+std::vector<double> parse_doubles(std::istringstream& line, int count, const char* what) {
+    std::vector<double> out;
+    out.reserve(count);
+    double v;
+    for (int i = 0; i < count; ++i) {
+        if (!(line >> v)) {
+            throw FormatError(std::string("MolIO: CUBE: malformed ") + what);
+        }
+        out.push_back(v);
+    }
+    std::string leftover;
+    if (line >> leftover) {
+        throw FormatError(std::string("MolIO: CUBE: unexpected extra data on ") + what);
+    }
+    return out;
+}
+
+} // namespace
+
+// Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
+// NOLINTNEXTLINE(modernize-pass-by-value)
+CubeMolSource::CubeMolSource(const std::string& path) : path_(path) {}
+
+bool CubeMolSource::next(OEChem::OEGraphMol& mol) {
+    std::vector<OESystem::OEScalarGrid> grids; // discarded
+    return read_record(mol, grids);
+}
+
+bool CubeMolSource::next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
+                         int* num_grids) {
+    std::vector<OESystem::OEScalarGrid> owned;
+    if (!read_record(mol, owned)) return false;
+    if (num_grids) *num_grids = static_cast<int>(owned.size());
+    const std::size_t k = std::min(grids.size(), owned.size());
+    for (std::size_t i = 0; i < k; ++i) {
+        if (grids[i]) *grids[i] = owned[i]; // copy-assign into caller's grid
+    }
+    return true;
+}
+
+bool CubeMolSource::next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
+    return read_record(mol, grids);
+}
+
+bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
+                                std::vector<OESystem::OEScalarGrid>& grids) {
+    mol.Clear();
+    grids.clear();
+    if (consumed_) return false;
+    consumed_ = true;
+
+    std::ifstream in(path_);
+    if (!in) {
+        throw FileError("MolIO: unable to open '" + path_ + "' for reading");
+    }
+
+    std::string comment1, comment2;
+    if (!std::getline(in, comment1) || !std::getline(in, comment2)) {
+        throw FormatError("MolIO: CUBE: truncated header (missing comment lines)");
+    }
+
+    // Line 3: atom count + origin (a single fixed record line).
+    std::istringstream atom_count_line = next_record_line(in, "atom count line");
+    const long natom_raw = parse_int_token(atom_count_line, "CUBE atom count");
+    const bool mo_cube = natom_raw < 0;
+    const long natom = checked_abs(natom_raw, "CUBE atom count");
+    if (natom > MAX_ATOM_COUNT) {
+        throw FormatError("MolIO: CUBE: atom count exceeds limit (" +
+                          std::to_string(MAX_ATOM_COUNT) + ")");
+    }
+    auto origin = parse_doubles(atom_count_line, 3, "origin");
+    for (double o : origin) {
+        if (!std::isfinite(o)) throw FormatError("MolIO: CUBE: non-finite origin");
+    }
+
+    // Lines 4-6: voxel counts + axis vectors.
+    cube::CubeAxes ax{};
+    ax.origin[0] = origin[0];
+    ax.origin[1] = origin[1];
+    ax.origin[2] = origin[2];
+    bool angstrom = false;
+    for (int i = 0; i < 3; ++i) {
+        // Each voxel count + axis vector is a single fixed record line.
+        std::istringstream axis_line = next_record_line(in, "voxel count line");
+        const long nv = parse_int_token(axis_line, "CUBE voxel count");
+        if (nv < 0) angstrom = true; // negative voxel count -> Angstrom
+        const long nv_abs = checked_abs(nv, "CUBE voxel count");
+        if (nv_abs < 1 || nv_abs > MAX_VOXELS_PER_DIM) {
+            throw FormatError("MolIO: CUBE: voxel count per dimension must be in [1, " +
+                              std::to_string(MAX_VOXELS_PER_DIM) + "]");
+        }
+        ax.nvox[i] = static_cast<int>(nv_abs);
+        auto row = parse_doubles(axis_line, 3, "axis vector");
+        ax.vec[i][0] = row[0];
+        ax.vec[i][1] = row[1];
+        ax.vec[i][2] = row[2];
+    }
+
+    double spacing = 0.0;
+    if (!cube::is_axis_aligned_uniform(ax, AXIS_TOL, spacing)) {
+        throw FormatError(
+            "MolIO: CUBE: only axis-aligned, positively-oriented, cubic-voxel "
+            "grids are supported (v1); rotated/skewed/reflected/anisotropic "
+            "axes rejected");
+    }
+
+    // Unit conversion factor to Angstrom (positive voxel count -> Bohr).
+    const double to_ang = angstrom ? 1.0 : cube::BOHR_TO_ANGSTROM;
+
+    // Atoms: atomic number, charge, x, y, z. Build the molecule (coords in A).
+    for (long a = 0; a < natom; ++a) {
+        // Each atom is a single fixed record line; reading the whole line first
+        // prevents a short atom record from consuming a volumetric value.
+        std::istringstream atom_record = next_record_line(in, "atom line");
+        auto atom_line = parse_doubles(atom_record, 5, "atom line");
+        // The atomic number streams in as a double; validate it is a finite,
+        // integral value in the supported element range before the narrowing
+        // cast. A negative/NaN/Inf/out-of-range value would otherwise invoke
+        // undefined float-to-unsigned conversion or hand OpenEye a bogus element.
+        const double z = atom_line[0];
+        if (!std::isfinite(z) || z < 1.0 || z > static_cast<double>(MAX_ATOMIC_NUMBER) ||
+            z != std::floor(z)) {
+            throw FormatError("MolIO: CUBE: atomic number out of range [1, " +
+                              std::to_string(MAX_ATOMIC_NUMBER) + "]");
+        }
+        // Convert to Angstrom and narrow to float, rejecting values that are
+        // non-finite or overflow the float range (a finite double like 1e308
+        // becomes +/-inf once cast). Validating the converted value guards the
+        // coordinate that actually reaches the molecule.
+        const std::array<float, 3> coords = {
+            to_finite_float(atom_line[2] * to_ang, "CUBE atom coordinate"),
+            to_finite_float(atom_line[3] * to_ang, "CUBE atom coordinate"),
+            to_finite_float(atom_line[4] * to_ang, "CUBE atom coordinate")};
+        OEChem::OEAtomBase* atom = mol.NewAtom(static_cast<unsigned int>(z));
+        if (!atom) {
+            throw FormatError("MolIO: CUBE: failed to create atom");
+        }
+        mol.SetCoords(atom, coords.data());
+    }
+
+    // MO cube: extra header line "M id1 id2 ... idM". Parse it as a single
+    // fixed record (line-anchored) so a short header cannot splice the first
+    // volumetric value in as an orbital id (which would silently corrupt the
+    // grid data instead of rejecting the file). Orbital ids are whole-integer
+    // tokens, matching the strict parsing used for every other count field.
+    int ngrid = 1;
+    if (mo_cube) {
+        std::istringstream orbital_line = next_record_line(in, "orbital header line");
+        const long m = parse_int_token(orbital_line, "CUBE orbital count");
+        if (m < 1 || m > MAX_ORBITAL_COUNT) {
+            throw FormatError("MolIO: CUBE: orbital count must be in [1, " +
+                              std::to_string(MAX_ORBITAL_COUNT) + "]");
+        }
+        ngrid = static_cast<int>(m);
+        for (long i = 0; i < m; ++i) {
+            parse_int_token(orbital_line, "CUBE orbital id");
+        }
+        std::string leftover;
+        if (orbital_line >> leftover) {
+            throw FormatError("MolIO: CUBE: unexpected extra data on orbital header line");
+        }
+    }
+
+    // Grid geometry in Angstrom.
+    const double spacing_ang = spacing * to_ang;
+    const std::array<double, 3> origin_ang = {ax.origin[0] * to_ang, ax.origin[1] * to_ang,
+                                              ax.origin[2] * to_ang};
+    std::array<double, 3> mid{};
+    cube::origin_to_mid(origin_ang.data(), ax.nvox, spacing_ang, mid.data());
+
+    const std::size_t voxels = static_cast<std::size_t>(ax.nvox[0]) * ax.nvox[1] * ax.nvox[2];
+
+    // Bound the total element count (voxels * ngrid) that a well-formed file may
+    // request. The division form is overflow-safe: ngrid is already >= 1, so the
+    // divisor is nonzero and no multiplication is evaluated. The comparison is
+    // strict so a legitimate maximum grid (e.g. 512^3 == MAX_TOTAL_ELEMENTS) is
+    // accepted. This ceiling also guarantees voxels <= MAX_TOTAL_ELEMENTS <
+    // UINT_MAX, so the SetValues() length cast below cannot truncate.
+    if (voxels > MAX_TOTAL_ELEMENTS / static_cast<std::size_t>(ngrid)) {
+        throw FormatError("MolIO: CUBE: total grid element count (" + std::to_string(voxels) +
+                          " x " + std::to_string(ngrid) + ") exceeds limit (" +
+                          std::to_string(MAX_TOTAL_ELEMENTS) + " floats)");
+    }
+
+    // Read the volumetric block, growing per-grid buffers as values are actually
+    // consumed. We deliberately do NOT pre-size to the header-declared voxel
+    // count: a malformed or truncated file that advertises large dimensions but
+    // supplies little or no data must fail fast, allocating only in proportion to
+    // the bytes it genuinely contains rather than to the untrusted length prefix.
+    // The MAX_TOTAL_ELEMENTS ceiling above still bounds a well-formed oversized
+    // file. Values are interleaved orbital-fastest, then z, y, x.
+    std::vector<std::vector<float>> buffers(ngrid); // ngrid empty buffers
+    // Parse line-by-line with strtod rather than istream::operator>>. The stream
+    // extractor's per-value locale/sentry machinery dominates the read for large
+    // grids (measured ~7x slower than this path). Volumetric values are written
+    // one-per-record-line (Fortran fixed format), so a numeric token never spans
+    // a newline; getline keeps peak memory near a single line while strtod parses
+    // each token directly. Values are interleaved orbital-fastest, then z, y, x.
+    const std::size_t total = voxels * static_cast<std::size_t>(ngrid);
+    std::size_t count = 0;
+    int gslot = 0; // running orbital index, faster and clearer than count % ngrid
+    std::string vline;
+    while (count < total && std::getline(in, vline)) {
+        const char* p = vline.c_str();
+        char* endp = nullptr;
+        while (count < total) {
+            const double val = std::strtod(p, &endp);
+            if (endp == p) break; // no further numeric token on this line
+            // Physical density/orbital values are finite; reject NaN/Inf and
+            // magnitudes that overflow float rather than storing corrupt data.
+            buffers[gslot].push_back(to_finite_float(val, "CUBE volumetric value"));
+            if (++gslot == ngrid) gslot = 0;
+            ++count;
+            p = endp;
+        }
+    }
+    if (count < total) {
+        throw FormatError("MolIO: CUBE: truncated volumetric block");
+    }
+
+    // Materialize each grid, releasing its source buffer immediately afterwards so
+    // peak memory stays near a single grid's worth rather than all buffers plus
+    // all grids at once.
+    // Narrow the geometry to float once, rejecting values that overflow the
+    // float range after unit conversion, so the grid never receives a non-finite
+    // midpoint or spacing.
+    const std::array<float, 3> mid_f = {to_finite_float(mid[0], "CUBE grid midpoint"),
+                                        to_finite_float(mid[1], "CUBE grid midpoint"),
+                                        to_finite_float(mid[2], "CUBE grid midpoint")};
+    const float spacing_f = to_finite_float(spacing_ang, "CUBE grid spacing");
+    grids.reserve(ngrid);
+    for (int g = 0; g < ngrid; ++g) {
+        OESystem::OEScalarGrid grid(ax.nvox[0], ax.nvox[1], ax.nvox[2], mid_f[0], mid_f[1],
+                                    mid_f[2], spacing_f);
+        grid.SetValues(buffers[g].data(), static_cast<unsigned int>(voxels));
+        grids.push_back(grid);
+        std::vector<float>().swap(buffers[g]); // release source buffer
+    }
+
+    return true;
+}
+
+} // namespace vallis::chem::io::builtin

@@ -7,12 +7,12 @@
 // until the valence fit its charge. A row added to the table with a
 // hypervalent example needs an entry here.
 
-#ifndef VALLIS_MOLHEALTH_TESTS_ALLEN_1987_OTHER_DRAWINGS_H
-#define VALLIS_MOLHEALTH_TESTS_ALLEN_1987_OTHER_DRAWINGS_H
+#ifndef VALLIS_HEALTH_TESTS_ALLEN_1987_OTHER_DRAWINGS_H
+#define VALLIS_HEALTH_TESTS_ALLEN_1987_OTHER_DRAWINGS_H
 
 #include <array>
 
-namespace Vallis::MolHealth::test {
+namespace vallis::chem::health::test {
 
 /// \brief A row's example molecule drawn the other way; atoms mapped 1 and 2 are the bond.
 struct AllenOtherDrawing {
@@ -101,6 +101,6 @@ inline constexpr std::array<AllenOtherDrawing, 76> ALLEN_CHARGE_SEPARATED_EXAMPL
 }};
 // clang-format on
 
-} // namespace Vallis::MolHealth::test
+} // namespace vallis::chem::health::test
 
-#endif // VALLIS_MOLHEALTH_TESTS_ALLEN_1987_OTHER_DRAWINGS_H
+#endif // VALLIS_HEALTH_TESTS_ALLEN_1987_OTHER_DRAWINGS_H

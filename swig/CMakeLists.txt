@@ -7,7 +7,7 @@ set(SWIG_USE_SWIG_DEPENDENCIES TRUE)
 # Every extension, libvallis_chem and _build_info.py land in this one
 # directory: openeye_add_swig_module copies its first LINK_LIBS target beside
 # the extension, so separate directories would leave several copies of the
-# library, and with them several MolIO format registries. A wheel build
+# library, and with them several io format registries. A wheel build
 # (SKBUILD) copies them into the build tree instead, so it leaves the
 # checkout's editable debug copies alone; the wheel installs from the build
 # targets anyway.
@@ -39,42 +39,42 @@ endif()
 set(VALLIS_CHEM_EXTENSION_RPATH
     "${_VALLIS_CHEM_SWIG_ORIGIN};${_VALLIS_CHEM_SWIG_ORIGIN}/../../openeye/libs/${OpenEyePython_PLATFORM}")
 
-# Module naming. Each .i declares %module(package="vallis.chem") _<Module>, so
+# Module naming. Each .i declares %module(package="vallis.chem") _<module>, so
 # a cross-repository %import resolves base classes to the proxy
-# vallis.chem._<Module>. The compiled extension is _<Module>_ext: SWIG's
-# default low-level name, __<Module>, is name-mangled inside the proxy's class
+# vallis.chem._<module>. The compiled extension is _<module>_ext: SWIG's
+# default low-level name, __<module>, is name-mangled inside the proxy's class
 # bodies and the import fails.
 #
-# NAME _<Module> keeps the target name _<Module>_python and makes
-# openeye_add_swig_module copy the proxy to _<Module>.py. It also passes
-# -module __<Module>, which overrides the %module name for this one SWIG run;
-# that only renames the intermediate proxy in the build tree (__<Module>.py),
+# NAME _<module> keeps the target name _<module>_python and makes
+# openeye_add_swig_module copy the proxy to _<module>.py. It also passes
+# -module __<module>, which overrides the %module name for this one SWIG run;
+# that only renames the intermediate proxy in the build tree (__<module>.py),
 # because -interface fixes the extension name the proxy imports. The
-# generated proxy and wrapper are otherwise identical to a -module _<Module>
+# generated proxy and wrapper are otherwise identical to a -module _<module>
 # run. OUTPUT_NAME must match -interface, since the extension's init function
 # is PyInit_<interface>.
 openeye_add_swig_module(
-    NAME _MolIO
-    SWIG_FILE MolIO.i
+    NAME _io
+    SWIG_FILE io.i
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_MolIO_ext"
+    SWIG_FLAGS "-doxygen" "-interface" "_io_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
 )
-set_target_properties(_MolIO_python PROPERTIES
-    OUTPUT_NAME _MolIO_ext
+set_target_properties(_io_python PROPERTIES
+    OUTPUT_NAME _io_ext
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
 openeye_add_swig_module(
-    NAME _MolHealth
-    SWIG_FILE MolHealth.i
+    NAME _health
+    SWIG_FILE health.i
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_MolHealth_ext"
+    SWIG_FLAGS "-doxygen" "-interface" "_health_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
     # windows.h, reached through OpenEye's headers, pulls in wingdi.h, whose
@@ -82,18 +82,18 @@ openeye_add_swig_module(
     # Status::ERROR. NOGDI keeps wingdi.h out, as for vallis_chem.
     COMPILE_DEFS $<$<PLATFORM_ID:Windows>:NOGDI>
 )
-set_target_properties(_MolHealth_python PROPERTIES
-    OUTPUT_NAME _MolHealth_ext
+set_target_properties(_health_python PROPERTIES
+    OUTPUT_NAME _health_ext
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
 # Wheel contents. The proxies are installed from the build tree under their
 # final names; the editable copies in python/vallis/chem are not used.
-install(TARGETS _MolIO_python _MolHealth_python
+install(TARGETS _io_python _health_python
     LIBRARY DESTINATION vallis/chem COMPONENT python
     RUNTIME DESTINATION vallis/chem COMPONENT python
 )
-foreach(_module IN ITEMS MolIO MolHealth)
+foreach(_module IN ITEMS io health)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
         DESTINATION vallis/chem
         RENAME "_${_module}.py"

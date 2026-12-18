@@ -226,7 +226,7 @@ DEFINE_OE_TYPE_CHECKER(oereceptor,   "openeye.oedocking", "OEReceptor")
 // ---- OEScalarGrid return-type helper (zero-copy pointer swap) ----
 // OpenEye's SWIG mangled name for OEScalarGrid*. If a future OpenEye release
 // renames it, every grid read raises "is not an OEScalarGrid" and the grid
-// tests in tests/python/MolIO/test_handoff.py fail.
+// tests in tests/python/io/test_handoff.py fail.
 static const char* const _VALLIS_OE_SCALAR_GRID_SWIG_NAME = "_p_OESystem__OEScalarGrid";
 
 static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {

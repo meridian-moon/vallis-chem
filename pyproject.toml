@@ -33,7 +33,7 @@ view = ["cnotebook>=4.0"]
 dev = ["pytest>=7.0", "vrzn>=0.1.0"]
 
 [project.scripts]
-mol_doctor = "vallis.chem.MolHealth.cli:main"
+mol_doctor = "vallis.chem.health.cli:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
@@ -47,7 +47,7 @@ markers = [
 cmake.version = ">=3.26"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_MolIO_python", "_MolHealth_python", "vallis_chem_sdk"]
+build.targets = ["_io_python", "_health_python", "vallis_chem_sdk"]
 install.components = ["python"]
 wheel.packages = []
 wheel.install-dir = "."
@@ -115,8 +115,8 @@ include = [
     "tests/**/*.py",
 ]
 extend-exclude = [
-    "python/vallis/chem/_MolIO.py",
-    "python/vallis/chem/_MolHealth.py",
+    "python/vallis/chem/_io.py",
+    "python/vallis/chem/_health.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -145,8 +145,8 @@ namespace_packages = true
 explicit_package_bases = true
 files = ["python/vallis", "scripts", "tests"]
 exclude = [
-    '^python/vallis/chem/_MolIO\.py$',
-    '^python/vallis/chem/_MolHealth\.py$',
+    '^python/vallis/chem/_io\.py$',
+    '^python/vallis/chem/_health\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -156,8 +156,8 @@ warn_redundant_casts = true
 # The generated modules are not checked, and OpenEye ships no type information.
 [[tool.mypy.overrides]]
 module = [
-    "vallis.chem._MolIO",
-    "vallis.chem._MolHealth",
+    "vallis.chem._io",
+    "vallis.chem._health",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",

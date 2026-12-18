@@ -22,20 +22,20 @@ SPEC.loader.exec_module(check)
 
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
-    "vallis/chem/MolIO/__init__.py", "vallis/chem/MolHealth/__init__.py",
-    "vallis/chem/MolHealth/cli/__init__.py", "vallis/chem/MolHealth/cli/__main__.py",
-    "vallis/chem/_MolIO.py", "vallis/chem/_MolHealth.py", "vallis/chem/_build_info.py",
-    "vallis/chem/_MolIO_ext.abi3.so", "vallis/chem/_MolHealth_ext.abi3.so",
+    "vallis/chem/io/__init__.py", "vallis/chem/health/__init__.py",
+    "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
+    "vallis/chem/_io.py", "vallis/chem/_health.py", "vallis/chem/_build_info.py",
+    "vallis/chem/_io_ext.abi3.so", "vallis/chem/_health_ext.abi3.so",
     "vallis/chem/libvallis_chem.dylib",
     "vallis/chem/_sdk/cmake/VallisChemConfig.cmake",
     "vallis/chem/_sdk/cmake/VallisChemConfigVersion.cmake",
     "vallis/chem/_sdk/swig/openeye_typemaps.i",
-    "vallis/chem/_sdk/swig/MolIO.i", "vallis/chem/_sdk/swig/MolHealth.i",
+    "vallis/chem/_sdk/swig/io.i", "vallis/chem/_sdk/swig/health.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
 WIN = "vallis_chem-0.1.0-cp311-abi3-win_amd64.whl"
-ENTRY_POINTS = "[console_scripts]\nmol_doctor = vallis.chem.MolHealth.cli:main\n"
+ENTRY_POINTS = "[console_scripts]\nmol_doctor = vallis.chem.health.cli:main\n"
 
 
 def make(tmp_path: Path, name: str, files: list[str], entry_points: str = ENTRY_POINTS) -> Path:
@@ -55,8 +55,8 @@ def test_complete_wheel_passes(tmp_path):
 @pytest.mark.parametrize(
     "missing",
     [
-        "_sdk/include/vallis/chem/MolIO/read.h", "_sdk/swig/openeye_typemaps.i",
-        "MolHealth/cli/__main__.py",
+        "_sdk/include/vallis/chem/io/read.h", "_sdk/swig/openeye_typemaps.i",
+        "health/cli/__main__.py",
     ],
 )  # fmt: skip
 def test_missing_sdk_file_is_reported(tmp_path, missing):
@@ -68,7 +68,7 @@ def test_missing_sdk_file_is_reported(tmp_path, missing):
 def test_sdk_headers_cover_the_include_tree():
     headers = check.sdk_headers()
     assert len(headers) == sum(1 for p in (ROOT / "include").rglob("*") if p.is_file())
-    assert "_sdk/include/vallis/chem/MolIO/read.h" in headers
+    assert "_sdk/include/vallis/chem/io/read.h" in headers
 
 
 def test_missing_source_include_is_a_problem(tmp_path):
@@ -124,7 +124,7 @@ def test_platform_tag():
 
 def test_missing_entry_point_is_reported(tmp_path):
     assert check.check_manifest(make(tmp_path, MAC, COMPLETE, entry_points="")) == [
-        "entry-point: mol_doctor = vallis.chem.MolHealth.cli:main not declared"
+        "entry-point: mol_doctor = vallis.chem.health.cli:main not declared"
     ]
 
 

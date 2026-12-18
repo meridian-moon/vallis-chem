@@ -56,7 +56,7 @@ def prepare(
         its ``_build_info`` module, e.g. ``"vallis.chem"``.
     :param package_dir: Directory of that package.
     :param extension_modules: Extension module names within the package,
-        e.g. ``["_MolIO_ext", "_MolHealth_ext"]``.
+        e.g. ``["_io_ext", "_health_ext"]``.
     :raises ImportError: When a compatible OpenEye library cannot be found or
         the alias cache cannot be prepared.
     """
@@ -429,7 +429,7 @@ def _find_extension_module_path(package_dir: Path, module_name: str) -> Path | N
     """Find an extension module's file in the package directory.
 
     :param package_dir: Directory of the package.
-    :param module_name: Extension module name, e.g. ``"_MolIO_ext"``.
+    :param module_name: Extension module name, e.g. ``"_io_ext"``.
     :returns: The file, or ``None`` when the extension is not built.
     """
     for suffix in _extension_suffixes():

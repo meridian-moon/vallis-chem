@@ -10,5 +10,5 @@ FetchContent_MakeAvailable(googletest)
 
 include(GoogleTest)
 
-add_subdirectory(MolIO)
-add_subdirectory(MolHealth)
+add_subdirectory(io)
+add_subdirectory(health)

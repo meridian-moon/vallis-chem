@@ -2,7 +2,7 @@
 
 Importing the package prepares the OpenEye runtime for every extension module
 built beside it (see :mod:`vallis.chem._openeye_runtime`), so the modules
-``vallis.chem.MolIO`` and ``vallis.chem.MolHealth`` can import their
+``vallis.chem.io`` and ``vallis.chem.health`` can import their
 extensions directly.
 """
 
@@ -15,7 +15,7 @@ __version_info__ = (0, 1, 0)
 
 # Extension modules not built yet (or absent from this installation) are
 # skipped by prepare.
-_prepare(__name__, Path(__file__).parent, ["_MolIO_ext", "_MolHealth_ext"])
+_prepare(__name__, Path(__file__).parent, ["_io_ext", "_health_ext"])
 
 # The build SDK that downstream packages (vallis-bio) compile against. Read at
 # call time by the helpers below, so tests can point it elsewhere.
@@ -47,7 +47,7 @@ def get_include() -> str:
 def get_swig_dir() -> str:
     """Return the directory holding vallis-chem's SWIG interface files.
 
-    Pass it to SWIG with ``-I`` to ``%import "MolHealth.i"`` and friends.
+    Pass it to SWIG with ``-I`` to ``%import "health.i"`` and friends.
 
     :returns: Absolute path of the SDK's ``swig`` directory.
     :raises FileNotFoundError: When vallis-chem has not been built.

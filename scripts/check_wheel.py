@@ -30,17 +30,17 @@ from pathlib import Path
 
 PACKAGE = "vallis.chem"
 DIST_NAME = "vallis_chem"
-ENTRY_POINT = "mol_doctor = vallis.chem.MolHealth.cli:main"
+ENTRY_POINT = "mol_doctor = vallis.chem.health.cli:main"
 
 _PKG_DIR = "vallis/chem"
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed",
-    "MolIO/__init__.py", "MolHealth/__init__.py", "MolHealth/cli/__init__.py",
-    "MolHealth/cli/__main__.py",
-    "_MolIO.py", "_MolHealth.py", "_build_info.py",
+    "io/__init__.py", "health/__init__.py", "health/cli/__init__.py",
+    "health/cli/__main__.py",
+    "_io.py", "_health.py", "_build_info.py",
     "_sdk/cmake/VallisChemConfig.cmake",
     "_sdk/cmake/VallisChemConfigVersion.cmake",
-    "_sdk/swig/openeye_typemaps.i", "_sdk/swig/MolIO.i", "_sdk/swig/MolHealth.i",
+    "_sdk/swig/openeye_typemaps.i", "_sdk/swig/io.i", "_sdk/swig/health.i",
 ]  # fmt: skip
 # The checker runs from a repository checkout, whose include/ tree is what the
 # vallis_chem_sdk CMake target stages, so deriving the header list from it
@@ -94,7 +94,7 @@ def required_paths(platform_tag: str, *, source_root: Path | None = None) -> lis
     :raises FileNotFoundError: When the source ``include/`` directory is missing.
     """
     paths = [f"{_PKG_DIR}/{name}" for name in [*_NON_BINARY, *sdk_headers(source_root)]]
-    paths += [f"{_PKG_DIR}/_MolIO_ext.*", f"{_PKG_DIR}/_MolHealth_ext.*"]
+    paths += [f"{_PKG_DIR}/_io_ext.*", f"{_PKG_DIR}/_health_ext.*"]
     paths.append(f"{_PKG_DIR}/{library_name(platform_tag)}")
     if platform_tag.startswith("win"):
         paths.append(f"{_PKG_DIR}/_sdk/lib/vallis_chem.lib")

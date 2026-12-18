@@ -7,10 +7,10 @@ with `openeye.oechem` in Python pass to C++ without serialization.
 
 vallis-chem provides two modules in the `vallis.chem` package:
 
-- **MolIO** reads and writes molecular file formats with range-based readers,
+- **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
   handlers from your own libraries.
-- **MolHealth** assesses molecule health. Its assessments report atom
+- **health** assesses molecule health. Its assessments report atom
   clashes, invalid valence, coincident or duplicated atoms and non-finite
   coordinates, and, for small molecules, bond lengths against Allen et al.
   (1987) and aromatic rings and conjugated groups that are not planar.
@@ -96,7 +96,7 @@ cmake --preset local
 cmake --build --preset local
 ```
 
-The build writes the extensions (`_MolIO_ext`, `_MolHealth_ext`), their SWIG
+The build writes the extensions (`_io_ext`, `_health_ext`), their SWIG
 proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -137,12 +137,12 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
 
-## MolIO
+## io
 
 ### Supported formats
 
 The built-in OEChem handler opens every extension the OpenEye Toolkits read or
-write, so formats OEChem adds later open without a MolIO change. Extensions
+write, so formats OEChem adds later open without a change to io. Extensions
 match case-insensitively, and each has a `.gz` variant. Common ones:
 
 | Format | Extensions | Direction |
@@ -152,7 +152,7 @@ match case-insensitively, and each has a `.gz` variant. Common ones:
 | SMILES | `.smi`, `.ism`, `.can`, `.usm`, `.cxsmiles` | read, write |
 | MOL2 | `.mol2`, `.mol2h`, `.syb` | read, write |
 | PDB | `.pdb`, `.ent` | read, write |
-| mmCIF / CIF | `.cif`, `.mmcif` | read, write (MolIO native; small-molecule CIF reads through OEChem) |
+| mmCIF / CIF | `.cif`, `.mmcif` | read, write (io native; small-molecule CIF reads through OEChem) |
 | CSV, JSON, XYZ, InChI | `.csv`, `.json`, `.xyz`, `.inchi` | read, write |
 | MDL RDF, ISIS sketch | `.rdf`, `.rd`, `.skc` | read only |
 | Formula, SLN, InChIKey, MOPAC | `.mf`, `.sln`, `.inchikey`, `.mopac` | write only |
@@ -162,7 +162,7 @@ match case-insensitively, and each has a `.gz` variant. Common ones:
 Opening a read-only format for writing, or a write-only format for reading,
 raises `FormatError`.
 
-MolIO reads and writes mmCIF with its own handler. Besides the standard
+The io module reads and writes mmCIF with its own handler. Besides the standard
 categories it writes private `_vallis_*` categories for data the standard
 ones cannot hold (bonds, PDB records no adapter decoded, structure flags), and
 only when needed. **The `_oeio_*` categories written by oeio 0.7.x are not
@@ -177,21 +177,21 @@ type with `as_type`, or hand a molecule to `read_into`.
 
 ```python
 from openeye import oechem
-from vallis.chem import MolIO
+from vallis.chem import io
 
 # Default: multi-conformer OEMol
-for mol in MolIO.read("tests/data/STI_ideal.sdf"):
+for mol in io.read("tests/data/STI_ideal.sdf"):
     print(mol.GetTitle(), mol.NumConfs())
 
 # A different type for iteration
-with MolIO.read("tests/data/STI_ideal.sdf") as reader:
+with io.read("tests/data/STI_ideal.sdf") as reader:
     for mol in reader.as_type(oechem.OEGraphMol):
         print(mol.GetTitle(), mol.NumAtoms())
 
 # Zero-copy read into one reused buffer; tell() is the byte position of the
 # next record (None for formats that do not track one)
 mol = oechem.OEMol()
-with MolIO.read("tests/data/STI_ideal.sdf") as reader:
+with io.read("tests/data/STI_ideal.sdf") as reader:
     while reader.read_into(mol):
         print(mol.GetTitle(), reader.tell())
 ```
@@ -199,9 +199,9 @@ with MolIO.read("tests/data/STI_ideal.sdf") as reader:
 Writing, filtering and transforming compose:
 
 ```python
-big = MolIO.filter(MolIO.read("input.sdf"), lambda mol: mol.NumAtoms() > 10)
-prepared = MolIO.transform(big, lambda mol: oechem.OEAddExplicitHydrogens(mol))
-with MolIO.write("prepared.sdf") as writer:
+big = io.filter(io.read("input.sdf"), lambda mol: mol.NumAtoms() > 10)
+prepared = io.transform(big, lambda mol: oechem.OEAddExplicitHydrogens(mol))
+with io.write("prepared.sdf") as writer:
     for mol in prepared:
         writer.append(mol)
 ```
@@ -214,32 +214,32 @@ and from `bytes` and `str` without touching the filesystem:
 mol = oechem.OEGraphMol()
 oechem.OESmilesToMol(mol, "CCO")
 
-blob = MolIO.to_bytes(mol)               # OEB bytes
-same = MolIO.from_bytes(blob)            # -> OEMol
-text = MolIO.to_string(mol, "sdf")
-same = MolIO.from_string(text, "sdf")
+blob = io.to_bytes(mol)               # OEB bytes
+same = io.from_bytes(blob)            # -> OEMol
+text = io.to_string(mol, "sdf")
+same = io.from_string(text, "sdf")
 ```
 
-`MolIO.formats()` lists the registered format handlers.
+`io.formats()` lists the registered format handlers.
 
 ### C++
 
 ```cpp
-#include "vallis/chem/MolIO/MolIO.h"
+#include "vallis/chem/io.h"
 
-using namespace Vallis;
+using namespace vallis::chem;
 
-for (auto& mol : MolIO::read("molecules.oeb")) {
+for (auto& mol : io::read("molecules.oeb")) {
     std::cout << mol.GetTitle() << " " << mol.NumConfs() << "\n";
 }
 
 // filter and transform take a MolRange and return one; the pipe operator
 // streams the result into a writer
-MolIO::transform(
-    MolIO::filter(MolIO::read("input.sdf"),
+io::transform(
+    io::filter(io::read("input.sdf"),
                   [](const OEChem::OEMolBase& mol) { return mol.NumAtoms() > 10; }),
     [](OEChem::OEMolBase& mol) { OEChem::OEAddExplicitHydrogens(mol); }
-) | MolIO::write("output.sdf");
+) | io::write("output.sdf");
 ```
 
 ### Registering format plugins
@@ -249,15 +249,15 @@ A plugin implements a `MolSource` (reading), a `MolSink` (writing) and a
 scope:
 
 ```cpp
-#include "vallis/chem/MolIO/format_registry.h"
+#include "vallis/chem/io/format_registry.h"
 
-VALLIS_MOLIO_REGISTER_FORMAT(myformat::MyHandler)
+VALLIS_IO_REGISTER_FORMAT(myformat::MyHandler)
 ```
 
-Python packages add handlers through the `vallis.chem.MolIO.plugins`
-entry-point group; MolIO loads them when it is imported.
+Python packages add handlers through the `vallis.chem.io.plugins`
+entry-point group; `vallis.chem.io` loads them when it is imported.
 
-## MolHealth
+## health
 
 Every assessment takes a molecule as given: nothing is added or changed. The
 valence check needs implicit hydrogen counts, which OpenEye's readers assign
@@ -265,35 +265,35 @@ by default.
 
 ```python
 from openeye import oechem
-from vallis.chem import MolHealth
+from vallis.chem import health
 
 mol = oechem.OEGraphMol()
 oechem.OEReadMolecule(oechem.oemolistream("tests/data/1A6M.pdb"), mol)
 
-result = MolHealth.make_ligand_geometry_suite().Run(mol)
+result = health.make_ligand_geometry_suite().Run(mol)
 for child in result.children:
     print(child.assessment, [(m.name, m.value) for m in child.metrics])
     for finding in child.findings:
         print("   ", finding.message)
 
-report = result.to_dict()  # the same content as MolHealth.to_json(result)
+report = result.to_dict()  # the same content as health.to_json(result)
 ```
 
 The same in C++:
 
 ```cpp
-#include "vallis/chem/MolHealth/MolHealth.h"
+#include "vallis/chem/health.h"
 
 OEChem::OEGraphMol mol;
 OEChem::oemolistream stream("tests/data/1A6M.pdb");
 OEChem::OEReadMolecule(stream, mol);
-const Vallis::MolHealth::AssessmentResult result =
-    Vallis::MolHealth::make_ligand_geometry_suite()->Run(mol);
-std::cout << Vallis::MolHealth::to_json(result) << std::endl;
+const vallis::chem::health::AssessmentResult result =
+    vallis::chem::health::make_ligand_geometry_suite()->Run(mol);
+std::cout << vallis::chem::health::to_json(result) << std::endl;
 ```
 
 Each assessment also runs on its own, for example
-`MolHealth.ClashAssessment().Run(mol)`, and takes an options struct where it
+`health.ClashAssessment().Run(mol)`, and takes an options struct where it
 has settings (`ClashOptions`, `AtomIntegrityOptions`,
 `LigandBondLengthOptions`, `LigandPlanarityOptions`). The assessments are:
 
@@ -317,15 +317,15 @@ has settings (`ClashOptions`, `AtomIntegrityOptions`,
 is not a standard amino acid, not an amino acid or nucleic acid in OEBio's
 residue categories, and has at least two heavy atoms that are not metals.
 Both ligand checks match on a copy of the small molecules drawn with QuacPac's
-`OEHypervalentNormalization`, so MolHealth links OEQuacPac and needs a licence
+`OEHypervalentNormalization`, so the health module links OEQuacPac and needs a licence
 that covers it. A measurement that cannot be computed, such as an angle at two
 coincident atoms or any value from a non-finite coordinate, is skipped and not
 counted; `atom_integrity` reports its cause. The protein checks and the
 protein suites live in vallis-bio.
 
 On Windows, OpenEye's headers pull in `windows.h`, which defines an `ERROR`
-macro. MolHealth's headers protect themselves from it, so including them is
-safe in any order. C++ code that itself names `Vallis::MolHealth::Status::ERROR`
+macro. The health headers protect themselves from it, so including them is
+safe in any order. C++ code that itself names `vallis::chem::health::Status::ERROR`
 or `Severity::ERROR` after including `windows.h` must define `NOGDI` or
 `#undef ERROR` first. Python users are unaffected.
 
@@ -343,7 +343,7 @@ The JSON report (schema version 2) has the same fields.
 location:
 
 ```python
-index = MolHealth.FindingIndex(result)
+index = health.FindingIndex(result)
 for located in index.ForResidue("A", 45):
     print(located.assessment, located.finding.message)
 worst_atoms = index.AtomSeverities()      # one entry per subject atom
@@ -360,7 +360,7 @@ result names is checked against the molecule first, and a mismatch raises
 `ValueError` without writing anything.
 
 ```python
-MolHealth.annotate_molecule(mol, result)
+health.annotate_molecule(mol, result)
 oechem.OEWriteMolecule(oechem.oemolostream("annotated.pdb"), mol)
 ```
 
@@ -369,7 +369,7 @@ written file by severity. The generic data tags are visible to
 `openeye.oechem` only when vallis-chem is linked against the shared OpenEye
 libraries, as it always is here.
 
-The optional `vallis.chem.MolHealth.view` module draws findings in cnotebook's
+The optional `vallis.chem.health.view` module draws findings in cnotebook's
 3D viewer and in OEDepict depictions. It needs cnotebook, which the `view`
 extra installs:
 
@@ -378,7 +378,7 @@ uv pip install "vallis-chem[view]"
 ```
 
 ```python
-from vallis.chem.MolHealth import view
+from vallis.chem.health import view
 
 view.show_3d(mol, result)                  # C3D viewer, coloured by severity
 view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
@@ -389,7 +389,7 @@ view.depict_2d(complex_mol, result, residue=("A", 201))
 
 Installing the package installs the `mol_doctor` command, which runs the
 assessments on structure files without writing Python. `python -m
-vallis.chem.MolHealth.cli` runs the same command. `mol_doctor list` names the
+vallis.chem.health.cli` runs the same command. `mol_doctor list` names the
 suites and assessments it can run; `mol_doctor check` assesses every molecule of
 every file it is given, in any format OEChem reads.
 
@@ -451,7 +451,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "MolHealth.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -465,43 +465,44 @@ that version.
 ## Project layout
 
 ```
-include/vallis/chem/MolIO/       MolIO public headers (version.h holds the version macros)
-include/vallis/chem/MolHealth/   MolHealth public headers
-src/MolIO/, src/MolHealth/       Library sources
-swig/                            MolIO.i, MolHealth.i, openeye_typemaps.i
+include/vallis/chem/io/          io public headers (version.h holds the version macros)
+include/vallis/chem/health/      health public headers
+src/io/, src/health/             Library sources
+swig/                            io.i, health.i, openeye_typemaps.i
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites
 ```
 
 ## Adding a module
 
-A module (`MolIO`, `MolHealth`) is a C++ namespace `Vallis::<Module>` built into
+A module (`io`, `health`) is a C++ namespace `vallis::chem::<module>` built into
 `libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 
 - `CMakeLists.txt`: the `VALLIS_CHEM_MODULES` list, a
-  `VALLIS_CHEM_<Module>_SOURCES` list beside the others, the `.i` file in the
-  `vallis_chem_sdk` target's copy list and the `_<Module>_python` target in its
+  `VALLIS_CHEM_<module>_SOURCES` list beside the others, the `.i` file in the
+  `vallis_chem_sdk` target's copy list and the `_<module>_python` target in its
   `add_dependencies` line.
-- `swig/<Module>.i`, declaring `%module(package="vallis.chem") _<Module>`, and
-  in `swig/CMakeLists.txt` an `openeye_add_swig_module(NAME _<Module> ...)` call
-  with `-interface _<Module>_ext` and the matching
-  `set_target_properties(_<Module>_python PROPERTIES OUTPUT_NAME _<Module>_ext
+- `swig/<module>.i`, declaring `%module(package="vallis.chem") _<module>`, and
+  in `swig/CMakeLists.txt` an `openeye_add_swig_module(NAME _<module> ...)` call
+  with `-interface _<module>_ext` and the matching
+  `set_target_properties(_<module>_python PROPERTIES OUTPUT_NAME _<module>_ext
   ...)`.
-- `include/vallis/chem/<Module>/` and `src/<Module>/` for the headers and
+- `include/vallis/chem/<module>.h` (the umbrella header),
+  `include/vallis/chem/<module>/` and `src/<module>/` for the headers and
   sources.
-- `python/vallis/chem/<Module>/__init__.py`, the subpackage that re-exports the
-  proxy `_<Module>`, and the extension name `_<Module>_ext` in the `_prepare`
+- `python/vallis/chem/<module>/__init__.py`, the subpackage that re-exports the
+  proxy `_<module>`, and the extension name `_<module>_ext` in the `_prepare`
   list of `python/vallis/chem/__init__.py`.
 - `python/pyproject.toml`: the subpackage (and any of its subpackages) in
   `[tool.setuptools] packages`.
-- `pyproject.toml`: `_<Module>_python` in `[tool.scikit-build] build.targets`,
-  the generated `python/vallis/chem/_<Module>.py` in ruff's `extend-exclude`
-  and mypy's `exclude`, and `vallis.chem._<Module>` in the mypy override that
+- `pyproject.toml`: `_<module>_python` in `[tool.scikit-build] build.targets`,
+  the generated `python/vallis/chem/_<module>.py` in ruff's `extend-exclude`
+  and mypy's `exclude`, and `vallis.chem._<module>` in the mypy override that
   skips generated modules.
-- `.gitignore`: the generated `python/vallis/chem/_<Module>.py`.
-- Tests: `add_subdirectory(<Module>)` in `tests/cpp/CMakeLists.txt` with a
-  `tests/cpp/<Module>/CMakeLists.txt`, and `tests/python/<Module>/`.
+- `.gitignore`: the generated `python/vallis/chem/_<module>.py`.
+- Tests: `add_subdirectory(<module>)` in `tests/cpp/CMakeLists.txt` with a
+  `tests/cpp/<module>/CMakeLists.txt`, and `tests/python/<module>/`.
 - Optionally, `scripts/lint_cpp.sh`'s `lint_dirs` and the `.clang-tidy` `HeaderFilterRegex`, to lint its C++.
 
 ## License

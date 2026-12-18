@@ -26,7 +26,7 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 # The binaries the alias cache has to cover, by stem (one each, ``.so`` or
 # ``.dylib``).
-EXPECTED_BINARY_STEMS = sorted(["_MolHealth_ext", "_MolIO_ext", "libvallis_chem"])
+EXPECTED_BINARY_STEMS = sorted(["_health_ext", "_io_ext", "libvallis_chem"])
 
 # A version no openeye-toolkits release ships, so the runtime directory lacks
 # the drifted file name and the runtime layer has to alias it.
@@ -37,13 +37,13 @@ import sys
 from pathlib import Path
 
 import vallis.chem
-from vallis.chem import MolHealth, MolIO
+from vallis.chem import health, io
 
-mol = next(iter(MolIO.read(sys.argv[1])))
-result = MolHealth.make_ligand_geometry_suite().Run(mol)
+mol = next(iter(io.read(sys.argv[1])))
+result = health.make_ligand_geometry_suite().Run(mol)
 print("package=" + str(Path(vallis.chem.__file__).resolve()))
 print("status=" + str(result.status))
-print("extension=" + str(Path(vallis.chem._MolIO_ext.__file__).resolve()))
+print("extension=" + str(Path(vallis.chem._io_ext.__file__).resolve()))
 """
 
 
@@ -133,7 +133,7 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
     shutil.copytree(source_dir, package_dir, ignore=shutil.ignore_patterns("__pycache__"))
     binaries = sorted(package_dir.glob("_*_ext.*")) + sorted(package_dir.glob("libvallis_chem.*"))
     binaries = [path for path in binaries if path.suffix in (".so", ".dylib")]
-    # Extension names carry an ABI suffix (``_MolIO_ext.abi3.so``), so compare
+    # Extension names carry an ABI suffix (``_io_ext.abi3.so``), so compare
     # by the part before the first dot. A layout change must fail here rather
     # than skip, or the test would silently stop covering the alias cache.
     stems = sorted(path.name.split(".", 1)[0] for path in binaries)

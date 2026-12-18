@@ -209,8 +209,8 @@ python/vallis/chem/_sdk/
 python/vallis/chem/*.so
 python/vallis/chem/*.dylib
 python/vallis/chem/_*_ext*
-python/vallis/chem/_MolIO.py
-python/vallis/chem/_MolHealth.py
+python/vallis/chem/_io.py
+python/vallis/chem/_health.py
 python/vallis/chem/_build_info.py
 .venv/
 # Scratch environments, e.g. .venv-pyarrow14 for the oldest supported pyarrow

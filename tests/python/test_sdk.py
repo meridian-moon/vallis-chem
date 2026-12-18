@@ -68,8 +68,8 @@ def test_paths_exist():
     for path in (get_include(), get_swig_dir(), get_library_dir()):
         assert Path(path).is_absolute()
         assert Path(path).is_dir()
-    assert Path(get_include(), "vallis/chem/MolHealth/detail/measure.h").is_file()
-    assert Path(get_swig_dir(), "MolHealth.i").is_file()
+    assert Path(get_include(), "vallis/chem/health/detail/measure.h").is_file()
+    assert Path(get_swig_dir(), "health.i").is_file()
 
 
 def test_sdk_headers_mirror_include():

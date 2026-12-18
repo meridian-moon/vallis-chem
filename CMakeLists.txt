@@ -56,7 +56,7 @@ if(NOT gemmi_POPULATED)
     FetchContent_Populate(gemmi)
 endif()
 
-# nlohmann/json is header-only and used only by MolHealth's JSON writer.
+# nlohmann/json is header-only and used only by health's JSON writer.
 FetchContent_Declare(
     nlohmann_json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
@@ -128,68 +128,68 @@ endif()
 # Library
 #
 # Each module in VALLIS_CHEM_MODULES contributes the sources listed in
-# VALLIS_CHEM_<Module>_SOURCES. All modules build into one shared library so
+# VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
-# MolIO format registry in particular).
-set(VALLIS_CHEM_MODULES MolIO MolHealth)
+# io format registry in particular).
+set(VALLIS_CHEM_MODULES io health)
 
-set(VALLIS_CHEM_MolIO_SOURCES
-    src/MolIO/format_registry.cpp
-    src/MolIO/oechem_handler.cpp
-    src/MolIO/mol_range.cpp
-    src/MolIO/read.cpp
-    src/MolIO/write.cpp
-    src/MolIO/serialize.cpp
-    src/MolIO/pipeline.cpp
-    src/MolIO/cube_grid.cpp
-    src/MolIO/cube_reader.cpp
-    src/MolIO/cube_writer.cpp
-    src/MolIO/cube_handler.cpp
-    src/MolIO/fchk_reader.cpp
-    src/MolIO/fchk_handler.cpp
-    src/MolIO/mmcif_handler.cpp
-    src/MolIO/structure/structure.cpp
-    src/MolIO/structure/pdb_format.cpp
-    src/MolIO/structure/pdb_records.cpp
-    src/MolIO/structure/pdb_records_crystal.cpp
-    src/MolIO/structure/pdb_records_entity.cpp
-    src/MolIO/structure/pdb_records_seq.cpp
-    src/MolIO/structure/pdb_records_het.cpp
-    src/MolIO/structure/pdb_records_annot.cpp
-    src/MolIO/structure/pdb_records_remark.cpp
-    src/MolIO/structure/cif_table.cpp
-    src/MolIO/structure/mmcif_carriers.cpp
-    src/MolIO/structure/mmcif_read.cpp
-    src/MolIO/structure/mmcif_read_meta.cpp
-    src/MolIO/structure/mmcif_write.cpp
-    src/MolIO/structure/mmcif_write_meta.cpp
-    src/MolIO/structure/oemol_to.cpp
-    src/MolIO/structure/oemol_from.cpp
+set(VALLIS_CHEM_io_SOURCES
+    src/io/format_registry.cpp
+    src/io/oechem_handler.cpp
+    src/io/mol_range.cpp
+    src/io/read.cpp
+    src/io/write.cpp
+    src/io/serialize.cpp
+    src/io/pipeline.cpp
+    src/io/cube_grid.cpp
+    src/io/cube_reader.cpp
+    src/io/cube_writer.cpp
+    src/io/cube_handler.cpp
+    src/io/fchk_reader.cpp
+    src/io/fchk_handler.cpp
+    src/io/mmcif_handler.cpp
+    src/io/structure/structure.cpp
+    src/io/structure/pdb_format.cpp
+    src/io/structure/pdb_records.cpp
+    src/io/structure/pdb_records_crystal.cpp
+    src/io/structure/pdb_records_entity.cpp
+    src/io/structure/pdb_records_seq.cpp
+    src/io/structure/pdb_records_het.cpp
+    src/io/structure/pdb_records_annot.cpp
+    src/io/structure/pdb_records_remark.cpp
+    src/io/structure/cif_table.cpp
+    src/io/structure/mmcif_carriers.cpp
+    src/io/structure/mmcif_read.cpp
+    src/io/structure/mmcif_read_meta.cpp
+    src/io/structure/mmcif_write.cpp
+    src/io/structure/mmcif_write_meta.cpp
+    src/io/structure/oemol_to.cpp
+    src/io/structure/oemol_from.cpp
 )
 
-set(VALLIS_CHEM_MolHealth_SOURCES
-    src/MolHealth/assessment.cpp
-    src/MolHealth/assessments/atom_integrity.cpp
-    src/MolHealth/assessments/clashes.cpp
-    src/MolHealth/assessments/ligand_bond_lengths.cpp
-    src/MolHealth/assessments/ligand_planarity.cpp
-    src/MolHealth/assessments/valence.cpp
-    src/MolHealth/common.cpp
-    src/MolHealth/context.cpp
-    src/MolHealth/data/allen_1987.cpp
-    src/MolHealth/geometry/measure.cpp
-    src/MolHealth/geometry/neighbor_grid.cpp
-    src/MolHealth/geometry/plane_fit.cpp
-    src/MolHealth/geometry/sasa.cpp
-    src/MolHealth/index.cpp
-    src/MolHealth/json.cpp
-    src/MolHealth/ligand/allen_matcher.cpp
-    src/MolHealth/ligand/atom_labels.cpp
-    src/MolHealth/ligand/planar_groups.cpp
-    src/MolHealth/ligand/small_molecules.cpp
-    src/MolHealth/ligand/working_copy.cpp
-    src/MolHealth/result.cpp
-    src/MolHealth/suite.cpp
+set(VALLIS_CHEM_health_SOURCES
+    src/health/assessment.cpp
+    src/health/assessments/atom_integrity.cpp
+    src/health/assessments/clashes.cpp
+    src/health/assessments/ligand_bond_lengths.cpp
+    src/health/assessments/ligand_planarity.cpp
+    src/health/assessments/valence.cpp
+    src/health/common.cpp
+    src/health/context.cpp
+    src/health/data/allen_1987.cpp
+    src/health/geometry/measure.cpp
+    src/health/geometry/neighbor_grid.cpp
+    src/health/geometry/plane_fit.cpp
+    src/health/geometry/sasa.cpp
+    src/health/index.cpp
+    src/health/json.cpp
+    src/health/ligand/allen_matcher.cpp
+    src/health/ligand/atom_labels.cpp
+    src/health/ligand/planar_groups.cpp
+    src/health/ligand/small_molecules.cpp
+    src/health/ligand/working_copy.cpp
+    src/health/result.cpp
+    src/health/suite.cpp
 )
 
 set(VALLIS_CHEM_SOURCES)
@@ -233,12 +233,12 @@ target_include_directories(vallis_chem
         ${gemmi_SOURCE_DIR}/include
 )
 
-# MolHealth's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
-# are included relative to src/MolHealth, as they were in oehealth's src/. The
-# directory is set on MolHealth's sources alone so MolIO sources cannot resolve
+# The health module's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
+# are included relative to src/health, as they were in oehealth's src/. The
+# directory is set on health's sources alone so io sources cannot resolve
 # those relative includes by accident.
-set_property(SOURCE ${VALLIS_CHEM_MolHealth_SOURCES} APPEND PROPERTY
-    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/MolHealth")
+set_property(SOURCE ${VALLIS_CHEM_health_SOURCES} APPEND PROPERTY
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/health")
 
 target_include_directories(vallis_chem
     PUBLIC
@@ -257,7 +257,7 @@ target_link_libraries(vallis_chem
         # Windows, where ZLIB::ZLIB aliases the unexported FetchContent target
         # zlibstatic.
         $<BUILD_INTERFACE:ZLIB::ZLIB>
-        # MolHealth's ligand working copy uses QuacPac's hypervalent
+        # The health module's ligand working copy uses QuacPac's hypervalent
         # normalization.
         OpenEye::OEQuacpac
         # The BUILD_INTERFACE wrapper keeps the header-only json target out of
@@ -266,9 +266,9 @@ target_link_libraries(vallis_chem
 )
 
 # OpenEye pulls in windows.h, whose wingdi.h defines an ERROR macro that breaks
-# Severity::ERROR and Status::ERROR where MolHealth's .cpp files name them after
+# Severity::ERROR and Status::ERROR where health's .cpp files name them after
 # OpenEye's headers. NOGDI is PRIVATE so downstream targets keep GDI;
-# MolHealth/result.h protects itself from the macro.
+# health/result.h protects itself from the macro.
 target_compile_definitions(vallis_chem PRIVATE $<$<PLATFORM_ID:Windows>:NOGDI>)
 
 # Python bindings
@@ -325,8 +325,9 @@ if(VALLIS_CHEM_BUILD_PYTHON)
 
     # Runs on every build but copies only changed files, so a staged file
     # keeps its timestamp until its source changes and vallis-bio rebuilds
-    # only when vallis-chem's headers or interfaces do. The prune step drops
-    # staged headers deleted from include/.
+    # only when vallis-chem's headers or interfaces do. The prune steps drop
+    # staged headers, header directories and interfaces deleted from include/
+    # and swig/.
     #
     # scikit-build-core reuses build/{wheel_tag} between local wheel builds,
     # so a wheel build clears its staging directory first; nothing consumes
@@ -344,11 +345,15 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VallisChemPruneSdk.cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/include" "${VALLIS_CHEM_SDK_DIR}/include"
+        COMMAND ${CMAKE_COMMAND}
+            "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/swig"
+            "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/swig"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VallisChemPruneSdk.cmake"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/swig"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
-            "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolIO.i"
-            "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolHealth.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/io.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/health.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -360,7 +365,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     )
     # The extensions put libvallis_chem beside the package; the SDK's config
     # is only usable once that copy exists.
-    add_dependencies(vallis_chem_sdk _MolIO_python _MolHealth_python)
+    add_dependencies(vallis_chem_sdk _io_python _health_python)
 endif()
 
 # Tests
@@ -371,7 +376,7 @@ endif()
 
 # Benchmarks
 if(VALLIS_CHEM_BUILD_BENCHMARKS)
-    add_subdirectory(benchmarks/MolIO)
+    add_subdirectory(benchmarks/io)
 endif()
 
 # Install
@@ -413,8 +418,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         FILES_MATCHING
         PATTERN "_sdk" EXCLUDE
         PATTERN "__pycache__" EXCLUDE
-        PATTERN "_MolIO.py" EXCLUDE
-        PATTERN "_MolHealth.py" EXCLUDE
+        PATTERN "_io.py" EXCLUDE
+        PATTERN "_health.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"

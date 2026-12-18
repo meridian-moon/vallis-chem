@@ -1646,8 +1646,8 @@ vallis-chem	tests/python/test_check_wheel.py::test_manifest_reports_non_utf8_ent
 vallis-chem	tests/python/test_check_wheel.py::test_manifest_reports_unreadable_wheel	chem	tests/python/test_check_wheel.py::test_manifest_reports_unreadable_wheel	2	
 vallis-chem	tests/python/test_check_wheel.py::test_missing_entry_point_is_reported	chem	tests/python/test_check_wheel.py::test_missing_entry_point_is_reported	2	
 vallis-chem	tests/python/test_check_wheel.py::test_missing_library_is_reported	chem	tests/python/test_check_wheel.py::test_missing_library_is_reported	2	
-vallis-chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[MolHealth/cli/__main__.py]	chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[MolHealth/cli/__main__.py]	2	
-vallis-chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/include/vallis/chem/MolIO/read.h]	chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/include/vallis/chem/MolIO/read.h]	2	
+vallis-chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[MolHealth/cli/__main__.py]	chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[health/cli/__main__.py]	2	
+vallis-chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/include/vallis/chem/MolIO/read.h]	chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/include/vallis/chem/io/read.h]	2	
 vallis-chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/swig/openeye_typemaps.i]	chem	tests/python/test_check_wheel.py::test_missing_sdk_file_is_reported[_sdk/swig/openeye_typemaps.i]	2	
 vallis-chem	tests/python/test_check_wheel.py::test_missing_source_include_is_a_problem	chem	tests/python/test_check_wheel.py::test_missing_source_include_is_a_problem	2	
 vallis-chem	tests/python/test_check_wheel.py::test_missing_wheel_is_a_problem	chem	tests/python/test_check_wheel.py::test_missing_wheel_is_a_problem	2	

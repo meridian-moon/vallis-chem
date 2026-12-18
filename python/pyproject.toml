@@ -22,14 +22,14 @@ dependencies = [
 view = ["cnotebook>=4.0"]
 
 [project.scripts]
-mol_doctor = "vallis.chem.MolHealth.cli:main"
+mol_doctor = "vallis.chem.health.cli:main"
 
 [tool.setuptools]
 packages = [
     "vallis.chem",
-    "vallis.chem.MolIO",
-    "vallis.chem.MolHealth",
-    "vallis.chem.MolHealth.cli",
+    "vallis.chem.io",
+    "vallis.chem.health",
+    "vallis.chem.health.cli",
 ]
 
 [tool.setuptools.package-data]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check MolHealth's and MolIO's C++ with clang-format and clang-tidy; exit
+# Check the health and io modules' C++ with clang-format and clang-tidy; exit
 # non-zero on any finding.
 #
 # Usage: bash scripts/lint_cpp.sh <build-dir>
@@ -22,10 +22,12 @@ cd "$repo_root"
 
 # git ls-files keeps generated sources (SWIG wrappers, build outputs) out.
 lint_dirs=(
-    include/vallis/chem/MolHealth src/MolHealth tests/cpp/MolHealth
-    include/vallis/chem/MolIO src/MolIO tests/cpp/MolIO
+    include/vallis/chem/health.h include/vallis/chem/health src/health tests/cpp/health
+    include/vallis/chem/io.h include/vallis/chem/io src/io tests/cpp/io
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }
+# arrow_abi.h is Apache Arrow's C Data Interface header, vendored unchanged.
+listing=$(grep -v '^include/vallis/chem/io/detail/arrow_abi\.h$' <<<"$listing" || true)
 # grep exits 1 on no match; "|| true" lets the empty-list guard report it.
 format_files=()
 while IFS= read -r f; do format_files+=("$f"); done \

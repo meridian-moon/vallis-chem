@@ -10,9 +10,9 @@ from _openeye_modules import OPENEYE_MODULES
 def test_prepare_is_idempotent(monkeypatch):
     """A second ``prepare`` for the same package does no work."""
     import vallis.chem
-    from vallis.chem import MolIO, _openeye_runtime
+    from vallis.chem import _openeye_runtime, io
 
-    assert MolIO.formats()
+    assert io.formats()
     package_dir = Path(vallis.chem.__file__).parent
 
     calls = []
@@ -137,7 +137,7 @@ def test_vallis_proxies_raise_no_swigpy_deprecation():
             "        category=DeprecationWarning,",
             "    )",
             f"    from openeye import {', '.join(OPENEYE_MODULES)}",
-            "import vallis.chem.MolIO, vallis.chem.MolHealth",
+            "import vallis.chem.io, vallis.chem.health",
         ]
     )
     env = dict(os.environ)
