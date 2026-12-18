@@ -213,3 +213,66 @@ def test_substituted_swig_class_for_atom_bond_set_raises_type_error():
     )
     assert result.returncode == 0, result.stderr
     assert "TypeError OpenEye object's 'this' is not an OEAtomBondSet" in result.stdout
+
+
+# The C++ Select holds a reference to its molecule, so the Python Select must
+# keep that molecule alive. Using freed memory can crash, so each case runs in
+# a child process.
+_SELECT_FROM_LOCAL_MOL = textwrap.dedent(
+    """\
+    import gc
+
+    from openeye import oechem
+
+    from vallis.chem import _select
+
+
+    def make_select():
+        mol = oechem.OEGraphMol()
+        oechem.OESmilesToMol(mol, "CC(N)C(=O)NCC(=O)O")
+        for i, atom in enumerate(mol.GetAtoms()):
+            res = oechem.OEResidue()
+            res.SetName("ALA" if i < 5 else "GLY")
+            res.SetResidueNumber(1 if i < 5 else 2)
+            res.SetChainID("A")
+            oechem.OEAtomSetResidue(atom, res)
+        return _select.Select(mol, "resn ALA")
+
+    """
+)
+
+
+def _run_select_child(body):
+    script = _SELECT_FROM_LOCAL_MOL + textwrap.dedent(body)
+    return subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
+    )
+
+
+def test_select_keeps_its_molecule_alive():
+    result = _run_select_child(
+        """\
+        sel = make_select()
+        gc.collect()
+        # Reuse the freed memory, so a dangling reference reads garbage.
+        junk = [oechem.OEGraphMol() for _ in range(100)]
+        print(_select._atom_bond_set_from_select(sel).NumAtoms(), len(_select.selector_set(sel)))
+        """
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["5", "1"]
+
+
+def test_select_copy_keeps_the_molecule_alive():
+    result = _run_select_child(
+        """\
+        original = make_select()
+        sel = _select.Select(original)
+        del original
+        gc.collect()
+        junk = [oechem.OEGraphMol() for _ in range(100)]
+        print(_select._atom_bond_set_from_select(sel).NumAtoms(), len(_select.selector_set(sel)))
+        """
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["5", "1"]

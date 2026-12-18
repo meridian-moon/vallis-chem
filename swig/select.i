@@ -95,6 +95,14 @@
 %ignore vallis::chem::select::Select::operator=;
 %ignore vallis::chem::select::Selection::Selection(Selection&&);
 
+// The C++ Select holds a reference to its molecule, which Python may collect
+// while the Select is still in use. Each Select therefore keeps the Python
+// molecule alive: Select(mol, sele) takes args[0], and the copy Select(other)
+// takes other's.
+%pythonappend vallis::chem::select::Select::Select %{
+    self._mol = args[0]._mol if len(args) == 1 else args[0]
+%}
+
 // GetSelection returns a copy, so a Selection taken from a Select stays valid
 // after the Select is collected.
 %typemap(out) const vallis::chem::select::Selection& {
