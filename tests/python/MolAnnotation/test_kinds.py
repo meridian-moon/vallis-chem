@@ -188,3 +188,85 @@ def test_site_connection_interaction_results_are_owned():
     del conn
     gc.collect()
     assert target.begin == 1
+
+
+def test_typed_builds_variant_and_missing():
+    from vallis.chem.MolAnnotation import (
+        ORIGIN_ENGINEERED,
+        Annotation,
+        MissingAnnotation,
+        ResidueKey,
+        VariantAnnotation,
+        typed,
+    )
+
+    variant = VariantAnnotation.Substitution("UniProtKB:P00720", 54, "C", "T", ORIGIN_ENGINEERED)
+    assert isinstance(typed(Annotation(variant)), VariantAnnotation)
+    assert variant.properties["origin"] == "engineered"
+
+    key = ResidueKey()
+    key.chain, key.number = "A", 10
+    missing = MissingAnnotation.ResiduesAfter("c_terminal", 3, key)
+    assert isinstance(typed(Annotation(missing)), MissingAnnotation)
+    assert len(missing.Anchors()) == 1
+
+
+def test_variant_reference_range_and_validation():
+    from vallis.chem.MolAnnotation import ORIGIN_NATURAL, Target, VariantAnnotation
+
+    insertion = VariantAnnotation.Insertion("UniProtKB:P1", 230, "GG", ORIGIN_NATURAL)
+    out = Target()
+    assert insertion.GetReferenceRange(out)
+    assert (out.begin, out.end) == (231, 230)
+    assert not VariantAnnotation().GetReferenceRange(Target())
+    with pytest.raises(ValueError, match=r"annotation \(no id\):"):
+        VariantAnnotation.Deletion("r", 10, 12, "AB", ORIGIN_NATURAL).Validate()
+
+
+def test_missing_length_atom_names_and_validation():
+    from vallis.chem.MolAnnotation import MissingAnnotation, ResidueKey
+
+    key = ResidueKey()
+    key.chain, key.number = "A", 4
+    other = ResidueKey()
+    other.chain, other.number = "A", 9
+    loop = MissingAnnotation.ResiduesBetween("internal", -1, key, other)
+    assert loop.GetLength() == -1
+    assert len(loop.Anchors()) == 2
+    loop.SetLength(4)
+    assert loop.GetLength() == 4
+
+    atoms = MissingAnnotation.Atoms(key, ["CG", "CD"])
+    assert list(atoms.GetAtomNames()) == ["CG", "CD"]
+    atoms.SetAtomNames(["CB"])
+    assert list(atoms.GetAtomNames()) == ["CB"]
+    atoms.SetAtomNames([])
+    with pytest.raises(ValueError):
+        atoms.Validate()
+    with pytest.raises(ValueError):
+        MissingAnnotation.ResiduesAfter("middle", 1, key).Validate()
+
+
+def test_variant_and_missing_results_are_owned():
+    from vallis.chem.MolAnnotation import (
+        ORIGIN_NATURAL,
+        MissingAnnotation,
+        ResidueKey,
+        VariantAnnotation,
+    )
+
+    variant = VariantAnnotation.Substitution("UniProtKB:P1", 7, "C", "T", ORIGIN_NATURAL)
+    assert variant.thisown
+    target = variant.GetTargets()[0]
+    del variant
+    gc.collect()
+    assert target.begin == 7
+
+    key = ResidueKey()
+    key.number = 5
+    missing = MissingAnnotation.ResiduesBefore("n_terminal", 2, key)
+    assert missing.thisown
+    anchor = missing.Anchors()[0]
+    del missing
+    gc.collect()
+    assert anchor.atom.residue.number == 5

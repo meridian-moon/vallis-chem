@@ -463,3 +463,288 @@ TEST(KindRegistry, ValidatesSiteConnectionAndInteractionKinds) {
     EXPECT_THROW(KindRegistry::Instance().Validate(Annotation("interaction")),
                  std::invalid_argument);
 }
+
+namespace {
+
+const char* const LYSOZYME =
+    "NIFEMLRIDEGLRLKIYKDTEGYYTIGIGHLLTKSPSLNAAKSELDKAIGRNTNGVITKDEAEKLFNQDVDAAVRGILRNAKLKPVYDSLDAV"
+    "RRAAINMVFQMGETGVAGFTNSLRMLQQKRWDEAAVNLAKSRWYNQTPNRAKRVITTFRTGTWDAYKNL";
+
+ResidueKey named_residue(int number, const std::string& name) {
+    ResidueKey key = residue(number);
+    key.name = name;
+    return key;
+}
+
+std::vector<BrokenCase> broken_variant_missing_cases() {
+    std::vector<BrokenCase> cases;
+    cases.push_back({"VariantNoSubject", [] {
+                         VariantAnnotation v;
+                         v.SetVariantType(VARIANT_SUBSTITUTION);
+                         v.SetOrigin(ORIGIN_NATURAL);
+                         v.SetReferenceResidues("C");
+                         v.SetObservedResidues("T");
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantSubjectIsFragment", [] {
+                         VariantAnnotation v;
+                         v.SetVariantType(VARIANT_SUBSTITUTION);
+                         v.SetOrigin(ORIGIN_NATURAL);
+                         v.SetReferenceResidues("C");
+                         v.SetObservedResidues("T");
+                         v.AddTarget(Target::FragmentOfResidues({residue(1), residue(2)}));
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantNoOrigin", [] {
+                         VariantAnnotation v = VariantAnnotation::Substitution(
+                             "UniProtKB:P1", 5, "C", "T", ORIGIN_NATURAL);
+                         v.RemoveProperty("origin");
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantNoReferenceResidues", [] {
+                         VariantAnnotation v = VariantAnnotation::Substitution(
+                             "UniProtKB:P1", 5, "C", "T", ORIGIN_NATURAL);
+                         v.RemoveProperty("reference_residues");
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantNoObservedResidues", [] {
+                         VariantAnnotation v = VariantAnnotation::Substitution(
+                             "UniProtKB:P1", 5, "C", "T", ORIGIN_NATURAL);
+                         v.RemoveProperty("observed_residues");
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantSubstitutionOverARange", [] {
+                         VariantAnnotation v;
+                         v.SetVariantType(VARIANT_SUBSTITUTION);
+                         v.SetOrigin(ORIGIN_NATURAL);
+                         v.SetReferenceResidues("C");
+                         v.SetObservedResidues("T");
+                         v.AddTarget(Target::ReferenceRange("UniProtKB:P1", 5, 6));
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantSubstitutionTwoLetterReference", [] {
+                         return std::make_shared<VariantAnnotation>(VariantAnnotation::Substitution(
+                             "UniProtKB:P1", 5, "CA", "T", ORIGIN_NATURAL));
+                     }});
+    cases.push_back({"VariantInsertionBeginEqualsEnd", [] {
+                         VariantAnnotation v;
+                         v.SetVariantType(VARIANT_INSERTION);
+                         v.SetOrigin(ORIGIN_NATURAL);
+                         v.SetReferenceResidues("");
+                         v.SetObservedResidues("GG");
+                         v.AddTarget(Target::ReferenceRange("UniProtKB:P1", 5, 5));
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantInsertionWithReferenceResidues", [] {
+                         VariantAnnotation v =
+                             VariantAnnotation::Insertion("UniProtKB:P1", 5, "GG", ORIGIN_NATURAL);
+                         v.SetReferenceResidues("A");
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantDeletionWithObservedResidues", [] {
+                         VariantAnnotation v = VariantAnnotation::Deletion("UniProtKB:P1", 5, 6,
+                                                                           "AB", ORIGIN_NATURAL);
+                         v.SetObservedResidues("A");
+                         return std::make_shared<VariantAnnotation>(v);
+                     }});
+    cases.push_back({"VariantDeletionWrongCount", [] {
+                         return std::make_shared<VariantAnnotation>(VariantAnnotation::Deletion(
+                             "UniProtKB:P1", 5, 7, "AB", ORIGIN_NATURAL));
+                     }});
+    cases.push_back(
+        {"MissingResiduesBadSegmentPosition", [] {
+             return std::make_shared<MissingAnnotation>(
+                 MissingAnnotation::ResiduesBetween("middle", 4, residue(1), residue(6)));
+         }});
+    cases.push_back({"MissingInternalOneAnchor", [] {
+                         return std::make_shared<MissingAnnotation>(
+                             MissingAnnotation::ResiduesAfter(SEGMENT_INTERNAL, 4, residue(1)));
+                     }});
+    cases.push_back(
+        {"MissingNTerminalTwoAnchors", [] {
+             return std::make_shared<MissingAnnotation>(
+                 MissingAnnotation::ResiduesBetween(SEGMENT_N_TERMINAL, 4, residue(1), residue(6)));
+         }});
+    cases.push_back({"MissingCTerminalNoAnchor", [] {
+                         MissingAnnotation m;
+                         m.SetMissingType(MISSING_RESIDUES);
+                         m.SetSegmentPosition(SEGMENT_C_TERMINAL);
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingAtomsNoSubject", [] {
+                         MissingAnnotation m;
+                         m.SetMissingType(MISSING_ATOMS);
+                         m.SetAtomNames({"CG"});
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingAtomsTwoResidueSubjects", [] {
+                         MissingAnnotation m = MissingAnnotation::Atoms(residue(1), {"CG"});
+                         m.AddTarget(Target::Residue(residue(2)));
+                         return std::make_shared<MissingAnnotation>(m);
+                     }});
+    cases.push_back({"MissingAtomsEmptyNames", [] {
+                         return std::make_shared<MissingAnnotation>(
+                             MissingAnnotation::Atoms(residue(1), {}));
+                     }});
+    return cases;
+}
+
+} // namespace
+
+class VariantMissingValidation : public ::testing::TestWithParam<BrokenCase> {};
+
+TEST_P(VariantMissingValidation, RejectsEachBrokenRule) {
+    const std::shared_ptr<Annotation> broken = GetParam().make();
+    try {
+        broken->Validate();
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_EQ(std::string(e.what()).rfind("annotation ", 0), 0U) << e.what();
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Rules, VariantMissingValidation,
+                         ::testing::ValuesIn(broken_variant_missing_cases()),
+                         [](const ::testing::TestParamInfo<BrokenCase>& info) {
+                             return info.param.name;
+                         });
+
+TEST(VariantAnnotation, SubstitutionIsIndexedByItsReferenceRange) {
+    VariantAnnotation v =
+        VariantAnnotation::Substitution("UniProtKB:P00720", 54, "C", "T", ORIGIN_ENGINEERED);
+    EXPECT_NO_THROW(v.Validate());
+    EXPECT_EQ(v.GetKind(), "variant");
+    EXPECT_EQ(v.GetVariantType(), VARIANT_SUBSTITUTION);
+    EXPECT_EQ(v.GetOrigin(), "engineered");
+    EXPECT_EQ(v.GetReferenceResidues(), "C");
+    EXPECT_EQ(v.GetObservedResidues(), "T");
+    Target r;
+    ASSERT_TRUE(v.GetReferenceRange(r));
+    EXPECT_EQ(r.begin, 54);
+    EXPECT_EQ(r.end, 54);
+}
+
+TEST(VariantAnnotation, InsertionUsesAnEmptyRange) {
+    VariantAnnotation v =
+        VariantAnnotation::Insertion("UniProtKB:P07550", 230, LYSOZYME, ORIGIN_UNCLASSIFIED);
+    Target r;
+    ASSERT_TRUE(v.GetReferenceRange(r));
+    EXPECT_EQ(r.begin, 231);
+    EXPECT_EQ(r.end, 230);
+    EXPECT_NO_THROW(v.Validate());
+}
+
+TEST(VariantAnnotation, DeletionNeedsMatchingResidueCount) {
+    EXPECT_THROW(VariantAnnotation::Deletion("r", 10, 12, "AB", ORIGIN_CONFLICT).Validate(),
+                 std::invalid_argument);
+    EXPECT_NO_THROW(VariantAnnotation::Deletion("r", 10, 12, "ABC", ORIGIN_CONFLICT).Validate());
+}
+
+TEST(VariantAnnotation, MissingOriginIsInvalid) {
+    VariantAnnotation v = VariantAnnotation::Substitution("r", 1, "C", "T", "");
+    EXPECT_THROW(v.Validate(), std::invalid_argument);
+    v.SetOrigin(ORIGIN_MUTAGENESIS);
+    EXPECT_NO_THROW(v.Validate());
+}
+
+TEST(VariantAnnotation, ObservedResiduesAndAnchorsComeFromTheirRoles) {
+    VariantAnnotation v = VariantAnnotation::Substitution("r", 1, "C", "T", ORIGIN_NATURAL);
+    EXPECT_TRUE(v.ObservedResidueKeys().empty());
+    EXPECT_TRUE(v.Anchors().empty());
+    v.AddTarget(Target::Residue(residue(7)));
+    v.AddTarget(Target::Residue(residue(8)));
+    v.AddTarget(Target::Residue(residue(9), ROLE_ANCHOR));
+    ASSERT_EQ(v.ObservedResidueKeys().size(), 2u);
+    EXPECT_EQ(v.ObservedResidueKeys()[1].number, 8);
+    ASSERT_EQ(v.Anchors().size(), 1u);
+    EXPECT_EQ(v.Anchors()[0].residue.number, 9);
+}
+
+TEST(VariantAnnotation, ObservedResidueAloneIsASubject) {
+    VariantAnnotation v;
+    v.SetVariantType(VARIANT_DELINS);
+    v.SetOrigin(ORIGIN_ISOFORM);
+    v.SetReferenceResidues("");
+    v.SetObservedResidues("AA");
+    v.AddTarget(Target::Residue(residue(3)));
+    EXPECT_NO_THROW(v.Validate());
+    Target r;
+    EXPECT_FALSE(v.GetReferenceRange(r));
+}
+
+TEST(VariantAnnotation, FromAnnotationValidatesAndChecksKind) {
+    EXPECT_THROW(VariantAnnotation::FromAnnotation(Annotation("variant")), std::invalid_argument);
+    EXPECT_THROW(VariantAnnotation::FromAnnotation(Annotation("site")), std::invalid_argument);
+    const VariantAnnotation v = VariantAnnotation::Substitution("r", 1, "C", "T", ORIGIN_NATURAL);
+    EXPECT_EQ(VariantAnnotation::FromAnnotation(v).GetOrigin(), "natural");
+}
+
+TEST(MissingAnnotation, InternalLoopHasTwoAttachmentAnchors) {
+    const ResidueKey before = named_residue(47, "GLU");
+    const ResidueKey after = named_residue(52, "ASN");
+    MissingAnnotation m = MissingAnnotation::ResiduesBetween(SEGMENT_INTERNAL, 4, before, after);
+    EXPECT_NO_THROW(m.Validate());
+    ASSERT_EQ(m.Anchors().size(), 2u);
+    EXPECT_EQ(m.Anchors()[0].atom.atom_name, "C");
+    EXPECT_EQ(m.Anchors()[0].atom.residue.number, 47);
+    EXPECT_EQ(m.Anchors()[1].atom.atom_name, "N");
+    EXPECT_EQ(m.Anchors()[1].atom.residue.number, 52);
+    EXPECT_EQ(m.GetLength(), 4);
+    EXPECT_EQ(m.GetMissingType(), MISSING_RESIDUES);
+    EXPECT_EQ(m.GetSegmentPosition(), SEGMENT_INTERNAL);
+}
+
+TEST(MissingAnnotation, TerminalSegmentsHaveOneAnchor) {
+    MissingAnnotation c = MissingAnnotation::ResiduesAfter(SEGMENT_C_TERMINAL, 3, residue(10));
+    EXPECT_NO_THROW(c.Validate());
+    ASSERT_EQ(c.Anchors().size(), 1u);
+    EXPECT_EQ(c.Anchors()[0].atom.atom_name, "C");
+    MissingAnnotation n = MissingAnnotation::ResiduesBefore(SEGMENT_N_TERMINAL, 2, residue(3));
+    EXPECT_NO_THROW(n.Validate());
+    ASSERT_EQ(n.Anchors().size(), 1u);
+    EXPECT_EQ(n.Anchors()[0].atom.atom_name, "N");
+}
+
+TEST(MissingAnnotation, PointerOverloadAcceptsNullAnchors) {
+    const ResidueKey before = residue(1);
+    MissingAnnotation m = MissingAnnotation::Residues(SEGMENT_C_TERMINAL, 5, &before, nullptr);
+    EXPECT_NO_THROW(m.Validate());
+    EXPECT_EQ(m.Anchors().size(), 1u);
+}
+
+TEST(MissingAnnotation, UnknownLengthIsMinusOne) {
+    MissingAnnotation m =
+        MissingAnnotation::ResiduesBetween(SEGMENT_INTERNAL, -1, residue(1), residue(5));
+    EXPECT_EQ(m.GetLength(), -1);
+    EXPECT_FALSE(m.HasProperty("length"));
+    m.SetLength(6);
+    EXPECT_EQ(m.GetLength(), 6);
+    EXPECT_EQ(m.GetProperty("length").AsInt(), 6);
+    m.SetLength(-1);
+    EXPECT_FALSE(m.HasProperty("length"));
+}
+
+TEST(MissingAnnotation, AtomsNeedNames) {
+    EXPECT_THROW(MissingAnnotation::Atoms(residue(1), {}).Validate(), std::invalid_argument);
+    MissingAnnotation m = MissingAnnotation::Atoms(residue(1), {"CG", "CD"});
+    EXPECT_NO_THROW(m.Validate());
+    EXPECT_EQ(m.GetMissingType(), MISSING_ATOMS);
+    const std::vector<std::string> names = m.GetAtomNames();
+    ASSERT_EQ(names.size(), 2u);
+    EXPECT_EQ(names[1], "CD");
+    EXPECT_EQ(m.GetProperty("atom_names").Kind(), ValueKind::LIST);
+}
+
+TEST(MissingAnnotation, FromAnnotationValidatesAndChecksKind) {
+    EXPECT_THROW(MissingAnnotation::FromAnnotation(Annotation("missing")), std::invalid_argument);
+    EXPECT_THROW(MissingAnnotation::FromAnnotation(Annotation("site")), std::invalid_argument);
+    const MissingAnnotation m = MissingAnnotation::Atoms(residue(1), {"CG"});
+    EXPECT_EQ(MissingAnnotation::FromAnnotation(m).GetAtomNames().size(), 1u);
+}
+
+TEST(KindRegistry, ValidatesVariantAndMissingKinds) {
+    EXPECT_THROW(KindRegistry::Instance().Validate(Annotation("variant")), std::invalid_argument);
+    EXPECT_THROW(KindRegistry::Instance().Validate(Annotation("missing")), std::invalid_argument);
+    EXPECT_NO_THROW(KindRegistry::Instance().Validate(
+        VariantAnnotation::Substitution("r", 1, "C", "T", ORIGIN_NATURAL)));
+}

@@ -171,9 +171,11 @@ set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/annotation.cpp
     src/MolAnnotation/kinds/connection.cpp
     src/MolAnnotation/kinds/interaction.cpp
+    src/MolAnnotation/kinds/missing.cpp
     src/MolAnnotation/kinds/region.cpp
     src/MolAnnotation/kinds/segment.cpp
     src/MolAnnotation/kinds/site.cpp
+    src/MolAnnotation/kinds/variant.cpp
     src/MolAnnotation/registry.cpp
     src/MolAnnotation/target.cpp
     src/MolAnnotation/value.cpp

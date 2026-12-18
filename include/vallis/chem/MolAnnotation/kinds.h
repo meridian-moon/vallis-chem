@@ -61,6 +61,26 @@ constexpr const char* CONNECTION_COVALENT = "covalent";
 constexpr const char* CONNECTION_METAL_COORDINATION = "metal_coordination";
 constexpr const char* CONNECTION_CROSS_LINK = "cross_link";
 
+constexpr const char* VARIANT_SUBSTITUTION = "substitution";
+constexpr const char* VARIANT_INSERTION = "insertion";
+constexpr const char* VARIANT_DELETION = "deletion";
+constexpr const char* VARIANT_DELINS = "delins";
+
+constexpr const char* ORIGIN_ENGINEERED = "engineered";
+constexpr const char* ORIGIN_NATURAL = "natural";
+constexpr const char* ORIGIN_CONFLICT = "conflict";
+constexpr const char* ORIGIN_MUTAGENESIS = "mutagenesis";
+constexpr const char* ORIGIN_ISOFORM = "isoform";
+constexpr const char* ORIGIN_SPECIES_DIFFERENCE = "species_difference";
+constexpr const char* ORIGIN_UNCLASSIFIED = "unclassified";
+
+constexpr const char* MISSING_RESIDUES = "residues";
+constexpr const char* MISSING_ATOMS = "atoms";
+
+constexpr const char* SEGMENT_N_TERMINAL = "n_terminal";
+constexpr const char* SEGMENT_INTERNAL = "internal";
+constexpr const char* SEGMENT_C_TERMINAL = "c_terminal";
+
 /// \brief A named stretch of sequence: a domain, motif, helix and so on.
 ///
 /// Adds no data members; the region type is the annotation type and the
@@ -218,6 +238,103 @@ public:
     /// \brief Copy a generic annotation as a validated typed one.
     /// \throws std::invalid_argument for another kind or an invalid annotation of this kind.
     static InteractionAnnotation FromAnnotation(const Annotation& annotation);
+
+    void Validate() const override;
+};
+
+/// \brief A difference between the construct and its reference sequence.
+///
+/// Adds no data members; the variant type is the annotation type. The
+/// ``reference_residues``, ``observed_residues`` and ``origin`` properties are
+/// required. The REFERENCE_RANGE SUBJECT indexes the variant on the reference;
+/// RESIDUE SUBJECTs are the observed residues in a structure.
+class VariantAnnotation : public Annotation {
+public:
+    VariantAnnotation() : Annotation(KIND_VARIANT) {}
+
+    std::string GetVariantType() const { return GetType(); }
+    void SetVariantType(std::string variant_type) { SetType(std::move(variant_type)); }
+
+    /// \brief The ``origin`` property, or an empty string when it is not set.
+    std::string GetOrigin() const;
+    void SetOrigin(std::string origin);
+    /// \brief The ``reference_residues`` property, or an empty string when it is not set.
+    std::string GetReferenceResidues() const;
+    void SetReferenceResidues(std::string residues);
+    /// \brief The ``observed_residues`` property, or an empty string when it is not set.
+    std::string GetObservedResidues() const;
+    void SetObservedResidues(std::string residues);
+
+    /// \brief Copy the first REFERENCE_RANGE SUBJECT into ``out``.
+    /// \returns false, leaving ``out`` unchanged, when there is none.
+    bool GetReferenceRange(Target& out) const;
+    /// \brief The RESIDUE SUBJECT targets, in order.
+    std::vector<ResidueKey> ObservedResidueKeys() const;
+    /// \brief The targets with the ANCHOR role.
+    std::vector<Target> Anchors() const;
+
+    /// \brief A single-residue substitution at a reference position.
+    static VariantAnnotation Substitution(std::string reference_id, int position,
+                                          std::string reference_residues,
+                                          std::string observed_residues, std::string origin);
+    /// \brief An insertion after ``after_position``; its reference range is empty.
+    static VariantAnnotation Insertion(std::string reference_id, int after_position,
+                                       std::string inserted, std::string origin);
+    /// \brief A deletion of the reference range ``begin`` to ``end``.
+    static VariantAnnotation Deletion(std::string reference_id, int begin, int end,
+                                      std::string deleted, std::string origin);
+    /// \brief Copy a generic annotation as a validated typed one.
+    /// \throws std::invalid_argument for another kind or an invalid annotation of this kind.
+    static VariantAnnotation FromAnnotation(const Annotation& annotation);
+
+    void Validate() const override;
+};
+
+/// \brief Residues or atoms absent from a structure.
+///
+/// Adds no data members; the missing type is the annotation type. Missing
+/// residues carry ANCHOR atom targets where the gap attaches; missing atoms
+/// have one RESIDUE SUBJECT and the ``atom_names`` list property.
+class MissingAnnotation : public Annotation {
+public:
+    MissingAnnotation() : Annotation(KIND_MISSING) {}
+
+    std::string GetMissingType() const { return GetType(); }
+    void SetMissingType(std::string missing_type) { SetType(std::move(missing_type)); }
+
+    /// \brief The ``length`` property, or -1 when it is not set (unknown).
+    int GetLength() const;
+    /// \brief Set the ``length`` property; -1 removes it.
+    void SetLength(int length);
+    /// \brief The ``segment_position`` property, or an empty string when it is not set.
+    std::string GetSegmentPosition() const;
+    void SetSegmentPosition(std::string segment_position);
+    /// \brief The ``atom_names`` list property, or an empty list when it is not set.
+    std::vector<std::string> GetAtomNames() const;
+    void SetAtomNames(std::vector<std::string> atom_names);
+
+    /// \brief The targets with the ANCHOR role.
+    std::vector<Target> Anchors() const;
+
+    /// \brief Missing residues, with a ``C`` anchor on ``before`` and an ``N`` anchor on ``after``.
+    ///
+    /// Either pointer may be null to leave that anchor out; ``length`` is -1 when unknown.
+    static MissingAnnotation Residues(std::string segment_position, int length,
+                                      const ResidueKey* before, const ResidueKey* after);
+    /// \brief An internal gap between two residues.
+    static MissingAnnotation ResiduesBetween(std::string segment_position, int length,
+                                             const ResidueKey& before, const ResidueKey& after);
+    /// \brief A gap after ``before``, such as a missing C-terminal stretch.
+    static MissingAnnotation ResiduesAfter(std::string segment_position, int length,
+                                           const ResidueKey& before);
+    /// \brief A gap before ``after``, such as a missing N-terminal stretch.
+    static MissingAnnotation ResiduesBefore(std::string segment_position, int length,
+                                            const ResidueKey& after);
+    /// \brief Missing atoms of one residue.
+    static MissingAnnotation Atoms(const ResidueKey& residue, std::vector<std::string> atom_names);
+    /// \brief Copy a generic annotation as a validated typed one.
+    /// \throws std::invalid_argument for another kind or an invalid annotation of this kind.
+    static MissingAnnotation FromAnnotation(const Annotation& annotation);
 
     void Validate() const override;
 };

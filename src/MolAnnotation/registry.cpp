@@ -8,12 +8,6 @@
 
 namespace Vallis::MolAnnotation {
 
-namespace {
-// Placeholder for kinds whose class has not been written yet; replaced by the
-// kind's own validator when that class arrives.
-void no_rules(const Annotation&) {}
-} // namespace
-
 KindRegistry::KindRegistry() {
     validators_.emplace(KIND_REGION,
                         [](const Annotation& a) { RegionAnnotation::FromAnnotation(a); });
@@ -24,9 +18,10 @@ KindRegistry::KindRegistry() {
                         [](const Annotation& a) { ConnectionAnnotation::FromAnnotation(a); });
     validators_.emplace(KIND_INTERACTION,
                         [](const Annotation& a) { InteractionAnnotation::FromAnnotation(a); });
-    // The classes for these kinds arrive in a later task.
-    validators_.emplace(KIND_VARIANT, no_rules);
-    validators_.emplace(KIND_MISSING, no_rules);
+    validators_.emplace(KIND_VARIANT,
+                        [](const Annotation& a) { VariantAnnotation::FromAnnotation(a); });
+    validators_.emplace(KIND_MISSING,
+                        [](const Annotation& a) { MissingAnnotation::FromAnnotation(a); });
 }
 
 KindRegistry& KindRegistry::Instance() {

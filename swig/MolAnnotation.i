@@ -84,6 +84,8 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SegmentAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SiteAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ConnectionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::InteractionAnnotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::VariantAnnotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::MissingAnnotation)
 
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
@@ -203,5 +205,11 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 %ignore Vallis::MolAnnotation::ConnectionAnnotation::ConnectionAnnotation(ConnectionAnnotation&&);
 %ignore Vallis::MolAnnotation::InteractionAnnotation::InteractionAnnotation(
     InteractionAnnotation&&);
+%ignore Vallis::MolAnnotation::VariantAnnotation::VariantAnnotation(VariantAnnotation&&);
+%ignore Vallis::MolAnnotation::MissingAnnotation::MissingAnnotation(MissingAnnotation&&);
+
+// The pointer overload is for C++ callers; Python uses ResiduesBetween,
+// ResiduesAfter and ResiduesBefore.
+%ignore Vallis::MolAnnotation::MissingAnnotation::Residues;
 
 %include "vallis/chem/MolAnnotation/kinds.h"
