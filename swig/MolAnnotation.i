@@ -24,6 +24,7 @@ using namespace Vallis::MolAnnotation;
 %include "stdint.i"
 %include "exception.i"
 %include "std_vector.i"
+%include "std_pair.i"
 
 // ============================================================================
 // Exception handling
@@ -81,6 +82,8 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Reference)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Annotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ReferenceSequence)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Run)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ConstructResidue)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SequenceMap)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::RegionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SegmentAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SiteAnnotation)
@@ -376,7 +379,21 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 %}
 }
 
+// The getters return references into the map, so the vectors are copied too.
+MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Run>)
+MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::ConstructResidue>)
+
 %template(RunVector) std::vector<Vallis::MolAnnotation::Run>;
+%template(ConstructResidueVector) std::vector<Vallis::MolAnnotation::ConstructResidue>;
+%template(SequenceMapVector) std::vector<Vallis::MolAnnotation::SequenceMap>;
+
+// sequence_map_from_pairs takes a list of (int, ResidueKey) tuples.
+%template(PositionResiduePair) std::pair<int, Vallis::MolAnnotation::ResidueKey>;
+%template(PositionResiduePairVector)
+    std::vector<std::pair<int, Vallis::MolAnnotation::ResidueKey>>;
+
+%ignore Vallis::MolAnnotation::SequenceMap::SequenceMap(SequenceMap&&);
+%ignore Vallis::MolAnnotation::SequenceMap::operator=;
 
 %include "vallis/chem/MolAnnotation/sequence.h"
 %include "vallis/chem/MolAnnotation/query.h"

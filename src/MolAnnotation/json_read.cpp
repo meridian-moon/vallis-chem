@@ -533,6 +533,106 @@ ReferenceSequence read_reference(const Json& j, const Path& path) {
     return reference;
 }
 
+bool parse_run_type(const std::string& name, RunType& out) {
+    for (const RunType type : {RunType::MATCH, RunType::REFERENCE_ONLY, RunType::CONSTRUCT_ONLY}) {
+        const char* spelling = type == RunType::MATCH            ? "MATCH"
+                               : type == RunType::REFERENCE_ONLY ? "REFERENCE_ONLY"
+                                                                 : "CONSTRUCT_ONLY";
+        if (name == spelling) {
+            out = type;
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A run position is an integer, or null for a position the run type lacks.
+int read_run_position(const Json& j, const Path& path) {
+    return j.is_null() ? -1 : as_int(j, path);
+}
+
+Run read_run(const Json& j, const Path& path) {
+    check_array(j, path);
+    constexpr std::size_t RUN_ITEMS = 4;
+    if (j.size() != RUN_ITEMS) {
+        fail(path, "expected [type, reference_begin, construct_begin, length]");
+    }
+    Run run;
+    const Path type_path = path.Index(0);
+    const std::string type_name = as_string(j[0], type_path);
+    if (!parse_run_type(type_name, run.type)) {
+        fail(type_path, "unknown run type '" + type_name + "'");
+    }
+    run.reference_begin = read_run_position(j[1], path.Index(1));
+    run.construct_begin = read_run_position(j[2], path.Index(2));
+    run.length = as_int(j[3], path.Index(3));
+    return run;
+}
+
+SequenceMap read_sequence_map(const Json& j, const Path& path) {
+    check_object(j, path);
+    const std::string reference_id = string_field(j, path, "reference_id", true);
+    const std::string chain = string_field(j, path, "chain", true);
+    const std::string component = string_field(j, path, "component");
+    // identity and coverage are for readers of the document; AddSequenceMap recomputes them.
+
+    std::vector<Run> runs;
+    const Path runs_path = path.Key("runs");
+    const Json& runs_json = require_field(j, path, "runs");
+    check_array(runs_json, runs_path);
+    runs.reserve(runs_json.size());
+    for (std::size_t i = 0; i < runs_json.size(); ++i) {
+        runs.push_back(read_run(runs_json[i], runs_path.Index(i)));
+    }
+
+    const Path sequence_path = path.Key("construct_sequence");
+    const std::string sequence = string_field(j, path, "construct_sequence", true);
+    const Path residues_path = path.Key("residues");
+    const Json& residues_json = require_field(j, path, "residues");
+    check_array(residues_json, residues_path);
+    if (sequence.size() != residues_json.size()) {
+        fail(sequence_path, "length " + std::to_string(sequence.size()) + " differs from the " +
+                                std::to_string(residues_json.size()) + " residues");
+    }
+    std::vector<ConstructResidue> residues(residues_json.size());
+    for (std::size_t i = 0; i < residues_json.size(); ++i) {
+        ConstructResidue& residue = residues[i];
+        residue.code = sequence[i];
+        const Json& item = residues_json[i];
+        if (item.is_null()) {
+            continue;
+        }
+        const Path item_path = residues_path.Index(i);
+        check_array(item, item_path);
+        constexpr std::size_t RESIDUE_ITEMS = 4;
+        if (item.size() != RESIDUE_ITEMS) {
+            fail(item_path, "expected null or [chain, number, insertion_code, name]");
+        }
+        residue.observed = true;
+        residue.key.chain = as_string(item[0], item_path.Index(0));
+        residue.key.number = as_int(item[1], item_path.Index(1));
+        residue.key.insertion_code = as_char(item[2], item_path.Index(2));
+        residue.key.name = as_string(item[3], item_path.Index(3));
+    }
+    if (const Json* tags = optional_field(j, "expression_tags")) {
+        const Path tags_path = path.Key("expression_tags");
+        check_array(*tags, tags_path);
+        for (std::size_t i = 0; i < tags->size(); ++i) {
+            const Path tag_path = tags_path.Index(i);
+            const int position = as_int((*tags)[i], tag_path);
+            if (position < 1 || static_cast<std::size_t>(position) > residues.size()) {
+                fail(tag_path, "construct position is out of range");
+            }
+            residues[static_cast<std::size_t>(position) - 1].expression_tag = true;
+        }
+    }
+    try {
+        return {reference_id, chain, component, std::move(runs), std::move(residues)};
+    } catch (const std::invalid_argument& e) {
+        fail(path, e.what());
+    }
+}
+
 Annotation read_annotation(const Json& j, const Path& path) {
     check_object(j, path);
     Annotation annotation;
@@ -612,7 +712,20 @@ AnnotationSet from_json(const std::string& text) {
             }
         }
     }
-    check_array(require_field(root, root_path, "sequence_maps"), root_path.Key("sequence_maps"));
+    {
+        const Path maps_path = root_path.Key("sequence_maps");
+        const Json& maps = require_field(root, root_path, "sequence_maps");
+        check_array(maps, maps_path);
+        for (std::size_t i = 0; i < maps.size(); ++i) {
+            const Path item_path = maps_path.Index(i);
+            SequenceMap map = read_sequence_map(maps[i], item_path);
+            try {
+                set.AddSequenceMap(std::move(map));
+            } catch (const std::invalid_argument& e) {
+                fail(item_path, e.what());
+            }
+        }
+    }
     const Path list_path = root_path.Key("annotations");
     const Json& annotations = require_field(root, root_path, "annotations");
     check_array(annotations, list_path);

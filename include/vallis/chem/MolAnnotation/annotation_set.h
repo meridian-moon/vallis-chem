@@ -25,6 +25,12 @@ class SetIndex;
 #ifndef SWIG
 namespace detail {
 
+/// \brief A residue seen as a position of a reference through one sequence map.
+struct MappedPosition {
+    const SequenceMap* map;
+    int position;
+};
+
 /// \brief Grants the JSON reader and merge code access to AnnotationSet::AddRestoring.
 class AnnotationSetAccess {
 public:
@@ -105,6 +111,22 @@ public:
     /// \brief Copies of every reference sequence in insertion order.
     std::vector<ReferenceSequence> References() const { return references_; }
 
+    /// \brief Store a sequence map and recompute its identity and coverage.
+    ///
+    /// The reference must exist, else std::invalid_argument is thrown. A map is identified by
+    /// (reference id, component, chain): adding one with the same content again does nothing,
+    /// and one with other content throws std::invalid_argument.
+    void AddSequenceMap(SequenceMap map);
+    /// \brief Copies of the maps of one reference in insertion order.
+    std::vector<SequenceMap> GetSequenceMaps(const std::string& reference_id) const;
+    /// \brief A copy of one map; throws std::out_of_range when there is none.
+    SequenceMap GetSequenceMap(const std::string& reference_id, const std::string& chain,
+                               const std::string& component = "") const;
+    bool HasSequenceMap(const std::string& reference_id, const std::string& chain,
+                        const std::string& component = "") const;
+    /// \brief Copies of every sequence map in insertion order.
+    std::vector<SequenceMap> SequenceMaps() const { return sequence_maps_; }
+
 private:
     friend class detail::AnnotationSetAccess;
 
@@ -114,6 +136,12 @@ private:
     /// in size_t or equals SIZE_MAX, which would wrap the counter.
     std::string AddRestoring(Annotation annotation);
     std::string Insert(Annotation annotation, bool restoring);
+
+    /// \brief The map for an identity, or nullptr.
+    const SequenceMap* FindSequenceMap(const std::string& reference_id, const std::string& chain,
+                                       const std::string& component) const;
+    /// \brief The positions a residue takes on references through the maps of its chain.
+    std::vector<detail::MappedPosition> MapResidue(const ResidueKey& key) const;
 
     /// \brief The annotation at a serial the index returned.
     const Annotation& AtSerial(std::size_t serial) const;
@@ -129,6 +157,10 @@ private:
     std::unique_ptr<SetIndex> index_;
     std::vector<ReferenceSequence> references_;
     std::unordered_map<std::string, std::size_t> reference_positions_;
+    std::vector<SequenceMap> sequence_maps_;
+    /// Positions in sequence_maps_ of the maps of each (component, chain), so a residue
+    /// query reaches only the maps that can contain the residue.
+    std::unordered_map<std::string, std::vector<std::size_t>> sequence_maps_by_chain_;
 };
 
 #ifndef SWIG

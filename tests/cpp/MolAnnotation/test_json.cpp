@@ -14,11 +14,13 @@
 #include <unistd.h>
 #endif
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <stdexcept>
@@ -48,6 +50,13 @@ AtomKey atom(const ResidueKey& r, const std::string& name, char alt = ' ') {
     key.atom_name = name;
     key.alt_loc = alt;
     return key;
+}
+
+ResidueKey residue_key_for_map_test(int index) {
+    // Residue numbers 1..8; the second has an insertion code.
+    static const std::array<const char*, 8> NAMES = {"MET", "LYS", "VAL", "LEU",
+                                                     "GLY", "HIS", "GLU", "TRP"};
+    return residue("A", index + 1, NAMES[index], index == 1 ? 'B' : ' ');
 }
 
 Value ligand_value() {
@@ -954,4 +963,151 @@ TEST(Json, AFreshFileGetsTheDefaultModeUnderTheUmask) {
               std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
                   std::filesystem::perms::group_read | std::filesystem::perms::others_read);
 #endif
+}
+
+namespace {
+
+SequenceMap json_test_map() {
+    // Construct "HHMKVLGHEW": two expression-tag positions, an unobserved position and a
+    // reference gap; one residue with an insertion code and a name.
+    std::vector<ConstructResidue> residues;
+    residues.reserve(10);
+    for (int i = 0; i < 2; ++i) {
+        ConstructResidue tag;
+        tag.code = 'H';
+        tag.expression_tag = true;
+        residues.push_back(tag);
+    }
+    const std::string codes = "MKVLGHEW";
+    for (int i = 0; i < 8; ++i) {
+        ConstructResidue residue;
+        residue.code = codes[static_cast<std::size_t>(i)];
+        residue.observed = i != 3;
+        residue.key = residue_key_for_map_test(i);
+        residues.push_back(residue);
+    }
+    return SequenceMap("r", "A", "protein",
+                       {{RunType::CONSTRUCT_ONLY, -1, 1, 2},
+                        {RunType::MATCH, 1, 3, 4},
+                        {RunType::REFERENCE_ONLY, 5, -1, 2},
+                        {RunType::MATCH, 7, 7, 4}},
+                       residues);
+}
+
+} // namespace
+
+TEST(Json, SequenceMapsRoundTripAndRecompute) {
+    AnnotationSet s;
+    ReferenceSequence r;
+    r.id = "r";
+    r.sequence = "MKVLATGHEW";
+    s.AddReference(r);
+    s.AddSequenceMap(json_test_map());
+    s.AddSequenceMap(sequence_map_from_pairs("r", "B", {{10, residue("B", 1, "GLY")}}));
+    s.Add(RegionAnnotation::Domain("r", 5, 8, "domain"));
+
+    const std::string text = to_json(s);
+    const Json j = Json::parse(text);
+    ASSERT_EQ(j["sequence_maps"].size(), 2u);
+    const Json& m = j["sequence_maps"][0];
+    // The sorted-map Json loses key order, so the order is read from an ordered parse.
+    std::vector<std::string> keys;
+    const nlohmann::ordered_json ordered = nlohmann::ordered_json::parse(text);
+    for (const auto& item : ordered["sequence_maps"][0].items()) {
+        keys.push_back(item.key());
+    }
+    EXPECT_EQ(keys, (std::vector<std::string>{"reference_id", "chain", "component", "identity",
+                                              "coverage", "runs", "residues", "construct_sequence",
+                                              "expression_tags"}));
+    EXPECT_EQ(m["construct_sequence"], "HHMKVLGHEW");
+    EXPECT_EQ(m["expression_tags"], (Json::array({1, 2})));
+    EXPECT_TRUE(m["residues"][0].is_null());
+    EXPECT_TRUE(m["residues"][5].is_null());
+    EXPECT_EQ(m["residues"][2], (Json::array({"A", 1, " ", "MET"})));
+    EXPECT_EQ(m["runs"][0], (Json::array({"CONSTRUCT_ONLY", nullptr, 1, 2})));
+    EXPECT_EQ(m["runs"][2], (Json::array({"REFERENCE_ONLY", 5, nullptr, 2})));
+
+    AnnotationSet back = from_json(text);
+    ASSERT_EQ(back.SequenceMaps().size(), 2u);
+    for (const SequenceMap& original : s.SequenceMaps()) {
+        const SequenceMap restored = back.GetSequenceMap(
+            original.GetReferenceId(), original.GetChain(), original.GetComponent());
+        EXPECT_TRUE(restored.SameContent(original));
+        EXPECT_DOUBLE_EQ(restored.GetIdentity(), original.GetIdentity());
+        EXPECT_DOUBLE_EQ(restored.GetCoverage(), original.GetCoverage());
+    }
+    EXPECT_EQ(to_json(back), text);
+}
+
+TEST(Json, SequenceMapsAreLeftOutWithTheirOptionOrTheirReferences) {
+    AnnotationSet s;
+    ReferenceSequence r;
+    r.id = "r";
+    r.sequence = "MKVLATGHEW";
+    s.AddReference(r);
+    s.AddSequenceMap(json_test_map());
+    JsonWriteOptions no_maps;
+    no_maps.include_sequence_maps = false;
+    EXPECT_TRUE(Json::parse(to_json(s, no_maps))["sequence_maps"].empty());
+    // A map without its reference could not be read back, so it is left out with it.
+    JsonWriteOptions no_references;
+    no_references.include_references = false;
+    EXPECT_TRUE(Json::parse(to_json(s, no_references))["sequence_maps"].empty());
+    EXPECT_NO_THROW(from_json(to_json(s, no_references)));
+}
+
+TEST(Json, SequenceMapReaderErrorsNameTheirPaths) {
+    AnnotationSet s;
+    ReferenceSequence r;
+    r.id = "r";
+    r.sequence = "MKVLATGHEW";
+    s.AddReference(r);
+    s.AddSequenceMap(json_test_map());
+    const Json good = Json::parse(to_json(s));
+    const auto message_for = [&good](const std::function<void(Json&)>& edit) {
+        Json d = good;
+        edit(d);
+        try {
+            from_json(d.dump());
+        } catch (const std::invalid_argument& e) {
+            return std::string(e.what());
+        }
+        return std::string("no error");
+    };
+    EXPECT_EQ(message_for([](Json& d) {
+                  d["sequence_maps"][0]["construct_sequence"] = "HHM";
+              }).rfind("sequence_maps[0].construct_sequence: ", 0),
+              0u);
+    EXPECT_EQ(message_for([](Json& d) {
+                  d["sequence_maps"][0]["runs"][1][0] = "SKIP";
+              }).rfind("sequence_maps[0].runs[1][0]: ", 0),
+              0u);
+    EXPECT_EQ(message_for([](Json& d) {
+                  d["sequence_maps"][0]["runs"][1][3] = 3;
+              }).rfind("sequence_maps[0]: ", 0),
+              0u);
+    EXPECT_EQ(message_for([](Json& d) {
+                  d["sequence_maps"][0]["reference_id"] = "zz";
+              }).rfind("sequence_maps[0]: sequence map references unknown reference 'zz'", 0),
+              0u);
+    EXPECT_EQ(message_for([](Json& d) {
+                  d["sequence_maps"][0]["expression_tags"] = {99};
+              }).rfind("sequence_maps[0].expression_tags[0]: ", 0),
+              0u);
+    EXPECT_EQ(message_for([](Json& d) {
+                  d["sequence_maps"][0]["residues"][2] = {"A", 1};
+              }).rfind("sequence_maps[0].residues[2]: ", 0),
+              0u);
+    EXPECT_EQ(message_for([](Json& d) {
+                  d["sequence_maps"][0].erase("residues");
+              }).rfind("sequence_maps[0].residues: missing required field", 0),
+              0u);
+    // Two maps with one identity but different content.
+    EXPECT_EQ(message_for([](Json& d) {
+                  Json other = d["sequence_maps"][0];
+                  other["runs"] = Json::array({Json::array({"CONSTRUCT_ONLY", nullptr, 1, 10})});
+                  other["expression_tags"] = Json::array();
+                  d["sequence_maps"].push_back(other);
+              }).rfind("sequence_maps[1]: sequence map for r/protein/A already exists", 0),
+              0u);
 }

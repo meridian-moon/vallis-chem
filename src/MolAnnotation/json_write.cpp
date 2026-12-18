@@ -277,6 +277,56 @@ Json reference_to_json(const ReferenceSequence& reference) {
     return out;
 }
 
+const char* run_type_name(RunType type) {
+    switch (type) {
+        case RunType::MATCH:
+            return "MATCH";
+        case RunType::REFERENCE_ONLY:
+            return "REFERENCE_ONLY";
+        case RunType::CONSTRUCT_ONLY:
+            return "CONSTRUCT_ONLY";
+    }
+    return "MATCH";
+}
+
+/// A position that a run type lacks is -1 in memory and null in the document.
+Json optional_position(int position) { return position < 1 ? Json(nullptr) : Json(position); }
+
+Json sequence_map_to_json(const SequenceMap& map) {
+    Json out = Json::object();
+    out["reference_id"] = map.GetReferenceId();
+    out["chain"] = map.GetChain();
+    out["component"] = map.GetComponent();
+    out["identity"] = map.GetIdentity();
+    out["coverage"] = map.GetCoverage();
+    Json runs = Json::array();
+    for (const Run& run : map.GetRuns()) {
+        runs.push_back(Json::array({run_type_name(run.type), optional_position(run.reference_begin),
+                                    optional_position(run.construct_begin), run.length}));
+    }
+    out["runs"] = std::move(runs);
+    Json residues = Json::array();
+    Json tags = Json::array();
+    int position = 0;
+    for (const ConstructResidue& residue : map.GetResidues()) {
+        ++position;
+        if (residue.observed) {
+            residues.push_back(
+                Json::array({residue.key.chain, residue.key.number,
+                             std::string(1, residue.key.insertion_code), residue.key.name}));
+        } else {
+            residues.push_back(nullptr);
+        }
+        if (residue.expression_tag) {
+            tags.push_back(position);
+        }
+    }
+    out["residues"] = std::move(residues);
+    out["construct_sequence"] = map.ConstructSequence();
+    out["expression_tags"] = std::move(tags);
+    return out;
+}
+
 bool passes_filters(const Annotation& annotation, const JsonWriteOptions& options) {
     if (!options.kinds.empty() && !contains(options.kinds, annotation.GetKind())) {
         return false;
@@ -312,7 +362,14 @@ std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options) {
         }
     }
     root["references"] = std::move(references);
-    root["sequence_maps"] = Json::array();
+    // A map is unreadable without its reference, so the two options must both be on.
+    Json sequence_maps = Json::array();
+    if (options.include_sequence_maps && options.include_references) {
+        for (const SequenceMap& map : set.SequenceMaps()) {
+            sequence_maps.push_back(sequence_map_to_json(map));
+        }
+    }
+    root["sequence_maps"] = std::move(sequence_maps);
     Json annotations = Json::array();
     for (const Annotation& annotation : set.Annotations()) {
         if (passes_filters(annotation, options)) {

@@ -35,6 +35,13 @@ std::optional<std::size_t> generated_number(const std::string& id) {
     return value;
 }
 
+/// Separates the parts of a lookup key; no chain or component id contains it.
+constexpr char KEY_SEPARATOR = '\x1f';
+
+std::string chain_map_key(const std::string& component, const std::string& chain) {
+    return component + KEY_SEPARATOR + chain;
+}
+
 } // namespace
 
 void ReferenceSequence::Check() const {
@@ -62,7 +69,9 @@ AnnotationSet::AnnotationSet(const AnnotationSet& other)
       next_serial_(other.next_serial_),
       index_(other.index_ ? std::make_unique<SetIndex>(*other.index_) : nullptr),
       references_(other.references_),
-      reference_positions_(other.reference_positions_) {}
+      reference_positions_(other.reference_positions_),
+      sequence_maps_(other.sequence_maps_),
+      sequence_maps_by_chain_(other.sequence_maps_by_chain_) {}
 
 AnnotationSet& AnnotationSet::operator=(const AnnotationSet& other) {
     if (this != &other) {
@@ -183,6 +192,23 @@ bool same_residue_and_name(const ResidueKey& target, const ResidueKey& query) {
     return target == query && SameName(target, query);
 }
 
+using detail::MappedPosition;
+
+/// True when a reference-range target covers the mapped position of the residue. A target
+/// that names a chain or a component only applies to the maps of that chain or component.
+bool reference_range_covers(const Target& t, const MappedPosition& mapped) {
+    if (t.form != TargetForm::REFERENCE_RANGE || t.reference_id != mapped.map->GetReferenceId()) {
+        return false;
+    }
+    if ((!t.chain.empty() && t.chain != mapped.map->GetChain()) ||
+        (!t.component.empty() && t.component != mapped.map->GetComponent())) {
+        return false;
+    }
+    // begin == end + 1 is an insertion point, which touches both neighbours.
+    return std::min(t.begin, t.end) <= mapped.position &&
+           mapped.position <= std::max(t.begin, t.end);
+}
+
 bool residue_range_contains(const Target& t, const ResidueKey& key) {
     return t.component == key.component && t.chain == key.chain &&
            residue_order(t.begin_number, t.begin_insertion_code) <=
@@ -191,9 +217,17 @@ bool residue_range_contains(const Target& t, const ResidueKey& key) {
                residue_order(t.end_number, t.end_insertion_code);
 }
 
-bool targets_residue(const Annotation& a, const ResidueKey& key) {
+bool targets_residue(const Annotation& a, const ResidueKey& key,
+                     const std::vector<MappedPosition>& mapped) {
     for (const Target& t : a.GetTargets()) {
         switch (t.form) {
+            case TargetForm::REFERENCE_RANGE:
+                if (std::any_of(mapped.begin(), mapped.end(), [&t](const MappedPosition& m) {
+                        return reference_range_covers(t, m);
+                    })) {
+                    return true;
+                }
+                break;
             case TargetForm::RESIDUE:
                 if (same_residue_and_name(t.residue, key)) {
                     return true;
@@ -295,7 +329,7 @@ bool overlaps_reference(const Annotation& a, const Query& q) {
 }
 
 /// The full test of every criterion; the indexes only narrow which annotations reach it.
-bool satisfies(const Annotation& a, const Query& q) {
+bool satisfies(const Annotation& a, const Query& q, const std::vector<MappedPosition>& mapped) {
     if (!q.kind.empty() && a.GetKind() != q.kind) {
         return false;
     }
@@ -314,7 +348,7 @@ bool satisfies(const Annotation& a, const Query& q) {
     if (!q.source.empty() && a.GetProvenance().source != q.source) {
         return false;
     }
-    if (q.use_residue && !targets_residue(a, q.residue)) {
+    if (q.use_residue && !targets_residue(a, q.residue, mapped)) {
         return false;
     }
     if (q.use_atom && !targets_atom(a, q.atom)) {
@@ -364,6 +398,22 @@ private:
 
 } // namespace
 
+std::vector<detail::MappedPosition> AnnotationSet::MapResidue(const ResidueKey& key) const {
+    std::vector<MappedPosition> mapped;
+    const auto found = sequence_maps_by_chain_.find(chain_map_key(key.component, key.chain));
+    if (found == sequence_maps_by_chain_.end()) {
+        return mapped;
+    }
+    for (const std::size_t position : found->second) {
+        const SequenceMap& map = sequence_maps_[position];
+        const int reference_position = map.ResidueToReference(key);
+        if (reference_position > 0) {
+            mapped.push_back({&map, reference_position});
+        }
+    }
+    return mapped;
+}
+
 std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
     std::vector<Annotation> found;
     if (annotations_.empty()) {
@@ -372,6 +422,10 @@ std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
     // Every criterion with an index offers its candidate list and the shortest
     // one is scanned; satisfies() then applies all the criteria to each candidate.
     ShortestCandidates candidates;
+    std::vector<MappedPosition> mapped;
+    if (query.use_residue) {
+        mapped = MapResidue(query.residue);
+    }
     if (!query.kind.empty() && !query.type.empty()) {
         candidates.Offer(index_->ByKindAndType(query.kind, query.type));
     } else if (!query.kind.empty()) {
@@ -395,6 +449,16 @@ std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
         SetIndex::Postings both;
         std::set_union(merged.begin(), merged.end(), ranged.begin(), ranged.end(),
                        std::back_inserter(both));
+        // Reference-range annotations reach the residue through its maps; each lookup is an
+        // interval query on the reference, never a scan of the annotations.
+        for (const MappedPosition& m : mapped) {
+            const SetIndex::Postings through_map =
+                index_->ByReferenceRange(m.map->GetReferenceId(), m.position, m.position);
+            SetIndex::Postings joined;
+            std::set_union(both.begin(), both.end(), through_map.begin(), through_map.end(),
+                           std::back_inserter(joined));
+            both = std::move(joined);
+        }
         candidates.Offer(std::move(both));
     }
     if (!query.reference_id.empty()) {
@@ -404,14 +468,14 @@ std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
     if (candidates.Has()) {
         for (const std::size_t serial : candidates.Get()) {
             const Annotation& a = AtSerial(serial);
-            if (satisfies(a, query)) {
+            if (satisfies(a, query, mapped)) {
                 found.push_back(a);
             }
         }
     } else {
         // No indexed criterion: scan the annotations (never the atoms).
         for (const Annotation& a : annotations_) {
-            if (satisfies(a, query)) {
+            if (satisfies(a, query, mapped)) {
                 found.push_back(a);
             }
         }
@@ -494,6 +558,79 @@ ReferenceSequence AnnotationSet::GetReference(const std::string& id) const {
         throw std::out_of_range("no reference '" + id + "'");
     }
     return references_[found->second];
+}
+
+void AnnotationSet::AddSequenceMap(SequenceMap map) {
+    const auto reference = reference_positions_.find(map.GetReferenceId());
+    if (reference == reference_positions_.end()) {
+        throw std::invalid_argument("sequence map references unknown reference '" +
+                                    map.GetReferenceId() + "'");
+    }
+    const std::string key = chain_map_key(map.GetComponent(), map.GetChain());
+    const auto chain_maps = sequence_maps_by_chain_.find(key);
+    if (chain_maps != sequence_maps_by_chain_.end()) {
+        for (const std::size_t position : chain_maps->second) {
+            const SequenceMap& existing = sequence_maps_[position];
+            if (existing.GetReferenceId() != map.GetReferenceId()) {
+                continue;
+            }
+            if (existing.SameContent(map)) {
+                return;
+            }
+            throw std::invalid_argument("sequence map for " + map.GetReferenceId() + "/" +
+                                        map.GetComponent() + "/" + map.GetChain() +
+                                        " already exists with different content");
+        }
+    }
+    map.Recompute(references_[reference->second]);
+    // Push first and undo on a failed index insert, so a throw leaves nothing half-added.
+    sequence_maps_.push_back(std::move(map));
+    try {
+        sequence_maps_by_chain_[key].push_back(sequence_maps_.size() - 1);
+    } catch (...) {
+        sequence_maps_.pop_back();
+        throw;
+    }
+}
+
+std::vector<SequenceMap> AnnotationSet::GetSequenceMaps(const std::string& reference_id) const {
+    std::vector<SequenceMap> maps;
+    for (const SequenceMap& map : sequence_maps_) {
+        if (map.GetReferenceId() == reference_id) {
+            maps.push_back(map);
+        }
+    }
+    return maps;
+}
+
+const SequenceMap* AnnotationSet::FindSequenceMap(const std::string& reference_id,
+                                                  const std::string& chain,
+                                                  const std::string& component) const {
+    const auto found = sequence_maps_by_chain_.find(chain_map_key(component, chain));
+    if (found == sequence_maps_by_chain_.end()) {
+        return nullptr;
+    }
+    for (const std::size_t position : found->second) {
+        if (sequence_maps_[position].GetReferenceId() == reference_id) {
+            return &sequence_maps_[position];
+        }
+    }
+    return nullptr;
+}
+
+SequenceMap AnnotationSet::GetSequenceMap(const std::string& reference_id, const std::string& chain,
+                                          const std::string& component) const {
+    const SequenceMap* map = FindSequenceMap(reference_id, chain, component);
+    if (map == nullptr) {
+        throw std::out_of_range("no sequence map for " + reference_id + "/" + component + "/" +
+                                chain);
+    }
+    return *map;
+}
+
+bool AnnotationSet::HasSequenceMap(const std::string& reference_id, const std::string& chain,
+                                   const std::string& component) const {
+    return FindSequenceMap(reference_id, chain, component) != nullptr;
 }
 
 bool AnnotationSet::HasReference(const std::string& id) const {
