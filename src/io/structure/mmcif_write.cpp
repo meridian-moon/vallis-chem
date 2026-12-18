@@ -131,7 +131,7 @@ void merge_extra(Row& row, const std::vector<std::pair<std::string, std::string>
         const std::string name = lower(item.first);
         const auto it = std::find(names.begin(), names.end(), name);
         if (it == names.end()) {
-            row.emplace_back(item.first, Cell::raw(item.second));
+            row.emplace_back(item.first, Cell::Raw(item.second));
             names.push_back(name);
             rank.push_back(e + 1);
             continue;
@@ -139,7 +139,7 @@ void merge_extra(Row& row, const std::vector<std::pair<std::string, std::string>
         const std::size_t i = static_cast<std::size_t>(it - names.begin());
         if (rank[i] != 0) rank[i] = e + 1;
         Cell& cell = row[i].second;
-        if (!(is_null_marker(item.second) && !cell.null_equiv)) cell = Cell::raw(item.second);
+        if (!(is_null_marker(item.second) && !cell.null_equiv)) cell = Cell::Raw(item.second);
     }
     std::vector<std::size_t> order(row.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -1051,7 +1051,7 @@ void write_private(const Structure& s, const WrittenHeader& header,
             const Connection& c = s.connections[i];
             for (const auto& [partner, p] :
                  {std::make_pair("1", &c.p1), std::make_pair("2", &c.p2)}) {
-                if (p->element == derived_conn_element(*p, partners.element_of(*p))) continue;
+                if (p->element == derived_conn_element(*p, partners.ElementOf(*p))) continue;
                 elements.rows.push_back({cif_quote(conn_ids[i], "_vallis_conn_element.conn_id"),
                                          partner,
                                          cif_quote(p->element, "_vallis_conn_element.element")});
@@ -1211,7 +1211,7 @@ OutTable owned_table(const Structure& s, const std::string& category) {
         for (const auto& values : raw.rows) {
             Row row;
             for (std::size_t i = 0; i < raw.items.size() && i < values.size(); ++i) {
-                row.emplace_back(raw.items[i], Cell::raw(values[i]));
+                row.emplace_back(raw.items[i], Cell::Raw(values[i]));
             }
             rows.push_back(std::move(row));
         }
@@ -1271,7 +1271,7 @@ std::string cif_quote(const std::string& value, const std::string& item) {
     return text_field(value);
 }
 
-void BlockNames::release(const std::string& name) { used_.erase(lower(name)); }
+void BlockNames::Release(const std::string& name) { used_.erase(lower(name)); }
 
 std::string make_block_name(const std::string& title, BlockNames& names) {
     std::string base = title;

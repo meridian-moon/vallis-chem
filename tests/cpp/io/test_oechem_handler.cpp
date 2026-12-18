@@ -13,7 +13,7 @@
 
 namespace vallis::chem::io::test {
 
-class OEChemHandlerTest : public ::testing::Test {
+class HandlerTest : public ::testing::Test {
 protected:
     void SetUp() override {
         tmpdir_ =
@@ -23,7 +23,7 @@ protected:
 
     void TearDown() override { std::filesystem::remove_all(tmpdir_); }
 
-    std::string write_temp_smi() {
+    std::string WriteTempSmi() {
         std::string path = (tmpdir_ / "test_mols.smi").string();
         OEChem::oemolostream ofs;
         if (!ofs.open(path)) {
@@ -45,7 +45,7 @@ protected:
         return path;
     }
 
-    std::string write_temp_sdf() {
+    std::string WriteTempSdf() {
         std::string path = (tmpdir_ / "test_mols.sdf").string();
         OEChem::oemolostream ofs;
         if (!ofs.open(path)) {
@@ -75,8 +75,8 @@ protected:
     std::filesystem::path tmpdir_;
 };
 
-TEST_F(OEChemHandlerTest, ReadSMILES) {
-    std::string path = write_temp_smi();
+TEST_F(HandlerTest, ReadSMILES) {
+    std::string path = WriteTempSmi();
 
     auto range = vallis::chem::io::read(path);
     int count = 0;
@@ -93,8 +93,8 @@ TEST_F(OEChemHandlerTest, ReadSMILES) {
     EXPECT_EQ(titles[1], "acetic_acid");
 }
 
-TEST_F(OEChemHandlerTest, ReadSDF) {
-    std::string path = write_temp_sdf();
+TEST_F(HandlerTest, ReadSDF) {
+    std::string path = WriteTempSdf();
 
     auto range = vallis::chem::io::read(path);
     int count = 0;
@@ -106,7 +106,7 @@ TEST_F(OEChemHandlerTest, ReadSDF) {
     EXPECT_EQ(count, 3);
 }
 
-TEST_F(OEChemHandlerTest, WriteSDF) {
+TEST_F(HandlerTest, WriteSDF) {
     std::string out_path = (tmpdir_ / "written.sdf").string();
 
     auto writer = vallis::chem::io::write(out_path);
@@ -114,14 +114,14 @@ TEST_F(OEChemHandlerTest, WriteSDF) {
     OEChem::OEGraphMol mol;
     OEChem::OESmilesToMol(mol, "CCO");
     mol.SetTitle("ethanol");
-    writer.append(mol);
+    writer.Append(mol);
 
     mol.Clear();
     OEChem::OESmilesToMol(mol, "CC(=O)O");
     mol.SetTitle("acetic_acid");
-    writer.append(mol);
+    writer.Append(mol);
 
-    writer.close();
+    writer.Close();
 
     // Read back with OEChem to verify
     OEChem::oemolistream ifs;
@@ -136,8 +136,8 @@ TEST_F(OEChemHandlerTest, WriteSDF) {
     EXPECT_EQ(count, 2);
 }
 
-TEST_F(OEChemHandlerTest, RoundTrip) {
-    std::string in_path = write_temp_sdf();
+TEST_F(HandlerTest, RoundTrip) {
+    std::string in_path = WriteTempSdf();
     std::string out_path = (tmpdir_ / "roundtrip.sdf").string();
 
     // Read molecules and collect their properties
@@ -157,9 +157,9 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
         auto range = vallis::chem::io::read(in_path);
         auto writer = vallis::chem::io::write(out_path);
         for (auto& mol : range) {
-            writer.append(mol);
+            writer.Append(mol);
         }
-        writer.close();
+        writer.Close();
     }
 
     // Read back and verify
@@ -183,19 +183,19 @@ TEST_F(OEChemHandlerTest, RoundTrip) {
     }
 }
 
-TEST_F(OEChemHandlerTest, ReadIntoOEMolBase) {
-    std::string path = write_temp_smi();
+TEST_F(HandlerTest, ReadIntoOEMolBase) {
+    std::string path = WriteTempSmi();
 
-    auto* handler = vallis::chem::io::FormatRegistry::instance().lookup(path);
+    auto* handler = vallis::chem::io::FormatRegistry::Instance().Lookup(path);
     ASSERT_NE(handler, nullptr);
-    auto source = handler->make_reader(path, std::any{});
+    auto source = handler->MakeReader(path, std::any{});
     ASSERT_NE(source, nullptr);
 
     // Read into OEMolBase& (the new virtual overload)
     OEChem::OEGraphMol container;
     OEChem::OEMolBase& mol_base = container;
     int count = 0;
-    while (source->next(mol_base)) {
+    while (source->Next(mol_base)) {
         EXPECT_GT(mol_base.NumAtoms(), 0);
         ++count;
         container.Clear();
@@ -203,7 +203,7 @@ TEST_F(OEChemHandlerTest, ReadIntoOEMolBase) {
     EXPECT_EQ(count, 2);
 }
 
-TEST_F(OEChemHandlerTest, NextOEMolReadsMultiConformer) {
+TEST_F(HandlerTest, NextOEMolReadsMultiConformer) {
     // Write a genuine 3-conformer molecule to an OEB file.
     std::string path = (tmpdir_ / "multiconf.oeb").string();
     {
@@ -222,19 +222,19 @@ TEST_F(OEChemHandlerTest, NextOEMolReadsMultiConformer) {
         ofs.close();
     }
 
-    auto* handler = vallis::chem::io::FormatRegistry::instance().lookup(path);
+    auto* handler = vallis::chem::io::FormatRegistry::Instance().Lookup(path);
     ASSERT_NE(handler, nullptr);
-    auto source = handler->make_reader(path, std::any{});
+    auto source = handler->MakeReader(path, std::any{});
     ASSERT_NE(source, nullptr);
 
     // Read into an OEMol bound as OEMolBase& — must preserve all 3 conformers.
     OEChem::OEMol mol;
     OEChem::OEMolBase& ref = mol;
-    ASSERT_TRUE(source->next(ref));
+    ASSERT_TRUE(source->Next(ref));
     EXPECT_EQ(mol.NumConfs(), 3u);
 }
 
-TEST_F(OEChemHandlerTest, NextOEGraphMolFlattensMultiConformer) {
+TEST_F(HandlerTest, NextOEGraphMolFlattensMultiConformer) {
     // Same 3-conformer OEB as above: through an OEGraphMol path each conformer
     // surfaces as its own single-conformer record (3 records), confirming the
     // dispatch does NOT route OEGraphMol through the multi-conformer overload.
@@ -254,28 +254,28 @@ TEST_F(OEChemHandlerTest, NextOEGraphMolFlattensMultiConformer) {
         OEChem::OEWriteMolecule(ofs, mc);
         ofs.close();
     }
-    auto* handler = vallis::chem::io::FormatRegistry::instance().lookup(path);
+    auto* handler = vallis::chem::io::FormatRegistry::Instance().Lookup(path);
     ASSERT_NE(handler, nullptr);
-    auto source = handler->make_reader(path, std::any{});
+    auto source = handler->MakeReader(path, std::any{});
     ASSERT_NE(source, nullptr);
 
     OEChem::OEGraphMol mol;
     OEChem::OEMolBase& ref = mol;
     int count = 0;
-    while (source->next(ref)) {
+    while (source->Next(ref)) {
         ++count;
     }
     EXPECT_EQ(count, 3); // one single-conformer record per conformer
 }
 
-TEST_F(OEChemHandlerTest, AppendReturnsTrueOnSuccess) {
+TEST_F(HandlerTest, AppendReturnsTrueOnSuccess) {
     auto writer = vallis::chem::io::write((tmpdir_ / "ok.sdf").string());
     OEChem::OEGraphMol mol;
     OEChem::OESmilesToMol(mol, "CCO");
-    EXPECT_TRUE(writer.append(mol));
+    EXPECT_TRUE(writer.Append(mol));
 }
 
-TEST_F(OEChemHandlerTest, WriteSingleConformerOEMolKeepsConformerData) {
+TEST_F(HandlerTest, WriteSingleConformerOEMolKeepsConformerData) {
     // Reading an SDF record into an OEMol puts its SD tags on the conformer.
     std::string in_path = (tmpdir_ / "tagged.sdf").string();
     {
@@ -298,7 +298,7 @@ TEST_F(OEChemHandlerTest, WriteSingleConformerOEMolKeepsConformerData) {
     std::string out_path = (tmpdir_ / "out.sdf").string();
     {
         auto writer = vallis::chem::io::write(out_path);
-        EXPECT_TRUE(writer.append(mol));
+        EXPECT_TRUE(writer.Append(mol));
     }
 
     OEChem::oemolistream ifs;
@@ -309,38 +309,38 @@ TEST_F(OEChemHandlerTest, WriteSingleConformerOEMolKeepsConformerData) {
     EXPECT_EQ(OEChem::OEGetSDData(back, "foo"), "bar");
 }
 
-TEST_F(OEChemHandlerTest, PositionAdvancesWithEachRecord) {
-    std::string path = write_temp_sdf();
-    auto* handler = vallis::chem::io::FormatRegistry::instance().lookup(path);
+TEST_F(HandlerTest, PositionAdvancesWithEachRecord) {
+    std::string path = WriteTempSdf();
+    auto* handler = vallis::chem::io::FormatRegistry::Instance().Lookup(path);
     ASSERT_NE(handler, nullptr);
-    auto source = handler->make_reader(path, std::any{});
+    auto source = handler->MakeReader(path, std::any{});
 
-    auto start = source->position();
+    auto start = source->Position();
     ASSERT_TRUE(start.has_value());
     EXPECT_EQ(*start, 0u);
 
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(source->next(mol));
-    auto first = source->position();
+    ASSERT_TRUE(source->Next(mol));
+    auto first = source->Position();
     ASSERT_TRUE(first.has_value());
     EXPECT_GT(*first, *start);
 
-    ASSERT_TRUE(source->next(mol));
-    auto second = source->position();
+    ASSERT_TRUE(source->Next(mol));
+    auto second = source->Position();
     ASSERT_TRUE(second.has_value());
     EXPECT_GT(*second, *first);
 }
 
 namespace {
-class NoPositionSource : public MolSource {
+class NoPositionSource : public Source {
 public:
-    bool next(OEChem::OEGraphMol&) override { return false; }
+    bool Next(OEChem::OEGraphMol&) override { return false; }
 };
 } // namespace
 
-TEST(MolSourceTest, PositionDefaultsToNullopt) {
+TEST(SourceTest, PositionDefaultsToNullopt) {
     NoPositionSource source;
-    EXPECT_FALSE(source.position().has_value());
+    EXPECT_FALSE(source.Position().has_value());
 }
 
 namespace {
@@ -365,47 +365,47 @@ std::string write_two_conformer_sdf(const std::filesystem::path& dir) {
 }
 } // namespace
 
-TEST_F(OEChemHandlerTest, ConfTestMergesConsecutiveRecords) {
+TEST_F(HandlerTest, ConfTestMergesConsecutiveRecords) {
     std::string path = write_two_conformer_sdf(tmpdir_);
     oechem::ReaderConfig cfg;
     cfg.conf_test = oechem::CONF_TEST_OMEGA;
-    auto source = FormatRegistry::instance().lookup(path)->make_reader(path, std::any{cfg});
+    auto source = FormatRegistry::Instance().Lookup(path)->MakeReader(path, std::any{cfg});
 
     OEChem::OEMol mol;
     OEChem::OEMolBase& ref = mol;
-    ASSERT_TRUE(source->next(ref));
+    ASSERT_TRUE(source->Next(ref));
     EXPECT_EQ(std::string(mol.GetTitle()), "ethanol");
     EXPECT_EQ(mol.NumConfs(), 2u);
-    ASSERT_TRUE(source->next(ref));
+    ASSERT_TRUE(source->Next(ref));
     EXPECT_EQ(std::string(mol.GetTitle()), "methane");
     EXPECT_EQ(mol.NumConfs(), 1u);
-    EXPECT_FALSE(source->next(ref));
+    EXPECT_FALSE(source->Next(ref));
 }
 
-TEST_F(OEChemHandlerTest, DefaultConfTestKeepsRecordsSeparate) {
+TEST_F(HandlerTest, DefaultConfTestKeepsRecordsSeparate) {
     std::string path = write_two_conformer_sdf(tmpdir_);
-    auto source = FormatRegistry::instance().lookup(path)->make_reader(
-        path, std::any{oechem::ReaderConfig{}});
+    auto source =
+        FormatRegistry::Instance().Lookup(path)->MakeReader(path, std::any{oechem::ReaderConfig{}});
 
     OEChem::OEMol mol;
     OEChem::OEMolBase& ref = mol;
     int count = 0;
-    while (source->next(ref)) {
+    while (source->Next(ref)) {
         EXPECT_EQ(mol.NumConfs(), 1u);
         ++count;
     }
     EXPECT_EQ(count, 3);
 }
 
-TEST_F(OEChemHandlerTest, UnknownConfTestThrowsFormatError) {
+TEST_F(HandlerTest, UnknownConfTestThrowsFormatError) {
     std::string path = write_two_conformer_sdf(tmpdir_);
     oechem::ReaderConfig cfg;
     cfg.conf_test = 99;
-    const auto* handler = FormatRegistry::instance().lookup(path);
-    EXPECT_THROW(handler->make_reader(path, std::any{cfg}), FormatError);
+    const auto* handler = FormatRegistry::Instance().Lookup(path);
+    EXPECT_THROW(handler->MakeReader(path, std::any{cfg}), FormatError);
 }
 
-TEST_F(OEChemHandlerTest, WriteToReadOnlyExtensionThrowsFormatError) {
+TEST_F(HandlerTest, WriteToReadOnlyExtensionThrowsFormatError) {
     // OEChem reads RDF and ISIS sketch files but cannot write them. Without a
     // guard, oemolostream falls back to SMILES and writes into the file.
     for (const char* name : {"out.rdf", "out.rd", "out.skc", "OUT.RDF.gz"}) {
@@ -415,7 +415,7 @@ TEST_F(OEChemHandlerTest, WriteToReadOnlyExtensionThrowsFormatError) {
     }
 }
 
-TEST_F(OEChemHandlerTest, ReadFromWriteOnlyExtensionThrowsFormatError) {
+TEST_F(HandlerTest, ReadFromWriteOnlyExtensionThrowsFormatError) {
     // OEChem writes these formats but cannot read them. Without a guard,
     // oemolistream falls back to SMILES and parses the file as SMILES.
     for (const char* name : {"in.inchikey", "in.mf", "in.sln", "in.mf.gz"}) {
@@ -425,7 +425,7 @@ TEST_F(OEChemHandlerTest, ReadFromWriteOnlyExtensionThrowsFormatError) {
     }
 }
 
-TEST_F(OEChemHandlerTest, ConfiguredFormatMustSupportTheDirection) {
+TEST_F(HandlerTest, ConfiguredFormatMustSupportTheDirection) {
     oechem::WriterConfig wcfg;
     wcfg.format = OEChem::OEFormat::RDF;
     EXPECT_THROW(vallis::chem::io::write((tmpdir_ / "out.sdf").string(), std::any{wcfg}),
@@ -433,17 +433,17 @@ TEST_F(OEChemHandlerTest, ConfiguredFormatMustSupportTheDirection) {
 
     oechem::ReaderConfig rcfg;
     rcfg.format = OEChem::OEFormat::MF;
-    EXPECT_THROW(vallis::chem::io::read(write_temp_sdf(), std::any{rcfg}), FormatError);
+    EXPECT_THROW(vallis::chem::io::read(WriteTempSdf(), std::any{rcfg}), FormatError);
 }
 
-TEST_F(OEChemHandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
+TEST_F(HandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
     // Only MmcifHandler's delegation opens quietly, for ".mmcif", an
-    // extension OEChem's table lacks. A caller of OEChemHandler itself with
+    // extension OEChem's table lacks. A caller of oechem::Handler itself with
     // an extension OEChem does not know still hears about it.
-    const auto* handler = FormatRegistry::instance().lookup("x.sdf");
+    const auto* handler = FormatRegistry::Instance().Lookup("x.sdf");
     ASSERT_NE(handler, nullptr);
-    ASSERT_EQ(handler->info().name, "OEChem");
-    const std::string sdf = write_temp_sdf();
+    ASSERT_EQ(handler->Info().name, "OEChem");
+    const std::string sdf = WriteTempSdf();
     const std::string odd_in = (tmpdir_ / "mols.oeioodd").string();
     std::filesystem::copy_file(sdf, odd_in);
 
@@ -451,21 +451,21 @@ TEST_F(OEChemHandlerTest, ExplicitFormatDoesNotSilenceOEChemOpenWarnings) {
     rcfg.format = OEChem::OEFormat::SDF;
     {
         CapturedWarnings warnings;
-        auto src = handler->make_reader(odd_in, std::any{rcfg});
+        auto src = handler->MakeReader(odd_in, std::any{rcfg});
         OEChem::OEGraphMol mol;
-        EXPECT_TRUE(src->next(mol));
-        EXPECT_NE(warnings.str().find("Unable to set unknown read format"), std::string::npos)
-            << warnings.str();
+        EXPECT_TRUE(src->Next(mol));
+        EXPECT_NE(warnings.Str().find("Unable to set unknown read format"), std::string::npos)
+            << warnings.Str();
     }
 
     oechem::WriterConfig wcfg;
     wcfg.format = OEChem::OEFormat::SDF;
     {
         CapturedWarnings warnings;
-        auto sink = handler->make_writer((tmpdir_ / "out.oeioodd").string(), std::any{wcfg});
-        sink->close();
-        EXPECT_NE(warnings.str().find("Unable to set unknown write format"), std::string::npos)
-            << warnings.str();
+        auto sink = handler->MakeWriter((tmpdir_ / "out.oeioodd").string(), std::any{wcfg});
+        sink->Close();
+        EXPECT_NE(warnings.Str().find("Unable to set unknown write format"), std::string::npos)
+            << warnings.Str();
     }
 }
 

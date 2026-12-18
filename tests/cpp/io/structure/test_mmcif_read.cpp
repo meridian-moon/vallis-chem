@@ -19,9 +19,9 @@ const std::string& minimal() {
 
 TEST(MmcifRead, MinimalBlock) {
     MmcifDocument doc(minimal(), "mem");
-    ASSERT_EQ(doc.kind(), DocumentKind::MMCIF);
-    ASSERT_EQ(doc.num_blocks(), 1u);
-    Structure s = doc.read_block(0);
+    ASSERT_EQ(doc.Kind(), DocumentKind::MMCIF);
+    ASSERT_EQ(doc.NumBlocks(), 1u);
+    Structure s = doc.ReadBlock(0);
     ASSERT_EQ(s.models.size(), 1u);
     ASSERT_EQ(s.models[0].chains.size(), 1u);
     const auto& res = s.models[0].chains[0].residues;
@@ -60,7 +60,7 @@ HETATM 3 N N  NME A 2 3.300 1.600 0.000 2 A
 HETATM 4 C C  NME A 2 4.000 2.900 0.000 2 A
 HETATM 5 O O  HOH B . 9.000 9.000 9.000 101 A
 )";
-    const Structure s = MmcifDocument(text, "cap").read_block(0);
+    const Structure s = MmcifDocument(text, "cap").ReadBlock(0);
     ASSERT_EQ(s.models[0].chains.size(), 1u);
     const auto& res = s.models[0].chains[0].residues;
     ASSERT_EQ(res.size(), 3u);
@@ -102,7 +102,7 @@ ATOM   5 N N  GLY D 1 1 0.000 5.000 0.000 1 B
 HETATM 6 N N  NME D . . 1.000 5.000 0.000 2 B
 HETATM 7 O O  HOH E . . 9.000 5.000 9.000 101 B
 )";
-    const Structure s = MmcifDocument(text, "seg").read_block(0);
+    const Structure s = MmcifDocument(text, "seg").ReadBlock(0);
     std::vector<int> segments;
     for (const Chain& c : s.models[0].chains) {
         for (const Residue& r : c.residues) segments.push_back(r.segment);
@@ -127,7 +127,7 @@ _vallis_bond.pdbx_aromatic_flag
 1 2 3 trip Y
 1 3 1 quad n
 )";
-    const Structure s = MmcifDocument(text, "mem").read_block(0);
+    const Structure s = MmcifDocument(text, "mem").ReadBlock(0);
     const std::vector<Bond>& bonds = s.models[0].bonds;
     ASSERT_EQ(bonds.size(), 3u); // atom 99 and model 2 do not exist
     EXPECT_EQ(bonds[0].a.atom, 0u);
@@ -158,7 +158,7 @@ _vallis_bond.pdbx_aromatic_flag
 1 1 3 doub N
 1 2 3 sing N
 )";
-    const Structure s = MmcifDocument(text, "mem").read_block(0);
+    const Structure s = MmcifDocument(text, "mem").ReadBlock(0);
     std::size_t atoms = 0;
     for (const Residue& r : s.models[0].chains[0].residues) atoms += r.atoms.size();
     ASSERT_EQ(atoms, 4u);
@@ -203,7 +203,7 @@ _vallis_bond.pdbx_aromatic_flag
 1 1 2 sing N
 2 3 4 sing N
 )";
-    const Structure s = MmcifDocument(header + m1a + m2a + m1b + m2b + bonds, "mem").read_block(0);
+    const Structure s = MmcifDocument(header + m1a + m2a + m1b + m2b + bonds, "mem").ReadBlock(0);
     ASSERT_EQ(s.models.size(), 2u);
     for (std::size_t mi = 0; mi < 2; ++mi) {
         const Model& m = s.models[mi];
@@ -221,16 +221,16 @@ _vallis_bond.pdbx_aromatic_flag
     }
     // The same rows grouped by model read the same, and so does the write.
     const Structure grouped =
-        MmcifDocument(header + m1a + m1b + m2a + m2b + bonds, "mem").read_block(0);
+        MmcifDocument(header + m1a + m1b + m2a + m2b + bonds, "mem").ReadBlock(0);
     std::string why;
     EXPECT_TRUE(structures_equal(s, grouped, &why)) << why;
     std::ostringstream out;
     write_mmcif_block(s, out);
-    EXPECT_TRUE(structures_equal(s, MmcifDocument(out.str(), "mem").read_block(0), &why)) << why;
+    EXPECT_TRUE(structures_equal(s, MmcifDocument(out.str(), "mem").ReadBlock(0), &why)) << why;
 }
 
 TEST(MmcifRead, NoOeioBondLeavesModelBondsEmpty) {
-    const Structure s = MmcifDocument(minimal(), "mem").read_block(0);
+    const Structure s = MmcifDocument(minimal(), "mem").ReadBlock(0);
     EXPECT_TRUE(s.models[0].bonds.empty());
 }
 
@@ -264,7 +264,7 @@ _oeio_bond.pdbx_aromatic_flag
 1 1 2 sing N
 )";
     Structure s;
-    ASSERT_NO_THROW(s = MmcifDocument(text, "old").read_block(0));
+    ASSERT_NO_THROW(s = MmcifDocument(text, "old").ReadBlock(0));
     ASSERT_EQ(s.models.size(), 1u);
     std::size_t atoms = 0;
     for (const Chain& c : s.models[0].chains)
@@ -281,7 +281,7 @@ TEST(MmcifRead, SchrodingerStyleDefaultsAndAuthNames) {
     MmcifDocument doc(vallis::chem::io::structure::read_text_file(
                           vallis::chem::io::test::fixture_path("schrodinger_style.cif")),
                       "s");
-    Structure s = doc.read_block(0);
+    Structure s = doc.ReadBlock(0);
     ASSERT_EQ(s.models.size(), 1u);
     EXPECT_EQ(s.models[0].number, 1);
     ASSERT_EQ(s.models[0].chains.size(), 1u);
@@ -330,7 +330,7 @@ _atom_site.Cartn_z
 1 N N GLY A 1 1 0 0 0
 2 N N ALA B 2 1 1 0 0
 )";
-    const Structure a = MmcifDocument(text, "dup").read_block(0);
+    const Structure a = MmcifDocument(text, "dup").ReadBlock(0);
     ASSERT_EQ(a.entities.size(), 2u);
     EXPECT_EQ(a.entities[0].type, "polymer");
     ASSERT_EQ(a.components.size(), 2u);
@@ -341,7 +341,7 @@ _atom_site.Cartn_z
     EXPECT_FALSE(a.models[0].chains[1].residues[0].het); // ALA: first row a peptide
     std::ostringstream out;
     write_mmcif_block(a, out);
-    const Structure b = MmcifDocument(out.str(), "w").read_block(0);
+    const Structure b = MmcifDocument(out.str(), "w").ReadBlock(0);
     std::string why;
     EXPECT_TRUE(structures_equal(a, b, &why)) << why << "\n" << out.str();
 }
@@ -361,7 +361,7 @@ TEST(MmcifRead, NonNumericAtomIdFallsBackToRowNumber) {
     text.replace(text.find("ATOM   1 "), 9, "ATOM   10 ");
     text.replace(text.find("ATOM   2 "), 9, "ATOM   N2 ");
     text.replace(text.find("HETATM 3 "), 9, "HETATM 30 ");
-    const Structure s = MmcifDocument(text, "ids").read_block(0);
+    const Structure s = MmcifDocument(text, "ids").ReadBlock(0);
     const auto& res = s.models[0].chains[0].residues;
     EXPECT_EQ(res[0].atoms[0].serial, 10);
     EXPECT_EQ(res[0].atoms[1].serial, 2);
@@ -371,7 +371,7 @@ TEST(MmcifRead, NonNumericAtomIdFallsBackToRowNumber) {
 TEST(MmcifRead, DuplicateItemDifferingOnlyInCaseIsBlockError) {
     std::string text = std::string(minimal()) + "_cell.length_a 10\n_CELL.Length_A 11\n";
     MmcifDocument doc(text, "dup");
-    EXPECT_THROW(doc.read_block(0), BlockError);
+    EXPECT_THROW(doc.ReadBlock(0), BlockError);
 }
 
 TEST(MmcifRead, NullLabelSeqIdLeavesItUnset) {
@@ -380,7 +380,7 @@ TEST(MmcifRead, NullLabelSeqIdLeavesItUnset) {
         for (std::size_t at = text.find("GLY A 1 1 ?"); at != std::string::npos;
              at = text.find("GLY A 1 1 ?", at))
             text.replace(at, 11, std::string("GLY A 1 ") + null_value + " ?");
-        const Structure s = MmcifDocument(text, "seq").read_block(0);
+        const Structure s = MmcifDocument(text, "seq").ReadBlock(0);
         const auto& res = s.models[0].chains[0].residues;
         EXPECT_FALSE(res[0].label_seq_id.has_value()) << null_value;
         EXPECT_EQ(res[0].seq_num, 5) << null_value; // the author number is unaffected
@@ -390,20 +390,20 @@ TEST(MmcifRead, NullLabelSeqIdLeavesItUnset) {
 
 TEST(MmcifRead, MissingCoordinatesIsBlockError) {
     MmcifDocument doc("data_x\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n", "m");
-    EXPECT_THROW(doc.read_block(0), BlockError);
+    EXPECT_THROW(doc.ReadBlock(0), BlockError);
 }
 
 TEST(MmcifRead, DuplicateItemIsBlockError) {
     std::string text = std::string(minimal()) + "_cell.length_a 10\n_cell.length_a 11\n";
     MmcifDocument doc(text, "dup");
-    EXPECT_THROW(doc.read_block(0), BlockError);
+    EXPECT_THROW(doc.ReadBlock(0), BlockError);
 }
 
 TEST(MmcifRead, BadNumberIsBlockError) {
     std::string text(minimal());
     text.replace(text.find("1.458"), 5, "1.4x8");
     MmcifDocument doc(text, "num");
-    EXPECT_THROW(doc.read_block(0), BlockError);
+    EXPECT_THROW(doc.ReadBlock(0), BlockError);
 }
 
 TEST(MmcifRead, NullCoordinateIsBlockError) {
@@ -411,7 +411,7 @@ TEST(MmcifRead, NullCoordinateIsBlockError) {
         std::string text(minimal());
         text.replace(text.find("1.458"), 5, null_value);
         MmcifDocument doc(text, "null");
-        EXPECT_THROW(doc.read_block(0), BlockError) << null_value;
+        EXPECT_THROW(doc.ReadBlock(0), BlockError) << null_value;
     }
 }
 
@@ -424,7 +424,7 @@ Structure read_without_type_symbol(const char* group, const char* comp, const ch
         "_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n";
     text += std::string(group) + " 1 " + atom_name + " " + comp + " A 1 0.0 0.0 0.0\n";
     MmcifDocument doc(text, "guess");
-    return doc.read_block(0);
+    return doc.ReadBlock(0);
 }
 
 std::string guessed_element(const char* group, const char* comp, const char* atom_name) {
@@ -449,25 +449,25 @@ TEST(MmcifRead, ElementFallbackWithoutTypeSymbol) {
 TEST(MmcifRead, MetadataOnlyFirstBlockIsSkipped) {
     std::string text = "data_meta\n_entry.id META\n" + std::string(minimal());
     MmcifDocument doc(text, "multi");
-    EXPECT_EQ(doc.kind(), DocumentKind::MMCIF);
-    EXPECT_EQ(doc.num_blocks(), 1u);
-    EXPECT_EQ(doc.skipped_blocks(), (std::vector<std::string>{"meta"}));
-    EXPECT_EQ(doc.block_name(0), "min");
+    EXPECT_EQ(doc.Kind(), DocumentKind::MMCIF);
+    EXPECT_EQ(doc.NumBlocks(), 1u);
+    EXPECT_EQ(doc.SkippedBlocks(), (std::vector<std::string>{"meta"}));
+    EXPECT_EQ(doc.BlockName(0), "min");
 }
 
 TEST(MmcifRead, SmallMoleculeCifClassified) {
     MmcifDocument doc(
         "data_nacl\n_cell_length_a 5.64\nloop_\n_atom_site_label\n_atom_site_fract_x\nNa1 0.0\n",
         "sm");
-    EXPECT_EQ(doc.kind(), DocumentKind::SMALL_MOLECULE);
-    EXPECT_EQ(doc.num_blocks(), 0u);
+    EXPECT_EQ(doc.Kind(), DocumentKind::SMALL_MOLECULE);
+    EXPECT_EQ(doc.NumBlocks(), 0u);
 }
 
 TEST(MmcifRead, MultiModelFixture) {
     MmcifDocument doc(vallis::chem::io::structure::read_text_file(
                           vallis::chem::io::test::fixture_path("1l2y.cif.gz")),
                       "1l2y");
-    Structure s = doc.read_block(0);
+    Structure s = doc.ReadBlock(0);
     EXPECT_EQ(s.models.size(), 38u);
     EXPECT_EQ(s.models[37].number, 38);
 }

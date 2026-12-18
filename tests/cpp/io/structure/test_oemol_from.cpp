@@ -29,7 +29,7 @@ using namespace vallis::chem::io::structure;
 
 Structure read_cif(const std::string& id) {
     return MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path(id + ".cif.gz")), id)
-        .read_block(0);
+        .ReadBlock(0);
 }
 
 void read_pdb(const std::string& id, OEChem::OEMolBase& mol) {
@@ -232,7 +232,7 @@ TEST(FromOEMol, PdbReadLabelIdsMatchWwpdbAssignment) {
 TEST(FromOEMol, PairsWinButBlockExtrasSurvive) {
     OEChem::OEGraphMol mol;
     to_oemol(MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("3htb.cif.gz")), "h")
-                 .read_block(0),
+                 .ReadBlock(0),
              0, mol);
     OEChem::OEDeletePDBData(mol, "SEQRES"); // caller deletes SEQRES
     Structure s = from_oemol(mol);
@@ -365,7 +365,7 @@ TEST(FromOEMol, VariantRoundTripKeepsItsId) {
     std::ostringstream text;
     write_mmcif_block(first, text);
     OEChem::OEGraphMol mol;
-    to_oemol(MmcifDocument(text.str(), "w").read_block(0), 0, mol);
+    to_oemol(MmcifDocument(text.str(), "w").ReadBlock(0), 0, mol);
     const Structure again = from_oemol(mol);
     labels.clear();
     for (const Residue* r : residues_of(again)) labels.push_back(r->label_comp_id);
@@ -563,7 +563,7 @@ TEST(FromOEMol, InterleavedAtomsGroupByResidue) {
 
     std::ostringstream text;
     write_mmcif_block(s, text);
-    const Structure read = MmcifDocument(text.str(), "w").read_block(0);
+    const Structure read = MmcifDocument(text.str(), "w").ReadBlock(0);
     ASSERT_EQ(read.models.size(), 2u);
     EXPECT_EQ(model_bonds(read.models[0]), want);
     OEChem::OEGraphMol back;
@@ -602,7 +602,7 @@ TEST(FromOEMol, LigandSharingAPolymerNameKeepsIt) {
 
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const Structure read = MmcifDocument(out.str(), "w").read_block(0);
+    const Structure read = MmcifDocument(out.str(), "w").ReadBlock(0);
     for (const Residue* r : residues_of(read)) EXPECT_EQ(r->label_comp_id, r->name);
     OEChem::OEGraphMol back;
     to_oemol(read, 0, back);
@@ -657,7 +657,7 @@ TEST(FromOEMol, KeptDescribedLigandKeepsItsEntity) {
         "_pdbx_entity_nonpoly.entity_id 2\n_pdbx_entity_nonpoly.name "
         "HEME\n_pdbx_entity_nonpoly.comp_id HEM\n";
     for (const std::string& nonpoly : {entity_nonpoly, scheme_only}) {
-        const Structure src = MmcifDocument(heme_block(nonpoly), "heme").read_block(0);
+        const Structure src = MmcifDocument(heme_block(nonpoly), "heme").ReadBlock(0);
         OEChem::OEGraphMol mol;
         to_oemol(src, 0, mol);
         for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
@@ -811,7 +811,7 @@ TEST(FromOEMol, ConformerBondsSurviveMmcifPerModel) {
     const std::map<std::string, std::size_t> want{{"1", mc.NumBonds()}, {"2", mc.NumBonds()}};
     EXPECT_EQ(oeio_bond_rows_per_model(out.str()), want);
 
-    const Structure read = MmcifDocument(out.str(), "w").read_block(0);
+    const Structure read = MmcifDocument(out.str(), "w").ReadBlock(0);
     ASSERT_EQ(read.models.size(), 2u);
     const auto as_tuples = [](const std::vector<Bond>& bonds) {
         std::vector<std::tuple<std::size_t, std::size_t, std::size_t, std::size_t, std::size_t,
@@ -1079,7 +1079,7 @@ TEST(FromOEMol, EditedChemistrySurvivesMmcif) {
             EXPECT_TRUE(a.charge.has_value()) << r->name << r->seq_num << " " << a.name;
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const Structure read = MmcifDocument(out.str(), "w").read_block(0);
+    const Structure read = MmcifDocument(out.str(), "w").ReadBlock(0);
     OEChem::OEGraphMol back;
     to_oemol(read, 0, back);
 
@@ -1117,7 +1117,7 @@ TEST(FromOEMol, LooseHeaderIdReplacesTheBlockEntryId) {
     write_mmcif_block(s, written);
     // The block name stays data_OLD1; only the entry id follows the HEADER.
     EXPECT_NE(written.str().find("_entry.id 1ABC\n"), std::string::npos) << written.str();
-    const Structure back = MmcifDocument(written.str(), "w").read_block(0);
+    const Structure back = MmcifDocument(written.str(), "w").ReadBlock(0);
     std::vector<std::string> headers;
     for (const PdbRecord& r : to_pdb_records(back))
         if (r.first == "HEADER") headers.push_back(r.second);

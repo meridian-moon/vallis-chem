@@ -188,13 +188,13 @@ double parse_finite_double(const std::string& tok, const char* what) {
 
 // Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
 // NOLINTNEXTLINE(modernize-pass-by-value)
-FchkMolSource::FchkMolSource(const std::string& path) : path_(path) {}
+FchkSource::FchkSource(const std::string& path) : path_(path) {}
 
-bool FchkMolSource::next(OEChem::OEGraphMol& mol) { return read_record(mol); }
+bool FchkSource::Next(OEChem::OEGraphMol& mol) { return ReadRecord(mol); }
 
-bool FchkMolSource::next(OEChem::OEMolBase& mol) { return read_record(mol); }
+bool FchkSource::Next(OEChem::OEMolBase& mol) { return ReadRecord(mol); }
 
-bool FchkMolSource::read_record(OEChem::OEMolBase& mol) {
+bool FchkSource::ReadRecord(OEChem::OEMolBase& mol) {
     mol.Clear();
     if (consumed_) return false;
     consumed_ = true;

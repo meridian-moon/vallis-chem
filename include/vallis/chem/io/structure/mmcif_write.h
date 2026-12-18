@@ -43,7 +43,7 @@ class BlockNames {
 public:
     /// \brief Frees \p name, a name make_block_name returned, for reuse
     /// (a record that was not written after all).
-    void release(const std::string& name);
+    void Release(const std::string& name);
 
 private:
     friend std::string make_block_name(const std::string& title, BlockNames& names);

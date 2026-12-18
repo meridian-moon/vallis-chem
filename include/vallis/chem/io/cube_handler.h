@@ -15,37 +15,37 @@
 
 namespace vallis::chem::io::builtin {
 
-/// \brief MolSource that reads Gaussian CUBE files (molecule + N scalar grids).
-class CubeMolSource : public MolSource {
+/// \brief Source that reads Gaussian CUBE files (molecule + N scalar grids).
+class CubeSource : public Source {
 public:
-    explicit CubeMolSource(const std::string& path);
+    explicit CubeSource(const std::string& path);
 
-    bool next(OEChem::OEGraphMol& mol) override;
-    bool next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
+    bool Next(OEChem::OEGraphMol& mol) override;
+    bool Next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
               int* num_grids = nullptr) override;
-    bool next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) override;
+    bool Next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) override;
 
 private:
     /// Reads one CUBE record from the file into mol + owned grids.
     /// Returns false if the stream is exhausted (already consumed the single record).
-    bool read_record(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids);
+    bool ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids);
 
     std::string path_;
     bool consumed_ = false; // CUBE holds exactly one record
 };
 
-/// \brief MolSink that writes Gaussian CUBE files (molecule + N scalar grids).
-class CubeMolSink : public MolSink {
+/// \brief Sink that writes Gaussian CUBE files (molecule + N scalar grids).
+class CubeSink : public Sink {
 public:
-    explicit CubeMolSink(const std::string& path);
+    explicit CubeSink(const std::string& path);
 
     /// Writing a CUBE requires at least one grid; this raises FormatError.
-    bool write(const OEChem::OEMolBase& mol) override;
+    bool Write(const OEChem::OEMolBase& mol) override;
 
-    bool write(const OEChem::OEMolBase& mol,
+    bool Write(const OEChem::OEMolBase& mol,
                const std::vector<const OESystem::OEScalarGrid*>& grids) override;
 
-    void close() override;
+    void Close() override;
 
 private:
     std::string path_;
@@ -55,11 +55,11 @@ private:
 /// \brief FormatHandler for Gaussian CUBE files.
 class CubeHandler : public FormatHandler {
 public:
-    FormatInfo info() const override;
-    std::unique_ptr<MolSource> make_reader(const std::string& path,
-                                           const std::any& config) const override;
-    std::unique_ptr<MolSink> make_writer(const std::string& path,
-                                         const std::any& config) const override;
+    FormatInfo Info() const override;
+    std::unique_ptr<Source> MakeReader(const std::string& path,
+                                       const std::any& config) const override;
+    std::unique_ptr<Sink> MakeWriter(const std::string& path,
+                                     const std::any& config) const override;
 };
 
 } // namespace vallis::chem::io::builtin

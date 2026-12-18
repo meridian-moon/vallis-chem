@@ -42,7 +42,7 @@ using vallis::chem::io::structure::read_text_file;
 ///
 /// A sandbox or hard limit can refuse either change. Without the cap the
 /// writes succeed and the test would fail for the wrong reason, so callers
-/// check error() and skip instead.
+/// check Error() and skip instead.
 class FileSizeLimit {
 public:
     explicit FileSizeLimit(rlim_t bytes) {
@@ -73,7 +73,7 @@ public:
     FileSizeLimit& operator=(const FileSizeLimit&) = delete;
 
     /// Empty when the cap is in place; otherwise why it is not.
-    const std::string& error() const { return error_; }
+    const std::string& Error() const { return error_; }
 
 private:
     rlimit saved_{};
@@ -95,19 +95,19 @@ protected:
 
     void TearDown() override { std::filesystem::remove_all(tmpdir_); }
 
-    static void write_text(const std::filesystem::path& path, const std::string& text) {
+    static void WriteText(const std::filesystem::path& path, const std::string& text) {
         std::ofstream out(path, std::ios::binary);
         out << text;
     }
 
-    static std::string good_block_text() { return std::string("data_good\n") + MINIMAL_ATOMS; }
+    static std::string GoodBlockText() { return std::string("data_good\n") + MINIMAL_ATOMS; }
 
     /// A small-molecule CIF (no `_atom_site.` items, so no mmCIF block).
     ///
     /// Written by hand: OEChem's CIF writer refuses a molecule built from
     /// SMILES ("Unable to write ... to a Crystallographic Information File").
-    static void write_small_molecule_cif(const std::filesystem::path& path) {
-        write_text(path, R"(data_nacl
+    static void WriteSmallMoleculeCif(const std::filesystem::path& path) {
+        WriteText(path, R"(data_nacl
 _cell_length_a 5.64
 _cell_length_b 5.64
 _cell_length_c 5.64
@@ -134,7 +134,7 @@ Cl1 Cl 0.5 0.5 0.5
 
 TEST_F(MmcifHandlerTest, CifAndMmcifRouteToNewHandler) {
     for (const char* ext : {"x.cif", "x.mmcif", "x.cif.gz", "X.MMCIF.GZ"})
-        EXPECT_EQ(vallis::chem::io::FormatRegistry::instance().lookup(ext)->info().name, "mmCIF")
+        EXPECT_EQ(vallis::chem::io::FormatRegistry::Instance().Lookup(ext)->Info().name, "mmCIF")
             << ext;
 }
 
@@ -159,7 +159,7 @@ TEST_F(MmcifHandlerTest, MultiModelYieldsOneRecordPerModel) {
 
 TEST_F(MmcifHandlerTest, ReadsIntoDefaultTypeAndGraphMol) {
     const std::string path = vallis::chem::io::test::fixture_path("1crn.cif.gz");
-    // The default range yields OEMol, which next(OEMolBase&) fills.
+    // The default range yields OEMol, which Next(OEMolBase&) fills.
     std::vector<unsigned> default_atoms;
     for (auto& mol : vallis::chem::io::read(path)) {
         EXPECT_EQ(mol.NumConfs(), 1u);
@@ -167,7 +167,7 @@ TEST_F(MmcifHandlerTest, ReadsIntoDefaultTypeAndGraphMol) {
         default_atoms.push_back(mol.NumAtoms());
     }
     std::vector<unsigned> graph_atoms;
-    for (auto& mol : vallis::chem::io::read(path).as<OEChem::OEGraphMol>()) {
+    for (auto& mol : vallis::chem::io::read(path).As<OEChem::OEGraphMol>()) {
         EXPECT_TRUE(OEChem::OEHasPDBData(mol));
         graph_atoms.push_back(mol.NumAtoms());
     }
@@ -179,7 +179,7 @@ TEST_F(MmcifHandlerTest, ReadsIntoDefaultTypeAndGraphMol) {
 TEST_F(MmcifHandlerTest, SmallMoleculeCifDelegatesToOEChem) {
     // write a small-molecule CIF, read it back through io
     const auto path = tmpdir_ / "nacl.cif";
-    write_small_molecule_cif(path);
+    WriteSmallMoleculeCif(path);
     std::size_t n = 0;
     for (auto& mol : vallis::chem::io::read(path.string())) {
         EXPECT_GT(mol.NumAtoms(), 0u);
@@ -191,10 +191,10 @@ TEST_F(MmcifHandlerTest, SmallMoleculeCifDelegatesToOEChem) {
 TEST_F(MmcifHandlerTest, ExplicitFormatUsesOEChem) {
     vallis::chem::io::oechem::ReaderConfig cfg;
     cfg.format = OEChem::OEFormat::MMCIF;
-    auto src = vallis::chem::io::FormatRegistry::instance().lookup("x.cif")->make_reader(
+    auto src = vallis::chem::io::FormatRegistry::Instance().Lookup("x.cif")->MakeReader(
         vallis::chem::io::test::fixture_path("1crn.cif.gz"), cfg);
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(src->next(mol));
+    ASSERT_TRUE(src->Next(mol));
     EXPECT_FALSE(OEChem::OEHasPDBData(mol)); // OEChem's own reader attaches no PDB pairs
 }
 
@@ -212,33 +212,33 @@ TEST_F(MmcifHandlerTest, ExplicitFormatOnMmcifExtensionIsQuiet) {
         ++n;
     }
     EXPECT_EQ(n, 1u);
-    EXPECT_EQ(warnings.str(), "");
+    EXPECT_EQ(warnings.Str(), "");
 }
 
 TEST_F(MmcifHandlerTest, BadBlockResynchronizes) {
     const auto path = tmpdir_ / "two.cif";
-    write_text(path, "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
-                         good_block_text());
-    auto src = vallis::chem::io::FormatRegistry::instance()
-                   .lookup(path.string())
-                   ->make_reader(path.string(), {});
-    EXPECT_TRUE(src->can_resynchronize());
-    EXPECT_FALSE(src->position().has_value());
+    WriteText(path,
+              "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" + GoodBlockText());
+    auto src = vallis::chem::io::FormatRegistry::Instance()
+                   .Lookup(path.string())
+                   ->MakeReader(path.string(), {});
+    EXPECT_TRUE(src->CanResynchronize());
+    EXPECT_FALSE(src->Position().has_value());
     OEChem::OEGraphMol mol;
-    auto r1 = src->try_next(mol);
+    auto r1 = src->TryNext(mol);
     EXPECT_EQ(r1.status, vallis::chem::io::ReadStatus::RecordError);
     EXPECT_TRUE(r1.resynchronized);
-    EXPECT_EQ(src->try_next(mol).status, vallis::chem::io::ReadStatus::Ok);
-    EXPECT_EQ(src->try_next(mol).status, vallis::chem::io::ReadStatus::EndOfStream);
+    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::Ok);
+    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::EndOfStream);
 }
 
 TEST_F(MmcifHandlerTest, BooleanNextStopsAtBadBlockWithWarning) {
-    // Spec 5.6: next() returns false at a failing block, as other io
-    // readers do; only try_next() resynchronizes past it.
+    // Spec 5.6: Next() returns false at a failing block, as other io
+    // readers do; only TryNext() resynchronizes past it.
     const auto path = tmpdir_ / "three.cif";
-    write_text(path, good_block_text() +
-                         "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
-                         "data_after\n" + MINIMAL_ATOMS);
+    WriteText(path, GoodBlockText() +
+                        "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
+                        "data_after\n" + MINIMAL_ATOMS);
     CapturedWarnings warnings;
     std::size_t n = 0;
     for (auto& mol : vallis::chem::io::read(path.string())) {
@@ -246,23 +246,23 @@ TEST_F(MmcifHandlerTest, BooleanNextStopsAtBadBlockWithWarning) {
         ++n;
     }
     EXPECT_EQ(n, 1u);
-    EXPECT_NE(warnings.str().find("bad"), std::string::npos) << warnings.str();
+    EXPECT_NE(warnings.Str().find("bad"), std::string::npos) << warnings.Str();
 }
 
 TEST_F(MmcifHandlerTest, BooleanNextStaysFalseAfterBadBlock) {
     const auto path = tmpdir_ / "two.cif";
-    write_text(path, "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" +
-                         good_block_text());
+    WriteText(path,
+              "data_bad\nloop_\n_atom_site.id\n_atom_site.label_atom_id\n1 N\n" + GoodBlockText());
     CapturedWarnings warnings;
-    auto src = vallis::chem::io::FormatRegistry::instance()
-                   .lookup(path.string())
-                   ->make_reader(path.string(), {});
+    auto src = vallis::chem::io::FormatRegistry::Instance()
+                   .Lookup(path.string())
+                   ->MakeReader(path.string(), {});
     OEChem::OEGraphMol mol;
-    EXPECT_FALSE(src->next(mol));
+    EXPECT_FALSE(src->Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 0u);
     // A stream that has reported its end does not resume at the next block.
-    EXPECT_FALSE(src->next(mol));
-    EXPECT_EQ(count_of(warnings.str(), "bad"), 1u) << warnings.str();
+    EXPECT_FALSE(src->Next(mol));
+    EXPECT_EQ(count_of(warnings.Str(), "bad"), 1u) << warnings.Str();
 }
 
 TEST_F(MmcifHandlerTest, AltLocOnlyModelIsSkippedAndCountedOnce) {
@@ -277,7 +277,7 @@ TEST_F(MmcifHandlerTest, AltLocOnlyModelIsSkippedAndCountedOnce) {
         if (end == std::string::npos) break;
     }
     const auto path = tmpdir_ / "alt.cif";
-    write_text(path, "data_meta\n_entry.id META\n" + alt + good_block_text());
+    WriteText(path, "data_meta\n_entry.id META\n" + alt + GoodBlockText());
     CapturedWarnings warnings;
     std::size_t n = 0;
     {
@@ -287,7 +287,7 @@ TEST_F(MmcifHandlerTest, AltLocOnlyModelIsSkippedAndCountedOnce) {
         }
     }
     EXPECT_EQ(n, 1u);
-    const std::string text = warnings.str();
+    const std::string text = warnings.Str();
     EXPECT_EQ(count_of(text, "Warning"), 1u) << text;
     EXPECT_NE(text.find("meta"), std::string::npos) << text;
     EXPECT_NE(text.find("1 model"), std::string::npos) << text;
@@ -306,14 +306,14 @@ TEST_F(MmcifHandlerTest, ConfigWarningsAreIssuedOncePerReader) {
         ++n;
     }
     EXPECT_EQ(n, 38u);
-    const std::string text = warnings.str();
+    const std::string text = warnings.Str();
     EXPECT_EQ(count_of(text, "conf_test"), 1u) << text;
     EXPECT_EQ(count_of(text, "iflavor_format"), 1u) << text;
 }
 
 TEST_F(MmcifHandlerTest, SyntaxErrorAtOpenIsFormatError) {
     const auto path = tmpdir_ / "syntax.cif";
-    write_text(path, "data_x\nloop_\n_atom_site.id\n_atom_site.Cartn_x\n1\n");
+    WriteText(path, "data_x\nloop_\n_atom_site.id\n_atom_site.Cartn_x\n1\n");
     EXPECT_THROW(vallis::chem::io::read(path.string()), vallis::chem::io::FormatError);
 }
 
@@ -363,7 +363,7 @@ TEST_F(MmcifHandlerTest, TruncatedOrCorruptGzipIsFormatErrorAtOpen) {
     };
     for (const auto& [name, bytes] : cases) {
         const std::string path = (tmpdir_ / (name + ".cif.gz")).string();
-        write_text(path, bytes);
+        WriteText(path, bytes);
         try {
             vallis::chem::io::read(path);
             ADD_FAILURE() << name << ": no exception";
@@ -380,12 +380,12 @@ TEST_F(MmcifHandlerTest, GzipCutAtBlockBoundaryIsFormatErrorAtOpen) {
     // the surviving text is a complete, valid one-block document, so only
     // the gzip framing can tell that the second block is missing.
     std::string first, second;
-    ASSERT_TRUE(OEPlatform::OECompress(first, good_block_text(), "gz"));
+    ASSERT_TRUE(OEPlatform::OECompress(first, GoodBlockText(), "gz"));
     ASSERT_TRUE(OEPlatform::OECompress(second, std::string("data_second\n") + MINIMAL_ATOMS, "gz"));
     ASSERT_EQ(first.substr(0, 2), "\x1f\x8b");
 
     const std::string whole = (tmpdir_ / "whole.cif.gz").string();
-    write_text(whole, first + second);
+    WriteText(whole, first + second);
     std::size_t n = 0;
     for (auto& mol : vallis::chem::io::read(whole)) {
         (void)mol;
@@ -394,7 +394,7 @@ TEST_F(MmcifHandlerTest, GzipCutAtBlockBoundaryIsFormatErrorAtOpen) {
     ASSERT_EQ(n, 2u);
 
     const std::string cut = (tmpdir_ / "cut.cif.gz").string();
-    write_text(cut, first + second.substr(0, 10));
+    WriteText(cut, first + second.substr(0, 10));
     {
         // Context, not a requirement: with the OpenEye release this was
         // written against, OEPlatform's own gzip stream reads the cut file as
@@ -406,7 +406,7 @@ TEST_F(MmcifHandlerTest, GzipCutAtBlockBoundaryIsFormatErrorAtOpen) {
         std::string text(4096, '\0');
         text.resize(gz.read(text.data(), text.size()));
         RecordProperty("oeplatform_reads_cut_gzip_silently",
-                       text == good_block_text() ? "true" : "false");
+                       text == GoodBlockText() ? "true" : "false");
     }
     EXPECT_THROW(vallis::chem::io::read(cut), vallis::chem::io::FormatError);
 }
@@ -416,7 +416,7 @@ TEST_F(MmcifHandlerTest, ExplicitFormatTruncatedGzipIsFormatErrorAtOpen) {
     // a clean, shorter text, so the delegated path checks the framing first.
     const std::string whole = read_bytes(vallis::chem::io::test::fixture_path("1crn.cif.gz"));
     const std::string cut = (tmpdir_ / "cut.cif.gz").string();
-    write_text(cut, whole.substr(0, whole.size() - 4));
+    WriteText(cut, whole.substr(0, whole.size() - 4));
     vallis::chem::io::oechem::ReaderConfig cfg;
     cfg.format = OEChem::OEFormat::MMCIF;
     try {
@@ -444,13 +444,13 @@ TEST_F(MmcifHandlerTest, GzSuffixWithoutGzipMagicIsFormatErrorAtOpen) {
     bad_magic[0] = static_cast<char>(static_cast<unsigned char>(bad_magic[0]) ^ 0xffU);
     const std::vector<std::pair<std::string, std::string>> cases = {
         {"bad_magic", bad_magic},
-        {"plain_text", good_block_text()},
+        {"plain_text", GoodBlockText()},
     };
     vallis::chem::io::oechem::ReaderConfig explicit_cfg;
     explicit_cfg.format = OEChem::OEFormat::MMCIF;
     for (const auto& [name, bytes] : cases) {
         const std::string path = (tmpdir_ / (name + ".cif.gz")).string();
-        write_text(path, bytes);
+        WriteText(path, bytes);
         for (const bool explicit_format : {false, true}) {
             const std::string label = name + (explicit_format ? " (explicit)" : " (native)");
             try {
@@ -479,7 +479,7 @@ TEST_F(MmcifHandlerTest, MultiMemberGzipReadsEveryMember) {
     // bgzip and `cat a.gz b.gz` both produce several gzip members in one file.
     const std::string one = read_bytes(vallis::chem::io::test::fixture_path("1crn.cif.gz"));
     const std::string path = (tmpdir_ / "two_members.cif.gz").string();
-    write_text(path, one + one);
+    WriteText(path, one + one);
     EXPECT_EQ(read_text_file(path).size(), 2u * gzip_isize(one));
     std::size_t n = 0;
     for (auto& mol : vallis::chem::io::read(path)) {
@@ -493,8 +493,8 @@ TEST_F(MmcifHandlerTest, ZeroPaddingAfterGzipIsIgnored) {
     // Tape and block-device copies pad the file with zero bytes after the
     // last member; gzip itself accepts that.
     const std::string path = (tmpdir_ / "padded.cif.gz").string();
-    write_text(path, read_bytes(vallis::chem::io::test::fixture_path("1crn.cif.gz")) +
-                         std::string(512, '\0'));
+    WriteText(path, read_bytes(vallis::chem::io::test::fixture_path("1crn.cif.gz")) +
+                        std::string(512, '\0'));
     std::size_t n = 0;
     for (auto& mol : vallis::chem::io::read(path)) {
         (void)mol;
@@ -511,7 +511,7 @@ TEST_F(MmcifHandlerTest, WritesMmcifThatOEChemReads) {
             OEChem::OEGraphMol m;
             OEChem::OESmilesToMol(m, "CCO");
             m.SetTitle("ethanol");
-            EXPECT_TRUE(w.append(m));
+            EXPECT_TRUE(w.Append(m));
         }
         OEChem::oemolistream ifs;
         {
@@ -542,9 +542,9 @@ TEST_F(MmcifHandlerTest, ExplicitFormatWritesThroughOEChem) {
         OEChem::OEGraphMol m;
         OEChem::OESmilesToMol(m, "CCO");
         m.SetTitle("ethanol");
-        EXPECT_TRUE(w.append(m));
-        w.close();
-        EXPECT_EQ(warnings.str(), "");
+        EXPECT_TRUE(w.Append(m));
+        w.Close();
+        EXPECT_EQ(warnings.Str(), "");
     }
     // io's own writer always emits _vallis_bond; OEChem's does not.
     const std::string text = read_text_file(path);
@@ -567,7 +567,7 @@ TEST_F(MmcifHandlerTest, MultiConformerMoleculeWritesOneModelPerConformer) {
     ASSERT_EQ(mol.NumConfs(), 2u);
     {
         auto w = vallis::chem::io::write(path);
-        EXPECT_TRUE(w.append(mol));
+        EXPECT_TRUE(w.Append(mol));
     }
     const std::string text = read_text_file(path);
     EXPECT_EQ(count_of(text, "data_ethanol"), 1u) << text; // one block, two models
@@ -588,7 +588,7 @@ TEST_F(MmcifHandlerTest, FailedWriteFailsEveryLaterAppendAndWarnsOnce) {
     OEChem::OEMol crn;
     {
         auto range = vallis::chem::io::read(vallis::chem::io::test::fixture_path("1crn.cif.gz"));
-        ASSERT_TRUE(range.read_into(crn));
+        ASSERT_TRUE(range.ReadInto(crn));
     }
     OEChem::OEGraphMol after;
     OEChem::OESmilesToMol(after, "CCO");
@@ -599,13 +599,13 @@ TEST_F(MmcifHandlerTest, FailedWriteFailsEveryLaterAppendAndWarnsOnce) {
         // 1crn's block is several times this cap, but smaller than the
         // stream's buffer, so only a flush can reveal the failure.
         FileSizeLimit cap(4096);
-        if (!cap.error().empty()) GTEST_SKIP() << "file size cap unavailable: " << cap.error();
+        if (!cap.Error().empty()) GTEST_SKIP() << "file size cap unavailable: " << cap.Error();
         auto w = vallis::chem::io::write(path);
-        EXPECT_FALSE(w.append(crn));
-        EXPECT_FALSE(w.append(after));
-        w.close();
+        EXPECT_FALSE(w.Append(crn));
+        EXPECT_FALSE(w.Append(after));
+        w.Close();
     }
-    const std::string text = warnings.str();
+    const std::string text = warnings.Str();
     EXPECT_EQ(count_of(text, "Warning"), 1u) << text;
     EXPECT_NE(text.find(path), std::string::npos) << text;
     const std::string written = read_text_file(path);
@@ -621,14 +621,14 @@ TEST_F(MmcifHandlerTest, GzipFailureAtCloseIsReported) {
     CapturedWarnings warnings;
     {
         FileSizeLimit cap(16);
-        if (!cap.error().empty()) GTEST_SKIP() << "file size cap unavailable: " << cap.error();
+        if (!cap.Error().empty()) GTEST_SKIP() << "file size cap unavailable: " << cap.Error();
         auto w = vallis::chem::io::write(path);
         // The compressed bytes are still buffered when append returns; the
         // failure surfaces only when close pushes them and the trailer out.
-        EXPECT_TRUE(w.append(mol));
-        w.close();
+        EXPECT_TRUE(w.Append(mol));
+        w.Close();
     }
-    const std::string text = warnings.str();
+    const std::string text = warnings.Str();
     EXPECT_EQ(count_of(text, "Warning"), 1u) << text;
     EXPECT_NE(text.find(path), std::string::npos) << text;
 }
@@ -637,7 +637,7 @@ TEST_F(MmcifHandlerTest, GzipFailureBeforeCloseIsReported) {
     OEChem::OEMol crn;
     {
         auto range = vallis::chem::io::read(vallis::chem::io::test::fixture_path("1crn.cif.gz"));
-        ASSERT_TRUE(range.read_into(crn));
+        ASSERT_TRUE(range.ReadInto(crn));
     }
     const std::string path = (tmpdir_ / "big.cif.gz").string();
     CapturedWarnings warnings;
@@ -645,12 +645,12 @@ TEST_F(MmcifHandlerTest, GzipFailureBeforeCloseIsReported) {
         // Enough compressed output to overflow the file stream's buffer, so
         // the failure happens inside an earlier flush, not the final one.
         FileSizeLimit cap(16);
-        if (!cap.error().empty()) GTEST_SKIP() << "file size cap unavailable: " << cap.error();
+        if (!cap.Error().empty()) GTEST_SKIP() << "file size cap unavailable: " << cap.Error();
         auto w = vallis::chem::io::write(path);
-        for (int i = 0; i < 40; ++i) w.append(crn);
-        w.close();
+        for (int i = 0; i < 40; ++i) w.Append(crn);
+        w.Close();
     }
-    const std::string text = warnings.str();
+    const std::string text = warnings.Str();
     EXPECT_EQ(count_of(text, "Warning"), 1u) << text;
     EXPECT_NE(text.find(path), std::string::npos) << text;
 }
@@ -664,10 +664,10 @@ TEST_F(MmcifHandlerTest, SuccessfulCloseIsSilent) {
             OEChem::OEGraphMol m;
             OEChem::OESmilesToMol(m, "CCO");
             m.SetTitle("ethanol");
-            EXPECT_TRUE(w.append(m));
-            w.close();
+            EXPECT_TRUE(w.Append(m));
+            w.Close();
         }
-        EXPECT_EQ(warnings.str(), "") << name;
+        EXPECT_EQ(warnings.Str(), "") << name;
         std::size_t n = 0;
         for (auto& mol : vallis::chem::io::read(path)) {
             (void)mol;
@@ -684,16 +684,16 @@ TEST_F(MmcifHandlerTest, UnrepresentableRecordWritesNothingAndKeepsEarlierBlocks
         OEChem::OEGraphMol good;
         OEChem::OESmilesToMol(good, "CCO");
         good.SetTitle("good");
-        EXPECT_TRUE(w.append(good));
+        EXPECT_TRUE(w.Append(good));
         OEChem::OEGraphMol bad;
         OEChem::OESmilesToMol(bad, "CC");
         bad.SetTitle("bad");
         OEChem::OEAddPDBData(bad, "USER  ",
                              "line one\n;line two"); // passthrough value CIF cannot hold
         CapturedWarnings warnings;
-        EXPECT_FALSE(w.append(bad));
-        EXPECT_NE(warnings.str().find("'bad' not written as mmCIF"), std::string::npos)
-            << warnings.str();
+        EXPECT_FALSE(w.Append(bad));
+        EXPECT_NE(warnings.Str().find("'bad' not written as mmCIF"), std::string::npos)
+            << warnings.Str();
     }
     const std::string text = read_text_file(path);
     EXPECT_NE(text.find("data_good"), std::string::npos);

@@ -28,7 +28,7 @@ using namespace vallis::chem::io::structure;
 using vallis::chem::io::test::MINIMAL_ATOMS;
 
 Structure read_meta(const std::string& categories) {
-    return MmcifDocument("data_t\n" + categories + MINIMAL_ATOMS, "t").read_block(0);
+    return MmcifDocument("data_t\n" + categories + MINIMAL_ATOMS, "t").ReadBlock(0);
 }
 
 std::vector<std::string> records_of(const Structure& s, const std::string& tag) {
@@ -81,7 +81,7 @@ _audit_author.pdbx_ordinal
 'Hendrickson, W.A.' 1
 'Teeter, M.M.' 2
 )";
-    Structure s = MmcifDocument(std::string(cif) + MINIMAL_ATOMS, "h").read_block(0);
+    Structure s = MmcifDocument(std::string(cif) + MINIMAL_ATOMS, "h").ReadBlock(0);
     EXPECT_EQ(s.meta.id_code, "1ABC");
     EXPECT_EQ(s.meta.deposition_date, "1981-04-30");
     EXPECT_EQ(s.meta.classification, "PLANT PROTEIN");
@@ -121,7 +121,7 @@ TEST(MmcifMeta, TitleKeywordsAndAuthors) {
 TEST(MmcifMeta, MixedCaseKeptInModelAndUpperCasedInPdbView) {
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("3htb.cif.gz")), "3htb")
-            .read_block(0);
+            .ReadBlock(0);
     EXPECT_EQ(s.meta.title, "2-propylphenol in complex with T4 lysozyme L99A/M102Q");
     EXPECT_EQ(s.meta.keywords, "HYDROLASE, GLYCOSIDASE, BACTERIOLYTIC ENZYME, Antimicrobial");
     EXPECT_TRUE(s.meta.pdb_text_upper);
@@ -162,7 +162,7 @@ TEST(MmcifMeta, EntryIdLongerThanFourIsNotIdCode) {
     Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("schrodinger_style.cif")),
                       "s")
-            .read_block(0);
+            .ReadBlock(0);
     EXPECT_EQ(s.meta.id_code, "");
     EXPECT_EQ(s.meta.entry_id, "SYNTHETIC - 1");
 }
@@ -248,7 +248,7 @@ TEST(MmcifMeta, OeioPrivateCategories) {
             "loop_\n_vallis_pdb_record.ordinal\n_vallis_pdb_record.tag\n_vallis_pdb_record.value\n"
             "1 REVDAT '   1   16-JUL-81 1CRN    0'\n2 HEADER 'UNDECODED HEADER TEXT'\n") +
         MINIMAL_ATOMS;
-    Structure s = MmcifDocument(cif, "p").read_block(0);
+    Structure s = MmcifDocument(cif, "p").ReadBlock(0);
     EXPECT_TRUE(s.meta.model_numbers_explicit);
     ASSERT_EQ(s.extra_pdb_records.size(), 2u);
     EXPECT_EQ(s.extra_pdb_records[0].first, "REVDAT");
@@ -384,7 +384,7 @@ TEST(MmcifMeta, CompndSynonymJoinsEveryNameRowOfTheEntity) {
     // mmCIF -> mmCIF writes every row back.
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const Structure back = MmcifDocument(out.str(), "w").read_block(0);
+    const Structure back = MmcifDocument(out.str(), "w").ReadBlock(0);
     EXPECT_EQ(back.entities[0].compnd, s.entities[0].compnd) << out.str();
     ASSERT_NE(find_rows(back, "_entity_name_com"), nullptr) << out.str();
     EXPECT_EQ(column(*find_rows(back, "_entity_name_com"), "name"), column(*rows, "name"))
@@ -508,7 +508,7 @@ TEST(MmcifMeta, SeqresJoinsSegmentsSharingAuthorChain) {
     Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("schrodinger_style.cif")),
                       "s")
-            .read_block(0);
+            .ReadBlock(0);
     std::vector<std::string> seqres;
     for (const auto& r : to_pdb_records(s))
         if (r.first == "SEQRES") seqres.push_back(r.second);
@@ -598,7 +598,7 @@ TEST(MmcifMeta, SpaceGroupFallsBackToSpaceGroupCategory) {
     Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("schrodinger_style.cif")),
                       "s")
-            .read_block(0);
+            .ReadBlock(0);
     EXPECT_TRUE(s.crystal.has_cell);
     EXPECT_EQ(s.crystal.space_group, "P 1");
     EXPECT_EQ(s.crystal.z, 1);
@@ -787,7 +787,7 @@ TEST(MmcifMeta, SchrodingerTemplates) {
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("schrodinger_style.cif")),
                       "s")
-            .read_block(0);
+            .ReadBlock(0);
     const std::vector<std::tuple<std::string, std::size_t, std::size_t>> expected = {
         {"ALA1", 12, 11}, {"GLY", 7, 6}, {"CYS", 10, 9}, {"SER1", 13, 12}, {"LIG", 7, 6}};
     ASSERT_EQ(s.components.size(), expected.size());
@@ -949,7 +949,7 @@ TEST(MmcifMeta, StructConnLabelOnlyPartnersMapToAuthor) {
     Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("schrodinger_style.cif")),
                       "s")
-            .read_block(0);
+            .ReadBlock(0);
     ASSERT_EQ(s.connections.size(), 1u);
     EXPECT_EQ(s.connections[0].p1.res.chain, "R");
     EXPECT_EQ(s.connections[0].p1.res.seq_num, 47);
@@ -1122,7 +1122,7 @@ TEST(MmcifMeta, IcosahedralAssembliesKeptWhole) {
     // and the non-numeric operators survive in extra_rows with raw values.
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("2buk.cif.gz")), "2buk")
-            .read_block(0);
+            .ReadBlock(0);
     ASSERT_EQ(s.assemblies.size(), 1u);
     EXPECT_EQ(s.assemblies[0].id, "1");
     const RawCategory* assembly = find_rows(s, "_pdbx_struct_assembly");
@@ -1192,7 +1192,7 @@ TEST(MmcifMeta, KeptAssemblyTextsNotHeldGoToExtraItems) {
     // holds none of its texts; they stay for the writer.
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("2buk.cif.gz")), "2buk")
-            .read_block(0);
+            .ReadBlock(0);
     EXPECT_EQ(s.extra_items.at("_pdbx_struct_assembly").at("1"),
               (Items{{"details", "complete icosahedral assembly"},
                      {"method_details", "?"},
@@ -1470,7 +1470,7 @@ std::string mapped_text(const std::vector<PdbRecord>& records) {
 ::testing::AssertionResult header_matches(const std::string& id) {
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path(id + ".cif.gz")), id)
-            .read_block(0);
+            .ReadBlock(0);
     const std::vector<PdbRecord> expected =
         repair_oechem_compnd(oechem_pairs(vallis::chem::io::test::fixture_path(id + ".pdb.gz")));
     return vallis::chem::io::test::pdb_logically_equal(mapped_text(expected),
@@ -1554,7 +1554,7 @@ ZN  non-polymer 'Zn +2'
 
 TEST(MmcifMeta, FixtureHeadersMatchOEChemPdb) {
     for (const char* id : {"1crn", "3htb", "1bna", "1aho", "2buk", "1l2y"}) {
-        // compare to_pdb_records(read_block(0)) with OEGetPDBDataPairs of the .pdb.gz
+        // compare to_pdb_records(ReadBlock(0)) with OEGetPDBDataPairs of the .pdb.gz
         SCOPED_TRACE(id);
         EXPECT_TRUE(header_matches(id)); // helper defined in this file
     }
@@ -1606,14 +1606,14 @@ TEST(MmcifMeta, NonpolyComponentsFromEitherCategory) {
         "data_t\nloop_\n_pdbx_entity_nonpoly.entity_id\n_pdbx_entity_nonpoly.name\n"
         "_pdbx_entity_nonpoly.comp_id\n2 HEME HEM\n3 'SULFATE ION' SO4\n" +
         scheme_head + "C 2 XXX\nD 4 ZN\n";
-    EXPECT_EQ(ParsedMetadata(both).nonpoly_components(),
+    EXPECT_EQ(ParsedMetadata(both).NonpolyComponents(),
               (Map{{"HEM", "2"}, {"SO4", "3"}, {"ZN", "4"}}));
     const std::string scheme_only = "data_t\n" + scheme_head + "B 2 HEM\nC 2 HEM\nD 5 HOH\n";
-    EXPECT_EQ(ParsedMetadata(scheme_only).nonpoly_components(), (Map{{"HEM", "2"}, {"HOH", "5"}}));
+    EXPECT_EQ(ParsedMetadata(scheme_only).NonpolyComponents(), (Map{{"HEM", "2"}, {"HOH", "5"}}));
     // GOL under two entities, entity 4 under two components: all left out.
     const std::string ambiguous =
         "data_t\n" + scheme_head + "B 2 GOL\nC 3 GOL\nD 4 EDO\nE 4 PEG\nF 6 MG\n";
-    EXPECT_EQ(ParsedMetadata(ambiguous).nonpoly_components(), (Map{{"MG", "6"}}));
+    EXPECT_EQ(ParsedMetadata(ambiguous).NonpolyComponents(), (Map{{"MG", "6"}}));
 }
 
 TEST(MmcifMeta, EntityAtomChainsByEntity) {
@@ -1621,8 +1621,8 @@ TEST(MmcifMeta, EntityAtomChainsByEntity) {
     const std::string text =
         "data_t\nloop_\n_vallis_entity_atom_chains.entity_id\n"
         "_vallis_entity_atom_chains.auth_asym_ids\n1 A,C\n2 ?\n";
-    EXPECT_EQ(ParsedMetadata(text).entity_atom_chains(), (Map{{"1", {"A", "C"}}, {"2", {}}}));
-    EXPECT_EQ(ParsedMetadata("data_t\n_entry.id x\n").entity_atom_chains(), Map{});
+    EXPECT_EQ(ParsedMetadata(text).EntityAtomChains(), (Map{{"1", {"A", "C"}}, {"2", {}}}));
+    EXPECT_EQ(ParsedMetadata("data_t\n_entry.id x\n").EntityAtomChains(), Map{});
 }
 
 /// Rows the accessor skips: a null or empty label_comp_id, a null or empty
@@ -1633,9 +1633,9 @@ TEST(MmcifMeta, SeqresNamesByLabelId) {
         "data_t\nloop_\n_vallis_seqres_names.label_comp_id\n_vallis_seqres_names.auth_comp_id\n"
         "ALA1 ALA\nGLY GLY\nSER1 ?\n? CYS\n'' CYS\nTRP ''\nALA1 VAL\nHIS HIE\n";
     EXPECT_EQ(
-        ParsedMetadata(text).seqres_names(),
+        ParsedMetadata(text).SeqresNames(),
         (std::map<std::string, std::string>{{"ALA1", "ALA"}, {"GLY", "GLY"}, {"HIS", "HIE"}}));
-    EXPECT_TRUE(ParsedMetadata("data_t\n_entry.id x\n").seqres_names().empty());
+    EXPECT_TRUE(ParsedMetadata("data_t\n_entry.id x\n").SeqresNames().empty());
 }
 
 TEST(MmcifMeta, ConnIdsMatchConnIdForInterleavedTypes) {

@@ -375,10 +375,10 @@ struct PartnerAtoms {
 
     explicit PartnerAtoms(const Structure& s);
     /// Key of an atom: chain, number, insertion code and component, then the atom name.
-    static std::string atom_key(const std::string& chain, int seq, char icode,
-                                const std::string& name, const std::string& atom);
+    static std::string AtomKey(const std::string& chain, int seq, char icode,
+                               const std::string& name, const std::string& atom);
     /// Element of the atom \p p names (by Atom::name), else nullptr.
-    const std::string* element_of(const ConnPartner& p) const;
+    const std::string* ElementOf(const ConnPartner& p) const;
 };
 
 /// \brief Fill the metadata families of \p s from their carriers in \p block.
@@ -406,33 +406,33 @@ public:
     ParsedMetadata& operator=(const ParsedMetadata&) = delete;
 
     /// \brief read_metadata of the parsed block into \p s (read_metadata_text).
-    void read_into(Structure& s) const;
+    void ReadInto(Structure& s) const;
 
-    /// \brief Only the Structure::entities read_into would give \p s, for
+    /// \brief Only the Structure::entities ReadInto would give \p s, for
     /// a caller that needs nothing else. read_entities is the only reader
     /// that writes them, and it reads none of the other readers' results,
     /// only the block and the label ids of \p s.models[0].
-    void read_entities_into(Structure& s) const;
+    void ReadEntitiesInto(Structure& s) const;
 
     /// \brief Component id -> entity id for the block's non-polymer entities,
     /// from `_pdbx_entity_nonpoly` (entity_id, comp_id), then
     /// `_pdbx_nonpoly_scheme` (entity_id, mon_id) for entities the first
     /// lacks. A component listed under two entities, or an entity under two
     /// components, is left out.
-    std::map<std::string, std::string> nonpoly_components() const;
+    std::map<std::string, std::string> NonpolyComponents() const;
 
     /// \brief Entity id -> the author chains `_vallis_entity_atom_chains`
     /// recorded as holding the entity's atoms when the OEChem block was
     /// written (spec 10.3); an empty list for a null value. Empty for a block
     /// without the category, which 0.7.2 and older wrote.
-    std::map<std::string, std::vector<std::string>> entity_atom_chains() const;
+    std::map<std::string, std::vector<std::string>> EntityAtomChains() const;
 
     /// \brief Label component id -> the name the OEChem block's SEQRES pairs
     /// used for it, from `_vallis_seqres_names` (spec 10.5). Rows with an empty
     /// or null item, or a label_comp_id already seen, are left out (the first
     /// wins). Empty for a block without the category, which 0.7.3 and older
     /// wrote.
-    std::map<std::string, std::string> seqres_names() const;
+    std::map<std::string, std::string> SeqresNames() const;
 
 private:
     struct Impl;

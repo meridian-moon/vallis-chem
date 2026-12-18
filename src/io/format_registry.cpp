@@ -28,15 +28,15 @@ std::string ascii_lower(std::string s) {
 
 } // namespace
 
-FormatRegistry& FormatRegistry::instance() {
+FormatRegistry& FormatRegistry::Instance() {
     static FormatRegistry registry;
     return registry;
 }
 
-void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
+void FormatRegistry::RegisterHandler(std::unique_ptr<FormatHandler> handler) {
     std::unique_lock lock(mutex_);
 
-    auto info = handler->info();
+    auto info = handler->Info();
     handlers_.push_back(std::move(handler));
     std::size_t index = handlers_.size() - 1;
 
@@ -55,7 +55,7 @@ void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
                 if (entry.extension == ext) {
                     OESystem::OEThrow.Warning(
                         "MolIO: extension '%s' re-registered (was %s, now %s)", ext.c_str(),
-                        handlers_[entry.handler_index]->info().name.c_str(), info.name.c_str());
+                        handlers_[entry.handler_index]->Info().name.c_str(), info.name.c_str());
                     entry.handler_index = index;
                     found = true;
                     break;
@@ -69,7 +69,7 @@ void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
             auto it = ext_hash_.find(ext);
             if (it != ext_hash_.end()) {
                 OESystem::OEThrow.Warning("MolIO: extension '%s' re-registered (was %s, now %s)",
-                                          ext.c_str(), handlers_[it->second]->info().name.c_str(),
+                                          ext.c_str(), handlers_[it->second]->Info().name.c_str(),
                                           info.name.c_str());
                 it->second = index;
             } else {
@@ -89,7 +89,7 @@ void FormatRegistry::register_handler(std::unique_ptr<FormatHandler> handler) {
     cached_handler_ = nullptr;
 }
 
-const FormatHandler* FormatRegistry::lookup(const std::string& raw_path) const {
+const FormatHandler* FormatRegistry::Lookup(const std::string& raw_path) const {
     // Uses unique_lock (not shared_lock) because cache writes are not
     // thread-safe under concurrent shared access. Lookup latency is
     // nanoseconds, so exclusive locking has negligible contention impact.
@@ -128,7 +128,7 @@ const FormatHandler* FormatRegistry::lookup(const std::string& raw_path) const {
     return nullptr;
 }
 
-const FormatHandler* FormatRegistry::lookup_ext(const std::string& raw_ext) const {
+const FormatHandler* FormatRegistry::LookupExt(const std::string& raw_ext) const {
     std::unique_lock lock(mutex_);
     const std::string ext = ascii_lower(raw_ext);
 
@@ -157,13 +157,13 @@ const FormatHandler* FormatRegistry::lookup_ext(const std::string& raw_ext) cons
     return nullptr;
 }
 
-std::vector<FormatInfo> FormatRegistry::formats() const {
+std::vector<FormatInfo> FormatRegistry::Formats() const {
     std::shared_lock lock(mutex_);
 
     std::vector<FormatInfo> result;
     result.reserve(handlers_.size());
     for (const auto& handler : handlers_) {
-        result.push_back(handler->info());
+        result.push_back(handler->Info());
     }
     return result;
 }
@@ -172,8 +172,8 @@ std::vector<FormatInfo> FormatRegistry::formats() const {
 // FormatHandler default stream-based reader
 // ============================================================================
 
-std::unique_ptr<MolSource> FormatHandler::make_reader(OEPlatform::oeifstream& /*stream*/,
-                                                      const std::any& /*config*/) const {
+std::unique_ptr<Source> FormatHandler::MakeReader(OEPlatform::oeifstream& /*stream*/,
+                                                  const std::any& /*config*/) const {
     throw FormatError("MolIO: stream-based reading not supported for this format");
 }
 

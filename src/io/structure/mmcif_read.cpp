@@ -101,7 +101,7 @@ std::string guess_element(const std::string& atom_name, bool het) {
 
 /// Coordinates have no default: a null or missing cell is a block error.
 double required_coordinate(const Table& atoms, std::size_t row, const Table::Column& item) {
-    const std::optional<double> v = atoms.num(row, item);
+    const std::optional<double> v = atoms.Num(row, item);
     if (!v)
         throw BlockError("MolIO: _atom_site." + item.name + " row " + std::to_string(row + 1) +
                          ": coordinate is null");
@@ -126,25 +126,25 @@ struct TypeTables {
     // decision must agree with the entity and component the model holds.
     explicit TypeTables(const gemmi::cif::Block& block) {
         const Table entity = find_table(block, "_entity");
-        have_entity = entity.has("id") && entity.has("type");
-        for (std::size_t i = 0; have_entity && i < entity.rows(); ++i)
-            entity_type.emplace(entity.str(i, "id", ""), lower(entity.str(i, "type", "")));
+        have_entity = entity.Has("id") && entity.Has("type");
+        for (std::size_t i = 0; have_entity && i < entity.Rows(); ++i)
+            entity_type.emplace(entity.Str(i, "id", ""), lower(entity.Str(i, "type", "")));
         const Table comp = find_table(block, "_chem_comp");
-        have_chem_comp = comp.has("id") && comp.has("type");
-        for (std::size_t i = 0; have_chem_comp && i < comp.rows(); ++i)
-            comp_type.emplace(comp.str(i, "id", ""), comp.str(i, "type", ""));
+        have_chem_comp = comp.Has("id") && comp.Has("type");
+        for (std::size_t i = 0; have_chem_comp && i < comp.Rows(); ++i)
+            comp_type.emplace(comp.Str(i, "id", ""), comp.Str(i, "type", ""));
     }
 
-    std::string entity_kind(const std::string& entity_id) const {
+    std::string EntityKind(const std::string& entity_id) const {
         auto it = entity_type.find(entity_id);
         return it == entity_type.end() ? std::string() : it->second;
     }
 
     /// HETATM decision for a file without a group_PDB column.
-    bool is_het(const std::string& entity_id, const std::string& label_comp,
-                const std::string& name) const {
+    bool IsHet(const std::string& entity_id, const std::string& label_comp,
+               const std::string& name) const {
         if (!have_entity && !have_chem_comp) return name == "HOH" || name == "WAT" || name == "DOD";
-        const std::string kind = entity_kind(entity_id);
+        const std::string kind = EntityKind(entity_id);
         if (kind == "non-polymer" || kind == "water") return true;
         auto it = comp_type.find(label_comp);
         if (it != comp_type.end()) {
@@ -170,8 +170,8 @@ struct ResidueKey {
 /// is a value of its own.
 std::string auth_or_label(const Table& t, std::size_t row, const Table::Column& auth,
                           const Table::Column& label) {
-    const std::optional<std::string> v = t.raw(row, auth);
-    return v && !is_null(*v) ? raw_literal(*v) : t.str(row, label, "");
+    const std::optional<std::string> v = t.Raw(row, auth);
+    return v && !is_null(*v) ? raw_literal(*v) : t.Str(row, label, "");
 }
 
 /// `_atom_site.id` -> atom, one map per model; an id that repeats within a
@@ -200,10 +200,10 @@ void assign_segments(const gemmi::cif::Block& block, Structure& s) {
     }
     const Table t = find_table(block, "_vallis_segment");
     std::map<std::size_t, std::map<int, int>> listed; // model index -> ordinal -> segment
-    for (std::size_t row = 0; row < t.rows(); ++row) {
-        const std::optional<int> number = parse_int(t.str(row, "model_num", "1"));
-        const std::optional<int> ordinal = parse_int(t.str(row, "residue_ordinal", ""));
-        const std::optional<int> segment = parse_int(t.str(row, "segment", ""));
+    for (std::size_t row = 0; row < t.Rows(); ++row) {
+        const std::optional<int> number = parse_int(t.Str(row, "model_num", "1"));
+        const std::optional<int> ordinal = parse_int(t.Str(row, "residue_ordinal", ""));
+        const std::optional<int> segment = parse_int(t.Str(row, "segment", ""));
         if (!number || !ordinal || !segment) continue;
         std::size_t mi = 0;
         while (mi < s.models.size() && s.models[mi].number != *number) ++mi;
@@ -227,14 +227,14 @@ void assign_segments(const gemmi::cif::Block& block, Structure& s) {
 /// marked PERCEIVED, as from_oemol marks the molecule bonds they record.
 void read_bonds(const gemmi::cif::Block& block, const AtomIds& ids, Structure& s) {
     const Table t = find_table(block, "_vallis_bond");
-    for (std::size_t row = 0; row < t.rows(); ++row) {
-        const std::optional<int> number = parse_int(t.str(row, "model_num", "1"));
+    for (std::size_t row = 0; row < t.Rows(); ++row) {
+        const std::optional<int> number = parse_int(t.Str(row, "model_num", "1"));
         if (!number) continue;
         std::size_t mi = 0;
         while (mi < s.models.size() && s.models[mi].number != *number) ++mi;
         if (mi == s.models.size()) continue;
-        const auto x = ids[mi].find(t.str(row, "atom_id_1", ""));
-        const auto y = ids[mi].find(t.str(row, "atom_id_2", ""));
+        const auto x = ids[mi].find(t.Str(row, "atom_id_1", ""));
+        const auto y = ids[mi].find(t.Str(row, "atom_id_2", ""));
         if (x == ids[mi].end() || y == ids[mi].end()) continue;
         const std::optional<AtomRef>& ref_a = x->second;
         const std::optional<AtomRef>& ref_b = y->second;
@@ -242,8 +242,8 @@ void read_bonds(const gemmi::cif::Block& block, const AtomIds& ids, Structure& s
         Bond b;
         b.a = *ref_a;
         b.b = *ref_b;
-        b.order = value_order_number(t.str(row, "value_order", ""));
-        b.aromatic = upper(t.str(row, "pdbx_aromatic_flag", "")) == "Y";
+        b.order = value_order_number(t.Str(row, "value_order", ""));
+        b.aromatic = upper(t.Str(row, "pdbx_aromatic_flag", "")) == "Y";
         b.source = BondSource::PERCEIVED;
         s.models[mi].bonds.push_back(b);
     }
@@ -253,16 +253,16 @@ Structure convert_block(const gemmi::cif::Block& block) {
     check_duplicates(block);
     const Table atoms = find_table(block, "_atom_site");
     for (const char* required : {"Cartn_x", "Cartn_y", "Cartn_z"}) {
-        if (!atoms.has(required))
+        if (!atoms.Has(required))
             throw BlockError(std::string("MolIO: block ") + block.name + ": _atom_site." +
                              required + " is missing");
     }
-    if (!atoms.has("auth_atom_id") && !atoms.has("label_atom_id"))
+    if (!atoms.Has("auth_atom_id") && !atoms.Has("label_atom_id"))
         throw BlockError("MolIO: block " + block.name +
                          ": _atom_site has neither auth_atom_id nor label_atom_id");
 
     const TypeTables types(block);
-    const bool have_group = atoms.has("group_PDB");
+    const bool have_group = atoms.Has("group_PDB");
 
     Structure s;
     s.block_name = block.name;
@@ -277,29 +277,29 @@ Structure convert_block(const gemmi::cif::Block& block) {
     std::vector<Cursor> cursors; // parallel to s.models
     std::unordered_map<int, std::size_t> model_index;
     // Looked up once: the loop below reads every column on every row.
-    const Table::Column model_num = atoms.column("pdbx_PDB_model_num");
-    const Table::Column auth_asym = atoms.column("auth_asym_id");
-    const Table::Column label_asym_col = atoms.column("label_asym_id");
-    const Table::Column auth_comp = atoms.column("auth_comp_id");
-    const Table::Column label_comp_col = atoms.column("label_comp_id");
-    const Table::Column label_seq_col = atoms.column("label_seq_id");
-    const Table::Column ins_code = atoms.column("pdbx_PDB_ins_code");
-    const Table::Column auth_seq_col = atoms.column("auth_seq_id");
-    const Table::Column entity_col = atoms.column("label_entity_id");
-    const Table::Column group_col = atoms.column("group_PDB");
-    const Table::Column auth_atom = atoms.column("auth_atom_id");
-    const Table::Column label_atom_col = atoms.column("label_atom_id");
-    const Table::Column type_symbol = atoms.column("type_symbol");
-    const Table::Column alt_id = atoms.column("label_alt_id");
-    const Table::Column cartn_x = atoms.column("Cartn_x");
-    const Table::Column cartn_y = atoms.column("Cartn_y");
-    const Table::Column cartn_z = atoms.column("Cartn_z");
-    const Table::Column occupancy = atoms.column("occupancy");
-    const Table::Column b_iso = atoms.column("B_iso_or_equiv");
-    const Table::Column formal_charge = atoms.column("pdbx_formal_charge");
-    const Table::Column atom_id = atoms.column("id");
-    for (std::size_t row = 0; row < atoms.rows(); ++row) {
-        const int model_number = atoms.integer(row, model_num).value_or(1);
+    const Table::Column model_num = atoms.ResolveColumn("pdbx_PDB_model_num");
+    const Table::Column auth_asym = atoms.ResolveColumn("auth_asym_id");
+    const Table::Column label_asym_col = atoms.ResolveColumn("label_asym_id");
+    const Table::Column auth_comp = atoms.ResolveColumn("auth_comp_id");
+    const Table::Column label_comp_col = atoms.ResolveColumn("label_comp_id");
+    const Table::Column label_seq_col = atoms.ResolveColumn("label_seq_id");
+    const Table::Column ins_code = atoms.ResolveColumn("pdbx_PDB_ins_code");
+    const Table::Column auth_seq_col = atoms.ResolveColumn("auth_seq_id");
+    const Table::Column entity_col = atoms.ResolveColumn("label_entity_id");
+    const Table::Column group_col = atoms.ResolveColumn("group_PDB");
+    const Table::Column auth_atom = atoms.ResolveColumn("auth_atom_id");
+    const Table::Column label_atom_col = atoms.ResolveColumn("label_atom_id");
+    const Table::Column type_symbol = atoms.ResolveColumn("type_symbol");
+    const Table::Column alt_id = atoms.ResolveColumn("label_alt_id");
+    const Table::Column cartn_x = atoms.ResolveColumn("Cartn_x");
+    const Table::Column cartn_y = atoms.ResolveColumn("Cartn_y");
+    const Table::Column cartn_z = atoms.ResolveColumn("Cartn_z");
+    const Table::Column occupancy = atoms.ResolveColumn("occupancy");
+    const Table::Column b_iso = atoms.ResolveColumn("B_iso_or_equiv");
+    const Table::Column formal_charge = atoms.ResolveColumn("pdbx_formal_charge");
+    const Table::Column atom_id = atoms.ResolveColumn("id");
+    for (std::size_t row = 0; row < atoms.Rows(); ++row) {
+        const int model_number = atoms.Integer(row, model_num).value_or(1);
         const auto [found, added] = model_index.emplace(model_number, s.models.size());
         if (added) {
             Model m;
@@ -314,16 +314,16 @@ Structure convert_block(const gemmi::cif::Block& block) {
         bool& have_key = cursors[mi].have_key;
 
         const std::string chain_id = auth_or_label(atoms, row, auth_asym, label_asym_col);
-        const std::string label_asym = atoms.str(row, label_asym_col, "");
+        const std::string label_asym = atoms.Str(row, label_asym_col, "");
         const std::string name = auth_or_label(atoms, row, auth_comp, label_comp_col);
-        const std::string label_comp = atoms.str(row, label_comp_col, "");
-        const std::optional<int> label_seq = atoms.integer(row, label_seq_col);
+        const std::string label_comp = atoms.Str(row, label_comp_col, "");
+        const std::optional<int> label_seq = atoms.Integer(row, label_seq_col);
         ResidueKey row_key;
         row_key.chain = chain_id;
         row_key.name = name;
         row_key.label_asym = label_asym;
-        row_key.icode = first_char_or_space(atoms.str(row, ins_code, ""));
-        const std::optional<int> auth_seq = atoms.integer(row, auth_seq_col);
+        row_key.icode = first_char_or_space(atoms.Str(row, ins_code, ""));
+        const std::optional<int> auth_seq = atoms.Integer(row, auth_seq_col);
         row_key.seq = auth_seq ? *auth_seq : label_seq.value_or(0);
 
         if (model.chains.empty() || model.chains.back().auth_id != chain_id) {
@@ -342,9 +342,9 @@ Structure convert_block(const gemmi::cif::Block& block) {
             r.label_asym_id = label_asym;
             r.label_seq_id = label_seq;
             r.label_comp_id = label_comp;
-            r.entity_id = atoms.str(row, entity_col, "");
-            r.het = have_group ? atoms.str(row, group_col, "") == "HETATM"
-                               : types.is_het(r.entity_id, label_comp, name);
+            r.entity_id = atoms.Str(row, entity_col, "");
+            r.het = have_group ? atoms.Str(row, group_col, "") == "HETATM"
+                               : types.IsHet(r.entity_id, label_comp, name);
             chain.residues.push_back(std::move(r));
             key = row_key;
             have_key = true;
@@ -353,25 +353,25 @@ Structure convert_block(const gemmi::cif::Block& block) {
 
         Atom a;
         a.name = auth_or_label(atoms, row, auth_atom, label_atom_col);
-        const std::string label_atom = atoms.str(row, label_atom_col, "");
+        const std::string label_atom = atoms.Str(row, label_atom_col, "");
         if (!label_atom.empty() && label_atom != a.name) a.label_name = label_atom;
-        a.element = upper(atoms.str(row, type_symbol, ""));
+        a.element = upper(atoms.Str(row, type_symbol, ""));
         if (a.element.empty()) a.element = guess_element(a.name, residue.het);
-        a.alt_loc = first_char_or_space(atoms.str(row, alt_id, ""));
+        a.alt_loc = first_char_or_space(atoms.Str(row, alt_id, ""));
         a.xyz.x = required_coordinate(atoms, row, cartn_x);
         a.xyz.y = required_coordinate(atoms, row, cartn_y);
         a.xyz.z = required_coordinate(atoms, row, cartn_z);
-        a.occupancy = atoms.num(row, occupancy).value_or(1.0);
-        a.b_iso = atoms.num(row, b_iso).value_or(0.0);
-        a.charge = atoms.integer(row, formal_charge);
+        a.occupancy = atoms.Num(row, occupancy).value_or(1.0);
+        a.b_iso = atoms.Num(row, b_iso).value_or(0.0);
+        a.charge = atoms.Integer(row, formal_charge);
         // A non-numeric id (some writers use labels) falls back to the row number.
         try {
-            a.serial = atoms.integer(row, atom_id).value_or(static_cast<int>(row) + 1);
+            a.serial = atoms.Integer(row, atom_id).value_or(static_cast<int>(row) + 1);
         } catch (const BlockError&) {
             a.serial = static_cast<int>(row) + 1;
         }
         residue.atoms.push_back(std::move(a));
-        const std::string id = atoms.str(row, atom_id, "");
+        const std::string id = atoms.Str(row, atom_id, "");
         if (!id.empty()) {
             const AtomRef ref{model.chains.size() - 1, chain.residues.size() - 1,
                               residue.atoms.size() - 1};
@@ -500,23 +500,23 @@ MmcifDocument::~MmcifDocument() = default;
 MmcifDocument::MmcifDocument(MmcifDocument&&) noexcept = default;
 MmcifDocument& MmcifDocument::operator=(MmcifDocument&&) noexcept = default;
 
-DocumentKind MmcifDocument::kind() const {
+DocumentKind MmcifDocument::Kind() const {
     return impl_->coordinate_blocks.empty() ? DocumentKind::SMALL_MOLECULE : DocumentKind::MMCIF;
 }
 
-std::size_t MmcifDocument::num_blocks() const { return impl_->coordinate_blocks.size(); }
+std::size_t MmcifDocument::NumBlocks() const { return impl_->coordinate_blocks.size(); }
 
-const std::vector<std::string>& MmcifDocument::skipped_blocks() const { return impl_->skipped; }
+const std::vector<std::string>& MmcifDocument::SkippedBlocks() const { return impl_->skipped; }
 
-std::string MmcifDocument::block_name(std::size_t i) const {
+std::string MmcifDocument::BlockName(std::size_t i) const {
     return impl_->doc.blocks.at(impl_->coordinate_blocks.at(i)).name;
 }
 
-Structure MmcifDocument::read_block(std::size_t i) const {
+Structure MmcifDocument::ReadBlock(std::size_t i) const {
     return convert_block(impl_->doc.blocks.at(impl_->coordinate_blocks.at(i)));
 }
 
-std::vector<RawCategory> MmcifDocument::raw_categories(std::size_t i) const {
+std::vector<RawCategory> MmcifDocument::RawCategories(std::size_t i) const {
     return structure::raw_categories(impl_->doc.blocks.at(impl_->coordinate_blocks.at(i)));
 }
 

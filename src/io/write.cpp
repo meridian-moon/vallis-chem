@@ -11,24 +11,24 @@ namespace vallis::chem::io {
 // Writer
 // ============================================================================
 
-Writer::Writer(std::unique_ptr<MolSink> sink, std::string path)
+Writer::Writer(std::unique_ptr<Sink> sink, std::string path)
     : sink_(std::move(sink)), path_(std::move(path)) {}
 
-Writer::~Writer() { close(); }
+Writer::~Writer() { Close(); }
 
 Writer::Writer(Writer&&) noexcept = default;
 Writer& Writer::operator=(Writer&&) noexcept = default;
 
-bool Writer::append(const OEChem::OEMolBase& mol) { return sink_ ? sink_->write(mol) : false; }
+bool Writer::Append(const OEChem::OEMolBase& mol) { return sink_ ? sink_->Write(mol) : false; }
 
-bool Writer::append(const OEChem::OEMolBase& mol,
+bool Writer::Append(const OEChem::OEMolBase& mol,
                     const std::vector<const OESystem::OEScalarGrid*>& grids) {
-    return sink_ ? sink_->write(mol, grids) : false;
+    return sink_ ? sink_->Write(mol, grids) : false;
 }
 
-void Writer::close() {
+void Writer::Close() {
     if (sink_) {
-        sink_->close();
+        sink_->Close();
         sink_.reset();
     }
 }
@@ -38,11 +38,11 @@ void Writer::close() {
 // ============================================================================
 
 Writer write(const std::string& path) {
-    auto* handler = FormatRegistry::instance().lookup(path);
+    auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
     }
-    auto sink = handler->make_writer(path, std::any{});
+    auto sink = handler->MakeWriter(path, std::any{});
     if (!sink) {
         throw FileError("MolIO: failed to create writer for '" + path + "'");
     }
@@ -52,11 +52,11 @@ Writer write(const std::string& path) {
 // Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 Writer write(const std::string& path, std::any config) {
-    auto* handler = FormatRegistry::instance().lookup(path);
+    auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
     }
-    auto sink = handler->make_writer(path, config);
+    auto sink = handler->MakeWriter(path, config);
     if (!sink) {
         throw FileError("MolIO: failed to create writer for '" + path + "'");
     }

@@ -38,16 +38,16 @@ void require_finite(double value, const char* what) {
 
 // Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
 // NOLINTNEXTLINE(modernize-pass-by-value)
-CubeMolSink::CubeMolSink(const std::string& path) : path_(path) {}
+CubeSink::CubeSink(const std::string& path) : path_(path) {}
 
-bool CubeMolSink::write(const OEChem::OEMolBase&) {
+bool CubeSink::Write(const OEChem::OEMolBase&) {
     throw FormatError(
         "MolIO: CUBE requires at least one grid; use "
         "append(mol, grid) / writer.append(mol, *grids)");
 }
 
-bool CubeMolSink::write(const OEChem::OEMolBase& mol,
-                        const std::vector<const OESystem::OEScalarGrid*>& grids) {
+bool CubeSink::Write(const OEChem::OEMolBase& mol,
+                     const std::vector<const OESystem::OEScalarGrid*>& grids) {
     if (grids.empty()) {
         throw FormatError("MolIO: CUBE requires at least one grid");
     }
@@ -72,7 +72,7 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
 
     // Validate the ENTIRE serializable payload before opening the target, so an
     // invalid molecule/grid is rejected without truncating an existing file and
-    // without emitting a CUBE that CubeMolSource would refuse to read back.
+    // without emitting a CUBE that CubeSource would refuse to read back.
     //
     // Scalar shape (grid/atom counts, atomless-multi-grid encoding, per-dim and
     // total voxel ceilings) is validated by the shared helper so the writer's
@@ -203,6 +203,6 @@ bool CubeMolSink::write(const OEChem::OEMolBase& mol,
     return ok;
 }
 
-void CubeMolSink::close() {}
+void CubeSink::Close() {}
 
 } // namespace vallis::chem::io::builtin

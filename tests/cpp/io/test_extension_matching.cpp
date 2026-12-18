@@ -23,78 +23,78 @@ std::vector<std::string> split_extensions(const char* list) {
 } // namespace
 
 TEST(ExtensionMatchingTest, EveryOEChemExtensionResolvesToOEChem) {
-    const auto& registry = FormatRegistry::instance();
+    const auto& registry = FormatRegistry::Instance();
     for (unsigned int fmt = 1; fmt < OEChem::OEFormat::MAXFORMAT; ++fmt) {
         for (const auto& ext : split_extensions(OEChem::OEGetFormatExtension(fmt))) {
             // ".cif" (OEChem's CIF and MMCIF) belongs to io's mmCIF
             // handler, which hands small-molecule CIF back to OEChem.
             const std::string expected = ext == "cif" ? "mmCIF" : "OEChem";
             for (const std::string& path : {"x." + ext, "x." + ext + ".gz"}) {
-                const auto* handler = registry.lookup(path);
+                const auto* handler = registry.Lookup(path);
                 ASSERT_NE(handler, nullptr) << path;
-                EXPECT_EQ(handler->info().name, expected) << path;
+                EXPECT_EQ(handler->Info().name, expected) << path;
             }
         }
     }
 }
 
 TEST(ExtensionMatchingTest, LookupIsCaseInsensitive) {
-    const auto& registry = FormatRegistry::instance();
+    const auto& registry = FormatRegistry::Instance();
     for (const std::string path : {"x.SDF", "x.Sdf.GZ", "DIR/X.OEB.GZ"}) {
-        const auto* handler = registry.lookup(path);
+        const auto* handler = registry.Lookup(path);
         ASSERT_NE(handler, nullptr) << path;
-        EXPECT_EQ(handler->info().name, "OEChem") << path;
+        EXPECT_EQ(handler->Info().name, "OEChem") << path;
     }
 }
 
 TEST(ExtensionMatchingTest, LookupExtIsCaseInsensitive) {
-    EXPECT_NE(FormatRegistry::instance().lookup_ext(".SDF"), nullptr);
+    EXPECT_NE(FormatRegistry::Instance().LookupExt(".SDF"), nullptr);
 }
 
 TEST(ExtensionMatchingTest, CubeAndFchkKeepTheirHandlers) {
-    const auto& registry = FormatRegistry::instance();
-    EXPECT_EQ(registry.lookup("x.cube")->info().name, "CUBE");
-    EXPECT_EQ(registry.lookup("x.fchk")->info().name, "FCHK");
+    const auto& registry = FormatRegistry::Instance();
+    EXPECT_EQ(registry.Lookup("x.cube")->Info().name, "CUBE");
+    EXPECT_EQ(registry.Lookup("x.fchk")->Info().name, "FCHK");
 }
 
 TEST(ExtensionMatchingTest, SimpleExtension) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup("test.sdf");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.Lookup("test.sdf");
     ASSERT_NE(handler, nullptr);
-    EXPECT_EQ(handler->info().name, "OEChem");
+    EXPECT_EQ(handler->Info().name, "OEChem");
 }
 
 TEST(ExtensionMatchingTest, CompoundExtension) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup("test.sdf.gz");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.Lookup("test.sdf.gz");
     ASSERT_NE(handler, nullptr);
-    EXPECT_EQ(handler->info().name, "OEChem");
+    EXPECT_EQ(handler->Info().name, "OEChem");
 }
 
 TEST(ExtensionMatchingTest, PathWithDirectories) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup("/some/path/to/file.sdf");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.Lookup("/some/path/to/file.sdf");
     ASSERT_NE(handler, nullptr);
-    EXPECT_EQ(handler->info().name, "OEChem");
+    EXPECT_EQ(handler->Info().name, "OEChem");
 }
 
 TEST(ExtensionMatchingTest, LookupExtDirect) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup_ext(".sdf");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.LookupExt(".sdf");
     EXPECT_NE(handler, nullptr);
 }
 
 TEST(ExtensionMatchingTest, LookupExtUnknown) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup_ext(".unknown");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.LookupExt(".unknown");
     EXPECT_EQ(handler, nullptr);
 }
 
 TEST(ExtensionMatchingTest, OebGzExtension) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup("test.oeb.gz");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.Lookup("test.oeb.gz");
     ASSERT_NE(handler, nullptr);
-    EXPECT_EQ(handler->info().name, "OEChem");
+    EXPECT_EQ(handler->Info().name, "OEChem");
 }
 
 } // namespace vallis::chem::io::test

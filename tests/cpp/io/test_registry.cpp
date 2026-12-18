@@ -20,32 +20,32 @@ const ForceLink force_link_instance;
 namespace vallis::chem::io::test {
 
 TEST(FormatRegistryTest, SingletonReturnsConsistentInstance) {
-    const auto& instance1 = FormatRegistry::instance();
-    const auto& instance2 = FormatRegistry::instance();
+    const auto& instance1 = FormatRegistry::Instance();
+    const auto& instance2 = FormatRegistry::Instance();
     EXPECT_EQ(&instance1, &instance2);
 }
 
 TEST(FormatRegistryTest, OEChemHandlerRegisteredByDefault) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup("test.sdf");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.Lookup("test.sdf");
     EXPECT_NE(handler, nullptr);
 }
 
 TEST(FormatRegistryTest, LookupReturnsNullForUnknownExtension) {
-    const auto& registry = FormatRegistry::instance();
-    const auto* handler = registry.lookup("test.xyz123");
+    const auto& registry = FormatRegistry::Instance();
+    const auto* handler = registry.Lookup("test.xyz123");
     EXPECT_EQ(handler, nullptr);
 }
 
 TEST(FormatRegistryTest, FormatsReturnsNonEmpty) {
-    const auto& registry = FormatRegistry::instance();
-    auto formats = registry.formats();
+    const auto& registry = FormatRegistry::Instance();
+    auto formats = registry.Formats();
     EXPECT_GT(formats.size(), 0);
 }
 
 TEST(FormatRegistryTest, FormatsContainsOEChem) {
-    const auto& registry = FormatRegistry::instance();
-    auto formats = registry.formats();
+    const auto& registry = FormatRegistry::Instance();
+    auto formats = registry.Formats();
     bool found_oechem = false;
     for (const auto& fmt : formats) {
         if (fmt.name == "OEChem") {

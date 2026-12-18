@@ -44,19 +44,19 @@ public:
     MmcifDocument& operator=(MmcifDocument&&) noexcept;
 
     /// \brief MMCIF when any block has _atom_site.
-    DocumentKind kind() const;
+    DocumentKind Kind() const;
     /// \brief Number of coordinate-bearing blocks.
-    std::size_t num_blocks() const;
+    std::size_t NumBlocks() const;
     /// \brief Names of blocks without _atom_site.
-    const std::vector<std::string>& skipped_blocks() const;
-    std::string block_name(std::size_t i) const;
+    const std::vector<std::string>& SkippedBlocks() const;
+    std::string BlockName(std::size_t i) const;
     /// \brief Convert coordinate block \p i.
     /// \throws BlockError when the block cannot be converted.
-    Structure read_block(std::size_t i) const;
+    Structure ReadBlock(std::size_t i) const;
     /// \brief Every category of coordinate block \p i, unconverted: items as
     /// written, values unquoted with `?` and `.` kept, in file order. Lets
     /// tests compare a source and a written file value by value (spec 9.4.3).
-    std::vector<RawCategory> raw_categories(std::size_t i) const;
+    std::vector<RawCategory> RawCategories(std::size_t i) const;
 
 private:
     struct Impl;

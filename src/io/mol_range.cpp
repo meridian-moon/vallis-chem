@@ -1,64 +1,64 @@
 /// \file mol_range.cpp
-/// \brief Implementation of MolRange and its Iterator.
+/// \brief Implementation of Reader and its Iterator.
 
 #include "vallis/chem/io/mol_range.h"
 
 namespace vallis::chem::io {
 
 // ============================================================================
-// MolRange
+// Reader
 // ============================================================================
 
-MolRange::MolRange(std::unique_ptr<MolSource> source) : source_(std::move(source)) {}
+Reader::Reader(std::unique_ptr<Source> source) : source_(std::move(source)) {}
 
-MolRange::MolRange(MolRange&&) noexcept = default;
-MolRange& MolRange::operator=(MolRange&&) noexcept = default;
+Reader::Reader(Reader&&) noexcept = default;
+Reader& Reader::operator=(Reader&&) noexcept = default;
 
-MolRange::Iterator MolRange::begin() { return Iterator(source_.get()); }
+Reader::Iterator Reader::begin() { return Iterator(source_.get()); }
 
-MolRange::Sentinel MolRange::end() const { return Sentinel{}; }
+Reader::Sentinel Reader::end() const { return Sentinel{}; }
 
-bool MolRange::read_into(OEChem::OEMolBase& mol) { return source_ && source_->next(mol); }
+bool Reader::ReadInto(OEChem::OEMolBase& mol) { return source_ && source_->Next(mol); }
 
-bool MolRange::read_into(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
-                         int* num_grids) {
-    return source_ && source_->next(mol, grids, num_grids);
+bool Reader::ReadInto(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
+                      int* num_grids) {
+    return source_ && source_->Next(mol, grids, num_grids);
 }
 
-ReadResult MolRange::try_read_into(OEChem::OEMolBase& mol) {
+ReadResult Reader::TryReadInto(OEChem::OEMolBase& mol) {
     if (!source_) {
         return read_end();
     }
-    return source_->try_next(mol);
+    return source_->TryNext(mol);
 }
 
-bool MolRange::can_resynchronize() const { return source_ && source_->can_resynchronize(); }
+bool Reader::CanResynchronize() const { return source_ && source_->CanResynchronize(); }
 
-GridMolRange MolRange::with_grids() { return GridMolRange(release_source()); }
+GridReader Reader::WithGrids() { return GridReader(ReleaseSource()); }
 
-std::unique_ptr<MolSource> MolRange::release_source() { return std::move(source_); }
+std::unique_ptr<Source> Reader::ReleaseSource() { return std::move(source_); }
 
 // ============================================================================
-// MolRange::Iterator
+// Reader::Iterator
 // ============================================================================
 
-MolRange::Iterator::Iterator() = default;
+Reader::Iterator::Iterator() = default;
 
-MolRange::Iterator::Iterator(MolSource* source) : source_(source), done_(false) {
+Reader::Iterator::Iterator(Source* source) : source_(source), done_(false) {
     ++(*this); // Prime the first molecule.
 }
 
-MolRange::Iterator::reference MolRange::Iterator::operator*() { return mol_; }
+Reader::Iterator::reference Reader::Iterator::operator*() { return mol_; }
 
-MolRange::Iterator::pointer MolRange::Iterator::operator->() { return &mol_; }
+Reader::Iterator::pointer Reader::Iterator::operator->() { return &mol_; }
 
-MolRange::Iterator& MolRange::Iterator::operator++() {
-    done_ = !source_ || !source_->next(mol_);
+Reader::Iterator& Reader::Iterator::operator++() {
+    done_ = !source_ || !source_->Next(mol_);
     return *this;
 }
 
-bool MolRange::Iterator::operator==(const Sentinel&) const { return done_; }
+bool Reader::Iterator::operator==(const Sentinel&) const { return done_; }
 
-bool MolRange::Iterator::operator!=(const Sentinel& s) const { return !(*this == s); }
+bool Reader::Iterator::operator!=(const Sentinel& s) const { return !(*this == s); }
 
 } // namespace vallis::chem::io

@@ -25,9 +25,9 @@ std::string data_path(const std::string& name) {
 }
 
 TEST(FchkReader, MinFixtureReadsMoleculeAndScalars) {
-    vallis::chem::io::builtin::FchkMolSource src(data_path("fchk_min.fchk"));
+    vallis::chem::io::builtin::FchkSource src(data_path("fchk_min.fchk"));
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(src.next(mol));
+    ASSERT_TRUE(src.Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
 
     std::vector<unsigned int> zs;
@@ -50,16 +50,16 @@ TEST(FchkReader, MinFixtureReadsMoleculeAndScalars) {
     EXPECT_EQ(mol.GetStringData("Basis"), "STO-3G");
 
     // Second read: EOF.
-    EXPECT_FALSE(src.next(mol));
+    EXPECT_FALSE(src.Next(mol));
 }
 
 TEST(FchkReader, RealExampleReadsHofAndSkipsLargeArrays) {
     // Real Gaussian 16 APFD/6-311+G(2d,p) single point on HOF. Exercises the
     // skip stride over large unconsumed arrays (Alpha MO coefficients N=3600,
     // Total SCF Density N=1830) and the empty-payload C array (Atom Types).
-    vallis::chem::io::builtin::FchkMolSource src(data_path("example.fchk"));
+    vallis::chem::io::builtin::FchkSource src(data_path("example.fchk"));
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(src.next(mol));
+    ASSERT_TRUE(src.Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 3u);
 
     std::vector<unsigned int> zs;
@@ -77,7 +77,7 @@ TEST(FchkReader, RealExampleReadsHofAndSkipsLargeArrays) {
     EXPECT_EQ(mol.GetIntData("Multiplicity"), 1);
     EXPECT_EQ(mol.GetIntData("Number of electrons"), 18);
     EXPECT_EQ(mol.GetStringData("Basis"), "6-311+G(2d,p)");
-    EXPECT_FALSE(src.next(mol));
+    EXPECT_FALSE(src.Next(mol));
 }
 
 struct FchkRejectCase {
@@ -89,11 +89,11 @@ class FchkReject : public ::testing::TestWithParam<FchkRejectCase> {};
 
 TEST_P(FchkReject, MalformedFixtureThrowsFormatErrorWithExpectedMessage) {
     const auto& param = GetParam();
-    vallis::chem::io::builtin::FchkMolSource src(data_path(param.fixture));
+    vallis::chem::io::builtin::FchkSource src(data_path(param.fixture));
     OEChem::OEGraphMol mol;
 
     try {
-        src.next(mol);
+        src.Next(mol);
         FAIL() << "Expected FormatError for " << param.fixture;
     } catch (const vallis::chem::io::FormatError& e) {
         std::string message(e.what());
@@ -129,9 +129,9 @@ INSTANTIATE_TEST_SUITE_P(
         FchkRejectCase{"fchk_overflow_charge.fchk", "FCHK charge out of range"}));
 
 TEST(FchkReader, ReadsTypedDataIntoOEMolBasePath) {
-    vallis::chem::io::builtin::FchkMolSource src(data_path("fchk_min.fchk"));
-    OEChem::OEMol mol; // exercises next(OEMolBase&), the path SWIG/Python uses
-    ASSERT_TRUE(src.next(mol));
+    vallis::chem::io::builtin::FchkSource src(data_path("fchk_min.fchk"));
+    OEChem::OEMol mol; // exercises Next(OEMolBase&), the path SWIG/Python uses
+    ASSERT_TRUE(src.Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
     EXPECT_TRUE(mol.HasData("Total Energy"));
     EXPECT_NEAR(mol.GetDoubleData("Total Energy"), -75.0, 1e-9);
@@ -140,9 +140,9 @@ TEST(FchkReader, ReadsTypedDataIntoOEMolBasePath) {
 }
 
 TEST(FchkReader, OptionalScalarsAbsentStillReadsGeometry) {
-    vallis::chem::io::builtin::FchkMolSource src(data_path("fchk_no_optional.fchk"));
+    vallis::chem::io::builtin::FchkSource src(data_path("fchk_no_optional.fchk"));
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(src.next(mol));
+    ASSERT_TRUE(src.Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
     EXPECT_FALSE(mol.HasData("Total Energy"));
     EXPECT_FALSE(mol.HasData("Charge"));
@@ -151,44 +151,44 @@ TEST(FchkReader, OptionalScalarsAbsentStillReadsGeometry) {
 TEST(FchkReader, UnrecognizedScalarWithOddValueIsIgnored) {
     // An unrecognized scalar is line-skipped without value parsing, so a
     // syntactically odd value must NOT raise; only consumed scalars can.
-    vallis::chem::io::builtin::FchkMolSource src(data_path("fchk_unknown_scalar_bad_value.fchk"));
+    vallis::chem::io::builtin::FchkSource src(data_path("fchk_unknown_scalar_bad_value.fchk"));
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(src.next(mol));
+    ASSERT_TRUE(src.Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
     EXPECT_FALSE(mol.HasData("Job Status"));
 }
 
 TEST(FchkReader, SkipsLogicalArray) {
-    vallis::chem::io::builtin::FchkMolSource src(data_path("fchk_skip_logical.fchk"));
+    vallis::chem::io::builtin::FchkSource src(data_path("fchk_skip_logical.fchk"));
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(src.next(mol));
+    ASSERT_TRUE(src.Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
 }
 
 TEST(FchkReader, SkipsHollerithArray) {
-    vallis::chem::io::builtin::FchkMolSource src(data_path("fchk_skip_hollerith.fchk"));
+    vallis::chem::io::builtin::FchkSource src(data_path("fchk_skip_hollerith.fchk"));
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(src.next(mol));
+    ASSERT_TRUE(src.Next(mol));
     EXPECT_EQ(mol.NumAtoms(), 2u);
 }
 
 TEST(FchkRegistry, ResolvesExtensionsAndIsReadOnly) {
     vallis::chem::io::oeio_force_link_fchk_handler(); // ensure the TU is linked in
     const vallis::chem::io::FormatHandler* h =
-        vallis::chem::io::FormatRegistry::instance().lookup("mol.fchk");
+        vallis::chem::io::FormatRegistry::Instance().Lookup("mol.fchk");
     ASSERT_NE(h, nullptr);
-    EXPECT_EQ(h->info().name, "FCHK");
-    EXPECT_FALSE(h->info().supports_write);
+    EXPECT_EQ(h->Info().name, "FCHK");
+    EXPECT_FALSE(h->Info().supports_write);
 
     const vallis::chem::io::FormatHandler* h2 =
-        vallis::chem::io::FormatRegistry::instance().lookup("mol.fch");
+        vallis::chem::io::FormatRegistry::Instance().Lookup("mol.fch");
     ASSERT_NE(h2, nullptr);
-    EXPECT_EQ(h2->info().name, "FCHK");
+    EXPECT_EQ(h2->Info().name, "FCHK");
 }
 
 TEST(FchkRegistry, MakeWriterThrows) {
     vallis::chem::io::builtin::FchkHandler handler;
-    EXPECT_THROW(handler.make_writer("out.fchk", std::any{}), vallis::chem::io::FormatError);
+    EXPECT_THROW(handler.MakeWriter("out.fchk", std::any{}), vallis::chem::io::FormatError);
 }
 
 } // namespace

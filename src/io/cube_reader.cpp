@@ -69,17 +69,17 @@ std::vector<double> parse_doubles(std::istringstream& line, int count, const cha
 
 // Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
 // NOLINTNEXTLINE(modernize-pass-by-value)
-CubeMolSource::CubeMolSource(const std::string& path) : path_(path) {}
+CubeSource::CubeSource(const std::string& path) : path_(path) {}
 
-bool CubeMolSource::next(OEChem::OEGraphMol& mol) {
+bool CubeSource::Next(OEChem::OEGraphMol& mol) {
     std::vector<OESystem::OEScalarGrid> grids; // discarded
-    return read_record(mol, grids);
+    return ReadRecord(mol, grids);
 }
 
-bool CubeMolSource::next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
-                         int* num_grids) {
+bool CubeSource::Next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
+                      int* num_grids) {
     std::vector<OESystem::OEScalarGrid> owned;
-    if (!read_record(mol, owned)) return false;
+    if (!ReadRecord(mol, owned)) return false;
     if (num_grids) *num_grids = static_cast<int>(owned.size());
     const std::size_t k = std::min(grids.size(), owned.size());
     for (std::size_t i = 0; i < k; ++i) {
@@ -88,12 +88,11 @@ bool CubeMolSource::next(OEChem::OEMolBase& mol, const std::vector<OESystem::OES
     return true;
 }
 
-bool CubeMolSource::next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
-    return read_record(mol, grids);
+bool CubeSource::Next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
+    return ReadRecord(mol, grids);
 }
 
-bool CubeMolSource::read_record(OEChem::OEMolBase& mol,
-                                std::vector<OESystem::OEScalarGrid>& grids) {
+bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
     mol.Clear();
     grids.clear();
     if (consumed_) return false;

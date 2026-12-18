@@ -850,7 +850,7 @@ std::string derived_conn_element(const ConnPartner& p, const std::string* atom_e
 
 namespace {
 
-/// PartnerAtoms::atom_key without its atom name, shared by a residue's atoms.
+/// PartnerAtoms::AtomKey without its atom name, shared by a residue's atoms.
 std::string partner_residue_key(const std::string& chain, int seq, char icode,
                                 const std::string& name) {
     std::string key = chain;
@@ -895,14 +895,14 @@ PartnerAtoms::PartnerAtoms(const Structure& s) {
     }
 }
 
-std::string PartnerAtoms::atom_key(const std::string& chain, int seq, char icode,
-                                   const std::string& name, const std::string& atom) {
+std::string PartnerAtoms::AtomKey(const std::string& chain, int seq, char icode,
+                                  const std::string& name, const std::string& atom) {
     return partner_residue_key(chain, seq, icode, name) + atom;
 }
 
-const std::string* PartnerAtoms::element_of(const ConnPartner& p) const {
+const std::string* PartnerAtoms::ElementOf(const ConnPartner& p) const {
     const auto it =
-        element.find(atom_key(p.res.chain, p.res.seq_num, p.res.icode, p.res.name, p.atom));
+        element.find(AtomKey(p.res.chain, p.res.seq_num, p.res.icode, p.res.name, p.atom));
     return it == element.end() ? nullptr : &it->second;
 }
 

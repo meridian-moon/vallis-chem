@@ -3,7 +3,7 @@
 /// \file
 /// Distinguishes a clean end of stream from a record that failed to parse.
 ///
-/// The boolean next() cannot express the difference, so a corrupt record in the
+/// The boolean Next() cannot express the difference, so a corrupt record in the
 /// middle of a file is indistinguishable from the end of the file and the read
 /// silently truncates. ReadResult is the additive fix: existing callers keep the
 /// boolean API, and callers that care get the reason and whether the reader

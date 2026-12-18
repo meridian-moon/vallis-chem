@@ -40,7 +40,7 @@ namespace detail {
 /// genuinely differ. A genuinely multi-conformer molecule keeps each
 /// conformer's own title.
 ///
-/// OEChemMolSink::write and the in-memory serializers (serialize.cpp) both use
+/// oechem::Sink::Write and the in-memory serializers (serialize.cpp) both use
 /// this, so files and byte payloads carry the same data. The returned pointer
 /// may point into `retitled`, which must outlive the write.
 const OEChem::OEMCMolBase* mcmol_for_write(const OEChem::OEMolBase& mol,
@@ -60,7 +60,7 @@ const OEChem::OEMCMolBase* mcmol_for_write(const OEChem::OEMolBase& mol,
 
 } // namespace detail
 
-namespace builtin {
+namespace oechem {
 
 namespace {
 
@@ -97,7 +97,7 @@ std::vector<std::string> oechem_extensions() {
 /// extension when `quiet` is set. Only MmcifHandler's delegation sets it: it
 /// hands over ".mmcif", an extension OEChem's table lacks, together with the
 /// explicit format that replaces the one OEChem would pick. A caller of
-/// OEChemHandler itself still hears about an extension OEChem does not know.
+/// oechem::Handler itself still hears about an extension OEChem does not know.
 /// The error level is thread-local, so other threads' messages are
 /// unaffected.
 template <typename Stream>
@@ -128,11 +128,11 @@ bool read_dispatched(OEChem::oemolistream& ifs, OEChem::OEMolBase& mol) {
 } // namespace
 
 // ============================================================================
-// OEChemMolSource — reads molecules via oemolistream
+// oechem::Source — reads molecules via oemolistream
 // ============================================================================
 
-/// \brief MolSource implementation that reads molecules using OEChem's oemolistream.
-class OEChemMolSource : public MolSource {
+/// \brief Source implementation that reads molecules using OEChem's oemolistream.
+class Source : public io::Source {
 public:
     /// \brief Construct a reader from a file path.
     ///
@@ -140,7 +140,7 @@ public:
     /// \param cfg Reader configuration.
     /// \param quiet_open Suppress OEChem's unknown-extension warning on open;
     /// see make_oechem_source.
-    OEChemMolSource(const std::string& path, const oechem::ReaderConfig& cfg, bool quiet_open) {
+    Source(const std::string& path, const ReaderConfig& cfg, bool quiet_open) {
         // Check the format before opening: oemolistream falls back to SMILES
         // for a format it cannot read (e.g. ".inchikey") instead of failing.
         const unsigned int format = cfg.format;
@@ -178,30 +178,30 @@ public:
         }
     }
 
-    bool next(OEChem::OEGraphMol& mol) override {
+    bool Next(OEChem::OEGraphMol& mol) override {
         mol.Clear();
         return OEChem::OEReadMolecule(ifs_, mol);
     }
 
-    bool next(OEChem::OEMolBase& mol) override {
+    bool Next(OEChem::OEMolBase& mol) override {
         mol.Clear();
         return read_dispatched(ifs_, mol);
     }
 
-    bool can_resynchronize() const override {
+    bool CanResynchronize() const override {
         // OEChem provides no skip-to-next-record primitive. Claiming resynchronized=true
         // would send callers into a retry loop on a stuck stream (the ReadResult contract
         // says resynchronized=true means positioned at the next boundary). A handler that
         // owns its tokenizer (e.g., oemaestro when implemented) can implement true recovery;
-        // OEChemMolSource cannot. Return false to prevent infinite loops.
+        // oechem::Source cannot. Return false to prevent infinite loops.
         return false;
     }
 
-    std::optional<std::uint64_t> position() override {
+    std::optional<std::uint64_t> Position() override {
         return static_cast<std::uint64_t>(ifs_.tell());
     }
 
-    vallis::chem::io::ReadResult try_next(OEChem::OEMolBase& mol) override {
+    vallis::chem::io::ReadResult TryNext(OEChem::OEMolBase& mol) override {
         // Terminal state: once a non-EOF failure occurs, all subsequent calls return EndOfStream.
         if (failed_) {
             mol.Clear();
@@ -210,7 +210,7 @@ public:
 
         mol.Clear();
 
-        // Same dispatch as next(), and for the same reason. It matters more here:
+        // Same dispatch as Next(), and for the same reason. It matters more here:
         // oeviz classifies an imported record as a trajectory by NumConfs(), so
         // reading through the OEMolBase& overload would flatten a multi-conformer
         // record and silently reclassify it as a single static structure.
@@ -253,11 +253,11 @@ private:
 };
 
 // ============================================================================
-// OEChemMolSink — writes molecules via oemolostream
+// oechem::Sink — writes molecules via oemolostream
 // ============================================================================
 
-/// \brief MolSink implementation that writes molecules using OEChem's oemolostream.
-class OEChemMolSink : public MolSink {
+/// \brief Sink implementation that writes molecules using OEChem's oemolostream.
+class Sink : public io::Sink {
 public:
     /// \brief Construct a writer from a file path.
     ///
@@ -265,7 +265,7 @@ public:
     /// \param cfg Writer configuration.
     /// \param quiet_open Suppress OEChem's unknown-extension warning on open;
     /// see make_oechem_sink.
-    OEChemMolSink(const std::string& path, const oechem::WriterConfig& cfg, bool quiet_open) {
+    Sink(const std::string& path, const WriterConfig& cfg, bool quiet_open) {
         // Check the format before opening, which creates the file:
         // oemolostream falls back to SMILES for a format it cannot write
         // (e.g. ".rdf") instead of failing.
@@ -285,25 +285,25 @@ public:
         }
     }
 
-    bool write(const OEChem::OEMolBase& mol) override {
+    bool Write(const OEChem::OEMolBase& mol) override {
         // OEWriteMolecule overloads resolve by static type, so dispatch on the
         // dynamic type. OEWriteConstMolecule preserves const-correctness (no
         // const_cast) and returns an OEWriteMolReturnCode, where Success is 0.
         std::optional<OEChem::OEMol> retitled;
         if (const auto* mc = detail::mcmol_for_write(mol, retitled)) {
-            return succeeded(OEChem::OEWriteConstMolecule(ofs_, *mc));
+            return Succeeded(OEChem::OEWriteConstMolecule(ofs_, *mc));
         }
         if (auto* q = dynamic_cast<const OEChem::OEQMolBase*>(&mol)) {
-            return succeeded(OEChem::OEWriteConstMolecule(ofs_, *q));
+            return Succeeded(OEChem::OEWriteConstMolecule(ofs_, *q));
         }
-        return succeeded(OEChem::OEWriteConstMolecule(ofs_, mol));
+        return Succeeded(OEChem::OEWriteConstMolecule(ofs_, mol));
     }
 
-    void close() override { ofs_.close(); }
+    void Close() override { ofs_.close(); }
 
 private:
     // Takes unsigned to match OEWriteConstMolecule's OEWriteMolReturnCode type.
-    static bool succeeded(unsigned int code) {
+    static bool Succeeded(unsigned int code) {
         return code == OEChem::OEWriteMolReturnCode::Success;
     }
 
@@ -311,13 +311,13 @@ private:
 };
 
 // ============================================================================
-// OEChemHandler — FormatHandler for OEChem native formats
+// oechem::Handler — FormatHandler for OEChem native formats
 // ============================================================================
 
 /// \brief FormatHandler implementation for all OEChem-supported file formats.
-class OEChemHandler : public FormatHandler {
+class Handler : public FormatHandler {
 public:
-    FormatInfo info() const override {
+    FormatInfo Info() const override {
         return {
             "OEChem", oechem_extensions(), "OpenEye OEChem native formats",
             true,  // supports_read
@@ -327,45 +327,48 @@ public:
         };
     }
 
-    std::unique_ptr<MolSource> make_reader(const std::string& path,
+    std::unique_ptr<io::Source> MakeReader(const std::string& path,
                                            const std::any& config) const override {
-        oechem::ReaderConfig cfg;
+        ReaderConfig cfg;
         if (config.has_value()) {
             try {
-                cfg = std::any_cast<oechem::ReaderConfig>(config);
+                cfg = std::any_cast<ReaderConfig>(config);
             } catch (const std::bad_any_cast&) {
                 OESystem::OEThrow.Warning(
                     "MolIO: OEChem reader received unexpected config type; "
                     "using defaults");
             }
         }
-        return std::make_unique<OEChemMolSource>(path, cfg, /*quiet_open=*/false);
+        return std::make_unique<Source>(path, cfg, /*quiet_open=*/false);
     }
 
-    std::unique_ptr<MolSink> make_writer(const std::string& path,
+    std::unique_ptr<io::Sink> MakeWriter(const std::string& path,
                                          const std::any& config) const override {
-        oechem::WriterConfig cfg;
+        WriterConfig cfg;
         if (config.has_value()) {
             try {
-                cfg = std::any_cast<oechem::WriterConfig>(config);
+                cfg = std::any_cast<WriterConfig>(config);
             } catch (const std::bad_any_cast&) {
                 OESystem::OEThrow.Warning(
                     "MolIO: OEChem writer received unexpected config type; "
                     "using defaults");
             }
         }
-        return std::make_unique<OEChemMolSink>(path, cfg, /*quiet_open=*/false);
+        return std::make_unique<Sink>(path, cfg, /*quiet_open=*/false);
     }
 };
 
-std::unique_ptr<MolSource> make_oechem_source(const std::string& path,
-                                              const oechem::ReaderConfig& cfg) {
-    return std::make_unique<OEChemMolSource>(path, cfg, /*quiet_open=*/cfg.format != 0);
+} // namespace oechem
+
+namespace builtin {
+
+std::unique_ptr<Source> make_oechem_source(const std::string& path,
+                                           const oechem::ReaderConfig& cfg) {
+    return std::make_unique<oechem::Source>(path, cfg, /*quiet_open=*/cfg.format != 0);
 }
 
-std::unique_ptr<MolSink> make_oechem_sink(const std::string& path,
-                                          const oechem::WriterConfig& cfg) {
-    return std::make_unique<OEChemMolSink>(path, cfg, /*quiet_open=*/cfg.format != 0);
+std::unique_ptr<Sink> make_oechem_sink(const std::string& path, const oechem::WriterConfig& cfg) {
+    return std::make_unique<oechem::Sink>(path, cfg, /*quiet_open=*/cfg.format != 0);
 }
 
 } // namespace builtin
@@ -379,4 +382,4 @@ void oeio_force_link_oechem_handler() {
 
 } // namespace vallis::chem::io
 
-VALLIS_IO_REGISTER_FORMAT(vallis::chem::io::builtin::OEChemHandler)
+VALLIS_IO_REGISTER_FORMAT(vallis::chem::io::oechem::Handler)

@@ -52,16 +52,16 @@ struct FormatInfo {
 
 /// \brief Abstract base class for reading molecules from a source.
 ///
-/// MolSource provides a streaming interface for reading molecules one at a time.
-class MolSource {
+/// Source provides a streaming interface for reading molecules one at a time.
+class Source {
 public:
-    virtual ~MolSource() = default;
+    virtual ~Source() = default;
 
     /// \brief Read the next molecule from the source.
     ///
     /// \param mol The molecule to populate with data from the source.
     /// \returns true if a molecule was successfully read, false if end-of-stream or error.
-    VALLIS_IO_HOT virtual bool next(OEChem::OEGraphMol& mol) = 0;
+    VALLIS_IO_HOT virtual bool Next(OEChem::OEGraphMol& mol) = 0;
 
     /// \brief Read the next molecule into an OEMolBase reference.
     ///
@@ -70,9 +70,9 @@ public:
     ///
     /// \param mol The molecule base reference to populate.
     /// \returns true if a molecule was successfully read, false if end-of-stream or error.
-    VALLIS_IO_HOT virtual bool next(OEChem::OEMolBase& mol) {
+    VALLIS_IO_HOT virtual bool Next(OEChem::OEMolBase& mol) {
         OEChem::OEGraphMol temp;
-        if (!next(temp)) return false;
+        if (!Next(temp)) return false;
         OEChem::OECopyMol(mol, temp);
         return true;
     }
@@ -87,10 +87,10 @@ public:
     ///
     /// Default reads the molecule only and reports N=0, so non-grid handlers
     /// ignore grids for free.
-    virtual bool next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
+    virtual bool Next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
                       int* num_grids = nullptr) {
         (void)grids;
-        if (!next(mol)) return false;  // EOF: return false, do NOT touch *num_grids
+        if (!Next(mol)) return false;  // EOF: return false, do NOT touch *num_grids
         if (num_grids) *num_grids = 0; // success: molecule only, N=0
         return true;
     }
@@ -105,9 +105,9 @@ public:
     /// \returns true if a record was read, false at end-of-stream.
     ///
     /// Default reads the molecule only and clears grids (N=0).
-    virtual bool next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
+    virtual bool Next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) {
         grids.clear();
-        return next(mol);
+        return Next(mol);
     }
 
     /// \returns True if this format can skip a malformed record and continue at
@@ -116,7 +116,7 @@ public:
     ///
     /// The default is false so that a format that has not been audited is
     /// reported as unrecoverable rather than silently assumed safe.
-    virtual bool can_resynchronize() const { return false; }
+    virtual bool CanResynchronize() const { return false; }
 
     /// \returns The source's position in its input (for OEChem formats,
     ///          oemolistream::tell(): the offset of the next record in the
@@ -124,32 +124,32 @@ public:
     ///          track a position.
     ///
     /// Not const: oemolistream::tell() is a non-const member.
-    virtual std::optional<std::uint64_t> position() { return std::nullopt; }
+    virtual std::optional<std::uint64_t> Position() { return std::nullopt; }
 
     /// Reads one record, distinguishing end-of-stream from a record failure.
     ///
-    /// The default implementation adapts the boolean next(): it cannot tell the
+    /// The default implementation adapts the boolean Next(): it cannot tell the
     /// two apart, so it reports EndOfStream. Formats that can tell must override
     /// this; io's own OEChem-backed source does.
     ///
     /// On RecordError, mol is left in a cleared state.
-    virtual ReadResult try_next(OEChem::OEMolBase& mol) {
-        return next(mol) ? read_ok() : read_end();
+    virtual ReadResult TryNext(OEChem::OEMolBase& mol) {
+        return Next(mol) ? read_ok() : read_end();
     }
 };
 
 /// \brief Abstract base class for writing molecules to a destination.
 ///
-/// MolSink provides a streaming interface for writing molecules one at a time.
-class MolSink {
+/// Sink provides a streaming interface for writing molecules one at a time.
+class Sink {
 public:
-    virtual ~MolSink() = default;
+    virtual ~Sink() = default;
 
     /// \brief Write a molecule to the sink.
     ///
     /// \param mol The molecule to write.
     /// \returns true if the molecule was successfully written, false on error.
-    virtual bool write(const OEChem::OEMolBase& mol) = 0;
+    virtual bool Write(const OEChem::OEMolBase& mol) = 0;
 
     /// \brief Write a molecule plus grids.
     ///
@@ -159,13 +159,13 @@ public:
     /// \param mol The molecule to write.
     /// \param grids The grids to write alongside the molecule.
     /// \returns true on success, false otherwise.
-    virtual bool write(const OEChem::OEMolBase& mol,
+    virtual bool Write(const OEChem::OEMolBase& mol,
                        const std::vector<const OESystem::OEScalarGrid*>& grids) {
-        return grids.empty() ? write(mol) : false;
+        return grids.empty() ? Write(mol) : false;
     }
 
     /// \brief Close the sink and flush any buffered data.
-    virtual void close() = 0;
+    virtual void Close() = 0;
 };
 
 /// \brief Abstract base class for format-specific I/O handlers.
@@ -179,15 +179,15 @@ public:
     /// \brief Return metadata describing this format.
     ///
     /// \returns A FormatInfo structure with format metadata.
-    virtual FormatInfo info() const = 0;
+    virtual FormatInfo Info() const = 0;
 
     /// \brief Create a reader for a file path.
     ///
     /// \param path The file path to read from.
     /// \param config Format-specific configuration (type-erased via std::any).
-    /// \returns A unique_ptr to a MolSource for reading molecules.
-    virtual std::unique_ptr<MolSource> make_reader(const std::string& path,
-                                                   const std::any& config) const = 0;
+    /// \returns A unique_ptr to a Source for reading molecules.
+    virtual std::unique_ptr<Source> MakeReader(const std::string& path,
+                                               const std::any& config) const = 0;
 
     /// \brief Create a reader for an input stream.
     ///
@@ -195,17 +195,17 @@ public:
     ///
     /// \param stream The input stream to read from.
     /// \param config Format-specific configuration (type-erased via std::any).
-    /// \returns A unique_ptr to a MolSource for reading molecules.
-    virtual std::unique_ptr<MolSource> make_reader(OEPlatform::oeifstream& stream,
-                                                   const std::any& config) const;
+    /// \returns A unique_ptr to a Source for reading molecules.
+    virtual std::unique_ptr<Source> MakeReader(OEPlatform::oeifstream& stream,
+                                               const std::any& config) const;
 
     /// \brief Create a writer for a file path.
     ///
     /// \param path The file path to write to.
     /// \param config Format-specific configuration (type-erased via std::any).
-    /// \returns A unique_ptr to a MolSink for writing molecules.
-    virtual std::unique_ptr<MolSink> make_writer(const std::string& path,
-                                                 const std::any& config) const = 0;
+    /// \returns A unique_ptr to a Sink for writing molecules.
+    virtual std::unique_ptr<Sink> MakeWriter(const std::string& path,
+                                             const std::any& config) const = 0;
 };
 
 } // namespace vallis::chem::io

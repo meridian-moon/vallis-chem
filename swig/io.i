@@ -2,6 +2,9 @@
 // SWIG interface file for the vallis.chem.io Python bindings
 %module(package="vallis.chem") _io
 
+// C++ methods are PascalCase; Python sees them as snake_case.
+%rename("%(undercase)s", %$isfunction, %$ismember) "";
+
 %{
 #include "vallis/chem/io.h"
 #include <oechem.h>
@@ -205,8 +208,8 @@ namespace vallis::chem::io {
 
 class FormatRegistry {
 public:
-    static FormatRegistry& instance();
-    std::vector<FormatInfo> formats() const;
+    static FormatRegistry& Instance();
+    std::vector<FormatInfo> Formats() const;
 
 private:
     FormatRegistry();
@@ -384,40 +387,40 @@ using Bytes = std::string;
 // --- string (text) entry points: default std::string<->str typemaps apply ---
 std::string _mol_to_string(const OEChem::OEMolBase& mol, unsigned fmt,
                            unsigned flavor) {
-    return mol_to_string(mol, fmt, flavor);
+    return to_string(mol, fmt, flavor);
 }
 bool _mol_from_string(OEChem::OEMolBase& mol, const std::string& data,
                       unsigned fmt, unsigned flavor) {
-    return mol_from_string(mol, data, fmt, flavor);
+    return from_string(mol, data, fmt, flavor);
 }
 
 // --- bytes entry points: Bytes typemaps apply (binary-safe) ---
 Bytes _mol_to_bytes(const OEChem::OEMolBase& mol, unsigned fmt,
                     unsigned flavor, bool gzip) {
-    return mol_to_bytes(mol, fmt, flavor, gzip);
+    return to_bytes(mol, fmt, flavor, gzip);
 }
 bool _mol_from_bytes(OEChem::OEMolBase& mol, const Bytes& data, unsigned fmt,
                      unsigned flavor, bool gzip) {
-    return mol_from_bytes(mol, data, fmt, flavor, gzip);
+    return from_bytes(mol, data, fmt, flavor, gzip);
 }
 
 // --- format-token entry points: the C++ string overloads, which send the
 // mmCIF tokens to io's adapter. Python calls these for "cif"/"mmcif" only.
 std::string _mol_to_string_token(const OEChem::OEMolBase& mol, const std::string& fmt,
                                  unsigned flavor) {
-    return mol_to_string(mol, fmt, flavor);
+    return to_string(mol, fmt, flavor);
 }
 bool _mol_from_string_token(OEChem::OEMolBase& mol, const std::string& data,
                             const std::string& fmt, unsigned flavor) {
-    return mol_from_string(mol, data, fmt, flavor);
+    return from_string(mol, data, fmt, flavor);
 }
 Bytes _mol_to_bytes_token(const OEChem::OEMolBase& mol, const std::string& fmt,
                           unsigned flavor, bool gzip) {
-    return mol_to_bytes(mol, fmt, flavor, gzip);
+    return to_bytes(mol, fmt, flavor, gzip);
 }
 bool _mol_from_bytes_token(OEChem::OEMolBase& mol, const Bytes& data,
                            const std::string& fmt, unsigned flavor, bool gzip) {
-    return mol_from_bytes(mol, data, fmt, flavor, gzip);
+    return from_bytes(mol, data, fmt, flavor, gzip);
 }
 
 // --- static-build hand-off serializers (see HandoffMol): the molecule crosses
@@ -428,48 +431,48 @@ Bytes _mol_to_bytes_oeb(const Bytes& data, const std::string& kind, unsigned fmt
                         unsigned flavor, bool gzip) {
     HandoffMol local(kind);
     local.Decode(data);
-    return mol_to_bytes(local.Mol(), fmt, flavor, gzip);
+    return to_bytes(local.Mol(), fmt, flavor, gzip);
 }
 std::string _mol_to_string_oeb(const Bytes& data, const std::string& kind, unsigned fmt,
                                unsigned flavor) {
     HandoffMol local(kind);
     local.Decode(data);
-    return mol_to_string(local.Mol(), fmt, flavor);
+    return to_string(local.Mol(), fmt, flavor);
 }
 Bytes _mol_to_bytes_token_oeb(const Bytes& data, const std::string& kind,
                               const std::string& fmt, unsigned flavor, bool gzip) {
     HandoffMol local(kind);
     local.Decode(data);
-    return mol_to_bytes(local.Mol(), fmt, flavor, gzip);
+    return to_bytes(local.Mol(), fmt, flavor, gzip);
 }
 std::string _mol_to_string_token_oeb(const Bytes& data, const std::string& kind,
                                      const std::string& fmt, unsigned flavor) {
     HandoffMol local(kind);
     local.Decode(data);
-    return mol_to_string(local.Mol(), fmt, flavor);
+    return to_string(local.Mol(), fmt, flavor);
 }
 PyObject* _mol_from_bytes_oeb(const std::string& kind, const Bytes& payload, unsigned fmt,
                               unsigned flavor, bool gzip) {
     HandoffMol local(kind);
-    if (!mol_from_bytes(local.Mol(), payload, fmt, flavor, gzip)) Py_RETURN_NONE;
+    if (!from_bytes(local.Mol(), payload, fmt, flavor, gzip)) Py_RETURN_NONE;
     return handoff_bytes(local.Encode());
 }
 PyObject* _mol_from_string_oeb(const std::string& kind, const std::string& payload,
                                unsigned fmt, unsigned flavor) {
     HandoffMol local(kind);
-    if (!mol_from_string(local.Mol(), payload, fmt, flavor)) Py_RETURN_NONE;
+    if (!from_string(local.Mol(), payload, fmt, flavor)) Py_RETURN_NONE;
     return handoff_bytes(local.Encode());
 }
 PyObject* _mol_from_bytes_token_oeb(const std::string& kind, const Bytes& payload,
                                     const std::string& fmt, unsigned flavor, bool gzip) {
     HandoffMol local(kind);
-    if (!mol_from_bytes(local.Mol(), payload, fmt, flavor, gzip)) Py_RETURN_NONE;
+    if (!from_bytes(local.Mol(), payload, fmt, flavor, gzip)) Py_RETURN_NONE;
     return handoff_bytes(local.Encode());
 }
 PyObject* _mol_from_string_token_oeb(const std::string& kind, const std::string& payload,
                                      const std::string& fmt, unsigned flavor) {
     HandoffMol local(kind);
-    if (!mol_from_string(local.Mol(), payload, fmt, flavor)) Py_RETURN_NONE;
+    if (!from_string(local.Mol(), payload, fmt, flavor)) Py_RETURN_NONE;
     return handoff_bytes(local.Encode());
 }
 
@@ -484,31 +487,31 @@ unsigned _resolve_format(const std::string& fmt) { return resolve_format(fmt); }
 %newobject vallis::chem::io::_open_writer;
 
 // Declare the classes for SWIG without constructors (Python never calls them directly)
-// Note: next() takes OEMolBase& (not OEGraphMol&) because the cross-SWIG-runtime
+// Note: Next() takes OEMolBase& (not OEGraphMol&) because the cross-SWIG-runtime
 // pointer extracted from Python openeye.oechem.OEGraphMol objects points to an
 // internal OEMolBase implementation, NOT to an OEGraphMol handle.
 namespace vallis::chem::io {
 class _ReaderHandle {
 public:
-    bool next(OEChem::OEMolBase& mol);
+    bool Next(OEChem::OEMolBase& mol);
     // Position in the input, or -1 when the source does not track one.
-    long long tell();
+    long long Tell();
     // Read mol + up to grids.size() grids (filled in place via the grid-list
     // input typemap). Returns N (>=0), the record's grid count, or -1 at EOF.
-    int next_grids(OEChem::OEMolBase& mol,
-                   const std::vector<OESystem::OEScalarGrid*>& grids);
+    int NextGrids(OEChem::OEMolBase& mol,
+                  const std::vector<OESystem::OEScalarGrid*>& grids);
     // Read mol + all N grids; returns a Python tuple of native OEScalarGrid
     // objects, or None at end-of-stream. Used by with_grids().
-    PyObject* next_grid_tuple(OEChem::OEMolBase& mol);
+    PyObject* NextGridTuple(OEChem::OEMolBase& mol);
     // Static-build hand-off (see HandoffMol): read the next record into a
     // molecule of `kind` ("mc" or "graph") owned by this module's OEChem and
     // return it as OEB bytes, or None at end of stream.
-    PyObject* next_oeb(const std::string& kind);
-    // As next_grids, for the hand-off: returns (n, bytes), or None at EOF.
-    PyObject* next_grids_oeb(const std::string& kind,
-                             const std::vector<OESystem::OEScalarGrid*>& grids);
-    // As next_grid_tuple, for the hand-off: returns (bytes, grids), or None.
-    PyObject* next_grid_tuple_oeb(const std::string& kind);
+    PyObject* NextOeb(const std::string& kind);
+    // As NextGrids, for the hand-off: returns (n, bytes), or None at EOF.
+    PyObject* NextGridsOeb(const std::string& kind,
+                           const std::vector<OESystem::OEScalarGrid*>& grids);
+    // As NextGridTuple, for the hand-off: returns (bytes, grids), or None.
+    PyObject* NextGridTupleOeb(const std::string& kind);
 private:
     _ReaderHandle();
 };
@@ -517,17 +520,17 @@ class _WriterHandle {
 public:
     // Molecule-only write (renamed from append so the Python `append` added via
     // %extend can dispatch without hiding this path). CUBE raises here.
-    bool append_mol(const OEChem::OEMolBase& mol);
+    bool AppendMol(const OEChem::OEMolBase& mol);
     // Write mol + grids (converted from a Python sequence via the input typemap).
-    bool append_grids(const OEChem::OEMolBase& mol,
-                      const std::vector<const OESystem::OEScalarGrid*>& grids);
+    bool AppendGrids(const OEChem::OEMolBase& mol,
+                     const std::vector<const OESystem::OEScalarGrid*>& grids);
     // Static-build hand-off (see HandoffMol): decode OEB bytes made by
     // Python's OEChem into a molecule of `kind` owned by this module's
-    // OEChem, then write it as append_mol / append_grids would.
-    bool append_oeb(const Bytes& data, const std::string& kind);
-    bool append_grids_oeb(const Bytes& data, const std::string& kind,
-                          const std::vector<const OESystem::OEScalarGrid*>& grids);
-    void close();
+    // OEChem, then write it as AppendMol / AppendGrids would.
+    bool AppendOeb(const Bytes& data, const std::string& kind);
+    bool AppendGridsOeb(const Bytes& data, const std::string& kind,
+                        const std::vector<const OESystem::OEScalarGrid*>& grids);
+    void Close();
     ~_WriterHandle();
 private:
     _WriterHandle();
@@ -545,34 +548,34 @@ namespace vallis::chem::io {
 
 class _ReaderHandle {
 public:
-    _ReaderHandle(std::unique_ptr<MolSource> source)
+    _ReaderHandle(std::unique_ptr<Source> source)
         : source_(std::move(source)) {}
 
     /// Read the next molecule into an OEMolBase reference.
     ///
-    /// Dispatches to MolSource::next(OEMolBase&) which is overridden by
-    /// OEChemMolSource for zero-copy reading directly into the Python
+    /// Dispatches to Source::Next(OEMolBase&) which is overridden by
+    /// oechem::Source for zero-copy reading directly into the Python
     /// molecule's OEMolBase implementation. The source is responsible
     /// for clearing the molecule before reading.
-    bool next(OEChem::OEMolBase& mol) {
+    bool Next(OEChem::OEMolBase& mol) {
         if (!source_) return false;
-        return source_->next(mol);
+        return source_->Next(mol);
     }
 
     /// Position in the input, or -1 when the source does not track one.
-    long long tell() {
+    long long Tell() {
         if (!source_) return -1;
-        auto pos = source_->position();
+        auto pos = source_->Position();
         return pos ? static_cast<long long>(*pos) : -1;
     }
 
     /// Read mol + fill up to grids.size() caller-owned grids in place.
     /// Returns N (the record's grid count, >= 0) or -1 at end-of-stream.
-    int next_grids(OEChem::OEMolBase& mol,
-                   const std::vector<OESystem::OEScalarGrid*>& grids) {
+    int NextGrids(OEChem::OEMolBase& mol,
+                  const std::vector<OESystem::OEScalarGrid*>& grids) {
         if (!source_) return -1;
         int n = 0;
-        if (!source_->next(mol, grids, &n)) return -1;
+        if (!source_->Next(mol, grids, &n)) return -1;
         return n;
     }
 
@@ -580,10 +583,10 @@ public:
     /// openeye.oegrid.OEScalarGrid objects. Returns a new reference to the
     /// tuple, or a new reference to Py_None at end-of-stream. Ownership of each
     /// heap grid transfers to the Python object via _vallis_wrap_as_oe_grid.
-    PyObject* next_grid_tuple(OEChem::OEMolBase& mol) {
+    PyObject* NextGridTuple(OEChem::OEMolBase& mol) {
         if (!source_) Py_RETURN_NONE;
         std::vector<OESystem::OEScalarGrid> owned;
-        if (!source_->next(mol, owned)) Py_RETURN_NONE;
+        if (!source_->Next(mol, owned)) Py_RETURN_NONE;
         PyObject* tup = PyTuple_New(static_cast<Py_ssize_t>(owned.size()));
         if (!tup) return NULL;
         for (std::size_t i = 0; i < owned.size(); ++i) {
@@ -605,17 +608,17 @@ public:
     }
 
     /// Hand-off read: the next record as OEB bytes, or None at end of stream.
-    PyObject* next_oeb(const std::string& kind) {
+    PyObject* NextOeb(const std::string& kind) {
         HandoffMol local(kind);
-        if (!next(local.Mol())) Py_RETURN_NONE;
+        if (!Next(local.Mol())) Py_RETURN_NONE;
         return handoff_bytes(local.Encode());
     }
 
     /// Hand-off read with caller-owned grids: (n, bytes), or None at EOF.
-    PyObject* next_grids_oeb(const std::string& kind,
-                             const std::vector<OESystem::OEScalarGrid*>& grids) {
+    PyObject* NextGridsOeb(const std::string& kind,
+                           const std::vector<OESystem::OEScalarGrid*>& grids) {
         HandoffMol local(kind);
-        const int n = next_grids(local.Mol(), grids);
+        const int n = NextGrids(local.Mol(), grids);
         if (n < 0) Py_RETURN_NONE;
         PyObject* data = handoff_bytes(local.Encode());
         if (!data) return NULL;
@@ -623,9 +626,9 @@ public:
     }
 
     /// Hand-off read with all grids: (bytes, grids), or None at EOF.
-    PyObject* next_grid_tuple_oeb(const std::string& kind) {
+    PyObject* NextGridTupleOeb(const std::string& kind) {
         HandoffMol local(kind);
-        PyObject* grids = next_grid_tuple(local.Mol());
+        PyObject* grids = NextGridTuple(local.Mol());
         if (grids == NULL || grids == Py_None) return grids;
         PyObject* data = NULL;
         try {
@@ -642,59 +645,59 @@ public:
     }
 
 private:
-    std::unique_ptr<MolSource> source_;
+    std::unique_ptr<Source> source_;
 };
 
 class _WriterHandle {
 public:
-    _WriterHandle(std::unique_ptr<MolSink> sink)
+    _WriterHandle(std::unique_ptr<Sink> sink)
         : sink_(std::move(sink)) {}
 
-    bool append_mol(const OEChem::OEMolBase& mol) {
-        return sink_ ? sink_->write(mol) : false;
+    bool AppendMol(const OEChem::OEMolBase& mol) {
+        return sink_ ? sink_->Write(mol) : false;
     }
 
-    bool append_grids(const OEChem::OEMolBase& mol,
-                      const std::vector<const OESystem::OEScalarGrid*>& grids) {
-        return sink_ ? sink_->write(mol, grids) : false;
+    bool AppendGrids(const OEChem::OEMolBase& mol,
+                     const std::vector<const OESystem::OEScalarGrid*>& grids) {
+        return sink_ ? sink_->Write(mol, grids) : false;
     }
 
-    bool append_oeb(const Bytes& data, const std::string& kind) {
+    bool AppendOeb(const Bytes& data, const std::string& kind) {
         HandoffMol local(kind);
         local.Decode(data);
-        return append_mol(local.Mol());
+        return AppendMol(local.Mol());
     }
 
-    bool append_grids_oeb(const Bytes& data, const std::string& kind,
-                          const std::vector<const OESystem::OEScalarGrid*>& grids) {
+    bool AppendGridsOeb(const Bytes& data, const std::string& kind,
+                        const std::vector<const OESystem::OEScalarGrid*>& grids) {
         HandoffMol local(kind);
         local.Decode(data);
-        return append_grids(local.Mol(), grids);
+        return AppendGrids(local.Mol(), grids);
     }
 
-    void close() {
+    void Close() {
         if (sink_) {
-            sink_->close();
+            sink_->Close();
             sink_.reset();
         }
     }
 
     ~_WriterHandle() {
-        close();
+        Close();
     }
 
 private:
-    std::unique_ptr<MolSink> sink_;
+    std::unique_ptr<Sink> sink_;
 };
 
 /// Create a reader handle for a file path, handing ``config`` to the handler.
 _ReaderHandle* _open_reader_with(const std::string& path, const std::any& config) {
-    auto* handler = FormatRegistry::instance().lookup(path);
+    auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError(
             "MolIO: unrecognized file extension for '" + path + "'");
     }
-    auto source = handler->make_reader(path, config);
+    auto source = handler->MakeReader(path, config);
     if (!source) {
         throw FileError(
             "MolIO: failed to create reader for '" + path + "'");
@@ -704,12 +707,12 @@ _ReaderHandle* _open_reader_with(const std::string& path, const std::any& config
 
 /// Create a writer handle for a file path, handing ``config`` to the handler.
 _WriterHandle* _open_writer_with(const std::string& path, const std::any& config) {
-    auto* handler = FormatRegistry::instance().lookup(path);
+    auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError(
             "MolIO: unrecognized file extension for '" + path + "'");
     }
-    auto sink = handler->make_writer(path, config);
+    auto sink = handler->MakeWriter(path, config);
     if (!sink) {
         throw FileError(
             "MolIO: failed to create writer for '" + path + "'");

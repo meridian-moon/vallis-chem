@@ -9,7 +9,7 @@
 namespace vallis::chem::io {
 namespace builtin {
 
-FormatInfo FchkHandler::info() const {
+FormatInfo FchkHandler::Info() const {
     return {
         "FCHK",
         {".fchk", ".fch"},
@@ -21,12 +21,11 @@ FormatInfo FchkHandler::info() const {
     };
 }
 
-std::unique_ptr<MolSource> FchkHandler::make_reader(const std::string& path,
-                                                    const std::any&) const {
-    return std::make_unique<FchkMolSource>(path);
+std::unique_ptr<Source> FchkHandler::MakeReader(const std::string& path, const std::any&) const {
+    return std::make_unique<FchkSource>(path);
 }
 
-std::unique_ptr<MolSink> FchkHandler::make_writer(const std::string&, const std::any&) const {
+std::unique_ptr<Sink> FchkHandler::MakeWriter(const std::string&, const std::any&) const {
     throw FormatError("MolIO: FCHK is read-only; writing is not supported");
 }
 

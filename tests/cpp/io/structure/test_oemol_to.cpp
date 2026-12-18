@@ -27,7 +27,7 @@ using namespace vallis::chem::io::structure;
 Structure schrodinger() {
     return MmcifDocument(
                read_text_file(vallis::chem::io::test::fixture_path("schrodinger_style.cif")), "s")
-        .read_block(0);
+        .ReadBlock(0);
 }
 
 TEST(ToOEMol, SchrodingerReadsEveryResidueWithTemplateChemistry) {
@@ -98,14 +98,14 @@ _vallis_pdb_record.value
 }
 
 TEST(ToOEMol, BlockRecordsAtomChainsOfTokenlessUnsequencedEntities) {
-    const Structure s = MmcifDocument(tokenless_unsequenced("A,C"), "t").read_block(0);
+    const Structure s = MmcifDocument(tokenless_unsequenced("A,C"), "t").ReadBlock(0);
     ASSERT_FALSE(s.entities.empty());
     ASSERT_TRUE(s.entities[0].compnd.empty());
     ASSERT_TRUE(s.entities[0].sequence.empty());
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     const std::string block = OEChem::OEGetMMCIFData(mol);
-    EXPECT_EQ(ParsedMetadata(block).entity_atom_chains(),
+    EXPECT_EQ(ParsedMetadata(block).EntityAtomChains(),
               (std::map<std::string, std::vector<std::string>>{{"1", {"A"}}}))
         << block;
     // mmCIF files never carry it.
@@ -122,7 +122,7 @@ TEST(ToOEMol, BlockRecordsNoAtomChainsForSequencedEntities) {
         cif.find(poly), poly.size(),
         poly +
             "_entity_poly_seq.entity_id 1\n_entity_poly_seq.num 1\n_entity_poly_seq.mon_id GLY\n");
-    const Structure s = MmcifDocument(cif, "t").read_block(0);
+    const Structure s = MmcifDocument(cif, "t").ReadBlock(0);
     ASSERT_FALSE(s.entities.empty());
     ASSERT_EQ(s.entities[0].sequence, (std::vector<std::string>{"GLY"}));
     OEChem::OEGraphMol mol;
@@ -152,7 +152,7 @@ _vallis_pdb_record.tag
 _vallis_pdb_record.value
 1 COMPND '    LYSOZYME FROM AN OLDER PROGRAM'
 )") + vallis::chem::io::test::MINIMAL_ATOMS;
-    const Structure s = MmcifDocument(cif, "t").read_block(0);
+    const Structure s = MmcifDocument(cif, "t").ReadBlock(0);
     const auto atomless = std::find_if(s.entities.begin(), s.entities.end(),
                                        [](const Entity& e) { return e.id == "3"; });
     ASSERT_NE(atomless, s.entities.end());
@@ -161,7 +161,7 @@ _vallis_pdb_record.value
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     const std::string block = OEChem::OEGetMMCIFData(mol);
-    EXPECT_EQ(ParsedMetadata(block).entity_atom_chains(),
+    EXPECT_EQ(ParsedMetadata(block).EntityAtomChains(),
               (std::map<std::string, std::vector<std::string>>{{"1", {"A"}}, {"3", {}}}))
         << block;
     EXPECT_NE(block.find("\n3 ?\n"), std::string::npos) << block;
@@ -173,7 +173,7 @@ TEST(ToOEMol, BlockRecordsNoAtomChainsForEntitiesWithCompndTokens) {
     const std::string absent = "_vallis_structure.compnd_absent yes\n";
     ASSERT_NE(cif.find(absent), std::string::npos);
     cif.replace(cif.find(absent), absent.size(), "");
-    const Structure s = MmcifDocument(cif, "t").read_block(0);
+    const Structure s = MmcifDocument(cif, "t").ReadBlock(0);
     ASSERT_FALSE(s.entities.empty());
     ASSERT_FALSE(s.entities[0].compnd.empty());
     OEChem::OEGraphMol mol;
@@ -188,7 +188,7 @@ TEST(ToOEMol, BlockRecordsSeqresNames) {
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol);
     const std::string block = OEChem::OEGetMMCIFData(mol);
-    EXPECT_EQ(ParsedMetadata(block).seqres_names(),
+    EXPECT_EQ(ParsedMetadata(block).SeqresNames(),
               (std::map<std::string, std::string>{
                   {"ALA1", "ALA"}, {"CYS", "CYS"}, {"GLY", "GLY"}, {"SER1", "SER"}}))
         << block;
@@ -202,7 +202,7 @@ TEST(ToOEMol, FlagMatrixEachFlagGatesOnlyItsStep) {
     // perception decides orders and charges.
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("1crn.cif.gz")), "c")
-            .read_block(0);
+            .ReadBlock(0);
     namespace F = OEChem::OEIFlavor::MMCIF;
     OEChem::OEGraphMol all;
     to_oemol(s, 0, all, F::DEFAULT);
@@ -339,7 +339,7 @@ TEST(ToOEMol, ChargelessWwpdbTemplatesLeaveTopologyToPerception) {
                              "1aho.cif.gz", "2buk.cif.gz"}) {
         const Structure with =
             MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path(name)), name)
-                .read_block(0);
+                .ReadBlock(0);
         Structure without = with;
         std::size_t cleared = 0;
         for (Component& c : without.components) {
@@ -523,7 +523,7 @@ TEST(ToOEMol, ConnectionPartnerNamedByLabelAtomIdIsBondedWithoutConnect) {
     namespace F = OEChem::OEIFlavor::MMCIF;
     const Structure s =
         MmcifDocument(std::string("data_t\n") + vallis::chem::io::test::LABEL_ATOM_DISULFIDE, "t")
-            .read_block(0);
+            .ReadBlock(0);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol, F::DEFAULT & ~F::Connect);
     OEChem::OEAtomBase* sg3 = atom_named(mol, 3, "SG");
@@ -533,7 +533,7 @@ TEST(ToOEMol, ConnectionPartnerNamedByLabelAtomIdIsBondedWithoutConnect) {
     // A written and re-read copy still bonds them.
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const Structure again = MmcifDocument(out.str(), "w").read_block(0);
+    const Structure again = MmcifDocument(out.str(), "w").ReadBlock(0);
     OEChem::OEGraphMol mol2;
     to_oemol(again, 0, mol2, F::DEFAULT & ~F::Connect);
     sg3 = atom_named(mol2, 3, "SG");
@@ -596,7 +596,7 @@ ATOM 7 S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SX 2
 ATOM 8 C CB  . CYS A 1 2 ? 3.550  0.100 0.000 1.00 10.00 40 CYS A CB 2
 )",
                                       "t")
-                            .read_block(0);
+                            .ReadBlock(0);
     ASSERT_EQ(s.models.size(), 2u);
     for (std::size_t m = 0; m < 2; ++m) {
         const std::string sg = m == 0 ? "SG" : "SX";
@@ -661,7 +661,7 @@ ATOM 3  S SG1 . CYS A 1 1 ? 0.000  0.100 0.000 1.00 10.00 3  CYS A SG 2
 ATOM 4  S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SG 2
 )",
                                 "t")
-                      .read_block(0);
+                      .ReadBlock(0);
     ASSERT_EQ(s.models.size(), 2u);
     ASSERT_FALSE(s.connections.empty());
     EXPECT_FALSE(needs_label_index(s, s.models[0]));
@@ -690,7 +690,7 @@ ATOM 7  S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SX 2
 ATOM 8  O OX  . CYS A 1 2 ? 2.050  6.100 0.000 1.00 10.00 40 CYS A SG 2
 )",
                                       "t")
-                            .read_block(0);
+                            .ReadBlock(0);
     ASSERT_EQ(s.models.size(), 2u);
     OEChem::OEGraphMol mol;
     to_oemol(s, 1, mol, F::DEFAULT & ~F::Connect);
@@ -715,7 +715,7 @@ ATOM 4  S SG1 . CYS A 1 2 ? 2.050  0.100 0.000 1.00 10.00 40 CYS A SX 2
 ATOM 5  C CB  . CYS A 1 2 ? 3.550  0.100 0.000 1.00 10.00 40 CYS A CB 2
 )",
                                       "t")
-                            .read_block(0);
+                            .ReadBlock(0);
     ASSERT_EQ(s.connections.size(), 1u);
     EXPECT_EQ(s.connections[0].p1.atom, "SG");
     EXPECT_EQ(s.connections[0].p2.atom, "SX");
@@ -783,7 +783,7 @@ HETATM 5 C  C1 . LIG B 2 . ? 5.050  0.000 0.000 1.00 10.00 101 LIG A C1 1
 HETATM 6 CA CA . CA  C 3 . ? 0.000  2.400 0.000 1.00 10.00 201 CA  A CA 1
 )",
                                       "t")
-                            .read_block(0);
+                            .ReadBlock(0);
     ASSERT_EQ(s.connections.size(), 3u);
     OEChem::OEGraphMol mol;
     to_oemol(s, 0, mol, F::DEFAULT & ~F::Connect);
@@ -804,7 +804,7 @@ TEST(ToOEMol, MetalLinksStillWrittenAsLinkRecordsAndStructConnRows) {
     // written _struct_conn rows.
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("2buk.cif.gz")), "2buk")
-            .read_block(0);
+            .ReadBlock(0);
     const auto metalc = std::count_if(s.connections.begin(), s.connections.end(),
                                       [](const Connection& c) { return c.type == "metalc"; });
     ASSERT_EQ(metalc, 9);
@@ -820,7 +820,7 @@ TEST(ToOEMol, MetalLinksStillWrittenAsLinkRecordsAndStructConnRows) {
     // Count by conn_type_id: the row ids are regenerated and say nothing
     // about the type.
     std::size_t rows = 0;
-    for (const RawCategory& c : MmcifDocument(out.str(), "w").raw_categories(0)) {
+    for (const RawCategory& c : MmcifDocument(out.str(), "w").RawCategories(0)) {
         if (c.name != "_struct_conn") continue;
         const auto type = std::find(c.items.begin(), c.items.end(), "conn_type_id");
         ASSERT_NE(type, c.items.end());
@@ -852,7 +852,7 @@ TEST(ToOEMol, OEMolReceivesOneConformerAndMetadata) {
 TEST(ToOEMol, AltLocAOrOneKeptByDefaultAllWithFlag) {
     Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("1aho.cif.gz")), "a")
-            .read_block(0);
+            .ReadBlock(0);
     OEChem::OEGraphMol def, all;
     to_oemol(s, 0, def);
     to_oemol(s, 0, all, OEChem::OEIFlavor::MMCIF::DEFAULT | OEChem::OEIFlavor::MMCIF::ALTLOC);
@@ -900,7 +900,7 @@ HETATM 3 O O1 A EDO B 2 . 10.700 1.200 0.000 101 A
 HETATM 4 O O1 B EDO B 2 . 10.800 1.500 0.000 101 A
 HETATM 5 C C2 B EDO B 2 . 11.100 -0.800 0.000 101 A
 )";
-    const Structure s = MmcifDocument(text, "t").read_block(0);
+    const Structure s = MmcifDocument(text, "t").ReadBlock(0);
     OEChem::OEGraphMol def, all;
     to_oemol(s, 0, def);
     to_oemol(s, 0, all, OEChem::OEIFlavor::MMCIF::DEFAULT | OEChem::OEIFlavor::MMCIF::ALTLOC);
@@ -915,7 +915,7 @@ TEST(ToOEMol, HeaderAttachedToFirstModelOnly) {
     // of a multi-model entry and leave later records bare.
     const Structure s =
         MmcifDocument(read_text_file(vallis::chem::io::test::fixture_path("1l2y.cif.gz")), "l")
-            .read_block(0);
+            .ReadBlock(0);
     ASSERT_GT(s.models.size(), 1u);
     OEChem::OEGraphMol first, second;
     to_oemol(s, 0, first);
@@ -933,7 +933,7 @@ TEST(ToOEMol, PdbTitleWithoutCompndMoleculeGivesNoTitle) {
     // would print a title as COMPND when the record has no HEADER.
     Structure s =
         MmcifDocument(std::string("data_x\n") + vallis::chem::io::test::MINIMAL_ATOMS, "x")
-            .read_block(0);
+            .ReadBlock(0);
     from_pdb_records({{"TITLE ", "    A TITLE RECORD"}}, s);
     ASSERT_EQ(s.meta.title, "A TITLE RECORD");
     OEChem::OEGraphMol from_pdb;
@@ -955,7 +955,7 @@ TEST(ToOEMol, TitleOfAStructureBuiltInMemory) {
     // public API keeps its title whatever the flag says.
     const Structure read =
         MmcifDocument(std::string("data_x\n") + vallis::chem::io::test::MINIMAL_ATOMS, "x")
-            .read_block(0);
+            .ReadBlock(0);
     Structure s;
     s.models = read.models;
     s.meta.title = "A TITLE SET IN MEMORY";
@@ -970,7 +970,7 @@ TEST(ToOEMol, TitleOfAStructureBuiltInMemory) {
     s.meta.pdb_text_upper = false;
     std::ostringstream text;
     write_mmcif_block(s, text);
-    const Structure back = MmcifDocument(text.str(), "memory").read_block(0);
+    const Structure back = MmcifDocument(text.str(), "memory").ReadBlock(0);
     OEChem::OEGraphMol through_mmcif;
     to_oemol(back, 0, through_mmcif);
     EXPECT_EQ(std::string(through_mmcif.GetTitle()), "A TITLE SET IN MEMORY");
@@ -993,7 +993,7 @@ TEST(ToOEMol, TitleSurvivesMmcifWhenNotDerivable) {
     std::ostringstream text;
     write_mmcif_block(s, text);
     OEChem::OEGraphMol back;
-    to_oemol(MmcifDocument(text.str(), "title").read_block(0), 0, back);
+    to_oemol(MmcifDocument(text.str(), "title").ReadBlock(0), 0, back);
     EXPECT_EQ(std::string(back.GetTitle()), "My protein (prepared) v2");
 }
 
@@ -1002,13 +1002,13 @@ TEST(ToOEMol, TitleSurvivesMmcifWhenNotDerivable) {
 std::string title_through_mmcif(const std::string& block_name, const std::string& title) {
     Structure s =
         MmcifDocument(std::string("data_t\n") + vallis::chem::io::test::MINIMAL_ATOMS, "t")
-            .read_block(0);
+            .ReadBlock(0);
     s.block_name = block_name;
     s.meta.molecule_title = title;
     std::ostringstream text;
     write_mmcif_block(s, text);
     OEChem::OEGraphMol back;
-    to_oemol(MmcifDocument(text.str(), "title").read_block(0), 0, back);
+    to_oemol(MmcifDocument(text.str(), "title").ReadBlock(0), 0, back);
     return back.GetTitle();
 }
 
@@ -1024,14 +1024,14 @@ TEST(ToOEMol, EmptyTitleWithoutPairsSurvivesMmcif) {
     // Without pairs the reader would title the record from its block name.
     Structure s =
         MmcifDocument(std::string("data_t\n") + vallis::chem::io::test::MINIMAL_ATOMS, "t")
-            .read_block(0);
+            .ReadBlock(0);
     s.block_name = "named";
     s.meta.molecule_title = "";
     std::ostringstream text;
     write_mmcif_block(s, text);
     EXPECT_NE(text.str().find("_vallis_structure.molecule_title ''"), std::string::npos)
         << text.str();
-    const Structure back = MmcifDocument(text.str(), "title").read_block(0);
+    const Structure back = MmcifDocument(text.str(), "title").ReadBlock(0);
     ASSERT_TRUE(back.meta.molecule_title.has_value());
     EXPECT_EQ(*back.meta.molecule_title, "");
     OEChem::OEGraphMol mol;
@@ -1067,7 +1067,7 @@ TEST(ToOEMol, HeaderlessRecordStaysHeaderlessThroughMmcif) {
     std::ostringstream out;
     write_mmcif_block(from_oemol(second), out);
     OEChem::OEGraphMol back;
-    to_oemol(MmcifDocument(out.str(), "r").read_block(0), 0, back);
+    to_oemol(MmcifDocument(out.str(), "r").ReadBlock(0), 0, back);
     EXPECT_EQ(back.NumAtoms(), second.NumAtoms());
     EXPECT_EQ(std::string(back.GetTitle()), "");
     EXPECT_FALSE(OESystem::OEIter<OEChem::OEPDBDataPair>(OEChem::OEGetPDBDataPairs(back)));
@@ -1078,7 +1078,7 @@ TEST(ToOEMol, ShortResidueNamesRightJustifiedInThreeColumns) {
     // OEChem's PDB reader keeps columns 18-20 verbatim, so " DC" and " CA".
     Structure s =
         MmcifDocument(std::string("data_x\n") + vallis::chem::io::test::MINIMAL_ATOMS, "x")
-            .read_block(0);
+            .ReadBlock(0);
     s.models[0].chains[0].residues[0].name = "DC";
     s.models[0].chains[0].residues[1].name = "ABCDE";
     OEChem::OEGraphMol mol;
@@ -1127,7 +1127,7 @@ TEST(ToOEMol, DerivedLabelIdsStayOffTheMolecule) {
     std::ostringstream out;
     write_mmcif_block(s, out);
     EXPECT_NE(out.str().find("_vallis_structure.labels_derived"), std::string::npos);
-    const Structure back = MmcifDocument(out.str(), "r").read_block(0);
+    const Structure back = MmcifDocument(out.str(), "r").ReadBlock(0);
     EXPECT_EQ(back.meta.labels_derived, s.meta.labels_derived);
     OEChem::OEGraphMol via_mmcif;
     to_oemol(back, 0, via_mmcif);
@@ -1151,7 +1151,7 @@ TEST(ToOEMol, DerivedLabelIdsOfAnEditedMoleculeAreDerivedAfresh) {
     std::ostringstream out;
     write_mmcif_block(s, out);
     OEChem::OEGraphMol mol;
-    to_oemol(MmcifDocument(out.str(), "r").read_block(0), 0, mol);
+    to_oemol(MmcifDocument(out.str(), "r").ReadBlock(0), 0, mol);
     const Residue& last = s.models[0].chains.back().residues.back();
     std::vector<OEChem::OEAtomBase*> removed;
     for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
@@ -1459,7 +1459,7 @@ TEST(ToOEMol, BlockDerivedLabelIdsStayOffTheMolecule) {
 
     std::ostringstream out;
     write_mmcif_block(s, out);
-    const Structure back = MmcifDocument(out.str(), "r").read_block(0);
+    const Structure back = MmcifDocument(out.str(), "r").ReadBlock(0);
     OEChem::OEGraphMol via_mmcif;
     to_oemol(back, 0, via_mmcif);
     EXPECT_TRUE(labels_as_pdb_reader(via_mmcif));
@@ -1505,11 +1505,11 @@ TEST(ToOEMol, EntitiesReadAloneMatchTheFullRead) {
     for (const char* id : {"1crn", "3htb", "1aho", "2buk", "1bna", "1l2y"}) {
         const std::string text =
             read_text_file(vallis::chem::io::test::fixture_path(std::string(id) + ".cif.gz"));
-        cases.emplace_back(text, MmcifDocument(text, id).read_block(0).models);
+        cases.emplace_back(text, MmcifDocument(text, id).ReadBlock(0).models);
     }
     const std::string schrodinger_text =
         read_text_file(vallis::chem::io::test::fixture_path("schrodinger_style.cif"));
-    cases.emplace_back(schrodinger_text, MmcifDocument(schrodinger_text, "s").read_block(0).models);
+    cases.emplace_back(schrodinger_text, MmcifDocument(schrodinger_text, "s").ReadBlock(0).models);
     std::vector<OEChem::OEGraphMol> sources;
     for (const char* pdb : {PDB_ACE_CAP, PDB_THR_MG_HOH}) {
         OEChem::oemolistream ifs;
@@ -1533,8 +1533,8 @@ TEST(ToOEMol, EntitiesReadAloneMatchTheFullRead) {
             for (const Model& m : models)
                 full.models.push_back(labelled ? m : without_label_ids(m));
             alone.models = full.models;
-            parsed.read_into(full);
-            parsed.read_entities_into(alone);
+            parsed.ReadInto(full);
+            parsed.ReadEntitiesInto(alone);
             EXPECT_FALSE(full.entities.empty()) << text.substr(0, 40);
             EXPECT_TRUE(same_entities(alone.entities, full.entities))
                 << text.substr(0, 40) << " labelled " << labelled;
@@ -1548,7 +1548,7 @@ TEST(ToOEMol, WwpdbMmcifKeepsLabelIdsOnTheMolecule) {
             MmcifDocument(
                 read_text_file(vallis::chem::io::test::fixture_path(std::string(id) + ".cif.gz")),
                 id)
-                .read_block(0);
+                .ReadBlock(0);
         EXPECT_TRUE(s.meta.labels_derived.empty()) << id;
         OEChem::OEGraphMol mol;
         to_oemol(s, 0, mol);

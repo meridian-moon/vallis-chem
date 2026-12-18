@@ -27,15 +27,15 @@ struct Cell {
     std::string text;
     bool null_equiv = true;
 
-    static Cell absent() { return {}; }
-    static Cell raw(const std::string& value) { return {RAW, value, true}; }
+    static Cell Absent() { return {}; }
+    static Cell Raw(const std::string& value) { return {RAW, value, true}; }
     /// \brief Model text; empty text is ABSENT.
-    static Cell of(const std::string& value) {
+    static Cell Of(const std::string& value) {
         return value.empty() ? Cell{} : Cell{TEXT, value, false};
     }
     /// \brief Model text whose null reading is \p null_equiv (defaults the
     /// reader fills in, values the reader never stores).
-    static Cell of(const std::string& value, bool null_equiv) {
+    static Cell Of(const std::string& value, bool null_equiv) {
         return value.empty() ? Cell{} : Cell{TEXT, value, null_equiv};
     }
 };

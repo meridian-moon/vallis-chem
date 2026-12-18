@@ -8,7 +8,7 @@
 namespace vallis::chem::io {
 namespace builtin {
 
-FormatInfo CubeHandler::info() const {
+FormatInfo CubeHandler::Info() const {
     return {
         "CUBE", {".cube", ".cub"}, "Gaussian CUBE volumetric format (molecule + scalar grids)",
         true,  // supports_read
@@ -18,13 +18,12 @@ FormatInfo CubeHandler::info() const {
     };
 }
 
-std::unique_ptr<MolSource> CubeHandler::make_reader(const std::string& path,
-                                                    const std::any&) const {
-    return std::make_unique<CubeMolSource>(path);
+std::unique_ptr<Source> CubeHandler::MakeReader(const std::string& path, const std::any&) const {
+    return std::make_unique<CubeSource>(path);
 }
 
-std::unique_ptr<MolSink> CubeHandler::make_writer(const std::string& path, const std::any&) const {
-    return std::make_unique<CubeMolSink>(path);
+std::unique_ptr<Sink> CubeHandler::MakeWriter(const std::string& path, const std::any&) const {
+    return std::make_unique<CubeSink>(path);
 }
 
 } // namespace builtin

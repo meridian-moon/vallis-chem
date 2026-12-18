@@ -66,7 +66,7 @@ void expect_same_molecule(const OEChem::OEMolBase& ours, const OEChem::OEMolBase
 void expect_parity(const std::string& id) {
     const MmcifDocument doc(read_text_file(vallis::chem::io::test::fixture_path(id + ".cif.gz")),
                             id);
-    const Structure s = doc.read_block(0);
+    const Structure s = doc.ReadBlock(0);
     OEChem::oemolistream ifs(vallis::chem::io::test::fixture_path(id + ".pdb.gz"));
     ASSERT_FALSE(s.models.empty());
     for (std::size_t m = 0; m < s.models.size(); ++m) {
@@ -168,7 +168,7 @@ void expect_alt_loc_parity(unsigned int pdb_flavor, unsigned int mmcif_flavor,
     ASSERT_TRUE(ifs.openstring(std::string(ALT_LOC_PDB)));
     OEChem::OEGraphMol theirs, ours;
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, theirs));
-    to_oemol(MmcifDocument(ALT_LOC_CIF, "alt").read_block(0), 0, ours, mmcif_flavor);
+    to_oemol(MmcifDocument(ALT_LOC_CIF, "alt").ReadBlock(0), 0, ours, mmcif_flavor);
 
     std::string their_alt_locs;
     for (const OEChem::OEAtomBase* a : atoms_of(theirs))

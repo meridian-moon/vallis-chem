@@ -17,16 +17,16 @@ namespace vallis::chem::io::builtin {
 ///
 /// With a non-zero ReaderConfig::format, OEChem's warning about an extension
 /// outside its table is suppressed, since the explicit format replaces the
-/// one OEChem would pick. OEChemHandler builds its own sources without this,
+/// one OEChem would pick. oechem::Handler builds its own sources without this,
 /// so its callers still see that warning.
 /// \throws FormatError when OEChem cannot read the format.
 /// \throws FileError when the file cannot be opened.
-std::unique_ptr<MolSource> make_oechem_source(const std::string& path,
-                                              const oechem::ReaderConfig& cfg);
+std::unique_ptr<Source> make_oechem_source(const std::string& path,
+                                           const oechem::ReaderConfig& cfg);
 
 /// \brief The sink counterpart of make_oechem_source.
 /// \throws FormatError when OEChem cannot write the format.
 /// \throws FileError when the file cannot be opened.
-std::unique_ptr<MolSink> make_oechem_sink(const std::string& path, const oechem::WriterConfig& cfg);
+std::unique_ptr<Sink> make_oechem_sink(const std::string& path, const oechem::WriterConfig& cfg);
 
 } // namespace vallis::chem::io::builtin

@@ -11,7 +11,7 @@
 
 namespace vallis::chem::io::test {
 
-class MolRangeTest : public ::testing::Test {
+class ReaderTest : public ::testing::Test {
 protected:
     void SetUp() override {
         tmpdir_ =
@@ -21,7 +21,7 @@ protected:
 
     void TearDown() override { std::filesystem::remove_all(tmpdir_); }
 
-    std::string write_temp_file(int num_mols) {
+    std::string WriteTempFile(int num_mols) {
         std::string path = (tmpdir_ / "test_mols.smi").string();
         OEChem::oemolostream ofs;
         if (!ofs.open(path)) {
@@ -43,8 +43,8 @@ protected:
     std::filesystem::path tmpdir_;
 };
 
-TEST_F(MolRangeTest, IterateProducesCorrectCount) {
-    std::string path = write_temp_file(2);
+TEST_F(ReaderTest, IterateProducesCorrectCount) {
+    std::string path = WriteTempFile(2);
 
     auto range = vallis::chem::io::read(path);
     int count = 0;
@@ -56,8 +56,8 @@ TEST_F(MolRangeTest, IterateProducesCorrectCount) {
     EXPECT_EQ(count, 2);
 }
 
-TEST_F(MolRangeTest, EmptyFile) {
-    std::string path = write_temp_file(0);
+TEST_F(ReaderTest, EmptyFile) {
+    std::string path = WriteTempFile(0);
 
     auto range = vallis::chem::io::read(path);
     int count = 0;
@@ -69,11 +69,11 @@ TEST_F(MolRangeTest, EmptyFile) {
     EXPECT_EQ(count, 0);
 }
 
-TEST_F(MolRangeTest, MoveSemantics) {
-    std::string path = write_temp_file(2);
+TEST_F(ReaderTest, MoveSemantics) {
+    std::string path = WriteTempFile(2);
 
     // Test move construction
-    MolRange range = vallis::chem::io::read(path);
+    Reader range = vallis::chem::io::read(path);
     int count = 0;
 
     for (auto& mol : range) {
@@ -83,7 +83,7 @@ TEST_F(MolRangeTest, MoveSemantics) {
     EXPECT_EQ(count, 2);
 }
 
-TEST_F(MolRangeTest, MoleculeDataPreserved) {
+TEST_F(ReaderTest, MoleculeDataPreserved) {
     std::string path = (tmpdir_ / "test_data.smi").string();
 
     // Write molecules with specific titles and structures
@@ -122,8 +122,8 @@ TEST_F(MolRangeTest, MoleculeDataPreserved) {
     EXPECT_EQ(atom_counts[1], 6); // benzene ring
 }
 
-TEST_F(MolRangeTest, DefaultIterationYieldsOEMol) {
-    std::string path = write_temp_file(2);
+TEST_F(ReaderTest, DefaultIterationYieldsOEMol) {
+    std::string path = WriteTempFile(2);
     auto range = vallis::chem::io::read(path);
     auto it = range.begin();
     ASSERT_NE(it, range.end());
@@ -132,7 +132,7 @@ TEST_F(MolRangeTest, DefaultIterationYieldsOEMol) {
     EXPECT_GT(mol.NumAtoms(), 0u);
 }
 
-TEST_F(MolRangeTest, DefaultIterationPreservesConformers) {
+TEST_F(ReaderTest, DefaultIterationPreservesConformers) {
     std::string path = (tmpdir_ / "mc.oeb").string();
     {
         OEChem::OEMol mc;
@@ -153,22 +153,22 @@ TEST_F(MolRangeTest, DefaultIterationPreservesConformers) {
     EXPECT_EQ(it->NumConfs(), 2u);
 }
 
-TEST_F(MolRangeTest, ReadIntoStreamsIntoCallerMolecule) {
-    std::string path = write_temp_file(3);
+TEST_F(ReaderTest, ReadIntoStreamsIntoCallerMolecule) {
+    std::string path = WriteTempFile(3);
     auto range = vallis::chem::io::read(path);
 
     OEChem::OEMol mol;
     int count = 0;
-    while (range.read_into(mol)) {
+    while (range.ReadInto(mol)) {
         EXPECT_GT(mol.NumAtoms(), 0u);
         ++count;
     }
     EXPECT_EQ(count, 3);
     // Exhausted range returns false again.
-    EXPECT_FALSE(range.read_into(mol));
+    EXPECT_FALSE(range.ReadInto(mol));
 }
 
-TEST_F(MolRangeTest, ReadIntoOEMolPreservesConformers) {
+TEST_F(ReaderTest, ReadIntoOEMolPreservesConformers) {
     std::string path = (tmpdir_ / "mc.oeb").string();
     {
         OEChem::OEMol mc;
@@ -184,14 +184,14 @@ TEST_F(MolRangeTest, ReadIntoOEMolPreservesConformers) {
     }
     auto range = vallis::chem::io::read(path);
     OEChem::OEMol mol;
-    ASSERT_TRUE(range.read_into(mol));
+    ASSERT_TRUE(range.ReadInto(mol));
     EXPECT_EQ(mol.NumConfs(), 2u);
 }
 
-TEST_F(MolRangeTest, AsOEGraphMolYieldsGraphMol) {
-    std::string path = write_temp_file(2);
+TEST_F(ReaderTest, AsOEGraphMolYieldsGraphMol) {
+    std::string path = WriteTempFile(2);
     int count = 0;
-    for (auto& mol : vallis::chem::io::read(path).as<OEChem::OEGraphMol>()) {
+    for (auto& mol : vallis::chem::io::read(path).As<OEChem::OEGraphMol>()) {
         // Binds to OEGraphMol& only if value_type is OEGraphMol.
         OEChem::OEGraphMol& g = mol;
         EXPECT_GT(g.NumAtoms(), 0u);
@@ -200,7 +200,7 @@ TEST_F(MolRangeTest, AsOEGraphMolYieldsGraphMol) {
     EXPECT_EQ(count, 2);
 }
 
-TEST_F(MolRangeTest, AsOEMolPreservesConformers) {
+TEST_F(ReaderTest, AsOEMolPreservesConformers) {
     std::string path = (tmpdir_ / "mc.oeb").string();
     {
         OEChem::OEMol mc;
@@ -214,16 +214,16 @@ TEST_F(MolRangeTest, AsOEMolPreservesConformers) {
         OEChem::OEWriteMolecule(ofs, mc);
         ofs.close();
     }
-    auto typed = vallis::chem::io::read(path).as<OEChem::OEMol>();
+    auto typed = vallis::chem::io::read(path).As<OEChem::OEMol>();
     auto it = typed.begin();
     ASSERT_NE(it, typed.end());
     EXPECT_EQ((*it).NumConfs(), 2u);
 }
 
-TEST_F(MolRangeTest, AsOEQMolReads) {
-    std::string path = write_temp_file(2); // 2 single-conf mols
+TEST_F(ReaderTest, AsOEQMolReads) {
+    std::string path = WriteTempFile(2); // 2 single-conf mols
     int count = 0;
-    for (auto& mol : vallis::chem::io::read(path).as<OEChem::OEQMol>()) {
+    for (auto& mol : vallis::chem::io::read(path).As<OEChem::OEQMol>()) {
         OEChem::OEQMol& q = mol; // binds only if value_type is OEQMol
         EXPECT_GT(q.NumAtoms(), 0u);
         ++count;
@@ -231,7 +231,7 @@ TEST_F(MolRangeTest, AsOEQMolReads) {
     EXPECT_EQ(count, 2);
 }
 
-TEST_F(MolRangeTest, AsTypeConstraintTraits) {
+TEST_F(ReaderTest, AsTypeConstraintTraits) {
     EXPECT_TRUE((std::is_convertible_v<OEChem::OEMol&, OEChem::OEMolBase&>));
     EXPECT_TRUE((std::is_convertible_v<OEChem::OEGraphMol&, OEChem::OEMolBase&>));
     EXPECT_TRUE((std::is_convertible_v<OEChem::OEQMol&, OEChem::OEMolBase&>));

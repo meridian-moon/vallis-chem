@@ -97,7 +97,7 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
     struct Rows {
         std::vector<PdbRecord> all;
         std::array<int, 3> count{};
-        bool complete() const { return count[0] == 1 && count[1] == 1 && count[2] == 1; }
+        bool Complete() const { return count[0] == 1 && count[1] == 1 && count[2] == 1; }
     };
     Rows origx_rows;
     Rows scale_rows;
@@ -155,7 +155,7 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
     const auto map_matrix = [&s, &keep](const Rows& rows, const char* tag, Transform& t,
                                         bool& has) {
         if (rows.all.empty()) return;
-        if (!rows.complete()) {
+        if (!rows.Complete()) {
             keep(rows.all);
             return;
         }
@@ -168,7 +168,7 @@ void read_crystal(const std::vector<PdbRecord>& records, Structure& s) {
     map_matrix(scale_rows, "SCALE", c.scale, c.has_scale);
     for (int serial : mtrix_order) {
         const Rows& rows = mtrix_rows[serial];
-        if (!rows.complete()) {
+        if (!rows.Complete()) {
             keep(rows.all);
             continue;
         }

@@ -22,11 +22,10 @@ namespace vallis::chem::io {
 namespace builtin {
 
 // ============================================================================
-// MmcifMolSource
+// MmcifSource
 // ============================================================================
 
-MmcifMolSource::MmcifMolSource(const std::string& path, const oechem::ReaderConfig& cfg)
-    : path_(path) {
+MmcifSource::MmcifSource(const std::string& path, const oechem::ReaderConfig& cfg) : path_(path) {
     if (cfg.format != 0) {
         // OEChem decompresses through OEPlatform, which reads a truncated or
         // corrupt gzip stream as a clean, shorter text. read_text_file runs
@@ -43,7 +42,7 @@ MmcifMolSource::MmcifMolSource(const std::string& path, const oechem::ReaderConf
     // Parsing the whole document up front makes a syntax error a FormatError
     // at open, and tells mmCIF from small-molecule CIF before any record.
     auto doc = std::make_unique<structure::MmcifDocument>(structure::read_text_file(path), path);
-    if (doc->kind() == structure::DocumentKind::SMALL_MOLECULE) {
+    if (doc->Kind() == structure::DocumentKind::SMALL_MOLECULE) {
         // Not named "small": the Windows SDK defines small as a macro for char.
         oechem::ReaderConfig cif_cfg = cfg;
         cif_cfg.format = OEChem::OEFormat::CIF;
@@ -68,24 +67,24 @@ MmcifMolSource::MmcifMolSource(const std::string& path, const oechem::ReaderConf
     }
 }
 
-MmcifMolSource::~MmcifMolSource() { warn_skipped(); }
+MmcifSource::~MmcifSource() { WarnSkipped(); }
 
-bool MmcifMolSource::next(OEChem::OEGraphMol& mol) {
-    if (delegate_) return delegate_->next(mol);
-    return next(static_cast<OEChem::OEMolBase&>(mol));
+bool MmcifSource::Next(OEChem::OEGraphMol& mol) {
+    if (delegate_) return delegate_->Next(mol);
+    return Next(static_cast<OEChem::OEMolBase&>(mol));
 }
 
-bool MmcifMolSource::next(OEChem::OEMolBase& mol) {
-    if (delegate_) return delegate_->next(mol);
+bool MmcifSource::Next(OEChem::OEMolBase& mol) {
+    if (delegate_) return delegate_->Next(mol);
     // Spec 5.6: the boolean API ends at a bad block, as other io readers
-    // do; try_next() is the way to read past it. The warning is the only
+    // do; TryNext() is the way to read past it. The warning is the only
     // sign that false here is not the end of the file. Staying at the end
     // keeps the Python iterator protocol: no record after StopIteration.
     if (next_failed_) {
         mol.Clear();
         return false;
     }
-    ReadResult r = read_record(mol);
+    ReadResult r = ReadRecord(mol);
     if (r.status == ReadStatus::RecordError) {
         next_failed_ = true;
         OESystem::OEThrow.Warning("%s; reading of '%s' stopped", r.message.c_str(), path_.c_str());
@@ -93,30 +92,30 @@ bool MmcifMolSource::next(OEChem::OEMolBase& mol) {
     return r.status == ReadStatus::Ok;
 }
 
-bool MmcifMolSource::can_resynchronize() const {
-    return delegate_ ? delegate_->can_resynchronize() : true;
+bool MmcifSource::CanResynchronize() const {
+    return delegate_ ? delegate_->CanResynchronize() : true;
 }
 
-std::optional<std::uint64_t> MmcifMolSource::position() {
-    return delegate_ ? delegate_->position() : std::nullopt;
+std::optional<std::uint64_t> MmcifSource::Position() {
+    return delegate_ ? delegate_->Position() : std::nullopt;
 }
 
-ReadResult MmcifMolSource::try_next(OEChem::OEMolBase& mol) {
-    if (delegate_) return delegate_->try_next(mol);
-    return read_record(mol);
+ReadResult MmcifSource::TryNext(OEChem::OEMolBase& mol) {
+    if (delegate_) return delegate_->TryNext(mol);
+    return ReadRecord(mol);
 }
 
-ReadResult MmcifMolSource::read_record(OEChem::OEMolBase& mol) {
+ReadResult MmcifSource::ReadRecord(OEChem::OEMolBase& mol) {
     for (;;) {
         if (!block_) {
-            if (next_block_ >= doc_->num_blocks()) {
+            if (next_block_ >= doc_->NumBlocks()) {
                 mol.Clear();
-                warn_skipped();
+                WarnSkipped();
                 return read_end();
             }
             const std::size_t index = next_block_++;
             try {
-                block_ = std::make_unique<structure::Structure>(doc_->read_block(index));
+                block_ = std::make_unique<structure::Structure>(doc_->ReadBlock(index));
             } catch (const structure::BlockError& e) {
                 mol.Clear();
                 return read_error(e.what(), true);
@@ -139,9 +138,9 @@ ReadResult MmcifMolSource::read_record(OEChem::OEMolBase& mol) {
     }
 }
 
-void MmcifMolSource::warn_skipped() {
+void MmcifSource::WarnSkipped() {
     if (skipped_warned_ || !doc_) return;
-    const auto& blocks = doc_->skipped_blocks();
+    const auto& blocks = doc_->SkippedBlocks();
     if (blocks.empty() && empty_models_ == 0) return;
     skipped_warned_ = true;
     std::string names;
@@ -158,10 +157,10 @@ void MmcifMolSource::warn_skipped() {
 }
 
 // ============================================================================
-// MmcifMolSink
+// MmcifSink
 // ============================================================================
 
-MmcifMolSink::MmcifMolSink(const std::string& path, const oechem::WriterConfig& cfg) : path_(path) {
+MmcifSink::MmcifSink(const std::string& path, const oechem::WriterConfig& cfg) : path_(path) {
     if (cfg.format != 0) {
         delegate_ = make_oechem_sink(path, cfg);
         return;
@@ -181,10 +180,10 @@ MmcifMolSink::MmcifMolSink(const std::string& path, const oechem::WriterConfig& 
     }
 }
 
-MmcifMolSink::~MmcifMolSink() { close(); }
+MmcifSink::~MmcifSink() { Close(); }
 
-bool MmcifMolSink::write(const OEChem::OEMolBase& mol) {
-    if (delegate_) return delegate_->write(mol);
+bool MmcifSink::Write(const OEChem::OEMolBase& mol) {
+    if (delegate_) return delegate_->Write(mol);
     if (out_ == nullptr || output_failed_) return false;
     std::ostringstream block;
     std::string name;
@@ -195,7 +194,7 @@ bool MmcifMolSink::write(const OEChem::OEMolBase& mol) {
         structure::write_mmcif_block(s, block);
     } catch (const vallis::chem::io::Error& e) {
         // A record that writes nothing must not reserve its block name.
-        if (!name.empty()) used_names_.release(name);
+        if (!name.empty()) used_names_.Release(name);
         OESystem::OEThrow.Warning("MolIO: '%s' not written as mmCIF: %s", mol.GetTitle(), e.what());
         return false;
     }
@@ -206,11 +205,11 @@ bool MmcifMolSink::write(const OEChem::OEMolBase& mol) {
     // block would cost compression, so its failures surface on a later
     // block's short write or at close.
     if (ok && !gz_) ok = file_->flush();
-    if (!ok) fail_output();
+    if (!ok) FailOutput();
     return ok;
 }
 
-void MmcifMolSink::fail_output() {
+void MmcifSink::FailOutput() {
     if (output_failed_) return;
     output_failed_ = true;
     OESystem::OEThrow.Warning(
@@ -218,9 +217,9 @@ void MmcifMolSink::fail_output() {
         path_.c_str());
 }
 
-void MmcifMolSink::close() {
+void MmcifSink::Close() {
     if (delegate_) {
-        delegate_->close();
+        delegate_->Close();
         return;
     }
     if (out_ == nullptr) return;
@@ -242,7 +241,7 @@ void MmcifMolSink::close() {
 // MmcifHandler
 // ============================================================================
 
-FormatInfo MmcifHandler::info() const {
+FormatInfo MmcifHandler::Info() const {
     return {
         "mmCIF", {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"}, "Macromolecular CIF (MolIO native)",
         true,  // supports_read
@@ -252,8 +251,8 @@ FormatInfo MmcifHandler::info() const {
     };
 }
 
-std::unique_ptr<MolSource> MmcifHandler::make_reader(const std::string& path,
-                                                     const std::any& config) const {
+std::unique_ptr<Source> MmcifHandler::MakeReader(const std::string& path,
+                                                 const std::any& config) const {
     oechem::ReaderConfig cfg;
     if (config.has_value()) {
         try {
@@ -263,11 +262,11 @@ std::unique_ptr<MolSource> MmcifHandler::make_reader(const std::string& path,
                 "MolIO: mmCIF reader received unexpected config type; using defaults");
         }
     }
-    return std::make_unique<MmcifMolSource>(path, cfg);
+    return std::make_unique<MmcifSource>(path, cfg);
 }
 
-std::unique_ptr<MolSink> MmcifHandler::make_writer(const std::string& path,
-                                                   const std::any& config) const {
+std::unique_ptr<Sink> MmcifHandler::MakeWriter(const std::string& path,
+                                               const std::any& config) const {
     oechem::WriterConfig cfg;
     if (config.has_value()) {
         try {
@@ -277,7 +276,7 @@ std::unique_ptr<MolSink> MmcifHandler::make_writer(const std::string& path,
                 "MolIO: mmCIF writer received unexpected config type; using defaults");
         }
     }
-    return std::make_unique<MmcifMolSink>(path, cfg);
+    return std::make_unique<MmcifSink>(path, cfg);
 }
 
 } // namespace builtin

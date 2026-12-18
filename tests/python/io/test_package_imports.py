@@ -12,7 +12,27 @@ import pytest
 MISMATCH_WARNING = r"^vallis\.chem: OpenEye version mismatch"
 
 
-def test_import_does_not_load_openeye_runtime_modules(monkeypatch, tmp_path):
+@pytest.fixture
+def drop_copied_modules(monkeypatch):
+    """Remove the modules a test imported from its copied package.
+
+    The tests that import a copy of ``vallis.chem`` delete the real modules
+    with ``monkeypatch``, which restores them afterwards, but modules first
+    imported from the copy (``vallis.chem.io`` backed by a stub ``_io``) would
+    otherwise stay in ``sys.modules`` and leak into later tests. Requesting
+    ``monkeypatch`` first makes this teardown run before monkeypatch restores
+    the real modules.
+    """
+    before = set(sys.modules)
+    yield
+    for name in set(sys.modules) - before:
+        if name.split(".")[0] in ("vallis", "openeye"):
+            del sys.modules[name]
+
+
+def test_import_does_not_load_openeye_runtime_modules(
+    monkeypatch, tmp_path, drop_copied_modules
+):
     """Importing vallis.chem.io should not import openeye.libs or openeye.oechem."""
     package = "vallis"
     source_dir = tmp_path / "vallis" / "chem"
@@ -80,6 +100,7 @@ def test_import_does_not_load_openeye_runtime_modules(monkeypatch, tmp_path):
 def test_import_uses_user_cache_for_broken_openeye_runtime_compat_symlink(
     monkeypatch,
     tmp_path,
+    drop_copied_modules,
 ):
     """Broken OpenEye runtime symlinks should not mutate vallis.chem."""
     package = "vallis"
@@ -175,3 +196,11 @@ def test_io_package_does_not_shadow_stdlib_io():
 
     assert io.BytesIO is not None and vio.__name__ == "vallis.chem.io"
     assert "read" in dir(vio)
+
+
+def test_reader_is_the_type_read_returns(sdf_file):
+    """``io.read`` returns an ``io.Reader`` with the snake_case reader methods."""
+    from vallis.chem import io
+    with io.read(sdf_file) as reader:
+        assert type(reader).__name__ == "Reader"
+        assert hasattr(reader, "read_into")

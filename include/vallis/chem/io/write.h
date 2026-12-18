@@ -18,15 +18,15 @@ namespace vallis::chem::io {
 
 /// \brief RAII wrapper for writing molecules to a file.
 ///
-/// Writer manages the lifetime of a MolSink and provides a convenient
+/// Writer manages the lifetime of a Sink and provides a convenient
 /// interface for writing molecules one at a time.
 class Writer {
 public:
-    /// \brief Construct a Writer from a MolSink.
+    /// \brief Construct a Writer from a Sink.
     ///
-    /// \param sink Unique pointer to the MolSink (ownership transferred).
+    /// \param sink Unique pointer to the Sink (ownership transferred).
     /// \param path The file the sink writes to, used in messages (may be empty).
-    explicit Writer(std::unique_ptr<MolSink> sink, std::string path = std::string());
+    explicit Writer(std::unique_ptr<Sink> sink, std::string path = std::string());
 
     /// \brief Destructor automatically closes the sink.
     ~Writer();
@@ -43,30 +43,30 @@ public:
     ///
     /// \param mol The molecule to write.
     /// \returns true if the molecule was successfully written, false on error.
-    bool append(const OEChem::OEMolBase& mol);
+    bool Append(const OEChem::OEMolBase& mol);
 
     /// \brief Write a molecule plus grids to the file.
     ///
     /// Forwards to the sink's grid overload. Returns false if the underlying
-    /// format does not support grids (the default MolSink rejects non-empty
+    /// format does not support grids (the default Sink rejects non-empty
     /// grid lists); grid-capable sinks such as the CUBE handler perform the
     /// write or raise FormatError on invalid input.
     ///
     /// \param mol The molecule to write.
     /// \param grids The grids to write alongside the molecule.
     /// \returns true on success, false otherwise.
-    bool append(const OEChem::OEMolBase& mol,
+    bool Append(const OEChem::OEMolBase& mol,
                 const std::vector<const OESystem::OEScalarGrid*>& grids);
 
     /// \brief Close the writer and flush buffered data.
-    void close();
+    void Close();
 
     /// \brief The file this writer writes to, as given to write() (empty when
     /// the Writer was built from a sink without one).
-    const std::string& path() const { return path_; }
+    const std::string& Path() const { return path_; }
 
 private:
-    std::unique_ptr<MolSink> sink_;
+    std::unique_ptr<Sink> sink_;
     std::string path_;
 };
 
@@ -96,13 +96,13 @@ Writer write(const std::string& path, std::any config);
 /// This template function provides type-safe configuration by resolving the
 /// format handler at compile time.
 ///
-/// \tparam Format The format handler type (must have a static handler() method).
+/// \tparam Format The format handler type (must have a static Handler() method).
 /// \param path The file path to write to.
 /// \param config Format-specific configuration (defaults to default-constructed).
 /// \returns A Writer for writing molecules to the file.
 template <typename Format>
 Writer write(const std::string& path, const typename Format::WriterConfig& config = {}) {
-    auto sink = Format::handler()->make_writer(path, std::any(config));
+    auto sink = Format::Handler()->MakeWriter(path, std::any(config));
     return Writer(std::move(sink), path);
 }
 

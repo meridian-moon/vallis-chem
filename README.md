@@ -233,7 +233,7 @@ for (auto& mol : io::read("molecules.oeb")) {
     std::cout << mol.GetTitle() << " " << mol.NumConfs() << "\n";
 }
 
-// filter and transform take a MolRange and return one; the pipe operator
+// filter and transform take a Reader and return one; the pipe operator
 // streams the result into a writer
 io::transform(
     io::filter(io::read("input.sdf"),
@@ -244,7 +244,7 @@ io::transform(
 
 ### Registering format plugins
 
-A plugin implements a `MolSource` (reading), a `MolSink` (writing) and a
+A plugin implements a `Source` (reading), a `Sink` (writing) and a
 `FormatHandler` that ties them together, then registers the handler at file
 scope:
 

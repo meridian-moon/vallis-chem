@@ -21,22 +21,22 @@ namespace vallis::chem::io {
 /// \brief Read molecules from a file path with auto-detected format.
 ///
 /// \param path The file path to read from.
-/// \returns A MolRange for iterating over molecules in the file.
-MolRange read(const std::string& path);
+/// \returns A Reader for iterating over molecules in the file.
+Reader read(const std::string& path);
 
 /// \brief Read molecules from a file path with format-specific configuration.
 ///
 /// \param path The file path to read from.
 /// \param config Format-specific configuration (type-erased via std::any).
-/// \returns A MolRange for iterating over molecules in the file.
-MolRange read(const std::string& path, std::any config);
+/// \returns A Reader for iterating over molecules in the file.
+Reader read(const std::string& path, std::any config);
 
 /// \brief Read molecules from an input stream.
 ///
 /// \param stream The input stream to read from.
 /// \param format_hint Optional format hint (file extension or format name).
-/// \returns A MolRange for iterating over molecules in the stream.
-MolRange read(OEPlatform::oeifstream& stream, const std::string& format_hint = "");
+/// \returns A Reader for iterating over molecules in the stream.
+Reader read(OEPlatform::oeifstream& stream, const std::string& format_hint = "");
 
 // ============================================================================
 // Tier 2: Compile-time dispatch for type-safe configuration
@@ -47,14 +47,14 @@ MolRange read(OEPlatform::oeifstream& stream, const std::string& format_hint = "
 /// This template function provides type-safe configuration by resolving the
 /// format handler at compile time.
 ///
-/// \tparam Format The format handler type (must have a static handler() method).
+/// \tparam Format The format handler type (must have a static Handler() method).
 /// \param path The file path to read from.
 /// \param config Format-specific configuration (defaults to default-constructed).
-/// \returns A MolRange for iterating over molecules in the file.
+/// \returns A Reader for iterating over molecules in the file.
 template <typename Format>
-MolRange read(const std::string& path, const typename Format::ReaderConfig& config = {}) {
-    auto source = Format::handler()->make_reader(path, std::any(config));
-    return MolRange(std::move(source));
+Reader read(const std::string& path, const typename Format::ReaderConfig& config = {}) {
+    auto source = Format::Handler()->MakeReader(path, std::any(config));
+    return Reader(std::move(source));
 }
 
 } // namespace vallis::chem::io

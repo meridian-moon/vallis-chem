@@ -22,7 +22,7 @@ public:
     /// \brief Access the global FormatRegistry instance.
     ///
     /// \returns Reference to the singleton FormatRegistry.
-    static FormatRegistry& instance();
+    static FormatRegistry& Instance();
 
     // Delete copy and move constructors and assignment operators.
     FormatRegistry(const FormatRegistry&) = delete;
@@ -33,7 +33,7 @@ public:
     /// \brief Register a new format handler.
     ///
     /// \param handler Unique pointer to the handler to register (ownership transferred).
-    void register_handler(std::unique_ptr<FormatHandler> handler);
+    void RegisterHandler(std::unique_ptr<FormatHandler> handler);
 
     /// \brief Look up a format handler by file path.
     ///
@@ -41,18 +41,18 @@ public:
     ///
     /// \param path The file path to match.
     /// \returns Pointer to the matching FormatHandler, or nullptr if not found.
-    const FormatHandler* lookup(const std::string& path) const;
+    const FormatHandler* Lookup(const std::string& path) const;
 
     /// \brief Look up a format handler by file extension.
     ///
     /// \param ext The file extension to match (including leading dot, e.g., ".sdf").
     /// \returns Pointer to the matching FormatHandler, or nullptr if not found.
-    const FormatHandler* lookup_ext(const std::string& ext) const;
+    const FormatHandler* LookupExt(const std::string& ext) const;
 
     /// \brief Get metadata for all registered formats.
     ///
     /// \returns A vector of FormatInfo structures for all registered handlers.
-    std::vector<FormatInfo> formats() const;
+    std::vector<FormatInfo> Formats() const;
 
 private:
     FormatRegistry() = default;
@@ -98,12 +98,12 @@ private:
 
 // Registration at static initialization is the design; an exception there
 // terminates the process, which is the intended outcome for a broken handler.
-#define VALLIS_IO_REGISTER_FORMAT_IMPL(HandlerClass, uid)                \
-    namespace {                                                          \
-    /* NOLINTNEXTLINE(bugprone-throwing-static-initialization) */        \
-    static const bool vallis_io_reg_##uid = [] {                         \
-        ::vallis::chem::io::FormatRegistry::instance().register_handler( \
-            std::make_unique<HandlerClass>());                           \
-        return true;                                                     \
-    }();                                                                 \
+#define VALLIS_IO_REGISTER_FORMAT_IMPL(HandlerClass, uid)               \
+    namespace {                                                         \
+    /* NOLINTNEXTLINE(bugprone-throwing-static-initialization) */       \
+    static const bool vallis_io_reg_##uid = [] {                        \
+        ::vallis::chem::io::FormatRegistry::Instance().RegisterHandler( \
+            std::make_unique<HandlerClass>());                          \
+        return true;                                                    \
+    }();                                                                \
     }

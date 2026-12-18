@@ -212,8 +212,8 @@ TEST(PdbRemark, Remark350SkipsAssemblyWithUnresolvedOperator) {
     s.assemblies.push_back(Assembly{"2", "", "", "", {}, {AssemblyGen{{"A"}, {1, 7}}}});
     vallis::chem::io::test::CapturedWarnings warnings;
     const auto out = to_pdb_records(s);
-    EXPECT_NE(warnings.str().find("assembly '2': unresolved operator id(s) 7"), std::string::npos)
-        << warnings.str();
+    EXPECT_NE(warnings.Str().find("assembly '2': unresolved operator id(s) 7"), std::string::npos)
+        << warnings.Str();
     EXPECT_EQ(out, R(with_preamble({
                        " 350",
                        " 350 BIOMOLECULE: 1",
@@ -231,8 +231,8 @@ TEST(PdbRemark, Remark350OnlyUnresolvedAssemblyWritesNothing) {
     for (const PdbRecord& r : to_pdb_records(s)) {
         EXPECT_NE(r.second.substr(0, 4), " 350") << r.second;
     }
-    EXPECT_NE(warnings.str().find("assembly '1': unresolved operator id(s) 3"), std::string::npos)
-        << warnings.str();
+    EXPECT_NE(warnings.Str().find("assembly '1': unresolved operator id(s) 3"), std::string::npos)
+        << warnings.Str();
 }
 
 TEST(PdbRemark, Remark465And470) {

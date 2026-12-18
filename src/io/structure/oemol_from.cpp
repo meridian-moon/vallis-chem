@@ -894,7 +894,7 @@ bool rederive_label_ids(const ParsedMetadata& parsed, const std::vector<PdbRecor
     if (label_from_block(s.entities, b, s.models) == fingerprint) {
         Structure relabelled;
         relabelled.models = std::move(s.models);
-        parsed.read_into(relabelled);
+        parsed.ReadInto(relabelled);
         // SEQRES or COMPND pairs edited after to_oemol: the block's
         // labels_derived no longer covers the metadata from_oemol installs.
         if (pairs.empty() ||
@@ -1210,7 +1210,7 @@ bool derives_label_ids(const OEChem::OEMolBase& mol, const std::string& fingerpr
     // unlabelled residues. Of that read, rederive_label_ids uses only the
     // entities (the rest of s is dropped here), so they are read alone.
     const ParsedMetadata parsed(std::string(OEChem::OEGetMMCIFData(mol)));
-    parsed.read_entities_into(s);
+    parsed.ReadEntitiesInto(s);
     return rederive_label_ids(parsed, molecule_pairs(mol), fingerprint, built, s);
 }
 
@@ -1232,7 +1232,7 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     const bool has_block = OEChem::OEHasMMCIFData(mol);
     std::optional<ParsedMetadata> parsed;
     if (has_block) parsed.emplace(std::string(OEChem::OEGetMMCIFData(mol)));
-    if (parsed) parsed->read_into(s);
+    if (parsed) parsed->ReadInto(s);
     // The block's strand lists of tokenless polymer entities, before anything
     // below changes them, and the atom chains the block recorded for the
     // unsequenced ones (spec 10.3). A recorded entity gets its strand ids from
@@ -1250,7 +1250,7 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     // does. The pass-2 seed below needs the same membership to tell atomless
     // chains apart.
     const bool polymers_labelled = polymer_labelled(built);
-    if (parsed && polymers_labelled) recorded = parsed->entity_atom_chains();
+    if (parsed && polymers_labelled) recorded = parsed->EntityAtomChains();
     for (Entity& e : s.entities) {
         if (!is_polymer_entity(e) || !e.compnd.empty()) continue;
         listed[e.id] = e.strand_ids;
@@ -1261,7 +1261,7 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
         }
     }
     std::map<std::string, std::string> components;
-    if (parsed) components = parsed->nonpoly_components();
+    if (parsed) components = parsed->NonpolyComponents();
     const std::vector<PdbRecord> pairs = molecule_pairs(mol);
     // to_oemol left off label ids from_oemol had derived, and the molecule
     // with its block still derives them (the block's labels_derived, which
@@ -1279,7 +1279,7 @@ Structure from_oemol(const OEChem::OEMolBase& mol) {
     // The names the block's SEQRES pairs were rendered with, for SEQRES
     // rendering from here on (spec 10.5). Set after rederive_label_ids, which
     // can replace s.
-    if (parsed) s.meta.seqres_names = parsed->seqres_names();
+    if (parsed) s.meta.seqres_names = parsed->SeqresNames();
 
     // Pass 2: the PDB pairs win for every mapped family, but only when they
     // say something the block does not, so an unedited mmCIF -> OEMol ->

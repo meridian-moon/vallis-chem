@@ -326,7 +326,7 @@ struct Metadata {
     /// where that derivation would give another title.
     std::optional<std::string> molecule_title;
     /// Set by from_oemol from the MMCIF block's `_vallis_seqres_names`
-    /// (ParsedMetadata::seqres_names): label component id -> the name the
+    /// (ParsedMetadata::SeqresNames): label component id -> the name the
     /// molecule's SEQRES pairs used for it, written by to_oemol from the
     /// names it rendered those pairs with. SEQRES rendering
     /// takes residues without label_comp_id by exactly these names, so a

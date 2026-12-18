@@ -62,9 +62,9 @@ std::string literal_raw(const std::string& text) { return raw_from_text(text); }
 
 std::string raw_literal(const std::string& raw) { return text_from_raw(raw); }
 
-bool Table::has(const std::string& item) const { return columns.count(lower(item)) != 0; }
+bool Table::Has(const std::string& item) const { return columns.count(lower(item)) != 0; }
 
-Table::Column Table::column(const std::string& item) const {
+Table::Column Table::ResolveColumn(const std::string& item) const {
     Column c;
     c.name = item;
     // Column names are lower case, as are nearly all callers' item names, so
@@ -78,11 +78,11 @@ Table::Column Table::column(const std::string& item) const {
     return c;
 }
 
-std::optional<std::string> Table::raw(std::size_t row, const std::string& item) const {
-    return raw(row, column(item));
+std::optional<std::string> Table::Raw(std::size_t row, const std::string& item) const {
+    return Raw(row, ResolveColumn(item));
 }
 
-std::optional<std::string> Table::raw(std::size_t row, const Column& c) const {
+std::optional<std::string> Table::Raw(std::size_t row, const Column& c) const {
     const std::string* value = cell_at(c, row);
     if (value == nullptr) return std::nullopt;
     // as_string maps '?' and '.' to "", which would lose the distinction
@@ -91,24 +91,24 @@ std::optional<std::string> Table::raw(std::size_t row, const Column& c) const {
     return is_null(*value) ? *value : literal_raw(gemmi::cif::as_string(*value));
 }
 
-std::string Table::str(std::size_t row, const std::string& item, const std::string& dflt) const {
-    return str(row, column(item), dflt);
+std::string Table::Str(std::size_t row, const std::string& item, const std::string& dflt) const {
+    return Str(row, ResolveColumn(item), dflt);
 }
 
-std::string Table::str(std::size_t row, const Column& c, const std::string& dflt) const {
+std::string Table::Str(std::size_t row, const Column& c, const std::string& dflt) const {
     // raw_literal(literal_raw(text)) is text, so the raw value is skipped.
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return dflt;
     return cell_text(*value);
 }
 
-std::optional<double> Table::num(std::size_t row, const std::string& item) const {
-    return num(row, column(item));
+std::optional<double> Table::Num(std::size_t row, const std::string& item) const {
+    return Num(row, ResolveColumn(item));
 }
 
-std::optional<double> Table::num(std::size_t row, const Column& c) const {
+std::optional<double> Table::Num(std::size_t row, const Column& c) const {
     // A bare '?' or '.' is null; any other cell is parsed as the text it
-    // stands for, which raw_literal(raw()) gave before (the round trip is
+    // stands for, which raw_literal(Raw()) gave before (the round trip is
     // the identity), so a quoted '?' is still "not a number: ?".
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return std::nullopt;
@@ -127,11 +127,11 @@ std::optional<double> Table::num(std::size_t row, const Column& c) const {
     return d;
 }
 
-std::optional<int> Table::integer(std::size_t row, const std::string& item) const {
-    return integer(row, column(item));
+std::optional<int> Table::Integer(std::size_t row, const std::string& item) const {
+    return Integer(row, ResolveColumn(item));
 }
 
-std::optional<int> Table::integer(std::size_t row, const Column& c) const {
+std::optional<int> Table::Integer(std::size_t row, const Column& c) const {
     const std::string* value = cell_at(c, row);
     if (value == nullptr || is_null(*value)) return std::nullopt;
     // Only a quoted or text-field cell needs as_string's copy; a plain one is
@@ -150,17 +150,17 @@ std::optional<int> Table::integer(std::size_t row, const Column& c) const {
     return static_cast<int>(n);
 }
 
-std::optional<double> Table::num_if(std::size_t row, const std::string& item) const {
+std::optional<double> Table::NumIf(std::size_t row, const std::string& item) const {
     try {
-        return num(row, item);
+        return Num(row, item);
     } catch (const BlockError&) {
         return std::nullopt;
     }
 }
 
-std::optional<int> Table::integer_if(std::size_t row, const std::string& item) const {
+std::optional<int> Table::IntegerIf(std::size_t row, const std::string& item) const {
     try {
-        return integer(row, item);
+        return Integer(row, item);
     } catch (const BlockError&) {
         return std::nullopt;
     }

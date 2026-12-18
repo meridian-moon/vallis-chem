@@ -13,21 +13,21 @@
 
 namespace vallis::chem::io::builtin {
 
-/// \brief MolSource that reads a Gaussian formatted checkpoint file into one
+/// \brief Source that reads a Gaussian formatted checkpoint file into one
 /// OEMol (atoms + Bohr->Angstrom coordinates) plus QM scalars as typed data.
 ///
-/// An FCHK file holds exactly one molecule; the second next() returns false.
-class FchkMolSource : public MolSource {
+/// An FCHK file holds exactly one molecule; the second Next() returns false.
+class FchkSource : public Source {
 public:
-    explicit FchkMolSource(const std::string& path);
+    explicit FchkSource(const std::string& path);
 
-    bool next(OEChem::OEGraphMol& mol) override;
-    bool next(OEChem::OEMolBase& mol) override;
+    bool Next(OEChem::OEGraphMol& mol) override;
+    bool Next(OEChem::OEMolBase& mol) override;
 
 private:
     /// Parse the single FCHK record from path_ into mol. Returns false once the
     /// record has already been consumed.
-    bool read_record(OEChem::OEMolBase& mol);
+    bool ReadRecord(OEChem::OEMolBase& mol);
 
     std::string path_;
     bool consumed_ = false; // FCHK holds exactly one record
@@ -36,13 +36,13 @@ private:
 /// \brief FormatHandler for Gaussian FCHK files (read-only; no writer).
 class FchkHandler : public FormatHandler {
 public:
-    FormatInfo info() const override;
-    std::unique_ptr<MolSource> make_reader(const std::string& path,
-                                           const std::any& config) const override;
+    FormatInfo Info() const override;
+    std::unique_ptr<Source> MakeReader(const std::string& path,
+                                       const std::any& config) const override;
     /// Writing FCHK is unsupported (a faithful file needs basis/MO data the
     /// reader does not retain); this raises FormatError.
-    std::unique_ptr<MolSink> make_writer(const std::string& path,
-                                         const std::any& config) const override;
+    std::unique_ptr<Sink> MakeWriter(const std::string& path,
+                                     const std::any& config) const override;
 };
 
 } // namespace vallis::chem::io::builtin

@@ -35,17 +35,17 @@ std::string data_path(const char* name) {
 }
 } // namespace
 
-// A minimal MolSource that yields exactly one empty molecule and no grids,
+// A minimal Source that yields exactly one empty molecule and no grids,
 // used to prove the defaulted grid overloads delegate to the molecule path.
-class OneMolSource : public MolSource {
+class OneMolSource : public Source {
 public:
-    // Bring the base grid overloads into scope: declaring next(OEGraphMol&)
-    // otherwise HIDES the inherited next(mol, grids, ...) overloads for calls
+    // Bring the base grid overloads into scope: declaring Next(OEGraphMol&)
+    // otherwise HIDES the inherited Next(mol, grids, ...) overloads for calls
     // made through the OneMolSource static type (C++ name hiding). This test
     // exercises the DEFAULT base implementations, so we must un-hide them.
-    using MolSource::next;
+    using Source::Next;
 
-    bool next(OEChem::OEGraphMol& mol) override {
+    bool Next(OEChem::OEGraphMol& mol) override {
         mol.Clear();
         if (done_) return false;
         done_ = true;
@@ -56,37 +56,37 @@ private:
     bool done_ = false;
 };
 
-TEST(MolSourceGridDefault, GridOverloadDelegatesToMolecule) {
+TEST(SourceGridDefault, GridOverloadDelegatesToMolecule) {
     OneMolSource src;
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid*> grids; // caller supplies none
     int n = -99;
-    EXPECT_TRUE(src.next(mol, grids, &n));  // first record read
+    EXPECT_TRUE(src.Next(mol, grids, &n));  // first record read
     EXPECT_EQ(n, 0);                        // default reports 0 grids
     n = 99;                                 // sentinel: EOF must not touch *num_grids
-    EXPECT_FALSE(src.next(mol, grids, &n)); // EOF
+    EXPECT_FALSE(src.Next(mol, grids, &n)); // EOF
     EXPECT_EQ(n, 99);                       // unchanged on EOF (spec contract)
 }
 
-TEST(MolSourceGridDefault, OwnedGridOverloadClearsGrids) {
+TEST(SourceGridDefault, OwnedGridOverloadClearsGrids) {
     OneMolSource src;
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids(3); // pre-populated
-    EXPECT_TRUE(src.next(mol, grids));
+    EXPECT_TRUE(src.Next(mol, grids));
     EXPECT_TRUE(grids.empty());         // default clears to N=0
-    EXPECT_FALSE(src.next(mol, grids)); // EOF
+    EXPECT_FALSE(src.Next(mol, grids)); // EOF
 }
 
 // A source yielding one record: one molecule + two 1x1x1 grids (values 10, 20).
-class MolWithTwoGridsSource : public MolSource {
+class MolWithTwoGridsSource : public Source {
 public:
-    bool next(OEChem::OEGraphMol& mol) override {
+    bool Next(OEChem::OEGraphMol& mol) override {
         mol.Clear();
         if (done_) return false;
         done_ = true;
         return true;
     }
-    bool next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
+    bool Next(OEChem::OEMolBase& mol, const std::vector<OESystem::OEScalarGrid*>& grids,
               int* num_grids) override {
         mol.Clear();
         if (done_) {
@@ -99,7 +99,7 @@ public:
         if (grids.size() > 1 && grids[1]) grids[1]->SetValues(&v1, 1);
         return true;
     }
-    bool next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) override {
+    bool Next(OEChem::OEMolBase& mol, std::vector<OESystem::OEScalarGrid>& grids) override {
         mol.Clear();
         if (done_) {
             grids.clear();
@@ -117,22 +117,22 @@ private:
     bool done_ = false;
 };
 
-TEST(MolRangeGrids, ReadIntoFillsMinKN) {
-    MolRange range(std::make_unique<MolWithTwoGridsSource>());
+TEST(ReaderGrids, ReadIntoFillsMinKN) {
+    Reader range(std::make_unique<MolWithTwoGridsSource>());
     OEChem::OEMol mol;
     OESystem::OEScalarGrid g0;
     std::vector<OESystem::OEScalarGrid*> grids = {&g0}; // K=1, file N=2
     int n = -1;
-    ASSERT_TRUE(range.read_into(mol, grids, &n));
-    EXPECT_EQ(n, 2);                               // reports file's N
-    EXPECT_FLOAT_EQ(*g0.GetValues(), 10.0f);       // grid 0 filled
-    EXPECT_FALSE(range.read_into(mol, grids, &n)); // EOF -> false
+    ASSERT_TRUE(range.ReadInto(mol, grids, &n));
+    EXPECT_EQ(n, 2);                              // reports file's N
+    EXPECT_FLOAT_EQ(*g0.GetValues(), 10.0f);      // grid 0 filled
+    EXPECT_FALSE(range.ReadInto(mol, grids, &n)); // EOF -> false
 }
 
-TEST(MolRangeGrids, WithGridsYieldsAllN) {
-    MolRange range(std::make_unique<MolWithTwoGridsSource>());
+TEST(ReaderGrids, WithGridsYieldsAllN) {
+    Reader range(std::make_unique<MolWithTwoGridsSource>());
     int rows = 0;
-    for (auto& [mol, grids] : range.with_grids()) {
+    for (auto& [mol, grids] : range.WithGrids()) {
         (void)mol;
         ++rows;
         ASSERT_EQ(grids.size(), 2u);
@@ -144,18 +144,18 @@ TEST(MolRangeGrids, WithGridsYieldsAllN) {
 
 // A sink that records whether the grid write overload was called and with how
 // many grids.
-class RecordingSink : public MolSink {
+class RecordingSink : public Sink {
 public:
-    bool write(const OEChem::OEMolBase&) override {
+    bool Write(const OEChem::OEMolBase&) override {
         mol_writes++;
         return true;
     }
-    bool write(const OEChem::OEMolBase&,
+    bool Write(const OEChem::OEMolBase&,
                const std::vector<const OESystem::OEScalarGrid*>& grids) override {
         last_grid_count = static_cast<int>(grids.size());
         return true;
     }
-    void close() override {}
+    void Close() override {}
     int mol_writes = 0;
     int last_grid_count = -1;
 };
@@ -167,7 +167,7 @@ TEST(WriterGrids, AppendForwardsGrids) {
     OEChem::OEMol mol;
     OESystem::OEScalarGrid g0, g1;
     std::vector<const OESystem::OEScalarGrid*> grids = {&g0, &g1};
-    EXPECT_TRUE(writer.append(mol, grids));
+    EXPECT_TRUE(writer.Append(mol, grids));
     EXPECT_EQ(raw->last_grid_count, 2);
 }
 
@@ -317,10 +317,10 @@ TEST(CubeShape, RejectsTotalElementCeiling) {
 }
 
 TEST(CubeReader, SingleGridReadsMolAndGrid) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("single_grid.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("single_grid.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    ASSERT_TRUE(src.next(mol, grids));
+    ASSERT_TRUE(src.Next(mol, grids));
     EXPECT_EQ(mol.NumAtoms(), 1u);
     ASSERT_EQ(grids.size(), 1u);
     EXPECT_EQ(grids[0].GetXDim(), 2u);
@@ -330,14 +330,14 @@ TEST(CubeReader, SingleGridReadsMolAndGrid) {
     EXPECT_NEAR(grids[0].GetSpacing(), 0.5 * vallis::chem::io::cube::BOHR_TO_ANGSTROM, 1e-5);
     EXPECT_FLOAT_EQ(grids[0].GetValues()[0], 0.0f);
     EXPECT_FLOAT_EQ(grids[0].GetValues()[7], 7.0f);
-    EXPECT_FALSE(src.next(mol, grids)); // one record only
+    EXPECT_FALSE(src.Next(mol, grids)); // one record only
 }
 
 TEST(CubeReader, MoCubeReadsThreeGrids) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("mo_3grid.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("mo_3grid.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    ASSERT_TRUE(src.next(mol, grids));
+    ASSERT_TRUE(src.Next(mol, grids));
     ASSERT_EQ(grids.size(), 3u);
     // orbital-fastest de-interleave: grid0 = {0,10}, grid1 = {1,11}, grid2 = {2,12}
     EXPECT_FLOAT_EQ(grids[0].GetValues()[0], 0.0f);
@@ -347,50 +347,50 @@ TEST(CubeReader, MoCubeReadsThreeGrids) {
 }
 
 TEST(CubeReader, ReadIntoFillsMinKN) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("mo_3grid.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("mo_3grid.cube"));
     OEChem::OEMol mol;
     OESystem::OEScalarGrid g0;
     std::vector<OESystem::OEScalarGrid*> grids = {&g0}; // K=1, N=3
     int n = -1;
-    ASSERT_TRUE(src.next(mol, grids, &n));
+    ASSERT_TRUE(src.Next(mol, grids, &n));
     EXPECT_EQ(n, 3);
     EXPECT_FLOAT_EQ(g0.GetValues()[0], 0.0f);
 }
 
 TEST(CubeReader, SkewedRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("skewed.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("skewed.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 TEST(CubeReader, AnisotropicRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("anisotropic.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("anisotropic.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 TEST(CubeReader, ReflectedRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("reflected.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("reflected.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 TEST(CubeReader, TruncatedVolumetricBlockRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("truncated.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("truncated.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 TEST(CubeReader, AngstromUnitsNoBohrConversion) {
     // Negative voxel counts => coordinates already in Angstrom; spacing stays 0.5.
-    vallis::chem::io::builtin::CubeMolSource src(data_path("angstrom.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("angstrom.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    ASSERT_TRUE(src.next(mol, grids));
+    ASSERT_TRUE(src.Next(mol, grids));
     ASSERT_EQ(grids.size(), 1u);
     EXPECT_NEAR(grids[0].GetSpacing(), 0.5f, 1e-5); // NOT scaled by Bohr factor
     // Atom at (1,0,0) Angstrom stays at x=1.0 (no Bohr->A scaling).
@@ -402,17 +402,17 @@ TEST(CubeReader, AngstromUnitsNoBohrConversion) {
 }
 
 TEST(CubeReader, ZeroVoxelCountRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("zero_dim.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("zero_dim.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 TEST(CubeReader, OversizedVoxelCountRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("oversized_dim.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("oversized_dim.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // Each dimension is within the per-dimension cap (<= 8192), but their product
@@ -420,10 +420,10 @@ TEST(CubeReader, OversizedVoxelCountRejected) {
 // per-dimension guard, and must throw before any buffer is allocated. The file
 // deliberately has no volumetric data, so reaching allocation would hang/OOM.
 TEST(CubeReader, OversizedTotalVoxelCountRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("oversized_total.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("oversized_total.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A header at exactly the accepted maximum element count (8192*8192*2 ==
@@ -431,87 +431,87 @@ TEST(CubeReader, OversizedTotalVoxelCountRejected) {
 // data. Because buffers grow only as values are consumed, this must fail fast
 // with a truncated-block FormatError without pre-allocating the full grid.
 TEST(CubeReader, BoundaryHeaderTruncatedFailsFast) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("boundary_truncated.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("boundary_truncated.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A negative (or otherwise out-of-range) atomic number must be rejected with a
 // FormatError before the narrowing float-to-unsigned cast reaches OpenEye.
 TEST(CubeReader, BadAtomicNumberRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("bad_atomic_number.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("bad_atomic_number.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A non-finite atom coordinate must be rejected rather than corrupting geometry.
 TEST(CubeReader, NonFiniteCoordRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("nonfinite_coord.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("nonfinite_coord.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // LONG_MIN as the atom count must be rejected as FormatError, never passed to
 // std::labs (which is undefined behavior for LONG_MIN).
 TEST(CubeReader, LongMinAtomCountRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("longmin_atom_count.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("longmin_atom_count.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // LONG_MIN as a voxel count must be rejected as FormatError before std::labs.
 TEST(CubeReader, LongMinVoxelCountRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("longmin_voxel_count.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("longmin_voxel_count.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A non-finite origin coordinate must be rejected before it reaches the grid.
 TEST(CubeReader, NonFiniteOriginRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("nonfinite_origin.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("nonfinite_origin.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A coordinate finite as a double (1e308) but overflowing the float range must
 // be rejected rather than silently becoming +/-inf after the narrowing cast.
 TEST(CubeReader, OverflowCoordRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("overflow_coord.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("overflow_coord.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A non-finite volumetric value (inf/nan) must be rejected as corrupt data.
 TEST(CubeReader, NonFiniteVolumetricValueRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("nonfinite_value.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("nonfinite_value.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A file that ends before the two required comment lines must fail cleanly.
 TEST(CubeReader, TruncatedHeaderRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("comment_only.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("comment_only.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // An atom line with only 4 fields must be rejected, not silently completed by
 // splicing a token from the next line. The fixture supplies a compensating
 // extra volumetric value so a non-line-anchored parser would parse "success".
 TEST(CubeReader, ShortAtomLineRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("short_atom_line.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("short_atom_line.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // An MO orbital header that declares more orbitals than it supplies ids for
@@ -520,37 +520,37 @@ TEST(CubeReader, ShortAtomLineRejected) {
 // declares 3 orbitals but lists only 2 ids, then supplies volumetric data whose
 // first value a non-line-anchored parser would misread as the third id.
 TEST(CubeReader, ShortOrbitalHeaderRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("short_orbital_header.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("short_orbital_header.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // An atom line with an extra trailing field must be rejected as malformed
 // rather than silently ignored.
 TEST(CubeReader, ExtraAtomFieldRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("extra_atom_field.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("extra_atom_field.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A fractional atom count (e.g. 1.25) must be rejected, not read as int 1 with
 // the ".25" suffix spliced into the first origin value.
 TEST(CubeReader, FractionalAtomCountRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("fractional_atom_count.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("fractional_atom_count.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 // A fractional voxel count (e.g. 2.5) must be rejected, not read as int 2 with
 // the ".5" suffix spliced into the first axis-vector value.
 TEST(CubeReader, FractionalVoxelCountRejected) {
-    vallis::chem::io::builtin::CubeMolSource src(data_path("fractional_voxel_count.cube"));
+    vallis::chem::io::builtin::CubeSource src(data_path("fractional_voxel_count.cube"));
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    EXPECT_THROW(src.next(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(src.Next(mol, grids), vallis::chem::io::FormatError);
 }
 
 TEST(CubeWriter, RoundTripSingleGridPreservesOriginAndValues) {
@@ -571,16 +571,16 @@ TEST(CubeWriter, RoundTripSingleGridPreservesOriginAndValues) {
     g.SetValues(vals.data(), 8);
 
     {
-        vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+        vallis::chem::io::builtin::CubeSink sink(tmp.string());
         std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-        ASSERT_TRUE(sink.write(mol, grids));
-        sink.close();
+        ASSERT_TRUE(sink.Write(mol, grids));
+        sink.Close();
     }
 
-    vallis::chem::io::builtin::CubeMolSource src(tmp.string());
+    vallis::chem::io::builtin::CubeSource src(tmp.string());
     OEChem::OEMol back;
     std::vector<OESystem::OEScalarGrid> back_grids;
-    ASSERT_TRUE(src.next(back, back_grids));
+    ASSERT_TRUE(src.Next(back, back_grids));
     EXPECT_EQ(back.NumAtoms(), 1u);
     ASSERT_EQ(back_grids.size(), 1u);
     EXPECT_EQ(back_grids[0].GetXDim(), 2u);
@@ -599,49 +599,49 @@ TEST(CubeWriter, RoundTripSingleGridPreservesOriginAndValues) {
 TEST(CubeWriter, WriteWithoutGridRaises) {
     auto tmp = std::filesystem::temp_directory_path() /
                ("oeio_cube_nogrid_" + std::to_string(getpid()) + ".cube");
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
-    EXPECT_THROW(sink.write(mol), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol), vallis::chem::io::FormatError);
     std::filesystem::remove(tmp);
 }
 
 TEST(CubeWriter, MismatchedDimsRaises) {
     auto tmp = std::filesystem::temp_directory_path() /
                ("oeio_cube_dims_" + std::to_string(getpid()) + ".cube");
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     OESystem::OEScalarGrid g0(2, 2, 2, 0, 0, 0, 0.5f);
     OESystem::OEScalarGrid g1(3, 3, 3, 0, 0, 0, 0.5f); // different dims
     std::vector<const OESystem::OEScalarGrid*> grids = {&g0, &g1};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
     std::filesystem::remove(tmp);
 }
 
 TEST(CubeWriter, MismatchedSpacingRaises) {
     auto tmp = std::filesystem::temp_directory_path() /
                ("oeio_cube_spacing_" + std::to_string(getpid()) + ".cube");
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     OESystem::OEScalarGrid g0(2, 2, 2, 0, 0, 0, 0.5f);
     OESystem::OEScalarGrid g1(2, 2, 2, 0, 0, 0, 0.6f); // different spacing
     std::vector<const OESystem::OEScalarGrid*> grids = {&g0, &g1};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
     std::filesystem::remove(tmp);
 }
 
 TEST(CubeWriter, MismatchedOriginRaises) {
     auto tmp = std::filesystem::temp_directory_path() /
                ("oeio_cube_origin_" + std::to_string(getpid()) + ".cube");
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     OESystem::OEScalarGrid g0(2, 2, 2, 0.0f, 0.0f, 0.0f, 0.5f);
     OESystem::OEScalarGrid g1(2, 2, 2, 1.0f, 0.0f, 0.0f, 0.5f); // different midpoint/origin
     std::vector<const OESystem::OEScalarGrid*> grids = {&g0, &g1};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
     std::filesystem::remove(tmp);
 }
 
@@ -661,12 +661,12 @@ TEST(CubeWriter, ZeroAtomMultiGridRaises) {
         pre << sentinel;
     }
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol; // no atoms
     OESystem::OEScalarGrid g0(2, 2, 2, 0.75f, 0.75f, 0.75f, 0.5f);
     OESystem::OEScalarGrid g1(2, 2, 2, 0.75f, 0.75f, 0.75f, 0.5f);
     std::vector<const OESystem::OEScalarGrid*> grids = {&g0, &g1};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     // The pre-existing file must be untouched (not truncated by ofstream open).
     std::ifstream check(tmp.string());
@@ -695,16 +695,16 @@ TEST(CubeWriter, FailedWriteLeavesSinkRetryable) {
     g.SetValues(vals.data(), 8);
     std::vector<const OESystem::OEScalarGrid*> grids = {&g};
 
-    vallis::chem::io::builtin::CubeMolSink bad_sink(bad_path);
-    EXPECT_THROW(bad_sink.write(mol, grids), vallis::chem::io::FileError);
+    vallis::chem::io::builtin::CubeSink bad_sink(bad_path);
+    EXPECT_THROW(bad_sink.Write(mol, grids), vallis::chem::io::FileError);
     // The failed write must not have consumed the single-record slot: a retry
     // still reaches the file-open path and fails with FileError again, NOT the
     // "single record" FormatError that a set written_ flag would produce.
-    EXPECT_THROW(bad_sink.write(mol, grids), vallis::chem::io::FileError);
+    EXPECT_THROW(bad_sink.Write(mol, grids), vallis::chem::io::FileError);
 
     // A fresh sink to a writable path writes successfully.
-    vallis::chem::io::builtin::CubeMolSink good_sink(good.string());
-    EXPECT_TRUE(good_sink.write(mol, grids));
+    vallis::chem::io::builtin::CubeSink good_sink(good.string());
+    EXPECT_TRUE(good_sink.Write(mol, grids));
 
     std::filesystem::remove(good);
 }
@@ -720,12 +720,12 @@ TEST(CubeWriter, ZeroDimGridRejectedAndTargetIntact) {
         pre << sentinel;
     }
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     OESystem::OEScalarGrid g(0, 2, 2, 0.75f, 0.75f, 0.75f, 0.5f); // zero X dim
     std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     std::ifstream check(tmp.string());
     std::string contents((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
@@ -744,7 +744,7 @@ TEST(CubeWriter, NonFiniteGridValueRejectedAndTargetIntact) {
         pre << sentinel;
     }
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     OESystem::OEScalarGrid g(2, 2, 2, 0.75f, 0.75f, 0.75f, 0.5f);
@@ -752,7 +752,7 @@ TEST(CubeWriter, NonFiniteGridValueRejectedAndTargetIntact) {
     vals[3] = std::numeric_limits<float>::infinity(); // non-finite value
     g.SetValues(vals.data(), 8);
     std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     std::ifstream check(tmp.string());
     std::string contents((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
@@ -773,8 +773,8 @@ TEST(CubeWriter, SecondWriteRejectedAndFirstRecordIntact) {
     g.SetValues(vals.data(), 8);
     std::vector<const OESystem::OEScalarGrid*> grids = {&g};
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
-    ASSERT_TRUE(sink.write(mol, grids));
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
+    ASSERT_TRUE(sink.Write(mol, grids));
 
     // Capture the first record's bytes, then attempt a second write.
     std::ifstream after_first(tmp.string());
@@ -782,7 +782,7 @@ TEST(CubeWriter, SecondWriteRejectedAndFirstRecordIntact) {
                                      std::istreambuf_iterator<char>());
     ASSERT_FALSE(first_contents.empty());
 
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     // The first record must remain intact after the rejected second write.
     std::ifstream after_second(tmp.string());
@@ -803,15 +803,15 @@ TEST(CubeWriter, ZeroAtomSingleGridRoundTrips) {
     std::vector<float> vals = {0, 1, 2, 3, 4, 5, 6, 7};
     g.SetValues(vals.data(), 8);
     {
-        vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+        vallis::chem::io::builtin::CubeSink sink(tmp.string());
         std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-        ASSERT_TRUE(sink.write(mol, grids));
-        sink.close();
+        ASSERT_TRUE(sink.Write(mol, grids));
+        sink.Close();
     }
-    vallis::chem::io::builtin::CubeMolSource src(tmp.string());
+    vallis::chem::io::builtin::CubeSource src(tmp.string());
     OEChem::OEMol back;
     std::vector<OESystem::OEScalarGrid> back_grids;
-    ASSERT_TRUE(src.next(back, back_grids));
+    ASSERT_TRUE(src.Next(back, back_grids));
     EXPECT_EQ(back.NumAtoms(), 0u);
     ASSERT_EQ(back_grids.size(), 1u);
     EXPECT_FLOAT_EQ(back_grids[0].GetValues()[5], 5.0f);
@@ -831,14 +831,14 @@ TEST(CubeWriter, DummyAtomZeroZRejectedAndTargetIntact) {
         pre << sentinel;
     }
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(0); // dummy atom, Z == 0
     OESystem::OEScalarGrid g(2, 2, 2, 0.75f, 0.75f, 0.75f, 0.5f);
     std::vector<float> vals = {0, 1, 2, 3, 4, 5, 6, 7};
     g.SetValues(vals.data(), 8);
     std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     std::ifstream check(tmp.string());
     std::string contents((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
@@ -859,14 +859,14 @@ TEST(CubeWriter, OversizedDimRejectedAndTargetIntact) {
         pre << sentinel;
     }
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     OESystem::OEScalarGrid g(8193, 1, 1, 0.75f, 0.75f, 0.75f, 0.5f); // > 8192
     std::vector<float> vals(8193, 0.0f);
     g.SetValues(vals.data(), 8193);
     std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     std::ifstream check(tmp.string());
     std::string contents((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
@@ -886,7 +886,7 @@ TEST(CubeWriter, TooManyGridsRejectedAndTargetIntact) {
         pre << sentinel;
     }
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     std::vector<OESystem::OEScalarGrid> owned;
@@ -900,7 +900,7 @@ TEST(CubeWriter, TooManyGridsRejectedAndTargetIntact) {
     std::vector<const OESystem::OEScalarGrid*> grids;
     grids.reserve(owned.size());
     for (const auto& g : owned) grids.push_back(&g);
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     std::ifstream check(tmp.string());
     std::string contents((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
@@ -920,7 +920,7 @@ TEST(CubeWriter, DegenerateTinySpacingRejectedAndTargetIntact) {
         pre << sentinel;
     }
 
-    vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+    vallis::chem::io::builtin::CubeSink sink(tmp.string());
     OEChem::OEMol mol;
     mol.NewAtom(6);
     // 1e-7 A -> ~1.9e-7 Bohr, below AXIS_TOL (1e-6).
@@ -928,7 +928,7 @@ TEST(CubeWriter, DegenerateTinySpacingRejectedAndTargetIntact) {
     std::vector<float> vals = {0, 1, 2, 3, 4, 5, 6, 7};
     g.SetValues(vals.data(), 8);
     std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-    EXPECT_THROW(sink.write(mol, grids), vallis::chem::io::FormatError);
+    EXPECT_THROW(sink.Write(mol, grids), vallis::chem::io::FormatError);
 
     std::ifstream check(tmp.string());
     std::string contents((std::istreambuf_iterator<char>(check)), std::istreambuf_iterator<char>());
@@ -954,16 +954,16 @@ TEST(CubeWriter, RoundTripPreservesNonRoundValues) {
     g.SetValues(vals.data(), 8);
 
     {
-        vallis::chem::io::builtin::CubeMolSink sink(tmp.string());
+        vallis::chem::io::builtin::CubeSink sink(tmp.string());
         std::vector<const OESystem::OEScalarGrid*> grids = {&g};
-        ASSERT_TRUE(sink.write(mol, grids));
-        sink.close();
+        ASSERT_TRUE(sink.Write(mol, grids));
+        sink.Close();
     }
 
-    vallis::chem::io::builtin::CubeMolSource src(tmp.string());
+    vallis::chem::io::builtin::CubeSource src(tmp.string());
     OEChem::OEMol back;
     std::vector<OESystem::OEScalarGrid> back_grids;
-    ASSERT_TRUE(src.next(back, back_grids));
+    ASSERT_TRUE(src.Next(back, back_grids));
     ASSERT_EQ(back.NumAtoms(), 1u);
     ASSERT_EQ(back_grids.size(), 1u);
 
@@ -989,22 +989,22 @@ TEST(CubeWriter, RoundTripPreservesNonRoundValues) {
 // hence its static registration -- is not dropped by the linker.
 TEST(CubeHandler, RegistersForCubeExtensions) {
     vallis::chem::io::oeio_force_link_cube_handler(); // ensure the TU is linked in
-    auto* h = vallis::chem::io::FormatRegistry::instance().lookup("foo.cube");
+    auto* h = vallis::chem::io::FormatRegistry::Instance().Lookup("foo.cube");
     ASSERT_NE(h, nullptr);
-    EXPECT_EQ(h->info().name, "CUBE");
-    EXPECT_NE(vallis::chem::io::FormatRegistry::instance().lookup("bar.cub"), nullptr);
+    EXPECT_EQ(h->Info().name, "CUBE");
+    EXPECT_NE(vallis::chem::io::FormatRegistry::Instance().Lookup("bar.cub"), nullptr);
 }
 
 // A reader created through the handler must parse a real CUBE record.
 TEST(CubeHandler, MakesWorkingReader) {
     vallis::chem::io::oeio_force_link_cube_handler();
-    auto* h = vallis::chem::io::FormatRegistry::instance().lookup("x.cube");
+    auto* h = vallis::chem::io::FormatRegistry::Instance().Lookup("x.cube");
     ASSERT_NE(h, nullptr);
-    auto src = h->make_reader(data_path("single_grid.cube"), std::any{});
+    auto src = h->MakeReader(data_path("single_grid.cube"), std::any{});
     ASSERT_NE(src, nullptr);
     OEChem::OEMol mol;
     std::vector<OESystem::OEScalarGrid> grids;
-    ASSERT_TRUE(src->next(mol, grids));
+    ASSERT_TRUE(src->Next(mol, grids));
     EXPECT_EQ(grids.size(), 1u);
 }
 

@@ -41,7 +41,7 @@ public:
     ~CapturedWarnings() { OESystem::OEThrow.SetOutputStream(OEPlatform::oeerr); }
     CapturedWarnings(const CapturedWarnings&) = delete;
     CapturedWarnings& operator=(const CapturedWarnings&) = delete;
-    std::string str() { return text_.str(); }
+    std::string Str() { return text_.str(); }
 
 private:
     OEPlatform::oeosstream text_;

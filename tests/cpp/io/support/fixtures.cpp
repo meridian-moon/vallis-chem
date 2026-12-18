@@ -50,10 +50,10 @@ std::string describe(const OEChem::OEAtomBase* a, std::size_t idx) {
 class Diffs {
 public:
     explicit Diffs(std::string what) : what_(std::move(what)) {}
-    void add(const std::string& line) {
+    void Add(const std::string& line) {
         if (count_++ < MAX_LISTED) text_ += "\n  " + line;
     }
-    ::testing::AssertionResult result() const {
+    ::testing::AssertionResult Result() const {
         if (count_ == 0) return ::testing::AssertionSuccess();
         auto failure = ::testing::AssertionFailure()
                        << count_ << " " << what_ << " differ" << text_;
@@ -260,9 +260,9 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
         cmp("model", ra.GetModelNumber(), rb.GetModelNumber());
         cmp("fragment", ra.GetFragmentNumber(), rb.GetFragmentNumber());
         cmp("secstruct", ra.GetSecondaryStructure(), rb.GetSecondaryStructure());
-        if (!fields.empty()) d.add(describe(b, i) + ":" + fields);
+        if (!fields.empty()) d.Add(describe(b, i) + ":" + fields);
     }
-    return d.result();
+    return d.Result();
 }
 
 ::testing::AssertionResult charges_match(const std::vector<const OEChem::OEAtomBase*>& ours,
@@ -270,11 +270,11 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
     Diffs d("formal charges");
     for (std::size_t i = 0; i < ours.size(); ++i) {
         if (ours[i]->GetFormalCharge() != theirs[i]->GetFormalCharge()) {
-            d.add(describe(theirs[i], i) + ": ours=" + show(ours[i]->GetFormalCharge()) +
+            d.Add(describe(theirs[i], i) + ": ours=" + show(ours[i]->GetFormalCharge()) +
                   " theirs=" + show(theirs[i]->GetFormalCharge()));
         }
     }
-    return d.result();
+    return d.Result();
 }
 
 ::testing::AssertionResult bonds_match(const OEChem::OEMolBase& our_mol,
@@ -290,15 +290,15 @@ std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {
     for (const auto& [k, order] : a) {
         const auto it = b.find(k);
         if (it == b.end()) {
-            d.add("only ours: " + label(k) + " order " + show(order));
+            d.Add("only ours: " + label(k) + " order " + show(order));
         } else if (it->second != order) {
-            d.add("order: " + label(k) + " ours=" + show(order) + " theirs=" + show(it->second));
+            d.Add("order: " + label(k) + " ours=" + show(order) + " theirs=" + show(it->second));
         }
     }
     for (const auto& [k, order] : b) {
-        if (a.count(k) == 0) d.add("only theirs: " + label(k) + " order " + show(order));
+        if (a.count(k) == 0) d.Add("only theirs: " + label(k) + " order " + show(order));
     }
-    return d.result();
+    return d.Result();
 }
 
 } // namespace vallis::chem::io::test

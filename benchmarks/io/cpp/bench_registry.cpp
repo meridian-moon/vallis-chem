@@ -11,36 +11,36 @@ static struct _BenchForceLink {
 } _bench_force_link;
 
 static void BM_LookupSimpleExt(benchmark::State& state) {
-    const auto& registry = vallis::chem::io::FormatRegistry::instance();
+    const auto& registry = vallis::chem::io::FormatRegistry::Instance();
     for (auto _ : state) {
-        auto* handler = registry.lookup("molecules.sdf");
+        auto* handler = registry.Lookup("molecules.sdf");
         benchmark::DoNotOptimize(handler);
     }
 }
 BENCHMARK(BM_LookupSimpleExt);
 
 static void BM_LookupCompoundExt(benchmark::State& state) {
-    const auto& registry = vallis::chem::io::FormatRegistry::instance();
+    const auto& registry = vallis::chem::io::FormatRegistry::Instance();
     for (auto _ : state) {
-        auto* handler = registry.lookup("molecules.sdf.gz");
+        auto* handler = registry.Lookup("molecules.sdf.gz");
         benchmark::DoNotOptimize(handler);
     }
 }
 BENCHMARK(BM_LookupCompoundExt);
 
 static void BM_LookupMiss(benchmark::State& state) {
-    const auto& registry = vallis::chem::io::FormatRegistry::instance();
+    const auto& registry = vallis::chem::io::FormatRegistry::Instance();
     for (auto _ : state) {
-        auto* handler = registry.lookup("molecules.unknown");
+        auto* handler = registry.Lookup("molecules.unknown");
         benchmark::DoNotOptimize(handler);
     }
 }
 BENCHMARK(BM_LookupMiss);
 
 static void BM_LookupExtDirect(benchmark::State& state) {
-    const auto& registry = vallis::chem::io::FormatRegistry::instance();
+    const auto& registry = vallis::chem::io::FormatRegistry::Instance();
     for (auto _ : state) {
-        auto* handler = registry.lookup_ext(".sdf");
+        auto* handler = registry.LookupExt(".sdf");
         benchmark::DoNotOptimize(handler);
     }
 }

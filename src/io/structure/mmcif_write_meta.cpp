@@ -36,24 +36,24 @@ namespace {
 std::string ins_text(char icode) { return icode == ' ' ? std::string() : std::string(1, icode); }
 
 /// An integer the reader defaults to \p dflt when null.
-Cell integer(long v, long dflt = 0) { return Cell::of(std::to_string(v), v == dflt); }
+Cell integer(long v, long dflt = 0) { return Cell::Of(std::to_string(v), v == dflt); }
 
 /// A real number the reader defaults to \p dflt when null.
-Cell real(double v, double dflt = 0.0) { return Cell::of(format_real(v), v == dflt); }
+Cell real(double v, double dflt = 0.0) { return Cell::Of(format_real(v), v == dflt); }
 
 /// A value the reader never stores in the model, so any value (a null
 /// included) reads back the same.
-Cell unstored(const std::string& v) { return Cell::of(v, true); }
+Cell unstored(const std::string& v) { return Cell::Of(v, true); }
 
 void put(Row& row, const char* item, const Cell& cell) { row.emplace_back(item, cell); }
 
 /// The four residue items read by the reader's residue_at.
 void put_residue(Row& row, const ResidueId& id, const char* comp, const char* asym, const char* seq,
                  const char* ins) {
-    put(row, comp, Cell::of(id.name));
-    put(row, asym, Cell::of(id.chain));
+    put(row, comp, Cell::Of(id.name));
+    put(row, asym, Cell::Of(id.chain));
     put(row, seq, integer(id.seq_num));
-    put(row, ins, Cell::of(ins_text(id.icode)));
+    put(row, ins, Cell::Of(ins_text(id.icode)));
 }
 
 /// The twelve matrix and vector items of \p t, defaults of the identity.
@@ -162,16 +162,16 @@ std::vector<Row> entry_rows(const Structure& s, const std::string& category) {
     Row row;
     bool any = false;
     if (category == "_entry") {
-        put(row, "id", Cell::of(entry));
+        put(row, "id", Cell::Of(entry));
         any = !entry.empty();
     } else if (category == "_struct_keywords") {
         put(row, "entry_id", unstored(entry));
-        put(row, "pdbx_keywords", Cell::of(m.classification));
-        put(row, "text", Cell::of(m.keywords));
+        put(row, "pdbx_keywords", Cell::Of(m.classification));
+        put(row, "text", Cell::Of(m.keywords));
         any = !m.classification.empty() || !m.keywords.empty();
     } else if (category == "_struct") {
         put(row, "entry_id", unstored(entry));
-        put(row, "title", Cell::of(m.title));
+        put(row, "title", Cell::Of(m.title));
         any = !m.title.empty();
     }
     if (!any && !has_extra(s, category, compose_key({entry}))) return {};
@@ -182,7 +182,7 @@ std::vector<Row> exptl_rows(const Structure& s) {
     std::vector<Row> rows;
     rows.reserve(s.meta.methods.size());
     for (const std::string& method : s.meta.methods) {
-        rows.push_back({{"entry_id", unstored(entry_key(s.meta))}, {"method", Cell::of(method)}});
+        rows.push_back({{"entry_id", unstored(entry_key(s.meta))}, {"method", Cell::Of(method)}});
     }
     return rows;
 }
@@ -192,7 +192,7 @@ std::vector<Row> author_rows(const Structure& s) {
     rows.reserve(s.meta.authors.size());
     for (std::size_t i = 0; i < s.meta.authors.size(); ++i) {
         rows.push_back(
-            {{"name", Cell::of(s.meta.authors[i])}, {"pdbx_ordinal", unstored(ordinal_key(i))}});
+            {{"name", Cell::Of(s.meta.authors[i])}, {"pdbx_ordinal", unstored(ordinal_key(i))}});
     }
     return rows;
 }
@@ -207,26 +207,26 @@ std::vector<Row> entity_rows(const Structure& s) {
     std::vector<Row> rows;
     for (const Entity& e : s.entities) {
         Row row;
-        put(row, "id", Cell::of(e.id));
-        put(row, "type", Cell::of(written_entity_type(e)));
+        put(row, "id", Cell::Of(e.id));
+        put(row, "type", Cell::Of(written_entity_type(e)));
         // PDB records give the name only as the MOLECULE token.
         put(row, "pdbx_description",
-            Cell::of(e.description.empty() ? token(e.compnd, "MOLECULE") : e.description));
+            Cell::Of(e.description.empty() ? token(e.compnd, "MOLECULE") : e.description));
         // COMPND-only items are held for polymers alone.
         const bool polymer = is_polymer(e);
-        put(row, "pdbx_fragment", Cell::of(polymer ? token(e.compnd, "FRAGMENT") : ""));
-        put(row, "pdbx_ec", Cell::of(polymer ? token(e.compnd, "EC") : ""));
-        put(row, "details", Cell::of(polymer ? token(e.compnd, "OTHER_DETAILS") : ""));
+        put(row, "pdbx_fragment", Cell::Of(polymer ? token(e.compnd, "FRAGMENT") : ""));
+        put(row, "pdbx_ec", Cell::Of(polymer ? token(e.compnd, "EC") : ""));
+        put(row, "details", Cell::Of(polymer ? token(e.compnd, "OTHER_DETAILS") : ""));
         // ENGINEERED and MUTATION are derived from these unmodelled items; a
         // filed value (always present for a block read from mmCIF) replaces them.
         if (polymer) {
             const bool synthetic = !e.source.empty() && e.source[0].first == "SYNTHETIC";
             if (synthetic) {
-                put(row, "src_method", Cell::of("syn"));
+                put(row, "src_method", Cell::Of("syn"));
             } else if (token(e.compnd, "ENGINEERED") == "YES") {
-                put(row, "src_method", Cell::of("man"));
+                put(row, "src_method", Cell::Of("man"));
             }
-            if (token(e.compnd, "MUTATION") == "YES") put(row, "pdbx_mutation", Cell::of("YES"));
+            if (token(e.compnd, "MUTATION") == "YES") put(row, "pdbx_mutation", Cell::Of("YES"));
         }
         rows.push_back(std::move(row));
     }
@@ -238,7 +238,7 @@ std::vector<Row> name_com_rows(const Structure& s) {
     for (const Entity& e : s.entities) {
         const std::string synonym = is_polymer(e) ? token(e.compnd, "SYNONYM") : "";
         if (synonym.empty()) continue;
-        rows.push_back({{"entity_id", Cell::of(e.id)}, {"name", Cell::of(synonym)}});
+        rows.push_back({{"entity_id", Cell::Of(e.id)}, {"name", Cell::Of(synonym)}});
     }
     return rows;
 }
@@ -252,9 +252,9 @@ std::vector<Row> poly_rows(const Structure& s) {
             (derived || !is_polymer(e))) {
             continue;
         }
-        rows.push_back({{"entity_id", Cell::of(e.id)},
-                        {"type", Cell::of(e.polymer_type)},
-                        {"pdbx_strand_id", Cell::of(join(e.strand_ids, ","), derived)}});
+        rows.push_back({{"entity_id", Cell::Of(e.id)},
+                        {"type", Cell::Of(e.polymer_type)},
+                        {"pdbx_strand_id", Cell::Of(join(e.strand_ids, ","), derived)}});
     }
     return rows;
 }
@@ -289,7 +289,7 @@ std::vector<Row> source_rows(const Structure& s, const std::string& category) {
     for (const Entity& e : s.entities) {
         if (source_category(e) != lower(category)) continue;
         Row row;
-        put(row, "entity_id", Cell::of(e.id));
+        put(row, "entity_id", Cell::Of(e.id));
         // A filed null id replaces the default (it reads back as no id). A
         // row read without the column files nothing (a null would be filed),
         // so it is written without one: absent, but keyed by the default id
@@ -299,9 +299,9 @@ std::vector<Row> source_rows(const Structure& s, const std::string& category) {
             !filed(s, category, compose_key({e.id, source_row_id(e)}), "pdbx_src_id");
         put(row, "pdbx_src_id",
             no_column ? Cell{Cell::ABSENT, source_row_id(e), true}
-                      : Cell::of(source_row_id(e), e.source_id.empty()));
+                      : Cell::Of(source_row_id(e), e.source_id.empty()));
         // A token the carrier has no item for has nowhere to go in this row.
-        for (const TokenCarrier& tc : table) put(row, tc.item, Cell::of(token(e.source, tc.token)));
+        for (const TokenCarrier& tc : table) put(row, tc.item, Cell::Of(token(e.source, tc.token)));
         rows.push_back(std::move(row));
     }
     return rows;
@@ -366,9 +366,9 @@ std::vector<Row> struct_ref_rows(const Structure& s) {
     for (const auto& ref : struct_ref_firsts(struct_ref_ids(s))) {
         const DbRef& d = s.dbrefs[ref.second];
         rows.push_back({{"id", unstored(ref.first)},
-                        {"db_name", Cell::of(d.db_name)},
-                        {"db_code", Cell::of(d.db_id_code)},
-                        {"pdbx_db_accession", Cell::of(d.db_accession)}});
+                        {"db_name", Cell::Of(d.db_name)},
+                        {"db_code", Cell::Of(d.db_id_code)},
+                        {"pdbx_db_accession", Cell::Of(d.db_accession)}});
     }
     return rows;
 }
@@ -387,17 +387,17 @@ std::vector<Row> struct_ref_seq_rows(const Structure& s) {
         const bool from_ref = d.db_accession == written_ref_accession(s, ids[i], s.dbrefs[first]);
         rows.push_back({{"align_id", unstored(ordinal_key(i))},
                         {"ref_id", unstored(ids[i])},
-                        {"pdbx_PDB_id_code", Cell::of(d.id_code)},
-                        {"pdbx_strand_id", Cell::of(d.chain)},
+                        {"pdbx_PDB_id_code", Cell::Of(d.id_code)},
+                        {"pdbx_strand_id", Cell::Of(d.chain)},
                         {"pdbx_auth_seq_align_beg", integer(d.seq_begin)},
-                        {"pdbx_seq_align_beg_ins_code", Cell::of(ins_text(d.ins_begin))},
+                        {"pdbx_seq_align_beg_ins_code", Cell::Of(ins_text(d.ins_begin))},
                         {"pdbx_auth_seq_align_end", integer(d.seq_end)},
-                        {"pdbx_seq_align_end_ins_code", Cell::of(ins_text(d.ins_end))},
-                        {"pdbx_db_accession", Cell::of(d.db_accession, from_ref)},
+                        {"pdbx_seq_align_end_ins_code", Cell::Of(ins_text(d.ins_end))},
+                        {"pdbx_db_accession", Cell::Of(d.db_accession, from_ref)},
                         {"db_align_beg", integer(d.db_seq_begin)},
-                        {"pdbx_db_align_beg_ins_code", Cell::of(ins_text(d.db_ins_begin))},
+                        {"pdbx_db_align_beg_ins_code", Cell::Of(ins_text(d.db_ins_begin))},
                         {"db_align_end", integer(d.db_seq_end)},
-                        {"pdbx_db_align_end_ins_code", Cell::of(ins_text(d.db_ins_end))}});
+                        {"pdbx_db_align_end_ins_code", Cell::Of(ins_text(d.db_ins_end))}});
     }
     return rows;
 }
@@ -408,17 +408,17 @@ std::vector<Row> seq_dif_rows(const Structure& s) {
         const SeqAdv& a = s.seqadvs[i];
         Row row;
         put(row, "pdbx_ordinal", unstored(ordinal_key(i)));
-        put(row, "pdbx_pdb_id_code", Cell::of(a.id_code));
-        put(row, "mon_id", Cell::of(a.res.name));
-        put(row, "pdbx_pdb_strand_id", Cell::of(a.res.chain));
+        put(row, "pdbx_pdb_id_code", Cell::Of(a.id_code));
+        put(row, "mon_id", Cell::Of(a.res.name));
+        put(row, "pdbx_pdb_strand_id", Cell::Of(a.res.chain));
         put(row, "pdbx_auth_seq_num", integer(a.res.seq_num));
-        put(row, "pdbx_pdb_ins_code", Cell::of(ins_text(a.res.icode)));
-        put(row, "pdbx_seq_db_name", Cell::of(a.db_name));
-        put(row, "pdbx_seq_db_accession_code", Cell::of(a.db_accession));
-        put(row, "db_mon_id", Cell::of(a.db_res));
+        put(row, "pdbx_pdb_ins_code", Cell::Of(ins_text(a.res.icode)));
+        put(row, "pdbx_seq_db_name", Cell::Of(a.db_name));
+        put(row, "pdbx_seq_db_accession_code", Cell::Of(a.db_accession));
+        put(row, "db_mon_id", Cell::Of(a.db_res));
         put(row, "pdbx_seq_db_seq_num",
-            a.db_seq ? Cell::of(std::to_string(*a.db_seq)) : Cell::absent());
-        put(row, "details", Cell::of(a.conflict));
+            a.db_seq ? Cell::Of(std::to_string(*a.db_seq)) : Cell::Absent());
+        put(row, "details", Cell::Of(a.conflict));
         rows.push_back(std::move(row));
     }
     return rows;
@@ -428,9 +428,9 @@ std::vector<Row> poly_seq_rows(const Structure& s) {
     std::vector<Row> rows;
     for (const Entity& e : s.entities) {
         for (std::size_t p = 0; p < e.sequence.size(); ++p) {
-            rows.push_back({{"entity_id", Cell::of(e.id)},
+            rows.push_back({{"entity_id", Cell::Of(e.id)},
                             {"num", unstored(ordinal_key(p))},
-                            {"mon_id", Cell::of(e.sequence[p])}});
+                            {"mon_id", Cell::Of(e.sequence[p])}});
         }
     }
     return rows;
@@ -448,11 +448,11 @@ std::vector<Row> scheme_rows(const Structure& s) {
             for (std::size_t p = 0; p < e.sequence.size(); ++p) {
                 const int seq_id = static_cast<int>(p) + 1;
                 Row row;
-                put(row, "asym_id", Cell::of(sc));
+                put(row, "asym_id", Cell::Of(sc));
                 put(row, "entity_id", unstored(e.id));
-                put(row, "seq_id", Cell::of(std::to_string(seq_id)));
-                put(row, "mon_id", Cell::of(e.sequence[p]));
-                put(row, "ndb_seq_num", Cell::absent());
+                put(row, "seq_id", Cell::Of(std::to_string(seq_id)));
+                put(row, "mon_id", Cell::Of(e.sequence[p]));
+                put(row, "ndb_seq_num", Cell::Absent());
                 const auto it = index.by_label.find({sc, seq_id});
                 if (it != index.by_label.end()) {
                     const Residue& r = *it->second.first;
@@ -477,8 +477,8 @@ std::vector<Row> modres_rows(const Structure& s) {
         Row row;
         put(row, "id", unstored(ordinal_key(i)));
         put_residue(row, m.res, "auth_comp_id", "auth_asym_id", "auth_seq_id", "PDB_ins_code");
-        put(row, "parent_comp_id", Cell::of(m.std_res));
-        put(row, "details", Cell::of(m.comment));
+        put(row, "parent_comp_id", Cell::Of(m.std_res));
+        put(row, "details", Cell::Of(m.comment));
         rows.push_back(std::move(row));
     }
     return rows;
@@ -488,11 +488,11 @@ std::vector<Row> chem_comp_rows(const Structure& s) {
     std::vector<Row> rows;
     rows.reserve(s.components.size());
     for (const Component& c : s.components) {
-        rows.push_back({{"id", Cell::of(c.id)},
-                        {"type", Cell::of(c.type)},
-                        {"name", Cell::of(c.name)},
-                        {"pdbx_synonyms", Cell::of(c.synonyms)},
-                        {"formula", Cell::of(mmcif_formula(c.formula))}});
+        rows.push_back({{"id", Cell::Of(c.id)},
+                        {"type", Cell::Of(c.type)},
+                        {"name", Cell::Of(c.name)},
+                        {"pdbx_synonyms", Cell::Of(c.synonyms)},
+                        {"formula", Cell::Of(mmcif_formula(c.formula))}});
     }
     return rows;
 }
@@ -515,14 +515,14 @@ std::vector<Row> conf_rows(const Structure& s) {
         Row row;
         // Helix keeps no type: a null reads back as a helix all the same.
         put(row, "conf_type_id", unstored("HELX_P"));
-        put(row, "id", Cell::of(id));
-        put(row, "pdbx_PDB_helix_id", Cell::of(h.id, h.id == row_id));
+        put(row, "id", Cell::Of(id));
+        put(row, "pdbx_PDB_helix_id", Cell::Of(h.id, h.id == row_id));
         put_residue(row, h.begin, "beg_auth_comp_id", "beg_auth_asym_id", "beg_auth_seq_id",
                     "pdbx_beg_PDB_ins_code");
         put_residue(row, h.end, "end_auth_comp_id", "end_auth_asym_id", "end_auth_seq_id",
                     "pdbx_end_PDB_ins_code");
         put(row, "pdbx_PDB_helix_class", integer(h.helix_class, 1));
-        put(row, "details", Cell::of(h.comment));
+        put(row, "details", Cell::Of(h.comment));
         put(row, "pdbx_PDB_helix_length", integer(h.length));
         rows.push_back(std::move(row));
     }
@@ -534,7 +534,7 @@ std::vector<Row> conf_type_rows(const Structure& s) {
     std::set<std::string> seen;
     for (const std::string& key : identity_keys(s, "_struct_conf")) {
         const std::string type = helix_type(s, key);
-        if (seen.insert(type).second) rows.push_back({{"id", Cell::of(type)}});
+        if (seen.insert(type).second) rows.push_back({{"id", Cell::Of(type)}});
     }
     return rows;
 }
@@ -543,7 +543,7 @@ std::vector<Row> sheet_rows(const Structure& s) {
     std::vector<Row> rows;
     rows.reserve(s.sheets.size());
     for (const Sheet& sh : s.sheets) {
-        rows.push_back({{"id", Cell::of(sh.id)}, {"number_strands", integer(sh.num_strands)}});
+        rows.push_back({{"id", Cell::Of(sh.id)}, {"number_strands", integer(sh.num_strands)}});
     }
     return rows;
 }
@@ -559,10 +559,10 @@ std::vector<Row> sheet_order_rows(const Structure& s) {
         for (std::size_t k = 1; k < sh.strands.size(); ++k) {
             const Strand& st = sh.strands[k];
             if (st.sense == 0 && !has_extra(s, "_struct_sheet_order", sheet_key(sh, k))) continue;
-            rows.push_back({{"sheet_id", Cell::of(sh.id)},
-                            {"range_id_1", Cell::of(strand_range_id(sh.strands[k - 1]))},
-                            {"range_id_2", Cell::of(strand_range_id(st))},
-                            {"sense", Cell::of(st.sense > 0   ? "parallel"
+            rows.push_back({{"sheet_id", Cell::Of(sh.id)},
+                            {"range_id_1", Cell::Of(strand_range_id(sh.strands[k - 1]))},
+                            {"range_id_2", Cell::Of(strand_range_id(st))},
+                            {"sense", Cell::Of(st.sense > 0   ? "parallel"
                                                : st.sense < 0 ? "anti-parallel"
                                                               : "")}});
         }
@@ -575,8 +575,8 @@ std::vector<Row> sheet_range_rows(const Structure& s) {
     for (const Sheet& sh : s.sheets) {
         for (const Strand& st : sh.strands) {
             Row row;
-            put(row, "sheet_id", Cell::of(sh.id));
-            put(row, "id", Cell::of(strand_range_id(st)));
+            put(row, "sheet_id", Cell::Of(sh.id));
+            put(row, "id", Cell::Of(strand_range_id(st)));
             put_residue(row, st.begin, "beg_auth_comp_id", "beg_auth_asym_id", "beg_auth_seq_id",
                         "pdbx_beg_PDB_ins_code");
             put_residue(row, st.end, "end_auth_comp_id", "end_auth_asym_id", "end_auth_seq_id",
@@ -597,13 +597,13 @@ std::vector<Row> sheet_hbond_rows(const Structure& s) {
                 continue;
             }
             Row row;
-            put(row, "sheet_id", Cell::of(sh.id));
-            put(row, "range_id_1", Cell::of(strand_range_id(sh.strands[k - 1])));
-            put(row, "range_id_2", Cell::of(strand_range_id(st)));
-            put(row, "range_1_auth_atom_id", Cell::of(st.prev_atom));
+            put(row, "sheet_id", Cell::Of(sh.id));
+            put(row, "range_id_1", Cell::Of(strand_range_id(sh.strands[k - 1])));
+            put(row, "range_id_2", Cell::Of(strand_range_id(st)));
+            put(row, "range_1_auth_atom_id", Cell::Of(st.prev_atom));
             put_residue(row, st.prev, "range_1_auth_comp_id", "range_1_auth_asym_id",
                         "range_1_auth_seq_id", "range_1_PDB_ins_code");
-            put(row, "range_2_auth_atom_id", Cell::of(st.cur_atom));
+            put(row, "range_2_auth_atom_id", Cell::Of(st.cur_atom));
             put_residue(row, st.cur, "range_2_auth_comp_id", "range_2_auth_asym_id",
                         "range_2_auth_seq_id", "range_2_PDB_ins_code");
             rows.push_back(std::move(row));
@@ -617,13 +617,13 @@ std::vector<Row> sheet_hbond_rows(const Structure& s) {
 void put_partner(Row& row, const ConnPartner& p, const std::string& n) {
     const std::string a = "ptnr" + n + "_";
     const std::string x = "pdbx_ptnr" + n + "_";
-    row.emplace_back(a + "auth_asym_id", Cell::of(p.res.chain));
-    row.emplace_back(a + "auth_comp_id", Cell::of(p.res.name));
+    row.emplace_back(a + "auth_asym_id", Cell::Of(p.res.chain));
+    row.emplace_back(a + "auth_comp_id", Cell::Of(p.res.name));
     row.emplace_back(a + "auth_seq_id", integer(p.res.seq_num));
-    row.emplace_back(x + "PDB_ins_code", Cell::of(ins_text(p.res.icode)));
-    row.emplace_back(a + "label_atom_id", Cell::of(p.atom));
-    row.emplace_back(x + "label_alt_id", Cell::of(ins_text(p.alt_loc)));
-    row.emplace_back(a + "symmetry", Cell::of(cif_symmetry(p.symmetry)));
+    row.emplace_back(x + "PDB_ins_code", Cell::Of(ins_text(p.res.icode)));
+    row.emplace_back(a + "label_atom_id", Cell::Of(p.atom));
+    row.emplace_back(x + "label_alt_id", Cell::Of(ins_text(p.alt_loc)));
+    row.emplace_back(a + "symmetry", Cell::Of(cif_symmetry(p.symmetry)));
 }
 
 std::vector<Row> conn_rows(const Structure& s) {
@@ -633,11 +633,11 @@ std::vector<Row> conn_rows(const Structure& s) {
         const Connection& c = s.connections[i];
         Row row;
         put(row, "id", unstored(ids[i]));
-        put(row, "conn_type_id", Cell::of(c.type));
+        put(row, "conn_type_id", Cell::Of(c.type));
         put_partner(row, c.p1, "1");
         put_partner(row, c.p2, "2");
         put(row, "pdbx_dist_value",
-            c.distance ? Cell::of(format_real(*c.distance)) : Cell::absent());
+            c.distance ? Cell::Of(format_real(*c.distance)) : Cell::Absent());
         rows.push_back(std::move(row));
     }
     return rows;
@@ -647,7 +647,7 @@ std::vector<Row> conn_type_rows(const Structure& s) {
     std::vector<Row> rows;
     std::set<std::string> seen;
     for (const Connection& c : s.connections) {
-        if (seen.insert(c.type).second) rows.push_back({{"id", Cell::of(c.type)}});
+        if (seen.insert(c.type).second) rows.push_back({{"id", Cell::Of(c.type)}});
     }
     return rows;
 }
@@ -656,7 +656,7 @@ std::vector<Row> cis_rows(const Structure& s) {
     std::vector<Row> rows;
     for (const CisPep& c : s.cispeps) {
         Row row;
-        put(row, "pdbx_id", Cell::of(std::to_string(c.serial)));
+        put(row, "pdbx_id", Cell::Of(std::to_string(c.serial)));
         put_residue(row, c.pep1, "auth_comp_id", "auth_asym_id", "auth_seq_id",
                     "pdbx_PDB_ins_code");
         put_residue(row, c.pep2, "pdbx_auth_comp_id_2", "pdbx_auth_asym_id_2", "pdbx_auth_seq_id_2",
@@ -672,9 +672,9 @@ std::vector<Row> site_rows(const Structure& s) {
     std::vector<Row> rows;
     rows.reserve(s.sites.size());
     for (const Site& st : s.sites) {
-        rows.push_back({{"id", Cell::of(st.id)},
-                        {"pdbx_evidence_code", Cell::of(st.evidence)},
-                        {"details", Cell::of(st.description)}});
+        rows.push_back({{"id", Cell::Of(st.id)},
+                        {"pdbx_evidence_code", Cell::Of(st.evidence)},
+                        {"details", Cell::Of(st.description)}});
     }
     return rows;
 }
@@ -685,7 +685,7 @@ std::vector<Row> site_gen_rows(const Structure& s) {
         for (const ResidueId& r : st.residues) {
             Row row;
             put(row, "id", unstored(ordinal_key(rows.size())));
-            put(row, "site_id", Cell::of(st.id));
+            put(row, "site_id", Cell::Of(st.id));
             put_residue(row, r, "auth_comp_id", "auth_asym_id", "auth_seq_id",
                         "pdbx_auth_ins_code");
             rows.push_back(std::move(row));
@@ -708,10 +708,10 @@ std::vector<Row> crystal_rows(const Structure& s, const std::string& category) {
         put(row, "angle_alpha", real(c.alpha, 90.0));
         put(row, "angle_beta", real(c.beta, 90.0));
         put(row, "angle_gamma", real(c.gamma, 90.0));
-        put(row, "Z_PDB", c.z ? integer(*c.z, 1) : Cell::absent());
+        put(row, "Z_PDB", c.z ? integer(*c.z, 1) : Cell::Absent());
     } else if (category == "_symmetry") {
         if (!c.has_cell) return {};
-        put(row, "space_group_name_H-M", Cell::of(c.space_group));
+        put(row, "space_group_name_H-M", Cell::Of(c.space_group));
     } else if (category == "_database_PDB_matrix") {
         if (!c.has_origx) return {};
         put_transform(row, c.origx, "origx", "origx_vector");
@@ -726,8 +726,8 @@ std::vector<Row> ncs_rows(const Structure& s) {
     std::vector<Row> rows;
     for (const Crystal::Ncs& n : s.crystal.ncs) {
         Row row;
-        put(row, "id", Cell::of(std::to_string(n.serial)));
-        put(row, "code", Cell::of(n.given ? "given" : "generate", !n.given));
+        put(row, "id", Cell::Of(std::to_string(n.serial)));
+        put(row, "code", Cell::Of(n.given ? "given" : "generate", !n.given));
         put_transform(row, n.op, "matrix", "vector");
         rows.push_back(std::move(row));
     }
@@ -746,10 +746,10 @@ std::vector<Row> assembly_rows(const Structure& s) {
                                     : software         ? "software_defined_assembly"
                                                        : "";
         rows.push_back(
-            {{"id", Cell::of(a.id)},
-             {"details", Cell::of(details, !author && !software)},
-             {"method_details", Cell::of(a.software)},
-             {"oligomeric_details", Cell::of(author ? a.author_unit : a.software_unit)}});
+            {{"id", Cell::Of(a.id)},
+             {"details", Cell::Of(details, !author && !software)},
+             {"method_details", Cell::Of(a.software)},
+             {"oligomeric_details", Cell::Of(author ? a.author_unit : a.software_unit)}});
     }
     return rows;
 }
@@ -758,9 +758,9 @@ std::vector<Row> assembly_gen_rows(const Structure& s) {
     std::vector<Row> rows;
     for (const Assembly& a : s.assemblies) {
         for (const AssemblyGen& g : a.gens) {
-            rows.push_back({{"assembly_id", Cell::of(a.id)},
-                            {"oper_expression", Cell::of(oper_expression(g.oper_ids))},
-                            {"asym_id_list", Cell::of(assembly_asym_ids(s, g.chains))}});
+            rows.push_back({{"assembly_id", Cell::Of(a.id)},
+                            {"oper_expression", Cell::Of(oper_expression(g.oper_ids))},
+                            {"asym_id_list", Cell::Of(assembly_asym_ids(s, g.chains))}});
         }
     }
     return rows;
@@ -770,8 +770,8 @@ std::vector<Row> assembly_prop_rows(const Structure& s) {
     std::vector<Row> rows;
     for (const Assembly& a : s.assemblies) {
         for (const auto& p : a.properties) {
-            rows.push_back({{"biol_id", Cell::of(a.id)},
-                            {"type", Cell::of(p.first)},
+            rows.push_back({{"biol_id", Cell::Of(a.id)},
+                            {"type", Cell::Of(p.first)},
                             {"value", real(p.second)}});
         }
     }
@@ -782,8 +782,8 @@ std::vector<Row> oper_rows(const Structure& s) {
     std::vector<Row> rows;
     for (const Operator& op : s.operators) {
         Row row;
-        put(row, "id", Cell::of(std::to_string(op.id)));
-        put(row, "type", Cell::of(op.type));
+        put(row, "id", Cell::Of(std::to_string(op.id)));
+        put(row, "type", Cell::Of(op.type));
         put_transform(row, op.op, "matrix", "vector");
         rows.push_back(std::move(row));
     }
@@ -815,7 +815,7 @@ std::vector<Row> unobs_atom_rows(const Structure& s) {
         for (const std::string& atom : m.atoms) {
             Row row;
             put_missing(row, s, rows.size(), m.model, m.res);
-            put(row, "auth_atom_id", Cell::of(atom));
+            put(row, "auth_atom_id", Cell::Of(atom));
             rows.push_back(std::move(row));
         }
     }
@@ -870,7 +870,7 @@ std::vector<Row> struct_asym_rows(const Structure& s) {
     std::set<std::string> seen;
     const auto add = [&](const std::string& id, const std::string& entity) {
         if (id.empty() || !seen.insert(id).second) return;
-        rows.push_back({{"id", Cell::of(id)}, {"entity_id", Cell::of(entity)}});
+        rows.push_back({{"id", Cell::Of(id)}, {"entity_id", Cell::Of(entity)}});
     };
     // Subchains with atoms first, in atom order, then those only an entity
     // lists. A branched subchain is a glycan instance, as in
@@ -902,16 +902,16 @@ std::vector<Row> nonpoly_scheme_rows(const Structure& s) {
                 t == entity_type.end() ? r.het : t->second != "polymer" && t->second != "branched";
             if (!nonpoly || r.label_asym_id.empty()) continue;
             rows.push_back(
-                {{"asym_id", Cell::of(r.label_asym_id)},
-                 {"entity_id", Cell::of(r.entity_id)},
-                 {"mon_id", Cell::of(r.label_comp_id.empty() ? r.name : r.label_comp_id)},
-                 {"ndb_seq_num", Cell::of(std::to_string(++counter[r.label_asym_id]))},
-                 {"pdb_seq_num", Cell::of(std::to_string(r.seq_num))},
-                 {"auth_seq_num", Cell::of(std::to_string(r.seq_num))},
-                 {"pdb_mon_id", Cell::of(r.name)},
-                 {"auth_mon_id", Cell::of(r.name)},
-                 {"pdb_strand_id", Cell::of(c.auth_id)},
-                 {"pdb_ins_code", Cell::of(ins_text(r.icode))}});
+                {{"asym_id", Cell::Of(r.label_asym_id)},
+                 {"entity_id", Cell::Of(r.entity_id)},
+                 {"mon_id", Cell::Of(r.label_comp_id.empty() ? r.name : r.label_comp_id)},
+                 {"ndb_seq_num", Cell::Of(std::to_string(++counter[r.label_asym_id]))},
+                 {"pdb_seq_num", Cell::Of(std::to_string(r.seq_num))},
+                 {"auth_seq_num", Cell::Of(std::to_string(r.seq_num))},
+                 {"pdb_mon_id", Cell::Of(r.name)},
+                 {"auth_mon_id", Cell::Of(r.name)},
+                 {"pdb_strand_id", Cell::Of(c.auth_id)},
+                 {"pdb_ins_code", Cell::Of(ins_text(r.icode))}});
         }
     }
     return rows;
@@ -925,19 +925,19 @@ std::vector<Row> template_rows(const Structure& s, bool atoms) {
             for (const ComponentAtom& a : c.atoms) {
                 // An unset charge is `?`; a column with no charge at all is
                 // left out, as in the wwPDB source.
-                const Cell charge = a.charge ? Cell::of(std::to_string(*a.charge)) : Cell::absent();
-                rows.push_back({{"comp_id", Cell::of(c.id)},
-                                {"atom_id", Cell::of(a.name)},
-                                {"type_symbol", Cell::of(a.element)},
+                const Cell charge = a.charge ? Cell::Of(std::to_string(*a.charge)) : Cell::Absent();
+                rows.push_back({{"comp_id", Cell::Of(c.id)},
+                                {"atom_id", Cell::Of(a.name)},
+                                {"type_symbol", Cell::Of(a.element)},
                                 {"charge", charge}});
             }
         } else {
             for (const ComponentBond& b : c.bonds) {
-                rows.push_back({{"comp_id", Cell::of(c.id)},
-                                {"atom_id_1", Cell::of(b.atom1)},
-                                {"atom_id_2", Cell::of(b.atom2)},
-                                {"value_order", Cell::of(value_order_text(b.order))},
-                                {"pdbx_aromatic_flag", Cell::of(b.aromatic ? "Y" : "N")}});
+                rows.push_back({{"comp_id", Cell::Of(c.id)},
+                                {"atom_id_1", Cell::Of(b.atom1)},
+                                {"atom_id_2", Cell::Of(b.atom2)},
+                                {"value_order", Cell::Of(value_order_text(b.order))},
+                                {"pdbx_aromatic_flag", Cell::Of(b.aromatic ? "Y" : "N")}});
             }
         }
     }
@@ -957,7 +957,7 @@ std::vector<Row> atom_type_rows(const Structure& s) {
     }
     std::vector<Row> rows;
     rows.reserve(elements.size());
-    for (const std::string& e : elements) rows.push_back({{"symbol", Cell::of(e)}});
+    for (const std::string& e : elements) rows.push_back({{"symbol", Cell::Of(e)}});
     return rows;
 }
 
