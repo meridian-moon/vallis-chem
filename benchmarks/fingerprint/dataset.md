@@ -37,16 +37,56 @@ on a fixed prefix of the dataset, always the first N records in file order:
 | Parse-only, file to Morgan-2048 build, Morgan-2048 build from molecules | 100,000 |
 | Fingerprint `pdist` | first 10,000 |
 | Fingerprint `cdist` | first 1,000 queries against all 100,000 |
-| Mordred build, `pdist`, `cdist` (prefix against itself) | first 200 |
-| RDKit descriptor build, `pdist`, `cdist` (prefix against itself) | first 200 |
+| Mordred build, `pdist`, `cdist` (prefix against itself) | first 240 |
+| RDKit descriptor build, `pdist`, `cdist` (prefix against itself) | first 240 |
 
-Mordred in oefp 0.3.0 needs about 0.5 s per molecule (internally threaded over
-14 cores), so 100,000 molecules would take roughly 14 hours per run. Larger
-prefixes did not work on this dataset: the oefp RDKit batch on the first 400
-records ran for about seven minutes without finishing (200 records take about
-20 s), and the Mordred batch on the first 500 records had not finished three
-runs after 37 minutes (about 17 minutes expected). A slow molecule among records
-201-500 is suspected but was not isolated. Both prefixes are therefore 200. The
-same prefixes apply to the vallis-chem comparison. The SHA-256 of the smoke
-prefix `chembl_37_first1k.sdf` is
+Descriptor builds are limited by one molecule. Record index 244 (0-based,
+CHEMBL439119, 84 heavy atoms) hangs both the oefp RDKit and Mordred
+calculators: a single-molecule call made no progress for 15 minutes and was
+killed. Any batch that reaches it never finishes, which is what stalled the
+earlier 400- and 500-record runs. The descriptor prefix is therefore the first
+240 records, always stopping below index 244. Skipping the molecule instead
+would change the dataset definition, so it is not skipped. vallis-chem carries
+the same descriptor code and will meet the same molecule.
+
+Per-molecule cost (oefp 0.3.0, one molecule per call, first 2,000 records,
+60 s limit; scratch script and raw TSVs are not in the repo):
+
+| | Median | p95 | Max | Over 10 s | Timed out at 60 s |
+|---|---:|---:|---:|---:|---:|
+| RDKit | 0.051 s | 2.2 s | 60 s (limit) | 34 | 2 (index 244, 1528) |
+| Mordred | 0.27 s | 11.7 s | 60 s (limit) | 114 | 34 |
+
+Cost grows steeply with size. Almost all molecules over 10 s have 160 to 460
+heavy atoms (macrocycles and peptides); the only small one is index 244. Excluding
+the molecules over 10 s or timing out, the mean falls from 0.66 to 0.33 s per
+molecule for RDKit and from 2.8 to 0.85 s for Mordred, so the cost is a heavy
+tail rather than a general slowness. Besides index 244, the RDKit timeout at
+index 1528 (CHEMBL606169, 457 heavy atoms) and the Mordred timeouts are slow
+molecules, not shown to hang: Mordred index 80 (CHEMBL438541, 325 heavy atoms)
+finished in 78 s with a 15 minute limit, and RDKit finishes index 80 in 15 s.
+Index 1528 was not retried with a longer limit.
+
+Mordred timeouts (60 s) by index (ChEMBL ID, heavy atoms): 80 (CHEMBL438541,
+325), 244 (CHEMBL439119, 84, hangs), 292 (CHEMBL440443, 340), 365
+(CHEMBL529226, 299), 570 (CHEMBL526360, 321), 872, 996, 1005, 1057, 1089, 1104,
+1124, 1141, 1180, 1213, 1310, 1329, 1349, 1385, 1402, 1427, 1442, 1458, 1460,
+1464, 1509, 1528, 1534, 1650, 1740, 1753, 1828, 1927, 1930.
+
+On the 240-record prefix a single-threaded descriptor run costs about 695 s
+for Mordred and 129 s for RDKit (sums of the per-molecule times, with index 80
+counted at its measured 78 s for Mordred). Descriptor builds on all 100,000
+records are not attempted.
+
+oefp's descriptor batch build uses its default threading (all 14 cores; CPU time
+over wall time is about 8.5). Those rows are what oefp does by default; they
+are not a scaling baseline. The vallis-chem thread-scaling comparison (spec:
+Mordred and RDKit at least 5x faster at 8 threads than at 1) needs at least 16
+chunks: with the default `BuildOptions.chunk_size` of 256 that means 4,096
+records, which the hang at index 244 rules out, so it runs on the same 240
+records with `chunk_size` 8 (30 chunks), and the chunk size is recorded with the
+result. The slowest molecule bounds the speed-up (Mordred index 80 at about 78 s
+against 695 s in total).
+
+The SHA-256 of the smoke prefix `chembl_37_first1k.sdf` is
 `27fefb6b5bfd94831f3c80e63309b0a92f6bb56ecc01242d0f7d4755ebeb8d37`.

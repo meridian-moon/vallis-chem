@@ -102,8 +102,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdf", required=True, help="SDF file to benchmark")
     parser.add_argument("--runs", type=int, default=3, help="runs per measure (median is printed)")
-    parser.add_argument("--mordred-mols", type=int, default=200, help="Mordred prefix size")
-    parser.add_argument("--rdkit-mols", type=int, default=200, help="RDKit prefix size")
+    parser.add_argument("--mordred-mols", type=int, default=240, help="Mordred prefix size")
+    parser.add_argument("--rdkit-mols", type=int, default=240, help="RDKit prefix size")
     parser.add_argument("--pdist-mols", type=int, default=10000, help="prefix size for pdist")
     parser.add_argument("--cdist-queries", type=int, default=1000, help="query rows for cdist")
     args = parser.parse_args()
@@ -115,6 +115,8 @@ def main() -> None:
     print(f"# openeye {oechem.OEChemGetVersion()}, cpu count {os.cpu_count()}")
     print(f"# prefixes: mordred {args.mordred_mols}, rdkit {args.rdkit_mols}, "
           f"pdist {args.pdist_mols}, cdist queries {args.cdist_queries}")
+    print(f"# descriptor build threads: oefp default (all {os.cpu_count()} cores); "
+          "pdist/cdist as below")
     print("# threads: threads1 = num_threads=1; threads0 = num_threads=0 (oefp default); "
           "batch builds, parsing and Morgan builds use oefp's own default threading")
     print("# columns: measure, median wall s, median cpu s, molecules, runs")
@@ -123,9 +125,9 @@ def main() -> None:
     measure("file_to_morgan2048_batch", runs, None, lambda: file_to_morgan(args.sdf))
 
     # The remaining measures start from molecules already in memory. The descriptor
-    # prefixes are small because oefp 0.3.0 needs about 0.5 s per molecule for
-    # Mordred, and both batch builds stalled for tens of minutes on a prefix of 400-500
-    # records (a slow molecule among records 200-500 is suspected).
+    # prefixes stop below record index 244 (CHEMBL439119): both the RDKit and the
+    # Mordred calculators hang on that molecule (no result after 15 minutes), so any
+    # batch that reaches it never finishes. See benchmarks/fingerprint/dataset.md.
     mols = read_molecules(args.sdf)
     total = len(mols)
     morgan = oefp.OEFPBatch.from_molecules(mols, oefp.morgan_fingerprint, radius=2, num_bits=2048)

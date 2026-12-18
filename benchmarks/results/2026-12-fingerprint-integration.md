@@ -8,23 +8,23 @@ against, on the same dataset, prefixes and machine.
 
 | Measure | Wall s (median) | CPU s (median) | Molecules | Runs |
 |---|---:|---:|---:|---:|
-| `parse_only` | 3.153 | 3.120 | 100,000 | 3 |
-| `file_to_morgan2048_batch` | 12.213 | 12.158 | 100,000 | 3 |
-| `morgan2048_from_molecules` | 8.248 | 8.226 | 100,000 | 3 |
-| `morgan2048_pdist_jaccard_threads1` | 6.367 | 6.347 | 10,000 | 3 |
-| `morgan2048_cdist_jaccard_threads1` | 12.795 | 12.760 | 1,000 | 3 |
-| `morgan2048_pdist_jaccard_threads0` | 0.674 | 8.407 | 10,000 | 3 |
-| `morgan2048_cdist_jaccard_threads0` | 1.398 | 17.377 | 1,000 | 3 |
-| `mordred_batch_build` | 102.736 | 754.052 | 200 | 3 |
-| `mordred_pdist_euclidean_threads1` | 0.430 | 0.428 | 200 | 3 |
-| `mordred_cdist_euclidean_threads1` | 0.864 | 0.861 | 200 | 3 |
-| `mordred_pdist_euclidean_threads0` | 0.079 | 0.485 | 200 | 3 |
-| `mordred_cdist_euclidean_threads0` | 0.162 | 0.990 | 200 | 3 |
-| `rdkit_batch_build` | 18.254 | 132.299 | 200 | 3 |
-| `rdkit_pdist_euclidean_threads1` | 0.059 | 0.059 | 200 | 3 |
-| `rdkit_cdist_euclidean_threads1` | 0.118 | 0.118 | 200 | 3 |
-| `rdkit_pdist_euclidean_threads0` | 0.011 | 0.071 | 200 | 3 |
-| `rdkit_cdist_euclidean_threads0` | 0.021 | 0.141 | 200 | 3 |
+| `parse_only` | 3.187 | 3.172 | 100,000 | 3 |
+| `file_to_morgan2048_batch` | 12.194 | 12.143 | 100,000 | 3 |
+| `morgan2048_from_molecules` | 7.951 | 7.927 | 100,000 | 3 |
+| `morgan2048_pdist_jaccard_threads1` | 6.387 | 6.365 | 10,000 | 3 |
+| `morgan2048_cdist_jaccard_threads1` | 12.837 | 12.712 | 1,000 | 3 |
+| `morgan2048_pdist_jaccard_threads0` | 0.634 | 8.077 | 10,000 | 3 |
+| `morgan2048_cdist_jaccard_threads0` | 1.282 | 16.495 | 1,000 | 3 |
+| `mordred_batch_build` | 100.918 | 872.636 | 240 | 3 |
+| `mordred_pdist_euclidean_threads1` | 0.584 | 0.582 | 240 | 3 |
+| `mordred_cdist_euclidean_threads1` | 1.196 | 1.189 | 240 | 3 |
+| `mordred_pdist_euclidean_threads0` | 0.099 | 0.684 | 240 | 3 |
+| `mordred_cdist_euclidean_threads0` | 0.203 | 1.387 | 240 | 3 |
+| `rdkit_batch_build` | 17.955 | 152.769 | 240 | 3 |
+| `rdkit_pdist_euclidean_threads1` | 0.084 | 0.084 | 240 | 3 |
+| `rdkit_cdist_euclidean_threads1` | 0.170 | 0.169 | 240 | 3 |
+| `rdkit_pdist_euclidean_threads0` | 0.013 | 0.097 | 240 | 3 |
+| `rdkit_cdist_euclidean_threads0` | 0.026 | 0.193 | 240 | 3 |
 
 Wall is elapsed time; CPU is user plus system time of the process over all
 threads (CPU well above wall means the measure ran multi-threaded).
@@ -39,9 +39,12 @@ Measure definitions:
   `num_threads=1`; `threads0` is `num_threads=0`, oefp's default thread count.
 - Morgan `pdist` covers the first 10,000 molecules; Morgan `cdist` is the first
   1,000 molecules against all 100,000. Descriptor `pdist` and `cdist` cover the
-  first 200 molecules against themselves.
+  first 240 molecules against themselves.
 - `*_batch_build`: `DescriptorCalculator.calculate_batch` on the prefix, with
-  oefp's default internal threading (14 cores here; CPU/wall is about 7).
+  oefp's default internal threading (all 14 cores; CPU/wall is 8.6 for Mordred
+  and 8.5 for RDKit). These rows are not the thread-scaling baseline: 240
+  records are too few chunks for vallis-chem to spread out (see the prefix
+  rule), and the wall time is set by a few slow molecules.
 - `parse_only`, `file_to_morgan2048_batch` and `morgan2048_from_molecules` run
   single-threaded (CPU equals wall): oefp's Python-side read loop and
   `from_molecules` did not use multiple threads.
@@ -63,12 +66,30 @@ Measure definitions:
 
 Measures always use the first N records in file order: 100,000 for parsing and
 Morgan builds, 10,000 for Morgan `pdist`, 1,000 queries for Morgan `cdist`, and
-200 for Mordred and RDKit (build, `pdist`, `cdist`). Task 26 must use exactly
-the same prefixes and the same measure definitions.
+240 for Mordred and RDKit (build, `pdist`, `cdist`). Task 26 must use the same
+prefixes and measure definitions for the same-dataset comparison against the
+rows above.
 
-The descriptor prefixes are 200 because larger ones did not finish: the oefp
-RDKit batch on the first 400 records ran for about seven minutes without
-finishing (200 take about 20 s), and a 3-run Mordred measure on the first 500
-records had not finished after 37 minutes (about 17 minutes expected). A slow
-molecule among records 201-500 is suspected but was not isolated. The full
-invocation takes about 30 minutes.
+Why 240: record index 244 (0-based; CHEMBL439119, 84 heavy atoms) hangs both
+the RDKit and the Mordred calculator (no result after 15 minutes, single
+molecule per call), so no batch that includes it can finish. That is why the
+earlier 400- and 500-record runs stalled. Any prefix has to stay below index
+244; 240 keeps the first 240 records (indices 0-239). vallis-chem carries the
+same descriptor code, so Task 26 must expect the same hang if it goes past
+that record. Other very large molecules are slow rather than hung (see
+`dataset.md`).
+
+Thread-scaling test (vallis-chem only, spec target: Mordred and RDKit at least
+5x faster at 8 threads than at 1): run it on the same 240-record prefix with
+`BuildOptions.chunk_size` set to 8 (30 chunks) and record the chunk size beside
+the numbers. With the default chunk size of 256 the prefix is a single chunk
+and cannot scale; 16 chunks of 256 would need 4,096 records, which the hang at
+index 244 rules out. A single-threaded run of the prefix should take about 12
+minutes for Mordred (summed per-molecule cost 695 s) and 2 minutes for RDKit
+(129 s). The wall time is bounded below by the slowest molecule (index 80,
+CHEMBL438541, about 78 s for Mordred, 15 s for RDKit), so 8 threads cannot
+beat about 9x for Mordred even with perfect balance; the 5x target is still
+reachable. oefp's descriptor rows above are at oefp's own default threading and
+are not the scaling baseline.
+
+The full invocation takes about 35 minutes.
