@@ -24,8 +24,14 @@ In scope, in a worktree off `main` (`.worktrees/select-port`, branch
   SWIG extension `_select_ext`, the Python package `vallis.chem.select`, its
   tests, and its headers and `.i` file in the SDK.
 - A baseline of oeselect's tests and a disposition of each one.
+- oeselect's two header-only dependencies, PEGTL 3.2.7 (parser) and
+  nanoflann 1.5.5 (spatial index), fetched and linked privately into
+  `libvallis_chem`, with their licence notices.
 - One new test-backed change outside the module: the `OEAtomBondSet`
   return helper moves into the shared `swig/openeye_typemaps.i`.
+- `select` builds, tests and ships on every platform vallis-chem's
+  `build-wheels.yml` covers: Linux x86_64 and aarch64, macOS arm64 and
+  Windows x86_64. oeselect already builds Windows wheels in its own CI.
 - Two decision records, README, CHANGELOG, BACKLOG, and an archive note in
   oeselect's README.
 
@@ -35,7 +41,6 @@ Out of scope:
   orion-ternary-complex-prep and posit-bms. They are listed in `BACKLOG.md`
   with this spec's rename tables as their guide.
 - A compatibility shim for `import oeselect` or `#include <oeselect/...>`.
-- Windows (deferred, as in the repository layout spec).
 - Changes to the oeselect repository other than the archive note. Its
   uncommitted `pyproject.toml` change is left unstaged.
 - oeselect files that vallis-chem already covers or does not keep: the 580
@@ -56,15 +61,24 @@ Out of scope:
 `MolHealth` to `io` and `health` and introduces the layout used here. This
 branch starts from `main` before that rename and writes `select` in the new
 layout from the start, so `main` will briefly hold `MolIO` and `MolHealth`
-beside `select`. The branches overlap only in `CMakeLists.txt`,
-`swig/CMakeLists.txt`, `pyproject.toml`, `python/vallis/chem/__init__.py`
-(the extension list and docstring), `scripts/check_wheel.py`,
-`scripts/lint_cpp.sh`, `tests/python/test_sdk.py`, the README, CHANGELOG and
-`BACKLOG.md`. Whichever branch merges second resolves those conflicts.
+beside `select`. The branches overlap in `CMakeLists.txt`,
+`swig/CMakeLists.txt`, `tests/cpp/CMakeLists.txt`, `pyproject.toml`,
+`python/pyproject.toml`, `python/vallis/chem/__init__.py` (the extension list
+and docstring), `scripts/check_wheel.py`, `scripts/lint_cpp.sh`,
+`tests/python/test_sdk.py`, `THIRD_PARTY_NOTICES.txt`, the README, CHANGELOG
+and `BACKLOG.md`. Whichever branch merges second resolves those conflicts.
 
-Until `fingerprint-integration` merges, `select` reads the library version
-from `vallis/chem/MolIO/version.h`, as `MolHealth` does; the rename moves that
-include along with the rest.
+Until `fingerprint-integration` merges, `select` refers to another module by
+its current name in one place: `swig/select.i` includes
+`vallis/chem/MolIO/version.h` for the version macros, as `MolHealth.i` does.
+Because `swig/select.i` is a new file, a merge in either order does not flag
+that include as a conflict. So whichever merge comes second ends with this
+step: change the include to the renamed `version.h`, and confirm that
+`rg -n 'MolIO|MolHealth|Vallis::' include/vallis/chem/select.h
+include/vallis/chem/select src/select swig/select.i python/vallis/chem/select
+tests/cpp/select tests/python/select` prints nothing once both branches are
+on `main`. The plan for whichever branch merges second carries that step and
+the check.
 
 ## Global Constraints
 
@@ -144,14 +158,41 @@ snake_case; classes stay PascalCase.
 | `OESelection.Parse`, `ToCanonical`, `ContainsPredicate`, `IsEmpty` | `Selection.parse`, `to_canonical`, `contains_predicate`, `is_empty` |
 | `Selector.FromString`, `FromAtom`, `ToString` | `Selector.from_string`, `from_atom`, `to_string` |
 | `OESelect.sele` property | `Select.get_selection()`, and `Select.get_mol()` (as the C++ methods) |
-| `PredicateType.And`, `.Or`, `.Around`, `.BFactor`, `.True_`, `.False_`, ... | `PredicateType.AND`, `.OR`, `.AROUND`, `.B_FACTOR`, `.ALL_MATCH`, `.NO_MATCH`, ...: one attribute per C++ enumerator, spelled as in C++; the flat SWIG constants (`PredicateType_AND`, ...) are exported too, as `MolHealth` exports `Severity_ERROR` |
+| `PredicateType.And`, `.Or`, `.Around`, `.BFactor`, `.True_`, `.False_`, ... | `PredicateType` with one attribute per C++ enumerator, spelled as in C++ (list below) |
 | `EvaluateSelection`, `CountSelection` | removed: they duplicate `select` and `count` |
 | `__version__`, `__version_info__` | removed from the module: `vallis.chem.__version__` is the version |
-| `select`, `count`, `parse`, `selector_set`, `parse_selector_set`, `mol_to_selector_set`, `str_selector_set`, `get_selector_string`, `atom_bond_set`, `SelectionError` | unchanged |
+| `select`, `count`, `parse`, `selector_set`, `parse_selector_set`, `mol_to_selector_set`, `str_selector_set`, `get_selector_string`, `atom_bond_set` | unchanged |
+
+`vallis.chem.select.__all__` is exactly, in this order:
+
+```python
+__all__ = [
+    "Selection", "Select", "ResidueSelector", "HasResidueName", "HasAtomName",
+    "Selector", "PredicateType",
+    "select", "count", "parse",
+    "selector_set", "parse_selector_set", "mol_to_selector_set",
+    "str_selector_set", "get_selector_string", "atom_bond_set",
+]
+```
+
+`PredicateType` has these 38 attributes, the C++ enumerators in declaration
+order, each equal to the SWIG constant `_select.PredicateType_<NAME>`:
+`AND`, `OR`, `NOT`, `XOR`, `NAME`, `RESN`, `RESI`, `CHAIN`, `ELEM`, `INDEX`,
+`ID`, `ALT`, `B_FACTOR`, `FRAGMENT`, `SECONDARY_STRUCTURE`, `PROTEIN`,
+`LIGAND`, `WATER`, `SOLVENT`, `ORGANIC`, `BACKBONE`, `METAL`, `CAPPING`,
+`HEAVY`, `HYDROGEN`, `POLAR_HYDROGEN`, `NONPOLAR_HYDROGEN`, `BY_RES`,
+`BY_CHAIN`, `AROUND`, `EXPAND`, `BEYOND`, `HELIX`, `SHEET`, `TURN`, `LOOP`,
+`ALL_MATCH`, `NO_MATCH`. (oeselect's Python class lacked `CAPPING`.) The flat
+SWIG constants are not exported from `vallis.chem.select`: the class carries
+the same values.
 
 The predicate adapters keep the OpenEye protocol names `__call__` and
 `CreateCopy`, because OpenEye's director calls them by those names.
-`SelectionError` reaches Python as `ValueError`, as in oeselect.
+
+`SelectionError` is not a Python name. A selection that fails to parse
+raises `ValueError` carrying the C++ message, as in oeselect (whose
+`SelectionError` proxy class was never raised or exported); `select.i`
+`%ignore`s the class.
 
 The Python API wraps the classes oeselect's did and no others:
 `Selection.Root`, `Predicate`, `Tagger` and `ComponentFlag` are not wrapped
@@ -175,8 +216,8 @@ bindings cannot drift from the headers. Specifically:
   401 is suppressed for these four). `operator()` is renamed `__call__`;
   `CreateCopy` is `%ignore`d on the SWIG classes, because only the Python
   adapters (below) implement OpenEye's copy protocol.
-- `%ignore` for `Selection::Root`, `Predicate`, `Tagger` and `ComponentFlag`;
-  nothing from `detail` is wrapped.
+- `%ignore` for `Selection::Root`, `Predicate`, `Tagger`, `ComponentFlag`
+  and `SelectionError`; nothing from `detail` is wrapped.
 - `Select::GetSelection()` returns a copy of the `Selection` in Python (the
   `MOLHEALTH_RETURN_COPY` pattern from
   `decisions/2026-11-18-python-reads-result-fields-and-options-by-value.md`),
@@ -212,11 +253,12 @@ BACKLOG item is extended to name both and is not fixed here.
 ## Python package
 
 `python/vallis/chem/select/__init__.py` re-exports the SWIG names from
-`vallis.chem._select` (`Selection`, `Selector`, `SelectionError` as raised,
-the `PredicateType` constants, the selector functions) and defines:
+`vallis.chem._select` (`Selection`, `Selector`, `parse_selector_set`,
+`mol_to_selector_set`, `str_selector_set`, `get_selector_string`) and
+defines:
 
-- `PredicateType`: a class with one attribute per enumerator, spelled as in
-  C++, holding the SWIG constant values.
+- `PredicateType`: the class described under "Naming", built from the SWIG
+  constants.
 - `select(mol, selection)`: a list of atom indices; `count(mol, selection)`;
   `parse(selection)`: a `Selection`. Each accepts a selection string, as in
   oeselect.
@@ -243,43 +285,121 @@ names `vallis.chem.select` in its docstring.
 
 ## Build and packaging
 
-- `CMakeLists.txt` adds `src/select/*.cpp` (listed explicitly, as the other
-  modules' sources are) to `vallis_chem`, and installs
-  `include/vallis/chem/select.h` and `include/vallis/chem/select/` into the
-  SDK.
-- `swig/CMakeLists.txt` builds `select.i` into `_select_ext` beside the
-  other extensions and installs `select.i` into the SDK's `swig/` directory.
-- `tests/cpp/CMakeLists.txt` adds `tests/cpp/select/*.cpp` to the test
-  binary; oeselect's `test_main.cpp` is not kept.
-- `scripts/check_wheel.py` expects `select/__init__.py`, `_select.py`,
-  `_select_ext.*`, `_sdk/swig/select.i` and `_sdk/include/vallis/chem/select.h`.
-- `scripts/lint_cpp.sh` adds the three `select` directories.
+### Third-party dependencies
+
+oeselect's parser uses PEGTL and its spatial index uses nanoflann, both
+header-only and fetched by oeselect's CMake. vallis-chem's `CMakeLists.txt`
+fetches them the same way (`FetchContent`, PEGTL tag `3.2.7`, nanoflann tag
+`v1.5.5`, shallow) and links `taocpp::pegtl` and `nanoflann::nanoflann`
+PRIVATE to `vallis_chem`. Neither appears in a public or `detail` header
+(`SpatialIndex` and the parser hide them behind PIMPL and a `.cpp`), so the
+SDK does not need them.
+
+vallis-chem already compiles PEGTL 2.8.3, which gemmi bundles for the mmCIF
+reader under `gemmi/third_party/tao/` in the namespace `tao::pegtl`. PEGTL
+3.2.7 uses `tao::pegtl` too, and the two versions define different entities
+under the same names, so linking both into `libvallis_chem` unchanged would
+break the one-definition rule. `src/select/parser.cpp`, the only file that
+includes PEGTL 3, is therefore compiled with
+`TAO_PEGTL_NAMESPACE=vallis_select_pegtl` (a per-source compile definition,
+not a target-wide one, because gemmi's PEGTL 2 reads that macro differently),
+and refers to PEGTL through `namespace pegtl = TAO_PEGTL_NAMESPACE;`. It
+`static_assert`s `TAO_PEGTL_VERSION_MAJOR == 3`. After the build, `nm -C` on
+the object file for `parser.cpp` lists no symbol containing `tao::pegtl`;
+`scripts/lint_cpp.sh` runs that check.
+
+`THIRD_PARTY_NOTICES.txt` gains entries for PEGTL 3.2.7 (MIT; its licence
+text goes in `LICENSES/PEGTL-3.2.7-MIT.txt` if it differs from the
+`LICENSES/PEGTL-MIT.txt` that covers gemmi's copy) and nanoflann 1.5.5
+(BSD-2-Clause, `LICENSES/nanoflann-BSD-2-Clause.txt`).
+
+### Build graph and packaging
+
+- `CMakeLists.txt`:
+  - adds the `src/select/*.cpp` files, listed explicitly as the other
+    modules' sources are, to `vallis_chem`;
+  - adds `"${CMAKE_CURRENT_SOURCE_DIR}/swig/select.i"` to the
+    `vallis_chem_sdk` copy list, and `_select_python` to
+    `add_dependencies(vallis_chem_sdk ...)`;
+  - adds `PATTERN "_select.py" EXCLUDE` to the
+    `install(DIRECTORY python/vallis/chem/ ...)` rule, beside `_MolIO.py` and
+    `_MolHealth.py`.
+  Public and `detail` headers reach the SDK and `install(DIRECTORY
+  include/vallis ...)` without changes, because both copy the whole
+  `include/` tree.
+- `swig/CMakeLists.txt`: an `openeye_add_swig_module(NAME _select SWIG_FILE
+  select.i LINK_LIBS vallis_chem ...)` block like `_MolHealth`'s, with
+  `OUTPUT_NAME _select_ext` and the same `INSTALL_RPATH`; `_select_python`
+  joins `install(TARGETS ...)`, and `select` joins the `foreach` that
+  installs the generated proxies.
+- `tests/cpp/select/CMakeLists.txt` (new) defines the executable
+  `vallis_chem_select_tests` from the three test files, with the compile
+  definition `VALLIS_SELECT_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data"`,
+  links `vallis_chem` and `GTest::gtest_main`, and registers it with
+  `gtest_discover_tests`, as `tests/cpp/MolHealth/CMakeLists.txt` does.
+  `tests/cpp/CMakeLists.txt` adds `add_subdirectory(select)`. oeselect's
+  `test_main.cpp` is not kept.
+- `pyproject.toml`: `_select_python` joins `[tool.scikit-build]
+  build.targets`; `python/vallis/chem/_select.py` joins ruff's
+  `extend-exclude`; `^python/vallis/chem/_select\.py$` joins mypy's
+  `exclude`; `vallis.chem._select` joins the mypy override for generated
+  modules.
+- `python/pyproject.toml`: `vallis.chem.select` joins
+  `[tool.setuptools] packages`.
+- `scripts/check_wheel.py` requires `select/__init__.py`, `_select.py`,
+  `_select_ext.*`, `_sdk/swig/select.i` and
+  `_sdk/include/vallis/chem/select.h`; its editable-artifact list gains
+  `_select_ext.*`.
+- `scripts/lint_cpp.sh` adds `include/vallis/chem/select.h`,
+  `include/vallis/chem/select`, `src/select` and `tests/cpp/select`, and the
+  PEGTL symbol check above.
 - `tests/data/9Q03.cif` is oeselect's `tests/assets/9Q03.cif`; the tests'
   asset paths change to match.
+- Windows: `vallis_chem` already builds with `WINDOWS_EXPORT_ALL_SYMBOLS`,
+  which does not export global data; `select`'s public headers declare no
+  global variables or static data members, so nothing needs an export
+  macro.
 
 ## Build order
 
 One plan in five stages.
 
-1. **Baseline.** Build oeselect at `9245651` in a throwaway build directory
-   and record every GoogleTest name and pytest node ID with its outcome in
-   `docs/migration/baseline-oeselect.tsv` (columns as
-   `baseline-oeio.tsv`). Add one row per oeselect test to
-   `docs/migration/disposition.tsv` with destination `chem` and its new test
-   ID, or a removal reason. A test that fails or errors in the baseline keeps
-   that outcome as its expected outcome and gets a `BACKLOG.md` line.
-2. **Import.** One commit copies oeselect's tracked files under `include/`,
-   `src/`, `swig/oeselect.i`, `python/oeselect/__init__.py`, `tests/cpp/`,
-   `tests/python/` and `tests/assets/9Q03.cif` to their new paths unchanged,
-   with a message naming `oeselect@9245651`. Git history is not carried over,
-   following `decisions/2026-12-15-fresh-import-without-oeio-or-oehealth-history.md`.
+1. **Baseline.** Export oeselect at `9245651` into a fresh temporary
+   directory with `git -C ~/Development/cpp/oeselect archive 9245651 | tar -x
+   -C <dir>`, which leaves the oeselect checkout and its uncommitted change
+   untouched, build it there, and record every GoogleTest name and pytest
+   node ID with its outcome in `docs/migration/baseline-oeselect.tsv`
+   (columns as `baseline-oeio.tsv`). Add one row per oeselect test to
+   `docs/migration/disposition.tsv` with destination `chem`, its new test ID
+   and the stage that ports it (3 for C++, 4 for Python), or a removal
+   reason. A test that fails or errors in the baseline keeps that outcome as
+   its expected outcome and gets a `BACKLOG.md` line.
+2. **Import.** One commit copies, from the same export, the files under
+   `include/`, `src/`, `swig/oeselect.i`, `python/oeselect/__init__.py`,
+   `tests/cpp/`, `tests/python/` and `tests/assets/9Q03.cif` to their new
+   paths unchanged, with a message naming `oeselect@9245651`. Git history is
+   not carried over, following
+   `decisions/2026-12-15-fresh-import-without-oeio-or-oehealth-history.md`.
 3. **C++.** Following commits rename the C++ into `vallis::chem::select`,
-   split off `detail`, and add it to the build. C++ tests pass.
-4. **SWIG and Python.** `select.i`, the shared `OEAtomBondSet` helper and the
-   Python package. Python tests pass.
-5. **Packaging and docs.** SDK, wheel and lint checks; README, CHANGELOG,
-   `BACKLOG.md`; the archive note in oeselect's README, committed alone in
-   that repository.
+   split off `detail`, add PEGTL and nanoflann, and add the module and its
+   test executable to the build.
+4. **SWIG and Python.** `select.i`, the shared `OEAtomBondSet` helper, the
+   Python package, and the packaging entries it needs to import in an
+   editable build.
+5. **Packaging and docs.** Wheel, SDK, notices and lint checks; README,
+   CHANGELOG, `BACKLOG.md`; the archive note in oeselect's README, committed
+   alone in that repository.
+
+A stage's tests pass when, on that stage's results from
+`bash scripts/migration/run_tests.sh . <build-dir>`,
+`python scripts/migration/check_manifest.py --baseline
+docs/migration/baseline-oeio.tsv --baseline
+docs/migration/baseline-oehealth.tsv --baseline
+docs/migration/baseline-oeselect.tsv --disposition
+docs/migration/disposition.tsv --repo chem --through-stage <stage> --results
+<build-dir>/results` exits 0. That means every oeselect test ported through that stage
+has its expected outcome (a baseline failure stays an expected failure, not a
+pass), and no other test fails. Stages 3, 4 and 5 each end with that check.
 
 ## Testing and acceptance
 
@@ -309,10 +429,13 @@ One plan in five stages.
   and `_vallis_wrap_as_oe_atombondset` raises `TypeError` when the proxy it
   would swap into has a different SWIG type name.
 - `tests/python/select/test_imports.py` also checks that
-  `vallis.chem.select.__all__` is exactly the names in the Python table above
-  (new spellings, removed names absent).
-- `PredicateType` has one attribute per C++ enumerator, equal to the flat
-  SWIG constant.
+  `vallis.chem.select.__all__` equals the list under "Naming", and that
+  `PredicateType` has exactly the 38 listed attributes, each equal to its
+  `_select.PredicateType_<NAME>` constant.
+- `Selector.from_residue` returns the same `Selector` as `from_atom` on an
+  atom of that residue.
+- A selection that fails to parse raises `ValueError` from `parse`,
+  `select`, `count` and the `Select` constructor.
 - `tests/python/test_sdk.py`: `get_include()` contains
   `vallis/chem/select.h` and `vallis/chem/select/detail/context.h`, and
   `get_swig_dir()` contains `select.i`.
@@ -321,13 +444,19 @@ One plan in five stages.
 
 The work is done when, in the worktree, built from a clean build directory:
 
-- every oeselect test marked ported exists under its new ID with its
-  expected outcome, checked by `scripts/migration/check_manifest.py`;
-- every existing vallis-chem test still passes;
-- the new tests above pass;
-- the wheel builds and `scripts/check_wheel.py` passes;
-- clang-format and clang-tidy (via `scripts/lint_cpp.sh`), ruff and mypy
-  pass.
+- the stage check under "Build order" exits 0 with `--through-stage 5`:
+  every oeselect test marked ported has its expected outcome and no other
+  test, existing or new, fails;
+- the wheel builds locally and `scripts/check_wheel.py manifest` and
+  `linking` pass on it;
+- `scripts/lint_cpp.sh` (clang-format, clang-tidy, the PEGTL symbol check),
+  ruff and mypy pass;
+- `build-wheels.yml` passes on Linux x86_64 and aarch64, macOS arm64 and
+  Windows x86_64 for the branch head. No Windows build can run locally, so
+  this is the first Windows result; running it means pushing the branch,
+  which waits for the owner's go-ahead at that point. If Windows fails for a
+  reason this spec did not foresee, work stops to decide the fix with the
+  owner.
 
 ## Documentation
 
@@ -411,13 +540,29 @@ The work is done when, in the worktree, built from a clean build directory:
   `openeye_typemaps.i` with the grid helper's type-name check, so later
   modules returning atom-bond sets reuse it. Rejected: keeping it private to
   `select.i` (a second copy of the pointer-swap code to keep in step).
+- **PEGTL 3 is compiled into its own namespace.** `parser.cpp` builds with
+  `TAO_PEGTL_NAMESPACE=vallis_select_pegtl`, so PEGTL 3.2.7 and gemmi's
+  bundled PEGTL 2.8.3 do not define different entities under `tao::pegtl` in
+  one library. Rejected: porting the parser to gemmi's PEGTL 2.8.3 (rewrites
+  1,188 lines of grammar against an older API and ties `select` to gemmi's
+  bundled copy), and linking both unchanged (a one-definition-rule
+  violation, whose symptoms depend on which inline definitions the linker
+  keeps).
+- **`select` ships on every platform the wheels cover, Windows included.**
+  vallis-chem's CI builds Windows wheels and oeselect already builds on
+  Windows. Rejected: leaving `select` out of Windows builds (a platform gate
+  in CMake, packaging and the wheel check, for a library that already
+  supports Windows).
 
 ## Assumptions
 
 - Assumption: a namespace named `select` inside `vallis::chem` compiles
-  beside POSIX `::select` on macOS and Linux, including in translation units
-  that include `<sys/select.h>` through OpenEye or system headers, validate
-  via the Stage 3 build on macOS and the Linux CI image.
+  beside the global `select()` function from `<sys/select.h>` (Linux, macOS)
+  and `<winsock.h>` (Windows, reached through OpenEye's headers), validate
+  via the Stage 3 build on macOS and the CI builds on Linux and Windows.
+- Assumption: PEGTL 3.2.7 places all of its declarations in
+  `TAO_PEGTL_NAMESPACE` when that macro is defined, validate via the
+  `nm -C` check on `parser.cpp`'s object file in Stage 3.
 - Assumption: oeselect's tests pass when built against the shared OpenEye
   libraries from the `openeye-toolkits` wheel inside `libvallis_chem`, as
   they do in oeselect's own build, validate via Stage 3 and Stage 4 against
