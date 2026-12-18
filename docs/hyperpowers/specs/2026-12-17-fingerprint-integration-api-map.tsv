@@ -163,6 +163,15 @@ C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoAtomIpc	io::write_table(path
 C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoAtomParquet	io::write_table(path, batch.ToArrow())	replaced	
 C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoBondIpc	io::write_table(path, batch.ToArrow())	replaced	
 C++	oefp/atom_descriptor_arrow.h	OEFP::WriteKallistoBondParquet	io::write_table(path, batch.ToArrow())	replaced	
+C++	oefp/molecular_properties.h	OEFP::atom_exact_mass	descriptor::detail::atom_exact_mass	internal	building block, not exposed to Python by oefp
+C++	oefp/kallisto_descriptors.h	OEFP::coordination_numbers	descriptor::detail::coordination_numbers	internal	building block, not exposed to Python by oefp
+C++	oefp/molecular_properties.h	OEFP::default_isotopic_mass	descriptor::detail::default_isotopic_mass	internal	building block, not exposed to Python by oefp
+C++	oefp/kallisto_descriptors.h	OEFP::eeq_charges	descriptor::detail::eeq_charges	internal	building block, not exposed to Python by oefp
+C++	oefp/molecular_properties.h	OEFP::heavy_atom_standard_weight	descriptor::detail::heavy_atom_standard_weight	internal	building block, not exposed to Python by oefp
+C++	oefp/molecular_properties.h	OEFP::is_hydrogen	descriptor::detail::is_hydrogen	internal	building block, not exposed to Python by oefp
+C++	oefp/atom_pair.h	OEFP::kDistanceAtomPairPrerequisites		removed	only described the unimplemented distance atom pair
+C++	oefp/atom_pair.h	OEFP::kTopologicalAtomPairPrerequisites	descriptor::ATOM_PAIR_PREREQUISITES	renamed	
+C++	oefp/topological_torsions.h	OEFP::kTopologicalTorsionsPrerequisites	descriptor::TOPOLOGICAL_TORSION_PREREQUISITES	renamed	
 C++	oefp/annotation.h	OEFP::operator==(OEFPBitEnvironment, OEFPBitEnvironment)	operator==(fingerprint::BitEnvironment, fingerprint::BitEnvironment)	renamed	follows its type
 C++	oefp/annotation.h	OEFP::operator!=(OEFPBitEnvironment, OEFPBitEnvironment)	operator!=(fingerprint::BitEnvironment, fingerprint::BitEnvironment)	renamed	follows its type
 C++	oefp/count.h	OEFP::operator==(OEFPCount, OEFPCount)	operator==(fingerprint::CountFingerprint, fingerprint::CountFingerprint)	renamed	follows its type
@@ -208,6 +217,9 @@ C++	oefp/kallisto_data.h	OEFP::D4_SSCALE	descriptor::detail::D4_SSCALE	internal	
 C++	oefp/kallisto_data.h	OEFP::D4_SECIW	descriptor::detail::D4_SECIW	internal	kallisto parameter table
 C++	oefp/kallisto_data.h	OEFP::VDW_RAHM	descriptor::detail::VDW_RAHM	internal	kallisto parameter table
 C++	oefp/kallisto_data.h	OEFP::VDW_TRUHLAR	descriptor::detail::VDW_TRUHLAR	internal	kallisto parameter table
+C++	oefp/kallisto_descriptors.h	OEFP::polarizabilities	descriptor::detail::polarizabilities	internal	building block, not exposed to Python by oefp
+C++	oefp/kallisto_descriptors.h	OEFP::proximity_shells	descriptor::detail::proximity_shells	internal	building block, not exposed to Python by oefp
+C++	oefp/kallisto_descriptors.h	OEFP::van_der_waals_radii	descriptor::detail::van_der_waals_radii	internal	building block, not exposed to Python by oefp
 C++	oefp/oefp.h	OEFP_VERSION_MAJOR	VALLIS_CHEM_VERSION_MAJOR	renamed	macro; vallis-chem's existing version macros
 C++	oefp/oefp.h	OEFP_VERSION_MINOR	VALLIS_CHEM_VERSION_MINOR	renamed	macro; vallis-chem's existing version macros
 C++	oefp/oefp.h	OEFP_VERSION_PATCH	VALLIS_CHEM_VERSION_PATCH	renamed	macro; vallis-chem's existing version macros
@@ -222,6 +234,18 @@ C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteCoordinates2D	descript
 C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteCoordinates3D	descriptor::PREREQUISITE_COORDINATES_3D	renamed	
 C++	oefp/descriptor_schema.h	OEFP::kDescriptorPrerequisiteAll	descriptor::PREREQUISITE_ALL	renamed	
 C++	oefp/descriptor_value.h	OEFP::DescriptorScalarStorage	descriptor::detail::ScalarStorage	internal	storage alias behind descriptor::Value
+C++	oefp/mordred_intermediates.h	OEFP::build_mordred_heavy_atom_graph	descriptor::detail::build_mordred_heavy_atom_graph	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_crippen_atom_contributions	descriptor::detail::compute_crippen_atom_contributions	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_crippen_contribution_sums	descriptor::detail::compute_crippen_contribution_sums	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_estate_indices	descriptor::detail::compute_estate_indices	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_gasteiger_atom_charges	descriptor::detail::compute_gasteiger_atom_charges	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_labute_asa	descriptor::detail::compute_labute_asa	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_mordred_heavy_atom_distances	descriptor::detail::compute_mordred_heavy_atom_distances	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_rdkit_bcut_eigenvalues	descriptor::detail::compute_rdkit_bcut_eigenvalues	internal	Mordred intermediate
+C++	oefp/mordred_intermediates.h	OEFP::compute_symmetrized_sssr_rings	descriptor::detail::compute_symmetrized_sssr_rings	internal	Mordred intermediate
+C++	oefp/rdkit_stereogenicity.h	OEFP::rdkit_potential_stereogenicity	descriptor::detail::rdkit_potential_stereogenicity	internal	RDKit descriptor internals
+C++	oefp/input_normalization.h	OEFP::normalize_molecule	descriptor::detail::normalize_molecule	internal	input normalization
+C++	oefp/kallisto_geometry.h	OEFP::solve_dense_linear	descriptor::detail::solve_dense_linear	internal	linear_algebra
 Python	oefp	oefp.__version__	vallis.chem.__version__	renamed	
 Python	oefp	oefp.__version_info__	vallis.chem.__version_info__	renamed	
 Python	oefp	oefp.AtomPairGenerator	vallis.chem.fingerprint.AtomPairGenerator	renamed	use_2d option removed: use_2d=False only raised 'not implemented'

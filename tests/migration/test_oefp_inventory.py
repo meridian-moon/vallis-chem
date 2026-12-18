@@ -1,0 +1,203 @@
+"""Tests for the independent inventory of oefp's public API.
+
+The API map was written with regular expressions. The inventory
+(``docs/migration/oefp-inventory.tsv``) comes from ``api_inventory.py``, which
+asks Clang for the C++ declarations and reads Python's ``__all__``, so these
+tests catch a symbol the expressions missed. The script's own behaviour is
+checked on small headers, because later tasks run it over vallis-chem's headers.
+"""
+
+import csv
+import importlib
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = REPO_ROOT / "scripts" / "migration" / "api_inventory.py"
+INVENTORY = REPO_ROOT / "docs" / "migration" / "oefp-inventory.tsv"
+API_MAP = (
+    REPO_ROOT / "docs" / "hyperpowers" / "specs" / "2026-12-17-fingerprint-integration-api-map.tsv"
+)
+sys.path.insert(0, str(SCRIPT.parent))
+api_inventory = importlib.import_module("api_inventory")
+
+needs_clang = pytest.mark.skipif(shutil.which("clang++") is None, reason="clang++ is not installed")
+
+
+def read_tsv(path: Path) -> list[dict[str, str]]:
+    """Read a TSV file with a header row.
+
+    :param path: File to read.
+    :returns: One dict per row.
+    """
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle, delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def normalize(row: dict[str, str]) -> str:
+    """Write an inventory name in the form of the API map's ``old`` column.
+
+    The map names oefp's kallisto tables ``OEFP::D4_REFN`` and its stereo
+    helpers ``OEFP::AtomStereoLabel``, without the ``kallisto`` and ``detail``
+    namespaces they are declared in; macros are bare and Python names are
+    ``oefp.<name>``.
+
+    :param row: An inventory row.
+    :returns: The ``old`` value the map should carry.
+    """
+    if row["language"] == "Python":
+        return f"oefp.{row['name']}"
+    return row["name"].replace("OEFP::kallisto::", "OEFP::").replace("OEFP::detail::", "OEFP::")
+
+
+def run_cli(*args: str | Path) -> list[dict[str, str]]:
+    """Run ``api_inventory.py`` and parse its TSV output.
+
+    :param args: Command-line arguments.
+    :returns: One dict per output row.
+    """
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), *map(str, args)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    lines = proc.stdout.splitlines()
+    return list(csv.DictReader(lines, delimiter="\t", quoting=csv.QUOTE_NONE))
+
+
+def test_every_oefp_public_symbol_has_a_map_row():
+    inventory = read_tsv(INVENTORY)
+    mapped = {row["old"] for row in read_tsv(API_MAP)}
+    missing = [r["name"] for r in inventory if normalize(r) not in mapped]
+    assert missing == []
+
+
+def test_map_has_no_row_without_an_inventory_entry():
+    inventory = {normalize(r) for r in read_tsv(INVENTORY)}
+    assert [r["old"] for r in read_tsv(API_MAP) if r["old"] not in inventory] == []
+
+
+def test_inventory_has_both_languages_and_the_version_macros():
+    rows = read_tsv(INVENTORY)
+    assert sum(r["language"] == "Python" for r in rows) == 95  # oefp's __all__ at df00397
+    version = {"OEFP_VERSION_MAJOR", "OEFP_VERSION_MINOR", "OEFP_VERSION_PATCH"}
+    assert version <= {r["name"] for r in rows}
+
+
+SAMPLE_HEADER = """\
+#ifndef SAMPLE_SHAPE_H
+#define SAMPLE_SHAPE_H
+
+#define SAMPLE_VERSION 3
+#define SAMPLE_SQUARE(x) ((x) * (x))
+
+namespace sample {
+namespace geo {
+
+using Scalar = double;
+enum class Kind { Round, Flat };
+inline constexpr int SIDES = 4;
+extern const double TABLE[4];
+
+class Shape {
+public:
+    struct Corner { int x; };
+    Shape() = default;
+    virtual ~Shape() = default;
+    double Area() const;
+    bool operator==(const Shape& other) const;
+    template <typename T> T Scale(T factor) const;
+private:
+    int Hidden();
+};
+
+struct Plain { int v; };
+
+bool operator==(const Plain& a, const Plain& b);
+double measure(const Shape& shape);
+double measure(const Shape& shape, double scale);
+
+namespace detail {
+class Secret {};
+}  // namespace detail
+
+}  // namespace geo
+}  // namespace sample
+
+#endif
+"""
+
+
+@pytest.fixture
+def sample_root(tmp_path: Path) -> Path:
+    """Create ``include/sample/shape.h`` and return the include root.
+
+    :param tmp_path: Scratch directory.
+    :returns: ``include/sample``.
+    """
+    root = tmp_path / "include" / "sample"
+    root.mkdir(parents=True)
+    (root / "shape.h").write_text(SAMPLE_HEADER)
+    return root
+
+
+@needs_clang
+def test_cpp_lists_every_public_kind_relative_to_the_namespace(sample_root: Path):
+    rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "sample::geo")
+    found = {(r["kind"], r["name"], r["header"]) for r in rows}
+    assert found == {
+        ("alias", "Scalar", "sample/shape.h"),
+        ("enum", "Kind", "sample/shape.h"),
+        ("constant", "SIDES", "sample/shape.h"),
+        ("constant", "TABLE", "sample/shape.h"),
+        ("class", "Shape", "sample/shape.h"),
+        ("nested_type", "Shape::Corner", "sample/shape.h"),
+        ("operator", "operator==(Shape, Shape)", "sample/shape.h"),
+        ("struct", "Plain", "sample/shape.h"),
+        ("operator", "operator==(Plain, Plain)", "sample/shape.h"),
+        ("function", "measure", "sample/shape.h"),
+        ("macro", "SAMPLE_VERSION", "sample/shape.h"),
+        ("macro", "SAMPLE_SQUARE", "sample/shape.h"),
+        ("class", "detail::Secret", "sample/shape.h"),
+    }
+    assert {r["language"] for r in rows} == {"C++"}
+
+
+@needs_clang
+def test_cpp_without_a_namespace_writes_full_names(sample_root: Path):
+    rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "")
+    names = {r["name"] for r in rows if r["kind"] == "class"}
+    assert names == {"sample::geo::Shape", "sample::geo::detail::Secret"}
+
+
+@needs_clang
+def test_cpp_methods_adds_one_row_per_public_method(sample_root: Path):
+    rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "sample::geo", "--methods")
+    methods = sorted(r["name"] for r in rows if r["kind"] == "method")
+    assert methods == ["Shape::Area", "Shape::Scale", "Shape::operator=="]
+
+
+@needs_clang
+def test_cpp_resolves_includes_from_extra_directories(tmp_path: Path, sample_root: Path):
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    (extra / "other.h").write_text("namespace other { class Base {}; }\n")
+    (sample_root / "derived.h").write_text(
+        '#include "other.h"\nnamespace sample { class Derived : public other::Base {}; }\n'
+    )
+    rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "sample", "-I", extra)
+    assert ("class", "Derived", "sample/derived.h") in {
+        (r["kind"], r["name"], r["header"]) for r in rows
+    }
+
+
+def test_python_reads_the_literal_all_without_importing(tmp_path: Path):
+    source = tmp_path / "__init__.py"
+    source.write_text('import not_installed_anywhere\n__all__ = ["Alpha", "beta"]\n')
+    rows = run_cli("python", "--source", source)
+    assert [(r["language"], r["name"]) for r in rows] == [("Python", "Alpha"), ("Python", "beta")]
