@@ -36,7 +36,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-zlib 1.3.1 (statically linked into vallis_chem.dll in the Windows wheel only)
+zlib 1.3.1 (statically linked into vallis_chem.dll in the Windows wheel, and
+  bundled into the static Arrow build listed below on every platform)
   License: zlib License (reproduced below from LICENSE in the v1.3.1 source)
   Source:  https://github.com/madler/zlib (tag v1.3.1)
 
@@ -60,3 +61,52 @@ freely, subject to the following restrictions:
 
 Jean-loup Gailly        Mark Adler
 jloup@gzip.org          madler@alumni.caltech.edu
+
+Apache Arrow C++ 26.0.1 (IPC and Parquet; statically linked with hidden symbols)
+  License: Apache License 2.0 (LICENSES/Apache-Arrow-Apache-2.0.txt, which also
+           covers the code vendored in Arrow's source tree)
+  Notice:  LICENSES/Apache-Arrow-NOTICE.txt
+  Source:  https://github.com/apache/arrow (tag apache-arrow-26.0.1)
+
+The static Arrow build bundles the following libraries, at the versions pinned
+by Arrow 26.0.1 (cpp/thirdparty/versions.txt):
+
+Apache Thrift 0.24.0
+  License: Apache License 2.0 (LICENSES/thrift-Apache-2.0.txt)
+  Notice:  LICENSES/thrift-NOTICE.txt
+  Source:  https://thrift.apache.org (release 0.24.0)
+
+Zstandard 1.5.7
+  License: BSD 3-Clause (LICENSES/zstd-BSD-3-Clause.txt)
+  Source:  https://github.com/facebook/zstd (tag v1.5.7)
+
+LZ4 1.10.0 (lib directory)
+  License: BSD 2-Clause (LICENSES/lz4-BSD-2-Clause.txt)
+  Source:  https://github.com/lz4/lz4 (tag v1.10.0)
+
+Snappy 1.2.2
+  License: BSD 3-Clause (LICENSES/snappy-BSD-3-Clause.txt)
+  Source:  https://github.com/google/snappy (tag 1.2.2)
+
+zlib 1.3.1
+  License: zlib License (reproduced above)
+
+mimalloc 3.4.1
+  License: MIT (LICENSES/mimalloc-MIT.txt)
+  Source:  https://github.com/microsoft/mimalloc (tag v3.4.1)
+
+simdjson 4.6.4
+  License: Apache License 2.0 or MIT; used under MIT (LICENSES/simdjson-MIT.txt)
+  Source:  https://github.com/simdjson/simdjson (tag v4.6.4)
+
+uriparser 1.0.2 (library sources)
+  License: BSD 3-Clause (LICENSES/uriparser-BSD-3-Clause.txt)
+  Source:  https://github.com/uriparser/uriparser (tag uriparser-1.0.2)
+
+xsimd 14.2.0 (header-only; compiled into Arrow's SIMD kernels)
+  License: BSD 3-Clause (LICENSES/xsimd-BSD-3-Clause.txt)
+  Source:  https://github.com/xtensor-stack/xsimd (tag 14.2.0)
+
+Boost 1.92.0 (headers compiled into Apache Thrift)
+  License: Boost Software License 1.0 (LICENSES/Boost-BSL-1.0.txt)
+  Source:  https://github.com/boostorg/boost (tag boost-1.92.0)

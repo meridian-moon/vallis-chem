@@ -213,3 +213,5 @@ python/vallis/chem/_MolIO.py
 python/vallis/chem/_MolHealth.py
 python/vallis/chem/_build_info.py
 .venv/
+# Scratch environments, e.g. .venv-pyarrow14 for the oldest supported pyarrow
+.venv-*/
