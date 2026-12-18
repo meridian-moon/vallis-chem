@@ -388,8 +388,10 @@ def test_reader_is_the_type_read_returns(sdf_file):
     from vallis.chem import io
     with io.read(sdf_file) as reader:
         assert type(reader).__name__ == "Reader"
-        assert hasattr(reader, "try_read_into")
+        assert hasattr(reader, "read_into")
 ```
+
+Correction (2026-12-18): the test first asserted `try_read_into`, but `io.read()` returns the pure-Python `Reader` defined in `swig/io.i`, which wraps a handle and has never exposed the C++ `TryReadInto`; `read_into` is its existing snake_case method.
 
 - [ ] **Step 2: Run to verify the build fails on the old names**
 
