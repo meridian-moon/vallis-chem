@@ -59,9 +59,10 @@ Out of scope:
 
 ## Global Constraints
 
-- C++17, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, cmake-openeye v1.3.0,
+- C++20, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, cmake-openeye v1.3.0,
   OpenEye linked as shared libraries from the `openeye-toolkits` wheel, as in
-  the repository layout spec.
+  the repository layout spec. (Changed from C++17 on 2026-12-18: Arrow 23 and
+  later need C++20 in every file that includes Arrow headers.)
 - Every module compiles into the one shared library `libvallis_chem`; each
   module has its own SWIG extension in `python/vallis/chem/`.
 - Python environment: the repository's project-local `.venv`. Test-only

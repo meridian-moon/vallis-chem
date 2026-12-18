@@ -8,12 +8,12 @@
 
 **Architecture:** Every module compiles into the one shared `libvallis_chem`; each module has its own SWIG extension in `python/vallis/chem/`. Arrow C++ is linked statically with hidden symbols and crosses every boundary as an `ArrowArrayStream` (`io::ArrowStream` in C++, `__arrow_c_stream__` in Python). Batches are built by one reader thread feeding a bounded queue of numbered chunks to a set of worker threads, with the calling thread collecting chunks in input order.
 
-**Tech Stack:** C++17, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, OpenEye Toolkits (shared, from the `openeye-toolkits` wheel), Apache Arrow C++ (static), GoogleTest, pytest, numpy.
+**Tech Stack:** C++20, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, OpenEye Toolkits (shared, from the `openeye-toolkits` wheel), Apache Arrow C++ (static), GoogleTest, pytest, numpy.
 
 ## Global Constraints
 
 - Work happens in the worktree `.worktrees/fingerprint-integration` on branch `fingerprint-integration`, created from `main` at or after the commit carrying this plan.
-- C++17, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, cmake-openeye v1.3.0, OpenEye linked as shared libraries from the `openeye-toolkits` wheel.
+- C++20, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, cmake-openeye v1.3.0, OpenEye linked as shared libraries from the `openeye-toolkits` wheel. (Correction (2026-12-18), decision "Whole library C++20": the plan first said C++17, but Arrow 23 and later need C++20 in every file that includes Arrow headers. The whole of `libvallis_chem` builds as C++20, and the Linux CI jobs compile with gcc-toolset-13; Task 5 makes both changes.)
 - Every module compiles into the one shared library `libvallis_chem`; each module has its own SWIG extension in `python/vallis/chem/`.
 - Python environment: the worktree's own project-local `.venv`. Test-only packages (pytest, pyarrow, polars, RDKit, SciPy, scikit-learn) go into `.venv`, never into a global environment.
 - oefp (`/Users/johnss51/Development/cpp/oefp`, commit `df00397`, version 0.3.0) stays unmodified apart from the archive note in its README (Task 27). Read it at `df00397` (`git -C /Users/johnss51/Development/cpp/oefp show df00397:<path>`); its working tree has untracked files that are not imported.
@@ -290,12 +290,19 @@ git commit -m "build: add a private static Arrow and prove it coexists with pyar
 
 ### Task 5: Stage 1 verification and CI cache
 
-**Risk tier:** standard — CI workflow change
+**Risk tier:** standard — CI workflow change and the C++20 switch
 
 **Depends on:** Task 4
 
 **Files:**
-- Modify: `.github/workflows/build-wheels.yml`
+- Modify: `.github/workflows/build-wheels.yml`, `CMakeLists.txt`
+
+- [ ] **Step 0: Build the library as C++20 and compile Linux CI with gcc-toolset-13**
+
+Correction (2026-12-18), decision "Whole library C++20" (see Global Constraints). In `CMakeLists.txt:12`, `set(CMAKE_CXX_STANDARD 17)` becomes `set(CMAKE_CXX_STANDARD 20)`. In `build-wheels.yml`, both Linux jobs (rockylinux:8 and rockylinux:9) install `gcc-toolset-13-gcc` and `gcc-toolset-13-gcc-c++` and use that compiler for every later build step (for example by exporting `CC` and `CXX` pointing at `/opt/rh/gcc-toolset-13/root/usr/bin/gcc` and `g++` through `$GITHUB_ENV`); the distro gcc 8 on rockylinux:8 cannot compile C++20 Arrow. The macOS (Apple clang) and Windows (MSVC) jobs need no compiler change. Fix any code that C++20 rejects or warns about in this commit, keeping each fix minimal.
+
+Run: `rm -rf build/debug && cmake --preset local && cmake --build --preset local && uv pip install --config-settings editable_mode=compat -e python/ && bash scripts/migration/run_tests.sh . build/debug && python3 scripts/migration/check_manifest.py --baseline docs/migration/baseline-oefp.tsv --baseline docs/migration/baseline-vallis-chem-0.1.tsv --disposition docs/migration/disposition-fingerprint.tsv --repo chem --through-stage 1 --results build/debug/results`
+Expected: the build has no new warnings, and `check_manifest.py` reports no `unexpected-outcome` or `unexpected-failure` lines.
 
 - [ ] **Step 1: Add an Arrow build cache to both CI jobs**
 
@@ -309,9 +316,11 @@ Expected: no output, exit 0. (The workflow runs only on push; it is exercised wh
 - [ ] **Step 3: Commit**
 
 ```bash
-git add .github/workflows/build-wheels.yml
-git commit -m "ci: cache the static Arrow build per platform and Arrow version"
+git add .github/workflows/build-wheels.yml CMakeLists.txt
+git commit -m "build: compile as C++20 and cache the static Arrow build in CI"
 ```
+
+(Add any source files Step 0 changed to the `git add`.)
 
 ## Stage 2: io and health renames
 
