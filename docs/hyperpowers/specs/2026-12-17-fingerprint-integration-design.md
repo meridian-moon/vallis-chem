@@ -202,7 +202,7 @@ The complete mapping is `2026-12-17-fingerprint-integration-api-map.tsv`,
 beside this spec. It has one row for every public type, type alias, free
 function, comparison operator, constant, parameter table and macro in oefp's
 C++ headers at `df00397` (include guards excepted) and for every name in
-oefp's Python `__all__` (317 rows), each with its destination and a
+oefp's Python `__all__` (318 rows), each with its destination and a
 disposition: `renamed` (236), `replaced` (18: the Arrow functions, now
 `ToArrow`/`FromArrow` and `io::read_table`/`io::write_table`), `internal`
 (52: moved to a `detail` namespace, not public API) or `removed` (12, each
