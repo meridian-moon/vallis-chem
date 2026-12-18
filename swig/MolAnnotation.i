@@ -80,6 +80,7 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Provenance)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Reference)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Annotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ReferenceSequence)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Run)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::RegionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SegmentAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::SiteAnnotation)
@@ -374,6 +375,8 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
         return iter([typed(a) for a in self.Annotations()])
 %}
 }
+
+%template(RunVector) std::vector<Vallis::MolAnnotation::Run>;
 
 %include "vallis/chem/MolAnnotation/sequence.h"
 %include "vallis/chem/MolAnnotation/query.h"

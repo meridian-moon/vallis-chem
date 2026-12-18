@@ -1,0 +1,41 @@
+#include "residue_codes.h"
+
+#include <oechem.h>
+
+namespace Vallis::MolAnnotation {
+
+// The table is small and fixed; an allocation failure here would end the process either way.
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization)
+const std::map<std::string, std::string> MODIFIED_RESIDUE_PARENTS = {
+    {"MSE", "MET"}, {"SEP", "SER"}, {"TPO", "THR"}, {"PTR", "TYR"}, {"CSO", "CYS"},
+    {"CME", "CYS"}, {"CSD", "CYS"}, {"HYP", "PRO"}, {"MLY", "LYS"}, {"M3L", "LYS"},
+    {"KCX", "LYS"}, {"LLP", "LYS"}, {"PCA", "GLU"}, {"SAC", "SER"}, {"NEP", "HIS"},
+};
+
+namespace {
+
+/// The code OEChem gives a standard amino acid, or 'X' for anything else (OEChem returns
+/// NUL for a residue that is not an amino acid, such as water).
+char standard_code(const std::string& residue_name) {
+    const char code = OEChem::OEGetAminoAcidCode(OEChem::OEGetResidueIndex(residue_name.c_str()));
+    return (code >= 'A' && code <= 'Z') ? code : 'X';
+}
+
+} // namespace
+
+char one_letter_code(const std::string& residue_name,
+                     const std::map<std::string, std::string>& modres_parents) {
+    if (const char code = standard_code(residue_name); code != 'X') {
+        return code;
+    }
+    for (const auto* parents : {&modres_parents, &MODIFIED_RESIDUE_PARENTS}) {
+        const auto found = parents->find(residue_name);
+        if (found != parents->end()) {
+            // A parent is a standard residue; do not follow chains of parents.
+            return standard_code(found->second);
+        }
+    }
+    return 'X';
+}
+
+} // namespace Vallis::MolAnnotation

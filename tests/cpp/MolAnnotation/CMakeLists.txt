@@ -1,4 +1,5 @@
 add_executable(vallis_chem_molannotation_tests
+    test_aligner.cpp
     test_annotation.cpp
     test_annotation_set.cpp
     test_codec.cpp
@@ -6,6 +7,7 @@ add_executable(vallis_chem_molannotation_tests
     test_kinds.cpp
     test_query.cpp
     test_registry.cpp
+    test_residue_codes.cpp
     test_target.cpp
     test_value.cpp
 )
