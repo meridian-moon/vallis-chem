@@ -170,7 +170,7 @@ inline OEChem::OEAtomBase* add_alternate_cbeta(OEChem::OEMolBase& mol, int resid
 }
 
 /// Return a metric's value; throws if the result has no such metric.
-inline double metric(const AssessmentResult& result, const std::string& name) {
+inline double metric(const Result& result, const std::string& name) {
     for (const Metric& m : result.metrics) {
         if (m.name == name) {
             return m.value;

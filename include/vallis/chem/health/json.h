@@ -19,7 +19,7 @@ constexpr int JSON_SCHEMA_VERSION = 3;
 /// \param indent Spaces per level; a negative value gives compact output.
 /// \throws std::invalid_argument if a metric or detail name repeats within
 ///         one vector.
-std::string to_json(const AssessmentResult& result, int indent = 2);
+std::string to_json(const Result& result, int indent = 2);
 
 } // namespace vallis::chem::health
 

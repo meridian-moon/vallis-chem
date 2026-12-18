@@ -45,9 +45,9 @@ std::string ValenceAssessment::GetDescription() const {
     return "Reports atoms whose valence is invalid for their element and formal charge.";
 }
 
-AssessmentResult ValenceAssessment::Assess(const StructureContext& ctx) const {
+Result ValenceAssessment::Assess(const Context& ctx) const {
     const OEChem::OEMolBase& mol = ctx.GetMolecule();
-    AssessmentResult result;
+    Result result;
     result.assessment = GetName();
     if (mol.NumAtoms() == 0) {
         result.status = Status::NOT_APPLICABLE;

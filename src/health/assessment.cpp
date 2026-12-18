@@ -4,11 +4,11 @@
 
 namespace vallis::chem::health {
 
-AssessmentResult Assessment::Run(const OEChem::OEMolBase& mol) const {
+Result Assessment::Run(const OEChem::OEMolBase& mol) const {
     if (mol.NumAtoms() > 0 && mol.GetDimension() != 3) {
         throw std::invalid_argument(GetName() + ": the molecule has no 3D coordinates");
     }
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     return Assess(ctx);
 }
 

@@ -16,7 +16,7 @@ namespace vallis::chem::health::test {
 
 namespace {
 
-std::multiset<std::string> small_molecule_names(const StructureContext& ctx) {
+std::multiset<std::string> small_molecule_names(const Context& ctx) {
     std::multiset<std::string> names;
     for (std::size_t index : ligand::small_molecule_residues(ctx)) {
         names.insert(ctx.GetResidues()[index].name);
@@ -27,7 +27,7 @@ std::multiset<std::string> small_molecule_names(const StructureContext& ctx) {
 bool single_residue_is_small_molecule(const std::string& smiles, const std::string& name) {
     OEChem::OEGraphMol mol;
     make_residue(mol, smiles, name);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     EXPECT_EQ(ctx.GetResidues().size(), 1U);
     return ligand::is_small_molecule(ctx.GetResidues().front());
 }
@@ -47,7 +47,7 @@ TEST(SmallMolecules, FixturesSelectTheExpectedResidues) {
         SCOPED_TRACE(file);
         OEChem::OEGraphMol mol;
         read_test_molecule(mol, file);
-        const StructureContext ctx(mol);
+        const Context ctx(mol);
         EXPECT_EQ(small_molecule_names(ctx), names);
     }
 }
@@ -55,7 +55,7 @@ TEST(SmallMolecules, FixturesSelectTheExpectedResidues) {
 TEST(SmallMolecules, LigandReadFromSdfIsOneSmallMolecule) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "STI_ideal.sdf");
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     ASSERT_EQ(ctx.GetResidues().size(), 1U);
     EXPECT_EQ(ligand::small_molecule_residues(ctx), std::vector<std::size_t>{0});
 }
@@ -80,7 +80,7 @@ TEST(SmallMolecules, BuffersAndMetalCofactorsAreSmallMolecules) {
 TEST(SmallMolecules, MoleculeWithoutResidueDataIsOneSmallMolecule) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "c1ccccc1C(=O)O"));
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     ASSERT_EQ(ctx.GetResidues().size(), 1U);
     EXPECT_EQ(ctx.GetResidues().front().name, "UNL");
     EXPECT_EQ(ligand::small_molecule_residues(ctx), std::vector<std::size_t>{0});
@@ -89,7 +89,7 @@ TEST(SmallMolecules, MoleculeWithoutResidueDataIsOneSmallMolecule) {
 TEST(SmallMolecules, CrambinHasNone) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     EXPECT_TRUE(ligand::small_molecule_residues(ctx).empty());
 }
 

@@ -166,12 +166,12 @@ def make_cli(
         suites = Table("suite", "description", "children", title="Suites")
         for name in sorted(suite_table):
             suite = suite_table[name](severity)
-            children = ", ".join(child.GetName() for child in suite.GetChildren())
-            suites.add_row(Text(suite.GetName()), Text(suite.GetDescription()), Text(children))
+            children = ", ".join(child.get_name() for child in suite.get_children())
+            suites.add_row(Text(suite.get_name()), Text(suite.get_description()), Text(children))
         assessments = Table("assessment", "description", title="Assessments")
         for name in sorted(assessment_table):
             assessment = assessment_table[name](severity)
-            assessments.add_row(Text(assessment.GetName()), Text(assessment.GetDescription()))
+            assessments.add_row(Text(assessment.get_name()), Text(assessment.get_description()))
         try:
             console.print(suites)
             console.print(assessments)
@@ -322,10 +322,10 @@ def make_cli(
         try:
             writer = _make_writer(output_format, stream, findings, min_severity)
             for source, index, mol in read_molecules(files, altloc, problem):
-                # Run raises for a molecule it cannot assess (no 3D coordinates);
+                # run raises for a molecule it cannot assess (no 3D coordinates);
                 # that molecule is reported and the rest are still checked.
                 try:
-                    result = root.Run(mol)
+                    result = root.run(mol)
                 except Exception as error:
                     problem(source, f"molecule {index}: {error}")
                     continue

@@ -137,7 +137,7 @@ class TestList:
 
     def test_names_match_the_library(self):
         for name, factory in [*SUITES.items(), *ASSESSMENTS.items()]:
-            assert factory(health.Severity_WARNING).GetName() == name
+            assert factory(health.Severity_WARNING).get_name() == name
 
 
 class TestRoot:
@@ -145,8 +145,8 @@ class TestRoot:
         # mol_doctor's default root holds ligand_geometry alone; structure_doctor's
         # protein_health half of this test lives in vallis-bio.
         root = default_root()
-        assert root.GetName() == "mol_doctor"
-        assert [child.GetName() for child in root.GetChildren()] == ["ligand_geometry"]
+        assert root.get_name() == "mol_doctor"
+        assert [child.get_name() for child in root.get_children()] == ["ligand_geometry"]
 
     def test_named_suites_then_assessments_each_once(self):
         root = build_root(
@@ -158,7 +158,7 @@ class TestRoot:
             health.Severity_WARNING,
             "mol_doctor",
         )
-        assert [child.GetName() for child in root.GetChildren()] == ["ligand_geometry", "clashes"]
+        assert [child.get_name() for child in root.get_children()] == ["ligand_geometry", "clashes"]
 
     def test_suite_and_assessment_flags_shape_the_root(self):
         result = run(
@@ -189,7 +189,7 @@ class TestJson:
         [record] = document["molecules"]
         assert (record["source"], record["index"], record["title"]) == (CRAMBIN, 0, "CRAMBIN")
         root = default_root()
-        expected = json.loads(health.to_json(root.Run(read_first(CRAMBIN))))
+        expected = json.loads(health.to_json(root.run(read_first(CRAMBIN))))
         assert record["result"] == expected
 
     def test_json_lines_has_one_record_per_molecule(self, tmp_path):
@@ -237,7 +237,7 @@ class TestCsv:
             "message",
         ]
         root = default_root()
-        expected = list(all_findings(json.loads(health.to_json(root.Run(read_first(path))))))
+        expected = list(all_findings(json.loads(health.to_json(root.run(read_first(path))))))
         assert len(rows) == len(expected) == 2
         first = dict(zip(header, rows[0], strict=True))
         assert first["assessment"] == "ligand_bond_lengths"
@@ -386,7 +386,7 @@ class TestAnnotate:
         result = run("check", path, "--format", "json", "--annotate", out)
         assert result.exit_code == 0, result.output
         mol = read_first(path)
-        health.annotate_molecule(mol, default_root().Run(mol))
+        health.annotate_molecule(mol, default_root().run(mol))
         expected = [oechem.OEAtomGetResidue(atom).GetBFactor() for atom in mol.GetAtoms()]
         assert bfactors(out) == expected
         # The strained bonds' WARNING findings give their atoms code 2.
@@ -398,7 +398,7 @@ class TestAnnotate:
         result = run("check", CRAMBIN, "--format", "json", "--annotate", out)
         assert result.exit_code == 0, result.output
         mol = read_first(CRAMBIN)
-        health.annotate_molecule(mol, default_root().Run(mol))
+        health.annotate_molecule(mol, default_root().run(mol))
         expected = [oechem.OEAtomGetResidue(atom).GetBFactor() for atom in mol.GetAtoms()]
         assert bfactors(out) == expected
 

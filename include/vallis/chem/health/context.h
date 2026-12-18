@@ -28,9 +28,9 @@ struct ResidueInfo {
 /// The context borrows the molecule: the caller keeps it alive and unchanged
 /// for the context's lifetime. Lazily computed members are cached on first
 /// use, so a single context must not be used from several threads at once.
-class StructureContext {
+class Context {
 public:
-    explicit StructureContext(const OEChem::OEMolBase& mol);
+    explicit Context(const OEChem::OEMolBase& mol);
 
     const OEChem::OEMolBase& GetMolecule() const;
 

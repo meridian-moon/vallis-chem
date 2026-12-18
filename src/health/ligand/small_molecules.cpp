@@ -38,7 +38,7 @@ bool is_small_molecule(const ResidueInfo& residue) {
     return false;
 }
 
-std::vector<std::size_t> small_molecule_residues(const StructureContext& context) {
+std::vector<std::size_t> small_molecule_residues(const Context& context) {
     std::vector<std::size_t> indices;
     const std::vector<ResidueInfo>& residues = context.GetResidues();
     for (std::size_t i = 0; i < residues.size(); ++i) {

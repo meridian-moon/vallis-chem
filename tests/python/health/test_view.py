@@ -94,7 +94,7 @@ class TestShow3d:
         result = crambin_result(crambin)
         viewer = view.show_3d(crambin, result)
         table = records(viewer, "CRAMBIN")
-        located = health.FindingIndex(result).Findings()
+        located = health.FindingIndex(result).findings()
         subjects = {
             severity: {
                 (atom.chain_id, atom.residue_number, atom.residue_name, atom.atom_name)
@@ -142,7 +142,7 @@ class TestShow3d:
         finding.kind = health.FindingKind_RESIDUE
         finding.atoms = [atom_ref(crambin, 10, "N", health.AtomRole_CONTEXT)]
         finding.missing_atom_names = ["CZ", "NH1", "NH2"]
-        result = health.AssessmentResult()
+        result = health.Result()
         result.findings = [finding]
         viewer = view.show_3d(crambin, result, name="damaged")
         labels = operations(viewer, "label")
@@ -162,7 +162,7 @@ class TestShow3d:
         finding.severity = health.Severity_WARNING
         finding.atoms = [atom_ref(crambin, 45, "CB")]
         finding.points = [point]
-        result = health.AssessmentResult()
+        result = health.Result()
         result.findings = [finding]
         viewer = view.show_3d(crambin, result, name="cb")
         assert [mol.name for mol in viewer._molecules] == ["cb", "cb_points"]
@@ -170,7 +170,7 @@ class TestShow3d:
         assert viewer._molecules[1].num_atoms == 1
 
     def test_no_points_entry_without_points(self, crambin_with_hydrogens):
-        result = health.ClashAssessment().Run(crambin_with_hydrogens)
+        result = health.ClashAssessment().run(crambin_with_hydrogens)
         assert len(result.findings) > 0
         viewer = view.show_3d(crambin_with_hydrogens, result)
         assert [mol.name for mol in viewer._molecules] == ["CRAMBIN"]
@@ -203,7 +203,7 @@ class TestShow3d:
             ref.alt_loc = oechem.OEAtomGetResidue(atom).GetAlternateLocation().strip()
             refs.append(ref)
         finding.atoms = refs
-        result = health.AssessmentResult()
+        result = health.Result()
         result.findings = [finding]
         # 3Dmol.js loads conformer A only, so the B atom is reported as not drawn.
         with pytest.warns(UserWarning, match="1 atom reference"):
@@ -239,7 +239,7 @@ class TestShow3d:
         finding.code = "test"
         finding.kind = health.FindingKind_ATOM
         finding.atoms = [ref]
-        result = health.AssessmentResult()
+        result = health.Result()
         result.findings = [finding]
         with pytest.warns(UserWarning, match="1 atom reference"):
             viewer = view.show_3d(mol, result, name="mismatch")
@@ -253,7 +253,7 @@ class TestShow3d:
             if line.startswith("ATOM  ") and int(line[22:26]) == 10 and line[12:16] == " CA ":
                 text.append(f"{line[:30]}{float(line[30:38]) + 1.0:8.3f}{line[38:]}")
         mol = read_pdb_text("".join(text))
-        result = health.AtomIntegrityAssessment().Run(mol)
+        result = health.AtomIntegrityAssessment().run(mol)
         assert [finding.code for finding in result.findings] == ["duplicate_atom_name"]
         viewer = view.show_3d(mol, result, name="copy")
         table = records(viewer, "copy")
@@ -271,7 +271,7 @@ class TestShow3d:
             residue.SetExtChainID("AA" if residue.GetResidueNumber() < 20 else "AB")
             oechem.OEAtomSetResidue(atom, residue)
         result = crambin_result(crambin)
-        located = health.FindingIndex(result).Findings()
+        located = health.FindingIndex(result).findings()
         subjects = {
             (atom.chain_id, atom.residue_number, atom.residue_name, atom.atom_name)
             for item in located
@@ -313,7 +313,7 @@ class TestShow3d:
             chain_b.SetCoords(atom, oechem.OEFloatArray([x + 100.0, y, z]))
         assembly = oechem.OEGraphMol(chain_b)
         oechem.OEAddMols(assembly, crambin)
-        result = health.ClashAssessment().Run(assembly)
+        result = health.ClashAssessment().run(assembly)
         assert {
             ref.chain_id
             for finding in result.findings
@@ -329,7 +329,7 @@ class TestShow3d:
         assert first != 1
         subjects = {
             ref.atom_idx
-            for located in health.FindingIndex(result).Findings()
+            for located in health.FindingIndex(result).findings()
             for ref in located.finding.atoms
             if ref.role == health.AtomRole_SUBJECT
         }
@@ -354,10 +354,10 @@ class TestShow3d:
             residue = oechem.OEAtomGetResidue(atom)
             residue.SetResidueNumber(residue.GetResidueNumber() + offset)
             oechem.OEAtomSetResidue(atom, residue)
-        result = health.ClashAssessment().Run(crambin)
+        result = health.ClashAssessment().run(crambin)
         subjects = {
             ref.atom_idx
-            for located in health.FindingIndex(result).Findings()
+            for located in health.FindingIndex(result).findings()
             for ref in located.finding.atoms
             if ref.role == health.AtomRole_SUBJECT
         }
@@ -374,7 +374,7 @@ class TestShow3d:
 
     def test_small_molecule_uses_sdf_positions(self):
         mol = distorted_imatinib()
-        result = health.make_ligand_geometry_suite().Run(mol)
+        result = health.ligand_geometry_suite().run(mol)
         viewer = view.show_3d(mol, result, name="sti")
         assert viewer._molecules[0].format == "sdf"
         # SDF serials are 0-based positions; atoms 0, 1 and 5 are the subjects.
@@ -387,10 +387,10 @@ class TestShow3d:
         ligand = distorted_imatinib()
         complex_mol = oechem.OEGraphMol(crambin)
         oechem.OEAddMols(complex_mol, ligand)
-        result = health.make_ligand_geometry_suite().Run(complex_mol)
+        result = health.ligand_geometry_suite().run(complex_mol)
         subjects = {
             ref.atom_idx
-            for located in health.FindingIndex(result).Findings()
+            for located in health.FindingIndex(result).findings()
             for ref in located.finding.atoms
             if ref.role == health.AtomRole_SUBJECT
         }
@@ -412,7 +412,7 @@ class TestShow3d:
         for atom in list(crambin.GetAtoms()):
             if atom.GetIdx() != 0:
                 crambin.DeleteAtom(atom)
-        viewer = view.show_3d(crambin, health.AssessmentResult(), name="one")
+        viewer = view.show_3d(crambin, health.Result(), name="one")
         assert viewer._molecules[0].format == "sdf"
         specs = [operation["style"] for operation in operations(viewer, "style")]
         assert specs == [{"stick": {}}]
@@ -431,10 +431,10 @@ class TestShow3d:
             oechem.OEAtomSetResidue(atom, residue)
         viewer = view.C3D()
         with pytest.raises(ValueError, match="99,999 atoms"):
-            view.show_3d(big, health.AssessmentResult(), viewer=viewer, name="big")
+            view.show_3d(big, health.Result(), viewer=viewer, name="big")
         assert viewer._molecules == []
         # A failed call does not use up the entry name.
-        small = view.show_3d(crambin, health.AssessmentResult(), viewer=viewer, name="big")
+        small = view.show_3d(crambin, health.Result(), viewer=viewer, name="big")
         assert small is viewer
 
     def test_pdb_record_with_overflowing_column_raises(self):
@@ -444,7 +444,7 @@ class TestShow3d:
 
     def test_min_severity(self, crambin_with_hydrogens):
         crambin = crambin_with_hydrogens
-        result = health.ClashAssessment().Run(crambin)
+        result = health.ClashAssessment().run(crambin)
         severities = {finding.severity for finding in result.findings}
         assert severities and max(severities) < health.Severity_ERROR
         viewer = view.show_3d(crambin, result, min_severity=health.Severity_ERROR)
@@ -457,12 +457,12 @@ class TestEntryNames:
 
     def test_title_is_made_safe(self, crambin):
         crambin.SetTitle("my protein (v2)")
-        viewer = view.show_3d(crambin, health.AssessmentResult())
+        viewer = view.show_3d(crambin, health.Result())
         assert viewer._molecules[0].name == "my_protein__v2_"
 
     def test_two_entries_on_one_viewer(self, crambin_with_hydrogens):
         crambin = crambin_with_hydrogens
-        result = health.ClashAssessment().Run(crambin)
+        result = health.ClashAssessment().run(crambin)
         viewer = view.show_3d(crambin, result, name="first")
         view.show_3d(crambin, result, viewer=viewer, name="second")
         selections = [operation["selection"] for operation in operations(viewer, "color")]
@@ -470,9 +470,9 @@ class TestEntryNames:
         assert selections[1].startswith("entry second and ")
 
     def test_repeated_name_raises(self, crambin):
-        viewer = view.show_3d(crambin, health.AssessmentResult(), name="one")
+        viewer = view.show_3d(crambin, health.Result(), name="one")
         with pytest.raises(ValueError, match="already added"):
-            view.show_3d(crambin, health.AssessmentResult(), viewer=viewer, name="one")
+            view.show_3d(crambin, health.Result(), viewer=viewer, name="one")
 
     def test_failed_add_does_not_reserve_the_name(self, crambin, monkeypatch):
         viewer = C3D()
@@ -487,17 +487,17 @@ class TestEntryNames:
 
         monkeypatch.setattr(viewer, "add_molecule", flaky)
         with pytest.raises(RuntimeError):
-            view.show_3d(crambin, health.AssessmentResult(), viewer=viewer, name="one")
-        again = view.show_3d(crambin, health.AssessmentResult(), viewer=viewer, name="one")
+            view.show_3d(crambin, health.Result(), viewer=viewer, name="one")
+        again = view.show_3d(crambin, health.Result(), viewer=viewer, name="one")
         assert again is viewer
         assert viewer._molecules[-1].name == "one"
 
     @pytest.mark.parametrize(("first", "second"), [("a", "a_points"), ("a_points", "a")])
     def test_points_name_collision_raises_before_adding(self, crambin, first, second):
-        viewer = view.show_3d(crambin, health.AssessmentResult(), name=first)
+        viewer = view.show_3d(crambin, health.Result(), name=first)
         count = len(viewer._molecules)
         with pytest.raises(ValueError, match="already added"):
-            view.show_3d(crambin, health.AssessmentResult(), viewer=viewer, name=second)
+            view.show_3d(crambin, health.Result(), viewer=viewer, name=second)
         assert len(viewer._molecules) == count
 
 
@@ -526,11 +526,11 @@ class TestDepict2d:
 
     def test_stretched_bonds_are_highlighted(self):
         mol = distorted_imatinib()
-        result = health.make_ligand_geometry_suite().Run(mol)
+        result = health.ligand_geometry_suite().run(mol)
         drawing = svg(view.depict_2d(mol, result))
         assert view.SEVERITY_COLORS[health.Severity_ERROR].lower() in drawing
         assert mol.GetDimension() == 3  # the caller's molecule keeps its coordinates
-        plain = svg(view.depict_2d(mol, health.AssessmentResult()))
+        plain = svg(view.depict_2d(mol, health.Result()))
         assert view.SEVERITY_COLORS[health.Severity_ERROR].lower() not in plain
 
     def test_residue_of_a_complex(self):
@@ -544,14 +544,14 @@ class TestDepict2d:
         )
         x, y, z = mol.GetCoords(atom)
         mol.SetCoords(atom, oechem.OEFloatArray([x + 0.5, y, z]))
-        result = health.make_ligand_geometry_suite().Run(mol)
+        result = health.ligand_geometry_suite().run(mol)
         error = view.SEVERITY_COLORS[health.Severity_ERROR].lower()
         assert error in svg(view.depict_2d(mol, result, residue=("A", 201)))
         assert error not in svg(view.depict_2d(mol, result, residue=("B", 202, "")))
 
     def test_stretched_bonds_carry_the_error_colour(self, highlights):
         mol = distorted_imatinib()
-        result = health.make_ligand_geometry_suite().Run(mol)
+        result = health.ligand_geometry_suite().run(mol)
         view.depict_2d(mol, result)
         error = view.SEVERITY_COLORS[health.Severity_ERROR].lower()
         atoms = set().union(*(a for color, a, _ in highlights if color == error))
@@ -569,7 +569,7 @@ class TestDepict2d:
         )
         x, y, z = mol.GetCoords(moved)
         mol.SetCoords(moved, oechem.OEFloatArray([x + 0.5, y, z]))
-        result = health.make_ligand_geometry_suite().Run(mol)
+        result = health.ligand_geometry_suite().run(mol)
         error = view.SEVERITY_COLORS[health.Severity_ERROR].lower()
 
         # Deleting atoms from the copy does not renumber the rest, so indices match the input.
@@ -592,9 +592,9 @@ class TestDepict2d:
 
     def test_protein_needs_a_residue(self, crambin):
         with pytest.raises(ValueError, match="residue="):
-            view.depict_2d(crambin, health.AssessmentResult())
+            view.depict_2d(crambin, health.Result())
         with pytest.raises(ValueError, match="no residue"):
-            view.depict_2d(crambin, health.AssessmentResult(), residue=("A", 999))
+            view.depict_2d(crambin, health.Result(), residue=("A", 999))
 
 
 def test_import_without_cnotebook_names_the_extra(monkeypatch):

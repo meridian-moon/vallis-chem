@@ -40,7 +40,7 @@ import vallis.chem
 from vallis.chem import health, io
 
 mol = next(iter(io.read(sys.argv[1])))
-result = health.make_ligand_geometry_suite().Run(mol)
+result = health.ligand_geometry_suite().run(mol)
 print("package=" + str(Path(vallis.chem.__file__).resolve()))
 print("status=" + str(result.status))
 print("extension=" + str(Path(vallis.chem._io_ext.__file__).resolve()))

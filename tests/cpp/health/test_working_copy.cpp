@@ -51,7 +51,7 @@ TEST(WorkingCopy, FixtureSizes) {
         SCOPED_TRACE(fixture.file);
         OEChem::OEGraphMol mol;
         read_test_molecule(mol, fixture.file);
-        const StructureContext ctx(mol);
+        const Context ctx(mol);
         const ligand::WorkingCopy copy(ctx);
         EXPECT_EQ(copy.GetMolecule().NumAtoms(), fixture.copy_atoms);
         EXPECT_EQ(copy.GetSmallMoleculeResidues().size(), fixture.residues);
@@ -66,7 +66,7 @@ TEST(WorkingCopy, SizeDoesNotGrowWithUnbondedProtein) {
     for (int i = 0; i < 20; ++i) {
         OEChem::OEAddMols(mol, crambin);
     }
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_EQ(copy.GetMolecule().NumAtoms(), 74U);
     EXPECT_EQ(copy.GetSmallMoleculeResidues().size(), 2U);
@@ -75,7 +75,7 @@ TEST(WorkingCopy, SizeDoesNotGrowWithUnbondedProtein) {
 TEST(WorkingCopy, MapsAtomsAndBondsBothWays) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "6LU7.pdb");
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = copy.GetMolecule().GetAtoms(); atom; ++atom) {
         const OEChem::OEAtomBase* copy_atom = atom;
@@ -102,7 +102,7 @@ TEST(WorkingCopy, AromaticityIsReassignedWithTheOpenEyeModel) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "c1ccccc1C(=O)O"));
     OEChem::OEClearAromaticFlags(mol);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     unsigned int aromatic = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = copy.GetMolecule().GetAtoms(); atom; ++atom) {
@@ -121,7 +121,7 @@ TEST(WorkingCopy, KeepsWholeRingSystemsAndRingSubstituents) {
     OEChem::OEFindRingAtomsAndBonds(mol);
     set_residue(mol, 0, 2, "LIG", 1);
     set_residue(mol, 2, mol.GetMaxAtomIdx(), "ALA", 2);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_EQ(copy.GetMolecule().NumAtoms(), 15U);
     std::set<unsigned int> copied;
@@ -137,7 +137,7 @@ TEST(WorkingCopy, HydrogensOfCopiedAtomsAreCopied) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
     OEChem::OEAddExplicitHydrogens(mol);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_EQ(copy.GetMolecule().NumAtoms(), 9U);
 }
@@ -152,7 +152,7 @@ TEST(WorkingCopy, MarksRepeatedAtomNamesInSmallMolecules) {
     atoms[0]->SetName("C1");
     atoms[1]->SetName("C1");
     atoms[2]->SetName("O1");
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_FALSE(copy.IsDuplicateName(atoms[0]));
     EXPECT_TRUE(copy.IsDuplicateName(atoms[1]));
@@ -172,7 +172,7 @@ TEST(WorkingCopy, LeavesDuplicateNameAtomsOutOfSmallMolecules) {
     atoms[1]->SetName("C1");
     atoms[2]->SetName("C2");
     atoms[3]->SetName("C2");
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_TRUE(copy.IsDuplicateName(atoms[3]));
     EXPECT_TRUE(copy.IsSmallMoleculeAtom(atoms[3]));
@@ -199,7 +199,7 @@ TEST(WorkingCopy, LeavesDuplicateNameAtomsOutOfNeighbouringResidues) {
     for (std::size_t i = 0; i < names.size(); ++i) {
         atoms[3 + i]->SetName(names[i]);
     }
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_TRUE(copy.IsDuplicateName(atoms[5]));
     EXPECT_FALSE(copy.IsDuplicateName(atoms[4]));
@@ -215,7 +215,7 @@ TEST(WorkingCopy, UnnamedAtomsAreNotDuplicates) {
     // SDF and SMILES input gives every atom an empty name.
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "STI_ideal.sdf");
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         EXPECT_FALSE(copy.IsDuplicateName(atom)) << "atom " << atom->GetIdx();
@@ -225,7 +225,7 @@ TEST(WorkingCopy, UnnamedAtomsAreNotDuplicates) {
 TEST(WorkingCopy, StructureWithoutSmallMoleculesGivesAnEmptyCopy) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_EQ(copy.GetMolecule().NumAtoms(), 0U);
     EXPECT_TRUE(copy.GetSmallMoleculeResidues().empty());

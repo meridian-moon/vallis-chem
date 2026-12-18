@@ -25,7 +25,7 @@ class TestLigandAssessments:
     """Each assessment runs on 6LU7 and reports what the C++ tests pin."""
 
     def test_bond_lengths(self, covalent_complex):
-        result = health.LigandBondLengthAssessment().Run(covalent_complex)
+        result = health.LigandBondLengthAssessment().run(covalent_complex)
         assert result.assessment == "ligand_bond_lengths"
         assert result.status == health.Status_WARN
         metrics = {metric.name: metric.value for metric in result.metrics}
@@ -39,7 +39,7 @@ class TestLigandAssessments:
         assert names == ["sigma", "sigma_eff", "n", "allen_row"]
 
     def test_planarity(self, covalent_complex):
-        result = health.LigandPlanarityAssessment().Run(covalent_complex)
+        result = health.LigandPlanarityAssessment().run(covalent_complex)
         assert result.assessment == "ligand_planarity"
         assert result.status == health.Status_FAIL
         metrics = {metric.name: metric.value for metric in result.metrics}
@@ -50,13 +50,13 @@ class TestLigandAssessments:
 
     def test_crambin_is_not_applicable(self, crambin):
         for factory in (health.LigandBondLengthAssessment, health.LigandPlanarityAssessment):
-            result = factory().Run(crambin)
+            result = factory().run(crambin)
             assert result.status == health.Status_NOT_APPLICABLE
             assert result.message == "no small-molecule residues"
 
     def test_json_carries_the_new_metrics(self, covalent_complex):
         report = json.loads(
-            health.to_json(health.LigandPlanarityAssessment().Run(covalent_complex))
+            health.to_json(health.LigandPlanarityAssessment().run(covalent_complex))
         )
         assert set(report["metrics"]) == {
             "n_ligands",
@@ -73,14 +73,14 @@ class TestLigandOptions:
 
     def test_bond_length_options(self):
         assessment = health.LigandBondLengthAssessment()
-        options = assessment.GetOptions()
+        options = assessment.get_options()
         assert options.this.own()
         assert options.slop == pytest.approx(0.02)
         assert options.warning_z == pytest.approx(4.0)
         assert options.error_z == pytest.approx(10.0)
         options.slop = 0.05
-        assert assessment.GetOptions().slop == pytest.approx(0.02)
-        assert health.LigandBondLengthAssessment(options).GetOptions().slop == pytest.approx(
+        assert assessment.get_options().slop == pytest.approx(0.02)
+        assert health.LigandBondLengthAssessment(options).get_options().slop == pytest.approx(
             0.05
         )
         options.slop = -0.01
@@ -89,7 +89,7 @@ class TestLigandOptions:
 
     def test_planarity_options(self):
         assessment = health.LigandPlanarityAssessment()
-        options = assessment.GetOptions()
+        options = assessment.get_options()
         assert options.this.own()
         assert options.warning_distance == pytest.approx(0.10)
         assert options.error_distance == pytest.approx(0.25)
@@ -99,18 +99,18 @@ class TestLigandOptions:
 
 
 class TestLigandGeometrySuite:
-    """make_ligand_geometry_suite builds the two-check suite."""
+    """ligand_geometry_suite builds the two-check suite."""
 
     def test_children(self):
-        suite = health.make_ligand_geometry_suite()
-        assert suite.GetName() == "ligand_geometry"
-        assert [child.GetName() for child in suite.GetChildren()] == [
+        suite = health.ligand_geometry_suite()
+        assert suite.get_name() == "ligand_geometry"
+        assert [child.get_name() for child in suite.get_children()] == [
             "ligand_bond_lengths",
             "ligand_planarity",
         ]
 
     def test_status_is_the_worse_child(self, covalent_complex):
-        result = health.make_ligand_geometry_suite().Run(covalent_complex)
+        result = health.ligand_geometry_suite().run(covalent_complex)
         assert [child.status for child in result.children] == [
             health.Status_WARN,
             health.Status_FAIL,

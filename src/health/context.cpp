@@ -18,7 +18,7 @@ const OEChem::OEAtomBase* ResidueInfo::FindAtom(const std::string& atom_name) co
     return nullptr;
 }
 
-StructureContext::StructureContext(const OEChem::OEMolBase& mol) : mol_(&mol) {
+Context::Context(const OEChem::OEMolBase& mol) : mol_(&mol) {
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (atom->IsHydrogen()) {
             has_hydrogens_ = true;
@@ -27,11 +27,11 @@ StructureContext::StructureContext(const OEChem::OEMolBase& mol) : mol_(&mol) {
     }
 }
 
-const OEChem::OEMolBase& StructureContext::GetMolecule() const { return *mol_; }
+const OEChem::OEMolBase& Context::GetMolecule() const { return *mol_; }
 
-bool StructureContext::HasHydrogens() const { return has_hydrogens_; }
+bool Context::HasHydrogens() const { return has_hydrogens_; }
 
-const std::vector<ResidueInfo>& StructureContext::GetResidues() const {
+const std::vector<ResidueInfo>& Context::GetResidues() const {
     if (residues_) {
         return *residues_;
     }

@@ -40,7 +40,7 @@ struct ResidueSeverity {
 /// outlives the result. Every method returns findings in that order.
 class FindingIndex {
 public:
-    explicit FindingIndex(const AssessmentResult& result);
+    explicit FindingIndex(const Result& result);
 
     /// \brief Every finding, in depth-first order.
     std::vector<LocatedFinding> Findings() const;
@@ -84,7 +84,7 @@ struct AnnotationOptions {
 ///
 /// \throws std::invalid_argument if a referenced atom is missing from mol or
 ///         does not match the result.
-void annotate_molecule(OEChem::OEMolBase& mol, const AssessmentResult& result,
+void annotate_molecule(OEChem::OEMolBase& mol, const Result& result,
                        const AnnotationOptions& options = {});
 
 } // namespace vallis::chem::health

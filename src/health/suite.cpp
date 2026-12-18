@@ -9,8 +9,8 @@
 
 namespace vallis::chem::health {
 
-AssessmentSuite::AssessmentSuite(std::string name, std::string description,
-                                 std::vector<std::shared_ptr<Assessment>> children)
+Suite::Suite(std::string name, std::string description,
+             std::vector<std::shared_ptr<Assessment>> children)
     : name_(std::move(name)), description_(std::move(description)), children_(std::move(children)) {
     if (name_.empty()) {
         throw std::invalid_argument("an assessment suite needs a name");
@@ -22,16 +22,14 @@ AssessmentSuite::AssessmentSuite(std::string name, std::string description,
     }
 }
 
-std::string AssessmentSuite::GetName() const { return name_; }
+std::string Suite::GetName() const { return name_; }
 
-std::string AssessmentSuite::GetDescription() const { return description_; }
+std::string Suite::GetDescription() const { return description_; }
 
-const std::vector<std::shared_ptr<Assessment>>& AssessmentSuite::GetChildren() const {
-    return children_;
-}
+const std::vector<std::shared_ptr<Assessment>>& Suite::GetChildren() const { return children_; }
 
-AssessmentResult AssessmentSuite::Assess(const StructureContext& ctx) const {
-    AssessmentResult result;
+Result Suite::Assess(const Context& ctx) const {
+    Result result;
     result.assessment = name_;
     result.status = Status::NOT_APPLICABLE;
     if (children_.empty()) {
@@ -39,11 +37,11 @@ AssessmentResult AssessmentSuite::Assess(const StructureContext& ctx) const {
         return result;
     }
     for (const auto& child : children_) {
-        AssessmentResult child_result;
+        Result child_result;
         try {
             child_result = child->Assess(ctx);
         } catch (const std::exception& error) {
-            child_result = AssessmentResult();
+            child_result = Result();
             child_result.assessment = child->GetName();
             child_result.status = Status::ERROR;
             child_result.message = error.what();
@@ -57,14 +55,14 @@ AssessmentResult AssessmentSuite::Assess(const StructureContext& ctx) const {
     return result;
 }
 
-std::shared_ptr<AssessmentSuite> make_ligand_geometry_suite() {
+std::shared_ptr<Suite> ligand_geometry_suite() {
     std::vector<std::shared_ptr<Assessment>> children = {
         std::make_shared<LigandBondLengthAssessment>(),
         std::make_shared<LigandPlanarityAssessment>(),
     };
-    return std::make_shared<AssessmentSuite>("ligand_geometry",
-                                             "Small-molecule geometry: bond lengths and planarity.",
-                                             std::move(children));
+    return std::make_shared<Suite>("ligand_geometry",
+                                   "Small-molecule geometry: bond lengths and planarity.",
+                                   std::move(children));
 }
 
 } // namespace vallis::chem::health

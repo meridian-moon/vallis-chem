@@ -13,7 +13,7 @@ namespace vallis::chem::health::test {
 namespace {
 
 // Two unbonded atoms on the x axis; coordinates like these are exact in floats.
-AssessmentResult assess_pair(unsigned int first, unsigned int second, double separation) {
+Result assess_pair(unsigned int first, unsigned int second, double separation) {
     OEChem::OEGraphMol mol;
     add_atom(mol, first, "A1", "LIG", 1, 0.0, 0.0, 0.0);
     add_atom(mol, second, "A2", "LIG", 2, separation, 0.0, 0.0);
@@ -86,7 +86,7 @@ TEST(ClashAssessment, RejectsInvalidOptions) {
 }
 
 TEST(ClashAssessment, UnbondedCarbonsTwoAngstromsApartAreAnError) {
-    const AssessmentResult result = assess_pair(OEChem::OEElemNo::C, OEChem::OEElemNo::C, 2.0);
+    const Result result = assess_pair(OEChem::OEElemNo::C, OEChem::OEElemNo::C, 2.0);
     ASSERT_EQ(result.findings.size(), 1U);
     const Finding& clash = result.findings[0];
     EXPECT_EQ(clash.code, "clash");
@@ -138,14 +138,14 @@ TEST(ClashAssessment, PolarPairsUsePolarContactDistance) {
 TEST(ClashAssessment, PolarHydrogenAndAcceptorAtHydrogenBondDistanceIsNotAClash) {
     HydrogenLayout layout;
     build_layout(layout, OEChem::OEElemNo::N, 1.0, 2.8);
-    const AssessmentResult result = ClashAssessment().Run(layout.mol);
+    const Result result = ClashAssessment().Run(layout.mol);
     EXPECT_TRUE(result.findings.empty());
 }
 
 TEST(ClashAssessment, TooClosePolarHydrogenWarnsAgainstHydrogenBondContactDistance) {
     HydrogenLayout layout;
     build_layout(layout, OEChem::OEElemNo::N, 1.0, 2.4);
-    const AssessmentResult result = ClashAssessment().Run(layout.mol);
+    const Result result = ClashAssessment().Run(layout.mol);
     const Finding* found = nullptr;
     for (const Finding& finding : result.findings) {
         if (mentions_atom(finding, layout.hydrogen) && mentions_atom(finding, layout.acceptor)) {
@@ -161,7 +161,7 @@ TEST(ClashAssessment, TooClosePolarHydrogenWarnsAgainstHydrogenBondContactDistan
 TEST(ClashAssessment, NonpolarHydrogenKeepsBondiRadii) {
     HydrogenLayout layout;
     build_layout(layout, OEChem::OEElemNo::C, 1.09, 3.29);
-    const AssessmentResult result = ClashAssessment().Run(layout.mol);
+    const Result result = ClashAssessment().Run(layout.mol);
     ASSERT_EQ(result.findings.size(), 1U);
     const Finding& clash = result.findings[0];
     EXPECT_TRUE(mentions_atom(clash, layout.hydrogen));
@@ -174,7 +174,7 @@ TEST(ClashAssessment, CrambinWithHydrogensDoesNotFlagHydrogenBonds) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
     ASSERT_TRUE(OEBio::OEPlaceHydrogens(mol));
-    const AssessmentResult result = ClashAssessment().Run(mol);
+    const Result result = ClashAssessment().Run(mol);
     EXPECT_EQ(metric(result, "hydrogens_present"), 1.0);
 
     for (const Finding& finding : result.findings) {
@@ -202,7 +202,7 @@ TEST(ClashAssessment, AtomsWithinThreeBondsAreExcluded) {
     mol.NewBond(c2, c3, 1);
     mol.NewBond(c3, c4, 1);
     // C1 and C4 are 2.0 A apart, which would be an ERROR clash if not 1-4.
-    const AssessmentResult result = ClashAssessment().Run(mol);
+    const Result result = ClashAssessment().Run(mol);
     EXPECT_TRUE(result.findings.empty());
 }
 
@@ -216,7 +216,7 @@ TEST(ClashAssessment, RecordsWhetherHydrogensArePresent) {
 TEST(ClashAssessment, CrambinHasNoErrorClashes) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = ClashAssessment().Run(mol);
+    const Result result = ClashAssessment().Run(mol);
     for (const Finding& finding : result.findings) {
         EXPECT_NE(finding.severity, Severity::ERROR) << finding.message;
     }
@@ -226,7 +226,7 @@ TEST(ClashAssessment, CrambinHasNoErrorClashes) {
 
 TEST(ClashAssessment, NothingInScopeIsNotApplicable) {
     const OEChem::OEGraphMol empty;
-    const AssessmentResult none = ClashAssessment().Run(empty);
+    const Result none = ClashAssessment().Run(empty);
     EXPECT_EQ(none.status, Status::NOT_APPLICABLE);
     EXPECT_FALSE(none.message.empty());
     EXPECT_EQ(metric(none, "hydrogens_present"), 0.0);

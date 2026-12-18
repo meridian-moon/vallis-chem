@@ -96,7 +96,7 @@ TEST(AtomIntegrityAssessment, RejectsInvalidOptions) {
 TEST(AtomIntegrityAssessment, CrambinPasses) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::PASS);
     EXPECT_TRUE(result.findings.empty());
     ASSERT_EQ(result.metrics.size(), 4U);
@@ -113,7 +113,7 @@ TEST(AtomIntegrityAssessment, CrambinPasses) {
 TEST(AtomIntegrityAssessment, CopiedAtomRecordIsADuplicateName) {
     OEChem::OEGraphMol mol;
     read_pdb_text(crambin_with_copy(10, "CA", ' ', ' ', 0.0), mol);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::FAIL);
     ASSERT_EQ(result.findings.size(), 1U);
     const Finding& finding = result.findings[0];
@@ -132,7 +132,7 @@ TEST(AtomIntegrityAssessment, CopiedAtomRecordIsADuplicateName) {
 TEST(AtomIntegrityAssessment, MovedCopyIsStillADuplicateName) {
     OEChem::OEGraphMol mol;
     read_pdb_text(crambin_with_copy(10, "CA", ' ', ' ', 1.0), mol);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 1U);
     EXPECT_EQ(result.findings[0].code, "duplicate_atom_name");
     EXPECT_NEAR(result.findings[0].observed, 1.0, 1e-4);
@@ -146,7 +146,7 @@ TEST(AtomIntegrityAssessment, AtomMovedOntoAnotherIsCoincident) {
     OEChem::OEAtomBase* alpha = find_atom(mol, 10, "CA");
     OEChem::OEAtomBase* beta = find_atom(mol, 10, "CB");
     set_coords(mol, beta, coords(mol, alpha));
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::FAIL);
     ASSERT_EQ(result.findings.size(), 1U);
     const Finding& finding = result.findings[0];
@@ -168,7 +168,7 @@ TEST(AtomIntegrityAssessment, ThreeAtomsAtOnePointAreOneGroup) {
     const std::array<double, 3> point = coords(mol, find_atom(mol, 10, "CA"));
     set_coords(mol, find_atom(mol, 10, "CB"), point);
     set_coords(mol, find_atom(mol, 10, "CG"), point);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 1U);
     EXPECT_EQ(result.findings[0].code, "coincident_atoms");
     EXPECT_EQ(result.findings[0].atoms.size(), 3U);
@@ -179,7 +179,7 @@ TEST(AtomIntegrityAssessment, DistanceExactlyAtCutoffIsNotCoincident) {
     OEChem::OEMol under(OEChem::OEMCMolType::DoubleCartesian);
     add_atom(under, OEChem::OEElemNo::C, "CA", "ALA", 1, 0.0, 0.0, 0.0);
     add_atom(under, OEChem::OEElemNo::C, "CB", "ALA", 1, 0.499, 0.0, 0.0);
-    const AssessmentResult close = AtomIntegrityAssessment().Run(under);
+    const Result close = AtomIntegrityAssessment().Run(under);
     ASSERT_EQ(close.findings.size(), 1U);
     EXPECT_EQ(close.findings[0].code, "coincident_atoms");
     EXPECT_DOUBLE_EQ(close.findings[0].observed, 0.499);
@@ -187,7 +187,7 @@ TEST(AtomIntegrityAssessment, DistanceExactlyAtCutoffIsNotCoincident) {
     OEChem::OEMol at(OEChem::OEMCMolType::DoubleCartesian);
     add_atom(at, OEChem::OEElemNo::C, "CA", "ALA", 1, 0.0, 0.0, 0.0);
     add_atom(at, OEChem::OEElemNo::C, "CB", "ALA", 1, 0.5, 0.0, 0.0);
-    const AssessmentResult apart = AtomIntegrityAssessment().Run(at);
+    const Result apart = AtomIntegrityAssessment().Run(at);
     EXPECT_EQ(apart.status, Status::PASS);
     EXPECT_TRUE(apart.findings.empty());
 }
@@ -199,7 +199,7 @@ TEST(AtomIntegrityAssessment, DifferentAlternateLocationsDoNotConflict) {
     ASSERT_EQ(copies.size(), 2U);
     EXPECT_EQ(OEChem::OEAtomGetResidue(copies[0]).GetAlternateLocation(), 'A');
     EXPECT_EQ(OEChem::OEAtomGetResidue(copies[1]).GetAlternateLocation(), 'B');
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::PASS);
     EXPECT_TRUE(result.findings.empty());
 }
@@ -208,7 +208,7 @@ TEST(AtomIntegrityAssessment, BlankCopyBesideAnAlternateConflicts) {
     OEChem::OEGraphMol mol;
     read_pdb_text(crambin_with_copy(10, "CA", 'A', ' ', 0.0), mol, true);
     ASSERT_EQ(atoms_named(mol, 10, "CA").size(), 2U);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 1U);
     EXPECT_EQ(result.findings[0].code, "duplicate_atom_name");
     EXPECT_EQ(result.findings[0].observed, 0.0);
@@ -223,7 +223,7 @@ TEST(AtomIntegrityAssessment, NonFiniteCoordinateIsReported) {
         std::array<double, 3> xyz = coords(mol, beta);
         xyz[0] = bad;
         set_coords(mol, beta, xyz);
-        const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+        const Result result = AtomIntegrityAssessment().Run(mol);
         EXPECT_EQ(result.status, Status::FAIL) << bad;
         ASSERT_EQ(result.findings.size(), 1U) << bad;
         EXPECT_EQ(result.findings[0].code, "nonfinite_coordinates");
@@ -245,7 +245,7 @@ TEST(AtomIntegrityAssessment, NonFiniteAtomIsLeftOutOfCoincidentGroups) {
     set_coords(mol, beta, point);
     set_coords(mol, gamma, point);
     set_x_nan(mol, gamma);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 2U);
     EXPECT_EQ(result.findings[0].code, "nonfinite_coordinates");
     EXPECT_TRUE(mentions_atom(result.findings[0], gamma));
@@ -260,7 +260,7 @@ TEST(AtomIntegrityAssessment, CopyWithNonFiniteCoordinateIsStillADuplicate) {
     const std::vector<OEChem::OEAtomBase*> copies = atoms_named(mol, 10, "CA");
     ASSERT_EQ(copies.size(), 2U);
     set_x_nan(mol, copies[1]);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 2U);
     EXPECT_EQ(result.findings[0].code, "nonfinite_coordinates");
     EXPECT_TRUE(mentions_atom(result.findings[0], copies[1]));
@@ -279,7 +279,7 @@ TEST(AtomIntegrityAssessment, FindingsAreOrderedByCodeThenFirstAtom) {
     set_coords(mol, find_atom(mol, 5, "CB"), coords(mol, find_atom(mol, 5, "CA")));
     set_coords(mol, find_atom(mol, 30, "CB"), coords(mol, find_atom(mol, 30, "CA")));
     set_x_nan(mol, find_atom(mol, 40, "CA"));
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 4U);
     EXPECT_EQ(result.findings[0].code, "nonfinite_coordinates");
     EXPECT_EQ(result.findings[1].code, "duplicate_atom_name");
@@ -293,7 +293,7 @@ TEST(AtomIntegrityAssessment, EmptyNamesAreNeverDuplicates) {
     OEChem::OEMol mol(OEChem::OEMCMolType::DoubleCartesian);
     add_atom(mol, OEChem::OEElemNo::C, "", "UNL", 1, 0.0, 0.0, 0.0);
     add_atom(mol, OEChem::OEElemNo::C, "", "UNL", 1, 1.5, 0.0, 0.0);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::PASS);
     EXPECT_TRUE(result.findings.empty());
     EXPECT_EQ(metric(result, "n_atoms_checked"), 2.0);
@@ -304,7 +304,7 @@ TEST(AtomIntegrityAssessment, WaterOnAProteinAtomIsCoincident) {
     read_crambin(mol);
     const std::array<double, 3> point = coords(mol, find_atom(mol, 10, "CA"));
     add_atom(mol, OEChem::OEElemNo::O, "O", "HOH", 100, point[0], point[1], point[2]);
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 1U);
     EXPECT_EQ(result.findings[0].code, "coincident_atoms");
     EXPECT_EQ(result.findings[0].message,
@@ -326,7 +326,7 @@ TEST(AtomIntegrityAssessment, HydrogenOnItsHeavyAtomIsCoincident) {
     }
     ASSERT_NE(hydrogen, nullptr);
     set_coords(mol, hydrogen, coords(mol, alpha));
-    const AssessmentResult result = AtomIntegrityAssessment().Run(mol);
+    const Result result = AtomIntegrityAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 1U);
     EXPECT_EQ(result.findings[0].code, "coincident_atoms");
     EXPECT_TRUE(mentions_atom(result.findings[0], alpha));
@@ -335,7 +335,7 @@ TEST(AtomIntegrityAssessment, HydrogenOnItsHeavyAtomIsCoincident) {
 
 TEST(AtomIntegrityAssessment, EmptyMoleculeIsNotApplicable) {
     const OEChem::OEGraphMol empty;
-    const AssessmentResult result = AtomIntegrityAssessment().Run(empty);
+    const Result result = AtomIntegrityAssessment().Run(empty);
     EXPECT_EQ(result.status, Status::NOT_APPLICABLE);
     EXPECT_EQ(result.message, "no atoms to check");
     EXPECT_EQ(metric(result, "n_atoms_checked"), 0.0);

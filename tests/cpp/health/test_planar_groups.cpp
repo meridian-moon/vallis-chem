@@ -37,7 +37,7 @@ std::vector<GroupSummary> groups_of(const std::string& smiles) {
     if (!OEChem::OESmilesToMol(mol, smiles)) {
         throw std::runtime_error("cannot parse " + smiles);
     }
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     std::vector<GroupSummary> out;
     for (const ligand::PlanarGroup& group : ligand::find_planar_groups(copy)) {
@@ -118,7 +118,7 @@ TEST(PlanarGroups, AminimideKeepsOnlyItsAcylGroup) {
     // group, and the acyl C=O gives the one amide-like group.
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "C[N+](C)(C)[N-]C(=O)C"));
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     const std::vector<ligand::PlanarGroup> groups = ligand::find_planar_groups(copy);
     ASSERT_EQ(groups.size(), 1U);
@@ -145,7 +145,7 @@ TEST(PlanarGroups, MembersMayLieOutsideTheSmallMolecules) {
     // former double bond's group although it is a protein atom.
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "6LU7.pdb");
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     bool protein_member = false;
     for (const ligand::PlanarGroup& group : ligand::find_planar_groups(copy)) {

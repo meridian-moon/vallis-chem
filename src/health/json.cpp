@@ -139,7 +139,7 @@ Json finding_object(const Finding& finding) {
     return object;
 }
 
-Json result_object(const AssessmentResult& result, bool is_root) {
+Json result_object(const Result& result, bool is_root) {
     Json object = Json::object();
     if (is_root) {
         object["schema_version"] = JSON_SCHEMA_VERSION;
@@ -157,7 +157,7 @@ Json result_object(const AssessmentResult& result, bool is_root) {
     }
     object["findings"] = findings;
     Json children = Json::array();
-    for (const AssessmentResult& child : result.children) {
+    for (const Result& child : result.children) {
         children.push_back(result_object(child, false));
     }
     object["children"] = children;
@@ -166,7 +166,7 @@ Json result_object(const AssessmentResult& result, bool is_root) {
 
 } // namespace
 
-std::string to_json(const AssessmentResult& result, int indent) {
+std::string to_json(const Result& result, int indent) {
     return result_object(result, true).dump(indent);
 }
 

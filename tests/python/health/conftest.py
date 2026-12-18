@@ -63,10 +63,10 @@ def _finding(code, severity, atoms, kind=None):
 
 
 def _result(name, status, findings=(), children=()):
-    """Return an AssessmentResult node."""
+    """Return an Result node."""
     from vallis.chem import health
 
-    result = health.AssessmentResult()
+    result = health.Result()
     result.assessment = name
     result.status = status
     result.findings = list(findings)

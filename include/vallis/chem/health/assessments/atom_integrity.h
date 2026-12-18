@@ -40,7 +40,7 @@ public:
     const AtomIntegrityOptions& GetOptions() const;
     std::string GetName() const override;
     std::string GetDescription() const override;
-    AssessmentResult Assess(const StructureContext& ctx) const override;
+    Result Assess(const Context& ctx) const override;
 
 private:
     AtomIntegrityOptions options_;

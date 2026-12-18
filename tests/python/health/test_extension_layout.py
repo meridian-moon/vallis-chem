@@ -26,8 +26,8 @@ def test_one_library_copy():
 
 def test_suite_holds_assessment_from_same_module(crambin):
     """A suite accepts an assessment wrapped by the same extension module."""
-    suite = health.AssessmentSuite("s", "", [health.ClashAssessment()])
+    suite = health.Suite("s", "", [health.ClashAssessment()])
 
-    result = suite.Run(crambin)
+    result = suite.run(crambin)
 
     assert [child.assessment for child in result.children] == ["clashes"]

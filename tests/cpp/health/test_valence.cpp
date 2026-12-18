@@ -34,8 +34,8 @@ TEST(ValenceAssessment, Name) {
 TEST(ValenceAssessment, PentavalentCarbonIsReported) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "C(C)(C)(C)(C)C"));
-    const StructureContext ctx(mol);
-    const AssessmentResult result = ValenceAssessment().Assess(ctx);
+    const Context ctx(mol);
+    const Result result = ValenceAssessment().Assess(ctx);
     ASSERT_EQ(result.findings.size(), 1U);
     const Finding& finding = result.findings[0];
     EXPECT_EQ(finding.code, "invalid_valence");
@@ -56,7 +56,7 @@ TEST(ValenceAssessment, PentavalentCarbonIsReported) {
 TEST(ValenceAssessment, CrambinAsReadIsValid) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = ValenceAssessment().Run(mol);
+    const Result result = ValenceAssessment().Run(mol);
     EXPECT_TRUE(result.findings.empty());
     EXPECT_EQ(result.status, Status::PASS);
     EXPECT_EQ(metric(result, "n_invalid"), 0.0);
@@ -78,7 +78,7 @@ TEST(ValenceAssessment, ElementsOutsideTheValenceModelAreSkippedSilently) {
     OEChem::OEGraphMol mol;
     add_atom(mol, OEChem::OEElemNo::Zn, "ZN", "ZN", 1, 0.0, 0.0, 0.0);
     add_atom(mol, OEChem::OEElemNo::Xe, "XE", "XE", 2, 10.0, 0.0, 0.0);
-    const AssessmentResult result = ValenceAssessment().Run(mol);
+    const Result result = ValenceAssessment().Run(mol);
     EXPECT_TRUE(result.findings.empty());
     EXPECT_EQ(result.status, Status::PASS);
     EXPECT_EQ(capture.Text(), "");
@@ -95,7 +95,7 @@ TEST(ValenceAssessment, OnlyModeledElementsAreChecked) {
         OEChem::OEGraphMol mol;
         OEChem::OEAtomBase* atom = add_atom(mol, atomic_num, "X", "UNK", 1, 0.0, 0.0, 0.0);
         atom->SetImplicitHCount(0);
-        const AssessmentResult result = ValenceAssessment().Run(mol);
+        const Result result = ValenceAssessment().Run(mol);
         EXPECT_EQ(result.findings.size(), modeled.count(atomic_num) != 0 ? 1U : 0U)
             << "atomic number " << atomic_num;
     }
@@ -104,7 +104,7 @@ TEST(ValenceAssessment, OnlyModeledElementsAreChecked) {
 
 TEST(ValenceAssessment, EmptyMoleculeIsNotApplicable) {
     const OEChem::OEGraphMol mol;
-    const AssessmentResult result = ValenceAssessment().Run(mol);
+    const Result result = ValenceAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::NOT_APPLICABLE);
     EXPECT_FALSE(result.message.empty());
 }

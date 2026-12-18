@@ -22,13 +22,12 @@ constexpr int NEIGHBOURHOOD_BONDS = 4;
 
 } // namespace
 
-WorkingCopy::WorkingCopy(const StructureContext& context)
-    : residues_(small_molecule_residues(context)) {
+WorkingCopy::WorkingCopy(const Context& context) : residues_(small_molecule_residues(context)) {
     const std::vector<ResidueInfo>& residues = context.GetResidues();
 
     // Residue lookup by identity, linear in residues, so that a reached atom finds
     // its residue without per-atom data over the whole structure. The key mirrors
-    // the one StructureContext groups residues by.
+    // the one Context groups residues by.
     using Key = std::tuple<std::string, int, std::string, std::string>;
     std::map<Key, std::vector<std::size_t>> residues_by_key;
     for (std::size_t i = 0; i < residues.size(); ++i) {

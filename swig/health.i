@@ -2,6 +2,9 @@
 // SWIG interface file for the vallis.chem.health Python bindings
 %module(package="vallis.chem") _health
 
+// C++ methods are PascalCase; Python sees them as snake_case.
+%rename("%(undercase)s", %$isfunction, %$ismember) "";
+
 %{
 #include "vallis/chem/health.h"
 #include <oechem.h>
@@ -55,7 +58,7 @@ using namespace vallis::chem::health;
 // ============================================================================
 // Assessments are held by shared_ptr so Python and C++ suites can share them.
 %shared_ptr(vallis::chem::health::Assessment)
-%shared_ptr(vallis::chem::health::AssessmentSuite)
+%shared_ptr(vallis::chem::health::Suite)
 %shared_ptr(vallis::chem::health::ClashAssessment)
 %shared_ptr(vallis::chem::health::ValenceAssessment)
 %shared_ptr(vallis::chem::health::AtomIntegrityAssessment)
@@ -63,8 +66,8 @@ using namespace vallis::chem::health;
 %shared_ptr(vallis::chem::health::LigandPlanarityAssessment)
 
 // The context borrows a molecule that Python could collect while the context
-// lives, so Python calls Run(mol) instead of Assess(ctx).
-%ignore vallis::chem::health::StructureContext;
+// lives, so Python gets run(mol) and Assess(ctx) is not wrapped.
+%ignore vallis::chem::health::Context;
 %ignore vallis::chem::health::ResidueInfo;
 %ignore vallis::chem::health::Assessment::Assess;
 
@@ -75,7 +78,7 @@ struct AtomRef;
 struct Metric;
 struct Point;
 struct Finding;
-struct AssessmentResult;
+struct Result;
 class Assessment;
 struct LocatedFinding;
 struct AtomSeverity;
@@ -87,7 +90,7 @@ struct ResidueSeverity;
 %feature("naturalvar", "1");
 
 // Return options by copy for the same reason: a reference into a temporary
-// assessment would dangle once Python collects it. (GetChildren already
+// assessment would dangle once Python collects it. (get_children already
 // returns a tuple, which std_vector.i builds from a copy.)
 %define VALLIS_HEALTH_RETURN_COPY(TYPE)
 %typemap(out) const TYPE& {
@@ -105,7 +108,7 @@ VALLIS_HEALTH_RETURN_COPY(vallis::chem::health::AtomRef)
 
 // SWIG cannot convert None to an assessment, so check here and raise the
 // ValueError that C++ raises for a null child.
-%pythonprepend vallis::chem::health::AssessmentSuite::AssessmentSuite %{
+%pythonprepend vallis::chem::health::Suite::Suite %{
     if any(child is None for child in children):
         raise ValueError("an assessment suite child is None")
 %}
@@ -115,7 +118,7 @@ VALLIS_HEALTH_RETURN_COPY(vallis::chem::health::AtomRef)
 %template(MetricVector) std::vector<vallis::chem::health::Metric>;
 %template(PointVector) std::vector<vallis::chem::health::Point>;
 %template(FindingVector) std::vector<vallis::chem::health::Finding>;
-%template(AssessmentResultVector) std::vector<vallis::chem::health::AssessmentResult>;
+%template(ResultVector) std::vector<vallis::chem::health::Result>;
 %template(AssessmentVector) std::vector<std::shared_ptr<vallis::chem::health::Assessment>>;
 %template(LocatedFindingVector) std::vector<vallis::chem::health::LocatedFinding>;
 %template(AtomSeverityVector) std::vector<vallis::chem::health::AtomSeverity>;
@@ -132,7 +135,7 @@ VALLIS_HEALTH_RETURN_COPY(vallis::chem::health::AtomRef)
 %include "vallis/chem/health/json.h"
 %include "vallis/chem/health/index.h"
 
-%extend vallis::chem::health::AssessmentResult {
+%extend vallis::chem::health::Result {
 %pythoncode %{
     def to_dict(self):
         """Return this result as a dictionary, parsed from ``to_json(self)``."""

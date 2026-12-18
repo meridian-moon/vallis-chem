@@ -65,9 +65,9 @@ std::string ClashAssessment::GetDescription() const {
     return "Finds non-bonded atom pairs that overlap by more than the clash threshold.";
 }
 
-AssessmentResult ClashAssessment::Assess(const StructureContext& ctx) const {
+Result ClashAssessment::Assess(const Context& ctx) const {
     const OEChem::OEMolBase& mol = ctx.GetMolecule();
-    AssessmentResult result;
+    Result result;
     result.assessment = GetName();
     const double hydrogens_present = ctx.HasHydrogens() ? 1.0 : 0.0;
 

@@ -94,9 +94,9 @@ std::string AtomIntegrityAssessment::GetDescription() const {
            "coordinates.";
 }
 
-AssessmentResult AtomIntegrityAssessment::Assess(const StructureContext& ctx) const {
+Result AtomIntegrityAssessment::Assess(const Context& ctx) const {
     const OEChem::OEMolBase& mol = ctx.GetMolecule();
-    AssessmentResult result;
+    Result result;
     result.assessment = GetName();
 
     const std::size_t max_idx = mol.GetMaxAtomIdx();

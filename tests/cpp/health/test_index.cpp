@@ -119,8 +119,8 @@ AtomRef atom_of(const OEChem::OEMolBase& mol, int residue_number, const std::str
 /// atom has a WARNING; ALA 45 C is in no finding. With \p missing_atoms, a
 /// RESIDUE finding whose only atom is ARG 10 N as CONTEXT is added, as the
 /// missing-atom check reports a truncated ARG 10.
-AssessmentResult crambin_result(const OEChem::OEMolBase& mol, bool missing_atoms = false) {
-    AssessmentResult angles;
+Result crambin_result(const OEChem::OEMolBase& mol, bool missing_atoms = false) {
+    Result angles;
     angles.assessment = "bond_angles";
     angles.status = Status::WARN;
     angles.findings = {
@@ -129,7 +129,7 @@ AssessmentResult crambin_result(const OEChem::OEMolBase& mol, bool missing_atoms
         finding("bond_angle_outlier", Severity::WARNING,
                 {atom_of(mol, 44, "C"), atom_of(mol, 45, "N"), atom_of(mol, 45, "CA")}),
     };
-    AssessmentResult buried;
+    Result buried;
     buried.assessment = "buried_unsatisfied_hbonds";
     buried.status = Status::WARN;
     buried.findings = {
@@ -139,12 +139,12 @@ AssessmentResult crambin_result(const OEChem::OEMolBase& mol, bool missing_atoms
         finding("buried_highly_unsatisfied", Severity::WARNING,
                 {atom_of(mol, 45, "N"), atom_of(mol, 4, "O", AtomRole::PARTNER)}),
     };
-    AssessmentResult root;
+    Result root;
     root.assessment = "hand_built";
     root.status = Status::WARN;
     root.children = {angles};
     if (missing_atoms) {
-        AssessmentResult missing;
+        Result missing;
         missing.assessment = "missing_atoms";
         missing.status = Status::WARN;
         missing.findings = {finding("missing_atoms", Severity::WARNING,
@@ -172,17 +172,17 @@ std::vector<unsigned int> crambin_result_subjects(const OEChem::OEMolBase& mol) 
 } // namespace
 
 TEST(FindingIndex, FindingsAreDepthFirst) {
-    AssessmentResult grandchild;
+    Result grandchild;
     grandchild.assessment = "grandchild";
     grandchild.findings = {finding("g", Severity::INFO, {ref(4, 4)})};
-    AssessmentResult first;
+    Result first;
     first.assessment = "first";
     first.findings = {finding("f", Severity::INFO, {ref(2, 2)})};
     first.children = {grandchild};
-    AssessmentResult second;
+    Result second;
     second.assessment = "second";
     second.findings = {finding("s", Severity::INFO, {ref(3, 3)})};
-    AssessmentResult root;
+    Result root;
     root.assessment = "root";
     root.findings = {finding("r", Severity::INFO, {ref(1, 1)})};
     root.children = {first, second};
@@ -195,7 +195,7 @@ TEST(FindingIndex, FindingsAreDepthFirst) {
 TEST(FindingIndex, OutlivesTheResult) {
     std::unique_ptr<FindingIndex> index;
     {
-        AssessmentResult result;
+        Result result;
         result.assessment = "temporary";
         result.findings = {finding("t", Severity::ERROR, {ref(7, 7)})};
         index = std::make_unique<FindingIndex>(result);
@@ -239,7 +239,7 @@ TEST(FindingIndex, CrambinForResidue) {
 }
 
 TEST(FindingIndex, ForResidueComparesTheInsertionCode) {
-    AssessmentResult result;
+    Result result;
     result.assessment = "test";
     result.findings = {finding("plain", Severity::INFO, {ref(1, 52)}),
                        finding("inserted", Severity::INFO, {ref(2, 52, AtomRole::SUBJECT, "A")})};
@@ -250,7 +250,7 @@ TEST(FindingIndex, ForResidueComparesTheInsertionCode) {
 }
 
 TEST(FindingIndex, SeveritiesCountSubjectsAndResidueFindings) {
-    AssessmentResult result;
+    Result result;
     result.assessment = "test";
     result.findings = {
         // Atom 1 is a subject twice; the worse severity wins. Atom 2 is context.
@@ -281,7 +281,7 @@ TEST(FindingIndex, SeveritiesCountSubjectsAndResidueFindings) {
 TEST(FindingIndex, ResidueSeveritiesSortByChainNumberAndInsertion) {
     AtomRef b1 = ref(1, 1);
     b1.chain_id = "B";
-    AssessmentResult result;
+    Result result;
     result.assessment = "test";
     result.findings = {finding("x", Severity::INFO,
                                {b1, ref(2, 10, AtomRole::SUBJECT, "A"), ref(3, 10), ref(4, 2)})};
@@ -341,7 +341,7 @@ TEST(FindingIndex, DamagedCrambinSeveritiesIncludeTheMissingAtomsResidue) {
 TEST(AnnotateMolecule, CrambinBfactorsAndTags) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = crambin_result(mol);
+    const Result result = crambin_result(mol);
     annotate_molecule(mol, result);
     const OEChem::OEAtomBase* ala45_n = find_atom(mol, 45, "N");
     EXPECT_EQ(bfactor_of(ala45_n), 2.0F);
@@ -361,7 +361,7 @@ TEST(AnnotateMolecule, CrambinBfactorsAndTags) {
 TEST(AnnotateMolecule, ByResidueSpreadsSeverityAndCodes) {
     OEChem::OEGraphMol mol;
     read_damaged_crambin(mol);
-    const AssessmentResult result = crambin_result(mol, true);
+    const Result result = crambin_result(mol, true);
     AnnotationOptions options;
     options.by_residue = true;
     annotate_molecule(mol, result, options);
@@ -381,7 +381,7 @@ TEST(AnnotateMolecule, ByResidueSpreadsSeverityAndCodes) {
 TEST(AnnotateMolecule, SwitchesLimitWhatIsWritten) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = crambin_result(mol);
+    const Result result = crambin_result(mol);
     const OEChem::OEAtomBase* ala45_n = find_atom(mol, 45, "N");
     const float original = bfactor_of(ala45_n);
     ASSERT_NE(original, 2.0F);
@@ -406,7 +406,7 @@ TEST(AnnotateMolecule, SwitchesLimitWhatIsWritten) {
 TEST(AnnotateMolecule, AnnotatingAgainReplacesTags) {
     OEChem::OEGraphMol mol;
     read_damaged_crambin(mol);
-    const AssessmentResult result = crambin_result(mol, true);
+    const Result result = crambin_result(mol, true);
     AnnotationOptions by_residue;
     by_residue.by_residue = true;
     annotate_molecule(mol, result, by_residue);
@@ -430,7 +430,7 @@ TEST(AnnotateMolecule, AnnotatingAgainReplacesTags) {
 TEST(AnnotateMolecule, ReplacesTagsHoldingTheWrongType) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = crambin_result(mol);
+    const Result result = crambin_result(mol);
     OEChem::OEAtomBase* ala45_n = find_atom(mol, 45, "N");
     // OEChem refuses a write whose type differs from the tag's existing type.
     ala45_n->SetStringData(OESystem::OEGetTag("health_severity"), "stale");
@@ -443,7 +443,7 @@ TEST(AnnotateMolecule, ReplacesTagsHoldingTheWrongType) {
 TEST(AnnotateMolecule, NoFindingsGivesZeroEverywhere) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    AssessmentResult empty;
+    Result empty;
     empty.assessment = "empty";
     annotate_molecule(mol, empty);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -456,7 +456,7 @@ TEST(AnnotateMolecule, NoFindingsGivesZeroEverywhere) {
 TEST(AnnotateMolecule, MismatchThrowsAndLeavesTheMoleculeUnchanged) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = crambin_result(mol);
+    const Result result = crambin_result(mol);
     // The last finding is ALA 45 N's buried finding; change its partner, CYS 4 O,
     // so that the check must reach past the subject atoms.
     const std::vector<std::pair<std::string, void (*)(AtomRef&)>> edits = {
@@ -474,8 +474,8 @@ TEST(AnnotateMolecule, MismatchThrowsAndLeavesTheMoleculeUnchanged) {
     }
     for (const auto& [field, edit] : edits) {
         SCOPED_TRACE(field);
-        AssessmentResult changed = result;
-        AssessmentResult& buried = changed.children.back();
+        Result changed = result;
+        Result& buried = changed.children.back();
         ASSERT_EQ(buried.assessment, "buried_unsatisfied_hbonds");
         AtomRef& partner = buried.findings.back().atoms.at(1);
         ASSERT_EQ(partner.role, AtomRole::PARTNER);

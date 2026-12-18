@@ -20,7 +20,7 @@ class TestAssessments:
 
     @pytest.mark.parametrize(("factory", "name"), ASSESSMENTS)
     def test_run_on_crambin(self, crambin, factory, name):
-        result = factory().Run(crambin)
+        result = factory().run(crambin)
         assert result.assessment == name
         assert result.status in (health.Status_PASS, health.Status_WARN)
         assert len(result.metrics) > 0
@@ -28,7 +28,7 @@ class TestAssessments:
             assert finding.severity != health.Severity_ERROR
 
     def test_finding_fields_survive_collection(self, crambin_with_hydrogens):
-        findings = health.ClashAssessment().Run(crambin_with_hydrogens).findings
+        findings = health.ClashAssessment().run(crambin_with_hydrogens).findings
         gc.collect()
         assert len(findings) > 0
         atom = findings[0].atoms[0]
@@ -40,7 +40,7 @@ class TestAssessments:
         # SWIG converts std::vector members to tuples of owning element proxies
         # (naturalvar). A regression to references would make these proxies
         # non-owning views into the result, which they would outlive.
-        result = health.ClashAssessment().Run(crambin_with_hydrogens)
+        result = health.ClashAssessment().run(crambin_with_hydrogens)
         assert isinstance(result.findings, tuple)
         assert isinstance(result.metrics, tuple)
         assert len(result.findings) > 0
@@ -51,18 +51,18 @@ class TestAssessments:
 
     def test_rejects_2d_molecule(self, ethanol_2d):
         with pytest.raises(ValueError, match="3D"):
-            health.ClashAssessment().Run(ethanol_2d)
+            health.ClashAssessment().run(ethanol_2d)
 
     def test_rejects_non_molecule(self):
         with pytest.raises(TypeError):
-            health.ClashAssessment().Run("not a molecule")
+            health.ClashAssessment().run("not a molecule")
 
 
 class TestOptions:
     """Options structs are editable from Python and validated in C++."""
 
     def test_defaults(self):
-        options = health.ClashAssessment().GetOptions()
+        options = health.ClashAssessment().get_options()
         assert options.warning_overlap == pytest.approx(0.4)
         assert options.error_overlap == pytest.approx(1.0)
         assert options.polar_contact_distance == pytest.approx(2.9)
@@ -70,11 +70,11 @@ class TestOptions:
 
     def test_get_options_returns_an_owning_copy(self):
         assessment = health.ClashAssessment()
-        options = assessment.GetOptions()
+        options = assessment.get_options()
         assert options.this.own()
         # Mutating the copy must not change the assessment that produced it.
         options.warning_overlap = 0.9
-        assert assessment.GetOptions().warning_overlap == pytest.approx(0.4)
+        assert assessment.get_options().warning_overlap == pytest.approx(0.4)
 
     def test_invalid_options_raise_value_error(self):
         options = health.ClashOptions()
@@ -91,37 +91,37 @@ class TestSuites:
     """Suites compose assessments in C++ and from Python."""
 
     def test_get_children_returns_a_tuple_of_owning_proxies(self):
-        children = health.make_ligand_geometry_suite().GetChildren()
+        children = health.ligand_geometry_suite().get_children()
         gc.collect()
         assert isinstance(children, tuple)
         assert len(children) == len(LIGAND_SUITE_CHILDREN)
         assert all(child.this.own() for child in children)
-        assert children[0].GetName() == LIGAND_SUITE_CHILDREN[0]
+        assert children[0].get_name() == LIGAND_SUITE_CHILDREN[0]
 
     def test_custom_suite_from_python(self, crambin):
-        suite = health.AssessmentSuite(
+        suite = health.Suite(
             "custom",
             "Clashes and valence.",
             [health.ClashAssessment(), health.ValenceAssessment()],
         )
-        result = suite.Run(crambin)
+        result = suite.run(crambin)
         assert result.assessment == "custom"
         assert [child.assessment for child in result.children] == ["clashes", "valence"]
 
     def test_empty_suite_name_raises_value_error(self):
         with pytest.raises(ValueError):
-            health.AssessmentSuite("", "", [])
+            health.Suite("", "", [])
 
     def test_none_child_raises_value_error(self):
         with pytest.raises(ValueError):
-            health.AssessmentSuite("s", "", [health.ClashAssessment(), None])
+            health.Suite("s", "", [health.ClashAssessment(), None])
 
 
 class TestJson:
     """Results serialize to JSON and to dictionaries."""
 
     def test_to_dict(self, crambin):
-        data = health.ClashAssessment().Run(crambin).to_dict()
+        data = health.ClashAssessment().run(crambin).to_dict()
         assert data["schema_version"] == health.JSON_SCHEMA_VERSION
         assert data["health_version"] == health.__version__
         assert data["assessment"] == "clashes"
@@ -133,13 +133,21 @@ class TestJson:
         ]
 
     def test_to_json_compact(self, crambin):
-        text = health.to_json(health.ValenceAssessment().Run(crambin), -1)
+        text = health.to_json(health.ValenceAssessment().run(crambin), -1)
         assert "\n" not in text
 
     def test_suite_children_omit_version_keys(self, crambin):
-        data = health.make_ligand_geometry_suite().Run(crambin).to_dict()
+        data = health.ligand_geometry_suite().run(crambin).to_dict()
         assert len(data["children"]) == len(LIGAND_SUITE_CHILDREN)
         assert "schema_version" not in data["children"][0]
+
+
+def test_result_and_suite_have_simple_names():
+    from vallis.chem import health
+
+    suite = health.ligand_geometry_suite()
+    assert type(suite).__name__ == "Suite"
+    assert suite.get_name() == "ligand_geometry"
 
 
 def test_version_available():

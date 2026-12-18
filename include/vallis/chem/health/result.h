@@ -79,13 +79,13 @@ struct Finding {
 };
 
 /// \brief The outcome of running one assessment or suite.
-struct AssessmentResult {
+struct Result {
     std::string assessment; ///< GetName() of the producer.
     Status status = Status::NOT_APPLICABLE;
     std::string message; ///< Set for ERROR and NOT_APPLICABLE.
     std::vector<Metric> metrics;
     std::vector<Finding> findings;
-    std::vector<AssessmentResult> children; ///< Filled only by suites.
+    std::vector<Result> children; ///< Filled only by suites.
 };
 
 /// \brief Return the worse of two statuses, by declaration order.

@@ -67,14 +67,14 @@ class TestDataModel:
         assert finding.missing_atom_names == ("CB", "CG")
         assert [(p.name, p.x, p.y, p.z) for p in finding.points] == [("ideal_cb", 1.0, 2.0, 3.0)]
 
-        result = health.AssessmentResult()
+        result = health.Result()
         result.findings = (finding,)
         serialized = json.loads(health.to_json(result))["findings"][0]
         assert serialized["missing_atom_names"] == ["CB", "CG"]
         assert serialized["points"] == [{"name": "ideal_cb", "x": 1.0, "y": 2.0, "z": 3.0}]
 
     def test_partner_and_kind_survive_collection(self, crambin_with_hydrogens):
-        findings = health.ClashAssessment().Run(crambin_with_hydrogens).findings
+        findings = health.ClashAssessment().run(crambin_with_hydrogens).findings
         gc.collect()
         first = findings[0]
         assert first.kind == health.FindingKind_CONTACT
@@ -87,7 +87,7 @@ class TestDataModel:
         assert (first.atoms[1].residue_name, first.atoms[1].atom_name) == ("CYS", "HA")
 
     def test_json_has_the_new_fields(self, crambin_with_hydrogens):
-        data = health.ClashAssessment().Run(crambin_with_hydrogens).to_dict()
+        data = health.ClashAssessment().run(crambin_with_hydrogens).to_dict()
         assert health.JSON_SCHEMA_VERSION == 3
         finding = data["findings"][0]
         assert finding["kind"] == "contact"
@@ -103,9 +103,9 @@ class TestFindingIndex:
     def test_located_values_are_owning_copies(self, crambin_with_hydrogens):
         # LocatedFinding.finding and AtomSeverity.atom are struct members; without the
         # copy typemaps they would be views into a parent that is already collected.
-        result = health.ClashAssessment().Run(crambin_with_hydrogens)
-        finding = health.FindingIndex(result).Findings()[0].finding
-        atom = health.FindingIndex(result).AtomSeverities()[0].atom
+        result = health.ClashAssessment().run(crambin_with_hydrogens)
+        finding = health.FindingIndex(result).findings()[0].finding
+        atom = health.FindingIndex(result).atom_severities()[0].atom
         gc.collect()
         assert finding.this.own()
         assert atom.this.own()
@@ -115,30 +115,30 @@ class TestFindingIndex:
     def test_lookup_on_crambin(self, crambin, crambin_result):
         index = health.FindingIndex(crambin_result(crambin))
         gc.collect()
-        findings = index.Findings()
+        findings = index.findings()
         assert isinstance(findings, tuple)
         # bond_angles 2, buried_unsatisfied_hbonds 3, depth first.
         assert len(findings) == 5
         assert findings[0].assessment == "bond_angles"
         assert findings[4].assessment == "buried_unsatisfied_hbonds"
         partner = atom_named(crambin, 4, "O").GetIdx()
-        assert [located.finding.atoms[0].residue_number for located in index.ForAtom(partner)] == [
+        assert [located.finding.atoms[0].residue_number for located in index.for_atom(partner)] == [
             6,
             45,
         ]
-        assert len(index.ForResidue("A", 45)) == 2
-        assert len(index.ForResidue("A", 45, "")) == 2
+        assert len(index.for_residue("A", 45)) == 2
+        assert len(index.for_residue("A", 45, "")) == 2
         tyr29_n = atom_named(crambin, 29, "N").GetIdx()
-        assert [entry.severity for entry in index.AtomSeverities()] == [
+        assert [entry.severity for entry in index.atom_severities()] == [
             (
                 health.Severity_INFO
                 if entry.atom.atom_idx == tyr29_n
                 else health.Severity_WARNING
             )
-            for entry in index.AtomSeverities()
+            for entry in index.atom_severities()
         ]
-        assert len(index.AtomSeverities()) == 8
-        assert [entry.residue_number for entry in index.ResidueSeverities()] == [6, 29, 44, 45]
+        assert len(index.atom_severities()) == 8
+        assert [entry.residue_number for entry in index.residue_severities()] == [6, 29, 44, 45]
 
 
 class TestAnnotateMolecule:

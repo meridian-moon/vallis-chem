@@ -15,7 +15,7 @@ TEST(Version, MacrosDefined) {
 }
 
 TEST(LigandGeometrySuite, HasTheTwoAssessmentsInOrder) {
-    const auto suite = make_ligand_geometry_suite();
+    const auto suite = ligand_geometry_suite();
     EXPECT_EQ(suite->GetName(), "ligand_geometry");
     EXPECT_EQ(suite->GetDescription(), "Small-molecule geometry: bond lengths and planarity.");
     std::vector<std::string> names;
@@ -29,7 +29,7 @@ TEST(LigandGeometrySuite, StatusIsTheWorseOfTheChildren) {
     // 6LU7: bond lengths WARN, planarity FAIL.
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "6LU7.pdb");
-    const AssessmentResult result = make_ligand_geometry_suite()->Run(mol);
+    const Result result = ligand_geometry_suite()->Run(mol);
     ASSERT_EQ(result.children.size(), 2U);
     EXPECT_EQ(result.children[0].status, Status::WARN);
     EXPECT_EQ(result.children[1].status, Status::FAIL);
@@ -37,15 +37,15 @@ TEST(LigandGeometrySuite, StatusIsTheWorseOfTheChildren) {
 
     OEChem::OEGraphMol sti;
     read_test_molecule(sti, "STI_ideal.sdf");
-    EXPECT_EQ(make_ligand_geometry_suite()->Run(sti).status, Status::PASS);
+    EXPECT_EQ(ligand_geometry_suite()->Run(sti).status, Status::PASS);
 }
 
 TEST(LigandGeometrySuite, CrambinIsNotApplicable) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = make_ligand_geometry_suite()->Run(mol);
+    const Result result = ligand_geometry_suite()->Run(mol);
     EXPECT_EQ(result.status, Status::NOT_APPLICABLE);
-    for (const AssessmentResult& child : result.children) {
+    for (const Result& child : result.children) {
         EXPECT_EQ(child.message, "no small-molecule residues");
     }
 }

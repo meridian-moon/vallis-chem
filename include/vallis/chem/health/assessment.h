@@ -32,7 +32,7 @@ public:
     virtual std::string GetDescription() const = 0;
 
     /// \brief Assess the structure behind a context.
-    virtual AssessmentResult Assess(const StructureContext& ctx) const = 0;
+    virtual Result Assess(const Context& ctx) const = 0;
 
     /// \brief Validate a molecule, build a context, and assess it.
     ///
@@ -42,7 +42,7 @@ public:
     ///
     /// \throws std::invalid_argument if the molecule has atoms but its
     ///         dimension is not 3.
-    AssessmentResult Run(const OEChem::OEMolBase& mol) const;
+    Result Run(const OEChem::OEMolBase& mol) const;
 };
 
 } // namespace vallis::chem::health

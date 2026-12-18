@@ -316,7 +316,7 @@ class TestNonMoleculeArguments:
             m = Bad()
             object.__setattr__(m, "this", {bogus_this})
             try:
-                health.ClashAssessment().Run(m)
+                health.ClashAssessment().run(m)
             except TypeError as e:
                 print("TypeError", e, flush=True)
             # A forged SWIG object can crash OpenEye's own dealloc at shutdown;

@@ -43,7 +43,7 @@ void prepare_for_matching(OEChem::OEMolBase& mol);
 /// through the maps. The context's molecule must outlive the copy.
 class WorkingCopy {
 public:
-    explicit WorkingCopy(const StructureContext& context);
+    explicit WorkingCopy(const Context& context);
     WorkingCopy(const WorkingCopy&) = delete;
     WorkingCopy& operator=(const WorkingCopy&) = delete;
     WorkingCopy(WorkingCopy&&) = delete;
@@ -52,7 +52,7 @@ public:
 
     const OEChem::OEMolBase& GetMolecule() const;
 
-    /// \brief Indices into StructureContext::GetResidues() of the small-molecule residues.
+    /// \brief Indices into Context::GetResidues() of the small-molecule residues.
     const std::vector<std::size_t>& GetSmallMoleculeResidues() const;
 
     /// \brief The original atom of an atom of the copy.

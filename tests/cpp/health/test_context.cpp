@@ -23,10 +23,10 @@ void set_chain(OEChem::OEAtomBase* atom, const std::string& chain_id) {
 
 } // namespace
 
-TEST(StructureContext, CrambinHas46StandardResiduesInFileOrder) {
+TEST(Context, CrambinHas46StandardResiduesInFileOrder) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const auto& residues = ctx.GetResidues();
     ASSERT_EQ(residues.size(), 46U);
     for (std::size_t i = 0; i < residues.size(); ++i) {
@@ -44,25 +44,25 @@ TEST(StructureContext, CrambinHas46StandardResiduesInFileOrder) {
     EXPECT_EQ(atom_count, 327U);
 }
 
-TEST(StructureContext, FindAtomComparesTrimmedNames) {
+TEST(Context, FindAtomComparesTrimmedNames) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ResidueInfo& first = ctx.GetResidues().front();
     EXPECT_NE(first.FindAtom("CA"), nullptr);
     EXPECT_EQ(first.FindAtom(" CA "), first.FindAtom("CA"));
     EXPECT_EQ(first.FindAtom("XX"), nullptr);
 }
 
-TEST(StructureContext, ReportsExplicitHydrogens) {
+TEST(Context, ReportsExplicitHydrogens) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    EXPECT_FALSE(StructureContext(mol).HasHydrogens());
+    EXPECT_FALSE(Context(mol).HasHydrogens());
     add_atom(mol, OEChem::OEElemNo::H, "H", "HOH", 900, 50.0, 50.0, 50.0);
-    EXPECT_TRUE(StructureContext(mol).HasHydrogens());
+    EXPECT_TRUE(Context(mol).HasHydrogens());
 }
 
-TEST(StructureContext, KeepsExtendedChainIds) {
+TEST(Context, KeepsExtendedChainIds) {
     // mmCIF chain ids can be longer than one character. GetChainID() returns
     // only the first, which would make chains "AA" and "AB" look the same.
     OEChem::OEGraphMol mol;
@@ -80,16 +80,16 @@ TEST(StructureContext, KeepsExtendedChainIds) {
     for (OEChem::OEAtomBase* atom : second) {
         set_chain(atom, "AB");
     }
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     ASSERT_EQ(ctx.GetResidues().size(), 2U);
     EXPECT_EQ(ctx.GetResidues()[0].chain_id, "AA");
     EXPECT_EQ(ctx.GetResidues()[1].chain_id, "AB");
     EXPECT_EQ(make_atom_ref(second[0]).chain_id, "AB");
 }
 
-TEST(StructureContext, EmptyMoleculeHasNoResidues) {
+TEST(Context, EmptyMoleculeHasNoResidues) {
     const OEChem::OEGraphMol mol;
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     EXPECT_TRUE(ctx.GetResidues().empty());
     EXPECT_FALSE(ctx.HasHydrogens());
 }

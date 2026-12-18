@@ -23,11 +23,11 @@ ResidueKey residue_key(const AtomRef& atom) {
 
 Severity worse(Severity a, Severity b) { return static_cast<int>(a) < static_cast<int>(b) ? b : a; }
 
-void collect(const AssessmentResult& result, std::vector<LocatedFinding>& out) {
+void collect(const Result& result, std::vector<LocatedFinding>& out) {
     for (const Finding& finding : result.findings) {
         out.push_back({result.assessment, finding});
     }
-    for (const AssessmentResult& child : result.children) {
+    for (const Result& child : result.children) {
         collect(child, out);
     }
 }
@@ -98,7 +98,7 @@ std::string join(const std::set<std::string>& codes) {
 
 } // namespace
 
-FindingIndex::FindingIndex(const AssessmentResult& result) { collect(result, findings_); }
+FindingIndex::FindingIndex(const Result& result) { collect(result, findings_); }
 
 std::vector<LocatedFinding> FindingIndex::Findings() const { return findings_; }
 
@@ -171,7 +171,7 @@ std::vector<ResidueSeverity> FindingIndex::ResidueSeverities() const {
     return severities;
 }
 
-void annotate_molecule(OEChem::OEMolBase& mol, const AssessmentResult& result,
+void annotate_molecule(OEChem::OEMolBase& mol, const Result& result,
                        const AnnotationOptions& options) {
     std::vector<OEChem::OEAtomBase*> by_idx(mol.GetMaxAtomIdx(), nullptr);
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {

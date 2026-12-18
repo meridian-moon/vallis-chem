@@ -55,11 +55,11 @@ _ResidueKey = tuple[str, int, str]
 _Record = tuple[str, int, str]
 
 
-def _findings(result: health.AssessmentResult, min_severity: int) -> list[health.Finding]:
+def _findings(result: health.Result, min_severity: int) -> list[health.Finding]:
     """Return the findings of a result tree at or above a severity, depth first."""
     return [
         located.finding
-        for located in health.FindingIndex(result).Findings()
+        for located in health.FindingIndex(result).findings()
         if located.finding.severity >= min_severity
     ]
 
@@ -163,7 +163,7 @@ def _points_molecule(points: list[health.Point], title: str) -> oechem.OEGraphMo
 
 def show_3d(
     mol: oechem.OEMolBase,
-    result: health.AssessmentResult,
+    result: health.Result,
     *,
     min_severity: int = health.Severity_INFO,
     viewer: C3D | None = None,
@@ -361,7 +361,7 @@ def _color(severity: int) -> oechem.OEColor:
 
 def depict_2d(
     mol: oechem.OEMolBase,
-    result: health.AssessmentResult,
+    result: health.Result,
     *,
     residue: tuple[str, int] | tuple[str, int, str] | None = None,
     min_severity: int = health.Severity_INFO,

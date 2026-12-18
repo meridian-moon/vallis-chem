@@ -109,7 +109,7 @@ def make_record(source: str, index: int, mol: oechem.OEMolBase, result: Any) -> 
     :param source: The input path as given on the command line.
     :param index: The 0-based position of the molecule in its file.
     :param mol: The molecule, for its title.
-    :param result: The ``AssessmentResult`` of the root suite.
+    :param result: The ``Result`` of the root suite.
     :returns: ``{"source", "index", "title", "result"}``.
     """
     try:

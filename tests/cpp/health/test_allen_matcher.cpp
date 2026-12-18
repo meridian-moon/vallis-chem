@@ -191,7 +191,7 @@ TEST(AllenMatcher, EligibleBondCountsOnFixtures) {
         SCOPED_TRACE(fixture.file);
         OEChem::OEGraphMol mol;
         read_test_molecule(mol, fixture.file);
-        const StructureContext ctx(mol);
+        const Context ctx(mol);
         const ligand::WorkingCopy copy(ctx);
         const auto matches = ligand::match_allen_rows(copy, test_rows());
         EXPECT_EQ(matches.size(), fixture.eligible);
@@ -221,7 +221,7 @@ TEST(AllenMatcher, DuplicateNamedAtomsAreNotEligible) {
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         atom->SetName(names.at(i++));
     }
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_TRUE(ligand::match_allen_rows(copy, test_rows()).empty());
 }
@@ -229,7 +229,7 @@ TEST(AllenMatcher, DuplicateNamedAtomsAreNotEligible) {
 TEST(AllenMatcher, UnnamedAtomsAreEligible) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_EQ(row_numbers(ligand::match_allen_rows(copy, test_rows())), (std::vector<int>{4, 2}));
 }
@@ -240,7 +240,7 @@ TEST(AllenMatcher, WorkingCopyMatchesTheFullMolecule) {
         SCOPED_TRACE(fixture.file);
         OEChem::OEGraphMol mol;
         read_test_molecule(mol, fixture.file);
-        const StructureContext ctx(mol);
+        const Context ctx(mol);
         const ligand::WorkingCopy copy(ctx);
 
         // Copying a molecule renumbers its bonds when the input has index gaps
@@ -367,7 +367,7 @@ TEST(AllenMatcher, FixtureMatchCountsWithTheCuratedTable) {
         SCOPED_TRACE(FIXTURE_BONDS.at(i).file);
         OEChem::OEGraphMol mol;
         read_test_molecule(mol, FIXTURE_BONDS.at(i).file);
-        const StructureContext ctx(mol);
+        const Context ctx(mol);
         const ligand::WorkingCopy copy(ctx);
         std::size_t matched = 0;
         for (const ligand::BondMatch& match : ligand::match_allen_rows(copy)) {

@@ -29,8 +29,8 @@ std::string LigandBondLengthAssessment::GetDescription() const {
     return "Compares small-molecule bond lengths with the mean values of Allen et al. (1987).";
 }
 
-AssessmentResult LigandBondLengthAssessment::Assess(const StructureContext& ctx) const {
-    AssessmentResult result;
+Result LigandBondLengthAssessment::Assess(const Context& ctx) const {
+    Result result;
     result.assessment = GetName();
 
     const ligand::WorkingCopy copy(ctx);

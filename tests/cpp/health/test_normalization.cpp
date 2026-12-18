@@ -60,7 +60,7 @@ TEST(Normalization, PinsTheQuacPacDrawings) {
 TEST(Normalization, WorkingCopyIsNormalizedAndTheInputIsNot) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "C[S+](C)[O-]"));
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     EXPECT_EQ(OEChem::OEMolToSmiles(copy.GetMolecule()), "CS(=O)C");
     EXPECT_EQ(OEChem::OEMolToSmiles(mol), "C[S+](C)[O-]");

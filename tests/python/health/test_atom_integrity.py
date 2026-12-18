@@ -18,7 +18,7 @@ class TestHealthAssessments:
 
     @pytest.mark.parametrize(("factory", "name"), HEALTH_ASSESSMENTS)
     def test_run_on_crambin(self, crambin, factory, name):
-        result = factory().Run(crambin)
+        result = factory().run(crambin)
         assert result.assessment == name
         assert result.status == health.Status_PASS
         assert len(result.findings) == 0
@@ -26,7 +26,7 @@ class TestHealthAssessments:
 
     def test_counts_on_crambin(self, crambin):
         def metrics(assessment):
-            return {m.name: m.value for m in assessment.Run(crambin).metrics}
+            return {m.name: m.value for m in assessment.run(crambin).metrics}
 
         assert metrics(health.AtomIntegrityAssessment())["n_atoms_checked"] == 327
 
@@ -36,12 +36,12 @@ class TestHealthOptions:
 
     def test_atom_integrity_options(self):
         assessment = health.AtomIntegrityAssessment()
-        options = assessment.GetOptions()
+        options = assessment.get_options()
         assert options.this.own()
         assert options.coincident_distance == pytest.approx(0.5)
         options.coincident_distance = 0.3
-        assert assessment.GetOptions().coincident_distance == pytest.approx(0.5)
-        assert health.AtomIntegrityAssessment(options).GetOptions().coincident_distance == (
+        assert assessment.get_options().coincident_distance == pytest.approx(0.5)
+        assert health.AtomIntegrityAssessment(options).get_options().coincident_distance == (
             pytest.approx(0.3)
         )
         options.coincident_distance = 0.0

@@ -18,7 +18,7 @@ namespace {
 
 using Json = nlohmann::ordered_json;
 
-AssessmentResult sample_result() {
+Result sample_result() {
     AtomRef ca;
     ca.atom_idx = 10;
     ca.atom_name = "CA";
@@ -48,11 +48,11 @@ AssessmentResult sample_result() {
     finding.missing_atom_names = {"CZ", "NH1"};
     finding.points = {{"ideal_cb", 1.5, -2.25, std::numeric_limits<double>::quiet_NaN()}};
 
-    AssessmentResult child;
+    Result child;
     child.assessment = "child";
     child.status = Status::PASS;
 
-    AssessmentResult result;
+    Result result;
     result.assessment = "bond_lengths";
     result.status = Status::WARN;
     result.metrics = {{"n_assessed", 412.0}, {"n_outliers", 1.0}, {"rmsz", 0.83}};
@@ -126,11 +126,11 @@ TEST(ToJson, ChildrenOmitVersionKeys) {
 }
 
 TEST(ToJson, DuplicateNamesThrow) {
-    AssessmentResult duplicate_metric = sample_result();
+    Result duplicate_metric = sample_result();
     duplicate_metric.metrics.push_back({"rmsz", 1.0});
     EXPECT_THROW(to_json(duplicate_metric), std::invalid_argument);
 
-    AssessmentResult duplicate_detail = sample_result();
+    Result duplicate_detail = sample_result();
     duplicate_detail.findings[0].details.push_back({"phi", 1.0});
     EXPECT_THROW(to_json(duplicate_detail), std::invalid_argument);
 }

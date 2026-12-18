@@ -54,7 +54,7 @@ void set_bond_z(OEChem::OEMolBase& mol, const OEChem::OEAtomBase* fixed, OEChem:
 }
 
 /// The findings whose two atoms are exactly ``a`` and ``b``.
-std::vector<Finding> findings_for(const AssessmentResult& result, const OEChem::OEAtomBase* a,
+std::vector<Finding> findings_for(const Result& result, const OEChem::OEAtomBase* a,
                                   const OEChem::OEAtomBase* b) {
     std::vector<Finding> out;
     for (const Finding& finding : result.findings) {
@@ -95,7 +95,7 @@ TEST(LigandBondLengths, FixtureCounts) {
         SCOPED_TRACE(fixture.file);
         OEChem::OEGraphMol mol;
         read_test_molecule(mol, fixture.file);
-        const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+        const Result result = LigandBondLengthAssessment().Run(mol);
         EXPECT_EQ(metric(result, "n_ligands"), fixture.ligands);
         EXPECT_EQ(metric(result, "n_bonds"), fixture.bonds);
         EXPECT_EQ(metric(result, "n_assessed"), fixture.assessed);
@@ -109,7 +109,7 @@ TEST(LigandBondLengths, FixtureCounts) {
 TEST(LigandBondLengths, FindingCarriesTheRowAndTheMessageNamesIt) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "6LU7.pdb");
-    const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+    const Result result = LigandBondLengthAssessment().Run(mol);
     ASSERT_EQ(result.findings.size(), 3U);
     const Finding& finding = result.findings[1];
     EXPECT_EQ(finding.code, "ligand_bond_length_outlier");
@@ -146,7 +146,7 @@ TEST(LigandBondLengths, StretchedBondWarnsThenErrs) {
         // Row 129 (Car-CH3): d 1.506, sigma 0.011.
         const double sigma_eff = std::sqrt(0.011 * 0.011 + 0.02 * 0.02);
         set_bond_z(mol, ring, methyl, 1.506, sigma_eff, z);
-        const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+        const Result result = LigandBondLengthAssessment().Run(mol);
         ASSERT_EQ(result.findings.size(), 1U);
         const Finding& finding = result.findings.front();
         EXPECT_EQ(finding.severity, severity);
@@ -162,7 +162,7 @@ TEST(LigandBondLengths, StretchedBondWarnsThenErrs) {
 TEST(LigandBondLengths, CrambinHasNoSmallMolecules) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);
-    const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+    const Result result = LigandBondLengthAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::NOT_APPLICABLE);
     EXPECT_EQ(result.message, "no small-molecule residues");
     ASSERT_EQ(result.metrics.size(), 5U);
@@ -176,7 +176,7 @@ TEST(LigandBondLengths, NoMatchedBondIsNotApplicable) {
     make_residue(mol, "BrBr", "BR2"); // no Allen row describes Br-Br
     set_coords(mol, mol.GetAtom(OEChem::OEHasAtomIdx(1)), {2.28, 0.0, 0.0});
     mol.SetDimension(3);
-    const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+    const Result result = LigandBondLengthAssessment().Run(mol);
     EXPECT_EQ(result.status, Status::NOT_APPLICABLE);
     EXPECT_EQ(result.message, "no small-molecule bonds matched an Allen (1987) row");
     EXPECT_EQ(metric(result, "n_bonds"), 1.0);
@@ -191,7 +191,7 @@ TEST(LigandBondLengths, NonFiniteCoordinatesAreSkipped) {
     // Bonds to atom 14 that a row matches: they are skipped, and stay in n_bonds.
     std::size_t touching = 0;
     {
-        const StructureContext ctx(mol);
+        const Context ctx(mol);
         const ligand::WorkingCopy copy(ctx);
         for (const ligand::BondMatch& match : ligand::match_allen_rows(copy)) {
             touching += match.row != nullptr &&
@@ -202,13 +202,13 @@ TEST(LigandBondLengths, NonFiniteCoordinatesAreSkipped) {
     }
     ASSERT_GT(touching, 0U);
     set_x_nan(mol, ring);
-    const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+    const Result result = LigandBondLengthAssessment().Run(mol);
     EXPECT_EQ(metric(result, "n_bonds"), 41.0);
     EXPECT_EQ(metric(result, "n_assessed"), 19.0 - static_cast<double>(touching));
     EXPECT_TRUE(std::isfinite(metric(result, "rmsz")));
 
     set_all_x_nan(mol);
-    const AssessmentResult none = LigandBondLengthAssessment().Run(mol);
+    const Result none = LigandBondLengthAssessment().Run(mol);
     EXPECT_EQ(none.status, Status::NOT_APPLICABLE);
     EXPECT_EQ(none.message, "no matched small-molecule bonds could be measured");
     EXPECT_EQ(metric(none, "n_assessed"), 0.0);
@@ -219,7 +219,7 @@ TEST(LigandBondLengths, ZeroLengthBondIsAnError) {
     read_test_molecule(mol, "STI_ideal.sdf");
     OEChem::OEAtomBase* methyl = mol.GetAtom(OEChem::OEHasAtomIdx(36));
     set_coords(mol, methyl, coords(mol, mol.GetAtom(OEChem::OEHasAtomIdx(14))));
-    const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+    const Result result = LigandBondLengthAssessment().Run(mol);
     ASSERT_FALSE(result.findings.empty());
     EXPECT_EQ(result.status, Status::FAIL);
 }
@@ -229,7 +229,7 @@ TEST(LigandBondLengths, DuplicateNamedAtomsAreNotAssessed) {
     // placed far out: were its bond assessed, it would be an error.
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1IEP.pdb");
-    const AssessmentResult before = LigandBondLengthAssessment().Run(mol);
+    const Result before = LigandBondLengthAssessment().Run(mol);
     OEChem::OEAtomBase* original = nullptr;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (trimmed(OEChem::OEAtomGetResidue(atom).GetName()) == "STI" &&
@@ -251,7 +251,7 @@ TEST(LigandBondLengths, DuplicateNamedAtomsAreNotAssessed) {
     const auto xyz = coords(mol, neighbour);
     set_coords(mol, duplicate, {xyz[0] + 3.0, xyz[1], xyz[2]});
     mol.NewBond(neighbour, duplicate, 1);
-    const AssessmentResult after = LigandBondLengthAssessment().Run(mol);
+    const Result after = LigandBondLengthAssessment().Run(mol);
     EXPECT_EQ(metric(after, "n_bonds"), metric(before, "n_bonds"));
     EXPECT_EQ(metric(after, "n_outliers"), metric(before, "n_outliers"));
     for (const Finding& finding : after.findings) {
@@ -263,7 +263,7 @@ TEST(LigandBondLengths, MetalBondsAreNeverAssessed) {
     // 1A6M's heme iron is bonded to the four pyrrole nitrogens.
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1A6M.pdb");
-    const StructureContext ctx(mol);
+    const Context ctx(mol);
     const ligand::WorkingCopy copy(ctx);
     for (const ligand::BondMatch& match : ligand::match_allen_rows(copy)) {
         EXPECT_FALSE(match.bond->GetBgn()->IsMetal() || match.bond->GetEnd()->IsMetal());
@@ -295,7 +295,7 @@ TEST(LigandBondLengths, BondBetweenTwoSugarsGivesOneFinding) {
     }
     ASSERT_NE(first, nullptr);
     set_bond_z(mol, first, second, 1.43, 0.02, 30.0);
-    const AssessmentResult result = LigandBondLengthAssessment().Run(mol);
+    const Result result = LigandBondLengthAssessment().Run(mol);
     EXPECT_EQ(findings_for(result, first, second).size(), 1U);
 }
 

@@ -18,7 +18,7 @@ __all__ = ["ASSESSMENTS", "DEFAULT_SUITES", "SUITES", "Factory", "build_root"]
 Factory = Callable[[int], health.Assessment]
 
 SUITES: dict[str, Factory] = {
-    "ligand_geometry": lambda severity: health.make_ligand_geometry_suite(),
+    "ligand_geometry": lambda severity: health.ligand_geometry_suite(),
 }
 
 ASSESSMENTS: dict[str, Factory] = {
@@ -40,7 +40,7 @@ def build_root(
     assessments: Sequence[str],
     completeness_severity: int,
     root_name: str,
-) -> health.AssessmentSuite:
+) -> health.Suite:
     """Build the root suite for one run.
 
     With no names, the root holds the default suites in order. Otherwise it
@@ -64,6 +64,4 @@ def build_root(
     children += [
         assessment_table[name](completeness_severity) for name in dict.fromkeys(assessments)
     ]
-    return health.AssessmentSuite(
-        root_name, f"Assessments chosen on the {root_name} command line.", children
-    )
+    return health.Suite(root_name, f"Assessments chosen on the {root_name} command line.", children)

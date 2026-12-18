@@ -12,11 +12,11 @@ namespace vallis::chem::health {
 /// \brief A named, ordered set of assessments that is itself an assessment.
 ///
 /// Children are fixed at construction, so a suite cannot contain itself.
-class AssessmentSuite : public Assessment {
+class Suite : public Assessment {
 public:
     /// \throws std::invalid_argument if the name is empty or any child is null.
-    AssessmentSuite(std::string name, std::string description,
-                    std::vector<std::shared_ptr<Assessment>> children);
+    Suite(std::string name, std::string description,
+          std::vector<std::shared_ptr<Assessment>> children);
 
     std::string GetName() const override;
     std::string GetDescription() const override;
@@ -28,7 +28,7 @@ public:
     /// with status ERROR and the exception message; the remaining children
     /// still run. The suite's status is the worst child status, or
     /// NOT_APPLICABLE when it has no children.
-    AssessmentResult Assess(const StructureContext& ctx) const override;
+    Result Assess(const Context& ctx) const override;
 
 private:
     std::string name_;
@@ -38,7 +38,7 @@ private:
 
 /// \brief The ligand geometry suite: ligand bond lengths and ligand planarity,
 /// each with default options.
-std::shared_ptr<AssessmentSuite> make_ligand_geometry_suite();
+std::shared_ptr<Suite> ligand_geometry_suite();
 
 } // namespace vallis::chem::health
 

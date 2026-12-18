@@ -270,7 +270,7 @@ from vallis.chem import health
 mol = oechem.OEGraphMol()
 oechem.OEReadMolecule(oechem.oemolistream("tests/data/1A6M.pdb"), mol)
 
-result = health.make_ligand_geometry_suite().Run(mol)
+result = health.ligand_geometry_suite().run(mol)
 for child in result.children:
     print(child.assessment, [(m.name, m.value) for m in child.metrics])
     for finding in child.findings:
@@ -287,13 +287,13 @@ The same in C++:
 OEChem::OEGraphMol mol;
 OEChem::oemolistream stream("tests/data/1A6M.pdb");
 OEChem::OEReadMolecule(stream, mol);
-const vallis::chem::health::AssessmentResult result =
-    vallis::chem::health::make_ligand_geometry_suite()->Run(mol);
+const vallis::chem::health::Result result =
+    vallis::chem::health::ligand_geometry_suite()->Run(mol);
 std::cout << vallis::chem::health::to_json(result) << std::endl;
 ```
 
 Each assessment also runs on its own, for example
-`health.ClashAssessment().Run(mol)`, and takes an options struct where it
+`health.ClashAssessment().run(mol)`, and takes an options struct where it
 has settings (`ClashOptions`, `AtomIntegrityOptions`,
 `LigandBondLengthOptions`, `LigandPlanarityOptions`). The assessments are:
 
@@ -313,7 +313,7 @@ has settings (`ClashOptions`, `AtomIntegrityOptions`,
   amide-like group, with the heavy atoms bonded to it; a warning at 0.10 and an
   error at 0.25 angstroms from the plane.
 
-`make_ligand_geometry_suite()` runs the two ligand checks on every residue that
+`ligand_geometry_suite()` runs the two ligand checks on every residue that
 is not a standard amino acid, not an amino acid or nucleic acid in OEBio's
 residue categories, and has at least two heavy atoms that are not metals.
 Both ligand checks match on a copy of the small molecules drawn with QuacPac's
@@ -344,10 +344,10 @@ location:
 
 ```python
 index = health.FindingIndex(result)
-for located in index.ForResidue("A", 45):
+for located in index.for_residue("A", 45):
     print(located.assessment, located.finding.message)
-worst_atoms = index.AtomSeverities()      # one entry per subject atom
-worst_residues = index.ResidueSeverities()
+worst_atoms = index.atom_severities()      # one entry per subject atom
+worst_residues = index.residue_severities()
 ```
 
 `annotate_molecule` writes each atom's worst severity onto the molecule the

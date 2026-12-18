@@ -20,8 +20,8 @@ namespace vallis::chem::health::ligand {
 /// parts of covalent inhibitors in the protein).
 bool is_small_molecule(const ResidueInfo& residue);
 
-/// \brief Indices into StructureContext::GetResidues() of the small-molecule residues, in order.
-std::vector<std::size_t> small_molecule_residues(const StructureContext& context);
+/// \brief Indices into Context::GetResidues() of the small-molecule residues, in order.
+std::vector<std::size_t> small_molecule_residues(const Context& context);
 
 } // namespace vallis::chem::health::ligand
 

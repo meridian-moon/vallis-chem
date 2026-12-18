@@ -45,8 +45,8 @@ std::string LigandPlanarityAssessment::GetDescription() const {
     return "Reports aromatic rings and conjugated groups of small molecules that are not planar.";
 }
 
-AssessmentResult LigandPlanarityAssessment::Assess(const StructureContext& ctx) const {
-    AssessmentResult result;
+Result LigandPlanarityAssessment::Assess(const Context& ctx) const {
+    Result result;
     result.assessment = GetName();
 
     const ligand::WorkingCopy copy(ctx);
