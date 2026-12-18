@@ -202,7 +202,8 @@ def find_hint(container: Any, annotation: Annotation) -> Any:
     """Return the hint of a container that an interaction annotation describes.
 
     :param container: An ``openeye.oebio.OEInteractionHintContainer``.
-    :param annotation: An annotation with an interaction target.
+    :param annotation: An annotation with a subject interaction target. Interaction
+        targets of other roles (for example ``ROLE_CONTEXT``) are ignored.
     :returns: The first matching ``OEInteractionHint`` in ``GetInteractions()``
         order, or ``None`` when no hint matches.
     """

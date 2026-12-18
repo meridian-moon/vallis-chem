@@ -412,3 +412,30 @@ def test_interaction_key_ignores_atom_order_within_a_side():
     s = AnnotationSet()
     s.Add(InteractionAnnotation.For(target))
     assert len(annotations_for_hint(s, hint)) == 1
+
+
+def test_find_hint_matches_only_the_subject_interaction():
+    from vallis.chem.MolAnnotation import (
+        ROLE_CONTEXT,
+        Annotation,
+        InteractionAnnotation,
+        find_hint,
+        find_hint_index,
+        interaction_target,
+    )
+
+    _protein, _ligand, container, hints = _perceived_hints()
+    first = interaction_target(hints[0])
+    other = next(i for i, h in enumerate(hints) if i > 0 and interaction_target(h) != first)
+    # A scan over every INTERACTION target would return hint 0 through the context target.
+    annotation = InteractionAnnotation.For(interaction_target(hints[other]))
+    annotation.AddTarget(interaction_target(hints[0], ROLE_CONTEXT))
+    assert find_hint_index(container, annotation) == other
+    found = find_hint(container, annotation)
+    assert found is not None
+    assert interaction_target(found) == interaction_target(hints[other])
+
+    note = Annotation("note")
+    note.AddTarget(interaction_target(hints[0], ROLE_CONTEXT))
+    assert find_hint_index(container, note) == -1
+    assert find_hint(container, note) is None

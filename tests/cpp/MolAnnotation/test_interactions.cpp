@@ -142,3 +142,24 @@ TEST_F(Interactions, UnrelatedAnnotationsFindNoHint) {
     EXPECT_EQ(find_hint_index(*container_, note), -1);
     EXPECT_EQ(find_hint(*container_, note), nullptr);
 }
+
+TEST_F(Interactions, OnlyTheSubjectInteractionIsMatched) {
+    const Target first = interaction_target(*hints_[0]);
+    std::size_t other = 1;
+    while (other < hints_.size() && interaction_target(*hints_[other]) == first) {
+        ++other;
+    }
+    ASSERT_LT(other, hints_.size());
+    // The context target names an earlier hint than the subject, so a scan over every
+    // INTERACTION target would return hint 0.
+    InteractionAnnotation annotation =
+        InteractionAnnotation::For(interaction_target(*hints_[other]));
+    annotation.AddTarget(interaction_target(*hints_[0], ROLE_CONTEXT));
+    EXPECT_EQ(find_hint_index(*container_, annotation), static_cast<int>(other));
+    EXPECT_EQ(find_hint(*container_, annotation), hints_[other]);
+
+    Annotation note("note");
+    note.AddTarget(interaction_target(*hints_[0], ROLE_CONTEXT));
+    EXPECT_EQ(find_hint_index(*container_, note), -1);
+    EXPECT_EQ(find_hint(*container_, note), nullptr);
+}

@@ -24,12 +24,13 @@ std::vector<AtomKey> fragment_keys(const OEBio::OEInteractionHintFragment* fragm
     return keys;
 }
 
-/// Position and address of the first hint whose key is one of the annotation's.
+/// Position and address of the first hint whose key is that of one of the annotation's
+/// SUBJECT interaction targets; other roles (CONTEXT and so on) never select a hint.
 std::pair<int, const OEBio::OEInteractionHint*> locate(
     const OEBio::OEInteractionHintContainer& container, const Annotation& annotation) {
     std::vector<std::string> wanted;
     for (const Target& target : annotation.GetTargets()) {
-        if (target.form == TargetForm::INTERACTION) {
+        if (target.form == TargetForm::INTERACTION && target.role == ROLE_SUBJECT) {
             wanted.push_back(SetIndex::InteractionKey(target));
         }
     }
