@@ -30,7 +30,7 @@ dependencies = [
 
 [project.optional-dependencies]
 view = ["cnotebook>=4.0"]
-dev = ["pytest>=7.0", "vrzn>=0.1.0"]
+dev = ["pytest>=7.0", "vrzn>=0.1.0", "mypy>=1.0"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.MolHealth.cli:main"

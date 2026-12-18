@@ -1,0 +1,95 @@
+HEADER    TEST FIXTURE                            18-DEC-26   XXXX              
+REMARK 465
+REMARK 465 MISSING RESIDUES
+REMARK 465 THE FOLLOWING RESIDUES WERE NOT LOCATED IN THE
+REMARK 465 EXPERIMENT. (M=MODEL NUMBER; RES=RESIDUE NAME; C=CHAIN
+REMARK 465 IDENTIFIER; SSSEQ=SEQUENCE NUMBER; I=INSERTION CODE.)
+REMARK 465
+REMARK 465   M RES C SSSEQI
+REMARK 465     GLY A     3A
+REMARK 465     ALA A   100 
+SEQRES   1 A   12  MET GLY GLY GLY LYS TRP ALA ALA ALA PHE TYR ASP
+SEQRES   1 B    5  SER ALA THR ALA SER
+SEQRES   1 C    3  MET LYS LEU
+SEQRES   1 D    3  ALA ZZZ GLY
+ATOM      1  N   MET A   1       0.000   0.000   0.000  1.00  0.00           N
+ATOM      2  CA  MET A   1       1.460   0.000   0.000  1.00  0.00           C
+ATOM      3  C   MET A   1       2.000   1.420   0.000  1.00  0.00           C
+ATOM      4  O   MET A   1       1.300   2.400   0.000  1.00  0.00           O
+ATOM      5  N   GLY A   2       3.800   0.000   0.000  1.00  0.00           N
+ATOM      6  CA  GLY A   2       5.260   0.000   0.000  1.00  0.00           C
+ATOM      7  C   GLY A   2       5.800   1.420   0.000  1.00  0.00           C
+ATOM      8  O   GLY A   2       5.100   2.400   0.000  1.00  0.00           O
+ATOM      9  N   GLY A   3       7.600   0.000   0.000  1.00  0.00           N
+ATOM     10  CA  GLY A   3       9.060   0.000   0.000  1.00  0.00           C
+ATOM     11  C   GLY A   3       9.600   1.420   0.000  1.00  0.00           C
+ATOM     12  O   GLY A   3       8.900   2.400   0.000  1.00  0.00           O
+ATOM     13  N   LYS A   4      11.400   0.000   0.000  1.00  0.00           N
+ATOM     14  CA  LYS A   4      12.860   0.000   0.000  1.00  0.00           C
+ATOM     15  C   LYS A   4      13.400   1.420   0.000  1.00  0.00           C
+ATOM     16  O   LYS A   4      12.700   2.400   0.000  1.00  0.00           O
+ATOM     17  N   TRP A   5      15.200   0.000   0.000  1.00  0.00           N
+ATOM     18  CA  TRP A   5      16.660   0.000   0.000  1.00  0.00           C
+ATOM     19  C   TRP A   5      17.200   1.420   0.000  1.00  0.00           C
+ATOM     20  O   TRP A   5      16.500   2.400   0.000  1.00  0.00           O
+ATOM     21  N   ALA A 101      19.000   0.000   0.000  1.00  0.00           N
+ATOM     22  CA  ALA A 101      20.460   0.000   0.000  1.00  0.00           C
+ATOM     23  C   ALA A 101      21.000   1.420   0.000  1.00  0.00           C
+ATOM     24  O   ALA A 101      20.300   2.400   0.000  1.00  0.00           O
+ATOM     25  N   ALA A 102      22.800   0.000   0.000  1.00  0.00           N
+ATOM     26  CA  ALA A 102      24.260   0.000   0.000  1.00  0.00           C
+ATOM     27  C   ALA A 102      24.800   1.420   0.000  1.00  0.00           C
+ATOM     28  O   ALA A 102      24.100   2.400   0.000  1.00  0.00           O
+ATOM     29  N   PHE A 103      26.600   0.000   0.000  1.00  0.00           N
+ATOM     30  CA  PHE A 103      28.060   0.000   0.000  1.00  0.00           C
+ATOM     31  C   PHE A 103      28.600   1.420   0.000  1.00  0.00           C
+ATOM     32  O   PHE A 103      27.900   2.400   0.000  1.00  0.00           O
+ATOM     33  N   TYR A 104      30.400   0.000   0.000  1.00  0.00           N
+ATOM     34  CA  TYR A 104      31.860   0.000   0.000  1.00  0.00           C
+ATOM     35  C   TYR A 104      32.400   1.420   0.000  1.00  0.00           C
+ATOM     36  O   TYR A 104      31.700   2.400   0.000  1.00  0.00           O
+ATOM     37  N   ASP A 105      34.200   0.000   0.000  1.00  0.00           N
+ATOM     38  CA  ASP A 105      35.660   0.000   0.000  1.00  0.00           C
+ATOM     39  C   ASP A 105      36.200   1.420   0.000  1.00  0.00           C
+ATOM     40  O   ASP A 105      35.500   2.400   0.000  1.00  0.00           O
+TER      41      ASP A 105
+ATOM     42  N   SER B   1      48.000   0.000   0.000  1.00  0.00           N
+ATOM     43  CA  SER B   1      49.460   0.000   0.000  1.00  0.00           C
+ATOM     44  C   SER B   1      50.000   1.420   0.000  1.00  0.00           C
+ATOM     45  O   SER B   1      49.300   2.400   0.000  1.00  0.00           O
+ATOM     46  N   THR B   3      51.800   0.000   0.000  1.00  0.00           N
+ATOM     47  CA  THR B   3      53.260   0.000   0.000  1.00  0.00           C
+ATOM     48  C   THR B   3      53.800   1.420   0.000  1.00  0.00           C
+ATOM     49  O   THR B   3      53.100   2.400   0.000  1.00  0.00           O
+ATOM     50  N   SER B   5      55.600   0.000   0.000  1.00  0.00           N
+ATOM     51  CA  SER B   5      57.060   0.000   0.000  1.00  0.00           C
+ATOM     52  C   SER B   5      57.600   1.420   0.000  1.00  0.00           C
+ATOM     53  O   SER B   5      56.900   2.400   0.000  1.00  0.00           O
+TER      54      SER B   5
+ATOM     55  N   MET C   1      69.400   0.000   0.000  1.00  0.00           N
+ATOM     56  CA  MET C   1      70.860   0.000   0.000  1.00  0.00           C
+ATOM     57  C   MET C   1      71.400   1.420   0.000  1.00  0.00           C
+ATOM     58  O   MET C   1      70.700   2.400   0.000  1.00  0.00           O
+ATOM     59  N   TRP C   2      73.200   0.000   0.000  1.00  0.00           N
+ATOM     60  CA  TRP C   2      74.660   0.000   0.000  1.00  0.00           C
+ATOM     61  C   TRP C   2      75.200   1.420   0.000  1.00  0.00           C
+ATOM     62  O   TRP C   2      74.500   2.400   0.000  1.00  0.00           O
+ATOM     63  N   LEU C   3      77.000   0.000   0.000  1.00  0.00           N
+ATOM     64  CA  LEU C   3      78.460   0.000   0.000  1.00  0.00           C
+ATOM     65  C   LEU C   3      79.000   1.420   0.000  1.00  0.00           C
+ATOM     66  O   LEU C   3      78.300   2.400   0.000  1.00  0.00           O
+TER      67      LEU C   3
+ATOM     68  N   ALA D   1      90.800   0.000   0.000  1.00  0.00           N
+ATOM     69  CA  ALA D   1      92.260   0.000   0.000  1.00  0.00           C
+ATOM     70  C   ALA D   1      92.800   1.420   0.000  1.00  0.00           C
+ATOM     71  O   ALA D   1      92.100   2.400   0.000  1.00  0.00           O
+HETATM   72  N   ZZZ D   2      94.600   0.000   0.000  1.00  0.00           N
+HETATM   73  CA  ZZZ D   2      96.060   0.000   0.000  1.00  0.00           C
+HETATM   74  C   ZZZ D   2      96.600   1.420   0.000  1.00  0.00           C
+HETATM   75  O   ZZZ D   2      95.900   2.400   0.000  1.00  0.00           O
+ATOM     76  N   GLY D   3      98.400   0.000   0.000  1.00  0.00           N
+ATOM     77  CA  GLY D   3      99.860   0.000   0.000  1.00  0.00           C
+ATOM     78  C   GLY D   3     100.400   1.420   0.000  1.00  0.00           C
+ATOM     79  O   GLY D   3      99.700   2.400   0.000  1.00  0.00           O
+TER      80      GLY D   3
+END

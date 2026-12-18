@@ -23,10 +23,13 @@ struct Construct {
 /// \brief Build the construct of a chain.
 ///
 /// With a polypeptide entity of the molecule's header whose strands include ``chain``, the
-/// construct is the entity sequence: observed residues sit at their ``label_seq_id`` and
-/// expression tags come from SEQADV records. Otherwise it is the chain's observed protein
-/// residues in residue order. Every observed key carries ``chain`` and ``component``.
-/// Throws std::invalid_argument when the chain has no protein residues.
+/// construct is the entity sequence: observed residues sit at their ``label_seq_id`` (or, when
+/// the label ids were derived, as for a PDB-format record, where their sequence aligns, with
+/// REMARK 465 records locating the gaps) and expression tags come from SEQADV records.
+/// Otherwise it is the chain's observed protein residues in residue order. An unknown residue
+/// is ``X``. Every observed key carries ``chain`` and ``component``.
+/// Throws std::invalid_argument when the chain has no protein residues, or when its residues
+/// cannot sit on identical letters of the entity sequence.
 Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain,
                           const std::string& component = "");
 
