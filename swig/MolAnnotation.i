@@ -96,6 +96,7 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::AtomPosition)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::UnresolvedTarget)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ResolveOptions)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Resolution)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::MirrorOptions)
 
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
@@ -429,6 +430,21 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::UnresolvedTarget>)
 }
 
 %include "vallis/chem/MolAnnotation/resolve.h"
+
+// ============================================================================
+// Attaching sets and the atom mirror
+// ============================================================================
+// set_annotations and clear_annotations take a non-const design unit, whose
+// typecheck the shared typemaps also leave at precedence 10; raising it as for
+// the const one above keeps the molecule and design-unit overloads apart.
+// get_annotations uses the const typecheck above.
+%typemap(typecheck, precedence=11) OEBio::OEDesignUnit& {
+    void *vptr = 0;
+    int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
+    $1 = SWIG_IsOK(res) ? 1 : _vallis_is_oedesignunit($input) ? 1 : 0;
+}
+
+%include "vallis/chem/MolAnnotation/attach.h"
 
 // ============================================================================
 // Molecule formats and MIME types

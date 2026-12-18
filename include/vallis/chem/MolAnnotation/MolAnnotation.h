@@ -8,6 +8,7 @@
 
 #include "vallis/chem/MolAnnotation/annotation.h"
 #include "vallis/chem/MolAnnotation/annotation_set.h"
+#include "vallis/chem/MolAnnotation/attach.h"
 #include "vallis/chem/MolAnnotation/differences.h"
 #include "vallis/chem/MolAnnotation/json.h"
 #include "vallis/chem/MolAnnotation/kinds.h"

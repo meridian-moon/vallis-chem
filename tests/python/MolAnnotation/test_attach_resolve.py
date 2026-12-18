@@ -145,3 +145,128 @@ def test_design_unit_positions_carry_component_tags():
     positions = r.AtomsFor(component_id)
     assert {p.component for p in positions} == {"ligand"}
     assert [p.index for p in positions] == expected[0]
+
+
+def _catalytic_cys3_set():
+    from vallis.chem.MolAnnotation import AnnotationSet, SiteAnnotation
+
+    s = AnnotationSet()
+    s.Add(SiteAnnotation.Catalytic(_key(3, name="CYS"), _atom_key(3, "SG")))
+    return s
+
+
+def _design_unit():
+    from openeye import oechem
+
+    ligand, protein, water, other = (oechem.OEGraphMol() for _ in range(4))
+    assert oechem.OESplitMolComplex(ligand, protein, water, other, _read("1IEP.pdb"))
+    return oechem.OEDesignUnit(protein, ligand)
+
+
+def _structure(kind):
+    from openeye import oechem
+
+    if kind == "graph":
+        return _read("1crn.pdb")
+    if kind == "mol":
+        return oechem.OEMol(_read("1crn.pdb"))
+    return _design_unit()
+
+
+STRUCTURE_KINDS = ["graph", "mol", "design_unit"]
+
+
+@pytest.mark.parametrize("kind", STRUCTURE_KINDS)
+def test_set_and_get_annotations_round_trip(kind):
+    from vallis.chem.MolAnnotation import get_annotations, set_annotations
+
+    obj = _structure(kind)
+    s = _catalytic_cys3_set()
+    set_annotations(obj, s)
+    assert get_annotations(obj).to_json() == s.to_json()
+
+
+@pytest.mark.parametrize("kind", STRUCTURE_KINDS)
+def test_clear_annotations_leaves_an_empty_set(kind):
+    from vallis.chem.MolAnnotation import (
+        ANNOTATIONS_TAG,
+        clear_annotations,
+        get_annotations,
+        set_annotations,
+    )
+
+    obj = _structure(kind)
+    assert len(get_annotations(obj)) == 0
+    set_annotations(obj, _catalytic_cys3_set())
+    assert obj.HasData(ANNOTATIONS_TAG)
+    clear_annotations(obj)
+    assert not obj.HasData(ANNOTATIONS_TAG)
+    assert len(get_annotations(obj)) == 0
+
+
+@pytest.mark.parametrize("kind", STRUCTURE_KINDS)
+def test_non_string_annotations_tag_raises_value_error(kind):
+    from vallis.chem.MolAnnotation import ANNOTATIONS_TAG, get_annotations
+
+    obj = _structure(kind)
+    obj.SetIntData(ANNOTATIONS_TAG, 3)
+    with pytest.raises(ValueError, match=r"generic data 'vallis\.annotations' is not a string"):
+        get_annotations(obj)
+
+
+def test_attaching_rejects_other_objects():
+    from vallis.chem.MolAnnotation import AnnotationSet, get_annotations, set_annotations
+
+    with pytest.raises(TypeError):
+        set_annotations("not a molecule", AnnotationSet())
+    with pytest.raises(TypeError):
+        get_annotations(3)
+
+
+@pytest.mark.parametrize("kind", ["graph", "mol"])
+def test_mirror_to_atoms_and_clear(kind):
+    from vallis.chem.MolAnnotation import (
+        ANNOTATION_IDS_TAG,
+        ANNOTATION_MIRROR_TAGS_TAG,
+        MirrorOptions,
+        StringVector,
+        clear_atom_mirror,
+        mirror_to_atoms,
+    )
+
+    mol = _structure(kind)
+    options = MirrorOptions()
+    options.kinds = StringVector(["site.catalytic"])
+    mirror_to_atoms(mol, _catalytic_cys3_set(), options)
+    marked = [a for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)]
+    assert len(marked) == 6  # CYS 3: N, CA, C, O, CB, SG
+    assert all(a.GetStringData(ANNOTATION_IDS_TAG) == "a1" for a in marked)
+    assert all(a.GetBoolData("vallis.site.catalytic") for a in marked)
+    assert mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG) == (
+        "vallis.annotation_ids vallis.site.catalytic"
+    )
+
+    clear_atom_mirror(mol)
+    assert not any(a.HasData(ANNOTATION_IDS_TAG) for a in mol.GetAtoms())
+    assert not any(a.HasData("vallis.site.catalytic") for a in mol.GetAtoms())
+    assert not mol.HasData(ANNOTATION_MIRROR_TAGS_TAG)
+
+
+def test_mirror_to_atoms_uses_default_options():
+    from vallis.chem.MolAnnotation import ANNOTATION_IDS_TAG, mirror_to_atoms
+
+    mol = _read("1crn.pdb")
+    mirror_to_atoms(mol, _catalytic_cys3_set())
+    assert sum(1 for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)) == 6
+    assert not any(a.HasData("vallis.site") for a in mol.GetAtoms())
+
+
+def test_mirror_options_kinds_survive_the_options():
+    from vallis.chem.MolAnnotation import MirrorOptions, StringVector
+
+    options = MirrorOptions()
+    options.kinds = StringVector(["site", "region.helix"])
+    kinds = options.kinds
+    del options
+    gc.collect()
+    assert list(kinds) == ["site", "region.helix"]
