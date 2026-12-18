@@ -3,17 +3,24 @@
 #pragma once
 
 #include "vallis/chem/MolAnnotation/annotation.h"
+#include "vallis/chem/MolAnnotation/query.h"
 #include "vallis/chem/MolAnnotation/sequence.h"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+namespace OEChem {
+class OEAtomBase;
+}
+
 namespace Vallis::MolAnnotation {
 
 class AnnotationSet;
+class SetIndex;
 
 #ifndef SWIG
 namespace detail {
@@ -34,8 +41,19 @@ public:
 /// one. Every id matching that form is reserved, however many digits it has.
 /// Generation stops with std::overflow_error before a<SIZE_MAX>. Reading code that restores saved
 /// annotations bypasses that rule.
+///
+/// Queries use indexes kept up to date by every mutation, so they never walk the
+/// atoms of a molecule and Find starts from the shortest candidate list. The
+/// const members never write, so concurrent queries on one set are safe.
 class AnnotationSet {
 public:
+    AnnotationSet();
+    ~AnnotationSet();
+    AnnotationSet(const AnnotationSet& other);
+    AnnotationSet& operator=(const AnnotationSet& other);
+    AnnotationSet(AnnotationSet&& other) noexcept;
+    AnnotationSet& operator=(AnnotationSet&& other) noexcept;
+
     /// \brief Validate and store an annotation and return its id.
     ///
     /// An empty id gets the next free ``a<N>``. Throws std::invalid_argument for
@@ -60,6 +78,22 @@ public:
     /// \brief Copies of every annotation in insertion order.
     std::vector<Annotation> Annotations() const { return annotations_; }
 
+    /// \brief Copies of the annotations meeting every criterion of the query, in insertion order.
+    std::vector<Annotation> Find(const Query& query) const;
+    /// \brief Annotations with a target on the residue, including atom-level targets and ranges.
+    ///
+    /// A non-empty name in the key must agree with the name in the target's key.
+    std::vector<Annotation> ForResidue(const ResidueKey& key) const;
+    /// \brief Annotations with an atom target, or a fragment member, equal to the key.
+    std::vector<Annotation> ForAtom(const AtomKey& key) const;
+    std::vector<Annotation> ForAtom(const OEChem::OEAtomBase& atom,
+                                    const std::string& component = "") const;
+    std::vector<Annotation> ForResidue(const OEChem::OEAtomBase& atom,
+                                       const std::string& component = "") const;
+    /// \brief Annotations of a kind, and of a type when it is not empty.
+    std::vector<Annotation> OfKind(const std::string& kind, const std::string& type = "") const;
+    std::vector<Annotation> WithTag(const std::string& tag) const;
+
     /// \brief Store a reference sequence.
     ///
     /// Adding an equal sequence again does nothing; the same id with other content
@@ -81,9 +115,18 @@ private:
     std::string AddRestoring(Annotation annotation);
     std::string Insert(Annotation annotation, bool restoring);
 
+    /// \brief The annotation at a serial the index returned.
+    const Annotation& AtSerial(std::size_t serial) const;
+
     std::vector<Annotation> annotations_;
+    /// Stable serial of each annotation, ascending and parallel to annotations_; the
+    /// index stores serials, so Remove does not have to renumber it.
+    std::vector<std::size_t> serials_;
     std::unordered_map<std::string, std::size_t> positions_;
     std::size_t next_id_ = 1;
+    std::size_t next_serial_ = 0;
+    /// Null only in a moved-from set and before the first Add.
+    std::unique_ptr<SetIndex> index_;
     std::vector<ReferenceSequence> references_;
     std::unordered_map<std::string, std::size_t> reference_positions_;
 };

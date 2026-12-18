@@ -87,6 +87,7 @@ MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::ConnectionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::InteractionAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::VariantAnnotation)
 MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::MissingAnnotation)
+MOLANNOTATION_RETURN_COPY(Vallis::MolAnnotation::Query)
 
 // Blob bytes can hold NUL bytes and are not text, so they cross as Python
 // bytes through the extensions below rather than as a std::string member.
@@ -223,8 +224,116 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 %ignore Vallis::MolAnnotation::AnnotationSet::Get(const std::string&) const;
 %rename(_GetAnnotation) Vallis::MolAnnotation::AnnotationSet::Get(const std::string&) const;
 
+// The query methods return generic annotations; the wrappers below convert each
+// to the typed class of its kind, so the C++ names are kept private.
+%rename(_Find) Vallis::MolAnnotation::AnnotationSet::Find;
+%rename(_ForResidue) Vallis::MolAnnotation::AnnotationSet::ForResidue;
+%rename(_ForAtom) Vallis::MolAnnotation::AnnotationSet::ForAtom;
+%rename(_OfKind) Vallis::MolAnnotation::AnnotationSet::OfKind;
+%rename(_WithTag) Vallis::MolAnnotation::AnnotationSet::WithTag;
+
+// Moves are a C++ optimization; Python copies.
+%ignore Vallis::MolAnnotation::AnnotationSet::AnnotationSet(AnnotationSet&&);
+%ignore Vallis::MolAnnotation::AnnotationSet::operator=;
+
 %extend Vallis::MolAnnotation::AnnotationSet {
 %pythoncode %{
+    def Find(self, query):
+        """Return typed copies of the annotations meeting a :class:`Query`."""
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return [typed(a) for a in self._Find(query)]
+
+    def ForResidue(self, *args):
+        """Return typed copies of the annotations on a residue key or an OEAtom's residue."""
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return [typed(a) for a in self._ForResidue(*args)]
+
+    def ForAtom(self, *args):
+        """Return typed copies of the annotations on an atom key or an OEAtom."""
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return [typed(a) for a in self._ForAtom(*args)]
+
+    def OfKind(self, kind, type=""):
+        """Return typed copies of the annotations of a kind and, when given, a type."""
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return [typed(a) for a in self._OfKind(kind, type)]
+
+    def WithTag(self, tag):
+        """Return typed copies of the annotations carrying a tag."""
+        from vallis.chem.MolAnnotation._typed import typed
+
+        return [typed(a) for a in self._WithTag(tag)]
+
+    def find(
+        self,
+        *,
+        kind=None,
+        type=None,
+        tags=None,
+        tags_any=None,
+        source=None,
+        residue=None,
+        atom=None,
+        chain=None,
+        reference=None,
+        label_contains=None,
+    ):
+        """Return typed copies of the annotations meeting every given criterion.
+
+        :param kind: Exact kind.
+        :param type: Exact type.
+        :param tags: Tags that must all be present.
+        :param tags_any: Tags of which at least one must be present.
+        :param source: Exact provenance source.
+        :param residue: A :class:`ResidueKey`; matches residue, atom and fragment
+            targets on it and residue ranges containing it.
+        :param atom: An :class:`AtomKey`.
+        :param chain: A chain id; matches annotations with a target on it.
+        :param reference: ``(reference_id, begin, end)``; matches reference ranges
+            overlapping the 1-based inclusive range.
+        :param label_contains: Case-sensitive substring of the label.
+        :returns: The matching annotations in insertion order.
+        :raises TypeError: If ``tags`` or ``tags_any`` is a string.
+        :raises ValueError: If ``reference`` is not a three-item sequence.
+        """
+        query = Query()
+        if kind is not None:
+            query.kind = kind
+        if type is not None:
+            query.type = type
+        for name, value in (("tags", tags), ("tags_any", tags_any)):
+            if isinstance(value, str):
+                raise TypeError(f"{name} must be a list of strings, not a string")
+        if tags is not None:
+            query.tags_all = StringVector(list(tags))
+        if tags_any is not None:
+            query.tags_any = StringVector(list(tags_any))
+        if source is not None:
+            query.source = source
+        if residue is not None:
+            query.use_residue = True
+            query.residue = residue
+        if atom is not None:
+            query.use_atom = True
+            query.atom = atom
+        if chain is not None:
+            query.chain = chain
+        if reference is not None:
+            try:
+                reference_id, begin, end = reference
+            except (TypeError, ValueError):
+                raise ValueError("reference must be (reference_id, begin, end)") from None
+            query.reference_id = reference_id
+            query.reference_begin = begin
+            query.reference_end = end
+        if label_contains is not None:
+            query.label_contains = label_contains
+        return self.Find(query)
+
     def Get(self, id):
         """Return a copy of the annotation as the typed class of its kind."""
         from vallis.chem.MolAnnotation._typed import typed
@@ -245,4 +354,5 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 }
 
 %include "vallis/chem/MolAnnotation/sequence.h"
+%include "vallis/chem/MolAnnotation/query.h"
 %include "vallis/chem/MolAnnotation/annotation_set.h"

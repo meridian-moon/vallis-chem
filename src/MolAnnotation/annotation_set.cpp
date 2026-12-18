@@ -1,11 +1,14 @@
 #include "vallis/chem/MolAnnotation/annotation_set.h"
 
+#include "set_index.h"
 #include "vallis/chem/MolAnnotation/registry.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace Vallis::MolAnnotation {
 
@@ -46,11 +49,38 @@ void ReferenceSequence::Check() const {
     }
 }
 
+AnnotationSet::AnnotationSet() = default;
+AnnotationSet::~AnnotationSet() = default;
+AnnotationSet::AnnotationSet(AnnotationSet&& other) noexcept = default;
+AnnotationSet& AnnotationSet::operator=(AnnotationSet&& other) noexcept = default;
+
+AnnotationSet::AnnotationSet(const AnnotationSet& other)
+    : annotations_(other.annotations_),
+      serials_(other.serials_),
+      positions_(other.positions_),
+      next_id_(other.next_id_),
+      next_serial_(other.next_serial_),
+      index_(other.index_ ? std::make_unique<SetIndex>(*other.index_) : nullptr),
+      references_(other.references_),
+      reference_positions_(other.reference_positions_) {}
+
+AnnotationSet& AnnotationSet::operator=(const AnnotationSet& other) {
+    if (this != &other) {
+        // Copy first, then move in: a failed copy leaves this set untouched.
+        AnnotationSet copy(other);
+        *this = std::move(copy);
+    }
+    return *this;
+}
+
 std::string AnnotationSet::Insert(Annotation annotation, bool restoring) {
     KindRegistry::Instance().Validate(annotation);
-    // Every step that can reject the annotation runs before the first mutation,
-    // and the vector push precedes the map insert, which is undone if it throws,
-    // so a failure (including std::bad_alloc) leaves the set unchanged.
+    // Every step that can reject the annotation or allocate runs before the
+    // first change to the lists that queries read. The order is: reserve the
+    // vectors, insert the id (the only step that needs undoing), index the
+    // annotation (strong guarantee of its own), then push into the reserved
+    // vectors and assign the counters last. A throw anywhere, including
+    // std::bad_alloc, leaves the set unchanged.
     std::size_t next_id = next_id_;
     if (annotation.GetId().empty()) {
         // A restored or removed id may leave gaps, so skip any that is taken.
@@ -81,13 +111,22 @@ std::string AnnotationSet::Insert(Annotation annotation, bool restoring) {
         }
     }
     std::string id = annotation.GetId();
-    annotations_.push_back(std::move(annotation));
+    const std::size_t serial = next_serial_;
+    if (!index_) {
+        index_ = std::make_unique<SetIndex>();
+    }
+    annotations_.reserve(annotations_.size() + 1);
+    serials_.reserve(serials_.size() + 1);
+    const auto inserted = positions_.emplace(id, annotations_.size());
     try {
-        positions_.emplace(id, annotations_.size() - 1);
+        index_->Add(annotation, serial);
     } catch (...) {
-        annotations_.pop_back();
+        positions_.erase(inserted.first);
         throw;
     }
+    annotations_.push_back(std::move(annotation));
+    serials_.push_back(serial);
+    next_serial_ = serial + 1;
     next_id_ = next_id;
     return id;
 }
@@ -110,7 +149,11 @@ void AnnotationSet::Remove(const std::string& id) {
         throw std::out_of_range("no annotation '" + id + "'");
     }
     const std::size_t position = found->second;
+    // The index entries go first: describing the annotation can allocate and
+    // throw, and nothing has changed yet at that point.
+    index_->Remove(annotations_[position], serials_[position]);
     annotations_.erase(annotations_.begin() + static_cast<std::ptrdiff_t>(position));
+    serials_.erase(serials_.begin() + static_cast<std::ptrdiff_t>(position));
     positions_.erase(found);
     for (std::size_t i = position; i < annotations_.size(); ++i) {
         positions_[annotations_[i].GetId()] = i;
@@ -125,7 +168,293 @@ void AnnotationSet::Replace(Annotation annotation) {
         throw std::out_of_range("no annotation '" + annotation.GetId() + "'");
     }
     KindRegistry::Instance().Validate(annotation);
+    index_->Replace(annotations_[found->second], annotation, serials_[found->second]);
     annotations_[found->second] = std::move(annotation);
+}
+
+const Annotation& AnnotationSet::AtSerial(std::size_t serial) const {
+    const auto found = std::lower_bound(serials_.begin(), serials_.end(), serial);
+    return annotations_[static_cast<std::size_t>(found - serials_.begin())];
+}
+
+namespace {
+
+bool same_residue_and_name(const ResidueKey& target, const ResidueKey& query) {
+    return target == query && SameName(target, query);
+}
+
+bool residue_range_contains(const Target& t, const ResidueKey& key) {
+    return t.component == key.component && t.chain == key.chain &&
+           residue_order(t.begin_number, t.begin_insertion_code) <=
+               residue_order(key.number, key.insertion_code) &&
+           residue_order(key.number, key.insertion_code) <=
+               residue_order(t.end_number, t.end_insertion_code);
+}
+
+bool targets_residue(const Annotation& a, const ResidueKey& key) {
+    for (const Target& t : a.GetTargets()) {
+        switch (t.form) {
+            case TargetForm::RESIDUE:
+                if (same_residue_and_name(t.residue, key)) {
+                    return true;
+                }
+                break;
+            case TargetForm::ATOM:
+                if (same_residue_and_name(t.atom.residue, key)) {
+                    return true;
+                }
+                break;
+            case TargetForm::FRAGMENT:
+                for (const ResidueKey& r : t.residues) {
+                    if (same_residue_and_name(r, key)) {
+                        return true;
+                    }
+                }
+                for (const AtomKey& atom : t.atoms) {
+                    if (same_residue_and_name(atom.residue, key)) {
+                        return true;
+                    }
+                }
+                break;
+            case TargetForm::RESIDUE_RANGE:
+                if (residue_range_contains(t, key)) {
+                    return true;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    return false;
+}
+
+bool targets_atom(const Annotation& a, const AtomKey& key) {
+    for (const Target& t : a.GetTargets()) {
+        if (t.form == TargetForm::ATOM && t.atom == key) {
+            return true;
+        }
+        if (t.form == TargetForm::FRAGMENT &&
+            std::find(t.atoms.begin(), t.atoms.end(), key) != t.atoms.end()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool targets_chain(const Annotation& a, const std::string& chain) {
+    for (const Target& t : a.GetTargets()) {
+        switch (t.form) {
+            case TargetForm::ATOM:
+                if (t.atom.residue.chain == chain) {
+                    return true;
+                }
+                break;
+            case TargetForm::RESIDUE:
+                if (t.residue.chain == chain) {
+                    return true;
+                }
+                break;
+            case TargetForm::RESIDUE_RANGE:
+            case TargetForm::REFERENCE_RANGE:
+                if (t.chain == chain) {
+                    return true;
+                }
+                break;
+            case TargetForm::FRAGMENT:
+                for (const ResidueKey& r : t.residues) {
+                    if (r.chain == chain) {
+                        return true;
+                    }
+                }
+                for (const AtomKey& atom : t.atoms) {
+                    if (atom.residue.chain == chain) {
+                        return true;
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    return false;
+}
+
+bool overlaps_reference(const Annotation& a, const Query& q) {
+    for (const Target& t : a.GetTargets()) {
+        if (t.form != TargetForm::REFERENCE_RANGE || t.reference_id != q.reference_id) {
+            continue;
+        }
+        // begin == end + 1 is an insertion point, which touches both neighbours.
+        const int low = std::min(t.begin, t.end);
+        const int high = std::max(t.begin, t.end);
+        if (low <= q.reference_end && high >= q.reference_begin) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The full test of every criterion; the indexes only narrow which annotations reach it.
+bool satisfies(const Annotation& a, const Query& q) {
+    if (!q.kind.empty() && a.GetKind() != q.kind) {
+        return false;
+    }
+    if (!q.type.empty() && a.GetType() != q.type) {
+        return false;
+    }
+    if (!std::all_of(q.tags_all.begin(), q.tags_all.end(),
+                     [&a](const std::string& tag) { return a.HasTag(tag); })) {
+        return false;
+    }
+    if (!q.tags_any.empty() &&
+        !std::any_of(q.tags_any.begin(), q.tags_any.end(),
+                     [&a](const std::string& tag) { return a.HasTag(tag); })) {
+        return false;
+    }
+    if (!q.source.empty() && a.GetProvenance().source != q.source) {
+        return false;
+    }
+    if (q.use_residue && !targets_residue(a, q.residue)) {
+        return false;
+    }
+    if (q.use_atom && !targets_atom(a, q.atom)) {
+        return false;
+    }
+    if (!q.chain.empty() && !targets_chain(a, q.chain)) {
+        return false;
+    }
+    if (!q.reference_id.empty() && !overlaps_reference(a, q)) {
+        return false;
+    }
+    return q.label_contains.empty() || a.GetLabel().find(q.label_contains) != std::string::npos;
+}
+
+/// Keeps the shortest of the candidate serial lists offered to it.
+class ShortestCandidates {
+public:
+    /// A missing list means the criterion matches nothing, so the result is empty.
+    void Offer(const SetIndex::Postings* list) {
+        if (list == nullptr) {
+            Offer(SetIndex::Postings{});
+            return;
+        }
+        if (!have_ || list->size() < Size()) {
+            borrowed_ = list;
+            owned_.clear();
+            have_ = true;
+        }
+    }
+    void Offer(SetIndex::Postings list) {
+        if (!have_ || list.size() < Size()) {
+            owned_ = std::move(list);
+            borrowed_ = nullptr;
+            have_ = true;
+        }
+    }
+    bool Has() const { return have_; }
+    const SetIndex::Postings& Get() const { return borrowed_ != nullptr ? *borrowed_ : owned_; }
+
+private:
+    std::size_t Size() const { return Get().size(); }
+
+    bool have_ = false;
+    const SetIndex::Postings* borrowed_ = nullptr;
+    SetIndex::Postings owned_;
+};
+
+} // namespace
+
+std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
+    std::vector<Annotation> found;
+    if (annotations_.empty()) {
+        return found;
+    }
+    // Every criterion with an index offers its candidate list and the shortest
+    // one is scanned; satisfies() then applies all the criteria to each candidate.
+    ShortestCandidates candidates;
+    if (!query.kind.empty() && !query.type.empty()) {
+        candidates.Offer(index_->ByKindAndType(query.kind, query.type));
+    } else if (!query.kind.empty()) {
+        candidates.Offer(index_->ByKind(query.kind));
+    }
+    for (const std::string& tag : query.tags_all) {
+        candidates.Offer(index_->ByTag(tag));
+    }
+    if (!query.source.empty()) {
+        candidates.Offer(index_->BySource(query.source));
+    }
+    if (query.use_atom) {
+        candidates.Offer(index_->ByAtom(query.atom));
+    }
+    if (query.use_residue) {
+        SetIndex::Postings merged;
+        if (const SetIndex::Postings* keyed = index_->ByResidue(query.residue)) {
+            merged = *keyed;
+        }
+        const SetIndex::Postings ranged = index_->ByResidueRange(query.residue);
+        SetIndex::Postings both;
+        std::set_union(merged.begin(), merged.end(), ranged.begin(), ranged.end(),
+                       std::back_inserter(both));
+        candidates.Offer(std::move(both));
+    }
+    if (!query.reference_id.empty()) {
+        candidates.Offer(index_->ByReferenceRange(query.reference_id, query.reference_begin,
+                                                  query.reference_end));
+    }
+    if (candidates.Has()) {
+        for (const std::size_t serial : candidates.Get()) {
+            const Annotation& a = AtSerial(serial);
+            if (satisfies(a, query)) {
+                found.push_back(a);
+            }
+        }
+    } else {
+        // No indexed criterion: scan the annotations (never the atoms).
+        for (const Annotation& a : annotations_) {
+            if (satisfies(a, query)) {
+                found.push_back(a);
+            }
+        }
+    }
+    return found;
+}
+
+std::vector<Annotation> AnnotationSet::ForResidue(const ResidueKey& key) const {
+    Query query;
+    query.use_residue = true;
+    query.residue = key;
+    return Find(query);
+}
+
+std::vector<Annotation> AnnotationSet::ForAtom(const AtomKey& key) const {
+    Query query;
+    query.use_atom = true;
+    query.atom = key;
+    return Find(query);
+}
+
+std::vector<Annotation> AnnotationSet::ForAtom(const OEChem::OEAtomBase& atom,
+                                               const std::string& component) const {
+    return ForAtom(atom_key_of(atom, component));
+}
+
+std::vector<Annotation> AnnotationSet::ForResidue(const OEChem::OEAtomBase& atom,
+                                                  const std::string& component) const {
+    return ForResidue(residue_key_of(atom, component));
+}
+
+std::vector<Annotation> AnnotationSet::OfKind(const std::string& kind,
+                                              const std::string& type) const {
+    Query query;
+    query.kind = kind;
+    query.type = type;
+    return Find(query);
+}
+
+std::vector<Annotation> AnnotationSet::WithTag(const std::string& tag) const {
+    Query query;
+    query.tags_all.push_back(tag);
+    return Find(query);
 }
 
 Annotation AnnotationSet::Get(const std::string& id) const {

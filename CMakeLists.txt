@@ -170,6 +170,7 @@ set(VALLIS_CHEM_MolIO_SOURCES
 set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/annotation.cpp
     src/MolAnnotation/annotation_set.cpp
+    src/MolAnnotation/interval_index.cpp
     src/MolAnnotation/kinds/connection.cpp
     src/MolAnnotation/kinds/interaction.cpp
     src/MolAnnotation/kinds/missing.cpp
@@ -178,6 +179,7 @@ set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/kinds/site.cpp
     src/MolAnnotation/kinds/variant.cpp
     src/MolAnnotation/registry.cpp
+    src/MolAnnotation/set_index.cpp
     src/MolAnnotation/target.cpp
     src/MolAnnotation/value.cpp
 )

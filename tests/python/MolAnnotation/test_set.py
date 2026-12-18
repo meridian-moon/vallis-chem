@@ -122,3 +122,103 @@ def test_references_round_trip_and_survive_the_set():
     s2.AddReference(got)
     with pytest.raises(ValueError, match="different content"):
         s2.AddReference(r)
+
+
+def _catalytic_site_and_deletion():
+    from vallis.chem.MolAnnotation import (
+        ORIGIN_CONFLICT,
+        AnnotationSet,
+        AtomKey,
+        ResidueKey,
+        SiteAnnotation,
+        VariantAnnotation,
+    )
+
+    s = AnnotationSet()
+    residue = ResidueKey()
+    residue.chain = "A"
+    residue.number = 145
+    atom = AtomKey()
+    atom.residue = residue
+    atom.atom_name = "SG"
+    s.Add(SiteAnnotation.Catalytic(residue, atom))
+    s.Add(VariantAnnotation.Deletion("UniProtKB:P1", 100, 104, "ABCDE", ORIGIN_CONFLICT))
+    return s, residue, atom
+
+
+def test_find_by_kind_and_type_returns_typed_copies():
+    from vallis.chem.MolAnnotation import SiteAnnotation
+
+    s, _, _ = _catalytic_site_and_deletion()
+    found = s.find(kind="site", type="catalytic")
+    assert len(found) == 1
+    assert isinstance(found[0], SiteAnnotation)
+    assert found[0].thisown
+    assert s.find(kind="site", type="binding") == []
+
+
+def test_find_by_reference_overlap_residue_and_atom():
+    from vallis.chem.MolAnnotation import VariantAnnotation
+
+    s, residue, atom = _catalytic_site_and_deletion()
+    found = s.find(reference=("UniProtKB:P1", 103, 110))
+    assert [type(a) for a in found] == [VariantAnnotation]
+    assert s.find(reference=("UniProtKB:P1", 105, 110)) == []
+    assert len(s.find(residue=residue)) == 1
+    assert len(s.find(atom=atom)) == 1
+    assert len(s.ForResidue(residue)) == 1
+    assert len(s.ForAtom(atom)) == 1
+    assert len(s.OfKind("variant")) == 1
+    assert s.find(chain="A")[0].GetKind() == "site"
+
+
+def test_find_tags_source_and_label():
+    from vallis.chem.MolAnnotation import Annotation, AnnotationSet, Provenance
+
+    s = AnnotationSet()
+    a = Annotation("note")
+    a.tags.add("x")
+    a.tags.add("y")
+    a.SetLabel("Protein kinase")
+    provenance = Provenance()
+    provenance.source = "UniProtKB"
+    a.SetProvenance(provenance)
+    s.Add(a)
+    s.Add(Annotation("note"))
+    assert len(s.find(tags=["x", "y"])) == 1
+    assert len(s.find(tags_any=["zzz", "y"])) == 1
+    assert len(s.find(source="UniProtKB")) == 1
+    assert len(s.find(label_contains="kinase")) == 1
+    assert s.find(label_contains="Kinase") == []
+    assert len(s.WithTag("x")) == 1
+    assert len(s.find()) == 2
+    with pytest.raises(TypeError):
+        s.find(tags="x")
+    with pytest.raises(ValueError):
+        s.find(reference=("UniProtKB:P1", 1))
+
+
+def test_query_field_survives_its_parent():
+    from vallis.chem.MolAnnotation import Query, ResidueKey
+
+    q = Query()
+    key = ResidueKey()
+    key.chain = "A"
+    q.residue = key
+    taken = q.residue
+    tags = q.tags_all
+    del q
+    gc.collect()
+    assert taken.chain == "A"
+    assert taken.thisown
+    assert len(tags) == 0
+
+
+def test_copied_set_keeps_working_queries():
+    from vallis.chem.MolAnnotation import AnnotationSet
+
+    s, residue, _ = _catalytic_site_and_deletion()
+    c = AnnotationSet(s)
+    s.Remove("a1")
+    assert len(c.find(residue=residue)) == 1
+    assert s.find(residue=residue) == []
