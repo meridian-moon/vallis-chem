@@ -1,18 +1,18 @@
 /**
- * @file ExpansionPredicates.h
+ * @file expansion_predicates.h
  * @brief Selection expansion predicates (byres, bychain).
  *
  * These predicates expand a selection to include complete structural
  * units (residues or chains) containing any matching atoms.
  */
 
-#ifndef OESELECT_PREDICATES_EXPANSION_PREDICATES_H
-#define OESELECT_PREDICATES_EXPANSION_PREDICATES_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_EXPANSION_PREDICATES_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_EXPANSION_PREDICATES_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 #include <unordered_set>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Expands selection to complete residues.
@@ -78,6 +78,6 @@ private:
     const std::unordered_set<unsigned int>& GetMatchingChainAtoms(Context& ctx) const;
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_EXPANSION_PREDICATES_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_EXPANSION_PREDICATES_H

@@ -1,17 +1,17 @@
 /**
- * @file ComponentPredicates.h
+ * @file component_predicates.h
  * @brief Molecular component predicates (protein, ligand, water, etc.).
  *
  * These predicates classify atoms based on their molecular context,
  * using the Tagger system for residue-based classification.
  */
 
-#ifndef OESELECT_PREDICATES_COMPONENT_PREDICATES_H
-#define OESELECT_PREDICATES_COMPONENT_PREDICATES_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_COMPONENT_PREDICATES_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_COMPONENT_PREDICATES_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Matches atoms in protein (amino acid) residues.
@@ -130,6 +130,6 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::METAL; }
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_COMPONENT_PREDICATES_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_COMPONENT_PREDICATES_H

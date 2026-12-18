@@ -1,13 +1,13 @@
-// tests/cpp/test_spatial_index.cpp
+// tests/cpp/select/test_spatial_index.cpp
 #include <gtest/gtest.h>
 
-#include <oeselect/SpatialIndex.h>
+#include <vallis/chem/select/detail/spatial_index.h>
 #include <oechem.h>
 
 #include <algorithm>
 #include <cmath>
 
-using namespace OESel;
+using vallis::chem::select::detail::SpatialIndex;
 
 class SpatialIndexTest : public ::testing::Test {
 protected:

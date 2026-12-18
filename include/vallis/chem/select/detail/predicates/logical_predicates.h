@@ -1,18 +1,18 @@
 /**
- * @file LogicalPredicates.h
+ * @file logical_predicates.h
  * @brief Logical combination predicates (AND, OR, NOT, XOR).
  *
  * These predicates combine child predicates using boolean logic to create
  * complex selection expressions.
  */
 
-#ifndef OESELECT_PREDICATES_LOGICAL_PREDICATES_H
-#define OESELECT_PREDICATES_LOGICAL_PREDICATES_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_LOGICAL_PREDICATES_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_LOGICAL_PREDICATES_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 #include <vector>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Logical AND predicate - all children must match.
@@ -105,6 +105,6 @@ private:
     std::vector<Ptr> children_;
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_LOGICAL_PREDICATES_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_LOGICAL_PREDICATES_H

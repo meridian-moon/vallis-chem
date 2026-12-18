@@ -1,26 +1,26 @@
 /**
- * @file Error.h
+ * @file error.h
  * @brief Exception types for selection parsing and evaluation errors.
  */
 
-#ifndef OESELECT_ERROR_H
-#define OESELECT_ERROR_H
+#ifndef VALLIS_SELECT_ERROR_H
+#define VALLIS_SELECT_ERROR_H
 
 #include <stdexcept>
 #include <string>
 
-namespace OESel {
+namespace vallis::chem::select {
 
 /**
  * @brief Exception thrown when selection parsing or validation fails.
  *
- * This exception is thrown by OESelection::Parse() when the input string
+ * This exception is thrown by Selection::Parse() when the input string
  * contains invalid syntax. The optional Position() method indicates where
  * in the input string the error occurred.
  *
  * @code
  * try {
- *     auto sele = OESelection::Parse("invalid_keyword foo");
+ *     auto sele = Selection::Parse("invalid_keyword foo");
  * } catch (const SelectionError& e) {
  *     std::cerr << "Parse error at position " << e.Position()
  *               << ": " << e.what() << "\n";
@@ -54,6 +54,6 @@ private:
     size_t position_ = 0;  ///< Character offset of error in input
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_ERROR_H
+#endif  // VALLIS_SELECT_ERROR_H

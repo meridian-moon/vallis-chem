@@ -1,14 +1,16 @@
 /**
- * @file Selection.cpp
- * @brief OESelection implementation.
+ * @file selection.cpp
+ * @brief Selection implementation.
  */
 
-#include "oeselect/Selection.h"
-#include "oeselect/Parser.h"
+#include "vallis/chem/select/selection.h"
+#include "vallis/chem/select/detail/parser.h"
 
 #include <algorithm>
 
-namespace OESel {
+namespace vallis::chem::select {
+
+namespace detail {
 
 /**
  * @brief Internal predicate that always returns true.
@@ -25,44 +27,46 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::ALL_MATCH; }
 };
 
+}  // namespace detail
+
 /// PIMPL implementation holding the root predicate
-struct OESelection::Impl {
+struct Selection::Impl {
     Predicate::Ptr root;
 
-    Impl() : root(std::make_shared<TruePredicate>()) {}
+    Impl() : root(std::make_shared<detail::TruePredicate>()) {}
     explicit Impl(Predicate::Ptr r) : root(std::move(r)) {}
 };
 
-OESelection OESelection::Parse(const std::string& sele) {
+Selection Selection::Parse(const std::string& sele) {
     if (sele.empty()) {
         return {};  // Empty string = select all
     }
-    const auto root = parse_selection(sele);
-    return OESelection(root);
+    const auto root = detail::parse_selection(sele);
+    return Selection(root);
 }
 
-OESelection::OESelection() : pimpl_(std::make_unique<Impl>()) {}
+Selection::Selection() : pimpl_(std::make_unique<Impl>()) {}
 
-OESelection::OESelection(Predicate::Ptr root)
+Selection::Selection(Predicate::Ptr root)
     : pimpl_(std::make_unique<Impl>(std::move(root))) {}
 
-OESelection::OESelection(const OESelection& other)
+Selection::Selection(const Selection& other)
     : pimpl_(std::make_unique<Impl>(*other.pimpl_)) {}
 
-OESelection::OESelection(OESelection&& other) noexcept = default;
+Selection::Selection(Selection&& other) noexcept = default;
 
-OESelection& OESelection::operator=(const OESelection& other) {
+Selection& Selection::operator=(const Selection& other) {
     if (this != &other) {
         pimpl_ = std::make_unique<Impl>(*other.pimpl_);
     }
     return *this;
 }
 
-OESelection& OESelection::operator=(OESelection&& other) noexcept = default;
+Selection& Selection::operator=(Selection&& other) noexcept = default;
 
-OESelection::~OESelection() = default;
+Selection::~Selection() = default;
 
-std::string OESelection::ToCanonical() const {
+std::string Selection::ToCanonical() const {
     return pimpl_->root->ToCanonical();
 }
 
@@ -84,16 +88,16 @@ bool contains_predicate_recursive(const Predicate& pred, const PredicateType typ
 }
 }  // namespace
 
-bool OESelection::ContainsPredicate(const PredicateType type) const {
+bool Selection::ContainsPredicate(const PredicateType type) const {
     return contains_predicate_recursive(*pimpl_->root, type);
 }
 
-const Predicate& OESelection::Root() const {
+const Predicate& Selection::Root() const {
     return *pimpl_->root;
 }
 
-bool OESelection::IsEmpty() const {
+bool Selection::IsEmpty() const {
     return pimpl_->root->Type() == PredicateType::ALL_MATCH;
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select

@@ -1,11 +1,11 @@
-// tests/cpp/test_glob_match.cpp
+// tests/cpp/select/test_glob_match.cpp
 // Unit tests for the portable match_glob helper used by Name/Resn predicates.
 
 #include <gtest/gtest.h>
 
-#include "glob_match.h"
+#include <vallis/chem/select/detail/glob_match.h>
 
-using OESel::match_glob;
+using vallis::chem::select::detail::match_glob;
 
 TEST(GlobMatch, ExactStringMatches) {
     EXPECT_TRUE(match_glob("CA", "CA"));

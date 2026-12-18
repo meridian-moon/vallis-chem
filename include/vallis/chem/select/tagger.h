@@ -1,5 +1,5 @@
 /**
- * @file Tagger.h
+ * @file tagger.h
  * @brief Molecular component classification and tagging.
  *
  * The Tagger class provides automatic classification of atoms into molecular
@@ -7,8 +7,8 @@
  * stored as atom data and cached on the molecule.
  */
 
-#ifndef OESELECT_TAGGER_H
-#define OESELECT_TAGGER_H
+#ifndef VALLIS_SELECT_TAGGER_H
+#define VALLIS_SELECT_TAGGER_H
 
 #include <cstdint>
 
@@ -17,7 +17,7 @@ class OEMolBase;
 class OEAtomBase;
 }
 
-namespace OESel {
+namespace vallis::chem::select {
 
 /**
  * @brief Component flags for molecular classification.
@@ -106,6 +106,6 @@ public:
     static bool IsTagged(const OEChem::OEMolBase& mol);
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_TAGGER_H
+#endif  // VALLIS_SELECT_TAGGER_H

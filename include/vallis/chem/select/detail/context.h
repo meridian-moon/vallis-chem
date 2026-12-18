@@ -1,13 +1,13 @@
 /**
- * @file Context.h
+ * @file context.h
  * @brief Evaluation context with caching for predicate evaluation.
  *
  * The Context class provides shared state and caches for efficient
  * predicate evaluation against a single molecule.
  */
 
-#ifndef OESELECT_CONTEXT_H
-#define OESELECT_CONTEXT_H
+#ifndef VALLIS_SELECT_DETAIL_CONTEXT_H
+#define VALLIS_SELECT_DETAIL_CONTEXT_H
 
 #include <memory>
 #include <string>
@@ -19,9 +19,12 @@ class OEMolBase;
 class OEAtomBase;
 }
 
-namespace OESel {
+namespace vallis::chem::select {
+class Selection;
+}  // namespace vallis::chem::select
 
-class OESelection;
+namespace vallis::chem::select::detail {
+
 class SpatialIndex;
 
 /**
@@ -45,7 +48,7 @@ public:
      * @param mol The molecule to evaluate against.
      * @param sele The selection being evaluated.
      */
-    Context(OEChem::OEMolBase& mol, const OESelection& sele);
+    Context(OEChem::OEMolBase& mol, const Selection& sele);
 
     /// @brief Destructor.
     ~Context();
@@ -61,7 +64,7 @@ public:
     [[nodiscard]] const OEChem::OEMolBase& Mol() const;
 
     /// @brief Access the selection being evaluated.
-    [[nodiscard]] const OESelection& Sele() const;
+    [[nodiscard]] const Selection& Sele() const;
 
     /**
      * @brief Get or create the spatial index.
@@ -159,6 +162,6 @@ private:
     std::unique_ptr<Impl> pimpl_;  ///< PIMPL for binary compatibility
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_CONTEXT_H
+#endif  // VALLIS_SELECT_DETAIL_CONTEXT_H

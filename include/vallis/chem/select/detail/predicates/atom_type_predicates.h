@@ -1,17 +1,17 @@
 /**
- * @file AtomTypePredicates.h
+ * @file atom_type_predicates.h
  * @brief Atom type predicates based on element and bonding.
  *
  * These predicates classify atoms by their element type and bonding
  * environment (heavy atoms, hydrogens, polar/nonpolar).
  */
 
-#ifndef OESELECT_PREDICATES_ATOM_TYPE_PREDICATES_H
-#define OESELECT_PREDICATES_ATOM_TYPE_PREDICATES_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_ATOM_TYPE_PREDICATES_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_ATOM_TYPE_PREDICATES_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Matches non-hydrogen atoms (heavy atoms).
@@ -64,6 +64,6 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::NONPOLAR_HYDROGEN; }
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_ATOM_TYPE_PREDICATES_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_ATOM_TYPE_PREDICATES_H

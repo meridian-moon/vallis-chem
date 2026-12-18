@@ -1,9 +1,9 @@
 /**
- * @file CustomPredicates.cpp
- * @brief OEHasResidueName and OEHasAtomNameAdvanced implementations.
+ * @file custom_predicates.cpp
+ * @brief HasResidueName and HasAtomName implementations.
  */
 
-#include "oeselect/CustomPredicates.h"
+#include "vallis/chem/select/custom_predicates.h"
 
 #include <algorithm>
 #include <cctype>
@@ -44,63 +44,63 @@ std::string normalize_name(const std::string& name,
 
 }  // namespace
 
-namespace OESel {
+namespace vallis::chem::select {
 
 // ============================================================================
-// OEHasResidueName
+// HasResidueName
 // ============================================================================
 
-OEHasResidueName::OEHasResidueName(const std::string& residue_name,
+HasResidueName::HasResidueName(const std::string& residue_name,
                                    const bool case_sensitive,
                                    const bool whitespace)
     : residue_name_(normalize_name(residue_name, case_sensitive, whitespace)),
       case_sensitive_(case_sensitive),
       whitespace_(whitespace) {}
 
-OEHasResidueName::OEHasResidueName(const OEHasResidueName& other)
+HasResidueName::HasResidueName(const HasResidueName& other)
     : residue_name_(other.residue_name_),
       case_sensitive_(other.case_sensitive_),
       whitespace_(other.whitespace_) {}
 
-OEHasResidueName::~OEHasResidueName() = default;
+HasResidueName::~HasResidueName() = default;
 
-bool OEHasResidueName::operator()(const OEChem::OEAtomBase& atom) const {
+bool HasResidueName::operator()(const OEChem::OEAtomBase& atom) const {
     const OEChem::OEResidue& res = OEChem::OEAtomGetResidue(&atom);
     const std::string resname = normalize_name(res.GetName(), case_sensitive_, whitespace_);
     return residue_name_ == resname;
 }
 
 OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-OEHasResidueName::CreateCopy() const {
-    return new OEHasResidueName(*this);
+HasResidueName::CreateCopy() const {
+    return new HasResidueName(*this);
 }
 
 // ============================================================================
-// OEHasAtomNameAdvanced
+// HasAtomName
 // ============================================================================
 
-OEHasAtomNameAdvanced::OEHasAtomNameAdvanced(const std::string& atom_name,
+HasAtomName::HasAtomName(const std::string& atom_name,
                                              const bool case_sensitive,
                                              const bool whitespace)
     : atom_name_(normalize_name(atom_name, case_sensitive, whitespace)),
       case_sensitive_(case_sensitive),
       whitespace_(whitespace) {}
 
-OEHasAtomNameAdvanced::OEHasAtomNameAdvanced(const OEHasAtomNameAdvanced& other)
+HasAtomName::HasAtomName(const HasAtomName& other)
     : atom_name_(other.atom_name_),
       case_sensitive_(other.case_sensitive_),
       whitespace_(other.whitespace_) {}
 
-OEHasAtomNameAdvanced::~OEHasAtomNameAdvanced() = default;
+HasAtomName::~HasAtomName() = default;
 
-bool OEHasAtomNameAdvanced::operator()(const OEChem::OEAtomBase& atom) const {
+bool HasAtomName::operator()(const OEChem::OEAtomBase& atom) const {
     const std::string name = normalize_name(atom.GetName(), case_sensitive_, whitespace_);
     return atom_name_ == name;
 }
 
 OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-OEHasAtomNameAdvanced::CreateCopy() const {
-    return new OEHasAtomNameAdvanced(*this);
+HasAtomName::CreateCopy() const {
+    return new HasAtomName(*this);
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select

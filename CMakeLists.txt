@@ -65,6 +65,28 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(nlohmann_json)
 
+# select's parser and spatial index use PEGTL and nanoflann, both header-only
+# and linked PRIVATE: no public or detail header includes them.
+FetchContent_Declare(
+    pegtl
+    GIT_REPOSITORY https://github.com/taocpp/PEGTL.git
+    GIT_TAG 3.2.7
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(pegtl)
+
+# nanoflann builds its examples and unit tests by default, which would add
+# its tests to this project's ctest run.
+set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    nanoflann
+    GIT_REPOSITORY https://github.com/jlblancoc/nanoflann.git
+    GIT_TAG v1.5.5
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(nanoflann)
+
 if(VALLIS_CHEM_BUILD_PYTHON)
     find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
     # SWIG 4.4.0 picks Python 3.13-only C API calls from the header version
@@ -131,7 +153,7 @@ endif()
 # VALLIS_CHEM_<Module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # MolIO format registry in particular).
-set(VALLIS_CHEM_MODULES MolIO MolHealth)
+set(VALLIS_CHEM_MODULES MolIO MolHealth select)
 
 set(VALLIS_CHEM_MolIO_SOURCES
     src/MolIO/format_registry.cpp
@@ -192,6 +214,19 @@ set(VALLIS_CHEM_MolHealth_SOURCES
     src/MolHealth/suite.cpp
 )
 
+set(VALLIS_CHEM_select_SOURCES
+    src/select/atom_bond_set.cpp
+    src/select/context.cpp
+    src/select/custom_predicates.cpp
+    src/select/parser.cpp
+    src/select/predicate.cpp
+    src/select/residue_selector.cpp
+    src/select/select.cpp
+    src/select/selection.cpp
+    src/select/spatial_index.cpp
+    src/select/tagger.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
     list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_${_module}_SOURCES})
@@ -240,6 +275,14 @@ target_include_directories(vallis_chem
 set_property(SOURCE ${VALLIS_CHEM_MolHealth_SOURCES} APPEND PROPERTY
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/MolHealth")
 
+# gemmi bundles PEGTL 2.8.3 in tao::pegtl, and select's parser uses PEGTL 3,
+# whose entities share those names; moving PEGTL 3 into its own namespace
+# keeps the two apart inside libvallis_chem. The define is set on parser.cpp
+# alone because PEGTL 2 reads TAO_PEGTL_NAMESPACE differently (as a name
+# nested in tao), so a target-wide define would also move gemmi's copy.
+set_property(SOURCE src/select/parser.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS TAO_PEGTL_NAMESPACE=vallis_select_pegtl)
+
 target_include_directories(vallis_chem
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -263,6 +306,10 @@ target_link_libraries(vallis_chem
         # The BUILD_INTERFACE wrapper keeps the header-only json target out of
         # the installed export set.
         $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
+        # select's parser (PEGTL 3) and spatial index (nanoflann); both are
+        # header-only and never reach an installed header.
+        taocpp::pegtl
+        nanoflann::nanoflann
 )
 
 # OpenEye pulls in windows.h, whose wingdi.h defines an ERROR macro that breaks

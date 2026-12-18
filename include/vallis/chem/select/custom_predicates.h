@@ -1,19 +1,19 @@
 /**
- * @file CustomPredicates.h
+ * @file custom_predicates.h
  * @brief Custom atom predicates with advanced matching options.
  *
  * Provides predicates for matching residue names and atom names with
  * control over case sensitivity and whitespace handling.
  */
 
-#ifndef OESELECT_CUSTOMPREDICATES_H
-#define OESELECT_CUSTOMPREDICATES_H
+#ifndef VALLIS_SELECT_CUSTOM_PREDICATES_H
+#define VALLIS_SELECT_CUSTOM_PREDICATES_H
 
 #include <string>
 
 #include <oechem.h>
 
-namespace OESel {
+namespace vallis::chem::select {
 
 /**
  * @brief Match atoms by residue name with optional case/whitespace control.
@@ -23,11 +23,11 @@ namespace OESel {
  * By default, comparisons are case-insensitive and whitespace is stripped.
  *
  * @code
- * OEHasResidueName pred("ala");  // Matches "ALA", " ALA", "Ala", etc.
- * OEHasResidueName pred_strict("ALA", true, true);  // Exact match only
+ * HasResidueName pred("ala");  // Matches "ALA", " ALA", "Ala", etc.
+ * HasResidueName pred_strict("ALA", true, true);  // Exact match only
  * @endcode
  */
-class OEHasResidueName : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
+class HasResidueName : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
 public:
     /**
      * @brief Construct a residue name predicate.
@@ -35,15 +35,15 @@ public:
      * @param case_sensitive If true, comparison is case-sensitive (default: false).
      * @param whitespace If true, whitespace is preserved in comparison (default: false).
      */
-    explicit OEHasResidueName(const std::string& residue_name,
+    explicit HasResidueName(const std::string& residue_name,
                               bool case_sensitive = false,
                               bool whitespace = false);
 
     /// @brief Copy constructor.
-    OEHasResidueName(const OEHasResidueName& other);
+    HasResidueName(const HasResidueName& other);
 
     /// @brief Destructor.
-    ~OEHasResidueName() override;
+    ~HasResidueName() override;
 
     /**
      * @brief Test if an atom's residue name matches.
@@ -72,12 +72,15 @@ private:
  * over case sensitivity and whitespace handling. By default, comparisons
  * are case-insensitive and whitespace is stripped.
  *
+ * The vallis::chem::select namespace keeps this class apart from OEChem's
+ * OEHasAtomName, so it needs no distinguishing suffix.
+ *
  * @code
- * OEHasAtomNameAdvanced pred("ca");  // Matches "CA", " CA", "Ca", etc.
- * OEHasAtomNameAdvanced pred_strict("CA", true, true);  // Exact match only
+ * HasAtomName pred("ca");  // Matches "CA", " CA", "Ca", etc.
+ * HasAtomName pred_strict("CA", true, true);  // Exact match only
  * @endcode
  */
-class OEHasAtomNameAdvanced : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
+class HasAtomName : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
 public:
     /**
      * @brief Construct an atom name predicate.
@@ -85,15 +88,15 @@ public:
      * @param case_sensitive If true, comparison is case-sensitive (default: false).
      * @param whitespace If true, whitespace is preserved in comparison (default: false).
      */
-    explicit OEHasAtomNameAdvanced(const std::string& atom_name,
+    explicit HasAtomName(const std::string& atom_name,
                                    bool case_sensitive = false,
                                    bool whitespace = false);
 
     /// @brief Copy constructor.
-    OEHasAtomNameAdvanced(const OEHasAtomNameAdvanced& other);
+    HasAtomName(const HasAtomName& other);
 
     /// @brief Destructor.
-    ~OEHasAtomNameAdvanced() override;
+    ~HasAtomName() override;
 
     /**
      * @brief Test if an atom's name matches.
@@ -115,6 +118,6 @@ private:
     bool whitespace_;
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_CUSTOMPREDICATES_H
+#endif  // VALLIS_SELECT_CUSTOM_PREDICATES_H

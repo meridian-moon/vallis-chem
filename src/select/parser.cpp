@@ -1,5 +1,5 @@
 /**
- * @file Parser.cpp
+ * @file parser.cpp
  * @brief PEGTL-based selection parser implementation.
  *
  * This file implements the grammar and actions for parsing PyMOL-style
@@ -7,16 +7,16 @@
  * precedence: NOT > AND > OR > XOR.
  */
 
-#include "oeselect/Parser.h"
-#include "oeselect/Error.h"
-#include "oeselect/predicates/NamePredicate.h"
-#include "oeselect/predicates/LogicalPredicates.h"
-#include "oeselect/predicates/AtomPropertyPredicates.h"
-#include "oeselect/predicates/ComponentPredicates.h"
-#include "oeselect/predicates/AtomTypePredicates.h"
-#include "oeselect/predicates/DistancePredicates.h"
-#include "oeselect/predicates/ExpansionPredicates.h"
-#include "oeselect/predicates/SecondaryStructurePredicates.h"
+#include "vallis/chem/select/detail/parser.h"
+#include "vallis/chem/select/error.h"
+#include "vallis/chem/select/detail/predicates/name_predicate.h"
+#include "vallis/chem/select/detail/predicates/logical_predicates.h"
+#include "vallis/chem/select/detail/predicates/atom_property_predicates.h"
+#include "vallis/chem/select/detail/predicates/component_predicates.h"
+#include "vallis/chem/select/detail/predicates/atom_type_predicates.h"
+#include "vallis/chem/select/detail/predicates/distance_predicates.h"
+#include "vallis/chem/select/detail/predicates/expansion_predicates.h"
+#include "vallis/chem/select/detail/predicates/secondary_structure_predicates.h"
 
 #include <tao/pegtl.hpp>
 #include <cmath>
@@ -24,9 +24,14 @@
 #include <stack>
 #include <stdexcept>
 
-namespace pegtl = tao::pegtl;
+// CMake compiles this file alone with TAO_PEGTL_NAMESPACE=vallis_select_pegtl
+// so PEGTL 3 stays out of tao::pegtl, where gemmi's bundled PEGTL 2 lives in
+// the same library. The assert catches a build that picks up PEGTL 2 headers.
+static_assert(TAO_PEGTL_VERSION_MAJOR == 3, "the selection grammar requires PEGTL 3");
 
-namespace OESel {
+namespace pegtl = TAO_PEGTL_NAMESPACE;
+
+namespace vallis::chem::select::detail {
 
 // ============================================================================
 // Grammar Rules
@@ -1185,4 +1190,4 @@ Predicate::Ptr parse_selection(const std::string& sele) {
     return state.GetResult();
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail

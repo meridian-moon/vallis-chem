@@ -1,17 +1,17 @@
 /**
- * @file NamePredicate.h
+ * @file name_predicate.h
  * @brief Atom name matching predicate.
  *
  * Matches atoms by their PDB atom name with optional glob-style wildcards.
  */
 
-#ifndef OESELECT_PREDICATES_NAME_PREDICATE_H
-#define OESELECT_PREDICATES_NAME_PREDICATE_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_NAME_PREDICATE_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_NAME_PREDICATE_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 #include <string>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Matches atoms by name with optional glob patterns.
@@ -46,6 +46,6 @@ private:
     bool has_wildcard_;      ///< True if pattern contains * or ?
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_NAME_PREDICATE_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_NAME_PREDICATE_H

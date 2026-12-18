@@ -1,32 +1,32 @@
 /**
- * @file Selection.h
+ * @file selection.h
  * @brief Immutable, parsed selection representation.
  *
- * OESelection represents a parsed selection expression that can be applied
+ * Selection represents a parsed selection expression that can be applied
  * to multiple molecules. The selection is immutable and thread-safe once
  * constructed.
  */
 
-#ifndef OESELECT_SELECTION_H
-#define OESELECT_SELECTION_H
+#ifndef VALLIS_SELECT_SELECTION_H
+#define VALLIS_SELECT_SELECTION_H
 
 #include <memory>
 #include <string>
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 
-namespace OESel {
+namespace vallis::chem::select {
 
 /**
  * @brief Immutable, thread-safe parsed selection.
  *
- * OESelection holds a parsed predicate tree that can be used with OESelect
+ * Selection holds a parsed predicate tree that can be used with Select
  * to filter atoms. Once created, the selection is immutable and can be
  * safely shared across threads.
  *
  * @code
  * // Parse a selection string
- * auto sele = OESelection::Parse("protein and chain A");
+ * auto sele = Selection::Parse("protein and chain A");
  *
  * // Check what predicates are used
  * if (sele.ContainsPredicate(PredicateType::AROUND)) {
@@ -37,40 +37,40 @@ namespace OESel {
  * std::cout << sele.ToCanonical() << std::endl;
  * @endcode
  */
-class OESelection {
+class Selection {
 public:
     /**
-     * @brief Parse a selection string into an OESelection.
+     * @brief Parse a selection string into an Selection.
      *
      * @param sele PyMOL-style selection string.
      * @return Parsed selection object.
      * @throws SelectionError if parsing fails.
      *
-     * @see Parser.h for supported selection syntax.
+     * @see detail/parser.h for supported selection syntax.
      */
-    static OESelection Parse(const std::string& sele);
+    static Selection Parse(const std::string& sele);
 
     /**
      * @brief Default constructor creates an empty selection.
      *
      * An empty selection matches all atoms (equivalent to "all" keyword).
      */
-    OESelection();
+    Selection();
 
     /// @brief Copy constructor.
-    OESelection(const OESelection& other);
+    Selection(const Selection& other);
 
     /// @brief Move constructor.
-    OESelection(OESelection&& other) noexcept;
+    Selection(Selection&& other) noexcept;
 
     /// @brief Copy assignment operator.
-    OESelection& operator=(const OESelection& other);
+    Selection& operator=(const Selection& other);
 
     /// @brief Move assignment operator.
-    OESelection& operator=(OESelection&& other) noexcept;
+    Selection& operator=(Selection&& other) noexcept;
 
     /// @brief Destructor.
-    ~OESelection();
+    ~Selection();
 
     /**
      * @brief Get canonical string representation.
@@ -97,7 +97,7 @@ public:
      * @brief Access the root predicate for direct evaluation.
      *
      * @return Reference to the root predicate.
-     * @note Prefer using OESelect for atom evaluation.
+     * @note Prefer using Select for atom evaluation.
      */
     [[nodiscard]] const Predicate& Root() const;
 
@@ -113,12 +113,12 @@ public:
 
 private:
     /// @brief Private constructor from root predicate.
-    explicit OESelection(Predicate::Ptr root);
+    explicit Selection(Predicate::Ptr root);
 
     struct Impl;
     std::unique_ptr<Impl> pimpl_;  ///< PIMPL for binary compatibility
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_SELECTION_H
+#endif  // VALLIS_SELECT_SELECTION_H

@@ -1,19 +1,19 @@
 /**
- * @file Tagger.cpp
+ * @file tagger.cpp
  * @brief Molecular component tagging implementation.
  *
  * Classifies atoms into molecular components based on residue names.
  * Uses OEChem generic data tags for efficient storage and retrieval.
  */
 
-#include "oeselect/Tagger.h"
+#include "vallis/chem/select/tagger.h"
 
 #include <oechem.h>
 
 #include <set>
 #include <string>
 
-namespace OESel {
+namespace vallis::chem::select {
 
 namespace {
 // Lazy-initialized global tags for atom and molecule data
@@ -22,14 +22,14 @@ unsigned int g_tagged_tag = 0;
 
 unsigned int get_component_tag() {
     if (g_component_tag == 0) {
-        g_component_tag = OESystem::OEGetTag("OESel_Component");
+        g_component_tag = OESystem::OEGetTag("vallis_select_Component");
     }
     return g_component_tag;
 }
 
 unsigned int get_tagged_tag() {
     if (g_tagged_tag == 0) {
-        g_tagged_tag = OESystem::OEGetTag("OESel_Tagged");
+        g_tagged_tag = OESystem::OEGetTag("vallis_select_Tagged");
     }
     return g_tagged_tag;
 }
@@ -150,4 +150,4 @@ bool Tagger::IsTagged(const OEChem::OEMolBase& mol) {
     return mol.HasData(get_tagged_tag());
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select

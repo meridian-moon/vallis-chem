@@ -1,13 +1,13 @@
 /**
- * @file Predicate.h
+ * @file predicate.h
  * @brief Base predicate class and predicate type enumeration.
  *
  * Predicates form the building blocks of selections. Each predicate
  * evaluates to true or false for a given atom in context.
  */
 
-#ifndef OESELECT_PREDICATE_H
-#define OESELECT_PREDICATE_H
+#ifndef VALLIS_SELECT_PREDICATE_H
+#define VALLIS_SELECT_PREDICATE_H
 
 #include <memory>
 #include <string>
@@ -17,14 +17,16 @@ namespace OEChem {
 class OEAtomBase;
 }
 
-namespace OESel {
+namespace vallis::chem::select {
 
+namespace detail {
 class Context;
+}  // namespace detail
 
 /**
  * @brief Enumeration of all predicate types for introspection.
  *
- * Use with OESelection::ContainsPredicate() to check if a selection
+ * Use with Selection::ContainsPredicate() to check if a selection
  * uses specific features (e.g., distance operators, component types).
  */
 enum class PredicateType {
@@ -108,7 +110,7 @@ public:
      *
      * @note Implementations may use ctx for caching results.
      */
-    virtual bool Evaluate(Context& ctx, const OEChem::OEAtomBase& atom) const = 0;
+    virtual bool Evaluate(detail::Context& ctx, const OEChem::OEAtomBase& atom) const = 0;
 
     /**
      * @brief Get canonical string representation of this predicate.
@@ -137,6 +139,6 @@ public:
     [[nodiscard]] virtual std::vector<Ptr> Children() const { return {}; }
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_PREDICATE_H
+#endif  // VALLIS_SELECT_PREDICATE_H

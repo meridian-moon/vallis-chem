@@ -1,17 +1,17 @@
 /**
- * @file DistancePredicates.h
+ * @file distance_predicates.h
  * @brief Distance-based selection predicates.
  *
  * These predicates select atoms based on spatial proximity to a reference
  * selection. They use a k-d tree spatial index for efficient queries.
  */
 
-#ifndef OESELECT_PREDICATES_DISTANCE_PREDICATES_H
-#define OESELECT_PREDICATES_DISTANCE_PREDICATES_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_DISTANCE_PREDICATES_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_DISTANCE_PREDICATES_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Selects atoms within a distance of a reference selection, excluding reference.
@@ -115,6 +115,6 @@ private:
     const std::vector<bool>& GetAroundMask(Context& ctx) const;
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_DISTANCE_PREDICATES_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_DISTANCE_PREDICATES_H

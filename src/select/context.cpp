@@ -1,21 +1,21 @@
 /**
- * @file Context.cpp
+ * @file context.cpp
  * @brief Evaluation context with caching implementation.
  */
 
-#include "oeselect/Context.h"
-#include "oeselect/Selection.h"
-#include "oeselect/SpatialIndex.h"
+#include "vallis/chem/select/detail/context.h"
+#include "vallis/chem/select/selection.h"
+#include "vallis/chem/select/detail/spatial_index.h"
 
 #include <oechem.h>
 #include <unordered_map>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /// PIMPL containing molecule reference, selection, and caches
 struct Context::Impl {
     OEChem::OEMolBase& mol;
-    const OESelection& sele;
+    const Selection& sele;
     std::unique_ptr<SpatialIndex> spatial_index;
 
     // Caches keyed by predicate canonical form
@@ -23,17 +23,17 @@ struct Context::Impl {
     std::unordered_map<std::string, std::unordered_set<unsigned int>> chain_cache;
     std::unordered_map<std::string, std::vector<bool>> around_cache;
 
-    Impl(OEChem::OEMolBase& m, const OESelection& s) : mol(m), sele(s) {}
+    Impl(OEChem::OEMolBase& m, const Selection& s) : mol(m), sele(s) {}
 };
 
-Context::Context(OEChem::OEMolBase& mol, const OESelection& sele)
+Context::Context(OEChem::OEMolBase& mol, const Selection& sele)
     : pimpl_(std::make_unique<Impl>(mol, sele)) {}
 
 Context::~Context() = default;
 
 OEChem::OEMolBase& Context::Mol() { return pimpl_->mol; }
 const OEChem::OEMolBase& Context::Mol() const { return pimpl_->mol; }
-const OESelection& Context::Sele() const { return pimpl_->sele; }
+const Selection& Context::Sele() const { return pimpl_->sele; }
 
 SpatialIndex& Context::GetSpatialIndex() {
     // Lazy initialization - only create when needed
@@ -79,4 +79,4 @@ bool Context::HasAroundCache(const std::string& key) const {
     return pimpl_->around_cache.find(key) != pimpl_->around_cache.end();
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail

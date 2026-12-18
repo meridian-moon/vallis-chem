@@ -1,5 +1,5 @@
 /**
- * @file Parser.h
+ * @file parser.h
  * @brief Selection string parser using PEGTL.
  *
  * This module provides the parsing infrastructure for PyMOL-style selection
@@ -64,14 +64,14 @@
  * - `name CA+CB+N` - Multiple values joined with +
  */
 
-#ifndef OESELECT_PARSER_H
-#define OESELECT_PARSER_H
+#ifndef VALLIS_SELECT_DETAIL_PARSER_H
+#define VALLIS_SELECT_DETAIL_PARSER_H
 
 #include <string>
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Parse a selection string into a predicate tree.
@@ -90,6 +90,6 @@ namespace OESel {
  */
 Predicate::Ptr parse_selection(const std::string& sele);
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PARSER_H
+#endif  // VALLIS_SELECT_DETAIL_PARSER_H

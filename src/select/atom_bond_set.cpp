@@ -1,20 +1,20 @@
 /**
- * @file AtomBondSet.cpp
+ * @file atom_bond_set.cpp
  * @brief atom_bond_set implementation.
  */
 
-#include "oeselect/AtomBondSet.h"
+#include "vallis/chem/select/atom_bond_set.h"
 
 #include <vector>
 
-#include "oeselect/Selection.h"
-#include "oeselect/Selector.h"
+#include "vallis/chem/select/selection.h"
+#include "vallis/chem/select/select.h"
 
 #include <oechem.h>
 
-namespace OESel {
+namespace vallis::chem::select {
 
-OEChem::OEAtomBondSet atom_bond_set(const OESelect& selector) {
+OEChem::OEAtomBondSet atom_bond_set(const Select& selector) {
     // OEAtomBondSet stores mutable pointers, so iterate the molecule mutably.
     OEChem::OEMolBase& mol = const_cast<OEChem::OEMolBase&>(selector.GetMol());
 
@@ -46,15 +46,15 @@ OEChem::OEAtomBondSet atom_bond_set(const OESelect& selector) {
 }
 
 OEChem::OEAtomBondSet atom_bond_set(
-        OEChem::OEMolBase& mol, const OESelection& selection) {
-    const OESelect selector(mol, selection);
+        OEChem::OEMolBase& mol, const Selection& selection) {
+    const Select selector(mol, selection);
     return atom_bond_set(selector);
 }
 
 OEChem::OEAtomBondSet atom_bond_set(
         OEChem::OEMolBase& mol, const std::string& selection_str) {
-    const OESelection selection = OESelection::Parse(selection_str);
+    const Selection selection = Selection::Parse(selection_str);
     return atom_bond_set(mol, selection);
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select

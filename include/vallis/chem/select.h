@@ -1,55 +1,58 @@
 /**
- * @file oeselect.h
- * @brief Main umbrella header for the OESelect library.
+ * @file select.h
+ * @brief Umbrella header for vallis-chem's atom selection module.
  *
- * Include this header to access all OESelect functionality. It provides
+ * Include this header to access all selection functionality. It provides
  * PyMOL-style atom selection for OpenEye Toolkit molecules.
  *
  * @code
- * #include <oeselect/oeselect.h>
+ * #include <vallis/chem/select.h>
  *
- * auto sele = OESel::OESelection::Parse("protein and chain A");
- * OESel::OESelect sel(mol, sele);
+ * auto sele = vallis::chem::select::Selection::Parse("protein and chain A");
+ * vallis::chem::select::Select sel(mol, sele);
  * for (auto& atom : mol.GetAtoms(sel)) {
  *     // process selected atoms
  * }
  * @endcode
  */
 
-#ifndef OESELECT_OESELECT_H
-#define OESELECT_OESELECT_H
+#ifndef VALLIS_SELECT_H
+#define VALLIS_SELECT_H
 
-/** @brief Major version number */
-#define OESELECT_VERSION_MAJOR 1
-/** @brief Minor version number */
-#define OESELECT_VERSION_MINOR 4
-/** @brief Patch version number */
-#define OESELECT_VERSION_PATCH 1
+// select shares libvallis_chem's version macros (VALLIS_CHEM_VERSION_*).
+#include "vallis/chem/MolIO/version.h"
 
 /**
- * @namespace OESel
- * @brief OESelect library namespace containing all selection classes and utilities.
+ * @namespace vallis::chem::select
+ * @brief Atom selection classes and utilities.
  */
-namespace OESel {
+namespace vallis::chem::select {
 
 // Forward declarations
-class OESelection;
-class OESelect;
-class Context;
+class Selection;
+class Select;
 class Predicate;
 class Tagger;
 
-}  // namespace OESel
+/**
+ * @namespace vallis::chem::select::detail
+ * @brief Evaluation internals; shipped in the SDK but not stable API.
+ */
+namespace detail {
+class Context;
+}  // namespace detail
 
-#include "oeselect/Error.h"
-#include "oeselect/Predicate.h"
-#include "oeselect/Selection.h"
-#include "oeselect/Selector.h"
-#include "oeselect/Context.h"
-#include "oeselect/Parser.h"
-#include "oeselect/Tagger.h"
-#include "oeselect/ResidueSelector.h"
-#include "oeselect/CustomPredicates.h"
-#include "oeselect/AtomBondSet.h"
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_OESELECT_H
+#include "vallis/chem/select/error.h"
+#include "vallis/chem/select/predicate.h"
+#include "vallis/chem/select/selection.h"
+#include "vallis/chem/select/select.h"
+#include "vallis/chem/select/detail/context.h"
+#include "vallis/chem/select/detail/parser.h"
+#include "vallis/chem/select/tagger.h"
+#include "vallis/chem/select/residue_selector.h"
+#include "vallis/chem/select/custom_predicates.h"
+#include "vallis/chem/select/atom_bond_set.h"
+
+#endif  // VALLIS_SELECT_H

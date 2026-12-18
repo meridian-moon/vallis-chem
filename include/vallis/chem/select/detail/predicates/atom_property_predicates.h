@@ -1,18 +1,18 @@
 /**
- * @file AtomPropertyPredicates.h
+ * @file atom_property_predicates.h
  * @brief Atom property predicates (residue name, number, chain, element, index).
  *
  * These predicates match atoms based on their structural properties
  * from the PDB hierarchy (residue, chain) or intrinsic properties (element).
  */
 
-#ifndef OESELECT_PREDICATES_ATOM_PROPERTY_PREDICATES_H
-#define OESELECT_PREDICATES_ATOM_PROPERTY_PREDICATES_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_ATOM_PROPERTY_PREDICATES_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_ATOM_PROPERTY_PREDICATES_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 #include <string>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Matches atoms by residue name.
@@ -324,6 +324,6 @@ private:
     Op op_;
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_ATOM_PROPERTY_PREDICATES_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_ATOM_PROPERTY_PREDICATES_H

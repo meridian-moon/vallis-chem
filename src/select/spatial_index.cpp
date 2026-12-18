@@ -1,11 +1,11 @@
 /**
- * @file SpatialIndex.cpp
+ * @file spatial_index.cpp
  * @brief K-d tree spatial index implementation using nanoflann.
  *
  * Provides efficient O(log n) radius queries for distance-based predicates.
  */
 
-#include "oeselect/SpatialIndex.h"
+#include "vallis/chem/select/detail/spatial_index.h"
 
 #include <oechem.h>
 #include <nanoflann.hpp>
@@ -13,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Point cloud adaptor for nanoflann k-d tree.
@@ -111,4 +111,4 @@ size_t SpatialIndex::Size() const {
     return pimpl_->cloud.atom_indices.size();
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail

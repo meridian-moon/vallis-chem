@@ -6,17 +6,17 @@
  *  - `*` matches zero or more characters.
  *  - `?` matches exactly one character.
  *
- * No character classes, no escapes — the grammar (src/Parser.cpp glob_char)
- * cannot produce them. This header is private to the library (src/ only)
- * and is not installed.
+ * No character classes, no escapes — the grammar (src/select/parser.cpp
+ * glob_char) cannot produce them. Like the rest of detail/, this header ships
+ * in the SDK but is not stable API.
  */
 
-#ifndef OESELECT_GLOB_MATCH_H
-#define OESELECT_GLOB_MATCH_H
+#ifndef VALLIS_SELECT_DETAIL_GLOB_MATCH_H
+#define VALLIS_SELECT_DETAIL_GLOB_MATCH_H
 
 #include <string>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Match a string against a wildcard pattern.
@@ -53,6 +53,6 @@ inline bool match_glob(const std::string& pattern, const std::string& text) {
     return pi == np;
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_GLOB_MATCH_H
+#endif  // VALLIS_SELECT_DETAIL_GLOB_MATCH_H

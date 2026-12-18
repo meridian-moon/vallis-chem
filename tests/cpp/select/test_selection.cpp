@@ -1,10 +1,10 @@
-// tests/cpp/test_selection.cpp
+// tests/cpp/select/test_selection.cpp
 #include <gtest/gtest.h>
 
-#include <oeselect/oeselect.h>
+#include <vallis/chem/select.h>
 #include <oechem.h>
 
-using namespace OESel;
+using namespace vallis::chem::select;
 
 class SelectionTest : public ::testing::Test {
 protected:
@@ -18,14 +18,14 @@ protected:
 };
 
 TEST_F(SelectionTest, EmptySelectionMatchesAll) {
-    OESelection sele = OESelection::Parse("");
+    Selection sele = Selection::Parse("");
     EXPECT_TRUE(sele.IsEmpty());
     EXPECT_EQ(sele.ToCanonical(), "all");
 }
 
-TEST_F(SelectionTest, OESelectMatchesAllAtoms) {
-    OESelection sele = OESelection::Parse("");
-    OESelect sel(mol_, sele);
+TEST_F(SelectionTest, SelectMatchesAllAtoms) {
+    Selection sele = Selection::Parse("");
+    Select sel(mol_, sele);
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -44,7 +44,7 @@ TEST_F(SelectionTest, NamePredicateExact) {
         atom->SetName(("C" + std::to_string(idx++)).c_str());
     }
 
-    OESelect sel(mol_, "name C1");
+    Select sel(mol_, "name C1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -62,7 +62,7 @@ TEST_F(SelectionTest, NamePredicateWildcard) {
         atom->SetName(("C" + std::to_string(idx++)).c_str());
     }
 
-    OESelect sel(mol_, "name C*");
+    Select sel(mol_, "name C*");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -84,7 +84,7 @@ TEST_F(SelectionTest, AndOperator) {
     }
 
     // Find atoms whose name starts with C AND ends with 1
-    OESelect sel(mol_, "name C* and name *1");
+    Select sel(mol_, "name C* and name *1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -110,7 +110,7 @@ TEST_F(SelectionTest, OrOperator) {
         idx++;
     }
 
-    OESelect sel(mol_, "name O1 or name O2");
+    Select sel(mol_, "name O1 or name O2");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -133,8 +133,8 @@ TEST_F(SelectionTest, NotOperator) {
         idx++;
     }
 
-    OESelect all(mol_, "");
-    OESelect notC(mol_, "not name C*");
+    Select all(mol_, "");
+    Select notC(mol_, "not name C*");
 
     int all_count = 0, not_c_count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -160,7 +160,7 @@ TEST_F(SelectionTest, XorOperator) {
     }
 
     // XOR: match A* OR *B* but not both
-    OESelect sel(mol_, "name A* xor name *B*");
+    Select sel(mol_, "name A* xor name *B*");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -190,7 +190,7 @@ TEST_F(SelectionTest, ParenthesesGrouping) {
     }
 
     // (X* or Y*) and *1 should match X1 and Y1
-    OESelect sel(mol_, "(name X* or name Y*) and name *1");
+    Select sel(mol_, "(name X* or name Y*) and name *1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -202,10 +202,10 @@ TEST_F(SelectionTest, ParenthesesGrouping) {
 }
 
 TEST_F(SelectionTest, OutOfRangeNumbersRaiseSelectionError) {
-    EXPECT_THROW(OESelection::Parse("resi 9999999999999999999999999"), SelectionError);
-    EXPECT_THROW(OESelection::Parse("index 9999999999999999999999999"), SelectionError);
+    EXPECT_THROW(Selection::Parse("resi 9999999999999999999999999"), SelectionError);
+    EXPECT_THROW(Selection::Parse("index 9999999999999999999999999"), SelectionError);
     EXPECT_THROW(
-        OESelection::Parse("name CA around 999999999999999999999999999999999999999999999999999999999"),
+        Selection::Parse("name CA around 999999999999999999999999999999999999999999999999999999999"),
         SelectionError);
 }
 
@@ -217,7 +217,7 @@ TEST_F(SelectionTest, NestedLogicalOperators) {
     }
 
     // not (name C1 or name C2) should exclude C1 and C2
-    OESelect sel(mol_, "not (name C1 or name C2)");
+    Select sel(mol_, "not (name C1 or name C2)");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -248,7 +248,7 @@ TEST_F(SelectionTest, OperatorPrecedence) {
     // "name X* or name Y* and name *1" should parse as "name X* or (name Y* and name *1)"
     // due to AND having higher precedence than OR
     // This should match: X1, X2 (from X*), Y1 (from Y* and *1)
-    OESelect sel(mol_, "name X* or name Y* and name *1");
+    Select sel(mol_, "name X* or name Y* and name *1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -264,7 +264,7 @@ TEST_F(SelectionTest, OperatorPrecedence) {
 // ============================================================================
 
 TEST_F(SelectionTest, AllKeywordMatchesAllAtoms) {
-    OESelect sel(mol_, "all");
+    Select sel(mol_, "all");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -276,7 +276,7 @@ TEST_F(SelectionTest, AllKeywordMatchesAllAtoms) {
 }
 
 TEST_F(SelectionTest, NoneKeywordMatchesNoAtoms) {
-    OESelect sel(mol_, "none");
+    Select sel(mol_, "none");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -295,7 +295,7 @@ TEST_F(SelectionTest, AllKeywordInLogicalExpression) {
     }
 
     // "all and name C1" should only match C1
-    OESelect sel(mol_, "all and name C1");
+    Select sel(mol_, "all and name C1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -314,7 +314,7 @@ TEST_F(SelectionTest, NoneKeywordInLogicalExpression) {
     }
 
     // "none or name C1" should match C1
-    OESelect sel(mol_, "none or name C1");
+    Select sel(mol_, "none or name C1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -337,7 +337,7 @@ TEST_F(SelectionTest, MultiValueNameSyntax) {
     }
 
     // "name C1+C2+C3" should match atoms named C1, C2, or C3
-    OESelect sel(mol_, "name C1+C2+C3");
+    Select sel(mol_, "name C1+C2+C3");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -356,7 +356,7 @@ TEST_F(SelectionTest, MultiValueNameWithLogical) {
     }
 
     // "name C1+C2 and name *1" should match C1 (has 1 and is in C1+C2 list)
-    OESelect sel(mol_, "name C1+C2 and name *1");
+    Select sel(mol_, "name C1+C2 and name *1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -416,7 +416,7 @@ protected:
 
 TEST_F(MacroSyntaxTest, MacroChainOnly) {
     // //A// selects all atoms in chain A
-    OESelect sel(mol_, "//A//");
+    Select sel(mol_, "//A//");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -429,7 +429,7 @@ TEST_F(MacroSyntaxTest, MacroChainOnly) {
 
 TEST_F(MacroSyntaxTest, MacroChainAndResi) {
     // //A/1/ selects all atoms in chain A, residue 1
-    OESelect sel(mol_, "//A/1/");
+    Select sel(mol_, "//A/1/");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -442,7 +442,7 @@ TEST_F(MacroSyntaxTest, MacroChainAndResi) {
 
 TEST_F(MacroSyntaxTest, MacroChainResiName) {
     // //A/1/CA selects CA atom in chain A, residue 1
-    OESelect sel(mol_, "//A/1/CA");
+    Select sel(mol_, "//A/1/CA");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -455,7 +455,7 @@ TEST_F(MacroSyntaxTest, MacroChainResiName) {
 
 TEST_F(MacroSyntaxTest, MacroNameOnly) {
     // ////CA selects all CA atoms regardless of chain/residue (//chain/resi/name format)
-    OESelect sel(mol_, "////CA");
+    Select sel(mol_, "////CA");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -468,7 +468,7 @@ TEST_F(MacroSyntaxTest, MacroNameOnly) {
 
 TEST_F(MacroSyntaxTest, MacroAllWildcard) {
     // //// selects all atoms (all wildcards)
-    OESelect sel(mol_, "////");
+    Select sel(mol_, "////");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -481,7 +481,7 @@ TEST_F(MacroSyntaxTest, MacroAllWildcard) {
 
 TEST_F(MacroSyntaxTest, MacroWithLogical) {
     // //A// or //B// should select all atoms
-    OESelect sel(mol_, "//A// or //B//");
+    Select sel(mol_, "//A// or //B//");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -528,7 +528,7 @@ protected:
 };
 
 TEST_F(SecondaryStructureTest, HelixPredicate) {
-    OESelect sel(mol_, "helix");
+    Select sel(mol_, "helix");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -540,7 +540,7 @@ TEST_F(SecondaryStructureTest, HelixPredicate) {
 }
 
 TEST_F(SecondaryStructureTest, SheetPredicate) {
-    OESelect sel(mol_, "sheet");
+    Select sel(mol_, "sheet");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -552,7 +552,7 @@ TEST_F(SecondaryStructureTest, SheetPredicate) {
 }
 
 TEST_F(SecondaryStructureTest, LoopPredicate) {
-    OESelect sel(mol_, "loop");
+    Select sel(mol_, "loop");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -566,7 +566,7 @@ TEST_F(SecondaryStructureTest, LoopPredicate) {
 }
 
 TEST_F(SecondaryStructureTest, SecondaryStructureWithLogical) {
-    OESelect sel(mol_, "helix or sheet");
+    Select sel(mol_, "helix or sheet");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -612,7 +612,7 @@ protected:
 };
 
 TEST_F(AtomPropertyTest, ResnPredicateExact) {
-    OESelect sel(mol_, "resn ALA");
+    Select sel(mol_, "resn ALA");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -624,7 +624,7 @@ TEST_F(AtomPropertyTest, ResnPredicateExact) {
 }
 
 TEST_F(AtomPropertyTest, ResnPredicateWildcard) {
-    OESelect sel(mol_, "resn GL*");
+    Select sel(mol_, "resn GL*");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -638,7 +638,7 @@ TEST_F(AtomPropertyTest, ResnPredicateWildcard) {
 }
 
 TEST_F(AtomPropertyTest, ResiPredicateExact) {
-    OESelect sel(mol_, "resi 1");
+    Select sel(mol_, "resi 1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -650,7 +650,7 @@ TEST_F(AtomPropertyTest, ResiPredicateExact) {
 }
 
 TEST_F(AtomPropertyTest, ResiPredicateRange) {
-    OESelect sel(mol_, "resi 1-2");
+    Select sel(mol_, "resi 1-2");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -663,7 +663,7 @@ TEST_F(AtomPropertyTest, ResiPredicateRange) {
 }
 
 TEST_F(AtomPropertyTest, ResiPredicateGreaterThan) {
-    OESelect sel(mol_, "resi > 1");
+    Select sel(mol_, "resi > 1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -677,7 +677,7 @@ TEST_F(AtomPropertyTest, ResiPredicateGreaterThan) {
 }
 
 TEST_F(AtomPropertyTest, ResiPredicateLessThanOrEqual) {
-    OESelect sel(mol_, "resi <= 1");
+    Select sel(mol_, "resi <= 1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -690,7 +690,7 @@ TEST_F(AtomPropertyTest, ResiPredicateLessThanOrEqual) {
 }
 
 TEST_F(AtomPropertyTest, ChainPredicate) {
-    OESelect sel(mol_, "chain A");
+    Select sel(mol_, "chain A");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -703,7 +703,7 @@ TEST_F(AtomPropertyTest, ChainPredicate) {
 }
 
 TEST_F(AtomPropertyTest, ChainPredicateNoMatch) {
-    OESelect sel(mol_, "chain B");
+    Select sel(mol_, "chain B");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -732,7 +732,7 @@ TEST_F(AtomPropertyTest, SelectorSetFromSelectionString) {
 }
 
 TEST_F(AtomPropertyTest, SelectorSetFromParsedSelection) {
-    const OESelection sele = OESelection::Parse("resi 2");
+    const Selection sele = Selection::Parse("resi 2");
     const std::set<Selector> selectors = selector_set(mol_, sele);
 
     std::set<Selector> expected;
@@ -741,8 +741,8 @@ TEST_F(AtomPropertyTest, SelectorSetFromParsedSelection) {
     EXPECT_EQ(selectors, expected);
 }
 
-TEST_F(AtomPropertyTest, SelectorSetFromOESelect) {
-    const OESelect selector(mol_, "resi 2");
+TEST_F(AtomPropertyTest, SelectorSetFromSelect) {
+    const Select selector(mol_, "resi 2");
     const std::set<Selector> selectors = selector_set(selector);
 
     std::set<Selector> expected;
@@ -753,7 +753,7 @@ TEST_F(AtomPropertyTest, SelectorSetFromOESelect) {
 
 TEST_F(AtomPropertyTest, SelectorSetCanSeedResidueSelector) {
     const std::set<Selector> selectors = selector_set(mol_, "resi 1");
-    const OEResidueSelector residue_selector(selectors);
+    const ResidueSelector residue_selector(selectors);
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -775,7 +775,7 @@ protected:
 };
 
 TEST_F(ElemTest, ElemPredicateCarbon) {
-    OESelect sel(mol_, "elem C");
+    Select sel(mol_, "elem C");
 
     int count = 0;
     int expected_carbons = 0;
@@ -792,7 +792,7 @@ TEST_F(ElemTest, ElemPredicateCarbon) {
 }
 
 TEST_F(ElemTest, ElemPredicateOxygen) {
-    OESelect sel(mol_, "elem O");
+    Select sel(mol_, "elem O");
 
     int count = 0;
     int expected_oxygens = 0;
@@ -809,8 +809,8 @@ TEST_F(ElemTest, ElemPredicateOxygen) {
 }
 
 TEST_F(ElemTest, ElemPredicateCaseInsensitive) {
-    OESelect sel_lower(mol_, "elem c");
-    OESelect sel_upper(mol_, "elem C");
+    Select sel_lower(mol_, "elem c");
+    Select sel_upper(mol_, "elem C");
 
     int count_lower = 0;
     int count_upper = 0;
@@ -823,7 +823,7 @@ TEST_F(ElemTest, ElemPredicateCaseInsensitive) {
 }
 
 TEST_F(SelectionTest, IndexPredicateExact) {
-    OESelect sel(mol_, "index 0");
+    Select sel(mol_, "index 0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -835,7 +835,7 @@ TEST_F(SelectionTest, IndexPredicateExact) {
 }
 
 TEST_F(SelectionTest, IndexPredicateRange) {
-    OESelect sel(mol_, "index 0-4");
+    Select sel(mol_, "index 0-4");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -848,7 +848,7 @@ TEST_F(SelectionTest, IndexPredicateRange) {
 
 TEST_F(SelectionTest, IndexPredicateLargeValue) {
     // Test with an index that doesn't exist
-    OESelect sel(mol_, "index 9999");
+    Select sel(mol_, "index 9999");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -860,7 +860,7 @@ TEST_F(SelectionTest, IndexPredicateLargeValue) {
 }
 
 TEST_F(SelectionTest, IndexPredicateGreaterThan) {
-    OESelect sel(mol_, "index > 5");
+    Select sel(mol_, "index > 5");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -874,7 +874,7 @@ TEST_F(SelectionTest, IndexPredicateGreaterThan) {
 }
 
 TEST_F(SelectionTest, IndexPredicateLessThanOrEqual) {
-    OESelect sel(mol_, "index <= 3");
+    Select sel(mol_, "index <= 3");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -886,7 +886,7 @@ TEST_F(SelectionTest, IndexPredicateLessThanOrEqual) {
 }
 
 TEST_F(SelectionTest, IndexPredicateLessThan) {
-    OESelect sel(mol_, "index < 3");
+    Select sel(mol_, "index < 3");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -898,7 +898,7 @@ TEST_F(SelectionTest, IndexPredicateLessThan) {
 }
 
 TEST_F(SelectionTest, IndexPredicateGreaterThanOrEqual) {
-    OESelect sel(mol_, "index >= 10");
+    Select sel(mol_, "index >= 10");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -912,7 +912,7 @@ TEST_F(SelectionTest, IndexPredicateGreaterThanOrEqual) {
 
 // Combined tests with logical operators
 TEST_F(AtomPropertyTest, ResnAndResiCombined) {
-    OESelect sel(mol_, "resn ALA and resi 1");
+    Select sel(mol_, "resn ALA and resi 1");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -924,7 +924,7 @@ TEST_F(AtomPropertyTest, ResnAndResiCombined) {
 }
 
 TEST_F(ElemTest, ElemOrOperator) {
-    OESelect sel(mol_, "elem C or elem O");
+    Select sel(mol_, "elem C or elem O");
 
     int count = 0;
     int expected = 0;
@@ -1276,7 +1276,7 @@ TEST(ComponentPredicateTest, ProteinPredicate) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "protein");
+    Select sel(mol, "protein");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1297,7 +1297,7 @@ TEST(ComponentPredicateTest, ProteinPredicateMultipleResidues) {
         atomIdx++;
     }
 
-    OESelect sel(mol, "protein");
+    Select sel(mol, "protein");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1315,7 +1315,7 @@ TEST(ComponentPredicateTest, LigandPredicate) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "ligand");
+    Select sel(mol, "ligand");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1333,7 +1333,7 @@ TEST(ComponentPredicateTest, WaterPredicate) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "water");
+    Select sel(mol, "water");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1354,7 +1354,7 @@ TEST(ComponentPredicateTest, WaterPredicateVariants) {
             OEChem::OEAtomSetResidue(&(*atom), res);
         }
 
-        OESelect sel(mol, "water");
+        Select sel(mol, "water");
         int count = 0;
         for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
             if (sel(*atom)) count++;
@@ -1374,7 +1374,7 @@ TEST(ComponentPredicateTest, SolventPredicate) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "solvent");
+    Select sel(mol, "solvent");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1393,7 +1393,7 @@ TEST(ComponentPredicateTest, SolventPredicateIncludesWater) {
     }
 
     // Solvent should include water
-    OESelect sel(mol, "solvent");
+    Select sel(mol, "solvent");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1411,7 +1411,7 @@ TEST(ComponentPredicateTest, OrganicPredicate) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "organic");
+    Select sel(mol, "organic");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1430,7 +1430,7 @@ TEST(ComponentPredicateTest, OrganicPredicateExcludesProtein) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "organic");
+    Select sel(mol, "organic");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1457,7 +1457,7 @@ TEST(ComponentPredicateTest, BackbonePredicate) {
         idx++;
     }
 
-    OESelect sel(mol, "backbone");
+    Select sel(mol, "backbone");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) {
@@ -1485,7 +1485,7 @@ TEST(ComponentPredicateTest, BackbonePredicateTrimsPaddedAtomNames) {
     OEChem::OEAtomSetResidue(ca, res);
     OEChem::OEAtomSetResidue(cb, res);
 
-    OESelect sel(mol, "backbone");
+    Select sel(mol, "backbone");
 
     EXPECT_TRUE(sel(*ca));
     EXPECT_FALSE(sel(*cb));
@@ -1508,8 +1508,8 @@ TEST(ComponentPredicateTest, BackbonePredicateAlias) {
     }
 
     // Test "bb" alias
-    OESelect sel_bb(mol, "bb");
-    OESelect sel_backbone(mol, "backbone");
+    Select sel_bb(mol, "bb");
+    Select sel_backbone(mol, "backbone");
 
     int count_bb = 0, count_backbone = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -1537,7 +1537,7 @@ TEST(ComponentPredicateTest, SidechainPredicate) {
         idx++;
     }
 
-    OESelect sel(mol, "sidechain");
+    Select sel(mol, "sidechain");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) {
@@ -1566,7 +1566,7 @@ TEST(ComponentPredicateTest, SidechainPredicateTrimsPaddedAtomNames) {
     OEChem::OEAtomSetResidue(ca, res);
     OEChem::OEAtomSetResidue(cb, res);
 
-    OESelect sel(mol, "sidechain");
+    Select sel(mol, "sidechain");
 
     EXPECT_FALSE(sel(*ca));
     EXPECT_TRUE(sel(*cb));
@@ -1589,8 +1589,8 @@ TEST(ComponentPredicateTest, SidechainPredicateAlias) {
     }
 
     // Test "sc" alias
-    OESelect sel_sc(mol, "sc");
-    OESelect sel_sidechain(mol, "sidechain");
+    Select sel_sc(mol, "sc");
+    Select sel_sidechain(mol, "sidechain");
 
     int count_sc = 0, count_sidechain = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -1606,7 +1606,7 @@ TEST(ComponentPredicateTest, MetalPredicate) {
     mol.NewAtom(30);  // Zn
     mol.NewAtom(6);   // C (not a metal)
 
-    OESelect sel(mol, "metal");
+    Select sel(mol, "metal");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1620,8 +1620,8 @@ TEST(ComponentPredicateTest, MetalPredicateAlias) {
     mol.NewAtom(30);  // Zn
 
     // Test "metals" alias
-    OESelect sel_metals(mol, "metals");
-    OESelect sel_metal(mol, "metal");
+    Select sel_metals(mol, "metals");
+    Select sel_metal(mol, "metal");
 
     int count_metals = 0, count_metal = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -1654,7 +1654,7 @@ TEST(ComponentPredicateTest, MetalPredicateCommonMetals) {
         mol.NewAtom(z);
     }
 
-    OESelect sel(mol, "metal");
+    Select sel(mol, "metal");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1678,7 +1678,7 @@ TEST(ComponentPredicateTest, NotProtein) {
         atomIdx++;
     }
 
-    OESelect sel(mol, "not protein");
+    Select sel(mol, "not protein");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1704,7 +1704,7 @@ TEST(ComponentPredicateTest, ProteinAndBackbone) {
         idx++;
     }
 
-    OESelect sel(mol, "protein and backbone");
+    Select sel(mol, "protein and backbone");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1734,7 +1734,7 @@ TEST(ComponentPredicateTest, ProteinOrWater) {
         atomIdx++;
     }
 
-    OESelect sel(mol, "protein or water");
+    Select sel(mol, "protein or water");
     int protein_and_water_count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) protein_and_water_count++;
@@ -1756,9 +1756,9 @@ TEST(ComponentPredicateTest, CaseInsensitive) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel_lower(mol, "protein");
-    OESelect sel_upper(mol, "PROTEIN");
-    OESelect sel_mixed(mol, "Protein");
+    Select sel_lower(mol, "protein");
+    Select sel_upper(mol, "PROTEIN");
+    Select sel_mixed(mol, "Protein");
 
     int count_lower = 0, count_upper = 0, count_mixed = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -1779,7 +1779,7 @@ TEST(AtomTypePredicateTest, HeavyPredicate) {
     OEChem::OESmilesToMol(mol, "C");  // Methane (1 C + 4 H)
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "heavy");
+    Select sel(mol, "heavy");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1792,7 +1792,7 @@ TEST(AtomTypePredicateTest, HydrogenPredicate) {
     OEChem::OESmilesToMol(mol, "C");
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "hydrogen");
+    Select sel(mol, "hydrogen");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1805,7 +1805,7 @@ TEST(AtomTypePredicateTest, HydrogenAlias) {
     OEChem::OESmilesToMol(mol, "C");
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "h");  // Short alias
+    Select sel(mol, "h");  // Short alias
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1818,7 +1818,7 @@ TEST(AtomTypePredicateTest, PolarHydrogenPredicate) {
     OEChem::OESmilesToMol(mol, "O");  // Water
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "polar_hydrogen");
+    Select sel(mol, "polar_hydrogen");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1831,7 +1831,7 @@ TEST(AtomTypePredicateTest, PolarHydrogenAlias) {
     OEChem::OESmilesToMol(mol, "O");  // Water
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "polarh");  // Short alias
+    Select sel(mol, "polarh");  // Short alias
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1844,7 +1844,7 @@ TEST(AtomTypePredicateTest, PolarHydrogensAlias) {
     OEChem::OESmilesToMol(mol, "O");  // Water
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "polar_hydrogens");
+    Select sel(mol, "polar_hydrogens");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1857,7 +1857,7 @@ TEST(AtomTypePredicateTest, NonpolarHydrogenPredicate) {
     OEChem::OESmilesToMol(mol, "C");  // Methane
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "nonpolar_hydrogen");
+    Select sel(mol, "nonpolar_hydrogen");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1869,7 +1869,7 @@ TEST(AtomTypePredicateTest, NonpolarHydrogenRequiresCarbonNeighbor) {
     OEChem::OEGraphMol mol;
     mol.NewAtom(1);
 
-    OESelect sel(mol, "nonpolar_hydrogen");
+    Select sel(mol, "nonpolar_hydrogen");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -1883,7 +1883,7 @@ TEST(AtomTypePredicateTest, NonpolarHydrogenAlias) {
     OEChem::OESmilesToMol(mol, "C");  // Methane
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "apolarh");  // Short alias
+    Select sel(mol, "apolarh");  // Short alias
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1896,7 +1896,7 @@ TEST(AtomTypePredicateTest, NonpolarHydrogensAlias) {
     OEChem::OESmilesToMol(mol, "C");  // Methane
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "nonpolar_hydrogens");
+    Select sel(mol, "nonpolar_hydrogens");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1909,8 +1909,8 @@ TEST(AtomTypePredicateTest, MixedPolarNonpolar) {
     OEChem::OESmilesToMol(mol, "CO");  // Methanol: CH3-OH
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect polar(mol, "polarh");
-    OESelect nonpolar(mol, "apolarh");
+    Select polar(mol, "polarh");
+    Select nonpolar(mol, "apolarh");
 
     int polar_count = 0, nonpolar_count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -1927,8 +1927,8 @@ TEST(AtomTypePredicateTest, HeavyAndNotHydrogen) {
     OEChem::OESmilesToMol(mol, "CCO");
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect heavy(mol, "heavy");
-    OESelect notH(mol, "not hydrogen");
+    Select heavy(mol, "heavy");
+    Select notH(mol, "not hydrogen");
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         EXPECT_EQ(heavy(*atom), notH(*atom));
@@ -1941,7 +1941,7 @@ TEST(AtomTypePredicateTest, PolarHydrogenNitrogen) {
     OEChem::OESmilesToMol(mol, "N");  // Ammonia
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "polar_hydrogen");
+    Select sel(mol, "polar_hydrogen");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1955,7 +1955,7 @@ TEST(AtomTypePredicateTest, PolarHydrogenSulfur) {
     OEChem::OESmilesToMol(mol, "CS");  // Methanethiol
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "polar_hydrogen");
+    Select sel(mol, "polar_hydrogen");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1968,7 +1968,7 @@ TEST(AtomTypePredicateTest, HeavyAtomCount) {
     OEChem::OESmilesToMol(mol, "CCO");  // Ethanol
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect sel(mol, "heavy");
+    Select sel(mol, "heavy");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -1983,8 +1983,8 @@ TEST(AtomTypePredicateTest, HydrogenAndHeavyMutuallyExclusive) {
     OEChem::OESmilesToMol(mol, "CCO");
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect hydrogen(mol, "hydrogen");
-    OESelect heavy(mol, "heavy");
+    Select hydrogen(mol, "hydrogen");
+    Select heavy(mol, "heavy");
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         // An atom cannot be both hydrogen AND heavy
@@ -2000,8 +2000,8 @@ TEST(AtomTypePredicateTest, PolarAndNonpolarMutuallyExclusive) {
     OEChem::OESmilesToMol(mol, "CO");  // Methanol
     OEChem::OEAddExplicitHydrogens(mol);
 
-    OESelect polarh(mol, "polarh");
-    OESelect apolarh(mol, "apolarh");
+    Select polarh(mol, "polarh");
+    Select apolarh(mol, "apolarh");
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         // A hydrogen cannot be both polar AND nonpolar
@@ -2015,7 +2015,7 @@ TEST(AtomTypePredicateTest, CombinedWithLogicalOperators) {
     OEChem::OEAddExplicitHydrogens(mol);
 
     // Select heavy atoms or polar hydrogens
-    OESelect sel(mol, "heavy or polarh");
+    Select sel(mol, "heavy or polarh");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2067,7 +2067,7 @@ protected:
 
 TEST_F(DistancePredicateTest, AroundBasic) {
     // name REF around 3.0 should match only NEAR (excludes REF itself)
-    OESelect sel(mol_, "name REF around 3.0");
+    Select sel(mol_, "name REF around 3.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2089,7 +2089,7 @@ TEST_F(DistancePredicateTest, AroundBasic) {
 
 TEST_F(DistancePredicateTest, AroundLargerRadius) {
     // name REF around 5.0 should match NEAR and MID (excludes REF)
-    OESelect sel(mol_, "name REF around 5.0");
+    Select sel(mol_, "name REF around 5.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2100,7 +2100,7 @@ TEST_F(DistancePredicateTest, AroundLargerRadius) {
 
 TEST_F(DistancePredicateTest, ExpandIncludesReference) {
     // name REF expand 3.0 should match REF and NEAR (includes REF itself)
-    OESelect sel(mol_, "name REF expand 3.0");
+    Select sel(mol_, "name REF expand 3.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2122,7 +2122,7 @@ TEST_F(DistancePredicateTest, ExpandIncludesReference) {
 
 TEST_F(DistancePredicateTest, ExpandLargerRadius) {
     // name REF expand 5.0 should match REF, NEAR, and MID
-    OESelect sel(mol_, "name REF expand 5.0");
+    Select sel(mol_, "name REF expand 5.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2133,7 +2133,7 @@ TEST_F(DistancePredicateTest, ExpandLargerRadius) {
 
 TEST_F(DistancePredicateTest, BeyondBasic) {
     // name REF beyond 3.0 should match MID and FAR
-    OESelect sel(mol_, "name REF beyond 3.0");
+    Select sel(mol_, "name REF beyond 3.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2155,7 +2155,7 @@ TEST_F(DistancePredicateTest, BeyondBasic) {
 
 TEST_F(DistancePredicateTest, BeyondLargerRadius) {
     // name REF beyond 5.0 should match only FAR
-    OESelect sel(mol_, "name REF beyond 5.0");
+    Select sel(mol_, "name REF beyond 5.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2166,7 +2166,7 @@ TEST_F(DistancePredicateTest, BeyondLargerRadius) {
 
 TEST_F(DistancePredicateTest, AroundWithParentheses) {
     // Test around with parenthesized selection (excludes reference)
-    OESelect sel(mol_, "(name REF or name NEAR) around 3.0");
+    Select sel(mol_, "(name REF or name NEAR) around 3.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2181,7 +2181,7 @@ TEST_F(DistancePredicateTest, AroundWithParentheses) {
 
 TEST_F(DistancePredicateTest, ExpandWithParentheses) {
     // Test expand with parenthesized selection (includes reference)
-    OESelect sel(mol_, "(name REF or name NEAR) expand 3.0");
+    Select sel(mol_, "(name REF or name NEAR) expand 3.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2196,7 +2196,7 @@ TEST_F(DistancePredicateTest, ExpandWithParentheses) {
 
 TEST_F(DistancePredicateTest, AroundFloatingPoint) {
     // Test floating point radius parsing (around excludes reference)
-    OESelect sel(mol_, "name REF around 1.6");
+    Select sel(mol_, "name REF around 1.6");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2207,14 +2207,14 @@ TEST_F(DistancePredicateTest, AroundFloatingPoint) {
 }
 
 TEST_F(DistancePredicateTest, NegativeRadiiRaiseSelectionError) {
-    EXPECT_THROW(OESelection::Parse("name REF around -1"), SelectionError);
-    EXPECT_THROW(OESelection::Parse("name REF expand -1"), SelectionError);
-    EXPECT_THROW(OESelection::Parse("name REF beyond -1"), SelectionError);
+    EXPECT_THROW(Selection::Parse("name REF around -1"), SelectionError);
+    EXPECT_THROW(Selection::Parse("name REF expand -1"), SelectionError);
+    EXPECT_THROW(Selection::Parse("name REF beyond -1"), SelectionError);
 }
 
 TEST_F(DistancePredicateTest, AroundExactBoundary) {
     // Test boundary case - radius exactly matches distance (around excludes reference)
-    OESelect sel(mol_, "name REF around 1.5");
+    Select sel(mol_, "name REF around 1.5");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2229,7 +2229,7 @@ TEST_F(DistancePredicateTest, AroundExactBoundary) {
 TEST_F(DistancePredicateTest, AroundCombinedWithAnd) {
     // Test distance predicate combined with logical operator
     // around already excludes reference, so "and not name REF" is redundant
-    OESelect sel(mol_, "name REF around 5.0 and not name REF");
+    Select sel(mol_, "name REF around 5.0 and not name REF");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2241,7 +2241,7 @@ TEST_F(DistancePredicateTest, AroundCombinedWithAnd) {
 
 TEST_F(DistancePredicateTest, BeyondAll) {
     // Test beyond with large radius - should match nothing
-    OESelect sel(mol_, "name REF beyond 100.0");
+    Select sel(mol_, "name REF beyond 100.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
@@ -2278,7 +2278,7 @@ TEST_F(DistancePredicateTest, AroundMultipleReferenceAtoms) {
     }
 
     // around 3.0 with REF1 or REF2 as reference (excludes reference atoms)
-    OESelect sel(mol2, "(name REF1 or name REF2) around 3.0");
+    Select sel(mol2, "(name REF1 or name REF2) around 3.0");
 
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol2.GetAtoms(); atom; ++atom) {
@@ -2291,21 +2291,21 @@ TEST_F(DistancePredicateTest, AroundMultipleReferenceAtoms) {
 }
 
 TEST_F(DistancePredicateTest, ToCanonicalAround) {
-    OESelection sele = OESelection::Parse("name REF around 5.0");
+    Selection sele = Selection::Parse("name REF around 5.0");
     std::string canonical = sele.ToCanonical();
     EXPECT_TRUE(canonical.find("around") != std::string::npos);
     EXPECT_TRUE(canonical.find("5") != std::string::npos);
 }
 
 TEST_F(DistancePredicateTest, ToCanonicalExpand) {
-    OESelection sele = OESelection::Parse("name CA expand 3.5");
+    Selection sele = Selection::Parse("name CA expand 3.5");
     std::string canonical = sele.ToCanonical();
     EXPECT_TRUE(canonical.find("expand") != std::string::npos);
     EXPECT_TRUE(canonical.find("3.5") != std::string::npos);
 }
 
 TEST_F(DistancePredicateTest, ToCanonicalBeyond) {
-    OESelection sele = OESelection::Parse("water beyond 10.0");
+    Selection sele = Selection::Parse("water beyond 10.0");
     std::string canonical = sele.ToCanonical();
     EXPECT_TRUE(canonical.find("beyond") != std::string::npos);
     EXPECT_TRUE(canonical.find("10") != std::string::npos);
@@ -2340,7 +2340,7 @@ TEST(ExpansionPredicateTest, ByResBasic) {
     OEChem::OEAtomSetResidue(a3, res2);
 
     // byres name CA should select a1 AND a2 (both in residue 1)
-    OESelect sel(mol, "byres name CA");
+    Select sel(mol, "byres name CA");
 
     EXPECT_TRUE(sel(*a1));   // CA itself
     EXPECT_TRUE(sel(*a2));   // N in same residue
@@ -2380,7 +2380,7 @@ TEST(ExpansionPredicateTest, ByResMultipleMatchingAtoms) {
     OEChem::OEAtomSetResidue(a5, res3);
 
     // byres name CA should select all atoms in residues containing CA
-    OESelect sel(mol, "byres name CA");
+    Select sel(mol, "byres name CA");
 
     EXPECT_TRUE(sel(*a1));   // CA in res 1
     EXPECT_TRUE(sel(*a2));   // N in res 1 (has CA)
@@ -2415,7 +2415,7 @@ TEST(ExpansionPredicateTest, ByChainBasic) {
     OEChem::OEAtomSetResidue(a3, resB);   // Chain B
 
     // bychain name CA should select a1 and a2 (both in chain A)
-    OESelect sel(mol, "bychain name CA");
+    Select sel(mol, "bychain name CA");
 
     EXPECT_TRUE(sel(*a1));   // CA in chain A
     EXPECT_TRUE(sel(*a2));   // N in chain A (same chain as CA)
@@ -2451,7 +2451,7 @@ TEST(ExpansionPredicateTest, ByChainMultipleChains) {
     OEChem::OEAtomSetResidue(a5, resC);
 
     // bychain name CA should select atoms in chains A and B (both have CA)
-    OESelect sel(mol, "bychain name CA");
+    Select sel(mol, "bychain name CA");
 
     EXPECT_TRUE(sel(*a1));   // CA in chain A
     EXPECT_TRUE(sel(*a2));   // N in chain A
@@ -2486,7 +2486,7 @@ TEST(ExpansionPredicateTest, ByResWithLogicalOp) {
     OEChem::OEAtomSetResidue(a4, res2);
 
     // byres (name CA or name CB) should select all atoms in res 1
-    OESelect sel(mol, "byres (name CA or name CB)");
+    Select sel(mol, "byres (name CA or name CB)");
 
     EXPECT_TRUE(sel(*a1));   // CA in res 1
     EXPECT_TRUE(sel(*a2));   // CB in res 1
@@ -2511,7 +2511,7 @@ TEST(ExpansionPredicateTest, ByResNothing) {
     OEChem::OEAtomSetResidue(a2, res1);
 
     // byres name NONEXISTENT - should match nothing
-    OESelect sel(mol, "byres name NONEXISTENT");
+    Select sel(mol, "byres name NONEXISTENT");
 
     EXPECT_FALSE(sel(*a1));
     EXPECT_FALSE(sel(*a2));
@@ -2533,21 +2533,21 @@ TEST(ExpansionPredicateTest, ByChainNothing) {
     OEChem::OEAtomSetResidue(a2, resA);
 
     // bychain name NONEXISTENT - should match nothing
-    OESelect sel(mol, "bychain name NONEXISTENT");
+    Select sel(mol, "bychain name NONEXISTENT");
 
     EXPECT_FALSE(sel(*a1));
     EXPECT_FALSE(sel(*a2));
 }
 
 TEST(ExpansionPredicateTest, ByResToCanonical) {
-    OESelection sele = OESelection::Parse("byres name CA");
+    Selection sele = Selection::Parse("byres name CA");
     std::string canonical = sele.ToCanonical();
     EXPECT_TRUE(canonical.find("byres") != std::string::npos);
     EXPECT_TRUE(canonical.find("name CA") != std::string::npos);
 }
 
 TEST(ExpansionPredicateTest, ByChainToCanonical) {
-    OESelection sele = OESelection::Parse("bychain name FE");
+    Selection sele = Selection::Parse("bychain name FE");
     std::string canonical = sele.ToCanonical();
     EXPECT_TRUE(canonical.find("bychain") != std::string::npos);
     EXPECT_TRUE(canonical.find("name FE") != std::string::npos);
@@ -2577,7 +2577,7 @@ TEST(ExpansionPredicateTest, ByResWithProtein) {
     OEChem::OEAtomSetResidue(a3, resWater);
 
     // byres protein should expand protein to full residues
-    OESelect sel(mol, "byres protein");
+    Select sel(mol, "byres protein");
 
     EXPECT_TRUE(sel(*a1));   // Protein atom
     EXPECT_TRUE(sel(*a2));   // Protein atom in same residue
@@ -2601,9 +2601,9 @@ TEST(ExpansionPredicateTest, ByResCaseInsensitive) {
     OEChem::OEAtomSetResidue(a2, res1);
 
     // Test case insensitivity of byres keyword
-    OESelect sel_lower(mol, "byres name CA");
-    OESelect sel_upper(mol, "BYRES name CA");
-    OESelect sel_mixed(mol, "ByRes name CA");
+    Select sel_lower(mol, "byres name CA");
+    Select sel_upper(mol, "BYRES name CA");
+    Select sel_mixed(mol, "ByRes name CA");
 
     EXPECT_TRUE(sel_lower(*a1));
     EXPECT_TRUE(sel_upper(*a1));
@@ -2684,7 +2684,7 @@ protected:
 };
 
 TEST_F(AtomPropertyExtendedTest, IdExact) {
-    OESelect sel(mol_, "id 1");
+    Select sel(mol_, "id 1");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2693,15 +2693,15 @@ TEST_F(AtomPropertyExtendedTest, IdExact) {
 }
 
 TEST_F(AtomPropertyExtendedTest, IdAlias) {
-    OESelect sel_id(mol_, "id 1");
-    OESelect sel_serial(mol_, "serial 1");
+    Select sel_id(mol_, "id 1");
+    Select sel_serial(mol_, "serial 1");
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         EXPECT_EQ(sel_id(*atom), sel_serial(*atom));
     }
 }
 
 TEST_F(AtomPropertyExtendedTest, IdRange) {
-    OESelect sel(mol_, "id 1-10");
+    Select sel(mol_, "id 1-10");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2711,7 +2711,7 @@ TEST_F(AtomPropertyExtendedTest, IdRange) {
 }
 
 TEST_F(AtomPropertyExtendedTest, IdGreaterThan) {
-    OESelect sel(mol_, "id > 5");
+    Select sel(mol_, "id > 5");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2721,7 +2721,7 @@ TEST_F(AtomPropertyExtendedTest, IdGreaterThan) {
 }
 
 TEST_F(AtomPropertyExtendedTest, AltExact) {
-    OESelect sel(mol_, "alt A");
+    Select sel(mol_, "alt A");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2731,7 +2731,7 @@ TEST_F(AtomPropertyExtendedTest, AltExact) {
 }
 
 TEST_F(AtomPropertyExtendedTest, AltExactB) {
-    OESelect sel(mol_, "alt B");
+    Select sel(mol_, "alt B");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2741,7 +2741,7 @@ TEST_F(AtomPropertyExtendedTest, AltExactB) {
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorExact) {
-    OESelect sel(mol_, "b 30.5");
+    Select sel(mol_, "b 30.5");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2750,7 +2750,7 @@ TEST_F(AtomPropertyExtendedTest, BFactorExact) {
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorGreaterThan) {
-    OESelect sel(mol_, "b > 20.0");
+    Select sel(mol_, "b > 20.0");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2760,7 +2760,7 @@ TEST_F(AtomPropertyExtendedTest, BFactorGreaterThan) {
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorRange) {
-    OESelect sel(mol_, "b 20.0-50.0");
+    Select sel(mol_, "b 20.0-50.0");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2770,15 +2770,15 @@ TEST_F(AtomPropertyExtendedTest, BFactorRange) {
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorAlias) {
-    OESelect sel_b(mol_, "b > 20.0");
-    OESelect sel_bfactor(mol_, "bfactor > 20.0");
+    Select sel_b(mol_, "b > 20.0");
+    Select sel_bfactor(mol_, "bfactor > 20.0");
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         EXPECT_EQ(sel_b(*atom), sel_bfactor(*atom));
     }
 }
 
 TEST_F(AtomPropertyExtendedTest, FragExact) {
-    OESelect sel(mol_, "frag 1");
+    Select sel(mol_, "frag 1");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2788,15 +2788,15 @@ TEST_F(AtomPropertyExtendedTest, FragExact) {
 }
 
 TEST_F(AtomPropertyExtendedTest, FragAlias) {
-    OESelect sel_frag(mol_, "frag 1");
-    OESelect sel_fragment(mol_, "fragment 1");
+    Select sel_frag(mol_, "frag 1");
+    Select sel_fragment(mol_, "fragment 1");
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         EXPECT_EQ(sel_frag(*atom), sel_fragment(*atom));
     }
 }
 
 TEST_F(AtomPropertyExtendedTest, FragRange) {
-    OESelect sel(mol_, "frag 1-2");
+    Select sel(mol_, "frag 1-2");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2806,7 +2806,7 @@ TEST_F(AtomPropertyExtendedTest, FragRange) {
 }
 
 TEST_F(AtomPropertyExtendedTest, IdAndAltCombined) {
-    OESelect sel(mol_, "id 1 and alt A");
+    Select sel(mol_, "id 1 and alt A");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2816,7 +2816,7 @@ TEST_F(AtomPropertyExtendedTest, IdAndAltCombined) {
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorOrFragCombined) {
-    OESelect sel(mol_, "b > 30.0 or frag 1");
+    Select sel(mol_, "b > 30.0 or frag 1");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2828,62 +2828,62 @@ TEST_F(AtomPropertyExtendedTest, BFactorOrFragCombined) {
 }
 
 TEST_F(AtomPropertyExtendedTest, IdToCanonical) {
-    OESelection sele = OESelection::Parse("id 42");
+    Selection sele = Selection::Parse("id 42");
     EXPECT_EQ(sele.ToCanonical(), "id 42");
 }
 
 TEST_F(AtomPropertyExtendedTest, IdRangeToCanonical) {
-    OESelection sele = OESelection::Parse("id 1-100");
+    Selection sele = Selection::Parse("id 1-100");
     EXPECT_EQ(sele.ToCanonical(), "id 1-100");
 }
 
 TEST_F(AtomPropertyExtendedTest, IdCompToCanonical) {
-    OESelection sele = OESelection::Parse("id > 50");
+    Selection sele = Selection::Parse("id > 50");
     EXPECT_EQ(sele.ToCanonical(), "id > 50");
 }
 
 TEST_F(AtomPropertyExtendedTest, SerialAliasToCanonical) {
-    OESelection sele = OESelection::Parse("serial 42");
+    Selection sele = Selection::Parse("serial 42");
     EXPECT_EQ(sele.ToCanonical(), "id 42");
 }
 
 TEST_F(AtomPropertyExtendedTest, AltToCanonical) {
-    OESelection sele = OESelection::Parse("alt A");
+    Selection sele = Selection::Parse("alt A");
     EXPECT_EQ(sele.ToCanonical(), "alt A");
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorToCanonical) {
-    OESelection sele = OESelection::Parse("b 30.5");
+    Selection sele = Selection::Parse("b 30.5");
     EXPECT_EQ(sele.ToCanonical(), "b 30.5");
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorRangeToCanonical) {
-    OESelection sele = OESelection::Parse("b 20.0-50.0");
+    Selection sele = Selection::Parse("b 20.0-50.0");
     EXPECT_EQ(sele.ToCanonical(), "b 20-50");
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorCompToCanonical) {
-    OESelection sele = OESelection::Parse("b > 30.0");
+    Selection sele = Selection::Parse("b > 30.0");
     EXPECT_EQ(sele.ToCanonical(), "b > 30");
 }
 
 TEST_F(AtomPropertyExtendedTest, BFactorAliasToCanonical) {
-    OESelection sele = OESelection::Parse("bfactor > 30");
+    Selection sele = Selection::Parse("bfactor > 30");
     EXPECT_EQ(sele.ToCanonical(), "b > 30");
 }
 
 TEST_F(AtomPropertyExtendedTest, FragToCanonical) {
-    OESelection sele = OESelection::Parse("frag 1");
+    Selection sele = Selection::Parse("frag 1");
     EXPECT_EQ(sele.ToCanonical(), "frag 1");
 }
 
 TEST_F(AtomPropertyExtendedTest, FragRangeToCanonical) {
-    OESelection sele = OESelection::Parse("frag 1-3");
+    Selection sele = Selection::Parse("frag 1-3");
     EXPECT_EQ(sele.ToCanonical(), "frag 1-3");
 }
 
 TEST_F(AtomPropertyExtendedTest, FragmentAliasToCanonical) {
-    OESelection sele = OESelection::Parse("fragment 1");
+    Selection sele = Selection::Parse("fragment 1");
     EXPECT_EQ(sele.ToCanonical(), "frag 1");
 }
 
@@ -2903,9 +2903,9 @@ TEST(ExpansionPredicateTest, ByChainCaseInsensitive) {
     OEChem::OEAtomSetResidue(a2, resA);
 
     // Test case insensitivity of bychain keyword
-    OESelect sel_lower(mol, "bychain name CA");
-    OESelect sel_upper(mol, "BYCHAIN name CA");
-    OESelect sel_mixed(mol, "ByChain name CA");
+    Select sel_lower(mol, "bychain name CA");
+    Select sel_upper(mol, "BYCHAIN name CA");
+    Select sel_mixed(mol, "ByChain name CA");
 
     EXPECT_TRUE(sel_lower(*a1));
     EXPECT_TRUE(sel_upper(*a1));
@@ -2929,7 +2929,7 @@ TEST(CappingPredicateTest, CappingMatchesACE) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "capping");
+    Select sel(mol, "capping");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2947,7 +2947,7 @@ TEST(CappingPredicateTest, CappingMatchesNME) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "capping");
+    Select sel(mol, "capping");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2965,7 +2965,7 @@ TEST(CappingPredicateTest, CappingDoesNotMatchStandardAminoAcid) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel(mol, "capping");
+    Select sel(mol, "capping");
     int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (sel(*atom)) count++;
@@ -2983,8 +2983,8 @@ TEST(CappingPredicateTest, CapsAlias) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel_capping(mol, "capping");
-    OESelect sel_caps(mol, "caps");
+    Select sel_capping(mol, "capping");
+    Select sel_caps(mol, "caps");
 
     int count_capping = 0, count_caps = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -3011,7 +3011,7 @@ TEST(CappingPredicateTest, ProteinAndNotCapping) {
     OEChem::OEAtomSetResidue(a2, resALA);
     OEChem::OEAtomSetResidue(a3, resACE);
 
-    OESelect sel(mol, "protein and not capping");
+    Select sel(mol, "protein and not capping");
 
     EXPECT_TRUE(sel(*a1));   // ALA is protein and not capping
     EXPECT_TRUE(sel(*a2));   // ALA is protein and not capping
@@ -3028,8 +3028,8 @@ TEST(CappingPredicateTest, CappingIsAlsoProtein) {
         OEChem::OEAtomSetResidue(&(*atom), res);
     }
 
-    OESelect sel_protein(mol, "protein");
-    OESelect sel_capping(mol, "capping");
+    Select sel_protein(mol, "protein");
+    Select sel_capping(mol, "capping");
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         EXPECT_TRUE(sel_protein(*atom));
@@ -3038,16 +3038,16 @@ TEST(CappingPredicateTest, CappingIsAlsoProtein) {
 }
 
 TEST(CappingPredicateTest, ContainsPredicateCapping) {
-    OESelection sele = OESelection::Parse("capping");
+    Selection sele = Selection::Parse("capping");
     EXPECT_TRUE(sele.ContainsPredicate(PredicateType::CAPPING));
     EXPECT_FALSE(sele.ContainsPredicate(PredicateType::PROTEIN));
 }
 
 TEST(CappingPredicateTest, ToCanonical) {
-    OESelection sele = OESelection::Parse("capping");
+    Selection sele = Selection::Parse("capping");
     EXPECT_EQ(sele.ToCanonical(), "capping");
 
-    OESelection sele_caps = OESelection::Parse("caps");
+    Selection sele_caps = Selection::Parse("caps");
     EXPECT_EQ(sele_caps.ToCanonical(), "capping");
 }
 
@@ -3167,14 +3167,14 @@ TEST_F(AtomBondSetTest, MiddleAtomAloneHasNoBonds) {
 }
 
 TEST_F(AtomBondSetTest, AcceptsParsedSelection) {
-    const OESelection sele = OESelection::Parse("index 0-1");
+    const Selection sele = Selection::Parse("index 0-1");
     const OEChem::OEAtomBondSet abset = atom_bond_set(mol_, sele);
     EXPECT_EQ(abset.NumAtoms(), 2u);
     EXPECT_EQ(abset.NumBonds(), 1u);
 }
 
 TEST_F(AtomBondSetTest, AcceptsBoundSelector) {
-    const OESelect selector(mol_, "index 0-2");
+    const Select selector(mol_, "index 0-2");
     const OEChem::OEAtomBondSet abset = atom_bond_set(selector);
     EXPECT_EQ(abset.NumAtoms(), 3u);
     EXPECT_EQ(abset.NumBonds(), 2u);

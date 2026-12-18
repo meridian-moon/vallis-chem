@@ -1,24 +1,24 @@
 /**
- * @file ResidueSelector.h
+ * @file residue_selector.h
  * @brief Residue selector types and utility functions.
  *
  * Provides a Selector struct for identifying unique residue positions,
- * an OEResidueSelector predicate for matching atoms by residue, and
+ * an ResidueSelector predicate for matching atoms by residue, and
  * utility functions for extracting and parsing selector sets.
  */
 
-#ifndef OESELECT_RESIDUESELECTOR_H
-#define OESELECT_RESIDUESELECTOR_H
+#ifndef VALLIS_SELECT_RESIDUE_SELECTOR_H
+#define VALLIS_SELECT_RESIDUE_SELECTOR_H
 
 #include <set>
 #include <string>
 
 #include <oechem.h>
 
-namespace OESel {
+namespace vallis::chem::select {
 
-class OESelection;
-class OESelect;
+class Selection;
+class Select;
 
 /**
  * @brief Identifies a unique residue position in a molecular structure.
@@ -92,31 +92,31 @@ struct Selector {
  * of Selector objects. Compatible with OpenEye's predicate interface.
  *
  * @code
- * OEResidueSelector sel("ALA:123: :A,GLY:124: :A");
+ * ResidueSelector sel("ALA:123: :A,GLY:124: :A");
  * for (auto atom = mol.GetAtoms(sel); atom; ++atom) {
  *     // Process matching atoms
  * }
  * @endcode
  */
-class OEResidueSelector : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
+class ResidueSelector : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
 public:
     /**
      * @brief Construct from a selector string.
      * @param selector_str Comma/semicolon/tab/newline-separated selector strings.
      */
-    explicit OEResidueSelector(const std::string& selector_str);
+    explicit ResidueSelector(const std::string& selector_str);
 
     /**
      * @brief Construct from a set of Selector objects.
      * @param selectors Set of selectors to match against.
      */
-    explicit OEResidueSelector(const std::set<Selector>& selectors);
+    explicit ResidueSelector(const std::set<Selector>& selectors);
 
     /// @brief Copy constructor.
-    OEResidueSelector(const OEResidueSelector& other);
+    ResidueSelector(const ResidueSelector& other);
 
     /// @brief Destructor.
-    ~OEResidueSelector() override;
+    ~ResidueSelector() override;
 
     /**
      * @brief Test if an atom belongs to one of the specified residues.
@@ -173,7 +173,7 @@ std::set<Selector> mol_to_selector_set(const OEChem::OEMolBase& mol);
  * @return Set of unique Selector objects.
  */
 std::set<Selector> selector_set(
-    OEChem::OEMolBase& mol, const OESelection& selection);
+    OEChem::OEMolBase& mol, const Selection& selection);
 
 /**
  * @brief Extract unique Selector objects for atoms matching a selection string.
@@ -190,14 +190,14 @@ std::set<Selector> selector_set(
     OEChem::OEMolBase& mol, const std::string& selection_str);
 
 /**
- * @brief Extract unique Selector objects for atoms matching an OESelect.
+ * @brief Extract unique Selector objects for atoms matching an Select.
  *
  * Uses the molecule and parsed selection already bound to the selector.
  *
  * @param selector Molecule-bound selector to evaluate.
  * @return Set of unique Selector objects.
  */
-std::set<Selector> selector_set(const OESelect& selector);
+std::set<Selector> selector_set(const Select& selector);
 
 /**
  * @brief Extract unique selector strings for atoms matching a selection.
@@ -220,6 +220,6 @@ std::set<std::string> str_selector_set(
  */
 std::string get_selector_string(const OEChem::OEAtomBase& atom);
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_RESIDUESELECTOR_H
+#endif  // VALLIS_SELECT_RESIDUE_SELECTOR_H

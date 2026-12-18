@@ -1,5 +1,5 @@
 /**
- * @file SecondaryStructurePredicates.h
+ * @file secondary_structure_predicates.h
  * @brief Secondary structure predicates (helix, sheet, turn, loop).
  *
  * These predicates select atoms based on the secondary structure
@@ -7,12 +7,12 @@
  * prior to selection (e.g., from PDB HELIX/SHEET records or DSSP).
  */
 
-#ifndef OESELECT_PREDICATES_SECONDARY_STRUCTURE_PREDICATES_H
-#define OESELECT_PREDICATES_SECONDARY_STRUCTURE_PREDICATES_H
+#ifndef VALLIS_SELECT_DETAIL_PREDICATES_SECONDARY_STRUCTURE_PREDICATES_H
+#define VALLIS_SELECT_DETAIL_PREDICATES_SECONDARY_STRUCTURE_PREDICATES_H
 
-#include "oeselect/Predicate.h"
+#include "vallis/chem/select/predicate.h"
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief Selects atoms in alpha helix secondary structure.
@@ -63,6 +63,6 @@ public:
     [[nodiscard]] PredicateType Type() const override { return PredicateType::LOOP; }
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_PREDICATES_SECONDARY_STRUCTURE_PREDICATES_H
+#endif  // VALLIS_SELECT_DETAIL_PREDICATES_SECONDARY_STRUCTURE_PREDICATES_H

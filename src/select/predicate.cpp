@@ -1,5 +1,5 @@
 /**
- * @file Predicate.cpp
+ * @file predicate.cpp
  * @brief Predicate implementations for all selection types.
  *
  * This file contains the Evaluate() and ToCanonical() implementations
@@ -13,20 +13,20 @@
  * - Secondary structure predicates
  */
 
-#include "oeselect/Predicate.h"
-#include "oeselect/Error.h"
-#include "oeselect/predicates/NamePredicate.h"
-#include "oeselect/predicates/LogicalPredicates.h"
-#include "oeselect/predicates/AtomPropertyPredicates.h"
-#include "oeselect/predicates/ComponentPredicates.h"
-#include "oeselect/predicates/AtomTypePredicates.h"
-#include "oeselect/predicates/DistancePredicates.h"
-#include "oeselect/predicates/ExpansionPredicates.h"
-#include "oeselect/predicates/SecondaryStructurePredicates.h"
-#include "oeselect/Context.h"
-#include "oeselect/Tagger.h"
-#include "oeselect/SpatialIndex.h"
-#include "glob_match.h"
+#include "vallis/chem/select/predicate.h"
+#include "vallis/chem/select/error.h"
+#include "vallis/chem/select/detail/predicates/name_predicate.h"
+#include "vallis/chem/select/detail/predicates/logical_predicates.h"
+#include "vallis/chem/select/detail/predicates/atom_property_predicates.h"
+#include "vallis/chem/select/detail/predicates/component_predicates.h"
+#include "vallis/chem/select/detail/predicates/atom_type_predicates.h"
+#include "vallis/chem/select/detail/predicates/distance_predicates.h"
+#include "vallis/chem/select/detail/predicates/expansion_predicates.h"
+#include "vallis/chem/select/detail/predicates/secondary_structure_predicates.h"
+#include "vallis/chem/select/detail/context.h"
+#include "vallis/chem/select/tagger.h"
+#include "vallis/chem/select/detail/spatial_index.h"
+#include "vallis/chem/select/detail/glob_match.h"
 
 #include <oechem.h>
 #include <algorithm>
@@ -35,7 +35,7 @@
 #include <sstream>
 #include <string>
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 namespace {
 std::string trim_ascii_spaces(std::string value) {
@@ -877,4 +877,4 @@ bool LoopPredicate::Evaluate(Context&, const OEChem::OEAtomBase& atom) const {
            (ss & OEBio::OESecondaryStructure::Turn) == 0;
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail

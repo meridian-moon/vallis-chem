@@ -1,5 +1,5 @@
 /**
- * @file SpatialIndex.h
+ * @file spatial_index.h
  * @brief K-d tree spatial index for efficient distance queries.
  *
  * SpatialIndex provides O(log n) radius queries for distance-based
@@ -7,8 +7,8 @@
  * underlying k-d tree implementation.
  */
 
-#ifndef OESELECT_SPATIAL_INDEX_H
-#define OESELECT_SPATIAL_INDEX_H
+#ifndef VALLIS_SELECT_DETAIL_SPATIAL_INDEX_H
+#define VALLIS_SELECT_DETAIL_SPATIAL_INDEX_H
 
 #include <memory>
 #include <vector>
@@ -18,7 +18,7 @@ class OEMolBase;
 class OEAtomBase;
 }
 
-namespace OESel {
+namespace vallis::chem::select::detail {
 
 /**
  * @brief K-d tree based spatial index for efficient distance queries.
@@ -89,6 +89,6 @@ private:
     std::unique_ptr<Impl> pimpl_;  ///< PIMPL containing k-d tree
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select::detail
 
-#endif  // OESELECT_SPATIAL_INDEX_H
+#endif  // VALLIS_SELECT_DETAIL_SPATIAL_INDEX_H

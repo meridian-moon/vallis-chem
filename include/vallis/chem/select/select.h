@@ -1,40 +1,40 @@
 /**
- * @file Selector.h
+ * @file select.h
  * @brief Molecule-bound selector compatible with OpenEye predicates.
  *
- * OESelect binds a selection to a molecule and provides an OpenEye-compatible
+ * Select binds a selection to a molecule and provides an OpenEye-compatible
  * predicate interface for filtering atoms.
  */
 
-#ifndef OESELECT_SELECTOR_H
-#define OESELECT_SELECTOR_H
+#ifndef VALLIS_SELECT_SELECT_H
+#define VALLIS_SELECT_SELECT_H
 
 #include <memory>
 #include <string>
 
 #include <oechem.h>
 
-#include "oeselect/Selection.h"
+#include "vallis/chem/select/selection.h"
 
-namespace OESel {
+namespace vallis::chem::select {
 
 /**
  * @brief Molecule-bound selection evaluator.
  *
- * OESelect combines an OESelection with a molecule to create an evaluator
+ * Select combines an Selection with a molecule to create an evaluator
  * that can be used directly with OpenEye's GetAtoms() method. It inherits
  * from OEUnaryPredicate to provide full compatibility.
  *
  * @code
  * // Using with parsed selection
- * auto sele = OESelection::Parse("protein and chain A");
- * OESelect sel(mol, sele);
+ * auto sele = Selection::Parse("protein and chain A");
+ * Select sel(mol, sele);
  * for (auto& atom : mol.GetAtoms(sel)) {
  *     // Process matching atoms
  * }
  *
  * // Direct string construction
- * OESelect sel2(mol, "name CA");
+ * Select sel2(mol, "name CA");
  * unsigned int count = 0;
  * for (auto& atom : mol.GetAtoms(sel2)) {
  *     count++;
@@ -42,9 +42,9 @@ namespace OESel {
  * @endcode
  *
  * @note The selector maintains internal caches for efficient repeated
- *       evaluation. For best performance, reuse the same OESelect instance.
+ *       evaluation. For best performance, reuse the same Select instance.
  */
-class OESelect : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
+class Select : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
 public:
     /**
      * @brief Construct from molecule and parsed selection.
@@ -52,7 +52,7 @@ public:
      * @param mol The molecule to select from (must outlive this selector).
      * @param sele The parsed selection to apply.
      */
-    OESelect(OEChem::OEMolBase& mol, const OESelection& sele);
+    Select(OEChem::OEMolBase& mol, const Selection& sele);
 
     /**
      * @brief Construct from molecule and selection string.
@@ -63,16 +63,16 @@ public:
      * @param sele PyMOL-style selection string.
      * @throws SelectionError if parsing fails.
      */
-    OESelect(OEChem::OEMolBase& mol, const std::string& sele);
+    Select(OEChem::OEMolBase& mol, const std::string& sele);
 
     /// @brief Copy constructor (creates new evaluation context).
-    OESelect(const OESelect& other);
+    Select(const Select& other);
 
     /// @brief Copy assignment operator.
-    OESelect& operator=(const OESelect& other);
+    Select& operator=(const Select& other);
 
     /// @brief Destructor.
-    ~OESelect() override;
+    ~Select() override;
 
     /**
      * @brief Evaluate predicate for an atom.
@@ -91,16 +91,16 @@ public:
      * Required by OEUnaryFunction interface. Returns a dynamically
      * allocated copy that the caller must delete.
      *
-     * @return New OESelect instance (caller takes ownership).
+     * @return New Select instance (caller takes ownership).
      */
     [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* CreateCopy() const override;
 
     /**
      * @brief Access the underlying selection.
      *
-     * @return Reference to the OESelection used by this selector.
+     * @return Reference to the Selection used by this selector.
      */
-    [[nodiscard]] const OESelection& GetSelection() const;
+    [[nodiscard]] const Selection& GetSelection() const;
 
     /**
      * @brief Access the molecule bound to this selector.
@@ -114,6 +114,6 @@ private:
     std::unique_ptr<Impl> pimpl_;  ///< PIMPL for binary compatibility
 };
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_SELECTOR_H
+#endif  // VALLIS_SELECT_SELECT_H

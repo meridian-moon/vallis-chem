@@ -1,12 +1,12 @@
 /**
- * @file ResidueSelector.cpp
- * @brief Selector, OEResidueSelector, and utility function implementations.
+ * @file residue_selector.cpp
+ * @brief Selector, ResidueSelector, and utility function implementations.
  */
 
-#include "oeselect/ResidueSelector.h"
-#include "oeselect/Error.h"
-#include "oeselect/Selection.h"
-#include "oeselect/Selector.h"
+#include "vallis/chem/select/residue_selector.h"
+#include "vallis/chem/select/error.h"
+#include "vallis/chem/select/selection.h"
+#include "vallis/chem/select/select.h"
 
 #include <limits>
 #include <regex>
@@ -15,7 +15,7 @@
 
 #include <oechem.h>
 
-namespace OESel {
+namespace vallis::chem::select {
 
 namespace {
 int parse_selector_residue_number(const std::string& token) {
@@ -116,28 +116,28 @@ bool Selector::operator!=(const Selector& other) const {
 }
 
 // ============================================================================
-// OEResidueSelector
+// ResidueSelector
 // ============================================================================
 
-OEResidueSelector::OEResidueSelector(const std::string& selector_str)
+ResidueSelector::ResidueSelector(const std::string& selector_str)
     : selectors_(parse_selector_set(selector_str)) {}
 
-OEResidueSelector::OEResidueSelector(const std::set<Selector>& selectors)
+ResidueSelector::ResidueSelector(const std::set<Selector>& selectors)
     : selectors_(selectors) {}
 
-OEResidueSelector::OEResidueSelector(const OEResidueSelector& other)
+ResidueSelector::ResidueSelector(const ResidueSelector& other)
     : selectors_(other.selectors_) {}
 
-OEResidueSelector::~OEResidueSelector() = default;
+ResidueSelector::~ResidueSelector() = default;
 
-bool OEResidueSelector::operator()(const OEChem::OEAtomBase& atom) const {
+bool ResidueSelector::operator()(const OEChem::OEAtomBase& atom) const {
     const Selector sel = Selector::FromAtom(atom);
     return selectors_.count(sel) > 0;
 }
 
 OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>*
-OEResidueSelector::CreateCopy() const {
-    return new OEResidueSelector(*this);
+ResidueSelector::CreateCopy() const {
+    return new ResidueSelector(*this);
 }
 
 // ============================================================================
@@ -175,12 +175,12 @@ std::set<Selector> mol_to_selector_set(const OEChem::OEMolBase& mol) {
 }
 
 std::set<Selector> selector_set(
-        OEChem::OEMolBase& mol, const OESelection& selection) {
-    const OESelect selector(mol, selection);
+        OEChem::OEMolBase& mol, const Selection& selection) {
+    const Select selector(mol, selection);
     return selector_set(selector);
 }
 
-std::set<Selector> selector_set(const OESelect& selector) {
+std::set<Selector> selector_set(const Select& selector) {
     std::set<Selector> result;
     for (OESystem::OEIter atom = selector.GetMol().GetAtoms(); atom; ++atom) {
         if (selector(*atom)) {
@@ -192,7 +192,7 @@ std::set<Selector> selector_set(const OESelect& selector) {
 
 std::set<Selector> selector_set(
         OEChem::OEMolBase& mol, const std::string& selection_str) {
-    const OESelection selection = OESelection::Parse(selection_str);
+    const Selection selection = Selection::Parse(selection_str);
     return selector_set(mol, selection);
 }
 
@@ -209,4 +209,4 @@ std::string get_selector_string(const OEChem::OEAtomBase& atom) {
     return Selector::FromAtom(atom).ToString();
 }
 
-}  // namespace OESel
+}  // namespace vallis::chem::select

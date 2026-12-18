@@ -1,5 +1,5 @@
 /**
- * @file AtomBondSet.h
+ * @file atom_bond_set.h
  * @brief Materialize a selection into an OpenEye OEAtomBondSet.
  *
  * Provides free functions that evaluate a selection against a molecule and
@@ -7,17 +7,17 @@
  * begin and end atoms are both selected.
  */
 
-#ifndef OESELECT_ATOMBONDSET_H
-#define OESELECT_ATOMBONDSET_H
+#ifndef VALLIS_SELECT_ATOM_BOND_SET_H
+#define VALLIS_SELECT_ATOM_BOND_SET_H
 
 #include <string>
 
 #include <oechem.h>
 
-namespace OESel {
+namespace vallis::chem::select {
 
-class OESelection;
-class OESelect;
+class Selection;
+class Select;
 
 /**
  * @brief Build an OEAtomBondSet from a parsed selection.
@@ -32,7 +32,7 @@ class OESelect;
  * @return OEAtomBondSet of selected atoms and fully-internal bonds.
  */
 OEChem::OEAtomBondSet atom_bond_set(
-    OEChem::OEMolBase& mol, const OESelection& selection);
+    OEChem::OEMolBase& mol, const Selection& selection);
 
 /**
  * @brief Build an OEAtomBondSet from a selection string.
@@ -53,8 +53,8 @@ OEChem::OEAtomBondSet atom_bond_set(
  * @param selector Molecule-bound selector to evaluate.
  * @return OEAtomBondSet of selected atoms and fully-internal bonds.
  */
-OEChem::OEAtomBondSet atom_bond_set(const OESelect& selector);
+OEChem::OEAtomBondSet atom_bond_set(const Select& selector);
 
-}  // namespace OESel
+}  // namespace vallis::chem::select
 
-#endif  // OESELECT_ATOMBONDSET_H
+#endif  // VALLIS_SELECT_ATOM_BOND_SET_H
