@@ -40,11 +40,16 @@ std::string prosite_to_regex(const std::string& pattern);
 /// is a REFERENCE_RANGE subject. With it, the construct of the first sequence map of that
 /// chain and component is searched; each match is a FRAGMENT subject of the observed residues
 /// it covers, plus a REFERENCE_RANGE when the map's reference id starts with ``entity:``, and
-/// ``partially_observed`` is true when some covered positions are unobserved. A match with
+/// ``partially_observed`` is true when some covered positions are unobserved (also when none
+/// is observed and only the range is kept). A match with
 /// neither an observed residue nor an entity range is not added. Matches may overlap (one is
 /// tried at each start position) and zero-length matches are skipped.
-/// \throws std::invalid_argument for an invalid pattern or a chain with no sequence map; the
-/// set is unchanged when it throws.
+/// REGEX patterns may use ``^`` and ``$`` (start and end of the whole sequence) but not the
+/// word-boundary assertions ``\b`` and ``\B`` (``[\b]`` inside a class is a backspace and is
+/// allowed): every search starts at an interior offset without the preceding residue, so
+/// they cannot be evaluated correctly, and protein sequences are all word characters anyway.
+/// \throws std::invalid_argument for an invalid pattern, a REGEX pattern with a word-boundary
+/// assertion, or a chain with no sequence map; the set is unchanged when it throws.
 std::vector<std::string> find_motifs(AnnotationSet& set, const std::string& pattern,
                                      const MotifOptions& options = {});
 

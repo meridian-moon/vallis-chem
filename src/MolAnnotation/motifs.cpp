@@ -81,8 +81,31 @@ std::string translate_element(const std::string& element, const std::string& pat
 /// One match as the half-open range [begin, end) of 0-based positions.
 using Span = std::pair<std::size_t, std::size_t>;
 
+/// Reject ``\b`` and ``\B`` outside a character class. Each search starts at an interior
+/// offset with no preceding character, so these assertions would see a boundary at every
+/// position; libc++ also ignores match_prev_avail for ``^``, so they cannot be supported.
+void reject_word_boundaries(const std::string& regex_text, const std::string& pattern) {
+    bool in_class = false;
+    for (std::size_t i = 0; i < regex_text.size(); ++i) {
+        const char c = regex_text[i];
+        if (c == '\\') {
+            ++i; // the escaped character is never an assertion on its own
+            if (!in_class && i < regex_text.size() &&
+                (regex_text[i] == 'b' || regex_text[i] == 'B')) {
+                throw std::invalid_argument(
+                    "word-boundary assertions are not supported in motif patterns: " + pattern);
+            }
+        } else if (c == '[') {
+            in_class = true;
+        } else if (c == ']') {
+            in_class = false;
+        }
+    }
+}
+
 std::vector<Span> find_spans(const std::string& sequence, const std::string& regex_text,
                              const std::string& pattern) {
+    reject_word_boundaries(regex_text, pattern);
     std::regex expression;
     try {
         expression = std::regex(regex_text, std::regex::ECMAScript);
@@ -97,7 +120,7 @@ std::vector<Span> find_spans(const std::string& sequence, const std::string& reg
     for (std::size_t start = 0; start < sequence.size(); ++start) {
         // Each search starts at a new beginning, so ``^`` would match at every position
         // without match_not_bol. match_prev_avail is avoided: libc++ then still lets ``^``
-        // match.
+        // match (hence the word-boundary rejection above).
         auto flags = std::regex_constants::match_continuous;
         if (start > 0) {
             flags |= std::regex_constants::match_not_bol;
@@ -174,10 +197,11 @@ void collect_chain_matches(const AnnotationSet& set, const std::string& pattern,
             continue;
         }
         RegionAnnotation motif = new_motif(pattern, options);
+        // Independent of the fragment: a wholly unobserved match keeps only its range.
+        if (observed.size() < span.second - span.first) {
+            motif.SetProperty("partially_observed", Value::FromBool(true));
+        }
         if (!observed.empty()) {
-            if (observed.size() < span.second - span.first) {
-                motif.SetProperty("partially_observed", Value::FromBool(true));
-            }
             motif.AddTarget(Target::FragmentOfResidues(std::move(observed)));
         }
         if (reference_begin != -1) {

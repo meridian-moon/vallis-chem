@@ -232,3 +232,57 @@ TEST(Motifs, LongReferenceCompletes) {
     AnnotationSet s = set_with("UniProtKB:P0DTD1", sequence);
     EXPECT_EQ(find_motifs(s, "N-{P}-[ST]-{P}").size(), expected);
 }
+
+TEST(Motifs, WhollyUnobservedEntityMatchHasOnlyAReferenceRangeAndIsPartiallyObserved) {
+    AnnotationSet s = set_with("entity:1", "MNGTK");
+    s.AddSequenceMap(SequenceMap("entity:1", "A", "", {{RunType::MATCH, 1, 1, 5}},
+                                 residues_of("MNGTK", {2, 3, 4})));
+    MotifOptions options;
+    options.chain = "A";
+    const std::vector<std::string> ids = find_motifs(s, "N-x-T", options);
+    ASSERT_EQ(ids.size(), 1U);
+    const RegionAnnotation region = RegionAnnotation::FromAnnotation(s.Get(ids[0]));
+    ASSERT_EQ(region.GetTargets().size(), 1U);
+    EXPECT_EQ(region.GetTargets()[0].form, TargetForm::REFERENCE_RANGE);
+    EXPECT_EQ(reference_ranges(s, ids), (std::vector<std::pair<int, int>>{{2, 4}}));
+    ASSERT_TRUE(region.HasProperty("partially_observed"));
+    EXPECT_TRUE(region.GetProperty("partially_observed").AsBool());
+}
+
+TEST(Motifs, AnchorsHoldAtInternalOffsets) {
+    AnnotationSet s = set_with("r", "AA");
+    MotifOptions regex;
+    regex.syntax = MotifSyntax::REGEX;
+    EXPECT_EQ(reference_ranges(s, find_motifs(s, "^A", regex)),
+              (std::vector<std::pair<int, int>>{{1, 1}}));
+    EXPECT_EQ(reference_ranges(s, find_motifs(s, "A$", regex)),
+              (std::vector<std::pair<int, int>>{{2, 2}}));
+}
+
+TEST(Motifs, WordBoundaryAssertionsAreRejected) {
+    MotifOptions regex;
+    regex.syntax = MotifSyntax::REGEX;
+    for (const char* bad : {"\\bA", "\\BA", "A\\b", "(?:\\bA)", "[A]\\B", R"(\\\bA)"}) {
+        AnnotationSet s = set_with("r", "AA");
+        try {
+            find_motifs(s, bad, regex);
+            FAIL() << bad;
+        } catch (const std::invalid_argument& error) {
+            EXPECT_EQ(std::string(error.what()),
+                      std::string("word-boundary assertions are not supported in motif "
+                                  "patterns: ") +
+                          bad);
+        }
+        EXPECT_EQ(s.Size(), 0U);
+    }
+}
+
+TEST(Motifs, EscapedBackslashAndBackspaceClassAreNotWordBoundaries) {
+    AnnotationSet s = set_with("r", "AA");
+    MotifOptions regex;
+    regex.syntax = MotifSyntax::REGEX;
+    // ``\\b`` is a literal backslash then b, and ``[\b]`` is a backspace character.
+    EXPECT_TRUE(find_motifs(s, "\\\\b", regex).empty());
+    EXPECT_TRUE(find_motifs(s, "[\\b]", regex).empty());
+    EXPECT_EQ(find_motifs(s, "[A\\b]", regex).size(), 2U);
+}
