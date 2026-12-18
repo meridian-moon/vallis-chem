@@ -209,8 +209,8 @@ class _AtomPredicateAdapter:
     def CreateCopy(self) -> Any:
         """Return a copy owned by C++, for OpenEye's predicate protocol.
 
-        OpenEye calls this when it stores a predicate, for example in
-        ``oechem.OEAndAtom``; the copy outlives the original.
+        OpenEye calls this when it stores a predicate, for example in the
+        iterator ``mol.GetAtoms(pred)`` returns; the copy outlives the original.
 
         :returns: The disowned copy.
         """

@@ -732,7 +732,12 @@ class TestPortAdditions:
         assert len(list(pred)) == n
 
     def test_adapters_in_openeye_combinators(self, protein_mol):
-        """OpenEye combinators work on the adapters' copies once the originals are gone."""
+        """OpenEye's and/not combinators over adapters count as the selection language does.
+
+        The combinators keep references to the Python adapters rather than
+        copies, so this does not exercise CreateCopy; see
+        test_getatoms_uses_copy_after_original_is_collected.
+        """
         from vallis.chem.select import HasAtomName, ResidueSelector, Select, count
 
         and_pred = oechem.OEAndAtom(Select(protein_mol, "resn ALA"), HasAtomName("CA"))
@@ -740,6 +745,28 @@ class TestPortAdditions:
         gc.collect()
         assert oechem.OECount(protein_mol, and_pred) == count(protein_mol, "resn ALA and name CA")
         assert oechem.OECount(protein_mol, not_pred) == count(protein_mol, "not resn ALA")
+
+    @pytest.mark.parametrize(
+        ("make_pred", "selection"),
+        [
+            (lambda mol, m: m.Select(mol, "resn ALA"), "resn ALA"),
+            (lambda mol, m: m.ResidueSelector("ALA:1: :A"), "resn ALA and resi 1 and chain A"),
+            (lambda mol, m: m.HasResidueName("ala"), "resn ALA"),
+            (lambda mol, m: m.HasAtomName("ca"), "name CA"),
+        ],
+        ids=["Select", "ResidueSelector", "HasResidueName", "HasAtomName"],
+    )
+    def test_getatoms_uses_copy_after_original_is_collected(
+        self, protein_mol, make_pred, selection
+    ):
+        """GetAtoms iterates the adapter's CreateCopy copy after the original is collected."""
+        import vallis.chem.select as vcs
+
+        # The adapter is created inline so that the iterator's copy is the
+        # only thing left once garbage is collected.
+        it = protein_mol.GetAtoms(make_pred(protein_mol, vcs))
+        gc.collect()
+        assert len(list(it)) == vcs.count(protein_mol, selection)
 
     def test_empty_selection_selects_all(self, simple_mol):
         """An empty selection selects every atom; whitespace alone does not parse.
