@@ -287,6 +287,7 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
     Py_DECREF(thisAttr);
     return oe_grid;
 }
+
 // ---- OEAtomBondSet return-type helper (zero-copy pointer swap) ----
 // OpenEye's SWIG mangled name for OEAtomBondSet*. If a future OpenEye release
 // renames it, every atom-bond-set return raises "is not an OEAtomBondSet" and
