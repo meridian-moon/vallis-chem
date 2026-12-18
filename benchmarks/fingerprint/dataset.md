@@ -47,8 +47,8 @@ CHEMBL439119, 84 heavy atoms) hangs both the oefp RDKit and Mordred
 calculators: a single-molecule call made no progress for 15 minutes and was
 killed. Any batch that reaches it never finishes, which is what stalled the
 earlier 400- and 500-record runs. The descriptor prefix is therefore the first
-240 records, always stopping below index 244. Skipping the molecule instead
-would change the dataset definition, so it is not skipped. vallis-chem carries
+240 records, always stopping below index 244, so the build rows need no skip
+list. Only the descriptor distance batch skips records (see below). vallis-chem carries
 the same descriptor code and will meet the same molecule.
 
 Per-molecule cost (oefp 0.3.0, one molecule per call, first 2,000 records,
