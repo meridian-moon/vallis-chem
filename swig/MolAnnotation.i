@@ -340,6 +340,28 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 
         return typed(self._GetAnnotation(id))
 
+    def to_json(self, options=None):
+        """Return the set as a JSON document.
+
+        :param options: A :class:`JsonWriteOptions`, or ``None`` for the defaults.
+        :returns: The document text.
+        :raises ValueError: If text is not valid UTF-8 or a molecule cannot be written.
+        """
+        if options is None:
+            return to_json(self)
+        return to_json(self, options)
+
+    @staticmethod
+    def from_json(text):
+        """Read a set from a JSON document.
+
+        :param text: A document written by :meth:`to_json`.
+        :returns: The new set; typed classes come back when it is iterated.
+        :raises ValueError: If the document is invalid; the message starts with
+            the JSON path of the problem.
+        """
+        return from_json(text)
+
     def __len__(self):
         return self.Size()
 
@@ -361,3 +383,9 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::Target>)
 // Molecule formats and MIME types
 // ============================================================================
 %include "vallis/chem/MolAnnotation/mime.h"
+
+// ============================================================================
+// JSON documents
+// ============================================================================
+// File errors are std::runtime_error, which becomes RuntimeError.
+%include "vallis/chem/MolAnnotation/json.h"

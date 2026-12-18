@@ -1,0 +1,336 @@
+#include "vallis/chem/MolAnnotation/json.h"
+
+#include "codec.h"
+#include "json_common.h"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace Vallis::MolAnnotation {
+
+namespace {
+
+using detail::Json;
+
+bool contains(const std::vector<std::string>& list, const std::string& item) {
+    return std::find(list.begin(), list.end(), item) != list.end();
+}
+
+// The braced form would build a one-element array from a scalar, so the
+// functions that return scalars keep the parenthesized constructor.
+// NOLINTBEGIN(modernize-return-braced-init-list)
+
+/// Writes a real; the three non-finite values have no JSON number form.
+Json real_to_json(double value) {
+    if (std::isfinite(value)) {
+        return Json(value);
+    }
+    const char* spelling = detail::REAL_NAN;
+    if (std::isinf(value)) {
+        spelling = value > 0 ? detail::REAL_POSITIVE_INFINITY : detail::REAL_NEGATIVE_INFINITY;
+    }
+    return Json{{"$type", "real"}, {"value", spelling}};
+}
+
+Json xyz_to_json(const Point3& point) {
+    return Json::array({real_to_json(point.x), real_to_json(point.y), real_to_json(point.z)});
+}
+
+Json omitted_marker(const std::string& mime) {
+    return Json{{"$type", detail::is_molecule_mime(mime) ? "molecule" : "blob"},
+                {"omitted", true},
+                {"mime", mime}};
+}
+
+Json value_to_json(const Value& value, const JsonWriteOptions& options) {
+    switch (value.Kind()) {
+        case ValueKind::BOOL:
+            return Json(value.AsBool());
+        case ValueKind::INTEGER:
+            return Json(value.AsInt());
+        case ValueKind::REAL:
+            return real_to_json(value.AsReal());
+        case ValueKind::STRING:
+            return Json(value.AsString());
+        case ValueKind::LIST: {
+            Json items = Json::array();
+            for (const Value& item : value.AsList()) {
+                items.push_back(value_to_json(item, options));
+            }
+            return items;
+        }
+        case ValueKind::POINT:
+            return Json{{"$type", "point"}, {"xyz", xyz_to_json(value.AsPoint())}};
+        case ValueKind::MOLECULE: {
+            const std::string mime = mime_type_of(options.molecule_format);
+            if (!options.include_molecules) {
+                return Json{{"$type", "molecule"}, {"omitted", true}, {"mime", mime}};
+            }
+            const std::string bytes =
+                encode_molecule(*value.MoleculePtr(), options.molecule_format);
+            const bool binary = encoding_is_base64(options.molecule_format);
+            return Json{{"$type", "molecule"},
+                        {"mime", mime},
+                        {"encoding", binary ? "base64" : "text"},
+                        {"data", binary ? base64_encode(bytes) : bytes}};
+        }
+        case ValueKind::BLOB: {
+            const Blob& blob = value.AsBlob();
+            if (blob.omitted || !options.include_blobs) {
+                return omitted_marker(blob.mime_type);
+            }
+            return Json{{"$type", "blob"},
+                        {"mime", blob.mime_type},
+                        {"encoding", "base64"},
+                        {"data", base64_encode(blob.bytes)}};
+        }
+    }
+    throw std::logic_error("unknown value kind");
+}
+
+// NOLINTEND(modernize-return-braced-init-list)
+
+void add_residue_fields(Json& out, const ResidueKey& key) {
+    out["chain"] = key.chain;
+    out["number"] = key.number;
+    out["insertion_code"] = std::string(1, key.insertion_code);
+    out["name"] = key.name;
+    out["component"] = key.component;
+}
+
+Json residue_to_json(const ResidueKey& key) {
+    Json out = Json::object();
+    add_residue_fields(out, key);
+    return out;
+}
+
+void add_atom_fields(Json& out, const AtomKey& key) {
+    add_residue_fields(out, key.residue);
+    out["atom_name"] = key.atom_name;
+    out["alt_loc"] = std::string(1, key.alt_loc);
+}
+
+Json atom_to_json(const AtomKey& key) {
+    Json out = Json::object();
+    add_atom_fields(out, key);
+    return out;
+}
+
+template <class Key, class Convert>
+Json keys_to_json(const std::vector<Key>& keys, Convert convert) {
+    Json out = Json::array();
+    for (const Key& key : keys) {
+        out.push_back(convert(key));
+    }
+    return out;
+}
+
+Json target_to_json(const Target& target) {
+    Json out = Json::object();
+    out["form"] = detail::target_form_name(target.form);
+    out["role"] = target.role;
+    switch (target.form) {
+        case TargetForm::ATOM:
+            add_atom_fields(out, target.atom);
+            break;
+        case TargetForm::RESIDUE:
+            add_residue_fields(out, target.residue);
+            break;
+        case TargetForm::RESIDUE_RANGE:
+            out["chain"] = target.chain;
+            out["component"] = target.component;
+            out["begin_number"] = target.begin_number;
+            out["begin_insertion_code"] = std::string(1, target.begin_insertion_code);
+            out["end_number"] = target.end_number;
+            out["end_insertion_code"] = std::string(1, target.end_insertion_code);
+            break;
+        case TargetForm::REFERENCE_RANGE:
+            out["reference_id"] = target.reference_id;
+            out["begin"] = target.begin;
+            out["end"] = target.end;
+            if (!target.chain.empty()) {
+                out["chain"] = target.chain;
+            }
+            if (!target.component.empty()) {
+                out["component"] = target.component;
+            }
+            if (!target.atom_name.empty()) {
+                out["atom_name"] = target.atom_name;
+            }
+            break;
+        case TargetForm::FRAGMENT:
+            if (!target.atoms.empty()) {
+                out["atoms"] = keys_to_json(target.atoms, atom_to_json);
+            }
+            if (!target.residues.empty()) {
+                out["residues"] = keys_to_json(target.residues, residue_to_json);
+            }
+            break;
+        case TargetForm::COMPONENT:
+            out["component"] = target.component;
+            break;
+        case TargetForm::INTERACTION:
+            out["interaction_type"] = target.interaction_type;
+            out["begin"] = keys_to_json(target.begin_atoms, atom_to_json);
+            out["end"] = keys_to_json(target.end_atoms, atom_to_json);
+            break;
+        case TargetForm::POINT:
+            out["xyz"] = xyz_to_json(target.point);
+            break;
+    }
+    if (target.conformer != -1) {
+        out["conformer"] = target.conformer;
+    }
+    return out;
+}
+
+Json provenance_to_json(const Provenance& provenance) {
+    Json out = Json::object();
+    if (!provenance.source.empty()) {
+        out["source"] = provenance.source;
+    }
+    if (!provenance.source_version.empty()) {
+        out["source_version"] = provenance.source_version;
+    }
+    if (!provenance.record_id.empty()) {
+        out["record_id"] = provenance.record_id;
+    }
+    if (!provenance.evidence.empty()) {
+        out["evidence"] = provenance.evidence;
+    }
+    if (!provenance.references.empty()) {
+        Json references = Json::array();
+        for (const Reference& reference : provenance.references) {
+            Json item = Json::object();
+            if (!reference.database.empty()) {
+                item["database"] = reference.database;
+            }
+            if (!reference.id.empty()) {
+                item["id"] = reference.id;
+            }
+            if (!reference.url.empty()) {
+                item["url"] = reference.url;
+            }
+            references.push_back(std::move(item));
+        }
+        out["references"] = std::move(references);
+    }
+    if (!provenance.created_by.empty()) {
+        out["created_by"] = provenance.created_by;
+    }
+    return out;
+}
+
+Json annotation_to_json(const Annotation& annotation, const JsonWriteOptions& options) {
+    Json out = Json::object();
+    out["id"] = annotation.GetId();
+    out["kind"] = annotation.GetKind();
+    out["type"] = annotation.GetType();
+    out["label"] = annotation.GetLabel();
+    out["tags"] = annotation.GetTags();
+    if (options.include_provenance && !annotation.GetProvenance().Empty()) {
+        out["provenance"] = provenance_to_json(annotation.GetProvenance());
+    }
+    Json properties = Json::object();
+    for (const std::string& name : annotation.PropertyNames()) {
+        properties[name] = value_to_json(annotation.GetProperty(name), options);
+    }
+    out["properties"] = std::move(properties);
+    Json targets = Json::array();
+    for (const Target& target : annotation.GetTargets()) {
+        targets.push_back(target_to_json(target));
+    }
+    out["targets"] = std::move(targets);
+    return out;
+}
+
+Json reference_to_json(const ReferenceSequence& reference) {
+    Json out = Json::object();
+    out["id"] = reference.id;
+    out["sequence"] = reference.sequence;
+    if (!reference.description.empty()) {
+        out["description"] = reference.description;
+    }
+    if (!reference.organism.empty()) {
+        out["organism"] = reference.organism;
+    }
+    if (reference.taxon_id != 0) {
+        out["taxon_id"] = reference.taxon_id;
+    }
+    if (!reference.provenance.Empty()) {
+        out["provenance"] = provenance_to_json(reference.provenance);
+    }
+    return out;
+}
+
+bool passes_filters(const Annotation& annotation, const JsonWriteOptions& options) {
+    if (!options.kinds.empty() && !contains(options.kinds, annotation.GetKind())) {
+        return false;
+    }
+    if (!options.types.empty() && !contains(options.types, annotation.GetType())) {
+        return false;
+    }
+    if (!options.sources.empty() && !contains(options.sources, annotation.GetProvenance().source)) {
+        return false;
+    }
+    if (!options.tags_any.empty()) {
+        const bool shared =
+            std::any_of(options.tags_any.begin(), options.tags_any.end(),
+                        [&](const std::string& tag) { return annotation.HasTag(tag); });
+        if (!shared) {
+            return false;
+        }
+    }
+    return std::none_of(options.tags_exclude.begin(), options.tags_exclude.end(),
+                        [&](const std::string& tag) { return annotation.HasTag(tag); });
+}
+
+} // namespace
+
+std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options) {
+    Json root = Json::object();
+    root["schema"] = ANNOTATION_JSON_SCHEMA;
+    root["schema_version"] = ANNOTATION_JSON_SCHEMA_VERSION;
+    Json references = Json::array();
+    if (options.include_references) {
+        for (const ReferenceSequence& reference : set.References()) {
+            references.push_back(reference_to_json(reference));
+        }
+    }
+    root["references"] = std::move(references);
+    root["sequence_maps"] = Json::array();
+    Json annotations = Json::array();
+    for (const Annotation& annotation : set.Annotations()) {
+        if (passes_filters(annotation, options)) {
+            annotations.push_back(annotation_to_json(annotation, options));
+        }
+    }
+    root["annotations"] = std::move(annotations);
+    try {
+        return root.dump(options.indent);
+    } catch (const nlohmann::json::type_error&) {
+        // The only dump failure for this document is text that is not valid UTF-8.
+        throw std::invalid_argument("annotation text is not valid UTF-8 and cannot be written");
+    }
+}
+
+void write_json(const std::string& path, const AnnotationSet& set,
+                const JsonWriteOptions& options) {
+    // The document is built first so a failure to encode leaves any existing file alone.
+    const std::string text = to_json(set, options);
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        throw std::runtime_error("cannot write " + path);
+    }
+    out.write(text.data(), static_cast<std::streamsize>(text.size()));
+    out.close();
+    if (!out) {
+        throw std::runtime_error("cannot write " + path);
+    }
+}
+
+} // namespace Vallis::MolAnnotation

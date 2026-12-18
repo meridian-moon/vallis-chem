@@ -172,6 +172,8 @@ set(VALLIS_CHEM_MolAnnotation_SOURCES
     src/MolAnnotation/annotation_set.cpp
     src/MolAnnotation/codec.cpp
     src/MolAnnotation/interval_index.cpp
+    src/MolAnnotation/json_read.cpp
+    src/MolAnnotation/json_write.cpp
     src/MolAnnotation/kinds/connection.cpp
     src/MolAnnotation/kinds/interaction.cpp
     src/MolAnnotation/kinds/missing.cpp

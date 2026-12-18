@@ -2,6 +2,7 @@ add_executable(vallis_chem_molannotation_tests
     test_annotation.cpp
     test_annotation_set.cpp
     test_codec.cpp
+    test_json.cpp
     test_kinds.cpp
     test_query.cpp
     test_registry.cpp
