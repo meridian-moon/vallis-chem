@@ -174,6 +174,11 @@ def type_label(qual_type: str, namespace_prefixes: list[str]) -> str:
     return label
 
 
+# Clang gives constructors, destructors and conversion functions their own
+# declaration kinds rather than ``CXXMethodDecl``.
+METHOD_KINDS = ("CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl", "CXXConversionDecl")
+
+
 class Collector:
     """Turn the filtered AST of one header into inventory rows."""
 
@@ -296,6 +301,11 @@ class Collector:
             if kind == "AccessSpecDecl":
                 access = member["access"]
                 continue
+            if kind == "FriendDecl":
+                # A friend is not a member, so its access section is irrelevant.
+                member.setdefault("_file", record["_file"])
+                self._friend(member, parent)
+                continue
             if access != "public" or member.get("isImplicit"):
                 continue
             member.setdefault("_file", record["_file"])
@@ -306,8 +316,19 @@ class Collector:
                     if inner["kind"] == "CXXRecordDecl" and inner.get("name"):
                         inner.setdefault("_file", member["_file"])
                         self._nested(inner, scope)
-            elif kind in ("CXXMethodDecl", "FunctionTemplateDecl"):
+            elif kind in METHOD_KINDS or kind == "FunctionTemplateDecl":
                 self._method(member, scope, owner, parent)
+
+    def _friend(self, friend: dict[str, Any], namespace_scope: list[str]) -> None:
+        """Add a friend comparison operator, which belongs to the enclosing namespace."""
+        for node in friend.get("inner", ()):
+            if node["kind"] == "FunctionTemplateDecl":
+                node = next((i for i in node.get("inner", ()) if i["kind"] == "FunctionDecl"), node)
+            name = node.get("name", "")
+            if node["kind"] == "FunctionDecl" and name.startswith("operator"):
+                if name[len("operator") :] in COMPARISON_OPERATORS:
+                    node.setdefault("_file", friend["_file"])
+                    self._comparison(node, namespace_scope, name)
 
     def _nested(self, node: dict[str, Any], scope: list[str]) -> None:
         name = node.get("name")
@@ -325,7 +346,7 @@ class Collector:
         self, member: dict[str, Any], scope: list[str], owner: str, parent: list[str]
     ) -> None:
         if member["kind"] == "FunctionTemplateDecl":
-            inner = [i for i in member.get("inner", ()) if i["kind"] == "CXXMethodDecl"]
+            inner = [i for i in member.get("inner", ()) if i["kind"] in METHOD_KINDS]
             if not inner:
                 return
             node = inner[0]

@@ -109,6 +109,7 @@ public:
     struct Corner { int x; };
     Shape() = default;
     virtual ~Shape() = default;
+    operator double() const;
     double Area() const;
     bool operator==(const Shape& other) const;
     template <typename T> T Scale(T factor) const;
@@ -117,6 +118,13 @@ private:
 };
 
 struct Plain { int v; };
+
+class Token {
+public:
+    int id() const;
+private:
+    friend bool operator==(const Token& a, const Token& b) { return a.id() == b.id(); }
+};
 
 bool operator==(const Plain& a, const Plain& b);
 double measure(const Shape& shape);
@@ -158,6 +166,8 @@ def test_cpp_lists_every_public_kind_relative_to_the_namespace(sample_root: Path
         ("class", "Shape", "sample/shape.h"),
         ("nested_type", "Shape::Corner", "sample/shape.h"),
         ("operator", "operator==(Shape, Shape)", "sample/shape.h"),
+        ("class", "Token", "sample/shape.h"),
+        ("operator", "operator==(Token, Token)", "sample/shape.h"),
         ("struct", "Plain", "sample/shape.h"),
         ("operator", "operator==(Plain, Plain)", "sample/shape.h"),
         ("function", "measure", "sample/shape.h"),
@@ -172,14 +182,24 @@ def test_cpp_lists_every_public_kind_relative_to_the_namespace(sample_root: Path
 def test_cpp_without_a_namespace_writes_full_names(sample_root: Path):
     rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "")
     names = {r["name"] for r in rows if r["kind"] == "class"}
-    assert names == {"sample::geo::Shape", "sample::geo::detail::Secret"}
+    assert names == {"sample::geo::Shape", "sample::geo::Token", "sample::geo::detail::Secret"}
 
 
 @needs_clang
 def test_cpp_methods_adds_one_row_per_public_method(sample_root: Path):
     rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "sample::geo", "--methods")
     methods = sorted(r["name"] for r in rows if r["kind"] == "method")
-    assert methods == ["Shape::Area", "Shape::Scale", "Shape::operator=="]
+    # A constructor, destructor and conversion operator are separate Clang
+    # declaration kinds; each is a public method like any other.
+    assert methods == [
+        "Shape::Area",
+        "Shape::Scale",
+        "Shape::Shape",
+        "Shape::operator double",
+        "Shape::operator==",
+        "Shape::~Shape",
+        "Token::id",
+    ]
 
 
 @needs_clang
