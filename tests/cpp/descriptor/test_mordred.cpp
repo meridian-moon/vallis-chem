@@ -1151,6 +1151,11 @@ TEST(MordredDescriptorTest, PEOEVSADescriptorsTreatExplicitHydrogensAsImplicit) 
     }
 }
 
+// The expected values from here to the end of the block below are Mordred's
+// outputs as it printed them, kept that way so they can be checked against
+// Mordred. Some equal or lie near sqrt(2), ln 2, ln 10 and other std::numbers
+// constants, and several differ from the constant in the last bit.
+// NOLINTBEGIN(modernize-use-std-numbers)
 TEST(MordredDescriptorTest, ETADescriptorsMatchCopiedMordredReferences) {
     struct Case {
         std::string smiles;
@@ -3896,6 +3901,7 @@ TEST(MordredDescriptorTest, ChiPathDescriptorsMatchCopiedMordredReferences) {
         }
     }
 }
+// NOLINTEND(modernize-use-std-numbers)
 
 TEST(MordredDescriptorTest, ChiValencePathDescriptorsDoNotDoubleCountExplicitHydrogens) {
     OEChem::OEGraphMol mol = mol_from_smiles("CCO");

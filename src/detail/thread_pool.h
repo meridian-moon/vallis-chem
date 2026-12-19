@@ -54,7 +54,7 @@ inline void ParallelFor(std::size_t begin, std::size_t end, std::size_t chunk_si
                 try {
                     body(chunk_begin, chunk_end);
                 } catch (...) {
-                    std::lock_guard<std::mutex> lock(exception_mutex);
+                    std::scoped_lock lock(exception_mutex);
                     if (!first_exception) {
                         first_exception = std::current_exception();
                     }

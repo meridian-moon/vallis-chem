@@ -131,7 +131,7 @@ TEST(PseudoInverseTest, SPD8x8) {
             if (i == j) {
                 matrix[i * n + j] = 9.0;
             } else {
-                matrix[i * n + j] = 1.0 / (1.0 + i + j);
+                matrix[i * n + j] = 1.0 / (1.0 + static_cast<double>(i) + static_cast<double>(j));
             }
         }
     }
@@ -207,7 +207,7 @@ TEST(PseudoInverseTest, MoorePenroseConditionsSPD8x8) {
             if (i == j) {
                 matrix[i * n + j] = 9.0;
             } else {
-                matrix[i * n + j] = 1.0 / (1.0 + i + j);
+                matrix[i * n + j] = 1.0 / (1.0 + static_cast<double>(i) + static_cast<double>(j));
             }
         }
     }

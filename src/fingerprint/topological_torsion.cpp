@@ -4,6 +4,7 @@
 #include "vallis/chem/descriptor/detail/stereo.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <map>
@@ -23,7 +24,7 @@ namespace {
 constexpr const char* TOPOLOGICAL_TORSIONS_COMPAT_VERSION = "TopologicalTorsions-1.0.0";
 constexpr std::uint32_t NUM_TYPE_BITS = 4;
 constexpr std::uint32_t ATOM_NUMBER_TYPE_COUNT = 1u << NUM_TYPE_BITS;
-constexpr std::uint32_t ATOM_NUMBER_TYPES[ATOM_NUMBER_TYPE_COUNT] = {
+constexpr std::array<std::uint32_t, ATOM_NUMBER_TYPE_COUNT> ATOM_NUMBER_TYPES = {
     5u, 6u, 7u, 8u, 9u, 14u, 15u, 16u, 17u, 33u, 34u, 35u, 51u, 52u, 53u};
 constexpr std::uint32_t NUM_PI_BITS = 2;
 constexpr std::uint32_t MAX_NUM_PI = (1u << NUM_PI_BITS) - 1u;
@@ -455,7 +456,7 @@ std::vector<std::uint32_t> canonical_path_codes(const std::vector<std::uint32_t>
     if (!reverse) {
         return path_codes;
     }
-    return std::vector<std::uint32_t>(path_codes.rbegin(), path_codes.rend());
+    return {path_codes.rbegin(), path_codes.rend()};
 }
 
 std::uint32_t topological_torsion_hash(const std::vector<std::uint32_t>& canonical_codes) {
@@ -550,7 +551,7 @@ fingerprint::Fingerprint make_standard_fingerprint(const OEChem::OEMolBase& mol,
     enumerate_events_into(mol, options, options.num_bits, [&words](const TorsionEvent& event) {
         words[event.bit_id / BITS_PER_WORD] |= 1ULL << (event.bit_id % BITS_PER_WORD);
     });
-    return fingerprint::Fingerprint(spec, std::move(words));
+    return {spec, std::move(words)};
 }
 
 fingerprint::Fingerprint make_count_simulated_fingerprint(const OEChem::OEMolBase& mol,
@@ -584,7 +585,7 @@ fingerprint::Fingerprint make_count_simulated_fingerprint(const OEChem::OEMolBas
             }
         }
     }
-    return fingerprint::Fingerprint(spec, std::move(words));
+    return {spec, std::move(words)};
 }
 
 CountFingerprint make_count_fingerprint(const OEChem::OEMolBase& mol,
@@ -609,8 +610,7 @@ CountFingerprint make_count_fingerprint(const OEChem::OEMolBase& mol,
         counts.push_back(count);
     }
 
-    return CountFingerprint(topological_torsions_count_spec(options), std::move(indices),
-                            std::move(counts));
+    return {topological_torsions_count_spec(options), std::move(indices), std::move(counts)};
 }
 
 SparseFingerprint make_sparse_fingerprint(const OEChem::OEMolBase& mol,
@@ -626,7 +626,7 @@ SparseFingerprint make_sparse_fingerprint(const OEChem::OEMolBase& mol,
         indices.push_back(bit_id);
     }
 
-    return SparseFingerprint(topological_torsions_sparse_binary_spec(options), std::move(indices));
+    return {topological_torsions_sparse_binary_spec(options), std::move(indices)};
 }
 
 CountFingerprint64 make_sparse_count_fingerprint(const OEChem::OEMolBase& mol,
@@ -652,8 +652,7 @@ CountFingerprint64 make_sparse_count_fingerprint(const OEChem::OEMolBase& mol,
         counts.push_back(count);
     }
 
-    return CountFingerprint64(topological_torsions_sparse_count_spec(options), std::move(indices),
-                              std::move(counts));
+    return {topological_torsions_sparse_count_spec(options), std::move(indices), std::move(counts)};
 }
 
 SparseFingerprint make_count_simulated_sparse_fingerprint(
@@ -682,7 +681,7 @@ SparseFingerprint make_count_simulated_sparse_fingerprint(
         }
     }
 
-    return SparseFingerprint(topological_torsions_sparse_binary_spec(options), std::move(indices));
+    return {topological_torsions_sparse_binary_spec(options), std::move(indices)};
 }
 
 std::string topological_torsions_descriptor_key(const std::vector<std::uint32_t>& canonical_codes) {

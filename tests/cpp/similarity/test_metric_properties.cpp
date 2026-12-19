@@ -62,8 +62,7 @@ fingerprint::CountFingerprint count_from_values(const std::vector<std::uint32_t>
             counts.push_back(values[index]);
         }
     }
-    return fingerprint::CountFingerprint(count_spec(values.size()), std::move(indices),
-                                         std::move(counts));
+    return {count_spec(values.size()), std::move(indices), std::move(counts)};
 }
 
 std::vector<LabelledMetric> boolean_metrics() {

@@ -55,7 +55,7 @@ Batch::Batch(descriptor::Spec spec) : spec_(std::move(spec)), has_spec_(true) {}
 
 Batch Batch::FromDescriptorSets(const std::vector<Row>& descriptors) {
     if (descriptors.empty()) {
-        return Batch();
+        return {};
     }
 
     if (descriptors.front().SchemaPtr() != nullptr &&
@@ -165,23 +165,21 @@ void Batch::AppendTypedRow(const Row& descriptors) {
         const auto& values = descriptors.Values();
         for (std::size_t column_index = 0; column_index < columns_.size(); ++column_index) {
             auto& column = columns_[column_index];
-            const auto has_value = values[column_index].has_value();
+            const auto& value = values[column_index];
+            const auto has_value = value.has_value();
             column.validity.push_back(has_value ? 1u : 0u);
             switch (column.value_kind) {
                 case ValueKind::BOOL:
-                    column.bool_values.push_back(has_value && values[column_index]->AsBool() ? 1u
-                                                                                             : 0u);
+                    column.bool_values.push_back(has_value && value->AsBool() ? 1u : 0u);
                     break;
                 case ValueKind::INT:
-                    column.int_values.push_back(has_value ? values[column_index]->AsInt() : 0);
+                    column.int_values.push_back(has_value ? value->AsInt() : 0);
                     break;
                 case ValueKind::FLOAT:
-                    column.float_values.push_back(has_value ? values[column_index]->AsFloat()
-                                                            : 0.0);
+                    column.float_values.push_back(has_value ? value->AsFloat() : 0.0);
                     break;
                 case ValueKind::STRING:
-                    column.string_values.push_back(has_value ? values[column_index]->AsString()
-                                                             : "");
+                    column.string_values.push_back(has_value ? value->AsString() : "");
                     break;
                 case ValueKind::FLOAT_VECTOR:
                 case ValueKind::INT_VECTOR:
@@ -331,9 +329,9 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
     // an invalid selection throws immediately rather than after partial allocation, and that
     // column buffers hold enough values (a failed AppendTypedRow can desynchronize a column's
     // storage against row_ids_, leaving validity or the typed vector shorter than Size()).
-    for (std::size_t column = 0u; column < indices.size(); ++column) {
-        const auto& block = columns_[indices[column]];
-        const auto& definition = schema.Definition(indices[column]);
+    for (const auto column_index : indices) {
+        const auto& block = columns_[column_index];
+        const auto& definition = schema.Definition(column_index);
         matrix.names.push_back(definition.name);
 
         if (block.value_kind != ValueKind::FLOAT && block.value_kind != ValueKind::INT &&
@@ -370,12 +368,12 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
     // benefit. This pass must also follow the first one, which is what establishes that
     // validity and int_values each hold at least matrix.rows entries; indexing here is safe
     // only because of that.
-    for (std::size_t column = 0u; column < indices.size(); ++column) {
-        const auto& block = columns_[indices[column]];
+    for (const auto column_index : indices) {
+        const auto& block = columns_[column_index];
         if (block.value_kind != ValueKind::INT) {
             continue;
         }
-        const auto& definition = schema.Definition(indices[column]);
+        const auto& definition = schema.Definition(column_index);
 
         for (std::size_t row = 0u; row < matrix.rows; ++row) {
             // A missing Int slot holds a zero-filled placeholder that never reaches the cast,
@@ -384,7 +382,7 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
                 continue;
             }
             const auto int_value = block.int_values[row];
-            constexpr std::int64_t max_exact = std::int64_t{1} << 53;
+            constexpr auto max_exact = static_cast<std::int64_t>(std::uint64_t{1} << 53U);
             if (int_value > max_exact || int_value < -max_exact) {
                 throw std::invalid_argument(
                     "Descriptor column '" + definition.name +

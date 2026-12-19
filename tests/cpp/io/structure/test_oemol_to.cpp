@@ -1395,8 +1395,6 @@ TEST(ToOEMol, SeqresEditOnTheMoleculeDerivesLabelIdsAfresh) {
             EXPECT_EQ(after.entity_id, polymer->id) << after.name << " " << after.seq_num;
             ASSERT_TRUE(before.label_seq_id && after.label_seq_id)
                 << after.name << " " << after.seq_num;
-            // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
-            // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
             EXPECT_EQ(*after.label_seq_id, *before.label_seq_id + 1)
                 << after.name << " " << after.seq_num;
             ++moved;

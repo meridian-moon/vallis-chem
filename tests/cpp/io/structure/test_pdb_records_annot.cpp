@@ -84,8 +84,6 @@ TEST(PdbAnnot, ParsesModel) {
     EXPECT_EQ(s.connections[0].p1.symmetry, "1555");
     const std::optional<double>& distance = s.connections[0].distance;
     ASSERT_TRUE(distance.has_value());
-    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*distance, 2.0);
     EXPECT_EQ(s.connections[1].type, "metalc");
     EXPECT_EQ(s.connections[1].p1.atom, "ZN");

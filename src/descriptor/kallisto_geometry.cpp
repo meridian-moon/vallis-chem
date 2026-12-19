@@ -14,7 +14,7 @@
 namespace vallis::chem::descriptor {
 
 std::optional<std::vector<double>> detail::solve_dense_linear(std::vector<double> a,
-                                                              std::vector<double> b,
+                                                              const std::vector<double>& b,
                                                               std::size_t n) {
     // Validate dimensions
     if (a.size() != n * n) {
@@ -85,8 +85,7 @@ std::optional<std::vector<double>> detail::solve_dense_linear(std::vector<double
 }
 
 KallistoGeometryContext::KallistoGeometryContext(const OEChem::OEMolBase& mol,
-                                                 std::optional<int> charge)
-    : eligible_(false), atom_count_(0), charge_(0) {
+                                                 std::optional<int> charge) {
     atom_count_ = mol.NumAtoms();
 
     // Resolve charge first: use override if provided, otherwise sum formal charges
@@ -115,11 +114,11 @@ KallistoGeometryContext::KallistoGeometryContext(const OEChem::OEMolBase& mol,
     coords_bohr_.reserve(atom_count_);
     atom_indices_.reserve(atom_count_);
 
-    double coords_angstrom[3];
+    std::array<double, 3> coords_angstrom{};
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         // Get atomic number (1-based Z)
-        int z = atom->GetAtomicNum();
+        const auto z = static_cast<int>(atom->GetAtomicNum());
 
         // Check if Z is in supported range [1, 86]
         if (z < 1 || z > 86) {
@@ -133,7 +132,7 @@ KallistoGeometryContext::KallistoGeometryContext(const OEChem::OEMolBase& mol,
         atomic_numbers_.push_back(z);
 
         // Get coordinates
-        if (!mol.GetCoords(atom, coords_angstrom)) {
+        if (!mol.GetCoords(atom, coords_angstrom.data())) {
             // Failed to get coordinates: mark ineligible and return
             atomic_numbers_.clear();
             coords_bohr_.clear();

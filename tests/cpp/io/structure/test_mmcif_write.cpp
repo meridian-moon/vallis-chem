@@ -336,8 +336,6 @@ TEST(MmcifWrite, PatchKeepsEquivalentRawValueAndCreatesNothingTwice) {
     write_mmcif_block(s, out2);
     Structure back = MmcifDocument(out2.str(), "w").ReadBlock(0);
     ASSERT_TRUE(back.meta.resolution.has_value());
-    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_DOUBLE_EQ(*back.meta.resolution, 2.25);
 }
 

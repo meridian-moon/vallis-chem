@@ -1,3 +1,4 @@
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -50,7 +51,8 @@ Batch gapped_batch() {
 Batch full_rank_batch() {
     const auto schema = statistics_schema();
 
-    const double rows[4][2] = {{-1.0, -2.0}, {1.0, 2.0}, {-1.0, 2.0}, {1.0, -2.0}};
+    const std::array<std::array<double, 2>, 4> rows = {
+        {{-1.0, -2.0}, {1.0, 2.0}, {-1.0, 2.0}, {1.0, -2.0}}};
     std::vector<Row> sets;
     sets.reserve(4u);
     for (std::size_t row = 0u; row < 4u; ++row) {

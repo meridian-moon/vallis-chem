@@ -3,6 +3,7 @@
 #include "vallis/chem/descriptor/detail/stereo.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <limits>
@@ -23,7 +24,7 @@ namespace {
 constexpr const char* TOPOLOGICAL_ATOM_PAIR_COMPAT_VERSION = "TopologicalAtomPair-1.1.0";
 constexpr std::uint32_t NUM_TYPE_BITS = 4;
 constexpr std::uint32_t ATOM_NUMBER_TYPE_COUNT = 1u << NUM_TYPE_BITS;
-constexpr std::uint32_t ATOM_NUMBER_TYPES[ATOM_NUMBER_TYPE_COUNT] = {
+constexpr std::array<std::uint32_t, ATOM_NUMBER_TYPE_COUNT> ATOM_NUMBER_TYPES = {
     5u, 6u, 7u, 8u, 9u, 14u, 15u, 16u, 17u, 33u, 34u, 35u, 51u, 52u, 53u};
 constexpr std::uint32_t NUM_PI_BITS = 2;
 constexpr std::uint32_t MAX_NUM_PI = (1u << NUM_PI_BITS) - 1u;
@@ -470,7 +471,7 @@ fingerprint::Fingerprint make_standard_fingerprint(const OEChem::OEMolBase& mol,
                               words[event.bit_id / BITS_PER_WORD] |=
                                   1ULL << (event.bit_id % BITS_PER_WORD);
                           });
-    return fingerprint::Fingerprint(spec, std::move(words));
+    return {spec, std::move(words)};
 }
 
 fingerprint::Fingerprint make_count_simulated_fingerprint(const OEChem::OEMolBase& mol,
@@ -503,7 +504,7 @@ fingerprint::Fingerprint make_count_simulated_fingerprint(const OEChem::OEMolBas
             }
         }
     }
-    return fingerprint::Fingerprint(spec, std::move(words));
+    return {spec, std::move(words)};
 }
 
 fingerprint::Fingerprint make_profiled_fingerprint_from_events(const OEChem::OEMolBase& mol,
@@ -631,7 +632,7 @@ CountFingerprint make_count_fingerprint(const OEChem::OEMolBase& mol,
         counts.push_back(count);
     }
 
-    return CountFingerprint(atom_pair_count_spec(options), std::move(indices), std::move(counts));
+    return {atom_pair_count_spec(options), std::move(indices), std::move(counts)};
 }
 
 SparseFingerprint make_sparse_fingerprint(const OEChem::OEMolBase& mol,
@@ -648,7 +649,7 @@ SparseFingerprint make_sparse_fingerprint(const OEChem::OEMolBase& mol,
         indices.push_back(bit_id);
     }
 
-    return SparseFingerprint(atom_pair_sparse_binary_spec(options), std::move(indices));
+    return {atom_pair_sparse_binary_spec(options), std::move(indices)};
 }
 
 SparseFingerprint make_count_simulated_sparse_fingerprint(const OEChem::OEMolBase& mol,
@@ -676,7 +677,7 @@ SparseFingerprint make_count_simulated_sparse_fingerprint(const OEChem::OEMolBas
         }
     }
 
-    return SparseFingerprint(atom_pair_sparse_binary_spec(options), std::move(indices));
+    return {atom_pair_sparse_binary_spec(options), std::move(indices)};
 }
 
 CountFingerprint make_sparse_count_fingerprint(const OEChem::OEMolBase& mol,
@@ -701,8 +702,7 @@ CountFingerprint make_sparse_count_fingerprint(const OEChem::OEMolBase& mol,
         counts.push_back(count);
     }
 
-    return CountFingerprint(atom_pair_sparse_count_spec(options), std::move(indices),
-                            std::move(counts));
+    return {atom_pair_sparse_count_spec(options), std::move(indices), std::move(counts)};
 }
 
 std::string atom_pair_descriptor_key(std::uint32_t first_code, std::uint32_t second_code,

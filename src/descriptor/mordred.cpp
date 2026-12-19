@@ -14,6 +14,7 @@
 #include <iomanip>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -428,7 +429,7 @@ struct AtomicPropertyValue {
     double value;
 };
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 constexpr double kMissingAtomicProperty = -1.0;
 // RDKit's GetDistanceMatrix uses this sentinel for disconnected atom pairs.
 constexpr std::int64_t kMordredDisconnectedDistance = 100000000;
@@ -1867,6 +1868,8 @@ const std::vector<CrippenPattern>& crippen_patterns() {
         {"[NH1+0]([!#1;A,a])a", -0.5188, 3.0},
         {"[NH+0]=[!#1;A,a]", 0.08387, 1.757},
         {"[N+0](=[!#1;A,a])[!#1;A,a]", 0.1836, 2.428},
+        // Crippen's contribution for this type; it only lies near 1/pi.
+        // NOLINTNEXTLINE(modernize-use-std-numbers)
         {"[N+0]([A;!#1])([A;!#1])[A;!#1]", -0.3187, 1.839},
         {"[N+0](a)([!#1;A,a])[A;!#1]", -0.4458, 2.819},
         {"[N+0](a)(a)a", -0.4458, 2.819},
@@ -1991,7 +1994,7 @@ std::optional<detail::MordredCrippenAtomContributions> detail::compute_crippen_a
 
     std::vector<bool> assigned(contributions.atom_ids.size(), false);
     for (const auto& pattern : crippen_patterns()) {
-        if (!has_hydrogen_atom && std::string(pattern.smarts).rfind("[#1]", 0u) == 0u) {
+        if (!has_hydrogen_atom && std::string(pattern.smarts).starts_with("[#1]")) {
             continue;
         }
         OEChem::OESubSearch search(pattern.smarts);
@@ -2266,7 +2269,7 @@ bool is_gasteiger_conjugation_candidate(const OEChem::OEAtomBase& atom) {
     const auto atomic_number = static_cast<std::uint32_t>(atom.GetAtomicNum());
     const auto default_valence = gasteiger_default_valence(atomic_number);
     if (atom.GetFormalCharge() == 0 && default_valence.has_value() && *default_valence >= 0 &&
-        static_cast<int>(atom.GetValence()) > *default_valence) {
+        std::cmp_greater(atom.GetValence(), *default_valence)) {
         return false;
     }
 
@@ -2361,7 +2364,7 @@ void split_gasteiger_formal_charges(
             continue;
         }
 
-        double formal_charge = static_cast<double>(atom->GetFormalCharge());
+        auto formal_charge = static_cast<double>(atom->GetFormalCharge());
         std::vector<std::size_t> markers;
         if (std::fabs(formal_charge) <= eps || std::fabs(charges[atom_index]) >= eps) {
             continue;
@@ -4024,11 +4027,7 @@ std::optional<double> mordred_information_content_atom_mass(const OEChem::OEAtom
             break;
     }
 
-    const auto mass = mordred_mass(atomic_number);
-    if (!mass.has_value()) {
-        return std::nullopt;
-    }
-    return *mass;
+    return mordred_mass(atomic_number);
 }
 
 std::optional<double> shannon_entropy(const std::vector<double>& class_sizes,
@@ -4097,7 +4096,7 @@ MordredInformationContentValues compute_information_content_values(const OEChem:
             continue;
         }
 
-        values.ic[order] = *ic;
+        values.ic[order] = ic;
         values.tic[order] = static_cast<double>(atom_count) * *ic;
         values.sic[order] = divide_by_valid_log2(*ic, static_cast<double>(atom_count));
         values.bic[order] = divide_by_valid_log2(*ic, graph.bond_order_sum);
@@ -4340,9 +4339,9 @@ bool has_mordred_coordinates(const OEChem::OEMolBase& mol, unsigned int dimensio
         return false;
     }
 
-    double coords[3] = {0.0, 0.0, 0.0};
+    std::array<double, 3> coords = {0.0, 0.0, 0.0};
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (!mol.GetCoords(atom, coords)) {
+        if (!mol.GetCoords(atom, coords.data())) {
             return false;
         }
     }
@@ -4386,8 +4385,8 @@ std::optional<Mordred3DAtomSet> build_mordred_3d_atom_set(const OEChem::OEMolBas
             continue;
         }
 
-        double coords[3] = {0.0, 0.0, 0.0};
-        if (!mol.GetCoords(atom, coords)) {
+        std::array<double, 3> coords = {0.0, 0.0, 0.0};
+        if (!mol.GetCoords(atom, coords.data())) {
             return std::nullopt;
         }
 
@@ -4532,7 +4531,7 @@ std::vector<MordredMoRSEValues> compute_mordred_morse_values(
             property_values.values[distance_index] =
                 compute_mordred_morse_value(context->all_atom_set, *weights, distance_index);
         }
-        values.push_back(std::move(property_values));
+        values.push_back(property_values);
     }
     return values;
 }
@@ -5853,7 +5852,7 @@ void normalize_sphere_vertices(std::vector<std::array<double, 3>>& vertices, std
 }
 
 std::vector<std::array<double, 3>> build_mordred_cpsa_sphere_vertices() {
-    const auto t = (1.0 + std::sqrt(5.0)) / 2.0;
+    const auto t = std::numbers::phi;
     std::vector<std::array<double, 3>> vertices{
         {{-1.0, t, 0.0}}, {{1.0, t, 0.0}}, {{-1.0, -t, 0.0}}, {{1.0, -t, 0.0}},
         {{0.0, -1.0, t}}, {{0.0, 1.0, t}}, {{0.0, -1.0, -t}}, {{0.0, 1.0, -t}},
@@ -6092,8 +6091,10 @@ std::optional<MordredCPSASurfaceValues> compute_cpsa_surface_values(
             compute_cpsa_partial_surface_area(*surface_areas, *charges, version, false);
         values.ppsa[version] =
             compute_cpsa_partial_surface_area(*surface_areas, *charges, version, true);
-        if (values.pnsa[version].has_value() && values.ppsa[version].has_value()) {
-            values.dpsa[version] = *values.ppsa[version] - *values.pnsa[version];
+        const auto& pnsa = values.pnsa[version];
+        const auto& ppsa = values.ppsa[version];
+        if (pnsa.has_value() && ppsa.has_value()) {
+            values.dpsa[version] = *ppsa - *pnsa;
         }
     }
 
@@ -6101,13 +6102,15 @@ std::optional<MordredCPSASurfaceValues> compute_cpsa_surface_values(
         std::accumulate(surface_areas->begin(), surface_areas->end(), 0.0);
     if (std::isfinite(total_surface_area) && total_surface_area != 0.0) {
         for (std::size_t version = 1u; version <= 5u; ++version) {
-            if (values.pnsa[version].has_value()) {
-                values.fnsa[version] = *values.pnsa[version] / total_surface_area;
-                values.wnsa[version] = *values.pnsa[version] * total_surface_area / 1000.0;
+            const auto& pnsa = values.pnsa[version];
+            const auto& ppsa = values.ppsa[version];
+            if (pnsa.has_value()) {
+                values.fnsa[version] = *pnsa / total_surface_area;
+                values.wnsa[version] = *pnsa * total_surface_area / 1000.0;
             }
-            if (values.ppsa[version].has_value()) {
-                values.fpsa[version] = *values.ppsa[version] / total_surface_area;
-                values.wpsa[version] = *values.ppsa[version] * total_surface_area / 1000.0;
+            if (ppsa.has_value()) {
+                values.fpsa[version] = *ppsa / total_surface_area;
+                values.wpsa[version] = *ppsa * total_surface_area / 1000.0;
             }
         }
     }
@@ -6268,11 +6271,11 @@ MordredAutocorrelationValues compute_autocorrelation_values_from_properties(
     }
 
     for (std::size_t lag = 1u; lag < values.mats.size(); ++lag) {
-        if (!values.aatsc[lag].has_value()) {
+        const auto& aatsc = values.aatsc[lag];
+        if (!aatsc.has_value()) {
             continue;
         }
-        values.mats[lag] =
-            static_cast<double>(atom_count) * *values.aatsc[lag] / centered_sum_squares;
+        values.mats[lag] = static_cast<double>(atom_count) * *aatsc / centered_sum_squares;
 
         if (atom_count <= 1u || pair_counts[lag] == 0u) {
             continue;
@@ -6942,7 +6945,7 @@ std::optional<double> eta_beta_delta(const MordredEtaGraph& graph, std::size_t a
     }
 
     if (atom->IsAromatic() || atom->IsInRing() ||
-        *outer_electrons <= static_cast<int>(atom->GetValence())) {
+        std::cmp_less_equal(*outer_electrons, atom->GetValence())) {
         return 0.0;
     }
 
@@ -7237,7 +7240,8 @@ std::optional<MordredEtaValues> compute_eta_values(const OEChem::OEMolBase& mol,
     std::optional<double> eta_branch_ring;
     if (eta_reference_local.has_value() && atom_count > 1u) {
         const auto normal_local =
-            atom_count == 2u ? 1.0 : std::sqrt(2.0) + 0.5 * static_cast<double>(atom_count - 3u);
+            atom_count == 2u ? 1.0
+                             : std::numbers::sqrt2 + 0.5 * static_cast<double>(atom_count - 3u);
         eta_branch = normal_local - *eta_reference_local;
         eta_branch_ring = *eta_branch + 0.086 * static_cast<double>(ring_count);
     }

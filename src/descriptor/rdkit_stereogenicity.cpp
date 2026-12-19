@@ -868,7 +868,9 @@ detail::RDKitStereogenicity detail::rdkit_potential_stereogenicity(const OEChem:
                         for (const auto c : ctrl[i]) {
                             nbr_ranks.push_back(ranks[c]);
                         }
-                        const int parity = base_parity[i] ^ neighbor_rank_swap_parity(nbr_ranks);
+                        // Both parities are 0 or 1, so inequality is their XOR.
+                        const int parity =
+                            base_parity[i] != neighbor_rank_swap_parity(nbr_ranks) ? 1 : 0;
                         new_symbol = desc_symbol(i, parity);
                     }
                     fixed[i] = true;

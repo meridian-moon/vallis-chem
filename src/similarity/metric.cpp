@@ -31,113 +31,204 @@ void validate_tversky_parameter(double value, const char* name) {
 } // namespace
 
 Metric Metric::Euclidean() {
-    return Metric(MetricName::EUCLIDEAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
-                  {}, {});
+    return {
+        MetricName::EUCLIDEAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Manhattan() {
-    return Metric(MetricName::MANHATTAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
-                  {}, {});
+    return {
+        MetricName::MANHATTAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Chebyshev() {
-    return Metric(MetricName::CHEBYSHEV, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
-                  {}, {});
+    return {
+        MetricName::CHEBYSHEV, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Minkowski(double p) {
     validate_positive(p, "Minkowski p");
-    return Metric(MetricName::MINKOWSKI, MetricType::DISTANCE, MetricSpace::REAL, p, 1.0, 1.0, {},
-                  {}, {});
+    return {
+        MetricName::MINKOWSKI, MetricType::DISTANCE, MetricSpace::REAL, p, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Minkowski(double p, std::vector<double> weights) {
     validate_positive(p, "Minkowski p");
     validate_non_negative_weights(weights);
-    return Metric(MetricName::MINKOWSKI, MetricType::DISTANCE, MetricSpace::REAL, p, 1.0, 1.0,
-                  std::move(weights), {}, {});
+    return {MetricName::MINKOWSKI,
+            MetricType::DISTANCE,
+            MetricSpace::REAL,
+            p,
+            1.0,
+            1.0,
+            std::move(weights),
+            {},
+            {}};
 }
 
 Metric Metric::StandardizedEuclidean(std::vector<double> variances) {
-    return Metric(MetricName::STANDARDIZED_EUCLIDEAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0,
-                  1.0, 1.0, {}, std::move(variances), {});
+    return {MetricName::STANDARDIZED_EUCLIDEAN,
+            MetricType::DISTANCE,
+            MetricSpace::REAL,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            std::move(variances),
+            {}};
 }
 
 Metric Metric::Mahalanobis(std::vector<double> inverse_covariance) {
-    return Metric(MetricName::MAHALANOBIS, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0,
-                  {}, {}, std::move(inverse_covariance));
+    return {MetricName::MAHALANOBIS,
+            MetricType::DISTANCE,
+            MetricSpace::REAL,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            std::move(inverse_covariance)};
 }
 
 Metric Metric::Haversine() {
-    return Metric(MetricName::HAVERSINE, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
-                  {}, {});
+    return {
+        MetricName::HAVERSINE, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Hamming() {
-    return Metric(MetricName::HAMMING, MetricType::DISTANCE, MetricSpace::INTEGER, 2.0, 1.0, 1.0,
-                  {}, {}, {});
+    return {
+        MetricName::HAMMING, MetricType::DISTANCE, MetricSpace::INTEGER, 2.0, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Canberra() {
-    return Metric(MetricName::CANBERRA, MetricType::DISTANCE, MetricSpace::INTEGER, 2.0, 1.0, 1.0,
-                  {}, {}, {});
+    return {MetricName::CANBERRA,
+            MetricType::DISTANCE,
+            MetricSpace::INTEGER,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::BrayCurtis() {
-    return Metric(MetricName::BRAY_CURTIS, MetricType::DISTANCE, MetricSpace::INTEGER, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return {MetricName::BRAY_CURTIS,
+            MetricType::DISTANCE,
+            MetricSpace::INTEGER,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::Jaccard() {
-    return Metric(MetricName::JACCARD, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
-                  {}, {}, {});
+    return {
+        MetricName::JACCARD, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Matching() {
-    return Metric(MetricName::MATCHING, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
-                  {}, {}, {});
+    return {MetricName::MATCHING,
+            MetricType::DISTANCE,
+            MetricSpace::BOOLEAN,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::Dice() {
-    return Metric(MetricName::DICE, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0, {},
-                  {}, {});
+    return {
+        MetricName::DICE, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0, {}, {}, {}};
 }
 
 Metric Metric::Kulsinski() {
-    return Metric(MetricName::KULSINSKI, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
-                  {}, {}, {});
+    return {MetricName::KULSINSKI,
+            MetricType::DISTANCE,
+            MetricSpace::BOOLEAN,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::RogersTanimoto() {
-    return Metric(MetricName::ROGERS_TANIMOTO, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return {MetricName::ROGERS_TANIMOTO,
+            MetricType::DISTANCE,
+            MetricSpace::BOOLEAN,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::RussellRao() {
-    return Metric(MetricName::RUSSELL_RAO, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return {MetricName::RUSSELL_RAO,
+            MetricType::DISTANCE,
+            MetricSpace::BOOLEAN,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::SokalMichener() {
-    return Metric(MetricName::SOKAL_MICHENER, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return {MetricName::SOKAL_MICHENER,
+            MetricType::DISTANCE,
+            MetricSpace::BOOLEAN,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::SokalSneath() {
-    return Metric(MetricName::SOKAL_SNEATH, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return {MetricName::SOKAL_SNEATH,
+            MetricType::DISTANCE,
+            MetricSpace::BOOLEAN,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::Tanimoto() {
-    return Metric(MetricName::TANIMOTO, MetricType::SIMILARITY, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
-                  {}, {}, {});
+    return {MetricName::TANIMOTO,
+            MetricType::SIMILARITY,
+            MetricSpace::BOOLEAN,
+            2.0,
+            1.0,
+            1.0,
+            {},
+            {},
+            {}};
 }
 
 Metric Metric::Tversky(double alpha, double beta) {
     validate_tversky_parameter(alpha, "alpha");
     validate_tversky_parameter(beta, "beta");
-    return Metric(MetricName::TVERSKY, MetricType::SIMILARITY, MetricSpace::BOOLEAN, 2.0, alpha,
-                  beta, {}, {}, {});
+    return {MetricName::TVERSKY,
+            MetricType::SIMILARITY,
+            MetricSpace::BOOLEAN,
+            2.0,
+            alpha,
+            beta,
+            {},
+            {},
+            {}};
 }
 
 MetricName Metric::Name() const { return name_; }

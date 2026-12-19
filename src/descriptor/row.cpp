@@ -22,13 +22,16 @@ struct CountedDescriptorView {
 std::optional<CountedDescriptorView> counted_descriptor_view(
     const std::shared_ptr<const descriptor::Schema>& schema,
     const std::vector<std::optional<descriptor::Value>>& values) {
-    if (schema == nullptr || schema->Size() != 1u || values.size() != 1u ||
-        !values[0].has_value()) {
+    if (schema == nullptr || schema->Size() != 1u || values.size() != 1u) {
+        return std::nullopt;
+    }
+    const auto& first = values[0];
+    if (!first.has_value()) {
         return std::nullopt;
     }
 
     const auto& definition = schema->Definition(0);
-    const auto& value = *values[0];
+    const auto& value = *first;
     if (definition.value_kind != value.Kind()) {
         return std::nullopt;
     }
@@ -192,33 +195,33 @@ Row::Row(std::shared_ptr<const descriptor::Schema> schema,
 
 Row Row::FromStrings(descriptor::Spec spec, const std::vector<std::string>& keys) {
     auto [canonical_keys, counts] = aggregate_keys(keys);
-    return Row(std::move(spec), std::move(canonical_keys), std::move(counts));
+    return {std::move(spec), std::move(canonical_keys), std::move(counts)};
 }
 
 Row Row::FromIntegers(descriptor::Spec spec, const std::vector<std::int64_t>& keys) {
     auto [canonical_keys, counts] = aggregate_keys(keys);
-    return Row(std::move(spec), std::move(canonical_keys), std::move(counts));
+    return {std::move(spec), std::move(canonical_keys), std::move(counts)};
 }
 
 Row Row::FromFloats(descriptor::Spec spec, const std::vector<double>& keys) {
     validate_float_keys(keys);
     auto [canonical_keys, counts] = aggregate_keys(keys);
-    return Row(std::move(spec), std::move(canonical_keys), std::move(counts));
+    return {std::move(spec), std::move(canonical_keys), std::move(counts)};
 }
 
 Row Row::FromStringCounts(descriptor::Spec spec, const std::vector<std::string>& keys,
                           const std::vector<std::uint32_t>& counts) {
-    return Row(std::move(spec), keys, counts);
+    return {std::move(spec), keys, counts};
 }
 
 Row Row::FromIntegerCounts(descriptor::Spec spec, const std::vector<std::int64_t>& keys,
                            const std::vector<std::uint32_t>& counts) {
-    return Row(std::move(spec), keys, counts);
+    return {std::move(spec), keys, counts};
 }
 
 Row Row::FromFloatCounts(descriptor::Spec spec, const std::vector<double>& keys,
                          const std::vector<std::uint32_t>& counts) {
-    return Row(std::move(spec), keys, counts);
+    return {std::move(spec), keys, counts};
 }
 
 const descriptor::Spec& Row::Spec() const {
@@ -399,10 +402,14 @@ const descriptor::Value& Row::Value(const std::string& name) const {
 }
 
 const descriptor::Value& Row::Value(std::size_t index) const {
-    if (index >= values_.size() || !values_[index].has_value()) {
+    if (index >= values_.size()) {
         throw std::invalid_argument("Descriptor value is missing.");
     }
-    return *values_[index];
+    const auto& value = values_[index];
+    if (!value.has_value()) {
+        throw std::invalid_argument("Descriptor value is missing.");
+    }
+    return *value;
 }
 
 const std::vector<std::optional<descriptor::Value>>& Row::Values() const { return values_; }
@@ -423,7 +430,7 @@ Row Row::Subset(const std::vector<std::string>& names) const {
         const auto index = schema_->IndexOf(name);
         projected_values.push_back(values_[index]);
     }
-    return Row(std::move(projected_schema), std::move(projected_values), row_id_);
+    return {projected_schema, std::move(projected_values), row_id_};
 }
 
 Row Row::Subset(const Selection& selection) const {
@@ -468,13 +475,13 @@ void Row::ValidateTypedStorage() const {
         throw std::invalid_argument("Descriptor set value count must match schema size.");
     }
     for (std::size_t index = 0; index < values_.size(); ++index) {
-        if (!values_[index].has_value()) {
+        const auto& value = values_[index];
+        if (!value.has_value()) {
             continue;
         }
         const auto& definition = schema_->Definition(index);
-        validate_descriptor_value_kind(values_[index]->Kind(), definition.value_kind,
-                                       definition.name);
-        validate_descriptor_value_shape(*values_[index], definition);
+        validate_descriptor_value_kind(value->Kind(), definition.value_kind, definition.name);
+        validate_descriptor_value_shape(*value, definition);
     }
 }
 
@@ -520,6 +527,6 @@ void RowBuilder::Set(std::size_t index, descriptor::Value value) {
 
 Prerequisites RowBuilder::AvailablePrerequisites() const { return available_prerequisites_; }
 
-Row RowBuilder::Build(std::string row_id) const { return Row(schema_, values_, std::move(row_id)); }
+Row RowBuilder::Build(std::string row_id) const { return {schema_, values_, std::move(row_id)}; }
 
 } // namespace vallis::chem::descriptor

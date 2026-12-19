@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -19,10 +20,10 @@ namespace vallis::chem::descriptor {
 
 namespace {
 
-// M_PI is a POSIX extension that MSVC only exposes when _USE_MATH_DEFINES is
-// defined ahead of every <cmath> inclusion, transitive ones included. Carrying
-// our own constant avoids depending on translation-unit include order.
-constexpr double PI = 3.14159265358979323846;
+// Not M_PI: it is a POSIX extension that MSVC only exposes when
+// _USE_MATH_DEFINES is defined ahead of every <cmath> inclusion, transitive
+// ones included.
+constexpr double PI = std::numbers::pi;
 
 /// Compute Sterimol L/B1/B5 from precomputed coords and vdW radii.
 ///
@@ -152,8 +153,7 @@ Sterimol sterimol_from_geometry(const std::vector<std::array<double, 3>>& coords
 
     // B1/B5: 360-slice y-z scan
     constexpr int slices = 360;
-    constexpr double pi = 3.141592653589793;
-    constexpr double step = 2.0 * pi / 359.0; // linspace(0, 2π, 360) has 360 points, step = 2π/359
+    constexpr double step = 2.0 * PI / 359.0; // linspace(0, 2π, 360) has 360 points, step = 2π/359
 
     double bmin_val = std::numeric_limits<double>::infinity();
     double bmax_val = -std::numeric_limits<double>::infinity();
@@ -580,7 +580,7 @@ std::vector<double> detail::polarizabilities(const KallistoGeometryContext& ctx)
         for (int j = 0; j < detail::D4_REFN[ia]; ++j) {
             // refis = refsys[j][ia] - 1 (converts from 1-based to 0-based index)
             const int refis = detail::D4_REFSYS[j][ia] - 1;
-            const double refiz = static_cast<double>(detail::D4_ZEFF[refis]);
+            const auto refiz = static_cast<double>(detail::D4_ZEFF[refis]);
 
             // Compute alpha[jj] for this reference system
             for (int jj = 0; jj < 23; ++jj) {
@@ -642,7 +642,7 @@ std::vector<double> detail::polarizabilities(const KallistoGeometryContext& ctx)
     for (std::size_t i = 0; i < nat; ++i) {
         const int zi = atomic_numbers[i];
         const int ia = zi - 1;
-        const double iz = static_cast<double>(detail::D4_ZEFF[ia]);
+        const auto iz = static_cast<double>(detail::D4_ZEFF[ia]);
 
         for (int ii = 0; ii < detail::D4_REFN[ia]; ++ii) {
             k = itbl[ii][i];
@@ -689,7 +689,7 @@ std::shared_ptr<const descriptor::Schema> kallisto_atom_schema() {
             const char* description;
         };
 
-        static constexpr ColumnDef kColumns[] = {
+        static constexpr std::array<ColumnDef, 8> kColumns{{
             {"cn_erf", "", "Error-function coordination number"},
             {"cn_cov", "", "Covalent coordination number (electronegativity-weighted)"},
             {"cn_exp", "", "Exponential coordination number"},
@@ -698,10 +698,10 @@ std::shared_ptr<const descriptor::Schema> kallisto_atom_schema() {
             {"alp", "Bohr^3", "Atomic polarizability (charge-dependent, D4 method)"},
             {"vdw_rahm", "Bohr", "van der Waals radius (Rahm parameters)"},
             {"vdw_truhlar", "Bohr", "van der Waals radius (Truhlar parameters)"},
-        };
+        }};
 
         std::vector<descriptor::Definition> definitions;
-        definitions.reserve(sizeof(kColumns) / sizeof(kColumns[0]));
+        definitions.reserve(kColumns.size());
 
         for (const auto& col : kColumns) {
             descriptor::Definition def;
@@ -788,7 +788,7 @@ AtomRow kallisto_atoms(const OEChem::OEMolBase& mol, std::optional<int> charge) 
     // Get OpenEye atom indices from context (guaranteed aligned with geometry)
     std::vector<std::uint32_t> atom_indices = ctx.AtomIndices();
 
-    return AtomRow(schema, std::move(atom_indices), std::move(columns));
+    return {schema, std::move(atom_indices), std::move(columns)};
 }
 
 KallistoAtomSource::KallistoAtomSource(std::optional<int> charge) : charge_(charge) {}
@@ -876,14 +876,14 @@ std::shared_ptr<const descriptor::Schema> kallisto_bond_schema() {
             const char* description;
         };
 
-        static constexpr ColumnDef kColumns[] = {
+        static constexpr std::array<ColumnDef, 3> kColumns{{
             {"sterimol_L", "Sterimol L: maximum projection along bond axis + vdW"},
             {"sterimol_B1", "Sterimol B1: minimum perpendicular radius"},
             {"sterimol_B5", "Sterimol B5: maximum perpendicular radius"},
-        };
+        }};
 
         std::vector<descriptor::Definition> definitions;
-        definitions.reserve(sizeof(kColumns) / sizeof(kColumns[0]));
+        definitions.reserve(kColumns.size());
 
         for (const auto& col : kColumns) {
             descriptor::Definition def;
@@ -977,13 +977,13 @@ BondRow kallisto_bonds(const OEChem::OEMolBase& mol) {
             // Guard against non-finite Sterimol values (e.g., degenerate case of
             // two bonded atoms at identical coordinates). Emit missing rather than NaN.
             if (std::isfinite(s.l) && std::isfinite(s.b1) && std::isfinite(s.b5)) {
-                columns[0].push_back(s.l);
-                columns[1].push_back(s.b1);
-                columns[2].push_back(s.b5);
+                columns[0].emplace_back(s.l);
+                columns[1].emplace_back(s.b1);
+                columns[2].emplace_back(s.b5);
             } else {
-                columns[0].push_back(std::nullopt);
-                columns[1].push_back(std::nullopt);
-                columns[2].push_back(std::nullopt);
+                columns[0].emplace_back(std::nullopt);
+                columns[1].emplace_back(std::nullopt);
+                columns[2].emplace_back(std::nullopt);
             }
         }
 
@@ -994,18 +994,18 @@ BondRow kallisto_bonds(const OEChem::OEMolBase& mol) {
             // Guard against non-finite Sterimol values (e.g., degenerate case of
             // two bonded atoms at identical coordinates). Emit missing rather than NaN.
             if (std::isfinite(s.l) && std::isfinite(s.b1) && std::isfinite(s.b5)) {
-                columns[0].push_back(s.l);
-                columns[1].push_back(s.b1);
-                columns[2].push_back(s.b5);
+                columns[0].emplace_back(s.l);
+                columns[1].emplace_back(s.b1);
+                columns[2].emplace_back(s.b5);
             } else {
-                columns[0].push_back(std::nullopt);
-                columns[1].push_back(std::nullopt);
-                columns[2].push_back(std::nullopt);
+                columns[0].emplace_back(std::nullopt);
+                columns[1].emplace_back(std::nullopt);
+                columns[2].emplace_back(std::nullopt);
             }
         }
     }
 
-    return BondRow(schema, std::move(bond_endpoints), std::move(columns));
+    return {schema, std::move(bond_endpoints), std::move(columns)};
 }
 
 std::shared_ptr<const descriptor::Schema> KallistoBondSource::Schema() const {

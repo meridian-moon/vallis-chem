@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <oechem.h>
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <unordered_set>
@@ -65,7 +66,7 @@ void expect_subset_matches_all(const char* smiles, const std::vector<std::string
 }
 
 // A representative panel spanning small, ring, hetero, and branched molecules.
-constexpr const char* kPanel[] = {
+constexpr std::array kPanel = {
     "CC(=O)OC1=CC=CC=C1C(=O)O", // aspirin
     "c1ccccc1",                 // benzene
     "C1CCCCC1",                 // cyclohexane

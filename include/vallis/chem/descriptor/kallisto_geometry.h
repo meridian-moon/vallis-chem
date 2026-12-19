@@ -31,8 +31,8 @@ namespace detail {
 ///
 /// Uses Gaussian elimination with partial pivoting. A pivot is considered
 /// singular if its absolute value is below 1e-12.
-std::optional<std::vector<double>> solve_dense_linear(std::vector<double> a, std::vector<double> b,
-                                                      std::size_t n);
+std::optional<std::vector<double>> solve_dense_linear(std::vector<double> a,
+                                                      const std::vector<double>& b, std::size_t n);
 
 } // namespace detail
 
@@ -100,12 +100,12 @@ public:
     const std::vector<std::uint32_t>& AtomIndices() const;
 
 private:
-    bool eligible_;
-    std::size_t atom_count_;
+    bool eligible_ = false;
+    std::size_t atom_count_ = 0;
     std::vector<int> atomic_numbers_;
     std::vector<std::array<double, 3>> coords_bohr_;
     std::vector<std::uint32_t> atom_indices_;
-    int charge_;
+    int charge_ = 0;
 
     // Lazy caches for computed properties
     mutable std::optional<std::vector<double>> covalent_cn_cache_;

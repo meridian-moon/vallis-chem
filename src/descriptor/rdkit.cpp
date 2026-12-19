@@ -1557,7 +1557,7 @@ std::optional<std::array<double, N + 1>> rdkit_vsa_bin_accumulate(
 template <std::size_t BinCount>
 void rdkit_emit_vsa_family(RequestGatedBuilder& builder, const char* prefix,
                            const std::array<double, BinCount>& values, int excluded_bin) {
-    for (int bin = 1; bin <= static_cast<int>(BinCount); ++bin) {
+    for (int bin = 1; std::cmp_less_equal(bin, BinCount); ++bin) {
         if (bin == excluded_bin) {
             continue;
         }
@@ -1975,6 +1975,9 @@ struct QEDAdsParameter {
 enum class QEDProperty { MW, ALOGP, HBA, HBD, PSA, ROTB, AROM, ALERTS };
 constexpr std::size_t kQEDPropertyCount = 8u;
 
+// Fitted coefficients; 1.618662227 and 0.576295591 only lie near phi and the
+// Euler-Mascheroni constant.
+// NOLINTBEGIN(modernize-use-std-numbers)
 /// \brief RDKit's ``adsParameters`` table, transcribed verbatim from QED.py.
 constexpr std::array<QEDAdsParameter, kQEDPropertyCount> kQEDAdsParameters{{
     // MW
@@ -1994,6 +1997,7 @@ constexpr std::array<QEDAdsParameter, kQEDPropertyCount> kQEDAdsParameters{{
     // ALERTS
     {0.010000000, 1199.094025, -0.09002883, 0.000000001, 0.185904477, 0.875193782, 417.7253140},
 }};
+// NOLINTEND(modernize-use-std-numbers)
 
 /// \brief RDKit's default ``WEIGHT_MEAN`` QED weights, in property order.
 constexpr std::array<double, kQEDPropertyCount> kQEDWeightMean{
@@ -2059,6 +2063,8 @@ constexpr std::array<const char*, 116> kQEDStructuralAlertSmarts{{
     "a31a(a2a(aa1)aaaa2)aaaa3",
     "a1aa2a3a(a1)A=AA=A3=AA=A2",
     "c1cc([NH2])ccc1",
+    // One SMARTS, split across two adjacent literals to fit the line limit.
+    // NOLINTNEXTLINE(bugprone-suspicious-missing-comma)
     "[Hg,Fe,As,Sb,Zn,Se,se,Te,B,Si,Na,Ca,Ge,Ag,Mg,K,Ba,Sr,Be,Ti,Mo,Mn,Ru,Pd,Ni,Cu,Au,Cd,"
     "Al,Ga,Sn,Rh,Tl,Bi,Nb,Li,Pb,Hf,Ho]",
     "I",

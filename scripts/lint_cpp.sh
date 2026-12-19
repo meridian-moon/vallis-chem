@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Check the health and io modules' C++ with clang-format and clang-tidy; exit
-# non-zero on any finding.
+# Check the health, io, fingerprint, descriptor and similarity modules' C++
+# (and the src/detail helpers they share) with clang-format and clang-tidy;
+# exit non-zero on any finding.
 #
 # Usage: bash scripts/lint_cpp.sh <build-dir>
 #   <build-dir> must hold the compile_commands.json clang-tidy reads.
@@ -24,23 +25,44 @@ cd "$repo_root"
 lint_dirs=(
     include/vallis/chem/health.h include/vallis/chem/health src/health tests/cpp/health
     include/vallis/chem/io.h include/vallis/chem/io src/io tests/cpp/io
+    include/vallis/chem/fingerprint.h include/vallis/chem/fingerprint src/fingerprint
+    tests/cpp/fingerprint
+    include/vallis/chem/descriptor.h include/vallis/chem/descriptor src/descriptor
+    tests/cpp/descriptor
+    include/vallis/chem/similarity.h include/vallis/chem/similarity src/similarity
+    tests/cpp/similarity
+    src/detail
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }
 # arrow_abi.h is Apache Arrow's C Data Interface header, vendored unchanged.
 listing=$(grep -v '^include/vallis/chem/io/detail/arrow_abi\.h$' <<<"$listing" || true)
+# The kallisto data tables are written by
+# tests/python/descriptor/generate_kallisto_data.py, and
+# tests/python/test_descriptor_generators.py compares them with the generator's
+# output byte for byte, so they must never be reformatted by hand. clang-tidy
+# still checks them (format_listing is the only list they leave).
+format_listing=$(grep -vE '^(include/vallis/chem/descriptor/detail/kallisto_data\.h|src/descriptor/kallisto_data\.cpp)$' \
+    <<<"$listing" || true)
 # grep exits 1 on no match; "|| true" lets the empty-list guard report it.
 format_files=()
 while IFS= read -r f; do format_files+=("$f"); done \
-    < <(grep -E '\.(h|hpp|cpp)$' <<<"$listing" || true)
+    < <(grep -E '\.(h|hpp|cpp)$' <<<"$format_listing" || true)
 if [[ ${#format_files[@]} -eq 0 ]]; then
     echo "error: no C++ files to lint" >&2
     exit 2
 fi
 # Headers are checked through the translation units that include them
 # (.clang-tidy's HeaderFilterRegex); they have no compile command of their own.
+# kallisto_data.cpp (kallisto's tables) and mordred_schema.cpp (Mordred's
+# descriptor definitions, JSON parameters as escaped literals) are generated
+# data: tests/python/test_descriptor_generators.py holds them to their
+# generators' output, so clang-tidy's findings there (C arrays, data that lies
+# near std::numbers constants, raw-string candidates) would have to be fixed in
+# the generators.
 tidy_files=()
 while IFS= read -r f; do tidy_files+=("$f"); done \
-    < <(grep -E '\.cpp$' <<<"$listing" || true)
+    < <(grep -E '\.cpp$' <<<"$listing" \
+        | grep -vE '^src/descriptor/(kallisto_data|mordred_schema)\.cpp$' || true)
 
 status=0
 

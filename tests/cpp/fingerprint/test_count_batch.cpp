@@ -29,7 +29,7 @@ fingerprint::Spec binary_spec() {
 
 CountFingerprint count_fp(std::vector<std::uint32_t> indices, std::vector<std::uint32_t> counts,
                           std::uint64_t size_bits = 128) {
-    return CountFingerprint(counted_spec(size_bits), std::move(indices), std::move(counts));
+    return {counted_spec(size_bits), std::move(indices), std::move(counts)};
 }
 
 } // namespace

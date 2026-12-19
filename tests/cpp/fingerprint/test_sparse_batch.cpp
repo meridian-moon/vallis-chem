@@ -31,7 +31,7 @@ fingerprint::Spec counted_spec() {
 
 SparseFingerprint sparse_fp(std::vector<std::uint32_t> indices,
                             std::uint64_t size_bits = std::numeric_limits<std::uint64_t>::max()) {
-    return SparseFingerprint(sparse_binary_spec(size_bits), std::move(indices));
+    return {sparse_binary_spec(size_bits), std::move(indices)};
 }
 
 } // namespace

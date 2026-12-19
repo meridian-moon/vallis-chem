@@ -15,7 +15,7 @@ TEST(CalculatorTest, FirstWinsDropsLaterCanonicalDuplicate) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<MordredSource>());
     entries.emplace_back(std::make_shared<PropertySource>());
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     const auto& schema = calc.Schema();
     // Mordred registered first keeps "MW"; OpenEye "MolecularWeight" (same canonical_id) is
     // dropped.
@@ -31,7 +31,7 @@ TEST(CalculatorTest, FirstWinsDropsLaterCanonicalDuplicate) {
 TEST(CalculatorTest, SelectionNarrowsSourceBeforeDedup) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<PropertySource>(), Selection::Names({"HBA"}));
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     EXPECT_EQ(calc.Schema().Size(), 1u);
     EXPECT_TRUE(calc.Schema().Contains("HBA"));
 }
@@ -72,19 +72,19 @@ TEST(CalculatorTest, UnresolvedNameCollisionThrows) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<FixedSource>(single_column("X")));
     entries.emplace_back(std::make_shared<FixedSource>(single_column("X")));
-    EXPECT_THROW(Calculator(std::move(entries)), std::invalid_argument);
+    EXPECT_THROW(Calculator{entries}, std::invalid_argument);
 }
 
 TEST(CalculatorTest, NullSourceThrows) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::shared_ptr<const Source>{});
-    EXPECT_THROW(Calculator(std::move(entries)), std::invalid_argument);
+    EXPECT_THROW(Calculator{entries}, std::invalid_argument);
 }
 
 TEST(CalculatorTest, NullSchemaThrows) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<FixedSource>(nullptr));
-    EXPECT_THROW(Calculator(std::move(entries)), std::invalid_argument);
+    EXPECT_THROW(Calculator{entries}, std::invalid_argument);
 }
 
 TEST(CalculatorTest, EmptyCalculatorHasEmptyValidSchema) {
@@ -96,7 +96,7 @@ TEST(CalculatorTest, FullySelectedEmptyIsValid) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<PropertySource>(),
                          Selection::Names({})); // selects nothing
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     EXPECT_EQ(calc.Schema().Size(), 0u);
 }
 
@@ -104,7 +104,7 @@ TEST(CalculatorTest, ComputeMergesKeptColumns) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<MordredSource>());
     entries.emplace_back(std::make_shared<PropertySource>());
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
     const auto row = calc.Compute(mol);
@@ -134,7 +134,7 @@ TEST(CalculatorTest, SharedContextMatchesStandaloneSourceValues) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<MordredSource>());
     entries.emplace_back(std::make_shared<PropertySource>());
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     const Row merged = calc.Compute(mol);
 
     ASSERT_TRUE(merged.Has("MW"));      // Mordred-owned
@@ -152,7 +152,7 @@ TEST(CalculatorTest, PassesPerSourceRequestAndKeepsValues) {
     // this locks that request-passing is value-safe before any source prunes.
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<MordredSource>(), Selection::Names({"MW", "nAtom"}));
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
     const auto row = calc.Compute(mol);
@@ -173,13 +173,13 @@ TEST(CalculatorTest, PrunedCalculatorMatchesUnprunedSurvivors) {
     // Unpruned: full Mordred.
     std::vector<SourceEntry> full_entries;
     full_entries.emplace_back(std::make_shared<MordredSource>());
-    Calculator full(std::move(full_entries));
+    Calculator full(full_entries);
     const auto full_row = full.Compute(mol);
     // Pruned: only two Mordred columns survive selection.
     std::vector<SourceEntry> narrow_entries;
     narrow_entries.emplace_back(std::make_shared<MordredSource>(),
                                 Selection::Names({"MW", "ATS0dv"}));
-    Calculator narrow(std::move(narrow_entries));
+    Calculator narrow(narrow_entries);
     const auto narrow_row = narrow.Compute(mol);
     // Byte-identical value-invariance: compare Value directly (operator==),
     // not EXPECT_DOUBLE_EQ which would tolerate small ULP drift.
@@ -193,7 +193,7 @@ TEST(CalculatorTest, PrunedCalculatorMatchesUnprunedSurvivors) {
 TEST(CalculatorTest, CalculateBatchEqualsPerRowComputeInOrder) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<MordredSource>());
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     OEChem::OEGraphMol a, b;
     ASSERT_TRUE(OEChem::OESmilesToMol(a, "CCO"));
     ASSERT_TRUE(OEChem::OESmilesToMol(b, "c1ccccc1"));
@@ -209,7 +209,7 @@ TEST(CalculatorTest, CalculateBatchEqualsPerRowComputeInOrder) {
 TEST(CalculatorTest, CalculateBatchRejectsNullMoleculePointer) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<MordredSource>());
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     std::vector<const OEChem::OEMolBase*> mols{nullptr};
     EXPECT_THROW(calc.CalculateBatch(mols), std::invalid_argument);
 }
@@ -221,7 +221,7 @@ TEST(CalculatorTest, EmptySelectedSourceIsNotComputed) {
                          Selection::Names({}));
     // A real source gives the calculator a non-empty schema to merge into.
     entries.emplace_back(std::make_shared<MordredSource>());
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     EXPECT_FALSE(calc.Schema().Contains("Boom"));
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
@@ -231,7 +231,7 @@ TEST(CalculatorTest, EmptySelectedSourceIsNotComputed) {
 TEST(CalculatorTest, CalculateBatchAllowsDuplicateMoleculePointer) {
     std::vector<SourceEntry> entries;
     entries.emplace_back(std::make_shared<MordredSource>());
-    Calculator calc(std::move(entries));
+    Calculator calc(entries);
     OEChem::OEGraphMol a;
     ASSERT_TRUE(OEChem::OESmilesToMol(a, "CCO"));
     const OEChem::OEMolBase& base_a = a;

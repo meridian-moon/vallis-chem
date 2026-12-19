@@ -27,7 +27,7 @@ CountBatch::CountBatch(fingerprint::Spec spec)
 
 CountBatch CountBatch::FromFingerprints(const std::vector<CountFingerprint>& fingerprints) {
     if (fingerprints.empty()) {
-        return CountBatch();
+        return {};
     }
 
     CountBatch batch(fingerprints.front().Spec());

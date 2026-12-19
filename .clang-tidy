@@ -8,6 +8,13 @@
 #   performance-enum-size               SWIG and JSON code expect plain int enums
 #   modernize-use-designated-initializers  C++20 came for Arrow, not for a style rewrite
 #   modernize-use-ranges                 C++20 came for Arrow, not for a style rewrite
+#   performance-no-int-to-ptr           the batch and comparison APIs hand buffers to and
+#                                       from Python as integer addresses by design
+# bugprone-signed-bitwise ignores positive integer literals, so shift counts
+# such as the 63 in `std::size_t{1} << 63` are not flagged; signed operands are.
+# ExcludeHeaderFilterRegex drops kallisto_data.h: it is generated data (see
+# tests/python/descriptor/generate_kallisto_data.py) whose C arrays are what the
+# generator emits. scripts/lint_cpp.sh leaves the other generated sources out.
 Checks: >
   -*,
   bugprone-*,
@@ -19,8 +26,12 @@ Checks: >
   -bugprone-easily-swappable-parameters,
   -performance-enum-size,
   -modernize-use-designated-initializers,
-  -modernize-use-ranges
+  -modernize-use-ranges,
+  -performance-no-int-to-ptr
 WarningsAsErrors: ''
-HeaderFilterRegex: '.*/(include/vallis/chem/(health|io)|src/(health|io)|tests/cpp/(health|io))/.*'
+HeaderFilterRegex: '.*/(include/vallis/chem/(health|io|fingerprint|descriptor|similarity)(\.h|/.*)|src/(health|io|fingerprint|descriptor|similarity|detail)/.*|tests/cpp/(health|io|fingerprint|descriptor|similarity)/.*)'
+ExcludeHeaderFilterRegex: '.*/include/vallis/chem/descriptor/detail/kallisto_data\.h'
 FormatStyle: file
+CheckOptions:
+  bugprone-signed-bitwise.IgnorePositiveIntegerLiterals: true
 ...

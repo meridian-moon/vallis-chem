@@ -27,7 +27,7 @@ SparseBatch::SparseBatch(fingerprint::Spec spec)
 
 SparseBatch SparseBatch::FromFingerprints(const std::vector<SparseFingerprint>& fingerprints) {
     if (fingerprints.empty()) {
-        return SparseBatch();
+        return {};
     }
 
     SparseBatch batch(fingerprints.front().Spec());

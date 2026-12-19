@@ -68,8 +68,8 @@ AtomRow::AtomRow(std::shared_ptr<const descriptor::Schema> schema,
     }
     validate_column_count(columns_.size(), schema_->Size());
     const auto expected_rows = atom_indices_.size();
-    for (std::size_t col = 0; col < columns_.size(); ++col) {
-        if (columns_[col].size() != expected_rows) {
+    for (const auto& column : columns_) {
+        if (column.size() != expected_rows) {
             throw std::invalid_argument("Column length does not match atom count.");
         }
     }
@@ -77,7 +77,7 @@ AtomRow::AtomRow(std::shared_ptr<const descriptor::Schema> schema,
 
 AtomRow AtomRow::Empty(std::shared_ptr<const descriptor::Schema> schema) {
     std::vector<std::vector<std::optional<double>>> empty_columns(schema->Size());
-    return AtomRow(std::move(schema), {}, std::move(empty_columns));
+    return {std::move(schema), {}, std::move(empty_columns)};
 }
 
 const descriptor::Schema& AtomRow::Schema() const { return *schema_; }
@@ -110,8 +110,8 @@ BondRow::BondRow(std::shared_ptr<const descriptor::Schema> schema,
     }
     validate_column_count(columns_.size(), schema_->Size());
     const auto expected_rows = bond_endpoints_.size();
-    for (std::size_t col = 0; col < columns_.size(); ++col) {
-        if (columns_[col].size() != expected_rows) {
+    for (const auto& column : columns_) {
+        if (column.size() != expected_rows) {
             throw std::invalid_argument("Column length does not match bond count.");
         }
     }
@@ -119,7 +119,7 @@ BondRow::BondRow(std::shared_ptr<const descriptor::Schema> schema,
 
 BondRow BondRow::Empty(std::shared_ptr<const descriptor::Schema> schema) {
     std::vector<std::vector<std::optional<double>>> empty_columns(schema->Size());
-    return BondRow(std::move(schema), {}, std::move(empty_columns));
+    return {std::move(schema), {}, std::move(empty_columns)};
 }
 
 const descriptor::Schema& BondRow::Schema() const { return *schema_; }

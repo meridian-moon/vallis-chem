@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <oechem.h>
 
+#include <array>
 #include <cstddef>
 #include <string>
 #include <unordered_set>
@@ -83,12 +84,12 @@ void build_3d_mol(OEChem::OEGraphMol& mol, const char* smiles) {
     // non-collinear coordinates keep the resulting 3D descriptors finite.
     unsigned int i = 0u;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
-        const double coords[3] = {
+        const std::array<double, 3> coords = {
             static_cast<double>(i) * 1.5,
             static_cast<double>((i * 7u) % 5u) * 1.1,
             static_cast<double>((i * 3u) % 4u) * 0.9,
         };
-        ASSERT_TRUE(mol.SetCoords(atom, coords));
+        ASSERT_TRUE(mol.SetCoords(atom, coords.data()));
     }
     mol.SetDimension(3u);
     ASSERT_EQ(mol.GetDimension(), 3u);
@@ -114,7 +115,7 @@ TEST(MordredPruningEquivalenceTest, MultiGroupMix) {
 
 namespace {
 // A representative panel spanning small, ring, hetero, and branched molecules.
-constexpr const char* kPanel[] = {
+constexpr std::array kPanel = {
     "CC(=O)OC1=CC=CC=C1C(=O)O", // aspirin
     "c1ccccc1",                 // benzene
     "C1CCCCC1",                 // cyclohexane

@@ -15,7 +15,7 @@ Batch::Batch(fingerprint::Spec spec)
 
 Batch Batch::FromFingerprints(const std::vector<fingerprint::Fingerprint>& fingerprints) {
     if (fingerprints.empty()) {
-        return Batch();
+        return {};
     }
 
     Batch batch(fingerprints.front().Spec());

@@ -61,8 +61,8 @@ TEST(KallistoGeometryContext, Ineligible2D) {
     // Set 2D coordinates
     unsigned int i = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
-        const double coords[3] = {static_cast<double>(i) * 1.5, 0.0, 0.0};
-        mol.SetCoords(atom, coords);
+        const std::array<double, 3> coords = {static_cast<double>(i) * 1.5, 0.0, 0.0};
+        mol.SetCoords(atom, coords.data());
     }
     mol.SetDimension(2);
 
@@ -77,8 +77,8 @@ TEST(KallistoGeometryContext, IneligibleUnsupportedElement) {
     OEChem::OESmilesToMol(mol, "[U]");
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        const double coords[3] = {0.0, 0.0, 0.0};
-        mol.SetCoords(atom, coords);
+        const std::array<double, 3> coords = {0.0, 0.0, 0.0};
+        mol.SetCoords(atom, coords.data());
     }
     mol.SetDimension(3);
 
@@ -94,8 +94,8 @@ TEST(KallistoGeometryContext, EligibleValid3D) {
     // Set 3D coordinates in Angstrom
     unsigned int i = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
-        const double coords[3] = {static_cast<double>(i) * 1.5, 0.0, 0.0};
-        mol.SetCoords(atom, coords);
+        const std::array<double, 3> coords = {static_cast<double>(i) * 1.5, 0.0, 0.0};
+        mol.SetCoords(atom, coords.data());
     }
     mol.SetDimension(3);
 
@@ -127,8 +127,8 @@ TEST(KallistoGeometryContext, ChargeDefaultsSummedFormal) {
 
     // Set 3D coordinates
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        const double coords[3] = {0.0, 0.0, 0.0};
-        mol.SetCoords(atom, coords);
+        const std::array<double, 3> coords = {0.0, 0.0, 0.0};
+        mol.SetCoords(atom, coords.data());
     }
     mol.SetDimension(3);
 
@@ -144,8 +144,8 @@ TEST(KallistoGeometryContext, ChargeHonorsOverride) {
 
     // Set 3D coordinates
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        const double coords[3] = {0.0, 0.0, 0.0};
-        mol.SetCoords(atom, coords);
+        const std::array<double, 3> coords = {0.0, 0.0, 0.0};
+        mol.SetCoords(atom, coords.data());
     }
     mol.SetDimension(3);
 
@@ -162,8 +162,8 @@ TEST(KallistoGeometryContext, ChargeResolved2DIneligible) {
     // Set 2D coordinates
     unsigned int i = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
-        const double coords[3] = {static_cast<double>(i) * 1.5, 0.0, 0.0};
-        mol.SetCoords(atom, coords);
+        const std::array<double, 3> coords = {static_cast<double>(i) * 1.5, 0.0, 0.0};
+        mol.SetCoords(atom, coords.data());
     }
     mol.SetDimension(2);
 
@@ -180,8 +180,8 @@ TEST(KallistoGeometryContext, ChargeOverride2DIneligible) {
     // Set 2D coordinates
     unsigned int i = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
-        const double coords[3] = {static_cast<double>(i) * 1.5, 0.0, 0.0};
-        mol.SetCoords(atom, coords);
+        const std::array<double, 3> coords = {static_cast<double>(i) * 1.5, 0.0, 0.0};
+        mol.SetCoords(atom, coords.data());
     }
     mol.SetDimension(2);
 
@@ -199,11 +199,12 @@ TEST(KallistoGeometryContext, IneligibleNaNCoordinate) {
     unsigned int i = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
         if (i == 0) {
-            const double coords[3] = {std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0};
-            mol.SetCoords(atom, coords);
+            const std::array<double, 3> coords = {std::numeric_limits<double>::quiet_NaN(), 0.0,
+                                                  0.0};
+            mol.SetCoords(atom, coords.data());
         } else {
-            const double coords[3] = {static_cast<double>(i) * 1.5, 0.0, 0.0};
-            mol.SetCoords(atom, coords);
+            const std::array<double, 3> coords = {static_cast<double>(i) * 1.5, 0.0, 0.0};
+            mol.SetCoords(atom, coords.data());
         }
     }
     mol.SetDimension(3);
@@ -221,11 +222,12 @@ TEST(KallistoGeometryContext, IneligibleInfCoordinate) {
     unsigned int i = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom, ++i) {
         if (i == 1) {
-            const double coords[3] = {0.0, std::numeric_limits<double>::infinity(), 0.0};
-            mol.SetCoords(atom, coords);
+            const std::array<double, 3> coords = {0.0, std::numeric_limits<double>::infinity(),
+                                                  0.0};
+            mol.SetCoords(atom, coords.data());
         } else {
-            const double coords[3] = {static_cast<double>(i) * 1.5, 0.0, 0.0};
-            mol.SetCoords(atom, coords);
+            const std::array<double, 3> coords = {static_cast<double>(i) * 1.5, 0.0, 0.0};
+            mol.SetCoords(atom, coords.data());
         }
     }
     mol.SetDimension(3);

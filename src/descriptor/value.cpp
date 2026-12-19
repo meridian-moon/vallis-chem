@@ -88,35 +88,31 @@ bool operator!=(const descriptor::CountedIntegerKeys& lhs,
 Value::Value(ValueKind kind, detail::ScalarStorage storage, std::vector<std::uint64_t> shape)
     : kind_(kind), storage_(std::move(storage)), shape_(std::move(shape)) {}
 
-descriptor::Value Value::Bool(bool value) { return descriptor::Value(ValueKind::BOOL, value); }
+descriptor::Value Value::Bool(bool value) { return {ValueKind::BOOL, value}; }
 
-descriptor::Value Value::Int(std::int64_t value) {
-    return descriptor::Value(ValueKind::INT, value);
-}
+descriptor::Value Value::Int(std::int64_t value) { return {ValueKind::INT, value}; }
 
-descriptor::Value Value::Float(double value) { return descriptor::Value(ValueKind::FLOAT, value); }
+descriptor::Value Value::Float(double value) { return {ValueKind::FLOAT, value}; }
 
-descriptor::Value Value::String(std::string value) {
-    return descriptor::Value(ValueKind::STRING, std::move(value));
-}
+descriptor::Value Value::String(std::string value) { return {ValueKind::STRING, std::move(value)}; }
 
 descriptor::Value Value::IntVector(std::vector<std::int64_t> values) {
-    return descriptor::Value(ValueKind::INT_VECTOR, std::move(values));
+    return {ValueKind::INT_VECTOR, std::move(values)};
 }
 
 descriptor::Value Value::FloatVector(std::vector<double> values) {
-    return descriptor::Value(ValueKind::FLOAT_VECTOR, std::move(values));
+    return {ValueKind::FLOAT_VECTOR, std::move(values)};
 }
 
 descriptor::Value Value::IntMatrix(std::vector<std::uint64_t> shape,
                                    std::vector<std::int64_t> values) {
     validate_matrix_shape(shape, values);
-    return descriptor::Value(ValueKind::INT_MATRIX, std::move(values), std::move(shape));
+    return {ValueKind::INT_MATRIX, std::move(values), std::move(shape)};
 }
 
 descriptor::Value Value::FloatMatrix(std::vector<std::uint64_t> shape, std::vector<double> values) {
     validate_matrix_shape(shape, values);
-    return descriptor::Value(ValueKind::FLOAT_MATRIX, std::move(values), std::move(shape));
+    return {ValueKind::FLOAT_MATRIX, std::move(values), std::move(shape)};
 }
 
 descriptor::Value Value::CountedStringKeys(std::vector<std::string> keys,

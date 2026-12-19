@@ -1,0 +1,9 @@
+---
+# The tests check an optional with ASSERT_TRUE(x.has_value()) before reading it,
+# and ASSERT_TRUE returns from the test when it fails.
+# bugprone-unchecked-optional-access does not model gtest assertions, so in the
+# tests it reports those guarded reads.
+InheritParentConfig: true
+Checks: >
+  -bugprone-unchecked-optional-access
+...

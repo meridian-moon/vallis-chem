@@ -19,7 +19,7 @@ SourceEntry::SourceEntry(std::shared_ptr<const Source> source) : source(std::mov
 SourceEntry::SourceEntry(std::shared_ptr<const Source> source, Selection selection)
     : source(std::move(source)), selection(std::move(selection)) {}
 
-Calculator::Calculator(std::vector<SourceEntry> entries) {
+Calculator::Calculator(const std::vector<SourceEntry>& entries) {
     std::vector<descriptor::Definition> merged;
     // Canonical ids already claimed by an earlier surviving column (first-wins).
     std::unordered_set<std::string> seen;

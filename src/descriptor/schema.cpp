@@ -3,8 +3,10 @@
 #include <array>
 #include <charconv>
 #include <limits>
+#include <ranges>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace vallis::chem::descriptor {
@@ -128,9 +130,9 @@ std::string schema_id_for(const std::vector<descriptor::Definition>& definitions
 
     std::string id(16, '0');
     std::uint64_t hash = stable_hash(serialized);
-    constexpr char hex[] = "0123456789abcdef";
-    for (auto iter = id.rbegin(); iter != id.rend(); ++iter) {
-        *iter = hex[hash & 0xfu];
+    constexpr std::string_view hex = "0123456789abcdef";
+    for (char& digit : std::views::reverse(id)) {
+        digit = hex[hash & 0xfu];
         hash >>= 4u;
     }
     return id;

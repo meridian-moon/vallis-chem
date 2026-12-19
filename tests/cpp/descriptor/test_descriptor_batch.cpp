@@ -423,7 +423,7 @@ TEST(DescriptorBatchTest, ToNumericMatrixAcceptsIntAtExactlyTwoToThe53) {
     const auto schema = builder.Build();
 
     RowBuilder row(schema);
-    constexpr std::int64_t exactly_2_53 = std::int64_t{1} << 53;
+    constexpr auto exactly_2_53 = static_cast<std::int64_t>(std::uint64_t{1} << 53U);
     row.Set("LargeInt", descriptor::Value::Int(exactly_2_53));
 
     const auto batch = Batch::FromDescriptorSets({row.Build("test")});
@@ -440,7 +440,7 @@ TEST(DescriptorBatchTest, ToNumericMatrixRejectsIntBeyondTwoToThe53) {
     const auto schema = builder.Build();
 
     RowBuilder row(schema);
-    constexpr std::int64_t beyond_2_53 = (std::int64_t{1} << 53) + 1;
+    constexpr auto beyond_2_53 = static_cast<std::int64_t>(std::uint64_t{1} << 53U) + 1;
     row.Set("LargeInt", descriptor::Value::Int(beyond_2_53));
 
     const auto batch = Batch::FromDescriptorSets({row.Build("test")});
@@ -454,7 +454,7 @@ TEST(DescriptorBatchTest, ToNumericMatrixRejectsNegativeIntBeyondTwoToThe53) {
     const auto schema = builder.Build();
 
     RowBuilder row(schema);
-    constexpr std::int64_t beyond_neg_2_53 = -((std::int64_t{1} << 53) + 1);
+    constexpr auto beyond_neg_2_53 = -(static_cast<std::int64_t>(std::uint64_t{1} << 53U) + 1);
     row.Set("LargeInt", descriptor::Value::Int(beyond_neg_2_53));
 
     const auto batch = Batch::FromDescriptorSets({row.Build("test")});

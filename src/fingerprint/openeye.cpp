@@ -101,7 +101,7 @@ const OEGraphSim::OEFPTypeBase* resolve_openeye_type(const fingerprint::Spec& sp
 
 fingerprint::Fingerprint from_openeye(const OEGraphSim::OEFingerPrint& fp) {
     const auto spec = openeye_spec_from_fingerprint(fp);
-    return fingerprint::Fingerprint(spec, words_from_bytes(fp.GetData(), spec.size_bits));
+    return {spec, words_from_bytes(fp.GetData(), spec.size_bits)};
 }
 
 OEGraphSim::OEFingerPrint to_openeye(const fingerprint::Fingerprint& fp) {

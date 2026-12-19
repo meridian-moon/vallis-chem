@@ -908,8 +908,6 @@ TEST(FromOEMol, DisulfideBondsBecomeConnectionsOnce) {
     EXPECT_EQ(c.p1.element, "S");
     EXPECT_EQ(c.p1.res.name, "CYS");
     ASSERT_TRUE(c.distance.has_value());
-    // The ASSERT_TRUE above guards this access; clang-tidy does not model gtest assertions.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     EXPECT_NEAR(*c.distance, 2.0, 0.1);
 }
 

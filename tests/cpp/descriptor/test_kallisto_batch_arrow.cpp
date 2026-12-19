@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <oechem.h>
 
+#include <array>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -39,23 +40,23 @@ OEChem::OEGraphMol make_ethane() {
     const double cc_dist = 1.54 / bohr_to_angstrom; // C-C in Bohr
     const double ch_dist = 1.09 / bohr_to_angstrom; // C-H in Bohr
 
-    const double coords_c1[3] = {-cc_dist * 0.5, 0.0, 0.0};
-    const double coords_c2[3] = {cc_dist * 0.5, 0.0, 0.0};
-    const double coords_h1[3] = {-cc_dist * 0.5 - ch_dist, 0.0, 0.0};
-    const double coords_h2[3] = {-cc_dist * 0.5, ch_dist * 0.866, ch_dist * 0.5};
-    const double coords_h3[3] = {-cc_dist * 0.5, -ch_dist * 0.866, ch_dist * 0.5};
-    const double coords_h4[3] = {cc_dist * 0.5 + ch_dist, 0.0, 0.0};
-    const double coords_h5[3] = {cc_dist * 0.5, ch_dist * 0.866, -ch_dist * 0.5};
-    const double coords_h6[3] = {cc_dist * 0.5, -ch_dist * 0.866, -ch_dist * 0.5};
+    const std::array<double, 3> coords_c1 = {-cc_dist * 0.5, 0.0, 0.0};
+    const std::array<double, 3> coords_c2 = {cc_dist * 0.5, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {-cc_dist * 0.5 - ch_dist, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {-cc_dist * 0.5, ch_dist * 0.866, ch_dist * 0.5};
+    const std::array<double, 3> coords_h3 = {-cc_dist * 0.5, -ch_dist * 0.866, ch_dist * 0.5};
+    const std::array<double, 3> coords_h4 = {cc_dist * 0.5 + ch_dist, 0.0, 0.0};
+    const std::array<double, 3> coords_h5 = {cc_dist * 0.5, ch_dist * 0.866, -ch_dist * 0.5};
+    const std::array<double, 3> coords_h6 = {cc_dist * 0.5, -ch_dist * 0.866, -ch_dist * 0.5};
 
-    mol.SetCoords(c1, coords_c1);
-    mol.SetCoords(c2, coords_c2);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
-    mol.SetCoords(h3, coords_h3);
-    mol.SetCoords(h4, coords_h4);
-    mol.SetCoords(h5, coords_h5);
-    mol.SetCoords(h6, coords_h6);
+    mol.SetCoords(c1, coords_c1.data());
+    mol.SetCoords(c2, coords_c2.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
+    mol.SetCoords(h3, coords_h3.data());
+    mol.SetCoords(h4, coords_h4.data());
+    mol.SetCoords(h5, coords_h5.data());
+    mol.SetCoords(h6, coords_h6.data());
 
     mol.SetDimension(3);
     return mol;
@@ -73,8 +74,8 @@ OEChem::OEGraphMol make_2d_molecule() {
 OEChem::OEGraphMol make_heavy_molecule() {
     OEChem::OEGraphMol mol;
     auto* atom = mol.NewAtom(92); // Uranium (Z=92 > 86)
-    const double coords[3] = {0.0, 0.0, 0.0};
-    mol.SetCoords(atom, coords);
+    const std::array<double, 3> coords = {0.0, 0.0, 0.0};
+    mol.SetCoords(atom, coords.data());
     mol.SetDimension(3);
     return mol;
 }

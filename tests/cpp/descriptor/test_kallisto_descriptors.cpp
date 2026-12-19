@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 #include <oechem.h>
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -22,10 +23,10 @@ TEST(KallistoDescriptors, CoordinationNumbersErfH2) {
 
     // Set coordinates in Angstrom (context converts to Bohr)
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_h1[3] = {0.0, 0.0, 0.0};
-    const double coords_h2[3] = {1.4 * bohr_to_angstrom, 0.0, 0.0};
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_h1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {1.4 * bohr_to_angstrom, 0.0, 0.0};
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -45,10 +46,10 @@ TEST(KallistoDescriptors, CoordinationNumbersCovH2) {
     mol.NewBond(h1, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_h1[3] = {0.0, 0.0, 0.0};
-    const double coords_h2[3] = {1.4 * bohr_to_angstrom, 0.0, 0.0};
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_h1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {1.4 * bohr_to_angstrom, 0.0, 0.0};
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -68,10 +69,10 @@ TEST(KallistoDescriptors, CoordinationNumbersExpH2) {
     mol.NewBond(h1, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_h1[3] = {0.0, 0.0, 0.0};
-    const double coords_h2[3] = {1.4 * bohr_to_angstrom, 0.0, 0.0};
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_h1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {1.4 * bohr_to_angstrom, 0.0, 0.0};
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -91,10 +92,10 @@ TEST(KallistoDescriptors, ProximityShellsH2) {
     mol.NewBond(h1, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_h1[3] = {0.0, 0.0, 0.0};
-    const double coords_h2[3] = {1.4 * bohr_to_angstrom, 0.0, 0.0};
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_h1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {1.4 * bohr_to_angstrom, 0.0, 0.0};
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -117,12 +118,12 @@ TEST(KallistoDescriptors, CoordinationNumbersH2O) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -158,12 +159,12 @@ TEST(KallistoDescriptors, ProximityShellsH2O) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -187,12 +188,12 @@ TEST(KallistoDescriptors, CovalentCoordinationNumbersCaching) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -289,10 +290,10 @@ TEST(KallistoDescriptors, IneligibleContext2D) {
     mol.NewBond(c1, c2, 1);
 
     // Set 2D coords to ensure dimension is 2
-    const double coords_c1[3] = {0.0, 0.0, 0.0};
-    const double coords_c2[3] = {1.5, 0.0, 0.0};
-    mol.SetCoords(c1, coords_c1);
-    mol.SetCoords(c2, coords_c2);
+    const std::array<double, 3> coords_c1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_c2 = {1.5, 0.0, 0.0};
+    mol.SetCoords(c1, coords_c1.data());
+    mol.SetCoords(c2, coords_c2.data());
     mol.SetDimension(2);
 
     ASSERT_EQ(mol.GetDimension(), 2);
@@ -328,8 +329,8 @@ TEST(KallistoDescriptors, IneligibleContextHeavyElement) {
     OEChem::OEAtomBase* fr = mol.NewAtom(87); // Francium, Z=87 > 86
     mol.SetDimension(3);
 
-    constexpr double coords[3] = {0.0, 0.0, 0.0};
-    mol.SetCoords(fr, coords);
+    constexpr std::array<double, 3> coords = {0.0, 0.0, 0.0};
+    mol.SetCoords(fr, coords.data());
 
     KallistoGeometryContext ctx(mol);
     EXPECT_FALSE(ctx.Eligible());
@@ -368,16 +369,16 @@ TEST(KallistoDescriptors, NonContiguousAtomIndices) {
 
     // Set 3D coordinates (arbitrary positions)
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_0[3] = {0.0, 0.0, 0.0};
-    const double coords_1[3] = {1.5, 0.0, 0.0};
-    const double coords_2[3] = {3.0, 0.0, 0.0};
-    const double coords_3[3] = {4.5, 0.0, 0.0};
-    const double coords_4[3] = {6.0, 0.0, 0.0};
-    mol.SetCoords(c0, coords_0);
-    mol.SetCoords(c1, coords_1);
-    mol.SetCoords(c2, coords_2);
-    mol.SetCoords(c3, coords_3);
-    mol.SetCoords(c4, coords_4);
+    const std::array<double, 3> coords_0 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_1 = {1.5, 0.0, 0.0};
+    const std::array<double, 3> coords_2 = {3.0, 0.0, 0.0};
+    const std::array<double, 3> coords_3 = {4.5, 0.0, 0.0};
+    const std::array<double, 3> coords_4 = {6.0, 0.0, 0.0};
+    mol.SetCoords(c0, coords_0.data());
+    mol.SetCoords(c1, coords_1.data());
+    mol.SetCoords(c2, coords_2.data());
+    mol.SetCoords(c3, coords_3.data());
+    mol.SetCoords(c4, coords_4.data());
     mol.SetDimension(3);
 
     // Verify initial indices are contiguous: 0,1,2,3,4
@@ -440,12 +441,12 @@ TEST(KallistoDescriptors, EeqChargesH2O) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -479,12 +480,12 @@ TEST(KallistoDescriptors, EeqChargesCaching) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -521,12 +522,12 @@ TEST(KallistoDescriptors, PolarizabilitiesH2O) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -558,17 +559,17 @@ TEST(KallistoDescriptors, PolarizabilitiesCH4) {
     mol.NewBond(c, h4, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_c[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {2.05 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 2.05 * bohr_to_angstrom, 0.0};
-    const double coords_h3[3] = {0.0, 0.0, 2.05 * bohr_to_angstrom};
-    const double coords_h4[3] = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
-                                 -1.5 * bohr_to_angstrom};
-    mol.SetCoords(c, coords_c);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
-    mol.SetCoords(h3, coords_h3);
-    mol.SetCoords(h4, coords_h4);
+    const std::array<double, 3> coords_c = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {2.05 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 2.05 * bohr_to_angstrom, 0.0};
+    const std::array<double, 3> coords_h3 = {0.0, 0.0, 2.05 * bohr_to_angstrom};
+    const std::array<double, 3> coords_h4 = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
+                                             -1.5 * bohr_to_angstrom};
+    mol.SetCoords(c, coords_c.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
+    mol.SetCoords(h3, coords_h3.data());
+    mol.SetCoords(h4, coords_h4.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -598,14 +599,14 @@ TEST(KallistoDescriptors, PolarizabilitiesNH3) {
     mol.NewBond(n, h3, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_n[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.9 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.9 * bohr_to_angstrom, 0.0};
-    const double coords_h3[3] = {0.0, 0.0, 1.9 * bohr_to_angstrom};
-    mol.SetCoords(n, coords_n);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
-    mol.SetCoords(h3, coords_h3);
+    const std::array<double, 3> coords_n = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.9 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.9 * bohr_to_angstrom, 0.0};
+    const std::array<double, 3> coords_h3 = {0.0, 0.0, 1.9 * bohr_to_angstrom};
+    mol.SetCoords(n, coords_n.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
+    mol.SetCoords(h3, coords_h3.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -632,12 +633,12 @@ TEST(KallistoDescriptors, VanDerWaalsRadiiRahmH2O) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -663,12 +664,12 @@ TEST(KallistoDescriptors, VanDerWaalsRadiiTruhlarH2O) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     KallistoGeometryContext ctx(mol);
@@ -700,17 +701,17 @@ TEST(KallistoDescriptors, AlpVdwConsistencyInEmission) {
     mol.NewBond(c, h4, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_c[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {2.05 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 2.05 * bohr_to_angstrom, 0.0};
-    const double coords_h3[3] = {0.0, 0.0, 2.05 * bohr_to_angstrom};
-    const double coords_h4[3] = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
-                                 -1.5 * bohr_to_angstrom};
-    mol.SetCoords(c, coords_c);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
-    mol.SetCoords(h3, coords_h3);
-    mol.SetCoords(h4, coords_h4);
+    const std::array<double, 3> coords_c = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {2.05 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 2.05 * bohr_to_angstrom, 0.0};
+    const std::array<double, 3> coords_h3 = {0.0, 0.0, 2.05 * bohr_to_angstrom};
+    const std::array<double, 3> coords_h4 = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
+                                             -1.5 * bohr_to_angstrom};
+    mol.SetCoords(c, coords_c.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
+    mol.SetCoords(h3, coords_h3.data());
+    mol.SetCoords(h4, coords_h4.data());
     mol.SetDimension(3);
 
     // Emit the full descriptor set
@@ -731,7 +732,7 @@ TEST(KallistoDescriptors, AlpVdwConsistencyInEmission) {
     constexpr std::size_t vdw_truhlar_col = 7;
 
     // Atomic numbers for CH4: C=6, H=1 (4 times)
-    const int zs[5] = {6, 1, 1, 1, 1};
+    const std::array<int, 5> zs = {6, 1, 1, 1, 1};
 
     for (std::size_t i = 0; i < 5; ++i) {
         const auto alp_val = descriptors.Value(i, alp_col);
@@ -776,21 +777,21 @@ TEST(KallistoDescriptors, SterimolCH4) {
     mol.NewBond(c, h4, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_c[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom,
-                                 1.2 * bohr_to_angstrom};
-    const double coords_h2[3] = {-1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom,
-                                 1.2 * bohr_to_angstrom};
-    const double coords_h3[3] = {-1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom,
-                                 -1.2 * bohr_to_angstrom};
-    const double coords_h4[3] = {1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom,
-                                 -1.2 * bohr_to_angstrom};
+    const std::array<double, 3> coords_c = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom,
+                                             1.2 * bohr_to_angstrom};
+    const std::array<double, 3> coords_h2 = {-1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom,
+                                             1.2 * bohr_to_angstrom};
+    const std::array<double, 3> coords_h3 = {-1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom,
+                                             -1.2 * bohr_to_angstrom};
+    const std::array<double, 3> coords_h4 = {1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom,
+                                             -1.2 * bohr_to_angstrom};
 
-    mol.SetCoords(c, coords_c);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
-    mol.SetCoords(h3, coords_h3);
-    mol.SetCoords(h4, coords_h4);
+    mol.SetCoords(c, coords_c.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
+    mol.SetCoords(h3, coords_h3.data());
+    mol.SetCoords(h4, coords_h4.data());
     mol.SetDimension(3);
 
     // Test both directions for C-H1 bond (positional indices 0,1 in the context)
@@ -847,31 +848,34 @@ TEST(KallistoDescriptors, BondDescriptorsToluene) {
     constexpr double bohr_to_angstrom = 0.5291772105437147;
 
     // Ring coords (xy-plane)
-    const double coords_c0[3] = {2.65 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_c1[3] = {1.32 * bohr_to_angstrom, 2.29 * bohr_to_angstrom, 0.0};
-    const double coords_c2[3] = {-1.32 * bohr_to_angstrom, 2.29 * bohr_to_angstrom, 0.0};
-    const double coords_c3[3] = {-2.65 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_c4[3] = {-1.32 * bohr_to_angstrom, -2.29 * bohr_to_angstrom, 0.0};
-    const double coords_c5[3] = {1.32 * bohr_to_angstrom, -2.29 * bohr_to_angstrom, 0.0};
+    const std::array<double, 3> coords_c0 = {2.65 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_c1 = {1.32 * bohr_to_angstrom, 2.29 * bohr_to_angstrom, 0.0};
+    const std::array<double, 3> coords_c2 = {-1.32 * bohr_to_angstrom, 2.29 * bohr_to_angstrom,
+                                             0.0};
+    const std::array<double, 3> coords_c3 = {-2.65 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_c4 = {-1.32 * bohr_to_angstrom, -2.29 * bohr_to_angstrom,
+                                             0.0};
+    const std::array<double, 3> coords_c5 = {1.32 * bohr_to_angstrom, -2.29 * bohr_to_angstrom,
+                                             0.0};
 
     // Methyl coords (extending along x)
-    const double coords_c6[3] = {5.0 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h7[3] = {5.8 * bohr_to_angstrom, 1.5 * bohr_to_angstrom,
-                                 0.8 * bohr_to_angstrom};
-    const double coords_h8[3] = {5.8 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
-                                 0.8 * bohr_to_angstrom};
-    const double coords_h9[3] = {5.8 * bohr_to_angstrom, 0.0, -1.6 * bohr_to_angstrom};
+    const std::array<double, 3> coords_c6 = {5.0 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h7 = {5.8 * bohr_to_angstrom, 1.5 * bohr_to_angstrom,
+                                             0.8 * bohr_to_angstrom};
+    const std::array<double, 3> coords_h8 = {5.8 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
+                                             0.8 * bohr_to_angstrom};
+    const std::array<double, 3> coords_h9 = {5.8 * bohr_to_angstrom, 0.0, -1.6 * bohr_to_angstrom};
 
-    mol.SetCoords(c0, coords_c0);
-    mol.SetCoords(c1, coords_c1);
-    mol.SetCoords(c2, coords_c2);
-    mol.SetCoords(c3, coords_c3);
-    mol.SetCoords(c4, coords_c4);
-    mol.SetCoords(c5, coords_c5);
-    mol.SetCoords(c6, coords_c6);
-    mol.SetCoords(h7, coords_h7);
-    mol.SetCoords(h8, coords_h8);
-    mol.SetCoords(h9, coords_h9);
+    mol.SetCoords(c0, coords_c0.data());
+    mol.SetCoords(c1, coords_c1.data());
+    mol.SetCoords(c2, coords_c2.data());
+    mol.SetCoords(c3, coords_c3.data());
+    mol.SetCoords(c4, coords_c4.data());
+    mol.SetCoords(c5, coords_c5.data());
+    mol.SetCoords(c6, coords_c6.data());
+    mol.SetCoords(h7, coords_h7.data());
+    mol.SetCoords(h8, coords_h8.data());
+    mol.SetCoords(h9, coords_h9.data());
     mol.SetDimension(3);
 
     // Compute bond descriptors
@@ -985,16 +989,16 @@ TEST(KallistoDescriptors, BondDescriptorsNonContiguousAtomIDs) {
     mol.NewBond(c3, c4, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_0[3] = {0.0, 0.0, 0.0};
-    const double coords_1[3] = {2.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_2[3] = {5.6 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_3[3] = {8.4 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_4[3] = {11.2 * bohr_to_angstrom, 0.0, 0.0};
-    mol.SetCoords(c0, coords_0);
-    mol.SetCoords(c1, coords_1);
-    mol.SetCoords(c2, coords_2);
-    mol.SetCoords(c3, coords_3);
-    mol.SetCoords(c4, coords_4);
+    const std::array<double, 3> coords_0 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_1 = {2.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_2 = {5.6 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_3 = {8.4 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_4 = {11.2 * bohr_to_angstrom, 0.0, 0.0};
+    mol.SetCoords(c0, coords_0.data());
+    mol.SetCoords(c1, coords_1.data());
+    mol.SetCoords(c2, coords_2.data());
+    mol.SetCoords(c3, coords_3.data());
+    mol.SetCoords(c4, coords_4.data());
     mol.SetDimension(3);
 
     // Verify initial contiguous indices
@@ -1106,12 +1110,12 @@ TEST(KallistoDescriptors, KallistoAtomsEligible) {
     mol.NewBond(o, h2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol.SetCoords(o, coords_o);
-    mol.SetCoords(h1, coords_h1);
-    mol.SetCoords(h2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol.SetCoords(o, coords_o.data());
+    mol.SetCoords(h1, coords_h1.data());
+    mol.SetCoords(h2, coords_h2.data());
     mol.SetDimension(3);
 
     auto result = kallisto_atoms(mol);
@@ -1137,10 +1141,10 @@ TEST(KallistoDescriptors, KallistoAtoms2D) {
     OEChem::OEAtomBase* c2 = mol.NewAtom(6);
     mol.NewBond(c1, c2, 1);
 
-    const double coords_c1[3] = {0.0, 0.0, 0.0};
-    const double coords_c2[3] = {1.5, 0.0, 0.0};
-    mol.SetCoords(c1, coords_c1);
-    mol.SetCoords(c2, coords_c2);
+    const std::array<double, 3> coords_c1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_c2 = {1.5, 0.0, 0.0};
+    mol.SetCoords(c1, coords_c1.data());
+    mol.SetCoords(c2, coords_c2.data());
     mol.SetDimension(2);
 
     auto result = kallisto_atoms(mol);
@@ -1154,8 +1158,8 @@ TEST(KallistoDescriptors, KallistoAtomsHeavyElement) {
     OEChem::OEAtomBase* fr = mol.NewAtom(87);
     mol.SetDimension(3);
 
-    constexpr double coords[3] = {0.0, 0.0, 0.0};
-    mol.SetCoords(fr, coords);
+    constexpr std::array<double, 3> coords = {0.0, 0.0, 0.0};
+    mol.SetCoords(fr, coords.data());
 
     auto result = kallisto_atoms(mol);
     EXPECT_EQ(result.AtomCount(), 0u);
@@ -1174,12 +1178,12 @@ TEST(KallistoDescriptors, AtomSourceCalculateBatch) {
     mol1.NewBond(o1, h1_2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_o[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h2[3] = {0.0, 1.8 * bohr_to_angstrom, 0.0};
-    mol1.SetCoords(o1, coords_o);
-    mol1.SetCoords(h1_1, coords_h1);
-    mol1.SetCoords(h1_2, coords_h2);
+    const std::array<double, 3> coords_o = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_h1 = {1.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_h2 = {0.0, 1.8 * bohr_to_angstrom, 0.0};
+    mol1.SetCoords(o1, coords_o.data());
+    mol1.SetCoords(h1_1, coords_h1.data());
+    mol1.SetCoords(h1_2, coords_h2.data());
     mol1.SetDimension(3);
 
     // 2D molecule (skipped)
@@ -1187,10 +1191,10 @@ TEST(KallistoDescriptors, AtomSourceCalculateBatch) {
     OEChem::OEAtomBase* c2_1 = mol2.NewAtom(6);
     OEChem::OEAtomBase* c2_2 = mol2.NewAtom(6);
     mol2.NewBond(c2_1, c2_2, 1);
-    const double coords_2d_c1[3] = {0.0, 0.0, 0.0};
-    const double coords_2d_c2[3] = {1.5, 0.0, 0.0};
-    mol2.SetCoords(c2_1, coords_2d_c1);
-    mol2.SetCoords(c2_2, coords_2d_c2);
+    const std::array<double, 3> coords_2d_c1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_2d_c2 = {1.5, 0.0, 0.0};
+    mol2.SetCoords(c2_1, coords_2d_c1.data());
+    mol2.SetCoords(c2_2, coords_2d_c2.data());
     mol2.SetDimension(2);
 
     // Another H2O (valid)
@@ -1200,9 +1204,9 @@ TEST(KallistoDescriptors, AtomSourceCalculateBatch) {
     OEChem::OEAtomBase* h3_2 = mol3.NewAtom(1);
     mol3.NewBond(o3, h3_1, 1);
     mol3.NewBond(o3, h3_2, 1);
-    mol3.SetCoords(o3, coords_o);
-    mol3.SetCoords(h3_1, coords_h1);
-    mol3.SetCoords(h3_2, coords_h2);
+    mol3.SetCoords(o3, coords_o.data());
+    mol3.SetCoords(h3_1, coords_h1.data());
+    mol3.SetCoords(h3_2, coords_h2.data());
     mol3.SetDimension(3);
 
     // Build pointer vector (create base references for proper type conversion)
@@ -1236,8 +1240,8 @@ TEST(KallistoDescriptors, AtomSourceCalculateBatch) {
             auto set_val = set1.Value(atom, col);
 
             // Access batch value at position atom (first segment starts at offset 0)
-            const double* batch_vals = reinterpret_cast<const double*>(batch_val);
-            const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
+            const auto* batch_vals = reinterpret_cast<const double*>(batch_val);
+            const auto* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
                 EXPECT_TRUE(batch_valids[atom] != 0)
@@ -1258,8 +1262,8 @@ TEST(KallistoDescriptors, AtomSourceCalculateBatch) {
             auto batch_valid = batch.ColumnValidityAddress(col);
             auto set_val = set3.Value(atom, col);
 
-            const double* batch_vals = reinterpret_cast<const double*>(batch_val);
-            const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
+            const auto* batch_vals = reinterpret_cast<const double*>(batch_val);
+            const auto* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
                 EXPECT_TRUE(batch_valids[atom + 3] != 0)
@@ -1279,8 +1283,8 @@ TEST(KallistoDescriptors, AtomSourceCalculateBatchNullPointer) {
     OEChem::OEGraphMol mol1;
     OEChem::OEAtomBase* o1 = mol1.NewAtom(8);
     mol1.SetDimension(3);
-    const double coords[3] = {0.0, 0.0, 0.0};
-    mol1.SetCoords(o1, coords);
+    const std::array<double, 3> coords = {0.0, 0.0, 0.0};
+    mol1.SetCoords(o1, coords.data());
 
     const OEChem::OEMolBase& base1 = mol1;
     std::vector<const OEChem::OEMolBase*> mols{&base1, nullptr};
@@ -1302,12 +1306,12 @@ TEST(KallistoDescriptors, BondSourceCalculateBatch) {
     mol1.NewBond(c1_1, c1_2, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double coords_0[3] = {0.0, 0.0, 0.0};
-    const double coords_1[3] = {2.8 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_2[3] = {5.6 * bohr_to_angstrom, 0.0, 0.0};
-    mol1.SetCoords(c1_0, coords_0);
-    mol1.SetCoords(c1_1, coords_1);
-    mol1.SetCoords(c1_2, coords_2);
+    const std::array<double, 3> coords_0 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_1 = {2.8 * bohr_to_angstrom, 0.0, 0.0};
+    const std::array<double, 3> coords_2 = {5.6 * bohr_to_angstrom, 0.0, 0.0};
+    mol1.SetCoords(c1_0, coords_0.data());
+    mol1.SetCoords(c1_1, coords_1.data());
+    mol1.SetCoords(c1_2, coords_2.data());
     mol1.SetDimension(3);
 
     // Mol2: 2D (skipped)
@@ -1315,10 +1319,10 @@ TEST(KallistoDescriptors, BondSourceCalculateBatch) {
     OEChem::OEAtomBase* c2_1 = mol2.NewAtom(6);
     OEChem::OEAtomBase* c2_2 = mol2.NewAtom(6);
     mol2.NewBond(c2_1, c2_2, 1);
-    const double coords_2d_c1[3] = {0.0, 0.0, 0.0};
-    const double coords_2d_c2[3] = {1.5, 0.0, 0.0};
-    mol2.SetCoords(c2_1, coords_2d_c1);
-    mol2.SetCoords(c2_2, coords_2d_c2);
+    const std::array<double, 3> coords_2d_c1 = {0.0, 0.0, 0.0};
+    const std::array<double, 3> coords_2d_c2 = {1.5, 0.0, 0.0};
+    mol2.SetCoords(c2_1, coords_2d_c1.data());
+    mol2.SetCoords(c2_2, coords_2d_c2.data());
     mol2.SetDimension(2);
 
     // Mol3: another 3-atom acyclic chain
@@ -1328,9 +1332,9 @@ TEST(KallistoDescriptors, BondSourceCalculateBatch) {
     OEChem::OEAtomBase* c3_2 = mol3.NewAtom(6);
     mol3.NewBond(c3_0, c3_1, 1);
     mol3.NewBond(c3_1, c3_2, 1);
-    mol3.SetCoords(c3_0, coords_0);
-    mol3.SetCoords(c3_1, coords_1);
-    mol3.SetCoords(c3_2, coords_2);
+    mol3.SetCoords(c3_0, coords_0.data());
+    mol3.SetCoords(c3_1, coords_1.data());
+    mol3.SetCoords(c3_2, coords_2.data());
     mol3.SetDimension(3);
 
     const OEChem::OEMolBase& base1 = mol1;
@@ -1365,8 +1369,8 @@ TEST(KallistoDescriptors, BondSourceCalculateBatch) {
             auto batch_valid = batch.ColumnValidityAddress(col);
             auto set_val = set1.Value(bond, col);
 
-            const double* batch_vals = reinterpret_cast<const double*>(batch_val);
-            const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
+            const auto* batch_vals = reinterpret_cast<const double*>(batch_val);
+            const auto* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
                 EXPECT_TRUE(batch_valids[bond] != 0)
@@ -1387,8 +1391,8 @@ TEST(KallistoDescriptors, BondSourceCalculateBatch) {
             auto batch_valid = batch.ColumnValidityAddress(col);
             auto set_val = set3.Value(bond, col);
 
-            const double* batch_vals = reinterpret_cast<const double*>(batch_val);
-            const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
+            const auto* batch_vals = reinterpret_cast<const double*>(batch_val);
+            const auto* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
                 EXPECT_TRUE(batch_valids[bond + 4] != 0)
@@ -1410,9 +1414,9 @@ TEST(KallistoDescriptors, BondSourceCalculateBatchNullPointer) {
     OEChem::OEAtomBase* c2 = mol1.NewAtom(6);
     mol1.NewBond(c1, c2, 1);
     mol1.SetDimension(3);
-    const double coords[3] = {0.0, 0.0, 0.0};
-    mol1.SetCoords(c1, coords);
-    mol1.SetCoords(c2, coords);
+    const std::array<double, 3> coords = {0.0, 0.0, 0.0};
+    mol1.SetCoords(c1, coords.data());
+    mol1.SetCoords(c2, coords.data());
 
     const OEChem::OEMolBase& base1 = mol1;
     std::vector<const OEChem::OEMolBase*> mols{&base1, nullptr};
@@ -1426,12 +1430,13 @@ TEST(KallistoDescriptors, BondSourceCalculateBatchNullPointer) {
 TEST(KallistoDescriptors, BondBatchMatchesSourceCalculateBatch) {
     constexpr double bohr_to_angstrom = 0.5291772105437147;
     OEChem::OEGraphMol chain;
-    OEChem::OEAtomBase* atoms[3] = {chain.NewAtom(6), chain.NewAtom(6), chain.NewAtom(6)};
+    std::array<OEChem::OEAtomBase*, 3> atoms = {chain.NewAtom(6), chain.NewAtom(6),
+                                                chain.NewAtom(6)};
     chain.NewBond(atoms[0], atoms[1], 1);
     chain.NewBond(atoms[1], atoms[2], 1);
     for (int i = 0; i < 3; ++i) {
-        const double coords[3] = {2.8 * i * bohr_to_angstrom, 0.0, 0.0};
-        chain.SetCoords(atoms[i], coords);
+        const std::array<double, 3> coords = {2.8 * i * bohr_to_angstrom, 0.0, 0.0};
+        chain.SetCoords(atoms[i], coords.data());
     }
     chain.SetDimension(3);
 
@@ -1480,9 +1485,9 @@ TEST(KallistoBondDescriptors, IdenticalCoordsEmitsMissingSterimol) {
     mol.SetDimension(3);
 
     // Both atoms at origin (degenerate case)
-    const double origin_coords[3] = {0.0, 0.0, 0.0};
-    mol.SetCoords(c1, origin_coords);
-    mol.SetCoords(c2, origin_coords);
+    const std::array<double, 3> origin_coords = {0.0, 0.0, 0.0};
+    mol.SetCoords(c1, origin_coords.data());
+    mol.SetCoords(c2, origin_coords.data());
 
     // Compute bond descriptors
     auto result = kallisto_bonds(mol);
@@ -1497,8 +1502,8 @@ TEST(KallistoSterimolPositional, SelfPairReturnsNullopt) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* c = mol.NewAtom(6);
     mol.SetDimension(3);
-    const double coords[3] = {1.0, 2.0, 3.0};
-    mol.SetCoords(c, coords);
+    const std::array<double, 3> coords = {1.0, 2.0, 3.0};
+    mol.SetCoords(c, coords.data());
 
     // Self-pair should return nullopt
     auto result = kallisto_sterimol(mol, 0, 0);

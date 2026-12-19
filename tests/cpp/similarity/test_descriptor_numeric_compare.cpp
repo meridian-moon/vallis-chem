@@ -7,6 +7,7 @@
 #include "vallis/chem/similarity/descriptor_compare.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -21,7 +22,7 @@ namespace vallis::chem::similarity::test {
 namespace {
 
 // Two rows, three columns, row-major.
-const std::vector<double> kValues = {1.0, 2.0, 3.0, 4.0, 6.0, 3.0};
+constexpr std::array<double, 6> kValues = {1.0, 2.0, 3.0, 4.0, 6.0, 3.0};
 
 std::shared_ptr<const descriptor::Schema> numeric_schema() {
     descriptor::SchemaBuilder builder;

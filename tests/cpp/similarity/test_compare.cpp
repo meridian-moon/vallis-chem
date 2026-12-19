@@ -47,8 +47,7 @@ fingerprint::Spec count_spec(std::uint64_t size_bits) {
 fingerprint::CountFingerprint count_fingerprint(std::uint64_t size_bits,
                                                 std::vector<std::uint32_t> indices,
                                                 std::vector<std::uint32_t> counts) {
-    return fingerprint::CountFingerprint(count_spec(size_bits), std::move(indices),
-                                         std::move(counts));
+    return {count_spec(size_bits), std::move(indices), std::move(counts)};
 }
 
 fingerprint::Spec sparse_binary_spec() {
@@ -63,7 +62,7 @@ fingerprint::Spec sparse_binary_spec() {
 }
 
 fingerprint::SparseFingerprint sparse_fingerprint(std::vector<std::uint32_t> indices) {
-    return fingerprint::SparseFingerprint(sparse_binary_spec(), std::move(indices));
+    return {sparse_binary_spec(), std::move(indices)};
 }
 
 } // namespace

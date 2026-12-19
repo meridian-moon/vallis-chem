@@ -381,7 +381,7 @@ AtomBatch AtomDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>
 
     // Validate the physical Arrow schema fields
     const auto expected_field_count = 2u + schema->Size();
-    if (static_cast<std::size_t>(arrow_schema->num_fields()) != expected_field_count) {
+    if (std::cmp_not_equal(arrow_schema->num_fields(), expected_field_count)) {
         throw std::invalid_argument("Arrow schema has " +
                                     std::to_string(arrow_schema->num_fields()) +
                                     " fields but expected " + std::to_string(expected_field_count));
@@ -507,9 +507,9 @@ AtomBatch AtomDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>
             }
             for (const auto row : row_indices) {
                 if (arrow_col->IsNull(static_cast<std::int64_t>(row))) {
-                    columns[col].push_back(std::nullopt);
+                    columns[col].emplace_back(std::nullopt);
                 } else {
-                    columns[col].push_back(arrow_col->Value(static_cast<std::int64_t>(row)));
+                    columns[col].emplace_back(arrow_col->Value(static_cast<std::int64_t>(row)));
                 }
             }
         }
@@ -660,7 +660,7 @@ BondBatch BondDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>
 
     // Validate the physical Arrow schema fields
     const auto expected_field_count = 3u + schema->Size();
-    if (static_cast<std::size_t>(arrow_schema->num_fields()) != expected_field_count) {
+    if (std::cmp_not_equal(arrow_schema->num_fields(), expected_field_count)) {
         throw std::invalid_argument("Arrow schema has " +
                                     std::to_string(arrow_schema->num_fields()) +
                                     " fields but expected " + std::to_string(expected_field_count));
@@ -804,9 +804,9 @@ BondBatch BondDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>
             }
             for (const auto row : row_indices) {
                 if (arrow_col->IsNull(static_cast<std::int64_t>(row))) {
-                    columns[col].push_back(std::nullopt);
+                    columns[col].emplace_back(std::nullopt);
                 } else {
-                    columns[col].push_back(arrow_col->Value(static_cast<std::int64_t>(row)));
+                    columns[col].emplace_back(arrow_col->Value(static_cast<std::int64_t>(row)));
                 }
             }
         }

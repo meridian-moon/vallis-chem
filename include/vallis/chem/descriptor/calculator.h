@@ -60,7 +60,7 @@ public:
     /// \throws std::invalid_argument: When a source is null, a source returns a
     ///     null schema, or two surviving columns collide on name without a
     ///     shared ``canonical_id``.
-    explicit Calculator(std::vector<SourceEntry> entries);
+    explicit Calculator(const std::vector<SourceEntry>& entries);
 
     /// \brief Return the merged, deduplicated descriptor schema.
     const descriptor::Schema& Schema() const;
