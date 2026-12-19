@@ -5,7 +5,7 @@ Molecule I/O and molecule health checks on the
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides two modules in the `vallis.chem` package:
+vallis-chem provides three modules in the `vallis.chem` package:
 
 - **MolIO** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -16,6 +16,9 @@ vallis-chem provides two modules in the `vallis.chem` package:
   (1987) and aromatic rings and conjugated groups that are not planar.
   Assessments combine into suites, every result serializes to JSON, and
   findings can be located, annotated onto the molecule and drawn.
+- **select** evaluates PyMOL-style selection strings such as `ligand around 5`
+  against OpenEye molecules, as atom predicates, indices, residue selectors
+  and atom-bond sets.
 
 The `mol_doctor` command runs the assessments on structure files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the
@@ -96,7 +99,7 @@ cmake --preset local
 cmake --build --preset local
 ```
 
-The build writes the extensions (`_MolIO_ext`, `_MolHealth_ext`), their SWIG
+The build writes the extensions (`_MolIO_ext`, `_MolHealth_ext`, `_select_ext`), their SWIG
 proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -385,6 +388,324 @@ view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
 view.depict_2d(complex_mol, result, residue=("A", 201))
 ```
 
+## select
+
+`select` parses PyMOL-style selection strings such as `protein and chain A` or
+`ligand around 5` into predicate trees and evaluates them against OpenEye
+molecules. A selection can be used as an OpenEye atom predicate, anywhere OEChem
+accepts one, or turned into atom indices, residue selectors and atom-bond sets.
+It was ported from oeselect 1.4.1; the language is unchanged.
+
+### Python
+
+```python
+from openeye import oechem
+from vallis.chem import select
+
+mol = oechem.OEGraphMol()
+with oechem.oemolistream("tests/data/6LU7.pdb") as ifs:
+    oechem.OEReadMolecule(ifs, mol)
+
+# Atom indices of the atoms matching a query
+backbone_indices = select.select(mol, "backbone and chain A")
+
+# Number of matching atoms
+num_waters = select.count(mol, "water")
+
+# A molecule-bound predicate for OpenEye functions
+pred = select.Select(mol, "ligand around 5")
+for atom in mol.GetAtoms(pred):
+    print(atom.GetName())
+num_selected = oechem.OECount(mol, pred)
+
+# Parse and inspect a selection without a molecule
+sele = select.parse("protein and ligand around 5")
+print(sele.to_canonical())  # normalized form
+print(sele.is_empty())  # False
+```
+
+Functions are snake_case and classes are PascalCase. A parse failure raises
+`ValueError`. `Select`, `ResidueSelector`, `HasResidueName` and `HasAtomName`
+are Python classes that OpenEye accepts as atom predicates, so `mol.GetAtoms(pred)`
+makes one Python call per atom; use `select.select` or `select.count` when
+you need only the result.
+
+### C++
+
+```cpp
+#include <vallis/chem/select.h>
+#include <oechem.h>
+
+using namespace vallis::chem;
+
+// Parse once, reuse across molecules
+auto sele = select::Selection::Parse("protein and not backbone");
+
+// Create a molecule-bound evaluator
+select::Select sel(mol, sele);
+
+// Compatible with OEChem's predicate interface
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel); atom; ++atom) {
+    std::cout << atom->GetName() << "\n";
+}
+
+// Or use OEChem counting functions directly
+unsigned int n = OEChem::OECount(mol, sel);
+```
+
+A `Selection` is immutable and safe to share across threads. Each thread should
+create its own `Select`, which keeps a per-molecule evaluation context with
+lazily built caches. Two threads must not run selections on the same molecule at
+the same time, because selecting tags the molecule's atoms (the component tagger
+writes OEChem generic data on them).
+
+### Residue selectors
+
+In addition to selection strings, `select` provides residue selectors for
+workflows that need stable residue-level identifiers. A `Selector` identifies
+one residue using the format `NAME:NUMBER:ICODE:CHAIN`, such as `ALA:123: :A`.
+The insertion-code field is a single space for residues without an insertion
+code.
+
+Use selector helpers to extract the residues matched by a normal selection,
+store those residue IDs, and later reapply them as an OpenEye atom predicate.
+Selector sets are returned in selector order: chain, residue number, insertion
+code, then residue name.
+
+#### Python
+
+```python
+from vallis.chem.select import (
+    ResidueSelector,
+    Select,
+    Selector,
+    get_selector_string,
+    mol_to_selector_set,
+    selector_set,
+)
+
+#################################################################
+# Example 1: Using an existing selection
+sele = Select(mol, "ligand around 5")
+selectors = selector_set(sele)
+for s in selectors:
+    print(s.to_string())
+
+#################################################################
+# Example 2: Using a molecule and selection
+selectors = selector_set(mol, "ligand around 5")
+for s in selectors:
+    print(s.to_string())
+
+#################################################################
+# Example 3: Parse from strings
+selectors = selector_set("ALA:123: :A,GLY:124: :A")
+for s in selectors:
+    print(s.to_string())
+
+# Alternative
+s = Selector.from_string("ALA:123: :A")
+print(s.name, s.residue_number, s.chain)
+
+#################################################################
+# Example 4: Use selectors as a predicate
+
+# Match all atoms that belong to the selected residues.
+residue_pred = ResidueSelector(selectors)
+for atom in mol.GetAtoms(residue_pred):
+    print(atom.GetName())
+
+#################################################################
+# Example 5: Selectors from an entire molecule
+all_residues = mol_to_selector_set(mol)
+```
+
+#### C++
+
+```cpp
+#include <vallis/chem/select.h>
+
+using namespace vallis::chem;
+
+// Extract Selector objects for residues with atoms matching a selection.
+std::set<select::Selector> active_site =
+    select::selector_set(mol, "ligand around 5");
+
+// Existing parsed selections are accepted too.
+select::Selection selection = select::Selection::Parse("ligand around 5");
+std::set<select::Selector> same_selectors =
+    select::selector_set(mol, selection);
+
+// Molecule-bound Select objects are accepted too.
+select::Select selector(mol, "ligand around 5");
+std::set<select::Selector> selector_residues =
+    select::selector_set(selector);
+
+// Parse one or more selectors. Commas, semicolons, tabs, and newlines are accepted.
+std::set<select::Selector> selectors =
+    select::parse_selector_set("ALA:123: :A,GLY:124: :A");
+
+// Use selectors as an OpenEye-compatible atom predicate.
+select::ResidueSelector residue_sel(active_site);
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(residue_sel); atom; ++atom) {
+    std::cout << atom->GetName() << "\n";
+}
+
+// Convert atoms or residues back to selector strings.
+select::Selector one = select::Selector::FromString("ALA:123: :A");
+std::string residue_id = one.ToString();
+
+OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms();
+if (atom) {
+    std::string atom_selector = select::get_selector_string(*atom);
+}
+```
+
+### Atom/bond sets
+
+`atom_bond_set` materializes a selection into an OpenEye `OEAtomBondSet`: every
+selected atom plus every bond whose begin and end atoms are *both* selected.
+Bonds with only one selected endpoint are excluded. The set holds pointers into
+the molecule, so the molecule must outlive it.
+
+#### Python
+
+```python
+from vallis.chem.select import Select, atom_bond_set, parse
+
+# From a molecule and selection string
+abset = atom_bond_set(mol, "ligand")
+print(abset.NumAtoms(), abset.NumBonds())
+
+# From a parsed selection
+abset = atom_bond_set(mol, parse("protein and chain A"))
+
+# From a molecule-bound Select
+pred = Select(mol, "ligand around 5")
+abset = atom_bond_set(pred)
+```
+
+#### C++
+
+```cpp
+#include <vallis/chem/select.h>
+
+using namespace vallis::chem;
+
+// From a molecule and selection string
+OEChem::OEAtomBondSet abset = select::atom_bond_set(mol, "ligand");
+
+// From a parsed selection
+select::Selection sele = select::Selection::Parse("protein and chain A");
+OEChem::OEAtomBondSet abset2 = select::atom_bond_set(mol, sele);
+
+// From a molecule-bound Select
+select::Select selector(mol, "ligand around 5");
+OEChem::OEAtomBondSet abset3 = select::atom_bond_set(selector);
+```
+
+### Selection language reference
+
+#### Atom Properties
+
+| Keyword             | Syntax                        | Examples                                |
+|---------------------|-------------------------------|-----------------------------------------|
+| `name`              | Atom name (glob patterns)     | `name CA`, `name C*`, `name CA+CB+N`    |
+| `resn`              | Residue name (glob patterns)  | `resn ALA`, `resn AL*`                  |
+| `resi`              | Residue number                | `resi 42`, `resi 1-100`, `resi > 50`    |
+| `chain`             | Chain identifier              | `chain A`                               |
+| `elem`              | Element symbol                | `elem C`, `elem Fe`                     |
+| `index`             | Atom index (zero-based)       | `index 0`, `index 0-99`, `index >= 100` |
+| `id` / `serial`     | Atom serial number            | `id 42`, `id 1-100`, `id > 50`          |
+| `alt`               | Alternate location            | `alt A`                                 |
+| `b` / `bfactor`     | B-factor (temperature factor) | `b > 30.0`, `b 20.0-50.0`               |
+| `frag` / `fragment` | Fragment number               | `frag 1`, `frag 1-3`                    |
+
+#### Component Types
+
+| Keyword            | Description                                                |
+|--------------------|------------------------------------------------------------|
+| `protein`          | Atoms in standard amino acid residues                      |
+| `ligand`           | Atoms in unrecognized residues (default classification)    |
+| `water`            | Water molecules (HOH, WAT, H2O, and variants)              |
+| `solvent`          | Water and common solvents (DMS, GOL, PEG, and others)      |
+| `organic`          | Carbon-containing atoms excluding protein and nucleic acid |
+| `backbone` / `bb`  | Protein backbone atoms (N, CA, C, O)                       |
+| `sidechain` / `sc` | Protein sidechain atoms (excludes N, CA, C, O, OXT)        |
+| `metal` / `metals` | Metal ions (Li, Na, Mg, K, Ca, Fe, Zn, Cu, and others)     |
+| `capping` / `caps` | Terminal capping groups (ACE, NME)                          |
+
+#### Atom Types
+
+| Keyword                                       | Description                            |
+|-----------------------------------------------|----------------------------------------|
+| `heavy`                                       | Non-hydrogen atoms (atomic number > 1) |
+| `hydrogen` / `h`                              | All hydrogen atoms                     |
+| `polar_hydrogen` / `polar_hydrogens` / `polarh` | Hydrogens bonded to N, O, or S         |
+| `nonpolar_hydrogen` / `nonpolar_hydrogens` / `apolarh` | Hydrogens bonded to C                  |
+
+#### Secondary Structure
+
+| Keyword | Description                           |
+|---------|---------------------------------------|
+| `helix` | Alpha helix residues                  |
+| `sheet` | Beta sheet residues                   |
+| `turn`  | Turn residues                         |
+| `loop`  | Residues not in helix, sheet, or turn |
+
+#### Distance Operators
+
+| Keyword             | Description                                                            |
+|---------------------|------------------------------------------------------------------------|
+| `<sele> around <r>` | Atoms within *r* angstroms of reference selection, excluding reference |
+| `<sele> expand <r>` | Atoms within *r* angstroms of reference selection, including reference |
+| `<sele> beyond <r>` | Atoms farther than *r* angstroms from reference selection              |
+
+#### Expansion Operators
+
+| Keyword          | Description                                              |
+|------------------|----------------------------------------------------------|
+| `byres <sele>`   | Expand to complete residues containing any matching atom |
+| `bychain <sele>` | Expand to complete chains containing any matching atom   |
+
+#### Logical Operators
+
+Operator precedence from highest to lowest: `not`, `and`, `or`, `xor`. Parentheses override precedence.
+
+| Operator | Aliases | Description         |
+|----------|---------|---------------------|
+| `not`    | `!`     | Logical negation    |
+| `and`    | `&`     | Logical conjunction |
+| `or`     | `\|`    | Logical disjunction |
+| `xor`    | `^`     | Exclusive or        |
+
+#### Special Keywords
+
+| Keyword | Description        |
+|---------|--------------------|
+| `all`   | Matches every atom |
+| `none`  | Matches no atoms   |
+
+#### Hierarchical Macro Syntax
+
+The `//chain/resi/name` syntax provides compact selections. Omitted fields act as wildcards:
+
+```
+//A//CA      chain A, any residue, atom name CA
+//A/42/      chain A, residue 42, all atoms
+///100/      any chain, residue 100, all atoms
+//A/42/CA    chain A, residue 42, atom name CA
+```
+
+#### Multi-value Syntax
+
+The `+` separator allows matching multiple values in a single keyword:
+
+```
+name CA+CB+N       atoms named CA, CB, or N    equal to: (name CA or name CB or name N)
+resn ALA+GLY+VAL   residues ALA, GLY, or VAL   equal to: (resn ALA or resn GLY or resn VAL)
+```
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -430,6 +751,10 @@ with the table format without `--findings`, is a usage error (exit status 2).
 `--by-residue` gives every atom its residue's worst severity. The path must end
 in `.pdb`, `.ent`, `.cif` or `.oeb`, optionally followed by `.gz`, because
 other formats drop the B-factor.
+The directory of PATH must be writable, because the file is written to a
+temporary file beside PATH and renamed into place. The replaced file has a new
+inode, so hard links to the old file are not kept; on Windows the file takes
+the directory's ACL, so a custom per-file ACL is not kept.
 
 The exit status is 0 when no molecule's root status is FAIL or ERROR, and 1
 when one is; `--fail-on warn` makes WARN fail too. It is 2 for a usage or
@@ -447,7 +772,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "MolHealth.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "MolHealth.i"` or `%import "select.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -463,15 +788,18 @@ that version.
 ```
 include/vallis/chem/MolIO/       MolIO public headers (version.h holds the version macros)
 include/vallis/chem/MolHealth/   MolHealth public headers
-src/MolIO/, src/MolHealth/       Library sources
-swig/                            MolIO.i, MolHealth.i, openeye_typemaps.i
+include/vallis/chem/select/      select public headers (select.h includes them all)
+src/MolIO/, src/MolHealth/,
+src/select/                      Library sources
+swig/                            MolIO.i, MolHealth.i, select.i, openeye_typemaps.i
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites
 ```
 
 ## Adding a module
 
-A module (`MolIO`, `MolHealth`) is a C++ namespace `Vallis::<Module>` built into
+A module (`MolIO`, `MolHealth`, `select`) is a C++ namespace (`Vallis::<Module>`;
+`select` uses `vallis::chem::select`) built into
 `libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 

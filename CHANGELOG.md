@@ -2,13 +2,31 @@
 
 ## Unreleased
 
+- New `select` module: PyMOL-style atom selection for OpenEye molecules, as C++
+  `vallis::chem::select` and Python `vallis.chem.select`, ported from oeselect
+  1.4.1 with the `OE` prefixes dropped (`OESelection` is `Selection`,
+  `OESelect` is `Select`, `OEResidueSelector` is `ResidueSelector`,
+  `OEHasResidueName` is `HasResidueName`, `OEHasAtomNameAdvanced` is
+  `HasAtomName`). Python functions and methods are snake_case. `PredicateType`
+  members are spelled as in C++ and now include `CAPPING`. `EvaluateSelection`
+  and `CountSelection` are removed, because `select` and `count` do the same.
+  The OEChem tags the tagger writes on atoms are renamed from `OESel_*` to
+  `vallis_select_*`, which matters to code that reads them by name. The
+  helper that returns an `OEAtomBondSet` to Python checks the SWIG type name
+  of the object it wraps. Parse failures raise `ValueError`.
+- `select`: `xor` combines its operands. Before, `A xor B` selected what `B`
+  selects, and a chain of `xor`s selected its last operand (oeselect's fix
+  a9c6fc8, which landed after the port's baseline).
 - `mol_doctor check --annotate` writes the annotated file atomically, through a
   temporary file renamed into place, and replaces a symlink at its path
   instead of writing through it. A failure while annotating keeps the report
   written so far, and an annotation write error no longer drops report lines
-  still in the buffer.
-- The summary table prints whole metric values in full instead of rounding
-  them to six significant digits.
+  still in the buffer. The target's directory must be writable, because the
+  temporary file is created beside it. Replacing the file gives it a new
+  inode, so hard links to the old file and its owner are not kept.
+- The summary table prints whole metric values below 1e15 in full instead of
+  rounding them to six significant digits, and larger ones in exponent form. A
+  metric that is not a finite number prints `n/a` instead of stopping the run.
 - When a molecule's result cannot be recorded because it holds text that is
   not valid UTF-8, `mol_doctor check` says so instead of printing the JSON
   library's raw message.
@@ -18,6 +36,16 @@
   a clear message.
 - SWIG argument conversion raises `TypeError` for an OpenEye object whose
   `this` is not a SWIG pointer, instead of crashing the interpreter.
+- `VALLIS_MOLIO_REGISTER_FORMAT` can be used more than once in one translation
+  unit.
+- `make_cli` rejects a bare string for `default_suites`.
+- `check_wheel.py manifest` reports an unreadable wheel, a non-UTF-8
+  `entry_points.txt` and unexpected files under `vallis/chem/_sdk/`.
+- The grid-returning SWIG wrapper raises `TypeError` for a `this` that is not
+  a SWIG pointer, or is a SWIG pointer of another type, and a missing `this`
+  raises `AttributeError` instead of `SystemError`.
+- A cached extension load sets the module as an attribute of the `vallis.chem`
+  package, so `vallis.chem._MolIO_ext` no longer raises `AttributeError`.
 - Wheel builds no longer write into the checkout's `python/vallis/chem/`
   directory.
 

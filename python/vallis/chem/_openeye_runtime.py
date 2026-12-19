@@ -490,6 +490,7 @@ def _load_cached_extension(
     """
     qualified_name = f"{package}.{module_name}"
     if qualified_name in sys.modules:
+        _bind_to_parent(package, module_name, sys.modules[qualified_name])
         return
 
     cached_extension_path = cache_dir / extension_path.name
@@ -514,6 +515,22 @@ def _load_cached_extension(
     except Exception:
         sys.modules.pop(qualified_name, None)
         raise
+    _bind_to_parent(package, module_name, module)
+
+
+def _bind_to_parent(package: str, module_name: str, module: ModuleType) -> None:
+    """Set ``module`` as an attribute of its parent package when it is missing.
+
+    The import system does this after a normal import; a module loaded by hand
+    does not get it, so ``package.module_name`` would raise ``AttributeError``.
+
+    :param package: Dotted package name.
+    :param module_name: Extension module name within the package.
+    :param module: The loaded extension module.
+    """
+    parent = sys.modules.get(package)
+    if parent is not None and not hasattr(parent, module_name):
+        setattr(parent, module_name, module)
 
 
 def _add_openeye_dll_directory(build_info: ModuleType | None) -> None:

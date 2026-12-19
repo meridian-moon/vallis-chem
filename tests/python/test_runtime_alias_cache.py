@@ -15,9 +15,20 @@ from pathlib import Path
 
 import pytest
 
+# Bind the package path, not the ``openeye`` module: pytest probes every module
+# attribute during collection, and the lazy ``openeye.__getattr__`` answers by
+# importing each OpenEye SWIG module, outside conftest's warnings filter.
+from openeye import __path__ as OPENEYE_PATH
+
 import vallis.chem
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+
+# The binaries the alias cache has to cover, by stem (one each, ``.so`` or
+# ``.dylib``).
+EXPECTED_BINARY_STEMS = sorted(
+    ["_MolAnnotation_ext", "_MolHealth_ext", "_MolIO_ext", "_select_ext", "libvallis_chem"]
+)
 
 # A version no openeye-toolkits release ships, so the runtime directory lacks
 # the drifted file name and the runtime layer has to alias it.
@@ -28,13 +39,13 @@ import sys
 from pathlib import Path
 
 import vallis.chem
-from vallis.chem import MolHealth, MolIO, _MolIO_ext
+from vallis.chem import MolHealth, MolIO
 
 mol = next(iter(MolIO.read(sys.argv[1])))
 result = MolHealth.make_ligand_geometry_suite().Run(mol)
 print("package=" + str(Path(vallis.chem.__file__).resolve()))
 print("status=" + str(result.status))
-print("extension=" + str(Path(_MolIO_ext.__file__).resolve()))
+print("extension=" + str(Path(vallis.chem._MolIO_ext.__file__).resolve()))
 """
 
 
@@ -124,8 +135,11 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
     shutil.copytree(source_dir, package_dir, ignore=shutil.ignore_patterns("__pycache__"))
     binaries = sorted(package_dir.glob("_*_ext.*")) + sorted(package_dir.glob("libvallis_chem.*"))
     binaries = [path for path in binaries if path.suffix in (".so", ".dylib")]
-    if len(binaries) != 3:
-        pytest.skip(f"expected two extensions and libvallis_chem, found {binaries}")
+    # Extension names carry an ABI suffix (``_MolIO_ext.abi3.so``), so compare
+    # by the part before the first dot. A layout change must fail here rather
+    # than skip, or the test would silently stop covering the alias cache.
+    stems = sorted(path.name.split(".", 1)[0] for path in binaries)
+    assert stems == EXPECTED_BINARY_STEMS, f"unexpected binaries in the copied package: {binaries}"
 
     for binary in binaries:
         _rename_dependency(binary, old_name, new_name)
@@ -156,10 +170,7 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
 
     alias = extension.parent / new_name
     assert alias.is_symlink()
-    import openeye
 
-    real_libs = [
-        path for root in openeye.__path__ for path in (Path(root) / "libs").rglob(old_name)
-    ]
+    real_libs = [path for root in OPENEYE_PATH for path in (Path(root) / "libs").rglob(old_name)]
     assert len(real_libs) == 1, real_libs
     assert alias.resolve() == real_libs[0].resolve()

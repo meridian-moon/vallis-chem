@@ -1,5 +1,6 @@
 add_executable(vallis_chem_molio_tests
     test_registry.cpp
+    test_registry_macro.cpp
     test_extension_matching.cpp
     test_oechem_handler.cpp
     test_cube_handler.cpp

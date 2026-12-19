@@ -70,6 +70,9 @@ def test_paths_exist():
         assert Path(path).is_dir()
     assert Path(get_include(), "vallis/chem/MolHealth/detail/measure.h").is_file()
     assert Path(get_swig_dir(), "MolHealth.i").is_file()
+    assert Path(get_include(), "vallis/chem/select.h").is_file()
+    assert Path(get_include(), "vallis/chem/select/detail/context.h").is_file()
+    assert Path(get_swig_dir(), "select.i").is_file()
 
 
 def test_sdk_headers_mirror_include():
@@ -83,11 +86,13 @@ def test_missing_sdk_raises(tmp_path, monkeypatch):
         get_cmake_dir()
 
 
-def test_installed_from_checkout_detects_both_cases(monkeypatch, tmp_path):
+def test_installed_from_checkout_is_false_outside_the_checkout(monkeypatch, tmp_path):
     monkeypatch.setattr(vallis.chem, "_SDK_ROOT", tmp_path)
     (tmp_path / "cmake").mkdir()
     assert not _installed_from_checkout()
 
+
+def test_installed_from_checkout_is_true_for_the_checkout_sdk(monkeypatch):
     checkout_sdk = REPO_ROOT / "python" / "vallis" / "chem" / "_sdk"
     if not (checkout_sdk / "cmake").is_dir():
         pytest.skip("the checkout has no staged SDK; build first")

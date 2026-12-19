@@ -25,6 +25,15 @@ def test_notice_and_licenses_exist_and_are_packaged():
     assert "https://github.com/project-gemmi/gemmi" in notices
     assert ("zlib 1.3.1" in notices and "Windows" in notices
             and "Jean-loup Gailly and Mark Adler" in notices)
+    # The zlib licence permits redistribution only with its three conditions
+    # intact, so listing zlib alone is not enough.
+    for condition in (
+        "https://github.com/madler/zlib (tag v1.3.1)",
+        "The origin of this software must not be misrepresented",
+        "Altered source versions must be plainly marked as such",
+        "This notice may not be removed or altered from any source distribution.",
+    ):
+        assert condition in notices, condition
     assert (ROOT / "LICENSES" / "gemmi-MPL-2.0.txt").exists()
     assert (ROOT / "LICENSES" / "PEGTL-MIT.txt").exists()
     import tomllib

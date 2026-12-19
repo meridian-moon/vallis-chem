@@ -63,7 +63,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -156,7 +156,17 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           /opt/testenv/bin/pip install pytest dist/vallis_chem-*.whl
+          /opt/testenv/bin/python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           /opt/testenv/bin/python scripts/check_wheel.py linking vallis.chem
+          # The alias-cache test skips when patchelf or readelf is missing;
+          # here it must run, so anything but "1 passed" fails the step.
+          set -o pipefail
+          VALLIS_CHEM_CHECK_INSTALLED=1 /opt/testenv/bin/python -m pytest tests/python/test_runtime_alias_cache.py -rs \
+            | tee "$RUNNER_TEMP/alias-cache.log"
+          if ! grep -Eq '[^0-9]1 passed' "$RUNNER_TEMP/alias-cache.log"; then
+            echo "::error::test_runtime_alias_cache.py did not pass; see the output above"
+            exit 1
+          fi
           VALLIS_CHEM_CHECK_INSTALLED=1 /opt/testenv/bin/python -m pytest tests/python/ -v
 
       - name: List built artifacts
@@ -208,7 +218,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -291,7 +301,18 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           "$RUNNER_TEMP/testenv/bin/pip" install pytest dist/vallis_chem-*.whl
+          "$RUNNER_TEMP/testenv/bin/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/bin/python" scripts/check_wheel.py linking vallis.chem
+          # The alias-cache test skips when install_name_tool, codesign or
+          # otool is missing; here it must run, so anything but "1 passed"
+          # fails the step.
+          set -o pipefail
+          VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/bin/python" -m pytest tests/python/test_runtime_alias_cache.py -rs \
+            | tee "$RUNNER_TEMP/alias-cache.log"
+          if ! grep -Eq '[^0-9]1 passed' "$RUNNER_TEMP/alias-cache.log"; then
+            echo "::error::test_runtime_alias_cache.py did not pass; see the output above"
+            exit 1
+          fi
           VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/bin/python" -m pytest tests/python/ -v
 
       - name: List built artifacts
@@ -350,7 +371,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.[0-9]+)?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -456,6 +477,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           "$RUNNER_TEMP/testenv/Scripts/pip" install pytest dist/vallis_chem-*.whl
+          "$RUNNER_TEMP/testenv/Scripts/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_wheel.py linking vallis.chem
           VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/Scripts/python" -m pytest tests/python/ -v
 
@@ -477,6 +499,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           pip install dist/vallis_chem-*.whl
+          python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
           python -c "import sys, vallis.chem, vallis.chem.MolIO, vallis.chem.MolHealth, vallis.chem.MolAnnotation; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact

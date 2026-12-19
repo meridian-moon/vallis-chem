@@ -25,6 +25,7 @@ namespace OEChem {
     class OEGraphMol;
     class OEAtomBase;
     class OEBondBase;
+    class OEAtomBondSet;
     class OEConfBase;
     class OEMatchBase;
     class OEMolDatabase;
@@ -224,6 +225,11 @@ DEFINE_OE_TYPE_CHECKER(oereceptor,   "openeye.oedocking", "OEReceptor")
 #undef DEFINE_OE_TYPE_CHECKER
 
 // ---- OEScalarGrid return-type helper (zero-copy pointer swap) ----
+// OpenEye's SWIG mangled name for OEScalarGrid*. If a future OpenEye release
+// renames it, every grid read raises "is not an OEScalarGrid" and the grid
+// tests in tests/python/MolIO/test_handoff.py fail.
+static const char* const _VALLIS_OE_SCALAR_GRID_SWIG_NAME = "_p_OESystem__OEScalarGrid";
+
 static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
     if (!grid) {
         Py_RETURN_NONE;
@@ -245,11 +251,34 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
         delete grid;
         return NULL;
     }
+    // Until the swap below, grid is ours and oe_grid is a separate new object,
+    // so every failure releases both. The class is looked up on each call and
+    // can be replaced, so 'this' gets the same check as _vallis_extract_swig_ptr
+    // before the cast. The AttributeError from a missing 'this' stays set:
+    // returning NULL without an error surfaces as SystemError.
     PyObject* thisAttr = PyObject_GetAttrString(oe_grid, "this");
     if (!thisAttr) {
-        PyErr_Clear();
         Py_DECREF(oe_grid);
         delete grid;
+        return NULL;
+    }
+    if (!_vallis_is_swig_pointer(thisAttr)) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
+        return NULL;
+    }
+    // Another real OpenEye class passes the check above, so the SWIG type
+    // record decides whether ptr is an OEScalarGrid. Every SWIG runtime puts
+    // ty right after ptr, and name is the first field of swig_type_info.
+    const swig_type_info* this_type = ((SwigPyObject*)thisAttr)->ty;
+    if (!this_type || !this_type->name ||
+        strcmp(this_type->name, _VALLIS_OE_SCALAR_GRID_SWIG_NAME) != 0) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not an OEScalarGrid");
         return NULL;
     }
     _SwigPyObjectCompat* swig_this = (_SwigPyObjectCompat*)thisAttr;
@@ -257,6 +286,64 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
     swig_this->ptr = grid;
     Py_DECREF(thisAttr);
     return oe_grid;
+}
+
+// ---- OEAtomBondSet return-type helper (zero-copy pointer swap) ----
+// OpenEye's SWIG mangled name for OEAtomBondSet*. If a future OpenEye release
+// renames it, every atom-bond-set return raises "is not an OEAtomBondSet" and
+// the atom-bond-set tests in tests/python/select/test_bindings.py fail.
+static const char* const _VALLIS_OE_ATOM_BOND_SET_SWIG_NAME = "_p_OEChem__OEAtomBondSet";
+
+static PyObject* _vallis_wrap_as_oe_atombondset(OEChem::OEAtomBondSet* abset) {
+    if (!abset) {
+        Py_RETURN_NONE;
+    }
+    PyObject* oechem_mod = PyImport_ImportModule("openeye.oechem");
+    if (!oechem_mod) {
+        delete abset;
+        return NULL;
+    }
+    PyObject* abset_cls = PyObject_GetAttrString(oechem_mod, "OEAtomBondSet");
+    Py_DECREF(oechem_mod);
+    if (!abset_cls) {
+        delete abset;
+        return NULL;
+    }
+    PyObject* oe_abset = PyObject_CallNoArgs(abset_cls);
+    Py_DECREF(abset_cls);
+    if (!oe_abset) {
+        delete abset;
+        return NULL;
+    }
+    // The checks and the swap follow _vallis_wrap_as_oe_grid; see the
+    // comments there.
+    PyObject* thisAttr = PyObject_GetAttrString(oe_abset, "this");
+    if (!thisAttr) {
+        Py_DECREF(oe_abset);
+        delete abset;
+        return NULL;
+    }
+    if (!_vallis_is_swig_pointer(thisAttr)) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_abset);
+        delete abset;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
+        return NULL;
+    }
+    const swig_type_info* this_type = ((SwigPyObject*)thisAttr)->ty;
+    if (!this_type || !this_type->name ||
+        strcmp(this_type->name, _VALLIS_OE_ATOM_BOND_SET_SWIG_NAME) != 0) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_abset);
+        delete abset;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not an OEAtomBondSet");
+        return NULL;
+    }
+    _SwigPyObjectCompat* swig_this = (_SwigPyObjectCompat*)thisAttr;
+    delete reinterpret_cast<OEChem::OEAtomBondSet*>(swig_this->ptr);
+    swig_this->ptr = abset;
+    Py_DECREF(thisAttr);
+    return oe_abset;
 }
 %}
 
@@ -409,6 +496,13 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, _vallis_is_oescal
 // OEScalarGrid return-type typemap (wraps C++ grid as native openeye.oegrid object)
 %typemap(out) OESystem::OEScalarGrid* {
     $result = _vallis_wrap_as_oe_grid($1);
+    if (!$result) SWIG_fail;
+}
+
+// OEAtomBondSet return-type typemap (wraps a heap C++ set as a native
+// openeye.oechem object, which takes ownership of it)
+%typemap(out) OEChem::OEAtomBondSet* {
+    $result = _vallis_wrap_as_oe_atombondset($1);
     if (!$result) SWIG_fail;
 }
 

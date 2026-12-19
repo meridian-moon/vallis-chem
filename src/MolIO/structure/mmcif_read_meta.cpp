@@ -14,12 +14,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <exception>
 #include <initializer_list>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -1259,7 +1259,7 @@ ConnPartner read_partner(const Table& t, std::size_t row, const std::string& n,
     c.atom = t.str(row, p + "label_atom_id", "");
     // read_metadata builds the partner atoms whenever _struct_conn has rows,
     // and only read_connections, reading those rows, calls this.
-    if (!index.partners) throw std::logic_error("MolIO: connection partners read without an index");
+    if (!index.partners) throw FormatError("MolIO: connection partners read without an index");
     const PartnerAtoms& partners = *index.partners;
     const auto named = partners.label_name.find(
         PartnerAtoms::atom_key(c.res.chain, c.res.seq_num, c.res.icode, c.res.name, c.atom));

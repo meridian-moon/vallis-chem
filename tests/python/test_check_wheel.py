@@ -25,16 +25,17 @@ COMPLETE = [
     "vallis/chem/MolIO/__init__.py", "vallis/chem/MolHealth/__init__.py",
     "vallis/chem/MolAnnotation/__init__.py",
     "vallis/chem/MolHealth/cli/__init__.py", "vallis/chem/MolHealth/cli/__main__.py",
-    "vallis/chem/_MolIO.py", "vallis/chem/_MolHealth.py", "vallis/chem/_MolAnnotation.py",
-    "vallis/chem/_build_info.py",
+    "vallis/chem/select/__init__.py",
+    "vallis/chem/_MolIO.py", "vallis/chem/_MolHealth.py", "vallis/chem/_select.py",
+    "vallis/chem/_MolAnnotation.py", "vallis/chem/_build_info.py",
     "vallis/chem/_MolIO_ext.abi3.so", "vallis/chem/_MolHealth_ext.abi3.so",
-    "vallis/chem/_MolAnnotation_ext.abi3.so",
+    "vallis/chem/_select_ext.abi3.so", "vallis/chem/_MolAnnotation_ext.abi3.so",
     "vallis/chem/libvallis_chem.dylib",
     "vallis/chem/_sdk/cmake/VallisChemConfig.cmake",
     "vallis/chem/_sdk/cmake/VallisChemConfigVersion.cmake",
     "vallis/chem/_sdk/swig/openeye_typemaps.i",
     "vallis/chem/_sdk/swig/MolIO.i", "vallis/chem/_sdk/swig/MolHealth.i",
-    "vallis/chem/_sdk/swig/MolAnnotation.i",
+    "vallis/chem/_sdk/swig/select.i", "vallis/chem/_sdk/swig/MolAnnotation.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
@@ -67,6 +68,14 @@ def test_missing_sdk_file_is_reported(tmp_path, missing):
     files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
+
+
+def test_manifest_requires_select_extension(tmp_path):
+    files = [f for f in COMPLETE if f != "vallis/chem/_select_ext.abi3.so"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [
+        "missing: vallis/chem/_select_ext.*"
+    ]
 
 
 def test_sdk_headers_cover_the_include_tree():
@@ -158,9 +167,63 @@ def test_malformed_entry_points_is_a_problem(tmp_path, capsys):
     wheel = make(tmp_path, MAC, COMPLETE, entry_points=text)
     assert check.main(["manifest", str(wheel)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        f"entry-point: entry_points.txt is malformed: {error.value}",
+        f"entry-point: entry_points.txt is malformed: {' '.join(str(error.value).split())}",
         "failed: 1 problems",
     ]
+
+
+def test_malformed_entry_points_prints_one_line(tmp_path, capsys):
+    # A ParsingError message spans several lines ("...parsing errors: '<string>'"
+    # then a tab-indented "[line N]: ..." entry), which would split one problem
+    # over several output lines.
+    wheel = make(tmp_path, MAC, COMPLETE, entry_points="[console_scripts]\ngarbage line\n")
+    assert check.main(["manifest", str(wheel)]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 2
+    assert lines[0].startswith("entry-point: entry_points.txt is malformed: ")
+    assert lines[1] == "failed: 1 problems"
+
+
+def test_manifest_reports_unreadable_wheel(tmp_path, monkeypatch, capsys):
+    wheel = make(tmp_path, MAC, COMPLETE)
+
+    def deny(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(check.zipfile, "ZipFile", deny)
+    assert check.main(["manifest", str(wheel)]) == 1
+    assert capsys.readouterr().out.splitlines() == [
+        f"wheel: {wheel}: Permission denied",
+        "failed: 1 problems",
+    ]
+
+
+def test_manifest_reports_non_utf8_entry_points(tmp_path, capsys):
+    wheel = tmp_path / MAC
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for file in [*COMPLETE, "vallis/chem/openeye/stale.py"]:
+            archive.writestr(file, "")
+        archive.writestr("vallis_chem-0.1.0.dist-info/entry_points.txt", b"\xff\xfe")
+    assert check.main(["manifest", str(wheel)]) == 1
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert "forbidden: vallis/chem/openeye/stale.py" in lines
+    assert (
+        sum(line.startswith("entry-point: entry_points.txt is not UTF-8: ") for line in lines) == 1
+    )
+    assert "not declared" not in out
+    assert lines[-1] == "failed: 2 problems"
+
+
+def test_extra_sdk_file_is_a_problem(tmp_path):
+    stale = "vallis/chem/_sdk/include/vallis/chem/stale.h"
+    wheel = make(tmp_path, MAC, [*COMPLETE, stale])
+    assert check.check_manifest(wheel) == [f"unexpected: {stale}"]
+
+
+def test_sdk_directory_entries_are_not_problems(tmp_path):
+    directories = ["vallis/chem/_sdk/", "vallis/chem/_sdk/include/"]
+    assert check.check_manifest(make(tmp_path, MAC, [*COMPLETE, *directories])) == []
 
 
 def test_rpath_problems():
@@ -186,10 +249,18 @@ def test_linking_on_the_installed_package():
         assert report.notes == []  # an installed wheel must not take the editable branch
 
 
+def _installed_package_is_editable() -> bool:
+    spec = importlib.util.find_spec("vallis.chem")
+    locations = spec.submodule_search_locations if spec else None
+    if not locations:
+        return False
+    return check._is_editable(Path(next(iter(locations))))
+
+
 # CI runs this module against an installed wheel, where no note is due.
 @pytest.mark.skipif(
-    os.environ.get("VALLIS_CHEM_CHECK_INSTALLED") == "1",
-    reason="needs the editable install of this checkout",
+    not _installed_package_is_editable(),
+    reason="vallis.chem is not an editable install",
 )
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows has no search-path checks to skip")
 def test_editable_install_prints_a_note(capsys):
@@ -318,3 +389,20 @@ def test_failed_package_import_counts_one_check():
     report = check.check_linking("check_wheel_no_such_package")
     assert report.checks == 1
     assert report.problems[0].startswith("import: check_wheel_no_such_package: ")
+
+
+def test_linking_reports_a_tool_failure_and_counts_it(fake_package, monkeypatch):
+    name, package = fake_package
+    _mock_linking(monkeypatch, package, "linux")
+
+    def run(command: list[str]) -> str:
+        tool = " ".join(command[:-1])
+        if tool == "readelf -d" and Path(command[-1]).name == "libfake.so":
+            raise RuntimeError("readelf unavailable: x")
+        return GOOD[tool]
+
+    monkeypatch.setattr(check, "_run", run)
+    report = check.check_linking(name)
+    assert report.problems == ["tool: libfake.so: readelf unavailable: x"]
+    # Two imports, both checks of the extension, the one invoked check of libfake.so.
+    assert report.checks == 2 + 2 + 1

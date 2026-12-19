@@ -4,7 +4,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "vallis-chem"
-version = "0.1.0"
+version = "0.2.0"
 description = "Molecule I/O and molecule health checks on the OpenEye Toolkits"
 readme = "README.md"
 license = "MIT"
@@ -47,7 +47,7 @@ markers = [
 cmake.version = ">=3.26"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_MolIO_python", "_MolHealth_python", "_MolAnnotation_python", "vallis_chem_sdk"]
+build.targets = ["_MolIO_python", "_MolHealth_python", "_select_python", "_MolAnnotation_python", "vallis_chem_sdk"]
 install.components = ["python"]
 wheel.packages = []
 wheel.install-dir = "."
@@ -118,6 +118,7 @@ extend-exclude = [
     "python/vallis/chem/_MolIO.py",
     "python/vallis/chem/_MolHealth.py",
     "python/vallis/chem/_MolAnnotation.py",
+    "python/vallis/chem/_select.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -141,7 +142,7 @@ known-first-party = ["vallis"]
 
 [tool.mypy]
 python_version = "3.11"
-mypy_path = "python"
+mypy_path = ["python", "tests/python"]
 namespace_packages = true
 explicit_package_bases = true
 files = ["python/vallis", "scripts", "tests"]
@@ -149,6 +150,7 @@ exclude = [
     '^python/vallis/chem/_MolIO\.py$',
     '^python/vallis/chem/_MolHealth\.py$',
     '^python/vallis/chem/_MolAnnotation\.py$',
+    '^python/vallis/chem/_select\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -161,6 +163,7 @@ module = [
     "vallis.chem._MolIO",
     "vallis.chem._MolHealth",
     "vallis.chem._MolAnnotation",
+    "vallis.chem._select",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",

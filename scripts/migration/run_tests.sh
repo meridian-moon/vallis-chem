@@ -42,6 +42,13 @@ if ! command -v "$python" >/dev/null 2>&1; then
     echo "error: Python interpreter not found: $python; set PYTHON" >&2
     exit 2
 fi
+# The interpreter runs after `cd "$repo_root"`, so a relative path (one with a
+# slash; a bare name is looked up on PATH) must be anchored to this directory.
+# A Windows drive path (C:/... or C:\...) is already absolute.
+case $python in
+    /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;;
+    */*) python="$PWD/$python" ;;
+esac
 
 results="$build_dir/results"
 rm -rf "${results:?}"

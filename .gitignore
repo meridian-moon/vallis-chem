@@ -212,5 +212,6 @@ python/vallis/chem/_*_ext*
 python/vallis/chem/_MolIO.py
 python/vallis/chem/_MolHealth.py
 python/vallis/chem/_MolAnnotation.py
+python/vallis/chem/_select.py
 python/vallis/chem/_build_info.py
 .venv/

@@ -5,9 +5,10 @@ Two subcommands, both stdlib only:
 
 ``manifest <wheel>``
     Inspect the archive: required files present, nothing forbidden (OpenEye
-    libraries, vendored ``.libs`` directories, the namespace ``__init__``) and
-    the ``mol_doctor`` console script declared. A missing or unreadable wheel
-    is reported as a problem, not a traceback.
+    libraries, vendored ``.libs`` directories, the namespace ``__init__``), no
+    file under ``vallis/chem/_sdk/`` beyond the required ones, and the
+    ``mol_doctor`` console script declared. A missing or unreadable wheel, or a
+    non-UTF-8 ``entry_points.txt``, is reported as a problem, not a traceback.
 
 ``linking <package>``
     Inspect the installed package: its extensions import, every binary's search
@@ -34,14 +35,13 @@ ENTRY_POINT = "mol_doctor = vallis.chem.MolHealth.cli:main"
 _PKG_DIR = "vallis/chem"
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed",
-    "MolIO/__init__.py", "MolHealth/__init__.py", "MolAnnotation/__init__.py",
-    "MolHealth/cli/__init__.py",
-    "MolHealth/cli/__main__.py",
-    "_MolIO.py", "_MolHealth.py", "_MolAnnotation.py", "_build_info.py",
+    "MolIO/__init__.py", "MolHealth/__init__.py", "MolHealth/cli/__init__.py",
+    "MolHealth/cli/__main__.py", "select/__init__.py", "MolAnnotation/__init__.py",
+    "_MolIO.py", "_MolHealth.py", "_select.py", "_MolAnnotation.py", "_build_info.py",
     "_sdk/cmake/VallisChemConfig.cmake",
     "_sdk/cmake/VallisChemConfigVersion.cmake",
     "_sdk/swig/openeye_typemaps.i", "_sdk/swig/MolIO.i", "_sdk/swig/MolHealth.i",
-    "_sdk/swig/MolAnnotation.i",
+    "_sdk/swig/select.i", "_sdk/swig/MolAnnotation.i",
 ]  # fmt: skip
 # The checker runs from a repository checkout, whose include/ tree is what the
 # vallis_chem_sdk CMake target stages, so deriving the header list from it
@@ -96,10 +96,9 @@ def required_paths(platform_tag: str, *, source_root: Path | None = None) -> lis
     """
     paths = [f"{_PKG_DIR}/{name}" for name in [*_NON_BINARY, *sdk_headers(source_root)]]
     paths += [
-        f"{_PKG_DIR}/_MolIO_ext.*",
-        f"{_PKG_DIR}/_MolHealth_ext.*",
+        f"{_PKG_DIR}/_MolIO_ext.*", f"{_PKG_DIR}/_MolHealth_ext.*", f"{_PKG_DIR}/_select_ext.*",
         f"{_PKG_DIR}/_MolAnnotation_ext.*",
-    ]
+    ]  # fmt: skip
     paths.append(f"{_PKG_DIR}/{library_name(platform_tag)}")
     if platform_tag.startswith("win"):
         paths.append(f"{_PKG_DIR}/_sdk/lib/vallis_chem.lib")
@@ -142,7 +141,8 @@ def check_manifest(wheel: Path, *, source_root: Path | None = None) -> list[str]
     :param wheel: Path to the ``.whl`` file; its name carries the platform tag.
     :param source_root: Repository root whose ``include/`` tree defines the SDK headers.
     :returns: Problems found, empty when the wheel passes. A wheel that is
-        missing or not a zip archive yields that single problem.
+        missing, not a zip archive or cannot be opened or read yields that
+        single problem.
     """
     if not wheel.is_file():
         return [f"wheel: {wheel}: not found"]
@@ -150,28 +150,49 @@ def check_manifest(wheel: Path, *, source_root: Path | None = None) -> list[str]
         with zipfile.ZipFile(wheel) as archive:
             names = archive.namelist()
             entry_points = ""
+            decode_error = None
             for name in names:
                 if name.endswith(".dist-info/entry_points.txt"):
-                    entry_points = archive.read(name).decode("utf-8")
+                    try:
+                        entry_points = archive.read(name).decode("utf-8")
+                    except UnicodeDecodeError as error:
+                        # Reported with the other problems, not raised, so one
+                        # bad file does not hide a missing or forbidden path.
+                        decode_error = error
     except zipfile.BadZipFile:
         return [f"wheel: {wheel}: not a zip file"]
+    except OSError as error:
+        return [f"wheel: {wheel}: {error.strerror or error}"]
     tag = _platform_tag(wheel)
     problems = []
     try:
         required = required_paths(tag, source_root=source_root)
     except FileNotFoundError as error:
         problems.append(f"source: {error}")
-        required = []
-    problems += [
-        f"missing: {pattern}"
-        for pattern in required
-        if not any(fnmatch.fnmatchcase(name, pattern) for name in names)
-    ]
+        required = None
+    if required is not None:
+        problems += [
+            f"missing: {pattern}"
+            for pattern in required
+            if not any(fnmatch.fnmatchcase(name, pattern) for name in names)
+        ]
+        # Directory entries end in a slash and carry no content to compare.
+        problems += [
+            f"unexpected: {name}"
+            for name in names
+            if name.startswith(f"{_PKG_DIR}/_sdk/")
+            and not name.endswith("/")
+            and not any(fnmatch.fnmatchcase(name, pattern) for pattern in required)
+        ]
     problems += forbidden_paths(names)
+    if decode_error is not None:
+        problems.append(f"entry-point: entry_points.txt is not UTF-8: {decode_error}")
+        return problems
     try:
         declared = _declares_entry_point(entry_points)
     except configparser.Error as error:
-        problems.append(f"entry-point: entry_points.txt is malformed: {error}")
+        message = " ".join(str(error).split())
+        problems.append(f"entry-point: entry_points.txt is malformed: {message}")
     else:
         if not declared:
             problems.append(f"entry-point: {ENTRY_POINT} not declared")

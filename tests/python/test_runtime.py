@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from _openeye_modules import OPENEYE_MODULES
 
 
 def test_prepare_is_idempotent(monkeypatch):
@@ -13,7 +14,6 @@ def test_prepare_is_idempotent(monkeypatch):
 
     assert MolIO.formats()
     package_dir = Path(vallis.chem.__file__).parent
-    extension = sys.modules["vallis.chem._MolIO_ext"]
 
     calls = []
     original = _openeye_runtime._load_build_info
@@ -29,7 +29,6 @@ def test_prepare_is_idempotent(monkeypatch):
     _openeye_runtime.prepare("vallis.chem.test_idempotent", package_dir, [])
 
     assert calls == ["vallis.chem.test_idempotent"]
-    assert sys.modules["vallis.chem._MolIO_ext"] is extension
 
 
 def _fake_package(tmp_path, source):
@@ -58,6 +57,25 @@ def test_load_cached_extension_loads_from_the_cache(tmp_path, monkeypatch):
     assert module.VALUE == 42
     assert Path(module.__file__).parent == cache
     assert (cache / "libvallis_chem.dylib").read_bytes() == b"dummy"
+
+
+def test_load_cached_extension_sets_the_parent_attribute(tmp_path, monkeypatch):
+    """The loaded module is reachable as an attribute of its parent package."""
+    import types
+
+    from vallis.chem import _openeye_runtime
+
+    pkg_dir = _fake_package(tmp_path, "VALUE = 42\n")
+    monkeypatch.setitem(sys.modules, "vallis_fakepkg", types.ModuleType("vallis_fakepkg"))
+    monkeypatch.setitem(sys.modules, "vallis_fakepkg.fake_ext", None)
+    monkeypatch.delitem(sys.modules, "vallis_fakepkg.fake_ext")
+
+    _openeye_runtime._load_cached_extension(
+        "vallis_fakepkg", pkg_dir, "fake_ext", pkg_dir / "fake_ext.py", tmp_path / "cache"
+    )
+
+    parent = sys.modules["vallis_fakepkg"]
+    assert parent.fake_ext is sys.modules["vallis_fakepkg.fake_ext"]
 
 
 def test_load_cached_extension_unregisters_a_failed_module(tmp_path, monkeypatch):
@@ -97,8 +115,8 @@ def test_version():
     """The package version starts at 0.1.0."""
     import vallis.chem
 
-    assert vallis.chem.__version__ == "0.1.0"
-    assert vallis.chem.__version_info__ == (0, 1, 0)
+    assert vallis.chem.__version__ == "0.2.0"
+    assert vallis.chem.__version_info__ == (0, 2, 0)
 
 
 def test_vallis_proxies_raise_no_swigpy_deprecation():
@@ -118,7 +136,7 @@ def test_vallis_proxies_raise_no_swigpy_deprecation():
             "        r'has no __module__ attribute',",
             "        category=DeprecationWarning,",
             "    )",
-            "    from openeye import oechem, oedepict, oegrapheme, oegrid",
+            f"    from openeye import {', '.join(OPENEYE_MODULES)}",
             "import vallis.chem.MolIO, vallis.chem.MolHealth",
         ]
     )

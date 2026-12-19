@@ -1,0 +1,110 @@
+source	destination	disposition	note
+cpp:OEMaestro::OEMaestroReader	cpp:vallis::chem::io::MaestroReader	renamed
+cpp:OEMaestro::OEMaestroReader::SetConfTest	cpp:vallis::chem::io::maestro::ReaderConfig::SetConfTest	replaced	takes an io CONF_TEST_* constant instead of an owned OEConfTestBase*
+cpp:OEMaestro::OEMaestroWriter	cpp:vallis::chem::io::MaestroWriter	renamed
+cpp:OEMaestro::OEMaestroDesignUnitReader	cpp:vallis::chem::io::MaestroDesignUnitReader	renamed
+cpp:OEMaestro::OEReadMaestro	cpp:vallis::chem::io::read_maestro	renamed	all four overloads
+cpp:OEMaestro::OEWriteMaestro	cpp:vallis::chem::io::write_maestro	renamed	all four overloads
+cpp:OEMaestro::OEReadMaestroDesignUnit	cpp:vallis::chem::io::read_maestro_design_unit	renamed	all four overloads
+cpp:OEMaestro::OEMaestroReaderConfig	cpp:vallis::chem::io::maestro::ReaderConfig	renamed	gains GetConfTest/SetConfTest
+cpp:OEMaestro::OEMaestroWriterConfig	cpp:vallis::chem::io::maestro::WriterConfig	renamed
+cpp:OEMaestro::OEMaestroTag	cpp:vallis::chem::io::maestro::Tag	renamed	includes its |, &, ^, ~ operators
+cpp:OEMaestro::TAG_NONE	cpp:vallis::chem::io::maestro::TAG_NONE	renamed
+cpp:OEMaestro::TAG_TYPE	cpp:vallis::chem::io::maestro::TAG_TYPE	renamed
+cpp:OEMaestro::TAG_OWNER	cpp:vallis::chem::io::maestro::TAG_OWNER	renamed
+cpp:OEMaestro::TAG_NAME	cpp:vallis::chem::io::maestro::TAG_NAME	renamed
+cpp:OEMaestro::TAG_ALL	cpp:vallis::chem::io::maestro::TAG_ALL	renamed
+cpp:OEMaestro::OEMaestroPerception	cpp:vallis::chem::io::maestro::Perception	renamed	includes its |, &, ^, ~ operators
+cpp:OEMaestro::PERCEPTION_NONE	cpp:vallis::chem::io::maestro::PERCEPTION_NONE	renamed
+cpp:OEMaestro::PERCEPTION_CONNECTIVITY	cpp:vallis::chem::io::maestro::PERCEPTION_CONNECTIVITY	renamed
+cpp:OEMaestro::PERCEPTION_RINGS	cpp:vallis::chem::io::maestro::PERCEPTION_RINGS	renamed
+cpp:OEMaestro::PERCEPTION_BOND_ORDERS	cpp:vallis::chem::io::maestro::PERCEPTION_BOND_ORDERS	renamed
+cpp:OEMaestro::PERCEPTION_IMPLICIT_HYDROGENS	cpp:vallis::chem::io::maestro::PERCEPTION_IMPLICIT_HYDROGENS	renamed
+cpp:OEMaestro::PERCEPTION_FORMAL_CHARGES	cpp:vallis::chem::io::maestro::PERCEPTION_FORMAL_CHARGES	renamed
+cpp:OEMaestro::PERCEPTION_ALL	cpp:vallis::chem::io::maestro::PERCEPTION_ALL	renamed
+cpp:OEMaestro::PERCEPTION_DEFAULT	cpp:vallis::chem::io::maestro::PERCEPTION_DEFAULT	renamed
+cpp:OEMaestro::OEMaestroWriteMode	cpp:vallis::chem::io::maestro::WriteMode	renamed
+cpp:OEMaestro::WRITE_CREATE	cpp:vallis::chem::io::maestro::WRITE_CREATE	renamed
+cpp:OEMaestro::WRITE_APPEND	cpp:vallis::chem::io::maestro::WRITE_APPEND	renamed
+cpp:OEMaestro::OEMaestroTagConverter	cpp:vallis::chem::io::maestro::TagConverter	renamed
+cpp:OEMaestro::default_num_threads	cpp:vallis::chem::io::maestro::detail::default_num_threads	internal
+cpp:OEMaestro::OEMaestroError	cpp:vallis::chem::io::Error	replaced	io's exception base
+cpp:OEMaestro::MaestroParseError	cpp:vallis::chem::io::FormatError	replaced	io::FileError where a file or stream cannot be opened
+cpp:OEMaestro::MaestroConvertError	cpp:vallis::chem::io::FormatError	replaced
+cpp:OEMaestro::ReadStatus	cpp:vallis::chem::io::ReadStatus	replaced	io's status type; oemaestro's existed only because oeio was optional
+cpp:OEMaestro::ReadResult	cpp:vallis::chem::io::ReadResult	replaced
+cpp:OEMaestro::MaestroAtom	cpp:vallis::chem::io::maestro::detail::Atom	internal
+cpp:OEMaestro::MaestroBond	cpp:vallis::chem::io::maestro::detail::Bond	internal
+cpp:OEMaestro::MaestroMol	cpp:vallis::chem::io::maestro::detail::Mol	internal
+cpp:OEMaestro::MaestroReader	cpp:vallis::chem::io::maestro::detail::CtReader	internal	the public name MaestroReader now means the former OEMaestroReader
+cpp:OEMaestro::MaestroWriter	cpp:vallis::chem::io::maestro::detail::CtWriter	internal	the public name MaestroWriter now means the former OEMaestroWriter
+cpp:OEMaestro::MolConverter	cpp:vallis::chem::io::maestro::detail::Converter	internal
+cpp:OEMaestro::GetSolventCodes	cpp:vallis::chem::io::maestro::detail::solvent_codes	internal
+cpp:OEMaestro::GetCofactorCodes	cpp:vallis::chem::io::maestro::detail::cofactor_codes	internal
+cpp:OEMaestro::IsSolventResidue	cpp:vallis::chem::io::maestro::detail::is_solvent_residue	internal
+cpp:OEMaestro::IsCofactorResidue	cpp:vallis::chem::io::maestro::detail::is_cofactor_residue	internal
+cpp:OEMaestro::BoundedQueue	cpp:vallis::chem::io::maestro::detail::BoundedQueue	internal
+cpp:OEMaestro::OEStreamBuf	cpp:vallis::chem::io::maestro::detail::InputStreamBuf	internal
+cpp:OEMaestro::StreamAdapter	cpp:vallis::chem::io::maestro::detail::InputStreamAdapter	internal
+cpp:OEMaestro::make_maeparser_stream	cpp:vallis::chem::io::maestro::detail::make_input_stream	internal
+cpp:OEMaestro::OEOutputStreamBuf	cpp:vallis::chem::io::maestro::detail::OutputStreamBuf	internal
+cpp:OEMaestro::OutputStreamAdapter	cpp:vallis::chem::io::maestro::detail::OutputStreamAdapter	internal
+cpp:OEMaestro::make_maeparser_ostream	cpp:vallis::chem::io::maestro::detail::make_output_stream	internal
+cpp:OEMaestro::GzipInputBuf	cpp:vallis::chem::io::maestro::detail::GzipInputBuf	internal
+cpp:OEMaestro::GzipInputStream	cpp:vallis::chem::io::maestro::detail::GzipInputStream	internal
+cpp:OEMaestro::is_gzip_filename	cpp:vallis::chem::io::maestro::detail::is_gzip_filename	internal
+cpp:OEMaestro::make_gzip_istream	cpp:vallis::chem::io::maestro::detail::make_gzip_istream	internal
+cpp:OEMaestro::GzipOutputBuf	cpp:vallis::chem::io::maestro::detail::GzipOutputBuf	internal
+cpp:OEMaestro::GzipOutputStream	cpp:vallis::chem::io::maestro::detail::GzipOutputStream	internal
+cpp:OEMaestro::make_gzip_ostream	cpp:vallis::chem::io::maestro::detail::make_gzip_ostream	internal
+cpp:MaestroFormatHandler	cpp:vallis::chem::io::builtin::MaestroHandler	renamed	was in an anonymous namespace in oeio_handler.cpp; now public in maestro_handler.h like the mmCIF handler
+cpp:MaestroMolSource	cpp:vallis::chem::io::builtin::MaestroSource	renamed	was in an anonymous namespace
+cpp:MaestroMolSink	cpp:vallis::chem::io::builtin::MaestroSink	renamed	was in an anonymous namespace
+cpp:OEMaestro::oemaestro_force_link_oeio_handler	cpp:vallis::chem::io::force_link_maestro_handler	internal	defined in src/io/maestro/maestro_handler.cpp; declared and called in io.i beside the other built-in handlers' force-link functions
+cpp:header oemaestro/oemaestro.h	cpp:header vallis/chem/io.h	replaced	the io umbrella header includes the Maestro headers
+macro:OEMAESTRO_VERSION_MAJOR		removed	vallis-chem's own version macros apply
+macro:OEMAESTRO_VERSION_MINOR		removed	vallis-chem's own version macros apply
+macro:OEMAESTRO_VERSION_PATCH		removed	vallis-chem's own version macros apply
+macro:OEMAESTRO_HAS_OEIO		removed	the handler is always built
+cmake:OEMAESTRO_BUILD_TESTS	cmake:VALLIS_CHEM_BUILD_TESTS	replaced	existing option
+cmake:OEMAESTRO_BUILD_PYTHON	cmake:VALLIS_CHEM_BUILD_PYTHON	replaced	existing option
+cmake:OEMAESTRO_UNIVERSAL2	cmake:VALLIS_CHEM_UNIVERSAL2	replaced	existing option
+cmake:OEMAESTRO_USE_STABLE_ABI	cmake:VALLIS_CHEM_USE_STABLE_ABI	replaced	existing option
+cmake:OEMAESTRO_BUILD_OEIO		removed	the handler is always built
+py:__version__	py:vallis.chem.__version__	replaced
+py:__version_info__	py:vallis.chem.__version_info__	replaced
+py:TAG_NONE	py:vallis.chem.io.maestro.TAG_NONE	renamed
+py:TAG_TYPE	py:vallis.chem.io.maestro.TAG_TYPE	renamed
+py:TAG_OWNER	py:vallis.chem.io.maestro.TAG_OWNER	renamed
+py:TAG_NAME	py:vallis.chem.io.maestro.TAG_NAME	renamed
+py:TAG_ALL	py:vallis.chem.io.maestro.TAG_ALL	renamed
+py:PERCEPTION_NONE	py:vallis.chem.io.maestro.PERCEPTION_NONE	renamed
+py:PERCEPTION_CONNECTIVITY	py:vallis.chem.io.maestro.PERCEPTION_CONNECTIVITY	renamed
+py:PERCEPTION_RINGS	py:vallis.chem.io.maestro.PERCEPTION_RINGS	renamed
+py:PERCEPTION_BOND_ORDERS	py:vallis.chem.io.maestro.PERCEPTION_BOND_ORDERS	renamed
+py:PERCEPTION_IMPLICIT_HYDROGENS	py:vallis.chem.io.maestro.PERCEPTION_IMPLICIT_HYDROGENS	renamed
+py:PERCEPTION_FORMAL_CHARGES	py:vallis.chem.io.maestro.PERCEPTION_FORMAL_CHARGES	renamed
+py:PERCEPTION_ALL	py:vallis.chem.io.maestro.PERCEPTION_ALL	renamed
+py:PERCEPTION_DEFAULT	py:vallis.chem.io.maestro.PERCEPTION_DEFAULT	renamed
+py:WRITE_CREATE	py:vallis.chem.io.maestro.WRITE_CREATE	renamed
+py:WRITE_APPEND	py:vallis.chem.io.maestro.WRITE_APPEND	renamed
+py:OEMaestroReaderConfig	py:vallis.chem.io.maestro.ReaderConfig	renamed	methods become snake_case (SetTags -> set_tags)
+py:OEMaestroWriterConfig	py:vallis.chem.io.maestro.WriterConfig	renamed	methods become snake_case
+py:OEMaestroTagConverter	py:vallis.chem.io.maestro.TagConverter	renamed	methods become snake_case
+py:MaestroAtom		removed	the parser layer is internal and not bound in Python
+py:MaestroBond		removed	the parser layer is internal and not bound in Python
+py:MaestroMol		removed	the parser layer is internal and not bound in Python
+py:MaestroReader	py:vallis.chem.io.MaestroReader	reused	the old CT-level reader is internal and unbound; the name now refers to the former OEMaestroReader
+py:MaestroWriter	py:vallis.chem.io.MaestroWriter	reused	the old CT-level writer is internal and unbound; the name now refers to the former OEMaestroWriter
+py:MolConverter		removed	the parser layer is internal and not bound in Python
+py:OEMaestroReader	py:vallis.chem.io.MaestroReader	renamed
+py:OEMaestroReader.set_conf_test	py:vallis.chem.io.maestro.ReaderConfig.set_conf_test	replaced	takes io.CONF_TEST_* instead of an OEConfTestBase object
+py:OEMaestroReader(num_threads=)	py:vallis.chem.io.maestro.ReaderConfig.set_num_threads	replaced	the constructor keyword is dropped
+py:OEReadMaestro	py:vallis.chem.io.read_maestro	renamed
+py:OEMaestroWriter	py:vallis.chem.io.MaestroWriter	renamed
+py:OEWriteMaestro	py:vallis.chem.io.write_maestro	renamed
+py:OEMaestroDesignUnitReader	py:vallis.chem.io.MaestroDesignUnitReader	renamed
+py:OEMaestroDesignUnitReader(num_threads=)	py:vallis.chem.io.maestro.ReaderConfig.set_num_threads	replaced	the constructor keyword is dropped
+py:OEReadMaestroDesignUnit	py:vallis.chem.io.read_maestro_design_unit	renamed
+script:oemaestro		removed	io.read and io.write convert Maestro files; see the README
+entry-point:oeio.plugins/oemaestro		removed	Maestro is a built-in io format

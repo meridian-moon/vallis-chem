@@ -25,7 +25,7 @@ from vallis.chem.MolHealth.cli.running import (
     SUITES,
     build_root,
 )
-from vallis.chem.MolHealth.cli.writers import _metric_text, _valid_text
+from vallis.chem.MolHealth.cli.writers import TableWriter, _metric_text, _valid_text
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 CRAMBIN = str(DATA_DIR / "1crn.pdb")
@@ -837,8 +837,10 @@ main(sys.argv[1:], prog_name="mol_doctor")
             "check", CRAMBIN, MYOGLOBIN, "--format", "table", "--annotate", tmp_path / "out.pdb"
         )
         assert result.exit_code == 2
-        assert "1crn.pdb" in result.stdout
-        assert "1A6M.pdb" not in result.stdout
+        # The table truncates long source paths with an ellipsis, so identify
+        # the rows by molecule title instead of by path.
+        assert "CRAMBIN" in result.stdout
+        assert "MYOGLOBIN" not in result.stdout
 
     def test_writer_construction_failure_is_reported(self, monkeypatch):
         def fail(*args):
@@ -1087,6 +1089,9 @@ class TestMetricText:
         [
             (1445.0, "1445"),
             (1234567.0, "1234567"),
+            (123456789012345.0, "123456789012345"),
+            (1e15, "1e+15"),
+            (2.5e20, "2.5e+20"),
             (0.0, "0"),
             (1.1100680495936222, "1.11007"),
             (float("nan"), "nan"),
@@ -1095,6 +1100,30 @@ class TestMetricText:
     )
     def test_integers_print_whole(self, value, text):
         assert _metric_text(value) == text
+
+    def test_null_metric_prints_na(self):
+        assert _metric_text(None) == "n/a"
+
+    def test_table_prints_na_for_a_null_metric(self):
+        record = {
+            "source": "s.sdf",
+            "index": 0,
+            "title": "mol",
+            "result": {
+                "assessment": "leaf",
+                "status": "PASS",
+                "message": "",
+                "metrics": {"x": None},
+                "findings": [],
+                "children": [],
+            },
+        }
+        stream = io.StringIO()
+        writer = TableWriter(stream, findings=False, min_severity="info")
+        writer.write(record)
+        writer.close()
+        row = next(line for line in stream.getvalue().splitlines() if " leaf " in line)
+        assert "x=n/a" in row
 
 
 class TestValidText:
@@ -1154,3 +1183,14 @@ def test_module_entry_point():
 def test_make_cli_rejects_an_unknown_default_suite():
     with pytest.raises(ValueError, match=r"default suite 'nope' is not in the suite table"):
         make_cli("x", "0", SUITES, ASSESSMENTS, ["nope"])
+
+
+def test_make_cli_rejects_a_bare_string_for_default_suites():
+    msg = "default_suites must be a sequence of suite names, not a str"
+    with pytest.raises(TypeError, match=msg):
+        make_cli("x", "0", SUITES, ASSESSMENTS, "nope")
+
+
+def test_make_cli_reports_the_unknown_suite_after_a_valid_one():
+    with pytest.raises(ValueError, match=r"default suite 'nope' is not in the suite table"):
+        make_cli("x", "0", SUITES, ASSESSMENTS, ["ligand_geometry", "nope"])
