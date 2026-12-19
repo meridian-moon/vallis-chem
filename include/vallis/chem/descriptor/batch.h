@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -89,6 +90,40 @@ public:
     ///
     /// ``1`` marks a present value and ``0`` marks a missing value.
     std::vector<std::uint8_t> ColumnValidity(const std::string& name) const;
+
+    /// \brief Return the address of a float column's stored values.
+    ///
+    /// The column holds \c Size() contiguous \c double values, read in place; nothing is
+    /// copied. A missing entry holds an unspecified placeholder, so \c ColumnValidityAddress
+    /// is authoritative for which entries are present. The address is invalidated by
+    /// \c Append and by destroying the batch.
+    ///
+    /// \returns The address as an integer, or ``0`` when the batch has no rows.
+    /// \throws std::invalid_argument: When the batch is not schema-backed or the column is
+    ///         not \c Float.
+    /// \throws std::out_of_range: When the name is not in the schema.
+    std::uint64_t FloatColumnDataAddress(const std::string& name) const;
+
+    /// \brief Return the address of a scalar column's validity flags.
+    ///
+    /// The column holds \c Size() contiguous bytes, each exactly ``1`` for a present value
+    /// or ``0`` for a missing one, read in place. The address is invalidated by \c Append
+    /// and by destroying the batch.
+    ///
+    /// \returns The address as an integer, or ``0`` when the batch has no rows.
+    /// \throws std::invalid_argument: When the batch is not schema-backed.
+    /// \throws std::out_of_range: When the name is not in the schema.
+    std::uint64_t ColumnValidityAddress(const std::string& name) const;
+
+    /// \brief Return one row's values in schema column order.
+    ///
+    /// Costs one value per column, independent of the number of rows.
+    ///
+    /// \param row Row index.
+    /// \returns One entry per column, empty where the value is missing.
+    /// \throws std::invalid_argument: When the batch is not schema-backed.
+    /// \throws std::out_of_range: When row is greater than or equal to Size().
+    std::vector<std::optional<descriptor::Value>> RowValues(std::size_t row) const;
 
     /// \brief Return a column subset in selection order.
     Batch Subset(const Selection& selection) const;

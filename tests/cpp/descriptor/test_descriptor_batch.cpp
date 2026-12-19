@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -507,6 +508,85 @@ TEST(DescriptorBatchTest, MatchesThePythonToNumericMatrixFixture) {
         EXPECT_EQ(matrix.validity[index], 1u);
         EXPECT_DOUBLE_EQ(matrix.values[index], expected[index]);
     }
+}
+
+TEST(DescriptorBatchTest, FloatColumnAndValidityAddressesPointAtTheStoredColumn) {
+    const auto schema = scalar_schema();
+
+    RowBuilder first(schema);
+    first.Set("MW", descriptor::Value::Float(46.069));
+    first.Set("nAtom", descriptor::Value::Int(9));
+    RowBuilder second(schema);
+    second.Set("Class", descriptor::Value::String("partial"));
+    RowBuilder third(schema);
+    third.Set("MW", descriptor::Value::Float(78.114));
+
+    const auto batch = Batch::FromDescriptorSets(
+        {first.Build("ethanol"), second.Build("partial"), third.Build("benzene")});
+
+    const auto* values = reinterpret_cast<const double*>(batch.FloatColumnDataAddress("MW"));
+    ASSERT_NE(values, nullptr);
+    EXPECT_DOUBLE_EQ(values[0], 46.069);
+    EXPECT_DOUBLE_EQ(values[2], 78.114);
+    // The address reads the column in place, so it agrees with the copy.
+    EXPECT_EQ(std::vector<double>(values, values + 3), batch.FloatColumn("MW"));
+
+    // Validity bytes are exactly 0 or 1 for every scalar kind, so Python can view them as bool.
+    const auto* mw_validity =
+        reinterpret_cast<const std::uint8_t*>(batch.ColumnValidityAddress("MW"));
+    EXPECT_EQ(std::vector<std::uint8_t>(mw_validity, mw_validity + 3),
+              std::vector<std::uint8_t>({1u, 0u, 1u}));
+    for (const auto* name : {"nAtom", "Lipinski", "Class"}) {
+        const auto* validity =
+            reinterpret_cast<const std::uint8_t*>(batch.ColumnValidityAddress(name));
+        EXPECT_EQ(std::vector<std::uint8_t>(validity, validity + 3), batch.ColumnValidity(name))
+            << name;
+    }
+}
+
+TEST(DescriptorBatchTest, FloatColumnAndValidityAddressesRejectInvalidColumns) {
+    const auto batch = Batch::Empty(scalar_schema());
+    EXPECT_EQ(batch.FloatColumnDataAddress("MW"), 0u);
+    EXPECT_EQ(batch.ColumnValidityAddress("MW"), 0u);
+    EXPECT_THROW(batch.FloatColumnDataAddress("nAtom"), std::invalid_argument);
+    EXPECT_THROW(batch.FloatColumnDataAddress("missing"), std::out_of_range);
+    EXPECT_THROW(batch.ColumnValidityAddress("missing"), std::out_of_range);
+
+    const auto legacy = Batch::FromDescriptorSets({Row::FromStrings(string_spec(), {"alpha"})});
+    EXPECT_THROW(legacy.FloatColumnDataAddress("MW"), std::invalid_argument);
+    EXPECT_THROW(legacy.ColumnValidityAddress("MW"), std::invalid_argument);
+}
+
+TEST(DescriptorBatchTest, RowValuesReturnsOneRowWithMissingValuesEmpty) {
+    const auto schema = scalar_schema();
+
+    RowBuilder first(schema);
+    first.Set("MW", descriptor::Value::Float(46.069));
+    first.Set("nAtom", descriptor::Value::Int(9));
+    first.Set("Lipinski", descriptor::Value::Bool(true));
+    first.Set("Class", descriptor::Value::String("alcohol"));
+    RowBuilder second(schema);
+    second.Set("Lipinski", descriptor::Value::Bool(false));
+
+    const auto batch = Batch::FromDescriptorSets({first.Build("ethanol"), second.Build("partial")});
+
+    const auto row = batch.RowValues(0);
+    ASSERT_EQ(row.size(), 4u);
+    EXPECT_EQ(row[0], std::optional(descriptor::Value::Float(46.069)));
+    EXPECT_EQ(row[1], std::optional(descriptor::Value::Int(9)));
+    EXPECT_EQ(row[2], std::optional(descriptor::Value::Bool(true)));
+    EXPECT_EQ(row[3], std::optional(descriptor::Value::String("alcohol")));
+
+    const auto partial = batch.RowValues(1);
+    ASSERT_EQ(partial.size(), 4u);
+    EXPECT_FALSE(partial[0].has_value());
+    EXPECT_FALSE(partial[1].has_value());
+    EXPECT_EQ(partial[2], std::optional(descriptor::Value::Bool(false)));
+    EXPECT_FALSE(partial[3].has_value());
+
+    EXPECT_THROW(batch.RowValues(2), std::out_of_range);
+    const auto legacy = Batch::FromDescriptorSets({Row::FromStrings(string_spec(), {"alpha"})});
+    EXPECT_THROW(legacy.RowValues(0), std::invalid_argument);
 }
 
 } // namespace vallis::chem::descriptor::test

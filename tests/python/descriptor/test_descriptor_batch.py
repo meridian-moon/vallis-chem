@@ -199,7 +199,7 @@ def test_batch_column_values_types_and_values(panel_mols):
     assert isinstance(row["Lipinski"], bool)
 
 
-def test_batch_column_and_validity_return_float64_and_bool_copies():
+def _typed_batch():
     schema = descriptor.Schema(
         [
             descriptor.Definition("MW", "float"),
@@ -208,7 +208,7 @@ def test_batch_column_and_validity_return_float64_and_bool_copies():
             descriptor.Definition("Source", "string"),
         ]
     )
-    batch = descriptor.Batch(
+    return descriptor.Batch(
         schema=schema,
         rows=[
             {"MW": 46.069, "nAtom": 9, "Lipinski": True, "Source": "mordred"},
@@ -217,28 +217,66 @@ def test_batch_column_and_validity_return_float64_and_bool_copies():
         ],
     )
 
+
+def test_batch_column_and_validity_values_and_errors():
+    batch = _typed_batch()
+
+    # validity() is authoritative: a float column's missing entry holds an
+    # unspecified placeholder, while int and bool copies carry NaN there.
     mw = batch.column("MW")
     assert mw.dtype == np.float64
-    np.testing.assert_allclose(mw, [46.069, np.nan, 78.114])
+    np.testing.assert_allclose(mw[[0, 2]], [46.069, 78.114])
     np.testing.assert_array_equal(batch.column("nAtom"), [9.0, np.nan, 12.0])
     np.testing.assert_array_equal(batch.column("Lipinski"), [1.0, np.nan, 0.0])
-    validity = batch.validity("nAtom")
-    assert validity.dtype == np.bool_
-    np.testing.assert_array_equal(validity, [True, False, True])
-
-    # Copies: the batch stores a placeholder, not NaN, for a missing value, so
-    # writing to the returned arrays leaves the batch unchanged.
-    mw[0] = -1.0
-    validity[1] = True
-    np.testing.assert_allclose(batch.column("MW"), [46.069, np.nan, 78.114])
-    np.testing.assert_array_equal(batch.validity("nAtom"), [True, False, True])
+    for name in ("MW", "nAtom", "Lipinski", "Source"):
+        validity = batch.validity(name)
+        assert validity.dtype == np.bool_
+        np.testing.assert_array_equal(validity, [True, False, True])
 
     with pytest.raises(TypeError, match="not a numeric scalar"):
         batch.column("Source")
     with pytest.raises(KeyError):
         batch.column("missing")
+    with pytest.raises(KeyError):
+        batch.validity("missing")
     legacy = descriptor.Batch.from_descriptors([descriptor.Row.from_strings(["alpha"])])
     with pytest.raises(TypeError, match="Legacy descriptor batches"):
         legacy.column("MW")
     with pytest.raises(TypeError, match="Legacy descriptor batches"):
         legacy.validity("MW")
+
+
+def test_batch_integer_index_matches_full_materialization():
+    batch = _typed_batch()
+    rows = list(batch)
+    assert rows[1] == {"MW": None, "nAtom": None, "Lipinski": None, "Source": None}
+    for index in (0, 1, 2, -1, -3):
+        assert batch[index] == rows[index]
+    assert batch[np.int64(2)] == rows[2]
+    assert type(batch[0]["nAtom"]) is int
+    assert type(batch[0]["Lipinski"]) is bool
+    for index in (3, -4):
+        with pytest.raises(IndexError):
+            batch[index]
+    with pytest.raises(TypeError):
+        batch["MW"]
+    legacy = descriptor.Batch.from_descriptors([descriptor.Row.from_strings(["alpha"])])
+    with pytest.raises(TypeError, match="Legacy descriptor batches"):
+        legacy[0]
+    empty = descriptor.Batch(schema=descriptor.Schema([]), rows=[{}, {}])
+    assert empty[-1] == {}
+
+
+def test_batch_integer_index_reads_one_row(monkeypatch):
+    # A cheap complexity guard: indexing must not build every row or copy
+    # whole columns, which made batch[i] cost O(rows x columns).
+    batch = _typed_batch()
+    expected = list(batch)
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("indexing one row read the whole batch")
+
+    monkeypatch.setattr(descriptor, "_batch_rows", refuse)
+    monkeypatch.setattr(descriptor.Batch, "_column_values", refuse)
+    assert batch[0] == expected[0]
+    assert batch[-1] == expected[-1]

@@ -299,6 +299,51 @@ std::vector<std::uint8_t> Batch::ColumnValidity(const std::string& name) const {
     return columns_[index].validity;
 }
 
+std::uint64_t Batch::FloatColumnDataAddress(const std::string& name) const {
+    const auto& values = Column(name, ValueKind::FLOAT).float_values;
+    return values.empty()
+               ? 0u
+               : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(values.data()));
+}
+
+std::uint64_t Batch::ColumnValidityAddress(const std::string& name) const {
+    const auto& validity = columns_[Schema().IndexOf(name)].validity;
+    return validity.empty()
+               ? 0u
+               : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(validity.data()));
+}
+
+std::vector<std::optional<Value>> Batch::RowValues(std::size_t row) const {
+    (void)Schema(); // throws for legacy CSR batches
+    CheckRowIndex(row);
+    std::vector<std::optional<Value>> values;
+    values.reserve(columns_.size());
+    for (const auto& column : columns_) {
+        if (column.validity[row] == 0u) {
+            values.emplace_back(std::nullopt);
+            continue;
+        }
+        switch (column.value_kind) {
+            case ValueKind::BOOL:
+                values.emplace_back(Value::Bool(column.bool_values[row] != 0u));
+                break;
+            case ValueKind::INT:
+                values.emplace_back(Value::Int(column.int_values[row]));
+                break;
+            case ValueKind::FLOAT:
+                values.emplace_back(Value::Float(column.float_values[row]));
+                break;
+            case ValueKind::STRING:
+                values.emplace_back(Value::String(column.string_values[row]));
+                break;
+            default:
+                // InitializeColumns admits scalar kinds only.
+                throw std::invalid_argument("Descriptor batch column kind is not scalar.");
+        }
+    }
+    return values;
+}
+
 Batch Batch::Subset(const Selection& selection) const {
     const auto indices = selection.Resolve(Schema());
     std::vector<std::string> names;

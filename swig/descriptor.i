@@ -938,6 +938,8 @@ public:
     std::vector<std::uint8_t> BoolColumn(const std::string& name) const;
     std::vector<std::string> StringColumn(const std::string& name) const;
     std::vector<std::uint8_t> ColumnValidity(const std::string& name) const;
+    std::uint64_t FloatColumnDataAddress(const std::string& name) const;
+    std::uint64_t ColumnValidityAddress(const std::string& name) const;
     vallis::chem::descriptor::Batch Subset(const vallis::chem::descriptor::Selection& selection) const;
     vallis::chem::descriptor::NumericMatrix
     ToNumericMatrix(const vallis::chem::descriptor::Selection& selection) const;
@@ -1304,6 +1306,16 @@ std::vector<double> vallis_descriptor_kallisto_sterimol(const OEChem::OEMolBase&
             break;
         }
         return list;
+    }
+
+    // One schema-backed row as Python objects in column order, with None for
+    // missing values. Indexing a batch uses this rather than _column_values,
+    // which would copy every column to read a single row.
+    PyObject* _row_values(std::size_t row) const {
+        return vallis_list_from($self->RowValues(row),
+                                [](const std::optional<vallis::chem::descriptor::Value>& value) {
+                                    return value ? vallis_value_object(*value) : SWIG_Py_Void();
+                                });
     }
 
     bool _equals(const vallis::chem::descriptor::Batch& other) const {

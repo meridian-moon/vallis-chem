@@ -27,6 +27,7 @@ which prepares the OpenEye runtime before the extension loads.
 from __future__ import annotations
 
 import math
+import operator
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from functools import partial
 from numbers import Integral
@@ -939,22 +940,34 @@ def _batch_column_validity(self: Any, name: str) -> np.ndarray[Any, Any]:
 
 
 def _batch_column(self: Any, name: str) -> np.ndarray[Any, Any]:
-    """Return a numeric column as a float64 array, with NaN for missing values.
+    """Return a numeric column as a float64 array.
 
-    The array is a copy, not a view: the batch stores a placeholder rather
-    than NaN for a missing value, and stores bool and int columns in their own
-    types.
+    For a float column the array is a zero-copy, read-only view of the
+    batch's storage. A missing entry holds an unspecified placeholder there
+    (the batch stores no NaN), so :meth:`validity` is authoritative for which
+    entries are present. The view keeps the batch alive, and ``append`` and
+    ``delete_Batch`` raise BufferError until every view derived from it has
+    been released. Use :meth:`float_column` for a copy with NaN for missing
+    values.
+
+    Int and bool columns are stored in their own types, so for them the
+    array is a new float64 copy with NaN at missing entries.
 
     :param name: Name of a bool, int or float column.
-    :returns: A new float64 array, one value per row.
+    :returns: One float64 value per row.
     :raises TypeError: For a legacy batch or a string column.
     :raises KeyError: When the name is not in the schema.
     """
     kind = _batch_definition(self, name).value_kind
     if kind == ValueKind_FLOAT:
-        raw: list[Any] = self._float_column(name)
-    elif kind == ValueKind_INT:
-        raw = self._int_column(name)
+        return _view(
+            self,
+            lambda: self.float_column_data_address(name),
+            lambda: (int(self._size()),),
+            np.float64,
+        )
+    if kind == ValueKind_INT:
+        raw: list[Any] = self._int_column(name)
     elif kind == ValueKind_BOOL:
         raw = self._bool_column(name)
     else:
@@ -963,17 +976,31 @@ def _batch_column(self: Any, name: str) -> np.ndarray[Any, Any]:
             "numeric scalar."
         )
     values = np.array(raw, dtype=np.float64)
-    values[~np.array(self._column_validity(name), dtype=np.bool_)] = np.nan
+    values[~_batch_validity(self, name)] = np.nan
     return values
 
 
 def _batch_validity(self: Any, name: str) -> np.ndarray[Any, Any]:
-    """Return a new bool array in which True marks the present values of a column.
+    """Return a bool array in which True marks the present values of a column.
 
+    The array is a zero-copy, read-only view of the batch's validity flags,
+    which hold exactly 0 or 1 for every scalar column kind. Like
+    :meth:`column`, it keeps the batch alive and blocks ``append`` and
+    ``delete_Batch`` while it lives. Use :meth:`column_validity` for a
+    writable copy.
+
+    :param name: Name of a scalar column.
+    :returns: One bool per row.
     :raises TypeError: For a legacy batch.
     :raises KeyError: When the name is not in the schema.
     """
-    return _batch_column_validity(self, name)
+    _batch_definition(self, name)
+    return _view(
+        self,
+        lambda: self.column_validity_address(name),
+        lambda: (int(self._size()),),
+        np.bool_,
+    )
 
 
 def _batch_to_numeric_matrix(
@@ -1043,11 +1070,29 @@ def _batch_keys(self: Any) -> NoReturn:
 
 
 def _batch_getitem(self: Any, key: int | slice) -> Any:
-    """Return one row as a dictionary, or a slice of rows as a new Batch."""
-    rows = _batch_rows(self)
+    """Return one row as a dictionary, or a slice of rows as a new Batch.
+
+    An integer key reads only that row, so ``batch[i]`` costs one value per
+    column. Negative keys count from the end, as for a list.
+    """
     if isinstance(key, slice):
+        rows = _batch_rows(self)
         return Batch(schema=self.schema, rows=rows[key], row_ids=self.row_ids[key])
-    return rows[key]
+    if not self._is_schema_backed():
+        raise TypeError("Legacy descriptor batches do not support named columns.")
+    try:
+        index = operator.index(key)
+    except TypeError:
+        raise TypeError(
+            f"Batch indices must be integers or slices, not {type(key).__name__}"
+        ) from None
+    size = int(self._size())
+    if index < 0:
+        index += size
+    if not 0 <= index < size:
+        raise IndexError("Batch index out of range")
+    names = self._schema_ptr().names
+    return dict(zip(names, self._row_values(index), strict=True))
 
 
 def _batch_to_dict(self: Any) -> dict[str, list[Any]]:
