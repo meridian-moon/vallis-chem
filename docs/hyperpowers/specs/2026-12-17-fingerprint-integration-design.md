@@ -193,7 +193,7 @@ snake_case as listed.
 | `ExactMolecularWeight`, `AverageMolecularWeight`, `StandardMolecularWeight`, `HeavyAtomCount`, `TotalAtomCount`, `RoundTopologicalPsa` | `descriptor::exact_molecular_weight`, `average_molecular_weight`, `standard_molecular_weight`, `heavy_atom_count`, `total_atom_count`, `round_topological_psa` |
 | `DescriptorColumnStatistics`, `DescriptorCovariance`, `DescriptorInverseCovariance`, `ColumnStatistics`, `CovarianceMatrix`, `InverseCovarianceMatrix` | `descriptor::ColumnStatistics`, `Covariance`, `InverseCovariance`, `column_statistics`, `covariance_matrix`, `inverse_covariance_matrix` |
 | Mordred intermediates, `RDKitStereogenicity`, stereo perception, input normalization, kallisto tables, `linear_algebra`, `thread_pool` | `descriptor::detail` (or `src/` only where no other module needs them) |
-| `Metric`, `MetricName`, `MetricType`, `MetricSpace` | `similarity::Metric`, `Metric::Name`, `Metric::Type`, `Metric::Space` |
+| `Metric`, `MetricName`, `MetricType`, `MetricSpace` | `similarity::Metric`, `MetricName`, `MetricType`, `MetricSpace` (namespace-level: a nested `Metric::Name` would be hidden by the `Name()` accessor) |
 | `Compare`, `PDist`, `CDist` (fingerprint and descriptor overloads), `PDistNumeric`, `CDistNumeric` | `similarity::compare`, `pdist`, `cdist` (overloaded on batch type), `pdist_numeric`, `cdist_numeric` |
 | `DescriptorMissingPolicy`, `DescriptorNumericOptions`, `BatchKernelOptions` | `similarity::MissingPolicy`, `similarity::NumericOptions`, `similarity::KernelOptions` |
 | `*Into`, `*IntoAddress`, `*Address` buffer entry points | kept for the SWIG layer under `similarity::detail` and `descriptor::detail`; not part of the public C++ API |
