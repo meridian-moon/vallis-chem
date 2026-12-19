@@ -19,9 +19,14 @@ class AnnotationSet;
 /// ``mmCIF`` when the molecule carries an OEChem MMCIF block, else ``PDB``, and record id the
 /// entry's PDB id (``Metadata::id_code``, else ``Metadata::entry_id``). In order:
 ///
-/// - each polypeptide entity with a full sequence becomes the reference ``entity:<id>`` (one
-///   letter per residue, a modified residue as its MODRES parent), and each of its strands
-///   whose construct comes from that entity gets a sequence map of one MATCH run;
+/// - each polymer entity with a full sequence becomes the reference ``entity:<id>``, one letter
+///   per residue and a modified residue as its MODRES parent: amino-acid codes, or for a
+///   nucleic acid (its polymer type names nucleotides or, with none given, every residue is a
+///   nucleotide) ``A``, ``C``, ``G``, ``T`` from DNA ``DA``, ``DC``, ``DG``, ``DT`` and ``A``,
+///   ``C``, ``G``, ``U`` from RNA; an unknown residue is ``X``. Each polypeptide strand whose
+///   construct comes from that entity gets a sequence map of one MATCH run. Each nucleic-acid
+///   strand gets one only from the residues' ``label_seq_id`` in the first model, so a
+///   PDB-format record, whose label ids are derived, gives it none;
 /// - each DBREF becomes a SegmentAnnotation over the author residue range, with source
 ///   reference ``<database>:<accession>`` (``UNP`` written ``UniProtKB``) and the database
 ///   range. When a chain's DBREFs name two or more distinct references, its segments have type
@@ -37,17 +42,22 @@ class AnnotationSet;
 ///   when the row names it. ``EXPRESSION TAG`` and ``LINKER`` rows become one-residue
 ///   ``expression_tag`` and ``linker`` segments instead. A row with neither subject is skipped;
 /// - each run of missing residues of one chain and model becomes a ``residues``
-///   MissingAnnotation. When the chain has an entity map whose unobserved positions match the
-///   run's records one for one, the runs are the map's unobserved runs, with the
-///   REFERENCE_RANGE on ``entity:<id>`` and anchors on the flanking observed residues.
-///   Otherwise records are grouped while their author numbers follow one another with no
-///   observed residue between, and anchored where exactly one gap between the chain's observed
-///   polymer residues encloses the run;
+///   MissingAnnotation. When the records belong to the first model (or give no model number)
+///   and the chain has an entity map whose unobserved positions they match one for one, in
+///   order, with the same letter and an author number between the flanking observed residues',
+///   the runs are the map's unobserved runs, with the REFERENCE_RANGE on ``entity:<id>`` and
+///   anchors on the flanking observed residues. Otherwise records are grouped while their
+///   author numbers follow one another with no observed residue between, and anchored where
+///   exactly one gap between the chain's observed polymer residues encloses the run. A run
+///   equal to one already added (several models listing the same gap) is added once;
 /// - each residue with missing atoms becomes an ``atoms`` MissingAnnotation;
 /// - each HELIX and each SHEET strand becomes a ``helix`` or ``strand`` RegionAnnotation;
 /// - each ``disulf``, ``covale`` and ``metalc`` connection becomes a ``disulfide``,
 ///   ``covalent`` or ``metal_coordination`` ConnectionAnnotation between two atoms, with the
-///   distance when given; other connection types are skipped;
+///   distance when given; other connection types are skipped, and so is a connection either of
+///   whose partners has a symmetry operator other than the identity (``1555``, ``1_555`` or
+///   none), since an atom target cannot name a symmetry mate and would resolve to a false bond
+///   within the molecule;
 /// - each MODRES becomes a ``modified_residue`` SiteAnnotation with the ``standard_residue``
 ///   property;
 /// - each SITE with residues becomes a SiteAnnotation labelled with the site id, of type

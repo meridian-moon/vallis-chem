@@ -515,3 +515,172 @@ TEST(Header, EveryAddedAnnotationValidatesAndRoundTripsJson) {
         back.GetSequenceMaps("entity:1")[0].SameContent(r.set.GetSequenceMaps("entity:1")[0]));
     EXPECT_EQ(to_json(back), to_json(r.set));
 }
+
+namespace {
+
+structure::MissingResidue missing_record(int model, int number, const std::string& name) {
+    structure::MissingResidue record;
+    record.model = model;
+    record.res = {"A", number, ' ', name};
+    return record;
+}
+
+/// 1L63 (observed A 1-162; entity positions 163 ASN and 164 LEU unobserved) with its REMARK 465
+/// records replaced.
+Annotated annotate_1l63_with_missing(const std::vector<structure::MissingResidue>& records) {
+    structure::Structure s = header_of("mmcif/1l63.cif.gz");
+    s.missing_residues = records;
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    const std::vector<structure::MissingResidue> back = structure::from_oemol(mol).missing_residues;
+    EXPECT_EQ(back.size(), records.size());
+    for (std::size_t i = 0; i < back.size() && i < records.size(); ++i) {
+        EXPECT_EQ(back[i].model, records[i].model) << i;
+        EXPECT_EQ(back[i].res.seq_num, records[i].res.seq_num) << i;
+    }
+    return annotate(mol);
+}
+
+/// A residues MissingAnnotation placed from the records, before residue A 1.
+void expect_n_terminal_from_records(const Annotation& a) {
+    const MissingAnnotation m = MissingAnnotation::FromAnnotation(a);
+    EXPECT_EQ(m.GetSegmentPosition(), SEGMENT_N_TERMINAL);
+    EXPECT_EQ(m.GetLength(), 2);
+    EXPECT_EQ(reference_range(m).reference_id, "");
+    ASSERT_EQ(m.Anchors().size(), 1U);
+    EXPECT_EQ(m.Anchors()[0].atom.atom_name, "N");
+    EXPECT_EQ(m.Anchors()[0].atom.residue.number, 1);
+}
+
+/// The C-terminal 1L63 run placed by the entity map, at entity positions 163-164.
+void expect_c_terminal_from_map(const Annotation& a) {
+    const MissingAnnotation m = MissingAnnotation::FromAnnotation(a);
+    EXPECT_EQ(m.GetSegmentPosition(), SEGMENT_C_TERMINAL);
+    EXPECT_EQ(m.GetLength(), 2);
+    EXPECT_EQ(reference_range(m).reference_id, "entity:1");
+    EXPECT_EQ(reference_range(m).begin, 163);
+    EXPECT_EQ(reference_range(m).end, 164);
+}
+
+} // namespace
+
+TEST(Header, MissingRecordsMatchingTheMapUseIt) {
+    const Annotated r =
+        annotate_1l63_with_missing({missing_record(0, 163, "ASN"), missing_record(0, 164, "LEU")});
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 1U);
+    expect_c_terminal_from_map(missing[0]);
+}
+
+TEST(Header, MissingRecordsAtOtherPositionsThanTheMapsUseTheRecords) {
+    // As many records as the map has unobserved positions, but N-terminal, before A 1.
+    const Annotated before =
+        annotate_1l63_with_missing({missing_record(0, -1, "GLY"), missing_record(0, 0, "SER")});
+    const std::vector<Annotation> leading = before.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(leading.size(), 1U);
+    expect_n_terminal_from_records(leading[0]);
+
+    // The map's letters (N, L), but author numbers the flanking residue A 162 rules out.
+    const Annotated numbered =
+        annotate_1l63_with_missing({missing_record(0, 10, "ASN"), missing_record(0, 11, "LEU")});
+    const std::vector<Annotation> inside = numbered.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(inside.size(), 1U);
+    const MissingAnnotation m = MissingAnnotation::FromAnnotation(inside[0]);
+    EXPECT_EQ(m.GetLength(), 2);
+    EXPECT_EQ(reference_range(m).reference_id, "");
+}
+
+TEST(Header, MissingRecordsOfAnotherModelFollowThatModel) {
+    // The map comes from model 1; model 2's records name a different gap.
+    const Annotated r =
+        annotate_1l63_with_missing({missing_record(1, 163, "ASN"), missing_record(1, 164, "LEU"),
+                                    missing_record(2, -1, "GLY"), missing_record(2, 0, "SER")});
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 2U);
+    expect_c_terminal_from_map(missing[0]);
+    expect_n_terminal_from_records(missing[1]);
+}
+
+TEST(Header, IdenticalGapsOfSeveralModelsAreNotRepeated) {
+    // Models 2 and 3 repeat model 1's gap: model 1 uses the map, the others the records, and
+    // the two record-placed runs are the same annotation.
+    const Annotated r =
+        annotate_1l63_with_missing({missing_record(1, 163, "ASN"), missing_record(1, 164, "LEU"),
+                                    missing_record(2, 163, "ASN"), missing_record(2, 164, "LEU"),
+                                    missing_record(3, 163, "ASN"), missing_record(3, 164, "LEU")});
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 2U);
+    expect_c_terminal_from_map(missing[0]);
+    const MissingAnnotation other = MissingAnnotation::FromAnnotation(missing[1]);
+    EXPECT_EQ(other.GetSegmentPosition(), SEGMENT_C_TERMINAL);
+    EXPECT_EQ(other.GetLength(), 2);
+    EXPECT_EQ(reference_range(other).reference_id, "");
+}
+
+TEST(Header, IncompleteMissingRecordsUseTheRecords) {
+    // One record for the map's two unobserved positions.
+    const Annotated r = annotate_1l63_with_missing({missing_record(0, 164, "LEU")});
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 1U);
+    const MissingAnnotation m = MissingAnnotation::FromAnnotation(missing[0]);
+    EXPECT_EQ(m.GetSegmentPosition(), SEGMENT_C_TERMINAL);
+    EXPECT_EQ(m.GetLength(), 1);
+    EXPECT_EQ(reference_range(m).reference_id, "");
+    ASSERT_EQ(m.Anchors().size(), 1U);
+    EXPECT_EQ(m.Anchors()[0].atom.atom_name, "C");
+    EXPECT_EQ(m.Anchors()[0].atom.residue.number, 162);
+}
+
+TEST(Header, NucleicAcidEntitiesGetReferencesForBothFormats) {
+    for (const char* file : {"mmcif/1bna.cif.gz", "mmcif/1bna.pdb.gz"}) {
+        SCOPED_TRACE(file);
+        // from_oemol's entity 1: DC DG DC DG DA DA DT DT DC DG DC DG, strands A and B.
+        const structure::Structure s = header_of(file);
+        ASSERT_EQ(s.entities.at(0).sequence.size(), 12U);
+        const Annotated r = annotate(file);
+        ASSERT_TRUE(r.set.HasReference("entity:1"));
+        EXPECT_EQ(r.set.GetReference("entity:1").sequence, "CGCGAATTCGCG");
+    }
+
+    // mmCIF label_seq_id places every residue of both strands.
+    const Annotated cif = annotate("mmcif/1bna.cif.gz");
+    ASSERT_TRUE(cif.set.HasSequenceMap("entity:1", "A"));
+    ASSERT_TRUE(cif.set.HasSequenceMap("entity:1", "B"));
+    ResidueKey key;
+    ASSERT_TRUE(cif.set.GetSequenceMap("entity:1", "A").ReferenceToResidue(12, key));
+    EXPECT_EQ(key.chain, "A");
+    EXPECT_EQ(key.number, 12);
+    EXPECT_EQ(key.name, "DG");
+    ASSERT_TRUE(cif.set.GetSequenceMap("entity:1", "B").ReferenceToResidue(1, key));
+    EXPECT_EQ(key.chain, "B");
+    EXPECT_EQ(key.number, 13);
+    EXPECT_EQ(key.name, "DC");
+
+    // PDB input has derived label ids only, which place nothing: no map.
+    const Annotated pdb = annotate("mmcif/1bna.pdb.gz");
+    EXPECT_TRUE(pdb.set.GetSequenceMaps("entity:1").empty());
+}
+
+TEST(Header, SymmetryRelatedConnectionsAreSkipped) {
+    // 1L63 has one covalent link in the asymmetric unit; add copies whose partner is a symmetry
+    // mate, which no atom target can express.
+    structure::Structure s = header_of("mmcif/1l63.cif.gz");
+    ASSERT_EQ(s.connections.size(), 1U);
+    structure::Connection mate = s.connections[0];
+    mate.p2.symmetry = "2655";
+    s.connections.push_back(mate);
+    mate = s.connections[0];
+    mate.p1.symmetry = "4565";
+    s.connections.push_back(mate);
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    const std::vector<structure::Connection> back = structure::from_oemol(mol).connections;
+    ASSERT_EQ(back.size(), 3U);
+    EXPECT_EQ(back[1].p2.symmetry, "2655");
+    EXPECT_EQ(back[2].p1.symmetry, "4565");
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> connections = r.set.OfKind(KIND_CONNECTION);
+    ASSERT_EQ(connections.size(), 1U);
+    EXPECT_EQ(connections[0].GetType(), CONNECTION_COVALENT);
+}

@@ -58,6 +58,13 @@ std::string source_reference(const std::string& db_name, const std::string& acce
     return (db_name == "UNP" ? std::string("UniProtKB") : db_name) + ":" + accession;
 }
 
+/// True for a symmetry operator that leaves a partner in the asymmetric unit. MolIO reads
+/// ``1_555`` from mmCIF and ``1555`` from PDB both as ``1555``; a partner may also give none.
+bool identity_symmetry(const std::string& symmetry) {
+    return symmetry.empty() || symmetry == "1555" || symmetry == "1_555" || symmetry == "." ||
+           symmetry == "?";
+}
+
 bool contains_ignoring_case(const std::string& text, const std::string& upper) {
     return std::search(text.begin(), text.end(), upper.begin(), upper.end(), [](char a, char b) {
                return std::toupper(static_cast<unsigned char>(a)) == b;
@@ -106,20 +113,45 @@ private:
         return one_letter_code(residue_name, parents_);
     }
 
+    /// The one-letter code of a residue of a chain: a nucleotide code in a nucleic-acid strand.
+    char LetterOf(const std::string& residue_name, const std::string& chain) const {
+        return nucleic_strands_.count(chain) > 0 ? nucleotide_code(residue_name, parents_)
+                                                 : LetterOf(residue_name);
+    }
+
+    /// True for an entity of nucleotides: its polymer type names them or, with no polymer type
+    /// (PDB-format records), every residue is a nucleotide and none an amino acid.
+    bool IsNucleicAcid(const structure::Entity& entity) const {
+        if (!entity.polymer_type.empty()) {
+            return entity.polymer_type.find("nucleotide") != std::string::npos;
+        }
+        return std::all_of(
+            entity.sequence.begin(), entity.sequence.end(), [this](const std::string& name) {
+                return nucleotide_code(name, parents_) != 'X' && LetterOf(name) == 'X';
+            });
+    }
+
     void AddEntities() {
         for (const structure::Entity& entity : header_.entities) {
-            if (!is_polypeptide_entity(entity)) {
+            if (entity.type != "polymer" || entity.sequence.empty()) {
                 continue;
             }
+            const bool nucleic = IsNucleicAcid(entity);
             ReferenceSequence reference;
             reference.id = "entity:" + entity.id;
             for (const std::string& name : entity.sequence) {
-                reference.sequence.push_back(LetterOf(name));
+                reference.sequence.push_back(nucleic ? nucleotide_code(name, parents_)
+                                                     : LetterOf(name));
             }
             reference.description = entity.description;
             reference.provenance = provenance_;
             for (const std::string& strand : entity.strand_ids) {
-                AddEntityMap(entity, reference.id, strand);
+                if (nucleic) {
+                    nucleic_strands_.insert(strand);
+                    AddNucleicAcidMap(entity, reference, strand);
+                } else if (is_polypeptide_entity(entity)) {
+                    AddEntityMap(entity, reference.id, strand);
+                }
             }
             staged_.references.push_back(std::move(reference));
         }
@@ -137,18 +169,77 @@ private:
             // sequence, has nothing a map could say.
             return;
         }
-        if (!construct.from_entity || construct.entity_id != entity.id ||
-            staged_.map_of_chain.count(strand) > 0) {
+        if (!construct.from_entity || construct.entity_id != entity.id) {
+            return;
+        }
+        StageMap(reference_id, strand, std::move(construct.residues));
+    }
+
+    /// A nucleic-acid strand's residues sit at their label_seq_id in the first model. Derived
+    /// label ids (a PDB-format record) say nothing about positions, and nucleic acids get no
+    /// alignment-based placement, so such a strand gets no map; nor does one with a residue no
+    /// entity letter matches.
+    void AddNucleicAcidMap(const structure::Entity& entity, const ReferenceSequence& reference,
+                           const std::string& strand) {
+        if (!header_.meta.labels_derived.empty() || header_.models.empty()) {
+            return;
+        }
+        std::vector<ConstructResidue> residues(reference.sequence.size());
+        for (std::size_t i = 0; i < residues.size(); ++i) {
+            residues[i].code = reference.sequence[i];
+        }
+        std::vector<bool> mismatched(residues.size(), false);
+        bool placed_any = false;
+        for (const structure::Chain& chain : header_.models.front().chains) {
+            if (chain.auth_id != strand) {
+                continue;
+            }
+            for (const structure::Residue& residue : chain.residues) {
+                if (residue.entity_id != entity.id || !residue.label_seq_id ||
+                    *residue.label_seq_id < 1 ||
+                    static_cast<std::size_t>(*residue.label_seq_id) > residues.size()) {
+                    continue;
+                }
+                const auto index = static_cast<std::size_t>(*residue.label_seq_id) - 1;
+                ConstructResidue& slot = residues[index];
+                if (slot.observed) {
+                    continue;
+                }
+                if (nucleotide_code(residue.name, parents_) != slot.code) {
+                    // Another variant at this position (microheterogeneity) may still match.
+                    mismatched[index] = true;
+                    continue;
+                }
+                slot.observed = true;
+                slot.key = ResidueKey{strand, residue.seq_num, blank_code(residue.icode),
+                                      residue.name, ""};
+                placed_any = true;
+            }
+        }
+        for (std::size_t i = 0; i < residues.size(); ++i) {
+            if (mismatched[i] && !residues[i].observed) {
+                return;
+            }
+        }
+        if (placed_any) {
+            StageMap(reference.id, strand, std::move(residues));
+        }
+    }
+
+    /// Stage a map of one MATCH run over the whole construct, unless the strand has one.
+    void StageMap(const std::string& reference_id, const std::string& strand,
+                  std::vector<ConstructResidue> residues) {
+        if (staged_.map_of_chain.count(strand) > 0) {
             return;
         }
         Run run;
         run.type = RunType::MATCH;
         run.reference_begin = 1;
         run.construct_begin = 1;
-        run.length = static_cast<int>(construct.residues.size());
+        run.length = static_cast<int>(residues.size());
         staged_.map_of_chain.emplace(strand, staged_.maps.size());
         staged_.maps.emplace_back(reference_id, strand, "", std::vector<Run>{run},
-                                  std::move(construct.residues));
+                                  std::move(residues));
     }
 
     void AddDbrefs() {
@@ -264,23 +355,70 @@ private:
         }
         for (const auto& records : groups) {
             const auto map = staged_.map_of_chain.find(records.front()->res.chain);
-            if (map != staged_.map_of_chain.end() &&
-                AddMissingFromMap(staged_.maps[map->second], records.size())) {
+            if (map != staged_.map_of_chain.end() && OfMappedModel(records.front()->model) &&
+                AddMissingFromMap(staged_.maps[map->second], records)) {
                 continue;
             }
             AddMissingByNumbering(records);
         }
     }
 
+    /// True for records of the model whose residues the entity maps place: the first model
+    /// (build_construct reads it), or no model number at all, as a single-model entry gives.
+    bool OfMappedModel(int model) const {
+        return model == 0 || (!header_.models.empty() && model == header_.models.front().number);
+    }
+
+    /// True when each record stands, in order, for the map's next unobserved position: the same
+    /// letter, and an author number after the observed residue before the position and before
+    /// the one after it. Where those neighbours' numbers do not increase (a fusion partner
+    /// numbered from 1000 inside its host), a number past either neighbour will do.
+    bool RecordsMatchMap(const std::vector<ConstructResidue>& residues,
+                         const std::vector<const structure::MissingResidue*>& records) const {
+        const std::size_t size = residues.size();
+        // The nearest observed residue before and after each position.
+        std::vector<const ResidueKey*> before(size, nullptr);
+        std::vector<const ResidueKey*> after(size, nullptr);
+        for (std::size_t i = 1; i < size; ++i) {
+            before[i] = residues[i - 1].observed ? &residues[i - 1].key : before[i - 1];
+        }
+        for (std::size_t i = size - 1; i-- > 0;) {
+            after[i] = residues[i + 1].observed ? &residues[i + 1].key : after[i + 1];
+        }
+        const auto order = [](const ResidueKey& key) {
+            return residue_order(key.number, key.insertion_code);
+        };
+        std::size_t next = 0;
+        for (std::size_t i = 0; i < size; ++i) {
+            if (residues[i].observed) {
+                continue;
+            }
+            if (next == records.size()) {
+                return false;
+            }
+            const structure::ResidueId& record = records[next++]->res;
+            if (LetterOf(record.name, record.chain) != residues[i].code) {
+                return false;
+            }
+            const auto number = order_of(record);
+            const bool past_before = before[i] == nullptr || order(*before[i]) < number;
+            const bool short_of_after = after[i] == nullptr || number < order(*after[i]);
+            const bool increasing =
+                before[i] == nullptr || after[i] == nullptr || order(*before[i]) < order(*after[i]);
+            if (increasing ? !(past_before && short_of_after) : !(past_before || short_of_after)) {
+                return false;
+            }
+        }
+        return next == records.size();
+    }
+
     /// The map's unobserved runs, when the records match its unobserved positions one for one.
     /// The map knows the chain order, which author numbering need not follow (a fusion's
     /// partner is often numbered from 1000), so it places the runs exactly.
-    bool AddMissingFromMap(const SequenceMap& map, std::size_t record_count) {
+    bool AddMissingFromMap(const SequenceMap& map,
+                           const std::vector<const structure::MissingResidue*>& records) {
         const std::vector<ConstructResidue>& residues = map.GetResidues();
-        const auto unobserved = static_cast<std::size_t>(
-            std::count_if(residues.begin(), residues.end(),
-                          [](const ConstructResidue& residue) { return !residue.observed; }));
-        if (unobserved != record_count) {
+        if (residues.empty() || !RecordsMatchMap(residues, records)) {
             return false;
         }
         const auto size = static_cast<int>(residues.size());
@@ -313,7 +451,7 @@ private:
             Target range = Target::ReferenceRange(map.GetReferenceId(), first, last);
             range.chain = map.GetChain();
             missing.AddTarget(std::move(range));
-            Finish(missing);
+            FinishMissingRun(missing);
         }
         return true;
     }
@@ -413,6 +551,18 @@ private:
         }
         MissingAnnotation missing =
             MissingAnnotation::Residues(segment_position, length, before, after);
+        FinishMissingRun(missing);
+    }
+
+    /// Several models often list the same gap; a run equal to one already staged is dropped.
+    void FinishMissingRun(MissingAnnotation& missing) {
+        missing.SetProvenance(provenance_);
+        for (const std::size_t index : staged_missing_runs_) {
+            if (staged_.annotations[index] == missing) {
+                return;
+            }
+        }
+        staged_missing_runs_.push_back(staged_.annotations.size());
         Finish(missing);
     }
 
@@ -455,7 +605,10 @@ private:
             {"metalc", CONNECTION_METAL_COORDINATION}};
         for (const structure::Connection& record : header_.connections) {
             const auto type = TYPES.find(record.type);
-            if (type == TYPES.end()) {
+            // A partner in a symmetry mate is not an atom of this molecule, and no target can
+            // say so: it would resolve to a false bond within the asymmetric unit.
+            if (type == TYPES.end() || !identity_symmetry(record.p1.symmetry) ||
+                !identity_symmetry(record.p2.symmetry)) {
                 continue;
             }
             ConnectionAnnotation connection =
@@ -515,6 +668,8 @@ private:
     std::map<std::string, std::string> parents_;
     Provenance provenance_;
     Staged staged_;
+    std::set<std::string> nucleic_strands_;        ///< Strands of nucleic-acid entities.
+    std::vector<std::size_t> staged_missing_runs_; ///< Indexes of staged residue runs.
 };
 
 } // namespace

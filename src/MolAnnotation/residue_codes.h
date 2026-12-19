@@ -20,4 +20,12 @@ extern const std::map<std::string, std::string> MODIFIED_RESIDUE_PARENTS;
 char one_letter_code(const std::string& residue_name,
                      const std::map<std::string, std::string>& modres_parents);
 
+/// \brief The one-letter code of a nucleotide residue name.
+///
+/// DNA `DA`, `DC`, `DG`, `DT` give `A`, `C`, `G`, `T` and RNA `A`, `C`, `G`, `U` give
+/// themselves. Otherwise the parent from `modres_parents` gives the code. Anything else gives
+/// `'X'`.
+char nucleotide_code(const std::string& residue_name,
+                     const std::map<std::string, std::string>& modres_parents);
+
 } // namespace Vallis::MolAnnotation

@@ -21,6 +21,15 @@ char standard_code(const std::string& residue_name) {
     return (code >= 'A' && code <= 'Z') ? code : 'X';
 }
 
+char standard_nucleotide_code(const std::string& residue_name) {
+    static const std::map<std::string, char> CODES = {
+        {"DA", 'A'}, {"DC", 'C'}, {"DG", 'G'}, {"DT", 'T'},
+        {"A", 'A'},  {"C", 'C'},  {"G", 'G'},  {"U", 'U'},
+    };
+    const auto found = CODES.find(residue_name);
+    return found == CODES.end() ? 'X' : found->second;
+}
+
 } // namespace
 
 char one_letter_code(const std::string& residue_name,
@@ -36,6 +45,15 @@ char one_letter_code(const std::string& residue_name,
         }
     }
     return 'X';
+}
+
+char nucleotide_code(const std::string& residue_name,
+                     const std::map<std::string, std::string>& modres_parents) {
+    if (const char code = standard_nucleotide_code(residue_name); code != 'X') {
+        return code;
+    }
+    const auto found = modres_parents.find(residue_name);
+    return found == modres_parents.end() ? 'X' : standard_nucleotide_code(found->second);
 }
 
 } // namespace Vallis::MolAnnotation
