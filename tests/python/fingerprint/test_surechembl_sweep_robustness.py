@@ -11,6 +11,7 @@ import pytest
 
 def test_sweep_skips_invalid_smiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Null, empty, non-string, and unparseable SMILES are skipped, not fatal."""
+    pytest.importorskip("vallis.chem.descriptor")
     # Build tiny synthetic parquet with mixed valid/invalid SMILES
     smiles_values = [
         "CC",  # valid
@@ -25,8 +26,8 @@ def test_sweep_skips_invalid_smiles(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     pq.write_table(table, parquet_path)
 
     # Point the sweep at the synthetic file
-    monkeypatch.setenv("OEFP_SURECHEMBL_PARQUET", str(parquet_path))
-    monkeypatch.setenv("OEFP_SURECHEMBL_SAMPLE", "100")
+    monkeypatch.setenv("VALLIS_SURECHEMBL_PARQUET", str(parquet_path))
+    monkeypatch.setenv("VALLIS_SURECHEMBL_SAMPLE", "100")
 
     # Import and run the sweep test function
     import sys
@@ -46,6 +47,7 @@ def test_sweep_skips_invalid_smiles(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 def test_sweep_fails_when_all_invalid(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Sweep should FAIL if no valid molecules are processed (false-green guard)."""
+    pytest.importorskip("vallis.chem.descriptor")
     # Build synthetic parquet with ONLY invalid SMILES
     smiles_values = [
         None,  # null
@@ -58,8 +60,8 @@ def test_sweep_fails_when_all_invalid(tmp_path: Path, monkeypatch: pytest.Monkey
     pq.write_table(table, parquet_path)
 
     # Point the sweep at the all-invalid file
-    monkeypatch.setenv("OEFP_SURECHEMBL_PARQUET", str(parquet_path))
-    monkeypatch.setenv("OEFP_SURECHEMBL_SAMPLE", "10")
+    monkeypatch.setenv("VALLIS_SURECHEMBL_PARQUET", str(parquet_path))
+    monkeypatch.setenv("VALLIS_SURECHEMBL_SAMPLE", "10")
 
     # Import and run the sweep test function
     import sys
@@ -68,7 +70,9 @@ def test_sweep_fails_when_all_invalid(tmp_path: Path, monkeypatch: pytest.Monkey
     sweep_path = Path(__file__).parent / "surechembl_identity_sweep.py"
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("surechembl_identity_sweep_all_invalid", sweep_path)
+    spec = importlib.util.spec_from_file_location(
+        "surechembl_identity_sweep_all_invalid", sweep_path
+    )
     sweep_module = importlib.util.module_from_spec(spec)
     sys.modules["surechembl_identity_sweep_all_invalid"] = sweep_module
     spec.loader.exec_module(sweep_module)

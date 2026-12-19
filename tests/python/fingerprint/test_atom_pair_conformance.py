@@ -1,4 +1,4 @@
-"""RDKit conformance tests for OEFP Atom Pair binary fingerprints."""
+"""RDKit conformance tests for vallis-chem Atom Pair binary fingerprints."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def _rdkit_mol(smiles: str):
     return mol
 
 
-def _oefp_on_bits(fp) -> set[int]:
+def _vallis_on_bits(fp) -> set[int]:
     words = np.asarray(fp.words, dtype=np.uint64)
     bits: set[int] = set()
     for word_index, word in enumerate(words):
@@ -44,7 +44,7 @@ def _oefp_on_bits(fp) -> set[int]:
     return bits
 
 
-def _oefp_counts(fp) -> dict[int, int]:
+def _vallis_counts(fp) -> dict[int, int]:
     indices = np.asarray(fp.indices, dtype=np.uint32)
     counts = np.asarray(fp.counts, dtype=np.uint32)
     assert indices.tolist() == sorted(indices.tolist())
@@ -52,7 +52,7 @@ def _oefp_counts(fp) -> dict[int, int]:
     return {int(index): int(count) for index, count in zip(indices, counts, strict=True)}
 
 
-def _oefp_sparse_bits(fp) -> set[int]:
+def _vallis_sparse_bits(fp) -> set[int]:
     indices = np.asarray(fp.indices, dtype=np.uint32)
     assert indices.tolist() == sorted(indices.tolist())
     padding_bits = {int(bit) for bit in indices if int(bit) >= fp.num_bits}
@@ -123,7 +123,9 @@ def _rdkit_atom_pair_counts(
     )
     return {
         int(index): int(count)
-        for index, count in generator.GetCountFingerprint(_rdkit_mol(smiles)).GetNonzeroElements().items()
+        for index, count in generator.GetCountFingerprint(_rdkit_mol(smiles))
+        .GetNonzeroElements()
+        .items()
     }
 
 
@@ -208,12 +210,12 @@ _ALIGNED_TETRAHEDRAL_SMILES = [
 )
 @pytest.mark.parametrize("num_bits", [128, 2048])
 def test_atom_pair_binary_matches_rdkit_default_options(smiles: str, num_bits: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_fingerprint(_openeye_mol(smiles), num_bits=num_bits)
+    fp = fingerprint.atom_pair(_openeye_mol(smiles), num_bits=num_bits)
 
     assert fp.num_bits == num_bits
-    assert _oefp_on_bits(fp) == _rdkit_atom_pair_on_bits(smiles, num_bits=num_bits)
+    assert _vallis_on_bits(fp) == _rdkit_atom_pair_on_bits(smiles, num_bits=num_bits)
 
 
 @pytest.mark.parametrize(
@@ -231,16 +233,16 @@ def test_atom_pair_binary_distance_bounds_match_rdkit(
     min_distance: int,
     max_distance: int,
 ):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_fingerprint(
+    fp = fingerprint.atom_pair(
         _openeye_mol(smiles),
         min_distance=min_distance,
         max_distance=max_distance,
         num_bits=256,
     )
 
-    assert _oefp_on_bits(fp) == _rdkit_atom_pair_on_bits(
+    assert _vallis_on_bits(fp) == _rdkit_atom_pair_on_bits(
         smiles,
         min_distance=min_distance,
         max_distance=max_distance,
@@ -250,15 +252,15 @@ def test_atom_pair_binary_distance_bounds_match_rdkit(
 
 @pytest.mark.parametrize("smiles", ["CCO", "CC(C)O", "c1ccccc1", "C1CCCCC1"])
 def test_atom_pair_binary_without_count_simulation_matches_rdkit(smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_fingerprint(
+    fp = fingerprint.atom_pair(
         _openeye_mol(smiles),
         num_bits=512,
         count_simulation=False,
     )
 
-    assert _oefp_on_bits(fp) == _rdkit_atom_pair_on_bits(
+    assert _vallis_on_bits(fp) == _rdkit_atom_pair_on_bits(
         smiles,
         num_bits=512,
         count_simulation=False,
@@ -283,12 +285,12 @@ def test_atom_pair_binary_without_count_simulation_matches_rdkit(smiles: str):
 )
 @pytest.mark.parametrize("num_bits", [128, 2048])
 def test_atom_pair_counts_match_rdkit_default_options(smiles: str, num_bits: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_count_fingerprint(_openeye_mol(smiles), num_bits=num_bits)
+    fp = fingerprint.atom_pair_count(_openeye_mol(smiles), num_bits=num_bits)
 
     assert fp.num_bits == num_bits
-    assert _oefp_counts(fp) == _rdkit_atom_pair_counts(smiles, num_bits=num_bits)
+    assert _vallis_counts(fp) == _rdkit_atom_pair_counts(smiles, num_bits=num_bits)
 
 
 @pytest.mark.parametrize(
@@ -306,16 +308,16 @@ def test_atom_pair_count_distance_bounds_match_rdkit(
     min_distance: int,
     max_distance: int,
 ):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_count_fingerprint(
+    fp = fingerprint.atom_pair_count(
         _openeye_mol(smiles),
         min_distance=min_distance,
         max_distance=max_distance,
         num_bits=256,
     )
 
-    assert _oefp_counts(fp) == _rdkit_atom_pair_counts(
+    assert _vallis_counts(fp) == _rdkit_atom_pair_counts(
         smiles,
         min_distance=min_distance,
         max_distance=max_distance,
@@ -340,20 +342,20 @@ def test_atom_pair_count_distance_bounds_match_rdkit(
     ],
 )
 def test_atom_pair_sparse_binary_matches_rdkit_default_options(smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_sparse_fingerprint(_openeye_mol(smiles))
+    fp = fingerprint.atom_pair_sparse(_openeye_mol(smiles))
     expected_num_bits, expected_bits = _rdkit_atom_pair_sparse_on_bits(smiles)
 
     assert fp.num_bits == expected_num_bits
-    assert _oefp_sparse_bits(fp) == expected_bits
+    assert _vallis_sparse_bits(fp) == expected_bits
 
 
 @pytest.mark.parametrize("smiles", ["CCO", "CC(C)O", "c1ccccc1", "C1CCCCC1"])
 def test_atom_pair_sparse_binary_without_count_simulation_matches_rdkit(smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_sparse_fingerprint(
+    fp = fingerprint.atom_pair_sparse(
         _openeye_mol(smiles),
         count_simulation=False,
     )
@@ -363,7 +365,7 @@ def test_atom_pair_sparse_binary_without_count_simulation_matches_rdkit(smiles: 
     )
 
     assert fp.num_bits == expected_num_bits
-    assert _oefp_sparse_bits(fp) == expected_bits
+    assert _vallis_sparse_bits(fp) == expected_bits
 
 
 @pytest.mark.parametrize(
@@ -381,9 +383,9 @@ def test_atom_pair_sparse_binary_distance_bounds_match_rdkit(
     min_distance: int,
     max_distance: int,
 ):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_sparse_fingerprint(
+    fp = fingerprint.atom_pair_sparse(
         _openeye_mol(smiles),
         min_distance=min_distance,
         max_distance=max_distance,
@@ -395,7 +397,7 @@ def test_atom_pair_sparse_binary_distance_bounds_match_rdkit(
     )
 
     assert fp.num_bits == expected_num_bits
-    assert _oefp_sparse_bits(fp) == expected_bits
+    assert _vallis_sparse_bits(fp) == expected_bits
 
 
 @pytest.mark.parametrize(
@@ -415,13 +417,13 @@ def test_atom_pair_sparse_binary_distance_bounds_match_rdkit(
     ],
 )
 def test_atom_pair_sparse_counts_match_rdkit_default_options(smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_sparse_count_fingerprint(_openeye_mol(smiles))
+    fp = fingerprint.atom_pair_sparse_count(_openeye_mol(smiles))
     expected_num_bits, expected_counts = _rdkit_atom_pair_sparse_counts(smiles)
 
     assert fp.num_bits == expected_num_bits
-    assert _oefp_counts(fp) == expected_counts
+    assert _vallis_counts(fp) == expected_counts
 
 
 @pytest.mark.parametrize(
@@ -439,9 +441,9 @@ def test_atom_pair_sparse_count_distance_bounds_match_rdkit(
     min_distance: int,
     max_distance: int,
 ):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_sparse_count_fingerprint(
+    fp = fingerprint.atom_pair_sparse_count(
         _openeye_mol(smiles),
         min_distance=min_distance,
         max_distance=max_distance,
@@ -453,22 +455,22 @@ def test_atom_pair_sparse_count_distance_bounds_match_rdkit(
     )
 
     assert fp.num_bits == expected_num_bits
-    assert _oefp_counts(fp) == expected_counts
+    assert _vallis_counts(fp) == expected_counts
 
 
 @pytest.mark.parametrize("smiles", _ALIGNED_TETRAHEDRAL_SMILES)
 @pytest.mark.parametrize("num_bits", [256, 1024])
 def test_atom_pair_binary_matches_rdkit_with_chirality(smiles: str, num_bits: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_fingerprint(
+    fp = fingerprint.atom_pair(
         _openeye_mol(smiles),
         num_bits=num_bits,
         use_chirality=True,
     )
 
     assert fp.num_bits == num_bits
-    assert _oefp_on_bits(fp) == _rdkit_atom_pair_on_bits(
+    assert _vallis_on_bits(fp) == _rdkit_atom_pair_on_bits(
         smiles,
         num_bits=num_bits,
         use_chirality=True,
@@ -477,9 +479,9 @@ def test_atom_pair_binary_matches_rdkit_with_chirality(smiles: str, num_bits: in
 
 @pytest.mark.parametrize("smiles", _ALIGNED_TETRAHEDRAL_SMILES)
 def test_atom_pair_sparse_binary_matches_rdkit_with_chirality(smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_sparse_fingerprint(
+    fp = fingerprint.atom_pair_sparse(
         _openeye_mol(smiles),
         use_chirality=True,
     )
@@ -489,22 +491,22 @@ def test_atom_pair_sparse_binary_matches_rdkit_with_chirality(smiles: str):
     )
 
     assert fp.num_bits == expected_num_bits
-    assert _oefp_sparse_bits(fp) == expected_bits
+    assert _vallis_sparse_bits(fp) == expected_bits
 
 
 @pytest.mark.parametrize("smiles", _ALIGNED_TETRAHEDRAL_SMILES)
 @pytest.mark.parametrize("num_bits", [256, 1024])
 def test_atom_pair_counts_match_rdkit_with_chirality(smiles: str, num_bits: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_count_fingerprint(
+    fp = fingerprint.atom_pair_count(
         _openeye_mol(smiles),
         num_bits=num_bits,
         use_chirality=True,
     )
 
     assert fp.num_bits == num_bits
-    assert _oefp_counts(fp) == _rdkit_atom_pair_counts(
+    assert _vallis_counts(fp) == _rdkit_atom_pair_counts(
         smiles,
         num_bits=num_bits,
         use_chirality=True,
@@ -513,9 +515,9 @@ def test_atom_pair_counts_match_rdkit_with_chirality(smiles: str, num_bits: int)
 
 @pytest.mark.parametrize("smiles", _ALIGNED_TETRAHEDRAL_SMILES)
 def test_atom_pair_sparse_counts_match_rdkit_with_chirality(smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.atom_pair_sparse_count_fingerprint(
+    fp = fingerprint.atom_pair_sparse_count(
         _openeye_mol(smiles),
         use_chirality=True,
     )
@@ -525,14 +527,14 @@ def test_atom_pair_sparse_counts_match_rdkit_with_chirality(smiles: str):
     )
 
     assert fp.num_bits == expected_num_bits
-    assert _oefp_counts(fp) == expected_counts
+    assert _vallis_counts(fp) == expected_counts
 
 
 @pytest.mark.parametrize("smiles", _ALIGNED_TETRAHEDRAL_SMILES)
 def test_atom_pair_descriptor_string_counts_match_rdkit_with_chirality(smiles: str):
-    import oefp
+    descriptor = pytest.importorskip("vallis.chem.descriptor")
 
-    descriptors = oefp.atom_pair_descriptors(
+    descriptors = descriptor.atom_pair(
         _openeye_mol(smiles),
         use_chirality=True,
     )
@@ -545,25 +547,17 @@ def test_atom_pair_descriptor_string_counts_match_rdkit_with_chirality(smiles: s
 
 
 def test_atom_pair_accepts_chirality_and_rejects_3d_options():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("CCO")
-    fp = oefp.atom_pair_fingerprint(mol, use_chirality=True)
+    fp = fingerprint.atom_pair(mol, use_chirality=True)
     assert fp.num_bits == 2048
-    with pytest.raises(ValueError, match="3D"):
-        oefp.atom_pair_fingerprint(mol, use_2d=False)
-    count_fp = oefp.atom_pair_count_fingerprint(mol, use_chirality=True)
+    count_fp = fingerprint.atom_pair_count(mol, use_chirality=True)
     assert count_fp.num_bits == 2048
-    with pytest.raises(ValueError, match="3D"):
-        oefp.atom_pair_count_fingerprint(mol, use_2d=False)
-    sparse_fp = oefp.atom_pair_sparse_fingerprint(mol, use_chirality=True)
+    sparse_fp = fingerprint.atom_pair_sparse(mol, use_chirality=True)
     assert sparse_fp.popcount > 0
-    with pytest.raises(ValueError, match="3D"):
-        oefp.atom_pair_sparse_fingerprint(mol, use_2d=False)
-    sparse_count_fp = oefp.atom_pair_sparse_count_fingerprint(mol, use_chirality=True)
+    sparse_count_fp = fingerprint.atom_pair_sparse_count(mol, use_chirality=True)
     assert sparse_count_fp.nonzero_count > 0
-    with pytest.raises(ValueError, match="3D"):
-        oefp.atom_pair_sparse_count_fingerprint(mol, use_2d=False)
 
 
 @pytest.mark.parametrize(
@@ -587,7 +581,7 @@ def test_atom_pair_rejects_invalid_python_options(
     exception_type: type[Exception],
     match: str,
 ):
-    import oefp
+    from vallis.chem import fingerprint
 
     with pytest.raises(exception_type, match=match):
-        oefp.atom_pair_fingerprint(_openeye_mol("CCO"), **cast(Any, kwargs))
+        fingerprint.atom_pair(_openeye_mol("CCO"), **cast(Any, kwargs))

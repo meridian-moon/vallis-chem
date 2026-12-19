@@ -6,15 +6,16 @@ opaque ``SwigPyObject`` pointer proxies) only for the fundamental primitive
 spellings such as ``long long`` and ``unsigned long long``. Instantiating a
 vector over a typedef spelling such as ``std::int64_t`` / ``std::uint64_t``
 formerly fell through to ``std_vector.i``'s pointer fallback, so element access
-yielded ``<Swig Object of type 'long long *'>`` values and leaked. ``oefp.i``
-pre-registers value traits for those exact typedef spellings; these tests lock
-that behavior in for the vector element getters that back
-``DescriptorBatch.IntColumn`` / ``BoolColumn`` / ``ColumnValidity``.
+yielded ``<Swig Object of type 'long long *'>`` values and leaked.
+``fingerprint.i`` pre-registers value traits for those exact typedef spellings
+and instantiates the vectors the other extensions share; these tests lock that
+behavior in, including for the vector element getters that back
+``descriptor.Batch.int_column`` / ``bool_column`` / ``column_validity``.
 """
 
 import pytest
 
-from oefp import _native
+from vallis.chem import _fingerprint as _native
 
 
 def _is_swig_proxy(value: object) -> bool:
@@ -68,47 +69,45 @@ def test_uint32_vector_still_marshals_python_ints():
 @pytest.fixture(scope="module")
 def int_bool_batch():
     """Build a native schema-backed batch with an int and a bool column."""
-    builder = _native.DescriptorSchemaBuilder()
-    int_def = _native.DescriptorDefinition()
+    descriptor = pytest.importorskip("vallis.chem._descriptor")
+    builder = descriptor.SchemaBuilder()
+    int_def = descriptor.Definition()
     int_def.name = "nAtom"
-    int_def.value_kind = _native.DescriptorValueKind_Int
-    bool_def = _native.DescriptorDefinition()
+    int_def.value_kind = descriptor.ValueKind_INT
+    bool_def = descriptor.Definition()
     bool_def.name = "Lipinski"
-    bool_def.value_kind = _native.DescriptorValueKind_Bool
-    builder.Add(int_def)
-    builder.Add(bool_def)
-    schema = builder.Build()
+    bool_def.value_kind = descriptor.ValueKind_BOOL
+    builder.add(int_def)
+    builder.add(bool_def)
+    schema = builder.build()
 
     def row(natom, lipinski, row_id):
-        row_builder = _native.DescriptorSetBuilder(schema)
+        row_builder = descriptor.RowBuilder(schema)
         if natom is not None:
-            row_builder.Set("nAtom", _native.DescriptorValue.Int(natom))
+            row_builder.set("nAtom", descriptor.Value.int(natom))
         if lipinski is not None:
-            row_builder.Set("Lipinski", _native.DescriptorValue.Bool(lipinski))
-        return row_builder.Build(row_id)
+            row_builder.set("Lipinski", descriptor.Value.bool(lipinski))
+        return row_builder.build(row_id)
 
-    sets = _native.DescriptorSetVector()
-    sets.push_back(row(9, True, "r0"))
-    sets.push_back(row(-12, False, "r1"))
-    sets.push_back(row(None, None, "r2"))
-    return _native._NativeDescriptorBatch.FromDescriptorSets(sets)
+    rows = [row(9, True, "r0"), row(-12, False, "r1"), row(None, None, "r2")]
+    return descriptor.Batch.from_descriptor_sets(rows)
 
 
 def test_descriptor_batch_int_column_yields_ints(int_bool_batch):
-    values = list(int_bool_batch.IntColumn("nAtom"))
+    values = list(int_bool_batch.int_column("nAtom"))
     assert values == [9, -12, 0]
     assert all(isinstance(value, int) and not _is_swig_proxy(value) for value in values)
 
 
 def test_descriptor_batch_bool_column_yields_ints(int_bool_batch):
-    values = list(int_bool_batch.BoolColumn("Lipinski"))
+    values = list(int_bool_batch.bool_column("Lipinski"))
     assert values == [1, 0, 0]
     assert all(isinstance(value, int) and not _is_swig_proxy(value) for value in values)
 
 
 def test_descriptor_batch_column_validity_yields_ints(int_bool_batch):
-    int_validity = list(int_bool_batch.ColumnValidity("nAtom"))
-    bool_validity = list(int_bool_batch.ColumnValidity("Lipinski"))
+    int_validity = list(int_bool_batch.column_validity("nAtom"))
+    bool_validity = list(int_bool_batch.column_validity("Lipinski"))
     assert int_validity == [1, 1, 0]
     assert bool_validity == [1, 1, 0]
     assert all(isinstance(value, int) and not _is_swig_proxy(value) for value in int_validity)

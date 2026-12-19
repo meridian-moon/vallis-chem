@@ -18,7 +18,9 @@ class FakeRDMol:
 
 
 def _load_profile_generation_module() -> ModuleType:
-    module_path = Path(__file__).parents[2] / "benchmarks" / "profile_generation.py"
+    module_path = (
+        Path(__file__).parents[3] / "benchmarks" / "fingerprint" / "profile_generation.py"
+    )
     spec = importlib.util.spec_from_file_location("profile_generation_benchmark", module_path)
     assert spec is not None
     assert spec.loader is not None

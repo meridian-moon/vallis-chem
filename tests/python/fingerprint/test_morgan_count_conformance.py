@@ -1,11 +1,13 @@
-"""RDKit conformance tests for OEFP Morgan count fingerprints."""
+"""RDKit conformance tests for vallis-chem Morgan count fingerprints."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-Chem = pytest.importorskip("rdkit.Chem", reason="RDKit is required for Morgan count conformance tests")
+Chem = pytest.importorskip(
+    "rdkit.Chem", reason="RDKit is required for Morgan count conformance tests"
+)
 rdFingerprintGenerator = pytest.importorskip(
     "rdkit.Chem.rdFingerprintGenerator",
     reason="RDKit is required for Morgan count conformance tests",
@@ -27,7 +29,7 @@ def _rdkit_mol(smiles: str):
     return mol
 
 
-def _oefp_counts(fp) -> dict[int, int]:
+def _vallis_counts(fp) -> dict[int, int]:
     indices = np.asarray(fp.indices, dtype=np.uint32)
     counts = np.asarray(fp.counts, dtype=np.uint32)
     assert indices.tolist() == sorted(indices.tolist())
@@ -58,7 +60,12 @@ def _rdkit_counts(
         fpSize=num_bits,
         includeRedundantEnvironments=include_redundant_environments,
     )
-    return {int(index): int(count) for index, count in generator.GetCountFingerprint(_rdkit_mol(smiles)).GetNonzeroElements().items()}
+    return {
+        int(index): int(count)
+        for index, count in generator.GetCountFingerprint(_rdkit_mol(smiles))
+        .GetNonzeroElements()
+        .items()
+    }
 
 
 def _rdkit_sparse_counts(
@@ -82,7 +89,12 @@ def _rdkit_sparse_counts(
         atomInvariantsGenerator=atom_invariants_generator,
         includeRedundantEnvironments=include_redundant_environments,
     )
-    return {int(index): int(count) for index, count in generator.GetSparseCountFingerprint(_rdkit_mol(smiles)).GetNonzeroElements().items()}
+    return {
+        int(index): int(count)
+        for index, count in generator.GetSparseCountFingerprint(_rdkit_mol(smiles))
+        .GetNonzeroElements()
+        .items()
+    }
 
 
 def _rdkit_count_bit_info(
@@ -115,7 +127,9 @@ def _rdkit_count_bit_info(
     else:
         generator.GetCountFingerprint(_rdkit_mol(smiles), additionalOutput=output)
     return {
-        int(bit_id) & 0xFFFFFFFF: tuple((int(atom_id), int(radius)) for atom_id, radius in environments)
+        int(bit_id) & 0xFFFFFFFF: tuple(
+            (int(atom_id), int(radius)) for atom_id, radius in environments
+        )
         for bit_id, environments in output.GetBitInfoMap().items()
     }
 
@@ -186,12 +200,12 @@ def _count_stats(a: dict[int, int], b: dict[int, int]) -> tuple[int, int, int, i
 @pytest.mark.parametrize("radius", [0, 1, 2])
 @pytest.mark.parametrize("num_bits", [128, 2048])
 def test_morgan_counts_match_rdkit_default_options(smiles: str, radius: int, num_bits: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.morgan_count_fingerprint(_openeye_mol(smiles), radius=radius, num_bits=num_bits)
+    fp = fingerprint.morgan_count(_openeye_mol(smiles), radius=radius, num_bits=num_bits)
 
     assert fp.num_bits == num_bits
-    assert _oefp_counts(fp) == _rdkit_counts(smiles, radius=radius, num_bits=num_bits)
+    assert _vallis_counts(fp) == _rdkit_counts(smiles, radius=radius, num_bits=num_bits)
 
 
 @pytest.mark.parametrize(
@@ -208,12 +222,12 @@ def test_morgan_counts_match_rdkit_default_options(smiles: str, radius: int, num
 )
 @pytest.mark.parametrize("radius", [0, 1, 2])
 def test_morgan_sparse_counts_match_rdkit_default_options(smiles: str, radius: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.morgan_sparse_count_fingerprint(_openeye_mol(smiles), radius=radius)
+    fp = fingerprint.morgan_sparse_count(_openeye_mol(smiles), radius=radius)
 
     assert fp.num_bits == 2**64 - 1
-    assert _oefp_counts(fp) == _rdkit_sparse_counts(smiles, radius=radius)
+    assert _vallis_counts(fp) == _rdkit_sparse_counts(smiles, radius=radius)
 
 
 @pytest.mark.parametrize(
@@ -225,15 +239,15 @@ def test_morgan_sparse_counts_match_rdkit_default_options(smiles: str, radius: i
     ],
 )
 def test_morgan_count_option_toggles_match_rdkit(kwargs: dict[str, bool], smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
     default_counts = _rdkit_counts(smiles, radius=2, num_bits=256)
     expected_counts = _rdkit_counts(smiles, radius=2, num_bits=256, **kwargs)
     assert expected_counts != default_counts
 
-    fp = oefp.morgan_count_fingerprint(_openeye_mol(smiles), radius=2, num_bits=256, **kwargs)
+    fp = fingerprint.morgan_count(_openeye_mol(smiles), radius=2, num_bits=256, **kwargs)
 
-    assert _oefp_counts(fp) == expected_counts
+    assert _vallis_counts(fp) == expected_counts
 
 
 @pytest.mark.parametrize(
@@ -245,24 +259,24 @@ def test_morgan_count_option_toggles_match_rdkit(kwargs: dict[str, bool], smiles
     ],
 )
 def test_morgan_sparse_count_option_toggles_match_rdkit(kwargs: dict[str, bool], smiles: str):
-    import oefp
+    from vallis.chem import fingerprint
 
     default_counts = _rdkit_sparse_counts(smiles, radius=2)
     expected_counts = _rdkit_sparse_counts(smiles, radius=2, **kwargs)
     assert expected_counts != default_counts
 
-    fp = oefp.morgan_sparse_count_fingerprint(_openeye_mol(smiles), radius=2, **kwargs)
+    fp = fingerprint.morgan_sparse_count(_openeye_mol(smiles), radius=2, **kwargs)
 
-    assert _oefp_counts(fp) == expected_counts
+    assert _vallis_counts(fp) == expected_counts
 
 
 @pytest.mark.parametrize("smiles", _ALIGNED_CHIRALITY_SMILES)
 @pytest.mark.parametrize("radius", [1, 2])
 @pytest.mark.parametrize("num_bits", [256, 1024])
 def test_morgan_counts_match_rdkit_with_chirality(smiles: str, radius: int, num_bits: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.morgan_count_fingerprint(
+    fp = fingerprint.morgan_count(
         _openeye_mol(smiles),
         radius=radius,
         num_bits=num_bits,
@@ -270,7 +284,7 @@ def test_morgan_counts_match_rdkit_with_chirality(smiles: str, radius: int, num_
     )
 
     assert fp.num_bits == num_bits
-    assert _oefp_counts(fp) == _rdkit_counts(
+    assert _vallis_counts(fp) == _rdkit_counts(
         smiles,
         radius=radius,
         num_bits=num_bits,
@@ -286,9 +300,9 @@ def test_morgan_count_mapping_bit_info_matches_rdkit_with_chirality(
     radius: int,
     num_bits: int,
 ):
-    import oefp
+    from vallis.chem import fingerprint
 
-    result = oefp.morgan_count_fingerprint_with_mapping(
+    result = fingerprint.morgan_count_with_mapping(
         _openeye_mol(smiles),
         radius=radius,
         num_bits=num_bits,
@@ -301,7 +315,7 @@ def test_morgan_count_mapping_bit_info_matches_rdkit_with_chirality(
         use_chirality=True,
     )
 
-    assert _oefp_counts(result.fingerprint) == _rdkit_counts(
+    assert _vallis_counts(result.fingerprint) == _rdkit_counts(
         smiles,
         radius=radius,
         num_bits=num_bits,
@@ -313,16 +327,16 @@ def test_morgan_count_mapping_bit_info_matches_rdkit_with_chirality(
 @pytest.mark.parametrize("smiles", _ALIGNED_CHIRALITY_SMILES)
 @pytest.mark.parametrize("radius", [1, 2])
 def test_morgan_sparse_counts_match_rdkit_with_chirality(smiles: str, radius: int):
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.morgan_sparse_count_fingerprint(
+    fp = fingerprint.morgan_sparse_count(
         _openeye_mol(smiles),
         radius=radius,
         use_chirality=True,
     )
 
     assert fp.num_bits == 2**64 - 1
-    assert _oefp_counts(fp) == _rdkit_sparse_counts(
+    assert _vallis_counts(fp) == _rdkit_sparse_counts(
         smiles,
         radius=radius,
         use_chirality=True,
@@ -335,9 +349,9 @@ def test_morgan_sparse_count_mapping_bit_info_matches_rdkit_with_chirality(
     smiles: str,
     radius: int,
 ):
-    import oefp
+    from vallis.chem import fingerprint
 
-    result = oefp.morgan_sparse_count_fingerprint_with_mapping(
+    result = fingerprint.morgan_sparse_count_with_mapping(
         _openeye_mol(smiles),
         radius=radius,
         use_chirality=True,
@@ -349,7 +363,7 @@ def test_morgan_sparse_count_mapping_bit_info_matches_rdkit_with_chirality(
         use_chirality=True,
     )
 
-    assert _oefp_counts(result.fingerprint) == _rdkit_sparse_counts(
+    assert _vallis_counts(result.fingerprint) == _rdkit_sparse_counts(
         smiles,
         radius=radius,
         use_chirality=True,
@@ -363,9 +377,9 @@ def test_morgan_descriptor_integer_counts_match_rdkit_with_chirality(
     smiles: str,
     radius: int,
 ):
-    import oefp
+    descriptor = pytest.importorskip("vallis.chem.descriptor")
 
-    descriptors = oefp.morgan_descriptors(
+    descriptors = descriptor.morgan(
         _openeye_mol(smiles),
         radius=radius,
         use_chirality=True,
@@ -380,38 +394,38 @@ def test_morgan_descriptor_integer_counts_match_rdkit_with_chirality(
 
 
 def test_morgan_count_mapping_bit_info_matches_rdkit():
-    import oefp
+    from vallis.chem import fingerprint
 
     smiles = "CCC(CC)CO"
-    result = oefp.morgan_count_fingerprint_with_mapping(
+    result = fingerprint.morgan_count_with_mapping(
         _openeye_mol(smiles),
         radius=1,
         num_bits=2048,
     )
     expected = _rdkit_count_bit_info(smiles, radius=1, num_bits=2048)
 
-    assert _oefp_counts(result.fingerprint) == _rdkit_counts(smiles, radius=1, num_bits=2048)
+    assert _vallis_counts(result.fingerprint) == _rdkit_counts(smiles, radius=1, num_bits=2048)
     assert result.mapping.bit_info() == expected
 
 
 def test_morgan_sparse_count_mapping_bit_info_matches_rdkit():
-    import oefp
+    from vallis.chem import fingerprint
 
     smiles = "CCC(CC)CO"
-    result = oefp.morgan_sparse_count_fingerprint_with_mapping(
+    result = fingerprint.morgan_sparse_count_with_mapping(
         _openeye_mol(smiles),
         radius=1,
     )
     expected = _rdkit_count_bit_info(smiles, radius=1, sparse=True)
 
-    assert _oefp_counts(result.fingerprint) == _rdkit_sparse_counts(smiles, radius=1)
+    assert _vallis_counts(result.fingerprint) == _rdkit_sparse_counts(smiles, radius=1)
     assert result.mapping.bit_info() == expected
 
 
 def test_morgan_count_arrays_are_read_only_views():
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp = oefp.morgan_count_fingerprint(_openeye_mol("CCO"), num_bits=128)
+    fp = fingerprint.morgan_count(_openeye_mol("CCO"), num_bits=128)
 
     assert fp.indices.flags.writeable is False
     assert fp.counts.flags.writeable is False
@@ -420,31 +434,33 @@ def test_morgan_count_arrays_are_read_only_views():
 
 
 def test_morgan_count_reuses_public_option_validation():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("CCO")
 
     with pytest.raises(ValueError, match="num_bits"):
-        oefp.morgan_count_fingerprint(mol, num_bits=0)
+        fingerprint.morgan_count(mol, num_bits=0)
     with pytest.raises(ValueError, match="radius"):
-        oefp.morgan_count_fingerprint(mol, radius=-1)
-    fp = oefp.morgan_count_fingerprint(mol, use_chirality=True)
+        fingerprint.morgan_count(mol, radius=-1)
+    fp = fingerprint.morgan_count(mol, use_chirality=True)
     assert fp.num_bits == 2048
 
     with pytest.raises(ValueError, match="radius"):
-        oefp.morgan_sparse_count_fingerprint(mol, radius=-1)
-    sparse_fp = oefp.morgan_sparse_count_fingerprint(mol, use_chirality=True)
+        fingerprint.morgan_sparse_count(mol, radius=-1)
+    sparse_fp = fingerprint.morgan_sparse_count(mol, use_chirality=True)
     assert sparse_fp.num_bits == 2**64 - 1
 
 
 def test_morgan_count_compare_uses_nonzero_boolean_metrics():
-    import oefp
+    from vallis.chem import fingerprint
+
+    similarity = pytest.importorskip("vallis.chem.similarity")
 
     kwargs = {"radius": 2, "num_bits": 256}
-    fp_a = oefp.morgan_count_fingerprint(_openeye_mol("CCO"), **kwargs)
-    fp_b = oefp.morgan_count_fingerprint(_openeye_mol("CCN"), **kwargs)
-    indices_a = set(_oefp_counts(fp_a))
-    indices_b = set(_oefp_counts(fp_b))
+    fp_a = fingerprint.morgan_count(_openeye_mol("CCO"), **kwargs)
+    fp_b = fingerprint.morgan_count(_openeye_mol("CCN"), **kwargs)
+    indices_a = set(_vallis_counts(fp_a))
+    indices_b = set(_vallis_counts(fp_b))
 
     intersection = len(indices_a & indices_b)
     only_a = len(indices_a - indices_b)
@@ -452,26 +468,40 @@ def test_morgan_count_compare_uses_nonzero_boolean_metrics():
     nonzero = intersection + only_a + only_b
     unequal = only_a + only_b
 
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.tanimoto()) == pytest.approx(intersection / nonzero)
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.jaccard()) == pytest.approx(unequal / nonzero)
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.dice()) == pytest.approx(unequal / (intersection + nonzero))
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.tversky(0.25, 0.75)) == pytest.approx(
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.tanimoto()) == pytest.approx(
+        intersection / nonzero
+    )
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.jaccard()) == pytest.approx(
+        unequal / nonzero
+    )
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.dice()) == pytest.approx(
+        unequal / (intersection + nonzero)
+    )
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.tversky(0.25, 0.75)) == pytest.approx(
         intersection / (intersection + 0.25 * only_a + 0.75 * only_b),
     )
 
 
 def test_morgan_count_compare_supports_real_and_integer_distances():
-    import oefp
+    from vallis.chem import fingerprint
 
-    fp_a = oefp.morgan_count_fingerprint(_openeye_mol("CCO"), num_bits=128)
-    fp_b = oefp.morgan_count_fingerprint(_openeye_mol("CCN"), num_bits=128)
-    counts_a = _oefp_counts(fp_a)
-    counts_b = _oefp_counts(fp_b)
+    similarity = pytest.importorskip("vallis.chem.similarity")
+
+    fp_a = fingerprint.morgan_count(_openeye_mol("CCO"), num_bits=128)
+    fp_b = fingerprint.morgan_count(_openeye_mol("CCN"), num_bits=128)
+    counts_a = _vallis_counts(fp_a)
+    counts_b = _vallis_counts(fp_b)
     l1, squared_l2, chebyshev, unequal, canberra, sum_abs = _count_stats(counts_a, counts_b)
 
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.euclidean()) == pytest.approx(np.sqrt(squared_l2))
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.manhattan()) == pytest.approx(l1)
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.chebyshev()) == pytest.approx(chebyshev)
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.hamming()) == pytest.approx(unequal / fp_a.num_bits)
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.canberra()) == pytest.approx(canberra)
-    assert oefp.compare(fp_a, fp_b, oefp.Metric.bray_curtis()) == pytest.approx(l1 / sum_abs)
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.euclidean()) == pytest.approx(
+        np.sqrt(squared_l2)
+    )
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.manhattan()) == pytest.approx(l1)
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.chebyshev()) == pytest.approx(chebyshev)
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.hamming()) == pytest.approx(
+        unequal / fp_a.num_bits
+    )
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.canberra()) == pytest.approx(canberra)
+    assert similarity.compare(fp_a, fp_b, similarity.Metric.bray_curtis()) == pytest.approx(
+        l1 / sum_abs
+    )

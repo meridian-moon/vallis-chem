@@ -16,6 +16,7 @@ dependencies = [
     "rich>=13.0",
     "click>=8.2",
     "rich-click>=1.8.9",
+    "numpy>=1.24",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +31,7 @@ packages = [
     "vallis.chem.io",
     "vallis.chem.health",
     "vallis.chem.health.cli",
+    "vallis.chem.fingerprint",
 ]
 
 [tool.setuptools.package-data]

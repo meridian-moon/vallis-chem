@@ -1,6 +1,6 @@
 """Guards that same-canonical_id columns are numerically identical across sources.
 
-Compares RAW per-source outputs because the DescriptorCalculator drops duplicate
+Compares RAW per-source outputs because the descriptor Calculator drops duplicate
 columns at construction and they are not observable in merged output.
 
 Asserts the full expected set of curated shared canonical identities to ensure
@@ -8,6 +8,8 @@ a dropped or renamed tag on either source fails the audit.
 """
 
 from __future__ import annotations
+
+import pytest
 
 # The 7 curated identities shared between Mordred and OpenEye per the spec
 EXPECTED_SHARED_CANONICAL_IDS = frozenset({
@@ -35,7 +37,7 @@ EXPECTED_RDKIT_SHARED = frozenset(EXPECTED_RDKIT_CURATED.values())
 
 
 def _canonical_values(calculator, mol):
-    # Python DescriptorSet is subscriptable by name and returns None for a
+    # A Python descriptor Row is subscriptable by name and returns None for a
     # missing (unset) value; a missing tagged value is simply not compared.
     row = calculator.compute(mol)
     out = {}
@@ -79,12 +81,12 @@ def _stereo_bracket_hydrogen_mols():
 
 
 def test_shared_canonical_ids_are_identical(panel_mols):
-    import oefp
+    descriptor = pytest.importorskip("vallis.chem.descriptor")
 
     # Wrap each source in a single-source calculator to access schema and compute
-    mordred = oefp.DescriptorCalculator([oefp.MordredDescriptorSource()])
-    openeye = oefp.DescriptorCalculator([oefp.OpenEyePropertyDescriptorSource()])
-    rdkit = oefp.DescriptorCalculator([oefp.RDKitDescriptorSource()])
+    mordred = descriptor.Calculator([descriptor.MordredSource()])
+    openeye = descriptor.Calculator([descriptor.PropertySource()])
+    rdkit = descriptor.Calculator([descriptor.RDKitSource()])
     calculators = [mordred, openeye, rdkit]
     rdkit_index = calculators.index(rdkit)
 

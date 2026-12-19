@@ -1,10 +1,11 @@
 """Opt-in heuristic sweep over SureChEMBL for canonical-identity errors.
 
-Run: OEFP_SURECHEMBL_PARQUET=/path/compounds.parquet \
-     PYTHONPATH=python python -m pytest tests/python/surechembl_identity_sweep.py -m surechembl -q
+Run: VALLIS_SURECHEMBL_PARQUET=/path/compounds.parquet \
+     python -m pytest tests/python/fingerprint/surechembl_identity_sweep.py -m surechembl -q
 
 Heuristics (compare RAW per-source outputs):
-  * missed identity     — untagged cross-source column pairs numerically identical across the whole sample.
+  * missed identity     — untagged cross-source column pairs numerically identical across
+                          the whole sample.
   * misassigned identity — tagged (shared canonical_id) pairs that diverge on any molecule.
 This is a heuristic, not a proof; unparseable molecules are counted and skipped.
 """
@@ -16,11 +17,13 @@ from pathlib import Path
 
 import pytest
 
-_PARQUET = Path(os.environ.get("OEFP_SURECHEMBL_PARQUET", "/Users/johnss51/Downloads/compounds.parquet"))
-_SAMPLE = int(os.environ.get("OEFP_SURECHEMBL_SAMPLE", "50000"))
-_MISSED = os.environ.get("OEFP_SURECHEMBL_MISSED", "0") == "1"
+_PARQUET = Path(
+    os.environ.get("VALLIS_SURECHEMBL_PARQUET", "/Users/johnss51/Downloads/compounds.parquet")
+)
+_SAMPLE = int(os.environ.get("VALLIS_SURECHEMBL_SAMPLE", "50000"))
+_MISSED = os.environ.get("VALLIS_SURECHEMBL_MISSED", "0") == "1"
 
-assert _SAMPLE > 0, f"OEFP_SURECHEMBL_SAMPLE must be positive, got {_SAMPLE}"
+assert _SAMPLE > 0, f"VALLIS_SURECHEMBL_SAMPLE must be positive, got {_SAMPLE}"
 
 
 @pytest.mark.surechembl
@@ -29,13 +32,13 @@ def test_surechembl_identity_sweep():
     import pyarrow.parquet as pq
     from openeye import oechem
 
-    import oefp
+    from vallis.chem import descriptor
 
     # Wrap each source in a single-source calculator to access schema and compute
     calculators = [
-        oefp.DescriptorCalculator([oefp.MordredDescriptorSource()]),
-        oefp.DescriptorCalculator([oefp.OpenEyePropertyDescriptorSource()]),
-        oefp.DescriptorCalculator([oefp.RDKitDescriptorSource()]),
+        descriptor.Calculator([descriptor.MordredSource()]),
+        descriptor.Calculator([descriptor.PropertySource()]),
+        descriptor.Calculator([descriptor.RDKitSource()]),
     ]
     SOURCE_NAMES = ["Mordred", "OpenEye", "RDKit"]
 
@@ -112,12 +115,14 @@ def test_surechembl_identity_sweep():
         if smiles_seen >= _SAMPLE:
             break
 
-    print(f"sampled={smiles_seen} skipped={skipped} tagged_pairs={sum(1 for m in tagged.values() if len(m) >= 2)}")
+    tagged_pairs = sum(1 for m in tagged.values() if len(m) >= 2)
+    print(f"sampled={smiles_seen} skipped={skipped} tagged_pairs={tagged_pairs}")
 
     # sample-floor: fail if no valid molecules were processed (false-green guard)
     assert smiles_seen > 0, (
         f"no valid molecules were processed (smiles_seen={smiles_seen}, skipped={skipped}) — "
-        f"check OEFP_SURECHEMBL_PARQUET={_PARQUET} exists, has 'smiles' column, and contains parseable SMILES"
+        f"check VALLIS_SURECHEMBL_PARQUET={_PARQUET} exists, has 'smiles' column, "
+        "and contains parseable SMILES"
     )
 
     # report missed-identity candidates (advisory, not asserted)
@@ -133,4 +138,6 @@ def test_surechembl_identity_sweep():
             print("No missed-identity candidates found.")
 
     # assert: no tagged divergences
-    assert not divergences, f"tagged canonical_id divergences (misassigned identity): {divergences[:20]}"
+    assert not divergences, (
+        f"tagged canonical_id divergences (misassigned identity): {divergences[:20]}"
+    )

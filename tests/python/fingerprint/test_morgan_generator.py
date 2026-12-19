@@ -31,13 +31,13 @@ def _on_bits(fp: Any) -> set[int]:
 
 
 def test_morgan_generator_matches_functional_api_default_options():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("CC(=O)Oc1ccccc1C(=O)O")
-    generator = oefp.MorganGenerator()
+    generator = fingerprint.MorganGenerator()
 
     generated = generator.fingerprint(mol)
-    functional = oefp.morgan_fingerprint(mol)
+    functional = fingerprint.morgan(mol)
 
     assert generated.num_bits == functional.num_bits
     assert generated.popcount == functional.popcount
@@ -46,10 +46,10 @@ def test_morgan_generator_matches_functional_api_default_options():
 
 
 def test_morgan_generator_matches_functional_api_nondefault_options():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("c1ccc(O)cc1")
-    generator = oefp.MorganGenerator(
+    generator = fingerprint.MorganGenerator(
         radius=1,
         num_bits=512,
         use_bond_types=False,
@@ -59,7 +59,7 @@ def test_morgan_generator_matches_functional_api_nondefault_options():
     )
 
     generated = generator.fingerprint(mol)
-    functional = oefp.morgan_fingerprint(
+    functional = fingerprint.morgan(
         mol,
         radius=1,
         num_bits=512,
@@ -74,17 +74,17 @@ def test_morgan_generator_matches_functional_api_nondefault_options():
 
 
 def test_morgan_generator_count_simulation_matches_functional_api():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("CCC(CC)CO")
-    generator = oefp.MorganGenerator(
+    generator = fingerprint.MorganGenerator(
         num_bits=256,
         count_simulation=True,
         count_bounds=[1, 2, 4],
     )
 
     generated = generator.fingerprint(mol)
-    functional = oefp.morgan_fingerprint(
+    functional = fingerprint.morgan(
         mol,
         num_bits=256,
         count_simulation=True,
@@ -95,23 +95,23 @@ def test_morgan_generator_count_simulation_matches_functional_api():
 
 
 def test_morgan_generator_rejects_invalid_options():
-    import oefp
+    from vallis.chem import fingerprint
 
     with pytest.raises(ValueError, match="num_bits must be greater than zero"):
-        oefp.MorganGenerator(num_bits=0)
+        fingerprint.MorganGenerator(num_bits=0)
 
     with pytest.raises(ValueError, match="count_bounds cannot be empty"):
-        oefp.MorganGenerator(count_simulation=True, count_bounds=[])
+        fingerprint.MorganGenerator(count_simulation=True, count_bounds=[])
 
 
 def test_morgan_generator_accepts_chirality_option():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("F[C@](Cl)(Br)I")
-    generator = oefp.MorganGenerator(use_chirality=True)
+    generator = fingerprint.MorganGenerator(use_chirality=True)
 
     generated = generator.fingerprint(mol)
-    functional = oefp.morgan_fingerprint(mol, use_chirality=True)
+    functional = fingerprint.morgan(mol, use_chirality=True)
 
     assert generated.num_bits == functional.num_bits
     assert generated.words.tolist() == functional.words.tolist()
@@ -123,8 +123,8 @@ def _clear_morgan_generator_cache(api_module: Any) -> None:
         cached_generator.cache_clear()
 
 
-def test_morgan_fingerprint_reuses_cached_generator_for_same_options(monkeypatch: Any):
-    import oefp.api as api
+def test_morgan_reuses_cached_generator_for_same_options(monkeypatch: Any):
+    from vallis.chem import fingerprint as api
 
     _clear_morgan_generator_cache(api)
     constructed: list[dict[str, Any]] = []
@@ -138,16 +138,16 @@ def test_morgan_fingerprint_reuses_cached_generator_for_same_options(monkeypatch
 
     monkeypatch.setattr(api, "MorganGenerator", FakeMorganGenerator)
 
-    first = api.morgan_fingerprint("mol", radius=1, count_bounds=[1, 2])
-    second = api.morgan_fingerprint("mol", radius=1, count_bounds=[1, 2])
+    first = api.morgan("mol", radius=1, count_bounds=[1, 2])
+    second = api.morgan("mol", radius=1, count_bounds=[1, 2])
 
     assert len(constructed) == 1
     assert first == second
     _clear_morgan_generator_cache(api)
 
 
-def test_morgan_fingerprint_cache_distinguishes_options(monkeypatch: Any):
-    import oefp.api as api
+def test_morgan_cache_distinguishes_options(monkeypatch: Any):
+    from vallis.chem import fingerprint as api
 
     _clear_morgan_generator_cache(api)
     constructed: list[dict[str, Any]] = []
@@ -161,8 +161,8 @@ def test_morgan_fingerprint_cache_distinguishes_options(monkeypatch: Any):
 
     monkeypatch.setattr(api, "MorganGenerator", FakeMorganGenerator)
 
-    api.morgan_fingerprint("mol", radius=1)
-    api.morgan_fingerprint("mol", radius=2)
+    api.morgan("mol", radius=1)
+    api.morgan("mol", radius=2)
 
     assert len(constructed) == 2
     _clear_morgan_generator_cache(api)

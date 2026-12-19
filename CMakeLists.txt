@@ -506,6 +506,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/io.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/health.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/fingerprint.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -517,7 +518,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     )
     # The extensions put libvallis_chem beside the package; the SDK's config
     # is only usable once that copy exists.
-    add_dependencies(vallis_chem_sdk _io_python _health_python)
+    add_dependencies(vallis_chem_sdk _io_python _health_python _fingerprint_python)
 endif()
 
 # Tests
@@ -573,6 +574,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "__pycache__" EXCLUDE
         PATTERN "_io.py" EXCLUDE
         PATTERN "_health.py" EXCLUDE
+        PATTERN "_fingerprint.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"

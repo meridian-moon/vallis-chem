@@ -24,9 +24,9 @@ with warnings.catch_warnings():
         importlib.import_module(f"openeye.{_module}")
 
 # The copied oefp tests in these directories still import oefp, so collecting them
-# would fail the whole run. Each of the porting tasks (14-16) removes its entry once
+# would fail the whole run. Each of the porting tasks (15-16) removes its entry once
 # that directory's tests import vallis.chem instead.
-collect_ignore = ["fingerprint", "descriptor", "similarity"]
+collect_ignore = ["descriptor", "similarity"]
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 

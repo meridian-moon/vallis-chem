@@ -31,13 +31,13 @@ def _on_bits(fp: Any) -> set[int]:
 
 
 def test_atom_pair_generator_matches_functional_api_default_options():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("CC(=O)Oc1ccccc1C(=O)O")
-    generator = oefp.AtomPairGenerator()
+    generator = fingerprint.AtomPairGenerator()
 
     generated = generator.fingerprint(mol)
-    functional = oefp.atom_pair_fingerprint(mol)
+    functional = fingerprint.atom_pair(mol)
 
     assert generated.num_bits == functional.num_bits
     assert generated.popcount == functional.popcount
@@ -45,24 +45,11 @@ def test_atom_pair_generator_matches_functional_api_default_options():
     assert _on_bits(generated) == _on_bits(functional)
 
 
-def test_topological_atom_pair_generator_matches_atom_pair_alias():
-    import oefp
-
-    mol = _openeye_mol("CC(=O)Oc1ccccc1C(=O)O")
-    generator = oefp.TopologicalAtomPairGenerator()
-
-    generated = generator.fingerprint(mol)
-    functional = oefp.atom_pair_fingerprint(mol)
-
-    assert generated.words.tolist() == functional.words.tolist()
-    assert generated.spec.source_type == "TopologicalAtomPair"
-
-
 def test_atom_pair_generator_matches_functional_api_nondefault_options():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("c1ccc(O)cc1")
-    generator = oefp.AtomPairGenerator(
+    generator = fingerprint.AtomPairGenerator(
         min_distance=1,
         max_distance=4,
         num_bits=512,
@@ -70,7 +57,7 @@ def test_atom_pair_generator_matches_functional_api_nondefault_options():
     )
 
     generated = generator.fingerprint(mol)
-    functional = oefp.atom_pair_fingerprint(
+    functional = fingerprint.atom_pair(
         mol,
         min_distance=1,
         max_distance=4,
@@ -83,17 +70,17 @@ def test_atom_pair_generator_matches_functional_api_nondefault_options():
 
 
 def test_atom_pair_generator_count_simulation_matches_functional_api():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("CCC(CC)CO")
-    generator = oefp.AtomPairGenerator(
+    generator = fingerprint.AtomPairGenerator(
         num_bits=256,
         count_simulation=True,
         count_bounds=[1, 2, 4],
     )
 
     generated = generator.fingerprint(mol)
-    functional = oefp.atom_pair_fingerprint(
+    functional = fingerprint.atom_pair(
         mol,
         num_bits=256,
         count_simulation=True,
@@ -104,23 +91,23 @@ def test_atom_pair_generator_count_simulation_matches_functional_api():
 
 
 def test_atom_pair_generator_rejects_invalid_options():
-    import oefp
+    from vallis.chem import fingerprint
 
     with pytest.raises(ValueError, match="num_bits must be greater than zero"):
-        oefp.AtomPairGenerator(num_bits=0)
+        fingerprint.AtomPairGenerator(num_bits=0)
 
     with pytest.raises(ValueError, match="count_bounds cannot be empty"):
-        oefp.AtomPairGenerator(count_simulation=True, count_bounds=[])
+        fingerprint.AtomPairGenerator(count_simulation=True, count_bounds=[])
 
 
 def test_atom_pair_generator_accepts_chirality_option():
-    import oefp
+    from vallis.chem import fingerprint
 
     mol = _openeye_mol("F[C@](Cl)(Br)I")
-    generator = oefp.AtomPairGenerator(use_chirality=True)
+    generator = fingerprint.AtomPairGenerator(use_chirality=True)
 
     generated = generator.fingerprint(mol)
-    functional = oefp.atom_pair_fingerprint(mol, use_chirality=True)
+    functional = fingerprint.atom_pair(mol, use_chirality=True)
 
     assert generated.num_bits == functional.num_bits
     assert generated.words.tolist() == functional.words.tolist()
@@ -132,8 +119,8 @@ def _clear_atom_pair_generator_cache(api_module: Any) -> None:
         cached_generator.cache_clear()
 
 
-def test_atom_pair_fingerprint_reuses_cached_generator_for_same_options(monkeypatch: Any):
-    import oefp.api as api
+def test_atom_pair_reuses_cached_generator_for_same_options(monkeypatch: Any):
+    from vallis.chem import fingerprint as api
 
     _clear_atom_pair_generator_cache(api)
     constructed: list[dict[str, Any]] = []
@@ -147,16 +134,16 @@ def test_atom_pair_fingerprint_reuses_cached_generator_for_same_options(monkeypa
 
     monkeypatch.setattr(api, "AtomPairGenerator", FakeAtomPairGenerator)
 
-    first = api.atom_pair_fingerprint("mol", max_distance=4, count_bounds=[1, 2])
-    second = api.atom_pair_fingerprint("mol", max_distance=4, count_bounds=[1, 2])
+    first = api.atom_pair("mol", max_distance=4, count_bounds=[1, 2])
+    second = api.atom_pair("mol", max_distance=4, count_bounds=[1, 2])
 
     assert len(constructed) == 1
     assert first == second
     _clear_atom_pair_generator_cache(api)
 
 
-def test_atom_pair_fingerprint_cache_distinguishes_options(monkeypatch: Any):
-    import oefp.api as api
+def test_atom_pair_cache_distinguishes_options(monkeypatch: Any):
+    from vallis.chem import fingerprint as api
 
     _clear_atom_pair_generator_cache(api)
     constructed: list[dict[str, Any]] = []
@@ -170,8 +157,8 @@ def test_atom_pair_fingerprint_cache_distinguishes_options(monkeypatch: Any):
 
     monkeypatch.setattr(api, "AtomPairGenerator", FakeAtomPairGenerator)
 
-    api.atom_pair_fingerprint("mol", max_distance=4)
-    api.atom_pair_fingerprint("mol", max_distance=5)
+    api.atom_pair("mol", max_distance=4)
+    api.atom_pair("mol", max_distance=5)
 
     assert len(constructed) == 2
     _clear_atom_pair_generator_cache(api)

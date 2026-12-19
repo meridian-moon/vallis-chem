@@ -26,6 +26,7 @@ dependencies = [
     "rich>=13.0",
     "click>=8.2",
     "rich-click>=1.8.9",
+    "numpy>=1.24",
 ]
 
 [project.optional-dependencies]
@@ -41,13 +42,14 @@ python_files = ["test_*.py"]
 addopts = "-v"
 markers = [
     "slow: runs an external tool such as cmake; takes seconds rather than milliseconds",
+    "surechembl: opt-in sweep over a local SureChEMBL parquet file",
 ]
 
 [tool.scikit-build]
 cmake.version = ">=3.26"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_io_python", "_health_python", "vallis_chem_sdk"]
+build.targets = ["_io_python", "_health_python", "_fingerprint_python", "vallis_chem_sdk"]
 install.components = ["python"]
 wheel.packages = []
 wheel.install-dir = "."
@@ -117,6 +119,7 @@ include = [
 extend-exclude = [
     "python/vallis/chem/_io.py",
     "python/vallis/chem/_health.py",
+    "python/vallis/chem/_fingerprint.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -147,6 +150,7 @@ files = ["python/vallis", "scripts", "tests"]
 exclude = [
     '^python/vallis/chem/_io\.py$',
     '^python/vallis/chem/_health\.py$',
+    '^python/vallis/chem/_fingerprint\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -158,6 +162,7 @@ warn_redundant_casts = true
 module = [
     "vallis.chem._io",
     "vallis.chem._health",
+    "vallis.chem._fingerprint",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",

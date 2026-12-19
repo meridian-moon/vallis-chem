@@ -1,13 +1,13 @@
-"""Tests for the OEFP dense-binary Python API."""
+"""Tests for the dense-binary fingerprint Python API."""
 
 import numpy as np
 import pytest
 
+from vallis.chem import fingerprint
 
-def test_oefp_words_view_is_read_only():
-    import oefp
 
-    fp = oefp.OEFP.from_on_bits(128, [0, 64, 127], algorithm="unit-test")
+def test_words_view_is_read_only():
+    fp = fingerprint.Fingerprint.from_on_bits(128, [0, 64, 127], algorithm="unit-test")
     arr = fp.words
 
     assert arr.shape == (2,)
@@ -21,10 +21,26 @@ def test_oefp_words_view_is_read_only():
 
 
 def test_scalar_compare_from_python():
-    import oefp
+    similarity = pytest.importorskip("vallis.chem.similarity")
 
-    a = oefp.OEFP.from_on_bits(8, [0, 1, 2], algorithm="unit-test")
-    b = oefp.OEFP.from_on_bits(8, [1, 2, 3], algorithm="unit-test")
-    metric = oefp.Metric.tanimoto()
+    a = fingerprint.Fingerprint.from_on_bits(8, [0, 1, 2], algorithm="unit-test")
+    b = fingerprint.Fingerprint.from_on_bits(8, [1, 2, 3], algorithm="unit-test")
+    metric = similarity.Metric.tanimoto()
 
-    assert oefp.compare(a, b, metric) == pytest.approx(0.5)
+    assert similarity.compare(a, b, metric) == pytest.approx(0.5)
+
+
+def test_words_view_shares_memory_with_the_batch(aspirin, benzene):
+    gen = fingerprint.MorganGenerator(radius=2, num_bits=2048)
+    batch = fingerprint.Batch.from_molecules([aspirin, benzene], gen)
+    view = batch.words
+    assert view.shape == (2, 32) and view.dtype == np.uint64
+    assert not view.flags.writeable
+    assert view.ctypes.data == batch.word_data_address()
+
+
+def test_morgan_keyword_defaults_match_oefp(aspirin):
+    assert (
+        fingerprint.morgan(aspirin).popcount
+        == fingerprint.MorganGenerator().fingerprint(aspirin).popcount
+    )
