@@ -82,5 +82,7 @@ def readonly_array_from_address(
     # The memoryview cannot reference anything, so the finalizer holds the
     # token until ``flat`` is collected. The token holds ``owner`` alive and
     # counts as a live export in the extension until it is released.
-    weakref.finalize(flat, _keep_alive, token)
+    # atexit=False: releasing tokens at exit while views live would let
+    # earlier-registered atexit handlers resize storage under those views.
+    weakref.finalize(flat, _keep_alive, token).atexit = False
     return flat.reshape(normalized_shape)
