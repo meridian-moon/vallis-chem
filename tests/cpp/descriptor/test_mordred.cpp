@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/mordred.h"
+#include "vallis/chem/descriptor/mordred.h"
 
 #include <oechem.h>
 

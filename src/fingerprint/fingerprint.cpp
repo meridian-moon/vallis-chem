@@ -1,4 +1,4 @@
-#include "oefp/fingerprint.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
 
 #include <stdexcept>
 #include <utility>

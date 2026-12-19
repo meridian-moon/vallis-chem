@@ -1,4 +1,4 @@
-#include "oefp/rdkit_descriptors.h"
+#include "vallis/chem/descriptor/rdkit.h"
 
 #include <array>
 #include <memory>

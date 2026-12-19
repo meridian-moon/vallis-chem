@@ -1,11 +1,11 @@
 #ifndef OEFP_MORGAN_H
 #define OEFP_MORGAN_H
 
-#include "oefp/annotation.h"
-#include "oefp/count.h"
-#include "oefp/descriptor.h"
-#include "oefp/fingerprint.h"
-#include "oefp/sparse.h"
+#include "vallis/chem/fingerprint/bit_mapping.h"
+#include "vallis/chem/fingerprint/count.h"
+#include "vallis/chem/descriptor/row.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/fingerprint/sparse.h"
 
 #include <cstdint>
 #include <vector>

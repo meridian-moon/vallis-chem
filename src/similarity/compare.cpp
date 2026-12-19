@@ -1,4 +1,4 @@
-#include "oefp/compare.h"
+#include "vallis/chem/similarity/compare.h"
 
 #include "compare_detail.h"
 #include "thread_pool.h"

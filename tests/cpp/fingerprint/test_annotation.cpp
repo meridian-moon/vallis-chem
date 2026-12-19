@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/annotation.h"
+#include "vallis/chem/fingerprint/bit_mapping.h"
 
 #include <cstdint>
 #include <vector>

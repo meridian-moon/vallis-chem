@@ -1,4 +1,4 @@
-#include "oefp/openeye.h"
+#include "vallis/chem/fingerprint/openeye.h"
 
 #include <limits>
 #include <sstream>

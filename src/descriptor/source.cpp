@@ -1,7 +1,7 @@
-#include "oefp/descriptor_source.h"
+#include "vallis/chem/descriptor/source.h"
 
-#include "oefp/molecular_properties.h"
-#include "oefp/mordred.h"
+#include "vallis/chem/descriptor/properties.h"
+#include "vallis/chem/descriptor/mordred.h"
 
 #include <array>
 #include <cstdint>

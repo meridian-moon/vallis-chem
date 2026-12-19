@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
-#include "oefp/compare.h"
-#include "oefp/count.h"
-#include "oefp/fingerprint.h"
-#include "oefp/metric.h"
+#include "vallis/chem/similarity/compare.h"
+#include "vallis/chem/fingerprint/count.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/similarity/metric.h"
 
 #include <cstdint>
 #include <string>

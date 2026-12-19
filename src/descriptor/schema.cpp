@@ -1,4 +1,4 @@
-#include "oefp/descriptor_schema.h"
+#include "vallis/chem/descriptor/schema.h"
 
 #include <array>
 #include <charconv>

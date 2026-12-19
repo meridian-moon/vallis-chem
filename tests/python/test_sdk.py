@@ -13,6 +13,12 @@ from vallis.chem import get_cmake_dir, get_include, get_library_dir, get_swig_di
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REPO_INCLUDE = REPO_ROOT / "include"
 BUILD_DIR = REPO_ROOT / "build" / "debug"
+# oefp's Arrow API declares arrow:: types, and the SDK ships no Arrow headers
+# (cmake/VallisChemPruneSdk.cmake withholds these).
+WITHHELD_HEADERS = {
+    Path("vallis/chem/descriptor/arrow.h"),
+    Path("vallis/chem/descriptor/atom_arrow.h"),
+}
 
 
 def _relative_files(root: Path) -> set[Path]:
@@ -81,7 +87,15 @@ def test_sdk_has_the_renamed_modules():
 
 def test_sdk_headers_mirror_include():
     _skip_outside_checkout()
-    assert _relative_files(Path(get_include())) == _relative_files(REPO_INCLUDE)
+    expected = _relative_files(REPO_INCLUDE) - WITHHELD_HEADERS
+    assert _relative_files(Path(get_include())) == expected
+
+
+def test_sdk_withholds_arrow_headers():
+    _skip_outside_checkout()
+    for header in WITHHELD_HEADERS:
+        assert (REPO_INCLUDE / header).is_file()
+        assert not (Path(get_include()) / header).exists()
 
 
 def test_missing_sdk_raises(tmp_path, monkeypatch):

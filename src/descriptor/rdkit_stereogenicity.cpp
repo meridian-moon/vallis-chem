@@ -1,7 +1,7 @@
-#include "oefp/rdkit_stereogenicity.h"
+#include "vallis/chem/descriptor/detail/rdkit_stereogenicity.h"
 
-#include "oefp/molecular_properties.h"
-#include "oefp/mordred_intermediates.h"
+#include "vallis/chem/descriptor/properties.h"
+#include "vallis/chem/descriptor/detail/mordred_intermediates.h"
 
 #include <oesystem.h>
 

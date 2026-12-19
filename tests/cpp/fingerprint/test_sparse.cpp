@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/sparse.h"
+#include "vallis/chem/fingerprint/sparse.h"
 
 #include <cstdint>
 #include <limits>

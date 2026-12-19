@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/oefp.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
 
 #include <cstdint>
 #include <stdexcept>

@@ -1,5 +1,5 @@
-#include "oefp/atom_pair.h"
-#include "oefp/stereo.h"
+#include "vallis/chem/fingerprint/atom_pair.h"
+#include "vallis/chem/descriptor/detail/stereo.h"
 
 #include <algorithm>
 #include <chrono>

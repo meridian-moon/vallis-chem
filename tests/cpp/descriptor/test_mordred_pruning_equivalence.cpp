@@ -1,7 +1,7 @@
-#include "oefp/column_request.h"
-#include "oefp/compute_context.h"
-#include "oefp/descriptor_schema.h"
-#include "oefp/mordred.h"
+#include "vallis/chem/descriptor/column_request.h"
+#include "vallis/chem/descriptor/compute_context.h"
+#include "vallis/chem/descriptor/schema.h"
+#include "vallis/chem/descriptor/mordred.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>

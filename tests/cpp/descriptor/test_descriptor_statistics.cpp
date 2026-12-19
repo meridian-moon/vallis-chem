@@ -8,13 +8,13 @@
 
 #include <gtest/gtest.h>
 
-#include "oefp/descriptor.h"
-#include "oefp/descriptor_batch.h"
-#include "oefp/descriptor_compare.h"
-#include "oefp/descriptor_schema.h"
-#include "oefp/descriptor_selection.h"
-#include "oefp/descriptor_statistics.h"
-#include "oefp/metric.h"
+#include "vallis/chem/descriptor/row.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/similarity/descriptor_compare.h"
+#include "vallis/chem/descriptor/schema.h"
+#include "vallis/chem/descriptor/selection.h"
+#include "vallis/chem/descriptor/statistics.h"
+#include "vallis/chem/similarity/metric.h"
 
 namespace OEFP {
 namespace {

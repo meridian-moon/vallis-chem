@@ -1,10 +1,10 @@
 #ifndef OEFP_DESCRIPTOR_SOURCE_H
 #define OEFP_DESCRIPTOR_SOURCE_H
 
-#include "oefp/column_request.h"
-#include "oefp/compute_context.h"
-#include "oefp/descriptor.h"
-#include "oefp/descriptor_schema.h"
+#include "vallis/chem/descriptor/column_request.h"
+#include "vallis/chem/descriptor/compute_context.h"
+#include "vallis/chem/descriptor/row.h"
+#include "vallis/chem/descriptor/schema.h"
 
 #include <oechem.h>
 

@@ -1,7 +1,7 @@
 #ifndef OEFP_COUNT_BATCH_H
 #define OEFP_COUNT_BATCH_H
 
-#include "oefp/count.h"
+#include "vallis/chem/fingerprint/count.h"
 
 #include <cstddef>
 #include <cstdint>

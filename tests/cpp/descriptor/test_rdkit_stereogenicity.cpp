@@ -1,4 +1,4 @@
-#include "oefp/rdkit_stereogenicity.h"
+#include "vallis/chem/descriptor/detail/rdkit_stereogenicity.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>

@@ -1,7 +1,7 @@
 #ifndef OEFP_SPARSE_BATCH_H
 #define OEFP_SPARSE_BATCH_H
 
-#include "oefp/sparse.h"
+#include "vallis/chem/fingerprint/sparse.h"
 
 #include <cstddef>
 #include <cstdint>

@@ -1,6 +1,6 @@
-#include "oefp/topological_torsions.h"
+#include "vallis/chem/fingerprint/topological_torsion.h"
 
-#include "oefp/stereo.h"
+#include "vallis/chem/descriptor/detail/stereo.h"
 
 #include <algorithm>
 #include <cstdint>

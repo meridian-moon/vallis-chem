@@ -1,6 +1,6 @@
-#include "oefp/descriptor.h"
+#include "vallis/chem/descriptor/row.h"
 
-#include "oefp/descriptor_selection.h"
+#include "vallis/chem/descriptor/selection.h"
 
 #include <cmath>
 #include <limits>

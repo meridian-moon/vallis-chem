@@ -1,4 +1,4 @@
-#include "oefp/sparse.h"
+#include "vallis/chem/fingerprint/sparse.h"
 
 #include <stdexcept>
 #include <utility>

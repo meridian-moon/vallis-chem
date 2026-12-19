@@ -1,4 +1,4 @@
-#include "oefp/input_normalization.h"
+#include "vallis/chem/descriptor/detail/input_normalization.h"
 namespace OEFP {
 namespace {
 // Rewrite each neutral hypervalent nitro nitrogen (N, formal charge 0, exactly

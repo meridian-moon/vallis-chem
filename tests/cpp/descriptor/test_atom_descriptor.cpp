@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/atom_descriptor.h"
+#include "vallis/chem/descriptor/atom_batch.h"
 
 #include <cstdint>
 #include <optional>

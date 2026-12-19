@@ -1,4 +1,4 @@
-#include "oefp/descriptor_compare.h"
+#include "vallis/chem/similarity/descriptor_compare.h"
 
 #include "compare_detail.h"
 #include "linear_algebra.h"

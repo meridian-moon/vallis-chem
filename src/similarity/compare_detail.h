@@ -1,7 +1,7 @@
 #ifndef OEFP_SRC_COMPARE_DETAIL_H
 #define OEFP_SRC_COMPARE_DETAIL_H
 
-#include "oefp/metric.h"
+#include "vallis/chem/similarity/metric.h"
 
 #include <cmath>
 #include <cstddef>

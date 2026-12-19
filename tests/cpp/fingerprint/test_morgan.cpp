@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "oefp/batch.h"
-#include "oefp/morgan.h"
+#include "vallis/chem/fingerprint/batch.h"
+#include "vallis/chem/fingerprint/morgan.h"
 
 #include <oechem.h>
 

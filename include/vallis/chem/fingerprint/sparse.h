@@ -1,7 +1,7 @@
 #ifndef OEFP_SPARSE_H
 #define OEFP_SPARSE_H
 
-#include "oefp/fingerprint.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
 
 #include <cstddef>
 #include <cstdint>

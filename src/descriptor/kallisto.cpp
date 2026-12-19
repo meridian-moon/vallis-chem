@@ -2,9 +2,9 @@
 // AstraZeneca; Caldeweyher, Meli, Pracht.
 // See THIRD_PARTY_NOTICES for license details.
 
-#include "oefp/kallisto_descriptors.h"
-#include "oefp/kallisto_data.h"
-#include "oefp/atom_descriptor.h"
+#include "vallis/chem/descriptor/kallisto.h"
+#include "vallis/chem/descriptor/detail/kallisto_data.h"
+#include "vallis/chem/descriptor/atom_batch.h"
 #include "thread_pool.h"
 
 #include <oechem.h>

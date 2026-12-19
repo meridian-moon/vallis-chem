@@ -1,6 +1,6 @@
-#include "oefp/compute_context.h"
+#include "vallis/chem/descriptor/compute_context.h"
 
-#include "oefp/input_normalization.h"
+#include "vallis/chem/descriptor/detail/input_normalization.h"
 
 #include <utility>
 

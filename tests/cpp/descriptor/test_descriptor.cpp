@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/descriptor.h"
+#include "vallis/chem/descriptor/row.h"
 
 #include <cstdint>
 #include <limits>

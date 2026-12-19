@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/atom_pair.h"
+#include "vallis/chem/fingerprint/atom_pair.h"
 
 #include <oechem.h>
 

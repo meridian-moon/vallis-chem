@@ -1,4 +1,4 @@
-#include "oefp/descriptor_batch.h"
+#include "vallis/chem/descriptor/batch.h"
 
 #include <limits>
 #include <stdexcept>

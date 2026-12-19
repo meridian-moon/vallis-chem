@@ -1,7 +1,7 @@
 #ifndef OEFP_OPENEYE_H
 #define OEFP_OPENEYE_H
 
-#include "oefp/fingerprint.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
 
 #include <oegraphsim.h>
 

@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "oefp/descriptor_batch.h"
-#include "oefp/descriptor_selection.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/descriptor/selection.h"
 
 #include <cstdint>
 #include <memory>

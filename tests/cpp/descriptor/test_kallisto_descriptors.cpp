@@ -1,7 +1,7 @@
-#include "oefp/kallisto_descriptors.h"
-#include "oefp/kallisto_geometry.h"
-#include "oefp/kallisto_data.h"
-#include "oefp/atom_descriptor.h"
+#include "vallis/chem/descriptor/kallisto.h"
+#include "vallis/chem/descriptor/kallisto_geometry.h"
+#include "vallis/chem/descriptor/detail/kallisto_data.h"
+#include "vallis/chem/descriptor/atom_batch.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>

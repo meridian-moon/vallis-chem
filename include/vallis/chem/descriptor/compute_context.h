@@ -1,7 +1,7 @@
 #ifndef OEFP_COMPUTE_CONTEXT_H
 #define OEFP_COMPUTE_CONTEXT_H
 
-#include "oefp/mordred_intermediates.h"
+#include "vallis/chem/descriptor/detail/mordred_intermediates.h"
 
 #include <oechem.h>
 

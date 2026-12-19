@@ -1,4 +1,4 @@
-#include "oefp/input_normalization.h"
+#include "vallis/chem/descriptor/detail/input_normalization.h"
 #include <gtest/gtest.h>
 #include <oechem.h>
 #include <set>

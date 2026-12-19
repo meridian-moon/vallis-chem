@@ -1,4 +1,4 @@
-#include "oefp/atom_descriptor.h"
+#include "vallis/chem/descriptor/atom_batch.h"
 
 #include <stdexcept>
 #include <utility>

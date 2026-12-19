@@ -19,6 +19,8 @@ option(VALLIS_CHEM_BUILD_PYTHON "Build Python bindings" ON)
 option(VALLIS_CHEM_UNIVERSAL2 "Build universal2 binary for macOS" OFF)
 option(VALLIS_CHEM_USE_STABLE_ABI "Use Python stable ABI" ON)
 option(VALLIS_CHEM_BUILD_BENCHMARKS "Build benchmarks" OFF)
+set(VALLIS_CHEM_OECLUSTER_SOURCE_DIR "" CACHE PATH
+    "oecluster source tree for the fingerprint parity benchmark (benchmarks/fingerprint)")
 
 if(APPLE AND VALLIS_CHEM_UNIVERSAL2)
     set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Build architectures" FORCE)
@@ -102,6 +104,59 @@ endif()
 
 find_package(OpenEye REQUIRED)
 
+# The descriptor module's Mordred-compatible properties need OEMolProp, which
+# FindOpenEye does not provide. Prefer the wheel's versioned shared library,
+# as FindOpenEye does for its own targets.
+if(NOT TARGET OpenEye::OEMolProp)
+    set(_VALLIS_CHEM_OPENEYE_SEARCH_PATHS
+        ${OPENEYE_LIB_DIR}
+        ${OPENEYE_RUNTIME_LIB_DIR}
+        ${OPENEYE_ROOT}/lib
+        ${OE_DIR}/lib
+        $ENV{OPENEYE_ROOT}/lib
+        $ENV{OE_DIR}/lib
+    )
+    if(OPENEYE_INCLUDE_DIR)
+        get_filename_component(_VALLIS_CHEM_OPENEYE_DEFAULT_LIB_DIR
+            "${OPENEYE_INCLUDE_DIR}/../lib" ABSOLUTE)
+        list(APPEND _VALLIS_CHEM_OPENEYE_SEARCH_PATHS "${_VALLIS_CHEM_OPENEYE_DEFAULT_LIB_DIR}")
+    endif()
+    if(OPENEYE_USE_SHARED)
+        foreach(_VALLIS_CHEM_OEMOLPROP_SEARCH_PATH IN LISTS _VALLIS_CHEM_OPENEYE_SEARCH_PATHS)
+            if(_VALLIS_CHEM_OEMOLPROP_SEARCH_PATH)
+                file(GLOB _VALLIS_CHEM_VERSIONED_OEMOLPROP
+                    "${_VALLIS_CHEM_OEMOLPROP_SEARCH_PATH}/liboemolprop-*.dylib"
+                    "${_VALLIS_CHEM_OEMOLPROP_SEARCH_PATH}/liboemolprop-*.so"
+                )
+                if(_VALLIS_CHEM_VERSIONED_OEMOLPROP)
+                    list(GET _VALLIS_CHEM_VERSIONED_OEMOLPROP 0 OEMOLPROP_LIBRARY)
+                    break()
+                endif()
+            endif()
+        endforeach()
+    endif()
+    if(NOT OEMOLPROP_LIBRARY)
+        find_library(OEMOLPROP_LIBRARY
+            NAMES oemolprop
+            PATHS ${_VALLIS_CHEM_OPENEYE_SEARCH_PATHS}
+            NO_DEFAULT_PATH
+        )
+    endif()
+    if(NOT OEMOLPROP_LIBRARY)
+        message(FATAL_ERROR
+            "OpenEye OEMolProp library is required for Mordred-compatible descriptors.")
+    endif()
+    add_library(OpenEye::OEMolProp UNKNOWN IMPORTED)
+    set_target_properties(OpenEye::OEMolProp PROPERTIES
+        IMPORTED_LOCATION "${OEMOLPROP_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${OPENEYE_INCLUDE_DIR}"
+        INTERFACE_LINK_LIBRARIES "OpenEye::OEChem"
+    )
+endif()
+
+# Private static Arrow for the descriptor module's Arrow and Parquet code.
+include(cmake/VallisArrow.cmake)
+
 # The mmCIF reader needs zlib. FindOpenEye defines ZLIB::ZLIB everywhere
 # except a Windows shared build, where OpenEye's zlib stays inside
 # oeplatform.dll and nothing reaches the link line. Fetch the zlib release
@@ -131,7 +186,7 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health)
+set(VALLIS_CHEM_MODULES io health fingerprint descriptor similarity)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -192,12 +247,93 @@ set(VALLIS_CHEM_health_SOURCES
     src/health/suite.cpp
 )
 
+set(VALLIS_CHEM_fingerprint_SOURCES
+    src/fingerprint/atom_pair.cpp
+    src/fingerprint/batch.cpp
+    src/fingerprint/bit_mapping.cpp
+    src/fingerprint/count.cpp
+    src/fingerprint/count_batch.cpp
+    src/fingerprint/fingerprint.cpp
+    src/fingerprint/morgan.cpp
+    src/fingerprint/openeye.cpp
+    src/fingerprint/sparse.cpp
+    src/fingerprint/sparse_batch.cpp
+    src/fingerprint/topological_torsion.cpp
+)
+
+# The Arrow sources (VALLIS_CHEM_descriptor_ARROW_SOURCES) build separately;
+# see vallis_chem_arrow_objects below. src/detail/linear_algebra.cpp serves
+# descriptor and similarity alike and is listed here, with its first user.
+set(VALLIS_CHEM_descriptor_SOURCES
+    src/descriptor/atom_batch.cpp
+    src/descriptor/batch.cpp
+    src/descriptor/calculator.cpp
+    src/descriptor/column_request.cpp
+    src/descriptor/compute_context.cpp
+    src/descriptor/input_normalization.cpp
+    src/descriptor/kallisto.cpp
+    src/descriptor/kallisto_data.cpp
+    src/descriptor/kallisto_geometry.cpp
+    src/descriptor/mordred.cpp
+    src/descriptor/mordred_schema.cpp
+    src/descriptor/properties.cpp
+    src/descriptor/rdkit.cpp
+    src/descriptor/rdkit_schema.cpp
+    src/descriptor/rdkit_stereogenicity.cpp
+    src/descriptor/row.cpp
+    src/descriptor/schema.cpp
+    src/descriptor/selection.cpp
+    src/descriptor/source.cpp
+    src/descriptor/statistics.cpp
+    src/descriptor/stereo.cpp
+    src/descriptor/value.cpp
+    src/detail/linear_algebra.cpp
+)
+
+set(VALLIS_CHEM_descriptor_ARROW_SOURCES
+    src/descriptor/arrow.cpp
+    src/descriptor/atom_arrow.cpp
+)
+
+set(VALLIS_CHEM_similarity_SOURCES
+    src/similarity/compare.cpp
+    src/similarity/descriptor_compare.cpp
+    src/similarity/metric.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
     list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_${_module}_SOURCES})
 endforeach()
 
-add_library(vallis_chem SHARED ${VALLIS_CHEM_SOURCES})
+# Sources that include Arrow headers compile apart, with hidden visibility.
+# libvallis_chem exports its API through default visibility, and Arrow code
+# instantiated in these files (templates and inline functions from Arrow's
+# headers) would otherwise be exported with it; vallis_link_arrow_private
+# hides only the symbols that come from the Arrow archives. The functions
+# these files define are therefore not exported either, which is why the
+# tests that call them link this library themselves (tests/cpp/descriptor).
+add_library(vallis_chem_arrow_objects OBJECT ${VALLIS_CHEM_descriptor_ARROW_SOURCES})
+set_target_properties(vallis_chem_arrow_objects PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+target_include_directories(vallis_chem_arrow_objects
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+)
+target_link_libraries(vallis_chem_arrow_objects
+    PRIVATE
+        OpenEye::OEChem
+        OpenEye::OEGraphSim
+        OpenEye::OEMolProp
+        VallisArrow::parquet
+        VallisArrow::arrow
+)
+
+add_library(vallis_chem SHARED ${VALLIS_CHEM_SOURCES}
+    $<TARGET_OBJECTS:vallis_chem_arrow_objects>)
 
 # The library sits beside the extensions in site-packages/vallis/chem/, two
 # levels below the openeye package. Under scikit-build the wheel is the only
@@ -240,6 +376,15 @@ target_include_directories(vallis_chem
 set_property(SOURCE ${VALLIS_CHEM_health_SOURCES} APPEND PROPERTY
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/health")
 
+# oefp's private headers (thread_pool.h, linear_algebra.h) live in src/detail
+# and are included by bare name, as they were in oefp's src/. The same scoping
+# applies: only the modules imported from oefp see that directory.
+set_property(SOURCE
+    ${VALLIS_CHEM_fingerprint_SOURCES}
+    ${VALLIS_CHEM_descriptor_SOURCES}
+    ${VALLIS_CHEM_similarity_SOURCES}
+    APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/detail")
+
 target_include_directories(vallis_chem
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -251,7 +396,11 @@ target_link_libraries(vallis_chem
         OpenEye::OEChem
         OpenEye::OEGrid
         OpenEye::OEBio
+        # fingerprint/openeye.h includes oegraphsim.h.
+        OpenEye::OEGraphSim
     PRIVATE
+        # The descriptor module's Mordred-compatible properties.
+        OpenEye::OEMolProp
         # The mmCIF reader verifies gzip input with zlib (see the ZLIB::ZLIB
         # block above). BUILD_INTERFACE keeps install(EXPORT) working on
         # Windows, where ZLIB::ZLIB aliases the unexported FetchContent target
@@ -264,6 +413,8 @@ target_link_libraries(vallis_chem
         # the installed export set.
         $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
 )
+
+vallis_link_arrow_private(vallis_chem)
 
 # OpenEye pulls in windows.h, whose wingdi.h defines an ERROR macro that breaks
 # Severity::ERROR and Status::ERROR where health's .cpp files name them after
@@ -327,7 +478,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # keeps its timestamp until its source changes and vallis-bio rebuilds
     # only when vallis-chem's headers or interfaces do. The prune steps drop
     # staged headers, header directories and interfaces deleted from include/
-    # and swig/.
+    # and swig/; the include/ prune runs after the copy because it also drops
+    # the headers VallisChemPruneSdk.cmake withholds from the SDK.
     #
     # scikit-build-core reuses build/{wheel_tag} between local wheel builds,
     # so a wheel build clears its staging directory first; nothing consumes
@@ -339,12 +491,12 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     endif()
     add_custom_target(vallis_chem_sdk ALL
         ${_VALLIS_CHEM_SDK_CLEAN_COMMAND}
+        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/include" "${VALLIS_CHEM_SDK_DIR}/include"
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
             "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/include"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VallisChemPruneSdk.cmake"
-        COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/include" "${VALLIS_CHEM_SDK_DIR}/include"
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/swig"
             "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/swig"
@@ -377,6 +529,7 @@ endif()
 # Benchmarks
 if(VALLIS_CHEM_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks/io)
+    add_subdirectory(benchmarks/fingerprint)
 endif()
 
 # Install

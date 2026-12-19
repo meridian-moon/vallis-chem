@@ -1,5 +1,5 @@
-#include "oefp/kallisto_geometry.h"
-#include "oefp/kallisto_data.h"
+#include "vallis/chem/descriptor/kallisto_geometry.h"
+#include "vallis/chem/descriptor/detail/kallisto_data.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>

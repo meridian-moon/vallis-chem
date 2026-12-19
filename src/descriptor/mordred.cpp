@@ -1,7 +1,7 @@
-#include "oefp/mordred.h"
+#include "vallis/chem/descriptor/mordred.h"
 
-#include "oefp/molecular_properties.h"
-#include "oefp/mordred_intermediates.h"
+#include "vallis/chem/descriptor/properties.h"
+#include "vallis/chem/descriptor/detail/mordred_intermediates.h"
 
 #include "linear_algebra.h"
 

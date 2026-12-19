@@ -1,8 +1,8 @@
 #ifndef OEFP_DESCRIPTOR_H
 #define OEFP_DESCRIPTOR_H
 
-#include "oefp/descriptor_schema.h"
-#include "oefp/descriptor_value.h"
+#include "vallis/chem/descriptor/schema.h"
+#include "vallis/chem/descriptor/value.h"
 
 #include <cstddef>
 #include <cstdint>

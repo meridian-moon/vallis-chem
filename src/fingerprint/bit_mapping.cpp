@@ -1,4 +1,4 @@
-#include "oefp/annotation.h"
+#include "vallis/chem/fingerprint/bit_mapping.h"
 
 #include <algorithm>
 #include <limits>

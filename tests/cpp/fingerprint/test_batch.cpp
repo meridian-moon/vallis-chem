@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/batch.h"
+#include "vallis/chem/fingerprint/batch.h"
 
 #include <cstdint>
 #include <stdexcept>

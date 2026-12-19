@@ -1,4 +1,4 @@
-#include "oefp/descriptor_selection.h"
+#include "vallis/chem/descriptor/selection.h"
 
 #include <stdexcept>
 #include <utility>

@@ -1,4 +1,4 @@
-#include "oefp/metric.h"
+#include "vallis/chem/similarity/metric.h"
 
 #include <cmath>
 #include <stdexcept>

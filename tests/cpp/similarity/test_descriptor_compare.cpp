@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "oefp/compare.h"
-#include "oefp/descriptor.h"
+#include "vallis/chem/similarity/compare.h"
+#include "vallis/chem/descriptor/row.h"
 
 #include <cmath>
 #include <cstdint>

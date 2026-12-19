@@ -1,4 +1,4 @@
-#include "oefp/sparse_batch.h"
+#include "vallis/chem/fingerprint/sparse_batch.h"
 
 #include <stdexcept>
 #include <utility>

@@ -1,4 +1,4 @@
-#include "oefp/molecular_properties.h"
+#include "vallis/chem/descriptor/properties.h"
 
 #include <cmath>
 #include <cstdint>

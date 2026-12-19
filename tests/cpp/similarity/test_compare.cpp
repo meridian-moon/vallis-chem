@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 
-#include "oefp/compare.h"
-#include "oefp/count.h"
-#include "oefp/count_batch.h"
-#include "oefp/sparse.h"
-#include "oefp/sparse_batch.h"
+#include "vallis/chem/similarity/compare.h"
+#include "vallis/chem/fingerprint/count.h"
+#include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/sparse.h"
+#include "vallis/chem/fingerprint/sparse_batch.h"
 
 #include <cmath>
 #include <cstdint>

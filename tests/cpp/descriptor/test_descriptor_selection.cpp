@@ -1,5 +1,5 @@
-#include "oefp/descriptor.h"
-#include "oefp/descriptor_selection.h"
+#include "vallis/chem/descriptor/row.h"
+#include "vallis/chem/descriptor/selection.h"
 
 #include <gtest/gtest.h>
 

@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/topological_torsions.h"
+#include "vallis/chem/fingerprint/topological_torsion.h"
 
 #include <oechem.h>
 

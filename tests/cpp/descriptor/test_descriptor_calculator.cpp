@@ -1,6 +1,6 @@
-#include "oefp/descriptor_calculator.h"
-#include "oefp/descriptor_batch.h"
-#include "oefp/descriptor_source.h"
+#include "vallis/chem/descriptor/calculator.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/descriptor/source.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>

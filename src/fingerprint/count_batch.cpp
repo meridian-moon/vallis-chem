@@ -1,4 +1,4 @@
-#include "oefp/count_batch.h"
+#include "vallis/chem/fingerprint/count_batch.h"
 
 #include <stdexcept>
 #include <utility>

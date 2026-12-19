@@ -7,8 +7,8 @@
 #ifndef OEFP_KALLISTO_DESCRIPTORS_H
 #define OEFP_KALLISTO_DESCRIPTORS_H
 
-#include "oefp/kallisto_geometry.h"
-#include "oefp/descriptor_schema.h"
+#include "vallis/chem/descriptor/kallisto_geometry.h"
+#include "vallis/chem/descriptor/schema.h"
 
 #include <memory>
 #include <string>

@@ -1,10 +1,10 @@
 #ifndef OEFP_ATOM_PAIR_H
 #define OEFP_ATOM_PAIR_H
 
-#include "oefp/count.h"
-#include "oefp/descriptor.h"
-#include "oefp/fingerprint.h"
-#include "oefp/sparse.h"
+#include "vallis/chem/fingerprint/count.h"
+#include "vallis/chem/descriptor/row.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/fingerprint/sparse.h"
 
 #include <cstdint>
 #include <vector>

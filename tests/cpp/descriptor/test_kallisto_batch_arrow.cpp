@@ -1,6 +1,6 @@
-#include "oefp/atom_descriptor_arrow.h"
-#include "oefp/atom_descriptor.h"
-#include "oefp/kallisto_descriptors.h"
+#include "vallis/chem/descriptor/atom_arrow.h"
+#include "vallis/chem/descriptor/atom_batch.h"
+#include "vallis/chem/descriptor/kallisto.h"
 
 #include <arrow/api.h>
 

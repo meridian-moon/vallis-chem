@@ -1,4 +1,4 @@
-#include "oefp/stereo.h"
+#include "vallis/chem/descriptor/detail/stereo.h"
 
 namespace OEFP {
 namespace detail {

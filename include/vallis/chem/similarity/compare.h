@@ -1,17 +1,17 @@
 #ifndef OEFP_COMPARE_H
 #define OEFP_COMPARE_H
 
-#include "oefp/batch.h"
-#include "oefp/batch_kernel_options.h"
-#include "oefp/count.h"
-#include "oefp/count_batch.h"
-#include "oefp/descriptor.h"
-#include "oefp/descriptor_batch.h"
-#include "oefp/descriptor_compare.h"
-#include "oefp/fingerprint.h"
-#include "oefp/metric.h"
-#include "oefp/sparse.h"
-#include "oefp/sparse_batch.h"
+#include "vallis/chem/fingerprint/batch.h"
+#include "vallis/chem/similarity/kernel_options.h"
+#include "vallis/chem/fingerprint/count.h"
+#include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/descriptor/row.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/similarity/descriptor_compare.h"
+#include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/similarity/metric.h"
+#include "vallis/chem/fingerprint/sparse.h"
+#include "vallis/chem/fingerprint/sparse_batch.h"
 
 #include <cstddef>
 #include <cstdint>

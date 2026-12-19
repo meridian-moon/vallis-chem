@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "oefp/compare.h"
-#include "oefp/metric.h"
-#include "oefp/openeye.h"
+#include "vallis/chem/similarity/compare.h"
+#include "vallis/chem/similarity/metric.h"
+#include "vallis/chem/fingerprint/openeye.h"
 
 #include <oechem.h>
 #include <oegraphsim.h>

@@ -1,7 +1,7 @@
-#include "oefp/descriptor_calculator.h"
+#include "vallis/chem/descriptor/calculator.h"
 
-#include "oefp/column_request.h"
-#include "oefp/compute_context.h"
+#include "vallis/chem/descriptor/column_request.h"
+#include "vallis/chem/descriptor/compute_context.h"
 #include "thread_pool.h"
 
 #include <cstddef>

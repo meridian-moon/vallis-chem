@@ -13,7 +13,7 @@
 //   - chemical_symbols is indexed [Z] (length 119, index 0 = "X")
 //   - vdw_rahm and vdw_truhlar are Z-indexed [Z] (length 87, index 0 = sentinel)
 
-#include "oefp/kallisto_data.h"
+#include "vallis/chem/descriptor/detail/kallisto_data.h"
 
 namespace OEFP {
 namespace kallisto {

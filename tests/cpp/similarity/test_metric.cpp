@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/metric.h"
+#include "vallis/chem/similarity/metric.h"
 
 #include <limits>
 #include <stdexcept>

@@ -1,8 +1,8 @@
 #ifndef OEFP_DESCRIPTOR_STATISTICS_H
 #define OEFP_DESCRIPTOR_STATISTICS_H
 
-#include "oefp/descriptor_batch.h"
-#include "oefp/descriptor_selection.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/descriptor/selection.h"
 
 #include <cstddef>
 #include <cstdint>

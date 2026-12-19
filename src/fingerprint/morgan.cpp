@@ -1,5 +1,5 @@
-#include "oefp/morgan.h"
-#include "oefp/stereo.h"
+#include "vallis/chem/fingerprint/morgan.h"
+#include "vallis/chem/descriptor/detail/stereo.h"
 
 #include <algorithm>
 #include <chrono>

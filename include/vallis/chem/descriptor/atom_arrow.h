@@ -6,7 +6,7 @@
 #ifndef OEFP_ATOM_DESCRIPTOR_ARROW_H
 #define OEFP_ATOM_DESCRIPTOR_ARROW_H
 
-#include "oefp/atom_descriptor.h"
+#include "vallis/chem/descriptor/atom_batch.h"
 
 #include <memory>
 #include <string>

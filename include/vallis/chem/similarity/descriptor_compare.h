@@ -1,10 +1,10 @@
 #ifndef OEFP_DESCRIPTOR_COMPARE_H
 #define OEFP_DESCRIPTOR_COMPARE_H
 
-#include "oefp/batch_kernel_options.h"
-#include "oefp/descriptor_batch.h"
-#include "oefp/descriptor_selection.h"
-#include "oefp/metric.h"
+#include "vallis/chem/similarity/kernel_options.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/descriptor/selection.h"
+#include "vallis/chem/similarity/metric.h"
 
 #include <cstddef>
 #include <cstdint>

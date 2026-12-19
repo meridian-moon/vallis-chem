@@ -1,9 +1,9 @@
-#include "oefp/rdkit_descriptors.h"
+#include "vallis/chem/descriptor/rdkit.h"
 
-#include "oefp/descriptor_source.h"
-#include "oefp/molecular_properties.h"
-#include "oefp/mordred_intermediates.h"
-#include "oefp/morgan.h"
+#include "vallis/chem/descriptor/source.h"
+#include "vallis/chem/descriptor/properties.h"
+#include "vallis/chem/descriptor/detail/mordred_intermediates.h"
+#include "vallis/chem/fingerprint/morgan.h"
 
 #include <oesystem.h>
 

@@ -1,5 +1,5 @@
-#include "oefp/descriptor_arrow.h"
-#include "oefp/descriptor_batch.h"
+#include "vallis/chem/descriptor/arrow.h"
+#include "vallis/chem/descriptor/batch.h"
 
 #include <arrow/api.h>
 #include <gtest/gtest.h>

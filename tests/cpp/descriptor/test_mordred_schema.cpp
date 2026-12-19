@@ -1,4 +1,4 @@
-#include "oefp/mordred.h"
+#include "vallis/chem/descriptor/mordred.h"
 
 #include <gtest/gtest.h>
 

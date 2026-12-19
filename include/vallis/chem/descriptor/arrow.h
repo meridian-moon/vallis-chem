@@ -1,7 +1,7 @@
 #ifndef OEFP_DESCRIPTOR_ARROW_H
 #define OEFP_DESCRIPTOR_ARROW_H
 
-#include "oefp/descriptor_batch.h"
+#include "vallis/chem/descriptor/batch.h"
 
 #include <memory>
 #include <string>

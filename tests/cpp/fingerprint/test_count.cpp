@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "oefp/count.h"
+#include "vallis/chem/fingerprint/count.h"
 
 #include <cstdint>
 #include <limits>

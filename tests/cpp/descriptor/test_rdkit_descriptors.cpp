@@ -1,5 +1,5 @@
-#include "oefp/descriptor_source.h"
-#include "oefp/rdkit_descriptors.h"
+#include "vallis/chem/descriptor/source.h"
+#include "vallis/chem/descriptor/rdkit.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>
