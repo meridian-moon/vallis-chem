@@ -94,7 +94,12 @@ public:
     ///
     /// A non-empty name in the key must agree with the name in the target's key.
     std::vector<Annotation> ForResidue(const ResidueKey& key) const;
-    /// \brief Annotations with an atom target, or a fragment member, equal to the key.
+    /// \brief Annotations with an atom target, or a fragment member, equal to the key, in
+    /// insertion order.
+    ///
+    /// A key with an alternate location also finds the targets that name the same atom
+    /// without one, since such a target resolves to the atom in every alternate location; a
+    /// key without one finds only targets without one. Query::use_atom stays an exact match.
     std::vector<Annotation> ForAtom(const AtomKey& key) const;
     std::vector<Annotation> ForAtom(const OEChem::OEAtomBase& atom,
                                     const std::string& component = "") const;

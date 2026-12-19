@@ -259,6 +259,76 @@ TEST(Resolve, ResidueTargetCoversAllAlternateLocations) {
     EXPECT_EQ(resolution.AnnotationsOn(cb_b[0].index), (std::vector<std::string>{whole, b_only}));
 }
 
+TEST(Resolve, BlankAltLocAtomTargetsMatchEveryAlternateLocation) {
+    // GLU A 4 of 1A6M has CB in alternate locations A and B, read with both kept.
+    OEChem::OEGraphMol mol;
+    read_with_alternate_locations(mol, "1A6M.pdb");
+    AnnotationSet set;
+    const ResidueKey glu = residue("A", 4, ' ', "GLU");
+    const std::string any_cb = add_note(set, {Target::Atom(atom(glu, "CB"))});
+    const std::string b_cb = add_note(set, {Target::Atom(atom(glu, "CB", 'B'))});
+
+    const Resolution resolution = resolve(set, mol);
+    EXPECT_TRUE(resolution.Unresolved().empty());
+    const auto is_cb = [](const OEChem::OEAtomBase& a) {
+        return in_residue("A", 4)(a) && atom_key_of(a).atom_name == "CB";
+    };
+    const std::vector<AtomPosition> both = positions_where(mol, is_cb);
+    ASSERT_EQ(both.size(), 2u);
+    EXPECT_EQ(resolution.AtomsFor(any_cb), both);
+    // An explicit alternate location stays exact.
+    const std::vector<AtomPosition> only_b = resolution.AtomsFor(b_cb);
+    ASSERT_EQ(only_b.size(), 1u);
+    const OEChem::OEAtomBase* cb_b = mol.GetAtom(OEChem::OEHasAtomIdx(only_b[0].index));
+    EXPECT_EQ(atom_key_of(*cb_b).alt_loc, 'B');
+    const unsigned cb_a_index = both[0] == only_b[0] ? both[1].index : both[0].index;
+    const OEChem::OEAtomBase* cb_a = mol.GetAtom(OEChem::OEHasAtomIdx(cb_a_index));
+    ASSERT_EQ(atom_key_of(*cb_a).alt_loc, 'A');
+
+    // An atom read with an alternate location also finds the annotations keyed without one.
+    const auto ids = [](const std::vector<Annotation>& found) {
+        std::vector<std::string> result;
+        result.reserve(found.size());
+        for (const Annotation& a : found) {
+            result.push_back(a.GetId());
+        }
+        return result;
+    };
+    EXPECT_EQ(ids(set.ForAtom(*cb_a)), (std::vector<std::string>{any_cb}));
+    EXPECT_EQ(ids(set.ForAtom(*cb_b)), (std::vector<std::string>{any_cb, b_cb}));
+    EXPECT_EQ(ids(set.ForAtom(atom(glu, "CB", 'A'))), (std::vector<std::string>{any_cb}));
+    // A key without an alternate location stays exact.
+    EXPECT_EQ(ids(set.ForAtom(atom(glu, "CB"))), (std::vector<std::string>{any_cb}));
+    EXPECT_TRUE(set.ForAtom(atom(glu, "CA", 'A')).empty());
+}
+
+TEST(Resolve, HeaderDisulfidesResolveOnAtomsReadWithAnAlternateLocation) {
+    // 1AHO's SSBOND 12-63 names no alternate location; the default reader keeps both SG atoms
+    // with alternate location A.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "mmcif/1aho.pdb.gz");
+    AnnotationSet set;
+    annotate_from_header(mol, set);
+    const std::vector<Annotation> disulfides = set.OfKind(KIND_CONNECTION, CONNECTION_DISULFIDE);
+    ASSERT_EQ(disulfides.size(), 4u);
+    const Annotation& first = disulfides[0];
+    ASSERT_EQ(first.GetTargets().size(), 2u);
+    EXPECT_EQ(first.GetTargets()[0].atom.alt_loc, ' ');
+
+    const Resolution resolution = resolve(set, mol);
+    for (const UnresolvedTarget& unresolved : resolution.Unresolved()) {
+        EXPECT_NE(set.Get(unresolved.annotation_id).GetKind(), KIND_CONNECTION)
+            << unresolved.annotation_id << ": " << unresolved.reason;
+    }
+    std::vector<AtomPosition> sg{{"", atom_index(mol, "A", 12, "SG"), -1},
+                                 {"", atom_index(mol, "A", 63, "SG"), -1}};
+    std::sort(sg.begin(), sg.end());
+    EXPECT_EQ(resolution.AtomsFor(first.GetId()), sg);
+    for (const AtomPosition& position : sg) {
+        EXPECT_EQ(atom_key_of(*mol.GetAtom(OEChem::OEHasAtomIdx(position.index))).alt_loc, 'A');
+    }
+}
+
 TEST(Resolve, MultiCharacterChainsResolveSeparately) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1crn.pdb");

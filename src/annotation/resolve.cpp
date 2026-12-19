@@ -256,6 +256,32 @@ private:
         const bool searched = ForEachComponent(key.residue.component, [&](const std::string& tag) {
             AtomKey lookup = key;
             lookup.residue.component = tag;
+            // A key without an alternate location names the atom in whichever locations the
+            // structure kept: OEChem's default reader keeps the first one with its letter.
+            if (is_blank(key.alt_loc)) {
+                const auto residue = residues_.find(lookup.residue);
+                if (residue == residues_.end()) {
+                    return;
+                }
+                bool named = false;
+                bool appended = false;
+                for (const AtomEntry& entry : residue->second) {
+                    if (entry.atom_name != key.atom_name) {
+                        continue;
+                    }
+                    named = true;
+                    if (NameMatches(key.residue.name, entry.residue_name)) {
+                        out.push_back(entry.position);
+                        appended = true;
+                    }
+                }
+                present = present || named;
+                found = found || appended;
+                if (named && !appended && mismatch.empty()) {
+                    mismatch = MismatchReason(key.residue.name, residue->second);
+                }
+                return;
+            }
             const auto atoms = atoms_by_key_.find(lookup);
             if (atoms == atoms_by_key_.end()) {
                 return;

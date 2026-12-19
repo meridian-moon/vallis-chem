@@ -104,9 +104,13 @@ private:
 /// in a key selects the atoms whose own residue name matches, so at a microheterogeneous
 /// position (SER in alternate location A, THR in B) a key named SER yields SER's atoms only; a
 /// key without a name, like a RESIDUE without one, covers every atom of every alternate
-/// location. A REFERENCE_RANGE resolves through every sequence map of its reference (only
-/// maps of the target's chain and component when they are set), visiting only the reference
-/// positions that the maps' MATCH runs carry. The residue name of each map key selects atoms
+/// location. An atom key with a blank ``alt_loc`` selects that atom name in the residue in
+/// every alternate location the structure holds, so it resolves on a molecule read with
+/// OEChem's default flavor, which keeps the first alternate location with its letter; an
+/// atom key with an ``alt_loc`` selects that alternate location only. A REFERENCE_RANGE
+/// resolves through every sequence map of its reference (only maps of the target's chain and
+/// component when they are set), visiting only the reference positions that the maps' MATCH
+/// runs carry. The residue name of each map key selects atoms
 /// in the same way, and ``atom_name`` selects that atom name in each residue, which, as for
 /// a RESIDUE, includes every alternate location of it. POINT and COMPONENT targets resolve
 /// to nothing. A target is unresolved when it names an absent atom or residue, a residue name

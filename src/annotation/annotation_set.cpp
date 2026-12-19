@@ -514,10 +514,31 @@ std::vector<Annotation> AnnotationSet::ForResidue(const ResidueKey& key) const {
 }
 
 std::vector<Annotation> AnnotationSet::ForAtom(const AtomKey& key) const {
-    Query query;
-    query.use_atom = true;
-    query.atom = key;
-    return Find(query);
+    std::vector<Annotation> found;
+    if (!index_) {
+        return found;
+    }
+    // The atom index holds exactly the ATOM targets and FRAGMENT members with this key, so its
+    // postings need no further check.
+    SetIndex::Postings serials;
+    if (const SetIndex::Postings* exact = index_->ByAtom(key)) {
+        serials = *exact;
+    }
+    if (key.alt_loc != ' ' && key.alt_loc != '\0') {
+        AtomKey any_location = key;
+        any_location.alt_loc = ' ';
+        if (const SetIndex::Postings* blank = index_->ByAtom(any_location)) {
+            SetIndex::Postings joined;
+            std::set_union(serials.begin(), serials.end(), blank->begin(), blank->end(),
+                           std::back_inserter(joined));
+            serials = std::move(joined);
+        }
+    }
+    found.reserve(serials.size());
+    for (const std::size_t serial : serials) {
+        found.push_back(AtSerial(serial));
+    }
+    return found;
 }
 
 std::vector<Annotation> AnnotationSet::ForAtom(const OEChem::OEAtomBase& atom,
