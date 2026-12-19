@@ -749,7 +749,7 @@ from vallis.chem.annotation import (
 )
 
 mol = oechem.OEGraphMol()
-oechem.OEReadMolecule(oechem.oemolistream("1crn.pdb"), mol)
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/1crn.pdb"), mol)
 
 # Build a catalytic site: the catalytic cysteine and its sulfur atom
 cys = ResidueKey()
@@ -799,14 +799,14 @@ assert len(back) == 1
 
 # Annotate from the header of a structure file
 header_mol = oechem.OEGraphMol()
-oechem.OEReadMolecule(oechem.oemolistream("6LU7.pdb"), header_mol)
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/6LU7.pdb"), header_mol)
 from_header = AnnotationSet()
 ids = annotate_from_header(header_mol, from_header)
 covalent = from_header.find(kind="connection", type="covalent")
 assert ids and covalent
 
 # Align a chain to a reference sequence held by the set
-fasta = Path("P0DTD1.fasta").read_text().splitlines()
+fasta = Path("tests/data/sequences/P0DTD1.fasta").read_text().splitlines()
 reference = ReferenceSequence()
 reference.id = "UniProtKB:P0DTD1"
 reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
