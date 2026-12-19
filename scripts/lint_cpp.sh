@@ -40,7 +40,7 @@ listing=$(grep -v '^include/vallis/chem/io/detail/arrow_abi\.h$' <<<"$listing" |
 # tests/python/descriptor/generate_kallisto_data.py, and
 # tests/python/test_descriptor_generators.py compares them with the generator's
 # output byte for byte, so they must never be reformatted by hand. clang-tidy
-# still checks them (format_listing is the only list they leave).
+# leaves them out too (tidy list below; ExcludeHeaderFilterRegex in .clang-tidy).
 format_listing=$(grep -vE '^(include/vallis/chem/descriptor/detail/kallisto_data\.h|src/descriptor/kallisto_data\.cpp)$' \
     <<<"$listing" || true)
 # grep exits 1 on no match; "|| true" lets the empty-list guard report it.
