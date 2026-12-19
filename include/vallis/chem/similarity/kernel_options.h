@@ -1,16 +1,16 @@
-#ifndef OEFP_BATCH_KERNEL_OPTIONS_H
-#define OEFP_BATCH_KERNEL_OPTIONS_H
+#ifndef VALLIS_SIMILARITY_KERNEL_OPTIONS_H
+#define VALLIS_SIMILARITY_KERNEL_OPTIONS_H
 
 #include <cstddef>
 
-namespace OEFP {
+namespace vallis::chem::similarity {
 
 /// \brief Execution options reserved for dense batch comparison kernels.
-struct BatchKernelOptions {
+struct KernelOptions {
     std::size_t num_threads = 0;
     std::size_t chunk_size = 256;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::similarity
 
-#endif // OEFP_BATCH_KERNEL_OPTIONS_H
+#endif // VALLIS_SIMILARITY_KERNEL_OPTIONS_H

@@ -8,51 +8,45 @@
 #include <string>
 #include <vector>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 namespace {
 
-std::shared_ptr<const DescriptorSchema> mixed_schema() {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{"MW", DescriptorValueKind::Float, "mordred:constitutional"});
-    builder.Add(DescriptorDefinition{"nAtom", DescriptorValueKind::Int, "mordred:atom_count"});
-    DescriptorDefinition lipinski{"Lipinski", DescriptorValueKind::Bool, "mordred:filter"};
-    lipinski.prerequisites = kDescriptorPrerequisiteCoordinates3D;
+std::shared_ptr<const descriptor::Schema> mixed_schema() {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
+    descriptor::Definition lipinski{"Lipinski", ValueKind::Bool, "mordred:filter"};
+    lipinski.prerequisites = PREREQUISITE_COORDINATES_3D;
     builder.Add(lipinski);
-    builder.Add(DescriptorDefinition{"Class", DescriptorValueKind::String, "manual:category"});
+    builder.Add(descriptor::Definition{"Class", ValueKind::String, "manual:category"});
     return builder.Build();
 }
 
-std::shared_ptr<const DescriptorSchema> shaped_schema() {
-    DescriptorDefinition matrix{"jacobian", DescriptorValueKind::FloatMatrix};
-    matrix.shape = DescriptorShape{{2u, 2u}};
+std::shared_ptr<const descriptor::Schema> shaped_schema() {
+    descriptor::Definition matrix{"jacobian", ValueKind::FloatMatrix};
+    matrix.shape = descriptor::Shape{{2u, 2u}};
 
-    DescriptorSchemaBuilder builder;
+    SchemaBuilder builder;
     builder.Add(matrix);
     return builder.Build();
 }
 
-std::shared_ptr<const DescriptorSchema> counted_string_schema() {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{
-        "raw",
-        DescriptorValueKind::CountedStringKeys,
-        "test",
-        "unit-test",
-        "descriptor",
-        "1",
-        "kind=string"});
+std::shared_ptr<const descriptor::Schema> counted_string_schema() {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"raw", ValueKind::CountedStringKeys, "test", "unit-test",
+                                       "descriptor", "1", "kind=string"});
     return builder.Build();
 }
 
 } // namespace
 
-TEST(TypedDescriptorSetTest, StoresTypedValuesAgainstSharedSchema) {
-    DescriptorSetBuilder builder(mixed_schema());
-    builder.Set("MW", DescriptorValue::Float(46.069));
-    builder.Set("nAtom", DescriptorValue::Int(9));
-    builder.Set("Lipinski", DescriptorValue::Bool(true));
-    builder.Set("Class", DescriptorValue::String("alcohol"));
+TEST(TypedRowTest, StoresTypedValuesAgainstSharedSchema) {
+    RowBuilder builder(mixed_schema());
+    builder.Set("MW", descriptor::Value::Float(46.069));
+    builder.Set("nAtom", descriptor::Value::Int(9));
+    builder.Set("Lipinski", descriptor::Value::Bool(true));
+    builder.Set("Class", descriptor::Value::String("alcohol"));
 
     const auto row = builder.Build();
 
@@ -63,9 +57,9 @@ TEST(TypedDescriptorSetTest, StoresTypedValuesAgainstSharedSchema) {
     EXPECT_TRUE(row.Has("MW"));
 }
 
-TEST(TypedDescriptorSetTest, PreservesMissingValues) {
-    DescriptorSetBuilder builder(mixed_schema());
-    builder.Set("MW", DescriptorValue::Float(46.069));
+TEST(TypedRowTest, PreservesMissingValues) {
+    RowBuilder builder(mixed_schema());
+    builder.Set("MW", descriptor::Value::Float(46.069));
 
     const auto row = builder.Build();
 
@@ -74,58 +68,45 @@ TEST(TypedDescriptorSetTest, PreservesMissingValues) {
     EXPECT_THROW(static_cast<void>(row.Int("nAtom")), std::invalid_argument);
 }
 
-TEST(TypedDescriptorSetTest, LeavesValuesMissingWhenPrerequisitesAreUnavailable) {
-    DescriptorSetBuilder builder(
-        mixed_schema(),
-        kDescriptorPrerequisiteGraph);
-    builder.Set("MW", DescriptorValue::Float(46.069));
-    builder.Set("Lipinski", DescriptorValue::Bool(true));
+TEST(TypedRowTest, LeavesValuesMissingWhenPrerequisitesAreUnavailable) {
+    RowBuilder builder(mixed_schema(), PREREQUISITE_GRAPH);
+    builder.Set("MW", descriptor::Value::Float(46.069));
+    builder.Set("Lipinski", descriptor::Value::Bool(true));
 
     const auto row = builder.Build();
 
-    EXPECT_EQ(builder.AvailablePrerequisites(), kDescriptorPrerequisiteGraph);
+    EXPECT_EQ(builder.AvailablePrerequisites(), PREREQUISITE_GRAPH);
     EXPECT_TRUE(row.Has("MW"));
     EXPECT_FALSE(row.Has("Lipinski"));
-    EXPECT_EQ(
-        MissingDescriptorPrerequisites(
-            row.Schema().Definition(row.Schema().IndexOf("Lipinski")).prerequisites,
-            builder.AvailablePrerequisites()),
-        kDescriptorPrerequisiteCoordinates3D);
-    EXPECT_FALSE(DescriptorPrerequisitesSatisfied(
-        kDescriptorPrerequisiteCoordinates3D,
-        builder.AvailablePrerequisites()));
+    EXPECT_EQ(missing_prerequisites(
+                  row.Schema().Definition(row.Schema().IndexOf("Lipinski")).prerequisites,
+                  builder.AvailablePrerequisites()),
+              PREREQUISITE_COORDINATES_3D);
+    EXPECT_FALSE(
+        prerequisites_satisfied(PREREQUISITE_COORDINATES_3D, builder.AvailablePrerequisites()));
 }
 
-TEST(TypedDescriptorSetTest, RejectsWrongValueKind) {
-    DescriptorSetBuilder builder(mixed_schema());
-    EXPECT_THROW(builder.Set("MW", DescriptorValue::String("wrong")), std::invalid_argument);
-    EXPECT_THROW(
-        DescriptorSet(
-            mixed_schema(),
-            {DescriptorValue::String("wrong")}),
-        std::invalid_argument);
-    EXPECT_THROW(
-        DescriptorSet(
-            mixed_schema(),
-            {DescriptorValue::Float(46.069), DescriptorValue::Int(9)}),
-        std::invalid_argument);
+TEST(TypedRowTest, RejectsWrongValueKind) {
+    RowBuilder builder(mixed_schema());
+    EXPECT_THROW(builder.Set("MW", descriptor::Value::String("wrong")), std::invalid_argument);
+    EXPECT_THROW(Row(mixed_schema(), {descriptor::Value::String("wrong")}), std::invalid_argument);
+    EXPECT_THROW(Row(mixed_schema(), {descriptor::Value::Float(46.069), descriptor::Value::Int(9)}),
+                 std::invalid_argument);
 }
 
-TEST(TypedDescriptorSetTest, RejectsWrongShape) {
-    DescriptorSetBuilder builder(shaped_schema());
+TEST(TypedRowTest, RejectsWrongShape) {
+    RowBuilder builder(shaped_schema());
     EXPECT_THROW(
-        builder.Set("jacobian", DescriptorValue::FloatMatrix({4u}, {1.0, 2.0, 3.0, 4.0})),
+        builder.Set("jacobian", descriptor::Value::FloatMatrix({4u}, {1.0, 2.0, 3.0, 4.0})),
         std::invalid_argument);
     EXPECT_THROW(
-        DescriptorSet(
-            shaped_schema(),
-            {DescriptorValue::FloatMatrix({1u, 4u}, {1.0, 2.0, 3.0, 4.0})}),
+        Row(shaped_schema(), {descriptor::Value::FloatMatrix({1u, 4u}, {1.0, 2.0, 3.0, 4.0})}),
         std::invalid_argument);
 }
 
-TEST(TypedDescriptorSetTest, RejectsLegacyCountedKeyAccessors) {
-    DescriptorSetBuilder builder(mixed_schema());
-    builder.Set("MW", DescriptorValue::Float(46.069));
+TEST(TypedRowTest, RejectsLegacyCountedKeyAccessors) {
+    RowBuilder builder(mixed_schema());
+    builder.Set("MW", descriptor::Value::Float(46.069));
 
     const auto row = builder.Build();
 
@@ -144,13 +125,13 @@ TEST(TypedDescriptorSetTest, RejectsLegacyCountedKeyAccessors) {
     EXPECT_THROW(static_cast<void>(row.FloatKeyDataAddress()), std::invalid_argument);
 }
 
-TEST(TypedDescriptorSetTest, OneColumnCountedRowExposesLegacyStorage) {
-    DescriptorSetBuilder builder(counted_string_schema());
-    builder.Set("raw", DescriptorValue::CountedStringKeys({"alpha", "beta"}, {2u, 1u}));
+TEST(TypedRowTest, OneColumnCountedRowExposesLegacyStorage) {
+    RowBuilder builder(counted_string_schema());
+    builder.Set("raw", descriptor::Value::CountedStringKeys({"alpha", "beta"}, {2u, 1u}));
 
     const auto row = builder.Build("row-1");
 
-    EXPECT_EQ(row.ValueType(), DescriptorValueType::String);
+    EXPECT_EQ(row.ValueType(), descriptor::ValueType::String);
     EXPECT_EQ(row.Size(), 2u);
     EXPECT_EQ(row.TotalCount(), 3u);
     EXPECT_EQ(row.StringKeys(), std::vector<std::string>({"alpha", "beta"}));
@@ -162,10 +143,10 @@ TEST(TypedDescriptorSetTest, OneColumnCountedRowExposesLegacyStorage) {
     EXPECT_EQ(row.CountData(), row.Counts().data());
 }
 
-TEST(TypedDescriptorSetTest, ProjectsNamedSubsets) {
-    DescriptorSetBuilder builder(mixed_schema());
-    builder.Set("MW", DescriptorValue::Float(46.069));
-    builder.Set("Class", DescriptorValue::String("alcohol"));
+TEST(TypedRowTest, ProjectsNamedSubsets) {
+    RowBuilder builder(mixed_schema());
+    builder.Set("MW", descriptor::Value::Float(46.069));
+    builder.Set("Class", descriptor::Value::String("alcohol"));
 
     const auto row = builder.Build("ethanol");
     const auto subset = row.Subset({"Class", "MW"});
@@ -177,3 +158,5 @@ TEST(TypedDescriptorSetTest, ProjectsNamedSubsets) {
     EXPECT_EQ(subset.String("Class"), "alcohol");
     EXPECT_DOUBLE_EQ(subset.Float("MW"), 46.069);
 }
+
+} // namespace vallis::chem::descriptor::test

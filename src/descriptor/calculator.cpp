@@ -1,8 +1,8 @@
 #include "vallis/chem/descriptor/calculator.h"
 
+#include "thread_pool.h"
 #include "vallis/chem/descriptor/column_request.h"
 #include "vallis/chem/descriptor/compute_context.h"
-#include "thread_pool.h"
 
 #include <cstddef>
 #include <stdexcept>
@@ -12,18 +12,15 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
-DescriptorSourceEntry::DescriptorSourceEntry(std::shared_ptr<const DescriptorSource> source)
-    : source(std::move(source)) {}
+SourceEntry::SourceEntry(std::shared_ptr<const Source> source) : source(std::move(source)) {}
 
-DescriptorSourceEntry::DescriptorSourceEntry(
-    std::shared_ptr<const DescriptorSource> source,
-    DescriptorSelection selection)
+SourceEntry::SourceEntry(std::shared_ptr<const Source> source, Selection selection)
     : source(std::move(source)), selection(std::move(selection)) {}
 
-DescriptorCalculator::DescriptorCalculator(std::vector<DescriptorSourceEntry> entries) {
-    std::vector<DescriptorDefinition> merged;
+Calculator::Calculator(std::vector<SourceEntry> entries) {
+    std::vector<descriptor::Definition> merged;
     // Canonical ids already claimed by an earlier surviving column (first-wins).
     std::unordered_set<std::string> seen;
     // Merged column name to owning source, used for collision diagnostics.
@@ -52,15 +49,15 @@ DescriptorCalculator::DescriptorCalculator(std::vector<DescriptorSourceEntry> en
         SourcePlan plan;
         plan.source = entry.source;
         for (const std::size_t i : indices) {
-            const DescriptorDefinition& def = source_schema->Definition(i);
+            const descriptor::Definition& def = source_schema->Definition(i);
             if (!def.canonical_id.empty() && seen.count(def.canonical_id) != 0) {
-                continue;  // Identical column already claimed by an earlier source.
+                continue; // Identical column already claimed by an earlier source.
             }
             if (owning_source_by_name.count(def.name) != 0) {
-                throw std::invalid_argument(
-                    "Descriptor name collision: '" + def.name + "' from source '" +
-                    def.source_name + "' collides with an earlier source; tag them with a "
-                    "shared canonical_id or narrow one out.");
+                throw std::invalid_argument("Descriptor name collision: '" + def.name +
+                                            "' from source '" + def.source_name +
+                                            "' collides with an earlier source; tag them with a "
+                                            "shared canonical_id or narrow one out.");
             }
             const std::size_t merged_slot = merged.size();
             merged.push_back(def);
@@ -83,19 +80,15 @@ DescriptorCalculator::DescriptorCalculator(std::vector<DescriptorSourceEntry> en
         plans_.push_back(std::move(plan));
     }
 
-    schema_ = std::make_shared<const DescriptorSchema>(std::move(merged));
+    schema_ = std::make_shared<const descriptor::Schema>(std::move(merged));
 }
 
-const DescriptorSchema& DescriptorCalculator::Schema() const {
-    return *schema_;
-}
+const descriptor::Schema& Calculator::Schema() const { return *schema_; }
 
-std::shared_ptr<const DescriptorSchema> DescriptorCalculator::SchemaPtr() const {
-    return schema_;
-}
+std::shared_ptr<const descriptor::Schema> Calculator::SchemaPtr() const { return schema_; }
 
-DescriptorSet DescriptorCalculator::Compute(const OEChem::OEMolBase& mol) const {
-    DescriptorSetBuilder builder(schema_);
+Row Calculator::Compute(const OEChem::OEMolBase& mol) const {
+    RowBuilder builder(schema_);
     // One context per molecule, shared across every source, so cross-source
     // intermediates (ring perception, heavy-atom graph, ...) are computed once
     // and reused across Mordred and OpenEye. The context is a local here and is
@@ -108,7 +101,7 @@ DescriptorSet DescriptorCalculator::Compute(const OEChem::OEMolBase& mol) const 
             // columns; skip its Compute so it is a genuine no-op at compute time.
             continue;
         }
-        const DescriptorSet row = plan.source->Compute(ctx.NormalizedMol(), ctx, plan.request);
+        const Row row = plan.source->Compute(ctx.NormalizedMol(), ctx, plan.request);
         for (const auto& [src_idx, merged_slot] : plan.kept) {
             // Copy only present source values; missing values stay missing.
             if (row.Has(src_idx)) {
@@ -119,8 +112,7 @@ DescriptorSet DescriptorCalculator::Compute(const OEChem::OEMolBase& mol) const 
     return builder.Build();
 }
 
-DescriptorBatch DescriptorCalculator::CalculateBatch(
-    const std::vector<const OEChem::OEMolBase*>& mols) const {
+Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const {
     // Reject null molecules up front: worker threads dereference each pointer,
     // so a null here would be undefined behavior rather than a typed error.
     for (const auto* mol : mols) {
@@ -132,8 +124,8 @@ DescriptorBatch DescriptorCalculator::CalculateBatch(
     // Compute rows in parallel; each row is written at a disjoint index and
     // every source's Compute is a pure function of its molecule, so no locking
     // is required for the per-row work.
-    std::vector<DescriptorSet> rows(mols.size());
-    detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
+    std::vector<Row> rows(mols.size());
+    chem::detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
             rows[i] = Compute(*mols[i]);
         }
@@ -141,11 +133,11 @@ DescriptorBatch DescriptorCalculator::CalculateBatch(
 
     // Assemble serially to preserve input order and because Append mutates
     // shared batch state.
-    auto batch = DescriptorBatch::Empty(schema_);
+    auto batch = Batch::Empty(schema_);
     for (const auto& r : rows) {
         batch.Append(r);
     }
     return batch;
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

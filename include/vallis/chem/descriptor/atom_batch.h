@@ -1,5 +1,5 @@
-#ifndef OEFP_ATOM_DESCRIPTOR_H
-#define OEFP_ATOM_DESCRIPTOR_H
+#ifndef VALLIS_DESCRIPTOR_ATOM_BATCH_H
+#define VALLIS_DESCRIPTOR_ATOM_BATCH_H
 
 #include "vallis/chem/descriptor/schema.h"
 
@@ -10,13 +10,13 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 /// \brief Per-atom descriptor values for one molecule.
 ///
 /// Stores one row per atom with a uint32 atom index. Values may be missing
 /// (NaN or skipped). Empty sets represent skipped molecules.
-class AtomDescriptorSet {
+class AtomRow {
 public:
     /// \brief Construct a descriptor set for atoms.
     ///
@@ -24,17 +24,17 @@ public:
     /// \param atom_indices Atom index for each row.
     /// \param columns Per-column values in [column][atom] order.
     /// \throws std::invalid_argument: When column count mismatches schema.
-    AtomDescriptorSet(std::shared_ptr<const DescriptorSchema> schema,
-                      std::vector<std::uint32_t> atom_indices,
-                      std::vector<std::vector<std::optional<double>>> columns);
+    AtomRow(std::shared_ptr<const descriptor::Schema> schema,
+            std::vector<std::uint32_t> atom_indices,
+            std::vector<std::vector<std::optional<double>>> columns);
 
     /// \brief Construct an empty set for a skipped molecule.
     ///
     /// \param schema Descriptor schema.
-    static AtomDescriptorSet Empty(std::shared_ptr<const DescriptorSchema> schema);
+    static AtomRow Empty(std::shared_ptr<const descriptor::Schema> schema);
 
     /// \brief Return the descriptor schema.
-    const DescriptorSchema& Schema() const;
+    const descriptor::Schema& Schema() const;
 
     /// \brief Return the number of atoms.
     std::size_t AtomCount() const;
@@ -57,7 +57,7 @@ public:
     std::optional<double> Value(std::size_t atom, std::size_t column) const;
 
 private:
-    std::shared_ptr<const DescriptorSchema> schema_;
+    std::shared_ptr<const descriptor::Schema> schema_;
     std::vector<std::uint32_t> atom_indices_;
     std::vector<std::vector<std::optional<double>>> columns_;
 };
@@ -65,7 +65,7 @@ private:
 /// \brief Per-bond descriptor values for one molecule.
 ///
 /// Stores one row per bond with a (begin, end) uint32 endpoint pair.
-class BondDescriptorSet {
+class BondRow {
 public:
     /// \brief Construct a descriptor set for bonds.
     ///
@@ -73,17 +73,17 @@ public:
     /// \param bond_endpoints Bond endpoint pairs for each row.
     /// \param columns Per-column values in [column][bond] order.
     /// \throws std::invalid_argument: When column count mismatches schema.
-    BondDescriptorSet(std::shared_ptr<const DescriptorSchema> schema,
-                      std::vector<std::pair<std::uint32_t, std::uint32_t>> bond_endpoints,
-                      std::vector<std::vector<std::optional<double>>> columns);
+    BondRow(std::shared_ptr<const descriptor::Schema> schema,
+            std::vector<std::pair<std::uint32_t, std::uint32_t>> bond_endpoints,
+            std::vector<std::vector<std::optional<double>>> columns);
 
     /// \brief Construct an empty set for a skipped molecule.
     ///
     /// \param schema Descriptor schema.
-    static BondDescriptorSet Empty(std::shared_ptr<const DescriptorSchema> schema);
+    static BondRow Empty(std::shared_ptr<const descriptor::Schema> schema);
 
     /// \brief Return the descriptor schema.
-    const DescriptorSchema& Schema() const;
+    const descriptor::Schema& Schema() const;
 
     /// \brief Return the number of bonds.
     std::size_t BondCount() const;
@@ -106,7 +106,7 @@ public:
     std::optional<double> Value(std::size_t bond, std::size_t column) const;
 
 private:
-    std::shared_ptr<const DescriptorSchema> schema_;
+    std::shared_ptr<const descriptor::Schema> schema_;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bond_endpoints_;
     std::vector<std::vector<std::optional<double>>> columns_;
 };
@@ -116,22 +116,22 @@ private:
 /// Each molecule contributes one segment (may be empty for skipped molecules).
 /// Per-column storage uses flattened double value arrays + a parallel per-entry
 /// validity array (1=present, 0=missing).
-class AtomDescriptorBatch {
+class AtomBatch {
 public:
     /// \brief Construct an empty batch.
     ///
     /// \param schema Descriptor schema.
-    static AtomDescriptorBatch Empty(std::shared_ptr<const DescriptorSchema> schema);
+    static AtomBatch Empty(std::shared_ptr<const descriptor::Schema> schema);
 
     /// \brief Append one atom descriptor set.
     ///
     /// Empty sets produce zero-length segments but still increment Size().
     ///
     /// \param set Descriptor set to append.
-    void Append(const AtomDescriptorSet& set);
+    void Append(const AtomRow& set);
 
     /// \brief Return the descriptor schema.
-    const DescriptorSchema& Schema() const;
+    const descriptor::Schema& Schema() const;
 
     /// \brief Return the number of molecule segments.
     std::size_t Size() const;
@@ -164,7 +164,7 @@ public:
     std::uint64_t ColumnValidityAddress(std::size_t column) const;
 
 private:
-    std::shared_ptr<const DescriptorSchema> schema_;
+    std::shared_ptr<const descriptor::Schema> schema_;
     std::vector<std::uint64_t> row_offsets_{0u};
     std::vector<std::uint32_t> atom_indices_;
     std::vector<std::vector<double>> column_values_;
@@ -175,22 +175,22 @@ private:
 ///
 /// Each molecule contributes one segment (may be empty). Per-column storage uses
 /// flattened double value arrays + a parallel per-entry validity array.
-class BondDescriptorBatch {
+class BondBatch {
 public:
     /// \brief Construct an empty batch.
     ///
     /// \param schema Descriptor schema.
-    static BondDescriptorBatch Empty(std::shared_ptr<const DescriptorSchema> schema);
+    static BondBatch Empty(std::shared_ptr<const descriptor::Schema> schema);
 
     /// \brief Append one bond descriptor set.
     ///
     /// Empty sets produce zero-length segments but still increment Size().
     ///
     /// \param set Descriptor set to append.
-    void Append(const BondDescriptorSet& set);
+    void Append(const BondRow& set);
 
     /// \brief Return the descriptor schema.
-    const DescriptorSchema& Schema() const;
+    const descriptor::Schema& Schema() const;
 
     /// \brief Return the number of molecule segments.
     std::size_t Size() const;
@@ -226,7 +226,7 @@ public:
     std::uint64_t ColumnValidityAddress(std::size_t column) const;
 
 private:
-    std::shared_ptr<const DescriptorSchema> schema_;
+    std::shared_ptr<const descriptor::Schema> schema_;
     std::vector<std::uint64_t> row_offsets_{0u};
     std::vector<std::uint32_t> bond_begin_;
     std::vector<std::uint32_t> bond_end_;
@@ -234,6 +234,6 @@ private:
     std::vector<std::vector<std::uint8_t>> column_validity_;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_ATOM_DESCRIPTOR_H
+#endif // VALLIS_DESCRIPTOR_ATOM_BATCH_H

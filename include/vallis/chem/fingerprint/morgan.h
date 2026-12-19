@@ -1,17 +1,16 @@
-#ifndef OEFP_MORGAN_H
-#define OEFP_MORGAN_H
+#ifndef VALLIS_FINGERPRINT_MORGAN_H
+#define VALLIS_FINGERPRINT_MORGAN_H
 
 #include "vallis/chem/fingerprint/bit_mapping.h"
 #include "vallis/chem/fingerprint/count.h"
-#include "vallis/chem/descriptor/row.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
 #include "vallis/chem/fingerprint/sparse.h"
 
+#include <oechem.h>
 #include <cstdint>
 #include <vector>
-#include <oechem.h>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
 /// \brief Public options for RDKit-compatible Morgan fingerprints.
 struct MorganOptions {
@@ -27,9 +26,9 @@ struct MorganOptions {
     std::vector<std::uint32_t> count_bounds{1u, 2u, 4u, 8u};
 };
 
-/// \cond OEFP_BINDING_DETAIL
+/// \cond VALLIS_FINGERPRINT_BINDING_DETAIL
 /// \brief Benchmark-only native stage timing summary for Morgan generation.
-struct MorganGenerationProfile {
+struct MorganProfile {
     double graph_seconds = 0.0;
     double invariant_seconds = 0.0;
     double radius_zero_seconds = 0.0;
@@ -47,71 +46,71 @@ struct MorganGenerationProfile {
 /// \endcond
 
 /// \brief Dense binary Morgan fingerprint plus separate environment mappings.
-class MorganFingerprintResult {
+class MappedFingerprint {
 public:
-    MorganFingerprintResult() = default;
-    MorganFingerprintResult(OEFP fingerprint, OEFPMappingSet mapping);
+    MappedFingerprint() = default;
+    MappedFingerprint(fingerprint::Fingerprint fingerprint, BitMapping mapping);
 
     /// \brief Return the generated fingerprint by value.
-    OEFP Fingerprint() const;
+    fingerprint::Fingerprint Fingerprint() const;
 
     /// \brief Return the generated bit environment mappings by value.
-    OEFPMappingSet Mapping() const;
+    BitMapping Mapping() const;
 
 private:
-    OEFP fingerprint_;
-    OEFPMappingSet mapping_;
+    fingerprint::Fingerprint fingerprint_;
+    BitMapping mapping_;
 };
 
 /// \brief Sparse binary Morgan fingerprint plus separate environment mappings.
-class MorganSparseFingerprintResult {
+class MappedSparseFingerprint {
 public:
-    MorganSparseFingerprintResult() = default;
-    MorganSparseFingerprintResult(OEFPSparse fingerprint, OEFPMappingSet mapping);
+    MappedSparseFingerprint() = default;
+    MappedSparseFingerprint(SparseFingerprint fingerprint, BitMapping mapping);
 
     /// \brief Return the generated sparse fingerprint by value.
-    OEFPSparse Fingerprint() const;
+    SparseFingerprint Fingerprint() const;
 
     /// \brief Return the generated bit environment mappings by value.
-    OEFPMappingSet Mapping() const;
+    BitMapping Mapping() const;
 
 private:
-    OEFPSparse fingerprint_;
-    OEFPMappingSet mapping_;
+    SparseFingerprint fingerprint_;
+    BitMapping mapping_;
 };
 
 /// \brief Folded count Morgan fingerprint plus separate environment mappings.
-class MorganCountFingerprintResult {
+class MappedCountFingerprint {
 public:
-    MorganCountFingerprintResult() = default;
-    MorganCountFingerprintResult(OEFPCount fingerprint, OEFPMappingSet mapping);
+    MappedCountFingerprint() = default;
+    MappedCountFingerprint(CountFingerprint fingerprint, BitMapping mapping);
 
     /// \brief Return the generated counted fingerprint by value.
-    OEFPCount Fingerprint() const;
+    CountFingerprint Fingerprint() const;
 
     /// \brief Return the generated bit environment mappings by value.
-    OEFPMappingSet Mapping() const;
+    BitMapping Mapping() const;
 
 private:
-    OEFPCount fingerprint_;
-    OEFPMappingSet mapping_;
+    CountFingerprint fingerprint_;
+    BitMapping mapping_;
 };
 
 /// \brief Sparse count Morgan fingerprint plus separate environment mappings.
-class MorganSparseCountFingerprintResult {
+class MappedSparseCountFingerprint {
 public:
-    MorganSparseCountFingerprintResult() = default;
-    MorganSparseCountFingerprintResult(OEFPCount fingerprint, OEFPMappingSet mapping);
+    MappedSparseCountFingerprint() = default;
+    MappedSparseCountFingerprint(CountFingerprint fingerprint, BitMapping mapping);
 
     /// \brief Return the generated sparse counted fingerprint by value.
-    OEFPCount Fingerprint() const;
+    CountFingerprint Fingerprint() const;
 
     /// \brief Return the generated bit environment mappings by value.
-    OEFPMappingSet Mapping() const;
+    BitMapping Mapping() const;
 
 private:
-    OEFPCount fingerprint_;
-    OEFPMappingSet mapping_;
+    CountFingerprint fingerprint_;
+    BitMapping mapping_;
 };
 
 /// \brief Reusable generator for RDKit-compatible dense Morgan fingerprints.
@@ -136,19 +135,19 @@ public:
     ///
     /// \param mol Molecule to fingerprint.
     /// \returns Dense binary Morgan fingerprint.
-    OEFP Fingerprint(const OEChem::OEMolBase& mol) const;
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const;
 
     /// \brief Return the normalized generator options.
     const MorganOptions& Options() const;
 
 private:
     MorganOptions options_;
-    FingerprintSpec binary_spec_;
+    fingerprint::Spec binary_spec_;
 };
 
 /// \brief Generate an RDKit-compatible folded binary Morgan fingerprint.
 ///
-/// The production implementation is OEFP-owned; RDKit is used only by
+/// The production implementation is this library's own; RDKit is used only by
 /// conformance tests.
 ///
 /// \param mol Molecule to fingerprint.
@@ -157,11 +156,10 @@ private:
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFP MakeMorganFingerprint(const OEChem::OEMolBase& mol, const MorganOptions& options);
+fingerprint::Fingerprint morgan(const OEChem::OEMolBase& mol, const MorganOptions& options);
 #else
-OEFP MakeMorganFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+fingerprint::Fingerprint morgan(const OEChem::OEMolBase& mol,
+                                const MorganOptions& options = MorganOptions{});
 #endif
 
 /// \brief Generate a folded binary Morgan fingerprint with bit provenance mappings.
@@ -173,13 +171,12 @@ OEFP MakeMorganFingerprint(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-MorganFingerprintResult MakeMorganFingerprintWithMapping(
+MappedFingerprint morgan_with_mapping(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-MorganFingerprintResult MakeMorganFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+MappedFingerprint morgan_with_mapping(const OEChem::OEMolBase& mol,
+                                      const MorganOptions& options = MorganOptions{});
 #endif
 
 /// \brief Generate an RDKit-compatible folded count Morgan fingerprint.
@@ -195,13 +192,12 @@ MorganFingerprintResult MakeMorganFingerprintWithMapping(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFPCount MakeMorganCountFingerprint(
+CountFingerprint morgan_count(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-OEFPCount MakeMorganCountFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+CountFingerprint morgan_count(const OEChem::OEMolBase& mol,
+                              const MorganOptions& options = MorganOptions{});
 #endif
 
 /// \brief Generate a folded count Morgan fingerprint with bit provenance mappings.
@@ -214,13 +210,12 @@ OEFPCount MakeMorganCountFingerprint(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-MorganCountFingerprintResult MakeMorganCountFingerprintWithMapping(
+MappedCountFingerprint morgan_count_with_mapping(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-MorganCountFingerprintResult MakeMorganCountFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+MappedCountFingerprint morgan_count_with_mapping(const OEChem::OEMolBase& mol,
+                                                 const MorganOptions& options = MorganOptions{});
 #endif
 
 /// \brief Generate an RDKit-compatible sparse count Morgan fingerprint.
@@ -234,13 +229,12 @@ MorganCountFingerprintResult MakeMorganCountFingerprintWithMapping(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFPCount MakeMorganSparseCountFingerprint(
+CountFingerprint morgan_sparse_count(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-OEFPCount MakeMorganSparseCountFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+CountFingerprint morgan_sparse_count(const OEChem::OEMolBase& mol,
+                                     const MorganOptions& options = MorganOptions{});
 #endif
 
 /// \brief Generate a sparse count Morgan fingerprint with raw bit mappings.
@@ -251,36 +245,12 @@ OEFPCount MakeMorganSparseCountFingerprint(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-MorganSparseCountFingerprintResult MakeMorganSparseCountFingerprintWithMapping(
+MappedSparseCountFingerprint morgan_sparse_count_with_mapping(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-MorganSparseCountFingerprintResult MakeMorganSparseCountFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
-#endif
-
-/// \brief Generate raw Morgan descriptors as a schema-backed counted-key row.
-///
-/// Descriptor keys are the same RDKit-compatible raw Morgan environment
-/// identifiers used by sparse count output. Count simulation is only defined
-/// for binary fingerprints and is rejected for this API. The descriptor row
-/// contains one ``morgan`` column with counted integer keys.
-///
-/// \param mol Molecule to fingerprint.
-/// \param options Morgan generation options. ``num_bits`` and count simulation
-///     options do not affect descriptor output.
-/// \returns Schema-backed counted integer-key Morgan descriptors.
-/// \throws std::invalid_argument: When the requested options are unsupported
-///     or invalid.
-#ifdef SWIG
-DescriptorSet MakeMorganDescriptors(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options);
-#else
-DescriptorSet MakeMorganDescriptors(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+MappedSparseCountFingerprint morgan_sparse_count_with_mapping(
+    const OEChem::OEMolBase& mol, const MorganOptions& options = MorganOptions{});
 #endif
 
 /// \brief Generate an RDKit-compatible sparse binary Morgan fingerprint.
@@ -294,13 +264,12 @@ DescriptorSet MakeMorganDescriptors(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFPSparse MakeMorganSparseFingerprint(
+SparseFingerprint morgan_sparse(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-OEFPSparse MakeMorganSparseFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+SparseFingerprint morgan_sparse(const OEChem::OEMolBase& mol,
+                                const MorganOptions& options = MorganOptions{});
 #endif
 
 /// \brief Generate a sparse binary Morgan fingerprint with raw bit mappings.
@@ -311,32 +280,30 @@ OEFPSparse MakeMorganSparseFingerprint(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-MorganSparseFingerprintResult MakeMorganSparseFingerprintWithMapping(
+MappedSparseFingerprint morgan_sparse_with_mapping(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-MorganSparseFingerprintResult MakeMorganSparseFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+MappedSparseFingerprint morgan_sparse_with_mapping(const OEChem::OEMolBase& mol,
+                                                   const MorganOptions& options = MorganOptions{});
 #endif
 
-/// \cond OEFP_BINDING_DETAIL
+/// \cond VALLIS_FINGERPRINT_BINDING_DETAIL
 /// \brief Profile native folded binary Morgan generation stages.
 ///
 /// This diagnostic helper is intended for benchmark tooling. It follows the
-/// same compatibility logic as ``MakeMorganFingerprint`` and reports elapsed
+/// same compatibility logic as ``morgan`` and reports elapsed
 /// native stage times without changing public fingerprint behavior.
 #ifdef SWIG
-MorganGenerationProfile ProfileMorganFingerprint(
+MorganProfile profile_morgan(
     const OEChem::OEMolBase& mol,
     const MorganOptions& options);
 #else
-MorganGenerationProfile ProfileMorganFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options = MorganOptions{});
+MorganProfile profile_morgan(const OEChem::OEMolBase& mol,
+                             const MorganOptions& options = MorganOptions{});
 #endif
 /// \endcond
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_MORGAN_H
+#endif // VALLIS_FINGERPRINT_MORGAN_H

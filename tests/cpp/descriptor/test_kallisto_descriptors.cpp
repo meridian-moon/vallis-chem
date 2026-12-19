@@ -1,22 +1,22 @@
+#include "vallis/chem/descriptor/atom_batch.h"
+#include "vallis/chem/descriptor/detail/kallisto_data.h"
 #include "vallis/chem/descriptor/kallisto.h"
 #include "vallis/chem/descriptor/kallisto_geometry.h"
-#include "vallis/chem/descriptor/detail/kallisto_data.h"
-#include "vallis/chem/descriptor/atom_batch.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>
 #include <cmath>
-#include <vector>
 #include <utility>
+#include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
-// Test coordination_numbers with cntype "erf" on H2
+// Test detail::coordination_numbers with cntype "erf" on H2
 TEST(KallistoDescriptors, CoordinationNumbersErfH2) {
     // H2 molecule: H at (0,0,0), H at (1.4,0,0) Bohr
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* h1 = mol.NewAtom(1);  // Hydrogen
+    OEChem::OEAtomBase* h1 = mol.NewAtom(1); // Hydrogen
     OEChem::OEAtomBase* h2 = mol.NewAtom(1);
     mol.NewBond(h1, h2, 1);
 
@@ -31,13 +31,13 @@ TEST(KallistoDescriptors, CoordinationNumbersErfH2) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto cn_erf = coordination_numbers(ctx, "erf");
+    auto cn_erf = detail::coordination_numbers(ctx, "erf");
     ASSERT_EQ(cn_erf.size(), 2u);
     EXPECT_NEAR(cn_erf[0], 0.91896554, 1e-6);
     EXPECT_NEAR(cn_erf[1], 0.91896554, 1e-6);
 }
 
-// Test coordination_numbers with cntype "cov" on H2
+// Test detail::coordination_numbers with cntype "cov" on H2
 TEST(KallistoDescriptors, CoordinationNumbersCovH2) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* h1 = mol.NewAtom(1);
@@ -54,13 +54,13 @@ TEST(KallistoDescriptors, CoordinationNumbersCovH2) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto cn_cov = coordination_numbers(ctx, "cov");
+    auto cn_cov = detail::coordination_numbers(ctx, "cov");
     ASSERT_EQ(cn_cov.size(), 2u);
     EXPECT_NEAR(cn_cov[0], 0.90137656, 1e-6);
     EXPECT_NEAR(cn_cov[1], 0.90137656, 1e-6);
 }
 
-// Test coordination_numbers with cntype "exp" on H2
+// Test detail::coordination_numbers with cntype "exp" on H2
 TEST(KallistoDescriptors, CoordinationNumbersExpH2) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* h1 = mol.NewAtom(1);
@@ -77,13 +77,13 @@ TEST(KallistoDescriptors, CoordinationNumbersExpH2) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto cn_exp = coordination_numbers(ctx, "exp");
+    auto cn_exp = detail::coordination_numbers(ctx, "exp");
     ASSERT_EQ(cn_exp.size(), 2u);
     EXPECT_NEAR(cn_exp[0], 0.91903651, 1e-6);
     EXPECT_NEAR(cn_exp[1], 0.91903651, 1e-6);
 }
 
-// Test proximity_shells on H2
+// Test detail::proximity_shells on H2
 TEST(KallistoDescriptors, ProximityShellsH2) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* h1 = mol.NewAtom(1);
@@ -100,18 +100,18 @@ TEST(KallistoDescriptors, ProximityShellsH2) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto prox = proximity_shells(ctx, {2, 3});
+    auto prox = detail::proximity_shells(ctx, {2, 3});
     ASSERT_EQ(prox.size(), 2u);
     EXPECT_NEAR(prox[0], 9.53630841e-10, 1e-6);
     EXPECT_NEAR(prox[1], 9.53630841e-10, 1e-6);
 }
 
-// Test coordination_numbers on H2O triatomic
+// Test detail::coordination_numbers on H2O triatomic
 TEST(KallistoDescriptors, CoordinationNumbersH2O) {
     // O at (0,0,0), H at (1.8,0,0), H at (0,1.8,0) Bohr
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* o = mol.NewAtom(8);   // Oxygen
-    OEChem::OEAtomBase* h1 = mol.NewAtom(1);  // Hydrogen
+    OEChem::OEAtomBase* o = mol.NewAtom(8);  // Oxygen
+    OEChem::OEAtomBase* h1 = mol.NewAtom(1); // Hydrogen
     OEChem::OEAtomBase* h2 = mol.NewAtom(1);
     mol.NewBond(o, h1, 1);
     mol.NewBond(o, h2, 1);
@@ -129,26 +129,26 @@ TEST(KallistoDescriptors, CoordinationNumbersH2O) {
     ASSERT_TRUE(ctx.Eligible());
 
     // Test all three CN types
-    auto cn_erf = coordination_numbers(ctx, "erf");
+    auto cn_erf = detail::coordination_numbers(ctx, "erf");
     ASSERT_EQ(cn_erf.size(), 3u);
     EXPECT_NEAR(cn_erf[0], 1.99147549, 1e-6);
     EXPECT_NEAR(cn_erf[1], 0.99573774, 1e-6);
     EXPECT_NEAR(cn_erf[2], 0.99573774, 1e-6);
 
-    auto cn_cov = coordination_numbers(ctx, "cov");
+    auto cn_cov = detail::coordination_numbers(ctx, "cov");
     ASSERT_EQ(cn_cov.size(), 3u);
     EXPECT_NEAR(cn_cov[0], 1.61210366, 1e-6);
     EXPECT_NEAR(cn_cov[1], 0.80605183, 1e-6);
     EXPECT_NEAR(cn_cov[2], 0.80605183, 1e-6);
 
-    auto cn_exp = coordination_numbers(ctx, "exp");
+    auto cn_exp = detail::coordination_numbers(ctx, "exp");
     ASSERT_EQ(cn_exp.size(), 3u);
     EXPECT_NEAR(cn_exp[0], 1.98983559, 1e-6);
     EXPECT_NEAR(cn_exp[1], 0.99774852, 1e-6);
     EXPECT_NEAR(cn_exp[2], 0.99774852, 1e-6);
 }
 
-// Test proximity_shells on H2O
+// Test detail::proximity_shells on H2O
 TEST(KallistoDescriptors, ProximityShellsH2O) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* o = mol.NewAtom(8);
@@ -169,14 +169,15 @@ TEST(KallistoDescriptors, ProximityShellsH2O) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto prox = proximity_shells(ctx, {2, 3});
+    auto prox = detail::proximity_shells(ctx, {2, 3});
     ASSERT_EQ(prox.size(), 3u);
     EXPECT_NEAR(prox[0], 2.93567393e-11, 1e-6);
     EXPECT_NEAR(prox[1], 1.24699443e-02, 1e-6);
     EXPECT_NEAR(prox[2], 1.24699443e-02, 1e-6);
 }
 
-// Test that CovalentCoordinationNumbers() returns the same as coordination_numbers(..., "cov")
+// Test that CovalentCoordinationNumbers() returns the same as detail::coordination_numbers(...,
+// "cov")
 TEST(KallistoDescriptors, CovalentCoordinationNumbersCaching) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* o = mol.NewAtom(8);
@@ -198,7 +199,7 @@ TEST(KallistoDescriptors, CovalentCoordinationNumbersCaching) {
     ASSERT_TRUE(ctx.Eligible());
 
     // Get covalent CN via the kernel
-    auto cn_cov_kernel = coordination_numbers(ctx, "cov");
+    auto cn_cov_kernel = detail::coordination_numbers(ctx, "cov");
 
     // Get covalent CN via the cached accessor
     const auto& cn_cov_cached = ctx.CovalentCoordinationNumbers();
@@ -217,9 +218,9 @@ TEST(KallistoDescriptors, CovalentCoordinationNumbersCaching) {
     }
 }
 
-// Test KallistoAtomDescriptorSchema
-TEST(KallistoDescriptors, AtomDescriptorSchema) {
-    auto schema = KallistoAtomDescriptorSchema();
+// Test kallisto_atom_schema
+TEST(KallistoDescriptors, AtomSchema) {
+    auto schema = kallisto_atom_schema();
     ASSERT_NE(schema, nullptr);
 
     // Should have 8 columns for Task 8
@@ -227,63 +228,63 @@ TEST(KallistoDescriptors, AtomDescriptorSchema) {
 
     // Check each column
     EXPECT_EQ(schema->Definition(0).name, "cn_erf");
-    EXPECT_EQ(schema->Definition(0).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(0).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(0).group, "kallisto");
     EXPECT_EQ(schema->Definition(0).source_name, "kallisto");
-    EXPECT_EQ(schema->Definition(0).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(0).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(1).name, "cn_cov");
-    EXPECT_EQ(schema->Definition(1).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(1).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(1).group, "kallisto");
     EXPECT_EQ(schema->Definition(1).source_name, "kallisto");
-    EXPECT_EQ(schema->Definition(1).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(1).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(2).name, "cn_exp");
-    EXPECT_EQ(schema->Definition(2).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(2).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(2).group, "kallisto");
     EXPECT_EQ(schema->Definition(2).source_name, "kallisto");
-    EXPECT_EQ(schema->Definition(2).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(2).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(3).name, "prox");
-    EXPECT_EQ(schema->Definition(3).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(3).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(3).group, "kallisto");
     EXPECT_EQ(schema->Definition(3).source_name, "kallisto");
-    EXPECT_EQ(schema->Definition(3).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(3).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(4).name, "eeq");
-    EXPECT_EQ(schema->Definition(4).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(4).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(4).group, "kallisto");
     EXPECT_EQ(schema->Definition(4).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(4).units, "e");
-    EXPECT_EQ(schema->Definition(4).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(4).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(5).name, "alp");
-    EXPECT_EQ(schema->Definition(5).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(5).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(5).group, "kallisto");
     EXPECT_EQ(schema->Definition(5).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(5).units, "Bohr^3");
-    EXPECT_EQ(schema->Definition(5).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(5).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(6).name, "vdw_rahm");
-    EXPECT_EQ(schema->Definition(6).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(6).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(6).group, "kallisto");
     EXPECT_EQ(schema->Definition(6).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(6).units, "Bohr");
-    EXPECT_EQ(schema->Definition(6).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(6).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(7).name, "vdw_truhlar");
-    EXPECT_EQ(schema->Definition(7).value_kind, DescriptorValueKind::Float);
+    EXPECT_EQ(schema->Definition(7).value_kind, ValueKind::Float);
     EXPECT_EQ(schema->Definition(7).group, "kallisto");
     EXPECT_EQ(schema->Definition(7).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(7).units, "Bohr");
-    EXPECT_EQ(schema->Definition(7).prerequisites, kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(schema->Definition(7).prerequisites, PREREQUISITE_COORDINATES_3D);
 }
 
 // Test that kernels return empty vectors for ineligible contexts (2D molecule)
 TEST(KallistoDescriptors, IneligibleContext2D) {
     // Create a 2D molecule (no 3D coords)
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* c1 = mol.NewAtom(6);  // Carbon
+    OEChem::OEAtomBase* c1 = mol.NewAtom(6); // Carbon
     OEChem::OEAtomBase* c2 = mol.NewAtom(6);
     mol.NewBond(c1, c2, 1);
 
@@ -303,16 +304,16 @@ TEST(KallistoDescriptors, IneligibleContext2D) {
     EXPECT_EQ(ctx.CoordsBohr().size(), 0u);
 
     // All kernels should return empty
-    auto cn_erf = coordination_numbers(ctx, "erf");
+    auto cn_erf = detail::coordination_numbers(ctx, "erf");
     EXPECT_EQ(cn_erf.size(), 0u);
 
-    auto cn_cov = coordination_numbers(ctx, "cov");
+    auto cn_cov = detail::coordination_numbers(ctx, "cov");
     EXPECT_EQ(cn_cov.size(), 0u);
 
-    auto cn_exp = coordination_numbers(ctx, "exp");
+    auto cn_exp = detail::coordination_numbers(ctx, "exp");
     EXPECT_EQ(cn_exp.size(), 0u);
 
-    auto prox = proximity_shells(ctx, {2, 3});
+    auto prox = detail::proximity_shells(ctx, {2, 3});
     EXPECT_EQ(prox.size(), 0u);
 
     // Cached covalent CN should also return empty
@@ -324,7 +325,7 @@ TEST(KallistoDescriptors, IneligibleContext2D) {
 TEST(KallistoDescriptors, IneligibleContextHeavyElement) {
     // Create a molecule with Z > 86 (radon is 86, francium is 87)
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* fr = mol.NewAtom(87);  // Francium, Z=87 > 86
+    OEChem::OEAtomBase* fr = mol.NewAtom(87); // Francium, Z=87 > 86
     mol.SetDimension(3);
 
     constexpr double coords[3] = {0.0, 0.0, 0.0};
@@ -337,16 +338,16 @@ TEST(KallistoDescriptors, IneligibleContextHeavyElement) {
     EXPECT_EQ(ctx.CoordsBohr().size(), 0u);
 
     // All kernels should return empty
-    auto cn_erf = coordination_numbers(ctx, "erf");
+    auto cn_erf = detail::coordination_numbers(ctx, "erf");
     EXPECT_EQ(cn_erf.size(), 0u);
 
-    auto cn_cov = coordination_numbers(ctx, "cov");
+    auto cn_cov = detail::coordination_numbers(ctx, "cov");
     EXPECT_EQ(cn_cov.size(), 0u);
 
-    auto cn_exp = coordination_numbers(ctx, "exp");
+    auto cn_exp = detail::coordination_numbers(ctx, "exp");
     EXPECT_EQ(cn_exp.size(), 0u);
 
-    auto prox = proximity_shells(ctx, {2, 3});
+    auto prox = detail::proximity_shells(ctx, {2, 3});
     EXPECT_EQ(prox.size(), 0u);
 
     // Cached covalent CN should also return empty
@@ -359,7 +360,7 @@ TEST(KallistoDescriptors, NonContiguousAtomIndices) {
     // Build a molecule with 5 atoms, set 3D coords, then delete the middle atom
     // to create non-contiguous atom indices
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* c0 = mol.NewAtom(6);  // Carbon
+    OEChem::OEAtomBase* c0 = mol.NewAtom(6); // Carbon
     OEChem::OEAtomBase* c1 = mol.NewAtom(6);
     OEChem::OEAtomBase* c2 = mol.NewAtom(6);
     OEChem::OEAtomBase* c3 = mol.NewAtom(6);
@@ -399,8 +400,8 @@ TEST(KallistoDescriptors, NonContiguousAtomIndices) {
     ASSERT_EQ(expected_indices.size(), 4u);
     EXPECT_EQ(expected_indices[0], 0u);
     EXPECT_EQ(expected_indices[1], 1u);
-    EXPECT_EQ(expected_indices[2], 3u);  // Not 2!
-    EXPECT_EQ(expected_indices[3], 4u);  // Not 3!
+    EXPECT_EQ(expected_indices[2], 3u); // Not 2!
+    EXPECT_EQ(expected_indices[3], 4u); // Not 3!
 
     // Build geometry context
     KallistoGeometryContext ctx(mol);
@@ -416,7 +417,7 @@ TEST(KallistoDescriptors, NonContiguousAtomIndices) {
     EXPECT_EQ(ctx_indices[3], 4u);
 
     // Compute atom descriptors
-    auto result = MakeKallistoAtomDescriptors(mol);
+    auto result = kallisto_atoms(mol);
     ASSERT_EQ(result.AtomCount(), 4u);
 
     // Verify the descriptor set's AtomIndices() matches the non-contiguous pattern
@@ -428,12 +429,12 @@ TEST(KallistoDescriptors, NonContiguousAtomIndices) {
     EXPECT_EQ(result_indices[3], 4u);
 }
 
-// Test eeq_charges on water: charges sum to total charge and match kallisto values
+// Test detail::eeq_charges on water: charges sum to total charge and match kallisto values
 TEST(KallistoDescriptors, EeqChargesH2O) {
     // H2O: O at (0,0,0), H at (1.8,0,0), H at (0,1.8,0) Bohr (same coords as CN test)
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* o = mol.NewAtom(8);   // Oxygen
-    OEChem::OEAtomBase* h1 = mol.NewAtom(1);  // Hydrogen
+    OEChem::OEAtomBase* o = mol.NewAtom(8);  // Oxygen
+    OEChem::OEAtomBase* h1 = mol.NewAtom(1); // Hydrogen
     OEChem::OEAtomBase* h2 = mol.NewAtom(1);
     mol.NewBond(o, h1, 1);
     mol.NewBond(o, h2, 1);
@@ -451,7 +452,7 @@ TEST(KallistoDescriptors, EeqChargesH2O) {
     ASSERT_TRUE(ctx.Eligible());
 
     // Get EEQ charges from the kernel
-    auto eeq = eeq_charges(ctx);
+    auto eeq = detail::eeq_charges(ctx);
     ASSERT_EQ(eeq.size(), 3u);
 
     // Constraint: charges sum to total charge (neutral molecule = 0)
@@ -464,11 +465,11 @@ TEST(KallistoDescriptors, EeqChargesH2O) {
     // print(m.get_eeq(0))"
     // [-0.60062105  0.30031053  0.30031053]
     EXPECT_NEAR(eeq[0], -0.60062105, 1e-6);
-    EXPECT_NEAR(eeq[1],  0.30031053, 1e-6);
-    EXPECT_NEAR(eeq[2],  0.30031053, 1e-6);
+    EXPECT_NEAR(eeq[1], 0.30031053, 1e-6);
+    EXPECT_NEAR(eeq[2], 0.30031053, 1e-6);
 }
 
-// Test that EeqCharges() cached accessor returns same as eeq_charges() kernel
+// Test that EeqCharges() cached accessor returns same as detail::eeq_charges() kernel
 TEST(KallistoDescriptors, EeqChargesCaching) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* o = mol.NewAtom(8);
@@ -490,7 +491,7 @@ TEST(KallistoDescriptors, EeqChargesCaching) {
     ASSERT_TRUE(ctx.Eligible());
 
     // Get EEQ via the kernel
-    auto eeq_kernel = eeq_charges(ctx);
+    auto eeq_kernel = detail::eeq_charges(ctx);
 
     // Get EEQ via the cached accessor
     const auto& eeq_cached = ctx.EeqCharges();
@@ -532,7 +533,7 @@ TEST(KallistoDescriptors, PolarizabilitiesH2O) {
     ASSERT_TRUE(ctx.Eligible());
 
     // Get polarizabilities from the kernel
-    auto alp = polarizabilities(ctx);
+    auto alp = detail::polarizabilities(ctx);
     ASSERT_EQ(alp.size(), 3u);
 
     // Expected values from kallisto 1.0.10 on same Bohr coords:
@@ -561,7 +562,8 @@ TEST(KallistoDescriptors, PolarizabilitiesCH4) {
     const double coords_h1[3] = {2.05 * bohr_to_angstrom, 0.0, 0.0};
     const double coords_h2[3] = {0.0, 2.05 * bohr_to_angstrom, 0.0};
     const double coords_h3[3] = {0.0, 0.0, 2.05 * bohr_to_angstrom};
-    const double coords_h4[3] = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom};
+    const double coords_h4[3] = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
+                                 -1.5 * bohr_to_angstrom};
     mol.SetCoords(c, coords_c);
     mol.SetCoords(h1, coords_h1);
     mol.SetCoords(h2, coords_h2);
@@ -572,7 +574,7 @@ TEST(KallistoDescriptors, PolarizabilitiesCH4) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto alp = polarizabilities(ctx);
+    auto alp = detail::polarizabilities(ctx);
     ASSERT_EQ(alp.size(), 5u);
 
     // Expected from kallisto: [9.60182599 2.17481057 2.17481057 2.17481057 2.56391108]
@@ -609,7 +611,7 @@ TEST(KallistoDescriptors, PolarizabilitiesNH3) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto alp = polarizabilities(ctx);
+    auto alp = detail::polarizabilities(ctx);
     ASSERT_EQ(alp.size(), 4u);
 
     // Expected from kallisto: [9.52888686 1.44685267 1.44685267 1.44685267]
@@ -619,12 +621,12 @@ TEST(KallistoDescriptors, PolarizabilitiesNH3) {
     EXPECT_NEAR(alp[3], 1.44685267, 1e-5);
 }
 
-// Test van_der_waals_radii with vdwtype "rahm" on H2O
+// Test detail::van_der_waals_radii with vdwtype "rahm" on H2O
 TEST(KallistoDescriptors, VanDerWaalsRadiiRahmH2O) {
     // H2O molecule: O at origin, H at (1.8,0,0), H at (0,1.8,0) Bohr
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* o = mol.NewAtom(8);   // Oxygen
-    OEChem::OEAtomBase* h1 = mol.NewAtom(1);  // Hydrogen
+    OEChem::OEAtomBase* o = mol.NewAtom(8);  // Oxygen
+    OEChem::OEAtomBase* h1 = mol.NewAtom(1); // Hydrogen
     OEChem::OEAtomBase* h2 = mol.NewAtom(1);
     mol.NewBond(o, h1, 1);
     mol.NewBond(o, h2, 1);
@@ -641,7 +643,7 @@ TEST(KallistoDescriptors, VanDerWaalsRadiiRahmH2O) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto vdw_rahm = van_der_waals_radii(ctx, "rahm");
+    auto vdw_rahm = detail::van_der_waals_radii(ctx, "rahm");
     ASSERT_EQ(vdw_rahm.size(), 3u);
 
     // Expected from kallisto: [3.33756653 2.4081692  2.4081692]
@@ -650,12 +652,12 @@ TEST(KallistoDescriptors, VanDerWaalsRadiiRahmH2O) {
     EXPECT_NEAR(vdw_rahm[2], 2.4081692, 1e-5);
 }
 
-// Test van_der_waals_radii with vdwtype "truhlar" on H2O
+// Test detail::van_der_waals_radii with vdwtype "truhlar" on H2O
 TEST(KallistoDescriptors, VanDerWaalsRadiiTruhlarH2O) {
     // H2O molecule: O at origin, H at (1.8,0,0), H at (0,1.8,0) Bohr
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* o = mol.NewAtom(8);   // Oxygen
-    OEChem::OEAtomBase* h1 = mol.NewAtom(1);  // Hydrogen
+    OEChem::OEAtomBase* o = mol.NewAtom(8);  // Oxygen
+    OEChem::OEAtomBase* h1 = mol.NewAtom(1); // Hydrogen
     OEChem::OEAtomBase* h2 = mol.NewAtom(1);
     mol.NewBond(o, h1, 1);
     mol.NewBond(o, h2, 1);
@@ -672,7 +674,7 @@ TEST(KallistoDescriptors, VanDerWaalsRadiiTruhlarH2O) {
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
 
-    auto vdw_truhlar = van_der_waals_radii(ctx, "truhlar");
+    auto vdw_truhlar = detail::van_der_waals_radii(ctx, "truhlar");
     ASSERT_EQ(vdw_truhlar.size(), 3u);
 
     // Expected from kallisto: [2.97043421 1.72012086 1.72012086]
@@ -681,7 +683,7 @@ TEST(KallistoDescriptors, VanDerWaalsRadiiTruhlarH2O) {
     EXPECT_NEAR(vdw_truhlar[2], 1.72012086, 1e-5);
 }
 
-// Test that MakeKallistoAtomDescriptors emits mutually consistent alp/vdw columns.
+// Test that kallisto_atoms emits mutually consistent alp/vdw columns.
 // This guards against future duplication of the polarizability kernel: the columns
 // can only be consistent if they derive from the SAME underlying polarizability vector.
 TEST(KallistoDescriptors, AlpVdwConsistencyInEmission) {
@@ -702,7 +704,8 @@ TEST(KallistoDescriptors, AlpVdwConsistencyInEmission) {
     const double coords_h1[3] = {2.05 * bohr_to_angstrom, 0.0, 0.0};
     const double coords_h2[3] = {0.0, 2.05 * bohr_to_angstrom, 0.0};
     const double coords_h3[3] = {0.0, 0.0, 2.05 * bohr_to_angstrom};
-    const double coords_h4[3] = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom};
+    const double coords_h4[3] = {-1.5 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
+                                 -1.5 * bohr_to_angstrom};
     mol.SetCoords(c, coords_c);
     mol.SetCoords(h1, coords_h1);
     mol.SetCoords(h2, coords_h2);
@@ -711,12 +714,12 @@ TEST(KallistoDescriptors, AlpVdwConsistencyInEmission) {
     mol.SetDimension(3);
 
     // Emit the full descriptor set
-    auto descriptors = MakeKallistoAtomDescriptors(mol);
+    auto descriptors = kallisto_atoms(mol);
     ASSERT_EQ(descriptors.AtomCount(), 5u);
 
     // Consistency check: for each atom i, verify
-    //   vdw_rahm[i] == VDW_RAHM[Z_i] * 2.54 * alp[i]^(1/7)
-    //   vdw_truhlar[i] == VDW_TRUHLAR[Z_i] * 2.54 * alp[i]^(1/7)
+    //   vdw_rahm[i] == detail::VDW_RAHM[Z_i] * 2.54 * alp[i]^(1/7)
+    //   vdw_truhlar[i] == detail::VDW_TRUHLAR[Z_i] * 2.54 * alp[i]^(1/7)
     // to high precision (1e-12).
     // This only holds if the same polarizability vector underlies both columns.
     constexpr double theta_a = 2.54;
@@ -744,8 +747,8 @@ TEST(KallistoDescriptors, AlpVdwConsistencyInEmission) {
         const double vdw_truhlar = vdw_truhlar_val.value();
 
         const int zi = zs[i];
-        const double theta_rahm = kallisto::VDW_RAHM[zi];
-        const double theta_truhlar = kallisto::VDW_TRUHLAR[zi];
+        const double theta_rahm = detail::VDW_RAHM[zi];
+        const double theta_truhlar = detail::VDW_TRUHLAR[zi];
 
         const double expected_rahm = theta_rahm * theta_a * std::pow(alp, osev);
         const double expected_truhlar = theta_truhlar * theta_a * std::pow(alp, osev);
@@ -757,12 +760,12 @@ TEST(KallistoDescriptors, AlpVdwConsistencyInEmission) {
     }
 }
 
-// Test KallistoSterimol on CH4 with fixed geometry
+// Test kallisto_sterimol on CH4 with fixed geometry
 TEST(KallistoDescriptors, SterimolCH4) {
     // CH4: C at origin, 4 H in tetrahedral geometry (Bohr coords)
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* c = mol.NewAtom(6);   // Carbon
-    OEChem::OEAtomBase* h1 = mol.NewAtom(1);  // Hydrogen
+    OEChem::OEAtomBase* c = mol.NewAtom(6);  // Carbon
+    OEChem::OEAtomBase* h1 = mol.NewAtom(1); // Hydrogen
     OEChem::OEAtomBase* h2 = mol.NewAtom(1);
     OEChem::OEAtomBase* h3 = mol.NewAtom(1);
     OEChem::OEAtomBase* h4 = mol.NewAtom(1);
@@ -774,10 +777,14 @@ TEST(KallistoDescriptors, SterimolCH4) {
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
     const double coords_c[3] = {0.0, 0.0, 0.0};
-    const double coords_h1[3] = {1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom};
-    const double coords_h2[3] = {-1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom};
-    const double coords_h3[3] = {-1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom};
-    const double coords_h4[3] = {1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom};
+    const double coords_h1[3] = {1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom,
+                                 1.2 * bohr_to_angstrom};
+    const double coords_h2[3] = {-1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom,
+                                 1.2 * bohr_to_angstrom};
+    const double coords_h3[3] = {-1.2 * bohr_to_angstrom, 1.2 * bohr_to_angstrom,
+                                 -1.2 * bohr_to_angstrom};
+    const double coords_h4[3] = {1.2 * bohr_to_angstrom, -1.2 * bohr_to_angstrom,
+                                 -1.2 * bohr_to_angstrom};
 
     mol.SetCoords(c, coords_c);
     mol.SetCoords(h1, coords_h1);
@@ -791,20 +798,20 @@ TEST(KallistoDescriptors, SterimolCH4) {
     // CH4 C(0)->H1(1): L=4.6605247297, B1=3.5655700256, B5=4.5416550338
     // CH4 H1(1)->C(0): L=5.4742409055, B1=3.5630969690, B5=4.5416508654
 
-    auto s1 = KallistoSterimol(mol, 0, 1);  // C -> H1
+    auto s1 = kallisto_sterimol(mol, 0, 1); // C -> H1
     ASSERT_TRUE(s1.has_value());
     EXPECT_NEAR(s1->l, 4.6605247297, 1e-5);
     EXPECT_NEAR(s1->b1, 3.5655700256, 1e-5);
     EXPECT_NEAR(s1->b5, 4.5416550338, 1e-5);
 
-    auto s2 = KallistoSterimol(mol, 1, 0);  // H1 -> C
+    auto s2 = kallisto_sterimol(mol, 1, 0); // H1 -> C
     ASSERT_TRUE(s2.has_value());
     EXPECT_NEAR(s2->l, 5.4742409055, 1e-5);
     EXPECT_NEAR(s2->b1, 3.5630969690, 1e-5);
     EXPECT_NEAR(s2->b5, 4.5416508654, 1e-5);
 }
 
-// Test MakeKallistoBondDescriptors on a toluene-like molecule with ring + acyclic bonds
+// Test kallisto_bonds on a toluene-like molecule with ring + acyclic bonds
 TEST(KallistoDescriptors, BondDescriptorsToluene) {
     // Simplified toluene: benzene ring (6 carbons) + methyl group (C + 3 H)
     OEChem::OEGraphMol mol;
@@ -818,7 +825,7 @@ TEST(KallistoDescriptors, BondDescriptorsToluene) {
     OEChem::OEAtomBase* c5 = mol.NewAtom(6);
 
     // Methyl group
-    OEChem::OEAtomBase* c6 = mol.NewAtom(6);  // methyl carbon
+    OEChem::OEAtomBase* c6 = mol.NewAtom(6); // methyl carbon
     OEChem::OEAtomBase* h7 = mol.NewAtom(1);
     OEChem::OEAtomBase* h8 = mol.NewAtom(1);
     OEChem::OEAtomBase* h9 = mol.NewAtom(1);
@@ -849,8 +856,10 @@ TEST(KallistoDescriptors, BondDescriptorsToluene) {
 
     // Methyl coords (extending along x)
     const double coords_c6[3] = {5.0 * bohr_to_angstrom, 0.0, 0.0};
-    const double coords_h7[3] = {5.8 * bohr_to_angstrom, 1.5 * bohr_to_angstrom, 0.8 * bohr_to_angstrom};
-    const double coords_h8[3] = {5.8 * bohr_to_angstrom, -1.5 * bohr_to_angstrom, 0.8 * bohr_to_angstrom};
+    const double coords_h7[3] = {5.8 * bohr_to_angstrom, 1.5 * bohr_to_angstrom,
+                                 0.8 * bohr_to_angstrom};
+    const double coords_h8[3] = {5.8 * bohr_to_angstrom, -1.5 * bohr_to_angstrom,
+                                 0.8 * bohr_to_angstrom};
     const double coords_h9[3] = {5.8 * bohr_to_angstrom, 0.0, -1.6 * bohr_to_angstrom};
 
     mol.SetCoords(c0, coords_c0);
@@ -866,7 +875,7 @@ TEST(KallistoDescriptors, BondDescriptorsToluene) {
     mol.SetDimension(3);
 
     // Compute bond descriptors
-    auto bond_descs = MakeKallistoBondDescriptors(mol);
+    auto bond_descs = kallisto_bonds(mol);
 
     // Expected: 8 acyclic directed bonds (both directions):
     // c0-c6, c6-c0, c6-h7, h7-c6, c6-h8, h8-c6, c6-h9, h9-c6
@@ -929,11 +938,12 @@ TEST(KallistoDescriptors, BondDescriptorsToluene) {
     EXPECT_NEAR(b1_val2.value(), 3.4638196900, 1e-5);
     EXPECT_NEAR(b5_val2.value(), 5.7437998791, 1e-5);
 
-    // Verify consistency: for each bond row, KallistoSterimol should give the same values
+    // Verify consistency: for each bond row, kallisto_sterimol should give the same values
     for (std::size_t i = 0; i < bond_descs.BondCount(); ++i) {
         const auto [origin, partner] = endpoints[i];
-        auto s = KallistoSterimol(mol, origin, partner);
-        ASSERT_TRUE(s.has_value()) << "KallistoSterimol failed for bond " << origin << "->" << partner;
+        auto s = kallisto_sterimol(mol, origin, partner);
+        ASSERT_TRUE(s.has_value())
+            << "KallistoSterimol failed for bond " << origin << "->" << partner;
 
         auto l_table = bond_descs.Value(i, 0);
         auto b1_table = bond_descs.Value(i, 1);
@@ -943,26 +953,29 @@ TEST(KallistoDescriptors, BondDescriptorsToluene) {
         ASSERT_TRUE(b1_table.has_value());
         ASSERT_TRUE(b5_table.has_value());
 
-        EXPECT_NEAR(l_table.value(), s->l, 1e-12) << "L mismatch for bond " << origin << "->" << partner;
-        EXPECT_NEAR(b1_table.value(), s->b1, 1e-12) << "B1 mismatch for bond " << origin << "->" << partner;
-        EXPECT_NEAR(b5_table.value(), s->b5, 1e-12) << "B5 mismatch for bond " << origin << "->" << partner;
+        EXPECT_NEAR(l_table.value(), s->l, 1e-12)
+            << "L mismatch for bond " << origin << "->" << partner;
+        EXPECT_NEAR(b1_table.value(), s->b1, 1e-12)
+            << "B1 mismatch for bond " << origin << "->" << partner;
+        EXPECT_NEAR(b5_table.value(), s->b5, 1e-12)
+            << "B5 mismatch for bond " << origin << "->" << partner;
     }
 }
 
-// Test MakeKallistoBondDescriptors with NON-CONTIGUOUS atom GetIdx
+// Test kallisto_bonds with NON-CONTIGUOUS atom GetIdx
 // Regression test for the copy-renumbering bug: OEGraphMol copy constructor
 // renumbers atom IDs to 0..N-1, even if the original has non-contiguous IDs
-// after DeleteAtom. This test verifies that MakeKallistoBondDescriptors:
+// after DeleteAtom. This test verifies that kallisto_bonds:
 // (1) does not crash/throw when original has non-contiguous IDs,
 // (2) emits bond row_ids using the ORIGINAL non-contiguous GetIdx,
-// (3) computes Sterimol values matching KallistoSterimol for the same bonds.
+// (3) computes Sterimol values matching kallisto_sterimol for the same bonds.
 TEST(KallistoDescriptors, BondDescriptorsNonContiguousAtomIDs) {
     // Build a 5-atom chain with 3D coords, then delete the middle atom (idx 2)
     // to create non-contiguous atom IDs: original {0,1,2,3,4} -> remaining {0,1,3,4}.
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* c0 = mol.NewAtom(6);  // Carbon
+    OEChem::OEAtomBase* c0 = mol.NewAtom(6); // Carbon
     OEChem::OEAtomBase* c1 = mol.NewAtom(6);
-    OEChem::OEAtomBase* c2 = mol.NewAtom(6);  // Will be deleted
+    OEChem::OEAtomBase* c2 = mol.NewAtom(6); // Will be deleted
     OEChem::OEAtomBase* c3 = mol.NewAtom(6);
     OEChem::OEAtomBase* c4 = mol.NewAtom(6);
 
@@ -1004,11 +1017,11 @@ TEST(KallistoDescriptors, BondDescriptorsNonContiguousAtomIDs) {
     ASSERT_EQ(remaining_indices.size(), 4u);
     EXPECT_EQ(remaining_indices[0], 0u);
     EXPECT_EQ(remaining_indices[1], 1u);
-    EXPECT_EQ(remaining_indices[2], 3u);  // Not 2!
-    EXPECT_EQ(remaining_indices[3], 4u);  // Not 3!
+    EXPECT_EQ(remaining_indices[2], 3u); // Not 2!
+    EXPECT_EQ(remaining_indices[3], 4u); // Not 3!
 
     // Compute bond descriptors (should NOT throw/crash)
-    auto bond_descs = MakeKallistoBondDescriptors(mol);
+    auto bond_descs = kallisto_bonds(mol);
 
     // After deleting c2, remaining bonds: c0-c1, c3-c4 (both acyclic, non-ring).
     // Expected: 4 directed bonds (both directions): c0->c1, c1->c0, c3->c4, c4->c3
@@ -1040,13 +1053,13 @@ TEST(KallistoDescriptors, BondDescriptorsNonContiguousAtomIDs) {
         EXPECT_NE(partner, 2u) << "Row_id partner contains deleted idx 2";
     }
 
-    // Verify Sterimol values match KallistoSterimol for the same POSITIONAL bonds.
+    // Verify Sterimol values match kallisto_sterimol for the same POSITIONAL bonds.
     // For each bond row_id (origin, partner), the Sterimol values should match
-    // KallistoSterimol(mol, origin, partner) using the ORIGINAL GetIdx.
+    // kallisto_sterimol(mol, origin, partner) using the ORIGINAL GetIdx.
     for (std::size_t i = 0; i < bond_descs.BondCount(); ++i) {
         const auto [origin, partner] = endpoints[i];
 
-        // KallistoSterimol takes POSITIONAL indices (context array position).
+        // kallisto_sterimol takes POSITIONAL indices (context array position).
         // The context array was built by iterating the original mol.GetAtoms()
         // in order, so the POSITIONAL index for GetIdx X is the position of X
         // in the remaining atoms after deletion.
@@ -1061,8 +1074,9 @@ TEST(KallistoDescriptors, BondDescriptorsNonContiguousAtomIDs) {
         const std::size_t pos_origin = idx_to_position.at(origin);
         const std::size_t pos_partner = idx_to_position.at(partner);
 
-        auto s = KallistoSterimol(mol, pos_origin, pos_partner);
-        ASSERT_TRUE(s.has_value()) << "KallistoSterimol failed for bond " << origin << "->" << partner;
+        auto s = kallisto_sterimol(mol, pos_origin, pos_partner);
+        ASSERT_TRUE(s.has_value())
+            << "KallistoSterimol failed for bond " << origin << "->" << partner;
 
         auto l_table = bond_descs.Value(i, 0);
         auto b1_table = bond_descs.Value(i, 1);
@@ -1072,14 +1086,17 @@ TEST(KallistoDescriptors, BondDescriptorsNonContiguousAtomIDs) {
         ASSERT_TRUE(b1_table.has_value());
         ASSERT_TRUE(b5_table.has_value());
 
-        EXPECT_NEAR(l_table.value(), s->l, 1e-12) << "L mismatch for bond " << origin << "->" << partner;
-        EXPECT_NEAR(b1_table.value(), s->b1, 1e-12) << "B1 mismatch for bond " << origin << "->" << partner;
-        EXPECT_NEAR(b5_table.value(), s->b5, 1e-12) << "B5 mismatch for bond " << origin << "->" << partner;
+        EXPECT_NEAR(l_table.value(), s->l, 1e-12)
+            << "L mismatch for bond " << origin << "->" << partner;
+        EXPECT_NEAR(b1_table.value(), s->b1, 1e-12)
+            << "B1 mismatch for bond " << origin << "->" << partner;
+        EXPECT_NEAR(b5_table.value(), s->b5, 1e-12)
+            << "B5 mismatch for bond " << origin << "->" << partner;
     }
 }
 
-// Test MakeKallistoAtomDescriptors on eligible 3D molecule fills all 8 columns
-TEST(KallistoDescriptors, MakeKallistoAtomDescriptorsEligible) {
+// Test kallisto_atoms on eligible 3D molecule fills all 8 columns
+TEST(KallistoDescriptors, KallistoAtomsEligible) {
     // H2O: O at (0,0,0), H at (1.8,0,0), H at (0,1.8,0) Bohr
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* o = mol.NewAtom(8);
@@ -1097,7 +1114,7 @@ TEST(KallistoDescriptors, MakeKallistoAtomDescriptorsEligible) {
     mol.SetCoords(h2, coords_h2);
     mol.SetDimension(3);
 
-    auto result = MakeKallistoAtomDescriptors(mol);
+    auto result = kallisto_atoms(mol);
 
     // Verify AtomCount > 0 and schema size = 8
     EXPECT_EQ(result.AtomCount(), 3u);
@@ -1112,8 +1129,8 @@ TEST(KallistoDescriptors, MakeKallistoAtomDescriptorsEligible) {
     }
 }
 
-// Test MakeKallistoAtomDescriptors on 2D molecule returns Empty()
-TEST(KallistoDescriptors, MakeKallistoAtomDescriptors2D) {
+// Test kallisto_atoms on 2D molecule returns Empty()
+TEST(KallistoDescriptors, KallistoAtoms2D) {
     // 2D molecule
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* c1 = mol.NewAtom(6);
@@ -1126,12 +1143,12 @@ TEST(KallistoDescriptors, MakeKallistoAtomDescriptors2D) {
     mol.SetCoords(c2, coords_c2);
     mol.SetDimension(2);
 
-    auto result = MakeKallistoAtomDescriptors(mol);
+    auto result = kallisto_atoms(mol);
     EXPECT_EQ(result.AtomCount(), 0u);
 }
 
-// Test MakeKallistoAtomDescriptors on Z>86 molecule returns Empty()
-TEST(KallistoDescriptors, MakeKallistoAtomDescriptorsHeavyElement) {
+// Test kallisto_atoms on Z>86 molecule returns Empty()
+TEST(KallistoDescriptors, KallistoAtomsHeavyElement) {
     // Francium, Z=87 > 86
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* fr = mol.NewAtom(87);
@@ -1140,14 +1157,14 @@ TEST(KallistoDescriptors, MakeKallistoAtomDescriptorsHeavyElement) {
     constexpr double coords[3] = {0.0, 0.0, 0.0};
     mol.SetCoords(fr, coords);
 
-    auto result = MakeKallistoAtomDescriptors(mol);
+    auto result = kallisto_atoms(mol);
     EXPECT_EQ(result.AtomCount(), 0u);
 }
 
-// Test KallistoAtomDescriptorSource::CalculateBatch over [valid, skipped(2D), valid]
+// Test KallistoAtomSource::CalculateBatch over [valid, skipped(2D), valid]
 // Verify: Size()==3, SegmentAtomCount(1)==0 (empty middle), total AtomCount == sum of valid,
 // segment values match single-molecule Compute
-TEST(KallistoDescriptors, AtomDescriptorSourceCalculateBatch) {
+TEST(KallistoDescriptors, AtomSourceCalculateBatch) {
     // Build three molecules: H2O (valid), 2D C2 (skipped), H2O (valid)
     OEChem::OEGraphMol mol1;
     OEChem::OEAtomBase* o1 = mol1.NewAtom(8);
@@ -1194,15 +1211,15 @@ TEST(KallistoDescriptors, AtomDescriptorSourceCalculateBatch) {
     const OEChem::OEMolBase& base3 = mol3;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2, &base3};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     auto batch = source.CalculateBatch(mols);
 
     // Verify batch shape
     EXPECT_EQ(batch.Size(), 3u);
-    EXPECT_EQ(batch.SegmentAtomCount(0), 3u);  // mol1 has 3 atoms
-    EXPECT_EQ(batch.SegmentAtomCount(1), 0u);  // mol2 is skipped (empty segment)
-    EXPECT_EQ(batch.SegmentAtomCount(2), 3u);  // mol3 has 3 atoms
-    EXPECT_EQ(batch.AtomCount(), 6u);          // total = 3 + 0 + 3
+    EXPECT_EQ(batch.SegmentAtomCount(0), 3u); // mol1 has 3 atoms
+    EXPECT_EQ(batch.SegmentAtomCount(1), 0u); // mol2 is skipped (empty segment)
+    EXPECT_EQ(batch.SegmentAtomCount(2), 3u); // mol3 has 3 atoms
+    EXPECT_EQ(batch.AtomCount(), 6u);         // total = 3 + 0 + 3
 
     // Verify segment values match single-molecule Compute
     auto set1 = source.Compute(mol1);
@@ -1223,10 +1240,13 @@ TEST(KallistoDescriptors, AtomDescriptorSourceCalculateBatch) {
             const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
-                EXPECT_TRUE(batch_valids[atom] != 0) << "Validity mismatch at atom " << atom << " col " << col;
-                EXPECT_NEAR(batch_vals[atom], set_val.value(), 1e-12) << "Value mismatch at atom " << atom << " col " << col;
+                EXPECT_TRUE(batch_valids[atom] != 0)
+                    << "Validity mismatch at atom " << atom << " col " << col;
+                EXPECT_NEAR(batch_vals[atom], set_val.value(), 1e-12)
+                    << "Value mismatch at atom " << atom << " col " << col;
             } else {
-                EXPECT_TRUE(batch_valids[atom] == 0) << "Validity mismatch at atom " << atom << " col " << col;
+                EXPECT_TRUE(batch_valids[atom] == 0)
+                    << "Validity mismatch at atom " << atom << " col " << col;
             }
         }
     }
@@ -1242,17 +1262,20 @@ TEST(KallistoDescriptors, AtomDescriptorSourceCalculateBatch) {
             const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
-                EXPECT_TRUE(batch_valids[atom + 3] != 0) << "Validity mismatch at atom " << atom + 3 << " col " << col;
-                EXPECT_NEAR(batch_vals[atom + 3], set_val.value(), 1e-12) << "Value mismatch at atom " << atom + 3 << " col " << col;
+                EXPECT_TRUE(batch_valids[atom + 3] != 0)
+                    << "Validity mismatch at atom " << atom + 3 << " col " << col;
+                EXPECT_NEAR(batch_vals[atom + 3], set_val.value(), 1e-12)
+                    << "Value mismatch at atom " << atom + 3 << " col " << col;
             } else {
-                EXPECT_TRUE(batch_valids[atom + 3] == 0) << "Validity mismatch at atom " << atom + 3 << " col " << col;
+                EXPECT_TRUE(batch_valids[atom + 3] == 0)
+                    << "Validity mismatch at atom " << atom + 3 << " col " << col;
             }
         }
     }
 }
 
-// Test KallistoAtomDescriptorSource::CalculateBatch throws on null pointer
-TEST(KallistoDescriptors, AtomDescriptorSourceCalculateBatchNullPointer) {
+// Test KallistoAtomSource::CalculateBatch throws on null pointer
+TEST(KallistoDescriptors, AtomSourceCalculateBatchNullPointer) {
     OEChem::OEGraphMol mol1;
     OEChem::OEAtomBase* o1 = mol1.NewAtom(8);
     mol1.SetDimension(3);
@@ -1262,12 +1285,12 @@ TEST(KallistoDescriptors, AtomDescriptorSourceCalculateBatchNullPointer) {
     const OEChem::OEMolBase& base1 = mol1;
     std::vector<const OEChem::OEMolBase*> mols{&base1, nullptr};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     EXPECT_THROW(source.CalculateBatch(mols), std::invalid_argument);
 }
 
-// Test KallistoBondDescriptorSource::CalculateBatch over [valid, skipped(2D), valid]
-TEST(KallistoDescriptors, BondDescriptorSourceCalculateBatch) {
+// Test KallistoBondSource::CalculateBatch over [valid, skipped(2D), valid]
+TEST(KallistoDescriptors, BondSourceCalculateBatch) {
     // Build three molecules: simple acyclic chain (valid), 2D (skipped), another chain (valid)
 
     // Mol1: 3-atom acyclic chain C-C-C with 3D coords
@@ -1315,7 +1338,7 @@ TEST(KallistoDescriptors, BondDescriptorSourceCalculateBatch) {
     const OEChem::OEMolBase& base3 = mol3;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2, &base3};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     auto batch = source.CalculateBatch(mols);
 
     // Verify batch shape
@@ -1324,9 +1347,9 @@ TEST(KallistoDescriptors, BondDescriptorSourceCalculateBatch) {
     // mol3 has 2 acyclic bonds × 2 directions = 4 bond rows
     EXPECT_EQ(batch.Size(), 3u);
     EXPECT_EQ(batch.SegmentBondCount(0), 4u);
-    EXPECT_EQ(batch.SegmentBondCount(1), 0u);  // empty middle segment
+    EXPECT_EQ(batch.SegmentBondCount(1), 0u); // empty middle segment
     EXPECT_EQ(batch.SegmentBondCount(2), 4u);
-    EXPECT_EQ(batch.BondCount(), 8u);  // total = 4 + 0 + 4
+    EXPECT_EQ(batch.BondCount(), 8u); // total = 4 + 0 + 4
 
     // Verify segment values match single-molecule Compute
     auto set1 = source.Compute(mol1);
@@ -1346,10 +1369,13 @@ TEST(KallistoDescriptors, BondDescriptorSourceCalculateBatch) {
             const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
-                EXPECT_TRUE(batch_valids[bond] != 0) << "Validity mismatch at bond " << bond << " col " << col;
-                EXPECT_NEAR(batch_vals[bond], set_val.value(), 1e-12) << "Value mismatch at bond " << bond << " col " << col;
+                EXPECT_TRUE(batch_valids[bond] != 0)
+                    << "Validity mismatch at bond " << bond << " col " << col;
+                EXPECT_NEAR(batch_vals[bond], set_val.value(), 1e-12)
+                    << "Value mismatch at bond " << bond << " col " << col;
             } else {
-                EXPECT_TRUE(batch_valids[bond] == 0) << "Validity mismatch at bond " << bond << " col " << col;
+                EXPECT_TRUE(batch_valids[bond] == 0)
+                    << "Validity mismatch at bond " << bond << " col " << col;
             }
         }
     }
@@ -1365,17 +1391,20 @@ TEST(KallistoDescriptors, BondDescriptorSourceCalculateBatch) {
             const std::uint8_t* batch_valids = reinterpret_cast<const std::uint8_t*>(batch_valid);
 
             if (set_val.has_value()) {
-                EXPECT_TRUE(batch_valids[bond + 4] != 0) << "Validity mismatch at bond " << bond + 4 << " col " << col;
-                EXPECT_NEAR(batch_vals[bond + 4], set_val.value(), 1e-12) << "Value mismatch at bond " << bond + 4 << " col " << col;
+                EXPECT_TRUE(batch_valids[bond + 4] != 0)
+                    << "Validity mismatch at bond " << bond + 4 << " col " << col;
+                EXPECT_NEAR(batch_vals[bond + 4], set_val.value(), 1e-12)
+                    << "Value mismatch at bond " << bond + 4 << " col " << col;
             } else {
-                EXPECT_TRUE(batch_valids[bond + 4] == 0) << "Validity mismatch at bond " << bond + 4 << " col " << col;
+                EXPECT_TRUE(batch_valids[bond + 4] == 0)
+                    << "Validity mismatch at bond " << bond + 4 << " col " << col;
             }
         }
     }
 }
 
-// Test KallistoBondDescriptorSource::CalculateBatch throws on null pointer
-TEST(KallistoDescriptors, BondDescriptorSourceCalculateBatchNullPointer) {
+// Test KallistoBondSource::CalculateBatch throws on null pointer
+TEST(KallistoDescriptors, BondSourceCalculateBatchNullPointer) {
     OEChem::OEGraphMol mol1;
     OEChem::OEAtomBase* c1 = mol1.NewAtom(6);
     OEChem::OEAtomBase* c2 = mol1.NewAtom(6);
@@ -1388,8 +1417,55 @@ TEST(KallistoDescriptors, BondDescriptorSourceCalculateBatchNullPointer) {
     const OEChem::OEMolBase& base1 = mol1;
     std::vector<const OEChem::OEMolBase*> mols{&base1, nullptr};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     EXPECT_THROW(source.CalculateBatch(mols), std::invalid_argument);
+}
+
+// kallisto_bond_batch is the free-function form of KallistoBondSource::CalculateBatch, the
+// bond counterpart of kallisto_atom_batch.
+TEST(KallistoDescriptors, BondBatchMatchesSourceCalculateBatch) {
+    constexpr double bohr_to_angstrom = 0.5291772105437147;
+    OEChem::OEGraphMol chain;
+    OEChem::OEAtomBase* atoms[3] = {chain.NewAtom(6), chain.NewAtom(6), chain.NewAtom(6)};
+    chain.NewBond(atoms[0], atoms[1], 1);
+    chain.NewBond(atoms[1], atoms[2], 1);
+    for (int i = 0; i < 3; ++i) {
+        const double coords[3] = {2.8 * i * bohr_to_angstrom, 0.0, 0.0};
+        chain.SetCoords(atoms[i], coords);
+    }
+    chain.SetDimension(3);
+
+    OEChem::OEGraphMol flat;
+    flat.NewBond(flat.NewAtom(6), flat.NewAtom(6), 1);
+    flat.SetDimension(2);
+
+    const OEChem::OEMolBase& chain_base = chain;
+    const OEChem::OEMolBase& flat_base = flat;
+    const std::vector<const OEChem::OEMolBase*> mols{&chain_base, &flat_base, &chain_base};
+    const auto expected = KallistoBondSource().CalculateBatch(mols);
+    const auto batch = kallisto_bond_batch(mols);
+
+    ASSERT_EQ(batch.Size(), expected.Size());
+    ASSERT_EQ(batch.BondCount(), expected.BondCount());
+    EXPECT_EQ(batch.BondCount(), 8u);
+    for (std::size_t molecule = 0; molecule < batch.Size(); ++molecule) {
+        EXPECT_EQ(batch.SegmentBondCount(molecule), expected.SegmentBondCount(molecule));
+    }
+    for (std::size_t column = 0; column < batch.Schema().Size(); ++column) {
+        const auto* values = reinterpret_cast<const double*>(batch.ColumnDataAddress(column));
+        const auto* expected_values =
+            reinterpret_cast<const double*>(expected.ColumnDataAddress(column));
+        const auto* validity =
+            reinterpret_cast<const std::uint8_t*>(batch.ColumnValidityAddress(column));
+        const auto* expected_validity =
+            reinterpret_cast<const std::uint8_t*>(expected.ColumnValidityAddress(column));
+        for (std::size_t bond = 0; bond < batch.BondCount(); ++bond) {
+            EXPECT_EQ(validity[bond], expected_validity[bond]);
+            if (validity[bond] != 0) {
+                EXPECT_DOUBLE_EQ(values[bond], expected_values[bond]);
+            }
+        }
+    }
 }
 
 TEST(KallistoBondDescriptors, IdenticalCoordsEmitsMissingSterimol) {
@@ -1398,9 +1474,9 @@ TEST(KallistoBondDescriptors, IdenticalCoordsEmitsMissingSterimol) {
     // polarizability computation fails (singular EEQ solve), vdW radii return
     // empty, bond descriptors yield an empty result (not a crash, not NaN).
     OEChem::OEGraphMol mol;
-    OEChem::OEAtomBase* c1 = mol.NewAtom(6);  // Carbon
-    OEChem::OEAtomBase* c2 = mol.NewAtom(6);  // Carbon
-    mol.NewBond(c1, c2, 1);  // Single bond
+    OEChem::OEAtomBase* c1 = mol.NewAtom(6); // Carbon
+    OEChem::OEAtomBase* c2 = mol.NewAtom(6); // Carbon
+    mol.NewBond(c1, c2, 1);                  // Single bond
     mol.SetDimension(3);
 
     // Both atoms at origin (degenerate case)
@@ -1409,7 +1485,7 @@ TEST(KallistoBondDescriptors, IdenticalCoordsEmitsMissingSterimol) {
     mol.SetCoords(c2, origin_coords);
 
     // Compute bond descriptors
-    auto result = MakeKallistoBondDescriptors(mol);
+    auto result = kallisto_bonds(mol);
 
     // Degenerate geometry yields empty result (eligible but computation failed)
     EXPECT_EQ(result.BondCount(), 0u)
@@ -1417,7 +1493,7 @@ TEST(KallistoBondDescriptors, IdenticalCoordsEmitsMissingSterimol) {
 }
 
 TEST(KallistoSterimolPositional, SelfPairReturnsNullopt) {
-    // KallistoSterimol(mol, i, i) should return nullopt (guards division by zero).
+    // kallisto_sterimol(mol, i, i) should return nullopt (guards division by zero).
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* c = mol.NewAtom(6);
     mol.SetDimension(3);
@@ -1425,9 +1501,9 @@ TEST(KallistoSterimolPositional, SelfPairReturnsNullopt) {
     mol.SetCoords(c, coords);
 
     // Self-pair should return nullopt
-    auto result = KallistoSterimol(mol, 0, 0);
+    auto result = kallisto_sterimol(mol, 0, 0);
     EXPECT_FALSE(result.has_value()) << "KallistoSterimol(mol, 0, 0) should return nullopt";
 }
 
-}  // namespace
-}  // namespace OEFP
+} // namespace
+} // namespace vallis::chem::descriptor

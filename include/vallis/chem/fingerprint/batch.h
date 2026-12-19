@@ -1,5 +1,5 @@
-#ifndef OEFP_BATCH_H
-#define OEFP_BATCH_H
+#ifndef VALLIS_FINGERPRINT_BATCH_H
+#define VALLIS_FINGERPRINT_BATCH_H
 
 #include "vallis/chem/fingerprint/fingerprint.h"
 
@@ -7,12 +7,12 @@
 #include <cstdint>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
 /// \brief Contiguous row-major storage for dense binary fingerprints.
-class OEFPBatch {
+class Batch {
 public:
-    OEFPBatch() = default;
+    Batch() = default;
 
     /// \brief Construct an empty batch with a known fingerprint specification.
     ///
@@ -20,7 +20,7 @@ public:
     /// zero-width fingerprints is rejected.
     ///
     /// \throws std::invalid_argument: When spec.value_type is not Binary.
-    explicit OEFPBatch(FingerprintSpec spec);
+    explicit Batch(fingerprint::Spec spec);
 
     /// \brief Build a batch by copying fingerprints into contiguous rows.
     ///
@@ -28,7 +28,7 @@ public:
     ///
     /// \throws std::invalid_argument: When any fingerprint has an incompatible
     ///     spec or zero-width storage.
-    static OEFPBatch FromFingerprints(const std::vector<::OEFP::OEFP>& fingerprints);
+    static Batch FromFingerprints(const std::vector<fingerprint::Fingerprint>& fingerprints);
 
     /// \brief Append one fingerprint row.
     ///
@@ -37,10 +37,10 @@ public:
     ///
     /// \throws std::invalid_argument: When the fingerprint spec is incompatible
     ///     or has zero-width storage.
-    void Append(const OEFP& fp);
+    void Append(const fingerprint::Fingerprint& fp);
 
     /// \brief Return the shared fingerprint specification.
-    const FingerprintSpec& Spec() const;
+    const fingerprint::Spec& Spec() const;
 
     /// \brief Return the number of stored fingerprint rows.
     std::size_t Size() const;
@@ -92,16 +92,16 @@ public:
     std::uint64_t PopCountDataAddress() const;
 
 private:
-    FingerprintSpec spec_;
+    fingerprint::Spec spec_;
     std::size_t words_per_fingerprint_ = 0;
     std::vector<std::uint64_t> words_;
     std::vector<std::uint32_t> popcounts_;
 
     void ReserveRows(std::size_t row_count);
-    void ValidateFingerprint(const OEFP& fp) const;
+    void ValidateFingerprint(const fingerprint::Fingerprint& fp) const;
     void CheckRowIndex(std::size_t row) const;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_BATCH_H
+#endif // VALLIS_FINGERPRINT_BATCH_H

@@ -1,10 +1,10 @@
-#include "vallis/chem/descriptor/source.h"
 #include "vallis/chem/descriptor/rdkit.h"
+#include "vallis/chem/descriptor/source.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 namespace {
 OEChem::OEGraphMol mol_from(const char* smiles) {
@@ -12,22 +12,22 @@ OEChem::OEGraphMol mol_from(const char* smiles) {
     OEChem::OESmilesToMol(mol, smiles);
     return mol;
 }
-}  // namespace
+} // namespace
 
-TEST(RDKitDescriptorSourceTest, SchemaMatchesFreeFunction) {
-    RDKitDescriptorSource source;
-    EXPECT_EQ(source.Schema(), RDKitDescriptorSchema());
+TEST(RDKitSourceTest, SchemaMatchesFreeFunction) {
+    RDKitSource source;
+    EXPECT_EQ(source.Schema(), rdkit_schema());
 }
 
-TEST(RDKitDescriptorSourceTest, ComputeReturnsFullWidthRow) {
-    RDKitDescriptorSource source;
+TEST(RDKitSourceTest, ComputeReturnsFullWidthRow) {
+    RDKitSource source;
     const auto mol = mol_from("CCO");
     const auto row = source.Compute(mol);
     EXPECT_EQ(row.Schema().Size(), 213u);
 }
 
-TEST(RDKitDescriptorSourceTest, ComputeMolMatchesComputeWithContextAll) {
-    RDKitDescriptorSource source;
+TEST(RDKitSourceTest, ComputeMolMatchesComputeWithContextAll) {
+    RDKitSource source;
     const auto mol = mol_from("c1ccccc1O");
     ComputeContext ctx(mol);
     const auto a = source.Compute(mol);
@@ -44,21 +44,23 @@ TEST(RDKitDescriptorSourceTest, ComputeMolMatchesComputeWithContextAll) {
 // to 34.5 (correct 31.5), ammonia to 39.5 (correct 35.0), CCO+H to 22.9
 // (correct 20.23). It fails against that buggy code and passes once total
 // hydrogens are counted once.
-TEST(RDKitDescriptorSourceTest, TpsaCountsExplicitHydrogensOnce) {
-    RDKitDescriptorSource source;
+TEST(RDKitSourceTest, TpsaCountsExplicitHydrogensOnce) {
+    RDKitSource source;
     struct Case {
         const char* smiles;
-        double expected_tpsa;  // RDKit implicit-H Descriptors.TPSA value
+        double expected_tpsa; // RDKit implicit-H Descriptors.TPSA value
     };
-    for (const auto& c : {Case{"O", 31.5},                    // water
-                          Case{"N", 35.0},                    // ammonia
-                          Case{"CCO", 20.23},                 // ethanol
-                          Case{"O=S(=O)(N)c1ccccc1", 60.16}}) {  // benzenesulfonamide
+    for (const auto& c : {Case{"O", 31.5},                      // water
+                          Case{"N", 35.0},                      // ammonia
+                          Case{"CCO", 20.23},                   // ethanol
+                          Case{"O=S(=O)(N)c1ccccc1", 60.16}}) { // benzenesulfonamide
         OEChem::OEGraphMol mol;
         ASSERT_TRUE(OEChem::OESmilesToMol(mol, c.smiles)) << c.smiles;
-        OEChem::OEAddExplicitHydrogens(mol);  // exercise the explicit-H path
+        OEChem::OEAddExplicitHydrogens(mol); // exercise the explicit-H path
         const auto row = source.Compute(mol);
         ASSERT_TRUE(row.Has("TPSA")) << c.smiles;
         EXPECT_NEAR(row.Float("TPSA"), c.expected_tpsa, 1e-6) << c.smiles;
     }
 }
+
+} // namespace vallis::chem::descriptor::test

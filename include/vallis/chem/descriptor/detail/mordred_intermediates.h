@@ -1,5 +1,5 @@
-#ifndef OEFP_MORDRED_INTERMEDIATES_H
-#define OEFP_MORDRED_INTERMEDIATES_H
+#ifndef VALLIS_DESCRIPTOR_DETAIL_MORDRED_INTERMEDIATES_H
+#define VALLIS_DESCRIPTOR_DETAIL_MORDRED_INTERMEDIATES_H
 
 #include <oechem.h>
 
@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor::detail {
 
 struct MordredCrippenAtomContributions {
     std::vector<double> logp;
@@ -86,9 +86,8 @@ std::vector<std::vector<std::int64_t>> compute_mordred_heavy_atom_distances(
 /// to): first-row cumulene centres typed "sp", and molecule-wide NaN when any
 /// charge-flowing atom lacks an RDKit Gasteiger parameter. Consumed by both the
 /// RDKit and Mordred descriptor sources.
-MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
-    const OEChem::OEMolBase& mol,
-    bool suppress_hydrogens);
+MordredGasteigerAtomCharges compute_gasteiger_atom_charges(const OEChem::OEMolBase& mol,
+                                                           bool suppress_hydrogens);
 
 MordredGasteigerAtomCharges compute_gasteiger_atom_charges(const OEChem::OEMolBase& mol);
 
@@ -155,8 +154,7 @@ std::vector<double> compute_estate_indices(const OEChem::OEMolBase& mol);
 /// \param crippen_contributions Per-heavy-atom Crippen logP / MR contributions.
 /// \returns The eight extreme eigenvalues, with ``defined`` set accordingly.
 MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
-    const MordredHeavyAtomGraph& graph,
-    const MordredGasteigerAtomCharges& gasteiger_charges,
+    const MordredHeavyAtomGraph& graph, const MordredGasteigerAtomCharges& gasteiger_charges,
     const MordredCrippenAtomContributions& crippen_contributions);
 
 /// \brief Enumerate the symmetrized smallest-set-of-smallest-rings (SSSR).
@@ -177,6 +175,6 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
 std::vector<std::vector<const OEChem::OEAtomBase*>> compute_symmetrized_sssr_rings(
     const OEChem::OEMolBase& mol);
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor::detail
 
-#endif // OEFP_MORDRED_INTERMEDIATES_H
+#endif // VALLIS_DESCRIPTOR_DETAIL_MORDRED_INTERMEDIATES_H

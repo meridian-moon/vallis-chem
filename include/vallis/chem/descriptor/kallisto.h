@@ -1,11 +1,12 @@
-// Kallisto atom descriptors — coordination numbers, proximity shells, and charge-related properties.
+// Kallisto atom descriptors — coordination numbers, proximity shells, and charge-related
+// properties.
 //
 // Ported algorithms from kallisto (Apache 2.0):
 //   AstraZeneca; Caldeweyher, Meli, Pracht
 //   https://github.com/AstraZeneca/kallisto
 
-#ifndef OEFP_KALLISTO_DESCRIPTORS_H
-#define OEFP_KALLISTO_DESCRIPTORS_H
+#ifndef VALLIS_DESCRIPTOR_KALLISTO_H
+#define VALLIS_DESCRIPTOR_KALLISTO_H
 
 #include "vallis/chem/descriptor/kallisto_geometry.h"
 #include "vallis/chem/descriptor/schema.h"
@@ -15,7 +16,9 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
+
+namespace detail {
 
 /// Compute coordination numbers for all atoms.
 ///
@@ -34,10 +37,8 @@ namespace OEFP {
 ///            k4 = 4.10451, k5 = 19.08857, k6 = 2*11.28174²
 ///
 /// Mirrors kallisto.methods.getCoordinationNumbers.
-std::vector<double> coordination_numbers(
-    const KallistoGeometryContext& ctx,
-    const std::string& cntype
-);
+std::vector<double> coordination_numbers(const KallistoGeometryContext& ctx,
+                                         const std::string& cntype);
 
 /// Compute proximity shells for all atoms.
 ///
@@ -51,10 +52,8 @@ std::vector<double> coordination_numbers(
 /// Threshold is forced to 800.0 Bohr² (squared distance cutoff).
 ///
 /// Mirrors kallisto.methods.getProximityShells.
-std::vector<double> proximity_shells(
-    const KallistoGeometryContext& ctx,
-    std::pair<int, int> size = {2, 3}
-);
+std::vector<double> proximity_shells(const KallistoGeometryContext& ctx,
+                                     std::pair<int, int> size = {2, 3});
 
 /// Compute EEQ (electronegativity equilibration) atomic partial charges.
 ///
@@ -109,10 +108,10 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx);
 /// vdwtype is invalid, or any result value is non-finite.
 ///
 /// Mirrors kallisto.methods.getVanDerWaalsRadii.
-std::vector<double> van_der_waals_radii(
-    const KallistoGeometryContext& ctx,
-    const std::string& vdwtype
-);
+std::vector<double> van_der_waals_radii(const KallistoGeometryContext& ctx,
+                                        const std::string& vdwtype);
+
+} // namespace detail
 
 /// Return the descriptor schema for kallisto atom descriptors.
 ///
@@ -121,14 +120,14 @@ std::vector<double> van_der_waals_radii(
 /// Defines eight columns: cn_erf, cn_cov, cn_exp, prox, eeq, alp, vdw_rahm, vdw_truhlar.
 /// All columns have value_kind Float, group "kallisto", source_name "kallisto",
 /// source_type "geometric", source_version "kallisto-1.0.10", and
-/// prerequisites kDescriptorPrerequisiteCoordinates3D.
-std::shared_ptr<const DescriptorSchema> KallistoAtomDescriptorSchema();
+/// prerequisites PREREQUISITE_COORDINATES_3D.
+std::shared_ptr<const descriptor::Schema> kallisto_atom_schema();
 
 /// Sterimol steric parameter result (L, B1, B5 in Bohr).
 struct Sterimol {
-    double l;   ///< L: maximum projection along origin-partner axis + vdW
-    double b1;  ///< B1: minimum perpendicular radius
-    double b5;  ///< B5: maximum perpendicular radius
+    double l;  ///< L: maximum projection along origin-partner axis + vdW
+    double b1; ///< B1: minimum perpendicular radius
+    double b5; ///< B5: maximum perpendicular radius
 };
 
 /// Compute Sterimol steric parameters for a directed bond.
@@ -153,11 +152,8 @@ struct Sterimol {
 /// vdW radii computation fails.
 ///
 /// Mirrors kallisto.sterics.getClassicalSterimol.
-std::optional<Sterimol> KallistoSterimol(
-    const OEChem::OEMolBase& mol,
-    std::size_t origin,
-    std::size_t partner
-);
+std::optional<Sterimol> kallisto_sterimol(const OEChem::OEMolBase& mol, std::size_t origin,
+                                          std::size_t partner);
 
 /// Return the descriptor schema for kallisto bond descriptors.
 ///
@@ -166,65 +162,56 @@ std::optional<Sterimol> KallistoSterimol(
 /// Defines three columns: sterimol_L, sterimol_B1, sterimol_B5.
 /// All columns have value_kind Float, group "kallisto", source_name "kallisto",
 /// source_type "geometric", source_version "kallisto-1.0.10", units "Bohr", and
-/// prerequisites kDescriptorPrerequisiteCoordinates3D.
-std::shared_ptr<const DescriptorSchema> KallistoBondDescriptorSchema();
+/// prerequisites PREREQUISITE_COORDINATES_3D.
+std::shared_ptr<const descriptor::Schema> kallisto_bond_schema();
 
-} // namespace OEFP
-
-// Forward declarations for OEFP namespace types needed by the free functions below
-namespace OEFP {
-class AtomDescriptorSet;
-class AtomDescriptorBatch;
-class BondDescriptorSet;
-class BondDescriptorBatch;
-}
-
-// Free functions in OEFP namespace for Python binding and internal use
-namespace OEFP {
+// Declared in atom_batch.h, which this header does not include: these
+// declarations only return the types by value.
+class AtomRow;
+class AtomBatch;
+class BondRow;
+class BondBatch;
 
 /// Compute kallisto atom descriptors for one molecule.
 ///
 /// :param mol: Molecule to compute descriptors for.
 /// :param charge: Optional override for molecular charge (defaults to formal charge).
-/// :returns: AtomDescriptorSet with schema KallistoAtomDescriptorSchema(),
+/// :returns: AtomRow with schema kallisto_atom_schema(),
 ///           empty if molecule is ineligible.
 ///
 /// Eligibility: GetDimension()==3, GetCoords succeeds for every atom, and every
-/// atom Z is 1..86. Ineligible molecules return AtomDescriptorSet::Empty(...).
-AtomDescriptorSet MakeKallistoAtomDescriptors(
-    const OEChem::OEMolBase& mol,
-    std::optional<int> charge = std::nullopt
-);
+/// atom Z is 1..86. Ineligible molecules return AtomRow::Empty(...).
+AtomRow kallisto_atoms(const OEChem::OEMolBase& mol, std::optional<int> charge = std::nullopt);
 
 /// Descriptor source for kallisto atom descriptors.
 ///
 /// Computes cn_erf, cn_cov, cn_exp, and prox for 3D molecules with Z <= 86.
-class KallistoAtomDescriptorSource {
+class KallistoAtomSource {
 public:
     /// Construct a kallisto atom descriptor source.
     ///
     /// :param charge: Optional override for molecular charge.
-    explicit KallistoAtomDescriptorSource(std::optional<int> charge = std::nullopt);
+    explicit KallistoAtomSource(std::optional<int> charge = std::nullopt);
 
     /// Return the descriptor schema.
-    std::shared_ptr<const DescriptorSchema> Schema() const;
+    std::shared_ptr<const descriptor::Schema> Schema() const;
 
     /// Compute descriptors for one molecule.
     ///
     /// :param mol: Molecule to compute descriptors for.
-    /// :returns: AtomDescriptorSet with schema KallistoAtomDescriptorSchema(),
+    /// :returns: AtomRow with schema kallisto_atom_schema(),
     ///           empty if molecule is ineligible.
-    AtomDescriptorSet Compute(const OEChem::OEMolBase& mol) const;
+    AtomRow Compute(const OEChem::OEMolBase& mol) const;
 
     /// Compute descriptors for a batch of molecules in parallel.
     ///
     /// :param mols: Vector of molecule pointers (must not be null).
-    /// :returns: AtomDescriptorBatch with one segment per molecule (may be empty for ineligible).
+    /// :returns: AtomBatch with one segment per molecule (may be empty for ineligible).
     /// :throws std::invalid_argument: When any molecule pointer is null.
     ///
-    /// Note: MakeKallistoAtomDescriptors already uses one KallistoGeometryContext per molecule
+    /// Note: kallisto_atoms already uses one KallistoGeometryContext per molecule
     /// (covcn/eeq/polarizabilities computed once per molecule).
-    AtomDescriptorBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+    AtomBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
 
 private:
     std::optional<int> charge_;
@@ -234,20 +221,18 @@ private:
 ///
 /// :param mol: Molecule to compute descriptors for.
 /// :param charge: Optional override for molecular charge.
-/// :returns: AtomDescriptorBatch with one segment (may be empty if ineligible).
+/// :returns: AtomBatch with one segment (may be empty if ineligible).
 ///
 /// This helper exists solely to provide Python with zero-copy access to kallisto atom
 /// descriptors for a single molecule via the batch's column data/validity address APIs.
 /// Task 10 will add threaded batching.
-AtomDescriptorBatch MakeKallistoAtomDescriptorBatch(
-    const OEChem::OEMolBase& mol,
-    std::optional<int> charge = std::nullopt
-);
+AtomBatch kallisto_atom_batch(const OEChem::OEMolBase& mol,
+                              std::optional<int> charge = std::nullopt);
 
 /// Compute kallisto bond descriptors for one molecule.
 ///
 /// :param mol: Molecule to compute descriptors for.
-/// :returns: BondDescriptorSet with schema KallistoBondDescriptorSchema(),
+/// :returns: BondRow with schema kallisto_bond_schema(),
 ///           empty if molecule is ineligible.
 ///
 /// Computes Sterimol L/B1/B5 for all acyclic directed bonds (both directions).
@@ -258,37 +243,44 @@ AtomDescriptorBatch MakeKallistoAtomDescriptorBatch(
 /// molecule, reused across all bond rows (efficient).
 ///
 /// Eligibility: same as KallistoAtomDescriptors (3D coords, Z <= 86).
-BondDescriptorSet MakeKallistoBondDescriptors(
-    const OEChem::OEMolBase& mol
-);
+BondRow kallisto_bonds(const OEChem::OEMolBase& mol);
 
 /// Descriptor source for kallisto bond descriptors.
 ///
 /// Computes Sterimol L/B1/B5 for all acyclic directed bonds (both directions).
 /// Ring bonds are excluded. 3D coordinates required, Z <= 86.
-class KallistoBondDescriptorSource {
+class KallistoBondSource {
 public:
     /// Construct a kallisto bond descriptor source.
-    KallistoBondDescriptorSource() = default;
+    KallistoBondSource() = default;
 
     /// Return the descriptor schema.
-    std::shared_ptr<const DescriptorSchema> Schema() const;
+    std::shared_ptr<const descriptor::Schema> Schema() const;
 
     /// Compute descriptors for one molecule.
     ///
     /// :param mol: Molecule to compute descriptors for.
-    /// :returns: BondDescriptorSet with schema KallistoBondDescriptorSchema(),
+    /// :returns: BondRow with schema kallisto_bond_schema(),
     ///           empty if molecule is ineligible.
-    BondDescriptorSet Compute(const OEChem::OEMolBase& mol) const;
+    BondRow Compute(const OEChem::OEMolBase& mol) const;
 
     /// Compute descriptors for a batch of molecules in parallel.
     ///
     /// :param mols: Vector of molecule pointers (must not be null).
-    /// :returns: BondDescriptorBatch with one segment per molecule (may be empty for ineligible).
+    /// :returns: BondBatch with one segment per molecule (may be empty for ineligible).
     /// :throws std::invalid_argument: When any molecule pointer is null.
-    BondDescriptorBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+    BondBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
 };
 
-} // namespace OEFP
+/// Compute kallisto bond descriptors for a batch of molecules in parallel.
+///
+/// :param mols: Vector of molecule pointers (must not be null).
+/// :returns: BondBatch with one segment per molecule (may be empty for ineligible).
+/// :throws std::invalid_argument: When any molecule pointer is null.
+///
+/// The free-function form of KallistoBondSource::CalculateBatch.
+BondBatch kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols);
 
-#endif // OEFP_KALLISTO_DESCRIPTORS_H
+} // namespace vallis::chem::descriptor
+
+#endif // VALLIS_DESCRIPTOR_KALLISTO_H

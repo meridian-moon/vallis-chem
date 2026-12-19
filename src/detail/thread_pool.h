@@ -1,5 +1,5 @@
-#ifndef OEFP_THREAD_POOL_INTERNAL_H
-#define OEFP_THREAD_POOL_INTERNAL_H
+#ifndef VALLIS_CHEM_SRC_DETAIL_THREAD_POOL_H
+#define VALLIS_CHEM_SRC_DETAIL_THREAD_POOL_H
 
 #include <algorithm>
 #include <atomic>
@@ -10,15 +10,11 @@
 #include <thread>
 #include <vector>
 
-namespace OEFP {
-namespace detail {
+namespace vallis::chem::detail {
 
-inline void ParallelFor(
-    std::size_t begin,
-    std::size_t end,
-    std::size_t chunk_size,
-    std::size_t num_threads,
-    const std::function<void(std::size_t, std::size_t)>& body) {
+inline void ParallelFor(std::size_t begin, std::size_t end, std::size_t chunk_size,
+                        std::size_t num_threads,
+                        const std::function<void(std::size_t, std::size_t)>& body) {
     if (end <= begin) {
         return;
     }
@@ -52,9 +48,8 @@ inline void ParallelFor(
                 }
                 // Subtract rather than add, for the same overflow reason. `chunk_begin` is
                 // strictly less than `end` here, so `end - chunk_begin` cannot wrap.
-                const auto chunk_end = end - chunk_begin < actual_chunk_size
-                    ? end
-                    : chunk_begin + actual_chunk_size;
+                const auto chunk_end =
+                    end - chunk_begin < actual_chunk_size ? end : chunk_begin + actual_chunk_size;
 
                 try {
                     body(chunk_begin, chunk_end);
@@ -78,7 +73,6 @@ inline void ParallelFor(
     }
 }
 
-} // namespace detail
-} // namespace OEFP
+} // namespace vallis::chem::detail
 
-#endif // OEFP_THREAD_POOL_INTERNAL_H
+#endif // VALLIS_CHEM_SRC_DETAIL_THREAD_POOL_H

@@ -12,15 +12,15 @@
 #include <optional>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
 // Helper: build a 3D ethane molecule
 OEChem::OEGraphMol make_ethane() {
     OEChem::OEGraphMol mol;
-    auto* c1 = mol.NewAtom(6);  // Carbon
+    auto* c1 = mol.NewAtom(6); // Carbon
     auto* c2 = mol.NewAtom(6);
-    auto* h1 = mol.NewAtom(1);  // Hydrogen
+    auto* h1 = mol.NewAtom(1); // Hydrogen
     auto* h2 = mol.NewAtom(1);
     auto* h3 = mol.NewAtom(1);
     auto* h4 = mol.NewAtom(1);
@@ -36,8 +36,8 @@ OEChem::OEGraphMol make_ethane() {
     mol.NewBond(c2, h6, 1);
 
     constexpr double bohr_to_angstrom = 0.5291772105437147;
-    const double cc_dist = 1.54 / bohr_to_angstrom;  // C-C in Bohr
-    const double ch_dist = 1.09 / bohr_to_angstrom;  // C-H in Bohr
+    const double cc_dist = 1.54 / bohr_to_angstrom; // C-C in Bohr
+    const double ch_dist = 1.09 / bohr_to_angstrom; // C-H in Bohr
 
     const double coords_c1[3] = {-cc_dist * 0.5, 0.0, 0.0};
     const double coords_c2[3] = {cc_dist * 0.5, 0.0, 0.0};
@@ -64,7 +64,7 @@ OEChem::OEGraphMol make_ethane() {
 // Helper: build a 2D molecule (ineligible)
 OEChem::OEGraphMol make_2d_molecule() {
     OEChem::OEGraphMol mol;
-    mol.NewAtom(6);  // Carbon
+    mol.NewAtom(6); // Carbon
     mol.SetDimension(2);
     return mol;
 }
@@ -72,7 +72,7 @@ OEChem::OEGraphMol make_2d_molecule() {
 // Helper: build a molecule with Z > 86 (ineligible)
 OEChem::OEGraphMol make_heavy_molecule() {
     OEChem::OEGraphMol mol;
-    auto* atom = mol.NewAtom(92);  // Uranium (Z=92 > 86)
+    auto* atom = mol.NewAtom(92); // Uranium (Z=92 > 86)
     const double coords[3] = {0.0, 0.0, 0.0};
     mol.SetCoords(atom, coords);
     mol.SetDimension(3);
@@ -90,12 +90,12 @@ TEST(KallistoBatchArrow, AtomDescriptorRoundTripWithEmptySegments) {
     const OEChem::OEMolBase& base3 = mol3;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2, &base3};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto original_batch = source.CalculateBatch(mols);
 
     ASSERT_EQ(original_batch.Size(), 3u);
     EXPECT_GT(original_batch.SegmentAtomCount(0), 0u);
-    EXPECT_EQ(original_batch.SegmentAtomCount(1), 0u);  // Empty (skipped 2D)
+    EXPECT_EQ(original_batch.SegmentAtomCount(1), 0u); // Empty (skipped 2D)
     EXPECT_GT(original_batch.SegmentAtomCount(2), 0u);
 
     const auto original_atom_count = original_batch.AtomCount();
@@ -112,33 +112,31 @@ TEST(KallistoBatchArrow, AtomDescriptorRoundTripWithEmptySegments) {
     EXPECT_EQ(reconstructed_batch.AtomCount(), original_atom_count);
 
     for (std::size_t mol = 0; mol < original_batch.Size(); ++mol) {
-        EXPECT_EQ(reconstructed_batch.SegmentAtomCount(mol),
-                  original_batch.SegmentAtomCount(mol))
+        EXPECT_EQ(reconstructed_batch.SegmentAtomCount(mol), original_batch.SegmentAtomCount(mol))
             << "Segment " << mol << " atom count mismatch";
     }
 
     // Verify atom indices
-    const auto* orig_indices = reinterpret_cast<const std::uint32_t*>(
-        original_batch.AtomIndexDataAddress());
-    const auto* recon_indices = reinterpret_cast<const std::uint32_t*>(
-        reconstructed_batch.AtomIndexDataAddress());
+    const auto* orig_indices =
+        reinterpret_cast<const std::uint32_t*>(original_batch.AtomIndexDataAddress());
+    const auto* recon_indices =
+        reinterpret_cast<const std::uint32_t*>(reconstructed_batch.AtomIndexDataAddress());
 
     for (std::size_t i = 0; i < original_atom_count; ++i) {
-        EXPECT_EQ(recon_indices[i], orig_indices[i])
-            << "Atom index " << i << " mismatch";
+        EXPECT_EQ(recon_indices[i], orig_indices[i]) << "Atom index " << i << " mismatch";
     }
 
     // Verify descriptor values and validity for each column
     const auto& schema = original_batch.Schema();
     for (std::size_t col = 0; col < schema.Size(); ++col) {
-        const auto* orig_values = reinterpret_cast<const double*>(
-            original_batch.ColumnDataAddress(col));
-        const auto* recon_values = reinterpret_cast<const double*>(
-            reconstructed_batch.ColumnDataAddress(col));
-        const auto* orig_validity = reinterpret_cast<const std::uint8_t*>(
-            original_batch.ColumnValidityAddress(col));
-        const auto* recon_validity = reinterpret_cast<const std::uint8_t*>(
-            reconstructed_batch.ColumnValidityAddress(col));
+        const auto* orig_values =
+            reinterpret_cast<const double*>(original_batch.ColumnDataAddress(col));
+        const auto* recon_values =
+            reinterpret_cast<const double*>(reconstructed_batch.ColumnDataAddress(col));
+        const auto* orig_validity =
+            reinterpret_cast<const std::uint8_t*>(original_batch.ColumnValidityAddress(col));
+        const auto* recon_validity =
+            reinterpret_cast<const std::uint8_t*>(reconstructed_batch.ColumnValidityAddress(col));
 
         for (std::size_t i = 0; i < original_atom_count; ++i) {
             EXPECT_EQ(recon_validity[i], orig_validity[i])
@@ -151,25 +149,24 @@ TEST(KallistoBatchArrow, AtomDescriptorRoundTripWithEmptySegments) {
     }
 
     // Verify schema identity is preserved (native schema singleton)
-    EXPECT_EQ(reconstructed_batch.Schema().SchemaId(),
-              KallistoAtomDescriptorSchema()->SchemaId())
+    EXPECT_EQ(reconstructed_batch.Schema().SchemaId(), kallisto_atom_schema()->SchemaId())
         << "Round-tripped batch must preserve native schema identity";
 
     // Verify append compatibility: a fresh native-schema batch can append the round-tripped data
-    auto native_batch = AtomDescriptorBatch::Empty(KallistoAtomDescriptorSchema());
+    auto native_batch = AtomBatch::Empty(kallisto_atom_schema());
     std::size_t atom_offset = 0;
     for (std::size_t mol = 0; mol < reconstructed_batch.Size(); ++mol) {
         const auto seg_atom_count = reconstructed_batch.SegmentAtomCount(mol);
         if (seg_atom_count == 0) {
-            EXPECT_NO_THROW(native_batch.Append(AtomDescriptorSet::Empty(KallistoAtomDescriptorSchema())))
+            EXPECT_NO_THROW(native_batch.Append(AtomRow::Empty(kallisto_atom_schema())))
                 << "Appending empty segment " << mol << " must succeed";
             continue;
         }
 
         // Extract atom indices for this segment
         std::vector<std::uint32_t> atom_indices(seg_atom_count);
-        const auto* indices_data = reinterpret_cast<const std::uint32_t*>(
-            reconstructed_batch.AtomIndexDataAddress());
+        const auto* indices_data =
+            reinterpret_cast<const std::uint32_t*>(reconstructed_batch.AtomIndexDataAddress());
         for (std::size_t i = 0; i < seg_atom_count; ++i) {
             atom_indices[i] = indices_data[atom_offset + i];
         }
@@ -178,8 +175,8 @@ TEST(KallistoBatchArrow, AtomDescriptorRoundTripWithEmptySegments) {
         std::vector<std::vector<std::optional<double>>> columns(schema.Size());
         for (std::size_t col = 0; col < schema.Size(); ++col) {
             columns[col].resize(seg_atom_count);
-            const auto* values = reinterpret_cast<const double*>(
-                reconstructed_batch.ColumnDataAddress(col));
+            const auto* values =
+                reinterpret_cast<const double*>(reconstructed_batch.ColumnDataAddress(col));
             const auto* validity = reinterpret_cast<const std::uint8_t*>(
                 reconstructed_batch.ColumnValidityAddress(col));
             for (std::size_t i = 0; i < seg_atom_count; ++i) {
@@ -191,8 +188,8 @@ TEST(KallistoBatchArrow, AtomDescriptorRoundTripWithEmptySegments) {
             }
         }
 
-        EXPECT_NO_THROW(native_batch.Append(AtomDescriptorSet(
-            KallistoAtomDescriptorSchema(), std::move(atom_indices), std::move(columns))))
+        EXPECT_NO_THROW(native_batch.Append(
+            AtomRow(kallisto_atom_schema(), std::move(atom_indices), std::move(columns))))
             << "Appending reconstructed segment " << mol << " to native-schema batch must succeed";
 
         atom_offset += seg_atom_count;
@@ -210,12 +207,12 @@ TEST(KallistoBatchArrow, BondDescriptorRoundTripWithEmptySegments) {
     const OEChem::OEMolBase& base3 = mol3;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2, &base3};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto original_batch = source.CalculateBatch(mols);
 
     ASSERT_EQ(original_batch.Size(), 3u);
     EXPECT_GT(original_batch.SegmentBondCount(0), 0u);
-    EXPECT_EQ(original_batch.SegmentBondCount(1), 0u);  // Empty (skipped heavy)
+    EXPECT_EQ(original_batch.SegmentBondCount(1), 0u); // Empty (skipped heavy)
     EXPECT_GT(original_batch.SegmentBondCount(2), 0u);
 
     const auto original_bond_count = original_batch.BondCount();
@@ -232,39 +229,36 @@ TEST(KallistoBatchArrow, BondDescriptorRoundTripWithEmptySegments) {
     EXPECT_EQ(reconstructed_batch.BondCount(), original_bond_count);
 
     for (std::size_t mol = 0; mol < original_batch.Size(); ++mol) {
-        EXPECT_EQ(reconstructed_batch.SegmentBondCount(mol),
-                  original_batch.SegmentBondCount(mol))
+        EXPECT_EQ(reconstructed_batch.SegmentBondCount(mol), original_batch.SegmentBondCount(mol))
             << "Segment " << mol << " bond count mismatch";
     }
 
     // Verify bond endpoints
-    const auto* orig_begin = reinterpret_cast<const std::uint32_t*>(
-        original_batch.BondBeginDataAddress());
-    const auto* orig_end = reinterpret_cast<const std::uint32_t*>(
-        original_batch.BondEndDataAddress());
-    const auto* recon_begin = reinterpret_cast<const std::uint32_t*>(
-        reconstructed_batch.BondBeginDataAddress());
-    const auto* recon_end = reinterpret_cast<const std::uint32_t*>(
-        reconstructed_batch.BondEndDataAddress());
+    const auto* orig_begin =
+        reinterpret_cast<const std::uint32_t*>(original_batch.BondBeginDataAddress());
+    const auto* orig_end =
+        reinterpret_cast<const std::uint32_t*>(original_batch.BondEndDataAddress());
+    const auto* recon_begin =
+        reinterpret_cast<const std::uint32_t*>(reconstructed_batch.BondBeginDataAddress());
+    const auto* recon_end =
+        reinterpret_cast<const std::uint32_t*>(reconstructed_batch.BondEndDataAddress());
 
     for (std::size_t i = 0; i < original_bond_count; ++i) {
-        EXPECT_EQ(recon_begin[i], orig_begin[i])
-            << "Bond " << i << " begin mismatch";
-        EXPECT_EQ(recon_end[i], orig_end[i])
-            << "Bond " << i << " end mismatch";
+        EXPECT_EQ(recon_begin[i], orig_begin[i]) << "Bond " << i << " begin mismatch";
+        EXPECT_EQ(recon_end[i], orig_end[i]) << "Bond " << i << " end mismatch";
     }
 
     // Verify descriptor values and validity for each column
     const auto& schema = original_batch.Schema();
     for (std::size_t col = 0; col < schema.Size(); ++col) {
-        const auto* orig_values = reinterpret_cast<const double*>(
-            original_batch.ColumnDataAddress(col));
-        const auto* recon_values = reinterpret_cast<const double*>(
-            reconstructed_batch.ColumnDataAddress(col));
-        const auto* orig_validity = reinterpret_cast<const std::uint8_t*>(
-            original_batch.ColumnValidityAddress(col));
-        const auto* recon_validity = reinterpret_cast<const std::uint8_t*>(
-            reconstructed_batch.ColumnValidityAddress(col));
+        const auto* orig_values =
+            reinterpret_cast<const double*>(original_batch.ColumnDataAddress(col));
+        const auto* recon_values =
+            reinterpret_cast<const double*>(reconstructed_batch.ColumnDataAddress(col));
+        const auto* orig_validity =
+            reinterpret_cast<const std::uint8_t*>(original_batch.ColumnValidityAddress(col));
+        const auto* recon_validity =
+            reinterpret_cast<const std::uint8_t*>(reconstructed_batch.ColumnValidityAddress(col));
 
         for (std::size_t i = 0; i < original_bond_count; ++i) {
             EXPECT_EQ(recon_validity[i], orig_validity[i])
@@ -277,27 +271,26 @@ TEST(KallistoBatchArrow, BondDescriptorRoundTripWithEmptySegments) {
     }
 
     // Verify schema identity is preserved (native schema singleton)
-    EXPECT_EQ(reconstructed_batch.Schema().SchemaId(),
-              KallistoBondDescriptorSchema()->SchemaId())
+    EXPECT_EQ(reconstructed_batch.Schema().SchemaId(), kallisto_bond_schema()->SchemaId())
         << "Round-tripped batch must preserve native schema identity";
 
     // Verify append compatibility: a fresh native-schema batch can append the round-tripped data
-    auto native_batch = BondDescriptorBatch::Empty(KallistoBondDescriptorSchema());
+    auto native_batch = BondBatch::Empty(kallisto_bond_schema());
     std::size_t bond_offset = 0;
     for (std::size_t mol = 0; mol < reconstructed_batch.Size(); ++mol) {
         const auto seg_bond_count = reconstructed_batch.SegmentBondCount(mol);
         if (seg_bond_count == 0) {
-            EXPECT_NO_THROW(native_batch.Append(BondDescriptorSet::Empty(KallistoBondDescriptorSchema())))
+            EXPECT_NO_THROW(native_batch.Append(BondRow::Empty(kallisto_bond_schema())))
                 << "Appending empty segment " << mol << " must succeed";
             continue;
         }
 
         // Extract bond endpoints for this segment
         std::vector<std::pair<std::uint32_t, std::uint32_t>> bond_endpoints(seg_bond_count);
-        const auto* begin_data = reinterpret_cast<const std::uint32_t*>(
-            reconstructed_batch.BondBeginDataAddress());
-        const auto* end_data = reinterpret_cast<const std::uint32_t*>(
-            reconstructed_batch.BondEndDataAddress());
+        const auto* begin_data =
+            reinterpret_cast<const std::uint32_t*>(reconstructed_batch.BondBeginDataAddress());
+        const auto* end_data =
+            reinterpret_cast<const std::uint32_t*>(reconstructed_batch.BondEndDataAddress());
         for (std::size_t i = 0; i < seg_bond_count; ++i) {
             bond_endpoints[i] = {begin_data[bond_offset + i], end_data[bond_offset + i]};
         }
@@ -306,8 +299,8 @@ TEST(KallistoBatchArrow, BondDescriptorRoundTripWithEmptySegments) {
         std::vector<std::vector<std::optional<double>>> columns(schema.Size());
         for (std::size_t col = 0; col < schema.Size(); ++col) {
             columns[col].resize(seg_bond_count);
-            const auto* values = reinterpret_cast<const double*>(
-                reconstructed_batch.ColumnDataAddress(col));
+            const auto* values =
+                reinterpret_cast<const double*>(reconstructed_batch.ColumnDataAddress(col));
             const auto* validity = reinterpret_cast<const std::uint8_t*>(
                 reconstructed_batch.ColumnValidityAddress(col));
             for (std::size_t i = 0; i < seg_bond_count; ++i) {
@@ -319,8 +312,8 @@ TEST(KallistoBatchArrow, BondDescriptorRoundTripWithEmptySegments) {
             }
         }
 
-        EXPECT_NO_THROW(native_batch.Append(BondDescriptorSet(
-            KallistoBondDescriptorSchema(), std::move(bond_endpoints), std::move(columns))))
+        EXPECT_NO_THROW(native_batch.Append(
+            BondRow(kallisto_bond_schema(), std::move(bond_endpoints), std::move(columns))))
             << "Appending reconstructed segment " << mol << " to native-schema batch must succeed";
 
         bond_offset += seg_bond_count;
@@ -335,7 +328,7 @@ TEST(KallistoBatchArrow, AtomDescriptorIpcRoundTrip) {
     const OEChem::OEMolBase& base2 = mol2;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto original_batch = source.CalculateBatch(mols);
 
     const std::string path = "/tmp/kallisto_atom_test.arrow";
@@ -355,7 +348,7 @@ TEST(KallistoBatchArrow, BondDescriptorIpcRoundTrip) {
     const OEChem::OEMolBase& base2 = mol2;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto original_batch = source.CalculateBatch(mols);
 
     const std::string path = "/tmp/kallisto_bond_test.arrow";
@@ -372,7 +365,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsSwappedColumns) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -397,12 +390,10 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsSwappedColumns) {
     }
 
     auto swapped_schema = arrow::schema(swapped_fields, valid_rb->schema()->metadata());
-    auto swapped_rb = arrow::RecordBatch::Make(
-        swapped_schema, valid_rb->num_rows(), swapped_arrays);
+    auto swapped_rb =
+        arrow::RecordBatch::Make(swapped_schema, valid_rb->num_rows(), swapped_arrays);
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(swapped_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(swapped_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorRejectsRenamedColumn) {
@@ -410,7 +401,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsRenamedColumn) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -431,12 +422,10 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsRenamedColumn) {
     }
 
     auto renamed_schema = arrow::schema(renamed_fields, valid_rb->schema()->metadata());
-    auto renamed_rb = arrow::RecordBatch::Make(
-        renamed_schema, valid_rb->num_rows(), renamed_arrays);
+    auto renamed_rb =
+        arrow::RecordBatch::Make(renamed_schema, valid_rb->num_rows(), renamed_arrays);
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(renamed_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(renamed_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorRejectsWrongIdColumnType) {
@@ -444,7 +433,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsWrongIdColumnType) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -459,7 +448,8 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsWrongIdColumnType) {
             wrong_type_fields.push_back(arrow::field("molecule_id", arrow::int64()));
             // Convert uint32 array to int64
             arrow::Int64Builder builder;
-            const auto uint32_array = std::dynamic_pointer_cast<arrow::UInt32Array>(valid_rb->column(0));
+            const auto uint32_array =
+                std::dynamic_pointer_cast<arrow::UInt32Array>(valid_rb->column(0));
             for (std::int64_t j = 0; j < uint32_array->length(); ++j) {
                 (void)builder.Append(static_cast<std::int64_t>(uint32_array->Value(j)));
             }
@@ -473,12 +463,10 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsWrongIdColumnType) {
     }
 
     auto wrong_type_schema = arrow::schema(wrong_type_fields, valid_rb->schema()->metadata());
-    auto wrong_type_rb = arrow::RecordBatch::Make(
-        wrong_type_schema, valid_rb->num_rows(), wrong_type_arrays);
+    auto wrong_type_rb =
+        arrow::RecordBatch::Make(wrong_type_schema, valid_rb->num_rows(), wrong_type_arrays);
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(wrong_type_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(wrong_type_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsSwappedColumns) {
@@ -486,7 +474,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsSwappedColumns) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -511,12 +499,10 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsSwappedColumns) {
     }
 
     auto swapped_schema = arrow::schema(swapped_fields, valid_rb->schema()->metadata());
-    auto swapped_rb = arrow::RecordBatch::Make(
-        swapped_schema, valid_rb->num_rows(), swapped_arrays);
+    auto swapped_rb =
+        arrow::RecordBatch::Make(swapped_schema, valid_rb->num_rows(), swapped_arrays);
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(swapped_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(swapped_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsRenamedColumn) {
@@ -524,7 +510,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsRenamedColumn) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -545,12 +531,10 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsRenamedColumn) {
     }
 
     auto renamed_schema = arrow::schema(renamed_fields, valid_rb->schema()->metadata());
-    auto renamed_rb = arrow::RecordBatch::Make(
-        renamed_schema, valid_rb->num_rows(), renamed_arrays);
+    auto renamed_rb =
+        arrow::RecordBatch::Make(renamed_schema, valid_rb->num_rows(), renamed_arrays);
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(renamed_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(renamed_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsWrongIdColumnName) {
@@ -558,7 +542,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsWrongIdColumnName) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -578,12 +562,10 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsWrongIdColumnName) {
     }
 
     auto wrong_name_schema = arrow::schema(wrong_name_fields, valid_rb->schema()->metadata());
-    auto wrong_name_rb = arrow::RecordBatch::Make(
-        wrong_name_schema, valid_rb->num_rows(), wrong_name_arrays);
+    auto wrong_name_rb =
+        arrow::RecordBatch::Make(wrong_name_schema, valid_rb->num_rows(), wrong_name_arrays);
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(wrong_name_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(wrong_name_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorRejectsNullMoleculeId) {
@@ -591,7 +573,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullMoleculeId) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -603,7 +585,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullMoleculeId) {
     std::vector<std::shared_ptr<arrow::Array>> arrays;
 
     arrow::UInt32Builder molecule_id_builder;
-    (void)molecule_id_builder.AppendNull();  // First row: null
+    (void)molecule_id_builder.AppendNull(); // First row: null
     for (std::int64_t i = 1; i < valid_rb->num_rows(); ++i) {
         (void)molecule_id_builder.Append(
             std::dynamic_pointer_cast<arrow::UInt32Array>(valid_rb->column(0))->Value(i));
@@ -611,7 +593,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullMoleculeId) {
     std::shared_ptr<arrow::Array> molecule_id_array;
     (void)molecule_id_builder.Finish(&molecule_id_array);
 
-    fields.push_back(arrow::field("molecule_id", arrow::uint32()));  // nullable
+    fields.push_back(arrow::field("molecule_id", arrow::uint32())); // nullable
     arrays.push_back(molecule_id_array);
 
     // Copy remaining columns
@@ -623,9 +605,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullMoleculeId) {
     auto schema = arrow::schema(fields, valid_rb->schema()->metadata());
     auto rb_with_null = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), arrays);
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(rb_with_null);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(rb_with_null); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorRejectsNullAtomIndex) {
@@ -633,7 +613,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullAtomIndex) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -648,7 +628,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullAtomIndex) {
     arrays.push_back(valid_rb->column(0));
 
     arrow::UInt32Builder atom_index_builder;
-    (void)atom_index_builder.AppendNull();  // First row: null
+    (void)atom_index_builder.AppendNull(); // First row: null
     for (std::int64_t i = 1; i < valid_rb->num_rows(); ++i) {
         (void)atom_index_builder.Append(
             std::dynamic_pointer_cast<arrow::UInt32Array>(valid_rb->column(1))->Value(i));
@@ -656,7 +636,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullAtomIndex) {
     std::shared_ptr<arrow::Array> atom_index_array;
     (void)atom_index_builder.Finish(&atom_index_array);
 
-    fields.push_back(arrow::field("atom_index", arrow::uint32()));  // nullable
+    fields.push_back(arrow::field("atom_index", arrow::uint32())); // nullable
     arrays.push_back(atom_index_array);
 
     // Copy remaining columns
@@ -668,9 +648,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNullAtomIndex) {
     auto schema = arrow::schema(fields, valid_rb->schema()->metadata());
     auto rb_with_null = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), arrays);
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(rb_with_null);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(rb_with_null); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsNullMoleculeId) {
@@ -678,7 +656,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullMoleculeId) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -690,7 +668,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullMoleculeId) {
     std::vector<std::shared_ptr<arrow::Array>> arrays;
 
     arrow::UInt32Builder molecule_id_builder;
-    (void)molecule_id_builder.AppendNull();  // First row: null
+    (void)molecule_id_builder.AppendNull(); // First row: null
     for (std::int64_t i = 1; i < valid_rb->num_rows(); ++i) {
         (void)molecule_id_builder.Append(
             std::dynamic_pointer_cast<arrow::UInt32Array>(valid_rb->column(0))->Value(i));
@@ -698,7 +676,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullMoleculeId) {
     std::shared_ptr<arrow::Array> molecule_id_array;
     (void)molecule_id_builder.Finish(&molecule_id_array);
 
-    fields.push_back(arrow::field("molecule_id", arrow::uint32()));  // nullable
+    fields.push_back(arrow::field("molecule_id", arrow::uint32())); // nullable
     arrays.push_back(molecule_id_array);
 
     // Copy remaining columns
@@ -710,9 +688,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullMoleculeId) {
     auto schema = arrow::schema(fields, valid_rb->schema()->metadata());
     auto rb_with_null = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), arrays);
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(rb_with_null);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(rb_with_null); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsNullBegin) {
@@ -720,7 +696,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullBegin) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -735,7 +711,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullBegin) {
     arrays.push_back(valid_rb->column(0));
 
     arrow::UInt32Builder begin_builder;
-    (void)begin_builder.AppendNull();  // First row: null
+    (void)begin_builder.AppendNull(); // First row: null
     for (std::int64_t i = 1; i < valid_rb->num_rows(); ++i) {
         (void)begin_builder.Append(
             std::dynamic_pointer_cast<arrow::UInt32Array>(valid_rb->column(1))->Value(i));
@@ -743,7 +719,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullBegin) {
     std::shared_ptr<arrow::Array> begin_array;
     (void)begin_builder.Finish(&begin_array);
 
-    fields.push_back(arrow::field("begin", arrow::uint32()));  // nullable
+    fields.push_back(arrow::field("begin", arrow::uint32())); // nullable
     arrays.push_back(begin_array);
 
     // Copy remaining columns
@@ -755,9 +731,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullBegin) {
     auto schema = arrow::schema(fields, valid_rb->schema()->metadata());
     auto rb_with_null = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), arrays);
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(rb_with_null);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(rb_with_null); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsNullEnd) {
@@ -765,7 +739,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullEnd) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -782,7 +756,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullEnd) {
     arrays.push_back(valid_rb->column(1));
 
     arrow::UInt32Builder end_builder;
-    (void)end_builder.AppendNull();  // First row: null
+    (void)end_builder.AppendNull(); // First row: null
     for (std::int64_t i = 1; i < valid_rb->num_rows(); ++i) {
         (void)end_builder.Append(
             std::dynamic_pointer_cast<arrow::UInt32Array>(valid_rb->column(2))->Value(i));
@@ -790,7 +764,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullEnd) {
     std::shared_ptr<arrow::Array> end_array;
     (void)end_builder.Finish(&end_array);
 
-    fields.push_back(arrow::field("end", arrow::uint32()));  // nullable
+    fields.push_back(arrow::field("end", arrow::uint32())); // nullable
     arrays.push_back(end_array);
 
     // Copy remaining columns
@@ -802,9 +776,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNullEnd) {
     auto schema = arrow::schema(fields, valid_rb->schema()->metadata());
     auto rb_with_null = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), arrays);
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(rb_with_null);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(rb_with_null); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorParquetRoundTrip) {
@@ -818,12 +790,12 @@ TEST(KallistoBatchArrow, AtomDescriptorParquetRoundTrip) {
     const OEChem::OEMolBase& base3 = mol3;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2, &base3};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto original_batch = source.CalculateBatch(mols);
 
     ASSERT_EQ(original_batch.Size(), 3u);
     EXPECT_GT(original_batch.SegmentAtomCount(0), 0u);
-    EXPECT_EQ(original_batch.SegmentAtomCount(1), 0u);  // Empty (skipped 2D)
+    EXPECT_EQ(original_batch.SegmentAtomCount(1), 0u); // Empty (skipped 2D)
     EXPECT_GT(original_batch.SegmentAtomCount(2), 0u);
 
     const auto original_atom_count = original_batch.AtomCount();
@@ -839,33 +811,31 @@ TEST(KallistoBatchArrow, AtomDescriptorParquetRoundTrip) {
     EXPECT_EQ(reconstructed_batch.AtomCount(), original_atom_count);
 
     for (std::size_t mol = 0; mol < original_batch.Size(); ++mol) {
-        EXPECT_EQ(reconstructed_batch.SegmentAtomCount(mol),
-                  original_batch.SegmentAtomCount(mol))
+        EXPECT_EQ(reconstructed_batch.SegmentAtomCount(mol), original_batch.SegmentAtomCount(mol))
             << "Segment " << mol << " atom count mismatch";
     }
 
     // Verify atom indices
-    const auto* orig_indices = reinterpret_cast<const std::uint32_t*>(
-        original_batch.AtomIndexDataAddress());
-    const auto* recon_indices = reinterpret_cast<const std::uint32_t*>(
-        reconstructed_batch.AtomIndexDataAddress());
+    const auto* orig_indices =
+        reinterpret_cast<const std::uint32_t*>(original_batch.AtomIndexDataAddress());
+    const auto* recon_indices =
+        reinterpret_cast<const std::uint32_t*>(reconstructed_batch.AtomIndexDataAddress());
 
     for (std::size_t i = 0; i < original_atom_count; ++i) {
-        EXPECT_EQ(recon_indices[i], orig_indices[i])
-            << "Atom index " << i << " mismatch";
+        EXPECT_EQ(recon_indices[i], orig_indices[i]) << "Atom index " << i << " mismatch";
     }
 
     // Verify descriptor values and validity
     const auto& schema = original_batch.Schema();
     for (std::size_t col = 0; col < schema.Size(); ++col) {
-        const auto* orig_values = reinterpret_cast<const double*>(
-            original_batch.ColumnDataAddress(col));
-        const auto* recon_values = reinterpret_cast<const double*>(
-            reconstructed_batch.ColumnDataAddress(col));
-        const auto* orig_validity = reinterpret_cast<const std::uint8_t*>(
-            original_batch.ColumnValidityAddress(col));
-        const auto* recon_validity = reinterpret_cast<const std::uint8_t*>(
-            reconstructed_batch.ColumnValidityAddress(col));
+        const auto* orig_values =
+            reinterpret_cast<const double*>(original_batch.ColumnDataAddress(col));
+        const auto* recon_values =
+            reinterpret_cast<const double*>(reconstructed_batch.ColumnDataAddress(col));
+        const auto* orig_validity =
+            reinterpret_cast<const std::uint8_t*>(original_batch.ColumnValidityAddress(col));
+        const auto* recon_validity =
+            reinterpret_cast<const std::uint8_t*>(reconstructed_batch.ColumnValidityAddress(col));
 
         for (std::size_t i = 0; i < original_atom_count; ++i) {
             EXPECT_EQ(recon_validity[i], orig_validity[i])
@@ -892,12 +862,12 @@ TEST(KallistoBatchArrow, BondDescriptorParquetRoundTrip) {
     const OEChem::OEMolBase& base3 = mol3;
     std::vector<const OEChem::OEMolBase*> mols{&base1, &base2, &base3};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto original_batch = source.CalculateBatch(mols);
 
     ASSERT_EQ(original_batch.Size(), 3u);
     EXPECT_GT(original_batch.SegmentBondCount(0), 0u);
-    EXPECT_EQ(original_batch.SegmentBondCount(1), 0u);  // Empty (skipped heavy)
+    EXPECT_EQ(original_batch.SegmentBondCount(1), 0u); // Empty (skipped heavy)
     EXPECT_GT(original_batch.SegmentBondCount(2), 0u);
 
     const auto original_bond_count = original_batch.BondCount();
@@ -913,39 +883,36 @@ TEST(KallistoBatchArrow, BondDescriptorParquetRoundTrip) {
     EXPECT_EQ(reconstructed_batch.BondCount(), original_bond_count);
 
     for (std::size_t mol = 0; mol < original_batch.Size(); ++mol) {
-        EXPECT_EQ(reconstructed_batch.SegmentBondCount(mol),
-                  original_batch.SegmentBondCount(mol))
+        EXPECT_EQ(reconstructed_batch.SegmentBondCount(mol), original_batch.SegmentBondCount(mol))
             << "Segment " << mol << " bond count mismatch";
     }
 
     // Verify bond endpoints
-    const auto* orig_begin = reinterpret_cast<const std::uint32_t*>(
-        original_batch.BondBeginDataAddress());
-    const auto* recon_begin = reinterpret_cast<const std::uint32_t*>(
-        reconstructed_batch.BondBeginDataAddress());
-    const auto* orig_end = reinterpret_cast<const std::uint32_t*>(
-        original_batch.BondEndDataAddress());
-    const auto* recon_end = reinterpret_cast<const std::uint32_t*>(
-        reconstructed_batch.BondEndDataAddress());
+    const auto* orig_begin =
+        reinterpret_cast<const std::uint32_t*>(original_batch.BondBeginDataAddress());
+    const auto* recon_begin =
+        reinterpret_cast<const std::uint32_t*>(reconstructed_batch.BondBeginDataAddress());
+    const auto* orig_end =
+        reinterpret_cast<const std::uint32_t*>(original_batch.BondEndDataAddress());
+    const auto* recon_end =
+        reinterpret_cast<const std::uint32_t*>(reconstructed_batch.BondEndDataAddress());
 
     for (std::size_t i = 0; i < original_bond_count; ++i) {
-        EXPECT_EQ(recon_begin[i], orig_begin[i])
-            << "Bond " << i << " begin index mismatch";
-        EXPECT_EQ(recon_end[i], orig_end[i])
-            << "Bond " << i << " end index mismatch";
+        EXPECT_EQ(recon_begin[i], orig_begin[i]) << "Bond " << i << " begin index mismatch";
+        EXPECT_EQ(recon_end[i], orig_end[i]) << "Bond " << i << " end index mismatch";
     }
 
     // Verify descriptor values and validity
     const auto& schema = original_batch.Schema();
     for (std::size_t col = 0; col < schema.Size(); ++col) {
-        const auto* orig_values = reinterpret_cast<const double*>(
-            original_batch.ColumnDataAddress(col));
-        const auto* recon_values = reinterpret_cast<const double*>(
-            reconstructed_batch.ColumnDataAddress(col));
-        const auto* orig_validity = reinterpret_cast<const std::uint8_t*>(
-            original_batch.ColumnValidityAddress(col));
-        const auto* recon_validity = reinterpret_cast<const std::uint8_t*>(
-            reconstructed_batch.ColumnValidityAddress(col));
+        const auto* orig_values =
+            reinterpret_cast<const double*>(original_batch.ColumnDataAddress(col));
+        const auto* recon_values =
+            reinterpret_cast<const double*>(reconstructed_batch.ColumnDataAddress(col));
+        const auto* orig_validity =
+            reinterpret_cast<const std::uint8_t*>(original_batch.ColumnValidityAddress(col));
+        const auto* recon_validity =
+            reinterpret_cast<const std::uint8_t*>(reconstructed_batch.ColumnValidityAddress(col));
 
         for (std::size_t i = 0; i < original_bond_count; ++i) {
             EXPECT_EQ(recon_validity[i], orig_validity[i])
@@ -966,7 +933,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsMissingSchemaMetadata) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -985,11 +952,10 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsMissingSchemaMetadata) {
     }
 
     auto schema = arrow::schema(valid_rb->schema()->fields(), metadata_without_schema);
-    auto rb_without_schema = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
+    auto rb_without_schema =
+        arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(rb_without_schema);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(rb_without_schema); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorRejectsNoMetadata) {
@@ -997,7 +963,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNoMetadata) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -1005,11 +971,10 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsNoMetadata) {
 
     // Build record batch with no metadata at all
     auto schema = arrow::schema(valid_rb->schema()->fields(), nullptr);
-    auto rb_without_metadata = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
+    auto rb_without_metadata =
+        arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(rb_without_metadata);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(rb_without_metadata); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsMissingSchemaMetadata) {
@@ -1017,7 +982,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsMissingSchemaMetadata) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -1036,11 +1001,10 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsMissingSchemaMetadata) {
     }
 
     auto schema = arrow::schema(valid_rb->schema()->fields(), metadata_without_schema);
-    auto rb_without_schema = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
+    auto rb_without_schema =
+        arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(rb_without_schema);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(rb_without_schema); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsNoMetadata) {
@@ -1048,7 +1012,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNoMetadata) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -1056,11 +1020,10 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsNoMetadata) {
 
     // Build record batch with no metadata at all
     auto schema = arrow::schema(valid_rb->schema()->fields(), nullptr);
-    auto rb_without_metadata = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
+    auto rb_without_metadata =
+        arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(rb_without_metadata);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(rb_without_metadata); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorRejectsTamperedSchemaId) {
@@ -1068,7 +1031,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsTamperedSchemaId) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -1089,11 +1052,10 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsTamperedSchemaId) {
     }
 
     auto tampered_schema = arrow::schema(valid_rb->schema()->fields(), tampered_metadata);
-    auto tampered_rb = arrow::RecordBatch::Make(tampered_schema, valid_rb->num_rows(), valid_rb->columns());
+    auto tampered_rb =
+        arrow::RecordBatch::Make(tampered_schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(tampered_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(tampered_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, AtomDescriptorRejectsMissingSchemaId) {
@@ -1101,7 +1063,7 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsMissingSchemaId) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoAtomDescriptorSource source;
+    KallistoAtomSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = AtomDescriptorBatchToArrow(batch);
 
@@ -1120,11 +1082,10 @@ TEST(KallistoBatchArrow, AtomDescriptorRejectsMissingSchemaId) {
     }
 
     auto schema = arrow::schema(valid_rb->schema()->fields(), metadata_without_id);
-    auto rb_without_id = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
+    auto rb_without_id =
+        arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        AtomDescriptorBatchFromArrow(rb_without_id);
-    }, std::invalid_argument);
+    EXPECT_THROW({ AtomDescriptorBatchFromArrow(rb_without_id); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsTamperedSchemaId) {
@@ -1132,7 +1093,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsTamperedSchemaId) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -1153,11 +1114,10 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsTamperedSchemaId) {
     }
 
     auto tampered_schema = arrow::schema(valid_rb->schema()->fields(), tampered_metadata);
-    auto tampered_rb = arrow::RecordBatch::Make(tampered_schema, valid_rb->num_rows(), valid_rb->columns());
+    auto tampered_rb =
+        arrow::RecordBatch::Make(tampered_schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(tampered_rb);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(tampered_rb); }, std::invalid_argument);
 }
 
 TEST(KallistoBatchArrow, BondDescriptorRejectsMissingSchemaId) {
@@ -1165,7 +1125,7 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsMissingSchemaId) {
     const OEChem::OEMolBase& base = mol;
     std::vector<const OEChem::OEMolBase*> mols{&base};
 
-    KallistoBondDescriptorSource source;
+    KallistoBondSource source;
     const auto batch = source.CalculateBatch(mols);
     const auto valid_rb = BondDescriptorBatchToArrow(batch);
 
@@ -1184,12 +1144,11 @@ TEST(KallistoBatchArrow, BondDescriptorRejectsMissingSchemaId) {
     }
 
     auto schema = arrow::schema(valid_rb->schema()->fields(), metadata_without_id);
-    auto rb_without_id = arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
+    auto rb_without_id =
+        arrow::RecordBatch::Make(schema, valid_rb->num_rows(), valid_rb->columns());
 
-    EXPECT_THROW({
-        BondDescriptorBatchFromArrow(rb_without_id);
-    }, std::invalid_argument);
+    EXPECT_THROW({ BondDescriptorBatchFromArrow(rb_without_id); }, std::invalid_argument);
 }
 
 } // namespace
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

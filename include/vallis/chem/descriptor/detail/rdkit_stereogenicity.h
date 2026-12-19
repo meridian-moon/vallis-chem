@@ -1,11 +1,11 @@
-#ifndef OEFP_RDKIT_STEREOGENICITY_H
-#define OEFP_RDKIT_STEREOGENICITY_H
+#ifndef VALLIS_DESCRIPTOR_DETAIL_RDKIT_STEREOGENICITY_H
+#define VALLIS_DESCRIPTOR_DETAIL_RDKIT_STEREOGENICITY_H
 
 #include <oechem.h>
 
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor::detail {
 
 /// \brief Per-heavy-atom potential-stereogenicity flags for one molecule.
 ///
@@ -44,6 +44,6 @@ struct RDKitStereogenicity {
 /// \returns Per-heavy-atom stereocenter and stereo-bond-endpoint flags.
 RDKitStereogenicity rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol);
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor::detail
 
-#endif // OEFP_RDKIT_STEREOGENICITY_H
+#endif // VALLIS_DESCRIPTOR_DETAIL_RDKIT_STEREOGENICITY_H

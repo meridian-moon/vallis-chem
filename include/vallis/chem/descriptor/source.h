@@ -1,5 +1,5 @@
-#ifndef OEFP_DESCRIPTOR_SOURCE_H
-#define OEFP_DESCRIPTOR_SOURCE_H
+#ifndef VALLIS_DESCRIPTOR_SOURCE_H
+#define VALLIS_DESCRIPTOR_SOURCE_H
 
 #include "vallis/chem/descriptor/column_request.h"
 #include "vallis/chem/descriptor/compute_context.h"
@@ -10,7 +10,7 @@
 
 #include <memory>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 /// \brief Abstract producer of schema-backed descriptor rows.
 ///
@@ -21,17 +21,17 @@ namespace OEFP {
 /// \note A subclass that overrides any \c Compute overload hides the base's
 ///     other \c Compute overloads on the concrete type (C++ name hiding). A
 ///     subclass that wants direct concrete-type access to all overloads should
-///     bring them in with \c using \c DescriptorSource::Compute;. The calculator
-///     invokes sources through a \c DescriptorSource& reference, so the base
+///     bring them in with \c using \c Source::Compute;. The calculator
+///     invokes sources through a \c Source& reference, so the base
 ///     overloads are always reachable there regardless of name hiding.
-class DescriptorSource {
+class Source {
 public:
-    virtual ~DescriptorSource() = default;
+    virtual ~Source() = default;
 
     /// \brief Return the immutable schema describing computed rows.
     ///
     /// \returns Shared immutable descriptor schema produced by this source.
-    virtual std::shared_ptr<const DescriptorSchema> Schema() const = 0;
+    virtual std::shared_ptr<const descriptor::Schema> Schema() const = 0;
 
     /// \brief Compute a schema-backed descriptor row for one molecule.
     ///
@@ -41,7 +41,7 @@ public:
     ///
     /// \param mol Molecule to describe.
     /// \returns Schema-backed descriptor row for the molecule.
-    virtual DescriptorSet Compute(const OEChem::OEMolBase& mol) const = 0;
+    virtual Row Compute(const OEChem::OEMolBase& mol) const = 0;
 
     /// \brief Optional override enabling shared-intermediate memoization and
     ///     column pruning. Base default ignores ctx and request and calls
@@ -51,30 +51,28 @@ public:
     /// \param ctx Per-molecule cache of shared computation intermediates.
     /// \param request Which columns of this source's schema to compute.
     /// \returns Schema-backed descriptor row for the molecule.
-    virtual DescriptorSet Compute(const OEChem::OEMolBase& mol,
-                                  ComputeContext& ctx,
-                                  const ColumnRequest& request) const;
+    virtual Row Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx,
+                        const ColumnRequest& request) const;
 
     /// \brief Convenience: compute all columns with a caller-provided context.
     ///
     /// \param mol Molecule to describe.
     /// \param ctx Per-molecule cache of shared computation intermediates.
     /// \returns Schema-backed descriptor row for the molecule.
-    DescriptorSet Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx) const;
+    Row Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx) const;
 };
 
 /// \brief Descriptor source producing Mordred-compatible descriptors.
-class MordredDescriptorSource : public DescriptorSource {
+class MordredSource : public Source {
 public:
     // Bring the base convenience overloads into scope so overriding the
     // context/request method below does not hide Compute(mol) or Compute(mol, ctx).
-    using DescriptorSource::Compute;
+    using Source::Compute;
 
-    std::shared_ptr<const DescriptorSchema> Schema() const override;
-    DescriptorSet Compute(const OEChem::OEMolBase& mol) const override;
-    DescriptorSet Compute(const OEChem::OEMolBase& mol,
-                          ComputeContext& ctx,
-                          const ColumnRequest& request) const override;
+    std::shared_ptr<const descriptor::Schema> Schema() const override;
+    Row Compute(const OEChem::OEMolBase& mol) const override;
+    Row Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx,
+                const ColumnRequest& request) const override;
 };
 
 /// \brief Descriptor source producing OpenEye-native molecular properties.
@@ -84,17 +82,16 @@ public:
 /// matching Mordred column) with four genuinely OpenEye-unique columns. The
 /// unique columns use a distinct method from any Mordred column, carry an empty
 /// ``canonical_id``, and are therefore never deduplicated.
-class OpenEyePropertyDescriptorSource : public DescriptorSource {
+class PropertySource : public Source {
 public:
     // Bring the base convenience overloads into scope so overriding the
     // context/request method below does not hide Compute(mol) or Compute(mol, ctx).
-    using DescriptorSource::Compute;
+    using Source::Compute;
 
-    std::shared_ptr<const DescriptorSchema> Schema() const override;
-    DescriptorSet Compute(const OEChem::OEMolBase& mol) const override;
-    DescriptorSet Compute(const OEChem::OEMolBase& mol,
-                          ComputeContext& ctx,
-                          const ColumnRequest& request) const override;
+    std::shared_ptr<const descriptor::Schema> Schema() const override;
+    Row Compute(const OEChem::OEMolBase& mol) const override;
+    Row Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx,
+                const ColumnRequest& request) const override;
 };
 
 /// \brief Descriptor source reproducing RDKit 2D descriptors natively.
@@ -105,17 +102,16 @@ public:
 /// and coexist with conceptually similar Mordred/OpenEye columns; a small
 /// curated set shares a ``canonical_id`` where the computation is provably
 /// identical.
-class RDKitDescriptorSource : public DescriptorSource {
+class RDKitSource : public Source {
 public:
-    using DescriptorSource::Compute;
+    using Source::Compute;
 
-    std::shared_ptr<const DescriptorSchema> Schema() const override;
-    DescriptorSet Compute(const OEChem::OEMolBase& mol) const override;
-    DescriptorSet Compute(const OEChem::OEMolBase& mol,
-                          ComputeContext& ctx,
-                          const ColumnRequest& request) const override;
+    std::shared_ptr<const descriptor::Schema> Schema() const override;
+    Row Compute(const OEChem::OEMolBase& mol) const override;
+    Row Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx,
+                const ColumnRequest& request) const override;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_DESCRIPTOR_SOURCE_H
+#endif // VALLIS_DESCRIPTOR_SOURCE_H

@@ -1,5 +1,5 @@
-#ifndef OEFP_COMPUTE_CONTEXT_H
-#define OEFP_COMPUTE_CONTEXT_H
+#ifndef VALLIS_DESCRIPTOR_COMPUTE_CONTEXT_H
+#define VALLIS_DESCRIPTOR_COMPUTE_CONTEXT_H
 
 #include "vallis/chem/descriptor/detail/mordred_intermediates.h"
 
@@ -10,12 +10,12 @@
 #include <optional>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 /// \brief Per-molecule cache of shared descriptor-computation intermediates.
 ///
 /// A ``ComputeContext`` owns a normalized copy of one molecule (see
-/// :cpp:func:`normalize_molecule`) and memoizes the
+/// :cpp:func:`detail::normalize_molecule`) and memoizes the
 /// expensive intermediates several descriptor groups share (ring-perceived
 /// working molecule, heavy-atom graph, heavy-atom distance matrix, Gasteiger
 /// charges, Crippen contributions, per-atom EState indices, per-atom Labute
@@ -30,7 +30,7 @@ namespace OEFP {
 /// molecule.
 class ComputeContext {
 public:
-    /// \brief Construct a context owning ``normalize_molecule(mol)``.
+    /// \brief Construct a context owning ``detail::normalize_molecule(mol)``.
     ///
     /// The context stores its own normalized copy of ``mol`` (neutral nitro
     /// groups rewritten to RDKit's charged form) and computes every cached
@@ -44,7 +44,7 @@ public:
     /// \brief Return the normalized molecule the context owns and describes.
     ///
     /// The input molecule with neutral nitro groups rewritten to the charged
-    /// [N+](=O)[O-] form (see :cpp:func:`normalize_molecule`). Descriptor
+    /// [N+](=O)[O-] form (see :cpp:func:`detail::normalize_molecule`). Descriptor
     /// sources pass this to their compute entry points so every source
     /// describes the same normalized structure the cached intermediates use.
     ///
@@ -63,7 +63,7 @@ public:
     /// \brief Return the shared Mordred heavy-atom adjacency graph.
     ///
     /// \returns Cached heavy-atom graph built from the owned normalized molecule.
-    const MordredHeavyAtomGraph& HeavyAtomGraph() const;
+    const detail::MordredHeavyAtomGraph& HeavyAtomGraph() const;
 
     /// \brief Return the heavy-atom topological distance matrix.
     ///
@@ -82,16 +82,16 @@ public:
     /// (PartialCharge, PEOE_VSA, BCUT2D_CHG families).
     ///
     /// \returns Cached RDKit-faithful Gasteiger charges for the owned normalized molecule.
-    const MordredGasteigerAtomCharges& GasteigerAtomCharges() const;
+    const detail::MordredGasteigerAtomCharges& GasteigerAtomCharges() const;
 
     /// \brief Return per-atom Crippen logP and molar-refractivity contributions.
     ///
     /// When the molecule has no defined Crippen contributions the cached value
-    /// is a default-constructed :cpp:class:`MordredCrippenAtomContributions`
+    /// is a default-constructed :cpp:class:`detail::MordredCrippenAtomContributions`
     /// (empty vectors), matching today's missing-value behavior downstream.
     ///
     /// \returns Cached Crippen contributions for the owned normalized molecule.
-    const MordredCrippenAtomContributions& CrippenContributions() const;
+    const detail::MordredCrippenAtomContributions& CrippenContributions() const;
 
     /// \brief Per-atom electrotopological-state (EState) indices (RDKit model).
     ///
@@ -122,7 +122,7 @@ public:
     /// all-or-nothing behavior on those inputs.
     ///
     /// \returns Cached BCUT2D extreme eigenvalues for the owned normalized molecule.
-    const MordredBCUTEigenvalues& BCUTEigenvalues() const;
+    const detail::MordredBCUTEigenvalues& BCUTEigenvalues() const;
 
     /// \brief Number of times an intermediate was actually computed (not
     ///     served from cache). Used by tests to prove memoization/sharing.
@@ -134,16 +134,16 @@ public:
 private:
     const OEChem::OEGraphMol mol_;
     mutable std::optional<OEChem::OEGraphMol> ring_perceived_mol_;
-    mutable std::optional<MordredHeavyAtomGraph> heavy_atom_graph_;
+    mutable std::optional<detail::MordredHeavyAtomGraph> heavy_atom_graph_;
     mutable std::optional<std::vector<std::vector<std::int64_t>>> heavy_atom_distances_;
-    mutable std::optional<MordredGasteigerAtomCharges> gasteiger_charges_;
-    mutable std::optional<MordredCrippenAtomContributions> crippen_contributions_;
+    mutable std::optional<detail::MordredGasteigerAtomCharges> gasteiger_charges_;
+    mutable std::optional<detail::MordredCrippenAtomContributions> crippen_contributions_;
     mutable std::optional<std::vector<double>> estate_indices_;
     mutable std::optional<std::vector<double>> labute_atom_contributions_;
-    mutable std::optional<MordredBCUTEigenvalues> bcut_eigenvalues_;
-    mutable std::size_t compute_count_ = 0;  // incremented once per actual computation
+    mutable std::optional<detail::MordredBCUTEigenvalues> bcut_eigenvalues_;
+    mutable std::size_t compute_count_ = 0; // incremented once per actual computation
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_COMPUTE_CONTEXT_H
+#endif // VALLIS_DESCRIPTOR_COMPUTE_CONTEXT_H

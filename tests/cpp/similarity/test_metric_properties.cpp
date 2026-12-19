@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "vallis/chem/similarity/compare.h"
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/similarity/compare.h"
 #include "vallis/chem/similarity/metric.h"
 
 #include <cstdint>
@@ -14,8 +14,7 @@
 // formula that breaks a claimed property fails the build rather than silently making the
 // predicate lie.
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::similarity::test {
 namespace {
 
 constexpr double TRIANGLE_TOLERANCE = 1.0e-12;
@@ -25,10 +24,10 @@ struct LabelledMetric {
     Metric metric;
 };
 
-FingerprintSpec binary_spec(std::uint64_t size_bits) {
-    FingerprintSpec spec;
+fingerprint::Spec binary_spec(std::uint64_t size_bits) {
+    fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = fingerprint::ValueType::Binary;
     spec.source_name = "unit-test";
     spec.source_type = "dense";
     spec.source_version = "1";
@@ -36,16 +35,16 @@ FingerprintSpec binary_spec(std::uint64_t size_bits) {
     return spec;
 }
 
-FingerprintSpec count_spec(std::uint64_t size_bits) {
+fingerprint::Spec count_spec(std::uint64_t size_bits) {
     auto spec = binary_spec(size_bits);
-    spec.value_type = FingerprintValueType::Counted;
+    spec.value_type = fingerprint::ValueType::Counted;
     spec.source_type = "count";
     return spec;
 }
 
 /// \brief Build a fingerprint whose set bits are the set bits of mask.
-OEFP fingerprint_from_mask(std::uint64_t size_bits, std::uint64_t mask) {
-    OEFP fingerprint(binary_spec(size_bits));
+fingerprint::Fingerprint fingerprint_from_mask(std::uint64_t size_bits, std::uint64_t mask) {
+    fingerprint::Fingerprint fingerprint(binary_spec(size_bits));
     for (std::uint64_t bit = 0; bit < 64u && (mask >> bit) != 0u; ++bit) {
         if (((mask >> bit) & 1u) != 0u) {
             fingerprint.SetBit(bit);
@@ -54,7 +53,7 @@ OEFP fingerprint_from_mask(std::uint64_t size_bits, std::uint64_t mask) {
     return fingerprint;
 }
 
-OEFPCount count_from_values(const std::vector<std::uint32_t>& values) {
+fingerprint::CountFingerprint count_from_values(const std::vector<std::uint32_t>& values) {
     std::vector<std::uint32_t> indices;
     std::vector<std::uint32_t> counts;
     for (std::uint32_t index = 0; index < values.size(); ++index) {
@@ -63,7 +62,8 @@ OEFPCount count_from_values(const std::vector<std::uint32_t>& values) {
             counts.push_back(values[index]);
         }
     }
-    return OEFPCount(count_spec(values.size()), std::move(indices), std::move(counts));
+    return fingerprint::CountFingerprint(count_spec(values.size()), std::move(indices),
+                                         std::move(counts));
 }
 
 std::vector<LabelledMetric> boolean_metrics() {
@@ -98,22 +98,25 @@ std::vector<LabelledMetric> numeric_metrics() {
         {"canberra", Metric::Canberra()},
         {"bray_curtis", Metric::BrayCurtis()},
         {"standardized_euclidean", Metric::StandardizedEuclidean({1.0, 2.0, 4.0})},
-        {"mahalanobis",
-         Metric::Mahalanobis({
-             2.0, 0.0, 0.0,
-             0.0, 1.0, 0.0,
-             0.0, 0.0, 3.0,
-         })},
+        {"mahalanobis", Metric::Mahalanobis({
+                            2.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            1.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            3.0,
+                        })},
     };
 }
 
 /// \brief Report whether every pair in the cached matrix satisfies d(a, c) <= d(a, b) + d(b, c).
 ///
 /// On violation, witness receives the offending triple.
-bool measure_triangle_inequality(
-    const std::vector<double>& distances,
-    std::size_t count,
-    std::string& witness) {
+bool measure_triangle_inequality(const std::vector<double>& distances, std::size_t count,
+                                 std::string& witness) {
     for (std::size_t a = 0; a < count; ++a) {
         for (std::size_t b = 0; b < count; ++b) {
             const auto first_leg = distances[a * count + b];
@@ -121,9 +124,9 @@ bool measure_triangle_inequality(
                 const auto direct = distances[a * count + c];
                 const auto detour = first_leg + distances[b * count + c];
                 if (direct > detour + TRIANGLE_TOLERANCE) {
-                    witness = "triple (" + std::to_string(a) + ", " + std::to_string(b) + ", "
-                        + std::to_string(c) + "): " + std::to_string(direct) + " > "
-                        + std::to_string(detour);
+                    witness = "triple (" + std::to_string(a) + ", " + std::to_string(b) + ", " +
+                              std::to_string(c) + "): " + std::to_string(direct) + " > " +
+                              std::to_string(detour);
                     return false;
                 }
             }
@@ -149,7 +152,7 @@ TEST(MetricPropertyTest, BooleanMetricsMatchTheirPredicatesOverEveryFiveBitVecto
     constexpr std::uint64_t WIDTH = 5;
     constexpr std::size_t COUNT = std::size_t{1} << WIDTH;
 
-    std::vector<OEFP> vectors;
+    std::vector<fingerprint::Fingerprint> vectors;
     vectors.reserve(COUNT);
     for (std::uint64_t mask = 0; mask < COUNT; ++mask) {
         vectors.push_back(fingerprint_from_mask(WIDTH, mask));
@@ -159,7 +162,7 @@ TEST(MetricPropertyTest, BooleanMetricsMatchTheirPredicatesOverEveryFiveBitVecto
         std::vector<double> distances(COUNT * COUNT);
         for (std::size_t a = 0; a < COUNT; ++a) {
             for (std::size_t b = 0; b < COUNT; ++b) {
-                distances[a * COUNT + b] = Compare(vectors[a], vectors[b], entry.metric);
+                distances[a * COUNT + b] = compare(vectors[a], vectors[b], entry.metric);
             }
         }
 
@@ -167,9 +170,8 @@ TEST(MetricPropertyTest, BooleanMetricsMatchTheirPredicatesOverEveryFiveBitVecto
             << entry.label;
 
         std::string witness;
-        EXPECT_EQ(
-            measure_triangle_inequality(distances, COUNT, witness),
-            entry.metric.SatisfiesTriangleInequality())
+        EXPECT_EQ(measure_triangle_inequality(distances, COUNT, witness),
+                  entry.metric.SatisfiesTriangleInequality())
             << entry.label << " " << witness;
     }
 }
@@ -178,7 +180,7 @@ TEST(MetricPropertyTest, NumericMetricsMatchTheirPredicatesOverEveryThreeByThree
     constexpr std::uint32_t MAX_COUNT = 2;
     constexpr std::size_t COUNT = 27; // Three dimensions, counts drawn from {0, 1, 2}.
 
-    std::vector<OEFPCount> vectors;
+    std::vector<fingerprint::CountFingerprint> vectors;
     vectors.reserve(COUNT);
     for (std::uint32_t x = 0; x <= MAX_COUNT; ++x) {
         for (std::uint32_t y = 0; y <= MAX_COUNT; ++y) {
@@ -193,7 +195,7 @@ TEST(MetricPropertyTest, NumericMetricsMatchTheirPredicatesOverEveryThreeByThree
         std::vector<double> distances(COUNT * COUNT);
         for (std::size_t a = 0; a < COUNT; ++a) {
             for (std::size_t b = 0; b < COUNT; ++b) {
-                distances[a * COUNT + b] = Compare(vectors[a], vectors[b], entry.metric);
+                distances[a * COUNT + b] = compare(vectors[a], vectors[b], entry.metric);
             }
         }
 
@@ -201,9 +203,8 @@ TEST(MetricPropertyTest, NumericMetricsMatchTheirPredicatesOverEveryThreeByThree
             << entry.label;
 
         std::string witness;
-        EXPECT_EQ(
-            measure_triangle_inequality(distances, COUNT, witness),
-            entry.metric.SatisfiesTriangleInequality())
+        EXPECT_EQ(measure_triangle_inequality(distances, COUNT, witness),
+                  entry.metric.SatisfiesTriangleInequality())
             << entry.label << " " << witness;
     }
 }
@@ -224,15 +225,13 @@ TEST(MetricPropertyTest, NestedSetsViolateTheTriangleInequalityAtEveryWidth) {
         const auto c = fingerprint_from_mask(width, 0b10);
 
         for (const auto& entry : violators) {
-            const auto direct = Compare(a, c, entry.metric);
-            const auto detour = Compare(a, b, entry.metric) + Compare(b, c, entry.metric);
+            const auto direct = compare(a, c, entry.metric);
+            const auto detour = compare(a, b, entry.metric) + compare(b, c, entry.metric);
 
-            EXPECT_GT(direct, detour + TRIANGLE_TOLERANCE)
-                << entry.label << " at width " << width;
+            EXPECT_GT(direct, detour + TRIANGLE_TOLERANCE) << entry.label << " at width " << width;
             EXPECT_FALSE(entry.metric.SatisfiesTriangleInequality()) << entry.label;
         }
     }
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::similarity::test

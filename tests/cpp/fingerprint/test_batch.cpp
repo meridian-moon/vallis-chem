@@ -7,14 +7,13 @@
 #include <string>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 namespace {
 
-FingerprintSpec binary_spec(std::uint64_t size_bits) {
-    FingerprintSpec spec;
+fingerprint::Spec binary_spec(std::uint64_t size_bits) {
+    fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     spec.source_name = "unit-test";
     spec.source_type = "dense";
     spec.source_version = "1";
@@ -23,17 +22,17 @@ FingerprintSpec binary_spec(std::uint64_t size_bits) {
 }
 } // namespace
 
-TEST(OEFPBatchTest, BuildsContiguousRowsFromFingerprints) {
+TEST(BatchTest, BuildsContiguousRowsFromFingerprints) {
     auto spec = binary_spec(128);
-    auto a = OEFP(spec);
+    auto a = fingerprint::Fingerprint(spec);
     a.SetBit(0);
     a.SetBit(64);
-    auto b = OEFP(spec);
+    auto b = fingerprint::Fingerprint(spec);
     b.SetBit(1);
     b.SetBit(65);
     b.SetBit(127);
 
-    OEFPBatch batch = OEFPBatch::FromFingerprints({a, b});
+    Batch batch = Batch::FromFingerprints({a, b});
 
     EXPECT_EQ(batch.Spec(), spec);
     EXPECT_EQ(batch.Size(), 2u);
@@ -50,12 +49,12 @@ TEST(OEFPBatchTest, BuildsContiguousRowsFromFingerprints) {
     EXPECT_EQ(batch.PopCounts(), (std::vector<std::uint32_t>{2u, 3u}));
 }
 
-TEST(OEFPBatchTest, AppendsToExplicitSpecEmptyBatch) {
+TEST(BatchTest, AppendsToExplicitSpecEmptyBatch) {
     auto spec = binary_spec(128);
-    OEFP fp(spec);
+    fingerprint::Fingerprint fp(spec);
     fp.SetBit(7);
     fp.SetBit(70);
-    OEFPBatch batch(spec);
+    Batch batch(spec);
 
     batch.Append(fp);
 
@@ -67,10 +66,10 @@ TEST(OEFPBatchTest, AppendsToExplicitSpecEmptyBatch) {
     EXPECT_EQ(batch.RowWords(0)[1], fp.Words()[1]);
 }
 
-TEST(OEFPBatchTest, EmptyBatchKeepsSpecAndHasNoRows) {
+TEST(BatchTest, EmptyBatchKeepsSpecAndHasNoRows) {
     auto spec = binary_spec(256);
 
-    OEFPBatch batch(spec);
+    Batch batch(spec);
 
     EXPECT_EQ(batch.Spec(), spec);
     EXPECT_EQ(batch.Size(), 0u);
@@ -81,10 +80,10 @@ TEST(OEFPBatchTest, EmptyBatchKeepsSpecAndHasNoRows) {
     EXPECT_TRUE(batch.PopCounts().empty());
 }
 
-TEST(OEFPBatchTest, ExplicitZeroBitEmptyBatchIsAllowed) {
+TEST(BatchTest, ExplicitZeroBitEmptyBatchIsAllowed) {
     auto spec = binary_spec(0);
 
-    OEFPBatch batch(spec);
+    Batch batch(spec);
 
     EXPECT_EQ(batch.Spec(), spec);
     EXPECT_EQ(batch.Size(), 0u);
@@ -93,8 +92,8 @@ TEST(OEFPBatchTest, ExplicitZeroBitEmptyBatchIsAllowed) {
     EXPECT_EQ(batch.WordCount(), 0u);
 }
 
-TEST(OEFPBatchTest, EmptyFromFingerprintsReturnsDefaultBatch) {
-    OEFPBatch batch = OEFPBatch::FromFingerprints({});
+TEST(BatchTest, EmptyFromFingerprintsReturnsDefaultBatch) {
+    Batch batch = Batch::FromFingerprints({});
 
     EXPECT_EQ(batch.Size(), 0u);
     EXPECT_EQ(batch.SizeBits(), 0u);
@@ -104,10 +103,10 @@ TEST(OEFPBatchTest, EmptyFromFingerprintsReturnsDefaultBatch) {
     EXPECT_TRUE(batch.PopCounts().empty());
 }
 
-TEST(OEFPBatchTest, AppendRejectsZeroWidthFingerprints) {
+TEST(BatchTest, AppendRejectsZeroWidthFingerprints) {
     auto spec = binary_spec(0);
-    OEFP fp(spec);
-    OEFPBatch batch(spec);
+    fingerprint::Fingerprint fp(spec);
+    Batch batch(spec);
 
     EXPECT_THROW(batch.Append(fp), std::invalid_argument);
     EXPECT_EQ(batch.Size(), 0u);
@@ -115,49 +114,49 @@ TEST(OEFPBatchTest, AppendRejectsZeroWidthFingerprints) {
     EXPECT_TRUE(batch.PopCounts().empty());
 }
 
-TEST(OEFPBatchTest, FromFingerprintsRejectsZeroWidthFingerprints) {
-    OEFP fp(binary_spec(0));
+TEST(BatchTest, FromFingerprintsRejectsZeroWidthFingerprints) {
+    fingerprint::Fingerprint fp(binary_spec(0));
 
-    EXPECT_THROW(OEFPBatch::FromFingerprints({fp}), std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp}), std::invalid_argument);
 }
 
-TEST(OEFPBatchTest, AppendRejectsMismatchedSpecs) {
-    OEFPBatch batch(binary_spec(64));
-    OEFP mismatched(binary_spec(128));
+TEST(BatchTest, AppendRejectsMismatchedSpecs) {
+    Batch batch(binary_spec(64));
+    fingerprint::Fingerprint mismatched(binary_spec(128));
 
     EXPECT_THROW(batch.Append(mismatched), std::invalid_argument);
 }
 
-TEST(OEFPBatchTest, AppendRejectsMetadataMismatchWithSameBitSize) {
+TEST(BatchTest, AppendRejectsMetadataMismatchWithSameBitSize) {
     auto spec = binary_spec(64);
     auto mismatched_spec = spec;
     mismatched_spec.source_version = "2";
-    OEFPBatch batch(spec);
-    OEFP mismatched(mismatched_spec);
+    Batch batch(spec);
+    fingerprint::Fingerprint mismatched(mismatched_spec);
 
     EXPECT_THROW(batch.Append(mismatched), std::invalid_argument);
 }
 
-TEST(OEFPBatchTest, FromFingerprintsRejectsMismatchedSpecs) {
-    auto a = OEFP(binary_spec(64));
-    auto b = OEFP(binary_spec(128));
+TEST(BatchTest, FromFingerprintsRejectsMismatchedSpecs) {
+    auto a = fingerprint::Fingerprint(binary_spec(64));
+    auto b = fingerprint::Fingerprint(binary_spec(128));
 
-    EXPECT_THROW(OEFPBatch::FromFingerprints({a, b}), std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({a, b}), std::invalid_argument);
 }
 
-TEST(OEFPBatchTest, FromFingerprintsRejectsMetadataMismatchWithSameBitSize) {
+TEST(BatchTest, FromFingerprintsRejectsMetadataMismatchWithSameBitSize) {
     auto spec = binary_spec(64);
     auto mismatched_spec = spec;
     mismatched_spec.parameters = "different";
-    auto a = OEFP(spec);
-    auto b = OEFP(mismatched_spec);
+    auto a = fingerprint::Fingerprint(spec);
+    auto b = fingerprint::Fingerprint(mismatched_spec);
 
-    EXPECT_THROW(OEFPBatch::FromFingerprints({a, b}), std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({a, b}), std::invalid_argument);
 }
 
-TEST(OEFPBatchTest, RowAccessRejectsOutOfRangeRows) {
-    OEFPBatch empty(binary_spec(64));
-    OEFPBatch batch = OEFPBatch::FromFingerprints({OEFP(binary_spec(64))});
+TEST(BatchTest, RowAccessRejectsOutOfRangeRows) {
+    Batch empty(binary_spec(64));
+    Batch batch = Batch::FromFingerprints({fingerprint::Fingerprint(binary_spec(64))});
 
     EXPECT_THROW(static_cast<void>(empty.RowWords(0)), std::out_of_range);
     EXPECT_THROW(static_cast<void>(empty.PopCount(0)), std::out_of_range);
@@ -165,17 +164,17 @@ TEST(OEFPBatchTest, RowAccessRejectsOutOfRangeRows) {
     EXPECT_THROW(static_cast<void>(batch.PopCount(1)), std::out_of_range);
 }
 
-TEST(OEFPBatchTest, PointerHelpersExposeEmptyAndNonEmptyStorage) {
-    OEFPBatch empty(binary_spec(64));
+TEST(BatchTest, PointerHelpersExposeEmptyAndNonEmptyStorage) {
+    Batch empty(binary_spec(64));
 
     EXPECT_EQ(empty.WordData(), nullptr);
     EXPECT_EQ(empty.PopCountData(), nullptr);
     EXPECT_EQ(empty.WordDataAddress(), 0u);
     EXPECT_EQ(empty.PopCountDataAddress(), 0u);
 
-    OEFP fp(binary_spec(64));
+    fingerprint::Fingerprint fp(binary_spec(64));
     fp.SetBit(3);
-    OEFPBatch batch = OEFPBatch::FromFingerprints({fp});
+    Batch batch = Batch::FromFingerprints({fp});
 
     EXPECT_EQ(batch.WordData(), batch.Words().data());
     EXPECT_EQ(batch.PopCountData(), batch.PopCounts().data());
@@ -183,5 +182,4 @@ TEST(OEFPBatchTest, PointerHelpersExposeEmptyAndNonEmptyStorage) {
     EXPECT_EQ(batch.PopCountDataAddress(), reinterpret_cast<std::uintptr_t>(batch.PopCountData()));
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

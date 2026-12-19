@@ -8,13 +8,12 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 
-FingerprintSpec binary_spec(std::uint64_t size_bits) {
-    FingerprintSpec spec;
+fingerprint::Spec binary_spec(std::uint64_t size_bits) {
+    fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     spec.source_name = "unit-test";
     spec.source_type = "dense";
     spec.source_version = "1";
@@ -22,31 +21,27 @@ FingerprintSpec binary_spec(std::uint64_t size_bits) {
     return spec;
 }
 
-FingerprintSpec counted_spec(std::uint64_t size_bits) {
+fingerprint::Spec counted_spec(std::uint64_t size_bits) {
     auto spec = binary_spec(size_bits);
-    spec.value_type = FingerprintValueType::Counted;
+    spec.value_type = ValueType::Counted;
     return spec;
 }
 
 TEST(FingerprintTest, DenseWordCountReturnsExpectedStorageWidth) {
-    EXPECT_EQ(DenseWordCount(0), 0u);
-    EXPECT_EQ(DenseWordCount(1), 1u);
-    EXPECT_EQ(DenseWordCount(64), 1u);
-    EXPECT_EQ(DenseWordCount(65), 2u);
-    EXPECT_EQ(DenseWordCount(128), 2u);
+    EXPECT_EQ(dense_word_count(0), 0u);
+    EXPECT_EQ(dense_word_count(1), 1u);
+    EXPECT_EQ(dense_word_count(64), 1u);
+    EXPECT_EQ(dense_word_count(65), 2u);
+    EXPECT_EQ(dense_word_count(128), 2u);
 }
 
 TEST(FingerprintTest, InitializesZeroWordsForBoundarySizes) {
     const std::vector<std::pair<std::uint64_t, std::size_t>> cases = {
-        {0, 0},
-        {1, 1},
-        {64, 1},
-        {65, 2},
-        {128, 2},
+        {0, 0}, {1, 1}, {64, 1}, {65, 2}, {128, 2},
     };
 
     for (const auto& [size_bits, word_count] : cases) {
-        OEFP fingerprint(binary_spec(size_bits));
+        fingerprint::Fingerprint fingerprint(binary_spec(size_bits));
 
         EXPECT_EQ(fingerprint.SizeBits(), size_bits);
         EXPECT_EQ(fingerprint.WordCount(), word_count);
@@ -58,7 +53,7 @@ TEST(FingerprintTest, InitializesZeroWordsForBoundarySizes) {
 }
 
 TEST(FingerprintTest, DefaultConstructsAsEmptyBinaryFingerprint) {
-    const OEFP fingerprint;
+    const fingerprint::Fingerprint fingerprint;
 
     EXPECT_EQ(fingerprint.SizeBits(), 0u);
     EXPECT_EQ(fingerprint.WordCount(), 0u);
@@ -67,7 +62,7 @@ TEST(FingerprintTest, DefaultConstructsAsEmptyBinaryFingerprint) {
 }
 
 TEST(FingerprintTest, SetsTestsAndClearsBitsAcrossWordBoundaries) {
-    OEFP fingerprint(binary_spec(130));
+    fingerprint::Fingerprint fingerprint(binary_spec(130));
 
     fingerprint.SetBit(0);
     fingerprint.SetBit(63);
@@ -95,8 +90,8 @@ TEST(FingerprintTest, SetsTestsAndClearsBitsAcrossWordBoundaries) {
 }
 
 TEST(FingerprintTest, BitOperationsRejectOutOfRangeIndexes) {
-    OEFP empty(binary_spec(0));
-    OEFP fingerprint(binary_spec(3));
+    fingerprint::Fingerprint empty(binary_spec(0));
+    fingerprint::Fingerprint fingerprint(binary_spec(3));
 
     EXPECT_THROW(empty.SetBit(0), std::out_of_range);
     EXPECT_THROW(empty.ClearBit(0), std::out_of_range);
@@ -107,28 +102,31 @@ TEST(FingerprintTest, BitOperationsRejectOutOfRangeIndexes) {
 }
 
 TEST(FingerprintTest, WordAccessRejectsOutOfRangeIndexes) {
-    OEFP fingerprint(binary_spec(65));
+    fingerprint::Fingerprint fingerprint(binary_spec(65));
 
     EXPECT_THROW(static_cast<void>(fingerprint.Word(2)), std::out_of_range);
     EXPECT_THROW(fingerprint.SetWord(2, 0ULL), std::out_of_range);
 }
 
 TEST(FingerprintTest, ConstructorValidatesWordCount) {
-    EXPECT_THROW(OEFP(binary_spec(65), std::vector<std::uint64_t>{0ULL}), std::invalid_argument);
+    EXPECT_THROW(fingerprint::Fingerprint(binary_spec(65), std::vector<std::uint64_t>{0ULL}),
+                 std::invalid_argument);
     EXPECT_THROW(
-        OEFP(binary_spec(65), std::vector<std::uint64_t>{0ULL, 0ULL, 0ULL}),
+        fingerprint::Fingerprint(binary_spec(65), std::vector<std::uint64_t>{0ULL, 0ULL, 0ULL}),
         std::invalid_argument);
 
-    EXPECT_NO_THROW(OEFP(binary_spec(65), std::vector<std::uint64_t>{0ULL, 0ULL}));
+    EXPECT_NO_THROW(
+        fingerprint::Fingerprint(binary_spec(65), std::vector<std::uint64_t>{0ULL, 0ULL}));
 }
 
 TEST(FingerprintTest, ConstructorsRejectCountedSpecs) {
-    EXPECT_THROW(OEFP(counted_spec(64)), std::invalid_argument);
-    EXPECT_THROW(OEFP(counted_spec(64), std::vector<std::uint64_t>{0ULL}), std::invalid_argument);
+    EXPECT_THROW(fingerprint::Fingerprint(counted_spec(64)), std::invalid_argument);
+    EXPECT_THROW(fingerprint::Fingerprint(counted_spec(64), std::vector<std::uint64_t>{0ULL}),
+                 std::invalid_argument);
 }
 
 TEST(FingerprintTest, MasksUnusedHighBitsInFinalWord) {
-    OEFP fingerprint(binary_spec(65), std::vector<std::uint64_t>{~0ULL, ~0ULL});
+    fingerprint::Fingerprint fingerprint(binary_spec(65), std::vector<std::uint64_t>{~0ULL, ~0ULL});
 
     EXPECT_EQ(fingerprint.Word(0), ~0ULL);
     EXPECT_EQ(fingerprint.Word(1), 1ULL);
@@ -140,7 +138,7 @@ TEST(FingerprintTest, MasksUnusedHighBitsInFinalWord) {
 }
 
 TEST(FingerprintTest, SetsAndReadsWordsWithFinalWordMasking) {
-    OEFP fingerprint(binary_spec(130));
+    fingerprint::Fingerprint fingerprint(binary_spec(130));
 
     fingerprint.SetWord(0, ~0ULL);
     fingerprint.SetWord(1, 0x1234ULL);
@@ -152,7 +150,7 @@ TEST(FingerprintTest, SetsAndReadsWordsWithFinalWordMasking) {
 }
 
 TEST(FingerprintTest, CountsOnBits) {
-    OEFP fingerprint(binary_spec(130));
+    fingerprint::Fingerprint fingerprint(binary_spec(130));
 
     EXPECT_EQ(fingerprint.CountOnBits(), 0U);
 
@@ -169,7 +167,7 @@ TEST(FingerprintTest, CountsOnBits) {
 }
 
 TEST(FingerprintTest, CountOnBitsStaysStableForRepeatedBitMutations) {
-    OEFP fingerprint(binary_spec(130));
+    fingerprint::Fingerprint fingerprint(binary_spec(130));
 
     fingerprint.SetBit(64);
     fingerprint.SetBit(64);
@@ -181,7 +179,7 @@ TEST(FingerprintTest, CountOnBitsStaysStableForRepeatedBitMutations) {
 }
 
 TEST(FingerprintTest, SetWordUpdatesCachedPopcount) {
-    OEFP fingerprint(binary_spec(130));
+    fingerprint::Fingerprint fingerprint(binary_spec(130));
 
     fingerprint.SetWord(0, ~0ULL);
     EXPECT_EQ(fingerprint.CountOnBits(), 64U);
@@ -195,13 +193,13 @@ TEST(FingerprintTest, SetWordUpdatesCachedPopcount) {
 }
 
 TEST(FingerprintTest, ComparesSpecsAndWordsForEquality) {
-    OEFP first(binary_spec(65));
-    OEFP same(binary_spec(65));
-    OEFP different_size(binary_spec(64));
+    fingerprint::Fingerprint first(binary_spec(65));
+    fingerprint::Fingerprint same(binary_spec(65));
+    fingerprint::Fingerprint different_size(binary_spec(64));
 
     auto different_metadata_spec = binary_spec(65);
     different_metadata_spec.source_version = "2";
-    OEFP different_metadata(different_metadata_spec);
+    fingerprint::Fingerprint different_metadata(different_metadata_spec);
 
     first.SetBit(64);
     same.SetBit(64);
@@ -231,5 +229,4 @@ TEST(FingerprintTest, IgnoresSourceTypeIdWhenMetadataIsAbsent) {
     EXPECT_NE(first, second);
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

@@ -1,5 +1,5 @@
-#ifndef OEFP_DESCRIPTOR_ARROW_H
-#define OEFP_DESCRIPTOR_ARROW_H
+#ifndef VALLIS_DESCRIPTOR_ARROW_H
+#define VALLIS_DESCRIPTOR_ARROW_H
 
 #include "vallis/chem/descriptor/batch.h"
 
@@ -10,24 +10,24 @@ namespace arrow {
 class RecordBatch;
 }
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 /// \brief Convert a schema-backed scalar descriptor batch to an Arrow record batch.
 ///
-/// The Arrow schema stores OEFP descriptor metadata so the descriptor schema can
+/// The Arrow schema stores descriptor metadata (oefp's metadata keys) so the descriptor schema can
 /// be reconstructed without relying on Arrow field types alone.
 ///
 /// \param batch Schema-backed descriptor batch with scalar columns.
 /// \returns Arrow record batch containing one column per descriptor definition.
 /// \throws std::invalid_argument: When the batch cannot be represented as scalar Arrow data.
-std::shared_ptr<arrow::RecordBatch> ToArrowRecordBatch(const DescriptorBatch& batch);
+std::shared_ptr<arrow::RecordBatch> ToArrowRecordBatch(const Batch& batch);
 
-/// \brief Convert an Arrow record batch with OEFP metadata to a descriptor batch.
+/// \brief Convert an Arrow record batch with oefp's metadata keys to a descriptor batch.
 ///
 /// \param batch Arrow record batch produced by ``ToArrowRecordBatch``.
 /// \returns Schema-backed descriptor batch reconstructed from Arrow columns.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
-DescriptorBatch FromArrowRecordBatch(const std::shared_ptr<arrow::RecordBatch>& batch);
+Batch FromArrowRecordBatch(const std::shared_ptr<arrow::RecordBatch>& batch);
 
 /// \brief Write a descriptor batch to an Arrow IPC file.
 ///
@@ -35,7 +35,7 @@ DescriptorBatch FromArrowRecordBatch(const std::shared_ptr<arrow::RecordBatch>& 
 /// \param path Destination file path.
 /// \throws std::invalid_argument: When the batch cannot be represented as scalar Arrow data.
 /// \throws std::runtime_error: When Arrow cannot write the file.
-void WriteDescriptorIpc(const DescriptorBatch& batch, const std::string& path);
+void WriteDescriptorIpc(const Batch& batch, const std::string& path);
 
 /// \brief Read a descriptor batch from an Arrow IPC file.
 ///
@@ -43,7 +43,7 @@ void WriteDescriptorIpc(const DescriptorBatch& batch, const std::string& path);
 /// \returns Schema-backed descriptor batch reconstructed from Arrow IPC data.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
 /// \throws std::runtime_error: When Arrow cannot read the file.
-DescriptorBatch ReadDescriptorIpc(const std::string& path);
+Batch ReadDescriptorIpc(const std::string& path);
 
 /// \brief Write a descriptor batch to a Parquet file.
 ///
@@ -51,7 +51,7 @@ DescriptorBatch ReadDescriptorIpc(const std::string& path);
 /// \param path Destination file path.
 /// \throws std::invalid_argument: When the batch cannot be represented as scalar Arrow data.
 /// \throws std::runtime_error: When Arrow or Parquet cannot write the file.
-void WriteDescriptorParquet(const DescriptorBatch& batch, const std::string& path);
+void WriteDescriptorParquet(const Batch& batch, const std::string& path);
 
 /// \brief Read a descriptor batch from a Parquet file.
 ///
@@ -59,8 +59,8 @@ void WriteDescriptorParquet(const DescriptorBatch& batch, const std::string& pat
 /// \returns Schema-backed descriptor batch reconstructed from Parquet data.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
 /// \throws std::runtime_error: When Arrow or Parquet cannot read the file.
-DescriptorBatch ReadDescriptorParquet(const std::string& path);
+Batch ReadDescriptorParquet(const std::string& path);
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_DESCRIPTOR_ARROW_H
+#endif // VALLIS_DESCRIPTOR_ARROW_H

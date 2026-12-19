@@ -1,11 +1,8 @@
 #include "vallis/chem/descriptor/detail/stereo.h"
 
-namespace OEFP {
-namespace detail {
+namespace vallis::chem::descriptor::detail {
 
-AtomStereoLabel PerceiveAtomStereo(
-    const OEChem::OEMolBase& mol,
-    const OEChem::OEAtomBase& atom) {
+AtomStereoLabel perceive_atom_stereo(const OEChem::OEMolBase& mol, const OEChem::OEAtomBase& atom) {
     const auto cip = OEChem::OEPerceiveCIPStereo(mol, &atom);
     if (cip == OEChem::OECIPAtomStereo::R) {
         return AtomStereoLabel::R;
@@ -19,9 +16,7 @@ AtomStereoLabel PerceiveAtomStereo(
     return AtomStereoLabel::None;
 }
 
-BondStereoLabel PerceiveBondStereo(
-    const OEChem::OEMolBase& mol,
-    const OEChem::OEBondBase& bond) {
+BondStereoLabel perceive_bond_stereo(const OEChem::OEMolBase& mol, const OEChem::OEBondBase& bond) {
     const auto cip = OEChem::OEPerceiveCIPStereo(mol, &bond);
     if (cip == OEChem::OECIPBondStereo::E) {
         return BondStereoLabel::E;
@@ -34,7 +29,7 @@ BondStereoLabel PerceiveBondStereo(
     return BondStereoLabel::None;
 }
 
-std::uint32_t AtomPairChiralityBits(AtomStereoLabel label) {
+std::uint32_t atom_pair_chirality_bits(AtomStereoLabel label) {
     if (label == AtomStereoLabel::R) {
         return 1u;
     }
@@ -44,7 +39,7 @@ std::uint32_t AtomPairChiralityBits(AtomStereoLabel label) {
     return 0u;
 }
 
-std::uint32_t MorganAtomChiralityValue(AtomStereoLabel label) {
+std::uint32_t morgan_atom_chirality_value(AtomStereoLabel label) {
     if (label == AtomStereoLabel::R) {
         return 3u;
     }
@@ -54,7 +49,7 @@ std::uint32_t MorganAtomChiralityValue(AtomStereoLabel label) {
     return 1u;
 }
 
-std::int32_t MorganDoubleBondStereoValue(BondStereoLabel label) {
+std::int32_t morgan_double_bond_stereo_value(BondStereoLabel label) {
     if (label == BondStereoLabel::E) {
         return 3;
     }
@@ -67,5 +62,4 @@ std::int32_t MorganDoubleBondStereoValue(BondStereoLabel label) {
     return 0;
 }
 
-} // namespace detail
-} // namespace OEFP
+} // namespace vallis::chem::descriptor::detail

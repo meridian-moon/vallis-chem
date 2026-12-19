@@ -3,11 +3,11 @@
 #include <stdexcept>
 #include <utility>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 namespace {
 
-FingerprintSpec validate_sparse_batch_spec(FingerprintSpec spec) {
-    if (spec.value_type != FingerprintValueType::Binary) {
+fingerprint::Spec validate_sparse_batch_spec(fingerprint::Spec spec) {
+    if (spec.value_type != ValueType::Binary) {
         throw std::invalid_argument("OEFPSparseBatch supports binary fingerprints only.");
     }
     return spec;
@@ -22,24 +22,22 @@ std::uint64_t pointer_address(const void* data) {
 
 } // namespace
 
-OEFPSparseBatch::OEFPSparseBatch(FingerprintSpec spec)
-    : spec_(validate_sparse_batch_spec(std::move(spec))) {
-}
+SparseBatch::SparseBatch(fingerprint::Spec spec)
+    : spec_(validate_sparse_batch_spec(std::move(spec))) {}
 
-OEFPSparseBatch OEFPSparseBatch::FromFingerprints(
-    const std::vector<::OEFP::OEFPSparse>& fingerprints) {
+SparseBatch SparseBatch::FromFingerprints(const std::vector<SparseFingerprint>& fingerprints) {
     if (fingerprints.empty()) {
-        return OEFPSparseBatch();
+        return SparseBatch();
     }
 
-    OEFPSparseBatch batch(fingerprints.front().Spec());
+    SparseBatch batch(fingerprints.front().Spec());
     for (const auto& fp : fingerprints) {
         batch.Append(fp);
     }
     return batch;
 }
 
-void OEFPSparseBatch::Append(const OEFPSparse& fp) {
+void SparseBatch::Append(const SparseFingerprint& fp) {
     ValidateFingerprint(fp);
 
     auto next_indices = indices_;
@@ -52,33 +50,27 @@ void OEFPSparseBatch::Append(const OEFPSparse& fp) {
     row_offsets_ = std::move(next_offsets);
 }
 
-const FingerprintSpec& OEFPSparseBatch::Spec() const {
-    return spec_;
-}
+const fingerprint::Spec& SparseBatch::Spec() const { return spec_; }
 
-std::size_t OEFPSparseBatch::Size() const {
+std::size_t SparseBatch::Size() const {
     return row_offsets_.empty() ? 0u : row_offsets_.size() - 1u;
 }
 
-std::uint64_t OEFPSparseBatch::SizeBits() const {
-    return spec_.size_bits;
-}
+std::uint64_t SparseBatch::SizeBits() const { return spec_.size_bits; }
 
-std::size_t OEFPSparseBatch::EntryCount() const {
-    return indices_.size();
-}
+std::size_t SparseBatch::EntryCount() const { return indices_.size(); }
 
-std::uint64_t OEFPSparseBatch::RowOffset(std::size_t row) const {
+std::uint64_t SparseBatch::RowOffset(std::size_t row) const {
     CheckOffsetIndex(row);
     return row_offsets_[row];
 }
 
-std::size_t OEFPSparseBatch::RowEntryCount(std::size_t row) const {
+std::size_t SparseBatch::RowEntryCount(std::size_t row) const {
     CheckRowIndex(row);
     return static_cast<std::size_t>(row_offsets_[row + 1u] - row_offsets_[row]);
 }
 
-const std::uint32_t* OEFPSparseBatch::RowIndices(std::size_t row) const {
+const std::uint32_t* SparseBatch::RowIndices(std::size_t row) const {
     const auto count = RowEntryCount(row);
     if (count == 0u) {
         return nullptr;
@@ -86,37 +78,29 @@ const std::uint32_t* OEFPSparseBatch::RowIndices(std::size_t row) const {
     return indices_.data() + static_cast<std::size_t>(row_offsets_[row]);
 }
 
-const std::vector<std::uint32_t>& OEFPSparseBatch::Indices() const {
-    return indices_;
-}
+const std::vector<std::uint32_t>& SparseBatch::Indices() const { return indices_; }
 
-const std::vector<std::uint64_t>& OEFPSparseBatch::RowOffsets() const {
-    return row_offsets_;
-}
+const std::vector<std::uint64_t>& SparseBatch::RowOffsets() const { return row_offsets_; }
 
-const std::uint32_t* OEFPSparseBatch::IndexData() const {
+const std::uint32_t* SparseBatch::IndexData() const {
     if (indices_.empty()) {
         return nullptr;
     }
     return indices_.data();
 }
 
-const std::uint64_t* OEFPSparseBatch::RowOffsetData() const {
+const std::uint64_t* SparseBatch::RowOffsetData() const {
     if (row_offsets_.empty()) {
         return nullptr;
     }
     return row_offsets_.data();
 }
 
-std::uint64_t OEFPSparseBatch::IndexDataAddress() const {
-    return pointer_address(IndexData());
-}
+std::uint64_t SparseBatch::IndexDataAddress() const { return pointer_address(IndexData()); }
 
-std::uint64_t OEFPSparseBatch::RowOffsetDataAddress() const {
-    return pointer_address(RowOffsetData());
-}
+std::uint64_t SparseBatch::RowOffsetDataAddress() const { return pointer_address(RowOffsetData()); }
 
-void OEFPSparseBatch::ValidateFingerprint(const OEFPSparse& fp) const {
+void SparseBatch::ValidateFingerprint(const SparseFingerprint& fp) const {
     if (fp.Spec() != spec_) {
         throw std::invalid_argument("Sparse fingerprint spec does not match batch spec.");
     }
@@ -125,25 +109,23 @@ void OEFPSparseBatch::ValidateFingerprint(const OEFPSparse& fp) const {
     }
 }
 
-void OEFPSparseBatch::CheckRowIndex(std::size_t row) const {
+void SparseBatch::CheckRowIndex(std::size_t row) const {
     if (row >= Size()) {
         throw std::out_of_range("Sparse batch row index is out of range.");
     }
 }
 
-void OEFPSparseBatch::CheckOffsetIndex(std::size_t row) const {
+void SparseBatch::CheckOffsetIndex(std::size_t row) const {
     if (row > Size()) {
         throw std::out_of_range("Sparse batch row offset index is out of range.");
     }
 }
 
-bool operator==(const OEFPSparseBatch& lhs, const OEFPSparseBatch& rhs) {
-    return lhs.Spec() == rhs.Spec() && lhs.Indices() == rhs.Indices()
-        && lhs.RowOffsets() == rhs.RowOffsets();
+bool operator==(const SparseBatch& lhs, const SparseBatch& rhs) {
+    return lhs.Spec() == rhs.Spec() && lhs.Indices() == rhs.Indices() &&
+           lhs.RowOffsets() == rhs.RowOffsets();
 }
 
-bool operator!=(const OEFPSparseBatch& lhs, const OEFPSparseBatch& rhs) {
-    return !(lhs == rhs);
-}
+bool operator!=(const SparseBatch& lhs, const SparseBatch& rhs) { return !(lhs == rhs); }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint

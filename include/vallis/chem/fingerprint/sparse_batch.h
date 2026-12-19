@@ -1,5 +1,5 @@
-#ifndef OEFP_SPARSE_BATCH_H
-#define OEFP_SPARSE_BATCH_H
+#ifndef VALLIS_FINGERPRINT_SPARSE_BATCH_H
+#define VALLIS_FINGERPRINT_SPARSE_BATCH_H
 
 #include "vallis/chem/fingerprint/sparse.h"
 
@@ -7,34 +7,34 @@
 #include <cstdint>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
 /// \brief Contiguous sparse binary fingerprint batch.
 ///
 /// Rows are stored in CSR-like form. ``row_offsets_[row]`` and
 /// ``row_offsets_[row + 1]`` bound each row in the flattened index array.
-class OEFPSparseBatch {
+class SparseBatch {
 public:
-    OEFPSparseBatch() = default;
+    SparseBatch() = default;
 
     /// \brief Construct an empty sparse binary batch with an explicit spec.
     ///
     /// \param spec Shared sparse binary fingerprint metadata.
     /// \throws std::invalid_argument: When spec.value_type is not Binary.
-    explicit OEFPSparseBatch(FingerprintSpec spec);
+    explicit SparseBatch(fingerprint::Spec spec);
 
     /// \brief Build a sparse binary batch from compatible fingerprints.
     ///
     /// \throws std::invalid_argument: When fingerprints have mismatched specs.
-    static OEFPSparseBatch FromFingerprints(const std::vector<::OEFP::OEFPSparse>& fingerprints);
+    static SparseBatch FromFingerprints(const std::vector<SparseFingerprint>& fingerprints);
 
     /// \brief Append one sparse binary fingerprint row.
     ///
     /// \throws std::invalid_argument: When the fingerprint is incompatible.
-    void Append(const OEFPSparse& fp);
+    void Append(const SparseFingerprint& fp);
 
     /// \brief Return the shared fingerprint specification.
-    const FingerprintSpec& Spec() const;
+    const fingerprint::Spec& Spec() const;
 
     /// \brief Return the number of fingerprint rows.
     std::size_t Size() const;
@@ -81,18 +81,18 @@ public:
     std::uint64_t RowOffsetDataAddress() const;
 
 private:
-    FingerprintSpec spec_;
+    fingerprint::Spec spec_;
     std::vector<std::uint32_t> indices_;
     std::vector<std::uint64_t> row_offsets_{0u};
 
-    void ValidateFingerprint(const OEFPSparse& fp) const;
+    void ValidateFingerprint(const SparseFingerprint& fp) const;
     void CheckRowIndex(std::size_t row) const;
     void CheckOffsetIndex(std::size_t row) const;
 };
 
-bool operator==(const OEFPSparseBatch& lhs, const OEFPSparseBatch& rhs);
-bool operator!=(const OEFPSparseBatch& lhs, const OEFPSparseBatch& rhs);
+bool operator==(const SparseBatch& lhs, const SparseBatch& rhs);
+bool operator!=(const SparseBatch& lhs, const SparseBatch& rhs);
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_SPARSE_BATCH_H
+#endif // VALLIS_FINGERPRINT_SPARSE_BATCH_H

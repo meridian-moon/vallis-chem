@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
 std::uint64_t stable_hash(const std::string& text) {
@@ -34,43 +34,43 @@ void append_field(std::string& text, const std::string& value) {
     text.append(value);
 }
 
-const char* value_kind_token(DescriptorValueKind value_kind) {
+const char* value_kind_token(ValueKind value_kind) {
     switch (value_kind) {
-    case DescriptorValueKind::Bool:
-        return "bool";
-    case DescriptorValueKind::Int:
-        return "int";
-    case DescriptorValueKind::Float:
-        return "float";
-    case DescriptorValueKind::String:
-        return "string";
-    case DescriptorValueKind::FloatVector:
-        return "float_vector";
-    case DescriptorValueKind::IntVector:
-        return "int_vector";
-    case DescriptorValueKind::FloatMatrix:
-        return "float_matrix";
-    case DescriptorValueKind::IntMatrix:
-        return "int_matrix";
-    case DescriptorValueKind::CountedStringKeys:
-        return "counted_string_keys";
-    case DescriptorValueKind::CountedIntegerKeys:
-        return "counted_integer_keys";
-    case DescriptorValueKind::CountedFloatKeys:
-        return "counted_float_keys";
-    case DescriptorValueKind::DenseBinaryFingerprint:
-        return "dense_binary_fingerprint";
-    case DescriptorValueKind::SparseBinaryFingerprint:
-        return "sparse_binary_fingerprint";
-    case DescriptorValueKind::DenseCountFingerprint:
-        return "dense_count_fingerprint";
-    case DescriptorValueKind::SparseCountFingerprint:
-        return "sparse_count_fingerprint";
+        case ValueKind::Bool:
+            return "bool";
+        case ValueKind::Int:
+            return "int";
+        case ValueKind::Float:
+            return "float";
+        case ValueKind::String:
+            return "string";
+        case ValueKind::FloatVector:
+            return "float_vector";
+        case ValueKind::IntVector:
+            return "int_vector";
+        case ValueKind::FloatMatrix:
+            return "float_matrix";
+        case ValueKind::IntMatrix:
+            return "int_matrix";
+        case ValueKind::CountedStringKeys:
+            return "counted_string_keys";
+        case ValueKind::CountedIntegerKeys:
+            return "counted_integer_keys";
+        case ValueKind::CountedFloatKeys:
+            return "counted_float_keys";
+        case ValueKind::DenseBinaryFingerprint:
+            return "dense_binary_fingerprint";
+        case ValueKind::SparseBinaryFingerprint:
+            return "sparse_binary_fingerprint";
+        case ValueKind::DenseCountFingerprint:
+            return "dense_count_fingerprint";
+        case ValueKind::SparseCountFingerprint:
+            return "sparse_count_fingerprint";
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");
 }
 
-void validate_shape(const std::optional<DescriptorShape>& shape) {
+void validate_shape(const std::optional<descriptor::Shape>& shape) {
     if (!shape.has_value()) {
         return;
     }
@@ -89,7 +89,7 @@ void validate_shape(const std::optional<DescriptorShape>& shape) {
     }
 }
 
-std::string schema_id_for(const std::vector<DescriptorDefinition>& definitions) {
+std::string schema_id_for(const std::vector<descriptor::Definition>& definitions) {
     std::string serialized = "oefp-descriptor-schema-v1\n";
     for (const auto& definition : definitions) {
         append_field(serialized, definition.name);
@@ -138,19 +138,15 @@ std::string schema_id_for(const std::vector<DescriptorDefinition>& definitions) 
 
 } // namespace
 
-DescriptorPrerequisites MissingDescriptorPrerequisites(
-    DescriptorPrerequisites required,
-    DescriptorPrerequisites available) {
+Prerequisites missing_prerequisites(Prerequisites required, Prerequisites available) {
     return required & ~available;
 }
 
-bool DescriptorPrerequisitesSatisfied(
-    DescriptorPrerequisites required,
-    DescriptorPrerequisites available) {
-    return MissingDescriptorPrerequisites(required, available) == kDescriptorPrerequisiteNone;
+bool prerequisites_satisfied(Prerequisites required, Prerequisites available) {
+    return missing_prerequisites(required, available) == PREREQUISITE_NONE;
 }
 
-DescriptorSchema::DescriptorSchema(std::vector<DescriptorDefinition> definitions)
+Schema::Schema(std::vector<descriptor::Definition> definitions)
     : definitions_(std::move(definitions)) {
     index_by_name_.reserve(definitions_.size());
     for (std::size_t index = 0; index < definitions_.size(); ++index) {
@@ -171,22 +167,18 @@ DescriptorSchema::DescriptorSchema(std::vector<DescriptorDefinition> definitions
     schema_id_ = schema_id_for(definitions_);
 }
 
-std::size_t DescriptorSchema::Size() const {
-    return definitions_.size();
-}
+std::size_t Schema::Size() const { return definitions_.size(); }
 
-const std::string& DescriptorSchema::SchemaId() const {
-    return schema_id_;
-}
+const std::string& Schema::SchemaId() const { return schema_id_; }
 
-const DescriptorDefinition& DescriptorSchema::Definition(std::size_t index) const {
+const descriptor::Definition& Schema::Definition(std::size_t index) const {
     if (index >= definitions_.size()) {
         throw std::out_of_range("Descriptor schema index is out of range.");
     }
     return definitions_[index];
 }
 
-std::size_t DescriptorSchema::IndexOf(const std::string& name) const {
+std::size_t Schema::IndexOf(const std::string& name) const {
     const auto iter = index_by_name_.find(name);
     if (iter == index_by_name_.end()) {
         throw std::out_of_range("Descriptor schema name was not found.");
@@ -194,11 +186,11 @@ std::size_t DescriptorSchema::IndexOf(const std::string& name) const {
     return iter->second;
 }
 
-bool DescriptorSchema::Contains(const std::string& name) const {
+bool Schema::Contains(const std::string& name) const {
     return index_by_name_.find(name) != index_by_name_.end();
 }
 
-std::vector<std::size_t> DescriptorSchema::IndicesForGroup(const std::string& group) const {
+std::vector<std::size_t> Schema::IndicesForGroup(const std::string& group) const {
     const auto iter = indices_by_group_.find(group);
     if (iter == indices_by_group_.end()) {
         return {};
@@ -206,26 +198,24 @@ std::vector<std::size_t> DescriptorSchema::IndicesForGroup(const std::string& gr
     return iter->second;
 }
 
-std::shared_ptr<const DescriptorSchema> DescriptorSchema::Project(
+std::shared_ptr<const descriptor::Schema> Schema::Project(
     const std::vector<std::string>& names) const {
-    std::vector<DescriptorDefinition> projected;
+    std::vector<descriptor::Definition> projected;
     projected.reserve(names.size());
     for (const auto& name : names) {
         projected.push_back(Definition(IndexOf(name)));
     }
-    return std::make_shared<const DescriptorSchema>(std::move(projected));
+    return std::make_shared<const descriptor::Schema>(std::move(projected));
 }
 
-const std::vector<DescriptorDefinition>& DescriptorSchema::Definitions() const {
-    return definitions_;
-}
+const std::vector<descriptor::Definition>& Schema::Definitions() const { return definitions_; }
 
-void DescriptorSchemaBuilder::Add(DescriptorDefinition definition) {
+void SchemaBuilder::Add(descriptor::Definition definition) {
     definitions_.push_back(std::move(definition));
 }
 
-std::shared_ptr<const DescriptorSchema> DescriptorSchemaBuilder::Build() const {
-    return std::make_shared<const DescriptorSchema>(definitions_);
+std::shared_ptr<const descriptor::Schema> SchemaBuilder::Build() const {
+    return std::make_shared<const descriptor::Schema>(definitions_);
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

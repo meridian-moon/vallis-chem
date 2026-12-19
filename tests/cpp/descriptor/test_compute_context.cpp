@@ -6,16 +6,16 @@
 
 #include <cmath>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 TEST(ComputeContextTest, AccessorsCacheAndReturnStableReferences) {
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));  // aspirin
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O")); // aspirin
     ComputeContext ctx(mol);
 
     const auto& graph_a = ctx.HeavyAtomGraph();
     const auto& graph_b = ctx.HeavyAtomGraph();
-    EXPECT_EQ(&graph_a, &graph_b);  // same cached object, computed once
+    EXPECT_EQ(&graph_a, &graph_b); // same cached object, computed once
 
     const auto& dist_a = ctx.HeavyAtomDistances();
     const auto& dist_b = ctx.HeavyAtomDistances();
@@ -39,14 +39,14 @@ TEST(ComputeContextTest, EachIntermediateComputedAtMostOnce) {
     for (int pass = 0; pass < 2; ++pass) {
         ctx.RingPerceivedMol();
         ctx.HeavyAtomGraph();
-        ctx.HeavyAtomDistances();   // reuses HeavyAtomGraph internally
+        ctx.HeavyAtomDistances(); // reuses HeavyAtomGraph internally
         ctx.GasteigerAtomCharges();
         ctx.CrippenContributions();
         ctx.EStateIndices();
         ctx.LabuteAtomContributions();
-        ctx.BCUTEigenvalues();      // reuses graph/Gasteiger/Crippen internally
+        ctx.BCUTEigenvalues(); // reuses graph/Gasteiger/Crippen internally
     }
-    EXPECT_EQ(ctx.ComputeCount(), 8u);  // one per intermediate, regardless of repeated access
+    EXPECT_EQ(ctx.ComputeCount(), 8u); // one per intermediate, regardless of repeated access
 }
 
 // Each new accessor (EState indices, Labute per-atom contributions, BCUT2D
@@ -54,16 +54,16 @@ TEST(ComputeContextTest, EachIntermediateComputedAtMostOnce) {
 // and bumps the compute count by exactly one — mirroring the existing accessors.
 TEST(ComputeContextTest, NewAccessorsCacheAndBumpCountByOne) {
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));  // aspirin
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O")); // aspirin
     ComputeContext ctx(mol);
 
     const auto before_estate = ctx.ComputeCount();
     const auto& estate_a = ctx.EStateIndices();
     const auto after_first_estate = ctx.ComputeCount();
     const auto& estate_b = ctx.EStateIndices();
-    EXPECT_EQ(&estate_a, &estate_b);                       // same cached object
-    EXPECT_EQ(after_first_estate, before_estate + 1u);      // computed exactly once
-    EXPECT_EQ(ctx.ComputeCount(), after_first_estate);      // repeat call does not recompute
+    EXPECT_EQ(&estate_a, &estate_b);                   // same cached object
+    EXPECT_EQ(after_first_estate, before_estate + 1u); // computed exactly once
+    EXPECT_EQ(ctx.ComputeCount(), after_first_estate); // repeat call does not recompute
 
     const auto before_labute = ctx.ComputeCount();
     const auto& labute_a = ctx.LabuteAtomContributions();
@@ -86,7 +86,7 @@ TEST(ComputeContextTest, NewAccessorsCacheAndBumpCountByOne) {
     EXPECT_EQ(&bcut_a, &bcut_b);
     EXPECT_EQ(after_first_bcut, before_bcut + 1u);
     EXPECT_EQ(ctx.ComputeCount(), after_first_bcut);
-    EXPECT_TRUE(bcut_a.defined);  // aspirin has RDKit Gasteiger parameters
+    EXPECT_TRUE(bcut_a.defined); // aspirin has RDKit Gasteiger parameters
 }
 
 // The RDKit-faithful Gasteiger accessor types cumulene centres "sp" (RDKit's
@@ -95,7 +95,7 @@ TEST(ComputeContextTest, NewAccessorsCacheAndBumpCountByOne) {
 TEST(ComputeContextTest, GasteigerTypesCumuleneSp) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "O=C=O"));
-    OEFP::ComputeContext ctx(mol);
+    ComputeContext ctx(mol);
     const auto& charges = ctx.GasteigerAtomCharges().charges;
     ASSERT_EQ(charges.size(), 3u);
     // atom order O, C, O — carbon is the middle heavy atom, typed "sp"
@@ -111,22 +111,22 @@ TEST(ComputeContextTest, GasteigerTypesCumuleneSp) {
 TEST(ComputeContextTest, GasteigerNaNsOnlyTheOffendingComponent) {
     OEChem::OEGraphMol mix;
     ASSERT_TRUE(OEChem::OESmilesToMol(mix, "C[Na].CCO"));
-    OEFP::ComputeContext ctx_mix(mix);
+    ComputeContext ctx_mix(mix);
     const auto& mixed = ctx_mix.GasteigerAtomCharges().charges;
     ASSERT_EQ(mixed.size(), 5u);
-    EXPECT_TRUE(std::isnan(mixed[0]));   // methyl C on the C-Na component
-    EXPECT_TRUE(std::isnan(mixed[1]));   // Na
-    EXPECT_FALSE(std::isnan(mixed[2]));  // ethanol C
+    EXPECT_TRUE(std::isnan(mixed[0]));  // methyl C on the C-Na component
+    EXPECT_TRUE(std::isnan(mixed[1]));  // Na
+    EXPECT_FALSE(std::isnan(mixed[2])); // ethanol C
     EXPECT_FALSE(std::isnan(mixed[3]));
     EXPECT_FALSE(std::isnan(mixed[4]));
 
     OEChem::OEGraphMol etoh;
     ASSERT_TRUE(OEChem::OESmilesToMol(etoh, "CCO"));
-    OEFP::ComputeContext ctx_etoh(etoh);
+    ComputeContext ctx_etoh(etoh);
     const auto& alone = ctx_etoh.GasteigerAtomCharges().charges;
     ASSERT_EQ(alone.size(), 3u);
     for (std::size_t i = 0u; i < 3u; ++i) {
-        EXPECT_NEAR(mixed[i + 2u], alone[i], 1e-9);  // component-independent
+        EXPECT_NEAR(mixed[i + 2u], alone[i], 1e-9); // component-independent
     }
 }
 
@@ -139,7 +139,7 @@ TEST(ComputeContextTest, GasteigerNaNsMoleculesLackingParameters) {
     for (const auto* smiles : {"C[Na]", "O=[Se]=O", "[SiH5-]"}) {
         OEChem::OEGraphMol mol;
         ASSERT_TRUE(OEChem::OESmilesToMol(mol, smiles)) << smiles;
-        OEFP::ComputeContext ctx(mol);
+        ComputeContext ctx(mol);
         const auto& charges = ctx.GasteigerAtomCharges().charges;
         ASSERT_FALSE(charges.empty()) << smiles;
         for (const double q : charges) {
@@ -151,7 +151,7 @@ TEST(ComputeContextTest, GasteigerNaNsMoleculesLackingParameters) {
     for (const auto* smiles : {"CCO", "O=C=O", "CS(=O)(=O)C"}) {
         OEChem::OEGraphMol mol;
         ASSERT_TRUE(OEChem::OESmilesToMol(mol, smiles)) << smiles;
-        OEFP::ComputeContext ctx(mol);
+        ComputeContext ctx(mol);
         const auto& charges = ctx.GasteigerAtomCharges().charges;
         ASSERT_FALSE(charges.empty()) << smiles;
         for (const double q : charges) {
@@ -161,32 +161,32 @@ TEST(ComputeContextTest, GasteigerNaNsMoleculesLackingParameters) {
 }
 
 // Beryllium in a bonded/linear ("sp") context has no RDKit Gasteiger parameter
-// (RDKit NaNs it), and OEFP's table has only Be sp2/sp3, so its lookup falls
+// (RDKit NaNs it), and the library's table has only Be sp2/sp3, so its lookup falls
 // back to the X/* default. The mode-aware no-parameter test NaNs C[Be]C's whole
 // component, matching RDKit; bare [Be] (degree 0) stays finite.
 TEST(ComputeContextTest, GasteigerNaNsBerylliumLackingModeParameter) {
     OEChem::OEGraphMol be;
     ASSERT_TRUE(OEChem::OESmilesToMol(be, "C[Be]C"));
-    OEFP::ComputeContext ctx_be(be);
+    ComputeContext ctx_be(be);
     const auto& be_charges = ctx_be.GasteigerAtomCharges().charges;
     ASSERT_EQ(be_charges.size(), 3u);
     for (double q : be_charges) {
-        EXPECT_TRUE(std::isnan(q));  // whole (single) component NaN
+        EXPECT_TRUE(std::isnan(q)); // whole (single) component NaN
     }
 
     OEChem::OEGraphMol lone;
     ASSERT_TRUE(OEChem::OESmilesToMol(lone, "[Be]"));
-    OEFP::ComputeContext ctx_lone(lone);
+    ComputeContext ctx_lone(lone);
     const auto& lone_charges = ctx_lone.GasteigerAtomCharges().charges;
     ASSERT_EQ(lone_charges.size(), 1u);
-    EXPECT_FALSE(std::isnan(lone_charges[0]));  // bare atom, degree 0 -> finite
+    EXPECT_FALSE(std::isnan(lone_charges[0])); // bare atom, degree 0 -> finite
 }
 
 // The context owns a normalized copy: neutral nitro is rewritten to the charged
 // [N+](=O)[O-] form so every descriptor source describes RDKit's convention.
 TEST(ComputeContextTest, NormalizesNeutralNitroOnConstruction) {
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "c1ccc(cc1)N(=O)=O"));  // neutral nitrobenzene
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "c1ccc(cc1)N(=O)=O")); // neutral nitrobenzene
     ComputeContext ctx(mol);
 
     int n_charge = 0, o_minus = 0, o_neutral = 0;
@@ -206,5 +206,7 @@ TEST(ComputeContextTest, PreservesExplicitHydrogensOnConstruction) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "[H]O[H]"));
     ComputeContext ctx(mol);
-    EXPECT_EQ(ctx.NormalizedMol().NumAtoms(), 3u);  // oxygen plus both explicit H
+    EXPECT_EQ(ctx.NormalizedMol().NumAtoms(), 3u); // oxygen plus both explicit H
 }
+
+} // namespace vallis::chem::descriptor::test

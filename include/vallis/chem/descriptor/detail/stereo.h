@@ -1,11 +1,11 @@
-#pragma once
+#ifndef VALLIS_DESCRIPTOR_DETAIL_STEREO_H
+#define VALLIS_DESCRIPTOR_DETAIL_STEREO_H
 
 #include <cstdint>
 
 #include <oechem.h>
 
-namespace OEFP {
-namespace detail {
+namespace vallis::chem::descriptor::detail {
 
 enum class AtomStereoLabel : std::uint8_t {
     None,
@@ -21,19 +21,16 @@ enum class BondStereoLabel : std::uint8_t {
     Unknown,
 };
 
-AtomStereoLabel PerceiveAtomStereo(
-    const OEChem::OEMolBase& mol,
-    const OEChem::OEAtomBase& atom);
+AtomStereoLabel perceive_atom_stereo(const OEChem::OEMolBase& mol, const OEChem::OEAtomBase& atom);
 
-BondStereoLabel PerceiveBondStereo(
-    const OEChem::OEMolBase& mol,
-    const OEChem::OEBondBase& bond);
+BondStereoLabel perceive_bond_stereo(const OEChem::OEMolBase& mol, const OEChem::OEBondBase& bond);
 
-std::uint32_t AtomPairChiralityBits(AtomStereoLabel label);
+std::uint32_t atom_pair_chirality_bits(AtomStereoLabel label);
 
-std::uint32_t MorganAtomChiralityValue(AtomStereoLabel label);
+std::uint32_t morgan_atom_chirality_value(AtomStereoLabel label);
 
-std::int32_t MorganDoubleBondStereoValue(BondStereoLabel label);
+std::int32_t morgan_double_bond_stereo_value(BondStereoLabel label);
 
-} // namespace detail
-} // namespace OEFP
+} // namespace vallis::chem::descriptor::detail
+
+#endif // VALLIS_DESCRIPTOR_DETAIL_STEREO_H

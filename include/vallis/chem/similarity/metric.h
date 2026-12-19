@@ -1,50 +1,56 @@
-#ifndef OEFP_METRIC_H
-#define OEFP_METRIC_H
+#ifndef VALLIS_SIMILARITY_METRIC_H
+#define VALLIS_SIMILARITY_METRIC_H
 
 #include <vector>
 
-namespace OEFP {
-
-/// \brief Fingerprint comparison metric formula.
-enum class MetricName {
-    Euclidean,
-    Manhattan,
-    Chebyshev,
-    Minkowski,
-    StandardizedEuclidean,
-    Mahalanobis,
-    Haversine,
-    Hamming,
-    Canberra,
-    BrayCurtis,
-    Jaccard,
-    Matching,
-    Dice,
-    Kulsinski,
-    RogersTanimoto,
-    RussellRao,
-    SokalMichener,
-    SokalSneath,
-    Tanimoto,
-    Tversky,
-};
-
-/// \brief Whether a metric returns distance or similarity values.
-enum class MetricType {
-    Distance,
-    Similarity,
-};
-
-/// \brief Vector space the metric is intended to compare.
-enum class MetricSpace {
-    Real,
-    Integer,
-    Boolean,
-};
+namespace vallis::chem::similarity {
 
 /// \brief Value-semantic metric configuration for fingerprint comparisons.
 class Metric {
 public:
+    // Name, Type and Space are each also the name of the accessor that returns
+    // them, and a member function hides a nested type of the same name. Inside
+    // the class, and in any declaration that names the type, write it with the
+    // enum tag (`enum Name`); `Metric::Name::Tanimoto` needs no tag, because the
+    // name before `::` is looked up as a type.
+
+    /// \brief Fingerprint comparison metric formula.
+    enum class Name {
+        Euclidean,
+        Manhattan,
+        Chebyshev,
+        Minkowski,
+        StandardizedEuclidean,
+        Mahalanobis,
+        Haversine,
+        Hamming,
+        Canberra,
+        BrayCurtis,
+        Jaccard,
+        Matching,
+        Dice,
+        Kulsinski,
+        RogersTanimoto,
+        RussellRao,
+        SokalMichener,
+        SokalSneath,
+        Tanimoto,
+        Tversky,
+    };
+
+    /// \brief Whether a metric returns distance or similarity values.
+    enum class Type {
+        Distance,
+        Similarity,
+    };
+
+    /// \brief Vector space the metric is intended to compare.
+    enum class Space {
+        Real,
+        Integer,
+        Boolean,
+    };
+
     /// \brief Create a Euclidean distance metric.
     static Metric Euclidean();
 
@@ -97,7 +103,7 @@ public:
     /// agrees with this for non-negative input, but is unbounded and undefined at
     /// a = -b, so it is unsuitable for signed descriptors such as partial charges or
     /// BCUT2D eigenvalues.
-    /// When both inputs have zero absolute-value mass the quotient is undefined; OEFP
+    /// When both inputs have zero absolute-value mass the quotient is undefined; this library
     /// returns 0.0, where scipy returns NaN.
     static Metric BrayCurtis();
 
@@ -109,7 +115,7 @@ public:
 
     /// \brief Create a Dice distance metric.
     ///
-    /// When both inputs are empty the quotient is undefined; OEFP returns 0.0, where scipy
+    /// When both inputs are empty the quotient is undefined; this library returns 0.0, where scipy
     /// returns NaN. Note that Dice does not satisfy the triangle inequality -- see
     /// SatisfiesTriangleInequality().
     static Metric Dice();
@@ -128,7 +134,7 @@ public:
 
     /// \brief Create a Sokal-Sneath distance metric.
     ///
-    /// When both inputs are empty the quotient is undefined; OEFP returns 0.0, where scipy
+    /// When both inputs are empty the quotient is undefined; this library returns 0.0, where scipy
     /// raises.
     static Metric SokalSneath();
 
@@ -143,13 +149,13 @@ public:
     static Metric Tversky(double alpha, double beta);
 
     /// \brief Return the metric formula.
-    MetricName Name() const;
+    enum Name Name() const;
 
     /// \brief Return whether this metric is a distance or similarity.
-    MetricType Type() const;
+    enum Type Type() const;
 
     /// \brief Return the vector space this metric is intended for.
-    MetricSpace Space() const;
+    enum Space Space() const;
 
     /// \brief Return the Minkowski exponent.
     double P() const;
@@ -215,20 +221,13 @@ public:
     void ValidateAsDistanceMetric() const;
 
 private:
-    Metric(
-        MetricName name,
-        MetricType type,
-        MetricSpace space,
-        double p,
-        double alpha,
-        double beta,
-        std::vector<double> weights,
-        std::vector<double> variances,
-        std::vector<double> inverse_covariance);
+    Metric(enum Name name, enum Type type, enum Space space, double p, double alpha, double beta,
+           std::vector<double> weights, std::vector<double> variances,
+           std::vector<double> inverse_covariance);
 
-    MetricName name_;
-    MetricType type_;
-    MetricSpace space_;
+    enum Name name_;
+    enum Type type_;
+    enum Space space_;
     double p_;
     double alpha_;
     double beta_;
@@ -237,6 +236,6 @@ private:
     std::vector<double> inverse_covariance_;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::similarity
 
-#endif // OEFP_METRIC_H
+#endif // VALLIS_SIMILARITY_METRIC_H

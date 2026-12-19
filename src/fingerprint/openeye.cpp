@@ -5,17 +5,15 @@
 #include <stdexcept>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 namespace {
 
 std::size_t byte_count(std::uint64_t size_bits) {
     return static_cast<std::size_t>((size_bits + 7u) / 8u);
 }
 
-std::vector<std::uint64_t> words_from_bytes(
-    const unsigned char* data,
-    std::uint64_t size_bits) {
-    std::vector<std::uint64_t> words(DenseWordCount(size_bits), 0u);
+std::vector<std::uint64_t> words_from_bytes(const unsigned char* data, std::uint64_t size_bits) {
+    std::vector<std::uint64_t> words(dense_word_count(size_bits), 0u);
     const auto bytes = byte_count(size_bits);
     for (std::size_t byte_index = 0; byte_index < bytes; ++byte_index) {
         const auto word_index = byte_index / sizeof(std::uint64_t);
@@ -25,7 +23,7 @@ std::vector<std::uint64_t> words_from_bytes(
     return words;
 }
 
-std::vector<unsigned char> bytes_from_words(const OEFP& fp) {
+std::vector<unsigned char> bytes_from_words(const fingerprint::Fingerprint& fp) {
     std::vector<unsigned char> bytes(byte_count(fp.SizeBits()), 0u);
     const auto& words = fp.Words();
     for (std::size_t byte_index = 0; byte_index < bytes.size(); ++byte_index) {
@@ -47,20 +45,17 @@ std::string parameter_summary(const OEGraphSim::OEFPTypeBase* type) {
     }
 
     std::ostringstream stream;
-    stream << "fptype=" << params.GetFPType()
-           << ";version=" << params.GetVersion()
-           << ";numbits=" << params.GetNumBits()
-           << ";mindist=" << params.GetMinDistance()
-           << ";maxdist=" << params.GetMaxDistance()
-           << ";atomtypes=" << params.GetAtomTypes()
+    stream << "fptype=" << params.GetFPType() << ";version=" << params.GetVersion()
+           << ";numbits=" << params.GetNumBits() << ";mindist=" << params.GetMinDistance()
+           << ";maxdist=" << params.GetMaxDistance() << ";atomtypes=" << params.GetAtomTypes()
            << ";bondtypes=" << params.GetBondTypes();
     return stream.str();
 }
 
-FingerprintSpec openeye_spec_from_fingerprint(const OEGraphSim::OEFingerPrint& fp) {
-    FingerprintSpec spec;
+fingerprint::Spec openeye_spec_from_fingerprint(const OEGraphSim::OEFingerPrint& fp) {
+    fingerprint::Spec spec;
     spec.size_bits = fp.GetSize();
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     spec.source_name = "OpenEye";
 
     const auto* type = fp.GetFPTypeBase();
@@ -76,12 +71,14 @@ FingerprintSpec openeye_spec_from_fingerprint(const OEGraphSim::OEFingerPrint& f
     return spec;
 }
 
-const OEGraphSim::OEFPTypeBase* resolve_openeye_type(const FingerprintSpec& spec) {
-    if (spec.value_type != FingerprintValueType::Binary) {
-        throw std::invalid_argument("Only binary OEFP fingerprints can be exported to OEFingerPrint.");
+const OEGraphSim::OEFPTypeBase* resolve_openeye_type(const fingerprint::Spec& spec) {
+    if (spec.value_type != ValueType::Binary) {
+        throw std::invalid_argument(
+            "Only binary OEFP fingerprints can be exported to OEFingerPrint.");
     }
     if (spec.source_name != "OpenEye") {
-        throw std::invalid_argument("OEFP spec does not contain OpenEye fingerprint type metadata.");
+        throw std::invalid_argument(
+            "OEFP spec does not contain OpenEye fingerprint type metadata.");
     }
 
     if (!spec.source_type.empty()) {
@@ -102,12 +99,12 @@ const OEGraphSim::OEFPTypeBase* resolve_openeye_type(const FingerprintSpec& spec
 
 } // namespace
 
-OEFP FromOEFingerPrint(const OEGraphSim::OEFingerPrint& fp) {
+fingerprint::Fingerprint from_openeye(const OEGraphSim::OEFingerPrint& fp) {
     const auto spec = openeye_spec_from_fingerprint(fp);
-    return OEFP(spec, words_from_bytes(fp.GetData(), spec.size_bits));
+    return fingerprint::Fingerprint(spec, words_from_bytes(fp.GetData(), spec.size_bits));
 }
 
-OEGraphSim::OEFingerPrint ToOEFingerPrint(const OEFP& fp) {
+OEGraphSim::OEFingerPrint to_openeye(const fingerprint::Fingerprint& fp) {
     if (fp.SizeBits() > std::numeric_limits<unsigned int>::max()) {
         throw std::invalid_argument("OEFingerPrint cannot store this many bits.");
     }
@@ -124,4 +121,4 @@ OEGraphSim::OEFingerPrint ToOEFingerPrint(const OEFP& fp) {
     return out;
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint

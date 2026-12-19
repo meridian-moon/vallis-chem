@@ -1,7 +1,7 @@
 #include "vallis/chem/descriptor/detail/rdkit_stereogenicity.h"
 
-#include "vallis/chem/descriptor/properties.h"
 #include "vallis/chem/descriptor/detail/mordred_intermediates.h"
+#include "vallis/chem/descriptor/properties.h"
 
 #include <oesystem.h>
 
@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
 /// RDKit's minimum ring size for retaining specified double-bond stereo.
@@ -24,7 +24,7 @@ namespace {
 constexpr std::size_t MIN_RING_SIZE_FOR_DOUBLE_BOND_STEREO = 8u;
 
 // Heavy-atom-only view of the molecule. Iteration order mirrors
-// build_mordred_heavy_atom_graph (GetAtoms() filtered to non-hydrogen), so the
+// detail::build_mordred_heavy_atom_graph (GetAtoms() filtered to non-hydrogen), so the
 // output flags align with the SPS caller's heavy-atom graph. The module is
 // hydrogen-representation-agnostic: heavy neighbours come from GetHvyDegree()
 // and hydrogens from GetTotalHCount(), so explicit/bracket hydrogens never
@@ -34,15 +34,15 @@ constexpr std::size_t MIN_RING_SIZE_FOR_DOUBLE_BOND_STEREO = 8u;
 // bonds; GetHvyDegree() keeps them, which for typical organics is identical (no
 // divergence hit on the validated panel).
 struct HeavyGraph {
-    std::vector<const OEChem::OEAtomBase*> atoms;  // heavy atoms, iteration order
+    std::vector<const OEChem::OEAtomBase*> atoms; // heavy atoms, iteration order
     std::unordered_map<unsigned int, std::size_t> index_by_oeidx;
     std::vector<std::uint32_t> atomic_num;
     std::vector<std::uint32_t> isotope;
     std::vector<int> formal_charge;
-    std::vector<int> heavy_degree;      // RDKit getAtomNonzeroDegree (heavy only)
-    std::vector<int> h_count;           // RDKit getTotalNumHs
-    std::vector<unsigned int> hyb;      // OEHybridization
-    std::vector<int> explicit_valence;  // sum of heavy bond orders (0 H in the paths that read it)
+    std::vector<int> heavy_degree;     // RDKit getAtomNonzeroDegree (heavy only)
+    std::vector<int> h_count;          // RDKit getTotalNumHs
+    std::vector<unsigned int> hyb;     // OEHybridization
+    std::vector<int> explicit_valence; // sum of heavy bond orders (0 H in the paths that read it)
 
     // Heavy adjacency with a per-edge bond key parallel to each neighbour list,
     // and the edge id joining each neighbour pair (for ring/tolerance lookups).
@@ -53,7 +53,7 @@ struct HeavyGraph {
     // Undirected heavy-edge table.
     std::vector<std::pair<std::size_t, std::size_t>> edges;
     std::map<std::pair<std::size_t, std::size_t>, std::size_t> edge_id;
-    std::vector<std::vector<std::size_t>> atom_edges;  // incident edge ids per atom
+    std::vector<std::vector<std::size_t>> atom_edges; // incident edge ids per atom
 };
 
 // Encode a bond for the symmetry refinement. Aromatic bonds get their own code
@@ -82,7 +82,7 @@ std::size_t intern_edge(HeavyGraph& g, std::size_t a, std::size_t b) {
 HeavyGraph build_heavy_graph(const OEChem::OEMolBase& mol) {
     HeavyGraph g;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (is_hydrogen(*atom)) {
+        if (detail::is_hydrogen(*atom)) {
             continue;
         }
         g.index_by_oeidx.emplace(atom->GetIdx(), g.atoms.size());
@@ -97,7 +97,7 @@ HeavyGraph build_heavy_graph(const OEChem::OEMolBase& mol) {
         int explicit_valence = 0;
         for (OESystem::OEIter<OEChem::OEBondBase> bond = atom->GetBonds(); bond; ++bond) {
             const auto* other = bond->GetNbr(&*atom);
-            if (other != nullptr && !is_hydrogen(*other)) {
+            if (other != nullptr && !detail::is_hydrogen(*other)) {
                 explicit_valence += static_cast<int>(bond->GetOrder());
             }
         }
@@ -112,7 +112,8 @@ HeavyGraph build_heavy_graph(const OEChem::OEMolBase& mol) {
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const auto* begin = bond->GetBgn();
         const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+        if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+            detail::is_hydrogen(*end)) {
             continue;
         }
         const auto bi = g.index_by_oeidx.find(begin->GetIdx());
@@ -139,16 +140,16 @@ HeavyGraph build_heavy_graph(const OEChem::OEMolBase& mol) {
 // Symmetrized-SSSR ring set (RDKit RingInfo) expressed on heavy indices, plus
 // the per-atom / per-bond ring-membership counts flagRingStereo consults.
 struct RingInfo {
-    std::vector<std::vector<std::size_t>> atom_rings;  // heavy indices, cyclic order
-    std::vector<std::vector<std::size_t>> bond_rings;  // parallel edge ids
-    std::vector<int> num_atom_rings;                   // per heavy atom
-    std::vector<int> num_bond_rings;                   // per edge id
+    std::vector<std::vector<std::size_t>> atom_rings; // heavy indices, cyclic order
+    std::vector<std::vector<std::size_t>> bond_rings; // parallel edge ids
+    std::vector<int> num_atom_rings;                  // per heavy atom
+    std::vector<int> num_bond_rings;                  // per edge id
 };
 
 RingInfo build_ring_info(const OEChem::OEMolBase& mol, HeavyGraph& g) {
     RingInfo ri;
     ri.num_atom_rings.assign(g.atoms.size(), 0);
-    for (const auto& ring : compute_symmetrized_sssr_rings(mol)) {
+    for (const auto& ring : detail::compute_symmetrized_sssr_rings(mol)) {
         std::vector<std::size_t> aring;
         aring.reserve(ring.size());
         for (const auto* atom : ring) {
@@ -182,8 +183,7 @@ RingInfo build_ring_info(const OEChem::OEMolBase& mol, HeavyGraph& g) {
 
 bool in_ring_of_size(const RingInfo& ri, std::size_t i, std::size_t size) {
     for (const auto& ring : ri.atom_rings) {
-        if (ring.size() == size
-            && std::find(ring.begin(), ring.end(), i) != ring.end()) {
+        if (ring.size() == size && std::find(ring.begin(), ring.end(), i) != ring.end()) {
             return true;
         }
     }
@@ -305,7 +305,7 @@ bool is_potential_tetrahedral_center(const HeavyGraph& g, const RingInfo& ri, st
     if (nz == 2 && z != 15u && z != 33u) {
         return false;
     }
-    if (z == 15u || z == 33u) {  // phosphine / arsine, always accepted
+    if (z == 15u || z == 33u) { // phosphine / arsine, always accepted
         return true;
     }
     if (nz == 3) {
@@ -318,16 +318,14 @@ bool is_potential_tetrahedral_center(const HeavyGraph& g, const RingInfo& ri, st
         }
         // Three heavy neighbours, no hydrogen: only a few special cases qualify.
         // Sulfur / selenium with a lone pair (a double bond or a positive charge).
-        if ((z == 16u || z == 34u)
-            && (g.explicit_valence[i] == 4
-                || (g.explicit_valence[i] == 3 && g.formal_charge[i] == 1))) {
+        if ((z == 16u || z == 34u) && (g.explicit_valence[i] == 4 ||
+                                       (g.explicit_valence[i] == 3 && g.formal_charge[i] == 1))) {
             return true;
         }
         // Three-coordinate nitrogen: SP3, not conjugated, and either in a
         // three-membered ring (InChI) or a bridgehead (RDKit extension).
-        if (z == 7u && g.hyb[i] == OEChem::OEHybridization::sp3
-            && !has_conjugated_bond(g, i)
-            && (in_ring_of_size(ri, i, 3u) || is_bridgehead(g, ri, i))) {
+        if (z == 7u && g.hyb[i] == OEChem::OEHybridization::sp3 && !has_conjugated_bond(g, i) &&
+            (in_ring_of_size(ri, i, 3u) || is_bridgehead(g, ri, i))) {
             return true;
         }
         return false;
@@ -354,8 +352,8 @@ bool is_potential_nontetrahedral_center(const HeavyGraph& g, std::size_t i) {
 // suffixes ("_CW"/"_CCW" for specified centres, a unique "_idx" for possible
 // centres) are appended to this seed by the caller.
 std::string base_atom_symbol(const HeavyGraph& g, std::size_t i) {
-    return std::to_string(g.heavy_degree[i]) + '|' + std::to_string(g.isotope[i]) + '|'
-           + std::to_string(g.atomic_num[i]) + '|' + std::to_string(g.formal_charge[i]);
+    return std::to_string(g.heavy_degree[i]) + '|' + std::to_string(g.isotope[i]) + '|' +
+           std::to_string(g.atomic_num[i]) + '|' + std::to_string(g.formal_charge[i]);
 }
 
 // Parity (0 or 1) of the swaps needed to bring the index-ordered neighbour ranks
@@ -445,12 +443,12 @@ std::vector<int> rank_by_symbols(const HeavyGraph& g, const std::vector<std::str
 // be conflated with it: total degree here is heavy + H (RDKit getTotalDegree),
 // whereas the output path keys on heavy degree only.
 struct StereoBondSets {
-    std::vector<bool> possible;  // per edge id: gate passed, no specified E/Z
-    std::vector<bool> known;     // per edge id: gate passed, specified E/Z
+    std::vector<bool> possible; // per edge id: gate passed, no specified E/Z
+    std::vector<bool> known;    // per edge id: gate passed, specified E/Z
 };
 
-StereoBondSets compute_internal_stereo_bonds(const OEChem::OEMolBase& mol,
-                                             const HeavyGraph& g, const RingInfo& ri) {
+StereoBondSets compute_internal_stereo_bonds(const OEChem::OEMolBase& mol, const HeavyGraph& g,
+                                             const RingInfo& ri) {
     StereoBondSets sets;
     sets.possible.assign(g.edges.size(), false);
     sets.known.assign(g.edges.size(), false);
@@ -461,7 +459,8 @@ StereoBondSets compute_internal_stereo_bonds(const OEChem::OEMolBase& mol,
         }
         const auto* begin = bond->GetBgn();
         const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+        if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+            detail::is_hydrogen(*end)) {
             continue;
         }
         const auto bi = g.index_by_oeidx.find(begin->GetIdx());
@@ -476,8 +475,8 @@ StereoBondSets compute_internal_stereo_bonds(const OEChem::OEMolBase& mol,
         // fewer than two hydrogens, on both ends.
         const int tdeg_a = g.heavy_degree[a] + g.h_count[a];
         const int tdeg_b = g.heavy_degree[b] + g.h_count[b];
-        if (!(tdeg_a > 1 && tdeg_a < 4 && tdeg_b > 1 && tdeg_b < 4
-              && g.h_count[a] < 2 && g.h_count[b] < 2)) {
+        if (!(tdeg_a > 1 && tdeg_a < 4 && tdeg_b > 1 && tdeg_b < 4 && g.h_count[a] < 2 &&
+              g.h_count[b] < 2)) {
             continue;
         }
 
@@ -515,13 +514,12 @@ StereoBondSets compute_internal_stereo_bonds(const OEChem::OEMolBase& mol,
 // the running bond count, so once any earlier across position is bond-supported
 // the atom branch is skipped for the remaining positions.
 struct RingStereo {
-    std::vector<int> atoms;  // possibleRingStereoAtoms, per heavy atom
-    std::vector<int> bonds;  // possibleRingStereoBonds, per edge id
+    std::vector<int> atoms; // possibleRingStereoAtoms, per heavy atom
+    std::vector<int> bonds; // possibleRingStereoBonds, per edge id
 };
 
 RingStereo flag_ring_stereo(const HeavyGraph& g, const RingInfo& ri,
-                            const std::vector<bool>& possible,
-                            const StereoBondSets& stereo_bonds) {
+                            const std::vector<bool>& possible, const StereoBondSets& stereo_bonds) {
     RingStereo rs;
     rs.atoms.assign(g.atoms.size(), 0);
     rs.bonds.assign(g.edges.size(), 0);
@@ -555,8 +553,8 @@ RingStereo flag_ring_stereo(const HeavyGraph& g, const RingInfo& ri,
                     // candidate.
                     bool bond_support = false;
                     for (const std::size_t e : g.atom_edges[other]) {
-                        if ((stereo_bonds.possible[e] || stereo_bonds.known[e])
-                            && std::find(bring.begin(), bring.end(), e) == bring.end()) {
+                        if ((stereo_bonds.possible[e] || stereo_bonds.known[e]) &&
+                            std::find(bring.begin(), bring.end(), e) == bring.end()) {
                             bond_support = true;
                             break;
                         }
@@ -587,8 +585,8 @@ RingStereo flag_ring_stereo(const HeavyGraph& g, const RingInfo& ri,
                 std::size_t prev = aidx;
                 for (std::size_t step = 1u; step <= half; ++step) {
                     const std::size_t other = aring[(ai + step) % sz];
-                    const auto key = prev < other ? std::make_pair(prev, other)
-                                                  : std::make_pair(other, prev);
+                    const auto key =
+                        prev < other ? std::make_pair(prev, other) : std::make_pair(other, prev);
                     const auto it = g.edge_id.find(key);
                     if (it == g.edge_id.end() || ri.num_bond_rings[it->second] < 2) {
                         break;
@@ -622,15 +620,15 @@ RingStereo flag_ring_stereo(const HeavyGraph& g, const RingInfo& ri,
 // disqualified when two controlling (heavy) neighbours share a symmetry class,
 // unless the atom is a ring-stereo candidate and the tie is reached through a
 // ring-stereo bond (the para-/dependent-stereocenter exception).
-bool has_disqualifying_duplicate(const HeavyGraph& g, const RingStereo& rs,
-                                 std::size_t i, const std::vector<int>& ranks) {
+bool has_disqualifying_duplicate(const HeavyGraph& g, const RingStereo& rs, std::size_t i,
+                                 const std::vector<int>& ranks) {
     std::vector<int> seen;
     seen.reserve(g.adjacency[i].size());
     for (std::size_t k = 0u; k < g.adjacency[i].size(); ++k) {
         const int rnk = ranks[g.adjacency[i][k]];
         if (std::find(seen.begin(), seen.end(), rnk) != seen.end()) {
             if (rs.atoms[i] > 0 && rs.bonds[g.neighbor_edge[i][k]] > 0) {
-                continue;  // tolerated dependent-stereo tie; do not record the rank
+                continue; // tolerated dependent-stereo tie; do not record the rank
             }
             return true;
         }
@@ -652,8 +650,8 @@ bool has_disqualifying_duplicate(const HeavyGraph& g, const RingStereo& rs,
 // can flag the bond, so an empty list here means "not distinguishable" and the
 // bond is skipped. Plain symmetry classes stand in for assignAtomCIPRanks (equal
 // iff topologically equivalent, which is exactly the "ranks differ" test).
-bool double_bond_end_distinguishable(const HeavyGraph& g, std::size_t end,
-                                     std::size_t partner, const std::vector<int>& ranks) {
+bool double_bond_end_distinguishable(const HeavyGraph& g, std::size_t end, std::size_t partner,
+                                     const std::vector<int>& ranks) {
     std::vector<int> subs;
     for (std::size_t k = 0u; k < g.adjacency[end].size(); ++k) {
         const std::size_t nbr = g.adjacency[end][k];
@@ -684,7 +682,8 @@ bool double_bond_end_distinguishable(const HeavyGraph& g, std::size_t end,
 // trivially so), plus any double bond that already carries specified E/Z stereo
 // (acyclic or ring size >= MIN_RING_SIZE_FOR_DOUBLE_BOND_STEREO). Unmarked ring
 // double bonds are skipped entirely, at any size.
-std::vector<bool> compute_stereo_bond_atoms(const OEChem::OEMolBase& mol, const HeavyGraph& g, const RingInfo& ri) {
+std::vector<bool> compute_stereo_bond_atoms(const OEChem::OEMolBase& mol, const HeavyGraph& g,
+                                            const RingInfo& ri) {
     std::vector<bool> flags(g.atoms.size(), false);
     std::vector<std::string> plain_symbols(g.atoms.size());
     for (std::size_t i = 0u; i < g.atoms.size(); ++i) {
@@ -698,7 +697,8 @@ std::vector<bool> compute_stereo_bond_atoms(const OEChem::OEMolBase& mol, const 
         }
         const auto* begin = bond->GetBgn();
         const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+        if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+            detail::is_hydrogen(*end)) {
             continue;
         }
         const auto bi = g.index_by_oeidx.find(begin->GetIdx());
@@ -724,12 +724,11 @@ std::vector<bool> compute_stereo_bond_atoms(const OEChem::OEMolBase& mol, const 
                 }
             }
         } else {
-            const bool degree_ok = (g.heavy_degree[a] == 2 || g.heavy_degree[a] == 3)
-                                   && (g.heavy_degree[b] == 2 || g.heavy_degree[b] == 3);
-            flag = specified
-                   || (degree_ok
-                       && double_bond_end_distinguishable(g, a, b, plain_ranks)
-                       && double_bond_end_distinguishable(g, b, a, plain_ranks));
+            const bool degree_ok = (g.heavy_degree[a] == 2 || g.heavy_degree[a] == 3) &&
+                                   (g.heavy_degree[b] == 2 || g.heavy_degree[b] == 3);
+            flag =
+                specified || (degree_ok && double_bond_end_distinguishable(g, a, b, plain_ranks) &&
+                              double_bond_end_distinguishable(g, b, a, plain_ranks));
         }
         if (flag) {
             flags[a] = true;
@@ -739,9 +738,9 @@ std::vector<bool> compute_stereo_bond_atoms(const OEChem::OEMolBase& mol, const 
     return flags;
 }
 
-}  // namespace
+} // namespace
 
-RDKitStereogenicity rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol) {
+detail::RDKitStereogenicity detail::rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol) {
     HeavyGraph g = build_heavy_graph(mol);
     const RingInfo ri = build_ring_info(mol, g);
     const std::size_t n = g.atoms.size();
@@ -787,8 +786,8 @@ RDKitStereogenicity rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol)
             oe_nbrs.push_back(const_cast<OEChem::OEAtomBase*>(g.atoms[hidx]));
             ctrl[i].push_back(hidx);
         }
-        const unsigned int st =
-            const_cast<OEChem::OEAtomBase*>(g.atoms[i])->GetStereo(oe_nbrs, OEChem::OEAtomStereo::Tetra);
+        const unsigned int st = const_cast<OEChem::OEAtomBase*>(g.atoms[i])
+                                    ->GetStereo(oe_nbrs, OEChem::OEAtomStereo::Tetra);
         if (st == OEChem::OEAtomStereo::Left || st == OEChem::OEAtomStereo::Right) {
             specified[i] = true;
             base_parity[i] = (st == OEChem::OEAtomStereo::Right) ? 1 : 0;
@@ -822,7 +821,7 @@ RDKitStereogenicity rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol)
         }
         if (specified[i]) {
             known[i] = true;
-            symbol[i] = desc_symbol(i, base_parity[i]);  // ctrl already index-sorted
+            symbol[i] = desc_symbol(i, base_parity[i]); // ctrl already index-sorted
         } else {
             possible[i] = true;
             symbol[i] = base[i] + "|P" + std::to_string(i);
@@ -858,11 +857,11 @@ RDKitStereogenicity rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol)
             }
             if (!has_disqualifying_duplicate(g, rs, i, ranks)) {
                 if (fixed[i]) {
-                    center[i] = true;  // frozen survivor; RDKit re-emits its StereoInfo
+                    center[i] = true; // frozen survivor; RDKit re-emits its StereoInfo
                     continue;
                 }
                 std::string new_symbol = symbol[i];
-                if (!possible[i]) {  // a "known" (specified) centre
+                if (!possible[i]) { // a "known" (specified) centre
                     if (specified[i]) {
                         std::vector<int> nbr_ranks;
                         nbr_ranks.reserve(ctrl[i].size());
@@ -962,7 +961,7 @@ RDKitStereogenicity rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol)
 
     const std::vector<bool> stereo_bond_atoms = compute_stereo_bond_atoms(mol, g, ri);
 
-    RDKitStereogenicity result;
+    detail::RDKitStereogenicity result;
     result.atom_is_potential_stereocenter.assign(n, false);
     result.atom_on_potential_stereo_bond.assign(n, false);
     for (std::size_t i = 0u; i < n; ++i) {
@@ -972,4 +971,4 @@ RDKitStereogenicity rdkit_potential_stereogenicity(const OEChem::OEMolBase& mol)
     return result;
 }
 
-}  // namespace OEFP
+} // namespace vallis::chem::descriptor

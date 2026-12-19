@@ -3,9 +3,9 @@
 // See THIRD_PARTY_NOTICES for license details.
 
 #include "vallis/chem/descriptor/kallisto.h"
-#include "vallis/chem/descriptor/detail/kallisto_data.h"
-#include "vallis/chem/descriptor/atom_batch.h"
 #include "thread_pool.h"
+#include "vallis/chem/descriptor/atom_batch.h"
+#include "vallis/chem/descriptor/detail/kallisto_data.h"
 
 #include <oechem.h>
 
@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 namespace {
 
@@ -38,12 +38,9 @@ constexpr double PI = 3.14159265358979323846;
 /// - Rotate all coords by q (scipy Rotation.from_quat convention)
 /// - L = max(projection along x + vdW)
 /// - B1/B5 = min/max of 360-slice y-z scan (each slice: max over atoms)
-Sterimol sterimol_from_geometry(
-    const std::vector<std::array<double, 3>>& coords,
-    const std::vector<double>& vdw,
-    std::size_t origin,
-    std::size_t partner
-) {
+Sterimol sterimol_from_geometry(const std::vector<std::array<double, 3>>& coords,
+                                const std::vector<double>& vdw, std::size_t origin,
+                                std::size_t partner) {
     const std::size_t nat = coords.size();
 
     // Shift coords to origin (make a copy)
@@ -60,7 +57,7 @@ Sterimol sterimol_from_geometry(
     const double vec_x = partner_pos[0];
     const double vec_y = partner_pos[1];
     const double vec_z = partner_pos[2];
-    const double norm_vec = std::sqrt(vec_x*vec_x + vec_y*vec_y + vec_z*vec_z);
+    const double norm_vec = std::sqrt(vec_x * vec_x + vec_y * vec_y + vec_z * vec_z);
     const double unit_vec_x = vec_x / norm_vec;
     const double unit_vec_y = vec_y / norm_vec;
     const double unit_vec_z = vec_z / norm_vec;
@@ -77,7 +74,7 @@ Sterimol sterimol_from_geometry(
         w_x = unit_vec_y;
         w_y = -unit_vec_x;
         w_z = 0.0;
-        const double norm_w = std::sqrt(w_x*w_x + w_y*w_y);
+        const double norm_w = std::sqrt(w_x * w_x + w_y * w_y);
         if (norm_w < epsilon) {
             // Cross with xaxis instead
             w_x = 0.0;
@@ -93,7 +90,7 @@ Sterimol sterimol_from_geometry(
 
     // Quaternion q = [w_x, w_y, w_z, dot] (scipy [x, y, z, w] order)
     // Normalize q
-    const double norm_q = std::sqrt(w_x*w_x + w_y*w_y + w_z*w_z + dot*dot);
+    const double norm_q = std::sqrt(w_x * w_x + w_y * w_y + w_z * w_z + dot * dot);
     const double q_x = w_x / norm_q;
     const double q_y = w_y / norm_q;
     const double q_z = w_z / norm_q;
@@ -128,18 +125,16 @@ Sterimol sterimol_from_geometry(
     std::vector<std::array<double, 3>> rotated_coords(nat);
     for (std::size_t i = 0; i < nat; ++i) {
         const auto& c = shifted_coords[i];
-        rotated_coords[i][0] = r00*c[0] + r01*c[1] + r02*c[2];
-        rotated_coords[i][1] = r10*c[0] + r11*c[1] + r12*c[2];
-        rotated_coords[i][2] = r20*c[0] + r21*c[1] + r22*c[2];
+        rotated_coords[i][0] = r00 * c[0] + r01 * c[1] + r02 * c[2];
+        rotated_coords[i][1] = r10 * c[0] + r11 * c[1] + r12 * c[2];
+        rotated_coords[i][2] = r20 * c[0] + r21 * c[1] + r22 * c[2];
     }
 
     // Compute unit vector along rotated partner (should be close to [1,0,0])
     const auto& rotated_partner = rotated_coords[partner];
-    const double rp_norm = std::sqrt(
-        rotated_partner[0]*rotated_partner[0] +
-        rotated_partner[1]*rotated_partner[1] +
-        rotated_partner[2]*rotated_partner[2]
-    );
+    const double rp_norm = std::sqrt(rotated_partner[0] * rotated_partner[0] +
+                                     rotated_partner[1] * rotated_partner[1] +
+                                     rotated_partner[2] * rotated_partner[2]);
     const double unit_x = rotated_partner[0] / rp_norm;
     const double unit_y = rotated_partner[1] / rp_norm;
     const double unit_z = rotated_partner[2] / rp_norm;
@@ -148,7 +143,7 @@ Sterimol sterimol_from_geometry(
     double lval = -std::numeric_limits<double>::infinity();
     for (std::size_t i = 0; i < nat; ++i) {
         const auto& c = rotated_coords[i];
-        const double proj = unit_x*c[0] + unit_y*c[1] + unit_z*c[2];
+        const double proj = unit_x * c[0] + unit_y * c[1] + unit_z * c[2];
         const double projected = proj + vdw[i];
         if (projected > lval) {
             lval = projected;
@@ -158,7 +153,7 @@ Sterimol sterimol_from_geometry(
     // B1/B5: 360-slice y-z scan
     constexpr int slices = 360;
     constexpr double pi = 3.141592653589793;
-    constexpr double step = 2.0 * pi / 359.0;  // linspace(0, 2π, 360) has 360 points, step = 2π/359
+    constexpr double step = 2.0 * pi / 359.0; // linspace(0, 2π, 360) has 360 points, step = 2π/359
 
     double bmin_val = std::numeric_limits<double>::infinity();
     double bmax_val = -std::numeric_limits<double>::infinity();
@@ -172,7 +167,7 @@ Sterimol sterimol_from_geometry(
         double max_proj = -std::numeric_limits<double>::infinity();
         for (std::size_t i = 0; i < nat; ++i) {
             const auto& c = rotated_coords[i];
-            const double proj = vec_y*c[1] + vec_z*c[2];
+            const double proj = vec_y * c[1] + vec_z * c[2];
             const double projected = proj + vdw[i];
             if (projected > max_proj) {
                 max_proj = projected;
@@ -213,23 +208,22 @@ double cngw(double wf, double cn, double cnref) {
 ///
 /// Returns empty if aw is empty, vdwtype is invalid, or any result is non-finite.
 std::vector<double> van_der_waals_radii_from_polarizabilities(
-    const std::vector<int>& atomic_numbers,
-    const std::vector<double>& aw,
-    const std::string& vdwtype
-) {
+    const std::vector<int>& atomic_numbers, const std::vector<double>& aw,
+    const std::string& vdwtype) {
     if (aw.empty()) {
         return std::vector<double>{};
     }
 
     if (vdwtype != "rahm" && vdwtype != "truhlar") {
         throw std::invalid_argument(
-            "van_der_waals_radii_from_polarizabilities: vdwtype must be 'rahm' or 'truhlar', got '" + vdwtype + "'"
-        );
+            "van_der_waals_radii_from_polarizabilities: vdwtype must be 'rahm' or 'truhlar', got "
+            "'" +
+            vdwtype + "'");
     }
 
     const std::size_t nat = atomic_numbers.size();
 
-    constexpr double scale = 1.0;      // Bohr units for descriptors
+    constexpr double scale = 1.0; // Bohr units for descriptors
     constexpr double theta_a = 2.54;
     constexpr double osev = 1.0 / 7.0; // 1/7 power
 
@@ -237,9 +231,7 @@ std::vector<double> van_der_waals_radii_from_polarizabilities(
 
     for (std::size_t i = 0; i < nat; ++i) {
         const int zi = atomic_numbers[i];
-        const double theta_b = (vdwtype == "rahm")
-            ? kallisto::VDW_RAHM[zi]
-            : kallisto::VDW_TRUHLAR[zi];
+        const double theta_b = (vdwtype == "rahm") ? detail::VDW_RAHM[zi] : detail::VDW_TRUHLAR[zi];
 
         vdw[i] = scale * theta_b * theta_a * std::pow(aw[i], osev);
 
@@ -251,12 +243,10 @@ std::vector<double> van_der_waals_radii_from_polarizabilities(
     return vdw;
 }
 
-}  // namespace
+} // namespace
 
-std::vector<double> coordination_numbers(
-    const KallistoGeometryContext& ctx,
-    const std::string& cntype
-) {
+std::vector<double> detail::coordination_numbers(const KallistoGeometryContext& ctx,
+                                                 const std::string& cntype) {
     // Return empty for ineligible contexts (2D, Z>86, coord-failure)
     if (!ctx.Eligible()) {
         return std::vector<double>{};
@@ -268,13 +258,13 @@ std::vector<double> coordination_numbers(
 
     std::vector<double> cns(nat, 0.0);
 
-    constexpr double threshold = 800.0;  // Bohr² squared-distance cutoff
+    constexpr double threshold = 800.0; // Bohr² squared-distance cutoff
 
     if (cntype == "exp") {
         constexpr double k1 = 16.0;
         for (std::size_t i = 0; i < nat; ++i) {
             const int zi = atomic_numbers[i];
-            const int ia = zi - 1;  // Convert to 0-based index
+            const int ia = zi - 1; // Convert to 0-based index
             const auto& ci = coords[i];
 
             for (std::size_t j = 0; j < nat; ++j) {
@@ -291,7 +281,7 @@ std::vector<double> coordination_numbers(
                 const int zj = atomic_numbers[j];
                 const int ja = zj - 1;
                 const double r = std::sqrt(r_squared);
-                const double rco = kallisto::COVALENT_RADIUS[ia] + kallisto::COVALENT_RADIUS[ja];
+                const double rco = detail::COVALENT_RADIUS[ia] + detail::COVALENT_RADIUS[ja];
                 const double rr = rco / r;
                 const double k = -k1 * (rr - 1.0);
                 const double damp = 1.0 / (1.0 + std::exp(k));
@@ -319,7 +309,7 @@ std::vector<double> coordination_numbers(
                 if (r_squared > threshold) continue;
 
                 const double r = std::sqrt(r_squared);
-                const double rco = kallisto::COVALENT_RADIUS[ia] + kallisto::COVALENT_RADIUS[ja];
+                const double rco = detail::COVALENT_RADIUS[ia] + detail::COVALENT_RADIUS[ja];
                 const double damp = 0.5 * (1.0 + std::erf(-kn * (r - rco) / rco));
                 cns[i] += damp;
             }
@@ -350,9 +340,9 @@ std::vector<double> coordination_numbers(
                 if (r_squared > threshold) continue;
 
                 const double r = std::sqrt(r_squared);
-                const double rco = kallisto::COVALENT_RADIUS[ia] + kallisto::COVALENT_RADIUS[ja];
-                const double eni = kallisto::PAULING_EN[ia];
-                const double enj = kallisto::PAULING_EN[ja];
+                const double rco = detail::COVALENT_RADIUS[ia] + detail::COVALENT_RADIUS[ja];
+                const double eni = detail::PAULING_EN[ia];
+                const double enj = detail::PAULING_EN[ja];
                 const double en_diff = std::abs(eni - enj);
                 const double den = k4 * std::exp(-((en_diff + k5) * (en_diff + k5)) / k6);
                 const double damp = den * 0.5 * (1.0 + std::erf(-kn * (r - rco) / rco));
@@ -366,10 +356,8 @@ std::vector<double> coordination_numbers(
     return cns;
 }
 
-std::vector<double> proximity_shells(
-    const KallistoGeometryContext& ctx,
-    std::pair<int, int> size
-) {
+std::vector<double> detail::proximity_shells(const KallistoGeometryContext& ctx,
+                                             std::pair<int, int> size) {
     // Return empty for ineligible contexts (2D, Z>86, coord-failure)
     if (!ctx.Eligible()) {
         return std::vector<double>{};
@@ -387,7 +375,7 @@ std::vector<double> proximity_shells(
     constexpr double k5 = 19.08857;
     constexpr double k6 = 2.0 * 11.28174 * 11.28174;
     constexpr double kn = 7.50;
-    constexpr double threshold = 800.0;  // Bohr² squared-distance cutoff
+    constexpr double threshold = 800.0; // Bohr² squared-distance cutoff
 
     const int scale1 = size.first;
     const int scale2 = size.second;
@@ -411,21 +399,23 @@ std::vector<double> proximity_shells(
             if (r_squared > threshold) continue;
 
             const double r = std::sqrt(r_squared);
-            const double eni = kallisto::PAULING_EN[ia];
-            const double enj = kallisto::PAULING_EN[ja];
+            const double eni = detail::PAULING_EN[ia];
+            const double enj = detail::PAULING_EN[ja];
             const double en_diff = std::abs(eni - enj);
             const double den = k4 * std::exp(-((en_diff + k5) * (en_diff + k5)) / k6);
 
             // Smaller border (shell 1)
             {
-                const double rco = scale1 * (kallisto::COVALENT_RADIUS[ia] + kallisto::COVALENT_RADIUS[ja]);
+                const double rco =
+                    scale1 * (detail::COVALENT_RADIUS[ia] + detail::COVALENT_RADIUS[ja]);
                 const double damp = den * 0.5 * (1.0 + std::erf(-kn * (r - rco) / rco));
                 prox1[i] += damp;
             }
 
             // Larger border (shell 2)
             {
-                const double rco = scale2 * (kallisto::COVALENT_RADIUS[ia] + kallisto::COVALENT_RADIUS[ja]);
+                const double rco =
+                    scale2 * (detail::COVALENT_RADIUS[ia] + detail::COVALENT_RADIUS[ja]);
                 const double damp = den * 0.5 * (1.0 + std::erf(-kn * (r - rco) / rco));
                 prox2[i] += damp;
             }
@@ -440,7 +430,7 @@ std::vector<double> proximity_shells(
     return result;
 }
 
-std::vector<double> eeq_charges(const KallistoGeometryContext& ctx) {
+std::vector<double> detail::eeq_charges(const KallistoGeometryContext& ctx) {
     // Return empty for ineligible contexts
     if (!ctx.Eligible()) {
         return std::vector<double>{};
@@ -463,11 +453,11 @@ std::vector<double> eeq_charges(const KallistoGeometryContext& ctx) {
 
     for (std::size_t i = 0; i < nat; ++i) {
         const int zi = atomic_numbers[i];
-        const int ia = zi - 1;  // 0-based index
-        alpha[i] = kallisto::EEQ_ALP[ia] * kallisto::EEQ_ALP[ia];  // Square it
-        gam[i] = kallisto::EEQ_GAMM[ia];
-        xi[i] = kallisto::EEQ_EN[ia];
-        kappa[i] = kallisto::EEQ_CNFAK[ia];
+        const int ia = zi - 1;                                // 0-based index
+        alpha[i] = detail::EEQ_ALP[ia] * detail::EEQ_ALP[ia]; // Square it
+        gam[i] = detail::EEQ_GAMM[ia];
+        xi[i] = detail::EEQ_EN[ia];
+        kappa[i] = detail::EEQ_CNFAK[ia];
     }
 
     // Build A matrix (row-major)
@@ -499,10 +489,10 @@ std::vector<double> eeq_charges(const KallistoGeometryContext& ctx) {
 
     // Lagrange augmentation: last row and column all 1, corner 0
     for (std::size_t i = 0; i < nat; ++i) {
-        A[i * m + nat] = 1.0;      // Column nat
-        A[nat * m + i] = 1.0;      // Row nat
+        A[i * m + nat] = 1.0; // Column nat
+        A[nat * m + i] = 1.0; // Row nat
     }
-    A[nat * m + nat] = 0.0;        // Corner
+    A[nat * m + nat] = 0.0; // Corner
 
     // Build X vector
     std::vector<double> X(m, 0.0);
@@ -512,7 +502,7 @@ std::vector<double> eeq_charges(const KallistoGeometryContext& ctx) {
     X[nat] = static_cast<double>(ctx.Charge());
 
     // Solve A q = X
-    auto solution = solve_dense_linear(A, X, m);
+    auto solution = detail::solve_dense_linear(A, X, m);
 
     // If singular, return empty (degenerate case)
     if (!solution.has_value()) {
@@ -534,7 +524,7 @@ std::vector<double> eeq_charges(const KallistoGeometryContext& ctx) {
     return qs;
 }
 
-std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
+std::vector<double> detail::polarizabilities(const KallistoGeometryContext& ctx) {
     // Return empty for ineligible contexts
     if (!ctx.Eligible()) {
         return std::vector<double>{};
@@ -560,7 +550,7 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
     for (std::size_t i = 0; i < nat; ++i) {
         const int zi = atomic_numbers[i];
         const int ia = zi - 1;
-        ndim += kallisto::D4_REFN[ia];
+        ndim += detail::D4_REFN[ia];
     }
 
     // Index table itbl[7][nat]: maps (reference index, atom index) -> flat index
@@ -569,7 +559,7 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
     for (std::size_t i = 0; i < nat; ++i) {
         const int zi = atomic_numbers[i];
         const int ia = zi - 1;
-        for (int ii = 0; ii < kallisto::D4_REFN[ia]; ++ii) {
+        for (int ii = 0; ii < detail::D4_REFN[ia]; ++ii) {
             itbl[ii][i] = k;
             k++;
         }
@@ -578,7 +568,8 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
     // Setup ncount[7][86] and charge-scaled polarizabilities alphar[23][7][86]
     std::vector<std::vector<int>> ncount(7, std::vector<int>(86, 0));
     std::vector<double> alpha(23, 0.0);
-    std::vector<std::vector<std::vector<double>>> alphar(23, std::vector<std::vector<double>>(7, std::vector<double>(86, 0.0)));
+    std::vector<std::vector<std::vector<double>>> alphar(
+        23, std::vector<std::vector<double>>(7, std::vector<double>(86, 0.0)));
 
     for (std::size_t i = 0; i < nat; ++i) {
         std::vector<int> cncount(18, 0);
@@ -586,34 +577,34 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
         const int zi = atomic_numbers[i];
         const int ia = zi - 1;
 
-        for (int j = 0; j < kallisto::D4_REFN[ia]; ++j) {
+        for (int j = 0; j < detail::D4_REFN[ia]; ++j) {
             // refis = refsys[j][ia] - 1 (converts from 1-based to 0-based index)
-            const int refis = kallisto::D4_REFSYS[j][ia] - 1;
-            const double refiz = static_cast<double>(kallisto::D4_ZEFF[refis]);
+            const int refis = detail::D4_REFSYS[j][ia] - 1;
+            const double refiz = static_cast<double>(detail::D4_ZEFF[refis]);
 
             // Compute alpha[jj] for this reference system
             for (int jj = 0; jj < 23; ++jj) {
-                alpha[jj] = kallisto::D4_SSCALE[refis]
-                          * kallisto::D4_SECIW[jj][refis]
-                          * zeta(g_a, g_c * kallisto::D4_GAM[refis], refiz, kallisto::D4_REFH[j][ia] + refiz);
+                alpha[jj] =
+                    detail::D4_SSCALE[refis] * detail::D4_SECIW[jj][refis] *
+                    zeta(g_a, g_c * detail::D4_GAM[refis], refiz, detail::D4_REFH[j][ia] + refiz);
             }
 
             // Update cncount
-            const int icn = static_cast<int>(std::rint(kallisto::D4_REFCN[j][ia]));
+            const int icn = static_cast<int>(std::rint(detail::D4_REFCN[j][ia]));
             cncount[icn] += 1;
 
             // Compute alphar[jj][j][ia]
             for (int jj = 0; jj < 23; ++jj) {
-                alphar[jj][j][ia] = std::max(
-                    kallisto::D4_ASCALE[j][ia] * (kallisto::D4_ALPHAIW[jj][j][ia] - kallisto::D4_HCOUNT[j][ia] * alpha[jj]),
-                    0.0
-                );
+                alphar[jj][j][ia] =
+                    std::max(detail::D4_ASCALE[j][ia] * (detail::D4_ALPHAIW[jj][j][ia] -
+                                                         detail::D4_HCOUNT[j][ia] * alpha[jj]),
+                             0.0);
             }
         }
 
         // Compute ncount[j][ia]
-        for (int j = 0; j < kallisto::D4_REFN[ia]; ++j) {
-            const int icn = cncount[static_cast<int>(std::rint(kallisto::D4_REFCN[j][ia]))];
+        for (int j = 0; j < detail::D4_REFN[ia]; ++j) {
+            const int icn = cncount[static_cast<int>(std::rint(detail::D4_REFCN[j][ia]))];
             ncount[j][ia] = icn * (icn + 1) / 2;
         }
     }
@@ -626,20 +617,20 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
         double norm = 0.0;
 
         // Compute normalization factor
-        for (int ii = 0; ii < kallisto::D4_REFN[ia]; ++ii) {
+        for (int ii = 0; ii < detail::D4_REFN[ia]; ++ii) {
             for (int iii = 0; iii < ncount[ii][ia]; ++iii) {
                 const double twf = (iii + 1) * wf;
-                norm += cngw(twf, covcn[i], kallisto::D4_REFCN[ii][ia]);
+                norm += cngw(twf, covcn[i], detail::D4_REFCN[ii][ia]);
             }
         }
         norm = 1.0 / norm;
 
         // Compute weights
-        for (int ii = 0; ii < kallisto::D4_REFN[ia]; ++ii) {
+        for (int ii = 0; ii < detail::D4_REFN[ia]; ++ii) {
             k = itbl[ii][i];
             for (int iii = 0; iii < ncount[ii][ia]; ++iii) {
                 const double twf = (iii + 1) * wf;
-                gw[k] += cngw(twf, covcn[i], kallisto::D4_REFCN[ii][ia]) * norm;
+                gw[k] += cngw(twf, covcn[i], detail::D4_REFCN[ii][ia]) * norm;
             }
         }
     }
@@ -651,11 +642,12 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
     for (std::size_t i = 0; i < nat; ++i) {
         const int zi = atomic_numbers[i];
         const int ia = zi - 1;
-        const double iz = static_cast<double>(kallisto::D4_ZEFF[ia]);
+        const double iz = static_cast<double>(detail::D4_ZEFF[ia]);
 
-        for (int ii = 0; ii < kallisto::D4_REFN[ia]; ++ii) {
+        for (int ii = 0; ii < detail::D4_REFN[ia]; ++ii) {
             k = itbl[ii][i];
-            zetvec[k] = gw[k] * zeta(g_a, g_c * kallisto::D4_GAM[ia], kallisto::D4_REFX[ii][ia] + iz, qs[i] + iz);
+            zetvec[k] = gw[k] * zeta(g_a, g_c * detail::D4_GAM[ia], detail::D4_REFX[ii][ia] + iz,
+                                     qs[i] + iz);
             for (int iii = 0; iii < 23; ++iii) {
                 aw[iii][i] += zetvec[k] * alphar[iii][ii][ia];
             }
@@ -674,15 +666,13 @@ std::vector<double> polarizabilities(const KallistoGeometryContext& ctx) {
     return result;
 }
 
-std::vector<double> van_der_waals_radii(
-    const KallistoGeometryContext& ctx,
-    const std::string& vdwtype
-) {
+std::vector<double> detail::van_der_waals_radii(const KallistoGeometryContext& ctx,
+                                                const std::string& vdwtype) {
     if (!ctx.Eligible()) {
         return std::vector<double>{};
     }
 
-    auto aw = polarizabilities(ctx);
+    auto aw = detail::polarizabilities(ctx);
     if (aw.empty()) {
         return std::vector<double>{};
     }
@@ -690,8 +680,8 @@ std::vector<double> van_der_waals_radii(
     return van_der_waals_radii_from_polarizabilities(ctx.AtomicNumbers(), aw, vdwtype);
 }
 
-std::shared_ptr<const DescriptorSchema> KallistoAtomDescriptorSchema() {
-    static const std::shared_ptr<const DescriptorSchema> schema = [] {
+std::shared_ptr<const descriptor::Schema> kallisto_atom_schema() {
+    static const std::shared_ptr<const descriptor::Schema> schema = [] {
         // Table of {name, units, description} for kallisto atom descriptors
         struct ColumnDef {
             const char* name;
@@ -710,40 +700,37 @@ std::shared_ptr<const DescriptorSchema> KallistoAtomDescriptorSchema() {
             {"vdw_truhlar", "Bohr", "van der Waals radius (Truhlar parameters)"},
         };
 
-        std::vector<DescriptorDefinition> definitions;
+        std::vector<descriptor::Definition> definitions;
         definitions.reserve(sizeof(kColumns) / sizeof(kColumns[0]));
 
         for (const auto& col : kColumns) {
-            DescriptorDefinition def;
+            descriptor::Definition def;
             def.name = col.name;
-            def.value_kind = DescriptorValueKind::Float;
+            def.value_kind = ValueKind::Float;
             def.group = "kallisto";
             def.source_name = "kallisto";
             def.source_type = "geometric";
             def.source_version = "kallisto-1.0.10";
             def.units = col.units;
             def.description = col.description;
-            def.prerequisites = kDescriptorPrerequisiteCoordinates3D;
+            def.prerequisites = PREREQUISITE_COORDINATES_3D;
             definitions.push_back(std::move(def));
         }
 
-        return std::make_shared<const DescriptorSchema>(std::move(definitions));
+        return std::make_shared<const descriptor::Schema>(std::move(definitions));
     }();
     return schema;
 }
 
-AtomDescriptorSet MakeKallistoAtomDescriptors(
-    const OEChem::OEMolBase& mol,
-    std::optional<int> charge
-) {
-    auto schema = KallistoAtomDescriptorSchema();
+AtomRow kallisto_atoms(const OEChem::OEMolBase& mol, std::optional<int> charge) {
+    auto schema = kallisto_atom_schema();
 
     // Build geometry context
     KallistoGeometryContext ctx(mol, charge);
 
     // Ineligible -> empty set
     if (!ctx.Eligible()) {
-        return AtomDescriptorSet::Empty(schema);
+        return AtomRow::Empty(schema);
     }
 
     const std::size_t atom_count = ctx.AtomCount();
@@ -751,14 +738,16 @@ AtomDescriptorSet MakeKallistoAtomDescriptors(
     // Compute all eight columns.
     // Compute polarizabilities ONCE and reuse for alp, vdw_rahm, and vdw_truhlar
     // to avoid 3× recomputation of the expensive D4 kernel.
-    auto cn_erf_vals = coordination_numbers(ctx, "erf");
-    auto cn_cov_vals = coordination_numbers(ctx, "cov");
-    auto cn_exp_vals = coordination_numbers(ctx, "exp");
-    auto prox_vals = proximity_shells(ctx, {2, 3});
+    auto cn_erf_vals = detail::coordination_numbers(ctx, "erf");
+    auto cn_cov_vals = detail::coordination_numbers(ctx, "cov");
+    auto cn_exp_vals = detail::coordination_numbers(ctx, "exp");
+    auto prox_vals = detail::proximity_shells(ctx, {2, 3});
     auto eeq_vals = ctx.EeqCharges();
-    auto alp_vals = polarizabilities(ctx);
-    auto vdw_rahm_vals = van_der_waals_radii_from_polarizabilities(ctx.AtomicNumbers(), alp_vals, "rahm");
-    auto vdw_truhlar_vals = van_der_waals_radii_from_polarizabilities(ctx.AtomicNumbers(), alp_vals, "truhlar");
+    auto alp_vals = detail::polarizabilities(ctx);
+    auto vdw_rahm_vals =
+        van_der_waals_radii_from_polarizabilities(ctx.AtomicNumbers(), alp_vals, "rahm");
+    auto vdw_truhlar_vals =
+        van_der_waals_radii_from_polarizabilities(ctx.AtomicNumbers(), alp_vals, "truhlar");
 
     // Build columns as [column][atom] of std::optional<double>
     // Column order MUST match schema: cn_erf, cn_cov, cn_exp, prox, eeq, alp, vdw_rahm, vdw_truhlar
@@ -772,7 +761,7 @@ AtomDescriptorSet MakeKallistoAtomDescriptors(
     columns[6].reserve(atom_count);
     columns[7].reserve(atom_count);
 
-    // Guard against singular solves: kernel functions (like eeq_charges) return
+    // Guard against singular solves: kernel functions (like detail::eeq_charges) return
     // an empty vector on degenerate cases. If a kernel result size doesn't match
     // atom_count, emit that column as all-missing instead of indexing out-of-bounds.
     const bool cn_erf_ok = cn_erf_vals.size() == atom_count;
@@ -792,27 +781,27 @@ AtomDescriptorSet MakeKallistoAtomDescriptors(
         columns[4].push_back(eeq_ok ? std::optional<double>(eeq_vals[i]) : std::nullopt);
         columns[5].push_back(alp_ok ? std::optional<double>(alp_vals[i]) : std::nullopt);
         columns[6].push_back(vdw_rahm_ok ? std::optional<double>(vdw_rahm_vals[i]) : std::nullopt);
-        columns[7].push_back(vdw_truhlar_ok ? std::optional<double>(vdw_truhlar_vals[i]) : std::nullopt);
+        columns[7].push_back(vdw_truhlar_ok ? std::optional<double>(vdw_truhlar_vals[i])
+                                            : std::nullopt);
     }
 
     // Get OpenEye atom indices from context (guaranteed aligned with geometry)
     std::vector<std::uint32_t> atom_indices = ctx.AtomIndices();
 
-    return AtomDescriptorSet(schema, std::move(atom_indices), std::move(columns));
+    return AtomRow(schema, std::move(atom_indices), std::move(columns));
 }
 
-KallistoAtomDescriptorSource::KallistoAtomDescriptorSource(std::optional<int> charge)
-    : charge_(charge) {}
+KallistoAtomSource::KallistoAtomSource(std::optional<int> charge) : charge_(charge) {}
 
-std::shared_ptr<const DescriptorSchema> KallistoAtomDescriptorSource::Schema() const {
-    return KallistoAtomDescriptorSchema();
+std::shared_ptr<const descriptor::Schema> KallistoAtomSource::Schema() const {
+    return kallisto_atom_schema();
 }
 
-AtomDescriptorSet KallistoAtomDescriptorSource::Compute(const OEChem::OEMolBase& mol) const {
-    return MakeKallistoAtomDescriptors(mol, charge_);
+AtomRow KallistoAtomSource::Compute(const OEChem::OEMolBase& mol) const {
+    return kallisto_atoms(mol, charge_);
 }
 
-AtomDescriptorBatch KallistoAtomDescriptorSource::CalculateBatch(
+AtomBatch KallistoAtomSource::CalculateBatch(
     const std::vector<const OEChem::OEMolBase*>& mols) const {
     // Reject null molecules up front: worker threads dereference each pointer,
     // so a null here would be undefined behavior rather than a typed error.
@@ -827,13 +816,13 @@ AtomDescriptorBatch KallistoAtomDescriptorSource::CalculateBatch(
     // disjoint index and Compute is a pure function of its molecule, so no
     // locking is required for the per-row work.
     // Pre-populate with Empty() sets to avoid default-constructor requirement.
-    std::vector<AtomDescriptorSet> results;
+    std::vector<AtomRow> results;
     results.reserve(mols.size());
     for (std::size_t i = 0; i < mols.size(); ++i) {
-        results.push_back(AtomDescriptorSet::Empty(Schema()));
+        results.push_back(AtomRow::Empty(Schema()));
     }
 
-    detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
+    chem::detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
             results[i] = Compute(*mols[i]);
         }
@@ -841,28 +830,22 @@ AtomDescriptorBatch KallistoAtomDescriptorSource::CalculateBatch(
 
     // Assemble serially to preserve input order and because Append mutates
     // shared batch state (Append is not thread-safe).
-    auto batch = AtomDescriptorBatch::Empty(Schema());
+    auto batch = AtomBatch::Empty(Schema());
     for (const auto& r : results) {
         batch.Append(r);
     }
     return batch;
 }
 
-AtomDescriptorBatch MakeKallistoAtomDescriptorBatch(
-    const OEChem::OEMolBase& mol,
-    std::optional<int> charge
-) {
-    auto set = MakeKallistoAtomDescriptors(mol, charge);
-    auto batch = AtomDescriptorBatch::Empty(KallistoAtomDescriptorSchema());
+AtomBatch kallisto_atom_batch(const OEChem::OEMolBase& mol, std::optional<int> charge) {
+    auto set = kallisto_atoms(mol, charge);
+    auto batch = AtomBatch::Empty(kallisto_atom_schema());
     batch.Append(set);
     return batch;
 }
 
-std::optional<Sterimol> KallistoSterimol(
-    const OEChem::OEMolBase& mol,
-    std::size_t origin,
-    std::size_t partner
-) {
+std::optional<Sterimol> kallisto_sterimol(const OEChem::OEMolBase& mol, std::size_t origin,
+                                          std::size_t partner) {
     // Build charge-0 geometry context
     KallistoGeometryContext ctx(mol, 0);
     if (!ctx.Eligible()) {
@@ -877,7 +860,7 @@ std::optional<Sterimol> KallistoSterimol(
     }
 
     // Compute charge-0 rahm vdW radii
-    auto vdw = van_der_waals_radii(ctx, "rahm");
+    auto vdw = detail::van_der_waals_radii(ctx, "rahm");
     if (vdw.empty()) {
         return std::nullopt;
     }
@@ -886,7 +869,7 @@ std::optional<Sterimol> KallistoSterimol(
     return sterimol_from_geometry(ctx.CoordsBohr(), vdw, origin, partner);
 }
 
-std::shared_ptr<const DescriptorSchema> KallistoBondDescriptorSchema() {
+std::shared_ptr<const descriptor::Schema> kallisto_bond_schema() {
     static auto schema = []() {
         struct ColumnDef {
             const char* name;
@@ -899,44 +882,44 @@ std::shared_ptr<const DescriptorSchema> KallistoBondDescriptorSchema() {
             {"sterimol_B5", "Sterimol B5: maximum perpendicular radius"},
         };
 
-        std::vector<DescriptorDefinition> definitions;
+        std::vector<descriptor::Definition> definitions;
         definitions.reserve(sizeof(kColumns) / sizeof(kColumns[0]));
 
         for (const auto& col : kColumns) {
-            DescriptorDefinition def;
+            descriptor::Definition def;
             def.name = col.name;
-            def.value_kind = DescriptorValueKind::Float;
+            def.value_kind = ValueKind::Float;
             def.group = "kallisto";
             def.source_name = "kallisto";
             def.source_type = "geometric";
             def.source_version = "kallisto-1.0.10";
             def.units = "Bohr";
             def.description = col.description;
-            def.prerequisites = kDescriptorPrerequisiteCoordinates3D;
+            def.prerequisites = PREREQUISITE_COORDINATES_3D;
             definitions.push_back(std::move(def));
         }
 
-        return std::make_shared<const DescriptorSchema>(std::move(definitions));
+        return std::make_shared<const descriptor::Schema>(std::move(definitions));
     }();
     return schema;
 }
 
-BondDescriptorSet MakeKallistoBondDescriptors(const OEChem::OEMolBase& mol) {
-    auto schema = KallistoBondDescriptorSchema();
+BondRow kallisto_bonds(const OEChem::OEMolBase& mol) {
+    auto schema = kallisto_bond_schema();
 
     // Build ONE charge-0 geometry context (once-per-molecule, not per-bond).
     // The context precomputes coords and EEQ charges; polarizabilities (via the
-    // van_der_waals_radii call below) are also computed once, and only the
+    // detail::van_der_waals_radii call below) are also computed once, and only the
     // Sterimol kernel (sterimol_from_geometry) is invoked per bond.
     KallistoGeometryContext ctx(mol, 0);
     if (!ctx.Eligible()) {
-        return BondDescriptorSet::Empty(schema);
+        return BondRow::Empty(schema);
     }
 
     // Compute ONE charge-0 rahm vdW vector (once-per-molecule, not per-bond)
-    auto vdw = van_der_waals_radii(ctx, "rahm");
+    auto vdw = detail::van_der_waals_radii(ctx, "rahm");
     if (vdw.empty()) {
-        return BondDescriptorSet::Empty(schema);
+        return BondRow::Empty(schema);
     }
 
     const auto& coords = ctx.CoordsBohr();
@@ -962,7 +945,7 @@ BondDescriptorSet MakeKallistoBondDescriptors(const OEChem::OEMolBase& mol) {
     const std::size_t nat = mol_copy.NumAtoms();
     if (nat != atom_indices.size()) {
         // Degenerate case: mol_copy atom count doesn't match context (should not happen)
-        return BondDescriptorSet::Empty(schema);
+        return BondRow::Empty(schema);
     }
 
     std::vector<std::pair<std::uint32_t, std::uint32_t>> bond_endpoints;
@@ -970,7 +953,7 @@ BondDescriptorSet MakeKallistoBondDescriptors(const OEChem::OEMolBase& mol) {
 
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol_copy.GetBonds(); bond; ++bond) {
         if (bond->IsInRing()) {
-            continue;  // Skip ring bonds
+            continue; // Skip ring bonds
         }
 
         // Emit both directions.
@@ -1022,18 +1005,18 @@ BondDescriptorSet MakeKallistoBondDescriptors(const OEChem::OEMolBase& mol) {
         }
     }
 
-    return BondDescriptorSet(schema, std::move(bond_endpoints), std::move(columns));
+    return BondRow(schema, std::move(bond_endpoints), std::move(columns));
 }
 
-std::shared_ptr<const DescriptorSchema> KallistoBondDescriptorSource::Schema() const {
-    return KallistoBondDescriptorSchema();
+std::shared_ptr<const descriptor::Schema> KallistoBondSource::Schema() const {
+    return kallisto_bond_schema();
 }
 
-BondDescriptorSet KallistoBondDescriptorSource::Compute(const OEChem::OEMolBase& mol) const {
-    return MakeKallistoBondDescriptors(mol);
+BondRow KallistoBondSource::Compute(const OEChem::OEMolBase& mol) const {
+    return kallisto_bonds(mol);
 }
 
-BondDescriptorBatch KallistoBondDescriptorSource::CalculateBatch(
+BondBatch KallistoBondSource::CalculateBatch(
     const std::vector<const OEChem::OEMolBase*>& mols) const {
     // Reject null molecules up front: worker threads dereference each pointer,
     // so a null here would be undefined behavior rather than a typed error.
@@ -1048,13 +1031,13 @@ BondDescriptorBatch KallistoBondDescriptorSource::CalculateBatch(
     // disjoint index and Compute is a pure function of its molecule, so no
     // locking is required for the per-row work.
     // Pre-populate with Empty() sets to avoid default-constructor requirement.
-    std::vector<BondDescriptorSet> results;
+    std::vector<BondRow> results;
     results.reserve(mols.size());
     for (std::size_t i = 0; i < mols.size(); ++i) {
-        results.push_back(BondDescriptorSet::Empty(Schema()));
+        results.push_back(BondRow::Empty(Schema()));
     }
 
-    detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
+    chem::detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
         for (std::size_t i = begin; i < end; ++i) {
             results[i] = Compute(*mols[i]);
         }
@@ -1062,11 +1045,15 @@ BondDescriptorBatch KallistoBondDescriptorSource::CalculateBatch(
 
     // Assemble serially to preserve input order and because Append mutates
     // shared batch state (Append is not thread-safe).
-    auto batch = BondDescriptorBatch::Empty(Schema());
+    auto batch = BondBatch::Empty(Schema());
     for (const auto& r : results) {
         batch.Append(r);
     }
     return batch;
 }
 
-} // namespace OEFP
+BondBatch kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols) {
+    return KallistoBondSource().CalculateBatch(mols);
+}
+
+} // namespace vallis::chem::descriptor

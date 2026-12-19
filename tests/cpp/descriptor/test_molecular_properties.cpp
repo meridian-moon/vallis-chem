@@ -4,7 +4,7 @@
 
 #include <oechem.h>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 namespace {
 OEChem::OEGraphMol mol_from_smiles(const char* smiles) {
@@ -16,28 +16,29 @@ OEChem::OEGraphMol mol_from_smiles(const char* smiles) {
 
 TEST(MolecularPropertiesTest, EthanolWeightsAndCounts) {
     const auto ethanol = mol_from_smiles("CCO");
-    EXPECT_NEAR(ExactMolecularWeight(ethanol), 46.04186, 1e-4);
-    EXPECT_NEAR(AverageMolecularWeight(ethanol), ExactMolecularWeight(ethanol) / 9.0, 1e-9);
-    EXPECT_EQ(HeavyAtomCount(ethanol), 3u);
-    EXPECT_EQ(TotalAtomCount(ethanol), 9u);
+    EXPECT_NEAR(exact_molecular_weight(ethanol), 46.04186, 1e-4);
+    EXPECT_NEAR(average_molecular_weight(ethanol), exact_molecular_weight(ethanol) / 9.0, 1e-9);
+    EXPECT_EQ(heavy_atom_count(ethanol), 3u);
+    EXPECT_EQ(total_atom_count(ethanol), 9u);
 }
 
 TEST(MolecularPropertiesTest, EmptyMoleculeAverageIsZero) {
     OEChem::OEGraphMol empty;
-    EXPECT_DOUBLE_EQ(AverageMolecularWeight(empty), 0.0);
-    EXPECT_EQ(TotalAtomCount(empty), 0u);
+    EXPECT_DOUBLE_EQ(average_molecular_weight(empty), 0.0);
+    EXPECT_EQ(total_atom_count(empty), 0u);
 }
 
 TEST(MolecularPropertiesTest, IsotopeHydrogenCountedOnce) {
     // OESuppressHydrogens retains isotope hydrogens ([2H]) as explicit atoms, so
     // the weight/count helpers must count such a hydrogen exactly once with its
     // isotope mass, not double-count it via the heavy atom's GetTotalHCount.
-    const auto heavy_water = mol_from_smiles("[2H]O[H]");  // one deuterium, one protium
-    EXPECT_NEAR(ExactMolecularWeight(heavy_water), 19.01684, 1e-4);  // O + D + H, each once
-    EXPECT_EQ(TotalAtomCount(heavy_water), 3u);  // O plus two hydrogens
-    EXPECT_EQ(HeavyAtomCount(heavy_water), 1u);  // just the oxygen
+    const auto heavy_water = mol_from_smiles("[2H]O[H]");             // one deuterium, one protium
+    EXPECT_NEAR(exact_molecular_weight(heavy_water), 19.01684, 1e-4); // O + D + H, each once
+    EXPECT_EQ(total_atom_count(heavy_water), 3u);                     // O plus two hydrogens
+    EXPECT_EQ(heavy_atom_count(heavy_water), 1u);                     // just the oxygen
     // HeavyAtomMolWt strips all hydrogen mass, leaving the oxygen average weight.
-    EXPECT_NEAR(heavy_atom_standard_weight(heavy_water), OEChem::OEGetAverageWeight(8u), 1e-4);
+    EXPECT_NEAR(detail::heavy_atom_standard_weight(heavy_water), OEChem::OEGetAverageWeight(8u),
+                1e-4);
 }
 
 TEST(MolecularPropertiesTest, HydrogenOnlyAndMixtureCountedInFull) {
@@ -45,12 +46,14 @@ TEST(MolecularPropertiesTest, HydrogenOnlyAndMixtureCountedInFull) {
     // (no heavy atom to hold implicit hydrogens) and an H-only fragment of a
     // mixture are counted in full rather than collapsed.
     const auto h2 = mol_from_smiles("[H][H]");
-    EXPECT_NEAR(ExactMolecularWeight(h2), 2.01565, 1e-4);
-    EXPECT_EQ(TotalAtomCount(h2), 2u);
-    EXPECT_EQ(HeavyAtomCount(h2), 0u);
+    EXPECT_NEAR(exact_molecular_weight(h2), 2.01565, 1e-4);
+    EXPECT_EQ(total_atom_count(h2), 2u);
+    EXPECT_EQ(heavy_atom_count(h2), 0u);
 
-    const auto mixture = mol_from_smiles("[H][H].CCO");  // molecular hydrogen plus ethanol
-    EXPECT_NEAR(ExactMolecularWeight(mixture),
-                ExactMolecularWeight(h2) + ExactMolecularWeight(mol_from_smiles("CCO")), 1e-4);
-    EXPECT_EQ(TotalAtomCount(mixture), 11u);  // two (H2) plus nine (ethanol)
+    const auto mixture = mol_from_smiles("[H][H].CCO"); // molecular hydrogen plus ethanol
+    EXPECT_NEAR(exact_molecular_weight(mixture),
+                exact_molecular_weight(h2) + exact_molecular_weight(mol_from_smiles("CCO")), 1e-4);
+    EXPECT_EQ(total_atom_count(mixture), 11u); // two (H2) plus nine (ethanol)
 }
+
+} // namespace vallis::chem::descriptor::test

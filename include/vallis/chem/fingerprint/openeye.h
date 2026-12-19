@@ -1,21 +1,21 @@
-#ifndef OEFP_OPENEYE_H
-#define OEFP_OPENEYE_H
+#ifndef VALLIS_FINGERPRINT_OPENEYE_H
+#define VALLIS_FINGERPRINT_OPENEYE_H
 
 #include "vallis/chem/fingerprint/fingerprint.h"
 
 #include <oegraphsim.h>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
-/// \brief Convert an OpenEye fingerprint into OEFP dense binary storage.
-OEFP FromOEFingerPrint(const OEGraphSim::OEFingerPrint& fp);
+/// \brief Convert an OpenEye fingerprint into dense binary Fingerprint storage.
+fingerprint::Fingerprint from_openeye(const OEGraphSim::OEFingerPrint& fp);
 
-/// \brief Convert an OEFP dense binary fingerprint back to OEFingerPrint.
+/// \brief Convert a dense binary Fingerprint back to OEFingerPrint.
 ///
-/// \throws std::invalid_argument: When the OEFP spec does not carry a
+/// \throws std::invalid_argument: When the fingerprint's spec does not carry a
 ///     resolvable OpenEye fingerprint type.
-OEGraphSim::OEFingerPrint ToOEFingerPrint(const OEFP& fp);
+OEGraphSim::OEFingerPrint to_openeye(const fingerprint::Fingerprint& fp);
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_OPENEYE_H
+#endif // VALLIS_FINGERPRINT_OPENEYE_H

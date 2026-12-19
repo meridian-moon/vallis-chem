@@ -7,14 +7,13 @@
 #include <string>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 namespace {
 
-FingerprintSpec counted_spec(std::uint64_t size_bits = 128) {
-    FingerprintSpec spec;
+fingerprint::Spec counted_spec(std::uint64_t size_bits = 128) {
+    fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = FingerprintValueType::Counted;
+    spec.value_type = ValueType::Counted;
     spec.source_name = "unit-test";
     spec.source_type = "count";
     spec.source_version = "1";
@@ -22,27 +21,25 @@ FingerprintSpec counted_spec(std::uint64_t size_bits = 128) {
     return spec;
 }
 
-FingerprintSpec binary_spec() {
+fingerprint::Spec binary_spec() {
     auto spec = counted_spec();
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     return spec;
 }
 
-OEFPCount count_fp(
-    std::vector<std::uint32_t> indices,
-    std::vector<std::uint32_t> counts,
-    std::uint64_t size_bits = 128) {
-    return OEFPCount(counted_spec(size_bits), std::move(indices), std::move(counts));
+CountFingerprint count_fp(std::vector<std::uint32_t> indices, std::vector<std::uint32_t> counts,
+                          std::uint64_t size_bits = 128) {
+    return CountFingerprint(counted_spec(size_bits), std::move(indices), std::move(counts));
 }
 
 } // namespace
 
-TEST(OEFPCountBatchTest, BuildsContiguousSparseRowsFromCountFingerprints) {
+TEST(CountBatchTest, BuildsContiguousSparseRowsFromCountFingerprints) {
     const auto first = count_fp({1u, 7u}, {2u, 1u});
     const auto second = count_fp({0u, 7u, 64u}, {3u, 4u, 5u});
-    const auto empty = OEFPCount(counted_spec());
+    const auto empty = CountFingerprint(counted_spec());
 
-    const auto batch = OEFPCountBatch::FromFingerprints({first, second, empty});
+    const auto batch = CountBatch::FromFingerprints({first, second, empty});
 
     EXPECT_EQ(batch.Size(), 3u);
     EXPECT_EQ(batch.SizeBits(), 128u);
@@ -63,8 +60,8 @@ TEST(OEFPCountBatchTest, BuildsContiguousSparseRowsFromCountFingerprints) {
     EXPECT_NE(batch.RowOffsetData(), nullptr);
 }
 
-TEST(OEFPCountBatchTest, EmptyBatchKeepsSpecAndSingleZeroOffset) {
-    const OEFPCountBatch batch(counted_spec(256));
+TEST(CountBatchTest, EmptyBatchKeepsSpecAndSingleZeroOffset) {
+    const CountBatch batch(counted_spec(256));
 
     EXPECT_EQ(batch.Size(), 0u);
     EXPECT_EQ(batch.SizeBits(), 256u);
@@ -78,8 +75,8 @@ TEST(OEFPCountBatchTest, EmptyBatchKeepsSpecAndSingleZeroOffset) {
     EXPECT_NE(batch.RowOffsetDataAddress(), 0u);
 }
 
-TEST(OEFPCountBatchTest, EmptyFromFingerprintsReturnsDefaultBatch) {
-    const auto batch = OEFPCountBatch::FromFingerprints({});
+TEST(CountBatchTest, EmptyFromFingerprintsReturnsDefaultBatch) {
+    const auto batch = CountBatch::FromFingerprints({});
 
     EXPECT_EQ(batch.Size(), 0u);
     EXPECT_EQ(batch.SizeBits(), 0u);
@@ -87,22 +84,22 @@ TEST(OEFPCountBatchTest, EmptyFromFingerprintsReturnsDefaultBatch) {
     EXPECT_EQ(batch.RowOffset(0), 0u);
 }
 
-TEST(OEFPCountBatchTest, RejectsInvalidOrMismatchedCountFingerprints) {
-    OEFPCountBatch batch(counted_spec());
+TEST(CountBatchTest, RejectsInvalidOrMismatchedCountFingerprints) {
+    CountBatch batch(counted_spec());
     batch.Append(count_fp({1u}, {2u}));
 
     EXPECT_THROW(batch.Append(count_fp({1u}, {2u}, 64)), std::invalid_argument);
 
     auto metadata_spec = counted_spec();
     metadata_spec.source_version = "2";
-    EXPECT_THROW(batch.Append(OEFPCount(metadata_spec, {1u}, {2u})), std::invalid_argument);
+    EXPECT_THROW(batch.Append(CountFingerprint(metadata_spec, {1u}, {2u})), std::invalid_argument);
 
-    EXPECT_THROW(static_cast<void>(OEFPCountBatch{binary_spec()}), std::invalid_argument);
-    EXPECT_THROW(batch.Append(OEFPCount(counted_spec(0))), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(CountBatch{binary_spec()}), std::invalid_argument);
+    EXPECT_THROW(batch.Append(CountFingerprint(counted_spec(0))), std::invalid_argument);
 }
 
-TEST(OEFPCountBatchTest, RowAccessRejectsOutOfRangeRows) {
-    const auto batch = OEFPCountBatch::FromFingerprints({count_fp({1u}, {2u})});
+TEST(CountBatchTest, RowAccessRejectsOutOfRangeRows) {
+    const auto batch = CountBatch::FromFingerprints({count_fp({1u}, {2u})});
 
     EXPECT_THROW(batch.RowOffset(2), std::out_of_range);
     EXPECT_THROW(batch.RowEntryCount(1), std::out_of_range);
@@ -110,5 +107,4 @@ TEST(OEFPCountBatchTest, RowAccessRejectsOutOfRangeRows) {
     EXPECT_THROW(batch.RowCounts(1), std::out_of_range);
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

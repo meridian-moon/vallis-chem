@@ -7,29 +7,29 @@
 #include <stdexcept>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 namespace {
 
-FingerprintSpec sparse_binary_spec(std::uint64_t size_bits = std::numeric_limits<std::uint64_t>::max()) {
-    FingerprintSpec spec;
+fingerprint::Spec sparse_binary_spec(
+    std::uint64_t size_bits = std::numeric_limits<std::uint64_t>::max()) {
+    fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     spec.source_name = "test";
     spec.source_type = "sparse";
     return spec;
 }
 
-FingerprintSpec counted_spec() {
+fingerprint::Spec counted_spec() {
     auto spec = sparse_binary_spec(128);
-    spec.value_type = FingerprintValueType::Counted;
+    spec.value_type = ValueType::Counted;
     return spec;
 }
 
 } // namespace
 
 TEST(SparseFingerprintTest, StoresSparseOnBits) {
-    const OEFPSparse fp(sparse_binary_spec(), {3u, 7u, 64u});
+    const SparseFingerprint fp(sparse_binary_spec(), {3u, 7u, 64u});
 
     EXPECT_EQ(fp.SizeBits(), std::numeric_limits<std::uint64_t>::max());
     EXPECT_EQ(fp.CountOnBits(), 3u);
@@ -42,7 +42,7 @@ TEST(SparseFingerprintTest, StoresSparseOnBits) {
 }
 
 TEST(SparseFingerprintTest, EmptySparseFingerprintKeepsSpecAndNullPointer) {
-    const OEFPSparse fp(sparse_binary_spec(64));
+    const SparseFingerprint fp(sparse_binary_spec(64));
 
     EXPECT_EQ(fp.SizeBits(), 64u);
     EXPECT_EQ(fp.CountOnBits(), 0u);
@@ -51,17 +51,16 @@ TEST(SparseFingerprintTest, EmptySparseFingerprintKeepsSpecAndNullPointer) {
 }
 
 TEST(SparseFingerprintTest, RejectsInvalidSparseBinaryStorage) {
-    EXPECT_THROW((void)OEFPSparse{counted_spec()}, std::invalid_argument);
-    EXPECT_THROW(OEFPSparse(sparse_binary_spec(), {1u, 1u}), std::invalid_argument);
-    EXPECT_THROW(OEFPSparse(sparse_binary_spec(), {2u, 1u}), std::invalid_argument);
-    EXPECT_THROW(OEFPSparse(sparse_binary_spec(4), {4u}), std::out_of_range);
+    EXPECT_THROW((void)SparseFingerprint{counted_spec()}, std::invalid_argument);
+    EXPECT_THROW(SparseFingerprint(sparse_binary_spec(), {1u, 1u}), std::invalid_argument);
+    EXPECT_THROW(SparseFingerprint(sparse_binary_spec(), {2u, 1u}), std::invalid_argument);
+    EXPECT_THROW(SparseFingerprint(sparse_binary_spec(4), {4u}), std::out_of_range);
 }
 
 TEST(SparseFingerprintTest, RowAccessRejectsOutOfRangeRows) {
-    const OEFPSparse fp(sparse_binary_spec(), {3u});
+    const SparseFingerprint fp(sparse_binary_spec(), {3u});
 
     EXPECT_THROW(fp.Index(1), std::out_of_range);
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

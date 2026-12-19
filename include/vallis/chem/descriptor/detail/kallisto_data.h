@@ -9,11 +9,10 @@
 // All tables are defined as const globals in the implementation; this header
 // provides visibility to translation units that include it.
 
-#ifndef OEFP_KALLISTO_DATA_H
-#define OEFP_KALLISTO_DATA_H
+#ifndef VALLIS_DESCRIPTOR_DETAIL_KALLISTO_DATA_H
+#define VALLIS_DESCRIPTOR_DETAIL_KALLISTO_DATA_H
 
-namespace OEFP {
-namespace kallisto {
+namespace vallis::chem::descriptor::detail {
 
 // Bohr radius in Angstrom (defined inline)
 inline constexpr double BOHR_RADIUS_ANGSTROM = 0.5291772105437147;
@@ -51,7 +50,6 @@ extern const double D4_SECIW[23][8];
 extern const double VDW_RAHM[87];
 extern const double VDW_TRUHLAR[87];
 
-} // namespace kallisto
-} // namespace OEFP
+} // namespace vallis::chem::descriptor::detail
 
-#endif // OEFP_KALLISTO_DATA_H
+#endif // VALLIS_DESCRIPTOR_DETAIL_KALLISTO_DATA_H

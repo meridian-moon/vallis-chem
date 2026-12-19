@@ -1,16 +1,15 @@
-#ifndef OEFP_ATOM_PAIR_H
-#define OEFP_ATOM_PAIR_H
+#ifndef VALLIS_FINGERPRINT_ATOM_PAIR_H
+#define VALLIS_FINGERPRINT_ATOM_PAIR_H
 
 #include "vallis/chem/fingerprint/count.h"
-#include "vallis/chem/descriptor/row.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
 #include "vallis/chem/fingerprint/sparse.h"
 
+#include <oechem.h>
 #include <cstdint>
 #include <vector>
-#include <oechem.h>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
 /// \brief Public options for RDKit-compatible topological Atom Pair fingerprints.
 struct AtomPairOptions {
@@ -28,16 +27,8 @@ struct AtomPairOptions {
     std::vector<std::uint32_t> count_bounds{1u, 2u, 4u, 8u};
 };
 
-/// \brief Prerequisites for topological Atom Pair descriptors.
-inline constexpr DescriptorPrerequisites kTopologicalAtomPairPrerequisites =
-    1u;
-
-/// \brief Prerequisites for 3D coordinate-distance Atom Pair descriptors.
-inline constexpr DescriptorPrerequisites kDistanceAtomPairPrerequisites =
-    5u;
-
 /// \brief Benchmark-only native stage timing summary for Atom Pair generation.
-struct AtomPairGenerationProfile {
+struct AtomPairProfile {
     double molecule_preparation_seconds = 0.0;
     double graph_seconds = 0.0;
     double atom_code_seconds = 0.0;
@@ -74,19 +65,19 @@ public:
     ///
     /// \param mol Molecule to fingerprint.
     /// \returns Dense binary topological Atom Pair fingerprint.
-    OEFP Fingerprint(const OEChem::OEMolBase& mol) const;
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const;
 
     /// \brief Return the normalized generator options.
     const AtomPairOptions& Options() const;
 
 private:
     AtomPairOptions options_;
-    FingerprintSpec binary_spec_;
+    fingerprint::Spec binary_spec_;
 };
 
 /// \brief Generate an RDKit-compatible folded binary topological Atom Pair fingerprint.
 ///
-/// The production implementation is OEFP-owned; RDKit is used only by
+/// The production implementation is this library's own; RDKit is used only by
 /// conformance tests.
 ///
 /// \param mol Molecule to fingerprint.
@@ -95,13 +86,12 @@ private:
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFP MakeAtomPairFingerprint(
+fingerprint::Fingerprint atom_pair(
     const OEChem::OEMolBase& mol,
     const AtomPairOptions& options);
 #else
-OEFP MakeAtomPairFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options = AtomPairOptions{});
+fingerprint::Fingerprint atom_pair(const OEChem::OEMolBase& mol,
+                                   const AtomPairOptions& options = AtomPairOptions{});
 #endif
 
 /// \brief Generate an RDKit-compatible folded count topological Atom Pair fingerprint.
@@ -116,13 +106,12 @@ OEFP MakeAtomPairFingerprint(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFPCount MakeAtomPairCountFingerprint(
+CountFingerprint atom_pair_count(
     const OEChem::OEMolBase& mol,
     const AtomPairOptions& options);
 #else
-OEFPCount MakeAtomPairCountFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options = AtomPairOptions{});
+CountFingerprint atom_pair_count(const OEChem::OEMolBase& mol,
+                                 const AtomPairOptions& options = AtomPairOptions{});
 #endif
 
 /// \brief Generate an RDKit-compatible sparse binary topological Atom Pair fingerprint.
@@ -137,13 +126,12 @@ OEFPCount MakeAtomPairCountFingerprint(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFPSparse MakeAtomPairSparseFingerprint(
+SparseFingerprint atom_pair_sparse(
     const OEChem::OEMolBase& mol,
     const AtomPairOptions& options);
 #else
-OEFPSparse MakeAtomPairSparseFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options = AtomPairOptions{});
+SparseFingerprint atom_pair_sparse(const OEChem::OEMolBase& mol,
+                                   const AtomPairOptions& options = AtomPairOptions{});
 #endif
 
 /// \brief Generate an RDKit-compatible sparse count topological Atom Pair fingerprint.
@@ -159,54 +147,28 @@ OEFPSparse MakeAtomPairSparseFingerprint(
 /// \throws std::invalid_argument: When the requested options are unsupported
 ///     or invalid.
 #ifdef SWIG
-OEFPCount MakeAtomPairSparseCountFingerprint(
+CountFingerprint atom_pair_sparse_count(
     const OEChem::OEMolBase& mol,
     const AtomPairOptions& options);
 #else
-OEFPCount MakeAtomPairSparseCountFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options = AtomPairOptions{});
-#endif
-
-/// \brief Generate raw topological Atom Pair descriptors as a schema-backed counted-key row.
-///
-/// The descriptor keys are OEFP-owned, unfurled Atom Pair feature identifiers
-/// of the form ``smaller_atom_code_distance_larger_atom_code``. They reuse the
-/// same atom-code and graph-distance model as the Atom Pair fingerprint
-/// generators but do not fold into a fixed-size fingerprint domain. The
-/// descriptor row contains one ``atom_pair`` column with counted string keys.
-///
-/// \param mol Molecule to describe.
-/// \param options Atom Pair generation options. ``num_bits`` and count
-///     simulation options do not affect descriptor output.
-/// \returns Schema-backed counted string-key Atom Pair descriptors.
-/// \throws std::invalid_argument: When the requested options are unsupported
-///     or invalid.
-#ifdef SWIG
-DescriptorSet MakeAtomPairDescriptors(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options);
-#else
-DescriptorSet MakeAtomPairDescriptors(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options = AtomPairOptions{});
+CountFingerprint atom_pair_sparse_count(const OEChem::OEMolBase& mol,
+                                        const AtomPairOptions& options = AtomPairOptions{});
 #endif
 
 /// \brief Profile native folded binary Atom Pair generation stages.
 ///
 /// This diagnostic helper is intended for benchmark tooling. It follows the
-/// same compatibility logic as ``MakeAtomPairFingerprint`` and reports elapsed
+/// same compatibility logic as ``atom_pair`` and reports elapsed
 /// native stage times without changing public fingerprint behavior.
 #ifdef SWIG
-AtomPairGenerationProfile ProfileAtomPairFingerprint(
+AtomPairProfile profile_atom_pair(
     const OEChem::OEMolBase& mol,
     const AtomPairOptions& options);
 #else
-AtomPairGenerationProfile ProfileAtomPairFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options = AtomPairOptions{});
+AtomPairProfile profile_atom_pair(const OEChem::OEMolBase& mol,
+                                  const AtomPairOptions& options = AtomPairOptions{});
 #endif
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_ATOM_PAIR_H
+#endif // VALLIS_FINGERPRINT_ATOM_PAIR_H

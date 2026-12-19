@@ -6,8 +6,7 @@
 #include <limits>
 #include <vector>
 
-namespace OEFP {
-namespace detail {
+namespace vallis::chem::detail {
 namespace {
 
 // Helper to build a diagonal matrix
@@ -21,9 +20,8 @@ std::vector<double> diag(const std::vector<double>& values) {
 }
 
 // Helper to compute matrix-matrix product A * B for square matrices
-std::vector<double> multiply(const std::vector<double>& a,
-                              const std::vector<double>& b,
-                              std::size_t n) {
+std::vector<double> multiply(const std::vector<double>& a, const std::vector<double>& b,
+                             std::size_t n) {
     std::vector<double> result(n * n, 0.0);
     for (std::size_t i = 0; i < n; ++i) {
         for (std::size_t j = 0; j < n; ++j) {
@@ -50,9 +48,7 @@ bool is_symmetric(const std::vector<double>& matrix, std::size_t n, double tol) 
 }
 
 // Helper to check matrix equality
-bool matrices_equal(const std::vector<double>& a,
-                   const std::vector<double>& b,
-                   double tol) {
+bool matrices_equal(const std::vector<double>& a, const std::vector<double>& b, double tol) {
     if (a.size() != b.size()) {
         return false;
     }
@@ -84,11 +80,7 @@ TEST(PseudoInverseTest, DiagonalWithZero) {
 
 TEST(PseudoInverseTest, NonDiagonalSPD3x3) {
     // Symmetric positive-definite matrix
-    const std::vector<double> matrix = {
-        4.0, 1.0, 2.0,
-        1.0, 3.0, 0.0,
-        2.0, 0.0, 5.0
-    };
+    const std::vector<double> matrix = {4.0, 1.0, 2.0, 1.0, 3.0, 0.0, 2.0, 0.0, 5.0};
 
     const auto result = pseudo_inverse_symmetric(matrix, 3, 0.0);
 
@@ -118,8 +110,8 @@ TEST(PseudoInverseTest, Rank1OuterProduct) {
     EXPECT_EQ(result.rank, 1u);
 
     // pinv = v * v^T / (v · v)^2
-    const double dot_product = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];  // 14.0
-    const double scale = 1.0 / (dot_product * dot_product);  // 1/196
+    const double dot_product = v[0] * v[0] + v[1] * v[1] + v[2] * v[2]; // 14.0
+    const double scale = 1.0 / (dot_product * dot_product);             // 1/196
     std::vector<double> expected(9, 0.0);
     for (std::size_t i = 0; i < 3; ++i) {
         for (std::size_t j = 0; j < 3; ++j) {
@@ -155,11 +147,7 @@ TEST(PseudoInverseTest, SPD8x8) {
 }
 
 TEST(PseudoInverseTest, MoorePenroseConditionsSPD3x3) {
-    const std::vector<double> matrix = {
-        4.0, 1.0, 2.0,
-        1.0, 3.0, 0.0,
-        2.0, 0.0, 5.0
-    };
+    const std::vector<double> matrix = {4.0, 1.0, 2.0, 1.0, 3.0, 0.0, 2.0, 0.0, 5.0};
 
     const auto result = pseudo_inverse_symmetric(matrix, 3, 0.0);
     const auto& pinv = result.matrix;
@@ -277,18 +265,13 @@ TEST(PseudoInverseTest, RejectsAllZeroMatrix) {
 }
 
 TEST(PseudoInverseTest, RejectsNaNEntry) {
-    const std::vector<double> matrix = {
-        2.0, std::numeric_limits<double>::quiet_NaN(),
-        std::numeric_limits<double>::quiet_NaN(), 2.0
-    };
+    const std::vector<double> matrix = {2.0, std::numeric_limits<double>::quiet_NaN(),
+                                        std::numeric_limits<double>::quiet_NaN(), 2.0};
     EXPECT_THROW(pseudo_inverse_symmetric(matrix, 2, 0.0), std::invalid_argument);
 }
 
 TEST(PseudoInverseTest, RejectsInfiniteEntry) {
-    const std::vector<double> matrix = {
-        2.0, 1.0,
-        1.0, std::numeric_limits<double>::infinity()
-    };
+    const std::vector<double> matrix = {2.0, 1.0, 1.0, std::numeric_limits<double>::infinity()};
     EXPECT_THROW(pseudo_inverse_symmetric(matrix, 2, 0.0), std::invalid_argument);
 }
 
@@ -380,5 +363,4 @@ TEST(PseudoInverseTest, TheDefaultCutoffCarriesTheDimensionFactor) {
 }
 
 } // namespace
-} // namespace detail
-} // namespace OEFP
+} // namespace vallis::chem::detail

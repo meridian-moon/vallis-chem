@@ -1,16 +1,15 @@
 #include <gtest/gtest.h>
 
+#include "vallis/chem/fingerprint/openeye.h"
 #include "vallis/chem/similarity/compare.h"
 #include "vallis/chem/similarity/metric.h"
-#include "vallis/chem/fingerprint/openeye.h"
 
 #include <oechem.h>
 #include <oegraphsim.h>
 
 #include <stdexcept>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 
 TEST(OpenEyeInteropTest, ImportsGeneratedFingerprintAndMatchesOpenEyeTanimoto) {
     OEChem::OEGraphMol mol_a;
@@ -23,12 +22,13 @@ TEST(OpenEyeInteropTest, ImportsGeneratedFingerprintAndMatchesOpenEyeTanimoto) {
     ASSERT_TRUE(OEGraphSim::OEMakeCircularFP(oe_a, mol_a));
     ASSERT_TRUE(OEGraphSim::OEMakeCircularFP(oe_b, mol_b));
 
-    const auto fp_a = FromOEFingerPrint(oe_a);
-    const auto fp_b = FromOEFingerPrint(oe_b);
+    const auto fp_a = from_openeye(oe_a);
+    const auto fp_b = from_openeye(oe_b);
 
     EXPECT_EQ(fp_a.SizeBits(), oe_a.GetSize());
     EXPECT_EQ(fp_b.SizeBits(), oe_b.GetSize());
-    EXPECT_NEAR(Compare(fp_a, fp_b, Metric::Tanimoto()), OEGraphSim::OETanimoto(oe_a, oe_b), 1.0e-7);
+    EXPECT_NEAR(similarity::compare(fp_a, fp_b, similarity::Metric::Tanimoto()),
+                OEGraphSim::OETanimoto(oe_a, oe_b), 1.0e-7);
 }
 
 TEST(OpenEyeInteropTest, ImportsNumericFingerprintTypeMetadata) {
@@ -39,7 +39,7 @@ TEST(OpenEyeInteropTest, ImportsNumericFingerprintTypeMetadata) {
     ASSERT_TRUE(OEGraphSim::OEMakeCircularFP(original, mol));
     ASSERT_NE(original.GetFPTypeBase(), nullptr);
 
-    const auto imported = FromOEFingerPrint(original);
+    const auto imported = from_openeye(original);
 
     EXPECT_TRUE(imported.Spec().has_source_type_id);
     EXPECT_EQ(imported.Spec().source_type_id, original.GetFPTypeBase()->GetFPType());
@@ -51,12 +51,12 @@ TEST(OpenEyeInteropTest, ExportCanResolveTypeFromNumericMetadataFallback) {
 
     OEGraphSim::OEFingerPrint original;
     ASSERT_TRUE(OEGraphSim::OEMakeCircularFP(original, mol));
-    const auto imported = FromOEFingerPrint(original);
+    const auto imported = from_openeye(original);
 
     auto spec = imported.Spec();
     spec.source_type.clear();
-    const OEFP fallback(spec, imported.Words());
-    const auto exported = ToOEFingerPrint(fallback);
+    const fingerprint::Fingerprint fallback(spec, imported.Words());
+    const auto exported = to_openeye(fallback);
 
     EXPECT_TRUE(OEGraphSim::OEIsSameFPType(original, exported));
     EXPECT_NEAR(OEGraphSim::OETanimoto(original, exported), 1.0, 1.0e-7);
@@ -68,13 +68,13 @@ TEST(OpenEyeInteropTest, ExportRejectsInvalidStringTypeBeforeNumericFallback) {
 
     OEGraphSim::OEFingerPrint original;
     ASSERT_TRUE(OEGraphSim::OEMakeCircularFP(original, mol));
-    const auto imported = FromOEFingerPrint(original);
+    const auto imported = from_openeye(original);
 
     auto spec = imported.Spec();
     spec.source_type = "not-a-valid-openeye-fingerprint-type";
-    const OEFP fallback(spec, imported.Words());
+    const fingerprint::Fingerprint fallback(spec, imported.Words());
 
-    EXPECT_THROW(ToOEFingerPrint(fallback), std::invalid_argument);
+    EXPECT_THROW(to_openeye(fallback), std::invalid_argument);
 }
 
 TEST(OpenEyeInteropTest, ExportRoundTripsGeneratedFingerprintBits) {
@@ -84,8 +84,8 @@ TEST(OpenEyeInteropTest, ExportRoundTripsGeneratedFingerprintBits) {
     OEGraphSim::OEFingerPrint original;
     ASSERT_TRUE(OEGraphSim::OEMakeCircularFP(original, mol));
 
-    const auto imported = FromOEFingerPrint(original);
-    const auto exported = ToOEFingerPrint(imported);
+    const auto imported = from_openeye(original);
+    const auto exported = to_openeye(imported);
 
     EXPECT_EQ(exported.GetSize(), original.GetSize());
     EXPECT_EQ(exported.CountBits(), original.CountBits());
@@ -93,15 +93,14 @@ TEST(OpenEyeInteropTest, ExportRoundTripsGeneratedFingerprintBits) {
     EXPECT_NEAR(OEGraphSim::OETanimoto(original, exported), 1.0, 1.0e-7);
 }
 
-TEST(OpenEyeInteropTest, ExportRejectsNonOpenEyeFingerprintSpec) {
-    FingerprintSpec spec;
+TEST(OpenEyeInteropTest, ExportRejectsNonOpenEyeSpec) {
+    fingerprint::Spec spec;
     spec.size_bits = 64;
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     spec.source_name = "unit-test";
     spec.source_type = "manual";
 
-    EXPECT_THROW(ToOEFingerPrint(OEFP(spec)), std::invalid_argument);
+    EXPECT_THROW(to_openeye(fingerprint::Fingerprint(spec)), std::invalid_argument);
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

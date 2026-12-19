@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "vallis/chem/descriptor/counted_keys.h"
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/morgan.h"
 
@@ -13,8 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 namespace {
 
 OEChem::OEGraphMol mol_from_smiles(const std::string& smiles) {
@@ -25,11 +25,11 @@ OEChem::OEGraphMol mol_from_smiles(const std::string& smiles) {
     return mol;
 }
 
-const CountedIntegerKeyValues& morgan_values(const DescriptorSet& descriptors) {
+const descriptor::CountedIntegerKeys& morgan_values(const descriptor::Row& descriptors) {
     return descriptors.Value("morgan").CountedIntegerKeys();
 }
 
-std::uint64_t total_count(const CountedIntegerKeyValues& values) {
+std::uint64_t total_count(const descriptor::CountedIntegerKeys& values) {
     return std::accumulate(values.counts.begin(), values.counts.end(), std::uint64_t{0});
 }
 
@@ -54,22 +54,22 @@ TEST(MorganTest, RejectsInvalidOptions) {
 
     MorganOptions zero_bits;
     zero_bits.num_bits = 0;
-    EXPECT_THROW(MakeMorganFingerprint(mol, zero_bits), std::invalid_argument);
+    EXPECT_THROW(morgan(mol, zero_bits), std::invalid_argument);
 
     MorganOptions empty_count_bounds;
     empty_count_bounds.count_simulation = true;
     empty_count_bounds.count_bounds.clear();
-    EXPECT_THROW(MakeMorganFingerprint(mol, empty_count_bounds), std::invalid_argument);
+    EXPECT_THROW(morgan(mol, empty_count_bounds), std::invalid_argument);
 
     MorganOptions too_many_count_bounds;
     too_many_count_bounds.count_simulation = true;
     too_many_count_bounds.num_bits = 4;
     too_many_count_bounds.count_bounds = {1u, 2u, 4u, 8u};
-    EXPECT_THROW(MakeMorganFingerprint(mol, too_many_count_bounds), std::invalid_argument);
+    EXPECT_THROW(morgan(mol, too_many_count_bounds), std::invalid_argument);
 
     MorganOptions simulated_count_fp;
     simulated_count_fp.count_simulation = true;
-    EXPECT_THROW(MakeMorganCountFingerprint(mol, simulated_count_fp), std::invalid_argument);
+    EXPECT_THROW(morgan_count(mol, simulated_count_fp), std::invalid_argument);
 }
 
 TEST(MorganTest, GeneratedFingerprintCarriesStrictMorganSpec) {
@@ -84,22 +84,21 @@ TEST(MorganTest, GeneratedFingerprintCarriesStrictMorganSpec) {
     options.count_simulation = true;
     options.count_bounds = {1u, 3u, 7u};
 
-    const auto fp = MakeMorganFingerprint(mol, options);
+    const auto fp = morgan(mol, options);
     const auto& spec = fp.Spec();
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(spec.size_bits, 128u);
-    EXPECT_EQ(spec.value_type, FingerprintValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::Binary);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
-    EXPECT_EQ(
-        spec.parameters,
-        "radius=1;num_bits=128;use_chirality=false;use_features=false;"
-        "use_bond_types=false;"
-        "only_nonzero_invariants=true;include_ring_membership=false;"
-        "include_redundant_environments=true;count_simulation=true;"
-        "count_bounds=1,3,7");
+    EXPECT_EQ(spec.parameters,
+              "radius=1;num_bits=128;use_chirality=false;use_features=false;"
+              "use_bond_types=false;"
+              "only_nonzero_invariants=true;include_ring_membership=false;"
+              "include_redundant_environments=true;count_simulation=true;"
+              "count_bounds=1,3,7");
 }
 
 TEST(MorganGeneratorTest, FingerprintMatchesFunctionalApiForDefaultOptions) {
@@ -108,7 +107,7 @@ TEST(MorganGeneratorTest, FingerprintMatchesFunctionalApiForDefaultOptions) {
 
     const MorganGenerator generator(options);
     const auto generated = generator.Fingerprint(mol);
-    const auto functional = MakeMorganFingerprint(mol, options);
+    const auto functional = morgan(mol, options);
 
     EXPECT_EQ(generated.Spec(), functional.Spec());
     EXPECT_EQ(generated.Words(), functional.Words());
@@ -127,7 +126,7 @@ TEST(MorganGeneratorTest, FingerprintMatchesFunctionalApiForNonDefaultOptions) {
 
     const MorganGenerator generator(options);
     const auto generated = generator.Fingerprint(mol);
-    const auto functional = MakeMorganFingerprint(mol, options);
+    const auto functional = morgan(mol, options);
 
     EXPECT_EQ(generated.Spec(), functional.Spec());
     EXPECT_EQ(generated.Words(), functional.Words());
@@ -141,7 +140,7 @@ TEST(MorganGeneratorTest, AcceptsChiralityOption) {
 
     const MorganGenerator generator(options);
     const auto generated = generator.Fingerprint(mol);
-    const auto functional = MakeMorganFingerprint(mol, options);
+    const auto functional = morgan(mol, options);
 
     EXPECT_EQ(generated.Spec(), functional.Spec());
     EXPECT_EQ(generated.Words(), functional.Words());
@@ -158,7 +157,7 @@ TEST(MorganGeneratorTest, CountSimulationMatchesFunctionalApi) {
 
     const MorganGenerator generator(options);
     const auto generated = generator.Fingerprint(mol);
-    const auto functional = MakeMorganFingerprint(mol, options);
+    const auto functional = morgan(mol, options);
 
     EXPECT_EQ(generated.Spec(), functional.Spec());
     EXPECT_EQ(generated.Words(), functional.Words());
@@ -170,8 +169,8 @@ TEST(MorganGeneratorTest, ProfileReportsStageTimingsAndGeneratedBits) {
     MorganOptions options;
     options.num_bits = 256;
 
-    const auto profile = ProfileMorganFingerprint(mol, options);
-    const auto fingerprint = MakeMorganFingerprint(mol, options);
+    const auto profile = profile_morgan(mol, options);
+    const auto fingerprint = morgan(mol, options);
 
     EXPECT_EQ(profile.atom_count, mol.NumAtoms());
     EXPECT_EQ(profile.bond_count, mol.NumBonds());
@@ -203,67 +202,53 @@ TEST(MorganTest, MatchingOptionsBatchAndDifferentOptionsReject) {
 
     MorganOptions options;
     options.num_bits = 128;
-    const auto fp_a = MakeMorganFingerprint(mol_a, options);
-    const auto fp_b = MakeMorganFingerprint(mol_b, options);
+    const auto fp_a = morgan(mol_a, options);
+    const auto fp_b = morgan(mol_b, options);
 
-    const auto batch = OEFPBatch::FromFingerprints({fp_a, fp_b});
+    const auto batch = Batch::FromFingerprints({fp_a, fp_b});
     EXPECT_EQ(batch.Size(), 2u);
     EXPECT_EQ(batch.Spec(), fp_a.Spec());
 
     MorganOptions different_radius = options;
     different_radius.radius = 1;
-    EXPECT_THROW(
-        OEFPBatch::FromFingerprints(
-            {fp_a, MakeMorganFingerprint(mol_a, different_radius)}),
-        std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp_a, morgan(mol_a, different_radius)}),
+                 std::invalid_argument);
 
     MorganOptions different_bond_types = options;
     different_bond_types.use_bond_types = false;
-    EXPECT_THROW(
-        OEFPBatch::FromFingerprints(
-            {fp_a, MakeMorganFingerprint(mol_a, different_bond_types)}),
-        std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp_a, morgan(mol_a, different_bond_types)}),
+                 std::invalid_argument);
 
     MorganOptions different_nonzero = options;
     different_nonzero.only_nonzero_invariants = true;
-    EXPECT_THROW(
-        OEFPBatch::FromFingerprints(
-            {fp_a, MakeMorganFingerprint(mol_a, different_nonzero)}),
-        std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp_a, morgan(mol_a, different_nonzero)}),
+                 std::invalid_argument);
 
     MorganOptions different_ring_membership = options;
     different_ring_membership.include_ring_membership = false;
-    EXPECT_THROW(
-        OEFPBatch::FromFingerprints(
-            {fp_a, MakeMorganFingerprint(mol_a, different_ring_membership)}),
-        std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp_a, morgan(mol_a, different_ring_membership)}),
+                 std::invalid_argument);
 
     MorganOptions different_redundant_environments = options;
     different_redundant_environments.include_redundant_environments = true;
-    EXPECT_THROW(
-        OEFPBatch::FromFingerprints(
-            {fp_a, MakeMorganFingerprint(mol_a, different_redundant_environments)}),
-        std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp_a, morgan(mol_a, different_redundant_environments)}),
+                 std::invalid_argument);
 
     MorganOptions different_count_simulation = options;
     different_count_simulation.count_simulation = true;
-    EXPECT_THROW(
-        OEFPBatch::FromFingerprints(
-            {fp_a, MakeMorganFingerprint(mol_a, different_count_simulation)}),
-        std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp_a, morgan(mol_a, different_count_simulation)}),
+                 std::invalid_argument);
 
     MorganOptions different_count_bounds = options;
     different_count_bounds.count_bounds = {1u, 4u, 16u};
-    EXPECT_THROW(
-        OEFPBatch::FromFingerprints(
-            {fp_a, MakeMorganFingerprint(mol_a, different_count_bounds)}),
-        std::invalid_argument);
+    EXPECT_THROW(Batch::FromFingerprints({fp_a, morgan(mol_a, different_count_bounds)}),
+                 std::invalid_argument);
 }
 
 TEST(MorganTest, GeneratesNonEmptyFingerprintForSimpleMolecule) {
     const auto mol = mol_from_smiles("CCO");
 
-    const auto fp = MakeMorganFingerprint(mol);
+    const auto fp = morgan(mol);
 
     EXPECT_GT(fp.CountOnBits(), 0u);
 }
@@ -273,11 +258,11 @@ TEST(MorganTest, GeneratesNonEmptyFingerprintsWithChirality) {
     MorganOptions options;
     options.use_chirality = true;
 
-    EXPECT_GT(MakeMorganFingerprint(mol, options).CountOnBits(), 0u);
-    EXPECT_GT(MakeMorganSparseFingerprint(mol, options).CountOnBits(), 0u);
-    EXPECT_GT(MakeMorganCountFingerprint(mol, options).NonzeroCount(), 0u);
-    EXPECT_GT(MakeMorganSparseCountFingerprint(mol, options).NonzeroCount(), 0u);
-    EXPECT_GT(MakeMorganDescriptors(mol, options).Size(), 0u);
+    EXPECT_GT(morgan(mol, options).CountOnBits(), 0u);
+    EXPECT_GT(morgan_sparse(mol, options).CountOnBits(), 0u);
+    EXPECT_GT(morgan_count(mol, options).NonzeroCount(), 0u);
+    EXPECT_GT(morgan_sparse_count(mol, options).NonzeroCount(), 0u);
+    EXPECT_GT(descriptor::morgan(mol, options).Size(), 0u);
 }
 
 TEST(MorganTest, GeneratesFoldedBinaryFingerprintWithBitMappings) {
@@ -286,7 +271,7 @@ TEST(MorganTest, GeneratesFoldedBinaryFingerprintWithBitMappings) {
     options.radius = 1;
     options.num_bits = 2048;
 
-    const auto result = MakeMorganFingerprintWithMapping(mol, options);
+    const auto result = morgan_with_mapping(mol, options);
     const auto fp = result.Fingerprint();
     const auto mappings = result.Mapping();
     const auto bit_ids = mappings.BitIds(0);
@@ -312,7 +297,7 @@ TEST(MorganTest, GeneratesSparseBinaryFingerprintWithRawBitMappings) {
     MorganOptions options;
     options.radius = 1;
 
-    const auto result = MakeMorganSparseFingerprintWithMapping(mol, options);
+    const auto result = morgan_sparse_with_mapping(mol, options);
     const auto fp = result.Fingerprint();
     const auto mappings = result.Mapping();
     const auto bit_ids = mappings.BitIds(0);
@@ -331,7 +316,7 @@ TEST(MorganTest, GeneratesFoldedCountFingerprintWithBitMappings) {
     options.radius = 1;
     options.num_bits = 2048;
 
-    const auto result = MakeMorganCountFingerprintWithMapping(mol, options);
+    const auto result = morgan_count_with_mapping(mol, options);
     const auto fp = result.Fingerprint();
     const auto mappings = result.Mapping();
     const auto bit_ids = mappings.BitIds(0);
@@ -339,9 +324,8 @@ TEST(MorganTest, GeneratesFoldedCountFingerprintWithBitMappings) {
     EXPECT_EQ(fp.NonzeroCount(), bit_ids.size());
     for (const auto bit_id : bit_ids) {
         const auto bit_id32 = static_cast<std::uint32_t>(bit_id);
-        EXPECT_NE(
-            std::find(fp.Indices().begin(), fp.Indices().end(), bit_id32),
-            fp.Indices().end());
+        EXPECT_NE(std::find(fp.Indices().begin(), fp.Indices().end(), bit_id32),
+                  fp.Indices().end());
         EXPECT_FALSE(mappings.EnvironmentsForBit(0, bit_id).empty());
     }
 
@@ -360,7 +344,7 @@ TEST(MorganTest, GeneratesSparseCountFingerprintWithRawBitMappings) {
     MorganOptions options;
     options.radius = 1;
 
-    const auto result = MakeMorganSparseCountFingerprintWithMapping(mol, options);
+    const auto result = morgan_sparse_count_with_mapping(mol, options);
     const auto fp = result.Fingerprint();
     const auto mappings = result.Mapping();
     const auto bit_ids = mappings.BitIds(0);
@@ -368,9 +352,8 @@ TEST(MorganTest, GeneratesSparseCountFingerprintWithRawBitMappings) {
     EXPECT_EQ(fp.NonzeroCount(), bit_ids.size());
     for (const auto bit_id : bit_ids) {
         const auto bit_id32 = static_cast<std::uint32_t>(bit_id);
-        EXPECT_NE(
-            std::find(fp.Indices().begin(), fp.Indices().end(), bit_id32),
-            fp.Indices().end());
+        EXPECT_NE(std::find(fp.Indices().begin(), fp.Indices().end(), bit_id32),
+                  fp.Indices().end());
         EXPECT_FALSE(mappings.EnvironmentsForBit(0, bit_id).empty());
     }
     EXPECT_FALSE(mappings.EnvironmentsForBit(0, 2245384272u).empty());
@@ -384,10 +367,10 @@ TEST(MorganTest, GeneratesCountSimulatedFingerprintWithBitMappings) {
     options.count_simulation = true;
     options.count_bounds = {1u, 2u, 4u};
 
-    const auto result = MakeMorganFingerprintWithMapping(mol, options);
+    const auto result = morgan_with_mapping(mol, options);
     const auto fp = result.Fingerprint();
     const auto mappings = result.Mapping();
-    const auto expected_fp = MakeMorganFingerprint(mol, options);
+    const auto expected_fp = morgan(mol, options);
 
     EXPECT_EQ(fp, expected_fp);
     EXPECT_EQ(fp.CountOnBits(), mappings.BitIds(0).size());
@@ -414,7 +397,7 @@ TEST(MorganTest, CountSimulationSetsThresholdBits) {
     options.count_simulation = true;
     options.count_bounds = {1u, 2u, 4u};
 
-    const auto fp = MakeMorganFingerprint(mol, options);
+    const auto fp = morgan(mol, options);
     const auto bit_count = options.count_bounds.size();
 
     EXPECT_EQ(fp.CountOnBits(), 2u);
@@ -436,12 +419,12 @@ TEST(MorganTest, GeneratesCountFingerprintWithStrictMorganSpec) {
     MorganOptions options;
     options.num_bits = 128;
 
-    const auto fp = MakeMorganCountFingerprint(mol, options);
+    const auto fp = morgan_count(mol, options);
     const auto& spec = fp.Spec();
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(spec.size_bits, 128u);
-    EXPECT_EQ(spec.value_type, FingerprintValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::Counted);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
@@ -455,20 +438,19 @@ TEST(MorganTest, GeneratesSparseCountFingerprintWithRawIdentifiers) {
     MorganOptions options;
     options.num_bits = 128;
 
-    const auto fp = MakeMorganSparseCountFingerprint(mol, options);
+    const auto fp = morgan_sparse_count(mol, options);
     const auto& spec = fp.Spec();
 
     EXPECT_EQ(fp.SizeBits(), std::numeric_limits<std::uint64_t>::max());
     EXPECT_EQ(spec.size_bits, std::numeric_limits<std::uint64_t>::max());
-    EXPECT_EQ(spec.value_type, FingerprintValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::Counted);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
-    EXPECT_EQ(
-        spec.parameters,
-        "radius=2;use_chirality=false;use_features=false;use_bond_types=true;"
-        "only_nonzero_invariants=false;include_ring_membership=true;"
-        "include_redundant_environments=false;output=sparse_count");
+    EXPECT_EQ(spec.parameters,
+              "radius=2;use_chirality=false;use_features=false;use_bond_types=true;"
+              "only_nonzero_invariants=false;include_ring_membership=true;"
+              "include_redundant_environments=false;output=sparse_count");
     EXPECT_GT(fp.NonzeroCount(), 0u);
     EXPECT_GE(fp.TotalCount(), fp.NonzeroCount());
     EXPECT_GT(fp.Indices().back(), options.num_bits);
@@ -479,20 +461,19 @@ TEST(MorganTest, GeneratesSparseFingerprintWithRawIdentifiers) {
     MorganOptions options;
     options.num_bits = 128;
 
-    const auto fp = MakeMorganSparseFingerprint(mol, options);
+    const auto fp = morgan_sparse(mol, options);
     const auto& spec = fp.Spec();
 
     EXPECT_EQ(fp.SizeBits(), std::numeric_limits<std::uint64_t>::max());
     EXPECT_EQ(spec.size_bits, std::numeric_limits<std::uint64_t>::max());
-    EXPECT_EQ(spec.value_type, FingerprintValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::Binary);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
-    EXPECT_EQ(
-        spec.parameters,
-        "radius=2;use_chirality=false;use_features=false;use_bond_types=true;"
-        "only_nonzero_invariants=false;include_ring_membership=true;"
-        "include_redundant_environments=false;output=sparse_binary");
+    EXPECT_EQ(spec.parameters,
+              "radius=2;use_chirality=false;use_features=false;use_bond_types=true;"
+              "only_nonzero_invariants=false;include_ring_membership=true;"
+              "include_redundant_environments=false;output=sparse_binary");
     EXPECT_GT(fp.CountOnBits(), 0u);
     EXPECT_GT(fp.Indices().back(), options.num_bits);
 }
@@ -507,19 +488,18 @@ TEST(MorganTest, GeneratedDescriptorsCarryStrictMorganSpec) {
     options.include_ring_membership = false;
     options.include_redundant_environments = true;
 
-    const auto descriptors = MakeMorganDescriptors(mol, options);
+    const auto descriptors = descriptor::morgan(mol, options);
     const auto& schema = descriptors.Schema();
     const auto& definition = schema.Definition(schema.IndexOf("morgan"));
 
-    EXPECT_EQ(definition.value_kind, DescriptorValueKind::CountedIntegerKeys);
+    EXPECT_EQ(definition.value_kind, descriptor::ValueKind::CountedIntegerKeys);
     EXPECT_EQ(definition.source_name, "OEFP");
     EXPECT_EQ(definition.source_type, "Morgan");
     EXPECT_EQ(definition.source_version, "Morgan-2026.03.1");
-    EXPECT_EQ(
-        definition.parameters,
-        "radius=1;use_chirality=false;use_features=false;use_bond_types=false;"
-        "only_nonzero_invariants=true;include_ring_membership=false;"
-        "include_redundant_environments=true;output=descriptors");
+    EXPECT_EQ(definition.parameters,
+              "radius=1;use_chirality=false;use_features=false;use_bond_types=false;"
+              "only_nonzero_invariants=true;include_ring_membership=false;"
+              "include_redundant_environments=true;output=descriptors");
 }
 
 TEST(MorganTest, GeneratedDescriptorsUseRawMorganIdsAndCounts) {
@@ -527,23 +507,21 @@ TEST(MorganTest, GeneratedDescriptorsUseRawMorganIdsAndCounts) {
     MorganOptions options;
     options.radius = 1;
 
-    const auto descriptors = MakeMorganDescriptors(mol, options);
+    const auto descriptors = descriptor::morgan(mol, options);
     const auto& values = morgan_values(descriptors);
 
     EXPECT_EQ(total_count(values), 6u);
-    EXPECT_EQ(
-        values.keys,
-        std::vector<std::int64_t>(
-            {864662311, 1535166686, 2245384272, 2246728737, 3542456614, 4018048386}));
+    EXPECT_EQ(values.keys, std::vector<std::int64_t>({864662311, 1535166686, 2245384272, 2246728737,
+                                                      3542456614, 4018048386}));
     EXPECT_EQ(values.counts, std::vector<std::uint32_t>({1u, 1u, 1u, 1u, 1u, 1u}));
 }
 
-TEST(MorganTest, GeneratedDescriptorsUseCountedIntegerKeyValue) {
-    const auto descriptors = MakeMorganDescriptors(mol_from_smiles("CCO"));
+TEST(MorganTest, GeneratedDescriptorsUseCountedIntegerKeys) {
+    const auto descriptors = descriptor::morgan(mol_from_smiles("CCO"));
 
     EXPECT_TRUE(descriptors.Schema().Contains("morgan"));
     const auto& value = descriptors.Value("morgan");
-    EXPECT_EQ(value.Kind(), DescriptorValueKind::CountedIntegerKeys);
+    EXPECT_EQ(value.Kind(), descriptor::ValueKind::CountedIntegerKeys);
     EXPECT_GT(value.CountedIntegerKeys().size(), 0u);
 }
 
@@ -587,7 +565,7 @@ TEST(MorganTest, GeneratedDescriptorsCoverAromaticityValenceAndBranching) {
 
     for (const auto& expected : cases) {
         SCOPED_TRACE(expected.smiles);
-        const auto descriptors = MakeMorganDescriptors(mol_from_smiles(expected.smiles), options);
+        const auto descriptors = descriptor::morgan(mol_from_smiles(expected.smiles), options);
         const auto& values = morgan_values(descriptors);
         EXPECT_EQ(total_count(values), 2u * mol_from_smiles(expected.smiles).NumAtoms());
         EXPECT_EQ(values.keys, expected.keys);
@@ -600,7 +578,7 @@ TEST(MorganTest, DescriptorGenerationRejectsCountSimulation) {
     MorganOptions options;
     options.count_simulation = true;
 
-    EXPECT_THROW(MakeMorganDescriptors(mol, options), std::invalid_argument);
+    EXPECT_THROW(descriptor::morgan(mol, options), std::invalid_argument);
 }
 
 TEST(MorganTest, UseFeaturesDefaultsFalseAndRecordsInSpec) {
@@ -612,10 +590,10 @@ TEST(MorganTest, UseFeaturesDefaultsFalseAndRecordsInSpec) {
     MorganOptions features;
     features.use_features = true;
     features.num_bits = 128;
-    const auto fp = MakeMorganFingerprint(mol, features);
+    const auto fp = morgan(mol, features);
     EXPECT_NE(fp.Spec().parameters.find("use_features=true"), std::string::npos);
 
-    const auto ecfp = MakeMorganFingerprint(mol, MorganOptions{});
+    const auto ecfp = morgan(mol, MorganOptions{});
     EXPECT_NE(ecfp.Spec().parameters.find("use_features=false"), std::string::npos);
 }
 
@@ -628,7 +606,7 @@ TEST(MorganTest, FeatureInvariantsSeedRawFeatureMaskAtRadiusZero) {
     options.use_features = true;
     options.radius = 0;
 
-    const auto fp = MakeMorganSparseCountFingerprint(mol, options);
+    const auto fp = morgan_sparse_count(mol, options);
     std::vector<std::uint32_t> keys(fp.Indices().begin(), fp.Indices().end());
     std::sort(keys.begin(), keys.end());
 
@@ -641,13 +619,11 @@ TEST(MorganTest, FeatureInvariantsDifferFromConnectivityInvariants) {
     MorganOptions fcfp;
     fcfp.use_features = true;
 
-    const auto ecfp_fp = MakeMorganSparseCountFingerprint(mol, ecfp);
-    const auto fcfp_fp = MakeMorganSparseCountFingerprint(mol, fcfp);
+    const auto ecfp_fp = morgan_sparse_count(mol, ecfp);
+    const auto fcfp_fp = morgan_sparse_count(mol, fcfp);
 
-    EXPECT_NE(
-        std::vector<std::uint32_t>(ecfp_fp.Indices().begin(), ecfp_fp.Indices().end()),
-        std::vector<std::uint32_t>(fcfp_fp.Indices().begin(), fcfp_fp.Indices().end()));
+    EXPECT_NE(std::vector<std::uint32_t>(ecfp_fp.Indices().begin(), ecfp_fp.Indices().end()),
+              std::vector<std::uint32_t>(fcfp_fp.Indices().begin(), fcfp_fp.Indices().end()));
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

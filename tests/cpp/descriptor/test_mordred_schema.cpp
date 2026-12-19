@@ -2,10 +2,10 @@
 
 #include <gtest/gtest.h>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 TEST(MordredSchemaTest, FullSchemaContainsAllDescriptors) {
-    const auto schema = MordredDescriptorSchema();
+    const auto schema = mordred_schema();
 
     EXPECT_EQ(schema->Size(), 1826u);
     EXPECT_EQ(schema->SchemaId(), "f30d5132e9b0ac99");
@@ -22,13 +22,9 @@ TEST(MordredSchemaTest, FullSchemaContainsAllDescriptors) {
     EXPECT_EQ(schema->IndexOf("mZagreb2"), 1825u);
     EXPECT_EQ(schema->Definition(schema->IndexOf("ABC")).source_name, "Mordred");
     EXPECT_EQ(schema->Definition(schema->IndexOf("ABC")).source_version, "Mordred-1.2.0");
-    EXPECT_EQ(
-        schema->Definition(schema->IndexOf("ABC")).value_kind,
-        DescriptorValueKind::Float);
-    EXPECT_EQ(
-        schema->Definition(schema->IndexOf("nAtom")).value_kind,
-        DescriptorValueKind::Int);
-    EXPECT_EQ(
-        schema->Definition(schema->IndexOf("Lipinski")).value_kind,
-        DescriptorValueKind::Bool);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("ABC")).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("nAtom")).value_kind, ValueKind::Int);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("Lipinski")).value_kind, ValueKind::Bool);
 }
+
+} // namespace vallis::chem::descriptor::test

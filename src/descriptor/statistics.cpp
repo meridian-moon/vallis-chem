@@ -9,7 +9,7 @@
 
 #include "linear_algebra.h"
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
 constexpr double NOT_A_NUMBER = std::numeric_limits<double>::quiet_NaN();
@@ -23,10 +23,10 @@ void validate_matrix(const double* values, std::size_t rows, std::size_t columns
     if (columns == 0u) {
         throw std::invalid_argument("Statistics require at least one column.");
     }
-    // CovarianceMatrix forms columns * columns for its own allocation, so it reaches this
-    // product before pseudo_inverse_symmetric gets a chance to guard it; see the comment on
-    // the matching check in src/linear_algebra.cpp for why the multiplication cannot be left
-    // to defeat the size check it feeds.
+    // covariance_matrix forms columns * columns for its own allocation, so it reaches this
+    // product before chem::detail::pseudo_inverse_symmetric gets a chance to guard it; see the
+    // comment on the matching check in src/linear_algebra.cpp for why the multiplication cannot be
+    // left to defeat the size check it feeds.
     if (columns > std::numeric_limits<std::size_t>::max() / columns) {
         throw std::invalid_argument("Statistics column count is too large to index.");
     }
@@ -53,21 +53,18 @@ const double* values_from_address(std::uint64_t address) {
 }
 
 const std::uint8_t* validity_from_address(std::uint64_t address) {
-    return address == 0u ? nullptr
-                         : reinterpret_cast<const std::uint8_t*>(
-                               static_cast<std::uintptr_t>(address));
+    return address == 0u
+               ? nullptr
+               : reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(address));
 }
 
-}  // namespace
+} // namespace
 
-DescriptorColumnStatistics ColumnStatistics(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns) {
+ColumnStatistics column_statistics(const double* values, const std::uint8_t* validity,
+                                   std::size_t rows, std::size_t columns) {
     validate_matrix(values, rows, columns);
 
-    DescriptorColumnStatistics statistics;
+    ColumnStatistics statistics;
     statistics.mean.assign(columns, NOT_A_NUMBER);
     statistics.variance.assign(columns, NOT_A_NUMBER);
     statistics.minimum.assign(columns, NOT_A_NUMBER);
@@ -121,11 +118,8 @@ DescriptorColumnStatistics ColumnStatistics(
     return statistics;
 }
 
-DescriptorCovariance CovarianceMatrix(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns) {
+Covariance covariance_matrix(const double* values, const std::uint8_t* validity, std::size_t rows,
+                             std::size_t columns) {
     validate_matrix(values, rows, columns);
 
     std::vector<std::size_t> complete;
@@ -144,7 +138,7 @@ DescriptorCovariance CovarianceMatrix(
     // Centre the mean pass on the first complete row instead of summing raw values. A raw sum
     // overflows on input that never does: two rows of DBL_MAX in one column sum to +inf, the
     // mean is +inf, every centred value is -inf, and a column whose true covariance is 0.0
-    // comes back as +inf for InverseCovarianceMatrix to reject. Shifting keeps every partial
+    // comes back as +inf for inverse_covariance_matrix to reject. Shifting keeps every partial
     // sum on the scale of the column's spread rather than its offset, so a constant column
     // accumulates exact zeros whatever its magnitude. The subtraction is exact when the
     // reference is close to the value, which is the case that motivates it.
@@ -162,7 +156,7 @@ DescriptorCovariance CovarianceMatrix(
         mean[column] = reference[column] + (offset_sum[column] / count);
     }
 
-    DescriptorCovariance covariance;
+    Covariance covariance;
     covariance.row_count = static_cast<std::uint64_t>(complete.size());
     covariance.matrix.assign(columns * columns, 0.0);
 
@@ -184,83 +178,66 @@ DescriptorCovariance CovarianceMatrix(
         for (std::size_t j = i; j < columns; ++j) {
             const auto value = covariance.matrix[(i * columns) + j] / denominator;
             covariance.matrix[(i * columns) + j] = value;
-            covariance.matrix[(j * columns) + i] = value;  // Mirror; keeps it exactly symmetric.
+            covariance.matrix[(j * columns) + i] = value; // Mirror; keeps it exactly symmetric.
         }
     }
 
     return covariance;
 }
 
-DescriptorInverseCovariance InverseCovarianceMatrix(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns,
-    double rcond) {
-    const auto covariance = CovarianceMatrix(values, validity, rows, columns);
-    auto pseudo_inverse = detail::pseudo_inverse_symmetric(covariance.matrix, columns, rcond);
+InverseCovariance inverse_covariance_matrix(const double* values, const std::uint8_t* validity,
+                                            std::size_t rows, std::size_t columns, double rcond) {
+    const auto covariance = covariance_matrix(values, validity, rows, columns);
+    auto pseudo_inverse = chem::detail::pseudo_inverse_symmetric(covariance.matrix, columns, rcond);
 
-    DescriptorInverseCovariance inverse;
+    InverseCovariance inverse;
     inverse.matrix = std::move(pseudo_inverse.matrix);
     inverse.rank = pseudo_inverse.rank;
     inverse.row_count = covariance.row_count;
     return inverse;
 }
 
-DescriptorColumnStatistics ColumnStatistics(
-    const DescriptorBatch& batch,
-    const DescriptorSelection& columns) {
+ColumnStatistics column_statistics(const Batch& batch, const Selection& columns) {
     const auto matrix = batch.ToNumericMatrix(columns);
-    auto statistics = ColumnStatistics(matrix.values.data(), matrix.validity.data(), matrix.rows,
-                                       matrix.columns);
+    auto statistics = column_statistics(matrix.values.data(), matrix.validity.data(), matrix.rows,
+                                        matrix.columns);
     statistics.names = matrix.names;
     return statistics;
 }
 
-DescriptorCovariance CovarianceMatrix(
-    const DescriptorBatch& batch,
-    const DescriptorSelection& columns) {
+Covariance covariance_matrix(const Batch& batch, const Selection& columns) {
     const auto matrix = batch.ToNumericMatrix(columns);
-    return CovarianceMatrix(matrix.values.data(), matrix.validity.data(), matrix.rows,
-                            matrix.columns);
+    return covariance_matrix(matrix.values.data(), matrix.validity.data(), matrix.rows,
+                             matrix.columns);
 }
 
-DescriptorInverseCovariance InverseCovarianceMatrix(
-    const DescriptorBatch& batch,
-    const DescriptorSelection& columns,
-    double rcond) {
+InverseCovariance inverse_covariance_matrix(const Batch& batch, const Selection& columns,
+                                            double rcond) {
     const auto matrix = batch.ToNumericMatrix(columns);
-    return InverseCovarianceMatrix(matrix.values.data(), matrix.validity.data(), matrix.rows,
-                                   matrix.columns, rcond);
+    return inverse_covariance_matrix(matrix.values.data(), matrix.validity.data(), matrix.rows,
+                                     matrix.columns, rcond);
 }
 
-DescriptorColumnStatistics ColumnStatisticsAddress(
-    std::uint64_t values_address,
-    std::uint64_t validity_address,
-    std::size_t rows,
-    std::size_t columns) {
-    return ColumnStatistics(values_from_address(values_address),
-                            validity_from_address(validity_address), rows, columns);
+ColumnStatistics detail::column_statistics_address(std::uint64_t values_address,
+                                                   std::uint64_t validity_address, std::size_t rows,
+                                                   std::size_t columns) {
+    return column_statistics(values_from_address(values_address),
+                             validity_from_address(validity_address), rows, columns);
 }
 
-DescriptorCovariance CovarianceMatrixAddress(
-    std::uint64_t values_address,
-    std::uint64_t validity_address,
-    std::size_t rows,
-    std::size_t columns) {
-    return CovarianceMatrix(values_from_address(values_address),
-                            validity_from_address(validity_address), rows, columns);
+Covariance detail::covariance_matrix_address(std::uint64_t values_address,
+                                             std::uint64_t validity_address, std::size_t rows,
+                                             std::size_t columns) {
+    return covariance_matrix(values_from_address(values_address),
+                             validity_from_address(validity_address), rows, columns);
 }
 
-DescriptorInverseCovariance InverseCovarianceMatrixAddress(
-    std::uint64_t values_address,
-    std::uint64_t validity_address,
-    std::size_t rows,
-    std::size_t columns,
-    double rcond) {
-    return InverseCovarianceMatrix(values_from_address(values_address),
-                                   validity_from_address(validity_address), rows, columns,
-                                   rcond);
+InverseCovariance detail::inverse_covariance_matrix_address(std::uint64_t values_address,
+                                                            std::uint64_t validity_address,
+                                                            std::size_t rows, std::size_t columns,
+                                                            double rcond) {
+    return inverse_covariance_matrix(values_from_address(values_address),
+                                     validity_from_address(validity_address), rows, columns, rcond);
 }
 
-}  // namespace OEFP
+} // namespace vallis::chem::descriptor

@@ -1,5 +1,5 @@
-#ifndef OEFP_DESCRIPTOR_SELECTION_H
-#define OEFP_DESCRIPTOR_SELECTION_H
+#ifndef VALLIS_DESCRIPTOR_SELECTION_H
+#define VALLIS_DESCRIPTOR_SELECTION_H
 
 #include "vallis/chem/descriptor/schema.h"
 
@@ -7,15 +7,15 @@
 #include <string>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
-class DescriptorSelection {
+class Selection {
 public:
-    static DescriptorSelection Names(std::vector<std::string> names);
-    static DescriptorSelection Group(std::string group);
-    static DescriptorSelection Indices(std::vector<std::size_t> indices);
+    static Selection Names(std::vector<std::string> names);
+    static Selection Group(std::string group);
+    static Selection Indices(std::vector<std::size_t> indices);
 
-    std::vector<std::size_t> Resolve(const DescriptorSchema& schema) const;
+    std::vector<std::size_t> Resolve(const descriptor::Schema& schema) const;
 
 private:
     enum class Mode {
@@ -24,7 +24,7 @@ private:
         Indices,
     };
 
-    explicit DescriptorSelection(Mode mode);
+    explicit Selection(Mode mode);
 
     Mode mode_;
     std::vector<std::string> names_;
@@ -32,6 +32,6 @@ private:
     std::vector<std::size_t> indices_;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_DESCRIPTOR_SELECTION_H
+#endif // VALLIS_DESCRIPTOR_SELECTION_H

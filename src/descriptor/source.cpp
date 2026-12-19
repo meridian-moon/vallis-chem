@@ -1,7 +1,7 @@
 #include "vallis/chem/descriptor/source.h"
 
-#include "vallis/chem/descriptor/properties.h"
 #include "vallis/chem/descriptor/mordred.h"
+#include "vallis/chem/descriptor/properties.h"
 
 #include <array>
 #include <cstdint>
@@ -11,38 +11,30 @@
 #include <oemolprop.h>
 #include <oeplatform.h>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
-DescriptorSet DescriptorSource::Compute(const OEChem::OEMolBase& mol,
-                                        ComputeContext&,
-                                        const ColumnRequest&) const {
+Row Source::Compute(const OEChem::OEMolBase& mol, ComputeContext&, const ColumnRequest&) const {
     return Compute(mol);
 }
 
-DescriptorSet DescriptorSource::Compute(const OEChem::OEMolBase& mol,
-                                        ComputeContext& ctx) const {
+Row Source::Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx) const {
     return Compute(mol, ctx, ColumnRequest::All());
 }
 
-std::shared_ptr<const DescriptorSchema> MordredDescriptorSource::Schema() const {
-    return MordredDescriptorSchema();
-}
+std::shared_ptr<const descriptor::Schema> MordredSource::Schema() const { return mordred_schema(); }
 
-DescriptorSet MordredDescriptorSource::Compute(const OEChem::OEMolBase& mol) const {
-    return MakeMordredDescriptors(mol);
-}
+Row MordredSource::Compute(const OEChem::OEMolBase& mol) const { return mordred(mol); }
 
-DescriptorSet MordredDescriptorSource::Compute(const OEChem::OEMolBase& mol,
-                                               ComputeContext& ctx,
-                                               const ColumnRequest& request) const {
-    return MakeMordredDescriptors(mol, ctx, request);
+Row MordredSource::Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx,
+                           const ColumnRequest& request) const {
+    return mordred(mol, ctx, request);
 }
 
 namespace {
 
 struct StaticOpenEyeDefinition {
     const char* name;
-    DescriptorValueKind value_kind;
+    ValueKind value_kind;
     const char* canonical_id;
 };
 
@@ -56,27 +48,27 @@ struct StaticOpenEyeDefinition {
 /// definitions are genuinely OpenEye-unique and intentionally carry no
 /// ``canonical_id`` so they never deduplicate.
 constexpr std::array<StaticOpenEyeDefinition, 11> kOpenEyeDefinitions{{
-    {"MolecularWeight", DescriptorValueKind::Float, "quantity:exact_molecular_weight"},
-    {"AverageMolecularWeight", DescriptorValueKind::Float, "quantity:average_molecular_weight"},
-    {"HeavyAtomCount", DescriptorValueKind::Int, "quantity:heavy_atom_count"},
-    {"TotalAtomCount", DescriptorValueKind::Int, "quantity:total_atom_count"},
-    {"TopologicalPSA", DescriptorValueKind::Float, "quantity:topological_psa"},
-    {"LipinskiHBD", DescriptorValueKind::Int, "quantity:num_hbond_donors_lipinski"},
-    {"HBA", DescriptorValueKind::Int, "quantity:num_hbond_acceptors"},
-    {"XLogP", DescriptorValueKind::Float, ""},
-    {"FractionCsp3", DescriptorValueKind::Float, ""},
-    {"AromaticRingCount", DescriptorValueKind::Int, ""},
-    {"RotatableBondCount", DescriptorValueKind::Int, ""},
+    {"MolecularWeight", ValueKind::Float, "quantity:exact_molecular_weight"},
+    {"AverageMolecularWeight", ValueKind::Float, "quantity:average_molecular_weight"},
+    {"HeavyAtomCount", ValueKind::Int, "quantity:heavy_atom_count"},
+    {"TotalAtomCount", ValueKind::Int, "quantity:total_atom_count"},
+    {"TopologicalPSA", ValueKind::Float, "quantity:topological_psa"},
+    {"LipinskiHBD", ValueKind::Int, "quantity:num_hbond_donors_lipinski"},
+    {"HBA", ValueKind::Int, "quantity:num_hbond_acceptors"},
+    {"XLogP", ValueKind::Float, ""},
+    {"FractionCsp3", ValueKind::Float, ""},
+    {"AromaticRingCount", ValueKind::Int, ""},
+    {"RotatableBondCount", ValueKind::Int, ""},
 }};
 
 } // namespace
 
-std::shared_ptr<const DescriptorSchema> OpenEyePropertyDescriptorSource::Schema() const {
-    static const std::shared_ptr<const DescriptorSchema> schema = [] {
-        DescriptorSchemaBuilder builder;
+std::shared_ptr<const descriptor::Schema> PropertySource::Schema() const {
+    static const std::shared_ptr<const descriptor::Schema> schema = [] {
+        SchemaBuilder builder;
         const std::string source_version = OEPlatform::OEToolkitsGetRelease();
         for (const auto& item : kOpenEyeDefinitions) {
-            DescriptorDefinition definition;
+            descriptor::Definition definition;
             definition.name = item.name;
             definition.value_kind = item.value_kind;
             definition.group = "openeye:properties";
@@ -90,48 +82,42 @@ std::shared_ptr<const DescriptorSchema> OpenEyePropertyDescriptorSource::Schema(
     return schema;
 }
 
-DescriptorSet OpenEyePropertyDescriptorSource::Compute(const OEChem::OEMolBase& mol) const {
+Row PropertySource::Compute(const OEChem::OEMolBase& mol) const {
     // Delegate through a fresh per-molecule context so there is a single
     // implementation; the context supplies the shared ring-perceived molecule.
     ComputeContext ctx(mol);
     return Compute(ctx.NormalizedMol(), ctx, ColumnRequest::All());
 }
 
-DescriptorSet OpenEyePropertyDescriptorSource::Compute(const OEChem::OEMolBase& mol,
-                                                       ComputeContext& ctx,
-                                                       const ColumnRequest& request) const {
+Row PropertySource::Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx,
+                            const ColumnRequest& request) const {
     const auto schema = Schema();
-    DescriptorSetBuilder builder(schema);
+    RowBuilder builder(schema);
 
     // Each column computes (and emits) only when the request wants it. Pruning
     // changes WHICH columns run, never HOW a column is computed, so a requested
     // column's value is byte-identical to the All() value. The underlying
     // OpenEye/shared-helper calls are inside the guards so skipping a column
     // skips its work too.
-    const auto wants = [&](const char* name) {
-        return request.Wants(schema->IndexOf(name));
-    };
+    const auto wants = [&](const char* name) { return request.Wants(schema->IndexOf(name)); };
 
     // Tagged columns identical by construction with Mordred. Weights and atom
     // counts reuse the shared helpers on the input molecule.
     if (wants("MolecularWeight")) {
         builder.Set("MolecularWeight",
-                    DescriptorValue::Float(ExactMolecularWeight(ctx.NormalizedMol())));
+                    descriptor::Value::Float(exact_molecular_weight(ctx.NormalizedMol())));
     }
     if (wants("AverageMolecularWeight")) {
         builder.Set("AverageMolecularWeight",
-                    DescriptorValue::Float(AverageMolecularWeight(ctx.NormalizedMol())));
+                    descriptor::Value::Float(average_molecular_weight(ctx.NormalizedMol())));
     }
     if (wants("HeavyAtomCount")) {
-        builder.Set(
-            "HeavyAtomCount",
-            DescriptorValue::Int(static_cast<std::int64_t>(HeavyAtomCount(mol))));
+        builder.Set("HeavyAtomCount",
+                    descriptor::Value::Int(static_cast<std::int64_t>(heavy_atom_count(mol))));
     }
     if (wants("TotalAtomCount")) {
-        builder.Set(
-            "TotalAtomCount",
-            DescriptorValue::Int(
-                static_cast<std::int64_t>(TotalAtomCount(ctx.NormalizedMol()))));
+        builder.Set("TotalAtomCount", descriptor::Value::Int(static_cast<std::int64_t>(
+                                          total_atom_count(ctx.NormalizedMol()))));
     }
 
     // TopoPSA/HBD/HBA pull the ring-perceived working molecule from the shared
@@ -149,22 +135,17 @@ DescriptorSet OpenEyePropertyDescriptorSource::Compute(const OEChem::OEMolBase& 
         if (wants_topological_psa) {
             float psa = 0.0f;
             if (OEMolProp::OEGet2dPSA(working_mol, psa, nullptr, true)) {
-                builder.Set(
-                    "TopologicalPSA",
-                    DescriptorValue::Float(RoundTopologicalPsa(static_cast<double>(psa))));
+                builder.Set("TopologicalPSA", descriptor::Value::Float(
+                                                  round_topological_psa(static_cast<double>(psa))));
             }
         }
         if (wants_lipinski_hbd) {
-            builder.Set(
-                "LipinskiHBD",
-                DescriptorValue::Int(
-                    static_cast<std::int64_t>(OEMolProp::OEGetLipinskiDonorCount(working_mol))));
+            builder.Set("LipinskiHBD", descriptor::Value::Int(static_cast<std::int64_t>(
+                                           OEMolProp::OEGetLipinskiDonorCount(working_mol))));
         }
         if (wants_hba) {
-            builder.Set(
-                "HBA",
-                DescriptorValue::Int(
-                    static_cast<std::int64_t>(OEMolProp::OEGetHBondAcceptorCount(working_mol))));
+            builder.Set("HBA", descriptor::Value::Int(static_cast<std::int64_t>(
+                                   OEMolProp::OEGetHBondAcceptorCount(working_mol))));
         }
     }
 
@@ -173,28 +154,23 @@ DescriptorSet OpenEyePropertyDescriptorSource::Compute(const OEChem::OEMolBase& 
     if (wants("XLogP")) {
         float xlogp = 0.0f;
         if (OEMolProp::OEGetXLogP(mol, xlogp)) {
-            builder.Set("XLogP", DescriptorValue::Float(static_cast<double>(xlogp)));
+            builder.Set("XLogP", descriptor::Value::Float(static_cast<double>(xlogp)));
         }
     }
     if (wants("FractionCsp3")) {
-        builder.Set(
-            "FractionCsp3",
-            DescriptorValue::Float(static_cast<double>(OEMolProp::OEGetFractionCsp3(mol))));
+        builder.Set("FractionCsp3", descriptor::Value::Float(
+                                        static_cast<double>(OEMolProp::OEGetFractionCsp3(mol))));
     }
     if (wants("AromaticRingCount")) {
-        builder.Set(
-            "AromaticRingCount",
-            DescriptorValue::Int(
-                static_cast<std::int64_t>(OEMolProp::OEGetAromaticRingCount(mol))));
+        builder.Set("AromaticRingCount", descriptor::Value::Int(static_cast<std::int64_t>(
+                                             OEMolProp::OEGetAromaticRingCount(mol))));
     }
     if (wants("RotatableBondCount")) {
-        builder.Set(
-            "RotatableBondCount",
-            DescriptorValue::Int(
-                static_cast<std::int64_t>(OEMolProp::OEGetRotatableBondCount(mol))));
+        builder.Set("RotatableBondCount", descriptor::Value::Int(static_cast<std::int64_t>(
+                                              OEMolProp::OEGetRotatableBondCount(mol))));
     }
 
     return builder.Build();
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

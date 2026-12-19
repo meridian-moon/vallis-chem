@@ -7,29 +7,28 @@
 #include <stdexcept>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 namespace {
 
-FingerprintSpec counted_spec(std::uint64_t size_bits = 128) {
-    FingerprintSpec spec;
+fingerprint::Spec counted_spec(std::uint64_t size_bits = 128) {
+    fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = FingerprintValueType::Counted;
+    spec.value_type = ValueType::Counted;
     spec.source_name = "test";
     spec.source_type = "count";
     return spec;
 }
 
-FingerprintSpec binary_spec() {
+fingerprint::Spec binary_spec() {
     auto spec = counted_spec();
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     return spec;
 }
 
 } // namespace
 
 TEST(CountFingerprintTest, StoresSparseCountsAndTotals) {
-    const OEFPCount fp(counted_spec(), {3u, 7u, 64u}, {2u, 5u, 1u});
+    const CountFingerprint fp(counted_spec(), {3u, 7u, 64u}, {2u, 5u, 1u});
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(fp.NonzeroCount(), 3u);
@@ -47,7 +46,7 @@ TEST(CountFingerprintTest, StoresSparseCountsAndTotals) {
 }
 
 TEST(CountFingerprintTest, EmptyCountFingerprintKeepsSpecAndNullPointers) {
-    const OEFPCount fp(counted_spec(64));
+    const CountFingerprint fp(counted_spec(64));
 
     EXPECT_EQ(fp.SizeBits(), 64u);
     EXPECT_EQ(fp.NonzeroCount(), 0u);
@@ -59,27 +58,27 @@ TEST(CountFingerprintTest, EmptyCountFingerprintKeepsSpecAndNullPointers) {
 }
 
 TEST(CountFingerprintTest, RejectsInvalidSparseCountStorage) {
-    EXPECT_THROW((void)OEFPCount{binary_spec()}, std::invalid_argument);
-    EXPECT_THROW(OEFPCount(counted_spec(), {1u}, {1u, 2u}), std::invalid_argument);
-    EXPECT_THROW(OEFPCount(counted_spec(), {1u, 1u}, {1u, 2u}), std::invalid_argument);
-    EXPECT_THROW(OEFPCount(counted_spec(), {2u, 1u}, {1u, 2u}), std::invalid_argument);
-    EXPECT_THROW(OEFPCount(counted_spec(), {1u}, {0u}), std::invalid_argument);
-    EXPECT_THROW(OEFPCount(counted_spec(4), {4u}, {1u}), std::out_of_range);
+    EXPECT_THROW((void)CountFingerprint{binary_spec()}, std::invalid_argument);
+    EXPECT_THROW(CountFingerprint(counted_spec(), {1u}, {1u, 2u}), std::invalid_argument);
+    EXPECT_THROW(CountFingerprint(counted_spec(), {1u, 1u}, {1u, 2u}), std::invalid_argument);
+    EXPECT_THROW(CountFingerprint(counted_spec(), {2u, 1u}, {1u, 2u}), std::invalid_argument);
+    EXPECT_THROW(CountFingerprint(counted_spec(), {1u}, {0u}), std::invalid_argument);
+    EXPECT_THROW(CountFingerprint(counted_spec(4), {4u}, {1u}), std::out_of_range);
 }
 
 TEST(CountFingerprintTest, RowAccessRejectsOutOfRangeRows) {
-    const OEFPCount fp(counted_spec(), {3u}, {2u});
+    const CountFingerprint fp(counted_spec(), {3u}, {2u});
 
     EXPECT_THROW(fp.Index(1), std::out_of_range);
     EXPECT_THROW(fp.Count(1), std::out_of_range);
 }
 
 TEST(CountFingerprint64Test, StoresSparseCountsAboveUint32Range) {
-    const auto large_index = static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) + 17u;
-    const OEFPCount64 fp(
-        counted_spec(1ULL << 40u),
-        std::vector<std::uint64_t>{3u, large_index},
-        std::vector<std::uint32_t>{2u, 5u});
+    const auto large_index =
+        static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()) + 17u;
+    const CountFingerprint64 fp(counted_spec(1ULL << 40u),
+                                std::vector<std::uint64_t>{3u, large_index},
+                                std::vector<std::uint32_t>{2u, 5u});
 
     EXPECT_EQ(fp.SizeBits(), 1ULL << 40u);
     EXPECT_EQ(fp.NonzeroCount(), 2u);
@@ -95,7 +94,7 @@ TEST(CountFingerprint64Test, StoresSparseCountsAboveUint32Range) {
 }
 
 TEST(CountFingerprint64Test, EmptyCountFingerprintKeepsSpecAndNullPointers) {
-    const OEFPCount64 fp(counted_spec(1ULL << 36u));
+    const CountFingerprint64 fp(counted_spec(1ULL << 36u));
 
     EXPECT_EQ(fp.SizeBits(), 1ULL << 36u);
     EXPECT_EQ(fp.NonzeroCount(), 0u);
@@ -107,48 +106,30 @@ TEST(CountFingerprint64Test, EmptyCountFingerprintKeepsSpecAndNullPointers) {
 }
 
 TEST(CountFingerprint64Test, RejectsInvalidSparseCountStorage) {
-    EXPECT_THROW((void)OEFPCount64{binary_spec()}, std::invalid_argument);
-    EXPECT_THROW(
-        OEFPCount64(
-            counted_spec(),
-            std::vector<std::uint64_t>{1u},
-            std::vector<std::uint32_t>{1u, 2u}),
-        std::invalid_argument);
-    EXPECT_THROW(
-        OEFPCount64(
-            counted_spec(),
-            std::vector<std::uint64_t>{1u, 1u},
-            std::vector<std::uint32_t>{1u, 2u}),
-        std::invalid_argument);
-    EXPECT_THROW(
-        OEFPCount64(
-            counted_spec(),
-            std::vector<std::uint64_t>{2u, 1u},
-            std::vector<std::uint32_t>{1u, 2u}),
-        std::invalid_argument);
-    EXPECT_THROW(
-        OEFPCount64(
-            counted_spec(),
-            std::vector<std::uint64_t>{1u},
-            std::vector<std::uint32_t>{0u}),
-        std::invalid_argument);
-    EXPECT_THROW(
-        OEFPCount64(
-            counted_spec(4),
-            std::vector<std::uint64_t>{4u},
-            std::vector<std::uint32_t>{1u}),
-        std::out_of_range);
+    EXPECT_THROW((void)CountFingerprint64{binary_spec()}, std::invalid_argument);
+    EXPECT_THROW(CountFingerprint64(counted_spec(), std::vector<std::uint64_t>{1u},
+                                    std::vector<std::uint32_t>{1u, 2u}),
+                 std::invalid_argument);
+    EXPECT_THROW(CountFingerprint64(counted_spec(), std::vector<std::uint64_t>{1u, 1u},
+                                    std::vector<std::uint32_t>{1u, 2u}),
+                 std::invalid_argument);
+    EXPECT_THROW(CountFingerprint64(counted_spec(), std::vector<std::uint64_t>{2u, 1u},
+                                    std::vector<std::uint32_t>{1u, 2u}),
+                 std::invalid_argument);
+    EXPECT_THROW(CountFingerprint64(counted_spec(), std::vector<std::uint64_t>{1u},
+                                    std::vector<std::uint32_t>{0u}),
+                 std::invalid_argument);
+    EXPECT_THROW(CountFingerprint64(counted_spec(4), std::vector<std::uint64_t>{4u},
+                                    std::vector<std::uint32_t>{1u}),
+                 std::out_of_range);
 }
 
 TEST(CountFingerprint64Test, RowAccessRejectsOutOfRangeRows) {
-    const OEFPCount64 fp(
-        counted_spec(),
-        std::vector<std::uint64_t>{3u},
-        std::vector<std::uint32_t>{2u});
+    const CountFingerprint64 fp(counted_spec(), std::vector<std::uint64_t>{3u},
+                                std::vector<std::uint32_t>{2u});
 
     EXPECT_THROW(fp.Index(1), std::out_of_range);
     EXPECT_THROW(fp.Count(1), std::out_of_range);
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

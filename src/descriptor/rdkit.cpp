@@ -1,8 +1,8 @@
 #include "vallis/chem/descriptor/rdkit.h"
 
-#include "vallis/chem/descriptor/source.h"
-#include "vallis/chem/descriptor/properties.h"
 #include "vallis/chem/descriptor/detail/mordred_intermediates.h"
+#include "vallis/chem/descriptor/properties.h"
+#include "vallis/chem/descriptor/source.h"
 #include "vallis/chem/fingerprint/morgan.h"
 
 #include <oesystem.h>
@@ -25,12 +25,12 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
 /// \brief Gate each descriptor column write by a :cpp:class:`ColumnRequest`.
 ///
-/// Wraps a :cpp:class:`DescriptorSetBuilder` and forwards ``Set`` only when the
+/// Wraps a :cpp:class:`RowBuilder` and forwards ``Set`` only when the
 /// request wants the named column's schema index. This mirrors the identical
 /// choke point in ``src/mordred.cpp``: every ``set_*`` helper writes through it,
 /// so column pruning never changes how a value is computed, only whether it is
@@ -38,13 +38,11 @@ namespace {
 /// RDKit source stays self-contained.
 class RequestGatedBuilder {
 public:
-    RequestGatedBuilder(
-        DescriptorSetBuilder& builder,
-        const DescriptorSchema& schema,
-        const ColumnRequest& request)
+    RequestGatedBuilder(RowBuilder& builder, const descriptor::Schema& schema,
+                        const ColumnRequest& request)
         : builder_(builder), schema_(schema), request_(request) {}
 
-    void Set(const std::string& name, DescriptorValue value) {
+    void Set(const std::string& name, descriptor::Value value) {
         const auto index = schema_.IndexOf(name);
         if (request_.Wants(index)) {
             builder_.Set(index, std::move(value));
@@ -52,17 +50,17 @@ public:
     }
 
 private:
-    DescriptorSetBuilder& builder_;
-    const DescriptorSchema& schema_;
+    RowBuilder& builder_;
+    const descriptor::Schema& schema_;
     const ColumnRequest& request_;
 };
 
 void set_int(RequestGatedBuilder& builder, const std::string& name, std::int64_t value) {
-    builder.Set(name, DescriptorValue::Int(value));
+    builder.Set(name, descriptor::Value::Int(value));
 }
 
 void set_float(RequestGatedBuilder& builder, const std::string& name, double value) {
-    builder.Set(name, DescriptorValue::Float(value));
+    builder.Set(name, descriptor::Value::Float(value));
 }
 
 /// \brief Number of outer-shell (valence) electrons per element.
@@ -72,14 +70,11 @@ void set_float(RequestGatedBuilder& builder, const std::string& name, double val
 /// identical table in ``src/mordred.cpp`` to keep the RDKit source standalone.
 std::int64_t rdkit_outer_electrons(std::uint32_t atomic_number) {
     static constexpr std::array<int, 119> outer_electrons{{
-        0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5,
-        6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3,
-        4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-        2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3, 4, 5, 6, 7,
-        8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11,
-        2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3, 4, 5, 6, 7,
-        8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2,
+        0, 1, 2,  1,  2,  3,  4,  5,  6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8,  1,  2,  3,  4,  5,
+        6, 7, 8,  9,  10, 11, 2,  3,  4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6,  7,  8,  9,  10, 11,
+        2, 3, 4,  5,  6,  7,  8,  1,  2, 3, 4, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+        4, 5, 6,  7,  8,  9,  10, 11, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4,  3,  4,  5,  6,  7,
+        8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,  2,  2,  2,  2,
     }};
     if (atomic_number >= outer_electrons.size()) {
         return 0;
@@ -99,18 +94,16 @@ std::int64_t rdkit_outer_electrons(std::uint32_t atomic_number) {
 /// ``getDefaultValence`` sign across ``Z = 0..118``.
 bool has_defined_default_valence(std::uint32_t atomic_number) {
     static constexpr std::array<bool, 119> defined{{
-        false, true, true, true, true, true, true, true, true, true, true,
-        true, true, true, true, true, true, true, true, true, true,
+        false, true,  true,  true,  true,  true,  true,  true,  true,  true,  true,  true,
+        true,  true,  true,  true,  true,  true,  true,  true,  true,  false, false, false,
+        false, false, false, false, false, false, false, true,  true,  true,  true,  true,
+        true,  true,  true,  false, false, false, false, false, false, false, false, false,
+        false, true,  true,  true,  true,  true,  true,  true,  true,  false, false, false,
+        false, false, false, false, false, false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false, false, false, true,  true,
+        true,  true,  true,  true,  true,  false, false, false, false, false, false, false,
+        false, false, false, false, false, false, false, false, false, false, false, false,
         false, false, false, false, false, false, false, false, false, false,
-        true, true, true, true, true, true, true, true, false, false,
-        false, false, false, false, false, false, false, false, true, true,
-        true, true, true, true, true, true, false, false, false, false,
-        false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false, false, false, false,
-        false, true, true, true, true, true, true, true, false, false,
-        false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false, false, false, false,
-        false, false, false, false, false, false, false,
     }};
     if (atomic_number >= defined.size()) {
         return false;
@@ -134,8 +127,8 @@ std::int64_t count_smarts_root_atoms(const OEChem::OEMolBase& mol, const char* s
         for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_match =
                  match->GetAtoms();
              atom_match; ++atom_match) {
-            if (atom_match->pattern != nullptr && atom_match->target != nullptr
-                && atom_match->pattern->GetIdx() == 0u) {
+            if (atom_match->pattern != nullptr && atom_match->target != nullptr &&
+                atom_match->pattern->GetIdx() == 0u) {
                 matched.insert(atom_match->target->GetIdx());
             }
         }
@@ -196,7 +189,7 @@ std::int64_t count_valence_electrons(const OEChem::OEMolBase& mol) {
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         const auto atomic_number = static_cast<std::uint32_t>(atom->GetAtomicNum());
         total += rdkit_outer_electrons(atomic_number) - atom->GetFormalCharge();
-        if (!is_hydrogen(*atom)) {
+        if (!detail::is_hydrogen(*atom)) {
             total += static_cast<std::int64_t>(atom->GetTotalHCount());
         }
     }
@@ -229,9 +222,8 @@ std::int64_t count_radical_electrons(const OEChem::OEMolBase& mol) {
         const auto charge = static_cast<std::int64_t>(atom->GetFormalCharge());
         const auto valence = static_cast<std::int64_t>(atom->GetValence());
         if (has_defined_default_valence(atomic_number)) {
-            const auto target_valence = outer_electrons < 4
-                                            ? outer_electrons - charge
-                                            : 8 - outer_electrons + charge;
+            const auto target_valence =
+                outer_electrons < 4 ? outer_electrons - charge : 8 - outer_electrons + charge;
             const auto shortfall = target_valence - valence;
             if (shortfall > 0) {
                 total += shortfall;
@@ -314,8 +306,7 @@ bool is_spiro_atom(const OEChem::OEAtomBase& atom) {
         while (!stack.empty()) {
             const auto* current = stack.back();
             stack.pop_back();
-            for (OESystem::OEIter<OEChem::OEBondBase> bond = current->GetBonds(); bond;
-                 ++bond) {
+            for (OESystem::OEIter<OEChem::OEBondBase> bond = current->GetBonds(); bond; ++bond) {
                 if (!bond->IsInRing()) {
                     continue;
                 }
@@ -426,13 +417,13 @@ double fraction_csp3(const OEChem::OEMolBase& mol) {
 double fp_density_morgan(const OEChem::OEMolBase& mol, std::uint32_t radius) {
     // RDKit FpDensityMorgan{r} = (distinct nonzero environments of the unfolded
     // sparse count Morgan fingerprint at radius r) / heavy-atom count.
-    const auto heavy_atoms = HeavyAtomCount(mol);
+    const auto heavy_atoms = heavy_atom_count(mol);
     if (heavy_atoms == 0u) {
         return 0.0;
     }
-    MorganOptions options;
+    fingerprint::MorganOptions options;
     options.radius = radius;
-    const auto fingerprint = MakeMorganSparseCountFingerprint(mol, options);
+    const auto fingerprint = fingerprint::morgan_sparse_count(mol, options);
     return static_cast<double>(fingerprint.NonzeroCount()) / static_cast<double>(heavy_atoms);
 }
 
@@ -463,13 +454,12 @@ double fp_density_morgan(const OEChem::OEMolBase& mol, std::uint32_t radius) {
 /// has a defined default valence exactly as RDKit does.
 int rdkit_default_valence(std::uint32_t atomic_number) {
     static constexpr std::array<int, 119> defaults{{
-        -1, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3, 4, 3, 2, 1, 0, 1, 2,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3, 2, 3, 2, 1, 0, 1, 2,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, 2, 3, 2, 1, 0, 1, 2,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, 1,  0,  1,  2,  3,  4,  3,  2,  1,  0,  1,  2,  3,  4,  3,  2,  1,  0,  1,
+        2,  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3,  4,  3,  2,  1,  0,  1,  2,  -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, 3,  2,  3,  2,  1,  0,  1,  2,  -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, 2,  3,  2,  1,  0,  1,  2,  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     }};
     if (atomic_number >= defaults.size()) {
         return -1;
@@ -484,16 +474,15 @@ int rdkit_default_valence(std::uint32_t atomic_number) {
 /// ``calcHallKierAlpha``.
 double rdkit_covalent_radius(std::uint32_t atomic_number) {
     static constexpr std::array<double, 119> radii{{
-        0.0, 0.33, 0.7, 1.23, 0.9, 0.82, 0.77, 0.7, 0.66, 0.611, 0.7, 1.54,
-        1.36, 1.18, 0.937, 0.89, 1.04, 0.997, 1.74, 2.03, 1.74, 1.44, 1.32,
-        1.22, 1.18, 1.17, 1.17, 1.16, 1.15, 1.17, 1.25, 1.26, 1.188, 1.2, 1.17,
-        1.167, 1.91, 2.16, 1.91, 1.62, 1.45, 1.34, 1.3, 1.27, 1.25, 1.25, 1.28,
-        1.34, 1.48, 1.44, 1.385, 1.4, 1.378, 1.387, 1.98, 2.35, 1.98, 1.69,
-        1.83, 1.82, 1.81, 1.8, 1.8, 1.99, 1.79, 1.76, 1.75, 1.74, 1.73, 1.72,
-        1.94, 1.72, 1.44, 1.34, 1.3, 1.28, 1.26, 1.27, 1.3, 1.34, 1.49, 1.48,
-        1.48, 1.45, 1.46, 1.45, 2.4, 2.0, 1.9, 1.88, 1.79, 1.61, 1.58, 1.55,
-        1.53, 1.07, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        0.0,   0.33, 0.7,  1.23,  0.9,   0.82, 0.77, 0.7,   0.66,  0.611, 0.7,   1.54,  1.36, 1.18,
+        0.937, 0.89, 1.04, 0.997, 1.74,  2.03, 1.74, 1.44,  1.32,  1.22,  1.18,  1.17,  1.17, 1.16,
+        1.15,  1.17, 1.25, 1.26,  1.188, 1.2,  1.17, 1.167, 1.91,  2.16,  1.91,  1.62,  1.45, 1.34,
+        1.3,   1.27, 1.25, 1.25,  1.28,  1.34, 1.48, 1.44,  1.385, 1.4,   1.378, 1.387, 1.98, 2.35,
+        1.98,  1.69, 1.83, 1.82,  1.81,  1.8,  1.8,  1.99,  1.79,  1.76,  1.75,  1.74,  1.73, 1.72,
+        1.94,  1.72, 1.44, 1.34,  1.3,   1.28, 1.26, 1.27,  1.3,   1.34,  1.49,  1.48,  1.48, 1.45,
+        1.46,  1.45, 2.4,  2.0,   1.9,   1.88, 1.79, 1.61,  1.58,  1.55,  1.53,  1.07,  0.0,  0.0,
+        0.0,   0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,  0.0,
+        0.0,   0.0,  0.0,  0.0,   0.0,   0.0,  0.0,
     }};
     if (atomic_number >= radii.size()) {
         return 0.0;
@@ -511,12 +500,12 @@ double rdkit_covalent_radius(std::uint32_t atomic_number) {
 /// RDKit's total (explicit + implicit) valence.
 struct ConnectivityAtomInfo {
     std::uint32_t atomic_number = 0;
-    int total_degree = 0;       // heavy neighbors + hydrogens (RDKit totalDegree)
-    int heavy_degree = 0;       // heavy neighbors only (RDKit degree)
-    int total_hydrogens = 0;    // RDKit getTotalNumHs
-    int valence = 0;            // integer valence incl. H (RDKit expl+impl valence)
+    int total_degree = 0;    // heavy neighbors + hydrogens (RDKit totalDegree)
+    int heavy_degree = 0;    // heavy neighbors only (RDKit degree)
+    int total_hydrogens = 0; // RDKit getTotalNumHs
+    int valence = 0;         // integer valence incl. H (RDKit expl+impl valence)
     int formal_charge = 0;
-    int radical_electrons = 0;  // RDKit getNumRadicalElectrons
+    int radical_electrons = 0; // RDKit getNumRadicalElectrons
 };
 
 /// \brief Number of unpaired (radical) electrons, mirroring RDKit exactly.
@@ -572,8 +561,8 @@ int rdkit_count_atom_elec(const ConnectivityAtomInfo& info, int heavy_valence) {
 /// \brief RDKit's ``isAtomConjugCand``: whether an atom may carry conjugation.
 bool rdkit_is_conjugation_candidate(const ConnectivityAtomInfo& info, int heavy_valence) {
     const auto outer = static_cast<int>(rdkit_outer_electrons(info.atomic_number));
-    const bool row_ok = info.atomic_number <= 10u || (outer != 5 && outer != 6)
-                        || (outer == 6 && info.total_degree < 2);
+    const bool row_ok = info.atomic_number <= 10u || (outer != 5 && outer != 6) ||
+                        (outer == 6 && info.total_degree < 2);
     return row_ok && rdkit_count_atom_elec(info, heavy_valence) > 0;
 }
 
@@ -608,7 +597,7 @@ enum class RDKitHybridization { S, SP, SP2, SP3, SP3D, SP3D2, Unspecified };
 /// count (bonds + lone pairs) picks S/SP/SP2/SP3/…; a 4-orbital atom drops to
 /// SP2 only when it has a conjugated bond and total degree <= 3 (RDKit Issue276).
 std::vector<RDKitHybridization> rdkit_hybridizations(
-    const MordredHeavyAtomGraph& graph, const std::vector<ConnectivityAtomInfo>& atoms) {
+    const detail::MordredHeavyAtomGraph& graph, const std::vector<ConnectivityAtomInfo>& atoms) {
     const auto atom_count = graph.atoms.size();
 
     // heavy_valence[i] = rounded sum of incident heavy-bond orders (aromatic
@@ -784,9 +773,9 @@ double rdkit_valence_delta(const ConnectivityAtomInfo& info) {
     if (info.atomic_number <= 10u) {
         delta = numerator;
     } else {
-        const auto denominator = static_cast<double>(
-            static_cast<std::uint32_t>(info.atomic_number)
-            - static_cast<std::uint32_t>(outer) - 1u);
+        const auto denominator =
+            static_cast<double>(static_cast<std::uint32_t>(info.atomic_number) -
+                                static_cast<std::uint32_t>(outer) - 1u);
         delta = numerator / denominator;
     }
     return delta != 0.0 ? 1.0 / std::sqrt(delta) : 0.0;
@@ -812,8 +801,8 @@ double rdkit_sigma_delta(const ConnectivityAtomInfo& info) {
 /// path's second-to-last). Paths are then de-duplicated by their bond set, so a
 /// ring's many rotations/reflections collapse to distinct bond compositions —
 /// matching RDKit's invariant. Returns atom-index paths of ``length + 1`` atoms.
-std::vector<std::vector<std::size_t>> rdkit_atom_paths(
-    const MordredHeavyAtomGraph& graph, std::size_t length) {
+std::vector<std::vector<std::size_t>> rdkit_atom_paths(const detail::MordredHeavyAtomGraph& graph,
+                                                       std::size_t length) {
     const auto atom_count = graph.adjacency.size();
     std::vector<std::vector<std::size_t>> paths;
     paths.reserve(atom_count);
@@ -832,8 +821,8 @@ std::vector<std::vector<std::size_t>> rdkit_atom_paths(
                     auto extended = path;
                     extended.push_back(candidate);
                     next.push_back(std::move(extended));
-                } else if (length + 1u > 2u && path.size() == length
-                           && path.size() >= 2u && path[path.size() - 2u] != candidate) {
+                } else if (length + 1u > 2u && path.size() == length && path.size() >= 2u &&
+                           path[path.size() - 2u] != candidate) {
                     // Ring-closure step (RDKit github #463): permitted only on
                     // the last extension and never by doubling back.
                     auto extended = path;
@@ -869,8 +858,8 @@ std::vector<std::vector<std::size_t>> rdkit_atom_paths(
 /// ``p[n] != p[0]`` guard). ``order == 0`` is the atom sum; ``order == 1`` the
 /// bond sum. Covers both the ``n`` (sigma) and ``v`` (valence) variants via the
 /// supplied ``deltas`` vector (already ``1/sqrt`` transformed per atom).
-double rdkit_chi_order(const MordredHeavyAtomGraph& graph, const std::vector<double>& deltas,
-                       std::size_t order) {
+double rdkit_chi_order(const detail::MordredHeavyAtomGraph& graph,
+                       const std::vector<double>& deltas, std::size_t order) {
     if (order == 0u) {
         double total = 0.0;
         for (const auto delta : deltas) {
@@ -900,7 +889,7 @@ double rdkit_chi_order(const MordredHeavyAtomGraph& graph, const std::vector<dou
 }
 
 /// \brief Chi0/Chi1 using the simple heavy-atom degree (not a valence delta).
-double rdkit_chi_simple(const MordredHeavyAtomGraph& graph, bool order_one) {
+double rdkit_chi_simple(const detail::MordredHeavyAtomGraph& graph, bool order_one) {
     if (!order_one) {
         double total = 0.0;
         for (const auto& neighbors : graph.adjacency) {
@@ -933,7 +922,7 @@ struct RDKitKappaValues {
     double kappa3 = 0.0;
 };
 
-RDKitKappaValues rdkit_kappa_values(const MordredHeavyAtomGraph& graph, double alpha) {
+RDKitKappaValues rdkit_kappa_values(const detail::MordredHeavyAtomGraph& graph, double alpha) {
     RDKitKappaValues values;
     const auto atom_count = static_cast<double>(graph.atoms.size());
     const auto p1 = static_cast<double>(graph.bonds.size());
@@ -942,13 +931,13 @@ RDKitKappaValues rdkit_kappa_values(const MordredHeavyAtomGraph& graph, double a
 
     const auto denom1 = p1 + alpha;
     if (denom1 != 0.0) {
-        values.kappa1 = (atom_count + alpha) * (atom_count + alpha - 1.0)
-                        * (atom_count + alpha - 1.0) / (denom1 * denom1);
+        values.kappa1 = (atom_count + alpha) * (atom_count + alpha - 1.0) *
+                        (atom_count + alpha - 1.0) / (denom1 * denom1);
     }
     const auto denom2 = (p2 + alpha) * (p2 + alpha);
     if (denom2 != 0.0) {
-        values.kappa2 = (atom_count + alpha - 1.0) * (atom_count + alpha - 2.0)
-                        * (atom_count + alpha - 2.0) / denom2;
+        values.kappa2 = (atom_count + alpha - 1.0) * (atom_count + alpha - 2.0) *
+                        (atom_count + alpha - 2.0) / denom2;
     }
     const auto denom3 = (p3 + alpha) * (p3 + alpha);
     if (denom3 != 0.0) {
@@ -984,7 +973,7 @@ double rdkit_info_entropy(const std::vector<double>& values) {
 /// ``GetDistanceMatrix(useBO=1)`` that both BalabanJ and BertzCT's symmetry
 /// classes rely on. Disconnected pairs stay at the infinity sentinel.
 std::vector<std::vector<double>> rdkit_bond_order_distances(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.adjacency.size();
     constexpr auto kInfinity = std::numeric_limits<double>::infinity();
     std::vector<std::vector<double>> distances(atom_count,
@@ -993,8 +982,7 @@ std::vector<std::vector<double>> rdkit_bond_order_distances(
         distances[i][i] = 0.0;
         for (const auto& neighbor : graph.adjacency[i]) {
             const auto weight = 1.0 / neighbor.bond_order;
-            distances[i][neighbor.atom_index] =
-                std::min(distances[i][neighbor.atom_index], weight);
+            distances[i][neighbor.atom_index] = std::min(distances[i][neighbor.atom_index], weight);
         }
     }
     for (std::size_t via = 0u; via < atom_count; ++via) {
@@ -1015,7 +1003,7 @@ std::vector<std::vector<double>> rdkit_bond_order_distances(
 /// Follows RDKit's ``BalabanJ``: distance row-sums come from the
 /// bond-order-weighted distance matrix; ``J = q/(mu+1) * sum(1/sqrt(s_i*s_j))``
 /// over bonds, with ``mu = q - n + 1``. Returns 0 for the degenerate ``mu+1==0``.
-double rdkit_balaban_j(const MordredHeavyAtomGraph& graph) {
+double rdkit_balaban_j(const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.atoms.size();
     if (atom_count == 0u) {
         return 0.0;
@@ -1034,8 +1022,7 @@ double rdkit_balaban_j(const MordredHeavyAtomGraph& graph) {
         edge_sum += 1.0 / std::sqrt(row_sums[begin] * row_sums[end]);
     }
     const auto bond_count = static_cast<double>(graph.bonds.size());
-    const auto mu = static_cast<long>(graph.bonds.size())
-                    - static_cast<long>(atom_count) + 1;
+    const auto mu = static_cast<long>(graph.bonds.size()) - static_cast<long>(atom_count) + 1;
     if (mu + 1 == 0) {
         return 0.0;
     }
@@ -1053,7 +1040,7 @@ double rdkit_balaban_j(const MordredHeavyAtomGraph& graph) {
 /// RDKit's ``forceDMat=1`` aromatic-bond-order convention); it is duplicated
 /// here rather than shared so the RDKit source stays self-contained and no
 /// Mordred code path is disturbed.
-double rdkit_bertz_ct(const MordredHeavyAtomGraph& graph) {
+double rdkit_bertz_ct(const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.atoms.size();
     if (atom_count < 2u) {
         return 0.0;
@@ -1062,10 +1049,11 @@ double rdkit_bertz_ct(const MordredHeavyAtomGraph& graph) {
     // Neighbours sorted by atom index give a deterministic connection order.
     auto sorted_adjacency = graph.adjacency;
     for (auto& neighbors : sorted_adjacency) {
-        std::sort(neighbors.begin(), neighbors.end(),
-                  [](const PathCountNeighbor& left, const PathCountNeighbor& right) {
-                      return left.atom_index < right.atom_index;
-                  });
+        std::sort(
+            neighbors.begin(), neighbors.end(),
+            [](const detail::PathCountNeighbor& left, const detail::PathCountNeighbor& right) {
+                return left.atom_index < right.atom_index;
+            });
     }
 
     // Symmetry classes: distinct sorted distance vectors (4-decimal keys, capped
@@ -1152,7 +1140,7 @@ double rdkit_bertz_ct(const MordredHeavyAtomGraph& graph) {
 /// Reproduces RDKit's ``Graphs.CharacteristicPolynomial`` on the
 /// hydrogen-suppressed adjacency matrix. Returns the ``n + 1`` coefficients with
 /// the sign convention RDKit applies (``res[1:] *= -1``).
-std::vector<double> rdkit_characteristic_polynomial(const MordredHeavyAtomGraph& graph) {
+std::vector<double> rdkit_characteristic_polynomial(const detail::MordredHeavyAtomGraph& graph) {
     const auto n = graph.adjacency.size();
     std::vector<std::vector<double>> adjacency(n, std::vector<double>(n, 0.0));
     for (std::size_t i = 0u; i < n; ++i) {
@@ -1162,7 +1150,7 @@ std::vector<double> rdkit_characteristic_polynomial(const MordredHeavyAtomGraph&
     }
     std::vector<double> coefficients(n + 1u, 0.0);
     coefficients[0] = 1.0;
-    auto current = adjacency;  // A^1
+    auto current = adjacency; // A^1
     for (std::size_t step = 1u; step <= n; ++step) {
         double trace = 0.0;
         for (std::size_t i = 0u; i < n; ++i) {
@@ -1202,7 +1190,7 @@ std::vector<double> rdkit_characteristic_polynomial(const MordredHeavyAtomGraph&
 /// entropy ``H(|coeff|)`` alone (``avg == true``). The product form grows large
 /// (hundreds of thousands on the panel) but stays well within ``double`` range;
 /// the entropy is computed directly in bits so no intermediate overflows.
-double rdkit_ipc(const MordredHeavyAtomGraph& graph, bool averaged) {
+double rdkit_ipc(const detail::MordredHeavyAtomGraph& graph, bool averaged) {
     if (graph.adjacency.empty()) {
         return 0.0;
     }
@@ -1225,7 +1213,7 @@ double rdkit_ipc(const MordredHeavyAtomGraph& graph, bool averaged) {
 
 /// \brief Gather the per-heavy-atom primitives the Connectivity family needs.
 std::vector<ConnectivityAtomInfo> rdkit_connectivity_atom_info(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     std::vector<ConnectivityAtomInfo> atoms;
     atoms.reserve(graph.atoms.size());
     for (std::size_t i = 0u; i < graph.atoms.size(); ++i) {
@@ -1283,17 +1271,24 @@ double rdkit_tpsa(const OEChem::OEMolBase& mol) {
         for (OESystem::OEIter<OEChem::OEBondBase> bond = atom->GetBonds(); bond; ++bond) {
             const auto* other = bond->GetNbr(&*atom);
             if (other != nullptr && other->GetAtomicNum() == 1) {
-                continue;  // already in GetTotalHCount(); exclude from heavy_neighbors
+                continue; // already in GetTotalHCount(); exclude from heavy_neighbors
             }
             ++heavy_neighbors;
             if (bond->IsAromatic()) {
                 ++aromatics;
             } else {
                 switch (bond->GetOrder()) {
-                    case 1u: ++singles; break;
-                    case 2u: ++doubles; break;
-                    case 3u: ++triples; break;
-                    default: break;
+                    case 1u:
+                        ++singles;
+                        break;
+                    case 2u:
+                        ++doubles;
+                        break;
+                    case 3u:
+                        ++triples;
+                        break;
+                    default:
+                        break;
                 }
             }
         }
@@ -1301,31 +1296,54 @@ double rdkit_tpsa(const OEChem::OEMolBase& mol) {
         double contribution = -1.0;
         if (atomic_number == 7) {
             if (heavy_neighbors == 1) {
-                if (hydrogens == 0 && triples == 1 && charge == 0) contribution = 23.79;
-                else if (hydrogens == 1 && doubles == 1 && charge == 0) contribution = 23.85;
-                else if (hydrogens == 2 && singles == 1 && charge == 0) contribution = 26.02;
-                else if (hydrogens == 2 && doubles == 1 && charge == 1) contribution = 25.59;
-                else if (hydrogens == 3 && singles == 1 && charge == 1) contribution = 27.64;
+                if (hydrogens == 0 && triples == 1 && charge == 0)
+                    contribution = 23.79;
+                else if (hydrogens == 1 && doubles == 1 && charge == 0)
+                    contribution = 23.85;
+                else if (hydrogens == 2 && singles == 1 && charge == 0)
+                    contribution = 26.02;
+                else if (hydrogens == 2 && doubles == 1 && charge == 1)
+                    contribution = 25.59;
+                else if (hydrogens == 3 && singles == 1 && charge == 1)
+                    contribution = 27.64;
             } else if (heavy_neighbors == 2) {
-                if (hydrogens == 0 && singles == 1 && doubles == 1 && charge == 0) contribution = 12.36;
-                else if (hydrogens == 0 && triples == 1 && doubles == 1 && charge == 0) contribution = 13.60;
-                else if (hydrogens == 1 && singles == 2 && charge == 0) contribution = in_three_ring ? 21.94 : 12.03;
-                else if (hydrogens == 0 && triples == 1 && singles == 1 && charge == 1) contribution = 4.36;
-                else if (hydrogens == 1 && doubles == 1 && singles == 1 && charge == 1) contribution = 13.97;
-                else if (hydrogens == 2 && singles == 2 && charge == 1) contribution = 16.61;
-                else if (hydrogens == 0 && aromatics == 2 && charge == 0) contribution = 12.89;
-                else if (hydrogens == 1 && aromatics == 2 && charge == 0) contribution = 15.79;
-                else if (hydrogens == 1 && aromatics == 2 && charge == 1) contribution = 14.14;
+                if (hydrogens == 0 && singles == 1 && doubles == 1 && charge == 0)
+                    contribution = 12.36;
+                else if (hydrogens == 0 && triples == 1 && doubles == 1 && charge == 0)
+                    contribution = 13.60;
+                else if (hydrogens == 1 && singles == 2 && charge == 0)
+                    contribution = in_three_ring ? 21.94 : 12.03;
+                else if (hydrogens == 0 && triples == 1 && singles == 1 && charge == 1)
+                    contribution = 4.36;
+                else if (hydrogens == 1 && doubles == 1 && singles == 1 && charge == 1)
+                    contribution = 13.97;
+                else if (hydrogens == 2 && singles == 2 && charge == 1)
+                    contribution = 16.61;
+                else if (hydrogens == 0 && aromatics == 2 && charge == 0)
+                    contribution = 12.89;
+                else if (hydrogens == 1 && aromatics == 2 && charge == 0)
+                    contribution = 15.79;
+                else if (hydrogens == 1 && aromatics == 2 && charge == 1)
+                    contribution = 14.14;
             } else if (heavy_neighbors == 3) {
-                if (hydrogens == 0 && singles == 3 && charge == 0) contribution = in_three_ring ? 3.01 : 3.24;
-                else if (hydrogens == 0 && singles == 1 && doubles == 2 && charge == 0) contribution = 11.68;
-                else if (hydrogens == 0 && singles == 2 && doubles == 1 && charge == 1) contribution = 3.01;
-                else if (hydrogens == 1 && singles == 3 && charge == 1) contribution = 4.44;
-                else if (hydrogens == 0 && aromatics == 3 && charge == 0) contribution = 4.41;
-                else if (hydrogens == 0 && singles == 1 && aromatics == 2 && charge == 0) contribution = 4.93;
-                else if (hydrogens == 0 && doubles == 1 && aromatics == 2 && charge == 0) contribution = 8.39;
-                else if (hydrogens == 0 && aromatics == 3 && charge == 1) contribution = 4.10;
-                else if (hydrogens == 0 && singles == 1 && aromatics == 2 && charge == 1) contribution = 3.88;
+                if (hydrogens == 0 && singles == 3 && charge == 0)
+                    contribution = in_three_ring ? 3.01 : 3.24;
+                else if (hydrogens == 0 && singles == 1 && doubles == 2 && charge == 0)
+                    contribution = 11.68;
+                else if (hydrogens == 0 && singles == 2 && doubles == 1 && charge == 1)
+                    contribution = 3.01;
+                else if (hydrogens == 1 && singles == 3 && charge == 1)
+                    contribution = 4.44;
+                else if (hydrogens == 0 && aromatics == 3 && charge == 0)
+                    contribution = 4.41;
+                else if (hydrogens == 0 && singles == 1 && aromatics == 2 && charge == 0)
+                    contribution = 4.93;
+                else if (hydrogens == 0 && doubles == 1 && aromatics == 2 && charge == 0)
+                    contribution = 8.39;
+                else if (hydrogens == 0 && aromatics == 3 && charge == 1)
+                    contribution = 4.10;
+                else if (hydrogens == 0 && singles == 1 && aromatics == 2 && charge == 1)
+                    contribution = 3.88;
             } else if (heavy_neighbors == 4) {
                 if (hydrogens == 0 && singles == 4 && charge == 1) contribution = 0.00;
             }
@@ -1333,14 +1351,19 @@ double rdkit_tpsa(const OEChem::OEMolBase& mol) {
                 contribution = 30.5 - heavy_neighbors * 8.2 + hydrogens * 1.5;
                 if (contribution < 0.0) contribution = 0.0;
             }
-        } else {  // oxygen
+        } else { // oxygen
             if (heavy_neighbors == 1) {
-                if (hydrogens == 0 && doubles == 1 && charge == 0) contribution = 17.07;
-                else if (hydrogens == 1 && singles == 1 && charge == 0) contribution = 20.23;
-                else if (hydrogens == 0 && singles == 1 && charge == -1) contribution = 23.06;
+                if (hydrogens == 0 && doubles == 1 && charge == 0)
+                    contribution = 17.07;
+                else if (hydrogens == 1 && singles == 1 && charge == 0)
+                    contribution = 20.23;
+                else if (hydrogens == 0 && singles == 1 && charge == -1)
+                    contribution = 23.06;
             } else if (heavy_neighbors == 2) {
-                if (hydrogens == 0 && singles == 2 && charge == 0) contribution = in_three_ring ? 12.53 : 9.23;
-                else if (hydrogens == 0 && aromatics == 2 && charge == 0) contribution = 13.14;
+                if (hydrogens == 0 && singles == 2 && charge == 0)
+                    contribution = in_three_ring ? 12.53 : 9.23;
+                else if (hydrogens == 0 && aromatics == 2 && charge == 0)
+                    contribution = 13.14;
             }
             if (contribution < 0.0) {
                 contribution = 28.5 - heavy_neighbors * 8.6 + hydrogens * 1.5;
@@ -1349,7 +1372,7 @@ double rdkit_tpsa(const OEChem::OEMolBase& mol) {
         }
         total += contribution;
     }
-    return RoundTopologicalPsa(total);
+    return round_topological_psa(total);
 }
 
 // RDKit-internal group-to-group intermediates that are NOT molecule-level
@@ -1411,11 +1434,11 @@ struct RDKitRingCounts {
 ///     bond. An exocyclic multiple bond (e.g. a cyclohexanone C=O) does NOT
 ///     unsaturate the ring, so only in-ring bonds are inspected.
 ///   * heterocycle — at least one ring atom is not carbon; carbocycle otherwise.
-/// The ring set comes from :cpp:func:`compute_symmetrized_sssr_rings`, whose
+/// The ring set comes from :cpp:func:`detail::compute_symmetrized_sssr_rings`, whose
 /// ``RingCount`` equals RDKit's symmetrized count on fused and caged systems.
 RDKitRingCounts classify_ring_counts(const OEChem::OEMolBase& mol) {
     RDKitRingCounts counts;
-    const auto rings = compute_symmetrized_sssr_rings(mol);
+    const auto rings = detail::compute_symmetrized_sssr_rings(mol);
     counts.ring_count = static_cast<std::int64_t>(rings.size());
     for (const auto& ring : rings) {
         const auto ring_size = ring.size();
@@ -1480,9 +1503,8 @@ struct RDKitGroup {
     RDKitGroupId id;
     std::vector<std::size_t> emitted_columns;
     std::vector<RDKitGroupId> dependency_groups;
-    std::function<void(const OEChem::OEMolBase&, ComputeContext&,
-                       RDKitGroupArtifacts&, const ColumnRequest&,
-                       RequestGatedBuilder&)>
+    std::function<void(const OEChem::OEMolBase&, ComputeContext&, RDKitGroupArtifacts&,
+                       const ColumnRequest&, RequestGatedBuilder&)>
         run;
 };
 
@@ -1511,8 +1533,7 @@ struct RDKitGroup {
 /// \returns Per-bin accumulated weights, or ``std::nullopt`` on a length mismatch.
 template <std::size_t N>
 std::optional<std::array<double, N + 1>> rdkit_vsa_bin_accumulate(
-    const std::vector<double>& bin_keys,
-    const std::vector<double>& weights,
+    const std::vector<double>& bin_keys, const std::vector<double>& weights,
     const std::array<double, N>& bounds) {
     if (bin_keys.size() != weights.size()) {
         return std::nullopt;
@@ -1534,17 +1555,13 @@ std::optional<std::array<double, N + 1>> rdkit_vsa_bin_accumulate(
 /// non-existent schema index. ``excluded_bin`` (1-based, ``0`` for none) is
 /// therefore skipped so only the columns that exist are emitted.
 template <std::size_t BinCount>
-void rdkit_emit_vsa_family(
-    RequestGatedBuilder& builder,
-    const char* prefix,
-    const std::array<double, BinCount>& values,
-    int excluded_bin) {
+void rdkit_emit_vsa_family(RequestGatedBuilder& builder, const char* prefix,
+                           const std::array<double, BinCount>& values, int excluded_bin) {
     for (int bin = 1; bin <= static_cast<int>(BinCount); ++bin) {
         if (bin == excluded_bin) {
             continue;
         }
-        set_float(builder, prefix + std::to_string(bin),
-                  values[static_cast<std::size_t>(bin - 1)]);
+        set_float(builder, prefix + std::to_string(bin), values[static_cast<std::size_t>(bin - 1)]);
     }
 }
 
@@ -1634,17 +1651,30 @@ constexpr std::array<FragmentPattern, 80> kFragmentPatterns{{
     {"fr_epoxide", "O1CC1"},
     {"fr_unbrch_alkane", "[CR0;D2,D1][CR0;D2][CR0;D2][CR0;D2,D1]"},
     {"fr_benzene", "c1ccccc1"},
-    {"fr_phos_acid", "[$(P(=[OX1])([$([OX2H]),$([OX1-]),$([OX2]P)])([$([OX2H]),$([OX1-]),$([OX2]P)])[$([OX2H]),$([OX1-]),$([OX2]P)]),$([P+]([OX1-])([$([OX2H]),$([OX1-]),$([OX2]P)])([$([OX2H]),$([OX1-]),$([OX2]P)])[$([OX2H]),$([OX1-]),$([OX2]P)])]"},
-    {"fr_phos_ester", "[$(P(=[OX1])([OX2][#6])([$([OX2H]),$([OX1-]),$([OX2][#6])])[$([OX2H]),$([OX1-]),$([OX2][#6]),$([OX2]P)]),$([P+]([OX1-])([OX2][#6])([$([OX2H]),$([OX1-]),$([OX2][#6])])[$([OX2H]),$([OX1-]),$([OX2][#6]),$([OX2]P)])]"},
+    {"fr_phos_acid",
+     "[$(P(=[OX1])([$([OX2H]),$([OX1-]),$([OX2]P)])([$([OX2H]),$([OX1-]),$([OX2]P)])[$([OX2H]),$(["
+     "OX1-]),$([OX2]P)]),$([P+]([OX1-])([$([OX2H]),$([OX1-]),$([OX2]P)])([$([OX2H]),$([OX1-]),$(["
+     "OX2]P)])[$([OX2H]),$([OX1-]),$([OX2]P)])]"},
+    {"fr_phos_ester",
+     "[$(P(=[OX1])([OX2][#6])([$([OX2H]),$([OX1-]),$([OX2][#6])])[$([OX2H]),$([OX1-]),$([OX2][#6]),"
+     "$([OX2]P)]),$([P+]([OX1-])([OX2][#6])([$([OX2H]),$([OX1-]),$([OX2][#6])])[$([OX2H]),$([OX1-])"
+     ",$([OX2][#6]),$([OX2]P)])]"},
     {"fr_nitro_arom", "[$(c1(-[$([NX3](=O)=O),$([NX3+](=O)[O-])])ccccc1)]"},
     {"fr_nitro_arom_nonortho", "[$(c1(-[$([NX3](=O)=O),$([NX3+](=O)[O-])])ccccc1);!$(cc-!:*)]"},
-    {"fr_dihydropyridine", "[$([NX3H1]1-C=C-C-C=C1),$([Nv3]1=C-C-C=C-C1),$([Nv3]1=C-C=C-C-C1),$([NX3H1]1-C-C=C-C=C1)]"},
-    {"fr_phenol_noOrthoHbond", "[$(c1(-[OX2H])ccccc1);!$(cc-!:[CH2]-[OX2H]);!$(cc-!:C(=O)[O;H1,-]);!$(cc-!:C(=O)-[NH2])]"},
+    {"fr_dihydropyridine",
+     "[$([NX3H1]1-C=C-C-C=C1),$([Nv3]1=C-C-C=C-C1),$([Nv3]1=C-C=C-C-C1),$([NX3H1]1-C-C=C-C=C1)]"},
+    {"fr_phenol_noOrthoHbond",
+     "[$(c1(-[OX2H])ccccc1);!$(cc-!:[CH2]-[OX2H]);!$(cc-!:C(=O)[O;H1,-]);!$(cc-!:C(=O)-[NH2])]"},
     {"fr_Al_OH_noTert", "[$(C-[OX2H]);!$([CX3](-[OX2H])=[OX1]);!$([CD4]-[OX2H])]"},
-    {"fr_para_hydroxylation", "[$([cH]1[cH]cc(c[cH]1)~[$([#8,$([#8]~[H,c,C])])]),$([cH]1[cH]cc(c[cH]1)~[$([#7X3,$([#7](~[H,c,C])~[H,c,C])])]),$([cH]1[cH]cc(c[cH]1)-!:[$([NX3H,$(NC(=O)[H,c,C])])])]"},
-    {"fr_allylic_oxid", "[$(C=C-C);!$(C=C-C-[N,O,S]);!$(C=C-C-C-[N,O]);!$(C12=CC(=O)CCC1C3C(C4C(CCC4)CC3)CC2)]"},
+    {"fr_para_hydroxylation",
+     "[$([cH]1[cH]cc(c[cH]1)~[$([#8,$([#8]~[H,c,C])])]),$([cH]1[cH]cc(c[cH]1)~[$([#7X3,$([#7](~[H,"
+     "c,C])~[H,c,C])])]),$([cH]1[cH]cc(c[cH]1)-!:[$([NX3H,$(NC(=O)[H,c,C])])])]"},
+    {"fr_allylic_oxid",
+     "[$(C=C-C);!$(C=C-C-[N,O,S]);!$(C=C-C-C-[N,O]);!$(C12=CC(=O)CCC1C3C(C4C(CCC4)CC3)CC2)]"},
     {"fr_aryl_methyl", "[$(a-[CH3]),$(a-[CH2]-[CH3]),$(a-[CH2]-[CH2]~[!N;!O]);!$(a(:a!:*):a!:*)]"},
-    {"fr_Ndealkylation1", "[$(N(-[CH3])-C-[$(C~O),$(C-a),$(C-N),$(C=C)]),$(N(-[CH2][CH3])-C-[$(C~O),$(C-a),$(C-N),$(C=C)])]"},
+    {"fr_Ndealkylation1",
+     "[$(N(-[CH3])-C-[$(C~O),$(C-a),$(C-N),$(C=C)]),$(N(-[CH2][CH3])-C-[$(C~O),$(C-a),$(C-N),$(C=C)"
+     "])]"},
     {"fr_alkyl_carbamate", "C[NH1]C(=O)OC"},
     {"fr_ketone_Topliss", "[$([CX3](=[OX1])(C)([c,C]));!$([CX3](=[OX1])([CH1]=C)[c,C])]"},
     {"fr_ArN", "[$(a-[NX3H2]),$(a-[NH1][NH2]),$(a-C(=[OX1])[NH1][NH2]),$(a-C(=[NH])[NH2])]"},
@@ -1723,15 +1753,15 @@ std::int64_t count_unique_smarts_matches_of(const OEChem::OESubSearch& search,
 // pattern — stripping the `R<n>` ring-membership token from each constrained atom
 // — matching the relaxed pattern with OpenEye, then POST-FILTERING each match on
 // our own RDKit-faithful SSSR ring-membership count (from
-// compute_symmetrized_sssr_rings, the same ring set the RingCounts family uses
+// detail::compute_symmetrized_sssr_rings, the same ring set the RingCounts family uses
 // and which equals RDKit's RingInfo). This is possible only because we own that
 // ring engine; the `R<n>`-to-ring-bond mismatch itself is unfixable in the SMARTS
 // dialect alone.
 
 /// \brief One atom's required SSSR ring-membership within a relaxed pattern.
 struct FragmentRingConstraint {
-    unsigned int pattern_atom_index;   ///< pattern atom in SMARTS parse order
-    int required_ring_membership;      ///< exact count of SSSR rings it must be in
+    unsigned int pattern_atom_index; ///< pattern atom in SMARTS parse order
+    int required_ring_membership;    ///< exact count of SSSR rings it must be in
 };
 
 /// \brief One relaxed sub-pattern of a ring-membership fragment.
@@ -1752,7 +1782,7 @@ struct FragmentBranch {
 /// \brief A fragment counted as relaxed-match + SSSR-membership post-filter.
 struct RingConstrainedFragment {
     const char* name;
-    std::vector<FragmentBranch> branches;  ///< OR-ed; count is distinct keys across all
+    std::vector<FragmentBranch> branches; ///< OR-ed; count is distinct keys across all
 };
 
 /// \brief The five RDKit `R<n>` fragments and their relaxed + filter recipes.
@@ -1774,8 +1804,17 @@ const std::vector<RingConstrainedFragment>& ring_constrained_fragments() {
         // rings, every other skeleton atom in exactly 1.
         {"fr_benzodiazepine",
          {{"[c]12[c][c][c][c][c]1[N][C][C][N]=[C]2",
-           {{0u, 2}, {1u, 1}, {2u, 1}, {3u, 1}, {4u, 1}, {5u, 2}, {6u, 1}, {7u, 1}, {8u, 1},
-            {9u, 1}, {10u, 1}},
+           {{0u, 2},
+            {1u, 1},
+            {2u, 1},
+            {3u, 1},
+            {4u, 1},
+            {5u, 2},
+            {6u, 1},
+            {7u, 1},
+            {8u, 1},
+            {9u, 1},
+            {10u, 1}},
            {}}}},
         // Recursive N-methyl/ethyl in a 4-7 membered ring; the recursion root N
         // (pattern atom 0) carries the &R1, so keep the recursion and require the
@@ -1823,13 +1862,12 @@ const std::vector<std::vector<OEChem::OESubSearch>>& ring_constrained_searchers(
 /// \brief Per-atom SSSR ring-membership counts, keyed by atom index.
 ///
 /// Reproduces RDKit's ``RingInfo::NumAtomRings``: the number of symmetrized-SSSR
-/// rings each atom belongs to, from :cpp:func:`compute_symmetrized_sssr_rings`.
+/// rings each atom belongs to, from :cpp:func:`detail::compute_symmetrized_sssr_rings`.
 /// Computed per molecule (a local, never shared) so it is race-free under the
 /// batch worker threads. Atoms in no ring are simply absent (membership 0).
-std::unordered_map<unsigned int, int> sssr_membership_by_atom(
-    const OEChem::OEMolBase& mol) {
+std::unordered_map<unsigned int, int> sssr_membership_by_atom(const OEChem::OEMolBase& mol) {
     std::unordered_map<unsigned int, int> membership;
-    for (const auto& ring : compute_symmetrized_sssr_rings(mol)) {
+    for (const auto& ring : detail::compute_symmetrized_sssr_rings(mol)) {
         for (const auto* atom : ring) {
             if (atom != nullptr) {
                 ++membership[atom->GetIdx()];
@@ -1856,19 +1894,16 @@ int membership_of(const std::unordered_map<unsigned int, int>& membership,
 /// whole-match patterns and the anchor-rooted recursive ones.
 std::int64_t count_ring_constrained_matches(
     const RingConstrainedFragment& fragment,
-    const std::vector<OEChem::OESubSearch>& branch_searchers,
-    const OEChem::OEMolBase& mol,
+    const std::vector<OEChem::OESubSearch>& branch_searchers, const OEChem::OEMolBase& mol,
     const std::unordered_map<unsigned int, int>& membership) {
     std::set<std::vector<unsigned int>> unique_keys;
-    for (std::size_t branch_index = 0u; branch_index < fragment.branches.size();
-         ++branch_index) {
+    for (std::size_t branch_index = 0u; branch_index < fragment.branches.size(); ++branch_index) {
         const FragmentBranch& branch = fragment.branches[branch_index];
         const OEChem::OESubSearch& search = branch_searchers[branch_index];
         for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(mol, true); match;
              ++match) {
             std::unordered_map<unsigned int, unsigned int> pattern_to_target;
-            for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> pair =
-                     match->GetAtoms();
+            for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> pair = match->GetAtoms();
                  pair; ++pair) {
                 if (pair->pattern != nullptr && pair->target != nullptr) {
                     pattern_to_target.emplace(pair->pattern->GetIdx(), pair->target->GetIdx());
@@ -1878,9 +1913,9 @@ std::int64_t count_ring_constrained_matches(
             bool constraints_hold = true;
             for (const FragmentRingConstraint& constraint : branch.constraints) {
                 const auto target = pattern_to_target.find(constraint.pattern_atom_index);
-                if (target == pattern_to_target.end()
-                    || membership_of(membership, target->second)
-                           != constraint.required_ring_membership) {
+                if (target == pattern_to_target.end() ||
+                    membership_of(membership, target->second) !=
+                        constraint.required_ring_membership) {
                     constraints_hold = false;
                     break;
                 }
@@ -1943,29 +1978,21 @@ constexpr std::size_t kQEDPropertyCount = 8u;
 /// \brief RDKit's ``adsParameters`` table, transcribed verbatim from QED.py.
 constexpr std::array<QEDAdsParameter, kQEDPropertyCount> kQEDAdsParameters{{
     // MW
-    {2.817065973, 392.5754953, 290.7489764, 2.419764353, 49.22325677, 65.37051707,
-     104.9805561},
+    {2.817065973, 392.5754953, 290.7489764, 2.419764353, 49.22325677, 65.37051707, 104.9805561},
     // ALOGP
-    {3.172690585, 137.8624751, 2.534937431, 4.581497897, 0.822739154, 0.576295591,
-     131.3186604},
+    {3.172690585, 137.8624751, 2.534937431, 4.581497897, 0.822739154, 0.576295591, 131.3186604},
     // HBA
-    {2.948620388, 160.4605972, 3.615294657, 4.435986202, 0.290141953, 1.300669958,
-     148.7763046},
+    {2.948620388, 160.4605972, 3.615294657, 4.435986202, 0.290141953, 1.300669958, 148.7763046},
     // HBD
-    {1.618662227, 1010.051101, 0.985094388, 0.000000001, 0.713820843, 0.920922555,
-     258.1632616},
+    {1.618662227, 1010.051101, 0.985094388, 0.000000001, 0.713820843, 0.920922555, 258.1632616},
     // PSA
-    {1.876861559, 125.2232657, 62.90773554, 87.83366614, 12.01999824, 28.51324732,
-     104.5686167},
+    {1.876861559, 125.2232657, 62.90773554, 87.83366614, 12.01999824, 28.51324732, 104.5686167},
     // ROTB
-    {0.010000000, 272.4121427, 2.558379970, 1.565547684, 1.271567166, 2.758063707,
-     105.4420403},
+    {0.010000000, 272.4121427, 2.558379970, 1.565547684, 1.271567166, 2.758063707, 105.4420403},
     // AROM
-    {3.217788970, 957.7374108, 2.274627939, 0.000000001, 1.317690384, 0.375760881,
-     312.3372610},
+    {3.217788970, 957.7374108, 2.274627939, 0.000000001, 1.317690384, 0.375760881, 312.3372610},
     // ALERTS
-    {0.010000000, 1199.094025, -0.09002883, 0.000000001, 0.185904477, 0.875193782,
-     417.7253140},
+    {0.010000000, 1199.094025, -0.09002883, 0.000000001, 0.185904477, 0.875193782, 417.7253140},
 }};
 
 /// \brief RDKit's default ``WEIGHT_MEAN`` QED weights, in property order.
@@ -1988,8 +2015,16 @@ double qed_ads(double x, const QEDAdsParameter& p) {
 // count (only for patterns that match at all), matching QED.properties()'s
 // ``sum(len(GetSubstructMatches(p)) for p in Acceptors if HasSubstructMatch(p))``.
 constexpr std::array<const char*, 11> kQEDAcceptorSmarts{{
-    "[oH0;X2]", "[OH1;X2;v2]", "[OH0;X2;v2]", "[OH0;X1;v2]", "[O-;X1]", "[SH0;X2;v2]",
-    "[SH0;X1;v2]", "[S-;X1]", "[nH0;X2]", "[NH0;X1;v3]",
+    "[oH0;X2]",
+    "[OH1;X2;v2]",
+    "[OH0;X2;v2]",
+    "[OH0;X1;v2]",
+    "[O-;X1]",
+    "[SH0;X2;v2]",
+    "[SH0;X1;v2]",
+    "[S-;X1]",
+    "[nH0;X2]",
+    "[NH0;X1;v3]",
     "[$([N;+0;X3;v3]);!$(N[C,S]=O)]",
 }};
 
@@ -1998,47 +2033,124 @@ constexpr std::array<const char*, 11> kQEDAcceptorSmarts{{
 // molecule at least once (``sum(1 for a in StructuralAlerts if HasSubstructMatch(a))``),
 // so each pattern contributes 0 or 1 regardless of how many times it matches.
 constexpr std::array<const char*, 116> kQEDStructuralAlertSmarts{{
-    "*1[O,S,N]*1", "[S,C](=[O,S])[F,Br,Cl,I]", "[CX4][Cl,Br,I]", "[#6]S(=O)(=O)O[#6]",
-    "[$([CH]),$(CC)]#CC(=O)[#6]", "[$([CH]),$(CC)]#CC(=O)O[#6]", "n[OH]",
-    "[$([CH]),$(CC)]#CS(=O)(=O)[#6]", "C=C(C=O)C=O", "n1c([F,Cl,Br,I])cccc1", "[CH1](=O)",
-    "[#8][#8]", "[C;!R]=[N;!R]", "[N!R]=[N!R]", "[#6](=O)[#6](=O)", "[#16][#16]", "[#7][NH2]",
-    "C(=O)N[NH2]", "[#6]=S",
+    "*1[O,S,N]*1",
+    "[S,C](=[O,S])[F,Br,Cl,I]",
+    "[CX4][Cl,Br,I]",
+    "[#6]S(=O)(=O)O[#6]",
+    "[$([CH]),$(CC)]#CC(=O)[#6]",
+    "[$([CH]),$(CC)]#CC(=O)O[#6]",
+    "n[OH]",
+    "[$([CH]),$(CC)]#CS(=O)(=O)[#6]",
+    "C=C(C=O)C=O",
+    "n1c([F,Cl,Br,I])cccc1",
+    "[CH1](=O)",
+    "[#8][#8]",
+    "[C;!R]=[N;!R]",
+    "[N!R]=[N!R]",
+    "[#6](=O)[#6](=O)",
+    "[#16][#16]",
+    "[#7][NH2]",
+    "C(=O)N[NH2]",
+    "[#6]=S",
     "[$([CH2]),$([CH][CX4]),$(C([CX4])[CX4])]=[$([CH2]),$([CH][CX4]),$(C([CX4])[CX4])]",
-    "C1(=[O,N])C=CC(=[O,N])C=C1", "C1(=[O,N])C(=[O,N])C=CC=C1", "a21aa3a(aa1aaaa2)aaaa3",
-    "a31a(a2a(aa1)aaaa2)aaaa3", "a1aa2a3a(a1)A=AA=A3=AA=A2", "c1cc([NH2])ccc1",
+    "C1(=[O,N])C=CC(=[O,N])C=C1",
+    "C1(=[O,N])C(=[O,N])C=CC=C1",
+    "a21aa3a(aa1aaaa2)aaaa3",
+    "a31a(a2a(aa1)aaaa2)aaaa3",
+    "a1aa2a3a(a1)A=AA=A3=AA=A2",
+    "c1cc([NH2])ccc1",
     "[Hg,Fe,As,Sb,Zn,Se,se,Te,B,Si,Na,Ca,Ge,Ag,Mg,K,Ba,Sr,Be,Ti,Mo,Mn,Ru,Pd,Ni,Cu,Au,Cd,"
     "Al,Ga,Sn,Rh,Tl,Bi,Nb,Li,Pb,Hf,Ho]",
-    "I", "OS(=O)(=O)[O-]", "[N+](=O)[O-]", "C(=O)N[OH]", "C1NC(=O)NC(=O)1", "[SH]", "[S-]",
+    "I",
+    "OS(=O)(=O)[O-]",
+    "[N+](=O)[O-]",
+    "C(=O)N[OH]",
+    "C1NC(=O)NC(=O)1",
+    "[SH]",
+    "[S-]",
     "c1ccc([Cl,Br,I,F])c([Cl,Br,I,F])c1[Cl,Br,I,F]",
-    "c1cc([Cl,Br,I,F])cc([Cl,Br,I,F])c1[Cl,Br,I,F]", "[CR1]1[CR1][CR1][CR1][CR1][CR1][CR1]1",
-    "[CR1]1[CR1][CR1]cc[CR1][CR1]1", "[CR2]1[CR2][CR2][CR2][CR2][CR2][CR2][CR2]1",
-    "[CR2]1[CR2][CR2]cc[CR2][CR2][CR2]1", "[CH2R2]1N[CH2R2][CH2R2][CH2R2][CH2R2][CH2R2]1",
-    "[CH2R2]1N[CH2R2][CH2R2][CH2R2][CH2R2][CH2R2][CH2R2]1", "C#C",
+    "c1cc([Cl,Br,I,F])cc([Cl,Br,I,F])c1[Cl,Br,I,F]",
+    "[CR1]1[CR1][CR1][CR1][CR1][CR1][CR1]1",
+    "[CR1]1[CR1][CR1]cc[CR1][CR1]1",
+    "[CR2]1[CR2][CR2][CR2][CR2][CR2][CR2][CR2]1",
+    "[CR2]1[CR2][CR2]cc[CR2][CR2][CR2]1",
+    "[CH2R2]1N[CH2R2][CH2R2][CH2R2][CH2R2][CH2R2]1",
+    "[CH2R2]1N[CH2R2][CH2R2][CH2R2][CH2R2][CH2R2][CH2R2]1",
+    "C#C",
     "[OR2,NR2]@[CR2]@[CR2]@[OR2,NR2]@[CR2]@[CR2]@[OR2,NR2]",
-    "[$([N+R]),$([n+R]),$([N+]=C)][O-]", "[#6]=N[OH]", "[#6]=NOC=O",
-    "[#6](=O)[CX4,CR0X3,O][#6](=O)", "c1ccc2c(c1)ccc(=O)o2", "[O+,o+,S+,s+]", "N=C=O",
-    "[NX3,NX4][F,Cl,Br,I]", "c1ccccc1OC(=O)[#6]", "[CR0]=[CR0][CR0]=[CR0]",
-    "[C+,c+,C-,c-]", "N=[N+]=[N-]", "C12C(NC(N1)=O)CSC2", "c1c([OH])c([OH,NH2,NH])ccc1", "P",
-    "[N,O,S]C#N", "C=C=O", "[Si][F,Cl,Br,I]", "[SX2]O",
-    "[SiR0,CR0](c1ccccc1)(c2ccccc2)(c3ccccc3)", "O1CCCCC1OC2CCC3CCCCC3C2", "N=[CR0][N,n,O,S]",
+    "[$([N+R]),$([n+R]),$([N+]=C)][O-]",
+    "[#6]=N[OH]",
+    "[#6]=NOC=O",
+    "[#6](=O)[CX4,CR0X3,O][#6](=O)",
+    "c1ccc2c(c1)ccc(=O)o2",
+    "[O+,o+,S+,s+]",
+    "N=C=O",
+    "[NX3,NX4][F,Cl,Br,I]",
+    "c1ccccc1OC(=O)[#6]",
+    "[CR0]=[CR0][CR0]=[CR0]",
+    "[C+,c+,C-,c-]",
+    "N=[N+]=[N-]",
+    "C12C(NC(N1)=O)CSC2",
+    "c1c([OH])c([OH,NH2,NH])ccc1",
+    "P",
+    "[N,O,S]C#N",
+    "C=C=O",
+    "[Si][F,Cl,Br,I]",
+    "[SX2]O",
+    "[SiR0,CR0](c1ccccc1)(c2ccccc2)(c3ccccc3)",
+    "O1CCCCC1OC2CCC3CCCCC3C2",
+    "N=[CR0][N,n,O,S]",
     "[cR2]1[cR2][cR2]([Nv3X3,Nv4X4])[cR2][cR2][cR2]1[cR2]2[cR2][cR2][cR2]([Nv3X3,Nv4X4])"
     "[cR2][cR2]2",
-    "C=[C!r]C#N", "[cR2]1[cR2]c([N+0X3R0,nX3R0])c([N+0X3R0,nX3R0])[cR2][cR2]1",
+    "C=[C!r]C#N",
+    "[cR2]1[cR2]c([N+0X3R0,nX3R0])c([N+0X3R0,nX3R0])[cR2][cR2]1",
     "[cR2]1[cR2]c([N+0X3R0,nX3R0])[cR2]c([N+0X3R0,nX3R0])[cR2]1",
-    "[cR2]1[cR2]c([N+0X3R0,nX3R0])[cR2][cR2]c1([N+0X3R0,nX3R0])", "[OH]c1ccc([OH,NH2,NH])cc1",
-    "c1ccccc1OC(=O)O", "[SX2H0][N]", "c12ccccc1(SC(S)=N2)", "c12ccccc1(SC(=S)N2)", "c1nnnn1C=O",
-    "s1c(S)nnc1NC=O", "S1C=CSC1=S", "C(=O)Onnn", "OS(=O)(=O)C(F)(F)F", "N#CC[OH]", "N#CC(=O)",
-    "S(=O)(=O)C#N", "N[CH2]C#N", "C1(=O)NCC1", "S(=O)(=O)[O-,OH]", "NC[F,Cl,Br,I]", "C=[C!r]O",
-    "[NX2+0]=[O+0]", "[OR0,NR0][OR0,NR0]", "C(=O)O[C,H1].C(=O)O[C,H1].C(=O)O[C,H1]",
-    "[CX2R0][NX3R0]", "c1ccccc1[C;!R]=[C;!R]c2ccccc2",
+    "[cR2]1[cR2]c([N+0X3R0,nX3R0])[cR2][cR2]c1([N+0X3R0,nX3R0])",
+    "[OH]c1ccc([OH,NH2,NH])cc1",
+    "c1ccccc1OC(=O)O",
+    "[SX2H0][N]",
+    "c12ccccc1(SC(S)=N2)",
+    "c12ccccc1(SC(=S)N2)",
+    "c1nnnn1C=O",
+    "s1c(S)nnc1NC=O",
+    "S1C=CSC1=S",
+    "C(=O)Onnn",
+    "OS(=O)(=O)C(F)(F)F",
+    "N#CC[OH]",
+    "N#CC(=O)",
+    "S(=O)(=O)C#N",
+    "N[CH2]C#N",
+    "C1(=O)NCC1",
+    "S(=O)(=O)[O-,OH]",
+    "NC[F,Cl,Br,I]",
+    "C=[C!r]O",
+    "[NX2+0]=[O+0]",
+    "[OR0,NR0][OR0,NR0]",
+    "C(=O)O[C,H1].C(=O)O[C,H1].C(=O)O[C,H1]",
+    "[CX2R0][NX3R0]",
+    "c1ccccc1[C;!R]=[C;!R]c2ccccc2",
     "[NX3R0,NX4R0,OR0,SX2R0][CX4][NX3R0,NX4R0,OR0,SX2R0]",
     "[s,S,c,C,n,N,o,O]~[n+,N+](~[s,S,c,C,n,N,o,O])(~[s,S,c,C,n,N,o,O])~[s,S,c,C,n,N,o,O]",
-    "[s,S,c,C,n,N,o,O]~[nX3+,NX3+](~[s,S,c,C,n,N])~[s,S,c,C,n,N]", "[*]=[N+]=[*]",
-    "[SX3](=O)[O-,OH]", "N#N", "F.F.F.F", "[R0;D2][R0;D2][R0;D2][R0;D2]",
-    "[cR,CR]~C(=O)NC(=O)~[cR,CR]", "C=!@CC=[O,S]", "[#6,#8,#16][#6](=O)O[#6]",
-    "c[C;R0](=[O,S])[#6]", "c[SX2][C;!R]", "C=C=C", "c1nc([F,Cl,Br,I,S])ncc1",
-    "c1ncnc([F,Cl,Br,I,S])c1", "c1nc(c2c(n1)nc(n2)[F,Cl,Br,I])", "[#6]S(=O)(=O)c1ccc(cc1)F",
-    "[15N]", "[13C]", "[18O]", "[34S]",
+    "[s,S,c,C,n,N,o,O]~[nX3+,NX3+](~[s,S,c,C,n,N])~[s,S,c,C,n,N]",
+    "[*]=[N+]=[*]",
+    "[SX3](=O)[O-,OH]",
+    "N#N",
+    "F.F.F.F",
+    "[R0;D2][R0;D2][R0;D2][R0;D2]",
+    "[cR,CR]~C(=O)NC(=O)~[cR,CR]",
+    "C=!@CC=[O,S]",
+    "[#6,#8,#16][#6](=O)O[#6]",
+    "c[C;R0](=[O,S])[#6]",
+    "c[SX2][C;!R]",
+    "C=C=C",
+    "c1nc([F,Cl,Br,I,S])ncc1",
+    "c1ncnc([F,Cl,Br,I,S])c1",
+    "c1nc(c2c(n1)nc(n2)[F,Cl,Br,I])",
+    "[#6]S(=O)(=O)c1ccc(cc1)F",
+    "[15N]",
+    "[13C]",
+    "[18O]",
+    "[34S]",
 }};
 
 /// \brief Thread-local process-lifetime cache of the compiled QED searchers.
@@ -2049,8 +2161,7 @@ constexpr std::array<const char*, 116> kQEDStructuralAlertSmarts{{
 /// 116 structural-alert searchers, index-aligned with the SMARTS tables above.
 const std::pair<std::vector<OEChem::OESubSearch>, std::vector<OEChem::OESubSearch>>&
 qed_searchers() {
-    thread_local const std::pair<std::vector<OEChem::OESubSearch>,
-                                 std::vector<OEChem::OESubSearch>>
+    thread_local const std::pair<std::vector<OEChem::OESubSearch>, std::vector<OEChem::OESubSearch>>
         searchers = [] {
             std::vector<OEChem::OESubSearch> acceptors;
             acceptors.reserve(kQEDAcceptorSmarts.size());
@@ -2103,12 +2214,10 @@ std::int64_t qed_aromatic_ring_count(const OEChem::OEMolBase& mol) {
         std::unordered_set<unsigned int> seen;
         for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(remainder, true); match;
              ++match) {
-            for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> pair =
-                     match->GetAtoms();
+            for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> pair = match->GetAtoms();
                  pair; ++pair) {
-                if (pair->pattern != nullptr && pair->target != nullptr
-                    && pair->pattern->GetIdx() == 0u
-                    && seen.insert(pair->target->GetIdx()).second) {
+                if (pair->pattern != nullptr && pair->target != nullptr &&
+                    pair->pattern->GetIdx() == 0u && seen.insert(pair->target->GetIdx()).second) {
                     to_delete.push_back(pair->target);
                 }
             }
@@ -2121,7 +2230,7 @@ std::int64_t qed_aromatic_ring_count(const OEChem::OEMolBase& mol) {
     // cyclomatic number the symmetrized SSSR set enumerates. Reuse the shared
     // RDKit-faithful ring engine, which returns exactly RDKit's RingInfo rings.
     OEChem::OEFindRingAtomsAndBonds(remainder);
-    return static_cast<std::int64_t>(compute_symmetrized_sssr_rings(remainder).size());
+    return static_cast<std::int64_t>(detail::compute_symmetrized_sssr_rings(remainder).size());
 }
 
 /// \brief RDKit's ``Descriptors.qed`` (WEIGHT_MEAN) drug-likeness score.
@@ -2135,14 +2244,14 @@ double compute_qed(const OEChem::OEMolBase& mol, const OEChem::OEMolBase& qed_mo
     // ``mol`` is the raw molecule (for the H-added Crippen/weight sums); ``qed_mol``
     // is the H-suppressed, ring/aromaticity-perceived molecule the SMARTS-driven
     // counts run on, matching QED's ``Chem.RemoveHs(mol)`` working molecule.
-    const auto [logp, mr] = compute_crippen_contribution_sums(mol);
+    const auto [logp, mr] = detail::compute_crippen_contribution_sums(mol);
     (void)mr;
     std::array<double, kQEDPropertyCount> properties{};
     // QED's MW is _CalcMolWt over RemoveHs(mol); compute it on the H-suppressed
     // qed_mol so a bracket/explicit stereo hydrogen is not double-counted (once as
     // the explicit H atom, once via the heavy atom's total-H count) the way it would
     // be on the raw molecule.
-    properties[static_cast<std::size_t>(QEDProperty::MW)] = StandardMolecularWeight(qed_mol);
+    properties[static_cast<std::size_t>(QEDProperty::MW)] = standard_molecular_weight(qed_mol);
     properties[static_cast<std::size_t>(QEDProperty::ALOGP)] = logp;
     properties[static_cast<std::size_t>(QEDProperty::HBA)] =
         static_cast<double>(qed_hba_count(qed_mol));
@@ -2167,9 +2276,8 @@ double compute_qed(const OEChem::OEMolBase& mol, const OEChem::OEMolBase& qed_mo
 }
 
 /// \brief Resolve a list of schema column names to indices once.
-std::vector<std::size_t> rdkit_column_indices(
-    const DescriptorSchema& schema,
-    const std::vector<std::string>& names) {
+std::vector<std::size_t> rdkit_column_indices(const descriptor::Schema& schema,
+                                              const std::vector<std::string>& names) {
     std::vector<std::size_t> indices;
     indices.reserve(names.size());
     for (const auto& name : names) {
@@ -2180,15 +2288,15 @@ std::vector<std::size_t> rdkit_column_indices(
 
 const std::vector<RDKitGroup>& rdkit_group_registry() {
     static const std::vector<RDKitGroup> registry = [] {
-        const auto schema = RDKitDescriptorSchema();
-        const DescriptorSchema& s = *schema;
+        const auto schema = rdkit_schema();
+        const descriptor::Schema& s = *schema;
         std::vector<RDKitGroup> groups;
 
         // Group: rdkit:CountsWeights — 21 dependency-free descriptors. `Phi` was
         // once a member here, but it is Kappa1*Kappa2/heavy-count and so is now
         // emitted by the Connectivity group alongside the Kappa indices it
         // derives from. Keeping it here forced every CountsWeights request —
-        // including cheap columns like `MolWt`/`HeavyAtomCount` — to drag in the
+        // including cheap columns like `MolWt`/`heavy_atom_count` — to drag in the
         // whole Connectivity group (its O(n^4) `Ipc` and O(n^3) `BertzCT`); the
         // move drops that dependency.
         //
@@ -2200,18 +2308,30 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // VSA bins, it is dropped from the 213-descriptor surface.
         groups.push_back(RDKitGroup{
             RDKitGroupId::CountsWeights,
-            rdkit_column_indices(
-                s,
-                {"MolWt", "HeavyAtomMolWt", "ExactMolWt", "NumValenceElectrons",
-                 "NumRadicalElectrons", "FpDensityMorgan1", "FpDensityMorgan2",
-                 "FpDensityMorgan3", "FractionCSP3", "HeavyAtomCount", "NHOHCount",
-                 "NOCount", "NumAmideBonds", "NumAtomStereoCenters", "NumBridgeheadAtoms",
-                 "NumHAcceptors", "NumHDonors", "NumHeteroatoms", "NumRotatableBonds",
-                 "NumSpiroAtoms", "NumUnspecifiedAtomStereoCenters"}),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
+            rdkit_column_indices(s, {"MolWt",
+                                     "HeavyAtomMolWt",
+                                     "ExactMolWt",
+                                     "NumValenceElectrons",
+                                     "NumRadicalElectrons",
+                                     "FpDensityMorgan1",
+                                     "FpDensityMorgan2",
+                                     "FpDensityMorgan3",
+                                     "FractionCSP3",
+                                     "HeavyAtomCount",
+                                     "NHOHCount",
+                                     "NOCount",
+                                     "NumAmideBonds",
+                                     "NumAtomStereoCenters",
+                                     "NumBridgeheadAtoms",
+                                     "NumHAcceptors",
+                                     "NumHDonors",
+                                     "NumHeteroatoms",
+                                     "NumRotatableBonds",
+                                     "NumSpiroAtoms",
+                                     "NumUnspecifiedAtomStereoCenters"}),
+            {}, // dependency-free
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
+               const ColumnRequest&, RequestGatedBuilder& builder) {
                 // RDKit's oracle treats a stereo bracket hydrogen (e.g. the H in
                 // C[C@H](N)C(=O)O) as implicit, but OpenEye keeps it as an
                 // explicit atom. Counting that stray hydrogen would inflate the
@@ -2230,7 +2350,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 OEChem::OEAssignHybridization(mol);
 
                 set_int(builder, "HeavyAtomCount",
-                        static_cast<std::int64_t>(HeavyAtomCount(mol)));
+                        static_cast<std::int64_t>(heavy_atom_count(mol)));
                 set_int(builder, "NumValenceElectrons", count_valence_electrons(mol));
                 set_int(builder, "NumRadicalElectrons", count_radical_electrons(mol));
                 set_int(builder, "NumHeteroatoms", count_heteroatoms(mol));
@@ -2241,21 +2361,20 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 set_int(builder, "NumRotatableBonds",
                         count_unique_smarts_matches(mol, kRotatableBondSmarts));
                 set_int(builder, "NumHDonors", count_smarts_root_atoms(mol, kHDonorSmarts));
-                set_int(builder, "NumHAcceptors",
-                        count_smarts_root_atoms(mol, kHAcceptorSmarts));
+                set_int(builder, "NumHAcceptors", count_smarts_root_atoms(mol, kHAcceptorSmarts));
                 set_int(builder, "NumBridgeheadAtoms", count_bridgehead_atoms(mol));
                 set_int(builder, "NumSpiroAtoms", count_spiro_atoms(mol));
                 set_int(builder, "NumAtomStereoCenters", count_atom_stereo_centers(mol));
                 set_int(builder, "NumUnspecifiedAtomStereoCenters",
                         count_unspecified_atom_stereo_centers(mol));
 
-                set_float(builder, "ExactMolWt", ExactMolecularWeight(mol));
+                set_float(builder, "ExactMolWt", exact_molecular_weight(mol));
                 // RDKit MolWt = sum of standard AVERAGE atomic weights per element
-                // (including implicit + explicit H); AverageMolecularWeight is
+                // (including implicit + explicit H); average_molecular_weight is
                 // Mordred's AMW and is the WRONG helper here.
-                set_float(builder, "MolWt", StandardMolecularWeight(mol));
+                set_float(builder, "MolWt", standard_molecular_weight(mol));
                 // RDKit HeavyAtomMolWt = MolWt minus the average mass of every H.
-                set_float(builder, "HeavyAtomMolWt", heavy_atom_standard_weight(mol));
+                set_float(builder, "HeavyAtomMolWt", detail::heavy_atom_standard_weight(mol));
                 set_float(builder, "FractionCSP3", fraction_csp3(mol));
                 set_float(builder, "FpDensityMorgan1", fp_density_morgan(mol, 1u));
                 set_float(builder, "FpDensityMorgan2", fp_density_morgan(mol, 2u));
@@ -2267,21 +2386,19 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // RDKit exactly; the tier label is moot for integers (the conformance
         // test compares them for exact equality regardless of tier). RingCount
         // is RDKit's symmetrized SSSR count, not the plain cyclomatic ring
-        // number, so it is computed from compute_symmetrized_sssr_rings rather
+        // number, so it is computed from detail::compute_symmetrized_sssr_rings rather
         // than an OpenEye ring-system count (which would diverge on caged and
         // fused systems such as cubane and propellanes).
         groups.push_back(RDKitGroup{
             RDKitGroupId::RingCounts,
             rdkit_column_indices(
-                s,
-                {"RingCount", "NumAromaticRings", "NumAliphaticRings", "NumSaturatedRings",
-                 "NumAromaticCarbocycles", "NumAromaticHeterocycles", "NumAliphaticCarbocycles",
-                 "NumAliphaticHeterocycles", "NumSaturatedCarbocycles", "NumSaturatedHeterocycles",
-                 "NumHeterocycles"}),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
+                s, {"RingCount", "NumAromaticRings", "NumAliphaticRings", "NumSaturatedRings",
+                    "NumAromaticCarbocycles", "NumAromaticHeterocycles", "NumAliphaticCarbocycles",
+                    "NumAliphaticHeterocycles", "NumSaturatedCarbocycles",
+                    "NumSaturatedHeterocycles", "NumHeterocycles"}),
+            {}, // dependency-free
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
+               const ColumnRequest&, RequestGatedBuilder& builder) {
                 // Ring perception + aromaticity define every one of these
                 // counts. RingPerceivedMol() applies ring/hybridization but not
                 // aromaticity (matching the existing prep), so assign aromatic
@@ -2316,15 +2433,12 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         groups.push_back(RDKitGroup{
             RDKitGroupId::Connectivity,
             rdkit_column_indices(
-                s,
-                {"Chi0", "Chi1", "Chi0n", "Chi1n", "Chi2n", "Chi3n", "Chi4n",
-                 "Chi0v", "Chi1v", "Chi2v", "Chi3v", "Chi4v", "HallKierAlpha",
-                 "Kappa1", "Kappa2", "Kappa3", "BertzCT", "BalabanJ", "Ipc", "AvgIpc",
-                 "Phi"}),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts& artifacts, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
+                s, {"Chi0",   "Chi1",   "Chi0n",   "Chi1n",    "Chi2n", "Chi3n",         "Chi4n",
+                    "Chi0v",  "Chi1v",  "Chi2v",   "Chi3v",    "Chi4v", "HallKierAlpha", "Kappa1",
+                    "Kappa2", "Kappa3", "BertzCT", "BalabanJ", "Ipc",   "AvgIpc",        "Phi"}),
+            {}, // dependency-free
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts& artifacts,
+               const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto& graph = ctx.HeavyAtomGraph();
                 const auto atom_info = rdkit_connectivity_atom_info(graph);
 
@@ -2355,8 +2469,8 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 const auto hybridizations = rdkit_hybridizations(graph, atom_info);
                 double alpha = 0.0;
                 for (std::size_t i = 0u; i < atom_info.size(); ++i) {
-                    alpha += rdkit_hall_kier_alpha_contribution(
-                        atom_info[i].atomic_number, hybridizations[i]);
+                    alpha += rdkit_hall_kier_alpha_contribution(atom_info[i].atomic_number,
+                                                                hybridizations[i]);
                 }
                 set_float(builder, "HallKierAlpha", alpha);
 
@@ -2371,9 +2485,9 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 // than handed to CountsWeights via an artifact.
                 const std::size_t heavy_atom_count = atom_info.size();
                 if (heavy_atom_count != 0u) {
-                    set_float(builder, "Phi",
-                              kappas.kappa1 * kappas.kappa2
-                                  / static_cast<double>(heavy_atom_count));
+                    set_float(
+                        builder, "Phi",
+                        kappas.kappa1 * kappas.kappa2 / static_cast<double>(heavy_atom_count));
                 } else {
                     set_float(builder, "Phi", 0.0);
                 }
@@ -2390,17 +2504,16 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // hydrogen-suppressed per-atom vector). The shared, oracle-verified
         // Mordred SLogP/SMR computation reproduces exactly this H-added sum, so
         // it is reused directly rather than re-summing the context accessor.
-        groups.push_back(RDKitGroup{
-            RDKitGroupId::Crippen,
-            rdkit_column_indices(s, {"MolLogP", "MolMR"}),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase& mol, ComputeContext&,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
-                const auto [logp, mr] = compute_crippen_contribution_sums(mol);
-                set_float(builder, "MolLogP", logp);
-                set_float(builder, "MolMR", mr);
-            }});
+        groups.push_back(
+            RDKitGroup{RDKitGroupId::Crippen,
+                       rdkit_column_indices(s, {"MolLogP", "MolMR"}),
+                       {}, // dependency-free
+                       [](const OEChem::OEMolBase& mol, ComputeContext&, RDKitGroupArtifacts&,
+                          const ColumnRequest&, RequestGatedBuilder& builder) {
+                           const auto [logp, mr] = detail::compute_crippen_contribution_sums(mol);
+                           set_float(builder, "MolLogP", logp);
+                           set_float(builder, "MolMR", mr);
+                       }});
 
         // Group: rdkit:SurfacePolarity — LabuteASA (total), TPSA. LabuteASA reuses
         // the shared, oracle-verified Labute model's total (heavy-atom surface
@@ -2410,49 +2523,49 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // cannot supply the total on its own. TPSA is RDKit's N/O-only Ertl polar
         // surface area, ported natively (see rdkit_tpsa) because OpenEye's
         // OEGet2dPSA diverges from RDKit on a few nitrogen/oxygen edge cases.
-        groups.push_back(RDKitGroup{
-            RDKitGroupId::SurfacePolarity,
-            rdkit_column_indices(s, {"LabuteASA", "TPSA"}),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase& mol, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
-                const auto values = compute_labute_asa(mol);
-                if (values.has_value()) {
-                    set_float(builder, "LabuteASA", values->total);
-                }
-                // Ring/aromaticity perception drives the Ertl fragment matching.
-                // RingPerceivedMol() carries ring + hybridization but not aromatic
-                // flags, so assign them on a LOCAL copy — the context reference is
-                // shared with the Mordred source and must not be mutated.
-                OEChem::OEGraphMol tpsa_mol(ctx.RingPerceivedMol());
-                OEChem::OEAssignAromaticFlags(tpsa_mol);
-                set_float(builder, "TPSA", rdkit_tpsa(tpsa_mol));
-            }});
+        groups.push_back(
+            RDKitGroup{RDKitGroupId::SurfacePolarity,
+                       rdkit_column_indices(s, {"LabuteASA", "TPSA"}),
+                       {}, // dependency-free
+                       [](const OEChem::OEMolBase& mol, ComputeContext& ctx, RDKitGroupArtifacts&,
+                          const ColumnRequest&, RequestGatedBuilder& builder) {
+                           const auto values = detail::compute_labute_asa(mol);
+                           if (values.has_value()) {
+                               set_float(builder, "LabuteASA", values->total);
+                           }
+                           // Ring/aromaticity perception drives the Ertl fragment matching.
+                           // RingPerceivedMol() carries ring + hybridization but not aromatic
+                           // flags, so assign them on a LOCAL copy — the context reference is
+                           // shared with the Mordred source and must not be mutated.
+                           OEChem::OEGraphMol tpsa_mol(ctx.RingPerceivedMol());
+                           OEChem::OEAssignAromaticFlags(tpsa_mol);
+                           set_float(builder, "TPSA", rdkit_tpsa(tpsa_mol));
+                       }});
 
         // Group: rdkit:PartialCharge — Max/Min/MaxAbs/MinAbsPartialCharge reduce
         // the shared RDKit-Gasteiger charges per RDKit's _ChargeDescriptors. The
         // Abs variants use only the two signed extremes (not per-atom |q|).
-        groups.push_back(RDKitGroup{
-            RDKitGroupId::PartialCharge,
-            rdkit_column_indices(s, {"MaxPartialCharge", "MinPartialCharge",
-                                     "MaxAbsPartialCharge", "MinAbsPartialCharge"}),
-            {},  // dependency-free (Gasteiger charges are a context accessor)
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
-                const auto& charges = ctx.GasteigerAtomCharges().charges;
-                double min_chg = std::numeric_limits<double>::infinity();
-                double max_chg = -std::numeric_limits<double>::infinity();
-                for (const double q : charges) {
-                    min_chg = std::min(min_chg, q);
-                    max_chg = std::max(max_chg, q);
-                }
-                set_float(builder, "MinPartialCharge", min_chg);
-                set_float(builder, "MaxPartialCharge", max_chg);
-                set_float(builder, "MaxAbsPartialCharge", std::max(std::abs(min_chg), std::abs(max_chg)));
-                set_float(builder, "MinAbsPartialCharge", std::min(std::abs(min_chg), std::abs(max_chg)));
-            }});
+        groups.push_back(
+            RDKitGroup{RDKitGroupId::PartialCharge,
+                       rdkit_column_indices(s, {"MaxPartialCharge", "MinPartialCharge",
+                                                "MaxAbsPartialCharge", "MinAbsPartialCharge"}),
+                       {}, // dependency-free (Gasteiger charges are a context accessor)
+                       [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
+                          const ColumnRequest&, RequestGatedBuilder& builder) {
+                           const auto& charges = ctx.GasteigerAtomCharges().charges;
+                           double min_chg = std::numeric_limits<double>::infinity();
+                           double max_chg = -std::numeric_limits<double>::infinity();
+                           for (const double q : charges) {
+                               min_chg = std::min(min_chg, q);
+                               max_chg = std::max(max_chg, q);
+                           }
+                           set_float(builder, "MinPartialCharge", min_chg);
+                           set_float(builder, "MaxPartialCharge", max_chg);
+                           set_float(builder, "MaxAbsPartialCharge",
+                                     std::max(std::abs(min_chg), std::abs(max_chg)));
+                           set_float(builder, "MinAbsPartialCharge",
+                                     std::min(std::abs(min_chg), std::abs(max_chg)));
+                       }});
 
         // Group: rdkit:EState — Max/Min/MaxAbs/MinAbsEStateIndex over the per-atom
         // EState vector read from the SHARED context (ctx.EStateIndices()), so
@@ -2462,12 +2575,11 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // matching RDKit's degenerate handling downstream.
         groups.push_back(RDKitGroup{
             RDKitGroupId::EState,
-            rdkit_column_indices(s, {"MaxEStateIndex", "MinEStateIndex",
-                                     "MaxAbsEStateIndex", "MinAbsEStateIndex"}),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
+            rdkit_column_indices(
+                s, {"MaxEStateIndex", "MinEStateIndex", "MaxAbsEStateIndex", "MinAbsEStateIndex"}),
+            {}, // dependency-free
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
+               const ColumnRequest&, RequestGatedBuilder& builder) {
                 const std::vector<double>& estate = ctx.EStateIndices();
                 if (estate.empty()) {
                     return;
@@ -2531,10 +2643,9 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         groups.push_back(RDKitGroup{
             RDKitGroupId::VSA,
             rdkit_column_indices(s, vsa_columns),
-            {RDKitGroupId::EState},  // exercises the emission-ordering dependency
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
+            {RDKitGroupId::EState}, // exercises the emission-ordering dependency
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
+               const ColumnRequest&, RequestGatedBuilder& builder) {
                 // RDKit bin bounds (verified against rdkit.Chem.MolSurf +
                 // EState_VSA), used exactly. N bounds define N+1 bins; the excluded
                 // schema bins are skipped on emission, not here.
@@ -2546,9 +2657,9 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                     {-0.39, 0.29, 0.717, 1.165, 1.54, 1.807, 2.05, 4.69, 9.17, 15.0}};
                 static constexpr std::array<double, 9> kVsaBins{
                     {4.78, 5.0, 5.41, 5.74, 6.0, 6.07, 6.45, 7.0, 11.0}};
-                static constexpr std::array<double, 13> kPeoeBins{
-                    {-0.30, -0.25, -0.20, -0.15, -0.10, -0.05, 0.0,
-                     0.05, 0.10, 0.15, 0.20, 0.25, 0.30}};
+                static constexpr std::array<double, 13> kPeoeBins{{-0.30, -0.25, -0.20, -0.15,
+                                                                   -0.10, -0.05, 0.0, 0.05, 0.10,
+                                                                   0.15, 0.20, 0.25, 0.30}};
 
                 const std::vector<double>& surface = ctx.LabuteAtomContributions();
                 const auto& crippen = ctx.CrippenContributions();
@@ -2560,8 +2671,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                         rdkit_vsa_bin_accumulate(crippen.logp, surface, kSlogpBins)) {
                     rdkit_emit_vsa_family(builder, "SlogP_VSA", *slogp, 9);
                 }
-                if (const auto smr =
-                        rdkit_vsa_bin_accumulate(crippen.mr, surface, kSmrBins)) {
+                if (const auto smr = rdkit_vsa_bin_accumulate(crippen.mr, surface, kSmrBins)) {
                     rdkit_emit_vsa_family(builder, "SMR_VSA", *smr, 8);
                 }
                 // PEOE_VSA: bin by the RDKit-faithful Gasteiger charge, accumulate
@@ -2569,8 +2679,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 // no-parameter behavior) routes every atom to the open tail bin
                 // (PEOE_VSA14), matching RDKit's bisect_right. All 14 bins emit.
                 const std::vector<double>& charge = ctx.GasteigerAtomCharges().charges;
-                if (const auto peoe =
-                        rdkit_vsa_bin_accumulate(charge, surface, kPeoeBins)) {
+                if (const auto peoe = rdkit_vsa_bin_accumulate(charge, surface, kPeoeBins)) {
                     rdkit_emit_vsa_family(builder, "PEOE_VSA", *peoe, 0);
                 }
                 // EState_VSA: bin by EState, accumulate surface.
@@ -2579,8 +2688,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                     rdkit_emit_vsa_family(builder, "EState_VSA", *estate_vsa, 11);
                 }
                 // VSA_EState: the transpose — bin by surface, accumulate EState.
-                if (const auto vsa_estate =
-                        rdkit_vsa_bin_accumulate(surface, estate, kVsaBins)) {
+                if (const auto vsa_estate = rdkit_vsa_bin_accumulate(surface, estate, kVsaBins)) {
                     rdkit_emit_vsa_family(builder, "VSA_EState", *vsa_estate, 0);
                 }
             }});
@@ -2592,7 +2700,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // which OpenEye's OESubSearch reads as a ring-BOND count, so they are
         // computed by matching a relaxed pattern (the `R<n>` token stripped) and
         // post-filtering each match on our own RDKit-faithful SSSR membership from
-        // compute_symmetrized_sssr_rings (see ring_constrained_fragments). All
+        // detail::compute_symmetrized_sssr_rings (see ring_constrained_fragments). All
         // patterns are molecule-independent and compiled once per thread
         // (fragment_searchers / ring_constrained_searchers, thread_local caches),
         // so nothing is recompiled per molecule and no OESubSearch is shared across
@@ -2608,10 +2716,9 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         groups.push_back(RDKitGroup{
             RDKitGroupId::Fragments,
             rdkit_column_indices(s, fragment_columns),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest& request,
-               RequestGatedBuilder& builder) {
+            {}, // dependency-free
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
+               const ColumnRequest& request, RequestGatedBuilder& builder) {
                 // RDKit matches fragments on the implicit-H molecule with its own
                 // aromaticity model. Suppress redundant explicit hydrogens on a
                 // LOCAL copy (the context reference is shared with the Mordred
@@ -2628,9 +2735,9 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 // Resolve the schema indices once (both pattern lists are fixed),
                 // so the per-molecule loop only pays the request-gate check and
                 // the substructure search, not a schema lookup per fragment.
-                static const std::array<std::size_t, kFragmentPatterns.size()>
-                    fragment_indices = [] {
-                        const auto schema = RDKitDescriptorSchema();
+                static const std::array<std::size_t, kFragmentPatterns.size()> fragment_indices =
+                    [] {
+                        const auto schema = rdkit_schema();
                         std::array<std::size_t, kFragmentPatterns.size()> indices{};
                         for (std::size_t i = 0u; i < kFragmentPatterns.size(); ++i) {
                             indices[i] = schema->IndexOf(kFragmentPatterns[i].name);
@@ -2654,7 +2761,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                 const auto& ring_fragments = ring_constrained_fragments();
                 const auto& ring_searchers = ring_constrained_searchers();
                 static const std::vector<std::size_t> ring_fragment_indices = [] {
-                    const auto schema = RDKitDescriptorSchema();
+                    const auto schema = rdkit_schema();
                     std::vector<std::size_t> indices;
                     indices.reserve(ring_constrained_fragments().size());
                     for (const auto& fragment : ring_constrained_fragments()) {
@@ -2663,9 +2770,9 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                     return indices;
                 }();
 
-                const bool wants_any_ring_fragment = std::any_of(
-                    ring_fragment_indices.begin(), ring_fragment_indices.end(),
-                    [&request](std::size_t index) { return request.Wants(index); });
+                const bool wants_any_ring_fragment =
+                    std::any_of(ring_fragment_indices.begin(), ring_fragment_indices.end(),
+                                [&request](std::size_t index) { return request.Wants(index); });
                 if (wants_any_ring_fragment) {
                     const auto membership = sssr_membership_by_atom(mol);
                     for (std::size_t i = 0u; i < ring_fragments.size(); ++i) {
@@ -2673,8 +2780,8 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
                             continue;
                         }
                         set_int(builder, ring_fragments[i].name,
-                                count_ring_constrained_matches(
-                                    ring_fragments[i], ring_searchers[i], mol, membership));
+                                count_ring_constrained_matches(ring_fragments[i], ring_searchers[i],
+                                                               mol, membership));
                     }
                 }
             }});
@@ -2694,13 +2801,11 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         groups.push_back(RDKitGroup{
             RDKitGroupId::BCUT2D,
             rdkit_column_indices(
-                s,
-                {"BCUT2D_MWHI", "BCUT2D_MWLOW", "BCUT2D_CHGHI", "BCUT2D_CHGLO",
-                 "BCUT2D_LOGPHI", "BCUT2D_LOGPLOW", "BCUT2D_MRHI", "BCUT2D_MRLOW"}),
-            {},  // dependency-free (reads the shared context accessor directly)
-            [](const OEChem::OEMolBase&, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
+                s, {"BCUT2D_MWHI", "BCUT2D_MWLOW", "BCUT2D_CHGHI", "BCUT2D_CHGLO", "BCUT2D_LOGPHI",
+                    "BCUT2D_LOGPLOW", "BCUT2D_MRHI", "BCUT2D_MRLOW"}),
+            {}, // dependency-free (reads the shared context accessor directly)
+            [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
+               const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto& values = ctx.BCUTEigenvalues();
                 const double nan = std::numeric_limits<double>::quiet_NaN();
                 set_float(builder, "BCUT2D_MWHI", values.defined ? values.mw_high : nan);
@@ -2722,20 +2827,19 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // ring/aromaticity/hybridization-perceived copy matching QED's RemoveHs
         // working molecule (the context reference is shared with the Mordred source
         // and must not be mutated); the H-added Crippen/weight sums use the raw mol.
-        groups.push_back(RDKitGroup{
-            RDKitGroupId::Composite,
-            rdkit_column_indices(s, {"qed"}),
-            {},  // dependency-free
-            [](const OEChem::OEMolBase& mol, ComputeContext& ctx,
-               RDKitGroupArtifacts&, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
-                OEChem::OEGraphMol qed_mol(ctx.RingPerceivedMol());
-                OEChem::OESuppressHydrogens(qed_mol);
-                OEChem::OEFindRingAtomsAndBonds(qed_mol);
-                OEChem::OEAssignAromaticFlags(qed_mol);
-                OEChem::OEAssignHybridization(qed_mol);
-                set_float(builder, "qed", compute_qed(mol, qed_mol));
-            }});
+        groups.push_back(
+            RDKitGroup{RDKitGroupId::Composite,
+                       rdkit_column_indices(s, {"qed"}),
+                       {}, // dependency-free
+                       [](const OEChem::OEMolBase& mol, ComputeContext& ctx, RDKitGroupArtifacts&,
+                          const ColumnRequest&, RequestGatedBuilder& builder) {
+                           OEChem::OEGraphMol qed_mol(ctx.RingPerceivedMol());
+                           OEChem::OESuppressHydrogens(qed_mol);
+                           OEChem::OEFindRingAtomsAndBonds(qed_mol);
+                           OEChem::OEAssignAromaticFlags(qed_mol);
+                           OEChem::OEAssignHybridization(qed_mol);
+                           set_float(builder, "qed", compute_qed(mol, qed_mol));
+                       }});
 
         return groups;
     }();
@@ -2756,17 +2860,15 @@ rdkit_group_index_by_id() {
     return index_by_id;
 }
 
-}  // namespace
+} // namespace
 
-DescriptorSet MakeRDKitDescriptors(const OEChem::OEMolBase& mol) {
+Row rdkit(const OEChem::OEMolBase& mol) {
     ComputeContext ctx(mol);
-    return MakeRDKitDescriptors(ctx.NormalizedMol(), ctx, ColumnRequest::All());
+    return rdkit(ctx.NormalizedMol(), ctx, ColumnRequest::All());
 }
 
-DescriptorSet MakeRDKitDescriptors(const OEChem::OEMolBase& mol,
-                                   ComputeContext& ctx,
-                                   const ColumnRequest& request) {
-    const auto schema = RDKitDescriptorSchema();
+Row rdkit(const OEChem::OEMolBase& mol, ComputeContext& ctx, const ColumnRequest& request) {
+    const auto schema = rdkit_schema();
     const auto& registry = rdkit_group_registry();
     const auto& index_by_id = rdkit_group_index_by_id();
 
@@ -2775,9 +2877,9 @@ DescriptorSet MakeRDKitDescriptors(const OEChem::OEMolBase& mol,
     std::vector<std::size_t> pending;
     for (std::size_t index = 0u; index < registry.size(); ++index) {
         const auto& group = registry[index];
-        const bool wanted = std::any_of(
-            group.emitted_columns.begin(), group.emitted_columns.end(),
-            [&request](std::size_t column) { return request.Wants(column); });
+        const bool wanted =
+            std::any_of(group.emitted_columns.begin(), group.emitted_columns.end(),
+                        [&request](std::size_t column) { return request.Wants(column); });
         if (wanted) {
             in_run_set[index] = true;
             pending.push_back(index);
@@ -2818,7 +2920,7 @@ DescriptorSet MakeRDKitDescriptors(const OEChem::OEMolBase& mol,
 
     // 4. Run each group: it reads ctx intermediates and upstream artifacts,
     //    populates its own artifact, and emits only request-wanted columns.
-    DescriptorSetBuilder raw_builder(schema);
+    RowBuilder raw_builder(schema);
     RequestGatedBuilder builder(raw_builder, *schema, request);
     RDKitGroupArtifacts artifacts;
     for (const auto index : order) {
@@ -2827,19 +2929,16 @@ DescriptorSet MakeRDKitDescriptors(const OEChem::OEMolBase& mol,
     return raw_builder.Build();
 }
 
-std::shared_ptr<const DescriptorSchema> RDKitDescriptorSource::Schema() const {
-    return RDKitDescriptorSchema();
-}
+std::shared_ptr<const descriptor::Schema> RDKitSource::Schema() const { return rdkit_schema(); }
 
-DescriptorSet RDKitDescriptorSource::Compute(const OEChem::OEMolBase& mol) const {
+Row RDKitSource::Compute(const OEChem::OEMolBase& mol) const {
     ComputeContext ctx(mol);
     return Compute(ctx.NormalizedMol(), ctx, ColumnRequest::All());
 }
 
-DescriptorSet RDKitDescriptorSource::Compute(const OEChem::OEMolBase& mol,
-                                             ComputeContext& ctx,
-                                             const ColumnRequest& request) const {
-    return MakeRDKitDescriptors(mol, ctx, request);
+Row RDKitSource::Compute(const OEChem::OEMolBase& mol, ComputeContext& ctx,
+                         const ColumnRequest& request) const {
+    return rdkit(mol, ctx, request);
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

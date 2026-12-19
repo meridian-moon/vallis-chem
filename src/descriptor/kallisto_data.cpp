@@ -15,8 +15,7 @@
 
 #include "vallis/chem/descriptor/detail/kallisto_data.h"
 
-namespace OEFP {
-namespace kallisto {
+namespace vallis::chem::descriptor::detail {
 
 // BOHR_RADIUS_ANGSTROM is defined inline in the header
 
@@ -657,5 +656,4 @@ const double VDW_TRUHLAR[87] = {
     0.85, 0.89, 1.0,
 };
 
-} // namespace kallisto
-} // namespace OEFP
+} // namespace vallis::chem::descriptor::detail

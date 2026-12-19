@@ -1,8 +1,8 @@
-#include "vallis/chem/descriptor/detail/input_normalization.h"
 #include <gtest/gtest.h>
 #include <oechem.h>
 #include <set>
-using namespace OEFP;
+#include "vallis/chem/descriptor/detail/input_normalization.h"
+namespace vallis::chem::descriptor::test {
 
 namespace {
 OEChem::OEGraphMol parse(const char* smi) {
@@ -18,19 +18,19 @@ unsigned int explicit_h(const OEChem::OEMolBase& m) {
     }
     return n;
 }
-}  // namespace
+} // namespace
 
 TEST(InputNormalizationTest, PreservesExplicitHydrogens) {
     // Hydrogen suppression is intentionally NOT part of normalization: bracket
     // hydrogens must survive so the shared Gasteiger model is not regressed on
     // stereo inputs. Explicit-H handling stays with the individual sources.
-    const auto norm = normalize_molecule(parse("[H]O[H]"));
+    const auto norm = detail::normalize_molecule(parse("[H]O[H]"));
     EXPECT_EQ(explicit_h(norm), 2u);
-    EXPECT_EQ(norm.NumAtoms(), 3u);  // oxygen plus both explicit hydrogens
+    EXPECT_EQ(norm.NumAtoms(), 3u); // oxygen plus both explicit hydrogens
 }
 
 TEST(InputNormalizationTest, NeutralNitroBecomesCharged) {
-    const auto norm = normalize_molecule(parse("c1ccc(cc1)N(=O)=O"));
+    const auto norm = detail::normalize_molecule(parse("c1ccc(cc1)N(=O)=O"));
     // find the nitrogen: formal charge +1, exactly one -1 oxygen neighbor
     int n_charge = 0, o_minus = 0, o_double = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> a = norm.GetAtoms(); a; ++a) {
@@ -45,7 +45,7 @@ TEST(InputNormalizationTest, NeutralNitroBecomesCharged) {
 
 TEST(InputNormalizationTest, IdempotentAndNonNitroUntouched) {
     // charged nitro unchanged
-    const auto charged = normalize_molecule(parse("c1ccc(cc1)[N+](=O)[O-]"));
+    const auto charged = detail::normalize_molecule(parse("c1ccc(cc1)[N+](=O)[O-]"));
     int n_charge = 0, o_minus = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> a = charged.GetAtoms(); a; ++a) {
         if (a->GetAtomicNum() == 7) n_charge = a->GetFormalCharge();
@@ -60,7 +60,7 @@ TEST(InputNormalizationTest, IdempotentAndNonNitroUntouched) {
     // and must introduce no -1 oxygen (the sole product of the nitro rewrite).
     for (const char* smi : {"CC(=O)N", "CCN", "c1ccncc1", "CCN=[N+]=[N-]"}) {
         const auto input = parse(smi);
-        const auto norm = normalize_molecule(input);
+        const auto norm = detail::normalize_molecule(input);
         std::multiset<int> before, after;
         int norm_o_minus = 0;
         for (OESystem::OEIter<OEChem::OEAtomBase> a = input.GetAtoms(); a; ++a) {
@@ -76,8 +76,8 @@ TEST(InputNormalizationTest, IdempotentAndNonNitroUntouched) {
 
     // Double application is a no-op: re-normalizing an already-charged nitro
     // leaves the +1 N and single -1 O in place (the guard skips charged N).
-    const auto once = normalize_molecule(parse("CN(=O)=O"));
-    const auto twice = normalize_molecule(once);
+    const auto once = detail::normalize_molecule(parse("CN(=O)=O"));
+    const auto twice = detail::normalize_molecule(once);
     int twice_n = 0, twice_o_minus = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> a = twice.GetAtoms(); a; ++a) {
         if (a->GetAtomicNum() == 7) twice_n = a->GetFormalCharge();
@@ -86,3 +86,5 @@ TEST(InputNormalizationTest, IdempotentAndNonNitroUntouched) {
     EXPECT_EQ(twice_n, 1);
     EXPECT_EQ(twice_o_minus, 1);
 }
+
+} // namespace vallis::chem::descriptor::test

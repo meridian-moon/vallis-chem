@@ -7,7 +7,7 @@
 #include <intrin.h>
 #endif
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 namespace {
 
 constexpr std::uint64_t BITS_PER_WORD = 64;
@@ -16,8 +16,7 @@ std::uint64_t count_bits(std::uint64_t word) {
 #if defined(_MSC_VER)
     return static_cast<std::uint64_t>(__popcnt64(word));
 #elif defined(__clang__) || defined(__GNUC__)
-    return static_cast<std::uint64_t>(
-        __builtin_popcountll(static_cast<unsigned long long>(word)));
+    return static_cast<std::uint64_t>(__builtin_popcountll(static_cast<unsigned long long>(word)));
 #else
     std::uint64_t count = 0;
     while (word != 0) {
@@ -36,8 +35,8 @@ std::uint64_t count_words(const std::vector<std::uint64_t>& words) {
     return count;
 }
 
-FingerprintSpec validate_binary_spec(FingerprintSpec spec) {
-    if (spec.value_type != FingerprintValueType::Binary) {
+fingerprint::Spec validate_binary_spec(fingerprint::Spec spec) {
+    if (spec.value_type != ValueType::Binary) {
         throw std::invalid_argument("OEFP currently supports binary fingerprints only.");
     }
     return spec;
@@ -45,63 +44,53 @@ FingerprintSpec validate_binary_spec(FingerprintSpec spec) {
 
 } // namespace
 
-bool operator==(const FingerprintSpec& lhs, const FingerprintSpec& rhs) {
-    return lhs.size_bits == rhs.size_bits && lhs.value_type == rhs.value_type
-        && lhs.source_name == rhs.source_name && lhs.source_type == rhs.source_type
-        && lhs.source_version == rhs.source_version && lhs.parameters == rhs.parameters
-        && lhs.has_source_type_id == rhs.has_source_type_id
-        && (!lhs.has_source_type_id || lhs.source_type_id == rhs.source_type_id);
+bool operator==(const fingerprint::Spec& lhs, const fingerprint::Spec& rhs) {
+    return lhs.size_bits == rhs.size_bits && lhs.value_type == rhs.value_type &&
+           lhs.source_name == rhs.source_name && lhs.source_type == rhs.source_type &&
+           lhs.source_version == rhs.source_version && lhs.parameters == rhs.parameters &&
+           lhs.has_source_type_id == rhs.has_source_type_id &&
+           (!lhs.has_source_type_id || lhs.source_type_id == rhs.source_type_id);
 }
 
-bool operator!=(const FingerprintSpec& lhs, const FingerprintSpec& rhs) {
+bool operator!=(const fingerprint::Spec& lhs, const fingerprint::Spec& rhs) {
     return !(lhs == rhs);
 }
 
-std::size_t DenseWordCount(std::uint64_t size_bits) {
-    return static_cast<std::size_t>(
-        (size_bits / BITS_PER_WORD) + (size_bits % BITS_PER_WORD != 0 ? 1 : 0));
+std::size_t dense_word_count(std::uint64_t size_bits) {
+    return static_cast<std::size_t>((size_bits / BITS_PER_WORD) +
+                                    (size_bits % BITS_PER_WORD != 0 ? 1 : 0));
 }
 
-OEFP::OEFP(FingerprintSpec spec)
+Fingerprint::Fingerprint(fingerprint::Spec spec)
     : spec_(validate_binary_spec(std::move(spec))),
-      words_(DenseWordCount(spec_.size_bits), 0ULL) {
-}
+      words_(dense_word_count(spec_.size_bits), 0ULL) {}
 
-OEFP::OEFP(FingerprintSpec spec, std::vector<std::uint64_t> words)
-    : spec_(std::move(spec)),
-      words_(std::move(words)) {
+Fingerprint::Fingerprint(fingerprint::Spec spec, std::vector<std::uint64_t> words)
+    : spec_(std::move(spec)), words_(std::move(words)) {
     ValidateBinarySpec();
-    if (words_.size() != DenseWordCount(spec_.size_bits)) {
+    if (words_.size() != dense_word_count(spec_.size_bits)) {
         throw std::invalid_argument("Fingerprint word count does not match size_bits.");
     }
     MaskUnusedBits();
     popcount_ = count_words(words_);
 }
 
-const FingerprintSpec& OEFP::Spec() const {
-    return spec_;
-}
+const fingerprint::Spec& Fingerprint::Spec() const { return spec_; }
 
-std::uint64_t OEFP::SizeBits() const {
-    return spec_.size_bits;
-}
+std::uint64_t Fingerprint::SizeBits() const { return spec_.size_bits; }
 
-std::size_t OEFP::WordCount() const {
-    return words_.size();
-}
+std::size_t Fingerprint::WordCount() const { return words_.size(); }
 
-const std::vector<std::uint64_t>& OEFP::Words() const {
-    return words_;
-}
+const std::vector<std::uint64_t>& Fingerprint::Words() const { return words_; }
 
-const std::uint64_t* OEFP::WordData() const {
+const std::uint64_t* Fingerprint::WordData() const {
     if (words_.empty()) {
         return nullptr;
     }
     return words_.data();
 }
 
-std::uint64_t OEFP::WordDataAddress() const {
+std::uint64_t Fingerprint::WordDataAddress() const {
     const auto* data = WordData();
     if (data == nullptr) {
         return 0;
@@ -109,12 +98,12 @@ std::uint64_t OEFP::WordDataAddress() const {
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(data));
 }
 
-std::uint64_t OEFP::Word(std::size_t word_index) const {
+std::uint64_t Fingerprint::Word(std::size_t word_index) const {
     CheckWordIndex(word_index);
     return words_[word_index];
 }
 
-void OEFP::SetWord(std::size_t word_index, std::uint64_t value) {
+void Fingerprint::SetWord(std::size_t word_index, std::uint64_t value) {
     CheckWordIndex(word_index);
     const auto old_word = words_[word_index];
     words_[word_index] = value;
@@ -125,7 +114,7 @@ void OEFP::SetWord(std::size_t word_index, std::uint64_t value) {
     popcount_ += count_bits(words_[word_index]);
 }
 
-void OEFP::SetBit(std::uint64_t index) {
+void Fingerprint::SetBit(std::uint64_t index) {
     CheckBitIndex(index);
     auto& word = words_[index / BITS_PER_WORD];
     const auto mask = 1ULL << (index % BITS_PER_WORD);
@@ -135,7 +124,7 @@ void OEFP::SetBit(std::uint64_t index) {
     }
 }
 
-void OEFP::ClearBit(std::uint64_t index) {
+void Fingerprint::ClearBit(std::uint64_t index) {
     CheckBitIndex(index);
     auto& word = words_[index / BITS_PER_WORD];
     const auto mask = 1ULL << (index % BITS_PER_WORD);
@@ -145,16 +134,14 @@ void OEFP::ClearBit(std::uint64_t index) {
     }
 }
 
-bool OEFP::TestBit(std::uint64_t index) const {
+bool Fingerprint::TestBit(std::uint64_t index) const {
     CheckBitIndex(index);
     return (words_[index / BITS_PER_WORD] & (1ULL << (index % BITS_PER_WORD))) != 0;
 }
 
-std::uint64_t OEFP::CountOnBits() const {
-    return popcount_;
-}
+std::uint64_t Fingerprint::CountOnBits() const { return popcount_; }
 
-void OEFP::MaskUnusedBits() {
+void Fingerprint::MaskUnusedBits() {
     const auto used_bits = spec_.size_bits % BITS_PER_WORD;
     if (used_bits == 0 || words_.empty()) {
         return;
@@ -164,30 +151,30 @@ void OEFP::MaskUnusedBits() {
     words_.back() &= final_word_mask;
 }
 
-void OEFP::ValidateBinarySpec() const {
-    if (spec_.value_type != FingerprintValueType::Binary) {
+void Fingerprint::ValidateBinarySpec() const {
+    if (spec_.value_type != ValueType::Binary) {
         throw std::invalid_argument("OEFP currently supports binary fingerprints only.");
     }
 }
 
-void OEFP::CheckBitIndex(std::uint64_t index) const {
+void Fingerprint::CheckBitIndex(std::uint64_t index) const {
     if (index >= spec_.size_bits) {
         throw std::out_of_range("Fingerprint bit index is out of range.");
     }
 }
 
-void OEFP::CheckWordIndex(std::size_t word_index) const {
+void Fingerprint::CheckWordIndex(std::size_t word_index) const {
     if (word_index >= words_.size()) {
         throw std::out_of_range("Fingerprint word index is out of range.");
     }
 }
 
-bool operator==(const OEFP& lhs, const OEFP& rhs) {
+bool operator==(const fingerprint::Fingerprint& lhs, const fingerprint::Fingerprint& rhs) {
     return lhs.Spec() == rhs.Spec() && lhs.Words() == rhs.Words();
 }
 
-bool operator!=(const OEFP& lhs, const OEFP& rhs) {
+bool operator!=(const fingerprint::Fingerprint& lhs, const fingerprint::Fingerprint& rhs) {
     return !(lhs == rhs);
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint

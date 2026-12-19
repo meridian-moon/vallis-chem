@@ -1,7 +1,7 @@
 #include "vallis/chem/descriptor/column_request.h"
 #include "vallis/chem/descriptor/compute_context.h"
-#include "vallis/chem/descriptor/schema.h"
 #include "vallis/chem/descriptor/rdkit.h"
+#include "vallis/chem/descriptor/schema.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>
@@ -11,12 +11,12 @@
 #include <unordered_set>
 #include <vector>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 namespace {
 
 std::vector<std::size_t> indices_for(const std::vector<std::string>& names) {
-    const auto schema = RDKitDescriptorSchema();
+    const auto schema = rdkit_schema();
     std::vector<std::size_t> out;
     out.reserve(names.size());
     for (const auto& n : names) {
@@ -28,22 +28,22 @@ std::vector<std::size_t> indices_for(const std::vector<std::string>& names) {
 // Assert that computing only the requested columns yields byte-identical values
 // for every requested column compared with computing the full schema, and that
 // pruning is subtractive: every non-requested column stays missing.
-void expect_subset_matches_all_for_mol(
-    const OEChem::OEMolBase& mol, const std::vector<std::string>& names) {
+void expect_subset_matches_all_for_mol(const OEChem::OEMolBase& mol,
+                                       const std::vector<std::string>& names) {
     ComputeContext ctx_all(mol);
-    const auto full = MakeRDKitDescriptors(mol, ctx_all, ColumnRequest::All());
+    const auto full = rdkit(mol, ctx_all, ColumnRequest::All());
 
     ComputeContext ctx_sub(mol);
-    const auto sub = MakeRDKitDescriptors(mol, ctx_sub, ColumnRequest::Subset(indices_for(names)));
+    const auto sub = rdkit(mol, ctx_sub, ColumnRequest::Subset(indices_for(names)));
 
-    const auto schema = RDKitDescriptorSchema();
+    const auto schema = rdkit_schema();
     std::unordered_set<std::size_t> requested;
     for (const auto& n : names) {
         const auto i = schema->IndexOf(n);
         requested.insert(i);
         ASSERT_EQ(sub.Has(i), full.Has(i)) << n;
         if (full.Has(i)) {
-            EXPECT_EQ(sub.Value(i), full.Value(i)) << n;  // byte-identical
+            EXPECT_EQ(sub.Value(i), full.Value(i)) << n; // byte-identical
         }
     }
 
@@ -66,12 +66,12 @@ void expect_subset_matches_all(const char* smiles, const std::vector<std::string
 
 // A representative panel spanning small, ring, hetero, and branched molecules.
 constexpr const char* kPanel[] = {
-    "CC(=O)OC1=CC=CC=C1C(=O)O",  // aspirin
-    "c1ccccc1",                  // benzene
-    "C1CCCCC1",                  // cyclohexane
-    "CCN",                       // ethylamine
-    "OC(=O)Cc1ccc(O)cc1",        // 4-hydroxyphenylacetic acid
-    "C",                         // methane (degenerate rings/paths)
+    "CC(=O)OC1=CC=CC=C1C(=O)O", // aspirin
+    "c1ccccc1",                 // benzene
+    "C1CCCCC1",                 // cyclohexane
+    "CCN",                      // ethylamine
+    "OC(=O)Cc1ccc(O)cc1",       // 4-hydroxyphenylacetic acid
+    "C",                        // methane (degenerate rings/paths)
 };
 
 // Assert Subset==All for one requested column across the whole panel.
@@ -81,7 +81,7 @@ void expect_column_matches_across_panel(const std::vector<std::string>& names) {
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(RDKitPruningEquivalenceTest, SingleColumn) {
     expect_subset_matches_all("CC(=O)OC1=CC=CC=C1C(=O)O", {"ExactMolWt"});
@@ -89,22 +89,22 @@ TEST(RDKitPruningEquivalenceTest, SingleColumn) {
 
 TEST(RDKitPruningEquivalenceTest, WholeCountsWeightsGroup) {
     expect_subset_matches_all("c1ccccc1O",
-        {"HeavyAtomCount", "ExactMolWt", "MolWt", "FractionCSP3"});
+                              {"HeavyAtomCount", "ExactMolWt", "MolWt", "FractionCSP3"});
 }
 
 // One representative column from the only emitting group, verified across the
 // panel: a wrong emitted_columns list surfaces as a Subset!=All divergence on at
 // least one panel molecule.
 TEST(RDKitPruningEquivalenceTest, PerGroupRepresentativeColumn) {
-    expect_column_matches_across_panel({"HeavyAtomCount"});  // CountsWeights
+    expect_column_matches_across_panel({"HeavyAtomCount"}); // CountsWeights
 }
 
 // A wider mix of CountsWeights columns spanning integer counts and floats.
 TEST(RDKitPruningEquivalenceTest, WideCountsWeightsMix) {
-    expect_column_matches_across_panel(
-        {"MolWt", "HeavyAtomMolWt", "ExactMolWt", "NumValenceElectrons", "NumHeteroatoms",
-         "FractionCSP3", "FpDensityMorgan1", "FpDensityMorgan2", "FpDensityMorgan3",
-         "NumHDonors", "NumHAcceptors", "NumRotatableBonds"});
+    expect_column_matches_across_panel({"MolWt", "HeavyAtomMolWt", "ExactMolWt",
+                                        "NumValenceElectrons", "NumHeteroatoms", "FractionCSP3",
+                                        "FpDensityMorgan1", "FpDensityMorgan2", "FpDensityMorgan3",
+                                        "NumHDonors", "NumHAcceptors", "NumRotatableBonds"});
 }
 
 // RingCounts representative single column: requesting only RingCount must match
@@ -117,11 +117,11 @@ TEST(RDKitPruningEquivalenceTest, RingCountsSingleColumn) {
 // The whole RingCounts group requested together, across the panel: a divergence
 // on any fused/ring molecule surfaces a pruning error in the group.
 TEST(RDKitPruningEquivalenceTest, WholeRingCountsGroup) {
-    expect_column_matches_across_panel(
-        {"RingCount", "NumAromaticRings", "NumAliphaticRings", "NumSaturatedRings",
-         "NumAromaticCarbocycles", "NumAromaticHeterocycles", "NumAliphaticCarbocycles",
-         "NumAliphaticHeterocycles", "NumSaturatedCarbocycles", "NumSaturatedHeterocycles",
-         "NumHeterocycles"});
+    expect_column_matches_across_panel({"RingCount", "NumAromaticRings", "NumAliphaticRings",
+                                        "NumSaturatedRings", "NumAromaticCarbocycles",
+                                        "NumAromaticHeterocycles", "NumAliphaticCarbocycles",
+                                        "NumAliphaticHeterocycles", "NumSaturatedCarbocycles",
+                                        "NumSaturatedHeterocycles", "NumHeterocycles"});
 }
 
 // Connectivity representative single column across the panel: requesting only
@@ -136,10 +136,10 @@ TEST(RDKitPruningEquivalenceTest, ConnectivitySingleColumn) {
 // on any ring/hetero/branched molecule surfaces a pruning error in the group
 // (e.g. a Chi path or Kappa shape index computed differently under pruning).
 TEST(RDKitPruningEquivalenceTest, WholeConnectivityGroup) {
-    expect_column_matches_across_panel(
-        {"Chi0", "Chi1", "Chi0n", "Chi1n", "Chi2n", "Chi3n", "Chi4n",
-         "Chi0v", "Chi1v", "Chi2v", "Chi3v", "Chi4v", "HallKierAlpha",
-         "Kappa1", "Kappa2", "Kappa3", "BertzCT", "BalabanJ", "Ipc", "AvgIpc"});
+    expect_column_matches_across_panel({"Chi0",   "Chi1",    "Chi0n",         "Chi1n",  "Chi2n",
+                                        "Chi3n",  "Chi4n",   "Chi0v",         "Chi1v",  "Chi2v",
+                                        "Chi3v",  "Chi4v",   "HallKierAlpha", "Kappa1", "Kappa2",
+                                        "Kappa3", "BertzCT", "BalabanJ",      "Ipc",    "AvgIpc"});
 }
 
 // `Phi` (= Kappa1*Kappa2/heavy-count) is emitted by the Connectivity group,
@@ -166,14 +166,13 @@ TEST(RDKitPruningEquivalenceTest, PhiSingleColumnAcrossPanel) {
 // two counts would converge, failing this test.
 TEST(RDKitPruningEquivalenceTest, CheapCountsWeightsRequestSkipsConnectivity) {
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));  // aspirin
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O")); // aspirin
 
     ComputeContext ctx_molwt(mol);
-    MakeRDKitDescriptors(mol, ctx_molwt, ColumnRequest::Subset(indices_for({"MolWt"})));
+    rdkit(mol, ctx_molwt, ColumnRequest::Subset(indices_for({"MolWt"})));
 
     ComputeContext ctx_molwt_chi(mol);
-    MakeRDKitDescriptors(
-        mol, ctx_molwt_chi, ColumnRequest::Subset(indices_for({"MolWt", "Chi0"})));
+    rdkit(mol, ctx_molwt_chi, ColumnRequest::Subset(indices_for({"MolWt", "Chi0"})));
 
     EXPECT_LT(ctx_molwt.ComputeCount(), ctx_molwt_chi.ComputeCount());
 }
@@ -254,27 +253,91 @@ TEST(RDKitPruningEquivalenceTest, RingConstrainedFragmentSingleColumn) {
 // fr_benzodiazepine, fr_HOCCN, fr_Ndealkylation2) computed via relaxed match +
 // SSSR post-filter.
 TEST(RDKitPruningEquivalenceTest, WholeFragmentsGroup) {
-    expect_column_matches_across_panel(
-        {"fr_C_O", "fr_C_O_noCOO", "fr_Al_OH", "fr_Ar_OH", "fr_methoxy",
-         "fr_oxime", "fr_ester", "fr_Al_COO", "fr_Ar_COO", "fr_COO", "fr_COO2",
-         "fr_ketone", "fr_ether", "fr_phenol", "fr_aldehyde", "fr_quatN",
-         "fr_NH2", "fr_NH1", "fr_NH0", "fr_Ar_N", "fr_Ar_NH", "fr_aniline",
-         "fr_Imine", "fr_nitrile", "fr_hdrzine", "fr_hdrzone", "fr_nitroso",
-         "fr_N_O", "fr_nitro", "fr_azo", "fr_diazo", "fr_azide", "fr_amide",
-         "fr_priamide", "fr_amidine", "fr_guanido", "fr_Nhpyrrole", "fr_imide",
-         "fr_isocyan", "fr_isothiocyan", "fr_thiocyan", "fr_halogen",
-         "fr_alkyl_halide", "fr_sulfide", "fr_SH", "fr_C_S", "fr_sulfone",
-         "fr_sulfonamd", "fr_prisulfonamd", "fr_barbitur", "fr_urea",
-         "fr_term_acetylene", "fr_imidazole", "fr_furan", "fr_thiophene",
-         "fr_thiazole", "fr_oxazole", "fr_pyridine", "fr_piperdine",
-         "fr_piperzine", "fr_morpholine", "fr_lactam", "fr_tetrazole",
-         "fr_epoxide", "fr_unbrch_alkane", "fr_benzene", "fr_phos_acid",
-         "fr_phos_ester", "fr_nitro_arom", "fr_nitro_arom_nonortho",
-         "fr_dihydropyridine", "fr_phenol_noOrthoHbond", "fr_Al_OH_noTert",
-         "fr_para_hydroxylation", "fr_allylic_oxid", "fr_aryl_methyl",
-         "fr_Ndealkylation1", "fr_alkyl_carbamate", "fr_ketone_Topliss",
-         "fr_ArN", "fr_bicyclic", "fr_lactone", "fr_benzodiazepine", "fr_HOCCN",
-         "fr_Ndealkylation2"});
+    expect_column_matches_across_panel({"fr_C_O",
+                                        "fr_C_O_noCOO",
+                                        "fr_Al_OH",
+                                        "fr_Ar_OH",
+                                        "fr_methoxy",
+                                        "fr_oxime",
+                                        "fr_ester",
+                                        "fr_Al_COO",
+                                        "fr_Ar_COO",
+                                        "fr_COO",
+                                        "fr_COO2",
+                                        "fr_ketone",
+                                        "fr_ether",
+                                        "fr_phenol",
+                                        "fr_aldehyde",
+                                        "fr_quatN",
+                                        "fr_NH2",
+                                        "fr_NH1",
+                                        "fr_NH0",
+                                        "fr_Ar_N",
+                                        "fr_Ar_NH",
+                                        "fr_aniline",
+                                        "fr_Imine",
+                                        "fr_nitrile",
+                                        "fr_hdrzine",
+                                        "fr_hdrzone",
+                                        "fr_nitroso",
+                                        "fr_N_O",
+                                        "fr_nitro",
+                                        "fr_azo",
+                                        "fr_diazo",
+                                        "fr_azide",
+                                        "fr_amide",
+                                        "fr_priamide",
+                                        "fr_amidine",
+                                        "fr_guanido",
+                                        "fr_Nhpyrrole",
+                                        "fr_imide",
+                                        "fr_isocyan",
+                                        "fr_isothiocyan",
+                                        "fr_thiocyan",
+                                        "fr_halogen",
+                                        "fr_alkyl_halide",
+                                        "fr_sulfide",
+                                        "fr_SH",
+                                        "fr_C_S",
+                                        "fr_sulfone",
+                                        "fr_sulfonamd",
+                                        "fr_prisulfonamd",
+                                        "fr_barbitur",
+                                        "fr_urea",
+                                        "fr_term_acetylene",
+                                        "fr_imidazole",
+                                        "fr_furan",
+                                        "fr_thiophene",
+                                        "fr_thiazole",
+                                        "fr_oxazole",
+                                        "fr_pyridine",
+                                        "fr_piperdine",
+                                        "fr_piperzine",
+                                        "fr_morpholine",
+                                        "fr_lactam",
+                                        "fr_tetrazole",
+                                        "fr_epoxide",
+                                        "fr_unbrch_alkane",
+                                        "fr_benzene",
+                                        "fr_phos_acid",
+                                        "fr_phos_ester",
+                                        "fr_nitro_arom",
+                                        "fr_nitro_arom_nonortho",
+                                        "fr_dihydropyridine",
+                                        "fr_phenol_noOrthoHbond",
+                                        "fr_Al_OH_noTert",
+                                        "fr_para_hydroxylation",
+                                        "fr_allylic_oxid",
+                                        "fr_aryl_methyl",
+                                        "fr_Ndealkylation1",
+                                        "fr_alkyl_carbamate",
+                                        "fr_ketone_Topliss",
+                                        "fr_ArN",
+                                        "fr_bicyclic",
+                                        "fr_lactone",
+                                        "fr_benzodiazepine",
+                                        "fr_HOCCN",
+                                        "fr_Ndealkylation2"});
 }
 
 TEST(RDKitPruningEquivalenceTest, EStateVsaDependencyClosureAcrossPanel) {
@@ -285,13 +348,12 @@ TEST(RDKitPruningEquivalenceTest, EStateVsaDependencyClosureAcrossPanel) {
     // future regression that leaked the dependency's own columns fails loudly.
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));
-    const auto schema = RDKitDescriptorSchema();
+    const auto schema = rdkit_schema();
     ComputeContext ctx(mol);
-    const auto row = MakeRDKitDescriptors(
-        mol, ctx, ColumnRequest::Subset(indices_for({"EState_VSA1"})));
+    const auto row = rdkit(mol, ctx, ColumnRequest::Subset(indices_for({"EState_VSA1"})));
     EXPECT_TRUE(row.Has(schema->IndexOf("EState_VSA1")));
-    for (const auto* name : {"MaxEStateIndex", "MinEStateIndex",
-                             "MaxAbsEStateIndex", "MinAbsEStateIndex"}) {
+    for (const auto* name :
+         {"MaxEStateIndex", "MinEStateIndex", "MaxAbsEStateIndex", "MinAbsEStateIndex"}) {
         EXPECT_FALSE(row.Has(schema->IndexOf(name)))
             << name << " must stay missing when only EState_VSA1 is requested";
     }
@@ -316,9 +378,9 @@ TEST(RDKitPruningEquivalenceTest, Bcut2dChgSingleColumnAcrossPanel) {
 // The whole emitted BCUT2D group requested together across the panel: a
 // divergence on any molecule surfaces a pruning error in the group.
 TEST(RDKitPruningEquivalenceTest, WholeBCUT2DGroup) {
-    expect_column_matches_across_panel(
-        {"BCUT2D_MWHI", "BCUT2D_MWLOW", "BCUT2D_CHGHI", "BCUT2D_CHGLO",
-         "BCUT2D_LOGPHI", "BCUT2D_LOGPLOW", "BCUT2D_MRHI", "BCUT2D_MRLOW"});
+    expect_column_matches_across_panel({"BCUT2D_MWHI", "BCUT2D_MWLOW", "BCUT2D_CHGHI",
+                                        "BCUT2D_CHGLO", "BCUT2D_LOGPHI", "BCUT2D_LOGPLOW",
+                                        "BCUT2D_MRHI", "BCUT2D_MRLOW"});
 }
 
 // PartialCharge representative single column across the panel: requesting only
@@ -335,3 +397,5 @@ TEST(RDKitPruningEquivalenceTest, PartialChargeSingleColumnAcrossPanel) {
 TEST(RDKitPruningEquivalenceTest, CompositeSingleColumn) {
     expect_column_matches_across_panel({"qed"});
 }
+
+} // namespace vallis::chem::descriptor::test

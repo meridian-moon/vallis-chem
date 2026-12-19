@@ -1,5 +1,5 @@
-#ifndef OEFP_SPARSE_H
-#define OEFP_SPARSE_H
+#ifndef VALLIS_FINGERPRINT_SPARSE_H
+#define VALLIS_FINGERPRINT_SPARSE_H
 
 #include "vallis/chem/fingerprint/fingerprint.h"
 
@@ -7,21 +7,21 @@
 #include <cstdint>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
 /// \brief Sparse binary fingerprint with sorted on-bit identifiers.
 ///
 /// Sparse binary fingerprints store only on-bit identifiers. The index array is
 /// sorted and contains no duplicate indices.
-class OEFPSparse {
+class SparseFingerprint {
 public:
-    OEFPSparse() = default;
+    SparseFingerprint() = default;
 
     /// \brief Construct an empty sparse binary fingerprint.
     ///
     /// \param spec Fingerprint size and provenance metadata.
     /// \throws std::invalid_argument: When spec.value_type is not Binary.
-    explicit OEFPSparse(FingerprintSpec spec);
+    explicit SparseFingerprint(fingerprint::Spec spec);
 
     /// \brief Construct a sparse binary fingerprint from on-bit indices.
     ///
@@ -31,10 +31,10 @@ public:
     ///     invalid.
     /// \throws std::out_of_range: When an index is outside the fingerprint
     ///     size.
-    OEFPSparse(FingerprintSpec spec, std::vector<std::uint32_t> indices);
+    SparseFingerprint(fingerprint::Spec spec, std::vector<std::uint32_t> indices);
 
     /// \brief Return the fingerprint specification.
-    const FingerprintSpec& Spec() const;
+    const fingerprint::Spec& Spec() const;
 
     /// \brief Return the fixed sparse fingerprint size.
     std::uint64_t SizeBits() const;
@@ -60,7 +60,7 @@ public:
     std::uint64_t IndexDataAddress() const;
 
 private:
-    FingerprintSpec spec_;
+    fingerprint::Spec spec_;
     std::vector<std::uint32_t> indices_;
 
     void ValidateBinarySpec() const;
@@ -68,9 +68,9 @@ private:
     void CheckRow(std::size_t row) const;
 };
 
-bool operator==(const OEFPSparse& lhs, const OEFPSparse& rhs);
-bool operator!=(const OEFPSparse& lhs, const OEFPSparse& rhs);
+bool operator==(const SparseFingerprint& lhs, const SparseFingerprint& rhs);
+bool operator!=(const SparseFingerprint& lhs, const SparseFingerprint& rhs);
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_SPARSE_H
+#endif // VALLIS_FINGERPRINT_SPARSE_H

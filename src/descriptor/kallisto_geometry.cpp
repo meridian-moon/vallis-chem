@@ -11,13 +11,11 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
-std::optional<std::vector<double>> solve_dense_linear(
-    std::vector<double> a,
-    std::vector<double> b,
-    std::size_t n
-) {
+std::optional<std::vector<double>> detail::solve_dense_linear(std::vector<double> a,
+                                                              std::vector<double> b,
+                                                              std::size_t n) {
     // Validate dimensions
     if (a.size() != n * n) {
         throw std::invalid_argument("Matrix a size must be n*n");
@@ -86,14 +84,9 @@ std::optional<std::vector<double>> solve_dense_linear(
     return x;
 }
 
-KallistoGeometryContext::KallistoGeometryContext(
-    const OEChem::OEMolBase& mol,
-    std::optional<int> charge
-)
-    : eligible_(false)
-    , atom_count_(0)
-    , charge_(0)
-{
+KallistoGeometryContext::KallistoGeometryContext(const OEChem::OEMolBase& mol,
+                                                 std::optional<int> charge)
+    : eligible_(false), atom_count_(0), charge_(0) {
     atom_count_ = mol.NumAtoms();
 
     // Resolve charge first: use override if provided, otherwise sum formal charges
@@ -149,8 +142,7 @@ KallistoGeometryContext::KallistoGeometryContext(
         }
 
         // Check that all coordinate components are finite
-        if (!std::isfinite(coords_angstrom[0]) ||
-            !std::isfinite(coords_angstrom[1]) ||
+        if (!std::isfinite(coords_angstrom[0]) || !std::isfinite(coords_angstrom[1]) ||
             !std::isfinite(coords_angstrom[2])) {
             // Non-finite coordinate component: mark ineligible and return
             atomic_numbers_.clear();
@@ -161,10 +153,9 @@ KallistoGeometryContext::KallistoGeometryContext(
 
         // Convert Angstrom to Bohr
         std::array<double, 3> coords_bohr_atom = {
-            coords_angstrom[0] / kallisto::BOHR_RADIUS_ANGSTROM,
-            coords_angstrom[1] / kallisto::BOHR_RADIUS_ANGSTROM,
-            coords_angstrom[2] / kallisto::BOHR_RADIUS_ANGSTROM
-        };
+            coords_angstrom[0] / detail::BOHR_RADIUS_ANGSTROM,
+            coords_angstrom[1] / detail::BOHR_RADIUS_ANGSTROM,
+            coords_angstrom[2] / detail::BOHR_RADIUS_ANGSTROM};
         coords_bohr_.push_back(coords_bohr_atom);
 
         // Capture OpenEye atom index
@@ -175,36 +166,28 @@ KallistoGeometryContext::KallistoGeometryContext(
     eligible_ = true;
 }
 
-bool KallistoGeometryContext::Eligible() const {
-    return eligible_;
-}
+bool KallistoGeometryContext::Eligible() const { return eligible_; }
 
-std::size_t KallistoGeometryContext::AtomCount() const {
-    return atom_count_;
-}
+std::size_t KallistoGeometryContext::AtomCount() const { return atom_count_; }
 
-const std::vector<int>& KallistoGeometryContext::AtomicNumbers() const {
-    return atomic_numbers_;
-}
+const std::vector<int>& KallistoGeometryContext::AtomicNumbers() const { return atomic_numbers_; }
 
 const std::vector<std::array<double, 3>>& KallistoGeometryContext::CoordsBohr() const {
     return coords_bohr_;
 }
 
-int KallistoGeometryContext::Charge() const {
-    return charge_;
-}
+int KallistoGeometryContext::Charge() const { return charge_; }
 
 const std::vector<double>& KallistoGeometryContext::CovalentCoordinationNumbers() const {
     if (!covalent_cn_cache_.has_value()) {
-        covalent_cn_cache_ = coordination_numbers(*this, "cov");
+        covalent_cn_cache_ = detail::coordination_numbers(*this, "cov");
     }
     return covalent_cn_cache_.value();
 }
 
 const std::vector<double>& KallistoGeometryContext::EeqCharges() const {
     if (!eeq_charges_cache_.has_value()) {
-        eeq_charges_cache_ = eeq_charges(*this);
+        eeq_charges_cache_ = detail::eeq_charges(*this);
     }
     return eeq_charges_cache_.value();
 }
@@ -213,4 +196,4 @@ const std::vector<std::uint32_t>& KallistoGeometryContext::AtomIndices() const {
     return atom_indices_;
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

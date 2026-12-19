@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 namespace {
 
@@ -21,9 +21,9 @@ public:
     explicit TempDescriptorFile(const std::string& extension) {
         const auto* info = testing::UnitTest::GetInstance()->current_test_info();
         const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-        path_ = std::filesystem::temp_directory_path()
-            / ("oefp_" + std::string(info->test_suite_name()) + "_" + info->name() + "_"
-               + std::to_string(now) + extension);
+        path_ = std::filesystem::temp_directory_path() /
+                ("oefp_" + std::string(info->test_suite_name()) + "_" + info->name() + "_" +
+                 std::to_string(now) + extension);
     }
 
     ~TempDescriptorFile() {
@@ -31,48 +31,45 @@ public:
         std::filesystem::remove(path_, error);
     }
 
-    std::string String() const {
-        return path_.string();
-    }
+    std::string String() const { return path_.string(); }
 
 private:
     std::filesystem::path path_;
 };
 
-std::shared_ptr<const DescriptorSchema> scalar_schema() {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{"MW", DescriptorValueKind::Float, "mordred:constitutional"});
-    builder.Add(DescriptorDefinition{"nAtom", DescriptorValueKind::Int, "mordred:atom_count"});
-    DescriptorDefinition lipinski{"Lipinski", DescriptorValueKind::Bool, "mordred:filter"};
-    lipinski.prerequisites = kDescriptorPrerequisiteCoordinates3D;
+std::shared_ptr<const descriptor::Schema> scalar_schema() {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
+    descriptor::Definition lipinski{"Lipinski", ValueKind::Bool, "mordred:filter"};
+    lipinski.prerequisites = PREREQUISITE_COORDINATES_3D;
     builder.Add(lipinski);
-    builder.Add(DescriptorDefinition{"Class", DescriptorValueKind::String, "manual:category"});
+    builder.Add(descriptor::Definition{"Class", ValueKind::String, "manual:category"});
     return builder.Build();
 }
 
-DescriptorBatch scalar_batch_with_missing_values() {
+Batch scalar_batch_with_missing_values() {
     const auto schema = scalar_schema();
 
-    DescriptorSetBuilder complete(schema);
-    complete.Set("MW", DescriptorValue::Float(46.069));
-    complete.Set("nAtom", DescriptorValue::Int(9));
-    complete.Set("Lipinski", DescriptorValue::Bool(true));
-    complete.Set("Class", DescriptorValue::String("alcohol"));
+    RowBuilder complete(schema);
+    complete.Set("MW", descriptor::Value::Float(46.069));
+    complete.Set("nAtom", descriptor::Value::Int(9));
+    complete.Set("Lipinski", descriptor::Value::Bool(true));
+    complete.Set("Class", descriptor::Value::String("alcohol"));
 
-    DescriptorSetBuilder partial(schema);
-    partial.Set("MW", DescriptorValue::Float(78.114));
-    partial.Set("Class", DescriptorValue::String("aromatic"));
+    RowBuilder partial(schema);
+    partial.Set("MW", descriptor::Value::Float(78.114));
+    partial.Set("Class", descriptor::Value::String("aromatic"));
 
-    return DescriptorBatch::FromDescriptorSets({complete.Build("CCO"), partial.Build("benzene")});
+    return Batch::FromDescriptorSets({complete.Build("CCO"), partial.Build("benzene")});
 }
 
-void expect_scalar_batch_equal(const DescriptorBatch& restored, const DescriptorBatch& batch) {
+void expect_scalar_batch_equal(const Batch& restored, const Batch& batch) {
     EXPECT_EQ(restored.Size(), batch.Size());
     EXPECT_EQ(restored.RowIds(), batch.RowIds());
     EXPECT_EQ(restored.Schema().SchemaId(), batch.Schema().SchemaId());
-    EXPECT_EQ(
-        restored.Schema().Definition(restored.Schema().IndexOf("Lipinski")).prerequisites,
-        kDescriptorPrerequisiteCoordinates3D);
+    EXPECT_EQ(restored.Schema().Definition(restored.Schema().IndexOf("Lipinski")).prerequisites,
+              PREREQUISITE_COORDINATES_3D);
 
     const auto restored_mw = restored.FloatColumn("MW");
     const auto batch_mw = batch.FloatColumn("MW");
@@ -93,15 +90,15 @@ void expect_scalar_batch_equal(const DescriptorBatch& restored, const Descriptor
 } // namespace
 
 TEST(DescriptorArrowTest, RoundTripsScalarBatchThroughRecordBatch) {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{"MW", DescriptorValueKind::Float, "mordred:constitutional"});
-    builder.Add(DescriptorDefinition{"nAtom", DescriptorValueKind::Int, "mordred:atom_count"});
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
     const auto schema = builder.Build();
 
-    DescriptorSetBuilder row(schema);
-    row.Set("MW", DescriptorValue::Float(46.069));
-    row.Set("nAtom", DescriptorValue::Int(9));
-    const auto batch = DescriptorBatch::FromDescriptorSets({row.Build("CCO")});
+    RowBuilder row(schema);
+    row.Set("MW", descriptor::Value::Float(46.069));
+    row.Set("nAtom", descriptor::Value::Int(9));
+    const auto batch = Batch::FromDescriptorSets({row.Build("CCO")});
 
     const auto record_batch = ToArrowRecordBatch(batch);
     const auto restored = FromArrowRecordBatch(record_batch);
@@ -186,16 +183,15 @@ TEST(DescriptorArrowTest, RejectsAllNullColumnWithWrongArrowType) {
             arrow::field("Class", arrow::utf8()),
         },
         good->schema()->metadata());
-    const auto wrong_batch = arrow::RecordBatch::Make(
-        wrong_schema,
-        static_cast<int64_t>(batch.Size()),
-        {mw_array, wrong_array, lipinski_array, class_array});
+    const auto wrong_batch =
+        arrow::RecordBatch::Make(wrong_schema, static_cast<int64_t>(batch.Size()),
+                                 {mw_array, wrong_array, lipinski_array, class_array});
 
     EXPECT_THROW(static_cast<void>(FromArrowRecordBatch(wrong_batch)), std::invalid_argument);
 }
 
 TEST(DescriptorArrowTest, PreservesSchemaForZeroRowBatches) {
-    const auto empty = DescriptorBatch::Empty(scalar_schema());
+    const auto empty = Batch::Empty(scalar_schema());
 
     const auto record_batch = ToArrowRecordBatch(empty);
     const auto restored = FromArrowRecordBatch(record_batch);
@@ -207,20 +203,20 @@ TEST(DescriptorArrowTest, PreservesSchemaForZeroRowBatches) {
 }
 
 TEST(DescriptorArrowTest, PreservesCanonicalIdThroughRecordBatch) {
-    DescriptorSchemaBuilder builder;
-    DescriptorDefinition mw{"MW", DescriptorValueKind::Float, "mordred:constitutional"};
+    SchemaBuilder builder;
+    descriptor::Definition mw{"MW", ValueKind::Float, "mordred:constitutional"};
     mw.canonical_id = "quantity:exact_molecular_weight";
     builder.Add(mw);
-    builder.Add(DescriptorDefinition{"nAtom", DescriptorValueKind::Int, "mordred:atom_count"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
     const auto schema = builder.Build();
 
-    DescriptorSetBuilder row(schema);
-    row.Set("MW", DescriptorValue::Float(46.069));
-    row.Set("nAtom", DescriptorValue::Int(9));
-    const auto batch = DescriptorBatch::FromDescriptorSets({row.Build("CCO")});
+    RowBuilder row(schema);
+    row.Set("MW", descriptor::Value::Float(46.069));
+    row.Set("nAtom", descriptor::Value::Int(9));
+    const auto batch = Batch::FromDescriptorSets({row.Build("CCO")});
 
     const auto record_batch = ToArrowRecordBatch(batch);
-    DescriptorBatch restored = DescriptorBatch::Empty(schema);
+    Batch restored = Batch::Empty(schema);
     ASSERT_NO_THROW(restored = FromArrowRecordBatch(record_batch));
 
     const auto index = restored.Schema().IndexOf("MW");
@@ -247,3 +243,5 @@ TEST(DescriptorArrowTest, RoundTripsThroughParquetFile) {
 
     expect_scalar_batch_equal(restored, batch);
 }
+
+} // namespace vallis::chem::descriptor::test

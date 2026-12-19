@@ -1,15 +1,15 @@
-#ifndef OEFP_FINGERPRINT_H
-#define OEFP_FINGERPRINT_H
+#ifndef VALLIS_FINGERPRINT_FINGERPRINT_H
+#define VALLIS_FINGERPRINT_FINGERPRINT_H
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
 /// \brief Value representation used by a fingerprint.
-enum class FingerprintValueType {
+enum class ValueType {
     Binary,
     Counted,
 };
@@ -19,9 +19,9 @@ enum class FingerprintValueType {
 /// The metadata fields are intentionally optional and descriptive. They provide
 /// a stable place for future OpenEye or RDKit provenance without making the
 /// dense fingerprint object responsible for annotations or feature mappings.
-struct FingerprintSpec {
+struct Spec {
     std::uint64_t size_bits = 0;
-    FingerprintValueType value_type = FingerprintValueType::Binary;
+    ValueType value_type = ValueType::Binary;
     std::string source_name;
     std::string source_type;
     std::string source_version;
@@ -30,25 +30,25 @@ struct FingerprintSpec {
     std::uint32_t source_type_id = 0;
 };
 
-bool operator==(const FingerprintSpec& lhs, const FingerprintSpec& rhs);
-bool operator!=(const FingerprintSpec& lhs, const FingerprintSpec& rhs);
+bool operator==(const fingerprint::Spec& lhs, const fingerprint::Spec& rhs);
+bool operator!=(const fingerprint::Spec& lhs, const fingerprint::Spec& rhs);
 
 /// \brief Return the number of uint64 words required for dense bit storage.
-std::size_t DenseWordCount(std::uint64_t size_bits);
+std::size_t dense_word_count(std::uint64_t size_bits);
 
 /// \brief Dense fixed-length binary fingerprint.
 ///
 /// Bits are stored in uint64 words using little-endian bit numbering within
 /// each word: bit index i maps to word i / 64 and mask 1ULL << (i % 64).
-class OEFP {
+class Fingerprint {
 public:
-    OEFP() = default;
+    Fingerprint() = default;
 
     /// \brief Construct a zero-initialized binary fingerprint.
     ///
     /// \param spec Fingerprint size and provenance metadata.
     /// \throws std::invalid_argument: When spec.value_type is not Binary.
-    explicit OEFP(FingerprintSpec spec);
+    explicit Fingerprint(fingerprint::Spec spec);
 
     /// \brief Construct a binary fingerprint from precomputed words.
     ///
@@ -59,10 +59,10 @@ public:
     /// \param words Dense uint64 storage words.
     /// \throws std::invalid_argument: When spec.value_type is not Binary or
     ///     words has an incompatible length.
-    OEFP(FingerprintSpec spec, std::vector<std::uint64_t> words);
+    Fingerprint(fingerprint::Spec spec, std::vector<std::uint64_t> words);
 
     /// \brief Return the fingerprint specification.
-    const FingerprintSpec& Spec() const;
+    const fingerprint::Spec& Spec() const;
 
     /// \brief Return the fixed fingerprint size in bits.
     std::uint64_t SizeBits() const;
@@ -121,7 +121,7 @@ public:
     void MaskUnusedBits();
 
 private:
-    FingerprintSpec spec_;
+    fingerprint::Spec spec_;
     std::vector<std::uint64_t> words_;
     std::uint64_t popcount_ = 0;
 
@@ -130,9 +130,9 @@ private:
     void CheckWordIndex(std::size_t word_index) const;
 };
 
-bool operator==(const OEFP& lhs, const OEFP& rhs);
-bool operator!=(const OEFP& lhs, const OEFP& rhs);
+bool operator==(const fingerprint::Fingerprint& lhs, const fingerprint::Fingerprint& rhs);
+bool operator!=(const fingerprint::Fingerprint& lhs, const fingerprint::Fingerprint& rhs);
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_FINGERPRINT_H
+#endif // VALLIS_FINGERPRINT_FINGERPRINT_H

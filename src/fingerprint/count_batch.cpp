@@ -3,11 +3,11 @@
 #include <stdexcept>
 #include <utility>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 namespace {
 
-FingerprintSpec validate_counted_batch_spec(FingerprintSpec spec) {
-    if (spec.value_type != FingerprintValueType::Counted) {
+fingerprint::Spec validate_counted_batch_spec(fingerprint::Spec spec) {
+    if (spec.value_type != ValueType::Counted) {
         throw std::invalid_argument("OEFPCountBatch supports counted fingerprints only.");
     }
     return spec;
@@ -22,24 +22,22 @@ std::uint64_t pointer_address(const void* data) {
 
 } // namespace
 
-OEFPCountBatch::OEFPCountBatch(FingerprintSpec spec)
-    : spec_(validate_counted_batch_spec(std::move(spec))) {
-}
+CountBatch::CountBatch(fingerprint::Spec spec)
+    : spec_(validate_counted_batch_spec(std::move(spec))) {}
 
-OEFPCountBatch OEFPCountBatch::FromFingerprints(
-    const std::vector<::OEFP::OEFPCount>& fingerprints) {
+CountBatch CountBatch::FromFingerprints(const std::vector<CountFingerprint>& fingerprints) {
     if (fingerprints.empty()) {
-        return OEFPCountBatch();
+        return CountBatch();
     }
 
-    OEFPCountBatch batch(fingerprints.front().Spec());
+    CountBatch batch(fingerprints.front().Spec());
     for (const auto& fp : fingerprints) {
         batch.Append(fp);
     }
     return batch;
 }
 
-void OEFPCountBatch::Append(const OEFPCount& fp) {
+void CountBatch::Append(const CountFingerprint& fp) {
     ValidateFingerprint(fp);
 
     auto next_indices = indices_;
@@ -56,33 +54,27 @@ void OEFPCountBatch::Append(const OEFPCount& fp) {
     row_offsets_ = std::move(next_offsets);
 }
 
-const FingerprintSpec& OEFPCountBatch::Spec() const {
-    return spec_;
-}
+const fingerprint::Spec& CountBatch::Spec() const { return spec_; }
 
-std::size_t OEFPCountBatch::Size() const {
+std::size_t CountBatch::Size() const {
     return row_offsets_.empty() ? 0u : row_offsets_.size() - 1u;
 }
 
-std::uint64_t OEFPCountBatch::SizeBits() const {
-    return spec_.size_bits;
-}
+std::uint64_t CountBatch::SizeBits() const { return spec_.size_bits; }
 
-std::size_t OEFPCountBatch::EntryCount() const {
-    return indices_.size();
-}
+std::size_t CountBatch::EntryCount() const { return indices_.size(); }
 
-std::uint64_t OEFPCountBatch::RowOffset(std::size_t row) const {
+std::uint64_t CountBatch::RowOffset(std::size_t row) const {
     CheckOffsetIndex(row);
     return row_offsets_[row];
 }
 
-std::size_t OEFPCountBatch::RowEntryCount(std::size_t row) const {
+std::size_t CountBatch::RowEntryCount(std::size_t row) const {
     CheckRowIndex(row);
     return static_cast<std::size_t>(row_offsets_[row + 1u] - row_offsets_[row]);
 }
 
-const std::uint32_t* OEFPCountBatch::RowIndices(std::size_t row) const {
+const std::uint32_t* CountBatch::RowIndices(std::size_t row) const {
     const auto count = RowEntryCount(row);
     if (count == 0u) {
         return nullptr;
@@ -90,7 +82,7 @@ const std::uint32_t* OEFPCountBatch::RowIndices(std::size_t row) const {
     return indices_.data() + static_cast<std::size_t>(row_offsets_[row]);
 }
 
-const std::uint32_t* OEFPCountBatch::RowCounts(std::size_t row) const {
+const std::uint32_t* CountBatch::RowCounts(std::size_t row) const {
     const auto count = RowEntryCount(row);
     if (count == 0u) {
         return nullptr;
@@ -98,52 +90,40 @@ const std::uint32_t* OEFPCountBatch::RowCounts(std::size_t row) const {
     return counts_.data() + static_cast<std::size_t>(row_offsets_[row]);
 }
 
-const std::vector<std::uint32_t>& OEFPCountBatch::Indices() const {
-    return indices_;
-}
+const std::vector<std::uint32_t>& CountBatch::Indices() const { return indices_; }
 
-const std::vector<std::uint32_t>& OEFPCountBatch::Counts() const {
-    return counts_;
-}
+const std::vector<std::uint32_t>& CountBatch::Counts() const { return counts_; }
 
-const std::vector<std::uint64_t>& OEFPCountBatch::RowOffsets() const {
-    return row_offsets_;
-}
+const std::vector<std::uint64_t>& CountBatch::RowOffsets() const { return row_offsets_; }
 
-const std::uint32_t* OEFPCountBatch::IndexData() const {
+const std::uint32_t* CountBatch::IndexData() const {
     if (indices_.empty()) {
         return nullptr;
     }
     return indices_.data();
 }
 
-const std::uint32_t* OEFPCountBatch::CountData() const {
+const std::uint32_t* CountBatch::CountData() const {
     if (counts_.empty()) {
         return nullptr;
     }
     return counts_.data();
 }
 
-const std::uint64_t* OEFPCountBatch::RowOffsetData() const {
+const std::uint64_t* CountBatch::RowOffsetData() const {
     if (row_offsets_.empty()) {
         return nullptr;
     }
     return row_offsets_.data();
 }
 
-std::uint64_t OEFPCountBatch::IndexDataAddress() const {
-    return pointer_address(IndexData());
-}
+std::uint64_t CountBatch::IndexDataAddress() const { return pointer_address(IndexData()); }
 
-std::uint64_t OEFPCountBatch::CountDataAddress() const {
-    return pointer_address(CountData());
-}
+std::uint64_t CountBatch::CountDataAddress() const { return pointer_address(CountData()); }
 
-std::uint64_t OEFPCountBatch::RowOffsetDataAddress() const {
-    return pointer_address(RowOffsetData());
-}
+std::uint64_t CountBatch::RowOffsetDataAddress() const { return pointer_address(RowOffsetData()); }
 
-void OEFPCountBatch::ValidateFingerprint(const OEFPCount& fp) const {
+void CountBatch::ValidateFingerprint(const CountFingerprint& fp) const {
     if (fp.Spec() != spec_) {
         throw std::invalid_argument("Count fingerprint spec does not match batch spec.");
     }
@@ -152,25 +132,23 @@ void OEFPCountBatch::ValidateFingerprint(const OEFPCount& fp) const {
     }
 }
 
-void OEFPCountBatch::CheckRowIndex(std::size_t row) const {
+void CountBatch::CheckRowIndex(std::size_t row) const {
     if (row >= Size()) {
         throw std::out_of_range("Count batch row index is out of range.");
     }
 }
 
-void OEFPCountBatch::CheckOffsetIndex(std::size_t row) const {
+void CountBatch::CheckOffsetIndex(std::size_t row) const {
     if (row > Size()) {
         throw std::out_of_range("Count batch row offset index is out of range.");
     }
 }
 
-bool operator==(const OEFPCountBatch& lhs, const OEFPCountBatch& rhs) {
-    return lhs.Spec() == rhs.Spec() && lhs.Indices() == rhs.Indices()
-        && lhs.Counts() == rhs.Counts() && lhs.RowOffsets() == rhs.RowOffsets();
+bool operator==(const CountBatch& lhs, const CountBatch& rhs) {
+    return lhs.Spec() == rhs.Spec() && lhs.Indices() == rhs.Indices() &&
+           lhs.Counts() == rhs.Counts() && lhs.RowOffsets() == rhs.RowOffsets();
 }
 
-bool operator!=(const OEFPCountBatch& lhs, const OEFPCountBatch& rhs) {
-    return !(lhs == rhs);
-}
+bool operator!=(const CountBatch& lhs, const CountBatch& rhs) { return !(lhs == rhs); }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint

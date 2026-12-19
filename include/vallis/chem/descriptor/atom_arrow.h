@@ -3,8 +3,8 @@
 // Long-table format: one row per atom (or bond) across all molecules.
 // Empty segments (skipped molecules) are preserved via molecule_count metadata.
 
-#ifndef OEFP_ATOM_DESCRIPTOR_ARROW_H
-#define OEFP_ATOM_DESCRIPTOR_ARROW_H
+#ifndef VALLIS_DESCRIPTOR_ATOM_ARROW_H
+#define VALLIS_DESCRIPTOR_ATOM_ARROW_H
 
 #include "vallis/chem/descriptor/atom_batch.h"
 
@@ -15,7 +15,7 @@ namespace arrow {
 class RecordBatch;
 }
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 /// \brief Convert an atom descriptor batch to a long-table Arrow record batch.
 ///
@@ -26,20 +26,18 @@ namespace OEFP {
 ///
 /// \param batch Atom descriptor batch to convert.
 /// \returns Arrow record batch containing one row per atom across all segments.
-std::shared_ptr<arrow::RecordBatch> AtomDescriptorBatchToArrow(
-    const AtomDescriptorBatch& batch);
+std::shared_ptr<arrow::RecordBatch> AtomDescriptorBatchToArrow(const AtomBatch& batch);
 
 /// \brief Convert an Arrow record batch to an atom descriptor batch.
 ///
 /// Reconstructs molecule segments from molecule_id groupings.
 /// oefp.kallisto.molecule_count metadata (required) determines the number of
-/// segments; segments with no rows become AtomDescriptorSet::Empty.
+/// segments; segments with no rows become AtomRow::Empty.
 ///
 /// \param rb Arrow record batch produced by AtomDescriptorBatchToArrow.
 /// \returns Atom descriptor batch with Size() == molecule_count.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
-AtomDescriptorBatch AtomDescriptorBatchFromArrow(
-    const std::shared_ptr<arrow::RecordBatch>& rb);
+AtomBatch AtomDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>& rb);
 
 /// \brief Convert a bond descriptor batch to a long-table Arrow record batch.
 ///
@@ -49,8 +47,7 @@ AtomDescriptorBatch AtomDescriptorBatchFromArrow(
 ///
 /// \param batch Bond descriptor batch to convert.
 /// \returns Arrow record batch containing one row per bond across all segments.
-std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(
-    const BondDescriptorBatch& batch);
+std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(const BondBatch& batch);
 
 /// \brief Convert an Arrow record batch to a bond descriptor batch.
 ///
@@ -59,15 +56,14 @@ std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(
 /// \param rb Arrow record batch produced by BondDescriptorBatchToArrow.
 /// \returns Bond descriptor batch with Size() == molecule_count.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
-BondDescriptorBatch BondDescriptorBatchFromArrow(
-    const std::shared_ptr<arrow::RecordBatch>& rb);
+BondBatch BondDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>& rb);
 
 /// \brief Write an atom descriptor batch to an Arrow IPC file.
 ///
 /// \param batch Atom descriptor batch to write.
 /// \param path Destination file path.
 /// \throws std::runtime_error: When Arrow cannot write the file.
-void WriteKallistoAtomIpc(const AtomDescriptorBatch& batch, const std::string& path);
+void WriteKallistoAtomIpc(const AtomBatch& batch, const std::string& path);
 
 /// \brief Read an atom descriptor batch from an Arrow IPC file.
 ///
@@ -75,14 +71,14 @@ void WriteKallistoAtomIpc(const AtomDescriptorBatch& batch, const std::string& p
 /// \returns Atom descriptor batch reconstructed from Arrow IPC data.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
 /// \throws std::runtime_error: When Arrow cannot read the file.
-AtomDescriptorBatch ReadKallistoAtomIpc(const std::string& path);
+AtomBatch ReadKallistoAtomIpc(const std::string& path);
 
 /// \brief Write a bond descriptor batch to an Arrow IPC file.
 ///
 /// \param batch Bond descriptor batch to write.
 /// \param path Destination file path.
 /// \throws std::runtime_error: When Arrow cannot write the file.
-void WriteKallistoBondIpc(const BondDescriptorBatch& batch, const std::string& path);
+void WriteKallistoBondIpc(const BondBatch& batch, const std::string& path);
 
 /// \brief Read a bond descriptor batch from an Arrow IPC file.
 ///
@@ -90,14 +86,14 @@ void WriteKallistoBondIpc(const BondDescriptorBatch& batch, const std::string& p
 /// \returns Bond descriptor batch reconstructed from Arrow IPC data.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
 /// \throws std::runtime_error: When Arrow cannot read the file.
-BondDescriptorBatch ReadKallistoBondIpc(const std::string& path);
+BondBatch ReadKallistoBondIpc(const std::string& path);
 
 /// \brief Write an atom descriptor batch to a Parquet file.
 ///
 /// \param batch Atom descriptor batch to write.
 /// \param path Destination file path.
 /// \throws std::runtime_error: When Arrow cannot write the file.
-void WriteKallistoAtomParquet(const AtomDescriptorBatch& batch, const std::string& path);
+void WriteKallistoAtomParquet(const AtomBatch& batch, const std::string& path);
 
 /// \brief Read an atom descriptor batch from a Parquet file.
 ///
@@ -105,14 +101,14 @@ void WriteKallistoAtomParquet(const AtomDescriptorBatch& batch, const std::strin
 /// \returns Atom descriptor batch reconstructed from Parquet data.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
 /// \throws std::runtime_error: When Arrow cannot read the file.
-AtomDescriptorBatch ReadKallistoAtomParquet(const std::string& path);
+AtomBatch ReadKallistoAtomParquet(const std::string& path);
 
 /// \brief Write a bond descriptor batch to a Parquet file.
 ///
 /// \param batch Bond descriptor batch to write.
 /// \param path Destination file path.
 /// \throws std::runtime_error: When Arrow cannot write the file.
-void WriteKallistoBondParquet(const BondDescriptorBatch& batch, const std::string& path);
+void WriteKallistoBondParquet(const BondBatch& batch, const std::string& path);
 
 /// \brief Read a bond descriptor batch from a Parquet file.
 ///
@@ -120,8 +116,8 @@ void WriteKallistoBondParquet(const BondDescriptorBatch& batch, const std::strin
 /// \returns Bond descriptor batch reconstructed from Parquet data.
 /// \throws std::invalid_argument: When required metadata or column types are invalid.
 /// \throws std::runtime_error: When Arrow cannot read the file.
-BondDescriptorBatch ReadKallistoBondParquet(const std::string& path);
+BondBatch ReadKallistoBondParquet(const std::string& path);
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_ATOM_DESCRIPTOR_ARROW_H
+#endif // VALLIS_DESCRIPTOR_ATOM_ARROW_H

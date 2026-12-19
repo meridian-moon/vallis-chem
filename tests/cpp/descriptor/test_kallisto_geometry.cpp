@@ -1,31 +1,27 @@
-#include "vallis/chem/descriptor/kallisto_geometry.h"
 #include "vallis/chem/descriptor/detail/kallisto_data.h"
+#include "vallis/chem/descriptor/kallisto_geometry.h"
 
 #include <gtest/gtest.h>
 #include <oechem.h>
-#include <cmath>
-#include <vector>
 #include <array>
+#include <cmath>
 #include <optional>
+#include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
-// Test solve_dense_linear with a known 3x3 system
+// Test detail::solve_dense_linear with a known 3x3 system
 TEST(SolveDenseLinear, KnownSystem3x3) {
     // System: 2x + y + z = 5
     //         x + 2y + z = 5
     //         x + y + 2z = 5
     // Solution: x = y = z = 5/4 = 1.25
-    std::vector<double> a = {
-        2.0, 1.0, 1.0,
-        1.0, 2.0, 1.0,
-        1.0, 1.0, 2.0
-    };
+    std::vector<double> a = {2.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 1.0, 2.0};
     std::vector<double> b = {5.0, 5.0, 5.0};
     std::size_t n = 3;
 
-    auto result = solve_dense_linear(a, b, n);
+    auto result = detail::solve_dense_linear(a, b, n);
     ASSERT_TRUE(result.has_value());
     ASSERT_EQ(result->size(), 3u);
     EXPECT_NEAR((*result)[0], 1.25, 1e-12);
@@ -33,32 +29,28 @@ TEST(SolveDenseLinear, KnownSystem3x3) {
     EXPECT_NEAR((*result)[2], 1.25, 1e-12);
 }
 
-// Test solve_dense_linear with a singular matrix
+// Test detail::solve_dense_linear with a singular matrix
 TEST(SolveDenseLinear, SingularMatrix) {
     // Singular matrix (row 2 = row 1)
-    std::vector<double> a = {
-        1.0, 2.0, 3.0,
-        1.0, 2.0, 3.0,
-        4.0, 5.0, 6.0
-    };
+    std::vector<double> a = {1.0, 2.0, 3.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
     std::vector<double> b = {1.0, 1.0, 1.0};
     std::size_t n = 3;
 
-    auto result = solve_dense_linear(a, b, n);
+    auto result = detail::solve_dense_linear(a, b, n);
     EXPECT_FALSE(result.has_value());
 }
 
-// Test solve_dense_linear with invalid dimensions
+// Test detail::solve_dense_linear with invalid dimensions
 TEST(SolveDenseLinear, InvalidDimensions) {
-    std::vector<double> a = {1.0, 2.0, 3.0};  // size 3, not 9
+    std::vector<double> a = {1.0, 2.0, 3.0}; // size 3, not 9
     std::vector<double> b = {1.0, 2.0, 3.0};
     std::size_t n = 3;
 
-    EXPECT_THROW(solve_dense_linear(a, b, n), std::invalid_argument);
+    EXPECT_THROW(detail::solve_dense_linear(a, b, n), std::invalid_argument);
 
     std::vector<double> a2 = {1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
-    std::vector<double> b2 = {1.0, 2.0};  // size 2, not 3
-    EXPECT_THROW(solve_dense_linear(a2, b2, n), std::invalid_argument);
+    std::vector<double> b2 = {1.0, 2.0}; // size 2, not 3
+    EXPECT_THROW(detail::solve_dense_linear(a2, b2, n), std::invalid_argument);
 }
 
 // Test eligibility: 2D molecule should be ineligible
@@ -123,7 +115,7 @@ TEST(KallistoGeometryContext, EligibleValid3D) {
     EXPECT_NEAR(coords_bohr[0][0], 0.0, 1e-12);
     EXPECT_NEAR(coords_bohr[0][1], 0.0, 1e-12);
     EXPECT_NEAR(coords_bohr[0][2], 0.0, 1e-12);
-    EXPECT_NEAR(coords_bohr[1][0], 1.5 / kallisto::BOHR_RADIUS_ANGSTROM, 1e-12);
+    EXPECT_NEAR(coords_bohr[1][0], 1.5 / detail::BOHR_RADIUS_ANGSTROM, 1e-12);
     EXPECT_NEAR(coords_bohr[1][1], 0.0, 1e-12);
     EXPECT_NEAR(coords_bohr[1][2], 0.0, 1e-12);
 }
@@ -142,7 +134,7 @@ TEST(KallistoGeometryContext, ChargeDefaultsSummedFormal) {
 
     KallistoGeometryContext ctx(mol);
     ASSERT_TRUE(ctx.Eligible());
-    EXPECT_EQ(ctx.Charge(), 1);  // NH4+ has formal charge +1
+    EXPECT_EQ(ctx.Charge(), 1); // NH4+ has formal charge +1
 }
 
 // Test charge: honors override
@@ -157,7 +149,7 @@ TEST(KallistoGeometryContext, ChargeHonorsOverride) {
     }
     mol.SetDimension(3);
 
-    KallistoGeometryContext ctx(mol, 2);  // Override charge to +2
+    KallistoGeometryContext ctx(mol, 2); // Override charge to +2
     ASSERT_TRUE(ctx.Eligible());
     EXPECT_EQ(ctx.Charge(), 2);
 }
@@ -176,8 +168,8 @@ TEST(KallistoGeometryContext, ChargeResolved2DIneligible) {
     mol.SetDimension(2);
 
     KallistoGeometryContext ctx(mol);
-    EXPECT_FALSE(ctx.Eligible());  // 2D is ineligible
-    EXPECT_EQ(ctx.Charge(), 1);    // But charge is still resolved correctly
+    EXPECT_FALSE(ctx.Eligible()); // 2D is ineligible
+    EXPECT_EQ(ctx.Charge(), 1);   // But charge is still resolved correctly
 }
 
 // Test charge resolution for ineligible 2D molecule with charge override
@@ -193,9 +185,9 @@ TEST(KallistoGeometryContext, ChargeOverride2DIneligible) {
     }
     mol.SetDimension(2);
 
-    KallistoGeometryContext ctx(mol, -1);  // Override charge to -1
-    EXPECT_FALSE(ctx.Eligible());          // 2D is ineligible
-    EXPECT_EQ(ctx.Charge(), -1);           // But override is honored
+    KallistoGeometryContext ctx(mol, -1); // Override charge to -1
+    EXPECT_FALSE(ctx.Eligible());         // 2D is ineligible
+    EXPECT_EQ(ctx.Charge(), -1);          // But override is honored
 }
 
 // Test eligibility: molecule with NaN coordinate is ineligible
@@ -243,4 +235,4 @@ TEST(KallistoGeometryContext, IneligibleInfCoordinate) {
 }
 
 } // namespace
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

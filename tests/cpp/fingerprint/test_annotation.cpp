@@ -5,11 +5,10 @@
 #include <cstdint>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::fingerprint::test {
 
 TEST(AnnotationTest, StoresAndRetrievesBitLabels) {
-    OEFPAnnotationSet annotations;
+    BitLabels annotations;
     annotations.SetBitLabel(42, "phenolic oxygen");
 
     EXPECT_EQ(annotations.BitLabel(42), "phenolic oxygen");
@@ -17,7 +16,7 @@ TEST(AnnotationTest, StoresAndRetrievesBitLabels) {
 }
 
 TEST(MappingTest, StoresBitProvenanceForRows) {
-    OEFPMappingSet mappings;
+    BitMapping mappings;
     mappings.AddAtomMapping(3, 42, {1, 2, 5});
 
     const auto atoms = mappings.AtomsForBit(3, 42);
@@ -30,7 +29,7 @@ TEST(MappingTest, StoresBitProvenanceForRows) {
 }
 
 TEST(MappingTest, StoresBitEnvironmentProvenanceForRows) {
-    OEFPMappingSet mappings;
+    BitMapping mappings;
     mappings.AddEnvironmentMapping(3, 42, 1, 0);
     mappings.AddEnvironmentMapping(3, 42, 5, 2);
     mappings.AddEnvironmentMapping(3, 7, 2, 1);
@@ -51,5 +50,4 @@ TEST(MappingTest, StoresBitEnvironmentProvenanceForRows) {
     EXPECT_TRUE(mappings.EnvironmentsForBit(2, 42).empty());
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint::test

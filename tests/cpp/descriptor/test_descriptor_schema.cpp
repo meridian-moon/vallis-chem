@@ -6,34 +6,30 @@
 #include <string>
 #include <vector>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
-TEST(DescriptorSchemaTest, BuildsStableSchemaWithNameAndGroupLookup) {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{
-        "MW",
-        DescriptorValueKind::Float,
-        "mordred:constitutional",
-        "Mordred",
-        "Weight",
-        "1.2.0",
-        "",
-        "Da",
-        "molecular weight",
-        {}
-    });
-    builder.Add(DescriptorDefinition{
-        "nAtom",
-        DescriptorValueKind::Int,
-        "mordred:atom_count",
-        "Mordred",
-        "AtomCount",
-        "1.2.0",
-        "type=Atom",
-        "",
-        "number of atoms",
-        {}
-    });
+TEST(SchemaTest, BuildsStableSchemaWithNameAndGroupLookup) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"MW",
+                                       ValueKind::Float,
+                                       "mordred:constitutional",
+                                       "Mordred",
+                                       "Weight",
+                                       "1.2.0",
+                                       "",
+                                       "Da",
+                                       "molecular weight",
+                                       {}});
+    builder.Add(descriptor::Definition{"nAtom",
+                                       ValueKind::Int,
+                                       "mordred:atom_count",
+                                       "Mordred",
+                                       "AtomCount",
+                                       "1.2.0",
+                                       "type=Atom",
+                                       "",
+                                       "number of atoms",
+                                       {}});
 
     const auto schema = builder.Build();
 
@@ -45,42 +41,42 @@ TEST(DescriptorSchemaTest, BuildsStableSchemaWithNameAndGroupLookup) {
     EXPECT_EQ(schema->SchemaId(), "4c405acfbf24dbde");
 }
 
-TEST(DescriptorSchemaTest, RejectsDuplicateNames) {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{"MW", DescriptorValueKind::Float});
-    builder.Add(DescriptorDefinition{"MW", DescriptorValueKind::Float});
+TEST(SchemaTest, RejectsDuplicateNames) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"MW", ValueKind::Float});
+    builder.Add(descriptor::Definition{"MW", ValueKind::Float});
 
     EXPECT_THROW(static_cast<void>(builder.Build()), std::invalid_argument);
 }
 
-TEST(DescriptorSchemaTest, RejectsInvalidValueKinds) {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{"bad", static_cast<DescriptorValueKind>(999)});
+TEST(SchemaTest, RejectsInvalidValueKinds) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"bad", static_cast<ValueKind>(999)});
 
     EXPECT_THROW(static_cast<void>(builder.Build()), std::invalid_argument);
 }
 
-TEST(DescriptorSchemaTest, RejectsInvalidShapes) {
-    DescriptorDefinition empty_shape{"bad", DescriptorValueKind::FloatMatrix};
-    empty_shape.shape = DescriptorShape{};
+TEST(SchemaTest, RejectsInvalidShapes) {
+    descriptor::Definition empty_shape{"bad", ValueKind::FloatMatrix};
+    empty_shape.shape = descriptor::Shape{};
 
-    DescriptorSchemaBuilder empty_builder;
+    SchemaBuilder empty_builder;
     empty_builder.Add(empty_shape);
     EXPECT_THROW(static_cast<void>(empty_builder.Build()), std::invalid_argument);
 
-    DescriptorDefinition zero_dimension{"bad", DescriptorValueKind::FloatMatrix};
-    zero_dimension.shape = DescriptorShape{{2u, 0u}};
+    descriptor::Definition zero_dimension{"bad", ValueKind::FloatMatrix};
+    zero_dimension.shape = descriptor::Shape{{2u, 0u}};
 
-    DescriptorSchemaBuilder zero_builder;
+    SchemaBuilder zero_builder;
     zero_builder.Add(zero_dimension);
     EXPECT_THROW(static_cast<void>(zero_builder.Build()), std::invalid_argument);
 }
 
-TEST(DescriptorSchemaTest, ProjectsNamedSubsets) {
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{"MW", DescriptorValueKind::Float, "mordred:constitutional"});
-    builder.Add(DescriptorDefinition{"nAtom", DescriptorValueKind::Int, "mordred:atom_count"});
-    builder.Add(DescriptorDefinition{"TopoPSA", DescriptorValueKind::Float, "mordred:surface"});
+TEST(SchemaTest, ProjectsNamedSubsets) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
+    builder.Add(descriptor::Definition{"TopoPSA", ValueKind::Float, "mordred:surface"});
 
     const auto schema = builder.Build();
     const auto projected = schema->Project({"TopoPSA", "MW"});
@@ -90,3 +86,5 @@ TEST(DescriptorSchemaTest, ProjectsNamedSubsets) {
     EXPECT_EQ(projected->Definition(1).name, "MW");
     EXPECT_NE(projected->SchemaId(), schema->SchemaId());
 }
+
+} // namespace vallis::chem::descriptor::test

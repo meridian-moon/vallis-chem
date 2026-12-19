@@ -1,5 +1,5 @@
-#ifndef OEFP_COUNT_H
-#define OEFP_COUNT_H
+#ifndef VALLIS_FINGERPRINT_COUNT_H
+#define VALLIS_FINGERPRINT_COUNT_H
 
 #include "vallis/chem/fingerprint/fingerprint.h"
 
@@ -7,21 +7,21 @@
 #include <cstdint>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
 /// \brief Sparse counted fingerprint with sorted nonzero entries.
 ///
 /// Counted fingerprints store only nonzero folded feature counts. The index and
 /// count arrays are parallel, sorted by index, and contain no duplicate indices.
-class OEFPCount {
+class CountFingerprint {
 public:
-    OEFPCount() = default;
+    CountFingerprint() = default;
 
     /// \brief Construct an empty counted fingerprint.
     ///
     /// \param spec Fingerprint size and provenance metadata.
     /// \throws std::invalid_argument: When spec.value_type is not Counted.
-    explicit OEFPCount(FingerprintSpec spec);
+    explicit CountFingerprint(fingerprint::Spec spec);
 
     /// \brief Construct a counted fingerprint from sparse count arrays.
     ///
@@ -30,13 +30,11 @@ public:
     /// \param counts Positive counts parallel to indices.
     /// \throws std::invalid_argument: When the spec or sparse arrays are invalid.
     /// \throws std::out_of_range: When an index is outside the fingerprint size.
-    OEFPCount(
-        FingerprintSpec spec,
-        std::vector<std::uint32_t> indices,
-        std::vector<std::uint32_t> counts);
+    CountFingerprint(fingerprint::Spec spec, std::vector<std::uint32_t> indices,
+                     std::vector<std::uint32_t> counts);
 
     /// \brief Return the fingerprint specification.
-    const FingerprintSpec& Spec() const;
+    const fingerprint::Spec& Spec() const;
 
     /// \brief Return the fixed folded fingerprint size.
     std::uint64_t SizeBits() const;
@@ -82,7 +80,7 @@ public:
     std::uint64_t CountDataAddress() const;
 
 private:
-    FingerprintSpec spec_;
+    fingerprint::Spec spec_;
     std::vector<std::uint32_t> indices_;
     std::vector<std::uint32_t> counts_;
 
@@ -91,23 +89,23 @@ private:
     void CheckRow(std::size_t row) const;
 };
 
-bool operator==(const OEFPCount& lhs, const OEFPCount& rhs);
-bool operator!=(const OEFPCount& lhs, const OEFPCount& rhs);
+bool operator==(const CountFingerprint& lhs, const CountFingerprint& rhs);
+bool operator!=(const CountFingerprint& lhs, const CountFingerprint& rhs);
 
 /// \brief Sparse counted fingerprint with 64-bit sorted nonzero indices.
 ///
 /// This is intended for raw sparse-count algorithms whose native identifier
 /// domain exceeds uint32_t. Counts remain uint32_t to match existing counted
 /// fingerprint storage and RDKit sparse-count value semantics.
-class OEFPCount64 {
+class CountFingerprint64 {
 public:
-    OEFPCount64() = default;
+    CountFingerprint64() = default;
 
     /// \brief Construct an empty counted fingerprint.
     ///
     /// \param spec Fingerprint size and provenance metadata.
     /// \throws std::invalid_argument: When spec.value_type is not Counted.
-    explicit OEFPCount64(FingerprintSpec spec);
+    explicit CountFingerprint64(fingerprint::Spec spec);
 
     /// \brief Construct a counted fingerprint from sparse count arrays.
     ///
@@ -116,13 +114,11 @@ public:
     /// \param counts Positive counts parallel to indices.
     /// \throws std::invalid_argument: When the spec or sparse arrays are invalid.
     /// \throws std::out_of_range: When an index is outside the fingerprint size.
-    OEFPCount64(
-        FingerprintSpec spec,
-        std::vector<std::uint64_t> indices,
-        std::vector<std::uint32_t> counts);
+    CountFingerprint64(fingerprint::Spec spec, std::vector<std::uint64_t> indices,
+                       std::vector<std::uint32_t> counts);
 
     /// \brief Return the fingerprint specification.
-    const FingerprintSpec& Spec() const;
+    const fingerprint::Spec& Spec() const;
 
     /// \brief Return the raw fingerprint identifier domain size.
     std::uint64_t SizeBits() const;
@@ -168,7 +164,7 @@ public:
     std::uint64_t CountDataAddress() const;
 
 private:
-    FingerprintSpec spec_;
+    fingerprint::Spec spec_;
     std::vector<std::uint64_t> indices_;
     std::vector<std::uint32_t> counts_;
 
@@ -177,9 +173,9 @@ private:
     void CheckRow(std::size_t row) const;
 };
 
-bool operator==(const OEFPCount64& lhs, const OEFPCount64& rhs);
-bool operator!=(const OEFPCount64& lhs, const OEFPCount64& rhs);
+bool operator==(const CountFingerprint64& lhs, const CountFingerprint64& rhs);
+bool operator!=(const CountFingerprint64& lhs, const CountFingerprint64& rhs);
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
 
-#endif // OEFP_COUNT_H
+#endif // VALLIS_FINGERPRINT_COUNT_H

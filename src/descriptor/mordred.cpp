@@ -1,15 +1,15 @@
 #include "vallis/chem/descriptor/mordred.h"
 
-#include "vallis/chem/descriptor/properties.h"
 #include "vallis/chem/descriptor/detail/mordred_intermediates.h"
+#include "vallis/chem/descriptor/properties.h"
 
 #include "linear_algebra.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iomanip>
 #include <limits>
@@ -24,19 +24,19 @@
 #include <utility>
 #include <vector>
 
-#include <oesystem.h>
 #include <oemolprop.h>
+#include <oesystem.h>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
-// The single-argument and two-argument compute_gasteiger_atom_charges overloads
-// live at OEFP namespace scope (declared in mordred_intermediates.h).
+// The single-argument and two-argument detail::compute_gasteiger_atom_charges overloads
+// live in descriptor::detail (declared in mordred_intermediates.h).
 // Re-introduce them here so they are visible for call sites inside this anonymous
 // namespace.
-using OEFP::compute_gasteiger_atom_charges;
+using detail::compute_gasteiger_atom_charges;
 
-using OEFP::detail::symmetric_eigensystem_jacobi;
+using chem::detail::symmetric_eigensystem_jacobi;
 
 struct MordredFirstBatchValues {
     std::uint32_t acidic_groups = 0u;
@@ -434,202 +434,865 @@ constexpr double kMissingAtomicProperty = -1.0;
 constexpr std::int64_t kMordredDisconnectedDistance = 100000000;
 
 constexpr std::array<double, 111> kMordredMassValues{{
-    kMissingAtomicProperty, 1.008, 4.002602, 6.94, 9.012182, 10.81,
-    12.011, 14.007, 15.999, 18.9984032, 20.1797, 22.98976928,
-    24.305, 26.9815386, 28.085, 30.973762, 32.06, 35.45,
-    39.948, 39.0983, 40.078, 44.955912, 47.867, 50.9415,
-    51.9961, 54.938045, 55.845, 58.933195, 58.6934, 63.546,
-    65.38, 69.723, 72.63, 74.9216, 78.96, 79.904,
-    83.798, 85.4678, 87.62, 88.90585, 91.224, 92.90638,
-    95.96, 98.0, 101.07, 102.9055, 106.42, 107.8682,
-    112.411, 114.818, 118.71, 121.76, 127.6, 126.90447,
-    131.293, 132.9054519, 137.327, 138.90547, 140.116, 140.90765,
-    144.242, 145.0, 150.36, 151.964, 157.25, 158.92535,
-    162.5, 164.93032, 167.259, 168.93421, 173.054, 174.9668,
-    178.49, 180.94788, 183.84, 186.207, 190.23, 192.217,
-    195.084, 196.966569, 200.59, 204.38, 207.2, 208.9804,
-    210.0, 210.0, 222.0, 223.0, 226.0, 227.0,
-    232.03806, 231.03588, 238.02891, 237.0, 244.0, 243.0,
-    247.0, 247.0, 251.0, 252.0, 257.0, 258.0,
-    259.0, 262.0, 261.0, 262.0, 266.0, 264.0,
-    269.0, 268.0, 271.0,
+    kMissingAtomicProperty,
+    1.008,
+    4.002602,
+    6.94,
+    9.012182,
+    10.81,
+    12.011,
+    14.007,
+    15.999,
+    18.9984032,
+    20.1797,
+    22.98976928,
+    24.305,
+    26.9815386,
+    28.085,
+    30.973762,
+    32.06,
+    35.45,
+    39.948,
+    39.0983,
+    40.078,
+    44.955912,
+    47.867,
+    50.9415,
+    51.9961,
+    54.938045,
+    55.845,
+    58.933195,
+    58.6934,
+    63.546,
+    65.38,
+    69.723,
+    72.63,
+    74.9216,
+    78.96,
+    79.904,
+    83.798,
+    85.4678,
+    87.62,
+    88.90585,
+    91.224,
+    92.90638,
+    95.96,
+    98.0,
+    101.07,
+    102.9055,
+    106.42,
+    107.8682,
+    112.411,
+    114.818,
+    118.71,
+    121.76,
+    127.6,
+    126.90447,
+    131.293,
+    132.9054519,
+    137.327,
+    138.90547,
+    140.116,
+    140.90765,
+    144.242,
+    145.0,
+    150.36,
+    151.964,
+    157.25,
+    158.92535,
+    162.5,
+    164.93032,
+    167.259,
+    168.93421,
+    173.054,
+    174.9668,
+    178.49,
+    180.94788,
+    183.84,
+    186.207,
+    190.23,
+    192.217,
+    195.084,
+    196.966569,
+    200.59,
+    204.38,
+    207.2,
+    208.9804,
+    210.0,
+    210.0,
+    222.0,
+    223.0,
+    226.0,
+    227.0,
+    232.03806,
+    231.03588,
+    238.02891,
+    237.0,
+    244.0,
+    243.0,
+    247.0,
+    247.0,
+    251.0,
+    252.0,
+    257.0,
+    258.0,
+    259.0,
+    262.0,
+    261.0,
+    262.0,
+    266.0,
+    264.0,
+    269.0,
+    268.0,
+    271.0,
 }};
 
 // RDKit MolWt uses PeriodicTable::getAtomicWeight; these rounded weights differ
 // from OpenEye averages enough to affect FilterItLogS parity.
 constexpr std::array<double, 119> kRDKitAtomicWeights{{
-    0.0,     1.008,   4.003,   6.941,   9.012,   10.812,  12.011,
-    14.007,  15.999,  18.998,  20.18,   22.99,   24.305,  26.982,
-    28.086,  30.974,  32.067,  35.453,  39.948,  39.098,  40.078,
-    44.956,  47.867,  50.944,  51.996,  54.938,  55.845,  58.933,
-    58.693,  63.546,  65.39,   69.723,  72.61,   74.922,  78.96,
-    79.904,  83.8,    85.468,  87.62,   88.906,  91.224,  92.906,
-    95.94,   98.0,    101.07,  102.906, 106.42,  107.868, 112.412,
-    114.818, 118.711, 121.76,  127.6,   126.904, 131.29,  132.905,
-    137.328, 138.906, 140.116, 140.908, 144.24,  145.0,   150.36,
-    151.964, 157.25,  158.925, 162.5,   164.93,  167.26,  168.934,
-    173.04,  174.967, 178.49,  180.948, 183.84,  186.207, 190.23,
-    192.217, 195.078, 196.967, 200.59,  204.383, 207.2,   208.98,
-    209.0,   210.0,   222.0,   223.0,   226.0,   227.0,   232.038,
-    231.036, 238.029, 237.0,   244.0,   243.0,   247.0,   247.0,
-    251.0,   252.0,   257.0,   258.0,   259.0,   262.0,   267.0,
-    268.0,   269.0,   270.0,   269.0,   278.0,   281.0,   281.0,
-    285.0,   284.0,   289.0,   288.0,   293.0,   292.0,   294.0,
+    0.0,     1.008,   4.003,   6.941,   9.012,  10.812,  12.011,  14.007,  15.999,  18.998,
+    20.18,   22.99,   24.305,  26.982,  28.086, 30.974,  32.067,  35.453,  39.948,  39.098,
+    40.078,  44.956,  47.867,  50.944,  51.996, 54.938,  55.845,  58.933,  58.693,  63.546,
+    65.39,   69.723,  72.61,   74.922,  78.96,  79.904,  83.8,    85.468,  87.62,   88.906,
+    91.224,  92.906,  95.94,   98.0,    101.07, 102.906, 106.42,  107.868, 112.412, 114.818,
+    118.711, 121.76,  127.6,   126.904, 131.29, 132.905, 137.328, 138.906, 140.116, 140.908,
+    144.24,  145.0,   150.36,  151.964, 157.25, 158.925, 162.5,   164.93,  167.26,  168.934,
+    173.04,  174.967, 178.49,  180.948, 183.84, 186.207, 190.23,  192.217, 195.078, 196.967,
+    200.59,  204.383, 207.2,   208.98,  209.0,  210.0,   222.0,   223.0,   226.0,   227.0,
+    232.038, 231.036, 238.029, 237.0,   244.0,  243.0,   247.0,   247.0,   251.0,   252.0,
+    257.0,   258.0,   259.0,   262.0,   267.0,  268.0,   269.0,   270.0,   269.0,   278.0,
+    281.0,   281.0,   285.0,   284.0,   289.0,  288.0,   293.0,   292.0,   294.0,
 }};
 
 constexpr std::array<double, 104> kMordredVdwRadii{{
-    kMissingAtomicProperty, 1.1, 1.4, 1.82, 1.53, 1.92,
-    1.7, 1.55, 1.52, 1.47, 1.54, 2.27,
-    1.73, 1.84, 2.1, 1.8, 1.8, 1.75,
-    1.88, 2.75, 2.31, 2.15, 2.11, 2.07,
-    2.06, 2.05, 2.04, 2.0, 1.97, 1.96,
-    2.01, 1.87, 2.11, 1.85, 1.9, 1.85,
-    2.02, 3.03, 2.49, 2.32, 2.23, 2.18,
-    2.17, 2.16, 2.13, 2.1, 2.1, 2.11,
-    2.18, 1.93, 2.17, 2.06, 2.06, 1.98,
-    2.16, 3.43, 2.68, 2.43, 2.42, 2.4,
-    2.39, 2.38, 2.36, 2.35, 2.34, 2.33,
-    2.31, 2.3, 2.29, 2.27, 2.26, 2.24,
-    2.23, 2.22, 2.18, 2.16, 2.16, 2.13,
-    2.13, 2.14, 2.23, 1.96, 2.02, 2.07,
-    1.97, 2.02, 2.2, 3.48, 2.83, 2.47,
-    2.45, 2.43, 2.41, 2.39, 2.43, 2.44,
-    2.45, 2.44, 2.45, 2.45, 2.45, 2.46,
-    2.46, 2.46,
+    kMissingAtomicProperty,
+    1.1,
+    1.4,
+    1.82,
+    1.53,
+    1.92,
+    1.7,
+    1.55,
+    1.52,
+    1.47,
+    1.54,
+    2.27,
+    1.73,
+    1.84,
+    2.1,
+    1.8,
+    1.8,
+    1.75,
+    1.88,
+    2.75,
+    2.31,
+    2.15,
+    2.11,
+    2.07,
+    2.06,
+    2.05,
+    2.04,
+    2.0,
+    1.97,
+    1.96,
+    2.01,
+    1.87,
+    2.11,
+    1.85,
+    1.9,
+    1.85,
+    2.02,
+    3.03,
+    2.49,
+    2.32,
+    2.23,
+    2.18,
+    2.17,
+    2.16,
+    2.13,
+    2.1,
+    2.1,
+    2.11,
+    2.18,
+    1.93,
+    2.17,
+    2.06,
+    2.06,
+    1.98,
+    2.16,
+    3.43,
+    2.68,
+    2.43,
+    2.42,
+    2.4,
+    2.39,
+    2.38,
+    2.36,
+    2.35,
+    2.34,
+    2.33,
+    2.31,
+    2.3,
+    2.29,
+    2.27,
+    2.26,
+    2.24,
+    2.23,
+    2.22,
+    2.18,
+    2.16,
+    2.16,
+    2.13,
+    2.13,
+    2.14,
+    2.23,
+    1.96,
+    2.02,
+    2.07,
+    1.97,
+    2.02,
+    2.2,
+    3.48,
+    2.83,
+    2.47,
+    2.45,
+    2.43,
+    2.41,
+    2.39,
+    2.43,
+    2.44,
+    2.45,
+    2.44,
+    2.45,
+    2.45,
+    2.45,
+    2.46,
+    2.46,
+    2.46,
 }};
 
 constexpr std::array<double, 84> kMordredSandersonValues{{
-    kMissingAtomicProperty, 2.592, kMissingAtomicProperty, 0.67, 1.81, 2.275,
-    2.746, 3.194, 3.654, 4.0, 4.5, 0.56,
-    1.318, 1.714, 2.138, 2.515, 2.957, 3.475,
-    3.31, 0.445, 0.946, 1.02, 1.09, 1.39,
-    1.66, 2.2, 2.2, 2.56, 1.94, 2.033,
-    2.223, 2.419, 2.618, 2.816, 3.014, 3.219,
-    2.91, 0.312, 0.721, 0.65, 0.9, 1.42,
-    1.15, kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, 1.826, 1.978, 2.138, 2.298, 2.458,
-    2.618, 2.778, 2.34, 0.22, 0.651, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, 0.98, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty, 2.195,
-    2.246, 2.291, 2.342,
+    kMissingAtomicProperty,
+    2.592,
+    kMissingAtomicProperty,
+    0.67,
+    1.81,
+    2.275,
+    2.746,
+    3.194,
+    3.654,
+    4.0,
+    4.5,
+    0.56,
+    1.318,
+    1.714,
+    2.138,
+    2.515,
+    2.957,
+    3.475,
+    3.31,
+    0.445,
+    0.946,
+    1.02,
+    1.09,
+    1.39,
+    1.66,
+    2.2,
+    2.2,
+    2.56,
+    1.94,
+    2.033,
+    2.223,
+    2.419,
+    2.618,
+    2.816,
+    3.014,
+    3.219,
+    2.91,
+    0.312,
+    0.721,
+    0.65,
+    0.9,
+    1.42,
+    1.15,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    1.826,
+    1.978,
+    2.138,
+    2.298,
+    2.458,
+    2.618,
+    2.778,
+    2.34,
+    0.22,
+    0.651,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    0.98,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    2.195,
+    2.246,
+    2.291,
+    2.342,
 }};
 
 constexpr std::array<double, 103> kMordredPaulingValues{{
-    kMissingAtomicProperty, 2.2, kMissingAtomicProperty, 0.98, 1.57, 2.04,
-    2.55, 3.04, 3.44, 3.98, kMissingAtomicProperty, 0.93,
-    1.31, 1.61, 1.9, 2.19, 2.58, 3.16,
-    kMissingAtomicProperty, 0.82, 1.0, 1.36, 1.54, 1.63,
-    1.66, 1.55, 1.83, 1.88, 1.91, 1.9,
-    1.65, 1.81, 2.01, 2.18, 2.55, 2.96,
-    3.0, 0.82, 0.95, 1.22, 1.33, 1.6,
-    2.16, 1.9, 2.2, 2.28, 2.2, 1.93,
-    1.69, 1.78, 1.96, 2.05, 2.1, 2.66,
-    2.6, 0.79, 0.89, 1.1, 1.12, 1.13,
-    1.14, kMissingAtomicProperty, 1.17, kMissingAtomicProperty, 1.2,
-    kMissingAtomicProperty, 1.22, 1.23, 1.24, 1.25,
-    kMissingAtomicProperty, 1.27, 1.3, 1.5, 2.36, 1.9,
-    2.2, 2.2, 2.28, 2.54, 2.0, 1.62,
-    2.33, 2.02, 2.0, 2.2, kMissingAtomicProperty, 0.7,
-    0.9, 1.1, 1.3, 1.5, 1.38, 1.36,
-    1.28, 1.3, 1.3, 1.3, 1.3, 1.3,
-    1.3, 1.3, 1.3,
+    kMissingAtomicProperty,
+    2.2,
+    kMissingAtomicProperty,
+    0.98,
+    1.57,
+    2.04,
+    2.55,
+    3.04,
+    3.44,
+    3.98,
+    kMissingAtomicProperty,
+    0.93,
+    1.31,
+    1.61,
+    1.9,
+    2.19,
+    2.58,
+    3.16,
+    kMissingAtomicProperty,
+    0.82,
+    1.0,
+    1.36,
+    1.54,
+    1.63,
+    1.66,
+    1.55,
+    1.83,
+    1.88,
+    1.91,
+    1.9,
+    1.65,
+    1.81,
+    2.01,
+    2.18,
+    2.55,
+    2.96,
+    3.0,
+    0.82,
+    0.95,
+    1.22,
+    1.33,
+    1.6,
+    2.16,
+    1.9,
+    2.2,
+    2.28,
+    2.2,
+    1.93,
+    1.69,
+    1.78,
+    1.96,
+    2.05,
+    2.1,
+    2.66,
+    2.6,
+    0.79,
+    0.89,
+    1.1,
+    1.12,
+    1.13,
+    1.14,
+    kMissingAtomicProperty,
+    1.17,
+    kMissingAtomicProperty,
+    1.2,
+    kMissingAtomicProperty,
+    1.22,
+    1.23,
+    1.24,
+    1.25,
+    kMissingAtomicProperty,
+    1.27,
+    1.3,
+    1.5,
+    2.36,
+    1.9,
+    2.2,
+    2.2,
+    2.28,
+    2.54,
+    2.0,
+    1.62,
+    2.33,
+    2.02,
+    2.0,
+    2.2,
+    kMissingAtomicProperty,
+    0.7,
+    0.9,
+    1.1,
+    1.3,
+    1.5,
+    1.38,
+    1.36,
+    1.28,
+    1.3,
+    1.3,
+    1.3,
+    1.3,
+    1.3,
+    1.3,
+    1.3,
+    1.3,
 }};
 
 constexpr std::array<double, 86> kMordredAllredRocowValues{{
-    kMissingAtomicProperty, 2.2, kMissingAtomicProperty, 0.97, 1.47, 2.01,
-    2.5, 3.07, 3.5, 4.1, kMissingAtomicProperty, 1.01,
-    1.23, 1.47, 1.74, 2.06, 2.44, 2.83,
-    kMissingAtomicProperty, 0.91, 1.04, 1.2, 1.32, 1.45,
-    1.56, 1.6, 1.64, 1.7, 1.75, 1.75,
-    1.66, 1.82, 2.02, 2.2, 2.48, 2.74,
-    kMissingAtomicProperty, 0.89, 0.99, 1.11, 1.22, 1.23,
-    1.3, 1.36, 1.42, 1.45, 1.35, 1.42,
-    1.46, 1.49, 1.72, 1.82, 2.01, 2.21,
-    kMissingAtomicProperty, 0.86, 0.97, 1.08, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, 1.23, 1.33, 1.4, 1.46, 1.52,
-    1.55, 1.44, 1.42, 1.44, 1.44, 1.55,
-    1.67, 1.76, 1.9,
+    kMissingAtomicProperty,
+    2.2,
+    kMissingAtomicProperty,
+    0.97,
+    1.47,
+    2.01,
+    2.5,
+    3.07,
+    3.5,
+    4.1,
+    kMissingAtomicProperty,
+    1.01,
+    1.23,
+    1.47,
+    1.74,
+    2.06,
+    2.44,
+    2.83,
+    kMissingAtomicProperty,
+    0.91,
+    1.04,
+    1.2,
+    1.32,
+    1.45,
+    1.56,
+    1.6,
+    1.64,
+    1.7,
+    1.75,
+    1.75,
+    1.66,
+    1.82,
+    2.02,
+    2.2,
+    2.48,
+    2.74,
+    kMissingAtomicProperty,
+    0.89,
+    0.99,
+    1.11,
+    1.22,
+    1.23,
+    1.3,
+    1.36,
+    1.42,
+    1.45,
+    1.35,
+    1.42,
+    1.46,
+    1.49,
+    1.72,
+    1.82,
+    2.01,
+    2.21,
+    kMissingAtomicProperty,
+    0.86,
+    0.97,
+    1.08,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    1.23,
+    1.33,
+    1.4,
+    1.46,
+    1.52,
+    1.55,
+    1.44,
+    1.42,
+    1.44,
+    1.44,
+    1.55,
+    1.67,
+    1.76,
+    1.9,
 }};
 
 constexpr std::array<double, 120> kMordredPolarizability94Values{{
-    kMissingAtomicProperty, 0.666793, 0.2050522, 24.33, 5.6, 3.03,
-    1.67, 1.1, 0.802, 0.557, 0.39432, 24.11,
-    10.6, 6.8, 5.53, 3.63, 2.9, 2.18,
-    1.6411, 43.06, 22.8, 17.8, 14.6, 12.4,
-    11.6, 9.4, 8.4, 7.5, 6.8, 6.2,
-    5.75, 8.12, 5.84, 4.31, 3.77, 3.05,
-    2.4844, 47.24, 23.5, 22.7, 17.9, 15.7,
-    12.8, 11.4, 9.6, 8.6, 4.8, 6.78,
-    7.36, 10.2, 7.84, 6.6, 5.5, 5.35,
-    4.044, 59.42, 39.7, 31.1, 29.6, 28.2,
-    31.4, 30.1, 28.8, 27.7, 23.5, 25.5,
-    24.5, 23.6, 22.7, 21.8, 20.9, 21.9,
-    16.2, 13.1, 11.1, 9.7, 8.5, 7.6,
-    6.5, 5.8, 5.02, 7.6, 7.01, 7.4,
-    6.8, 6.0, 5.3, 48.6, 38.3, 32.1,
-    32.1, 25.4, 24.9, 24.8, 24.5, 23.3,
-    23.0, 22.7, 20.5, 19.7, 23.8, 18.2,
-    16.4, kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, kMissingAtomicProperty, 4.06,
-    kMissingAtomicProperty, 4.59, kMissingAtomicProperty, kMissingAtomicProperty,
-    kMissingAtomicProperty, kMissingAtomicProperty, 24.26,
+    kMissingAtomicProperty,
+    0.666793,
+    0.2050522,
+    24.33,
+    5.6,
+    3.03,
+    1.67,
+    1.1,
+    0.802,
+    0.557,
+    0.39432,
+    24.11,
+    10.6,
+    6.8,
+    5.53,
+    3.63,
+    2.9,
+    2.18,
+    1.6411,
+    43.06,
+    22.8,
+    17.8,
+    14.6,
+    12.4,
+    11.6,
+    9.4,
+    8.4,
+    7.5,
+    6.8,
+    6.2,
+    5.75,
+    8.12,
+    5.84,
+    4.31,
+    3.77,
+    3.05,
+    2.4844,
+    47.24,
+    23.5,
+    22.7,
+    17.9,
+    15.7,
+    12.8,
+    11.4,
+    9.6,
+    8.6,
+    4.8,
+    6.78,
+    7.36,
+    10.2,
+    7.84,
+    6.6,
+    5.5,
+    5.35,
+    4.044,
+    59.42,
+    39.7,
+    31.1,
+    29.6,
+    28.2,
+    31.4,
+    30.1,
+    28.8,
+    27.7,
+    23.5,
+    25.5,
+    24.5,
+    23.6,
+    22.7,
+    21.8,
+    20.9,
+    21.9,
+    16.2,
+    13.1,
+    11.1,
+    9.7,
+    8.5,
+    7.6,
+    6.5,
+    5.8,
+    5.02,
+    7.6,
+    7.01,
+    7.4,
+    6.8,
+    6.0,
+    5.3,
+    48.6,
+    38.3,
+    32.1,
+    32.1,
+    25.4,
+    24.9,
+    24.8,
+    24.5,
+    23.3,
+    23.0,
+    22.7,
+    20.5,
+    19.7,
+    23.8,
+    18.2,
+    16.4,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    4.06,
+    kMissingAtomicProperty,
+    4.59,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    kMissingAtomicProperty,
+    24.26,
 }};
 
 constexpr std::array<double, 105> kMordredIonizationPotentialValues{{
-    kMissingAtomicProperty, 13.598443, 24.587387, 5.391719, 9.3227, 8.29802,
-    11.2603, 14.5341, 13.61805, 17.4228, 21.56454, 5.139076,
-    7.646235, 5.985768, 8.15168, 10.48669, 10.36001, 12.96763,
-    15.75961, 4.3406633, 6.11316, 6.56149, 6.82812, 6.74619,
-    6.76651, 7.43402, 7.9024, 7.88101, 7.6398, 7.72638,
-    9.394199, 5.999301, 7.89943, 9.7886, 9.75239, 11.8138,
-    13.99961, 4.177128, 5.69485, 6.2173, 6.6339, 6.75885,
-    7.09243, 7.28, 7.3605, 7.4589, 8.3369, 7.57623,
-    8.99382, 5.78636, 7.34392, 8.60839, 9.0096, 10.45126,
-    12.12984, 3.893905, 5.211664, 5.5769, 5.5387, 5.473,
-    5.525, 5.582, 5.6437, 5.67038, 6.1498, 5.8638,
-    5.9389, 6.0215, 6.1077, 6.18431, 6.25416, 5.42586,
-    6.82507, 7.54957, 7.86403, 7.83352, 8.43823, 8.96702,
-    8.9588, 9.22553, 10.4375, 6.108194, 7.41663, 7.2855,
-    8.414, kMissingAtomicProperty, 10.7485, 4.072741, 5.278423, 5.17,
-    6.3067, 5.89, 6.1941, 6.2657, 6.026, 5.9738,
-    5.9914, 6.1979, 6.2817, 6.42, 6.5, 6.58,
-    6.65, 4.9, 6.0,
+    kMissingAtomicProperty,
+    13.598443,
+    24.587387,
+    5.391719,
+    9.3227,
+    8.29802,
+    11.2603,
+    14.5341,
+    13.61805,
+    17.4228,
+    21.56454,
+    5.139076,
+    7.646235,
+    5.985768,
+    8.15168,
+    10.48669,
+    10.36001,
+    12.96763,
+    15.75961,
+    4.3406633,
+    6.11316,
+    6.56149,
+    6.82812,
+    6.74619,
+    6.76651,
+    7.43402,
+    7.9024,
+    7.88101,
+    7.6398,
+    7.72638,
+    9.394199,
+    5.999301,
+    7.89943,
+    9.7886,
+    9.75239,
+    11.8138,
+    13.99961,
+    4.177128,
+    5.69485,
+    6.2173,
+    6.6339,
+    6.75885,
+    7.09243,
+    7.28,
+    7.3605,
+    7.4589,
+    8.3369,
+    7.57623,
+    8.99382,
+    5.78636,
+    7.34392,
+    8.60839,
+    9.0096,
+    10.45126,
+    12.12984,
+    3.893905,
+    5.211664,
+    5.5769,
+    5.5387,
+    5.473,
+    5.525,
+    5.582,
+    5.6437,
+    5.67038,
+    6.1498,
+    5.8638,
+    5.9389,
+    6.0215,
+    6.1077,
+    6.18431,
+    6.25416,
+    5.42586,
+    6.82507,
+    7.54957,
+    7.86403,
+    7.83352,
+    8.43823,
+    8.96702,
+    8.9588,
+    9.22553,
+    10.4375,
+    6.108194,
+    7.41663,
+    7.2855,
+    8.414,
+    kMissingAtomicProperty,
+    10.7485,
+    4.072741,
+    5.278423,
+    5.17,
+    6.3067,
+    5.89,
+    6.1941,
+    6.2657,
+    6.026,
+    5.9738,
+    5.9914,
+    6.1979,
+    6.2817,
+    6.42,
+    6.5,
+    6.58,
+    6.65,
+    4.9,
+    6.0,
 }};
 
 constexpr std::array<double, 104> kMordredMcGowanVolumeValues{{
-    kMissingAtomicProperty, 8.71, 6.75, 22.23, 20.27, 18.31,
-    16.35, 14.39, 12.43, 10.47, 8.51, 32.71,
-    30.75, 28.79, 26.83, 24.87, 22.91, 20.95,
-    18.99, 51.89, 50.28, 48.68, 47.07, 45.47,
-    43.86, 42.26, 40.65, 39.05, 37.44, 35.84,
-    34.23, 32.63, 31.02, 29.42, 27.81, 26.21,
-    24.6, 60.22, 58.61, 57.01, 55.4, 53.8,
-    52.19, 50.59, 48.98, 47.38, 45.77, 44.17,
-    42.56, 40.96, 39.35, 37.75, 36.14, 34.54,
-    32.93, 77.25, 76.0, 74.75, 73.49, 72.24,
-    70.99, 69.74, 68.49, 67.23, 65.98, 64.73,
-    63.48, 62.23, 60.97, 59.72, 58.47, 57.22,
-    55.97, 54.71, 53.46, 52.21, 50.96, 49.71,
-    48.45, 47.2, 45.95, 44.7, 43.45, 42.19,
-    40.94, 39.69, 38.44, 75.59, 74.34, 73.09,
-    71.83, 70.58, 69.33, 68.08, 66.83, 65.57,
-    64.32, 63.07, 61.82, 60.57, 59.31, 58.06,
-    56.81, 55.56,
+    kMissingAtomicProperty,
+    8.71,
+    6.75,
+    22.23,
+    20.27,
+    18.31,
+    16.35,
+    14.39,
+    12.43,
+    10.47,
+    8.51,
+    32.71,
+    30.75,
+    28.79,
+    26.83,
+    24.87,
+    22.91,
+    20.95,
+    18.99,
+    51.89,
+    50.28,
+    48.68,
+    47.07,
+    45.47,
+    43.86,
+    42.26,
+    40.65,
+    39.05,
+    37.44,
+    35.84,
+    34.23,
+    32.63,
+    31.02,
+    29.42,
+    27.81,
+    26.21,
+    24.6,
+    60.22,
+    58.61,
+    57.01,
+    55.4,
+    53.8,
+    52.19,
+    50.59,
+    48.98,
+    47.38,
+    45.77,
+    44.17,
+    42.56,
+    40.96,
+    39.35,
+    37.75,
+    36.14,
+    34.54,
+    32.93,
+    77.25,
+    76.0,
+    74.75,
+    73.49,
+    72.24,
+    70.99,
+    69.74,
+    68.49,
+    67.23,
+    65.98,
+    64.73,
+    63.48,
+    62.23,
+    60.97,
+    59.72,
+    58.47,
+    57.22,
+    55.97,
+    54.71,
+    53.46,
+    52.21,
+    50.96,
+    49.71,
+    48.45,
+    47.2,
+    45.95,
+    44.7,
+    43.45,
+    42.19,
+    40.94,
+    39.69,
+    38.44,
+    75.59,
+    74.34,
+    73.09,
+    71.83,
+    70.58,
+    69.33,
+    68.08,
+    66.83,
+    65.57,
+    64.32,
+    63.07,
+    61.82,
+    60.57,
+    59.31,
+    58.06,
+    56.81,
+    55.56,
 }};
 
-std::optional<double> lookup_atomic_property(
-    const std::vector<AtomicPropertyValue>& values,
-    std::uint32_t atomic_number) {
+std::optional<double> lookup_atomic_property(const std::vector<AtomicPropertyValue>& values,
+                                             std::uint32_t atomic_number) {
     for (const auto& entry : values) {
         if (entry.atomic_number == atomic_number) {
             return entry.value;
@@ -639,9 +1302,8 @@ std::optional<double> lookup_atomic_property(
 }
 
 template <std::size_t N>
-std::optional<double> lookup_atomic_property(
-    const std::array<double, N>& values,
-    std::uint32_t atomic_number) {
+std::optional<double> lookup_atomic_property(const std::array<double, N>& values,
+                                             std::uint32_t atomic_number) {
     if (atomic_number >= values.size()) {
         return std::nullopt;
     }
@@ -653,9 +1315,7 @@ std::optional<double> lookup_atomic_property(
     return value;
 }
 
-double sphere_volume(double radius) {
-    return 4.0 / 3.0 * kPi * radius * radius * radius;
-}
+double sphere_volume(double radius) { return 4.0 / 3.0 * kPi * radius * radius * radius; }
 
 std::optional<double> mordred_mass(std::uint32_t atomic_number) {
     return lookup_atomic_property(kMordredMassValues, atomic_number);
@@ -699,9 +1359,8 @@ std::optional<double> mordred_mc_gowan_volume(std::uint32_t atomic_number) {
 
 std::optional<double> bondi_atom_volume(std::uint32_t atomic_number) {
     static const std::vector<AtomicPropertyValue> radii{
-        {1u, 1.20}, {5u, 2.13}, {6u, 1.70}, {7u, 1.55}, {8u, 1.52},
-        {9u, 1.47}, {14u, 2.10}, {15u, 1.80}, {16u, 1.80},
-        {17u, 1.75}, {33u, 1.85}, {34u, 1.90}, {35u, 1.85},
+        {1u, 1.20},  {5u, 2.13},  {6u, 1.70},  {7u, 1.55},  {8u, 1.52},  {9u, 1.47},  {14u, 2.10},
+        {15u, 1.80}, {16u, 1.80}, {17u, 1.75}, {33u, 1.85}, {34u, 1.90}, {35u, 1.85},
     };
     const auto radius = lookup_atomic_property(radii, atomic_number);
     if (!radius.has_value()) {
@@ -712,18 +1371,15 @@ std::optional<double> bondi_atom_volume(std::uint32_t atomic_number) {
 
 double rdkit_bondi_radius(std::uint32_t atomic_number) {
     static constexpr std::array<double, 119> radii{{
-        0.0,  0.33, 0.7,  1.23, 0.9,  0.82, 0.77, 0.7,  0.66, 0.611,
-        0.7,  1.54, 1.36, 1.18, 0.937, 0.89, 1.04, 0.997, 1.74, 2.03,
-        1.74, 1.44, 1.32, 1.22, 1.18, 1.17, 1.17, 1.16, 1.15, 1.17,
-        1.25, 1.26, 1.188, 1.2,  1.17, 1.167, 1.91, 2.16, 1.91, 1.62,
-        1.45, 1.34, 1.3,  1.27, 1.25, 1.25, 1.28, 1.34, 1.48, 1.44,
-        1.385, 1.4,  1.378, 1.387, 1.98, 2.35, 1.98, 1.69, 1.83, 1.82,
-        1.81, 1.8,  1.8,  1.99, 1.79, 1.76, 1.75, 1.74, 1.73, 1.72,
-        1.94, 1.72, 1.44, 1.34, 1.3,  1.28, 1.26, 1.27, 1.3,  1.34,
-        1.49, 1.48, 1.48, 1.45, 1.46, 1.45, 2.4,  2.0,  1.9,  1.88,
-        1.79, 1.61, 1.58, 1.55, 1.53, 1.07, 0.0,  0.0,  0.0,  0.0,
-        0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
-        0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,
+        0.0,   0.33, 0.7,  1.23,  0.9,   0.82, 0.77, 0.7,   0.66,  0.611, 0.7,   1.54,  1.36, 1.18,
+        0.937, 0.89, 1.04, 0.997, 1.74,  2.03, 1.74, 1.44,  1.32,  1.22,  1.18,  1.17,  1.17, 1.16,
+        1.15,  1.17, 1.25, 1.26,  1.188, 1.2,  1.17, 1.167, 1.91,  2.16,  1.91,  1.62,  1.45, 1.34,
+        1.3,   1.27, 1.25, 1.25,  1.28,  1.34, 1.48, 1.44,  1.385, 1.4,   1.378, 1.387, 1.98, 2.35,
+        1.98,  1.69, 1.83, 1.82,  1.81,  1.8,  1.8,  1.99,  1.79,  1.76,  1.75,  1.74,  1.73, 1.72,
+        1.94,  1.72, 1.44, 1.34,  1.3,   1.28, 1.26, 1.27,  1.3,   1.34,  1.49,  1.48,  1.48, 1.45,
+        1.46,  1.45, 2.4,  2.0,   1.9,   1.88, 1.79, 1.61,  1.58,  1.55,  1.53,  1.07,  0.0,  0.0,
+        0.0,   0.0,  0.0,  0.0,   0.0,   0.0,  0.0,  0.0,   0.0,   0.0,   0.0,   0.0,   0.0,  0.0,
+        0.0,   0.0,  0.0,  0.0,   0.0,   0.0,  0.0,
     }};
     if (atomic_number >= radii.size()) {
         return 0.0;
@@ -731,7 +1387,8 @@ double rdkit_bondi_radius(std::uint32_t atomic_number) {
     return radii[atomic_number];
 }
 
-std::optional<MordredLabuteAsaValues> compute_labute_asa_values(const OEChem::OEMolBase& mol) {
+std::optional<detail::MordredLabuteAsaValues> compute_labute_asa_values(
+    const OEChem::OEMolBase& mol) {
     OEChem::OEGraphMol working_mol(mol);
     OEChem::OEFindRingAtomsAndBonds(working_mol);
     OEChem::OEAssignAromaticFlags(working_mol);
@@ -779,18 +1436,18 @@ std::optional<MordredLabuteAsaValues> compute_labute_asa_values(const OEChem::OE
             }
         }
 
-        const auto distance = std::min(
-            std::max(std::fabs(first_radius - second_radius), bond_distance),
-            first_radius + second_radius);
+        const auto distance =
+            std::min(std::max(std::fabs(first_radius - second_radius), bond_distance),
+                     first_radius + second_radius);
         if (distance <= 0.0 || !std::isfinite(distance)) {
             return std::nullopt;
         }
-        atom_contribs[first_index] += second_radius * second_radius
-                                      - (first_radius - distance)
-                                            * (first_radius - distance) / distance;
-        atom_contribs[second_index] += first_radius * first_radius
-                                       - (second_radius - distance)
-                                             * (second_radius - distance) / distance;
+        atom_contribs[first_index] +=
+            second_radius * second_radius -
+            (first_radius - distance) * (first_radius - distance) / distance;
+        atom_contribs[second_index] +=
+            first_radius * first_radius -
+            (second_radius - distance) * (second_radius - distance) / distance;
     }
 
     double hydrogen_contrib = 0.0;
@@ -801,11 +1458,10 @@ std::optional<MordredLabuteAsaValues> compute_labute_asa_values(const OEChem::OE
         if (distance <= 0.0 || !std::isfinite(distance)) {
             return std::nullopt;
         }
-        atom_contribs[index] += hydrogen_radius * hydrogen_radius
-                                - (radius - distance) * (radius - distance) / distance;
-        hydrogen_contrib += radius * radius
-                            - (hydrogen_radius - distance)
-                                  * (hydrogen_radius - distance) / distance;
+        atom_contribs[index] += hydrogen_radius * hydrogen_radius -
+                                (radius - distance) * (radius - distance) / distance;
+        hydrogen_contrib += radius * radius -
+                            (hydrogen_radius - distance) * (hydrogen_radius - distance) / distance;
     }
 
     double total = 0.0;
@@ -817,8 +1473,7 @@ std::optional<MordredLabuteAsaValues> compute_labute_asa_values(const OEChem::OE
     // RDKit adds one hydrogen shielding term per atom after Mordred has removed
     // explicit hydrogen atoms, which is why explicit-H inputs must be suppressed first.
     if (std::fabs(hydrogen_contrib) > 1.0e-4) {
-        hydrogen_contrib =
-            kPi * hydrogen_radius * (4.0 * hydrogen_radius - hydrogen_contrib);
+        hydrogen_contrib = kPi * hydrogen_radius * (4.0 * hydrogen_radius - hydrogen_contrib);
         total += hydrogen_contrib;
     }
     if (!std::isfinite(total)) {
@@ -829,10 +1484,10 @@ std::optional<MordredLabuteAsaValues> compute_labute_asa_values(const OEChem::OE
             return std::nullopt;
         }
     }
-    return MordredLabuteAsaValues{total, std::move(atom_contribs), std::move(atom_ids)};
+    return detail::MordredLabuteAsaValues{total, std::move(atom_contribs), std::move(atom_ids)};
 }
 
-MordredLabuteAsaValues compute_peoe_labute_asa_values(const OEChem::OEMolBase& mol) {
+detail::MordredLabuteAsaValues compute_peoe_labute_asa_values(const OEChem::OEMolBase& mol) {
     OEChem::OEGraphMol working_mol(mol);
     OEChem::OEFindRingAtomsAndBonds(working_mol);
     OEChem::OEAssignAromaticFlags(working_mol);
@@ -881,20 +1536,20 @@ MordredLabuteAsaValues compute_peoe_labute_asa_values(const OEChem::OEMolBase& m
             }
         }
 
-        const auto distance = std::min(
-            std::max(std::fabs(first_radius - second_radius), bond_distance),
-            first_radius + second_radius);
+        const auto distance =
+            std::min(std::max(std::fabs(first_radius - second_radius), bond_distance),
+                     first_radius + second_radius);
         if (distance <= 0.0 || !std::isfinite(distance)) {
             atom_contribs[first_index] = quiet_nan;
             atom_contribs[second_index] = quiet_nan;
             continue;
         }
-        atom_contribs[first_index] += second_radius * second_radius
-                                      - (first_radius - distance)
-                                            * (first_radius - distance) / distance;
-        atom_contribs[second_index] += first_radius * first_radius
-                                       - (second_radius - distance)
-                                             * (second_radius - distance) / distance;
+        atom_contribs[first_index] +=
+            second_radius * second_radius -
+            (first_radius - distance) * (first_radius - distance) / distance;
+        atom_contribs[second_index] +=
+            first_radius * first_radius -
+            (second_radius - distance) * (second_radius - distance) / distance;
     }
 
     double hydrogen_contrib = 0.0;
@@ -905,11 +1560,10 @@ MordredLabuteAsaValues compute_peoe_labute_asa_values(const OEChem::OEMolBase& m
         if (distance <= 0.0 || !std::isfinite(distance)) {
             continue;
         }
-        atom_contribs[index] += hydrogen_radius * hydrogen_radius
-                                - (radius - distance) * (radius - distance) / distance;
-        hydrogen_contrib += radius * radius
-                            - (hydrogen_radius - distance)
-                                  * (hydrogen_radius - distance) / distance;
+        atom_contribs[index] += hydrogen_radius * hydrogen_radius -
+                                (radius - distance) * (radius - distance) / distance;
+        hydrogen_contrib += radius * radius -
+                            (hydrogen_radius - distance) * (hydrogen_radius - distance) / distance;
     }
 
     double total = 0.0;
@@ -919,21 +1573,20 @@ MordredLabuteAsaValues compute_peoe_labute_asa_values(const OEChem::OEMolBase& m
         total += atom_contribs[index];
     }
     if (std::fabs(hydrogen_contrib) > 1.0e-4) {
-        hydrogen_contrib =
-            kPi * hydrogen_radius * (4.0 * hydrogen_radius - hydrogen_contrib);
+        hydrogen_contrib = kPi * hydrogen_radius * (4.0 * hydrogen_radius - hydrogen_contrib);
         total += hydrogen_contrib;
     }
-    return MordredLabuteAsaValues{total, std::move(atom_contribs), std::move(atom_ids)};
+    return detail::MordredLabuteAsaValues{total, std::move(atom_contribs), std::move(atom_ids)};
 }
 
 bool is_halogen(std::uint32_t atomic_number) {
-    return atomic_number == 9u || atomic_number == 17u || atomic_number == 35u
-           || atomic_number == 53u;
+    return atomic_number == 9u || atomic_number == 17u || atomic_number == 35u ||
+           atomic_number == 53u;
 }
 
 bool is_mordred_molecular_id_halogen(std::uint32_t atomic_number) {
-    return atomic_number == 9u || atomic_number == 17u || atomic_number == 35u
-           || atomic_number == 53u || atomic_number == 85u || atomic_number == 117u;
+    return atomic_number == 9u || atomic_number == 17u || atomic_number == 35u ||
+           atomic_number == 53u || atomic_number == 85u || atomic_number == 117u;
 }
 
 std::optional<double> atom_mol_wt_mass(const OEChem::OEAtomBase& atom) {
@@ -948,7 +1601,7 @@ std::optional<double> atom_mol_wt_mass(const OEChem::OEAtomBase& atom) {
 std::uint32_t explicit_hydrogen_neighbor_count(const OEChem::OEAtomBase& atom) {
     std::uint32_t count = 0u;
     for (OESystem::OEIter<OEChem::OEAtomBase> nbr = atom.GetAtoms(); nbr; ++nbr) {
-        if (is_hydrogen(*nbr)) {
+        if (detail::is_hydrogen(*nbr)) {
             ++count;
         }
     }
@@ -958,7 +1611,7 @@ std::uint32_t explicit_hydrogen_neighbor_count(const OEChem::OEAtomBase& atom) {
 double round_tpsa(double value) {
     // Delegates to the shared helper so Mordred's TopoPSA and the OpenEye
     // TopologicalPSA column round identically by construction.
-    return RoundTopologicalPsa(value);
+    return round_topological_psa(value);
 }
 
 std::uint32_t carbon_neighbor_count(const OEChem::OEAtomBase& atom) {
@@ -999,19 +1652,19 @@ bool is_spiro_atom(const OEChem::OEAtomBase& atom) {
 bool is_mordred_rotatable_bond(const OEChem::OEBondBase& bond) {
     const auto* begin = bond.GetBgn();
     const auto* end = bond.GetEnd();
-    if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+    if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+        detail::is_hydrogen(*end)) {
         return false;
     }
     if (bond.GetOrder() != 1u || bond.IsAromatic() || bond.IsInRing()) {
         return false;
     }
-    return nonterminal_rotor_neighbor_count(*begin) > 1u
-           && nonterminal_rotor_neighbor_count(*end) > 1u;
+    return nonterminal_rotor_neighbor_count(*begin) > 1u &&
+           nonterminal_rotor_neighbor_count(*end) > 1u;
 }
 
-std::uint32_t count_unique_smarts_root_atoms(
-    const OEChem::OEMolBase& mol,
-    const std::vector<const char*>& smarts_patterns) {
+std::uint32_t count_unique_smarts_root_atoms(const OEChem::OEMolBase& mol,
+                                             const std::vector<const char*>& smarts_patterns) {
     std::unordered_set<unsigned int> matched_atom_indices;
     for (const char* smarts : smarts_patterns) {
         OEChem::OESubSearch search(smarts);
@@ -1023,8 +1676,8 @@ std::uint32_t count_unique_smarts_root_atoms(
             for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_match =
                      match->GetAtoms();
                  atom_match; ++atom_match) {
-                if (atom_match->pattern != nullptr && atom_match->target != nullptr
-                    && atom_match->pattern->GetIdx() == 0u) {
+                if (atom_match->pattern != nullptr && atom_match->target != nullptr &&
+                    atom_match->pattern->GetIdx() == 0u) {
                     matched_atom_indices.insert(atom_match->target->GetIdx());
                 }
             }
@@ -1131,20 +1784,18 @@ OEChem::OEGraphMol implicit_hydrogen_estate_mol(const OEChem::OEMolBase& mol) {
 }
 
 std::unordered_set<unsigned int> mordred_estate_pattern_root_atom_indices(
-    const OEChem::OEMolBase& mol,
-    const char* smarts) {
+    const OEChem::OEMolBase& mol, const char* smarts) {
     std::unordered_set<unsigned int> matched_atom_indices;
     OEChem::OESubSearch search(smarts);
     if (!search) {
         return matched_atom_indices;
     }
-    for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(mol, false); match;
-         ++match) {
+    for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(mol, false); match; ++match) {
         for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_match =
                  match->GetAtoms();
              atom_match; ++atom_match) {
-            if (atom_match->pattern != nullptr && atom_match->target != nullptr
-                && atom_match->pattern->GetIdx() == 0u) {
+            if (atom_match->pattern != nullptr && atom_match->target != nullptr &&
+                atom_match->pattern->GetIdx() == 0u) {
                 matched_atom_indices.insert(atom_match->target->GetIdx());
             }
         }
@@ -1291,13 +1942,13 @@ std::pair<double, double> compute_crippen_descriptors(const OEChem::OEMolBase& m
         if (!search) {
             continue;
         }
-        for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(crippen_mol, false);
-             match; ++match) {
+        for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(crippen_mol, false); match;
+             ++match) {
             for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_match =
                      match->GetAtoms();
                  atom_match; ++atom_match) {
-                if (atom_match->pattern == nullptr || atom_match->target == nullptr
-                    || atom_match->pattern->GetIdx() != 0u) {
+                if (atom_match->pattern == nullptr || atom_match->target == nullptr ||
+                    atom_match->pattern->GetIdx() != 0u) {
                     continue;
                 }
                 const auto atom_index = atom_match->target->GetIdx();
@@ -1313,7 +1964,7 @@ std::pair<double, double> compute_crippen_descriptors(const OEChem::OEMolBase& m
 
 } // namespace
 
-std::optional<MordredCrippenAtomContributions> compute_crippen_atom_contributions(
+std::optional<detail::MordredCrippenAtomContributions> detail::compute_crippen_atom_contributions(
     const OEChem::OEMolBase& mol) {
     OEChem::OEGraphMol crippen_mol(mol);
     OEChem::OEFindRingAtomsAndBonds(crippen_mol);
@@ -1325,7 +1976,7 @@ std::optional<MordredCrippenAtomContributions> compute_crippen_atom_contribution
     OEChem::OEAssignHybridization(crippen_mol);
 
     std::unordered_map<unsigned int, std::size_t> atom_indices;
-    MordredCrippenAtomContributions contributions;
+    detail::MordredCrippenAtomContributions contributions;
     contributions.logp.reserve(crippen_mol.NumAtoms());
     contributions.mr.reserve(crippen_mol.NumAtoms());
     contributions.atom_ids.reserve(crippen_mol.NumAtoms());
@@ -1347,13 +1998,13 @@ std::optional<MordredCrippenAtomContributions> compute_crippen_atom_contribution
         if (!search) {
             continue;
         }
-        for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(crippen_mol, false);
-             match; ++match) {
+        for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(crippen_mol, false); match;
+             ++match) {
             for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_match =
                      match->GetAtoms();
                  atom_match; ++atom_match) {
-                if (atom_match->pattern == nullptr || atom_match->target == nullptr
-                    || atom_match->pattern->GetIdx() != 0u) {
+                if (atom_match->pattern == nullptr || atom_match->target == nullptr ||
+                    atom_match->pattern->GetIdx() != 0u) {
                     continue;
                 }
                 const auto atom_index = atom_indices.find(atom_match->target->GetIdx());
@@ -1372,8 +2023,8 @@ std::optional<MordredCrippenAtomContributions> compute_crippen_atom_contribution
     for (std::size_t atom_index = 0u; atom_index < assigned.size(); ++atom_index) {
         // RDKit initializes per-atom Crippen contributions to zero and leaves
         // unmatched atoms there; SMR_VSA should remain defined for finite surfaces.
-        if (!std::isfinite(contributions.logp[atom_index])
-            || !std::isfinite(contributions.mr[atom_index])) {
+        if (!std::isfinite(contributions.logp[atom_index]) ||
+            !std::isfinite(contributions.mr[atom_index])) {
             return std::nullopt;
         }
     }
@@ -1384,76 +2035,60 @@ namespace {
 
 const std::vector<MordredGasteigerParameters>& gasteiger_parameters() {
     static const std::vector<MordredGasteigerParameters> parameters{
-        {"H", "*", 7.17, 6.24, -0.56},
-        {"C", "sp3", 7.98, 9.18, 1.88},
-        {"C", "sp2", 8.79, 9.32, 1.51},
-        {"C", "sp", 10.39, 9.45, 0.73},
-        {"N", "sp3", 11.54, 10.82, 1.36},
-        {"N", "sp2", 12.87, 11.15, 0.85},
-        {"N", "sp", 15.68, 11.7, -0.27},
-        {"O", "sp3", 14.18, 12.92, 1.39},
-        {"O", "sp2", 17.07, 13.79, 0.47},
-        {"F", "sp3", 14.66, 13.85, 2.31},
-        {"Cl", "sp3", 11.00, 9.69, 1.35},
-        {"Br", "sp3", 10.08, 8.47, 1.16},
-        {"I", "sp3", 9.9, 7.96, 0.96},
-        {"S", "sp3", 10.14, 9.13, 1.38},
-        {"S", "so", 10.14, 9.13, 1.38},
-        {"S", "so2", 12.00, 10.81, 1.20},
-        {"S", "sp2", 10.88, 9.49, 1.33},
-        {"P", "sp3", 8.90, 8.24, 0.96},
-        {"X", "*", 0.00, 0.00, 0.00},
-        {"P", "sp2", 9.665, 8.530, 0.735},
-        {"Si", "sp3", 7.300, 6.567, 0.657},
-        {"Si", "sp2", 7.905, 6.748, 0.443},
-        {"Si", "sp", 9.065, 7.027, -0.002},
-        {"B", "sp3", 5.980, 6.820, 1.605},
-        {"B", "sp2", 6.420, 6.807, 1.322},
-        {"Be", "sp3", 3.845, 6.755, 3.165},
-        {"Be", "sp2", 4.005, 6.725, 3.035},
-        {"Mg", "sp2", 3.565, 5.572, 2.197},
-        {"Mg", "sp3", 3.300, 5.587, 2.447},
-        {"Mg", "sp", 4.040, 5.472, 1.823},
-        {"Al", "sp3", 5.375, 4.953, 0.867},
-        {"Al", "sp2", 5.795, 5.020, 0.695},
+        {"H", "*", 7.17, 6.24, -0.56},      {"C", "sp3", 7.98, 9.18, 1.88},
+        {"C", "sp2", 8.79, 9.32, 1.51},     {"C", "sp", 10.39, 9.45, 0.73},
+        {"N", "sp3", 11.54, 10.82, 1.36},   {"N", "sp2", 12.87, 11.15, 0.85},
+        {"N", "sp", 15.68, 11.7, -0.27},    {"O", "sp3", 14.18, 12.92, 1.39},
+        {"O", "sp2", 17.07, 13.79, 0.47},   {"F", "sp3", 14.66, 13.85, 2.31},
+        {"Cl", "sp3", 11.00, 9.69, 1.35},   {"Br", "sp3", 10.08, 8.47, 1.16},
+        {"I", "sp3", 9.9, 7.96, 0.96},      {"S", "sp3", 10.14, 9.13, 1.38},
+        {"S", "so", 10.14, 9.13, 1.38},     {"S", "so2", 12.00, 10.81, 1.20},
+        {"S", "sp2", 10.88, 9.49, 1.33},    {"P", "sp3", 8.90, 8.24, 0.96},
+        {"X", "*", 0.00, 0.00, 0.00},       {"P", "sp2", 9.665, 8.530, 0.735},
+        {"Si", "sp3", 7.300, 6.567, 0.657}, {"Si", "sp2", 7.905, 6.748, 0.443},
+        {"Si", "sp", 9.065, 7.027, -0.002}, {"B", "sp3", 5.980, 6.820, 1.605},
+        {"B", "sp2", 6.420, 6.807, 1.322},  {"Be", "sp3", 3.845, 6.755, 3.165},
+        {"Be", "sp2", 4.005, 6.725, 3.035}, {"Mg", "sp2", 3.565, 5.572, 2.197},
+        {"Mg", "sp3", 3.300, 5.587, 2.447}, {"Mg", "sp", 4.040, 5.472, 1.823},
+        {"Al", "sp3", 5.375, 4.953, 0.867}, {"Al", "sp2", 5.795, 5.020, 0.695},
     };
     return parameters;
 }
 
 const char* gasteiger_element_symbol(std::uint32_t atomic_number) {
     switch (atomic_number) {
-    case 1:
-        return "H";
-    case 4:
-        return "Be";
-    case 5:
-        return "B";
-    case 6:
-        return "C";
-    case 7:
-        return "N";
-    case 8:
-        return "O";
-    case 9:
-        return "F";
-    case 12:
-        return "Mg";
-    case 13:
-        return "Al";
-    case 14:
-        return "Si";
-    case 15:
-        return "P";
-    case 16:
-        return "S";
-    case 17:
-        return "Cl";
-    case 35:
-        return "Br";
-    case 53:
-        return "I";
-    default:
-        return "X";
+        case 1:
+            return "H";
+        case 4:
+            return "Be";
+        case 5:
+            return "B";
+        case 6:
+            return "C";
+        case 7:
+            return "N";
+        case 8:
+            return "O";
+        case 9:
+            return "F";
+        case 12:
+            return "Mg";
+        case 13:
+            return "Al";
+        case 14:
+            return "Si";
+        case 15:
+            return "P";
+        case 16:
+            return "S";
+        case 17:
+            return "Cl";
+        case 35:
+            return "Br";
+        case 53:
+            return "I";
+        default:
+            return "X";
     }
 }
 
@@ -1498,20 +2133,20 @@ const char* gasteiger_mode(const OEChem::OEAtomBase& atom, bool has_conjugated_b
     }
     // A first-row cumulene centre (two cumulated double bonds) is sp-hybridised.
     // RDKit's ComputeGasteigerCharges types it "sp"; Mordred 1.2.0 delegates to
-    // RDKit so it also types it "sp". OEFP matches this behavior.
+    // RDKit so it also types it "sp". This implementation matches it.
     if (atomic_number <= 10u && count_double_bonds(atom) >= 2u) {
         return "sp";
     }
     // RDKit hybridization uses its conjugation flags before Gasteiger lookup;
     // OpenEye can leave charged first-row conjugated atoms unspecified.
-    if (atomic_number <= 10u
-        && (atom.IsAromatic() || has_conjugated_bond || has_bond_order_at_least(atom, 2u))) {
+    if (atomic_number <= 10u &&
+        (atom.IsAromatic() || has_conjugated_bond || has_bond_order_at_least(atom, 2u))) {
         return "sp2";
     }
 
     // RDKit assigns sp to 2-coordinate beryllium with only single bonds (linear
     // coordination, e.g. C[Be]C). OEAssignHybridization may leave this unassigned,
-    // falling through to the default sp3 below, but OEFP's Gasteiger table lacks
+    // falling through to the default sp3 below, but this Gasteiger table lacks
     // "Be sp" parameters (only Be sp2/sp3), so the lookup would fall back and NaN
     // the molecule, matching RDKit. Detect and assign sp to match RDKit's behavior.
     if (atomic_number == 4u && atom.GetDegree() == 2u && !has_bond_order_at_least(atom, 2u)) {
@@ -1519,48 +2154,47 @@ const char* gasteiger_mode(const OEChem::OEAtomBase& atom, bool has_conjugated_b
     }
 
     switch (atom.GetHyb()) {
-    case OEChem::OEHybridization::sp3:
-        return "sp3";
-    case OEChem::OEHybridization::sp2:
-        return "sp2";
-    case OEChem::OEHybridization::sp:
-        return "sp";
-    default:
-        if (atomic_number == 16u) {
-            const auto oxygens = oxygen_neighbor_count(atom);
-            if (oxygens == 2u) {
-                return "so2";
-            }
-            if (oxygens == 1u) {
-                return "so";
-            }
+        case OEChem::OEHybridization::sp3:
             return "sp3";
-        }
-        switch (atomic_number) {
-        case 4:
-        case 5:
-        case 6:
-        case 7:
-        case 8:
-        case 9:
-        case 12:
-        case 13:
-        case 14:
-        case 15:
-        case 17:
-        case 35:
-        case 53:
-            return "sp3";
+        case OEChem::OEHybridization::sp2:
+            return "sp2";
+        case OEChem::OEHybridization::sp:
+            return "sp";
         default:
-            break;
-        }
-        return "*";
+            if (atomic_number == 16u) {
+                const auto oxygens = oxygen_neighbor_count(atom);
+                if (oxygens == 2u) {
+                    return "so2";
+                }
+                if (oxygens == 1u) {
+                    return "so";
+                }
+                return "sp3";
+            }
+            switch (atomic_number) {
+                case 4:
+                case 5:
+                case 6:
+                case 7:
+                case 8:
+                case 9:
+                case 12:
+                case 13:
+                case 14:
+                case 15:
+                case 17:
+                case 35:
+                case 53:
+                    return "sp3";
+                default:
+                    break;
+            }
+            return "*";
     }
 }
 
-const MordredGasteigerParameters& lookup_gasteiger_parameters(
-    const char* element,
-    const char* mode) {
+const MordredGasteigerParameters& lookup_gasteiger_parameters(const char* element,
+                                                              const char* mode) {
     const auto& parameters = gasteiger_parameters();
     for (const auto& parameter : parameters) {
         if (std::string(parameter.element) == element && std::string(parameter.mode) == mode) {
@@ -1577,15 +2211,12 @@ const MordredGasteigerParameters& lookup_gasteiger_parameters(
 
 std::optional<int> gasteiger_default_valence(std::uint32_t atomic_number) {
     constexpr std::array<int, 119> default_valences{{
-        -1, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3,
-        2, 1, 0, 1, 2, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, 3, 4, 3, 2, 1, 0, 1, 2, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, 3, 2, 3, 2, 1, 0, 1, 2, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 2,
-        3, 2, 1, 0, 1, 2, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, 1,  0,  1,  2,  3,  4,  3,  2,  1,  0,  1,  2,  3,  4,  3,  2,  1,  0,  1,
+        2,  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3,  4,  3,  2,  1,  0,  1,  2,  -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, 3,  2,  3,  2,  1,  0,  1,  2,  -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, 2,  3,  2,  1,  0,  1,  2,  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     }};
     if (atomic_number >= default_valences.size()) {
         return std::nullopt;
@@ -1622,9 +2253,8 @@ int gasteiger_count_atom_electrons(const OEChem::OEAtomBase& atom) {
     lone_pair_electrons = std::max(lone_pair_electrons, 0);
     auto electrons = (*default_valence - degree) + lone_pair_electrons;
     if (electrons > 1) {
-        const auto unsaturations =
-            static_cast<int>(atom.GetExplicitValence())
-            - static_cast<int>(explicit_neighbor_count(atom));
+        const auto unsaturations = static_cast<int>(atom.GetExplicitValence()) -
+                                   static_cast<int>(explicit_neighbor_count(atom));
         if (unsaturations > 1) {
             electrons = 1;
         }
@@ -1635,8 +2265,8 @@ int gasteiger_count_atom_electrons(const OEChem::OEAtomBase& atom) {
 bool is_gasteiger_conjugation_candidate(const OEChem::OEAtomBase& atom) {
     const auto atomic_number = static_cast<std::uint32_t>(atom.GetAtomicNum());
     const auto default_valence = gasteiger_default_valence(atomic_number);
-    if (atom.GetFormalCharge() == 0 && default_valence.has_value() && *default_valence >= 0
-        && static_cast<int>(atom.GetValence()) > *default_valence) {
+    if (atom.GetFormalCharge() == 0 && default_valence.has_value() && *default_valence >= 0 &&
+        static_cast<int>(atom.GetValence()) > *default_valence) {
         return false;
     }
 
@@ -1645,25 +2275,22 @@ bool is_gasteiger_conjugation_candidate(const OEChem::OEAtomBase& atom) {
         return false;
     }
 
-    return (atomic_number <= 10u || (*outer_electrons != 5 && *outer_electrons != 6)
-            || (*outer_electrons == 6 && atom.GetDegree() < 2u))
-           && gasteiger_count_atom_electrons(atom) > 0;
+    return (atomic_number <= 10u || (*outer_electrons != 5 && *outer_electrons != 6) ||
+            (*outer_electrons == 6 && atom.GetDegree() < 2u)) &&
+           gasteiger_count_atom_electrons(atom) > 0;
 }
 
 double gasteiger_bond_valence_contribution(const OEChem::OEBondBase& bond) {
     return bond.IsAromatic() ? 1.5 : static_cast<double>(bond.GetOrder());
 }
 
-std::pair<std::size_t, std::size_t> gasteiger_bond_key(
-    std::size_t first,
-    std::size_t second) {
+std::pair<std::size_t, std::size_t> gasteiger_bond_key(std::size_t first, std::size_t second) {
     return first < second ? std::make_pair(first, second) : std::make_pair(second, first);
 }
 
 std::set<std::pair<std::size_t, std::size_t>> compute_gasteiger_conjugated_bond_keys(
     const std::vector<OEChem::OEAtomBase*>& atoms,
-    const std::vector<std::vector<std::pair<std::size_t, const OEChem::OEBondBase*>>>&
-        atom_bonds) {
+    const std::vector<std::vector<std::pair<std::size_t, const OEChem::OEBondBase*>>>& atom_bonds) {
     // RDKit's Gasteiger formal-charge split consumes MolOps::setConjugation().
     // OpenEye does not expose that flag here, so mirror the RDKit marking pass.
     std::set<std::pair<std::size_t, std::size_t>> conjugated_bonds;
@@ -1687,18 +2314,18 @@ std::set<std::pair<std::size_t, std::size_t>> compute_gasteiger_conjugated_bond_
         }
 
         for (const auto& first_bond : atom_bonds[atom_index]) {
-            if (first_bond.second == nullptr
-                || gasteiger_bond_valence_contribution(*first_bond.second) < 1.5
-                || atoms[first_bond.first] == nullptr
-                || !is_gasteiger_conjugation_candidate(*atoms[first_bond.first])) {
+            if (first_bond.second == nullptr ||
+                gasteiger_bond_valence_contribution(*first_bond.second) < 1.5 ||
+                atoms[first_bond.first] == nullptr ||
+                !is_gasteiger_conjugation_candidate(*atoms[first_bond.first])) {
                 continue;
             }
 
             for (const auto& second_bond : atom_bonds[atom_index]) {
-                if (second_bond.second == nullptr || second_bond.second == first_bond.second
-                    || atoms[second_bond.first] == nullptr
-                    || atoms[second_bond.first]->GetDegree() > 3u
-                    || !is_gasteiger_conjugation_candidate(*atoms[second_bond.first])) {
+                if (second_bond.second == nullptr || second_bond.second == first_bond.second ||
+                    atoms[second_bond.first] == nullptr ||
+                    atoms[second_bond.first]->GetDegree() > 3u ||
+                    !is_gasteiger_conjugation_candidate(*atoms[second_bond.first])) {
                     continue;
                 }
 
@@ -1712,8 +2339,7 @@ std::set<std::pair<std::size_t, std::size_t>> compute_gasteiger_conjugated_bond_
 
 bool atom_has_gasteiger_conjugated_bond(
     std::size_t atom_index,
-    const std::vector<std::vector<std::pair<std::size_t, const OEChem::OEBondBase*>>>&
-        atom_bonds,
+    const std::vector<std::vector<std::pair<std::size_t, const OEChem::OEBondBase*>>>& atom_bonds,
     const std::set<std::pair<std::size_t, std::size_t>>& conjugated_bonds) {
     for (const auto& neighbor : atom_bonds[atom_index]) {
         if (conjugated_bonds.count(gasteiger_bond_key(atom_index, neighbor.first)) != 0u) {
@@ -1725,8 +2351,7 @@ bool atom_has_gasteiger_conjugated_bond(
 
 void split_gasteiger_formal_charges(
     const std::vector<OEChem::OEAtomBase*>& atoms,
-    const std::vector<std::vector<std::pair<std::size_t, const OEChem::OEBondBase*>>>&
-        atom_bonds,
+    const std::vector<std::vector<std::pair<std::size_t, const OEChem::OEBondBase*>>>& atom_bonds,
     const std::set<std::pair<std::size_t, std::size_t>>& conjugated_bonds,
     std::vector<double>& charges) {
     static constexpr double eps = 1.0e-12;
@@ -1744,22 +2369,22 @@ void split_gasteiger_formal_charges(
 
         markers.push_back(atom_index);
         for (const auto& first_bond : atom_bonds[atom_index]) {
-            if (first_bond.second == nullptr
-                || conjugated_bonds.count(gasteiger_bond_key(atom_index, first_bond.first)) == 0u) {
+            if (first_bond.second == nullptr ||
+                conjugated_bonds.count(gasteiger_bond_key(atom_index, first_bond.first)) == 0u) {
                 continue;
             }
 
             const auto center_index = first_bond.first;
             for (const auto& second_bond : atom_bonds[center_index]) {
-                if (second_bond.second == nullptr || second_bond.second == first_bond.second
-                    || conjugated_bonds.count(gasteiger_bond_key(center_index, second_bond.first))
-                           == 0u) {
+                if (second_bond.second == nullptr || second_bond.second == first_bond.second ||
+                    conjugated_bonds.count(gasteiger_bond_key(center_index, second_bond.first)) ==
+                        0u) {
                     continue;
                 }
 
                 const auto terminal_index = second_bond.first;
-                if (atoms[terminal_index] != nullptr
-                    && atoms[terminal_index]->GetAtomicNum() == atom->GetAtomicNum()) {
+                if (atoms[terminal_index] != nullptr &&
+                    atoms[terminal_index]->GetAtomicNum() == atom->GetAtomicNum()) {
                     formal_charge += static_cast<double>(atoms[terminal_index]->GetFormalCharge());
                     markers.push_back(terminal_index);
                 }
@@ -1819,9 +2444,8 @@ std::vector<bool> rdkit_gasteiger_nan_atom_mask(
         // this mode missing like linear "Be sp"), or when it is hypervalent
         // (degree > 4, e.g. the Si of [SiH5-], whose mode still resolves). RDKit
         // NaNs such an atom's whole connected component.
-        if (atoms[i] != nullptr && atoms[i]->GetDegree() > 0u
-            && (std::string(atom_parameters[i].element) == "X"
-                || atoms[i]->GetDegree() > 4u)) {
+        if (atoms[i] != nullptr && atoms[i]->GetDegree() > 0u &&
+            (std::string(atom_parameters[i].element) == "X" || atoms[i]->GetDegree() > 4u)) {
             bad_component[static_cast<std::size_t>(component[i])] = true;
         }
     }
@@ -1834,9 +2458,8 @@ std::vector<bool> rdkit_gasteiger_nan_atom_mask(
 
 } // namespace
 
-MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
-    const OEChem::OEMolBase& mol,
-    bool suppress_hydrogens) {
+detail::MordredGasteigerAtomCharges detail::compute_gasteiger_atom_charges(
+    const OEChem::OEMolBase& mol, bool suppress_hydrogens) {
     static constexpr double ionxh = 20.02;
     static constexpr double damp_scale = 0.5;
     static constexpr double initial_damp = 0.5;
@@ -1899,10 +2522,9 @@ MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
             gasteiger_element_symbol(static_cast<std::uint32_t>(atoms[atom_index]->GetAtomicNum())),
             gasteiger_mode(*atoms[atom_index], has_conjugated_bond));
         atom_parameters.push_back(parameters);
-        ion_x[atom_index] =
-            atoms[atom_index]->GetAtomicNum() == 1u
-                ? ionxh
-                : parameters.a + parameters.b + parameters.c;
+        ion_x[atom_index] = atoms[atom_index]->GetAtomicNum() == 1u
+                                ? ionxh
+                                : parameters.a + parameters.b + parameters.c;
     }
 
     const auto& hydrogen_parameters = lookup_gasteiger_parameters("H", "*");
@@ -1910,10 +2532,9 @@ MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
     for (unsigned int iteration = 0u; iteration < iterations; ++iteration) {
         for (std::size_t atom_index = 0u; atom_index < atoms.size(); ++atom_index) {
             const auto& parameters = atom_parameters[atom_index];
-            energies[atom_index] = parameters.a
-                                   + charges[atom_index]
-                                         * (parameters.b
-                                            + parameters.c * charges[atom_index]);
+            energies[atom_index] =
+                parameters.a +
+                charges[atom_index] * (parameters.b + parameters.c * charges[atom_index]);
         }
 
         for (std::size_t atom_index = 0u; atom_index < atoms.size(); ++atom_index) {
@@ -1923,8 +2544,8 @@ MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
                 const auto dx = energies[neighbor_index] - energies[atom_index];
                 const auto sign = dx < 0.0 ? 0 : 1;
                 delta_charge +=
-                    dx / (static_cast<double>(sign) * (ion_x[atom_index] - ion_x[neighbor_index])
-                          + ion_x[neighbor_index]);
+                    dx / (static_cast<double>(sign) * (ion_x[atom_index] - ion_x[neighbor_index]) +
+                          ion_x[neighbor_index]);
             }
 
             const auto implicit_hydrogens =
@@ -1933,10 +2554,9 @@ MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
                 const auto hydrogen_charge =
                     hydrogen_charges[atom_index] / static_cast<double>(implicit_hydrogens);
                 const auto hydrogen_energy =
-                    hydrogen_parameters.a
-                    + hydrogen_charge
-                          * (hydrogen_parameters.b
-                             + hydrogen_parameters.c * hydrogen_charge);
+                    hydrogen_parameters.a +
+                    hydrogen_charge *
+                        (hydrogen_parameters.b + hydrogen_parameters.c * hydrogen_charge);
                 const auto dx = hydrogen_energy - energies[atom_index];
                 const auto sign = dx < 0.0 ? 0 : 1;
                 const auto hydrogen_delta =
@@ -1955,7 +2575,7 @@ MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
     // charge-flowing atom lacks a Gasteiger parameter. Charge flows along bonds
     // and cannot cross components, so only the component containing the
     // parameterless atom is NaN. Mordred 1.2.0 delegates to RDKit so it also
-    // produces per-component NaN. OEFP matches this behavior. Downstream PEOE_VSA
+    // produces per-component NaN. This implementation matches it. Downstream PEOE_VSA
     // binning routes NaN to the open tail bin (PEOE_VSA14).
     const auto nan_mask = rdkit_gasteiger_nan_atom_mask(atoms, atom_bonds, atom_parameters);
     for (std::size_t i = 0u; i < charges.size(); ++i) {
@@ -1964,14 +2584,13 @@ MordredGasteigerAtomCharges compute_gasteiger_atom_charges(
         }
     }
 
-    return MordredGasteigerAtomCharges{
-        std::move(charges),
-        std::move(hydrogen_charges),
-        std::move(atom_ids)};
+    return detail::MordredGasteigerAtomCharges{std::move(charges), std::move(hydrogen_charges),
+                                               std::move(atom_ids)};
 }
 
-MordredGasteigerAtomCharges compute_gasteiger_atom_charges(const OEChem::OEMolBase& mol) {
-    return compute_gasteiger_atom_charges(mol, true);
+detail::MordredGasteigerAtomCharges detail::compute_gasteiger_atom_charges(
+    const OEChem::OEMolBase& mol) {
+    return detail::compute_gasteiger_atom_charges(mol, true);
 }
 
 namespace {
@@ -2010,7 +2629,7 @@ std::optional<double> compute_mordred_mol_wt(const OEChem::OEMolBase& mol) {
         if (!atom_mass.has_value()) {
             return std::nullopt;
         }
-        if (is_hydrogen(*atom)) {
+        if (detail::is_hydrogen(*atom)) {
             weight += *atom_mass;
             continue;
         }
@@ -2052,8 +2671,7 @@ std::uint32_t count_smarts_matches(const OEChem::OEMolBase& mol, const char* sma
     }
 
     std::uint32_t count = 0u;
-    for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(mol, false); match;
-         ++match) {
+    for (OESystem::OEIter<OEChem::OEMatchBase> match = search.Match(mol, false); match; ++match) {
         ++count;
     }
     return count;
@@ -2077,8 +2695,8 @@ std::optional<double> compute_filter_it_log_s(const OEChem::OEMolBase& mol) {
 
     double log_s = 0.89823 - 0.10369 * std::sqrt(*molecular_weight);
     for (const auto& pattern : mordred_log_s_patterns()) {
-        log_s += static_cast<double>(count_smarts_matches(working_mol, pattern.smarts))
-                 * pattern.coefficient;
+        log_s += static_cast<double>(count_smarts_matches(working_mol, pattern.smarts)) *
+                 pattern.coefficient;
     }
     return log_s;
 }
@@ -2091,19 +2709,19 @@ void count_carbon_type(MordredFirstBatchValues& values, const OEChem::OEAtomBase
     const auto carbon_degree = carbon_neighbor_count(atom);
     const auto bucket = carbon_degree < 5u ? static_cast<std::size_t>(carbon_degree) : 4u;
     switch (atom.GetHyb()) {
-    case OEChem::OEHybridization::sp:
-        ++values.sp1_carbons_by_carbon_degree[bucket];
-        break;
-    case OEChem::OEHybridization::sp2:
-        ++values.sp2_carbons_by_carbon_degree[bucket];
-        ++values.sp2_carbons;
-        break;
-    case OEChem::OEHybridization::sp3:
-        ++values.sp3_carbons_by_carbon_degree[bucket];
-        ++values.sp3_carbons;
-        break;
-    default:
-        break;
+        case OEChem::OEHybridization::sp:
+            ++values.sp1_carbons_by_carbon_degree[bucket];
+            break;
+        case OEChem::OEHybridization::sp2:
+            ++values.sp2_carbons_by_carbon_degree[bucket];
+            ++values.sp2_carbons;
+            break;
+        case OEChem::OEHybridization::sp3:
+            ++values.sp3_carbons_by_carbon_degree[bucket];
+            ++values.sp3_carbons;
+            break;
+        default:
+            break;
     }
 }
 
@@ -2136,7 +2754,7 @@ MordredFirstBatchValues compute_first_batch_values(const OEChem::OEMolBase& work
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = working_mol.GetAtoms(); atom; ++atom) {
         const auto atomic_number = static_cast<std::uint32_t>(atom->GetAtomicNum());
-        if (is_hydrogen(*atom)) {
+        if (detail::is_hydrogen(*atom)) {
             continue;
         }
 
@@ -2159,45 +2777,46 @@ MordredFirstBatchValues compute_first_batch_values(const OEChem::OEMolBase& work
         count_carbon_type(values, *atom);
 
         switch (atomic_number) {
-        case 5u:
-            ++values.boron;
-            break;
-        case 6u:
-            ++values.carbon;
-            break;
-        case 7u:
-            ++values.nitrogen;
-            break;
-        case 8u:
-            ++values.oxygen;
-            break;
-        case 9u:
-            ++values.fluorine;
-            break;
-        case 15u:
-            ++values.phosphorus;
-            break;
-        case 16u:
-            ++values.sulfur;
-            break;
-        case 17u:
-            ++values.chlorine;
-            break;
-        case 35u:
-            ++values.bromine;
-            break;
-        case 53u:
-            ++values.iodine;
-            break;
-        default:
-            break;
+            case 5u:
+                ++values.boron;
+                break;
+            case 6u:
+                ++values.carbon;
+                break;
+            case 7u:
+                ++values.nitrogen;
+                break;
+            case 8u:
+                ++values.oxygen;
+                break;
+            case 9u:
+                ++values.fluorine;
+                break;
+            case 15u:
+                ++values.phosphorus;
+                break;
+            case 16u:
+                ++values.sulfur;
+                break;
+            case 17u:
+                ++values.chlorine;
+                break;
+            case 35u:
+                ++values.bromine;
+                break;
+            case 53u:
+                ++values.iodine;
+                break;
+            default:
+                break;
         }
     }
 
     for (OESystem::OEIter<OEChem::OEBondBase> bond = working_mol.GetBonds(); bond; ++bond) {
         const auto* begin = bond->GetBgn();
         const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+        if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+            detail::is_hydrogen(*end)) {
             continue;
         }
 
@@ -2230,10 +2849,9 @@ double compute_fragment_complexity(const MordredFirstBatchValues& values) {
     const auto atom_count = static_cast<std::int64_t>(values.heavy_atoms);
     const auto bond_count = static_cast<std::int64_t>(values.heavy_bonds);
     const auto topology_term = bond_count * bond_count - atom_count * atom_count + atom_count;
-    const auto absolute_topology_term =
-        topology_term < 0 ? -topology_term : topology_term;
-    return static_cast<double>(absolute_topology_term)
-           + static_cast<double>(values.hetero_atoms) / 100.0;
+    const auto absolute_topology_term = topology_term < 0 ? -topology_term : topology_term;
+    return static_cast<double>(absolute_topology_term) +
+           static_cast<double>(values.hetero_atoms) / 100.0;
 }
 
 using AtomicPropertyGetter = std::optional<double> (*)(std::uint32_t);
@@ -2246,9 +2864,8 @@ OEChem::OEGraphMol explicit_hydrogen_copy(const OEChem::OEMolBase& mol) {
     return working_mol;
 }
 
-std::optional<double> normalized_property_sum(
-    const OEChem::OEMolBase& mol,
-    AtomicPropertyGetter getter) {
+std::optional<double> normalized_property_sum(const OEChem::OEMolBase& mol,
+                                              AtomicPropertyGetter getter) {
     const auto carbon = getter(6u);
     if (!carbon.has_value()) {
         return std::nullopt;
@@ -2288,9 +2905,7 @@ std::uint32_t count_bonds(const OEChem::OEMolBase& mol) {
     return count;
 }
 
-std::optional<double> sum_atom_property(
-    const OEChem::OEMolBase& mol,
-    AtomicPropertyGetter getter) {
+std::optional<double> sum_atom_property(const OEChem::OEMolBase& mol, AtomicPropertyGetter getter) {
     double sum = 0.0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         const auto value = getter(static_cast<std::uint32_t>(atom->GetAtomicNum()));
@@ -2393,16 +3008,13 @@ std::uint32_t ring_basis_count(const OEChem::OEMolBase& mol, bool aromatic_only)
     return rings;
 }
 
-bool has_graph_edge(
-    const std::vector<std::unordered_set<std::size_t>>& adjacency_sets,
-    std::size_t left,
-    std::size_t right) {
+bool has_graph_edge(const std::vector<std::unordered_set<std::size_t>>& adjacency_sets,
+                    std::size_t left, std::size_t right) {
     return adjacency_sets[left].find(right) != adjacency_sets[left].end();
 }
 
-bool is_chordless_cycle(
-    const std::vector<std::size_t>& cycle,
-    const std::vector<std::unordered_set<std::size_t>>& adjacency_sets) {
+bool is_chordless_cycle(const std::vector<std::size_t>& cycle,
+                        const std::vector<std::unordered_set<std::size_t>>& adjacency_sets) {
     for (std::size_t i = 0u; i < cycle.size(); ++i) {
         for (std::size_t j = i + 2u; j < cycle.size(); ++j) {
             if (i == 0u && j + 1u == cycle.size()) {
@@ -2433,8 +3045,7 @@ std::uint64_t edge_key(std::size_t left, std::size_t right) {
 
 std::vector<std::uint64_t> cycle_edge_vector(
     const std::vector<std::size_t>& cycle,
-    const std::unordered_map<std::uint64_t, std::size_t>& edge_indices,
-    std::size_t word_count) {
+    const std::unordered_map<std::uint64_t, std::size_t>& edge_indices, std::size_t word_count) {
     std::vector<std::uint64_t> bits(word_count, 0u);
     for (std::size_t i = 0u; i < cycle.size(); ++i) {
         const auto next = (i + 1u) % cycle.size();
@@ -2456,9 +3067,8 @@ std::vector<std::size_t> cycle_edge_indices(
     return edges;
 }
 
-bool bit_vector_is_subset(
-    const std::vector<std::uint64_t>& left,
-    const std::vector<std::uint64_t>& right) {
+bool bit_vector_is_subset(const std::vector<std::uint64_t>& left,
+                          const std::vector<std::uint64_t>& right) {
     for (std::size_t index = 0u; index < left.size(); ++index) {
         if ((left[index] & ~right[index]) != 0u) {
             return false;
@@ -2467,15 +3077,15 @@ bool bit_vector_is_subset(
     return true;
 }
 
-void bit_vector_or_into(std::vector<std::uint64_t>& target, const std::vector<std::uint64_t>& source) {
+void bit_vector_or_into(std::vector<std::uint64_t>& target,
+                        const std::vector<std::uint64_t>& source) {
     for (std::size_t index = 0u; index < target.size(); ++index) {
         target[index] |= source[index];
     }
 }
 
-std::uint32_t bit_vector_overlap_count(
-    const std::vector<std::uint64_t>& left,
-    const std::vector<std::uint64_t>& right) {
+std::uint32_t bit_vector_overlap_count(const std::vector<std::uint64_t>& left,
+                                       const std::vector<std::uint64_t>& right) {
     std::uint32_t count = 0u;
     for (std::size_t index = 0u; index < left.size(); ++index) {
         auto value = left[index] & right[index];
@@ -2491,14 +3101,11 @@ bool contains_edge(const std::vector<std::size_t>& edges, std::size_t edge) {
     return std::find(edges.begin(), edges.end(), edge) != edges.end();
 }
 
-void enumerate_chordless_cycles(
-    std::size_t start,
-    std::size_t current,
-    const std::vector<std::vector<std::size_t>>& adjacency,
-    const std::vector<std::unordered_set<std::size_t>>& adjacency_sets,
-    std::vector<std::size_t>& path,
-    std::vector<bool>& in_path,
-    std::set<std::vector<std::size_t>>& cycles) {
+void enumerate_chordless_cycles(std::size_t start, std::size_t current,
+                                const std::vector<std::vector<std::size_t>>& adjacency,
+                                const std::vector<std::unordered_set<std::size_t>>& adjacency_sets,
+                                std::vector<std::size_t>& path, std::vector<bool>& in_path,
+                                std::set<std::vector<std::size_t>>& cycles) {
     for (const auto neighbor : adjacency[current]) {
         if (neighbor == start) {
             if (path.size() >= 3u && is_chordless_cycle(path, adjacency_sets)) {
@@ -2512,19 +3119,18 @@ void enumerate_chordless_cycles(
 
         in_path[neighbor] = true;
         path.push_back(neighbor);
-        enumerate_chordless_cycles(start, neighbor, adjacency, adjacency_sets, path, in_path, cycles);
+        enumerate_chordless_cycles(start, neighbor, adjacency, adjacency_sets, path, in_path,
+                                   cycles);
         path.pop_back();
         in_path[neighbor] = false;
     }
 }
 
-void fast_find_ring_cycles_dfs(
-    std::size_t atom,
-    std::optional<std::size_t> from_atom,
-    const std::vector<std::vector<std::size_t>>& adjacency,
-    std::vector<std::uint8_t>& atom_colors,
-    std::vector<std::size_t>& traversal_order,
-    std::vector<std::vector<std::size_t>>& cycles) {
+void fast_find_ring_cycles_dfs(std::size_t atom, std::optional<std::size_t> from_atom,
+                               const std::vector<std::vector<std::size_t>>& adjacency,
+                               std::vector<std::uint8_t>& atom_colors,
+                               std::vector<std::size_t>& traversal_order,
+                               std::vector<std::vector<std::size_t>>& cycles) {
     atom_colors[atom] = 1u;
     traversal_order.push_back(atom);
 
@@ -2533,15 +3139,13 @@ void fast_find_ring_cycles_dfs(
             if (adjacency[neighbor].size() < 2u) {
                 atom_colors[neighbor] = 2u;
             } else {
-                fast_find_ring_cycles_dfs(
-                    neighbor, atom, adjacency, atom_colors, traversal_order, cycles);
+                fast_find_ring_cycles_dfs(neighbor, atom, adjacency, atom_colors, traversal_order,
+                                          cycles);
             }
-        } else if (
-            atom_colors[neighbor] == 1u && from_atom.has_value() && neighbor != *from_atom) {
+        } else if (atom_colors[neighbor] == 1u && from_atom.has_value() && neighbor != *from_atom) {
             std::vector<std::size_t> cycle;
             for (auto reverse = traversal_order.rbegin();
-                 reverse != traversal_order.rend() && *reverse != neighbor;
-                 ++reverse) {
+                 reverse != traversal_order.rend() && *reverse != neighbor; ++reverse) {
                 cycle.push_back(*reverse);
             }
             cycle.push_back(neighbor);
@@ -2568,8 +3172,8 @@ std::vector<std::vector<std::size_t>> fast_find_ring_cycles(
         }
 
         std::vector<std::size_t> traversal_order;
-        fast_find_ring_cycles_dfs(
-            atom, std::nullopt, adjacency, atom_colors, traversal_order, cycles);
+        fast_find_ring_cycles_dfs(atom, std::nullopt, adjacency, atom_colors, traversal_order,
+                                  cycles);
     }
     return cycles;
 }
@@ -2582,11 +3186,8 @@ bool needs_complete_graph_fast_find_fallback(
 
     const auto expected_degree = adjacency.size() - 1u;
     const auto is_complete = std::all_of(
-        adjacency.begin(),
-        adjacency.end(),
-        [expected_degree](const auto& neighbors) {
-            return neighbors.size() == expected_degree;
-        });
+        adjacency.begin(), adjacency.end(),
+        [expected_degree](const auto& neighbors) { return neighbors.size() == expected_degree; });
     if (!is_complete) {
         return false;
     }
@@ -2598,8 +3199,7 @@ bool needs_complete_graph_fast_find_fallback(
 
 std::vector<std::size_t> rdkit_like_symmetrized_ring_indices(
     const std::vector<std::vector<std::size_t>>& sorted_cycles,
-    const std::unordered_map<std::uint64_t, std::size_t>& edge_indices,
-    std::size_t word_count) {
+    const std::unordered_map<std::uint64_t, std::size_t>& edge_indices, std::size_t word_count) {
     std::vector<std::vector<std::uint64_t>> bit_cycles;
     std::vector<std::vector<std::size_t>> edge_cycles;
     bit_cycles.reserve(sorted_cycles.size());
@@ -2683,8 +3283,8 @@ std::vector<std::size_t> rdkit_like_symmetrized_ring_indices(
             continue;
         }
         for (std::size_t ring_index = 0u; ring_index < sorted_cycles.size(); ++ring_index) {
-            if (!keep[ring_index]
-                || sorted_cycles[ring_index].size() != sorted_cycles[extra_index].size()) {
+            if (!keep[ring_index] ||
+                sorted_cycles[ring_index].size() != sorted_cycles[extra_index].size()) {
                 continue;
             }
 
@@ -2733,22 +3333,14 @@ void add_ring_count(MordredRingCountSummary& summary, std::size_t size) {
     }
 }
 
-void add_ring_count_values(
-    MordredRingCountValues& values,
-    const std::vector<std::size_t>& ring,
-    const std::vector<MordredRingAtomProperties>& atom_properties) {
+void add_ring_count_values(MordredRingCountValues& values, const std::vector<std::size_t>& ring,
+                           const std::vector<MordredRingAtomProperties>& atom_properties) {
     const auto has_hetero = std::any_of(
-        ring.begin(),
-        ring.end(),
-        [&atom_properties](std::size_t atom) {
-            return atom_properties[atom].atomic_number != 6u;
-        });
+        ring.begin(), ring.end(),
+        [&atom_properties](std::size_t atom) { return atom_properties[atom].atomic_number != 6u; });
     const auto all_aromatic = std::all_of(
-        ring.begin(),
-        ring.end(),
-        [&atom_properties](std::size_t atom) {
-            return atom_properties[atom].aromatic;
-        });
+        ring.begin(), ring.end(),
+        [&atom_properties](std::size_t atom) { return atom_properties[atom].aromatic; });
 
     add_ring_count(values.all, ring.size());
     if (has_hetero) {
@@ -2800,15 +3392,12 @@ std::vector<std::vector<std::size_t>> compute_component_base_ring_cycles(
         enumerate_chordless_cycles(start, start, adjacency, adjacency_sets, path, in_path, cycles);
     }
     std::vector<std::vector<std::size_t>> sorted_cycles(cycles.begin(), cycles.end());
-    std::sort(
-        sorted_cycles.begin(),
-        sorted_cycles.end(),
-        [](const auto& left, const auto& right) {
-            if (left.size() != right.size()) {
-                return left.size() < right.size();
-            }
-            return left < right;
-        });
+    std::sort(sorted_cycles.begin(), sorted_cycles.end(), [](const auto& left, const auto& right) {
+        if (left.size() != right.size()) {
+            return left.size() < right.size();
+        }
+        return left < right;
+    });
 
     const auto edge_indices = edge_indices_for_adjacency(adjacency);
     const auto word_count = (edge_indices.size() + 63u) / 64u;
@@ -2823,9 +3412,8 @@ std::vector<std::vector<std::size_t>> compute_component_base_ring_cycles(
     return selected_cycles;
 }
 
-std::size_t shared_atom_count(
-    const std::vector<std::size_t>& left,
-    const std::vector<std::size_t>& right) {
+std::size_t shared_atom_count(const std::vector<std::size_t>& left,
+                              const std::vector<std::size_t>& right) {
     std::size_t count = 0u;
     for (const auto atom : left) {
         if (std::find(right.begin(), right.end(), atom) != right.end()) {
@@ -2959,9 +3547,8 @@ std::vector<MordredRingAtomProperties> component_atom_properties(
     return component;
 }
 
-void add_ring_count_summary(
-    MordredRingCountSummary& total,
-    const MordredRingCountSummary& component) {
+void add_ring_count_summary(MordredRingCountSummary& total,
+                            const MordredRingCountSummary& component) {
     total.total += component.total;
     for (std::size_t size = 0u; size < total.by_size.size(); ++size) {
         total.by_size[size] += component.by_size[size];
@@ -3024,15 +3611,13 @@ MordredRingCountValueSets compute_ring_count_value_sets(const OEChem::OEMolBase&
         const auto base_cycles = compute_component_base_ring_cycles(component_adjacency_values);
         add_ring_count_values(values.base, count_ring_values(base_cycles, component_properties));
         add_ring_count_values(
-            values.fused,
-            count_ring_values(fused_ring_systems(base_cycles), component_properties));
+            values.fused, count_ring_values(fused_ring_systems(base_cycles), component_properties));
     }
     return values;
 }
 
-std::optional<double> compute_vabc(
-    const OEChem::OEMolBase& explicit_mol,
-    const OEChem::OEMolBase& ring_mol) {
+std::optional<double> compute_vabc(const OEChem::OEMolBase& explicit_mol,
+                                   const OEChem::OEMolBase& ring_mol) {
     const auto atom_volume = sum_atom_property(explicit_mol, bondi_atom_volume);
     if (!atom_volume.has_value()) {
         return std::nullopt;
@@ -3041,11 +3626,9 @@ std::optional<double> compute_vabc(
     const auto bond_count = count_bonds(explicit_mol);
     const auto aromatic_rings = ring_basis_count(ring_mol, true);
     const auto total_rings = ring_basis_count(ring_mol, false);
-    const auto aliphatic_rings =
-        total_rings > aromatic_rings ? total_rings - aromatic_rings : 0u;
-    return *atom_volume - 5.92 * static_cast<double>(bond_count)
-           - 14.7 * static_cast<double>(aromatic_rings)
-           - 3.8 * static_cast<double>(aliphatic_rings);
+    const auto aliphatic_rings = total_rings > aromatic_rings ? total_rings - aromatic_rings : 0u;
+    return *atom_volume - 5.92 * static_cast<double>(bond_count) -
+           14.7 * static_cast<double>(aromatic_rings) - 3.8 * static_cast<double>(aliphatic_rings);
 }
 
 double matrix_sum(const std::vector<double>& matrix) {
@@ -3064,10 +3647,8 @@ double matrix_trace(const std::vector<double>& matrix, std::size_t size) {
     return trace;
 }
 
-std::vector<double> multiply_square_matrices(
-    const std::vector<double>& left,
-    const std::vector<double>& right,
-    std::size_t size) {
+std::vector<double> multiply_square_matrices(const std::vector<double>& left,
+                                             const std::vector<double>& right, std::size_t size) {
     std::vector<double> product(size * size, 0.0);
     for (std::size_t row = 0u; row < size; ++row) {
         for (std::size_t shared = 0u; shared < size; ++shared) {
@@ -3086,7 +3667,7 @@ std::vector<double> multiply_square_matrices(
 MordredWalkCountValues compute_walk_count_values(const OEChem::OEMolBase& mol) {
     std::unordered_map<unsigned int, std::size_t> heavy_atom_indices;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (!is_hydrogen(*atom)) {
+        if (!detail::is_hydrogen(*atom)) {
             heavy_atom_indices.emplace(atom->GetIdx(), heavy_atom_indices.size());
         }
     }
@@ -3096,7 +3677,8 @@ MordredWalkCountValues compute_walk_count_values(const OEChem::OEMolBase& mol) {
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const auto* begin = bond->GetBgn();
         const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+        if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+            detail::is_hydrogen(*end)) {
             continue;
         }
 
@@ -3188,11 +3770,11 @@ double mordred_bond_order(const OEChem::OEBondBase& bond) {
 
 } // namespace
 
-MordredHeavyAtomGraph build_mordred_heavy_atom_graph(const OEChem::OEMolBase& mol) {
-    MordredHeavyAtomGraph graph;
+detail::MordredHeavyAtomGraph detail::build_mordred_heavy_atom_graph(const OEChem::OEMolBase& mol) {
+    detail::MordredHeavyAtomGraph graph;
     std::unordered_map<unsigned int, std::size_t> heavy_atom_indices;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        if (is_hydrogen(*atom)) {
+        if (detail::is_hydrogen(*atom)) {
             continue;
         }
         heavy_atom_indices.emplace(atom->GetIdx(), graph.atoms.size());
@@ -3203,7 +3785,8 @@ MordredHeavyAtomGraph build_mordred_heavy_atom_graph(const OEChem::OEMolBase& mo
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const auto* begin = bond->GetBgn();
         const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+        if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+            detail::is_hydrogen(*end)) {
             continue;
         }
 
@@ -3223,8 +3806,8 @@ MordredHeavyAtomGraph build_mordred_heavy_atom_graph(const OEChem::OEMolBase& mo
         const auto [left_begin, left_end] = graph.bonds[left];
         for (std::size_t right = left + 1u; right < graph.bonds.size(); ++right) {
             const auto [right_begin, right_end] = graph.bonds[right];
-            if (left_begin == right_begin || left_begin == right_end || left_end == right_begin
-                || left_end == right_end) {
+            if (left_begin == right_begin || left_begin == right_end || left_end == right_begin ||
+                left_end == right_end) {
                 graph.bond_neighbors[left].push_back(right);
                 graph.bond_neighbors[right].push_back(left);
             }
@@ -3233,7 +3816,7 @@ MordredHeavyAtomGraph build_mordred_heavy_atom_graph(const OEChem::OEMolBase& mo
     return graph;
 }
 
-std::vector<std::vector<const OEChem::OEAtomBase*>> compute_symmetrized_sssr_rings(
+std::vector<std::vector<const OEChem::OEAtomBase*>> detail::compute_symmetrized_sssr_rings(
     const OEChem::OEMolBase& mol) {
     // Build the heavy-atom adjacency exactly as compute_ring_count_value_sets
     // does, then delegate to the shared symmetrized-SSSR selection so the ring
@@ -3318,22 +3901,20 @@ InformationContentGraph build_information_content_graph(const OEChem::OEMolBase&
 
     for (std::size_t atom_index = 0u; atom_index < graph.atoms.size(); ++atom_index) {
         auto& neighbors = graph.atoms[atom_index].neighbors;
-        std::stable_sort(
-            neighbors.begin(),
-            neighbors.end(),
-            [&graph, atom_index](const auto& left, const auto& right) {
-                const auto category = [&graph, atom_index](const auto& neighbor) {
-                    const auto& atom = graph.atoms[neighbor.atom_index];
-                    if (atom.atomic_number == 1u) {
-                        return 2;
-                    }
-                    const auto lhs = atom_index < neighbor.atom_index
-                        ? neighbor.atom_index - atom_index
-                        : atom_index - neighbor.atom_index;
-                    return lhs == 1u ? 0 : 1;
-                };
-                return category(left) < category(right);
-            });
+        std::stable_sort(neighbors.begin(), neighbors.end(),
+                         [&graph, atom_index](const auto& left, const auto& right) {
+                             const auto category = [&graph, atom_index](const auto& neighbor) {
+                                 const auto& atom = graph.atoms[neighbor.atom_index];
+                                 if (atom.atomic_number == 1u) {
+                                     return 2;
+                                 }
+                                 const auto lhs = atom_index < neighbor.atom_index
+                                                      ? neighbor.atom_index - atom_index
+                                                      : atom_index - neighbor.atom_index;
+                                 return lhs == 1u ? 0 : 1;
+                             };
+                             return category(left) < category(right);
+                         });
     }
 
     return graph;
@@ -3362,8 +3943,7 @@ void expand_information_content_tree(
 void collect_information_content_tree_code(
     const InformationContentGraph& graph,
     const std::vector<std::pair<std::size_t, InformationContentTreeNode>>& tree,
-    std::optional<std::size_t> before,
-    InformationContentTrail trail,
+    std::optional<std::size_t> before, InformationContentTrail trail,
     InformationContentAtomCode& code) {
     if (tree.empty()) {
         code.push_back(std::move(trail));
@@ -3374,12 +3954,10 @@ void collect_information_content_tree_code(
         auto next = trail;
         if (before.has_value()) {
             const auto& before_neighbors = graph.atoms[*before].neighbors;
-            const auto found = std::find_if(
-                before_neighbors.begin(),
-                before_neighbors.end(),
-                [src](const InformationContentNeighbor& neighbor) {
-                    return neighbor.atom_index == src;
-                });
+            const auto found = std::find_if(before_neighbors.begin(), before_neighbors.end(),
+                                            [src](const InformationContentNeighbor& neighbor) {
+                                                return neighbor.atom_index == src;
+                                            });
             if (found != before_neighbors.end()) {
                 next.push_back(found->bond_order);
             }
@@ -3390,10 +3968,9 @@ void collect_information_content_tree_code(
     }
 }
 
-InformationContentAtomCode information_content_atom_code(
-    const InformationContentGraph& graph,
-    std::size_t atom_index,
-    std::size_t order) {
+InformationContentAtomCode information_content_atom_code(const InformationContentGraph& graph,
+                                                         std::size_t atom_index,
+                                                         std::size_t order) {
     if (order == 0u) {
         return {{graph.atoms[atom_index].atomic_number}};
     }
@@ -3410,8 +3987,7 @@ InformationContentAtomCode information_content_atom_code(
     return code;
 }
 
-std::optional<double> mordred_information_content_atom_mass(
-    const OEChem::OEAtomBase& atom) {
+std::optional<double> mordred_information_content_atom_mass(const OEChem::OEAtomBase& atom) {
     const auto atomic_number = static_cast<std::uint32_t>(atom.GetAtomicNum());
     const auto isotope = static_cast<std::uint32_t>(atom.GetIsotope());
     if (isotope != 0u) {
@@ -3420,32 +3996,32 @@ std::optional<double> mordred_information_content_atom_mass(
     }
 
     switch (atomic_number) {
-    case 1u:
-        return 1.008;
-    case 6u:
-        return 12.011;
-    case 7u:
-        return 14.007;
-    case 8u:
-        return 15.999;
-    case 9u:
-        return 18.998;
-    case 11u:
-        return 22.99;
-    case 15u:
-        return 30.974;
-    case 16u:
-        return 32.067;
-    case 17u:
-        return 35.453;
-    case 34u:
-        return 78.96;
-    case 35u:
-        return 79.904;
-    case 53u:
-        return 126.904;
-    default:
-        break;
+        case 1u:
+            return 1.008;
+        case 6u:
+            return 12.011;
+        case 7u:
+            return 14.007;
+        case 8u:
+            return 15.999;
+        case 9u:
+            return 18.998;
+        case 11u:
+            return 22.99;
+        case 15u:
+            return 30.974;
+        case 16u:
+            return 32.067;
+        case 17u:
+            return 35.453;
+        case 34u:
+            return 78.96;
+        case 35u:
+            return 79.904;
+        case 53u:
+            return 126.904;
+        default:
+            break;
     }
 
     const auto mass = mordred_mass(atomic_number);
@@ -3455,9 +4031,8 @@ std::optional<double> mordred_information_content_atom_mass(
     return *mass;
 }
 
-std::optional<double> shannon_entropy(
-    const std::vector<double>& class_sizes,
-    const std::vector<double>& weights) {
+std::optional<double> shannon_entropy(const std::vector<double>& class_sizes,
+                                      const std::vector<double>& weights) {
     const double total = std::accumulate(class_sizes.begin(), class_sizes.end(), 0.0);
     if (total <= 0.0) {
         return std::nullopt;
@@ -3485,8 +4060,7 @@ std::optional<double> divide_by_valid_log2(double value, double denominator_argu
     return value / denominator;
 }
 
-MordredInformationContentValues compute_information_content_values(
-    const OEChem::OEMolBase& mol) {
+MordredInformationContentValues compute_information_content_values(const OEChem::OEMolBase& mol) {
     const auto graph = build_information_content_graph(mol);
     MordredInformationContentValues values;
     const auto atom_count = graph.atoms.size();
@@ -3548,8 +4122,8 @@ MordredInformationContentValues compute_information_content_values(
             }
             mass_weights.push_back(*mass);
             z_weights.push_back(
-                class_sizes[class_index]
-                * static_cast<double>(graph.atoms[representative_index].atomic_number));
+                class_sizes[class_index] *
+                static_cast<double>(graph.atoms[representative_index].atomic_number));
         }
 
         if (weights_valid) {
@@ -3561,7 +4135,7 @@ MordredInformationContentValues compute_information_content_values(
     return values;
 }
 
-bool is_connected_heavy_atom_graph(const MordredHeavyAtomGraph& graph) {
+bool is_connected_heavy_atom_graph(const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.atoms.size();
     if (atom_count == 0u) {
         return false;
@@ -3588,7 +4162,7 @@ bool is_connected_heavy_atom_graph(const MordredHeavyAtomGraph& graph) {
 }
 
 std::vector<std::vector<std::size_t>> simple_heavy_atom_adjacency(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     std::vector<std::vector<std::size_t>> adjacency(graph.atoms.size());
     for (std::size_t atom = 0u; atom < graph.adjacency.size(); ++atom) {
         adjacency[atom].reserve(graph.adjacency[atom].size());
@@ -3600,10 +4174,8 @@ std::vector<std::vector<std::size_t>> simple_heavy_atom_adjacency(
     return adjacency;
 }
 
-void add_collapsed_edge(
-    std::vector<std::vector<std::size_t>>& adjacency,
-    std::size_t left,
-    std::size_t right) {
+void add_collapsed_edge(std::vector<std::vector<std::size_t>>& adjacency, std::size_t left,
+                        std::size_t right) {
     if (left == right) {
         return;
     }
@@ -3611,12 +4183,9 @@ void add_collapsed_edge(
     adjacency[right].push_back(left);
 }
 
-void collect_shortest_path_linkers(
-    const std::vector<std::vector<std::size_t>>& collapsed_adjacency,
-    std::size_t atom_count,
-    std::size_t source,
-    std::size_t target,
-    std::vector<bool>& linkers) {
+void collect_shortest_path_linkers(const std::vector<std::vector<std::size_t>>& collapsed_adjacency,
+                                   std::size_t atom_count, std::size_t source, std::size_t target,
+                                   std::vector<bool>& linkers) {
     std::vector<std::size_t> parent(collapsed_adjacency.size(), collapsed_adjacency.size());
     std::vector<std::size_t> queue;
     queue.reserve(collapsed_adjacency.size());
@@ -3650,9 +4219,8 @@ void collect_shortest_path_linkers(
     }
 }
 
-std::optional<double> compute_framework_ratio(
-    const MordredHeavyAtomGraph& graph,
-    std::uint32_t framework_atom_count) {
+std::optional<double> compute_framework_ratio(const detail::MordredHeavyAtomGraph& graph,
+                                              std::uint32_t framework_atom_count) {
     const auto atom_count = graph.atoms.size();
     if (atom_count == 0u || framework_atom_count == 0u) {
         return std::nullopt;
@@ -3676,21 +4244,15 @@ std::optional<double> compute_framework_ratio(
 
     std::vector<std::vector<std::size_t>> collapsed_adjacency(atom_count + rings.size());
     for (const auto& bond : graph.bonds) {
-        add_collapsed_edge(
-            collapsed_adjacency,
-            collapsed_node_for_atom[bond.first],
-            collapsed_node_for_atom[bond.second]);
+        add_collapsed_edge(collapsed_adjacency, collapsed_node_for_atom[bond.first],
+                           collapsed_node_for_atom[bond.second]);
     }
 
     std::vector<bool> linkers(atom_count, false);
     for (std::size_t left = 0u; left < rings.size(); ++left) {
         for (std::size_t right = left + 1u; right < rings.size(); ++right) {
-            collect_shortest_path_linkers(
-                collapsed_adjacency,
-                atom_count,
-                atom_count + left,
-                atom_count + right,
-                linkers);
+            collect_shortest_path_linkers(collapsed_adjacency, atom_count, atom_count + left,
+                                          atom_count + right, linkers);
         }
     }
 
@@ -3698,16 +4260,13 @@ std::optional<double> compute_framework_ratio(
         static_cast<std::size_t>(std::count(linkers.begin(), linkers.end(), true));
     const auto ring_atom_count =
         static_cast<std::size_t>(std::count(ring_atoms.begin(), ring_atoms.end(), true));
-    return static_cast<double>(linker_count + ring_atom_count)
-           / static_cast<double>(framework_atom_count);
+    return static_cast<double>(linker_count + ring_atom_count) /
+           static_cast<double>(framework_atom_count);
 }
 
-void accumulate_molecular_id_paths(
-    const MordredHeavyAtomGraph& graph,
-    std::size_t atom_index,
-    double previous_weight,
-    std::vector<bool>& visited,
-    double& atomic_id) {
+void accumulate_molecular_id_paths(const detail::MordredHeavyAtomGraph& graph,
+                                   std::size_t atom_index, double previous_weight,
+                                   std::vector<bool>& visited, double& atomic_id) {
     constexpr double kWeightLimit = 1.0e20;
     visited[atom_index] = true;
     const auto degree = static_cast<double>(graph.adjacency[atom_index].size());
@@ -3722,19 +4281,14 @@ void accumulate_molecular_id_paths(
         const auto weight = degree * neighbor_degree * previous_weight;
         atomic_id += 1.0 / std::sqrt(weight);
         if (weight < kWeightLimit) {
-            accumulate_molecular_id_paths(
-                graph,
-                neighbor.atom_index,
-                weight,
-                visited,
-                atomic_id);
+            accumulate_molecular_id_paths(graph, neighbor.atom_index, weight, visited, atomic_id);
         }
         visited[neighbor.atom_index] = false;
     }
 }
 
 std::optional<std::vector<double>> compute_mordred_atomic_ids(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     if (!is_connected_heavy_atom_graph(graph)) {
         return std::nullopt;
     }
@@ -3751,7 +4305,7 @@ std::optional<std::vector<double>> compute_mordred_atomic_ids(
 }
 
 std::optional<MordredMolecularIdValues> compute_molecular_id_values(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     const auto atomic_ids = compute_mordred_atomic_ids(graph);
     if (!atomic_ids.has_value()) {
         return std::nullopt;
@@ -3803,29 +4357,26 @@ bool has_mordred_3d_coordinates(const OEChem::OEMolBase& mol) {
     return has_mordred_coordinates(mol, 3u);
 }
 
-DescriptorPrerequisites available_mordred_prerequisites(const OEChem::OEMolBase& mol) {
-    auto prerequisites = kDescriptorPrerequisiteGraph;
+Prerequisites available_mordred_prerequisites(const OEChem::OEMolBase& mol) {
+    auto prerequisites = PREREQUISITE_GRAPH;
     if (has_mordred_2d_coordinates(mol)) {
-        prerequisites |= kDescriptorPrerequisiteCoordinates2D;
+        prerequisites |= PREREQUISITE_COORDINATES_2D;
     }
     if (has_mordred_3d_coordinates(mol)) {
-        prerequisites |= kDescriptorPrerequisiteCoordinates3D;
+        prerequisites |= PREREQUISITE_COORDINATES_3D;
     }
     return prerequisites;
 }
 
-double mordred_3d_distance(
-    const std::array<double, 3>& left,
-    const std::array<double, 3>& right) {
+double mordred_3d_distance(const std::array<double, 3>& left, const std::array<double, 3>& right) {
     const auto dx = left[0] - right[0];
     const auto dy = left[1] - right[1];
     const auto dz = left[2] - right[2];
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-std::optional<Mordred3DAtomSet> build_mordred_3d_atom_set(
-    const OEChem::OEMolBase& mol,
-    bool include_hydrogens) {
+std::optional<Mordred3DAtomSet> build_mordred_3d_atom_set(const OEChem::OEMolBase& mol,
+                                                          bool include_hydrogens) {
     Mordred3DAtomSet atom_set;
     std::vector<std::optional<std::size_t>> selected_by_atom_index(mol.GetMaxAtomIdx());
 
@@ -3863,9 +4414,8 @@ std::optional<Mordred3DAtomSet> build_mordred_3d_atom_set(
     atom_set.adjacency.assign(atom_count * atom_count, 0u);
     for (std::size_t row = 0u; row < atom_count; ++row) {
         for (std::size_t column = row + 1u; column < atom_count; ++column) {
-            const auto distance = mordred_3d_distance(
-                atom_set.atoms[row].coord,
-                atom_set.atoms[column].coord);
+            const auto distance =
+                mordred_3d_distance(atom_set.atoms[row].coord, atom_set.atoms[column].coord);
             atom_set.distances[row * atom_count + column] = distance;
             atom_set.distances[column * atom_count + row] = distance;
         }
@@ -3874,8 +4424,8 @@ std::optional<Mordred3DAtomSet> build_mordred_3d_atom_set(
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const auto begin_index = bond->GetBgnIdx();
         const auto end_index = bond->GetEndIdx();
-        if (begin_index >= selected_by_atom_index.size()
-                || end_index >= selected_by_atom_index.size()) {
+        if (begin_index >= selected_by_atom_index.size() ||
+            end_index >= selected_by_atom_index.size()) {
             continue;
         }
         const auto begin = selected_by_atom_index[begin_index];
@@ -3913,8 +4463,7 @@ std::optional<Mordred3DContext> build_mordred_3d_context(const OEChem::OEMolBase
 }
 
 std::optional<std::vector<double>> mordred_morse_atom_weights(
-    const Mordred3DAtomSet& atom_set,
-    const MordredMoRSEProperty& property) {
+    const Mordred3DAtomSet& atom_set, const MordredMoRSEProperty& property) {
     std::vector<double> weights;
     weights.reserve(atom_set.atoms.size());
 
@@ -3933,10 +4482,9 @@ std::optional<std::vector<double>> mordred_morse_atom_weights(
     return weights;
 }
 
-std::optional<double> compute_mordred_morse_value(
-    const Mordred3DAtomSet& atom_set,
-    const std::vector<double>& weights,
-    std::size_t distance_index) {
+std::optional<double> compute_mordred_morse_value(const Mordred3DAtomSet& atom_set,
+                                                  const std::vector<double>& weights,
+                                                  std::size_t distance_index) {
     const auto atom_count = atom_set.atoms.size();
     if (atom_count <= 1u) {
         return std::nullopt;
@@ -3951,8 +4499,8 @@ std::optional<double> compute_mordred_morse_value(
 
             double kernel = 1.0;
             if (distance_index > 1u) {
-                const auto sr = static_cast<double>(distance_index - 1u)
-                    * atom_set.distances[row * atom_count + column];
+                const auto sr = static_cast<double>(distance_index - 1u) *
+                                atom_set.distances[row * atom_count + column];
                 if (sr == 0.0) {
                     return std::nullopt;
                 }
@@ -3982,10 +4530,7 @@ std::vector<MordredMoRSEValues> compute_mordred_morse_values(
         property_values.suffix = property.suffix;
         for (std::size_t distance_index = 1u; distance_index <= 32u; ++distance_index) {
             property_values.values[distance_index] =
-                compute_mordred_morse_value(
-                    context->all_atom_set,
-                    *weights,
-                    distance_index);
+                compute_mordred_morse_value(context->all_atom_set, *weights, distance_index);
         }
         values.push_back(std::move(property_values));
     }
@@ -4020,9 +4565,8 @@ std::optional<MordredGeometricalIndexValues> compute_geometrical_index_values(
     return values;
 }
 
-std::optional<double> compute_gravitational_index_value(
-    const Mordred3DAtomSet& atom_set,
-    bool pair_only) {
+std::optional<double> compute_gravitational_index_value(const Mordred3DAtomSet& atom_set,
+                                                        bool pair_only) {
     const auto atom_count = atom_set.atoms.size();
     double total = 0.0;
 
@@ -4039,8 +4583,7 @@ std::optional<double> compute_gravitational_index_value(
             if (distance == 0.0) {
                 return std::nullopt;
             }
-            total += atom_set.atoms[row].mass * atom_set.atoms[column].mass
-                / (distance * distance);
+            total += atom_set.atoms[row].mass * atom_set.atoms[column].mass / (distance * distance);
         }
     }
 
@@ -4048,8 +4591,7 @@ std::optional<double> compute_gravitational_index_value(
 }
 
 MordredGravitationalIndexValues compute_gravitational_index_values(
-    const Mordred3DAtomSet& heavy_atom_set,
-    const Mordred3DAtomSet& all_atom_set) {
+    const Mordred3DAtomSet& heavy_atom_set, const Mordred3DAtomSet& all_atom_set) {
     MordredGravitationalIndexValues values;
     values.heavy = compute_gravitational_index_value(heavy_atom_set, false);
     values.all = compute_gravitational_index_value(all_atom_set, false);
@@ -4096,9 +4638,7 @@ std::optional<MordredMomentOfInertiaValues> compute_moment_of_inertia_values(
     }
 
     std::vector<double> inertia(9u, 0.0);
-    const auto at = [](std::size_t row, std::size_t column) {
-        return row * 3u + column;
-    };
+    const auto at = [](std::size_t row, std::size_t column) { return row * 3u + column; };
     for (const auto& atom : atom_set.atoms) {
         std::array<double, 3> shifted{};
         double radius2 = 0.0;
@@ -4118,7 +4658,7 @@ std::optional<MordredMomentOfInertiaValues> compute_moment_of_inertia_values(
         }
     }
 
-    auto eigensystem = symmetric_eigensystem_jacobi(std::move(inertia), 3u);
+    auto eigensystem = chem::detail::symmetric_eigensystem_jacobi(std::move(inertia), 3u);
     if (!eigensystem.has_value() || eigensystem->eigenvalues.size() != 3u) {
         return std::nullopt;
     }
@@ -4137,9 +4677,7 @@ std::optional<double> compute_pbf_value(const Mordred3DAtomSet& atom_set) {
 
     const auto centroid = mordred_centroid(atom_set);
     std::vector<double> covariance(9u, 0.0);
-    const auto at = [](std::size_t row, std::size_t column) {
-        return row * 3u + column;
-    };
+    const auto at = [](std::size_t row, std::size_t column) { return row * 3u + column; };
     for (const auto& atom : atom_set.atoms) {
         std::array<double, 3> shifted{};
         for (std::size_t axis = 0u; axis < 3u; ++axis) {
@@ -4152,7 +4690,7 @@ std::optional<double> compute_pbf_value(const Mordred3DAtomSet& atom_set) {
         }
     }
 
-    auto eigensystem = symmetric_eigensystem_jacobi(std::move(covariance), 3u);
+    auto eigensystem = chem::detail::symmetric_eigensystem_jacobi(std::move(covariance), 3u);
     if (!eigensystem.has_value() || eigensystem->eigenvalues.size() != 3u) {
         return std::nullopt;
     }
@@ -4164,8 +4702,8 @@ std::optional<double> compute_pbf_value(const Mordred3DAtomSet& atom_set) {
         eigensystem->eigenvectors[at(1u, normal_index)],
         eigensystem->eigenvectors[at(2u, normal_index)],
     };
-    const auto normal_norm = std::sqrt(
-        normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+    const auto normal_norm =
+        std::sqrt(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
     if (normal_norm == 0.0) {
         return 0.0;
     }
@@ -4197,11 +4735,10 @@ std::optional<MordredLowCount3DValues> compute_low_count_3d_values(
 }
 
 std::optional<MordredMatrixEigenvalueValues> compute_matrix_eigenvalue_values(
-    std::vector<double> matrix,
-    std::size_t atom_count,
+    std::vector<double> matrix, std::size_t atom_count,
     const std::vector<std::pair<std::size_t, std::size_t>>& bonds) {
     const auto spectral_moment = matrix_trace(matrix, atom_count);
-    auto eigensystem = symmetric_eigensystem_jacobi(std::move(matrix), atom_count);
+    auto eigensystem = chem::detail::symmetric_eigensystem_jacobi(std::move(matrix), atom_count);
     if (!eigensystem.has_value()) {
         return std::nullopt;
     }
@@ -4210,8 +4747,8 @@ std::optional<MordredMatrixEigenvalueValues> compute_matrix_eigenvalue_values(
     const auto& eigenvalues = eigensystem->eigenvalues;
     const auto [min_eigenvalue, max_eigenvalue] =
         std::minmax_element(eigenvalues.begin(), eigenvalues.end());
-    const auto mean = std::accumulate(eigenvalues.begin(), eigenvalues.end(), 0.0)
-        / static_cast<double>(atom_count);
+    const auto mean = std::accumulate(eigenvalues.begin(), eigenvalues.end(), 0.0) /
+                      static_cast<double>(atom_count);
 
     for (const auto eigenvalue : eigenvalues) {
         values.spectral_absolute += std::abs(eigenvalue);
@@ -4266,7 +4803,7 @@ std::optional<MordredMatrixEigenvalueValues> compute_matrix_eigenvalue_values(
 }
 
 std::optional<MordredMatrixEigenvalueValues> compute_adjacency_matrix_eigenvalue_values(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     if (!is_connected_heavy_atom_graph(graph)) {
         return std::nullopt;
     }
@@ -4282,7 +4819,7 @@ std::optional<MordredMatrixEigenvalueValues> compute_adjacency_matrix_eigenvalue
 }
 
 std::optional<MordredMatrixEigenvalueValues> compute_distance_matrix_eigenvalue_values(
-    const MordredHeavyAtomGraph& graph,
+    const detail::MordredHeavyAtomGraph& graph,
     const std::vector<std::vector<std::int64_t>>& distances) {
     if (!is_connected_heavy_atom_graph(graph)) {
         return std::nullopt;
@@ -4300,19 +4837,13 @@ std::optional<MordredMatrixEigenvalueValues> compute_distance_matrix_eigenvalue_
     return compute_matrix_eigenvalue_values(std::move(distance_matrix), atom_count, graph.bonds);
 }
 
-std::int64_t& matrix_entry(
-    std::vector<std::int64_t>& matrix,
-    std::size_t size,
-    std::size_t row,
-    std::size_t column) {
+std::int64_t& matrix_entry(std::vector<std::int64_t>& matrix, std::size_t size, std::size_t row,
+                           std::size_t column) {
     return matrix[row * size + column];
 }
 
-std::int64_t matrix_entry(
-    const std::vector<std::int64_t>& matrix,
-    std::size_t size,
-    std::size_t row,
-    std::size_t column) {
+std::int64_t matrix_entry(const std::vector<std::int64_t>& matrix, std::size_t size,
+                          std::size_t row, std::size_t column) {
     return matrix[row * size + column];
 }
 
@@ -4320,7 +4851,7 @@ std::pair<std::size_t, std::size_t> normalized_edge(std::size_t begin, std::size
     return begin < end ? std::make_pair(begin, end) : std::make_pair(end, begin);
 }
 
-// Mordred uses a wall-clock timeout here; OEFP uses a deterministic budget so
+// Mordred uses a wall-clock timeout here; this implementation uses a deterministic budget so
 // pathological cyclic blocks return missing without making tests timing-sensitive.
 constexpr std::uint64_t kDefaultMordredDetourSearchOperations = 5'000'000u;
 
@@ -4333,13 +4864,9 @@ bool consume_mordred_detour_search_operation(MordredDetourSearchContext& context
 }
 
 void collect_mordred_biconnected_components(
-    const std::vector<std::vector<std::size_t>>& adjacency,
-    std::size_t atom,
-    std::size_t parent,
-    std::size_t& visit_order,
-    std::vector<std::size_t>& discovery,
-    std::vector<std::size_t>& lowlink,
-    std::vector<std::pair<std::size_t, std::size_t>>& edge_stack,
+    const std::vector<std::vector<std::size_t>>& adjacency, std::size_t atom, std::size_t parent,
+    std::size_t& visit_order, std::vector<std::size_t>& discovery,
+    std::vector<std::size_t>& lowlink, std::vector<std::pair<std::size_t, std::size_t>>& edge_stack,
     std::vector<std::vector<std::pair<std::size_t, std::size_t>>>& components) {
     discovery[atom] = ++visit_order;
     lowlink[atom] = discovery[atom];
@@ -4347,15 +4874,8 @@ void collect_mordred_biconnected_components(
     for (const auto neighbor : adjacency[atom]) {
         if (discovery[neighbor] == 0u) {
             edge_stack.push_back(normalized_edge(atom, neighbor));
-            collect_mordred_biconnected_components(
-                adjacency,
-                neighbor,
-                atom,
-                visit_order,
-                discovery,
-                lowlink,
-                edge_stack,
-                components);
+            collect_mordred_biconnected_components(adjacency, neighbor, atom, visit_order,
+                                                   discovery, lowlink, edge_stack, components);
             lowlink[atom] = std::min(lowlink[atom], lowlink[neighbor]);
 
             if (lowlink[neighbor] >= discovery[atom]) {
@@ -4379,7 +4899,7 @@ void collect_mordred_biconnected_components(
 }
 
 std::vector<std::vector<std::pair<std::size_t, std::size_t>>> mordred_biconnected_edge_components(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     const auto adjacency = simple_heavy_atom_adjacency(graph);
     std::vector<std::size_t> discovery(graph.atoms.size(), 0u);
     std::vector<std::size_t> lowlink(graph.atoms.size(), 0u);
@@ -4391,29 +4911,18 @@ std::vector<std::vector<std::pair<std::size_t, std::size_t>>> mordred_biconnecte
         if (discovery[atom] != 0u) {
             continue;
         }
-        collect_mordred_biconnected_components(
-            adjacency,
-            atom,
-            graph.atoms.size(),
-            visit_order,
-            discovery,
-            lowlink,
-            edge_stack,
-            components);
+        collect_mordred_biconnected_components(adjacency, atom, graph.atoms.size(), visit_order,
+                                               discovery, lowlink, edge_stack, components);
     }
 
     return components;
 }
 
-bool accumulate_mordred_longest_simple_paths(
-    const std::vector<std::vector<std::size_t>>& adjacency,
-    std::size_t size,
-    std::size_t start,
-    std::size_t atom,
-    std::int64_t distance,
-    std::vector<bool>& visited,
-    std::vector<std::int64_t>& longest_paths,
-    MordredDetourSearchContext& context) {
+bool accumulate_mordred_longest_simple_paths(const std::vector<std::vector<std::size_t>>& adjacency,
+                                             std::size_t size, std::size_t start, std::size_t atom,
+                                             std::int64_t distance, std::vector<bool>& visited,
+                                             std::vector<std::int64_t>& longest_paths,
+                                             MordredDetourSearchContext& context) {
     for (const auto neighbor : adjacency[atom]) {
         if (visited[neighbor]) {
             continue;
@@ -4429,14 +4938,7 @@ bool accumulate_mordred_longest_simple_paths(
             longest_path = next_distance;
         }
         if (!accumulate_mordred_longest_simple_paths(
-            adjacency,
-            size,
-            start,
-            neighbor,
-            next_distance,
-            visited,
-            longest_paths,
-            context)) {
+                adjacency, size, start, neighbor, next_distance, visited, longest_paths, context)) {
             return false;
         }
         visited[neighbor] = false;
@@ -4445,8 +4947,7 @@ bool accumulate_mordred_longest_simple_paths(
 }
 
 std::optional<MordredDetourBlock> compute_mordred_detour_block(
-    const std::vector<std::pair<std::size_t, std::size_t>>& edges,
-    std::size_t atom_count,
+    const std::vector<std::pair<std::size_t, std::size_t>>& edges, std::size_t atom_count,
     MordredDetourSearchContext& context) {
     MordredDetourBlock block;
     std::vector<bool> in_block(atom_count, false);
@@ -4471,24 +4972,17 @@ std::optional<MordredDetourBlock> compute_mordred_detour_block(
         matrix_entry(block.longest_paths, atom_count, atom, atom) = 0;
         std::vector<bool> visited(atom_count, false);
         visited[atom] = true;
-        if (!accumulate_mordred_longest_simple_paths(
-            adjacency,
-            atom_count,
-            atom,
-            atom,
-            0,
-            visited,
-            block.longest_paths,
-            context)) {
+        if (!accumulate_mordred_longest_simple_paths(adjacency, atom_count, atom, atom, 0, visited,
+                                                     block.longest_paths, context)) {
             return std::nullopt;
         }
     }
 
     for (const auto begin : block.nodes) {
         for (const auto end : block.nodes) {
-            const auto longest = std::max(
-                matrix_entry(block.longest_paths, atom_count, begin, end),
-                matrix_entry(block.longest_paths, atom_count, end, begin));
+            const auto longest =
+                std::max(matrix_entry(block.longest_paths, atom_count, begin, end),
+                         matrix_entry(block.longest_paths, atom_count, end, begin));
             matrix_entry(block.longest_paths, atom_count, begin, end) = longest;
             matrix_entry(block.longest_paths, atom_count, end, begin) = longest;
         }
@@ -4498,7 +4992,7 @@ std::optional<MordredDetourBlock> compute_mordred_detour_block(
 }
 
 std::optional<std::vector<double>> compute_mordred_detour_matrix(
-    const MordredHeavyAtomGraph& graph,
+    const detail::MordredHeavyAtomGraph& graph,
     std::uint64_t max_search_operations = kDefaultMordredDetourSearchOperations) {
     if (!is_connected_heavy_atom_graph(graph)) {
         return std::nullopt;
@@ -4574,8 +5068,7 @@ std::optional<std::vector<double>> compute_mordred_detour_matrix(
 
                 const auto current_path =
                     matrix_entry(current.longest_paths, atom_count, begin, end);
-                const auto block_path =
-                    matrix_entry(block.longest_paths, atom_count, begin, end);
+                const auto block_path = matrix_entry(block.longest_paths, atom_count, begin, end);
                 std::int64_t detour = -1;
                 if (current_path >= 0) {
                     detour = current_path;
@@ -4630,7 +5123,7 @@ std::optional<std::vector<double>> compute_mordred_detour_matrix(
 }
 
 std::optional<MordredDetourMatrixValues> compute_detour_matrix_values(
-    const MordredHeavyAtomGraph& graph,
+    const detail::MordredHeavyAtomGraph& graph,
     std::uint64_t max_search_operations = kDefaultMordredDetourSearchOperations) {
     auto detour_matrix = compute_mordred_detour_matrix(graph, max_search_operations);
     if (!detour_matrix.has_value()) {
@@ -4643,10 +5136,8 @@ std::optional<MordredDetourMatrixValues> compute_detour_matrix_values(
     }
     values.detour_index /= 2;
 
-    auto matrix_values = compute_matrix_eigenvalue_values(
-        std::move(*detour_matrix),
-        graph.atoms.size(),
-        graph.bonds);
+    auto matrix_values = compute_matrix_eigenvalue_values(std::move(*detour_matrix),
+                                                          graph.atoms.size(), graph.bonds);
     if (!matrix_values.has_value()) {
         return std::nullopt;
     }
@@ -4762,8 +5253,7 @@ const std::array<MordredBCUTProperty, 12>& mordred_bcut_properties() {
 }
 
 std::optional<MordredMatrixEigenvalueValues> compute_barysz_matrix_values(
-    const MordredHeavyAtomGraph& graph,
-    MordredAtomicPropertyLookup property_lookup,
+    const detail::MordredHeavyAtomGraph& graph, MordredAtomicPropertyLookup property_lookup,
     double carbon_reference) {
     if (!is_connected_heavy_atom_graph(graph)) {
         return std::nullopt;
@@ -4775,16 +5265,14 @@ std::optional<MordredMatrixEigenvalueValues> compute_barysz_matrix_values(
     for (const auto* atom : graph.atoms) {
         const auto atom_property =
             property_lookup(static_cast<std::uint32_t>(atom->GetAtomicNum()));
-        if (!atom_property.has_value() || !std::isfinite(*atom_property)
-            || *atom_property == 0.0) {
+        if (!atom_property.has_value() || !std::isfinite(*atom_property) || *atom_property == 0.0) {
             return std::nullopt;
         }
         atom_properties.push_back(*atom_property);
     }
 
-    std::vector<double> matrix(
-        atom_count * atom_count,
-        static_cast<double>(kMordredDisconnectedDistance));
+    std::vector<double> matrix(atom_count * atom_count,
+                               static_cast<double>(kMordredDisconnectedDistance));
 
     for (std::size_t atom_index = 0u; atom_index < atom_count; ++atom_index) {
         matrix[atom_index * atom_count + atom_index] = 0.0;
@@ -4794,8 +5282,8 @@ std::optional<MordredMatrixEigenvalueValues> compute_barysz_matrix_values(
                 return std::nullopt;
             }
             const auto neighbor_property = atom_properties[neighbor.atom_index];
-            const auto edge_weight = carbon_reference * carbon_reference
-                / (atom_property * neighbor_property * neighbor.bond_order);
+            const auto edge_weight = carbon_reference * carbon_reference /
+                                     (atom_property * neighbor_property * neighbor.bond_order);
             if (!std::isfinite(edge_weight)) {
                 return std::nullopt;
             }
@@ -4850,7 +5338,7 @@ std::optional<double> mordred_bcut_valence_electrons(const OEChem::OEAtomBase& a
 double mordred_bcut_sigma_electrons(const OEChem::OEAtomBase& atom) {
     double sigma_electrons = 0.0;
     for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom.GetAtoms(); neighbor; ++neighbor) {
-        if (!is_hydrogen(*neighbor)) {
+        if (!detail::is_hydrogen(*neighbor)) {
             sigma_electrons += 1.0;
         }
     }
@@ -4878,20 +5366,19 @@ bool has_mordred_gasteiger_parameters(std::uint32_t atomic_number) {
 }
 
 std::optional<std::vector<double>> compute_bcut_gasteiger_charge_values(
-    const MordredGasteigerAtomCharges& charges,
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredGasteigerAtomCharges& charges,
+    const detail::MordredHeavyAtomGraph& graph) {
     for (const auto* atom : graph.atoms) {
-        if (atom == nullptr
-            || !has_mordred_gasteiger_parameters(
-                static_cast<std::uint32_t>(atom->GetAtomicNum()))) {
+        if (atom == nullptr ||
+            !has_mordred_gasteiger_parameters(static_cast<std::uint32_t>(atom->GetAtomicNum()))) {
             return std::nullopt;
         }
     }
 
     // ``charges`` are the context's Gasteiger charges, identical to the former
-    // local compute_gasteiger_atom_charges(mol) (implicit-hydrogen suppression).
-    if (charges.charges.size() != charges.hydrogen_charges.size()
-        || charges.charges.size() != charges.atom_ids.size()) {
+    // local detail::compute_gasteiger_atom_charges(mol) (implicit-hydrogen suppression).
+    if (charges.charges.size() != charges.hydrogen_charges.size() ||
+        charges.charges.size() != charges.atom_ids.size()) {
         return std::nullopt;
     }
 
@@ -4919,43 +5406,41 @@ std::optional<std::vector<double>> compute_bcut_gasteiger_charge_values(
     return values;
 }
 
-std::optional<double> mordred_bcut_atom_property(
-    const OEChem::OEAtomBase& atom,
-    MordredBCUTPropertyKind property_kind) {
+std::optional<double> mordred_bcut_atom_property(const OEChem::OEAtomBase& atom,
+                                                 MordredBCUTPropertyKind property_kind) {
     const auto atomic_number = static_cast<std::uint32_t>(atom.GetAtomicNum());
     switch (property_kind) {
-    case MordredBCUTPropertyKind::ValenceElectrons:
-        return mordred_bcut_valence_electrons(atom);
-    case MordredBCUTPropertyKind::SigmaElectrons:
-        return mordred_bcut_sigma_electrons(atom);
-    case MordredBCUTPropertyKind::IntrinsicState:
-        return mordred_bcut_intrinsic_state(atom);
-    case MordredBCUTPropertyKind::AtomicNumber:
-        return static_cast<double>(atomic_number);
-    case MordredBCUTPropertyKind::Mass:
-        return mordred_mass(atomic_number);
-    case MordredBCUTPropertyKind::VdwVolume:
-        return mordred_vdw_volume(atomic_number);
-    case MordredBCUTPropertyKind::Sanderson:
-        return mordred_sanderson(atomic_number);
-    case MordredBCUTPropertyKind::Pauling:
-        return mordred_pauling(atomic_number);
-    case MordredBCUTPropertyKind::AllredRocow:
-        return mordred_allred_rocow(atomic_number);
-    case MordredBCUTPropertyKind::Polarizability:
-        return mordred_polarizability94(atomic_number);
-    case MordredBCUTPropertyKind::IonizationPotential:
-        return mordred_ionization_potential(atomic_number);
-    case MordredBCUTPropertyKind::GasteigerCharge:
-        break;
+        case MordredBCUTPropertyKind::ValenceElectrons:
+            return mordred_bcut_valence_electrons(atom);
+        case MordredBCUTPropertyKind::SigmaElectrons:
+            return mordred_bcut_sigma_electrons(atom);
+        case MordredBCUTPropertyKind::IntrinsicState:
+            return mordred_bcut_intrinsic_state(atom);
+        case MordredBCUTPropertyKind::AtomicNumber:
+            return static_cast<double>(atomic_number);
+        case MordredBCUTPropertyKind::Mass:
+            return mordred_mass(atomic_number);
+        case MordredBCUTPropertyKind::VdwVolume:
+            return mordred_vdw_volume(atomic_number);
+        case MordredBCUTPropertyKind::Sanderson:
+            return mordred_sanderson(atomic_number);
+        case MordredBCUTPropertyKind::Pauling:
+            return mordred_pauling(atomic_number);
+        case MordredBCUTPropertyKind::AllredRocow:
+            return mordred_allred_rocow(atomic_number);
+        case MordredBCUTPropertyKind::Polarizability:
+            return mordred_polarizability94(atomic_number);
+        case MordredBCUTPropertyKind::IonizationPotential:
+            return mordred_ionization_potential(atomic_number);
+        case MordredBCUTPropertyKind::GasteigerCharge:
+            break;
     }
     return std::nullopt;
 }
 
 std::optional<std::vector<double>> compute_bcut_atom_property_values(
-    const MordredGasteigerAtomCharges& gasteiger_charges,
-    const MordredHeavyAtomGraph& graph,
-    MordredBCUTPropertyKind property_kind) {
+    const detail::MordredGasteigerAtomCharges& gasteiger_charges,
+    const detail::MordredHeavyAtomGraph& graph, MordredBCUTPropertyKind property_kind) {
     if (property_kind == MordredBCUTPropertyKind::GasteigerCharge) {
         return compute_bcut_gasteiger_charge_values(gasteiger_charges, graph);
     }
@@ -4973,9 +5458,8 @@ std::optional<std::vector<double>> compute_bcut_atom_property_values(
 }
 
 MordredBCUTValues compute_bcut_property_values(
-    const MordredGasteigerAtomCharges& gasteiger_charges,
-    const MordredHeavyAtomGraph& graph,
-    const MordredBCUTProperty& property) {
+    const detail::MordredGasteigerAtomCharges& gasteiger_charges,
+    const detail::MordredHeavyAtomGraph& graph, const MordredBCUTProperty& property) {
     MordredBCUTValues values;
     values.suffix = property.suffix;
     if (!is_connected_heavy_atom_graph(graph)) {
@@ -5000,8 +5484,8 @@ MordredBCUTValues compute_bcut_property_values(
                 continue;
             }
             auto weight = neighbor.bond_order / 10.0;
-            if (graph.adjacency[atom_index].size() == 1u
-                || graph.adjacency[neighbor.atom_index].size() == 1u) {
+            if (graph.adjacency[atom_index].size() == 1u ||
+                graph.adjacency[neighbor.atom_index].size() == 1u) {
                 weight += 0.01;
             }
             matrix[atom_index * atom_count + neighbor.atom_index] = weight;
@@ -5009,7 +5493,8 @@ MordredBCUTValues compute_bcut_property_values(
         }
     }
 
-    const auto eigensystem = symmetric_eigensystem_jacobi(std::move(matrix), atom_count);
+    const auto eigensystem =
+        chem::detail::symmetric_eigensystem_jacobi(std::move(matrix), atom_count);
     if (!eigensystem.has_value() || eigensystem->eigenvalues.empty()) {
         return values;
     }
@@ -5022,8 +5507,8 @@ MordredBCUTValues compute_bcut_property_values(
 }
 
 std::vector<MordredBCUTValues> compute_bcut_values(
-    const MordredGasteigerAtomCharges& gasteiger_charges,
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredGasteigerAtomCharges& gasteiger_charges,
+    const detail::MordredHeavyAtomGraph& graph) {
     std::vector<MordredBCUTValues> values;
     values.reserve(mordred_bcut_properties().size());
     for (const auto& property : mordred_bcut_properties()) {
@@ -5032,7 +5517,8 @@ std::vector<MordredBCUTValues> compute_bcut_values(
     return values;
 }
 
-std::optional<double> compute_vertex_adjacency_information(const MordredHeavyAtomGraph& graph) {
+std::optional<double> compute_vertex_adjacency_information(
+    const detail::MordredHeavyAtomGraph& graph) {
     const auto heavy_heavy_bonds = graph.bonds.size();
     if (heavy_heavy_bonds == 0u) {
         return std::nullopt;
@@ -5040,9 +5526,8 @@ std::optional<double> compute_vertex_adjacency_information(const MordredHeavyAto
     return 1.0 + std::log2(static_cast<double>(heavy_heavy_bonds));
 }
 
-std::optional<double> compute_balaban_j(
-    const MordredHeavyAtomGraph& graph,
-    const std::vector<std::vector<std::int64_t>>& distances) {
+std::optional<double> compute_balaban_j(const detail::MordredHeavyAtomGraph& graph,
+                                        const std::vector<std::vector<std::int64_t>>& distances) {
     const auto atom_count = graph.atoms.size();
     if (atom_count == 0u) {
         return std::nullopt;
@@ -5060,13 +5545,12 @@ std::optional<double> compute_balaban_j(
 
     double edge_sum = 0.0;
     for (const auto [begin, end] : graph.bonds) {
-        edge_sum +=
-            1.0 / std::sqrt(distance_row_sums[begin] * distance_row_sums[end]);
+        edge_sum += 1.0 / std::sqrt(distance_row_sums[begin] * distance_row_sums[end]);
     }
 
     const auto bond_count = graph.bonds.size();
-    const auto mu = static_cast<std::int64_t>(bond_count)
-                    - static_cast<std::int64_t>(atom_count) + 1;
+    const auto mu =
+        static_cast<std::int64_t>(bond_count) - static_cast<std::int64_t>(atom_count) + 1;
     if (mu + 1 == 0) {
         return 0.0;
     }
@@ -5114,7 +5598,7 @@ std::vector<std::uint32_t> assign_bertz_symmetry_classes(
 }
 
 std::vector<std::vector<double>> compute_mordred_bond_order_distances(
-    const MordredHeavyAtomGraph& graph) {
+    const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.adjacency.size();
     std::vector<std::vector<double>> distances(
         atom_count,
@@ -5162,7 +5646,7 @@ double info_entropy(const std::vector<double>& counts) {
     return entropy;
 }
 
-double compute_bertz_ct(const MordredHeavyAtomGraph& graph) {
+double compute_bertz_ct(const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.atoms.size();
     if (atom_count < 2u) {
         return 0.0;
@@ -5171,9 +5655,8 @@ double compute_bertz_ct(const MordredHeavyAtomGraph& graph) {
     auto sorted_adjacency = graph.adjacency;
     for (auto& neighbors : sorted_adjacency) {
         std::sort(
-            neighbors.begin(),
-            neighbors.end(),
-            [](const PathCountNeighbor& left, const PathCountNeighbor& right) {
+            neighbors.begin(), neighbors.end(),
+            [](const detail::PathCountNeighbor& left, const detail::PathCountNeighbor& right) {
                 return left.atom_index < right.atom_index;
             });
     }
@@ -5196,8 +5679,7 @@ double compute_bertz_ct(const MordredHeavyAtomGraph& graph) {
             const auto left_bond_order = neighbors[left].bond_order;
 
             if (left_bond_order > 1.0 && left_atom_index > atom_index) {
-                const auto connection_count =
-                    left_bond_order * (left_bond_order - 1.0) / 2.0;
+                const auto connection_count = left_bond_order * (left_bond_order - 1.0) / 2.0;
                 const auto lower_class = std::min(hinge_class, left_class);
                 const auto upper_class = std::max(hinge_class, left_class);
                 connection_counts[{lower_class, upper_class}] += connection_count;
@@ -5241,12 +5723,11 @@ double compute_bertz_ct(const MordredHeavyAtomGraph& graph) {
 
 } // namespace
 
-std::vector<std::vector<std::int64_t>> compute_mordred_heavy_atom_distances(
-    const MordredHeavyAtomGraph& graph) {
+std::vector<std::vector<std::int64_t>> detail::compute_mordred_heavy_atom_distances(
+    const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.adjacency.size();
     std::vector<std::vector<std::int64_t>> distances(
-        atom_count,
-        std::vector<std::int64_t>(atom_count, kMordredDisconnectedDistance));
+        atom_count, std::vector<std::int64_t>(atom_count, kMordredDisconnectedDistance));
 
     for (std::size_t start = 0u; start < atom_count; ++start) {
         std::vector<std::size_t> queue;
@@ -5272,18 +5753,16 @@ std::vector<std::vector<std::int64_t>> compute_mordred_heavy_atom_distances(
 namespace {
 
 std::optional<std::vector<double>> compute_explicit_gasteiger_charge_values(
-    const OEChem::OEMolBase& explicit_mol,
-    const std::vector<unsigned int>& atom_ids) {
+    const OEChem::OEMolBase& explicit_mol, const std::vector<unsigned int>& atom_ids) {
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = explicit_mol.GetAtoms(); atom; ++atom) {
-        if (!has_mordred_gasteiger_parameters(
-                static_cast<std::uint32_t>(atom->GetAtomicNum()))) {
+        if (!has_mordred_gasteiger_parameters(static_cast<std::uint32_t>(atom->GetAtomicNum()))) {
             return std::nullopt;
         }
     }
 
-    const auto charges = compute_gasteiger_atom_charges(explicit_mol, false);
-    if (charges.charges.size() != charges.hydrogen_charges.size()
-        || charges.charges.size() != charges.atom_ids.size()) {
+    const auto charges = detail::compute_gasteiger_atom_charges(explicit_mol, false);
+    if (charges.charges.size() != charges.hydrogen_charges.size() ||
+        charges.charges.size() != charges.atom_ids.size()) {
         return std::nullopt;
     }
 
@@ -5311,9 +5790,8 @@ std::optional<std::vector<double>> compute_explicit_gasteiger_charge_values(
     return values;
 }
 
-std::optional<double> compute_cpsa_relative_charge(
-    const std::vector<double>& charges,
-    bool positive) {
+std::optional<double> compute_cpsa_relative_charge(const std::vector<double>& charges,
+                                                   bool positive) {
     std::optional<double> selected_charge;
     double selected_abs_charge = 0.0;
     double charge_sum = 0.0;
@@ -5340,8 +5818,7 @@ std::optional<double> compute_cpsa_relative_charge(
     return *selected_charge / charge_sum;
 }
 
-std::optional<MordredCPSAChargeValues> compute_cpsa_charge_values(
-    const OEChem::OEMolBase& mol) {
+std::optional<MordredCPSAChargeValues> compute_cpsa_charge_values(const OEChem::OEMolBase& mol) {
     auto explicit_mol = explicit_hydrogen_copy(mol);
     std::vector<unsigned int> atom_ids;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = explicit_mol.GetAtoms(); atom; ++atom) {
@@ -5361,14 +5838,11 @@ std::optional<MordredCPSAChargeValues> compute_cpsa_charge_values(
     return MordredCPSAChargeValues{*rncg, *rpcg};
 }
 
-void normalize_sphere_vertices(
-    std::vector<std::array<double, 3>>& vertices,
-    std::size_t begin) {
+void normalize_sphere_vertices(std::vector<std::array<double, 3>>& vertices, std::size_t begin) {
     for (std::size_t index = begin; index < vertices.size(); ++index) {
-        const auto norm = std::sqrt(
-            vertices[index][0] * vertices[index][0]
-            + vertices[index][1] * vertices[index][1]
-            + vertices[index][2] * vertices[index][2]);
+        const auto norm = std::sqrt(vertices[index][0] * vertices[index][0] +
+                                    vertices[index][1] * vertices[index][1] +
+                                    vertices[index][2] * vertices[index][2]);
         if (norm == 0.0) {
             continue;
         }
@@ -5381,40 +5855,15 @@ void normalize_sphere_vertices(
 std::vector<std::array<double, 3>> build_mordred_cpsa_sphere_vertices() {
     const auto t = (1.0 + std::sqrt(5.0)) / 2.0;
     std::vector<std::array<double, 3>> vertices{
-        {{-1.0, t, 0.0}},
-        {{1.0, t, 0.0}},
-        {{-1.0, -t, 0.0}},
-        {{1.0, -t, 0.0}},
-        {{0.0, -1.0, t}},
-        {{0.0, 1.0, t}},
-        {{0.0, -1.0, -t}},
-        {{0.0, 1.0, -t}},
-        {{t, 0.0, -1.0}},
-        {{t, 0.0, 1.0}},
-        {{-t, 0.0, -1.0}},
-        {{-t, 0.0, 1.0}},
+        {{-1.0, t, 0.0}}, {{1.0, t, 0.0}}, {{-1.0, -t, 0.0}}, {{1.0, -t, 0.0}},
+        {{0.0, -1.0, t}}, {{0.0, 1.0, t}}, {{0.0, -1.0, -t}}, {{0.0, 1.0, -t}},
+        {{t, 0.0, -1.0}}, {{t, 0.0, 1.0}}, {{-t, 0.0, -1.0}}, {{-t, 0.0, 1.0}},
     };
     std::vector<std::array<std::size_t, 3>> faces{
-        {{0u, 11u, 5u}},
-        {{0u, 5u, 1u}},
-        {{0u, 1u, 7u}},
-        {{0u, 7u, 10u}},
-        {{0u, 10u, 11u}},
-        {{1u, 5u, 9u}},
-        {{5u, 11u, 4u}},
-        {{11u, 10u, 2u}},
-        {{10u, 7u, 6u}},
-        {{7u, 1u, 8u}},
-        {{3u, 9u, 4u}},
-        {{3u, 4u, 2u}},
-        {{3u, 2u, 6u}},
-        {{3u, 6u, 8u}},
-        {{3u, 8u, 9u}},
-        {{4u, 9u, 5u}},
-        {{2u, 4u, 11u}},
-        {{6u, 2u, 10u}},
-        {{8u, 6u, 7u}},
-        {{9u, 8u, 1u}},
+        {{0u, 11u, 5u}}, {{0u, 5u, 1u}},  {{0u, 1u, 7u}},   {{0u, 7u, 10u}}, {{0u, 10u, 11u}},
+        {{1u, 5u, 9u}},  {{5u, 11u, 4u}}, {{11u, 10u, 2u}}, {{10u, 7u, 6u}}, {{7u, 1u, 8u}},
+        {{3u, 9u, 4u}},  {{3u, 4u, 2u}},  {{3u, 2u, 6u}},   {{3u, 6u, 8u}},  {{3u, 8u, 9u}},
+        {{4u, 9u, 5u}},  {{2u, 4u, 11u}}, {{6u, 2u, 10u}},  {{8u, 6u, 7u}},  {{9u, 8u, 1u}},
     };
 
     normalize_sphere_vertices(vertices, 0u);
@@ -5466,8 +5915,7 @@ std::vector<std::array<double, 3>> build_mordred_cpsa_sphere_vertices() {
 }
 
 const std::vector<std::array<double, 3>>& mordred_cpsa_sphere_vertices() {
-    static const std::vector<std::array<double, 3>> vertices =
-        build_mordred_cpsa_sphere_vertices();
+    static const std::vector<std::array<double, 3>> vertices = build_mordred_cpsa_sphere_vertices();
     return vertices;
 }
 
@@ -5498,12 +5946,8 @@ std::optional<std::vector<double>> compute_mordred_atomic_surface_areas(
         }
     }
     for (auto& atom_neighbors : neighbors) {
-        std::sort(
-            atom_neighbors.begin(),
-            atom_neighbors.end(),
-            [](const auto& left, const auto& right) {
-                return left.second < right.second;
-            });
+        std::sort(atom_neighbors.begin(), atom_neighbors.end(),
+                  [](const auto& left, const auto& right) { return left.second < right.second; });
     }
 
     const auto& vertices = mordred_cpsa_sphere_vertices();
@@ -5542,17 +5986,15 @@ std::optional<std::vector<double>> compute_mordred_atomic_surface_areas(
                 }
             }
         }
-        surface_areas.push_back(
-            full_area * static_cast<double>(remaining_count) / static_cast<double>(point_count));
+        surface_areas.push_back(full_area * static_cast<double>(remaining_count) /
+                                static_cast<double>(point_count));
     }
     return surface_areas;
 }
 
-std::optional<double> compute_cpsa_partial_surface_area(
-    const std::vector<double>& surface_areas,
-    const std::vector<double>& charges,
-    std::size_t version,
-    bool positive) {
+std::optional<double> compute_cpsa_partial_surface_area(const std::vector<double>& surface_areas,
+                                                        const std::vector<double>& charges,
+                                                        std::size_t version, bool positive) {
     double charge_sum = 0.0;
     double surface_sum = 0.0;
     double charge_surface_sum = 0.0;
@@ -5570,31 +6012,29 @@ std::optional<double> compute_cpsa_partial_surface_area(
     }
 
     switch (version) {
-    case 1u:
-        return surface_sum;
-    case 2u:
-        return charge_sum * surface_sum;
-    case 3u:
-        return charge_surface_sum;
-    case 4u:
-        if (charges.empty()) {
+        case 1u:
+            return surface_sum;
+        case 2u:
+            return charge_sum * surface_sum;
+        case 3u:
+            return charge_surface_sum;
+        case 4u:
+            if (charges.empty()) {
+                return std::nullopt;
+            }
+            return charge_sum * surface_sum / static_cast<double>(charges.size());
+        case 5u:
+            if (selected_count == 0u) {
+                return std::nullopt;
+            }
+            return charge_sum * surface_sum / static_cast<double>(selected_count);
+        default:
             return std::nullopt;
-        }
-        return charge_sum * surface_sum / static_cast<double>(charges.size());
-    case 5u:
-        if (selected_count == 0u) {
-            return std::nullopt;
-        }
-        return charge_sum * surface_sum / static_cast<double>(selected_count);
-    default:
-        return std::nullopt;
     }
 }
 
 std::optional<double> compute_cpsa_relative_charge_surface_area(
-    const std::vector<double>& surface_areas,
-    const std::vector<double>& charges,
-    bool positive) {
+    const std::vector<double>& surface_areas, const std::vector<double>& charges, bool positive) {
     std::optional<std::size_t> selected_index;
     double selected_abs_charge = 0.0;
     std::vector<double> same_sign_charges;
@@ -5625,8 +6065,7 @@ std::optional<double> compute_cpsa_relative_charge_surface_area(
 }
 
 std::optional<MordredCPSASurfaceValues> compute_cpsa_surface_values(
-    const OEChem::OEMolBase& mol,
-    const std::optional<Mordred3DContext>& context) {
+    const OEChem::OEMolBase& mol, const std::optional<Mordred3DContext>& context) {
     if (!context.has_value()) {
         return std::nullopt;
     }
@@ -5709,7 +6148,7 @@ MordredExplicitAtomDistanceValues compute_mordred_explicit_atom_distances(
         snapshot.total_hydrogens = atom->GetTotalHCount();
         for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom->GetAtoms(); neighbor;
              ++neighbor) {
-            if (!is_hydrogen(*neighbor)) {
+            if (!detail::is_hydrogen(*neighbor)) {
                 ++snapshot.non_hydrogen_neighbors;
             }
         }
@@ -5721,8 +6160,7 @@ MordredExplicitAtomDistanceValues compute_mordred_explicit_atom_distances(
 
     const auto atom_count = atoms.size();
     values.distances = std::vector<std::vector<std::int64_t>>(
-        atom_count,
-        std::vector<std::int64_t>(atom_count, kMordredDisconnectedDistance));
+        atom_count, std::vector<std::int64_t>(atom_count, kMordredDisconnectedDistance));
     for (std::size_t start = 0u; start < atom_count; ++start) {
         std::vector<std::size_t> queue;
         queue.reserve(atom_count);
@@ -5732,14 +6170,13 @@ MordredExplicitAtomDistanceValues compute_mordred_explicit_atom_distances(
         for (std::size_t head = 0u; head < queue.size(); ++head) {
             const auto current = queue[head];
             for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atoms[current]->GetAtoms();
-                 neighbor;
-                 ++neighbor) {
+                 neighbor; ++neighbor) {
                 const auto neighbor_index = atom_indices.find(neighbor->GetIdx());
                 if (neighbor_index == atom_indices.end()) {
                     continue;
                 }
-                if (values.distances[start][neighbor_index->second]
-                    != kMordredDisconnectedDistance) {
+                if (values.distances[start][neighbor_index->second] !=
+                    kMordredDisconnectedDistance) {
                     continue;
                 }
                 values.distances[start][neighbor_index->second] =
@@ -5755,10 +6192,8 @@ MordredExplicitAtomDistanceValues compute_mordred_explicit_atom_distances(
 }
 
 MordredAutocorrelationValues compute_autocorrelation_values_from_properties(
-    const MordredExplicitAtomDistanceValues& distance_values,
-    const char* suffix,
-    const std::vector<double>& atom_properties,
-    bool include_raw_values) {
+    const MordredExplicitAtomDistanceValues& distance_values, const char* suffix,
+    const std::vector<double>& atom_properties, bool include_raw_values) {
     MordredAutocorrelationValues values;
     values.suffix = suffix;
 
@@ -5846,8 +6281,7 @@ MordredAutocorrelationValues compute_autocorrelation_values_from_properties(
         // unordered pair count; this is the reduced unordered-pair form.
         const auto numerator =
             squared_differences[lag] / (2.0 * static_cast<double>(pair_counts[lag]));
-        const auto denominator =
-            centered_sum_squares / (static_cast<double>(atom_count) - 1.0);
+        const auto denominator = centered_sum_squares / (static_cast<double>(atom_count) - 1.0);
         if (denominator != 0.0) {
             values.gats[lag] = numerator / denominator;
         }
@@ -5884,8 +6318,8 @@ MordredAutocorrelationValues compute_autocorrelation_values(
         atom_properties.push_back(*atom_property);
     }
 
-    return compute_autocorrelation_values_from_properties(
-        distance_values, property.suffix, atom_properties, true);
+    return compute_autocorrelation_values_from_properties(distance_values, property.suffix,
+                                                          atom_properties, true);
 }
 
 std::vector<MordredAutocorrelationValues> compute_autocorrelation_values(
@@ -5900,7 +6334,7 @@ std::vector<MordredAutocorrelationValues> compute_autocorrelation_values(
 }
 
 MordredTopologicalChargeValues compute_topological_charge_values(
-    const MordredHeavyAtomGraph& graph,
+    const detail::MordredHeavyAtomGraph& graph,
     const std::vector<std::vector<std::int64_t>>& distances) {
     MordredTopologicalChargeValues values;
     const auto atom_count = graph.atoms.size();
@@ -5909,8 +6343,7 @@ MordredTopologicalChargeValues compute_topological_charge_values(
     }
 
     std::vector<std::vector<double>> inverse_squared_distances(
-        atom_count,
-        std::vector<double>(atom_count, 0.0));
+        atom_count, std::vector<double>(atom_count, 0.0));
     for (std::size_t row = 0u; row < atom_count; ++row) {
         for (std::size_t column = 0u; column < atom_count; ++column) {
             const auto distance = distances[row][column];
@@ -5957,8 +6390,7 @@ MordredTopologicalChargeValues compute_topological_charge_values(
         if (counts[order] == 0u) {
             continue;
         }
-        values.mean[order] =
-            values.raw[order] / static_cast<double>(counts[order]);
+        values.mean[order] = values.raw[order] / static_cast<double>(counts[order]);
         values.global10 += values.mean[order];
     }
 
@@ -5966,14 +6398,13 @@ MordredTopologicalChargeValues compute_topological_charge_values(
 }
 
 MordredABCIndexValues compute_abc_index_values(
-    const MordredHeavyAtomGraph& graph,
+    const detail::MordredHeavyAtomGraph& graph,
     const std::vector<std::vector<std::int64_t>>& distances) {
     MordredABCIndexValues values;
     for (const auto [begin, end] : graph.bonds) {
         const auto begin_degree = static_cast<double>(graph.adjacency[begin].size());
         const auto end_degree = static_cast<double>(graph.adjacency[end].size());
-        values.abc +=
-            std::sqrt((begin_degree + end_degree - 2.0) / (begin_degree * end_degree));
+        values.abc += std::sqrt((begin_degree + end_degree - 2.0) / (begin_degree * end_degree));
 
         std::uint32_t begin_closer = 0u;
         std::uint32_t end_closer = 0u;
@@ -5994,11 +6425,9 @@ MordredABCIndexValues compute_abc_index_values(
 }
 
 void compute_molecular_distance_edge_family(
-    const MordredHeavyAtomGraph& graph,
-    const std::vector<std::vector<std::int64_t>>& distances,
-    const int atomic_number,
-    const std::size_t max_degree,
-    std::array<std::array<std::optional<double>, 5>, 5>& output) {
+    const detail::MordredHeavyAtomGraph& graph,
+    const std::vector<std::vector<std::int64_t>>& distances, const int atomic_number,
+    const std::size_t max_degree, std::array<std::array<std::optional<double>, 5>, 5>& output) {
     for (std::size_t valence1 = 1u; valence1 <= max_degree; ++valence1) {
         for (std::size_t valence2 = valence1; valence2 <= max_degree; ++valence2) {
             std::size_t selected_count = 0u;
@@ -6017,10 +6446,8 @@ void compute_molecular_distance_edge_family(
                         continue;
                     }
                     const auto end_degree = graph.adjacency[end].size();
-                    const auto matches_order =
-                        begin_degree == valence1 && end_degree == valence2;
-                    const auto matches_reverse =
-                        begin_degree == valence2 && end_degree == valence1;
+                    const auto matches_order = begin_degree == valence1 && end_degree == valence2;
+                    const auto matches_reverse = begin_degree == valence2 && end_degree == valence1;
                     if (!matches_order && !matches_reverse) {
                         continue;
                     }
@@ -6034,14 +6461,14 @@ void compute_molecular_distance_edge_family(
                 continue;
             }
             output[valence1][valence2] =
-                static_cast<double>(selected_count)
-                / std::exp(log_distance_product / static_cast<double>(selected_count));
+                static_cast<double>(selected_count) /
+                std::exp(log_distance_product / static_cast<double>(selected_count));
         }
     }
 }
 
 MordredMolecularDistanceEdgeValues compute_molecular_distance_edge_values(
-    const MordredHeavyAtomGraph& graph,
+    const detail::MordredHeavyAtomGraph& graph,
     const std::vector<std::vector<std::int64_t>>& distances) {
     MordredMolecularDistanceEdgeValues values;
     compute_molecular_distance_edge_family(graph, distances, 6, 4u, values.carbon);
@@ -6050,7 +6477,7 @@ MordredMolecularDistanceEdgeValues compute_molecular_distance_edge_values(
     return values;
 }
 
-MordredZagrebValues compute_zagreb_values(const MordredHeavyAtomGraph& graph) {
+MordredZagrebValues compute_zagreb_values(const detail::MordredHeavyAtomGraph& graph) {
     MordredZagrebValues values;
     double modified_zagreb1 = 0.0;
     bool has_zero_degree = false;
@@ -6080,8 +6507,7 @@ MordredZagrebValues compute_zagreb_values(const MordredHeavyAtomGraph& graph) {
     return values;
 }
 
-MordredWienerValues compute_wiener_values(
-    const std::vector<std::vector<std::int64_t>>& distances) {
+MordredWienerValues compute_wiener_values(const std::vector<std::vector<std::int64_t>>& distances) {
     MordredWienerValues values;
     const auto atom_count = distances.size();
     for (std::size_t start = 0u; start < atom_count; ++start) {
@@ -6110,8 +6536,7 @@ MordredTopologicalIndexValues compute_topological_index_values(
     auto radius = first_eccentricity;
 
     for (const auto& atom_distances : distances) {
-        const auto eccentricity =
-            *std::max_element(atom_distances.begin(), atom_distances.end());
+        const auto eccentricity = *std::max_element(atom_distances.begin(), atom_distances.end());
         diameter = std::max(diameter, eccentricity);
         radius = std::min(radius, eccentricity);
     }
@@ -6132,7 +6557,7 @@ MordredTopologicalIndexValues compute_topological_index_values(
 }
 
 std::int64_t compute_eccentric_connectivity_index(
-    const MordredHeavyAtomGraph& graph,
+    const detail::MordredHeavyAtomGraph& graph,
     const std::vector<std::vector<std::int64_t>>& distances) {
     std::int64_t ec_index = 0;
     for (std::size_t atom_index = 0u; atom_index < graph.adjacency.size(); ++atom_index) {
@@ -6145,11 +6570,8 @@ std::int64_t compute_eccentric_connectivity_index(
 }
 
 SimplePathWalkTotals count_simple_path_walks(
-    const std::vector<std::vector<PathCountNeighbor>>& adjacency,
-    std::size_t current,
-    std::size_t remaining_bonds,
-    double path_bond_order_product,
-    std::vector<bool>& visited) {
+    const std::vector<std::vector<detail::PathCountNeighbor>>& adjacency, std::size_t current,
+    std::size_t remaining_bonds, double path_bond_order_product, std::vector<bool>& visited) {
     if (remaining_bonds == 0u) {
         return {1u, path_bond_order_product};
     }
@@ -6160,12 +6582,9 @@ SimplePathWalkTotals count_simple_path_walks(
             continue;
         }
         visited[neighbor.atom_index] = true;
-        const auto child_totals = count_simple_path_walks(
-            adjacency,
-            neighbor.atom_index,
-            remaining_bonds - 1u,
-            path_bond_order_product * neighbor.bond_order,
-            visited);
+        const auto child_totals =
+            count_simple_path_walks(adjacency, neighbor.atom_index, remaining_bonds - 1u,
+                                    path_bond_order_product * neighbor.bond_order, visited);
         totals.count += child_totals.count;
         totals.pi_sum += child_totals.pi_sum;
         visited[neighbor.atom_index] = false;
@@ -6173,7 +6592,7 @@ SimplePathWalkTotals count_simple_path_walks(
     return totals;
 }
 
-MordredPathCountValues compute_path_count_values(const MordredHeavyAtomGraph& graph) {
+MordredPathCountValues compute_path_count_values(const detail::MordredHeavyAtomGraph& graph) {
     const auto& adjacency = graph.adjacency;
     MordredPathCountValues values;
     values.total_mpc10 = static_cast<std::uint32_t>(adjacency.size());
@@ -6203,14 +6622,11 @@ std::optional<int> mordred_outer_electrons(std::uint32_t atomic_number) {
     // Mordred's dv property uses RDKit GetNOuterElecs; mirror those values
     // directly so valence-weighted Chi does not add an RDKit runtime dependency.
     constexpr std::array<int, 119> outer_electrons{{
-        0, 1, 2, 1, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 5,
-        6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 2, 3,
-        4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
-        2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3, 4, 5, 6, 7,
-        8, 9, 10, 11, 12, 13, 14, 15, 4, 5, 6, 7, 8, 9, 10, 11,
-        2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4, 3, 4, 5, 6, 7,
-        8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2,
-        2, 2, 2, 2, 2, 2, 2,
+        0, 1, 2,  1,  2,  3,  4,  5,  6, 7, 8, 1, 2, 3, 4, 5, 6, 7, 8,  1,  2,  3,  4,  5,
+        6, 7, 8,  9,  10, 11, 2,  3,  4, 5, 6, 7, 8, 1, 2, 3, 4, 5, 6,  7,  8,  9,  10, 11,
+        2, 3, 4,  5,  6,  7,  8,  1,  2, 3, 4, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+        4, 5, 6,  7,  8,  9,  10, 11, 2, 3, 4, 5, 6, 7, 8, 1, 2, 3, 4,  3,  4,  5,  6,  7,
+        8, 9, 10, 11, 12, 13, 14, 15, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,  2,  2,  2,  2,
     }};
     if (atomic_number >= outer_electrons.size()) {
         return std::nullopt;
@@ -6255,8 +6671,8 @@ std::optional<double> eta_core_count(std::uint32_t atomic_number) {
         return std::nullopt;
     }
 
-    return (static_cast<double>(atomic_number) - static_cast<double>(*outer_electrons))
-           / (static_cast<double>(*outer_electrons) * static_cast<double>(period - 1u));
+    return (static_cast<double>(atomic_number) - static_cast<double>(*outer_electrons)) /
+           (static_cast<double>(*outer_electrons) * static_cast<double>(period - 1u));
 }
 
 std::optional<double> eta_epsilon(const OEChem::OEAtomBase& atom) {
@@ -6285,9 +6701,7 @@ void eta_kekulize_if_aromatic(OEChem::OEMolBase& mol) {
     }
 }
 
-OEChem::OEGraphMol eta_prepared_mol(
-    const OEChem::OEMolBase& mol,
-    bool explicit_hydrogens) {
+OEChem::OEGraphMol eta_prepared_mol(const OEChem::OEMolBase& mol, bool explicit_hydrogens) {
     OEChem::OEGraphMol working_mol(mol);
     OEChem::OEFindRingAtomsAndBonds(working_mol);
     OEChem::OEAssignAromaticFlags(working_mol);
@@ -6303,21 +6717,19 @@ OEChem::OEGraphMol eta_prepared_mol(
     return working_mol;
 }
 
-std::optional<OEChem::OEGraphMol> eta_altered_mol(
-    const OEChem::OEMolBase& mol,
-    bool explicit_hydrogens,
-    bool saturated) {
+std::optional<OEChem::OEGraphMol> eta_altered_mol(const OEChem::OEMolBase& mol,
+                                                  bool explicit_hydrogens, bool saturated) {
     const auto source_mol = eta_prepared_mol(mol, false);
     OEChem::OEGraphMol altered_mol;
     std::unordered_map<unsigned int, OEChem::OEAtomBase*> atoms_by_source_id;
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = source_mol.GetAtoms(); atom; ++atom) {
-        if (is_hydrogen(*atom)) {
+        if (detail::is_hydrogen(*atom)) {
             continue;
         }
 
-        auto* new_atom = altered_mol.NewAtom(
-            saturated ? atom->GetAtomicNum() : static_cast<unsigned int>(6u));
+        auto* new_atom =
+            altered_mol.NewAtom(saturated ? atom->GetAtomicNum() : static_cast<unsigned int>(6u));
         if (new_atom == nullptr) {
             return std::nullopt;
         }
@@ -6330,7 +6742,8 @@ std::optional<OEChem::OEGraphMol> eta_altered_mol(
     for (OESystem::OEIter<OEChem::OEBondBase> bond = source_mol.GetBonds(); bond; ++bond) {
         const auto* begin = bond->GetBgn();
         const auto* end = bond->GetEnd();
-        if (begin == nullptr || end == nullptr || is_hydrogen(*begin) || is_hydrogen(*end)) {
+        if (begin == nullptr || end == nullptr || detail::is_hydrogen(*begin) ||
+            detail::is_hydrogen(*end)) {
             continue;
         }
         if (!saturated && (begin->GetDegree() > 4u || end->GetDegree() > 4u)) {
@@ -6343,10 +6756,9 @@ std::optional<OEChem::OEGraphMol> eta_altered_mol(
             continue;
         }
 
-        const auto order =
-            saturated && (begin->GetAtomicNum() != 6u || end->GetAtomicNum() != 6u)
-                ? bond->GetOrder()
-                : 1u;
+        const auto order = saturated && (begin->GetAtomicNum() != 6u || end->GetAtomicNum() != 6u)
+                               ? bond->GetOrder()
+                               : 1u;
         if (altered_mol.NewBond(new_begin->second, new_end->second, order) == nullptr) {
             return std::nullopt;
         }
@@ -6425,8 +6837,7 @@ bool is_connected_eta_graph(const MordredEtaGraph& graph) {
 std::vector<std::vector<std::int64_t>> compute_eta_distances(const MordredEtaGraph& graph) {
     const auto atom_count = graph.atoms.size();
     std::vector<std::vector<std::int64_t>> distances(
-        atom_count,
-        std::vector<std::int64_t>(atom_count, kMordredDisconnectedDistance));
+        atom_count, std::vector<std::int64_t>(atom_count, kMordredDisconnectedDistance));
 
     for (std::size_t start = 0u; start < atom_count; ++start) {
         std::vector<std::size_t> queue;
@@ -6470,7 +6881,7 @@ std::optional<double> eta_beta_sigma(const MordredEtaGraph& graph, std::size_t a
     double value = 0.0;
     for (const auto& neighbor : graph.adjacency[atom_index]) {
         const auto* neighbor_atom = graph.atoms[neighbor.atom_index];
-        if (is_hydrogen(*neighbor_atom)) {
+        if (detail::is_hydrogen(*neighbor_atom)) {
             continue;
         }
         const auto neighbor_epsilon = eta_epsilon(*neighbor_atom);
@@ -6482,10 +6893,9 @@ std::optional<double> eta_beta_sigma(const MordredEtaGraph& graph, std::size_t a
     return value;
 }
 
-std::optional<double> eta_non_sigma_contribution(
-    const MordredEtaGraph& graph,
-    std::size_t atom_index,
-    const MordredEtaNeighbor& neighbor) {
+std::optional<double> eta_non_sigma_contribution(const MordredEtaGraph& graph,
+                                                 std::size_t atom_index,
+                                                 const MordredEtaNeighbor& neighbor) {
     if (neighbor.bond_order == 1u) {
         return 0.0;
     }
@@ -6511,7 +6921,7 @@ std::optional<double> eta_non_sigma_contribution(
 std::optional<double> eta_beta_non_sigma(const MordredEtaGraph& graph, std::size_t atom_index) {
     double value = 0.0;
     for (const auto& neighbor : graph.adjacency[atom_index]) {
-        if (is_hydrogen(*graph.atoms[neighbor.atom_index])) {
+        if (detail::is_hydrogen(*graph.atoms[neighbor.atom_index])) {
             continue;
         }
         const auto contribution = eta_non_sigma_contribution(graph, atom_index, neighbor);
@@ -6531,8 +6941,8 @@ std::optional<double> eta_beta_delta(const MordredEtaGraph& graph, std::size_t a
         return std::nullopt;
     }
 
-    if (atom->IsAromatic() || atom->IsInRing()
-        || *outer_electrons <= static_cast<int>(atom->GetValence())) {
+    if (atom->IsAromatic() || atom->IsInRing() ||
+        *outer_electrons <= static_cast<int>(atom->GetValence())) {
         return 0.0;
     }
 
@@ -6550,8 +6960,8 @@ std::optional<double> eta_gamma(const MordredEtaGraph& graph, std::size_t atom_i
     const auto delta = eta_beta_delta(graph, atom_index);
     const auto core_count =
         eta_core_count(static_cast<std::uint32_t>(graph.atoms[atom_index]->GetAtomicNum()));
-    if (!sigma.has_value() || !non_sigma.has_value() || !delta.has_value()
-        || !core_count.has_value()) {
+    if (!sigma.has_value() || !non_sigma.has_value() || !delta.has_value() ||
+        !core_count.has_value()) {
         return std::nullopt;
     }
 
@@ -6616,7 +7026,7 @@ std::optional<double> eta_epsilon_5_average(const MordredEtaGraph& graph) {
 
     for (std::size_t atom_index = 0u; atom_index < graph.atoms.size(); ++atom_index) {
         const auto* atom = graph.atoms[atom_index];
-        if (is_hydrogen(*atom)) {
+        if (detail::is_hydrogen(*atom)) {
             if (graph.adjacency[atom_index].empty()) {
                 return std::nullopt;
             }
@@ -6640,21 +7050,17 @@ std::optional<double> eta_epsilon_5_average(const MordredEtaGraph& graph) {
     return value / static_cast<double>(count);
 }
 
-std::uint32_t eta_saturated_default_valence(
-    const OEChem::OEAtomBase& atom,
-    std::uint32_t bond_order_sum) {
+std::uint32_t eta_saturated_default_valence(const OEChem::OEAtomBase& atom,
+                                            std::uint32_t bond_order_sum) {
     // Mirrors RDKit PeriodicTable::GetDefaultValence for AlterMolecule(...,
     // saturated=True) AddHs behavior; -1 means "do not add implicit Hs".
     static constexpr std::array<int, 119> default_valences{{
-        -1, 1, 0, 1, 2, 3, 4, 3, 2, 1, 0, 1, 2, 3, 4, 3,
-        2, 1, 0, 1, 2, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, 3, 4, 3, 2, 1, 0, 1, 2, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, 3, 2, 3, 2, 1, 0, 1, 2, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 2,
-        3, 2, 1, 0, 1, 2, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
-        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, 1,  0,  1,  2,  3,  4,  3,  2,  1,  0,  1,  2,  3,  4,  3,  2,  1,  0,  1,
+        2,  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 3,  4,  3,  2,  1,  0,  1,  2,  -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, 3,  2,  3,  2,  1,  0,  1,  2,  -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, 2,  3,  2,  1,  0,  1,  2,  -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+        -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
     }};
 
     const auto atomic_number = static_cast<std::uint32_t>(atom.GetAtomicNum());
@@ -6686,9 +7092,8 @@ std::uint32_t eta_saturated_default_valence(
     if (atomic_number >= default_valences.size() || default_valences[atomic_number] < 0) {
         return bond_order_sum;
     }
-    return std::max<std::uint32_t>(
-        static_cast<std::uint32_t>(default_valences[atomic_number]),
-        bond_order_sum);
+    return std::max<std::uint32_t>(static_cast<std::uint32_t>(default_valences[atomic_number]),
+                                   bond_order_sum);
 }
 
 std::optional<double> eta_saturated_epsilon_average(const OEChem::OEMolBase& mol) {
@@ -6728,19 +7133,17 @@ std::optional<double> eta_saturated_epsilon_average(const OEChem::OEMolBase& mol
     return value / static_cast<double>(count);
 }
 
-std::optional<double> optional_difference(
-    const std::optional<double>& left,
-    const std::optional<double>& right) {
+std::optional<double> optional_difference(const std::optional<double>& left,
+                                          const std::optional<double>& right) {
     if (!left.has_value() || !right.has_value()) {
         return std::nullopt;
     }
     return *left - *right;
 }
 
-std::optional<double> optional_positive_delta(
-    const std::optional<double>& left,
-    const std::optional<double>& right,
-    double denominator) {
+std::optional<double> optional_positive_delta(const std::optional<double>& left,
+                                              const std::optional<double>& right,
+                                              double denominator) {
     const auto difference = optional_difference(left, right);
     if (!difference.has_value() || denominator == 0.0) {
         return std::nullopt;
@@ -6748,25 +7151,19 @@ std::optional<double> optional_positive_delta(
     return std::max(*difference / denominator, 0.0);
 }
 
-std::optional<double> optional_average(
-    const std::optional<double>& value,
-    double denominator) {
+std::optional<double> optional_average(const std::optional<double>& value, double denominator) {
     if (!value.has_value() || denominator == 0.0) {
         return std::nullopt;
     }
     return *value / denominator;
 }
 
-void add_eta_value(
-    MordredEtaValues& values,
-    const char* name,
-    const std::optional<double>& value) {
+void add_eta_value(MordredEtaValues& values, const char* name, const std::optional<double>& value) {
     values.push_back({name, value});
 }
 
-std::optional<MordredEtaValues> compute_eta_values(
-    const OEChem::OEMolBase& mol,
-    std::uint32_t ring_count) {
+std::optional<MordredEtaValues> compute_eta_values(const OEChem::OEMolBase& mol,
+                                                   std::uint32_t ring_count) {
     const auto base_mol = eta_prepared_mol(mol, false);
     const auto base_graph = build_eta_graph(base_mol);
     if (!is_connected_eta_graph(base_graph)) {
@@ -6839,9 +7236,8 @@ std::optional<MordredEtaValues> compute_eta_values(
     std::optional<double> eta_branch;
     std::optional<double> eta_branch_ring;
     if (eta_reference_local.has_value() && atom_count > 1u) {
-        const auto normal_local = atom_count == 2u
-            ? 1.0
-            : std::sqrt(2.0) + 0.5 * static_cast<double>(atom_count - 3u);
+        const auto normal_local =
+            atom_count == 2u ? 1.0 : std::sqrt(2.0) + 0.5 * static_cast<double>(atom_count - 3u);
         eta_branch = normal_local - *eta_reference_local;
         eta_branch_ring = *eta_branch + 0.086 * static_cast<double>(ring_count);
     }
@@ -6854,8 +7250,8 @@ std::optional<MordredEtaValues> compute_eta_values(
 
     const auto reference_explicit_mol = eta_altered_mol(mol, true, false);
     const auto epsilon_3 = reference_explicit_mol.has_value()
-        ? eta_epsilon_average(build_eta_graph(*reference_explicit_mol))
-        : std::optional<double>{};
+                               ? eta_epsilon_average(build_eta_graph(*reference_explicit_mol))
+                               : std::optional<double>{};
     const auto epsilon_4 = eta_saturated_epsilon_average(mol);
 
     std::optional<double> psi;
@@ -6887,8 +7283,8 @@ std::optional<MordredEtaValues> compute_eta_values(
                 }
                 shape_alpha += *core_count;
             }
-            add_eta_value(values, name, shape_valid ? std::optional<double>{shape_alpha / *alpha}
-                                                    : std::nullopt);
+            add_eta_value(values, name,
+                          shape_valid ? std::optional<double>{shape_alpha / *alpha} : std::nullopt);
         }
     } else {
         add_eta_value(values, "ETA_shape_p", std::nullopt);
@@ -6901,15 +7297,10 @@ std::optional<MordredEtaValues> compute_eta_values(
     add_eta_value(values, "ETA_beta_s", beta_sigma_value);
     add_eta_value(values, "AETA_beta_s", optional_average(beta_sigma_value, atom_count_value));
     add_eta_value(values, "ETA_beta_ns", beta_non_sigma_value);
-    add_eta_value(
-        values,
-        "AETA_beta_ns",
-        optional_average(beta_non_sigma_value, atom_count_value));
+    add_eta_value(values, "AETA_beta_ns", optional_average(beta_non_sigma_value, atom_count_value));
     add_eta_value(values, "ETA_beta_ns_d", beta_non_sigma_delta_value);
-    add_eta_value(
-        values,
-        "AETA_beta_ns_d",
-        optional_average(beta_non_sigma_delta_value, atom_count_value));
+    add_eta_value(values, "AETA_beta_ns_d",
+                  optional_average(beta_non_sigma_delta_value, atom_count_value));
     add_eta_value(values, "ETA_eta", eta);
     add_eta_value(values, "AETA_eta", optional_average(eta, atom_count_value));
     add_eta_value(values, "ETA_eta_L", eta_local);
@@ -6917,32 +7308,20 @@ std::optional<MordredEtaValues> compute_eta_values(
     add_eta_value(values, "ETA_eta_R", eta_reference);
     add_eta_value(values, "AETA_eta_R", optional_average(eta_reference, atom_count_value));
     add_eta_value(values, "ETA_eta_RL", eta_reference_local);
-    add_eta_value(
-        values,
-        "AETA_eta_RL",
-        optional_average(eta_reference_local, atom_count_value));
+    add_eta_value(values, "AETA_eta_RL", optional_average(eta_reference_local, atom_count_value));
     add_eta_value(values, "ETA_eta_F", eta_functionality);
-    add_eta_value(
-        values,
-        "AETA_eta_F",
-        optional_average(eta_functionality, atom_count_value));
+    add_eta_value(values, "AETA_eta_F", optional_average(eta_functionality, atom_count_value));
     add_eta_value(values, "ETA_eta_FL", eta_functionality_local);
-    add_eta_value(
-        values,
-        "AETA_eta_FL",
-        optional_average(eta_functionality_local, atom_count_value));
+    add_eta_value(values, "AETA_eta_FL",
+                  optional_average(eta_functionality_local, atom_count_value));
     add_eta_value(values, "ETA_eta_B", eta_branch);
     add_eta_value(values, "AETA_eta_B", optional_average(eta_branch, atom_count_value));
     add_eta_value(values, "ETA_eta_BR", eta_branch_ring);
     add_eta_value(values, "AETA_eta_BR", optional_average(eta_branch_ring, atom_count_value));
-    add_eta_value(
-        values,
-        "ETA_dAlpha_A",
-        optional_positive_delta(alpha, alpha_reference, atom_count_value));
-    add_eta_value(
-        values,
-        "ETA_dAlpha_B",
-        optional_positive_delta(alpha_reference, alpha, atom_count_value));
+    add_eta_value(values, "ETA_dAlpha_A",
+                  optional_positive_delta(alpha, alpha_reference, atom_count_value));
+    add_eta_value(values, "ETA_dAlpha_B",
+                  optional_positive_delta(alpha_reference, alpha, atom_count_value));
     add_eta_value(values, "ETA_epsilon_1", epsilon_1);
     add_eta_value(values, "ETA_epsilon_2", epsilon_2);
     add_eta_value(values, "ETA_epsilon_3", epsilon_3);
@@ -6957,19 +7336,16 @@ std::optional<MordredEtaValues> compute_eta_values(
     add_eta_value(values, "AETA_dBeta", optional_average(delta_beta, atom_count_value));
     add_eta_value(values, "ETA_psi_1", psi);
     add_eta_value(
-        values,
-        "ETA_dPsi_A",
+        values, "ETA_dPsi_A",
         psi.has_value() ? std::optional<double>{std::max(0.714 - *psi, 0.0)} : std::nullopt);
     add_eta_value(
-        values,
-        "ETA_dPsi_B",
+        values, "ETA_dPsi_B",
         psi.has_value() ? std::optional<double>{std::max(*psi - 0.714, 0.0)} : std::nullopt);
     return values;
 }
 
-double mordred_estate_intrinsic_state(
-    const OEChem::OEAtomBase& atom,
-    std::size_t heavy_atom_degree) {
+double mordred_estate_intrinsic_state(const OEChem::OEAtomBase& atom,
+                                      std::size_t heavy_atom_degree) {
     const auto degree = static_cast<std::uint32_t>(heavy_atom_degree);
     if (degree == 0u) {
         return 0.0;
@@ -6990,17 +7366,16 @@ double mordred_estate_intrinsic_state(
     return intrinsic_state / static_cast<double>(degree);
 }
 
-std::vector<double> compute_mordred_estate_indices(const MordredHeavyAtomGraph& graph) {
+std::vector<double> compute_mordred_estate_indices(const detail::MordredHeavyAtomGraph& graph) {
     const auto atom_count = graph.atoms.size();
     std::vector<double> intrinsic_states(atom_count, 0.0);
     std::vector<double> accumulators(atom_count, 0.0);
     for (std::size_t atom_index = 0u; atom_index < atom_count; ++atom_index) {
         intrinsic_states[atom_index] = mordred_estate_intrinsic_state(
-            *graph.atoms[atom_index],
-            graph.adjacency[atom_index].size());
+            *graph.atoms[atom_index], graph.adjacency[atom_index].size());
     }
 
-    const auto distances = compute_mordred_heavy_atom_distances(graph);
+    const auto distances = detail::compute_mordred_heavy_atom_distances(graph);
     for (std::size_t left = 0u; left < atom_count; ++left) {
         for (std::size_t right = left + 1u; right < atom_count; ++right) {
             const auto distance = distances[left][right];
@@ -7009,8 +7384,7 @@ std::vector<double> compute_mordred_estate_indices(const MordredHeavyAtomGraph& 
             }
             const auto path_length = static_cast<double>(distance + 1);
             const auto contribution =
-                (intrinsic_states[left] - intrinsic_states[right])
-                / (path_length * path_length);
+                (intrinsic_states[left] - intrinsic_states[right]) / (path_length * path_length);
             accumulators[left] += contribution;
             accumulators[right] -= contribution;
         }
@@ -7023,11 +7397,10 @@ std::vector<double> compute_mordred_estate_indices(const MordredHeavyAtomGraph& 
     return indices;
 }
 
-bool labute_values_align_with_heavy_atom_graph(
-    const MordredLabuteAsaValues& labute_values,
-    const MordredHeavyAtomGraph& graph) {
-    if (labute_values.atom_contributions.size() != graph.atoms.size()
-        || labute_values.atom_ids.size() != graph.atoms.size()) {
+bool labute_values_align_with_heavy_atom_graph(const detail::MordredLabuteAsaValues& labute_values,
+                                               const detail::MordredHeavyAtomGraph& graph) {
+    if (labute_values.atom_contributions.size() != graph.atoms.size() ||
+        labute_values.atom_ids.size() != graph.atoms.size()) {
         return false;
     }
 
@@ -7040,10 +7413,10 @@ bool labute_values_align_with_heavy_atom_graph(
 }
 
 bool labute_values_align_with_crippen_atom_contributions(
-    const MordredLabuteAsaValues& labute_values,
-    const MordredCrippenAtomContributions& crippen_contributions) {
-    if (labute_values.atom_contributions.size() != crippen_contributions.mr.size()
-        || labute_values.atom_ids.size() != crippen_contributions.atom_ids.size()) {
+    const detail::MordredLabuteAsaValues& labute_values,
+    const detail::MordredCrippenAtomContributions& crippen_contributions) {
+    if (labute_values.atom_contributions.size() != crippen_contributions.mr.size() ||
+        labute_values.atom_ids.size() != crippen_contributions.atom_ids.size()) {
         return false;
     }
 
@@ -7056,10 +7429,10 @@ bool labute_values_align_with_crippen_atom_contributions(
 }
 
 bool labute_values_align_with_gasteiger_atom_charges(
-    const MordredLabuteAsaValues& labute_values,
-    const MordredGasteigerAtomCharges& gasteiger_charges) {
-    if (labute_values.atom_contributions.size() != gasteiger_charges.charges.size()
-        || labute_values.atom_ids.size() != gasteiger_charges.atom_ids.size()) {
+    const detail::MordredLabuteAsaValues& labute_values,
+    const detail::MordredGasteigerAtomCharges& gasteiger_charges) {
+    if (labute_values.atom_contributions.size() != gasteiger_charges.charges.size() ||
+        labute_values.atom_ids.size() != gasteiger_charges.atom_ids.size()) {
         return false;
     }
 
@@ -7073,21 +7446,19 @@ bool labute_values_align_with_gasteiger_atom_charges(
 
 template <std::size_t BinCount>
 std::optional<std::array<double, BinCount>> compute_crippen_vsa_values(
-    const MordredCrippenAtomContributions& crippen_contributions,
-    const MordredLabuteAsaValues& labute_values,
-    const std::array<double, BinCount>& bins,
-    const std::vector<double> MordredCrippenAtomContributions::*contribution_member) {
-    // The context yields an empty MordredCrippenAtomContributions where the old
-    // compute_crippen_atom_contributions returned std::nullopt (a molecule with a
+    const detail::MordredCrippenAtomContributions& crippen_contributions,
+    const detail::MordredLabuteAsaValues& labute_values, const std::array<double, BinCount>& bins,
+    const std::vector<double> detail::MordredCrippenAtomContributions::* contribution_member) {
+    // The context yields an empty detail::MordredCrippenAtomContributions where the old
+    // detail::compute_crippen_atom_contributions returned std::nullopt (a molecule with a
     // non-finite Crippen contribution). Such molecules have at least one heavy
     // atom, so the empty (size-zero) contributions fail the alignment check below
     // against the non-empty Labute values, yielding the same missing columns the
     // old nullopt path produced. A genuinely atom-free molecule aligns (0 == 0)
     // in both paths and still yields all-zero bins, so the alignment check alone
     // preserves the previous behavior exactly.
-    if (!labute_values_align_with_crippen_atom_contributions(
-            labute_values,
-            crippen_contributions)) {
+    if (!labute_values_align_with_crippen_atom_contributions(labute_values,
+                                                             crippen_contributions)) {
         return std::nullopt;
     }
 
@@ -7115,8 +7486,8 @@ std::optional<std::array<double, BinCount>> compute_crippen_vsa_values(
 }
 
 std::optional<std::array<double, 9>> compute_smr_vsa_values(
-    const MordredCrippenAtomContributions& crippen_contributions,
-    const MordredLabuteAsaValues& labute_values) {
+    const detail::MordredCrippenAtomContributions& crippen_contributions,
+    const detail::MordredLabuteAsaValues& labute_values) {
     static constexpr std::array<double, 9> mr_bins{{
         1.29,
         1.82,
@@ -7129,16 +7500,13 @@ std::optional<std::array<double, 9>> compute_smr_vsa_values(
         4.0,
     }};
 
-    return compute_crippen_vsa_values(
-        crippen_contributions,
-        labute_values,
-        mr_bins,
-        &MordredCrippenAtomContributions::mr);
+    return compute_crippen_vsa_values(crippen_contributions, labute_values, mr_bins,
+                                      &detail::MordredCrippenAtomContributions::mr);
 }
 
 std::optional<std::array<double, 11>> compute_slogp_vsa_values(
-    const MordredCrippenAtomContributions& crippen_contributions,
-    const MordredLabuteAsaValues& labute_values) {
+    const detail::MordredCrippenAtomContributions& crippen_contributions,
+    const detail::MordredLabuteAsaValues& labute_values) {
     static constexpr std::array<double, 11> logp_bins{{
         -0.4,
         -0.2,
@@ -7153,16 +7521,12 @@ std::optional<std::array<double, 11>> compute_slogp_vsa_values(
         0.6,
     }};
 
-    return compute_crippen_vsa_values(
-        crippen_contributions,
-        labute_values,
-        logp_bins,
-        &MordredCrippenAtomContributions::logp);
+    return compute_crippen_vsa_values(crippen_contributions, labute_values, logp_bins,
+                                      &detail::MordredCrippenAtomContributions::logp);
 }
 
 std::optional<std::array<double, 14>> compute_peoe_vsa_values(
-    const OEChem::OEMolBase& mol,
-    const MordredGasteigerAtomCharges& charges) {
+    const OEChem::OEMolBase& mol, const detail::MordredGasteigerAtomCharges& charges) {
     static constexpr std::array<double, 13> charge_bins{{
         -0.3,
         -0.25,
@@ -7180,7 +7544,7 @@ std::optional<std::array<double, 14>> compute_peoe_vsa_values(
     }};
 
     // ``charges`` are the context's Gasteiger charges, identical to the former
-    // local compute_gasteiger_atom_charges(mol) (implicit-hydrogen suppression).
+    // local detail::compute_gasteiger_atom_charges(mol) (implicit-hydrogen suppression).
     const auto labute_values = compute_peoe_labute_asa_values(mol);
     if (!labute_values_align_with_gasteiger_atom_charges(labute_values, charges)) {
         return std::nullopt;
@@ -7193,16 +7557,14 @@ std::optional<std::array<double, 14>> compute_peoe_vsa_values(
         // RDKit keeps the full tail bin. Mordred's preset exposes only
         // PEOE_VSA1..13, so NaN charge/surface from bonded dummy atoms is hidden there.
         const auto bin = static_cast<std::size_t>(
-            std::upper_bound(charge_bins.begin(), charge_bins.end(), charge)
-            - charge_bins.begin());
+            std::upper_bound(charge_bins.begin(), charge_bins.end(), charge) - charge_bins.begin());
         values[bin] += atom_contribution;
     }
     return values;
 }
 
 std::optional<std::array<double, 9>> compute_vsa_estate_values(
-    const OEChem::OEMolBase& mol,
-    const MordredLabuteAsaValues& labute_values) {
+    const OEChem::OEMolBase& mol, const detail::MordredLabuteAsaValues& labute_values) {
     static constexpr std::array<double, 9> vsa_bins{{
         4.78,
         5.00,
@@ -7216,7 +7578,7 @@ std::optional<std::array<double, 9>> compute_vsa_estate_values(
     }};
 
     const auto working_mol = implicit_hydrogen_estate_mol(mol);
-    const auto graph = build_mordred_heavy_atom_graph(working_mol);
+    const auto graph = detail::build_mordred_heavy_atom_graph(working_mol);
     // Labute and EState each work on their own hydrogen-suppressed molecule copy;
     // the atom-id check keeps their per-heavy-atom vectors aligned before binning.
     if (!labute_values_align_with_heavy_atom_graph(labute_values, graph)) {
@@ -7234,8 +7596,8 @@ std::optional<std::array<double, 9>> compute_vsa_estate_values(
 
         // RDKit uses bisect_right: exact boundary contributions move to the higher bin.
         const auto bin = static_cast<std::size_t>(
-            std::upper_bound(vsa_bins.begin(), vsa_bins.end(), atom_contribution)
-            - vsa_bins.begin());
+            std::upper_bound(vsa_bins.begin(), vsa_bins.end(), atom_contribution) -
+            vsa_bins.begin());
         if (bin < values.size()) {
             values[bin] += estate_index;
         }
@@ -7244,8 +7606,7 @@ std::optional<std::array<double, 9>> compute_vsa_estate_values(
 }
 
 std::optional<std::array<double, 10>> compute_estate_vsa_values(
-    const OEChem::OEMolBase& mol,
-    const MordredLabuteAsaValues& labute_values) {
+    const OEChem::OEMolBase& mol, const detail::MordredLabuteAsaValues& labute_values) {
     static constexpr std::array<double, 10> estate_bins{{
         -0.390,
         0.290,
@@ -7260,7 +7621,7 @@ std::optional<std::array<double, 10>> compute_estate_vsa_values(
     }};
 
     const auto working_mol = implicit_hydrogen_estate_mol(mol);
-    const auto graph = build_mordred_heavy_atom_graph(working_mol);
+    const auto graph = detail::build_mordred_heavy_atom_graph(working_mol);
     if (!labute_values_align_with_heavy_atom_graph(labute_values, graph)) {
         return std::nullopt;
     }
@@ -7277,8 +7638,8 @@ std::optional<std::array<double, 10>> compute_estate_vsa_values(
         // RDKit EState_VSA_ uses bisect_right on EState indices and adds
         // per-heavy-atom Labute contributions; Mordred exposes only bins 0..9.
         const auto bin = static_cast<std::size_t>(
-            std::upper_bound(estate_bins.begin(), estate_bins.end(), estate_index)
-            - estate_bins.begin());
+            std::upper_bound(estate_bins.begin(), estate_bins.end(), estate_index) -
+            estate_bins.begin());
         if (bin < values.size()) {
             values[bin] += atom_contribution;
         }
@@ -7288,7 +7649,7 @@ std::optional<std::array<double, 10>> compute_estate_vsa_values(
 
 MordredEStateValues compute_mordred_estate_values(const OEChem::OEMolBase& mol) {
     const auto working_mol = implicit_hydrogen_estate_mol(mol);
-    const auto graph = build_mordred_heavy_atom_graph(working_mol);
+    const auto graph = detail::build_mordred_heavy_atom_graph(working_mol);
     const auto indices = compute_mordred_estate_indices(graph);
     const auto& patterns = mordred_estate_patterns();
 
@@ -7327,7 +7688,7 @@ MordredEStateValues compute_mordred_estate_values(const OEChem::OEMolBase& mol) 
 double chi_sigma_electrons(const OEChem::OEAtomBase& atom) {
     double sigma_electrons = 0.0;
     for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom.GetAtoms(); neighbor; ++neighbor) {
-        if (!is_hydrogen(*neighbor)) {
+        if (!detail::is_hydrogen(*neighbor)) {
             sigma_electrons += 1.0;
         }
     }
@@ -7357,12 +7718,9 @@ std::optional<double> chi_valence_electrons(const OEChem::OEAtomBase& atom) {
 }
 
 ChiPathWalkTotals count_chi_path_walks(
-    const std::vector<std::vector<PathCountNeighbor>>& adjacency,
-    const std::vector<double>& atom_properties,
-    std::size_t current,
-    std::size_t remaining_bonds,
-    double property_product,
-    std::vector<bool>& visited) {
+    const std::vector<std::vector<detail::PathCountNeighbor>>& adjacency,
+    const std::vector<double>& atom_properties, std::size_t current, std::size_t remaining_bonds,
+    double property_product, std::vector<bool>& visited) {
     if (remaining_bonds == 0u) {
         if (property_product <= 0.0) {
             return {0u, 0.0, false};
@@ -7377,12 +7735,8 @@ ChiPathWalkTotals count_chi_path_walks(
         }
         visited[neighbor.atom_index] = true;
         const auto child_totals = count_chi_path_walks(
-            adjacency,
-            atom_properties,
-            neighbor.atom_index,
-            remaining_bonds - 1u,
-            property_product * atom_properties[neighbor.atom_index],
-            visited);
+            adjacency, atom_properties, neighbor.atom_index, remaining_bonds - 1u,
+            property_product * atom_properties[neighbor.atom_index], visited);
         if (!child_totals.valid) {
             return child_totals;
         }
@@ -7393,11 +7747,9 @@ ChiPathWalkTotals count_chi_path_walks(
     return totals;
 }
 
-std::optional<double> compute_chi_path_value(
-    const MordredHeavyAtomGraph& graph,
-    const std::vector<double>& atom_properties,
-    std::size_t order,
-    bool averaged) {
+std::optional<double> compute_chi_path_value(const detail::MordredHeavyAtomGraph& graph,
+                                             const std::vector<double>& atom_properties,
+                                             std::size_t order, bool averaged) {
     ChiPathWalkTotals totals;
 
     if (order == 0u) {
@@ -7412,13 +7764,8 @@ std::optional<double> compute_chi_path_value(
         std::vector<bool> visited(graph.adjacency.size(), false);
         for (std::size_t start = 0u; start < graph.adjacency.size(); ++start) {
             visited[start] = true;
-            const auto start_totals = count_chi_path_walks(
-                graph.adjacency,
-                atom_properties,
-                start,
-                order,
-                atom_properties[start],
-                visited);
+            const auto start_totals = count_chi_path_walks(graph.adjacency, atom_properties, start,
+                                                           order, atom_properties[start], visited);
             if (!start_totals.valid) {
                 return std::nullopt;
             }
@@ -7439,7 +7786,7 @@ std::optional<double> compute_chi_path_value(
     return totals.sum;
 }
 
-MordredChiPathValues compute_chi_path_values(const MordredHeavyAtomGraph& graph) {
+MordredChiPathValues compute_chi_path_values(const detail::MordredHeavyAtomGraph& graph) {
     std::vector<double> sigma_properties;
     std::vector<double> valence_properties;
     sigma_properties.reserve(graph.atoms.size());
@@ -7465,12 +7812,11 @@ bool contains_index(const std::vector<std::size_t>& values, std::size_t value) {
     return std::find(values.begin(), values.end(), value) != values.end();
 }
 
-void collect_connected_bond_subgraphs(
-    const MordredHeavyAtomGraph& graph,
-    std::size_t target_bond_count,
-    std::vector<std::size_t> selected_bonds,
-    std::vector<std::size_t> candidate_bonds,
-    std::set<std::vector<std::size_t>>& subgraphs) {
+void collect_connected_bond_subgraphs(const detail::MordredHeavyAtomGraph& graph,
+                                      std::size_t target_bond_count,
+                                      std::vector<std::size_t> selected_bonds,
+                                      std::vector<std::size_t> candidate_bonds,
+                                      std::set<std::vector<std::size_t>>& subgraphs) {
     if (selected_bonds.size() == target_bond_count) {
         std::sort(selected_bonds.begin(), selected_bonds.end());
         subgraphs.insert(selected_bonds);
@@ -7494,8 +7840,8 @@ void collect_connected_bond_subgraphs(
             }
         }
 
-        collect_connected_bond_subgraphs(
-            graph, target_bond_count, next_selected, next_candidates, subgraphs);
+        collect_connected_bond_subgraphs(graph, target_bond_count, next_selected, next_candidates,
+                                         subgraphs);
     }
 }
 
@@ -7506,13 +7852,12 @@ void collect_connected_bond_subgraphs(
 // bond bitmask instead of the O(log n) std::set<std::vector> comparisons. A
 // candidate copy is still required per node because the current frame keeps
 // consuming candidate_bonds while its child owns next_candidates independently.
-void collect_connected_bond_subgraphs_masked(
-    const MordredHeavyAtomGraph& graph,
-    std::size_t target_bond_count,
-    std::vector<std::size_t>& selected_bonds,
-    std::vector<std::size_t> candidate_bonds,
-    std::unordered_set<std::uint64_t>& seen,
-    std::set<std::vector<std::size_t>>& subgraphs) {
+void collect_connected_bond_subgraphs_masked(const detail::MordredHeavyAtomGraph& graph,
+                                             std::size_t target_bond_count,
+                                             std::vector<std::size_t>& selected_bonds,
+                                             std::vector<std::size_t> candidate_bonds,
+                                             std::unordered_set<std::uint64_t>& seen,
+                                             std::set<std::vector<std::size_t>>& subgraphs) {
     if (selected_bonds.size() == target_bond_count) {
         std::uint64_t mask = 0u;
         for (const auto bond_index : selected_bonds) {
@@ -7541,16 +7886,15 @@ void collect_connected_bond_subgraphs_masked(
             }
         }
 
-        collect_connected_bond_subgraphs_masked(
-            graph, target_bond_count, selected_bonds, std::move(next_candidates), seen, subgraphs);
+        collect_connected_bond_subgraphs_masked(graph, target_bond_count, selected_bonds,
+                                                std::move(next_candidates), seen, subgraphs);
 
         selected_bonds.pop_back();
     }
 }
 
 std::set<std::vector<std::size_t>> find_connected_bond_subgraphs(
-    const MordredHeavyAtomGraph& graph,
-    std::size_t target_bond_count) {
+    const detail::MordredHeavyAtomGraph& graph, std::size_t target_bond_count) {
     std::set<std::vector<std::size_t>> subgraphs;
     if (target_bond_count == 0u || graph.bonds.size() < target_bond_count) {
         return subgraphs;
@@ -7566,16 +7910,16 @@ std::set<std::vector<std::size_t>> find_connected_bond_subgraphs(
         for (std::size_t bond_index = 0u; bond_index < graph.bonds.size(); ++bond_index) {
             selected_bonds.clear();
             selected_bonds.push_back(bond_index);
-            collect_connected_bond_subgraphs_masked(
-                graph, target_bond_count, selected_bonds, graph.bond_neighbors[bond_index], seen,
-                subgraphs);
+            collect_connected_bond_subgraphs_masked(graph, target_bond_count, selected_bonds,
+                                                    graph.bond_neighbors[bond_index], seen,
+                                                    subgraphs);
         }
         return subgraphs;
     }
 
     for (std::size_t bond_index = 0u; bond_index < graph.bonds.size(); ++bond_index) {
-        collect_connected_bond_subgraphs(
-            graph, target_bond_count, {bond_index}, graph.bond_neighbors[bond_index], subgraphs);
+        collect_connected_bond_subgraphs(graph, target_bond_count, {bond_index},
+                                         graph.bond_neighbors[bond_index], subgraphs);
     }
     return subgraphs;
 }
@@ -7592,9 +7936,8 @@ struct ChiClassifiedSubgraph {
     std::vector<std::size_t> atoms;
 };
 
-ChiClassifiedSubgraph classify_chi_bond_subgraph(
-    const MordredHeavyAtomGraph& graph,
-    const std::vector<std::size_t>& selected_bonds) {
+ChiClassifiedSubgraph classify_chi_bond_subgraph(const detail::MordredHeavyAtomGraph& graph,
+                                                 const std::vector<std::size_t>& selected_bonds) {
     std::vector<std::uint32_t> selected_degrees(graph.atoms.size(), 0u);
     for (const auto bond_index : selected_bonds) {
         const auto [begin, end] = graph.bonds[bond_index];
@@ -7631,8 +7974,7 @@ ChiClassifiedSubgraph classify_chi_bond_subgraph(
 
 std::optional<double> compute_chi_subgraph_value(
     const std::vector<ChiClassifiedSubgraph>& classified_subgraphs,
-    const std::vector<double>& atom_properties,
-    ChiNonPathType type) {
+    const std::vector<double>& atom_properties, ChiNonPathType type) {
     double sum = 0.0;
     for (const auto& subgraph : classified_subgraphs) {
         if (subgraph.type != type) {
@@ -7651,7 +7993,7 @@ std::optional<double> compute_chi_subgraph_value(
     return sum;
 }
 
-MordredChiNonPathValues compute_chi_non_path_values(const MordredHeavyAtomGraph& graph) {
+MordredChiNonPathValues compute_chi_non_path_values(const detail::MordredHeavyAtomGraph& graph) {
     std::vector<double> sigma_properties;
     std::vector<double> valence_properties;
     sigma_properties.reserve(graph.atoms.size());
@@ -7673,20 +8015,20 @@ MordredChiNonPathValues compute_chi_non_path_values(const MordredHeavyAtomGraph&
         }
 
         if (order >= 3u) {
-            values.xch_d[order] = compute_chi_subgraph_value(
-                classified_subgraphs, sigma_properties, ChiNonPathType::Chain);
+            values.xch_d[order] = compute_chi_subgraph_value(classified_subgraphs, sigma_properties,
+                                                             ChiNonPathType::Chain);
             values.xch_dv[order] = compute_chi_subgraph_value(
                 classified_subgraphs, valence_properties, ChiNonPathType::Chain);
         }
         if (order >= 3u && order <= 6u) {
-            values.xc_d[order] = compute_chi_subgraph_value(
-                classified_subgraphs, sigma_properties, ChiNonPathType::Cluster);
+            values.xc_d[order] = compute_chi_subgraph_value(classified_subgraphs, sigma_properties,
+                                                            ChiNonPathType::Cluster);
             values.xc_dv[order] = compute_chi_subgraph_value(
                 classified_subgraphs, valence_properties, ChiNonPathType::Cluster);
         }
         if (order >= 4u && order <= 6u) {
-            values.xpc_d[order] = compute_chi_subgraph_value(
-                classified_subgraphs, sigma_properties, ChiNonPathType::PathCluster);
+            values.xpc_d[order] = compute_chi_subgraph_value(classified_subgraphs, sigma_properties,
+                                                             ChiNonPathType::PathCluster);
             values.xpc_dv[order] = compute_chi_subgraph_value(
                 classified_subgraphs, valence_properties, ChiNonPathType::PathCluster);
         }
@@ -7694,10 +8036,9 @@ MordredChiNonPathValues compute_chi_non_path_values(const MordredHeavyAtomGraph&
     return values;
 }
 
-std::optional<double> kappa_shape_index(
-    std::uint32_t heavy_atom_count,
-    const MordredPathCountValues& path_count_values,
-    std::size_t order) {
+std::optional<double> kappa_shape_index(std::uint32_t heavy_atom_count,
+                                        const MordredPathCountValues& path_count_values,
+                                        std::size_t order) {
     const auto path_count = path_count_values.mpc[order];
     if (path_count == 0u) {
         return std::nullopt;
@@ -7708,21 +8049,19 @@ std::optional<double> kappa_shape_index(
     const auto minimum_path_count = atom_count - static_cast<double>(order);
     if (order == 1u) {
         const auto maximum_path_count = 0.5 * atom_count * (atom_count - 1.0);
-        return 2.0 * maximum_path_count * minimum_path_count
-            / (path_count_value * path_count_value);
+        return 2.0 * maximum_path_count * minimum_path_count /
+               (path_count_value * path_count_value);
     }
     if (order == 2u) {
         const auto maximum_path_count = 0.5 * (atom_count - 1.0) * (atom_count - 2.0);
-        return 2.0 * maximum_path_count * minimum_path_count
-            / (path_count_value * path_count_value);
+        return 2.0 * maximum_path_count * minimum_path_count /
+               (path_count_value * path_count_value);
     }
 
-    const auto maximum_path_count =
-        heavy_atom_count % 2u == 0u
-            ? 0.25 * (atom_count - 2.0) * (atom_count - 2.0)
-            : 0.25 * (atom_count - 1.0) * (atom_count - 3.0);
-    return 4.0 * maximum_path_count * minimum_path_count
-        / (path_count_value * path_count_value);
+    const auto maximum_path_count = heavy_atom_count % 2u == 0u
+                                        ? 0.25 * (atom_count - 2.0) * (atom_count - 2.0)
+                                        : 0.25 * (atom_count - 1.0) * (atom_count - 3.0);
+    return 4.0 * maximum_path_count * minimum_path_count / (path_count_value * path_count_value);
 }
 
 MordredAdditivePropertyValues compute_additive_property_values(const OEChem::OEMolBase& mol) {
@@ -7765,7 +8104,7 @@ MordredAdditivePropertyValues compute_additive_property_values(const OEChem::OEM
 
 /// \brief Gate each descriptor column write by a :cpp:class:`ColumnRequest`.
 ///
-/// Wraps a :cpp:class:`DescriptorSetBuilder` and forwards ``Set`` only when the
+/// Wraps a :cpp:class:`RowBuilder` and forwards ``Set`` only when the
 /// request wants the named column's schema index. A pruned request therefore
 /// emits exactly its requested columns, while ``All()`` emits every column
 /// byte-identically to the ungated builder. This is the single choke point for
@@ -7773,13 +8112,11 @@ MordredAdditivePropertyValues compute_additive_property_values(const OEChem::OEM
 /// pruning never changes how a value is computed, only whether it is stored.
 class RequestGatedBuilder {
 public:
-    RequestGatedBuilder(
-        DescriptorSetBuilder& builder,
-        const DescriptorSchema& schema,
-        const ColumnRequest& request)
+    RequestGatedBuilder(RowBuilder& builder, const descriptor::Schema& schema,
+                        const ColumnRequest& request)
         : builder_(builder), schema_(schema), request_(request) {}
 
-    void Set(const std::string& name, DescriptorValue value) {
+    void Set(const std::string& name, descriptor::Value value) {
         const auto index = schema_.IndexOf(name);
         if (request_.Wants(index)) {
             builder_.Set(index, std::move(value));
@@ -7787,61 +8124,54 @@ public:
     }
 
 private:
-    DescriptorSetBuilder& builder_;
-    const DescriptorSchema& schema_;
+    RowBuilder& builder_;
+    const descriptor::Schema& schema_;
     const ColumnRequest& request_;
 };
 
 void set_int(RequestGatedBuilder& builder, const std::string& name, std::uint32_t value) {
-    builder.Set(name, DescriptorValue::Int(static_cast<std::int64_t>(value)));
+    builder.Set(name, descriptor::Value::Int(static_cast<std::int64_t>(value)));
 }
 
 void set_float(RequestGatedBuilder& builder, const std::string& name, double value) {
-    builder.Set(name, DescriptorValue::Float(value));
+    builder.Set(name, descriptor::Value::Float(value));
 }
 
-void set_optional_float(
-    RequestGatedBuilder& builder,
-    const std::string& name,
-    std::optional<double> value) {
+void set_optional_float(RequestGatedBuilder& builder, const std::string& name,
+                        std::optional<double> value) {
     if (value.has_value()) {
         set_float(builder, name, *value);
     }
 }
 
 void set_bool(RequestGatedBuilder& builder, const std::string& name, bool value) {
-    builder.Set(name, DescriptorValue::Bool(value));
+    builder.Set(name, descriptor::Value::Bool(value));
 }
 
-void set_geometrical_index_values(
-    RequestGatedBuilder& builder,
-    const MordredGeometricalIndexValues& values) {
+void set_geometrical_index_values(RequestGatedBuilder& builder,
+                                  const MordredGeometricalIndexValues& values) {
     set_float(builder, "GeomDiameter", values.diameter);
     set_float(builder, "GeomRadius", values.radius);
     set_optional_float(builder, "GeomShapeIndex", values.shape_index);
     set_optional_float(builder, "GeomPetitjeanIndex", values.petitjean_index);
 }
 
-void set_gravitational_index_values(
-    RequestGatedBuilder& builder,
-    const MordredGravitationalIndexValues& values) {
+void set_gravitational_index_values(RequestGatedBuilder& builder,
+                                    const MordredGravitationalIndexValues& values) {
     set_optional_float(builder, "GRAV", values.heavy);
     set_optional_float(builder, "GRAVH", values.all);
     set_optional_float(builder, "GRAVp", values.heavy_pair);
     set_optional_float(builder, "GRAVHp", values.all_pair);
 }
 
-void set_moment_of_inertia_values(
-    RequestGatedBuilder& builder,
-    const MordredMomentOfInertiaValues& values) {
+void set_moment_of_inertia_values(RequestGatedBuilder& builder,
+                                  const MordredMomentOfInertiaValues& values) {
     set_float(builder, "MOMI-X", values.axes[0]);
     set_float(builder, "MOMI-Y", values.axes[1]);
     set_float(builder, "MOMI-Z", values.axes[2]);
 }
 
-void set_low_count_3d_values(
-    RequestGatedBuilder& builder,
-    const MordredLowCount3DValues& values) {
+void set_low_count_3d_values(RequestGatedBuilder& builder, const MordredLowCount3DValues& values) {
     if (values.geometrical.has_value()) {
         set_geometrical_index_values(builder, *values.geometrical);
     }
@@ -7858,14 +8188,12 @@ std::string mordred_morse_descriptor_name(std::size_t distance_index, const char
     return stream.str();
 }
 
-void set_mordred_morse_values(
-    RequestGatedBuilder& builder,
-    const std::vector<MordredMoRSEValues>& values) {
+void set_mordred_morse_values(RequestGatedBuilder& builder,
+                              const std::vector<MordredMoRSEValues>& values) {
     for (const auto& property_values : values) {
         for (std::size_t distance_index = 1u; distance_index <= 32u; ++distance_index) {
             set_optional_float(
-                builder,
-                mordred_morse_descriptor_name(distance_index, property_values.suffix),
+                builder, mordred_morse_descriptor_name(distance_index, property_values.suffix),
                 property_values.values[distance_index]);
         }
     }
@@ -7881,9 +8209,7 @@ void set_chi_path_values(RequestGatedBuilder& builder, const MordredChiPathValue
     }
 }
 
-void set_chi_non_path_values(
-    RequestGatedBuilder& builder,
-    const MordredChiNonPathValues& values) {
+void set_chi_non_path_values(RequestGatedBuilder& builder, const MordredChiNonPathValues& values) {
     for (std::size_t order = 3u; order <= 7u; ++order) {
         const auto order_text = std::to_string(order);
         set_optional_float(builder, "Xch-" + order_text + "d", values.xch_d[order]);
@@ -7901,9 +8227,8 @@ void set_chi_non_path_values(
     }
 }
 
-void set_information_content_values(
-    RequestGatedBuilder& builder,
-    const MordredInformationContentValues& values) {
+void set_information_content_values(RequestGatedBuilder& builder,
+                                    const MordredInformationContentValues& values) {
     for (std::size_t order = 0u; order <= 5u; ++order) {
         const auto order_text = std::to_string(order);
         set_optional_float(builder, "IC" + order_text, values.ic[order]);
@@ -7928,16 +8253,12 @@ void set_abc_index_values(RequestGatedBuilder& builder, const MordredABCIndexVal
     set_float(builder, "ABCGG", values.abcgg);
 }
 
-void set_cpsa_charge_values(
-    RequestGatedBuilder& builder,
-    const MordredCPSAChargeValues& values) {
+void set_cpsa_charge_values(RequestGatedBuilder& builder, const MordredCPSAChargeValues& values) {
     set_float(builder, "RNCG", values.rncg);
     set_float(builder, "RPCG", values.rpcg);
 }
 
-void set_cpsa_surface_values(
-    RequestGatedBuilder& builder,
-    const MordredCPSASurfaceValues& values) {
+void set_cpsa_surface_values(RequestGatedBuilder& builder, const MordredCPSASurfaceValues& values) {
     for (std::size_t version = 1u; version <= 5u; ++version) {
         const auto version_text = std::to_string(version);
         set_optional_float(builder, "PNSA" + version_text, values.pnsa[version]);
@@ -7956,9 +8277,8 @@ void set_cpsa_surface_values(
     set_optional_float(builder, "RPSA", values.rpsa);
 }
 
-void set_autocorrelation_values(
-    RequestGatedBuilder& builder,
-    const std::vector<MordredAutocorrelationValues>& value_sets) {
+void set_autocorrelation_values(RequestGatedBuilder& builder,
+                                const std::vector<MordredAutocorrelationValues>& value_sets) {
     for (const auto& values : value_sets) {
         for (std::size_t lag = 0u; lag < values.ats.size(); ++lag) {
             const auto lag_text = std::to_string(lag);
@@ -7974,19 +8294,15 @@ void set_autocorrelation_values(
     }
 }
 
-void set_molecular_distance_edge_values(
-    RequestGatedBuilder& builder,
-    const MordredMolecularDistanceEdgeValues& values) {
+void set_molecular_distance_edge_values(RequestGatedBuilder& builder,
+                                        const MordredMolecularDistanceEdgeValues& values) {
     const auto set_family =
-        [&builder](
-            const std::string& prefix,
-            const std::size_t max_degree,
-            const std::array<std::array<std::optional<double>, 5>, 5>& family_values) {
+        [&builder](const std::string& prefix, const std::size_t max_degree,
+                   const std::array<std::array<std::optional<double>, 5>, 5>& family_values) {
             for (std::size_t valence1 = 1u; valence1 <= max_degree; ++valence1) {
                 for (std::size_t valence2 = valence1; valence2 <= max_degree; ++valence2) {
                     set_optional_float(
-                        builder,
-                        prefix + "-" + std::to_string(valence1) + std::to_string(valence2),
+                        builder, prefix + "-" + std::to_string(valence1) + std::to_string(valence2),
                         family_values[valence1][valence2]);
                 }
             }
@@ -7994,10 +8310,9 @@ void set_molecular_distance_edge_values(
 
     for (std::size_t valence1 = 1u; valence1 <= 4u; ++valence1) {
         for (std::size_t valence2 = valence1; valence2 <= 4u; ++valence2) {
-            set_optional_float(
-                builder,
-                "MDEC-" + std::to_string(valence1) + std::to_string(valence2),
-                values.carbon[valence1][valence2]);
+            set_optional_float(builder,
+                               "MDEC-" + std::to_string(valence1) + std::to_string(valence2),
+                               values.carbon[valence1][valence2]);
         }
     }
     set_family("MDEO", 2u, values.oxygen);
@@ -8005,26 +8320,24 @@ void set_molecular_distance_edge_values(
 }
 
 void set_wiener_values(RequestGatedBuilder& builder, const MordredWienerValues& values) {
-    builder.Set("WPath", DescriptorValue::Int(values.wpath));
-    builder.Set("WPol", DescriptorValue::Int(values.wpol));
+    builder.Set("WPath", descriptor::Value::Int(values.wpath));
+    builder.Set("WPol", descriptor::Value::Int(values.wpol));
 }
 
-void set_topological_index_values(
-    RequestGatedBuilder& builder,
-    const MordredTopologicalIndexValues& values) {
+void set_topological_index_values(RequestGatedBuilder& builder,
+                                  const MordredTopologicalIndexValues& values) {
     if (values.diameter.has_value()) {
-        builder.Set("Diameter", DescriptorValue::Int(*values.diameter));
+        builder.Set("Diameter", descriptor::Value::Int(*values.diameter));
     }
     if (values.radius.has_value()) {
-        builder.Set("Radius", DescriptorValue::Int(*values.radius));
+        builder.Set("Radius", descriptor::Value::Int(*values.radius));
     }
     set_optional_float(builder, "TopoShapeIndex", values.topo_shape_index);
     set_optional_float(builder, "PetitjeanIndex", values.petitjean_index);
 }
 
-void set_topological_charge_values(
-    RequestGatedBuilder& builder,
-    const MordredTopologicalChargeValues& values) {
+void set_topological_charge_values(RequestGatedBuilder& builder,
+                                   const MordredTopologicalChargeValues& values) {
     for (std::size_t order = 1u; order <= 10u; ++order) {
         const auto order_text = std::to_string(order);
         set_float(builder, "GGI" + order_text, values.raw[order]);
@@ -8033,18 +8346,13 @@ void set_topological_charge_values(
     set_float(builder, "JGT10", values.global10);
 }
 
-void set_molecular_id_pair(
-    RequestGatedBuilder& builder,
-    const std::string& qualifier,
-    double value,
-    std::size_t atom_count) {
+void set_molecular_id_pair(RequestGatedBuilder& builder, const std::string& qualifier, double value,
+                           std::size_t atom_count) {
     set_float(builder, "MID" + qualifier, value);
     set_float(builder, "AMID" + qualifier, value / static_cast<double>(atom_count));
 }
 
-void set_molecular_id_values(
-    RequestGatedBuilder& builder,
-    const MordredMolecularIdValues& values) {
+void set_molecular_id_values(RequestGatedBuilder& builder, const MordredMolecularIdValues& values) {
     set_molecular_id_pair(builder, "", values.any, values.atom_count);
     set_molecular_id_pair(builder, "_h", values.hetero, values.atom_count);
     set_molecular_id_pair(builder, "_C", values.carbon, values.atom_count);
@@ -8053,9 +8361,8 @@ void set_molecular_id_values(
     set_molecular_id_pair(builder, "_X", values.halogen, values.atom_count);
 }
 
-void set_adjacency_matrix_eigenvalue_values(
-    RequestGatedBuilder& builder,
-    const MordredMatrixEigenvalueValues& values) {
+void set_adjacency_matrix_eigenvalue_values(RequestGatedBuilder& builder,
+                                            const MordredMatrixEigenvalueValues& values) {
     set_float(builder, "SpAbs_A", values.spectral_absolute);
     set_float(builder, "SpMax_A", values.spectral_max);
     set_float(builder, "SpDiam_A", values.spectral_diameter);
@@ -8070,9 +8377,8 @@ void set_adjacency_matrix_eigenvalue_values(
     set_optional_float(builder, "VR3_A", values.randic_eigenvector_log);
 }
 
-void set_distance_matrix_eigenvalue_values(
-    RequestGatedBuilder& builder,
-    const MordredMatrixEigenvalueValues& values) {
+void set_distance_matrix_eigenvalue_values(RequestGatedBuilder& builder,
+                                           const MordredMatrixEigenvalueValues& values) {
     set_float(builder, "SpAbs_D", values.spectral_absolute);
     set_float(builder, "SpMax_D", values.spectral_max);
     set_float(builder, "SpDiam_D", values.spectral_diameter);
@@ -8087,9 +8393,8 @@ void set_distance_matrix_eigenvalue_values(
     set_optional_float(builder, "VR3_D", values.randic_eigenvector_log);
 }
 
-void set_detour_matrix_values(
-    RequestGatedBuilder& builder,
-    const MordredDetourMatrixValues& values) {
+void set_detour_matrix_values(RequestGatedBuilder& builder,
+                              const MordredDetourMatrixValues& values) {
     set_float(builder, "SpAbs_Dt", values.matrix.spectral_absolute);
     set_float(builder, "SpMax_Dt", values.matrix.spectral_max);
     set_float(builder, "SpDiam_Dt", values.matrix.spectral_diameter);
@@ -8103,48 +8408,30 @@ void set_detour_matrix_values(
     set_float(builder, "VR1_Dt", values.matrix.randic_eigenvector_sum);
     set_float(builder, "VR2_Dt", values.matrix.randic_eigenvector_mean);
     set_optional_float(builder, "VR3_Dt", values.matrix.randic_eigenvector_log);
-    builder.Set("DetourIndex", DescriptorValue::Int(values.detour_index));
+    builder.Set("DetourIndex", descriptor::Value::Int(values.detour_index));
 }
 
 std::string barysz_descriptor_name(const std::string& method, const char* suffix) {
     return method + "_Dz" + suffix;
 }
 
-void set_barysz_matrix_values(
-    RequestGatedBuilder& builder,
-    const MordredMatrixEigenvalueValues& values,
-    const char* suffix) {
+void set_barysz_matrix_values(RequestGatedBuilder& builder,
+                              const MordredMatrixEigenvalueValues& values, const char* suffix) {
     set_float(builder, barysz_descriptor_name("SpAbs", suffix), values.spectral_absolute);
     set_float(builder, barysz_descriptor_name("SpMax", suffix), values.spectral_max);
     set_float(builder, barysz_descriptor_name("SpDiam", suffix), values.spectral_diameter);
-    set_float(
-        builder,
-        barysz_descriptor_name("SpAD", suffix),
-        values.spectral_absolute_deviation);
-    set_float(
-        builder,
-        barysz_descriptor_name("SpMAD", suffix),
-        values.spectral_mean_absolute_deviation);
+    set_float(builder, barysz_descriptor_name("SpAD", suffix), values.spectral_absolute_deviation);
+    set_float(builder, barysz_descriptor_name("SpMAD", suffix),
+              values.spectral_mean_absolute_deviation);
     set_float(builder, barysz_descriptor_name("LogEE", suffix), values.log_estrada_like);
     set_float(builder, barysz_descriptor_name("SM1", suffix), values.spectral_moment);
-    set_float(
-        builder,
-        barysz_descriptor_name("VE1", suffix),
-        values.eigenvector_coefficient_sum);
-    set_float(
-        builder,
-        barysz_descriptor_name("VE2", suffix),
-        values.eigenvector_coefficient_mean);
-    set_float(
-        builder,
-        barysz_descriptor_name("VE3", suffix),
-        values.eigenvector_coefficient_log);
+    set_float(builder, barysz_descriptor_name("VE1", suffix), values.eigenvector_coefficient_sum);
+    set_float(builder, barysz_descriptor_name("VE2", suffix), values.eigenvector_coefficient_mean);
+    set_float(builder, barysz_descriptor_name("VE3", suffix), values.eigenvector_coefficient_log);
     set_float(builder, barysz_descriptor_name("VR1", suffix), values.randic_eigenvector_sum);
     set_float(builder, barysz_descriptor_name("VR2", suffix), values.randic_eigenvector_mean);
-    set_optional_float(
-        builder,
-        barysz_descriptor_name("VR3", suffix),
-        values.randic_eigenvector_log);
+    set_optional_float(builder, barysz_descriptor_name("VR3", suffix),
+                       values.randic_eigenvector_log);
 }
 
 void set_bcut_values(RequestGatedBuilder& builder, const std::vector<MordredBCUTValues>& values) {
@@ -8156,20 +8443,14 @@ void set_bcut_values(RequestGatedBuilder& builder, const std::vector<MordredBCUT
 }
 
 void set_eccentric_connectivity_index(RequestGatedBuilder& builder, std::int64_t value) {
-    builder.Set("ECIndex", DescriptorValue::Int(value));
+    builder.Set("ECIndex", descriptor::Value::Int(value));
 }
 
-void set_ring_count_summary(
-    RequestGatedBuilder& builder,
-    const MordredRingCountSummary& values,
-    const std::string& qualifier,
-    std::size_t minimum_order = 3u) {
+void set_ring_count_summary(RequestGatedBuilder& builder, const MordredRingCountSummary& values,
+                            const std::string& qualifier, std::size_t minimum_order = 3u) {
     set_int(builder, "n" + qualifier + "Ring", values.total);
     for (std::size_t order = minimum_order; order <= 12u; ++order) {
-        set_int(
-            builder,
-            "n" + std::to_string(order) + qualifier + "Ring",
-            values.by_size[order]);
+        set_int(builder, "n" + std::to_string(order) + qualifier + "Ring", values.by_size[order]);
     }
     set_int(builder, "nG12" + qualifier + "Ring", values.greater_or_equal_12);
 }
@@ -8183,7 +8464,8 @@ void set_ring_count_values(RequestGatedBuilder& builder, const MordredRingCountV
     set_ring_count_summary(builder, values.aliphatic_hetero, "AH");
 }
 
-void set_fused_ring_count_values(RequestGatedBuilder& builder, const MordredRingCountValues& values) {
+void set_fused_ring_count_values(RequestGatedBuilder& builder,
+                                 const MordredRingCountValues& values) {
     set_ring_count_summary(builder, values.all, "F", 4u);
     set_ring_count_summary(builder, values.hetero, "FH", 4u);
     set_ring_count_summary(builder, values.aromatic, "Fa", 4u);
@@ -8201,7 +8483,7 @@ void set_eta_values(RequestGatedBuilder& builder, const MordredEtaValues& values
 // ===========================================================================
 // Mordred group registry
 // ---------------------------------------------------------------------------
-// MakeMordredDescriptors is a data-driven registry of compute groups. Each
+// mordred is a data-driven registry of compute groups. Each
 // group runs the same computation the former linear body performed, but only
 // when a wanted column (or another group that runs) needs it. Two output
 // channels keep pruning strictly subtractive and value-invariant:
@@ -8217,7 +8499,7 @@ void set_eta_values(RequestGatedBuilder& builder, const MordredEtaValues& values
 //
 // The driver computes the run-set (groups with a wanted column, transitively
 // closed over dependency_groups), orders it topologically, and runs each group.
-// Because DescriptorSetBuilder::Set is keyed by schema index, run order affects
+// Because RowBuilder::Set is keyed by schema index, run order affects
 // only artifact availability, never the emitted values.
 //
 // ---------------------------------------------------------------------------
@@ -8257,10 +8539,9 @@ void set_eta_values(RequestGatedBuilder& builder, const MordredEtaValues& values
 //   InformationContent: InformationContent. reads mol.
 //   Wiener          : WienerIndex. reads ctx.HeavyAtomDistances.
 //   TopologicalIndex: TopologicalIndex. reads ctx.HeavyAtomDistances.
-//   EccentricConnectivity: EccentricConnectivityIndex. reads ctx.HeavyAtomGraph, HeavyAtomDistances.
-//   RingCount       : RingCount. reads mol. producer (RingCountValueSets).
-//   ETA             : ExtendedTopochemicalAtom. reads mol. dep RingCount.
-//   EState          : EState. reads mol.
+//   EccentricConnectivity: EccentricConnectivityIndex. reads ctx.HeavyAtomGraph,
+//   HeavyAtomDistances. RingCount       : RingCount. reads mol. producer (RingCountValueSets). ETA
+//   : ExtendedTopochemicalAtom. reads mol. dep RingCount. EState          : EState. reads mol.
 //   FilterItLogS    : LogS. reads mol.
 //   Framework       : Framework (fMF). reads ctx.HeavyAtomGraph.
 //   WalkCount       : WalkCount. reads mol.
@@ -8291,7 +8572,7 @@ struct MordredGroupArtifacts {
     // A disengaged optional after the producer runs means the value is genuinely
     // absent (e.g. no Crippen contributions, no 3D coordinates); the dependency
     // closure guarantees the producer ran, so consumers treat "empty" as absent.
-    std::optional<MordredLabuteAsaValues> labute_asa;
+    std::optional<detail::MordredLabuteAsaValues> labute_asa;
     std::optional<Mordred3DContext> three_d_context;
 };
 
@@ -8345,18 +8626,16 @@ enum class MordredGroupId {
 ///     and the computation that fills the artifact and emits columns.
 struct MordredGroup {
     MordredGroupId id;
-    std::vector<std::size_t> emitted_columns;       // schema indices this group fills
-    std::vector<MordredGroupId> dependency_groups;  // groups whose artifacts it reads
-    std::function<void(const OEChem::OEMolBase&, ComputeContext&,
-                       MordredGroupArtifacts&, const ColumnRequest&,
-                       RequestGatedBuilder&)>
+    std::vector<std::size_t> emitted_columns;      // schema indices this group fills
+    std::vector<MordredGroupId> dependency_groups; // groups whose artifacts it reads
+    std::function<void(const OEChem::OEMolBase&, ComputeContext&, MordredGroupArtifacts&,
+                       const ColumnRequest&, RequestGatedBuilder&)>
         run;
 };
 
 /// \brief Resolve a list of schema column names to indices once.
-std::vector<std::size_t> mordred_column_indices(
-    const DescriptorSchema& schema,
-    const std::vector<std::string>& names) {
+std::vector<std::size_t> mordred_column_indices(const descriptor::Schema& schema,
+                                                const std::vector<std::string>& names) {
     std::vector<std::size_t> indices;
     indices.reserve(names.size());
     for (const auto& name : names) {
@@ -8366,16 +8645,14 @@ std::vector<std::size_t> mordred_column_indices(
 }
 
 /// \brief All schema indices whose definition carries the given group field.
-std::vector<std::size_t> mordred_schema_group_indices(
-    const DescriptorSchema& schema,
-    const std::string& group) {
+std::vector<std::size_t> mordred_schema_group_indices(const descriptor::Schema& schema,
+                                                      const std::string& group) {
     return schema.IndicesForGroup(group);
 }
 
 /// \brief Concatenate several schema groups' indices.
-std::vector<std::size_t> mordred_schema_group_indices(
-    const DescriptorSchema& schema,
-    const std::vector<std::string>& groups) {
+std::vector<std::size_t> mordred_schema_group_indices(const descriptor::Schema& schema,
+                                                      const std::vector<std::string>& groups) {
     std::vector<std::size_t> indices;
     for (const auto& group : groups) {
         const auto group_indices = schema.IndicesForGroup(group);
@@ -8385,10 +8662,8 @@ std::vector<std::size_t> mordred_schema_group_indices(
 }
 
 /// \brief Column names for the VSA-style MoeType families, resolved once.
-std::vector<std::string> mordred_indexed_names(
-    const std::string& prefix,
-    std::size_t first,
-    std::size_t last) {
+std::vector<std::string> mordred_indexed_names(const std::string& prefix, std::size_t first,
+                                               std::size_t last) {
     std::vector<std::string> names;
     names.reserve(last - first + 1u);
     for (std::size_t index = first; index <= last; ++index) {
@@ -8399,8 +8674,8 @@ std::vector<std::string> mordred_indexed_names(
 
 const std::vector<MordredGroup>& mordred_group_registry() {
     static const std::vector<MordredGroup> registry = [] {
-        const auto schema = MordredDescriptorSchema();
-        const DescriptorSchema& s = *schema;
+        const auto schema = mordred_schema();
+        const descriptor::Schema& s = *schema;
         std::vector<MordredGroup> groups;
 
         // FirstBatch: several schema groups plus nAtom/nHeavyAtom (AtomCount).
@@ -8408,14 +8683,12 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             MordredGroupId::FirstBatch,
             mordred_schema_group_indices(
                 s,
-                {"mordred:AcidBase", "mordred:Aromatic", "mordred:AtomCount",
-                 "mordred:BondCount", "mordred:CarbonTypes", "mordred:FragmentComplexity",
-                 "mordred:HydrogenBond", "mordred:RotatableBond", "mordred:SLogP",
-                 "mordred:TopoPSA", "mordred:Lipinski"}),
+                {"mordred:AcidBase", "mordred:Aromatic", "mordred:AtomCount", "mordred:BondCount",
+                 "mordred:CarbonTypes", "mordred:FragmentComplexity", "mordred:HydrogenBond",
+                 "mordred:RotatableBond", "mordred:SLogP", "mordred:TopoPSA", "mordred:Lipinski"}),
             {},
-            [](const OEChem::OEMolBase& mol, ComputeContext& ctx,
-               MordredGroupArtifacts& artifacts, const ColumnRequest&,
-               RequestGatedBuilder& builder) {
+            [](const OEChem::OEMolBase& mol, ComputeContext& ctx, MordredGroupArtifacts& artifacts,
+               const ColumnRequest&, RequestGatedBuilder& builder) {
                 // Ring-perceived prep is byte-identical to the shared context mol.
                 const auto values = compute_first_batch_values(ctx.RingPerceivedMol());
                 // The heavy-atom fields of `values` are hydrogen-invariant and
@@ -8426,20 +8699,19 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 // (implicit_hydrogen_count). No hydrogen suppression is applied,
                 // so an explicit/bracket/isotope hydrogen is not double-counted
                 // AND hydrogen-only inputs (or H-only fragments of a mixture) are
-                // not collapsed. TotalAtomCount counts heavy atoms plus all
+                // not collapsed. total_atom_count counts heavy atoms plus all
                 // hydrogens; subtracting the heavy-atom count yields the hydrogen
                 // count. No-op vs the raw molecule when there is no explicit
                 // hydrogen atom (the entire existing panel), so fixtures are
                 // byte-identical.
                 const auto total_atoms =
-                    static_cast<std::uint32_t>(TotalAtomCount(ctx.NormalizedMol()));
-                const auto hydrogens = total_atoms >= values.heavy_atoms
-                    ? total_atoms - values.heavy_atoms
-                    : 0u;
+                    static_cast<std::uint32_t>(total_atom_count(ctx.NormalizedMol()));
+                const auto hydrogens =
+                    total_atoms >= values.heavy_atoms ? total_atoms - values.heavy_atoms : 0u;
                 // Lipinski/GhoseFilter compare against the same exact weight as
                 // MW so their weight term matches the (suppressed-count) atom
                 // term rather than mixing conventions.
-                const auto exact_weight = ExactMolecularWeight(ctx.NormalizedMol());
+                const auto exact_weight = exact_molecular_weight(ctx.NormalizedMol());
                 const auto all_atoms = values.heavy_atoms + hydrogens;
                 // Bond counts add one bond per hydrogen, assuming each hydrogen is
                 // terminal on a heavy atom. This is exact for every real molecule
@@ -8453,8 +8725,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 const auto kekulized_aromatic_single_bonds =
                     values.aromatic_bonds - kekulized_aromatic_double_bonds;
                 const auto kekulized_single_bonds =
-                    values.single_heavy_bonds + kekulized_aromatic_single_bonds
-                    + hydrogens;
+                    values.single_heavy_bonds + kekulized_aromatic_single_bonds + hydrogens;
                 const auto kekulized_double_bonds =
                     values.double_heavy_bonds + kekulized_aromatic_double_bonds;
 
@@ -8463,7 +8734,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 set_int(builder, "nAromAtom", values.aromatic_atoms);
                 set_int(builder, "nAromBond", values.aromatic_bonds);
                 set_int(builder, "nAtom", total_atoms);
-                set_int(builder, "nHeavyAtom", static_cast<std::uint32_t>(HeavyAtomCount(mol)));
+                set_int(builder, "nHeavyAtom", static_cast<std::uint32_t>(heavy_atom_count(mol)));
                 set_int(builder, "nSpiro", values.spiro_atoms);
                 set_int(builder, "nBridgehead", values.bridgehead_atoms);
                 set_int(builder, "nHetero", values.hetero_atoms);
@@ -8499,41 +8770,35 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 set_int(builder, "C4SP3", values.sp3_carbons_by_carbon_degree[4]);
                 const auto sp2_sp3_carbons = values.sp2_carbons + values.sp3_carbons;
                 if (sp2_sp3_carbons != 0u) {
-                    set_float(
-                        builder, "HybRatio",
-                        static_cast<double>(values.sp3_carbons)
-                            / static_cast<double>(sp2_sp3_carbons));
+                    set_float(builder, "HybRatio",
+                              static_cast<double>(values.sp3_carbons) /
+                                  static_cast<double>(sp2_sp3_carbons));
                 }
-                set_float(
-                    builder, "FCSP3",
-                    values.carbon == 0u
-                        ? 0.0
-                        : static_cast<double>(values.sp3_carbons)
-                              / static_cast<double>(values.carbon));
+                set_float(builder, "FCSP3",
+                          values.carbon == 0u ? 0.0
+                                              : static_cast<double>(values.sp3_carbons) /
+                                                    static_cast<double>(values.carbon));
                 set_float(builder, "fragCpx", compute_fragment_complexity(values));
                 set_int(builder, "nHBAcc", values.hbond_acceptors);
                 set_int(builder, "nHBDon", values.hbond_donors);
                 set_int(builder, "nRot", values.rotatable_bonds);
                 if (values.heavy_bonds != 0u) {
-                    set_float(
-                        builder, "RotRatio",
-                        static_cast<double>(values.rotatable_bonds)
-                            / static_cast<double>(values.heavy_bonds));
+                    set_float(builder, "RotRatio",
+                              static_cast<double>(values.rotatable_bonds) /
+                                  static_cast<double>(values.heavy_bonds));
                 }
                 set_float(builder, "SLogP", values.crippen_logp);
                 set_float(builder, "SMR", values.crippen_mr);
                 set_float(builder, "TopoPSA(NO)", values.topo_psa_no);
                 set_float(builder, "TopoPSA", values.topo_psa);
-                set_bool(
-                    builder, "Lipinski",
-                    values.hbond_donors <= 5u && values.hbond_acceptors <= 10u
-                        && exact_weight <= 500.0 && values.crippen_logp <= 5.0);
-                set_bool(
-                    builder, "GhoseFilter",
-                    exact_weight >= 160.0 && exact_weight <= 480.0
-                        && all_atoms >= 20u && all_atoms <= 70u
-                        && values.crippen_logp >= -0.4 && values.crippen_logp <= 5.6
-                        && values.crippen_mr >= 40.0 && values.crippen_mr <= 130.0);
+                set_bool(builder, "Lipinski",
+                         values.hbond_donors <= 5u && values.hbond_acceptors <= 10u &&
+                             exact_weight <= 500.0 && values.crippen_logp <= 5.0);
+                set_bool(builder, "GhoseFilter",
+                         exact_weight >= 160.0 && exact_weight <= 480.0 && all_atoms >= 20u &&
+                             all_atoms <= 70u && values.crippen_logp >= -0.4 &&
+                             values.crippen_logp <= 5.6 && values.crippen_mr >= 40.0 &&
+                             values.crippen_mr <= 130.0);
                 artifacts.first_batch = values;
             }});
 
@@ -8543,8 +8808,8 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_float(builder, "MW", ExactMolecularWeight(ctx.NormalizedMol()));
-                set_float(builder, "AMW", AverageMolecularWeight(ctx.NormalizedMol()));
+                set_float(builder, "MW", exact_molecular_weight(ctx.NormalizedMol()));
+                set_float(builder, "AMW", average_molecular_weight(ctx.NormalizedMol()));
             }});
 
         groups.push_back(MordredGroup{
@@ -8600,11 +8865,11 @@ const std::vector<MordredGroup>& mordred_group_registry() {
         groups.push_back(MordredGroup{
             MordredGroupId::ChiPath,
             mordred_column_indices(
-                s, {"Xp-0d", "Xp-1d", "Xp-2d", "Xp-3d", "Xp-4d", "Xp-5d", "Xp-6d", "Xp-7d",
-                    "AXp-0d", "AXp-1d", "AXp-2d", "AXp-3d", "AXp-4d", "AXp-5d", "AXp-6d",
-                    "AXp-7d", "Xp-0dv", "Xp-1dv", "Xp-2dv", "Xp-3dv", "Xp-4dv", "Xp-5dv",
-                    "Xp-6dv", "Xp-7dv", "AXp-0dv", "AXp-1dv", "AXp-2dv", "AXp-3dv", "AXp-4dv",
-                    "AXp-5dv", "AXp-6dv", "AXp-7dv"}),
+                s, {"Xp-0d",   "Xp-1d",   "Xp-2d",   "Xp-3d",   "Xp-4d",   "Xp-5d",   "Xp-6d",
+                    "Xp-7d",   "AXp-0d",  "AXp-1d",  "AXp-2d",  "AXp-3d",  "AXp-4d",  "AXp-5d",
+                    "AXp-6d",  "AXp-7d",  "Xp-0dv",  "Xp-1dv",  "Xp-2dv",  "Xp-3dv",  "Xp-4dv",
+                    "Xp-5dv",  "Xp-6dv",  "Xp-7dv",  "AXp-0dv", "AXp-1dv", "AXp-2dv", "AXp-3dv",
+                    "AXp-4dv", "AXp-5dv", "AXp-6dv", "AXp-7dv"}),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
@@ -8614,15 +8879,14 @@ const std::vector<MordredGroup>& mordred_group_registry() {
         groups.push_back(MordredGroup{
             MordredGroupId::ChiNonPath,
             mordred_column_indices(
-                s, {"Xch-3d", "Xch-4d", "Xch-5d", "Xch-6d", "Xch-7d", "Xch-3dv", "Xch-4dv",
-                    "Xch-5dv", "Xch-6dv", "Xch-7dv", "Xc-3d", "Xc-4d", "Xc-5d", "Xc-6d",
-                    "Xc-3dv", "Xc-4dv", "Xc-5dv", "Xc-6dv", "Xpc-4d", "Xpc-5d", "Xpc-6d",
-                    "Xpc-4dv", "Xpc-5dv", "Xpc-6dv"}),
+                s, {"Xch-3d",  "Xch-4d",  "Xch-5d",  "Xch-6d",  "Xch-7d",  "Xch-3dv",
+                    "Xch-4dv", "Xch-5dv", "Xch-6dv", "Xch-7dv", "Xc-3d",   "Xc-4d",
+                    "Xc-5d",   "Xc-6d",   "Xc-3dv",  "Xc-4dv",  "Xc-5dv",  "Xc-6dv",
+                    "Xpc-4d",  "Xpc-5d",  "Xpc-6d",  "Xpc-4dv", "Xpc-5dv", "Xpc-6dv"}),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_chi_non_path_values(
-                    builder, compute_chi_non_path_values(ctx.HeavyAtomGraph()));
+                set_chi_non_path_values(builder, compute_chi_non_path_values(ctx.HeavyAtomGraph()));
             }});
 
         groups.push_back(MordredGroup{
@@ -8640,42 +8904,40 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_optional_float(
-                    builder, "VAdjMat",
-                    compute_vertex_adjacency_information(ctx.HeavyAtomGraph()));
+                set_optional_float(builder, "VAdjMat",
+                                   compute_vertex_adjacency_information(ctx.HeavyAtomGraph()));
             }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::BalabanJ,
-            mordred_schema_group_indices(s, "mordred:BalabanJ"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_optional_float(
-                    builder, "BalabanJ",
-                    compute_balaban_j(ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::BalabanJ,
+                         mordred_schema_group_indices(s, "mordred:BalabanJ"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             set_optional_float(
+                                 builder, "BalabanJ",
+                                 compute_balaban_j(ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
+                         }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::BertzCT,
-            mordred_schema_group_indices(s, "mordred:BertzCT"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_float(builder, "BertzCT", compute_bertz_ct(ctx.HeavyAtomGraph()));
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::BertzCT,
+                         mordred_schema_group_indices(s, "mordred:BertzCT"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             set_float(builder, "BertzCT", compute_bertz_ct(ctx.HeavyAtomGraph()));
+                         }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::TopologicalCharge,
-            mordred_schema_group_indices(s, "mordred:TopologicalCharge"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_topological_charge_values(
-                    builder,
-                    compute_topological_charge_values(
-                        ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::TopologicalCharge,
+                         mordred_schema_group_indices(s, "mordred:TopologicalCharge"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             set_topological_charge_values(
+                                 builder, compute_topological_charge_values(
+                                              ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
+                         }});
 
         groups.push_back(MordredGroup{
             MordredGroupId::MolecularId,
@@ -8683,66 +8945,65 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto molecular_id_values =
-                    compute_molecular_id_values(ctx.HeavyAtomGraph());
+                const auto molecular_id_values = compute_molecular_id_values(ctx.HeavyAtomGraph());
                 if (molecular_id_values.has_value()) {
                     set_molecular_id_values(builder, *molecular_id_values);
                 }
             }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::AdjacencyMatrix,
-            mordred_schema_group_indices(s, "mordred:AdjacencyMatrix"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto values =
-                    compute_adjacency_matrix_eigenvalue_values(ctx.HeavyAtomGraph());
-                if (values.has_value()) {
-                    set_adjacency_matrix_eigenvalue_values(builder, *values);
-                }
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::AdjacencyMatrix,
+                         mordred_schema_group_indices(s, "mordred:AdjacencyMatrix"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             const auto values =
+                                 compute_adjacency_matrix_eigenvalue_values(ctx.HeavyAtomGraph());
+                             if (values.has_value()) {
+                                 set_adjacency_matrix_eigenvalue_values(builder, *values);
+                             }
+                         }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::DistanceMatrix,
-            mordred_schema_group_indices(s, "mordred:DistanceMatrix"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto values = compute_distance_matrix_eigenvalue_values(
-                    ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances());
-                if (values.has_value()) {
-                    set_distance_matrix_eigenvalue_values(builder, *values);
-                }
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::DistanceMatrix,
+                         mordred_schema_group_indices(s, "mordred:DistanceMatrix"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             const auto values = compute_distance_matrix_eigenvalue_values(
+                                 ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances());
+                             if (values.has_value()) {
+                                 set_distance_matrix_eigenvalue_values(builder, *values);
+                             }
+                         }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::DetourMatrix,
-            mordred_schema_group_indices(s, "mordred:DetourMatrix"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto values = compute_detour_matrix_values(ctx.HeavyAtomGraph());
-                if (values.has_value()) {
-                    set_detour_matrix_values(builder, *values);
-                }
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::DetourMatrix,
+                         mordred_schema_group_indices(s, "mordred:DetourMatrix"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             const auto values = compute_detour_matrix_values(ctx.HeavyAtomGraph());
+                             if (values.has_value()) {
+                                 set_detour_matrix_values(builder, *values);
+                             }
+                         }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::BaryszMatrix,
-            mordred_schema_group_indices(s, "mordred:BaryszMatrix"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto& heavy_atom_graph = ctx.HeavyAtomGraph();
-                for (const auto& property : mordred_barysz_matrix_properties()) {
-                    const auto values = compute_barysz_matrix_values(
-                        heavy_atom_graph, property.lookup, property.carbon_reference);
-                    if (values.has_value()) {
-                        set_barysz_matrix_values(builder, *values, property.suffix);
-                    }
-                }
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::BaryszMatrix,
+                         mordred_schema_group_indices(s, "mordred:BaryszMatrix"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             const auto& heavy_atom_graph = ctx.HeavyAtomGraph();
+                             for (const auto& property : mordred_barysz_matrix_properties()) {
+                                 const auto values = compute_barysz_matrix_values(
+                                     heavy_atom_graph, property.lookup, property.carbon_reference);
+                                 if (values.has_value()) {
+                                     set_barysz_matrix_values(builder, *values, property.suffix);
+                                 }
+                             }
+                         }});
 
         groups.push_back(MordredGroup{
             MordredGroupId::BCUT,
@@ -8751,21 +9012,19 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 set_bcut_values(
-                    builder,
-                    compute_bcut_values(ctx.GasteigerAtomCharges(), ctx.HeavyAtomGraph()));
+                    builder, compute_bcut_values(ctx.GasteigerAtomCharges(), ctx.HeavyAtomGraph()));
             }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::MolecularDistanceEdge,
-            mordred_schema_group_indices(s, "mordred:MolecularDistanceEdge"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_molecular_distance_edge_values(
-                    builder,
-                    compute_molecular_distance_edge_values(
-                        ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::MolecularDistanceEdge,
+                         mordred_schema_group_indices(s, "mordred:MolecularDistanceEdge"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             set_molecular_distance_edge_values(
+                                 builder, compute_molecular_distance_edge_values(
+                                              ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
+                         }});
 
         groups.push_back(MordredGroup{
             MordredGroupId::ABCIndex,
@@ -8773,22 +9032,21 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_abc_index_values(
-                    builder,
-                    compute_abc_index_values(ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
+                set_abc_index_values(builder, compute_abc_index_values(ctx.HeavyAtomGraph(),
+                                                                       ctx.HeavyAtomDistances()));
             }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::CPSACharge,
-            mordred_column_indices(s, {"RNCG", "RPCG"}),
-            {},
-            [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto values = compute_cpsa_charge_values(mol);
-                if (values.has_value()) {
-                    set_cpsa_charge_values(builder, *values);
-                }
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::CPSACharge,
+                         mordred_column_indices(s, {"RNCG", "RPCG"}),
+                         {},
+                         [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             const auto values = compute_cpsa_charge_values(mol);
+                             if (values.has_value()) {
+                                 set_cpsa_charge_values(builder, *values);
+                             }
+                         }});
 
         groups.push_back(MordredGroup{
             MordredGroupId::Autocorrelation,
@@ -8805,8 +9063,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_information_content_values(
-                    builder, compute_information_content_values(mol));
+                set_information_content_values(builder, compute_information_content_values(mol));
             }});
 
         groups.push_back(MordredGroup{
@@ -8828,17 +9085,16 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                     builder, compute_topological_index_values(ctx.HeavyAtomDistances()));
             }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::EccentricConnectivity,
-            mordred_schema_group_indices(s, "mordred:EccentricConnectivityIndex"),
-            {},
-            [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_eccentric_connectivity_index(
-                    builder,
-                    compute_eccentric_connectivity_index(
-                        ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::EccentricConnectivity,
+                         mordred_schema_group_indices(s, "mordred:EccentricConnectivityIndex"),
+                         {},
+                         [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             set_eccentric_connectivity_index(
+                                 builder, compute_eccentric_connectivity_index(
+                                              ctx.HeavyAtomGraph(), ctx.HeavyAtomDistances()));
+                         }});
 
         groups.push_back(MordredGroup{
             MordredGroupId::RingCount,
@@ -8872,30 +9128,22 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto estate_values = compute_mordred_estate_values(mol);
-                for (std::size_t index = 0u; index < mordred_estate_patterns().size();
-                     ++index) {
-                    set_int(
-                        builder, mordred_estate_patterns()[index].descriptor_name,
-                        estate_values.counts[index]);
+                for (std::size_t index = 0u; index < mordred_estate_patterns().size(); ++index) {
+                    set_int(builder, mordred_estate_patterns()[index].descriptor_name,
+                            estate_values.counts[index]);
                 }
-                for (std::size_t index = 0u; index < mordred_estate_patterns().size();
-                     ++index) {
-                    std::string descriptor_name =
-                        mordred_estate_patterns()[index].descriptor_name;
+                for (std::size_t index = 0u; index < mordred_estate_patterns().size(); ++index) {
+                    std::string descriptor_name = mordred_estate_patterns()[index].descriptor_name;
                     descriptor_name[0] = 'S';
                     set_float(builder, descriptor_name, estate_values.sums[index]);
                 }
-                for (std::size_t index = 0u; index < mordred_estate_patterns().size();
-                     ++index) {
-                    std::string descriptor_name =
-                        mordred_estate_patterns()[index].descriptor_name;
+                for (std::size_t index = 0u; index < mordred_estate_patterns().size(); ++index) {
+                    std::string descriptor_name = mordred_estate_patterns()[index].descriptor_name;
                     descriptor_name = "MAX" + descriptor_name.substr(1);
                     set_optional_float(builder, descriptor_name, estate_values.maxima[index]);
                 }
-                for (std::size_t index = 0u; index < mordred_estate_patterns().size();
-                     ++index) {
-                    std::string descriptor_name =
-                        mordred_estate_patterns()[index].descriptor_name;
+                for (std::size_t index = 0u; index < mordred_estate_patterns().size(); ++index) {
+                    std::string descriptor_name = mordred_estate_patterns()[index].descriptor_name;
                     descriptor_name = "MIN" + descriptor_name.substr(1);
                     set_optional_float(builder, descriptor_name, estate_values.minima[index]);
                 }
@@ -8922,42 +9170,40 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                     compute_framework_ratio(ctx.HeavyAtomGraph(), framework_atom_count));
             }});
 
-        groups.push_back(MordredGroup{
-            MordredGroupId::WalkCount,
-            mordred_schema_group_indices(s, "mordred:WalkCount"),
-            {},
-            [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
-               const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto walk_count_values = compute_walk_count_values(mol);
-                set_float(builder, "MWC01", walk_count_values.mwc[1]);
-                set_float(builder, "MWC02", walk_count_values.mwc[2]);
-                set_float(builder, "MWC03", walk_count_values.mwc[3]);
-                set_float(builder, "MWC04", walk_count_values.mwc[4]);
-                set_float(builder, "MWC05", walk_count_values.mwc[5]);
-                set_float(builder, "MWC06", walk_count_values.mwc[6]);
-                set_float(builder, "MWC07", walk_count_values.mwc[7]);
-                set_float(builder, "MWC08", walk_count_values.mwc[8]);
-                set_float(builder, "MWC09", walk_count_values.mwc[9]);
-                set_float(builder, "MWC10", walk_count_values.mwc[10]);
-                set_float(builder, "TMWC10", walk_count_values.total_mwc10);
-                set_float(builder, "SRW02", walk_count_values.srw[2]);
-                set_float(builder, "SRW03", walk_count_values.srw[3]);
-                set_float(builder, "SRW04", walk_count_values.srw[4]);
-                set_float(builder, "SRW05", walk_count_values.srw[5]);
-                set_float(builder, "SRW06", walk_count_values.srw[6]);
-                set_float(builder, "SRW07", walk_count_values.srw[7]);
-                set_float(builder, "SRW08", walk_count_values.srw[8]);
-                set_float(builder, "SRW09", walk_count_values.srw[9]);
-                set_float(builder, "SRW10", walk_count_values.srw[10]);
-                set_float(builder, "TSRW10", walk_count_values.total_srw10);
-            }});
+        groups.push_back(
+            MordredGroup{MordredGroupId::WalkCount,
+                         mordred_schema_group_indices(s, "mordred:WalkCount"),
+                         {},
+                         [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
+                            const ColumnRequest&, RequestGatedBuilder& builder) {
+                             const auto walk_count_values = compute_walk_count_values(mol);
+                             set_float(builder, "MWC01", walk_count_values.mwc[1]);
+                             set_float(builder, "MWC02", walk_count_values.mwc[2]);
+                             set_float(builder, "MWC03", walk_count_values.mwc[3]);
+                             set_float(builder, "MWC04", walk_count_values.mwc[4]);
+                             set_float(builder, "MWC05", walk_count_values.mwc[5]);
+                             set_float(builder, "MWC06", walk_count_values.mwc[6]);
+                             set_float(builder, "MWC07", walk_count_values.mwc[7]);
+                             set_float(builder, "MWC08", walk_count_values.mwc[8]);
+                             set_float(builder, "MWC09", walk_count_values.mwc[9]);
+                             set_float(builder, "MWC10", walk_count_values.mwc[10]);
+                             set_float(builder, "TMWC10", walk_count_values.total_mwc10);
+                             set_float(builder, "SRW02", walk_count_values.srw[2]);
+                             set_float(builder, "SRW03", walk_count_values.srw[3]);
+                             set_float(builder, "SRW04", walk_count_values.srw[4]);
+                             set_float(builder, "SRW05", walk_count_values.srw[5]);
+                             set_float(builder, "SRW06", walk_count_values.srw[6]);
+                             set_float(builder, "SRW07", walk_count_values.srw[7]);
+                             set_float(builder, "SRW08", walk_count_values.srw[8]);
+                             set_float(builder, "SRW09", walk_count_values.srw[9]);
+                             set_float(builder, "SRW10", walk_count_values.srw[10]);
+                             set_float(builder, "TSRW10", walk_count_values.total_srw10);
+                         }});
 
         groups.push_back(MordredGroup{
             MordredGroupId::Additive,
-            mordred_schema_group_indices(
-                s,
-                {"mordred:Constitutional", "mordred:McGowanVolume", "mordred:Polarizability",
-                 "mordred:VdwVolumeABC"}),
+            mordred_schema_group_indices(s, {"mordred:Constitutional", "mordred:McGowanVolume",
+                                             "mordred:Polarizability", "mordred:VdwVolumeABC"}),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
@@ -8991,11 +9237,10 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto labute_asa_values = compute_labute_asa_values(mol);
-                set_optional_float(
-                    builder, "LabuteASA",
-                    labute_asa_values.has_value()
-                        ? std::optional<double>{labute_asa_values->total}
-                        : std::nullopt);
+                set_optional_float(builder, "LabuteASA",
+                                   labute_asa_values.has_value()
+                                       ? std::optional<double>{labute_asa_values->total}
+                                       : std::nullopt);
                 artifacts.labute_asa = labute_asa_values;
             }});
 
@@ -9008,11 +9253,9 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 const auto peoe_vsa_values =
                     compute_peoe_vsa_values(mol, ctx.GasteigerAtomCharges());
                 if (peoe_vsa_values.has_value()) {
-                    for (std::size_t index = 0u; index < peoe_vsa_values->size() - 1u;
-                         ++index) {
-                        set_float(
-                            builder, "PEOE_VSA" + std::to_string(index + 1u),
-                            (*peoe_vsa_values)[index]);
+                    for (std::size_t index = 0u; index < peoe_vsa_values->size() - 1u; ++index) {
+                        set_float(builder, "PEOE_VSA" + std::to_string(index + 1u),
+                                  (*peoe_vsa_values)[index]);
                     }
                 }
             }});
@@ -9026,13 +9269,12 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 if (!artifacts.labute_asa.has_value()) {
                     return;
                 }
-                const auto values = compute_smr_vsa_values(
-                    ctx.CrippenContributions(), *artifacts.labute_asa);
+                const auto values =
+                    compute_smr_vsa_values(ctx.CrippenContributions(), *artifacts.labute_asa);
                 if (values.has_value()) {
                     for (std::size_t index = 0u; index < values->size(); ++index) {
-                        set_float(
-                            builder, "SMR_VSA" + std::to_string(index + 1u),
-                            (*values)[index]);
+                        set_float(builder, "SMR_VSA" + std::to_string(index + 1u),
+                                  (*values)[index]);
                     }
                 }
             }});
@@ -9046,13 +9288,12 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 if (!artifacts.labute_asa.has_value()) {
                     return;
                 }
-                const auto values = compute_slogp_vsa_values(
-                    ctx.CrippenContributions(), *artifacts.labute_asa);
+                const auto values =
+                    compute_slogp_vsa_values(ctx.CrippenContributions(), *artifacts.labute_asa);
                 if (values.has_value()) {
                     for (std::size_t index = 0u; index < values->size(); ++index) {
-                        set_float(
-                            builder, "SlogP_VSA" + std::to_string(index + 1u),
-                            (*values)[index]);
+                        set_float(builder, "SlogP_VSA" + std::to_string(index + 1u),
+                                  (*values)[index]);
                     }
                 }
             }});
@@ -9069,9 +9310,8 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 const auto values = compute_vsa_estate_values(mol, *artifacts.labute_asa);
                 if (values.has_value()) {
                     for (std::size_t index = 0u; index < values->size(); ++index) {
-                        set_float(
-                            builder, "VSA_EState" + std::to_string(index + 1u),
-                            (*values)[index]);
+                        set_float(builder, "VSA_EState" + std::to_string(index + 1u),
+                                  (*values)[index]);
                     }
                 }
             }});
@@ -9088,9 +9328,8 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                 const auto values = compute_estate_vsa_values(mol, *artifacts.labute_asa);
                 if (values.has_value()) {
                     for (std::size_t index = 0u; index < values->size(); ++index) {
-                        set_float(
-                            builder, "EState_VSA" + std::to_string(index + 1u),
-                            (*values)[index]);
+                        set_float(builder, "EState_VSA" + std::to_string(index + 1u),
+                                  (*values)[index]);
                     }
                 }
             }});
@@ -9108,15 +9347,13 @@ const std::vector<MordredGroup>& mordred_group_registry() {
 
         groups.push_back(MordredGroup{
             MordredGroupId::LowCount3D,
-            mordred_schema_group_indices(
-                s,
-                {"mordred:GeometricalIndex", "mordred:GravitationalIndex",
-                 "mordred:MomentOfInertia", "mordred:PBF"}),
+            mordred_schema_group_indices(s,
+                                         {"mordred:GeometricalIndex", "mordred:GravitationalIndex",
+                                          "mordred:MomentOfInertia", "mordred:PBF"}),
             {MordredGroupId::ThreeDContext},
             [](const OEChem::OEMolBase&, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto values =
-                    compute_low_count_3d_values(artifacts.three_d_context);
+                const auto values = compute_low_count_3d_values(artifacts.three_d_context);
                 if (values.has_value()) {
                     set_low_count_3d_values(builder, *values);
                 }
@@ -9128,24 +9365,22 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             {MordredGroupId::ThreeDContext},
             [](const OEChem::OEMolBase&, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                set_mordred_morse_values(
-                    builder, compute_mordred_morse_values(artifacts.three_d_context));
+                set_mordred_morse_values(builder,
+                                         compute_mordred_morse_values(artifacts.three_d_context));
             }});
 
         groups.push_back(MordredGroup{
             MordredGroupId::CPSASurface,
             mordred_column_indices(
-                s,
-                {"PNSA1", "PNSA2", "PNSA3", "PNSA4", "PNSA5", "PPSA1", "PPSA2", "PPSA3",
-                 "PPSA4", "PPSA5", "DPSA1", "DPSA2", "DPSA3", "DPSA4", "DPSA5", "FNSA1",
-                 "FNSA2", "FNSA3", "FNSA4", "FNSA5", "FPSA1", "FPSA2", "FPSA3", "FPSA4",
-                 "FPSA5", "WNSA1", "WNSA2", "WNSA3", "WNSA4", "WNSA5", "WPSA1", "WPSA2",
-                 "WPSA3", "WPSA4", "WPSA5", "RNCS", "RPCS", "TASA", "TPSA", "RASA", "RPSA"}),
+                s, {"PNSA1", "PNSA2", "PNSA3", "PNSA4", "PNSA5", "PPSA1", "PPSA2", "PPSA3", "PPSA4",
+                    "PPSA5", "DPSA1", "DPSA2", "DPSA3", "DPSA4", "DPSA5", "FNSA1", "FNSA2", "FNSA3",
+                    "FNSA4", "FNSA5", "FPSA1", "FPSA2", "FPSA3", "FPSA4", "FPSA5", "WNSA1", "WNSA2",
+                    "WNSA3", "WNSA4", "WNSA5", "WPSA1", "WPSA2", "WPSA3", "WPSA4", "WPSA5", "RNCS",
+                    "RPCS",  "TASA",  "TPSA",  "RASA",  "RPSA"}),
             {MordredGroupId::ThreeDContext},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
-                const auto values =
-                    compute_cpsa_surface_values(mol, artifacts.three_d_context);
+                const auto values = compute_cpsa_surface_values(mol, artifacts.three_d_context);
                 if (values.has_value()) {
                     set_cpsa_surface_values(builder, *values);
                 }
@@ -9172,7 +9407,7 @@ mordred_group_index_by_id() {
 
 } // namespace
 
-std::pair<double, double> compute_crippen_contribution_sums(const OEChem::OEMolBase& mol) {
+std::pair<double, double> detail::compute_crippen_contribution_sums(const OEChem::OEMolBase& mol) {
     // Thin export of the internal Mordred SLogP/SMR computation, which sums the
     // Wildman-Crippen table over the hydrogen-added molecule exactly as RDKit's
     // MolLogP/MolMR do. No behavior change: the same helper still backs Mordred's
@@ -9180,28 +9415,29 @@ std::pair<double, double> compute_crippen_contribution_sums(const OEChem::OEMolB
     return compute_crippen_descriptors(mol);
 }
 
-std::optional<MordredLabuteAsaValues> compute_labute_asa(const OEChem::OEMolBase& mol) {
+std::optional<detail::MordredLabuteAsaValues> detail::compute_labute_asa(
+    const OEChem::OEMolBase& mol) {
     // Thin export of the internal Mordred LabuteASA computation (total plus
     // per-atom contributions). No behavior change.
     return compute_labute_asa_values(mol);
 }
 
-std::vector<double> compute_estate_indices(const OEChem::OEMolBase& mol) {
+std::vector<double> detail::compute_estate_indices(const OEChem::OEMolBase& mol) {
     // Thin export of the internal Mordred EState computation on the
     // hydrogen-suppressed heavy-atom graph. No behavior change: the same helpers
     // still back Mordred's EState and EState/VSA columns.
     const auto working_mol = implicit_hydrogen_estate_mol(mol);
-    return compute_mordred_estate_indices(build_mordred_heavy_atom_graph(working_mol));
+    return compute_mordred_estate_indices(detail::build_mordred_heavy_atom_graph(working_mol));
 }
 
-MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
-    const MordredHeavyAtomGraph& graph,
-    const MordredGasteigerAtomCharges& gasteiger_charges,
-    const MordredCrippenAtomContributions& crippen_contributions) {
-    MordredBCUTEigenvalues values;
+detail::MordredBCUTEigenvalues detail::compute_rdkit_bcut_eigenvalues(
+    const detail::MordredHeavyAtomGraph& graph,
+    const detail::MordredGasteigerAtomCharges& gasteiger_charges,
+    const detail::MordredCrippenAtomContributions& crippen_contributions) {
+    detail::MordredBCUTEigenvalues values;
     const auto atom_count = graph.atoms.size();
     if (atom_count == 0u) {
-        return values;  // defined stays false: RDKit returns zeros for an empty mol
+        return values; // defined stays false: RDKit returns zeros for an empty mol
     }
 
     // RDKit computes Gasteiger charges FIRST and raises when any element lacks
@@ -9210,9 +9446,8 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
     // every BCUT2D column emits a missing/non-finite value) when any heavy atom
     // lacks RDKit Gasteiger parameters.
     for (const auto* atom : graph.atoms) {
-        if (atom == nullptr
-            || !has_mordred_gasteiger_parameters(
-                static_cast<std::uint32_t>(atom->GetAtomicNum()))) {
+        if (atom == nullptr ||
+            !has_mordred_gasteiger_parameters(static_cast<std::uint32_t>(atom->GetAtomicNum()))) {
             return values;
         }
     }
@@ -9252,9 +9487,9 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
         }
 
         const auto charge_index = charge_index_by_atom_id.find(atom_id);
-        if (charge_index == charge_index_by_atom_id.end()
-            || !std::isfinite(gasteiger_charges.charges[charge_index->second])) {
-            return values;  // undefined together with the other weightings
+        if (charge_index == charge_index_by_atom_id.end() ||
+            !std::isfinite(gasteiger_charges.charges[charge_index->second])) {
+            return values; // undefined together with the other weightings
         }
         // RDKit's charge diagonal is the per-heavy-atom Gasteiger charge WITHOUT the
         // redistributed implicit-hydrogen term (removeAllHs + computeGasteigerCharges).
@@ -9274,8 +9509,8 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
     // low BCUT2D pair. Eigenvalues are invariant under the simultaneous row/column
     // permutation between atom orderings, so building every matrix in graph order is
     // exact. Solve each weighting via the shared symmetric (Jacobi) eigensolver.
-    const auto extremes = [&](const std::vector<double>& diagonal)
-        -> std::optional<std::pair<double, double>> {
+    const auto extremes =
+        [&](const std::vector<double>& diagonal) -> std::optional<std::pair<double, double>> {
         std::vector<double> matrix(atom_count * atom_count, 0.001);
         for (std::size_t i = 0u; i < atom_count; ++i) {
             matrix[i * atom_count + i] = diagonal[i];
@@ -9290,12 +9525,13 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
                 matrix[neighbor.atom_index * atom_count + i] = weight;
             }
         }
-        const auto eigensystem = symmetric_eigensystem_jacobi(std::move(matrix), atom_count);
+        const auto eigensystem =
+            chem::detail::symmetric_eigensystem_jacobi(std::move(matrix), atom_count);
         if (!eigensystem.has_value() || eigensystem->eigenvalues.empty()) {
             return std::nullopt;
         }
-        const auto [low, high] = std::minmax_element(
-            eigensystem->eigenvalues.begin(), eigensystem->eigenvalues.end());
+        const auto [low, high] =
+            std::minmax_element(eigensystem->eigenvalues.begin(), eigensystem->eigenvalues.end());
         return std::make_pair(*high, *low);
     };
 
@@ -9304,7 +9540,7 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
     const auto logp_extremes = extremes(logp);
     const auto mr_extremes = extremes(mr);
     if (!mass_extremes || !charge_extremes || !logp_extremes || !mr_extremes) {
-        return values;  // eigensolver failed to converge: leave undefined
+        return values; // eigensolver failed to converge: leave undefined
     }
 
     values.mw_high = mass_extremes->first;
@@ -9319,10 +9555,8 @@ MordredBCUTEigenvalues compute_rdkit_bcut_eigenvalues(
     return values;
 }
 
-DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol,
-                                     ComputeContext& ctx,
-                                     const ColumnRequest& request) {
-    const auto schema = MordredDescriptorSchema();
+Row mordred(const OEChem::OEMolBase& mol, ComputeContext& ctx, const ColumnRequest& request) {
+    const auto schema = mordred_schema();
     const auto& registry = mordred_group_registry();
     const auto& index_by_id = mordred_group_index_by_id();
 
@@ -9331,9 +9565,9 @@ DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol,
     std::vector<std::size_t> pending;
     for (std::size_t index = 0u; index < registry.size(); ++index) {
         const auto& group = registry[index];
-        const bool wanted = std::any_of(
-            group.emitted_columns.begin(), group.emitted_columns.end(),
-            [&request](std::size_t column) { return request.Wants(column); });
+        const bool wanted =
+            std::any_of(group.emitted_columns.begin(), group.emitted_columns.end(),
+                        [&request](std::size_t column) { return request.Wants(column); });
         if (wanted) {
             in_run_set[index] = true;
             pending.push_back(index);
@@ -9375,7 +9609,7 @@ DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol,
 
     // 4. Run each group: it reads ctx intermediates and upstream artifacts,
     //    populates its own artifact, and emits only request-wanted columns.
-    DescriptorSetBuilder raw_builder(schema, available_mordred_prerequisites(mol));
+    RowBuilder raw_builder(schema, available_mordred_prerequisites(mol));
     RequestGatedBuilder builder(raw_builder, *schema, request);
     MordredGroupArtifacts artifacts;
     for (const auto index : order) {
@@ -9384,21 +9618,20 @@ DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol,
     return raw_builder.Build();
 }
 
-DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol) {
+Row mordred(const OEChem::OEMolBase& mol) {
     ComputeContext ctx(mol);
-    return MakeMordredDescriptors(ctx.NormalizedMol(), ctx, ColumnRequest::All());
+    return mordred(ctx.NormalizedMol(), ctx, ColumnRequest::All());
 }
 
 namespace test {
 
-DescriptorSet MakeMordredDetourDescriptorsForTesting(
-    const OEChem::OEMolBase& mol,
-    std::uint64_t max_search_operations) {
-    const auto heavy_atom_graph = build_mordred_heavy_atom_graph(mol);
+Row MakeMordredDetourDescriptorsForTesting(const OEChem::OEMolBase& mol,
+                                           std::uint64_t max_search_operations) {
+    const auto heavy_atom_graph = detail::build_mordred_heavy_atom_graph(mol);
     const auto detour_matrix_values =
         compute_detour_matrix_values(heavy_atom_graph, max_search_operations);
-    const auto schema = MordredDescriptorSchema();
-    DescriptorSetBuilder raw_builder(schema);
+    const auto schema = mordred_schema();
+    RowBuilder raw_builder(schema);
     const auto request = ColumnRequest::All();
     RequestGatedBuilder builder(raw_builder, *schema, request);
     if (detour_matrix_values.has_value()) {
@@ -9409,4 +9642,4 @@ DescriptorSet MakeMordredDetourDescriptorsForTesting(
 
 } // namespace test
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

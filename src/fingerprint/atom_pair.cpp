@@ -1,4 +1,5 @@
 #include "vallis/chem/fingerprint/atom_pair.h"
+#include "vallis/chem/descriptor/counted_keys.h"
 #include "vallis/chem/descriptor/detail/stereo.h"
 
 #include <algorithm>
@@ -16,7 +17,7 @@
 
 #include <oesystem.h>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 namespace {
 
 constexpr const char* TOPOLOGICAL_ATOM_PAIR_COMPAT_VERSION = "TopologicalAtomPair-1.1.0";
@@ -66,9 +67,7 @@ double elapsed_seconds(Clock::time_point start, Clock::time_point end) {
     return std::chrono::duration<double>(end - start).count();
 }
 
-const char* bool_parameter(bool value) {
-    return value ? "true" : "false";
-}
+const char* bool_parameter(bool value) { return value ? "true" : "false"; }
 
 std::uint32_t atom_code_size(const AtomPairOptions& options) {
     return CODE_SIZE + (options.use_chirality ? NUM_CHIRAL_BITS : 0u);
@@ -80,12 +79,10 @@ std::uint32_t sparse_size(const AtomPairOptions& options) {
 
 std::string canonical_parameters(const AtomPairOptions& options) {
     std::ostringstream params;
-    params << "min_distance=" << options.min_distance
-           << ";max_distance=" << options.max_distance
+    params << "min_distance=" << options.min_distance << ";max_distance=" << options.max_distance
            << ";num_bits=" << options.num_bits
            << ";use_chirality=" << bool_parameter(options.use_chirality)
-           << ";count_simulation=" << bool_parameter(options.count_simulation)
-           << ";count_bounds=";
+           << ";count_simulation=" << bool_parameter(options.count_simulation) << ";count_bounds=";
     for (std::size_t i = 0; i < options.count_bounds.size(); ++i) {
         if (i != 0u) {
             params << ',';
@@ -97,11 +94,9 @@ std::string canonical_parameters(const AtomPairOptions& options) {
 
 std::string canonical_sparse_binary_parameters(const AtomPairOptions& options) {
     std::ostringstream params;
-    params << "min_distance=" << options.min_distance
-           << ";max_distance=" << options.max_distance
+    params << "min_distance=" << options.min_distance << ";max_distance=" << options.max_distance
            << ";use_chirality=" << bool_parameter(options.use_chirality)
-           << ";count_simulation=" << bool_parameter(options.count_simulation)
-           << ";count_bounds=";
+           << ";count_simulation=" << bool_parameter(options.count_simulation) << ";count_bounds=";
     for (std::size_t i = 0; i < options.count_bounds.size(); ++i) {
         if (i != 0u) {
             params << ',';
@@ -114,26 +109,22 @@ std::string canonical_sparse_binary_parameters(const AtomPairOptions& options) {
 
 std::string canonical_sparse_count_parameters(const AtomPairOptions& options) {
     std::ostringstream params;
-    params << "min_distance=" << options.min_distance
-           << ";max_distance=" << options.max_distance
-           << ";use_chirality=" << bool_parameter(options.use_chirality)
-           << ";output=sparse_count";
+    params << "min_distance=" << options.min_distance << ";max_distance=" << options.max_distance
+           << ";use_chirality=" << bool_parameter(options.use_chirality) << ";output=sparse_count";
     return params.str();
 }
 
 std::string canonical_descriptor_parameters(const AtomPairOptions& options) {
     std::ostringstream params;
-    params << "min_distance=" << options.min_distance
-           << ";max_distance=" << options.max_distance
-           << ";use_chirality=" << bool_parameter(options.use_chirality)
-           << ";output=descriptors";
+    params << "min_distance=" << options.min_distance << ";max_distance=" << options.max_distance
+           << ";use_chirality=" << bool_parameter(options.use_chirality) << ";output=descriptors";
     return params.str();
 }
 
-FingerprintSpec atom_pair_spec(const AtomPairOptions& options) {
-    FingerprintSpec spec;
+fingerprint::Spec atom_pair_spec(const AtomPairOptions& options) {
+    fingerprint::Spec spec;
     spec.size_bits = options.num_bits;
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = ValueType::Binary;
     spec.source_name = "RDKit-compatible";
     spec.source_type = "TopologicalAtomPair";
     spec.source_version = TOPOLOGICAL_ATOM_PAIR_COMPAT_VERSION;
@@ -141,24 +132,24 @@ FingerprintSpec atom_pair_spec(const AtomPairOptions& options) {
     return spec;
 }
 
-FingerprintSpec atom_pair_sparse_binary_spec(const AtomPairOptions& options) {
-    FingerprintSpec spec = atom_pair_spec(options);
+fingerprint::Spec atom_pair_sparse_binary_spec(const AtomPairOptions& options) {
+    fingerprint::Spec spec = atom_pair_spec(options);
     spec.size_bits = sparse_size(options);
     spec.parameters = canonical_sparse_binary_parameters(options);
     return spec;
 }
 
-FingerprintSpec atom_pair_sparse_count_spec(const AtomPairOptions& options) {
-    FingerprintSpec spec = atom_pair_spec(options);
+fingerprint::Spec atom_pair_sparse_count_spec(const AtomPairOptions& options) {
+    fingerprint::Spec spec = atom_pair_spec(options);
     spec.size_bits = sparse_size(options);
-    spec.value_type = FingerprintValueType::Counted;
+    spec.value_type = ValueType::Counted;
     spec.parameters = canonical_sparse_count_parameters(options);
     return spec;
 }
 
-DescriptorSpec atom_pair_descriptor_spec(const AtomPairOptions& options) {
-    DescriptorSpec spec;
-    spec.value_type = DescriptorValueType::String;
+descriptor::Spec atom_pair_descriptor_spec(const AtomPairOptions& options) {
+    descriptor::Spec spec;
+    spec.value_type = descriptor::ValueType::String;
     spec.source_name = "OEFP";
     spec.source_type = "TopologicalAtomPair";
     spec.source_version = TOPOLOGICAL_ATOM_PAIR_COMPAT_VERSION;
@@ -166,21 +157,14 @@ DescriptorSpec atom_pair_descriptor_spec(const AtomPairOptions& options) {
     return spec;
 }
 
-std::shared_ptr<const DescriptorSchema> atom_pair_descriptor_schema(
+std::shared_ptr<const descriptor::Schema> atom_pair_descriptor_schema(
     const AtomPairOptions& options) {
     const auto spec = atom_pair_descriptor_spec(options);
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{
-        "atom_pair",
-        DescriptorValueKind::CountedStringKeys,
-        "raw",
-        spec.source_name,
-        spec.source_type,
-        spec.source_version,
-        spec.parameters,
-        "",
-        "Topological Atom Pair counted string keys.",
-        kTopologicalAtomPairPrerequisites});
+    descriptor::SchemaBuilder builder;
+    builder.Add(descriptor::Definition{
+        "atom_pair", descriptor::ValueKind::CountedStringKeys, "raw", spec.source_name,
+        spec.source_type, spec.source_version, spec.parameters, "",
+        "Topological Atom Pair counted string keys.", descriptor::ATOM_PAIR_PREREQUISITES});
     return builder.Build();
 }
 
@@ -190,9 +174,9 @@ AtomPairOptions count_options(const AtomPairOptions& options) {
     return normalized;
 }
 
-FingerprintSpec atom_pair_count_spec(const AtomPairOptions& options) {
-    FingerprintSpec spec = atom_pair_spec(count_options(options));
-    spec.value_type = FingerprintValueType::Counted;
+fingerprint::Spec atom_pair_count_spec(const AtomPairOptions& options) {
+    fingerprint::Spec spec = atom_pair_spec(count_options(options));
+    spec.value_type = ValueType::Counted;
     return spec;
 }
 
@@ -211,7 +195,8 @@ void validate_options(const AtomPairOptions& options) {
             "Distance Atom Pair requires existing 3D coordinates and is not implemented yet.");
     }
     if (options.count_simulation && options.count_bounds.empty()) {
-        throw std::invalid_argument("Atom Pair count_bounds cannot be empty when count simulation is enabled.");
+        throw std::invalid_argument(
+            "Atom Pair count_bounds cannot be empty when count simulation is enabled.");
     }
     if (options.count_simulation && options.count_bounds.size() >= options.num_bits) {
         throw std::invalid_argument("Atom Pair count_bounds size must be smaller than num_bits.");
@@ -246,10 +231,12 @@ void validate_sparse_options(const AtomPairOptions& options) {
             "Distance Atom Pair requires existing 3D coordinates and is not implemented yet.");
     }
     if (options.count_simulation && options.count_bounds.empty()) {
-        throw std::invalid_argument("Atom Pair count_bounds cannot be empty when count simulation is enabled.");
+        throw std::invalid_argument(
+            "Atom Pair count_bounds cannot be empty when count simulation is enabled.");
     }
     if (options.count_simulation && options.count_bounds.size() >= sparse_size(options)) {
-        throw std::invalid_argument("Atom Pair count_bounds size must be smaller than sparse fingerprint size.");
+        throw std::invalid_argument(
+            "Atom Pair count_bounds size must be smaller than sparse fingerprint size.");
     }
 }
 
@@ -308,10 +295,8 @@ std::uint32_t num_pi_electrons(const OEChem::OEAtomBase& atom) {
     return explicit_valence - physical_bonds;
 }
 
-std::uint32_t atom_code(
-    const OEChem::OEMolBase& mol,
-    const OEChem::OEAtomBase& atom,
-    const AtomPairOptions& options) {
+std::uint32_t atom_code(const OEChem::OEMolBase& mol, const OEChem::OEAtomBase& atom,
+                        const AtomPairOptions& options) {
     std::uint32_t code = atom.GetExplicitDegree() % MAX_NUM_BRANCHES;
     code |= (num_pi_electrons(atom) % MAX_NUM_PI) << NUM_BRANCH_BITS;
 
@@ -332,16 +317,15 @@ std::uint32_t atom_code(
 
     code |= type_idx << (NUM_BRANCH_BITS + NUM_PI_BITS);
     if (options.use_chirality) {
-        code |= detail::AtomPairChiralityBits(detail::PerceiveAtomStereo(mol, atom))
+        code |= descriptor::detail::atom_pair_chirality_bits(
+                    descriptor::detail::perceive_atom_stereo(mol, atom))
                 << CODE_SIZE;
     }
     return code;
 }
 
-std::uint32_t atom_pair_hash(
-    std::uint32_t first_code,
-    std::uint32_t second_code,
-    std::uint32_t distance) {
+std::uint32_t atom_pair_hash(std::uint32_t first_code, std::uint32_t second_code,
+                             std::uint32_t distance) {
     std::uint32_t seed = 0;
     seed = combine_hash(seed, std::min(first_code, second_code));
     seed = combine_hash(seed, distance);
@@ -349,24 +333,17 @@ std::uint32_t atom_pair_hash(
     return seed;
 }
 
-std::uint32_t atom_pair_code(
-    std::uint32_t first_code,
-    std::uint32_t second_code,
-    std::uint32_t distance,
-    const AtomPairOptions& options) {
+std::uint32_t atom_pair_code(std::uint32_t first_code, std::uint32_t second_code,
+                             std::uint32_t distance, const AtomPairOptions& options) {
     const auto smaller_code = std::min(first_code, second_code);
     const auto larger_code = std::max(first_code, second_code);
-    return distance
-           | (smaller_code << NUM_PATH_BITS)
-           | (larger_code << (NUM_PATH_BITS + atom_code_size(options)));
+    return distance | (smaller_code << NUM_PATH_BITS) |
+           (larger_code << (NUM_PATH_BITS + atom_code_size(options)));
 }
 
-std::uint32_t atom_pair_identifier(
-    std::uint32_t first_code,
-    std::uint32_t second_code,
-    std::uint32_t distance,
-    const AtomPairOptions& options,
-    AtomPairIdentifierKind identifier_kind) {
+std::uint32_t atom_pair_identifier(std::uint32_t first_code, std::uint32_t second_code,
+                                   std::uint32_t distance, const AtomPairOptions& options,
+                                   AtomPairIdentifierKind identifier_kind) {
     if (identifier_kind == AtomPairIdentifierKind::Encoded) {
         return atom_pair_code(first_code, second_code, distance, options);
     }
@@ -400,11 +377,9 @@ MoleculeGraph build_graph(const OEChem::OEMolBase& mol) {
     return graph;
 }
 
-void fill_shortest_distances(
-    const MoleculeGraph& graph,
-    std::uint32_t start_atom,
-    std::vector<std::uint32_t>& distances,
-    std::vector<std::uint32_t>& queue) {
+void fill_shortest_distances(const MoleculeGraph& graph, std::uint32_t start_atom,
+                             std::vector<std::uint32_t>& distances,
+                             std::vector<std::uint32_t>& queue) {
     const auto unreachable = std::numeric_limits<std::uint32_t>::max();
     std::fill(distances.begin(), distances.end(), unreachable);
     queue.clear();
@@ -426,10 +401,8 @@ void fill_shortest_distances(
 }
 
 template <typename EventSink>
-void enumerate_code_events_into(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options,
-    EventSink&& emit_event) {
+void enumerate_code_events_into(const OEChem::OEMolBase& mol, const AtomPairOptions& options,
+                                EventSink&& emit_event) {
     OEChem::OEGraphMol working_mol(mol);
     OEChem::OEAssignHybridization(working_mol);
     const auto graph = build_graph(working_mol);
@@ -459,90 +432,64 @@ void enumerate_code_events_into(
             if (distance < options.min_distance || distance > options.max_distance) {
                 continue;
             }
-            emit_event(AtomPairCodeEvent{
-                atom_codes[atom_record.index],
-                atom_codes[other],
-                distance});
+            emit_event(
+                AtomPairCodeEvent{atom_codes[atom_record.index], atom_codes[other], distance});
         }
     }
 }
 
 template <typename EventSink>
-void enumerate_events_into(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options,
-    std::uint32_t fold_size,
-    AtomPairIdentifierKind identifier_kind,
-    EventSink&& emit_event) {
+void enumerate_events_into(const OEChem::OEMolBase& mol, const AtomPairOptions& options,
+                           std::uint32_t fold_size, AtomPairIdentifierKind identifier_kind,
+                           EventSink&& emit_event) {
     enumerate_code_events_into(
-        mol,
-        options,
+        mol, options,
         [fold_size, identifier_kind, &options, &emit_event](const AtomPairCodeEvent& code_event) {
-            const auto raw_id = atom_pair_identifier(
-                code_event.first_code,
-                code_event.second_code,
-                code_event.distance,
-                options,
-                identifier_kind);
+            const auto raw_id = atom_pair_identifier(code_event.first_code, code_event.second_code,
+                                                     code_event.distance, options, identifier_kind);
             emit_event(AtomPairEvent{raw_id, event_bit_id(raw_id, fold_size)});
         });
 }
 
-std::vector<AtomPairEvent> enumerate_events(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options,
-    std::uint32_t fold_size,
-    AtomPairIdentifierKind identifier_kind) {
+std::vector<AtomPairEvent> enumerate_events(const OEChem::OEMolBase& mol,
+                                            const AtomPairOptions& options, std::uint32_t fold_size,
+                                            AtomPairIdentifierKind identifier_kind) {
     std::vector<AtomPairEvent> events;
     events.reserve(mol.NumAtoms() * (mol.NumAtoms() - 1u) / 2u);
-    enumerate_events_into(
-        mol,
-        options,
-        fold_size,
-        identifier_kind,
-        [&events](AtomPairEvent event) {
-            events.push_back(event);
-        });
+    enumerate_events_into(mol, options, fold_size, identifier_kind,
+                          [&events](AtomPairEvent event) { events.push_back(event); });
     return events;
 }
 
-OEFP make_standard_fingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options,
-    const FingerprintSpec& spec) {
-    std::vector<std::uint64_t> words(DenseWordCount(spec.size_bits), 0ULL);
-    enumerate_events_into(
-        mol,
-        options,
-        options.num_bits,
-        AtomPairIdentifierKind::Hashed,
-        [&words](const AtomPairEvent& event) {
-            words[event.bit_id / BITS_PER_WORD] |= 1ULL << (event.bit_id % BITS_PER_WORD);
-        });
-    return OEFP(spec, std::move(words));
+fingerprint::Fingerprint make_standard_fingerprint(const OEChem::OEMolBase& mol,
+                                                   const AtomPairOptions& options,
+                                                   const fingerprint::Spec& spec) {
+    std::vector<std::uint64_t> words(dense_word_count(spec.size_bits), 0ULL);
+    enumerate_events_into(mol, options, options.num_bits, AtomPairIdentifierKind::Hashed,
+                          [&words](const AtomPairEvent& event) {
+                              words[event.bit_id / BITS_PER_WORD] |=
+                                  1ULL << (event.bit_id % BITS_PER_WORD);
+                          });
+    return fingerprint::Fingerprint(spec, std::move(words));
 }
 
-OEFP make_count_simulated_fingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options,
-    const FingerprintSpec& spec) {
+fingerprint::Fingerprint make_count_simulated_fingerprint(const OEChem::OEMolBase& mol,
+                                                          const AtomPairOptions& options,
+                                                          const fingerprint::Spec& spec) {
     const auto bound_count = options.count_bounds.size();
     const auto effective_size = options.num_bits / bound_count;
     std::vector<std::uint32_t> effective_counts(effective_size, 0u);
-    enumerate_events_into(
-        mol,
-        options,
-        effective_size,
-        AtomPairIdentifierKind::Hashed,
-        [&effective_counts](const AtomPairEvent& event) {
-            auto& count = effective_counts[event.bit_id];
-            if (count == std::numeric_limits<std::uint32_t>::max()) {
-                throw std::overflow_error("Atom Pair count simulation count exceeds uint32 storage.");
-            }
-            ++count;
-        });
+    enumerate_events_into(mol, options, effective_size, AtomPairIdentifierKind::Hashed,
+                          [&effective_counts](const AtomPairEvent& event) {
+                              auto& count = effective_counts[event.bit_id];
+                              if (count == std::numeric_limits<std::uint32_t>::max()) {
+                                  throw std::overflow_error(
+                                      "Atom Pair count simulation count exceeds uint32 storage.");
+                              }
+                              ++count;
+                          });
 
-    std::vector<std::uint64_t> words(DenseWordCount(spec.size_bits), 0ULL);
+    std::vector<std::uint64_t> words(dense_word_count(spec.size_bits), 0ULL);
     for (std::uint32_t base_bit = 0; base_bit < effective_counts.size(); ++base_bit) {
         const auto count = effective_counts[base_bit];
         if (count == 0u) {
@@ -550,20 +497,18 @@ OEFP make_count_simulated_fingerprint(
         }
         for (std::size_t i = 0; i < bound_count; ++i) {
             if (count >= options.count_bounds[i]) {
-                const auto bit_id =
-                    static_cast<std::uint64_t>(base_bit) * bound_count
-                    + static_cast<std::uint64_t>(i);
+                const auto bit_id = static_cast<std::uint64_t>(base_bit) * bound_count +
+                                    static_cast<std::uint64_t>(i);
                 words[bit_id / BITS_PER_WORD] |= 1ULL << (bit_id % BITS_PER_WORD);
             }
         }
     }
-    return OEFP(spec, std::move(words));
+    return fingerprint::Fingerprint(spec, std::move(words));
 }
 
-OEFP make_profiled_fingerprint_from_events(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options,
-    AtomPairGenerationProfile& profile) {
+fingerprint::Fingerprint make_profiled_fingerprint_from_events(const OEChem::OEMolBase& mol,
+                                                               const AtomPairOptions& options,
+                                                               AtomPairProfile& profile) {
     const auto spec = atom_pair_spec(options);
     const auto fold_size =
         options.count_simulation
@@ -617,12 +562,9 @@ OEFP make_profiled_fingerprint_from_events(
             if (distance < options.min_distance || distance > options.max_distance) {
                 continue;
             }
-            const auto raw_id = atom_pair_identifier(
-                atom_codes[atom_record.index],
-                atom_codes[other],
-                distance,
-                options,
-                AtomPairIdentifierKind::Hashed);
+            const auto raw_id =
+                atom_pair_identifier(atom_codes[atom_record.index], atom_codes[other], distance,
+                                     options, AtomPairIdentifierKind::Hashed);
             events.push_back(AtomPairEvent{raw_id, event_bit_id(raw_id, fold_size)});
             ++profile.event_count;
         }
@@ -631,14 +573,15 @@ OEFP make_profiled_fingerprint_from_events(
     }
 
     const auto bit_folding_start = Clock::now();
-    std::vector<std::uint64_t> words(DenseWordCount(spec.size_bits), 0ULL);
+    std::vector<std::uint64_t> words(dense_word_count(spec.size_bits), 0ULL);
     if (options.count_simulation) {
         const auto bound_count = options.count_bounds.size();
         std::vector<std::uint32_t> effective_counts(fold_size, 0u);
         for (const auto& event : events) {
             auto& count = effective_counts[event.bit_id];
             if (count == std::numeric_limits<std::uint32_t>::max()) {
-                throw std::overflow_error("Atom Pair count simulation count exceeds uint32 storage.");
+                throw std::overflow_error(
+                    "Atom Pair count simulation count exceeds uint32 storage.");
             }
             ++count;
         }
@@ -649,9 +592,8 @@ OEFP make_profiled_fingerprint_from_events(
             }
             for (std::size_t i = 0; i < bound_count; ++i) {
                 if (count >= options.count_bounds[i]) {
-                    const auto bit_id =
-                        static_cast<std::uint64_t>(base_bit) * bound_count
-                        + static_cast<std::uint64_t>(i);
+                    const auto bit_id = static_cast<std::uint64_t>(base_bit) * bound_count +
+                                        static_cast<std::uint64_t>(i);
                     words[bit_id / BITS_PER_WORD] |= 1ULL << (bit_id % BITS_PER_WORD);
                 }
             }
@@ -661,16 +603,15 @@ OEFP make_profiled_fingerprint_from_events(
             words[event.bit_id / BITS_PER_WORD] |= 1ULL << (event.bit_id % BITS_PER_WORD);
         }
     }
-    const auto fingerprint = OEFP(spec, std::move(words));
+    const auto fingerprint = fingerprint::Fingerprint(spec, std::move(words));
     const auto bit_folding_end = Clock::now();
     profile.bit_folding_seconds += elapsed_seconds(bit_folding_start, bit_folding_end);
     profile.on_bit_count = static_cast<std::uint32_t>(fingerprint.CountOnBits());
     return fingerprint;
 }
 
-OEFPCount make_count_fingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+CountFingerprint make_count_fingerprint(const OEChem::OEMolBase& mol,
+                                        const AtomPairOptions& options) {
     std::map<std::uint32_t, std::uint32_t> folded_counts;
     for (const auto& event :
          enumerate_events(mol, options, options.num_bits, AtomPairIdentifierKind::Hashed)) {
@@ -690,12 +631,11 @@ OEFPCount make_count_fingerprint(
         counts.push_back(count);
     }
 
-    return OEFPCount(atom_pair_count_spec(options), std::move(indices), std::move(counts));
+    return CountFingerprint(atom_pair_count_spec(options), std::move(indices), std::move(counts));
 }
 
-OEFPSparse make_sparse_fingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+SparseFingerprint make_sparse_fingerprint(const OEChem::OEMolBase& mol,
+                                          const AtomPairOptions& options) {
     std::set<std::uint32_t> on_bits;
     for (const auto& event :
          enumerate_events(mol, options, sparse_size(options), AtomPairIdentifierKind::Hashed)) {
@@ -708,12 +648,11 @@ OEFPSparse make_sparse_fingerprint(
         indices.push_back(bit_id);
     }
 
-    return OEFPSparse(atom_pair_sparse_binary_spec(options), std::move(indices));
+    return SparseFingerprint(atom_pair_sparse_binary_spec(options), std::move(indices));
 }
 
-OEFPSparse make_count_simulated_sparse_fingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+SparseFingerprint make_count_simulated_sparse_fingerprint(const OEChem::OEMolBase& mol,
+                                                          const AtomPairOptions& options) {
     const auto bound_count = options.count_bounds.size();
     const auto effective_size = sparse_size(options) / bound_count;
     std::map<std::uint32_t, std::uint32_t> effective_counts;
@@ -721,7 +660,8 @@ OEFPSparse make_count_simulated_sparse_fingerprint(
          enumerate_events(mol, options, effective_size, AtomPairIdentifierKind::Hashed)) {
         auto& count = effective_counts[event.bit_id];
         if (count == std::numeric_limits<std::uint32_t>::max()) {
-            throw std::overflow_error("Atom Pair sparse count simulation count exceeds uint32 storage.");
+            throw std::overflow_error(
+                "Atom Pair sparse count simulation count exceeds uint32 storage.");
         }
         ++count;
     }
@@ -730,25 +670,24 @@ OEFPSparse make_count_simulated_sparse_fingerprint(
     for (const auto& [base_bit, count] : effective_counts) {
         for (std::size_t i = 0; i < bound_count; ++i) {
             if (count >= options.count_bounds[i]) {
-                indices.push_back(
-                    base_bit * static_cast<std::uint32_t>(bound_count)
-                    + static_cast<std::uint32_t>(i));
+                indices.push_back(base_bit * static_cast<std::uint32_t>(bound_count) +
+                                  static_cast<std::uint32_t>(i));
             }
         }
     }
 
-    return OEFPSparse(atom_pair_sparse_binary_spec(options), std::move(indices));
+    return SparseFingerprint(atom_pair_sparse_binary_spec(options), std::move(indices));
 }
 
-OEFPCount make_sparse_count_fingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+CountFingerprint make_sparse_count_fingerprint(const OEChem::OEMolBase& mol,
+                                               const AtomPairOptions& options) {
     std::map<std::uint32_t, std::uint32_t> sparse_counts;
     for (const auto& event :
          enumerate_events(mol, options, sparse_size(options), AtomPairIdentifierKind::Encoded)) {
         auto& count = sparse_counts[event.raw_id];
         if (count == std::numeric_limits<std::uint32_t>::max()) {
-            throw std::overflow_error("Atom Pair sparse count fingerprint count exceeds uint32 storage.");
+            throw std::overflow_error(
+                "Atom Pair sparse count fingerprint count exceeds uint32 storage.");
         }
         ++count;
     }
@@ -762,13 +701,12 @@ OEFPCount make_sparse_count_fingerprint(
         counts.push_back(count);
     }
 
-    return OEFPCount(atom_pair_sparse_count_spec(options), std::move(indices), std::move(counts));
+    return CountFingerprint(atom_pair_sparse_count_spec(options), std::move(indices),
+                            std::move(counts));
 }
 
-std::string atom_pair_descriptor_key(
-    std::uint32_t first_code,
-    std::uint32_t second_code,
-    std::uint32_t distance) {
+std::string atom_pair_descriptor_key(std::uint32_t first_code, std::uint32_t second_code,
+                                     std::uint32_t distance) {
     const auto smaller_code = std::min(first_code, second_code);
     const auto larger_code = std::max(first_code, second_code);
     std::ostringstream key;
@@ -776,21 +714,16 @@ std::string atom_pair_descriptor_key(
     return key.str();
 }
 
-DescriptorSet make_descriptors(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+descriptor::Row make_descriptors(const OEChem::OEMolBase& mol, const AtomPairOptions& options) {
     std::map<std::string, std::uint32_t> counts_by_key;
-    enumerate_code_events_into(
-        mol,
-        options,
-        [&counts_by_key](const AtomPairCodeEvent& event) {
-            auto& count = counts_by_key[
-                atom_pair_descriptor_key(event.first_code, event.second_code, event.distance)];
-            if (count == std::numeric_limits<std::uint32_t>::max()) {
-                throw std::overflow_error("Atom Pair descriptor count exceeds uint32 storage.");
-            }
-            ++count;
-        });
+    enumerate_code_events_into(mol, options, [&counts_by_key](const AtomPairCodeEvent& event) {
+        auto& count = counts_by_key[atom_pair_descriptor_key(event.first_code, event.second_code,
+                                                             event.distance)];
+        if (count == std::numeric_limits<std::uint32_t>::max()) {
+            throw std::overflow_error("Atom Pair descriptor count exceeds uint32 storage.");
+        }
+        ++count;
+    });
 
     std::vector<std::string> keys;
     std::vector<std::uint32_t> counts;
@@ -802,49 +735,43 @@ DescriptorSet make_descriptors(
     }
 
     const auto schema = atom_pair_descriptor_schema(options);
-    DescriptorSetBuilder builder(schema);
-    builder.Set("atom_pair", DescriptorValue::CountedStringKeys(std::move(keys), std::move(counts)));
+    descriptor::RowBuilder builder(schema);
+    builder.Set("atom_pair",
+                descriptor::Value::CountedStringKeys(std::move(keys), std::move(counts)));
     return builder.Build();
 }
 
 } // namespace
 
-double AtomPairGenerationProfile::TotalSeconds() const {
-    return molecule_preparation_seconds + graph_seconds + atom_code_seconds + distance_seconds
-           + pair_enumeration_seconds + bit_folding_seconds;
+double AtomPairProfile::TotalSeconds() const {
+    return molecule_preparation_seconds + graph_seconds + atom_code_seconds + distance_seconds +
+           pair_enumeration_seconds + bit_folding_seconds;
 }
 
-AtomPairGenerator::AtomPairGenerator(AtomPairOptions options)
-    : options_(std::move(options)) {
+AtomPairGenerator::AtomPairGenerator(AtomPairOptions options) : options_(std::move(options)) {
     validate_options(options_);
     binary_spec_ = atom_pair_spec(options_);
 }
 
-OEFP AtomPairGenerator::Fingerprint(const OEChem::OEMolBase& mol) const {
+fingerprint::Fingerprint AtomPairGenerator::Fingerprint(const OEChem::OEMolBase& mol) const {
     if (options_.count_simulation) {
         return make_count_simulated_fingerprint(mol, options_, binary_spec_);
     }
     return make_standard_fingerprint(mol, options_, binary_spec_);
 }
 
-const AtomPairOptions& AtomPairGenerator::Options() const {
-    return options_;
-}
+const AtomPairOptions& AtomPairGenerator::Options() const { return options_; }
 
-OEFP MakeAtomPairFingerprint(const OEChem::OEMolBase& mol, const AtomPairOptions& options) {
+fingerprint::Fingerprint atom_pair(const OEChem::OEMolBase& mol, const AtomPairOptions& options) {
     return AtomPairGenerator(options).Fingerprint(mol);
 }
 
-OEFPCount MakeAtomPairCountFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+CountFingerprint atom_pair_count(const OEChem::OEMolBase& mol, const AtomPairOptions& options) {
     validate_count_options(options);
     return make_count_fingerprint(mol, count_options(options));
 }
 
-OEFPSparse MakeAtomPairSparseFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+SparseFingerprint atom_pair_sparse(const OEChem::OEMolBase& mol, const AtomPairOptions& options) {
     validate_sparse_options(options);
     if (options.count_simulation) {
         return make_count_simulated_sparse_fingerprint(mol, options);
@@ -852,27 +779,28 @@ OEFPSparse MakeAtomPairSparseFingerprint(
     return make_sparse_fingerprint(mol, options);
 }
 
-OEFPCount MakeAtomPairSparseCountFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+CountFingerprint atom_pair_sparse_count(const OEChem::OEMolBase& mol,
+                                        const AtomPairOptions& options) {
     validate_sparse_count_options(options);
     return make_sparse_count_fingerprint(mol, options);
 }
 
-DescriptorSet MakeAtomPairDescriptors(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
-    validate_descriptor_options(options);
-    return make_descriptors(mol, options);
-}
-
-AtomPairGenerationProfile ProfileAtomPairFingerprint(
-    const OEChem::OEMolBase& mol,
-    const AtomPairOptions& options) {
+AtomPairProfile profile_atom_pair(const OEChem::OEMolBase& mol, const AtomPairOptions& options) {
     validate_options(options);
-    AtomPairGenerationProfile profile;
+    AtomPairProfile profile;
     static_cast<void>(make_profiled_fingerprint_from_events(mol, options, profile));
     return profile;
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
+
+namespace vallis::chem::descriptor {
+
+// Declared in descriptor/counted_keys.h. Defined here because it shares the
+// generator's private feature enumeration in this file's unnamed namespace.
+Row atom_pair(const OEChem::OEMolBase& mol, const fingerprint::AtomPairOptions& options) {
+    fingerprint::validate_descriptor_options(options);
+    return fingerprint::make_descriptors(mol, options);
+}
+
+} // namespace vallis::chem::descriptor

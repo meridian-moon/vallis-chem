@@ -1,7 +1,7 @@
-#ifndef OEFP_INPUT_NORMALIZATION_H
-#define OEFP_INPUT_NORMALIZATION_H
+#ifndef VALLIS_DESCRIPTOR_DETAIL_INPUT_NORMALIZATION_H
+#define VALLIS_DESCRIPTOR_DETAIL_INPUT_NORMALIZATION_H
 #include <oechem.h>
-namespace OEFP {
+namespace vallis::chem::descriptor::detail {
 /// \brief Return a copy of ``mol`` with neutral nitro groups rewritten to
 ///     RDKit's charged convention: N(=O)=O becomes [N+](=O)[O-]. Idempotent.
 ///
@@ -11,5 +11,5 @@ namespace OEFP {
 /// ``[C@H]`` in L-alanine), so explicit-hydrogen handling remains the
 /// responsibility of the individual descriptor sources that require it.
 OEChem::OEGraphMol normalize_molecule(const OEChem::OEMolBase& mol);
-}  // namespace OEFP
-#endif
+} // namespace vallis::chem::descriptor::detail
+#endif // VALLIS_DESCRIPTOR_DETAIL_INPUT_NORMALIZATION_H

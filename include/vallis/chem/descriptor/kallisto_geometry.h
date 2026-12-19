@@ -4,8 +4,8 @@
 //   AstraZeneca; Caldeweyher, Meli, Pracht
 //   https://github.com/AstraZeneca/kallisto
 
-#ifndef OEFP_KALLISTO_GEOMETRY_H
-#define OEFP_KALLISTO_GEOMETRY_H
+#ifndef VALLIS_DESCRIPTOR_KALLISTO_GEOMETRY_H
+#define VALLIS_DESCRIPTOR_KALLISTO_GEOMETRY_H
 
 #include <array>
 #include <cstddef>
@@ -17,7 +17,9 @@ namespace OEChem {
 class OEMolBase;
 }
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
+
+namespace detail {
 
 /// Solve A x = b for a dense (row-major) NxN system via partial-pivot LU.
 ///
@@ -29,11 +31,10 @@ namespace OEFP {
 ///
 /// Uses Gaussian elimination with partial pivoting. A pivot is considered
 /// singular if its absolute value is below 1e-12.
-std::optional<std::vector<double>> solve_dense_linear(
-    std::vector<double> a,
-    std::vector<double> b,
-    std::size_t n
-);
+std::optional<std::vector<double>> solve_dense_linear(std::vector<double> a, std::vector<double> b,
+                                                      std::size_t n);
+
+} // namespace detail
 
 /// Per-molecule geometry context for kallisto atom/bond descriptors.
 ///
@@ -56,10 +57,8 @@ public:
     ///
     /// If the molecule is ineligible (2D, missing coordinates, unsupported
     /// elements), the context is still constructed but Eligible() returns false.
-    explicit KallistoGeometryContext(
-        const OEChem::OEMolBase& mol,
-        std::optional<int> charge = std::nullopt
-    );
+    explicit KallistoGeometryContext(const OEChem::OEMolBase& mol,
+                                     std::optional<int> charge = std::nullopt);
 
     /// Check if the molecule is eligible for kallisto descriptors.
     ///
@@ -74,7 +73,7 @@ public:
 
     /// 3D coordinates in Bohr for each atom.
     ///
-    /// Coordinates are converted from Angstrom by dividing by BOHR_RADIUS_ANGSTROM.
+    /// Coordinates are converted from Angstrom by dividing by detail::BOHR_RADIUS_ANGSTROM.
     const std::vector<std::array<double, 3>>& CoordsBohr() const;
 
     /// Resolved molecular charge.
@@ -113,6 +112,6 @@ private:
     mutable std::optional<std::vector<double>> eeq_charges_cache_;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_KALLISTO_GEOMETRY_H
+#endif // VALLIS_DESCRIPTOR_KALLISTO_GEOMETRY_H

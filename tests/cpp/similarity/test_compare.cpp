@@ -1,10 +1,10 @@
 #include <gtest/gtest.h>
 
-#include "vallis/chem/similarity/compare.h"
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/count_batch.h"
 #include "vallis/chem/fingerprint/sparse.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
+#include "vallis/chem/similarity/compare.h"
 
 #include <cmath>
 #include <cstdint>
@@ -14,14 +14,13 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
-namespace test {
+namespace vallis::chem::similarity::test {
 namespace {
 
-FingerprintSpec binary_spec(std::uint64_t size_bits) {
-    FingerprintSpec spec;
+fingerprint::Spec binary_spec(std::uint64_t size_bits) {
+    fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = fingerprint::ValueType::Binary;
     spec.source_name = "unit-test";
     spec.source_type = "dense";
     spec.source_version = "1";
@@ -29,32 +28,33 @@ FingerprintSpec binary_spec(std::uint64_t size_bits) {
     return spec;
 }
 
-OEFP fingerprint_with_bits(std::uint64_t size_bits, std::initializer_list<std::uint64_t> bits) {
-    OEFP fp(binary_spec(size_bits));
+fingerprint::Fingerprint fingerprint_with_bits(std::uint64_t size_bits,
+                                               std::initializer_list<std::uint64_t> bits) {
+    fingerprint::Fingerprint fp(binary_spec(size_bits));
     for (const auto bit : bits) {
         fp.SetBit(bit);
     }
     return fp;
 }
 
-FingerprintSpec count_spec(std::uint64_t size_bits) {
+fingerprint::Spec count_spec(std::uint64_t size_bits) {
     auto spec = binary_spec(size_bits);
-    spec.value_type = FingerprintValueType::Counted;
+    spec.value_type = fingerprint::ValueType::Counted;
     spec.source_type = "count";
     return spec;
 }
 
-OEFPCount count_fingerprint(
-    std::uint64_t size_bits,
-    std::vector<std::uint32_t> indices,
-    std::vector<std::uint32_t> counts) {
-    return OEFPCount(count_spec(size_bits), std::move(indices), std::move(counts));
+fingerprint::CountFingerprint count_fingerprint(std::uint64_t size_bits,
+                                                std::vector<std::uint32_t> indices,
+                                                std::vector<std::uint32_t> counts) {
+    return fingerprint::CountFingerprint(count_spec(size_bits), std::move(indices),
+                                         std::move(counts));
 }
 
-FingerprintSpec sparse_binary_spec() {
-    FingerprintSpec spec;
+fingerprint::Spec sparse_binary_spec() {
+    fingerprint::Spec spec;
     spec.size_bits = std::numeric_limits<std::uint64_t>::max();
-    spec.value_type = FingerprintValueType::Binary;
+    spec.value_type = fingerprint::ValueType::Binary;
     spec.source_name = "unit-test";
     spec.source_type = "sparse-binary";
     spec.source_version = "1";
@@ -62,14 +62,14 @@ FingerprintSpec sparse_binary_spec() {
     return spec;
 }
 
-OEFPSparse sparse_fingerprint(std::vector<std::uint32_t> indices) {
-    return OEFPSparse(sparse_binary_spec(), std::move(indices));
+fingerprint::SparseFingerprint sparse_fingerprint(std::vector<std::uint32_t> indices) {
+    return fingerprint::SparseFingerprint(sparse_binary_spec(), std::move(indices));
 }
 
 } // namespace
 
-TEST(CompareTest, BatchKernelOptionsDefaultsAreStable) {
-    const BatchKernelOptions options;
+TEST(CompareTest, KernelOptionsDefaultsAreStable) {
+    const KernelOptions options;
 
     EXPECT_EQ(options.num_threads, 0u);
     EXPECT_EQ(options.chunk_size, 256u);
@@ -79,34 +79,34 @@ TEST(CompareTest, ComputesTanimotoSimilarityAndJaccardDistance) {
     const auto a = fingerprint_with_bits(128, {0, 1});
     const auto b = fingerprint_with_bits(128, {1, 64, 100});
 
-    EXPECT_NEAR(Compare(a, b, Metric::Tanimoto()), 1.0 / 4.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Jaccard()), 1.0 - 1.0 / 4.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Tanimoto()), 1.0 / 4.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Jaccard()), 1.0 - 1.0 / 4.0, 1.0e-12);
 }
 
 TEST(CompareTest, ComputesBooleanDistancesAndTverskySimilarity) {
     const auto a = fingerprint_with_bits(130, {0, 1, 64, 129});
     const auto b = fingerprint_with_bits(130, {1, 64, 100});
 
-    EXPECT_NEAR(Compare(a, b, Metric::Dice()), 3.0 / 7.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Matching()), 3.0 / 130.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::RogersTanimoto()), 6.0 / 133.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::RussellRao()), 128.0 / 130.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::SokalSneath()), 3.0 / 4.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Tversky(0.25, 0.75)), 2.0 / 3.25, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Dice()), 3.0 / 7.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Matching()), 3.0 / 130.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::RogersTanimoto()), 6.0 / 133.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::RussellRao()), 128.0 / 130.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::SokalSneath()), 3.0 / 4.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Tversky(0.25, 0.75)), 2.0 / 3.25, 1.0e-12);
 }
 
 TEST(CompareTest, ComputesScikitLearnBooleanDistanceCatalog) {
     const auto a = fingerprint_with_bits(6, {0, 2, 5});
     const auto b = fingerprint_with_bits(6, {0, 1});
 
-    EXPECT_NEAR(Compare(a, b, Metric::Jaccard()), 3.0 / 4.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Matching()), 3.0 / 6.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Dice()), 3.0 / 5.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Kulsinski()), 8.0 / 9.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::RogersTanimoto()), 6.0 / 9.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::RussellRao()), 5.0 / 6.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::SokalMichener()), 6.0 / 9.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::SokalSneath()), 6.0 / 7.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Jaccard()), 3.0 / 4.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Matching()), 3.0 / 6.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Dice()), 3.0 / 5.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Kulsinski()), 8.0 / 9.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::RogersTanimoto()), 6.0 / 9.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::RussellRao()), 5.0 / 6.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::SokalMichener()), 6.0 / 9.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::SokalSneath()), 6.0 / 7.0, 1.0e-12);
 }
 
 TEST(CompareTest, BooleanDistancesWithZeroSelfDistanceReturnZeroForTwoEmptyFingerprints) {
@@ -114,24 +114,24 @@ TEST(CompareTest, BooleanDistancesWithZeroSelfDistanceReturnZeroForTwoEmptyFinge
 
     // Every boolean distance whose self-distance is defined to be zero must say so for the
     // degenerate all-zero pair, where the quotient is 0/0.
-    EXPECT_EQ(Compare(empty, empty, Metric::Jaccard()), 0.0);
-    EXPECT_EQ(Compare(empty, empty, Metric::Matching()), 0.0);
-    EXPECT_EQ(Compare(empty, empty, Metric::Dice()), 0.0);
-    EXPECT_EQ(Compare(empty, empty, Metric::RogersTanimoto()), 0.0);
-    EXPECT_EQ(Compare(empty, empty, Metric::SokalMichener()), 0.0);
-    EXPECT_EQ(Compare(empty, empty, Metric::SokalSneath()), 0.0);
+    EXPECT_EQ(compare(empty, empty, Metric::Jaccard()), 0.0);
+    EXPECT_EQ(compare(empty, empty, Metric::Matching()), 0.0);
+    EXPECT_EQ(compare(empty, empty, Metric::Dice()), 0.0);
+    EXPECT_EQ(compare(empty, empty, Metric::RogersTanimoto()), 0.0);
+    EXPECT_EQ(compare(empty, empty, Metric::SokalMichener()), 0.0);
+    EXPECT_EQ(compare(empty, empty, Metric::SokalSneath()), 0.0);
 }
 
 TEST(CompareTest, MahalanobisRejectsAnInverseCovarianceThatYieldsANegativeQuadraticForm) {
     const auto a = fingerprint_with_bits(2, {0});
     const auto b = fingerprint_with_bits(2, {1});
 
-    EXPECT_THROW(Compare(a, b, Metric::Mahalanobis({-1.0, 0.0, 0.0, -1.0})), std::invalid_argument);
-    EXPECT_THROW(Compare(a, b, Metric::Mahalanobis({1.0, 0.0, 0.0, -4.0})), std::invalid_argument);
+    EXPECT_THROW(compare(a, b, Metric::Mahalanobis({-1.0, 0.0, 0.0, -1.0})), std::invalid_argument);
+    EXPECT_THROW(compare(a, b, Metric::Mahalanobis({1.0, 0.0, 0.0, -4.0})), std::invalid_argument);
 
     // A matrix that is not positive semidefinite but whose negative directions this particular
     // pair never probes is still accepted: the guard reads the quadratic form, not the spectrum.
-    EXPECT_NEAR(Compare(a, b, Metric::Mahalanobis({1.0, 0.0, 0.0, 1.0})), std::sqrt(2.0), 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Mahalanobis({1.0, 0.0, 0.0, 1.0})), std::sqrt(2.0), 1.0e-12);
 }
 
 TEST(CompareTest, MahalanobisPropagatesNaNRatherThanReportingItAsNonSemidefinite) {
@@ -140,48 +140,56 @@ TEST(CompareTest, MahalanobisPropagatesNaNRatherThanReportingItAsNonSemidefinite
     const auto nan = std::numeric_limits<double>::quiet_NaN();
 
     // NaN < 0.0 is false, so the semidefiniteness guard leaves genuine NaN propagation alone.
-    EXPECT_TRUE(std::isnan(Compare(a, b, Metric::Mahalanobis({nan, 0.0, 0.0, 1.0}))));
+    EXPECT_TRUE(std::isnan(compare(a, b, Metric::Mahalanobis({nan, 0.0, 0.0, 1.0}))));
 }
 
 TEST(CompareTest, ComputesScikitLearnRealAndIntegerDistanceCatalog) {
     const auto a = fingerprint_with_bits(4, {1, 2});
     const auto b = fingerprint_with_bits(4, {0, 1, 3});
 
-    EXPECT_NEAR(Compare(a, b, Metric::Euclidean()), std::sqrt(3.0), 1.0e-12);
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 3.0);
-    EXPECT_EQ(Compare(a, b, Metric::Chebyshev()), 1.0);
-    EXPECT_NEAR(Compare(a, b, Metric::Minkowski(3.0)), std::pow(3.0, 1.0 / 3.0), 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Minkowski(3.0, {1.0, 2.0, 3.0, 4.0})), 2.0, 1.0e-12);
-    EXPECT_NEAR(
-        Compare(a, b, Metric::StandardizedEuclidean({1.0, 2.0, 4.0, 8.0})),
-        std::sqrt(1.0 + 1.0 / 4.0 + 1.0 / 8.0),
-        1.0e-12);
-    EXPECT_NEAR(
-        Compare(
-            a,
-            b,
-            Metric::Mahalanobis({
-                1.0, 0.0, 0.0, 0.0,
-                0.0, 2.0, 0.0, 0.0,
-                0.0, 0.0, 3.0, 0.0,
-                0.0, 0.0, 0.0, 4.0,
-            })),
-        std::sqrt(8.0),
-        1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Hamming()), 3.0 / 4.0, 1.0e-12);
-    EXPECT_EQ(Compare(a, b, Metric::Canberra()), 3.0);
-    EXPECT_NEAR(Compare(a, b, Metric::BrayCurtis()), 3.0 / 5.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Euclidean()), std::sqrt(3.0), 1.0e-12);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 3.0);
+    EXPECT_EQ(compare(a, b, Metric::Chebyshev()), 1.0);
+    EXPECT_NEAR(compare(a, b, Metric::Minkowski(3.0)), std::pow(3.0, 1.0 / 3.0), 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Minkowski(3.0, {1.0, 2.0, 3.0, 4.0})), 2.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::StandardizedEuclidean({1.0, 2.0, 4.0, 8.0})),
+                std::sqrt(1.0 + 1.0 / 4.0 + 1.0 / 8.0), 1.0e-12);
+    EXPECT_NEAR(compare(a, b,
+                        Metric::Mahalanobis({
+                            1.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            2.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            3.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            0.0,
+                            4.0,
+                        })),
+                std::sqrt(8.0), 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Hamming()), 3.0 / 4.0, 1.0e-12);
+    EXPECT_EQ(compare(a, b, Metric::Canberra()), 3.0);
+    EXPECT_NEAR(compare(a, b, Metric::BrayCurtis()), 3.0 / 5.0, 1.0e-12);
 }
 
 TEST(CompareTest, ComputesHaversineDistanceForTwoDimensionalFingerprints) {
     const auto a = fingerprint_with_bits(2, {0});
     const auto b = fingerprint_with_bits(2, {1});
 
-    const auto expected = 2.0 * std::asin(std::sqrt(
-        std::sin(0.5) * std::sin(0.5)
-        + std::cos(1.0) * std::cos(0.0) * std::sin(-0.5) * std::sin(-0.5)));
-    EXPECT_NEAR(Compare(a, b, Metric::Haversine()), expected, 1.0e-12);
-    EXPECT_THROW(Compare(fingerprint_with_bits(3, {0}), fingerprint_with_bits(3, {1}), Metric::Haversine()), std::invalid_argument);
+    const auto expected =
+        2.0 * std::asin(std::sqrt(std::sin(0.5) * std::sin(0.5) +
+                                  std::cos(1.0) * std::cos(0.0) * std::sin(-0.5) * std::sin(-0.5)));
+    EXPECT_NEAR(compare(a, b, Metric::Haversine()), expected, 1.0e-12);
+    EXPECT_THROW(
+        compare(fingerprint_with_bits(3, {0}), fingerprint_with_bits(3, {1}), Metric::Haversine()),
+        std::invalid_argument);
 }
 
 TEST(CompareTest, AsymmetricTverskyDependsOnDirection) {
@@ -189,16 +197,16 @@ TEST(CompareTest, AsymmetricTverskyDependsOnDirection) {
     const auto b = fingerprint_with_bits(64, {0, 4});
     const auto metric = Metric::Tversky(0.25, 0.75);
 
-    EXPECT_NEAR(Compare(a, b, metric), 1.0 / 2.5, 1.0e-12);
-    EXPECT_NEAR(Compare(b, a, metric), 1.0 / 3.5, 1.0e-12);
-    EXPECT_NE(Compare(a, b, metric), Compare(b, a, metric));
+    EXPECT_NEAR(compare(a, b, metric), 1.0 / 2.5, 1.0e-12);
+    EXPECT_NEAR(compare(b, a, metric), 1.0 / 3.5, 1.0e-12);
+    EXPECT_NE(compare(a, b, metric), compare(b, a, metric));
 }
 
 TEST(CompareTest, ComputesManhattanDistance) {
     const auto a = fingerprint_with_bits(128, {0, 1, 64, 100});
     const auto b = fingerprint_with_bits(128, {1, 64, 65, 100, 127});
 
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 3.0);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 3.0);
 }
 
 TEST(CompareTest, RejectsMismatchedSpecs) {
@@ -207,56 +215,56 @@ TEST(CompareTest, RejectsMismatchedSpecs) {
 
     auto metadata_spec = binary_spec(64);
     metadata_spec.source_version = "2";
-    OEFP different_metadata(metadata_spec);
+    fingerprint::Fingerprint different_metadata(metadata_spec);
     different_metadata.SetBit(1);
     different_metadata.SetBit(3);
 
-    EXPECT_THROW(Compare(a, different_size, Metric::Tanimoto()), std::invalid_argument);
-    EXPECT_THROW(Compare(a, different_metadata, Metric::Tanimoto()), std::invalid_argument);
+    EXPECT_THROW(compare(a, different_size, Metric::Tanimoto()), std::invalid_argument);
+    EXPECT_THROW(compare(a, different_metadata, Metric::Tanimoto()), std::invalid_argument);
 }
 
 TEST(CompareTest, UsesZeroSimilarityForEmptyDenominators) {
     const auto a = fingerprint_with_bits(64, {});
     const auto b = fingerprint_with_bits(64, {});
 
-    EXPECT_EQ(Compare(a, b, Metric::Tanimoto()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Jaccard()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Dice()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Matching()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tanimoto()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Jaccard()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Dice()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Matching()), 0.0);
     // Kulsinski and Russell-Rao measure a nonzero self-distance by construction, so the
     // empty pair is not a degenerate case for them.
-    EXPECT_EQ(Compare(a, b, Metric::Kulsinski()), 1.0);
-    EXPECT_EQ(Compare(a, b, Metric::RogersTanimoto()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::RussellRao()), 1.0);
-    EXPECT_EQ(Compare(a, b, Metric::SokalMichener()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::SokalSneath()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Tversky(0.5, 0.5)), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Kulsinski()), 1.0);
+    EXPECT_EQ(compare(a, b, Metric::RogersTanimoto()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::RussellRao()), 1.0);
+    EXPECT_EQ(compare(a, b, Metric::SokalMichener()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::SokalSneath()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tversky(0.5, 0.5)), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 0.0);
 }
 
 TEST(CompareTest, HandlesZeroWidthFingerprintsWithEmptyDenominatorRule) {
-    OEFP a(binary_spec(0));
-    OEFP b(binary_spec(0));
+    fingerprint::Fingerprint a(binary_spec(0));
+    fingerprint::Fingerprint b(binary_spec(0));
 
-    EXPECT_EQ(Compare(a, b, Metric::Tanimoto()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Tversky(1.0, 0.0)), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tanimoto()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tversky(1.0, 0.0)), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 0.0);
 }
 
 TEST(CompareCountTest, ComputesBooleanSimilaritiesAndNumericDistances) {
     const auto a = count_fingerprint(16, {1u, 3u, 8u}, {2u, 4u, 1u});
     const auto b = count_fingerprint(16, {1u, 2u, 8u}, {1u, 5u, 3u});
 
-    EXPECT_NEAR(Compare(a, b, Metric::Tanimoto()), 2.0 / 4.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Jaccard()), 2.0 / 4.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Dice()), 2.0 / 6.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Tversky(0.25, 0.75)), 2.0 / 3.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Euclidean()), std::sqrt(46.0), 1.0e-12);
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 12.0);
-    EXPECT_EQ(Compare(a, b, Metric::Chebyshev()), 5.0);
-    EXPECT_NEAR(Compare(a, b, Metric::Hamming()), 4.0 / 16.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Canberra()), 17.0 / 6.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::BrayCurtis()), 12.0 / 16.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Tanimoto()), 2.0 / 4.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Jaccard()), 2.0 / 4.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Dice()), 2.0 / 6.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Tversky(0.25, 0.75)), 2.0 / 3.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Euclidean()), std::sqrt(46.0), 1.0e-12);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 12.0);
+    EXPECT_EQ(compare(a, b, Metric::Chebyshev()), 5.0);
+    EXPECT_NEAR(compare(a, b, Metric::Hamming()), 4.0 / 16.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Canberra()), 17.0 / 6.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::BrayCurtis()), 12.0 / 16.0, 1.0e-12);
 }
 
 TEST(CompareCountTest, RejectsMismatchedCountSpecs) {
@@ -265,33 +273,33 @@ TEST(CompareCountTest, RejectsMismatchedCountSpecs) {
 
     auto metadata_spec = count_spec(16);
     metadata_spec.source_version = "2";
-    const OEFPCount different_metadata(metadata_spec, {1u}, {2u});
+    const fingerprint::CountFingerprint different_metadata(metadata_spec, {1u}, {2u});
 
-    EXPECT_THROW(Compare(a, different_size, Metric::Tanimoto()), std::invalid_argument);
-    EXPECT_THROW(Compare(a, different_metadata, Metric::Tanimoto()), std::invalid_argument);
+    EXPECT_THROW(compare(a, different_size, Metric::Tanimoto()), std::invalid_argument);
+    EXPECT_THROW(compare(a, different_metadata, Metric::Tanimoto()), std::invalid_argument);
 }
 
 TEST(CompareCountTest, UsesZeroSimilarityForEmptyCountDenominators) {
-    const OEFPCount a(count_spec(16));
-    const OEFPCount b(count_spec(16));
+    const fingerprint::CountFingerprint a(count_spec(16));
+    const fingerprint::CountFingerprint b(count_spec(16));
 
-    EXPECT_EQ(Compare(a, b, Metric::Tanimoto()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Jaccard()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Dice()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Matching()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Tversky(0.5, 0.5)), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tanimoto()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Jaccard()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Dice()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Matching()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tversky(0.5, 0.5)), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 0.0);
 }
 
 TEST(CompareSparseBinaryTest, ComputesBinarySparseSimilaritiesAndDistances) {
     const auto a = sparse_fingerprint({1u, 3u, 9u, 20u});
     const auto b = sparse_fingerprint({3u, 9u, 10u});
 
-    EXPECT_NEAR(Compare(a, b, Metric::Tanimoto()), 2.0 / 5.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Jaccard()), 1.0 - 2.0 / 5.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Dice()), 3.0 / 7.0, 1.0e-12);
-    EXPECT_NEAR(Compare(a, b, Metric::Tversky(0.25, 0.75)), 2.0 / 3.25, 1.0e-12);
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 3.0);
+    EXPECT_NEAR(compare(a, b, Metric::Tanimoto()), 2.0 / 5.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Jaccard()), 1.0 - 2.0 / 5.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Dice()), 3.0 / 7.0, 1.0e-12);
+    EXPECT_NEAR(compare(a, b, Metric::Tversky(0.25, 0.75)), 2.0 / 3.25, 1.0e-12);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 3.0);
 }
 
 TEST(CompareSparseBinaryTest, AsymmetricTverskyDependsOnDirection) {
@@ -299,9 +307,9 @@ TEST(CompareSparseBinaryTest, AsymmetricTverskyDependsOnDirection) {
     const auto b = sparse_fingerprint({0u, 4u});
     const auto metric = Metric::Tversky(0.25, 0.75);
 
-    EXPECT_NEAR(Compare(a, b, metric), 1.0 / 2.5, 1.0e-12);
-    EXPECT_NEAR(Compare(b, a, metric), 1.0 / 3.5, 1.0e-12);
-    EXPECT_NE(Compare(a, b, metric), Compare(b, a, metric));
+    EXPECT_NEAR(compare(a, b, metric), 1.0 / 2.5, 1.0e-12);
+    EXPECT_NEAR(compare(b, a, metric), 1.0 / 3.5, 1.0e-12);
+    EXPECT_NE(compare(a, b, metric), compare(b, a, metric));
 }
 
 TEST(CompareSparseBinaryTest, RejectsMismatchedSpecs) {
@@ -309,21 +317,21 @@ TEST(CompareSparseBinaryTest, RejectsMismatchedSpecs) {
 
     auto metadata_spec = sparse_binary_spec();
     metadata_spec.source_version = "2";
-    const OEFPSparse different_metadata(metadata_spec, {1u, 3u});
+    const fingerprint::SparseFingerprint different_metadata(metadata_spec, {1u, 3u});
 
-    EXPECT_THROW(Compare(a, different_metadata, Metric::Tanimoto()), std::invalid_argument);
+    EXPECT_THROW(compare(a, different_metadata, Metric::Tanimoto()), std::invalid_argument);
 }
 
 TEST(CompareSparseBinaryTest, UsesZeroSimilarityForEmptyDenominators) {
-    const OEFPSparse a(sparse_binary_spec());
-    const OEFPSparse b(sparse_binary_spec());
+    const fingerprint::SparseFingerprint a(sparse_binary_spec());
+    const fingerprint::SparseFingerprint b(sparse_binary_spec());
 
-    EXPECT_EQ(Compare(a, b, Metric::Tanimoto()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Jaccard()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Dice()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Matching()), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Tversky(0.5, 0.5)), 0.0);
-    EXPECT_EQ(Compare(a, b, Metric::Manhattan()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tanimoto()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Jaccard()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Dice()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Matching()), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Tversky(0.5, 0.5)), 0.0);
+    EXPECT_EQ(compare(a, b, Metric::Manhattan()), 0.0);
 }
 
 TEST(CompareSparseBinaryBatchTest, QueryToBatchMatchesScalarComparison) {
@@ -331,14 +339,14 @@ TEST(CompareSparseBinaryBatchTest, QueryToBatchMatchesScalarComparison) {
     const auto first = sparse_fingerprint({1u, 7u});
     const auto second = sparse_fingerprint({0u, 7u});
     const auto third = sparse_fingerprint({64u});
-    const auto batch = OEFPSparseBatch::FromFingerprints({first, second, third});
+    const auto batch = fingerprint::SparseBatch::FromFingerprints({first, second, third});
 
-    const auto values = Compare(query, batch, Metric::Tanimoto());
+    const auto values = compare(query, batch, Metric::Tanimoto());
 
     ASSERT_EQ(values.size(), batch.Size());
-    EXPECT_DOUBLE_EQ(values[0], Compare(query, first, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[1], Compare(query, second, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[2], Compare(query, third, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[0], compare(query, first, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[1], compare(query, second, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[2], compare(query, third, Metric::Tanimoto()));
 }
 
 TEST(CompareSparseBinaryBatchTest, CDistReturnsRowMajorValues) {
@@ -347,64 +355,63 @@ TEST(CompareSparseBinaryBatchTest, CDistReturnsRowMajorValues) {
     const auto b0 = sparse_fingerprint({1u, 7u});
     const auto b1 = sparse_fingerprint({64u});
     const auto b2 = sparse_fingerprint({0u, 7u});
-    const auto a = OEFPSparseBatch::FromFingerprints({a0, a1});
-    const auto b = OEFPSparseBatch::FromFingerprints({b0, b1, b2});
+    const auto a = fingerprint::SparseBatch::FromFingerprints({a0, a1});
+    const auto b = fingerprint::SparseBatch::FromFingerprints({b0, b1, b2});
 
-    const auto values = CDist(a, b, Metric::Dice());
+    const auto values = cdist(a, b, Metric::Dice());
 
     ASSERT_EQ(values.size(), 6u);
-    EXPECT_DOUBLE_EQ(values[0], Compare(a0, b0, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[1], Compare(a0, b1, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[2], Compare(a0, b2, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[3], Compare(a1, b0, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[4], Compare(a1, b1, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[5], Compare(a1, b2, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[0], compare(a0, b0, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[1], compare(a0, b1, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[2], compare(a0, b2, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[3], compare(a1, b0, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[4], compare(a1, b1, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[5], compare(a1, b2, Metric::Dice()));
 }
 
 TEST(CompareSparseBinaryBatchTest, PDistReturnsCondensedValues) {
     const auto first = sparse_fingerprint({1u, 7u});
     const auto second = sparse_fingerprint({0u, 7u});
     const auto third = sparse_fingerprint({64u});
-    const auto batch = OEFPSparseBatch::FromFingerprints({first, second, third});
+    const auto batch = fingerprint::SparseBatch::FromFingerprints({first, second, third});
 
-    const auto values = PDist(batch, Metric::Tanimoto());
+    const auto values = pdist(batch, Metric::Tanimoto());
 
     ASSERT_EQ(values.size(), 3u);
-    EXPECT_DOUBLE_EQ(values[0], Compare(first, second, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[1], Compare(first, third, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[2], Compare(second, third, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[0], compare(first, second, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[1], compare(first, third, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[2], compare(second, third, Metric::Tanimoto()));
 }
 
 TEST(CompareSparseBinaryBatchTest, PDistRejectsAsymmetricMetric) {
-    const auto batch = OEFPSparseBatch::FromFingerprints({
+    const auto batch = fingerprint::SparseBatch::FromFingerprints({
         sparse_fingerprint({1u}),
         sparse_fingerprint({2u}),
     });
 
-    EXPECT_THROW(PDist(batch, Metric::Tversky(0.25, 0.75)), std::invalid_argument);
+    EXPECT_THROW(pdist(batch, Metric::Tversky(0.25, 0.75)), std::invalid_argument);
 }
 
 TEST(CompareSparseBinaryBatchTest, ThreadedPDistMatchesSingleThreadedOutput) {
-    std::vector<OEFPSparse> fingerprints;
+    std::vector<fingerprint::SparseFingerprint> fingerprints;
     fingerprints.reserve(32);
     // Each fingerprint shares bit 64 with all others, and adjacent fingerprints (i, i+1)
     // share a second bit, so pairwise Tanimoto values are: 2/4 = 0.5 for adjacent pairs
     // (31 of them) and 1/5 = 0.2 for non-adjacent pairs (465 of them).
     for (std::uint32_t i = 0; i < 32; ++i) {
-        fingerprints.push_back(sparse_fingerprint(
-            {i, static_cast<std::uint32_t>(i + 1u), 64u}));
+        fingerprints.push_back(sparse_fingerprint({i, static_cast<std::uint32_t>(i + 1u), 64u}));
     }
-    const auto batch = OEFPSparseBatch::FromFingerprints(fingerprints);
+    const auto batch = fingerprint::SparseBatch::FromFingerprints(fingerprints);
 
-    BatchKernelOptions single_thread;
+    KernelOptions single_thread;
     single_thread.num_threads = 1;
     single_thread.chunk_size = 3;
-    BatchKernelOptions multi_thread;
+    KernelOptions multi_thread;
     multi_thread.num_threads = 4;
     multi_thread.chunk_size = 3;
 
-    const auto expected = PDist(batch, Metric::Tanimoto(), single_thread);
-    const auto actual = PDist(batch, Metric::Tanimoto(), multi_thread);
+    const auto expected = pdist(batch, Metric::Tanimoto(), single_thread);
+    const auto actual = pdist(batch, Metric::Tanimoto(), multi_thread);
 
     ASSERT_EQ(actual.size(), expected.size());
     // Guard against fixture degeneracy: if the expectation collapses to a constant, the
@@ -428,23 +435,22 @@ TEST(CompareSparseBinaryBatchTest, ThreadedPDistMatchesSingleThreadedOutput) {
 }
 
 TEST(CompareSparseBinaryBatchTest, OversizedChunkSizeMatchesDefaultOutput) {
-    std::vector<OEFPSparse> fingerprints;
+    std::vector<fingerprint::SparseFingerprint> fingerprints;
     fingerprints.reserve(32);
     // Each fingerprint shares bit 64 with all others, and adjacent fingerprints (i, i+1)
     // share a second bit, so pairwise Tanimoto values are: 2/4 = 0.5 for adjacent pairs
     // (31 of them) and 1/5 = 0.2 for non-adjacent pairs (465 of them).
     for (std::uint32_t i = 0; i < 32; ++i) {
-        fingerprints.push_back(sparse_fingerprint(
-            {i, static_cast<std::uint32_t>(i + 1u), 64u}));
+        fingerprints.push_back(sparse_fingerprint({i, static_cast<std::uint32_t>(i + 1u), 64u}));
     }
-    const auto batch = OEFPSparseBatch::FromFingerprints(fingerprints);
+    const auto batch = fingerprint::SparseBatch::FromFingerprints(fingerprints);
 
-    BatchKernelOptions default_kernel;
-    BatchKernelOptions oversized_kernel;
+    KernelOptions default_kernel;
+    KernelOptions oversized_kernel;
     oversized_kernel.chunk_size = std::numeric_limits<std::size_t>::max();
 
-    const auto expected = PDist(batch, Metric::Tanimoto(), default_kernel);
-    const auto actual = PDist(batch, Metric::Tanimoto(), oversized_kernel);
+    const auto expected = pdist(batch, Metric::Tanimoto(), default_kernel);
+    const auto actual = pdist(batch, Metric::Tanimoto(), oversized_kernel);
 
     ASSERT_EQ(actual.size(), expected.size());
     // Guard against fixture degeneracy: if the expectation collapses to a constant, the
@@ -472,14 +478,14 @@ TEST(CompareCountBatchTest, QueryToBatchMatchesScalarComparison) {
     const auto first = count_fingerprint(128, {1u, 7u}, {2u, 1u});
     const auto second = count_fingerprint(128, {0u, 7u}, {3u, 4u});
     const auto third = count_fingerprint(128, {64u}, {5u});
-    const auto batch = OEFPCountBatch::FromFingerprints({first, second, third});
+    const auto batch = fingerprint::CountBatch::FromFingerprints({first, second, third});
 
-    const auto values = Compare(query, batch, Metric::Tanimoto());
+    const auto values = compare(query, batch, Metric::Tanimoto());
 
     ASSERT_EQ(values.size(), batch.Size());
-    EXPECT_DOUBLE_EQ(values[0], Compare(query, first, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[1], Compare(query, second, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[2], Compare(query, third, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[0], compare(query, first, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[1], compare(query, second, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[2], compare(query, third, Metric::Tanimoto()));
 }
 
 TEST(CompareCountBatchTest, CDistReturnsRowMajorValues) {
@@ -488,63 +494,61 @@ TEST(CompareCountBatchTest, CDistReturnsRowMajorValues) {
     const auto b0 = count_fingerprint(128, {1u, 7u}, {2u, 1u});
     const auto b1 = count_fingerprint(128, {64u}, {5u});
     const auto b2 = count_fingerprint(128, {0u, 7u}, {3u, 4u});
-    const auto a = OEFPCountBatch::FromFingerprints({a0, a1});
-    const auto b = OEFPCountBatch::FromFingerprints({b0, b1, b2});
+    const auto a = fingerprint::CountBatch::FromFingerprints({a0, a1});
+    const auto b = fingerprint::CountBatch::FromFingerprints({b0, b1, b2});
 
-    const auto values = CDist(a, b, Metric::Dice());
+    const auto values = cdist(a, b, Metric::Dice());
 
     ASSERT_EQ(values.size(), 6u);
-    EXPECT_DOUBLE_EQ(values[0], Compare(a0, b0, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[1], Compare(a0, b1, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[2], Compare(a0, b2, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[3], Compare(a1, b0, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[4], Compare(a1, b1, Metric::Dice()));
-    EXPECT_DOUBLE_EQ(values[5], Compare(a1, b2, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[0], compare(a0, b0, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[1], compare(a0, b1, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[2], compare(a0, b2, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[3], compare(a1, b0, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[4], compare(a1, b1, Metric::Dice()));
+    EXPECT_DOUBLE_EQ(values[5], compare(a1, b2, Metric::Dice()));
 }
 
 TEST(CompareCountBatchTest, PDistReturnsCondensedValues) {
     const auto first = count_fingerprint(128, {1u, 7u}, {2u, 1u});
     const auto second = count_fingerprint(128, {0u, 7u}, {3u, 4u});
     const auto third = count_fingerprint(128, {64u}, {5u});
-    const auto batch = OEFPCountBatch::FromFingerprints({first, second, third});
+    const auto batch = fingerprint::CountBatch::FromFingerprints({first, second, third});
 
-    const auto values = PDist(batch, Metric::Tanimoto());
+    const auto values = pdist(batch, Metric::Tanimoto());
 
     ASSERT_EQ(values.size(), 3u);
-    EXPECT_DOUBLE_EQ(values[0], Compare(first, second, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[1], Compare(first, third, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[2], Compare(second, third, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[0], compare(first, second, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[1], compare(first, third, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[2], compare(second, third, Metric::Tanimoto()));
 }
 
 TEST(CompareCountBatchTest, PDistRejectsAsymmetricMetric) {
-    const auto batch = OEFPCountBatch::FromFingerprints({
+    const auto batch = fingerprint::CountBatch::FromFingerprints({
         count_fingerprint(128, {1u}, {2u}),
         count_fingerprint(128, {2u}, {3u}),
     });
 
-    EXPECT_THROW(PDist(batch, Metric::Tversky(0.25, 0.75)), std::invalid_argument);
+    EXPECT_THROW(pdist(batch, Metric::Tversky(0.25, 0.75)), std::invalid_argument);
 }
 
 TEST(CompareCountBatchTest, ThreadedPDistMatchesSingleThreadedOutput) {
-    std::vector<OEFPCount> fingerprints;
+    std::vector<fingerprint::CountFingerprint> fingerprints;
     fingerprints.reserve(32);
     for (std::uint32_t i = 0; i < 32; ++i) {
-        fingerprints.push_back(count_fingerprint(
-            256,
-            {i, static_cast<std::uint32_t>(i + 64u)},
-            {static_cast<std::uint32_t>(i % 5u + 1u), 2u}));
+        fingerprints.push_back(count_fingerprint(256, {i, static_cast<std::uint32_t>(i + 64u)},
+                                                 {static_cast<std::uint32_t>(i % 5u + 1u), 2u}));
     }
-    const auto batch = OEFPCountBatch::FromFingerprints(fingerprints);
+    const auto batch = fingerprint::CountBatch::FromFingerprints(fingerprints);
 
-    BatchKernelOptions single_thread;
+    KernelOptions single_thread;
     single_thread.num_threads = 1;
     single_thread.chunk_size = 3;
-    BatchKernelOptions multi_thread;
+    KernelOptions multi_thread;
     multi_thread.num_threads = 4;
     multi_thread.chunk_size = 3;
 
-    const auto expected = PDist(batch, Metric::Tanimoto(), single_thread);
-    const auto actual = PDist(batch, Metric::Tanimoto(), multi_thread);
+    const auto expected = pdist(batch, Metric::Tanimoto(), single_thread);
+    const auto actual = pdist(batch, Metric::Tanimoto(), multi_thread);
 
     ASSERT_EQ(actual.size(), expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
@@ -557,28 +561,28 @@ TEST(CompareBatchTest, QueryToBatchMatchesScalarComparison) {
     const auto first = fingerprint_with_bits(128, {0, 1, 64});
     const auto second = fingerprint_with_bits(128, {1, 2});
     const auto third = fingerprint_with_bits(128, {70});
-    const auto batch = OEFPBatch::FromFingerprints({first, second, third});
+    const auto batch = fingerprint::Batch::FromFingerprints({first, second, third});
 
-    const auto values = Compare(query, batch, Metric::Tanimoto());
+    const auto values = compare(query, batch, Metric::Tanimoto());
 
     ASSERT_EQ(values.size(), batch.Size());
-    EXPECT_DOUBLE_EQ(values[0], Compare(query, first, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[1], Compare(query, second, Metric::Tanimoto()));
-    EXPECT_DOUBLE_EQ(values[2], Compare(query, third, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[0], compare(query, first, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[1], compare(query, second, Metric::Tanimoto()));
+    EXPECT_DOUBLE_EQ(values[2], compare(query, third, Metric::Tanimoto()));
 }
 
 TEST(CompareBatchTest, CDistReturnsRowMajorValues) {
-    const auto a = OEFPBatch::FromFingerprints({
+    const auto a = fingerprint::Batch::FromFingerprints({
         fingerprint_with_bits(64, {0, 1}),
         fingerprint_with_bits(64, {2, 3}),
     });
-    const auto b = OEFPBatch::FromFingerprints({
+    const auto b = fingerprint::Batch::FromFingerprints({
         fingerprint_with_bits(64, {0, 1}),
         fingerprint_with_bits(64, {3}),
         fingerprint_with_bits(64, {9}),
     });
 
-    const auto values = CDist(a, b, Metric::Tanimoto());
+    const auto values = cdist(a, b, Metric::Tanimoto());
 
     ASSERT_EQ(values.size(), 6u);
     EXPECT_DOUBLE_EQ(values[0], 1.0);
@@ -590,13 +594,13 @@ TEST(CompareBatchTest, CDistReturnsRowMajorValues) {
 }
 
 TEST(CompareBatchTest, PDistReturnsCondensedValues) {
-    const auto batch = OEFPBatch::FromFingerprints({
+    const auto batch = fingerprint::Batch::FromFingerprints({
         fingerprint_with_bits(64, {0, 1}),
         fingerprint_with_bits(64, {0}),
         fingerprint_with_bits(64, {2}),
     });
 
-    const auto values = PDist(batch, Metric::Tanimoto());
+    const auto values = pdist(batch, Metric::Tanimoto());
 
     ASSERT_EQ(values.size(), 3u);
     EXPECT_DOUBLE_EQ(values[0], 0.5);
@@ -605,51 +609,48 @@ TEST(CompareBatchTest, PDistReturnsCondensedValues) {
 }
 
 TEST(CompareBatchTest, PDistRejectsAsymmetricMetric) {
-    const auto batch = OEFPBatch::FromFingerprints({
+    const auto batch = fingerprint::Batch::FromFingerprints({
         fingerprint_with_bits(64, {0, 1}),
         fingerprint_with_bits(64, {0}),
     });
 
-    EXPECT_THROW(PDist(batch, Metric::Tversky(0.9, 0.1)), std::invalid_argument);
+    EXPECT_THROW(pdist(batch, Metric::Tversky(0.9, 0.1)), std::invalid_argument);
 }
 
 TEST(CompareBatchTest, IntoFunctionsRejectIncorrectOutputLengths) {
     const auto query = fingerprint_with_bits(64, {0, 1});
-    const auto batch = OEFPBatch::FromFingerprints({
+    const auto batch = fingerprint::Batch::FromFingerprints({
         fingerprint_with_bits(64, {0, 1}),
         fingerprint_with_bits(64, {2}),
     });
     std::vector<double> output(1, 0.0);
 
     EXPECT_THROW(
-        CompareInto(query, batch, Metric::Tanimoto(), output.data(), output.size()),
+        detail::compare_into(query, batch, Metric::Tanimoto(), output.data(), output.size()),
         std::invalid_argument);
-    EXPECT_THROW(
-        CDistInto(batch, batch, Metric::Tanimoto(), output.data(), output.size()),
-        std::invalid_argument);
-    EXPECT_THROW(
-        PDistInto(batch, Metric::Tanimoto(), nullptr, 0),
-        std::invalid_argument);
+    EXPECT_THROW(detail::cdist_into(batch, batch, Metric::Tanimoto(), output.data(), output.size()),
+                 std::invalid_argument);
+    EXPECT_THROW(detail::pdist_into(batch, Metric::Tanimoto(), nullptr, 0), std::invalid_argument);
 }
 
 TEST(CompareBatchTest, ThreadedPDistMatchesSingleThreadedOutput) {
-    std::vector<OEFP> fingerprints;
+    std::vector<fingerprint::Fingerprint> fingerprints;
     fingerprints.reserve(32);
     for (std::uint64_t i = 0; i < 32; ++i) {
         auto fp = fingerprint_with_bits(128, {i, (i * 7) % 128, (i * 13) % 128});
         fingerprints.push_back(fp);
     }
-    const auto batch = OEFPBatch::FromFingerprints(fingerprints);
+    const auto batch = fingerprint::Batch::FromFingerprints(fingerprints);
 
-    BatchKernelOptions single_thread;
+    KernelOptions single_thread;
     single_thread.num_threads = 1;
     single_thread.chunk_size = 3;
-    BatchKernelOptions multi_thread;
+    KernelOptions multi_thread;
     multi_thread.num_threads = 4;
     multi_thread.chunk_size = 3;
 
-    const auto expected = PDist(batch, Metric::Tanimoto(), single_thread);
-    const auto actual = PDist(batch, Metric::Tanimoto(), multi_thread);
+    const auto expected = pdist(batch, Metric::Tanimoto(), single_thread);
+    const auto actual = pdist(batch, Metric::Tanimoto(), multi_thread);
 
     ASSERT_EQ(actual.size(), expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
@@ -659,7 +660,7 @@ TEST(CompareBatchTest, ThreadedPDistMatchesSingleThreadedOutput) {
 
 TEST(CompareBatchTest, AddressHelpersWriteIntoCallerOwnedOutput) {
     const auto query = fingerprint_with_bits(64, {0, 1});
-    const auto batch = OEFPBatch::FromFingerprints({
+    const auto batch = fingerprint::Batch::FromFingerprints({
         fingerprint_with_bits(64, {0, 1}),
         fingerprint_with_bits(64, {0}),
     });
@@ -667,21 +668,16 @@ TEST(CompareBatchTest, AddressHelpersWriteIntoCallerOwnedOutput) {
     std::vector<double> cdist_output(4, -1.0);
     std::vector<double> pdist_output(1, -1.0);
 
-    CompareIntoAddress(
-        query,
-        batch,
-        Metric::Tanimoto(),
+    detail::compare_into_address(
+        query, batch, Metric::Tanimoto(),
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(query_output.data())),
         query_output.size());
-    CDistIntoAddress(
-        batch,
-        batch,
-        Metric::Tanimoto(),
+    detail::cdist_into_address(
+        batch, batch, Metric::Tanimoto(),
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(cdist_output.data())),
         cdist_output.size());
-    PDistIntoAddress(
-        batch,
-        Metric::Tanimoto(),
+    detail::pdist_into_address(
+        batch, Metric::Tanimoto(),
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(pdist_output.data())),
         pdist_output.size());
 
@@ -694,5 +690,4 @@ TEST(CompareBatchTest, AddressHelpersWriteIntoCallerOwnedOutput) {
     EXPECT_DOUBLE_EQ(pdist_output[0], 0.5);
 }
 
-} // namespace test
-} // namespace OEFP
+} // namespace vallis::chem::similarity::test

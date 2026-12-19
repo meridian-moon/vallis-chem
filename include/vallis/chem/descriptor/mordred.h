@@ -1,5 +1,5 @@
-#ifndef OEFP_MORDRED_H
-#define OEFP_MORDRED_H
+#ifndef VALLIS_DESCRIPTOR_MORDRED_H
+#define VALLIS_DESCRIPTOR_MORDRED_H
 
 #include "vallis/chem/descriptor/column_request.h"
 #include "vallis/chem/descriptor/compute_context.h"
@@ -9,7 +9,7 @@
 
 #include <memory>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 /// \brief Return the full Mordred descriptor schema.
 ///
@@ -17,14 +17,14 @@ namespace OEFP {
 /// inferred scalar value kinds and source metadata generated from the local
 /// Mordred descriptor definitions. Definitions whose local Mordred source
 /// declares ``require_3D`` carry
-/// ``kDescriptorPrerequisiteCoordinates3D``.
+/// ``PREREQUISITE_COORDINATES_3D``.
 ///
 /// \returns Shared immutable Mordred descriptor schema.
-std::shared_ptr<const DescriptorSchema> MordredDescriptorSchema();
+std::shared_ptr<const descriptor::Schema> mordred_schema();
 
 /// \brief Generate supported Mordred-compatible schema-backed descriptors.
 ///
-/// The row uses :cpp:func:`MordredDescriptorSchema` and sets implemented
+/// The row uses :cpp:func:`mordred_schema` and sets implemented
 /// descriptor values in that full schema. Descriptor families that have not
 /// been ported remain missing. Descriptors whose prerequisites are not
 /// available on the input molecule also remain missing.
@@ -35,7 +35,7 @@ std::shared_ptr<const DescriptorSchema> MordredDescriptorSchema();
 ///
 /// \param mol Molecule to describe.
 /// \returns Schema-backed Mordred-compatible descriptor row.
-DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol);
+Row mordred(const OEChem::OEMolBase& mol);
 
 /// \brief Compute Mordred descriptors reusing shared intermediates from ``ctx``.
 ///
@@ -53,10 +53,8 @@ DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol);
 /// \param ctx Per-molecule cache of shared computation intermediates.
 /// \param request Which columns of the Mordred schema to compute.
 /// \returns Schema-backed Mordred-compatible descriptor row.
-DescriptorSet MakeMordredDescriptors(const OEChem::OEMolBase& mol,
-                                     ComputeContext& ctx,
-                                     const ColumnRequest& request);
+Row mordred(const OEChem::OEMolBase& mol, ComputeContext& ctx, const ColumnRequest& request);
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_MORDRED_H
+#endif // VALLIS_DESCRIPTOR_MORDRED_H

@@ -2,7 +2,7 @@
 
 #include <gtest/gtest.h>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
 TEST(ColumnRequestTest, AllWantsEverything) {
     const auto req = ColumnRequest::All();
@@ -24,3 +24,5 @@ TEST(ColumnRequestTest, EmptySubsetWantsNothing) {
     EXPECT_FALSE(req.WantsAll());
     EXPECT_FALSE(req.Wants(0));
 }
+
+} // namespace vallis::chem::descriptor::test

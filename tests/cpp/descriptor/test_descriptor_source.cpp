@@ -1,8 +1,8 @@
-#include "vallis/chem/descriptor/source.h"
 #include "vallis/chem/descriptor/column_request.h"
 #include "vallis/chem/descriptor/compute_context.h"
-#include "vallis/chem/descriptor/properties.h"
 #include "vallis/chem/descriptor/mordred.h"
+#include "vallis/chem/descriptor/properties.h"
+#include "vallis/chem/descriptor/source.h"
 
 #include <gtest/gtest.h>
 
@@ -11,26 +11,26 @@
 #include <oechem.h>
 #include <oemolprop.h>
 
-using namespace OEFP;
+namespace vallis::chem::descriptor::test {
 
-TEST(MordredDescriptorSourceTest, SchemaMatchesMordredSchema) {
-    MordredDescriptorSource source;
-    EXPECT_EQ(source.Schema()->SchemaId(), MordredDescriptorSchema()->SchemaId());
+TEST(MordredSourceTest, SchemaMatchesMordredSchema) {
+    MordredSource source;
+    EXPECT_EQ(source.Schema()->SchemaId(), mordred_schema()->SchemaId());
 }
 
-TEST(MordredDescriptorSourceTest, ComputeMatchesFreeFunction) {
+TEST(MordredSourceTest, ComputeMatchesFreeFunction) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
-    MordredDescriptorSource source;
+    MordredSource source;
     const auto row = source.Compute(mol);
-    EXPECT_DOUBLE_EQ(row.Float("MW"), MakeMordredDescriptors(mol).Float("MW"));
+    EXPECT_DOUBLE_EQ(row.Float("MW"), mordred(mol).Float("MW"));
 }
 
-TEST(OpenEyePropertyDescriptorSourceTest, TaggedColumnsMatchMordredByConstruction) {
+TEST(PropertySourceTest, TaggedColumnsMatchMordredByConstruction) {
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));  // aspirin
-    OpenEyePropertyDescriptorSource oe;
-    MordredDescriptorSource mordred;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O")); // aspirin
+    PropertySource oe;
+    MordredSource mordred;
     const auto oe_row = oe.Compute(mol);
     const auto md_row = mordred.Compute(mol);
     EXPECT_DOUBLE_EQ(oe_row.Float("MolecularWeight"), md_row.Float("MW"));
@@ -40,8 +40,8 @@ TEST(OpenEyePropertyDescriptorSourceTest, TaggedColumnsMatchMordredByConstructio
     EXPECT_EQ(oe_row.Int("HBA"), md_row.Int("nHBAcc"));
 }
 
-TEST(OpenEyePropertyDescriptorSourceTest, SchemaTagsMatchMordred) {
-    OpenEyePropertyDescriptorSource oe;
+TEST(PropertySourceTest, SchemaTagsMatchMordred) {
+    PropertySource oe;
     const auto& schema = *oe.Schema();
     EXPECT_EQ(schema.Definition(schema.IndexOf("MolecularWeight")).canonical_id,
               "quantity:exact_molecular_weight");
@@ -50,10 +50,10 @@ TEST(OpenEyePropertyDescriptorSourceTest, SchemaTagsMatchMordred) {
     EXPECT_TRUE(schema.Definition(schema.IndexOf("RotatableBondCount")).canonical_id.empty());
 }
 
-TEST(OpenEyePropertyDescriptorSourceTest, UntaggedColumnsMatchOpenEyeToolkit) {
+TEST(PropertySourceTest, UntaggedColumnsMatchOpenEyeToolkit) {
     OEChem::OEGraphMol mol;
-    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));  // aspirin
-    OpenEyePropertyDescriptorSource oe;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O")); // aspirin
+    PropertySource oe;
     const auto row = oe.Compute(mol);
     float xlogp = 0.0f;
     ASSERT_TRUE(OEMolProp::OEGetXLogP(mol, xlogp));
@@ -67,7 +67,7 @@ TEST(OpenEyePropertyDescriptorSourceTest, UntaggedColumnsMatchOpenEyeToolkit) {
 TEST(DescriptorSourceTest, OpenEyePrunesToRequestedColumns) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));
-    OpenEyePropertyDescriptorSource oe;
+    PropertySource oe;
     const auto schema = oe.Schema();
     ComputeContext ctx(mol);
     const auto full = oe.Compute(mol, ctx, ColumnRequest::All());
@@ -82,55 +82,53 @@ TEST(DescriptorSourceTest, OpenEyePrunesToRequestedColumns) {
 namespace {
 // A minimal source that only overrides the pure Compute(mol) — proves the
 // base context/request overload falls back correctly.
-class LegacyOnlySource : public OEFP::DescriptorSource {
+class LegacyOnlySource : public Source {
 public:
-    std::shared_ptr<const OEFP::DescriptorSchema> Schema() const override {
-        OEFP::DescriptorSchemaBuilder b;
-        b.Add(OEFP::DescriptorDefinition{"X", OEFP::DescriptorValueKind::Float});
+    std::shared_ptr<const descriptor::Schema> Schema() const override {
+        SchemaBuilder b;
+        b.Add(descriptor::Definition{"X", ValueKind::Float});
         return b.Build();
     }
-    OEFP::DescriptorSet Compute(const OEChem::OEMolBase&) const override {
-        return OEFP::DescriptorSetBuilder(Schema()).Build();
-    }
+    Row Compute(const OEChem::OEMolBase&) const override { return RowBuilder(Schema()).Build(); }
 };
-}  // namespace
+} // namespace
 
 TEST(DescriptorSourceTest, ContextRequestFallsBackToLegacyCompute) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
     LegacyOnlySource source;
-    // Call through a DescriptorSource& — this is how the calculator holds and
-    // invokes sources (shared_ptr<const DescriptorSource>). A concrete subclass
+    // Call through a Source& — this is how the calculator holds and
+    // invokes sources (shared_ptr<const Source>). A concrete subclass
     // that declares only Compute(mol) HIDES the base's other Compute overloads
     // by C++ name-hiding, so the context/request overload must be reached via
     // the base type, not the concrete type.
-    const OEFP::DescriptorSource& base = source;
-    OEFP::ComputeContext ctx(mol);
-    const auto row = base.Compute(mol, ctx, OEFP::ColumnRequest::All());
-    EXPECT_EQ(row.Schema().SchemaId(), source.Schema()->SchemaId());  // fell back to Compute(mol)
+    const Source& base = source;
+    ComputeContext ctx(mol);
+    const auto row = base.Compute(mol, ctx, ColumnRequest::All());
+    EXPECT_EQ(row.Schema().SchemaId(), source.Schema()->SchemaId()); // fell back to Compute(mol)
 }
 
 TEST(DescriptorSourceTest, OpenEyeComputesRingPerceptionThroughContextThenReuses) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));
-    OEFP::OpenEyePropertyDescriptorSource openeye;
-    const OEFP::DescriptorSource& oe = openeye;   // base-ref: avoid name-hiding
+    PropertySource openeye;
+    const Source& oe = openeye; // base-ref: avoid name-hiding
 
-    OEFP::ComputeContext ctx(mol);
-    ASSERT_EQ(ctx.ComputeCount(), 0u);            // nothing computed yet
+    ComputeContext ctx(mol);
+    ASSERT_EQ(ctx.ComputeCount(), 0u); // nothing computed yet
 
     // POSITIVE proof: OpenEye must build its shared intermediate THROUGH ctx.
     // A non-sharing fallback that rebuilds ring perception on a private inline
     // OEGraphMol never touches ctx and would leave the count at 0 -> FAILS here.
-    const auto oe_row = oe.Compute(mol, ctx, OEFP::ColumnRequest::All());
-    EXPECT_EQ(ctx.ComputeCount(), 1u);            // ring perception computed via ctx (0 -> 1)
+    const auto oe_row = oe.Compute(mol, ctx, ColumnRequest::All());
+    EXPECT_EQ(ctx.ComputeCount(), 1u); // ring perception computed via ctx (0 -> 1)
 
     // REUSE proof: a second OpenEye call on the same ctx adds nothing.
-    const auto oe_row2 = oe.Compute(mol, ctx, OEFP::ColumnRequest::All());
-    EXPECT_EQ(ctx.ComputeCount(), 1u);            // cache hit (1 -> 1)
+    const auto oe_row2 = oe.Compute(mol, ctx, ColumnRequest::All());
+    EXPECT_EQ(ctx.ComputeCount(), 1u); // cache hit (1 -> 1)
 
     // Value-equivalence regression guard vs the unshared (fresh-context) path.
-    const auto oe_plain = openeye.Compute(mol);   // convenience overload, fresh ctx
+    const auto oe_plain = openeye.Compute(mol); // convenience overload, fresh ctx
     EXPECT_DOUBLE_EQ(oe_row.Float("TopologicalPSA"), oe_plain.Float("TopologicalPSA"));
     EXPECT_EQ(oe_row.Int("HBA"), oe_plain.Int("HBA"));
     EXPECT_EQ(oe_row.Int("LipinskiHBD"), oe_plain.Int("LipinskiHBD"));
@@ -145,17 +143,19 @@ TEST(DescriptorSourceTest, OpenEyeComputesRingPerceptionThroughContextThenReuses
 TEST(DescriptorSourceTest, SecondSourceReusesSharedIntermediate) {
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O"));
-    OEFP::MordredDescriptorSource mordred;
-    OEFP::OpenEyePropertyDescriptorSource openeye;
-    const OEFP::DescriptorSource& md = mordred;
-    const OEFP::DescriptorSource& oe = openeye;
+    MordredSource mordred;
+    PropertySource openeye;
+    const Source& md = mordred;
+    const Source& oe = openeye;
 
-    OEFP::ComputeContext ctx(mol);
-    md.Compute(mol, ctx, OEFP::ColumnRequest::All());
-    const auto after_mordred = ctx.ComputeCount();   // Mordred touched its shared intermediates
-    oe.Compute(mol, ctx, OEFP::ColumnRequest::All());
+    ComputeContext ctx(mol);
+    md.Compute(mol, ctx, ColumnRequest::All());
+    const auto after_mordred = ctx.ComputeCount(); // Mordred touched its shared intermediates
+    oe.Compute(mol, ctx, ColumnRequest::All());
     // Ring perception was already computed by Mordred; OpenEye reuses it and adds
     // nothing (its only shared intermediate is ring perception, which Mordred
     // touched). Combined with the 0->1 proof above, this shows genuine sharing.
     EXPECT_EQ(ctx.ComputeCount(), after_mordred);
 }
+
+} // namespace vallis::chem::descriptor::test

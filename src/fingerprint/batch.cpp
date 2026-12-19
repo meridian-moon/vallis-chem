@@ -4,22 +4,21 @@
 #include <stdexcept>
 #include <utility>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
-OEFPBatch::OEFPBatch(FingerprintSpec spec)
-    : spec_(std::move(spec)),
-      words_per_fingerprint_(DenseWordCount(spec_.size_bits)) {
-    if (spec_.value_type != FingerprintValueType::Binary) {
+Batch::Batch(fingerprint::Spec spec)
+    : spec_(std::move(spec)), words_per_fingerprint_(dense_word_count(spec_.size_bits)) {
+    if (spec_.value_type != ValueType::Binary) {
         throw std::invalid_argument("OEFPBatch supports binary fingerprints only.");
     }
 }
 
-OEFPBatch OEFPBatch::FromFingerprints(const std::vector<OEFP>& fingerprints) {
+Batch Batch::FromFingerprints(const std::vector<fingerprint::Fingerprint>& fingerprints) {
     if (fingerprints.empty()) {
-        return OEFPBatch();
+        return Batch();
     }
 
-    OEFPBatch batch(fingerprints.front().Spec());
+    Batch batch(fingerprints.front().Spec());
     batch.ReserveRows(fingerprints.size());
     for (const auto& fp : fingerprints) {
         batch.Append(fp);
@@ -27,7 +26,7 @@ OEFPBatch OEFPBatch::FromFingerprints(const std::vector<OEFP>& fingerprints) {
     return batch;
 }
 
-void OEFPBatch::Append(const OEFP& fp) {
+void Batch::Append(const fingerprint::Fingerprint& fp) {
     ValidateFingerprint(fp);
 
     const auto popcount = fp.CountOnBits();
@@ -41,59 +40,45 @@ void OEFPBatch::Append(const OEFP& fp) {
     popcounts_.push_back(static_cast<std::uint32_t>(popcount));
 }
 
-const FingerprintSpec& OEFPBatch::Spec() const {
-    return spec_;
-}
+const fingerprint::Spec& Batch::Spec() const { return spec_; }
 
-std::size_t OEFPBatch::Size() const {
-    return popcounts_.size();
-}
+std::size_t Batch::Size() const { return popcounts_.size(); }
 
-std::uint64_t OEFPBatch::SizeBits() const {
-    return spec_.size_bits;
-}
+std::uint64_t Batch::SizeBits() const { return spec_.size_bits; }
 
-std::size_t OEFPBatch::WordsPerFingerprint() const {
-    return words_per_fingerprint_;
-}
+std::size_t Batch::WordsPerFingerprint() const { return words_per_fingerprint_; }
 
-std::size_t OEFPBatch::WordCount() const {
-    return words_.size();
-}
+std::size_t Batch::WordCount() const { return words_.size(); }
 
-const std::uint64_t* OEFPBatch::RowWords(std::size_t row) const {
+const std::uint64_t* Batch::RowWords(std::size_t row) const {
     CheckRowIndex(row);
     return words_.data() + row * words_per_fingerprint_;
 }
 
-const std::vector<std::uint64_t>& OEFPBatch::Words() const {
-    return words_;
-}
+const std::vector<std::uint64_t>& Batch::Words() const { return words_; }
 
-const std::vector<std::uint32_t>& OEFPBatch::PopCounts() const {
-    return popcounts_;
-}
+const std::vector<std::uint32_t>& Batch::PopCounts() const { return popcounts_; }
 
-std::uint32_t OEFPBatch::PopCount(std::size_t row) const {
+std::uint32_t Batch::PopCount(std::size_t row) const {
     CheckRowIndex(row);
     return popcounts_[row];
 }
 
-const std::uint64_t* OEFPBatch::WordData() const {
+const std::uint64_t* Batch::WordData() const {
     if (words_.empty()) {
         return nullptr;
     }
     return words_.data();
 }
 
-const std::uint32_t* OEFPBatch::PopCountData() const {
+const std::uint32_t* Batch::PopCountData() const {
     if (popcounts_.empty()) {
         return nullptr;
     }
     return popcounts_.data();
 }
 
-std::uint64_t OEFPBatch::WordDataAddress() const {
+std::uint64_t Batch::WordDataAddress() const {
     const auto* data = WordData();
     if (data == nullptr) {
         return 0;
@@ -101,7 +86,7 @@ std::uint64_t OEFPBatch::WordDataAddress() const {
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(data));
 }
 
-std::uint64_t OEFPBatch::PopCountDataAddress() const {
+std::uint64_t Batch::PopCountDataAddress() const {
     const auto* data = PopCountData();
     if (data == nullptr) {
         return 0;
@@ -109,9 +94,9 @@ std::uint64_t OEFPBatch::PopCountDataAddress() const {
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(data));
 }
 
-void OEFPBatch::ReserveRows(std::size_t row_count) {
-    if (words_per_fingerprint_ != 0
-        && row_count > std::numeric_limits<std::size_t>::max() / words_per_fingerprint_) {
+void Batch::ReserveRows(std::size_t row_count) {
+    if (words_per_fingerprint_ != 0 &&
+        row_count > std::numeric_limits<std::size_t>::max() / words_per_fingerprint_) {
         throw std::invalid_argument("Requested batch word capacity is too large.");
     }
 
@@ -119,7 +104,7 @@ void OEFPBatch::ReserveRows(std::size_t row_count) {
     popcounts_.reserve(row_count);
 }
 
-void OEFPBatch::ValidateFingerprint(const OEFP& fp) const {
+void Batch::ValidateFingerprint(const fingerprint::Fingerprint& fp) const {
     if (fp.Spec() != spec_) {
         throw std::invalid_argument("Fingerprint spec does not match batch spec.");
     }
@@ -131,10 +116,10 @@ void OEFPBatch::ValidateFingerprint(const OEFP& fp) const {
     }
 }
 
-void OEFPBatch::CheckRowIndex(std::size_t row) const {
+void Batch::CheckRowIndex(std::size_t row) const {
     if (row >= Size()) {
         throw std::out_of_range("Batch row index is out of range.");
     }
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint

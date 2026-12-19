@@ -1,9 +1,9 @@
-#ifndef OEFP_DESCRIPTOR_COMPARE_H
-#define OEFP_DESCRIPTOR_COMPARE_H
+#ifndef VALLIS_SIMILARITY_DESCRIPTOR_COMPARE_H
+#define VALLIS_SIMILARITY_DESCRIPTOR_COMPARE_H
 
-#include "vallis/chem/similarity/kernel_options.h"
 #include "vallis/chem/descriptor/batch.h"
 #include "vallis/chem/descriptor/selection.h"
+#include "vallis/chem/similarity/kernel_options.h"
 #include "vallis/chem/similarity/metric.h"
 
 #include <cstddef>
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::similarity {
 
 /// \brief Policy for descriptor dimensions missing from either compared row.
 ///
@@ -23,12 +23,12 @@ namespace OEFP {
 /// to be NaN is not missing under either policy, and neither policy drops it: the distance is
 /// NaN, for every metric. This is a real case rather than a defensive one -- RDKit's BCUT2D
 /// columns are emitted as NaN whenever an element has no Gasteiger parameters -- so a caller who
-/// wants such a value skipped must clear its validity bit. \c ColumnStatistics follows the same
-/// rule: a present NaN makes that column's mean, variance, minimum, and maximum all NaN.
+/// wants such a value skipped must clear its validity bit. \c descriptor::column_statistics follows
+/// the same rule: a present NaN makes that column's mean, variance, minimum, and maximum all NaN.
 /// \c Metric::Hamming is the one exception on the comparison side, and only incidentally: it
 /// counts inequality, and NaN compares unequal to everything including itself, so a present NaN
 /// contributes a mismatch. That matches scipy.
-enum class DescriptorMissingPolicy {
+enum class MissingPolicy {
     /// \brief Any dimension missing from either row yields NaN for that pair. Default.
     Propagate,
 
@@ -54,12 +54,12 @@ enum class DescriptorMissingPolicy {
 
 /// \brief Column selection and missing-value policy for numeric descriptor comparison.
 ///
-/// This struct has no default constructor: \c DescriptorSelection is only constructible
-/// through its static factories, so \c DescriptorNumericOptions must be aggregate-initialized,
-/// for example <tt>{DescriptorSelection::Names({"MW"}), DescriptorMissingPolicy::Ignore}</tt>.
-struct DescriptorNumericOptions {
-    DescriptorSelection columns;  ///< Scalar Bool, Int, or Float columns, in selection order.
-    DescriptorMissingPolicy missing = DescriptorMissingPolicy::Propagate;
+/// This struct has no default constructor: \c descriptor::Selection is only constructible
+/// through its static factories, so \c NumericOptions must be aggregate-initialized,
+/// for example <tt>{descriptor::Selection::Names({"MW"}), MissingPolicy::Ignore}</tt>.
+struct NumericOptions {
+    descriptor::Selection columns; ///< Scalar Bool, Int, or Float columns, in selection order.
+    MissingPolicy missing = MissingPolicy::Propagate;
 };
 
 /// \brief Condensed pairwise distances over a dense numeric descriptor matrix.
@@ -90,56 +90,12 @@ struct DescriptorNumericOptions {
 ///        variance is not finite and strictly positive; when the Mahalanobis inverse covariance
 ///        is not square in \p columns or has a non-finite entry; or when the Mahalanobis inverse
 ///        covariance is not positive semidefinite.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-std::vector<double> PDistNumeric(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing = DescriptorMissingPolicy::Propagate,
-    const BatchKernelOptions& kernel = {});
-
-/// \brief Condensed pairwise distances written into a caller-supplied buffer.
-///
-/// Distances are computed without intermediate scaling, so extreme descriptor values or a large
-/// Minkowski \c p can cause accumulators to overflow to infinity before the final root or
-/// normalization is applied.
-///
-/// Standardized Euclidean and Mahalanobis whiten every row before comparing, which mixes
-/// columns, so a row with any absent value yields NaN for every pair it takes part in. The
-/// Mahalanobis inverse covariance is interpreted as (VI + VI^T) / 2 when it is asymmetric.
-///
-/// \param values Row-major \p rows x \p columns buffer of descriptor values.
-/// \param validity Row-major \p rows x \p columns presence mask, or \c nullptr when every
-///        value in this matrix is present.
-/// \param rows Row count.
-/// \param columns Column count. Every output entry is NaN when the column count is zero, unless
-///        the metric's own parameters are rejected first.
-/// \param metric Comparison metric. Euclidean, Manhattan, Chebyshev, Hamming, Canberra, Minkowski,
-///        BrayCurtis, Standardized Euclidean, and Mahalanobis are supported.
-/// \param missing Missing-value policy.
-/// \param output Destination buffer, caller-owned.
-/// \param output_length Destination length; must equal \c rows * (rows - 1) / 2.
-/// \param kernel Threading options.
-/// \throws std::invalid_argument: When \p output_length is wrong; when the metric is not valid for
-///        numeric comparison; when weighted Minkowski weights length does not match \p columns;
-///        when \p missing is \c Ignore for Standardized Euclidean or Mahalanobis; when \p columns
-///        is too large to square; when the Standardized Euclidean variance count does not match
-///        \p columns or a variance is not finite and strictly positive; when the Mahalanobis
-///        inverse covariance is not square in \p columns or has a non-finite entry; or when the
-///        Mahalanobis inverse covariance is not positive semidefinite.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-void PDistNumericInto(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel = {});
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+std::vector<double> pdist_numeric(const double* values, const std::uint8_t* validity,
+                                  std::size_t rows, std::size_t columns, const Metric& metric,
+                                  MissingPolicy missing = MissingPolicy::Propagate,
+                                  const KernelOptions& kernel = {});
 
 /// \brief Rectangular distances between two dense numeric descriptor matrices.
 ///
@@ -174,18 +130,122 @@ void PDistNumericInto(
 ///        variance is not finite and strictly positive; when the Mahalanobis inverse covariance
 ///        is not square in \p columns or has a non-finite entry; or when the Mahalanobis inverse
 ///        covariance is not positive semidefinite.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-std::vector<double> CDistNumeric(
-    const double* a_values,
-    const std::uint8_t* a_validity,
-    std::size_t a_rows,
-    const double* b_values,
-    const std::uint8_t* b_validity,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing = DescriptorMissingPolicy::Propagate,
-    const BatchKernelOptions& kernel = {});
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+std::vector<double> cdist_numeric(const double* a_values, const std::uint8_t* a_validity,
+                                  std::size_t a_rows, const double* b_values,
+                                  const std::uint8_t* b_validity, std::size_t b_rows,
+                                  std::size_t columns, const Metric& metric,
+                                  MissingPolicy missing = MissingPolicy::Propagate,
+                                  const KernelOptions& kernel = {});
+
+/// \brief Condensed pairwise distances over selected numeric columns of a descriptor batch.
+///
+/// Distances are computed without intermediate scaling, so extreme descriptor values or a large
+/// Minkowski \c p can cause accumulators to overflow to infinity before the final root or
+/// normalization is applied.
+///
+/// Standardized Euclidean and Mahalanobis whiten every row before comparing, which mixes
+/// columns, so a row with any absent value yields NaN for every pair it takes part in. The
+/// Mahalanobis inverse covariance is interpreted as (VI + VI^T) / 2 when it is asymmetric.
+///
+/// \param batch Descriptor batch with a schema.
+/// \param metric Comparison metric. Euclidean, Manhattan, Chebyshev, Hamming, Canberra, Minkowski,
+///        BrayCurtis, Standardized Euclidean, and Mahalanobis are supported.
+/// \param options Column selection and missing-value policy.
+/// \param kernel Threading options.
+/// \return \c batch.Size() * (batch.Size() - 1) / 2 distances in condensed upper-triangular order.
+///        Every output entry is NaN when the selected column count is zero, unless the metric's
+///        own parameters are rejected first.
+/// \throws std::invalid_argument: When the batch is not schema-backed; when a selected column is
+///        not a numeric scalar; when the metric is not valid for numeric comparison; when
+///        weighted Minkowski weights length does not match the selected column count; when the
+///        missing-value policy is \c Ignore for Standardized Euclidean or Mahalanobis; when the
+///        selected column count is too large to square; when the Standardized Euclidean variance
+///        count does not match the selected column count or a variance is not finite and strictly
+///        positive; when the Mahalanobis inverse covariance is not square in the selected column
+///        count or has a non-finite entry; or when the Mahalanobis inverse covariance is not
+///        positive semidefinite.
+/// \throws std::out_of_range: When the selection contains an unresolvable column name or an index
+///        past the schema's column count.
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+std::vector<double> pdist(const descriptor::Batch& batch, const Metric& metric,
+                          const NumericOptions& options, const KernelOptions& kernel = {});
+
+/// \brief Row-major cross distances over selected numeric columns of two descriptor batches.
+///
+/// Distances are computed without intermediate scaling, so extreme descriptor values or a large
+/// Minkowski \c p can cause accumulators to overflow to infinity before the final root or
+/// normalization is applied.
+///
+/// Standardized Euclidean and Mahalanobis whiten every row before comparing, which mixes
+/// columns, so a row with any absent value yields NaN for every pair it takes part in. The
+/// Mahalanobis inverse covariance is interpreted as (VI + VI^T) / 2 when it is asymmetric.
+///
+/// \param a First descriptor batch with a schema.
+/// \param b Second descriptor batch with a schema.
+/// \param metric Comparison metric. Euclidean, Manhattan, Chebyshev, Hamming, Canberra, Minkowski,
+///        BrayCurtis, Standardized Euclidean, and Mahalanobis are supported.
+/// \param options Column selection and missing-value policy.
+/// \param kernel Threading options.
+/// \return \c a.Size() * \c b.Size() distances in row-major order. Every output entry is NaN when
+///        the selected column count is zero, unless the metric's own parameters are rejected first.
+/// \throws std::invalid_argument: When the two batches have different schema identifiers; when the
+///        selection resolves differently against them; when either batch is not schema-backed; when
+///        a selected column is not a numeric scalar; when the metric is not valid for numeric
+///        comparison; when weighted Minkowski weights length does not match the selected column
+///        count; when the missing-value policy is \c Ignore for Standardized Euclidean or
+///        Mahalanobis; when the selected column count is too large to square; when the Standardized
+///        Euclidean variance count does not match the selected column count or a variance is not
+///        finite and strictly positive; when the Mahalanobis inverse covariance is not square in
+///        the selected column count or has a non-finite entry; or when the Mahalanobis inverse
+///        covariance is not positive semidefinite.
+/// \throws std::out_of_range: When the selection contains an unresolvable column name or an index
+///        past the schema's column count.
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+std::vector<double> cdist(const descriptor::Batch& a, const descriptor::Batch& b,
+                          const Metric& metric, const NumericOptions& options,
+                          const KernelOptions& kernel = {});
+
+namespace detail {
+
+/// \brief Condensed pairwise distances written into a caller-supplied buffer.
+///
+/// Distances are computed without intermediate scaling, so extreme descriptor values or a large
+/// Minkowski \c p can cause accumulators to overflow to infinity before the final root or
+/// normalization is applied.
+///
+/// Standardized Euclidean and Mahalanobis whiten every row before comparing, which mixes
+/// columns, so a row with any absent value yields NaN for every pair it takes part in. The
+/// Mahalanobis inverse covariance is interpreted as (VI + VI^T) / 2 when it is asymmetric.
+///
+/// \param values Row-major \p rows x \p columns buffer of descriptor values.
+/// \param validity Row-major \p rows x \p columns presence mask, or \c nullptr when every
+///        value in this matrix is present.
+/// \param rows Row count.
+/// \param columns Column count. Every output entry is NaN when the column count is zero, unless
+///        the metric's own parameters are rejected first.
+/// \param metric Comparison metric. Euclidean, Manhattan, Chebyshev, Hamming, Canberra, Minkowski,
+///        BrayCurtis, Standardized Euclidean, and Mahalanobis are supported.
+/// \param missing Missing-value policy.
+/// \param output Destination buffer, caller-owned.
+/// \param output_length Destination length; must equal \c rows * (rows - 1) / 2.
+/// \param kernel Threading options.
+/// \throws std::invalid_argument: When \p output_length is wrong; when the metric is not valid for
+///        numeric comparison; when weighted Minkowski weights length does not match \p columns;
+///        when \p missing is \c Ignore for Standardized Euclidean or Mahalanobis; when \p columns
+///        is too large to square; when the Standardized Euclidean variance count does not match
+///        \p columns or a variance is not finite and strictly positive; when the Mahalanobis
+///        inverse covariance is not square in \p columns or has a non-finite entry; or when the
+///        Mahalanobis inverse covariance is not positive semidefinite.
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+void pdist_numeric_into(const double* values, const std::uint8_t* validity, std::size_t rows,
+                        std::size_t columns, const Metric& metric, MissingPolicy missing,
+                        double* output, std::size_t output_length,
+                        const KernelOptions& kernel = {});
 
 /// \brief Rectangular distances written into a caller-supplied buffer.
 ///
@@ -221,56 +281,13 @@ std::vector<double> CDistNumeric(
 ///        \p columns or a variance is not finite and strictly positive; when the Mahalanobis
 ///        inverse covariance is not square in \p columns or has a non-finite entry; or when the
 ///        Mahalanobis inverse covariance is not positive semidefinite.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-void CDistNumericInto(
-    const double* a_values,
-    const std::uint8_t* a_validity,
-    std::size_t a_rows,
-    const double* b_values,
-    const std::uint8_t* b_validity,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel = {});
-
-/// \brief Condensed pairwise distances over selected numeric columns of a descriptor batch.
-///
-/// Distances are computed without intermediate scaling, so extreme descriptor values or a large
-/// Minkowski \c p can cause accumulators to overflow to infinity before the final root or
-/// normalization is applied.
-///
-/// Standardized Euclidean and Mahalanobis whiten every row before comparing, which mixes
-/// columns, so a row with any absent value yields NaN for every pair it takes part in. The
-/// Mahalanobis inverse covariance is interpreted as (VI + VI^T) / 2 when it is asymmetric.
-///
-/// \param batch Descriptor batch with a schema.
-/// \param metric Comparison metric. Euclidean, Manhattan, Chebyshev, Hamming, Canberra, Minkowski,
-///        BrayCurtis, Standardized Euclidean, and Mahalanobis are supported.
-/// \param options Column selection and missing-value policy.
-/// \param kernel Threading options.
-/// \return \c batch.Size() * (batch.Size() - 1) / 2 distances in condensed upper-triangular order.
-///        Every output entry is NaN when the selected column count is zero, unless the metric's
-///        own parameters are rejected first.
-/// \throws std::invalid_argument: When the batch is not schema-backed; when a selected column is
-///        not a numeric scalar; when the metric is not valid for numeric comparison; when
-///        weighted Minkowski weights length does not match the selected column count; when the
-///        missing-value policy is \c Ignore for Standardized Euclidean or Mahalanobis; when the
-///        selected column count is too large to square; when the Standardized Euclidean variance
-///        count does not match the selected column count or a variance is not finite and strictly
-///        positive; when the Mahalanobis inverse covariance is not square in the selected column
-///        count or has a non-finite entry; or when the Mahalanobis inverse covariance is not
-///        positive semidefinite.
-/// \throws std::out_of_range: When the selection contains an unresolvable column name or an index
-///        past the schema's column count.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-std::vector<double> PDist(
-    const DescriptorBatch& batch,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    const BatchKernelOptions& kernel = {});
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+void cdist_numeric_into(const double* a_values, const std::uint8_t* a_validity, std::size_t a_rows,
+                        const double* b_values, const std::uint8_t* b_validity, std::size_t b_rows,
+                        std::size_t columns, const Metric& metric, MissingPolicy missing,
+                        double* output, std::size_t output_length,
+                        const KernelOptions& kernel = {});
 
 /// \brief Condensed pairwise distances written into a caller-supplied buffer.
 ///
@@ -300,52 +317,10 @@ std::vector<double> PDist(
 ///        Mahalanobis inverse covariance is not positive semidefinite.
 /// \throws std::out_of_range: When the selection contains an unresolvable column name or an index
 ///        past the schema's column count.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-void PDistInto(
-    const DescriptorBatch& batch,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel = {});
-
-/// \brief Row-major cross distances over selected numeric columns of two descriptor batches.
-///
-/// Distances are computed without intermediate scaling, so extreme descriptor values or a large
-/// Minkowski \c p can cause accumulators to overflow to infinity before the final root or
-/// normalization is applied.
-///
-/// Standardized Euclidean and Mahalanobis whiten every row before comparing, which mixes
-/// columns, so a row with any absent value yields NaN for every pair it takes part in. The
-/// Mahalanobis inverse covariance is interpreted as (VI + VI^T) / 2 when it is asymmetric.
-///
-/// \param a First descriptor batch with a schema.
-/// \param b Second descriptor batch with a schema.
-/// \param metric Comparison metric. Euclidean, Manhattan, Chebyshev, Hamming, Canberra, Minkowski,
-///        BrayCurtis, Standardized Euclidean, and Mahalanobis are supported.
-/// \param options Column selection and missing-value policy.
-/// \param kernel Threading options.
-/// \return \c a.Size() * \c b.Size() distances in row-major order. Every output entry is NaN when
-///        the selected column count is zero, unless the metric's own parameters are rejected first.
-/// \throws std::invalid_argument: When the two batches have different schema identifiers; when the
-///        selection resolves differently against them; when either batch is not schema-backed; when
-///        a selected column is not a numeric scalar; when the metric is not valid for numeric
-///        comparison; when weighted Minkowski weights length does not match the selected column
-///        count; when the missing-value policy is \c Ignore for Standardized Euclidean or
-///        Mahalanobis; when the selected column count is too large to square; when the Standardized
-///        Euclidean variance count does not match the selected column count or a variance is not
-///        finite and strictly positive; when the Mahalanobis inverse covariance is not square in the
-///        selected column count or has a non-finite entry; or when the Mahalanobis inverse
-///        covariance is not positive semidefinite.
-/// \throws std::out_of_range: When the selection contains an unresolvable column name or an index
-///        past the schema's column count.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-std::vector<double> CDist(
-    const DescriptorBatch& a,
-    const DescriptorBatch& b,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    const BatchKernelOptions& kernel = {});
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+void pdist_into(const descriptor::Batch& batch, const Metric& metric, const NumericOptions& options,
+                double* output, std::size_t output_length, const KernelOptions& kernel = {});
 
 /// \brief Row-major cross distances written into a caller-supplied buffer.
 ///
@@ -377,26 +352,22 @@ std::vector<double> CDist(
 ///        the Mahalanobis inverse covariance is not positive semidefinite.
 /// \throws std::out_of_range: When the selection contains an unresolvable column name or an index
 ///        past the schema's column count.
-/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not converge.
-void CDistInto(
-    const DescriptorBatch& a,
-    const DescriptorBatch& b,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel = {});
+/// \throws std::runtime_error: When the symmetric eigendecomposition for Mahalanobis does not
+/// converge.
+void cdist_into(const descriptor::Batch& a, const descriptor::Batch& b, const Metric& metric,
+                const NumericOptions& options, double* output, std::size_t output_length,
+                const KernelOptions& kernel = {});
 
-/// \cond OEFP_BINDING_DETAIL
+/// \cond VALLIS_SIMILARITY_BINDING_DETAIL
 // Shared contract for the address-based binding helpers below. Every buffer they name is
 // caller-owned, C-contiguous and row-major, with double values, std::uint8_t validity, and
 // double output.
 //
 // Every *_address parameter is a raw integer address that is cast back to a pointer. No
 // ownership is taken and nothing is copied, so every buffer must stay alive and pinned for the
-// whole call. The Python bindings release the GIL around these entry points
-// (OEFP_GIL_RELEASE_EXCEPTION in swig/oefp.i), so a caller cannot rely on holding the GIL to
-// keep a NumPy array from being moved or collected underneath the kernel.
+// whole call. The Python bindings release the GIL around these entry points, so a caller cannot
+// rely on holding the GIL to keep a NumPy array from being moved or collected underneath the
+// kernel.
 //
 // rows and columns are trusted. They must describe the actual extents of the buffer at
 // values_address, not the extents of the batch those values were taken from. Nothing validates
@@ -411,8 +382,8 @@ void CDistInto(
 // the *IntoAddress forms additionally throw on a zero output_address. Those rejections are
 // unconditional, which is deliberately stricter than the pointer forms of the same name. The
 // explicit output check fires even at output length zero, the one length at which
-// validate_output would otherwise accept a null. A binding caller who computed a zero address
-// has made a mistake worth reporting, and an empty NumPy array still has a non-zero
+// detail::validate_output would otherwise accept a null. A binding caller who computed a zero
+// address has made a mistake worth reporting, and an empty NumPy array still has a non-zero
 // ctypes.data.
 //
 // The vector-returning forms allocate their own output and hand it straight to the shared kernel;
@@ -445,60 +416,40 @@ void CDistInto(
 // those pointer declarations apply here too.
 
 /// \brief Address-based numeric pdist helper for Python bindings.
-std::vector<double> PDistNumericAddress(
-    std::uint64_t values_address,
-    std::uint64_t validity_address,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    const BatchKernelOptions& kernel = {},
-    const std::vector<std::string>& names = {});
+std::vector<double> pdist_numeric_address(std::uint64_t values_address,
+                                          std::uint64_t validity_address, std::size_t rows,
+                                          std::size_t columns, const Metric& metric,
+                                          MissingPolicy missing, const KernelOptions& kernel = {},
+                                          const std::vector<std::string>& names = {});
 
 /// \brief Address-based numeric pdist output helper for Python bindings.
-void PDistNumericIntoAddress(
-    std::uint64_t values_address,
-    std::uint64_t validity_address,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    std::uint64_t output_address,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel = {},
-    const std::vector<std::string>& names = {});
+void pdist_numeric_into_address(std::uint64_t values_address, std::uint64_t validity_address,
+                                std::size_t rows, std::size_t columns, const Metric& metric,
+                                MissingPolicy missing, std::uint64_t output_address,
+                                std::size_t output_length, const KernelOptions& kernel = {},
+                                const std::vector<std::string>& names = {});
 
 /// \brief Address-based numeric cdist helper for Python bindings.
-std::vector<double> CDistNumericAddress(
-    std::uint64_t a_values_address,
-    std::uint64_t a_validity_address,
-    std::size_t a_rows,
-    std::uint64_t b_values_address,
-    std::uint64_t b_validity_address,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    const BatchKernelOptions& kernel = {},
-    const std::vector<std::string>& names = {});
+std::vector<double> cdist_numeric_address(std::uint64_t a_values_address,
+                                          std::uint64_t a_validity_address, std::size_t a_rows,
+                                          std::uint64_t b_values_address,
+                                          std::uint64_t b_validity_address, std::size_t b_rows,
+                                          std::size_t columns, const Metric& metric,
+                                          MissingPolicy missing, const KernelOptions& kernel = {},
+                                          const std::vector<std::string>& names = {});
 
 /// \brief Address-based numeric cdist output helper for Python bindings.
-void CDistNumericIntoAddress(
-    std::uint64_t a_values_address,
-    std::uint64_t a_validity_address,
-    std::size_t a_rows,
-    std::uint64_t b_values_address,
-    std::uint64_t b_validity_address,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    std::uint64_t output_address,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel = {},
-    const std::vector<std::string>& names = {});
+void cdist_numeric_into_address(std::uint64_t a_values_address, std::uint64_t a_validity_address,
+                                std::size_t a_rows, std::uint64_t b_values_address,
+                                std::uint64_t b_validity_address, std::size_t b_rows,
+                                std::size_t columns, const Metric& metric, MissingPolicy missing,
+                                std::uint64_t output_address, std::size_t output_length,
+                                const KernelOptions& kernel = {},
+                                const std::vector<std::string>& names = {});
 /// \endcond
 
-} // namespace OEFP
+} // namespace detail
 
-#endif // OEFP_DESCRIPTOR_COMPARE_H
+} // namespace vallis::chem::similarity
+
+#endif // VALLIS_SIMILARITY_DESCRIPTOR_COMPARE_H

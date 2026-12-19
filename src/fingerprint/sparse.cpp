@@ -3,11 +3,11 @@
 #include <stdexcept>
 #include <utility>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 namespace {
 
-FingerprintSpec validate_binary_spec(FingerprintSpec spec) {
-    if (spec.value_type != FingerprintValueType::Binary) {
+fingerprint::Spec validate_binary_spec(fingerprint::Spec spec) {
+    if (spec.value_type != ValueType::Binary) {
         throw std::invalid_argument("OEFPSparse requires binary fingerprint metadata.");
     }
     return spec;
@@ -15,46 +15,36 @@ FingerprintSpec validate_binary_spec(FingerprintSpec spec) {
 
 } // namespace
 
-OEFPSparse::OEFPSparse(FingerprintSpec spec)
-    : spec_(validate_binary_spec(std::move(spec))) {
-}
+SparseFingerprint::SparseFingerprint(fingerprint::Spec spec)
+    : spec_(validate_binary_spec(std::move(spec))) {}
 
-OEFPSparse::OEFPSparse(FingerprintSpec spec, std::vector<std::uint32_t> indices)
-    : spec_(std::move(spec)),
-      indices_(std::move(indices)) {
+SparseFingerprint::SparseFingerprint(fingerprint::Spec spec, std::vector<std::uint32_t> indices)
+    : spec_(std::move(spec)), indices_(std::move(indices)) {
     ValidateBinarySpec();
     ValidateSparseStorage();
 }
 
-const FingerprintSpec& OEFPSparse::Spec() const {
-    return spec_;
-}
+const fingerprint::Spec& SparseFingerprint::Spec() const { return spec_; }
 
-std::uint64_t OEFPSparse::SizeBits() const {
-    return spec_.size_bits;
-}
+std::uint64_t SparseFingerprint::SizeBits() const { return spec_.size_bits; }
 
-std::size_t OEFPSparse::CountOnBits() const {
-    return indices_.size();
-}
+std::size_t SparseFingerprint::CountOnBits() const { return indices_.size(); }
 
-const std::vector<std::uint32_t>& OEFPSparse::Indices() const {
-    return indices_;
-}
+const std::vector<std::uint32_t>& SparseFingerprint::Indices() const { return indices_; }
 
-std::uint32_t OEFPSparse::Index(std::size_t row) const {
+std::uint32_t SparseFingerprint::Index(std::size_t row) const {
     CheckRow(row);
     return indices_[row];
 }
 
-const std::uint32_t* OEFPSparse::IndexData() const {
+const std::uint32_t* SparseFingerprint::IndexData() const {
     if (indices_.empty()) {
         return nullptr;
     }
     return indices_.data();
 }
 
-std::uint64_t OEFPSparse::IndexDataAddress() const {
+std::uint64_t SparseFingerprint::IndexDataAddress() const {
     const auto* data = IndexData();
     if (data == nullptr) {
         return 0;
@@ -62,13 +52,13 @@ std::uint64_t OEFPSparse::IndexDataAddress() const {
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(data));
 }
 
-void OEFPSparse::ValidateBinarySpec() const {
-    if (spec_.value_type != FingerprintValueType::Binary) {
+void SparseFingerprint::ValidateBinarySpec() const {
+    if (spec_.value_type != ValueType::Binary) {
         throw std::invalid_argument("OEFPSparse requires binary fingerprint metadata.");
     }
 }
 
-void OEFPSparse::ValidateSparseStorage() const {
+void SparseFingerprint::ValidateSparseStorage() const {
     for (std::size_t row = 0; row < indices_.size(); ++row) {
         if (indices_[row] >= spec_.size_bits) {
             throw std::out_of_range("Sparse fingerprint index is out of range.");
@@ -79,18 +69,18 @@ void OEFPSparse::ValidateSparseStorage() const {
     }
 }
 
-void OEFPSparse::CheckRow(std::size_t row) const {
+void SparseFingerprint::CheckRow(std::size_t row) const {
     if (row >= indices_.size()) {
         throw std::out_of_range("Sparse fingerprint row is out of range.");
     }
 }
 
-bool operator==(const OEFPSparse& lhs, const OEFPSparse& rhs) {
+bool operator==(const SparseFingerprint& lhs, const SparseFingerprint& rhs) {
     return lhs.Spec() == rhs.Spec() && lhs.Indices() == rhs.Indices();
 }
 
-bool operator!=(const OEFPSparse& lhs, const OEFPSparse& rhs) {
+bool operator!=(const SparseFingerprint& lhs, const SparseFingerprint& rhs) {
     return !(lhs == rhs);
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint

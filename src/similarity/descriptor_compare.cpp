@@ -11,7 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace OEFP {
+namespace vallis::chem::similarity {
 namespace {
 
 using detail::checked_product;
@@ -21,16 +21,17 @@ using detail::evaluate_numeric_metric;
 using detail::NumericStats;
 using detail::validate_output;
 
-// symmetric_eigensystem_cyclic, not symmetric_eigensystem_jacobi: the cyclic wrapper has the
-// same signature under both of Task 3's branches, so nothing here has to know which one was
-// chosen. Do not name JacobiPivot in this file; under Branch A that enum does not exist.
-using detail::symmetric_eigensystem_cyclic;
+// chem::detail::symmetric_eigensystem_cyclic, not chem::detail::symmetric_eigensystem_jacobi: the
+// cyclic wrapper has the same signature under both of Task 3's branches, so nothing here has to
+// know which one was chosen. Do not name JacobiPivot in this file; under Branch A that enum does
+// not exist.
+using chem::detail::symmetric_eigensystem_cyclic;
 
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 bool numeric_needs_pre_transform(const Metric& metric) {
-    return metric.Name() == MetricName::StandardizedEuclidean
-        || metric.Name() == MetricName::Mahalanobis;
+    return metric.Name() == Metric::Name::StandardizedEuclidean ||
+           metric.Name() == Metric::Name::Mahalanobis;
 }
 
 /// \brief Name a column for a diagnostic, falling back to its index when names are absent.
@@ -45,11 +46,10 @@ std::string numeric_column_label(const std::vector<std::string>* names, std::siz
 ///
 /// \c Metric::StandardizedEuclidean stores its vector without inspecting it, so NaN,
 /// infinity, and negative values all reach the transform otherwise, each yielding a silently
-/// NaN distance matrix. NaN is not hypothetical: \c ColumnStatistics reports NaN variance for
-/// a column with fewer than two present values, and feeding that straight into the
+/// NaN distance matrix. NaN is not hypothetical: \c descriptor::column_statistics reports NaN
+/// variance for a column with fewer than two present values, and feeding that straight into the
 /// constructor is the documented usage.
-void validate_standardized_variances(const std::vector<double>& variances,
-                                     std::size_t columns,
+void validate_standardized_variances(const std::vector<double>& variances, std::size_t columns,
                                      const std::vector<std::string>* names) {
     if (variances.size() != columns) {
         throw std::invalid_argument(
@@ -58,10 +58,9 @@ void validate_standardized_variances(const std::vector<double>& variances,
     for (std::size_t index = 0u; index < variances.size(); ++index) {
         const auto variance = variances[index];
         if (!std::isfinite(variance) || variance <= 0.0) {
-            throw std::invalid_argument(
-                "Standardized Euclidean variance for column "
-                + numeric_column_label(names, index)
-                + " must be finite and strictly positive.");
+            throw std::invalid_argument("Standardized Euclidean variance for column " +
+                                        numeric_column_label(names, index) +
+                                        " must be finite and strictly positive.");
         }
     }
 }
@@ -72,7 +71,7 @@ void validate_standardized_variances(const std::vector<double>& variances,
 /// forms the product before comparing it, so an unchecked multiplication defeats the very check
 /// it feeds: columns = 2^32 on a 64-bit size_t makes the product exactly zero, an empty inverse
 /// covariance then satisfies the size check, and the eigensolver writes identity entries into a
-/// zero-length eigenvector buffer. Mirrors the guard in pseudo_inverse_symmetric.
+/// zero-length eigenvector buffer. Mirrors the guard in chem::detail::pseudo_inverse_symmetric.
 void validate_pre_transform_columns(std::size_t columns) {
     if (columns != 0u && columns > std::numeric_limits<std::size_t>::max() / columns) {
         throw std::invalid_argument("Pre-transform column count is too large to index.");
@@ -129,7 +128,7 @@ struct WhiteningFactor {
 /// agreement. Rejecting instead would be hostile: a numerically inverted covariance is routinely
 /// symmetric only to within rounding.
 WhiteningFactor whitening_factor(const Metric& metric, std::size_t columns) {
-    if (metric.Name() == MetricName::StandardizedEuclidean) {
+    if (metric.Name() == Metric::Name::StandardizedEuclidean) {
         WhiteningFactor diagonal;
         diagonal.diagonal = true;
         diagonal.entries.reserve(columns);
@@ -156,8 +155,7 @@ WhiteningFactor whitening_factor(const Metric& metric, std::size_t columns) {
         for (std::size_t column = 0u; column < columns; ++column) {
             const auto upper = inverse_covariance[row * columns + column];
             const auto lower = inverse_covariance[column * columns + row];
-            symmetric[row * columns + column] =
-                upper == lower ? upper : 0.5 * upper + 0.5 * lower;
+            symmetric[row * columns + column] = upper == lower ? upper : 0.5 * upper + 0.5 * lower;
         }
     }
 
@@ -181,7 +179,7 @@ WhiteningFactor whitening_factor(const Metric& metric, std::size_t columns) {
         scaled[index] = std::ldexp(symmetric[index], -exponent);
     }
 
-    auto eigensystem = symmetric_eigensystem_cyclic(std::move(scaled), columns);
+    auto eigensystem = chem::detail::symmetric_eigensystem_cyclic(std::move(scaled), columns);
     if (!eigensystem.has_value()) {
         throw std::runtime_error("Symmetric eigendecomposition did not converge.");
     }
@@ -198,8 +196,8 @@ WhiteningFactor whitening_factor(const Metric& metric, std::size_t columns) {
     for (const auto value : eigensystem->eigenvalues) {
         max_eigenvalue = std::max(max_eigenvalue, std::abs(value));
     }
-    // Matches the rcond default used by InverseCovarianceMatrix, so a matrix this library
-    // produced always passes. Eigenvalues inside the band are clamped rather than rejected.
+    // Matches the rcond default used by descriptor::inverse_covariance_matrix, so a matrix this
+    // library produced always passes. Eigenvalues inside the band are clamped rather than rejected.
     const auto tolerance =
         std::numeric_limits<double>::epsilon() * static_cast<double>(columns) * max_eigenvalue;
 
@@ -237,8 +235,8 @@ WhiteningFactor whitening_factor(const Metric& metric, std::size_t columns) {
 }
 
 struct NumericPreTransform {
-    std::vector<double> values;          ///< Row-major, rows x columns, whitened.
-    std::vector<std::uint8_t> complete;  ///< One entry per row; 1 when every column is present.
+    std::vector<double> values;         ///< Row-major, rows x columns, whitened.
+    std::vector<std::uint8_t> complete; ///< One entry per row; 1 when every column is present.
 };
 
 NumericPreTransform build_pre_transform(const double* values, const std::uint8_t* validity,
@@ -282,63 +280,63 @@ NumericPreTransform build_pre_transform(const double* values, const std::uint8_t
 }
 
 /// \brief Reject metrics that have no defined meaning over continuous descriptor columns.
-void validate_numeric_metric(const Metric& metric, DescriptorMissingPolicy missing,
-                             std::size_t columns, const std::vector<std::string>* names) {
+void validate_numeric_metric(const Metric& metric, MissingPolicy missing, std::size_t columns,
+                             const std::vector<std::string>* names) {
     switch (metric.Name()) {
-    case MetricName::Euclidean:
-    case MetricName::Manhattan:
-    case MetricName::Chebyshev:
-    case MetricName::Hamming:
-    case MetricName::Canberra:
-    case MetricName::BrayCurtis:
-        return;
-    case MetricName::Minkowski:
-        if (!metric.Weights().empty() && metric.Weights().size() != columns) {
+        case Metric::Name::Euclidean:
+        case Metric::Name::Manhattan:
+        case Metric::Name::Chebyshev:
+        case Metric::Name::Hamming:
+        case Metric::Name::Canberra:
+        case Metric::Name::BrayCurtis:
+            return;
+        case Metric::Name::Minkowski:
+            if (!metric.Weights().empty() && metric.Weights().size() != columns) {
+                throw std::invalid_argument(
+                    "Minkowski weights length must match the selected column count.");
+            }
+            return;
+        case Metric::Name::StandardizedEuclidean:
+        case Metric::Name::Mahalanobis:
+            if (missing == MissingPolicy::Ignore) {
+                throw std::invalid_argument(
+                    "The Ignore missing-value policy is not valid for Standardized Euclidean or "
+                    "Mahalanobis, because their pre-transform mixes columns.");
+            }
+            // Parameter shape and values are rejected here rather than in whitening_factor so the
+            // established metric-then-size-then-output order holds for these metrics too. The
+            // positive-semidefinite check is derived from an eigendecomposition rather than read
+            // off the parameters, so it stays with the decomposition.
+            validate_pre_transform_columns(columns);
+            if (metric.Name() == Metric::Name::StandardizedEuclidean) {
+                validate_standardized_variances(metric.Variances(), columns, names);
+            } else {
+                validate_inverse_covariance(metric.InverseCovariance(), columns);
+            }
+            return;
+        case Metric::Name::Haversine:
             throw std::invalid_argument(
-                "Minkowski weights length must match the selected column count.");
-        }
-        return;
-    case MetricName::StandardizedEuclidean:
-    case MetricName::Mahalanobis:
-        if (missing == DescriptorMissingPolicy::Ignore) {
+                "Haversine is not valid for numeric descriptor comparison.");
+        case Metric::Name::Jaccard:
+        case Metric::Name::Matching:
+        case Metric::Name::Dice:
+        case Metric::Name::Kulsinski:
+        case Metric::Name::RogersTanimoto:
+        case Metric::Name::RussellRao:
+        case Metric::Name::SokalMichener:
+        case Metric::Name::SokalSneath:
+        case Metric::Name::Tanimoto:
+        case Metric::Name::Tversky:
             throw std::invalid_argument(
-                "The Ignore missing-value policy is not valid for Standardized Euclidean or "
-                "Mahalanobis, because their pre-transform mixes columns.");
-        }
-        // Parameter shape and values are rejected here rather than in whitening_factor so the
-        // established metric-then-size-then-output order holds for these metrics too. The
-        // positive-semidefinite check is derived from an eigendecomposition rather than read off
-        // the parameters, so it stays with the decomposition.
-        validate_pre_transform_columns(columns);
-        if (metric.Name() == MetricName::StandardizedEuclidean) {
-            validate_standardized_variances(metric.Variances(), columns, names);
-        } else {
-            validate_inverse_covariance(metric.InverseCovariance(), columns);
-        }
-        return;
-    case MetricName::Haversine:
-        throw std::invalid_argument(
-            "Haversine is not valid for numeric descriptor comparison.");
-    case MetricName::Jaccard:
-    case MetricName::Matching:
-    case MetricName::Dice:
-    case MetricName::Kulsinski:
-    case MetricName::RogersTanimoto:
-    case MetricName::RussellRao:
-    case MetricName::SokalMichener:
-    case MetricName::SokalSneath:
-    case MetricName::Tanimoto:
-    case MetricName::Tversky:
-        throw std::invalid_argument(
-            "Boolean metrics are not valid for numeric descriptor comparison.");
-    default:
-        break;
+                "Boolean metrics are not valid for numeric descriptor comparison.");
+        default:
+            break;
     }
     throw std::invalid_argument("Metric is not valid for numeric descriptor comparison.");
 }
 
 /// \brief Accumulate one dimension, matching the fingerprint path's definitions exactly.
-void accumulate_dimension(NumericStats& stats, double a_value, double b_value) {
+void accumulate_dimension(detail::NumericStats& stats, double a_value, double b_value) {
     const auto difference = a_value - b_value;
     const auto abs_difference = std::abs(difference);
 
@@ -352,8 +350,8 @@ void accumulate_dimension(NumericStats& stats, double a_value, double b_value) {
     // derived from indefinite data, and one that depends on column order. Propagate instead, as
     // every other metric here already does through ordinary arithmetic. Once max_abs is NaN it
     // stays NaN, because std::max(NaN, x) also returns its first argument.
-    stats.max_abs = std::isnan(abs_difference) ? abs_difference
-                                               : std::max(stats.max_abs, abs_difference);
+    stats.max_abs =
+        std::isnan(abs_difference) ? abs_difference : std::max(stats.max_abs, abs_difference);
     if (difference != 0.0) {
         stats.unequal += 1.0;
     }
@@ -368,25 +366,25 @@ void accumulate_dimension(NumericStats& stats, double a_value, double b_value) {
 /// Only sum-like accumulators are scaled. Chebyshev is a maximum, and Hamming and BrayCurtis
 /// already divide by the count actually used, so all three are dimension-count-free. Scaling
 /// a field another metric also reads is safe because exactly one metric is evaluated per call.
-void rescale_for_ignore(NumericStats& stats, const Metric& metric, double factor) {
+void rescale_for_ignore(detail::NumericStats& stats, const Metric& metric, double factor) {
     switch (metric.Name()) {
-    case MetricName::Euclidean:
-        stats.squared_l2 *= factor;
-        break;
-    case MetricName::Manhattan:
-        stats.l1 *= factor;
-        break;
-    case MetricName::Canberra:
-        stats.canberra *= factor;
-        break;
-    default:
-        break;
+        case Metric::Name::Euclidean:
+            stats.squared_l2 *= factor;
+            break;
+        case Metric::Name::Manhattan:
+            stats.l1 *= factor;
+            break;
+        case Metric::Name::Canberra:
+            stats.canberra *= factor;
+            break;
+        default:
+            break;
     }
 }
 
 /// \brief Total weight mass over all selected columns; the unweighted case is the column count.
 double numeric_total_weight_mass(const Metric& metric, std::size_t columns) {
-    if (metric.Name() != MetricName::Minkowski || metric.Weights().empty()) {
+    if (metric.Name() != Metric::Name::Minkowski || metric.Weights().empty()) {
         return static_cast<double>(columns);
     }
     double mass = 0.0;
@@ -401,7 +399,7 @@ double numeric_total_weight_mass(const Metric& metric, std::size_t columns) {
 /// Unweighted p = 1 and p = 2 read \c l1 and \c squared_l2 instead, which both avoids a
 /// \c std::pow per dimension and keeps those two bit-identical to the fingerprint path.
 bool numeric_needs_power(const Metric& metric) {
-    if (metric.Name() != MetricName::Minkowski) {
+    if (metric.Name() != Metric::Name::Minkowski) {
         return false;
     }
     if (!metric.Weights().empty()) {
@@ -411,7 +409,7 @@ bool numeric_needs_power(const Metric& metric) {
 }
 
 /// \brief Close out Minkowski from its accumulator, applying the rescale factor.
-double evaluate_numeric_minkowski(const NumericStats& stats, const Metric& metric,
+double evaluate_numeric_minkowski(const detail::NumericStats& stats, const Metric& metric,
                                   double factor) {
     if (metric.Weights().empty()) {
         if (metric.P() == 1.0) {
@@ -424,16 +422,11 @@ double evaluate_numeric_minkowski(const NumericStats& stats, const Metric& metri
     return std::pow(stats.power_sum * factor, 1.0 / metric.P());
 }
 
-template <DescriptorMissingPolicy Policy, bool HasValidity, bool Powered>
-double compare_numeric_rows(
-    const double* a,
-    const std::uint8_t* a_valid,
-    const double* b,
-    const std::uint8_t* b_valid,
-    std::size_t columns,
-    const Metric& metric,
-    double total_weight_mass) {
-    NumericStats stats;
+template <MissingPolicy Policy, bool HasValidity, bool Powered>
+double compare_numeric_rows(const double* a, const std::uint8_t* a_valid, const double* b,
+                            const std::uint8_t* b_valid, std::size_t columns, const Metric& metric,
+                            double total_weight_mass) {
+    detail::NumericStats stats;
     double used_weight_mass = 0.0;
     bool dropped_any = false;
 
@@ -451,10 +444,10 @@ double compare_numeric_rows(
 
     for (std::size_t column = 0u; column < columns; ++column) {
         if constexpr (HasValidity) {
-            const auto present = (a_all_present || a_valid[column] != 0u)
-                              && (b_all_present || b_valid[column] != 0u);
+            const auto present = (a_all_present || a_valid[column] != 0u) &&
+                                 (b_all_present || b_valid[column] != 0u);
             if (!present) {
-                if constexpr (Policy == DescriptorMissingPolicy::Propagate) {
+                if constexpr (Policy == MissingPolicy::Propagate) {
                     return kNaN;
                 } else {
                     dropped_any = true;
@@ -465,7 +458,7 @@ double compare_numeric_rows(
 
         accumulate_dimension(stats, a[column], b[column]);
 
-        if constexpr (Policy == DescriptorMissingPolicy::Ignore) {
+        if constexpr (Policy == MissingPolicy::Ignore) {
             // Weight mass, not dimension count: dropping a heavily weighted column removes
             // more from the sum than dropping a negligible one, and a count cannot tell
             // them apart. Unweighted metrics pass weight 1 per column, which reduces this
@@ -484,7 +477,7 @@ double compare_numeric_rows(
     }
 
     double factor = 1.0;
-    if constexpr (Policy == DescriptorMissingPolicy::Ignore) {
+    if constexpr (Policy == MissingPolicy::Ignore) {
         // Only rescale when a dimension was actually dropped. When nothing was dropped,
         // used_weight_mass equals total_weight_mass and factor is exactly 1.0, but computing
         // the ratio would produce 0/0 when every weight is zero. Under HasValidity == false,
@@ -497,40 +490,34 @@ double compare_numeric_rows(
         }
     }
 
-    if (metric.Name() == MetricName::Minkowski) {
+    if (metric.Name() == Metric::Name::Minkowski) {
         return evaluate_numeric_minkowski(stats, metric, factor);
     }
 
     rescale_for_ignore(stats, metric, factor);
-    return evaluate_numeric_metric(stats, metric);
+    return detail::evaluate_numeric_metric(stats, metric);
 }
 
-using NumericRowComparator = double (*)(const double*, const std::uint8_t*,
-                                        const double*, const std::uint8_t*,
-                                        std::size_t, const Metric&, double);
+using NumericRowComparator = double (*)(const double*, const std::uint8_t*, const double*,
+                                        const std::uint8_t*, std::size_t, const Metric&, double);
 
 /// \brief Resolve the policy and validity branches once, outside the pair loop.
-NumericRowComparator select_numeric_comparator(DescriptorMissingPolicy missing,
-                                               bool has_validity,
+NumericRowComparator select_numeric_comparator(MissingPolicy missing, bool has_validity,
                                                bool needs_power) {
-    if (missing == DescriptorMissingPolicy::Ignore) {
+    if (missing == MissingPolicy::Ignore) {
         if (has_validity) {
-            return needs_power
-                ? &compare_numeric_rows<DescriptorMissingPolicy::Ignore, true, true>
-                : &compare_numeric_rows<DescriptorMissingPolicy::Ignore, true, false>;
+            return needs_power ? &compare_numeric_rows<MissingPolicy::Ignore, true, true>
+                               : &compare_numeric_rows<MissingPolicy::Ignore, true, false>;
         }
-        return needs_power
-            ? &compare_numeric_rows<DescriptorMissingPolicy::Ignore, false, true>
-            : &compare_numeric_rows<DescriptorMissingPolicy::Ignore, false, false>;
+        return needs_power ? &compare_numeric_rows<MissingPolicy::Ignore, false, true>
+                           : &compare_numeric_rows<MissingPolicy::Ignore, false, false>;
     }
     if (has_validity) {
-        return needs_power
-            ? &compare_numeric_rows<DescriptorMissingPolicy::Propagate, true, true>
-            : &compare_numeric_rows<DescriptorMissingPolicy::Propagate, true, false>;
+        return needs_power ? &compare_numeric_rows<MissingPolicy::Propagate, true, true>
+                           : &compare_numeric_rows<MissingPolicy::Propagate, true, false>;
     }
-    return needs_power
-        ? &compare_numeric_rows<DescriptorMissingPolicy::Propagate, false, true>
-        : &compare_numeric_rows<DescriptorMissingPolicy::Propagate, false, false>;
+    return needs_power ? &compare_numeric_rows<MissingPolicy::Propagate, false, true>
+                       : &compare_numeric_rows<MissingPolicy::Propagate, false, false>;
 }
 
 /// \brief Offset of \p row in a row-major buffer, or \c nullptr for an absent mask.
@@ -554,21 +541,14 @@ WhiteningFactor pre_transform_or_empty(const Metric& metric, std::size_t columns
                                                : WhiteningFactor{};
 }
 
-void pdist_numeric_impl(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel,
-    const std::vector<std::string>* names,
-    const WhiteningFactor* pre_transform) {
+void pdist_numeric_impl(const double* values, const std::uint8_t* validity, std::size_t rows,
+                        std::size_t columns, const Metric& metric, MissingPolicy missing,
+                        double* output, std::size_t output_length, const KernelOptions& kernel,
+                        const std::vector<std::string>* names,
+                        const WhiteningFactor* pre_transform) {
     validate_numeric_metric(metric, missing, columns, names);
-    const auto expected_length = condensed_size(rows);
-    validate_output(output, output_length, expected_length);
+    const auto expected_length = detail::condensed_size(rows);
+    detail::validate_output(output, output_length, expected_length);
 
     if (numeric_needs_pre_transform(metric)) {
         // A caller that allocates its own output builds the factor before it sizes that output, so
@@ -579,86 +559,80 @@ void pdist_numeric_impl(
         const auto& factor = pre_transform == nullptr ? own_factor : *pre_transform;
         const auto transformed = build_pre_transform(values, validity, rows, columns, factor);
         const auto euclidean = Metric::Euclidean();
-        detail::ParallelFor(0, expected_length, kernel.chunk_size, kernel.num_threads,
-                            [&](std::size_t begin, std::size_t end) {
-            for (std::size_t index = begin; index < end; ++index) {
-                std::size_t i = 0u;
-                std::size_t j = 0u;
-                condensed_pair_from_index(index, rows, i, j);
-                if (transformed.complete[i] == 0u || transformed.complete[j] == 0u) {
-                    output[index] = kNaN;
-                    continue;
+        chem::detail::ParallelFor(
+            0, expected_length, kernel.chunk_size, kernel.num_threads,
+            [&](std::size_t begin, std::size_t end) {
+                for (std::size_t index = begin; index < end; ++index) {
+                    std::size_t i = 0u;
+                    std::size_t j = 0u;
+                    detail::condensed_pair_from_index(index, rows, i, j);
+                    if (transformed.complete[i] == 0u || transformed.complete[j] == 0u) {
+                        output[index] = kNaN;
+                        continue;
+                    }
+                    output[index] = compare_numeric_rows<MissingPolicy::Propagate, false, false>(
+                        transformed.values.data() + i * columns, nullptr,
+                        transformed.values.data() + j * columns, nullptr, columns, euclidean,
+                        static_cast<double>(columns));
                 }
-                output[index] = compare_numeric_rows<DescriptorMissingPolicy::Propagate,
-                                                     false, false>(
-                    transformed.values.data() + i * columns, nullptr,
-                    transformed.values.data() + j * columns, nullptr,
-                    columns, euclidean, static_cast<double>(columns));
-            }
-        });
+            });
         return;
     }
 
     const auto total_weight_mass = numeric_total_weight_mass(metric, columns);
     const auto comparator =
         select_numeric_comparator(missing, validity != nullptr, numeric_needs_power(metric));
-    detail::ParallelFor(0, expected_length, kernel.chunk_size, kernel.num_threads,
-                        [&](std::size_t begin, std::size_t end) {
-        for (std::size_t index = begin; index < end; ++index) {
-            std::size_t i = 0u;
-            std::size_t j = 0u;
-            condensed_pair_from_index(index, rows, i, j);
-            output[index] = comparator(values + i * columns, validity_row(validity, i, columns),
-                                       values + j * columns, validity_row(validity, j, columns),
-                                       columns, metric, total_weight_mass);
-        }
-    });
+    chem::detail::ParallelFor(0, expected_length, kernel.chunk_size, kernel.num_threads,
+                              [&](std::size_t begin, std::size_t end) {
+                                  for (std::size_t index = begin; index < end; ++index) {
+                                      std::size_t i = 0u;
+                                      std::size_t j = 0u;
+                                      detail::condensed_pair_from_index(index, rows, i, j);
+                                      output[index] = comparator(
+                                          values + i * columns, validity_row(validity, i, columns),
+                                          values + j * columns, validity_row(validity, j, columns),
+                                          columns, metric, total_weight_mass);
+                                  }
+                              });
 }
 
-void cdist_numeric_impl(
-    const double* a_values,
-    const std::uint8_t* a_validity,
-    std::size_t a_rows,
-    const double* b_values,
-    const std::uint8_t* b_validity,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel,
-    const std::vector<std::string>* names,
-    const WhiteningFactor* pre_transform) {
+void cdist_numeric_impl(const double* a_values, const std::uint8_t* a_validity, std::size_t a_rows,
+                        const double* b_values, const std::uint8_t* b_validity, std::size_t b_rows,
+                        std::size_t columns, const Metric& metric, MissingPolicy missing,
+                        double* output, std::size_t output_length, const KernelOptions& kernel,
+                        const std::vector<std::string>* names,
+                        const WhiteningFactor* pre_transform) {
     validate_numeric_metric(metric, missing, columns, names);
     const auto expected_length =
-        checked_product(a_rows, b_rows, "CDist output size is too large.");
-    validate_output(output, output_length, expected_length);
+        detail::checked_product(a_rows, b_rows, "CDist output size is too large.");
+    detail::validate_output(output, output_length, expected_length);
 
     if (numeric_needs_pre_transform(metric)) {
         // Reuse the caller's factor when it has one; see pdist_numeric_impl.
         const auto own_factor =
             pre_transform == nullptr ? whitening_factor(metric, columns) : WhiteningFactor{};
         const auto& factor = pre_transform == nullptr ? own_factor : *pre_transform;
-        const auto a_transformed = build_pre_transform(a_values, a_validity, a_rows, columns, factor);
-        const auto b_transformed = build_pre_transform(b_values, b_validity, b_rows, columns, factor);
+        const auto a_transformed =
+            build_pre_transform(a_values, a_validity, a_rows, columns, factor);
+        const auto b_transformed =
+            build_pre_transform(b_values, b_validity, b_rows, columns, factor);
         const auto euclidean = Metric::Euclidean();
-        detail::ParallelFor(0, expected_length, kernel.chunk_size, kernel.num_threads,
-                            [&](std::size_t begin, std::size_t end) {
-            for (std::size_t index = begin; index < end; ++index) {
-                const auto i = index / b_rows;
-                const auto j = index % b_rows;
-                if (a_transformed.complete[i] == 0u || b_transformed.complete[j] == 0u) {
-                    output[index] = kNaN;
-                    continue;
+        chem::detail::ParallelFor(
+            0, expected_length, kernel.chunk_size, kernel.num_threads,
+            [&](std::size_t begin, std::size_t end) {
+                for (std::size_t index = begin; index < end; ++index) {
+                    const auto i = index / b_rows;
+                    const auto j = index % b_rows;
+                    if (a_transformed.complete[i] == 0u || b_transformed.complete[j] == 0u) {
+                        output[index] = kNaN;
+                        continue;
+                    }
+                    output[index] = compare_numeric_rows<MissingPolicy::Propagate, false, false>(
+                        a_transformed.values.data() + i * columns, nullptr,
+                        b_transformed.values.data() + j * columns, nullptr, columns, euclidean,
+                        static_cast<double>(columns));
                 }
-                output[index] = compare_numeric_rows<DescriptorMissingPolicy::Propagate,
-                                                     false, false>(
-                    a_transformed.values.data() + i * columns, nullptr,
-                    b_transformed.values.data() + j * columns, nullptr,
-                    columns, euclidean, static_cast<double>(columns));
-            }
-        });
+            });
         return;
     }
 
@@ -667,18 +641,20 @@ void cdist_numeric_impl(
     const auto has_validity = a_validity != nullptr || b_validity != nullptr;
 
     const auto total_weight_mass = numeric_total_weight_mass(metric, columns);
-    const auto comparator = select_numeric_comparator(missing, has_validity, numeric_needs_power(metric));
-    detail::ParallelFor(0, expected_length, kernel.chunk_size, kernel.num_threads,
-                        [&](std::size_t begin, std::size_t end) {
-        for (std::size_t index = begin; index < end; ++index) {
-            const auto i = index / b_rows;
-            const auto j = index % b_rows;
-            output[index] =
-                comparator(a_values + i * columns, validity_row(a_validity, i, columns),
-                           b_values + j * columns, validity_row(b_validity, j, columns),
-                           columns, metric, total_weight_mass);
-        }
-    });
+    const auto comparator =
+        select_numeric_comparator(missing, has_validity, numeric_needs_power(metric));
+    chem::detail::ParallelFor(
+        0, expected_length, kernel.chunk_size, kernel.num_threads,
+        [&](std::size_t begin, std::size_t end) {
+            for (std::size_t index = begin; index < end; ++index) {
+                const auto i = index / b_rows;
+                const auto j = index % b_rows;
+                output[index] =
+                    comparator(a_values + i * columns, validity_row(a_validity, i, columns),
+                               b_values + j * columns, validity_row(b_validity, j, columns),
+                               columns, metric, total_weight_mass);
+            }
+        });
 }
 
 const double* numeric_values_from_address(std::uint64_t address, const char* what) {
@@ -696,42 +672,30 @@ const double* numeric_values_from_address(std::uint64_t address, const char* wha
 /// index the caller did not ask for.
 void validate_numeric_names(const std::vector<std::string>& names, std::size_t columns) {
     if (!names.empty() && names.size() != columns) {
-        throw std::invalid_argument(
-            "The column name count must match the compared column count.");
+        throw std::invalid_argument("The column name count must match the compared column count.");
     }
 }
 
 const std::uint8_t* numeric_validity_from_address(std::uint64_t address) {
     // Zero is the documented "everything is present" sentinel, not an error.
-    return address == 0u ? nullptr
-                         : reinterpret_cast<const std::uint8_t*>(
-                               static_cast<std::uintptr_t>(address));
+    return address == 0u
+               ? nullptr
+               : reinterpret_cast<const std::uint8_t*>(static_cast<std::uintptr_t>(address));
 }
 
 } // namespace
 
-void PDistNumericInto(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel) {
+void detail::pdist_numeric_into(const double* values, const std::uint8_t* validity,
+                                std::size_t rows, std::size_t columns, const Metric& metric,
+                                MissingPolicy missing, double* output, std::size_t output_length,
+                                const KernelOptions& kernel) {
     pdist_numeric_impl(values, validity, rows, columns, metric, missing, output, output_length,
                        kernel, nullptr, nullptr);
 }
 
-std::vector<double> PDistNumeric(
-    const double* values,
-    const std::uint8_t* validity,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    const BatchKernelOptions& kernel) {
+std::vector<double> pdist_numeric(const double* values, const std::uint8_t* validity,
+                                  std::size_t rows, std::size_t columns, const Metric& metric,
+                                  MissingPolicy missing, const KernelOptions& kernel) {
     // Metric first, then the output, as spec 6.1 requires. condensed_size and the allocation both
     // precede the kernel's own validation, so without this an invalid metric on a large row count
     // surfaces as "Pairwise output size is too large" or std::bad_alloc instead of the metric
@@ -740,96 +704,72 @@ std::vector<double> PDistNumeric(
     validate_numeric_metric(metric, missing, columns, nullptr);
     const auto pre_transform = pre_transform_or_empty(metric, columns);
 
-    // Call the kernel directly rather than PDistNumericInto, which cannot carry the factor across.
-    std::vector<double> output(condensed_size(rows), 0.0);
+    // Call the kernel directly rather than detail::pdist_numeric_into, which cannot carry the
+    // factor across.
+    std::vector<double> output(detail::condensed_size(rows), 0.0);
     pdist_numeric_impl(values, validity, rows, columns, metric, missing, output.data(),
                        output.size(), kernel, nullptr, &pre_transform);
     return output;
 }
 
-void CDistNumericInto(
-    const double* a_values,
-    const std::uint8_t* a_validity,
-    std::size_t a_rows,
-    const double* b_values,
-    const std::uint8_t* b_validity,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel) {
-    cdist_numeric_impl(a_values, a_validity, a_rows, b_values, b_validity, b_rows, columns,
-                       metric, missing, output, output_length, kernel, nullptr, nullptr);
+void detail::cdist_numeric_into(const double* a_values, const std::uint8_t* a_validity,
+                                std::size_t a_rows, const double* b_values,
+                                const std::uint8_t* b_validity, std::size_t b_rows,
+                                std::size_t columns, const Metric& metric, MissingPolicy missing,
+                                double* output, std::size_t output_length,
+                                const KernelOptions& kernel) {
+    cdist_numeric_impl(a_values, a_validity, a_rows, b_values, b_validity, b_rows, columns, metric,
+                       missing, output, output_length, kernel, nullptr, nullptr);
 }
 
-std::vector<double> CDistNumeric(
-    const double* a_values,
-    const std::uint8_t* a_validity,
-    std::size_t a_rows,
-    const double* b_values,
-    const std::uint8_t* b_validity,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    const BatchKernelOptions& kernel) {
-    // Metric first, then the output; see PDistNumeric for why the allocation cannot come first.
+std::vector<double> cdist_numeric(const double* a_values, const std::uint8_t* a_validity,
+                                  std::size_t a_rows, const double* b_values,
+                                  const std::uint8_t* b_validity, std::size_t b_rows,
+                                  std::size_t columns, const Metric& metric, MissingPolicy missing,
+                                  const KernelOptions& kernel) {
+    // Metric first, then the output; see pdist_numeric for why the allocation cannot come first.
     validate_numeric_metric(metric, missing, columns, nullptr);
     const auto pre_transform = pre_transform_or_empty(metric, columns);
 
-    // Call the kernel directly rather than CDistNumericInto; see PDistNumeric.
+    // Call the kernel directly rather than detail::cdist_numeric_into; see pdist_numeric.
     std::vector<double> output(
-        checked_product(a_rows, b_rows, "CDist output size is too large."), 0.0);
+        detail::checked_product(a_rows, b_rows, "CDist output size is too large."), 0.0);
     cdist_numeric_impl(a_values, a_validity, a_rows, b_values, b_validity, b_rows, columns, metric,
                        missing, output.data(), output.size(), kernel, nullptr, &pre_transform);
     return output;
 }
 
-void PDistInto(
-    const DescriptorBatch& batch,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel) {
+void detail::pdist_into(const descriptor::Batch& batch, const Metric& metric,
+                        const NumericOptions& options, double* output, std::size_t output_length,
+                        const KernelOptions& kernel) {
     const auto matrix = batch.ToNumericMatrix(options.columns);
     pdist_numeric_impl(matrix.values.data(), matrix.validity.data(), matrix.rows, matrix.columns,
                        metric, options.missing, output, output_length, kernel, &matrix.names,
                        nullptr);
 }
 
-std::vector<double> PDist(
-    const DescriptorBatch& batch,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    const BatchKernelOptions& kernel) {
-    // Metric first, then the output, as spec 6.1 requires. Delegating to PDistInto would invert
-    // that: the output is quadratic in the row count, so a rejected metric on a large batch would
-    // surface as std::bad_alloc instead of std::invalid_argument. The matrix is only
-    // rows x columns, so materializing it first is the cheap half of the work.
+std::vector<double> pdist(const descriptor::Batch& batch, const Metric& metric,
+                          const NumericOptions& options, const KernelOptions& kernel) {
+    // Metric first, then the output, as spec 6.1 requires. Delegating to detail::pdist_into would
+    // invert that: the output is quadratic in the row count, so a rejected metric on a large batch
+    // would surface as std::bad_alloc instead of std::invalid_argument. The matrix is only rows x
+    // columns, so materializing it first is the cheap half of the work.
     const auto matrix = batch.ToNumericMatrix(options.columns);
     // Deliberately duplicated: pdist_numeric_impl validates again. The check is O(columns) and
     // idempotent, and paying it twice is what gets the rejection out before the allocation.
     validate_numeric_metric(metric, options.missing, matrix.columns, &matrix.names);
     const auto pre_transform = pre_transform_or_empty(metric, matrix.columns);
 
-    std::vector<double> output(condensed_size(matrix.rows), 0.0);
+    std::vector<double> output(detail::condensed_size(matrix.rows), 0.0);
     pdist_numeric_impl(matrix.values.data(), matrix.validity.data(), matrix.rows, matrix.columns,
-                       metric, options.missing, output.data(), output.size(), kernel,
-                       &matrix.names, &pre_transform);
+                       metric, options.missing, output.data(), output.size(), kernel, &matrix.names,
+                       &pre_transform);
     return output;
 }
 
-void CDistInto(
-    const DescriptorBatch& a,
-    const DescriptorBatch& b,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    double* output,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel) {
+void detail::cdist_into(const descriptor::Batch& a, const descriptor::Batch& b,
+                        const Metric& metric, const NumericOptions& options, double* output,
+                        std::size_t output_length, const KernelOptions& kernel) {
     if (a.Schema().SchemaId() != b.Schema().SchemaId()) {
         throw std::invalid_argument(
             "Descriptor batches must share a schema identifier for numeric comparison.");
@@ -839,7 +779,7 @@ void CDistInto(
     const auto b_matrix = b.ToNumericMatrix(options.columns);
     // This guard cannot fire today: schema_id_ is produced by schema_id_for
     // (src/descriptor_schema.cpp:92-171), which serializes the ordered definition list, so equal
-    // ids imply identical definitions in identical order, and all three DescriptorSelection modes
+    // ids imply identical definitions in identical order, and all three descriptor::Selection modes
     // (Names, Group, Indices) resolve identically against identical definitions. Keep it as
     // defense-in-depth because it is cheap and the invariant it depends on lives in another file.
     if (a_matrix.names != b_matrix.names) {
@@ -853,14 +793,11 @@ void CDistInto(
                        &a_matrix.names, nullptr);
 }
 
-std::vector<double> CDist(
-    const DescriptorBatch& a,
-    const DescriptorBatch& b,
-    const Metric& metric,
-    const DescriptorNumericOptions& options,
-    const BatchKernelOptions& kernel) {
-    // Metric first, then the output, as spec 6.1 requires; see PDist for why delegating to
-    // CDistInto would invert that. CDistInto's two guards are carried over, not dropped.
+std::vector<double> cdist(const descriptor::Batch& a, const descriptor::Batch& b,
+                          const Metric& metric, const NumericOptions& options,
+                          const KernelOptions& kernel) {
+    // Metric first, then the output, as spec 6.1 requires; see pdist for why delegating to
+    // detail::cdist_into would invert that. cdist_into's two guards are carried over, not dropped.
     if (a.Schema().SchemaId() != b.Schema().SchemaId()) {
         throw std::invalid_argument(
             "Descriptor batches must share a schema identifier for numeric comparison.");
@@ -870,7 +807,7 @@ std::vector<double> CDist(
     const auto b_matrix = b.ToNumericMatrix(options.columns);
     // This guard cannot fire today: schema_id_ is produced by schema_id_for
     // (src/descriptor_schema.cpp:92-171), which serializes the ordered definition list, so equal
-    // ids imply identical definitions in identical order, and all three DescriptorSelection modes
+    // ids imply identical definitions in identical order, and all three descriptor::Selection modes
     // (Names, Group, Indices) resolve identically against identical definitions. Keep it as
     // defense-in-depth because it is cheap and the invariant it depends on lives in another file.
     if (a_matrix.names != b_matrix.names) {
@@ -884,7 +821,8 @@ std::vector<double> CDist(
     const auto pre_transform = pre_transform_or_empty(metric, a_matrix.columns);
 
     std::vector<double> output(
-        checked_product(a_matrix.rows, b_matrix.rows, "CDist output size is too large."), 0.0);
+        detail::checked_product(a_matrix.rows, b_matrix.rows, "CDist output size is too large."),
+        0.0);
     cdist_numeric_impl(a_matrix.values.data(), a_matrix.validity.data(), a_matrix.rows,
                        b_matrix.values.data(), b_matrix.validity.data(), b_matrix.rows,
                        a_matrix.columns, metric, options.missing, output.data(), output.size(),
@@ -892,119 +830,95 @@ std::vector<double> CDist(
     return output;
 }
 
-void PDistNumericIntoAddress(
-    std::uint64_t values_address,
-    std::uint64_t validity_address,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    std::uint64_t output_address,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel,
-    const std::vector<std::string>& names) {
+void detail::pdist_numeric_into_address(std::uint64_t values_address,
+                                        std::uint64_t validity_address, std::size_t rows,
+                                        std::size_t columns, const Metric& metric,
+                                        MissingPolicy missing, std::uint64_t output_address,
+                                        std::size_t output_length, const KernelOptions& kernel,
+                                        const std::vector<std::string>& names) {
     validate_numeric_names(names, columns);
     const auto* values = numeric_values_from_address(values_address, "The value buffer");
     auto* output = reinterpret_cast<double*>(static_cast<std::uintptr_t>(output_address));
     if (output == nullptr) {
         throw std::invalid_argument("The output buffer address must not be zero.");
     }
-    // Call the kernel directly rather than PDistNumericInto so the resolved column names reach
-    // the rejection messages; PDistNumericInto is a nameless buffer API and passes nullptr.
+    // Call the kernel directly rather than detail::pdist_numeric_into so the resolved column names
+    // reach the rejection messages; detail::pdist_numeric_into is a nameless buffer API and passes
+    // nullptr.
     pdist_numeric_impl(values, numeric_validity_from_address(validity_address), rows, columns,
                        metric, missing, output, output_length, kernel,
                        names.empty() ? nullptr : &names, nullptr);
 }
 
-std::vector<double> PDistNumericAddress(
-    std::uint64_t values_address,
-    std::uint64_t validity_address,
-    std::size_t rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    const BatchKernelOptions& kernel,
-    const std::vector<std::string>& names) {
-    // Call the kernel directly, exactly as PDistNumeric does through its pointer form, rather
-    // than routing through PDistNumericIntoAddress. Going through the address form would reject
-    // the empty output a one-row pdist legitimately produces, because an empty vector's data()
-    // may be null and the *IntoAddress forms treat a zero output address as an error.
+std::vector<double> detail::pdist_numeric_address(std::uint64_t values_address,
+                                                  std::uint64_t validity_address, std::size_t rows,
+                                                  std::size_t columns, const Metric& metric,
+                                                  MissingPolicy missing,
+                                                  const KernelOptions& kernel,
+                                                  const std::vector<std::string>& names) {
+    // Call the kernel directly, exactly as pdist_numeric does through its pointer form, rather
+    // than routing through detail::pdist_numeric_into_address. Going through the address form would
+    // reject the empty output a one-row pdist legitimately produces, because an empty vector's
+    // data() may be null and the *IntoAddress forms treat a zero output address as an error.
     // Short-circuiting before the call instead would skip validate_numeric_metric, making metric
     // and missing-policy validation depend on the row count. The kernel does both correctly: it
-    // validates first, and validate_output accepts a null output at length zero.
+    // validates first, and detail::validate_output accepts a null output at length zero.
     validate_numeric_names(names, columns);
     const auto* values = numeric_values_from_address(values_address, "The value buffer");
     const auto* validity = numeric_validity_from_address(validity_address);
 
-    // Metric first, then the output; see PDistNumeric. Deliberately duplicated with the kernel.
+    // Metric first, then the output; see pdist_numeric. Deliberately duplicated with the kernel.
     validate_numeric_metric(metric, missing, columns, names.empty() ? nullptr : &names);
     const auto pre_transform = pre_transform_or_empty(metric, columns);
 
-    std::vector<double> output(condensed_size(rows), 0.0);
+    std::vector<double> output(detail::condensed_size(rows), 0.0);
     pdist_numeric_impl(values, validity, rows, columns, metric, missing, output.data(),
                        output.size(), kernel, names.empty() ? nullptr : &names, &pre_transform);
     return output;
 }
 
-void CDistNumericIntoAddress(
-    std::uint64_t a_values_address,
-    std::uint64_t a_validity_address,
-    std::size_t a_rows,
-    std::uint64_t b_values_address,
-    std::uint64_t b_validity_address,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    std::uint64_t output_address,
-    std::size_t output_length,
-    const BatchKernelOptions& kernel,
-    const std::vector<std::string>& names) {
+void detail::cdist_numeric_into_address(
+    std::uint64_t a_values_address, std::uint64_t a_validity_address, std::size_t a_rows,
+    std::uint64_t b_values_address, std::uint64_t b_validity_address, std::size_t b_rows,
+    std::size_t columns, const Metric& metric, MissingPolicy missing, std::uint64_t output_address,
+    std::size_t output_length, const KernelOptions& kernel, const std::vector<std::string>& names) {
     validate_numeric_names(names, columns);
     const auto* a_values = numeric_values_from_address(a_values_address, "The first value buffer");
-    const auto* b_values =
-        numeric_values_from_address(b_values_address, "The second value buffer");
+    const auto* b_values = numeric_values_from_address(b_values_address, "The second value buffer");
     auto* output = reinterpret_cast<double*>(static_cast<std::uintptr_t>(output_address));
     if (output == nullptr) {
         throw std::invalid_argument("The output buffer address must not be zero.");
     }
-    // Call the kernel directly rather than CDistNumericInto so the resolved column names reach
-    // the rejection messages; CDistNumericInto is a nameless buffer API and passes nullptr.
+    // Call the kernel directly rather than detail::cdist_numeric_into so the resolved column names
+    // reach the rejection messages; detail::cdist_numeric_into is a nameless buffer API and passes
+    // nullptr.
     cdist_numeric_impl(a_values, numeric_validity_from_address(a_validity_address), a_rows,
-                       b_values, numeric_validity_from_address(b_validity_address), b_rows,
-                       columns, metric, missing, output, output_length, kernel,
+                       b_values, numeric_validity_from_address(b_validity_address), b_rows, columns,
+                       metric, missing, output, output_length, kernel,
                        names.empty() ? nullptr : &names, nullptr);
 }
 
-std::vector<double> CDistNumericAddress(
-    std::uint64_t a_values_address,
-    std::uint64_t a_validity_address,
-    std::size_t a_rows,
-    std::uint64_t b_values_address,
-    std::uint64_t b_validity_address,
-    std::size_t b_rows,
-    std::size_t columns,
-    const Metric& metric,
-    DescriptorMissingPolicy missing,
-    const BatchKernelOptions& kernel,
+std::vector<double> detail::cdist_numeric_address(
+    std::uint64_t a_values_address, std::uint64_t a_validity_address, std::size_t a_rows,
+    std::uint64_t b_values_address, std::uint64_t b_validity_address, std::size_t b_rows,
+    std::size_t columns, const Metric& metric, MissingPolicy missing, const KernelOptions& kernel,
     const std::vector<std::string>& names) {
-    // Calls the kernel directly for the reason given in PDistNumericAddress.
+    // Calls the kernel directly for the reason given in detail::pdist_numeric_address.
     validate_numeric_names(names, columns);
     const auto* a_values = numeric_values_from_address(a_values_address, "The first value buffer");
-    const auto* b_values =
-        numeric_values_from_address(b_values_address, "The second value buffer");
+    const auto* b_values = numeric_values_from_address(b_values_address, "The second value buffer");
 
-    // Metric first, then the output; see PDistNumeric. Deliberately duplicated with the kernel.
+    // Metric first, then the output; see pdist_numeric. Deliberately duplicated with the kernel.
     validate_numeric_metric(metric, missing, columns, names.empty() ? nullptr : &names);
     const auto pre_transform = pre_transform_or_empty(metric, columns);
 
     std::vector<double> output(
-        checked_product(a_rows, b_rows, "CDist output size is too large."), 0.0);
+        detail::checked_product(a_rows, b_rows, "CDist output size is too large."), 0.0);
     cdist_numeric_impl(a_values, numeric_validity_from_address(a_validity_address), a_rows,
-                       b_values, numeric_validity_from_address(b_validity_address), b_rows,
-                       columns, metric, missing, output.data(), output.size(), kernel,
+                       b_values, numeric_validity_from_address(b_validity_address), b_rows, columns,
+                       metric, missing, output.data(), output.size(), kernel,
                        names.empty() ? nullptr : &names, &pre_transform);
     return output;
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::similarity

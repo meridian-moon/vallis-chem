@@ -1,5 +1,5 @@
-#ifndef OEFP_DESCRIPTOR_SCHEMA_H
-#define OEFP_DESCRIPTOR_SCHEMA_H
+#ifndef VALLIS_DESCRIPTOR_SCHEMA_H
+#define VALLIS_DESCRIPTOR_SCHEMA_H
 
 #include <cstddef>
 #include <cstdint>
@@ -10,9 +10,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
-enum class DescriptorValueKind {
+enum class ValueKind {
     Bool = 0,
     Int = 1,
     Float = 2,
@@ -30,42 +30,37 @@ enum class DescriptorValueKind {
     SparseCountFingerprint = 14,
 };
 
-struct DescriptorShape {
+struct Shape {
     std::vector<std::uint64_t> dimensions;
 };
 
 /// \brief Bitmap describing molecule prerequisites required by a descriptor.
-using DescriptorPrerequisites = std::uint32_t;
+using Prerequisites = std::uint32_t;
 
 /// \brief Descriptor has no special input prerequisites.
-inline constexpr DescriptorPrerequisites kDescriptorPrerequisiteNone = 0u;
+inline constexpr Prerequisites PREREQUISITE_NONE = 0u;
 
 /// \brief Descriptor requires a molecular graph.
-inline constexpr DescriptorPrerequisites kDescriptorPrerequisiteGraph = 1u << 0u;
+inline constexpr Prerequisites PREREQUISITE_GRAPH = 1u << 0u;
 
 /// \brief Descriptor requires existing 2D coordinates on the input molecule.
-inline constexpr DescriptorPrerequisites kDescriptorPrerequisiteCoordinates2D = 1u << 1u;
+inline constexpr Prerequisites PREREQUISITE_COORDINATES_2D = 1u << 1u;
 
 /// \brief Descriptor requires existing 3D coordinates on the input molecule.
-inline constexpr DescriptorPrerequisites kDescriptorPrerequisiteCoordinates3D = 1u << 2u;
+inline constexpr Prerequisites PREREQUISITE_COORDINATES_3D = 1u << 2u;
 
 /// \brief Treat every currently representable prerequisite bit as available.
-inline constexpr DescriptorPrerequisites kDescriptorPrerequisiteAll =
-    std::numeric_limits<DescriptorPrerequisites>::max();
+inline constexpr Prerequisites PREREQUISITE_ALL = std::numeric_limits<Prerequisites>::max();
 
 /// \brief Return prerequisite bits that are not present in an input.
-DescriptorPrerequisites MissingDescriptorPrerequisites(
-    DescriptorPrerequisites required,
-    DescriptorPrerequisites available);
+Prerequisites missing_prerequisites(Prerequisites required, Prerequisites available);
 
 /// \brief Return whether an input satisfies all required prerequisite bits.
-bool DescriptorPrerequisitesSatisfied(
-    DescriptorPrerequisites required,
-    DescriptorPrerequisites available);
+bool prerequisites_satisfied(Prerequisites required, Prerequisites available);
 
-struct DescriptorDefinition {
+struct Definition {
     std::string name;
-    DescriptorValueKind value_kind = DescriptorValueKind::Float;
+    ValueKind value_kind = ValueKind::Float;
     std::string group;
     std::string source_name;
     std::string source_type;
@@ -79,8 +74,8 @@ struct DescriptorDefinition {
     /// input molecule does not already satisfy the requirement. Coordinate
     /// prerequisites are declarative; descriptor calculators do not generate
     /// coordinates implicitly.
-    DescriptorPrerequisites prerequisites = kDescriptorPrerequisiteNone;
-    std::optional<DescriptorShape> shape;
+    Prerequisites prerequisites = PREREQUISITE_NONE;
+    std::optional<descriptor::Shape> shape;
     /// \brief Curated cross-source identity for deduplication.
     ///
     /// A non-empty namespaced string (e.g. "quantity:exact_molecular_weight")
@@ -90,35 +85,35 @@ struct DescriptorDefinition {
     std::string canonical_id;
 };
 
-class DescriptorSchema {
+class Schema {
 public:
-    explicit DescriptorSchema(std::vector<DescriptorDefinition> definitions);
+    explicit Schema(std::vector<descriptor::Definition> definitions);
 
     std::size_t Size() const;
     const std::string& SchemaId() const;
-    const DescriptorDefinition& Definition(std::size_t index) const;
+    const descriptor::Definition& Definition(std::size_t index) const;
     std::size_t IndexOf(const std::string& name) const;
     bool Contains(const std::string& name) const;
     std::vector<std::size_t> IndicesForGroup(const std::string& group) const;
-    std::shared_ptr<const DescriptorSchema> Project(const std::vector<std::string>& names) const;
-    const std::vector<DescriptorDefinition>& Definitions() const;
+    std::shared_ptr<const descriptor::Schema> Project(const std::vector<std::string>& names) const;
+    const std::vector<descriptor::Definition>& Definitions() const;
 
 private:
-    std::vector<DescriptorDefinition> definitions_;
+    std::vector<descriptor::Definition> definitions_;
     std::unordered_map<std::string, std::size_t> index_by_name_;
     std::unordered_map<std::string, std::vector<std::size_t>> indices_by_group_;
     std::string schema_id_;
 };
 
-class DescriptorSchemaBuilder {
+class SchemaBuilder {
 public:
-    void Add(DescriptorDefinition definition);
-    std::shared_ptr<const DescriptorSchema> Build() const;
+    void Add(descriptor::Definition definition);
+    std::shared_ptr<const descriptor::Schema> Build() const;
 
 private:
-    std::vector<DescriptorDefinition> definitions_;
+    std::vector<descriptor::Definition> definitions_;
 };
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif // OEFP_DESCRIPTOR_SCHEMA_H
+#endif // VALLIS_DESCRIPTOR_SCHEMA_H

@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
 constexpr const char* kFormatVersion = "1";
@@ -45,30 +45,30 @@ std::string escape_json(const std::string& text) {
     escaped.reserve(text.size());
     for (const auto ch : text) {
         switch (ch) {
-        case '"':
-            escaped += "\\\"";
-            break;
-        case '\\':
-            escaped += "\\\\";
-            break;
-        case '\b':
-            escaped += "\\b";
-            break;
-        case '\f':
-            escaped += "\\f";
-            break;
-        case '\n':
-            escaped += "\\n";
-            break;
-        case '\r':
-            escaped += "\\r";
-            break;
-        case '\t':
-            escaped += "\\t";
-            break;
-        default:
-            escaped.push_back(ch);
-            break;
+            case '"':
+                escaped += "\\\"";
+                break;
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '\b':
+                escaped += "\\b";
+                break;
+            case '\f':
+                escaped += "\\f";
+                break;
+            case '\n':
+                escaped += "\\n";
+                break;
+            case '\r':
+                escaped += "\\r";
+                break;
+            case '\t':
+                escaped += "\\t";
+                break;
+            default:
+                escaped.push_back(ch);
+                break;
         }
     }
     return escaped;
@@ -82,7 +82,7 @@ void append_json_string_field(std::string& json, const char* name, const std::st
     json += '"';
 }
 
-std::string schema_to_json(const DescriptorSchema& schema) {
+std::string schema_to_json(const descriptor::Schema& schema) {
     std::string json = "{\"definitions\":[";
     for (std::size_t index = 0; index < schema.Size(); ++index) {
         if (index != 0u) {
@@ -101,9 +101,7 @@ std::string schema_to_json(const DescriptorSchema& schema) {
 
 class SchemaJsonParser {
 public:
-    explicit SchemaJsonParser(std::string json)
-        : json_(std::move(json)) {
-    }
+    explicit SchemaJsonParser(std::string json) : json_(std::move(json)) {}
 
     std::vector<std::string> Parse() {
         std::vector<std::string> names;
@@ -162,28 +160,28 @@ private:
             }
             const auto escaped = json_[offset_++];
             switch (escaped) {
-            case '"':
-            case '\\':
-            case '/':
-                value.push_back(escaped);
-                break;
-            case 'b':
-                value.push_back('\b');
-                break;
-            case 'f':
-                value.push_back('\f');
-                break;
-            case 'n':
-                value.push_back('\n');
-                break;
-            case 'r':
-                value.push_back('\r');
-                break;
-            case 't':
-                value.push_back('\t');
-                break;
-            default:
-                throw std::invalid_argument("Schema metadata contains invalid JSON.");
+                case '"':
+                case '\\':
+                case '/':
+                    value.push_back(escaped);
+                    break;
+                case 'b':
+                    value.push_back('\b');
+                    break;
+                case 'f':
+                    value.push_back('\f');
+                    break;
+                case 'n':
+                    value.push_back('\n');
+                    break;
+                case 'r':
+                    value.push_back('\r');
+                    break;
+                case 't':
+                    value.push_back('\t');
+                    break;
+                default:
+                    throw std::invalid_argument("Schema metadata contains invalid JSON.");
             }
         }
         throw std::invalid_argument("Schema metadata contains invalid JSON.");
@@ -249,8 +247,7 @@ std::shared_ptr<arrow::Array> finish_array(arrow::ArrayBuilder& builder) {
 
 } // namespace
 
-std::shared_ptr<arrow::RecordBatch> AtomDescriptorBatchToArrow(
-    const AtomDescriptorBatch& batch) {
+std::shared_ptr<arrow::RecordBatch> AtomDescriptorBatchToArrow(const AtomBatch& batch) {
     const auto& schema = batch.Schema();
     const auto molecule_count = batch.Size();
     const auto atom_count = batch.AtomCount();
@@ -267,8 +264,7 @@ std::shared_ptr<arrow::RecordBatch> AtomDescriptorBatchToArrow(
 
     // Build atom_index column
     arrow::UInt32Builder atom_index_builder;
-    const auto* atom_indices = reinterpret_cast<const std::uint32_t*>(
-        batch.AtomIndexDataAddress());
+    const auto* atom_indices = reinterpret_cast<const std::uint32_t*>(batch.AtomIndexDataAddress());
     for (std::size_t i = 0; i < atom_count; ++i) {
         check_arrow_status(atom_index_builder.Append(atom_indices[i]));
     }
@@ -289,10 +285,9 @@ std::shared_ptr<arrow::RecordBatch> AtomDescriptorBatchToArrow(
         const auto& definition = schema.Definition(col);
         arrow::DoubleBuilder double_builder;
 
-        const auto* values = reinterpret_cast<const double*>(
-            batch.ColumnDataAddress(col));
-        const auto* validity = reinterpret_cast<const std::uint8_t*>(
-            batch.ColumnValidityAddress(col));
+        const auto* values = reinterpret_cast<const double*>(batch.ColumnDataAddress(col));
+        const auto* validity =
+            reinterpret_cast<const std::uint8_t*>(batch.ColumnValidityAddress(col));
 
         for (std::size_t i = 0; i < atom_count; ++i) {
             if (validity[i] == 0u) {
@@ -316,14 +311,11 @@ std::shared_ptr<arrow::RecordBatch> AtomDescriptorBatchToArrow(
         });
 
     auto arrow_schema = arrow::schema(std::move(fields), std::move(metadata));
-    return arrow::RecordBatch::Make(
-        std::move(arrow_schema),
-        static_cast<std::int64_t>(atom_count),
-        arrays);
+    return arrow::RecordBatch::Make(std::move(arrow_schema), static_cast<std::int64_t>(atom_count),
+                                    arrays);
 }
 
-AtomDescriptorBatch AtomDescriptorBatchFromArrow(
-    const std::shared_ptr<arrow::RecordBatch>& rb) {
+AtomBatch AtomDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>& rb) {
     if (rb == nullptr) {
         throw std::invalid_argument("Arrow record batch must not be null.");
     }
@@ -331,7 +323,8 @@ AtomDescriptorBatch AtomDescriptorBatchFromArrow(
     // Validate the record batch itself
     const auto validate_status = rb->ValidateFull();
     if (!validate_status.ok()) {
-        throw std::invalid_argument("Arrow record batch validation failed: " + validate_status.ToString());
+        throw std::invalid_argument("Arrow record batch validation failed: " +
+                                    validate_status.ToString());
     }
 
     const auto arrow_schema = rb->schema();
@@ -346,81 +339,84 @@ AtomDescriptorBatch AtomDescriptorBatchFromArrow(
     }
     const auto format_version = metadata->Get(kFormatVersionKey).ValueOrDie();
     if (format_version != kFormatVersion) {
-        throw std::invalid_argument("Arrow format version '" + format_version + "' does not match expected '" + kFormatVersion + "'");
+        throw std::invalid_argument("Arrow format version '" + format_version +
+                                    "' does not match expected '" + kFormatVersion + "'");
     }
 
     const auto molecule_count = parse_molecule_count(metadata);
     if (!metadata->Contains(kDescriptorSchemaJsonKey)) {
         throw std::invalid_argument("Arrow schema is missing descriptor schema metadata.");
     }
-    const auto column_names = SchemaJsonParser(
-        metadata->Get(kDescriptorSchemaJsonKey).ValueOrDie()).Parse();
+    const auto column_names =
+        SchemaJsonParser(metadata->Get(kDescriptorSchemaJsonKey).ValueOrDie()).Parse();
 
     // Use the native kallisto atom schema and validate Arrow data matches it
-    auto schema = KallistoAtomDescriptorSchema();
+    auto schema = kallisto_atom_schema();
     if (column_names.size() != schema->Size()) {
-        throw std::invalid_argument(
-            "Arrow schema has " + std::to_string(column_names.size()) +
-            " feature columns but kallisto atom schema has " + std::to_string(schema->Size()));
+        throw std::invalid_argument("Arrow schema has " + std::to_string(column_names.size()) +
+                                    " feature columns but kallisto atom schema has " +
+                                    std::to_string(schema->Size()));
     }
     for (std::size_t i = 0; i < schema->Size(); ++i) {
         if (column_names[i] != schema->Definition(i).name) {
-            throw std::invalid_argument(
-                "Arrow column " + std::to_string(i) + " is '" + column_names[i] +
-                "' but kallisto atom schema expects '" + schema->Definition(i).name + "'");
+            throw std::invalid_argument("Arrow column " + std::to_string(i) + " is '" +
+                                        column_names[i] + "' but kallisto atom schema expects '" +
+                                        schema->Definition(i).name + "'");
         }
     }
 
     // Validate schema identity: persisted schema_id must match current native schema
     if (!metadata->Contains(kSchemaIdKey)) {
-        throw std::invalid_argument("Arrow schema is missing schema identity metadata (oefp.schema_id).");
+        throw std::invalid_argument(
+            "Arrow schema is missing schema identity metadata (oefp.schema_id).");
     }
     const auto persisted_schema_id = metadata->Get(kSchemaIdKey).ValueOrDie();
     const auto native_schema_id = schema->SchemaId();
     if (persisted_schema_id != native_schema_id) {
         throw std::invalid_argument(
             "Arrow schema identity mismatch (version drift): persisted schema_id '" +
-            persisted_schema_id + "' does not match current native schema_id '" +
-            native_schema_id + "'");
+            persisted_schema_id + "' does not match current native schema_id '" + native_schema_id +
+            "'");
     }
 
     // Validate the physical Arrow schema fields
     const auto expected_field_count = 2u + schema->Size();
     if (static_cast<std::size_t>(arrow_schema->num_fields()) != expected_field_count) {
-        throw std::invalid_argument(
-            "Arrow schema has " + std::to_string(arrow_schema->num_fields()) +
-            " fields but expected " + std::to_string(expected_field_count));
+        throw std::invalid_argument("Arrow schema has " +
+                                    std::to_string(arrow_schema->num_fields()) +
+                                    " fields but expected " + std::to_string(expected_field_count));
     }
 
     // Validate ID columns (molecule_id, atom_index)
     const auto molecule_id_field = arrow_schema->field(0);
     if (molecule_id_field->name() != "molecule_id") {
-        throw std::invalid_argument(
-            "Arrow field 0 is named '" + molecule_id_field->name() + "' but expected 'molecule_id'");
+        throw std::invalid_argument("Arrow field 0 is named '" + molecule_id_field->name() +
+                                    "' but expected 'molecule_id'");
     }
     if (!molecule_id_field->type()->Equals(arrow::uint32())) {
-        throw std::invalid_argument(
-            "Arrow field 'molecule_id' has type '" + molecule_id_field->type()->ToString() +
-            "' but expected UInt32");
+        throw std::invalid_argument("Arrow field 'molecule_id' has type '" +
+                                    molecule_id_field->type()->ToString() +
+                                    "' but expected UInt32");
     }
     if (molecule_id_field->nullable()) {
         throw std::invalid_argument(
-            "Arrow field 'molecule_id' must not be nullable (identifier columns cannot contain nulls)");
+            "Arrow field 'molecule_id' must not be nullable (identifier columns cannot contain "
+            "nulls)");
     }
 
     const auto atom_index_field = arrow_schema->field(1);
     if (atom_index_field->name() != "atom_index") {
-        throw std::invalid_argument(
-            "Arrow field 1 is named '" + atom_index_field->name() + "' but expected 'atom_index'");
+        throw std::invalid_argument("Arrow field 1 is named '" + atom_index_field->name() +
+                                    "' but expected 'atom_index'");
     }
     if (!atom_index_field->type()->Equals(arrow::uint32())) {
-        throw std::invalid_argument(
-            "Arrow field 'atom_index' has type '" + atom_index_field->type()->ToString() +
-            "' but expected UInt32");
+        throw std::invalid_argument("Arrow field 'atom_index' has type '" +
+                                    atom_index_field->type()->ToString() + "' but expected UInt32");
     }
     if (atom_index_field->nullable()) {
         throw std::invalid_argument(
-            "Arrow field 'atom_index' must not be nullable (identifier columns cannot contain nulls)");
+            "Arrow field 'atom_index' must not be nullable (identifier columns cannot contain "
+            "nulls)");
     }
 
     // Validate feature columns
@@ -429,26 +425,25 @@ AtomDescriptorBatch AtomDescriptorBatchFromArrow(
         const auto& expected_name = schema->Definition(i).name;
 
         if (field->name() != expected_name) {
-            throw std::invalid_argument(
-                "Arrow field " + std::to_string(i + 2) + " is named '" + field->name() +
-                "' but expected '" + expected_name + "'");
+            throw std::invalid_argument("Arrow field " + std::to_string(i + 2) + " is named '" +
+                                        field->name() + "' but expected '" + expected_name + "'");
         }
 
         if (!field->type()->Equals(arrow::float64())) {
-            throw std::invalid_argument(
-                "Arrow field '" + field->name() + "' has type '" + field->type()->ToString() +
-                "' but expected Float64");
+            throw std::invalid_argument("Arrow field '" + field->name() + "' has type '" +
+                                        field->type()->ToString() + "' but expected Float64");
         }
 
         if (!field->nullable()) {
-            throw std::invalid_argument(
-                "Arrow field '" + field->name() + "' is not nullable but must be");
+            throw std::invalid_argument("Arrow field '" + field->name() +
+                                        "' is not nullable but must be");
         }
     }
 
     // Now read columns by position (validated above)
     if (rb->num_columns() < 2) {
-        throw std::invalid_argument("Arrow record batch must have at least molecule_id and atom_index.");
+        throw std::invalid_argument(
+            "Arrow record batch must have at least molecule_id and atom_index.");
     }
 
     const auto molecule_id_column = std::dynamic_pointer_cast<arrow::UInt32Array>(rb->column(0));
@@ -460,14 +455,14 @@ AtomDescriptorBatch AtomDescriptorBatchFromArrow(
 
     // Verify identifier columns contain no nulls
     if (molecule_id_column->null_count() != 0) {
-        throw std::invalid_argument(
-            "Arrow 'molecule_id' column contains " + std::to_string(molecule_id_column->null_count()) +
-            " null value(s); identifier columns must not contain nulls");
+        throw std::invalid_argument("Arrow 'molecule_id' column contains " +
+                                    std::to_string(molecule_id_column->null_count()) +
+                                    " null value(s); identifier columns must not contain nulls");
     }
     if (atom_index_column->null_count() != 0) {
-        throw std::invalid_argument(
-            "Arrow 'atom_index' column contains " + std::to_string(atom_index_column->null_count()) +
-            " null value(s); identifier columns must not contain nulls");
+        throw std::invalid_argument("Arrow 'atom_index' column contains " +
+                                    std::to_string(atom_index_column->null_count()) +
+                                    " null value(s); identifier columns must not contain nulls");
     }
 
     if (static_cast<std::size_t>(rb->num_columns() - 2) != column_names.size()) {
@@ -484,13 +479,13 @@ AtomDescriptorBatch AtomDescriptorBatchFromArrow(
         mol_row_indices[mol_id].push_back(static_cast<std::size_t>(row));
     }
 
-    auto batch = AtomDescriptorBatch::Empty(schema);
+    auto batch = AtomBatch::Empty(schema);
 
     for (std::size_t mol = 0; mol < molecule_count; ++mol) {
         const auto& row_indices = mol_row_indices[mol];
         if (row_indices.empty()) {
             // Empty segment
-            batch.Append(AtomDescriptorSet::Empty(schema));
+            batch.Append(AtomRow::Empty(schema));
             continue;
         }
 
@@ -519,14 +514,13 @@ AtomDescriptorBatch AtomDescriptorBatchFromArrow(
             }
         }
 
-        batch.Append(AtomDescriptorSet(schema, std::move(atom_indices), std::move(columns)));
+        batch.Append(AtomRow(schema, std::move(atom_indices), std::move(columns)));
     }
 
     return batch;
 }
 
-std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(
-    const BondDescriptorBatch& batch) {
+std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(const BondBatch& batch) {
     const auto& schema = batch.Schema();
     const auto molecule_count = batch.Size();
     const auto bond_count = batch.BondCount();
@@ -544,10 +538,8 @@ std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(
     // Build begin/end columns
     arrow::UInt32Builder begin_builder;
     arrow::UInt32Builder end_builder;
-    const auto* bond_begin = reinterpret_cast<const std::uint32_t*>(
-        batch.BondBeginDataAddress());
-    const auto* bond_end = reinterpret_cast<const std::uint32_t*>(
-        batch.BondEndDataAddress());
+    const auto* bond_begin = reinterpret_cast<const std::uint32_t*>(batch.BondBeginDataAddress());
+    const auto* bond_end = reinterpret_cast<const std::uint32_t*>(batch.BondEndDataAddress());
     for (std::size_t i = 0; i < bond_count; ++i) {
         check_arrow_status(begin_builder.Append(bond_begin[i]));
         check_arrow_status(end_builder.Append(bond_end[i]));
@@ -572,10 +564,9 @@ std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(
         const auto& definition = schema.Definition(col);
         arrow::DoubleBuilder double_builder;
 
-        const auto* values = reinterpret_cast<const double*>(
-            batch.ColumnDataAddress(col));
-        const auto* validity = reinterpret_cast<const std::uint8_t*>(
-            batch.ColumnValidityAddress(col));
+        const auto* values = reinterpret_cast<const double*>(batch.ColumnDataAddress(col));
+        const auto* validity =
+            reinterpret_cast<const std::uint8_t*>(batch.ColumnValidityAddress(col));
 
         for (std::size_t i = 0; i < bond_count; ++i) {
             if (validity[i] == 0u) {
@@ -599,14 +590,11 @@ std::shared_ptr<arrow::RecordBatch> BondDescriptorBatchToArrow(
         });
 
     auto arrow_schema = arrow::schema(std::move(fields), std::move(metadata));
-    return arrow::RecordBatch::Make(
-        std::move(arrow_schema),
-        static_cast<std::int64_t>(bond_count),
-        arrays);
+    return arrow::RecordBatch::Make(std::move(arrow_schema), static_cast<std::int64_t>(bond_count),
+                                    arrays);
 }
 
-BondDescriptorBatch BondDescriptorBatchFromArrow(
-    const std::shared_ptr<arrow::RecordBatch>& rb) {
+BondBatch BondDescriptorBatchFromArrow(const std::shared_ptr<arrow::RecordBatch>& rb) {
     if (rb == nullptr) {
         throw std::invalid_argument("Arrow record batch must not be null.");
     }
@@ -614,7 +602,8 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
     // Validate the record batch itself
     const auto validate_status = rb->ValidateFull();
     if (!validate_status.ok()) {
-        throw std::invalid_argument("Arrow record batch validation failed: " + validate_status.ToString());
+        throw std::invalid_argument("Arrow record batch validation failed: " +
+                                    validate_status.ToString());
     }
 
     const auto arrow_schema = rb->schema();
@@ -629,77 +618,79 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
     }
     const auto format_version = metadata->Get(kFormatVersionKey).ValueOrDie();
     if (format_version != kFormatVersion) {
-        throw std::invalid_argument("Arrow format version '" + format_version + "' does not match expected '" + kFormatVersion + "'");
+        throw std::invalid_argument("Arrow format version '" + format_version +
+                                    "' does not match expected '" + kFormatVersion + "'");
     }
 
     const auto molecule_count = parse_molecule_count(metadata);
     if (!metadata->Contains(kDescriptorSchemaJsonKey)) {
         throw std::invalid_argument("Arrow schema is missing descriptor schema metadata.");
     }
-    const auto column_names = SchemaJsonParser(
-        metadata->Get(kDescriptorSchemaJsonKey).ValueOrDie()).Parse();
+    const auto column_names =
+        SchemaJsonParser(metadata->Get(kDescriptorSchemaJsonKey).ValueOrDie()).Parse();
 
     // Use the native kallisto bond schema and validate Arrow data matches it
-    auto schema = KallistoBondDescriptorSchema();
+    auto schema = kallisto_bond_schema();
     if (column_names.size() != schema->Size()) {
-        throw std::invalid_argument(
-            "Arrow schema has " + std::to_string(column_names.size()) +
-            " feature columns but kallisto bond schema has " + std::to_string(schema->Size()));
+        throw std::invalid_argument("Arrow schema has " + std::to_string(column_names.size()) +
+                                    " feature columns but kallisto bond schema has " +
+                                    std::to_string(schema->Size()));
     }
     for (std::size_t i = 0; i < schema->Size(); ++i) {
         if (column_names[i] != schema->Definition(i).name) {
-            throw std::invalid_argument(
-                "Arrow column " + std::to_string(i) + " is '" + column_names[i] +
-                "' but kallisto bond schema expects '" + schema->Definition(i).name + "'");
+            throw std::invalid_argument("Arrow column " + std::to_string(i) + " is '" +
+                                        column_names[i] + "' but kallisto bond schema expects '" +
+                                        schema->Definition(i).name + "'");
         }
     }
 
     // Validate schema identity: persisted schema_id must match current native schema
     if (!metadata->Contains(kSchemaIdKey)) {
-        throw std::invalid_argument("Arrow schema is missing schema identity metadata (oefp.schema_id).");
+        throw std::invalid_argument(
+            "Arrow schema is missing schema identity metadata (oefp.schema_id).");
     }
     const auto persisted_schema_id = metadata->Get(kSchemaIdKey).ValueOrDie();
     const auto native_schema_id = schema->SchemaId();
     if (persisted_schema_id != native_schema_id) {
         throw std::invalid_argument(
             "Arrow schema identity mismatch (version drift): persisted schema_id '" +
-            persisted_schema_id + "' does not match current native schema_id '" +
-            native_schema_id + "'");
+            persisted_schema_id + "' does not match current native schema_id '" + native_schema_id +
+            "'");
     }
 
     // Validate the physical Arrow schema fields
     const auto expected_field_count = 3u + schema->Size();
     if (static_cast<std::size_t>(arrow_schema->num_fields()) != expected_field_count) {
-        throw std::invalid_argument(
-            "Arrow schema has " + std::to_string(arrow_schema->num_fields()) +
-            " fields but expected " + std::to_string(expected_field_count));
+        throw std::invalid_argument("Arrow schema has " +
+                                    std::to_string(arrow_schema->num_fields()) +
+                                    " fields but expected " + std::to_string(expected_field_count));
     }
 
     // Validate ID columns (molecule_id, begin, end)
     const auto molecule_id_field = arrow_schema->field(0);
     if (molecule_id_field->name() != "molecule_id") {
-        throw std::invalid_argument(
-            "Arrow field 0 is named '" + molecule_id_field->name() + "' but expected 'molecule_id'");
+        throw std::invalid_argument("Arrow field 0 is named '" + molecule_id_field->name() +
+                                    "' but expected 'molecule_id'");
     }
     if (!molecule_id_field->type()->Equals(arrow::uint32())) {
-        throw std::invalid_argument(
-            "Arrow field 'molecule_id' has type '" + molecule_id_field->type()->ToString() +
-            "' but expected UInt32");
+        throw std::invalid_argument("Arrow field 'molecule_id' has type '" +
+                                    molecule_id_field->type()->ToString() +
+                                    "' but expected UInt32");
     }
     if (molecule_id_field->nullable()) {
         throw std::invalid_argument(
-            "Arrow field 'molecule_id' must not be nullable (identifier columns cannot contain nulls)");
+            "Arrow field 'molecule_id' must not be nullable (identifier columns cannot contain "
+            "nulls)");
     }
 
     const auto begin_field = arrow_schema->field(1);
     if (begin_field->name() != "begin") {
-        throw std::invalid_argument(
-            "Arrow field 1 is named '" + begin_field->name() + "' but expected 'begin'");
+        throw std::invalid_argument("Arrow field 1 is named '" + begin_field->name() +
+                                    "' but expected 'begin'");
     }
     if (!begin_field->type()->Equals(arrow::uint32())) {
-        throw std::invalid_argument(
-            "Arrow field 'begin' has type '" + begin_field->type()->ToString() +
-            "' but expected UInt32");
+        throw std::invalid_argument("Arrow field 'begin' has type '" +
+                                    begin_field->type()->ToString() + "' but expected UInt32");
     }
     if (begin_field->nullable()) {
         throw std::invalid_argument(
@@ -708,13 +699,12 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
 
     const auto end_field = arrow_schema->field(2);
     if (end_field->name() != "end") {
-        throw std::invalid_argument(
-            "Arrow field 2 is named '" + end_field->name() + "' but expected 'end'");
+        throw std::invalid_argument("Arrow field 2 is named '" + end_field->name() +
+                                    "' but expected 'end'");
     }
     if (!end_field->type()->Equals(arrow::uint32())) {
-        throw std::invalid_argument(
-            "Arrow field 'end' has type '" + end_field->type()->ToString() +
-            "' but expected UInt32");
+        throw std::invalid_argument("Arrow field 'end' has type '" + end_field->type()->ToString() +
+                                    "' but expected UInt32");
     }
     if (end_field->nullable()) {
         throw std::invalid_argument(
@@ -727,20 +717,18 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
         const auto& expected_name = schema->Definition(i).name;
 
         if (field->name() != expected_name) {
-            throw std::invalid_argument(
-                "Arrow field " + std::to_string(i + 3) + " is named '" + field->name() +
-                "' but expected '" + expected_name + "'");
+            throw std::invalid_argument("Arrow field " + std::to_string(i + 3) + " is named '" +
+                                        field->name() + "' but expected '" + expected_name + "'");
         }
 
         if (!field->type()->Equals(arrow::float64())) {
-            throw std::invalid_argument(
-                "Arrow field '" + field->name() + "' has type '" + field->type()->ToString() +
-                "' but expected Float64");
+            throw std::invalid_argument("Arrow field '" + field->name() + "' has type '" +
+                                        field->type()->ToString() + "' but expected Float64");
         }
 
         if (!field->nullable()) {
-            throw std::invalid_argument(
-                "Arrow field '" + field->name() + "' is not nullable but must be");
+            throw std::invalid_argument("Arrow field '" + field->name() +
+                                        "' is not nullable but must be");
         }
     }
 
@@ -759,19 +747,19 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
 
     // Verify identifier columns contain no nulls
     if (molecule_id_column->null_count() != 0) {
-        throw std::invalid_argument(
-            "Arrow 'molecule_id' column contains " + std::to_string(molecule_id_column->null_count()) +
-            " null value(s); identifier columns must not contain nulls");
+        throw std::invalid_argument("Arrow 'molecule_id' column contains " +
+                                    std::to_string(molecule_id_column->null_count()) +
+                                    " null value(s); identifier columns must not contain nulls");
     }
     if (begin_column->null_count() != 0) {
-        throw std::invalid_argument(
-            "Arrow 'begin' column contains " + std::to_string(begin_column->null_count()) +
-            " null value(s); identifier columns must not contain nulls");
+        throw std::invalid_argument("Arrow 'begin' column contains " +
+                                    std::to_string(begin_column->null_count()) +
+                                    " null value(s); identifier columns must not contain nulls");
     }
     if (end_column->null_count() != 0) {
-        throw std::invalid_argument(
-            "Arrow 'end' column contains " + std::to_string(end_column->null_count()) +
-            " null value(s); identifier columns must not contain nulls");
+        throw std::invalid_argument("Arrow 'end' column contains " +
+                                    std::to_string(end_column->null_count()) +
+                                    " null value(s); identifier columns must not contain nulls");
     }
 
     if (static_cast<std::size_t>(rb->num_columns() - 3) != column_names.size()) {
@@ -788,12 +776,12 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
         mol_row_indices[mol_id].push_back(static_cast<std::size_t>(row));
     }
 
-    auto batch = BondDescriptorBatch::Empty(schema);
+    auto batch = BondBatch::Empty(schema);
 
     for (std::size_t mol = 0; mol < molecule_count; ++mol) {
         const auto& row_indices = mol_row_indices[mol];
         if (row_indices.empty()) {
-            batch.Append(BondDescriptorSet::Empty(schema));
+            batch.Append(BondRow::Empty(schema));
             continue;
         }
 
@@ -801,9 +789,8 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
         std::vector<std::pair<std::uint32_t, std::uint32_t>> bond_endpoints;
         bond_endpoints.reserve(row_indices.size());
         for (const auto row : row_indices) {
-            bond_endpoints.emplace_back(
-                begin_column->Value(static_cast<std::int64_t>(row)),
-                end_column->Value(static_cast<std::int64_t>(row)));
+            bond_endpoints.emplace_back(begin_column->Value(static_cast<std::int64_t>(row)),
+                                        end_column->Value(static_cast<std::int64_t>(row)));
         }
 
         // Extract column values
@@ -824,13 +811,13 @@ BondDescriptorBatch BondDescriptorBatchFromArrow(
             }
         }
 
-        batch.Append(BondDescriptorSet(schema, std::move(bond_endpoints), std::move(columns)));
+        batch.Append(BondRow(schema, std::move(bond_endpoints), std::move(columns)));
     }
 
     return batch;
 }
 
-void WriteKallistoAtomIpc(const AtomDescriptorBatch& batch, const std::string& path) {
+void WriteKallistoAtomIpc(const AtomBatch& batch, const std::string& path) {
     const auto record_batch = AtomDescriptorBatchToArrow(batch);
     auto output = unwrap_arrow_result(arrow::io::FileOutputStream::Open(path));
     auto writer = unwrap_arrow_result(arrow::ipc::MakeFileWriter(output, record_batch->schema()));
@@ -840,7 +827,7 @@ void WriteKallistoAtomIpc(const AtomDescriptorBatch& batch, const std::string& p
     check_arrow_status(output->Close());
 }
 
-AtomDescriptorBatch ReadKallistoAtomIpc(const std::string& path) {
+AtomBatch ReadKallistoAtomIpc(const std::string& path) {
     auto input = unwrap_arrow_result(arrow::io::ReadableFile::Open(path));
     auto reader = unwrap_arrow_result(arrow::ipc::RecordBatchFileReader::Open(input));
     if (reader->num_record_batches() != 1) {
@@ -851,7 +838,7 @@ AtomDescriptorBatch ReadKallistoAtomIpc(const std::string& path) {
     return AtomDescriptorBatchFromArrow(record_batch);
 }
 
-void WriteKallistoBondIpc(const BondDescriptorBatch& batch, const std::string& path) {
+void WriteKallistoBondIpc(const BondBatch& batch, const std::string& path) {
     const auto record_batch = BondDescriptorBatchToArrow(batch);
     auto output = unwrap_arrow_result(arrow::io::FileOutputStream::Open(path));
     auto writer = unwrap_arrow_result(arrow::ipc::MakeFileWriter(output, record_batch->schema()));
@@ -861,7 +848,7 @@ void WriteKallistoBondIpc(const BondDescriptorBatch& batch, const std::string& p
     check_arrow_status(output->Close());
 }
 
-BondDescriptorBatch ReadKallistoBondIpc(const std::string& path) {
+BondBatch ReadKallistoBondIpc(const std::string& path) {
     auto input = unwrap_arrow_result(arrow::io::ReadableFile::Open(path));
     auto reader = unwrap_arrow_result(arrow::ipc::RecordBatchFileReader::Open(input));
     if (reader->num_record_batches() != 1) {
@@ -872,7 +859,7 @@ BondDescriptorBatch ReadKallistoBondIpc(const std::string& path) {
     return BondDescriptorBatchFromArrow(record_batch);
 }
 
-void WriteKallistoAtomParquet(const AtomDescriptorBatch& batch, const std::string& path) {
+void WriteKallistoAtomParquet(const AtomBatch& batch, const std::string& path) {
     const auto record_batch = AtomDescriptorBatchToArrow(batch);
     auto table = unwrap_arrow_result(arrow::Table::FromRecordBatches({record_batch}));
     auto output = unwrap_arrow_result(arrow::io::FileOutputStream::Open(path));
@@ -880,28 +867,25 @@ void WriteKallistoAtomParquet(const AtomDescriptorBatch& batch, const std::strin
     const auto arrow_properties = properties_builder.store_schema()->build();
 
     check_arrow_status(parquet::arrow::WriteTable(
-        *table,
-        arrow::default_memory_pool(),
-        output,
-        parquet::DEFAULT_MAX_ROW_GROUP_LENGTH,
-        parquet::default_writer_properties(),
-        arrow_properties));
+        *table, arrow::default_memory_pool(), output, parquet::DEFAULT_MAX_ROW_GROUP_LENGTH,
+        parquet::default_writer_properties(), arrow_properties));
     check_arrow_status(output->Close());
 }
 
-AtomDescriptorBatch ReadKallistoAtomParquet(const std::string& path) {
+AtomBatch ReadKallistoAtomParquet(const std::string& path) {
     auto input = unwrap_arrow_result(arrow::io::ReadableFile::Open(path));
     parquet::arrow::FileReaderBuilder builder;
     check_arrow_status(builder.Open(input));
     auto reader = unwrap_arrow_result(builder.Build());
     auto table = unwrap_arrow_result(reader->ReadTable());
-    auto record_batch = unwrap_arrow_result(table->CombineChunksToBatch(arrow::default_memory_pool()));
+    auto record_batch =
+        unwrap_arrow_result(table->CombineChunksToBatch(arrow::default_memory_pool()));
 
     check_arrow_status(input->Close());
     return AtomDescriptorBatchFromArrow(record_batch);
 }
 
-void WriteKallistoBondParquet(const BondDescriptorBatch& batch, const std::string& path) {
+void WriteKallistoBondParquet(const BondBatch& batch, const std::string& path) {
     const auto record_batch = BondDescriptorBatchToArrow(batch);
     auto table = unwrap_arrow_result(arrow::Table::FromRecordBatches({record_batch}));
     auto output = unwrap_arrow_result(arrow::io::FileOutputStream::Open(path));
@@ -909,25 +893,22 @@ void WriteKallistoBondParquet(const BondDescriptorBatch& batch, const std::strin
     const auto arrow_properties = properties_builder.store_schema()->build();
 
     check_arrow_status(parquet::arrow::WriteTable(
-        *table,
-        arrow::default_memory_pool(),
-        output,
-        parquet::DEFAULT_MAX_ROW_GROUP_LENGTH,
-        parquet::default_writer_properties(),
-        arrow_properties));
+        *table, arrow::default_memory_pool(), output, parquet::DEFAULT_MAX_ROW_GROUP_LENGTH,
+        parquet::default_writer_properties(), arrow_properties));
     check_arrow_status(output->Close());
 }
 
-BondDescriptorBatch ReadKallistoBondParquet(const std::string& path) {
+BondBatch ReadKallistoBondParquet(const std::string& path) {
     auto input = unwrap_arrow_result(arrow::io::ReadableFile::Open(path));
     parquet::arrow::FileReaderBuilder builder;
     check_arrow_status(builder.Open(input));
     auto reader = unwrap_arrow_result(builder.Build());
     auto table = unwrap_arrow_result(reader->ReadTable());
-    auto record_batch = unwrap_arrow_result(table->CombineChunksToBatch(arrow::default_memory_pool()));
+    auto record_batch =
+        unwrap_arrow_result(table->CombineChunksToBatch(arrow::default_memory_pool()));
 
     check_arrow_status(input->Close());
     return BondDescriptorBatchFromArrow(record_batch);
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

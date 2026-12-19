@@ -1,4 +1,5 @@
 #include "vallis/chem/fingerprint/morgan.h"
+#include "vallis/chem/descriptor/counted_keys.h"
 #include "vallis/chem/descriptor/detail/stereo.h"
 
 #include <algorithm>
@@ -18,7 +19,7 @@
 
 #include <oesystem.h>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 namespace {
 
 constexpr const char* MORGAN_COMPAT_VERSION = "Morgan-2026.03.1";
@@ -61,7 +62,7 @@ struct AtomRecord {
     std::uint32_t index = 0;
     std::uint32_t compact_index = 0;
     std::int32_t formal_charge_adjustment = 0;
-    detail::AtomStereoLabel stereo_label = detail::AtomStereoLabel::None;
+    descriptor::detail::AtomStereoLabel stereo_label = descriptor::detail::AtomStereoLabel::None;
     std::vector<std::uint32_t> bond_indices;
 };
 
@@ -77,8 +78,8 @@ struct BondBitsetHash {
     std::size_t operator()(const BondBitset& bits) const {
         std::size_t seed = 0;
         for (const auto word : bits) {
-            seed ^= static_cast<std::size_t>(word) + 0x9e3779b97f4a7c15ULL + (seed << 6u)
-                    + (seed >> 2u);
+            seed ^= static_cast<std::size_t>(word) + 0x9e3779b97f4a7c15ULL + (seed << 6u) +
+                    (seed >> 2u);
         }
         return seed;
     }
@@ -92,12 +93,9 @@ struct BondBitsetStorage {
     BondBitsetStorage() = default;
 
     BondBitsetStorage(std::size_t atom_count_value, std::size_t bond_count)
-        : words(
-              atom_count_value * ((bond_count + BITS_PER_WORD - 1u) / BITS_PER_WORD),
-              0ULL),
+        : words(atom_count_value * ((bond_count + BITS_PER_WORD - 1u) / BITS_PER_WORD), 0ULL),
           atom_count(atom_count_value),
-          words_per_atom((bond_count + BITS_PER_WORD - 1u) / BITS_PER_WORD) {
-    }
+          words_per_atom((bond_count + BITS_PER_WORD - 1u) / BITS_PER_WORD) {}
 
     std::uint64_t* atom_words(std::uint32_t atom_id) {
         return words.data() + static_cast<std::size_t>(atom_id) * words_per_atom;
@@ -125,10 +123,8 @@ double elapsed_seconds(Clock::time_point start, Clock::time_point end) {
     return std::chrono::duration<double>(end - start).count();
 }
 
-bool atom_neighborhood_less(
-    const BondBitsetStorage& neighborhoods,
-    std::uint32_t lhs_atom,
-    std::uint32_t rhs_atom) {
+bool atom_neighborhood_less(const BondBitsetStorage& neighborhoods, std::uint32_t lhs_atom,
+                            std::uint32_t rhs_atom) {
     const auto* lhs = neighborhoods.atom_words(lhs_atom);
     const auto* rhs = neighborhoods.atom_words(rhs_atom);
     for (std::size_t reverse_index = neighborhoods.words_per_atom; reverse_index > 0u;
@@ -141,10 +137,8 @@ bool atom_neighborhood_less(
     return false;
 }
 
-bool round_environment_less(
-    const BondBitsetStorage& neighborhoods,
-    const RoundEnvironment& lhs,
-    const RoundEnvironment& rhs) {
+bool round_environment_less(const BondBitsetStorage& neighborhoods, const RoundEnvironment& lhs,
+                            const RoundEnvironment& rhs) {
     if (atom_neighborhood_less(neighborhoods, lhs.atom_id, rhs.atom_id)) {
         return true;
     }
@@ -154,10 +148,8 @@ bool round_environment_less(
     return std::tie(lhs.raw_id, lhs.atom_id) < std::tie(rhs.raw_id, rhs.atom_id);
 }
 
-void add_bond_to_neighborhood(
-    BondBitsetStorage& neighborhoods,
-    std::uint32_t atom_id,
-    std::uint32_t bond_id) {
+void add_bond_to_neighborhood(BondBitsetStorage& neighborhoods, std::uint32_t atom_id,
+                              std::uint32_t bond_id) {
     if (neighborhoods.words_per_atom == 0u) {
         return;
     }
@@ -165,11 +157,8 @@ void add_bond_to_neighborhood(
     words[bond_id / BITS_PER_WORD] |= 1ULL << (bond_id % BITS_PER_WORD);
 }
 
-void add_neighborhood(
-    BondBitsetStorage& neighborhoods,
-    std::uint32_t atom_id,
-    const BondBitsetStorage& additions,
-    std::uint32_t other_atom_id) {
+void add_neighborhood(BondBitsetStorage& neighborhoods, std::uint32_t atom_id,
+                      const BondBitsetStorage& additions, std::uint32_t other_atom_id) {
     if (neighborhoods.words_per_atom == 0u) {
         return;
     }
@@ -185,21 +174,19 @@ void validate_options(const MorganOptions& options) {
         throw std::invalid_argument("Morgan num_bits must be greater than zero.");
     }
     if (options.count_simulation && options.count_bounds.empty()) {
-        throw std::invalid_argument("Morgan count_bounds cannot be empty when count simulation is enabled.");
+        throw std::invalid_argument(
+            "Morgan count_bounds cannot be empty when count simulation is enabled.");
     }
     if (options.count_simulation && options.count_bounds.size() >= options.num_bits) {
         throw std::invalid_argument("Morgan count_bounds size must be smaller than num_bits.");
     }
 }
 
-const char* bool_parameter(bool value) {
-    return value ? "true" : "false";
-}
+const char* bool_parameter(bool value) { return value ? "true" : "false"; }
 
 std::string canonical_parameters(const MorganOptions& options) {
     std::ostringstream params;
-    params << "radius=" << options.radius
-           << ";num_bits=" << options.num_bits
+    params << "radius=" << options.radius << ";num_bits=" << options.num_bits
            << ";use_chirality=" << bool_parameter(options.use_chirality)
            << ";use_features=" << bool_parameter(options.use_features)
            << ";use_bond_types=" << bool_parameter(options.use_bond_types)
@@ -207,8 +194,7 @@ std::string canonical_parameters(const MorganOptions& options) {
            << ";include_ring_membership=" << bool_parameter(options.include_ring_membership)
            << ";include_redundant_environments="
            << bool_parameter(options.include_redundant_environments)
-           << ";count_simulation=" << bool_parameter(options.count_simulation)
-           << ";count_bounds=";
+           << ";count_simulation=" << bool_parameter(options.count_simulation) << ";count_bounds=";
     for (std::size_t i = 0; i < options.count_bounds.size(); ++i) {
         if (i != 0u) {
             params << ',';
@@ -227,8 +213,7 @@ std::string canonical_sparse_count_parameters(const MorganOptions& options) {
            << ";only_nonzero_invariants=" << bool_parameter(options.only_nonzero_invariants)
            << ";include_ring_membership=" << bool_parameter(options.include_ring_membership)
            << ";include_redundant_environments="
-           << bool_parameter(options.include_redundant_environments)
-           << ";output=sparse_count";
+           << bool_parameter(options.include_redundant_environments) << ";output=sparse_count";
     return params.str();
 }
 
@@ -241,8 +226,7 @@ std::string canonical_sparse_binary_parameters(const MorganOptions& options) {
            << ";only_nonzero_invariants=" << bool_parameter(options.only_nonzero_invariants)
            << ";include_ring_membership=" << bool_parameter(options.include_ring_membership)
            << ";include_redundant_environments="
-           << bool_parameter(options.include_redundant_environments)
-           << ";output=sparse_binary";
+           << bool_parameter(options.include_redundant_environments) << ";output=sparse_binary";
     return params.str();
 }
 
@@ -255,13 +239,12 @@ std::string canonical_descriptor_parameters(const MorganOptions& options) {
            << ";only_nonzero_invariants=" << bool_parameter(options.only_nonzero_invariants)
            << ";include_ring_membership=" << bool_parameter(options.include_ring_membership)
            << ";include_redundant_environments="
-           << bool_parameter(options.include_redundant_environments)
-           << ";output=descriptors";
+           << bool_parameter(options.include_redundant_environments) << ";output=descriptors";
     return params.str();
 }
 
-FingerprintSpec morgan_spec(const MorganOptions& options, FingerprintValueType value_type) {
-    FingerprintSpec spec;
+fingerprint::Spec morgan_spec(const MorganOptions& options, ValueType value_type) {
+    fingerprint::Spec spec;
     spec.size_bits = options.num_bits;
     spec.value_type = value_type;
     spec.source_name = "RDKit-compatible";
@@ -271,23 +254,23 @@ FingerprintSpec morgan_spec(const MorganOptions& options, FingerprintValueType v
     return spec;
 }
 
-FingerprintSpec morgan_sparse_count_spec(const MorganOptions& options) {
-    FingerprintSpec spec = morgan_spec(options, FingerprintValueType::Counted);
+fingerprint::Spec morgan_sparse_count_spec(const MorganOptions& options) {
+    fingerprint::Spec spec = morgan_spec(options, ValueType::Counted);
     spec.size_bits = std::numeric_limits<std::uint64_t>::max();
     spec.parameters = canonical_sparse_count_parameters(options);
     return spec;
 }
 
-FingerprintSpec morgan_sparse_binary_spec(const MorganOptions& options) {
-    FingerprintSpec spec = morgan_spec(options, FingerprintValueType::Binary);
+fingerprint::Spec morgan_sparse_binary_spec(const MorganOptions& options) {
+    fingerprint::Spec spec = morgan_spec(options, ValueType::Binary);
     spec.size_bits = std::numeric_limits<std::uint64_t>::max();
     spec.parameters = canonical_sparse_binary_parameters(options);
     return spec;
 }
 
-DescriptorSpec morgan_descriptor_spec(const MorganOptions& options) {
-    DescriptorSpec spec;
-    spec.value_type = DescriptorValueType::Integer;
+descriptor::Spec morgan_descriptor_spec(const MorganOptions& options) {
+    descriptor::Spec spec;
+    spec.value_type = descriptor::ValueType::Integer;
     spec.source_name = "OEFP";
     spec.source_type = "Morgan";
     spec.source_version = MORGAN_COMPAT_VERSION;
@@ -295,17 +278,12 @@ DescriptorSpec morgan_descriptor_spec(const MorganOptions& options) {
     return spec;
 }
 
-std::shared_ptr<const DescriptorSchema> morgan_descriptor_schema(const MorganOptions& options) {
+std::shared_ptr<const descriptor::Schema> morgan_descriptor_schema(const MorganOptions& options) {
     const auto spec = morgan_descriptor_spec(options);
-    DescriptorSchemaBuilder builder;
-    builder.Add(DescriptorDefinition{
-        "morgan",
-        DescriptorValueKind::CountedIntegerKeys,
-        "raw",
-        spec.source_name,
-        spec.source_type,
-        spec.source_version,
-        spec.parameters});
+    descriptor::SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"morgan", descriptor::ValueKind::CountedIntegerKeys, "raw",
+                                       spec.source_name, spec.source_type, spec.source_version,
+                                       spec.parameters});
     return builder.Build();
 }
 
@@ -318,13 +296,9 @@ std::uint32_t hash_combine_value(std::uint32_t seed, std::uint32_t hashed_value)
     return seed;
 }
 
-std::uint32_t hash_value(std::uint32_t value) {
-    return value;
-}
+std::uint32_t hash_value(std::uint32_t value) { return value; }
 
-std::uint32_t hash_value(std::int32_t value) {
-    return static_cast<std::uint32_t>(value);
-}
+std::uint32_t hash_value(std::int32_t value) { return static_cast<std::uint32_t>(value); }
 
 std::uint32_t combine_hash(std::uint32_t seed, std::uint32_t value) {
     return hash_combine_value(seed, hash_value(value));
@@ -364,31 +338,27 @@ bool is_rdkit_halogen_oxide_center(const AtomRecord& record) {
         return false;
     }
     const auto atomic_num = record.atom->GetAtomicNum();
-    return atomic_num == CHLORINE_ATOMIC_NUM || atomic_num == BROMINE_ATOMIC_NUM
-           || atomic_num == IODINE_ATOMIC_NUM;
+    return atomic_num == CHLORINE_ATOMIC_NUM || atomic_num == BROMINE_ATOMIC_NUM ||
+           atomic_num == IODINE_ATOMIC_NUM;
 }
 
 bool is_rdkit_halogen_oxide_oxygen(const AtomRecord& record) {
-    return record.atom != nullptr && record.atom->GetAtomicNum() == OXYGEN_ATOMIC_NUM
-           && record.atom->GetFormalCharge() == 0 && record.atom->GetTotalHCount() == 0
-           && record.atom->GetExplicitDegree() == 1;
+    return record.atom != nullptr && record.atom->GetAtomicNum() == OXYGEN_ATOMIC_NUM &&
+           record.atom->GetFormalCharge() == 0 && record.atom->GetTotalHCount() == 0 &&
+           record.atom->GetExplicitDegree() == 1;
 }
 
-bool rdkit_normalizes_halogen_oxide_bond(
-    const AtomRecord& begin,
-    const AtomRecord& end,
-    const OEChem::OEBondBase& bond) {
+bool rdkit_normalizes_halogen_oxide_bond(const AtomRecord& begin, const AtomRecord& end,
+                                         const OEChem::OEBondBase& bond) {
     if (bond.GetOrder() != 2 || bond.IsAromatic()) {
         return false;
     }
-    return (is_rdkit_halogen_oxide_center(begin) && is_rdkit_halogen_oxide_oxygen(end))
-           || (is_rdkit_halogen_oxide_center(end) && is_rdkit_halogen_oxide_oxygen(begin));
+    return (is_rdkit_halogen_oxide_center(begin) && is_rdkit_halogen_oxide_oxygen(end)) ||
+           (is_rdkit_halogen_oxide_center(end) && is_rdkit_halogen_oxide_oxygen(begin));
 }
 
-void apply_rdkit_halogen_oxide_normalization(
-    AtomRecord& begin,
-    AtomRecord& end,
-    const OEChem::OEBondBase& bond) {
+void apply_rdkit_halogen_oxide_normalization(AtomRecord& begin, AtomRecord& end,
+                                             const OEChem::OEBondBase& bond) {
     if (!rdkit_normalizes_halogen_oxide_bond(begin, end, bond)) {
         return;
     }
@@ -415,10 +385,14 @@ struct FeaturePattern {
 
 const FeaturePattern FEATURE_PATTERNS[] = {
     {1u, "[$([N;!H0;v3,v4&+1]),$([O,S;H1;+0]),n&H1&+0]"},
-    {2u, "[$([O,S;H1;v2;!$(*-*=[O,N,P,S])]),$([O,S;H0;v2]),$([O,S;-]),$([N;v3;!$(N-*=[O,N,P,S])]),n&H0&+0,$([o,s;+0;!$([o,s]:n);!$([o,s]:c:n)])]"},
+    {2u,
+     "[$([O,S;H1;v2;!$(*-*=[O,N,P,S])]),$([O,S;H0;v2]),$([O,S;-]),$([N;v3;!$(N-*=[O,N,P,S])]),n&H0&"
+     "+0,$([o,s;+0;!$([o,s]:n);!$([o,s]:c:n)])]"},
     {4u, "[a]"},
     {8u, "[F,Cl,Br,I]"},
-    {16u, "[#7;+,$([N;H2&+0][$([C,a]);!$([C,a](=O))]),$([N;H1&+0]([$([C,a]);!$([C,a](=O))])[$([C,a]);!$([C,a](=O))]),$([N;H0&+0]([C;!$(C(=O))])([C;!$(C(=O))])[C;!$(C(=O))])]"},
+    {16u,
+     "[#7;+,$([N;H2&+0][$([C,a]);!$([C,a](=O))]),$([N;H1&+0]([$([C,a]);!$([C,a](=O))])[$([C,a]);!$("
+     "[C,a](=O))]),$([N;H0&+0]([C;!$(C(=O))])([C;!$(C(=O))])[C;!$(C(=O))])]"},
     {32u, "[$([C,S](=[O,S,P])-[O;H1,-1])]"},
 };
 
@@ -427,27 +401,23 @@ const FeaturePattern FEATURE_PATTERNS[] = {
 // OEPrepareSearch requires a mutable molecule, so matching runs against a local
 // copy. The copy preserves OpenEye atom indices, so matched target indices map
 // back through graph.atom_id_to_compact exactly as the rest of build_graph does.
-std::vector<std::uint32_t> compute_feature_invariants(
-    const OEChem::OEMolBase& mol,
-    const MoleculeGraph& graph) {
+std::vector<std::uint32_t> compute_feature_invariants(const OEChem::OEMolBase& mol,
+                                                      const MoleculeGraph& graph) {
     std::vector<std::uint32_t> masks(graph.atoms.size(), 0u);
     OEChem::OEGraphMol search_mol(mol);
     for (const auto& pattern : FEATURE_PATTERNS) {
         OEChem::OESubSearch subsearch(pattern.smarts);
         if (!subsearch) {
-            throw std::runtime_error(
-                std::string("Invalid OEFP feature SMARTS: ") + pattern.smarts);
+            throw std::runtime_error(std::string("Invalid OEFP feature SMARTS: ") + pattern.smarts);
         }
         // Feature aromaticity is perceived on the search molecule by
         // OEPrepareSearch; this is intentionally independent of the IsAromatic()
         // reads in the connectivity-invariant path, and matches RDKit's feature
         // invariant model. Do not couple the two perceptions.
         OEChem::OEPrepareSearch(search_mol, subsearch);
-        for (OESystem::OEIter<OEChem::OEMatchBase> match = subsearch.Match(search_mol, true);
-             match;
+        for (OESystem::OEIter<OEChem::OEMatchBase> match = subsearch.Match(search_mol, true); match;
              ++match) {
-            for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> mp =
-                     match->GetAtoms();
+            for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> mp = match->GetAtoms();
                  mp; ++mp) {
                 const auto target_idx = mp->target->GetIdx();
                 if (target_idx < graph.atom_id_to_compact.size()) {
@@ -470,8 +440,7 @@ std::uint32_t atom_invariant(const AtomRecord& atom_record, const MorganOptions&
     invariant = combine_hash(invariant, atom.GetTotalHCount());
     invariant = combine_hash(
         invariant,
-        static_cast<std::uint32_t>(
-            atom.GetFormalCharge() + atom_record.formal_charge_adjustment));
+        static_cast<std::uint32_t>(atom.GetFormalCharge() + atom_record.formal_charge_adjustment));
     invariant = combine_hash(invariant, static_cast<std::uint32_t>(isotope_delta(atom)));
     if (options.include_ring_membership && atom.IsInRing()) {
         invariant = combine_hash(invariant, 1u);
@@ -486,12 +455,9 @@ std::int32_t bond_type_value(const OEChem::OEBondBase& bond) {
     return static_cast<std::int32_t>(bond.GetOrder());
 }
 
-std::int32_t bond_invariant(
-    const OEChem::OEMolBase& mol,
-    const OEChem::OEBondBase& bond,
-    const AtomRecord& begin,
-    const AtomRecord& end,
-    const MorganOptions& options) {
+std::int32_t bond_invariant(const OEChem::OEMolBase& mol, const OEChem::OEBondBase& bond,
+                            const AtomRecord& begin, const AtomRecord& end,
+                            const MorganOptions& options) {
     if (!options.use_bond_types) {
         return 1;
     }
@@ -499,8 +465,8 @@ std::int32_t bond_invariant(
         return 1;
     }
     if (options.use_chirality && bond.GetOrder() == 2 && !bond.IsAromatic()) {
-        const auto stereo =
-            detail::MorganDoubleBondStereoValue(detail::PerceiveBondStereo(mol, bond));
+        const auto stereo = descriptor::detail::morgan_double_bond_stereo_value(
+            descriptor::detail::perceive_bond_stereo(mol, bond));
         if (stereo != 0) {
             return 100 + 10 * bond_type_value(bond) + stereo;
         }
@@ -558,12 +524,10 @@ MoleculeGraph build_graph(const OEChem::OEMolBase& mol, const MorganOptions& opt
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         atoms.push_back(atom);
     }
-    std::sort(
-        atoms.begin(),
-        atoms.end(),
-        [](const OEChem::OEAtomBase* lhs, const OEChem::OEAtomBase* rhs) {
-            return lhs->GetIdx() < rhs->GetIdx();
-        });
+    std::sort(atoms.begin(), atoms.end(),
+              [](const OEChem::OEAtomBase* lhs, const OEChem::OEAtomBase* rhs) {
+                  return lhs->GetIdx() < rhs->GetIdx();
+              });
 
     for (const auto* atom : atoms) {
         const auto idx = atom->GetIdx();
@@ -577,7 +541,7 @@ MoleculeGraph build_graph(const OEChem::OEMolBase& mol, const MorganOptions& opt
         record.index = idx;
         record.compact_index = compact_index;
         if (options.use_chirality) {
-            record.stereo_label = detail::PerceiveAtomStereo(mol, *atom);
+            record.stereo_label = descriptor::detail::perceive_atom_stereo(mol, *atom);
         }
         record.bond_indices.reserve(atom->GetDegree());
         graph.atoms.push_back(std::move(record));
@@ -590,21 +554,19 @@ MoleculeGraph build_graph(const OEChem::OEMolBase& mol, const MorganOptions& opt
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         bonds.push_back(bond);
     }
-    std::sort(
-        bonds.begin(),
-        bonds.end(),
-        [](const OEChem::OEBondBase* lhs, const OEChem::OEBondBase* rhs) {
-            return lhs->GetIdx() < rhs->GetIdx();
-        });
+    std::sort(bonds.begin(), bonds.end(),
+              [](const OEChem::OEBondBase* lhs, const OEChem::OEBondBase* rhs) {
+                  return lhs->GetIdx() < rhs->GetIdx();
+              });
 
     for (const auto* bond : bonds) {
         const auto idx = bond->GetIdx();
         const auto begin_idx = bond->GetBgnIdx();
         const auto end_idx = bond->GetEndIdx();
-        if (begin_idx >= graph.atom_id_to_compact.size()
-            || end_idx >= graph.atom_id_to_compact.size()
-            || graph.atom_id_to_compact[begin_idx] == missing_index
-            || graph.atom_id_to_compact[end_idx] == missing_index) {
+        if (begin_idx >= graph.atom_id_to_compact.size() ||
+            end_idx >= graph.atom_id_to_compact.size() ||
+            graph.atom_id_to_compact[begin_idx] == missing_index ||
+            graph.atom_id_to_compact[end_idx] == missing_index) {
             throw std::runtime_error("OpenEye bond references an atom outside molecule storage.");
         }
         const auto compact_bond_id = static_cast<std::uint32_t>(graph.bonds.size());
@@ -631,8 +593,7 @@ std::uint32_t other_atom(const BondRecord& bond, std::uint32_t atom_id) {
 }
 
 std::vector<std::uint32_t> atom_iteration_order(
-    const std::vector<std::uint32_t>& current_invariants,
-    const MorganOptions& options) {
+    const std::vector<std::uint32_t>& current_invariants, const MorganOptions& options) {
     std::vector<std::uint32_t> atom_order(current_invariants.size());
     for (std::uint32_t i = 0; i < atom_order.size(); ++i) {
         atom_order[i] = i;
@@ -641,24 +602,19 @@ std::vector<std::uint32_t> atom_iteration_order(
         return atom_order;
     }
 
-    std::sort(
-        atom_order.begin(),
-        atom_order.end(),
-        [&current_invariants](std::uint32_t lhs, std::uint32_t rhs) {
-            const auto lhs_zero = current_invariants[lhs] == 0u ? 1u : 0u;
-            const auto rhs_zero = current_invariants[rhs] == 0u ? 1u : 0u;
-            return std::tie(lhs_zero, lhs) < std::tie(rhs_zero, rhs);
-        });
+    std::sort(atom_order.begin(), atom_order.end(),
+              [&current_invariants](std::uint32_t lhs, std::uint32_t rhs) {
+                  const auto lhs_zero = current_invariants[lhs] == 0u ? 1u : 0u;
+                  const auto rhs_zero = current_invariants[rhs] == 0u ? 1u : 0u;
+                  return std::tie(lhs_zero, lhs) < std::tie(rhs_zero, rhs);
+              });
     return atom_order;
 }
 
 template <typename EventSink>
-void enumerate_events_into(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options,
-    std::uint32_t fold_size,
-    EventSink&& emit_event,
-    MorganGenerationProfile* profile = nullptr) {
+void enumerate_events_into(const OEChem::OEMolBase& mol, const MorganOptions& options,
+                           std::uint32_t fold_size, EventSink&& emit_event,
+                           MorganProfile* profile = nullptr) {
     const auto graph_start = Clock::now();
     const auto graph = build_graph(mol, options);
     const auto graph_end = Clock::now();
@@ -677,9 +633,8 @@ void enumerate_events_into(
     for (const auto& atom_record : graph.atoms) {
         if (atom_record.atom != nullptr) {
             atom_invariants[atom_record.compact_index] =
-                options.use_features
-                    ? feature_masks[atom_record.compact_index]
-                    : atom_invariant(atom_record, options);
+                options.use_features ? feature_masks[atom_record.compact_index]
+                                     : atom_invariant(atom_record, options);
         }
     }
 
@@ -706,9 +661,8 @@ void enumerate_events_into(
             if (profile != nullptr) {
                 ++profile->event_count;
             }
-            emit_event(
-                MorganEvent{atom_record.index, 0u, current[atom_record.compact_index],
-                            event_bit_id(current[atom_record.compact_index], fold_size)});
+            emit_event(MorganEvent{atom_record.index, 0u, current[atom_record.compact_index],
+                                   event_bit_id(current[atom_record.compact_index], fold_size)});
         }
     }
     const auto radius_zero_end = Clock::now();
@@ -748,8 +702,9 @@ void enumerate_events_into(
 
             std::sort(neighbors.begin(), neighbors.end());
 
-            auto looks_chiral = options.use_chirality
-                                && atom_record.stereo_label != detail::AtomStereoLabel::None;
+            auto looks_chiral =
+                options.use_chirality &&
+                atom_record.stereo_label != descriptor::detail::AtomStereoLabel::None;
             std::uint32_t invariant = layer;
             invariant = combine_hash(invariant, current[atom_id]);
             for (std::size_t neighbor_index = 0; neighbor_index < neighbors.size();
@@ -759,18 +714,16 @@ void enumerate_events_into(
                 if (looks_chiral && !chiral_atoms[atom_id]) {
                     if (neighbor.bond != 1) {
                         looks_chiral = false;
-                    } else if (
-                        neighbor_index != 0u
-                        && neighbor.atom == neighbors[neighbor_index - 1u].atom) {
+                    } else if (neighbor_index != 0u &&
+                               neighbor.atom == neighbors[neighbor_index - 1u].atom) {
                         looks_chiral = false;
                     }
                 }
             }
             if (looks_chiral) {
                 chiral_atoms[atom_id] = true;
-                invariant = combine_hash(
-                    invariant,
-                    detail::MorganAtomChiralityValue(atom_record.stereo_label));
+                invariant = combine_hash(invariant, descriptor::detail::morgan_atom_chirality_value(
+                                                        atom_record.stereo_label));
             }
 
             next[atom_id] = invariant;
@@ -778,19 +731,16 @@ void enumerate_events_into(
         }
         const auto neighborhood_end = Clock::now();
         if (profile != nullptr) {
-            profile->neighborhood_seconds +=
-                elapsed_seconds(neighborhood_start, neighborhood_end);
+            profile->neighborhood_seconds += elapsed_seconds(neighborhood_start, neighborhood_end);
         }
 
         // RDKit sorts boost::dynamic_bitset neighborhoods before duplicate
         // suppression, so compare the stored bond ids from the highest bit down.
         const auto duplicate_start = Clock::now();
-        std::sort(
-            this_round.begin(),
-            this_round.end(),
-            [&round_neighborhoods](const RoundEnvironment& lhs, const RoundEnvironment& rhs) {
-                return round_environment_less(round_neighborhoods, lhs, rhs);
-            });
+        std::sort(this_round.begin(), this_round.end(),
+                  [&round_neighborhoods](const RoundEnvironment& lhs, const RoundEnvironment& rhs) {
+                      return round_environment_less(round_neighborhoods, lhs, rhs);
+                  });
         for (const auto& item : this_round) {
             const auto raw_id = item.raw_id;
             const auto atom_id = item.atom_id;
@@ -823,7 +773,8 @@ void enumerate_events_into(
                         if (round_neighborhoods.words_per_atom == 1u) {
                             seen_single_word_neighborhoods.insert(single_word_neighborhood);
                         } else {
-                            seen_multi_word_neighborhoods.insert(std::move(multi_word_neighborhood));
+                            seen_multi_word_neighborhoods.insert(
+                                std::move(multi_word_neighborhood));
                         }
                     }
                 }
@@ -842,26 +793,18 @@ void enumerate_events_into(
     }
 }
 
-std::vector<MorganEvent> enumerate_events(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options,
-    std::uint32_t fold_size) {
+std::vector<MorganEvent> enumerate_events(const OEChem::OEMolBase& mol,
+                                          const MorganOptions& options, std::uint32_t fold_size) {
     std::vector<MorganEvent> events;
     events.reserve((static_cast<std::size_t>(options.radius) + 1u) * mol.NumAtoms());
-    enumerate_events_into(
-        mol,
-        options,
-        fold_size,
-        [&events](MorganEvent event) {
-            events.push_back(event);
-        });
+    enumerate_events_into(mol, options, fold_size,
+                          [&events](MorganEvent event) { events.push_back(event); });
 
     return events;
 }
 
-OEFP make_count_simulated_fingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+fingerprint::Fingerprint make_count_simulated_fingerprint(const OEChem::OEMolBase& mol,
+                                                          const MorganOptions& options) {
     const auto bound_count = options.count_bounds.size();
     const auto effective_size = options.num_bits / bound_count;
     std::map<std::uint32_t, std::uint32_t> effective_counts;
@@ -873,39 +816,32 @@ OEFP make_count_simulated_fingerprint(
         ++count;
     }
 
-    OEFP fingerprint(morgan_spec(options, FingerprintValueType::Binary));
+    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::Binary));
     for (const auto& [base_bit, count] : effective_counts) {
         for (std::size_t i = 0; i < bound_count; ++i) {
             if (count >= options.count_bounds[i]) {
-                fingerprint.SetBit(
-                    static_cast<std::uint64_t>(base_bit) * bound_count
-                    + static_cast<std::uint64_t>(i));
+                fingerprint.SetBit(static_cast<std::uint64_t>(base_bit) * bound_count +
+                                   static_cast<std::uint64_t>(i));
             }
         }
     }
     return fingerprint;
 }
 
-OEFP make_binary_fingerprint_from_events(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options,
-    const FingerprintSpec& spec) {
-    std::vector<std::uint64_t> words(DenseWordCount(spec.size_bits), 0ULL);
-    enumerate_events_into(
-        mol,
-        options,
-        options.num_bits,
-        [&words](const MorganEvent& event) {
-            words[event.bit_id / BITS_PER_WORD] |= 1ULL << (event.bit_id % BITS_PER_WORD);
-        });
-    return OEFP(spec, std::move(words));
+fingerprint::Fingerprint make_binary_fingerprint_from_events(const OEChem::OEMolBase& mol,
+                                                             const MorganOptions& options,
+                                                             const fingerprint::Spec& spec) {
+    std::vector<std::uint64_t> words(dense_word_count(spec.size_bits), 0ULL);
+    enumerate_events_into(mol, options, options.num_bits, [&words](const MorganEvent& event) {
+        words[event.bit_id / BITS_PER_WORD] |= 1ULL << (event.bit_id % BITS_PER_WORD);
+    });
+    return fingerprint::Fingerprint(spec, std::move(words));
 }
 
-OEFP make_profiled_fingerprint_from_events(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options,
-    MorganGenerationProfile& profile) {
-    const auto spec = morgan_spec(options, FingerprintValueType::Binary);
+fingerprint::Fingerprint make_profiled_fingerprint_from_events(const OEChem::OEMolBase& mol,
+                                                               const MorganOptions& options,
+                                                               MorganProfile& profile) {
+    const auto spec = morgan_spec(options, ValueType::Binary);
     const auto fold_size =
         options.count_simulation
             ? options.num_bits / static_cast<std::uint32_t>(options.count_bounds.size())
@@ -913,16 +849,11 @@ OEFP make_profiled_fingerprint_from_events(
     std::vector<MorganEvent> events;
     events.reserve((static_cast<std::size_t>(options.radius) + 1u) * mol.NumAtoms());
     enumerate_events_into(
-        mol,
-        options,
-        fold_size,
-        [&events](MorganEvent event) {
-            events.push_back(event);
-        },
+        mol, options, fold_size, [&events](MorganEvent event) { events.push_back(event); },
         &profile);
 
     const auto bit_folding_start = Clock::now();
-    std::vector<std::uint64_t> words(DenseWordCount(spec.size_bits), 0ULL);
+    std::vector<std::uint64_t> words(dense_word_count(spec.size_bits), 0ULL);
     if (options.count_simulation) {
         const auto bound_count = options.count_bounds.size();
         std::map<std::uint32_t, std::uint32_t> effective_counts;
@@ -936,9 +867,8 @@ OEFP make_profiled_fingerprint_from_events(
         for (const auto& [base_bit, count] : effective_counts) {
             for (std::size_t i = 0; i < bound_count; ++i) {
                 if (count >= options.count_bounds[i]) {
-                    const auto bit_id =
-                        static_cast<std::uint64_t>(base_bit) * bound_count
-                        + static_cast<std::uint64_t>(i);
+                    const auto bit_id = static_cast<std::uint64_t>(base_bit) * bound_count +
+                                        static_cast<std::uint64_t>(i);
                     words[bit_id / BITS_PER_WORD] |= 1ULL << (bit_id % BITS_PER_WORD);
                 }
             }
@@ -948,16 +878,15 @@ OEFP make_profiled_fingerprint_from_events(
             words[event.bit_id / BITS_PER_WORD] |= 1ULL << (event.bit_id % BITS_PER_WORD);
         }
     }
-    const auto fingerprint = OEFP(spec, std::move(words));
+    const auto fingerprint = fingerprint::Fingerprint(spec, std::move(words));
     const auto bit_folding_end = Clock::now();
     profile.bit_folding_seconds += elapsed_seconds(bit_folding_start, bit_folding_end);
     profile.on_bit_count = static_cast<std::uint32_t>(fingerprint.CountOnBits());
     return fingerprint;
 }
 
-MorganFingerprintResult make_count_simulated_fingerprint_with_mapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+MappedFingerprint make_count_simulated_fingerprint_with_mapping(const OEChem::OEMolBase& mol,
+                                                                const MorganOptions& options) {
     const auto bound_count = options.count_bounds.size();
     const auto effective_size = options.num_bits / bound_count;
     std::map<std::uint32_t, std::vector<MorganEvent>> events_by_base_bit;
@@ -969,41 +898,35 @@ MorganFingerprintResult make_count_simulated_fingerprint_with_mapping(
         events.push_back(event);
     }
 
-    OEFP fingerprint(morgan_spec(options, FingerprintValueType::Binary));
-    OEFPMappingSet mapping;
+    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::Binary));
+    BitMapping mapping;
     for (const auto& [base_bit, events] : events_by_base_bit) {
         const auto count = static_cast<std::uint32_t>(events.size());
         for (std::size_t i = 0; i < bound_count; ++i) {
             if (count >= options.count_bounds[i]) {
-                const auto simulated_bit =
-                    static_cast<std::uint64_t>(base_bit) * bound_count
-                    + static_cast<std::uint64_t>(i);
+                const auto simulated_bit = static_cast<std::uint64_t>(base_bit) * bound_count +
+                                           static_cast<std::uint64_t>(i);
                 fingerprint.SetBit(simulated_bit);
                 for (const auto& event : events) {
-                    mapping.AddEnvironmentMapping(
-                        0,
-                        simulated_bit,
-                        event.atom_id,
-                        event.radius);
+                    mapping.AddEnvironmentMapping(0, simulated_bit, event.atom_id, event.radius);
                 }
             }
         }
     }
-    return MorganFingerprintResult(fingerprint, mapping);
+    return MappedFingerprint(fingerprint, mapping);
 }
 
-OEFPMappingSet mapping_from_events(const std::vector<MorganEvent>& events) {
-    OEFPMappingSet mapping;
+BitMapping mapping_from_events(const std::vector<MorganEvent>& events) {
+    BitMapping mapping;
     for (const auto& event : events) {
         mapping.AddEnvironmentMapping(0, event.bit_id, event.atom_id, event.radius);
     }
     return mapping;
 }
 
-OEFPCount count_fingerprint_from_events(
-    FingerprintSpec spec,
-    const std::vector<MorganEvent>& events,
-    const char* overflow_message) {
+CountFingerprint count_fingerprint_from_events(fingerprint::Spec spec,
+                                               const std::vector<MorganEvent>& events,
+                                               const char* overflow_message) {
     std::map<std::uint32_t, std::uint32_t> folded_counts;
     for (const auto& event : events) {
         auto& count = folded_counts[event.bit_id];
@@ -1022,13 +945,12 @@ OEFPCount count_fingerprint_from_events(
         counts.push_back(count);
     }
 
-    return OEFPCount(std::move(spec), std::move(indices), std::move(counts));
+    return CountFingerprint(std::move(spec), std::move(indices), std::move(counts));
 }
 
-DescriptorSet descriptors_from_events(
-    std::shared_ptr<const DescriptorSchema> schema,
-    const std::vector<MorganEvent>& events,
-    const char* overflow_message) {
+descriptor::Row descriptors_from_events(std::shared_ptr<const descriptor::Schema> schema,
+                                        const std::vector<MorganEvent>& events,
+                                        const char* overflow_message) {
     std::map<std::uint32_t, std::uint32_t> raw_counts;
     for (const auto& event : events) {
         auto& count = raw_counts[event.raw_id];
@@ -1047,193 +969,142 @@ DescriptorSet descriptors_from_events(
         counts.push_back(count);
     }
 
-    DescriptorSetBuilder builder(std::move(schema));
-    builder.Set("morgan", DescriptorValue::CountedIntegerKeys(std::move(keys), std::move(counts)));
+    descriptor::RowBuilder builder(std::move(schema));
+    builder.Set("morgan",
+                descriptor::Value::CountedIntegerKeys(std::move(keys), std::move(counts)));
     return builder.Build();
 }
 
 } // namespace
 
-double MorganGenerationProfile::TotalSeconds() const {
-    return graph_seconds + invariant_seconds + radius_zero_seconds + neighborhood_seconds
-           + duplicate_seconds + bit_folding_seconds;
+double MorganProfile::TotalSeconds() const {
+    return graph_seconds + invariant_seconds + radius_zero_seconds + neighborhood_seconds +
+           duplicate_seconds + bit_folding_seconds;
 }
 
-MorganFingerprintResult::MorganFingerprintResult(OEFP fingerprint, OEFPMappingSet mapping)
-    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {
-}
+MappedFingerprint::MappedFingerprint(fingerprint::Fingerprint fingerprint, BitMapping mapping)
+    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {}
 
-OEFP MorganFingerprintResult::Fingerprint() const {
-    return fingerprint_;
-}
+fingerprint::Fingerprint MappedFingerprint::Fingerprint() const { return fingerprint_; }
 
-OEFPMappingSet MorganFingerprintResult::Mapping() const {
-    return mapping_;
-}
+BitMapping MappedFingerprint::Mapping() const { return mapping_; }
 
-MorganSparseFingerprintResult::MorganSparseFingerprintResult(
-    OEFPSparse fingerprint,
-    OEFPMappingSet mapping)
-    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {
-}
+MappedSparseFingerprint::MappedSparseFingerprint(SparseFingerprint fingerprint, BitMapping mapping)
+    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {}
 
-OEFPSparse MorganSparseFingerprintResult::Fingerprint() const {
-    return fingerprint_;
-}
+SparseFingerprint MappedSparseFingerprint::Fingerprint() const { return fingerprint_; }
 
-OEFPMappingSet MorganSparseFingerprintResult::Mapping() const {
-    return mapping_;
-}
+BitMapping MappedSparseFingerprint::Mapping() const { return mapping_; }
 
-MorganCountFingerprintResult::MorganCountFingerprintResult(
-    OEFPCount fingerprint,
-    OEFPMappingSet mapping)
-    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {
-}
+MappedCountFingerprint::MappedCountFingerprint(CountFingerprint fingerprint, BitMapping mapping)
+    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {}
 
-OEFPCount MorganCountFingerprintResult::Fingerprint() const {
-    return fingerprint_;
-}
+CountFingerprint MappedCountFingerprint::Fingerprint() const { return fingerprint_; }
 
-OEFPMappingSet MorganCountFingerprintResult::Mapping() const {
-    return mapping_;
-}
+BitMapping MappedCountFingerprint::Mapping() const { return mapping_; }
 
-MorganSparseCountFingerprintResult::MorganSparseCountFingerprintResult(
-    OEFPCount fingerprint,
-    OEFPMappingSet mapping)
-    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {
-}
+MappedSparseCountFingerprint::MappedSparseCountFingerprint(CountFingerprint fingerprint,
+                                                           BitMapping mapping)
+    : fingerprint_(std::move(fingerprint)), mapping_(std::move(mapping)) {}
 
-OEFPCount MorganSparseCountFingerprintResult::Fingerprint() const {
-    return fingerprint_;
-}
+CountFingerprint MappedSparseCountFingerprint::Fingerprint() const { return fingerprint_; }
 
-OEFPMappingSet MorganSparseCountFingerprintResult::Mapping() const {
-    return mapping_;
-}
+BitMapping MappedSparseCountFingerprint::Mapping() const { return mapping_; }
 
-MorganGenerator::MorganGenerator(MorganOptions options)
-    : options_(std::move(options)) {
+MorganGenerator::MorganGenerator(MorganOptions options) : options_(std::move(options)) {
     validate_options(options_);
-    binary_spec_ = morgan_spec(options_, FingerprintValueType::Binary);
+    binary_spec_ = morgan_spec(options_, ValueType::Binary);
 }
 
-OEFP MorganGenerator::Fingerprint(const OEChem::OEMolBase& mol) const {
+fingerprint::Fingerprint MorganGenerator::Fingerprint(const OEChem::OEMolBase& mol) const {
     if (options_.count_simulation) {
         return make_count_simulated_fingerprint(mol, options_);
     }
     return make_binary_fingerprint_from_events(mol, options_, binary_spec_);
 }
 
-const MorganOptions& MorganGenerator::Options() const {
-    return options_;
-}
+const MorganOptions& MorganGenerator::Options() const { return options_; }
 
-OEFP MakeMorganFingerprint(const OEChem::OEMolBase& mol, const MorganOptions& options) {
+fingerprint::Fingerprint morgan(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     return MorganGenerator(options).Fingerprint(mol);
 }
 
-MorganFingerprintResult MakeMorganFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+MappedFingerprint morgan_with_mapping(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
         return make_count_simulated_fingerprint_with_mapping(mol, options);
     }
 
     const auto events = enumerate_events(mol, options, options.num_bits);
-    OEFP fingerprint(morgan_spec(options, FingerprintValueType::Binary));
+    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::Binary));
     for (const auto& event : events) {
         fingerprint.SetBit(event.bit_id);
     }
 
-    return MorganFingerprintResult(fingerprint, mapping_from_events(events));
+    return MappedFingerprint(fingerprint, mapping_from_events(events));
 }
 
-OEFPCount MakeMorganCountFingerprint(const OEChem::OEMolBase& mol, const MorganOptions& options) {
+CountFingerprint morgan_count(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument("Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(
+            "Morgan count simulation is only supported for binary fingerprints.");
     }
 
     const auto events = enumerate_events(mol, options, options.num_bits);
-    return count_fingerprint_from_events(
-        morgan_spec(options, FingerprintValueType::Counted),
-        events,
-        "Morgan count fingerprint count exceeds uint32 storage.");
+    return count_fingerprint_from_events(morgan_spec(options, ValueType::Counted), events,
+                                         "Morgan count fingerprint count exceeds uint32 storage.");
 }
 
-MorganCountFingerprintResult MakeMorganCountFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+MappedCountFingerprint morgan_count_with_mapping(const OEChem::OEMolBase& mol,
+                                                 const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument("Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(
+            "Morgan count simulation is only supported for binary fingerprints.");
     }
 
     const auto events = enumerate_events(mol, options, options.num_bits);
-    return MorganCountFingerprintResult(
-        count_fingerprint_from_events(
-            morgan_spec(options, FingerprintValueType::Counted),
-            events,
-            "Morgan count fingerprint count exceeds uint32 storage."),
+    return MappedCountFingerprint(
+        count_fingerprint_from_events(morgan_spec(options, ValueType::Counted), events,
+                                      "Morgan count fingerprint count exceeds uint32 storage."),
         mapping_from_events(events));
 }
 
-OEFPCount MakeMorganSparseCountFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+CountFingerprint morgan_sparse_count(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument("Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(
+            "Morgan count simulation is only supported for binary fingerprints.");
     }
 
     const auto events = enumerate_events(mol, options, UNFOLDED_MORGAN_IDS);
     return count_fingerprint_from_events(
-        morgan_sparse_count_spec(options),
-        events,
+        morgan_sparse_count_spec(options), events,
         "Morgan sparse count fingerprint count exceeds uint32 storage.");
 }
 
-MorganSparseCountFingerprintResult MakeMorganSparseCountFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+MappedSparseCountFingerprint morgan_sparse_count_with_mapping(const OEChem::OEMolBase& mol,
+                                                              const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument("Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(
+            "Morgan count simulation is only supported for binary fingerprints.");
     }
 
     const auto events = enumerate_events(mol, options, UNFOLDED_MORGAN_IDS);
-    return MorganSparseCountFingerprintResult(
+    return MappedSparseCountFingerprint(
         count_fingerprint_from_events(
-            morgan_sparse_count_spec(options),
-            events,
+            morgan_sparse_count_spec(options), events,
             "Morgan sparse count fingerprint count exceeds uint32 storage."),
         mapping_from_events(events));
 }
 
-DescriptorSet MakeMorganDescriptors(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+SparseFingerprint morgan_sparse(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument("Morgan count simulation is only supported for binary fingerprints.");
-    }
-
-    const auto events = enumerate_events(mol, options, UNFOLDED_MORGAN_IDS);
-    return descriptors_from_events(
-        morgan_descriptor_schema(options),
-        events,
-        "Morgan descriptor count exceeds uint32 storage.");
-}
-
-OEFPSparse MakeMorganSparseFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
-    validate_options(options);
-    if (options.count_simulation) {
-        throw std::invalid_argument("Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(
+            "Morgan count simulation is only supported for binary fingerprints.");
     }
 
     std::set<std::uint32_t> raw_ids;
@@ -1247,15 +1118,15 @@ OEFPSparse MakeMorganSparseFingerprint(
         indices.push_back(raw_id);
     }
 
-    return OEFPSparse(morgan_sparse_binary_spec(options), std::move(indices));
+    return SparseFingerprint(morgan_sparse_binary_spec(options), std::move(indices));
 }
 
-MorganSparseFingerprintResult MakeMorganSparseFingerprintWithMapping(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+MappedSparseFingerprint morgan_sparse_with_mapping(const OEChem::OEMolBase& mol,
+                                                   const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument("Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(
+            "Morgan count simulation is only supported for binary fingerprints.");
     }
 
     const auto events = enumerate_events(mol, options, UNFOLDED_MORGAN_IDS);
@@ -1270,18 +1141,36 @@ MorganSparseFingerprintResult MakeMorganSparseFingerprintWithMapping(
         indices.push_back(raw_id);
     }
 
-    return MorganSparseFingerprintResult(
-        OEFPSparse(morgan_sparse_binary_spec(options), std::move(indices)),
+    return MappedSparseFingerprint(
+        SparseFingerprint(morgan_sparse_binary_spec(options), std::move(indices)),
         mapping_from_events(events));
 }
 
-MorganGenerationProfile ProfileMorganFingerprint(
-    const OEChem::OEMolBase& mol,
-    const MorganOptions& options) {
+MorganProfile profile_morgan(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
-    MorganGenerationProfile profile;
+    MorganProfile profile;
     static_cast<void>(make_profiled_fingerprint_from_events(mol, options, profile));
     return profile;
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint
+
+namespace vallis::chem::descriptor {
+
+// Declared in descriptor/counted_keys.h. Defined here because it shares the
+// generator's private feature enumeration in this file's unnamed namespace.
+Row morgan(const OEChem::OEMolBase& mol, const fingerprint::MorganOptions& options) {
+    fingerprint::validate_options(options);
+    if (options.count_simulation) {
+        throw std::invalid_argument(
+            "Morgan count simulation is only supported for binary fingerprints.");
+    }
+
+    const auto events =
+        fingerprint::enumerate_events(mol, options, fingerprint::UNFOLDED_MORGAN_IDS);
+    return fingerprint::descriptors_from_events(fingerprint::morgan_descriptor_schema(options),
+                                                events,
+                                                "Morgan descriptor count exceeds uint32 storage.");
+}
+
+} // namespace vallis::chem::descriptor

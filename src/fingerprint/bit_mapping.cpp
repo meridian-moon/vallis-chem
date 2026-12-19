@@ -5,25 +5,20 @@
 #include <stdexcept>
 #include <utility>
 
-namespace OEFP {
+namespace vallis::chem::fingerprint {
 
-OEFPBitEnvironment::OEFPBitEnvironment(std::uint32_t atom_id, std::uint32_t radius)
-    : atom_id_(atom_id), radius_(radius) {
-}
+BitEnvironment::BitEnvironment(std::uint32_t atom_id, std::uint32_t radius)
+    : atom_id_(atom_id), radius_(radius) {}
 
-std::uint32_t OEFPBitEnvironment::AtomId() const {
-    return atom_id_;
-}
+std::uint32_t BitEnvironment::AtomId() const { return atom_id_; }
 
-std::uint32_t OEFPBitEnvironment::Radius() const {
-    return radius_;
-}
+std::uint32_t BitEnvironment::Radius() const { return radius_; }
 
-void OEFPAnnotationSet::SetBitLabel(std::uint64_t bit_id, std::string label) {
+void BitLabels::SetBitLabel(std::uint64_t bit_id, std::string label) {
     bit_labels_[bit_id] = std::move(label);
 }
 
-std::string OEFPAnnotationSet::BitLabel(std::uint64_t bit_id) const {
+std::string BitLabels::BitLabel(std::uint64_t bit_id) const {
     const auto found = bit_labels_.find(bit_id);
     if (found == bit_labels_.end()) {
         return {};
@@ -31,24 +26,17 @@ std::string OEFPAnnotationSet::BitLabel(std::uint64_t bit_id) const {
     return found->second;
 }
 
-void OEFPMappingSet::AddAtomMapping(
-    std::size_t row,
-    std::uint64_t bit_id,
-    std::vector<std::uint32_t> atom_ids) {
+void BitMapping::AddAtomMapping(std::size_t row, std::uint64_t bit_id,
+                                std::vector<std::uint32_t> atom_ids) {
     atom_mappings_[{row, bit_id}] = std::move(atom_ids);
 }
 
-void OEFPMappingSet::AddEnvironmentMapping(
-    std::size_t row,
-    std::uint64_t bit_id,
-    std::uint32_t atom_id,
-    std::uint32_t radius) {
+void BitMapping::AddEnvironmentMapping(std::size_t row, std::uint64_t bit_id, std::uint32_t atom_id,
+                                       std::uint32_t radius) {
     environment_mappings_[{row, bit_id}].emplace_back(atom_id, radius);
 }
 
-std::vector<std::uint32_t> OEFPMappingSet::AtomsForBit(
-    std::size_t row,
-    std::uint64_t bit_id) const {
+std::vector<std::uint32_t> BitMapping::AtomsForBit(std::size_t row, std::uint64_t bit_id) const {
     const auto found = atom_mappings_.find({row, bit_id});
     if (found != atom_mappings_.end()) {
         return found->second;
@@ -67,9 +55,8 @@ std::vector<std::uint32_t> OEFPMappingSet::AtomsForBit(
     return atoms;
 }
 
-std::vector<OEFPBitEnvironment> OEFPMappingSet::EnvironmentsForBit(
-    std::size_t row,
-    std::uint64_t bit_id) const {
+std::vector<BitEnvironment> BitMapping::EnvironmentsForBit(std::size_t row,
+                                                           std::uint64_t bit_id) const {
     const auto found = environment_mappings_.find({row, bit_id});
     if (found == environment_mappings_.end()) {
         return {};
@@ -77,9 +64,8 @@ std::vector<OEFPBitEnvironment> OEFPMappingSet::EnvironmentsForBit(
     return found->second;
 }
 
-std::vector<std::uint32_t> OEFPMappingSet::EnvironmentAtomIdsForBit(
-    std::size_t row,
-    std::uint64_t bit_id) const {
+std::vector<std::uint32_t> BitMapping::EnvironmentAtomIdsForBit(std::size_t row,
+                                                                std::uint64_t bit_id) const {
     const auto environments = EnvironmentsForBit(row, bit_id);
     std::vector<std::uint32_t> atom_ids;
     atom_ids.reserve(environments.size());
@@ -89,9 +75,8 @@ std::vector<std::uint32_t> OEFPMappingSet::EnvironmentAtomIdsForBit(
     return atom_ids;
 }
 
-std::vector<std::uint32_t> OEFPMappingSet::EnvironmentRadiiForBit(
-    std::size_t row,
-    std::uint64_t bit_id) const {
+std::vector<std::uint32_t> BitMapping::EnvironmentRadiiForBit(std::size_t row,
+                                                              std::uint64_t bit_id) const {
     const auto environments = EnvironmentsForBit(row, bit_id);
     std::vector<std::uint32_t> radii;
     radii.reserve(environments.size());
@@ -101,7 +86,7 @@ std::vector<std::uint32_t> OEFPMappingSet::EnvironmentRadiiForBit(
     return radii;
 }
 
-std::vector<std::uint64_t> OEFPMappingSet::BitIds(std::size_t row) const {
+std::vector<std::uint64_t> BitMapping::BitIds(std::size_t row) const {
     std::vector<std::uint64_t> bit_ids;
     for (const auto& [key, environments] : environment_mappings_) {
         if (key.first == row && !environments.empty()) {
@@ -109,8 +94,8 @@ std::vector<std::uint64_t> OEFPMappingSet::BitIds(std::size_t row) const {
         }
     }
     for (const auto& [key, atoms] : atom_mappings_) {
-        if (key.first == row && !atoms.empty()
-            && environment_mappings_.find(key) == environment_mappings_.end()) {
+        if (key.first == row && !atoms.empty() &&
+            environment_mappings_.find(key) == environment_mappings_.end()) {
             bit_ids.push_back(key.second);
         }
     }
@@ -119,7 +104,7 @@ std::vector<std::uint64_t> OEFPMappingSet::BitIds(std::size_t row) const {
     return bit_ids;
 }
 
-std::vector<std::uint32_t> OEFPMappingSet::BitIds32(std::size_t row) const {
+std::vector<std::uint32_t> BitMapping::BitIds32(std::size_t row) const {
     const auto bit_ids = BitIds(row);
     std::vector<std::uint32_t> bit_ids32;
     bit_ids32.reserve(bit_ids.size());
@@ -132,12 +117,10 @@ std::vector<std::uint32_t> OEFPMappingSet::BitIds32(std::size_t row) const {
     return bit_ids32;
 }
 
-bool operator==(const OEFPBitEnvironment& lhs, const OEFPBitEnvironment& rhs) {
+bool operator==(const BitEnvironment& lhs, const BitEnvironment& rhs) {
     return lhs.AtomId() == rhs.AtomId() && lhs.Radius() == rhs.Radius();
 }
 
-bool operator!=(const OEFPBitEnvironment& lhs, const OEFPBitEnvironment& rhs) {
-    return !(lhs == rhs);
-}
+bool operator!=(const BitEnvironment& lhs, const BitEnvironment& rhs) { return !(lhs == rhs); }
 
-} // namespace OEFP
+} // namespace vallis::chem::fingerprint

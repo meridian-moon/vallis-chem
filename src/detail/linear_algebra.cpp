@@ -6,8 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace OEFP {
-namespace detail {
+namespace vallis::chem::detail {
 namespace {
 
 /// \brief Apply one Jacobi rotation at (\p p, \p q) to \p matrix and \p vectors.
@@ -56,9 +55,8 @@ void apply_jacobi_rotation(std::vector<double>& matrix, std::vector<double>& vec
 
 } // namespace
 
-std::optional<SymmetricEigensystem> symmetric_eigensystem_jacobi(
-    std::vector<double> matrix,
-    std::size_t dimension) {
+std::optional<SymmetricEigensystem> symmetric_eigensystem_jacobi(std::vector<double> matrix,
+                                                                 std::size_t dimension) {
     SymmetricEigensystem eigensystem;
     if (dimension == 0u) {
         return eigensystem;
@@ -114,19 +112,16 @@ std::optional<SymmetricEigensystem> symmetric_eigensystem_jacobi(
     return std::nullopt;
 }
 
-std::optional<SymmetricEigensystem> symmetric_eigensystem_cyclic(
-    std::vector<double> matrix,
-    std::size_t dimension) {
+std::optional<SymmetricEigensystem> symmetric_eigensystem_cyclic(std::vector<double> matrix,
+                                                                 std::size_t dimension) {
     return symmetric_eigensystem_jacobi(std::move(matrix), dimension);
 }
 
-PseudoInverseResult pseudo_inverse_symmetric(
-    const std::vector<double>& matrix,
-    std::size_t dimension,
-    double rcond) {
+PseudoInverseResult pseudo_inverse_symmetric(const std::vector<double>& matrix,
+                                             std::size_t dimension, double rcond) {
     // This function is the sole owner of the rcond and rank contracts. Task 10's
-    // InverseCovarianceMatrix documents both to its own callers and adds no checks of its
-    // own, so every guard the public API promises has to live here.
+    // descriptor::inverse_covariance_matrix documents both to its own callers and adds no checks of
+    // its own, so every guard the public API promises has to live here.
     if (dimension == 0u) {
         throw std::invalid_argument("Pseudo-inverse requires a non-empty matrix.");
     }
@@ -189,9 +184,9 @@ PseudoInverseResult pseudo_inverse_symmetric(
         throw std::runtime_error("Symmetric eigendecomposition did not converge.");
     }
 
-    const auto effective_rcond = rcond > 0.0
-        ? rcond
-        : std::numeric_limits<double>::epsilon() * static_cast<double>(dimension);
+    const auto effective_rcond =
+        rcond > 0.0 ? rcond
+                    : std::numeric_limits<double>::epsilon() * static_cast<double>(dimension);
 
     // The cutoff and the retention test below both stay in the scaled domain. The cutoff is
     // relative, so the power-of-two scale divides out of the comparison exactly and the
@@ -253,5 +248,4 @@ PseudoInverseResult pseudo_inverse_symmetric(
     return result;
 }
 
-} // namespace detail
-} // namespace OEFP
+} // namespace vallis::chem::detail

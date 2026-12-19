@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 namespace {
 
 constexpr const char* kFormatVersion = "1";
@@ -26,136 +26,136 @@ constexpr const char* kDescriptorSchemaJsonKey = "oefp.descriptor_schema_json";
 constexpr const char* kFormatVersionKey = "oefp.format_version";
 constexpr const char* kRowIdsJsonKey = "oefp.row_ids_json";
 
-bool is_scalar_kind(DescriptorValueKind kind) {
+bool is_scalar_kind(ValueKind kind) {
     switch (kind) {
-    case DescriptorValueKind::Bool:
-    case DescriptorValueKind::Int:
-    case DescriptorValueKind::Float:
-    case DescriptorValueKind::String:
-        return true;
-    case DescriptorValueKind::FloatVector:
-    case DescriptorValueKind::IntVector:
-    case DescriptorValueKind::FloatMatrix:
-    case DescriptorValueKind::IntMatrix:
-    case DescriptorValueKind::CountedStringKeys:
-    case DescriptorValueKind::CountedIntegerKeys:
-    case DescriptorValueKind::CountedFloatKeys:
-    case DescriptorValueKind::DenseBinaryFingerprint:
-    case DescriptorValueKind::SparseBinaryFingerprint:
-    case DescriptorValueKind::DenseCountFingerprint:
-    case DescriptorValueKind::SparseCountFingerprint:
-        return false;
+        case ValueKind::Bool:
+        case ValueKind::Int:
+        case ValueKind::Float:
+        case ValueKind::String:
+            return true;
+        case ValueKind::FloatVector:
+        case ValueKind::IntVector:
+        case ValueKind::FloatMatrix:
+        case ValueKind::IntMatrix:
+        case ValueKind::CountedStringKeys:
+        case ValueKind::CountedIntegerKeys:
+        case ValueKind::CountedFloatKeys:
+        case ValueKind::DenseBinaryFingerprint:
+        case ValueKind::SparseBinaryFingerprint:
+        case ValueKind::DenseCountFingerprint:
+        case ValueKind::SparseCountFingerprint:
+            return false;
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");
 }
 
-const char* kind_token(DescriptorValueKind kind) {
+const char* kind_token(ValueKind kind) {
     switch (kind) {
-    case DescriptorValueKind::Bool:
-        return "bool";
-    case DescriptorValueKind::Int:
-        return "int";
-    case DescriptorValueKind::Float:
-        return "float";
-    case DescriptorValueKind::String:
-        return "string";
-    case DescriptorValueKind::FloatVector:
-        return "float_vector";
-    case DescriptorValueKind::IntVector:
-        return "int_vector";
-    case DescriptorValueKind::FloatMatrix:
-        return "float_matrix";
-    case DescriptorValueKind::IntMatrix:
-        return "int_matrix";
-    case DescriptorValueKind::CountedStringKeys:
-        return "counted_string_keys";
-    case DescriptorValueKind::CountedIntegerKeys:
-        return "counted_integer_keys";
-    case DescriptorValueKind::CountedFloatKeys:
-        return "counted_float_keys";
-    case DescriptorValueKind::DenseBinaryFingerprint:
-        return "dense_binary_fingerprint";
-    case DescriptorValueKind::SparseBinaryFingerprint:
-        return "sparse_binary_fingerprint";
-    case DescriptorValueKind::DenseCountFingerprint:
-        return "dense_count_fingerprint";
-    case DescriptorValueKind::SparseCountFingerprint:
-        return "sparse_count_fingerprint";
+        case ValueKind::Bool:
+            return "bool";
+        case ValueKind::Int:
+            return "int";
+        case ValueKind::Float:
+            return "float";
+        case ValueKind::String:
+            return "string";
+        case ValueKind::FloatVector:
+            return "float_vector";
+        case ValueKind::IntVector:
+            return "int_vector";
+        case ValueKind::FloatMatrix:
+            return "float_matrix";
+        case ValueKind::IntMatrix:
+            return "int_matrix";
+        case ValueKind::CountedStringKeys:
+            return "counted_string_keys";
+        case ValueKind::CountedIntegerKeys:
+            return "counted_integer_keys";
+        case ValueKind::CountedFloatKeys:
+            return "counted_float_keys";
+        case ValueKind::DenseBinaryFingerprint:
+            return "dense_binary_fingerprint";
+        case ValueKind::SparseBinaryFingerprint:
+            return "sparse_binary_fingerprint";
+        case ValueKind::DenseCountFingerprint:
+            return "dense_count_fingerprint";
+        case ValueKind::SparseCountFingerprint:
+            return "sparse_count_fingerprint";
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");
 }
 
-DescriptorValueKind kind_from_token(const std::string& token) {
+ValueKind kind_from_token(const std::string& token) {
     if (token == "bool") {
-        return DescriptorValueKind::Bool;
+        return ValueKind::Bool;
     }
     if (token == "int") {
-        return DescriptorValueKind::Int;
+        return ValueKind::Int;
     }
     if (token == "float") {
-        return DescriptorValueKind::Float;
+        return ValueKind::Float;
     }
     if (token == "string") {
-        return DescriptorValueKind::String;
+        return ValueKind::String;
     }
     if (token == "float_vector") {
-        return DescriptorValueKind::FloatVector;
+        return ValueKind::FloatVector;
     }
     if (token == "int_vector") {
-        return DescriptorValueKind::IntVector;
+        return ValueKind::IntVector;
     }
     if (token == "float_matrix") {
-        return DescriptorValueKind::FloatMatrix;
+        return ValueKind::FloatMatrix;
     }
     if (token == "int_matrix") {
-        return DescriptorValueKind::IntMatrix;
+        return ValueKind::IntMatrix;
     }
     if (token == "counted_string_keys") {
-        return DescriptorValueKind::CountedStringKeys;
+        return ValueKind::CountedStringKeys;
     }
     if (token == "counted_integer_keys") {
-        return DescriptorValueKind::CountedIntegerKeys;
+        return ValueKind::CountedIntegerKeys;
     }
     if (token == "counted_float_keys") {
-        return DescriptorValueKind::CountedFloatKeys;
+        return ValueKind::CountedFloatKeys;
     }
     if (token == "dense_binary_fingerprint") {
-        return DescriptorValueKind::DenseBinaryFingerprint;
+        return ValueKind::DenseBinaryFingerprint;
     }
     if (token == "sparse_binary_fingerprint") {
-        return DescriptorValueKind::SparseBinaryFingerprint;
+        return ValueKind::SparseBinaryFingerprint;
     }
     if (token == "dense_count_fingerprint") {
-        return DescriptorValueKind::DenseCountFingerprint;
+        return ValueKind::DenseCountFingerprint;
     }
     if (token == "sparse_count_fingerprint") {
-        return DescriptorValueKind::SparseCountFingerprint;
+        return ValueKind::SparseCountFingerprint;
     }
     throw std::invalid_argument("Descriptor schema metadata contains an invalid value kind.");
 }
 
-std::shared_ptr<arrow::DataType> arrow_type_for(DescriptorValueKind kind) {
+std::shared_ptr<arrow::DataType> arrow_type_for(ValueKind kind) {
     switch (kind) {
-    case DescriptorValueKind::Bool:
-        return arrow::boolean();
-    case DescriptorValueKind::Int:
-        return arrow::int64();
-    case DescriptorValueKind::Float:
-        return arrow::float64();
-    case DescriptorValueKind::String:
-        return arrow::utf8();
-    case DescriptorValueKind::FloatVector:
-    case DescriptorValueKind::IntVector:
-    case DescriptorValueKind::FloatMatrix:
-    case DescriptorValueKind::IntMatrix:
-    case DescriptorValueKind::CountedStringKeys:
-    case DescriptorValueKind::CountedIntegerKeys:
-    case DescriptorValueKind::CountedFloatKeys:
-    case DescriptorValueKind::DenseBinaryFingerprint:
-    case DescriptorValueKind::SparseBinaryFingerprint:
-    case DescriptorValueKind::DenseCountFingerprint:
-    case DescriptorValueKind::SparseCountFingerprint:
-        break;
+        case ValueKind::Bool:
+            return arrow::boolean();
+        case ValueKind::Int:
+            return arrow::int64();
+        case ValueKind::Float:
+            return arrow::float64();
+        case ValueKind::String:
+            return arrow::utf8();
+        case ValueKind::FloatVector:
+        case ValueKind::IntVector:
+        case ValueKind::FloatMatrix:
+        case ValueKind::IntMatrix:
+        case ValueKind::CountedStringKeys:
+        case ValueKind::CountedIntegerKeys:
+        case ValueKind::CountedFloatKeys:
+        case ValueKind::DenseBinaryFingerprint:
+        case ValueKind::SparseBinaryFingerprint:
+        case ValueKind::DenseCountFingerprint:
+        case ValueKind::SparseCountFingerprint:
+            break;
     }
     throw std::invalid_argument("Descriptor kind cannot be represented as a scalar Arrow type.");
 }
@@ -177,30 +177,30 @@ std::string escape_json(const std::string& text) {
     escaped.reserve(text.size());
     for (const auto ch : text) {
         switch (ch) {
-        case '"':
-            escaped += "\\\"";
-            break;
-        case '\\':
-            escaped += "\\\\";
-            break;
-        case '\b':
-            escaped += "\\b";
-            break;
-        case '\f':
-            escaped += "\\f";
-            break;
-        case '\n':
-            escaped += "\\n";
-            break;
-        case '\r':
-            escaped += "\\r";
-            break;
-        case '\t':
-            escaped += "\\t";
-            break;
-        default:
-            escaped.push_back(ch);
-            break;
+            case '"':
+                escaped += "\\\"";
+                break;
+            case '\\':
+                escaped += "\\\\";
+                break;
+            case '\b':
+                escaped += "\\b";
+                break;
+            case '\f':
+                escaped += "\\f";
+                break;
+            case '\n':
+                escaped += "\\n";
+                break;
+            case '\r':
+                escaped += "\\r";
+                break;
+            case '\t':
+                escaped += "\\t";
+                break;
+            default:
+                escaped.push_back(ch);
+                break;
         }
     }
     return escaped;
@@ -214,7 +214,7 @@ void append_json_string_field(std::string& json, const char* name, const std::st
     json += '"';
 }
 
-std::string schema_to_json(const DescriptorSchema& schema) {
+std::string schema_to_json(const descriptor::Schema& schema) {
     std::string json = "{\"definitions\":[";
     for (std::size_t index = 0; index < schema.Size(); ++index) {
         if (index != 0u) {
@@ -278,12 +278,10 @@ std::string string_vector_to_json(const std::vector<std::string>& values) {
 
 class SchemaJsonParser {
 public:
-    explicit SchemaJsonParser(std::string json)
-        : json_(std::move(json)) {
-    }
+    explicit SchemaJsonParser(std::string json) : json_(std::move(json)) {}
 
-    std::shared_ptr<const DescriptorSchema> Parse() {
-        DescriptorSchemaBuilder builder;
+    std::shared_ptr<const descriptor::Schema> Parse() {
+        SchemaBuilder builder;
         Expect('{');
         ExpectString("definitions");
         Expect(':');
@@ -303,8 +301,8 @@ private:
     std::string json_;
     std::size_t offset_ = 0u;
 
-    DescriptorDefinition ParseDefinition() {
-        DescriptorDefinition definition;
+    descriptor::Definition ParseDefinition() {
+        descriptor::Definition definition;
         Expect('{');
         definition.name = ParseNamedString("name");
         Expect(',');
@@ -332,7 +330,7 @@ private:
         }
         ExpectString("prerequisites");
         Expect(':');
-        definition.prerequisites = static_cast<DescriptorPrerequisites>(ParseUnsigned());
+        definition.prerequisites = static_cast<Prerequisites>(ParseUnsigned());
         Expect(',');
         ExpectString("shape");
         Expect(':');
@@ -341,11 +339,11 @@ private:
         return definition;
     }
 
-    std::optional<DescriptorShape> ParseShape() {
+    std::optional<descriptor::Shape> ParseShape() {
         if (ConsumeNull()) {
             return std::nullopt;
         }
-        DescriptorShape shape;
+        descriptor::Shape shape;
         Expect('[');
         if (!Consume(']')) {
             do {
@@ -393,28 +391,29 @@ private:
             }
             const auto escaped = json_[offset_++];
             switch (escaped) {
-            case '"':
-            case '\\':
-            case '/':
-                value.push_back(escaped);
-                break;
-            case 'b':
-                value.push_back('\b');
-                break;
-            case 'f':
-                value.push_back('\f');
-                break;
-            case 'n':
-                value.push_back('\n');
-                break;
-            case 'r':
-                value.push_back('\r');
-                break;
-            case 't':
-                value.push_back('\t');
-                break;
-            default:
-                throw std::invalid_argument("Descriptor schema metadata contains invalid JSON.");
+                case '"':
+                case '\\':
+                case '/':
+                    value.push_back(escaped);
+                    break;
+                case 'b':
+                    value.push_back('\b');
+                    break;
+                case 'f':
+                    value.push_back('\f');
+                    break;
+                case 'n':
+                    value.push_back('\n');
+                    break;
+                case 'r':
+                    value.push_back('\r');
+                    break;
+                case 't':
+                    value.push_back('\t');
+                    break;
+                default:
+                    throw std::invalid_argument(
+                        "Descriptor schema metadata contains invalid JSON.");
             }
         }
         throw std::invalid_argument("Descriptor schema metadata contains invalid JSON.");
@@ -486,9 +485,7 @@ private:
 
 class StringArrayJsonParser {
 public:
-    explicit StringArrayJsonParser(std::string json)
-        : json_(std::move(json)) {
-    }
+    explicit StringArrayJsonParser(std::string json) : json_(std::move(json)) {}
 
     std::vector<std::string> Parse() {
         std::vector<std::string> values;
@@ -525,28 +522,29 @@ private:
             }
             const auto escaped = json_[offset_++];
             switch (escaped) {
-            case '"':
-            case '\\':
-            case '/':
-                value.push_back(escaped);
-                break;
-            case 'b':
-                value.push_back('\b');
-                break;
-            case 'f':
-                value.push_back('\f');
-                break;
-            case 'n':
-                value.push_back('\n');
-                break;
-            case 'r':
-                value.push_back('\r');
-                break;
-            case 't':
-                value.push_back('\t');
-                break;
-            default:
-                throw std::invalid_argument("Descriptor row id metadata contains invalid JSON.");
+                case '"':
+                case '\\':
+                case '/':
+                    value.push_back(escaped);
+                    break;
+                case 'b':
+                    value.push_back('\b');
+                    break;
+                case 'f':
+                    value.push_back('\f');
+                    break;
+                case 'n':
+                    value.push_back('\n');
+                    break;
+                case 'r':
+                    value.push_back('\r');
+                    break;
+                case 't':
+                    value.push_back('\t');
+                    break;
+                default:
+                    throw std::invalid_argument(
+                        "Descriptor row id metadata contains invalid JSON.");
             }
         }
         throw std::invalid_argument("Descriptor row id metadata contains invalid JSON.");
@@ -585,7 +583,7 @@ private:
     }
 };
 
-std::shared_ptr<const DescriptorSchema> schema_from_metadata(
+std::shared_ptr<const descriptor::Schema> schema_from_metadata(
     const std::shared_ptr<const arrow::KeyValueMetadata>& metadata) {
     if (metadata == nullptr) {
         throw std::invalid_argument("Arrow schema is missing OEFP descriptor metadata.");
@@ -595,7 +593,8 @@ std::shared_ptr<const DescriptorSchema> schema_from_metadata(
     }
     const auto version = metadata->Get(kFormatVersionKey).ValueOrDie();
     if (version != kFormatVersion) {
-        throw std::invalid_argument("Arrow schema has an unsupported OEFP descriptor format version.");
+        throw std::invalid_argument(
+            "Arrow schema has an unsupported OEFP descriptor format version.");
     }
     if (!metadata->Contains(kDescriptorSchemaJsonKey)) {
         throw std::invalid_argument("Arrow schema is missing OEFP descriptor schema metadata.");
@@ -606,14 +605,14 @@ std::shared_ptr<const DescriptorSchema> schema_from_metadata(
     }
     const auto schema_id = metadata->Get(kSchemaIdKey).ValueOrDie();
     if (schema_id != schema->SchemaId()) {
-        throw std::invalid_argument("Arrow schema OEFP descriptor schema id does not match metadata.");
+        throw std::invalid_argument(
+            "Arrow schema OEFP descriptor schema id does not match metadata.");
     }
     return schema;
 }
 
 std::vector<std::string> row_ids_from_metadata(
-    const std::shared_ptr<const arrow::KeyValueMetadata>& metadata,
-    std::int64_t row_count) {
+    const std::shared_ptr<const arrow::KeyValueMetadata>& metadata, std::int64_t row_count) {
     if (metadata == nullptr || !metadata->Contains(kRowIdsJsonKey)) {
         return std::vector<std::string>(static_cast<std::size_t>(row_count));
     }
@@ -630,7 +629,7 @@ std::shared_ptr<arrow::Array> finish_array(arrow::ArrayBuilder& builder) {
     return array;
 }
 
-std::shared_ptr<arrow::Array> build_bool_array(const DescriptorBatch& batch, const std::string& name) {
+std::shared_ptr<arrow::Array> build_bool_array(const Batch& batch, const std::string& name) {
     arrow::BooleanBuilder builder;
     const auto values = batch.BoolColumn(name);
     const auto validity = batch.ColumnValidity(name);
@@ -645,7 +644,7 @@ std::shared_ptr<arrow::Array> build_bool_array(const DescriptorBatch& batch, con
     return finish_array(builder);
 }
 
-std::shared_ptr<arrow::Array> build_int_array(const DescriptorBatch& batch, const std::string& name) {
+std::shared_ptr<arrow::Array> build_int_array(const Batch& batch, const std::string& name) {
     arrow::Int64Builder builder;
     const auto values = batch.IntColumn(name);
     const auto validity = batch.ColumnValidity(name);
@@ -659,7 +658,7 @@ std::shared_ptr<arrow::Array> build_int_array(const DescriptorBatch& batch, cons
     return finish_array(builder);
 }
 
-std::shared_ptr<arrow::Array> build_float_array(const DescriptorBatch& batch, const std::string& name) {
+std::shared_ptr<arrow::Array> build_float_array(const Batch& batch, const std::string& name) {
     arrow::DoubleBuilder builder;
     const auto values = batch.FloatColumn(name);
     const auto validity = batch.ColumnValidity(name);
@@ -673,7 +672,7 @@ std::shared_ptr<arrow::Array> build_float_array(const DescriptorBatch& batch, co
     return finish_array(builder);
 }
 
-std::shared_ptr<arrow::Array> build_string_array(const DescriptorBatch& batch, const std::string& name) {
+std::shared_ptr<arrow::Array> build_string_array(const Batch& batch, const std::string& name) {
     arrow::StringBuilder builder;
     const auto values = batch.StringColumn(name);
     const auto validity = batch.ColumnValidity(name);
@@ -687,18 +686,19 @@ std::shared_ptr<arrow::Array> build_string_array(const DescriptorBatch& batch, c
     return finish_array(builder);
 }
 
-void validate_arrow_batch_schema(
-    const std::shared_ptr<arrow::RecordBatch>& batch,
-    const DescriptorSchema& descriptor_schema) {
+void validate_arrow_batch_schema(const std::shared_ptr<arrow::RecordBatch>& batch,
+                                 const descriptor::Schema& descriptor_schema) {
     check_arrow_status(batch->ValidateFull());
     if (static_cast<std::size_t>(batch->num_columns()) != descriptor_schema.Size()) {
-        throw std::invalid_argument("Arrow record batch column count does not match descriptor schema.");
+        throw std::invalid_argument(
+            "Arrow record batch column count does not match descriptor schema.");
     }
     for (std::size_t column_index = 0; column_index < descriptor_schema.Size(); ++column_index) {
         const auto& definition = descriptor_schema.Definition(column_index);
         const auto field = batch->schema()->field(static_cast<int>(column_index));
         if (field->name() != definition.name) {
-            throw std::invalid_argument("Arrow record batch columns do not match descriptor schema.");
+            throw std::invalid_argument(
+                "Arrow record batch columns do not match descriptor schema.");
         }
         if (!field->type()->Equals(arrow_type_for(definition.value_kind))) {
             throw std::invalid_argument("Arrow field type does not match descriptor schema.");
@@ -706,59 +706,60 @@ void validate_arrow_batch_schema(
     }
 }
 
-DescriptorValue value_from_array(
-    const std::shared_ptr<arrow::Array>& array,
-    DescriptorValueKind kind,
-    std::int64_t row,
-    const std::string& name) {
+descriptor::Value value_from_array(const std::shared_ptr<arrow::Array>& array, ValueKind kind,
+                                   std::int64_t row, const std::string& name) {
     switch (kind) {
-    case DescriptorValueKind::Bool: {
-        const auto typed = std::dynamic_pointer_cast<arrow::BooleanArray>(array);
-        if (typed == nullptr) {
-            throw std::invalid_argument("Arrow column type does not match descriptor bool column.");
+        case ValueKind::Bool: {
+            const auto typed = std::dynamic_pointer_cast<arrow::BooleanArray>(array);
+            if (typed == nullptr) {
+                throw std::invalid_argument(
+                    "Arrow column type does not match descriptor bool column.");
+            }
+            return descriptor::Value::Bool(typed->Value(row));
         }
-        return DescriptorValue::Bool(typed->Value(row));
-    }
-    case DescriptorValueKind::Int: {
-        const auto typed = std::dynamic_pointer_cast<arrow::Int64Array>(array);
-        if (typed == nullptr) {
-            throw std::invalid_argument("Arrow column type does not match descriptor int column.");
+        case ValueKind::Int: {
+            const auto typed = std::dynamic_pointer_cast<arrow::Int64Array>(array);
+            if (typed == nullptr) {
+                throw std::invalid_argument(
+                    "Arrow column type does not match descriptor int column.");
+            }
+            return descriptor::Value::Int(typed->Value(row));
         }
-        return DescriptorValue::Int(typed->Value(row));
-    }
-    case DescriptorValueKind::Float: {
-        const auto typed = std::dynamic_pointer_cast<arrow::DoubleArray>(array);
-        if (typed == nullptr) {
-            throw std::invalid_argument("Arrow column type does not match descriptor float column.");
+        case ValueKind::Float: {
+            const auto typed = std::dynamic_pointer_cast<arrow::DoubleArray>(array);
+            if (typed == nullptr) {
+                throw std::invalid_argument(
+                    "Arrow column type does not match descriptor float column.");
+            }
+            return descriptor::Value::Float(typed->Value(row));
         }
-        return DescriptorValue::Float(typed->Value(row));
-    }
-    case DescriptorValueKind::String: {
-        const auto typed = std::dynamic_pointer_cast<arrow::StringArray>(array);
-        if (typed == nullptr) {
-            throw std::invalid_argument("Arrow column type does not match descriptor string column.");
+        case ValueKind::String: {
+            const auto typed = std::dynamic_pointer_cast<arrow::StringArray>(array);
+            if (typed == nullptr) {
+                throw std::invalid_argument(
+                    "Arrow column type does not match descriptor string column.");
+            }
+            return descriptor::Value::String(typed->GetString(row));
         }
-        return DescriptorValue::String(typed->GetString(row));
-    }
-    case DescriptorValueKind::FloatVector:
-    case DescriptorValueKind::IntVector:
-    case DescriptorValueKind::FloatMatrix:
-    case DescriptorValueKind::IntMatrix:
-    case DescriptorValueKind::CountedStringKeys:
-    case DescriptorValueKind::CountedIntegerKeys:
-    case DescriptorValueKind::CountedFloatKeys:
-    case DescriptorValueKind::DenseBinaryFingerprint:
-    case DescriptorValueKind::SparseBinaryFingerprint:
-    case DescriptorValueKind::DenseCountFingerprint:
-    case DescriptorValueKind::SparseCountFingerprint:
-        break;
+        case ValueKind::FloatVector:
+        case ValueKind::IntVector:
+        case ValueKind::FloatMatrix:
+        case ValueKind::IntMatrix:
+        case ValueKind::CountedStringKeys:
+        case ValueKind::CountedIntegerKeys:
+        case ValueKind::CountedFloatKeys:
+        case ValueKind::DenseBinaryFingerprint:
+        case ValueKind::SparseBinaryFingerprint:
+        case ValueKind::DenseCountFingerprint:
+        case ValueKind::SparseCountFingerprint:
+            break;
     }
     throw std::invalid_argument("Arrow column '" + name + "' is not a scalar descriptor column.");
 }
 
 } // namespace
 
-std::shared_ptr<arrow::RecordBatch> ToArrowRecordBatch(const DescriptorBatch& batch) {
+std::shared_ptr<arrow::RecordBatch> ToArrowRecordBatch(const Batch& batch) {
     const auto& descriptor_schema = batch.Schema();
     std::vector<std::shared_ptr<arrow::Field>> fields;
     std::vector<std::shared_ptr<arrow::Array>> arrays;
@@ -767,34 +768,36 @@ std::shared_ptr<arrow::RecordBatch> ToArrowRecordBatch(const DescriptorBatch& ba
 
     for (const auto& definition : descriptor_schema.Definitions()) {
         if (!is_scalar_kind(definition.value_kind)) {
-            throw std::invalid_argument("Arrow descriptor conversion supports scalar columns only.");
+            throw std::invalid_argument(
+                "Arrow descriptor conversion supports scalar columns only.");
         }
         fields.push_back(arrow::field(definition.name, arrow_type_for(definition.value_kind)));
         switch (definition.value_kind) {
-        case DescriptorValueKind::Bool:
-            arrays.push_back(build_bool_array(batch, definition.name));
-            break;
-        case DescriptorValueKind::Int:
-            arrays.push_back(build_int_array(batch, definition.name));
-            break;
-        case DescriptorValueKind::Float:
-            arrays.push_back(build_float_array(batch, definition.name));
-            break;
-        case DescriptorValueKind::String:
-            arrays.push_back(build_string_array(batch, definition.name));
-            break;
-        case DescriptorValueKind::FloatVector:
-        case DescriptorValueKind::IntVector:
-        case DescriptorValueKind::FloatMatrix:
-        case DescriptorValueKind::IntMatrix:
-        case DescriptorValueKind::CountedStringKeys:
-        case DescriptorValueKind::CountedIntegerKeys:
-        case DescriptorValueKind::CountedFloatKeys:
-        case DescriptorValueKind::DenseBinaryFingerprint:
-        case DescriptorValueKind::SparseBinaryFingerprint:
-        case DescriptorValueKind::DenseCountFingerprint:
-        case DescriptorValueKind::SparseCountFingerprint:
-            throw std::invalid_argument("Arrow descriptor conversion supports scalar columns only.");
+            case ValueKind::Bool:
+                arrays.push_back(build_bool_array(batch, definition.name));
+                break;
+            case ValueKind::Int:
+                arrays.push_back(build_int_array(batch, definition.name));
+                break;
+            case ValueKind::Float:
+                arrays.push_back(build_float_array(batch, definition.name));
+                break;
+            case ValueKind::String:
+                arrays.push_back(build_string_array(batch, definition.name));
+                break;
+            case ValueKind::FloatVector:
+            case ValueKind::IntVector:
+            case ValueKind::FloatMatrix:
+            case ValueKind::IntMatrix:
+            case ValueKind::CountedStringKeys:
+            case ValueKind::CountedIntegerKeys:
+            case ValueKind::CountedFloatKeys:
+            case ValueKind::DenseBinaryFingerprint:
+            case ValueKind::SparseBinaryFingerprint:
+            case ValueKind::DenseCountFingerprint:
+            case ValueKind::SparseCountFingerprint:
+                throw std::invalid_argument(
+                    "Arrow descriptor conversion supports scalar columns only.");
         }
     }
 
@@ -809,10 +812,11 @@ std::shared_ptr<arrow::RecordBatch> ToArrowRecordBatch(const DescriptorBatch& ba
             string_vector_to_json(batch.RowIds()),
         });
     auto arrow_schema = arrow::schema(std::move(fields), std::move(metadata));
-    return arrow::RecordBatch::Make(std::move(arrow_schema), static_cast<int64_t>(batch.Size()), arrays);
+    return arrow::RecordBatch::Make(std::move(arrow_schema), static_cast<int64_t>(batch.Size()),
+                                    arrays);
 }
 
-DescriptorBatch FromArrowRecordBatch(const std::shared_ptr<arrow::RecordBatch>& batch) {
+Batch FromArrowRecordBatch(const std::shared_ptr<arrow::RecordBatch>& batch) {
     if (batch == nullptr) {
         throw std::invalid_argument("Arrow record batch must not be null.");
     }
@@ -820,29 +824,29 @@ DescriptorBatch FromArrowRecordBatch(const std::shared_ptr<arrow::RecordBatch>& 
     validate_arrow_batch_schema(batch, *descriptor_schema);
     const auto row_ids = row_ids_from_metadata(batch->schema()->metadata(), batch->num_rows());
     if (batch->num_rows() == 0) {
-        return DescriptorBatch::Empty(descriptor_schema);
+        return Batch::Empty(descriptor_schema);
     }
 
-    std::vector<DescriptorSet> rows;
+    std::vector<Row> rows;
     rows.reserve(static_cast<std::size_t>(batch->num_rows()));
     for (std::int64_t row_index = 0; row_index < batch->num_rows(); ++row_index) {
-        DescriptorSetBuilder builder(descriptor_schema);
-        for (std::size_t column_index = 0; column_index < descriptor_schema->Size(); ++column_index) {
+        RowBuilder builder(descriptor_schema);
+        for (std::size_t column_index = 0; column_index < descriptor_schema->Size();
+             ++column_index) {
             const auto& definition = descriptor_schema->Definition(column_index);
             const auto column = batch->column(static_cast<int>(column_index));
             if (column->IsNull(row_index)) {
                 continue;
             }
-            builder.Set(
-                definition.name,
-                value_from_array(column, definition.value_kind, row_index, definition.name));
+            builder.Set(definition.name, value_from_array(column, definition.value_kind, row_index,
+                                                          definition.name));
         }
         rows.push_back(builder.Build(row_ids[static_cast<std::size_t>(row_index)]));
     }
-    return DescriptorBatch::FromDescriptorSets(rows);
+    return Batch::FromDescriptorSets(rows);
 }
 
-void WriteDescriptorIpc(const DescriptorBatch& batch, const std::string& path) {
+void WriteDescriptorIpc(const Batch& batch, const std::string& path) {
     const auto record_batch = ToArrowRecordBatch(batch);
     auto output = unwrap_arrow_result(arrow::io::FileOutputStream::Open(path));
     auto writer = unwrap_arrow_result(arrow::ipc::MakeFileWriter(output, record_batch->schema()));
@@ -852,18 +856,19 @@ void WriteDescriptorIpc(const DescriptorBatch& batch, const std::string& path) {
     check_arrow_status(output->Close());
 }
 
-DescriptorBatch ReadDescriptorIpc(const std::string& path) {
+Batch ReadDescriptorIpc(const std::string& path) {
     auto input = unwrap_arrow_result(arrow::io::ReadableFile::Open(path));
     auto reader = unwrap_arrow_result(arrow::ipc::RecordBatchFileReader::Open(input));
     if (reader->num_record_batches() != 1) {
-        throw std::invalid_argument("Arrow IPC descriptor file must contain exactly one record batch.");
+        throw std::invalid_argument(
+            "Arrow IPC descriptor file must contain exactly one record batch.");
     }
     auto record_batch = unwrap_arrow_result(reader->ReadRecordBatch(0));
     check_arrow_status(input->Close());
     return FromArrowRecordBatch(record_batch);
 }
 
-void WriteDescriptorParquet(const DescriptorBatch& batch, const std::string& path) {
+void WriteDescriptorParquet(const Batch& batch, const std::string& path) {
     const auto record_batch = ToArrowRecordBatch(batch);
     auto table = unwrap_arrow_result(arrow::Table::FromRecordBatches({record_batch}));
     auto output = unwrap_arrow_result(arrow::io::FileOutputStream::Open(path));
@@ -871,25 +876,22 @@ void WriteDescriptorParquet(const DescriptorBatch& batch, const std::string& pat
     const auto arrow_properties = properties_builder.store_schema()->build();
 
     check_arrow_status(parquet::arrow::WriteTable(
-        *table,
-        arrow::default_memory_pool(),
-        output,
-        parquet::DEFAULT_MAX_ROW_GROUP_LENGTH,
-        parquet::default_writer_properties(),
-        arrow_properties));
+        *table, arrow::default_memory_pool(), output, parquet::DEFAULT_MAX_ROW_GROUP_LENGTH,
+        parquet::default_writer_properties(), arrow_properties));
     check_arrow_status(output->Close());
 }
 
-DescriptorBatch ReadDescriptorParquet(const std::string& path) {
+Batch ReadDescriptorParquet(const std::string& path) {
     auto input = unwrap_arrow_result(arrow::io::ReadableFile::Open(path));
     parquet::arrow::FileReaderBuilder builder;
     check_arrow_status(builder.Open(input));
     auto reader = unwrap_arrow_result(builder.Build());
     auto table = unwrap_arrow_result(reader->ReadTable());
-    auto record_batch = unwrap_arrow_result(table->CombineChunksToBatch(arrow::default_memory_pool()));
+    auto record_batch =
+        unwrap_arrow_result(table->CombineChunksToBatch(arrow::default_memory_pool()));
 
     check_arrow_status(input->Close());
     return FromArrowRecordBatch(record_batch);
 }
 
-} // namespace OEFP
+} // namespace vallis::chem::descriptor

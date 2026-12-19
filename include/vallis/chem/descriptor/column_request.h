@@ -1,11 +1,11 @@
-#ifndef OEFP_COLUMN_REQUEST_H
-#define OEFP_COLUMN_REQUEST_H
+#ifndef VALLIS_DESCRIPTOR_COLUMN_REQUEST_H
+#define VALLIS_DESCRIPTOR_COLUMN_REQUEST_H
 
 #include <cstddef>
 #include <unordered_set>
 #include <vector>
 
-namespace OEFP {
+namespace vallis::chem::descriptor {
 
 /// Describes which columns of a source's own schema to compute.
 ///
@@ -44,6 +44,6 @@ private:
     std::unordered_set<std::size_t> indices_;
 };
 
-}  // namespace OEFP
+} // namespace vallis::chem::descriptor
 
-#endif  // OEFP_COLUMN_REQUEST_H
+#endif // VALLIS_DESCRIPTOR_COLUMN_REQUEST_H

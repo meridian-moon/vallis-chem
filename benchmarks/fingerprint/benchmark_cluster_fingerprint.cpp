@@ -56,8 +56,8 @@ std::vector<OEChem::OEMolBase*> mol_ptrs(std::vector<OEChem::OEGraphMol>& mols) 
     return ptrs;
 }
 
-OEFP::OEFPBatch build_oefp_batch(const std::vector<OEChem::OEGraphMol>& mols) {
-    std::vector<OEFP::OEFP> fps;
+vallis::chem::fingerprint::Batch build_oefp_batch(const std::vector<OEChem::OEGraphMol>& mols) {
+    std::vector<vallis::chem::fingerprint::Fingerprint> fps;
     fps.reserve(mols.size());
     for (const auto& mol : mols) {
         OEGraphSim::OEFingerPrint oe_fp;
@@ -71,9 +71,9 @@ OEFP::OEFPBatch build_oefp_batch(const std::vector<OEChem::OEGraphMol>& mols) {
                 OEGraphSim::OEFPBondType::DefaultCircularBond)) {
             throw std::runtime_error("OEMakeCircularFP failed.");
         }
-        fps.push_back(OEFP::FromOEFingerPrint(oe_fp));
+        fps.push_back(vallis::chem::fingerprint::from_openeye(oe_fp));
     }
-    return OEFP::OEFPBatch::FromFingerprints(fps);
+    return vallis::chem::fingerprint::Batch::FromFingerprints(fps);
 }
 
 template <typename Func>
@@ -116,8 +116,8 @@ int main(int argc, char** argv) {
     auto mols = build_molecules(count);
     auto ptrs = mol_ptrs(mols);
     const auto batch = build_oefp_batch(mols);
-    const auto metric = OEFP::Metric::Jaccard();
-    OEFP::BatchKernelOptions oe_options;
+    const auto metric = vallis::chem::similarity::Metric::Jaccard();
+    vallis::chem::similarity::KernelOptions oe_options;
     oe_options.num_threads = threads;
     oe_options.chunk_size = chunk_size;
 
@@ -141,7 +141,7 @@ int main(int argc, char** argv) {
     });
     std::vector<double> oe_fp_pdist;
     const double fp_pdist_time = elapsed_seconds([&]() {
-        oe_fp_pdist = OEFP::PDist(batch, metric, oe_options);
+        oe_fp_pdist = vallis::chem::similarity::pdist(batch, metric, oe_options);
     });
     assert_close(oe_fp_pdist, storage.Data(), storage.NumPairs());
 
@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
     });
     std::vector<double> oe_fp_cd;
     const double fp_cdist_time = elapsed_seconds([&]() {
-        oe_fp_cd = OEFP::CDist(batch_a, batch_b, metric, oe_options);
+        oe_fp_cd = vallis::chem::similarity::cdist(batch_a, batch_b, metric, oe_options);
     });
     assert_close(oe_fp_cd, oe_cd_out);
 

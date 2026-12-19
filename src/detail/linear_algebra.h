@@ -1,12 +1,11 @@
-#ifndef OEFP_SRC_LINEAR_ALGEBRA_H
-#define OEFP_SRC_LINEAR_ALGEBRA_H
+#ifndef VALLIS_CHEM_SRC_DETAIL_LINEAR_ALGEBRA_H
+#define VALLIS_CHEM_SRC_DETAIL_LINEAR_ALGEBRA_H
 
 #include <cstddef>
 #include <optional>
 #include <vector>
 
-namespace OEFP {
-namespace detail {
+namespace vallis::chem::detail {
 
 /// \brief Eigenvalues and eigenvectors of a real symmetric matrix.
 ///
@@ -30,9 +29,8 @@ struct SymmetricEigensystem {
 ///       smaller is therefore reported as already diagonal: the eigenvalues come back as the
 ///       input diagonal and the eigenvectors as the identity. Callers whose input scale is
 ///       not O(1) should rescale before calling.
-std::optional<SymmetricEigensystem> symmetric_eigensystem_jacobi(
-    std::vector<double> matrix,
-    std::size_t dimension);
+std::optional<SymmetricEigensystem> symmetric_eigensystem_jacobi(std::vector<double> matrix,
+                                                                 std::size_t dimension);
 
 /// \brief Diagonalize a real symmetric matrix using the cyclic sweep.
 ///
@@ -41,14 +39,13 @@ std::optional<SymmetricEigensystem> symmetric_eigensystem_jacobi(
 /// callers never name a pivot, which keeps them compiling unchanged whichever solver
 /// branch Task 3 selected. Parameters and return value match
 /// \c symmetric_eigensystem_jacobi.
-std::optional<SymmetricEigensystem> symmetric_eigensystem_cyclic(
-    std::vector<double> matrix,
-    std::size_t dimension);
+std::optional<SymmetricEigensystem> symmetric_eigensystem_cyclic(std::vector<double> matrix,
+                                                                 std::size_t dimension);
 
 /// \brief Moore-Penrose pseudo-inverse of a real symmetric matrix, and its numerical rank.
 struct PseudoInverseResult {
-    std::vector<double> matrix;  ///< Row-major, dimension x dimension.
-    std::size_t rank = 0;        ///< Count of retained eigenvalues.
+    std::vector<double> matrix; ///< Row-major, dimension x dimension.
+    std::size_t rank = 0;       ///< Count of retained eigenvalues.
 };
 
 /// \brief Moore-Penrose pseudo-inverse of a real symmetric positive semi-definite matrix.
@@ -85,12 +82,9 @@ struct PseudoInverseResult {
 ///         eigenvalue survives the cutoff, or when a retained eigenvalue is so close to zero
 ///         that its reciprocal overflows.
 /// \throws std::runtime_error When the eigendecomposition does not converge.
-PseudoInverseResult pseudo_inverse_symmetric(
-    const std::vector<double>& matrix,
-    std::size_t dimension,
-    double rcond);
+PseudoInverseResult pseudo_inverse_symmetric(const std::vector<double>& matrix,
+                                             std::size_t dimension, double rcond);
 
-} // namespace detail
-} // namespace OEFP
+} // namespace vallis::chem::detail
 
-#endif // OEFP_SRC_LINEAR_ALGEBRA_H
+#endif // VALLIS_CHEM_SRC_DETAIL_LINEAR_ALGEBRA_H
