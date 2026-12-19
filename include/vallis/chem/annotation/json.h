@@ -35,8 +35,8 @@ struct JsonWriteOptions {
 };
 
 /// \brief Write the set as a JSON document.
-/// \throws std::invalid_argument when text is not valid UTF-8 or a molecule cannot be written
-///         in the chosen format.
+/// \throws std::invalid_argument when text is not valid UTF-8, a list value is nested deeper
+///         than the reader accepts, or a molecule cannot be written in the chosen format.
 std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options = JsonWriteOptions());
 
 /// \brief Read a document written by to_json.
