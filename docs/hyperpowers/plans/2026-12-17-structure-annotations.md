@@ -1844,6 +1844,8 @@ Correction (2026-12-18), from Task 22's header recovery tests: 1L63's SEQADV row
 
 Correction (2026-12-18): use the names and versions from the Global Constraints corrections: vallis-bio module `annotation` (`vallis::bio::annotation`, `vallis.bio.annotation`, `include/vallis/bio/annotation/`, `src/annotation/`, `swig/annotation.i`, `tests/cpp/annotation/`, `tests/python/annotation/`), vallis-chem's module `vallis::chem::annotation` (`vallis/chem/annotation/`, `annotation.i`), and vallis-chem 0.3.0 for every pin and SDK reference.
 
+Correction (2026-12-18), from Task 28's implementation: the GLOBAL carry-over with the isoform as reference charges the canonical's trailing residues as one gap and pairs P00533-2's last residue (S405) with canonical A1210, so a canonical feature ending at 1210 lands on isoform 405 (Chain 25..1210 becomes 25..405 without `partial`, the cytoplasmic topological domain 669..1210 becomes a one-residue feature at 405). The carry-over instead calls `align_sequences(canonical_sequence, isoform_sequence, AlignmentMode::SEMI_GLOBAL)`, canonical as reference and isoform as construct, so canonical residues beyond either end of the isoform cost nothing. `IsoformTrimsAndSkipsFeatures` also asserts that with 1ivo.cif.gz chain A, P00533 and P00533-2, the canonical Chain feature 25..1210 becomes a `partial` feature ending at or before 405, and the cytoplasmic Topological domain beginning at 669 is in `skipped_features` with reason `not present in isoform`.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```cpp
