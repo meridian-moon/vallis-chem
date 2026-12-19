@@ -474,3 +474,8 @@ MOLANNOTATION_RETURN_COPY(std::vector<Vallis::MolAnnotation::UnresolvedTarget>)
 // ============================================================================
 // File errors are std::runtime_error, which becomes RuntimeError.
 %include "vallis/chem/MolAnnotation/json.h"
+
+// ============================================================================
+// Annotations from mmCIF and PDB headers
+// ============================================================================
+%include "vallis/chem/MolAnnotation/header.h"

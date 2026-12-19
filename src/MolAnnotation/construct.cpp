@@ -35,21 +35,9 @@ std::string trimmed(const std::string& text) {
     return text.substr(first, text.find_last_not_of(' ') - first + 1);
 }
 
-std::map<std::string, std::string> modres_parents(const structure::Structure& header) {
-    std::map<std::string, std::string> parents;
-    for (const structure::ModRes& record : header.modres) {
-        if (!record.res.name.empty() && !record.std_res.empty()) {
-            parents.emplace(record.res.name, record.std_res);
-        }
-    }
-    return parents;
-}
-
 const structure::Entity* find_entity(const structure::Structure& header, const std::string& chain) {
     for (const structure::Entity& entity : header.entities) {
-        const bool polypeptide = entity.polymer_type.empty() ||
-                                 entity.polymer_type.find("polypeptide") != std::string::npos;
-        if (entity.type == "polymer" && polypeptide && !entity.sequence.empty() &&
+        if (is_polypeptide_entity(entity) &&
             std::find(entity.strand_ids.begin(), entity.strand_ids.end(), chain) !=
                 entity.strand_ids.end()) {
             return &entity;
@@ -58,14 +46,8 @@ const structure::Entity* find_entity(const structure::Structure& header, const s
     return nullptr;
 }
 
-/// The mmCIF reader keeps the conflict text as written (lower case in wwPDB files), the PDB
-/// reader upper case.
 bool is_expression_tag(const std::string& conflict) {
-    const std::string tag = EXPRESSION_TAG_CONFLICT;
-    return conflict.size() == tag.size() &&
-           std::equal(conflict.begin(), conflict.end(), tag.begin(), [](char a, char b) {
-               return std::toupper(static_cast<unsigned char>(a)) == b;
-           });
+    return equals_ignoring_case(conflict, EXPRESSION_TAG_CONFLICT);
 }
 
 /// Expression tags the header names in one chain, by author number and insertion code.
@@ -554,6 +536,29 @@ bool place_residues(const structure::Structure& header, const structure::Entity&
 }
 
 } // namespace
+
+std::map<std::string, std::string> modres_parents(const structure::Structure& header) {
+    std::map<std::string, std::string> parents;
+    for (const structure::ModRes& record : header.modres) {
+        if (!record.res.name.empty() && !record.std_res.empty()) {
+            parents.emplace(record.res.name, record.std_res);
+        }
+    }
+    return parents;
+}
+
+bool is_polypeptide_entity(const structure::Entity& entity) {
+    const bool polypeptide =
+        entity.polymer_type.empty() || entity.polymer_type.find("polypeptide") != std::string::npos;
+    return entity.type == "polymer" && polypeptide && !entity.sequence.empty();
+}
+
+bool equals_ignoring_case(const std::string& text, const std::string& upper) {
+    return text.size() == upper.size() &&
+           std::equal(text.begin(), text.end(), upper.begin(), [](char a, char b) {
+               return std::toupper(static_cast<unsigned char>(a)) == b;
+           });
+}
 
 Construct build_construct(const OEChem::OEMolBase& mol, const std::string& chain,
                           const std::string& component) {

@@ -8,6 +8,7 @@ add_executable(vallis_chem_molannotation_tests
     test_codec.cpp
     test_construct.cpp
     test_differences.cpp
+    test_header.cpp
     test_header_recovery.cpp
     test_interactions.cpp
     test_json.cpp

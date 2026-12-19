@@ -4,12 +4,18 @@
 
 #include "vallis/chem/MolAnnotation/sequence.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
 namespace OEChem {
 class OEMolBase;
 }
+
+namespace Vallis::MolIO::structure {
+struct Entity;
+struct Structure;
+} // namespace Vallis::MolIO::structure
 
 namespace Vallis::MolAnnotation {
 
@@ -19,6 +25,19 @@ struct Construct {
     std::vector<ConstructResidue> residues; ///< One per construct position.
     bool from_entity = false;               ///< True when the header's entity sequence gave it.
 };
+
+/// \brief The parent standard residue of each modified residue the header's MODRES records name.
+std::map<std::string, std::string> modres_parents(const MolIO::structure::Structure& header);
+
+/// \brief True for a polymer entity with a full sequence whose polymer type is a polypeptide
+/// (or not given, as in PDB-format records): the entities a construct can come from.
+bool is_polypeptide_entity(const MolIO::structure::Entity& entity);
+
+/// \brief True when ``text`` equals the upper-case ``upper`` ignoring case.
+///
+/// The mmCIF reader keeps SEQADV conflict text as written (lower case in wwPDB files) and the
+/// PDB reader gives it upper case, so header text is compared this way.
+bool equals_ignoring_case(const std::string& text, const std::string& upper);
 
 /// \brief Build the construct of a chain.
 ///
