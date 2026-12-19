@@ -497,7 +497,8 @@ public:
     bool Next(OEChem::OEMolBase& mol);
     // Position in the input, or -1 when the source does not track one.
     long long Tell();
-    // Records read so far, and the zero-based index of the last one. Tell()
+    // Records the source has reported, and the zero-based source position of
+    // the last one (not rolled back if a later step fails). Tell()
     // style: RecordIndex() throws std::logic_error (Python RuntimeError)
     // before the first record.
     unsigned long long RecordsReported();
@@ -570,9 +571,12 @@ public:
         return ok;
     }
 
-    /// Records read so far. Only a successful read counts, matching
+    /// Records the Source has reported so far, matching
     /// io::Reader::RecordsReported(); this handle reads the Source directly,
-    /// so it keeps its own count.
+    /// so it keeps its own count. The count is taken as soon as the Source
+    /// reports a record and is deliberately not rolled back if wrapping or
+    /// encoding fails afterwards: the index is a source position, and a
+    /// rollback would shift every later record off its own.
     unsigned long long RecordsReported() { return reported_; }
 
     /// Zero-based index of the last record read.
@@ -1115,7 +1119,11 @@ class Reader:
 
     @property
     def records_reported(self):
-        """The number of records this reader has returned so far.
+        """The number of records the source has reported so far.
+
+        A record counts once the source has read it, even if a later step
+        (grid wrapping or the OEB hand-off) then raises; the count does not
+        roll back.
 
         :returns: ``0`` before the first read.
         :raises ValueError: If the reader is closed.
@@ -1126,11 +1134,15 @@ class Reader:
 
     @property
     def record_index(self):
-        """The zero-based index of the record this reader last returned.
+        """The zero-based source position of the record last read.
 
-        Every record the reader returns takes the next index, whichever read
-        method returned it. A record that OEChem skips internally is never
-        returned and takes none.
+        The index is taken when the source reports a record, whichever read
+        method asked for it. It is a position in the source, not a count of
+        records the caller received: if a later step (grid wrapping or the
+        OEB hand-off) raises, the index is not given back, so the next record
+        keeps its own source position. A read at end of stream, or one whose
+        source raises, takes none. A record that OEChem skips internally is
+        never seen and takes none.
 
         :returns: An ``int`` index.
         :raises RuntimeError: If no record has been read yet.

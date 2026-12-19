@@ -102,12 +102,18 @@ public:
     /// \returns True if the underlying source can skip a malformed record.
     [[nodiscard]] bool CanResynchronize() const;
 
-    /// \brief The zero-based index of the record this reader last reported.
+    /// \brief The zero-based source position of the record this reader last
+    /// reported.
     ///
-    /// Every read that comes back as ReadStatus::Ok or ReadStatus::RecordError
-    /// takes the next index, through any entry point (iteration, ReadInto,
-    /// TryReadInto). EndOfStream takes none, and neither does a read that
-    /// throws. A record that OEChem skips internally is never seen by the
+    /// The index is taken when the Source reports a record, that is when a
+    /// read comes back as ReadStatus::Ok or ReadStatus::RecordError, through
+    /// any entry point (iteration, ReadInto, TryReadInto). It is a position
+    /// in the source, not a count of records the caller got to use: if a
+    /// later step fails on a reported record (grid wrapping, OEB hand-off,
+    /// batch conversion), the index is not given back, so the next record
+    /// still carries its own source position. EndOfStream takes none, and
+    /// neither does a read whose Source throws, because that consumes
+    /// nothing. A record that OEChem skips internally is never seen by the
     /// reader, so it takes no index either.
     ///
     /// The count is the reader's own, so a Reader made by filter() or
@@ -118,7 +124,8 @@ public:
     /// \throws std::logic_error If no record has been reported yet.
     [[nodiscard]] std::uint64_t RecordIndex() const;
 
-    /// \returns How many records have been reported (0 before the first).
+    /// \returns How many records the Source has reported (0 before the
+    /// first), counted as for RecordIndex().
     [[nodiscard]] std::uint64_t RecordsReported() const;
 
     /// \brief Read the next molecule and up to grids.size() caller-owned grids.

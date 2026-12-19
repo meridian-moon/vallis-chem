@@ -999,6 +999,57 @@ class TestRecordIndex:
             assert not reader.read_into(mol)
             assert reader.records_reported == 2
 
+    def test_a_later_failure_does_not_give_the_index_back(self, sdf_file):
+        """The index is the source position: a caller-side failure after a
+        record was read leaves the next record at its own position."""
+        from vallis.chem import io
+
+        with io.read(sdf_file) as reader:
+            mol = oechem.OEGraphMol()
+            assert reader.read_into(mol)
+            try:
+                raise ValueError("conversion failed")
+            except ValueError:
+                pass
+            assert reader.records_reported == 1
+            assert reader.read_into(mol)
+            assert reader.record_index == 1
+
+    def test_grid_read_into_counts(self, cube_file):
+        """read_into with grids takes an index per record, none at EOF."""
+        from openeye import oegrid
+        from vallis.chem import io
+
+        with io.read(cube_file) as reader:
+            mol = oechem.OEMol()
+            grid = oegrid.OEScalarGrid()
+            assert reader.read_into(mol, grid) == 1
+            assert reader.record_index == 0
+            assert reader.read_into(mol, grid) is None
+            assert reader.records_reported == 1
+
+    def test_with_grids_counts(self, cube_file):
+        """with_grids iteration takes an index per record, none at EOF."""
+        from vallis.chem import io
+
+        with io.read(cube_file) as reader:
+            rows = list(reader.with_grids())
+            assert len(rows) == 1
+            assert reader.record_index == 0
+            assert reader.records_reported == 1
+
+    def test_oeb_handoff_counts(self, sdf_file):
+        """A query molecule or not, the hand-off read counts like any other."""
+        from vallis.chem import io
+
+        with io.read(sdf_file) as reader:
+            mol = oechem.OEMol()
+            assert reader._next_into(mol)
+            assert reader._next_into(mol)
+            assert not reader._next_into(mol)
+            assert reader.records_reported == 2
+            assert reader.record_index == 1
+
     def test_closed_reader_raises_value_error(self, sdf_file):
         """Both properties follow the closed-reader convention."""
         from vallis.chem import io

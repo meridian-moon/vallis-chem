@@ -345,4 +345,39 @@ TEST(ReaderRecordIndex, SurvivesMove) {
     EXPECT_EQ(second.RecordIndex(), 1u);
 }
 
+TEST(ReaderRecordIndex, GridReadIntoCountsRecords) {
+    Reader reader = read(data_file("single_grid.cube"));
+    OEChem::OEMol mol;
+    OESystem::OEScalarGrid grid;
+    int n = -1;
+    ASSERT_TRUE(reader.ReadInto(mol, {&grid}, &n));
+    EXPECT_EQ(n, 1);
+    EXPECT_EQ(reader.RecordIndex(), 0u);
+    // End of stream takes no index.
+    EXPECT_FALSE(reader.ReadInto(mol, {&grid}, &n));
+    EXPECT_EQ(reader.RecordIndex(), 0u);
+    EXPECT_EQ(reader.RecordsReported(), 1u);
+}
+
+// The index is the source position, so a failure in a step after the Source
+// reported a record does not give it back: the next record keeps its own.
+TEST(ReaderRecordIndex, LaterStepFailureKeepsSourcePositions) {
+    Reader reader(std::make_unique<ScriptedSource>(
+        std::vector<ReadResult>{read_ok(), read_ok(), read_ok()}));
+    OEChem::OEGraphMol mol;
+    std::vector<std::uint64_t> converted;
+    for (int i = 0; i < 3; ++i) {
+        ASSERT_EQ(reader.TryReadInto(mol).status, ReadStatus::Ok);
+        try {
+            // Stands in for a conversion step that fails on the second record.
+            if (i == 1) throw std::runtime_error("conversion failed");
+            converted.push_back(reader.RecordIndex());
+        } catch (const std::runtime_error&) {
+            EXPECT_EQ(reader.RecordsReported(), 2u);
+        }
+    }
+    EXPECT_EQ(converted, (std::vector<std::uint64_t>{0, 2}));
+    EXPECT_EQ(reader.RecordsReported(), 3u);
+}
+
 } // namespace vallis::chem::io::test
