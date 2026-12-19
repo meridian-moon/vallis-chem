@@ -8,6 +8,7 @@
 %{
 #include "vallis/chem/io.h"
 #include <oechem.h>
+#include <stdexcept>
 #include <oegrid.h>
 #include <oesystem.h>
 
@@ -496,6 +497,11 @@ public:
     bool Next(OEChem::OEMolBase& mol);
     // Position in the input, or -1 when the source does not track one.
     long long Tell();
+    // Records read so far, and the zero-based index of the last one. Tell()
+    // style: RecordIndex() throws std::logic_error (Python RuntimeError)
+    // before the first record.
+    unsigned long long RecordsReported();
+    unsigned long long RecordIndex();
     // Read mol + up to grids.size() grids (filled in place via the grid-list
     // input typemap). Returns N (>=0), the record's grid count, or -1 at EOF.
     int NextGrids(OEChem::OEMolBase& mol,
@@ -559,7 +565,22 @@ public:
     /// for clearing the molecule before reading.
     bool Next(OEChem::OEMolBase& mol) {
         if (!source_) return false;
-        return source_->Next(mol);
+        const bool ok = source_->Next(mol);
+        if (ok) ++reported_;
+        return ok;
+    }
+
+    /// Records read so far. Only a successful read counts, matching
+    /// io::Reader::RecordsReported(); this handle reads the Source directly,
+    /// so it keeps its own count.
+    unsigned long long RecordsReported() { return reported_; }
+
+    /// Zero-based index of the last record read.
+    unsigned long long RecordIndex() {
+        if (reported_ == 0) {
+            throw std::logic_error("no record has been read yet");
+        }
+        return reported_ - 1;
     }
 
     /// Position in the input, or -1 when the source does not track one.
@@ -576,6 +597,7 @@ public:
         if (!source_) return -1;
         int n = 0;
         if (!source_->Next(mol, grids, &n)) return -1;
+        ++reported_;
         return n;
     }
 
@@ -587,6 +609,7 @@ public:
         if (!source_) Py_RETURN_NONE;
         std::vector<OESystem::OEScalarGrid> owned;
         if (!source_->Next(mol, owned)) Py_RETURN_NONE;
+        ++reported_;
         PyObject* tup = PyTuple_New(static_cast<Py_ssize_t>(owned.size()));
         if (!tup) return NULL;
         for (std::size_t i = 0; i < owned.size(); ++i) {
@@ -646,6 +669,7 @@ public:
 
 private:
     std::unique_ptr<Source> source_;
+    unsigned long long reported_ = 0;
 };
 
 class _WriterHandle {
@@ -1088,6 +1112,33 @@ class Reader:
             raise ValueError("I/O operation on closed reader")
         pos = self._handle.tell()
         return None if pos < 0 else pos
+
+    @property
+    def records_reported(self):
+        """The number of records this reader has returned so far.
+
+        :returns: ``0`` before the first read.
+        :raises ValueError: If the reader is closed.
+        """
+        if self._closed:
+            raise ValueError("I/O operation on closed reader")
+        return self._handle.records_reported()
+
+    @property
+    def record_index(self):
+        """The zero-based index of the record this reader last returned.
+
+        Every record the reader returns takes the next index, whichever read
+        method returned it. A record that OEChem skips internally is never
+        returned and takes none.
+
+        :returns: An ``int`` index.
+        :raises RuntimeError: If no record has been read yet.
+        :raises ValueError: If the reader is closed.
+        """
+        if self._closed:
+            raise ValueError("I/O operation on closed reader")
+        return self._handle.record_index()
 
     def __enter__(self):
         return self

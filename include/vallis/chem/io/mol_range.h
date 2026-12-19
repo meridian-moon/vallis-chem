@@ -3,6 +3,7 @@
 /// \file mol_range.h
 /// \brief Range-based interface for streaming molecules.
 
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -66,9 +67,10 @@ public:
     private:
         friend class Reader;
 
-        explicit Iterator(Source* source);
+        Iterator(Source* source, std::uint64_t* reported);
 
         Source* source_ = nullptr;
+        std::uint64_t* reported_ = nullptr;
         OEChem::OEMol mol_;
         bool done_ = true;
     };
@@ -99,6 +101,25 @@ public:
 
     /// \returns True if the underlying source can skip a malformed record.
     [[nodiscard]] bool CanResynchronize() const;
+
+    /// \brief The zero-based index of the record this reader last reported.
+    ///
+    /// Every read that comes back as ReadStatus::Ok or ReadStatus::RecordError
+    /// takes the next index, through any entry point (iteration, ReadInto,
+    /// TryReadInto). EndOfStream takes none, and neither does a read that
+    /// throws. A record that OEChem skips internally is never seen by the
+    /// reader, so it takes no index either.
+    ///
+    /// The count is the reader's own, so a Reader made by filter() or
+    /// transform() numbers the records it passes on, and As<T>() and
+    /// WithGrids() start their views from zero.
+    ///
+    /// \returns The index of the last reported record.
+    /// \throws std::logic_error If no record has been reported yet.
+    [[nodiscard]] std::uint64_t RecordIndex() const;
+
+    /// \returns How many records have been reported (0 before the first).
+    [[nodiscard]] std::uint64_t RecordsReported() const;
 
     /// \brief Read the next molecule and up to grids.size() caller-owned grids.
     ///
@@ -141,6 +162,9 @@ private:
     friend Reader transform(Reader&&, std::function<void(OEChem::OEMolBase&)>);
 
     std::unique_ptr<Source> source_;
+    // Heap-held so an Iterator's pointer to it survives moving the Reader,
+    // as its pointer to the source does.
+    std::unique_ptr<std::uint64_t> reported_ = std::make_unique<std::uint64_t>(0);
 };
 
 /// \brief A typed view over a Source that yields molecules of type T.

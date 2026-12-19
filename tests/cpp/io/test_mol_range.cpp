@@ -4,7 +4,10 @@
 
 #include <oechem.h>
 
+#include <cstdint>
 #include <filesystem>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -236,6 +239,110 @@ TEST_F(ReaderTest, AsTypeConstraintTraits) {
     EXPECT_TRUE((std::is_convertible_v<OEChem::OEGraphMol&, OEChem::OEMolBase&>));
     EXPECT_TRUE((std::is_convertible_v<OEChem::OEQMol&, OEChem::OEMolBase&>));
     EXPECT_FALSE((std::is_convertible_v<int&, OEChem::OEMolBase&>));
+}
+
+// ============================================================================
+// Record indices
+// ============================================================================
+
+namespace {
+
+/// Replays a fixed list of read results, so a RecordError is reachable without
+/// depending on how strict OEChem happens to be.
+class ScriptedSource : public Source {
+public:
+    explicit ScriptedSource(std::vector<ReadResult> script) : script_(std::move(script)) {}
+
+    bool Next(OEChem::OEGraphMol&) override { return false; }
+
+    ReadResult TryNext(OEChem::OEMolBase& mol) override {
+        mol.Clear();
+        return next_ < script_.size() ? script_[next_++] : read_end();
+    }
+
+private:
+    std::vector<ReadResult> script_;
+    std::size_t next_ = 0;
+};
+
+std::string data_file(const char* name) { return std::string(VALLIS_IO_TEST_DATA_DIR) + "/" + name; }
+
+} // namespace
+
+TEST(ReaderRecordIndex, CountsReturnedRecords) {
+    Reader reader = read(data_file("two_molecules.sdf"));
+    std::vector<std::uint64_t> indices;
+    for (auto& mol : reader) {
+        (void)mol;
+        indices.push_back(reader.RecordIndex());
+    }
+    EXPECT_EQ(indices, (std::vector<std::uint64_t>{0, 1}));
+    EXPECT_EQ(reader.RecordsReported(), 2u);
+}
+
+TEST(ReaderRecordIndex, CountsEveryReadEntryPoint) {
+    Reader reader = read(data_file("two_molecules.sdf"));
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(reader.ReadInto(mol));
+    EXPECT_EQ(reader.RecordIndex(), 0u);
+    ASSERT_EQ(reader.TryReadInto(mol).status, ReadStatus::Ok);
+    EXPECT_EQ(reader.RecordIndex(), 1u);
+    // End of stream takes no index.
+    EXPECT_FALSE(reader.ReadInto(mol));
+    EXPECT_EQ(reader.RecordIndex(), 1u);
+    EXPECT_EQ(reader.RecordsReported(), 2u);
+}
+
+TEST(ReaderRecordIndex, LenientSdfCountsOnlyWhatOEChemReturns) {
+    // OEChem skips the malformed middle record silently, so the reader sees
+    // two records and numbers them 0 and 1.
+    Reader reader = read(data_file("corrupt_middle_record.sdf"));
+    std::vector<std::string> titles;
+    std::vector<std::uint64_t> indices;
+    for (auto& mol : reader) {
+        titles.emplace_back(mol.GetTitle());
+        indices.push_back(reader.RecordIndex());
+    }
+    EXPECT_EQ(titles, (std::vector<std::string>{"ethanol", "methanol"}));
+    EXPECT_EQ(indices, (std::vector<std::uint64_t>{0, 1}));
+}
+
+TEST(ReaderRecordIndex, RecordErrorTakesAnIndex) {
+    Reader reader(std::make_unique<ScriptedSource>(std::vector<ReadResult>{
+        read_ok(), read_error("bad record", true), read_ok()}));
+    OEChem::OEGraphMol mol;
+    std::vector<std::uint64_t> indices;
+    for (int i = 0; i < 3; ++i) {
+        reader.TryReadInto(mol);
+        indices.push_back(reader.RecordIndex());
+    }
+    EXPECT_EQ(indices, (std::vector<std::uint64_t>{0, 1, 2}));
+    EXPECT_EQ(reader.TryReadInto(mol).status, ReadStatus::EndOfStream);
+    EXPECT_EQ(reader.RecordIndex(), 2u);
+    EXPECT_EQ(reader.RecordsReported(), 3u);
+}
+
+TEST(ReaderRecordIndex, ThrowsBeforeTheFirstRecord) {
+    Reader reader = read(data_file("two_molecules.sdf"));
+    EXPECT_THROW((void)reader.RecordIndex(), std::logic_error);
+    EXPECT_EQ(reader.RecordsReported(), 0u);
+}
+
+TEST(ReaderRecordIndex, EndOfStreamAloneLeavesNoIndex) {
+    Reader reader(std::make_unique<ScriptedSource>(std::vector<ReadResult>{}));
+    OEChem::OEGraphMol mol;
+    EXPECT_EQ(reader.TryReadInto(mol).status, ReadStatus::EndOfStream);
+    EXPECT_THROW((void)reader.RecordIndex(), std::logic_error);
+    EXPECT_EQ(reader.RecordsReported(), 0u);
+}
+
+TEST(ReaderRecordIndex, SurvivesMove) {
+    Reader first = read(data_file("two_molecules.sdf"));
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(first.ReadInto(mol));
+    Reader second = std::move(first);
+    ASSERT_TRUE(second.ReadInto(mol));
+    EXPECT_EQ(second.RecordIndex(), 1u);
 }
 
 } // namespace vallis::chem::io::test

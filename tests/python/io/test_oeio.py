@@ -953,3 +953,59 @@ class TestConfTest:
         cfg.conf_test = 99
         with pytest.raises(io.FormatError):
             io.read(_two_conformer_sdf(tmp_path / "confs.sdf"), cfg)
+
+
+class TestRecordIndex:
+    """Test the record_index and records_reported properties."""
+
+    def test_indices_follow_the_records(self, sdf_file):
+        """Each record read takes the next zero-based index."""
+        from vallis.chem import io
+
+        with io.read(sdf_file) as reader:
+            indices = []
+            for _ in reader:
+                indices.append(reader.record_index)
+            assert indices == [0, 1]
+            assert reader.records_reported == 2
+            # End of stream takes no index.
+            assert reader.record_index == 1
+
+    def test_records_reported_is_zero_before_any_read(self, sdf_file):
+        """Nothing has been reported before the first read."""
+        from vallis.chem import io
+
+        with io.read(sdf_file) as reader:
+            assert reader.records_reported == 0
+
+    def test_record_index_raises_before_the_first_record(self, sdf_file):
+        """The C++ std::logic_error surfaces as RuntimeError."""
+        from vallis.chem import io
+
+        with io.read(sdf_file) as reader:
+            with pytest.raises(RuntimeError, match="no record"):
+                reader.record_index
+
+    def test_read_into_counts(self, sdf_file):
+        """read_into takes an index per record, not one at end of stream."""
+        from vallis.chem import io
+
+        with io.read(sdf_file) as reader:
+            mol = oechem.OEGraphMol()
+            assert reader.read_into(mol)
+            assert reader.record_index == 0
+            assert reader.read_into(mol)
+            assert reader.record_index == 1
+            assert not reader.read_into(mol)
+            assert reader.records_reported == 2
+
+    def test_closed_reader_raises_value_error(self, sdf_file):
+        """Both properties follow the closed-reader convention."""
+        from vallis.chem import io
+
+        reader = io.read(sdf_file)
+        reader.close()
+        with pytest.raises(ValueError):
+            reader.record_index
+        with pytest.raises(ValueError):
+            reader.records_reported
