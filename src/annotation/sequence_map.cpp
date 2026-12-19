@@ -16,6 +16,8 @@ bool has_reference_positions(RunType type) { return type != RunType::CONSTRUCT_O
 
 bool has_construct_positions(RunType type) { return type != RunType::REFERENCE_ONLY; }
 
+constexpr char UNIT_SEPARATOR = '\x1f';
+
 } // namespace
 
 SequenceMap::SequenceMap(std::string reference_id, std::string chain, std::string component,
@@ -25,6 +27,14 @@ SequenceMap::SequenceMap(std::string reference_id, std::string chain, std::strin
       component_(std::move(component)),
       runs_(std::move(runs)),
       residues_(std::move(residues)) {
+    // AnnotationSet keys its maps by component and chain joined with this separator, so an id
+    // holding it could make two identities share a key.
+    if (chain_.find(UNIT_SEPARATOR) != std::string::npos) {
+        throw std::invalid_argument("sequence map chain must not contain the unit separator");
+    }
+    if (component_.find(UNIT_SEPARATOR) != std::string::npos) {
+        throw std::invalid_argument("sequence map component must not contain the unit separator");
+    }
     // Int arithmetic on run bounds could overflow for hostile input, so positions are widened.
     long long next_construct = 1;
     long long next_reference = 1;

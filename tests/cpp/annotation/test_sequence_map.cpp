@@ -103,6 +103,24 @@ TEST(SequenceMap, RunsMustCoverTheConstruct) {
     EXPECT_NO_THROW(SequenceMap("r", "A", "", {{RunType::MATCH, 1, 1, 8}}, residues));
 }
 
+TEST(SequenceMap, ChainAndComponentMustNotHoldTheKeySeparator) {
+    // A set keys its maps by component and chain joined with '\x1f', so ("a", "x\x1fy") and
+    // ("a\x1fx", "y") would share a key if either were accepted.
+    const auto message_for = [](const std::string& chain, const std::string& component) {
+        try {
+            gapped_map(chain, component);
+        } catch (const std::invalid_argument& e) {
+            return std::string(e.what());
+        }
+        return std::string("no error");
+    };
+    EXPECT_EQ(message_for("x\x1fy", "a"), "sequence map chain must not contain the unit separator");
+    EXPECT_EQ(message_for("y", "a\x1fx"),
+              "sequence map component must not contain the unit separator");
+    EXPECT_THROW(sequence_map_from_pairs("r", "\x1f", {{1, rkey("A", 1)}}), std::invalid_argument);
+    EXPECT_EQ(message_for("A", "protein"), "no error");
+}
+
 TEST(SequenceMap, IdentityAndCoverageExcludeExpressionTags) {
     // Two expression-tag positions with no reference residue, then 8 aligned positions of
     // which the last differs from the reference ("MKVLATGH").

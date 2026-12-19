@@ -103,8 +103,9 @@ public:
     SequenceMap() = default;
     /// \brief Build a map.
     ///
-    /// Throws std::invalid_argument when the runs do not cover the construct positions
-    /// 1..N (N = ``residues.size()``) exactly once in order, when a run is malformed, when
+    /// Throws std::invalid_argument when the chain or component contains the unit separator
+    /// ``'\x1f'``, when the runs do not cover the construct positions 1..N
+    /// (N = ``residues.size()``) exactly once in order, when a run is malformed, when
     /// reference positions do not increase, or when two observed residues share a key.
     SequenceMap(std::string reference_id, std::string chain, std::string component,
                 std::vector<Run> runs, std::vector<ConstructResidue> residues);

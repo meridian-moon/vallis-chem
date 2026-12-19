@@ -36,7 +36,8 @@ std::optional<std::size_t> generated_number(const std::string& id) {
     return value;
 }
 
-/// Separates the parts of a lookup key; no chain or component id contains it.
+/// Separates the parts of a lookup key; the SequenceMap constructor rejects a chain or
+/// component that contains it, so distinct maps never share a key.
 constexpr char KEY_SEPARATOR = '\x1f';
 
 std::string chain_map_key(const std::string& component, const std::string& chain) {

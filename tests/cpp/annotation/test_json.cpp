@@ -1016,6 +1016,11 @@ TEST(Json, SequenceMapReaderErrorsNameTheirPaths) {
                   d["sequence_maps"][0].erase("residues");
               }).rfind("sequence_maps[0].residues: missing required field", 0),
               0u);
+    // A set keys its maps by component and chain joined with '\x1f'.
+    EXPECT_EQ(message_for([](Json& d) { d["sequence_maps"][0]["chain"] = "A\x1f"; }),
+              "sequence_maps[0]: sequence map chain must not contain the unit separator");
+    EXPECT_EQ(message_for([](Json& d) { d["sequence_maps"][0]["component"] = "protein\x1f"; }),
+              "sequence_maps[0]: sequence map component must not contain the unit separator");
     // Two maps with one identity but different content.
     EXPECT_EQ(message_for([](Json& d) {
                   Json other = d["sequence_maps"][0];
