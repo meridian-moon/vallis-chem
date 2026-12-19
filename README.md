@@ -876,15 +876,17 @@ const std::string text = to_json(set, options);
 const AnnotationSet restored = from_json(text);
 
 // Annotate from the header of an mmCIF or PDB structure
+OEChem::OEGraphMol header_mol;
+// ... read 6LU7.pdb into header_mol
 AnnotationSet from_header;
-const std::vector<std::string> ids = annotate_from_header(mol, from_header);
+const std::vector<std::string> ids = annotate_from_header(header_mol, from_header);
 
 // Align a chain to a reference sequence held by the set
 ReferenceSequence reference;
 reference.id = "UniProtKB:P0DTD1";
 reference.sequence = polyprotein;  // read from a FASTA file
 from_header.AddReference(reference);
-const SequenceMap chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", mol, "A");
+const SequenceMap chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A");
 const int first = chain_map.ConstructToReference(1);  // 3264 for chain A of 6LU7
 ```
 

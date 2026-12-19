@@ -24,7 +24,7 @@ Out of scope:
 ## Global constraints
 
 - C++17, CMake 3.26 or newer, SWIG 4.4.1 or newer, Python 3.11 or newer, OpenEye Toolkits 2026.1 linked shared, as in both repositories today.
-- The annotation module is part of the single `libvallis_chem` and gets its own SWIG extension, `_annotation_ext`, beside `_MolIO_ext` and `_MolHealth_ext`. Its headers and `annotation.i` ship in the SDK, and vallis-bio `%import`s it, following the record "vallis-bio links a shared vallis-chem library".
+- The annotation module is part of the single `libvallis_chem` and gets its own SWIG extension, `_annotation_ext`, beside `_MolIO_ext`, `_MolHealth_ext` and `_select_ext`. Its headers and `annotation.i` ship in the SDK, and vallis-bio `%import`s it, following the record "vallis-bio links a shared vallis-chem library".
 - Names follow the record "Lowercase module names under vallis::chem" (which replaced the RDKit-style record on main during this work; renamed on 2026-12-18 at the user's choice): `vallis::chem::annotation`, `vallis.chem.annotation`, headers under `vallis/chem/annotation/`; `vallis::bio::annotation`, `vallis.bio.annotation`, headers under `vallis/bio/annotation/`.
 - Annotation classes are named `<Kind>Annotation`. C++ classes and methods are PascalCase, free functions lower_snake_case, constants CAPITAL_SNAKE_CASE, variables lower_snake_case. Doxygen comments in reStructuredText-compatible form.
 - Logic is C++ with thin Python bindings, following the record "C++ first". The UniProtKB fetch helper is the one Python-only part.
@@ -32,7 +32,7 @@ Out of scope:
 - Python reads fields and options by value (record "Python reads result fields and options by value"). No Python-visible object borrows a molecule (record "`StructureContext` is not exposed to Python").
 - Tests never use the network. Fixtures are committed: PDB and mmCIF files from wwPDB (CC0) and UniProtKB JSON entries (CC BY 4.0, credited in `THIRD_PARTY_NOTICES.txt`).
 - clang-format, clang-tidy, ruff and mypy cover all new code.
-- vrzn owns the version strings. vallis-chem goes from 0.1.0 to 0.2.0 and vallis-bio from 0.1.0 to 0.2.0; vallis-bio's exact `vallis-chem==` pin in `pyproject.toml` (both places) is edited by hand to 0.2.0.
+- vrzn owns the version strings. vallis-chem goes from 0.2.0 to 0.3.0 and vallis-bio from 0.1.0 to 0.2.0; vallis-bio's exact `vallis-chem==` pin in `pyproject.toml` (both places) is edited by hand to 0.3.0.
 - Commits follow the repository owner's git rules and pass the staged-diff leak scan.
 
 ## Part 1: the annotation module in vallis-chem
@@ -350,8 +350,8 @@ The plan runs these stages in order. Each ends with its tests passing and is com
 6. `annotate_sequence_differences`, `annotate_chain_breaks` and `find_motifs`.
 7. Attaching, `mirror_to_atoms`, resolution, and interaction matching.
 8. `annotate_from_header`, starting with a test that checks the header data `from_oemol` recovers from each fixture.
-9. vallis-chem README, CHANGELOG and version 0.2.0.
-10. vallis-bio annotation scaffold against the vallis-chem 0.2.0 SDK, the exact `vallis-chem==0.2.0` pin, and `UniProtEntry`.
+9. vallis-chem README, CHANGELOG and version 0.3.0.
+10. vallis-bio annotation scaffold against the vallis-chem 0.3.0 SDK, the exact `vallis-chem==0.3.0` pin, and `UniProtEntry`.
 11. `UniProtAnnotator` and its report.
 12. The fetch helper, then vallis-bio README, CHANGELOG, THIRD_PARTY_NOTICES and version 0.2.0.
 
