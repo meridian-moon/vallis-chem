@@ -36,35 +36,35 @@ void append_field(std::string& text, const std::string& value) {
 
 const char* value_kind_token(ValueKind value_kind) {
     switch (value_kind) {
-        case ValueKind::Bool:
+        case ValueKind::BOOL:
             return "bool";
-        case ValueKind::Int:
+        case ValueKind::INT:
             return "int";
-        case ValueKind::Float:
+        case ValueKind::FLOAT:
             return "float";
-        case ValueKind::String:
+        case ValueKind::STRING:
             return "string";
-        case ValueKind::FloatVector:
+        case ValueKind::FLOAT_VECTOR:
             return "float_vector";
-        case ValueKind::IntVector:
+        case ValueKind::INT_VECTOR:
             return "int_vector";
-        case ValueKind::FloatMatrix:
+        case ValueKind::FLOAT_MATRIX:
             return "float_matrix";
-        case ValueKind::IntMatrix:
+        case ValueKind::INT_MATRIX:
             return "int_matrix";
-        case ValueKind::CountedStringKeys:
+        case ValueKind::COUNTED_STRING_KEYS:
             return "counted_string_keys";
-        case ValueKind::CountedIntegerKeys:
+        case ValueKind::COUNTED_INTEGER_KEYS:
             return "counted_integer_keys";
-        case ValueKind::CountedFloatKeys:
+        case ValueKind::COUNTED_FLOAT_KEYS:
             return "counted_float_keys";
-        case ValueKind::DenseBinaryFingerprint:
+        case ValueKind::DENSE_BINARY_FINGERPRINT:
             return "dense_binary_fingerprint";
-        case ValueKind::SparseBinaryFingerprint:
+        case ValueKind::SPARSE_BINARY_FINGERPRINT:
             return "sparse_binary_fingerprint";
-        case ValueKind::DenseCountFingerprint:
+        case ValueKind::DENSE_COUNT_FINGERPRINT:
             return "dense_count_fingerprint";
-        case ValueKind::SparseCountFingerprint:
+        case ValueKind::SPARSE_COUNT_FINGERPRINT:
             return "sparse_count_fingerprint";
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");

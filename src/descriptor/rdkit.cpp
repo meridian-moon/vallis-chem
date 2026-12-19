@@ -584,7 +584,7 @@ int rdkit_num_bonds_plus_lone_pairs(const ConnectivityAtomInfo& info) {
 }
 
 /// \brief RDKit hybridization classes the Hall-Kier alpha table distinguishes.
-enum class RDKitHybridization { S, SP, SP2, SP3, SP3D, SP3D2, Unspecified };
+enum class RDKitHybridization { S, SP, SP2, SP3, SP3D, SP3D2, UNSPECIFIED };
 
 /// \brief Per-heavy-atom hybridization reproducing RDKit's
 ///     ``setConjugation`` + ``setHybridization``.
@@ -667,7 +667,7 @@ std::vector<RDKitHybridization> rdkit_hybridizations(
         }
     }
 
-    std::vector<RDKitHybridization> hybridizations(atom_count, RDKitHybridization::Unspecified);
+    std::vector<RDKitHybridization> hybridizations(atom_count, RDKitHybridization::UNSPECIFIED);
     for (std::size_t i = 0u; i < atom_count; ++i) {
         const int orbitals = atoms[i].atomic_number < 89u
                                  ? rdkit_num_bonds_plus_lone_pairs(atoms[i])
@@ -697,7 +697,7 @@ std::vector<RDKitHybridization> rdkit_hybridizations(
                 hybridizations[i] = RDKitHybridization::SP3D2;
                 break;
             default:
-                hybridizations[i] = RDKitHybridization::Unspecified;
+                hybridizations[i] = RDKitHybridization::UNSPECIFIED;
                 break;
         }
     }
@@ -1387,18 +1387,18 @@ double rdkit_tpsa(const OEChem::OEMolBase& mol) {
 struct RDKitGroupArtifacts {};
 
 enum class RDKitGroupId {
-    CountsWeights,
-    RingCounts,
-    Connectivity,
-    Crippen,
-    SurfacePolarity,
-    PartialCharge,
-    EState,
+    COUNTS_WEIGHTS,
+    RING_COUNTS,
+    CONNECTIVITY,
+    CRIPPEN,
+    SURFACE_POLARITY,
+    PARTIAL_CHARGE,
+    E_STATE,
     VSA,
-    Fragments,
+    FRAGMENTS,
     BCUT2D,
-    Composite,
-    Count_,
+    COMPOSITE,
+    COUNT,
 };
 
 /// \brief The 11 RingCounts descriptor values for one molecule.
@@ -2307,7 +2307,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // without porting RDKit's aromaticity model — like the three always-zero
         // VSA bins, it is dropped from the 213-descriptor surface.
         groups.push_back(RDKitGroup{
-            RDKitGroupId::CountsWeights,
+            RDKitGroupId::COUNTS_WEIGHTS,
             rdkit_column_indices(s, {"MolWt",
                                      "HeavyAtomMolWt",
                                      "ExactMolWt",
@@ -2390,7 +2390,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // than an OpenEye ring-system count (which would diverge on caged and
         // fused systems such as cubane and propellanes).
         groups.push_back(RDKitGroup{
-            RDKitGroupId::RingCounts,
+            RDKitGroupId::RING_COUNTS,
             rdkit_column_indices(
                 s, {"RingCount", "NumAromaticRings", "NumAliphaticRings", "NumSaturatedRings",
                     "NumAromaticCarbocycles", "NumAromaticHeterocycles", "NumAliphaticCarbocycles",
@@ -2431,7 +2431,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // this group to run. `Phi` keeps its public schema group of
         // `rdkit:CountsWeights` (its RDKit family); only the compute group moved.
         groups.push_back(RDKitGroup{
-            RDKitGroupId::Connectivity,
+            RDKitGroupId::CONNECTIVITY,
             rdkit_column_indices(
                 s, {"Chi0",   "Chi1",   "Chi0n",   "Chi1n",    "Chi2n", "Chi3n",         "Chi4n",
                     "Chi0v",  "Chi1v",  "Chi2v",   "Chi3v",    "Chi4v", "HallKierAlpha", "Kappa1",
@@ -2505,7 +2505,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // Mordred SLogP/SMR computation reproduces exactly this H-added sum, so
         // it is reused directly rather than re-summing the context accessor.
         groups.push_back(
-            RDKitGroup{RDKitGroupId::Crippen,
+            RDKitGroup{RDKitGroupId::CRIPPEN,
                        rdkit_column_indices(s, {"MolLogP", "MolMR"}),
                        {}, // dependency-free
                        [](const OEChem::OEMolBase& mol, ComputeContext&, RDKitGroupArtifacts&,
@@ -2524,7 +2524,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // surface area, ported natively (see rdkit_tpsa) because OpenEye's
         // OEGet2dPSA diverges from RDKit on a few nitrogen/oxygen edge cases.
         groups.push_back(
-            RDKitGroup{RDKitGroupId::SurfacePolarity,
+            RDKitGroup{RDKitGroupId::SURFACE_POLARITY,
                        rdkit_column_indices(s, {"LabuteASA", "TPSA"}),
                        {}, // dependency-free
                        [](const OEChem::OEMolBase& mol, ComputeContext& ctx, RDKitGroupArtifacts&,
@@ -2546,7 +2546,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // the shared RDKit-Gasteiger charges per RDKit's _ChargeDescriptors. The
         // Abs variants use only the two signed extremes (not per-atom |q|).
         groups.push_back(
-            RDKitGroup{RDKitGroupId::PartialCharge,
+            RDKitGroup{RDKitGroupId::PARTIAL_CHARGE,
                        rdkit_column_indices(s, {"MaxPartialCharge", "MinPartialCharge",
                                                 "MaxAbsPartialCharge", "MinAbsPartialCharge"}),
                        {}, // dependency-free (Gasteiger charges are a context accessor)
@@ -2574,7 +2574,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // variants. An empty vector (no heavy atoms) leaves every column missing,
         // matching RDKit's degenerate handling downstream.
         groups.push_back(RDKitGroup{
-            RDKitGroupId::EState,
+            RDKitGroupId::E_STATE,
             rdkit_column_indices(
                 s, {"MaxEStateIndex", "MinEStateIndex", "MaxAbsEStateIndex", "MinAbsEStateIndex"}),
             {}, // dependency-free
@@ -2643,7 +2643,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         groups.push_back(RDKitGroup{
             RDKitGroupId::VSA,
             rdkit_column_indices(s, vsa_columns),
-            {RDKitGroupId::EState}, // exercises the emission-ordering dependency
+            {RDKitGroupId::E_STATE}, // exercises the emission-ordering dependency
             [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 // RDKit bin bounds (verified against rdkit.Chem.MolSurf +
@@ -2714,7 +2714,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
             fragment_columns.emplace_back(fragment.name);
         }
         groups.push_back(RDKitGroup{
-            RDKitGroupId::Fragments,
+            RDKitGroupId::FRAGMENTS,
             rdkit_column_indices(s, fragment_columns),
             {}, // dependency-free
             [](const OEChem::OEMolBase&, ComputeContext& ctx, RDKitGroupArtifacts&,
@@ -2828,7 +2828,7 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
         // working molecule (the context reference is shared with the Mordred source
         // and must not be mutated); the H-added Crippen/weight sums use the raw mol.
         groups.push_back(
-            RDKitGroup{RDKitGroupId::Composite,
+            RDKitGroup{RDKitGroupId::COMPOSITE,
                        rdkit_column_indices(s, {"qed"}),
                        {}, // dependency-free
                        [](const OEChem::OEMolBase& mol, ComputeContext& ctx, RDKitGroupArtifacts&,
@@ -2847,10 +2847,10 @@ const std::vector<RDKitGroup>& rdkit_group_registry() {
 }
 
 /// \brief Map from group id to its index in the registry vector.
-const std::array<std::size_t, static_cast<std::size_t>(RDKitGroupId::Count_)>&
+const std::array<std::size_t, static_cast<std::size_t>(RDKitGroupId::COUNT)>&
 rdkit_group_index_by_id() {
     static const auto index_by_id = [] {
-        std::array<std::size_t, static_cast<std::size_t>(RDKitGroupId::Count_)> map{};
+        std::array<std::size_t, static_cast<std::size_t>(RDKitGroupId::COUNT)> map{};
         const auto& registry = rdkit_group_registry();
         for (std::size_t index = 0u; index < registry.size(); ++index) {
             map[static_cast<std::size_t>(registry[index].id)] = index;

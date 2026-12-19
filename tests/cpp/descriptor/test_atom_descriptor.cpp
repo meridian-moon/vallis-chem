@@ -15,12 +15,12 @@ std::shared_ptr<const descriptor::Schema> test_schema() {
     SchemaBuilder builder;
     descriptor::Definition col_a;
     col_a.name = "col_a";
-    col_a.value_kind = ValueKind::Float;
+    col_a.value_kind = ValueKind::FLOAT;
     builder.Add(col_a);
 
     descriptor::Definition col_b;
     col_b.name = "col_b";
-    col_b.value_kind = ValueKind::Float;
+    col_b.value_kind = ValueKind::FLOAT;
     builder.Add(col_b);
 
     return builder.Build();
@@ -266,13 +266,13 @@ TEST(AtomBatchTest, RejectsSameNameDifferentMetadata) {
     SchemaBuilder builder;
     descriptor::Definition col_a;
     col_a.name = "col_a";
-    col_a.value_kind = ValueKind::Float;
+    col_a.value_kind = ValueKind::FLOAT;
     col_a.units = "kcal/mol"; // different metadata
     builder.Add(col_a);
 
     descriptor::Definition col_b;
     col_b.name = "col_b";
-    col_b.value_kind = ValueKind::Float;
+    col_b.value_kind = ValueKind::FLOAT;
     col_b.description = "Test description"; // different metadata
     builder.Add(col_b);
 
@@ -377,13 +377,13 @@ TEST(BondBatchTest, RejectsSameNameDifferentMetadata) {
     SchemaBuilder builder;
     descriptor::Definition col_a;
     col_a.name = "col_a";
-    col_a.value_kind = ValueKind::Float;
+    col_a.value_kind = ValueKind::FLOAT;
     col_a.units = "Angstroms"; // different metadata
     builder.Add(col_a);
 
     descriptor::Definition col_b;
     col_b.name = "col_b";
-    col_b.value_kind = ValueKind::Float;
+    col_b.value_kind = ValueKind::FLOAT;
     col_b.description = "Bond descriptor"; // different metadata
     builder.Add(col_b);
 

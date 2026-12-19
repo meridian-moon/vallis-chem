@@ -123,7 +123,7 @@ TopologicalTorsionOptions count_options(const TopologicalTorsionOptions& options
 fingerprint::Spec topological_torsions_spec(const TopologicalTorsionOptions& options) {
     fingerprint::Spec spec;
     spec.size_bits = options.num_bits;
-    spec.value_type = ValueType::Binary;
+    spec.value_type = ValueType::BINARY;
     spec.source_name = "RDKit-compatible";
     spec.source_type = "TopologicalTorsions";
     spec.source_version = TOPOLOGICAL_TORSIONS_COMPAT_VERSION;
@@ -155,21 +155,21 @@ fingerprint::Spec topological_torsions_sparse_binary_spec(
 
 fingerprint::Spec topological_torsions_count_spec(const TopologicalTorsionOptions& options) {
     fingerprint::Spec spec = topological_torsions_spec(count_options(options));
-    spec.value_type = ValueType::Counted;
+    spec.value_type = ValueType::COUNTED;
     return spec;
 }
 
 fingerprint::Spec topological_torsions_sparse_count_spec(const TopologicalTorsionOptions& options) {
     fingerprint::Spec spec = topological_torsions_spec(options);
     spec.size_bits = raw_sparse_count_result_size(options);
-    spec.value_type = ValueType::Counted;
+    spec.value_type = ValueType::COUNTED;
     spec.parameters = canonical_sparse_count_parameters(options);
     return spec;
 }
 
 descriptor::Spec topological_torsions_descriptor_spec(const TopologicalTorsionOptions& options) {
     descriptor::Spec spec;
-    spec.value_type = descriptor::ValueType::String;
+    spec.value_type = descriptor::ValueType::STRING;
     spec.source_name = "OEFP";
     spec.source_type = "TopologicalTorsions";
     spec.source_version = TOPOLOGICAL_TORSIONS_COMPAT_VERSION;
@@ -182,7 +182,7 @@ std::shared_ptr<const descriptor::Schema> topological_torsions_descriptor_schema
     const auto spec = topological_torsions_descriptor_spec(options);
     descriptor::SchemaBuilder builder;
     builder.Add(
-        descriptor::Definition{"topological_torsions", descriptor::ValueKind::CountedStringKeys,
+        descriptor::Definition{"topological_torsions", descriptor::ValueKind::COUNTED_STRING_KEYS,
                                "raw", spec.source_name, spec.source_type, spec.source_version,
                                spec.parameters, "", "Topological Torsions counted path-code keys.",
                                descriptor::TOPOLOGICAL_TORSION_PREREQUISITES});

@@ -19,9 +19,9 @@ public:
 
 private:
     enum class Mode {
-        Names,
-        Group,
-        Indices,
+        NAMES,
+        GROUP,
+        INDICES,
     };
 
     explicit Selection(Mode mode);

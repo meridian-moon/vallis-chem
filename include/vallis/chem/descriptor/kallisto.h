@@ -225,7 +225,7 @@ private:
 ///
 /// This helper exists solely to provide Python with zero-copy access to kallisto atom
 /// descriptors for a single molecule via the batch's column data/validity address APIs.
-/// Task 10 will add threaded batching.
+/// KallistoAtomSource::CalculateBatch computes many molecules in parallel.
 AtomBatch kallisto_atom_batch(const OEChem::OEMolBase& mol,
                               std::optional<int> charge = std::nullopt);
 
@@ -242,7 +242,7 @@ AtomBatch kallisto_atom_batch(const OEChem::OEMolBase& mol,
 /// Builds ONE charge-0 geometry context and ONE charge-0 rahm vdW vector per
 /// molecule, reused across all bond rows (efficient).
 ///
-/// Eligibility: same as KallistoAtomDescriptors (3D coords, Z <= 86).
+/// Eligibility: same as kallisto_atoms() (3D coords, Z <= 86).
 BondRow kallisto_bonds(const OEChem::OEMolBase& mol);
 
 /// Descriptor source for kallisto bond descriptors.

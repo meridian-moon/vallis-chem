@@ -150,24 +150,24 @@ double evaluate_boolean_metric(const BooleanStats& stats, const Metric& metric) 
     const auto nnz = static_cast<double>(stats.Nonzero());
 
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
+        case MetricName::JACCARD:
             return detail::zero_safe_divide(nne, nnz);
-        case Metric::Name::Matching:
+        case MetricName::MATCHING:
             return detail::zero_safe_divide(nne, n);
-        case Metric::Name::Dice:
+        case MetricName::DICE:
             return detail::zero_safe_divide(nne, ntt + nnz);
-        case Metric::Name::Kulsinski:
+        case MetricName::KULSINSKI:
             return (nne + n - ntt) / (nne + n);
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::SokalMichener:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::SOKAL_MICHENER:
             return 2.0 * nne / (n + nne);
-        case Metric::Name::RussellRao:
+        case MetricName::RUSSELL_RAO:
             return (n - ntt) / n;
-        case Metric::Name::SokalSneath:
+        case MetricName::SOKAL_SNEATH:
             return detail::zero_safe_divide(nne, nne + 0.5 * ntt);
-        case Metric::Name::Tanimoto:
+        case MetricName::TANIMOTO:
             return detail::zero_safe_divide(ntt, nnz);
-        case Metric::Name::Tversky:
+        case MetricName::TVERSKY:
             return detail::zero_safe_divide(
                 ntt, ntt + metric.Alpha() * static_cast<double>(stats.true_false) +
                          metric.Beta() * static_cast<double>(stats.false_true));
@@ -267,11 +267,11 @@ double evaluate_haversine(double a_latitude, double a_longitude, double b_latitu
 double evaluate_metric_with_differences(const std::vector<Difference>& differences,
                                         const detail::NumericStats& stats, const Metric& metric) {
     switch (metric.Name()) {
-        case Metric::Name::Minkowski:
+        case MetricName::MINKOWSKI:
             return evaluate_minkowski(differences, stats, metric);
-        case Metric::Name::StandardizedEuclidean:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
             return evaluate_standardized_euclidean(differences, stats.dimensions, metric);
-        case Metric::Name::Mahalanobis:
+        case MetricName::MAHALANOBIS:
             return evaluate_mahalanobis(differences, stats.dimensions, metric);
         default:
             break;
@@ -282,16 +282,16 @@ double evaluate_metric_with_differences(const std::vector<Difference>& differenc
 
 bool is_descriptor_boolean_metric(const Metric& metric) {
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return true;
         default:
             break;
@@ -301,9 +301,9 @@ bool is_descriptor_boolean_metric(const Metric& metric) {
 
 void reject_invalid_descriptor_metric(const Metric& metric) {
     switch (metric.Name()) {
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
-        case Metric::Name::Haversine:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
+        case MetricName::HAVERSINE:
             throw std::invalid_argument("Metric is not valid for descriptor comparison.");
         default:
             break;
@@ -340,9 +340,9 @@ void add_count_overlap_descriptor_dimension(DescriptorMetricData& data, std::uin
                                             std::uint32_t b_count,
                                             descriptor::ComparisonMode mode) {
     const auto a_value =
-        mode == descriptor::ComparisonMode::Presence && a_count != 0u ? 1u : a_count;
+        mode == descriptor::ComparisonMode::PRESENCE && a_count != 0u ? 1u : a_count;
     const auto b_value =
-        mode == descriptor::ComparisonMode::Presence && b_count != 0u ? 1u : b_count;
+        mode == descriptor::ComparisonMode::PRESENCE && b_count != 0u ? 1u : b_count;
     const auto overlap = std::min(a_value, b_value);
     add_descriptor_dimension(data, static_cast<double>(a_value), static_cast<double>(b_value),
                              overlap, a_value - overlap, b_value - overlap,
@@ -438,7 +438,7 @@ DescriptorMetricData collect_descriptor_data(
     const std::vector<Key>& a_keys, const std::vector<std::uint32_t>& a_counts, std::size_t a_begin,
     std::size_t a_end, const std::vector<Key>& b_keys, const std::vector<std::uint32_t>& b_counts,
     std::size_t b_begin, std::size_t b_end, descriptor::ComparisonMode mode) {
-    if (mode == descriptor::ComparisonMode::ExactCount) {
+    if (mode == descriptor::ComparisonMode::EXACT_COUNT) {
         return collect_descriptor_exact_count_data(a_keys, a_counts, a_begin, a_end, b_keys,
                                                    b_counts, b_begin, b_end);
     }
@@ -452,7 +452,7 @@ DescriptorMetricData collect_descriptor_data(const std::vector<Key>& a_keys,
                                              const std::vector<Key>& b_keys,
                                              const std::vector<std::uint32_t>& b_counts,
                                              descriptor::ComparisonMode mode) {
-    if (mode == descriptor::ComparisonMode::ExactCount) {
+    if (mode == descriptor::ComparisonMode::EXACT_COUNT) {
         return collect_descriptor_exact_count_data(a_keys, a_counts, b_keys, b_counts);
     }
     return collect_descriptor_count_overlap_data(a_keys, a_counts, b_keys, b_counts, mode);
@@ -461,13 +461,13 @@ DescriptorMetricData collect_descriptor_data(const std::vector<Key>& a_keys,
 DescriptorMetricData collect_descriptor_data(const descriptor::Row& a, const descriptor::Row& b,
                                              descriptor::ComparisonMode mode) {
     switch (a.ValueType()) {
-        case descriptor::ValueType::Integer:
+        case descriptor::ValueType::INTEGER:
             return collect_descriptor_data(a.IntegerKeys(), a.Counts(), b.IntegerKeys(), b.Counts(),
                                            mode);
-        case descriptor::ValueType::Float:
+        case descriptor::ValueType::FLOAT:
             return collect_descriptor_data(a.FloatKeys(), a.Counts(), b.FloatKeys(), b.Counts(),
                                            mode);
-        case descriptor::ValueType::String:
+        case descriptor::ValueType::STRING:
             return collect_descriptor_data(a.StringKeys(), a.Counts(), b.StringKeys(), b.Counts(),
                                            mode);
     }
@@ -498,7 +498,7 @@ double evaluate_descriptor_metric(const DescriptorMetricData& data, const Metric
     if (is_descriptor_boolean_metric(metric)) {
         return evaluate_boolean_metric(data.boolean_stats, metric);
     }
-    if (metric.Name() == Metric::Name::Minkowski) {
+    if (metric.Name() == MetricName::MINKOWSKI) {
         return evaluate_minkowski(data.differences, data.numeric_stats, metric);
     }
     return detail::evaluate_numeric_metric(data.numeric_stats, metric);
@@ -522,15 +522,15 @@ double evaluate_descriptor_batch_row_metric(const descriptor::Row& query,
                                             const Metric& metric, descriptor::ComparisonMode mode) {
     const auto row_bounds = descriptor_row_bounds(library, row);
     switch (query.ValueType()) {
-        case descriptor::ValueType::Integer:
+        case descriptor::ValueType::INTEGER:
             return evaluate_descriptor_row_metric(query.IntegerKeys(), query.Counts(),
                                                   {0, query.Size()}, library.IntegerKeys(),
                                                   library.Counts(), row_bounds, metric, mode);
-        case descriptor::ValueType::Float:
+        case descriptor::ValueType::FLOAT:
             return evaluate_descriptor_row_metric(query.FloatKeys(), query.Counts(),
                                                   {0, query.Size()}, library.FloatKeys(),
                                                   library.Counts(), row_bounds, metric, mode);
-        case descriptor::ValueType::String:
+        case descriptor::ValueType::STRING:
             return evaluate_descriptor_row_metric(query.StringKeys(), query.Counts(),
                                                   {0, query.Size()}, library.StringKeys(),
                                                   library.Counts(), row_bounds, metric, mode);
@@ -544,15 +544,15 @@ double evaluate_descriptor_batch_row_metric(const descriptor::Batch& a, std::siz
     const auto a_bounds = descriptor_row_bounds(a, row_a);
     const auto b_bounds = descriptor_row_bounds(b, row_b);
     switch (a.ValueType()) {
-        case descriptor::ValueType::Integer:
+        case descriptor::ValueType::INTEGER:
             return evaluate_descriptor_row_metric(a.IntegerKeys(), a.Counts(), a_bounds,
                                                   b.IntegerKeys(), b.Counts(), b_bounds, metric,
                                                   mode);
-        case descriptor::ValueType::Float:
+        case descriptor::ValueType::FLOAT:
             return evaluate_descriptor_row_metric(a.FloatKeys(), a.Counts(), a_bounds,
                                                   b.FloatKeys(), b.Counts(), b_bounds, metric,
                                                   mode);
-        case descriptor::ValueType::String:
+        case descriptor::ValueType::STRING:
             return evaluate_descriptor_row_metric(a.StringKeys(), a.Counts(), a_bounds,
                                                   b.StringKeys(), b.Counts(), b_bounds, metric,
                                                   mode);
@@ -825,34 +825,34 @@ double evaluate_dense_binary_row_metric(const std::uint64_t* a_words, const std:
                                         const Metric& metric) {
     const auto counts = count_dense_pair(a_words, b_words, word_count, a_popcount, b_popcount);
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return evaluate_boolean_metric(boolean_stats_from_dense_counts(counts, dimensions),
                                            metric);
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
             return detail::evaluate_numeric_metric(
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Minkowski:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
+        case MetricName::MINKOWSKI:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
             return evaluate_metric_with_differences(
                 collect_dense_binary_row_differences(a_words, b_words, dimensions,
                                                      a_popcount + b_popcount),
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Haversine:
+        case MetricName::HAVERSINE:
             if (dimensions != 2u) {
                 throw std::invalid_argument(
                     "Haversine distance requires two-dimensional fingerprints.");
@@ -870,33 +870,33 @@ double evaluate_sparse_binary_row_metric(const std::uint32_t* a_indices, std::si
                                          std::uint64_t dimensions, const Metric& metric) {
     const auto counts = count_sparse_binary_rows(a_indices, a_size, b_indices, b_size);
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return evaluate_boolean_metric(boolean_stats_from_dense_counts(counts, dimensions),
                                            metric);
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
             return detail::evaluate_numeric_metric(
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Minkowski:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
+        case MetricName::MINKOWSKI:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
             return evaluate_metric_with_differences(
                 collect_sparse_binary_row_differences(a_indices, a_size, b_indices, b_size),
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Haversine:
+        case MetricName::HAVERSINE:
             if (dimensions != 2u) {
                 throw std::invalid_argument(
                     "Haversine distance requires two-dimensional fingerprints.");
@@ -917,34 +917,34 @@ double evaluate_sparse_count_row_metric(const std::uint32_t* a_indices,
                                         std::uint64_t dimensions, const Metric& metric) {
     const auto stats = count_sparse_rows(a_indices, a_counts, a_size, b_indices, b_counts, b_size);
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return evaluate_boolean_metric(
                 boolean_stats_from_sparse_count_stats(stats, a_size, b_size, dimensions), metric);
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
             return detail::evaluate_numeric_metric(
                 numeric_stats_from_sparse_count_stats(stats, dimensions), metric);
-        case Metric::Name::Minkowski:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
+        case MetricName::MINKOWSKI:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
             return evaluate_metric_with_differences(
                 collect_sparse_count_row_differences(a_indices, a_counts, a_size, b_indices,
                                                      b_counts, b_size),
                 numeric_stats_from_sparse_count_stats(stats, dimensions), metric);
-        case Metric::Name::Haversine:
+        case MetricName::HAVERSINE:
             if (dimensions != 2u) {
                 throw std::invalid_argument(
                     "Haversine distance requires two-dimensional fingerprints.");
@@ -963,33 +963,33 @@ double evaluate_dense_binary_metric(const fingerprint::Fingerprint& a,
                                     const Metric& metric) {
     const auto dimensions = a.SizeBits();
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return evaluate_boolean_metric(boolean_stats_from_dense_counts(counts, dimensions),
                                            metric);
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
             return detail::evaluate_numeric_metric(
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Minkowski:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
+        case MetricName::MINKOWSKI:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
             return evaluate_metric_with_differences(
                 collect_dense_binary_differences(a, b),
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Haversine:
+        case MetricName::HAVERSINE:
             if (dimensions != 2u) {
                 throw std::invalid_argument(
                     "Haversine distance requires two-dimensional fingerprints.");
@@ -1006,33 +1006,33 @@ double evaluate_sparse_binary_metric(const fingerprint::SparseFingerprint& a,
                                      const DenseCounts& counts, const Metric& metric) {
     const auto dimensions = a.SizeBits();
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return evaluate_boolean_metric(boolean_stats_from_dense_counts(counts, dimensions),
                                            metric);
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
             return detail::evaluate_numeric_metric(
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Minkowski:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
+        case MetricName::MINKOWSKI:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
             return evaluate_metric_with_differences(
                 collect_sparse_binary_differences(a, b),
                 numeric_stats_from_binary_counts(counts, dimensions), metric);
-        case Metric::Name::Haversine:
+        case MetricName::HAVERSINE:
             if (dimensions != 2u) {
                 throw std::invalid_argument(
                     "Haversine distance requires two-dimensional fingerprints.");
@@ -1049,35 +1049,35 @@ double evaluate_sparse_count_metric(const fingerprint::CountFingerprint& a,
                                     const SparseCountStats& stats, const Metric& metric) {
     const auto dimensions = a.SizeBits();
     switch (metric.Name()) {
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return evaluate_boolean_metric(
                 boolean_stats_from_sparse_count_stats(stats, a.NonzeroCount(), b.NonzeroCount(),
                                                       dimensions),
                 metric);
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
             return detail::evaluate_numeric_metric(
                 numeric_stats_from_sparse_count_stats(stats, dimensions), metric);
-        case Metric::Name::Minkowski:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
+        case MetricName::MINKOWSKI:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
             return evaluate_metric_with_differences(
                 collect_sparse_count_differences(a, b),
                 numeric_stats_from_sparse_count_stats(stats, dimensions), metric);
-        case Metric::Name::Haversine:
+        case MetricName::HAVERSINE:
             if (dimensions != 2u) {
                 throw std::invalid_argument(
                     "Haversine distance requires two-dimensional fingerprints.");

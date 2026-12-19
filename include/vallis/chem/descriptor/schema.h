@@ -13,21 +13,21 @@
 namespace vallis::chem::descriptor {
 
 enum class ValueKind {
-    Bool = 0,
-    Int = 1,
-    Float = 2,
-    String = 3,
-    FloatVector = 4,
-    IntVector = 5,
-    FloatMatrix = 6,
-    IntMatrix = 7,
-    CountedStringKeys = 8,
-    CountedIntegerKeys = 9,
-    CountedFloatKeys = 10,
-    DenseBinaryFingerprint = 11,
-    SparseBinaryFingerprint = 12,
-    DenseCountFingerprint = 13,
-    SparseCountFingerprint = 14,
+    BOOL = 0,
+    INT = 1,
+    FLOAT = 2,
+    STRING = 3,
+    FLOAT_VECTOR = 4,
+    INT_VECTOR = 5,
+    FLOAT_MATRIX = 6,
+    INT_MATRIX = 7,
+    COUNTED_STRING_KEYS = 8,
+    COUNTED_INTEGER_KEYS = 9,
+    COUNTED_FLOAT_KEYS = 10,
+    DENSE_BINARY_FINGERPRINT = 11,
+    SPARSE_BINARY_FINGERPRINT = 12,
+    DENSE_COUNT_FINGERPRINT = 13,
+    SPARSE_COUNT_FINGERPRINT = 14,
 };
 
 struct Shape {
@@ -60,7 +60,7 @@ bool prerequisites_satisfied(Prerequisites required, Prerequisites available);
 
 struct Definition {
     std::string name;
-    ValueKind value_kind = ValueKind::Float;
+    ValueKind value_kind = ValueKind::FLOAT;
     std::string group;
     std::string source_name;
     std::string source_type;

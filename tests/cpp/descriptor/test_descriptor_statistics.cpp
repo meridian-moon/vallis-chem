@@ -21,8 +21,8 @@ namespace {
 
 std::shared_ptr<const descriptor::Schema> statistics_schema() {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"A", ValueKind::Float, "test:scalar"});
-    builder.Add(descriptor::Definition{"B", ValueKind::Float, "test:scalar"});
+    builder.Add(descriptor::Definition{"A", ValueKind::FLOAT, "test:scalar"});
+    builder.Add(descriptor::Definition{"B", ValueKind::FLOAT, "test:scalar"});
     return builder.Build();
 }
 
@@ -313,7 +313,7 @@ TEST(DescriptorStatisticsTest, StatisticsFedStraightIntoAMetricAreStillValidated
     std::vector<double> output(1u, 0.0);
     EXPECT_THROW(similarity::detail::pdist_numeric_into(
                      values.data(), validity.data(), 2u, 2u, metric,
-                     similarity::MissingPolicy::Propagate, output.data(), output.size()),
+                     similarity::MissingPolicy::PROPAGATE, output.data(), output.size()),
                  std::invalid_argument);
 }
 

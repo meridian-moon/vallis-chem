@@ -11,51 +11,51 @@ namespace vallis::chem::similarity::test {
 
 TEST(MetricTest, DistanceFactoriesSetNameTypeAndSpace) {
     const auto euclidean = Metric::Euclidean();
-    EXPECT_EQ(euclidean.Name(), Metric::Name::Euclidean);
-    EXPECT_EQ(euclidean.Type(), Metric::Type::Distance);
-    EXPECT_EQ(euclidean.Space(), Metric::Space::Real);
+    EXPECT_EQ(euclidean.Name(), MetricName::EUCLIDEAN);
+    EXPECT_EQ(euclidean.Type(), MetricType::DISTANCE);
+    EXPECT_EQ(euclidean.Space(), MetricSpace::REAL);
 
     const auto hamming = Metric::Hamming();
-    EXPECT_EQ(hamming.Name(), Metric::Name::Hamming);
-    EXPECT_EQ(hamming.Type(), Metric::Type::Distance);
-    EXPECT_EQ(hamming.Space(), Metric::Space::Integer);
+    EXPECT_EQ(hamming.Name(), MetricName::HAMMING);
+    EXPECT_EQ(hamming.Type(), MetricType::DISTANCE);
+    EXPECT_EQ(hamming.Space(), MetricSpace::INTEGER);
 
     const auto jaccard = Metric::Jaccard();
-    EXPECT_EQ(jaccard.Name(), Metric::Name::Jaccard);
-    EXPECT_EQ(jaccard.Type(), Metric::Type::Distance);
-    EXPECT_EQ(jaccard.Space(), Metric::Space::Boolean);
+    EXPECT_EQ(jaccard.Name(), MetricName::JACCARD);
+    EXPECT_EQ(jaccard.Type(), MetricType::DISTANCE);
+    EXPECT_EQ(jaccard.Space(), MetricSpace::BOOLEAN);
 }
 
 TEST(MetricTest, SimilarityFactoriesSetNameTypeAndSpace) {
     const auto tanimoto = Metric::Tanimoto();
-    EXPECT_EQ(tanimoto.Name(), Metric::Name::Tanimoto);
-    EXPECT_EQ(tanimoto.Type(), Metric::Type::Similarity);
-    EXPECT_EQ(tanimoto.Space(), Metric::Space::Boolean);
+    EXPECT_EQ(tanimoto.Name(), MetricName::TANIMOTO);
+    EXPECT_EQ(tanimoto.Type(), MetricType::SIMILARITY);
+    EXPECT_EQ(tanimoto.Space(), MetricSpace::BOOLEAN);
     EXPECT_EQ(tanimoto.Alpha(), 1.0);
     EXPECT_EQ(tanimoto.Beta(), 1.0);
 
     const auto tversky = Metric::Tversky(0.2, 0.8);
-    EXPECT_EQ(tversky.Name(), Metric::Name::Tversky);
-    EXPECT_EQ(tversky.Type(), Metric::Type::Similarity);
-    EXPECT_EQ(tversky.Space(), Metric::Space::Boolean);
+    EXPECT_EQ(tversky.Name(), MetricName::TVERSKY);
+    EXPECT_EQ(tversky.Type(), MetricType::SIMILARITY);
+    EXPECT_EQ(tversky.Space(), MetricSpace::BOOLEAN);
     EXPECT_EQ(tversky.Alpha(), 0.2);
     EXPECT_EQ(tversky.Beta(), 0.8);
 }
 
 TEST(MetricTest, ParameterizedDistanceFactoriesStoreParameters) {
     const auto minkowski = Metric::Minkowski(3.0, {1.0, 0.5, 2.0});
-    EXPECT_EQ(minkowski.Name(), Metric::Name::Minkowski);
-    EXPECT_EQ(minkowski.Type(), Metric::Type::Distance);
-    EXPECT_EQ(minkowski.Space(), Metric::Space::Real);
+    EXPECT_EQ(minkowski.Name(), MetricName::MINKOWSKI);
+    EXPECT_EQ(minkowski.Type(), MetricType::DISTANCE);
+    EXPECT_EQ(minkowski.Space(), MetricSpace::REAL);
     EXPECT_EQ(minkowski.P(), 3.0);
     EXPECT_EQ(minkowski.Weights(), std::vector<double>({1.0, 0.5, 2.0}));
 
     const auto standardized = Metric::StandardizedEuclidean({1.0, 2.0, 4.0});
-    EXPECT_EQ(standardized.Name(), Metric::Name::StandardizedEuclidean);
+    EXPECT_EQ(standardized.Name(), MetricName::STANDARDIZED_EUCLIDEAN);
     EXPECT_EQ(standardized.Variances(), std::vector<double>({1.0, 2.0, 4.0}));
 
     const auto mahalanobis = Metric::Mahalanobis({1.0, 0.0, 0.0, 2.0});
-    EXPECT_EQ(mahalanobis.Name(), Metric::Name::Mahalanobis);
+    EXPECT_EQ(mahalanobis.Name(), MetricName::MAHALANOBIS);
     EXPECT_EQ(mahalanobis.InverseCovariance(), std::vector<double>({1.0, 0.0, 0.0, 2.0}));
 }
 

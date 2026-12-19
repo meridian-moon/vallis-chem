@@ -89,7 +89,7 @@ TEST(MorganTest, GeneratedFingerprintCarriesStrictMorganSpec) {
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(spec.size_bits, 128u);
-    EXPECT_EQ(spec.value_type, ValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::BINARY);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
@@ -424,7 +424,7 @@ TEST(MorganTest, GeneratesCountFingerprintWithStrictMorganSpec) {
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(spec.size_bits, 128u);
-    EXPECT_EQ(spec.value_type, ValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::COUNTED);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
@@ -443,7 +443,7 @@ TEST(MorganTest, GeneratesSparseCountFingerprintWithRawIdentifiers) {
 
     EXPECT_EQ(fp.SizeBits(), std::numeric_limits<std::uint64_t>::max());
     EXPECT_EQ(spec.size_bits, std::numeric_limits<std::uint64_t>::max());
-    EXPECT_EQ(spec.value_type, ValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::COUNTED);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
@@ -466,7 +466,7 @@ TEST(MorganTest, GeneratesSparseFingerprintWithRawIdentifiers) {
 
     EXPECT_EQ(fp.SizeBits(), std::numeric_limits<std::uint64_t>::max());
     EXPECT_EQ(spec.size_bits, std::numeric_limits<std::uint64_t>::max());
-    EXPECT_EQ(spec.value_type, ValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::BINARY);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "Morgan");
     EXPECT_EQ(spec.source_version, "Morgan-2026.03.1");
@@ -492,7 +492,7 @@ TEST(MorganTest, GeneratedDescriptorsCarryStrictMorganSpec) {
     const auto& schema = descriptors.Schema();
     const auto& definition = schema.Definition(schema.IndexOf("morgan"));
 
-    EXPECT_EQ(definition.value_kind, descriptor::ValueKind::CountedIntegerKeys);
+    EXPECT_EQ(definition.value_kind, descriptor::ValueKind::COUNTED_INTEGER_KEYS);
     EXPECT_EQ(definition.source_name, "OEFP");
     EXPECT_EQ(definition.source_type, "Morgan");
     EXPECT_EQ(definition.source_version, "Morgan-2026.03.1");
@@ -521,7 +521,7 @@ TEST(MorganTest, GeneratedDescriptorsUseCountedIntegerKeys) {
 
     EXPECT_TRUE(descriptors.Schema().Contains("morgan"));
     const auto& value = descriptors.Value("morgan");
-    EXPECT_EQ(value.Kind(), descriptor::ValueKind::CountedIntegerKeys);
+    EXPECT_EQ(value.Kind(), descriptor::ValueKind::COUNTED_INTEGER_KEYS);
     EXPECT_GT(value.CountedIntegerKeys().size(), 0u);
 }
 

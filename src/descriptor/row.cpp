@@ -12,7 +12,7 @@ namespace vallis::chem::descriptor {
 namespace {
 
 struct CountedDescriptorView {
-    descriptor::ValueType value_type = descriptor::ValueType::String;
+    descriptor::ValueType value_type = descriptor::ValueType::STRING;
     const descriptor::Definition* definition = nullptr;
     const std::vector<std::string>* string_keys = nullptr;
     const std::vector<std::int64_t>* integer_keys = nullptr;
@@ -36,33 +36,33 @@ std::optional<CountedDescriptorView> counted_descriptor_view(
     CountedDescriptorView view;
     view.definition = &definition;
     switch (value.Kind()) {
-        case ValueKind::CountedStringKeys: {
+        case ValueKind::COUNTED_STRING_KEYS: {
             const auto& counted = value.CountedStringKeys();
-            view.value_type = descriptor::ValueType::String;
+            view.value_type = descriptor::ValueType::STRING;
             view.string_keys = &counted.keys;
             view.counts = &counted.counts;
             return view;
         }
-        case ValueKind::CountedIntegerKeys: {
+        case ValueKind::COUNTED_INTEGER_KEYS: {
             const auto& counted = value.CountedIntegerKeys();
-            view.value_type = descriptor::ValueType::Integer;
+            view.value_type = descriptor::ValueType::INTEGER;
             view.integer_keys = &counted.keys;
             view.counts = &counted.counts;
             return view;
         }
-        case ValueKind::Bool:
-        case ValueKind::Int:
-        case ValueKind::Float:
-        case ValueKind::String:
-        case ValueKind::FloatVector:
-        case ValueKind::IntVector:
-        case ValueKind::FloatMatrix:
-        case ValueKind::IntMatrix:
-        case ValueKind::CountedFloatKeys:
-        case ValueKind::DenseBinaryFingerprint:
-        case ValueKind::SparseBinaryFingerprint:
-        case ValueKind::DenseCountFingerprint:
-        case ValueKind::SparseCountFingerprint:
+        case ValueKind::BOOL:
+        case ValueKind::INT:
+        case ValueKind::FLOAT:
+        case ValueKind::STRING:
+        case ValueKind::FLOAT_VECTOR:
+        case ValueKind::INT_VECTOR:
+        case ValueKind::FLOAT_MATRIX:
+        case ValueKind::INT_MATRIX:
+        case ValueKind::COUNTED_FLOAT_KEYS:
+        case ValueKind::DENSE_BINARY_FINGERPRINT:
+        case ValueKind::SPARSE_BINARY_FINGERPRINT:
+        case ValueKind::DENSE_COUNT_FINGERPRINT:
+        case ValueKind::SPARSE_COUNT_FINGERPRINT:
             return std::nullopt;
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");
@@ -165,19 +165,19 @@ bool operator!=(const descriptor::Spec& lhs, const descriptor::Spec& rhs) { retu
 
 Row::Row(descriptor::Spec spec, std::vector<std::string> keys, std::vector<std::uint32_t> counts)
     : spec_(std::move(spec)), string_keys_(std::move(keys)), counts_(std::move(counts)) {
-    validate_value_type(spec_.value_type, descriptor::ValueType::String, "string");
+    validate_value_type(spec_.value_type, descriptor::ValueType::STRING, "string");
     ValidateStorage();
 }
 
 Row::Row(descriptor::Spec spec, std::vector<std::int64_t> keys, std::vector<std::uint32_t> counts)
     : spec_(std::move(spec)), integer_keys_(std::move(keys)), counts_(std::move(counts)) {
-    validate_value_type(spec_.value_type, descriptor::ValueType::Integer, "integer");
+    validate_value_type(spec_.value_type, descriptor::ValueType::INTEGER, "integer");
     ValidateStorage();
 }
 
 Row::Row(descriptor::Spec spec, std::vector<double> keys, std::vector<std::uint32_t> counts)
     : spec_(std::move(spec)), float_keys_(std::move(keys)), counts_(std::move(counts)) {
-    validate_value_type(spec_.value_type, descriptor::ValueType::Float, "float");
+    validate_value_type(spec_.value_type, descriptor::ValueType::FLOAT, "float");
     ValidateStorage();
 }
 
@@ -250,11 +250,11 @@ std::size_t Row::Size() const {
         return values_.size();
     }
     switch (spec_.value_type) {
-        case descriptor::ValueType::Integer:
+        case descriptor::ValueType::INTEGER:
             return integer_keys_.size();
-        case descriptor::ValueType::Float:
+        case descriptor::ValueType::FLOAT:
             return float_keys_.size();
-        case descriptor::ValueType::String:
+        case descriptor::ValueType::STRING:
             return string_keys_.size();
     }
     return 0;
@@ -438,20 +438,20 @@ Row Row::Subset(const Selection& selection) const {
 
 void Row::ValidateStorage() const {
     switch (spec_.value_type) {
-        case descriptor::ValueType::Integer:
+        case descriptor::ValueType::INTEGER:
             if (!string_keys_.empty() || !float_keys_.empty()) {
                 throw std::invalid_argument("Integer descriptors cannot store non-integer keys.");
             }
             validate_key_counts(integer_keys_, counts_, "integer");
             break;
-        case descriptor::ValueType::Float:
+        case descriptor::ValueType::FLOAT:
             if (!string_keys_.empty() || !integer_keys_.empty()) {
                 throw std::invalid_argument("Float descriptors cannot store non-float keys.");
             }
             validate_float_keys(float_keys_);
             validate_key_counts(float_keys_, counts_, "float");
             break;
-        case descriptor::ValueType::String:
+        case descriptor::ValueType::STRING:
             if (!integer_keys_.empty() || !float_keys_.empty()) {
                 throw std::invalid_argument("String descriptors cannot store non-string keys.");
             }

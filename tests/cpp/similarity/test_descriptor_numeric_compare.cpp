@@ -25,10 +25,10 @@ const std::vector<double> kValues = {1.0, 2.0, 3.0, 4.0, 6.0, 3.0};
 
 std::shared_ptr<const descriptor::Schema> numeric_schema() {
     descriptor::SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", descriptor::ValueKind::Float, "test:scalar"});
-    builder.Add(descriptor::Definition{"nAtom", descriptor::ValueKind::Int, "test:scalar"});
-    builder.Add(descriptor::Definition{"Lipinski", descriptor::ValueKind::Bool, "test:scalar"});
-    builder.Add(descriptor::Definition{"Class", descriptor::ValueKind::String, "test:scalar"});
+    builder.Add(descriptor::Definition{"MW", descriptor::ValueKind::FLOAT, "test:scalar"});
+    builder.Add(descriptor::Definition{"nAtom", descriptor::ValueKind::INT, "test:scalar"});
+    builder.Add(descriptor::Definition{"Lipinski", descriptor::ValueKind::BOOL, "test:scalar"});
+    builder.Add(descriptor::Definition{"Class", descriptor::ValueKind::STRING, "test:scalar"});
     return builder.Build();
 }
 
@@ -103,7 +103,7 @@ TEST(DescriptorNumericCompareTest, CDistAcceptsAMaskOnOnlyOneSide) {
     const std::vector<std::uint8_t> b_validity = {1u, 0u, 1u, 1u};
 
     const auto propagate = cdist_numeric(a.data(), nullptr, 1u, b.data(), b_validity.data(), 2u, 2u,
-                                         Metric::Euclidean(), MissingPolicy::Propagate);
+                                         Metric::Euclidean(), MissingPolicy::PROPAGATE);
     ASSERT_EQ(propagate.size(), 2u);
     EXPECT_TRUE(std::isnan(propagate[0]));
     EXPECT_DOUBLE_EQ(propagate[1], 5.0);
@@ -111,7 +111,7 @@ TEST(DescriptorNumericCompareTest, CDistAcceptsAMaskOnOnlyOneSide) {
     // Mirrored: the mask is on the first argument instead. Euclidean is symmetric, so
     // the two results must agree exactly.
     const auto mirrored = cdist_numeric(b.data(), b_validity.data(), 2u, a.data(), nullptr, 1u, 2u,
-                                        Metric::Euclidean(), MissingPolicy::Propagate);
+                                        Metric::Euclidean(), MissingPolicy::PROPAGATE);
     ASSERT_EQ(mirrored.size(), 2u);
     EXPECT_TRUE(std::isnan(mirrored[0]));
     EXPECT_DOUBLE_EQ(mirrored[1], 5.0);
@@ -119,15 +119,16 @@ TEST(DescriptorNumericCompareTest, CDistAcceptsAMaskOnOnlyOneSide) {
     // Under Ignore, row 0 keeps only column 0 (0 against 3), and the accumulator is
     // rescaled by 2 / 1, so the distance is sqrt(2 * 3^2) = sqrt(18).
     const auto ignore = cdist_numeric(a.data(), nullptr, 1u, b.data(), b_validity.data(), 2u, 2u,
-                                      Metric::Euclidean(), MissingPolicy::Ignore);
+                                      Metric::Euclidean(), MissingPolicy::IGNORE_MISSING);
     ASSERT_EQ(ignore.size(), 2u);
     EXPECT_DOUBLE_EQ(ignore[0], std::sqrt(18.0));
     EXPECT_DOUBLE_EQ(ignore[1], 5.0);
 
     // Mirrored Ignore: mask on the first argument. Euclidean is symmetric, so the two
     // results must agree exactly.
-    const auto mirrored_ignore = cdist_numeric(b.data(), b_validity.data(), 2u, a.data(), nullptr,
-                                               1u, 2u, Metric::Euclidean(), MissingPolicy::Ignore);
+    const auto mirrored_ignore =
+        cdist_numeric(b.data(), b_validity.data(), 2u, a.data(), nullptr, 1u, 2u,
+                      Metric::Euclidean(), MissingPolicy::IGNORE_MISSING);
     ASSERT_EQ(mirrored_ignore.size(), 2u);
     EXPECT_DOUBLE_EQ(mirrored_ignore[0], std::sqrt(18.0));
     EXPECT_DOUBLE_EQ(mirrored_ignore[1], 5.0);
@@ -138,7 +139,7 @@ TEST(DescriptorNumericCompareTest, PropagateYieldsNaNForPairsTouchingAMissingVal
     const std::vector<double> values = {1.0, 2.0, 0.0, 5.0, 1.0, 2.0};
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 0u, 1u, 1u};
     const auto result = pdist_numeric(values.data(), validity.data(), 3u, 2u, Metric::Euclidean(),
-                                      MissingPolicy::Propagate);
+                                      MissingPolicy::PROPAGATE);
     ASSERT_EQ(result.size(), 3u);
     EXPECT_TRUE(std::isnan(result[0])); // (0, 1)
     EXPECT_DOUBLE_EQ(result[1], 0.0);   // (0, 2)
@@ -151,26 +152,26 @@ TEST(DescriptorNumericCompareTest, IgnoreRescalesTheAccumulatorByTheDimensionRat
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 1u, 0u, 1u};
 
     const auto euclidean = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                         Metric::Euclidean(), MissingPolicy::Ignore);
+                                         Metric::Euclidean(), MissingPolicy::IGNORE_MISSING);
     // squared_l2 over the two used columns is 9; rescaled by D/d = 3/2.
     EXPECT_DOUBLE_EQ(euclidean[0], std::sqrt(9.0 * 1.5));
 
     const auto manhattan = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                         Metric::Manhattan(), MissingPolicy::Ignore);
+                                         Metric::Manhattan(), MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(manhattan[0], 3.0 * 1.5);
 
     // Chebyshev, Hamming, and BrayCurtis are not rescaled.
     const auto chebyshev = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                         Metric::Chebyshev(), MissingPolicy::Ignore);
+                                         Metric::Chebyshev(), MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(chebyshev[0], 3.0);
     const auto hamming = pdist_numeric(values.data(), validity.data(), 2u, 3u, Metric::Hamming(),
-                                       MissingPolicy::Ignore);
+                                       MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(hamming[0], 0.5); // one unequal of the two used
     const auto braycurtis = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                          Metric::BrayCurtis(), MissingPolicy::Ignore);
+                                          Metric::BrayCurtis(), MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(braycurtis[0], 3.0 / 11.0); // l1 3 over sum_abs (1+4) + (3+3)
     const auto canberra = pdist_numeric(values.data(), validity.data(), 2u, 3u, Metric::Canberra(),
-                                        MissingPolicy::Ignore);
+                                        MissingPolicy::IGNORE_MISSING);
     // Canberra over the two used columns: 3/5 + 0/6, rescaled by 3/2.
     EXPECT_DOUBLE_EQ(canberra[0], (3.0 / 5.0) * 1.5);
 }
@@ -179,7 +180,7 @@ TEST(DescriptorNumericCompareTest, IgnoreYieldsNaNWhenNoDimensionIsPresentInBoth
     const std::vector<double> values = {1.0, 0.0, 0.0, 4.0};
     const std::vector<std::uint8_t> validity = {1u, 0u, 0u, 1u};
     const auto result = pdist_numeric(values.data(), validity.data(), 2u, 2u, Metric::Euclidean(),
-                                      MissingPolicy::Ignore);
+                                      MissingPolicy::IGNORE_MISSING);
     EXPECT_TRUE(std::isnan(result[0]));
 }
 
@@ -189,7 +190,7 @@ TEST(DescriptorNumericCompareTest, ZeroSelectedColumnsYieldNaN) {
     // it. Nothing dereferences the pointer, because the per-column loop runs zero times, and
     // `values + row * 0` is well defined on a null pointer under C++20 [expr.add]/4.
     const std::vector<double> values;
-    for (const auto missing : {MissingPolicy::Propagate, MissingPolicy::Ignore}) {
+    for (const auto missing : {MissingPolicy::PROPAGATE, MissingPolicy::IGNORE_MISSING}) {
         const auto pairwise =
             pdist_numeric(values.data(), nullptr, 2u, 0u, Metric::Euclidean(), missing);
         ASSERT_EQ(pairwise.size(), 1u);
@@ -220,10 +221,10 @@ TEST(DescriptorNumericCompareTest, EmptyAndSingleRowInputsProduceNoPairs) {
 TEST(DescriptorNumericCompareTest, IntoFormsValidateTheirOutputLength) {
     std::vector<double> output(2u, 0.0);
     EXPECT_THROW(detail::pdist_numeric_into(kValues.data(), nullptr, 2u, 3u, Metric::Euclidean(),
-                                            MissingPolicy::Propagate, output.data(), output.size()),
+                                            MissingPolicy::PROPAGATE, output.data(), output.size()),
                  std::invalid_argument);
     EXPECT_THROW(detail::cdist_numeric_into(kValues.data(), nullptr, 2u, kValues.data(), nullptr,
-                                            2u, 3u, Metric::Euclidean(), MissingPolicy::Propagate,
+                                            2u, 3u, Metric::Euclidean(), MissingPolicy::PROPAGATE,
                                             output.data(), output.size()),
                  std::invalid_argument);
 }
@@ -246,7 +247,7 @@ TEST(DescriptorNumericCompareTest, AnOversizedChunkSizeStillComputesEveryEntry) 
 
     const std::vector<double> values = {1.0, 2.0, 3.0, 4.0, 6.0, 3.0, 0.0, 0.0, 0.0};
     const auto pairwise = pdist_numeric(values.data(), nullptr, 3u, 3u, Metric::Euclidean(),
-                                        MissingPolicy::Propagate, kernel);
+                                        MissingPolicy::PROPAGATE, kernel);
     ASSERT_EQ(pairwise.size(), 3u);
     EXPECT_DOUBLE_EQ(pairwise[0], 5.0);             // (0, 1): sqrt(9 + 16 + 0)
     EXPECT_DOUBLE_EQ(pairwise[1], std::sqrt(14.0)); // (0, 2): sqrt(1 + 4 + 9)
@@ -254,7 +255,7 @@ TEST(DescriptorNumericCompareTest, AnOversizedChunkSizeStillComputesEveryEntry) 
 
     const std::vector<double> origin = {0.0, 0.0, 0.0};
     const auto cross = cdist_numeric(values.data(), nullptr, 3u, origin.data(), nullptr, 1u, 3u,
-                                     Metric::Euclidean(), MissingPolicy::Propagate, kernel);
+                                     Metric::Euclidean(), MissingPolicy::PROPAGATE, kernel);
     ASSERT_EQ(cross.size(), 3u);
     EXPECT_DOUBLE_EQ(cross[0], std::sqrt(14.0));
     EXPECT_DOUBLE_EQ(cross[1], std::sqrt(61.0));
@@ -282,7 +283,7 @@ TEST(DescriptorNumericCompareTest, MultiChunkPDistAgainstIndependentOracle) {
     kernel.num_threads = 4u;
 
     const auto result = pdist_numeric(values.data(), nullptr, rows, columns, Metric::Euclidean(),
-                                      MissingPolicy::Propagate, kernel);
+                                      MissingPolicy::PROPAGATE, kernel);
 
     // Independent oracle: nested loop in condensed order.
     const std::size_t expected_pairs = rows * (rows - 1u) / 2u;
@@ -344,7 +345,7 @@ TEST(DescriptorNumericCompareTest, MultiChunkCDistAgainstIndependentOracle) {
 
     const auto result =
         cdist_numeric(a_values.data(), nullptr, a_rows, b_values.data(), nullptr, b_rows, columns,
-                      Metric::Euclidean(), MissingPolicy::Propagate, kernel);
+                      Metric::Euclidean(), MissingPolicy::PROPAGATE, kernel);
 
     const std::size_t expected_pairs = a_rows * b_rows;
     ASSERT_EQ(result.size(), expected_pairs);
@@ -489,26 +490,26 @@ TEST(DescriptorNumericCompareTest, IntoFormsRejectNullOutputWithNonzeroLength) {
     const std::size_t expected_pdist_length = 1u; // 2 rows -> 1 pair
     EXPECT_THROW(
         detail::pdist_numeric_into(kValues.data(), nullptr, 2u, 3u, Metric::Euclidean(),
-                                   MissingPolicy::Propagate, nullptr, expected_pdist_length),
+                                   MissingPolicy::PROPAGATE, nullptr, expected_pdist_length),
         std::invalid_argument);
 
     const std::size_t expected_cdist_length = 4u; // 2 x 2 = 4
     EXPECT_THROW(detail::cdist_numeric_into(kValues.data(), nullptr, 2u, kValues.data(), nullptr,
-                                            2u, 3u, Metric::Euclidean(), MissingPolicy::Propagate,
+                                            2u, 3u, Metric::Euclidean(), MissingPolicy::PROPAGATE,
                                             nullptr, expected_cdist_length),
                  std::invalid_argument);
 
     // Null output with zero length (empty input) should NOT throw.
     EXPECT_NO_THROW(detail::pdist_numeric_into(kValues.data(), nullptr, 0u, 3u, Metric::Euclidean(),
-                                               MissingPolicy::Propagate, nullptr, 0u));
+                                               MissingPolicy::PROPAGATE, nullptr, 0u));
 
     // cdist with empty sides also accepts null output with zero length.
     EXPECT_NO_THROW(detail::cdist_numeric_into(kValues.data(), nullptr, 0u, kValues.data(), nullptr,
                                                2u, 3u, Metric::Euclidean(),
-                                               MissingPolicy::Propagate, nullptr, 0u));
+                                               MissingPolicy::PROPAGATE, nullptr, 0u));
     EXPECT_NO_THROW(detail::cdist_numeric_into(kValues.data(), nullptr, 2u, kValues.data(), nullptr,
                                                0u, 3u, Metric::Euclidean(),
-                                               MissingPolicy::Propagate, nullptr, 0u));
+                                               MissingPolicy::PROPAGATE, nullptr, 0u));
 }
 
 TEST(DescriptorNumericCompareTest, UnweightedMinkowskiMatchesHandComputation) {
@@ -529,15 +530,15 @@ TEST(DescriptorNumericCompareTest, UnweightedMinkowskiAgreesWithItsSpecialCases)
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 1u, 0u, 1u};
 
     const auto manhattan = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                         Metric::Manhattan(), MissingPolicy::Ignore);
+                                         Metric::Manhattan(), MissingPolicy::IGNORE_MISSING);
     const auto minkowski_p1 = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                            Metric::Minkowski(1.0), MissingPolicy::Ignore);
+                                            Metric::Minkowski(1.0), MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(minkowski_p1[0], manhattan[0]);
 
     const auto euclidean = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                         Metric::Euclidean(), MissingPolicy::Ignore);
+                                         Metric::Euclidean(), MissingPolicy::IGNORE_MISSING);
     const auto minkowski_p2 = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                            Metric::Minkowski(2.0), MissingPolicy::Ignore);
+                                            Metric::Minkowski(2.0), MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(minkowski_p2[0], euclidean[0]);
 }
 
@@ -558,8 +559,8 @@ TEST(DescriptorNumericCompareTest, IgnoreUsesWeightMassNotDimensionCountForWeigh
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 1u, 1u, 0u};
     const auto metric = Metric::Minkowski(2.0, {1.0, 2.0, 7.0});
 
-    const auto result =
-        pdist_numeric(values.data(), validity.data(), 2u, 3u, metric, MissingPolicy::Ignore);
+    const auto result = pdist_numeric(values.data(), validity.data(), 2u, 3u, metric,
+                                      MissingPolicy::IGNORE_MISSING);
 
     // power_sum over the used columns is 1*9 + 2*16 = 41.
     // Weight-mass factor is 10 / 3; the count factor 3 / 2 would give a different answer.
@@ -573,8 +574,8 @@ TEST(DescriptorNumericCompareTest, IgnoreKeepsWeightsBoundToTheirOriginalColumnI
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 0u, 1u, 1u};
     const auto metric = Metric::Minkowski(1.0, {1.0, 10.0, 3.0});
 
-    const auto result =
-        pdist_numeric(values.data(), validity.data(), 2u, 3u, metric, MissingPolicy::Ignore);
+    const auto result = pdist_numeric(values.data(), validity.data(), 2u, 3u, metric,
+                                      MissingPolicy::IGNORE_MISSING);
 
     // Correct: column 1 keeps weight 10 and column 2 keeps weight 3.
     // power_sum = 10 * 4 + 3 * 0 = 40; factor = 14 / 13.
@@ -589,8 +590,8 @@ TEST(DescriptorNumericCompareTest, IgnoreYieldsNaNWhenTheUsedWeightMassIsZero) {
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 1u, 1u, 0u};
     const auto metric = Metric::Minkowski(2.0, {0.0, 0.0, 5.0});
 
-    const auto result =
-        pdist_numeric(values.data(), validity.data(), 2u, 3u, metric, MissingPolicy::Ignore);
+    const auto result = pdist_numeric(values.data(), validity.data(), 2u, 3u, metric,
+                                      MissingPolicy::IGNORE_MISSING);
     EXPECT_TRUE(std::isnan(result[0]));
 }
 
@@ -599,7 +600,7 @@ TEST(DescriptorNumericCompareTest, PropagateYieldsNaNForMinkowskiWithMissingValu
     const std::vector<double> values = {1.0, 2.0, 3.0, 4.0, 0.0, 3.0};
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 1u, 0u, 1u};
     const auto result = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                      Metric::Minkowski(3.0), MissingPolicy::Propagate);
+                                      Metric::Minkowski(3.0), MissingPolicy::PROPAGATE);
     EXPECT_TRUE(std::isnan(result[0]));
 }
 
@@ -610,7 +611,7 @@ TEST(DescriptorNumericCompareTest, IgnoreRescalesUnweightedMinkowskiWithDroppedC
     const std::vector<std::uint8_t> validity = {1u, 1u, 1u, 1u, 0u, 1u};
 
     const auto result = pdist_numeric(values.data(), validity.data(), 2u, 3u,
-                                      Metric::Minkowski(3.0), MissingPolicy::Ignore);
+                                      Metric::Minkowski(3.0), MissingPolicy::IGNORE_MISSING);
 
     // power_sum over the two used columns: 3^3 + 0^3 = 27; factor = D/d = 3/2.
     EXPECT_DOUBLE_EQ(result[0], std::pow(27.0 * 1.5, 1.0 / 3.0));
@@ -621,7 +622,7 @@ TEST(DescriptorNumericCompareTest, IgnoreWithFullyPresentUnweightedMinkowski) {
     // With no mask, nothing is dropped so the factor is 1.0 and the result is the plain
     // unweighted Minkowski, but this path must still be instantiated correctly.
     const auto result = pdist_numeric(kValues.data(), nullptr, 2u, 3u, Metric::Minkowski(3.0),
-                                      MissingPolicy::Ignore);
+                                      MissingPolicy::IGNORE_MISSING);
 
     // Differences are {-3, -4, 0}; (27 + 64) ^ (1/3), no rescale.
     EXPECT_DOUBLE_EQ(result[0], std::pow(91.0, 1.0 / 3.0));
@@ -647,7 +648,7 @@ TEST(DescriptorNumericCompareTest, CDistWeightedMinkowskiUnderIgnoreReadsWeightM
     const auto metric = Metric::Minkowski(2.0, {1.0, 2.0, 7.0});
 
     const auto result = cdist_numeric(a.data(), nullptr, 1u, b.data(), b_validity.data(), 1u, 3u,
-                                      metric, MissingPolicy::Ignore);
+                                      metric, MissingPolicy::IGNORE_MISSING);
     ASSERT_EQ(result.size(), 1u);
 
     // Column 2 is missing in b[0], so only columns 0 and 1 are used.
@@ -662,9 +663,9 @@ TEST(DescriptorNumericCompareTest, IgnoreAndPropagateAgreeOnAllPresentWithZeroWe
 
     // Null mask: both policies return 0.0.
     const auto propagate_null =
-        pdist_numeric(kValues.data(), nullptr, 2u, 3u, metric, MissingPolicy::Propagate);
+        pdist_numeric(kValues.data(), nullptr, 2u, 3u, metric, MissingPolicy::PROPAGATE);
     const auto ignore_null =
-        pdist_numeric(kValues.data(), nullptr, 2u, 3u, metric, MissingPolicy::Ignore);
+        pdist_numeric(kValues.data(), nullptr, 2u, 3u, metric, MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(propagate_null[0], 0.0);
     EXPECT_DOUBLE_EQ(ignore_null[0], 0.0);
     EXPECT_DOUBLE_EQ(ignore_null[0], propagate_null[0]);
@@ -672,9 +673,9 @@ TEST(DescriptorNumericCompareTest, IgnoreAndPropagateAgreeOnAllPresentWithZeroWe
     // Non-null all-ones mask: both policies return 0.0.
     const std::vector<std::uint8_t> all_present = {1u, 1u, 1u, 1u, 1u, 1u};
     const auto propagate_mask =
-        pdist_numeric(kValues.data(), all_present.data(), 2u, 3u, metric, MissingPolicy::Propagate);
-    const auto ignore_mask =
-        pdist_numeric(kValues.data(), all_present.data(), 2u, 3u, metric, MissingPolicy::Ignore);
+        pdist_numeric(kValues.data(), all_present.data(), 2u, 3u, metric, MissingPolicy::PROPAGATE);
+    const auto ignore_mask = pdist_numeric(kValues.data(), all_present.data(), 2u, 3u, metric,
+                                           MissingPolicy::IGNORE_MISSING);
     EXPECT_DOUBLE_EQ(propagate_mask[0], 0.0);
     EXPECT_DOUBLE_EQ(ignore_mask[0], 0.0);
     EXPECT_DOUBLE_EQ(ignore_mask[0], propagate_mask[0]);
@@ -689,7 +690,7 @@ TEST(DescriptorNumericCompareTest, PropagateWithAllPresentMaskAndPoweredMinkowsk
 
     const auto result =
         cdist_numeric(a.data(), all_present.data(), 1u, b.data(), all_present.data(), 1u, 3u,
-                      Metric::Minkowski(3.0), MissingPolicy::Propagate);
+                      Metric::Minkowski(3.0), MissingPolicy::PROPAGATE);
     ASSERT_EQ(result.size(), 1u);
     // Differences: {-3, -4, -4}; 3^3 + 4^3 + 4^3 = 27 + 64 + 64 = 155.
     EXPECT_DOUBLE_EQ(result[0], std::pow(155.0, 1.0 / 3.0));
@@ -703,7 +704,7 @@ TEST(DescriptorNumericCompareTest, WeightedPropagateWithAllPresentMaskAndNonzero
 
     const auto result =
         cdist_numeric(a.data(), all_present.data(), 1u, b.data(), all_present.data(), 1u, 3u,
-                      Metric::Minkowski(2.0, {1.0, 2.0, 3.0}), MissingPolicy::Propagate);
+                      Metric::Minkowski(2.0, {1.0, 2.0, 3.0}), MissingPolicy::PROPAGATE);
     ASSERT_EQ(result.size(), 1u);
     // power_sum = 1*9 + 2*16 + 3*16 = 9 + 32 + 48 = 89.
     EXPECT_DOUBLE_EQ(result[0], std::sqrt(89.0));
@@ -858,22 +859,26 @@ TEST(DescriptorNumericCompareTest, MahalanobisRejectsANonPositiveSemidefiniteMat
 
 TEST(DescriptorNumericCompareTest, PreTransformMetricsRejectTheIgnorePolicy) {
     const std::vector<double> values = {1.0, 2.0, 4.0, 6.0};
-    EXPECT_THROW(pdist_numeric(values.data(), nullptr, 2u, 2u,
-                               Metric::StandardizedEuclidean({1.0, 1.0}), MissingPolicy::Ignore),
-                 std::invalid_argument);
-    EXPECT_THROW(pdist_numeric(values.data(), nullptr, 2u, 2u,
-                               Metric::Mahalanobis({1.0, 0.0, 0.0, 1.0}), MissingPolicy::Ignore),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        pdist_numeric(values.data(), nullptr, 2u, 2u, Metric::StandardizedEuclidean({1.0, 1.0}),
+                      MissingPolicy::IGNORE_MISSING),
+        std::invalid_argument);
+    EXPECT_THROW(
+        pdist_numeric(values.data(), nullptr, 2u, 2u, Metric::Mahalanobis({1.0, 0.0, 0.0, 1.0}),
+                      MissingPolicy::IGNORE_MISSING),
+        std::invalid_argument);
 }
 
 TEST(DescriptorNumericCompareTest, CDistPreTransformMetricsRejectTheIgnorePolicy) {
     const std::vector<double> values = {1.0, 2.0, 4.0, 6.0};
-    EXPECT_THROW(cdist_numeric(values.data(), nullptr, 1u, values.data(), nullptr, 1u, 2u,
-                               Metric::StandardizedEuclidean({1.0, 1.0}), MissingPolicy::Ignore),
-                 std::invalid_argument);
-    EXPECT_THROW(cdist_numeric(values.data(), nullptr, 1u, values.data(), nullptr, 1u, 2u,
-                               Metric::Mahalanobis({1.0, 0.0, 0.0, 1.0}), MissingPolicy::Ignore),
-                 std::invalid_argument);
+    EXPECT_THROW(
+        cdist_numeric(values.data(), nullptr, 1u, values.data(), nullptr, 1u, 2u,
+                      Metric::StandardizedEuclidean({1.0, 1.0}), MissingPolicy::IGNORE_MISSING),
+        std::invalid_argument);
+    EXPECT_THROW(
+        cdist_numeric(values.data(), nullptr, 1u, values.data(), nullptr, 1u, 2u,
+                      Metric::Mahalanobis({1.0, 0.0, 0.0, 1.0}), MissingPolicy::IGNORE_MISSING),
+        std::invalid_argument);
 }
 
 TEST(DescriptorNumericCompareTest, CDistMahalanobisWithDistinctMatrices) {
@@ -1022,7 +1027,7 @@ TEST(DescriptorNumericCompareTest, MahalanobisKeepsIdenticalRowsAtZeroForAnExtre
 TEST(DescriptorNumericBatchTest, PDistMatchesTheBufferKernelOverTheSameMatrix) {
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
 
     const auto result = pdist(batch, Metric::Euclidean(), options);
     ASSERT_EQ(result.size(), 1u);
@@ -1032,14 +1037,14 @@ TEST(DescriptorNumericBatchTest, PDistMatchesTheBufferKernelOverTheSameMatrix) {
 TEST(DescriptorNumericBatchTest, BoolColumnsMapToZeroAndOne) {
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Names({"Lipinski"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     EXPECT_DOUBLE_EQ(pdist(batch, Metric::Manhattan(), options)[0], 1.0);
 }
 
 TEST(DescriptorNumericBatchTest, CDistProducesARectangularMatrix) {
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     const auto result = cdist(batch, batch, Metric::Euclidean(), options);
     ASSERT_EQ(result.size(), 4u);
     EXPECT_DOUBLE_EQ(result[0], 0.0);
@@ -1050,7 +1055,7 @@ TEST(DescriptorNumericBatchTest, CDistProducesARectangularMatrix) {
 
 TEST(DescriptorNumericBatchTest, IntoFormsValidateTheirOutputLength) {
     const auto batch = two_row_batch();
-    const NumericOptions options{descriptor::Selection::Names({"MW"}), MissingPolicy::Propagate};
+    const NumericOptions options{descriptor::Selection::Names({"MW"}), MissingPolicy::PROPAGATE};
     std::vector<double> output(3u, 0.0);
     EXPECT_THROW(
         detail::pdist_into(batch, Metric::Euclidean(), options, output.data(), output.size()),
@@ -1084,7 +1089,7 @@ TEST(DescriptorNumericBatchTest, IntoFormsValidateTheirOutputLength) {
 
 TEST(DescriptorNumericBatchTest, RejectsStringColumnsAndLegacyBatches) {
     const auto batch = two_row_batch();
-    const NumericOptions options{descriptor::Selection::Names({"Class"}), MissingPolicy::Propagate};
+    const NumericOptions options{descriptor::Selection::Names({"Class"}), MissingPolicy::PROPAGATE};
     EXPECT_THROW(pdist(batch, Metric::Euclidean(), options), std::invalid_argument);
 
     descriptor::Batch legacy;
@@ -1093,14 +1098,14 @@ TEST(DescriptorNumericBatchTest, RejectsStringColumnsAndLegacyBatches) {
 
 TEST(DescriptorNumericBatchTest, CDistRejectsMismatchedSchemas) {
     descriptor::SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", descriptor::ValueKind::Float, "test:scalar"});
+    builder.Add(descriptor::Definition{"MW", descriptor::ValueKind::FLOAT, "test:scalar"});
     const auto other_schema = builder.Build();
 
     descriptor::RowBuilder row(other_schema);
     row.Set("MW", descriptor::Value::Float(1.0));
     const auto other = descriptor::Batch::FromDescriptorSets({row.Build("c")});
 
-    const NumericOptions options{descriptor::Selection::Names({"MW"}), MissingPolicy::Propagate};
+    const NumericOptions options{descriptor::Selection::Names({"MW"}), MissingPolicy::PROPAGATE};
     EXPECT_THROW(cdist(two_row_batch(), other, Metric::Euclidean(), options),
                  std::invalid_argument);
 }
@@ -1112,7 +1117,7 @@ TEST(DescriptorNumericBatchTest, PDistAndCDistRejectAnInvalidMetricRatherThanFai
     // order cannot also quietly drop the rejection.
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
 
     EXPECT_THROW(pdist(batch, Metric::Jaccard(), options), std::invalid_argument);
     EXPECT_THROW(cdist(batch, batch, Metric::Jaccard(), options), std::invalid_argument);
@@ -1127,7 +1132,7 @@ TEST(DescriptorNumericBatchTest, AnEmptySelectionYieldsNaNThroughEveryOverload) 
     // chain -- ToNumericMatrix, the impl helper, the kernel -- has to survive it.
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Group("no-such-group"),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
 
     const auto pairwise = pdist(batch, Metric::Euclidean(), options);
     ASSERT_EQ(pairwise.size(), 1u);
@@ -1143,7 +1148,7 @@ TEST(DescriptorNumericBatchTest, AnEmptySelectionYieldsNaNThroughEveryOverload) 
 TEST(DescriptorNumericBatchTest, BadVarianceMessageNamesTheColumn) {
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     const auto metric = Metric::StandardizedEuclidean({1.0, 0.0});
 
     try {
@@ -1169,21 +1174,21 @@ TEST(DescriptorNumericAddressTest, SuppliedNamesReachTheRejectionMessage) {
 
     const std::vector<std::string> messages = {
         rejection_message([&] {
-            detail::pdist_numeric_address(address, 0u, 2u, 2u, metric, MissingPolicy::Propagate,
+            detail::pdist_numeric_address(address, 0u, 2u, 2u, metric, MissingPolicy::PROPAGATE,
                                           kernel, names);
         }),
         rejection_message([&] {
             detail::pdist_numeric_into_address(address, 0u, 2u, 2u, metric,
-                                               MissingPolicy::Propagate, output_address, 1u, kernel,
+                                               MissingPolicy::PROPAGATE, output_address, 1u, kernel,
                                                names);
         }),
         rejection_message([&] {
             detail::cdist_numeric_address(address, 0u, 2u, address, 0u, 2u, 2u, metric,
-                                          MissingPolicy::Propagate, kernel, names);
+                                          MissingPolicy::PROPAGATE, kernel, names);
         }),
         rejection_message([&] {
             detail::cdist_numeric_into_address(address, 0u, 2u, address, 0u, 2u, 2u, metric,
-                                               MissingPolicy::Propagate, output_address, 4u, kernel,
+                                               MissingPolicy::PROPAGATE, output_address, 4u, kernel,
                                                names);
         }),
     };
@@ -1206,13 +1211,13 @@ TEST(DescriptorNumericAddressTest, OmittedNamesStillFallBackToTheColumnIndex) {
     const auto metric = Metric::StandardizedEuclidean({1.0, 0.0});
 
     const auto pairwise = rejection_message([&] {
-        detail::pdist_numeric_address(address, 0u, 2u, 2u, metric, MissingPolicy::Propagate);
+        detail::pdist_numeric_address(address, 0u, 2u, 2u, metric, MissingPolicy::PROPAGATE);
     });
     EXPECT_NE(pairwise.find("index 1"), std::string::npos) << pairwise;
 
     const auto cross = rejection_message([&] {
         detail::cdist_numeric_into_address(address, 0u, 2u, address, 0u, 2u, 2u, metric,
-                                           MissingPolicy::Propagate, output_address, 4u);
+                                           MissingPolicy::PROPAGATE, output_address, 4u);
     });
     EXPECT_NE(cross.find("index 1"), std::string::npos) << cross;
 }
@@ -1228,27 +1233,27 @@ TEST(DescriptorNumericAddressTest, ANonEmptyNamesVectorOfTheWrongLengthIsRejecte
     const KernelOptions kernel;
 
     EXPECT_THROW(detail::pdist_numeric_address(address, 0u, 2u, 2u, Metric::Euclidean(),
-                                               MissingPolicy::Propagate, kernel, names),
+                                               MissingPolicy::PROPAGATE, kernel, names),
                  std::invalid_argument);
     EXPECT_THROW(detail::pdist_numeric_into_address(address, 0u, 2u, 2u, Metric::Euclidean(),
-                                                    MissingPolicy::Propagate, output_address, 1u,
+                                                    MissingPolicy::PROPAGATE, output_address, 1u,
                                                     kernel, names),
                  std::invalid_argument);
     EXPECT_THROW(
         detail::cdist_numeric_address(address, 0u, 2u, address, 0u, 2u, 2u, Metric::Euclidean(),
-                                      MissingPolicy::Propagate, kernel, names),
+                                      MissingPolicy::PROPAGATE, kernel, names),
         std::invalid_argument);
     EXPECT_THROW(detail::cdist_numeric_into_address(address, 0u, 2u, address, 0u, 2u, 2u,
-                                                    Metric::Euclidean(), MissingPolicy::Propagate,
+                                                    Metric::Euclidean(), MissingPolicy::PROPAGATE,
                                                     output_address, 4u, kernel, names),
                  std::invalid_argument);
 
     // A matching non-empty vector, and an empty one, both compute normally.
     const std::vector<std::string> matching = {"MW", "nAtom"};
     EXPECT_NO_THROW(detail::pdist_numeric_address(address, 0u, 2u, 2u, Metric::Euclidean(),
-                                                  MissingPolicy::Propagate, kernel, matching));
+                                                  MissingPolicy::PROPAGATE, kernel, matching));
     EXPECT_NO_THROW(detail::pdist_numeric_address(address, 0u, 2u, 2u, Metric::Euclidean(),
-                                                  MissingPolicy::Propagate));
+                                                  MissingPolicy::PROPAGATE));
 }
 
 TEST(DescriptorNumericBatchTest, CDistOverDifferentBatchesUsesDistinctValues) {
@@ -1271,7 +1276,7 @@ TEST(DescriptorNumericBatchTest, CDistOverDifferentBatchesUsesDistinctValues) {
         descriptor::Batch::FromDescriptorSets({b1_builder.Build("b1"), b2_builder.Build("b2")});
 
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     const auto result = cdist(a_batch, b_batch, Metric::Euclidean(), options);
     ASSERT_EQ(result.size(), 2u);
     EXPECT_DOUBLE_EQ(result[0], 5.0);  // sqrt(9 + 16)
@@ -1281,7 +1286,7 @@ TEST(DescriptorNumericBatchTest, CDistOverDifferentBatchesUsesDistinctValues) {
 TEST(DescriptorNumericBatchTest, PDistIntoWritesCorrectValues) {
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     std::vector<double> output(1u, 999.0);
     detail::pdist_into(batch, Metric::Euclidean(), options, output.data(), output.size());
     EXPECT_DOUBLE_EQ(output[0], 5.0);
@@ -1290,7 +1295,7 @@ TEST(DescriptorNumericBatchTest, PDistIntoWritesCorrectValues) {
 TEST(DescriptorNumericBatchTest, CDistIntoWritesCorrectValues) {
     const auto batch = two_row_batch();
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     std::vector<double> output(4u, 999.0);
     detail::cdist_into(batch, batch, Metric::Euclidean(), options, output.data(), output.size());
     ASSERT_EQ(output.size(), 4u);
@@ -1314,13 +1319,13 @@ TEST(DescriptorNumericBatchTest, MissingPolicyIsForwarded) {
     const auto batch = descriptor::Batch::FromDescriptorSets({first.Build("a"), second.Build("b")});
 
     const NumericOptions propagate_options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                           MissingPolicy::Propagate};
+                                           MissingPolicy::PROPAGATE};
     const auto propagate_result = pdist(batch, Metric::Euclidean(), propagate_options);
     ASSERT_EQ(propagate_result.size(), 1u);
     EXPECT_TRUE(std::isnan(propagate_result[0]));
 
     const NumericOptions ignore_options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                        MissingPolicy::Ignore};
+                                        MissingPolicy::IGNORE_MISSING};
     const auto ignore_result = pdist(batch, Metric::Euclidean(), ignore_options);
     ASSERT_EQ(ignore_result.size(), 1u);
     EXPECT_DOUBLE_EQ(ignore_result[0], std::sqrt(18.0)); // sqrt((4-1)^2 * 2) for the rescale
@@ -1348,7 +1353,7 @@ TEST(DescriptorNumericBatchTest, CDistOrientsTheOutputMatrixRowsByColumns) {
     const auto a_batch = descriptor::Batch::FromDescriptorSets({a0.Build("a0"), a1.Build("a1")});
     const auto b_batch = descriptor::Batch::FromDescriptorSets({b0.Build("b0"), b1.Build("b1")});
     const NumericOptions options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     const auto result = cdist(a_batch, b_batch, Metric::Euclidean(), options);
     ASSERT_EQ(result.size(), 4u);
     EXPECT_DOUBLE_EQ(result[0], 1.0);
@@ -1362,10 +1367,10 @@ TEST(DescriptorNumericBatchTest, AnUnresolvableSelectionThrowsOutOfRange) {
     // is what ToNumericMatrix documents and what the rest of include/oefp does.
     const auto batch = two_row_batch();
     const NumericOptions by_name{descriptor::Selection::Names({"NoSuchColumn"}),
-                                 MissingPolicy::Propagate};
+                                 MissingPolicy::PROPAGATE};
     EXPECT_THROW(pdist(batch, Metric::Euclidean(), by_name), std::out_of_range);
 
-    const NumericOptions by_index{descriptor::Selection::Indices({99u}), MissingPolicy::Propagate};
+    const NumericOptions by_index{descriptor::Selection::Indices({99u}), MissingPolicy::PROPAGATE};
     EXPECT_THROW(cdist(batch, batch, Metric::Euclidean(), by_index), std::out_of_range);
 }
 
@@ -1385,13 +1390,13 @@ TEST(DescriptorNumericBatchTest, CDistForwardsMissingValuePolicyForBothSides) {
     const auto b_batch = descriptor::Batch::FromDescriptorSets({b_builder.Build("b")});
 
     const NumericOptions propagate_options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                           MissingPolicy::Propagate};
+                                           MissingPolicy::PROPAGATE};
     const auto propagate_result = cdist(a_batch, b_batch, Metric::Euclidean(), propagate_options);
     ASSERT_EQ(propagate_result.size(), 1u);
     EXPECT_TRUE(std::isnan(propagate_result[0]));
 
     const NumericOptions ignore_options{descriptor::Selection::Names({"MW", "nAtom"}),
-                                        MissingPolicy::Ignore};
+                                        MissingPolicy::IGNORE_MISSING};
     const auto ignore_result = cdist(a_batch, b_batch, Metric::Euclidean(), ignore_options);
     ASSERT_EQ(ignore_result.size(), 1u);
     EXPECT_DOUBLE_EQ(ignore_result[0], std::sqrt(18.0)); // sqrt((4-1)^2 * 2) for the rescale
@@ -1412,7 +1417,7 @@ TEST(DescriptorNumericAddressTest, IntoAddressMatchesThePointerForm) {
     const std::vector<double> values{0.0, 0.0, 3.0, 4.0};
     std::vector<double> expected(1u, 0.0);
     detail::pdist_numeric_into(values.data(), nullptr, 2u, 2u, Metric::Euclidean(),
-                               MissingPolicy::Propagate, expected.data(), expected.size());
+                               MissingPolicy::PROPAGATE, expected.data(), expected.size());
 
     std::vector<double> actual(1u, 0.0);
     const auto values_address =
@@ -1420,7 +1425,7 @@ TEST(DescriptorNumericAddressTest, IntoAddressMatchesThePointerForm) {
     const auto actual_address =
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(actual.data()));
     detail::pdist_numeric_into_address(values_address, 0u, 2u, 2u, Metric::Euclidean(),
-                                       MissingPolicy::Propagate, actual_address, actual.size());
+                                       MissingPolicy::PROPAGATE, actual_address, actual.size());
 
     EXPECT_DOUBLE_EQ(actual[0], expected[0]);
     EXPECT_DOUBLE_EQ(actual[0], 5.0);
@@ -1432,13 +1437,13 @@ TEST(DescriptorNumericAddressTest, VectorReturningFormsAgree) {
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(values.data()));
 
     const auto result = detail::pdist_numeric_address(
-        values_address, 0u, 2u, 2u, Metric::Euclidean(), MissingPolicy::Propagate);
+        values_address, 0u, 2u, 2u, Metric::Euclidean(), MissingPolicy::PROPAGATE);
     ASSERT_EQ(result.size(), 1u);
     EXPECT_DOUBLE_EQ(result[0], 5.0);
 
     const auto cross =
         detail::cdist_numeric_address(values_address, 0u, 2u, values_address, 0u, 2u, 2u,
-                                      Metric::Euclidean(), MissingPolicy::Propagate);
+                                      Metric::Euclidean(), MissingPolicy::PROPAGATE);
     ASSERT_EQ(cross.size(), 4u);
     EXPECT_DOUBLE_EQ(cross[1], 5.0);
 }
@@ -1452,9 +1457,9 @@ TEST(DescriptorNumericAddressTest, ZeroValidityAddressMeansEverythingIsPresent) 
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(validity.data()));
 
     const auto with_mask = detail::pdist_numeric_address(
-        values_address, validity_address, 2u, 1u, Metric::Manhattan(), MissingPolicy::Propagate);
+        values_address, validity_address, 2u, 1u, Metric::Manhattan(), MissingPolicy::PROPAGATE);
     const auto without_mask = detail::pdist_numeric_address(
-        values_address, 0u, 2u, 1u, Metric::Manhattan(), MissingPolicy::Propagate);
+        values_address, 0u, 2u, 1u, Metric::Manhattan(), MissingPolicy::PROPAGATE);
 
     EXPECT_DOUBLE_EQ(with_mask[0], without_mask[0]);
     EXPECT_DOUBLE_EQ(with_mask[0], 1.0);
@@ -1470,13 +1475,13 @@ TEST(DescriptorNumericAddressTest, ZeroValueAndOutputAddressesAreRejected) {
 
     EXPECT_THROW(
         detail::pdist_numeric_into_address(0u, 0u, 2u, 1u, Metric::Euclidean(),
-                                           MissingPolicy::Propagate, output_address, output.size()),
+                                           MissingPolicy::PROPAGATE, output_address, output.size()),
         std::invalid_argument);
     EXPECT_THROW(detail::pdist_numeric_into_address(values_address, 0u, 2u, 1u, Metric::Euclidean(),
-                                                    MissingPolicy::Propagate, 0u, output.size()),
+                                                    MissingPolicy::PROPAGATE, 0u, output.size()),
                  std::invalid_argument);
     EXPECT_THROW(detail::cdist_numeric_address(0u, 0u, 1u, values_address, 0u, 1u, 1u,
-                                               Metric::Euclidean(), MissingPolicy::Propagate),
+                                               Metric::Euclidean(), MissingPolicy::PROPAGATE),
                  std::invalid_argument);
 }
 
@@ -1490,18 +1495,18 @@ TEST(DescriptorNumericAddressTest, ZeroValueAddressIsRejectedEvenWhenTheOutputWo
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(values.data()));
 
     EXPECT_THROW(detail::pdist_numeric_address(0u, 0u, 1u, 1u, Metric::Euclidean(),
-                                               MissingPolicy::Propagate),
+                                               MissingPolicy::PROPAGATE),
                  std::invalid_argument);
     EXPECT_THROW(detail::cdist_numeric_address(0u, 0u, 0u, address, 0u, 2u, 1u, Metric::Euclidean(),
-                                               MissingPolicy::Propagate),
+                                               MissingPolicy::PROPAGATE),
                  std::invalid_argument);
 
     // The legitimate no-ops still return empty rather than throwing.
     EXPECT_TRUE(detail::pdist_numeric_address(address, 0u, 1u, 1u, Metric::Euclidean(),
-                                              MissingPolicy::Propagate)
+                                              MissingPolicy::PROPAGATE)
                     .empty());
     EXPECT_TRUE(detail::cdist_numeric_address(address, 0u, 0u, address, 0u, 2u, 1u,
-                                              Metric::Euclidean(), MissingPolicy::Propagate)
+                                              Metric::Euclidean(), MissingPolicy::PROPAGATE)
                     .empty());
 }
 
@@ -1564,7 +1569,7 @@ TEST(DescriptorNumericAddressTest, CDistAddressKeepsTheTwoSidesApart) {
 
     const auto result = detail::cdist_numeric_address(
         a_values_address, a_validity_address, a_rows, b_values_address, b_validity_address, b_rows,
-        columns, Metric::Euclidean(), MissingPolicy::Propagate);
+        columns, Metric::Euclidean(), MissingPolicy::PROPAGATE);
 
     // Hard constants, not only agreement with the pointer form: a bug present on both sides
     // would hide behind an agreement-only assertion.
@@ -1579,7 +1584,7 @@ TEST(DescriptorNumericAddressTest, CDistAddressKeepsTheTwoSidesApart) {
     // Pin the address layer to the pointer layer as well as to those constants.
     std::vector<double> pointer_form(6u, 999.0);
     detail::cdist_numeric_into(a_values, a_validity, a_rows, b_values, b_validity, b_rows, columns,
-                               Metric::Euclidean(), MissingPolicy::Propagate, pointer_form.data(),
+                               Metric::Euclidean(), MissingPolicy::PROPAGATE, pointer_form.data(),
                                pointer_form.size());
     for (std::size_t index = 0u; index < result.size(); ++index) {
         if (std::isnan(result[index])) {
@@ -1596,7 +1601,7 @@ TEST(DescriptorNumericAddressTest, CDistAddressKeepsTheTwoSidesApart) {
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(into_form.data()));
     detail::cdist_numeric_into_address(
         a_values_address, a_validity_address, a_rows, b_values_address, b_validity_address, b_rows,
-        columns, Metric::Euclidean(), MissingPolicy::Propagate, into_address, into_form.size());
+        columns, Metric::Euclidean(), MissingPolicy::PROPAGATE, into_address, into_form.size());
     for (std::size_t index = 0u; index < result.size(); ++index) {
         if (std::isnan(result[index])) {
             EXPECT_TRUE(std::isnan(into_form[index])) << "at index " << index;
@@ -1610,7 +1615,7 @@ TEST(DescriptorNumericAddressTest, CDistAddressKeepsTheTwoSidesApart) {
     // the used weight mass, which is 2/1 here.
     const auto ignored = detail::cdist_numeric_address(
         a_values_address, a_validity_address, a_rows, b_values_address, b_validity_address, b_rows,
-        columns, Metric::Euclidean(), MissingPolicy::Ignore);
+        columns, Metric::Euclidean(), MissingPolicy::IGNORE_MISSING);
     ASSERT_EQ(ignored.size(), 6u);
     EXPECT_DOUBLE_EQ(ignored[0], 1.0);
     EXPECT_DOUBLE_EQ(ignored[1], 0.0); // column 0 holds 0.0 on both sides
@@ -1687,23 +1692,23 @@ TEST(DescriptorNumericAddressTest, EmptyOutputVectorFormsStillValidateTheMetric)
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(values.data()));
 
     EXPECT_THROW(detail::pdist_numeric_address(values_address, 0u, 1u, 2u, Metric::Jaccard(),
-                                               MissingPolicy::Propagate),
+                                               MissingPolicy::PROPAGATE),
                  std::invalid_argument);
     EXPECT_THROW(detail::cdist_numeric_address(values_address, 0u, 0u, values_address, 0u, 1u, 2u,
-                                               Metric::Tanimoto(), MissingPolicy::Propagate),
+                                               Metric::Tanimoto(), MissingPolicy::PROPAGATE),
                  std::invalid_argument);
     EXPECT_THROW(detail::cdist_numeric_address(values_address, 0u, 1u, values_address, 0u, 0u, 2u,
-                                               Metric::Tanimoto(), MissingPolicy::Propagate),
+                                               Metric::Tanimoto(), MissingPolicy::PROPAGATE),
                  std::invalid_argument);
 
     // The Ignore policy is rejected for the pre-transform metrics at every shape too.
     EXPECT_THROW(detail::pdist_numeric_address(values_address, 0u, 1u, 2u,
                                                Metric::StandardizedEuclidean({1.0, 1.0}),
-                                               MissingPolicy::Ignore),
+                                               MissingPolicy::IGNORE_MISSING),
                  std::invalid_argument);
     EXPECT_THROW(detail::cdist_numeric_address(values_address, 0u, 0u, values_address, 0u, 1u, 2u,
                                                Metric::Mahalanobis({1.0, 0.0, 0.0, 1.0}),
-                                               MissingPolicy::Ignore),
+                                               MissingPolicy::IGNORE_MISSING),
                  std::invalid_argument);
 }
 
@@ -1715,12 +1720,12 @@ TEST(DescriptorNumericAddressTest, EmptyOutputVectorFormsStayANoOpForAValidMetri
         static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(values.data()));
 
     const auto pdist = detail::pdist_numeric_address(values_address, 0u, 1u, 2u,
-                                                     Metric::Euclidean(), MissingPolicy::Propagate);
+                                                     Metric::Euclidean(), MissingPolicy::PROPAGATE);
     EXPECT_TRUE(pdist.empty());
 
     const auto cdist =
         detail::cdist_numeric_address(values_address, 0u, 0u, values_address, 0u, 1u, 2u,
-                                      Metric::Euclidean(), MissingPolicy::Propagate);
+                                      Metric::Euclidean(), MissingPolicy::PROPAGATE);
     EXPECT_TRUE(cdist.empty());
 }
 
@@ -1736,7 +1741,7 @@ TEST(DescriptorNumericBufferTest, ChebyshevPropagatesAPresentNaN) {
 
     for (const auto& values : {finite_first, nan_first}) {
         const auto chebyshev = pdist_numeric(values.data(), nullptr, 2u, 2u, Metric::Chebyshev(),
-                                             MissingPolicy::Propagate);
+                                             MissingPolicy::PROPAGATE);
         ASSERT_EQ(chebyshev.size(), 1u);
         EXPECT_TRUE(std::isnan(chebyshev[0]));
     }
@@ -1745,7 +1750,7 @@ TEST(DescriptorNumericBufferTest, ChebyshevPropagatesAPresentNaN) {
     // NaN for any row that contains one somewhere.
     const std::vector<double> finite_only{1.0, 5.0, 4.0, 5.0};
     const auto finite = pdist_numeric(finite_only.data(), nullptr, 2u, 2u, Metric::Chebyshev(),
-                                      MissingPolicy::Propagate);
+                                      MissingPolicy::PROPAGATE);
     ASSERT_EQ(finite.size(), 1u);
     EXPECT_DOUBLE_EQ(finite[0], 3.0);
 }
@@ -1759,7 +1764,7 @@ TEST(DescriptorNumericBufferTest, AMissingNaNIsStillDroppedByTheIgnorePolicy) {
     const std::vector<std::uint8_t> validity{1u, 1u, 0u, 1u};
 
     const auto chebyshev = pdist_numeric(values.data(), validity.data(), 2u, 2u,
-                                         Metric::Chebyshev(), MissingPolicy::Ignore);
+                                         Metric::Chebyshev(), MissingPolicy::IGNORE_MISSING);
     ASSERT_EQ(chebyshev.size(), 1u);
     EXPECT_DOUBLE_EQ(chebyshev[0], 0.0);
 }
@@ -1789,23 +1794,23 @@ TEST(DescriptorNumericBufferTest, TheMetricIsRejectedBeforeTheOutputIsSized) {
 
     EXPECT_EQ(rejection_message([&] {
                   pdist_numeric(values.data(), nullptr, overflowing_rows, 2u, Metric::Jaccard(),
-                                MissingPolicy::Propagate);
+                                MissingPolicy::PROPAGATE);
               }),
               metric_rejection);
     EXPECT_EQ(rejection_message([&] {
                   cdist_numeric(values.data(), nullptr, overflowing_rows, values.data(), nullptr,
-                                overflowing_rows, 2u, Metric::Jaccard(), MissingPolicy::Propagate);
+                                overflowing_rows, 2u, Metric::Jaccard(), MissingPolicy::PROPAGATE);
               }),
               metric_rejection);
     EXPECT_EQ(rejection_message([&] {
                   detail::pdist_numeric_address(values_address, 0u, overflowing_rows, 2u,
-                                                Metric::Jaccard(), MissingPolicy::Propagate);
+                                                Metric::Jaccard(), MissingPolicy::PROPAGATE);
               }),
               metric_rejection);
     EXPECT_EQ(rejection_message([&] {
                   detail::cdist_numeric_address(values_address, 0u, overflowing_rows,
                                                 values_address, 0u, overflowing_rows, 2u,
-                                                Metric::Jaccard(), MissingPolicy::Propagate);
+                                                Metric::Jaccard(), MissingPolicy::PROPAGATE);
               }),
               metric_rejection);
 }
@@ -1818,13 +1823,13 @@ TEST(DescriptorNumericBufferTest, AValidMetricStillReportsAnOversizedOutput) {
 
     EXPECT_EQ(rejection_message([&] {
                   pdist_numeric(values.data(), nullptr, overflowing_rows, 2u, Metric::Euclidean(),
-                                MissingPolicy::Propagate);
+                                MissingPolicy::PROPAGATE);
               }),
               "Pairwise output size is too large.");
     EXPECT_EQ(rejection_message([&] {
                   cdist_numeric(values.data(), nullptr, overflowing_rows, values.data(), nullptr,
                                 overflowing_rows, 2u, Metric::Euclidean(),
-                                MissingPolicy::Propagate);
+                                MissingPolicy::PROPAGATE);
               }),
               "CDist output size is too large.");
 }
@@ -1846,23 +1851,23 @@ TEST(DescriptorNumericBufferTest, ANonSemidefiniteMahalanobisIsRejectedBeforeThe
 
     EXPECT_EQ(rejection_message([&] {
                   pdist_numeric(values.data(), nullptr, overflowing_rows, 2u, indefinite,
-                                MissingPolicy::Propagate);
+                                MissingPolicy::PROPAGATE);
               }),
               psd_rejection);
     EXPECT_EQ(rejection_message([&] {
                   cdist_numeric(values.data(), nullptr, overflowing_rows, values.data(), nullptr,
-                                overflowing_rows, 2u, indefinite, MissingPolicy::Propagate);
+                                overflowing_rows, 2u, indefinite, MissingPolicy::PROPAGATE);
               }),
               psd_rejection);
     EXPECT_EQ(rejection_message([&] {
                   detail::pdist_numeric_address(values_address, 0u, overflowing_rows, 2u,
-                                                indefinite, MissingPolicy::Propagate);
+                                                indefinite, MissingPolicy::PROPAGATE);
               }),
               psd_rejection);
     EXPECT_EQ(rejection_message([&] {
                   detail::cdist_numeric_address(values_address, 0u, overflowing_rows,
                                                 values_address, 0u, overflowing_rows, 2u,
-                                                indefinite, MissingPolicy::Propagate);
+                                                indefinite, MissingPolicy::PROPAGATE);
               }),
               psd_rejection);
 }
@@ -1876,12 +1881,12 @@ TEST(DescriptorNumericBufferTest, ASemidefiniteMahalanobisStillReportsAnOversize
 
     EXPECT_EQ(rejection_message([&] {
                   pdist_numeric(values.data(), nullptr, overflowing_rows, 2u, identity,
-                                MissingPolicy::Propagate);
+                                MissingPolicy::PROPAGATE);
               }),
               "Pairwise output size is too large.");
     EXPECT_EQ(rejection_message([&] {
                   cdist_numeric(values.data(), nullptr, overflowing_rows, values.data(), nullptr,
-                                overflowing_rows, 2u, identity, MissingPolicy::Propagate);
+                                overflowing_rows, 2u, identity, MissingPolicy::PROPAGATE);
               }),
               "CDist output size is too large.");
 }

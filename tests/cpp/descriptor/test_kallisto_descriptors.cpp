@@ -228,52 +228,52 @@ TEST(KallistoDescriptors, AtomSchema) {
 
     // Check each column
     EXPECT_EQ(schema->Definition(0).name, "cn_erf");
-    EXPECT_EQ(schema->Definition(0).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(0).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(0).group, "kallisto");
     EXPECT_EQ(schema->Definition(0).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(0).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(1).name, "cn_cov");
-    EXPECT_EQ(schema->Definition(1).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(1).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(1).group, "kallisto");
     EXPECT_EQ(schema->Definition(1).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(1).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(2).name, "cn_exp");
-    EXPECT_EQ(schema->Definition(2).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(2).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(2).group, "kallisto");
     EXPECT_EQ(schema->Definition(2).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(2).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(3).name, "prox");
-    EXPECT_EQ(schema->Definition(3).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(3).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(3).group, "kallisto");
     EXPECT_EQ(schema->Definition(3).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(3).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(4).name, "eeq");
-    EXPECT_EQ(schema->Definition(4).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(4).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(4).group, "kallisto");
     EXPECT_EQ(schema->Definition(4).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(4).units, "e");
     EXPECT_EQ(schema->Definition(4).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(5).name, "alp");
-    EXPECT_EQ(schema->Definition(5).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(5).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(5).group, "kallisto");
     EXPECT_EQ(schema->Definition(5).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(5).units, "Bohr^3");
     EXPECT_EQ(schema->Definition(5).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(6).name, "vdw_rahm");
-    EXPECT_EQ(schema->Definition(6).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(6).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(6).group, "kallisto");
     EXPECT_EQ(schema->Definition(6).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(6).units, "Bohr");
     EXPECT_EQ(schema->Definition(6).prerequisites, PREREQUISITE_COORDINATES_3D);
 
     EXPECT_EQ(schema->Definition(7).name, "vdw_truhlar");
-    EXPECT_EQ(schema->Definition(7).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(7).value_kind, ValueKind::FLOAT);
     EXPECT_EQ(schema->Definition(7).group, "kallisto");
     EXPECT_EQ(schema->Definition(7).source_name, "kallisto");
     EXPECT_EQ(schema->Definition(7).units, "Bohr");

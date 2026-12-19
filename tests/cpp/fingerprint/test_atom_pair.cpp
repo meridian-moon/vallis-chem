@@ -87,7 +87,7 @@ TEST(AtomPairTest, GeneratedFingerprintCarriesStrictAtomPairSpec) {
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(spec.size_bits, 128u);
-    EXPECT_EQ(spec.value_type, ValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::BINARY);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "TopologicalAtomPair");
     EXPECT_EQ(spec.source_version, "TopologicalAtomPair-1.1.0");
@@ -220,7 +220,7 @@ TEST(AtomPairTest, GeneratedCountFingerprintCarriesStrictAtomPairSpec) {
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(spec.size_bits, 128u);
-    EXPECT_EQ(spec.value_type, ValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::COUNTED);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "TopologicalAtomPair");
     EXPECT_EQ(spec.source_version, "TopologicalAtomPair-1.1.0");
@@ -250,7 +250,7 @@ TEST(AtomPairTest, GeneratedSparseFingerprintCarriesStrictAtomPairSpec) {
 
     EXPECT_EQ(fp.SizeBits(), 8388608u);
     EXPECT_EQ(spec.size_bits, 8388608u);
-    EXPECT_EQ(spec.value_type, ValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::BINARY);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "TopologicalAtomPair");
     EXPECT_EQ(spec.source_version, "TopologicalAtomPair-1.1.0");
@@ -279,7 +279,7 @@ TEST(AtomPairTest, GeneratedSparseCountFingerprintCarriesStrictAtomPairSpec) {
 
     EXPECT_EQ(fp.SizeBits(), 8388608u);
     EXPECT_EQ(spec.size_bits, 8388608u);
-    EXPECT_EQ(spec.value_type, ValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::COUNTED);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "TopologicalAtomPair");
     EXPECT_EQ(spec.source_version, "TopologicalAtomPair-1.1.0");
@@ -308,7 +308,7 @@ TEST(AtomPairTest, GeneratedDescriptorsCarryStrictAtomPairSpec) {
     const auto& schema = descriptors.Schema();
     const auto& definition = schema.Definition(schema.IndexOf("atom_pair"));
 
-    EXPECT_EQ(definition.value_kind, descriptor::ValueKind::CountedStringKeys);
+    EXPECT_EQ(definition.value_kind, descriptor::ValueKind::COUNTED_STRING_KEYS);
     EXPECT_EQ(definition.source_name, "OEFP");
     EXPECT_EQ(definition.source_type, "TopologicalAtomPair");
     EXPECT_EQ(definition.source_version, "TopologicalAtomPair-1.1.0");
@@ -342,7 +342,7 @@ TEST(AtomPairTest, GeneratedDescriptorsUseCountedStringKeys) {
 
     EXPECT_TRUE(descriptors.Schema().Contains("atom_pair"));
     const auto& value = descriptors.Value("atom_pair");
-    EXPECT_EQ(value.Kind(), descriptor::ValueKind::CountedStringKeys);
+    EXPECT_EQ(value.Kind(), descriptor::ValueKind::COUNTED_STRING_KEYS);
     EXPECT_GT(value.CountedStringKeys().size(), 0u);
 }
 

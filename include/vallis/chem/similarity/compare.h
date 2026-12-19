@@ -76,12 +76,12 @@ double compare(const fingerprint::SparseFingerprint& a, const fingerprint::Spars
 /// \throws std::invalid_argument: When descriptor specifications differ or the
 ///     metric is not valid for descriptor comparison.
 double compare(const descriptor::Row& a, const descriptor::Row& b, const Metric& metric,
-               descriptor::ComparisonMode mode = descriptor::ComparisonMode::CountOverlap);
+               descriptor::ComparisonMode mode = descriptor::ComparisonMode::COUNT_OVERLAP);
 
 /// \brief Compare one descriptor query against each row in a descriptor batch.
 std::vector<double> compare(
     const descriptor::Row& query, const descriptor::Batch& library, const Metric& metric,
-    descriptor::ComparisonMode mode = descriptor::ComparisonMode::CountOverlap,
+    descriptor::ComparisonMode mode = descriptor::ComparisonMode::COUNT_OVERLAP,
     const KernelOptions& options = {});
 
 /// \brief Compare one sparse binary query fingerprint against each row in a sparse batch.
@@ -114,7 +114,7 @@ std::vector<double> cdist(const fingerprint::SparseBatch& a, const fingerprint::
 /// \brief Compute row-major cross-distance/comparison values for descriptor batches.
 std::vector<double> cdist(
     const descriptor::Batch& a, const descriptor::Batch& b, const Metric& metric,
-    descriptor::ComparisonMode mode = descriptor::ComparisonMode::CountOverlap,
+    descriptor::ComparisonMode mode = descriptor::ComparisonMode::COUNT_OVERLAP,
     const KernelOptions& options = {});
 
 /// \brief Compute SciPy-compatible condensed pairwise values for one batch.
@@ -132,7 +132,7 @@ std::vector<double> pdist(const fingerprint::SparseBatch& batch, const Metric& m
 /// \brief Compute SciPy-compatible condensed pairwise values for one descriptor batch.
 std::vector<double> pdist(
     const descriptor::Batch& batch, const Metric& metric,
-    descriptor::ComparisonMode mode = descriptor::ComparisonMode::CountOverlap,
+    descriptor::ComparisonMode mode = descriptor::ComparisonMode::COUNT_OVERLAP,
     const KernelOptions& options = {});
 
 namespace detail {

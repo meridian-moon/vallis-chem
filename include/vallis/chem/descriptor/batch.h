@@ -159,7 +159,7 @@ public:
 
 private:
     struct DescriptorColumnBlock {
-        ValueKind value_kind = ValueKind::Float;
+        ValueKind value_kind = ValueKind::FLOAT;
         std::vector<std::uint8_t> validity;
         std::vector<std::int64_t> int_values;
         std::vector<double> float_values;

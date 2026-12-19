@@ -63,7 +63,7 @@ private:
 };
 std::shared_ptr<const descriptor::Schema> single_column(const char* name) {
     SchemaBuilder b;
-    b.Add(descriptor::Definition{name, ValueKind::Float});
+    b.Add(descriptor::Definition{name, ValueKind::FLOAT});
     return b.Build();
 }
 } // namespace

@@ -55,7 +55,7 @@ std::string parameter_summary(const OEGraphSim::OEFPTypeBase* type) {
 fingerprint::Spec openeye_spec_from_fingerprint(const OEGraphSim::OEFingerPrint& fp) {
     fingerprint::Spec spec;
     spec.size_bits = fp.GetSize();
-    spec.value_type = ValueType::Binary;
+    spec.value_type = ValueType::BINARY;
     spec.source_name = "OpenEye";
 
     const auto* type = fp.GetFPTypeBase();
@@ -72,7 +72,7 @@ fingerprint::Spec openeye_spec_from_fingerprint(const OEGraphSim::OEFingerPrint&
 }
 
 const OEGraphSim::OEFPTypeBase* resolve_openeye_type(const fingerprint::Spec& spec) {
-    if (spec.value_type != ValueType::Binary) {
+    if (spec.value_type != ValueType::BINARY) {
         throw std::invalid_argument(
             "Only binary OEFP fingerprints can be exported to OEFingerPrint.");
     }

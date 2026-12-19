@@ -13,7 +13,7 @@ AtomStereoLabel perceive_atom_stereo(const OEChem::OEMolBase& mol, const OEChem:
     // OpenEye reports UnspecStereo for stereogenic candidates without a
     // specified stereo label. RDKit leaves those out of chirality-aware
     // fingerprint encoding, so treat them as non-chiral here.
-    return AtomStereoLabel::None;
+    return AtomStereoLabel::NONE;
 }
 
 BondStereoLabel perceive_bond_stereo(const OEChem::OEMolBase& mol, const OEChem::OEBondBase& bond) {
@@ -26,7 +26,7 @@ BondStereoLabel perceive_bond_stereo(const OEChem::OEMolBase& mol, const OEChem:
     }
     // Unspecified E/Z candidates are not equivalent to RDKit's explicit
     // stereo annotations and should not perturb Morgan bond invariants.
-    return BondStereoLabel::None;
+    return BondStereoLabel::NONE;
 }
 
 std::uint32_t atom_pair_chirality_bits(AtomStereoLabel label) {
@@ -56,7 +56,7 @@ std::int32_t morgan_double_bond_stereo_value(BondStereoLabel label) {
     if (label == BondStereoLabel::Z) {
         return 2;
     }
-    if (label == BondStereoLabel::Unknown) {
+    if (label == BondStereoLabel::UNKNOWN) {
         return 1;
     }
     return 0;

@@ -43,9 +43,9 @@ TEST(RDKitSchemaTest, SourceNameIsRDKit) {
 
 TEST(RDKitSchemaTest, IntegerAndFragmentCountsAreIntKind) {
     const auto schema = rdkit_schema();
-    EXPECT_EQ(schema->Definition(schema->IndexOf("HeavyAtomCount")).value_kind, ValueKind::Int);
-    EXPECT_EQ(schema->Definition(schema->IndexOf("fr_benzene")).value_kind, ValueKind::Int);
-    EXPECT_EQ(schema->Definition(schema->IndexOf("MolLogP")).value_kind, ValueKind::Float);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("HeavyAtomCount")).value_kind, ValueKind::INT);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("fr_benzene")).value_kind, ValueKind::INT);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("MolLogP")).value_kind, ValueKind::FLOAT);
 }
 
 TEST(RDKitSchemaTest, NoCoordinatePrerequisites) {

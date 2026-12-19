@@ -10,8 +10,8 @@ namespace vallis::chem::fingerprint {
 
 /// \brief Value representation used by a fingerprint.
 enum class ValueType {
-    Binary,
-    Counted,
+    BINARY,
+    COUNTED,
 };
 
 /// \brief Lightweight value-semantic description of a fingerprint.
@@ -21,7 +21,7 @@ enum class ValueType {
 /// dense fingerprint object responsible for annotations or feature mappings.
 struct Spec {
     std::uint64_t size_bits = 0;
-    ValueType value_type = ValueType::Binary;
+    ValueType value_type = ValueType::BINARY;
     std::string source_name;
     std::string source_type;
     std::string source_version;

@@ -14,7 +14,7 @@ fingerprint::Spec sparse_binary_spec(
     std::uint64_t size_bits = std::numeric_limits<std::uint64_t>::max()) {
     fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = ValueType::Binary;
+    spec.value_type = ValueType::BINARY;
     spec.source_name = "test";
     spec.source_type = "sparse";
     return spec;
@@ -22,7 +22,7 @@ fingerprint::Spec sparse_binary_spec(
 
 fingerprint::Spec counted_spec() {
     auto spec = sparse_binary_spec(128);
-    spec.value_type = ValueType::Counted;
+    spec.value_type = ValueType::COUNTED;
     return spec;
 }
 

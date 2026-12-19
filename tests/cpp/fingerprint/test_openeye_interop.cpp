@@ -96,7 +96,7 @@ TEST(OpenEyeInteropTest, ExportRoundTripsGeneratedFingerprintBits) {
 TEST(OpenEyeInteropTest, ExportRejectsNonOpenEyeSpec) {
     fingerprint::Spec spec;
     spec.size_bits = 64;
-    spec.value_type = ValueType::Binary;
+    spec.value_type = ValueType::BINARY;
     spec.source_name = "unit-test";
     spec.source_type = "manual";
 

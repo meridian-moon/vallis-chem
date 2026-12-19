@@ -39,12 +39,12 @@ private:
 
 std::shared_ptr<const descriptor::Schema> scalar_schema() {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
-    descriptor::Definition lipinski{"Lipinski", ValueKind::Bool, "mordred:filter"};
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:atom_count"});
+    descriptor::Definition lipinski{"Lipinski", ValueKind::BOOL, "mordred:filter"};
     lipinski.prerequisites = PREREQUISITE_COORDINATES_3D;
     builder.Add(lipinski);
-    builder.Add(descriptor::Definition{"Class", ValueKind::String, "manual:category"});
+    builder.Add(descriptor::Definition{"Class", ValueKind::STRING, "manual:category"});
     return builder.Build();
 }
 
@@ -91,8 +91,8 @@ void expect_scalar_batch_equal(const Batch& restored, const Batch& batch) {
 
 TEST(DescriptorArrowTest, RoundTripsScalarBatchThroughRecordBatch) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:atom_count"});
     const auto schema = builder.Build();
 
     RowBuilder row(schema);
@@ -204,10 +204,10 @@ TEST(DescriptorArrowTest, PreservesSchemaForZeroRowBatches) {
 
 TEST(DescriptorArrowTest, PreservesCanonicalIdThroughRecordBatch) {
     SchemaBuilder builder;
-    descriptor::Definition mw{"MW", ValueKind::Float, "mordred:constitutional"};
+    descriptor::Definition mw{"MW", ValueKind::FLOAT, "mordred:constitutional"};
     mw.canonical_id = "quantity:exact_molecular_weight";
     builder.Add(mw);
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:atom_count"});
     const auto schema = builder.Build();
 
     RowBuilder row(schema);

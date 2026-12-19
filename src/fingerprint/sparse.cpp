@@ -7,7 +7,7 @@ namespace vallis::chem::fingerprint {
 namespace {
 
 fingerprint::Spec validate_binary_spec(fingerprint::Spec spec) {
-    if (spec.value_type != ValueType::Binary) {
+    if (spec.value_type != ValueType::BINARY) {
         throw std::invalid_argument("OEFPSparse requires binary fingerprint metadata.");
     }
     return spec;
@@ -53,7 +53,7 @@ std::uint64_t SparseFingerprint::IndexDataAddress() const {
 }
 
 void SparseFingerprint::ValidateBinarySpec() const {
-    if (spec_.value_type != ValueType::Binary) {
+    if (spec_.value_type != ValueType::BINARY) {
         throw std::invalid_argument("OEFPSparse requires binary fingerprint metadata.");
     }
 }

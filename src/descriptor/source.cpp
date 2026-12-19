@@ -48,17 +48,17 @@ struct StaticOpenEyeDefinition {
 /// definitions are genuinely OpenEye-unique and intentionally carry no
 /// ``canonical_id`` so they never deduplicate.
 constexpr std::array<StaticOpenEyeDefinition, 11> kOpenEyeDefinitions{{
-    {"MolecularWeight", ValueKind::Float, "quantity:exact_molecular_weight"},
-    {"AverageMolecularWeight", ValueKind::Float, "quantity:average_molecular_weight"},
-    {"HeavyAtomCount", ValueKind::Int, "quantity:heavy_atom_count"},
-    {"TotalAtomCount", ValueKind::Int, "quantity:total_atom_count"},
-    {"TopologicalPSA", ValueKind::Float, "quantity:topological_psa"},
-    {"LipinskiHBD", ValueKind::Int, "quantity:num_hbond_donors_lipinski"},
-    {"HBA", ValueKind::Int, "quantity:num_hbond_acceptors"},
-    {"XLogP", ValueKind::Float, ""},
-    {"FractionCsp3", ValueKind::Float, ""},
-    {"AromaticRingCount", ValueKind::Int, ""},
-    {"RotatableBondCount", ValueKind::Int, ""},
+    {"MolecularWeight", ValueKind::FLOAT, "quantity:exact_molecular_weight"},
+    {"AverageMolecularWeight", ValueKind::FLOAT, "quantity:average_molecular_weight"},
+    {"HeavyAtomCount", ValueKind::INT, "quantity:heavy_atom_count"},
+    {"TotalAtomCount", ValueKind::INT, "quantity:total_atom_count"},
+    {"TopologicalPSA", ValueKind::FLOAT, "quantity:topological_psa"},
+    {"LipinskiHBD", ValueKind::INT, "quantity:num_hbond_donors_lipinski"},
+    {"HBA", ValueKind::INT, "quantity:num_hbond_acceptors"},
+    {"XLogP", ValueKind::FLOAT, ""},
+    {"FractionCsp3", ValueKind::FLOAT, ""},
+    {"AromaticRingCount", ValueKind::INT, ""},
+    {"RotatableBondCount", ValueKind::INT, ""},
 }};
 
 } // namespace

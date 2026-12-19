@@ -15,7 +15,7 @@ namespace {
 
 descriptor::Spec string_spec() {
     descriptor::Spec spec;
-    spec.value_type = descriptor::ValueType::String;
+    spec.value_type = descriptor::ValueType::STRING;
     spec.source_name = "unit-test";
     spec.source_type = "descriptor";
     spec.source_version = "1";
@@ -25,21 +25,21 @@ descriptor::Spec string_spec() {
 
 descriptor::Spec integer_spec() {
     auto spec = string_spec();
-    spec.value_type = descriptor::ValueType::Integer;
+    spec.value_type = descriptor::ValueType::INTEGER;
     spec.parameters = "kind=integer";
     return spec;
 }
 
 descriptor::Spec float_spec() {
     auto spec = string_spec();
-    spec.value_type = descriptor::ValueType::Float;
+    spec.value_type = descriptor::ValueType::FLOAT;
     spec.parameters = "kind=float";
     return spec;
 }
 
 std::shared_ptr<const descriptor::Schema> counted_string_schema() {
     descriptor::SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"raw", descriptor::ValueKind::CountedStringKeys, "test",
+    builder.Add(descriptor::Definition{"raw", descriptor::ValueKind::COUNTED_STRING_KEYS, "test",
                                        "unit-test", "descriptor", "1", "kind=string"});
     return builder.Build();
 }
@@ -76,7 +76,7 @@ TEST(DescriptorCompareTest, PresenceTanimotoIgnoresCounts) {
     const auto a = descriptor::Row::FromStrings(string_spec(), {"alpha", "alpha", "alpha", "beta"});
     const auto b = descriptor::Row::FromStrings(string_spec(), {"alpha", "gamma", "gamma"});
 
-    EXPECT_NEAR(compare(a, b, Metric::Tanimoto(), descriptor::ComparisonMode::Presence), 1.0 / 3.0,
+    EXPECT_NEAR(compare(a, b, Metric::Tanimoto(), descriptor::ComparisonMode::PRESENCE), 1.0 / 3.0,
                 1.0e-12);
 }
 
@@ -86,7 +86,7 @@ TEST(DescriptorCompareTest, ExactCountTanimotoRequiresSameKeyAndCount) {
     const descriptor::Row b(string_spec(), std::vector<std::string>{"alpha", "beta"},
                             std::vector<std::uint32_t>{3u, 1u});
 
-    EXPECT_NEAR(compare(a, b, Metric::Tanimoto(), descriptor::ComparisonMode::ExactCount),
+    EXPECT_NEAR(compare(a, b, Metric::Tanimoto(), descriptor::ComparisonMode::EXACT_COUNT),
                 1.0 / 3.0, 1.0e-12);
 }
 
@@ -127,7 +127,7 @@ TEST(DescriptorCompareTest, QueryToBatchComparisonUsesDescriptorMode) {
     const auto batch = descriptor::Batch::FromDescriptorSets({first, second});
 
     const auto values =
-        compare(query, batch, Metric::Tanimoto(), descriptor::ComparisonMode::Presence);
+        compare(query, batch, Metric::Tanimoto(), descriptor::ComparisonMode::PRESENCE);
 
     ASSERT_EQ(values.size(), 2u);
     EXPECT_DOUBLE_EQ(values[0], 1.0);
@@ -141,8 +141,8 @@ TEST(DescriptorCompareTest, CDistAndPDistSupportDescriptorBatches) {
     const auto a = descriptor::Batch::FromDescriptorSets({first, second});
     const auto b = descriptor::Batch::FromDescriptorSets({first, mixed});
 
-    const auto cdist_values = cdist(a, b, Metric::Jaccard(), descriptor::ComparisonMode::Presence);
-    const auto pdist_values = pdist(b, Metric::Jaccard(), descriptor::ComparisonMode::Presence);
+    const auto cdist_values = cdist(a, b, Metric::Jaccard(), descriptor::ComparisonMode::PRESENCE);
+    const auto pdist_values = pdist(b, Metric::Jaccard(), descriptor::ComparisonMode::PRESENCE);
 
     ASSERT_EQ(cdist_values.size(), 4u);
     EXPECT_DOUBLE_EQ(cdist_values[0], 0.0);
@@ -171,14 +171,14 @@ TEST(DescriptorCompareTest, IntoFunctionsRejectIncorrectOutputLengths) {
     std::vector<double> output(1, 0.0);
 
     EXPECT_THROW(
-        detail::compare_into(query, batch, Metric::Tanimoto(), descriptor::ComparisonMode::Presence,
+        detail::compare_into(query, batch, Metric::Tanimoto(), descriptor::ComparisonMode::PRESENCE,
                              output.data(), output.size()),
         std::invalid_argument);
     EXPECT_THROW(
-        detail::cdist_into(batch, batch, Metric::Tanimoto(), descriptor::ComparisonMode::Presence,
+        detail::cdist_into(batch, batch, Metric::Tanimoto(), descriptor::ComparisonMode::PRESENCE,
                            output.data(), output.size()),
         std::invalid_argument);
-    EXPECT_THROW(detail::pdist_into(batch, Metric::Tanimoto(), descriptor::ComparisonMode::Presence,
+    EXPECT_THROW(detail::pdist_into(batch, Metric::Tanimoto(), descriptor::ComparisonMode::PRESENCE,
                                     nullptr, 0),
                  std::invalid_argument);
 }

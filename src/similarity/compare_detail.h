@@ -85,17 +85,17 @@ inline void validate_parameter_size(std::size_t actual, std::uint64_t expected, 
 /// \brief Close out a numeric metric from its accumulated statistics.
 inline double evaluate_numeric_metric(const NumericStats& stats, const Metric& metric) {
     switch (metric.Name()) {
-        case Metric::Name::Euclidean:
+        case MetricName::EUCLIDEAN:
             return std::sqrt(stats.squared_l2);
-        case Metric::Name::Manhattan:
+        case MetricName::MANHATTAN:
             return stats.l1;
-        case Metric::Name::Chebyshev:
+        case MetricName::CHEBYSHEV:
             return stats.max_abs;
-        case Metric::Name::Hamming:
+        case MetricName::HAMMING:
             return zero_safe_divide(stats.unequal, static_cast<double>(stats.dimensions));
-        case Metric::Name::Canberra:
+        case MetricName::CANBERRA:
             return stats.canberra;
-        case Metric::Name::BrayCurtis:
+        case MetricName::BRAY_CURTIS:
             return zero_safe_divide(stats.l1, stats.sum_abs);
         default:
             break;

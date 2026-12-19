@@ -13,7 +13,7 @@ namespace {
 fingerprint::Spec counted_spec(std::uint64_t size_bits = 128) {
     fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = ValueType::Counted;
+    spec.value_type = ValueType::COUNTED;
     spec.source_name = "test";
     spec.source_type = "count";
     return spec;
@@ -21,7 +21,7 @@ fingerprint::Spec counted_spec(std::uint64_t size_bits = 128) {
 
 fingerprint::Spec binary_spec() {
     auto spec = counted_spec();
-    spec.value_type = ValueType::Binary;
+    spec.value_type = ValueType::BINARY;
     return spec;
 }
 

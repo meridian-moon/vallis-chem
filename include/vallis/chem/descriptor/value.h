@@ -71,7 +71,7 @@ public:
     bool operator!=(const descriptor::Value& other) const;
 
 private:
-    ValueKind kind_ = ValueKind::Float;
+    ValueKind kind_ = ValueKind::FLOAT;
     detail::ScalarStorage storage_ = 0.0;
     std::vector<std::uint64_t> shape_;
 

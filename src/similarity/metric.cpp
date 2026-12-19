@@ -31,120 +31,120 @@ void validate_tversky_parameter(double value, const char* name) {
 } // namespace
 
 Metric Metric::Euclidean() {
-    return Metric(Metric::Name::Euclidean, Metric::Type::Distance, Metric::Space::Real, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return Metric(MetricName::EUCLIDEAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
+                  {}, {});
 }
 
 Metric Metric::Manhattan() {
-    return Metric(Metric::Name::Manhattan, Metric::Type::Distance, Metric::Space::Real, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return Metric(MetricName::MANHATTAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
+                  {}, {});
 }
 
 Metric Metric::Chebyshev() {
-    return Metric(Metric::Name::Chebyshev, Metric::Type::Distance, Metric::Space::Real, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return Metric(MetricName::CHEBYSHEV, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
+                  {}, {});
 }
 
 Metric Metric::Minkowski(double p) {
     validate_positive(p, "Minkowski p");
-    return Metric(Metric::Name::Minkowski, Metric::Type::Distance, Metric::Space::Real, p, 1.0, 1.0,
-                  {}, {}, {});
+    return Metric(MetricName::MINKOWSKI, MetricType::DISTANCE, MetricSpace::REAL, p, 1.0, 1.0, {},
+                  {}, {});
 }
 
 Metric Metric::Minkowski(double p, std::vector<double> weights) {
     validate_positive(p, "Minkowski p");
     validate_non_negative_weights(weights);
-    return Metric(Metric::Name::Minkowski, Metric::Type::Distance, Metric::Space::Real, p, 1.0, 1.0,
+    return Metric(MetricName::MINKOWSKI, MetricType::DISTANCE, MetricSpace::REAL, p, 1.0, 1.0,
                   std::move(weights), {}, {});
 }
 
 Metric Metric::StandardizedEuclidean(std::vector<double> variances) {
-    return Metric(Metric::Name::StandardizedEuclidean, Metric::Type::Distance, Metric::Space::Real,
-                  2.0, 1.0, 1.0, {}, std::move(variances), {});
+    return Metric(MetricName::STANDARDIZED_EUCLIDEAN, MetricType::DISTANCE, MetricSpace::REAL, 2.0,
+                  1.0, 1.0, {}, std::move(variances), {});
 }
 
 Metric Metric::Mahalanobis(std::vector<double> inverse_covariance) {
-    return Metric(Metric::Name::Mahalanobis, Metric::Type::Distance, Metric::Space::Real, 2.0, 1.0,
-                  1.0, {}, {}, std::move(inverse_covariance));
+    return Metric(MetricName::MAHALANOBIS, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0,
+                  {}, {}, std::move(inverse_covariance));
 }
 
 Metric Metric::Haversine() {
-    return Metric(Metric::Name::Haversine, Metric::Type::Distance, Metric::Space::Real, 2.0, 1.0,
-                  1.0, {}, {}, {});
+    return Metric(MetricName::HAVERSINE, MetricType::DISTANCE, MetricSpace::REAL, 2.0, 1.0, 1.0, {},
+                  {}, {});
 }
 
 Metric Metric::Hamming() {
-    return Metric(Metric::Name::Hamming, Metric::Type::Distance, Metric::Space::Integer, 2.0, 1.0,
-                  1.0, {}, {}, {});
-}
-
-Metric Metric::Canberra() {
-    return Metric(Metric::Name::Canberra, Metric::Type::Distance, Metric::Space::Integer, 2.0, 1.0,
-                  1.0, {}, {}, {});
-}
-
-Metric Metric::BrayCurtis() {
-    return Metric(Metric::Name::BrayCurtis, Metric::Type::Distance, Metric::Space::Integer, 2.0,
-                  1.0, 1.0, {}, {}, {});
-}
-
-Metric Metric::Jaccard() {
-    return Metric(Metric::Name::Jaccard, Metric::Type::Distance, Metric::Space::Boolean, 2.0, 1.0,
-                  1.0, {}, {}, {});
-}
-
-Metric Metric::Matching() {
-    return Metric(Metric::Name::Matching, Metric::Type::Distance, Metric::Space::Boolean, 2.0, 1.0,
-                  1.0, {}, {}, {});
-}
-
-Metric Metric::Dice() {
-    return Metric(Metric::Name::Dice, Metric::Type::Distance, Metric::Space::Boolean, 2.0, 1.0, 1.0,
+    return Metric(MetricName::HAMMING, MetricType::DISTANCE, MetricSpace::INTEGER, 2.0, 1.0, 1.0,
                   {}, {}, {});
 }
 
-Metric Metric::Kulsinski() {
-    return Metric(Metric::Name::Kulsinski, Metric::Type::Distance, Metric::Space::Boolean, 2.0, 1.0,
+Metric Metric::Canberra() {
+    return Metric(MetricName::CANBERRA, MetricType::DISTANCE, MetricSpace::INTEGER, 2.0, 1.0, 1.0,
+                  {}, {}, {});
+}
+
+Metric Metric::BrayCurtis() {
+    return Metric(MetricName::BRAY_CURTIS, MetricType::DISTANCE, MetricSpace::INTEGER, 2.0, 1.0,
                   1.0, {}, {}, {});
 }
 
+Metric Metric::Jaccard() {
+    return Metric(MetricName::JACCARD, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
+                  {}, {}, {});
+}
+
+Metric Metric::Matching() {
+    return Metric(MetricName::MATCHING, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
+                  {}, {}, {});
+}
+
+Metric Metric::Dice() {
+    return Metric(MetricName::DICE, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0, {},
+                  {}, {});
+}
+
+Metric Metric::Kulsinski() {
+    return Metric(MetricName::KULSINSKI, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
+                  {}, {}, {});
+}
+
 Metric Metric::RogersTanimoto() {
-    return Metric(Metric::Name::RogersTanimoto, Metric::Type::Distance, Metric::Space::Boolean, 2.0,
-                  1.0, 1.0, {}, {}, {});
+    return Metric(MetricName::ROGERS_TANIMOTO, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
+                  1.0, {}, {}, {});
 }
 
 Metric Metric::RussellRao() {
-    return Metric(Metric::Name::RussellRao, Metric::Type::Distance, Metric::Space::Boolean, 2.0,
-                  1.0, 1.0, {}, {}, {});
+    return Metric(MetricName::RUSSELL_RAO, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
+                  1.0, {}, {}, {});
 }
 
 Metric Metric::SokalMichener() {
-    return Metric(Metric::Name::SokalMichener, Metric::Type::Distance, Metric::Space::Boolean, 2.0,
-                  1.0, 1.0, {}, {}, {});
+    return Metric(MetricName::SOKAL_MICHENER, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
+                  1.0, {}, {}, {});
 }
 
 Metric Metric::SokalSneath() {
-    return Metric(Metric::Name::SokalSneath, Metric::Type::Distance, Metric::Space::Boolean, 2.0,
-                  1.0, 1.0, {}, {}, {});
+    return Metric(MetricName::SOKAL_SNEATH, MetricType::DISTANCE, MetricSpace::BOOLEAN, 2.0, 1.0,
+                  1.0, {}, {}, {});
 }
 
 Metric Metric::Tanimoto() {
-    return Metric(Metric::Name::Tanimoto, Metric::Type::Similarity, Metric::Space::Boolean, 2.0,
-                  1.0, 1.0, {}, {}, {});
+    return Metric(MetricName::TANIMOTO, MetricType::SIMILARITY, MetricSpace::BOOLEAN, 2.0, 1.0, 1.0,
+                  {}, {}, {});
 }
 
 Metric Metric::Tversky(double alpha, double beta) {
     validate_tversky_parameter(alpha, "alpha");
     validate_tversky_parameter(beta, "beta");
-    return Metric(Metric::Name::Tversky, Metric::Type::Similarity, Metric::Space::Boolean, 2.0,
-                  alpha, beta, {}, {}, {});
+    return Metric(MetricName::TVERSKY, MetricType::SIMILARITY, MetricSpace::BOOLEAN, 2.0, alpha,
+                  beta, {}, {}, {});
 }
 
-enum Metric::Name Metric::Name() const { return name_; }
+MetricName Metric::Name() const { return name_; }
 
-enum Metric::Type Metric::Type() const { return type_; }
+MetricType Metric::Type() const { return type_; }
 
-enum Metric::Space Metric::Space() const { return space_; }
+MetricSpace Metric::Space() const { return space_; }
 
 double Metric::P() const { return p_; }
 
@@ -158,33 +158,33 @@ const std::vector<double>& Metric::Variances() const { return variances_; }
 
 const std::vector<double>& Metric::InverseCovariance() const { return inverse_covariance_; }
 
-bool Metric::IsSymmetric() const { return name_ != Metric::Name::Tversky || alpha_ == beta_; }
+bool Metric::IsSymmetric() const { return name_ != MetricName::TVERSKY || alpha_ == beta_; }
 
 bool Metric::HasZeroSelfDistance() const {
-    // Switching without a default makes a new Metric::Name a compile error here rather than a
+    // Switching without a default makes a new MetricName a compile error here rather than a
     // silently wrong capability answer.
     switch (name_) {
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RussellRao:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::KULSINSKI:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return false;
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Minkowski:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
-        case Metric::Name::Haversine:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::MINKOWSKI:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
+        case MetricName::HAVERSINE:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
             return true;
     }
 
@@ -193,28 +193,28 @@ bool Metric::HasZeroSelfDistance() const {
 
 bool Metric::SatisfiesTriangleInequality() const {
     switch (name_) {
-        case Metric::Name::Minkowski:
+        case MetricName::MINKOWSKI:
             return p_ >= 1.0;
-        case Metric::Name::Dice:
-        case Metric::Name::BrayCurtis:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::DICE:
+        case MetricName::BRAY_CURTIS:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             return false;
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
-        case Metric::Name::Haversine:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
+        case MetricName::HAVERSINE:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
             return true;
     }
 
@@ -228,7 +228,7 @@ void Metric::ValidateForPDist() const {
 }
 
 void Metric::ValidateAsDistanceMetric() const {
-    if (type_ != Metric::Type::Distance) {
+    if (type_ != MetricType::DISTANCE) {
         throw std::invalid_argument("Similarity metrics are not valid distance metrics.");
     }
     ValidateForPDist();
@@ -242,7 +242,7 @@ void Metric::ValidateAsDistanceMetric() const {
     }
 }
 
-Metric::Metric(enum Name name, enum Type type, enum Space space, double p, double alpha,
+Metric::Metric(MetricName name, MetricType type, MetricSpace space, double p, double alpha,
                double beta, std::vector<double> weights, std::vector<double> variances,
                std::vector<double> inverse_covariance)
     : name_(name),

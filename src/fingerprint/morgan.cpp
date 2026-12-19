@@ -62,7 +62,7 @@ struct AtomRecord {
     std::uint32_t index = 0;
     std::uint32_t compact_index = 0;
     std::int32_t formal_charge_adjustment = 0;
-    descriptor::detail::AtomStereoLabel stereo_label = descriptor::detail::AtomStereoLabel::None;
+    descriptor::detail::AtomStereoLabel stereo_label = descriptor::detail::AtomStereoLabel::NONE;
     std::vector<std::uint32_t> bond_indices;
 };
 
@@ -255,14 +255,14 @@ fingerprint::Spec morgan_spec(const MorganOptions& options, ValueType value_type
 }
 
 fingerprint::Spec morgan_sparse_count_spec(const MorganOptions& options) {
-    fingerprint::Spec spec = morgan_spec(options, ValueType::Counted);
+    fingerprint::Spec spec = morgan_spec(options, ValueType::COUNTED);
     spec.size_bits = std::numeric_limits<std::uint64_t>::max();
     spec.parameters = canonical_sparse_count_parameters(options);
     return spec;
 }
 
 fingerprint::Spec morgan_sparse_binary_spec(const MorganOptions& options) {
-    fingerprint::Spec spec = morgan_spec(options, ValueType::Binary);
+    fingerprint::Spec spec = morgan_spec(options, ValueType::BINARY);
     spec.size_bits = std::numeric_limits<std::uint64_t>::max();
     spec.parameters = canonical_sparse_binary_parameters(options);
     return spec;
@@ -270,7 +270,7 @@ fingerprint::Spec morgan_sparse_binary_spec(const MorganOptions& options) {
 
 descriptor::Spec morgan_descriptor_spec(const MorganOptions& options) {
     descriptor::Spec spec;
-    spec.value_type = descriptor::ValueType::Integer;
+    spec.value_type = descriptor::ValueType::INTEGER;
     spec.source_name = "OEFP";
     spec.source_type = "Morgan";
     spec.source_version = MORGAN_COMPAT_VERSION;
@@ -281,7 +281,7 @@ descriptor::Spec morgan_descriptor_spec(const MorganOptions& options) {
 std::shared_ptr<const descriptor::Schema> morgan_descriptor_schema(const MorganOptions& options) {
     const auto spec = morgan_descriptor_spec(options);
     descriptor::SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"morgan", descriptor::ValueKind::CountedIntegerKeys, "raw",
+    builder.Add(descriptor::Definition{"morgan", descriptor::ValueKind::COUNTED_INTEGER_KEYS, "raw",
                                        spec.source_name, spec.source_type, spec.source_version,
                                        spec.parameters});
     return builder.Build();
@@ -704,7 +704,7 @@ void enumerate_events_into(const OEChem::OEMolBase& mol, const MorganOptions& op
 
             auto looks_chiral =
                 options.use_chirality &&
-                atom_record.stereo_label != descriptor::detail::AtomStereoLabel::None;
+                atom_record.stereo_label != descriptor::detail::AtomStereoLabel::NONE;
             std::uint32_t invariant = layer;
             invariant = combine_hash(invariant, current[atom_id]);
             for (std::size_t neighbor_index = 0; neighbor_index < neighbors.size();
@@ -816,7 +816,7 @@ fingerprint::Fingerprint make_count_simulated_fingerprint(const OEChem::OEMolBas
         ++count;
     }
 
-    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::Binary));
+    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::BINARY));
     for (const auto& [base_bit, count] : effective_counts) {
         for (std::size_t i = 0; i < bound_count; ++i) {
             if (count >= options.count_bounds[i]) {
@@ -841,7 +841,7 @@ fingerprint::Fingerprint make_binary_fingerprint_from_events(const OEChem::OEMol
 fingerprint::Fingerprint make_profiled_fingerprint_from_events(const OEChem::OEMolBase& mol,
                                                                const MorganOptions& options,
                                                                MorganProfile& profile) {
-    const auto spec = morgan_spec(options, ValueType::Binary);
+    const auto spec = morgan_spec(options, ValueType::BINARY);
     const auto fold_size =
         options.count_simulation
             ? options.num_bits / static_cast<std::uint32_t>(options.count_bounds.size())
@@ -898,7 +898,7 @@ MappedFingerprint make_count_simulated_fingerprint_with_mapping(const OEChem::OE
         events.push_back(event);
     }
 
-    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::Binary));
+    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::BINARY));
     BitMapping mapping;
     for (const auto& [base_bit, events] : events_by_base_bit) {
         const auto count = static_cast<std::uint32_t>(events.size());
@@ -1013,7 +1013,7 @@ BitMapping MappedSparseCountFingerprint::Mapping() const { return mapping_; }
 
 MorganGenerator::MorganGenerator(MorganOptions options) : options_(std::move(options)) {
     validate_options(options_);
-    binary_spec_ = morgan_spec(options_, ValueType::Binary);
+    binary_spec_ = morgan_spec(options_, ValueType::BINARY);
 }
 
 fingerprint::Fingerprint MorganGenerator::Fingerprint(const OEChem::OEMolBase& mol) const {
@@ -1036,7 +1036,7 @@ MappedFingerprint morgan_with_mapping(const OEChem::OEMolBase& mol, const Morgan
     }
 
     const auto events = enumerate_events(mol, options, options.num_bits);
-    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::Binary));
+    fingerprint::Fingerprint fingerprint(morgan_spec(options, ValueType::BINARY));
     for (const auto& event : events) {
         fingerprint.SetBit(event.bit_id);
     }
@@ -1052,7 +1052,7 @@ CountFingerprint morgan_count(const OEChem::OEMolBase& mol, const MorganOptions&
     }
 
     const auto events = enumerate_events(mol, options, options.num_bits);
-    return count_fingerprint_from_events(morgan_spec(options, ValueType::Counted), events,
+    return count_fingerprint_from_events(morgan_spec(options, ValueType::COUNTED), events,
                                          "Morgan count fingerprint count exceeds uint32 storage.");
 }
 
@@ -1066,7 +1066,7 @@ MappedCountFingerprint morgan_count_with_mapping(const OEChem::OEMolBase& mol,
 
     const auto events = enumerate_events(mol, options, options.num_bits);
     return MappedCountFingerprint(
-        count_fingerprint_from_events(morgan_spec(options, ValueType::Counted), events,
+        count_fingerprint_from_events(morgan_spec(options, ValueType::COUNTED), events,
                                       "Morgan count fingerprint count exceeds uint32 storage."),
         mapping_from_events(events));
 }

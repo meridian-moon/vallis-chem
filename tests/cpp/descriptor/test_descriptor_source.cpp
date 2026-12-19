@@ -86,7 +86,7 @@ class LegacyOnlySource : public Source {
 public:
     std::shared_ptr<const descriptor::Schema> Schema() const override {
         SchemaBuilder b;
-        b.Add(descriptor::Definition{"X", ValueKind::Float});
+        b.Add(descriptor::Definition{"X", ValueKind::FLOAT});
         return b.Build();
     }
     Row Compute(const OEChem::OEMolBase&) const override { return RowBuilder(Schema()).Build(); }

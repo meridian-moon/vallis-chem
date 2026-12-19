@@ -13,7 +13,7 @@ namespace vallis::chem::fingerprint::test {
 fingerprint::Spec binary_spec(std::uint64_t size_bits) {
     fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = ValueType::Binary;
+    spec.value_type = ValueType::BINARY;
     spec.source_name = "unit-test";
     spec.source_type = "dense";
     spec.source_version = "1";
@@ -23,7 +23,7 @@ fingerprint::Spec binary_spec(std::uint64_t size_bits) {
 
 fingerprint::Spec counted_spec(std::uint64_t size_bits) {
     auto spec = binary_spec(size_bits);
-    spec.value_type = ValueType::Counted;
+    spec.value_type = ValueType::COUNTED;
     return spec;
 }
 

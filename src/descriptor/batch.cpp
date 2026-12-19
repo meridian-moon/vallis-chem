@@ -17,22 +17,22 @@ std::size_t total_entry_count(const std::vector<Row>& descriptors) {
 
 bool is_scalar_kind(ValueKind kind) {
     switch (kind) {
-        case ValueKind::Bool:
-        case ValueKind::Int:
-        case ValueKind::Float:
-        case ValueKind::String:
+        case ValueKind::BOOL:
+        case ValueKind::INT:
+        case ValueKind::FLOAT:
+        case ValueKind::STRING:
             return true;
-        case ValueKind::FloatVector:
-        case ValueKind::IntVector:
-        case ValueKind::FloatMatrix:
-        case ValueKind::IntMatrix:
-        case ValueKind::CountedStringKeys:
-        case ValueKind::CountedIntegerKeys:
-        case ValueKind::CountedFloatKeys:
-        case ValueKind::DenseBinaryFingerprint:
-        case ValueKind::SparseBinaryFingerprint:
-        case ValueKind::DenseCountFingerprint:
-        case ValueKind::SparseCountFingerprint:
+        case ValueKind::FLOAT_VECTOR:
+        case ValueKind::INT_VECTOR:
+        case ValueKind::FLOAT_MATRIX:
+        case ValueKind::INT_MATRIX:
+        case ValueKind::COUNTED_STRING_KEYS:
+        case ValueKind::COUNTED_INTEGER_KEYS:
+        case ValueKind::COUNTED_FLOAT_KEYS:
+        case ValueKind::DENSE_BINARY_FINGERPRINT:
+        case ValueKind::SPARSE_BINARY_FINGERPRINT:
+        case ValueKind::DENSE_COUNT_FINGERPRINT:
+        case ValueKind::SPARSE_COUNT_FINGERPRINT:
             return false;
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");
@@ -110,13 +110,13 @@ void Batch::ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count
     counts_.reserve(entry_count);
 
     switch (ValueType()) {
-        case descriptor::ValueType::Integer:
+        case descriptor::ValueType::INTEGER:
             integer_keys_.reserve(entry_count);
             break;
-        case descriptor::ValueType::Float:
+        case descriptor::ValueType::FLOAT:
             float_keys_.reserve(entry_count);
             break;
-        case descriptor::ValueType::String:
+        case descriptor::ValueType::STRING:
             string_keys_.reserve(entry_count);
             break;
     }
@@ -124,17 +124,17 @@ void Batch::ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count
 
 void Batch::AppendActiveKeys(const Row& descriptors) {
     switch (ValueType()) {
-        case descriptor::ValueType::Integer: {
+        case descriptor::ValueType::INTEGER: {
             const auto& keys = descriptors.IntegerKeys();
             integer_keys_.insert(integer_keys_.end(), keys.begin(), keys.end());
             break;
         }
-        case descriptor::ValueType::Float: {
+        case descriptor::ValueType::FLOAT: {
             const auto& keys = descriptors.FloatKeys();
             float_keys_.insert(float_keys_.end(), keys.begin(), keys.end());
             break;
         }
-        case descriptor::ValueType::String: {
+        case descriptor::ValueType::STRING: {
             const auto& keys = descriptors.StringKeys();
             string_keys_.insert(string_keys_.end(), keys.begin(), keys.end());
             break;
@@ -168,32 +168,32 @@ void Batch::AppendTypedRow(const Row& descriptors) {
             const auto has_value = values[column_index].has_value();
             column.validity.push_back(has_value ? 1u : 0u);
             switch (column.value_kind) {
-                case ValueKind::Bool:
+                case ValueKind::BOOL:
                     column.bool_values.push_back(has_value && values[column_index]->AsBool() ? 1u
                                                                                              : 0u);
                     break;
-                case ValueKind::Int:
+                case ValueKind::INT:
                     column.int_values.push_back(has_value ? values[column_index]->AsInt() : 0);
                     break;
-                case ValueKind::Float:
+                case ValueKind::FLOAT:
                     column.float_values.push_back(has_value ? values[column_index]->AsFloat()
                                                             : 0.0);
                     break;
-                case ValueKind::String:
+                case ValueKind::STRING:
                     column.string_values.push_back(has_value ? values[column_index]->AsString()
                                                              : "");
                     break;
-                case ValueKind::FloatVector:
-                case ValueKind::IntVector:
-                case ValueKind::FloatMatrix:
-                case ValueKind::IntMatrix:
-                case ValueKind::CountedStringKeys:
-                case ValueKind::CountedIntegerKeys:
-                case ValueKind::CountedFloatKeys:
-                case ValueKind::DenseBinaryFingerprint:
-                case ValueKind::SparseBinaryFingerprint:
-                case ValueKind::DenseCountFingerprint:
-                case ValueKind::SparseCountFingerprint:
+                case ValueKind::FLOAT_VECTOR:
+                case ValueKind::INT_VECTOR:
+                case ValueKind::FLOAT_MATRIX:
+                case ValueKind::INT_MATRIX:
+                case ValueKind::COUNTED_STRING_KEYS:
+                case ValueKind::COUNTED_INTEGER_KEYS:
+                case ValueKind::COUNTED_FLOAT_KEYS:
+                case ValueKind::DENSE_BINARY_FINGERPRINT:
+                case ValueKind::SPARSE_BINARY_FINGERPRINT:
+                case ValueKind::DENSE_COUNT_FINGERPRINT:
+                case ValueKind::SPARSE_COUNT_FINGERPRINT:
                     throw std::invalid_argument("Descriptor batch column kind is not scalar.");
             }
         }
@@ -204,16 +204,16 @@ void Batch::AppendTypedRow(const Row& descriptors) {
             auto& column = columns_[column_index];
             column.validity.resize(initial_column_sizes[column_index]);
             switch (column.value_kind) {
-                case ValueKind::Bool:
+                case ValueKind::BOOL:
                     column.bool_values.resize(initial_column_sizes[column_index]);
                     break;
-                case ValueKind::Int:
+                case ValueKind::INT:
                     column.int_values.resize(initial_column_sizes[column_index]);
                     break;
-                case ValueKind::Float:
+                case ValueKind::FLOAT:
                     column.float_values.resize(initial_column_sizes[column_index]);
                     break;
-                case ValueKind::String:
+                case ValueKind::STRING:
                     column.string_values.resize(initial_column_sizes[column_index]);
                     break;
                 default:
@@ -281,19 +281,19 @@ const std::vector<std::string>& Batch::RowIds() const {
 }
 
 std::vector<double> Batch::FloatColumn(const std::string& name) const {
-    return Column(name, ValueKind::Float).float_values;
+    return Column(name, ValueKind::FLOAT).float_values;
 }
 
 std::vector<std::int64_t> Batch::IntColumn(const std::string& name) const {
-    return Column(name, ValueKind::Int).int_values;
+    return Column(name, ValueKind::INT).int_values;
 }
 
 std::vector<std::uint8_t> Batch::BoolColumn(const std::string& name) const {
-    return Column(name, ValueKind::Bool).bool_values;
+    return Column(name, ValueKind::BOOL).bool_values;
 }
 
 std::vector<std::string> Batch::StringColumn(const std::string& name) const {
-    return Column(name, ValueKind::String).string_values;
+    return Column(name, ValueKind::STRING).string_values;
 }
 
 std::vector<std::uint8_t> Batch::ColumnValidity(const std::string& name) const {
@@ -336,21 +336,21 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
         const auto& definition = schema.Definition(indices[column]);
         matrix.names.push_back(definition.name);
 
-        if (block.value_kind != ValueKind::Float && block.value_kind != ValueKind::Int &&
-            block.value_kind != ValueKind::Bool) {
+        if (block.value_kind != ValueKind::FLOAT && block.value_kind != ValueKind::INT &&
+            block.value_kind != ValueKind::BOOL) {
             throw std::invalid_argument("Descriptor column '" + definition.name +
                                         "' is not a numeric scalar column.");
         }
 
         std::size_t typed_count = 0u;
         switch (block.value_kind) {
-            case ValueKind::Float:
+            case ValueKind::FLOAT:
                 typed_count = block.float_values.size();
                 break;
-            case ValueKind::Int:
+            case ValueKind::INT:
                 typed_count = block.int_values.size();
                 break;
-            case ValueKind::Bool:
+            case ValueKind::BOOL:
                 typed_count = block.bool_values.size();
                 break;
             default:
@@ -372,7 +372,7 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
     // only because of that.
     for (std::size_t column = 0u; column < indices.size(); ++column) {
         const auto& block = columns_[indices[column]];
-        if (block.value_kind != ValueKind::Int) {
+        if (block.value_kind != ValueKind::INT) {
             continue;
         }
         const auto& definition = schema.Definition(indices[column]);
@@ -413,13 +413,13 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
             const auto slot = row * matrix.columns + column;
             matrix.validity[slot] = block.validity[row];
             switch (block.value_kind) {
-                case ValueKind::Float:
+                case ValueKind::FLOAT:
                     matrix.values[slot] = block.float_values[row];
                     break;
-                case ValueKind::Int:
+                case ValueKind::INT:
                     matrix.values[slot] = static_cast<double>(block.int_values[row]);
                     break;
-                case ValueKind::Bool:
+                case ValueKind::BOOL:
                     matrix.values[slot] = block.bool_values[row] != 0u ? 1.0 : 0.0;
                     break;
                 default:
@@ -436,11 +436,11 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
 std::size_t Batch::EntryCount() const {
     RequireLegacyStorage();
     switch (ValueType()) {
-        case descriptor::ValueType::Integer:
+        case descriptor::ValueType::INTEGER:
             return integer_keys_.size();
-        case descriptor::ValueType::Float:
+        case descriptor::ValueType::FLOAT:
             return float_keys_.size();
-        case descriptor::ValueType::String:
+        case descriptor::ValueType::STRING:
             return string_keys_.size();
     }
     return 0u;

@@ -22,9 +22,9 @@ TEST(MordredSchemaTest, FullSchemaContainsAllDescriptors) {
     EXPECT_EQ(schema->IndexOf("mZagreb2"), 1825u);
     EXPECT_EQ(schema->Definition(schema->IndexOf("ABC")).source_name, "Mordred");
     EXPECT_EQ(schema->Definition(schema->IndexOf("ABC")).source_version, "Mordred-1.2.0");
-    EXPECT_EQ(schema->Definition(schema->IndexOf("ABC")).value_kind, ValueKind::Float);
-    EXPECT_EQ(schema->Definition(schema->IndexOf("nAtom")).value_kind, ValueKind::Int);
-    EXPECT_EQ(schema->Definition(schema->IndexOf("Lipinski")).value_kind, ValueKind::Bool);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("ABC")).value_kind, ValueKind::FLOAT);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("nAtom")).value_kind, ValueKind::INT);
+    EXPECT_EQ(schema->Definition(schema->IndexOf("Lipinski")).value_kind, ValueKind::BOOL);
 }
 
 } // namespace vallis::chem::descriptor::test

@@ -313,18 +313,18 @@ struct MordredAutocorrelationProperty {
 };
 
 enum class MordredBCUTPropertyKind {
-    GasteigerCharge,
-    ValenceElectrons,
-    SigmaElectrons,
-    IntrinsicState,
-    AtomicNumber,
-    Mass,
-    VdwVolume,
-    Sanderson,
-    Pauling,
-    AllredRocow,
-    Polarizability,
-    IonizationPotential,
+    GASTEIGER_CHARGE,
+    VALENCE_ELECTRONS,
+    SIGMA_ELECTRONS,
+    INTRINSIC_STATE,
+    ATOMIC_NUMBER,
+    MASS,
+    VDW_VOLUME,
+    SANDERSON,
+    PAULING,
+    ALLRED_ROCOW,
+    POLARIZABILITY,
+    IONIZATION_POTENTIAL,
 };
 
 struct MordredBCUTProperty {
@@ -5236,18 +5236,18 @@ const std::array<MordredMoRSEProperty, 5>& mordred_morse_properties() {
 
 const std::array<MordredBCUTProperty, 12>& mordred_bcut_properties() {
     static const std::array<MordredBCUTProperty, 12> properties{{
-        {"c", MordredBCUTPropertyKind::GasteigerCharge},
-        {"dv", MordredBCUTPropertyKind::ValenceElectrons},
-        {"d", MordredBCUTPropertyKind::SigmaElectrons},
-        {"s", MordredBCUTPropertyKind::IntrinsicState},
-        {"Z", MordredBCUTPropertyKind::AtomicNumber},
-        {"m", MordredBCUTPropertyKind::Mass},
-        {"v", MordredBCUTPropertyKind::VdwVolume},
-        {"se", MordredBCUTPropertyKind::Sanderson},
-        {"pe", MordredBCUTPropertyKind::Pauling},
-        {"are", MordredBCUTPropertyKind::AllredRocow},
-        {"p", MordredBCUTPropertyKind::Polarizability},
-        {"i", MordredBCUTPropertyKind::IonizationPotential},
+        {"c", MordredBCUTPropertyKind::GASTEIGER_CHARGE},
+        {"dv", MordredBCUTPropertyKind::VALENCE_ELECTRONS},
+        {"d", MordredBCUTPropertyKind::SIGMA_ELECTRONS},
+        {"s", MordredBCUTPropertyKind::INTRINSIC_STATE},
+        {"Z", MordredBCUTPropertyKind::ATOMIC_NUMBER},
+        {"m", MordredBCUTPropertyKind::MASS},
+        {"v", MordredBCUTPropertyKind::VDW_VOLUME},
+        {"se", MordredBCUTPropertyKind::SANDERSON},
+        {"pe", MordredBCUTPropertyKind::PAULING},
+        {"are", MordredBCUTPropertyKind::ALLRED_ROCOW},
+        {"p", MordredBCUTPropertyKind::POLARIZABILITY},
+        {"i", MordredBCUTPropertyKind::IONIZATION_POTENTIAL},
     }};
     return properties;
 }
@@ -5410,29 +5410,29 @@ std::optional<double> mordred_bcut_atom_property(const OEChem::OEAtomBase& atom,
                                                  MordredBCUTPropertyKind property_kind) {
     const auto atomic_number = static_cast<std::uint32_t>(atom.GetAtomicNum());
     switch (property_kind) {
-        case MordredBCUTPropertyKind::ValenceElectrons:
+        case MordredBCUTPropertyKind::VALENCE_ELECTRONS:
             return mordred_bcut_valence_electrons(atom);
-        case MordredBCUTPropertyKind::SigmaElectrons:
+        case MordredBCUTPropertyKind::SIGMA_ELECTRONS:
             return mordred_bcut_sigma_electrons(atom);
-        case MordredBCUTPropertyKind::IntrinsicState:
+        case MordredBCUTPropertyKind::INTRINSIC_STATE:
             return mordred_bcut_intrinsic_state(atom);
-        case MordredBCUTPropertyKind::AtomicNumber:
+        case MordredBCUTPropertyKind::ATOMIC_NUMBER:
             return static_cast<double>(atomic_number);
-        case MordredBCUTPropertyKind::Mass:
+        case MordredBCUTPropertyKind::MASS:
             return mordred_mass(atomic_number);
-        case MordredBCUTPropertyKind::VdwVolume:
+        case MordredBCUTPropertyKind::VDW_VOLUME:
             return mordred_vdw_volume(atomic_number);
-        case MordredBCUTPropertyKind::Sanderson:
+        case MordredBCUTPropertyKind::SANDERSON:
             return mordred_sanderson(atomic_number);
-        case MordredBCUTPropertyKind::Pauling:
+        case MordredBCUTPropertyKind::PAULING:
             return mordred_pauling(atomic_number);
-        case MordredBCUTPropertyKind::AllredRocow:
+        case MordredBCUTPropertyKind::ALLRED_ROCOW:
             return mordred_allred_rocow(atomic_number);
-        case MordredBCUTPropertyKind::Polarizability:
+        case MordredBCUTPropertyKind::POLARIZABILITY:
             return mordred_polarizability94(atomic_number);
-        case MordredBCUTPropertyKind::IonizationPotential:
+        case MordredBCUTPropertyKind::IONIZATION_POTENTIAL:
             return mordred_ionization_potential(atomic_number);
-        case MordredBCUTPropertyKind::GasteigerCharge:
+        case MordredBCUTPropertyKind::GASTEIGER_CHARGE:
             break;
     }
     return std::nullopt;
@@ -5441,7 +5441,7 @@ std::optional<double> mordred_bcut_atom_property(const OEChem::OEAtomBase& atom,
 std::optional<std::vector<double>> compute_bcut_atom_property_values(
     const detail::MordredGasteigerAtomCharges& gasteiger_charges,
     const detail::MordredHeavyAtomGraph& graph, MordredBCUTPropertyKind property_kind) {
-    if (property_kind == MordredBCUTPropertyKind::GasteigerCharge) {
+    if (property_kind == MordredBCUTPropertyKind::GASTEIGER_CHARGE) {
         return compute_bcut_gasteiger_charge_values(gasteiger_charges, graph);
     }
 
@@ -7925,10 +7925,10 @@ std::set<std::vector<std::size_t>> find_connected_bond_subgraphs(
 }
 
 enum class ChiNonPathType {
-    Chain,
-    Cluster,
-    PathCluster,
-    Path,
+    CHAIN,
+    CLUSTER,
+    PATH_CLUSTER,
+    PATH,
 };
 
 struct ChiClassifiedSubgraph {
@@ -7961,15 +7961,15 @@ ChiClassifiedSubgraph classify_chi_bond_subgraph(const detail::MordredHeavyAtomG
     // Mordred classifies connected selected-bond subgraphs by the subgraph
     // topology itself; cycles win before degree-pattern checks.
     if (selected_bonds.size() >= selected_atoms.size()) {
-        return {ChiNonPathType::Chain, selected_atoms};
+        return {ChiNonPathType::CHAIN, selected_atoms};
     }
     if (has_only_path_degrees) {
-        return {ChiNonPathType::Path, selected_atoms};
+        return {ChiNonPathType::PATH, selected_atoms};
     }
     if (has_degree_two) {
-        return {ChiNonPathType::PathCluster, selected_atoms};
+        return {ChiNonPathType::PATH_CLUSTER, selected_atoms};
     }
-    return {ChiNonPathType::Cluster, selected_atoms};
+    return {ChiNonPathType::CLUSTER, selected_atoms};
 }
 
 std::optional<double> compute_chi_subgraph_value(
@@ -8016,21 +8016,21 @@ MordredChiNonPathValues compute_chi_non_path_values(const detail::MordredHeavyAt
 
         if (order >= 3u) {
             values.xch_d[order] = compute_chi_subgraph_value(classified_subgraphs, sigma_properties,
-                                                             ChiNonPathType::Chain);
+                                                             ChiNonPathType::CHAIN);
             values.xch_dv[order] = compute_chi_subgraph_value(
-                classified_subgraphs, valence_properties, ChiNonPathType::Chain);
+                classified_subgraphs, valence_properties, ChiNonPathType::CHAIN);
         }
         if (order >= 3u && order <= 6u) {
             values.xc_d[order] = compute_chi_subgraph_value(classified_subgraphs, sigma_properties,
-                                                            ChiNonPathType::Cluster);
+                                                            ChiNonPathType::CLUSTER);
             values.xc_dv[order] = compute_chi_subgraph_value(
-                classified_subgraphs, valence_properties, ChiNonPathType::Cluster);
+                classified_subgraphs, valence_properties, ChiNonPathType::CLUSTER);
         }
         if (order >= 4u && order <= 6u) {
             values.xpc_d[order] = compute_chi_subgraph_value(classified_subgraphs, sigma_properties,
-                                                             ChiNonPathType::PathCluster);
+                                                             ChiNonPathType::PATH_CLUSTER);
             values.xpc_dv[order] = compute_chi_subgraph_value(
-                classified_subgraphs, valence_properties, ChiNonPathType::PathCluster);
+                classified_subgraphs, valence_properties, ChiNonPathType::PATH_CLUSTER);
         }
     }
     return values;
@@ -8577,49 +8577,49 @@ struct MordredGroupArtifacts {
 };
 
 enum class MordredGroupId {
-    FirstBatch,
-    Weight,
-    PathCount,
-    KappaShape,
-    ChiPath,
-    ChiNonPath,
-    Zagreb,
-    VertexAdjacency,
-    BalabanJ,
-    BertzCT,
-    TopologicalCharge,
-    MolecularId,
-    AdjacencyMatrix,
-    DistanceMatrix,
-    DetourMatrix,
-    BaryszMatrix,
+    FIRST_BATCH,
+    WEIGHT,
+    PATH_COUNT,
+    KAPPA_SHAPE,
+    CHI_PATH,
+    CHI_NON_PATH,
+    ZAGREB,
+    VERTEX_ADJACENCY,
+    BALABAN_J,
+    BERTZ_CT,
+    TOPOLOGICAL_CHARGE,
+    MOLECULAR_ID,
+    ADJACENCY_MATRIX,
+    DISTANCE_MATRIX,
+    DETOUR_MATRIX,
+    BARYSZ_MATRIX,
     BCUT,
-    MolecularDistanceEdge,
-    ABCIndex,
-    CPSACharge,
-    Autocorrelation,
-    InformationContent,
-    Wiener,
-    TopologicalIndex,
-    EccentricConnectivity,
-    RingCount,
+    MOLECULAR_DISTANCE_EDGE,
+    ABC_INDEX,
+    CPSA_CHARGE,
+    AUTOCORRELATION,
+    INFORMATION_CONTENT,
+    WIENER,
+    TOPOLOGICAL_INDEX,
+    ECCENTRIC_CONNECTIVITY,
+    RING_COUNT,
     ETA,
-    EState,
-    FilterItLogS,
-    Framework,
-    WalkCount,
-    Additive,
-    LabuteASA,
+    E_STATE,
+    FILTER_IT_LOG_S,
+    FRAMEWORK,
+    WALK_COUNT,
+    ADDITIVE,
+    LABUTE_ASA,
     PEOE_VSA,
     SMR_VSA,
-    SlogP_VSA,
-    VSA_EState,
-    EState_VSA,
-    ThreeDContext,
-    LowCount3D,
-    MoRSE,
-    CPSASurface,
-    Count_,
+    SLOGP_VSA,
+    VSA_E_STATE,
+    E_STATE_VSA,
+    THREE_D_CONTEXT,
+    LOW_COUNT_3D,
+    MORSE,
+    CPSA_SURFACE,
+    COUNT,
 };
 
 /// \brief One compute group: the columns it fills, the groups it depends on,
@@ -8680,7 +8680,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
 
         // FirstBatch: several schema groups plus nAtom/nHeavyAtom (AtomCount).
         groups.push_back(MordredGroup{
-            MordredGroupId::FirstBatch,
+            MordredGroupId::FIRST_BATCH,
             mordred_schema_group_indices(
                 s,
                 {"mordred:AcidBase", "mordred:Aromatic", "mordred:AtomCount", "mordred:BondCount",
@@ -8803,7 +8803,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::Weight,
+            MordredGroupId::WEIGHT,
             mordred_schema_group_indices(s, "mordred:Weight"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8813,7 +8813,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::PathCount,
+            MordredGroupId::PATH_COUNT,
             mordred_schema_group_indices(s, "mordred:PathCount"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts& artifacts,
@@ -8844,9 +8844,9 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::KappaShape,
+            MordredGroupId::KAPPA_SHAPE,
             mordred_schema_group_indices(s, "mordred:KappaShapeIndex"),
-            {MordredGroupId::FirstBatch, MordredGroupId::PathCount},
+            {MordredGroupId::FIRST_BATCH, MordredGroupId::PATH_COUNT},
             [](const OEChem::OEMolBase&, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto& first_batch = *artifacts.first_batch;
@@ -8863,7 +8863,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::ChiPath,
+            MordredGroupId::CHI_PATH,
             mordred_column_indices(
                 s, {"Xp-0d",   "Xp-1d",   "Xp-2d",   "Xp-3d",   "Xp-4d",   "Xp-5d",   "Xp-6d",
                     "Xp-7d",   "AXp-0d",  "AXp-1d",  "AXp-2d",  "AXp-3d",  "AXp-4d",  "AXp-5d",
@@ -8877,7 +8877,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::ChiNonPath,
+            MordredGroupId::CHI_NON_PATH,
             mordred_column_indices(
                 s, {"Xch-3d",  "Xch-4d",  "Xch-5d",  "Xch-6d",  "Xch-7d",  "Xch-3dv",
                     "Xch-4dv", "Xch-5dv", "Xch-6dv", "Xch-7dv", "Xc-3d",   "Xc-4d",
@@ -8890,7 +8890,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::Zagreb,
+            MordredGroupId::ZAGREB,
             mordred_schema_group_indices(s, "mordred:ZagrebIndex"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8899,7 +8899,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::VertexAdjacency,
+            MordredGroupId::VERTEX_ADJACENCY,
             mordred_schema_group_indices(s, "mordred:VertexAdjacencyInformation"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8909,7 +8909,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::BalabanJ,
+            MordredGroup{MordredGroupId::BALABAN_J,
                          mordred_schema_group_indices(s, "mordred:BalabanJ"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8920,7 +8920,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::BertzCT,
+            MordredGroup{MordredGroupId::BERTZ_CT,
                          mordred_schema_group_indices(s, "mordred:BertzCT"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8929,7 +8929,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::TopologicalCharge,
+            MordredGroup{MordredGroupId::TOPOLOGICAL_CHARGE,
                          mordred_schema_group_indices(s, "mordred:TopologicalCharge"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8940,7 +8940,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::MolecularId,
+            MordredGroupId::MOLECULAR_ID,
             mordred_schema_group_indices(s, "mordred:MolecularId"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8952,7 +8952,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::AdjacencyMatrix,
+            MordredGroup{MordredGroupId::ADJACENCY_MATRIX,
                          mordred_schema_group_indices(s, "mordred:AdjacencyMatrix"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8965,7 +8965,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::DistanceMatrix,
+            MordredGroup{MordredGroupId::DISTANCE_MATRIX,
                          mordred_schema_group_indices(s, "mordred:DistanceMatrix"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8978,7 +8978,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::DetourMatrix,
+            MordredGroup{MordredGroupId::DETOUR_MATRIX,
                          mordred_schema_group_indices(s, "mordred:DetourMatrix"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -8990,7 +8990,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::BaryszMatrix,
+            MordredGroup{MordredGroupId::BARYSZ_MATRIX,
                          mordred_schema_group_indices(s, "mordred:BaryszMatrix"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -9016,7 +9016,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::MolecularDistanceEdge,
+            MordredGroup{MordredGroupId::MOLECULAR_DISTANCE_EDGE,
                          mordred_schema_group_indices(s, "mordred:MolecularDistanceEdge"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -9027,7 +9027,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::ABCIndex,
+            MordredGroupId::ABC_INDEX,
             mordred_schema_group_indices(s, "mordred:ABCIndex"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -9037,7 +9037,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::CPSACharge,
+            MordredGroup{MordredGroupId::CPSA_CHARGE,
                          mordred_column_indices(s, {"RNCG", "RPCG"}),
                          {},
                          [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
@@ -9049,7 +9049,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::Autocorrelation,
+            MordredGroupId::AUTOCORRELATION,
             mordred_schema_group_indices(s, "mordred:Autocorrelation"),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
@@ -9058,7 +9058,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::InformationContent,
+            MordredGroupId::INFORMATION_CONTENT,
             mordred_schema_group_indices(s, "mordred:InformationContent"),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
@@ -9067,7 +9067,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::Wiener,
+            MordredGroupId::WIENER,
             mordred_schema_group_indices(s, "mordred:WienerIndex"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -9076,7 +9076,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::TopologicalIndex,
+            MordredGroupId::TOPOLOGICAL_INDEX,
             mordred_schema_group_indices(s, "mordred:TopologicalIndex"),
             {},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -9086,7 +9086,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::EccentricConnectivity,
+            MordredGroup{MordredGroupId::ECCENTRIC_CONNECTIVITY,
                          mordred_schema_group_indices(s, "mordred:EccentricConnectivityIndex"),
                          {},
                          [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -9097,7 +9097,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::RingCount,
+            MordredGroupId::RING_COUNT,
             mordred_schema_group_indices(s, "mordred:RingCount"),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
@@ -9111,7 +9111,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
         groups.push_back(MordredGroup{
             MordredGroupId::ETA,
             mordred_schema_group_indices(s, "mordred:ExtendedTopochemicalAtom"),
-            {MordredGroupId::RingCount},
+            {MordredGroupId::RING_COUNT},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto eta_values =
@@ -9122,7 +9122,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::EState,
+            MordredGroupId::E_STATE,
             mordred_schema_group_indices(s, "mordred:EState"),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
@@ -9150,7 +9150,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::FilterItLogS,
+            MordredGroupId::FILTER_IT_LOG_S,
             mordred_schema_group_indices(s, "mordred:LogS"),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
@@ -9159,7 +9159,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::Framework,
+            MordredGroupId::FRAMEWORK,
             mordred_schema_group_indices(s, "mordred:Framework"),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext& ctx, MordredGroupArtifacts&,
@@ -9171,7 +9171,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(
-            MordredGroup{MordredGroupId::WalkCount,
+            MordredGroup{MordredGroupId::WALK_COUNT,
                          mordred_schema_group_indices(s, "mordred:WalkCount"),
                          {},
                          [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts&,
@@ -9201,7 +9201,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
                          }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::Additive,
+            MordredGroupId::ADDITIVE,
             mordred_schema_group_indices(s, {"mordred:Constitutional", "mordred:McGowanVolume",
                                              "mordred:Polarizability", "mordred:VdwVolumeABC"}),
             {},
@@ -9231,7 +9231,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::LabuteASA,
+            MordredGroupId::LABUTE_ASA,
             mordred_column_indices(s, {"LabuteASA"}),
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
@@ -9263,7 +9263,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
         groups.push_back(MordredGroup{
             MordredGroupId::SMR_VSA,
             mordred_column_indices(s, mordred_indexed_names("SMR_VSA", 1u, 9u)),
-            {MordredGroupId::LabuteASA},
+            {MordredGroupId::LABUTE_ASA},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 if (!artifacts.labute_asa.has_value()) {
@@ -9280,9 +9280,9 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::SlogP_VSA,
+            MordredGroupId::SLOGP_VSA,
             mordred_column_indices(s, mordred_indexed_names("SlogP_VSA", 1u, 11u)),
-            {MordredGroupId::LabuteASA},
+            {MordredGroupId::LABUTE_ASA},
             [](const OEChem::OEMolBase&, ComputeContext& ctx, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 if (!artifacts.labute_asa.has_value()) {
@@ -9299,9 +9299,9 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::VSA_EState,
+            MordredGroupId::VSA_E_STATE,
             mordred_column_indices(s, mordred_indexed_names("VSA_EState", 1u, 9u)),
-            {MordredGroupId::LabuteASA},
+            {MordredGroupId::LABUTE_ASA},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 if (!artifacts.labute_asa.has_value()) {
@@ -9317,9 +9317,9 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::EState_VSA,
+            MordredGroupId::E_STATE_VSA,
             mordred_column_indices(s, mordred_indexed_names("EState_VSA", 1u, 10u)),
-            {MordredGroupId::LabuteASA},
+            {MordredGroupId::LABUTE_ASA},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 if (!artifacts.labute_asa.has_value()) {
@@ -9337,7 +9337,7 @@ const std::vector<MordredGroup>& mordred_group_registry() {
         // ThreeDContext produces no columns; it builds the optional 3D context
         // that the 3D-dependent groups consume.
         groups.push_back(MordredGroup{
-            MordredGroupId::ThreeDContext,
+            MordredGroupId::THREE_D_CONTEXT,
             {},
             {},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
@@ -9346,11 +9346,11 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::LowCount3D,
+            MordredGroupId::LOW_COUNT_3D,
             mordred_schema_group_indices(s,
                                          {"mordred:GeometricalIndex", "mordred:GravitationalIndex",
                                           "mordred:MomentOfInertia", "mordred:PBF"}),
-            {MordredGroupId::ThreeDContext},
+            {MordredGroupId::THREE_D_CONTEXT},
             [](const OEChem::OEMolBase&, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto values = compute_low_count_3d_values(artifacts.three_d_context);
@@ -9360,9 +9360,9 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::MoRSE,
+            MordredGroupId::MORSE,
             mordred_schema_group_indices(s, "mordred:MoRSE"),
-            {MordredGroupId::ThreeDContext},
+            {MordredGroupId::THREE_D_CONTEXT},
             [](const OEChem::OEMolBase&, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 set_mordred_morse_values(builder,
@@ -9370,14 +9370,14 @@ const std::vector<MordredGroup>& mordred_group_registry() {
             }});
 
         groups.push_back(MordredGroup{
-            MordredGroupId::CPSASurface,
+            MordredGroupId::CPSA_SURFACE,
             mordred_column_indices(
                 s, {"PNSA1", "PNSA2", "PNSA3", "PNSA4", "PNSA5", "PPSA1", "PPSA2", "PPSA3", "PPSA4",
                     "PPSA5", "DPSA1", "DPSA2", "DPSA3", "DPSA4", "DPSA5", "FNSA1", "FNSA2", "FNSA3",
                     "FNSA4", "FNSA5", "FPSA1", "FPSA2", "FPSA3", "FPSA4", "FPSA5", "WNSA1", "WNSA2",
                     "WNSA3", "WNSA4", "WNSA5", "WPSA1", "WPSA2", "WPSA3", "WPSA4", "WPSA5", "RNCS",
                     "RPCS",  "TASA",  "TPSA",  "RASA",  "RPSA"}),
-            {MordredGroupId::ThreeDContext},
+            {MordredGroupId::THREE_D_CONTEXT},
             [](const OEChem::OEMolBase& mol, ComputeContext&, MordredGroupArtifacts& artifacts,
                const ColumnRequest&, RequestGatedBuilder& builder) {
                 const auto values = compute_cpsa_surface_values(mol, artifacts.three_d_context);
@@ -9392,10 +9392,10 @@ const std::vector<MordredGroup>& mordred_group_registry() {
 }
 
 /// \brief Map from group id to its index in the registry vector.
-const std::array<std::size_t, static_cast<std::size_t>(MordredGroupId::Count_)>&
+const std::array<std::size_t, static_cast<std::size_t>(MordredGroupId::COUNT)>&
 mordred_group_index_by_id() {
     static const auto index_by_id = [] {
-        std::array<std::size_t, static_cast<std::size_t>(MordredGroupId::Count_)> map{};
+        std::array<std::size_t, static_cast<std::size_t>(MordredGroupId::COUNT)> map{};
         const auto& registry = mordred_group_registry();
         for (std::size_t index = 0u; index < registry.size(); ++index) {
             map[static_cast<std::size_t>(registry[index].id)] = index;

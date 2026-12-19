@@ -5,52 +5,46 @@
 
 namespace vallis::chem::similarity {
 
+/// \brief Fingerprint comparison metric formula.
+enum class MetricName {
+    EUCLIDEAN,
+    MANHATTAN,
+    CHEBYSHEV,
+    MINKOWSKI,
+    STANDARDIZED_EUCLIDEAN,
+    MAHALANOBIS,
+    HAVERSINE,
+    HAMMING,
+    CANBERRA,
+    BRAY_CURTIS,
+    JACCARD,
+    MATCHING,
+    DICE,
+    KULSINSKI,
+    ROGERS_TANIMOTO,
+    RUSSELL_RAO,
+    SOKAL_MICHENER,
+    SOKAL_SNEATH,
+    TANIMOTO,
+    TVERSKY,
+};
+
+/// \brief Whether a metric returns distance or similarity values.
+enum class MetricType {
+    DISTANCE,
+    SIMILARITY,
+};
+
+/// \brief Vector space the metric is intended to compare.
+enum class MetricSpace {
+    REAL,
+    INTEGER,
+    BOOLEAN,
+};
+
 /// \brief Value-semantic metric configuration for fingerprint comparisons.
 class Metric {
 public:
-    // Name, Type and Space are each also the name of the accessor that returns
-    // them, and a member function hides a nested type of the same name. Inside
-    // the class, and in any declaration that names the type, write it with the
-    // enum tag (`enum Name`); `Metric::Name::Tanimoto` needs no tag, because the
-    // name before `::` is looked up as a type.
-
-    /// \brief Fingerprint comparison metric formula.
-    enum class Name {
-        Euclidean,
-        Manhattan,
-        Chebyshev,
-        Minkowski,
-        StandardizedEuclidean,
-        Mahalanobis,
-        Haversine,
-        Hamming,
-        Canberra,
-        BrayCurtis,
-        Jaccard,
-        Matching,
-        Dice,
-        Kulsinski,
-        RogersTanimoto,
-        RussellRao,
-        SokalMichener,
-        SokalSneath,
-        Tanimoto,
-        Tversky,
-    };
-
-    /// \brief Whether a metric returns distance or similarity values.
-    enum class Type {
-        Distance,
-        Similarity,
-    };
-
-    /// \brief Vector space the metric is intended to compare.
-    enum class Space {
-        Real,
-        Integer,
-        Boolean,
-    };
-
     /// \brief Create a Euclidean distance metric.
     static Metric Euclidean();
 
@@ -149,13 +143,13 @@ public:
     static Metric Tversky(double alpha, double beta);
 
     /// \brief Return the metric formula.
-    enum Name Name() const;
+    MetricName Name() const;
 
     /// \brief Return whether this metric is a distance or similarity.
-    enum Type Type() const;
+    MetricType Type() const;
 
     /// \brief Return the vector space this metric is intended for.
-    enum Space Space() const;
+    MetricSpace Space() const;
 
     /// \brief Return the Minkowski exponent.
     double P() const;
@@ -221,13 +215,13 @@ public:
     void ValidateAsDistanceMetric() const;
 
 private:
-    Metric(enum Name name, enum Type type, enum Space space, double p, double alpha, double beta,
+    Metric(MetricName name, MetricType type, MetricSpace space, double p, double alpha, double beta,
            std::vector<double> weights, std::vector<double> variances,
            std::vector<double> inverse_covariance);
 
-    enum Name name_;
-    enum Type type_;
-    enum Space space_;
+    MetricName name_;
+    MetricType type_;
+    MetricSpace space_;
     double p_;
     double alpha_;
     double beta_;

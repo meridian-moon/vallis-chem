@@ -7,7 +7,7 @@ namespace vallis::chem::fingerprint {
 namespace {
 
 fingerprint::Spec validate_counted_batch_spec(fingerprint::Spec spec) {
-    if (spec.value_type != ValueType::Counted) {
+    if (spec.value_type != ValueType::COUNTED) {
         throw std::invalid_argument("OEFPCountBatch supports counted fingerprints only.");
     }
     return spec;

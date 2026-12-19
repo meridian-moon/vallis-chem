@@ -88,48 +88,48 @@ bool operator!=(const descriptor::CountedIntegerKeys& lhs,
 Value::Value(ValueKind kind, detail::ScalarStorage storage, std::vector<std::uint64_t> shape)
     : kind_(kind), storage_(std::move(storage)), shape_(std::move(shape)) {}
 
-descriptor::Value Value::Bool(bool value) { return descriptor::Value(ValueKind::Bool, value); }
+descriptor::Value Value::Bool(bool value) { return descriptor::Value(ValueKind::BOOL, value); }
 
 descriptor::Value Value::Int(std::int64_t value) {
-    return descriptor::Value(ValueKind::Int, value);
+    return descriptor::Value(ValueKind::INT, value);
 }
 
-descriptor::Value Value::Float(double value) { return descriptor::Value(ValueKind::Float, value); }
+descriptor::Value Value::Float(double value) { return descriptor::Value(ValueKind::FLOAT, value); }
 
 descriptor::Value Value::String(std::string value) {
-    return descriptor::Value(ValueKind::String, std::move(value));
+    return descriptor::Value(ValueKind::STRING, std::move(value));
 }
 
 descriptor::Value Value::IntVector(std::vector<std::int64_t> values) {
-    return descriptor::Value(ValueKind::IntVector, std::move(values));
+    return descriptor::Value(ValueKind::INT_VECTOR, std::move(values));
 }
 
 descriptor::Value Value::FloatVector(std::vector<double> values) {
-    return descriptor::Value(ValueKind::FloatVector, std::move(values));
+    return descriptor::Value(ValueKind::FLOAT_VECTOR, std::move(values));
 }
 
 descriptor::Value Value::IntMatrix(std::vector<std::uint64_t> shape,
                                    std::vector<std::int64_t> values) {
     validate_matrix_shape(shape, values);
-    return descriptor::Value(ValueKind::IntMatrix, std::move(values), std::move(shape));
+    return descriptor::Value(ValueKind::INT_MATRIX, std::move(values), std::move(shape));
 }
 
 descriptor::Value Value::FloatMatrix(std::vector<std::uint64_t> shape, std::vector<double> values) {
     validate_matrix_shape(shape, values);
-    return descriptor::Value(ValueKind::FloatMatrix, std::move(values), std::move(shape));
+    return descriptor::Value(ValueKind::FLOAT_MATRIX, std::move(values), std::move(shape));
 }
 
 descriptor::Value Value::CountedStringKeys(std::vector<std::string> keys,
                                            std::vector<std::uint32_t> counts) {
     validate_counted_keys(keys, counts, "String-key");
-    return descriptor::Value(ValueKind::CountedStringKeys,
+    return descriptor::Value(ValueKind::COUNTED_STRING_KEYS,
                              descriptor::CountedStringKeys{std::move(keys), std::move(counts)});
 }
 
 descriptor::Value Value::CountedIntegerKeys(std::vector<std::int64_t> keys,
                                             std::vector<std::uint32_t> counts) {
     validate_counted_keys(keys, counts, "Integer-key");
-    return descriptor::Value(ValueKind::CountedIntegerKeys,
+    return descriptor::Value(ValueKind::COUNTED_INTEGER_KEYS,
                              descriptor::CountedIntegerKeys{std::move(keys), std::move(counts)});
 }
 
@@ -137,42 +137,42 @@ ValueKind Value::Kind() const { return kind_; }
 
 const std::vector<std::uint64_t>& Value::Shape() const { return shape_; }
 
-bool Value::AsBool() const { return get_value<bool>(storage_, kind_, ValueKind::Bool, "bool"); }
+bool Value::AsBool() const { return get_value<bool>(storage_, kind_, ValueKind::BOOL, "bool"); }
 
 std::int64_t Value::AsInt() const {
-    return get_value<std::int64_t>(storage_, kind_, ValueKind::Int, "int");
+    return get_value<std::int64_t>(storage_, kind_, ValueKind::INT, "int");
 }
 
 double Value::AsFloat() const {
-    return get_value<double>(storage_, kind_, ValueKind::Float, "float");
+    return get_value<double>(storage_, kind_, ValueKind::FLOAT, "float");
 }
 
 const std::string& Value::AsString() const {
-    return get_value<std::string>(storage_, kind_, ValueKind::String, "string");
+    return get_value<std::string>(storage_, kind_, ValueKind::STRING, "string");
 }
 
 const std::vector<std::int64_t>& Value::AsIntVector() const {
-    if (kind_ != ValueKind::IntVector && kind_ != ValueKind::IntMatrix) {
+    if (kind_ != ValueKind::INT_VECTOR && kind_ != ValueKind::INT_MATRIX) {
         throw std::invalid_argument("Descriptor value is not an int vector or matrix.");
     }
     return std::get<std::vector<std::int64_t>>(storage_);
 }
 
 const std::vector<double>& Value::AsFloatVector() const {
-    if (kind_ != ValueKind::FloatVector && kind_ != ValueKind::FloatMatrix) {
+    if (kind_ != ValueKind::FLOAT_VECTOR && kind_ != ValueKind::FLOAT_MATRIX) {
         throw std::invalid_argument("Descriptor value is not a float vector or matrix.");
     }
     return std::get<std::vector<double>>(storage_);
 }
 
 const descriptor::CountedStringKeys& Value::CountedStringKeys() const {
-    return get_value<descriptor::CountedStringKeys>(storage_, kind_, ValueKind::CountedStringKeys,
+    return get_value<descriptor::CountedStringKeys>(storage_, kind_, ValueKind::COUNTED_STRING_KEYS,
                                                     "counted string keys");
 }
 
 const descriptor::CountedIntegerKeys& Value::CountedIntegerKeys() const {
-    return get_value<descriptor::CountedIntegerKeys>(storage_, kind_, ValueKind::CountedIntegerKeys,
-                                                     "counted integer keys");
+    return get_value<descriptor::CountedIntegerKeys>(
+        storage_, kind_, ValueKind::COUNTED_INTEGER_KEYS, "counted integer keys");
 }
 
 bool descriptor::Value::operator==(const descriptor::Value& other) const {

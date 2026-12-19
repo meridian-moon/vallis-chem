@@ -27,12 +27,12 @@ TEST(ValueTest, StoresVectorAndMatrixKinds) {
 
 TEST(ValueTest, StoresCountedKeyKinds) {
     const auto strings = descriptor::Value::CountedStringKeys({"alpha", "beta"}, {2u, 1u});
-    EXPECT_EQ(strings.Kind(), ValueKind::CountedStringKeys);
+    EXPECT_EQ(strings.Kind(), ValueKind::COUNTED_STRING_KEYS);
     EXPECT_EQ(strings.CountedStringKeys().keys, std::vector<std::string>({"alpha", "beta"}));
     EXPECT_EQ(strings.CountedStringKeys().counts, std::vector<std::uint32_t>({2u, 1u}));
 
     const auto integers = descriptor::Value::CountedIntegerKeys({7, 11}, {1u, 3u});
-    EXPECT_EQ(integers.Kind(), ValueKind::CountedIntegerKeys);
+    EXPECT_EQ(integers.Kind(), ValueKind::COUNTED_INTEGER_KEYS);
     EXPECT_EQ(integers.CountedIntegerKeys().keys, std::vector<std::int64_t>({7, 11}));
     EXPECT_EQ(integers.CountedIntegerKeys().counts, std::vector<std::uint32_t>({1u, 3u}));
 }

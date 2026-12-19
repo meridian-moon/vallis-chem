@@ -11,7 +11,7 @@ namespace vallis::chem::descriptor::test {
 TEST(SchemaTest, BuildsStableSchemaWithNameAndGroupLookup) {
     SchemaBuilder builder;
     builder.Add(descriptor::Definition{"MW",
-                                       ValueKind::Float,
+                                       ValueKind::FLOAT,
                                        "mordred:constitutional",
                                        "Mordred",
                                        "Weight",
@@ -21,7 +21,7 @@ TEST(SchemaTest, BuildsStableSchemaWithNameAndGroupLookup) {
                                        "molecular weight",
                                        {}});
     builder.Add(descriptor::Definition{"nAtom",
-                                       ValueKind::Int,
+                                       ValueKind::INT,
                                        "mordred:atom_count",
                                        "Mordred",
                                        "AtomCount",
@@ -43,8 +43,8 @@ TEST(SchemaTest, BuildsStableSchemaWithNameAndGroupLookup) {
 
 TEST(SchemaTest, RejectsDuplicateNames) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float});
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT});
 
     EXPECT_THROW(static_cast<void>(builder.Build()), std::invalid_argument);
 }
@@ -57,14 +57,14 @@ TEST(SchemaTest, RejectsInvalidValueKinds) {
 }
 
 TEST(SchemaTest, RejectsInvalidShapes) {
-    descriptor::Definition empty_shape{"bad", ValueKind::FloatMatrix};
+    descriptor::Definition empty_shape{"bad", ValueKind::FLOAT_MATRIX};
     empty_shape.shape = descriptor::Shape{};
 
     SchemaBuilder empty_builder;
     empty_builder.Add(empty_shape);
     EXPECT_THROW(static_cast<void>(empty_builder.Build()), std::invalid_argument);
 
-    descriptor::Definition zero_dimension{"bad", ValueKind::FloatMatrix};
+    descriptor::Definition zero_dimension{"bad", ValueKind::FLOAT_MATRIX};
     zero_dimension.shape = descriptor::Shape{{2u, 0u}};
 
     SchemaBuilder zero_builder;
@@ -74,9 +74,9 @@ TEST(SchemaTest, RejectsInvalidShapes) {
 
 TEST(SchemaTest, ProjectsNamedSubsets) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
-    builder.Add(descriptor::Definition{"TopoPSA", ValueKind::Float, "mordred:surface"});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:atom_count"});
+    builder.Add(descriptor::Definition{"TopoPSA", ValueKind::FLOAT, "mordred:surface"});
 
     const auto schema = builder.Build();
     const auto projected = schema->Project({"TopoPSA", "MW"});

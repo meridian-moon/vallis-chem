@@ -13,7 +13,7 @@ namespace {
 
 descriptor::Spec string_spec() {
     descriptor::Spec spec;
-    spec.value_type = descriptor::ValueType::String;
+    spec.value_type = descriptor::ValueType::STRING;
     spec.source_name = "unit-test";
     spec.source_type = "descriptor";
     spec.source_version = "1";
@@ -23,14 +23,14 @@ descriptor::Spec string_spec() {
 
 descriptor::Spec integer_spec() {
     auto spec = string_spec();
-    spec.value_type = descriptor::ValueType::Integer;
+    spec.value_type = descriptor::ValueType::INTEGER;
     spec.parameters = "kind=integer";
     return spec;
 }
 
 descriptor::Spec float_spec() {
     auto spec = string_spec();
-    spec.value_type = descriptor::ValueType::Float;
+    spec.value_type = descriptor::ValueType::FLOAT;
     spec.parameters = "kind=float";
     return spec;
 }
@@ -41,7 +41,7 @@ TEST(RowTest, AggregatesStringKeysIntoCanonicalCounts) {
     const auto descriptors =
         Row::FromStrings(string_spec(), {"beta", "alpha", "beta", "gamma", "alpha"});
 
-    EXPECT_EQ(descriptors.ValueType(), descriptor::ValueType::String);
+    EXPECT_EQ(descriptors.ValueType(), descriptor::ValueType::STRING);
     EXPECT_EQ(descriptors.Size(), 3u);
     EXPECT_EQ(descriptors.TotalCount(), 5u);
     EXPECT_EQ(descriptors.StringKeys(), std::vector<std::string>({"alpha", "beta", "gamma"}));
@@ -61,7 +61,7 @@ TEST(RowTest, AggregatesStringKeysIntoCanonicalCounts) {
 TEST(RowTest, StoresIntegerAndFloatKeys) {
     const Row integers(integer_spec(), std::vector<std::int64_t>{-2, 7, 11},
                        std::vector<std::uint32_t>{1u, 4u, 2u});
-    EXPECT_EQ(integers.ValueType(), descriptor::ValueType::Integer);
+    EXPECT_EQ(integers.ValueType(), descriptor::ValueType::INTEGER);
     EXPECT_EQ(integers.IntegerKeys(), std::vector<std::int64_t>({-2, 7, 11}));
     EXPECT_EQ(integers.Counts(), std::vector<std::uint32_t>({1u, 4u, 2u}));
     EXPECT_EQ(integers.TotalCount(), 7u);
@@ -72,7 +72,7 @@ TEST(RowTest, StoresIntegerAndFloatKeys) {
     EXPECT_EQ(integers.FloatKeyDataAddress(), 0u);
 
     const auto floats = Row::FromFloats(float_spec(), {2.5, 1.0, 2.5});
-    EXPECT_EQ(floats.ValueType(), descriptor::ValueType::Float);
+    EXPECT_EQ(floats.ValueType(), descriptor::ValueType::FLOAT);
     EXPECT_EQ(floats.FloatKeys(), std::vector<double>({1.0, 2.5}));
     EXPECT_EQ(floats.Counts(), std::vector<std::uint32_t>({1u, 2u}));
     EXPECT_EQ(floats.TotalCount(), 3u);

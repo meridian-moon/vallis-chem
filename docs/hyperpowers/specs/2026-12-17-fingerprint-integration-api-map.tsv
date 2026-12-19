@@ -97,9 +97,9 @@ C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsFingerprint	fingerp
 C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsSparseCountFingerprint	fingerprint::topological_torsion_sparse_count	renamed	
 C++	oefp/topological_torsions.h	OEFP::MakeTopologicalTorsionsSparseFingerprint	fingerprint::topological_torsion_sparse	renamed	
 C++	oefp/metric.h	OEFP::Metric	similarity::Metric	renamed	
-C++	oefp/metric.h	OEFP::MetricName	similarity::Metric::Name	renamed	
-C++	oefp/metric.h	OEFP::MetricSpace	similarity::Metric::Space	renamed	
-C++	oefp/metric.h	OEFP::MetricType	similarity::Metric::Type	renamed	
+C++	oefp/metric.h	OEFP::MetricName	similarity::MetricName	renamed	
+C++	oefp/metric.h	OEFP::MetricSpace	similarity::MetricSpace	renamed	
+C++	oefp/metric.h	OEFP::MetricType	similarity::MetricType	renamed	
 C++	oefp/descriptor_schema.h	OEFP::MissingDescriptorPrerequisites	descriptor::missing_prerequisites	renamed	
 C++	oefp/mordred_intermediates.h	OEFP::MordredBCUTEigenvalues	descriptor::detail::MordredBCUTEigenvalues	internal	Mordred intermediate
 C++	oefp/mordred_intermediates.h	OEFP::MordredCrippenAtomContributions	descriptor::detail::MordredCrippenAtomContributions	internal	Mordred intermediate

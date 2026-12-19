@@ -30,8 +30,8 @@ using chem::detail::symmetric_eigensystem_cyclic;
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 bool numeric_needs_pre_transform(const Metric& metric) {
-    return metric.Name() == Metric::Name::StandardizedEuclidean ||
-           metric.Name() == Metric::Name::Mahalanobis;
+    return metric.Name() == MetricName::STANDARDIZED_EUCLIDEAN ||
+           metric.Name() == MetricName::MAHALANOBIS;
 }
 
 /// \brief Name a column for a diagnostic, falling back to its index when names are absent.
@@ -128,7 +128,7 @@ struct WhiteningFactor {
 /// agreement. Rejecting instead would be hostile: a numerically inverted covariance is routinely
 /// symmetric only to within rounding.
 WhiteningFactor whitening_factor(const Metric& metric, std::size_t columns) {
-    if (metric.Name() == Metric::Name::StandardizedEuclidean) {
+    if (metric.Name() == MetricName::STANDARDIZED_EUCLIDEAN) {
         WhiteningFactor diagonal;
         diagonal.diagonal = true;
         diagonal.entries.reserve(columns);
@@ -283,22 +283,22 @@ NumericPreTransform build_pre_transform(const double* values, const std::uint8_t
 void validate_numeric_metric(const Metric& metric, MissingPolicy missing, std::size_t columns,
                              const std::vector<std::string>* names) {
     switch (metric.Name()) {
-        case Metric::Name::Euclidean:
-        case Metric::Name::Manhattan:
-        case Metric::Name::Chebyshev:
-        case Metric::Name::Hamming:
-        case Metric::Name::Canberra:
-        case Metric::Name::BrayCurtis:
+        case MetricName::EUCLIDEAN:
+        case MetricName::MANHATTAN:
+        case MetricName::CHEBYSHEV:
+        case MetricName::HAMMING:
+        case MetricName::CANBERRA:
+        case MetricName::BRAY_CURTIS:
             return;
-        case Metric::Name::Minkowski:
+        case MetricName::MINKOWSKI:
             if (!metric.Weights().empty() && metric.Weights().size() != columns) {
                 throw std::invalid_argument(
                     "Minkowski weights length must match the selected column count.");
             }
             return;
-        case Metric::Name::StandardizedEuclidean:
-        case Metric::Name::Mahalanobis:
-            if (missing == MissingPolicy::Ignore) {
+        case MetricName::STANDARDIZED_EUCLIDEAN:
+        case MetricName::MAHALANOBIS:
+            if (missing == MissingPolicy::IGNORE_MISSING) {
                 throw std::invalid_argument(
                     "The Ignore missing-value policy is not valid for Standardized Euclidean or "
                     "Mahalanobis, because their pre-transform mixes columns.");
@@ -308,25 +308,25 @@ void validate_numeric_metric(const Metric& metric, MissingPolicy missing, std::s
             // positive-semidefinite check is derived from an eigendecomposition rather than read
             // off the parameters, so it stays with the decomposition.
             validate_pre_transform_columns(columns);
-            if (metric.Name() == Metric::Name::StandardizedEuclidean) {
+            if (metric.Name() == MetricName::STANDARDIZED_EUCLIDEAN) {
                 validate_standardized_variances(metric.Variances(), columns, names);
             } else {
                 validate_inverse_covariance(metric.InverseCovariance(), columns);
             }
             return;
-        case Metric::Name::Haversine:
+        case MetricName::HAVERSINE:
             throw std::invalid_argument(
                 "Haversine is not valid for numeric descriptor comparison.");
-        case Metric::Name::Jaccard:
-        case Metric::Name::Matching:
-        case Metric::Name::Dice:
-        case Metric::Name::Kulsinski:
-        case Metric::Name::RogersTanimoto:
-        case Metric::Name::RussellRao:
-        case Metric::Name::SokalMichener:
-        case Metric::Name::SokalSneath:
-        case Metric::Name::Tanimoto:
-        case Metric::Name::Tversky:
+        case MetricName::JACCARD:
+        case MetricName::MATCHING:
+        case MetricName::DICE:
+        case MetricName::KULSINSKI:
+        case MetricName::ROGERS_TANIMOTO:
+        case MetricName::RUSSELL_RAO:
+        case MetricName::SOKAL_MICHENER:
+        case MetricName::SOKAL_SNEATH:
+        case MetricName::TANIMOTO:
+        case MetricName::TVERSKY:
             throw std::invalid_argument(
                 "Boolean metrics are not valid for numeric descriptor comparison.");
         default:
@@ -368,13 +368,13 @@ void accumulate_dimension(detail::NumericStats& stats, double a_value, double b_
 /// a field another metric also reads is safe because exactly one metric is evaluated per call.
 void rescale_for_ignore(detail::NumericStats& stats, const Metric& metric, double factor) {
     switch (metric.Name()) {
-        case Metric::Name::Euclidean:
+        case MetricName::EUCLIDEAN:
             stats.squared_l2 *= factor;
             break;
-        case Metric::Name::Manhattan:
+        case MetricName::MANHATTAN:
             stats.l1 *= factor;
             break;
-        case Metric::Name::Canberra:
+        case MetricName::CANBERRA:
             stats.canberra *= factor;
             break;
         default:
@@ -384,7 +384,7 @@ void rescale_for_ignore(detail::NumericStats& stats, const Metric& metric, doubl
 
 /// \brief Total weight mass over all selected columns; the unweighted case is the column count.
 double numeric_total_weight_mass(const Metric& metric, std::size_t columns) {
-    if (metric.Name() != Metric::Name::Minkowski || metric.Weights().empty()) {
+    if (metric.Name() != MetricName::MINKOWSKI || metric.Weights().empty()) {
         return static_cast<double>(columns);
     }
     double mass = 0.0;
@@ -399,7 +399,7 @@ double numeric_total_weight_mass(const Metric& metric, std::size_t columns) {
 /// Unweighted p = 1 and p = 2 read \c l1 and \c squared_l2 instead, which both avoids a
 /// \c std::pow per dimension and keeps those two bit-identical to the fingerprint path.
 bool numeric_needs_power(const Metric& metric) {
-    if (metric.Name() != Metric::Name::Minkowski) {
+    if (metric.Name() != MetricName::MINKOWSKI) {
         return false;
     }
     if (!metric.Weights().empty()) {
@@ -447,7 +447,7 @@ double compare_numeric_rows(const double* a, const std::uint8_t* a_valid, const 
             const auto present = (a_all_present || a_valid[column] != 0u) &&
                                  (b_all_present || b_valid[column] != 0u);
             if (!present) {
-                if constexpr (Policy == MissingPolicy::Propagate) {
+                if constexpr (Policy == MissingPolicy::PROPAGATE) {
                     return kNaN;
                 } else {
                     dropped_any = true;
@@ -458,7 +458,7 @@ double compare_numeric_rows(const double* a, const std::uint8_t* a_valid, const 
 
         accumulate_dimension(stats, a[column], b[column]);
 
-        if constexpr (Policy == MissingPolicy::Ignore) {
+        if constexpr (Policy == MissingPolicy::IGNORE_MISSING) {
             // Weight mass, not dimension count: dropping a heavily weighted column removes
             // more from the sum than dropping a negligible one, and a count cannot tell
             // them apart. Unweighted metrics pass weight 1 per column, which reduces this
@@ -477,7 +477,7 @@ double compare_numeric_rows(const double* a, const std::uint8_t* a_valid, const 
     }
 
     double factor = 1.0;
-    if constexpr (Policy == MissingPolicy::Ignore) {
+    if constexpr (Policy == MissingPolicy::IGNORE_MISSING) {
         // Only rescale when a dimension was actually dropped. When nothing was dropped,
         // used_weight_mass equals total_weight_mass and factor is exactly 1.0, but computing
         // the ratio would produce 0/0 when every weight is zero. Under HasValidity == false,
@@ -490,7 +490,7 @@ double compare_numeric_rows(const double* a, const std::uint8_t* a_valid, const 
         }
     }
 
-    if (metric.Name() == Metric::Name::Minkowski) {
+    if (metric.Name() == MetricName::MINKOWSKI) {
         return evaluate_numeric_minkowski(stats, metric, factor);
     }
 
@@ -504,20 +504,20 @@ using NumericRowComparator = double (*)(const double*, const std::uint8_t*, cons
 /// \brief Resolve the policy and validity branches once, outside the pair loop.
 NumericRowComparator select_numeric_comparator(MissingPolicy missing, bool has_validity,
                                                bool needs_power) {
-    if (missing == MissingPolicy::Ignore) {
+    if (missing == MissingPolicy::IGNORE_MISSING) {
         if (has_validity) {
-            return needs_power ? &compare_numeric_rows<MissingPolicy::Ignore, true, true>
-                               : &compare_numeric_rows<MissingPolicy::Ignore, true, false>;
+            return needs_power ? &compare_numeric_rows<MissingPolicy::IGNORE_MISSING, true, true>
+                               : &compare_numeric_rows<MissingPolicy::IGNORE_MISSING, true, false>;
         }
-        return needs_power ? &compare_numeric_rows<MissingPolicy::Ignore, false, true>
-                           : &compare_numeric_rows<MissingPolicy::Ignore, false, false>;
+        return needs_power ? &compare_numeric_rows<MissingPolicy::IGNORE_MISSING, false, true>
+                           : &compare_numeric_rows<MissingPolicy::IGNORE_MISSING, false, false>;
     }
     if (has_validity) {
-        return needs_power ? &compare_numeric_rows<MissingPolicy::Propagate, true, true>
-                           : &compare_numeric_rows<MissingPolicy::Propagate, true, false>;
+        return needs_power ? &compare_numeric_rows<MissingPolicy::PROPAGATE, true, true>
+                           : &compare_numeric_rows<MissingPolicy::PROPAGATE, true, false>;
     }
-    return needs_power ? &compare_numeric_rows<MissingPolicy::Propagate, false, true>
-                       : &compare_numeric_rows<MissingPolicy::Propagate, false, false>;
+    return needs_power ? &compare_numeric_rows<MissingPolicy::PROPAGATE, false, true>
+                       : &compare_numeric_rows<MissingPolicy::PROPAGATE, false, false>;
 }
 
 /// \brief Offset of \p row in a row-major buffer, or \c nullptr for an absent mask.
@@ -570,7 +570,7 @@ void pdist_numeric_impl(const double* values, const std::uint8_t* validity, std:
                         output[index] = kNaN;
                         continue;
                     }
-                    output[index] = compare_numeric_rows<MissingPolicy::Propagate, false, false>(
+                    output[index] = compare_numeric_rows<MissingPolicy::PROPAGATE, false, false>(
                         transformed.values.data() + i * columns, nullptr,
                         transformed.values.data() + j * columns, nullptr, columns, euclidean,
                         static_cast<double>(columns));
@@ -627,7 +627,7 @@ void cdist_numeric_impl(const double* a_values, const std::uint8_t* a_validity, 
                         output[index] = kNaN;
                         continue;
                     }
-                    output[index] = compare_numeric_rows<MissingPolicy::Propagate, false, false>(
+                    output[index] = compare_numeric_rows<MissingPolicy::PROPAGATE, false, false>(
                         a_transformed.values.data() + i * columns, nullptr,
                         b_transformed.values.data() + j * columns, nullptr, columns, euclidean,
                         static_cast<double>(columns));

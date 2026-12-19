@@ -30,7 +30,7 @@ namespace vallis::chem::similarity {
 /// contributes a mismatch. That matches scipy.
 enum class MissingPolicy {
     /// \brief Any dimension missing from either row yields NaN for that pair. Default.
-    Propagate,
+    PROPAGATE,
 
     /// \brief Drop the missing dimension for that pair, then rescale so the result stays
     ///        comparable with a pair that used every dimension.
@@ -49,17 +49,17 @@ enum class MissingPolicy {
     /// The pair is NaN when no dimension is present in both rows, or when at least one
     /// dimension was dropped and the used weight mass is zero, because there is nothing to
     /// rescale from.
-    Ignore,
+    IGNORE_MISSING,
 };
 
 /// \brief Column selection and missing-value policy for numeric descriptor comparison.
 ///
 /// This struct has no default constructor: \c descriptor::Selection is only constructible
 /// through its static factories, so \c NumericOptions must be aggregate-initialized,
-/// for example <tt>{descriptor::Selection::Names({"MW"}), MissingPolicy::Ignore}</tt>.
+/// for example <tt>{descriptor::Selection::Names({"MW"}), MissingPolicy::IGNORE_MISSING}</tt>.
 struct NumericOptions {
     descriptor::Selection columns; ///< Scalar Bool, Int, or Float columns, in selection order.
-    MissingPolicy missing = MissingPolicy::Propagate;
+    MissingPolicy missing = MissingPolicy::PROPAGATE;
 };
 
 /// \brief Condensed pairwise distances over a dense numeric descriptor matrix.
@@ -94,7 +94,7 @@ struct NumericOptions {
 /// converge.
 std::vector<double> pdist_numeric(const double* values, const std::uint8_t* validity,
                                   std::size_t rows, std::size_t columns, const Metric& metric,
-                                  MissingPolicy missing = MissingPolicy::Propagate,
+                                  MissingPolicy missing = MissingPolicy::PROPAGATE,
                                   const KernelOptions& kernel = {});
 
 /// \brief Rectangular distances between two dense numeric descriptor matrices.
@@ -136,7 +136,7 @@ std::vector<double> cdist_numeric(const double* a_values, const std::uint8_t* a_
                                   std::size_t a_rows, const double* b_values,
                                   const std::uint8_t* b_validity, std::size_t b_rows,
                                   std::size_t columns, const Metric& metric,
-                                  MissingPolicy missing = MissingPolicy::Propagate,
+                                  MissingPolicy missing = MissingPolicy::PROPAGATE,
                                   const KernelOptions& kernel = {});
 
 /// \brief Condensed pairwise distances over selected numeric columns of a descriptor batch.

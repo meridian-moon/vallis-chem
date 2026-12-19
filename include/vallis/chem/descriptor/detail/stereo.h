@@ -8,17 +8,17 @@
 namespace vallis::chem::descriptor::detail {
 
 enum class AtomStereoLabel : std::uint8_t {
-    None,
+    NONE,
     S,
     R,
-    Unknown,
+    UNKNOWN,
 };
 
 enum class BondStereoLabel : std::uint8_t {
-    None,
+    NONE,
     E,
     Z,
-    Unknown,
+    UNKNOWN,
 };
 
 AtomStereoLabel perceive_atom_stereo(const OEChem::OEMolBase& mol, const OEChem::OEAtomBase& atom);

@@ -16,19 +16,19 @@ namespace vallis::chem::descriptor {
 class Selection;
 
 enum class ValueType {
-    Integer,
-    Float,
-    String,
+    INTEGER,
+    FLOAT,
+    STRING,
 };
 
 enum class ComparisonMode {
-    CountOverlap,
-    ExactCount,
-    Presence,
+    COUNT_OVERLAP,
+    EXACT_COUNT,
+    PRESENCE,
 };
 
 struct Spec {
-    descriptor::ValueType value_type = descriptor::ValueType::String;
+    descriptor::ValueType value_type = descriptor::ValueType::STRING;
     std::string source_name;
     std::string source_type;
     std::string source_version;

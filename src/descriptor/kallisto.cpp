@@ -706,7 +706,7 @@ std::shared_ptr<const descriptor::Schema> kallisto_atom_schema() {
         for (const auto& col : kColumns) {
             descriptor::Definition def;
             def.name = col.name;
-            def.value_kind = ValueKind::Float;
+            def.value_kind = ValueKind::FLOAT;
             def.group = "kallisto";
             def.source_name = "kallisto";
             def.source_type = "geometric";
@@ -888,7 +888,7 @@ std::shared_ptr<const descriptor::Schema> kallisto_bond_schema() {
         for (const auto& col : kColumns) {
             descriptor::Definition def;
             def.name = col.name;
-            def.value_kind = ValueKind::Float;
+            def.value_kind = ValueKind::FLOAT;
             def.group = "kallisto";
             def.source_name = "kallisto";
             def.source_type = "geometric";

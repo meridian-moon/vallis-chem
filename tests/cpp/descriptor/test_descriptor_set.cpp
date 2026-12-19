@@ -14,17 +14,17 @@ namespace {
 
 std::shared_ptr<const descriptor::Schema> mixed_schema() {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
-    descriptor::Definition lipinski{"Lipinski", ValueKind::Bool, "mordred:filter"};
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:atom_count"});
+    descriptor::Definition lipinski{"Lipinski", ValueKind::BOOL, "mordred:filter"};
     lipinski.prerequisites = PREREQUISITE_COORDINATES_3D;
     builder.Add(lipinski);
-    builder.Add(descriptor::Definition{"Class", ValueKind::String, "manual:category"});
+    builder.Add(descriptor::Definition{"Class", ValueKind::STRING, "manual:category"});
     return builder.Build();
 }
 
 std::shared_ptr<const descriptor::Schema> shaped_schema() {
-    descriptor::Definition matrix{"jacobian", ValueKind::FloatMatrix};
+    descriptor::Definition matrix{"jacobian", ValueKind::FLOAT_MATRIX};
     matrix.shape = descriptor::Shape{{2u, 2u}};
 
     SchemaBuilder builder;
@@ -34,7 +34,7 @@ std::shared_ptr<const descriptor::Schema> shaped_schema() {
 
 std::shared_ptr<const descriptor::Schema> counted_string_schema() {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"raw", ValueKind::CountedStringKeys, "test", "unit-test",
+    builder.Add(descriptor::Definition{"raw", ValueKind::COUNTED_STRING_KEYS, "test", "unit-test",
                                        "descriptor", "1", "kind=string"});
     return builder.Build();
 }
@@ -131,7 +131,7 @@ TEST(TypedRowTest, OneColumnCountedRowExposesLegacyStorage) {
 
     const auto row = builder.Build("row-1");
 
-    EXPECT_EQ(row.ValueType(), descriptor::ValueType::String);
+    EXPECT_EQ(row.ValueType(), descriptor::ValueType::STRING);
     EXPECT_EQ(row.Size(), 2u);
     EXPECT_EQ(row.TotalCount(), 3u);
     EXPECT_EQ(row.StringKeys(), std::vector<std::string>({"alpha", "beta"}));

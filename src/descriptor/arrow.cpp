@@ -28,22 +28,22 @@ constexpr const char* kRowIdsJsonKey = "oefp.row_ids_json";
 
 bool is_scalar_kind(ValueKind kind) {
     switch (kind) {
-        case ValueKind::Bool:
-        case ValueKind::Int:
-        case ValueKind::Float:
-        case ValueKind::String:
+        case ValueKind::BOOL:
+        case ValueKind::INT:
+        case ValueKind::FLOAT:
+        case ValueKind::STRING:
             return true;
-        case ValueKind::FloatVector:
-        case ValueKind::IntVector:
-        case ValueKind::FloatMatrix:
-        case ValueKind::IntMatrix:
-        case ValueKind::CountedStringKeys:
-        case ValueKind::CountedIntegerKeys:
-        case ValueKind::CountedFloatKeys:
-        case ValueKind::DenseBinaryFingerprint:
-        case ValueKind::SparseBinaryFingerprint:
-        case ValueKind::DenseCountFingerprint:
-        case ValueKind::SparseCountFingerprint:
+        case ValueKind::FLOAT_VECTOR:
+        case ValueKind::INT_VECTOR:
+        case ValueKind::FLOAT_MATRIX:
+        case ValueKind::INT_MATRIX:
+        case ValueKind::COUNTED_STRING_KEYS:
+        case ValueKind::COUNTED_INTEGER_KEYS:
+        case ValueKind::COUNTED_FLOAT_KEYS:
+        case ValueKind::DENSE_BINARY_FINGERPRINT:
+        case ValueKind::SPARSE_BINARY_FINGERPRINT:
+        case ValueKind::DENSE_COUNT_FINGERPRINT:
+        case ValueKind::SPARSE_COUNT_FINGERPRINT:
             return false;
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");
@@ -51,35 +51,35 @@ bool is_scalar_kind(ValueKind kind) {
 
 const char* kind_token(ValueKind kind) {
     switch (kind) {
-        case ValueKind::Bool:
+        case ValueKind::BOOL:
             return "bool";
-        case ValueKind::Int:
+        case ValueKind::INT:
             return "int";
-        case ValueKind::Float:
+        case ValueKind::FLOAT:
             return "float";
-        case ValueKind::String:
+        case ValueKind::STRING:
             return "string";
-        case ValueKind::FloatVector:
+        case ValueKind::FLOAT_VECTOR:
             return "float_vector";
-        case ValueKind::IntVector:
+        case ValueKind::INT_VECTOR:
             return "int_vector";
-        case ValueKind::FloatMatrix:
+        case ValueKind::FLOAT_MATRIX:
             return "float_matrix";
-        case ValueKind::IntMatrix:
+        case ValueKind::INT_MATRIX:
             return "int_matrix";
-        case ValueKind::CountedStringKeys:
+        case ValueKind::COUNTED_STRING_KEYS:
             return "counted_string_keys";
-        case ValueKind::CountedIntegerKeys:
+        case ValueKind::COUNTED_INTEGER_KEYS:
             return "counted_integer_keys";
-        case ValueKind::CountedFloatKeys:
+        case ValueKind::COUNTED_FLOAT_KEYS:
             return "counted_float_keys";
-        case ValueKind::DenseBinaryFingerprint:
+        case ValueKind::DENSE_BINARY_FINGERPRINT:
             return "dense_binary_fingerprint";
-        case ValueKind::SparseBinaryFingerprint:
+        case ValueKind::SPARSE_BINARY_FINGERPRINT:
             return "sparse_binary_fingerprint";
-        case ValueKind::DenseCountFingerprint:
+        case ValueKind::DENSE_COUNT_FINGERPRINT:
             return "dense_count_fingerprint";
-        case ValueKind::SparseCountFingerprint:
+        case ValueKind::SPARSE_COUNT_FINGERPRINT:
             return "sparse_count_fingerprint";
     }
     throw std::invalid_argument("Descriptor value kind is invalid.");
@@ -87,74 +87,74 @@ const char* kind_token(ValueKind kind) {
 
 ValueKind kind_from_token(const std::string& token) {
     if (token == "bool") {
-        return ValueKind::Bool;
+        return ValueKind::BOOL;
     }
     if (token == "int") {
-        return ValueKind::Int;
+        return ValueKind::INT;
     }
     if (token == "float") {
-        return ValueKind::Float;
+        return ValueKind::FLOAT;
     }
     if (token == "string") {
-        return ValueKind::String;
+        return ValueKind::STRING;
     }
     if (token == "float_vector") {
-        return ValueKind::FloatVector;
+        return ValueKind::FLOAT_VECTOR;
     }
     if (token == "int_vector") {
-        return ValueKind::IntVector;
+        return ValueKind::INT_VECTOR;
     }
     if (token == "float_matrix") {
-        return ValueKind::FloatMatrix;
+        return ValueKind::FLOAT_MATRIX;
     }
     if (token == "int_matrix") {
-        return ValueKind::IntMatrix;
+        return ValueKind::INT_MATRIX;
     }
     if (token == "counted_string_keys") {
-        return ValueKind::CountedStringKeys;
+        return ValueKind::COUNTED_STRING_KEYS;
     }
     if (token == "counted_integer_keys") {
-        return ValueKind::CountedIntegerKeys;
+        return ValueKind::COUNTED_INTEGER_KEYS;
     }
     if (token == "counted_float_keys") {
-        return ValueKind::CountedFloatKeys;
+        return ValueKind::COUNTED_FLOAT_KEYS;
     }
     if (token == "dense_binary_fingerprint") {
-        return ValueKind::DenseBinaryFingerprint;
+        return ValueKind::DENSE_BINARY_FINGERPRINT;
     }
     if (token == "sparse_binary_fingerprint") {
-        return ValueKind::SparseBinaryFingerprint;
+        return ValueKind::SPARSE_BINARY_FINGERPRINT;
     }
     if (token == "dense_count_fingerprint") {
-        return ValueKind::DenseCountFingerprint;
+        return ValueKind::DENSE_COUNT_FINGERPRINT;
     }
     if (token == "sparse_count_fingerprint") {
-        return ValueKind::SparseCountFingerprint;
+        return ValueKind::SPARSE_COUNT_FINGERPRINT;
     }
     throw std::invalid_argument("Descriptor schema metadata contains an invalid value kind.");
 }
 
 std::shared_ptr<arrow::DataType> arrow_type_for(ValueKind kind) {
     switch (kind) {
-        case ValueKind::Bool:
+        case ValueKind::BOOL:
             return arrow::boolean();
-        case ValueKind::Int:
+        case ValueKind::INT:
             return arrow::int64();
-        case ValueKind::Float:
+        case ValueKind::FLOAT:
             return arrow::float64();
-        case ValueKind::String:
+        case ValueKind::STRING:
             return arrow::utf8();
-        case ValueKind::FloatVector:
-        case ValueKind::IntVector:
-        case ValueKind::FloatMatrix:
-        case ValueKind::IntMatrix:
-        case ValueKind::CountedStringKeys:
-        case ValueKind::CountedIntegerKeys:
-        case ValueKind::CountedFloatKeys:
-        case ValueKind::DenseBinaryFingerprint:
-        case ValueKind::SparseBinaryFingerprint:
-        case ValueKind::DenseCountFingerprint:
-        case ValueKind::SparseCountFingerprint:
+        case ValueKind::FLOAT_VECTOR:
+        case ValueKind::INT_VECTOR:
+        case ValueKind::FLOAT_MATRIX:
+        case ValueKind::INT_MATRIX:
+        case ValueKind::COUNTED_STRING_KEYS:
+        case ValueKind::COUNTED_INTEGER_KEYS:
+        case ValueKind::COUNTED_FLOAT_KEYS:
+        case ValueKind::DENSE_BINARY_FINGERPRINT:
+        case ValueKind::SPARSE_BINARY_FINGERPRINT:
+        case ValueKind::DENSE_COUNT_FINGERPRINT:
+        case ValueKind::SPARSE_COUNT_FINGERPRINT:
             break;
     }
     throw std::invalid_argument("Descriptor kind cannot be represented as a scalar Arrow type.");
@@ -709,7 +709,7 @@ void validate_arrow_batch_schema(const std::shared_ptr<arrow::RecordBatch>& batc
 descriptor::Value value_from_array(const std::shared_ptr<arrow::Array>& array, ValueKind kind,
                                    std::int64_t row, const std::string& name) {
     switch (kind) {
-        case ValueKind::Bool: {
+        case ValueKind::BOOL: {
             const auto typed = std::dynamic_pointer_cast<arrow::BooleanArray>(array);
             if (typed == nullptr) {
                 throw std::invalid_argument(
@@ -717,7 +717,7 @@ descriptor::Value value_from_array(const std::shared_ptr<arrow::Array>& array, V
             }
             return descriptor::Value::Bool(typed->Value(row));
         }
-        case ValueKind::Int: {
+        case ValueKind::INT: {
             const auto typed = std::dynamic_pointer_cast<arrow::Int64Array>(array);
             if (typed == nullptr) {
                 throw std::invalid_argument(
@@ -725,7 +725,7 @@ descriptor::Value value_from_array(const std::shared_ptr<arrow::Array>& array, V
             }
             return descriptor::Value::Int(typed->Value(row));
         }
-        case ValueKind::Float: {
+        case ValueKind::FLOAT: {
             const auto typed = std::dynamic_pointer_cast<arrow::DoubleArray>(array);
             if (typed == nullptr) {
                 throw std::invalid_argument(
@@ -733,7 +733,7 @@ descriptor::Value value_from_array(const std::shared_ptr<arrow::Array>& array, V
             }
             return descriptor::Value::Float(typed->Value(row));
         }
-        case ValueKind::String: {
+        case ValueKind::STRING: {
             const auto typed = std::dynamic_pointer_cast<arrow::StringArray>(array);
             if (typed == nullptr) {
                 throw std::invalid_argument(
@@ -741,17 +741,17 @@ descriptor::Value value_from_array(const std::shared_ptr<arrow::Array>& array, V
             }
             return descriptor::Value::String(typed->GetString(row));
         }
-        case ValueKind::FloatVector:
-        case ValueKind::IntVector:
-        case ValueKind::FloatMatrix:
-        case ValueKind::IntMatrix:
-        case ValueKind::CountedStringKeys:
-        case ValueKind::CountedIntegerKeys:
-        case ValueKind::CountedFloatKeys:
-        case ValueKind::DenseBinaryFingerprint:
-        case ValueKind::SparseBinaryFingerprint:
-        case ValueKind::DenseCountFingerprint:
-        case ValueKind::SparseCountFingerprint:
+        case ValueKind::FLOAT_VECTOR:
+        case ValueKind::INT_VECTOR:
+        case ValueKind::FLOAT_MATRIX:
+        case ValueKind::INT_MATRIX:
+        case ValueKind::COUNTED_STRING_KEYS:
+        case ValueKind::COUNTED_INTEGER_KEYS:
+        case ValueKind::COUNTED_FLOAT_KEYS:
+        case ValueKind::DENSE_BINARY_FINGERPRINT:
+        case ValueKind::SPARSE_BINARY_FINGERPRINT:
+        case ValueKind::DENSE_COUNT_FINGERPRINT:
+        case ValueKind::SPARSE_COUNT_FINGERPRINT:
             break;
     }
     throw std::invalid_argument("Arrow column '" + name + "' is not a scalar descriptor column.");
@@ -773,29 +773,29 @@ std::shared_ptr<arrow::RecordBatch> ToArrowRecordBatch(const Batch& batch) {
         }
         fields.push_back(arrow::field(definition.name, arrow_type_for(definition.value_kind)));
         switch (definition.value_kind) {
-            case ValueKind::Bool:
+            case ValueKind::BOOL:
                 arrays.push_back(build_bool_array(batch, definition.name));
                 break;
-            case ValueKind::Int:
+            case ValueKind::INT:
                 arrays.push_back(build_int_array(batch, definition.name));
                 break;
-            case ValueKind::Float:
+            case ValueKind::FLOAT:
                 arrays.push_back(build_float_array(batch, definition.name));
                 break;
-            case ValueKind::String:
+            case ValueKind::STRING:
                 arrays.push_back(build_string_array(batch, definition.name));
                 break;
-            case ValueKind::FloatVector:
-            case ValueKind::IntVector:
-            case ValueKind::FloatMatrix:
-            case ValueKind::IntMatrix:
-            case ValueKind::CountedStringKeys:
-            case ValueKind::CountedIntegerKeys:
-            case ValueKind::CountedFloatKeys:
-            case ValueKind::DenseBinaryFingerprint:
-            case ValueKind::SparseBinaryFingerprint:
-            case ValueKind::DenseCountFingerprint:
-            case ValueKind::SparseCountFingerprint:
+            case ValueKind::FLOAT_VECTOR:
+            case ValueKind::INT_VECTOR:
+            case ValueKind::FLOAT_MATRIX:
+            case ValueKind::INT_MATRIX:
+            case ValueKind::COUNTED_STRING_KEYS:
+            case ValueKind::COUNTED_INTEGER_KEYS:
+            case ValueKind::COUNTED_FLOAT_KEYS:
+            case ValueKind::DENSE_BINARY_FINGERPRINT:
+            case ValueKind::SPARSE_BINARY_FINGERPRINT:
+            case ValueKind::DENSE_COUNT_FINGERPRINT:
+            case ValueKind::SPARSE_COUNT_FINGERPRINT:
                 throw std::invalid_argument(
                     "Arrow descriptor conversion supports scalar columns only.");
         }

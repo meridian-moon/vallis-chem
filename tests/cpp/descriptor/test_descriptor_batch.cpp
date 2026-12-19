@@ -14,7 +14,7 @@ namespace {
 
 descriptor::Spec string_spec() {
     descriptor::Spec spec;
-    spec.value_type = descriptor::ValueType::String;
+    spec.value_type = descriptor::ValueType::STRING;
     spec.source_name = "unit-test";
     spec.source_type = "descriptor";
     spec.source_version = "1";
@@ -24,30 +24,30 @@ descriptor::Spec string_spec() {
 
 descriptor::Spec integer_spec() {
     auto spec = string_spec();
-    spec.value_type = descriptor::ValueType::Integer;
+    spec.value_type = descriptor::ValueType::INTEGER;
     spec.parameters = "kind=integer";
     return spec;
 }
 
 descriptor::Spec float_spec() {
     auto spec = string_spec();
-    spec.value_type = descriptor::ValueType::Float;
+    spec.value_type = descriptor::ValueType::FLOAT;
     spec.parameters = "kind=float";
     return spec;
 }
 
 std::shared_ptr<const descriptor::Schema> scalar_schema() {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:atom_count"});
-    builder.Add(descriptor::Definition{"Lipinski", ValueKind::Bool, "mordred:filter"});
-    builder.Add(descriptor::Definition{"Class", ValueKind::String, "manual:category"});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:atom_count"});
+    builder.Add(descriptor::Definition{"Lipinski", ValueKind::BOOL, "mordred:filter"});
+    builder.Add(descriptor::Definition{"Class", ValueKind::STRING, "manual:category"});
     return builder.Build();
 }
 
 std::shared_ptr<const descriptor::Schema> counted_integer_schema() {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"raw", ValueKind::CountedIntegerKeys, "test", "unit-test",
+    builder.Add(descriptor::Definition{"raw", ValueKind::COUNTED_INTEGER_KEYS, "test", "unit-test",
                                        "descriptor", "1", "kind=integer"});
     return builder.Build();
 }
@@ -124,7 +124,7 @@ TEST(DescriptorBatchTest, BuildsCsrStorageFromRows) {
     const auto batch = Batch::FromDescriptorSets({first, second, empty});
 
     EXPECT_EQ(batch.Spec(), string_spec());
-    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::String);
+    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::STRING);
     EXPECT_EQ(batch.Size(), 3u);
     EXPECT_EQ(batch.EntryCount(), 4u);
     EXPECT_EQ(batch.RowEntryCount(0), 2u);
@@ -165,7 +165,7 @@ TEST(DescriptorBatchTest, BuildsCsrStorageFromOneColumnCountedRows) {
     const auto batch = Batch::FromDescriptorSets({first.Build(), second.Build()});
 
     EXPECT_EQ(batch.Spec(), integer_spec());
-    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::Integer);
+    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::INTEGER);
     EXPECT_EQ(batch.Size(), 2u);
     EXPECT_EQ(batch.EntryCount(), 3u);
     EXPECT_EQ(batch.RowOffsets(), std::vector<std::uint64_t>({0u, 2u, 3u}));
@@ -176,7 +176,7 @@ TEST(DescriptorBatchTest, BuildsCsrStorageFromOneColumnCountedRows) {
 TEST(DescriptorBatchTest, StoresOnlyActiveKeyVector) {
     const auto integers =
         Batch::FromDescriptorSets({Row::FromIntegers(integer_spec(), {7, -2, 7})});
-    EXPECT_EQ(integers.ValueType(), descriptor::ValueType::Integer);
+    EXPECT_EQ(integers.ValueType(), descriptor::ValueType::INTEGER);
     EXPECT_EQ(integers.EntryCount(), 2u);
     EXPECT_TRUE(integers.StringKeys().empty());
     EXPECT_EQ(integers.IntegerKeys(), std::vector<std::int64_t>({-2, 7}));
@@ -189,7 +189,7 @@ TEST(DescriptorBatchTest, StoresOnlyActiveKeyVector) {
     EXPECT_EQ(integers.FloatKeyDataAddress(), 0u);
 
     const auto floats = Batch::FromDescriptorSets({Row::FromFloats(float_spec(), {2.5, 1.0})});
-    EXPECT_EQ(floats.ValueType(), descriptor::ValueType::Float);
+    EXPECT_EQ(floats.ValueType(), descriptor::ValueType::FLOAT);
     EXPECT_EQ(floats.EntryCount(), 2u);
     EXPECT_TRUE(floats.StringKeys().empty());
     EXPECT_TRUE(floats.IntegerKeys().empty());
@@ -206,7 +206,7 @@ TEST(DescriptorBatchTest, EmptyBatchKeepsSpecAndSingleZeroOffset) {
     const Batch batch(integer_spec());
 
     EXPECT_EQ(batch.Spec(), integer_spec());
-    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::Integer);
+    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::INTEGER);
     EXPECT_EQ(batch.Size(), 0u);
     EXPECT_EQ(batch.EntryCount(), 0u);
     EXPECT_EQ(batch.RowOffset(0), 0u);
@@ -226,7 +226,7 @@ TEST(DescriptorBatchTest, EmptyFromRowsReturnsDefaultBatch) {
     const auto batch = Batch::FromDescriptorSets({});
 
     EXPECT_EQ(batch.Spec(), descriptor::Spec());
-    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::String);
+    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::STRING);
     EXPECT_EQ(batch.Size(), 0u);
     EXPECT_EQ(batch.EntryCount(), 0u);
     EXPECT_EQ(batch.RowOffset(0), 0u);
@@ -259,7 +259,7 @@ TEST(DescriptorBatchTest, DefaultBatchTakesFirstRowSpec) {
     batch.Append(Row::FromIntegers(integer_spec(), {1, 2, 1}));
 
     EXPECT_EQ(batch.Spec(), integer_spec());
-    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::Integer);
+    EXPECT_EQ(batch.ValueType(), descriptor::ValueType::INTEGER);
     EXPECT_EQ(batch.Size(), 1u);
     EXPECT_EQ(batch.IntegerKeys(), std::vector<std::int64_t>({1, 2}));
     EXPECT_EQ(batch.Counts(), std::vector<std::uint32_t>({2u, 1u}));
@@ -402,8 +402,8 @@ TEST(DescriptorBatchTest, ToNumericMatrixAfterFailedAppendWithNonScalarSchema) {
     // so that ToNumericMatrix reports the absent schema instead of indexing columns_ against a
     // schema that advertises more columns than the vector holds.
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"raw", ValueKind::CountedIntegerKeys, "test:nonscalar"});
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "test:scalar"});
+    builder.Add(descriptor::Definition{"raw", ValueKind::COUNTED_INTEGER_KEYS, "test:nonscalar"});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "test:scalar"});
     const auto schema = builder.Build();
 
     RowBuilder row_builder(schema);
@@ -419,7 +419,7 @@ TEST(DescriptorBatchTest, ToNumericMatrixAfterFailedAppendWithNonScalarSchema) {
 
 TEST(DescriptorBatchTest, ToNumericMatrixAcceptsIntAtExactlyTwoToThe53) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"LargeInt", ValueKind::Int, "test:int"});
+    builder.Add(descriptor::Definition{"LargeInt", ValueKind::INT, "test:int"});
     const auto schema = builder.Build();
 
     RowBuilder row(schema);
@@ -436,7 +436,7 @@ TEST(DescriptorBatchTest, ToNumericMatrixAcceptsIntAtExactlyTwoToThe53) {
 
 TEST(DescriptorBatchTest, ToNumericMatrixRejectsIntBeyondTwoToThe53) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"LargeInt", ValueKind::Int, "test:int"});
+    builder.Add(descriptor::Definition{"LargeInt", ValueKind::INT, "test:int"});
     const auto schema = builder.Build();
 
     RowBuilder row(schema);
@@ -450,7 +450,7 @@ TEST(DescriptorBatchTest, ToNumericMatrixRejectsIntBeyondTwoToThe53) {
 
 TEST(DescriptorBatchTest, ToNumericMatrixRejectsNegativeIntBeyondTwoToThe53) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"LargeInt", ValueKind::Int, "test:int"});
+    builder.Add(descriptor::Definition{"LargeInt", ValueKind::INT, "test:int"});
     const auto schema = builder.Build();
 
     RowBuilder row(schema);
@@ -467,10 +467,10 @@ TEST(DescriptorBatchTest, MatchesThePythonToNumericMatrixFixture) {
     // agree on values, validity, and column order; Python reimplements this in pure
     // Python rather than binding it.
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, ""});
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, ""});
-    builder.Add(descriptor::Definition{"Lipinski", ValueKind::Bool, ""});
-    builder.Add(descriptor::Definition{"Source", ValueKind::String, ""});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, ""});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, ""});
+    builder.Add(descriptor::Definition{"Lipinski", ValueKind::BOOL, ""});
+    builder.Add(descriptor::Definition{"Source", ValueKind::STRING, ""});
     const auto schema = builder.Build();
 
     RowBuilder first(schema);

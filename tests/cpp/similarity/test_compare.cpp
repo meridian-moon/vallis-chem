@@ -20,7 +20,7 @@ namespace {
 fingerprint::Spec binary_spec(std::uint64_t size_bits) {
     fingerprint::Spec spec;
     spec.size_bits = size_bits;
-    spec.value_type = fingerprint::ValueType::Binary;
+    spec.value_type = fingerprint::ValueType::BINARY;
     spec.source_name = "unit-test";
     spec.source_type = "dense";
     spec.source_version = "1";
@@ -39,7 +39,7 @@ fingerprint::Fingerprint fingerprint_with_bits(std::uint64_t size_bits,
 
 fingerprint::Spec count_spec(std::uint64_t size_bits) {
     auto spec = binary_spec(size_bits);
-    spec.value_type = fingerprint::ValueType::Counted;
+    spec.value_type = fingerprint::ValueType::COUNTED;
     spec.source_type = "count";
     return spec;
 }
@@ -54,7 +54,7 @@ fingerprint::CountFingerprint count_fingerprint(std::uint64_t size_bits,
 fingerprint::Spec sparse_binary_spec() {
     fingerprint::Spec spec;
     spec.size_bits = std::numeric_limits<std::uint64_t>::max();
-    spec.value_type = fingerprint::ValueType::Binary;
+    spec.value_type = fingerprint::ValueType::BINARY;
     spec.source_name = "unit-test";
     spec.source_type = "sparse-binary";
     spec.source_version = "1";

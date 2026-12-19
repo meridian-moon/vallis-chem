@@ -81,7 +81,7 @@ TEST(TopologicalTorsionTest, GeneratedFingerprintCarriesStrictSpec) {
 
     EXPECT_EQ(fp.SizeBits(), 128u);
     EXPECT_EQ(spec.size_bits, 128u);
-    EXPECT_EQ(spec.value_type, ValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::BINARY);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "TopologicalTorsions");
     EXPECT_EQ(spec.source_version, "TopologicalTorsions-1.0.0");
@@ -113,7 +113,7 @@ TEST(TopologicalTorsionTest, GeneratedCountFingerprintCarriesStrictSpec) {
     const auto& spec = fp.Spec();
 
     EXPECT_EQ(fp.SizeBits(), 128u);
-    EXPECT_EQ(spec.value_type, ValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::COUNTED);
     EXPECT_EQ(spec.source_type, "TopologicalTorsions");
     EXPECT_EQ(spec.parameters,
               "torsion_atom_count=4;num_bits=128;use_chirality=false;"
@@ -129,7 +129,7 @@ TEST(TopologicalTorsionTest, GeneratedSparseFingerprintCarriesStrictSpec) {
     const auto& spec = fp.Spec();
 
     EXPECT_EQ(fp.SizeBits(), 4294967295u);
-    EXPECT_EQ(spec.value_type, ValueType::Binary);
+    EXPECT_EQ(spec.value_type, ValueType::BINARY);
     EXPECT_EQ(spec.source_type, "TopologicalTorsions");
     EXPECT_EQ(spec.parameters,
               "torsion_atom_count=4;use_chirality=false;"
@@ -143,7 +143,7 @@ TEST(TopologicalTorsionTest, GeneratedSparseCountFingerprintCarriesStrictSpec) {
     const auto& spec = fp.Spec();
 
     EXPECT_EQ(fp.SizeBits(), 1ULL << 36u);
-    EXPECT_EQ(spec.value_type, ValueType::Counted);
+    EXPECT_EQ(spec.value_type, ValueType::COUNTED);
     EXPECT_EQ(spec.source_name, "RDKit-compatible");
     EXPECT_EQ(spec.source_type, "TopologicalTorsions");
     EXPECT_EQ(spec.source_version, "TopologicalTorsions-1.0.0");
@@ -173,7 +173,7 @@ TEST(TopologicalTorsionTest, GeneratedDescriptorsCarryStrictSpec) {
     const auto& schema = descriptors.Schema();
     const auto& definition = schema.Definition(schema.IndexOf("topological_torsions"));
 
-    EXPECT_EQ(definition.value_kind, descriptor::ValueKind::CountedStringKeys);
+    EXPECT_EQ(definition.value_kind, descriptor::ValueKind::COUNTED_STRING_KEYS);
     EXPECT_EQ(definition.source_name, "OEFP");
     EXPECT_EQ(definition.source_type, "TopologicalTorsions");
     EXPECT_EQ(definition.source_version, "TopologicalTorsions-1.0.0");

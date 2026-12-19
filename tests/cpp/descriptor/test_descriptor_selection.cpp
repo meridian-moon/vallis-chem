@@ -10,9 +10,9 @@ namespace vallis::chem::descriptor::test {
 
 TEST(SelectionTest, SelectsByNamesGroupAndIndices) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
-    builder.Add(descriptor::Definition{"TopoPSA", ValueKind::Float, "mordred:surface"});
-    builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "mordred:constitutional"});
+    builder.Add(descriptor::Definition{"TopoPSA", ValueKind::FLOAT, "mordred:surface"});
+    builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:constitutional"});
     const auto schema = builder.Build();
 
     const auto by_names = Selection::Names({"TopoPSA", "MW"}).Resolve(*schema);
@@ -27,9 +27,9 @@ TEST(SelectionTest, SelectsByNamesGroupAndIndices) {
 
 TEST(SelectionTest, RowSubsetUsesProjectionOrder) {
     SchemaBuilder schema_builder;
-    schema_builder.Add(descriptor::Definition{"MW", ValueKind::Float, "mordred:constitutional"});
-    schema_builder.Add(descriptor::Definition{"TopoPSA", ValueKind::Float, "mordred:surface"});
-    schema_builder.Add(descriptor::Definition{"nAtom", ValueKind::Int, "mordred:constitutional"});
+    schema_builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, "mordred:constitutional"});
+    schema_builder.Add(descriptor::Definition{"TopoPSA", ValueKind::FLOAT, "mordred:surface"});
+    schema_builder.Add(descriptor::Definition{"nAtom", ValueKind::INT, "mordred:constitutional"});
     const auto schema = schema_builder.Build();
 
     RowBuilder row_builder(schema);
@@ -48,7 +48,7 @@ TEST(SelectionTest, RowSubsetUsesProjectionOrder) {
 
 TEST(SelectionTest, RejectsOutOfRangeExplicitIndex) {
     SchemaBuilder builder;
-    builder.Add(descriptor::Definition{"MW", ValueKind::Float});
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT});
     const auto schema = builder.Build();
 
     EXPECT_THROW(static_cast<void>(Selection::Indices({1u}).Resolve(*schema)), std::out_of_range);
