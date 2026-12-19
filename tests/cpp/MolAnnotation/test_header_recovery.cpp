@@ -89,10 +89,12 @@ TEST(HeaderRecovery, TwoRH1HasFusionTagsMissingResiduesAndTaxid) {
     struct Case {
         const char* file;
         const char* expression_tag;
+        const char* engineered_mutation;
         bool is_mmcif;
     };
-    for (const Case& c : {Case{"mmcif/2rh1.cif.gz", "expression tag", true},
-                          Case{"mmcif/2rh1.pdb.gz", "EXPRESSION TAG", false}}) {
+    for (const Case& c :
+         {Case{"mmcif/2rh1.cif.gz", "expression tag", "engineered mutation", true},
+          Case{"mmcif/2rh1.pdb.gz", "EXPRESSION TAG", "ENGINEERED MUTATION", false}}) {
         SCOPED_TRACE(c.file);
         const Structure s = read(c.file);
 
@@ -109,6 +111,27 @@ TEST(HeaderRecovery, TwoRH1HasFusionTagsMissingResiduesAndTaxid) {
         EXPECT_TRUE(std::any_of(s.seqadvs.begin(), s.seqadvs.end(), [&](const SeqAdv& adv) {
             return adv.conflict == c.expression_tag;
         }));
+
+        // The T4 lysozyme fusion carries the C54T and C97A engineered
+        // mutations, numbered 1054 and 1097 in chain A.
+        const SeqAdv* c54t = find_seqadv(s, "A", 1054);
+        ASSERT_NE(c54t, nullptr);
+        EXPECT_EQ(c54t->db_accession, "P00720");
+        EXPECT_EQ(c54t->db_res, "CYS");
+        EXPECT_EQ(c54t->res.name, "THR");
+        ASSERT_TRUE(c54t->db_seq.has_value());
+        EXPECT_EQ(*c54t->db_seq, 54);
+        EXPECT_EQ(c54t->conflict, c.engineered_mutation);
+
+        const SeqAdv* c97a = find_seqadv(s, "A", 1097);
+        ASSERT_NE(c97a, nullptr);
+        EXPECT_EQ(c97a->db_accession, "P00720");
+        EXPECT_EQ(c97a->db_res, "CYS");
+        EXPECT_EQ(c97a->res.name, "ALA");
+        ASSERT_TRUE(c97a->db_seq.has_value());
+        EXPECT_EQ(*c97a->db_seq, 97);
+        EXPECT_EQ(c97a->conflict, c.engineered_mutation);
+
         EXPECT_FALSE(s.missing_residues.empty());
         EXPECT_FALSE(s.helices.empty());
 
