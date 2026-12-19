@@ -500,7 +500,7 @@ jobs:
             --no-cache-dir
           pip install dist/vallis_chem-*.whl
           python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
-          python -c "import sys, vallis.chem, vallis.chem.MolIO, vallis.chem.MolHealth, vallis.chem.MolAnnotation; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
+          python -c "import sys, vallis.chem, vallis.chem.MolIO, vallis.chem.MolHealth, vallis.chem.annotation; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v7

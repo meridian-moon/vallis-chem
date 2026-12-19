@@ -165,7 +165,7 @@ endif()
 # VALLIS_CHEM_<Module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # MolIO format registry in particular).
-set(VALLIS_CHEM_MODULES MolIO MolHealth select MolAnnotation)
+set(VALLIS_CHEM_MODULES MolIO MolHealth select annotation)
 
 set(VALLIS_CHEM_MolIO_SOURCES
     src/MolIO/format_registry.cpp
@@ -199,39 +199,6 @@ set(VALLIS_CHEM_MolIO_SOURCES
     src/MolIO/structure/mmcif_write_meta.cpp
     src/MolIO/structure/oemol_to.cpp
     src/MolIO/structure/oemol_from.cpp
-)
-
-set(VALLIS_CHEM_MolAnnotation_SOURCES
-    src/MolAnnotation/align.cpp
-    src/MolAnnotation/aligner.cpp
-    src/MolAnnotation/annotation.cpp
-    src/MolAnnotation/annotation_set.cpp
-    src/MolAnnotation/attach.cpp
-    src/MolAnnotation/blosum62.cpp
-    src/MolAnnotation/chain_breaks.cpp
-    src/MolAnnotation/codec.cpp
-    src/MolAnnotation/construct.cpp
-    src/MolAnnotation/differences.cpp
-    src/MolAnnotation/header.cpp
-    src/MolAnnotation/interactions.cpp
-    src/MolAnnotation/interval_index.cpp
-    src/MolAnnotation/json_read.cpp
-    src/MolAnnotation/json_write.cpp
-    src/MolAnnotation/kinds/connection.cpp
-    src/MolAnnotation/kinds/interaction.cpp
-    src/MolAnnotation/kinds/missing.cpp
-    src/MolAnnotation/kinds/region.cpp
-    src/MolAnnotation/kinds/segment.cpp
-    src/MolAnnotation/kinds/site.cpp
-    src/MolAnnotation/kinds/variant.cpp
-    src/MolAnnotation/motifs.cpp
-    src/MolAnnotation/registry.cpp
-    src/MolAnnotation/residue_codes.cpp
-    src/MolAnnotation/resolve.cpp
-    src/MolAnnotation/sequence_map.cpp
-    src/MolAnnotation/set_index.cpp
-    src/MolAnnotation/target.cpp
-    src/MolAnnotation/value.cpp
 )
 
 set(VALLIS_CHEM_MolHealth_SOURCES
@@ -270,6 +237,39 @@ set(VALLIS_CHEM_select_SOURCES
     src/select/selection.cpp
     src/select/spatial_index.cpp
     src/select/tagger.cpp
+)
+
+set(VALLIS_CHEM_annotation_SOURCES
+    src/annotation/align.cpp
+    src/annotation/aligner.cpp
+    src/annotation/annotation.cpp
+    src/annotation/annotation_set.cpp
+    src/annotation/attach.cpp
+    src/annotation/blosum62.cpp
+    src/annotation/chain_breaks.cpp
+    src/annotation/codec.cpp
+    src/annotation/construct.cpp
+    src/annotation/differences.cpp
+    src/annotation/header.cpp
+    src/annotation/interactions.cpp
+    src/annotation/interval_index.cpp
+    src/annotation/json_read.cpp
+    src/annotation/json_write.cpp
+    src/annotation/kinds/connection.cpp
+    src/annotation/kinds/interaction.cpp
+    src/annotation/kinds/missing.cpp
+    src/annotation/kinds/region.cpp
+    src/annotation/kinds/segment.cpp
+    src/annotation/kinds/site.cpp
+    src/annotation/kinds/variant.cpp
+    src/annotation/motifs.cpp
+    src/annotation/registry.cpp
+    src/annotation/residue_codes.cpp
+    src/annotation/resolve.cpp
+    src/annotation/sequence_map.cpp
+    src/annotation/set_index.cpp
+    src/annotation/target.cpp
+    src/annotation/value.cpp
 )
 
 set(VALLIS_CHEM_SOURCES)
@@ -442,7 +442,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolIO.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolHealth.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/select.i"
-            "${CMAKE_CURRENT_SOURCE_DIR}/swig/MolAnnotation.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/annotation.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -455,7 +455,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # The extensions put libvallis_chem beside the package; the SDK's config
     # is only usable once that copy exists.
     add_dependencies(vallis_chem_sdk _MolIO_python _MolHealth_python _select_python
-        _MolAnnotation_python)
+        _annotation_python)
 endif()
 
 # Tests
@@ -511,7 +511,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "_MolIO.py" EXCLUDE
         PATTERN "_MolHealth.py" EXCLUDE
         PATTERN "_select.py" EXCLUDE
-        PATTERN "_MolAnnotation.py" EXCLUDE
+        PATTERN "_annotation.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"

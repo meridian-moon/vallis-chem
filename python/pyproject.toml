@@ -30,7 +30,7 @@ packages = [
     "vallis.chem.MolIO",
     "vallis.chem.MolHealth",
     "vallis.chem.MolHealth.cli",
-    "vallis.chem.MolAnnotation",
+    "vallis.chem.annotation",
     "vallis.chem.select",
 ]
 

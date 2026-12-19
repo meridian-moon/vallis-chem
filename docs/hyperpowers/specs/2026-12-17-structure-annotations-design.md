@@ -1,17 +1,17 @@
-# Structure annotations: MolAnnotation in vallis-chem and a UniProtKB annotator in vallis-bio
+# Structure annotations: an annotation module in vallis-chem and a UniProtKB annotator in vallis-bio
 
 ## Goal
 
 Give every OpenEye structure object a searchable set of annotations that say what its parts are: domains, motifs, catalytic and covalent sites with their reacting atoms, mutations, insertions, deletions, missing loops with their attachment points, fusion segments, header records, and context for interactions. Annotations refer to atoms, residues, residue ranges, positions in reference sequences, fragments, design-unit components and interactions. They carry typed values (numbers, strings, points, molecules, binary data with a MIME type) and optional provenance, are found through indexes without scanning atoms, travel inside `.oeb` and `.oedu` files, and serialize to JSON.
 
-The data model and every annotation class live in a new vallis-chem module, MolAnnotation. vallis-bio gains a StructureAnnotation module whose first annotator builds annotations from a UniProtKB entry, for the canonical sequence or a selected isoform, and annotates the structure's sequence differences from it.
+The data model and every annotation class live in a new vallis-chem module, `annotation`. vallis-bio gains an `annotation` module whose first annotator builds annotations from a UniProtKB entry, for the canonical sequence or a selected isoform, and annotates the structure's sequence differences from it.
 
 ## Scope
 
 In scope:
 
-- vallis-chem: the MolAnnotation module (C++, SWIG, Python): values, provenance, targets, the annotation classes and kind registry, `AnnotationSet` with its indexes and queries, reference sequences and sequence maps with a built-in aligner, sequence-difference and chain-break annotation, motif search, attaching to and resolving against molecules, multi-conformer molecules and design units, matching annotations to perceived interaction hints, annotations from mmCIF and PDB headers, and JSON reading and writing.
-- vallis-bio: the StructureAnnotation module (C++, SWIG, Python): a UniProtKB REST JSON parser, the UniProtKB annotator and its report, and a Python fetch helper.
+- vallis-chem: the `annotation` module (C++, SWIG, Python): values, provenance, targets, the annotation classes and kind registry, `AnnotationSet` with its indexes and queries, reference sequences and sequence maps with a built-in aligner, sequence-difference and chain-break annotation, motif search, attaching to and resolving against molecules, multi-conformer molecules and design units, matching annotations to perceived interaction hints, annotations from mmCIF and PDB headers, and JSON reading and writing.
+- vallis-bio: the `annotation` module (C++, SWIG, Python): a UniProtKB REST JSON parser, the UniProtKB annotator and its report, and a Python fetch helper.
 - Tests, README and CHANGELOG entries, and a minor version bump in both repositories.
 
 Out of scope:
@@ -19,12 +19,12 @@ Out of scope:
 - Annotators for other sources (SIFTS, Pfam, InterPro, PDBe). The registry and core functions are what such annotators would use.
 - Drawing annotations in the view module, and command-line tools.
 - Writing annotations into mmCIF files as categories. Attaching to the molecule carries them through `.oeb` and `.oedu`; mmCIF export is a later round.
-- Changing MolHealth, StructureHealth or MolIO behaviour. MolAnnotation reads MolIO's `Structure` and does not change it.
+- Changing MolHealth, StructureHealth or MolIO behaviour. The annotation module reads MolIO's `Structure` and does not change it.
 
 ## Global constraints
 
 - C++17, CMake 3.26 or newer, SWIG 4.4.1 or newer, Python 3.11 or newer, OpenEye Toolkits 2026.1 linked shared, as in both repositories today.
-- MolAnnotation is part of the single `libvallis_chem` and gets its own SWIG extension, `_MolAnnotation_ext`, beside `_MolIO_ext` and `_MolHealth_ext`. Its headers and `MolAnnotation.i` ship in the SDK, and vallis-bio `%import`s it, following the record "vallis-bio links a shared vallis-chem library".
+- The annotation module is part of the single `libvallis_chem` and gets its own SWIG extension, `_annotation_ext`, beside `_MolIO_ext` and `_MolHealth_ext`. Its headers and `annotation.i` ship in the SDK, and vallis-bio `%import`s it, following the record "vallis-bio links a shared vallis-chem library".
 - Names follow the record "Lowercase module names under vallis::chem" (which replaced the RDKit-style record on main during this work; renamed on 2026-12-18 at the user's choice): `vallis::chem::annotation`, `vallis.chem.annotation`, headers under `vallis/chem/annotation/`; `vallis::bio::annotation`, `vallis.bio.annotation`, headers under `vallis/bio/annotation/`.
 - Annotation classes are named `<Kind>Annotation`. C++ classes and methods are PascalCase, free functions lower_snake_case, constants CAPITAL_SNAKE_CASE, variables lower_snake_case. Doxygen comments in reStructuredText-compatible form.
 - Logic is C++ with thin Python bindings, following the record "C++ first". The UniProtKB fetch helper is the one Python-only part.
@@ -35,7 +35,7 @@ Out of scope:
 - vrzn owns the version strings. vallis-chem goes from 0.1.0 to 0.2.0 and vallis-bio from 0.1.0 to 0.2.0; vallis-bio's exact `vallis-chem==` pin in `pyproject.toml` (both places) is edited by hand to 0.2.0.
 - Commits follow the repository owner's git rules and pass the staged-diff leak scan.
 
-## Part 1: MolAnnotation in vallis-chem
+## Part 1: the annotation module in vallis-chem
 
 ### Values
 
@@ -276,9 +276,9 @@ Entry points: `to_json(set, options)`, `from_json(text)`, `write_json(path, set,
 
 ### Python package
 
-`vallis.chem.MolAnnotation` exposes the SWIG classes and functions with the Python conveniences named above: native property values, `properties` and `tags` views, typed results from sets and `from_json`, `find(**criteria)`, and iteration. It ships type stubs or inline annotations that mypy accepts in the same way as the existing modules.
+`vallis.chem.annotation` exposes the SWIG classes and functions with the Python conveniences named above: native property values, `properties` and `tags` views, typed results from sets and `from_json`, `find(**criteria)`, and iteration. It ships type stubs or inline annotations that mypy accepts in the same way as the existing modules.
 
-## Part 2: StructureAnnotation in vallis-bio
+## Part 2: the annotation module in vallis-bio
 
 ### UniProtKB entries
 
@@ -334,7 +334,7 @@ Reactive atoms: with `infer_reactive_atoms`, an active site whose mechanism is `
 
 ### Fetch helper
 
-`vallis.bio.StructureAnnotation.fetch_uniprot_entry(accession, cache_dir=None, refresh=False, timeout=30.0) -> str` returns entry JSON text from `https://rest.uniprot.org/uniprotkb/<accession>.json` with `urllib.request`, which reads the standard proxy environment variables. Accessions are checked against UniProtKB's accession pattern, with an optional `-<n>` isoform suffix, before any request. With `cache_dir`, the text is stored as `<cache_dir>/<accession>.json` and read from there unless `refresh` is true; the cache never expires on its own. HTTP and network failures raise `UniProtFetchError` with the accession, the HTTP status when there is one, and the reason. `load_uniprot_entry(accession, **kwargs)` returns the parsed `UniProtEntry`.
+`vallis.bio.annotation.fetch_uniprot_entry(accession, cache_dir=None, refresh=False, timeout=30.0) -> str` returns entry JSON text from `https://rest.uniprot.org/uniprotkb/<accession>.json` with `urllib.request`, which reads the standard proxy environment variables. Accessions are checked against UniProtKB's accession pattern, with an optional `-<n>` isoform suffix, before any request. With `cache_dir`, the text is stored as `<cache_dir>/<accession>.json` and read from there unless `refresh` is true; the cache never expires on its own. HTTP and network failures raise `UniProtFetchError` with the accession, the HTTP status when there is one, and the reason. `load_uniprot_entry(accession, **kwargs)` returns the parsed `UniProtEntry`.
 
 A request on 2026-12-17 confirmed the isoform form: `https://rest.uniprot.org/uniprotkb/P00533-2.json` returned an entry with `primaryAccession` `P00533-2`, its own 405-residue sequence, and no features. The canonical entry's ALTERNATIVE PRODUCTS comment names its displayed isoform `P00533-1` with `isoformSequenceStatus` `Displayed`.
 
@@ -351,7 +351,7 @@ The plan runs these stages in order. Each ends with its tests passing and is com
 7. Attaching, `mirror_to_atoms`, resolution, and interaction matching.
 8. `annotate_from_header`, starting with a test that checks the header data `from_oemol` recovers from each fixture.
 9. vallis-chem README, CHANGELOG and version 0.2.0.
-10. vallis-bio StructureAnnotation scaffold against the vallis-chem 0.2.0 SDK, the exact `vallis-chem==0.2.0` pin, and `UniProtEntry`.
+10. vallis-bio annotation scaffold against the vallis-chem 0.2.0 SDK, the exact `vallis-chem==0.2.0` pin, and `UniProtEntry`.
 11. `UniProtAnnotator` and its report.
 12. The fetch helper, then vallis-bio README, CHANGELOG, THIRD_PARTY_NOTICES and version 0.2.0.
 

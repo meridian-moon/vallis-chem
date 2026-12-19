@@ -19,7 +19,7 @@ file = "CMakeLists.txt"
 type = "cmake-project"
 
 # The one definition of the version macros. MolHealth.i, MolIO.i, select.i and
-# MolAnnotation.i all %include it, and MolIO's Python proxy builds its
+# annotation.i all %include it, and MolIO's Python proxy builds its
 # __version__ from them.
 [[locations]]
 file = "include/vallis/chem/MolIO/version.h"

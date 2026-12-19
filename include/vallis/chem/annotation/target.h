@@ -1,0 +1,154 @@
+/// \file target.h
+/// \brief Residue and atom keys, and the targets an annotation points at.
+#pragma once
+
+#include "vallis/chem/annotation/value.h"
+
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace OEChem {
+class OEAtomBase;
+}
+
+namespace vallis::chem::annotation {
+
+constexpr const char* ROLE_SUBJECT = "SUBJECT";
+constexpr const char* ROLE_ANCHOR = "ANCHOR";
+constexpr const char* ROLE_REACTIVE_ATOM = "REACTIVE_ATOM";
+constexpr const char* ROLE_PARTNER = "PARTNER";
+constexpr const char* ROLE_CONTEXT = "CONTEXT";
+constexpr const char* ROLE_BEGIN = "BEGIN";
+constexpr const char* ROLE_END = "END";
+
+/// \brief Identifies a residue by chain, number and insertion code.
+///
+/// The residue name is carried for validation and display only; it is not part
+/// of equality, ordering or hashing because index keys do not include it.
+struct ResidueKey {
+    std::string chain;
+    int number = 0;
+    char insertion_code = ' ';
+    std::string name;
+    std::string component; ///< Component tag for multi-component molecules.
+
+    bool operator==(const ResidueKey& other) const {
+        return chain == other.chain && number == other.number &&
+               insertion_code == other.insertion_code && component == other.component;
+    }
+    bool operator<(const ResidueKey& other) const {
+        return std::tie(component, chain, number, insertion_code) <
+               std::tie(other.component, other.chain, other.number, other.insertion_code);
+    }
+};
+
+/// \brief True when the names agree, or when either one is empty (unknown).
+bool SameName(const ResidueKey& a, const ResidueKey& b);
+
+/// \brief Identifies an atom by residue, atom name and alternate location.
+struct AtomKey {
+    ResidueKey residue;
+    std::string atom_name;
+    char alt_loc = ' ';
+
+    bool operator==(const AtomKey& other) const {
+        return residue == other.residue && atom_name == other.atom_name && alt_loc == other.alt_loc;
+    }
+    bool operator<(const AtomKey& other) const {
+        if (residue < other.residue) {
+            return true;
+        }
+        if (other.residue < residue) {
+            return false;
+        }
+        return std::tie(atom_name, alt_loc) < std::tie(other.atom_name, other.alt_loc);
+    }
+};
+
+/// \brief Read the residue identifiers of an atom (blank chain and code are kept as read).
+ResidueKey residue_key_of(const OEChem::OEAtomBase& atom, const std::string& component = "");
+
+/// \brief Read the atom identifiers of an atom.
+AtomKey atom_key_of(const OEChem::OEAtomBase& atom, const std::string& component = "");
+
+/// \brief Sort key for a residue within a chain: 52 < 52A < 52B < 53.
+std::pair<int, int> residue_order(int number, char insertion_code);
+
+/// \brief The shape of a target.
+enum class TargetForm {
+    ATOM,
+    RESIDUE,
+    RESIDUE_RANGE,
+    REFERENCE_RANGE,
+    FRAGMENT,
+    COMPONENT,
+    INTERACTION,
+    POINT
+};
+
+/// \brief What an annotation points at; the fields used depend on ``form``.
+struct Target {
+    TargetForm form = TargetForm::ATOM;
+    std::string role = ROLE_SUBJECT;
+
+    AtomKey atom;       ///< ATOM
+    ResidueKey residue; ///< RESIDUE
+
+    std::string chain;     ///< RESIDUE_RANGE
+    std::string component; ///< RESIDUE_RANGE (optional), COMPONENT (tag)
+    int begin_number = 0;
+    char begin_insertion_code = ' ';
+    int end_number = 0;
+    char end_insertion_code = ' ';
+
+    std::string reference_id; ///< REFERENCE_RANGE
+    int begin = 0;            ///< 1-based, inclusive; ``begin == end + 1`` is an empty range.
+    int end = 0;
+    std::string atom_name; ///< Optional atom of a one-position REFERENCE_RANGE.
+
+    std::vector<AtomKey> atoms;       ///< FRAGMENT of atoms
+    std::vector<ResidueKey> residues; ///< FRAGMENT of residues
+
+    std::string interaction_type; ///< INTERACTION
+    std::vector<AtomKey> begin_atoms;
+    std::vector<AtomKey> end_atoms;
+
+    Point3 point;       ///< POINT
+    int conformer = -1; ///< Conformer index, -1 when unset.
+
+    bool operator==(const Target& other) const;
+
+    static Target Atom(AtomKey key, std::string role = ROLE_SUBJECT);
+    static Target Residue(ResidueKey key, std::string role = ROLE_SUBJECT);
+    static Target ResidueRange(std::string chain, int begin_number, char begin_icode,
+                               int end_number, char end_icode, std::string role = ROLE_SUBJECT,
+                               std::string component = "");
+    static Target ReferenceRange(std::string reference_id, int begin, int end,
+                                 std::string role = ROLE_SUBJECT);
+    static Target FragmentOfAtoms(std::vector<AtomKey> atoms, std::string role = ROLE_SUBJECT);
+    static Target FragmentOfResidues(std::vector<ResidueKey> residues,
+                                     std::string role = ROLE_SUBJECT);
+    static Target Component(std::string tag, std::string role = ROLE_SUBJECT);
+    static Target Interaction(std::string type, std::vector<AtomKey> begin,
+                              std::vector<AtomKey> end, std::string role = ROLE_SUBJECT);
+    static Target Point(Point3 point, std::string role = ROLE_SUBJECT);
+
+    /// \brief Throw std::invalid_argument when the target is malformed.
+    void Check() const;
+};
+
+} // namespace vallis::chem::annotation
+
+template <>
+struct std::hash<vallis::chem::annotation::ResidueKey> {
+    std::size_t operator()(const vallis::chem::annotation::ResidueKey& key) const noexcept;
+};
+
+template <>
+struct std::hash<vallis::chem::annotation::AtomKey> {
+    std::size_t operator()(const vallis::chem::annotation::AtomKey& key) const noexcept;
+};

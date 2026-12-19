@@ -1,0 +1,58 @@
+/// \file json.h
+/// \brief Reading and writing annotation sets as JSON documents.
+#pragma once
+
+#include "vallis/chem/annotation/annotation_set.h"
+#include "vallis/chem/annotation/mime.h"
+
+#include <string>
+#include <vector>
+
+namespace vallis::chem::annotation {
+
+/// \brief The value of the ``schema`` key of every document.
+constexpr const char* ANNOTATION_JSON_SCHEMA = "vallis.annotations";
+/// \brief The newest ``schema_version`` this library reads and the one it writes.
+constexpr int ANNOTATION_JSON_SCHEMA_VERSION = 1;
+
+/// \brief What to write and which annotations to leave out.
+///
+/// An annotation is written when it passes every non-empty filter. Reference
+/// sequences and sequence maps are written whatever the filters say.
+struct JsonWriteOptions {
+    std::vector<std::string> kinds;        ///< Keep annotations of these kinds.
+    std::vector<std::string> types;        ///< Keep annotations of these types.
+    std::vector<std::string> tags_any;     ///< Keep annotations with at least one of these tags.
+    std::vector<std::string> tags_exclude; ///< Drop annotations with any of these tags.
+    std::vector<std::string> sources;      ///< Keep annotations from these provenance sources.
+    bool include_molecules = true;         ///< False writes molecule values as omitted markers.
+    MoleculeFormat molecule_format = MoleculeFormat::OEB;
+    bool include_blobs = true; ///< False writes blob values as omitted markers.
+    bool include_references = true;
+    bool include_sequence_maps = true;
+    bool include_provenance = true; ///< Applies to annotations, not to reference sequences.
+    int indent = -1;                ///< Negative writes compact JSON.
+};
+
+/// \brief Write the set as a JSON document.
+/// \throws std::invalid_argument when text is not valid UTF-8 or a molecule cannot be written
+///         in the chosen format.
+std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options = JsonWriteOptions());
+
+/// \brief Read a document written by to_json.
+///
+/// The set is built aside and returned only when the whole document is valid.
+/// \throws std::invalid_argument with a message that starts with the JSON path of the
+///         problem, such as ``annotations[3].targets[0].form: ``.
+AnnotationSet from_json(const std::string& text);
+
+/// \brief Write the set to a file.
+/// \throws std::runtime_error("cannot write <path>") when the file cannot be written.
+void write_json(const std::string& path, const AnnotationSet& set,
+                const JsonWriteOptions& options = JsonWriteOptions());
+
+/// \brief Read a file written by write_json.
+/// \throws std::runtime_error("cannot read <path>") when the file cannot be read.
+AnnotationSet read_json(const std::string& path);
+
+} // namespace vallis::chem::annotation

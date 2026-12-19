@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check MolHealth's, MolIO's, and select's C++ with clang-format and
+# Check MolHealth's, MolIO's, annotation's and select's C++ with clang-format and
 # clang-tidy, and check that select's parser object keeps its PEGTL 3 symbols
 # out of gemmi's tao::pegtl namespace; exit non-zero on any finding.
 #
@@ -25,7 +25,7 @@ cd "$repo_root"
 lint_dirs=(
     include/vallis/chem/MolHealth src/MolHealth tests/cpp/MolHealth
     include/vallis/chem/MolIO src/MolIO tests/cpp/MolIO
-    include/vallis/chem/MolAnnotation src/MolAnnotation tests/cpp/MolAnnotation
+    include/vallis/chem/annotation.h include/vallis/chem/annotation src/annotation tests/cpp/annotation
     include/vallis/chem/select.h include/vallis/chem/select src/select tests/cpp/select
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }

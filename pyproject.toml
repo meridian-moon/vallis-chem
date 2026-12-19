@@ -47,7 +47,7 @@ markers = [
 cmake.version = ">=3.26"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_MolIO_python", "_MolHealth_python", "_select_python", "_MolAnnotation_python", "vallis_chem_sdk"]
+build.targets = ["_MolIO_python", "_MolHealth_python", "_select_python", "_annotation_python", "vallis_chem_sdk"]
 install.components = ["python"]
 wheel.packages = []
 wheel.install-dir = "."
@@ -117,7 +117,7 @@ include = [
 extend-exclude = [
     "python/vallis/chem/_MolIO.py",
     "python/vallis/chem/_MolHealth.py",
-    "python/vallis/chem/_MolAnnotation.py",
+    "python/vallis/chem/_annotation.py",
     "python/vallis/chem/_select.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
@@ -149,7 +149,7 @@ files = ["python/vallis", "scripts", "tests"]
 exclude = [
     '^python/vallis/chem/_MolIO\.py$',
     '^python/vallis/chem/_MolHealth\.py$',
-    '^python/vallis/chem/_MolAnnotation\.py$',
+    '^python/vallis/chem/_annotation\.py$',
     '^python/vallis/chem/_select\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
@@ -162,7 +162,7 @@ warn_redundant_casts = true
 module = [
     "vallis.chem._MolIO",
     "vallis.chem._MolHealth",
-    "vallis.chem._MolAnnotation",
+    "vallis.chem._annotation",
     "vallis.chem._select",
     "vallis.chem._build_info",
     "openeye",

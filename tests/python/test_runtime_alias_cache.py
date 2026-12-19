@@ -27,7 +27,7 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 # The binaries the alias cache has to cover, by stem (one each, ``.so`` or
 # ``.dylib``).
 EXPECTED_BINARY_STEMS = sorted(
-    ["_MolAnnotation_ext", "_MolHealth_ext", "_MolIO_ext", "_select_ext", "libvallis_chem"]
+    ["_annotation_ext", "_MolHealth_ext", "_MolIO_ext", "_select_ext", "libvallis_chem"]
 )
 
 # A version no openeye-toolkits release ships, so the runtime directory lacks

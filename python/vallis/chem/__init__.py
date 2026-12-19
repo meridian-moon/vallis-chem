@@ -18,7 +18,7 @@ __version_info__ = (0, 2, 0)
 _prepare(
     __name__,
     Path(__file__).parent,
-    ["_MolIO_ext", "_MolHealth_ext", "_select_ext", "_MolAnnotation_ext"],
+    ["_MolIO_ext", "_MolHealth_ext", "_select_ext", "_annotation_ext"],
 )
 
 # The build SDK that downstream packages (vallis-bio) compile against. Read at
