@@ -32,6 +32,7 @@ packages = [
     "vallis.chem.health",
     "vallis.chem.health.cli",
     "vallis.chem.fingerprint",
+    "vallis.chem.descriptor",
 ]
 
 [tool.setuptools.package-data]

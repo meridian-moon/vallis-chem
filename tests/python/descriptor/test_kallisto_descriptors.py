@@ -13,15 +13,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-# OEFP binding must be importable (fail-closed, not skip-on-missing)
-from oefp import (
-    kallisto_atom_descriptors,
-    kallisto_atom_descriptors_batch,
+# The binding must be importable (fail-closed, not skip-on-missing)
+from vallis.chem import descriptor
+from vallis.chem.descriptor import (
+    kallisto_atom_batch,
     kallisto_atom_schema,
-    kallisto_bond_descriptors,
-    kallisto_bond_descriptors_batch,
+    kallisto_atoms,
+    kallisto_bond_batch,
     kallisto_bond_schema,
-    sterimol,
+    kallisto_bonds,
+    kallisto_sterimol,
 )
 
 # OpenEye is optional (skip tests if missing)
@@ -30,6 +31,11 @@ try:
     HAS_OPENEYE = True
 except ImportError:
     HAS_OPENEYE = False
+
+REPOSITORY = Path(__file__).resolve().parents[3]
+DATA = REPOSITORY / "tests" / "data" / "descriptor"
+REFERENCE_FIXTURE = DATA / "kallisto_references.json"
+PANEL = DATA / "kallisto_panel"
 
 # Expected formal charge sums for the panel molecules
 EXPECTED_CHARGES = {
@@ -46,16 +52,8 @@ EXPECTED_CHARGES = {
 
 def test_kallisto_fixture_structure() -> None:
     """Verify the kallisto fixture loads and has the expected structure."""
-    fixture_path = Path("tests/python/kallisto_references.json")
-    packaged_path = Path("python/oefp/kallisto_references.json")
-
-    # Both copies must exist
+    fixture_path = REFERENCE_FIXTURE
     assert fixture_path.exists(), f"Fixture not found: {fixture_path}"
-    assert packaged_path.exists(), f"Packaged fixture not found: {packaged_path}"
-
-    # Both copies must be byte-identical
-    assert fixture_path.read_bytes() == packaged_path.read_bytes(), \
-        "Fixture and packaged copy are not byte-identical"
 
     # Load the fixture
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
@@ -73,7 +71,9 @@ def test_kallisto_fixture_structure() -> None:
     # Atom schema: 8 descriptors (3 CN types, prox, eeq, alp, 2 vdW types)
     atom_schema = fixture["atom_schema"]
     assert len(atom_schema) == 8
-    expected_atom_cols = {"cn_erf", "cn_cov", "cn_exp", "prox", "eeq", "alp", "vdw_rahm", "vdw_truhlar"}
+    expected_atom_cols = {
+        "cn_erf", "cn_cov", "cn_exp", "prox", "eeq", "alp", "vdw_rahm", "vdw_truhlar"
+    }
     assert {d["name"] for d in atom_schema} == expected_atom_cols
 
     # Bond schema: 3 Sterimol descriptors
@@ -144,39 +144,20 @@ def test_kallisto_fixture_structure() -> None:
 
 
 def test_packaged_kallisto_reference_loads() -> None:
-    """Verify the packaged kallisto reference is readable via importlib.resources.
+    """Verify the package ships no kallisto reference copy and the C++ schemas match it.
 
-    This test verifies the package-data declaration in pyproject.toml is correct,
-    ensuring kallisto_references.json ships in wheels/installs.
+    oefp read the column descriptions and units from a packaged copy of
+    kallisto_references.json. vallis.chem builds both kallisto schemas in C++
+    (test_reference_schemas.py compares them field by field), so the fixture is
+    test data only.
     """
-    # Read the packaged copy (not the test fixture)
-    try:
-        fixture = resources.files("oefp").joinpath("kallisto_references.json")
-    except ImportError:
-        # If oefp can't be imported due to missing library dependencies, verify the
-        # JSON file is at least present in the source tree (pyproject.toml declares it).
-        source_json = Path("python/oefp/kallisto_references.json")
-        assert source_json.exists(), f"Source kallisto_references.json not found: {source_json}"
+    for package in ("vallis.chem", "vallis.chem.descriptor"):
+        assert not resources.files(package).joinpath("kallisto_references.json").is_file()
 
-        # Parse it to verify it's well-formed
-        packaged_data = json.loads(source_json.read_text(encoding="utf-8"))
-        assert "kallisto_version" in packaged_data
-        assert packaged_data["kallisto_version"] == "1.0.10"
-        return  # Skip the importlib.resources check if oefp isn't loadable
-
-    assert fixture.is_file(), "Packaged kallisto_references.json not found via importlib.resources"
-
-    # Load and parse the packaged fixture
-    with fixture.open(encoding="utf-8") as handle:
-        packaged_data = json.load(handle)
-
-    # Verify it has the expected top-level structure
-    assert "kallisto_version" in packaged_data
-    assert "atom_schema" in packaged_data
-    assert "bond_schema" in packaged_data
-    assert "tiers" in packaged_data
-    assert "molecules" in packaged_data
+    packaged_data = json.loads(REFERENCE_FIXTURE.read_text(encoding="utf-8"))
     assert packaged_data["kallisto_version"] == "1.0.10"
+    assert kallisto_atom_schema().names == tuple(d["name"] for d in packaged_data["atom_schema"])
+    assert kallisto_bond_schema().names == tuple(d["name"] for d in packaged_data["bond_schema"])
 
 
 # Tolerance tiers from kallisto_references.json
@@ -193,7 +174,9 @@ def test_kallisto_atom_schema() -> None:
     schema = kallisto_atom_schema()
     # Schema loaded from fixture includes all columns (8 for complete atom schema)
     assert len(schema.names) >= 8  # At least through Task 8 (vdw_truhlar)
-    assert schema.names[:8] == ("cn_erf", "cn_cov", "cn_exp", "prox", "eeq", "alp", "vdw_rahm", "vdw_truhlar")
+    assert schema.names[:8] == (
+        "cn_erf", "cn_cov", "cn_exp", "prox", "eeq", "alp", "vdw_rahm", "vdw_truhlar"
+    )
     for defn in schema.definitions:
         assert defn.group == "kallisto"
         assert defn.source_name == "kallisto"
@@ -230,18 +213,19 @@ def test_kallisto_atom_schema_metadata_consistency() -> None:
         col_idx = python_schema.names.index(col_name)
         col_defn = python_schema.definitions[col_idx]
         assert col_defn.units == expected_unit, \
-            f"{col_name} units should be '{expected_unit}' (canonical spelling), got '{col_defn.units}'"
+            f"{col_name} units should be '{expected_unit}' (canonical spelling), " \
+            f"got '{col_defn.units}'"
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_atom_descriptors_conformance() -> None:
+def test_kallisto_atoms_conformance() -> None:
     """Compare kallisto atom descriptor results against kallisto 1.0.10 oracle."""
-    fixture_path = Path("tests/python/kallisto_references.json")
+    fixture_path = REFERENCE_FIXTURE
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
 
     molecules = fixture["molecules"]
     tiers = fixture["tiers"]
-    sdf_base = Path("tests/data/kallisto_panel")
+    sdf_base = PANEL
 
     # Columns to test (Task 8 scope: all 8 atom columns)
     test_columns = ["cn_erf", "cn_cov", "cn_exp", "prox", "eeq", "alp", "vdw_rahm", "vdw_truhlar"]
@@ -259,7 +243,7 @@ def test_kallisto_atom_descriptors_conformance() -> None:
 
         # Compute kallisto atom descriptors
         charge = mol_data.get("charge")
-        result = kallisto_atom_descriptors(mol, charge=charge)
+        result = kallisto_atoms(mol, charge=charge)
 
         atom_count = len(mol_data["atomic_numbers"])
         assert result.atom_count == atom_count, \
@@ -283,7 +267,8 @@ def test_kallisto_atom_descriptors_conformance() -> None:
             max_deviations[col_name] = max(max_deviations[col_name], max_dev)
 
             assert np.allclose(actual_vals, expected_vals, atol=tol, rtol=0.0), \
-                f"{mol_id} {col_name}: max deviation {max_dev:.2e} exceeds tier {tier} tolerance {tol:.2e}"
+                f"{mol_id} {col_name}: max deviation {max_dev:.2e} exceeds tier {tier} " \
+                f"tolerance {tol:.2e}"
 
     print(f"\nOK: Kallisto atom descriptor conformance: {len(molecules)} molecules")
     for col_name in test_columns:
@@ -292,12 +277,12 @@ def test_kallisto_atom_descriptors_conformance() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_atom_descriptors_ineligible() -> None:
+def test_kallisto_atoms_ineligible() -> None:
     """Verify ineligible molecules return empty results."""
     # Test 1: 2D molecule (no 3D coords)
     mol_2d = oechem.OEGraphMol()
     oechem.OESmilesToMol(mol_2d, "CCO")
-    result_2d = kallisto_atom_descriptors(mol_2d)
+    result_2d = kallisto_atoms(mol_2d)
     assert result_2d.atom_count == 0
     assert len(result_2d["cn_erf"]) == 0
     assert len(result_2d["cn_cov"]) == 0
@@ -315,7 +300,7 @@ def test_kallisto_atom_descriptors_ineligible() -> None:
     coords = [0.0, 0.0, 0.0]
     mol_heavy.SetCoords(fr, coords)
 
-    result_heavy = kallisto_atom_descriptors(mol_heavy)
+    result_heavy = kallisto_atoms(mol_heavy)
     assert result_heavy.atom_count == 0
     assert len(result_heavy["cn_erf"]) == 0
     assert len(result_heavy["cn_cov"]) == 0
@@ -335,7 +320,7 @@ def test_kallisto_atom_descriptors_ineligible() -> None:
     mol_nan.SetCoords(c2, [1.5, 0.0, 0.0])
     mol_nan.NewBond(c1, c2)
 
-    result_nan = kallisto_atom_descriptors(mol_nan)
+    result_nan = kallisto_atoms(mol_nan)
     assert result_nan.atom_count == 0
     assert len(result_nan["cn_erf"]) == 0
 
@@ -348,13 +333,13 @@ def test_kallisto_atom_descriptors_ineligible() -> None:
     mol_inf.SetCoords(c2_inf, [1.5, 0.0, 0.0])
     mol_inf.NewBond(c1_inf, c2_inf)
 
-    result_inf = kallisto_atom_descriptors(mol_inf)
+    result_inf = kallisto_atoms(mol_inf)
     assert result_inf.atom_count == 0
     assert len(result_inf["cn_erf"]) == 0
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_atom_descriptors_noncontiguous_indices() -> None:
+def test_kallisto_atoms_noncontiguous_indices() -> None:
     """Verify atom_indices preserves OpenEye GetIdx after DeleteAtom.
 
     Regression test: after deleting a middle atom, the C++ side preserves each
@@ -397,7 +382,7 @@ def test_kallisto_atom_descriptors_noncontiguous_indices() -> None:
     assert expected_indices[3] == 4
 
     # Compute kallisto atom descriptors
-    result = kallisto_atom_descriptors(mol)
+    result = kallisto_atoms(mol)
 
     # Verify atom_count matches
     assert result.atom_count == 4
@@ -433,7 +418,7 @@ def test_kallisto_eeq_overlapping_coordinates() -> None:
     mol.SetCoords(atom2, identical_coords)
 
     # Compute kallisto atom descriptors
-    result = kallisto_atom_descriptors(mol)
+    result = kallisto_atoms(mol)
 
     # Should have 2 atoms
     assert result.atom_count == 2
@@ -470,14 +455,14 @@ def test_kallisto_bond_schema() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_bond_descriptors_conformance() -> None:
+def test_kallisto_bonds_conformance() -> None:
     """Compare kallisto bond descriptor results against kallisto 1.0.10 oracle."""
-    fixture_path = Path("tests/python/kallisto_references.json")
+    fixture_path = REFERENCE_FIXTURE
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
 
     molecules = fixture["molecules"]
     tiers = fixture["tiers"]
-    sdf_base = Path("tests/data/kallisto_panel")
+    sdf_base = PANEL
 
     # Columns to test (all 3 bond columns)
     test_columns = ["sterimol_L", "sterimol_B1", "sterimol_B5"]
@@ -494,7 +479,7 @@ def test_kallisto_bond_descriptors_conformance() -> None:
         oechem.OEReadMolecule(ifs, mol)
 
         # Compute kallisto bond descriptors
-        result = kallisto_bond_descriptors(mol)
+        result = kallisto_bonds(mol)
 
         # Build a lookup by (begin, end) for comparison
         bond_map = {}
@@ -545,12 +530,12 @@ def test_kallisto_bond_descriptors_conformance() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_bond_descriptors_ineligible() -> None:
+def test_kallisto_bonds_ineligible() -> None:
     """Verify ineligible molecules return empty bond results."""
     # Test 1: 2D molecule (no 3D coords)
     mol_2d = oechem.OEGraphMol()
     oechem.OESmilesToMol(mol_2d, "CCO")
-    result_2d = kallisto_bond_descriptors(mol_2d)
+    result_2d = kallisto_bonds(mol_2d)
     assert result_2d.bond_count == 0
     assert len(result_2d["sterimol_L"]) == 0
     assert len(result_2d["sterimol_B1"]) == 0
@@ -563,7 +548,7 @@ def test_kallisto_bond_descriptors_ineligible() -> None:
     coords = [0.0, 0.0, 0.0]
     mol_heavy.SetCoords(fr, coords)
 
-    result_heavy = kallisto_bond_descriptors(mol_heavy)
+    result_heavy = kallisto_bonds(mol_heavy)
     assert result_heavy.bond_count == 0
     assert len(result_heavy["sterimol_L"]) == 0
     assert len(result_heavy["sterimol_B1"]) == 0
@@ -571,15 +556,15 @@ def test_kallisto_bond_descriptors_ineligible() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_sterimol_function() -> None:
+def test_kallisto_sterimol_function() -> None:
     """Verify the sterimol function matches bond descriptor results."""
-    fixture_path = Path("tests/python/kallisto_references.json")
+    fixture_path = REFERENCE_FIXTURE
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
 
     # Test on the first molecule with bonds
     mol_data = fixture["molecules"][0]
     mol_id = mol_data["id"]
-    sdf_path = Path("tests/data/kallisto_panel") / f"{mol_id}.sdf"
+    sdf_path = PANEL / f"{mol_id}.sdf"
 
     # Load molecule from SDF
     ifs = oechem.oemolistream(str(sdf_path))
@@ -593,8 +578,8 @@ def test_sterimol_function() -> None:
         partner = bond_row["partner"]
 
         # Compute via sterimol function
-        result = sterimol(mol, origin, partner)
-        assert result is not None, f"sterimol({origin}, {partner}) returned None"
+        result = kallisto_sterimol(mol, origin, partner)
+        assert result is not None, f"kallisto_sterimol({origin}, {partner}) returned None"
 
         # Compare against fixture
         tier = fixture["tiers"]["sterimol_L"]
@@ -605,16 +590,16 @@ def test_sterimol_function() -> None:
         assert abs(result.B5 - bond_row["sterimol_B5"]) <= tol
 
     # Test ineligible call
-    result_bad = sterimol(mol, 999, 1000)
+    result_bad = kallisto_sterimol(mol, 999, 1000)
     assert result_bad is None
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_sterimol_noncontiguous_getidx() -> None:
-    """Verify sterimol() uses GetIdx (consistent with bond rows) after DeleteAtom.
+def test_kallisto_sterimol_noncontiguous_getidx() -> None:
+    """Verify kallisto_sterimol() uses GetIdx (consistent with bond rows) after DeleteAtom.
 
-    Regression test: after deleting a middle atom, kallisto_bond_descriptors()
-    emits bond rows using OpenEye GetIdx (e.g. [0,2,3]), and sterimol(mol, begin, end)
+    Regression test: after deleting a middle atom, kallisto_bonds()
+    emits bond rows using OpenEye GetIdx (e.g. [0,2,3]), and kallisto_sterimol(mol, begin, end)
     should accept the same GetIdx values and return matching Sterimol results.
     """
     # Build a 5-atom chain with 3D coordinates
@@ -645,7 +630,7 @@ def test_sterimol_noncontiguous_getidx() -> None:
     assert expected_indices[3] == 4
 
     # Compute kallisto bond descriptors
-    result = kallisto_bond_descriptors(mol)
+    result = kallisto_bonds(mol)
 
     # Should have at least one bond (the acyclic chain has bonds)
     assert result.bond_count > 0, "Expected at least one bond in non-contiguous molecule"
@@ -653,17 +638,17 @@ def test_sterimol_noncontiguous_getidx() -> None:
     # Tolerance for loose tier (Sterimol uses loose tier)
     tol = TIERS["loose"]
 
-    # For each emitted bond row, verify sterimol(mol, begin, end) returns matching values
+    # For each emitted bond row, verify kallisto_sterimol(mol, begin, end) returns matching values
     for i in range(result.bond_count):
         row_begin = int(result.begin[i])
         row_end = int(result.end[i])
 
         # Call sterimol with the GetIdx-based begin/end from the bond row
-        sterimol_result = sterimol(mol, row_begin, row_end)
+        sterimol_result = kallisto_sterimol(mol, row_begin, row_end)
 
         # Should not be None (the bond is valid)
         assert sterimol_result is not None, \
-            f"sterimol({row_begin}, {row_end}) returned None for valid bond row {i}"
+            f"kallisto_sterimol({row_begin}, {row_end}) returned None for valid bond row {i}"
 
         # Verify sterimol values match the bond row (loose tier tolerance)
         assert abs(sterimol_result.L - result["sterimol_L"][i]) <= tol, \
@@ -675,7 +660,7 @@ def test_sterimol_noncontiguous_getidx() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_atom_descriptors_batch() -> None:
+def test_kallisto_atom_batch() -> None:
     """Verify atom descriptor batch with valid, skipped, valid molecules."""
     # Create 3 molecules: valid 3D, skipped (2D), valid 3D
     mol_valid_1 = oechem.OEGraphMol()
@@ -704,14 +689,14 @@ def test_kallisto_atom_descriptors_batch() -> None:
 
     # Compute batch
     mols = [mol_valid_1, mol_skipped, mol_valid_2]
-    batch = kallisto_atom_descriptors_batch(mols)
+    batch = kallisto_atom_batch(mols)
 
     # Check batch size
     assert len(batch) == 3
-    assert batch.Size() == 3
+    assert batch.size == 3
 
     # Segment 0: valid molecule → should match single-molecule result
-    result_single_0 = kallisto_atom_descriptors(mol_valid_1)
+    result_single_0 = kallisto_atoms(mol_valid_1)
     segment_0 = batch[0]
 
     assert len(segment_0["cn_erf"]) == result_single_0.atom_count
@@ -740,7 +725,7 @@ def test_kallisto_atom_descriptors_batch() -> None:
         assert len(segment_1["validity"][col]) == 0
 
     # Segment 2: valid molecule → should match single-molecule result
-    result_single_2 = kallisto_atom_descriptors(mol_valid_2)
+    result_single_2 = kallisto_atoms(mol_valid_2)
     segment_2 = batch[2]
 
     assert len(segment_2["cn_erf"]) == result_single_2.atom_count
@@ -759,7 +744,7 @@ def test_kallisto_atom_descriptors_batch() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_bond_descriptors_batch() -> None:
+def test_kallisto_bond_batch() -> None:
     """Verify bond descriptor batch with valid, skipped, valid molecules."""
     # Create 3 molecules: valid 3D, skipped (2D), valid 3D
     mol_valid_1 = oechem.OEGraphMol()
@@ -788,14 +773,14 @@ def test_kallisto_bond_descriptors_batch() -> None:
 
     # Compute batch
     mols = [mol_valid_1, mol_skipped, mol_valid_2]
-    batch = kallisto_bond_descriptors_batch(mols)
+    batch = kallisto_bond_batch(mols)
 
     # Check batch size
     assert len(batch) == 3
-    assert batch.Size() == 3
+    assert batch.size == 3
 
     # Segment 0: valid molecule → should match single-molecule result
-    result_single_0 = kallisto_bond_descriptors(mol_valid_1)
+    result_single_0 = kallisto_bonds(mol_valid_1)
     segment_0 = batch[0]
 
     assert len(segment_0["sterimol_L"]) == result_single_0.bond_count
@@ -826,7 +811,7 @@ def test_kallisto_bond_descriptors_batch() -> None:
         assert len(segment_1["validity"][col]) == 0
 
     # Segment 2: valid molecule → should match single-molecule result
-    result_single_2 = kallisto_bond_descriptors(mol_valid_2)
+    result_single_2 = kallisto_bonds(mol_valid_2)
     segment_2 = batch[2]
 
     assert len(segment_2["sterimol_L"]) == result_single_2.bond_count
@@ -864,10 +849,10 @@ def test_kallisto_batch_threaded_smoke() -> None:
         mols.append(mol)
 
     # Call batch functions (GIL is released in the native trampoline)
-    atom_batch = kallisto_atom_descriptors_batch(mols)
+    atom_batch = kallisto_atom_batch(mols)
     assert len(atom_batch) == 4
 
-    bond_batch = kallisto_bond_descriptors_batch(mols)
+    bond_batch = kallisto_bond_batch(mols)
     assert len(bond_batch) == 4
 
     # Verify all segments are non-empty (all molecules are valid 3D)
@@ -881,7 +866,7 @@ def test_kallisto_batch_threaded_smoke() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_kallisto_atom_descriptors_batch_charge_override() -> None:
+def test_kallisto_atom_batch_charge_override() -> None:
     """Verify atom descriptor batch charge override matches single-molecule charge override."""
     # Create a simple 3D molecule
     mol = oechem.OEGraphMol()
@@ -895,10 +880,10 @@ def test_kallisto_atom_descriptors_batch_charge_override() -> None:
     mol.NewBond(atoms[1], atoms[2])
 
     # Compute with charge override for single molecule
-    result_single = kallisto_atom_descriptors(mol, charge=0)
+    result_single = kallisto_atoms(mol, charge=0)
 
     # Compute with charge override for batch
-    batch = kallisto_atom_descriptors_batch([mol], charge=0)
+    batch = kallisto_atom_batch([mol], charge=0)
     assert len(batch) == 1
     segment = batch[0]
 
@@ -916,7 +901,7 @@ def test_kallisto_atom_descriptors_batch_charge_override() -> None:
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_sterimol_namedtuple_unpacking() -> None:
+def test_kallisto_sterimol_namedtuple_unpacking() -> None:
     """Verify Sterimol result is a NamedTuple supporting tuple unpacking."""
     # Create a simple 3D molecule with a bond
     mol = oechem.OEGraphMol()
@@ -929,7 +914,7 @@ def test_sterimol_namedtuple_unpacking() -> None:
     mol.NewBond(atoms[0], atoms[1])
 
     # Compute sterimol
-    result = sterimol(mol, 0, 1)
+    result = kallisto_sterimol(mol, 0, 1)
     assert result is not None
 
     # Test tuple unpacking
@@ -944,14 +929,14 @@ def test_sterimol_namedtuple_unpacking() -> None:
     assert result.B5 == B5
 
     # Verify fixture row also matches (use first bond from fixture)
-    fixture_path = Path("tests/python/kallisto_references.json")
+    fixture_path = REFERENCE_FIXTURE
     fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
     mol_data = fixture["molecules"][0]
 
     if len(mol_data["bond_rows"]) > 0:
         bond_row = mol_data["bond_rows"][0]
         mol_id = mol_data["id"]
-        sdf_path = Path("tests/data/kallisto_panel") / f"{mol_id}.sdf"
+        sdf_path = PANEL / f"{mol_id}.sdf"
 
         ifs = oechem.oemolistream(str(sdf_path))
         mol_fixture = oechem.OEGraphMol()
@@ -959,7 +944,7 @@ def test_sterimol_namedtuple_unpacking() -> None:
 
         origin = bond_row["origin"]
         partner = bond_row["partner"]
-        result_fixture = sterimol(mol_fixture, origin, partner)
+        result_fixture = kallisto_sterimol(mol_fixture, origin, partner)
         assert result_fixture is not None
 
         # Test unpacking with fixture values
@@ -980,33 +965,33 @@ def test_sterimol_namedtuple_unpacking() -> None:
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
 def test_kallisto_source_classes_not_public() -> None:
-    """Verify KallistoAtomDescriptorSource and KallistoBondDescriptorSource are not public."""
-    import oefp
+    """Verify KallistoAtomSource and KallistoBondSource are not public."""
+    public = dir(descriptor)
 
     # These should NOT be in the public API
-    assert "KallistoAtomDescriptorSource" not in dir(oefp)
-    assert "KallistoBondDescriptorSource" not in dir(oefp)
+    assert "KallistoAtomSource" not in public
+    assert "KallistoBondSource" not in public
 
     # These SHOULD be in the public API (convenience/batch functions)
-    assert "kallisto_atom_descriptors" in dir(oefp)
-    assert "kallisto_atom_descriptors_batch" in dir(oefp)
-    assert "kallisto_bond_descriptors" in dir(oefp)
-    assert "kallisto_bond_descriptors_batch" in dir(oefp)
-    assert "sterimol" in dir(oefp)
-    assert "kallisto_atom_schema" in dir(oefp)
-    assert "kallisto_bond_schema" in dir(oefp)
+    assert "kallisto_atoms" in public
+    assert "kallisto_atom_batch" in public
+    assert "kallisto_bonds" in public
+    assert "kallisto_bond_batch" in public
+    assert "kallisto_sterimol" in public
+    assert "kallisto_atom_schema" in public
+    assert "kallisto_bond_schema" in public
 
     # Result classes should be public
-    assert "KallistoAtomDescriptors" in dir(oefp)
-    assert "KallistoAtomDescriptorsBatch" in dir(oefp)
-    assert "KallistoBondDescriptors" in dir(oefp)
-    assert "KallistoBondDescriptorsBatch" in dir(oefp)
-    assert "Sterimol" in dir(oefp)
+    assert "AtomRow" in public
+    assert "AtomBatch" in public
+    assert "BondRow" in public
+    assert "BondBatch" in public
+    assert "Sterimol" in public
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_sterimol_self_pair_returns_none() -> None:
-    """Verify sterimol(mol, i, i) returns None for self-pair (origin == partner)."""
+def test_kallisto_sterimol_self_pair_returns_none() -> None:
+    """Verify kallisto_sterimol(mol, i, i) returns None for self-pair (origin == partner)."""
     # Create a simple 3D molecule with several atoms
     mol = oechem.OEGraphMol()
     mol.SetDimension(3)
@@ -1019,22 +1004,23 @@ def test_sterimol_self_pair_returns_none() -> None:
     mol.NewBond(atoms[1], atoms[2])
 
     # Test self-pair (origin == partner)
-    result_self = sterimol(mol, 0, 0)
-    assert result_self is None, "sterimol(mol, 0, 0) should return None for self-pair"
+    result_self = kallisto_sterimol(mol, 0, 0)
+    assert result_self is None, "kallisto_sterimol(mol, 0, 0) should return None for self-pair"
 
     # Verify distinct pairs still work
-    result_valid = sterimol(mol, 0, 1)
-    assert result_valid is not None, "sterimol(mol, 0, 1) should return finite values for distinct pair"
+    result_valid = kallisto_sterimol(mol, 0, 1)
+    assert result_valid is not None, \
+        "kallisto_sterimol(mol, 0, 1) should return finite values for distinct pair"
 
 
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
-def test_sterimol_non_bonded_pair_returns_finite() -> None:
-    """Verify sterimol() is a general primitive: distinct but non-bonded pairs return finite values.
+def test_kallisto_sterimol_non_bonded_pair_returns_finite() -> None:
+    """Verify kallisto_sterimol() is general: distinct non-bonded pairs return finite values.
 
-    This test documents the intentional behavior: sterimol(mol, i, j) computes
+    This test documents the intentional behavior: kallisto_sterimol(mol, i, j) computes
     Sterimol along the i->j axis for ANY two distinct atoms, not just bonded pairs.
     The acyclic-bond restriction applies only to the per-bond table
-    (kallisto_bond_descriptors), not to the on-demand sterimol() primitive.
+    (kallisto_bond_descriptors), not to the on-demand kallisto_sterimol() primitive.
     """
     # Create a 3-atom chain: 0-1-2
     mol = oechem.OEGraphMol()
@@ -1049,9 +1035,10 @@ def test_sterimol_non_bonded_pair_returns_finite() -> None:
 
     # Atoms 0 and 2 are DISTINCT but NOT directly bonded
     # sterimol should still return finite values (general geometric primitive)
-    result_nonbonded = sterimol(mol, 0, 2)
+    result_nonbonded = kallisto_sterimol(mol, 0, 2)
     assert result_nonbonded is not None, \
-        "sterimol(mol, 0, 2) should return values for distinct non-bonded pair (general primitive)"
+        "kallisto_sterimol(mol, 0, 2) should return values for distinct non-bonded pair " \
+        "(general primitive)"
 
     # Verify all values are finite
     assert np.isfinite(result_nonbonded.L), "sterimol.L should be finite for non-bonded pair"
@@ -1063,19 +1050,16 @@ def test_sterimol_non_bonded_pair_returns_finite() -> None:
 def test_kallisto_schema_description_consistency() -> None:
     """Verify Python schema descriptions match the fixture (single source of truth).
 
-    The Python kallisto_atom_schema() and kallisto_bond_schema() pull descriptions
-    from kallisto_references.json, which MUST match the native C++ schema descriptions
-    in src/kallisto_descriptors.cpp. This test verifies the fixture was regenerated
+    kallisto_atom_schema() and kallisto_bond_schema() come from the C++ schema
+    functions in src/descriptor/kallisto.cpp, and kallisto_references.json MUST
+    carry the same descriptions. This test verifies the fixture was regenerated
     after any C++ description changes (ensuring SchemaId equality).
     """
-    from pathlib import Path
-    import json
-
-    fixture_path = Path("tests/python/kallisto_references.json")
+    fixture_path = REFERENCE_FIXTURE
     with fixture_path.open(encoding="utf-8") as f:
         fixture = json.load(f)
 
-    # Expected descriptions from native C++ (src/kallisto_descriptors.cpp)
+    # Expected descriptions from native C++ (src/descriptor/kallisto.cpp)
     expected_atom_descriptions = {
         "cn_erf": "Error-function coordination number",
         "cn_cov": "Covalent coordination number (electronegativity-weighted)",
@@ -1116,22 +1100,20 @@ def test_kallisto_schema_description_consistency() -> None:
 
 
 def test_third_party_notices_packaged() -> None:
-    """THIRD_PARTY_NOTICES (kallisto Apache 2.0 attribution) must ship in the package.
+    """THIRD_PARTY_NOTICES.txt (kallisto Apache 2.0 attribution) must ship in the package.
 
-    OEFP redistributes ported kallisto code, so the Apache 2.0 attribution notice
-    must be included in the installed package (not only at the repo root). The
-    packaged copy under python/oefp/ is byte-identical to the root notice and is
-    reachable via importlib.resources.
+    vallis-chem redistributes ported kallisto code, so the Apache 2.0
+    attribution notice must be included in the wheel, not only at the
+    repository root. The root notice is listed in ``license-files``, which puts
+    it in the wheel's ``.dist-info/licenses`` directory.
     """
-    root_notice = Path("THIRD_PARTY_NOTICES")
-    packaged_notice = Path("python/oefp/THIRD_PARTY_NOTICES")
-    if root_notice.exists() and packaged_notice.exists():
-        assert root_notice.read_bytes() == packaged_notice.read_bytes(), \
-            "python/oefp/THIRD_PARTY_NOTICES must be byte-identical to the root notice"
+    import tomllib
 
-    resource = resources.files("oefp").joinpath("THIRD_PARTY_NOTICES")
-    assert resource.is_file(), \
-        "THIRD_PARTY_NOTICES not packaged in oefp (importlib.resources cannot find it)"
-    text = resource.read_text(encoding="utf-8")
+    notice = REPOSITORY / "THIRD_PARTY_NOTICES.txt"
+    text = notice.read_text(encoding="utf-8")
     assert "kallisto" in text and "Apache" in text, \
-        "Packaged THIRD_PARTY_NOTICES must carry the kallisto Apache 2.0 attribution"
+        "THIRD_PARTY_NOTICES.txt must carry the kallisto Apache 2.0 attribution"
+
+    project = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))
+    assert "THIRD_PARTY_NOTICES.txt" in project["project"]["license-files"], \
+        "THIRD_PARTY_NOTICES.txt must be packaged through license-files"

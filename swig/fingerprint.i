@@ -209,58 +209,13 @@ VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sp
 // ============================================================================
 // Live numpy views
 // ============================================================================
-// The package's numpy views read fingerprint and batch storage in place (see
-// vallis/chem/fingerprint/_views.py). Like bytearray, which cannot resize while
-// a buffer export exists, the wrappers that reallocate or free that storage
-// refuse while a view is alive. The check lives here rather than in Python
-// because the proxy methods and the flat _fingerprint_ext functions both run
-// through these wrappers, and it runs while the wrapper holds the GIL, so no
-// view can appear between the check and the call. Counts are keyed by the C++
-// object's address, because the flat functions accept either the proxy or its
-// SwigPyObject. Task 23's shared copy-on-write storage replaces this mechanism.
-%{
-#include <unordered_map>
-
-namespace {
-
-constexpr const char* EXPORT_TOKEN_NAME = "vallis.chem._fingerprint.export_token";
-
-std::unordered_map<const void*, std::size_t>& export_counts() {
-    // Deliberately never destroyed, so a token released during interpreter
-    // finalization never meets an already destroyed table.
-    static auto* const counts = new std::unordered_map<const void*, std::size_t>();
-    return *counts;
-}
-
-std::size_t export_count(const void* storage_owner) {
-    const auto& counts = export_counts();
-    const auto found = counts.find(storage_owner);
-    return found == counts.end() ? 0 : found->second;
-}
-
-void release_export_token(PyObject* token) {
-    const void* storage_owner = PyCapsule_GetPointer(token, EXPORT_TOKEN_NAME);
-    auto& counts = export_counts();
-    const auto found = counts.find(storage_owner);
-    // Erasing at zero keeps a later object at a recycled address from
-    // inheriting a count; the destructor guards below make sure an address is
-    // never freed while its count is above zero.
-    if (found != counts.end() && --found->second == 0) {
-        counts.erase(found);
-    }
-    // The owner goes last: dropping it may destroy the object, and the
-    // destructor guard must already see this export released.
-    Py_XDECREF(static_cast<PyObject*>(PyCapsule_GetContext(token)));
-}
-
-}  // namespace
-%}
+// The package's numpy views read fingerprint and batch storage in place; the
+// shared bookkeeping in view_exports.i makes the wrappers that reallocate or
+// free that storage refuse while a view is alive.
 
 // Resolves the wrapped fingerprint or batch whose storage a view reads, and
 // keeps the Python object as well, which the token holds alive.
 %typemap(in, numinputs=1) (PyObject* owner, const void* storage_owner) {
-    $1 = $input;
-    $2 = nullptr;
     swig_type_info* const storage_types[] = {
         $descriptor(vallis::chem::fingerprint::Fingerprint*),
         $descriptor(vallis::chem::fingerprint::CountFingerprint*),
@@ -270,14 +225,11 @@ void release_export_token(PyObject* token) {
         $descriptor(vallis::chem::fingerprint::CountBatch*),
         $descriptor(vallis::chem::fingerprint::SparseBatch*),
     };
-    for (swig_type_info* storage_type : storage_types) {
-        void* pointer = nullptr;
-        // None converts to a null pointer, which owns no storage.
-        if (SWIG_IsOK(SWIG_ConvertPtr($input, &pointer, storage_type, 0)) && pointer) {
-            $2 = pointer;
-            break;
-        }
-    }
+    $1 = $input;
+    // SWIG declares the argument without its const, so the cast matches
+    // whichever spelling the wrapper uses.
+    $2 = ($2_ltype)vallis_view_storage_owner($input, storage_types,
+                                             sizeof(storage_types) / sizeof(storage_types[0]));
     if (!$2) {
         PyErr_Format(PyExc_TypeError,
                      "$symname expects a fingerprint or batch object, not %R",
@@ -286,97 +238,22 @@ void release_export_token(PyObject* token) {
     }
 }
 
-// _export_token returns an opaque token that counts as one live view until it
-// is released; the package's views hold one each. A token can only release
-// its own count, so no Python call can drop a count that a view still needs.
-%rename(_export_token) vallis_fingerprint_export_token;
-%rename(_export_count) vallis_fingerprint_export_count;
-%inline %{
-PyObject* vallis_fingerprint_export_token(PyObject* owner, const void* storage_owner) {
-    PyObject* token = PyCapsule_New(const_cast<void*>(storage_owner), EXPORT_TOKEN_NAME, nullptr);
-    if (!token) {
-        return nullptr;
-    }
-    try {
-        ++export_counts()[storage_owner];
-    } catch (...) {
-        Py_DECREF(token);
-        throw;
-    }
-    Py_INCREF(owner);
-    PyCapsule_SetContext(token, owner);
-    // Installed last, so a capsule that failed half way never releases a
-    // count it did not take.
-    PyCapsule_SetDestructor(token, release_export_token);
-    return token;
-}
-
-std::size_t vallis_fingerprint_export_count(PyObject* owner, const void* storage_owner) {
-    (void)owner;
-    return export_count(storage_owner);
-}
-%}
+%include "view_exports.i"
 
 // Append is the only wrapped method that reallocates storage: the reserve
 // helpers are private C++, and the fingerprint setters write in place into
 // fixed-size storage, which a live view keeps reading correctly.
-%define VALLIS_FINGERPRINT_REFUSE_WHILE_EXPORTED(METHOD, NAME)
-%exception METHOD {
-    if (export_count(arg1) > 0) {
-        PyErr_SetString(PyExc_BufferError,
-                        NAME "() cannot resize storage while numpy views of it are alive; "
-                        "copy the views you need and release them first.");
-        SWIG_fail;
-    }
-    try {
-        $action
-    } catch (const std::invalid_argument& e) {
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
-%enddef
-VALLIS_FINGERPRINT_REFUSE_WHILE_EXPORTED(vallis::chem::fingerprint::Batch::Append, "Batch.append")
-VALLIS_FINGERPRINT_REFUSE_WHILE_EXPORTED(vallis::chem::fingerprint::CountBatch::Append, "CountBatch.append")
-VALLIS_FINGERPRINT_REFUSE_WHILE_EXPORTED(vallis::chem::fingerprint::SparseBatch::Append, "SparseBatch.append")
+VALLIS_REFUSE_WHILE_EXPORTED(vallis::chem::fingerprint::Batch::Append, "Batch.append")
+VALLIS_REFUSE_WHILE_EXPORTED(vallis::chem::fingerprint::CountBatch::Append, "CountBatch.append")
+VALLIS_REFUSE_WHILE_EXPORTED(vallis::chem::fingerprint::SparseBatch::Append, "SparseBatch.append")
 
-// A view holds its owner alive, so ordinary collection never destroys an
-// object with live views. An explicit delete_* call or a replaced proxy.this
-// would, and the views would then read freed memory; refusing leaves the
-// object alive instead. The argument conversion has already disowned the
-// object by then, so ownership is restored on the proxy or SwigPyObject the
-// wrapper received (swig_obj[0]) and the refused call does not leak it.
-%define VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(CLASS, NAME)
-%exception vallis::chem::fingerprint::CLASS::~CLASS {
-    if (export_count(arg1) > 0) {
-        SwigPyObject* swig_this = SWIG_Python_GetSwigThis(swig_obj[0]);
-        if (swig_this) {
-            swig_this->own = SWIG_POINTER_OWN;
-        }
-        PyErr_SetString(PyExc_BufferError,
-                        NAME " cannot be destroyed while numpy views of it are alive; "
-                        "release the views first.");
-        SWIG_fail;
-    }
-    try {
-        $action
-    } catch (const std::exception& e) {
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
-%enddef
-VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(Fingerprint, "Fingerprint")
-VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(CountFingerprint, "CountFingerprint")
-VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(CountFingerprint64, "CountFingerprint64")
-VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(SparseFingerprint, "SparseFingerprint")
-VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(Batch, "Batch")
-VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(CountBatch, "CountBatch")
-VALLIS_FINGERPRINT_KEEP_WHILE_EXPORTED(SparseBatch, "SparseBatch")
+VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::fingerprint::Fingerprint::~Fingerprint, "Fingerprint")
+VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::fingerprint::CountFingerprint::~CountFingerprint, "CountFingerprint")
+VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::fingerprint::CountFingerprint64::~CountFingerprint64, "CountFingerprint64")
+VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::fingerprint::SparseFingerprint::~SparseFingerprint, "SparseFingerprint")
+VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::fingerprint::Batch::~Batch, "Batch")
+VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::fingerprint::CountBatch::~CountBatch, "CountBatch")
+VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::fingerprint::SparseBatch::~SparseBatch, "SparseBatch")
 
 // ============================================================================
 // Ownership
@@ -401,7 +278,7 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 // Python presentation
 // ============================================================================
 // Python reaches the storage through read-only numpy views over the
-// *DataAddress methods (see vallis/chem/fingerprint/_views.py), so the
+// *DataAddress methods (see vallis/chem/_views.py), so the
 // vector copies and raw pointers are not wrapped.
 %ignore vallis::chem::fingerprint::Fingerprint::Words;
 %ignore vallis::chem::fingerprint::Fingerprint::WordData;

@@ -101,9 +101,9 @@ RDKIT_COVERAGE_SUPPLEMENT = [
     "C1CCC2(CC1)CCC2",                          # spiro[4.5] center: BH=0, Spiro=1
     "[O]",                                       # atomic oxygen radical: NumRadicalElectrons=2
     # CountsWeights integer-count regression coverage (radical/valence):
-    "C1CC23CCC(C1)(CC2)CC3",                     # bridged bicyclo: BH=2 (propellane-safe)
-    "[Cu]",                                      # metal radical: NumRadicalElectrons=1 (parity branch)
-    "[Fe+2]",                                    # metal skip: NumRadicalElectrons=0 (undefined-valence gate)
+    "C1CC23CCC(C1)(CC2)CC3",  # bridged bicyclo: BH=2 (propellane-safe)
+    "[Cu]",  # metal radical: NumRadicalElectrons=1 (parity branch)
+    "[Fe+2]",  # metal skip: NumRadicalElectrons=0 (undefined-valence gate)
     # CountsWeights regression coverage (stereo bracket-H suppression): OpenEye
     # keeps the [C@H] hydrogen explicit while RDKit treats it as implicit; these
     # lock the local H-suppression so weights/valence/Morgan-density match RDKit.
@@ -342,7 +342,7 @@ def _group(name: str) -> str:
     if name.startswith(("Chi", "Kappa", "HallKierAlpha")) or name in {
             "BertzCT", "BalabanJ", "Ipc", "AvgIpc"}:
         return "rdkit:Connectivity"
-    if "Ring" in name or name.startswith("Num") and "cycle" in name.lower():
+    if "Ring" in name or (name.startswith("Num") and "cycle" in name.lower()):
         return "rdkit:RingCounts"
     return "rdkit:CountsWeights"
 
@@ -358,7 +358,9 @@ def _json_value(value: Any) -> Any:
     return number
 
 
-def _reference_payload(descriptor_source_id: str, allow_version_mismatch: bool = False) -> dict[str, Any]:
+def _reference_payload(
+    descriptor_source_id: str, allow_version_mismatch: bool = False
+) -> dict[str, Any]:
     from rdkit import Chem
     from rdkit.Chem import Descriptors
 
@@ -402,7 +404,7 @@ def _reference_payload(descriptor_source_id: str, allow_version_mismatch: bool =
         if mol is None:
             raise ValueError(f"Could not parse SMILES: {smiles}")
         values = []
-        for name, fn in desc_list:
+        for _name, fn in desc_list:
             try:
                 values.append(_json_value(fn(mol)))
             except Exception as exc:  # RDKit raises on a few degenerate inputs

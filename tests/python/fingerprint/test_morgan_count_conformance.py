@@ -385,7 +385,7 @@ def test_morgan_descriptor_integer_counts_match_rdkit_with_chirality(
         use_chirality=True,
     )
 
-    assert descriptors.value_type == "integer"
+    assert descriptors.value_type == descriptor.ValueType_INTEGER
     assert _descriptor_integer_counts(descriptors) == _rdkit_sparse_counts(
         smiles,
         radius=radius,

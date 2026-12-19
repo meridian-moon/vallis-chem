@@ -7,6 +7,8 @@ from typing import Any
 import numpy as np
 import pytest
 
+from vallis.chem import descriptor
+
 
 def _openeye_mol(smiles: str) -> Any:
     oechem = pytest.importorskip("openeye.oechem", reason="OpenEye Toolkits not installed")
@@ -17,10 +19,8 @@ def _openeye_mol(smiles: str) -> Any:
 
 
 def _string_spec() -> Any:
-    import oefp
-
-    return oefp.DescriptorSpec(
-        value_type="string",
+    return descriptor.Spec(
+        value_type=descriptor.ValueType_STRING,
         source_name="unit-test",
         source_type="manual",
         source_version="1",
@@ -28,15 +28,13 @@ def _string_spec() -> Any:
     )
 
 
-def test_descriptor_set_from_strings_aggregates_counts():
-    import oefp
-
-    descriptors = oefp.DescriptorSet.from_strings(
+def test_row_from_strings_aggregates_counts():
+    descriptors = descriptor.Row.from_strings(
         ["beta", "alpha", "beta", "gamma", "alpha"],
         spec=_string_spec(),
     )
 
-    assert descriptors.value_type == "string"
+    assert descriptors.value_type == descriptor.ValueType_STRING
     assert descriptors.size == 3
     assert descriptors.total_count == 5
     assert descriptors.string_keys == ("alpha", "beta", "gamma")
@@ -45,56 +43,52 @@ def test_descriptor_set_from_strings_aggregates_counts():
     assert descriptors.counts.tolist() == [2, 2, 1]
     assert descriptors.spec == _string_spec()
 
-    with pytest.raises(TypeError, match="created by DescriptorSet"):
-        oefp.DescriptorSet(descriptors._native)
+    with pytest.raises(TypeError, match="created by Row"):
+        descriptor.Row(descriptors)
 
 
-def test_descriptor_set_supports_integer_and_float_keys_with_counts():
-    import oefp
-
-    integer_spec = oefp.DescriptorSpec(
-        value_type="integer",
+def test_row_supports_integer_and_float_keys_with_counts():
+    integer_spec = descriptor.Spec(
+        value_type=descriptor.ValueType_INTEGER,
         source_name="unit-test",
         source_type="manual",
         source_version="1",
         parameters="kind=integer",
     )
-    integers = oefp.DescriptorSet.from_integers(
+    integers = descriptor.Row.from_integers(
         [2, 7, 11],
         counts=[4, 1, 3],
         spec=integer_spec,
     )
-    assert integers.value_type == "integer"
+    assert integers.value_type == descriptor.ValueType_INTEGER
     assert integers.integer_keys == (2, 7, 11)
     assert integers.counts.tolist() == [4, 1, 3]
 
-    float_spec = oefp.DescriptorSpec(
-        value_type="float",
+    float_spec = descriptor.Spec(
+        value_type=descriptor.ValueType_FLOAT,
         source_name="unit-test",
         source_type="manual",
         source_version="1",
         parameters="kind=float",
     )
-    floats = oefp.DescriptorSet.from_floats(
+    floats = descriptor.Row.from_floats(
         [1.5, 2.5],
         counts=[2, 5],
         spec=float_spec,
     )
-    assert floats.value_type == "float"
+    assert floats.value_type == descriptor.ValueType_FLOAT
     assert floats.float_keys == (1.5, 2.5)
     assert floats.counts.tolist() == [2, 5]
 
 
-def test_descriptor_batch_from_descriptors_exposes_flattened_rows():
-    import oefp
-
+def test_batch_from_descriptors_exposes_flattened_rows():
     spec = _string_spec()
-    first = oefp.DescriptorSet.from_strings(["alpha", "beta", "alpha"], spec=spec)
-    second = oefp.DescriptorSet.from_strings(["beta", "gamma"], spec=spec)
+    first = descriptor.Row.from_strings(["alpha", "beta", "alpha"], spec=spec)
+    second = descriptor.Row.from_strings(["beta", "gamma"], spec=spec)
 
-    batch = oefp.DescriptorBatch.from_descriptors([first, second])
+    batch = descriptor.Batch.from_descriptors([first, second])
 
-    assert batch.value_type == "string"
+    assert batch.value_type == descriptor.ValueType_STRING
     assert batch.size == 2
     assert batch.entry_count == 4
     assert batch.string_keys == ("alpha", "beta", "beta", "gamma")
@@ -104,48 +98,50 @@ def test_descriptor_batch_from_descriptors_exposes_flattened_rows():
 
 
 def test_descriptor_compare_modes_and_batches():
-    import oefp
+    similarity = pytest.importorskip("vallis.chem.similarity")
 
     spec = _string_spec()
-    left = oefp.DescriptorSet.from_strings(["a", "a", "b"], spec=spec)
-    right = oefp.DescriptorSet.from_strings(["a", "b", "b"], spec=spec)
-    exact_peer = oefp.DescriptorSet.from_strings(["a", "a", "a", "b"], spec=spec)
-    only_a = oefp.DescriptorSet.from_strings(["a"], spec=spec)
+    left = descriptor.Row.from_strings(["a", "a", "b"], spec=spec)
+    right = descriptor.Row.from_strings(["a", "b", "b"], spec=spec)
+    exact_peer = descriptor.Row.from_strings(["a", "a", "a", "b"], spec=spec)
+    only_a = descriptor.Row.from_strings(["a"], spec=spec)
 
-    assert oefp.compare(left, right, oefp.Metric.tanimoto()) == pytest.approx(0.5)
-    assert oefp.compare(left, right, oefp.Metric.tanimoto(), descriptor_mode="presence") == pytest.approx(1.0)
-    assert oefp.compare(left, exact_peer, oefp.Metric.tanimoto(), descriptor_mode="exact_count") == pytest.approx(1 / 3)
+    assert similarity.compare(left, right, similarity.Metric.tanimoto()) == pytest.approx(0.5)
+    assert similarity.compare(
+        left, right, similarity.Metric.tanimoto(), descriptor_mode="presence"
+    ) == pytest.approx(1.0)
+    assert similarity.compare(
+        left, exact_peer, similarity.Metric.tanimoto(), descriptor_mode="exact_count"
+    ) == pytest.approx(1 / 3)
 
-    batch = oefp.DescriptorBatch.from_descriptors([left, right, only_a])
+    batch = descriptor.Batch.from_descriptors([left, right, only_a])
     np.testing.assert_allclose(
-        oefp.compare(left, batch, oefp.Metric.tanimoto(), descriptor_mode="presence"),
+        similarity.compare(left, batch, similarity.Metric.tanimoto(), descriptor_mode="presence"),
         np.array([1.0, 1.0, 0.5]),
     )
 
     np.testing.assert_allclose(
-        oefp.cdist(
-            oefp.DescriptorBatch.from_descriptors([left, only_a]),
-            oefp.DescriptorBatch.from_descriptors([right]),
-            oefp.Metric.tanimoto(),
+        similarity.cdist(
+            descriptor.Batch.from_descriptors([left, only_a]),
+            descriptor.Batch.from_descriptors([right]),
+            similarity.Metric.tanimoto(),
         ),
         np.array([[0.5], [1 / 3]]),
     )
 
     np.testing.assert_allclose(
-        oefp.pdist(batch, oefp.Metric.tanimoto(), descriptor_mode="presence"),
+        similarity.pdist(batch, similarity.Metric.tanimoto(), descriptor_mode="presence"),
         np.array([1.0, 0.5, 0.5]),
     )
 
     with pytest.raises(ValueError, match="Unknown descriptor comparison mode"):
-        oefp.compare(left, right, oefp.Metric.tanimoto(), descriptor_mode="counts")
+        similarity.compare(left, right, similarity.Metric.tanimoto(), descriptor_mode="counts")
 
 
-def test_atom_pair_descriptors_expose_raw_keys_for_aromatic_heterocycle():
-    import oefp
+def test_atom_pair_expose_raw_keys_for_aromatic_heterocycle():
+    descriptors = descriptor.atom_pair(_openeye_mol("c1ccncc1"))
 
-    descriptors = oefp.atom_pair_descriptors(_openeye_mol("c1ccncc1"))
-
-    assert descriptors.value_type == "string"
+    assert descriptors.value_type == descriptor.ValueType_STRING
     assert descriptors.size == 6
     assert descriptors.total_count == 15
     assert descriptors.string_keys == (
@@ -157,30 +153,18 @@ def test_atom_pair_descriptors_expose_raw_keys_for_aromatic_heterocycle():
         "42_3_74",
     )
     assert descriptors.counts.tolist() == [4, 2, 4, 2, 2, 1]
-    assert descriptors.spec.value_type == "string"
+    assert descriptors.spec.value_type == descriptor.ValueType_STRING
     assert descriptors.spec.source_name == "OEFP"
     assert descriptors.spec.source_type == "TopologicalAtomPair"
     assert descriptors.spec.source_version == "TopologicalAtomPair-1.1.0"
     assert descriptors.spec.parameters == (
         "min_distance=1;max_distance=30;use_chirality=false;output=descriptors"
     )
-    assert oefp.TOPOLOGICAL_ATOM_PAIR_PREREQUISITES == (
-        oefp.DESCRIPTOR_PREREQUISITE_GRAPH
-    )
-    assert not (
-        oefp.TOPOLOGICAL_ATOM_PAIR_PREREQUISITES
-        & oefp.DESCRIPTOR_PREREQUISITE_COORDINATES_2D
-    )
-    assert not (
-        oefp.TOPOLOGICAL_ATOM_PAIR_PREREQUISITES
-        & oefp.DESCRIPTOR_PREREQUISITE_COORDINATES_3D
-    )
-    assert (
-        oefp.DISTANCE_ATOM_PAIR_PREREQUISITES
-        & oefp.DESCRIPTOR_PREREQUISITE_COORDINATES_3D
-    )
+    assert descriptor.ATOM_PAIR_PREREQUISITES == descriptor.PREREQUISITE_GRAPH
+    assert not (descriptor.ATOM_PAIR_PREREQUISITES & descriptor.PREREQUISITE_COORDINATES_2D)
+    assert not (descriptor.ATOM_PAIR_PREREQUISITES & descriptor.PREREQUISITE_COORDINATES_3D)
 
-    distance_one = oefp.atom_pair_descriptors(
+    distance_one = descriptor.atom_pair(
         _openeye_mol("c1ccncc1"),
         max_distance=1,
     )
@@ -189,33 +173,10 @@ def test_atom_pair_descriptors_expose_raw_keys_for_aromatic_heterocycle():
     assert distance_one.counts.tolist() == [4, 2]
 
 
-def test_topological_atom_pair_descriptors_alias_atom_pair_descriptors():
-    import oefp
+def test_morgan_expose_raw_integer_keys_for_complex_molecules():
+    descriptors = descriptor.morgan(_openeye_mol("c1ccncc1"), radius=1)
 
-    mol = _openeye_mol("c1ccncc1")
-
-    topological = oefp.topological_atom_pair_descriptors(mol)
-    compatible = oefp.atom_pair_descriptors(mol)
-
-    assert topological.string_keys == compatible.string_keys
-    assert topological.counts.tolist() == compatible.counts.tolist()
-    assert topological.spec.source_type == "TopologicalAtomPair"
-
-
-def test_distance_atom_pair_descriptors_require_existing_3d_coordinates():
-    import pytest
-    import oefp
-
-    with pytest.raises(ValueError, match="requires existing 3D coordinates"):
-        oefp.distance_atom_pair_descriptors(_openeye_mol("CCO"))
-
-
-def test_morgan_descriptors_expose_raw_integer_keys_for_complex_molecules():
-    import oefp
-
-    descriptors = oefp.morgan_descriptors(_openeye_mol("c1ccncc1"), radius=1)
-
-    assert descriptors.value_type == "integer"
+    assert descriptors.value_type == descriptor.ValueType_INTEGER
     assert descriptors.size == 5
     assert descriptors.total_count == 12
     assert descriptors.integer_keys == (
@@ -226,7 +187,7 @@ def test_morgan_descriptors_expose_raw_integer_keys_for_complex_molecules():
         3776905034,
     )
     assert descriptors.counts.tolist() == [3, 1, 1, 5, 2]
-    assert descriptors.spec.value_type == "integer"
+    assert descriptors.spec.value_type == descriptor.ValueType_INTEGER
     assert descriptors.spec.source_name == "OEFP"
     assert descriptors.spec.source_type == "Morgan"
     assert descriptors.spec.source_version == "Morgan-2026.03.1"
@@ -237,21 +198,21 @@ def test_morgan_descriptors_expose_raw_integer_keys_for_complex_molecules():
     )
 
 
-def test_morgan_descriptors_compare_as_descriptor_sets():
-    import oefp
+def test_morgan_compare_as_rows():
+    with pytest.raises(ValueError, match="count simulation is only supported"):
+        descriptor.morgan(_openeye_mol("CCO"), count_simulation=True)
 
-    query = oefp.morgan_descriptors(_openeye_mol("CCO"), radius=1)
+    similarity = pytest.importorskip("vallis.chem.similarity")
+
+    query = descriptor.morgan(_openeye_mol("CCO"), radius=1)
     library = [
         query,
-        oefp.morgan_descriptors(_openeye_mol("CC=O"), radius=1),
-        oefp.morgan_descriptors(_openeye_mol("CC(C)(C)Cl"), radius=1),
+        descriptor.morgan(_openeye_mol("CC=O"), radius=1),
+        descriptor.morgan(_openeye_mol("CC(C)(C)Cl"), radius=1),
     ]
-    batch = oefp.DescriptorBatch.from_descriptors(library)
+    batch = descriptor.Batch.from_descriptors(library)
 
     np.testing.assert_allclose(
-        oefp.compare(query, batch, oefp.Metric.tanimoto()),
+        similarity.compare(query, batch, similarity.Metric.tanimoto()),
         np.array([1.0, 1 / 11, 1 / 15]),
     )
-
-    with pytest.raises(ValueError, match="count simulation is only supported"):
-        oefp.morgan_descriptors(_openeye_mol("CCO"), count_simulation=True)

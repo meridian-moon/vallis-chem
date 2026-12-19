@@ -1,6 +1,6 @@
 """Check that the descriptor reference generators reproduce the checked-in C++.
 
-The generators live with oefp's copied tests, which are not collected yet, so a
+The generators are scripts next to the descriptor tests that no test runs, so a
 generator still emitting oefp's names would regenerate C++ that no longer
 compiles without any test noticing. These tests run each generator's C++
 emitter and compare the result with the checked-in file.
@@ -20,6 +20,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATORS = ROOT / "tests" / "python" / "descriptor"
+REFERENCES = ROOT / "tests" / "data" / "descriptor"
 KALLISTO_HEADER = ROOT / "include" / "vallis" / "chem" / "descriptor" / "detail" / "kallisto_data.h"
 KALLISTO_SOURCE = ROOT / "src" / "descriptor" / "kallisto_data.cpp"
 
@@ -118,7 +119,7 @@ def test_schema_generator_matches_checked_in(
     # The checked-in schema sources were clang-formatted after generation, so
     # whitespace and literal breaks are ignored; the fixture holds the
     # definitions they came from.
-    payload = json.loads((GENERATORS / fixture).read_text(encoding="utf-8"))
+    payload = json.loads((REFERENCES / fixture).read_text(encoding="utf-8"))
     output = tmp_path / source
     _load(generator)._write_cpp_schema(payload, output)
     generated, checked_in = (

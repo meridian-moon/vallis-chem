@@ -97,7 +97,9 @@ def _install_distutils_version_shim() -> None:
             self.version = tuple(int(part) for part in str(value).split("."))
 
         def _key(self, other: Any) -> tuple[int, ...]:
-            return other.version if isinstance(other, StrictVersion) else StrictVersion(other).version
+            if isinstance(other, StrictVersion):
+                return other.version
+            return StrictVersion(other).version
 
         def __eq__(self, other: Any) -> bool:
             return self.version == self._key(other)
@@ -131,11 +133,14 @@ def _apply_compatibility_shims() -> None:
 
     import numpy as np
 
-    setattr(np, "float", float)
-    setattr(np, "int", int)
-    setattr(np, "bool", np.bool_)
-    setattr(np, "object", object)
-    setattr(np, "product", np.prod)
+    # mordred still reads these aliases, which numpy has removed; setattr keeps
+    # the type checker from rejecting assignments to attributes numpy no longer
+    # declares.
+    setattr(np, "float", float)  # noqa: B010
+    setattr(np, "int", int)  # noqa: B010
+    setattr(np, "bool", np.bool_)  # noqa: B010
+    setattr(np, "object", object)  # noqa: B010
+    setattr(np, "product", np.prod)  # noqa: B010
 
     original_sum = np.sum
 
@@ -360,7 +365,8 @@ def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
         "    Prerequisites prerequisites;",
         "};",
         "",
-        f"constexpr std::array<StaticMordredDefinition, {len(definitions)}> kMordredDefinitions{{{{",
+        f"constexpr std::array<StaticMordredDefinition, {len(definitions)}> "
+        "kMordredDefinitions{{",
     ]
     for definition in definitions:
         lines.append(

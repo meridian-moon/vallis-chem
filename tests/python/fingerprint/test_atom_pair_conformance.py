@@ -539,7 +539,7 @@ def test_atom_pair_descriptor_string_counts_match_rdkit_with_chirality(smiles: s
         use_chirality=True,
     )
 
-    assert descriptors.value_type == "string"
+    assert descriptors.value_type == descriptor.ValueType_STRING
     assert _descriptor_string_counts(descriptors) == _rdkit_atom_pair_descriptor_counts(
         smiles,
         use_chirality=True,

@@ -1,4 +1,16 @@
-def test_descriptor_batch_round_trips_through_pyarrow(tmp_path):
+"""Arrow and Parquet round trips of descriptor batches.
+
+These are oefp's pyarrow-based tests, still written against oefp's Python API.
+Task 24 replaces oefp's Arrow API with the batch export and rewrites them, so
+until then every test here is skipped.
+"""
+
+import pytest
+
+pytestmark = pytest.mark.skip(reason="Task 24 ports oefp's descriptor Arrow API")
+
+
+def test_batch_round_trips_through_pyarrow(tmp_path):
     import oefp
 
     schema = oefp.DescriptorSchema(
@@ -21,9 +33,9 @@ def test_descriptor_batch_round_trips_through_pyarrow(tmp_path):
     assert from_disk.int_column("nAtom")[0] == 9
 
 
-def test_descriptor_batch_arrow_preserves_nulls_types_and_row_ids(tmp_path):
-    import pyarrow as pa
+def test_batch_arrow_preserves_nulls_types_and_row_ids(tmp_path):
     import oefp
+    import pyarrow as pa
 
     schema = oefp.DescriptorSchema(
         [
@@ -149,9 +161,8 @@ def _two_row_batch():
 
 
 def test_from_arrow_rejects_short_row_ids_metadata_for_non_empty_schema():
-    import pytest
-
     import oefp
+    import pytest
 
     # Row-id metadata shorter than the columns must fail fast rather than
     # silently discarding the trailing descriptor rows.
@@ -161,9 +172,8 @@ def test_from_arrow_rejects_short_row_ids_metadata_for_non_empty_schema():
 
 
 def test_from_arrow_rejects_long_row_ids_metadata_for_non_empty_schema():
-    import pytest
-
     import oefp
+    import pytest
 
     # Row-id metadata longer than the columns must fail fast rather than
     # indexing past the column arrays with an IndexError.
@@ -186,9 +196,8 @@ def test_canonical_id_round_trips_through_arrow():
 
 
 def test_from_arrow_rejects_empty_schema_metadata_with_physical_columns():
-    import pytest
-
     import oefp
+    import pytest
     from oefp.api import _DESCRIPTOR_SCHEMA_METADATA_KEY
 
     # Take a non-empty batch's Arrow table (which has real descriptor columns),
@@ -201,5 +210,5 @@ def test_from_arrow_rejects_empty_schema_metadata_with_physical_columns():
     metadata[_DESCRIPTOR_SCHEMA_METADATA_KEY] = empty_schema._metadata().encode("utf-8")
     tampered = table.replace_schema_metadata(metadata)
 
-    with pytest.raises(ValueError, match="empty.*schema.*physical.*column"):
+    with pytest.raises(ValueError, match=r"empty.*schema.*physical.*column"):
         oefp.DescriptorBatch.from_arrow(tampered)

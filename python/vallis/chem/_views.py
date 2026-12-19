@@ -1,4 +1,9 @@
-"""Read-only numpy views over memory that a C++ object owns."""
+"""Read-only numpy views over memory that a C++ object owns.
+
+Shared by the vallis extension packages (fingerprint, descriptor). Each
+extension issues export tokens for its own objects (``_export_token``, from
+``swig/view_exports.i``), so callers pass that function in.
+"""
 
 from __future__ import annotations
 
@@ -8,8 +13,6 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import numpy as np
-
-from vallis.chem._fingerprint import _export_token
 
 # PyMemoryView_FromMemory (stable ABI since 3.3) wraps raw memory in a
 # memoryview that has no exporter behind it: with PyBUF_READ the memoryview is
@@ -30,6 +33,7 @@ def _keep_alive(token: Any) -> None:
 
 
 def readonly_array_from_address(
+    export_token: Callable[[Any], Any],
     owner: Any,
     layout: Callable[[], tuple[int, Sequence[int]]],
     dtype: np.dtype[Any] | type[np.generic],
@@ -50,15 +54,17 @@ def readonly_array_from_address(
     token is held, so no append on another thread can move the storage between
     reading its address and protecting it.
 
-    :param owner: The fingerprint or batch whose storage the view reads.
+    :param export_token: The ``_export_token`` function of the extension that
+        wraps ``owner``.
+    :param owner: The wrapped object whose storage the view reads.
     :param layout: Returns the address of the first element, from a
         ``*_data_address`` method, and the shape of the view.
     :param dtype: Element type of the storage.
     :returns: A read-only array of ``shape`` over the owner's memory.
     :raises ValueError: When a non-empty view is requested at address 0.
-    :raises TypeError: When ``owner`` is not a wrapped fingerprint or batch.
+    :raises TypeError: When the extension does not wrap ``owner``'s type.
     """
-    token = _export_token(owner)
+    token = export_token(owner)
     address, shape = layout()
     normalized_dtype = np.dtype(dtype)
     normalized_shape = tuple(int(dimension) for dimension in shape)

@@ -28,7 +28,9 @@ def _verify_kallisto() -> None:
         )
 
 
-def _emit_cpp_array_1d(name: str, data: Any, dtype: str, is_string_array: bool = False) -> list[str]:
+def _emit_cpp_array_1d(
+    name: str, data: Any, dtype: str, is_string_array: bool = False
+) -> list[str]:
     """Emit a 1D C++ const array."""
     lines = []
     length = len(data)
@@ -68,7 +70,9 @@ def _emit_cpp_array_2d(name: str, data: Any, dtype: str, dim1: int, dim2: int) -
     return lines
 
 
-def _emit_cpp_array_3d(name: str, data: Any, dtype: str, dim1: int, dim2: int, dim3: int) -> list[str]:
+def _emit_cpp_array_3d(
+    name: str, data: Any, dtype: str, dim1: int, dim2: int, dim3: int
+) -> list[str]:
     """Emit a 3D C++ const array."""
     lines = []
     lines.append(f"const double {name}[{dim1}][{dim2}][{dim3}] = {{")
@@ -147,7 +151,11 @@ def _generate_cpp_data(output: Path) -> None:
 
     # Chemical symbols (length 119, Z-indexed)
     lines.append("// Chemical symbols [Z indexed, length 119, index 0 = \"X\"]")
-    lines.extend(_emit_cpp_array_1d("CHEMICAL_SYMBOLS", kallisto.data.chemical_symbols, "", is_string_array=True))
+    lines.extend(
+        _emit_cpp_array_1d(
+            "CHEMICAL_SYMBOLS", kallisto.data.chemical_symbols, "", is_string_array=True
+        )
+    )
     lines.append("")
 
     # D4 polarizability parameters (kallisto.data.alpha)

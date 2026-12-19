@@ -1,4 +1,4 @@
-"""Shared fixtures and configuration for oefp Python tests."""
+"""Shared fixtures for the vallis.chem.descriptor tests."""
 
 import pytest
 

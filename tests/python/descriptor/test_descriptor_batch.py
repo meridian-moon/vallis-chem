@@ -1,20 +1,20 @@
+import numpy as np
 import pytest
 
+from vallis.chem import descriptor
 
-def test_descriptor_batch_columns_and_subset():
-    import numpy as np
-    import oefp
 
-    schema = oefp.DescriptorSchema(
+def test_batch_columns_and_subset():
+    schema = descriptor.Schema(
         [
-            oefp.DescriptorDefinition("MW", "float", group="mordred:constitutional"),
-            oefp.DescriptorDefinition("nAtom", "int", group="mordred:atom_count"),
+            descriptor.Definition("MW", "float", group="mordred:constitutional"),
+            descriptor.Definition("nAtom", "int", group="mordred:atom_count"),
         ]
     )
-    batch = oefp.DescriptorBatch.from_descriptors(
+    batch = descriptor.Batch.from_descriptors(
         [
-            oefp.DescriptorSet(schema, {"MW": 46.069, "nAtom": 9}),
-            oefp.DescriptorSet(schema, {"MW": 78.114, "nAtom": 12}),
+            descriptor.Row(schema, {"MW": 46.069, "nAtom": 9}),
+            descriptor.Row(schema, {"MW": 78.114, "nAtom": 12}),
         ]
     )
 
@@ -23,25 +23,22 @@ def test_descriptor_batch_columns_and_subset():
     assert batch.subset(["nAtom"]).schema.names == ("nAtom",)
 
 
-def test_descriptor_batch_missing_values_and_validity():
-    import numpy as np
-    import oefp
-
-    schema = oefp.DescriptorSchema(
+def test_batch_missing_values_and_validity():
+    schema = descriptor.Schema(
         [
-            oefp.DescriptorDefinition("MW", "float"),
-            oefp.DescriptorDefinition("nAtom", "int"),
-            oefp.DescriptorDefinition("Lipinski", "bool"),
-            oefp.DescriptorDefinition("Source", "string"),
+            descriptor.Definition("MW", "float"),
+            descriptor.Definition("nAtom", "int"),
+            descriptor.Definition("Lipinski", "bool"),
+            descriptor.Definition("Source", "string"),
         ]
     )
-    batch = oefp.DescriptorBatch.from_descriptors(
+    batch = descriptor.Batch.from_descriptors(
         [
-            oefp.DescriptorSet(
+            descriptor.Row(
                 schema,
                 {"MW": 46.069, "nAtom": 9, "Lipinski": True, "Source": "mordred"},
             ),
-            oefp.DescriptorSet(
+            descriptor.Row(
                 schema,
                 {"MW": None, "nAtom": None, "Lipinski": None, "Source": None},
             ),
@@ -50,7 +47,9 @@ def test_descriptor_batch_missing_values_and_validity():
 
     np.testing.assert_allclose(batch.float_column("MW"), np.array([46.069, np.nan]))
     np.testing.assert_array_equal(batch.int_column("nAtom"), np.array([9, None], dtype=object))
-    np.testing.assert_array_equal(batch.bool_column("Lipinski"), np.array([True, None], dtype=object))
+    np.testing.assert_array_equal(
+        batch.bool_column("Lipinski"), np.array([True, None], dtype=object)
+    )
     assert batch.string_column("Source") == ("mordred", None)
     np.testing.assert_array_equal(batch.column_validity("MW"), np.array([True, False]))
     np.testing.assert_array_equal(batch.column_validity("nAtom"), np.array([True, False]))
@@ -58,103 +57,90 @@ def test_descriptor_batch_missing_values_and_validity():
     np.testing.assert_array_equal(batch.column_validity("Source"), np.array([True, False]))
 
 
-def test_descriptor_batch_preserves_and_validates_row_ids():
-    import pytest
-    import oefp
-
-    schema = oefp.DescriptorSchema([oefp.DescriptorDefinition("MW", "float")])
-    batch = oefp.DescriptorBatch.from_descriptors(
+def test_batch_preserves_and_validates_row_ids():
+    schema = descriptor.Schema([descriptor.Definition("MW", "float")])
+    batch = descriptor.Batch.from_descriptors(
         [
-            oefp.DescriptorSet(schema, {"MW": 46.069}, row_id="ethanol"),
-            oefp.DescriptorSet(schema, {"MW": 78.114}, row_id="benzene"),
+            descriptor.Row(schema, {"MW": 46.069}, row_id="ethanol"),
+            descriptor.Row(schema, {"MW": 78.114}, row_id="benzene"),
         ]
     )
 
     assert batch.row_ids == ("ethanol", "benzene")
     with pytest.raises(ValueError, match="row_ids length"):
-        oefp.DescriptorBatch(schema=schema, rows=[{"MW": 46.069}], row_ids=[])
+        descriptor.Batch(schema=schema, rows=[{"MW": 46.069}], row_ids=[])
 
 
-def test_descriptor_batch_constructor_validates_row_values():
-    import pytest
-    import oefp
-
-    schema = oefp.DescriptorSchema(
+def test_batch_constructor_validates_row_values():
+    schema = descriptor.Schema(
         [
-            oefp.DescriptorDefinition("Count", "int"),
-            oefp.DescriptorDefinition("Flag", "bool"),
-            oefp.DescriptorDefinition("Source", "string"),
+            descriptor.Definition("Count", "int"),
+            descriptor.Definition("Flag", "bool"),
+            descriptor.Definition("Source", "string"),
         ]
     )
 
     with pytest.raises(TypeError, match="must be an integer"):
-        oefp.DescriptorBatch(
+        descriptor.Batch(
             schema=schema,
             rows=[{"Count": True, "Flag": True, "Source": "mordred"}],
         )
     with pytest.raises(TypeError, match="must be a bool"):
-        oefp.DescriptorBatch(
+        descriptor.Batch(
             schema=schema,
             rows=[{"Count": 1, "Flag": "False", "Source": "mordred"}],
         )
     with pytest.raises(TypeError, match="must be a string"):
-        oefp.DescriptorBatch(
+        descriptor.Batch(
             schema=schema,
             rows=[{"Count": 1, "Flag": False, "Source": 5}],
         )
 
 
-def test_descriptor_batch_rejects_same_names_with_different_definitions():
-    import pytest
-    import oefp
-
-    left = oefp.DescriptorSchema(
-        [oefp.DescriptorDefinition("MW", "float", group="mordred:constitutional")]
+def test_batch_rejects_same_names_with_different_definitions():
+    left = descriptor.Schema(
+        [descriptor.Definition("MW", "float", group="mordred:constitutional")]
     )
-    right = oefp.DescriptorSchema(
-        [oefp.DescriptorDefinition("MW", "float", group="mordred:atom_count")]
+    right = descriptor.Schema(
+        [descriptor.Definition("MW", "float", group="mordred:atom_count")]
     )
 
     with pytest.raises(ValueError, match="schema does not match"):
-        oefp.DescriptorBatch.from_descriptors(
+        descriptor.Batch.from_descriptors(
             [
-                oefp.DescriptorSet(left, {"MW": 46.069}),
-                oefp.DescriptorSet(right, {"MW": 78.114}),
+                descriptor.Row(left, {"MW": 46.069}),
+                descriptor.Row(right, {"MW": 78.114}),
             ]
         )
 
 
-def test_descriptor_batch_wrong_mode_access_and_compare_raise_clear_type_error():
-    import pytest
-    import oefp
-
-    legacy = oefp.DescriptorBatch.from_descriptors([oefp.DescriptorSet.from_strings(["alpha"])])
-    schema = oefp.DescriptorSchema([oefp.DescriptorDefinition("MW", "float")])
-    row = oefp.DescriptorSet(schema, {"MW": 46.069})
-    batch = oefp.DescriptorBatch.from_descriptors([row])
+def test_batch_wrong_mode_access_and_compare_raise_clear_type_error():
+    legacy = descriptor.Batch.from_descriptors([descriptor.Row.from_strings(["alpha"])])
+    schema = descriptor.Schema([descriptor.Definition("MW", "float")])
+    row = descriptor.Row(schema, {"MW": 46.069})
+    batch = descriptor.Batch.from_descriptors([row])
 
     with pytest.raises(TypeError, match="Legacy descriptor batches"):
         _ = legacy.schema
     with pytest.raises(TypeError, match="Schema-backed descriptor batches"):
         _ = batch.value_type
+
+    similarity = pytest.importorskip("vallis.chem.similarity")
     with pytest.raises(TypeError, match="schema-backed descriptors"):
-        oefp.compare(row, row, oefp.Metric.tanimoto())
+        similarity.compare(row, row, similarity.Metric.tanimoto())
     with pytest.raises(TypeError, match="schema-backed descriptors"):
-        oefp.compare(row, batch, oefp.Metric.tanimoto())
+        similarity.compare(row, batch, similarity.Metric.tanimoto())
     with pytest.raises(TypeError, match="schema-backed descriptors"):
-        oefp.cdist(batch, batch, oefp.Metric.tanimoto())
+        similarity.cdist(batch, batch, similarity.Metric.tanimoto())
     with pytest.raises(TypeError, match="schema-backed descriptors"):
-        oefp.pdist(batch, oefp.Metric.tanimoto())
+        similarity.pdist(batch, similarity.Metric.tanimoto())
 
 
-def test_descriptor_batch_from_molecules_matches_from_descriptors(panel_mols):
-    import numpy as np
-    import oefp
-
+def test_batch_from_molecules_matches_from_descriptors(panel_mols):
     mols = panel_mols
-    direct = oefp.DescriptorBatch.from_molecules(mols, oefp.morgan_descriptors, radius=2)
-    manual = oefp.DescriptorBatch.from_descriptors(
-        [oefp.morgan_descriptors(m, radius=2) for m in mols]
+    direct = descriptor.Batch.from_molecules(mols, descriptor.morgan, radius=2)
+    manual = descriptor.Batch.from_descriptors(
+        [descriptor.morgan(m, radius=2) for m in mols]
     )
 
     assert direct.size == manual.size
@@ -164,60 +150,95 @@ def test_descriptor_batch_from_molecules_matches_from_descriptors(panel_mols):
     np.testing.assert_array_equal(direct.offsets, manual.offsets)
 
 
-def test_descriptor_batch_from_molecules_forwards_options(panel_mols):
-    import oefp
-
+def test_batch_from_molecules_forwards_options(panel_mols):
     mols = panel_mols
-    r2 = oefp.DescriptorBatch.from_molecules(mols, oefp.morgan_descriptors, radius=2)
-    r3 = oefp.DescriptorBatch.from_molecules(mols, oefp.morgan_descriptors, radius=3)
+    r2 = descriptor.Batch.from_molecules(mols, descriptor.morgan, radius=2)
+    r3 = descriptor.Batch.from_molecules(mols, descriptor.morgan, radius=3)
 
     # A larger radius produces more environment keys for this panel.
     assert r3.entry_count != r2.entry_count
 
 
-def test_descriptor_batch_from_molecules_empty_returns_empty_batch():
-    import oefp
-
-    batch = oefp.DescriptorBatch.from_molecules([], oefp.morgan_descriptors)
+def test_batch_from_molecules_empty_returns_empty_batch():
+    batch = descriptor.Batch.from_molecules([], descriptor.morgan)
     assert batch.size == 0
 
 
-def test_descriptor_batch_from_molecules_rejects_wrong_element_type(panel_mols):
-    import oefp
+def test_batch_from_molecules_rejects_wrong_element_type(panel_mols):
+    from vallis.chem import fingerprint
 
     mols = panel_mols
-    with pytest.raises(TypeError, match="must return DescriptorSet"):
-        oefp.DescriptorBatch.from_molecules(mols, oefp.morgan_fingerprint)
+    with pytest.raises(TypeError, match="must return Row"):
+        descriptor.Batch.from_molecules(mols, fingerprint.morgan)
 
 
 def test_computed_batch_matches_renormalized_batch(panel_mols):
-    import oefp
-    from oefp.api import DescriptorBatch
-    calc = oefp.DescriptorCalculator([oefp.MordredDescriptorSource()])
+    calc = descriptor.Calculator([descriptor.MordredSource()])
     fast = calc.calculate_batch(panel_mols)                      # new path
     schema = calc.schema
     slow_rows = [dict(r) for r in fast]                          # same values, re-normalized
-    slow = DescriptorBatch(schema=schema, rows=slow_rows)        # legacy constructor
+    slow = descriptor.Batch(schema=schema, rows=slow_rows)        # legacy constructor
     assert list(fast) == list(slow)                              # bit-identical dict rows
     assert fast.row_ids == slow.row_ids
 
 
 def test_from_computed_rejects_mismatched_row_ids():
-    import pytest
-    import oefp
-    from oefp.api import DescriptorBatch
-    schema = oefp.DescriptorCalculator([oefp.MordredDescriptorSource()]).schema
+    schema = descriptor.Calculator([descriptor.MordredSource()]).schema
     row = {name: None for name in schema.names}
     with pytest.raises(ValueError):
-        DescriptorBatch._from_computed(schema=schema, rows=[row], row_ids=[])
+        descriptor.Batch(schema=schema, rows=[row], row_ids=[])
 
 
 def test_batch_column_values_types_and_values(panel_mols):
-    import oefp
-    calc = oefp.DescriptorCalculator([oefp.MordredDescriptorSource()])
+    calc = descriptor.Calculator([descriptor.MordredSource()])
     b = calc.calculate_batch(panel_mols)
-    row = list(b)[0]
+    row = next(iter(b))
     # a known float, int, and bool descriptor keep exact types
     assert isinstance(row["ABC"], float)
     assert isinstance(row["nAcid"], int) and not isinstance(row["nAcid"], bool)
     assert isinstance(row["Lipinski"], bool)
+
+
+def test_batch_column_and_validity_return_float64_and_bool_copies():
+    schema = descriptor.Schema(
+        [
+            descriptor.Definition("MW", "float"),
+            descriptor.Definition("nAtom", "int"),
+            descriptor.Definition("Lipinski", "bool"),
+            descriptor.Definition("Source", "string"),
+        ]
+    )
+    batch = descriptor.Batch(
+        schema=schema,
+        rows=[
+            {"MW": 46.069, "nAtom": 9, "Lipinski": True, "Source": "mordred"},
+            {"MW": None, "nAtom": None, "Lipinski": None, "Source": None},
+            {"MW": 78.114, "nAtom": 12, "Lipinski": False, "Source": "rdkit"},
+        ],
+    )
+
+    mw = batch.column("MW")
+    assert mw.dtype == np.float64
+    np.testing.assert_allclose(mw, [46.069, np.nan, 78.114])
+    np.testing.assert_array_equal(batch.column("nAtom"), [9.0, np.nan, 12.0])
+    np.testing.assert_array_equal(batch.column("Lipinski"), [1.0, np.nan, 0.0])
+    validity = batch.validity("nAtom")
+    assert validity.dtype == np.bool_
+    np.testing.assert_array_equal(validity, [True, False, True])
+
+    # Copies: the batch stores a placeholder, not NaN, for a missing value, so
+    # writing to the returned arrays leaves the batch unchanged.
+    mw[0] = -1.0
+    validity[1] = True
+    np.testing.assert_allclose(batch.column("MW"), [46.069, np.nan, 78.114])
+    np.testing.assert_array_equal(batch.validity("nAtom"), [True, False, True])
+
+    with pytest.raises(TypeError, match="not a numeric scalar"):
+        batch.column("Source")
+    with pytest.raises(KeyError):
+        batch.column("missing")
+    legacy = descriptor.Batch.from_descriptors([descriptor.Row.from_strings(["alpha"])])
+    with pytest.raises(TypeError, match="Legacy descriptor batches"):
+        legacy.column("MW")
+    with pytest.raises(TypeError, match="Legacy descriptor batches"):
+        legacy.validity("MW")

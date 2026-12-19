@@ -1,8 +1,9 @@
-"""Compare OEFP Mordred descriptors against the committed static fixture."""
+"""Compare vallis.chem Mordred descriptors against the committed static fixture."""
 
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import math
 import sys
@@ -11,7 +12,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-REFERENCE_FIXTURE = Path(__file__).with_name("mordred_references.json")
+REFERENCE_FIXTURE = (
+    Path(__file__).resolve().parents[2] / "data" / "descriptor" / "mordred_references.json"
+)
 DEFAULT_POLICY = Path(__file__).with_name("mordred_divergences.json")
 EXACT_REL_TOLERANCE = 1e-8
 EXACT_ABS_TOLERANCE = 1e-8
@@ -198,7 +201,8 @@ def _compare(
     policy: Mapping[str, Any],
     selected: Sequence[str],
 ) -> tuple[dict[str, int], list[str]]:
-    import oefp
+    # Resolved through sys.modules so the harness tests can substitute a stand-in.
+    descriptor = importlib.import_module("vallis.chem.descriptor")
 
     descriptor_names = _definition_names(references)
     definitions = _definitions_by_name(references)
@@ -217,7 +221,7 @@ def _compare(
     for row in references["reference_rows"]:
         smiles = str(row["smiles"])
         expected_by_name = _reference_values_by_name(descriptor_names, row)
-        descriptors = oefp.mordred_descriptors(_openeye_mol(smiles))
+        descriptors = descriptor.mordred(_openeye_mol(smiles))
 
         for name in selected:
             expected = expected_by_name[name]
@@ -347,7 +351,7 @@ def _print_counts(counts: Mapping[str, int]) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Compare OEFP Mordred descriptor output with static references."
+        description="Compare vallis.chem Mordred descriptor output with static references."
     )
     parser.add_argument(
         "--policy",

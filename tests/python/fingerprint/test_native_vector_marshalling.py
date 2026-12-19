@@ -9,8 +9,9 @@ formerly fell through to ``std_vector.i``'s pointer fallback, so element access
 yielded ``<Swig Object of type 'long long *'>`` values and leaked.
 ``fingerprint.i`` pre-registers value traits for those exact typedef spellings
 and instantiates the vectors the other extensions share; these tests lock that
-behavior in, including for the vector element getters that back
-``descriptor.Batch.int_column`` / ``bool_column`` / ``column_validity``.
+behavior in, including for the descriptor batch's column copies
+(``_int_column``, ``_bool_column``, ``_column_validity``) behind
+``descriptor.Batch.int_column``, ``bool_column`` and ``column_validity``.
 """
 
 import pytest
@@ -94,20 +95,20 @@ def int_bool_batch():
 
 
 def test_descriptor_batch_int_column_yields_ints(int_bool_batch):
-    values = list(int_bool_batch.int_column("nAtom"))
+    values = list(int_bool_batch._int_column("nAtom"))
     assert values == [9, -12, 0]
     assert all(isinstance(value, int) and not _is_swig_proxy(value) for value in values)
 
 
 def test_descriptor_batch_bool_column_yields_ints(int_bool_batch):
-    values = list(int_bool_batch.bool_column("Lipinski"))
+    values = list(int_bool_batch._bool_column("Lipinski"))
     assert values == [1, 0, 0]
     assert all(isinstance(value, int) and not _is_swig_proxy(value) for value in values)
 
 
 def test_descriptor_batch_column_validity_yields_ints(int_bool_batch):
-    int_validity = list(int_bool_batch.column_validity("nAtom"))
-    bool_validity = list(int_bool_batch.column_validity("Lipinski"))
+    int_validity = list(int_bool_batch._column_validity("nAtom"))
+    bool_validity = list(int_bool_batch._column_validity("Lipinski"))
     assert int_validity == [1, 1, 0]
     assert bool_validity == [1, 1, 0]
     assert all(isinstance(value, int) and not _is_swig_proxy(value) for value in int_validity)

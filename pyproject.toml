@@ -49,7 +49,13 @@ markers = [
 cmake.version = ">=3.26"
 cmake.build-type = "Release"
 build-dir = "build/{wheel_tag}"
-build.targets = ["_io_python", "_health_python", "_fingerprint_python", "vallis_chem_sdk"]
+build.targets = [
+    "_io_python",
+    "_health_python",
+    "_fingerprint_python",
+    "_descriptor_python",
+    "vallis_chem_sdk",
+]
 install.components = ["python"]
 wheel.packages = []
 wheel.install-dir = "."
@@ -120,6 +126,7 @@ extend-exclude = [
     "python/vallis/chem/_io.py",
     "python/vallis/chem/_health.py",
     "python/vallis/chem/_fingerprint.py",
+    "python/vallis/chem/_descriptor.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -151,6 +158,7 @@ exclude = [
     '^python/vallis/chem/_io\.py$',
     '^python/vallis/chem/_health\.py$',
     '^python/vallis/chem/_fingerprint\.py$',
+    '^python/vallis/chem/_descriptor\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -163,6 +171,7 @@ module = [
     "vallis.chem._io",
     "vallis.chem._health",
     "vallis.chem._fingerprint",
+    "vallis.chem._descriptor",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",

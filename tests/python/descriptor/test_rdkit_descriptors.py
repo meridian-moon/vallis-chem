@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-REFERENCE_FIXTURE = Path(__file__).with_name("rdkit_references.json")
+from vallis.chem import descriptor
+
+REFERENCE_FIXTURE = (
+    Path(__file__).resolve().parents[2] / "data" / "descriptor" / "rdkit_references.json"
+)
 
 TIER_TOLERANCE = {"exact": 1e-8, "tight": 1e-4, "loose": 1e-2}
 
@@ -18,11 +22,6 @@ def _payload() -> dict:
         return json.load(handle)
 
 
-def _package_reference_payload() -> dict:
-    fixture = resources.files("oefp").joinpath("rdkit_references.json")
-    assert fixture.is_file()
-    with fixture.open(encoding="utf-8") as handle:
-        return json.load(handle)
 
 
 def _openeye_mol(smiles: str):
@@ -33,9 +32,8 @@ def _openeye_mol(smiles: str):
 
 
 def test_rdkit_source_registers_and_returns_full_width_row():
-    import oefp
 
-    calc = oefp.DescriptorCalculator([oefp.RDKitDescriptorSource()])
+    calc = descriptor.Calculator([descriptor.RDKitSource()])
     assert len(calc.schema.names) == 213
     row = calc.compute(_openeye_mol("CCO"))
     # CountsWeights (Task 3), SurfacePolarity (Task 7), and Composite (Task 10) are
@@ -46,21 +44,23 @@ def test_rdkit_source_registers_and_returns_full_width_row():
 
 
 def test_rdkit_schema_size_matches_fixture():
-    import oefp
 
     payload = _payload()
     assert len(payload["definitions"]) == 213
-    assert oefp.rdkit_schema().names == tuple(d["name"] for d in payload["definitions"])
+    assert descriptor.rdkit_schema().names == tuple(d["name"] for d in payload["definitions"])
 
 
 def test_packaged_rdkit_reference_matches_test_fixture():
-    assert _package_reference_payload() == _payload()
+    # vallis.chem builds the schema in C++ (test_reference_schemas.py compares it
+    # with the fixture field by field), so the package ships no copy of the file.
+    for package in ("vallis.chem", "vallis.chem.descriptor"):
+        assert not resources.files(package).joinpath("rdkit_references.json").is_file()
+    assert descriptor.rdkit_schema().names == tuple(d["name"] for d in _payload()["definitions"])
 
 
-def test_rdkit_descriptors_free_function_returns_full_width_row():
-    import oefp
+def test_rdkit_free_function_returns_full_width_row():
 
-    row = oefp.rdkit_descriptors(_openeye_mol("CCO"))
+    row = descriptor.rdkit(_openeye_mol("CCO"))
     assert len(row.schema.names) == 213
     # CountsWeights (Task 3), Crippen (Task 7), and Composite (Task 10) are
     # computed; the full RDKit 2D surface is now ported.
@@ -70,16 +70,16 @@ def test_rdkit_descriptors_free_function_returns_full_width_row():
 
 
 def test_rdkit_native_free_functions_are_exported():
-    from oefp import _native
+    from vallis.chem import _descriptor
 
-    assert hasattr(_native, "MakeRDKitDescriptors")
-    assert hasattr(_native, "RDKitDescriptorSchema")
+    assert hasattr(_descriptor, "rdkit")
+    assert hasattr(_descriptor, "rdkit_schema")
 
 
-def test_rdkit_descriptors_release_gil_for_concurrent_computation():
-    """Verify rdkit_descriptors releases the GIL during computation.
+def test_rdkit_release_gil_for_concurrent_computation():
+    """Verify rdkit releases the GIL during computation.
 
-    A smoke test that exercises rdkit_descriptors concurrently from multiple
+    A smoke test that exercises rdkit concurrently from multiple
     threads to confirm the exported trampoline releases the GIL (no deadlock,
     no serialization). Each thread computes the descriptor row for a small
     molecule and asserts the expected 213-column width. If the GIL were held,
@@ -87,11 +87,10 @@ def test_rdkit_descriptors_release_gil_for_concurrent_computation():
     this test simply confirms all threads complete successfully without error.
     """
     from concurrent.futures import ThreadPoolExecutor
-    import oefp
 
     def compute_row(smiles: str) -> int:
         mol = _openeye_mol(smiles)
-        row = oefp.rdkit_descriptors(mol)
+        row = descriptor.rdkit(mol)
         assert len(row.schema.names) == 213
         return len(row.schema.names)
 
@@ -219,11 +218,10 @@ def _values_by_name(payload: dict, row: dict) -> dict:
 
 
 def test_enabled_rdkit_descriptors_match_reference_at_tier():
-    import oefp
 
     payload = _payload()
     tiers = _tier_by_name(payload)
-    calc = oefp.DescriptorCalculator([oefp.RDKitDescriptorSource()])
+    calc = descriptor.Calculator([descriptor.RDKitSource()])
 
     for row in payload["reference_rows"]:
         expected = _values_by_name(payload, row)

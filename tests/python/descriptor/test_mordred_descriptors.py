@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import subprocess
 import sys
 from collections import Counter
 from importlib import resources
@@ -11,12 +12,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import compare_mordred_parity
 import numpy as np
 import pytest
 
-import compare_mordred_parity
+from vallis.chem import descriptor
 
-REFERENCE_FIXTURE = Path(__file__).with_name("mordred_references.json")
+REFERENCE_FIXTURE = (
+    Path(__file__).resolve().parents[2] / "data" / "descriptor" / "mordred_references.json"
+)
 DIVERGENCE_FIXTURE = Path(__file__).with_name("mordred_divergences.json")
 POLICY_STATUSES = {"exact", "openeye_divergent", "deferred", "not_applicable"}
 POLICY_REQUIRED_FIELDS = {
@@ -45,15 +49,6 @@ GENERATED_OBSERVATION_REQUIRED_FIELDS = {
     "primitive",
     "reason",
 }
-_OPTIONAL_REFERENCE_MODULES_AT_IMPORT = {
-    name
-    for name in sys.modules
-    if name == "mordred"
-    or name.startswith("mordred.")
-    or name == "rdkit"
-    or name.startswith("rdkit.")
-}
-
 SUPPORTED_COUNT_NAMES = (
     "nAromAtom",
     "nAromBond",
@@ -725,13 +720,6 @@ def _divergence_payload() -> dict[str, Any]:
         return json.load(handle)
 
 
-def _package_reference_payload() -> dict[str, Any]:
-    fixture = resources.files("oefp").joinpath("mordred_references.json")
-    assert fixture.is_file()
-    with fixture.open(encoding="utf-8") as handle:
-        return json.load(handle)
-
-
 def _mordred_references() -> dict[str, dict[str, int]]:
     payload = _reference_payload()
     descriptor_names = [definition["name"] for definition in payload["definitions"]]
@@ -809,8 +797,8 @@ def _generated_observation_policy() -> dict[tuple[str, str], Any]:
     for block in _divergence_payload()["generated_observations"]:
         descriptors = tuple(block["descriptors"])
         for row in block["rows"]:
-            for descriptor, observed in zip(descriptors, row["values"], strict=True):
-                observations[(descriptor, row["smiles"])] = observed
+            for descriptor_name, observed in zip(descriptors, row["values"], strict=True):
+                observations[(descriptor_name, row["smiles"])] = observed
     return observations
 
 
@@ -835,44 +823,43 @@ def _count_or_zero(counts: dict[str, int], key: str) -> int:
 
 
 def _count_tanimoto(left: dict[str, int], right: dict[str, int]) -> float:
-    intersection = sum(min(_count_or_zero(left, key), _count_or_zero(right, key)) for key in SUPPORTED_COUNT_NAMES)
-    union = sum(max(_count_or_zero(left, key), _count_or_zero(right, key)) for key in SUPPORTED_COUNT_NAMES)
+    intersection = sum(
+        min(_count_or_zero(left, key), _count_or_zero(right, key)) for key in SUPPORTED_COUNT_NAMES
+    )
+    union = sum(
+        max(_count_or_zero(left, key), _count_or_zero(right, key)) for key in SUPPORTED_COUNT_NAMES
+    )
     return intersection / union
 
 
-def test_mordred_descriptors_match_copied_reference_values():
-    import oefp
-
+def test_mordred_match_copied_reference_values():
     for smiles, expected in _mordred_references().items():
-        descriptors = oefp.mordred_descriptors(_openeye_mol(smiles))
+        descriptors = descriptor.mordred(_openeye_mol(smiles))
 
-        assert descriptors.schema == oefp.mordred_schema()
+        assert descriptors.schema == descriptor.mordred_schema()
         for name in SUPPORTED_COUNT_NAMES:
             assert descriptors[name] == expected[name]
 
 
-def test_mordred_descriptors_compare_with_existing_descriptor_surface():
-    import oefp
-
-    query = oefp.mordred_descriptors(_openeye_mol("CCO"))
-    batch = oefp.DescriptorBatch.from_descriptors(
-        [oefp.mordred_descriptors(_openeye_mol("CCO"))]
+def test_mordred_compare_with_existing_descriptor_surface():
+    query = descriptor.mordred(_openeye_mol("CCO"))
+    batch = descriptor.Batch.from_descriptors(
+        [descriptor.mordred(_openeye_mol("CCO"))]
     )
 
-    assert query.schema == oefp.mordred_schema()
-    assert batch.schema == oefp.mordred_schema()
+    assert query.schema == descriptor.mordred_schema()
+    assert batch.schema == descriptor.mordred_schema()
+    similarity = pytest.importorskip("vallis.chem.similarity")
     with np.testing.assert_raises(TypeError):
-        oefp.compare(query, batch, oefp.Metric.tanimoto())
+        similarity.compare(query, batch, similarity.Metric.tanimoto())
 
 
-def test_mordred_descriptors_leave_no_conformer_3d_values_missing():
-    import oefp
-
+def test_mordred_leave_no_conformer_3d_values_missing():
     mol = _openeye_mol("CCO")
     assert mol.NumAtoms() == 3
     assert mol.GetDimension() == 0
 
-    descriptors = oefp.mordred_descriptors(mol)
+    descriptors = descriptor.mordred(mol)
 
     for name in IMPLEMENTED_3D_DESCRIPTOR_NAMES:
         assert descriptors[name] is None, name
@@ -881,14 +868,12 @@ def test_mordred_descriptors_leave_no_conformer_3d_values_missing():
     assert mol.GetDimension() == 0
 
 
-def test_mordred_descriptors_leave_no_conformer_morse_values_missing():
-    import oefp
-
+def test_mordred_leave_no_conformer_morse_values_missing():
     mol = _openeye_mol("CCO")
     assert mol.NumAtoms() == 3
     assert mol.GetDimension() == 0
 
-    descriptors = oefp.mordred_descriptors(mol)
+    descriptors = descriptor.mordred(mol)
 
     for name in ("Mor01", "Mor01m", "Mor02", "Mor32", "Mor02v", "Mor02se", "Mor32p"):
         assert descriptors[name] is None, name
@@ -897,10 +882,10 @@ def test_mordred_descriptors_leave_no_conformer_morse_values_missing():
     assert mol.GetDimension() == 0
 
 
-def test_mordred_schema_marks_3d_descriptor_prerequisites():
-    import oefp
-
-    definitions = {definition.name: definition for definition in oefp.mordred_schema().definitions}
+def test_mordred_schema_marks_3d_prerequisites():
+    definitions = {
+        definition.name: definition for definition in descriptor.mordred_schema().definitions
+    }
 
     for name in ("GeomDiameter", "Mor01", "PNSA1"):
         assert (
@@ -912,22 +897,22 @@ def test_mordred_schema_marks_3d_descriptor_prerequisites():
 
 
 def test_mordred_schema_matches_committed_fixture_definitions():
-    import oefp
-
     payload = _reference_payload()
-    schema = oefp.mordred_schema()
+    schema = descriptor.mordred_schema()
 
     assert len(schema.definitions) == 1826
     assert schema.names == _definition_names(payload)
 
 
 def test_packaged_mordred_reference_matches_test_fixture():
-    assert _package_reference_payload() == _reference_payload()
+    # vallis.chem builds the schema in C++ (test_reference_schemas.py compares it
+    # with the fixture field by field), so the package ships no copy of the file.
+    for package in ("vallis.chem", "vallis.chem.descriptor"):
+        assert not resources.files(package).joinpath("mordred_references.json").is_file()
+    assert descriptor.mordred_schema().names == _definition_names(_reference_payload())
 
 
-def test_mordred_descriptors_match_enabled_reference_values():
-    import oefp
-
+def test_mordred_match_enabled_reference_values():
     payload = _reference_payload()
     names = _enabled_descriptor_names(payload)
     row_divergences = _row_divergence_policy()
@@ -984,10 +969,10 @@ def test_mordred_descriptors_match_enabled_reference_values():
     assert CHARGE_ONLY_CPSA_DESCRIPTOR_NAMES <= set(names)
     for row in payload["reference_rows"]:
         smiles = row["smiles"]
-        descriptors = oefp.mordred_descriptors(_openeye_mol(row["smiles"]))
+        descriptors = descriptor.mordred(_openeye_mol(row["smiles"]))
         expected_by_name = _reference_values_by_name(payload, row)
 
-        assert descriptors.schema == oefp.mordred_schema()
+        assert descriptors.schema == descriptor.mordred_schema()
         for name in names:
             expected = expected_by_name[name]
             actual = descriptors[name]
@@ -1039,8 +1024,8 @@ def test_no_mordred_filter_descriptors_remain_deferred():
 def test_parity_harness_rejects_concrete_values_for_deferred_descriptors(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    fake_oefp = SimpleNamespace(mordred_descriptors=lambda _mol: {"DeferredFlag": True})
-    monkeypatch.setitem(sys.modules, "oefp", fake_oefp)
+    fake_descriptor = SimpleNamespace(mordred=lambda _mol: {"DeferredFlag": True})
+    monkeypatch.setitem(sys.modules, "vallis.chem.descriptor", fake_descriptor)
     monkeypatch.setattr(compare_mordred_parity, "_openeye_mol", lambda smiles: smiles)
 
     references = {
@@ -1089,13 +1074,13 @@ def test_parity_harness_rejects_concrete_values_for_deferred_descriptors(
 def test_parity_harness_rejects_invalid_not_applicable_values(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    fake_oefp = SimpleNamespace(
-        mordred_descriptors=lambda _mol: {
+    fake_descriptor = SimpleNamespace(
+        mordred=lambda _mol: {
             "MissingReferenceConcreteObserved": 7,
             "ConcreteReferenceNoneObserved": None,
         }
     )
-    monkeypatch.setitem(sys.modules, "oefp", fake_oefp)
+    monkeypatch.setitem(sys.modules, "vallis.chem.descriptor", fake_descriptor)
     monkeypatch.setattr(compare_mordred_parity, "_openeye_mol", lambda smiles: smiles)
 
     references = {
@@ -1161,12 +1146,12 @@ def test_parity_harness_rejects_invalid_not_applicable_values(
 def test_parity_harness_rejects_openeye_divergent_missing_reference_without_row_policy(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    fake_oefp = SimpleNamespace(
-        mordred_descriptors=lambda _mol: {
+    fake_descriptor = SimpleNamespace(
+        mordred=lambda _mol: {
             "Generated3D": 1.25,
         }
     )
-    monkeypatch.setitem(sys.modules, "oefp", fake_oefp)
+    monkeypatch.setitem(sys.modules, "vallis.chem.descriptor", fake_descriptor)
     monkeypatch.setattr(compare_mordred_parity, "_openeye_mol", lambda smiles: smiles)
 
     references = {
@@ -1221,12 +1206,12 @@ def test_parity_harness_rejects_openeye_divergent_missing_reference_without_row_
 def test_parity_harness_rejects_unlisted_openeye_divergent_missing_values(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    fake_oefp = SimpleNamespace(
-        mordred_descriptors=lambda _mol: {
+    fake_descriptor = SimpleNamespace(
+        mordred=lambda _mol: {
             "Generated3D": None,
         }
     )
-    monkeypatch.setitem(sys.modules, "oefp", fake_oefp)
+    monkeypatch.setitem(sys.modules, "vallis.chem.descriptor", fake_descriptor)
     monkeypatch.setattr(compare_mordred_parity, "_openeye_mol", lambda smiles: smiles)
 
     references = {
@@ -1281,12 +1266,12 @@ def test_parity_harness_rejects_unlisted_openeye_divergent_missing_values(
 def test_parity_harness_accepts_explicit_not_applicable_row_for_generated_3d_failure(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    fake_oefp = SimpleNamespace(
-        mordred_descriptors=lambda _mol: {
+    fake_descriptor = SimpleNamespace(
+        mordred=lambda _mol: {
             "Generated3D": None,
         }
     )
-    monkeypatch.setitem(sys.modules, "oefp", fake_oefp)
+    monkeypatch.setitem(sys.modules, "vallis.chem.descriptor", fake_descriptor)
     monkeypatch.setattr(compare_mordred_parity, "_openeye_mol", lambda smiles: smiles)
 
     references = {
@@ -1351,12 +1336,12 @@ def test_parity_harness_accepts_explicit_not_applicable_row_for_generated_3d_fai
 def test_parity_harness_accepts_explicit_openeye_divergent_row_for_generated_3d_value(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    fake_oefp = SimpleNamespace(
-        mordred_descriptors=lambda _mol: {
+    fake_descriptor = SimpleNamespace(
+        mordred=lambda _mol: {
             "Generated3D": 1.25,
         }
     )
-    monkeypatch.setitem(sys.modules, "oefp", fake_oefp)
+    monkeypatch.setitem(sys.modules, "vallis.chem.descriptor", fake_descriptor)
     monkeypatch.setattr(compare_mordred_parity, "_openeye_mol", lambda smiles: smiles)
 
     references = {
@@ -1421,12 +1406,12 @@ def test_parity_harness_accepts_explicit_openeye_divergent_row_for_generated_3d_
 def test_parity_harness_accepts_pinned_generated_observation_for_generated_3d_value(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    fake_oefp = SimpleNamespace(
-        mordred_descriptors=lambda _mol: {
+    fake_descriptor = SimpleNamespace(
+        mordred=lambda _mol: {
             "Generated3D": 1.25,
         }
     )
-    monkeypatch.setitem(sys.modules, "oefp", fake_oefp)
+    monkeypatch.setitem(sys.modules, "vallis.chem.descriptor", fake_descriptor)
     monkeypatch.setattr(compare_mordred_parity, "_openeye_mol", lambda smiles: smiles)
 
     references = {
@@ -1593,9 +1578,9 @@ def test_mordred_divergence_policy_manifest_is_valid():
         for row in block["rows"]:
             assert set(row) == {"smiles", "values"}
             assert len(row["values"]) == len(descriptors)
-            for descriptor, observed in zip(descriptors, row["values"], strict=True):
+            for descriptor_name, observed in zip(descriptors, row["values"], strict=True):
                 assert observed is not None
-                generated_observation_keys.add((descriptor, row["smiles"]))
+                generated_observation_keys.add((descriptor_name, row["smiles"]))
 
     assert generated_observation_keys == set()
 
@@ -1622,13 +1607,23 @@ def test_mordred_divergence_rows_include_required_context():
 
 
 def test_mordred_descriptor_tests_do_not_import_reference_toolkits():
-    loaded_after_import = {
-        name
-        for name in sys.modules
-        if name == "mordred"
-        or name.startswith("mordred.")
-        or name == "rdkit"
-        or name.startswith("rdkit.")
-    }
+    # oefp compared sys.modules with a snapshot taken when this module was
+    # imported. Here the descriptor tests are collected before the fingerprint
+    # conformance tests, which import RDKit themselves, so the module is
+    # imported in a fresh interpreter instead.
+    code = (
+        "import importlib.util, sys\n"
+        f"sys.path.insert(0, {str(Path(__file__).parent)!r})\n"
+        f"spec = importlib.util.spec_from_file_location('mordred_tests', {__file__!r})\n"
+        "module = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(module)\n"
+        "loaded = sorted(name for name in sys.modules\n"
+        "                if name.split('.')[0] in ('mordred', 'rdkit'))\n"
+        "print(loaded)\n"
+        "sys.exit(1 if loaded else 0)\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
 
-    assert loaded_after_import <= _OPTIONAL_REFERENCE_MODULES_AT_IMPORT
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -1,11 +1,11 @@
-"""Tests for the public ``DescriptorCalculator`` wrapper."""
+"""Tests for the public ``Calculator`` wrapper."""
+
+from vallis.chem import descriptor
 
 
 def test_calculator_dedup_first_wins(panel_mols):
-    import oefp
-
-    calc = oefp.DescriptorCalculator(
-        [oefp.MordredDescriptorSource(), oefp.OpenEyePropertyDescriptorSource()]
+    calc = descriptor.Calculator(
+        [descriptor.MordredSource(), descriptor.PropertySource()]
     )
     names = calc.schema.names
     assert "MW" in names                    # Mordred first keeps MW
@@ -21,9 +21,7 @@ def test_calculator_dedup_first_wins(panel_mols):
 
 
 def test_calculate_batch_reads_int_and_float_columns(panel_mols):
-    import oefp
-
-    calc = oefp.DescriptorCalculator([oefp.OpenEyePropertyDescriptorSource()])
+    calc = descriptor.Calculator([descriptor.PropertySource()])
     batch = calc.calculate_batch(panel_mols)
     assert batch.size == len(panel_mols)
 
@@ -43,9 +41,7 @@ def test_calculate_batch_reads_int_and_float_columns(panel_mols):
 
 
 def test_calculate_batch_marks_missing_values_as_none(panel_mols):
-    import oefp
-
-    calc = oefp.DescriptorCalculator([oefp.MordredDescriptorSource()])
+    calc = descriptor.Calculator([descriptor.MordredSource()])
     batch = calc.calculate_batch(panel_mols)
     rows = list(batch)
 
@@ -60,10 +56,8 @@ def test_calculate_batch_marks_missing_values_as_none(panel_mols):
 
 
 def test_calculator_with_names_selection(panel_mols):
-    import oefp
-
-    calc = oefp.DescriptorCalculator(
-        [(oefp.OpenEyePropertyDescriptorSource(), ["XLogP", "HBA"])]
+    calc = descriptor.Calculator(
+        [(descriptor.PropertySource(), ["XLogP", "HBA"])]
     )
     assert calc.schema.names == ("XLogP", "HBA")
 
@@ -73,9 +67,7 @@ def test_calculator_with_names_selection(panel_mols):
 
 
 def test_empty_calculator_has_empty_schema_and_batch(panel_mols):
-    import oefp
-
-    calc = oefp.DescriptorCalculator([])
+    calc = descriptor.Calculator([])
     assert len(calc.schema) == 0
     batch = calc.calculate_batch(panel_mols)
     assert batch.size == len(panel_mols)
@@ -83,10 +75,8 @@ def test_empty_calculator_has_empty_schema_and_batch(panel_mols):
 
 
 def test_fully_selected_empty_calculator(panel_mols):
-    import oefp
-
     # An empty names selection keeps zero columns from the source.
-    calc = oefp.DescriptorCalculator([(oefp.OpenEyePropertyDescriptorSource(), [])])
+    calc = descriptor.Calculator([(descriptor.PropertySource(), [])])
     assert len(calc.schema) == 0
     row = calc.compute(panel_mols[0])
     assert row.schema == calc.schema

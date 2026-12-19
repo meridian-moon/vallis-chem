@@ -50,7 +50,7 @@ def _xyz_to_sdf(xyz_path: Path, output_path: Path, title: str) -> None:
 
     # Parse atoms and coordinates
     coords = []
-    for i, line in enumerate(lines[2 : 2 + atom_count], start=0):
+    for line in lines[2 : 2 + atom_count]:
         parts = line.split()
         symbol = parts[0]
         x, y, z = float(parts[1]), float(parts[2]), float(parts[3])
@@ -62,7 +62,7 @@ def _xyz_to_sdf(xyz_path: Path, output_path: Path, title: str) -> None:
 
     # Set coordinates
     mol.SetDimension(3)
-    for atom, (x, y, z) in zip(mol.GetAtoms(), coords):
+    for atom, (x, y, z) in zip(mol.GetAtoms(), coords, strict=True):
         mol.SetCoords(atom, oechem.OEFloatArray([x, y, z]))
 
     # Perceive bonds and charges
@@ -121,7 +121,9 @@ def _smiles_to_sdf(smiles: str, output_path: Path, title: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Build kallisto SDF panel from kallisto test geometries.")
+    parser = argparse.ArgumentParser(
+        description="Build kallisto SDF panel from kallisto test geometries."
+    )
     parser.add_argument(
         "--kallisto-structures",
         type=Path,
@@ -134,12 +136,18 @@ def main() -> None:
     kallisto_structures = args.kallisto_structures or os.environ.get("KALLISTO_STRUCTURES")
     if not kallisto_structures:
         print("Error: kallisto structures directory not specified.", file=sys.stderr)
-        print("Provide via --kallisto-structures or set KALLISTO_STRUCTURES environment variable.", file=sys.stderr)
+        print(
+            "Provide via --kallisto-structures or set KALLISTO_STRUCTURES environment variable.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     kallisto_structures = Path(kallisto_structures)
     if not kallisto_structures.is_dir():
-        print(f"Error: kallisto structures directory does not exist: {kallisto_structures}", file=sys.stderr)
+        print(
+            f"Error: kallisto structures directory does not exist: {kallisto_structures}",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     # Validate required xyz files exist before proceeding
@@ -154,9 +162,8 @@ def main() -> None:
     _apply_proxy()
 
     # Repo-relative panel dir
-    script_dir = Path(__file__).resolve().parent
-    repo_root = script_dir.parent.parent
-    panel_dir = repo_root / "tests/data/kallisto_panel"
+    repo_root = Path(__file__).resolve().parents[3]
+    panel_dir = repo_root / "tests/data/descriptor/kallisto_panel"
     panel_dir.mkdir(parents=True, exist_ok=True)
 
     # Aromatics: SMILES builds for correct neutral charge + 3D conformer
@@ -166,7 +173,11 @@ def main() -> None:
     # Non-aromatics from kallisto xyz (charge-safe)
     _xyz_to_sdf(kallisto_structures / "Me.xyz", panel_dir / "methane.sdf", "methane")
     _xyz_to_sdf(kallisto_structures / "Et.xyz", panel_dir / "ethane.sdf", "ethane")
-    _xyz_to_sdf(kallisto_structures / "alanine-glycine.xyz", panel_dir / "alanine-glycine.sdf", "alanine-glycine")
+    _xyz_to_sdf(
+        kallisto_structures / "alanine-glycine.xyz",
+        panel_dir / "alanine-glycine.sdf",
+        "alanine-glycine",
+    )
 
     # Charged species (formal charge != 0): acetate anion
     _smiles_to_sdf("CC(=O)[O-]", panel_dir / "acetate.sdf", "acetate")

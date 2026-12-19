@@ -59,7 +59,7 @@ from vallis.chem._fingerprint import (
     profile_atom_pair,
     profile_morgan,
 )
-from vallis.chem.fingerprint._views import readonly_array_from_address
+from vallis.chem._views import readonly_array_from_address as _readonly_array
 
 __all__ = [
     "AtomPairGenerator",
@@ -120,6 +120,18 @@ _UNFOLDED_NUM_BITS = 2048
 # ============================================================================
 # numpy views
 # ============================================================================
+
+
+def readonly_array_from_address(
+    owner: Any,
+    layout: Callable[[], tuple[int, Sequence[int]]],
+    dtype: np.dtype[Any] | type[np.generic],
+) -> np.ndarray[Any, Any]:
+    """Return a read-only view of a fingerprint's or batch's storage.
+
+    See :func:`vallis.chem._views.readonly_array_from_address`.
+    """
+    return _readonly_array(_fingerprint._export_token, owner, layout, dtype)
 
 
 def _fingerprint_words(self: Any) -> np.ndarray[Any, Any]:

@@ -1,10 +1,11 @@
-def test_descriptor_schema_lookup_and_group_selection():
-    import oefp
+from vallis.chem import descriptor
 
-    schema = oefp.DescriptorSchema(
+
+def test_schema_lookup_and_group_selection():
+    schema = descriptor.Schema(
         [
-            oefp.DescriptorDefinition("MW", "float", group="mordred:constitutional"),
-            oefp.DescriptorDefinition("nAtom", "int", group="mordred:atom_count"),
+            descriptor.Definition("MW", "float", group="mordred:constitutional"),
+            descriptor.Definition("nAtom", "int", group="mordred:atom_count"),
         ]
     )
 
@@ -13,20 +14,18 @@ def test_descriptor_schema_lookup_and_group_selection():
     assert schema.names == ("MW", "nAtom")
 
 
-def test_descriptor_schema_equality_includes_definition_metadata():
-    import oefp
-
-    base = oefp.DescriptorSchema(
-        [oefp.DescriptorDefinition("MW", "float", group="mordred:constitutional")]
+def test_schema_equality_includes_definition_metadata():
+    base = descriptor.Schema(
+        [descriptor.Definition("MW", "float", group="mordred:constitutional")]
     )
-    same = oefp.DescriptorSchema(
-        [oefp.DescriptorDefinition("MW", "float", group="mordred:constitutional")]
+    same = descriptor.Schema(
+        [descriptor.Definition("MW", "float", group="mordred:constitutional")]
     )
-    different_group = oefp.DescriptorSchema(
-        [oefp.DescriptorDefinition("MW", "float", group="mordred:atom_count")]
+    different_group = descriptor.Schema(
+        [descriptor.Definition("MW", "float", group="mordred:atom_count")]
     )
-    different_type = oefp.DescriptorSchema(
-        [oefp.DescriptorDefinition("MW", "int", group="mordred:constitutional")]
+    different_type = descriptor.Schema(
+        [descriptor.Definition("MW", "int", group="mordred:constitutional")]
     )
 
     assert base == same
@@ -37,11 +36,11 @@ def test_descriptor_schema_equality_includes_definition_metadata():
 
 
 def test_canonical_id_changes_schema_id_and_round_trips():
-    from oefp import DescriptorDefinition, DescriptorSchema
+    from vallis.chem.descriptor import Definition, Schema
 
-    plain = DescriptorSchema([DescriptorDefinition("MW", "float", group="g")])
-    tagged = DescriptorSchema(
-        [DescriptorDefinition("MW", "float", group="g", canonical_id="quantity:exact_molecular_weight")]
+    plain = Schema([Definition("MW", "float", group="g")])
+    tagged = Schema(
+        [Definition("MW", "float", group="g", canonical_id="quantity:exact_molecular_weight")]
     )
     assert plain.schema_id != tagged.schema_id
     assert tagged.definitions[0].canonical_id == "quantity:exact_molecular_weight"

@@ -1,9 +1,12 @@
-"""Tests for Pythonic ``DescriptorBatch`` sugar."""
+"""Tests for Pythonic ``Batch`` sugar."""
+
+import pytest
+
+from vallis.chem import descriptor
 
 
 def _batch(panel_mols):
-    import oefp
-    calc = oefp.DescriptorCalculator([oefp.OpenEyePropertyDescriptorSource()])
+    calc = descriptor.Calculator([descriptor.PropertySource()])
     return calc, calc.calculate_batch(panel_mols)
 
 
@@ -42,44 +45,37 @@ def test_add_is_vertical_concat(panel_mols):
 
 
 def test_add_rejects_schema_mismatch(panel_mols):
-    import oefp
-    import pytest
-
     _, batch = _batch(panel_mols)
-    other = oefp.DescriptorCalculator([oefp.MordredDescriptorSource()]).calculate_batch(panel_mols)
+    other = descriptor.Calculator([descriptor.MordredSource()]).calculate_batch(panel_mols)
     with pytest.raises(ValueError):
         _ = batch + other
 
 
 def test_slice_returns_batch(panel_mols):
-    import oefp
     _, batch = _batch(panel_mols)
     head = batch[:2]
-    assert isinstance(head, oefp.DescriptorBatch)
+    assert isinstance(head, descriptor.Batch)
     assert head.size == 2
 
 
 def test_dict_batch_raises_regardless_of_column_count(panel_mols):
-    import oefp
-    import pytest
-
     # Two columns previously slipped through dict() as a bogus {key: key} map
     # because each row dict is a two-element iterable; assert it now raises.
-    two_col = oefp.DescriptorCalculator(
-        [(oefp.OpenEyePropertyDescriptorSource(), ["XLogP", "HBA"])]
+    two_col = descriptor.Calculator(
+        [(descriptor.PropertySource(), ["XLogP", "HBA"])]
     ).calculate_batch(panel_mols)
     assert len(two_col.schema) == 2
     with pytest.raises(TypeError):
         dict(two_col)
 
     # Zero columns and three-or-more columns must raise too (column-independent).
-    zero_col = oefp.DescriptorCalculator([]).calculate_batch(panel_mols)
+    zero_col = descriptor.Calculator([]).calculate_batch(panel_mols)
     assert len(zero_col.schema) == 0
     with pytest.raises(TypeError):
         dict(zero_col)
 
-    three_col = oefp.DescriptorCalculator(
-        [(oefp.OpenEyePropertyDescriptorSource(), ["XLogP", "HBA", "HeavyAtomCount"])]
+    three_col = descriptor.Calculator(
+        [(descriptor.PropertySource(), ["XLogP", "HBA", "HeavyAtomCount"])]
     ).calculate_batch(panel_mols)
     assert len(three_col.schema) == 3
     with pytest.raises(TypeError):

@@ -1,6 +1,6 @@
 """Lifetime guard for the CalculateBatch molecule-vector SWIG typemap.
 
-``DescriptorCalculator::CalculateBatch`` releases the GIL and dereferences the
+``Calculator::CalculateBatch`` releases the GIL and dereferences the
 borrowed molecule pointers from worker threads, so every molecule passed in must
 stay alive until the call returns. A plain ``list``/``tuple`` keeps its own
 strong reference to each element, but ``PySequence_Check`` also admits lazy
@@ -27,18 +27,14 @@ pytest.importorskip("openeye.oechem", reason="OpenEye Toolkits not installed")
 
 
 def _build_calculator():
-    """Build an OpenEye-property calculator through the native SWIG layer.
+    """Build an OpenEye-property calculator.
 
-    The Python-friendly wrapper does not exist yet, so the calculator is
-    assembled from ``oefp._native`` exactly as the Task 7 smoke test did. The
-    OpenEye property source is used because it is fast and exposes a stable
+    The OpenEye property source is used because it is fast and exposes a stable
     ``MolecularWeight`` column for value assertions.
     """
-    from oefp import _native
+    from vallis.chem import descriptor
 
-    entries = _native.DescriptorSourceEntryVector()
-    entries.push_back(_native.DescriptorSourceEntry(_native.OpenEyePropertyDescriptorSource()))
-    return _native._NativeDescriptorCalculator(entries)
+    return descriptor.Calculator([descriptor.PropertySource()])
 
 
 def _mol(smiles):
@@ -77,22 +73,22 @@ def test_calculate_batch_over_lazy_sequence():
     """A lazy sequence whose items are freed unless the typemap holds them."""
     calc = _build_calculator()
 
-    batch = calc.CalculateBatch(LazyMolSequence(["CCO", "c1ccccc1"]))
+    batch = calc.calculate_batch(LazyMolSequence(["CCO", "c1ccccc1"]))
 
-    assert batch.Size() == 2
-    assert batch.Schema().Contains("MolecularWeight")
-    assert list(batch.FloatColumn("MolecularWeight")) == _EXPECTED_MW
+    assert batch.size == 2
+    assert "MolecularWeight" in batch.schema
+    assert batch.float_column("MolecularWeight").tolist() == _EXPECTED_MW
 
 
 def test_calculate_batch_over_list_control():
     """Control: a plain list holds its own references and must also work."""
     calc = _build_calculator()
 
-    batch = calc.CalculateBatch([_mol("CCO"), _mol("c1ccccc1")])
+    batch = calc.calculate_batch([_mol("CCO"), _mol("c1ccccc1")])
 
-    assert batch.Size() == 2
-    assert batch.Schema().Contains("MolecularWeight")
-    assert list(batch.FloatColumn("MolecularWeight")) == _EXPECTED_MW
+    assert batch.size == 2
+    assert "MolecularWeight" in batch.schema
+    assert batch.float_column("MolecularWeight").tolist() == _EXPECTED_MW
 
 
 def test_calculate_batch_bad_element_still_raises():
@@ -100,7 +96,7 @@ def test_calculate_batch_bad_element_still_raises():
     calc = _build_calculator()
 
     with pytest.raises(TypeError, match="OEMolBase"):
-        calc.CalculateBatch([_mol("CCO"), object()])
+        calc.calculate_batch([_mol("CCO"), object()])
 
 
 # Child program driving CalculateBatch with a sequence that reports a length no
@@ -111,7 +107,7 @@ def test_calculate_batch_bad_element_still_raises():
 _OVERSIZED_CHILD = """
 import sys
 
-from oefp import _native
+from vallis.chem import descriptor
 
 
 class OversizedSequence:
@@ -124,12 +120,10 @@ class OversizedSequence:
         raise IndexError(index)
 
 
-entries = _native.DescriptorSourceEntryVector()
-entries.push_back(_native.DescriptorSourceEntry(_native.OpenEyePropertyDescriptorSource()))
-calc = _native._NativeDescriptorCalculator(entries)
+calc = descriptor.Calculator([descriptor.PropertySource()])
 
 try:
-    calc.CalculateBatch(OversizedSequence())
+    calc.calculate_batch(OversizedSequence())
 except (TypeError, ValueError, MemoryError, RuntimeError, OverflowError) as exc:
     print("CAUGHT", type(exc).__name__)
     sys.exit(0)
@@ -151,7 +145,7 @@ def test_calculate_batch_oversized_sequence_does_not_abort():
     The typemap now validates the length and guards the reservation, so the child
     must fail with a catchable Python exception rather than a process abort.
     """
-    repo_python = Path(__file__).resolve().parents[2] / "python"
+    repo_python = Path(__file__).resolve().parents[3] / "python"
     env = dict(os.environ)
     env["PYTHONPATH"] = os.pathsep.join(
         [str(repo_python), env["PYTHONPATH"]] if env.get("PYTHONPATH") else [str(repo_python)]

@@ -94,22 +94,54 @@ def _reference_payload(panel_dir: Path) -> dict[str, Any]:
     # (single source of truth for SchemaId equality).
     atom_schema = [
         {"name": "cn_erf", "units": "", "description": "Error-function coordination number"},
-        {"name": "cn_cov", "units": "", "description": "Covalent coordination number (electronegativity-weighted)"},
+        {
+            "name": "cn_cov",
+            "units": "",
+            "description": "Covalent coordination number (electronegativity-weighted)",
+        },
         {"name": "cn_exp", "units": "", "description": "Exponential coordination number"},
         {"name": "prox", "units": "", "description": "Proximity shell difference (scale 2-3)"},
-        {"name": "eeq", "units": "e", "description": "EEQ atomic partial charge (electronegativity equilibration)"},
-        {"name": "alp", "units": "Bohr^3", "description": "Atomic polarizability (charge-dependent, D4 method)"},
-        {"name": "vdw_rahm", "units": "Bohr", "description": "van der Waals radius (Rahm parameters)"},
-        {"name": "vdw_truhlar", "units": "Bohr", "description": "van der Waals radius (Truhlar parameters)"},
+        {
+            "name": "eeq",
+            "units": "e",
+            "description": "EEQ atomic partial charge (electronegativity equilibration)",
+        },
+        {
+            "name": "alp",
+            "units": "Bohr^3",
+            "description": "Atomic polarizability (charge-dependent, D4 method)",
+        },
+        {
+            "name": "vdw_rahm",
+            "units": "Bohr",
+            "description": "van der Waals radius (Rahm parameters)",
+        },
+        {
+            "name": "vdw_truhlar",
+            "units": "Bohr",
+            "description": "van der Waals radius (Truhlar parameters)",
+        },
     ]
 
     # Bond schema (3 Sterimol descriptors)
     # Descriptions MUST match the native C++ schema in src/kallisto_descriptors.cpp
     # (single source of truth for SchemaId equality).
     bond_schema = [
-        {"name": "sterimol_L", "units": "Bohr", "description": "Sterimol L: maximum projection along bond axis + vdW"},
-        {"name": "sterimol_B1", "units": "Bohr", "description": "Sterimol B1: minimum perpendicular radius"},
-        {"name": "sterimol_B5", "units": "Bohr", "description": "Sterimol B5: maximum perpendicular radius"},
+        {
+            "name": "sterimol_L",
+            "units": "Bohr",
+            "description": "Sterimol L: maximum projection along bond axis + vdW",
+        },
+        {
+            "name": "sterimol_B1",
+            "units": "Bohr",
+            "description": "Sterimol B1: minimum perpendicular radius",
+        },
+        {
+            "name": "sterimol_B5",
+            "units": "Bohr",
+            "description": "Sterimol B5: maximum perpendicular radius",
+        },
     ]
 
     molecules = []
@@ -216,19 +248,23 @@ def _reference_payload(panel_dir: Path) -> dict[str, Any]:
 def main() -> None:
     _apply_proxy()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--output", type=Path, required=True,
-                        help="Output JSON file path (tests/python/kallisto_references.json)")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Output JSON file path (tests/data/descriptor/kallisto_references.json)",
+    )
     parser.add_argument("--panel-dir", type=Path,
-                        help="Panel SDF directory (default: repo-relative tests/data/kallisto_panel)")
+                        help="Panel SDF directory "
+                             "(default: repo-relative tests/data/descriptor/kallisto_panel)")
     args = parser.parse_args()
 
     # Repo-relative panel dir if not specified
     if args.panel_dir:
         panel_dir = args.panel_dir
     else:
-        script_dir = Path(__file__).resolve().parent
-        repo_root = script_dir.parent.parent
-        panel_dir = repo_root / "tests/data/kallisto_panel"
+        repo_root = Path(__file__).resolve().parents[3]
+        panel_dir = repo_root / "tests/data/descriptor/kallisto_panel"
 
     payload = _reference_payload(panel_dir)
 
@@ -237,13 +273,6 @@ def main() -> None:
         json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     print(f"kallisto reference fixture written to {args.output}")
-
-    # Copy to python/oefp/ (byte-identical)
-    script_dir = Path(__file__).resolve().parent
-    repo_root = script_dir.parent.parent
-    package_copy = repo_root / "python/oefp" / args.output.name
-    package_copy.write_bytes(args.output.read_bytes())
-    print(f"Copied to {package_copy} (byte-identical)")
 
     # Report stats
     print(f"Molecules: {len(payload['molecules'])}")
