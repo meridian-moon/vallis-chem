@@ -6,6 +6,7 @@ batches must refuse to reallocate that memory while a view of it is alive.
 """
 
 import gc
+import weakref
 
 import numpy as np
 import pytest
@@ -68,6 +69,44 @@ def _batch(batch_class, make, molecules):
     return batch_class.from_molecules(molecules, make)
 
 
+def _base_chain(array):
+    """Return ``array`` and every object beneath it.
+
+    The walk follows ``ndarray.base`` and, for a memoryview, ``memoryview.obj``
+    (the exporter the memoryview was taken from), which is where a writable
+    object would surface.
+    """
+    chain = [array]
+    while True:
+        item = chain[-1]
+        if isinstance(item, np.ndarray):
+            below = item.base
+        elif isinstance(item, memoryview):
+            below = item.obj
+        else:
+            break
+        if below is None:
+            break
+        chain.append(below)
+    return chain
+
+
+def _assert_no_writable_storage(view):
+    for item in _base_chain(view):
+        # Only numpy arrays, memoryviews and bytes may sit in the chain: a
+        # ctypes array or any other exporter could hand out write access.
+        assert isinstance(item, (np.ndarray, memoryview, bytes)), type(item)
+        assert memoryview(item).readonly, type(item)
+        with pytest.raises(TypeError):
+            memoryview(item).cast("B")[0] = 0
+        # numpy builds the new array over the buffer's exporter, so this also
+        # catches a read-only memoryview that sits on a writable object.
+        rebuilt = np.ndarray(view.shape, view.dtype, buffer=item)
+        assert not rebuilt.flags.writeable
+        with pytest.raises(ValueError):
+            rebuilt.setflags(write=True)
+
+
 @pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
 def test_batch_view_cannot_be_made_writable(batch_class, make, array, address, aspirin, benzene):
     batch = _batch(batch_class, make, [aspirin, benzene])
@@ -97,6 +136,43 @@ def test_batch_view_base_cannot_be_made_writable(
         with pytest.raises(ValueError):
             base.setflags(write=True)
         base = base.base
+
+
+@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
+def test_batch_view_exposes_no_writable_storage(
+    batch_class, make, array, address, aspirin, benzene
+):
+    batch = _batch(batch_class, make, [aspirin, benzene])
+    view = getattr(batch, array)
+    before = view.copy()
+
+    _assert_no_writable_storage(view)
+    _assert_no_writable_storage(view[1:])
+    assert (getattr(batch, array) == before).all()
+
+
+@pytest.mark.parametrize(("batch_class", "make", "arrays"), BATCH_CASES)
+def test_empty_batch_views_expose_no_writable_storage(batch_class, make, arrays, aspirin):
+    batch = batch_class(make(aspirin).spec)
+
+    for array in arrays:
+        _assert_no_writable_storage(getattr(batch, array))
+
+
+def test_fingerprint_storage_cannot_be_written_through_the_base_chain():
+    fp = fingerprint.Fingerprint.from_on_bits(128, [0, 64], algorithm="unit-test")
+    view = fp.words
+
+    for item in _base_chain(view):
+        if isinstance(item, (np.ndarray, memoryview, bytes)):
+            with pytest.raises(TypeError):
+                memoryview(item).cast("B")[0] = 0
+        else:
+            # The exporter a reviewer reached as ``view.base.base.obj``.
+            with pytest.raises(TypeError):
+                item[0] = 0
+    assert fp.words.tolist() == [1, 1]
+    assert fp.popcount == 2
 
 
 def test_batch_view_write_attempt_keeps_cached_popcounts(aspirin, benzene):
@@ -202,6 +278,22 @@ def test_batch_view_outlives_its_batch(batch_class, make, array, address, aspiri
     assert (view == copy).all()
 
 
+@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
+def test_batch_view_keeps_its_owner_alive_until_released(
+    batch_class, make, array, address, aspirin, benzene
+):
+    batch = _batch(batch_class, make, [aspirin, benzene])
+    owner = weakref.ref(batch)
+    derived = getattr(batch, array)[1:]
+
+    del batch
+    gc.collect()
+    assert owner() is not None
+    del derived
+    gc.collect()
+    assert owner() is None
+
+
 @pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
 def test_fingerprint_view_cannot_be_made_writable(make, array, address, aspirin):
     fp = make(aspirin)
@@ -211,6 +303,30 @@ def test_fingerprint_view_cannot_be_made_writable(make, array, address, aspirin)
     assert view.ctypes.data == getattr(fp, address)()
     with pytest.raises(ValueError):
         view.setflags(write=True)
+
+
+@pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
+def test_fingerprint_view_exposes_no_writable_storage(make, array, address, aspirin):
+    fp = make(aspirin)
+    view = getattr(fp, array)
+    before = view.copy()
+
+    _assert_no_writable_storage(view)
+    assert (getattr(fp, array) == before).all()
+
+
+@pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
+def test_fingerprint_view_keeps_its_owner_alive_until_released(make, array, address, aspirin):
+    fp = make(aspirin)
+    owner = weakref.ref(fp)
+    derived = getattr(fp, array)[1:]
+
+    del fp
+    gc.collect()
+    assert owner() is not None
+    del derived
+    gc.collect()
+    assert owner() is None
 
 
 @pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
