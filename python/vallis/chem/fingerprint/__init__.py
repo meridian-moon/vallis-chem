@@ -59,7 +59,7 @@ from vallis.chem._fingerprint import (
     profile_atom_pair,
     profile_morgan,
 )
-from vallis.chem.fingerprint._views import readonly_array_from_address, refuse_while_exported
+from vallis.chem.fingerprint._views import readonly_array_from_address
 
 __all__ = [
     "AtomPairGenerator",
@@ -125,35 +125,35 @@ _UNFOLDED_NUM_BITS = 2048
 def _fingerprint_words(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the uint64 words, one row of ``word_count()`` words."""
     return readonly_array_from_address(
-        self, self.word_data_address(), (self.word_count(),), np.uint64
+        self, lambda: (self.word_data_address(), (self.word_count(),)), np.uint64
     )
 
 
 def _count_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the sorted uint32 indices of the nonzero counts."""
     return readonly_array_from_address(
-        self, self.index_data_address(), (self.nonzero_count,), np.uint32
+        self, lambda: (self.index_data_address(), (self.nonzero_count,)), np.uint32
     )
 
 
 def _count64_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the sorted uint64 indices of the nonzero counts."""
     return readonly_array_from_address(
-        self, self.index_data_address(), (self.nonzero_count,), np.uint64
+        self, lambda: (self.index_data_address(), (self.nonzero_count,)), np.uint64
     )
 
 
 def _count_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the uint32 counts, parallel to ``indices``."""
     return readonly_array_from_address(
-        self, self.count_data_address(), (self.nonzero_count,), np.uint32
+        self, lambda: (self.count_data_address(), (self.nonzero_count,)), np.uint32
     )
 
 
 def _sparse_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the sorted uint32 on-bit identifiers."""
     return readonly_array_from_address(
-        self, self.index_data_address(), (self.popcount,), np.uint32
+        self, lambda: (self.index_data_address(), (self.popcount,)), np.uint32
     )
 
 
@@ -161,8 +161,7 @@ def _batch_words(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the row-major uint64 word matrix, rows x words per row."""
     return readonly_array_from_address(
         self,
-        self.word_data_address(),
-        (self.size, self.words_per_fingerprint()),
+        lambda: (self.word_data_address(), (self.size, self.words_per_fingerprint())),
         np.uint64,
     )
 
@@ -170,28 +169,28 @@ def _batch_words(self: Any) -> np.ndarray[Any, Any]:
 def _batch_popcounts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of one uint32 popcount per row."""
     return readonly_array_from_address(
-        self, self.pop_count_data_address(), (self.size,), np.uint32
+        self, lambda: (self.pop_count_data_address(), (self.size,)), np.uint32
     )
 
 
 def _sparse_batch_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 indices of every row."""
     return readonly_array_from_address(
-        self, self.index_data_address(), (self.entry_count,), np.uint32
+        self, lambda: (self.index_data_address(), (self.entry_count,)), np.uint32
     )
 
 
 def _sparse_batch_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 counts, parallel to ``indices``."""
     return readonly_array_from_address(
-        self, self.count_data_address(), (self.entry_count,), np.uint32
+        self, lambda: (self.count_data_address(), (self.entry_count,)), np.uint32
     )
 
 
 def _sparse_batch_row_offsets(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the ``size + 1`` uint64 row offsets into ``indices``."""
     return readonly_array_from_address(
-        self, self.row_offset_data_address(), (self.size + 1,), np.uint64
+        self, lambda: (self.row_offset_data_address(), (self.size + 1,)), np.uint64
     )
 
 
@@ -209,12 +208,9 @@ CountBatch.row_offsets = property(_sparse_batch_row_offsets)
 SparseBatch.indices = property(_sparse_batch_indices)
 SparseBatch.row_offsets = property(_sparse_batch_row_offsets)
 
-# Append is the only wrapped method that can reallocate batch storage (the
-# reserve helpers are private C++). The fingerprint setters write in place into
-# fixed-size storage, so they stay allowed while views are alive.
-for _batch_class in (Batch, CountBatch, SparseBatch):
-    refuse_while_exported(_batch_class, "append")
-del _batch_class
+# A batch's append raises BufferError while any of these views is alive. The
+# check sits in the extension's wrappers (swig/fingerprint.i), which the flat
+# _fingerprint_ext functions reach as well as these proxy methods.
 
 # ============================================================================
 # Construction helpers
