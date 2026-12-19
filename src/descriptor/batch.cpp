@@ -1,5 +1,7 @@
 #include "vallis/chem/descriptor/batch.h"
 
+#include "vallis/chem/descriptor/detail/batch_addresses.h"
+
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -297,20 +299,6 @@ std::vector<std::string> Batch::StringColumn(const std::string& name) const {
 std::vector<std::uint8_t> Batch::ColumnValidity(const std::string& name) const {
     const auto index = Schema().IndexOf(name);
     return columns_[index].validity;
-}
-
-std::uint64_t Batch::FloatColumnDataAddress(const std::string& name) const {
-    const auto& values = Column(name, ValueKind::FLOAT).float_values;
-    return values.empty()
-               ? 0u
-               : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(values.data()));
-}
-
-std::uint64_t Batch::ColumnValidityAddress(const std::string& name) const {
-    const auto& validity = columns_[Schema().IndexOf(name)].validity;
-    return validity.empty()
-               ? 0u
-               : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(validity.data()));
 }
 
 std::vector<std::optional<Value>> Batch::RowValues(std::size_t row) const {
@@ -664,5 +652,40 @@ bool operator==(const Batch& lhs, const Batch& rhs) {
 }
 
 bool operator!=(const Batch& lhs, const Batch& rhs) { return !(lhs == rhs); }
+
+namespace detail {
+
+// Defined only in this file: batch.h befriends it, and no other translation unit can
+// complete the type, so the column blocks stay reachable only through the functions below.
+struct BatchStorage {
+    static const std::vector<double>& FloatValues(const Batch& batch, const std::string& name) {
+        return batch.Column(name, ValueKind::FLOAT).float_values;
+    }
+
+    static const std::vector<std::uint8_t>& Validity(const Batch& batch, const std::string& name) {
+        return batch.columns_[batch.Schema().IndexOf(name)].validity;
+    }
+};
+
+namespace {
+
+template <typename T>
+std::uint64_t storage_address(const std::vector<T>& storage) {
+    return storage.empty()
+               ? 0u
+               : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(storage.data()));
+}
+
+} // namespace
+
+std::uint64_t float_column_data_address(const Batch& batch, const std::string& name) {
+    return storage_address(BatchStorage::FloatValues(batch, name));
+}
+
+std::uint64_t column_validity_address(const Batch& batch, const std::string& name) {
+    return storage_address(BatchStorage::Validity(batch, name));
+}
+
+} // namespace detail
 
 } // namespace vallis::chem::descriptor

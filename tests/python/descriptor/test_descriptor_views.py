@@ -163,15 +163,66 @@ def test_schema_backed_rows_expose_no_counts_or_offsets():
         _ = batch.offsets
 
 
+@pytest.mark.parametrize(
+    ("cls", "inherited"),
+    [
+        pytest.param(descriptor.Row, ["count_data_address"], id="Row"),
+        pytest.param(
+            descriptor.Batch,
+            [
+                "count_data_address",
+                "row_offset_data_address",
+                "integer_key_data_address",
+                "float_key_data_address",
+            ],
+            id="Batch",
+        ),
+        pytest.param(
+            descriptor.AtomBatch,
+            [
+                "row_offset_data_address",
+                "atom_index_data_address",
+                "column_data_address",
+                "column_validity_address",
+            ],
+            id="AtomBatch",
+        ),
+        pytest.param(
+            descriptor.BondBatch,
+            [
+                "row_offset_data_address",
+                "bond_begin_data_address",
+                "bond_end_data_address",
+                "column_data_address",
+                "column_validity_address",
+            ],
+            id="BondBatch",
+        ),
+    ],
+)
+def test_storage_addresses_are_not_public(cls, inherited):
+    # A bare address carries no export token, so a buffer built from it would
+    # escape the append and destructor guards; only the views may use one.
+    public = [name for name in dir(cls) if "address" in name and not name.startswith("_")]
+    assert public == []
+    for name in inherited:
+        assert hasattr(cls, f"_{name}")
+    if cls is descriptor.Batch:
+        assert not hasattr(cls, "float_column_data_address")
+        assert not hasattr(cls, "column_validity_address")
+        assert hasattr(cls, "_float_column_data_address")
+        assert hasattr(cls, "_column_validity_address")
+
+
 def test_float_column_and_validity_are_views_that_keep_the_batch_alive():
     batch = _typed_batch()
     values = batch.column("MW")
     validity = batch.validity("MW")
     assert values.dtype == np.float64
     assert values.shape == (3,)
-    assert values.ctypes.data == batch.float_column_data_address("MW")
+    assert values.ctypes.data == batch._float_column_data_address("MW")
     assert validity.dtype == np.bool_
-    assert validity.ctypes.data == batch.column_validity_address("MW")
+    assert validity.ctypes.data == batch._column_validity_address("MW")
     np.testing.assert_allclose(values[[0, 2]], [46.069, 78.114])
     np.testing.assert_array_equal(validity, np.array(batch._column_validity("MW"), dtype=bool))
     _assert_no_writable_storage(values)
@@ -192,7 +243,7 @@ def test_float_column_and_validity_are_views_that_keep_the_batch_alive():
 def test_validity_is_a_view_for_every_scalar_kind(name):
     batch = _typed_batch()
     validity = batch.validity(name)
-    assert validity.ctypes.data == batch.column_validity_address(name)
+    assert validity.ctypes.data == batch._column_validity_address(name)
     np.testing.assert_array_equal(validity, np.array(batch._column_validity(name), dtype=bool))
     _assert_no_writable_storage(validity)
 

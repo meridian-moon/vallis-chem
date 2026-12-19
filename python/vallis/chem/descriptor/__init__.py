@@ -666,7 +666,7 @@ def _row_float_keys(self: Any) -> tuple[float, ...]:
 def _row_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the uint32 counts, parallel to the active keys."""
     _row_require_legacy(self)
-    return _view(self, self.count_data_address, lambda: (int(self._size()),), np.uint32)
+    return _view(self, self._count_data_address, lambda: (int(self._size()),), np.uint32)
 
 
 def _row_spec(self: Any) -> Any:
@@ -854,7 +854,7 @@ def _batch_integer_keys(self: Any) -> tuple[int, ...]:
     if _batch_value_type(self) != ValueType_INTEGER:
         return ()
     keys = _view(
-        self, self.integer_key_data_address, lambda: (int(self._entry_count()),), np.int64
+        self, self._integer_key_data_address, lambda: (int(self._entry_count()),), np.int64
     )
     return tuple(int(value) for value in keys)
 
@@ -863,7 +863,7 @@ def _batch_float_keys(self: Any) -> tuple[float, ...]:
     if _batch_value_type(self) != ValueType_FLOAT:
         return ()
     keys = _view(
-        self, self.float_key_data_address, lambda: (int(self._entry_count()),), np.float64
+        self, self._float_key_data_address, lambda: (int(self._entry_count()),), np.float64
     )
     return tuple(float(value) for value in keys)
 
@@ -871,14 +871,14 @@ def _batch_float_keys(self: Any) -> tuple[float, ...]:
 def _batch_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 counts of every row."""
     _batch_require_legacy(self)
-    return _view(self, self.count_data_address, lambda: (int(self._entry_count()),), np.uint32)
+    return _view(self, self._count_data_address, lambda: (int(self._entry_count()),), np.uint32)
 
 
 def _batch_offsets(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the ``size + 1`` uint64 row offsets into the keys."""
     _batch_require_legacy(self)
     return _view(
-        self, self.row_offset_data_address, lambda: (int(self._size()) + 1,), np.uint64
+        self, self._row_offset_data_address, lambda: (int(self._size()) + 1,), np.uint64
     )
 
 
@@ -962,7 +962,7 @@ def _batch_column(self: Any, name: str) -> np.ndarray[Any, Any]:
     if kind == ValueKind_FLOAT:
         return _view(
             self,
-            lambda: self.float_column_data_address(name),
+            lambda: self._float_column_data_address(name),
             lambda: (int(self._size()),),
             np.float64,
         )
@@ -997,7 +997,7 @@ def _batch_validity(self: Any, name: str) -> np.ndarray[Any, Any]:
     _batch_definition(self, name)
     return _view(
         self,
-        lambda: self.column_validity_address(name),
+        lambda: self._column_validity_address(name),
         lambda: (int(self._size()),),
         np.bool_,
     )
@@ -1383,7 +1383,7 @@ def _segment_bounds(batch: Any, index: int) -> tuple[int, int]:
     size = int(batch._size())
     if not isinstance(index, Integral) or index < 0 or index >= size:
         raise IndexError(f"Segment index {index} out of range [0, {size})")
-    offsets = _view(batch, batch.row_offset_data_address, lambda: (size + 1,), np.uint64)
+    offsets = _view(batch, batch._row_offset_data_address, lambda: (size + 1,), np.uint64)
     return int(offsets[index]), int(offsets[index + 1])
 
 
@@ -1395,13 +1395,13 @@ def _segment_columns(
     for column, name in enumerate(batch._schema_ptr().names):
         values = _view(
             batch,
-            partial(batch.column_data_address, column),
+            partial(batch._column_data_address, column),
             lambda: (count(),),
             np.float64,
         )
         flags = _view(
             batch,
-            partial(batch.column_validity_address, column),
+            partial(batch._column_validity_address, column),
             lambda: (count(),),
             np.uint8,
         )
@@ -1421,7 +1421,7 @@ def _atom_batch_getitem(self: Any, index: int) -> dict[str, Any]:
     start, end = _segment_bounds(self, index)
     count = lambda: int(self._atom_count())  # noqa: E731
     segment = _segment_columns(self, count, start, end)
-    indices = _view(self, self.atom_index_data_address, lambda: (count(),), np.uint32)
+    indices = _view(self, self._atom_index_data_address, lambda: (count(),), np.uint32)
     segment["atom_indices"] = indices[start:end]
     return segment
 
@@ -1436,8 +1436,8 @@ def _bond_batch_getitem(self: Any, index: int) -> dict[str, Any]:
     start, end = _segment_bounds(self, index)
     count = lambda: int(self._bond_count())  # noqa: E731
     segment = _segment_columns(self, count, start, end)
-    begin = _view(self, self.bond_begin_data_address, lambda: (count(),), np.uint32)
-    finish = _view(self, self.bond_end_data_address, lambda: (count(),), np.uint32)
+    begin = _view(self, self._bond_begin_data_address, lambda: (count(),), np.uint32)
+    finish = _view(self, self._bond_end_data_address, lambda: (count(),), np.uint32)
     segment["begin"] = begin[start:end]
     segment["end"] = finish[start:end]
     return segment

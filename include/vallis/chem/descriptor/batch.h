@@ -13,6 +13,10 @@
 
 namespace vallis::chem::descriptor {
 
+namespace detail {
+struct BatchStorage;
+} // namespace detail
+
 /// \brief Dense row-major numeric view of selected scalar descriptor columns.
 ///
 /// \c values and \c validity are both \c rows * \c columns entries in row-major order.
@@ -90,30 +94,6 @@ public:
     ///
     /// ``1`` marks a present value and ``0`` marks a missing value.
     std::vector<std::uint8_t> ColumnValidity(const std::string& name) const;
-
-    /// \brief Return the address of a float column's stored values.
-    ///
-    /// The column holds \c Size() contiguous \c double values, read in place; nothing is
-    /// copied. A missing entry holds an unspecified placeholder, so \c ColumnValidityAddress
-    /// is authoritative for which entries are present. The address is invalidated by
-    /// \c Append and by destroying the batch.
-    ///
-    /// \returns The address as an integer, or ``0`` when the batch has no rows.
-    /// \throws std::invalid_argument: When the batch is not schema-backed or the column is
-    ///         not \c Float.
-    /// \throws std::out_of_range: When the name is not in the schema.
-    std::uint64_t FloatColumnDataAddress(const std::string& name) const;
-
-    /// \brief Return the address of a scalar column's validity flags.
-    ///
-    /// The column holds \c Size() contiguous bytes, each exactly ``1`` for a present value
-    /// or ``0`` for a missing one, read in place. The address is invalidated by \c Append
-    /// and by destroying the batch.
-    ///
-    /// \returns The address as an integer, or ``0`` when the batch has no rows.
-    /// \throws std::invalid_argument: When the batch is not schema-backed.
-    /// \throws std::out_of_range: When the name is not in the schema.
-    std::uint64_t ColumnValidityAddress(const std::string& name) const;
 
     /// \brief Return one row's values in schema column order.
     ///
@@ -225,6 +205,9 @@ private:
     const DescriptorColumnBlock& Column(const std::string& name, ValueKind kind) const;
 
     friend bool operator==(const Batch& lhs, const Batch& rhs);
+    // Lets the SWIG layer's column address accessors (detail/batch_addresses.h) read the
+    // column blocks in place, so raw storage addresses stay out of the public API.
+    friend struct detail::BatchStorage;
 };
 
 bool operator==(const Batch& lhs, const Batch& rhs);

@@ -7,6 +7,7 @@
 
 %{
 #include "vallis/chem/descriptor.h"
+#include "vallis/chem/descriptor/detail/batch_addresses.h"
 #include "vallis/chem/fingerprint.h"
 #include <oechem.h>
 
@@ -700,6 +701,25 @@ VALLIS_DESCRIPTOR_RETURN_COPY(vallis::chem::descriptor::Value)
 %rename(_matrix) vallis::chem::descriptor::InverseCovariance::matrix;
 %rename(_values) vallis::chem::descriptor::NumericMatrix::values;
 %rename(_validity) vallis::chem::descriptor::NumericMatrix::validity;
+// A raw address has no export token, so a caller could build a writable or
+// longer-lived buffer from it that the Append and destructor guards cannot
+// see. The package pairs each address with a token in its read-only views
+// (counts, offsets, keys, kallisto segments); oefp's Python API kept these
+// on its private native objects too.
+%rename(_count_data_address) vallis::chem::descriptor::Row::CountDataAddress;
+%rename(_count_data_address) vallis::chem::descriptor::Batch::CountDataAddress;
+%rename(_row_offset_data_address) vallis::chem::descriptor::Batch::RowOffsetDataAddress;
+%rename(_integer_key_data_address) vallis::chem::descriptor::Batch::IntegerKeyDataAddress;
+%rename(_float_key_data_address) vallis::chem::descriptor::Batch::FloatKeyDataAddress;
+%rename(_row_offset_data_address) vallis::chem::descriptor::AtomBatch::RowOffsetDataAddress;
+%rename(_atom_index_data_address) vallis::chem::descriptor::AtomBatch::AtomIndexDataAddress;
+%rename(_column_data_address) vallis::chem::descriptor::AtomBatch::ColumnDataAddress;
+%rename(_column_validity_address) vallis::chem::descriptor::AtomBatch::ColumnValidityAddress;
+%rename(_row_offset_data_address) vallis::chem::descriptor::BondBatch::RowOffsetDataAddress;
+%rename(_bond_begin_data_address) vallis::chem::descriptor::BondBatch::BondBeginDataAddress;
+%rename(_bond_end_data_address) vallis::chem::descriptor::BondBatch::BondEndDataAddress;
+%rename(_column_data_address) vallis::chem::descriptor::BondBatch::ColumnDataAddress;
+%rename(_column_validity_address) vallis::chem::descriptor::BondBatch::ColumnValidityAddress;
 
 // The kallisto batch and Sterimol helpers below replace the C++ forms for
 // Python: kallisto_atom_batch takes several molecules, as oefp's did, and the
@@ -938,8 +958,6 @@ public:
     std::vector<std::uint8_t> BoolColumn(const std::string& name) const;
     std::vector<std::string> StringColumn(const std::string& name) const;
     std::vector<std::uint8_t> ColumnValidity(const std::string& name) const;
-    std::uint64_t FloatColumnDataAddress(const std::string& name) const;
-    std::uint64_t ColumnValidityAddress(const std::string& name) const;
     vallis::chem::descriptor::Batch Subset(const vallis::chem::descriptor::Selection& selection) const;
     vallis::chem::descriptor::NumericMatrix
     ToNumericMatrix(const vallis::chem::descriptor::Selection& selection) const;
@@ -1249,6 +1267,16 @@ std::vector<double> vallis_descriptor_kallisto_sterimol(const OEChem::OEMolBase&
         } catch (const std::invalid_argument&) {
             return false;
         }
+    }
+
+    // Column storage addresses for the package's token-backed views
+    // (Batch.column, Batch.validity); C++ keeps them in descriptor::detail.
+    std::uint64_t _float_column_data_address(const std::string& name) const {
+        return vallis::chem::descriptor::detail::float_column_data_address(*$self, name);
+    }
+
+    std::uint64_t _column_validity_address(const std::string& name) const {
+        return vallis::chem::descriptor::detail::column_validity_address(*$self, name);
     }
 
     // A copy of the batch's schema; the batch keeps no shared pointer Python
