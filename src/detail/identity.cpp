@@ -1,5 +1,7 @@
 #include "vallis/chem/detail/identity.h"
 
+#include "growth.h"
+
 #include <limits>
 #include <stdexcept>
 
@@ -12,12 +14,18 @@ void IdentityColumns::Append(std::string_view title, std::uint64_t record_index)
         throw std::length_error("Batch title data exceeds the int64 offset range.");
     }
     // Reserving first means every later step cannot throw, so a failed allocation leaves
-    // the three columns as they were.
-    title_offsets.reserve(title_offsets.size() + 1);
-    record_indices.reserve(record_indices.size() + 1);
+    // the three columns as they were. The reservations grow geometrically: an exact
+    // reserve of one more row would reallocate on every append.
+    reserve_for_append(title_offsets, title_offsets.size() + 1);
+    reserve_for_append(record_indices, record_indices.size() + 1);
     title_data.append(title);
     title_offsets.push_back(static_cast<std::int64_t>(title_data.size()));
     record_indices.push_back(record_index);
+}
+
+void IdentityColumns::Reserve(std::size_t rows) {
+    title_offsets.reserve(rows + 1);
+    record_indices.reserve(rows);
 }
 
 std::size_t IdentityColumns::Size() const { return record_indices.size(); }

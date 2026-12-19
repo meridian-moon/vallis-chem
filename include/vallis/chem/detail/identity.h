@@ -35,6 +35,13 @@ public:
     /// \throws std::length_error: When the title data would exceed the int64 offset range.
     void Append(std::string_view title, std::uint64_t record_index);
 
+    /// \brief Make room for \p rows rows in total without reallocating the offsets or
+    /// record indices.
+    ///
+    /// Title characters are not reserved, since their length is not known in advance.
+    /// Does nothing when the columns already have room for \p rows rows.
+    void Reserve(std::size_t rows);
+
     /// \brief Return the number of rows.
     std::size_t Size() const;
 

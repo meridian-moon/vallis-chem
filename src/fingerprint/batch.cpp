@@ -1,5 +1,7 @@
 #include "vallis/chem/fingerprint/batch.h"
 
+#include "growth.h"
+
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -38,10 +40,12 @@ void Batch::Append(const fingerprint::Fingerprint& fp, std::string_view title,
     }
 
     const auto& fp_words = fp.Words();
-    ReserveRows(Size() + 1);
+    // Room for the row comes first, so neither insert below can throw and leave the
+    // identity one row ahead of the data. It grows geometrically, because building a
+    // batch one row at a time is the common case.
+    chem::detail::reserve_for_append(words_, words_.size() + words_per_fingerprint_);
+    chem::detail::reserve_for_append(popcounts_, popcounts_.size() + 1);
     identity_.Append(title, record_index);
-    // The reservation above leaves room for the row, so neither of these can throw and
-    // leave the identity one row ahead of the data.
     words_.insert(words_.end(), fp_words.begin(), fp_words.end());
     popcounts_.push_back(static_cast<std::uint32_t>(popcount));
 }
@@ -114,6 +118,7 @@ void Batch::ReserveRows(std::size_t row_count) {
 
     words_.reserve(row_count * words_per_fingerprint_);
     popcounts_.reserve(row_count);
+    identity_.Reserve(row_count);
 }
 
 void Batch::ValidateFingerprint(const fingerprint::Fingerprint& fp) const {

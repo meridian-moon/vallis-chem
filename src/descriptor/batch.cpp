@@ -64,6 +64,7 @@ Batch Batch::FromDescriptorSets(const std::vector<Row>& descriptors) {
         !exposes_legacy_descriptor_storage(descriptors.front())) {
         Batch batch;
         batch.InitializeColumns(descriptors.front().SchemaPtr());
+        batch.identity_.Reserve(descriptors.size());
         for (const auto& descriptor_set : descriptors) {
             batch.Append(descriptor_set);
         }
@@ -125,6 +126,7 @@ const std::vector<std::uint64_t>& Batch::RecordIndices() const { return identity
 const chem::detail::IdentityColumns& Batch::Identity() const { return identity_; }
 
 void Batch::ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count) {
+    identity_.Reserve(row_count);
     row_offsets_.reserve(row_count + 1u);
     counts_.reserve(entry_count);
 

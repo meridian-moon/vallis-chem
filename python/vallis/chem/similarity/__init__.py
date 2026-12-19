@@ -17,12 +17,13 @@ which prepares the OpenEye runtime before the extension loads.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from typing import Any, NoReturn
 
 import numpy as np
 
-from vallis.chem import _similarity, descriptor, fingerprint
+from vallis.chem import _descriptor, _fingerprint, _similarity, descriptor, fingerprint
 from vallis.chem._similarity import (
     KernelOptions,
     Metric,
@@ -228,6 +229,46 @@ def _kernel(num_threads: int, chunk_size: int) -> Any:
     return KernelOptions(int(num_threads), int(chunk_size))
 
 
+_FINGERPRINT_STORAGE = (
+    fingerprint.Fingerprint,
+    fingerprint.CountFingerprint,
+    fingerprint.SparseFingerprint,
+    fingerprint.Batch,
+    fingerprint.CountBatch,
+    fingerprint.SparseBatch,
+)
+
+
+@contextmanager
+def _storage_held(*inputs: Any) -> Iterator[None]:
+    """Keep the storage of ``inputs`` in place while a kernel reads it.
+
+    The batch kernels release the GIL and read their inputs' storage in place,
+    so another thread could otherwise ``append`` to a batch, or delete it, and
+    free that storage under them. Each input's export token, the one a live
+    numpy view holds, makes those calls raise BufferError until the block
+    exits. Each extension counts only the tokens it issued, so every input
+    gets its token from the extension that wraps it. The tokens are taken
+    before the caller sizes its output, so the size it reads stays true for
+    the call.
+
+    The similarity extension cannot take the counts itself: each extension's
+    count table has internal linkage, so it cannot see the fingerprint or
+    descriptor extension's table.
+    """
+    tokens = []
+    try:
+        for value in inputs:
+            if isinstance(value, _FINGERPRINT_STORAGE):
+                tokens.append(_fingerprint._export_token(value))
+            else:
+                tokens.append(_descriptor._export_token(value))
+        yield
+    finally:
+        # Dropping the last reference releases each token at once.
+        tokens.clear()
+
+
 # ============================================================================
 # Comparison
 # ============================================================================
@@ -243,6 +284,10 @@ _QUERY_LIBRARY_PAIRS = (
     (fingerprint.SparseFingerprint, fingerprint.SparseBatch),
 )
 _FINGERPRINT_BATCHES = (fingerprint.Batch, fingerprint.CountBatch, fingerprint.SparseBatch)
+
+
+def _condensed_output(size: int) -> np.ndarray[Any, Any]:
+    return np.empty((size * (size - 1) // 2,), dtype=np.float64)
 
 
 def compare(
@@ -280,19 +325,21 @@ def compare(
         return float(_similarity._compare(a, b, metric, _descriptor_mode_value(descriptor_mode)))
     for query, library in _QUERY_LIBRARY_PAIRS:
         if isinstance(a, query) and isinstance(b, library):
-            output = np.empty((len(b),), dtype=np.float64)
-            _similarity._compare_into_address(
-                a, b, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
-            )
+            with _storage_held(a, b):
+                output = np.empty((len(b),), dtype=np.float64)
+                _similarity._compare_into_address(
+                    a, b, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
+                )
             return output
     if isinstance(a, descriptor.Row) and isinstance(b, descriptor.Batch):
         if _row_is_schema_backed(a) or b._is_schema_backed():
             _raise_schema_descriptor_compare_error()
         mode = _descriptor_mode_value(descriptor_mode)
-        output = np.empty((len(b),), dtype=np.float64)
-        _similarity._compare_into_address(
-            a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
-        )
+        with _storage_held(a, b):
+            output = np.empty((len(b),), dtype=np.float64)
+            _similarity._compare_into_address(
+                a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
+            )
         return output
     raise TypeError(
         "compare expects Fingerprint/Fingerprint, Fingerprint/Batch, "
@@ -358,9 +405,11 @@ def cdist(
         missing_policy = _missing_policy_value(missing)
         _require_matching_numeric_schemas(a, b)
         names = list(columns)
+        # The kernel reads these copies of the columns, not the batches, so it
+        # needs no export tokens.
         a_values, a_mask = _numeric_matrix_for(a, names)
         b_values, b_mask = _numeric_matrix_for(b, names)
-        output = np.empty((len(a), len(b)), dtype=np.float64)
+        output = np.empty((a_values.shape[0], b_values.shape[0]), dtype=np.float64)
         _similarity._cdist_numeric_into_address(
             _address(a_values),
             _address(a_mask),
@@ -381,18 +430,21 @@ def cdist(
         return output
 
     _require_default_missing(missing)
-    output = np.empty((len(a), len(b)), dtype=np.float64)
     if descriptor_pair:
         if a._is_schema_backed() or b._is_schema_backed():
             _raise_schema_descriptor_compare_error()
         mode = _descriptor_mode_value(descriptor_mode)
-        _similarity._cdist_into_address(
-            a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
-        )
+        with _storage_held(a, b):
+            output = np.empty((len(a), len(b)), dtype=np.float64)
+            _similarity._cdist_into_address(
+                a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
+            )
     else:
-        _similarity._cdist_into_address(
-            a, b, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
-        )
+        with _storage_held(a, b):
+            output = np.empty((len(a), len(b)), dtype=np.float64)
+            _similarity._cdist_into_address(
+                a, b, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
+            )
     return output
 
 
@@ -433,15 +485,16 @@ def pdist(
             "pdist expects a Batch, CountBatch, SparseBatch, or descriptor Batch input."
         )
 
-    size = len(batch)
     if columns is not None:
         if not is_descriptor:
             raise TypeError("The columns= argument is only valid for a descriptor Batch.")
         _require_default_mode_with_columns(descriptor_mode)
         missing_policy = _missing_policy_value(missing)
         names = list(columns)
+        # The kernel reads these copies of the columns, not the batch, so it
+        # needs no export token.
         values, mask = _numeric_matrix_for(batch, names)
-        output = np.empty((size * (size - 1) // 2,), dtype=np.float64)
+        output = _condensed_output(values.shape[0])
         _similarity._pdist_numeric_into_address(
             _address(values),
             _address(mask),
@@ -457,16 +510,19 @@ def pdist(
         return output
 
     _require_default_missing(missing)
-    output = np.empty((size * (size - 1) // 2,), dtype=np.float64)
     if is_descriptor:
         if batch._is_schema_backed():
             _raise_schema_descriptor_compare_error()
         mode = _descriptor_mode_value(descriptor_mode)
-        _similarity._pdist_into_address(
-            batch, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
-        )
+        with _storage_held(batch):
+            output = _condensed_output(len(batch))
+            _similarity._pdist_into_address(
+                batch, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
+            )
     else:
-        _similarity._pdist_into_address(
-            batch, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
-        )
+        with _storage_held(batch):
+            output = _condensed_output(len(batch))
+            _similarity._pdist_into_address(
+                batch, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
+            )
     return output

@@ -1,5 +1,7 @@
 #include "vallis/chem/fingerprint/count_batch.h"
 
+#include "growth.h"
+
 #include <stdexcept>
 #include <utility>
 
@@ -31,6 +33,14 @@ CountBatch CountBatch::FromFingerprints(const std::vector<CountFingerprint>& fin
     }
 
     CountBatch batch(fingerprints.front().Spec());
+    std::size_t entry_count = 0;
+    for (const auto& fp : fingerprints) {
+        entry_count += fp.Indices().size();
+    }
+    batch.indices_.reserve(entry_count);
+    batch.counts_.reserve(entry_count);
+    batch.row_offsets_.reserve(fingerprints.size() + 1);
+    batch.identity_.Reserve(fingerprints.size());
     for (const auto& fp : fingerprints) {
         batch.Append(fp);
     }
@@ -43,20 +53,18 @@ void CountBatch::Append(const CountFingerprint& fp, std::string_view title,
                         std::uint64_t record_index) {
     ValidateFingerprint(fp);
 
-    auto next_indices = indices_;
-    auto next_counts = counts_;
-    auto next_offsets = row_offsets_;
     const auto& fp_indices = fp.Indices();
     const auto& fp_counts = fp.Counts();
-    next_indices.insert(next_indices.end(), fp_indices.begin(), fp_indices.end());
-    next_counts.insert(next_counts.end(), fp_counts.begin(), fp_counts.end());
-    next_offsets.push_back(static_cast<std::uint64_t>(next_indices.size()));
-
-    // Only the moves below follow, and they cannot throw.
+    // Room for the row comes first, so nothing after the identity append can throw and
+    // a failed allocation leaves the batch as it was. Growing in place, geometrically,
+    // keeps building a batch one row at a time linear.
+    chem::detail::reserve_for_append(indices_, indices_.size() + fp_indices.size());
+    chem::detail::reserve_for_append(counts_, counts_.size() + fp_counts.size());
+    chem::detail::reserve_for_append(row_offsets_, row_offsets_.size() + 1);
     identity_.Append(title, record_index);
-    indices_ = std::move(next_indices);
-    counts_ = std::move(next_counts);
-    row_offsets_ = std::move(next_offsets);
+    indices_.insert(indices_.end(), fp_indices.begin(), fp_indices.end());
+    counts_.insert(counts_.end(), fp_counts.begin(), fp_counts.end());
+    row_offsets_.push_back(static_cast<std::uint64_t>(indices_.size()));
 }
 
 std::vector<std::string> CountBatch::Titles() const { return identity_.Titles(); }

@@ -15,11 +15,15 @@
 
 #include <oechem.h>
 
+#include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vallis::chem::test {
@@ -72,6 +76,35 @@ fingerprint::MorganOptions small_morgan() {
     return options;
 }
 
+// Counts how often a capacity changes while rows are appended one at a time. Geometric
+// growth reallocates O(log n) times over n appends; reserving exactly one more row on
+// each append reallocates every time and makes building a batch quadratic.
+class ReallocationCounter {
+public:
+    explicit ReallocationCounter(std::size_t capacity) : capacity_(capacity) {}
+
+    void Observe(std::size_t capacity) {
+        if (capacity != capacity_) {
+            ++count_;
+            capacity_ = capacity;
+        }
+    }
+
+    std::size_t Count() const { return count_; }
+
+private:
+    std::size_t capacity_;
+    std::size_t count_ = 0;
+};
+
+constexpr std::size_t GROWTH_ROWS = 2048;
+// log2(2048) is 11; the bound leaves room for any growth factor down to about 1.3.
+constexpr std::size_t MAX_REALLOCATIONS = 32;
+
+// A row count just past a power of two: growing by doubling from one row would leave
+// room for nearly twice as many, so a capacity well below that shows a reservation.
+constexpr std::size_t RESERVED_ROWS = 1025;
+
 } // namespace
 
 TEST(IdentityColumns, StartsEmptyWithOneOffset) {
@@ -121,6 +154,39 @@ TEST(IdentityColumns, TitlesKeepEmbeddedNulBytes) {
 
     EXPECT_EQ(identity.Title(0), title);
     EXPECT_EQ(identity.record_indices, (std::vector<std::uint64_t>{7}));
+}
+
+TEST(IdentityColumns, AppendGrowsGeometrically) {
+    chem::detail::IdentityColumns identity;
+    ReallocationCounter offsets(identity.title_offsets.capacity());
+    ReallocationCounter indices(identity.record_indices.capacity());
+    for (std::size_t row = 0; row < GROWTH_ROWS; ++row) {
+        identity.Append("t", row);
+        offsets.Observe(identity.title_offsets.capacity());
+        indices.Observe(identity.record_indices.capacity());
+    }
+
+    EXPECT_EQ(identity.Size(), GROWTH_ROWS);
+    EXPECT_LE(offsets.Count(), MAX_REALLOCATIONS);
+    EXPECT_LE(indices.Count(), MAX_REALLOCATIONS);
+}
+
+TEST(IdentityColumns, ReserveMakesRoomForRows) {
+    chem::detail::IdentityColumns identity;
+    identity.Append("first", 0);
+    identity.Reserve(100);
+
+    EXPECT_GE(identity.record_indices.capacity(), 100u);
+    EXPECT_GE(identity.title_offsets.capacity(), 101u);
+    const auto* offsets = identity.title_offsets.data();
+    const auto* indices = identity.record_indices.data();
+    for (std::uint64_t row = 1; row < 100; ++row) {
+        identity.Append("", row);
+    }
+    EXPECT_EQ(identity.title_offsets.data(), offsets);
+    EXPECT_EQ(identity.record_indices.data(), indices);
+    EXPECT_EQ(identity.Size(), 100u);
+    EXPECT_EQ(identity.Title(0), "first");
 }
 
 TEST(FingerprintBatchIdentity, FromMoleculesUsesTitlesAndPositions) {
@@ -193,6 +259,75 @@ TEST(FingerprintBatchIdentity, RejectedAppendLeavesIdentityUnchanged) {
     EXPECT_EQ(batch.RecordIndices(), (std::vector<std::uint64_t>{0}));
 }
 
+TEST(FingerprintBatchIdentity, AppendGrowsEveryColumnGeometrically) {
+    const auto mol = molecule("CCO", "ethanol");
+    const auto dense_fp = fingerprint::morgan(mol, small_morgan());
+    const auto sparse_fp = fingerprint::morgan_sparse(mol, small_morgan());
+    const auto count_fp = fingerprint::morgan_count(mol, small_morgan());
+    fingerprint::Batch dense(dense_fp.Spec());
+    fingerprint::SparseBatch sparse(sparse_fp.Spec());
+    fingerprint::CountBatch count(count_fp.Spec());
+
+    const std::vector<std::pair<std::string, std::function<std::size_t()>>> columns{
+        {"Batch words", [&] { return dense.Words().capacity(); }},
+        {"Batch popcounts", [&] { return dense.PopCounts().capacity(); }},
+        {"Batch record indices", [&] { return dense.RecordIndices().capacity(); }},
+        {"SparseBatch indices", [&] { return sparse.Indices().capacity(); }},
+        {"SparseBatch row offsets", [&] { return sparse.RowOffsets().capacity(); }},
+        {"SparseBatch record indices", [&] { return sparse.RecordIndices().capacity(); }},
+        {"CountBatch indices", [&] { return count.Indices().capacity(); }},
+        {"CountBatch counts", [&] { return count.Counts().capacity(); }},
+        {"CountBatch row offsets", [&] { return count.RowOffsets().capacity(); }},
+        {"CountBatch record indices", [&] { return count.RecordIndices().capacity(); }},
+    };
+    std::vector<ReallocationCounter> counters;
+    counters.reserve(columns.size());
+    for (const auto& column : columns) {
+        counters.emplace_back(column.second());
+    }
+    for (std::size_t row = 0; row < GROWTH_ROWS; ++row) {
+        dense.Append(dense_fp, "ethanol", row);
+        sparse.Append(sparse_fp, "ethanol", row);
+        count.Append(count_fp, "ethanol", row);
+        for (std::size_t index = 0; index < columns.size(); ++index) {
+            counters[index].Observe(columns[index].second());
+        }
+    }
+
+    ASSERT_EQ(dense.Size(), GROWTH_ROWS);
+    ASSERT_EQ(sparse.Size(), GROWTH_ROWS);
+    ASSERT_EQ(count.Size(), GROWTH_ROWS);
+    for (std::size_t index = 0; index < columns.size(); ++index) {
+        EXPECT_LE(counters[index].Count(), MAX_REALLOCATIONS) << columns[index].first;
+    }
+    const auto& sparse_indices = sparse_fp.Indices();
+    EXPECT_TRUE(std::equal(sparse_indices.begin(), sparse_indices.end(),
+                           sparse.RowIndices(GROWTH_ROWS - 1)));
+    const auto& counts = count_fp.Counts();
+    EXPECT_TRUE(std::equal(counts.begin(), counts.end(), count.RowCounts(GROWTH_ROWS - 1)));
+}
+
+TEST(FingerprintBatchIdentity, FromFingerprintsReservesIdentity) {
+    const auto mol = molecule("CCO", "ethanol");
+    const std::vector<fingerprint::Fingerprint> dense_fps(RESERVED_ROWS,
+                                                          fingerprint::morgan(mol, small_morgan()));
+    const std::vector<fingerprint::SparseFingerprint> sparse_fps(
+        RESERVED_ROWS, fingerprint::morgan_sparse(mol, small_morgan()));
+    const std::vector<fingerprint::CountFingerprint> count_fps(
+        RESERVED_ROWS, fingerprint::morgan_count(mol, small_morgan()));
+    const auto dense = fingerprint::Batch::FromFingerprints(dense_fps);
+    const auto sparse = fingerprint::SparseBatch::FromFingerprints(sparse_fps);
+    const auto count = fingerprint::CountBatch::FromFingerprints(count_fps);
+
+    for (const auto* identity : {&dense.Identity(), &sparse.Identity(), &count.Identity()}) {
+        EXPECT_EQ(identity->Size(), RESERVED_ROWS);
+        EXPECT_LT(identity->record_indices.capacity(), RESERVED_ROWS + RESERVED_ROWS / 2);
+        EXPECT_LT(identity->title_offsets.capacity(), RESERVED_ROWS + RESERVED_ROWS / 2);
+    }
+    EXPECT_LT(sparse.RowOffsets().capacity(), RESERVED_ROWS + RESERVED_ROWS / 2);
+    EXPECT_LT(count.RowOffsets().capacity(), RESERVED_ROWS + RESERVED_ROWS / 2);
+}
+
 TEST(FingerprintBatchIdentity, EqualityComparesIdentity) {
     const auto mol = molecule("CCO", "ethanol");
     const auto sparse_fp = fingerprint::morgan_sparse(mol, small_morgan());
@@ -251,6 +386,26 @@ TEST(DescriptorBatchIdentity, FromDescriptorSetsGetsEmptyTitlesAndPositions) {
     // Equality now sees identity: the same rows with titles are a different batch.
     EXPECT_NE(batch, calculator.CalculateBatch(pointers(mols)));
     EXPECT_EQ(batch, descriptor::Batch::FromDescriptorSets(rows));
+}
+
+TEST(DescriptorBatchIdentity, FromDescriptorSetsReservesIdentity) {
+    descriptor::Spec spec;
+    spec.value_type = descriptor::ValueType::STRING;
+    spec.source_name = "unit-test";
+    const std::vector<descriptor::Row> legacy(RESERVED_ROWS,
+                                              descriptor::Row::FromStrings(spec, {"a"}));
+    const descriptor::Calculator calculator(
+        {descriptor::SourceEntry(std::make_shared<descriptor::PropertySource>())});
+    const std::vector<descriptor::Row> typed(RESERVED_ROWS,
+                                             calculator.Compute(molecule("CCO", "ethanol")));
+
+    for (const auto& rows : {legacy, typed}) {
+        const auto batch = descriptor::Batch::FromDescriptorSets(rows);
+        const auto& identity = batch.Identity();
+        EXPECT_EQ(identity.Size(), RESERVED_ROWS);
+        EXPECT_LT(identity.record_indices.capacity(), RESERVED_ROWS + RESERVED_ROWS / 2);
+        EXPECT_LT(identity.title_offsets.capacity(), RESERVED_ROWS + RESERVED_ROWS / 2);
+    }
 }
 
 TEST(DescriptorBatchIdentity, LegacyRowsTakeTitlesThroughAppend) {
