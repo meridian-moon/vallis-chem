@@ -53,6 +53,13 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, _vallis_is_oefingerprin
 // These come before %import "io.i": SWIG reads each library file once, and a
 // file first read under %import contributes its typemaps but not the support
 // code this module's wrappers need.
+//
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of the numeric vectors. Each holds a C++
+// iterator into the vector's buffer, which a later append or resize frees.
+// Python then iterates through __getitem__, which bounds-checks every step
+// and returns elements by value. It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "stdint.i"
 %include "exception.i"
@@ -312,11 +319,54 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 %include "vallis/chem/fingerprint/sparse.h"
 %include "vallis/chem/fingerprint/bit_mapping.h"
 
-namespace std {
-%template(FingerprintVector) vector< vallis::chem::fingerprint::Fingerprint >;
-%template(CountFingerprintVector) vector< vallis::chem::fingerprint::CountFingerprint >;
-%template(SparseFingerprintVector) vector< vallis::chem::fingerprint::SparseFingerprint >;
+// The batch builders take std::vectors of fingerprints. A %template would wrap
+// std::vector itself, and its __getitem__, front, back and iterators hand
+// Python pointers into the vector's buffer that the next append or resize
+// frees. Python passes any iterable of fingerprints instead; it is copied into
+// a vector that lives only for the call, so no Python object refers into it.
+%define VALLIS_FINGERPRINT_SEQUENCE_IN(TYPE, NAME)
+%typemap(in) const std::vector< TYPE >& (std::vector< TYPE > items) {
+    // The extension uses the stable ABI, which has no PySequence_Fast macros,
+    // so the elements are read through the iterator protocol.
+    PyObject* iterator = PyObject_GetIter($input);
+    if (!iterator) {
+        SWIG_fail;
+    }
+    Py_ssize_t index = 0;
+    PyObject* item = nullptr;
+    try {
+        while ((item = PyIter_Next(iterator)) != nullptr) {
+            void* element = nullptr;
+            if (!SWIG_IsOK(SWIG_ConvertPtr(item, &element, $descriptor(TYPE*), 0)) || !element) {
+                PyErr_Format(PyExc_TypeError,
+                             "argument $argnum of $symname must be an iterable of " NAME
+                             "; item %zd is %R",
+                             index, reinterpret_cast<PyObject*>(Py_TYPE(item)));
+                break;
+            }
+            items.push_back(*static_cast<TYPE*>(element));
+            Py_DECREF(item);
+            item = nullptr;
+            ++index;
+        }
+    } catch (const std::bad_alloc&) {
+        PyErr_NoMemory();
+    }
+    Py_XDECREF(item);
+    Py_DECREF(iterator);
+    if (PyErr_Occurred()) {
+        SWIG_fail;
+    }
+    $1 = &items;
 }
+%typemap(typecheck, precedence=SWIG_TYPECHECK_VECTOR) const std::vector< TYPE >& {
+    $1 = (PySequence_Check($input) || PyIter_Check($input)) && !PyUnicode_Check($input) &&
+         !PyBytes_Check($input);
+}
+%enddef
+VALLIS_FINGERPRINT_SEQUENCE_IN(vallis::chem::fingerprint::Fingerprint, "Fingerprint")
+VALLIS_FINGERPRINT_SEQUENCE_IN(vallis::chem::fingerprint::CountFingerprint, "CountFingerprint")
+VALLIS_FINGERPRINT_SEQUENCE_IN(vallis::chem::fingerprint::SparseFingerprint, "SparseFingerprint")
 
 %include "vallis/chem/fingerprint/batch.h"
 %include "vallis/chem/fingerprint/count_batch.h"
