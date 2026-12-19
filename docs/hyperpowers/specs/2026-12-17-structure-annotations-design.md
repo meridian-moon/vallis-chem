@@ -317,7 +317,7 @@ Feature mapping:
 |---|---|
 | Domain, Repeat, Zinc finger, Motif, Region, Coiled coil, Compositional bias, Transmembrane, Intramembrane, Topological domain, Signal, Transit peptide, Propeptide, Chain, Peptide | `RegionAnnotation`, type from the table in Part 1 (Signal to `signal_peptide`, Region with description `Disordered` to `disordered`) |
 | Helix, Beta strand, Turn | `RegionAnnotation` of type `helix`, `strand`, `turn` |
-| Active site | `SiteAnnotation` of type `catalytic`; `mechanism` from the description (`Nucleophile`, `Proton donor`, `Proton acceptor`, `Charge relay system`, else the description) |
+| Active site | `SiteAnnotation` of type `catalytic`; `mechanism` from the description (the first of `Proton donor/acceptor`, `Nucleophile`, `Proton donor`, `Proton acceptor`, `Charge relay system` that the description starts with, else the description) |
 | Binding site | `SiteAnnotation` of type `binding`, with `ligand_name` and `ligand_id` |
 | Site | `SiteAnnotation` of type `site` |
 | Modified residue, Lipidation, Glycosylation | `SiteAnnotation` of type `modified_residue`, `lipidation`, `glycosylation` |

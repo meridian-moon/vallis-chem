@@ -1792,6 +1792,8 @@ git commit -m "feat: parse UniProtKB REST entries"
 
 Correction (2026-12-18): use the names and versions from the Global Constraints corrections: vallis-bio module `annotation` (`vallis::bio::annotation`, `vallis.bio.annotation`, `include/vallis/bio/annotation/`, `src/annotation/`, `swig/annotation.i`, `tests/cpp/annotation/`, `tests/python/annotation/`), vallis-chem's module `vallis::chem::annotation` (`vallis/chem/annotation/`, `annotation.i`), and vallis-chem 0.3.0 for every pin and SDK reference.
 
+Correction (2026-12-18), from Task 27's Codex gate: UniProtKB uses `Proton donor/acceptor` as an active-site description of its own, and a plain prefix match would record it as `Proton donor`. The mechanism is the first listed name the description starts with (a plain prefix match, no word-boundary rule), the list being `Proton donor/acceptor`, `Nucleophile`, `Proton donor`, `Proton acceptor`, `Charge relay system` in that order, else the description. So `Proton donor/acceptor` gives `Proton donor/acceptor`, `Proton donor; for X` gives `Proton donor`, and `Nucleophile/...` gives `Nucleophile`.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```cpp
