@@ -2,7 +2,9 @@
 
 RDKit is a test-time conformance oracle only. This script introspects
 ``rdkit.Chem.Descriptors._descList`` to emit the static C++ schema array and
-per-molecule reference values over a fixed SMILES panel.
+per-molecule reference values over a fixed SMILES panel. The checked-in
+``src/descriptor/rdkit_schema.cpp`` is the ``--cpp-output`` file after
+``clang-format -i`` with the repository's ``.clang-format``.
 """
 
 from __future__ import annotations
@@ -43,7 +45,7 @@ RDKIT_COVERAGE_SUPPLEMENT = [
     "[O-][N+](=O)c1ccc(cc1)N=Nc1ccccc1",        # nitro + azo
     # Input-normalization coverage (neutral nitro): OpenEye parses N(=O)=O with a
     # neutral hypervalent nitrogen, but RDKit normalizes it to the charged
-    # [N+](=O)[O-] form. normalize_molecule rewrites it so OEFP's charge-sensitive
+    # [N+](=O)[O-] form. normalize_molecule rewrites it so vallis-chem's charge-sensitive
     # descriptors (Gasteiger PartialCharge/PEOE_VSA/BCUT2D_CHG, fr_nitro) match
     # the RDKit reference computed on the same neutral SMILES.
     "CN(=O)=O",                                 # neutral nitromethane
@@ -462,7 +464,7 @@ def _assert_coverage(definitions: list[dict[str, Any]], rows: list[dict[str, Any
 
 def _schema_id(definitions: list[dict[str, Any]]) -> str:
     # FNV-1a over the same field layout generate_mordred_references.py uses, so
-    # the C++ DescriptorSchema::SchemaId() matches. Copy that _schema_id body
+    # the C++ descriptor::Schema::SchemaId() matches. Copy that _schema_id body
     # verbatim (it excludes `tier`, which is not a schema field).
     def append_field(text: str, value: str) -> str:
         return f"{text}{len(value.encode('utf-8'))}:{value}"
@@ -498,9 +500,8 @@ def _schema_id(definitions: list[dict[str, Any]]) -> str:
 
 
 def _cpp_kind(value_kind: str) -> str:
-    return {"bool": "DescriptorValueKind::Bool", "int": "DescriptorValueKind::Int",
-            "float": "DescriptorValueKind::Float",
-            "string": "DescriptorValueKind::String"}[value_kind]
+    return {"bool": "ValueKind::BOOL", "int": "ValueKind::INT",
+            "float": "ValueKind::FLOAT", "string": "ValueKind::STRING"}[value_kind]
 
 
 def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
@@ -510,14 +511,14 @@ def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
     defs = payload["definitions"]
     src_version = payload["source"]["version"]
     lines = [
-        '#include "oefp/rdkit_descriptors.h"', "", "#include <array>",
+        '#include "vallis/chem/descriptor/rdkit.h"', "", "#include <array>",
         "#include <memory>", "#include <string>", "#include <utility>",
-        "#include <vector>", "", "namespace OEFP {", "namespace {", "",
+        "#include <vector>", "", "namespace vallis::chem::descriptor {", "namespace {", "",
         "struct StaticRDKitDefinition {", "    const char* name;",
-        "    DescriptorValueKind value_kind;", "    const char* group;",
+        "    ValueKind value_kind;", "    const char* group;",
         "    const char* source_type;", "    const char* parameters;",
         "    const char* description;", "    const char* canonical_id;",
-        "    DescriptorPrerequisites prerequisites;", "};", "",
+        "    Prerequisites prerequisites;", "};", "",
         f"constexpr std::array<StaticRDKitDefinition, {len(defs)}> kRDKitDefinitions{{{{",
     ]
     for d in defs:
@@ -529,12 +530,12 @@ def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
             f"{int(d.get('prerequisites', 0))}u" "},")
     lines += [
         "}};", "", "} // namespace", "",
-        "std::shared_ptr<const DescriptorSchema> RDKitDescriptorSchema() {",
-        "    static const std::shared_ptr<const DescriptorSchema> schema = [] {",
-        "        std::vector<DescriptorDefinition> definitions;",
+        "std::shared_ptr<const descriptor::Schema> rdkit_schema() {",
+        "    static const std::shared_ptr<const descriptor::Schema> schema = [] {",
+        "        std::vector<descriptor::Definition> definitions;",
         "        definitions.reserve(kRDKitDefinitions.size());",
         "        for (const auto& item : kRDKitDefinitions) {",
-        "            DescriptorDefinition definition;",
+        "            descriptor::Definition definition;",
         "            definition.name = item.name;",
         "            definition.value_kind = item.value_kind;",
         "            definition.group = item.group;",
@@ -547,10 +548,10 @@ def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
         "            definition.prerequisites = item.prerequisites;",
         "            definitions.push_back(std::move(definition));",
         "        }",
-        "        return std::make_shared<const DescriptorSchema>(std::move(definitions));",
+        "        return std::make_shared<const descriptor::Schema>(std::move(definitions));",
         "    }();",
         "    return schema;",
-        "}", "", "} // namespace OEFP", "",
+        "}", "", "} // namespace vallis::chem::descriptor", "",
     ]
     output.write_text("\n".join(lines), encoding="utf-8")
 
@@ -559,7 +560,7 @@ def main() -> None:
     _apply_proxy()
     parser = argparse.ArgumentParser()
     parser.add_argument("--descriptor-source",
-                        default=os.environ.get("OEFP_RDKIT_SOURCE_ID", "rdkit-2026.03.3"))
+                        default=os.environ.get("VALLIS_CHEM_RDKIT_SOURCE_ID", "rdkit-2026.03.3"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cpp-output", type=Path)
     parser.add_argument("--allow-rdkit-version-mismatch", action="store_true",

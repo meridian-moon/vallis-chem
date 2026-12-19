@@ -1,8 +1,9 @@
 """Generate kallisto parameter tables as C++ data arrays.
 
 kallisto (Apache 2.0, AstraZeneca; Caldeweyher, Meli, Pracht) atomic parameter
-tables ported verbatim for use in OEFP (MIT). This script imports kallisto's
-data module and emits C++ constexpr arrays in namespace OEFP::kallisto.
+tables ported verbatim for use in vallis-chem (MIT). This script imports
+kallisto's data module and emits C++ const arrays in namespace
+vallis::chem::descriptor::detail.
 
 See THIRD_PARTY_NOTICES for kallisto license details.
 """
@@ -85,7 +86,7 @@ def _emit_cpp_array_3d(name: str, data: Any, dtype: str, dim1: int, dim2: int, d
 
 
 def _generate_cpp_data(output: Path) -> None:
-    """Generate the C++ data file src/kallisto_data.cpp."""
+    """Generate the C++ data file src/descriptor/kallisto_data.cpp."""
     import kallisto.data
     import kallisto.data.alpha
     import kallisto.data.vdw
@@ -101,6 +102,7 @@ def _generate_cpp_data(output: Path) -> None:
         "//   AstraZeneca; Caldeweyher, Meli, Pracht",
         "//   https://github.com/AstraZeneca/kallisto",
         f"// kallisto version: {EXPECTED_KALLISTO_VERSION}",
+        "// See THIRD_PARTY_NOTICES for license details.",
         "//",
         "// INDEXING CONVENTION:",
         "//   - All tables except chemical_symbols and vdw_* are indexed [Z-1]",
@@ -108,10 +110,9 @@ def _generate_cpp_data(output: Path) -> None:
         "//   - chemical_symbols is indexed [Z] (length 119, index 0 = \"X\")",
         "//   - vdw_rahm and vdw_truhlar are Z-indexed [Z] (length 87, index 0 = sentinel)",
         "",
-        '#include "oefp/kallisto_data.h"',
+        '#include "vallis/chem/descriptor/detail/kallisto_data.h"',
         "",
-        "namespace OEFP {",
-        "namespace kallisto {",
+        "namespace vallis::chem::descriptor::detail {",
         "",
         "// BOHR_RADIUS_ANGSTROM is defined inline in the header",
         "",
@@ -228,15 +229,14 @@ def _generate_cpp_data(output: Path) -> None:
     lines.extend(_emit_cpp_array_1d("VDW_TRUHLAR", vdw_truhlar, "double"))
     lines.append("")
 
-    lines.append("} // namespace kallisto")
-    lines.append("} // namespace OEFP")
+    lines.append("} // namespace vallis::chem::descriptor::detail")
     lines.append("")
 
     output.write_text("\n".join(lines), encoding="utf-8")
 
 
 def _generate_cpp_header(output: Path) -> None:
-    """Generate the C++ header include/oefp/kallisto_data.h."""
+    """Generate the C++ header include/vallis/chem/descriptor/detail/kallisto_data.h."""
     import kallisto.units
 
     lines = [
@@ -251,11 +251,10 @@ def _generate_cpp_header(output: Path) -> None:
         "// All tables are defined as const globals in the implementation; this header",
         "// provides visibility to translation units that include it.",
         "",
-        "#ifndef OEFP_KALLISTO_DATA_H",
-        "#define OEFP_KALLISTO_DATA_H",
+        "#ifndef VALLIS_DESCRIPTOR_DETAIL_KALLISTO_DATA_H",
+        "#define VALLIS_DESCRIPTOR_DETAIL_KALLISTO_DATA_H",
         "",
-        "namespace OEFP {",
-        "namespace kallisto {",
+        "namespace vallis::chem::descriptor::detail {",
         "",
         "// Bohr radius in Angstrom (defined inline)",
         f"inline constexpr double BOHR_RADIUS_ANGSTROM = {kallisto.units.Bohr};",
@@ -293,10 +292,9 @@ def _generate_cpp_header(output: Path) -> None:
         "extern const double VDW_RAHM[87];",
         "extern const double VDW_TRUHLAR[87];",
         "",
-        "} // namespace kallisto",
-        "} // namespace OEFP",
+        "} // namespace vallis::chem::descriptor::detail",
         "",
-        "#endif // OEFP_KALLISTO_DATA_H",
+        "#endif // VALLIS_DESCRIPTOR_DETAIL_KALLISTO_DATA_H",
         "",
     ]
     output.write_text("\n".join(lines), encoding="utf-8")
@@ -306,10 +304,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate kallisto parameter tables as C++ data arrays."
     )
-    parser.add_argument("--output", type=Path, required=True,
-                        help="Path to the output C++ source file (e.g., src/kallisto_data.cpp)")
-    parser.add_argument("--header", type=Path, required=True,
-                        help="Path to the output C++ header file (e.g., include/oefp/kallisto_data.h)")
+    parser.add_argument(
+        "--output", type=Path, required=True,
+        help="Path to the output C++ source file (e.g., src/descriptor/kallisto_data.cpp)")
+    parser.add_argument(
+        "--header", type=Path, required=True,
+        help="Path to the output C++ header file "
+             "(e.g., include/vallis/chem/descriptor/detail/kallisto_data.h)")
     args = parser.parse_args()
 
     print(f"Generating kallisto data tables (version {EXPECTED_KALLISTO_VERSION})...")

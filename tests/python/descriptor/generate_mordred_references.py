@@ -2,6 +2,8 @@
 
 This script uses the local Mordred checkout with compatibility shims for the
 newer NumPy and NetworkX versions in the default development environment.
+The checked-in ``src/descriptor/mordred_schema.cpp`` is the ``--cpp-output``
+file after ``clang-format -i`` with the repository's ``.clang-format``.
 """
 
 from __future__ import annotations
@@ -322,10 +324,10 @@ def _reference_payload(mordred_source: Path, descriptor_source: str) -> dict[str
 
 def _cpp_kind(value_kind: str) -> str:
     return {
-        "bool": "DescriptorValueKind::Bool",
-        "int": "DescriptorValueKind::Int",
-        "float": "DescriptorValueKind::Float",
-        "string": "DescriptorValueKind::String",
+        "bool": "ValueKind::BOOL",
+        "int": "ValueKind::INT",
+        "float": "ValueKind::FLOAT",
+        "string": "ValueKind::STRING",
     }[value_kind]
 
 
@@ -336,7 +338,7 @@ def _cpp_string(value: str) -> str:
 def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
     definitions = payload["definitions"]
     lines = [
-        '#include "oefp/mordred.h"',
+        '#include "vallis/chem/descriptor/mordred.h"',
         "",
         "#include <array>",
         "#include <memory>",
@@ -344,18 +346,18 @@ def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
         "#include <utility>",
         "#include <vector>",
         "",
-        "namespace OEFP {",
+        "namespace vallis::chem::descriptor {",
         "namespace {",
         "",
         "struct StaticMordredDefinition {",
         "    const char* name;",
-        "    DescriptorValueKind value_kind;",
+        "    ValueKind value_kind;",
         "    const char* group;",
         "    const char* source_type;",
         "    const char* parameters;",
         "    const char* description;",
         "    const char* canonical_id;",
-        "    DescriptorPrerequisites prerequisites;",
+        "    Prerequisites prerequisites;",
         "};",
         "",
         f"constexpr std::array<StaticMordredDefinition, {len(definitions)}> kMordredDefinitions{{{{",
@@ -379,12 +381,12 @@ def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
             "",
             "} // namespace",
             "",
-            "std::shared_ptr<const DescriptorSchema> MordredDescriptorSchema() {",
-            "    static const std::shared_ptr<const DescriptorSchema> schema = [] {",
-            "        std::vector<DescriptorDefinition> definitions;",
+            "std::shared_ptr<const descriptor::Schema> mordred_schema() {",
+            "    static const std::shared_ptr<const descriptor::Schema> schema = [] {",
+            "        std::vector<descriptor::Definition> definitions;",
             "        definitions.reserve(kMordredDefinitions.size());",
             "        for (const auto& item : kMordredDefinitions) {",
-            "            DescriptorDefinition definition;",
+            "            descriptor::Definition definition;",
             "            definition.name = item.name;",
             "            definition.value_kind = item.value_kind;",
             "            definition.group = item.group;",
@@ -397,12 +399,12 @@ def _write_cpp_schema(payload: dict[str, Any], output: Path) -> None:
             "            definition.prerequisites = item.prerequisites;",
             "            definitions.push_back(std::move(definition));",
             "        }",
-            "        return std::make_shared<const DescriptorSchema>(std::move(definitions));",
+            "        return std::make_shared<const descriptor::Schema>(std::move(definitions));",
             "    }();",
             "    return schema;",
             "}",
             "",
-            "} // namespace OEFP",
+            "} // namespace vallis::chem::descriptor",
             "",
         ]
     )
@@ -414,12 +416,12 @@ def main() -> None:
     parser.add_argument(
         "--mordred-source",
         type=Path,
-        default=Path(os.environ.get("OEFP_MORDRED_SOURCE", DEFAULT_MORDRED_SOURCE)),
+        default=Path(os.environ.get("VALLIS_CHEM_MORDRED_SOURCE", DEFAULT_MORDRED_SOURCE)),
         help="Local Mordred source checkout to import.",
     )
     parser.add_argument(
         "--descriptor-source",
-        default=os.environ.get("OEFP_MORDRED_SOURCE_ID", "local-mordred-1.2.0"),
+        default=os.environ.get("VALLIS_CHEM_MORDRED_SOURCE_ID", "local-mordred-1.2.0"),
         help="Stable source identifier recorded in the fixture.",
     )
     parser.add_argument("--output", type=Path, required=True)
