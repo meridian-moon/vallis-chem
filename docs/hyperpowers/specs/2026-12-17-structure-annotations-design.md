@@ -25,7 +25,7 @@ Out of scope:
 
 - C++17, CMake 3.26 or newer, SWIG 4.4.1 or newer, Python 3.11 or newer, OpenEye Toolkits 2026.1 linked shared, as in both repositories today.
 - MolAnnotation is part of the single `libvallis_chem` and gets its own SWIG extension, `_MolAnnotation_ext`, beside `_MolIO_ext` and `_MolHealth_ext`. Its headers and `MolAnnotation.i` ship in the SDK, and vallis-bio `%import`s it, following the record "vallis-bio links a shared vallis-chem library".
-- Names follow the record "RDKit-style Mol module names under a vallis namespace": `Vallis::MolAnnotation`, `vallis.chem.MolAnnotation`, headers under `vallis/chem/MolAnnotation/`; `Vallis::StructureAnnotation`, `vallis.bio.StructureAnnotation`, headers under `vallis/bio/StructureAnnotation/`.
+- Names follow the record "Lowercase module names under vallis::chem" (which replaced the RDKit-style record on main during this work; renamed on 2026-12-18 at the user's choice): `vallis::chem::annotation`, `vallis.chem.annotation`, headers under `vallis/chem/annotation/`; `vallis::bio::annotation`, `vallis.bio.annotation`, headers under `vallis/bio/annotation/`.
 - Annotation classes are named `<Kind>Annotation`. C++ classes and methods are PascalCase, free functions lower_snake_case, constants CAPITAL_SNAKE_CASE, variables lower_snake_case. Doxygen comments in reStructuredText-compatible form.
 - Logic is C++ with thin Python bindings, following the record "C++ first". The UniProtKB fetch helper is the one Python-only part.
 - nlohmann/json stays a private dependency, used only in `.cpp` files: vallis-chem already fetches it; vallis-bio fetches it the same way.
