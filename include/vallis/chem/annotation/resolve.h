@@ -110,10 +110,24 @@ private:
 /// atom key with an ``alt_loc`` selects that alternate location only. A REFERENCE_RANGE
 /// resolves through every sequence map of its reference (only maps of the target's chain and
 /// component when they are set), visiting only the reference positions that the maps' MATCH
-/// runs carry. The residue name of each map key selects atoms
-/// in the same way, and ``atom_name`` selects that atom name in each residue, which, as for
-/// a RESIDUE, includes every alternate location of it. POINT and COMPONENT targets resolve
-/// to nothing. A target is unresolved when it names an absent atom or residue, a residue name
+/// runs carry. The residue name of each map key selects atoms in the same way, and
+/// ``atom_name`` selects that atom name in each residue, which, as for a RESIDUE, includes
+/// every alternate location of it. POINT and COMPONENT targets resolve to nothing.
+///
+/// Targets about residues the structure lacks are not unresolved. A reference position that
+/// a map's MATCH run aligns to an unobserved construct residue covers no atoms, so a
+/// REFERENCE_RANGE resolves to the atoms of its observed positions, to none when all its
+/// aligned positions are unobserved, and is unresolved only when no map aligns any of its
+/// positions. A RESIDUE_RANGE that finds no residue, and a residue key (RESIDUE target or
+/// FRAGMENT member) whose residue is absent, resolve to no atoms when the residues lie within
+/// one run of unobserved construct positions of a map of their chain (and component, when
+/// set), with blank insertion codes. Unobserved positions carry no author numbers, so they are
+/// counted from the nearest observed neighbour (from the one before the run when there is
+/// one), as expression tags are when a construct is built, and stay below the observed residue
+/// after the run; a header's expression-tag segments and SEQADV insertions on unobserved
+/// residues resolve this way.
+///
+/// Otherwise a target is unresolved when it names an absent atom or residue, a residue name
 /// that matches no atom where it points (``residue name <name> does not match <actual>``,
 /// with the names present joined by ``/``), a reference with no sequence map, or a conformer
 /// at or beyond the conformer count (``NumConfs`` for a multi-conformer molecule, else 1).

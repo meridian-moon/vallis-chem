@@ -511,6 +511,97 @@ TEST(Resolve, ResidueNamesSelectAtomsAtMicroheterogeneousPositions) {
     EXPECT_EQ(resolution.Unresolved()[2].reason, "residue name GLY does not match THR");
 }
 
+TEST(Resolve, TargetsOnUnobservedResiduesResolveToNothing) {
+    // A map of crambin chain A onto an 8-letter reference: construct positions 1 and 2 are
+    // unobserved, 3 and 4 are A:1 and A:2, 5 is unobserved, 6 is A:3 and 7 is unobserved;
+    // reference position 8 is aligned to nothing.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "TTTTCTCC");
+    std::vector<ConstructResidue> residues(7);
+    for (const auto& [position, number] :
+         {std::make_pair(2, 1), std::make_pair(3, 2), std::make_pair(5, 3)}) {
+        ConstructResidue& slot = residues[static_cast<std::size_t>(position)];
+        slot.observed = true;
+        slot.key = residue("A", number);
+    }
+    set.AddSequenceMap(SequenceMap("ref", "A", "",
+                                   {{RunType::MATCH, 1, 1, 7}, {RunType::REFERENCE_ONLY, 8, -1, 1}},
+                                   residues));
+
+    const std::string unobserved = add_note(set, {Target::ReferenceRange("ref", 1, 2)});
+    Target ca = Target::ReferenceRange("ref", 5, 5);
+    ca.atom_name = "CA";
+    const std::string unobserved_atom = add_note(set, {ca});
+    const std::string mixed = add_note(set, {Target::ReferenceRange("ref", 2, 3)});
+    const std::string unobserved_and_unaligned =
+        add_note(set, {Target::ReferenceRange("ref", 7, 8)});
+    // Author numbers -1 and 0 are counted back from A:1 over the two unobserved positions.
+    const std::string before_first = add_note(set, {Target::ResidueRange("A", -1, ' ', 0, ' ')});
+    const std::string unobserved_residue = add_note(set, {Target::Residue(residue("A", 0))});
+    ResolveOptions strict;
+    strict.strict = true;
+    EXPECT_NO_THROW(resolve(set, mol, strict));
+
+    const std::string unaligned = add_note(set, {Target::ReferenceRange("ref", 8, 8)});
+    const std::string beyond_run = add_note(set, {Target::ResidueRange("A", -2, ' ', 0, ' ')});
+    const std::string elsewhere = add_note(set, {Target::ResidueRange("B", -1, ' ', 0, ' ')});
+    const std::string residue_beyond_run = add_note(set, {Target::Residue(residue("A", -2))});
+    const Resolution resolution = resolve(set, mol);
+    EXPECT_TRUE(resolution.AtomsFor(unobserved).empty());
+    EXPECT_TRUE(resolution.AtomsFor(unobserved_atom).empty());
+    EXPECT_TRUE(resolution.AtomsFor(unobserved_and_unaligned).empty());
+    EXPECT_TRUE(resolution.AtomsFor(before_first).empty());
+    EXPECT_TRUE(resolution.AtomsFor(unobserved_residue).empty());
+    EXPECT_EQ(resolution.AtomsFor(mixed), positions_where(mol, in_residue("A", 1)));
+    std::vector<std::string> unresolved;
+    for (const UnresolvedTarget& target : resolution.Unresolved()) {
+        unresolved.push_back(target.annotation_id + ": " + target.reason);
+    }
+    EXPECT_EQ(unresolved,
+              (std::vector<std::string>{
+                  unaligned + ": no residue ref:8-8", beyond_run + ": no residue A:-2-0",
+                  elsewhere + ": no residue B:-1-0", residue_beyond_run + ": no residue A:-2"}));
+}
+
+TEST(Resolve, HeaderAnnotationsOnAbsentResiduesAreNotUnresolved) {
+    // 2BUK's header lists residues 1-12 of entity 1 as missing.
+    OEChem::OEGraphMol buk;
+    read_test_molecule(buk, "mmcif/2buk.cif.gz");
+    AnnotationSet buk_set;
+    annotate_from_header(buk, buk_set);
+    ResolveOptions strict;
+    strict.strict = true;
+    EXPECT_NO_THROW(resolve(buk_set, buk, strict));
+
+    // 1IEP's SEQADV rows name the cloning artifacts A and B 223-228, of which 223 and 224 are
+    // unobserved, as insertions on those residues.
+    OEChem::OEGraphMol iep;
+    read_test_molecule(iep, "1IEP.pdb");
+    AnnotationSet iep_set;
+    annotate_from_header(iep, iep_set);
+    EXPECT_NO_THROW(resolve(iep_set, iep, strict));
+
+    // 2RH1 has seven unobserved expression-tag residues (A -6 to 0) and two missing runs; its
+    // three engineered mutations name references the set does not hold.
+    OEChem::OEGraphMol rh1;
+    read_test_molecule(rh1, "mmcif/2rh1.cif.gz");
+    AnnotationSet rh1_set;
+    annotate_from_header(rh1, rh1_set);
+    std::vector<std::string> unresolved;
+    const Resolution rh1_resolution = resolve(rh1_set, rh1);
+    for (const UnresolvedTarget& target : rh1_resolution.Unresolved()) {
+        const Annotation annotation = rh1_set.Get(target.annotation_id);
+        unresolved.push_back(annotation.GetType() + ": " + target.reason);
+    }
+    EXPECT_EQ(unresolved, (std::vector<std::string>{
+                              "substitution: no sequence map for UniProtKB:P07550",
+                              "substitution: no sequence map for UniProtKB:P00720",
+                              "substitution: no sequence map for UniProtKB:P00720",
+                          }));
+}
+
 TEST(Resolve, MapResidueNameMismatchIsReported) {
     // The map names A:2 GLY, but the structure holds SER and THR there.
     const Microheterogeneous structure;

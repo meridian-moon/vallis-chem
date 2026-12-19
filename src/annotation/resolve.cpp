@@ -306,8 +306,7 @@ private:
         return false;
     }
 
-    bool FindResidue(const ResidueKey& key, std::vector<AtomPosition>& out,
-                     std::string& reason) const {
+    bool FindResidue(const ResidueKey& key, std::vector<AtomPosition>& out, std::string& reason) {
         bool found = false;
         std::string mismatch;
         const bool searched = ForEachComponent(key.component, [&](const std::string& tag) {
@@ -330,6 +329,9 @@ private:
             reason = ConformerReason();
         } else if (!mismatch.empty()) {
             reason = mismatch;
+        } else if (OnUnobservedResidues(key.component, key.chain, key.number, key.insertion_code,
+                                        key.number, key.insertion_code)) {
+            return true;
         } else {
             reason = "no residue " + residue_path(key);
         }
@@ -337,7 +339,7 @@ private:
     }
 
     bool FindResidueRange(const Target& target, std::vector<AtomPosition>& out,
-                          std::string& reason) const {
+                          std::string& reason) {
         const auto first = residue_order(target.begin_number, target.begin_insertion_code);
         const auto last = residue_order(target.end_number, target.end_insertion_code);
         const std::size_t before = out.size();
@@ -352,10 +354,80 @@ private:
             }
         });
         if (out.size() == before) {
+            if (searched && OnUnobservedResidues(target.component, target.chain,
+                                                 target.begin_number, target.begin_insertion_code,
+                                                 target.end_number, target.end_insertion_code)) {
+                return true;
+            }
             reason = searched ? "no residue " + range_path(target) : ConformerReason();
             return false;
         }
         return true;
+    }
+
+    /// True when residues ``begin`` to ``end`` lie within one run of unobserved construct
+    /// positions of a map of the chain (and component, when set), so they are residues the
+    /// structure lacks rather than residues it does not know. Unobserved positions have no
+    /// author numbers; they are counted from the nearest observed neighbour, as
+    /// build_construct counts expression tags, and stay below the observed residue that
+    /// follows the run.
+    bool OnUnobservedResidues(const std::string& component, const std::string& chain, int begin,
+                              char begin_insertion_code, int end, char end_insertion_code) {
+        if (!is_blank(begin_insertion_code) || !is_blank(end_insertion_code)) {
+            return false;
+        }
+        if (!unobserved_runs_built_) {
+            BuildUnobservedRuns();
+            unobserved_runs_built_ = true;
+        }
+        const auto runs = unobserved_runs_.find(chain);
+        if (runs == unobserved_runs_.end()) {
+            return false;
+        }
+        return std::any_of(runs->second.begin(), runs->second.end(), [&](const UnobservedRun& run) {
+            return (component.empty() || run.component == component) && run.low <= begin &&
+                   end <= run.high;
+        });
+    }
+
+    void BuildUnobservedRuns() {
+        for (const SequenceMap& map : set_.SequenceMaps()) {
+            const std::vector<ConstructResidue>& residues = map.GetResidues();
+            std::size_t first = 0;
+            while (first < residues.size()) {
+                if (residues[first].observed) {
+                    ++first;
+                    continue;
+                }
+                std::size_t end = first;
+                while (end < residues.size() && !residues[end].observed) {
+                    ++end;
+                }
+                const ResidueKey* left = first > 0 ? &residues[first - 1].key : nullptr;
+                const ResidueKey* right = end < residues.size() ? &residues[end].key : nullptr;
+                const auto length = static_cast<std::int64_t>(end - first);
+                first = end;
+                if (left == nullptr && right == nullptr) {
+                    continue; // Nothing observed to count from.
+                }
+                // 64-bit, so counting from a number near the int limits cannot overflow.
+                std::int64_t low = 0;
+                std::int64_t high = 0;
+                if (left != nullptr) {
+                    low = std::int64_t{left->number} + 1;
+                    high = std::int64_t{left->number} + length;
+                } else {
+                    low = std::int64_t{right->number} - length;
+                    high = std::int64_t{right->number} - 1;
+                }
+                if (right != nullptr) {
+                    high = std::min(high, std::int64_t{right->number} - 1);
+                }
+                if (low <= high) {
+                    unobserved_runs_[map.GetChain()].push_back({map.GetComponent(), low, high});
+                }
+            }
+        }
     }
 
     const std::vector<SequenceMap>& MapsFor(const std::string& reference_id) {
@@ -374,7 +446,8 @@ private:
         bool any_map = false;
         bool searched = false;
         bool conformer_skipped = false;
-        std::string failure; // The first residue found without the requested atoms.
+        bool unobserved = false; // Some position is aligned to an unobserved residue.
+        std::string failure;     // The first residue found without the requested atoms.
         const std::size_t before = out.size();
         // 64-bit bounds, so a range ending at INT_MAX neither overflows nor wraps.
         const std::int64_t first = target.begin;
@@ -397,6 +470,13 @@ private:
                 for (std::int64_t position = low; position <= high; ++position) {
                     ResidueKey key;
                     if (!map.ReferenceToResidue(static_cast<int>(position), key)) {
+                        // Inside a MATCH run, so the position is aligned to a construct
+                        // residue the structure lacks: it covers no atoms, and is not absent.
+                        if (ForEachComponent(map.GetComponent(), [](const std::string&) {})) {
+                            unobserved = true;
+                        } else {
+                            conformer_skipped = true;
+                        }
                         continue;
                     }
                     const bool visited =
@@ -428,6 +508,8 @@ private:
         if (out.size() == before) {
             if (!failure.empty()) {
                 reason = failure;
+            } else if (unobserved) {
+                return true;
             } else if (conformer_skipped && !searched) {
                 reason = ConformerReason();
             } else {
@@ -454,7 +536,7 @@ private:
     }
 
     bool FindResidues(const std::vector<ResidueKey>& keys, std::vector<AtomPosition>& out,
-                      std::string& reason) const {
+                      std::string& reason) {
         bool all_found = true;
         for (const ResidueKey& key : keys) {
             std::string member_reason;
@@ -539,6 +621,15 @@ private:
         chains_;
     std::unordered_map<std::string, std::vector<AtomPosition>> component_atoms_;
     std::unordered_map<std::string, std::vector<SequenceMap>> maps_;
+    /// A run of unobserved construct positions with its estimated author numbers.
+    struct UnobservedRun {
+        std::string component;
+        std::int64_t low = 0;
+        std::int64_t high = 0;
+    };
+    /// Unobserved runs of every map by chain, built on the first residue range that needs them.
+    std::unordered_map<std::string, std::vector<UnobservedRun>> unobserved_runs_;
+    bool unobserved_runs_built_ = false;
 };
 
 } // namespace detail
