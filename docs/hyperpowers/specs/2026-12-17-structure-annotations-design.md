@@ -208,7 +208,7 @@ Annotations from different sources or calls are kept side by side, not merged: a
 | `missing_residues` | contiguous runs per chain and model become `MissingAnnotation`s of type `residues`, with the reference range in `entity:<id>` when known |
 | `missing_atoms` | a `MissingAnnotation` of type `atoms` per residue |
 | `helices`, `sheets` | `RegionAnnotation`s of type `helix` and `strand` over residue ranges |
-| `connections` | `ConnectionAnnotation`s: `disulf` to `disulfide`, `covale` to `covalent`, `metalc` to `metal_coordination`, with the distance when given |
+| `connections` | `ConnectionAnnotation`s: `disulf` to `disulfide`, `covale` to `covalent`, `metalc` to `metal_coordination`, with the distance when given; a record whose partner lies in a symmetry mate (operator other than identity) is skipped, since targets cannot name a symmetry operator |
 | `modres` | a `SiteAnnotation` of type `modified_residue` with the standard residue name |
 | `sites` | a `SiteAnnotation` of type `binding` for each SITE whose description names a binding residue, else type `site`, with the evidence and description |
 | `cispeps` | a plain `Annotation` of kind `cis_peptide` with the angle |
