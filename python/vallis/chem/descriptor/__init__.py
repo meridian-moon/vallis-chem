@@ -760,6 +760,12 @@ def _batch_init(
     """
     if schema is None or rows is None:
         raise TypeError("Batch objects are created by Batch.from_descriptors().")
+    _swig_batch_init(self, schema, _native_rows(schema, rows, row_ids))
+
+
+def _native_rows(
+    schema: Any, rows: Sequence[Mapping[str, Any]], row_ids: Sequence[str] | None
+) -> list[Any]:
     row_values = [_native_values(schema, row) for row in rows]
     if row_ids is not None and len(row_ids) != len(row_values):
         raise ValueError("Batch row_ids length must match row count.")
@@ -769,7 +775,28 @@ def _batch_init(
         row = Row.__new__(Row)
         _swig_row_init(row, schema, values, row_id)
         native_rows.append(row)
-    _swig_batch_init(self, schema, native_rows)
+    return native_rows
+
+
+def _rebuilt_batch(
+    schema: Any,
+    rows: Sequence[Mapping[str, Any]],
+    row_ids: Sequence[str],
+    titles: Sequence[str],
+    record_indices: Sequence[int],
+) -> Any:
+    """Build a schema-backed batch from rows taken out of existing batches.
+
+    Slicing and concatenation go through this rather than ``Batch(...)``, which
+    numbers rows from 0 with empty titles: each row keeps the title and record
+    index it had in its source batch, so it still names its source record.
+    """
+    batch = Batch.empty(schema)
+    for row, title, record_index in zip(
+        _native_rows(schema, rows, row_ids), titles, record_indices, strict=True
+    ):
+        batch.append(row, title, record_index)
+    return batch
 
 
 def _require_unmixed(rows: list[Any]) -> None:
@@ -1089,11 +1116,17 @@ def _batch_getitem(self: Any, key: int | slice) -> Any:
     """Return one row as a dictionary, or a slice of rows as a new Batch.
 
     An integer key reads only that row, so ``batch[i]`` costs one value per
-    column. Negative keys count from the end, as for a list.
+    column. Negative keys count from the end, as for a list. A slice keeps
+    each selected row's title, record index and row identifier.
     """
     if isinstance(key, slice):
-        rows = _batch_rows(self)
-        return Batch(schema=self.schema, rows=rows[key], row_ids=self.row_ids[key])
+        return _rebuilt_batch(
+            self.schema,
+            _batch_rows(self)[key],
+            self.row_ids[key],
+            self.titles()[key],
+            list(self.record_indices())[key],
+        )
     if not self._is_schema_backed():
         raise TypeError("Legacy descriptor batches do not support named columns.")
     try:
@@ -1120,16 +1153,21 @@ def _batch_to_dict(self: Any) -> dict[str, list[Any]]:
 def _batch_add(self: Any, other: object) -> Any:
     """Concatenate two schema-backed batches vertically.
 
+    Every row keeps the title, record index and row identifier it had in its
+    source batch.
+
     :raises ValueError: When the batches have different schemas.
     """
     if not isinstance(other, Batch):
         return NotImplemented
     if self.schema.schema_id != other.schema.schema_id:
         raise ValueError("Cannot concatenate Batches with different schemas.")
-    return Batch(
-        schema=self.schema,
-        rows=_batch_rows(self) + _batch_rows(other),
-        row_ids=self.row_ids + other.row_ids,
+    return _rebuilt_batch(
+        self.schema,
+        _batch_rows(self) + _batch_rows(other),
+        self.row_ids + other.row_ids,
+        self.titles() + other.titles(),
+        [*self.record_indices(), *other.record_indices()],
     )
 
 

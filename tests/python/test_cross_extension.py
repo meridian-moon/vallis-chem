@@ -169,6 +169,56 @@ def test_descriptor_batches_keep_titles_and_positions(mols):
     assert calculated.subset(["MolecularWeight"]).titles() == TITLES
 
 
+SOURCE_TITLES = ["source-a", "source-b", "source-c", "source-d"]
+SOURCE_INDICES = [17, 42, 99, 7]
+
+
+def _sourced_descriptor_batch(mols, titles=SOURCE_TITLES, indices=SOURCE_INDICES):
+    from vallis.chem import descriptor
+
+    calc = descriptor.Calculator([descriptor.PropertySource()])
+    rows = [calc.compute(mol) for mol in mols]
+    batch = descriptor.Batch.empty(rows[0].schema)
+    for row, title, index in zip(rows, titles, indices, strict=True):
+        batch.append(row, title, index)
+    return batch
+
+
+@pytest.mark.parametrize(
+    "key",
+    [slice(1, 3), slice(None, None, 2), slice(None, None, -1), slice(None)],
+    ids=["range", "step", "reversed", "all"],
+)
+def test_descriptor_slice_keeps_titles_and_record_indices(mols, key):
+    batch = _sourced_descriptor_batch(mols)
+
+    head = batch[key]
+
+    assert head.titles() == SOURCE_TITLES[key]
+    assert list(head.record_indices()) == SOURCE_INDICES[key]
+    assert head.to_records() == batch.to_records()[key]
+
+
+def test_descriptor_slice_of_everything_equals_the_source(mols):
+    batch = _sourced_descriptor_batch(mols)
+
+    assert batch[:] == batch
+    assert batch[:0].titles() == []
+
+
+def test_descriptor_concatenation_keeps_titles_and_record_indices(mols):
+    first = _sourced_descriptor_batch(mols)
+    second = _sourced_descriptor_batch(mols, ["x", "", "y", "x"], [5, 3, 1000, 2])
+
+    combined = first + second
+
+    assert combined.titles() == [*SOURCE_TITLES, "x", "", "y", "x"]
+    assert list(combined.record_indices()) == [*SOURCE_INDICES, 5, 3, 1000, 2]
+    assert combined[: len(first)] == first
+    assert combined[len(first) :] == second
+    assert first[:2] + first[2:] == first
+
+
 def test_atom_and_bond_batches_keep_one_title_per_molecule(mols):
     from vallis.chem import descriptor
 

@@ -239,22 +239,29 @@ double compare(const vallis::chem::descriptor::Row& a, const vallis::chem::descr
 
 namespace detail {
 
-void compare_into_address(const vallis::chem::fingerprint::Fingerprint& query,
+// The query is declared by value, although C++ takes it by const reference, so
+// the wrapper copies it while it still holds the GIL. The kernel then reads
+// only that copy: a Python thread that calls set_bit, clear_bit or set_word on
+// the query while the kernel runs changes the original, not what the kernel
+// reads. The export token the package holds blocks only resizing and deleting
+// a batch, not these calls. A single fingerprint or row is small, so the copy
+// is cheap next to the kernel.
+void compare_into_address(vallis::chem::fingerprint::Fingerprint query,
                           const vallis::chem::fingerprint::Batch& library,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
-void compare_into_address(const vallis::chem::fingerprint::CountFingerprint& query,
+void compare_into_address(vallis::chem::fingerprint::CountFingerprint query,
                           const vallis::chem::fingerprint::CountBatch& library,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
-void compare_into_address(const vallis::chem::fingerprint::SparseFingerprint& query,
+void compare_into_address(vallis::chem::fingerprint::SparseFingerprint query,
                           const vallis::chem::fingerprint::SparseBatch& library,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
-void compare_into_address(const vallis::chem::descriptor::Row& query,
+void compare_into_address(vallis::chem::descriptor::Row query,
                           const vallis::chem::descriptor::Batch& library,
                           const vallis::chem::similarity::Metric& metric,
                           vallis::chem::descriptor::ComparisonMode mode,

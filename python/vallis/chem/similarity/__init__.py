@@ -325,7 +325,9 @@ def compare(
         return float(_similarity._compare(a, b, metric, _descriptor_mode_value(descriptor_mode)))
     for query, library in _QUERY_LIBRARY_PAIRS:
         if isinstance(a, query) and isinstance(b, library):
-            with _storage_held(a, b):
+            # The native wrapper copies the query before it releases the GIL,
+            # so only the library's storage must stay in place.
+            with _storage_held(b):
                 output = np.empty((len(b),), dtype=np.float64)
                 _similarity._compare_into_address(
                     a, b, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
@@ -335,7 +337,7 @@ def compare(
         if _row_is_schema_backed(a) or b._is_schema_backed():
             _raise_schema_descriptor_compare_error()
         mode = _descriptor_mode_value(descriptor_mode)
-        with _storage_held(a, b):
+        with _storage_held(b):
             output = np.empty((len(b),), dtype=np.float64)
             _similarity._compare_into_address(
                 a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
