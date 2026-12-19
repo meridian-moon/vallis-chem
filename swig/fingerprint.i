@@ -64,6 +64,11 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, _vallis_is_oefingerprin
 %include "stdint.i"
 %include "exception.i"
 %include "std_vector.i"
+%include "std_string_view.i"
+
+// The iterable-in and list-out conversions shared with the descriptor and
+// similarity interfaces; their support code must be emitted here too.
+%include "sequence_in.i"
 
 // SWIG's python/std_common.i registers numeric value traits only for the
 // fundamental spellings (long long, unsigned long long, unsigned int, ...).
@@ -368,54 +373,18 @@ VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOpti
 %include "vallis/chem/fingerprint/sparse.h"
 %include "vallis/chem/fingerprint/bit_mapping.h"
 
-// The batch builders take std::vectors of fingerprints. A %template would wrap
-// std::vector itself, and its __getitem__, front, back and iterators hand
-// Python pointers into the vector's buffer that the next append or resize
-// frees. Python passes any iterable of fingerprints instead; it is copied into
-// a vector that lives only for the call, so no Python object refers into it.
-%define VALLIS_FINGERPRINT_SEQUENCE_IN(TYPE, NAME)
-%typemap(in) const std::vector< TYPE >& (std::vector< TYPE > items) {
-    // The extension uses the stable ABI, which has no PySequence_Fast macros,
-    // so the elements are read through the iterator protocol.
-    PyObject* iterator = PyObject_GetIter($input);
-    if (!iterator) {
-        SWIG_fail;
-    }
-    Py_ssize_t index = 0;
-    PyObject* item = nullptr;
-    try {
-        while ((item = PyIter_Next(iterator)) != nullptr) {
-            void* element = nullptr;
-            if (!SWIG_IsOK(SWIG_ConvertPtr(item, &element, $descriptor(TYPE*), 0)) || !element) {
-                PyErr_Format(PyExc_TypeError,
-                             "argument $argnum of $symname must be an iterable of " NAME
-                             "; item %zd is %R",
-                             index, reinterpret_cast<PyObject*>(Py_TYPE(item)));
-                break;
-            }
-            items.push_back(*static_cast<TYPE*>(element));
-            Py_DECREF(item);
-            item = nullptr;
-            ++index;
-        }
-    } catch (const std::bad_alloc&) {
-        PyErr_NoMemory();
-    }
-    Py_XDECREF(item);
-    Py_DECREF(iterator);
-    if (PyErr_Occurred()) {
-        SWIG_fail;
-    }
-    $1 = &items;
-}
-%typemap(typecheck, precedence=SWIG_TYPECHECK_VECTOR) const std::vector< TYPE >& {
-    $1 = (PySequence_Check($input) || PyIter_Check($input)) && !PyUnicode_Check($input) &&
-         !PyBytes_Check($input);
-}
-%enddef
-VALLIS_FINGERPRINT_SEQUENCE_IN(vallis::chem::fingerprint::Fingerprint, "Fingerprint")
-VALLIS_FINGERPRINT_SEQUENCE_IN(vallis::chem::fingerprint::CountFingerprint, "CountFingerprint")
-VALLIS_FINGERPRINT_SEQUENCE_IN(vallis::chem::fingerprint::SparseFingerprint, "SparseFingerprint")
+// The batch builders take std::vectors of fingerprints, copied in from any
+// iterable (see sequence_in.i) rather than wrapped as a class.
+VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::Fingerprint, "Fingerprint")
+VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::CountFingerprint, "CountFingerprint")
+VALLIS_OBJECT_VECTOR_IN(vallis::chem::fingerprint::SparseFingerprint, "SparseFingerprint")
+
+// Python reads a batch's row identity through titles() and record_indices(),
+// which return lists. Identity() would hand out a reference into the batch.
+VALLIS_IDENTITY_OUT
+%ignore vallis::chem::fingerprint::Batch::Identity;
+%ignore vallis::chem::fingerprint::CountBatch::Identity;
+%ignore vallis::chem::fingerprint::SparseBatch::Identity;
 
 %include "vallis/chem/fingerprint/batch.h"
 %include "vallis/chem/fingerprint/count_batch.h"

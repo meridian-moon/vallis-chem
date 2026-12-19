@@ -831,8 +831,8 @@ AtomBatch KallistoAtomSource::CalculateBatch(
     // Assemble serially to preserve input order and because Append mutates
     // shared batch state (Append is not thread-safe).
     auto batch = AtomBatch::Empty(Schema());
-    for (const auto& r : results) {
-        batch.Append(r);
+    for (std::size_t i = 0; i < results.size(); ++i) {
+        batch.Append(results[i], mols[i]->GetTitle(), i);
     }
     return batch;
 }
@@ -840,7 +840,7 @@ AtomBatch KallistoAtomSource::CalculateBatch(
 AtomBatch kallisto_atom_batch(const OEChem::OEMolBase& mol, std::optional<int> charge) {
     auto set = kallisto_atoms(mol, charge);
     auto batch = AtomBatch::Empty(kallisto_atom_schema());
-    batch.Append(set);
+    batch.Append(set, mol.GetTitle(), 0);
     return batch;
 }
 
@@ -1046,8 +1046,8 @@ BondBatch KallistoBondSource::CalculateBatch(
     // Assemble serially to preserve input order and because Append mutates
     // shared batch state (Append is not thread-safe).
     auto batch = BondBatch::Empty(Schema());
-    for (const auto& r : results) {
-        batch.Append(r);
+    for (std::size_t i = 0; i < results.size(); ++i) {
+        batch.Append(results[i], mols[i]->GetTitle(), i);
     }
     return batch;
 }

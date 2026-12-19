@@ -23,11 +23,6 @@ with warnings.catch_warnings():
     for _module in OPENEYE_MODULES:
         importlib.import_module(f"openeye.{_module}")
 
-# The copied oefp tests in this directory still import oefp, so collecting them
-# would fail the whole run. Task 16 removes the entry once its tests import
-# vallis.chem instead.
-collect_ignore = ["similarity"]
-
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 
 

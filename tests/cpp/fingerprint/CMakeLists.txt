@@ -5,6 +5,7 @@ add_executable(vallis_chem_fingerprint_tests
     test_count.cpp
     test_count_batch.cpp
     test_fingerprint.cpp
+    test_identity.cpp
     test_morgan.cpp
     test_openeye_interop.cpp
     test_sparse.cpp

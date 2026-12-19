@@ -255,13 +255,19 @@ Fingerprint.from_on_bits = classmethod(_from_on_bits)
 
 
 def _batch_builder(expected: Any) -> Callable[..., Any]:
-    def from_molecules(cls: Any, molecules: Iterable[Any], generator: Any, /) -> Any:
+    def from_molecules(
+        cls: Any, molecules: Iterable[Any], generator: Any, /, **options: Any
+    ) -> Any:
         """Build a batch from molecules with a fingerprint generator.
+
+        Each row's title is its molecule's title, and its record index is its
+        position in ``molecules``, as when the batch is built in C++.
 
         :param molecules: OpenEye molecules.
         :param generator: A generator object, such as :class:`MorganGenerator`,
             or a callable mapping one molecule to one fingerprint, such as
-            :func:`morgan_count`.
+            :func:`morgan_count`; called as ``generator(mol, **options)``.
+        :param options: Keyword options forwarded to a callable ``generator``.
         :returns: A batch with one row per molecule, in order.
         :raises TypeError: When ``generator`` returns the wrong fingerprint type.
         """
@@ -271,16 +277,19 @@ def _batch_builder(expected: Any) -> Callable[..., Any]:
                 f"{cls.__name__}.from_molecules generator must be a fingerprint generator "
                 f"or a callable, got {type(generator).__name__}."
             )
-        fingerprints = []
-        for mol in molecules:
-            fp = make(mol)
+        batch = None
+        for index, mol in enumerate(molecules):
+            fp = make(mol, **options)
             if not isinstance(fp, expected):
                 raise TypeError(
                     f"{cls.__name__}.from_molecules generator must return "
                     f"{expected.__name__}, got {type(fp).__name__}."
                 )
-            fingerprints.append(fp)
-        return cls.from_fingerprints(fingerprints)
+            # The first fingerprint fixes the spec every later row must match.
+            if batch is None:
+                batch = cls(fp.spec)
+            batch.append(fp, mol.GetTitle(), index)
+        return cls.from_fingerprints([]) if batch is None else batch
 
     return from_molecules
 

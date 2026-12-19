@@ -1,4 +1,4 @@
-"""Tests for OEFP sparse binary batch kernels."""
+"""Tests for the sparse binary fingerprint batch kernels."""
 
 from __future__ import annotations
 
@@ -17,111 +17,112 @@ def _openeye_mol(smiles: str):
 
 
 def _sparse_fingerprints():
-    import oefp
+    from vallis.chem import fingerprint
 
     return [
-        oefp.morgan_sparse_fingerprint(_openeye_mol("CCO")),
-        oefp.morgan_sparse_fingerprint(_openeye_mol("CCN")),
-        oefp.morgan_sparse_fingerprint(_openeye_mol("CCCO")),
+        fingerprint.morgan_sparse(_openeye_mol("CCO")),
+        fingerprint.morgan_sparse(_openeye_mol("CCN")),
+        fingerprint.morgan_sparse(_openeye_mol("CCCO")),
     ]
 
 
 def test_sparse_batch_views_and_pdist_shape():
-    import oefp
+    from vallis.chem import fingerprint, similarity
 
     fps = _sparse_fingerprints()
-    batch = oefp.OEFPSparseBatch.from_fingerprints(fps)
+    batch = fingerprint.SparseBatch.from_fingerprints(fps)
 
     assert batch.size == 3
     assert batch.num_bits == 2**64 - 1
-    assert batch.offsets.shape == (4,)
+    assert batch.row_offsets.shape == (4,)
     assert batch.entry_count == len(batch.indices)
-    assert batch.offsets[0] == 0
-    assert batch.offsets[-1] == batch.entry_count
+    assert batch.row_offsets[0] == 0
+    assert batch.row_offsets[-1] == batch.entry_count
     assert batch.indices.flags.writeable is False
-    assert batch.offsets.flags.writeable is False
+    assert batch.row_offsets.flags.writeable is False
 
-    values = oefp.pdist(batch, oefp.Metric.tanimoto())
-    expected = np.array([
-        oefp.compare(fps[0], fps[1], oefp.Metric.tanimoto()),
-        oefp.compare(fps[0], fps[2], oefp.Metric.tanimoto()),
-        oefp.compare(fps[1], fps[2], oefp.Metric.tanimoto()),
-    ])
+    values = similarity.pdist(batch, similarity.Metric.tanimoto())
+    expected = np.array(
+        [
+            similarity.compare(fps[0], fps[1], similarity.Metric.tanimoto()),
+            similarity.compare(fps[0], fps[2], similarity.Metric.tanimoto()),
+            similarity.compare(fps[1], fps[2], similarity.Metric.tanimoto()),
+        ]
+    )
     np.testing.assert_allclose(values, expected)
 
 
 def test_sparse_query_to_batch_matches_scalar_compare():
-    import oefp
+    from vallis.chem import fingerprint, similarity
 
     fps = _sparse_fingerprints()
-    batch = oefp.OEFPSparseBatch.from_fingerprints(fps)
+    batch = fingerprint.SparseBatch.from_fingerprints(fps)
 
-    values = oefp.compare(fps[0], batch, oefp.Metric.dice())
-    expected = np.array([oefp.compare(fps[0], fp, oefp.Metric.dice()) for fp in fps])
+    values = similarity.compare(fps[0], batch, similarity.Metric.dice())
+    expected = np.array([similarity.compare(fps[0], fp, similarity.Metric.dice()) for fp in fps])
 
     assert values.shape == (batch.size,)
     np.testing.assert_allclose(values, expected)
 
 
 def test_sparse_cdist_matches_scalar_compare():
-    import oefp
+    from vallis.chem import fingerprint, similarity
 
     fps = _sparse_fingerprints()
-    a = oefp.OEFPSparseBatch.from_fingerprints(fps[:2])
-    b = oefp.OEFPSparseBatch.from_fingerprints(fps[1:])
+    a = fingerprint.SparseBatch.from_fingerprints(fps[:2])
+    b = fingerprint.SparseBatch.from_fingerprints(fps[1:])
 
-    values = oefp.cdist(a, b, oefp.Metric.jaccard())
-    expected = np.array([
+    values = similarity.cdist(a, b, similarity.Metric.jaccard())
+    expected = np.array(
         [
-            oefp.compare(left, right, oefp.Metric.jaccard())
-            for right in fps[1:]
+            [similarity.compare(left, right, similarity.Metric.jaccard()) for right in fps[1:]]
+            for left in fps[:2]
         ]
-        for left in fps[:2]
-    ])
+    )
 
     assert values.shape == (2, 2)
     np.testing.assert_allclose(values, expected)
 
 
 def test_sparse_batch_from_molecules_matches_from_fingerprints(panel_mols):
-    import oefp
+    from vallis.chem import fingerprint
 
     mols = panel_mols
-    direct = oefp.OEFPSparseBatch.from_molecules(mols, oefp.morgan_sparse_fingerprint, radius=2)
-    manual = oefp.OEFPSparseBatch.from_fingerprints(
-        [oefp.morgan_sparse_fingerprint(m, radius=2) for m in mols]
+    direct = fingerprint.SparseBatch.from_molecules(mols, fingerprint.morgan_sparse, radius=2)
+    manual = fingerprint.SparseBatch.from_fingerprints(
+        [fingerprint.morgan_sparse(m, radius=2) for m in mols]
     )
 
     assert direct.size == manual.size
     np.testing.assert_array_equal(direct.indices, manual.indices)
-    np.testing.assert_array_equal(direct.offsets, manual.offsets)
+    np.testing.assert_array_equal(direct.row_offsets, manual.row_offsets)
 
 
 def test_sparse_batch_from_molecules_forwards_options(panel_mols):
-    import oefp
+    from vallis.chem import fingerprint
 
     mols = panel_mols
-    ecfp = oefp.OEFPSparseBatch.from_molecules(mols, oefp.morgan_sparse_fingerprint, radius=2)
-    fcfp = oefp.OEFPSparseBatch.from_molecules(
-        mols, oefp.morgan_sparse_fingerprint, radius=2, use_features=True
+    ecfp = fingerprint.SparseBatch.from_molecules(mols, fingerprint.morgan_sparse, radius=2)
+    fcfp = fingerprint.SparseBatch.from_molecules(
+        mols, fingerprint.morgan_sparse, radius=2, use_features=True
     )
 
     assert not (
         np.array_equal(ecfp.indices, fcfp.indices)
-        and np.array_equal(ecfp.offsets, fcfp.offsets)
+        and np.array_equal(ecfp.row_offsets, fcfp.row_offsets)
     )
 
 
 def test_sparse_batch_from_molecules_empty_returns_empty_batch():
-    import oefp
+    from vallis.chem import fingerprint
 
-    batch = oefp.OEFPSparseBatch.from_molecules([], oefp.morgan_sparse_fingerprint)
+    batch = fingerprint.SparseBatch.from_molecules([], fingerprint.morgan_sparse)
     assert batch.size == 0
 
 
 def test_sparse_batch_from_molecules_rejects_wrong_element_type(panel_mols):
-    import oefp
+    from vallis.chem import fingerprint
 
     mols = panel_mols
-    with pytest.raises(TypeError, match="must return OEFPSparse"):
-        oefp.OEFPSparseBatch.from_molecules(mols, oefp.morgan_fingerprint)
+    with pytest.raises(TypeError, match="must return SparseFingerprint"):
+        fingerprint.SparseBatch.from_molecules(mols, fingerprint.morgan)

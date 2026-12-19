@@ -2,11 +2,14 @@
 #define VALLIS_DESCRIPTOR_ATOM_BATCH_H
 
 #include "vallis/chem/descriptor/schema.h"
+#include "vallis/chem/detail/identity.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -130,6 +133,14 @@ public:
     /// \param set Descriptor set to append.
     void Append(const AtomRow& set);
 
+    /// \brief Append one molecule's atoms with its title and record index.
+    ///
+    /// \c Append(set) is this with an empty title and the molecule's position as its
+    /// index. When the set is rejected, neither it nor its identity is appended.
+    ///
+    /// \throws std::invalid_argument: As \c Append(set).
+    void Append(const AtomRow& set, std::string_view title, std::uint64_t record_index);
+
     /// \brief Return the descriptor schema.
     const descriptor::Schema& Schema() const;
 
@@ -163,12 +174,29 @@ public:
     /// \throws std::out_of_range: When column index is out of range.
     std::uint64_t ColumnValidityAddress(std::size_t column) const;
 
+    /// \brief Return each molecule's title, in molecule order.
+    ///
+    /// One entry per molecule segment, including molecules with no atoms. A batch
+    /// built from molecules holds their titles; one built without molecules holds empty
+    /// titles.
+    std::vector<std::string> Titles() const;
+
+    /// \brief Return each molecule's record index, in molecule order.
+    ///
+    /// A batch built from a list of molecules numbers them 0 to n-1, as \c Append
+    /// without an index does.
+    const std::vector<std::uint64_t>& RecordIndices() const;
+
+    /// \brief Return the storage behind \c Titles() and \c RecordIndices().
+    const chem::detail::IdentityColumns& Identity() const;
+
 private:
     std::shared_ptr<const descriptor::Schema> schema_;
     std::vector<std::uint64_t> row_offsets_{0u};
     std::vector<std::uint32_t> atom_indices_;
     std::vector<std::vector<double>> column_values_;
     std::vector<std::vector<std::uint8_t>> column_validity_;
+    chem::detail::IdentityColumns identity_;
 };
 
 /// \brief Flattened CSR batch of per-bond descriptors across molecules.
@@ -188,6 +216,14 @@ public:
     ///
     /// \param set Descriptor set to append.
     void Append(const BondRow& set);
+
+    /// \brief Append one molecule's bonds with its title and record index.
+    ///
+    /// \c Append(set) is this with an empty title and the molecule's position as its
+    /// index. When the set is rejected, neither it nor its identity is appended.
+    ///
+    /// \throws std::invalid_argument: As \c Append(set).
+    void Append(const BondRow& set, std::string_view title, std::uint64_t record_index);
 
     /// \brief Return the descriptor schema.
     const descriptor::Schema& Schema() const;
@@ -225,6 +261,22 @@ public:
     /// \throws std::out_of_range: When column index is out of range.
     std::uint64_t ColumnValidityAddress(std::size_t column) const;
 
+    /// \brief Return each molecule's title, in molecule order.
+    ///
+    /// One entry per molecule segment, including molecules with no bonds. A batch
+    /// built from molecules holds their titles; one built without molecules holds empty
+    /// titles.
+    std::vector<std::string> Titles() const;
+
+    /// \brief Return each molecule's record index, in molecule order.
+    ///
+    /// A batch built from a list of molecules numbers them 0 to n-1, as \c Append
+    /// without an index does.
+    const std::vector<std::uint64_t>& RecordIndices() const;
+
+    /// \brief Return the storage behind \c Titles() and \c RecordIndices().
+    const chem::detail::IdentityColumns& Identity() const;
+
 private:
     std::shared_ptr<const descriptor::Schema> schema_;
     std::vector<std::uint64_t> row_offsets_{0u};
@@ -232,6 +284,7 @@ private:
     std::vector<std::uint32_t> bond_end_;
     std::vector<std::vector<double>> column_values_;
     std::vector<std::vector<std::uint8_t>> column_validity_;
+    chem::detail::IdentityColumns identity_;
 };
 
 } // namespace vallis::chem::descriptor

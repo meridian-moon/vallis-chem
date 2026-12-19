@@ -27,7 +27,14 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 # The binaries the alias cache has to cover, by stem (one each, ``.so`` or
 # ``.dylib``).
 EXPECTED_BINARY_STEMS = sorted(
-    ["_descriptor_ext", "_fingerprint_ext", "_health_ext", "_io_ext", "libvallis_chem"]
+    [
+        "_descriptor_ext",
+        "_fingerprint_ext",
+        "_health_ext",
+        "_io_ext",
+        "_similarity_ext",
+        "libvallis_chem",
+    ]
 )
 
 # A version no openeye-toolkits release ships, so the runtime directory lacks

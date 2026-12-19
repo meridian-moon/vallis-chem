@@ -28,10 +28,10 @@ def _binary_stats(a: set[int], b: set[int]) -> tuple[int, int, int, int]:
 
 
 def test_sparse_binary_compare_matches_set_math():
-    import oefp
+    from vallis.chem import fingerprint, similarity
 
-    left = oefp.morgan_sparse_fingerprint(_openeye_mol("CCO"), radius=2)
-    right = oefp.morgan_sparse_fingerprint(_openeye_mol("CCN"), radius=2)
+    left = fingerprint.morgan_sparse(_openeye_mol("CCO"), radius=2)
+    right = fingerprint.morgan_sparse(_openeye_mol("CCN"), radius=2)
     intersection, only_left, only_right, xor_count = _binary_stats(
         _sparse_bits(left),
         _sparse_bits(right),
@@ -41,22 +41,24 @@ def test_sparse_binary_compare_matches_set_math():
     dice_distance = xor_count / (intersection + len(left.indices) + only_right)
     tversky = intersection / (intersection + 0.25 * only_left + 0.75 * only_right)
 
-    assert oefp.compare(left, right, oefp.Metric.tanimoto()) == pytest.approx(tanimoto)
-    assert oefp.compare(left, right, oefp.Metric.jaccard()) == pytest.approx(
+    assert similarity.compare(left, right, similarity.Metric.tanimoto()) == pytest.approx(tanimoto)
+    assert similarity.compare(left, right, similarity.Metric.jaccard()) == pytest.approx(
         1.0 - tanimoto,
     )
-    assert oefp.compare(left, right, oefp.Metric.dice()) == pytest.approx(dice_distance)
-    assert oefp.compare(left, right, oefp.Metric.tversky(0.25, 0.75)) == pytest.approx(
+    assert similarity.compare(left, right, similarity.Metric.dice()) == pytest.approx(dice_distance)
+    assert similarity.compare(left, right, similarity.Metric.tversky(0.25, 0.75)) == pytest.approx(
         tversky,
     )
-    assert oefp.compare(left, right, oefp.Metric.manhattan()) == pytest.approx(xor_count)
+    assert similarity.compare(left, right, similarity.Metric.manhattan()) == pytest.approx(
+        xor_count
+    )
 
 
 def test_sparse_binary_compare_rejects_different_specs():
-    import oefp
+    from vallis.chem import fingerprint, similarity
 
-    left = oefp.morgan_sparse_fingerprint(_openeye_mol("CCO"), radius=2)
-    right = oefp.morgan_sparse_fingerprint(_openeye_mol("CCO"), radius=1)
+    left = fingerprint.morgan_sparse(_openeye_mol("CCO"), radius=2)
+    right = fingerprint.morgan_sparse(_openeye_mol("CCO"), radius=1)
 
-    with pytest.raises(RuntimeError, match="specification"):
-        oefp.compare(left, right, oefp.Metric.tanimoto())
+    with pytest.raises(ValueError, match="specification"):
+        similarity.compare(left, right, similarity.Metric.tanimoto())

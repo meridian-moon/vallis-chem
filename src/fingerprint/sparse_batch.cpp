@@ -37,7 +37,10 @@ SparseBatch SparseBatch::FromFingerprints(const std::vector<SparseFingerprint>& 
     return batch;
 }
 
-void SparseBatch::Append(const SparseFingerprint& fp) {
+void SparseBatch::Append(const SparseFingerprint& fp) { Append(fp, {}, Size()); }
+
+void SparseBatch::Append(const SparseFingerprint& fp, std::string_view title,
+                         std::uint64_t record_index) {
     ValidateFingerprint(fp);
 
     auto next_indices = indices_;
@@ -46,9 +49,19 @@ void SparseBatch::Append(const SparseFingerprint& fp) {
     next_indices.insert(next_indices.end(), fp_indices.begin(), fp_indices.end());
     next_offsets.push_back(static_cast<std::uint64_t>(next_indices.size()));
 
+    // Only the moves below follow, and they cannot throw.
+    identity_.Append(title, record_index);
     indices_ = std::move(next_indices);
     row_offsets_ = std::move(next_offsets);
 }
+
+std::vector<std::string> SparseBatch::Titles() const { return identity_.Titles(); }
+
+const std::vector<std::uint64_t>& SparseBatch::RecordIndices() const {
+    return identity_.record_indices;
+}
+
+const chem::detail::IdentityColumns& SparseBatch::Identity() const { return identity_; }
 
 const fingerprint::Spec& SparseBatch::Spec() const { return spec_; }
 
@@ -123,7 +136,7 @@ void SparseBatch::CheckOffsetIndex(std::size_t row) const {
 
 bool operator==(const SparseBatch& lhs, const SparseBatch& rhs) {
     return lhs.Spec() == rhs.Spec() && lhs.Indices() == rhs.Indices() &&
-           lhs.RowOffsets() == rhs.RowOffsets();
+           lhs.RowOffsets() == rhs.RowOffsets() && lhs.Identity() == rhs.Identity();
 }
 
 bool operator!=(const SparseBatch& lhs, const SparseBatch& rhs) { return !(lhs == rhs); }

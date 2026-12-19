@@ -21,7 +21,7 @@ def test_words_view_is_read_only():
 
 
 def test_scalar_compare_from_python():
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import similarity
 
     a = fingerprint.Fingerprint.from_on_bits(8, [0, 1, 2], algorithm="unit-test")
     b = fingerprint.Fingerprint.from_on_bits(8, [1, 2, 3], algorithm="unit-test")

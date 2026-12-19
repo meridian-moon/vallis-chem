@@ -3,12 +3,14 @@
 
 #include "vallis/chem/descriptor/row.h"
 #include "vallis/chem/descriptor/selection.h"
+#include "vallis/chem/detail/identity.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace vallis::chem::descriptor {
@@ -58,6 +60,14 @@ public:
     ///
     /// \throws std::invalid_argument: When the descriptor set is incompatible.
     void Append(const Row& descriptors);
+
+    /// \brief Append one row with its title and record index.
+    ///
+    /// \c Append(descriptors) is this with an empty title and the row's position as its
+    /// index. When the row is rejected, neither it nor its identity is appended.
+    ///
+    /// \throws std::invalid_argument: As \c Append(descriptors).
+    void Append(const Row& descriptors, std::string_view title, std::uint64_t record_index);
 
     /// \brief Return the shared descriptor specification.
     const descriptor::Spec& Spec() const;
@@ -172,6 +182,21 @@ public:
     const double* FloatKeyData() const;
     std::uint64_t FloatKeyDataAddress() const;
 
+    /// \brief Return each row's title, in row order.
+    ///
+    /// A batch built from molecules holds each molecule's title; one built without
+    /// molecules holds empty titles.
+    std::vector<std::string> Titles() const;
+
+    /// \brief Return each row's record index, in row order.
+    ///
+    /// A batch built from a list of molecules numbers them 0 to n-1, as \c Append
+    /// without an index does.
+    const std::vector<std::uint64_t>& RecordIndices() const;
+
+    /// \brief Return the storage behind \c Titles() and \c RecordIndices().
+    const chem::detail::IdentityColumns& Identity() const;
+
 private:
     struct DescriptorColumnBlock {
         ValueKind value_kind = ValueKind::FLOAT;
@@ -192,6 +217,7 @@ private:
     std::shared_ptr<const descriptor::Schema> schema_;
     std::vector<std::string> row_ids_;
     std::vector<DescriptorColumnBlock> columns_;
+    chem::detail::IdentityColumns identity_;
 
     void ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count);
     void AppendActiveKeys(const Row& descriptors);

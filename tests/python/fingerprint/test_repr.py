@@ -146,7 +146,7 @@ def test_descriptor_batch_reprs_and_len():
 
 
 def test_metric_repr_non_parametric_and_tversky():
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import similarity
 
     assert repr(similarity.Metric.tanimoto()) == "Metric(name='tanimoto', type='similarity')"
 

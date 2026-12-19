@@ -259,6 +259,9 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/sparse.cpp
     src/fingerprint/sparse_batch.cpp
     src/fingerprint/topological_torsion.cpp
+    # Row identity serves every batch type, fingerprint and descriptor alike, and
+    # is listed here, with its first user.
+    src/detail/identity.cpp
 )
 
 # The Arrow sources (VALLIS_CHEM_descriptor_ARROW_SOURCES) build separately;
@@ -508,6 +511,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/health.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/fingerprint.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/descriptor.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/view_exports.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
@@ -521,7 +526,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # The extensions put libvallis_chem beside the package; the SDK's config
     # is only usable once that copy exists.
     add_dependencies(vallis_chem_sdk _io_python _health_python _fingerprint_python
-        _descriptor_python)
+        _descriptor_python _similarity_python)
 endif()
 
 # Tests

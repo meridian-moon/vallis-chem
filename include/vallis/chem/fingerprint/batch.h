@@ -1,10 +1,13 @@
 #ifndef VALLIS_FINGERPRINT_BATCH_H
 #define VALLIS_FINGERPRINT_BATCH_H
 
+#include "vallis/chem/detail/identity.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace vallis::chem::fingerprint {
@@ -38,6 +41,15 @@ public:
     /// \throws std::invalid_argument: When the fingerprint spec is incompatible
     ///     or has zero-width storage.
     void Append(const fingerprint::Fingerprint& fp);
+
+    /// \brief Append one row with its title and record index.
+    ///
+    /// \c Append(fp) is this with an empty title and the row's position as its
+    /// index. When the row is rejected, neither it nor its identity is appended.
+    ///
+    /// \throws std::invalid_argument: As \c Append(fp).
+    void Append(const fingerprint::Fingerprint& fp, std::string_view title,
+                std::uint64_t record_index);
 
     /// \brief Return the shared fingerprint specification.
     const fingerprint::Spec& Spec() const;
@@ -91,11 +103,27 @@ public:
     /// \brief Return the popcount data pointer as an integer address.
     std::uint64_t PopCountDataAddress() const;
 
+    /// \brief Return each row's title, in row order.
+    ///
+    /// A batch built from molecules holds each molecule's title; one built without
+    /// molecules holds empty titles.
+    std::vector<std::string> Titles() const;
+
+    /// \brief Return each row's record index, in row order.
+    ///
+    /// A batch built from a list of molecules numbers them 0 to n-1, as \c Append
+    /// without an index does.
+    const std::vector<std::uint64_t>& RecordIndices() const;
+
+    /// \brief Return the storage behind \c Titles() and \c RecordIndices().
+    const chem::detail::IdentityColumns& Identity() const;
+
 private:
     fingerprint::Spec spec_;
     std::size_t words_per_fingerprint_ = 0;
     std::vector<std::uint64_t> words_;
     std::vector<std::uint32_t> popcounts_;
+    chem::detail::IdentityColumns identity_;
 
     void ReserveRows(std::size_t row_count);
     void ValidateFingerprint(const fingerprint::Fingerprint& fp) const;

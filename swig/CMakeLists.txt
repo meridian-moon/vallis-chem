@@ -117,13 +117,29 @@ set_target_properties(_descriptor_python PROPERTIES
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
+openeye_add_swig_module(
+    NAME _similarity
+    SWIG_FILE similarity.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS "-doxygen" "-interface" "_similarity_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_similarity_python PROPERTIES
+    OUTPUT_NAME _similarity_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
 # Wheel contents. The proxies are installed from the build tree under their
 # final names; the editable copies in python/vallis/chem are not used.
 install(TARGETS _io_python _health_python _fingerprint_python _descriptor_python
+    _similarity_python
     LIBRARY DESTINATION vallis/chem COMPONENT python
     RUNTIME DESTINATION vallis/chem COMPONENT python
 )
-foreach(_module IN ITEMS io health fingerprint descriptor)
+foreach(_module IN ITEMS io health fingerprint descriptor similarity)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
         DESTINATION vallis/chem
         RENAME "_${_module}.py"

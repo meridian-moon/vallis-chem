@@ -125,7 +125,7 @@ def test_batch_wrong_mode_access_and_compare_raise_clear_type_error():
     with pytest.raises(TypeError, match="Schema-backed descriptor batches"):
         _ = batch.value_type
 
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import similarity
     with pytest.raises(TypeError, match="schema-backed descriptors"):
         similarity.compare(row, row, similarity.Metric.tanimoto())
     with pytest.raises(TypeError, match="schema-backed descriptors"):

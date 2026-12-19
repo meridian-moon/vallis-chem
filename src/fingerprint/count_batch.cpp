@@ -37,7 +37,10 @@ CountBatch CountBatch::FromFingerprints(const std::vector<CountFingerprint>& fin
     return batch;
 }
 
-void CountBatch::Append(const CountFingerprint& fp) {
+void CountBatch::Append(const CountFingerprint& fp) { Append(fp, {}, Size()); }
+
+void CountBatch::Append(const CountFingerprint& fp, std::string_view title,
+                        std::uint64_t record_index) {
     ValidateFingerprint(fp);
 
     auto next_indices = indices_;
@@ -49,10 +52,20 @@ void CountBatch::Append(const CountFingerprint& fp) {
     next_counts.insert(next_counts.end(), fp_counts.begin(), fp_counts.end());
     next_offsets.push_back(static_cast<std::uint64_t>(next_indices.size()));
 
+    // Only the moves below follow, and they cannot throw.
+    identity_.Append(title, record_index);
     indices_ = std::move(next_indices);
     counts_ = std::move(next_counts);
     row_offsets_ = std::move(next_offsets);
 }
+
+std::vector<std::string> CountBatch::Titles() const { return identity_.Titles(); }
+
+const std::vector<std::uint64_t>& CountBatch::RecordIndices() const {
+    return identity_.record_indices;
+}
+
+const chem::detail::IdentityColumns& CountBatch::Identity() const { return identity_; }
 
 const fingerprint::Spec& CountBatch::Spec() const { return spec_; }
 
@@ -146,7 +159,8 @@ void CountBatch::CheckOffsetIndex(std::size_t row) const {
 
 bool operator==(const CountBatch& lhs, const CountBatch& rhs) {
     return lhs.Spec() == rhs.Spec() && lhs.Indices() == rhs.Indices() &&
-           lhs.Counts() == rhs.Counts() && lhs.RowOffsets() == rhs.RowOffsets();
+           lhs.Counts() == rhs.Counts() && lhs.RowOffsets() == rhs.RowOffsets() &&
+           lhs.Identity() == rhs.Identity();
 }
 
 bool operator!=(const CountBatch& lhs, const CountBatch& rhs) { return !(lhs == rhs); }

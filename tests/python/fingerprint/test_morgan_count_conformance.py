@@ -452,9 +452,7 @@ def test_morgan_count_reuses_public_option_validation():
 
 
 def test_morgan_count_compare_uses_nonzero_boolean_metrics():
-    from vallis.chem import fingerprint
-
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import fingerprint, similarity
 
     kwargs = {"radius": 2, "num_bits": 256}
     fp_a = fingerprint.morgan_count(_openeye_mol("CCO"), **kwargs)
@@ -483,9 +481,7 @@ def test_morgan_count_compare_uses_nonzero_boolean_metrics():
 
 
 def test_morgan_count_compare_supports_real_and_integer_distances():
-    from vallis.chem import fingerprint
-
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import fingerprint, similarity
 
     fp_a = fingerprint.morgan_count(_openeye_mol("CCO"), num_bits=128)
     fp_b = fingerprint.morgan_count(_openeye_mol("CCN"), num_bits=128)

@@ -134,8 +134,8 @@ Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mo
     // Assemble serially to preserve input order and because Append mutates
     // shared batch state.
     auto batch = Batch::Empty(schema_);
-    for (const auto& r : rows) {
-        batch.Append(r);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        batch.Append(rows[i], mols[i]->GetTitle(), i);
     }
     return batch;
 }

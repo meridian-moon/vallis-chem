@@ -772,8 +772,17 @@ def _batch_init(
     _swig_batch_init(self, schema, native_rows)
 
 
+def _require_unmixed(rows: list[Any]) -> None:
+    if rows and all(isinstance(row, Row) for row in rows):
+        backed = [_row_is_schema_backed(row) for row in rows]
+        if any(backed) and not all(backed):
+            raise TypeError("Cannot mix schema-backed and legacy descriptor sets.")
+
+
 def _from_descriptors(cls: Any, descriptors: Iterable[Any]) -> Any:
     """Create a contiguous batch from rows.
+
+    Rows built this way have empty titles and record indices 0 to n-1.
 
     :param descriptors: Rows that are all schema-backed, with one schema, or
         all legacy, with one spec.
@@ -782,10 +791,7 @@ def _from_descriptors(cls: Any, descriptors: Iterable[Any]) -> Any:
     :raises ValueError: When the rows' schemas or specs differ.
     """
     rows = list(descriptors)
-    if rows and all(isinstance(row, Row) for row in rows):
-        backed = [_row_is_schema_backed(row) for row in rows]
-        if any(backed) and not all(backed):
-            raise TypeError("Cannot mix schema-backed and legacy descriptor sets.")
+    _require_unmixed(rows)
     return Batch.from_descriptor_sets(rows)
 
 
@@ -798,6 +804,9 @@ def _from_molecules(
 ) -> Any:
     """Build a batch from molecules with a descriptor function.
 
+    Each row's title is its molecule's title, and its record index is its
+    position in ``molecules``, as in :meth:`Calculator.calculate_batch`.
+
     :param molecules: OpenEye molecules.
     :param generator: Callable mapping one molecule to one :class:`Row`, such
         as :func:`morgan`; called as ``generator(mol, **options)``.
@@ -806,6 +815,7 @@ def _from_molecules(
     :raises TypeError: When ``generator`` returns something other than a Row.
     """
     descriptors = []
+    titles = []
     for mol in molecules:
         row = generator(mol, **options)
         if not isinstance(row, Row):
@@ -813,7 +823,13 @@ def _from_molecules(
                 f"Batch.from_molecules generator must return Row, got {type(row).__name__}."
             )
         descriptors.append(row)
-    return cls.from_descriptors(descriptors)
+        titles.append(mol.GetTitle())
+    _require_unmixed(descriptors)
+    # An empty batch takes its schema or spec from the first row appended.
+    batch = Batch.from_descriptor_sets([])
+    for index, (row, title) in enumerate(zip(descriptors, titles, strict=True)):
+        batch.append(row, title, index)
+    return batch
 
 
 def _batch_require_legacy(batch: Any) -> None:

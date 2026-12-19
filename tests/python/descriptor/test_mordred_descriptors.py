@@ -849,7 +849,7 @@ def test_mordred_compare_with_existing_descriptor_surface():
 
     assert query.schema == descriptor.mordred_schema()
     assert batch.schema == descriptor.mordred_schema()
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import similarity
     with np.testing.assert_raises(TypeError):
         similarity.compare(query, batch, similarity.Metric.tanimoto())
 

@@ -31,7 +31,7 @@ lint_dirs=(
     tests/cpp/descriptor
     include/vallis/chem/similarity.h include/vallis/chem/similarity src/similarity
     tests/cpp/similarity
-    src/detail
+    include/vallis/chem/detail src/detail
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }
 # arrow_abi.h is Apache Arrow's C Data Interface header, vendored unchanged.

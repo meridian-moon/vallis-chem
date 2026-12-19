@@ -98,7 +98,7 @@ def test_batch_from_descriptors_exposes_flattened_rows():
 
 
 def test_descriptor_compare_modes_and_batches():
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import similarity
 
     spec = _string_spec()
     left = descriptor.Row.from_strings(["a", "a", "b"], spec=spec)
@@ -202,7 +202,7 @@ def test_morgan_compare_as_rows():
     with pytest.raises(ValueError, match="count simulation is only supported"):
         descriptor.morgan(_openeye_mol("CCO"), count_simulation=True)
 
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import similarity
 
     query = descriptor.morgan(_openeye_mol("CCO"), radius=1)
     library = [

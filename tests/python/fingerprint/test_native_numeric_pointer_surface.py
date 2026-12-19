@@ -1,16 +1,13 @@
 """Guard the native numeric comparison surface exposed to Python.
 
-The SWIG interfaces ``%include`` ``similarity/descriptor_compare.h`` and
-``descriptor/statistics.h`` wholesale, which would otherwise export the
-raw-pointer numeric forms alongside the intended address shims. SWIG converts
-Python ``None`` to a null pointer for a ``const double*`` parameter, and
-``pdist_numeric`` / ``cdist_numeric`` dereference their values pointer inside
-the kernel, so an exported pointer form is a segfault reachable from pure
-Python. ``%ignore`` directives keep them off the extensions; these tests lock
-that in.
+SWIG converts Python ``None`` to a null pointer for a ``const double*``
+parameter, and ``pdist_numeric`` / ``cdist_numeric`` dereference their values
+pointer inside the kernel, so an exported pointer form would be a segfault
+reachable from pure Python. The descriptor and similarity interfaces declare
+their Python surface by hand and leave the pointer forms out; these tests lock
+that in. The similarity address forms the package needs are private
+(underscore) names, because a raw output address bypasses every guard.
 """
-
-import pytest
 
 POINTER_FORMS = (
     "pdist_numeric",
@@ -20,10 +17,8 @@ POINTER_FORMS = (
 )
 
 ADDRESS_FORMS = (
-    "pdist_numeric_address",
-    "pdist_numeric_into_address",
-    "cdist_numeric_address",
-    "cdist_numeric_into_address",
+    "_pdist_numeric_into_address",
+    "_cdist_numeric_into_address",
     "column_statistics_address",
     "covariance_matrix_address",
     "inverse_covariance_matrix_address",
@@ -32,10 +27,9 @@ ADDRESS_FORMS = (
 
 def _native_modules():
     """Return the extensions that wrap the descriptor statistics and numeric distances."""
-    return (
-        pytest.importorskip("vallis.chem._descriptor"),
-        pytest.importorskip("vallis.chem._similarity"),
-    )
+    from vallis.chem import _descriptor, _similarity
+
+    return (_descriptor, _similarity)
 
 
 def _exported(name: str) -> bool:
@@ -43,7 +37,9 @@ def _exported(name: str) -> bool:
 
 
 def test_raw_pointer_numeric_forms_are_not_exported():
-    exported = [name for name in POINTER_FORMS if _exported(name)]
+    exported = [
+        name for form in POINTER_FORMS for name in (form, f"_{form}") if _exported(name)
+    ]
     assert exported == [], f"raw-pointer numeric forms reachable from Python: {exported}"
 
 

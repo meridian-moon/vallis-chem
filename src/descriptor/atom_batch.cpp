@@ -151,7 +151,9 @@ AtomBatch AtomBatch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
     return batch;
 }
 
-void AtomBatch::Append(const AtomRow& set) {
+void AtomBatch::Append(const AtomRow& set) { Append(set, {}, Size()); }
+
+void AtomBatch::Append(const AtomRow& set, std::string_view title, std::uint64_t record_index) {
     // Strong exception guarantee: copy all members, mutate copies, then move-assign.
     validate_schema_match(schema_, set.Schema());
 
@@ -183,6 +185,9 @@ void AtomBatch::Append(const AtomRow& set) {
     const auto next_offset = static_cast<std::uint64_t>(next_atom_indices.size());
     next_row_offsets.push_back(next_offset);
 
+    // The identity append is the last step that can throw; the moves below cannot.
+    identity_.Append(title, record_index);
+
     // Commit via noexcept move-assignment
     atom_indices_ = std::move(next_atom_indices);
     column_values_ = std::move(next_column_values);
@@ -191,6 +196,14 @@ void AtomBatch::Append(const AtomRow& set) {
 }
 
 const descriptor::Schema& AtomBatch::Schema() const { return *schema_; }
+
+std::vector<std::string> AtomBatch::Titles() const { return identity_.Titles(); }
+
+const std::vector<std::uint64_t>& AtomBatch::RecordIndices() const {
+    return identity_.record_indices;
+}
+
+const chem::detail::IdentityColumns& AtomBatch::Identity() const { return identity_; }
 
 std::size_t AtomBatch::Size() const { return row_offsets_.empty() ? 0u : row_offsets_.size() - 1u; }
 
@@ -231,7 +244,9 @@ BondBatch BondBatch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
     return batch;
 }
 
-void BondBatch::Append(const BondRow& set) {
+void BondBatch::Append(const BondRow& set) { Append(set, {}, Size()); }
+
+void BondBatch::Append(const BondRow& set, std::string_view title, std::uint64_t record_index) {
     // Strong exception guarantee: copy all members, mutate copies, then move-assign.
     validate_schema_match(schema_, set.Schema());
 
@@ -267,6 +282,9 @@ void BondBatch::Append(const BondRow& set) {
     const auto next_offset = static_cast<std::uint64_t>(next_bond_begin.size());
     next_row_offsets.push_back(next_offset);
 
+    // The identity append is the last step that can throw; the moves below cannot.
+    identity_.Append(title, record_index);
+
     // Commit via noexcept move-assignment
     bond_begin_ = std::move(next_bond_begin);
     bond_end_ = std::move(next_bond_end);
@@ -276,6 +294,14 @@ void BondBatch::Append(const BondRow& set) {
 }
 
 const descriptor::Schema& BondBatch::Schema() const { return *schema_; }
+
+std::vector<std::string> BondBatch::Titles() const { return identity_.Titles(); }
+
+const std::vector<std::uint64_t>& BondBatch::RecordIndices() const {
+    return identity_.record_indices;
+}
+
+const chem::detail::IdentityColumns& BondBatch::Identity() const { return identity_; }
 
 std::size_t BondBatch::Size() const { return row_offsets_.empty() ? 0u : row_offsets_.size() - 1u; }
 

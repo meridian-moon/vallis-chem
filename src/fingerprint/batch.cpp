@@ -26,7 +26,10 @@ Batch Batch::FromFingerprints(const std::vector<fingerprint::Fingerprint>& finge
     return batch;
 }
 
-void Batch::Append(const fingerprint::Fingerprint& fp) {
+void Batch::Append(const fingerprint::Fingerprint& fp) { Append(fp, {}, Size()); }
+
+void Batch::Append(const fingerprint::Fingerprint& fp, std::string_view title,
+                   std::uint64_t record_index) {
     ValidateFingerprint(fp);
 
     const auto popcount = fp.CountOnBits();
@@ -36,6 +39,9 @@ void Batch::Append(const fingerprint::Fingerprint& fp) {
 
     const auto& fp_words = fp.Words();
     ReserveRows(Size() + 1);
+    identity_.Append(title, record_index);
+    // The reservation above leaves room for the row, so neither of these can throw and
+    // leave the identity one row ahead of the data.
     words_.insert(words_.end(), fp_words.begin(), fp_words.end());
     popcounts_.push_back(static_cast<std::uint32_t>(popcount));
 }
@@ -93,6 +99,12 @@ std::uint64_t Batch::PopCountDataAddress() const {
     }
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(data));
 }
+
+std::vector<std::string> Batch::Titles() const { return identity_.Titles(); }
+
+const std::vector<std::uint64_t>& Batch::RecordIndices() const { return identity_.record_indices; }
+
+const chem::detail::IdentityColumns& Batch::Identity() const { return identity_; }
 
 void Batch::ReserveRows(std::size_t row_count) {
     if (words_per_fingerprint_ != 0 &&

@@ -19,9 +19,7 @@ def _with_source_type(fp, source_type: str):
 def test_openeye_import_matches_openeye_tanimoto(aspirin_mol, ethanol_mol):
     from openeye import oegraphsim
 
-    from vallis.chem import fingerprint
-
-    similarity = pytest.importorskip("vallis.chem.similarity")
+    from vallis.chem import fingerprint, similarity
 
     oe_a = oegraphsim.OEFingerPrint()
     oe_b = oegraphsim.OEFingerPrint()

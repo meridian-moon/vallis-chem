@@ -84,28 +84,45 @@ Batch Batch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
     return batch;
 }
 
-void Batch::Append(const Row& descriptors) {
-    if (descriptors.SchemaPtr() != nullptr && !exposes_legacy_descriptor_storage(descriptors)) {
-        AppendTypedRow(descriptors);
-        return;
-    }
+void Batch::Append(const Row& descriptors) { Append(descriptors, {}, Size()); }
 
-    if (schema_ != nullptr) {
-        throw std::invalid_argument(
-            "Cannot append legacy descriptor rows to a schema-backed batch.");
-    }
-    ValidateDescriptorSet(descriptors);
+void Batch::Append(const Row& descriptors, std::string_view title, std::uint64_t record_index) {
+    // The identity goes in first and comes out again when the row is rejected, so it never
+    // holds an entry for a row the batch does not have.
+    const std::size_t identity_size = identity_.Size();
+    identity_.Append(title, record_index);
+    try {
+        if (descriptors.SchemaPtr() != nullptr && !exposes_legacy_descriptor_storage(descriptors)) {
+            AppendTypedRow(descriptors);
+            return;
+        }
 
-    if (!has_spec_) {
-        spec_ = descriptors.Spec();
-        has_spec_ = true;
-    }
+        if (schema_ != nullptr) {
+            throw std::invalid_argument(
+                "Cannot append legacy descriptor rows to a schema-backed batch.");
+        }
+        ValidateDescriptorSet(descriptors);
 
-    AppendActiveKeys(descriptors);
-    const auto& descriptor_counts = descriptors.Counts();
-    counts_.insert(counts_.end(), descriptor_counts.begin(), descriptor_counts.end());
-    row_offsets_.push_back(static_cast<std::uint64_t>(EntryCount()));
+        if (!has_spec_) {
+            spec_ = descriptors.Spec();
+            has_spec_ = true;
+        }
+
+        AppendActiveKeys(descriptors);
+        const auto& descriptor_counts = descriptors.Counts();
+        counts_.insert(counts_.end(), descriptor_counts.begin(), descriptor_counts.end());
+        row_offsets_.push_back(static_cast<std::uint64_t>(EntryCount()));
+    } catch (...) {
+        identity_.Truncate(identity_size);
+        throw;
+    }
 }
+
+std::vector<std::string> Batch::Titles() const { return identity_.Titles(); }
+
+const std::vector<std::uint64_t>& Batch::RecordIndices() const { return identity_.record_indices; }
+
+const chem::detail::IdentityColumns& Batch::Identity() const { return identity_; }
 
 void Batch::ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count) {
     row_offsets_.reserve(row_count + 1u);
@@ -343,6 +360,7 @@ Batch Batch::Subset(const Selection& selection) const {
     Batch subset;
     subset.InitializeColumns(schema_->Project(names));
     subset.row_ids_ = row_ids_;
+    subset.identity_ = identity_;
     for (std::size_t projected_index = 0; projected_index < indices.size(); ++projected_index) {
         subset.columns_[projected_index] = columns_[indices[projected_index]];
     }
@@ -628,7 +646,7 @@ bool operator==(const Batch& lhs, const Batch& rhs) {
             return false;
         }
         if (lhs.schema_->SchemaId() != rhs.schema_->SchemaId() || lhs.row_ids_ != rhs.row_ids_ ||
-            lhs.columns_.size() != rhs.columns_.size()) {
+            lhs.identity_ != rhs.identity_ || lhs.columns_.size() != rhs.columns_.size()) {
             return false;
         }
         for (std::size_t index = 0; index < lhs.columns_.size(); ++index) {
@@ -648,7 +666,7 @@ bool operator==(const Batch& lhs, const Batch& rhs) {
     return lhs.has_spec_ == rhs.has_spec_ && lhs.Spec() == rhs.Spec() &&
            lhs.StringKeys() == rhs.StringKeys() && lhs.IntegerKeys() == rhs.IntegerKeys() &&
            lhs.FloatKeys() == rhs.FloatKeys() && lhs.Counts() == rhs.Counts() &&
-           lhs.RowOffsets() == rhs.RowOffsets();
+           lhs.RowOffsets() == rhs.RowOffsets() && lhs.identity_ == rhs.identity_;
 }
 
 bool operator!=(const Batch& lhs, const Batch& rhs) { return !(lhs == rhs); }
