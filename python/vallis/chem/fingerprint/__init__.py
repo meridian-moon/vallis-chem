@@ -9,7 +9,8 @@ SWIG does not express well:
 
 - read-only numpy views over fingerprint and batch storage (``Fingerprint.words``,
   ``Batch.words``, ``SparseBatch.indices``, ``CountBatch.counts`` and the rest),
-  which share memory with the C++ object;
+  which share memory with the C++ object (a batch's ``append`` raises
+  BufferError while any view of that batch is alive, as ``bytearray`` does);
 - keyword-argument generators and functions (``morgan(mol, radius=2)``), which
   validate their options with oefp's error messages and reuse a cached generator
   for repeated dense calls;
@@ -58,7 +59,7 @@ from vallis.chem._fingerprint import (
     profile_atom_pair,
     profile_morgan,
 )
-from vallis.chem.fingerprint._views import readonly_array_from_address
+from vallis.chem.fingerprint._views import readonly_array_from_address, refuse_while_exported
 
 __all__ = [
     "AtomPairGenerator",
@@ -207,6 +208,13 @@ CountBatch.counts = property(_sparse_batch_counts)
 CountBatch.row_offsets = property(_sparse_batch_row_offsets)
 SparseBatch.indices = property(_sparse_batch_indices)
 SparseBatch.row_offsets = property(_sparse_batch_row_offsets)
+
+# Append is the only wrapped method that can reallocate batch storage (the
+# reserve helpers are private C++). The fingerprint setters write in place into
+# fixed-size storage, so they stay allowed while views are alive.
+for _batch_class in (Batch, CountBatch, SparseBatch):
+    refuse_while_exported(_batch_class, "append")
+del _batch_class
 
 # ============================================================================
 # Construction helpers
