@@ -76,6 +76,8 @@ def test_paths_exist():
         assert Path(path).is_dir()
     assert Path(get_include(), "vallis/chem/health/detail/measure.h").is_file()
     assert Path(get_swig_dir(), "health.i").is_file()
+    assert Path(get_include(), "vallis/chem/fingerprint.h").is_file()
+    assert Path(get_swig_dir(), "similarity.i").is_file()
 
 
 def test_sdk_has_the_renamed_modules():
