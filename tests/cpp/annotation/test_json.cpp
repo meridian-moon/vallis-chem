@@ -647,6 +647,33 @@ TEST(Json, NestingAtTheLimitIsAccepted) {
     expect_text_error(head + nested(65) + tail, "annotations[0].properties.p");
 }
 
+TEST(Json, WriterRejectsNestingTheReaderWouldReject) {
+    const auto nested = [](int levels) {
+        Value value = Value::FromList({});
+        for (int i = 1; i < levels; ++i) {
+            value = Value::FromList({value});
+        }
+        return value;
+    };
+    AnnotationSet at_limit;
+    Annotation note("note");
+    note.SetProperty("p", nested(64));
+    at_limit.Add(note);
+    EXPECT_NO_THROW(from_json(to_json(at_limit)));
+
+    AnnotationSet too_deep;
+    Annotation deep("note");
+    deep.SetProperty("p", nested(65));
+    const std::string id = too_deep.Add(deep);
+    try {
+        to_json(too_deep);
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_EQ(std::string(e.what()),
+                  "annotation " + id + " property p: list nesting exceeds 64");
+    }
+}
+
 TEST(Json, FailureLeavesNoPartialResult) {
     Json d = doc_with_annotation(plain_note());
     Json second = plain_note();

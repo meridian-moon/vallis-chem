@@ -684,3 +684,69 @@ TEST(Header, SymmetryRelatedConnectionsAreSkipped) {
     ASSERT_EQ(connections.size(), 1U);
     EXPECT_EQ(connections[0].GetType(), CONNECTION_COVALENT);
 }
+
+TEST(Header, AnnotationsResolveAgainstTheSameMolecule) {
+    // Every committed fixture OEChem reads, except 1aon_trim.pdb.gz, whose coordinates were cut
+    // down without its header. What stays unresolved is listed: variants on references the set
+    // does not hold, and 1AHO's disulfide between the B locations, which the default reader
+    // drops.
+    struct Case {
+        const char* file;
+        std::vector<std::string> unresolved;
+    };
+    const std::vector<std::string> none;
+    const std::vector<Case> cases{
+        {"mmcif/1a14.cif.gz", none},
+        {"mmcif/1a14.pdb.gz", none},
+        {"mmcif/1aho.cif.gz", {"a9 t0: no atom A:12.SG[B]", "a9 t1: no atom A:63.SG[B]"}},
+        {"mmcif/1aho.pdb.gz", none},
+        {"mmcif/1bna.cif.gz", none},
+        {"mmcif/1bna.pdb.gz", none},
+        {"mmcif/1crn.cif.gz", none},
+        {"mmcif/1crn.pdb.gz", none},
+        {"mmcif/1l2y.cif.gz", none},
+        {"mmcif/1l2y.pdb.gz", none},
+        {"mmcif/1l63.cif.gz",
+         {"a2 t0: no sequence map for UniProtKB:P00720",
+          "a3 t0: no sequence map for UniProtKB:P00720"}},
+        {"mmcif/2buk.cif.gz", none},
+        {"mmcif/2buk.pdb.gz", none},
+        {"mmcif/2rh1.cif.gz",
+         {"a11 t0: no sequence map for UniProtKB:P07550",
+          "a12 t0: no sequence map for UniProtKB:P00720",
+          "a13 t0: no sequence map for UniProtKB:P00720"}},
+        {"mmcif/2rh1.pdb.gz",
+         {"a11 t0: no sequence map for UniProtKB:P07550",
+          "a12 t0: no sequence map for UniProtKB:P00720",
+          "a13 t0: no sequence map for UniProtKB:P00720"}},
+        {"mmcif/3htb.cif.gz",
+         {"a2 t0: no sequence map for UniProtKB:P00720",
+          "a3 t0: no sequence map for UniProtKB:P00720",
+          "a4 t0: no sequence map for UniProtKB:P00720",
+          "a5 t0: no sequence map for UniProtKB:P00720"}},
+        {"mmcif/3htb.pdb.gz",
+         {"a2 t0: no sequence map for UniProtKB:P00720",
+          "a3 t0: no sequence map for UniProtKB:P00720",
+          "a4 t0: no sequence map for UniProtKB:P00720",
+          "a5 t0: no sequence map for UniProtKB:P00720"}},
+        {"mmcif/interleaved_model1.pdb", none},
+        {"1A6M.pdb", none},
+        {"1IEP.pdb", none},
+        {"1IGT.pdb", none},
+        {"1crn.pdb", none},
+        {"6LU7.pdb", none},
+        {"construct_placement.pdb", none},
+    };
+    for (const Case& c : cases) {
+        OEChem::OEMol mol;
+        read_test_molecule(mol, c.file);
+        const Annotated r = annotate(mol);
+        const Resolution resolution = resolve(r.set, mol);
+        std::vector<std::string> unresolved;
+        for (const UnresolvedTarget& target : resolution.Unresolved()) {
+            unresolved.push_back(target.annotation_id + " t" + std::to_string(target.target_index) +
+                                 ": " + target.reason);
+        }
+        EXPECT_EQ(unresolved, c.unresolved) << c.file;
+    }
+}

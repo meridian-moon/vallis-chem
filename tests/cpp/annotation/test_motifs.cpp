@@ -217,6 +217,24 @@ TEST(Motifs, MalformedRegexThrowsInvalidArgumentAndLeavesTheSetUnchanged) {
     EXPECT_EQ(s.Size(), 0U);
 }
 
+TEST(Motifs, BadPatternThrowsWhenNothingIsSearched) {
+    AnnotationSet empty;
+    MotifOptions regex;
+    regex.syntax = MotifSyntax::REGEX;
+    EXPECT_THROW(find_motifs(empty, "C(", regex), std::invalid_argument);
+    EXPECT_THROW(find_motifs(empty, R"(C\b)", regex), std::invalid_argument);
+    EXPECT_THROW(find_motifs(empty, "C-x(2"), std::invalid_argument);
+    // The pattern is checked before the chain's map is looked up.
+    regex.chain = "A";
+    try {
+        find_motifs(empty, "C(", regex);
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("invalid regular expression"), std::string::npos)
+            << error.what();
+    }
+}
+
 TEST(Motifs, LongReferenceCompletes) {
     const std::string sequence = read_fasta_sequence("P0DTD1.fasta");
     ASSERT_GT(sequence.size(), 7000U);

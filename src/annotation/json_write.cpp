@@ -56,7 +56,12 @@ Json omitted_marker(const std::string& mime) {
                 {"mime", mime}};
 }
 
-Json value_to_json(const Value& value, const JsonWriteOptions& options) {
+/// The reader rejects lists nested deeper than its MAX_LIST_NESTING (json_read.cpp), so the
+/// writer refuses a document it could not read back. ``where`` names the property for the error.
+constexpr int MAX_LIST_NESTING = 64;
+
+Json value_to_json(const Value& value, const JsonWriteOptions& options, const std::string& where,
+                   int level = 0) {
     switch (value.Kind()) {
         case ValueKind::BOOL:
             return Json(value.AsBool());
@@ -67,9 +72,13 @@ Json value_to_json(const Value& value, const JsonWriteOptions& options) {
         case ValueKind::STRING:
             return Json(value.AsString());
         case ValueKind::LIST: {
+            if (level >= MAX_LIST_NESTING) {
+                throw std::invalid_argument(where + ": list nesting exceeds " +
+                                            std::to_string(MAX_LIST_NESTING));
+            }
             Json items = Json::array();
             for (const Value& item : value.AsList()) {
-                items.push_back(value_to_json(item, options));
+                items.push_back(value_to_json(item, options, where, level + 1));
             }
             return items;
         }
@@ -247,7 +256,8 @@ Json annotation_to_json(const Annotation& annotation, const JsonWriteOptions& op
     }
     Json properties = Json::object();
     for (const std::string& name : annotation.PropertyNames()) {
-        properties[name] = value_to_json(annotation.GetProperty(name), options);
+        properties[name] = value_to_json(annotation.GetProperty(name), options,
+                                         "annotation " + annotation.GetId() + " property " + name);
     }
     out["properties"] = std::move(properties);
     Json targets = Json::array();

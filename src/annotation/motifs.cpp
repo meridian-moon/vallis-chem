@@ -103,16 +103,19 @@ void reject_word_boundaries(const std::string& regex_text, const std::string& pa
     }
 }
 
-std::vector<Span> find_spans(const std::string& sequence, const std::string& regex_text,
-                             const std::string& pattern) {
+/// Check and compile a pattern once, before anything is searched, so a bad pattern throws
+/// even when there is nothing to search.
+std::regex compile_pattern(const std::string& regex_text, const std::string& pattern) {
     reject_word_boundaries(regex_text, pattern);
-    std::regex expression;
     try {
-        expression = std::regex(regex_text, std::regex::ECMAScript);
+        return std::regex(regex_text, std::regex::ECMAScript);
     } catch (const std::regex_error& error) {
         throw std::invalid_argument("invalid regular expression '" + pattern +
                                     "': " + error.what());
     }
+}
+
+std::vector<Span> find_spans(const std::string& sequence, const std::regex& expression) {
     std::vector<Span> spans;
     const char* const first = sequence.data();
     const char* const last = first + sequence.size();
@@ -154,10 +157,10 @@ RegionAnnotation new_motif(const std::string& pattern, const MotifOptions& optio
 }
 
 void collect_reference_matches(const AnnotationSet& set, const std::string& pattern,
-                               const std::string& regex_text, const MotifOptions& options,
+                               const std::regex& expression, const MotifOptions& options,
                                std::vector<Annotation>& out) {
     for (const ReferenceSequence& reference : set.References()) {
-        for (const Span& span : find_spans(reference.sequence, regex_text, pattern)) {
+        for (const Span& span : find_spans(reference.sequence, expression)) {
             RegionAnnotation motif = new_motif(pattern, options);
             motif.AddTarget(Target::ReferenceRange(reference.id, static_cast<int>(span.first) + 1,
                                                    static_cast<int>(span.second)));
@@ -167,7 +170,7 @@ void collect_reference_matches(const AnnotationSet& set, const std::string& patt
 }
 
 void collect_chain_matches(const AnnotationSet& set, const std::string& pattern,
-                           const std::string& regex_text, const MotifOptions& options,
+                           const std::regex& expression, const MotifOptions& options,
                            std::vector<Annotation>& out) {
     const std::vector<SequenceMap> maps = set.SequenceMaps();
     const auto found = std::find_if(maps.begin(), maps.end(), [&](const SequenceMap& map) {
@@ -179,7 +182,7 @@ void collect_chain_matches(const AnnotationSet& set, const std::string& pattern,
     const SequenceMap& map = *found;
     const std::vector<ConstructResidue>& residues = map.GetResidues();
     const bool entity = is_entity_reference(map.GetReferenceId());
-    for (const Span& span : find_spans(map.ConstructSequence(), regex_text, pattern)) {
+    for (const Span& span : find_spans(map.ConstructSequence(), expression)) {
         std::vector<ResidueKey> observed;
         int reference_begin = -1;
         int reference_end = -1;
@@ -245,13 +248,13 @@ std::string prosite_to_regex(const std::string& pattern) {
 
 std::vector<std::string> find_motifs(AnnotationSet& set, const std::string& pattern,
                                      const MotifOptions& options) {
-    const std::string regex_text =
-        options.syntax == MotifSyntax::PROSITE ? prosite_to_regex(pattern) : pattern;
+    const std::regex expression = compile_pattern(
+        options.syntax == MotifSyntax::PROSITE ? prosite_to_regex(pattern) : pattern, pattern);
     std::vector<Annotation> motifs;
     if (options.chain.empty()) {
-        collect_reference_matches(set, pattern, regex_text, options, motifs);
+        collect_reference_matches(set, pattern, expression, options, motifs);
     } else {
-        collect_chain_matches(set, pattern, regex_text, options, motifs);
+        collect_chain_matches(set, pattern, expression, options, motifs);
     }
     if (motifs.empty()) {
         return {};
