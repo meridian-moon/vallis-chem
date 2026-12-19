@@ -380,6 +380,19 @@ private:
             BuildUnobservedRuns();
             unobserved_runs_built_ = true;
         }
+        // The run numbers are estimates, so with author numbering that is not increasing
+        // they can cover a residue a map names as observed. Such a residue, when the
+        // structure lacks it, is absent, not unobserved.
+        const auto observed = observed_residues_.find(chain);
+        if (observed != observed_residues_.end()) {
+            const auto stop = observed->second.upper_bound(residue_order(end, ' '));
+            for (auto residue = observed->second.lower_bound(residue_order(begin, ' '));
+                 residue != stop; ++residue) {
+                if (component.empty() || residue->second == component) {
+                    return false;
+                }
+            }
+        }
         const auto runs = unobserved_runs_.find(chain);
         if (runs == unobserved_runs_.end()) {
             return false;
@@ -393,6 +406,13 @@ private:
     void BuildUnobservedRuns() {
         for (const SequenceMap& map : set_.SequenceMaps()) {
             const std::vector<ConstructResidue>& residues = map.GetResidues();
+            for (const ConstructResidue& residue : residues) {
+                if (residue.observed) {
+                    observed_residues_[residue.key.chain].emplace(
+                        residue_order(residue.key.number, residue.key.insertion_code),
+                        map.GetComponent());
+                }
+            }
             std::size_t first = 0;
             while (first < residues.size()) {
                 if (residues[first].observed) {
@@ -447,7 +467,10 @@ private:
         bool searched = false;
         bool conformer_skipped = false;
         bool unobserved = false; // Some position is aligned to an unobserved residue.
-        std::string failure;     // The first residue found without the requested atoms.
+        // Some position names an observed residue that no searched component holds. The map
+        // says the structure should have it, so it is absent rather than unobserved.
+        bool missing = false;
+        std::string failure; // The first residue found without the requested atoms.
         const std::size_t before = out.size();
         // 64-bit bounds, so a range ending at INT_MAX neither overflows nor wraps.
         const std::int64_t first = target.begin;
@@ -479,6 +502,7 @@ private:
                         }
                         continue;
                     }
+                    bool present = false;
                     const bool visited =
                         ForEachComponent(key.component, [&](const std::string& tag) {
                             ResidueKey lookup = key;
@@ -487,6 +511,7 @@ private:
                             if (residue == residues_.end()) {
                                 return;
                             }
+                            present = true;
                             const Selection selection =
                                 Select(residue->second, key.name, target.atom_name, out);
                             if (selection.appended || !failure.empty()) {
@@ -498,6 +523,7 @@ private:
                         });
                     searched = searched || visited;
                     conformer_skipped = conformer_skipped || !visited;
+                    missing = missing || (visited && !present);
                 }
             }
         }
@@ -508,7 +534,7 @@ private:
         if (out.size() == before) {
             if (!failure.empty()) {
                 reason = failure;
-            } else if (unobserved) {
+            } else if (unobserved && !missing) {
                 return true;
             } else if (conformer_skipped && !searched) {
                 reason = ConformerReason();
@@ -629,6 +655,10 @@ private:
     };
     /// Unobserved runs of every map by chain, built on the first residue range that needs them.
     std::unordered_map<std::string, std::vector<UnobservedRun>> unobserved_runs_;
+    /// Components of the residues every map names as observed, by chain and residue_order;
+    /// built with the unobserved runs.
+    std::unordered_map<std::string, std::multimap<std::pair<int, int>, std::string>>
+        observed_residues_;
     bool unobserved_runs_built_ = false;
 };
 

@@ -117,7 +117,7 @@ private:
 /// Targets about residues the structure lacks are not unresolved. A reference position that
 /// a map's MATCH run aligns to an unobserved construct residue covers no atoms, so a
 /// REFERENCE_RANGE resolves to the atoms of its observed positions, to none when all its
-/// aligned positions are unobserved, and is unresolved only when no map aligns any of its
+/// aligned positions are unobserved, and is unresolved when no map aligns any of its
 /// positions. A RESIDUE_RANGE that finds no residue, and a residue key (RESIDUE target or
 /// FRAGMENT member) whose residue is absent, resolve to no atoms when the residues lie within
 /// one run of unobserved construct positions of a map of their chain (and component, when
@@ -125,7 +125,9 @@ private:
 /// counted from the nearest observed neighbour (from the one before the run when there is
 /// one), as expression tags are when a construct is built, and stay below the observed residue
 /// after the run; a header's expression-tag segments and SEQADV insertions on unobserved
-/// residues resolve this way.
+/// residues resolve this way. A residue a map names as observed is never unobserved: when
+/// the structure lacks it, a REFERENCE_RANGE with a position on it that finds no atoms, and
+/// a residue key or RESIDUE_RANGE that covers it, are unresolved, as for any absent residue.
 ///
 /// Otherwise a target is unresolved when it names an absent atom or residue, a residue name
 /// that matches no atom where it points (``residue name <name> does not match <actual>``,

@@ -565,6 +565,97 @@ TEST(Resolve, TargetsOnUnobservedResiduesResolveToNothing) {
                   elsewhere + ": no residue B:-1-0", residue_beyond_run + ": no residue A:-2"}));
 }
 
+TEST(Resolve, AbsentObservedResiduesStayUnresolvedNextToUnobservedOnes) {
+    // A map of crambin chain A onto a 3-letter reference: construct positions 1 and 2 are A:1
+    // and A:2, and 3 is unobserved. A:2 is then removed from the molecule, so the map names
+    // an observed residue the structure does not hold.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    std::vector<OEChem::OEAtomBase*> doomed;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        if (in_residue("A", 2)(*a)) {
+            doomed.push_back(&*a);
+        }
+    }
+    ASSERT_FALSE(doomed.empty());
+    for (OEChem::OEAtomBase* a : doomed) {
+        mol.DeleteAtom(a);
+    }
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "TTC");
+    std::vector<ConstructResidue> residues(3);
+    for (int number : {1, 2}) {
+        ConstructResidue& slot = residues[static_cast<std::size_t>(number) - 1];
+        slot.observed = true;
+        slot.key = residue("A", number);
+    }
+    set.AddSequenceMap(SequenceMap("ref", "A", "", {{RunType::MATCH, 1, 1, 3}}, residues));
+    const std::string id = add_note(set, {Target::ReferenceRange("ref", 2, 3)});
+
+    const Resolution lenient = resolve(set, mol);
+    EXPECT_TRUE(lenient.AtomsFor(id).empty());
+    ASSERT_EQ(lenient.Unresolved().size(), 1u);
+    EXPECT_EQ(lenient.Unresolved()[0].annotation_id, id);
+    EXPECT_EQ(lenient.Unresolved()[0].reason, "no residue ref:2-3");
+    ResolveOptions strict;
+    strict.strict = true;
+    try {
+        resolve(set, mol, strict);
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_EQ(std::string(e.what()), "annotation " + id + " target 0: no residue ref:2-3");
+    }
+}
+
+TEST(Resolve, AbsentObservedResiduesInsideAnEstimatedUnobservedRunStayUnresolved) {
+    // Author numbering that jumps back: the map holds A:1, two unobserved positions, A:10 and
+    // then A:2. The unobserved run is counted from A:1 as A:2-3, which covers the observed
+    // A:2. With A:2 and A:3 removed from the molecule, A:3 is unobserved but A:2 is absent.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    std::vector<OEChem::OEAtomBase*> doomed;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        if (in_residue("A", 2)(*a) || in_residue("A", 3)(*a)) {
+            doomed.push_back(&*a);
+        }
+    }
+    ASSERT_FALSE(doomed.empty());
+    for (OEChem::OEAtomBase* a : doomed) {
+        mol.DeleteAtom(a);
+    }
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "TTCCT");
+    std::vector<ConstructResidue> residues(5);
+    for (const auto& [position, number] :
+         {std::make_pair(0, 1), std::make_pair(3, 10), std::make_pair(4, 2)}) {
+        ConstructResidue& slot = residues[static_cast<std::size_t>(position)];
+        slot.observed = true;
+        slot.key = residue("A", number);
+    }
+    set.AddSequenceMap(SequenceMap("ref", "A", "", {{RunType::MATCH, 1, 1, 5}}, residues));
+    const std::string unobserved = add_note(set, {Target::Residue(residue("A", 3))});
+    const std::string unobserved_range = add_note(set, {Target::ResidueRange("A", 3, ' ', 3, ' ')});
+    ResolveOptions strict;
+    strict.strict = true;
+    EXPECT_NO_THROW(resolve(set, mol, strict));
+
+    const std::string absent = add_note(set, {Target::Residue(residue("A", 2))});
+    const std::string absent_range = add_note(set, {Target::ResidueRange("A", 2, ' ', 3, ' ')});
+    const std::string absent_member =
+        add_note(set, {Target::FragmentOfResidues({residue("A", 3), residue("A", 2)})});
+    const Resolution lenient = resolve(set, mol);
+    EXPECT_TRUE(lenient.AtomsFor(unobserved).empty());
+    EXPECT_TRUE(lenient.AtomsFor(unobserved_range).empty());
+    std::vector<std::string> unresolved;
+    for (const UnresolvedTarget& target : lenient.Unresolved()) {
+        unresolved.push_back(target.annotation_id + ": " + target.reason);
+    }
+    EXPECT_EQ(unresolved, (std::vector<std::string>{absent + ": no residue A:2",
+                                                    absent_range + ": no residue A:2-3",
+                                                    absent_member + ": no residue A:2"}));
+    EXPECT_THROW(resolve(set, mol, strict), std::invalid_argument);
+}
+
 TEST(Resolve, HeaderAnnotationsOnAbsentResiduesAreNotUnresolved) {
     // 2BUK's header lists residues 1-12 of entity 1 as missing.
     OEChem::OEGraphMol buk;
