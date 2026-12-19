@@ -5,7 +5,7 @@ Molecule I/O and molecule health checks on the
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides three modules in the `vallis.chem` package:
+vallis-chem provides four modules in the `vallis.chem` package:
 
 - **MolIO** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -19,6 +19,11 @@ vallis-chem provides three modules in the `vallis.chem` package:
 - **select** evaluates PyMOL-style selection strings such as `ligand around 5`
   against OpenEye molecules, as atom predicates, indices, residue selectors
   and atom-bond sets.
+- **annotation** records what is known about a structure (sites, regions,
+  variants, connections, interactions, missing residues and more) as an
+  `AnnotationSet` that can be queried, resolved to atoms of a molecule or
+  design unit, attached to the molecule, read from the file header and written
+  as JSON.
 
 The `mol_doctor` command runs the assessments on structure files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the
@@ -99,7 +104,7 @@ cmake --preset local
 cmake --build --preset local
 ```
 
-The build writes the extensions (`_MolIO_ext`, `_MolHealth_ext`, `_select_ext`), their SWIG
+The build writes the extensions (`_MolIO_ext`, `_MolHealth_ext`, `_select_ext`, `_annotation_ext`), their SWIG
 proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -706,6 +711,188 @@ name CA+CB+N       atoms named CA, CB, or N    equal to: (name CA or name CB or 
 resn ALA+GLY+VAL   residues ALA, GLY, or VAL   equal to: (resn ALA or resn GLY or resn VAL)
 ```
 
+## annotation
+
+`annotation` keeps what is known about a structure in an `AnnotationSet`: typed
+annotations (`SiteAnnotation`, `RegionAnnotation`, `VariantAnnotation`,
+`ConnectionAnnotation`, `InteractionAnnotation`, `MissingAnnotation`,
+`SegmentAnnotation` and the plain `Annotation`), each pointing at residues,
+atoms, reference-sequence positions, components or points through targets. A set
+also holds reference sequences and the maps that align a chain to them. It is
+queried, resolved to atoms of an OpenEye molecule or design unit, attached to
+the molecule, filled from the mmCIF or PDB header and read and written as JSON.
+
+### Python
+
+```python
+from pathlib import Path
+
+from openeye import oechem
+
+from vallis.chem.annotation import (
+    ANNOTATION_IDS_TAG,
+    AnnotationSet,
+    AtomKey,
+    JsonWriteOptions,
+    MirrorOptions,
+    ReferenceSequence,
+    ResidueKey,
+    ResolveOptions,
+    SiteAnnotation,
+    StringVector,
+    align_to_reference,
+    annotate_from_header,
+    get_annotations,
+    mirror_to_atoms,
+    resolve,
+    set_annotations,
+)
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("1crn.pdb"), mol)
+
+# Build a catalytic site: the catalytic cysteine and its sulfur atom
+cys = ResidueKey()
+cys.chain = "A"
+cys.number = 3
+cys.name = "CYS"
+sg = AtomKey()
+sg.residue = cys
+sg.atom_name = "SG"
+annotations = AnnotationSet()
+site_id = annotations.Add(SiteAnnotation.Catalytic(cys, sg))  # "a1"
+
+# Query by kind and type, residue or atom. Results are typed copies.
+sites = annotations.find(kind="site", type="catalytic")
+on_residue = annotations.ForResidue(cys)
+on_atom = annotations.ForAtom(sg)
+assert len(sites) == len(on_residue) == len(on_atom) == 1
+
+# Resolve the targets to atoms; targets that match nothing are reported
+resolution = resolve(annotations, mol)
+atoms = resolution.AtomsFor(site_id)  # AtomPosition list; .index is the atom index
+print([a.index for a in atoms])
+for unresolved in resolution.Unresolved():
+    print(unresolved.annotation_id, unresolved.reason)  # e.g. "no residue A:999"
+options = ResolveOptions()
+options.strict = True  # resolve(annotations, mol, options) raises ValueError instead
+resolve(annotations, mol, options)
+
+# Attach the set to the molecule
+set_annotations(mol, annotations)
+assert get_annotations(mol).to_json() == annotations.to_json()
+
+# Mirror the annotation ids onto the atoms of the sites
+mirror = MirrorOptions()
+mirror.kinds = StringVector(["site.catalytic"])
+mirror_to_atoms(mol, annotations, mirror)
+marked = [a for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)]
+assert len(marked) == 6  # CYS 3: N, CA, C, O, CB, SG
+
+# JSON, with options that filter what is written
+write_options = JsonWriteOptions()
+write_options.kinds = StringVector(["site"])
+write_options.indent = 2
+text = annotations.to_json(write_options)
+back = AnnotationSet.from_json(annotations.to_json())
+assert len(back) == 1
+
+# Annotate from the header of a structure file
+header_mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("6LU7.pdb"), header_mol)
+from_header = AnnotationSet()
+ids = annotate_from_header(header_mol, from_header)
+covalent = from_header.find(kind="connection", type="covalent")
+assert ids and covalent
+
+# Align a chain to a reference sequence held by the set
+fasta = Path("P0DTD1.fasta").read_text().splitlines()
+reference = ReferenceSequence()
+reference.id = "UniProtKB:P0DTD1"
+reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
+from_header.AddReference(reference)
+chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A")
+assert chain_map.ConstructToReference(1) == 3264
+```
+
+The Python example is assembled from `tests/python/annotation`: building the
+site from `test_json.py`, queries from `test_set.py`, resolution, strict mode,
+attaching and the atom mirror from `test_attach_resolve.py`, the header from
+`test_header.py` and the alignment from `test_sequences.py`.
+
+### C++
+
+```cpp
+#include <vallis/chem/annotation.h>
+#include <oechem.h>
+
+using namespace vallis::chem::annotation;
+
+OEChem::OEGraphMol mol;
+// ... read 1crn.pdb into mol
+
+// Build a catalytic site
+ResidueKey cys;
+cys.chain = "A";
+cys.number = 3;
+cys.name = "CYS";
+AtomKey sg;
+sg.residue = cys;
+sg.atom_name = "SG";
+AnnotationSet set;
+set.Add(SiteAnnotation::Catalytic(cys, sg));
+
+// Query
+const std::vector<Annotation> sites = set.OfKind(KIND_SITE);
+const std::vector<Annotation> on_residue = set.ForResidue(cys);
+const std::vector<Annotation> on_atom = set.ForAtom(sg);
+Query q;
+q.tags_any = {"kinase", "missing"};
+const std::vector<Annotation> tagged = set.Find(q);
+
+// Resolve the targets to atom positions
+const Resolution resolution = resolve(set, mol);
+for (const AtomPosition& position : resolution.AtomsFor("a1")) {
+    // position.index is the atom index in mol
+}
+for (const UnresolvedTarget& u : resolution.Unresolved()) {
+    // u.annotation_id and u.reason, e.g. "no residue A:999"
+}
+
+// Attach the set to the molecule and read it back
+set_annotations(mol, set);
+const AnnotationSet attached = get_annotations(mol);
+
+// Mirror the annotation ids onto the atoms
+MirrorOptions mirror;
+mirror.kinds = {"site.catalytic", "region"};
+mirror_to_atoms(mol, set, mirror);
+
+// JSON, with options
+JsonWriteOptions options;
+options.kinds = {"site"};
+options.indent = 2;
+const std::string text = to_json(set, options);
+const AnnotationSet restored = from_json(text);
+
+// Annotate from the header of an mmCIF or PDB structure
+AnnotationSet from_header;
+const std::vector<std::string> ids = annotate_from_header(mol, from_header);
+
+// Align a chain to a reference sequence held by the set
+ReferenceSequence reference;
+reference.id = "UniProtKB:P0DTD1";
+reference.sequence = polyprotein;  // read from a FASTA file
+from_header.AddReference(reference);
+const SequenceMap chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", mol, "A");
+const int first = chain_map.ConstructToReference(1);  // 3264 for chain A of 6LU7
+```
+
+The C++ calls come from `tests/cpp/annotation`: the site and the attach and
+mirror calls from `test_attach.cpp`, queries from `test_query.cpp`, resolution
+from `test_resolve.cpp`, the JSON options from `test_json.cpp`, the header from
+`test_header.cpp` and the alignment from `test_align.cpp`.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -772,7 +959,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "MolHealth.i"` or `%import "select.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "MolHealth.i"`, `%import "select.i"` or `%import "annotation.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -789,17 +976,18 @@ that version.
 include/vallis/chem/MolIO/       MolIO public headers (version.h holds the version macros)
 include/vallis/chem/MolHealth/   MolHealth public headers
 include/vallis/chem/select/      select public headers (select.h includes them all)
+include/vallis/chem/annotation/  annotation public headers (annotation.h includes them all)
 src/MolIO/, src/MolHealth/,
-src/select/                      Library sources
-swig/                            MolIO.i, MolHealth.i, select.i, openeye_typemaps.i
+src/select/, src/annotation/     Library sources
+swig/                            MolIO.i, MolHealth.i, select.i, annotation.i, openeye_typemaps.i
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites
 ```
 
 ## Adding a module
 
-A module (`MolIO`, `MolHealth`, `select`) is a C++ namespace (`Vallis::<Module>`;
-`select` uses `vallis::chem::select`) built into
+A module (`MolIO`, `MolHealth`, `select`, `annotation`) is a C++ namespace
+(`Vallis::<Module>`; `select` and `annotation` use `vallis::chem::<module>`) built into
 `libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 

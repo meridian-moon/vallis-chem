@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- New `annotation` module: structure annotations as C++
+  `vallis::chem::annotation` and Python `vallis.chem.annotation`. An
+  `AnnotationSet` holds typed annotations (site, region, segment, variant,
+  missing, connection and interaction classes, and the plain `Annotation`), each
+  pointing at residues, atoms, reference-sequence positions, components or
+  points through targets, together with reference sequences and the sequence
+  maps that align chains to them. The set is queried by kind, type, tag,
+  source, residue, atom or reference range, and `resolve` maps its targets to
+  atoms of an OEMol, OEGraphMol or OEDesignUnit, reporting the targets that
+  match nothing (or raising, in strict mode). `align_to_reference` aligns a
+  chain to a reference sequence, `annotate_sequence_differences`,
+  `annotate_chain_breaks` and `find_motifs` add annotations from the sequence,
+  and `annotate_from_header` recovers reference sequences, helices and strands,
+  disulfides, covalent links, missing residues and sites from mmCIF and PDB
+  headers. A set attaches to a molecule or design unit with `set_annotations`
+  and survives OEB and OEDU files, `mirror_to_atoms` tags the atoms with the
+  annotation ids, and interaction annotations match OpenEye interaction hints.
+  Sets read and write as versioned JSON (schema `vallis.annotations`) with
+  options that filter by kind, type, tag and source and leave out references,
+  maps or provenance. Python raises `ValueError` for invalid input and
+  `IndexError` for an unknown id.
 - New `select` module: PyMOL-style atom selection for OpenEye molecules, as C++
   `vallis::chem::select` and Python `vallis.chem.select`, ported from oeselect
   1.4.1 with the `OE` prefixes dropped (`OESelection` is `Selection`,

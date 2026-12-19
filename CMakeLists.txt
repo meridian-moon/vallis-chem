@@ -7,7 +7,7 @@ if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
 endif()
 
-project(vallis_chem VERSION 0.2.0 LANGUAGES CXX)
+project(vallis_chem VERSION 0.3.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,7 +56,8 @@ if(NOT gemmi_POPULATED)
     FetchContent_Populate(gemmi)
 endif()
 
-# nlohmann/json is header-only and used only by MolHealth's JSON writer.
+# nlohmann/json is header-only and used by MolHealth's JSON writer and by
+# annotation's JSON reader and writer.
 FetchContent_Declare(
     nlohmann_json
     GIT_REPOSITORY https://github.com/nlohmann/json.git

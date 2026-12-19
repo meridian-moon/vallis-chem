@@ -2,16 +2,16 @@
 
 Importing the package prepares the OpenEye runtime for every extension module
 built beside it (see :mod:`vallis.chem._openeye_runtime`), so the modules
-``vallis.chem.MolIO``, ``vallis.chem.MolHealth`` and ``vallis.chem.select``
-can import their extensions directly.
+``vallis.chem.MolIO``, ``vallis.chem.MolHealth``, ``vallis.chem.select`` and
+``vallis.chem.annotation`` can import their extensions directly.
 """
 
 from pathlib import Path
 
 from vallis.chem._openeye_runtime import prepare as _prepare
 
-__version__ = "0.2.0"
-__version_info__ = (0, 2, 0)
+__version__ = "0.3.0"
+__version_info__ = (0, 3, 0)
 
 # Extension modules not built yet (or absent from this installation) are
 # skipped by prepare.
