@@ -36,6 +36,14 @@ struct TableOptions {
 /// The stream is consumed on every path, including failures: it is released
 /// before this function returns or throws.
 ///
+/// The write is an atomic replace. The table goes to a temporary file in the
+/// same directory (`path` plus a random suffix and `.tmp`), which is renamed
+/// over `path` once it is complete. A file already at `path` is left
+/// unchanged when the write fails, and the temporary file is removed. Since
+/// the old file is never truncated, rewriting a file from its own stream
+/// (`write_table(path, read_table(path), options)`) is supported. A symbolic
+/// link at `path` is replaced by the new file, not followed.
+///
 /// \param path Output path; its extension selects the format.
 /// \param stream The table to write, with the producer's schema and metadata.
 /// \param options Compression and Parquet row group size.
@@ -43,8 +51,8 @@ struct TableOptions {
 ///     `.feather`.
 /// \throws std::invalid_argument When `stream` is invalid, the row group size
 ///     is not positive, or the codec is SNAPPY for an IPC file.
-/// \throws FileError When the file cannot be written or the producer reports
-///     an error; the message is Arrow's (or the producer's).
+/// \throws FileError When the file cannot be written or replaced, or the
+///     producer reports an error; the message is Arrow's (or the producer's).
 void write_table(const std::string& path, ArrowStream&& stream, const TableOptions& options = {});
 
 /// \brief Open a Parquet or Arrow IPC file as a stream.

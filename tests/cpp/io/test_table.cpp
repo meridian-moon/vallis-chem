@@ -7,11 +7,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -267,6 +270,17 @@ protected:
 
     std::string Path(const std::string& file) const { return (dir_ / file).string(); }
 
+    /// The names of the files in the test directory, sorted, so a test can
+    /// check that no temporary file was left behind.
+    std::vector<std::string> Entries() const {
+        std::vector<std::string> names;
+        for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
+            names.push_back(entry.path().filename().string());
+        }
+        std::sort(names.begin(), names.end());
+        return names;
+    }
+
     std::filesystem::path dir_;
 };
 
@@ -401,6 +415,70 @@ TEST_F(Table, FailedWriteReleasesTheStreamOnceAndReportsTheProducerError) {
         // The partial file is removed rather than left truncated.
         EXPECT_FALSE(std::filesystem::exists(Path(file)));
     }
+}
+
+namespace {
+
+std::string file_bytes(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+} // namespace
+
+TEST_F(Table, RewritingAFileFromItsOwnStreamKeepsTheData) {
+    // read_table reads lazily, so the input is still open while write_table
+    // writes the same path; recompressing a file in place must not lose it.
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        const std::string path = Path(file);
+        io::write_table(path, make_stream());
+        io::TableOptions options;
+        options.compression = io::Compression::LZ4;
+        io::write_table(path, io::read_table(path), options);
+        io::ArrowStream stream = io::read_table(path);
+        expect_fixture(consume(stream));
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_F(Table, FailedWriteOverAnExistingFileLeavesItIntact) {
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        const std::string path = Path(file);
+        io::write_table(path, make_stream());
+        const std::string before = file_bytes(path);
+        ASSERT_FALSE(before.empty());
+        EXPECT_THROW(io::write_table(path, make_stream(nullptr, /*fail_next=*/true)),
+                     io::FileError);
+        EXPECT_EQ(file_bytes(path), before);
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        io::ArrowStream stream = io::read_table(path);
+        expect_fixture(consume(stream));
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_F(Table, SuccessfulAndFailedWritesLeaveNoTemporaryFiles) {
+    io::write_table(Path("a.parquet"), make_stream());
+    io::write_table(Path("b.arrow"), make_stream());
+    EXPECT_THROW(io::write_table(Path("c.parquet"), make_stream(nullptr, /*fail_next=*/true)),
+                 io::FileError);
+    EXPECT_THROW(io::write_table(Path("d.arrow"), make_stream(nullptr, /*fail_next=*/true)),
+                 io::FileError);
+    EXPECT_EQ(Entries(), (std::vector<std::string>{"a.parquet", "b.arrow"}));
+}
+
+TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
+    // The rename onto a directory fails, so the error is reported and the
+    // finished temporary file is removed.
+    std::filesystem::create_directories(Path("taken.parquet"));
+    int releases = 0;
+    EXPECT_THROW(io::write_table(Path("taken.parquet"), make_stream(&releases)), io::FileError);
+    EXPECT_EQ(releases, 1);
+    EXPECT_TRUE(std::filesystem::is_directory(Path("taken.parquet")));
+    EXPECT_EQ(Entries(), std::vector<std::string>{"taken.parquet"});
 }
 
 TEST_F(Table, WriteIntoAMissingDirectoryIsFileErrorAndReleasesTheStream) {

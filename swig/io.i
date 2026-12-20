@@ -1686,6 +1686,13 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
     schema and metadata are written as they are. The write runs with the GIL
     released.
 
+    The table is written to a temporary file next to ``path`` (``path`` plus a
+    random suffix and ``.tmp``), which then replaces ``path``. A file already
+    at ``path`` is left unchanged when the write fails, and no temporary file
+    is left behind. Rewriting a file from its own stream, for example
+    ``io.write_table(path, io.read_table(path), compression="lz4")``, is
+    supported. A symbolic link at ``path`` is replaced, not followed.
+
     :param path: Output path (``str`` or ``os.PathLike``).
     :param obj: Any object implementing ``__arrow_c_stream__``: a pyarrow
         Table or RecordBatchReader, a polars DataFrame, an

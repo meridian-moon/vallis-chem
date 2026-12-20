@@ -49,10 +49,10 @@ std::shared_ptr<arrow::RecordBatchReader> import_stream(ArrowArrayStream* stream
     return unwrap(arrow::ImportRecordBatchReader(stream), "write", path);
 }
 
-/// Remove the file a failed write left behind. The failure itself is already
-/// being reported, so errors here are ignored. The file is closed first
-/// because Windows cannot remove an open file.
-void discard_partial(arrow::io::OutputStream& output, const std::string& path) noexcept {
+/// Remove the temporary file a failed write left behind. The failure itself
+/// is already being reported, so errors here are ignored. The file is closed
+/// first because Windows cannot remove an open file.
+void discard_partial(arrow::io::OutputStream& output, const std::string& file) noexcept {
     // This runs inside catch blocks that rethrow the original failure, so an
     // exception escaping here would call std::terminate instead. Building the
     // filesystem::path can throw bad_alloc and Close() is not noexcept; at
@@ -60,17 +60,17 @@ void discard_partial(arrow::io::OutputStream& output, const std::string& path) n
     try {
         (void)output.Close();
         std::error_code ignored;
-        std::filesystem::remove(std::filesystem::path(path), ignored);
+        std::filesystem::remove(std::filesystem::path(file), ignored);
     } catch (...) { // NOLINT(bugprone-empty-catch): swallowing is the point, see above
     }
 }
 
 /// Write every batch of `reader` with `write`, then `close` the writer, and
-/// remove the partial file when anything fails, so a failed write leaves no
-/// truncated table behind.
+/// remove the partial `file` when anything fails, so a failed write leaves no
+/// truncated table behind. Messages name the table's final `path`.
 template <typename Write, typename Close>
 void write_batches(arrow::RecordBatchReader& reader, arrow::io::OutputStream& output,
-                   const std::string& path, Write write, Close close) {
+                   const std::string& path, const std::string& file, Write write, Close close) {
     try {
         while (true) {
             std::shared_ptr<arrow::RecordBatch> batch;
@@ -83,7 +83,7 @@ void write_batches(arrow::RecordBatchReader& reader, arrow::io::OutputStream& ou
         check(close(), "write", path);
         check(output.Close(), "write", path);
     } catch (...) {
-        discard_partial(output, path);
+        discard_partial(output, file);
         throw;
     }
 }
@@ -151,9 +151,10 @@ private:
 
 } // namespace
 
-void write_parquet(const std::string& path, ArrowArrayStream* stream, const TableOptions& options) {
+void write_parquet(const std::string& path, const std::string& output_file,
+                   ArrowArrayStream* stream, const TableOptions& options) {
     auto reader = import_stream(stream, path);
-    auto output = unwrap(arrow::io::FileOutputStream::Open(path), "write", path);
+    auto output = unwrap(arrow::io::FileOutputStream::Open(output_file), "write", path);
 
     parquet::WriterProperties::Builder properties;
     properties.compression(parquet_codec(options.compression));
@@ -170,16 +171,17 @@ void write_parquet(const std::string& path, ArrowArrayStream* stream, const Tabl
                                              output, properties.build(), arrow_properties.build()),
             "write", path);
     } catch (...) {
-        discard_partial(*output, path);
+        discard_partial(*output, output_file);
         throw;
     }
     write_batches(
-        *reader, *output, path,
+        *reader, *output, path, output_file,
         [&writer](const arrow::RecordBatch& batch) { return writer->WriteRecordBatch(batch); },
         [&writer] { return writer->Close(); });
 }
 
-void write_ipc(const std::string& path, ArrowArrayStream* stream, const TableOptions& options) {
+void write_ipc(const std::string& path, const std::string& output_file, ArrowArrayStream* stream,
+               const TableOptions& options) {
     arrow::ipc::IpcWriteOptions write_options = arrow::ipc::IpcWriteOptions::Defaults();
     switch (options.compression) {
         case Compression::NONE:
@@ -198,17 +200,17 @@ void write_ipc(const std::string& path, ArrowArrayStream* stream, const TableOpt
     }
 
     auto reader = import_stream(stream, path);
-    auto output = unwrap(arrow::io::FileOutputStream::Open(path), "write", path);
+    auto output = unwrap(arrow::io::FileOutputStream::Open(output_file), "write", path);
     std::shared_ptr<arrow::ipc::RecordBatchWriter> writer;
     try {
         writer = unwrap(arrow::ipc::MakeFileWriter(output, reader->schema(), write_options),
                         "write", path);
     } catch (...) {
-        discard_partial(*output, path);
+        discard_partial(*output, output_file);
         throw;
     }
     write_batches(
-        *reader, *output, path,
+        *reader, *output, path, output_file,
         [&writer](const arrow::RecordBatch& batch) { return writer->WriteRecordBatch(batch); },
         [&writer] { return writer->Close(); });
 }

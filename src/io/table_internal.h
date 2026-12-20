@@ -36,17 +36,23 @@ std::optional<TableFormat> table_format(const std::string& path);
 /// not registered; io::read and io::write call this first.
 void reject_table_path(const std::string& path);
 
-/// \brief Write `stream` to `path` as Parquet, removing the partial file on
-/// failure. `stream` is valid. Arrow moves it into its reader, which releases
-/// it before this returns; were the import to fail without moving it, the
-/// caller's ArrowStream would still release it.
+/// \brief Write `stream` as Parquet to the file `output_file`, removing it on
+/// failure. `path` is the table's final path, which error messages name;
+/// table.cpp passes a temporary file next to it as `output_file` and renames
+/// that over `path` once this returns. `stream` is valid. Arrow moves it into its
+/// reader, which releases it before this returns or throws (so a producer
+/// reading `path` has closed it by then); were the import to fail without
+/// moving it, the caller's ArrowStream would still release it.
 /// \throws std::runtime_error With Arrow's message.
-void write_parquet(const std::string& path, ArrowArrayStream* stream, const TableOptions& options);
+void write_parquet(const std::string& path, const std::string& output_file,
+                   ArrowArrayStream* stream, const TableOptions& options);
 
-/// \brief Write `stream` to `path` as an Arrow IPC file; as write_parquet.
+/// \brief Write `stream` as an Arrow IPC file to `output_file`; as
+/// write_parquet.
 /// The codec is not SNAPPY, which table.cpp refuses for IPC.
 /// \throws std::runtime_error With Arrow's message.
-void write_ipc(const std::string& path, ArrowArrayStream* stream, const TableOptions& options);
+void write_ipc(const std::string& path, const std::string& output_file, ArrowArrayStream* stream,
+               const TableOptions& options);
 
 /// \brief Open `path` as Parquet and export it into the empty `out`.
 /// \throws std::runtime_error With Arrow's message.

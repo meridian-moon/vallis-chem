@@ -150,6 +150,50 @@ def test_producer_error_mid_stream_is_file_error_with_its_message(tmp_path):
         io.write_table(tmp_path / "a.parquet", reader)
 
 
+def _leftover_temporary_files(directory):
+    return sorted(entry.name for entry in directory.iterdir() if entry.name.endswith(".tmp"))
+
+
+@pytest.mark.parametrize("name", ["a.arrow", "a.parquet"])
+def test_rewriting_a_file_from_its_own_stream_keeps_the_data(tmp_path, name):
+    # read_table reads lazily, so its file is still open while write_table
+    # writes the same path; recompressing in place must not lose the file.
+    path = tmp_path / name
+    table = pa.table({"x": list(range(10000)), "s": [str(i) for i in range(10000)]})
+    io.write_table(path, table, row_group_size=1000)
+    io.write_table(path, io.read_table(path), compression="lz4")
+    assert pa.table(io.read_table(path)).equals(table)
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == [name]
+
+
+@pytest.mark.parametrize("name", ["a.arrow", "a.parquet"])
+def test_failed_write_over_an_existing_file_leaves_it_unchanged(tmp_path, name):
+    path = tmp_path / name
+    io.write_table(path, _fixture_table())
+    before = path.read_bytes()
+    schema = pa.schema([pa.field("x", pa.int64())])
+
+    def batches():
+        yield pa.record_batch({"x": [1, 2]}, schema=schema)
+        raise RuntimeError("producer broke")
+
+    reader = pa.RecordBatchReader.from_batches(schema, batches())
+    with pytest.raises(io.FileError, match="producer broke"):
+        io.write_table(path, reader)
+    assert path.read_bytes() == before
+    assert pa.table(io.read_table(path)).equals(_fixture_table())
+    assert _leftover_temporary_files(tmp_path) == []
+
+
+def test_writes_leave_no_temporary_files(tmp_path):
+    io.write_table(tmp_path / "a.parquet", _fixture_table())
+    io.write_table(tmp_path / "b.arrow", _fixture_table())
+    with pytest.raises(io.FileError):
+        io.write_table(tmp_path / "missing" / "c.parquet", _fixture_table())
+    assert _leftover_temporary_files(tmp_path) == []
+    assert sorted(entry.name for entry in tmp_path.iterdir()) == ["a.parquet", "b.arrow"]
+
+
 def test_requested_schema_matching_or_differing_only_in_type_is_accepted(tmp_path):
     path = tmp_path / "a.parquet"
     io.write_table(path, _fixture_table())
