@@ -36,3 +36,22 @@ def panel_mols():
         assert oechem.OESmilesToMol(mol, smiles)
         mols.append(mol)
     return mols
+
+
+@pytest.fixture
+def kallisto_molecules():
+    """Read three 3D molecules from the kallisto panel, titled after their files."""
+    from pathlib import Path
+
+    from openeye import oechem
+
+    panel = Path(__file__).resolve().parents[2] / "data" / "descriptor" / "kallisto_panel"
+    mols = []
+    for name in ("ethane", "methanol", "toluene"):
+        ifs = oechem.oemolistream(str(panel / f"{name}.sdf"))
+        mol = oechem.OEGraphMol()
+        assert oechem.OEReadMolecule(ifs, mol)
+        ifs.close()
+        mol.SetTitle(name)
+        mols.append(mol)
+    return mols

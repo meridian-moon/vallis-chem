@@ -5,8 +5,6 @@
 // macros live in a single header that each umbrella includes.
 #include "vallis/chem/io/version.h"
 
-// arrow.h and atom_arrow.h are left out: they declare arrow:: types, and the
-// SDK ships no Arrow headers.
 #include "vallis/chem/descriptor/atom_batch.h"
 #include "vallis/chem/descriptor/batch.h"
 #include "vallis/chem/descriptor/calculator.h"

@@ -17,13 +17,12 @@ which prepares the OpenEye runtime before the extension loads.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Sequence
 from typing import Any, NoReturn
 
 import numpy as np
 
-from vallis.chem import _descriptor, _similarity, descriptor, fingerprint
+from vallis.chem import _similarity, descriptor, fingerprint
 from vallis.chem._similarity import (
     KernelOptions,
     Metric,
@@ -229,35 +228,11 @@ def _kernel(num_threads: int, chunk_size: int) -> Any:
     return KernelOptions(int(num_threads), int(chunk_size))
 
 
-@contextmanager
-def _storage_held(*inputs: Any) -> Iterator[None]:
-    """Keep the storage of descriptor ``inputs`` in place while a kernel reads it.
-
-    The batch kernels release the GIL and read their inputs' storage in place,
-    so another thread could otherwise ``append`` to a descriptor batch, or
-    delete it, and free that storage under them. Each input's export token,
-    the one a live numpy view holds, makes those calls raise BufferError until
-    the block exits. The tokens are taken before the caller sizes its output,
-    so the size it reads stays true for the call.
-
-    The similarity extension cannot take the counts itself: the descriptor
-    extension's count table has internal linkage. Fingerprint batches need no
-    token; see :func:`_snapshot`.
-    """
-    tokens = []
-    try:
-        for value in inputs:
-            tokens.append(_descriptor._export_token(value))
-        yield
-    finally:
-        # Dropping the last reference releases each token at once.
-        tokens.clear()
-
-
 def _snapshot(batch: Any) -> Any:
-    """Return a copy of a fingerprint batch that shares its storage, for a kernel to read.
+    """Return a copy of a batch that shares its storage, for a kernel to read.
 
-    Fingerprint batch storage is copy-on-write: while the snapshot holds it,
+    Fingerprint and descriptor batch storage is copy-on-write: while the
+    snapshot holds it,
     an ``append`` on another thread copies the storage instead of moving it,
     so a kernel that reads the snapshot with the GIL released reads the batch
     as it was when the call started. The output is sized from the snapshot,
@@ -340,11 +315,17 @@ def compare(
         if _row_is_schema_backed(a) or b._is_schema_backed():
             _raise_schema_descriptor_compare_error()
         mode = _descriptor_mode_value(descriptor_mode)
-        with _storage_held(b):
-            output = np.empty((len(b),), dtype=np.float64)
-            _similarity._compare_into_address(
-                a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
-            )
+        library_snapshot = _snapshot(b)
+        output = np.empty((len(library_snapshot),), dtype=np.float64)
+        _similarity._compare_into_address(
+            a,
+            library_snapshot,
+            metric,
+            mode,
+            _address(output),
+            output.size,
+            _kernel(num_threads, chunk_size),
+        )
         return output
     raise TypeError(
         "compare expects Fingerprint/Fingerprint, Fingerprint/Batch, "
@@ -410,8 +391,7 @@ def cdist(
         missing_policy = _missing_policy_value(missing)
         _require_matching_numeric_schemas(a, b)
         names = list(columns)
-        # The kernel reads these copies of the columns, not the batches, so it
-        # needs no export tokens.
+        # The kernel reads these copies of the columns, not the batches.
         a_values, a_mask = _numeric_matrix_for(a, names)
         b_values, b_mask = _numeric_matrix_for(b, names)
         output = np.empty((a_values.shape[0], b_values.shape[0]), dtype=np.float64)
@@ -439,11 +419,17 @@ def cdist(
         if a._is_schema_backed() or b._is_schema_backed():
             _raise_schema_descriptor_compare_error()
         mode = _descriptor_mode_value(descriptor_mode)
-        with _storage_held(a, b):
-            output = np.empty((len(a), len(b)), dtype=np.float64)
-            _similarity._cdist_into_address(
-                a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
-            )
+        a_snapshot, b_snapshot = _snapshot(a), _snapshot(b)
+        output = np.empty((len(a_snapshot), len(b_snapshot)), dtype=np.float64)
+        _similarity._cdist_into_address(
+            a_snapshot,
+            b_snapshot,
+            metric,
+            mode,
+            _address(output),
+            output.size,
+            _kernel(num_threads, chunk_size),
+        )
     else:
         a_snapshot, b_snapshot = _snapshot(a), _snapshot(b)
         output = np.empty((len(a_snapshot), len(b_snapshot)), dtype=np.float64)
@@ -501,8 +487,7 @@ def pdist(
         _require_default_mode_with_columns(descriptor_mode)
         missing_policy = _missing_policy_value(missing)
         names = list(columns)
-        # The kernel reads these copies of the columns, not the batch, so it
-        # needs no export token.
+        # The kernel reads these copies of the columns, not the batch.
         values, mask = _numeric_matrix_for(batch, names)
         output = _condensed_output(values.shape[0])
         _similarity._pdist_numeric_into_address(
@@ -524,11 +509,16 @@ def pdist(
         if batch._is_schema_backed():
             _raise_schema_descriptor_compare_error()
         mode = _descriptor_mode_value(descriptor_mode)
-        with _storage_held(batch):
-            output = _condensed_output(len(batch))
-            _similarity._pdist_into_address(
-                batch, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
-            )
+        batch_snapshot = _snapshot(batch)
+        output = _condensed_output(len(batch_snapshot))
+        _similarity._pdist_into_address(
+            batch_snapshot,
+            metric,
+            mode,
+            _address(output),
+            output.size,
+            _kernel(num_threads, chunk_size),
+        )
     else:
         batch_snapshot = _snapshot(batch)
         output = _condensed_output(len(batch_snapshot))

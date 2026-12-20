@@ -14,9 +14,12 @@ what SWIG does not express well:
   dictionary iteration over batch rows, and oefp's argument validation and
   error messages;
 - read-only numpy views over legacy counted-key storage (``Row.counts``,
-  ``Batch.counts``, ``Batch.offsets``) and over kallisto batch segments, which
-  share memory with the C++ object (a batch's ``append`` raises BufferError
-  while any view of that batch is alive, as ``bytearray`` does);
+  ``Batch.counts``, ``Batch.offsets``), schema-backed columns
+  (``Batch.column``, ``Batch.validity``) and kallisto batch segments. A view
+  is a snapshot: it holds the storage it reads, and a later ``append`` copies
+  that storage rather than change it;
+- Arrow export (``pyarrow.table(batch)``, :func:`vallis.chem.io.write_table`)
+  through ``__arrow_c_stream__``, without copying, and ``from_arrow``;
 - keyword-argument descriptor functions (``morgan(mol, radius=2)``),
   :meth:`Batch.from_molecules` and the statistics helpers.
 
@@ -29,7 +32,6 @@ from __future__ import annotations
 import math
 import operator
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from functools import partial
 from numbers import Integral
 from typing import Any, NamedTuple, NoReturn
 
@@ -96,7 +98,6 @@ from vallis.chem._descriptor import (
     rdkit,
     rdkit_schema,
 )
-from vallis.chem._views import readonly_array_from_address as _readonly_array
 from vallis.chem.fingerprint import (
     _atom_pair_options,
     _morgan_options,
@@ -206,21 +207,18 @@ _VALUE_TYPE_BY_NAME = {name: value for value, name in _VALUE_TYPE_NAMES.items()}
 # ============================================================================
 
 
-def _view(
-    owner: Any,
-    address: Callable[[], int],
-    shape: Callable[[], tuple[int, ...]],
-    dtype: type[np.generic],
+def _storage_view(
+    source: tuple[Any, tuple[int, ...]], dtype: type[np.generic]
 ) -> np.ndarray[Any, Any]:
-    """Return a read-only view of ``owner``'s storage that keeps ``owner`` alive.
+    """Return a read-only numpy array over a ``(StorageBuffer, shape)`` pair.
 
-    The address and shape are read only once the export token is held, so no
-    append can move the storage in between. See
-    :func:`vallis.chem._views.readonly_array_from_address`.
+    The extension's ``_*_view`` methods return the pair. The buffer is
+    read-only and holds a snapshot of the row or batch, so the array (whose
+    base it is) stays valid as long as it lives and never sees a later
+    ``append``.
     """
-    return _readonly_array(
-        _descriptor._export_token, owner, lambda: (address(), shape()), dtype
-    )
+    buffer, shape = source
+    return np.frombuffer(buffer, dtype=dtype, count=math.prod(shape)).reshape(shape)
 
 
 # ============================================================================
@@ -665,7 +663,7 @@ def _row_float_keys(self: Any) -> tuple[float, ...]:
 def _row_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the uint32 counts, parallel to the active keys."""
     _row_require_legacy(self)
-    return _view(self, self._count_data_address, lambda: (int(self._size()),), np.uint32)
+    return _storage_view(self._counts_view(), np.uint32)
 
 
 def _row_spec(self: Any) -> Any:
@@ -895,33 +893,27 @@ def _batch_string_keys(self: Any) -> tuple[str, ...]:
 def _batch_integer_keys(self: Any) -> tuple[int, ...]:
     if _batch_value_type(self) != ValueType_INTEGER:
         return ()
-    keys = _view(
-        self, self._integer_key_data_address, lambda: (int(self._entry_count()),), np.int64
-    )
+    keys = _storage_view(self._integer_keys_view(), np.int64)
     return tuple(int(value) for value in keys)
 
 
 def _batch_float_keys(self: Any) -> tuple[float, ...]:
     if _batch_value_type(self) != ValueType_FLOAT:
         return ()
-    keys = _view(
-        self, self._float_key_data_address, lambda: (int(self._entry_count()),), np.float64
-    )
+    keys = _storage_view(self._float_keys_view(), np.float64)
     return tuple(float(value) for value in keys)
 
 
 def _batch_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 counts of every row."""
     _batch_require_legacy(self)
-    return _view(self, self._count_data_address, lambda: (int(self._entry_count()),), np.uint32)
+    return _storage_view(self._counts_view(), np.uint32)
 
 
 def _batch_offsets(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the ``size + 1`` uint64 row offsets into the keys."""
     _batch_require_legacy(self)
-    return _view(
-        self, self._row_offset_data_address, lambda: (int(self._size()) + 1,), np.uint64
-    )
+    return _storage_view(self._row_offsets_view(), np.uint64)
 
 
 def _batch_spec(self: Any) -> Any:
@@ -987,10 +979,9 @@ def _batch_column(self: Any, name: str) -> np.ndarray[Any, Any]:
     For a float column the array is a zero-copy, read-only view of the
     batch's storage. A missing entry holds an unspecified placeholder there
     (the batch stores no NaN), so :meth:`validity` is authoritative for which
-    entries are present. The view keeps the batch alive, and ``append`` and
-    ``delete_Batch`` raise BufferError until every view derived from it has
-    been released. Use :meth:`float_column` for a copy with NaN for missing
-    values.
+    entries are present. The view is a snapshot: it holds the storage it
+    reads, and a later ``append`` copies that storage instead of changing it.
+    Use :meth:`float_column` for a copy with NaN for missing values.
 
     Int and bool columns are stored in their own types, so for them the
     array is a new float64 copy with NaN at missing entries.
@@ -1002,12 +993,7 @@ def _batch_column(self: Any, name: str) -> np.ndarray[Any, Any]:
     """
     kind = _batch_definition(self, name).value_kind
     if kind == ValueKind_FLOAT:
-        return _view(
-            self,
-            lambda: self._float_column_data_address(name),
-            lambda: (int(self._size()),),
-            np.float64,
-        )
+        return _storage_view(self._float_column_view(name), np.float64)
     if kind == ValueKind_INT:
         raw: list[Any] = self._int_column(name)
     elif kind == ValueKind_BOOL:
@@ -1027,8 +1013,7 @@ def _batch_validity(self: Any, name: str) -> np.ndarray[Any, Any]:
 
     The array is a zero-copy, read-only view of the batch's validity flags,
     which hold exactly 0 or 1 for every scalar column kind. Like
-    :meth:`column`, it keeps the batch alive and blocks ``append`` and
-    ``delete_Batch`` while it lives. Use :meth:`column_validity` for a
+    :meth:`column`, it is a snapshot. Use :meth:`column_validity` for a
     writable copy.
 
     :param name: Name of a scalar column.
@@ -1037,12 +1022,7 @@ def _batch_validity(self: Any, name: str) -> np.ndarray[Any, Any]:
     :raises KeyError: When the name is not in the schema.
     """
     _batch_definition(self, name)
-    return _view(
-        self,
-        lambda: self._column_validity_address(name),
-        lambda: (int(self._size()),),
-        np.bool_,
-    )
+    return _storage_view(self._validity_view(name), np.bool_)
 
 
 def _batch_to_numeric_matrix(
@@ -1536,28 +1516,18 @@ def _segment_bounds(batch: Any, index: int) -> tuple[int, int]:
     size = int(batch._size())
     if not isinstance(index, Integral) or index < 0 or index >= size:
         raise IndexError(f"Segment index {index} out of range [0, {size})")
-    offsets = _view(batch, batch._row_offset_data_address, lambda: (size + 1,), np.uint64)
+    # Appends only add segments, so these bounds stay valid in the column
+    # views below even when another thread appends between the snapshots.
+    offsets = _storage_view(batch._row_offsets_view(), np.uint64)
     return int(offsets[index]), int(offsets[index + 1])
 
 
-def _segment_columns(
-    batch: Any, count: Callable[[], int], start: int, end: int
-) -> dict[str, Any]:
+def _segment_columns(batch: Any, start: int, end: int) -> dict[str, Any]:
     columns: dict[str, Any] = {}
     validity: dict[str, np.ndarray[Any, Any]] = {}
     for column, name in enumerate(batch._schema_ptr().names):
-        values = _view(
-            batch,
-            partial(batch._column_data_address, column),
-            lambda: (count(),),
-            np.float64,
-        )
-        flags = _view(
-            batch,
-            partial(batch._column_validity_address, column),
-            lambda: (count(),),
-            np.uint8,
-        )
+        values = _storage_view(batch._column_values_view(column), np.float64)
+        flags = _storage_view(batch._column_validity_view(column), np.uint8)
         columns[name] = values[start:end]
         validity[name] = flags[start:end].astype(bool)
     columns["validity"] = validity
@@ -1572,9 +1542,8 @@ def _atom_batch_getitem(self: Any, index: int) -> dict[str, Any]:
     :raises IndexError: When the index is outside ``[0, size)``.
     """
     start, end = _segment_bounds(self, index)
-    count = lambda: int(self._atom_count())  # noqa: E731
-    segment = _segment_columns(self, count, start, end)
-    indices = _view(self, self._atom_index_data_address, lambda: (count(),), np.uint32)
+    segment = _segment_columns(self, start, end)
+    indices = _storage_view(self._atom_indices_view(), np.uint32)
     segment["atom_indices"] = indices[start:end]
     return segment
 
@@ -1587,10 +1556,9 @@ def _bond_batch_getitem(self: Any, index: int) -> dict[str, Any]:
     :raises IndexError: When the index is outside ``[0, size)``.
     """
     start, end = _segment_bounds(self, index)
-    count = lambda: int(self._bond_count())  # noqa: E731
-    segment = _segment_columns(self, count, start, end)
-    begin = _view(self, self._bond_begin_data_address, lambda: (count(),), np.uint32)
-    finish = _view(self, self._bond_end_data_address, lambda: (count(),), np.uint32)
+    segment = _segment_columns(self, start, end)
+    begin = _storage_view(self._bond_begin_view(), np.uint32)
+    finish = _storage_view(self._bond_end_view(), np.uint32)
     segment["begin"] = begin[start:end]
     segment["end"] = finish[start:end]
     return segment
@@ -1609,6 +1577,94 @@ AtomBatch.atom_count = property(lambda self: int(self._atom_count()), doc="Atoms
 AtomBatch.__getitem__ = _atom_batch_getitem
 BondBatch.bond_count = property(lambda self: int(self._bond_count()), doc="Bonds in all segments.")
 BondBatch.__getitem__ = _bond_batch_getitem
+
+
+# ============================================================================
+# Arrow export and import, segment batch equality
+# ============================================================================
+
+
+def _arrow_c_stream(self: Any, requested_schema: Any = None) -> Any:
+    """Export the batch as an Arrow C stream PyCapsule, without copying.
+
+    The columns are ``record_index`` (uint64) and ``title`` (large_string),
+    then the descriptor data. A :class:`Batch` has one column per definition,
+    in schema order: float64, int64, bool or large_string, with nulls for
+    missing values. An :class:`AtomBatch` has ``atom_index`` and a
+    :class:`BondBatch` ``begin`` and ``end``, each a ``large_list<uint32>``,
+    then one ``large_list<float64>`` per descriptor; every list column shares
+    the molecule segment offsets. The schema metadata holds
+    ``vallis.format_version`` (``"1"``), ``vallis.schema_id`` and
+    ``vallis.descriptor_schema_json``. The buffers point into the batch's
+    storage and hold it, so a table made from the stream
+    (``pyarrow.table(batch)``) stays valid after the batch is gone and is not
+    changed by a later ``append``, which copies the storage first. Row ids
+    are not exported.
+
+    :param requested_schema: ``None``, or an ``arrow_schema`` PyCapsule
+        naming the same fields in the same order; the stream cannot be cast.
+    :returns: A PyCapsule named ``"arrow_array_stream"``.
+    :raises ValueError: For a legacy counted-key batch, which has no Arrow
+        layout, or when the requested schema has other fields.
+    """
+    return self._to_arrow().__arrow_c_stream__(requested_schema)
+
+
+def _arrow_builder(build: Callable[[Any], Any]) -> Any:
+    def from_arrow(cls: Any, source: Any, /) -> Any:
+        """Build a batch from an Arrow table laid out as ``__arrow_c_stream__`` exports it.
+
+        Columns are found by name, so their order does not matter and extra
+        columns are ignored. The rows are copied and validated as appended
+        rows are; the copy runs with the GIL released.
+
+        :param source: Any object with ``__arrow_c_stream__``: an
+            :func:`vallis.chem.io.read_table` stream, a ``pyarrow.Table``, a
+            batch.
+        :returns: A new batch.
+        :raises TypeError: When ``source`` is not an Arrow stream producer.
+        :raises ValueError: When the table has no
+            ``vallis.descriptor_schema_json`` metadata, another
+            ``vallis.format_version``, a schema id that does not match the
+            schema, a missing or mistyped column, or an invalid row.
+        """
+        export = getattr(source, "__arrow_c_stream__", None)
+        if export is None:
+            raise TypeError(
+                f"from_arrow expects an object with __arrow_c_stream__, not {type(source)!r}"
+            )
+        return build(export())
+
+    return classmethod(from_arrow)
+
+
+def _segment_batch_equals(self: Any, other: Any) -> Any:
+    """Return whether two batches hold the same schema, segments, titles and indices."""
+    if type(other) is not type(self):
+        return NotImplemented
+    return bool(self._equals(other))
+
+
+def _segment_batch_not_equals(self: Any, other: Any) -> Any:
+    result = _segment_batch_equals(self, other)
+    return result if result is NotImplemented else not result
+
+
+for _batch_class, _build_from_arrow in (
+    (Batch, _descriptor._descriptor_batch_from_arrow),
+    (AtomBatch, _descriptor._atom_batch_from_arrow),
+    (BondBatch, _descriptor._bond_batch_from_arrow),
+):
+    _batch_class.__arrow_c_stream__ = _arrow_c_stream
+    _batch_class.from_arrow = _arrow_builder(_build_from_arrow)
+del _batch_class, _build_from_arrow
+
+for _batch_class in (AtomBatch, BondBatch):
+    _batch_class.__eq__ = _segment_batch_equals
+    _batch_class.__ne__ = _segment_batch_not_equals
+    # A batch is mutable, so it must not be hashed by value.
+    _batch_class.__hash__ = None
+del _batch_class
 
 
 class Sterimol(NamedTuple):

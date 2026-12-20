@@ -5,9 +5,16 @@
 // C++ methods are PascalCase; Python sees them as snake_case.
 %rename("%(undercase)s", %$isfunction, %$ismember) "";
 
+// The numpy views' StorageBuffer and the batch builds from Arrow capsules.
+// Both come before %import "fingerprint.i", which includes them too: SWIG
+// reads each file once, and a file first read under %import would contribute
+// no code here. storage_buffer.i's %begin block must also precede Python.h.
+%include "storage_buffer.i"
+%include "arrow_in.i"
+
 %{
 #include "vallis/chem/descriptor.h"
-#include "vallis/chem/descriptor/detail/batch_addresses.h"
+#include "vallis/chem/descriptor/detail/batch_columns.h"
 #include "vallis/chem/descriptor/detail/build.h"
 #include "vallis/chem/fingerprint.h"
 #include <oechem.h>
@@ -32,8 +39,8 @@
 // ============================================================================
 // Library typemaps
 // ============================================================================
-// These come before the view bookkeeping and the %import lines so their
-// support code is emitted into this module. No std::vector is wrapped as a
+// These come before the %import lines so their support code is emitted into
+// this module. No std::vector is wrapped as a
 // class: the typemaps below copy Python iterables in and return Python lists,
 // so no Python object ever refers into a C++ vector's buffer.
 #define SWIG_NO_EXPORT_ITERATOR_METHODS
@@ -46,40 +53,6 @@
 // Before %import "fingerprint.i", which includes it too, so its support code is
 // emitted here.
 %include "build_in.i"
-
-// ============================================================================
-// Live numpy views
-// ============================================================================
-// The package's numpy views read row and batch storage in place (legacy
-// counts and offsets, kallisto batch columns); the shared bookkeeping in
-// view_exports.i makes the wrappers that reallocate or free that storage
-// refuse while a view is alive. It is included before %import "fingerprint.i",
-// which includes it too: SWIG reads each file once, and a file first read
-// under %import would contribute no wrappers here.
-
-// Resolves the wrapped row or batch whose storage a view reads, and keeps the
-// Python object as well, which the token holds alive.
-%typemap(in, numinputs=1) (PyObject* owner, const void* storage_owner) {
-    swig_type_info* const storage_types[] = {
-        $descriptor(vallis::chem::descriptor::Row*),
-        $descriptor(vallis::chem::descriptor::Batch*),
-        $descriptor(vallis::chem::descriptor::AtomBatch*),
-        $descriptor(vallis::chem::descriptor::BondBatch*),
-    };
-    $1 = $input;
-    // SWIG declares the argument without its const, so the cast matches
-    // whichever spelling the wrapper uses.
-    $2 = ($2_ltype)vallis_view_storage_owner($input, storage_types,
-                                             sizeof(storage_types) / sizeof(storage_types[0]));
-    if (!$2) {
-        PyErr_Format(PyExc_TypeError,
-                     "$symname expects a descriptor row or batch object, not %R",
-                     reinterpret_cast<PyObject*>(Py_TYPE($input)));
-        SWIG_fail;
-    }
-}
-
-%include "view_exports.i"
 
 // Schemas are shared between rows, batches and calculators, and the sources
 // are polymorphic, so Python holds both through shared pointers.
@@ -115,9 +88,12 @@
     }
 }
 
-// Descriptor computation reads only C++ data (the molecule, or buffers the
-// caller pins), so it runs without the GIL and other Python threads can
-// compute at the same time.
+// Descriptor computation reads only C++ data, so it runs without the GIL and
+// other Python threads can compute at the same time. Each released function
+// reads data no other thread can change: a molecule, a batch it takes by value
+// (a copy that shares the caller's copy-on-write storage, made while the GIL is
+// held, so an append on another thread copies the storage rather than write
+// under the computation), or numpy buffers the package allocated and owns.
 %define VALLIS_DESCRIPTOR_RELEASE_GIL(FUNC)
 %exception FUNC {
     PyThreadState* _vallis_thread_state = PyEval_SaveThread();
@@ -156,16 +132,6 @@ VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::inverse_covariance_matri
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::detail::column_statistics_address)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::detail::covariance_matrix_address)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::detail::inverse_covariance_matrix_address)
-
-// Append reallocates a batch's storage, and destroying a row or batch frees
-// it, so both refuse while a numpy view of that object is alive.
-VALLIS_REFUSE_WHILE_EXPORTED(vallis::chem::descriptor::Batch::Append, "Batch.append")
-VALLIS_REFUSE_WHILE_EXPORTED(vallis::chem::descriptor::AtomBatch::Append, "AtomBatch.append")
-VALLIS_REFUSE_WHILE_EXPORTED(vallis::chem::descriptor::BondBatch::Append, "BondBatch.append")
-VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::descriptor::Row::~Row, "Row")
-VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::descriptor::Batch::~Batch, "Batch")
-VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::descriptor::AtomBatch::~AtomBatch, "AtomBatch")
-VALLIS_KEEP_WHILE_EXPORTED(vallis::chem::descriptor::BondBatch::~BondBatch, "BondBatch")
 
 // ============================================================================
 // Sequence conversion
@@ -437,25 +403,11 @@ VALLIS_DESCRIPTOR_RETURN_COPY(vallis::chem::descriptor::Value)
 %rename(_matrix) vallis::chem::descriptor::InverseCovariance::matrix;
 %rename(_values) vallis::chem::descriptor::NumericMatrix::values;
 %rename(_validity) vallis::chem::descriptor::NumericMatrix::validity;
-// A raw address has no export token, so a caller could build a writable or
-// longer-lived buffer from it that the Append and destructor guards cannot
-// see. The package pairs each address with a token in its read-only views
-// (counts, offsets, keys, kallisto segments); oefp's Python API kept these
-// on its private native objects too.
-%rename(_count_data_address) vallis::chem::descriptor::Row::CountDataAddress;
-%rename(_count_data_address) vallis::chem::descriptor::Batch::CountDataAddress;
-%rename(_row_offset_data_address) vallis::chem::descriptor::Batch::RowOffsetDataAddress;
-%rename(_integer_key_data_address) vallis::chem::descriptor::Batch::IntegerKeyDataAddress;
-%rename(_float_key_data_address) vallis::chem::descriptor::Batch::FloatKeyDataAddress;
-%rename(_row_offset_data_address) vallis::chem::descriptor::AtomBatch::RowOffsetDataAddress;
-%rename(_atom_index_data_address) vallis::chem::descriptor::AtomBatch::AtomIndexDataAddress;
-%rename(_column_data_address) vallis::chem::descriptor::AtomBatch::ColumnDataAddress;
-%rename(_column_validity_address) vallis::chem::descriptor::AtomBatch::ColumnValidityAddress;
-%rename(_row_offset_data_address) vallis::chem::descriptor::BondBatch::RowOffsetDataAddress;
-%rename(_bond_begin_data_address) vallis::chem::descriptor::BondBatch::BondBeginDataAddress;
-%rename(_bond_end_data_address) vallis::chem::descriptor::BondBatch::BondEndDataAddress;
-%rename(_column_data_address) vallis::chem::descriptor::BondBatch::ColumnDataAddress;
-%rename(_column_validity_address) vallis::chem::descriptor::BondBatch::ColumnValidityAddress;
+// Python exports a batch through __arrow_c_stream__ and builds one through
+// from_arrow (see the Arrow section below).
+%rename(_to_arrow) vallis::chem::descriptor::Batch::ToArrow;
+%rename(_to_arrow) vallis::chem::descriptor::AtomBatch::ToArrow;
+%rename(_to_arrow) vallis::chem::descriptor::BondBatch::ToArrow;
 
 // The Sterimol helper below replaces the C++ form for Python: its result
 // arrives as a list the package turns into a NamedTuple.
@@ -505,9 +457,9 @@ std::size_t vallis_kallisto_count(const vallis::chem::descriptor::BondRow& row) 
 // ============================================================================
 // The declarations below are the Python surface, written out rather than
 // %include-d from the headers. The headers also declare what Python must not
-// reach (raw pointer accessors, ComputeContext and ColumnRequest overloads,
-// vector and matrix values, the kallisto source classes and detail kernels,
-// the Arrow entry points), and listing the wrapped members is shorter than
+// reach (raw pointers and storage addresses, ComputeContext and ColumnRequest
+// overloads, vector and matrix values, the kallisto source classes and detail
+// kernels, FromArrow, which takes an rvalue stream), and listing the wrapped members is shorter than
 // ignoring the rest. The generated wrappers call the real declarations, so a
 // signature that drifts from its header fails to compile.
 namespace vallis {
@@ -641,7 +593,6 @@ public:
     const std::vector<std::string>& StringKeys() const;
     const std::vector<std::int64_t>& IntegerKeys() const;
     const std::vector<double>& FloatKeys() const;
-    std::uint64_t CountDataAddress() const;
 
     std::shared_ptr<const vallis::chem::descriptor::Schema> SchemaPtr() const;
     const std::string& RowId() const;
@@ -703,10 +654,7 @@ public:
     std::uint64_t RowOffset(std::size_t row) const;
     std::size_t RowEntryCount(std::size_t row) const;
     const std::vector<std::string>& StringKeys() const;
-    std::uint64_t CountDataAddress() const;
-    std::uint64_t RowOffsetDataAddress() const;
-    std::uint64_t IntegerKeyDataAddress() const;
-    std::uint64_t FloatKeyDataAddress() const;
+    vallis::chem::io::ArrowStream ToArrow() const;
 };
 
 class Source {
@@ -786,10 +734,7 @@ public:
     std::size_t Size() const;
     std::size_t AtomCount() const;
     std::size_t SegmentAtomCount(std::size_t molecule) const;
-    std::uint64_t RowOffsetDataAddress() const;
-    std::uint64_t AtomIndexDataAddress() const;
-    std::uint64_t ColumnDataAddress(std::size_t column) const;
-    std::uint64_t ColumnValidityAddress(std::size_t column) const;
+    vallis::chem::io::ArrowStream ToArrow() const;
 };
 
 class BondBatch {
@@ -804,11 +749,7 @@ public:
     std::size_t Size() const;
     std::size_t BondCount() const;
     std::size_t SegmentBondCount(std::size_t molecule) const;
-    std::uint64_t RowOffsetDataAddress() const;
-    std::uint64_t BondBeginDataAddress() const;
-    std::uint64_t BondEndDataAddress() const;
-    std::uint64_t ColumnDataAddress(std::size_t column) const;
-    std::uint64_t ColumnValidityAddress(std::size_t column) const;
+    vallis::chem::io::ArrowStream ToArrow() const;
 };
 
 std::shared_ptr<const vallis::chem::descriptor::Schema> kallisto_atom_schema();
@@ -837,14 +778,17 @@ struct InverseCovariance {
     std::size_t rank;
 };
 
+// These run without the GIL, so the batch is taken by value: the copy shares
+// the caller's storage, and an append on another thread copies it rather than
+// write under the computation.
 vallis::chem::descriptor::ColumnStatistics
-column_statistics(const vallis::chem::descriptor::Batch& batch,
+column_statistics(vallis::chem::descriptor::Batch batch,
                   const vallis::chem::descriptor::Selection& columns);
 vallis::chem::descriptor::Covariance
-covariance_matrix(const vallis::chem::descriptor::Batch& batch,
+covariance_matrix(vallis::chem::descriptor::Batch batch,
                   const vallis::chem::descriptor::Selection& columns);
 vallis::chem::descriptor::InverseCovariance
-inverse_covariance_matrix(const vallis::chem::descriptor::Batch& batch,
+inverse_covariance_matrix(vallis::chem::descriptor::Batch batch,
                           const vallis::chem::descriptor::Selection& columns,
                           double rcond = 0.0);
 
@@ -1054,16 +998,6 @@ _kallisto_bond_batch_from_source(PyObject* source, std::size_t threads, std::siz
         }
     }
 
-    // Column storage addresses for the package's token-backed views
-    // (Batch.column, Batch.validity); C++ keeps them in descriptor::detail.
-    std::uint64_t _float_column_data_address(const std::string& name) const {
-        return vallis::chem::descriptor::detail::float_column_data_address(*$self, name);
-    }
-
-    std::uint64_t _column_validity_address(const std::string& name) const {
-        return vallis::chem::descriptor::detail::column_validity_address(*$self, name);
-    }
-
     // A copy of the batch's schema; the batch keeps no shared pointer Python
     // could share.
     std::shared_ptr<const vallis::chem::descriptor::Schema> _schema_ptr() const {
@@ -1197,3 +1131,86 @@ VALLIS_DESCRIPTOR_KALLISTO_ROW(BondRow)
         return std::make_shared<const vallis::chem::descriptor::Schema>($self->Schema());
     }
 }
+
+// ============================================================================
+// numpy view sources and snapshots
+// ============================================================================
+// Each _*_view method returns (StorageBuffer, shape) for the package's numpy
+// views (see storage_buffer.i). A batch's buffer holds a copy of the batch,
+// which shares its copy-on-write storage, so the view reads that storage in
+// place and stays a snapshot across later appends; a row's buffer holds a copy
+// of the row.
+%define VALLIS_DESCRIPTOR_VIEW(METHOD, CLASS, VALUES)
+    PyObject* METHOD() const {
+        auto snapshot = std::make_shared<const vallis::chem::descriptor::CLASS>(*$self);
+        const auto& values = VALUES;
+        return vallis_storage_view(snapshot, values.data(), values.size(), {values.size()});
+    }
+%enddef
+
+%define VALLIS_DESCRIPTOR_COLUMN_VIEW(METHOD, CLASS, KEY, VALUES)
+    PyObject* METHOD(KEY) const {
+        auto snapshot = std::make_shared<const vallis::chem::descriptor::CLASS>(*$self);
+        const auto& values = VALUES;
+        return vallis_storage_view(snapshot, values.data(), values.size(), {values.size()});
+    }
+%enddef
+
+%extend vallis::chem::descriptor::Row {
+    VALLIS_DESCRIPTOR_VIEW(_counts_view, Row, snapshot->Counts())
+}
+
+%extend vallis::chem::descriptor::Batch {
+    VALLIS_DESCRIPTOR_VIEW(_counts_view, Batch, snapshot->Counts())
+    VALLIS_DESCRIPTOR_VIEW(_row_offsets_view, Batch, snapshot->RowOffsets())
+    VALLIS_DESCRIPTOR_VIEW(_integer_keys_view, Batch, snapshot->IntegerKeys())
+    VALLIS_DESCRIPTOR_VIEW(_float_keys_view, Batch, snapshot->FloatKeys())
+    VALLIS_DESCRIPTOR_COLUMN_VIEW(_float_column_view, Batch, const std::string& name,
+        vallis::chem::descriptor::detail::float_column_values(*snapshot, name))
+    VALLIS_DESCRIPTOR_COLUMN_VIEW(_validity_view, Batch, const std::string& name,
+        vallis::chem::descriptor::detail::column_validity_values(*snapshot, name))
+
+    // A copy that shares the batch's storage, for the similarity package's
+    // GIL-released kernels to read (see vallis/chem/similarity/__init__.py).
+    vallis::chem::descriptor::Batch _snapshot() const { return *$self; }
+}
+
+%define VALLIS_DESCRIPTOR_SEGMENT_BATCH(CLASS)
+    VALLIS_DESCRIPTOR_VIEW(_row_offsets_view, CLASS, snapshot->RowOffsets())
+    VALLIS_DESCRIPTOR_COLUMN_VIEW(_column_values_view, CLASS, std::size_t column,
+                                  snapshot->ColumnValues(column))
+    VALLIS_DESCRIPTOR_COLUMN_VIEW(_column_validity_view, CLASS, std::size_t column,
+                                  snapshot->ColumnValidity(column))
+    bool _equals(const vallis::chem::descriptor::CLASS& other) const { return *$self == other; }
+%enddef
+
+%extend vallis::chem::descriptor::AtomBatch {
+    VALLIS_DESCRIPTOR_SEGMENT_BATCH(AtomBatch)
+    VALLIS_DESCRIPTOR_VIEW(_atom_indices_view, AtomBatch, snapshot->AtomIndices())
+}
+
+%extend vallis::chem::descriptor::BondBatch {
+    VALLIS_DESCRIPTOR_SEGMENT_BATCH(BondBatch)
+    VALLIS_DESCRIPTOR_VIEW(_bond_begin_view, BondBatch, snapshot->BondBegin())
+    VALLIS_DESCRIPTOR_VIEW(_bond_end_view, BondBatch, snapshot->BondEnd())
+}
+
+// ============================================================================
+// Arrow
+// ============================================================================
+// A batch exports through _to_arrow, whose io.ArrowStream the package hands
+// over as __arrow_c_stream__. from_arrow passes the "arrow_array_stream"
+// capsule of any Arrow producer to these functions (see arrow_in.i).
+%inline %{
+vallis::chem::descriptor::Batch _descriptor_batch_from_arrow(PyObject* capsule) {
+    return vallis_batch_from_arrow_capsule<vallis::chem::descriptor::Batch>(capsule);
+}
+
+vallis::chem::descriptor::AtomBatch _atom_batch_from_arrow(PyObject* capsule) {
+    return vallis_batch_from_arrow_capsule<vallis::chem::descriptor::AtomBatch>(capsule);
+}
+
+vallis::chem::descriptor::BondBatch _bond_batch_from_arrow(PyObject* capsule) {
+    return vallis_batch_from_arrow_capsule<vallis::chem::descriptor::BondBatch>(capsule);
+}
+%}

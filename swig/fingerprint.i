@@ -5,14 +5,11 @@
 // C++ methods are PascalCase; Python sees them as snake_case.
 %rename("%(undercase)s", %$isfunction, %$ismember) "";
 
-// The numpy views' StorageBuffer (below) implements the buffer protocol, which
-// joined the stable ABI in Python 3.11. cmake-openeye defines Py_LIMITED_API
-// as 3.10 for every module; the wheel is cp311-abi3 (pyproject.toml), so this
-// module may use the 3.11 limited API. %begin code precedes Python.h.
-%begin %{
-#undef Py_LIMITED_API
-#define Py_LIMITED_API 0x030B0000
-%}
+// The numpy views' StorageBuffer, whose %begin block must precede Python.h.
+%include "storage_buffer.i"
+
+// The batch builds from Arrow capsules.
+%include "arrow_in.i"
 
 %{
 #include "vallis/chem/fingerprint.h"
@@ -228,126 +225,9 @@ VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sp
 // numpy views
 // ============================================================================
 // The package's numpy views (Batch.words, SparseBatch.indices, Fingerprint.words
-// and the rest) sit on a StorageBuffer: a read-only buffer object that holds,
-// through a std::shared_ptr, the storage it exposes. A batch's view holds a copy
-// of the batch, which shares the batch's copy-on-write storage, so the view reads
-// that storage in place and a later append copies it rather than write under the
-// view: the view is a snapshot. A single fingerprint is small and mutable in
-// place (set_bit), so its view holds a snapshot copy of the fingerprint.
-//
-// Nothing here hands Python a raw address: the buffer is the only way to the
-// memory, and it lives as long as some numpy array built on it does.
-%{
-#include <memory>
-
-namespace {
-
-struct VallisStorageBuffer {
-    PyObject_HEAD
-    // Owns the snapshot and points at the first element (an aliasing pointer).
-    std::shared_ptr<const void>* data;
-    Py_ssize_t length;
-    // Bookkeeping only: nothing checks it, because the snapshot is immutable and
-    // every Py_buffer keeps this object, and so the snapshot, alive.
-    Py_ssize_t exports;
-};
-
-int vallis_storage_buffer_get(PyObject* self, Py_buffer* view, int flags) {
-    auto* buffer = reinterpret_cast<VallisStorageBuffer*>(self);
-    // An empty vector may have no storage at all; any valid address does for an
-    // empty buffer.
-    static char empty = 0;
-    void* data = buffer->length == 0 ? &empty : const_cast<void*>(buffer->data->get());
-    // Read-only: PyBuffer_FillInfo raises BufferError for a writable request.
-    if (PyBuffer_FillInfo(view, self, data, buffer->length, 1, flags) != 0) {
-        return -1;
-    }
-    ++buffer->exports;
-    return 0;
-}
-
-void vallis_storage_buffer_release(PyObject* self, Py_buffer* /*view*/) {
-    --reinterpret_cast<VallisStorageBuffer*>(self)->exports;
-}
-
-void vallis_storage_buffer_dealloc(PyObject* self) {
-    auto* buffer = reinterpret_cast<VallisStorageBuffer*>(self);
-    // Every Py_buffer holds a reference to its exporter, so none is left here.
-    delete buffer->data;
-    PyTypeObject* type = Py_TYPE(self);
-    auto* free_object = reinterpret_cast<freefunc>(PyType_GetSlot(type, Py_tp_free));
-    free_object(self);
-    Py_DECREF(type);
-}
-
-PyTypeObject* vallis_storage_buffer_type() {
-    static PyTypeObject* type = nullptr;
-    if (type == nullptr) {
-        static PyType_Slot slots[] = {
-            {Py_tp_dealloc, reinterpret_cast<void*>(&vallis_storage_buffer_dealloc)},
-            {Py_bf_getbuffer, reinterpret_cast<void*>(&vallis_storage_buffer_get)},
-            {Py_bf_releasebuffer, reinterpret_cast<void*>(&vallis_storage_buffer_release)},
-            {Py_tp_doc, const_cast<char*>("Read-only memory of a fingerprint or batch "
-                                          "snapshot, behind the package's numpy views.")},
-            {0, nullptr},
-        };
-        static PyType_Spec spec = {
-            "vallis.chem._fingerprint.StorageBuffer",
-            sizeof(VallisStorageBuffer),
-            0,
-            // Only this module makes them: a buffer made from Python would hold no
-            // storage.
-            Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-            slots,
-        };
-        type = reinterpret_cast<PyTypeObject*>(PyType_FromSpec(&spec));
-    }
-    return type;
-}
-
-// Returns (buffer, shape): a StorageBuffer over the elements of `data`, which
-// `owner` keeps alive, and the shape numpy gives the view.
-template <typename Owner, typename T>
-PyObject* vallis_storage_view(std::shared_ptr<const Owner> owner, const T* data,
-                              std::size_t count, std::initializer_list<std::size_t> shape) {
-    PyTypeObject* type = vallis_storage_buffer_type();
-    if (type == nullptr) {
-        return nullptr;
-    }
-    auto* buffer = PyObject_New(VallisStorageBuffer, type);
-    if (buffer == nullptr) {
-        return nullptr;
-    }
-    buffer->data = nullptr;
-    buffer->length = static_cast<Py_ssize_t>(count * sizeof(T));
-    buffer->exports = 0;
-    try {
-        buffer->data = new std::shared_ptr<const void>(std::move(owner), data);
-    } catch (...) {
-        Py_DECREF(reinterpret_cast<PyObject*>(buffer));
-        PyErr_NoMemory();
-        return nullptr;
-    }
-    PyObject* dims = PyTuple_New(static_cast<Py_ssize_t>(shape.size()));
-    if (dims == nullptr) {
-        Py_DECREF(reinterpret_cast<PyObject*>(buffer));
-        return nullptr;
-    }
-    Py_ssize_t index = 0;
-    for (const std::size_t extent : shape) {
-        PyObject* item = PyLong_FromSize_t(extent);
-        // PyTuple_SetItem steals item, even when it fails.
-        if (item == nullptr || PyTuple_SetItem(dims, index++, item) != 0) {
-            Py_DECREF(dims);
-            Py_DECREF(reinterpret_cast<PyObject*>(buffer));
-            return nullptr;
-        }
-    }
-    return Py_BuildValue("(NN)", reinterpret_cast<PyObject*>(buffer), dims);
-}
-
-}  // namespace
-%}
+// and the rest) sit on a StorageBuffer (see storage_buffer.i). A single
+// fingerprint is small and mutable in place (set_bit), so its view holds a
+// snapshot copy of the fingerprint.
 
 // ============================================================================
 // Ownership
@@ -668,50 +548,7 @@ _count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gene
 // ============================================================================
 // A batch exports through _to_arrow, whose io.ArrowStream the package hands
 // over as __arrow_c_stream__. from_arrow passes the "arrow_array_stream"
-// capsule of any Arrow producer to these functions, which move the stream out
-// of it (a consumer leaves the capsule's struct released) and build the batch
-// with the GIL released: FromArrow touches no Python object, and a producer that
-// needs Python (a pyarrow reader over a Python iterator, say) takes the GIL in
-// its own callbacks.
-%{
-#include <exception>
-#include <optional>
-
-namespace {
-
-const char* const VALLIS_FINGERPRINT_ARROW_STREAM_CAPSULE = "arrow_array_stream";
-
-template <typename BatchType>
-BatchType vallis_batch_from_arrow_capsule(PyObject* capsule) {
-    if (!PyCapsule_IsValid(capsule, VALLIS_FINGERPRINT_ARROW_STREAM_CAPSULE)) {
-        throw std::invalid_argument(
-            "__arrow_c_stream__ did not return an 'arrow_array_stream' PyCapsule");
-    }
-    auto* raw = static_cast<ArrowArrayStream*>(
-        PyCapsule_GetPointer(capsule, VALLIS_FINGERPRINT_ARROW_STREAM_CAPSULE));
-    if (raw->release == nullptr) {
-        throw std::invalid_argument("The Arrow stream was already consumed.");
-    }
-    vallis::chem::io::ArrowStream stream(std::move(*raw));
-
-    std::optional<BatchType> batch;
-    std::exception_ptr failure;
-    PyThreadState* thread_state = PyEval_SaveThread();
-    try {
-        batch.emplace(BatchType::FromArrow(std::move(stream)));
-    } catch (...) {
-        failure = std::current_exception();
-    }
-    PyEval_RestoreThread(thread_state);
-    if (failure) {
-        std::rethrow_exception(failure);
-    }
-    return std::move(*batch);
-}
-
-}  // namespace
-%}
-
+// capsule of any Arrow producer to these functions (see arrow_in.i).
 %inline %{
 vallis::chem::fingerprint::Batch _dense_batch_from_arrow(PyObject* capsule) {
     return vallis_batch_from_arrow_capsule<vallis::chem::fingerprint::Batch>(capsule);

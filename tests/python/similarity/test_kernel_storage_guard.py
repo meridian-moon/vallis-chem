@@ -1,14 +1,12 @@
 """The similarity kernels read their input batches as they were when the call started.
 
 The batch kernels release the GIL while they read batch storage, so another
-thread may append to a batch, or delete it, while they run. Fingerprint
-batches have copy-on-write storage: the package takes a snapshot of each input
-batch (a shared-storage copy) before it sizes the output, and the native
-wrapper copies the batch it receives while it still holds the GIL. An append
-during the kernel then copies the batch's storage instead of moving it under
-the kernel, so it succeeds and the result describes the batch as it was.
-Descriptor batches still hold an export token for the whole call, so their
-``append`` raises BufferError until the kernel returns.
+thread may append to a batch, or delete it, while they run. Fingerprint and
+descriptor batches have copy-on-write storage: the package takes a snapshot of
+each input batch (a shared-storage copy) before it sizes the output, and the
+native wrapper copies the batch it receives while it still holds the GIL. An
+append during the kernel then copies the batch's storage instead of moving it
+under the kernel, so it succeeds and the result describes the batch as it was.
 
 Most tests replace the native kernel with one that tries the append itself,
 which is exactly the state a second thread would see while the kernel runs;
@@ -24,7 +22,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from vallis.chem import _similarity, descriptor, fingerprint, similarity
+from vallis.chem import _descriptor, _similarity, descriptor, fingerprint, similarity
 
 
 def _fingerprint_kind(
@@ -48,10 +46,6 @@ FINGERPRINT_KINDS = {
     "SparseBatch": _fingerprint_kind(fingerprint.morgan_sparse, fingerprint.SparseBatch),
 }
 KINDS = {**FINGERPRINT_KINDS, "descriptor Batch": _descriptor_kind}
-
-
-def _expected_outcome(kind: str) -> list[str]:
-    return ["appended"] if kind in FINGERPRINT_KINDS else ["refused"]
 
 
 def _try_append_during(
@@ -82,11 +76,10 @@ def test_append_while_pdist_reads_the_batch(monkeypatch, panel_mols, kind):
 
     values = similarity.pdist(batch, similarity.Metric.tanimoto())
 
-    assert outcomes == _expected_outcome(kind)
+    assert outcomes == ["appended"]
     np.testing.assert_array_equal(values, expected)
-    # Any token is released when the call returns.
     batch.append(item)
-    assert len(batch) == len(panel_mols) + (2 if kind in FINGERPRINT_KINDS else 1)
+    assert len(batch) == len(panel_mols) + 2
 
 
 @pytest.mark.parametrize("side", ["a", "b"])
@@ -100,7 +93,7 @@ def test_append_while_cdist_reads_either_batch(monkeypatch, panel_mols, kind, si
 
     values = similarity.cdist(a, b, similarity.Metric.tanimoto())
 
-    assert outcomes == _expected_outcome(kind)
+    assert outcomes == ["appended"]
     np.testing.assert_array_equal(values, expected)
     target.append(item)
 
@@ -113,12 +106,12 @@ def test_append_while_compare_reads_the_library(monkeypatch, panel_mols, kind):
 
     values = similarity.compare(query, library, similarity.Metric.tanimoto())
 
-    assert outcomes == _expected_outcome(kind)
+    assert outcomes == ["appended"]
     np.testing.assert_array_equal(values, expected)
     library.append(query)
 
 
-def test_tokens_are_released_when_the_kernel_raises(monkeypatch, panel_mols):
+def test_a_batch_stays_usable_when_the_kernel_raises(monkeypatch, panel_mols):
     item, batch = KINDS["descriptor Batch"](panel_mols)
 
     def failing_kernel(*args: Any) -> None:
@@ -134,6 +127,43 @@ def test_tokens_are_released_when_the_kernel_raises(monkeypatch, panel_mols):
 
 ROWS = 20_000
 CALLS = 20
+
+
+def test_the_package_holds_no_export_token():
+    # Snapshots replaced the tokens, so nothing in the package can refuse an
+    # append on their account.
+    assert not hasattr(similarity, "_storage_held")
+    assert not hasattr(_descriptor, "_export_token")
+    assert not hasattr(_descriptor, "_export_count")
+
+
+@pytest.mark.parametrize(
+    "kernel",
+    ["_compare_into_address", "_cdist_into_address", "_pdist_into_address"],
+)
+def test_descriptor_kernels_receive_snapshots(monkeypatch, panel_mols, kernel):
+    # The kernel must be handed a copy that shares the batch's storage, never
+    # the batch itself, so nothing the caller does to the batch reaches it.
+    query, batch = _descriptor_kind(panel_mols)
+    original = getattr(_similarity, kernel)
+    received: list[Any] = []
+
+    def spy(*args: Any) -> Any:
+        received.extend(arg for arg in args if isinstance(arg, descriptor.Batch))
+        return original(*args)
+
+    monkeypatch.setattr(_similarity, kernel, spy)
+    metric = similarity.Metric.tanimoto()
+    if kernel == "_compare_into_address":
+        similarity.compare(query, batch, metric)
+    elif kernel == "_cdist_into_address":
+        similarity.cdist(batch, batch, metric)
+    else:
+        similarity.pdist(batch, metric)
+
+    assert received
+    assert all(arg is not batch for arg in received)
+    assert all(arg == batch for arg in received)
 
 
 def test_appends_on_another_thread_cannot_reach_the_kernel() -> None:
@@ -175,6 +205,44 @@ def test_appends_on_another_thread_cannot_reach_the_kernel() -> None:
         assert set(np.unique(values[ROWS:]).tolist()) <= {1 / num_bits}
 
 
+DESCRIPTOR_ROWS = 2_000
+
+
+def test_descriptor_appends_on_another_thread_cannot_reach_the_kernel() -> None:
+    full = descriptor.Row.from_strings(["a", "b", "c", "d"])
+    other = descriptor.Row.from_strings(["z"])
+    library = descriptor.Batch.from_descriptors([full] * DESCRIPTOR_ROWS)
+    metric = similarity.Metric.tanimoto()
+
+    stop = threading.Event()
+    started = threading.Event()
+    failures: list[BaseException] = []
+
+    def append_rows() -> None:
+        started.set()
+        try:
+            while not stop.is_set():
+                library.append(other)
+        except BaseException as error:  # noqa: BLE001 - reported by the main thread
+            failures.append(error)
+
+    worker = threading.Thread(target=append_rows, daemon=True)
+    worker.start()
+    try:
+        assert started.wait(timeout=10)
+        results = [similarity.compare(full, library, metric, num_threads=1) for _ in range(CALLS)]
+    finally:
+        stop.set()
+        worker.join(timeout=30)
+
+    assert not worker.is_alive()
+    assert failures == []
+    for values in results:
+        assert len(values) >= DESCRIPTOR_ROWS
+        np.testing.assert_array_equal(values[:DESCRIPTOR_ROWS], 1.0)
+        np.testing.assert_array_equal(values[DESCRIPTOR_ROWS:], 0.0)
+
+
 def _numeric_batch() -> Any:
     schema = descriptor.Schema(
         [descriptor.Definition("A", "float"), descriptor.Definition("B", "float")]
@@ -185,9 +253,9 @@ def _numeric_batch() -> Any:
 
 def test_numeric_kernels_read_copies_so_an_append_cannot_disturb_them(monkeypatch):
     # The columns= forms copy the selected columns into numpy arrays before the
-    # kernel runs, and the kernel reads only those, so they hold no token: an
-    # append during the kernel is allowed and the result describes the batch
-    # as it was when the call started.
+    # kernel runs, and the kernel reads only those: an append during the kernel
+    # is allowed and the result describes the batch as it was when the call
+    # started.
     batch, row = _numeric_batch()
     expected = similarity.pdist(batch, similarity.Metric.euclidean(), columns=["A", "B"])
     outcomes = _try_append_during(monkeypatch, "_pdist_numeric_into_address", batch, row)

@@ -4,6 +4,7 @@
 #include "vallis/chem/descriptor/row.h"
 #include "vallis/chem/descriptor/selection.h"
 #include "vallis/chem/detail/identity.h"
+#include "vallis/chem/io/arrow_stream.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -34,9 +35,12 @@ struct NumericMatrix {
 
 /// \brief Contiguous descriptor batch storage.
 ///
-/// Rows are stored in CSR-like form. ``row_offsets_[row]`` and
-/// ``row_offsets_[row + 1]`` bound each descriptor row in the flattened active
-/// key vector and count array.
+/// A schema-backed batch stores one typed column per definition. A legacy counted-key
+/// batch stores its rows in CSR-like form: ``RowOffsets()[row]`` and
+/// ``RowOffsets()[row + 1]`` bound each row in the flattened active key vector and count
+/// array. Copies of a batch share its storage until one of them is changed
+/// (copy-on-write), so a copy, a numpy view or an Arrow export costs no data copy and
+/// keeps the rows it was made from.
 class Batch {
 public:
     Batch() = default;
@@ -197,6 +201,42 @@ public:
     /// \brief Return the storage behind \c Titles() and \c RecordIndices().
     const chem::detail::IdentityColumns& Identity() const;
 
+    /// \brief Export a schema-backed batch as an Arrow C stream.
+    ///
+    /// The stream holds one record batch with the columns \c record_index (uint64),
+    /// \c title (large_string) and one column per definition, in schema order: \c Float
+    /// as float64, \c Int as int64, \c Bool as bool and \c String as large_string, with
+    /// missing values as nulls in a validity bitmap. The float and int values, the record
+    /// indices and the titles point into this batch's storage, which the stream and every
+    /// array it hands out hold, so the export stays valid after the batch is destroyed
+    /// and keeps the rows as they were when a later \c Append copies the storage; the
+    /// bitmaps, bool bits and strings are built for the export. Row identifiers
+    /// (\c RowIds()) are not exported. The schema metadata holds
+    /// \c vallis.format_version ("1"), \c vallis.schema_id and
+    /// \c vallis.descriptor_schema_json (the definitions as a JSON array).
+    ///
+    /// \throws std::invalid_argument: For a legacy counted-key batch, which has no Arrow
+    ///     layout; when a definition is named \c record_index or \c title; or when a
+    ///     schema string is not valid UTF-8 (the message names the field).
+    io::ArrowStream ToArrow() const;
+
+    /// \brief Build a schema-backed batch from an Arrow C stream laid out as \c ToArrow
+    /// writes it.
+    ///
+    /// The rows are copied and validated; the stream is consumed on every path. Columns
+    /// are found by name, so others may sit beside them or in another order, and the
+    /// stream may hold any number of record batches. Row identifiers are empty.
+    ///
+    /// \throws std::invalid_argument: When the stream is invalid; its schema has no
+    ///     \c vallis.descriptor_schema_json metadata ("missing
+    ///     vallis.descriptor_schema_json metadata"), no or another
+    ///     \c vallis.format_version, no \c vallis.schema_id or one that does not match
+    ///     the definitions, or definitions that do not parse or are not scalar; or a
+    ///     column is missing, repeated, dictionary-encoded, of another type or malformed,
+    ///     or an identity column holds a null.
+    /// \throws std::runtime_error: When the stream's producer reports an error.
+    static Batch FromArrow(io::ArrowStream&& stream);
+
 private:
     struct DescriptorColumnBlock {
         ValueKind value_kind = ValueKind::FLOAT;
@@ -207,17 +247,28 @@ private:
         std::vector<std::string> string_values;
     };
 
+    /// \brief The row data, shared copy-on-write between copies of a batch, its numpy
+    /// views and its Arrow exports.
+    struct Storage {
+        std::vector<std::string> string_keys;
+        std::vector<std::int64_t> integer_keys;
+        std::vector<double> float_keys;
+        std::vector<std::uint32_t> counts;
+        std::vector<std::uint64_t> row_offsets{0u};
+        std::vector<std::string> row_ids;
+        std::vector<DescriptorColumnBlock> columns;
+    };
+
     descriptor::Spec spec_;
-    std::vector<std::string> string_keys_;
-    std::vector<std::int64_t> integer_keys_;
-    std::vector<double> float_keys_;
-    std::vector<std::uint32_t> counts_;
-    std::vector<std::uint64_t> row_offsets_{0u};
     bool has_spec_ = false;
     std::shared_ptr<const descriptor::Schema> schema_;
-    std::vector<std::string> row_ids_;
-    std::vector<DescriptorColumnBlock> columns_;
-    chem::detail::IdentityColumns identity_;
+    // Never changed in place while another owner holds them (see detach in
+    // src/detail/copy_on_write.h); null only in a moved-from batch, which reads as empty.
+    std::shared_ptr<Storage> storage_ = std::make_shared<Storage>();
+    std::shared_ptr<chem::detail::IdentityColumns> identity_ =
+        std::make_shared<chem::detail::IdentityColumns>();
+
+    const Storage& Data() const;
 
     void ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count);
     void AppendActiveKeys(const Row& descriptors);
@@ -231,8 +282,8 @@ private:
     const DescriptorColumnBlock& Column(const std::string& name, ValueKind kind) const;
 
     friend bool operator==(const Batch& lhs, const Batch& rhs);
-    // Lets the SWIG layer's column address accessors (detail/batch_addresses.h) read the
-    // column blocks in place, so raw storage addresses stay out of the public API.
+    // Lets the column accessors in detail/batch_columns.h read the column blocks in
+    // place for the Arrow export and the numpy views.
     friend struct detail::BatchStorage;
 };
 

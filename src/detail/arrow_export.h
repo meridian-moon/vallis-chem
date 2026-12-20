@@ -9,11 +9,16 @@
 /// Exports point into the batch's own storage; imports read any producer's arrays,
 /// honouring their offsets, and the caller copies what it needs. Not installed.
 
+#include "vallis/chem/detail/identity.h"
 #include "vallis/chem/io/arrow_stream.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <map>
 #include <memory>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,15 +34,18 @@ namespace vallis::chem::detail {
 /// interface.
 ///
 /// \c buffers is the array's buffer list in the interface's order; the first entry is
-/// the validity bitmap, which exports leave null (no value is ever null). Every other
-/// buffer must be non-null, even for an empty array: \c non_null_buffer supplies a
-/// placeholder.
+/// the validity bitmap, null when no value is null. Every other buffer must be non-null,
+/// even for an empty array: \c non_null_buffer supplies a placeholder. \c null_count is
+/// the number of null values, which a non-null bitmap marks, and \c nullable sets the
+/// field's \c ARROW_FLAG_NULLABLE.
 struct ArrowExportNode {
     std::string name;
     std::string format;
     std::int64_t length = 0;
     std::vector<const void*> buffers;
     std::vector<ArrowExportNode> children;
+    std::int64_t null_count = 0;
+    bool nullable = false;
 };
 
 /// \brief Return \p data, or a placeholder when it is null (an empty vector's data()).
@@ -48,6 +56,24 @@ const void* non_null_buffer(const void* data);
 
 /// \brief Encode schema metadata in the C data interface's binary layout.
 std::string encode_arrow_metadata(const std::vector<std::pair<std::string, std::string>>& entries);
+
+/// \brief Throw std::invalid_argument when \p value is not valid UTF-8.
+///
+/// JSON and Arrow strings are UTF-8, and any lossy or custom encoding would break the
+/// promise that \c FromArrow returns what \c ToArrow was given, so such a value is
+/// refused instead.
+///
+/// \param value The string to check.
+/// \param description What the string is, for the message, e.g. "fingerprint spec
+///     field 'source_name'".
+/// \throws std::invalid_argument: "<description> is not valid UTF-8, so it cannot be
+///     exported to Arrow".
+void require_arrow_utf8(const std::string& value, const std::string& description);
+
+/// \brief The \c record_index (uint64) and \c title (large_string) columns every batch
+/// type exports first, over \p identity's storage.
+std::vector<ArrowExportNode> arrow_identity_columns(const IdentityColumns& identity,
+                                                    std::int64_t rows);
 
 /// \brief Export columns as a stream of one record batch (a struct array of \p rows rows).
 ///
@@ -163,6 +189,43 @@ ArrowColumn find_arrow_column(const ArrowSchema& schema, const ArrowArray& batch
 // dictionary-encoded in its schema or its array, or when a schema's child count is not
 // the type's (none for a primitive or string, one for a list).
 
+/// \brief Which entries of an array are present.
+///
+/// An entry is valid when there is no bitmap or its bit is set.
+struct ArrowValidity {
+    /// The array's validity bitmap, or null when no entry is null.
+    const void* bitmap = nullptr;
+    /// The bitmap index of entry 0.
+    std::int64_t offset = 0;
+
+    /// \brief Whether entry \p index is present.
+    bool IsValid(std::int64_t index) const;
+};
+
+/// \brief A column of fixed-width values, nulls allowed.
+struct ArrowNullableValues {
+    /// The data buffer; entry \c i is element \c offset + \c i (a bit, for "b").
+    const void* data = nullptr;
+    std::int64_t offset = 0;
+    ArrowValidity validity;
+
+    /// \brief Entry \p index of a \c double, \c int64 or other \p T column.
+    template <typename T>
+    T Value(std::int64_t index) const {
+        return static_cast<const T*>(data)[offset + index];
+    }
+
+    /// \brief Entry \p index of a \c bool column (bit-packed).
+    bool Bit(std::int64_t index) const;
+};
+
+/// \brief Read a column of fixed-width \p format values ("g", "l" or "b"), which may
+/// hold nulls.
+///
+/// \throws std::invalid_argument: When the column has another type or a malformed
+///     layout.
+ArrowNullableValues arrow_nullable_values(const ArrowColumn& column, std::string_view format);
+
 /// \brief Return the values of a \c uint64 column ("L"), starting at its first row.
 ///
 /// \throws std::invalid_argument: When the column has another type, a malformed layout
@@ -180,9 +243,12 @@ struct ArrowLargeStrings {
 
 /// \brief Read a \c large_string column, checking its offsets.
 ///
+/// \param column The column.
+/// \param validity When given, null values are allowed and this receives the column's
+///     validity, indexed by row; otherwise a null value is an error.
 /// \throws std::invalid_argument: When the column has another type, a malformed layout,
-///     bad offsets or a null value.
-ArrowLargeStrings arrow_large_strings(const ArrowColumn& column);
+///     bad offsets or a null value that \p validity does not allow.
+ArrowLargeStrings arrow_large_strings(const ArrowColumn& column, ArrowValidity* validity = nullptr);
 
 /// \brief The values of a list column, row by row.
 struct ArrowListValues {
@@ -200,12 +266,15 @@ struct ArrowListValues {
 };
 
 /// \brief Read a \c large_list column ("+L") of \p value_format values whose elements are
-/// \p value_size bytes, checking its offsets and that no value is null.
+/// \p value_size bytes, checking its offsets and that no list is null.
 ///
+/// \param value_validity When given, null values inside the lists are allowed and this
+///     receives their validity, indexed as \c ArrowListValues indexes the values;
+///     otherwise a null value is an error.
 /// \throws std::invalid_argument: When the column has another type, a malformed layout,
-///     bad offsets or a null value.
+///     bad offsets, a null list or a null value that \p value_validity does not allow.
 ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view value_format,
-                                 std::size_t value_size);
+                                 std::size_t value_size, ArrowValidity* value_validity = nullptr);
 
 /// \brief Read a \c fixed_size_list column ("+w:<list_size>") of \p value_format values
 /// whose elements are \p value_size bytes.
@@ -214,6 +283,47 @@ ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view val
 ///     malformed layout, too few values or a null value.
 ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::string_view value_format,
                                       std::size_t value_size, std::int64_t list_size);
+
+/// \brief One record batch's identity columns.
+struct ArrowIdentity {
+    const std::uint64_t* record_indices = nullptr;
+    ArrowLargeStrings titles;
+};
+
+/// \brief Read the \c record_index and \c title columns of a record batch.
+///
+/// \throws std::invalid_argument: As \c arrow_uint64_values and \c arrow_large_strings.
+ArrowIdentity read_arrow_identity(const ArrowSchema& schema, const ArrowArray& batch);
+
+/// \brief Call \p append_rows for every record batch of \p reader with the batch, its
+/// identity columns and the number of rows before it.
+template <typename AppendRows>
+void read_arrow_batches(ArrowStreamReader& reader, AppendRows&& append_rows) {
+    ArrowArrayHolder holder;
+    std::uint64_t rows_before = 0;
+    while (reader.Next(holder)) {
+        const ArrowArray& array = holder.array;
+        const ArrowIdentity identity = read_arrow_identity(reader.Schema(), array);
+        append_rows(array, identity, rows_before);
+        rows_before += static_cast<std::uint64_t>(array.length);
+    }
+}
+
+/// \brief Run \p append for row \p row_number of a stream, naming the row in any error.
+///
+/// An exception from a row becomes std::invalid_argument("Arrow row N: ..."), since it
+/// comes from bad data, not from the batch; running out of memory stays std::bad_alloc.
+template <typename Append>
+void append_arrow_row(std::uint64_t row_number, Append&& append) {
+    try {
+        append();
+    } catch (const std::bad_alloc&) {
+        throw;
+    } catch (const std::exception& error) {
+        throw std::invalid_argument("Arrow row " + std::to_string(row_number) + ": " +
+                                    error.what());
+    }
+}
 
 } // namespace vallis::chem::detail
 

@@ -1,7 +1,11 @@
-#include "vallis/chem/descriptor/arrow.h"
-#include "vallis/chem/descriptor/batch.h"
+// oefp's descriptor Arrow tests, ported from its ToArrowRecordBatch/FromArrowRecordBatch
+// and Write/Read*Ipc/Parquet functions to Batch::ToArrow and Batch::FromArrow, and to
+// io::write_table and io::read_table for files.
 
-#include <arrow/api.h>
+#include "arrow_test_support.h"
+#include "vallis/chem/descriptor/batch.h"
+#include "vallis/chem/io/table.h"
+
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -22,7 +26,7 @@ public:
         const auto* info = testing::UnitTest::GetInstance()->current_test_info();
         const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
         path_ = std::filesystem::temp_directory_path() /
-                ("oefp_" + std::string(info->test_suite_name()) + "_" + info->name() + "_" +
+                ("vallis_" + std::string(info->test_suite_name()) + "_" + info->name() + "_" +
                  std::to_string(now) + extension);
     }
 
@@ -30,6 +34,11 @@ public:
         std::error_code error;
         std::filesystem::remove(path_, error);
     }
+
+    TempDescriptorFile(const TempDescriptorFile&) = delete;
+    TempDescriptorFile& operator=(const TempDescriptorFile&) = delete;
+    TempDescriptorFile(TempDescriptorFile&&) = delete;
+    TempDescriptorFile& operator=(TempDescriptorFile&&) = delete;
 
     std::string String() const { return path_.string(); }
 
@@ -61,12 +70,16 @@ Batch scalar_batch_with_missing_values() {
     partial.Set("MW", descriptor::Value::Float(78.114));
     partial.Set("Class", descriptor::Value::String("aromatic"));
 
-    return Batch::FromDescriptorSets({complete.Build("CCO"), partial.Build("benzene")});
+    auto batch = Batch::Empty(schema);
+    batch.Append(complete.Build(), "CCO", 0);
+    batch.Append(partial.Build(), "benzene", 1);
+    return batch;
 }
 
 void expect_scalar_batch_equal(const Batch& restored, const Batch& batch) {
     EXPECT_EQ(restored.Size(), batch.Size());
-    EXPECT_EQ(restored.RowIds(), batch.RowIds());
+    EXPECT_EQ(restored.Titles(), batch.Titles());
+    EXPECT_EQ(restored.RecordIndices(), batch.RecordIndices());
     EXPECT_EQ(restored.Schema().SchemaId(), batch.Schema().SchemaId());
     EXPECT_EQ(restored.Schema().Definition(restored.Schema().IndexOf("Lipinski")).prerequisites,
               PREREQUISITE_COORDINATES_3D);
@@ -85,6 +98,22 @@ void expect_scalar_batch_equal(const Batch& restored, const Batch& batch) {
     EXPECT_EQ(restored.ColumnValidity("nAtom"), batch.ColumnValidity("nAtom"));
     EXPECT_EQ(restored.ColumnValidity("Lipinski"), batch.ColumnValidity("Lipinski"));
     EXPECT_EQ(restored.ColumnValidity("Class"), batch.ColumnValidity("Class"));
+    EXPECT_EQ(restored, batch);
+}
+
+/// Read \p stream's schema and its single record batch.
+void read_export(io::ArrowStream& stream, SchemaHolder& schema, ArrayHolder& array) {
+    ArrowArrayStream* raw = stream.Get();
+    ASSERT_EQ(raw->get_schema(raw, &schema.schema), 0);
+    ASSERT_EQ(raw->get_next(raw, &array.array), 0);
+}
+
+bool is_null(const ArrowArray& array, std::int64_t row) {
+    if (array.buffers[0] == nullptr) {
+        return false;
+    }
+    const auto* bytes = static_cast<const std::uint8_t*>(array.buffers[0]);
+    return ((static_cast<unsigned>(bytes[row / 8]) >> static_cast<unsigned>(row % 8)) & 1U) == 0U;
 }
 
 } // namespace
@@ -98,10 +127,9 @@ TEST(DescriptorArrowTest, RoundTripsScalarBatchThroughRecordBatch) {
     RowBuilder row(schema);
     row.Set("MW", descriptor::Value::Float(46.069));
     row.Set("nAtom", descriptor::Value::Int(9));
-    const auto batch = Batch::FromDescriptorSets({row.Build("CCO")});
+    const auto batch = Batch::FromDescriptorSets({row.Build()});
 
-    const auto record_batch = ToArrowRecordBatch(batch);
-    const auto restored = FromArrowRecordBatch(record_batch);
+    const auto restored = Batch::FromArrow(batch.ToArrow());
 
     EXPECT_EQ(restored.Size(), 1u);
     EXPECT_EQ(restored.Schema().Definition(0).name, "MW");
@@ -112,91 +140,84 @@ TEST(DescriptorArrowTest, RoundTripsScalarBatchThroughRecordBatch) {
 TEST(DescriptorArrowTest, MapsBoolStringAndMetadataToRecordBatch) {
     const auto batch = scalar_batch_with_missing_values();
 
-    const auto record_batch = ToArrowRecordBatch(batch);
-    const auto metadata = record_batch->schema()->metadata();
+    io::ArrowStream stream = batch.ToArrow();
+    SchemaHolder schema;
+    ArrayHolder array;
+    read_export(stream, schema, array);
+    const auto metadata = decode_metadata(schema.schema.metadata);
 
-    ASSERT_NE(metadata, nullptr);
-    EXPECT_TRUE(metadata->Contains("oefp.schema_id"));
-    EXPECT_TRUE(metadata->Contains("oefp.descriptor_schema_json"));
-    EXPECT_TRUE(metadata->Contains("oefp.format_version"));
-    EXPECT_TRUE(metadata->Contains("oefp.row_ids_json"));
-    EXPECT_TRUE(record_batch->schema()->field(2)->type()->Equals(arrow::boolean()));
-    EXPECT_TRUE(record_batch->schema()->field(3)->type()->Equals(arrow::utf8()));
+    EXPECT_EQ(metadata.count("vallis.schema_id"), 1u);
+    EXPECT_EQ(metadata.count("vallis.descriptor_schema_json"), 1u);
+    EXPECT_EQ(metadata.count("vallis.format_version"), 1u);
+    // The descriptors follow record_index and title: bool is "b", string large_string.
+    EXPECT_STREQ(schema.schema.children[4]->format, "b");
+    EXPECT_STREQ(schema.schema.children[5]->format, "U");
 }
 
-TEST(DescriptorArrowTest, PreservesRowIdsThroughRecordBatchMetadata) {
-    const auto batch = scalar_batch_with_missing_values();
+// oefp kept row ids in oefp.row_ids_json metadata; the title and record_index columns
+// replace them, so a batch's row ids are not exported.
+TEST(DescriptorArrowTest, ReplacesRowIdsWithTitlesAndRecordIndices) {
+    const auto schema = scalar_schema();
+    auto batch = Batch::Empty(schema);
+    batch.Append(RowBuilder(schema).Build("row-id"), "title", 7);
 
-    const auto restored = FromArrowRecordBatch(ToArrowRecordBatch(batch));
+    io::ArrowStream stream = batch.ToArrow();
+    const auto metadata = metadata_of(stream);
+    EXPECT_EQ(metadata.count("vallis.row_ids_json"), 0u);
+    EXPECT_EQ(metadata.count("oefp.row_ids_json"), 0u);
 
-    EXPECT_EQ(restored.RowIds(), std::vector<std::string>({"CCO", "benzene"}));
+    const auto restored = Batch::FromArrow(std::move(stream));
+    EXPECT_EQ(restored.RowIds(), std::vector<std::string>({""}));
+    EXPECT_EQ(restored.Titles(), std::vector<std::string>({"title"}));
+    EXPECT_EQ(restored.RecordIndices(), std::vector<std::uint64_t>({7u}));
 }
 
 TEST(DescriptorArrowTest, PreservesMissingValuesAsArrowNulls) {
     const auto batch = scalar_batch_with_missing_values();
 
-    const auto record_batch = ToArrowRecordBatch(batch);
-    const auto n_atom = record_batch->column(1);
-    const auto lipinski = record_batch->column(2);
+    io::ArrowStream stream = batch.ToArrow();
+    SchemaHolder schema;
+    ArrayHolder array;
+    read_export(stream, schema, array);
+    const ArrowArray& n_atom = *array.array.children[3];
+    const ArrowArray& lipinski = *array.array.children[4];
 
-    EXPECT_FALSE(n_atom->IsNull(0));
-    EXPECT_TRUE(n_atom->IsNull(1));
-    EXPECT_FALSE(lipinski->IsNull(0));
-    EXPECT_TRUE(lipinski->IsNull(1));
+    EXPECT_FALSE(is_null(n_atom, 0));
+    EXPECT_TRUE(is_null(n_atom, 1));
+    EXPECT_FALSE(is_null(lipinski, 0));
+    EXPECT_TRUE(is_null(lipinski, 1));
 
-    const auto restored = FromArrowRecordBatch(record_batch);
+    const auto restored = Batch::FromArrow(batch.ToArrow());
     EXPECT_EQ(restored.ColumnValidity("nAtom"), std::vector<std::uint8_t>({1u, 0u}));
     EXPECT_EQ(restored.ColumnValidity("Lipinski"), std::vector<std::uint8_t>({1u, 0u}));
 }
 
 TEST(DescriptorArrowTest, RejectsAllNullColumnWithWrongArrowType) {
-    const auto batch = scalar_batch_with_missing_values();
-    const auto good = ToArrowRecordBatch(batch);
+    // An all-null column still has to have its definition's type: nAtom as a string
+    // column is refused even though no value would be read.
+    const auto schema = scalar_schema();
+    auto batch = Batch::Empty(schema);
+    batch.Append(RowBuilder(schema).Build());
+    batch.Append(RowBuilder(schema).Build());
 
-    arrow::DoubleBuilder mw_builder;
-    ASSERT_TRUE(mw_builder.AppendValues(batch.FloatColumn("MW")).ok());
-    std::shared_ptr<arrow::Array> mw_array;
-    ASSERT_TRUE(mw_builder.Finish(&mw_array).ok());
-
-    arrow::StringBuilder wrong_builder;
-    ASSERT_TRUE(wrong_builder.AppendNulls(static_cast<int64_t>(batch.Size())).ok());
-    std::shared_ptr<arrow::Array> wrong_array;
-    ASSERT_TRUE(wrong_builder.Finish(&wrong_array).ok());
-
-    arrow::BooleanBuilder lipinski_builder;
-    ASSERT_TRUE(lipinski_builder.Append(true).ok());
-    ASSERT_TRUE(lipinski_builder.AppendNull().ok());
-    std::shared_ptr<arrow::Array> lipinski_array;
-    ASSERT_TRUE(lipinski_builder.Finish(&lipinski_array).ok());
-
-    arrow::StringBuilder class_builder;
-    ASSERT_TRUE(class_builder.Append("alcohol").ok());
-    ASSERT_TRUE(class_builder.Append("aromatic").ok());
-    std::shared_ptr<arrow::Array> class_array;
-    ASSERT_TRUE(class_builder.Finish(&class_array).ok());
-
-    auto wrong_schema = arrow::schema(
-        {
-            arrow::field("MW", arrow::float64()),
-            arrow::field("nAtom", arrow::utf8()),
-            arrow::field("Lipinski", arrow::boolean()),
-            arrow::field("Class", arrow::utf8()),
+    expect_invalid(
+        [&] {
+            (void)Batch::FromArrow(MutatingStream::Wrap(
+                batch.ToArrow(), [](ArrowSchema& s) { s.children[3]->format = "u"; }, {}));
         },
-        good->schema()->metadata());
-    const auto wrong_batch =
-        arrow::RecordBatch::Make(wrong_schema, static_cast<int64_t>(batch.Size()),
-                                 {mw_array, wrong_array, lipinski_array, class_array});
-
-    EXPECT_THROW(static_cast<void>(FromArrowRecordBatch(wrong_batch)), std::invalid_argument);
+        "'nAtom' has Arrow format 'u'");
 }
 
 TEST(DescriptorArrowTest, PreservesSchemaForZeroRowBatches) {
     const auto empty = Batch::Empty(scalar_schema());
 
-    const auto record_batch = ToArrowRecordBatch(empty);
-    const auto restored = FromArrowRecordBatch(record_batch);
+    io::ArrowStream stream = empty.ToArrow();
+    SchemaHolder schema;
+    ArrayHolder array;
+    read_export(stream, schema, array);
+    EXPECT_EQ(array.array.length, 0);
 
-    EXPECT_EQ(record_batch->num_rows(), 0);
+    const auto restored = Batch::FromArrow(empty.ToArrow());
     EXPECT_EQ(restored.Size(), 0u);
     EXPECT_EQ(restored.Schema().SchemaId(), empty.Schema().SchemaId());
     EXPECT_EQ(restored.Schema().Definition(3).name, "Class");
@@ -213,11 +234,10 @@ TEST(DescriptorArrowTest, PreservesCanonicalIdThroughRecordBatch) {
     RowBuilder row(schema);
     row.Set("MW", descriptor::Value::Float(46.069));
     row.Set("nAtom", descriptor::Value::Int(9));
-    const auto batch = Batch::FromDescriptorSets({row.Build("CCO")});
+    const auto batch = Batch::FromDescriptorSets({row.Build()});
 
-    const auto record_batch = ToArrowRecordBatch(batch);
     Batch restored = Batch::Empty(schema);
-    ASSERT_NO_THROW(restored = FromArrowRecordBatch(record_batch));
+    ASSERT_NO_THROW(restored = Batch::FromArrow(batch.ToArrow()));
 
     const auto index = restored.Schema().IndexOf("MW");
     EXPECT_EQ(restored.Schema().Definition(index).canonical_id, "quantity:exact_molecular_weight");
@@ -228,8 +248,8 @@ TEST(DescriptorArrowTest, RoundTripsThroughIpcFile) {
     const TempDescriptorFile path(".arrow");
     const auto batch = scalar_batch_with_missing_values();
 
-    WriteDescriptorIpc(batch, path.String());
-    const auto restored = ReadDescriptorIpc(path.String());
+    io::write_table(path.String(), batch.ToArrow());
+    const auto restored = Batch::FromArrow(io::read_table(path.String()));
 
     expect_scalar_batch_equal(restored, batch);
 }
@@ -238,8 +258,8 @@ TEST(DescriptorArrowTest, RoundTripsThroughParquetFile) {
     const TempDescriptorFile path(".parquet");
     const auto batch = scalar_batch_with_missing_values();
 
-    WriteDescriptorParquet(batch, path.String());
-    const auto restored = ReadDescriptorParquet(path.String());
+    io::write_table(path.String(), batch.ToArrow());
+    const auto restored = Batch::FromArrow(io::read_table(path.String()));
 
     expect_scalar_batch_equal(restored, batch);
 }

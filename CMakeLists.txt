@@ -276,6 +276,7 @@ set(VALLIS_CHEM_fingerprint_SOURCES
 # see vallis_chem_arrow_objects below. src/detail/linear_algebra.cpp serves
 # descriptor and similarity alike and is listed here, with its first user.
 set(VALLIS_CHEM_descriptor_SOURCES
+    src/descriptor/arrow.cpp
     src/descriptor/atom_batch.cpp
     src/descriptor/batch.cpp
     src/descriptor/calculator.cpp
@@ -308,11 +309,6 @@ set(VALLIS_CHEM_io_ARROW_SOURCES
     src/io/table_arrow.cpp
 )
 
-set(VALLIS_CHEM_descriptor_ARROW_SOURCES
-    src/descriptor/arrow.cpp
-    src/descriptor/atom_arrow.cpp
-)
-
 set(VALLIS_CHEM_similarity_SOURCES
     src/similarity/compare.cpp
     src/similarity/descriptor_compare.cpp
@@ -331,10 +327,9 @@ endforeach()
 # instantiated in these files (templates and inline functions from Arrow's
 # headers) would otherwise be exported with it; vallis_link_arrow_private
 # hides only the symbols that come from the Arrow archives. The functions
-# these files define are therefore not exported either, which is why the
-# tests that call them link this library themselves (tests/cpp/descriptor),
-# and why a public function backed by Arrow is defined in an ordinary source
-# that calls into these (io's table.cpp and table_arrow.cpp).
+# these files define are therefore not exported either, which is why a
+# public function backed by Arrow is defined in an ordinary source that calls
+# into these (io's table.cpp and table_arrow.cpp).
 add_library(vallis_chem_arrow_objects OBJECT ${VALLIS_CHEM_ARROW_SOURCES})
 set_target_properties(vallis_chem_arrow_objects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
@@ -500,8 +495,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # keeps its timestamp until its source changes and vallis-bio rebuilds
     # only when vallis-chem's headers or interfaces do. The prune steps drop
     # staged headers, header directories and interfaces deleted from include/
-    # and swig/; the include/ prune runs after the copy because it also drops
-    # the headers VallisChemPruneSdk.cmake withholds from the SDK.
+    # and swig/.
     #
     # scikit-build-core reuses build/{wheel_tag} between local wheel builds,
     # so a wheel build clears its staging directory first; nothing consumes
@@ -532,7 +526,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/descriptor.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
-            "${CMAKE_CURRENT_SOURCE_DIR}/swig/view_exports.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/storage_buffer.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/arrow_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/build_in.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"

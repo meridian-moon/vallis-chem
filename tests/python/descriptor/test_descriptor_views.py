@@ -1,11 +1,14 @@
-"""Read-only numpy views over descriptor storage, and the guards that keep them valid.
+"""Read-only numpy views over descriptor storage, and what keeps them valid.
 
 ``Row.counts``, ``Batch.counts``, ``Batch.offsets``, ``Batch.column`` for a
-float column, ``Batch.validity`` and the kallisto batch segments read C++
-storage in place. Like ``bytearray``, which cannot resize
-while a buffer export exists, the wrappers that reallocate or free that storage
-raise BufferError while a view is alive, whether they are reached through the
-proxy method or the flat ``_descriptor_ext`` function.
+float column, ``Batch.validity`` and the kallisto batch segments are numpy
+arrays over a native read-only buffer that holds, through a
+``std::shared_ptr``, the storage it exposes. Batch storage is copy-on-write:
+an ``append`` while a view shares the storage copies it first, so a view is a
+snapshot of the batch as it was. A row's view holds a snapshot copy of the
+row. Nothing refuses an ``append`` or a ``delete_*`` because of a view, so
+these tests drive the flat ``_descriptor_ext`` functions as well as the proxy
+methods.
 """
 
 from __future__ import annotations
@@ -17,7 +20,16 @@ from typing import Any
 import numpy as np
 import pytest
 
-from vallis.chem import _descriptor_ext, descriptor
+from vallis.chem import _descriptor, _descriptor_ext, descriptor
+
+DESCRIPTOR_CLASSES = (
+    descriptor.Row,
+    descriptor.Batch,
+    descriptor.AtomRow,
+    descriptor.BondRow,
+    descriptor.AtomBatch,
+    descriptor.BondBatch,
+)
 
 
 def _string_row(*keys: str) -> Any:
@@ -56,6 +68,16 @@ def _typed_batch() -> Any:
     )
 
 
+def _atom_schema() -> Any:
+    return descriptor.kallisto_atom_schema()
+
+
+def _atom_batch() -> Any:
+    batch = descriptor.kallisto_atom_batch([])
+    batch.append(descriptor.AtomRow.empty(_atom_schema()))
+    return batch
+
+
 def _base_chain(array: Any) -> list[Any]:
     """Return ``array`` and every object beneath it, through ``memoryview.obj``."""
     chain = [array]
@@ -78,79 +100,74 @@ def _assert_no_writable_storage(view: Any) -> None:
     with pytest.raises(ValueError):
         view.setflags(write=True)
     for item in _base_chain(view):
-        # A ctypes array or any other exporter in the chain could hand out
-        # write access, so only arrays, memoryviews and bytes may appear.
-        assert isinstance(item, (np.ndarray, memoryview, bytes)), type(item)
+        # Only numpy arrays, memoryviews, bytes and the extension's read-only
+        # storage buffer may sit in the chain: a ctypes array or any other
+        # exporter could hand out write access.
+        assert isinstance(item, (np.ndarray, memoryview, bytes)) or (
+            type(item).__name__ == "StorageBuffer"
+        ), type(item)
         assert memoryview(item).readonly, type(item)
-        assert not np.asarray(item).flags.writeable
+        with pytest.raises(TypeError):
+            memoryview(item).cast("B")[0] = 0
+        rebuilt = np.ndarray(view.shape, view.dtype, buffer=item)
+        assert not rebuilt.flags.writeable
 
 
-def _atom_batch() -> Any:
-    batch = descriptor.kallisto_atom_batch([])
-    batch.append(descriptor.AtomRow.empty(descriptor.kallisto_atom_schema()))
-    return batch
+def _address(view: Any) -> int:
+    return int(view.__array_interface__["data"][0])
 
 
-def test_row_counts_view_is_read_only_and_keeps_the_row_alive():
+# ============================================================================
+# Legacy counted-key storage
+# ============================================================================
+
+
+def test_row_counts_view_is_read_only_and_outlives_the_row():
     row = _string_row("alpha", "beta", "alpha")
     counts = row.counts
     np.testing.assert_array_equal(counts, [2, 1])
-    assert not counts.flags.writeable
-    with pytest.raises(ValueError):
-        counts.setflags(write=True)
+    _assert_no_writable_storage(counts)
     with pytest.raises(ValueError):
         counts[0] = 7
 
+    # The view holds a snapshot of the row's storage, not the row.
     alive = weakref.ref(row)
     del row
     gc.collect()
-    assert alive() is not None
-    np.testing.assert_array_equal(counts, [2, 1])
-    del counts
-    gc.collect()
     assert alive() is None
+    np.testing.assert_array_equal(counts, [2, 1])
 
 
 @pytest.mark.parametrize("view", ["counts", "offsets"])
-def test_batch_append_refuses_while_a_view_is_alive(view):
+def test_batch_append_with_a_live_view_leaves_the_view_a_snapshot(view):
     batch = _legacy_batch()
-    held = getattr(batch, view)[1:]
-    with pytest.raises(BufferError, match=r"Batch\.append\(\) cannot resize storage"):
-        batch.append(_string_row("gamma"))
-    with pytest.raises(BufferError, match=r"Batch\.append\(\) cannot resize storage"):
-        _descriptor_ext.Batch_append(batch, _string_row("gamma"))
-    assert batch.size == 1
+    held = getattr(batch, view)
+    before = held.copy()
+    address = _address(held)
 
-    del held
-    gc.collect()
     batch.append(_string_row("gamma"))
-    assert batch.size == 2
-    np.testing.assert_array_equal(batch.offsets, [0, 2, 3])
+    _descriptor_ext.Batch_append(batch, _string_row("delta"))
+
+    assert batch.size == 3
+    assert _address(held) == address
+    np.testing.assert_array_equal(held, before)
+    np.testing.assert_array_equal(batch.offsets, [0, 2, 3, 4])
+    assert _address(getattr(batch, view)) != address
 
 
-def test_delete_refuses_while_a_view_is_alive():
+def test_flat_delete_of_a_batch_leaves_its_views_readable():
     batch = _legacy_batch()
     counts = batch.counts
-    with pytest.raises(BufferError, match="Batch cannot be destroyed"):
-        _descriptor_ext.delete_Batch(batch)
-    # The refused call restored ownership, so the batch is intact and usable.
-    assert batch.thisown
-    np.testing.assert_array_equal(counts, [2, 1])
-    assert batch.size == 1
-
-
-def test_kallisto_segment_views_block_append_until_released():
-    batch = _atom_batch()
-    segment = batch[0]
-    assert segment["atom_indices"].size == 0
-    assert not segment["cn_erf"].flags.writeable
-    with pytest.raises(BufferError, match=r"AtomBatch\.append\(\) cannot resize storage"):
-        batch.append(descriptor.AtomRow.empty(descriptor.kallisto_atom_schema()))
-
-    del segment
+    _descriptor_ext.delete_Batch(batch)
+    assert not batch.thisown
     gc.collect()
-    batch.append(descriptor.AtomRow.empty(descriptor.kallisto_atom_schema()))
-    assert len(batch) == 2
+    np.testing.assert_array_equal(counts, [2, 1])
+
+
+def test_two_views_of_an_unchanged_batch_share_its_storage():
+    batch = _legacy_batch()
+    assert _address(batch.counts) == _address(batch.counts)
+    assert _address(batch.offsets) == _address(batch.offsets)
 
 
 def test_schema_backed_rows_expose_no_counts_or_offsets():
@@ -163,110 +180,79 @@ def test_schema_backed_rows_expose_no_counts_or_offsets():
         _ = batch.offsets
 
 
-@pytest.mark.parametrize(
-    ("cls", "inherited"),
-    [
-        pytest.param(descriptor.Row, ["count_data_address"], id="Row"),
-        pytest.param(
-            descriptor.Batch,
-            [
-                "count_data_address",
-                "row_offset_data_address",
-                "integer_key_data_address",
-                "float_key_data_address",
-            ],
-            id="Batch",
-        ),
-        pytest.param(
-            descriptor.AtomBatch,
-            [
-                "row_offset_data_address",
-                "atom_index_data_address",
-                "column_data_address",
-                "column_validity_address",
-            ],
-            id="AtomBatch",
-        ),
-        pytest.param(
-            descriptor.BondBatch,
-            [
-                "row_offset_data_address",
-                "bond_begin_data_address",
-                "bond_end_data_address",
-                "column_data_address",
-                "column_validity_address",
-            ],
-            id="BondBatch",
-        ),
-    ],
-)
-def test_storage_addresses_are_not_public(cls, inherited):
-    # A bare address carries no export token, so a buffer built from it would
-    # escape the append and destructor guards; only the views may use one.
-    public = [name for name in dir(cls) if "address" in name and not name.startswith("_")]
-    assert public == []
-    for name in inherited:
-        assert hasattr(cls, f"_{name}")
-    if cls is descriptor.Batch:
-        assert not hasattr(cls, "float_column_data_address")
-        assert not hasattr(cls, "column_validity_address")
-        assert hasattr(cls, "_float_column_data_address")
-        assert hasattr(cls, "_column_validity_address")
+def test_integer_and_float_keys_are_read_from_the_batch():
+    batch = descriptor.Batch.from_descriptors(
+        [descriptor.Row.from_integers([3, 1, 3]), descriptor.Row.from_integers([2])]
+    )
+    assert batch.integer_keys == (1, 3, 2)
+    floats = descriptor.Batch.from_descriptors([descriptor.Row.from_floats([0.5, 0.25])])
+    assert floats.float_keys == (0.25, 0.5)
 
 
-def test_float_column_and_validity_are_views_that_keep_the_batch_alive():
+# ============================================================================
+# Schema-backed columns
+# ============================================================================
+
+
+def test_float_column_and_validity_are_read_only_views_that_outlive_the_batch():
     batch = _typed_batch()
     values = batch.column("MW")
     validity = batch.validity("MW")
     assert values.dtype == np.float64
     assert values.shape == (3,)
-    assert values.ctypes.data == batch._float_column_data_address("MW")
     assert validity.dtype == np.bool_
-    assert validity.ctypes.data == batch._column_validity_address("MW")
     np.testing.assert_allclose(values[[0, 2]], [46.069, 78.114])
-    np.testing.assert_array_equal(validity, np.array(batch._column_validity("MW"), dtype=bool))
+    np.testing.assert_array_equal(validity, [True, False, True])
     _assert_no_writable_storage(values)
     _assert_no_writable_storage(validity)
+    _assert_no_writable_storage(values[1:])
 
     alive = weakref.ref(batch)
     del batch
     gc.collect()
-    assert alive() is not None
+    assert alive() is None
     np.testing.assert_allclose(values[[0, 2]], [46.069, 78.114])
     np.testing.assert_array_equal(validity, [True, False, True])
-    del values, validity
-    gc.collect()
-    assert alive() is None
 
 
 @pytest.mark.parametrize("name", ["nAtom", "Lipinski", "Source"])
 def test_validity_is_a_view_for_every_scalar_kind(name):
     batch = _typed_batch()
     validity = batch.validity(name)
-    assert validity.ctypes.data == batch._column_validity_address(name)
+    assert _address(validity) == _address(batch.validity(name))
     np.testing.assert_array_equal(validity, np.array(batch._column_validity(name), dtype=bool))
     _assert_no_writable_storage(validity)
 
 
 @pytest.mark.parametrize("accessor", ["column", "validity"])
-def test_column_views_block_append_and_delete_until_released(accessor):
+def test_column_views_are_snapshots_across_append_and_delete(accessor):
     batch = _typed_batch()
     held = getattr(batch, accessor)("MW")[1:]
+    before = held.copy()
     row = _typed_row(batch.schema)
-    with pytest.raises(BufferError, match=r"Batch\.append\(\) cannot resize storage"):
-        batch.append(row)
-    with pytest.raises(BufferError, match=r"Batch\.append\(\) cannot resize storage"):
-        _descriptor_ext.Batch_append(batch, row)
-    with pytest.raises(BufferError, match="Batch cannot be destroyed"):
-        _descriptor_ext.delete_Batch(batch)
-    assert batch.thisown
-    assert batch.size == 3
 
-    del held
-    gc.collect()
     batch.append(row)
-    assert batch.size == 4
-    np.testing.assert_allclose(batch.column("MW")[3], 18.015)
+    _descriptor_ext.Batch_append(batch, row)
+    assert batch.size == 5
+    np.testing.assert_array_equal(held, before)
+    np.testing.assert_allclose(batch.column("MW")[3:], [18.015, 18.015])
+
+    _descriptor_ext.delete_Batch(batch)
+    gc.collect()
+    np.testing.assert_array_equal(held, before)
+
+
+def test_many_appends_never_move_storage_under_a_view():
+    batch = _typed_batch()
+    view = batch.column("MW")
+    before = view.copy()
+    address = _address(view)
+    row = _typed_row(batch.schema)
+    # Enough rows to make the storage grow several times over.
+    for _ in range(127):
+        batch.append(row)
+    assert _address(view) == address
+    np.testing.assert_array_equal(view, before)
 
 
 def test_int_and_bool_columns_are_float64_copies():
@@ -279,12 +265,85 @@ def test_int_and_bool_columns_are_float64_copies():
     np.testing.assert_array_equal(copies["nAtom"], [9.0, np.nan, 12.0])
     copies["nAtom"][0] = -1.0
     np.testing.assert_array_equal(batch.column("nAtom"), [9.0, np.nan, 12.0])
-    # Copies hold no export, so the batch can still grow while they live.
-    batch.append(_typed_row(batch.schema))
-    assert batch.size == 4
 
 
 def test_empty_batch_column_views_are_empty():
     batch = descriptor.Batch(schema=_typed_schema(), rows=[])
-    assert batch.column("MW").shape == (0,)
-    assert batch.validity("MW").shape == (0,)
+    for view in (batch.column("MW"), batch.validity("MW")):
+        assert view.shape == (0,)
+        _assert_no_writable_storage(view)
+
+
+# ============================================================================
+# kallisto segments
+# ============================================================================
+
+
+def test_kallisto_segment_views_are_snapshots():
+    batch = _atom_batch()
+    segment = batch[0]
+    assert segment["atom_indices"].size == 0
+    _assert_no_writable_storage(segment["cn_erf"])
+    _assert_no_writable_storage(segment["atom_indices"])
+
+    batch.append(descriptor.AtomRow.empty(_atom_schema()))
+    _descriptor_ext.AtomBatch_append(batch, descriptor.AtomRow.empty(_atom_schema()))
+    assert len(batch) == 3
+    assert segment["atom_indices"].size == 0
+
+
+def test_kallisto_segment_views_outlive_the_batch(kallisto_molecules):
+    batch = descriptor.kallisto_atom_batch(kallisto_molecules)
+    segment = batch[0]
+    values = {name: segment[name].copy() for name in batch.column_names}
+    indices = segment["atom_indices"].copy()
+
+    alive = weakref.ref(batch)
+    del batch
+    gc.collect()
+    assert alive() is None
+    for name, expected in values.items():
+        np.testing.assert_array_equal(segment[name], expected)
+    np.testing.assert_array_equal(segment["atom_indices"], indices)
+
+
+def test_bond_segment_views_are_read_only_snapshots(kallisto_molecules):
+    batch = descriptor.kallisto_bond_batch(kallisto_molecules)
+    segment = batch[0]
+    begin = segment["begin"].copy()
+    for name in ("begin", "end", *batch.column_names):
+        _assert_no_writable_storage(segment[name])
+
+    batch.append(descriptor.BondRow.empty(descriptor.kallisto_bond_schema()))
+    np.testing.assert_array_equal(segment["begin"], begin)
+
+
+# ============================================================================
+# No token, no address
+# ============================================================================
+
+
+def test_the_export_token_is_gone():
+    assert not hasattr(_descriptor, "_export_token")
+    assert not hasattr(_descriptor, "_export_count")
+
+
+def test_no_raw_storage_address_is_reachable_from_python():
+    # A raw address would let Python build a view that holds nothing, and read
+    # freed memory once the batch grows.
+    for cls in DESCRIPTOR_CLASSES:
+        leaked = [name for name in dir(cls) if "address" in name.lower()]
+        assert leaked == [], f"{cls.__name__} exposes {leaked}"
+    names = {cls.__name__ for cls in DESCRIPTOR_CLASSES}
+    flat = [
+        name
+        for name in dir(_descriptor_ext)
+        if "address" in name.lower() and name.split("_")[0] in names
+    ]
+    assert flat == [], f"_descriptor_ext exposes {flat}"
+
+
+def test_the_address_view_helper_is_gone():
+    import importlib.util
+
+    assert importlib.util.find_spec("vallis.chem._views") is None

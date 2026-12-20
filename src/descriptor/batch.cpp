@@ -1,7 +1,10 @@
 #include "vallis/chem/descriptor/batch.h"
 
-#include "vallis/chem/descriptor/detail/batch_addresses.h"
+#include "copy_on_write.h"
+#include "growth.h"
+#include "vallis/chem/descriptor/detail/batch_columns.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -64,7 +67,7 @@ Batch Batch::FromDescriptorSets(const std::vector<Row>& descriptors) {
         !exposes_legacy_descriptor_storage(descriptors.front())) {
         Batch batch;
         batch.InitializeColumns(descriptors.front().SchemaPtr());
-        batch.identity_.Reserve(descriptors.size());
+        chem::detail::detach(batch.identity_).Reserve(descriptors.size());
         for (const auto& descriptor_set : descriptors) {
             batch.Append(descriptor_set);
         }
@@ -88,10 +91,13 @@ Batch Batch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
 void Batch::Append(const Row& descriptors) { Append(descriptors, {}, Size()); }
 
 void Batch::Append(const Row& descriptors, std::string_view title, std::uint64_t record_index) {
-    // The identity goes in first and comes out again when the row is rejected, so it never
-    // holds an entry for a row the batch does not have.
-    const std::size_t identity_size = identity_.Size();
-    identity_.Append(title, record_index);
+    // Detaching from shared storage copies it without changing its values, so a failure
+    // here leaves the batch as it was. The identity goes in first and comes out again when
+    // the row is rejected, so it never holds an entry for a row the batch does not have.
+    chem::detail::detach(storage_);
+    chem::detail::IdentityColumns& identity = chem::detail::detach(identity_);
+    const std::size_t identity_size = identity.Size();
+    identity.Append(title, record_index);
     try {
         if (descriptors.SchemaPtr() != nullptr && !exposes_legacy_descriptor_storage(descriptors)) {
             AppendTypedRow(descriptors);
@@ -109,55 +115,90 @@ void Batch::Append(const Row& descriptors, std::string_view title, std::uint64_t
             has_spec_ = true;
         }
 
-        AppendActiveKeys(descriptors);
-        const auto& descriptor_counts = descriptors.Counts();
-        counts_.insert(counts_.end(), descriptor_counts.begin(), descriptor_counts.end());
-        row_offsets_.push_back(static_cast<std::uint64_t>(EntryCount()));
+        // An allocation failure part way is rolled back to these sizes, so the keys,
+        // counts and offsets always describe the same rows.
+        Storage& storage = *storage_;
+        const std::size_t entries = EntryCount();
+        const std::size_t offsets = storage.row_offsets.size();
+        try {
+            AppendActiveKeys(descriptors);
+            const auto& descriptor_counts = descriptors.Counts();
+            chem::detail::reserve_for_append(storage.counts,
+                                             storage.counts.size() + descriptor_counts.size());
+            storage.counts.insert(storage.counts.end(), descriptor_counts.begin(),
+                                  descriptor_counts.end());
+            chem::detail::reserve_for_append(storage.row_offsets, offsets + 1u);
+            storage.row_offsets.push_back(static_cast<std::uint64_t>(EntryCount()));
+        } catch (...) {
+            storage.integer_keys.resize(std::min(storage.integer_keys.size(), entries));
+            storage.float_keys.resize(std::min(storage.float_keys.size(), entries));
+            storage.string_keys.resize(std::min(storage.string_keys.size(), entries));
+            storage.counts.resize(std::min(storage.counts.size(), entries));
+            storage.row_offsets.resize(offsets);
+            throw;
+        }
     } catch (...) {
-        identity_.Truncate(identity_size);
+        identity.Truncate(identity_size);
         throw;
     }
 }
 
-std::vector<std::string> Batch::Titles() const { return identity_.Titles(); }
+std::vector<std::string> Batch::Titles() const { return Identity().Titles(); }
 
-const std::vector<std::uint64_t>& Batch::RecordIndices() const { return identity_.record_indices; }
+const std::vector<std::uint64_t>& Batch::RecordIndices() const { return Identity().record_indices; }
 
-const chem::detail::IdentityColumns& Batch::Identity() const { return identity_; }
+const chem::detail::IdentityColumns& Batch::Identity() const {
+    static const chem::detail::IdentityColumns empty;
+    return identity_ ? *identity_ : empty;
+}
+
+const Batch::Storage& Batch::Data() const {
+    static const Storage empty;
+    return storage_ ? *storage_ : empty;
+}
 
 void Batch::ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count) {
-    identity_.Reserve(row_count);
-    row_offsets_.reserve(row_count + 1u);
-    counts_.reserve(entry_count);
+    chem::detail::detach(identity_).Reserve(row_count);
+    Storage& storage = chem::detail::detach(storage_);
+    storage.row_offsets.reserve(row_count + 1u);
+    storage.counts.reserve(entry_count);
 
     switch (ValueType()) {
         case descriptor::ValueType::INTEGER:
-            integer_keys_.reserve(entry_count);
+            storage.integer_keys.reserve(entry_count);
             break;
         case descriptor::ValueType::FLOAT:
-            float_keys_.reserve(entry_count);
+            storage.float_keys.reserve(entry_count);
             break;
         case descriptor::ValueType::STRING:
-            string_keys_.reserve(entry_count);
+            storage.string_keys.reserve(entry_count);
             break;
     }
 }
 
 void Batch::AppendActiveKeys(const Row& descriptors) {
+    // The caller has detached the storage.
+    Storage& storage = *storage_;
     switch (ValueType()) {
         case descriptor::ValueType::INTEGER: {
             const auto& keys = descriptors.IntegerKeys();
-            integer_keys_.insert(integer_keys_.end(), keys.begin(), keys.end());
+            chem::detail::reserve_for_append(storage.integer_keys,
+                                             storage.integer_keys.size() + keys.size());
+            storage.integer_keys.insert(storage.integer_keys.end(), keys.begin(), keys.end());
             break;
         }
         case descriptor::ValueType::FLOAT: {
             const auto& keys = descriptors.FloatKeys();
-            float_keys_.insert(float_keys_.end(), keys.begin(), keys.end());
+            chem::detail::reserve_for_append(storage.float_keys,
+                                             storage.float_keys.size() + keys.size());
+            storage.float_keys.insert(storage.float_keys.end(), keys.begin(), keys.end());
             break;
         }
         case descriptor::ValueType::STRING: {
             const auto& keys = descriptors.StringKeys();
-            string_keys_.insert(string_keys_.end(), keys.begin(), keys.end());
+            chem::detail::reserve_for_append(storage.string_keys,
+                                             storage.string_keys.size() + keys.size());
+            storage.string_keys.insert(storage.string_keys.end(), keys.begin(), keys.end());
             break;
         }
     }
@@ -173,33 +214,49 @@ void Batch::AppendTypedRow(const Row& descriptors) {
     }
     ValidateTypedDescriptorSet(descriptors);
 
+    // The caller has detached the storage.
+    Storage& storage = *storage_;
+    auto& row_ids = storage.row_ids;
+    auto& columns = storage.columns;
+
     // Record initial sizes so we can roll back if a push_back throws (e.g., std::bad_alloc).
-    const auto initial_row_ids_size = row_ids_.size();
+    const auto initial_row_ids_size = row_ids.size();
     std::vector<std::size_t> initial_column_sizes;
-    initial_column_sizes.reserve(columns_.size());
-    for (const auto& column : columns_) {
+    initial_column_sizes.reserve(columns.size());
+    for (const auto& column : columns) {
         initial_column_sizes.push_back(column.validity.size());
     }
 
     try {
-        row_ids_.push_back(descriptors.RowId());
+        chem::detail::reserve_for_append(row_ids, row_ids.size() + 1u);
+        row_ids.push_back(descriptors.RowId());
         const auto& values = descriptors.Values();
-        for (std::size_t column_index = 0; column_index < columns_.size(); ++column_index) {
-            auto& column = columns_[column_index];
+        for (std::size_t column_index = 0; column_index < columns.size(); ++column_index) {
+            auto& column = columns[column_index];
             const auto& value = values[column_index];
             const auto has_value = value.has_value();
+            // Geometric growth: building a batch one row at a time is the common case.
+            chem::detail::reserve_for_append(column.validity, column.validity.size() + 1u);
             column.validity.push_back(has_value ? 1u : 0u);
             switch (column.value_kind) {
                 case ValueKind::BOOL:
+                    chem::detail::reserve_for_append(column.bool_values,
+                                                     column.bool_values.size() + 1u);
                     column.bool_values.push_back(has_value && value->AsBool() ? 1u : 0u);
                     break;
                 case ValueKind::INT:
+                    chem::detail::reserve_for_append(column.int_values,
+                                                     column.int_values.size() + 1u);
                     column.int_values.push_back(has_value ? value->AsInt() : 0);
                     break;
                 case ValueKind::FLOAT:
+                    chem::detail::reserve_for_append(column.float_values,
+                                                     column.float_values.size() + 1u);
                     column.float_values.push_back(has_value ? value->AsFloat() : 0.0);
                     break;
                 case ValueKind::STRING:
+                    chem::detail::reserve_for_append(column.string_values,
+                                                     column.string_values.size() + 1u);
                     column.string_values.push_back(has_value ? value->AsString() : "");
                     break;
                 case ValueKind::FLOAT_VECTOR:
@@ -217,10 +274,10 @@ void Batch::AppendTypedRow(const Row& descriptors) {
             }
         }
     } catch (...) {
-        // Roll back: restore row_ids_ and all column buffers to their initial sizes.
-        row_ids_.resize(initial_row_ids_size);
-        for (std::size_t column_index = 0; column_index < columns_.size(); ++column_index) {
-            auto& column = columns_[column_index];
+        // Roll back: restore the row ids and all column buffers to their initial sizes.
+        row_ids.resize(initial_row_ids_size);
+        for (std::size_t column_index = 0; column_index < columns.size(); ++column_index) {
+            auto& column = columns[column_index];
             column.validity.resize(initial_column_sizes[column_index]);
             switch (column.value_kind) {
                 case ValueKind::BOOL:
@@ -264,8 +321,9 @@ void Batch::InitializeColumns(std::shared_ptr<const descriptor::Schema> schema) 
     }
 
     // All validations passed; commit both schema and columns atomically.
+    Storage& storage = chem::detail::detach(storage_);
     schema_ = std::move(schema);
-    columns_ = std::move(new_columns);
+    storage.columns = std::move(new_columns);
 }
 
 const descriptor::Spec& Batch::Spec() const {
@@ -286,17 +344,18 @@ const descriptor::Schema& Batch::Schema() const {
 }
 
 std::size_t Batch::Size() const {
+    const Storage& storage = Data();
     if (schema_ != nullptr) {
-        return row_ids_.size();
+        return storage.row_ids.size();
     }
-    return row_offsets_.empty() ? 0u : row_offsets_.size() - 1u;
+    return storage.row_offsets.empty() ? 0u : storage.row_offsets.size() - 1u;
 }
 
 const std::vector<std::string>& Batch::RowIds() const {
     if (schema_ == nullptr) {
         throw std::invalid_argument("Legacy descriptor batches do not expose row identifiers.");
     }
-    return row_ids_;
+    return Data().row_ids;
 }
 
 std::vector<double> Batch::FloatColumn(const std::string& name) const {
@@ -317,15 +376,16 @@ std::vector<std::string> Batch::StringColumn(const std::string& name) const {
 
 std::vector<std::uint8_t> Batch::ColumnValidity(const std::string& name) const {
     const auto index = Schema().IndexOf(name);
-    return columns_[index].validity;
+    return Data().columns[index].validity;
 }
 
 std::vector<std::optional<Value>> Batch::RowValues(std::size_t row) const {
     (void)Schema(); // throws for legacy CSR batches
     CheckRowIndex(row);
+    const auto& columns = Data().columns;
     std::vector<std::optional<Value>> values;
-    values.reserve(columns_.size());
-    for (const auto& column : columns_) {
+    values.reserve(columns.size());
+    for (const auto& column : columns) {
         if (column.validity[row] == 0u) {
             values.emplace_back(std::nullopt);
             continue;
@@ -359,12 +419,15 @@ Batch Batch::Subset(const Selection& selection) const {
         names.push_back(schema_->Definition(index).name);
     }
 
+    const Storage& storage = Data();
     Batch subset;
     subset.InitializeColumns(schema_->Project(names));
-    subset.row_ids_ = row_ids_;
+    // The identity is shared, as it is between copies; the columns are copied.
     subset.identity_ = identity_;
+    Storage& subset_storage = *subset.storage_;
+    subset_storage.row_ids = storage.row_ids;
     for (std::size_t projected_index = 0; projected_index < indices.size(); ++projected_index) {
-        subset.columns_[projected_index] = columns_[indices[projected_index]];
+        subset_storage.columns[projected_index] = storage.columns[indices[projected_index]];
     }
     return subset;
 }
@@ -372,6 +435,7 @@ Batch Batch::Subset(const Selection& selection) const {
 NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
     const auto& schema = Schema(); // throws for legacy CSR batches
     const auto indices = selection.Resolve(schema);
+    const auto& columns = Data().columns;
 
     NumericMatrix matrix;
     matrix.rows = Size();
@@ -381,9 +445,9 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
     // Validate all selected columns before allocating the output matrix. This ensures that
     // an invalid selection throws immediately rather than after partial allocation, and that
     // column buffers hold enough values (a failed AppendTypedRow can desynchronize a column's
-    // storage against row_ids_, leaving validity or the typed vector shorter than Size()).
+    // storage against the row ids, leaving validity or the typed vector shorter than Size()).
     for (const auto column_index : indices) {
-        const auto& block = columns_[column_index];
+        const auto& block = columns[column_index];
         const auto& definition = schema.Definition(column_index);
         matrix.names.push_back(definition.name);
 
@@ -422,7 +486,7 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
     // validity and int_values each hold at least matrix.rows entries; indexing here is safe
     // only because of that.
     for (const auto column_index : indices) {
-        const auto& block = columns_[column_index];
+        const auto& block = columns[column_index];
         if (block.value_kind != ValueKind::INT) {
             continue;
         }
@@ -458,7 +522,7 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
     matrix.validity.assign(entry_count, 0u);
 
     for (std::size_t column = 0u; column < indices.size(); ++column) {
-        const auto& block = columns_[indices[column]];
+        const auto& block = columns[indices[column]];
 
         for (std::size_t row = 0u; row < matrix.rows; ++row) {
             const auto slot = row * matrix.columns + column;
@@ -486,13 +550,14 @@ NumericMatrix Batch::ToNumericMatrix(const Selection& selection) const {
 
 std::size_t Batch::EntryCount() const {
     RequireLegacyStorage();
+    const Storage& storage = Data();
     switch (ValueType()) {
         case descriptor::ValueType::INTEGER:
-            return integer_keys_.size();
+            return storage.integer_keys.size();
         case descriptor::ValueType::FLOAT:
-            return float_keys_.size();
+            return storage.float_keys.size();
         case descriptor::ValueType::STRING:
-            return string_keys_.size();
+            return storage.string_keys.size();
     }
     return 0u;
 }
@@ -500,46 +565,48 @@ std::size_t Batch::EntryCount() const {
 std::uint64_t Batch::RowOffset(std::size_t row) const {
     RequireLegacyStorage();
     CheckOffsetIndex(row);
-    return row_offsets_[row];
+    return Data().row_offsets[row];
 }
 
 std::size_t Batch::RowEntryCount(std::size_t row) const {
     RequireLegacyStorage();
     CheckRowIndex(row);
-    return static_cast<std::size_t>(row_offsets_[row + 1u] - row_offsets_[row]);
+    const auto& row_offsets = Data().row_offsets;
+    return static_cast<std::size_t>(row_offsets[row + 1u] - row_offsets[row]);
 }
 
 const std::vector<std::string>& Batch::StringKeys() const {
     RequireLegacyStorage();
-    return string_keys_;
+    return Data().string_keys;
 }
 
 const std::vector<std::int64_t>& Batch::IntegerKeys() const {
     RequireLegacyStorage();
-    return integer_keys_;
+    return Data().integer_keys;
 }
 
 const std::vector<double>& Batch::FloatKeys() const {
     RequireLegacyStorage();
-    return float_keys_;
+    return Data().float_keys;
 }
 
 const std::vector<std::uint32_t>& Batch::Counts() const {
     RequireLegacyStorage();
-    return counts_;
+    return Data().counts;
 }
 
 const std::vector<std::uint64_t>& Batch::RowOffsets() const {
     RequireLegacyStorage();
-    return row_offsets_;
+    return Data().row_offsets;
 }
 
 const std::uint32_t* Batch::CountData() const {
     RequireLegacyStorage();
-    if (counts_.empty()) {
+    const auto& values = Data().counts;
+    if (values.empty()) {
         return nullptr;
     }
-    return counts_.data();
+    return values.data();
 }
 
 std::uint64_t Batch::CountDataAddress() const {
@@ -552,10 +619,11 @@ std::uint64_t Batch::CountDataAddress() const {
 
 const std::uint64_t* Batch::RowOffsetData() const {
     RequireLegacyStorage();
-    if (row_offsets_.empty()) {
+    const auto& values = Data().row_offsets;
+    if (values.empty()) {
         return nullptr;
     }
-    return row_offsets_.data();
+    return values.data();
 }
 
 std::uint64_t Batch::RowOffsetDataAddress() const {
@@ -568,10 +636,11 @@ std::uint64_t Batch::RowOffsetDataAddress() const {
 
 const std::int64_t* Batch::IntegerKeyData() const {
     RequireLegacyStorage();
-    if (integer_keys_.empty()) {
+    const auto& values = Data().integer_keys;
+    if (values.empty()) {
         return nullptr;
     }
-    return integer_keys_.data();
+    return values.data();
 }
 
 std::uint64_t Batch::IntegerKeyDataAddress() const {
@@ -584,10 +653,11 @@ std::uint64_t Batch::IntegerKeyDataAddress() const {
 
 const double* Batch::FloatKeyData() const {
     RequireLegacyStorage();
-    if (float_keys_.empty()) {
+    const auto& values = Data().float_keys;
+    if (values.empty()) {
         return nullptr;
     }
-    return float_keys_.data();
+    return values.data();
 }
 
 std::uint64_t Batch::FloatKeyDataAddress() const {
@@ -635,7 +705,7 @@ void Batch::RequireLegacyStorage() const {
 
 const Batch::DescriptorColumnBlock& Batch::Column(const std::string& name, ValueKind kind) const {
     const auto index = Schema().IndexOf(name);
-    const auto& column = columns_[index];
+    const auto& column = Data().columns[index];
     if (column.value_kind != kind) {
         throw std::invalid_argument("Descriptor column kind does not match requested type.");
     }
@@ -647,13 +717,16 @@ bool operator==(const Batch& lhs, const Batch& rhs) {
         if (lhs.schema_ == nullptr || rhs.schema_ == nullptr) {
             return false;
         }
-        if (lhs.schema_->SchemaId() != rhs.schema_->SchemaId() || lhs.row_ids_ != rhs.row_ids_ ||
-            lhs.identity_ != rhs.identity_ || lhs.columns_.size() != rhs.columns_.size()) {
+        const auto& lhs_columns = lhs.Data().columns;
+        const auto& rhs_columns = rhs.Data().columns;
+        if (lhs.schema_->SchemaId() != rhs.schema_->SchemaId() ||
+            lhs.Data().row_ids != rhs.Data().row_ids || lhs.Identity() != rhs.Identity() ||
+            lhs_columns.size() != rhs_columns.size()) {
             return false;
         }
-        for (std::size_t index = 0; index < lhs.columns_.size(); ++index) {
-            const auto& lhs_column = lhs.columns_[index];
-            const auto& rhs_column = rhs.columns_[index];
+        for (std::size_t index = 0; index < lhs_columns.size(); ++index) {
+            const auto& lhs_column = lhs_columns[index];
+            const auto& rhs_column = rhs_columns[index];
             if (lhs_column.value_kind != rhs_column.value_kind ||
                 lhs_column.validity != rhs_column.validity ||
                 lhs_column.int_values != rhs_column.int_values ||
@@ -668,7 +741,7 @@ bool operator==(const Batch& lhs, const Batch& rhs) {
     return lhs.has_spec_ == rhs.has_spec_ && lhs.Spec() == rhs.Spec() &&
            lhs.StringKeys() == rhs.StringKeys() && lhs.IntegerKeys() == rhs.IntegerKeys() &&
            lhs.FloatKeys() == rhs.FloatKeys() && lhs.Counts() == rhs.Counts() &&
-           lhs.RowOffsets() == rhs.RowOffsets() && lhs.identity_ == rhs.identity_;
+           lhs.RowOffsets() == rhs.RowOffsets() && lhs.Identity() == rhs.Identity();
 }
 
 bool operator!=(const Batch& lhs, const Batch& rhs) { return !(lhs == rhs); }
@@ -682,28 +755,26 @@ struct BatchStorage {
         return batch.Column(name, ValueKind::FLOAT).float_values;
     }
 
+    static const std::vector<std::int64_t>& IntValues(const Batch& batch, const std::string& name) {
+        return batch.Column(name, ValueKind::INT).int_values;
+    }
+
     static const std::vector<std::uint8_t>& Validity(const Batch& batch, const std::string& name) {
-        return batch.columns_[batch.Schema().IndexOf(name)].validity;
+        return batch.Data().columns[batch.Schema().IndexOf(name)].validity;
     }
 };
 
-namespace {
-
-template <typename T>
-std::uint64_t storage_address(const std::vector<T>& storage) {
-    return storage.empty()
-               ? 0u
-               : static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(storage.data()));
+const std::vector<double>& float_column_values(const Batch& batch, const std::string& name) {
+    return BatchStorage::FloatValues(batch, name);
 }
 
-} // namespace
-
-std::uint64_t float_column_data_address(const Batch& batch, const std::string& name) {
-    return storage_address(BatchStorage::FloatValues(batch, name));
+const std::vector<std::int64_t>& int_column_values(const Batch& batch, const std::string& name) {
+    return BatchStorage::IntValues(batch, name);
 }
 
-std::uint64_t column_validity_address(const Batch& batch, const std::string& name) {
-    return storage_address(BatchStorage::Validity(batch, name));
+const std::vector<std::uint8_t>& column_validity_values(const Batch& batch,
+                                                        const std::string& name) {
+    return BatchStorage::Validity(batch, name);
 }
 
 } // namespace detail

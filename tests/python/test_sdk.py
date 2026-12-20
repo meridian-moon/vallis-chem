@@ -13,12 +13,6 @@ from vallis.chem import get_cmake_dir, get_include, get_library_dir, get_swig_di
 REPO_ROOT = Path(__file__).resolve().parents[2]
 REPO_INCLUDE = REPO_ROOT / "include"
 BUILD_DIR = REPO_ROOT / "build" / "debug"
-# oefp's Arrow API declares arrow:: types, and the SDK ships no Arrow headers
-# (cmake/VallisChemPruneSdk.cmake withholds these).
-WITHHELD_HEADERS = {
-    Path("vallis/chem/descriptor/arrow.h"),
-    Path("vallis/chem/descriptor/atom_arrow.h"),
-}
 
 
 def _relative_files(root: Path) -> set[Path]:
@@ -89,15 +83,22 @@ def test_sdk_has_the_renamed_modules():
 
 def test_sdk_headers_mirror_include():
     _skip_outside_checkout()
-    expected = _relative_files(REPO_INCLUDE) - WITHHELD_HEADERS
-    assert _relative_files(Path(get_include())) == expected
+    assert _relative_files(Path(get_include())) == _relative_files(REPO_INCLUDE)
 
 
-def test_sdk_withholds_arrow_headers():
-    _skip_outside_checkout()
-    for header in WITHHELD_HEADERS:
-        assert (REPO_INCLUDE / header).is_file()
-        assert not (Path(get_include()) / header).exists()
+def test_sdk_headers_declare_no_arrow_types():
+    # The SDK ships no Arrow headers, so no public header may need them; the
+    # batches export through the C data interface (io::ArrowStream) instead.
+    for header in Path(get_include()).rglob("*.h"):
+        text = header.read_text()
+        assert "arrow::" not in text, header
+        assert "#include <arrow/" not in text, header
+
+
+def test_sdk_swig_has_the_storage_buffer_and_no_export_tokens():
+    swig = Path(get_swig_dir())
+    assert (swig / "storage_buffer.i").is_file()
+    assert not (swig / "view_exports.i").exists()
 
 
 def test_missing_sdk_raises(tmp_path, monkeypatch):

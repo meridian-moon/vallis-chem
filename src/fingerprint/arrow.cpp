@@ -33,17 +33,8 @@ constexpr const char* FORMAT_VERSION = "1";
 constexpr const char* SPEC_KEY = "vallis.fingerprint_spec_json";
 
 /// Throw std::invalid_argument naming \p field when \p value is not valid UTF-8.
-///
-/// JSON text is UTF-8, and any lossy or custom encoding would break the promise that
-/// FromArrow returns the spec ToArrow was given, so such a spec is refused instead.
 void require_utf8(const std::string& value, const char* field) {
-    try {
-        // nlohmann's strict serialization validates UTF-8, overlong forms included.
-        (void)nlohmann::json(value).dump();
-    } catch (const nlohmann::json::type_error&) {
-        throw std::invalid_argument(std::string("fingerprint spec field '") + field +
-                                    "' is not valid UTF-8, so it cannot be exported to Arrow");
-    }
+    chem::detail::require_arrow_utf8(value, std::string("fingerprint spec field '") + field + "'");
 }
 
 std::string spec_to_json(const fingerprint::Spec& spec) {
@@ -144,40 +135,24 @@ std::string table_metadata(const fingerprint::Spec& spec) {
         {{FORMAT_VERSION_KEY, FORMAT_VERSION}, {SPEC_KEY, spec_to_json(spec)}});
 }
 
-/// The record_index and title columns, which every batch type exports first.
-std::vector<ArrowExportNode> identity_columns(const chem::detail::IdentityColumns& identity,
-                                              std::int64_t rows) {
-    std::vector<ArrowExportNode> columns;
-    columns.push_back({"record_index",
-                       "L",
-                       rows,
-                       {nullptr, chem::detail::non_null_buffer(identity.record_indices.data())},
-                       {}});
-    columns.push_back({"title",
-                       "U",
-                       rows,
-                       {nullptr, chem::detail::non_null_buffer(identity.title_offsets.data()),
-                        chem::detail::non_null_buffer(identity.title_data.data())},
-                       {}});
-    return columns;
-}
-
 /// A \c large_list<uint32> column over \p values, with the batch's row offsets.
 ArrowExportNode uint32_list_column(const char* name, std::int64_t rows,
                                    const std::vector<std::uint64_t>& row_offsets,
                                    const std::vector<std::uint32_t>& values) {
     // The uint64 offsets serve as Arrow's int64 offsets as they are: an offset never
     // exceeds the number of values, which a vector bounds far below 2^63.
-    ArrowExportNode child{"item",
-                          "I",
-                          static_cast<std::int64_t>(values.size()),
-                          {nullptr, chem::detail::non_null_buffer(values.data())},
-                          {}};
-    return {name,
-            "+L",
-            rows,
-            {nullptr, chem::detail::non_null_buffer(row_offsets.data())},
-            {std::move(child)}};
+    ArrowExportNode child;
+    child.name = "item";
+    child.format = "I";
+    child.length = static_cast<std::int64_t>(values.size());
+    child.buffers = {nullptr, chem::detail::non_null_buffer(values.data())};
+    ArrowExportNode column;
+    column.name = name;
+    column.format = "+L";
+    column.length = rows;
+    column.buffers = {nullptr, chem::detail::non_null_buffer(row_offsets.data())};
+    column.children.push_back(std::move(child));
+    return column;
 }
 
 /// The spec in a stream's metadata, after checking the format version.
@@ -198,46 +173,6 @@ fingerprint::Spec read_spec(const chem::detail::ArrowStreamReader& reader) {
     return spec_from_json(spec->second);
 }
 
-/// One record batch's identity columns.
-struct BatchIdentity {
-    const std::uint64_t* record_indices = nullptr;
-    chem::detail::ArrowLargeStrings titles;
-};
-
-/// Call \p append_rows for every record batch of \p reader with the batch, its identity
-/// columns and the number of rows before it.
-///
-/// An exception from a row becomes std::invalid_argument naming the row, since it comes
-/// from bad data, not from the batch.
-template <typename AppendRows>
-void read_batches(chem::detail::ArrowStreamReader& reader, AppendRows&& append_rows) {
-    chem::detail::ArrowArrayHolder holder;
-    std::uint64_t rows_before = 0;
-    while (reader.Next(holder)) {
-        const ArrowArray& array = holder.array;
-        BatchIdentity identity;
-        identity.record_indices = chem::detail::arrow_uint64_values(
-            chem::detail::find_arrow_column(reader.Schema(), array, "record_index"));
-        identity.titles = chem::detail::arrow_large_strings(
-            chem::detail::find_arrow_column(reader.Schema(), array, "title"));
-        append_rows(array, identity, rows_before);
-        rows_before += static_cast<std::uint64_t>(array.length);
-    }
-}
-
-/// Run \p append for row \p row_number, naming the row in any error.
-template <typename Append>
-void append_row(std::uint64_t row_number, Append&& append) {
-    try {
-        append();
-    } catch (const std::bad_alloc&) {
-        throw;
-    } catch (const std::exception& error) {
-        throw std::invalid_argument("Arrow row " + std::to_string(row_number) + ": " +
-                                    error.what());
-    }
-}
-
 template <typename T>
 std::vector<T> list_row(const chem::detail::ArrowListValues& list, std::int64_t row) {
     const auto* values = static_cast<const T*>(list.values);
@@ -253,14 +188,19 @@ io::ArrowStream Batch::ToArrow() const {
     const Storage& storage = Data();
     const auto rows = static_cast<std::int64_t>(Size());
     const auto words = static_cast<std::int64_t>(words_per_fingerprint_);
-    std::vector<ArrowExportNode> columns = identity_columns(Identity(), rows);
-    ArrowExportNode values{"item",
-                           "L",
-                           static_cast<std::int64_t>(storage.words.size()),
-                           {nullptr, chem::detail::non_null_buffer(storage.words.data())},
-                           {}};
-    columns.push_back(
-        {"fingerprint", "+w:" + std::to_string(words), rows, {nullptr}, {std::move(values)}});
+    std::vector<ArrowExportNode> columns = chem::detail::arrow_identity_columns(Identity(), rows);
+    ArrowExportNode values;
+    values.name = "item";
+    values.format = "L";
+    values.length = static_cast<std::int64_t>(storage.words.size());
+    values.buffers = {nullptr, chem::detail::non_null_buffer(storage.words.data())};
+    ArrowExportNode fingerprints;
+    fingerprints.name = "fingerprint";
+    fingerprints.format = "+w:" + std::to_string(words);
+    fingerprints.length = rows;
+    fingerprints.buffers = {nullptr};
+    fingerprints.children.push_back(std::move(values));
+    columns.push_back(std::move(fingerprints));
     return chem::detail::export_arrow_stream(std::move(columns), rows, table_metadata(spec_),
                                              {storage_, identity_});
 }
@@ -270,31 +210,32 @@ Batch Batch::FromArrow(io::ArrowStream&& stream) {
     const fingerprint::Spec spec = read_spec(reader);
     Batch batch(spec);
     const auto words = static_cast<std::int64_t>(batch.words_per_fingerprint_);
-    read_batches(reader, [&](const ArrowArray& array, const BatchIdentity& identity,
-                             std::uint64_t rows_before) {
-        const auto list = chem::detail::arrow_fixed_size_list(
-            chem::detail::find_arrow_column(reader.Schema(), array, "fingerprint"), "L",
-            sizeof(std::uint64_t), words);
-        for (std::int64_t row = 0; row < array.length; ++row) {
-            append_row(rows_before + static_cast<std::uint64_t>(row), [&] {
-                std::vector<std::uint64_t> row_words = list_row<std::uint64_t>(list, row);
-                const fingerprint::Fingerprint fp(spec, row_words);
-                // The constructor clears bits past size_bits; a row that sets them is
-                // not one ToArrow wrote.
-                if (fp.Words() != row_words) {
-                    throw std::invalid_argument("the fingerprint sets bits past its size");
-                }
-                batch.Append(fp, identity.titles.Value(row), identity.record_indices[row]);
-            });
-        }
-    });
+    chem::detail::read_arrow_batches(
+        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+                    std::uint64_t rows_before) {
+            const auto list = chem::detail::arrow_fixed_size_list(
+                chem::detail::find_arrow_column(reader.Schema(), array, "fingerprint"), "L",
+                sizeof(std::uint64_t), words);
+            for (std::int64_t row = 0; row < array.length; ++row) {
+                chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
+                    std::vector<std::uint64_t> row_words = list_row<std::uint64_t>(list, row);
+                    const fingerprint::Fingerprint fp(spec, row_words);
+                    // The constructor clears bits past size_bits; a row that sets them is
+                    // not one ToArrow wrote.
+                    if (fp.Words() != row_words) {
+                        throw std::invalid_argument("the fingerprint sets bits past its size");
+                    }
+                    batch.Append(fp, identity.titles.Value(row), identity.record_indices[row]);
+                });
+            }
+        });
     return batch;
 }
 
 io::ArrowStream SparseBatch::ToArrow() const {
     const Storage& storage = Data();
     const auto rows = static_cast<std::int64_t>(Size());
-    std::vector<ArrowExportNode> columns = identity_columns(Identity(), rows);
+    std::vector<ArrowExportNode> columns = chem::detail::arrow_identity_columns(Identity(), rows);
     columns.push_back(uint32_list_column("indices", rows, storage.row_offsets, storage.indices));
     return chem::detail::export_arrow_stream(std::move(columns), rows, table_metadata(spec_),
                                              {storage_, identity_});
@@ -304,25 +245,26 @@ SparseBatch SparseBatch::FromArrow(io::ArrowStream&& stream) {
     chem::detail::ArrowStreamReader reader(std::move(stream));
     const fingerprint::Spec spec = read_spec(reader);
     SparseBatch batch(spec);
-    read_batches(reader, [&](const ArrowArray& array, const BatchIdentity& identity,
-                             std::uint64_t rows_before) {
-        const auto indices = chem::detail::arrow_large_list(
-            chem::detail::find_arrow_column(reader.Schema(), array, "indices"), "I",
-            sizeof(std::uint32_t));
-        for (std::int64_t row = 0; row < array.length; ++row) {
-            append_row(rows_before + static_cast<std::uint64_t>(row), [&] {
-                batch.Append(SparseFingerprint(spec, list_row<std::uint32_t>(indices, row)),
-                             identity.titles.Value(row), identity.record_indices[row]);
-            });
-        }
-    });
+    chem::detail::read_arrow_batches(
+        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+                    std::uint64_t rows_before) {
+            const auto indices = chem::detail::arrow_large_list(
+                chem::detail::find_arrow_column(reader.Schema(), array, "indices"), "I",
+                sizeof(std::uint32_t));
+            for (std::int64_t row = 0; row < array.length; ++row) {
+                chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
+                    batch.Append(SparseFingerprint(spec, list_row<std::uint32_t>(indices, row)),
+                                 identity.titles.Value(row), identity.record_indices[row]);
+                });
+            }
+        });
     return batch;
 }
 
 io::ArrowStream CountBatch::ToArrow() const {
     const Storage& storage = Data();
     const auto rows = static_cast<std::int64_t>(Size());
-    std::vector<ArrowExportNode> columns = identity_columns(Identity(), rows);
+    std::vector<ArrowExportNode> columns = chem::detail::arrow_identity_columns(Identity(), rows);
     columns.push_back(uint32_list_column("indices", rows, storage.row_offsets, storage.indices));
     columns.push_back(uint32_list_column("counts", rows, storage.row_offsets, storage.counts));
     return chem::detail::export_arrow_stream(std::move(columns), rows, table_metadata(spec_),
@@ -333,22 +275,23 @@ CountBatch CountBatch::FromArrow(io::ArrowStream&& stream) {
     chem::detail::ArrowStreamReader reader(std::move(stream));
     const fingerprint::Spec spec = read_spec(reader);
     CountBatch batch(spec);
-    read_batches(reader, [&](const ArrowArray& array, const BatchIdentity& identity,
-                             std::uint64_t rows_before) {
-        const auto indices = chem::detail::arrow_large_list(
-            chem::detail::find_arrow_column(reader.Schema(), array, "indices"), "I",
-            sizeof(std::uint32_t));
-        const auto counts = chem::detail::arrow_large_list(
-            chem::detail::find_arrow_column(reader.Schema(), array, "counts"), "I",
-            sizeof(std::uint32_t));
-        for (std::int64_t row = 0; row < array.length; ++row) {
-            append_row(rows_before + static_cast<std::uint64_t>(row), [&] {
-                batch.Append(CountFingerprint(spec, list_row<std::uint32_t>(indices, row),
-                                              list_row<std::uint32_t>(counts, row)),
-                             identity.titles.Value(row), identity.record_indices[row]);
-            });
-        }
-    });
+    chem::detail::read_arrow_batches(
+        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+                    std::uint64_t rows_before) {
+            const auto indices = chem::detail::arrow_large_list(
+                chem::detail::find_arrow_column(reader.Schema(), array, "indices"), "I",
+                sizeof(std::uint32_t));
+            const auto counts = chem::detail::arrow_large_list(
+                chem::detail::find_arrow_column(reader.Schema(), array, "counts"), "I",
+                sizeof(std::uint32_t));
+            for (std::int64_t row = 0; row < array.length; ++row) {
+                chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
+                    batch.Append(CountFingerprint(spec, list_row<std::uint32_t>(indices, row),
+                                                  list_row<std::uint32_t>(counts, row)),
+                                 identity.titles.Value(row), identity.record_indices[row]);
+                });
+            }
+        });
     return batch;
 }
 

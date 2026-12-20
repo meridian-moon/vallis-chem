@@ -1,5 +1,7 @@
 #include "arrow_export.h"
 
+#include <nlohmann/json.hpp>
+
 #include <array>
 #include <cerrno>
 #include <cstddef>
@@ -70,8 +72,7 @@ void fill_schema(ArrowSchema* out, const ArrowExportNode& node, const std::strin
     out->format = owned->format.c_str();
     out->name = owned->name.c_str();
     out->metadata = metadata != nullptr ? owned->metadata.data() : nullptr;
-    // No value is ever null, so no field is marked nullable.
-    out->flags = 0;
+    out->flags = node.nullable ? ARROW_FLAG_NULLABLE : 0;
     out->n_children = static_cast<std::int64_t>(owned->child_pointers.size());
     out->children = owned->child_pointers.empty() ? nullptr : owned->child_pointers.data();
     out->dictionary = nullptr;
@@ -123,7 +124,7 @@ void fill_array(ArrowArray* out, const ArrowExportNode& node,
     }
 
     out->length = node.length;
-    out->null_count = 0;
+    out->null_count = node.null_count;
     out->offset = 0;
     out->n_buffers = static_cast<std::int64_t>(owned->buffers.size());
     out->n_children = static_cast<std::int64_t>(owned->child_pointers.size());
@@ -315,6 +316,18 @@ void require_no_nulls(const ArrowArray& array, std::int64_t offset, std::int64_t
     }
 }
 
+/// The validity of \p array's entries, with entry 0 at bitmap index \p offset. The
+/// array's layout must already have been checked with \c require_layout.
+ArrowValidity validity_of(const ArrowArray& array, std::int64_t offset) {
+    ArrowValidity validity;
+    // A null count of -1 ("not computed") still has a bitmap to read.
+    if (array.null_count != 0 && array.buffers[0] != nullptr) {
+        validity.bitmap = array.buffers[0];
+        validity.offset = offset;
+    }
+    return validity;
+}
+
 /// Check that \p schema's child table is present and holds no null field.
 void require_schema_children(const ArrowSchema& schema, std::string_view column) {
     if (schema.n_children < 0 || (schema.n_children > 0 && schema.children == nullptr)) {
@@ -343,12 +356,14 @@ void require_plain_schema(const ArrowSchema& schema, std::string_view column) {
 /// checked.
 void require_field(const ArrowSchema& field, std::string_view format, std::int64_t n_children,
                    std::string_view column) {
+    // First, because a dictionary-encoded field's format names its index type, which
+    // would make a format mismatch the less helpful error.
+    require_plain_schema(field, column);
     if (field.format == nullptr || std::string_view(field.format) != format) {
         throw std::invalid_argument(column_error(
             column, "has Arrow format '" + std::string(field.format ? field.format : "") +
                         "', not '" + std::string(format) + "'"));
     }
-    require_plain_schema(field, column);
     require_schema_children(field, column);
     if (field.n_children != n_children) {
         throw std::invalid_argument(column_error(column, "has " + std::to_string(field.n_children) +
@@ -388,6 +403,31 @@ void check_offsets(const std::int64_t* offsets, std::int64_t count, std::int64_t
 }
 
 } // namespace
+
+void require_arrow_utf8(const std::string& value, const std::string& description) {
+    try {
+        // nlohmann's strict serialization validates UTF-8, overlong forms included.
+        (void)nlohmann::json(value).dump();
+    } catch (const nlohmann::json::type_error&) {
+        throw std::invalid_argument(description +
+                                    " is not valid UTF-8, so it cannot be exported to Arrow");
+    }
+}
+
+std::vector<ArrowExportNode> arrow_identity_columns(const IdentityColumns& identity,
+                                                    std::int64_t rows) {
+    std::vector<ArrowExportNode> columns(2);
+    columns[0].name = "record_index";
+    columns[0].format = "L";
+    columns[0].length = rows;
+    columns[0].buffers = {nullptr, non_null_buffer(identity.record_indices.data())};
+    columns[1].name = "title";
+    columns[1].format = "U";
+    columns[1].length = rows;
+    columns[1].buffers = {nullptr, non_null_buffer(identity.title_offsets.data()),
+                          non_null_buffer(identity.title_data.data())};
+    return columns;
+}
 
 const void* non_null_buffer(const void* data) {
     return data != nullptr ? data : static_cast<const void*>(EMPTY_BUFFER.data());
@@ -569,18 +609,38 @@ const std::uint64_t* arrow_uint64_values(const ArrowColumn& column) {
     return values + column.offset;
 }
 
+bool ArrowValidity::IsValid(std::int64_t index) const {
+    return bitmap == nullptr || bit_set(bitmap, offset + index);
+}
+
+bool ArrowNullableValues::Bit(std::int64_t index) const { return bit_set(data, offset + index); }
+
+ArrowNullableValues arrow_nullable_values(const ArrowColumn& column, std::string_view format) {
+    require_field(*column.field, format, 0, column.name);
+    require_layout(*column.array, 2, 0, column.name);
+    ArrowNullableValues values;
+    values.data = required_buffer(*column.array, 1, column.name, "data");
+    values.offset = column.offset;
+    values.validity = validity_of(*column.array, column.offset);
+    return values;
+}
+
 std::string_view ArrowLargeStrings::Value(std::int64_t row) const {
     const auto begin = static_cast<std::size_t>(offsets[row]);
     const auto end = static_cast<std::size_t>(offsets[row + 1]);
     return {data + begin, end - begin};
 }
 
-ArrowLargeStrings arrow_large_strings(const ArrowColumn& column) {
+ArrowLargeStrings arrow_large_strings(const ArrowColumn& column, ArrowValidity* validity) {
     require_field(*column.field, "U", 0, column.name);
     require_layout(*column.array, 3, 0, column.name);
     const auto* offsets =
         static_cast<const std::int64_t*>(required_buffer(*column.array, 1, column.name, "offsets"));
-    require_no_nulls(*column.array, column.offset, column.length, column.name);
+    if (validity != nullptr) {
+        *validity = validity_of(*column.array, column.offset);
+    } else {
+        require_no_nulls(*column.array, column.offset, column.length, column.name);
+    }
     ArrowLargeStrings strings;
     if (column.length == 0) {
         return strings;
@@ -606,7 +666,7 @@ std::int64_t ArrowListValues::End(std::int64_t row) const {
 }
 
 ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view value_format,
-                                 std::size_t value_size) {
+                                 std::size_t value_size, ArrowValidity* value_validity) {
     require_field(*column.field, "+L", 1, column.name);
     const ArrowArray& child = list_child(column, 2, value_format);
     const auto* offsets =
@@ -623,7 +683,11 @@ ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view val
     // The offsets lie within the child, whose offset and length were checked to fit.
     const std::int64_t first = list.offsets[0];
     const std::int64_t count = list.offsets[column.length] - first;
-    require_no_nulls(child, child.offset + first, count, column.name);
+    if (value_validity != nullptr) {
+        *value_validity = validity_of(child, child.offset);
+    } else {
+        require_no_nulls(child, child.offset + first, count, column.name);
+    }
     list.values =
         values != nullptr ? values + static_cast<std::size_t>(child.offset) * value_size : nullptr;
     return list;
@@ -651,6 +715,13 @@ ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::string_vie
     require_no_nulls(child, child.offset + first, count, column.name);
     list.values = values + static_cast<std::size_t>(child.offset + first) * value_size;
     return list;
+}
+
+ArrowIdentity read_arrow_identity(const ArrowSchema& schema, const ArrowArray& batch) {
+    ArrowIdentity identity;
+    identity.record_indices = arrow_uint64_values(find_arrow_column(schema, batch, "record_index"));
+    identity.titles = arrow_large_strings(find_arrow_column(schema, batch, "title"));
+    return identity;
 }
 
 } // namespace vallis::chem::detail

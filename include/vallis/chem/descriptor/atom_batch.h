@@ -3,6 +3,7 @@
 
 #include "vallis/chem/descriptor/schema.h"
 #include "vallis/chem/detail/identity.h"
+#include "vallis/chem/io/arrow_stream.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -190,14 +191,80 @@ public:
     /// \brief Return the storage behind \c Titles() and \c RecordIndices().
     const chem::detail::IdentityColumns& Identity() const;
 
+    /// \brief Return the segment offsets: one more entry than there are molecules,
+    /// starting at 0; molecule \c m's atoms are entries \c [RowOffsets()[m],
+    /// RowOffsets()[m + 1]) of every per-atom array.
+    const std::vector<std::uint64_t>& RowOffsets() const;
+
+    /// \brief Return the OpenEye atom index (GetIdx) of every atom of every segment.
+    const std::vector<std::uint32_t>& AtomIndices() const;
+
+    /// \brief Return one column's values, one per atom of every segment.
+    ///
+    /// A missing value holds the placeholder 0.0; \c ColumnValidity marks the present
+    /// ones.
+    ///
+    /// \throws std::out_of_range: When column index is out of range.
+    const std::vector<double>& ColumnValues(std::size_t column) const;
+
+    /// \brief Return one column's validity flags: ``1`` for a present value, ``0`` for a
+    /// missing one.
+    ///
+    /// \throws std::out_of_range: When column index is out of range.
+    const std::vector<std::uint8_t>& ColumnValidity(std::size_t column) const;
+
+    /// \brief Export the batch as an Arrow C stream, one row per molecule.
+    ///
+    /// The columns are \c record_index (uint64), \c title (large_string), \c atom_index (\c
+    /// large_list<uint32>), and one
+    /// \c large_list<float64> per descriptor, with missing values as nulls inside the
+    /// lists. Every list column uses the segment offsets as its offsets. The offsets, the
+    /// indices and the values point into this batch's copy-on-write storage, which the
+    /// export holds, so it stays valid after the batch is destroyed and keeps the rows as
+    /// they were; only the validity bitmaps are built for the export. The schema metadata
+    /// holds \c vallis.format_version ("1"), \c vallis.schema_id and
+    /// \c vallis.descriptor_schema_json.
+    ///
+    /// \throws std::invalid_argument: When a descriptor shares a name with one of the
+    ///     columns above, or a schema string is not valid UTF-8.
+    io::ArrowStream ToArrow() const;
+
+    /// \brief Build a batch from an Arrow C stream laid out as \c ToArrow writes it.
+    ///
+    /// The rows are copied and validated; the stream is consumed on every path. Columns
+    /// are found by name and the stream may hold any number of record batches.
+    ///
+    /// \throws std::invalid_argument: As \c Batch::FromArrow, and when a row's lists
+    ///     differ in length or a list is null.
+    /// \throws std::runtime_error: When the stream's producer reports an error.
+    static AtomBatch FromArrow(io::ArrowStream&& stream);
+
 private:
+    /// \brief The per-atom data, shared copy-on-write between copies of a batch, its
+    /// numpy views and its Arrow exports.
+    struct Storage {
+        std::vector<std::uint64_t> row_offsets{0u};
+        std::vector<std::uint32_t> atom_indices;
+        std::vector<std::vector<double>> column_values;
+        std::vector<std::vector<std::uint8_t>> column_validity;
+    };
+
     std::shared_ptr<const descriptor::Schema> schema_;
-    std::vector<std::uint64_t> row_offsets_{0u};
-    std::vector<std::uint32_t> atom_indices_;
-    std::vector<std::vector<double>> column_values_;
-    std::vector<std::vector<std::uint8_t>> column_validity_;
-    chem::detail::IdentityColumns identity_;
+    // Never changed in place while another owner holds them (see detach in
+    // src/detail/copy_on_write.h); null only in a moved-from batch, which reads as empty.
+    std::shared_ptr<Storage> storage_ = std::make_shared<Storage>();
+    std::shared_ptr<chem::detail::IdentityColumns> identity_ =
+        std::make_shared<chem::detail::IdentityColumns>();
+
+    const Storage& Data() const;
 };
+
+/// \brief Return whether two batches hold the same schema, segments, values and row
+/// identities.
+bool operator==(const AtomBatch& lhs, const AtomBatch& rhs);
+
+/// \brief Return whether two batches differ.
+bool operator!=(const AtomBatch& lhs, const AtomBatch& rhs);
 
 /// \brief Flattened CSR batch of per-bond descriptors across molecules.
 ///
@@ -277,15 +344,81 @@ public:
     /// \brief Return the storage behind \c Titles() and \c RecordIndices().
     const chem::detail::IdentityColumns& Identity() const;
 
+    /// \brief Return the segment offsets: one more entry than there are molecules,
+    /// starting at 0; molecule \c m's bonds are entries \c [RowOffsets()[m],
+    /// RowOffsets()[m + 1]) of every per-bond array.
+    const std::vector<std::uint64_t>& RowOffsets() const;
+
+    /// \brief Return the begin atom index (GetIdx) of every bond of every segment.
+    const std::vector<std::uint32_t>& BondBegin() const;
+
+    /// \brief Return the end atom index (GetIdx) of every bond of every segment.
+    const std::vector<std::uint32_t>& BondEnd() const;
+
+    /// \brief Return one column's values, one per bond of every segment.
+    ///
+    /// A missing value holds the placeholder 0.0; \c ColumnValidity marks the present
+    /// ones.
+    ///
+    /// \throws std::out_of_range: When column index is out of range.
+    const std::vector<double>& ColumnValues(std::size_t column) const;
+
+    /// \brief Return one column's validity flags: ``1`` for a present value, ``0`` for a
+    /// missing one.
+    ///
+    /// \throws std::out_of_range: When column index is out of range.
+    const std::vector<std::uint8_t>& ColumnValidity(std::size_t column) const;
+
+    /// \brief Export the batch as an Arrow C stream, one row per molecule.
+    ///
+    /// The columns are \c record_index (uint64), \c title (large_string), \c begin and \c end (each
+    /// \c large_list<uint32>), and one
+    /// \c large_list<float64> per descriptor, with missing values as nulls inside the
+    /// lists. Every list column uses the segment offsets as its offsets. The offsets, the
+    /// indices and the values point into this batch's copy-on-write storage, which the
+    /// export holds, so it stays valid after the batch is destroyed and keeps the rows as
+    /// they were; only the validity bitmaps are built for the export. The schema metadata
+    /// holds \c vallis.format_version ("1"), \c vallis.schema_id and
+    /// \c vallis.descriptor_schema_json.
+    ///
+    /// \throws std::invalid_argument: When a descriptor shares a name with one of the
+    ///     columns above, or a schema string is not valid UTF-8.
+    io::ArrowStream ToArrow() const;
+
+    /// \brief Build a batch from an Arrow C stream laid out as \c ToArrow writes it.
+    ///
+    /// The rows are copied and validated; the stream is consumed on every path. Columns
+    /// are found by name and the stream may hold any number of record batches.
+    ///
+    /// \throws std::invalid_argument: As \c Batch::FromArrow, and when a row's lists
+    ///     differ in length or a list is null.
+    /// \throws std::runtime_error: When the stream's producer reports an error.
+    static BondBatch FromArrow(io::ArrowStream&& stream);
+
 private:
+    /// \brief The per-bond data, shared copy-on-write as in \c AtomBatch.
+    struct Storage {
+        std::vector<std::uint64_t> row_offsets{0u};
+        std::vector<std::uint32_t> bond_begin;
+        std::vector<std::uint32_t> bond_end;
+        std::vector<std::vector<double>> column_values;
+        std::vector<std::vector<std::uint8_t>> column_validity;
+    };
+
     std::shared_ptr<const descriptor::Schema> schema_;
-    std::vector<std::uint64_t> row_offsets_{0u};
-    std::vector<std::uint32_t> bond_begin_;
-    std::vector<std::uint32_t> bond_end_;
-    std::vector<std::vector<double>> column_values_;
-    std::vector<std::vector<std::uint8_t>> column_validity_;
-    chem::detail::IdentityColumns identity_;
+    std::shared_ptr<Storage> storage_ = std::make_shared<Storage>();
+    std::shared_ptr<chem::detail::IdentityColumns> identity_ =
+        std::make_shared<chem::detail::IdentityColumns>();
+
+    const Storage& Data() const;
 };
+
+/// \brief Return whether two batches hold the same schema, segments, values and row
+/// identities.
+bool operator==(const BondBatch& lhs, const BondBatch& rhs);
+
+/// \brief Return whether two batches differ.
+bool operator!=(const BondBatch& lhs, const BondBatch& rhs);
 
 } // namespace vallis::chem::descriptor
 
