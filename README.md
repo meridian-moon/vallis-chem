@@ -415,7 +415,7 @@ fewer rows than the input. `record_indices()` gives each row's source
 position, which realigns the rows with the input:
 
 ```python
-batch = fingerprint.Batch.from_reader(
+batch = fingerprint.Batch.from_reader(  # mixed.cif: any file whose record 1 fails
     io.read("mixed.cif"), fingerprint.MorganGenerator(), threads=4
 )
 kept = batch.record_indices()    # e.g. [0, 2] when record 1 failed
