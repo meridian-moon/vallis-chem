@@ -385,6 +385,62 @@ view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
 view.depict_2d(complex_mol, result, residue=("A", 201))
 ```
 
+## Fingerprints and descriptors from files
+
+`fingerprint.Batch.from_reader` and `descriptor.Calculator.calculate_batch`
+build a batch straight from an `io` reader. The build runs in C++ on worker
+threads with the GIL released, and the rows come out in input order.
+
+```python
+from vallis.chem import descriptor, fingerprint, io
+
+# A file: the reader is consumed by the build
+batch = fingerprint.Batch.from_reader(
+    io.read("tests/data/STI_ideal.sdf"), fingerprint.MorganGenerator()
+)
+
+# Any iterable of molecules works too
+mols = list(io.read("tests/data/STI_ideal.sdf"))
+batch = fingerprint.Batch.from_reader(mols, fingerprint.MorganGenerator())
+
+# The same for descriptors
+calc = descriptor.Calculator([descriptor.PropertySource()])
+table = calc.calculate_batch(io.read("tests/data/STI_ideal.sdf"))
+```
+
+Both take `threads` (0 uses one per hardware thread), `chunk_size` and
+`on_error`. With `on_error="skip"` (the default) a record that fails is left
+out and one OpenEye warning lists the skipped records, so a batch can have
+fewer rows than the input. `record_indices()` gives each row's source
+position, which realigns the rows with the input:
+
+```python
+batch = fingerprint.Batch.from_reader(
+    io.read("mixed.cif"), fingerprint.MorganGenerator(), threads=4
+)
+kept = batch.record_indices()    # e.g. [0, 2] when record 1 failed
+```
+
+With `on_error="raise"` the build raises `vallis.chem.BuildError`, a
+`RuntimeError` whose `record_index` is the failing record with the lowest
+index:
+
+```python
+from vallis.chem import BuildError
+
+try:
+    fingerprint.Batch.from_reader(
+        io.read("mixed.cif"), fingerprint.MorganGenerator(), on_error="raise"
+    )
+except BuildError as err:
+    print(err.record_index)      # 1
+```
+
+For lenient formats such as SDF, OEChem skips a malformed record without
+reporting it. Record indices count the records OEChem returned, so a record it
+silently skips takes no index, and the indices after it are one lower than the
+record's position in the file.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
