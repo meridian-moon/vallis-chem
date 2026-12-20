@@ -70,6 +70,10 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, _vallis_is_oefingerprin
 // similarity interfaces; their support code must be emitted here too.
 %include "sequence_in.i"
 
+// The batch builds from readers and iterables, shared with the descriptor
+// interface.
+%include "build_in.i"
+
 // SWIG's python/std_common.i registers numeric value traits only for the
 // fundamental spellings (long long, unsigned long long, unsigned int, ...).
 // A std::vector over the typedef spellings std::int64_t / std::uint64_t
@@ -386,9 +390,9 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::CountBatch::Identity;
 %ignore vallis::chem::fingerprint::SparseBatch::Identity;
 
-// The C++ batch builds from an io::Reader, the Generator base they take, and the
-// sparse and count forms it adds to the generators reach Python together, through
-// from_reader; until then the Python API stays as it was.
+// Python builds batches from readers through from_reader (see the build
+// functions below), so the C++ FromReader methods, the Generator base and the
+// sparse and count forms it adds to the generators are not wrapped.
 %ignore vallis::chem::fingerprint::Batch::FromReader;
 %ignore vallis::chem::fingerprint::CountBatch::FromReader;
 %ignore vallis::chem::fingerprint::SparseBatch::FromReader;
@@ -418,6 +422,81 @@ VALLIS_IDENTITY_OUT
 %include "vallis/chem/fingerprint/atom_pair.h"
 %include "vallis/chem/fingerprint/topological_torsion.h"
 %include "vallis/chem/fingerprint/openeye.h"
+
+// ============================================================================
+// Batch builds from readers and iterables
+// ============================================================================
+// The package's from_reader methods call these with the source vallis/chem/_build.py
+// prepares: a producer capsule for an io Reader, or the iterable itself. The C++
+// Generator base is not wrapped, so the generator converts from any of the three
+// wrapped generator classes.
+%{
+#include "vallis/chem/fingerprint/detail/build.h"
+%}
+
+%typemap(in) const vallis::chem::fingerprint::Generator& generator {
+    void* generator_ptr = nullptr;
+    if (SWIG_IsOK(SWIG_ConvertPtr($input, &generator_ptr,
+                                  $descriptor(vallis::chem::fingerprint::MorganGenerator*), 0)) &&
+        generator_ptr) {
+        $1 = static_cast<vallis::chem::fingerprint::MorganGenerator*>(generator_ptr);
+    } else if (SWIG_IsOK(SWIG_ConvertPtr($input, &generator_ptr,
+                                         $descriptor(vallis::chem::fingerprint::AtomPairGenerator*),
+                                         0)) &&
+               generator_ptr) {
+        $1 = static_cast<vallis::chem::fingerprint::AtomPairGenerator*>(generator_ptr);
+    } else if (SWIG_IsOK(SWIG_ConvertPtr(
+                   $input, &generator_ptr,
+                   $descriptor(vallis::chem::fingerprint::TopologicalTorsionGenerator*), 0)) &&
+               generator_ptr) {
+        $1 = static_cast<vallis::chem::fingerprint::TopologicalTorsionGenerator*>(generator_ptr);
+    } else {
+        PyErr_Format(PyExc_TypeError,
+                     "generator must be a MorganGenerator, AtomPairGenerator or "
+                     "TopologicalTorsionGenerator, not %R",
+                     reinterpret_cast<PyObject*>(Py_TYPE($input)));
+        SWIG_fail;
+    }
+}
+
+VALLIS_BUILD_EXCEPTION(_dense_batch_from_source)
+VALLIS_BUILD_EXCEPTION(_sparse_batch_from_source)
+VALLIS_BUILD_EXCEPTION(_count_batch_from_source)
+
+%inline %{
+vallis::chem::fingerprint::Batch
+_dense_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
+                         std::size_t threads, std::size_t chunk_size, bool raise_errors) {
+    return vallis_build_from_source(
+        source, threads, chunk_size, raise_errors,
+        [&generator](auto& producer, const auto& options, const auto& checkpoint) {
+            return vallis::chem::fingerprint::detail::dense_batch_from_producer(
+                producer, generator, options, checkpoint);
+        });
+}
+
+vallis::chem::fingerprint::SparseBatch
+_sparse_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
+                          std::size_t threads, std::size_t chunk_size, bool raise_errors) {
+    return vallis_build_from_source(
+        source, threads, chunk_size, raise_errors,
+        [&generator](auto& producer, const auto& options, const auto& checkpoint) {
+            return vallis::chem::fingerprint::detail::sparse_batch_from_producer(
+                producer, generator, options, checkpoint);
+        });
+}
+
+vallis::chem::fingerprint::CountBatch
+_count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
+                         std::size_t threads, std::size_t chunk_size, bool raise_errors) {
+    return vallis_build_from_source(
+        source, threads, chunk_size, raise_errors,
+        [&generator](auto& producer, const auto& options, const auto& checkpoint) {
+            return vallis::chem::fingerprint::detail::count_batch_from_producer(
+                producer, generator, options, checkpoint);
+        });
+}
+%}
 
 %extend vallis::chem::fingerprint::Spec {
     bool _equals(const vallis::chem::fingerprint::Spec& other) const {

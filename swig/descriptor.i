@@ -8,6 +8,7 @@
 %{
 #include "vallis/chem/descriptor.h"
 #include "vallis/chem/descriptor/detail/batch_addresses.h"
+#include "vallis/chem/descriptor/detail/build.h"
 #include "vallis/chem/fingerprint.h"
 #include <oechem.h>
 
@@ -42,6 +43,9 @@
 %include "std_shared_ptr.i"
 %include "std_string_view.i"
 %include "sequence_in.i"
+// Before %import "fingerprint.i", which includes it too, so its support code is
+// emitted here.
+%include "build_in.i"
 
 // ============================================================================
 // Live numpy views
@@ -140,15 +144,12 @@ VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_atom_pair)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_topological_torsion)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::kallisto_atoms)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::kallisto_bonds)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::kallisto_bond_batch)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_kallisto_atom_batch)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_kallisto_sterimol)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::Source::Compute)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::MordredSource::Compute)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::PropertySource::Compute)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::RDKitSource::Compute)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::Calculator::Compute)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::Calculator::CalculateBatch)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::column_statistics)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::covariance_matrix)
 VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::inverse_covariance_matrix)
@@ -310,94 +311,6 @@ VALLIS_OBJECT_VECTOR_IN(vallis::chem::descriptor::SourceEntry, "SourceEntry")
     $1 = vallis_is_sequence_argument($input);
 }
 
-// The molecule vector of Calculator::CalculateBatch and the kallisto batch
-// functions. These release the GIL and dereference the borrowed molecule
-// pointers from worker threads, so every molecule must stay alive until the
-// call returns. A list or tuple holds its own references, but a lazy sequence
-// whose __getitem__ mints a fresh molecule proxy per call keeps none, so the
-// only strong reference is the one PySequence_GetItem returns. mols_keepalive
-// holds it for every converted element, and the freearg typemap releases them
-// after the call. Any other iterable is first copied into a list, which the
-// keepalive also holds.
-%typemap(in) const std::vector< const OEChem::OEMolBase* >&
-        (std::vector< const OEChem::OEMolBase* > mols_tmp, std::vector< PyObject* > mols_keepalive) {
-    PyObject* sequence = nullptr;
-    if (PySequence_Check($input)) {
-        Py_INCREF($input);
-        sequence = $input;
-    } else {
-        sequence = PySequence_List($input);
-        if (!sequence) {
-            PyErr_Clear();
-            SWIG_exception_fail(SWIG_TypeError, "Expected a sequence of OEMolBase-derived objects.");
-        }
-    }
-    const Py_ssize_t seq_len = PySequence_Size(sequence);
-    if (seq_len < 0) {
-        Py_DECREF(sequence);
-        SWIG_fail;
-    }
-    // A malformed sequence can report a length far larger than any allocation
-    // could satisfy (a __len__ returning sys.maxsize). Checking max_size() and
-    // guarding the reservations turns that into a Python exception rather than
-    // an uncaught C++ exception that aborts the interpreter. Both vectors are
-    // still empty here, so the fail label's freearg has nothing to release.
-    if (static_cast<std::size_t>(seq_len) >= mols_tmp.max_size() ||
-        static_cast<std::size_t>(seq_len) >= mols_keepalive.max_size()) {
-        Py_DECREF(sequence);
-        SWIG_exception_fail(SWIG_ValueError, "Molecule sequence is too large.");
-    }
-    try {
-        mols_tmp.reserve(static_cast<std::size_t>(seq_len));
-        mols_keepalive.reserve(static_cast<std::size_t>(seq_len) + 1);
-    } catch (const std::exception& e) {
-        Py_DECREF(sequence);
-        SWIG_exception_fail(SWIG_MemoryError, e.what());
-    }
-    // The sequence itself is released with the items, after the call.
-    mols_keepalive.push_back(sequence);
-    for (Py_ssize_t idx = 0; idx < seq_len; ++idx) {
-        PyObject* item = PySequence_GetItem(sequence, idx);
-        if (!item) {
-            for (PyObject* kept : mols_keepalive) Py_DECREF(kept);
-            mols_keepalive.clear();
-            SWIG_fail;
-        }
-        void* argp = 0;
-        int res = SWIG_ConvertPtr(item, &argp, $descriptor(OEChem::OEMolBase *), 0);
-        if (!SWIG_IsOK(res)) {
-            if (_vallis_is_oemolbase(item)) {
-                argp = _vallis_extract_swig_ptr(item);
-                if (argp) res = SWIG_OK;
-            }
-        }
-        if (!SWIG_IsOK(res) || !argp) {
-            Py_DECREF(item);
-            for (PyObject* kept : mols_keepalive) Py_DECREF(kept);
-            mols_keepalive.clear();
-            PyErr_Clear();
-            SWIG_exception_fail(SWIG_TypeError, "Expected a sequence of OEMolBase-derived objects.");
-        }
-        mols_tmp.push_back(reinterpret_cast< const OEChem::OEMolBase* >(argp));
-        // The reference PySequence_GetItem returned moves into mols_keepalive;
-        // the freearg typemap releases it after the C++ call. The reservation
-        // above makes this push_back non-throwing.
-        mols_keepalive.push_back(item);
-    }
-    $1 = &mols_tmp;
-}
-
-// SWIG emits freearg after $action on success and again at the fail label;
-// the error branches above clear mols_keepalive before failing, so a fail-path
-// freearg iterates an empty vector and cannot release a reference twice.
-%typemap(freearg) const std::vector< const OEChem::OEMolBase* >& {
-    for (PyObject* kept : mols_keepalive$argnum) Py_DECREF(kept);
-}
-
-%typemap(typecheck, precedence=SWIG_TYPECHECK_VECTOR) const std::vector< const OEChem::OEMolBase* >& {
-    $1 = vallis_is_sequence_argument($input);
-}
-
 // The kallisto atom functions take an optional total charge: None or an int.
 %typemap(in, fragment=SWIG_AsVal_frag(long)) std::optional<int> {
     if ($input == Py_None) {
@@ -544,10 +457,8 @@ VALLIS_DESCRIPTOR_RETURN_COPY(vallis::chem::descriptor::Value)
 %rename(_column_data_address) vallis::chem::descriptor::BondBatch::ColumnDataAddress;
 %rename(_column_validity_address) vallis::chem::descriptor::BondBatch::ColumnValidityAddress;
 
-// The kallisto batch and Sterimol helpers below replace the C++ forms for
-// Python: kallisto_atom_batch takes several molecules, as oefp's did, and the
-// Sterimol result arrives as a list the package turns into a NamedTuple.
-%rename(_kallisto_atom_batch) vallis_descriptor_kallisto_atom_batch;
+// The Sterimol helper below replaces the C++ form for Python: its result
+// arrives as a list the package turns into a NamedTuple.
 %rename(_morgan) vallis_descriptor_morgan;
 %rename(_atom_pair) vallis_descriptor_atom_pair;
 %rename(_topological_torsion) vallis_descriptor_topological_torsion;
@@ -837,8 +748,6 @@ public:
     explicit Calculator(const std::vector<vallis::chem::descriptor::SourceEntry>& entries);
     std::shared_ptr<const vallis::chem::descriptor::Schema> SchemaPtr() const;
     vallis::chem::descriptor::Row Compute(const OEChem::OEMolBase& mol) const;
-    vallis::chem::descriptor::Batch
-    CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
 };
 
 std::shared_ptr<const vallis::chem::descriptor::Schema> mordred_schema();
@@ -907,8 +816,6 @@ std::shared_ptr<const vallis::chem::descriptor::Schema> kallisto_bond_schema();
 vallis::chem::descriptor::AtomRow kallisto_atoms(const OEChem::OEMolBase& mol,
                                                  std::optional<int> charge);
 vallis::chem::descriptor::BondRow kallisto_bonds(const OEChem::OEMolBase& mol);
-vallis::chem::descriptor::BondBatch
-kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols);
 
 struct ColumnStatistics {
     std::vector<std::string> names;
@@ -1009,14 +916,6 @@ vallis::chem::descriptor::Row vallis_descriptor_topological_torsion(
     return vallis_legacy_counted_row(vallis::chem::descriptor::topological_torsion(mol, options));
 }
 
-// oefp's kallisto_atom_descriptors_batch took several molecules; the C++
-// kallisto_atom_batch takes one, so Python reaches the source's batch path.
-vallis::chem::descriptor::AtomBatch
-vallis_descriptor_kallisto_atom_batch(const std::vector<const OEChem::OEMolBase*>& mols,
-                                      std::optional<int> charge) {
-    return vallis::chem::descriptor::KallistoAtomSource(charge).CalculateBatch(mols);
-}
-
 // Returns [L, B1, B5] for positional atom indices, or an empty list when the
 // C++ returns no result.
 std::vector<double> vallis_descriptor_kallisto_sterimol(const OEChem::OEMolBase& mol,
@@ -1026,6 +925,57 @@ std::vector<double> vallis_descriptor_kallisto_sterimol(const OEChem::OEMolBase&
         return {};
     }
     return {result->l, result->b1, result->b5};
+}
+%}
+
+// ============================================================================
+// Batch builds from readers and iterables
+// ============================================================================
+// Calculator.calculate_batch, kallisto_atom_batch and kallisto_bond_batch call
+// these with the source vallis/chem/_build.py prepares: a producer capsule for an
+// io Reader, or the iterable itself. They replace the C++ molecule-vector
+// overloads for Python, which have no on_error choice. Python reaches the
+// kallisto sources only through these functions, as oefp's batch functions did.
+VALLIS_BUILD_EXCEPTION(vallis::chem::descriptor::Calculator::_calculate_from_source)
+VALLIS_BUILD_EXCEPTION(_kallisto_atom_batch_from_source)
+VALLIS_BUILD_EXCEPTION(_kallisto_bond_batch_from_source)
+
+%extend vallis::chem::descriptor::Calculator {
+    vallis::chem::descriptor::Batch _calculate_from_source(PyObject* source, std::size_t threads,
+                                                           std::size_t chunk_size,
+                                                           bool raise_errors) const {
+        return vallis_build_from_source(
+            source, threads, chunk_size, raise_errors,
+            [$self](auto& producer, const auto& options, const auto& checkpoint) {
+                return vallis::chem::descriptor::detail::calculate_from_producer(
+                    *$self, producer, options, checkpoint);
+            });
+    }
+}
+
+%inline %{
+vallis::chem::descriptor::AtomBatch
+_kallisto_atom_batch_from_source(PyObject* source, std::optional<int> charge,
+                                 std::size_t threads, std::size_t chunk_size, bool raise_errors) {
+    const vallis::chem::descriptor::KallistoAtomSource kallisto(charge);
+    return vallis_build_from_source(
+        source, threads, chunk_size, raise_errors,
+        [&kallisto](auto& producer, const auto& options, const auto& checkpoint) {
+            return vallis::chem::descriptor::detail::kallisto_atoms_from_producer(
+                kallisto, producer, options, checkpoint);
+        });
+}
+
+vallis::chem::descriptor::BondBatch
+_kallisto_bond_batch_from_source(PyObject* source, std::size_t threads, std::size_t chunk_size,
+                                 bool raise_errors) {
+    const vallis::chem::descriptor::KallistoBondSource kallisto;
+    return vallis_build_from_source(
+        source, threads, chunk_size, raise_errors,
+        [&kallisto](auto& producer, const auto& options, const auto& checkpoint) {
+            return vallis::chem::descriptor::detail::kallisto_bonds_from_producer(
+                kallisto, producer, options, checkpoint);
+        });
 }
 %}
 

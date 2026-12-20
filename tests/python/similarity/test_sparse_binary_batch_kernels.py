@@ -88,7 +88,7 @@ def test_sparse_batch_from_molecules_matches_from_fingerprints(panel_mols):
     from vallis.chem import fingerprint
 
     mols = panel_mols
-    direct = fingerprint.SparseBatch.from_molecules(mols, fingerprint.morgan_sparse, radius=2)
+    direct = fingerprint.SparseBatch.from_molecules(mols, fingerprint.MorganGenerator(radius=2))
     manual = fingerprint.SparseBatch.from_fingerprints(
         [fingerprint.morgan_sparse(m, radius=2) for m in mols]
     )
@@ -102,9 +102,9 @@ def test_sparse_batch_from_molecules_forwards_options(panel_mols):
     from vallis.chem import fingerprint
 
     mols = panel_mols
-    ecfp = fingerprint.SparseBatch.from_molecules(mols, fingerprint.morgan_sparse, radius=2)
+    ecfp = fingerprint.SparseBatch.from_molecules(mols, fingerprint.MorganGenerator(radius=2))
     fcfp = fingerprint.SparseBatch.from_molecules(
-        mols, fingerprint.morgan_sparse, radius=2, use_features=True
+        mols, fingerprint.MorganGenerator(radius=2, use_features=True)
     )
 
     assert not (
@@ -116,7 +116,7 @@ def test_sparse_batch_from_molecules_forwards_options(panel_mols):
 def test_sparse_batch_from_molecules_empty_returns_empty_batch():
     from vallis.chem import fingerprint
 
-    batch = fingerprint.SparseBatch.from_molecules([], fingerprint.morgan_sparse)
+    batch = fingerprint.SparseBatch.from_molecules([], fingerprint.MorganGenerator())
     assert batch.size == 0
 
 
@@ -124,5 +124,5 @@ def test_sparse_batch_from_molecules_rejects_wrong_element_type(panel_mols):
     from vallis.chem import fingerprint
 
     mols = panel_mols
-    with pytest.raises(TypeError, match="must return SparseFingerprint"):
-        fingerprint.SparseBatch.from_molecules(mols, fingerprint.morgan)
+    with pytest.raises(TypeError, match="generator must be a MorganGenerator"):
+        fingerprint.SparseBatch.from_molecules(mols, fingerprint.morgan_sparse)

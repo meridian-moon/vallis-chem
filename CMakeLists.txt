@@ -516,6 +516,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/view_exports.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/build_in.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -8,6 +8,7 @@ import their extensions directly.
 
 from pathlib import Path
 
+from vallis.chem._build import BuildError as BuildError
 from vallis.chem._openeye_runtime import prepare as _prepare
 
 __version__ = "0.1.0"

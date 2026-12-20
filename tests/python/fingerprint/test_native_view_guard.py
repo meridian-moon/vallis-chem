@@ -73,8 +73,8 @@ FINGERPRINT_CASES = [
 ]
 
 
-def _batch(batch_class, make, molecules):
-    return batch_class.from_molecules(molecules, make)
+def _batch(batch_class, molecules):
+    return batch_class.from_molecules(molecules, fingerprint.MorganGenerator())
 
 
 def _flat_append(batch_class):
@@ -89,7 +89,7 @@ def _refused_append(batch_class):
 def test_flat_append_is_refused_while_a_view_is_alive(
     batch_class, make, array, address, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
     append = _flat_append(batch_class)
@@ -114,7 +114,7 @@ def test_flat_append_through_the_swig_pointer_is_refused(
 ):
     # The flat functions also accept the raw SwigPyObject behind the proxy, so
     # the count has to follow the C++ object, not the Python object.
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)[1:]
     append = _flat_append(batch_class)
 
@@ -132,7 +132,7 @@ def test_flat_append_through_the_swig_pointer_is_refused(
 def test_flat_append_is_refused_until_every_view_is_released(
     batch_class, make, arrays, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     views = [getattr(batch, array) for array in arrays]
     append = _flat_append(batch_class)
 
@@ -164,7 +164,7 @@ def test_flat_append_on_an_empty_batch_is_refused_while_a_view_is_alive(
 
 @pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
 def test_public_append_reports_the_same_error(batch_class, make, array, address, aspirin):
-    batch = _batch(batch_class, make, [aspirin])
+    batch = _batch(batch_class, [aspirin])
     view = getattr(batch, array)
 
     with pytest.raises(BufferError) as public:
@@ -183,7 +183,7 @@ def test_public_append_reports_the_same_error(batch_class, make, array, address,
 def test_flat_delete_of_a_batch_is_refused_while_a_view_is_alive(
     batch_class, make, array, address, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
     delete = getattr(_fingerprint_ext, f"delete_{batch_class.__name__}")
@@ -229,7 +229,7 @@ def test_flat_delete_of_a_fingerprint_is_refused_while_a_view_is_alive(
 
 @pytest.mark.parametrize(("batch_class", "make", "arrays"), BATCH_CASES)
 def test_export_count_follows_live_views(batch_class, make, arrays, aspirin, benzene):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     assert _fingerprint._export_count(batch) == 0
 
     views = [getattr(batch, array) for array in arrays]
@@ -247,7 +247,7 @@ def test_export_count_follows_live_views(batch_class, make, arrays, aspirin, ben
 
 
 def test_export_token_balances_its_own_count(aspirin):
-    batch = _batch(fingerprint.Batch, fingerprint.morgan, [aspirin])
+    batch = _batch(fingerprint.Batch, [aspirin])
     token = _fingerprint._export_token(batch)
     assert _fingerprint._export_count(batch) == 1
     with pytest.raises(BufferError):
@@ -272,7 +272,7 @@ def test_replacing_the_swig_pointer_keeps_viewed_storage_alive(aspirin, benzene,
     # leaving the view on freed memory.
     unraisable = []
     monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
-    batch = _batch(fingerprint.Batch, fingerprint.morgan, [aspirin, benzene])
+    batch = _batch(fingerprint.Batch, [aspirin, benzene])
     view = batch.words
     before = view.copy()
 

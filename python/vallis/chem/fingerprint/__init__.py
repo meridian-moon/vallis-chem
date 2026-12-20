@@ -14,8 +14,8 @@ SWIG does not express well:
 - keyword-argument generators and functions (``morgan(mol, radius=2)``), which
   validate their options with oefp's error messages and reuse a cached generator
   for repeated dense calls;
-- ``Fingerprint.from_on_bits``, the batch ``from_molecules`` builders and
-  :func:`to_openeye`.
+- ``Fingerprint.from_on_bits``, the batch ``from_reader`` builders (and
+  ``from_molecules``, another name for them) and :func:`to_openeye`.
 
 Importing this module first imports the parent package, :mod:`vallis.chem`,
 which prepares the OpenEye runtime before the extension loads.
@@ -30,7 +30,7 @@ from typing import Any
 
 import numpy as np
 
-from vallis.chem import _fingerprint
+from vallis.chem import _build, _fingerprint
 from vallis.chem._fingerprint import (
     AtomPairOptions,
     AtomPairProfile,
@@ -254,49 +254,101 @@ def _from_on_bits(
 Fingerprint.from_on_bits = classmethod(_from_on_bits)
 
 
-def _batch_builder(expected: Any) -> Callable[..., Any]:
-    def from_molecules(
-        cls: Any, molecules: Iterable[Any], generator: Any, /, **options: Any
+def _batch_builder(build: Callable[..., Any], rows: str) -> tuple[Any, Any]:
+    """Return the ``from_reader`` and ``from_molecules`` class methods of one batch type.
+
+    :param build: The extension function that builds this batch type.
+    :param rows: How a generator makes each row, for the docstring.
+    """
+
+    def from_reader(
+        cls: Any,
+        source: Any,
+        generator: Any,
+        /,
+        *,
+        threads: int = 0,
+        chunk_size: int = 256,
+        on_error: str = "skip",
     ) -> Any:
-        """Build a batch from molecules with a fingerprint generator.
+        options = _build.build_options(threads, chunk_size, on_error)
+        with _build.build_source(source) as built:
+            return build(built, generator, *options)
 
-        Each row's title is its molecule's title, and its record index is its
-        position in ``molecules``, as when the batch is built in C++.
+    from_reader.__doc__ = f"""Build a batch from an io reader or an iterable of molecules.
 
-        :param molecules: OpenEye molecules.
-        :param generator: A generator object, such as :class:`MorganGenerator`,
-            or a callable mapping one molecule to one fingerprint, such as
-            :func:`morgan_count`; called as ``generator(mol, **options)``.
-        :param options: Keyword options forwarded to a callable ``generator``.
-        :returns: A batch with one row per molecule, in order.
-        :raises TypeError: When ``generator`` returns the wrong fingerprint type.
+        Each row is ``{rows}`` for one molecule. The build runs in C++ on
+        ``threads`` worker threads with the GIL released, and the rows come
+        out in input order whatever the thread count.
+
+        An :class:`vallis.chem.io.Reader` is read by the C++ build itself.
+        Each row's record index is the record's position in the input,
+        continuing from any records already read from the reader, and its
+        title is the record's title. The reader is left after the last
+        record the build read; while the build runs, reading it from Python
+        raises ``RuntimeError``.
+
+        Any other iterable is read one molecule at a time by the build's
+        reader thread, which takes the GIL only while it takes and copies a
+        molecule. Its record indices are positions in the iterable,
+        counting from 0, and its titles the molecules' titles.
+
+        :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
+            ``OEMolBase``.
+        :param generator: A :class:`MorganGenerator`,
+            :class:`AtomPairGenerator` or :class:`TopologicalTorsionGenerator`.
+        :param threads: Worker threads; 0 uses one per hardware thread.
+        :param chunk_size: Records handed to a worker at a time.
+        :param on_error: ``"skip"`` leaves out a record that fails, so the
+            batch can have fewer rows than the input and
+            ``record_indices()`` has a gap, and writes one OpenEye warning
+            listing the skipped records. ``"raise"`` raises
+            :class:`vallis.chem.BuildError` for the failing record with the
+            lowest index.
+        :returns: A new batch, in input order.
+        :raises vallis.chem.BuildError: When a record fails under
+            ``on_error="raise"``.
+        :raises TypeError: When an item of an iterable is not an
+            ``OEMolBase`` (whatever ``on_error`` is), or ``generator`` is not
+            a generator object.
+        :raises ValueError: When ``on_error`` is neither ``"skip"`` nor
+            ``"raise"``, ``chunk_size`` is not positive, ``threads`` is
+            negative, or ``source`` is a closed reader.
+        :raises KeyboardInterrupt: When Ctrl-C stops the build; it stops
+            within about 100 ms, after its threads have joined.
         """
-        make = getattr(generator, "fingerprint", generator)
-        if not callable(make):
-            raise TypeError(
-                f"{cls.__name__}.from_molecules generator must be a fingerprint generator "
-                f"or a callable, got {type(generator).__name__}."
-            )
-        batch = None
-        for index, mol in enumerate(molecules):
-            fp = make(mol, **options)
-            if not isinstance(fp, expected):
-                raise TypeError(
-                    f"{cls.__name__}.from_molecules generator must return "
-                    f"{expected.__name__}, got {type(fp).__name__}."
-                )
-            # The first fingerprint fixes the spec every later row must match.
-            if batch is None:
-                batch = cls(fp.spec)
-            batch.append(fp, mol.GetTitle(), index)
-        return cls.from_fingerprints([]) if batch is None else batch
 
-    return from_molecules
+    def from_molecules(
+        cls: Any,
+        molecules: Any,
+        generator: Any,
+        /,
+        *,
+        threads: int = 0,
+        chunk_size: int = 256,
+        on_error: str = "skip",
+    ) -> Any:
+        """Build a batch from molecules; another name for :meth:`from_reader`.
+
+        oefp's form that took a fingerprint function and keyword options is
+        not kept: a generator object carries the options.
+        """
+        return cls.from_reader(
+            molecules, generator, threads=threads, chunk_size=chunk_size, on_error=on_error
+        )
+
+    return classmethod(from_reader), classmethod(from_molecules)
 
 
-Batch.from_molecules = classmethod(_batch_builder(Fingerprint))
-CountBatch.from_molecules = classmethod(_batch_builder(CountFingerprint))
-SparseBatch.from_molecules = classmethod(_batch_builder(SparseFingerprint))
+Batch.from_reader, Batch.from_molecules = _batch_builder(
+    _fingerprint._dense_batch_from_source, "generator.fingerprint(mol)"
+)
+SparseBatch.from_reader, SparseBatch.from_molecules = _batch_builder(
+    _fingerprint._sparse_batch_from_source, "the generator's sparse binary fingerprint"
+)
+CountBatch.from_reader, CountBatch.from_molecules = _batch_builder(
+    _fingerprint._count_batch_from_source, "the generator's folded count fingerprint"
+)
 
 # ============================================================================
 # Option validation (oefp's messages)

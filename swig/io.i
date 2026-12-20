@@ -551,7 +551,14 @@ _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig&
 
 // Full C++ definitions and factory functions (compiled but not parsed by SWIG)
 %{
+#include "vallis/chem/detail/record_producer.h"
+
 namespace vallis::chem::io {
+
+const char* const READER_IN_BUILD = "MolIO: the reader is in use by a batch build";
+
+/// The capsule name the fingerprint and descriptor extensions look for.
+const char* const READER_PRODUCER_CAPSULE = "vallis.chem.io._ReaderProducer";
 
 class _ReaderHandle {
 public:
@@ -565,8 +572,9 @@ public:
     /// molecule's OEMolBase implementation. The source is responsible
     /// for clearing the molecule before reading.
     bool Next(OEChem::OEMolBase& mol) {
-        if (!source_) return false;
-        const bool ok = source_->Next(mol);
+        Source* source = Idle();
+        if (!source) return false;
+        const bool ok = source->Next(mol);
         if (ok) ++reported_;
         return ok;
     }
@@ -577,10 +585,14 @@ public:
     /// reports a record and is deliberately not rolled back if wrapping or
     /// encoding fails afterwards: the index is a source position, and a
     /// rollback would shift every later record off its own.
-    unsigned long long RecordsReported() { return reported_; }
+    unsigned long long RecordsReported() {
+        Idle();
+        return reported_;
+    }
 
     /// Zero-based index of the last record read.
     unsigned long long RecordIndex() {
+        Idle();
         if (reported_ == 0) {
             throw std::logic_error("no record has been read yet");
         }
@@ -589,8 +601,9 @@ public:
 
     /// Position in the input, or -1 when the source does not track one.
     long long Tell() {
-        if (!source_) return -1;
-        auto pos = source_->Position();
+        Source* source = Idle();
+        if (!source) return -1;
+        auto pos = source->Position();
         return pos ? static_cast<long long>(*pos) : -1;
     }
 
@@ -598,9 +611,10 @@ public:
     /// Returns N (the record's grid count, >= 0) or -1 at end-of-stream.
     int NextGrids(OEChem::OEMolBase& mol,
                   const std::vector<OESystem::OEScalarGrid*>& grids) {
-        if (!source_) return -1;
+        Source* source = Idle();
+        if (!source) return -1;
         int n = 0;
-        if (!source_->Next(mol, grids, &n)) return -1;
+        if (!source->Next(mol, grids, &n)) return -1;
         ++reported_;
         return n;
     }
@@ -610,9 +624,10 @@ public:
     /// tuple, or a new reference to Py_None at end-of-stream. Ownership of each
     /// heap grid transfers to the Python object via _vallis_wrap_as_oe_grid.
     PyObject* NextGridTuple(OEChem::OEMolBase& mol) {
-        if (!source_) Py_RETURN_NONE;
+        Source* source = Idle();
+        if (!source) Py_RETURN_NONE;
         std::vector<OESystem::OEScalarGrid> owned;
-        if (!source_->Next(mol, owned)) Py_RETURN_NONE;
+        if (!source->Next(mol, owned)) Py_RETURN_NONE;
         ++reported_;
         PyObject* tup = PyTuple_New(static_cast<Py_ssize_t>(owned.size()));
         if (!tup) return NULL;
@@ -671,9 +686,40 @@ public:
         return Py_BuildValue("(NN)", data, grids);
     }
 
+    /// Read the next record for a batch build, as io::Reader::TryReadInto does: a
+    /// record that fails to parse still takes its index.
+    ///
+    /// Only the build's reader thread calls this, while InBuild() holds, so no
+    /// Python call reads the source or the count at the same time.
+    ReadResult TryNextForBuild(OEChem::OEMolBase& mol) {
+        if (!source_) return read_end();
+        ReadResult result = source_->TryNext(mol);
+        if (result.status != ReadStatus::EndOfStream) ++reported_;
+        return result;
+    }
+
+    /// The index TryNextForBuild gave the record it just reported.
+    unsigned long long RecordIndexForBuild() const { return reported_ - 1; }
+
+    /// Whether a batch build is reading this handle. Set and cleared with the
+    /// GIL held, by the producer _reader_producer makes.
+    bool InBuild() const { return in_build_; }
+    void SetInBuild(bool in_build) { in_build_ = in_build; }
+
 private:
+    /// The source, for a read from Python. A build reads the source and the count
+    /// from its own thread with the GIL released, so while one runs every Python
+    /// entry point refuses rather than race it.
+    Source* Idle() {
+        if (in_build_) {
+            throw std::runtime_error(READER_IN_BUILD);
+        }
+        return source_.get();
+    }
+
     std::unique_ptr<Source> source_;
     unsigned long long reported_ = 0;
+    bool in_build_ = false;
 };
 
 class _WriterHandle {
@@ -717,6 +763,82 @@ public:
 private:
     std::unique_ptr<Sink> sink_;
 };
+
+/// Produces a batch build's records from a Python reader's handle.
+///
+/// It reads the handle's own source and count, so a partly read Python reader
+/// continues its record indices, and records read by the build stay read. Like
+/// chem::detail::ReaderProducer, it reads each record into the multi-conformer
+/// molecule an OEMol wraps, through Source::TryNext, so a record that fails to
+/// parse takes its index. Until it is released the handle refuses every Python
+/// read, and it holds a reference to the handle's Python object, so closing the
+/// Python reader during a build cannot free the source. It is made, released and
+/// destroyed with the GIL held.
+class _ReaderHandleProducer final : public vallis::chem::detail::RecordProducer {
+public:
+    _ReaderHandleProducer(_ReaderHandle& handle, PyObject* owner)
+        : handle_(handle), owner_(owner) {
+        Py_INCREF(owner_);
+        handle_.SetInBuild(true);
+    }
+
+    ~_ReaderHandleProducer() override { Release(); }
+
+    _ReaderHandleProducer(const _ReaderHandleProducer&) = delete;
+    _ReaderHandleProducer& operator=(const _ReaderHandleProducer&) = delete;
+    _ReaderHandleProducer(_ReaderHandleProducer&&) = delete;
+    _ReaderHandleProducer& operator=(_ReaderHandleProducer&&) = delete;
+
+    /// End the hold on the handle once the build has returned. A Python
+    /// traceback can keep the capsule alive long after the build, so the reader
+    /// must not wait for the capsule's destructor to become readable again.
+    void Release() {
+        if (owner_ == nullptr) {
+            return;
+        }
+        handle_.SetInBuild(false);
+        PyObject* owner = owner_;
+        owner_ = nullptr;
+        Py_DECREF(owner);
+    }
+
+    bool Next(vallis::chem::detail::ProducedRecord& out) override {
+        // Once released, handle_ may already be freed.
+        if (owner_ == nullptr) {
+            throw std::runtime_error("MolIO: the reader's build producer was released");
+        }
+        std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMCMolBase());
+        ReadResult result = handle_.TryNextForBuild(*mol);
+        switch (result.status) {
+            case ReadStatus::EndOfStream:
+                return false;
+            case ReadStatus::Ok:
+                out.record_index = handle_.RecordIndexForBuild();
+                out.title = mol->GetTitle();
+                out.mol = std::move(mol);
+                out.error.clear();
+                out.ends_input = false;
+                return true;
+            case ReadStatus::RecordError:
+                out.record_index = handle_.RecordIndexForBuild();
+                out.title.clear();
+                out.mol.reset();
+                out.error = std::move(result.message);
+                out.ends_input = !result.resynchronized;
+                return true;
+        }
+        return false;
+    }
+
+private:
+    _ReaderHandle& handle_;
+    PyObject* owner_;
+};
+
+void _reader_producer_destroy(PyObject* capsule) {
+    delete static_cast<vallis::chem::detail::RecordProducer*>(
+        PyCapsule_GetPointer(capsule, READER_PRODUCER_CAPSULE));
+}
 
 /// Create a reader handle for a file path, handing ``config`` to the handler.
 _ReaderHandle* _open_reader_with(const std::string& path, const std::any& config) {
@@ -768,6 +890,54 @@ _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig&
     return _open_writer_with(path, std::any(config));
 }
 
+}  // namespace vallis::chem::io
+%}
+
+// ============================================================================
+// Batch builds from a reader (vallis/chem/_build.py)
+// ============================================================================
+// The fingerprint and descriptor extensions cannot see _ReaderHandle's C++
+// definition, which lives in this module, so this module hands them the
+// handle's producer in a capsule they read through RecordProducer's virtual
+// interface. The capsule owns the producer; _reader_producer_release, or
+// destroying the capsule, ends the build's hold on the handle.
+%typemap(in, numinputs=1) (vallis::chem::io::_ReaderHandle* reader_handle, PyObject* reader_owner) {
+    void* handle_ptr = nullptr;
+    if (!SWIG_IsOK(SWIG_ConvertPtr($input, &handle_ptr, $descriptor(vallis::chem::io::_ReaderHandle*), 0)) ||
+        !handle_ptr) {
+        SWIG_exception_fail(SWIG_TypeError, "$symname expects a reader handle.");
+    }
+    $1 = static_cast<vallis::chem::io::_ReaderHandle*>(handle_ptr);
+    $2 = $input;
+}
+
+%inline %{
+namespace vallis::chem::io {
+// A new producer capsule over reader_handle, whose Python object is reader_owner.
+PyObject* _reader_producer(_ReaderHandle* reader_handle, PyObject* reader_owner) {
+    if (reader_handle->InBuild()) {
+        throw std::runtime_error(READER_IN_BUILD);
+    }
+    auto producer = std::make_unique<_ReaderHandleProducer>(*reader_handle, reader_owner);
+    PyObject* capsule = PyCapsule_New(
+        static_cast<vallis::chem::detail::RecordProducer*>(producer.get()),
+        READER_PRODUCER_CAPSULE, &_reader_producer_destroy);
+    if (capsule) {
+        producer.release();
+    }
+    return capsule;
+}
+
+// End the hold a capsule from _reader_producer has on its reader. The build that
+// read it must have returned.
+void _reader_producer_release(PyObject* capsule) {
+    if (!PyCapsule_IsValid(capsule, READER_PRODUCER_CAPSULE)) {
+        throw std::runtime_error("MolIO: not a reader producer");
+    }
+    auto* producer = static_cast<vallis::chem::detail::RecordProducer*>(
+        PyCapsule_GetPointer(capsule, READER_PRODUCER_CAPSULE));
+    static_cast<_ReaderHandleProducer*>(producer)->Release();
+}
 }  // namespace vallis::chem::io
 %}
 
@@ -941,6 +1111,16 @@ class Reader:
         with io.read("mols.sdf") as reader:
             for mol in reader:
                 ...
+
+    A reader can also be passed to a batch build such as
+    ``fingerprint.Batch.from_reader``. The build reads it from a worker
+    thread with the GIL released; while it runs, every read or position
+    query on the reader, from any thread, raises ``RuntimeError`` instead of
+    racing the build. Afterwards the reader resumes after the last record
+    the build took, and :meth:`records_reported` and :meth:`record_index`
+    count those records. A build that stops early (``on_error="raise"`` or
+    an interrupt) may have read a few records past the one it stopped on;
+    they stay consumed.
 
     :ivar _handle: Underlying ``_ReaderHandle`` or ``None`` after close.
     :ivar _closed: ``True`` once :meth:`close` has been called.

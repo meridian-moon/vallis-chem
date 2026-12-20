@@ -65,8 +65,8 @@ FINGERPRINT_ARRAY_CASES = [
 ]
 
 
-def _batch(batch_class, make, molecules):
-    return batch_class.from_molecules(molecules, make)
+def _batch(batch_class, molecules):
+    return batch_class.from_molecules(molecules, fingerprint.MorganGenerator())
 
 
 def _base_chain(array):
@@ -109,7 +109,7 @@ def _assert_no_writable_storage(view):
 
 @pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
 def test_batch_view_cannot_be_made_writable(batch_class, make, array, address, aspirin, benzene):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
 
@@ -126,7 +126,7 @@ def test_batch_view_cannot_be_made_writable(batch_class, make, array, address, a
 def test_batch_view_base_cannot_be_made_writable(
     batch_class, make, array, address, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
 
     # Every ndarray in the view's base chain must refuse write access too, or
@@ -142,7 +142,7 @@ def test_batch_view_base_cannot_be_made_writable(
 def test_batch_view_exposes_no_writable_storage(
     batch_class, make, array, address, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
 
@@ -176,7 +176,7 @@ def test_fingerprint_storage_cannot_be_written_through_the_base_chain():
 
 
 def test_batch_view_write_attempt_keeps_cached_popcounts(aspirin, benzene):
-    batch = _batch(fingerprint.Batch, fingerprint.morgan, [aspirin, benzene])
+    batch = _batch(fingerprint.Batch, [aspirin, benzene])
     popcount = batch.pop_count(0)
     view = batch.words
 
@@ -190,7 +190,7 @@ def test_batch_view_write_attempt_keeps_cached_popcounts(aspirin, benzene):
 def test_batch_append_is_refused_while_a_view_is_alive(
     batch_class, make, array, address, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
 
@@ -210,7 +210,7 @@ def test_batch_append_is_refused_while_a_view_is_alive(
 def test_batch_append_is_refused_while_a_derived_view_is_alive(
     batch_class, make, array, address, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     derived = getattr(batch, array)[1:]
 
     with pytest.raises(BufferError):
@@ -226,7 +226,7 @@ def test_batch_append_is_refused_while_a_derived_view_is_alive(
 def test_batch_append_is_refused_until_every_view_is_released(
     batch_class, make, arrays, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     views = [getattr(batch, array) for array in arrays]
 
     while views:
@@ -240,8 +240,8 @@ def test_batch_append_is_refused_until_every_view_is_released(
 
 @pytest.mark.parametrize(("batch_class", "make", "arrays"), BATCH_CASES)
 def test_views_of_one_batch_do_not_block_another(batch_class, make, arrays, aspirin, benzene):
-    first = _batch(batch_class, make, [aspirin, benzene])
-    second = _batch(batch_class, make, [aspirin, benzene])
+    first = _batch(batch_class, [aspirin, benzene])
+    second = _batch(batch_class, [aspirin, benzene])
     views = [getattr(first, array) for array in arrays]
 
     second.append(make(aspirin))
@@ -269,7 +269,7 @@ def test_empty_batch_views_are_read_only_and_block_append(batch_class, make, arr
 
 @pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
 def test_batch_view_outlives_its_batch(batch_class, make, array, address, aspirin, benzene):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     copy = view.copy()
 
@@ -282,7 +282,7 @@ def test_batch_view_outlives_its_batch(batch_class, make, array, address, aspiri
 def test_batch_view_keeps_its_owner_alive_until_released(
     batch_class, make, array, address, aspirin, benzene
 ):
-    batch = _batch(batch_class, make, [aspirin, benzene])
+    batch = _batch(batch_class, [aspirin, benzene])
     owner = weakref.ref(batch)
     derived = getattr(batch, array)[1:]
 

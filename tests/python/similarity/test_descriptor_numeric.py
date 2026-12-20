@@ -403,7 +403,7 @@ def test_cdist_columns_rejects_non_descriptor_batch_inputs():
 
     mol = oechem.OEGraphMol()
     oechem.OESmilesToMol(mol, "CCO")
-    fingerprint_batch = fingerprint.Batch.from_molecules([mol], fingerprint.morgan)
+    fingerprint_batch = fingerprint.Batch.from_molecules([mol], fingerprint.MorganGenerator())
 
     with pytest.raises(TypeError, match="only valid for a descriptor Batch"):
         similarity.pdist(fingerprint_batch, similarity.Metric.euclidean(), columns=["MW"])

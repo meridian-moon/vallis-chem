@@ -55,8 +55,8 @@ def test_batch_reprs_and_len(panel_mols):
     from vallis.chem import fingerprint
 
     dense = fingerprint.Batch.from_molecules(panel_mols, fingerprint.MorganGenerator())
-    count = fingerprint.CountBatch.from_molecules(panel_mols, fingerprint.morgan_count)
-    sparse = fingerprint.SparseBatch.from_molecules(panel_mols, fingerprint.morgan_sparse)
+    count = fingerprint.CountBatch.from_molecules(panel_mols, fingerprint.MorganGenerator())
+    sparse = fingerprint.SparseBatch.from_molecules(panel_mols, fingerprint.MorganGenerator())
 
     assert repr(dense) == "Batch(size=4, num_bits=2048, source_type='Morgan')"
     assert len(dense) == dense.size == 4

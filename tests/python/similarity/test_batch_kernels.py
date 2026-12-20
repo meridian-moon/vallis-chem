@@ -51,7 +51,7 @@ def test_batch_from_molecules_matches_from_fingerprints(panel_mols):
     from vallis.chem import fingerprint
 
     mols = panel_mols
-    direct = fingerprint.Batch.from_molecules(mols, fingerprint.morgan, radius=2)
+    direct = fingerprint.Batch.from_molecules(mols, fingerprint.MorganGenerator(radius=2))
     manual = fingerprint.Batch.from_fingerprints([fingerprint.morgan(m, radius=2) for m in mols])
 
     assert direct.size == manual.size
@@ -63,29 +63,26 @@ def test_batch_from_molecules_forwards_options(panel_mols):
     from vallis.chem import fingerprint
 
     mols = panel_mols
-    ecfp = fingerprint.Batch.from_molecules(mols, fingerprint.morgan, radius=2)
-    fcfp = fingerprint.Batch.from_molecules(mols, fingerprint.morgan, radius=2, use_features=True)
+    ecfp = fingerprint.Batch.from_molecules(mols, fingerprint.MorganGenerator(radius=2))
+    fcfp = fingerprint.Batch.from_molecules(
+        mols, fingerprint.MorganGenerator(radius=2, use_features=True)
+    )
 
     assert not np.array_equal(ecfp.words, fcfp.words)
 
 
-def test_batch_from_molecules_empty_returns_empty_batch():
+def test_batch_from_molecules_empty_returns_empty_batch(panel_mols):
     from vallis.chem import fingerprint
 
-    calls = []
-
-    def spy(mol):
-        calls.append(mol)
-        return fingerprint.morgan(mol)
-
-    batch = fingerprint.Batch.from_molecules([], spy)
+    generator = fingerprint.MorganGenerator()
+    batch = fingerprint.Batch.from_molecules([], generator)
     assert batch.size == 0
-    assert calls == []
+    assert batch.spec == generator.fingerprint(panel_mols[0]).spec
 
 
 def test_batch_from_molecules_rejects_wrong_element_type(panel_mols):
     from vallis.chem import fingerprint
 
     mols = panel_mols
-    with pytest.raises(TypeError, match="must return Fingerprint"):
-        fingerprint.Batch.from_molecules(mols, fingerprint.morgan_count)
+    with pytest.raises(TypeError, match="generator must be a MorganGenerator"):
+        fingerprint.Batch.from_molecules(mols, fingerprint.morgan)

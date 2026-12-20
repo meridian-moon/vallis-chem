@@ -35,7 +35,7 @@ from typing import Any, NamedTuple, NoReturn
 
 import numpy as np
 
-from vallis.chem import _descriptor
+from vallis.chem import _build, _descriptor
 from vallis.chem._descriptor import (
     ATOM_PAIR_PREREQUISITES,
     PREREQUISITE_ALL,
@@ -89,7 +89,6 @@ from vallis.chem._descriptor import (
     ValueType_INTEGER,
     ValueType_STRING,
     kallisto_atom_schema,
-    kallisto_bond_batch,
     kallisto_bond_schema,
     kallisto_bonds,
     mordred,
@@ -1262,6 +1261,66 @@ def _calculator_init(self: Any, sources: Iterable[Any]) -> None:
 
 
 Calculator.__init__ = _calculator_init
+
+# The build docstring paragraphs every descriptor batch builder shares.
+_BUILD_DOC = """
+    The build runs in C++ on ``threads`` worker threads with the GIL released,
+    and the rows come out in input order whatever the thread count.
+
+    An :class:`vallis.chem.io.Reader` is read by the C++ build itself: each
+    row's record index is the record's position in the input, continuing from
+    any records already read from the reader, and while the build runs reading
+    the reader from Python raises ``RuntimeError``. Any other iterable (a list
+    of molecules, say) is read one molecule at a time, each copied while the
+    GIL is held, and its record indices are positions in the iterable,
+    counting from 0. Titles are the molecules' titles.
+
+    Under ``on_error="skip"`` (the default) a molecule whose computation fails,
+    or a record that cannot be read, is left out, so the batch can have fewer
+    rows than the input: ``record_indices()`` maps each row back to its input
+    position. One OpenEye warning lists the skipped records. Under
+    ``on_error="raise"`` the failing record with the lowest index raises
+    :class:`vallis.chem.BuildError`, whose ``record_index`` names it.
+"""
+
+_BUILD_PARAMS = """:param threads: Worker threads; 0 uses one per hardware thread.
+    :param chunk_size: Records handed to a worker at a time.
+    :param on_error: ``"skip"`` or ``"raise"``; see above."""
+
+_BUILD_RAISES = """:raises vallis.chem.BuildError: When a record fails under
+        ``on_error="raise"``.
+    :raises TypeError: When an item of an iterable is not an ``OEMolBase``,
+        whatever ``on_error`` is.
+    :raises ValueError: When ``on_error`` is neither ``"skip"`` nor ``"raise"``,
+        ``chunk_size`` is not positive, ``threads`` is negative, or ``source``
+        is a closed reader.
+    :raises KeyboardInterrupt: When Ctrl-C stops the build, which happens within
+        about 100 ms, after its threads have joined."""
+
+
+def _calculate_batch(
+    self: Any,
+    source: Any,
+    *,
+    threads: int = 0,
+    chunk_size: int = 256,
+    on_error: str = "skip",
+) -> Any:
+    options = _build.build_options(threads, chunk_size, on_error)
+    with _build.build_source(source) as built:
+        return self._calculate_from_source(built, *options)
+
+
+_calculate_batch.__doc__ = f"""Compute a schema-backed batch from a reader or molecules.
+{_BUILD_DOC}
+    :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
+        ``OEMolBase``.
+    {_BUILD_PARAMS}
+    :returns: A new :class:`Batch` with one row per molecule computed.
+    {_BUILD_RAISES}
+    """
+
+Calculator.calculate_batch = _calculate_batch
 Calculator.schema = property(
     lambda self: self._schema_ptr(), doc="Merged, deduplicated schema of every column."
 )
@@ -1423,14 +1482,54 @@ def kallisto_atoms(mol: Any, charge: int | None = None) -> Any:
     return _descriptor.kallisto_atoms(mol, None if charge is None else int(charge))
 
 
-def kallisto_atom_batch(mols: Iterable[Any], charge: int | None = None) -> Any:
-    """Compute kallisto atom descriptors for several molecules.
+def kallisto_atom_batch(
+    source: Any,
+    charge: int | None = None,
+    *,
+    threads: int = 0,
+    chunk_size: int = 256,
+    on_error: str = "skip",
+) -> Any:
+    options = _build.build_options(threads, chunk_size, on_error)
+    charge = None if charge is None else int(charge)
+    with _build.build_source(source) as built:
+        return _descriptor._kallisto_atom_batch_from_source(built, charge, *options)
 
-    :param mols: OpenEye molecules.
+
+kallisto_atom_batch.__doc__ = f"""Compute kallisto atom descriptors for a reader or molecules.
+
+    A molecule the kallisto source cannot describe (not 3D, or an element past
+    radon) gives an empty segment rather than a failure.
+{_BUILD_DOC}
+    :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
+        ``OEMolBase``.
     :param charge: Molecular charge override applied to every molecule.
-    :returns: An :class:`AtomBatch` with one segment per molecule.
+    {_BUILD_PARAMS}
+    :returns: A new :class:`AtomBatch` with one segment per molecule computed.
+    {_BUILD_RAISES}
     """
-    return _descriptor._kallisto_atom_batch(mols, None if charge is None else int(charge))
+
+
+def kallisto_bond_batch(
+    source: Any,
+    *,
+    threads: int = 0,
+    chunk_size: int = 256,
+    on_error: str = "skip",
+) -> Any:
+    options = _build.build_options(threads, chunk_size, on_error)
+    with _build.build_source(source) as built:
+        return _descriptor._kallisto_bond_batch_from_source(built, *options)
+
+
+kallisto_bond_batch.__doc__ = f"""Compute kallisto bond descriptors for a reader or molecules.
+{_BUILD_DOC}
+    :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
+        ``OEMolBase``.
+    {_BUILD_PARAMS}
+    :returns: A new :class:`BondBatch` with one segment per molecule computed.
+    {_BUILD_RAISES}
+    """
 
 
 def _segment_bounds(batch: Any, index: int) -> tuple[int, int]:

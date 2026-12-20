@@ -1,0 +1,109 @@
+"""Shared pieces of the batch builds that read an io reader or an iterable.
+
+The fingerprint and descriptor extensions raise :class:`BuildError` from C++ by
+importing this module, so both raise the one class that :mod:`vallis.chem`
+exports. The helpers turn the Python arguments of ``from_reader`` and
+``calculate_batch`` into the values their extension functions take.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from numbers import Integral
+from typing import Any
+
+__all__ = ["BuildError"]
+
+
+class BuildError(RuntimeError):
+    """A record failed while a batch was built with ``on_error="raise"``.
+
+    When several records fail, the error names the one with the lowest record
+    index, whatever the thread count.
+
+    :ivar record_index: The failing record's position in the input.
+    """
+
+    def __init__(self, message: str, record_index: int) -> None:
+        """Create the error for one record.
+
+        :param message: The full message, which names the record.
+        :param record_index: The failing record's position in the input.
+        """
+        super().__init__(message)
+        self.record_index = record_index
+
+    def __reduce__(self) -> tuple[type[BuildError], tuple[str, int]]:
+        # RuntimeError would pickle only the message, and __init__ needs both.
+        return type(self), (str(self), self.record_index)
+
+
+def _count(name: str, value: Any, *, positive: bool) -> int:
+    """Validate a thread count or chunk size.
+
+    :param name: The keyword's name, for the messages.
+    :param value: The value given.
+    :param positive: Whether zero is refused as well as negative values.
+    :returns: The value as an ``int``.
+    :raises TypeError: When ``value`` is not an integer.
+    :raises ValueError: When ``value`` is out of range.
+    """
+    if isinstance(value, bool) or not isinstance(value, Integral):
+        raise TypeError(f"{name} must be an integer, not {type(value).__name__}.")
+    number = int(value)
+    if number < 0 or (positive and number == 0):
+        bound = "greater than zero" if positive else "zero or greater"
+        raise ValueError(f"{name} must be {bound}, got {number}.")
+    return number
+
+
+def build_options(threads: Any, chunk_size: Any, on_error: Any) -> tuple[int, int, bool]:
+    """Validate the build keywords shared by every batch builder.
+
+    :param threads: Worker threads; 0 uses one per hardware thread.
+    :param chunk_size: Records handed to a worker at a time.
+    :param on_error: ``"skip"`` or ``"raise"``.
+    :returns: ``(threads, chunk_size, raise_errors)`` for the extension function.
+    :raises TypeError: When ``threads`` or ``chunk_size`` is not an integer.
+    :raises ValueError: When a value is out of range or ``on_error`` is neither
+        ``"skip"`` nor ``"raise"``.
+    """
+    if not isinstance(on_error, str) or on_error not in ("skip", "raise"):
+        raise ValueError(f'on_error must be "skip" or "raise", got {on_error!r}.')
+    return (
+        _count("threads", threads, positive=False),
+        _count("chunk_size", chunk_size, positive=True),
+        on_error == "raise",
+    )
+
+
+@contextmanager
+def build_source(source: Any) -> Iterator[Any]:
+    """Give what an extension build function takes for ``source``.
+
+    An :class:`vallis.chem.io.Reader` becomes a producer that the C++ build
+    reads through the reader's own handle, so the build runs without the GIL
+    and continues the reader's record indices. The reader refuses to be read
+    from Python until the ``with`` block ends, which releases the producer even
+    when a traceback still holds it. Any other object is given unchanged and
+    read as an iterable of molecules.
+
+    :param source: An io reader, or an iterable of ``OEMolBase``.
+    :returns: A context manager giving a producer capsule, or ``source``.
+    :raises ValueError: When ``source`` is a closed reader.
+    :raises RuntimeError: When another build is reading ``source``.
+    """
+    from vallis.chem import _io
+
+    if not isinstance(source, _io.Reader):
+        yield source
+        return
+    handle = source._handle
+    if handle is None:
+        raise ValueError("I/O operation on closed reader")
+    producer = _io._reader_producer(handle)
+    try:
+        yield producer
+    finally:
+        _io._reader_producer_release(producer)

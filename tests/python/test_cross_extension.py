@@ -86,20 +86,11 @@ def test_mismatched_specs_raise_value_error(mols):
 # ============================================================================
 
 
-@pytest.mark.parametrize(
-    ("batch_name", "make"),
-    [
-        ("Batch", "MorganGenerator"),
-        ("CountBatch", "morgan_count"),
-        ("SparseBatch", "morgan_sparse"),
-    ],
-)
-def test_fingerprint_from_molecules_keeps_titles_and_positions(mols, batch_name, make):
+@pytest.mark.parametrize("batch_name", ["Batch", "CountBatch", "SparseBatch"])
+def test_fingerprint_from_molecules_keeps_titles_and_positions(mols, batch_name):
     from vallis.chem import fingerprint
 
-    generator = getattr(fingerprint, make)
-    if isinstance(generator, type):
-        generator = generator()
+    generator = fingerprint.MorganGenerator()
     batch = getattr(fingerprint, batch_name).from_molecules(mols, generator)
 
     assert batch.titles() == TITLES
