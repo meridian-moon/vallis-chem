@@ -286,6 +286,35 @@ const ArrowArray& child(const ArrowArray& array, std::int64_t index) {
     return *array.children[index];
 }
 
+/// One node of an export: the record batch itself (column -1), a top-level column, or
+/// that column's list value child.
+struct ExportNode {
+    std::int64_t column = -1;
+    bool value_child = false;
+
+    template <typename Node>
+    Node& In(Node& batch) const {
+        if (column < 0) {
+            return batch;
+        }
+        Node& node = *batch.children[column];
+        return value_child ? *node.children[0] : node;
+    }
+};
+
+/// Expect FromArrow to reject \p batch's export when \p node is marked dictionary-encoded,
+/// once in its schema alone and once in its array alone. The dictionaries are never read.
+template <typename BatchType>
+void expect_dictionary_rejected(const BatchType& batch, ExportNode node,
+                                const std::string& expected) {
+    static ArrowSchema dictionary_schema{};
+    static ArrowArray dictionary_array{};
+    expect_rejected(
+        batch, [node](ArrowArray& a) { node.In(a).dictionary = &dictionary_array; }, expected);
+    expect_rejected(batch, {}, expected,
+                    [node](ArrowSchema& s) { node.In(s).dictionary = &dictionary_schema; });
+}
+
 } // namespace
 
 TEST(FingerprintArrow, ExportedStreamStaysValidAfterBatchIsDestroyed) {
@@ -659,6 +688,77 @@ TEST(FingerprintArrow, FromArrowRejectsNegativeLengthsAndOffsets) {
         sparse_batch(), [](ArrowArray& a) { values_array(a, 2).length = -1; }, "indices");
     expect_rejected(
         dense_batch(), [](ArrowArray& a) { values_array(a, 2).offset = -1; }, "fingerprint");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsDictionaryEncodedColumns) {
+    // A dictionary-encoded array's format is its index type, so uint64 indices into a
+    // uint64 dictionary carry format "L"; reading them as values would return indices.
+    expect_dictionary_rejected(dense_batch(), {0, false}, "record_index");
+    expect_dictionary_rejected(dense_batch(), {1, false}, "title");
+    expect_dictionary_rejected(dense_batch(), {2, false}, "fingerprint");
+    expect_dictionary_rejected(dense_batch(), {2, true}, "fingerprint");
+    expect_dictionary_rejected(sparse_batch(), {2, false}, "indices");
+    expect_dictionary_rejected(sparse_batch(), {2, true}, "indices");
+    expect_dictionary_rejected(count_batch(), {2, false}, "indices");
+    expect_dictionary_rejected(count_batch(), {2, true}, "indices");
+    expect_dictionary_rejected(count_batch(), {3, false}, "counts");
+    expect_dictionary_rejected(count_batch(), {3, true}, "counts");
+    expect_dictionary_rejected(dense_batch(), {}, "(record batch)");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsSchemaChildCountsThatDoNotMatchTheType) {
+    // A primitive or string type has no children and a list has one, in the schema as
+    // well as in the array. Each borrowed child table is long enough for its new count.
+    expect_rejected(dense_batch(), {}, "record_index", [](ArrowSchema& s) {
+        s.children[0]->n_children = 1;
+        s.children[0]->children = s.children[2]->children;
+    });
+    expect_rejected(dense_batch(), {}, "title", [](ArrowSchema& s) {
+        s.children[1]->n_children = 1;
+        s.children[1]->children = s.children[2]->children;
+    });
+    expect_rejected(dense_batch(), {}, "fingerprint", [](ArrowSchema& s) {
+        s.children[2]->children[0]->n_children = 1;
+        s.children[2]->children[0]->children = s.children[2]->children;
+    });
+    expect_rejected(sparse_batch(), {}, "indices", [](ArrowSchema& s) {
+        s.children[2]->children[0]->n_children = 1;
+        s.children[2]->children[0]->children = s.children[2]->children;
+    });
+    expect_rejected(count_batch(), {}, "counts", [](ArrowSchema& s) {
+        s.children[3]->children[0]->n_children = 1;
+        s.children[3]->children[0]->children = s.children[3]->children;
+    });
+    expect_rejected(dense_batch(), {}, "fingerprint", [](ArrowSchema& s) {
+        s.children[2]->n_children = 2;
+        s.children[2]->children = s.children;
+    });
+    // The record batch's array and its schema must agree on the column count.
+    expect_rejected(dense_batch(), {}, "(record batch)", [](ArrowSchema& s) { s.n_children = 2; });
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.n_children = 2; }, "(record batch)");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsAnotherPhysicalType) {
+    // Formats are compared exactly: a type of another width, offset size or list size
+    // gives the same bytes another meaning.
+    auto format = [](ExportNode node, const char* value) {
+        return [node, value](ArrowSchema& s) { node.In(s).format = value; };
+    };
+    expect_rejected(dense_batch(), {}, "record_index", format({0, false}, "l"));
+    expect_rejected(dense_batch(), {}, "title", format({1, false}, "u"));
+    expect_rejected(dense_batch(), {}, "fingerprint", format({2, false}, "+w:4"));
+    expect_rejected(dense_batch(), {}, "fingerprint", format({2, true}, "l"));
+    expect_rejected(sparse_batch(), {}, "indices", format({2, false}, "+l"));
+    expect_rejected(sparse_batch(), {}, "indices", format({2, true}, "i"));
+    expect_rejected(count_batch(), {}, "counts", format({3, true}, "L"));
+    expect_rejected(dense_batch(), {}, "struct", format({}, "+us:0,1,2"));
+    expect_rejected(dense_batch(), {}, "struct", format({}, nullptr));
+}
+
+TEST(FingerprintArrow, FromArrowRejectsADuplicatedColumn) {
+    // Arrow allows two fields of one name; which of them holds the data is ambiguous.
+    expect_rejected(dense_batch(), {}, "'record_index' appears more than once",
+                    [](ArrowSchema& s) { s.children[1]->name = "record_index"; });
 }
 
 TEST(FingerprintArrow, ToArrowRejectsSpecStringsThatAreNotUtf8) {

@@ -187,6 +187,19 @@ def test_from_arrow_rejects_a_table_with_nulls(mols):
         fingerprint.Batch.from_arrow(table.set_column(1, "title", titles))
 
 
+def test_from_arrow_rejects_a_dictionary_encoded_column(mols):
+    # With uint64 indices the column has the format of a plain uint64 column, so
+    # only its dictionary says that the values are indices.
+    table = pa.table(build("dense", mols))
+    encoded = (
+        table.column("record_index")
+        .dictionary_encode()
+        .cast(pa.dictionary(pa.uint64(), pa.uint64()))
+    )
+    with pytest.raises(ValueError, match="record_index"):
+        fingerprint.Batch.from_arrow(table.set_column(0, "record_index", encoded))
+
+
 def test_from_arrow_needs_an_arrow_stream():
     with pytest.raises(TypeError, match="__arrow_c_stream__"):
         fingerprint.Batch.from_arrow(object())

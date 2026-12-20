@@ -164,10 +164,11 @@ public:
     /// \throws std::invalid_argument: When the stream is invalid, its schema has no
     ///     \c vallis.fingerprint_spec_json metadata ("missing vallis.fingerprint_spec_json
     ///     metadata"), another \c vallis.format_version, a spec that does not parse or
-    ///     does not suit this batch type, a column missing or of another type, a null
-    ///     value, a malformed array (a missing buffer, child or validity bitmap, a
-    ///     buffer or child count that does not suit its type, or a length or offset
-    ///     that is negative or out of range), or a row the batch rejects.
+    ///     does not suit this batch type, a column missing, repeated, dictionary-encoded
+    ///     or of another type (at any level of a list), a null value, a malformed array
+    ///     (a missing buffer, child or validity bitmap, a buffer or child count, in the
+    ///     array or its schema, that does not suit its type, or a length or offset that
+    ///     is negative or out of range), or a row the batch rejects.
     /// \throws std::runtime_error: When the stream's producer reports an error.
     static SparseBatch FromArrow(io::ArrowStream&& stream);
 

@@ -108,7 +108,7 @@ public:
     /// \brief Take \p stream and read its schema, which must be a struct.
     ///
     /// \throws std::invalid_argument: When the stream is invalid, or its schema is not a
-    ///     struct or has a missing or null field.
+    ///     struct, is dictionary-encoded or has a missing or null field.
     /// \throws std::runtime_error: When the producer fails.
     explicit ArrowStreamReader(io::ArrowStream&& stream);
 
@@ -122,9 +122,9 @@ public:
     ///
     /// \returns False at the end of the stream.
     /// \throws std::invalid_argument: When the batch is not a well-formed struct array
-    ///     (one buffer, a child table of the schema's field count with no null child, a
-    ///     non-negative length and offset, a null count its bitmap supports) or holds a
-    ///     null row.
+    ///     (one buffer, a child table of the schema's field count with no null child, no
+    ///     dictionary, a non-negative length and offset, a null count its bitmap
+    ///     supports) or holds a null row.
     /// \throws std::runtime_error: When the producer fails.
     bool Next(ArrowArrayHolder& out);
 
@@ -151,10 +151,16 @@ struct ArrowColumn {
 /// Only the column's length and offset are checked here; the accessors below check its
 /// layout and nulls before reading it.
 ///
-/// \throws std::invalid_argument: When no field has that name, or the column has a
-///     negative or overflowing length or offset or is shorter than the batch.
+/// \throws std::invalid_argument: When no field or more than one field has that name, or
+///     the column has a negative or overflowing length or offset or is shorter than the
+///     batch.
 ArrowColumn find_arrow_column(const ArrowSchema& schema, const ArrowArray& batch,
                               std::string_view name);
+
+// In the accessors below a column "has another type" when its format, or a list's value
+// format, differs in any character, when the column or a list's value child is
+// dictionary-encoded in its schema or its array, or when a schema's child count is not
+// the type's (none for a primitive or string, one for a list).
 
 /// \brief Return the values of a \c uint64 column ("L"), starting at its first row.
 ///
