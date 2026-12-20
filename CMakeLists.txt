@@ -154,7 +154,7 @@ if(NOT TARGET OpenEye::OEMolProp)
     )
 endif()
 
-# Private static Arrow for the descriptor module's Arrow and Parquet code.
+# Private static Arrow for table I/O (io) and the descriptor module's Arrow code.
 include(cmake/VallisArrow.cmake)
 
 # The mmCIF reader needs zlib. FindOpenEye defines ZLIB::ZLIB everywhere
@@ -191,6 +191,8 @@ set(VALLIS_CHEM_MODULES io health fingerprint descriptor similarity)
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
     src/io/oechem_handler.cpp
+    src/io/arrow_stream.cpp
+    src/io/table.cpp
     src/io/mol_range.cpp
     src/io/read.cpp
     src/io/write.cpp
@@ -266,7 +268,7 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/detail/record_producer.cpp
 )
 
-# The Arrow sources (VALLIS_CHEM_descriptor_ARROW_SOURCES) build separately;
+# The Arrow sources (VALLIS_CHEM_<module>_ARROW_SOURCES) build separately;
 # see vallis_chem_arrow_objects below. src/detail/linear_algebra.cpp serves
 # descriptor and similarity alike and is listed here, with its first user.
 set(VALLIS_CHEM_descriptor_SOURCES
@@ -295,6 +297,13 @@ set(VALLIS_CHEM_descriptor_SOURCES
     src/detail/linear_algebra.cpp
 )
 
+# Each module's sources that include Arrow headers; they build in
+# vallis_chem_arrow_objects below. io's table.cpp holds the exported
+# read_table/write_table and calls the Arrow code in table_arrow.cpp.
+set(VALLIS_CHEM_io_ARROW_SOURCES
+    src/io/table_arrow.cpp
+)
+
 set(VALLIS_CHEM_descriptor_ARROW_SOURCES
     src/descriptor/arrow.cpp
     src/descriptor/atom_arrow.cpp
@@ -307,8 +316,10 @@ set(VALLIS_CHEM_similarity_SOURCES
 )
 
 set(VALLIS_CHEM_SOURCES)
+set(VALLIS_CHEM_ARROW_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
     list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_${_module}_SOURCES})
+    list(APPEND VALLIS_CHEM_ARROW_SOURCES ${VALLIS_CHEM_${_module}_ARROW_SOURCES})
 endforeach()
 
 # Sources that include Arrow headers compile apart, with hidden visibility.
@@ -317,8 +328,10 @@ endforeach()
 # headers) would otherwise be exported with it; vallis_link_arrow_private
 # hides only the symbols that come from the Arrow archives. The functions
 # these files define are therefore not exported either, which is why the
-# tests that call them link this library themselves (tests/cpp/descriptor).
-add_library(vallis_chem_arrow_objects OBJECT ${VALLIS_CHEM_descriptor_ARROW_SOURCES})
+# tests that call them link this library themselves (tests/cpp/descriptor),
+# and why a public function backed by Arrow is defined in an ordinary source
+# that calls into these (io's table.cpp and table_arrow.cpp).
+add_library(vallis_chem_arrow_objects OBJECT ${VALLIS_CHEM_ARROW_SOURCES})
 set_target_properties(vallis_chem_arrow_objects PROPERTIES
     POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden

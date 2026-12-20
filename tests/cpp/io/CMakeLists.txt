@@ -11,6 +11,7 @@ add_executable(vallis_chem_io_tests
     test_exceptions.cpp
     test_serialize.cpp
     test_read_status.cpp
+    test_table.cpp
     structure/test_structure.cpp
     structure/test_cif_table.cpp
     structure/test_pdb_records_core.cpp

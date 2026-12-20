@@ -14,6 +14,8 @@ from vallis.chem._io import (
     CONF_TEST_DEFAULT,
     CONF_TEST_ISOMERIC,
     CONF_TEST_OMEGA,
+    ArrowStream,
+    Compression,
     Error,
     FileError,
     FormatError,
@@ -47,7 +49,9 @@ from vallis.chem._io import (
     _resolve_format,
     _WriterHandle,  # noqa: F401
     filter,
+    read_table,
     transform,
+    write_table,
 )
 from vallis.chem._io import formats as _cpp_formats
 from vallis.chem._io import read as _cpp_read
@@ -483,6 +487,8 @@ __all__ = [
     "CONF_TEST_DEFAULT",
     "CONF_TEST_ISOMERIC",
     "CONF_TEST_OMEGA",
+    "ArrowStream",
+    "Compression",
     "Error",
     "FileError",
     "FormatError",
@@ -499,9 +505,11 @@ __all__ = [
     "from_string",
     "from_string_into",
     "read",
+    "read_table",
     "register_handler",
     "to_bytes",
     "to_string",
     "transform",
     "write",
+    "write_table",
 ]

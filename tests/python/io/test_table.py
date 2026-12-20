@@ -1,0 +1,238 @@
+"""Tests for Arrow and Parquet table I/O: io.write_table, io.read_table, io.ArrowStream."""
+
+import subprocess
+import sys
+
+import pytest
+
+pa = pytest.importorskip("pyarrow")
+pl = pytest.importorskip("polars")
+pq = pytest.importorskip("pyarrow.parquet")
+
+from vallis.chem import io  # noqa: E402
+
+
+def _fixture_table():
+    """A table with nulls, the identity column types, and schema metadata."""
+    schema = pa.schema(
+        [
+            pa.field("record_index", pa.uint64()),
+            pa.field("title", pa.large_string()),
+            pa.field("value", pa.float64()),
+        ],
+        metadata={"vallis.format_version": "1"},
+    )
+    return pa.table(
+        {
+            "record_index": pa.array([0, 2, 5], pa.uint64()),
+            "title": pa.array(["a", None, "c"], pa.large_string()),
+            "value": pa.array([1.5, 2.5, None], pa.float64()),
+        },
+        schema=schema,
+    )
+
+
+def test_write_table_accepts_pyarrow_and_polars(tmp_path):
+    io.write_table(tmp_path / "a.parquet", pa.table({"x": [1, 2]}))
+    io.write_table(tmp_path / "b.arrow", pl.DataFrame({"x": [1, 2]}))
+    assert pa.table(io.read_table(tmp_path / "a.parquet")).column("x").to_pylist() == [1, 2]
+    assert pl.from_arrow(pa.table(io.read_table(tmp_path / "b.arrow"))).shape == (2, 1)
+
+
+def test_read_table_stream_can_be_consumed_once(tmp_path):
+    path = tmp_path / "a.parquet"
+    io.write_table(path, pa.table({"x": [1, 2]}))
+    stream = io.read_table(path)
+    assert isinstance(stream, io.ArrowStream)
+    assert stream.valid()
+    assert pa.table(stream).num_rows == 2
+    assert not stream.valid()
+    with pytest.raises(ValueError, match="consumed"):
+        stream.__arrow_c_stream__()
+    with pytest.raises(ValueError, match="consumed"):
+        pa.table(stream)
+
+
+def test_write_table_rejects_objects_without_the_protocol(tmp_path):
+    with pytest.raises(TypeError, match="__arrow_c_stream__"):
+        io.write_table(tmp_path / "a.parquet", [1, 2, 3])
+    with pytest.raises(TypeError, match="__arrow_c_stream__"):
+        io.write_table(tmp_path / "a.parquet", {"x": [1, 2]})
+    assert not (tmp_path / "a.parquet").exists()
+
+
+@pytest.mark.parametrize("name", ["t.parquet", "t.arrow", "t.feather", "T.PARQUET", "T.Feather"])
+def test_round_trip_keeps_values_nulls_types_and_metadata(tmp_path, name):
+    table = _fixture_table()
+    io.write_table(tmp_path / name, table)
+    back = pa.table(io.read_table(tmp_path / name))
+    assert back.equals(table, check_metadata=True)
+
+
+def test_write_table_accepts_string_paths_and_streams_from_read_table(tmp_path):
+    source = str(tmp_path / "a.parquet")
+    io.write_table(source, _fixture_table())
+    # An io.ArrowStream is itself an __arrow_c_stream__ producer.
+    io.write_table(tmp_path / "b.feather", io.read_table(source))
+    assert pa.table(io.read_table(tmp_path / "b.feather")).equals(_fixture_table())
+
+
+@pytest.mark.parametrize(
+    "compression", ["none", "zstd", "lz4", "snappy", "ZSTD", io.Compression.LZ4]
+)
+def test_parquet_compression(tmp_path, compression):
+    path = tmp_path / "a.parquet"
+    io.write_table(path, _fixture_table(), compression=compression)
+    expected = str(compression.name if isinstance(compression, io.Compression) else compression)
+    codec = pq.ParquetFile(path).metadata.row_group(0).column(0).compression
+    # pyarrow names Parquet's LZ4_RAW "LZ4", as it does for its own lz4 writes.
+    assert codec.lower() == {"none": "uncompressed"}.get(expected.lower(), expected.lower())
+    assert pa.table(io.read_table(path)).equals(_fixture_table())
+
+
+@pytest.mark.parametrize("compression", ["none", "zstd", "lz4"])
+def test_ipc_compression(tmp_path, compression):
+    path = tmp_path / "a.arrow"
+    io.write_table(path, _fixture_table(), compression=compression)
+    assert pa.table(io.read_table(path)).equals(_fixture_table())
+
+
+def test_snappy_ipc_is_value_error(tmp_path):
+    with pytest.raises(ValueError, match=r"(?i)snappy"):
+        io.write_table(tmp_path / "a.arrow", _fixture_table(), compression="snappy")
+
+
+def test_unknown_compression_is_value_error(tmp_path):
+    with pytest.raises(ValueError, match="brotli"):
+        io.write_table(tmp_path / "a.parquet", _fixture_table(), compression="brotli")
+
+
+@pytest.mark.parametrize("row_group_size", [0, -1])
+def test_non_positive_row_group_size_is_value_error(tmp_path, row_group_size):
+    with pytest.raises(ValueError, match="row_group_size"):
+        io.write_table(tmp_path / "a.parquet", _fixture_table(), row_group_size=row_group_size)
+
+
+def test_row_group_size_sets_parquet_row_groups(tmp_path):
+    path = tmp_path / "a.parquet"
+    io.write_table(path, pa.table({"x": list(range(10))}), row_group_size=4)
+    assert pq.ParquetFile(path).metadata.num_row_groups == 3
+
+
+def test_unknown_extension_is_format_error(tmp_path):
+    with pytest.raises(io.FormatError, match=r"\.parquet"):
+        io.write_table(tmp_path / "a.csv", _fixture_table())
+    with pytest.raises(io.FormatError, match=r"\.feather"):
+        io.read_table(tmp_path / "a.csv")
+
+
+def test_read_of_missing_file_is_file_error(tmp_path):
+    with pytest.raises(io.FileError):
+        io.read_table(tmp_path / "missing.parquet")
+
+
+def test_molecule_read_and_write_of_a_table_path_point_to_the_table_functions(tmp_path):
+    with pytest.raises(io.FormatError, match="read_table"):
+        io.read(tmp_path / "a.parquet")
+    with pytest.raises(io.FormatError, match="write_table"):
+        io.write(tmp_path / "a.feather")
+
+
+def test_producer_error_mid_stream_is_file_error_with_its_message(tmp_path):
+    schema = pa.schema([pa.field("x", pa.int64())])
+
+    def batches():
+        yield pa.record_batch({"x": [1, 2]}, schema=schema)
+        raise RuntimeError("producer broke")
+
+    reader = pa.RecordBatchReader.from_batches(schema, batches())
+    with pytest.raises(io.FileError, match="producer broke"):
+        io.write_table(tmp_path / "a.parquet", reader)
+
+
+def test_requested_schema_matching_or_differing_only_in_type_is_accepted(tmp_path):
+    path = tmp_path / "a.parquet"
+    io.write_table(path, _fixture_table())
+    same = io.read_table(path)
+    reader = pa.RecordBatchReader._import_from_c_capsule(
+        same.__arrow_c_stream__(_fixture_table().schema.__arrow_c_schema__())
+    )
+    assert reader.read_all().equals(_fixture_table())
+
+    # The producer cannot cast, so a request that differs only in types
+    # returns the stream in its own schema, as the protocol allows.
+    other_types = pa.schema([(f.name, pa.string()) for f in _fixture_table().schema])
+    capsule = io.read_table(path).__arrow_c_stream__(other_types.__arrow_c_schema__())
+    assert pa.RecordBatchReader._import_from_c_capsule(capsule).schema == _fixture_table().schema
+
+
+def test_requested_schema_with_other_fields_is_value_error(tmp_path):
+    path = tmp_path / "a.parquet"
+    io.write_table(path, _fixture_table())
+    stream = io.read_table(path)
+    with pytest.raises(ValueError, match="fields"):
+        stream.__arrow_c_stream__(pa.schema([("x", pa.int64())]).__arrow_c_schema__())
+    renamed = pa.schema([("a", pa.uint64()), ("b", pa.large_string()), ("c", pa.float64())])
+    with pytest.raises(ValueError, match="fields"):
+        stream.__arrow_c_stream__(renamed.__arrow_c_schema__())
+    # A rejected request leaves the stream unconsumed.
+    assert stream.valid()
+    with pytest.raises(TypeError):
+        stream.__arrow_c_stream__("not a capsule")
+    assert pa.table(stream).equals(_fixture_table())
+
+
+def test_unconsumed_capsule_is_released(tmp_path):
+    path = tmp_path / "a.parquet"
+    io.write_table(path, _fixture_table())
+    stream = io.read_table(path)
+    capsule = stream.__arrow_c_stream__()
+    assert not stream.valid()
+    del capsule  # the capsule destructor releases the stream
+    del stream
+
+
+# Run in a child process so a regression shows as a timeout, not a hung suite.
+# The writer reads its batches natively from a pipe that a Python thread
+# fills; that thread can only run if write_table released the GIL.
+_GIL_SCRIPT = r"""
+import os, sys, threading, time
+import pyarrow as pa
+from vallis.chem import io
+
+table = pa.table({"x": [1, 2, 3]})
+sink = pa.BufferOutputStream()
+with pa.ipc.new_stream(sink, table.schema) as writer:
+    writer.write_table(table)
+payload = sink.getvalue().to_pybytes()
+schema_sink = pa.BufferOutputStream()
+pa.ipc.new_stream(schema_sink, table.schema).close()
+schema_len = len(schema_sink.getvalue().to_pybytes()) - 8  # minus end-of-stream
+
+read_fd, write_fd = os.pipe()
+os.write(write_fd, payload[:schema_len])
+reader = pa.ipc.open_stream(pa.OSFile(f"/dev/fd/{read_fd}"))
+
+def feed():
+    time.sleep(0.1)
+    os.write(write_fd, payload[schema_len:])
+    os.close(write_fd)
+
+threading.Thread(target=feed).start()
+io.write_table(sys.argv[1], reader)
+assert pa.table(io.read_table(sys.argv[1])).num_rows == 3
+print("ok")
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs /dev/fd")
+def test_write_table_releases_the_gil(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-c", _GIL_SCRIPT, str(tmp_path / "a.parquet")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"

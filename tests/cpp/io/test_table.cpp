@@ -1,0 +1,512 @@
+/// \file test_table.cpp
+/// \brief Tests for io::ArrowStream and table I/O (read_table/write_table).
+///
+/// The fixtures are built and read back through the Arrow C stream interface
+/// by hand, with no Arrow headers, because that is all a caller of the public
+/// API has: the test exercises exactly what vallis-bio and the batches see.
+
+#include <gtest/gtest.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "vallis/chem/io/arrow_stream.h"
+#include "vallis/chem/io/exceptions.h"
+#include "vallis/chem/io/read.h"
+#include "vallis/chem/io/table.h"
+#include "vallis/chem/io/write.h"
+
+namespace io = vallis::chem::io;
+
+namespace {
+
+// ---------------------------------------------------------------------------
+// A hand-built producer: one record batch of struct<x: int64, name: utf8>
+// with x = [1, null, 3] and name = ["a", "bc", null].
+// ---------------------------------------------------------------------------
+
+struct SchemaData {
+    std::string format;
+    std::string name;
+    std::vector<ArrowSchema*> children;
+};
+
+void release_schema(ArrowSchema* schema) {
+    auto* data = static_cast<SchemaData*>(schema->private_data);
+    for (ArrowSchema* child : data->children) {
+        // A consumer may move a child out, leaving its release null.
+        if (child->release != nullptr) child->release(child);
+        delete child;
+    }
+    delete data;
+    schema->release = nullptr;
+}
+
+void make_schema(ArrowSchema* out, const std::string& format, const std::string& name,
+                 std::int64_t flags, std::vector<ArrowSchema*> children = {}) {
+    auto* data = new SchemaData{format, name, std::move(children)};
+    out->format = data->format.c_str();
+    out->name = data->name.c_str();
+    out->metadata = nullptr;
+    out->flags = flags;
+    out->n_children = static_cast<std::int64_t>(data->children.size());
+    out->children = data->children.empty() ? nullptr : data->children.data();
+    out->dictionary = nullptr;
+    out->release = &release_schema;
+    out->private_data = data;
+}
+
+struct ArrayData {
+    std::vector<std::vector<std::uint8_t>> storage;
+    std::vector<const void*> buffers;
+    std::vector<ArrowArray*> children;
+};
+
+void release_array(ArrowArray* array) {
+    auto* data = static_cast<ArrayData*>(array->private_data);
+    for (ArrowArray* child : data->children) {
+        if (child->release != nullptr) child->release(child);
+        delete child;
+    }
+    delete data;
+    array->release = nullptr;
+}
+
+/// Fill `out` with an array whose buffers are copies of `storage`; an empty
+/// storage entry stands for a null buffer (no validity bitmap).
+void make_array(ArrowArray* out, std::int64_t length, std::int64_t null_count,
+                std::vector<std::vector<std::uint8_t>> storage,
+                std::vector<ArrowArray*> children = {}) {
+    auto* data = new ArrayData{std::move(storage), {}, std::move(children)};
+    for (const auto& buffer : data->storage) {
+        data->buffers.push_back(buffer.empty() ? nullptr : buffer.data());
+    }
+    out->length = length;
+    out->null_count = null_count;
+    out->offset = 0;
+    out->n_buffers = static_cast<std::int64_t>(data->buffers.size());
+    out->n_children = static_cast<std::int64_t>(data->children.size());
+    out->buffers = data->buffers.data();
+    out->children = data->children.empty() ? nullptr : data->children.data();
+    out->dictionary = nullptr;
+    out->release = &release_array;
+    out->private_data = data;
+}
+
+template <typename T>
+std::vector<std::uint8_t> bytes_of(const std::vector<T>& values) {
+    std::vector<std::uint8_t> out(values.size() * sizeof(T));
+    std::memcpy(out.data(), values.data(), out.size());
+    return out;
+}
+
+void make_fixture_schema(ArrowSchema* out) {
+    auto* x = new ArrowSchema;
+    make_schema(x, "l", "x", ARROW_FLAG_NULLABLE);
+    auto* name = new ArrowSchema;
+    make_schema(name, "u", "name", ARROW_FLAG_NULLABLE);
+    make_schema(out, "+s", "", 0, {x, name});
+}
+
+void make_fixture_batch(ArrowArray* out) {
+    auto* x = new ArrowArray;
+    make_array(x, 3, 1, {{0b101}, bytes_of(std::vector<std::int64_t>{1, 0, 3})});
+    auto* name = new ArrowArray;
+    make_array(name, 3, 1,
+               {{0b011}, bytes_of(std::vector<std::int32_t>{0, 1, 3, 3}),
+                bytes_of(std::vector<char>{'a', 'b', 'c'})});
+    make_array(out, 3, 0, {{}}, {x, name});
+}
+
+/// Producer state. `release_count`, when set, counts calls to release;
+/// `fail_next` makes get_next fail, as a producer hitting an error mid-stream.
+struct StreamState {
+    bool sent = false;
+    bool fail_next = false;
+    int* release_count = nullptr;
+};
+
+int stream_get_schema(ArrowArrayStream*, ArrowSchema* out) {
+    make_fixture_schema(out);
+    return 0;
+}
+
+int stream_get_next(ArrowArrayStream* stream, ArrowArray* out) {
+    auto* state = static_cast<StreamState*>(stream->private_data);
+    if (state->fail_next) return EIO;
+    if (state->sent) {
+        out->release = nullptr;  // end of stream
+        return 0;
+    }
+    state->sent = true;
+    make_fixture_batch(out);
+    return 0;
+}
+
+const char* stream_get_last_error(ArrowArrayStream* stream) {
+    auto* state = static_cast<StreamState*>(stream->private_data);
+    return state->fail_next ? "fixture producer failed" : nullptr;
+}
+
+void stream_release(ArrowArrayStream* stream) {
+    auto* state = static_cast<StreamState*>(stream->private_data);
+    if (state->release_count != nullptr) ++*state->release_count;
+    delete state;
+    stream->release = nullptr;
+}
+
+ArrowArrayStream make_raw_stream(int* release_count = nullptr, bool fail_next = false) {
+    ArrowArrayStream raw{};
+    raw.get_schema = &stream_get_schema;
+    raw.get_next = &stream_get_next;
+    raw.get_last_error = &stream_get_last_error;
+    raw.release = &stream_release;
+    raw.private_data = new StreamState{false, fail_next, release_count};
+    return raw;
+}
+
+io::ArrowStream make_stream(int* release_count = nullptr, bool fail_next = false) {
+    ArrowArrayStream raw = make_raw_stream(release_count, fail_next);
+    return io::ArrowStream(std::move(raw));
+}
+
+// ---------------------------------------------------------------------------
+// Reading a stream back through the C interface.
+// ---------------------------------------------------------------------------
+
+bool is_valid(const ArrowArray& array, std::int64_t index) {
+    if (array.null_count == 0 || array.buffers[0] == nullptr) return true;
+    const auto* bitmap = static_cast<const std::uint8_t*>(array.buffers[0]);
+    return ((bitmap[index / 8] >> (index % 8)) & 1) != 0;
+}
+
+struct ReadBack {
+    std::vector<std::string> names;
+    std::vector<std::string> formats;
+    std::vector<std::optional<std::int64_t>> x;
+    std::vector<std::optional<std::string>> name;
+};
+
+template <typename Offset>
+std::optional<std::string> string_at(const ArrowArray& column, std::int64_t index) {
+    if (!is_valid(column, index)) return std::nullopt;
+    const auto* offsets = static_cast<const Offset*>(column.buffers[1]);
+    const auto* chars = static_cast<const char*>(column.buffers[2]);
+    return std::string(chars + offsets[index],
+                       static_cast<std::size_t>(offsets[index + 1] - offsets[index]));
+}
+
+ReadBack consume(io::ArrowStream& stream) {
+    ReadBack table;
+    ArrowArrayStream* raw = stream.Get();
+
+    ArrowSchema schema{};
+    EXPECT_EQ(raw->get_schema(raw, &schema), 0);
+    EXPECT_STREQ(schema.format, "+s");
+    for (std::int64_t i = 0; i < schema.n_children; ++i) {
+        table.names.emplace_back(schema.children[i]->name);
+        table.formats.emplace_back(schema.children[i]->format);
+    }
+    schema.release(&schema);
+    if (table.formats.size() != 2) return table;
+
+    while (true) {
+        ArrowArray batch{};
+        const int status = raw->get_next(raw, &batch);
+        EXPECT_EQ(status, 0);
+        if (status != 0 || batch.release == nullptr) break;
+        const ArrowArray& x = *batch.children[0];
+        const ArrowArray& name = *batch.children[1];
+        for (std::int64_t row = 0; row < batch.length; ++row) {
+            const std::int64_t xi = batch.offset + x.offset + row;
+            table.x.push_back(is_valid(x, xi)
+                                  ? std::optional<std::int64_t>(
+                                        static_cast<const std::int64_t*>(x.buffers[1])[xi])
+                                  : std::nullopt);
+            const std::int64_t ni = batch.offset + name.offset + row;
+            table.name.push_back(table.formats[1] == "U" ? string_at<std::int64_t>(name, ni)
+                                                         : string_at<std::int32_t>(name, ni));
+        }
+        batch.release(&batch);
+    }
+    return table;
+}
+
+void expect_fixture(const ReadBack& table) {
+    EXPECT_EQ(table.names, (std::vector<std::string>{"x", "name"}));
+    EXPECT_EQ(table.formats, (std::vector<std::string>{"l", "u"}));
+    EXPECT_EQ(table.x, (std::vector<std::optional<std::int64_t>>{1, std::nullopt, 3}));
+    EXPECT_EQ(table.name,
+              (std::vector<std::optional<std::string>>{"a", "bc", std::nullopt}));
+}
+
+class Table : public ::testing::Test {
+protected:
+    void SetUp() override {
+        dir_ = std::filesystem::temp_directory_path() /
+               ("vallis_table_" +
+                std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+        std::filesystem::create_directories(dir_);
+    }
+    void TearDown() override { std::filesystem::remove_all(dir_); }
+
+    std::string Path(const std::string& file) const { return (dir_ / file).string(); }
+
+    std::filesystem::path dir_;
+};
+
+}  // namespace
+
+// ============================================================================
+// Table I/O
+// ============================================================================
+
+TEST_F(Table, ParquetRoundTripKeepsValuesAndNulls) {
+    const std::string path = Path("fixture.parquet");
+    io::write_table(path, make_stream());
+    io::ArrowStream stream = io::read_table(path);
+    ASSERT_TRUE(stream.Valid());
+    expect_fixture(consume(stream));
+}
+
+TEST_F(Table, IpcRoundTripKeepsValuesAndNulls) {
+    for (const char* file : {"fixture.arrow", "fixture.feather"}) {
+        SCOPED_TRACE(file);
+        const std::string path = Path(file);
+        io::write_table(path, make_stream());
+        io::ArrowStream stream = io::read_table(path);
+        ASSERT_TRUE(stream.Valid());
+        expect_fixture(consume(stream));
+    }
+}
+
+TEST_F(Table, EveryCompressionRoundTrips) {
+    const std::vector<std::pair<io::Compression, const char*>> cases = {
+        {io::Compression::NONE, "none"},
+        {io::Compression::ZSTD, "zstd"},
+        {io::Compression::LZ4, "lz4"},
+        {io::Compression::SNAPPY, "snappy"},
+    };
+    for (const auto& [compression, label] : cases) {
+        SCOPED_TRACE(label);
+        io::TableOptions options;
+        options.compression = compression;
+        options.parquet_row_group_size = 2;
+        const std::string parquet = Path(std::string(label) + ".parquet");
+        io::write_table(parquet, make_stream(), options);
+        io::ArrowStream stream = io::read_table(parquet);
+        expect_fixture(consume(stream));
+        if (compression == io::Compression::SNAPPY) continue;  // IPC has no Snappy codec
+        const std::string ipc = Path(std::string(label) + ".arrow");
+        io::write_table(ipc, make_stream(), options);
+        io::ArrowStream ipc_stream = io::read_table(ipc);
+        expect_fixture(consume(ipc_stream));
+    }
+}
+
+TEST_F(Table, SnappyIpcIsRejectedAndConsumesTheStream) {
+    int releases = 0;
+    io::TableOptions options;
+    options.compression = io::Compression::SNAPPY;
+    EXPECT_THROW(io::write_table(Path("x.arrow"), make_stream(&releases), options),
+                 std::invalid_argument);
+    EXPECT_EQ(releases, 1);
+}
+
+TEST_F(Table, NonPositiveRowGroupSizeIsRejected) {
+    io::TableOptions options;
+    options.parquet_row_group_size = 0;
+    EXPECT_THROW(io::write_table(Path("x.parquet"), make_stream(), options),
+                 std::invalid_argument);
+}
+
+TEST_F(Table, UppercaseExtensionIsAccepted) {
+    const std::string path = Path("FIXTURE.PARQUET");
+    io::write_table(path, make_stream());
+    io::ArrowStream stream = io::read_table(path);
+    expect_fixture(consume(stream));
+}
+
+TEST_F(Table, UnknownExtensionIsFormatError) {
+    int releases = 0;
+    try {
+        io::write_table(Path("x.csv"), make_stream(&releases));
+        FAIL() << "write_table accepted .csv";
+    } catch (const io::FormatError& error) {
+        const std::string message = error.what();
+        EXPECT_NE(message.find(".parquet"), std::string::npos) << message;
+        EXPECT_NE(message.find(".arrow"), std::string::npos) << message;
+        EXPECT_NE(message.find(".feather"), std::string::npos) << message;
+    }
+    EXPECT_EQ(releases, 1);
+    EXPECT_THROW(io::read_table(Path("x.csv")), io::FormatError);
+}
+
+TEST_F(Table, WriteConsumesTheStreamEvenWhenItThrows) {
+    int releases = 0;
+    io::ArrowStream stream = make_stream(&releases);
+    EXPECT_THROW(io::write_table(Path("x.csv"), std::move(stream)), io::FormatError);
+    // Released inside write_table, not left to the caller.
+    EXPECT_FALSE(stream.Valid());  // NOLINT(bugprone-use-after-move)
+    EXPECT_EQ(releases, 1);
+
+    io::ArrowStream failing = make_stream(&releases, /*fail_next=*/true);
+    EXPECT_THROW(io::write_table(Path("x.parquet"), std::move(failing)), io::FileError);
+    EXPECT_FALSE(failing.Valid());  // NOLINT(bugprone-use-after-move)
+    EXPECT_EQ(releases, 2);
+}
+
+TEST_F(Table, ReadOfMissingFileIsFileError) {
+    EXPECT_THROW(io::read_table(Path("missing.parquet")), io::FileError);
+    EXPECT_THROW(io::read_table(Path("missing.arrow")), io::FileError);
+}
+
+TEST_F(Table, ReadOfNonTableContentIsFileError) {
+    const std::string path = Path("not_really.parquet");
+    {
+        std::FILE* file = std::fopen(path.c_str(), "w");
+        ASSERT_NE(file, nullptr);
+        std::fputs("not a parquet file", file);
+        std::fclose(file);
+    }
+    EXPECT_THROW(io::read_table(path), io::FileError);
+}
+
+TEST_F(Table, FailedWriteReleasesTheStreamOnceAndReportsTheProducerError) {
+    for (const char* file : {"broken.parquet", "broken.arrow"}) {
+        SCOPED_TRACE(file);
+        int releases = 0;
+        try {
+            io::write_table(Path(file), make_stream(&releases, /*fail_next=*/true));
+            FAIL() << "write_table succeeded on a failing stream";
+        } catch (const io::FileError& error) {
+            EXPECT_NE(std::string(error.what()).find("fixture producer failed"),
+                      std::string::npos)
+                << error.what();
+        }
+        EXPECT_EQ(releases, 1);
+        // The partial file is removed rather than left truncated.
+        EXPECT_FALSE(std::filesystem::exists(Path(file)));
+    }
+}
+
+TEST_F(Table, WriteIntoAMissingDirectoryIsFileErrorAndReleasesTheStream) {
+    int releases = 0;
+    EXPECT_THROW(io::write_table(Path("no/such/dir/x.parquet"), make_stream(&releases)),
+                 io::FileError);
+    EXPECT_EQ(releases, 1);
+}
+
+TEST_F(Table, WriteOfAnEmptyStreamIsRejected) {
+    EXPECT_THROW(io::write_table(Path("x.parquet"), io::ArrowStream()), std::invalid_argument);
+}
+
+TEST_F(Table, MoleculeReadOfParquetPointsToReadTable) {
+    for (const char* file : {"x.parquet", "x.ARROW", "x.feather"}) {
+        SCOPED_TRACE(file);
+        try {
+            io::read(Path(file));
+            FAIL() << "io::read accepted a table path";
+        } catch (const io::FormatError& error) {
+            EXPECT_NE(std::string(error.what()).find("read_table"), std::string::npos)
+                << error.what();
+        }
+        try {
+            io::write(Path(file));
+            FAIL() << "io::write accepted a table path";
+        } catch (const io::FormatError& error) {
+            EXPECT_NE(std::string(error.what()).find("write_table"), std::string::npos)
+                << error.what();
+        }
+    }
+}
+
+// ============================================================================
+// ArrowStream ownership
+// ============================================================================
+
+TEST(ArrowStream, DefaultIsInvalid) {
+    io::ArrowStream stream;
+    EXPECT_FALSE(stream.Valid());
+    EXPECT_EQ(stream.Get()->release, nullptr);
+}
+
+TEST(ArrowStream, ConstructionTakesOwnership) {
+    int releases = 0;
+    ArrowArrayStream raw = make_raw_stream(&releases);
+    {
+        io::ArrowStream stream(std::move(raw));
+        EXPECT_EQ(raw.release, nullptr);
+        EXPECT_TRUE(stream.Valid());
+    }
+    EXPECT_EQ(releases, 1);
+}
+
+TEST(ArrowStream, ReleaseHandsOverOwnership) {
+    int releases = 0;
+    ArrowArrayStream raw{};
+    {
+        io::ArrowStream stream = make_stream(&releases);
+        raw = stream.Release();
+        EXPECT_FALSE(stream.Valid());
+        EXPECT_NE(raw.release, nullptr);
+    }
+    EXPECT_EQ(releases, 0);
+    raw.release(&raw);
+    EXPECT_EQ(releases, 1);
+}
+
+TEST(ArrowStream, MoveConstructionLeavesTheSourceInvalid) {
+    int releases = 0;
+    {
+        io::ArrowStream source = make_stream(&releases);
+        io::ArrowStream target(std::move(source));
+        EXPECT_FALSE(source.Valid());  // NOLINT(bugprone-use-after-move)
+        EXPECT_TRUE(target.Valid());
+    }
+    EXPECT_EQ(releases, 1);
+}
+
+TEST(ArrowStream, MoveAssignmentReleasesThePreviousStream) {
+    int first_releases = 0;
+    int second_releases = 0;
+    {
+        io::ArrowStream target = make_stream(&first_releases);
+        io::ArrowStream source = make_stream(&second_releases);
+        target = std::move(source);
+        EXPECT_EQ(first_releases, 1);
+        EXPECT_EQ(second_releases, 0);
+        EXPECT_TRUE(target.Valid());
+        EXPECT_FALSE(source.Valid());  // NOLINT(bugprone-use-after-move)
+    }
+    EXPECT_EQ(first_releases, 1);
+    EXPECT_EQ(second_releases, 1);
+}
+
+TEST(ArrowStream, SelfMoveAssignmentKeepsTheStream) {
+    int releases = 0;
+    {
+        io::ArrowStream stream = make_stream(&releases);
+        io::ArrowStream& alias = stream;
+        stream = std::move(alias);
+        EXPECT_TRUE(stream.Valid());
+        EXPECT_EQ(releases, 0);
+    }
+    EXPECT_EQ(releases, 1);
+}
+
+TEST(ArrowStream, IsNotCopyable) {
+    static_assert(!std::is_copy_constructible_v<io::ArrowStream> &&
+                  !std::is_copy_assignable_v<io::ArrowStream>);
+    static_assert(std::is_nothrow_move_constructible_v<io::ArrowStream> &&
+                  std::is_nothrow_move_assignable_v<io::ArrowStream>);
+}

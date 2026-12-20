@@ -8,6 +8,9 @@
 %{
 #include "vallis/chem/io.h"
 #include <oechem.h>
+#include <cstring>
+#include <exception>
+#include <memory>
 #include <stdexcept>
 #include <oegrid.h>
 #include <oesystem.h>
@@ -557,6 +560,13 @@ namespace vallis::chem::io {
 
 const char* const READER_IN_BUILD = "MolIO: the reader is in use by a batch build";
 
+namespace detail {
+// Defined and exported by libvallis_chem (src/io/table.cpp), as io::read and
+// io::write use it; the handles below open files themselves, so they call it
+// too and Python's io.read/io.write point table paths to the table functions.
+void reject_table_path(const std::string& path);
+}  // namespace detail
+
 /// The capsule name the fingerprint and descriptor extensions look for.
 const char* const READER_PRODUCER_CAPSULE = "vallis.chem.io._ReaderProducer";
 
@@ -842,6 +852,7 @@ void _reader_producer_destroy(PyObject* capsule) {
 
 /// Create a reader handle for a file path, handing ``config`` to the handler.
 _ReaderHandle* _open_reader_with(const std::string& path, const std::any& config) {
+    detail::reject_table_path(path);
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError(
@@ -857,6 +868,7 @@ _ReaderHandle* _open_reader_with(const std::string& path, const std::any& config
 
 /// Create a writer handle for a file path, handing ``config`` to the handler.
 _WriterHandle* _open_writer_with(const std::string& path, const std::any& config) {
+    detail::reject_table_path(path);
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError(
@@ -979,9 +991,243 @@ void _reader_producer_release(PyObject* capsule) {
 }
 
 // ============================================================================
+// Arrow tables (io.read_table, io.write_table, io.ArrowStream)
+// ============================================================================
+// Streams cross into and out of Python as Arrow PyCapsules
+// ("arrow_array_stream"), per the Arrow PyCapsule interface, so any Arrow
+// implementation works with them and vallis-chem's private Arrow never meets
+// pyarrow's. The fingerprint and descriptor extensions %import this file and
+// return the same io.ArrowStream from their batches.
+%{
+namespace {
+
+const char* const VALLIS_ARROW_STREAM_CAPSULE = "arrow_array_stream";
+const char* const VALLIS_ARROW_SCHEMA_CAPSULE = "arrow_schema";
+const char* const VALLIS_STREAM_CONSUMED = "MolIO: the Arrow stream was already consumed";
+
+/// The destructor the PyCapsule interface prescribes: release the stream if
+/// no consumer has moved it out (a consumer sets release to null), then free
+/// the struct this module allocated.
+void vallis_arrow_stream_capsule_destroy(PyObject* capsule) {
+    auto* raw = static_cast<ArrowArrayStream*>(
+        PyCapsule_GetPointer(capsule, VALLIS_ARROW_STREAM_CAPSULE));
+    if (raw == nullptr) {
+        PyErr_Clear();
+        return;
+    }
+    if (raw->release != nullptr) {
+        raw->release(raw);
+    }
+    delete raw;
+}
+
+std::string vallis_field_names(const ArrowSchema& schema) {
+    std::string names;
+    for (std::int64_t i = 0; i < schema.n_children; ++i) {
+        if (i > 0) names += ", ";
+        const char* name = schema.children[i]->name;
+        names += name != nullptr ? name : "";
+    }
+    return "(" + names + ")";
+}
+
+bool vallis_same_fields(const ArrowSchema& a, const ArrowSchema& b) {
+    if (a.n_children != b.n_children) return false;
+    for (std::int64_t i = 0; i < a.n_children; ++i) {
+        const char* x = a.children[i]->name;
+        const char* y = b.children[i]->name;
+        if (std::strcmp(x != nullptr ? x : "", y != nullptr ? y : "") != 0) return false;
+    }
+    return true;
+}
+
+/// Check a requested_schema against the stream's own schema.
+///
+/// This producer cannot cast (vallis-chem's Arrow is built without compute
+/// kernels), and the PyCapsule interface lets a producer that cannot provide
+/// the requested schema return its own instead. It also says a request that
+/// is not compatible with the data, such as one with a different number of
+/// fields, should raise. So a request with the same field names in the same
+/// order is accepted and the stream keeps its own types; any other request
+/// raises ValueError. Returns false with a Python error set.
+bool vallis_check_requested_schema(vallis::chem::io::ArrowStream& stream, PyObject* requested) {
+    if (requested == Py_None) return true;
+    if (!PyCapsule_IsValid(requested, VALLIS_ARROW_SCHEMA_CAPSULE)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "requested_schema must be None or an 'arrow_schema' PyCapsule");
+        return false;
+    }
+    const auto* wanted = static_cast<const ArrowSchema*>(
+        PyCapsule_GetPointer(requested, VALLIS_ARROW_SCHEMA_CAPSULE));
+    ArrowArrayStream* raw = stream.Get();
+    ArrowSchema actual{};
+    if (raw->get_schema(raw, &actual) != 0) {
+        const char* detail = raw->get_last_error != nullptr ? raw->get_last_error(raw) : nullptr;
+        PyErr_Format(_io_py_FileError, "MolIO: cannot read the stream's schema: %s",
+                     detail != nullptr ? detail : "unknown error");
+        return false;
+    }
+    const bool struct_request = wanted->format != nullptr && std::strcmp(wanted->format, "+s") == 0;
+    const bool compatible = struct_request && vallis_same_fields(*wanted, actual);
+    if (!compatible) {
+        const std::string message = "MolIO: requested_schema has fields " +
+            (struct_request ? vallis_field_names(*wanted) : std::string("(not a struct)")) +
+            " but the table has fields " + vallis_field_names(actual);
+        actual.release(&actual);
+        PyErr_SetString(PyExc_ValueError, message.c_str());
+        return false;
+    }
+    actual.release(&actual);
+    return true;
+}
+
+/// Move `stream` into a new "arrow_array_stream" capsule that owns it.
+PyObject* vallis_export_arrow_stream(vallis::chem::io::ArrowStream& stream, PyObject* requested) {
+    if (!stream.Valid()) {
+        PyErr_SetString(PyExc_ValueError, VALLIS_STREAM_CONSUMED);
+        return NULL;
+    }
+    if (!vallis_check_requested_schema(stream, requested)) {
+        return NULL;
+    }
+    // The capsule is made around an empty struct first, so if making it fails
+    // the stream stays here; once it exists, moving the stream in cannot fail.
+    auto holder = std::make_unique<ArrowArrayStream>();
+    *holder = ArrowArrayStream{};
+    PyObject* capsule = PyCapsule_New(holder.get(), VALLIS_ARROW_STREAM_CAPSULE,
+                                      &vallis_arrow_stream_capsule_destroy);
+    if (capsule == NULL) {
+        return NULL;
+    }
+    *holder.release() = stream.Release();
+    return capsule;
+}
+
+}  // namespace
+%}
+
+// ArrowStream is move-only, and SWIG copies a value it returns; move it into
+// the new Python object instead.
+%typemap(out) vallis::chem::io::ArrowStream {
+    $result = SWIG_NewPointerObj(new vallis::chem::io::ArrowStream(std::move($1)),
+                                 $descriptor(vallis::chem::io::ArrowStream*), SWIG_POINTER_OWN);
+}
+
+namespace vallis::chem::io {
+
+enum class Compression { NONE, ZSTD, LZ4, SNAPPY };
+
+// Python never constructs one; read_table and the batches return them.
+%nodefaultctor ArrowStream;
+class ArrowStream {
+public:
+    bool Valid() const;
+};
+
+}  // namespace vallis::chem::io
+
+
+%extend vallis::chem::io::ArrowStream {
+    // Python's __arrow_c_stream__ (below) calls this.
+    PyObject* _Export(PyObject* requested_schema) {
+        return vallis_export_arrow_stream(*$self, requested_schema);
+    }
+
+%pythoncode %{
+    def __arrow_c_stream__(self, requested_schema=None):
+        """Hand the table over as an Arrow C stream PyCapsule.
+
+        The stream can be consumed once: afterwards :meth:`valid` is
+        ``False`` and another call raises ``ValueError``. A capsule that is
+        never consumed releases the stream when it is garbage collected.
+
+        :param requested_schema: ``None``, or an ``arrow_schema`` PyCapsule.
+            The stream cannot be cast, so a request naming the same fields in
+            the same order returns the stream in its own types (the PyCapsule
+            interface allows this); a request with other fields raises.
+        :returns: A PyCapsule named ``"arrow_array_stream"``.
+        :raises ValueError: If the stream was already consumed, or the
+            requested schema has other fields.
+        :raises TypeError: If ``requested_schema`` is not a schema capsule.
+        """
+        return self._export(requested_schema)
+
+    def __repr__(self):
+        state = "valid" if self.valid() else "consumed"
+        return f"<vallis.chem.io.ArrowStream ({state})>"
+%}
+}
+
+%inline %{
+namespace vallis::chem::io {
+
+// Open a table file for io.read_table.
+ArrowStream _read_table(const std::string& path) {
+    return read_table(path);
+}
+
+// Write the stream inside an "arrow_array_stream" capsule for io.write_table.
+//
+// The stream is moved out of the capsule (its release left null, so the
+// capsule's own destructor frees only the struct) into an ArrowStream that
+// write_table consumes on every path. The write runs without the GIL: it
+// touches no Python object, and a producer that needs Python (a pyarrow
+// reader over a Python iterator, say) takes the GIL in its own callbacks.
+PyObject* _write_table(const std::string& path, PyObject* capsule, int compression,
+                       long long row_group_size) {
+    if (!PyCapsule_IsValid(capsule, VALLIS_ARROW_STREAM_CAPSULE)) {
+        PyErr_SetString(PyExc_TypeError,
+                        "__arrow_c_stream__ did not return an 'arrow_array_stream' PyCapsule");
+        return NULL;
+    }
+    if (compression < static_cast<int>(Compression::NONE) ||
+        compression > static_cast<int>(Compression::SNAPPY)) {
+        PyErr_SetString(PyExc_ValueError, "MolIO: unknown table compression");
+        return NULL;
+    }
+    auto* raw = static_cast<ArrowArrayStream*>(
+        PyCapsule_GetPointer(capsule, VALLIS_ARROW_STREAM_CAPSULE));
+    if (raw->release == nullptr) {
+        PyErr_SetString(PyExc_ValueError, VALLIS_STREAM_CONSUMED);
+        return NULL;
+    }
+    TableOptions options;
+    options.compression = static_cast<Compression>(compression);
+    options.parquet_row_group_size = static_cast<std::int64_t>(row_group_size);
+    ArrowStream stream(std::move(*raw));
+
+    // Nothing may propagate while the GIL is released: catch everything and
+    // rethrow once it is held again, for %exception to map.
+    std::exception_ptr failure;
+    PyThreadState* thread_state = PyEval_SaveThread();
+    try {
+        write_table(path, std::move(stream), options);
+    } catch (...) {
+        failure = std::current_exception();
+    }
+    PyEval_RestoreThread(thread_state);
+    if (failure) {
+        try {
+            std::rethrow_exception(failure);
+        } catch (const std::invalid_argument& e) {
+            PyErr_SetString(PyExc_ValueError, e.what());
+            return NULL;
+        }
+    }
+    Py_RETURN_NONE;
+}
+
+}  // namespace vallis::chem::io
+%}
+
+// ============================================================================
 // Module-level Python convenience API
 // ============================================================================
 %pythoncode %{
+import enum as _enum
+import os as _os
+
+
 class Error(RuntimeError):
     """Base class for all io exceptions."""
 
@@ -1395,6 +1641,103 @@ def write(path, config=None):
     if config is None:
         return _open_writer(str(path))
     return _open_writer(str(path), config)
+
+
+class Compression(_enum.IntEnum):
+    """Compression codec for :func:`write_table`.
+
+    Parquet supports every codec; Arrow IPC files (``.arrow``, ``.feather``)
+    support ``NONE``, ``ZSTD`` and ``LZ4``.
+    """
+
+    NONE = Compression_NONE
+    ZSTD = Compression_ZSTD
+    LZ4 = Compression_LZ4
+    SNAPPY = Compression_SNAPPY
+
+
+def _compression_code(compression):
+    """Map a codec name (any case) or :class:`Compression` to its C++ value.
+
+    :raises ValueError: If the name is not a codec.
+    :raises TypeError: If ``compression`` is neither a string nor a
+        :class:`Compression`.
+    """
+    if isinstance(compression, Compression):
+        return int(compression)
+    if isinstance(compression, str):
+        try:
+            return int(Compression[compression.upper()])
+        except KeyError:
+            names = ", ".join(member.name.lower() for member in Compression)
+            raise ValueError(
+                f"unknown compression {compression!r}; expected one of {names}"
+            ) from None
+    raise TypeError(
+        f"compression must be a string or io.Compression, not {type(compression).__name__}"
+    )
+
+
+def write_table(path, obj, *, compression="zstd", row_group_size=65536):
+    """Write a table to a Parquet or Arrow IPC file.
+
+    The format comes from the extension, in any case: ``.parquet`` for
+    Parquet, ``.arrow`` or ``.feather`` for an Arrow IPC file. The table's
+    schema and metadata are written as they are. The write runs with the GIL
+    released.
+
+    :param path: Output path (``str`` or ``os.PathLike``).
+    :param obj: Any object implementing ``__arrow_c_stream__``: a pyarrow
+        Table or RecordBatchReader, a polars DataFrame, an
+        :class:`ArrowStream`, a vallis-chem batch. Its stream is consumed.
+    :param compression: ``"zstd"``, ``"lz4"``, ``"snappy"`` (Parquet only) or
+        ``"none"``, in any case, or a :class:`Compression`.
+    :param row_group_size: Maximum rows per Parquet row group.
+    :raises TypeError: If ``obj`` does not implement ``__arrow_c_stream__``.
+    :raises ValueError: For an unknown compression, SNAPPY for an IPC file,
+        or a row group size that is not positive.
+    :raises FormatError: If the extension is not a table extension.
+    :raises FileError: If the file cannot be written, or the producer reports
+        an error while streaming.
+
+    Example::
+
+        io.write_table("table.parquet", pyarrow.table({"x": [1, 2]}))
+    """
+    export = getattr(type(obj), "__arrow_c_stream__", None)
+    if export is None:
+        raise TypeError(
+            "write_table() needs an object implementing __arrow_c_stream__, "
+            f"not {type(obj).__name__}"
+        )
+    code = _compression_code(compression)
+    if isinstance(row_group_size, bool) or not isinstance(row_group_size, int):
+        raise TypeError(f"row_group_size must be an int, not {type(row_group_size).__name__}")
+    if row_group_size <= 0:
+        raise ValueError(f"row_group_size must be positive, not {row_group_size}")
+    target = _os.fsdecode(path)
+    _write_table(target, obj.__arrow_c_stream__(), code, row_group_size)
+
+
+def read_table(path):
+    """Open a Parquet or Arrow IPC file as an Arrow stream.
+
+    The format comes from the extension, as for :func:`write_table`. The
+    file's schema is read now and its record batches as the consumer pulls
+    them, so ``pyarrow.table(io.read_table(path))`` reads the whole file.
+
+    :param path: Input path (``str`` or ``os.PathLike``).
+    :returns: An :class:`ArrowStream`, consumable once through
+        ``__arrow_c_stream__``.
+    :raises FormatError: If the extension is not a table extension.
+    :raises FileError: If the file cannot be opened or is not a valid table
+        file of that format.
+
+    Example::
+
+        table = pyarrow.table(io.read_table("table.parquet"))
+    """
+    return _read_table(_os.fsdecode(path))
 
 
 def filter(iterable, predicate):

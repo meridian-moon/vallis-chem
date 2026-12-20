@@ -5,9 +5,12 @@
 #include "vallis/chem/io/exceptions.h"
 #include "vallis/chem/io/format_registry.h"
 
+#include "table_internal.h"
+
 namespace vallis::chem::io {
 
 Reader read(const std::string& path) {
+    detail::reject_table_path(path);
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
@@ -22,6 +25,7 @@ Reader read(const std::string& path) {
 // Installed SDK signature; changing it breaks source and binary compatibility for SDK consumers.
 // NOLINTNEXTLINE(performance-unnecessary-value-param)
 Reader read(const std::string& path, std::any config) {
+    detail::reject_table_path(path);
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
