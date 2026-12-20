@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -20,6 +22,17 @@
 
 #include "table_internal.h"
 #include "vallis/chem/io/exceptions.h"
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <share.h>
+#include <sys/stat.h>
+#else
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 namespace vallis::chem::io {
 
@@ -91,6 +104,119 @@ std::string temporary_path(const std::string& path) {
     return name.str();
 }
 
+/// Create the file `name` if nothing is there yet, readable and writable by
+/// its owner only. Returns 0, or the errno value of the failure (EEXIST when
+/// the name is taken).
+int create_owner_only(const std::string& name) {
+#ifdef _WIN32
+    int descriptor = -1;
+    const errno_t error =
+        _wsopen_s(&descriptor, filesystem_path(name).c_str(),
+                  _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE);
+    if (error != 0) {
+        return error;
+    }
+    _close(descriptor);
+#else
+    int descriptor = -1;
+    do {
+        descriptor =
+            ::open(name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
+    } while (descriptor == -1 && errno == EINTR);
+    if (descriptor == -1) {
+        return errno;
+    }
+    ::close(descriptor);
+#endif
+    return 0;
+}
+
+/// Create the temporary file a write of `path` goes to and return its name.
+///
+/// The file is created empty and owner-only before Arrow opens it, so the
+/// table is never streamed into a file other users can read; Arrow's
+/// FileOutputStream opens an existing file with O_TRUNC, which keeps its mode.
+/// O_EXCL makes sure the name is new, so two writers never share a file.
+/// Arrow reopens the file by name, so a user who can write to the directory
+/// could swap it in between; such a user can replace `path` itself anyway.
+std::string create_temporary(const std::string& path) {
+    constexpr int ATTEMPTS = 8;
+    std::string temporary;
+    int error = EEXIST;
+    for (int attempt = 0; attempt < ATTEMPTS && error == EEXIST; ++attempt) {
+        temporary = temporary_path(path);
+        error = create_owner_only(temporary);
+    }
+    if (error != 0) {
+        throw FileError("MolIO: cannot write '" + path + "': cannot create the temporary file '" +
+                        temporary + "': " + std::generic_category().message(error));
+    }
+    return temporary;
+}
+
+#ifndef _WIN32
+/// The permission bits a file newly created at `path` gets, or nullopt.
+///
+/// This is 0666 less the umask, or what the directory's default ACL gives.
+/// Rather than computing it, an empty probe file is created next to `path`
+/// with mode 0666 and its mode read back, so the kernel applies the same rules
+/// it would to any new file. Reading the umask instead would mean setting it
+/// (umask(2) only sets), which changes it for a moment for every thread in
+/// the process.
+std::optional<std::filesystem::perms> new_file_permissions(const std::string& path) {
+    const std::string probe = temporary_path(path);
+    int descriptor = -1;
+    do {
+        descriptor = ::open(probe.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC,
+                            S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+    } while (descriptor == -1 && errno == EINTR);
+    if (descriptor == -1) {
+        return std::nullopt;
+    }
+    struct stat info{};
+    const bool known = ::fstat(descriptor, &info) == 0;
+    ::close(descriptor);
+    ::unlink(probe.c_str());
+    if (!known) {
+        return std::nullopt;
+    }
+    return static_cast<std::filesystem::perms>(info.st_mode) & std::filesystem::perms::all;
+}
+#endif
+
+/// Give the finished temporary file the permission bits `path` should end up
+/// with: those of the file already at `path` (followed through a symbolic
+/// link), or those of a newly created file when there is none.
+///
+/// Only the read, write and execute bits are copied, never set-user-ID,
+/// set-group-ID or sticky. Owner, group, ACLs and extended attributes are not
+/// copied: changing the owner needs privileges the writer usually lacks. When
+/// the bits cannot be read or set, the file stays owner-only, which is never
+/// broader than intended.
+///
+/// On Windows std::filesystem::permissions maps only the read-only attribute,
+/// and a file created there already takes its access from the directory, as
+/// any new file does, so nothing is changed.
+void apply_target_permissions(const std::string& temporary, const std::string& path) {
+#ifdef _WIN32
+    (void)temporary;
+    (void)path;
+#else
+    namespace fs = std::filesystem;
+    std::error_code error;
+    const fs::file_status target = fs::status(filesystem_path(path), error);
+    std::optional<fs::perms> bits;
+    if (!error && fs::is_regular_file(target)) {
+        bits = target.permissions() & fs::perms::all;
+    } else {
+        bits = new_file_permissions(path);
+    }
+    if (bits) {
+        fs::permissions(filesystem_path(temporary), *bits, fs::perm_options::replace, error);
+    }
+#endif
+}
+
 /// Remove a temporary file, ignoring errors: it runs while another failure
 /// is being reported.
 void remove_temporary(const std::string& temporary) {
@@ -140,14 +266,14 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
     // Write to a temporary file and rename it into place, so an existing file
     // at `path` is never truncated: it survives a failed write intact, and a
     // stream reading it lazily (read_table of the same path) is not cut short.
-    std::string temporary;
+    const std::string temporary = create_temporary(path);
     try {
-        temporary = temporary_path(path);
         if (format == detail::TableFormat::PARQUET) {
             detail::write_parquet(path, temporary, owned.Get(), options);
         } else {
             detail::write_ipc(path, temporary, owned.Get(), options);
         }
+        apply_target_permissions(temporary, path);
     } catch (const std::runtime_error& error) {
         // The writers remove their file on failure already; this repeats it
         // for anything thrown outside their cleanup.

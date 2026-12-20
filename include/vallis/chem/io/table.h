@@ -41,8 +41,16 @@ struct TableOptions {
 /// over `path` once it is complete. A file already at `path` is left
 /// unchanged when the write fails, and the temporary file is removed. Since
 /// the old file is never truncated, rewriting a file from its own stream
-/// (`write_table(path, read_table(path), options)`) is supported. A symbolic
-/// link at `path` is replaced by the new file, not followed.
+/// (`write_table(path, read_table(path), options)`) is supported.
+///
+/// The new file takes the permission bits of the file it replaces (read,
+/// write and execute only), or, when there was none, those any newly created
+/// file gets (0666 less the umask on POSIX). The temporary file is readable
+/// and writable by its owner only while the table is written. The replaced
+/// file's owner, group, ACLs, extended attributes and hard links are not
+/// carried over, and a symbolic link at `path` is replaced by the new file,
+/// not written through. On Windows the file takes its access from the
+/// directory, as any new file does.
 ///
 /// \param path Output path; its extension selects the format.
 /// \param stream The table to write, with the producer's schema and metadata.

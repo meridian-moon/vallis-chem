@@ -46,6 +46,7 @@ from vallis.chem._io import (
     _open_reader,  # noqa: F401
     _open_writer,  # noqa: F401
     _ReaderHandle,  # noqa: F401
+    _reject_table_path,
     _resolve_format,
     _WriterHandle,  # noqa: F401
     filter,
@@ -208,7 +209,8 @@ def read(path, config=None):
     """Open a molecule reader for ``path``.
 
     Checks Python-registered plugin handlers first, then falls back to the
-    C++ FormatRegistry.
+    C++ FormatRegistry. Table formats (``.parquet``, ``.arrow``, ``.feather``)
+    are refused before either, even when a plugin registers their extension.
 
     .. note::
         The default ``OEMol`` iteration, :meth:`Reader.as_type`, and
@@ -224,8 +226,10 @@ def read(path, config=None):
         ``conf_test`` applies when reading ``OEMol`` (the default);
         ``OEGraphMol`` reads, e.g. ``as_type(oechem.OEGraphMol)``, ignore it.
     :returns: A :class:`Reader` (built-in formats) or a plugin-specific iterable.
+    :raises FormatError: For a table path; use :func:`read_table`.
     """
     path = str(path)
+    _reject_table_path(path)
     handler = _plugin_registry.lookup(path)
     if handler and handler.reader_factory:
         return handler.reader_factory(path)
@@ -236,14 +240,17 @@ def write(path, config=None):
     """Open a molecule writer for ``path``.
 
     Checks Python-registered plugin handlers first, then falls back to the
-    C++ FormatRegistry.
+    C++ FormatRegistry. Table formats (``.parquet``, ``.arrow``, ``.feather``)
+    are refused before either, even when a plugin registers their extension.
 
     :param path: Path to write to.
     :param config: Optional :class:`WriterConfig` for OEChem-native formats.
         Plugin handlers are opened by path alone and do not receive it.
     :returns: A context manager with an ``add(mol)`` method.
+    :raises FormatError: For a table path; use :func:`write_table`.
     """
     path = str(path)
+    _reject_table_path(path)
     handler = _plugin_registry.lookup(path)
     if handler and handler.writer_factory:
         return handler.writer_factory(path)

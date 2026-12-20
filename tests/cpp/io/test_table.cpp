@@ -14,6 +14,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <optional>
 #include <stdexcept>
@@ -27,6 +28,10 @@
 #include "vallis/chem/io/read.h"
 #include "vallis/chem/io/table.h"
 #include "vallis/chem/io/write.h"
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace io = vallis::chem::io;
 
@@ -133,10 +138,13 @@ void make_fixture_batch(ArrowArray* out) {
 
 /// Producer state. `release_count`, when set, counts calls to release;
 /// `fail_next` makes get_next fail, as a producer hitting an error mid-stream.
+/// `on_get_next`, when set, runs at the start of every get_next call, while
+/// write_table has its output file open.
 struct StreamState {
     bool sent = false;
     bool fail_next = false;
     int* release_count = nullptr;
+    std::function<void()> on_get_next;
 };
 
 int stream_get_schema(ArrowArrayStream*, ArrowSchema* out) {
@@ -146,6 +154,7 @@ int stream_get_schema(ArrowArrayStream*, ArrowSchema* out) {
 
 int stream_get_next(ArrowArrayStream* stream, ArrowArray* out) {
     auto* state = static_cast<StreamState*>(stream->private_data);
+    if (state->on_get_next) state->on_get_next();
     if (state->fail_next) return EIO;
     if (state->sent) {
         out->release = nullptr; // end of stream
@@ -174,7 +183,7 @@ ArrowArrayStream make_raw_stream(int* release_count = nullptr, bool fail_next = 
     raw.get_next = &stream_get_next;
     raw.get_last_error = &stream_get_last_error;
     raw.release = &stream_release;
-    raw.private_data = new StreamState{false, fail_next, release_count};
+    raw.private_data = new StreamState{false, fail_next, release_count, {}};
     return raw;
 }
 
@@ -186,6 +195,13 @@ ArrowArrayStream&& hand_over(ArrowArrayStream& raw) { return static_cast<ArrowAr
 
 io::ArrowStream make_stream(int* release_count = nullptr, bool fail_next = false) {
     return io::ArrowStream(make_raw_stream(release_count, fail_next));
+}
+
+/// The fixture stream, calling `on_get_next` from every get_next.
+io::ArrowStream make_observed_stream(std::function<void()> on_get_next) {
+    ArrowArrayStream raw = make_raw_stream();
+    static_cast<StreamState*>(raw.private_data)->on_get_next = std::move(on_get_next);
+    return io::ArrowStream(hand_over(raw));
 }
 
 // ---------------------------------------------------------------------------
@@ -480,6 +496,109 @@ TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
     EXPECT_TRUE(std::filesystem::is_directory(Path("taken.parquet")));
     EXPECT_EQ(Entries(), std::vector<std::string>{"taken.parquet"});
 }
+
+#ifndef _WIN32
+
+namespace {
+
+using std::filesystem::perms;
+
+/// A file's permission bits as an integer, so a failure prints them readably.
+unsigned permission_bits(const std::string& path) {
+    return static_cast<unsigned>(std::filesystem::status(path).permissions() & perms::all);
+}
+
+/// Set the process umask for one test and restore the old one afterwards.
+class ScopedUmask {
+public:
+    explicit ScopedUmask(mode_t mask) : previous_(::umask(mask)) {}
+    ScopedUmask(const ScopedUmask&) = delete;
+    ScopedUmask& operator=(const ScopedUmask&) = delete;
+    ~ScopedUmask() { ::umask(previous_); }
+
+private:
+    mode_t previous_;
+};
+
+constexpr unsigned OWNER_ONLY = 0600;
+constexpr unsigned OWNER_GROUP_READ = 0640;
+
+} // namespace
+
+TEST_F(Table, OverwriteKeepsTheTargetsPermissionBits) {
+    // Under a 022 umask a freshly created file would be 0644, so 0600 and
+    // 0640 surviving shows that the target's bits are carried over.
+    const ScopedUmask umask(022);
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        for (const unsigned mode : {OWNER_ONLY, OWNER_GROUP_READ}) {
+            SCOPED_TRACE(file);
+            SCOPED_TRACE(mode);
+            const std::string path = Path(file);
+            io::write_table(path, make_stream());
+            std::filesystem::permissions(path, static_cast<perms>(mode));
+            io::write_table(path, make_stream());
+            EXPECT_EQ(permission_bits(path), mode);
+            io::ArrowStream stream = io::read_table(path);
+            expect_fixture(consume(stream));
+            std::filesystem::remove(path);
+        }
+    }
+}
+
+TEST_F(Table, FailedOverwriteLeavesTheTargetsPermissionBits) {
+    const ScopedUmask umask(022);
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        const std::string path = Path(file);
+        io::write_table(path, make_stream());
+        std::filesystem::permissions(path, static_cast<perms>(OWNER_ONLY));
+        const std::string before = file_bytes(path);
+        EXPECT_THROW(io::write_table(path, make_stream(nullptr, /*fail_next=*/true)),
+                     io::FileError);
+        EXPECT_EQ(permission_bits(path), OWNER_ONLY);
+        EXPECT_EQ(file_bytes(path), before);
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_F(Table, NewFileGetsTheUmaskDefaultPermissions) {
+    // 0666 & ~027: what any newly created file gets, not the temporary
+    // file's owner-only mode.
+    const ScopedUmask umask(027);
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        const std::string path = Path(file);
+        io::write_table(path, make_stream());
+        EXPECT_EQ(permission_bits(path), OWNER_GROUP_READ);
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_F(Table, TemporaryFileIsOwnerOnlyWhileTheTableIsWritten) {
+    // get_next runs while the temporary file is open and being written, so
+    // the producer can look at it mid-write.
+    const ScopedUmask umask(022);
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        std::vector<unsigned> seen;
+        io::write_table(Path(file), make_observed_stream([&] {
+                            for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
+                                if (entry.path().extension() == ".tmp") {
+                                    seen.push_back(permission_bits(entry.path().string()));
+                                }
+                            }
+                        }));
+        ASSERT_FALSE(seen.empty());
+        for (const unsigned mode : seen) {
+            EXPECT_EQ(mode, OWNER_ONLY);
+        }
+        std::filesystem::remove(Path(file));
+    }
+}
+
+#endif // _WIN32
 
 TEST_F(Table, WriteIntoAMissingDirectoryIsFileErrorAndReleasesTheStream) {
     int releases = 0;

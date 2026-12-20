@@ -1,5 +1,8 @@
 """Tests for Arrow and Parquet table I/O: io.write_table, io.read_table, io.ArrowStream."""
 
+import os
+import re
+import stat
 import subprocess
 import sys
 
@@ -192,6 +195,115 @@ def test_writes_leave_no_temporary_files(tmp_path):
         io.write_table(tmp_path / "missing" / "c.parquet", _fixture_table())
     assert _leftover_temporary_files(tmp_path) == []
     assert sorted(entry.name for entry in tmp_path.iterdir()) == ["a.parquet", "b.arrow"]
+
+
+posix_modes = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
+
+
+@pytest.fixture
+def umask_022():
+    """Run the test under a 022 umask, so a newly created file would be 0644."""
+    previous = os.umask(0o022)
+    yield
+    os.umask(previous)
+
+
+def _mode(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+@posix_modes
+@pytest.mark.parametrize("name", ["a.arrow", "a.parquet"])
+@pytest.mark.parametrize("mode", [0o600, 0o640], ids=["0600", "0640"])
+def test_overwrite_keeps_the_targets_permission_bits(tmp_path, umask_022, name, mode):
+    path = tmp_path / name
+    io.write_table(path, _fixture_table())
+    path.chmod(mode)
+    io.write_table(path, _fixture_table(), compression="lz4")
+    assert _mode(path) == mode
+    assert pa.table(io.read_table(path)).equals(_fixture_table())
+
+
+@posix_modes
+@pytest.mark.parametrize("name", ["a.arrow", "a.parquet"])
+def test_failed_overwrite_leaves_the_targets_permission_bits(tmp_path, umask_022, name):
+    path = tmp_path / name
+    io.write_table(path, _fixture_table())
+    path.chmod(0o600)
+    before = path.read_bytes()
+    schema = pa.schema([pa.field("x", pa.int64())])
+
+    def batches():
+        yield pa.record_batch({"x": [1, 2]}, schema=schema)
+        raise RuntimeError("producer broke")
+
+    with pytest.raises(io.FileError, match="producer broke"):
+        io.write_table(path, pa.RecordBatchReader.from_batches(schema, batches()))
+    assert _mode(path) == 0o600
+    assert path.read_bytes() == before
+    assert _leftover_temporary_files(tmp_path) == []
+
+
+@posix_modes
+@pytest.mark.parametrize("name", ["a.arrow", "a.parquet"])
+def test_new_file_gets_the_umask_default_permissions(tmp_path, name):
+    previous = os.umask(0o027)
+    try:
+        io.write_table(tmp_path / name, _fixture_table())
+    finally:
+        os.umask(previous)
+    assert _mode(tmp_path / name) == 0o640
+
+
+@posix_modes
+@pytest.mark.parametrize("name", ["a.arrow", "a.parquet"])
+def test_temporary_file_is_owner_only_while_the_table_is_written(tmp_path, umask_022, name):
+    # write_table pulls batches from the producer while its temporary file is
+    # open, so the generator sees that file mid-write.
+    seen = []
+
+    def batches():
+        for value in range(3):
+            for leftover in _leftover_temporary_files(tmp_path):
+                seen.append(_mode(tmp_path / leftover))
+            yield pa.record_batch({"x": [value]})
+
+    schema = pa.schema([pa.field("x", pa.int64())])
+    io.write_table(tmp_path / name, pa.RecordBatchReader.from_batches(schema, batches()))
+    assert seen
+    assert set(seen) == {0o600}
+
+
+@pytest.mark.parametrize("extension", [".parquet", ".arrow", ".feather"])
+@pytest.mark.parametrize("case", [str.lower, str.upper, str.title])
+def test_plugins_cannot_take_table_paths(tmp_path, monkeypatch, extension, case):
+    # Table formats are refused before the plugin registry is consulted, so a
+    # plugin registered for one never sees the path.
+    monkeypatch.setattr(io, "_plugin_registry", io._PluginRegistry())
+    io.register_handler(
+        "Squatter",
+        [extension],
+        reader_factory=lambda path: "plugin reader",
+        writer_factory=lambda path: "plugin writer",
+    )
+    path = str(tmp_path / ("a" + case(extension)))
+    message = re.escape(f"MolIO: '{path}' is a table format; use read_table/write_table")
+    with pytest.raises(io.FormatError, match=message):
+        io.read(path)
+    with pytest.raises(io.FormatError, match=message):
+        io.write(path)
+
+
+def test_plugins_still_handle_their_own_extensions(tmp_path, monkeypatch):
+    monkeypatch.setattr(io, "_plugin_registry", io._PluginRegistry())
+    io.register_handler(
+        "Plugin",
+        [".plug"],
+        reader_factory=lambda path: "plugin reader",
+        writer_factory=lambda path: "plugin writer",
+    )
+    assert io.read(tmp_path / "a.plug") == "plugin reader"
+    assert io.write(tmp_path / "a.plug") == "plugin writer"
 
 
 def test_requested_schema_matching_or_differing_only_in_type_is_accepted(tmp_path):

@@ -549,6 +549,9 @@ _ReaderHandle* _open_reader(const std::string& path);
 _ReaderHandle* _open_reader(const std::string& path, const oechem::ReaderConfig& config);
 _WriterHandle* _open_writer(const std::string& path);
 _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig& config);
+// Raise FormatError when `path` names a table format. Python's io.read and
+// io.write call it before consulting their plugin registry.
+void _reject_table_path(const std::string& path);
 
 }  // namespace vallis::chem::io
 
@@ -880,6 +883,14 @@ _WriterHandle* _open_writer_with(const std::string& path, const std::any& config
             "MolIO: failed to create writer for '" + path + "'");
     }
     return new _WriterHandle(std::move(sink));
+}
+
+/// Raise FormatError, pointing to read_table/write_table, when `path` names a
+/// table format. Python's io.read and io.write call this before their plugin
+/// registry, so the C++ list of table extensions is the only one and a plugin
+/// registered for one of them cannot take its paths.
+void _reject_table_path(const std::string& path) {
+    detail::reject_table_path(path);
 }
 
 /// Create a reader handle for a file path with the handler's default config.
@@ -1691,7 +1702,14 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
     at ``path`` is left unchanged when the write fails, and no temporary file
     is left behind. Rewriting a file from its own stream, for example
     ``io.write_table(path, io.read_table(path), compression="lz4")``, is
-    supported. A symbolic link at ``path`` is replaced, not followed.
+    supported.
+
+    The new file takes the permission bits of the file it replaces, or, when
+    there was none, those any newly created file gets (``0666`` less the
+    umask on POSIX). While it is being written the temporary file is readable
+    and writable by its owner only. The replaced file's owner, group, ACLs,
+    extended attributes and hard links are not carried over, and a symbolic
+    link at ``path`` is replaced, not written through.
 
     :param path: Output path (``str`` or ``os.PathLike``).
     :param obj: Any object implementing ``__arrow_c_stream__``: a pyarrow
