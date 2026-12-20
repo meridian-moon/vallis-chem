@@ -1027,6 +1027,24 @@ fingerprint::Fingerprint MorganGenerator::Fingerprint(const OEChem::OEMolBase& m
     return make_binary_fingerprint_from_events(mol, options_, binary_spec_);
 }
 
+SparseFingerprint MorganGenerator::Sparse(const OEChem::OEMolBase& mol) const {
+    return morgan_sparse(mol, options_);
+}
+
+CountFingerprint MorganGenerator::Count(const OEChem::OEMolBase& mol) const {
+    return morgan_count(mol, options_);
+}
+
+fingerprint::Spec MorganGenerator::BinarySpec() const { return binary_spec_; }
+
+fingerprint::Spec MorganGenerator::SparseSpec() const {
+    return morgan_sparse_binary_spec(options_);
+}
+
+fingerprint::Spec MorganGenerator::CountSpec() const {
+    return morgan_spec(options_, ValueType::COUNTED);
+}
+
 const MorganOptions& MorganGenerator::Options() const { return options_; }
 
 fingerprint::Fingerprint morgan(const OEChem::OEMolBase& mol, const MorganOptions& options) {

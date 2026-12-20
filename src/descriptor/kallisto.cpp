@@ -3,14 +3,19 @@
 // See THIRD_PARTY_NOTICES for license details.
 
 #include "vallis/chem/descriptor/kallisto.h"
-#include "thread_pool.h"
+#include "build_pipeline.h"
 #include "vallis/chem/descriptor/atom_batch.h"
+#include "vallis/chem/descriptor/detail/build.h"
 #include "vallis/chem/descriptor/detail/kallisto_data.h"
+#include "vallis/chem/detail/identity.h"
+#include "vallis/chem/detail/record_producer.h"
 
 #include <oechem.h>
 
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <functional>
 #include <numbers>
 #include <stdexcept>
 #include <unordered_map>
@@ -19,6 +24,19 @@
 namespace vallis::chem::descriptor {
 
 namespace {
+
+/// Append a chunk's segments to \p batch one molecule at a time. Append keeps its own
+/// strong guarantee, and an exception here ends the build and discards the batch, so no
+/// caller sees a chunk half appended.
+template <class Row, class SegmentBatch>
+std::function<void(std::vector<Row>&&, const chem::detail::IdentityColumns&)> append_segments(
+    SegmentBatch& batch) {
+    return [&batch](std::vector<Row>&& rows, const chem::detail::IdentityColumns& identity) {
+        for (std::size_t row = 0; row < rows.size(); ++row) {
+            batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
+        }
+    };
+}
 
 // Not M_PI: it is a POSIX extension that MSVC only exposes when
 // _USE_MATH_DEFINES is defined ahead of every <cmath> inclusion, transitive
@@ -803,38 +821,26 @@ AtomRow KallistoAtomSource::Compute(const OEChem::OEMolBase& mol) const {
 
 AtomBatch KallistoAtomSource::CalculateBatch(
     const std::vector<const OEChem::OEMolBase*>& mols) const {
-    // Reject null molecules up front: worker threads dereference each pointer,
-    // so a null here would be undefined behavior rather than a typed error.
+    // Reject null molecules up front, with this overload's own message: the reader
+    // thread dereferences each pointer.
     for (const auto* mol : mols) {
         if (mol == nullptr) {
             throw std::invalid_argument(
                 "KallistoAtomDescriptorSource::CalculateBatch molecule pointers must not be null.");
         }
     }
-
-    // Compute each molecule's result in parallel; each result is written at a
-    // disjoint index and Compute is a pure function of its molecule, so no
-    // locking is required for the per-row work.
-    // Pre-populate with Empty() sets to avoid default-constructor requirement.
-    std::vector<AtomRow> results;
-    results.reserve(mols.size());
-    for (std::size_t i = 0; i < mols.size(); ++i) {
-        results.push_back(AtomRow::Empty(Schema()));
-    }
-
-    chem::detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i) {
-            results[i] = Compute(*mols[i]);
-        }
-    });
-
-    // Assemble serially to preserve input order and because Append mutates
-    // shared batch state (Append is not thread-safe).
     auto batch = AtomBatch::Empty(Schema());
-    for (std::size_t i = 0; i < results.size(); ++i) {
-        batch.Append(results[i], mols[i]->GetTitle(), i);
-    }
+    chem::detail::run_pipeline<AtomRow>(
+        mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
+        append_segments<AtomRow>(batch), chem::detail::molecule_list_options(mols.size()), {},
+        "descriptor");
     return batch;
+}
+
+AtomBatch KallistoAtomSource::CalculateBatch(io::Reader&& reader,
+                                             const BuildOptions& options) const {
+    chem::detail::ReaderProducer producer(reader);
+    return detail::kallisto_atoms_from_producer(*this, producer, options, {});
 }
 
 AtomBatch kallisto_atom_batch(const OEChem::OEMolBase& mol, std::optional<int> charge) {
@@ -1018,42 +1024,56 @@ BondRow KallistoBondSource::Compute(const OEChem::OEMolBase& mol) const {
 
 BondBatch KallistoBondSource::CalculateBatch(
     const std::vector<const OEChem::OEMolBase*>& mols) const {
-    // Reject null molecules up front: worker threads dereference each pointer,
-    // so a null here would be undefined behavior rather than a typed error.
+    // Reject null molecules up front, with this overload's own message: the reader
+    // thread dereferences each pointer.
     for (const auto* mol : mols) {
         if (mol == nullptr) {
             throw std::invalid_argument(
                 "KallistoBondDescriptorSource::CalculateBatch molecule pointers must not be null.");
         }
     }
-
-    // Compute each molecule's result in parallel; each result is written at a
-    // disjoint index and Compute is a pure function of its molecule, so no
-    // locking is required for the per-row work.
-    // Pre-populate with Empty() sets to avoid default-constructor requirement.
-    std::vector<BondRow> results;
-    results.reserve(mols.size());
-    for (std::size_t i = 0; i < mols.size(); ++i) {
-        results.push_back(BondRow::Empty(Schema()));
-    }
-
-    chem::detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i) {
-            results[i] = Compute(*mols[i]);
-        }
-    });
-
-    // Assemble serially to preserve input order and because Append mutates
-    // shared batch state (Append is not thread-safe).
     auto batch = BondBatch::Empty(Schema());
-    for (std::size_t i = 0; i < results.size(); ++i) {
-        batch.Append(results[i], mols[i]->GetTitle(), i);
-    }
+    chem::detail::run_pipeline<BondRow>(
+        mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
+        append_segments<BondRow>(batch), chem::detail::molecule_list_options(mols.size()), {},
+        "descriptor");
     return batch;
+}
+
+BondBatch KallistoBondSource::CalculateBatch(io::Reader&& reader,
+                                             const BuildOptions& options) const {
+    chem::detail::ReaderProducer producer(reader);
+    return detail::kallisto_bonds_from_producer(*this, producer, options, {});
 }
 
 BondBatch kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols) {
     return KallistoBondSource().CalculateBatch(mols);
 }
+
+namespace detail {
+
+AtomBatch kallisto_atoms_from_producer(const KallistoAtomSource& source,
+                                       chem::detail::RecordProducer& producer,
+                                       const BuildOptions& options,
+                                       const chem::detail::Checkpoint& checkpoint) {
+    auto batch = AtomBatch::Empty(source.Schema());
+    chem::detail::run_pipeline<AtomRow>(
+        producer, [&source](const OEChem::OEMolBase& mol) { return source.Compute(mol); },
+        append_segments<AtomRow>(batch), options, checkpoint, "descriptor");
+    return batch;
+}
+
+BondBatch kallisto_bonds_from_producer(const KallistoBondSource& source,
+                                       chem::detail::RecordProducer& producer,
+                                       const BuildOptions& options,
+                                       const chem::detail::Checkpoint& checkpoint) {
+    auto batch = BondBatch::Empty(source.Schema());
+    chem::detail::run_pipeline<BondRow>(
+        producer, [&source](const OEChem::OEMolBase& mol) { return source.Compute(mol); },
+        append_segments<BondRow>(batch), options, checkpoint, "descriptor");
+    return batch;
+}
+
+} // namespace detail
 
 } // namespace vallis::chem::descriptor

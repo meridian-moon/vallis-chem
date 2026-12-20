@@ -5,12 +5,20 @@ add_executable(vallis_chem_fingerprint_tests
     test_count.cpp
     test_count_batch.cpp
     test_fingerprint.cpp
+    test_from_reader.cpp
     test_identity.cpp
     test_morgan.cpp
     test_openeye_interop.cpp
     test_sparse.cpp
     test_sparse_batch.cpp
     test_topological_torsions.cpp
+)
+
+# test_from_reader.cpp drives the build pipeline's internal concurrency hook
+# (src/detail/build_pipeline.h), which is not part of the public headers.
+target_include_directories(vallis_chem_fingerprint_tests
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/detail
 )
 
 target_link_libraries(vallis_chem_fingerprint_tests

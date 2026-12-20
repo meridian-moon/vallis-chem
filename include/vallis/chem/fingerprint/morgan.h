@@ -4,6 +4,7 @@
 #include "vallis/chem/fingerprint/bit_mapping.h"
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/sparse.h"
 
 #include <oechem.h>
@@ -114,7 +115,7 @@ private:
 };
 
 /// \brief Reusable generator for RDKit-compatible dense Morgan fingerprints.
-class MorganGenerator {
+class MorganGenerator : public Generator {
 public:
     /// \brief Construct a reusable generator from validated Morgan options.
     ///
@@ -130,12 +131,25 @@ public:
     /// \brief Generate a folded dense binary Morgan fingerprint.
     ///
     /// Count-simulation options are supported because they still produce dense
-    /// binary output. Mapping, count, and sparse output remain on the existing
-    /// free-function APIs.
+    /// binary output. Mapping output remains on the free-function APIs.
     ///
     /// \param mol Molecule to fingerprint.
     /// \returns Dense binary Morgan fingerprint.
-    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const;
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override;
+
+    /// \brief Generate a sparse binary Morgan fingerprint, as \c morgan_sparse does.
+    ///
+    /// \throws std::invalid_argument: When the options ask for count simulation.
+    SparseFingerprint Sparse(const OEChem::OEMolBase& mol) const override;
+
+    /// \brief Generate a folded count Morgan fingerprint, as \c morgan_count does.
+    ///
+    /// \throws std::invalid_argument: When the options ask for count simulation.
+    CountFingerprint Count(const OEChem::OEMolBase& mol) const override;
+
+    fingerprint::Spec BinarySpec() const override;
+    fingerprint::Spec SparseSpec() const override;
+    fingerprint::Spec CountSpec() const override;
 
     /// \brief Return the normalized generator options.
     const MorganOptions& Options() const;

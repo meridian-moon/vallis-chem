@@ -16,7 +16,7 @@ Reader::Reader(std::unique_ptr<Source> source) : source_(std::move(source)) {}
 Reader::Reader(Reader&&) noexcept = default;
 Reader& Reader::operator=(Reader&&) noexcept = default;
 
-Reader::Iterator Reader::begin() { return Iterator(source_.get(), reported_.get()); }
+Reader::Iterator Reader::begin() { return {source_.get(), reported_.get()}; }
 
 Reader::Sentinel Reader::end() const { return Sentinel{}; }
 

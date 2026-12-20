@@ -1,6 +1,7 @@
 #ifndef VALLIS_DESCRIPTOR_CALCULATOR_H
 #define VALLIS_DESCRIPTOR_CALCULATOR_H
 
+#include "vallis/chem/build.h"
 #include "vallis/chem/descriptor/batch.h"
 #include "vallis/chem/descriptor/column_request.h"
 #include "vallis/chem/descriptor/row.h"
@@ -15,6 +16,10 @@
 #include <optional>
 #include <utility>
 #include <vector>
+
+namespace vallis::chem::io {
+class Reader;
+} // namespace vallis::chem::io
 
 namespace vallis::chem::descriptor {
 
@@ -74,11 +79,31 @@ public:
     /// \returns Schema-backed descriptor row over the merged schema.
     Row Compute(const OEChem::OEMolBase& mol) const;
 
-    /// \brief Compute merged descriptor rows for several molecules.
+    /// \brief Compute merged descriptor rows for several molecules, in parallel.
+    ///
+    /// Runs through the same pipeline as the reader overload, with its default options:
+    /// rows are titled with each molecule's title and indexed 0 to n-1, and a molecule
+    /// whose computation throws is left out, leaving a gap in the indices, and reported
+    /// in one \c OEThrow warning.
     ///
     /// \param mols Molecules to describe.
     /// \returns Descriptor batch over the merged schema.
+    /// \throws std::invalid_argument: When a molecule pointer is null.
     Batch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+
+    /// \brief Compute merged descriptor rows for every molecule \p reader reads, in
+    /// parallel.
+    ///
+    /// Rows are in input order whatever the thread count, titled with each molecule's
+    /// title and indexed with the reader's record index. One \c ComputeContext is made
+    /// per molecule, on the worker that computes it. Failures are handled as
+    /// \c fingerprint::Batch::FromReader handles them. An empty input gives an empty batch
+    /// over the merged schema.
+    ///
+    /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
+    ///     index.
+    /// \throws std::invalid_argument: When \c options.chunk_size is 0.
+    Batch CalculateBatch(io::Reader&& reader, const BuildOptions& options = {}) const;
 
 private:
     /// \brief Per-source copy plan mapping source columns to merged slots.

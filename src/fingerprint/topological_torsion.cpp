@@ -739,6 +739,24 @@ fingerprint::Fingerprint TopologicalTorsionGenerator::Fingerprint(
     return make_standard_fingerprint(mol, options_, binary_spec_);
 }
 
+SparseFingerprint TopologicalTorsionGenerator::Sparse(const OEChem::OEMolBase& mol) const {
+    return topological_torsion_sparse(mol, options_);
+}
+
+CountFingerprint TopologicalTorsionGenerator::Count(const OEChem::OEMolBase& mol) const {
+    return topological_torsion_count(mol, options_);
+}
+
+fingerprint::Spec TopologicalTorsionGenerator::BinarySpec() const { return binary_spec_; }
+
+fingerprint::Spec TopologicalTorsionGenerator::SparseSpec() const {
+    return topological_torsions_sparse_binary_spec(options_);
+}
+
+fingerprint::Spec TopologicalTorsionGenerator::CountSpec() const {
+    return topological_torsions_count_spec(options_);
+}
+
 const TopologicalTorsionOptions& TopologicalTorsionGenerator::Options() const { return options_; }
 
 fingerprint::Fingerprint topological_torsion(const OEChem::OEMolBase& mol,

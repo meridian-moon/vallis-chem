@@ -11,6 +11,7 @@
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/count_batch.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/morgan.h"
 #include "vallis/chem/fingerprint/openeye.h"
 #include "vallis/chem/fingerprint/sparse.h"

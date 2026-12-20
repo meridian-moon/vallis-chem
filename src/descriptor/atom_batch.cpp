@@ -1,5 +1,8 @@
 #include "vallis/chem/descriptor/atom_batch.h"
 
+#include "growth.h"
+
+#include <algorithm>
 #include <stdexcept>
 #include <utility>
 
@@ -154,45 +157,46 @@ AtomBatch AtomBatch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
 void AtomBatch::Append(const AtomRow& set) { Append(set, {}, Size()); }
 
 void AtomBatch::Append(const AtomRow& set, std::string_view title, std::uint64_t record_index) {
-    // Strong exception guarantee: copy all members, mutate copies, then move-assign.
     validate_schema_match(schema_, set.Schema());
 
     const auto atom_count = set.AtomCount();
     const auto& indices = set.AtomIndices();
 
-    // Copy all member vectors into locals
-    auto next_atom_indices = atom_indices_;
-    auto next_column_values = column_values_;
-    auto next_column_validity = column_validity_;
-    auto next_row_offsets = row_offsets_;
-
-    // Insert appended data into the copies (all potentially-throwing ops here)
-    next_atom_indices.insert(next_atom_indices.end(), indices.begin(), indices.end());
-
-    for (std::size_t col = 0; col < schema_->Size(); ++col) {
-        for (std::size_t atom = 0; atom < atom_count; ++atom) {
-            const auto value = set.Value(atom, col);
-            if (value.has_value()) {
-                next_column_values[col].push_back(*value);
-                next_column_validity[col].push_back(1u);
-            } else {
-                next_column_values[col].push_back(0.0); // placeholder
-                next_column_validity[col].push_back(0u);
+    // Strong exception guarantee by rollback: append in place, and on a throw cut every
+    // column back to the sizes it had, which frees nothing and cannot throw. Copying the
+    // whole batch to append into the copy, as this once did, made building a batch one
+    // molecule at a time quadratic. Every column holds one entry per atom, so the atom
+    // count before the append is each column's size before it too.
+    const std::size_t old_atoms = atom_indices_.size();
+    const std::size_t old_offsets = row_offsets_.size();
+    const std::size_t old_identity = identity_.Size();
+    try {
+        chem::detail::reserve_for_append(atom_indices_, old_atoms + atom_count);
+        atom_indices_.insert(atom_indices_.end(), indices.begin(), indices.end());
+        for (std::size_t col = 0; col < schema_->Size(); ++col) {
+            auto& values = column_values_[col];
+            auto& validity = column_validity_[col];
+            chem::detail::reserve_for_append(values, old_atoms + atom_count);
+            chem::detail::reserve_for_append(validity, old_atoms + atom_count);
+            for (std::size_t atom = 0; atom < atom_count; ++atom) {
+                const auto value = set.Value(atom, col);
+                values.push_back(value.value_or(0.0)); // 0.0 is a placeholder when missing
+                validity.push_back(value.has_value() ? 1u : 0u);
             }
         }
+        chem::detail::reserve_for_append(row_offsets_, old_offsets + 1);
+        row_offsets_.push_back(static_cast<std::uint64_t>(atom_indices_.size()));
+        identity_.Append(title, record_index);
+    } catch (...) {
+        atom_indices_.resize(old_atoms);
+        for (std::size_t col = 0; col < schema_->Size(); ++col) {
+            column_values_[col].resize(std::min(column_values_[col].size(), old_atoms));
+            column_validity_[col].resize(std::min(column_validity_[col].size(), old_atoms));
+        }
+        row_offsets_.resize(old_offsets);
+        identity_.Truncate(old_identity);
+        throw;
     }
-
-    const auto next_offset = static_cast<std::uint64_t>(next_atom_indices.size());
-    next_row_offsets.push_back(next_offset);
-
-    // The identity append is the last step that can throw; the moves below cannot.
-    identity_.Append(title, record_index);
-
-    // Commit via noexcept move-assignment
-    atom_indices_ = std::move(next_atom_indices);
-    column_values_ = std::move(next_column_values);
-    column_validity_ = std::move(next_column_validity);
-    row_offsets_ = std::move(next_row_offsets);
 }
 
 const descriptor::Schema& AtomBatch::Schema() const { return *schema_; }
@@ -247,50 +251,47 @@ BondBatch BondBatch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
 void BondBatch::Append(const BondRow& set) { Append(set, {}, Size()); }
 
 void BondBatch::Append(const BondRow& set, std::string_view title, std::uint64_t record_index) {
-    // Strong exception guarantee: copy all members, mutate copies, then move-assign.
     validate_schema_match(schema_, set.Schema());
 
     const auto bond_count = set.BondCount();
     const auto& endpoints = set.BondEndpoints();
 
-    // Copy all member vectors into locals
-    auto next_bond_begin = bond_begin_;
-    auto next_bond_end = bond_end_;
-    auto next_column_values = column_values_;
-    auto next_column_validity = column_validity_;
-    auto next_row_offsets = row_offsets_;
-
-    // Insert appended data into the copies (all potentially-throwing ops here)
-    for (const auto& [begin, end] : endpoints) {
-        next_bond_begin.push_back(begin);
-        next_bond_end.push_back(end);
-    }
-
-    for (std::size_t col = 0; col < schema_->Size(); ++col) {
-        for (std::size_t bond = 0; bond < bond_count; ++bond) {
-            const auto value = set.Value(bond, col);
-            if (value.has_value()) {
-                next_column_values[col].push_back(*value);
-                next_column_validity[col].push_back(1u);
-            } else {
-                next_column_values[col].push_back(0.0); // placeholder
-                next_column_validity[col].push_back(0u);
+    // Strong exception guarantee by rollback, as in AtomBatch::Append.
+    const std::size_t old_bonds = bond_begin_.size();
+    const std::size_t old_offsets = row_offsets_.size();
+    const std::size_t old_identity = identity_.Size();
+    try {
+        chem::detail::reserve_for_append(bond_begin_, old_bonds + bond_count);
+        chem::detail::reserve_for_append(bond_end_, old_bonds + bond_count);
+        for (const auto& [begin, end] : endpoints) {
+            bond_begin_.push_back(begin);
+            bond_end_.push_back(end);
+        }
+        for (std::size_t col = 0; col < schema_->Size(); ++col) {
+            auto& values = column_values_[col];
+            auto& validity = column_validity_[col];
+            chem::detail::reserve_for_append(values, old_bonds + bond_count);
+            chem::detail::reserve_for_append(validity, old_bonds + bond_count);
+            for (std::size_t bond = 0; bond < bond_count; ++bond) {
+                const auto value = set.Value(bond, col);
+                values.push_back(value.value_or(0.0)); // 0.0 is a placeholder when missing
+                validity.push_back(value.has_value() ? 1u : 0u);
             }
         }
+        chem::detail::reserve_for_append(row_offsets_, old_offsets + 1);
+        row_offsets_.push_back(static_cast<std::uint64_t>(bond_begin_.size()));
+        identity_.Append(title, record_index);
+    } catch (...) {
+        bond_begin_.resize(old_bonds);
+        bond_end_.resize(old_bonds);
+        for (std::size_t col = 0; col < schema_->Size(); ++col) {
+            column_values_[col].resize(std::min(column_values_[col].size(), old_bonds));
+            column_validity_[col].resize(std::min(column_validity_[col].size(), old_bonds));
+        }
+        row_offsets_.resize(old_offsets);
+        identity_.Truncate(old_identity);
+        throw;
     }
-
-    const auto next_offset = static_cast<std::uint64_t>(next_bond_begin.size());
-    next_row_offsets.push_back(next_offset);
-
-    // The identity append is the last step that can throw; the moves below cannot.
-    identity_.Append(title, record_index);
-
-    // Commit via noexcept move-assignment
-    bond_begin_ = std::move(next_bond_begin);
-    bond_end_ = std::move(next_bond_end);
-    column_values_ = std::move(next_column_values);
-    column_validity_ = std::move(next_column_validity);
-    row_offsets_ = std::move(next_row_offsets);
 }
 
 const descriptor::Schema& BondBatch::Schema() const { return *schema_; }

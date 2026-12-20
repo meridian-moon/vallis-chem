@@ -3,6 +3,7 @@
 
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/sparse.h"
 
 #include <oechem.h>
@@ -21,7 +22,7 @@ struct TopologicalTorsionOptions {
 };
 
 /// \brief Reusable generator for folded dense binary Topological Torsions fingerprints.
-class TopologicalTorsionGenerator {
+class TopologicalTorsionGenerator : public Generator {
 public:
     /// \brief Construct a reusable generator from validated options.
     ///
@@ -39,7 +40,19 @@ public:
     ///
     /// \param mol Molecule to fingerprint.
     /// \returns Dense binary Topological Torsions fingerprint.
-    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const;
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override;
+
+    /// \brief Generate a sparse binary Topological Torsions fingerprint, as
+    /// \c topological_torsion_sparse does.
+    SparseFingerprint Sparse(const OEChem::OEMolBase& mol) const override;
+
+    /// \brief Generate a folded count Topological Torsions fingerprint, as
+    /// \c topological_torsion_count does.
+    CountFingerprint Count(const OEChem::OEMolBase& mol) const override;
+
+    fingerprint::Spec BinarySpec() const override;
+    fingerprint::Spec SparseSpec() const override;
+    fingerprint::Spec CountSpec() const override;
 
     /// \brief Return the normalized generator options.
     const TopologicalTorsionOptions& Options() const;

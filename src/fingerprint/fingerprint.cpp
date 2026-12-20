@@ -1,5 +1,7 @@
 #include "vallis/chem/fingerprint/fingerprint.h"
 
+#include "vallis/chem/fingerprint/generator.h"
+
 #include <stdexcept>
 #include <utility>
 
@@ -8,6 +10,11 @@
 #endif
 
 namespace vallis::chem::fingerprint {
+
+// The generators' shared base anchors its vtable here, beside the fingerprint types
+// it returns.
+Generator::~Generator() = default;
+
 namespace {
 
 constexpr std::uint64_t BITS_PER_WORD = 64;

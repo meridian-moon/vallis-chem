@@ -8,6 +8,7 @@
 #ifndef VALLIS_DESCRIPTOR_KALLISTO_H
 #define VALLIS_DESCRIPTOR_KALLISTO_H
 
+#include "vallis/chem/build.h"
 #include "vallis/chem/descriptor/kallisto_geometry.h"
 #include "vallis/chem/descriptor/schema.h"
 
@@ -15,6 +16,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace vallis::chem::io {
+class Reader;
+} // namespace vallis::chem::io
 
 namespace vallis::chem::descriptor {
 
@@ -205,6 +210,10 @@ public:
 
     /// Compute descriptors for a batch of molecules in parallel.
     ///
+    /// Runs through the same pipeline as the reader overload, with its default options: a
+    /// molecule whose computation throws is left out, leaving a gap in the record indices
+    /// (0 to n-1), and reported in one OEThrow warning.
+    ///
     /// :param mols: Vector of molecule pointers (must not be null).
     /// :returns: AtomBatch with one segment per molecule (may be empty for ineligible).
     /// :throws std::invalid_argument: When any molecule pointer is null.
@@ -212,6 +221,18 @@ public:
     /// Note: kallisto_atoms already uses one KallistoGeometryContext per molecule
     /// (covcn/eeq/polarizabilities computed once per molecule).
     AtomBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+
+    /// \brief Compute atom descriptors for every molecule \p reader reads, in parallel.
+    ///
+    /// One segment per molecule read, in input order, titled with the molecule's title
+    /// and indexed with the reader's record index; a molecule without the prerequisites
+    /// has an empty segment. Failures are handled as \c fingerprint::Batch::FromReader
+    /// handles them.
+    ///
+    /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
+    ///     index.
+    /// \throws std::invalid_argument: When \c options.chunk_size is 0.
+    AtomBatch CalculateBatch(io::Reader&& reader, const BuildOptions& options = {}) const;
 
 private:
     std::optional<int> charge_;
@@ -266,10 +287,26 @@ public:
 
     /// Compute descriptors for a batch of molecules in parallel.
     ///
+    /// Runs through the same pipeline as the reader overload, with its default options: a
+    /// molecule whose computation throws is left out, leaving a gap in the record indices
+    /// (0 to n-1), and reported in one OEThrow warning.
+    ///
     /// :param mols: Vector of molecule pointers (must not be null).
     /// :returns: BondBatch with one segment per molecule (may be empty for ineligible).
     /// :throws std::invalid_argument: When any molecule pointer is null.
     BondBatch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+
+    /// \brief Compute bond descriptors for every molecule \p reader reads, in parallel.
+    ///
+    /// One segment per molecule read, in input order, titled with the molecule's title
+    /// and indexed with the reader's record index; a molecule without the prerequisites
+    /// has an empty segment. Failures are handled as \c fingerprint::Batch::FromReader
+    /// handles them.
+    ///
+    /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
+    ///     index.
+    /// \throws std::invalid_argument: When \c options.chunk_size is 0.
+    BondBatch CalculateBatch(io::Reader&& reader, const BuildOptions& options = {}) const;
 };
 
 /// Compute kallisto bond descriptors for a batch of molecules in parallel.

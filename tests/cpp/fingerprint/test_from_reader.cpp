@@ -1,0 +1,500 @@
+#include <gtest/gtest.h>
+
+#include "build_pipeline.h"
+#include "vallis/chem/build.h"
+#include "vallis/chem/detail/record_producer.h"
+#include "vallis/chem/fingerprint/batch.h"
+#include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/detail/build.h"
+#include "vallis/chem/fingerprint/generator.h"
+#include "vallis/chem/fingerprint/morgan.h"
+#include "vallis/chem/fingerprint/sparse_batch.h"
+#include "vallis/chem/io/format_handler.h"
+#include "vallis/chem/io/mol_range.h"
+#include "vallis/chem/io/read.h"
+#include "vallis/chem/io/read_status.h"
+
+#include <oechem.h>
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <fstream>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace vallis::chem::fingerprint::test {
+namespace {
+
+constexpr std::array<const char*, 12> SMILES{"CCO",
+                                             "c1ccccc1O",
+                                             "CC(=O)Nc1ccc(O)cc1",
+                                             "C1CCNCC1",
+                                             "OC(=O)CCC(N)C(=O)O",
+                                             "c1ccc2ccccc2c1",
+                                             "CN1CCC[C@H]1c1cccnc1",
+                                             "FC(F)(F)c1ccccc1",
+                                             "CCN(CC)CC",
+                                             "O=C1CCCCC1",
+                                             "c1ccncc1",
+                                             "CC(C)Cc1ccc(cc1)C(C)C(=O)O"};
+
+/// One SMILES record: its SMILES and its title.
+struct Record {
+    std::string smiles;
+    std::string title;
+};
+
+std::vector<Record> numbered_records(std::size_t count) {
+    std::vector<Record> records;
+    records.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        records.push_back({SMILES[i % SMILES.size()], "mol" + std::to_string(i)});
+    }
+    return records;
+}
+
+/// Write records to a SMILES file in the test's temporary directory.
+std::string write_smiles(const std::string& name, const std::vector<Record>& records) {
+    const std::string path = ::testing::TempDir() + "vallis_from_reader_" + name + ".smi";
+    std::ofstream out(path);
+    for (const auto& record : records) {
+        out << record.smiles << ' ' << record.title << '\n';
+    }
+    return path;
+}
+
+BuildOptions options(std::size_t threads, std::size_t chunk_size, OnError on_error) {
+    BuildOptions result;
+    result.threads = threads;
+    result.chunk_size = chunk_size;
+    result.on_error = on_error;
+    return result;
+}
+
+/// Replays a fixed list of read results, so parse failures are reachable without
+/// depending on how strict OEChem happens to be. Ok records parse as ethanol,
+/// titled by their position in the script.
+class ScriptedSource : public io::Source {
+public:
+    explicit ScriptedSource(std::vector<io::ReadResult> script) : script_(std::move(script)) {}
+
+    bool Next(OEChem::OEGraphMol& /*mol*/) override { return false; }
+
+    bool CanResynchronize() const override { return true; }
+
+    io::ReadResult TryNext(OEChem::OEMolBase& mol) override {
+        mol.Clear();
+        if (next_ >= script_.size()) {
+            return io::read_end();
+        }
+        const std::size_t position = next_++;
+        const io::ReadResult& result = script_[position];
+        if (result.status == io::ReadStatus::Ok) {
+            OEChem::OESmilesToMol(mol, "CCO");
+            mol.SetTitle("scripted" + std::to_string(position));
+        }
+        return result;
+    }
+
+private:
+    std::vector<io::ReadResult> script_;
+    std::size_t next_ = 0;
+};
+
+io::Reader scripted_reader(std::vector<io::ReadResult> script) {
+    return io::Reader(std::make_unique<ScriptedSource>(std::move(script)));
+}
+
+/// Wraps a Morgan generator, throwing for chosen titles and sleeping on one, so the
+/// tests decide which records fail and in what order workers finish them.
+class ThrowingGenerator final : public Generator {
+public:
+    explicit ThrowingGenerator(std::set<std::string> bad_titles, std::string slow_title = {})
+        : bad_titles_(std::move(bad_titles)), slow_title_(std::move(slow_title)) {}
+
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override {
+        Check(mol);
+        return inner_.Fingerprint(mol);
+    }
+    SparseFingerprint Sparse(const OEChem::OEMolBase& mol) const override {
+        Check(mol);
+        return inner_.Sparse(mol);
+    }
+    CountFingerprint Count(const OEChem::OEMolBase& mol) const override {
+        Check(mol);
+        return inner_.Count(mol);
+    }
+    fingerprint::Spec BinarySpec() const override { return inner_.BinarySpec(); }
+    fingerprint::Spec SparseSpec() const override { return inner_.SparseSpec(); }
+    fingerprint::Spec CountSpec() const override { return inner_.CountSpec(); }
+
+private:
+    void Check(const OEChem::OEMolBase& mol) const {
+        const std::string title = mol.GetTitle();
+        if (!slow_title_.empty() && title == slow_title_) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
+        if (bad_titles_.count(title) != 0) {
+            throw std::runtime_error("bad molecule " + title);
+        }
+    }
+
+    MorganGenerator inner_;
+    std::set<std::string> bad_titles_;
+    std::string slow_title_;
+};
+
+/// Records which threads compute fingerprints.
+class ThreadRecordingGenerator final : public Generator {
+public:
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override {
+        Record();
+        return inner_.Fingerprint(mol);
+    }
+    SparseFingerprint Sparse(const OEChem::OEMolBase& mol) const override {
+        Record();
+        return inner_.Sparse(mol);
+    }
+    CountFingerprint Count(const OEChem::OEMolBase& mol) const override {
+        Record();
+        return inner_.Count(mol);
+    }
+    fingerprint::Spec BinarySpec() const override { return inner_.BinarySpec(); }
+    fingerprint::Spec SparseSpec() const override { return inner_.SparseSpec(); }
+    fingerprint::Spec CountSpec() const override { return inner_.CountSpec(); }
+
+    std::set<std::thread::id> Threads() const {
+        const std::scoped_lock lock(mutex_);
+        return threads_;
+    }
+
+private:
+    void Record() const {
+        const std::scoped_lock lock(mutex_);
+        threads_.insert(std::this_thread::get_id());
+    }
+
+    MorganGenerator inner_;
+    mutable std::mutex mutex_;
+    mutable std::set<std::thread::id> threads_;
+};
+
+/// Throws from Next at a chosen record, as a misbehaving caller-side producer would.
+class ThrowingProducer final : public chem::detail::RecordProducer {
+public:
+    explicit ThrowingProducer(std::uint64_t throw_at) : throw_at_(throw_at) {}
+
+    bool Next(chem::detail::ProducedRecord& out) override {
+        if (next_ == throw_at_) {
+            throw std::invalid_argument("producer failed");
+        }
+        std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMolBase());
+        OEChem::OESmilesToMol(*mol, "CCO");
+        out.record_index = next_++;
+        out.title = "produced";
+        out.mol = std::move(mol);
+        out.error.clear();
+        out.ends_input = false;
+        return true;
+    }
+
+private:
+    std::uint64_t throw_at_;
+    std::uint64_t next_ = 0;
+};
+
+/// Collects the warnings OEThrow reports.
+class WarningCollector final : public OESystem::OEErrorHandlerImplBase {
+public:
+    void Msg(unsigned int level, const std::string& message) override {
+        if (level == OESystem::OEErrorLevel::Warning) {
+            const std::scoped_lock lock(mutex_);
+            warnings_.push_back(message);
+        }
+    }
+
+    OESystem::OEErrorHandlerImplBase* CreateCopy() const override { return new WarningCollector; }
+
+    std::vector<std::string> Warnings() const {
+        const std::scoped_lock lock(mutex_);
+        return warnings_;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    std::vector<std::string> warnings_;
+};
+
+/// Routes OEThrow to a WarningCollector for one scope, then puts back a copy of the
+/// handler it replaced. A copy, because OEThrow deletes the handler it owned when it
+/// is given a new one.
+class ScopedWarningCapture {
+public:
+    ScopedWarningCapture() : previous_(OESystem::OEThrow.GetHandlerImpl()->CreateCopy()) {
+        OESystem::OEThrow.SetHandlerImpl(&collector_, false);
+    }
+    ~ScopedWarningCapture() { OESystem::OEThrow.SetHandlerImpl(previous_.release(), true); }
+
+    ScopedWarningCapture(const ScopedWarningCapture&) = delete;
+    ScopedWarningCapture& operator=(const ScopedWarningCapture&) = delete;
+    ScopedWarningCapture(ScopedWarningCapture&&) = delete;
+    ScopedWarningCapture& operator=(ScopedWarningCapture&&) = delete;
+
+    std::vector<std::string> Warnings() const { return collector_.Warnings(); }
+
+private:
+    std::unique_ptr<OESystem::OEErrorHandlerImplBase> previous_;
+    WarningCollector collector_;
+};
+
+/// Makes the pipeline see a chosen hardware concurrency for one scope.
+class ScopedHardwareConcurrency {
+public:
+    explicit ScopedHardwareConcurrency(chem::detail::HardwareConcurrencyFunction function)
+        : previous_(chem::detail::set_hardware_concurrency_function(function)) {}
+    ~ScopedHardwareConcurrency() { chem::detail::set_hardware_concurrency_function(previous_); }
+
+    ScopedHardwareConcurrency(const ScopedHardwareConcurrency&) = delete;
+    ScopedHardwareConcurrency& operator=(const ScopedHardwareConcurrency&) = delete;
+    ScopedHardwareConcurrency(ScopedHardwareConcurrency&&) = delete;
+    ScopedHardwareConcurrency& operator=(ScopedHardwareConcurrency&&) = delete;
+
+private:
+    chem::detail::HardwareConcurrencyFunction previous_;
+};
+
+void expect_same_dense(const Batch& lhs, const Batch& rhs) {
+    EXPECT_EQ(lhs.Spec(), rhs.Spec());
+    EXPECT_EQ(lhs.Size(), rhs.Size());
+    EXPECT_EQ(lhs.Words(), rhs.Words());
+    EXPECT_EQ(lhs.PopCounts(), rhs.PopCounts());
+    EXPECT_EQ(lhs.Identity(), rhs.Identity());
+}
+
+std::vector<std::uint64_t> iota_indices(std::uint64_t first, std::uint64_t count) {
+    std::vector<std::uint64_t> indices;
+    indices.reserve(count);
+    for (std::uint64_t i = 0; i < count; ++i) {
+        indices.push_back(first + i);
+    }
+    return indices;
+}
+
+} // namespace
+
+TEST(FromReader, MatchesFromMoleculesOnTheSameFile) {
+    const std::string path = write_smiles("matches", numbered_records(30));
+    const MorganGenerator generator;
+
+    Batch expected_dense(generator.BinarySpec());
+    SparseBatch expected_sparse(generator.SparseSpec());
+    CountBatch expected_count(generator.CountSpec());
+    std::uint64_t index = 0;
+    for (auto& mol : io::read(path)) {
+        expected_dense.Append(generator.Fingerprint(mol), mol.GetTitle(), index);
+        expected_sparse.Append(generator.Sparse(mol), mol.GetTitle(), index);
+        expected_count.Append(generator.Count(mol), mol.GetTitle(), index);
+        ++index;
+    }
+    ASSERT_EQ(index, 30u);
+
+    const auto build = options(4, 7, OnError::SKIP);
+    const Batch dense = Batch::FromReader(io::read(path), generator, build);
+    expect_same_dense(dense, expected_dense);
+    EXPECT_EQ(dense.Titles(), expected_dense.Titles());
+    EXPECT_EQ(dense.RecordIndices(), iota_indices(0, 30));
+    EXPECT_EQ(SparseBatch::FromReader(io::read(path), generator, build), expected_sparse);
+    EXPECT_EQ(CountBatch::FromReader(io::read(path), generator, build), expected_count);
+}
+
+TEST(FromReader, IdenticalAtOneAndEightThreads) {
+    const std::string path = write_smiles("identical", numbered_records(101));
+    const MorganGenerator generator;
+    const ThrowingGenerator throwing({"mol5", "mol50", "mol99"});
+
+    for (const std::size_t chunk_size : {1U, 3U, 256U}) {
+        const auto one = options(1, chunk_size, OnError::SKIP);
+        const auto eight = options(8, chunk_size, OnError::SKIP);
+        expect_same_dense(Batch::FromReader(io::read(path), generator, one),
+                          Batch::FromReader(io::read(path), generator, eight));
+        EXPECT_EQ(SparseBatch::FromReader(io::read(path), generator, one),
+                  SparseBatch::FromReader(io::read(path), generator, eight));
+        EXPECT_EQ(CountBatch::FromReader(io::read(path), generator, one),
+                  CountBatch::FromReader(io::read(path), generator, eight));
+
+        const ScopedWarningCapture capture;
+        expect_same_dense(Batch::FromReader(io::read(path), throwing, one),
+                          Batch::FromReader(io::read(path), throwing, eight));
+    }
+}
+
+TEST(FromReader, ThrowingGeneratorLeavesAGapUnderSkip) {
+    const std::string path =
+        write_smiles("gap", {{"CCO", "first"}, {"CCC", "bad"}, {"CCN", "third"}});
+    const ThrowingGenerator generator({"bad"});
+
+    const ScopedWarningCapture capture;
+    const Batch batch = Batch::FromReader(io::read(path), generator, options(2, 1, OnError::SKIP));
+
+    EXPECT_EQ(batch.RecordIndices(), (std::vector<std::uint64_t>{0, 2}));
+    EXPECT_EQ(batch.Titles(), (std::vector<std::string>{"first", "third"}));
+    EXPECT_EQ(
+        capture.Warnings(),
+        (std::vector<std::string>{
+            "fingerprint: 1 of 3 records were skipped (first: bad molecule bad at record 1)"}));
+}
+
+TEST(FromReader, ThrowingGeneratorRaisesWithItsIndex) {
+    const std::string path =
+        write_smiles("raise", {{"CCO", "first"}, {"CCC", "bad"}, {"CCN", "third"}});
+    const ThrowingGenerator generator({"bad"});
+
+    try {
+        (void)Batch::FromReader(io::read(path), generator, options(2, 1, OnError::RAISE));
+        FAIL() << "expected BuildError";
+    } catch (const BuildError& error) {
+        EXPECT_EQ(error.RecordIndex(), 1u);
+        EXPECT_NE(std::string(error.what()).find("bad molecule bad"), std::string::npos)
+            << error.what();
+    }
+}
+
+TEST(FromReader, LowestFailingIndexWinsAtAnyThreadCount) {
+    const std::string path = write_smiles("lowest", numbered_records(12));
+    // Record 3 is slow, so at eight threads record 7's chunk finishes first.
+    const ThrowingGenerator generator({"mol3", "mol7"}, "mol3");
+
+    for (const std::size_t threads : {1U, 8U}) {
+        try {
+            (void)Batch::FromReader(io::read(path), generator, options(threads, 2, OnError::RAISE));
+            FAIL() << "expected BuildError at " << threads << " threads";
+        } catch (const BuildError& error) {
+            EXPECT_EQ(error.RecordIndex(), 3u) << threads << " threads";
+        }
+    }
+}
+
+TEST(FromReader, NonResynchronizingParseErrorEndsTheInput) {
+    const MorganGenerator generator;
+    const auto script = [] {
+        return std::vector<io::ReadResult>{io::read_ok(), io::read_ok(),
+                                           io::read_error("truncated block", false), io::read_ok()};
+    };
+
+    {
+        const ScopedWarningCapture capture;
+        const Batch batch =
+            Batch::FromReader(scripted_reader(script()), generator, options(2, 1, OnError::SKIP));
+        EXPECT_EQ(batch.RecordIndices(), (std::vector<std::uint64_t>{0, 1}));
+        EXPECT_EQ(capture.Warnings(),
+                  (std::vector<std::string>{
+                      "fingerprint: 1 of 3 records were skipped (first: truncated block at record "
+                      "2); input ended at record 2: truncated block"}));
+    }
+
+    try {
+        (void)Batch::FromReader(scripted_reader(script()), generator,
+                                options(2, 1, OnError::RAISE));
+        FAIL() << "expected BuildError";
+    } catch (const BuildError& error) {
+        EXPECT_EQ(error.RecordIndex(), 2u);
+    }
+}
+
+TEST(FromReader, ResynchronizingParseErrorLeavesAGap) {
+    const MorganGenerator generator;
+    const ScopedWarningCapture capture;
+    const Batch batch = Batch::FromReader(
+        scripted_reader({io::read_ok(), io::read_error("bad atom line", true), io::read_ok()}),
+        generator, options(2, 1, OnError::SKIP));
+
+    EXPECT_EQ(batch.RecordIndices(), (std::vector<std::uint64_t>{0, 2}));
+    EXPECT_EQ(batch.Titles(), (std::vector<std::string>{"scripted0", "scripted2"}));
+    EXPECT_EQ(capture.Warnings(),
+              (std::vector<std::string>{
+                  "fingerprint: 1 of 3 records were skipped (first: bad atom line at record 1)"}));
+}
+
+TEST(FromReader, EmptyInputGivesAnEmptyBatchWithItsSpec) {
+    const MorganGenerator generator;
+    const ScopedWarningCapture capture;
+
+    const Batch dense = Batch::FromReader(scripted_reader({}), generator);
+    EXPECT_EQ(dense.Size(), 0u);
+    EXPECT_EQ(dense.Spec(), generator.BinarySpec());
+
+    const SparseBatch sparse = SparseBatch::FromReader(scripted_reader({}), generator);
+    EXPECT_EQ(sparse.Size(), 0u);
+    EXPECT_EQ(sparse.Spec(), generator.SparseSpec());
+
+    const CountBatch count = CountBatch::FromReader(scripted_reader({}), generator);
+    EXPECT_EQ(count.Size(), 0u);
+    EXPECT_EQ(count.Spec(), generator.CountSpec());
+
+    EXPECT_TRUE(capture.Warnings().empty());
+}
+
+TEST(FromReader, CheckpointExceptionCancelsAndJoins) {
+    const std::string path = write_smiles("checkpoint", numbered_records(10000));
+    const MorganGenerator generator;
+    io::Reader reader = io::read(path);
+    chem::detail::ReaderProducer producer(reader);
+    int calls = 0;
+    const chem::detail::Checkpoint checkpoint = [&calls] {
+        if (++calls == 2) {
+            throw std::domain_error("cancelled");
+        }
+    };
+
+    const auto start = std::chrono::steady_clock::now();
+    EXPECT_THROW((void)detail::dense_batch_from_producer(
+                     producer, generator, options(8, 256, OnError::SKIP), checkpoint),
+                 std::domain_error);
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+    EXPECT_EQ(calls, 2);
+}
+
+TEST(FromReader, ProducerExceptionIsRethrownUnderSkip) {
+    const MorganGenerator generator;
+    ThrowingProducer producer(3);
+    EXPECT_THROW((void)detail::dense_batch_from_producer(producer, generator,
+                                                         options(4, 1, OnError::SKIP), {}),
+                 std::invalid_argument);
+}
+
+TEST(FromReader, PartlyConsumedReaderContinuesItsIndices) {
+    const std::string path = write_smiles("partly", numbered_records(6));
+    const MorganGenerator generator;
+    io::Reader reader = io::read(path);
+    OEChem::OEGraphMol first;
+    ASSERT_TRUE(reader.ReadInto(first));
+
+    const Batch batch =
+        Batch::FromReader(std::move(reader), generator, options(2, 2, OnError::SKIP));
+
+    EXPECT_EQ(batch.RecordIndices(), iota_indices(1, 5));
+    EXPECT_EQ(batch.Titles(), (std::vector<std::string>{"mol1", "mol2", "mol3", "mol4", "mol5"}));
+}
+
+TEST(FromReader, ZeroHardwareConcurrencyUsesOneThread) {
+    const ScopedHardwareConcurrency zero([]() -> unsigned { return 0; });
+    EXPECT_EQ(chem::detail::resolve_thread_count(0), 1u);
+    EXPECT_EQ(chem::detail::resolve_thread_count(3), 3u);
+
+    const std::string path = write_smiles("zero_concurrency", numbered_records(40));
+    const ThreadRecordingGenerator generator;
+    const Batch batch = Batch::FromReader(io::read(path), generator, options(0, 4, OnError::SKIP));
+
+    EXPECT_EQ(batch.Size(), 40u);
+    EXPECT_EQ(generator.Threads().size(), 1u);
+}
+
+} // namespace vallis::chem::fingerprint::test

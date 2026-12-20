@@ -259,9 +259,11 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/sparse.cpp
     src/fingerprint/sparse_batch.cpp
     src/fingerprint/topological_torsion.cpp
-    # Row identity serves every batch type, fingerprint and descriptor alike, and
-    # is listed here, with its first user.
+    # Row identity and the build pipeline serve every batch type, fingerprint and
+    # descriptor alike, and are listed here, with their first user.
+    src/detail/build_pipeline.cpp
     src/detail/identity.cpp
+    src/detail/record_producer.cpp
 )
 
 # The Arrow sources (VALLIS_CHEM_descriptor_ARROW_SOURCES) build separately;

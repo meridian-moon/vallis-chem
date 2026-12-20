@@ -1,6 +1,7 @@
 #ifndef VALLIS_FINGERPRINT_SPARSE_BATCH_H
 #define VALLIS_FINGERPRINT_SPARSE_BATCH_H
 
+#include "vallis/chem/build.h"
 #include "vallis/chem/detail/identity.h"
 #include "vallis/chem/fingerprint/sparse.h"
 
@@ -10,7 +11,13 @@
 #include <string_view>
 #include <vector>
 
+namespace vallis::chem::io {
+class Reader;
+} // namespace vallis::chem::io
+
 namespace vallis::chem::fingerprint {
+
+class Generator;
 
 /// \brief Contiguous sparse binary fingerprint batch.
 ///
@@ -30,6 +37,25 @@ public:
     ///
     /// \throws std::invalid_argument: When fingerprints have mismatched specs.
     static SparseBatch FromFingerprints(const std::vector<SparseFingerprint>& fingerprints);
+
+    /// \brief Build a batch from every molecule \p reader reads, in parallel.
+    ///
+    /// Each row is \c generator.Sparse(mol), titled with the molecule's title and
+    /// indexed with the reader's record index, so the indices of a reader that has
+    /// already read some records continue from there. Rows are in input order whatever
+    /// the thread count. An empty input gives an empty batch with
+    /// \c generator.SparseSpec().
+    ///
+    /// Under \c OnError::SKIP a record whose fingerprint throws, or that fails to parse
+    /// in a source that can skip past it, is left out and leaves a gap in the record
+    /// indices; a parse failure the source cannot skip past ends the input. Skipped
+    /// records are reported in one \c OEThrow warning.
+    ///
+    /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
+    ///     index.
+    /// \throws std::invalid_argument: When \c options.chunk_size is 0.
+    static SparseBatch FromReader(io::Reader&& reader, const Generator& generator,
+                                  const BuildOptions& options = {});
 
     /// \brief Append one sparse binary fingerprint row.
     ///

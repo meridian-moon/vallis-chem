@@ -1,5 +1,6 @@
 add_executable(vallis_chem_descriptor_tests
     test_atom_descriptor.cpp
+    test_calculate_from_reader.cpp
     test_column_request.cpp
     test_compute_context.cpp
     test_descriptor.cpp

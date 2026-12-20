@@ -1,9 +1,17 @@
 #include "vallis/chem/fingerprint/sparse_batch.h"
 
+#include "build_pipeline.h"
 #include "growth.h"
+#include "vallis/chem/detail/identity.h"
+#include "vallis/chem/detail/record_producer.h"
+#include "vallis/chem/fingerprint/detail/build.h"
+#include "vallis/chem/fingerprint/generator.h"
 
+#include <cstddef>
+#include <functional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace vallis::chem::fingerprint {
 namespace {
@@ -44,6 +52,12 @@ SparseBatch SparseBatch::FromFingerprints(const std::vector<SparseFingerprint>& 
         batch.Append(fp);
     }
     return batch;
+}
+
+SparseBatch SparseBatch::FromReader(io::Reader&& reader, const Generator& generator,
+                                    const BuildOptions& options) {
+    chem::detail::ReaderProducer producer(reader);
+    return detail::sparse_batch_from_producer(producer, generator, options, {});
 }
 
 void SparseBatch::Append(const SparseFingerprint& fp) { Append(fp, {}, Size()); }
@@ -148,5 +162,31 @@ bool operator==(const SparseBatch& lhs, const SparseBatch& rhs) {
 }
 
 bool operator!=(const SparseBatch& lhs, const SparseBatch& rhs) { return !(lhs == rhs); }
+
+namespace detail {
+
+SparseBatch sparse_batch_from_producer(chem::detail::RecordProducer& producer,
+                                       const Generator& generator, const BuildOptions& options,
+                                       const chem::detail::Checkpoint& checkpoint) {
+    SparseBatch batch(generator.SparseSpec());
+    const std::function<SparseFingerprint(const OEChem::OEMolBase&)> compute =
+        [&generator](const OEChem::OEMolBase& mol) { return generator.Sparse(mol); };
+    // Row by row: Append keeps its own strong guarantee and grows geometrically, and an
+    // exception here ends the build and discards the batch, so no caller sees a chunk
+    // half appended.
+    const std::function<void(std::vector<SparseFingerprint>&&,
+                             const chem::detail::IdentityColumns&)>
+        append = [&batch](std::vector<SparseFingerprint>&& rows,
+                          const chem::detail::IdentityColumns& identity) {
+            for (std::size_t row = 0; row < rows.size(); ++row) {
+                batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
+            }
+        };
+    chem::detail::run_pipeline<SparseFingerprint>(producer, compute, append, options, checkpoint,
+                                                  "fingerprint");
+    return batch;
+}
+
+} // namespace detail
 
 } // namespace vallis::chem::fingerprint

@@ -3,6 +3,7 @@
 
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
+#include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/sparse.h"
 
 #include <oechem.h>
@@ -44,7 +45,7 @@ struct AtomPairProfile {
 };
 
 /// \brief Reusable generator for RDKit-compatible dense topological Atom Pair fingerprints.
-class AtomPairGenerator {
+class AtomPairGenerator : public Generator {
 public:
     /// \brief Construct a reusable generator from validated Atom Pair options.
     ///
@@ -60,12 +61,21 @@ public:
     /// \brief Generate a folded dense binary topological Atom Pair fingerprint.
     ///
     /// Count-simulation options are supported because they still produce dense
-    /// binary output. Count and sparse output remain on the existing
-    /// free-function APIs.
+    /// binary output.
     ///
     /// \param mol Molecule to fingerprint.
     /// \returns Dense binary topological Atom Pair fingerprint.
-    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const;
+    fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override;
+
+    /// \brief Generate a sparse binary Atom Pair fingerprint, as \c atom_pair_sparse does.
+    SparseFingerprint Sparse(const OEChem::OEMolBase& mol) const override;
+
+    /// \brief Generate a folded count Atom Pair fingerprint, as \c atom_pair_count does.
+    CountFingerprint Count(const OEChem::OEMolBase& mol) const override;
+
+    fingerprint::Spec BinarySpec() const override;
+    fingerprint::Spec SparseSpec() const override;
+    fingerprint::Spec CountSpec() const override;
 
     /// \brief Return the normalized generator options.
     const AtomPairOptions& Options() const;

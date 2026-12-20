@@ -1,10 +1,18 @@
 #include "vallis/chem/fingerprint/batch.h"
 
+#include "build_pipeline.h"
 #include "growth.h"
+#include "vallis/chem/detail/identity.h"
+#include "vallis/chem/detail/record_producer.h"
+#include "vallis/chem/fingerprint/detail/build.h"
+#include "vallis/chem/fingerprint/generator.h"
 
+#include <cstddef>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace vallis::chem::fingerprint {
 
@@ -26,6 +34,12 @@ Batch Batch::FromFingerprints(const std::vector<fingerprint::Fingerprint>& finge
         batch.Append(fp);
     }
     return batch;
+}
+
+Batch Batch::FromReader(io::Reader&& reader, const Generator& generator,
+                        const BuildOptions& options) {
+    chem::detail::ReaderProducer producer(reader);
+    return detail::dense_batch_from_producer(producer, generator, options, {});
 }
 
 void Batch::Append(const fingerprint::Fingerprint& fp) { Append(fp, {}, Size()); }
@@ -138,5 +152,31 @@ void Batch::CheckRowIndex(std::size_t row) const {
         throw std::out_of_range("Batch row index is out of range.");
     }
 }
+
+namespace detail {
+
+Batch dense_batch_from_producer(chem::detail::RecordProducer& producer, const Generator& generator,
+                                const BuildOptions& options,
+                                const chem::detail::Checkpoint& checkpoint) {
+    Batch batch(generator.BinarySpec());
+    const std::function<fingerprint::Fingerprint(const OEChem::OEMolBase&)> compute =
+        [&generator](const OEChem::OEMolBase& mol) { return generator.Fingerprint(mol); };
+    // Row by row: Append keeps its own strong guarantee and grows geometrically, and an
+    // exception here ends the build and discards the batch, so no caller sees a chunk
+    // half appended.
+    const std::function<void(std::vector<fingerprint::Fingerprint>&&,
+                             const chem::detail::IdentityColumns&)>
+        append = [&batch](std::vector<fingerprint::Fingerprint>&& rows,
+                          const chem::detail::IdentityColumns& identity) {
+            for (std::size_t row = 0; row < rows.size(); ++row) {
+                batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
+            }
+        };
+    chem::detail::run_pipeline<fingerprint::Fingerprint>(producer, compute, append, options,
+                                                         checkpoint, "fingerprint");
+    return batch;
+}
+
+} // namespace detail
 
 } // namespace vallis::chem::fingerprint

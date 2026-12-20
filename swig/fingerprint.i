@@ -386,6 +386,31 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::CountBatch::Identity;
 %ignore vallis::chem::fingerprint::SparseBatch::Identity;
 
+// The C++ batch builds from an io::Reader, the Generator base they take, and the
+// sparse and count forms it adds to the generators reach Python together, through
+// from_reader; until then the Python API stays as it was.
+%ignore vallis::chem::fingerprint::Batch::FromReader;
+%ignore vallis::chem::fingerprint::CountBatch::FromReader;
+%ignore vallis::chem::fingerprint::SparseBatch::FromReader;
+%ignore vallis::chem::fingerprint::Generator;
+%ignore vallis::chem::fingerprint::Generator::operator=;
+%ignore vallis::chem::fingerprint::MorganGenerator::Sparse;
+%ignore vallis::chem::fingerprint::MorganGenerator::Count;
+%ignore vallis::chem::fingerprint::MorganGenerator::BinarySpec;
+%ignore vallis::chem::fingerprint::MorganGenerator::SparseSpec;
+%ignore vallis::chem::fingerprint::MorganGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::Sparse;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::Count;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::BinarySpec;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::SparseSpec;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::Sparse;
+%ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::Count;
+%ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::BinarySpec;
+%ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseSpec;
+%ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::CountSpec;
+%include "vallis/chem/fingerprint/generator.h"
+
 %include "vallis/chem/fingerprint/batch.h"
 %include "vallis/chem/fingerprint/count_batch.h"
 %include "vallis/chem/fingerprint/sparse_batch.h"

@@ -265,7 +265,9 @@ private:
     std::size_t next_ = 0;
 };
 
-std::string data_file(const char* name) { return std::string(VALLIS_IO_TEST_DATA_DIR) + "/" + name; }
+std::string data_file(const char* name) {
+    return std::string(VALLIS_IO_TEST_DATA_DIR) + "/" + name;
+}
 
 } // namespace
 
@@ -308,8 +310,8 @@ TEST(ReaderRecordIndex, LenientSdfCountsOnlyWhatOEChemReturns) {
 }
 
 TEST(ReaderRecordIndex, RecordErrorTakesAnIndex) {
-    Reader reader(std::make_unique<ScriptedSource>(std::vector<ReadResult>{
-        read_ok(), read_error("bad record", true), read_ok()}));
+    Reader reader(std::make_unique<ScriptedSource>(
+        std::vector<ReadResult>{read_ok(), read_error("bad record", true), read_ok()}));
     OEChem::OEGraphMol mol;
     std::vector<std::uint64_t> indices;
     for (int i = 0; i < 3; ++i) {
@@ -362,8 +364,8 @@ TEST(ReaderRecordIndex, GridReadIntoCountsRecords) {
 // The index is the source position, so a failure in a step after the Source
 // reported a record does not give it back: the next record keeps its own.
 TEST(ReaderRecordIndex, LaterStepFailureKeepsSourcePositions) {
-    Reader reader(std::make_unique<ScriptedSource>(
-        std::vector<ReadResult>{read_ok(), read_ok(), read_ok()}));
+    Reader reader(
+        std::make_unique<ScriptedSource>(std::vector<ReadResult>{read_ok(), read_ok(), read_ok()}));
     OEChem::OEGraphMol mol;
     std::vector<std::uint64_t> converted;
     for (int i = 0; i < 3; ++i) {

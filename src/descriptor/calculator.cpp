@@ -1,10 +1,14 @@
 #include "vallis/chem/descriptor/calculator.h"
 
-#include "thread_pool.h"
+#include "build_pipeline.h"
 #include "vallis/chem/descriptor/column_request.h"
 #include "vallis/chem/descriptor/compute_context.h"
+#include "vallis/chem/descriptor/detail/build.h"
+#include "vallis/chem/detail/identity.h"
+#include "vallis/chem/detail/record_producer.h"
 
 #include <cstddef>
+#include <functional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -13,6 +17,22 @@
 #include <vector>
 
 namespace vallis::chem::descriptor {
+
+namespace {
+
+/// Append a chunk's rows to \p batch row by row. Append keeps its own strong guarantee,
+/// and an exception here ends the build and discards the batch, so no caller sees a
+/// chunk half appended.
+std::function<void(std::vector<Row>&&, const chem::detail::IdentityColumns&)> append_rows(
+    Batch& batch) {
+    return [&batch](std::vector<Row>&& rows, const chem::detail::IdentityColumns& identity) {
+        for (std::size_t row = 0; row < rows.size(); ++row) {
+            batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
+        }
+    };
+}
+
+} // namespace
 
 SourceEntry::SourceEntry(std::shared_ptr<const Source> source) : source(std::move(source)) {}
 
@@ -113,31 +133,39 @@ Row Calculator::Compute(const OEChem::OEMolBase& mol) const {
 }
 
 Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const {
-    // Reject null molecules up front: worker threads dereference each pointer,
-    // so a null here would be undefined behavior rather than a typed error.
+    // Reject null molecules up front, with this overload's own message: the reader
+    // thread dereferences each pointer.
     for (const auto* mol : mols) {
         if (mol == nullptr) {
             throw std::invalid_argument(
                 "DescriptorCalculator::CalculateBatch molecule pointers must not be null.");
         }
     }
-    // Compute rows in parallel; each row is written at a disjoint index and
-    // every source's Compute is a pure function of its molecule, so no locking
-    // is required for the per-row work.
-    std::vector<Row> rows(mols.size());
-    chem::detail::ParallelFor(0, mols.size(), 1, 0, [&](std::size_t begin, std::size_t end) {
-        for (std::size_t i = begin; i < end; ++i) {
-            rows[i] = Compute(*mols[i]);
-        }
-    });
-
-    // Assemble serially to preserve input order and because Append mutates
-    // shared batch state.
     auto batch = Batch::Empty(schema_);
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        batch.Append(rows[i], mols[i]->GetTitle(), i);
-    }
+    chem::detail::run_pipeline<Row>(
+        mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); }, append_rows(batch),
+        chem::detail::molecule_list_options(mols.size()), {}, "descriptor");
     return batch;
 }
+
+Batch Calculator::CalculateBatch(io::Reader&& reader, const BuildOptions& options) const {
+    chem::detail::ReaderProducer producer(reader);
+    return detail::calculate_from_producer(*this, producer, options, {});
+}
+
+namespace detail {
+
+Batch calculate_from_producer(const Calculator& calculator, chem::detail::RecordProducer& producer,
+                              const BuildOptions& options,
+                              const chem::detail::Checkpoint& checkpoint) {
+    auto batch = Batch::Empty(calculator.SchemaPtr());
+    // Compute makes the molecule's one ComputeContext on the worker that calls it.
+    chem::detail::run_pipeline<Row>(
+        producer, [&calculator](const OEChem::OEMolBase& mol) { return calculator.Compute(mol); },
+        append_rows(batch), options, checkpoint, "descriptor");
+    return batch;
+}
+
+} // namespace detail
 
 } // namespace vallis::chem::descriptor
