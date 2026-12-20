@@ -1,5 +1,6 @@
 """Tests for Arrow and Parquet table I/O: io.write_table, io.read_table, io.ArrowStream."""
 
+import ctypes
 import os
 import re
 import stat
@@ -392,3 +393,48 @@ def test_write_table_releases_the_gil(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
+
+
+class _ArrowArrayStream(ctypes.Structure):
+    """``struct ArrowArrayStream`` from the Arrow C stream interface."""
+
+    _fields_ = [
+        ("get_schema", ctypes.c_void_p),
+        ("get_next", ctypes.c_void_p),
+        ("get_last_error", ctypes.c_void_p),
+        ("release", ctypes.c_void_p),
+        ("private_data", ctypes.c_void_p),
+    ]
+
+
+_RELEASE = ctypes.CFUNCTYPE(None, ctypes.POINTER(_ArrowArrayStream))
+
+
+class _CallbacklessProducer:
+    """A producer whose stream has a release callback and nothing else, as a broken
+    Arrow implementation could hand over."""
+
+    def __init__(self):
+        self.releases = 0
+        self._release = _RELEASE(self._on_release)
+        self._stream = _ArrowArrayStream()
+        self._stream.release = ctypes.cast(self._release, ctypes.c_void_p).value
+
+    def _on_release(self, stream):
+        self.releases += 1
+        stream.contents.release = None
+
+    def __arrow_c_stream__(self, requested_schema=None):
+        new_capsule = ctypes.pythonapi.PyCapsule_New
+        new_capsule.restype = ctypes.py_object
+        new_capsule.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
+        return new_capsule(ctypes.addressof(self._stream), b"arrow_array_stream", None)
+
+
+@pytest.mark.parametrize("name", ["broken.parquet", "broken.arrow"])
+def test_write_table_rejects_a_stream_without_callbacks(tmp_path, name):
+    producer = _CallbacklessProducer()
+    with pytest.raises(ValueError, match="get_schema"):
+        io.write_table(tmp_path / name, producer)
+    assert producer.releases == 1
+    assert list(tmp_path.iterdir()) == []

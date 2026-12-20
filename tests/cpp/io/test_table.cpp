@@ -486,6 +486,43 @@ TEST_F(Table, SuccessfulAndFailedWritesLeaveNoTemporaryFiles) {
     EXPECT_EQ(Entries(), (std::vector<std::string>{"a.parquet", "b.arrow"}));
 }
 
+TEST_F(Table, WriteRejectsAStreamWithoutGetSchemaOrGetNextAndLeavesNoFile) {
+    for (const char* file : {"broken.parquet", "broken.arrow"}) {
+        for (const bool drop_schema : {true, false}) {
+            SCOPED_TRACE(std::string(file) + (drop_schema ? " get_schema" : " get_next"));
+            int releases = 0;
+            ArrowArrayStream raw = make_raw_stream(&releases);
+            if (drop_schema) {
+                raw.get_schema = nullptr;
+            } else {
+                raw.get_next = nullptr;
+            }
+            try {
+                io::write_table(Path(file), io::ArrowStream(hand_over(raw)));
+                ADD_FAILURE() << "write_table accepted a stream without a callback";
+            } catch (const std::invalid_argument& error) {
+                const char* callback = drop_schema ? "get_schema" : "get_next";
+                EXPECT_NE(std::string(error.what()).find(callback), std::string::npos)
+                    << error.what();
+            }
+            EXPECT_EQ(releases, 1);
+            EXPECT_TRUE(Entries().empty());
+        }
+    }
+}
+
+TEST_F(Table, FailingStreamWithoutGetLastErrorIsFileErrorAndLeavesNoFile) {
+    for (const char* file : {"broken.parquet", "broken.arrow"}) {
+        SCOPED_TRACE(file);
+        int releases = 0;
+        ArrowArrayStream raw = make_raw_stream(&releases, /*fail_next=*/true);
+        raw.get_last_error = nullptr;
+        EXPECT_THROW(io::write_table(Path(file), io::ArrowStream(hand_over(raw))), io::FileError);
+        EXPECT_EQ(releases, 1);
+        EXPECT_TRUE(Entries().empty());
+    }
+}
+
 TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
     // The rename onto a directory fails, so the error is reported and the
     // finished temporary file is removed.

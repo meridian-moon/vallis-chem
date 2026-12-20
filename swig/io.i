@@ -1071,6 +1071,12 @@ bool vallis_check_requested_schema(vallis::chem::io::ArrowStream& stream, PyObje
     const auto* wanted = static_cast<const ArrowSchema*>(
         PyCapsule_GetPointer(requested, VALLIS_ARROW_SCHEMA_CAPSULE));
     ArrowArrayStream* raw = stream.Get();
+    // A C++ extension can hand Python a stream from any producer, which may
+    // leave get_schema null; calling it would crash instead of raising.
+    if (raw->get_schema == nullptr) {
+        PyErr_SetString(PyExc_ValueError, "MolIO: the Arrow stream has no get_schema callback");
+        return false;
+    }
     ArrowSchema actual{};
     if (raw->get_schema(raw, &actual) != 0) {
         const char* detail = raw->get_last_error != nullptr ? raw->get_last_error(raw) : nullptr;

@@ -246,6 +246,9 @@ void replace_with(const std::string& temporary, const std::string& path) {
     }
 }
 
+/// Stands in for a producer's missing get_last_error: there is no error text.
+const char* no_last_error(ArrowArrayStream* /*stream*/) { return nullptr; }
+
 } // namespace
 
 void write_table(const std::string& path, ArrowStream&& stream, const TableOptions& options) {
@@ -255,6 +258,19 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
     const detail::TableFormat format = require_table_format(path);
     if (!owned.Valid()) {
         throw std::invalid_argument("MolIO: write_table was given an empty stream");
+    }
+    // Arrow's importer calls these callbacks without checking them, so a broken
+    // producer that leaves one null would crash the process instead of failing.
+    ArrowArrayStream* raw = owned.Get();
+    if (raw->get_schema == nullptr) {
+        throw std::invalid_argument("MolIO: write_table was given a stream with no get_schema");
+    }
+    if (raw->get_next == nullptr) {
+        throw std::invalid_argument("MolIO: write_table was given a stream with no get_next");
+    }
+    if (raw->get_last_error == nullptr) {
+        // The struct is ours now, and the producer's release reads only private_data.
+        raw->get_last_error = &no_last_error;
     }
     if (options.parquet_row_group_size <= 0) {
         throw std::invalid_argument("MolIO: the Parquet row group size must be positive");

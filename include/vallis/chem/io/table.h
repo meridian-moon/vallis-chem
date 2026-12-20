@@ -57,8 +57,10 @@ struct TableOptions {
 /// \param options Compression and Parquet row group size.
 /// \throws FormatError When the extension is not `.parquet`, `.arrow` or
 ///     `.feather`.
-/// \throws std::invalid_argument When `stream` is invalid, the row group size
-///     is not positive, or the codec is SNAPPY for an IPC file.
+/// \throws std::invalid_argument When `stream` is invalid or has no `get_schema`
+///     or `get_next` callback, the row group size is not positive, or the codec
+///     is SNAPPY for an IPC file. A stream with no `get_last_error` is accepted;
+///     a failure it reports then carries no producer text.
 /// \throws FileError When the file cannot be written or replaced, or the
 ///     producer reports an error; the message is Arrow's (or the producer's).
 void write_table(const std::string& path, ArrowStream&& stream, const TableOptions& options = {});

@@ -454,6 +454,17 @@ std::map<std::string, std::string> decode_arrow_metadata(const char* metadata) {
     return entries;
 }
 
+namespace {
+
+/// The producer's error text, or a generic one when it gives none or has no
+/// get_last_error callback.
+const char* last_stream_error(ArrowArrayStream& stream) {
+    const char* error = stream.get_last_error != nullptr ? stream.get_last_error(&stream) : nullptr;
+    return error != nullptr ? error : "unknown error";
+}
+
+} // namespace
+
 ArrowSchemaHolder::~ArrowSchemaHolder() {
     if (schema.release != nullptr) {
         schema.release(&schema);
@@ -474,10 +485,17 @@ ArrowStreamReader::ArrowStreamReader(io::ArrowStream&& stream) : stream_(std::mo
         throw std::invalid_argument("The Arrow stream is not valid (already consumed?).");
     }
     ArrowArrayStream* raw = stream_.Get();
+    // Validity only means the stream owns a release callback; a broken producer can
+    // still leave the others null, and calling one would crash rather than throw.
+    if (raw->get_schema == nullptr) {
+        throw std::invalid_argument("The Arrow stream has no get_schema callback.");
+    }
+    if (raw->get_next == nullptr) {
+        throw std::invalid_argument("The Arrow stream has no get_next callback.");
+    }
     if (raw->get_schema(raw, &schema_.schema) != 0) {
-        const char* error = raw->get_last_error(raw);
         throw std::runtime_error(std::string("Cannot read the Arrow stream's schema: ") +
-                                 (error != nullptr ? error : "unknown error"));
+                                 last_stream_error(*raw));
     }
     if (schema_.schema.format == nullptr || std::string_view(schema_.schema.format) != "+s") {
         throw std::invalid_argument("The Arrow stream's schema is not a struct of columns.");
@@ -496,9 +514,8 @@ bool ArrowStreamReader::Next(ArrowArrayHolder& out) {
     ArrowArrayStream* raw = stream_.Get();
     if (raw->get_next(raw, &out.array) != 0) {
         out.array = ArrowArray{};
-        const char* error = raw->get_last_error(raw);
         throw std::runtime_error(std::string("Cannot read the Arrow stream: ") +
-                                 (error != nullptr ? error : "unknown error"));
+                                 last_stream_error(*raw));
     }
     if (out.array.release == nullptr) {
         return false;

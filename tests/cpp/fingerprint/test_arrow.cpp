@@ -6,6 +6,7 @@
 #include "vallis/chem/io/arrow_stream.h"
 
 #include <array>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -509,6 +510,61 @@ TEST(FingerprintArrow, FromArrowRejectsAnotherBatchTypesTable) {
 
 TEST(FingerprintArrow, FromArrowRejectsAnInvalidStream) {
     EXPECT_THROW((void)Batch::FromArrow(io::ArrowStream()), std::invalid_argument);
+}
+
+int failing_get_schema(ArrowArrayStream* /*stream*/, ArrowSchema* /*out*/) { return EIO; }
+
+int failing_get_next(ArrowArrayStream* /*stream*/, ArrowArray* /*out*/) { return EIO; }
+
+/// dense_batch()'s export with its callbacks changed by \p damage, as a broken producer
+/// could hand it over. The exporter releases through its private data, so the stream is
+/// still freed.
+io::ArrowStream damaged_stream(const std::function<void(ArrowArrayStream&)>& damage) {
+    io::ArrowStream stream = dense_batch().ToArrow();
+    damage(*stream.Get());
+    return stream;
+}
+
+void expect_invalid_naming(io::ArrowStream stream, const std::string& expected) {
+    try {
+        (void)Batch::FromArrow(std::move(stream));
+        ADD_FAILURE() << "FromArrow accepted a stream without " << expected;
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find(expected), std::string::npos) << error.what();
+    }
+}
+
+TEST(FingerprintArrow, FromArrowRejectsAStreamWithoutGetSchemaOrGetNext) {
+    expect_invalid_naming(damaged_stream([](ArrowArrayStream& s) { s.get_schema = nullptr; }),
+                          "get_schema");
+    expect_invalid_naming(damaged_stream([](ArrowArrayStream& s) { s.get_next = nullptr; }),
+                          "get_next");
+}
+
+TEST(FingerprintArrow, FromArrowReportsAFailingProducerWithoutGetLastError) {
+    auto expect_producer_failure = [](io::ArrowStream stream) {
+        try {
+            (void)Batch::FromArrow(std::move(stream));
+            ADD_FAILURE() << "FromArrow accepted a failing stream";
+        } catch (const std::runtime_error& error) {
+            EXPECT_NE(std::string(error.what()).find("unknown error"), std::string::npos)
+                << error.what();
+        }
+    };
+    expect_producer_failure(damaged_stream([](ArrowArrayStream& s) {
+        s.get_schema = &failing_get_schema;
+        s.get_last_error = nullptr;
+    }));
+    expect_producer_failure(damaged_stream([](ArrowArrayStream& s) {
+        s.get_next = &failing_get_next;
+        s.get_last_error = nullptr;
+    }));
+}
+
+TEST(FingerprintArrow, FromArrowReadsAWorkingStreamWithoutGetLastError) {
+    const Batch batch =
+        Batch::FromArrow(damaged_stream([](ArrowArrayStream& s) { s.get_last_error = nullptr; }));
+    EXPECT_EQ(batch.Size(), dense_batch().Size());
 }
 
 // The hostile-producer tests below damage a valid export. Column indices: 0 is

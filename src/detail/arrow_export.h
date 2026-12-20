@@ -107,8 +107,9 @@ class ArrowStreamReader {
 public:
     /// \brief Take \p stream and read its schema, which must be a struct.
     ///
-    /// \throws std::invalid_argument: When the stream is invalid, or its schema is not a
-    ///     struct, is dictionary-encoded or has a missing or null field.
+    /// \throws std::invalid_argument: When the stream is invalid or has no get_schema or
+    ///     get_next callback, or its schema is not a struct, is dictionary-encoded or has a
+    ///     missing or null field.
     /// \throws std::runtime_error: When the producer fails.
     explicit ArrowStreamReader(io::ArrowStream&& stream);
 
