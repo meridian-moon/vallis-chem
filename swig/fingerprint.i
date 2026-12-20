@@ -247,6 +247,8 @@ struct VallisStorageBuffer {
     // Owns the snapshot and points at the first element (an aliasing pointer).
     std::shared_ptr<const void>* data;
     Py_ssize_t length;
+    // Bookkeeping only: nothing checks it, because the snapshot is immutable and
+    // every Py_buffer keeps this object, and so the snapshot, alive.
     Py_ssize_t exports;
 };
 
