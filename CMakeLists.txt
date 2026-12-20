@@ -250,6 +250,7 @@ set(VALLIS_CHEM_health_SOURCES
 )
 
 set(VALLIS_CHEM_fingerprint_SOURCES
+    src/fingerprint/arrow.cpp
     src/fingerprint/atom_pair.cpp
     src/fingerprint/batch.cpp
     src/fingerprint/bit_mapping.cpp
@@ -261,8 +262,11 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/sparse.cpp
     src/fingerprint/sparse_batch.cpp
     src/fingerprint/topological_torsion.cpp
-    # Row identity and the build pipeline serve every batch type, fingerprint and
-    # descriptor alike, and are listed here, with their first user.
+    # Row identity, the build pipeline and the Arrow C data interface export serve
+    # every batch type, fingerprint and descriptor alike, and are listed here, with
+    # their first user. The export includes no Arrow headers, so it builds here and
+    # not in vallis_chem_arrow_objects.
+    src/detail/arrow_export.cpp
     src/detail/build_pipeline.cpp
     src/detail/identity.cpp
     src/detail/record_producer.cpp

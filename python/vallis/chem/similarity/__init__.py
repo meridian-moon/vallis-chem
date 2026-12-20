@@ -23,7 +23,7 @@ from typing import Any, NoReturn
 
 import numpy as np
 
-from vallis.chem import _descriptor, _fingerprint, _similarity, descriptor, fingerprint
+from vallis.chem import _descriptor, _similarity, descriptor, fingerprint
 from vallis.chem._similarity import (
     KernelOptions,
     Metric,
@@ -229,44 +229,42 @@ def _kernel(num_threads: int, chunk_size: int) -> Any:
     return KernelOptions(int(num_threads), int(chunk_size))
 
 
-_FINGERPRINT_STORAGE = (
-    fingerprint.Fingerprint,
-    fingerprint.CountFingerprint,
-    fingerprint.SparseFingerprint,
-    fingerprint.Batch,
-    fingerprint.CountBatch,
-    fingerprint.SparseBatch,
-)
-
-
 @contextmanager
 def _storage_held(*inputs: Any) -> Iterator[None]:
-    """Keep the storage of ``inputs`` in place while a kernel reads it.
+    """Keep the storage of descriptor ``inputs`` in place while a kernel reads it.
 
     The batch kernels release the GIL and read their inputs' storage in place,
-    so another thread could otherwise ``append`` to a batch, or delete it, and
-    free that storage under them. Each input's export token, the one a live
-    numpy view holds, makes those calls raise BufferError until the block
-    exits. Each extension counts only the tokens it issued, so every input
-    gets its token from the extension that wraps it. The tokens are taken
-    before the caller sizes its output, so the size it reads stays true for
-    the call.
+    so another thread could otherwise ``append`` to a descriptor batch, or
+    delete it, and free that storage under them. Each input's export token,
+    the one a live numpy view holds, makes those calls raise BufferError until
+    the block exits. The tokens are taken before the caller sizes its output,
+    so the size it reads stays true for the call.
 
-    The similarity extension cannot take the counts itself: each extension's
-    count table has internal linkage, so it cannot see the fingerprint or
-    descriptor extension's table.
+    The similarity extension cannot take the counts itself: the descriptor
+    extension's count table has internal linkage. Fingerprint batches need no
+    token; see :func:`_snapshot`.
     """
     tokens = []
     try:
         for value in inputs:
-            if isinstance(value, _FINGERPRINT_STORAGE):
-                tokens.append(_fingerprint._export_token(value))
-            else:
-                tokens.append(_descriptor._export_token(value))
+            tokens.append(_descriptor._export_token(value))
         yield
     finally:
         # Dropping the last reference releases each token at once.
         tokens.clear()
+
+
+def _snapshot(batch: Any) -> Any:
+    """Return a copy of a fingerprint batch that shares its storage, for a kernel to read.
+
+    Fingerprint batch storage is copy-on-write: while the snapshot holds it,
+    an ``append`` on another thread copies the storage instead of moving it,
+    so a kernel that reads the snapshot with the GIL released reads the batch
+    as it was when the call started. The output is sized from the snapshot,
+    so its size stays true for the call. (The native wrappers also copy the
+    batches they are given while they hold the GIL.)
+    """
+    return batch._snapshot()
 
 
 # ============================================================================
@@ -326,12 +324,17 @@ def compare(
     for query, library in _QUERY_LIBRARY_PAIRS:
         if isinstance(a, query) and isinstance(b, library):
             # The native wrapper copies the query before it releases the GIL,
-            # so only the library's storage must stay in place.
-            with _storage_held(b):
-                output = np.empty((len(b),), dtype=np.float64)
-                _similarity._compare_into_address(
-                    a, b, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
-                )
+            # and the kernel reads a snapshot of the library.
+            library_snapshot = _snapshot(b)
+            output = np.empty((len(library_snapshot),), dtype=np.float64)
+            _similarity._compare_into_address(
+                a,
+                library_snapshot,
+                metric,
+                _address(output),
+                output.size,
+                _kernel(num_threads, chunk_size),
+            )
             return output
     if isinstance(a, descriptor.Row) and isinstance(b, descriptor.Batch):
         if _row_is_schema_backed(a) or b._is_schema_backed():
@@ -442,11 +445,16 @@ def cdist(
                 a, b, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
             )
     else:
-        with _storage_held(a, b):
-            output = np.empty((len(a), len(b)), dtype=np.float64)
-            _similarity._cdist_into_address(
-                a, b, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
-            )
+        a_snapshot, b_snapshot = _snapshot(a), _snapshot(b)
+        output = np.empty((len(a_snapshot), len(b_snapshot)), dtype=np.float64)
+        _similarity._cdist_into_address(
+            a_snapshot,
+            b_snapshot,
+            metric,
+            _address(output),
+            output.size,
+            _kernel(num_threads, chunk_size),
+        )
     return output
 
 
@@ -522,9 +530,9 @@ def pdist(
                 batch, metric, mode, _address(output), output.size, _kernel(num_threads, chunk_size)
             )
     else:
-        with _storage_held(batch):
-            output = _condensed_output(len(batch))
-            _similarity._pdist_into_address(
-                batch, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
-            )
+        batch_snapshot = _snapshot(batch)
+        output = _condensed_output(len(batch_snapshot))
+        _similarity._pdist_into_address(
+            batch_snapshot, metric, _address(output), output.size, _kernel(num_threads, chunk_size)
+        )
     return output

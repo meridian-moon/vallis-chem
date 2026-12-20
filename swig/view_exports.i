@@ -1,6 +1,8 @@
 // swig/view_exports.i
-// Live numpy view bookkeeping, shared by the vallis extensions that hand Python
-// read-only numpy views over C++ storage (fingerprint, descriptor).
+// Live numpy view bookkeeping for the vallis extensions that hand Python
+// read-only numpy views over C++ storage in place (descriptor). The fingerprint
+// extension does not use it: its batches' storage is copy-on-write, so a view
+// holds the storage and is a snapshot (see swig/fingerprint.i).
 //
 // The package's views read storage in place (see vallis/chem/_views.py). Like
 // bytearray, which cannot resize while a buffer export exists, the wrappers
@@ -9,8 +11,7 @@
 // flat _<module>_ext functions both run through them, and it runs while the
 // wrapper holds the GIL, so no view can appear between the check and the call.
 // Counts are keyed by the C++ object's address, because the flat functions
-// accept either the proxy or its SwigPyObject. Task 23's shared copy-on-write
-// storage replaces this mechanism.
+// accept either the proxy or its SwigPyObject.
 //
 // Each extension keeps its own table: a token can only name an object of the
 // extension that issued it, so the tables never need to agree.

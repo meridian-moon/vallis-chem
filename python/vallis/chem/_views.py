@@ -1,7 +1,8 @@
 """Read-only numpy views over memory that a C++ object owns.
 
-Shared by the vallis extension packages (fingerprint, descriptor). Each
-extension issues export tokens for its own objects (``_export_token``, from
+Used by the descriptor package; the fingerprint package's views sit on a
+native buffer that holds copy-on-write storage instead. Each extension issues
+export tokens for its own objects (``_export_token``, from
 ``swig/view_exports.i``), so callers pass that function in.
 """
 

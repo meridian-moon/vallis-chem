@@ -8,9 +8,12 @@ built here is accepted by the other vallis extensions. This module adds what
 SWIG does not express well:
 
 - read-only numpy views over fingerprint and batch storage (``Fingerprint.words``,
-  ``Batch.words``, ``SparseBatch.indices``, ``CountBatch.counts`` and the rest),
-  which share memory with the C++ object (a batch's ``append`` raises
-  BufferError while any view of that batch is alive, as ``bytearray`` does);
+  ``Batch.words``, ``SparseBatch.indices``, ``CountBatch.counts`` and the rest).
+  A batch view shares the batch's copy-on-write storage, so a later ``append``
+  copies it and the view stays a snapshot of the rows it was taken with; a
+  fingerprint view reads a snapshot copy of the fingerprint;
+- Arrow export (``pyarrow.table(batch)``, :func:`vallis.chem.io.write_table`)
+  through ``__arrow_c_stream__``, without copying, and ``from_arrow``;
 - keyword-argument generators and functions (``morgan(mol, radius=2)``), which
   validate their options with oefp's error messages and reuse a cached generator
   for repeated dense calls;
@@ -23,6 +26,7 @@ which prepares the OpenEye runtime before the extension loads.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
 from numbers import Integral
@@ -59,7 +63,6 @@ from vallis.chem._fingerprint import (
     profile_atom_pair,
     profile_morgan,
 )
-from vallis.chem._views import readonly_array_from_address as _readonly_array
 
 __all__ = [
     "AtomPairGenerator",
@@ -122,88 +125,68 @@ _UNFOLDED_NUM_BITS = 2048
 # ============================================================================
 
 
-def readonly_array_from_address(
-    owner: Any,
-    layout: Callable[[], tuple[int, Sequence[int]]],
-    dtype: np.dtype[Any] | type[np.generic],
+def _storage_view(
+    source: tuple[Any, tuple[int, ...]], dtype: type[np.generic]
 ) -> np.ndarray[Any, Any]:
-    """Return a read-only view of a fingerprint's or batch's storage.
+    """Return a read-only numpy array over a ``(StorageBuffer, shape)`` pair.
 
-    See :func:`vallis.chem._views.readonly_array_from_address`.
+    The extension's ``_*_view`` methods return the pair. The buffer is
+    read-only and holds the storage it exposes, so the array (whose base it
+    is) stays valid as long as it lives, and no write can reach the storage
+    or the values the C++ object derives from it (popcounts, row offsets).
     """
-    return _readonly_array(_fingerprint._export_token, owner, layout, dtype)
+    buffer, shape = source
+    return np.frombuffer(buffer, dtype=dtype, count=math.prod(shape)).reshape(shape)
 
 
 def _fingerprint_words(self: Any) -> np.ndarray[Any, Any]:
-    """Read-only view of the uint64 words, one row of ``word_count()`` words."""
-    return readonly_array_from_address(
-        self, lambda: (self.word_data_address(), (self.word_count(),)), np.uint64
-    )
+    """Read-only snapshot of the uint64 words, one row of ``word_count()`` words."""
+    return _storage_view(self._words_view(), np.uint64)
 
 
 def _count_indices(self: Any) -> np.ndarray[Any, Any]:
-    """Read-only view of the sorted uint32 indices of the nonzero counts."""
-    return readonly_array_from_address(
-        self, lambda: (self.index_data_address(), (self.nonzero_count,)), np.uint32
-    )
+    """Read-only snapshot of the sorted uint32 indices of the nonzero counts."""
+    return _storage_view(self._indices_view(), np.uint32)
 
 
 def _count64_indices(self: Any) -> np.ndarray[Any, Any]:
-    """Read-only view of the sorted uint64 indices of the nonzero counts."""
-    return readonly_array_from_address(
-        self, lambda: (self.index_data_address(), (self.nonzero_count,)), np.uint64
-    )
+    """Read-only snapshot of the sorted uint64 indices of the nonzero counts."""
+    return _storage_view(self._indices_view(), np.uint64)
 
 
 def _count_counts(self: Any) -> np.ndarray[Any, Any]:
-    """Read-only view of the uint32 counts, parallel to ``indices``."""
-    return readonly_array_from_address(
-        self, lambda: (self.count_data_address(), (self.nonzero_count,)), np.uint32
-    )
+    """Read-only snapshot of the uint32 counts, parallel to ``indices``."""
+    return _storage_view(self._counts_view(), np.uint32)
 
 
 def _sparse_indices(self: Any) -> np.ndarray[Any, Any]:
-    """Read-only view of the sorted uint32 on-bit identifiers."""
-    return readonly_array_from_address(
-        self, lambda: (self.index_data_address(), (self.popcount,)), np.uint32
-    )
+    """Read-only snapshot of the sorted uint32 on-bit identifiers."""
+    return _storage_view(self._indices_view(), np.uint32)
 
 
 def _batch_words(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the row-major uint64 word matrix, rows x words per row."""
-    return readonly_array_from_address(
-        self,
-        lambda: (self.word_data_address(), (self.size, self.words_per_fingerprint())),
-        np.uint64,
-    )
+    return _storage_view(self._words_view(), np.uint64)
 
 
 def _batch_popcounts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of one uint32 popcount per row."""
-    return readonly_array_from_address(
-        self, lambda: (self.pop_count_data_address(), (self.size,)), np.uint32
-    )
+    return _storage_view(self._popcounts_view(), np.uint32)
 
 
 def _sparse_batch_indices(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 indices of every row."""
-    return readonly_array_from_address(
-        self, lambda: (self.index_data_address(), (self.entry_count,)), np.uint32
-    )
+    return _storage_view(self._indices_view(), np.uint32)
 
 
 def _sparse_batch_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 counts, parallel to ``indices``."""
-    return readonly_array_from_address(
-        self, lambda: (self.count_data_address(), (self.entry_count,)), np.uint32
-    )
+    return _storage_view(self._counts_view(), np.uint32)
 
 
 def _sparse_batch_row_offsets(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the ``size + 1`` uint64 row offsets into ``indices``."""
-    return readonly_array_from_address(
-        self, lambda: (self.row_offset_data_address(), (self.size + 1,)), np.uint64
-    )
+    return _storage_view(self._row_offsets_view(), np.uint64)
 
 
 Fingerprint.words = property(_fingerprint_words)
@@ -220,9 +203,89 @@ CountBatch.row_offsets = property(_sparse_batch_row_offsets)
 SparseBatch.indices = property(_sparse_batch_indices)
 SparseBatch.row_offsets = property(_sparse_batch_row_offsets)
 
-# A batch's append raises BufferError while any of these views is alive. The
-# check sits in the extension's wrappers (swig/fingerprint.i), which the flat
-# _fingerprint_ext functions reach as well as these proxy methods.
+# A batch view shares the batch's storage, which is copy-on-write: an append
+# while a view is alive copies the storage first, so the view keeps the rows
+# it was taken with. A fingerprint view reads a copy of the fingerprint, so a
+# later set_bit does not reach it either.
+
+# ============================================================================
+# Arrow export and import, equality
+# ============================================================================
+
+
+def _arrow_c_stream(self: Any, requested_schema: Any = None) -> Any:
+    """Export the batch as an Arrow C stream PyCapsule, without copying.
+
+    The columns are ``record_index`` (uint64), ``title`` (large_string) and
+    the fingerprint data: ``fingerprint``, a ``fixed_size_list<uint64>`` of
+    the row's words, for a :class:`Batch`; ``indices``, a
+    ``large_list<uint32>``, for a :class:`SparseBatch`; ``indices`` and
+    ``counts``, two ``large_list<uint32>`` columns, for a
+    :class:`CountBatch`. The schema metadata holds ``vallis.format_version``
+    (``"1"``) and ``vallis.fingerprint_spec_json``. The buffers point into
+    the batch's storage and hold it, so a table made from the stream
+    (``pyarrow.table(batch)``) stays valid after the batch is gone and is
+    not changed by a later ``append``, which copies the storage first.
+
+    :param requested_schema: ``None``, or an ``arrow_schema`` PyCapsule
+        naming the same fields in the same order; the stream cannot be cast.
+    :returns: A PyCapsule named ``"arrow_array_stream"``.
+    :raises ValueError: When the requested schema has other fields.
+    """
+    return self._to_arrow().__arrow_c_stream__(requested_schema)
+
+
+def _arrow_builder(build: Callable[[Any], Any]) -> Any:
+    def from_arrow(cls: Any, source: Any, /) -> Any:
+        """Build a batch from an Arrow table laid out as ``__arrow_c_stream__`` exports it.
+
+        The rows are copied and validated as appended fingerprints are; the
+        copy runs with the GIL released.
+
+        :param source: Any object with ``__arrow_c_stream__``: an
+            :func:`vallis.chem.io.read_table` stream, a ``pyarrow.Table``, a
+            batch.
+        :returns: A new batch.
+        :raises TypeError: When ``source`` is not an Arrow stream producer.
+        :raises ValueError: When the table has no ``vallis.fingerprint_spec_json``
+            metadata, another ``vallis.format_version``, a spec for another
+            batch type, a missing or mistyped column, a null value or an
+            invalid row.
+        """
+        export = getattr(source, "__arrow_c_stream__", None)
+        if export is None:
+            raise TypeError(
+                f"from_arrow expects an object with __arrow_c_stream__, not {type(source)!r}"
+            )
+        return build(export())
+
+    return classmethod(from_arrow)
+
+
+def _batch_equals(self: Any, other: Any) -> Any:
+    """Return whether two batches hold the same spec, rows, titles and record indices."""
+    if type(other) is not type(self):
+        return NotImplemented
+    return self._equals(other)
+
+
+def _batch_not_equals(self: Any, other: Any) -> Any:
+    result = _batch_equals(self, other)
+    return result if result is NotImplemented else not result
+
+
+for _batch_type, _build_from_arrow in (
+    (Batch, _fingerprint._dense_batch_from_arrow),
+    (SparseBatch, _fingerprint._sparse_batch_from_arrow),
+    (CountBatch, _fingerprint._count_batch_from_arrow),
+):
+    _batch_type.__arrow_c_stream__ = _arrow_c_stream
+    _batch_type.from_arrow = _arrow_builder(_build_from_arrow)
+    _batch_type.__eq__ = _batch_equals
+    _batch_type.__ne__ = _batch_not_equals
+    # A batch is mutable, so it must not be hashed by value.
+    _batch_type.__hash__ = None
+del _batch_type, _build_from_arrow
 
 # ============================================================================
 # Construction helpers

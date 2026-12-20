@@ -1,8 +1,11 @@
 """Safety of the numpy views over fingerprint and batch storage.
 
-The views share memory with the C++ objects, so they must stay read-only (the
-C++ side caches popcounts and row offsets derived from that memory) and the
-batches must refuse to reallocate that memory while a view of it is alive.
+A view sits on a native read-only buffer that holds the storage it reads, so it
+must stay read-only (the C++ side caches popcounts and row offsets derived from
+that memory) and it stays valid whatever happens to its owner. A batch view
+shares the batch's storage; batch storage is copy-on-write, so changing the
+batch afterwards leaves the view a snapshot of the batch as it was. A single
+fingerprint's view reads a snapshot copy of the fingerprint.
 """
 
 import gc
@@ -13,55 +16,40 @@ import pytest
 
 from vallis.chem import fingerprint
 
-# (batch class, fingerprint function, exported arrays and their address methods)
+# (batch class, fingerprint function, exported arrays)
 BATCH_CASES = [
-    pytest.param(
-        fingerprint.Batch,
-        fingerprint.morgan,
-        {"words": "word_data_address", "popcounts": "pop_count_data_address"},
-        id="Batch",
-    ),
+    pytest.param(fingerprint.Batch, fingerprint.morgan, ("words", "popcounts"), id="Batch"),
     pytest.param(
         fingerprint.CountBatch,
         fingerprint.morgan_count,
-        {
-            "indices": "index_data_address",
-            "counts": "count_data_address",
-            "row_offsets": "row_offset_data_address",
-        },
+        ("indices", "counts", "row_offsets"),
         id="CountBatch",
     ),
     pytest.param(
         fingerprint.SparseBatch,
         fingerprint.morgan_sparse,
-        {"indices": "index_data_address", "row_offsets": "row_offset_data_address"},
+        ("indices", "row_offsets"),
         id="SparseBatch",
     ),
 ]
 
 BATCH_ARRAY_CASES = [
-    pytest.param(batch_class, make, array, address, id=f"{case.id}.{array}")
+    pytest.param(batch_class, make, array, id=f"{case.id}.{array}")
     for case in BATCH_CASES
     for batch_class, make, arrays in [case.values]
-    for array, address in arrays.items()
+    for array in arrays
 ]
 
-# (fingerprint function, exported arrays and their address methods)
+# (fingerprint function, exported array)
 FINGERPRINT_ARRAY_CASES = [
-    pytest.param(make, array, address, id=f"{make.__name__}.{array}")
+    pytest.param(make, array, id=f"{make.__name__}.{array}")
     for make, arrays in [
-        (fingerprint.morgan, {"words": "word_data_address"}),
-        (
-            fingerprint.morgan_count,
-            {"indices": "index_data_address", "counts": "count_data_address"},
-        ),
-        (
-            fingerprint.topological_torsion_sparse_count,
-            {"indices": "index_data_address", "counts": "count_data_address"},
-        ),
-        (fingerprint.morgan_sparse, {"indices": "index_data_address"}),
+        (fingerprint.morgan, ("words",)),
+        (fingerprint.morgan_count, ("indices", "counts")),
+        (fingerprint.topological_torsion_sparse_count, ("indices", "counts")),
+        (fingerprint.morgan_sparse, ("indices",)),
     ]
-    for array, address in arrays.items()
+    for array in arrays
 ]
 
 
@@ -93,9 +81,12 @@ def _base_chain(array):
 
 def _assert_no_writable_storage(view):
     for item in _base_chain(view):
-        # Only numpy arrays, memoryviews and bytes may sit in the chain: a
-        # ctypes array or any other exporter could hand out write access.
-        assert isinstance(item, (np.ndarray, memoryview, bytes)), type(item)
+        # Only numpy arrays, memoryviews, bytes and the extension's read-only
+        # storage buffer may sit in the chain: a ctypes array or any other
+        # exporter could hand out write access.
+        assert isinstance(item, (np.ndarray, memoryview, bytes)) or (
+            type(item).__name__ == "StorageBuffer"
+        ), type(item)
         assert memoryview(item).readonly, type(item)
         with pytest.raises(TypeError):
             memoryview(item).cast("B")[0] = 0
@@ -107,14 +98,15 @@ def _assert_no_writable_storage(view):
             rebuilt.setflags(write=True)
 
 
-@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
-def test_batch_view_cannot_be_made_writable(batch_class, make, array, address, aspirin, benzene):
+@pytest.mark.parametrize(("batch_class", "make", "array"), BATCH_ARRAY_CASES)
+def test_batch_view_cannot_be_made_writable(batch_class, make, array, aspirin, benzene):
     batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
 
     assert view.size > 0
-    assert view.ctypes.data == getattr(batch, address)()
+    # Two views of an unchanged batch read the same storage.
+    assert view.ctypes.data == getattr(batch, array).ctypes.data
     with pytest.raises(ValueError):
         view.setflags(write=True)
     with pytest.raises(ValueError):
@@ -122,10 +114,8 @@ def test_batch_view_cannot_be_made_writable(batch_class, make, array, address, a
     assert (getattr(batch, array) == before).all()
 
 
-@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
-def test_batch_view_base_cannot_be_made_writable(
-    batch_class, make, array, address, aspirin, benzene
-):
+@pytest.mark.parametrize(("batch_class", "make", "array"), BATCH_ARRAY_CASES)
+def test_batch_view_base_cannot_be_made_writable(batch_class, make, array, aspirin, benzene):
     batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
 
@@ -138,10 +128,8 @@ def test_batch_view_base_cannot_be_made_writable(
         base = base.base
 
 
-@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
-def test_batch_view_exposes_no_writable_storage(
-    batch_class, make, array, address, aspirin, benzene
-):
+@pytest.mark.parametrize(("batch_class", "make", "array"), BATCH_ARRAY_CASES)
+def test_batch_view_exposes_no_writable_storage(batch_class, make, array, aspirin, benzene):
     batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
@@ -164,13 +152,8 @@ def test_fingerprint_storage_cannot_be_written_through_the_base_chain():
     view = fp.words
 
     for item in _base_chain(view):
-        if isinstance(item, (np.ndarray, memoryview, bytes)):
-            with pytest.raises(TypeError):
-                memoryview(item).cast("B")[0] = 0
-        else:
-            # The exporter a reviewer reached as ``view.base.base.obj``.
-            with pytest.raises(TypeError):
-                item[0] = 0
+        with pytest.raises(TypeError):
+            memoryview(item).cast("B")[0] = 0
     assert fp.words.tolist() == [1, 1]
     assert fp.popcount == 2
 
@@ -186,89 +169,70 @@ def test_batch_view_write_attempt_keeps_cached_popcounts(aspirin, benzene):
     assert int(sum(int(word).bit_count() for word in batch.words[0])) == popcount
 
 
-@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
-def test_batch_append_is_refused_while_a_view_is_alive(
-    batch_class, make, array, address, aspirin, benzene
+@pytest.mark.parametrize(("batch_class", "make", "array"), BATCH_ARRAY_CASES)
+def test_append_after_taking_a_view_leaves_the_view_a_snapshot(
+    batch_class, make, array, aspirin, benzene
 ):
     batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     before = view.copy()
+    address = view.ctypes.data
 
-    with pytest.raises(BufferError, match=f"{batch_class.__name__}.append"):
-        batch.append(make(aspirin))
-    assert len(batch) == 2
-    assert view.ctypes.data == getattr(batch, address)()
-    assert (view == before).all()
-
-    del view
-    gc.collect()
     batch.append(make(aspirin))
+
     assert len(batch) == 3
+    assert view.ctypes.data == address
+    assert (view == before).all()
+    # The batch copied its storage rather than writing under the view.
+    assert getattr(batch, array).ctypes.data != address
+    assert len(getattr(batch, array)) > len(view)
 
 
-@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
-def test_batch_append_is_refused_while_a_derived_view_is_alive(
-    batch_class, make, array, address, aspirin, benzene
+@pytest.mark.parametrize(("batch_class", "make", "array"), BATCH_ARRAY_CASES)
+def test_append_after_taking_a_derived_view_leaves_it_a_snapshot(
+    batch_class, make, array, aspirin, benzene
 ):
     batch = _batch(batch_class, [aspirin, benzene])
     derived = getattr(batch, array)[1:]
+    before = derived.copy()
 
-    with pytest.raises(BufferError):
+    for _ in range(64):
         batch.append(make(aspirin))
-
-    del derived
     gc.collect()
-    batch.append(make(aspirin))
-    assert len(batch) == 3
+
+    assert len(batch) == 66
+    assert (derived == before).all()
 
 
 @pytest.mark.parametrize(("batch_class", "make", "arrays"), BATCH_CASES)
-def test_batch_append_is_refused_until_every_view_is_released(
-    batch_class, make, arrays, aspirin, benzene
-):
+def test_views_taken_after_an_append_see_it(batch_class, make, arrays, aspirin, benzene):
     batch = _batch(batch_class, [aspirin, benzene])
-    views = [getattr(batch, array) for array in arrays]
+    old = [getattr(batch, array) for array in arrays]
 
-    while views:
-        with pytest.raises(BufferError):
-            batch.append(make(aspirin))
-        views.pop()
-        gc.collect()
     batch.append(make(aspirin))
-    assert len(batch) == 3
+    new = [getattr(batch, array) for array in arrays]
+
+    for before, after in zip(old, new, strict=True):
+        assert len(after) > len(before)
+        assert (after[: len(before)] == before).all()
 
 
 @pytest.mark.parametrize(("batch_class", "make", "arrays"), BATCH_CASES)
-def test_views_of_one_batch_do_not_block_another(batch_class, make, arrays, aspirin, benzene):
-    first = _batch(batch_class, [aspirin, benzene])
-    second = _batch(batch_class, [aspirin, benzene])
-    views = [getattr(first, array) for array in arrays]
-
-    second.append(make(aspirin))
-    assert len(second) == 3
-    assert len(views) == len(arrays)
-
-
-@pytest.mark.parametrize(("batch_class", "make", "arrays"), BATCH_CASES)
-def test_empty_batch_views_are_read_only_and_block_append(batch_class, make, arrays, aspirin):
+def test_empty_batch_views_are_read_only_and_do_not_block_append(
+    batch_class, make, arrays, aspirin
+):
     batch = batch_class(make(aspirin).spec)
     views = [getattr(batch, array) for array in arrays]
 
     for view in views:
         with pytest.raises(ValueError):
             view.setflags(write=True)
-    # The rule does not depend on whether the batch has storage yet.
-    with pytest.raises(BufferError):
-        batch.append(make(aspirin))
-
-    del view, views
-    gc.collect()
     batch.append(make(aspirin))
     assert len(batch) == 1
 
 
-@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
-def test_batch_view_outlives_its_batch(batch_class, make, array, address, aspirin, benzene):
+@pytest.mark.parametrize(("batch_class", "make", "array"), BATCH_ARRAY_CASES)
+def test_batch_view_outlives_its_batch(batch_class, make, array, aspirin, benzene):
     batch = _batch(batch_class, [aspirin, benzene])
     view = getattr(batch, array)
     copy = view.copy()
@@ -278,35 +242,31 @@ def test_batch_view_outlives_its_batch(batch_class, make, array, address, aspiri
     assert (view == copy).all()
 
 
-@pytest.mark.parametrize(("batch_class", "make", "array", "address"), BATCH_ARRAY_CASES)
-def test_batch_view_keeps_its_owner_alive_until_released(
-    batch_class, make, array, address, aspirin, benzene
-):
+@pytest.mark.parametrize(("batch_class", "make", "array"), BATCH_ARRAY_CASES)
+def test_batch_view_holds_the_storage_not_the_batch(batch_class, make, array, aspirin, benzene):
     batch = _batch(batch_class, [aspirin, benzene])
     owner = weakref.ref(batch)
     derived = getattr(batch, array)[1:]
+    copy = derived.copy()
 
     del batch
     gc.collect()
-    assert owner() is not None
-    del derived
-    gc.collect()
     assert owner() is None
+    assert (derived == copy).all()
 
 
-@pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
-def test_fingerprint_view_cannot_be_made_writable(make, array, address, aspirin):
+@pytest.mark.parametrize(("make", "array"), FINGERPRINT_ARRAY_CASES)
+def test_fingerprint_view_cannot_be_made_writable(make, array, aspirin):
     fp = make(aspirin)
     view = getattr(fp, array)
 
     assert view.size > 0
-    assert view.ctypes.data == getattr(fp, address)()
     with pytest.raises(ValueError):
         view.setflags(write=True)
 
 
-@pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
-def test_fingerprint_view_exposes_no_writable_storage(make, array, address, aspirin):
+@pytest.mark.parametrize(("make", "array"), FINGERPRINT_ARRAY_CASES)
+def test_fingerprint_view_exposes_no_writable_storage(make, array, aspirin):
     fp = make(aspirin)
     view = getattr(fp, array)
     before = view.copy()
@@ -315,22 +275,21 @@ def test_fingerprint_view_exposes_no_writable_storage(make, array, address, aspi
     assert (getattr(fp, array) == before).all()
 
 
-@pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
-def test_fingerprint_view_keeps_its_owner_alive_until_released(make, array, address, aspirin):
+@pytest.mark.parametrize(("make", "array"), FINGERPRINT_ARRAY_CASES)
+def test_fingerprint_view_holds_a_snapshot_not_the_fingerprint(make, array, aspirin):
     fp = make(aspirin)
     owner = weakref.ref(fp)
     derived = getattr(fp, array)[1:]
+    copy = derived.copy()
 
     del fp
     gc.collect()
-    assert owner() is not None
-    del derived
-    gc.collect()
     assert owner() is None
+    assert (derived == copy).all()
 
 
-@pytest.mark.parametrize(("make", "array", "address"), FINGERPRINT_ARRAY_CASES)
-def test_fingerprint_view_outlives_its_fingerprint(make, array, address, aspirin):
+@pytest.mark.parametrize(("make", "array"), FINGERPRINT_ARRAY_CASES)
+def test_fingerprint_view_outlives_its_fingerprint(make, array, aspirin):
     fp = make(aspirin)
     view = getattr(fp, array)
     copy = view.copy()
@@ -340,15 +299,13 @@ def test_fingerprint_view_outlives_its_fingerprint(make, array, address, aspirin
     assert (view == copy).all()
 
 
-def test_fingerprint_bit_edits_are_allowed_with_a_live_view():
-    # The setters write in place into fixed-size storage, so a live view stays
-    # valid and sees the change; only reallocation has to be refused.
+def test_fingerprint_bit_edits_after_taking_a_view_leave_the_view_a_snapshot():
     fp = fingerprint.Fingerprint.from_on_bits(128, [0], algorithm="unit-test")
     view = fp.words
 
     fp.set_bit(64)
     fp.clear_bit(0)
 
-    assert view.ctypes.data == fp.word_data_address()
-    assert view.tolist() == [0, 1]
+    assert view.tolist() == [1, 0]
+    assert fp.words.tolist() == [0, 1]
     assert fp.popcount == 1

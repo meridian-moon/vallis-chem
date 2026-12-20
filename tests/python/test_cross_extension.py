@@ -125,21 +125,22 @@ def test_identity_accessors_return_copies(mols):
     assert titles == ["changed", *TITLES[1:]]
 
 
-def test_identity_does_not_weaken_the_view_guard(mols):
+def test_identity_appends_leave_a_live_view_a_snapshot(mols):
     from vallis.chem import fingerprint
 
     generator = fingerprint.MorganGenerator()
     batch = fingerprint.Batch.from_molecules(mols, generator)
     fp = generator.fingerprint(mols[0])
     view = batch.words
-    with pytest.raises(BufferError):
-        batch.append(fp, "fifth", 4)
-    with pytest.raises(BufferError):
-        batch.append(fp)
-    assert batch.titles() == TITLES
-    del view
+    before = view.copy()
+
     batch.append(fp, "fifth", 4)
-    assert batch.size == 5
+    batch.append(fp)
+
+    assert (view == before).all()
+    assert batch.titles() == [*TITLES, "fifth", ""]
+    assert list(batch.record_indices()) == [0, 1, 2, 3, 4, 5]
+    assert batch.size == 6
 
 
 def test_descriptor_batches_keep_titles_and_positions(mols):

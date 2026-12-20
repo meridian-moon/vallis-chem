@@ -36,7 +36,11 @@ def test_words_view_shares_memory_with_the_batch(aspirin, benzene):
     view = batch.words
     assert view.shape == (2, 32) and view.dtype == np.uint64
     assert not view.flags.writeable
-    assert view.ctypes.data == batch.word_data_address()
+    # Python cannot read the batch's storage address, but every view of an
+    # unchanged batch reads that same storage, so two views share memory.
+    again = batch.words
+    assert view.__array_interface__["data"][0] == again.__array_interface__["data"][0]
+    assert np.shares_memory(view, again)
 
 
 def test_morgan_keyword_defaults_match_oefp(aspirin):

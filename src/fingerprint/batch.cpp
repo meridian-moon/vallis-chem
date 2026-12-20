@@ -1,6 +1,7 @@
 #include "vallis/chem/fingerprint/batch.h"
 
 #include "build_pipeline.h"
+#include "copy_on_write.h"
 #include "growth.h"
 #include "vallis/chem/detail/identity.h"
 #include "vallis/chem/detail/record_producer.h"
@@ -54,52 +55,58 @@ void Batch::Append(const fingerprint::Fingerprint& fp, std::string_view title,
     }
 
     const auto& fp_words = fp.Words();
-    // Room for the row comes first, so neither insert below can throw and leave the
-    // identity one row ahead of the data. It grows geometrically, because building a
-    // batch one row at a time is the common case.
-    chem::detail::reserve_for_append(words_, words_.size() + words_per_fingerprint_);
-    chem::detail::reserve_for_append(popcounts_, popcounts_.size() + 1);
-    identity_.Append(title, record_index);
-    words_.insert(words_.end(), fp_words.begin(), fp_words.end());
-    popcounts_.push_back(static_cast<std::uint32_t>(popcount));
+    // Detaching from shared storage copies it without changing its values, so a
+    // failure after it still leaves the batch as it was. Room for the row comes next,
+    // so neither insert below can throw and leave the identity one row ahead of the
+    // data. It grows geometrically, because building a batch one row at a time is the
+    // common case.
+    Storage& storage = chem::detail::detach(storage_);
+    chem::detail::IdentityColumns& identity = chem::detail::detach(identity_);
+    chem::detail::reserve_for_append(storage.words, storage.words.size() + words_per_fingerprint_);
+    chem::detail::reserve_for_append(storage.popcounts, storage.popcounts.size() + 1);
+    identity.Append(title, record_index);
+    storage.words.insert(storage.words.end(), fp_words.begin(), fp_words.end());
+    storage.popcounts.push_back(static_cast<std::uint32_t>(popcount));
 }
 
 const fingerprint::Spec& Batch::Spec() const { return spec_; }
 
-std::size_t Batch::Size() const { return popcounts_.size(); }
+std::size_t Batch::Size() const { return Data().popcounts.size(); }
 
 std::uint64_t Batch::SizeBits() const { return spec_.size_bits; }
 
 std::size_t Batch::WordsPerFingerprint() const { return words_per_fingerprint_; }
 
-std::size_t Batch::WordCount() const { return words_.size(); }
+std::size_t Batch::WordCount() const { return Data().words.size(); }
 
 const std::uint64_t* Batch::RowWords(std::size_t row) const {
     CheckRowIndex(row);
-    return words_.data() + row * words_per_fingerprint_;
+    return Data().words.data() + row * words_per_fingerprint_;
 }
 
-const std::vector<std::uint64_t>& Batch::Words() const { return words_; }
+const std::vector<std::uint64_t>& Batch::Words() const { return Data().words; }
 
-const std::vector<std::uint32_t>& Batch::PopCounts() const { return popcounts_; }
+const std::vector<std::uint32_t>& Batch::PopCounts() const { return Data().popcounts; }
 
 std::uint32_t Batch::PopCount(std::size_t row) const {
     CheckRowIndex(row);
-    return popcounts_[row];
+    return Data().popcounts[row];
 }
 
 const std::uint64_t* Batch::WordData() const {
-    if (words_.empty()) {
+    const auto& words = Data().words;
+    if (words.empty()) {
         return nullptr;
     }
-    return words_.data();
+    return words.data();
 }
 
 const std::uint32_t* Batch::PopCountData() const {
-    if (popcounts_.empty()) {
+    const auto& popcounts = Data().popcounts;
+    if (popcounts.empty()) {
         return nullptr;
     }
-    return popcounts_.data();
+    return popcounts.data();
 }
 
 std::uint64_t Batch::WordDataAddress() const {
@@ -118,11 +125,19 @@ std::uint64_t Batch::PopCountDataAddress() const {
     return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(data));
 }
 
-std::vector<std::string> Batch::Titles() const { return identity_.Titles(); }
+std::vector<std::string> Batch::Titles() const { return Identity().Titles(); }
 
-const std::vector<std::uint64_t>& Batch::RecordIndices() const { return identity_.record_indices; }
+const std::vector<std::uint64_t>& Batch::RecordIndices() const { return Identity().record_indices; }
 
-const chem::detail::IdentityColumns& Batch::Identity() const { return identity_; }
+const chem::detail::IdentityColumns& Batch::Identity() const {
+    static const chem::detail::IdentityColumns empty;
+    return identity_ ? *identity_ : empty;
+}
+
+const Batch::Storage& Batch::Data() const {
+    static const Storage empty;
+    return storage_ ? *storage_ : empty;
+}
 
 void Batch::ReserveRows(std::size_t row_count) {
     if (words_per_fingerprint_ != 0 &&
@@ -130,9 +145,10 @@ void Batch::ReserveRows(std::size_t row_count) {
         throw std::invalid_argument("Requested batch word capacity is too large.");
     }
 
-    words_.reserve(row_count * words_per_fingerprint_);
-    popcounts_.reserve(row_count);
-    identity_.Reserve(row_count);
+    Storage& storage = chem::detail::detach(storage_);
+    storage.words.reserve(row_count * words_per_fingerprint_);
+    storage.popcounts.reserve(row_count);
+    chem::detail::detach(identity_).Reserve(row_count);
 }
 
 void Batch::ValidateFingerprint(const fingerprint::Fingerprint& fp) const {
@@ -152,6 +168,13 @@ void Batch::CheckRowIndex(std::size_t row) const {
         throw std::out_of_range("Batch row index is out of range.");
     }
 }
+
+bool operator==(const Batch& lhs, const Batch& rhs) {
+    return lhs.Spec() == rhs.Spec() && lhs.Words() == rhs.Words() && lhs.Size() == rhs.Size() &&
+           lhs.Identity() == rhs.Identity();
+}
+
+bool operator!=(const Batch& lhs, const Batch& rhs) { return !(lhs == rhs); }
 
 namespace detail {
 

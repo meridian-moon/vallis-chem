@@ -1,5 +1,6 @@
 add_executable(vallis_chem_fingerprint_tests
     test_annotation.cpp
+    test_arrow.cpp
     test_atom_pair.cpp
     test_batch.cpp
     test_count.cpp

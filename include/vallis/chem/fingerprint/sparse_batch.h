@@ -4,9 +4,11 @@
 #include "vallis/chem/build.h"
 #include "vallis/chem/detail/identity.h"
 #include "vallis/chem/fingerprint/sparse.h"
+#include "vallis/chem/io/arrow_stream.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,8 +23,14 @@ class Generator;
 
 /// \brief Contiguous sparse binary fingerprint batch.
 ///
-/// Rows are stored in CSR-like form. ``row_offsets_[row]`` and
-/// ``row_offsets_[row + 1]`` bound each row in the flattened index array.
+/// Rows are stored in CSR-like form. ``RowOffsets()[row]`` and
+/// ``RowOffsets()[row + 1]`` bound each row in the flattened index array.
+///
+/// Copies share their row storage until one of them changes (copy-on-write), so copying
+/// a batch costs two reference counts, and a change while the storage is shared copies
+/// it first. Distinct batch objects that share storage may be used from different
+/// threads; one batch object needs external synchronization, as a standard container
+/// does.
 class SparseBatch {
 public:
     SparseBatch() = default;
@@ -132,11 +140,48 @@ public:
     /// \brief Return the storage behind \c Titles() and \c RecordIndices().
     const chem::detail::IdentityColumns& Identity() const;
 
+    /// \brief Export the batch as an Arrow C stream, without copying.
+    ///
+    /// The stream holds one record batch with the columns \c record_index (uint64),
+    /// \c title (large_string) and \c indices, a \c large_list<uint32> whose offsets
+    /// are \c RowOffsets(). Its buffers point into this batch's storage: the stream,
+    /// and every array it hands out, holds that storage, so it stays valid after the
+    /// batch is destroyed, and the batch copies its storage before the next change
+    /// while it is shared, so the export keeps the rows as they were. The schema
+    /// metadata holds \c vallis.format_version ("1") and
+    /// \c vallis.fingerprint_spec_json (the spec as JSON).
+    io::ArrowStream ToArrow() const;
+
+    /// \brief Build a batch from an Arrow C stream laid out as \c ToArrow writes it.
+    ///
+    /// The rows are copied and validated; the stream is consumed on every path. Columns
+    /// are found by name, so others may sit beside them, and the stream may hold any
+    /// number of record batches.
+    ///
+    /// \throws std::invalid_argument: When the stream is invalid, its schema has no
+    ///     \c vallis.fingerprint_spec_json metadata ("missing vallis.fingerprint_spec_json
+    ///     metadata"), another \c vallis.format_version, a spec that does not parse or
+    ///     does not suit this batch type, a column missing or of another type, a null
+    ///     value, or a row the batch rejects.
+    /// \throws std::runtime_error: When the stream's producer reports an error.
+    static SparseBatch FromArrow(io::ArrowStream&& stream);
+
 private:
+    /// \brief The row data, shared copy-on-write between copies of a batch, its numpy
+    /// views and its Arrow exports.
+    struct Storage {
+        std::vector<std::uint32_t> indices;
+        std::vector<std::uint64_t> row_offsets{0u};
+    };
+
     fingerprint::Spec spec_;
-    std::vector<std::uint32_t> indices_;
-    std::vector<std::uint64_t> row_offsets_{0u};
-    chem::detail::IdentityColumns identity_;
+    // Never changed in place while another owner holds them (see detach in
+    // src/detail/copy_on_write.h); null only in a moved-from batch, which reads as empty.
+    std::shared_ptr<Storage> storage_ = std::make_shared<Storage>();
+    std::shared_ptr<chem::detail::IdentityColumns> identity_ =
+        std::make_shared<chem::detail::IdentityColumns>();
+
+    const Storage& Data() const;
 
     void ValidateFingerprint(const SparseFingerprint& fp) const;
     void CheckRowIndex(std::size_t row) const;

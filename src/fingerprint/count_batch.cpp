@@ -1,6 +1,7 @@
 #include "vallis/chem/fingerprint/count_batch.h"
 
 #include "build_pipeline.h"
+#include "copy_on_write.h"
 #include "growth.h"
 #include "vallis/chem/detail/identity.h"
 #include "vallis/chem/detail/record_producer.h"
@@ -45,10 +46,11 @@ CountBatch CountBatch::FromFingerprints(const std::vector<CountFingerprint>& fin
     for (const auto& fp : fingerprints) {
         entry_count += fp.Indices().size();
     }
-    batch.indices_.reserve(entry_count);
-    batch.counts_.reserve(entry_count);
-    batch.row_offsets_.reserve(fingerprints.size() + 1);
-    batch.identity_.Reserve(fingerprints.size());
+    Storage& storage = chem::detail::detach(batch.storage_);
+    storage.indices.reserve(entry_count);
+    storage.counts.reserve(entry_count);
+    storage.row_offsets.reserve(fingerprints.size() + 1);
+    chem::detail::detach(batch.identity_).Reserve(fingerprints.size());
     for (const auto& fp : fingerprints) {
         batch.Append(fp);
     }
@@ -69,44 +71,57 @@ void CountBatch::Append(const CountFingerprint& fp, std::string_view title,
 
     const auto& fp_indices = fp.Indices();
     const auto& fp_counts = fp.Counts();
-    // Room for the row comes first, so nothing after the identity append can throw and
-    // a failed allocation leaves the batch as it was. Growing in place, geometrically,
+    // Detaching from shared storage copies it without changing its values, so a
+    // failure after it still leaves the batch as it was. Room for the row comes next,
+    // so nothing after the identity append can throw. Growing in place, geometrically,
     // keeps building a batch one row at a time linear.
-    chem::detail::reserve_for_append(indices_, indices_.size() + fp_indices.size());
-    chem::detail::reserve_for_append(counts_, counts_.size() + fp_counts.size());
-    chem::detail::reserve_for_append(row_offsets_, row_offsets_.size() + 1);
-    identity_.Append(title, record_index);
-    indices_.insert(indices_.end(), fp_indices.begin(), fp_indices.end());
-    counts_.insert(counts_.end(), fp_counts.begin(), fp_counts.end());
-    row_offsets_.push_back(static_cast<std::uint64_t>(indices_.size()));
+    Storage& storage = chem::detail::detach(storage_);
+    chem::detail::IdentityColumns& identity = chem::detail::detach(identity_);
+    chem::detail::reserve_for_append(storage.indices, storage.indices.size() + fp_indices.size());
+    chem::detail::reserve_for_append(storage.counts, storage.counts.size() + fp_counts.size());
+    chem::detail::reserve_for_append(storage.row_offsets, storage.row_offsets.size() + 1);
+    identity.Append(title, record_index);
+    storage.indices.insert(storage.indices.end(), fp_indices.begin(), fp_indices.end());
+    storage.counts.insert(storage.counts.end(), fp_counts.begin(), fp_counts.end());
+    storage.row_offsets.push_back(static_cast<std::uint64_t>(storage.indices.size()));
 }
 
-std::vector<std::string> CountBatch::Titles() const { return identity_.Titles(); }
+std::vector<std::string> CountBatch::Titles() const { return Identity().Titles(); }
 
 const std::vector<std::uint64_t>& CountBatch::RecordIndices() const {
-    return identity_.record_indices;
+    return Identity().record_indices;
 }
 
-const chem::detail::IdentityColumns& CountBatch::Identity() const { return identity_; }
+const chem::detail::IdentityColumns& CountBatch::Identity() const {
+    static const chem::detail::IdentityColumns empty;
+    return identity_ ? *identity_ : empty;
+}
+
+const CountBatch::Storage& CountBatch::Data() const {
+    static const Storage empty;
+    return storage_ ? *storage_ : empty;
+}
 
 const fingerprint::Spec& CountBatch::Spec() const { return spec_; }
 
 std::size_t CountBatch::Size() const {
-    return row_offsets_.empty() ? 0u : row_offsets_.size() - 1u;
+    const auto& row_offsets = Data().row_offsets;
+    return row_offsets.empty() ? 0u : row_offsets.size() - 1u;
 }
 
 std::uint64_t CountBatch::SizeBits() const { return spec_.size_bits; }
 
-std::size_t CountBatch::EntryCount() const { return indices_.size(); }
+std::size_t CountBatch::EntryCount() const { return Data().indices.size(); }
 
 std::uint64_t CountBatch::RowOffset(std::size_t row) const {
     CheckOffsetIndex(row);
-    return row_offsets_[row];
+    return Data().row_offsets[row];
 }
 
 std::size_t CountBatch::RowEntryCount(std::size_t row) const {
     CheckRowIndex(row);
-    return static_cast<std::size_t>(row_offsets_[row + 1u] - row_offsets_[row]);
+    const auto& row_offsets = Data().row_offsets;
+    return static_cast<std::size_t>(row_offsets[row + 1u] - row_offsets[row]);
 }
 
 const std::uint32_t* CountBatch::RowIndices(std::size_t row) const {
@@ -114,7 +129,8 @@ const std::uint32_t* CountBatch::RowIndices(std::size_t row) const {
     if (count == 0u) {
         return nullptr;
     }
-    return indices_.data() + static_cast<std::size_t>(row_offsets_[row]);
+    const Storage& storage = Data();
+    return storage.indices.data() + static_cast<std::size_t>(storage.row_offsets[row]);
 }
 
 const std::uint32_t* CountBatch::RowCounts(std::size_t row) const {
@@ -122,34 +138,38 @@ const std::uint32_t* CountBatch::RowCounts(std::size_t row) const {
     if (count == 0u) {
         return nullptr;
     }
-    return counts_.data() + static_cast<std::size_t>(row_offsets_[row]);
+    const Storage& storage = Data();
+    return storage.counts.data() + static_cast<std::size_t>(storage.row_offsets[row]);
 }
 
-const std::vector<std::uint32_t>& CountBatch::Indices() const { return indices_; }
+const std::vector<std::uint32_t>& CountBatch::Indices() const { return Data().indices; }
 
-const std::vector<std::uint32_t>& CountBatch::Counts() const { return counts_; }
+const std::vector<std::uint32_t>& CountBatch::Counts() const { return Data().counts; }
 
-const std::vector<std::uint64_t>& CountBatch::RowOffsets() const { return row_offsets_; }
+const std::vector<std::uint64_t>& CountBatch::RowOffsets() const { return Data().row_offsets; }
 
 const std::uint32_t* CountBatch::IndexData() const {
-    if (indices_.empty()) {
+    const auto& indices = Data().indices;
+    if (indices.empty()) {
         return nullptr;
     }
-    return indices_.data();
+    return indices.data();
 }
 
 const std::uint32_t* CountBatch::CountData() const {
-    if (counts_.empty()) {
+    const auto& counts = Data().counts;
+    if (counts.empty()) {
         return nullptr;
     }
-    return counts_.data();
+    return counts.data();
 }
 
 const std::uint64_t* CountBatch::RowOffsetData() const {
-    if (row_offsets_.empty()) {
+    const auto& row_offsets = Data().row_offsets;
+    if (row_offsets.empty()) {
         return nullptr;
     }
-    return row_offsets_.data();
+    return row_offsets.data();
 }
 
 std::uint64_t CountBatch::IndexDataAddress() const { return pointer_address(IndexData()); }

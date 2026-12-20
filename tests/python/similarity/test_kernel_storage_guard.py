@@ -1,18 +1,23 @@
-"""The similarity kernels keep their input batches' storage in place for the whole call.
+"""The similarity kernels read their input batches as they were when the call started.
 
-The batch kernels release the GIL while they read batch storage in place, so
-without a guard another thread could append to a batch and free that storage
-under them. Each call holds an export token of every input, so ``append`` (and
-``delete_*``) raises BufferError until the kernel returns, as it does while a
-numpy view is alive.
+The batch kernels release the GIL while they read batch storage, so another
+thread may append to a batch, or delete it, while they run. Fingerprint
+batches have copy-on-write storage: the package takes a snapshot of each input
+batch (a shared-storage copy) before it sizes the output, and the native
+wrapper copies the batch it receives while it still holds the GIL. An append
+during the kernel then copies the batch's storage instead of moving it under
+the kernel, so it succeeds and the result describes the batch as it was.
+Descriptor batches still hold an export token for the whole call, so their
+``append`` raises BufferError until the kernel returns.
 
-A real second thread would race the kernel; these tests instead replace the
-native kernel with one that tries the append itself, which is exactly the state
-a second thread would see while the kernel runs.
+Most tests replace the native kernel with one that tries the append itself,
+which is exactly the state a second thread would see while the kernel runs;
+one test uses a real second thread.
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from typing import Any
 
@@ -37,12 +42,16 @@ def _descriptor_kind(mols: list[Any]) -> tuple[Any, Any]:
     return rows[0], descriptor.Batch.from_descriptors(rows)
 
 
-KINDS = {
+FINGERPRINT_KINDS = {
     "Batch": _fingerprint_kind(fingerprint.morgan, fingerprint.Batch),
     "CountBatch": _fingerprint_kind(fingerprint.morgan_count, fingerprint.CountBatch),
     "SparseBatch": _fingerprint_kind(fingerprint.morgan_sparse, fingerprint.SparseBatch),
-    "descriptor Batch": _descriptor_kind,
 }
+KINDS = {**FINGERPRINT_KINDS, "descriptor Batch": _descriptor_kind}
+
+
+def _expected_outcome(kind: str) -> list[str]:
+    return ["appended"] if kind in FINGERPRINT_KINDS else ["refused"]
 
 
 def _try_append_during(
@@ -66,48 +75,51 @@ def _try_append_during(
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_append_is_refused_while_pdist_reads_the_batch(monkeypatch, panel_mols, kind):
+def test_append_while_pdist_reads_the_batch(monkeypatch, panel_mols, kind):
     item, batch = KINDS[kind](panel_mols)
+    expected = similarity.pdist(batch, similarity.Metric.tanimoto())
     outcomes = _try_append_during(monkeypatch, "_pdist_into_address", batch, item)
 
     values = similarity.pdist(batch, similarity.Metric.tanimoto())
 
-    assert outcomes == ["refused"]
-    assert values.shape == (len(panel_mols) * (len(panel_mols) - 1) // 2,)
-    # The token is released when the call returns.
+    assert outcomes == _expected_outcome(kind)
+    np.testing.assert_array_equal(values, expected)
+    # Any token is released when the call returns.
     batch.append(item)
-    assert len(batch) == len(panel_mols) + 1
+    assert len(batch) == len(panel_mols) + (2 if kind in FINGERPRINT_KINDS else 1)
 
 
 @pytest.mark.parametrize("side", ["a", "b"])
 @pytest.mark.parametrize("kind", KINDS)
-def test_append_is_refused_while_cdist_reads_either_batch(monkeypatch, panel_mols, kind, side):
+def test_append_while_cdist_reads_either_batch(monkeypatch, panel_mols, kind, side):
     item, a = KINDS[kind](panel_mols)
     _, b = KINDS[kind](panel_mols)
     target = a if side == "a" else b
+    expected = similarity.cdist(a, b, similarity.Metric.tanimoto())
     outcomes = _try_append_during(monkeypatch, "_cdist_into_address", target, item)
 
     values = similarity.cdist(a, b, similarity.Metric.tanimoto())
 
-    assert outcomes == ["refused"]
-    assert values.shape == (len(panel_mols), len(panel_mols))
+    assert outcomes == _expected_outcome(kind)
+    np.testing.assert_array_equal(values, expected)
     target.append(item)
 
 
 @pytest.mark.parametrize("kind", KINDS)
-def test_append_is_refused_while_compare_reads_the_library(monkeypatch, panel_mols, kind):
+def test_append_while_compare_reads_the_library(monkeypatch, panel_mols, kind):
     query, library = KINDS[kind](panel_mols)
+    expected = similarity.compare(query, library, similarity.Metric.tanimoto())
     outcomes = _try_append_during(monkeypatch, "_compare_into_address", library, query)
 
     values = similarity.compare(query, library, similarity.Metric.tanimoto())
 
-    assert outcomes == ["refused"]
-    assert values.shape == (len(panel_mols),)
+    assert outcomes == _expected_outcome(kind)
+    np.testing.assert_array_equal(values, expected)
     library.append(query)
 
 
 def test_tokens_are_released_when_the_kernel_raises(monkeypatch, panel_mols):
-    item, batch = KINDS["Batch"](panel_mols)
+    item, batch = KINDS["descriptor Batch"](panel_mols)
 
     def failing_kernel(*args: Any) -> None:
         raise RuntimeError("kernel failed")
@@ -118,6 +130,49 @@ def test_tokens_are_released_when_the_kernel_raises(monkeypatch, panel_mols):
 
     batch.append(item)
     assert len(batch) == len(panel_mols) + 1
+
+
+ROWS = 20_000
+CALLS = 20
+
+
+def test_appends_on_another_thread_cannot_reach_the_kernel() -> None:
+    num_bits = 2048
+    row = fingerprint.Fingerprint.from_on_bits(num_bits, range(num_bits))
+    other = fingerprint.Fingerprint.from_on_bits(num_bits, [0])
+    library = fingerprint.Batch.from_fingerprints([row] * ROWS)
+    query = fingerprint.Fingerprint.from_on_bits(num_bits, range(num_bits))
+    metric = similarity.Metric.tanimoto()
+
+    stop = threading.Event()
+    started = threading.Event()
+    failures: list[BaseException] = []
+
+    def append_rows() -> None:
+        started.set()
+        try:
+            while not stop.is_set():
+                library.append(other)
+        except BaseException as error:  # noqa: BLE001 - reported by the main thread
+            failures.append(error)
+
+    worker = threading.Thread(target=append_rows, daemon=True)
+    worker.start()
+    try:
+        assert started.wait(timeout=10)
+        results = [similarity.compare(query, library, metric, num_threads=1) for _ in range(CALLS)]
+    finally:
+        stop.set()
+        worker.join(timeout=30)
+
+    assert not worker.is_alive()
+    assert failures == []
+    # Every row each call saw was either a full row (1.0) or an appended one
+    # (1 / 2048); a kernel reading storage freed under it would see neither.
+    for values in results:
+        assert len(values) >= ROWS
+        np.testing.assert_array_equal(values[:ROWS], 1.0)
+        assert set(np.unique(values[ROWS:]).tolist()) <= {1 / num_bits}
 
 
 def _numeric_batch() -> Any:

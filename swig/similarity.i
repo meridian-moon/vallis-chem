@@ -239,25 +239,29 @@ double compare(const vallis::chem::descriptor::Row& a, const vallis::chem::descr
 
 namespace detail {
 
-// The query is declared by value, although C++ takes it by const reference, so
-// the wrapper copies it while it still holds the GIL. The kernel then reads
-// only that copy: a Python thread that calls set_bit, clear_bit or set_word on
-// the query while the kernel runs changes the original, not what the kernel
-// reads. The export token the package holds blocks only resizing and deleting
-// a batch, not these calls. A single fingerprint or row is small, so the copy
-// is cheap next to the kernel.
+// The fingerprint queries and batches are declared by value, although C++
+// takes them by const reference, so the wrapper copies them while it still
+// holds the GIL. The kernel then reads only those copies: a Python thread that
+// calls set_bit, clear_bit or set_word on the query, or appends to or deletes a
+// batch, while the kernel runs changes the original, not what the kernel
+// reads. A single fingerprint is small, so its copy is cheap next to the
+// kernel; a batch copy shares the batch's copy-on-write storage, so it costs
+// two reference counts, and an append on the original copies the storage
+// instead of moving it under the kernel. A descriptor row is copied the same
+// way; descriptor batches are still taken by reference, and the package holds
+// their export tokens for the call.
 void compare_into_address(vallis::chem::fingerprint::Fingerprint query,
-                          const vallis::chem::fingerprint::Batch& library,
+                          vallis::chem::fingerprint::Batch library,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
 void compare_into_address(vallis::chem::fingerprint::CountFingerprint query,
-                          const vallis::chem::fingerprint::CountBatch& library,
+                          vallis::chem::fingerprint::CountBatch library,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
 void compare_into_address(vallis::chem::fingerprint::SparseFingerprint query,
-                          const vallis::chem::fingerprint::SparseBatch& library,
+                          vallis::chem::fingerprint::SparseBatch library,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
@@ -268,18 +272,18 @@ void compare_into_address(vallis::chem::descriptor::Row query,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
 
-void cdist_into_address(const vallis::chem::fingerprint::Batch& a,
-                        const vallis::chem::fingerprint::Batch& b,
+void cdist_into_address(vallis::chem::fingerprint::Batch a,
+                        vallis::chem::fingerprint::Batch b,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
-void cdist_into_address(const vallis::chem::fingerprint::CountBatch& a,
-                        const vallis::chem::fingerprint::CountBatch& b,
+void cdist_into_address(vallis::chem::fingerprint::CountBatch a,
+                        vallis::chem::fingerprint::CountBatch b,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
-void cdist_into_address(const vallis::chem::fingerprint::SparseBatch& a,
-                        const vallis::chem::fingerprint::SparseBatch& b,
+void cdist_into_address(vallis::chem::fingerprint::SparseBatch a,
+                        vallis::chem::fingerprint::SparseBatch b,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
@@ -290,15 +294,15 @@ void cdist_into_address(const vallis::chem::descriptor::Batch& a,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
 
-void pdist_into_address(const vallis::chem::fingerprint::Batch& batch,
+void pdist_into_address(vallis::chem::fingerprint::Batch batch,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
-void pdist_into_address(const vallis::chem::fingerprint::CountBatch& batch,
+void pdist_into_address(vallis::chem::fingerprint::CountBatch batch,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
-void pdist_into_address(const vallis::chem::fingerprint::SparseBatch& batch,
+void pdist_into_address(vallis::chem::fingerprint::SparseBatch batch,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
