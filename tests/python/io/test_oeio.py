@@ -984,7 +984,7 @@ class TestRecordIndex:
 
         with io.read(sdf_file) as reader:
             with pytest.raises(RuntimeError, match="no record"):
-                reader.record_index
+                _ = reader.record_index
 
     def test_read_into_counts(self, sdf_file):
         """read_into takes an index per record, not one at end of stream."""
@@ -1018,6 +1018,7 @@ class TestRecordIndex:
     def test_grid_read_into_counts(self, cube_file):
         """read_into with grids takes an index per record, none at EOF."""
         from openeye import oegrid
+
         from vallis.chem import io
 
         with io.read(cube_file) as reader:
@@ -1057,6 +1058,6 @@ class TestRecordIndex:
         reader = io.read(sdf_file)
         reader.close()
         with pytest.raises(ValueError):
-            reader.record_index
+            _ = reader.record_index
         with pytest.raises(ValueError):
-            reader.records_reported
+            _ = reader.records_reported
