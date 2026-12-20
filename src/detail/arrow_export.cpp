@@ -200,8 +200,92 @@ void append_int32(std::string& out, std::size_t value) {
 // Import
 // ============================================================================
 
+// The import reads arrays from any producer, so nothing in them is trusted: every
+// pointer, count, length and offset is checked here before producer memory is read,
+// and a malformed array is a std::invalid_argument naming its column, never a crash.
+// Buffer sizes are not part of the C data interface, so what cannot be checked is that
+// a well-formed array's buffers really are as long as its lengths and offsets say.
+
+constexpr std::string_view RECORD_BATCH = "(record batch)";
+
 std::string column_error(std::string_view column, std::string_view problem) {
     return "Arrow column '" + std::string(column) + "' " + std::string(problem);
+}
+
+/// \p a + \p b for non-negative values, or invalid_argument naming \p column on overflow.
+std::int64_t checked_add(std::int64_t a, std::int64_t b, std::string_view column) {
+    if (a > std::numeric_limits<std::int64_t>::max() - b) {
+        throw std::invalid_argument(column_error(column, "has offsets or lengths that overflow"));
+    }
+    return a + b;
+}
+
+/// \p a * \p b for non-negative values, or invalid_argument naming \p column on overflow.
+std::int64_t checked_multiply(std::int64_t a, std::int64_t b, std::string_view column) {
+    if (b != 0 && a > std::numeric_limits<std::int64_t>::max() / b) {
+        throw std::invalid_argument(column_error(column, "has offsets or lengths that overflow"));
+    }
+    return a * b;
+}
+
+/// Check that \p array's length and offset are non-negative and their sum fits.
+void require_extent(const ArrowArray& array, std::string_view column) {
+    if (array.length < 0) {
+        throw std::invalid_argument(column_error(column, "has a negative length"));
+    }
+    if (array.offset < 0) {
+        throw std::invalid_argument(column_error(column, "has a negative offset"));
+    }
+    (void)checked_add(array.offset, array.length, column);
+}
+
+/// Check the shape of an array whose type has \p n_buffers buffers (the validity bitmap
+/// first) and \p n_children children, before any of its buffers or children is read.
+void require_layout(const ArrowArray& array, std::int64_t n_buffers, std::int64_t n_children,
+                    std::string_view column) {
+    require_extent(array, column);
+    if (array.n_buffers != n_buffers) {
+        throw std::invalid_argument(column_error(column, "has " + std::to_string(array.n_buffers) +
+                                                             " buffers, not " +
+                                                             std::to_string(n_buffers)));
+    }
+    if (array.buffers == nullptr) {
+        throw std::invalid_argument(column_error(column, "has no buffer table"));
+    }
+    if (array.n_children != n_children) {
+        throw std::invalid_argument(column_error(column, "has " + std::to_string(array.n_children) +
+                                                             " children, not " +
+                                                             std::to_string(n_children)));
+    }
+    if (n_children > 0 && array.children == nullptr) {
+        throw std::invalid_argument(column_error(column, "has no child table"));
+    }
+    for (std::int64_t index = 0; index < n_children; ++index) {
+        if (array.children[index] == nullptr) {
+            throw std::invalid_argument(column_error(column, "has a null child"));
+        }
+    }
+    // A null count of -1 means "not computed"; without a bitmap there are then no
+    // nulls. A positive count without a bitmap contradicts itself.
+    if (array.null_count < -1) {
+        throw std::invalid_argument(column_error(column, "has a negative null count"));
+    }
+    if (array.null_count > 0 && array.buffers[0] == nullptr) {
+        throw std::invalid_argument(
+            column_error(column, "reports null values but has no validity bitmap"));
+    }
+}
+
+/// The data or offsets buffer \p index of \p array, which may be null only when the
+/// array is empty (the C data interface's rule for a buffer of zero bytes).
+const void* required_buffer(const ArrowArray& array, std::int64_t index, std::string_view column,
+                            std::string_view what) {
+    const void* data = array.buffers[index];
+    if (data == nullptr && array.length > 0) {
+        throw std::invalid_argument(
+            column_error(column, "has no " + std::string(what) + " buffer"));
+    }
+    return data;
 }
 
 bool bit_set(const void* bitmap, std::int64_t index) {
@@ -211,16 +295,28 @@ bool bit_set(const void* bitmap, std::int64_t index) {
     return ((byte >> bit) & 1U) != 0U;
 }
 
-/// Throw when any of entries [offset, offset + length) of \p array is null.
+/// Throw when any of entries [offset, offset + length) of \p array is null. The array's
+/// layout must already have been checked with \c require_layout.
 void require_no_nulls(const ArrowArray& array, std::int64_t offset, std::int64_t length,
                       std::string_view column) {
-    if (array.null_count == 0 || length == 0 || array.n_buffers < 1 ||
-        array.buffers[0] == nullptr) {
+    if (array.null_count == 0 || length == 0 || array.buffers[0] == nullptr) {
         return;
     }
     for (std::int64_t index = offset; index < offset + length; ++index) {
         if (!bit_set(array.buffers[0], index)) {
             throw std::invalid_argument(column_error(column, "holds a null value"));
+        }
+    }
+}
+
+/// Check that \p schema's child table is present and holds no null field.
+void require_schema_children(const ArrowSchema& schema, std::string_view column) {
+    if (schema.n_children < 0 || (schema.n_children > 0 && schema.children == nullptr)) {
+        throw std::invalid_argument(column_error(column, "has no field table in its schema"));
+    }
+    for (std::int64_t index = 0; index < schema.n_children; ++index) {
+        if (schema.children[index] == nullptr) {
+            throw std::invalid_argument(column_error(column, "has a null field in its schema"));
         }
     }
 }
@@ -233,24 +329,25 @@ void require_format(const ArrowSchema& field, std::string_view format, std::stri
     }
 }
 
-const void* buffer(const ArrowArray& array, std::int64_t index, std::string_view column) {
-    if (array.n_buffers <= index) {
-        throw std::invalid_argument(column_error(column, "has too few buffers"));
-    }
-    return array.buffers[index];
-}
-
-/// The single child of a list column, checked against \p value_format.
-const ArrowArray& list_child(const ArrowColumn& column, std::string_view value_format) {
-    if (column.field->n_children != 1 || column.array->n_children != 1) {
+/// The single child of a list column whose own array has \p n_buffers buffers, with the
+/// column's and the child's layouts checked and the child's format checked against
+/// \p value_format (a primitive type: a validity bitmap and a data buffer).
+const ArrowArray& list_child(const ArrowColumn& column, std::int64_t n_buffers,
+                             std::string_view value_format) {
+    require_layout(*column.array, n_buffers, 1, column.name);
+    require_schema_children(*column.field, column.name);
+    if (column.field->n_children != 1) {
         throw std::invalid_argument(column_error(column.name, "is not a list with one child"));
     }
     require_format(*column.field->children[0], value_format, column.name);
-    return *column.array->children[0];
+    const ArrowArray& child = *column.array->children[0];
+    require_layout(child, 2, 0, column.name);
+    return child;
 }
 
-/// Check \p count + 1 offsets for a child of \p child_length values.
-void check_offsets(const std::int64_t* offsets, std::int64_t count, std::int64_t child_length,
+/// Check \p count + 1 offsets: non-negative, never decreasing, and no greater than
+/// \p limit (the number of values they index).
+void check_offsets(const std::int64_t* offsets, std::int64_t count, std::int64_t limit,
                    std::string_view column) {
     if (offsets[0] < 0) {
         throw std::invalid_argument(column_error(column, "has a negative offset"));
@@ -260,7 +357,7 @@ void check_offsets(const std::int64_t* offsets, std::int64_t count, std::int64_t
             throw std::invalid_argument(column_error(column, "has decreasing offsets"));
         }
     }
-    if (offsets[count] > child_length) {
+    if (offsets[count] > limit) {
         throw std::invalid_argument(column_error(column, "has offsets past its values"));
     }
 }
@@ -360,6 +457,7 @@ ArrowStreamReader::ArrowStreamReader(io::ArrowStream&& stream) : stream_(std::mo
     if (schema_.schema.format == nullptr || std::string_view(schema_.schema.format) != "+s") {
         throw std::invalid_argument("The Arrow stream's schema is not a struct of columns.");
     }
+    require_schema_children(schema_.schema, RECORD_BATCH);
     metadata_ = decode_arrow_metadata(schema_.schema.metadata);
 }
 
@@ -379,36 +477,39 @@ bool ArrowStreamReader::Next(ArrowArrayHolder& out) {
     if (out.array.release == nullptr) {
         return false;
     }
-    if (out.array.n_children != schema_.schema.n_children || out.array.length < 0 ||
-        out.array.offset < 0) {
-        throw std::invalid_argument("An Arrow record batch does not match its schema.");
-    }
-    require_no_nulls(out.array, out.array.offset, out.array.length, "(record batch)");
+    // A struct array has the validity bitmap alone, and one child per schema field.
+    require_layout(out.array, 1, schema_.schema.n_children, RECORD_BATCH);
+    require_no_nulls(out.array, out.array.offset, out.array.length, RECORD_BATCH);
     return true;
 }
 
 ArrowColumn find_arrow_column(const ArrowSchema& schema, const ArrowArray& batch,
                               std::string_view name) {
+    // ArrowStreamReader has checked both child tables and that they are the same size.
     for (std::int64_t index = 0; index < schema.n_children; ++index) {
         const ArrowSchema* field = schema.children[index];
         if (field->name == nullptr || std::string_view(field->name) != name) {
             continue;
         }
         const ArrowArray* array = batch.children[index];
-        ArrowColumn column{std::string(name), field, array, batch.offset + array->offset,
-                           batch.length};
+        require_extent(*array, name);
         if (array->length < batch.offset + batch.length) {
             throw std::invalid_argument(column_error(name, "is shorter than its record batch"));
         }
-        require_no_nulls(*array, column.offset, column.length, name);
-        return column;
+        // The column's checked length bounds the batch's rows, so this cannot overflow
+        // once the sum of the two offsets fits.
+        return ArrowColumn{std::string(name), field, array,
+                           checked_add(batch.offset, array->offset, name), batch.length};
     }
     throw std::invalid_argument("The Arrow table has no '" + std::string(name) + "' column.");
 }
 
 const std::uint64_t* arrow_uint64_values(const ArrowColumn& column) {
     require_format(*column.field, "L", column.name);
-    const auto* values = static_cast<const std::uint64_t*>(buffer(*column.array, 1, column.name));
+    require_layout(*column.array, 2, 0, column.name);
+    const auto* values =
+        static_cast<const std::uint64_t*>(required_buffer(*column.array, 1, column.name, "data"));
+    require_no_nulls(*column.array, column.offset, column.length, column.name);
     if (column.length == 0) {
         return nullptr;
     }
@@ -423,21 +524,20 @@ std::string_view ArrowLargeStrings::Value(std::int64_t row) const {
 
 ArrowLargeStrings arrow_large_strings(const ArrowColumn& column) {
     require_format(*column.field, "U", column.name);
+    require_layout(*column.array, 3, 0, column.name);
+    const auto* offsets =
+        static_cast<const std::int64_t*>(required_buffer(*column.array, 1, column.name, "offsets"));
+    require_no_nulls(*column.array, column.offset, column.length, column.name);
     ArrowLargeStrings strings;
     if (column.length == 0) {
         return strings;
     }
-    strings.offsets =
-        static_cast<const std::int64_t*>(buffer(*column.array, 1, column.name)) + column.offset;
-    strings.data = static_cast<const char*>(buffer(*column.array, 2, column.name));
-    if (strings.offsets[0] < 0) {
-        throw std::invalid_argument(column_error(column.name, "has a negative offset"));
-    }
-    for (std::int64_t row = 0; row < column.length; ++row) {
-        if (strings.offsets[row + 1] < strings.offsets[row]) {
-            throw std::invalid_argument(column_error(column.name, "has decreasing offsets"));
-        }
-    }
+    strings.offsets = offsets + column.offset;
+    // Character data may be null whenever it is zero bytes long, as when every string
+    // is empty. Its length is not in the interface, so the offsets bound nothing more.
+    strings.data = static_cast<const char*>(column.array->buffers[2]);
+    check_offsets(strings.offsets, column.length, std::numeric_limits<std::int64_t>::max(),
+                  column.name);
     if (strings.offsets[column.length] > strings.offsets[0] && strings.data == nullptr) {
         throw std::invalid_argument(column_error(column.name, "has no character data"));
     }
@@ -455,21 +555,22 @@ std::int64_t ArrowListValues::End(std::int64_t row) const {
 ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view value_format,
                                  std::size_t value_size) {
     require_format(*column.field, "+L", column.name);
-    const ArrowArray& child = list_child(column, value_format);
+    const ArrowArray& child = list_child(column, 2, value_format);
+    const auto* offsets =
+        static_cast<const std::int64_t*>(required_buffer(*column.array, 1, column.name, "offsets"));
+    const auto* values =
+        static_cast<const unsigned char*>(required_buffer(child, 1, column.name, "value data"));
+    require_no_nulls(*column.array, column.offset, column.length, column.name);
     ArrowListValues list;
     if (column.length == 0) {
         return list;
     }
-    list.offsets =
-        static_cast<const std::int64_t*>(buffer(*column.array, 1, column.name)) + column.offset;
+    list.offsets = offsets + column.offset;
     check_offsets(list.offsets, column.length, child.length, column.name);
+    // The offsets lie within the child, whose offset and length were checked to fit.
     const std::int64_t first = list.offsets[0];
     const std::int64_t count = list.offsets[column.length] - first;
     require_no_nulls(child, child.offset + first, count, column.name);
-    const auto* values = static_cast<const unsigned char*>(buffer(child, 1, column.name));
-    if (count > 0 && values == nullptr) {
-        throw std::invalid_argument(column_error(column.name, "has no value data"));
-    }
     list.values =
         values != nullptr ? values + static_cast<std::size_t>(child.offset) * value_size : nullptr;
     return list;
@@ -478,22 +579,23 @@ ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view val
 ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::string_view value_format,
                                       std::size_t value_size, std::int64_t list_size) {
     require_format(*column.field, "+w:" + std::to_string(list_size), column.name);
-    const ArrowArray& child = list_child(column, value_format);
+    // A fixed-size list has no offsets: the validity bitmap is its only buffer.
+    const ArrowArray& child = list_child(column, 1, value_format);
+    const auto* values =
+        static_cast<const unsigned char*>(required_buffer(child, 1, column.name, "value data"));
+    require_no_nulls(*column.array, column.offset, column.length, column.name);
     ArrowListValues list;
     list.list_size = list_size;
     if (column.length == 0 || list_size == 0) {
         return list;
     }
-    const std::int64_t first = column.offset * list_size;
-    const std::int64_t count = column.length * list_size;
-    if (child.length < first + count) {
+    // List slot i holds child values [i * list_size, (i + 1) * list_size).
+    const std::int64_t first = checked_multiply(column.offset, list_size, column.name);
+    const std::int64_t count = checked_multiply(column.length, list_size, column.name);
+    if (child.length < checked_add(first, count, column.name)) {
         throw std::invalid_argument(column_error(column.name, "has too few values"));
     }
     require_no_nulls(child, child.offset + first, count, column.name);
-    const auto* values = static_cast<const unsigned char*>(buffer(child, 1, column.name));
-    if (values == nullptr) {
-        throw std::invalid_argument(column_error(column.name, "has no value data"));
-    }
     list.values = values + static_cast<std::size_t>(child.offset + first) * value_size;
     return list;
 }

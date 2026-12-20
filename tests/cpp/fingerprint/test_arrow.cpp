@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -194,6 +195,85 @@ struct RewritingStream {
         stream->release = nullptr;
     }
 };
+
+/// Forwards to another stream, letting a test damage the schema or each record batch
+/// before the consumer sees it, as a hostile or broken producer could.
+///
+/// The exporter releases through its private data alone, so a mutation that nulls or
+/// repoints a pointer in the structs it handed out does not disturb its release.
+struct MutatingStream {
+    io::ArrowStream inner;
+    std::function<void(ArrowSchema&)> mutate_schema;
+    std::function<void(ArrowArray&)> mutate_array;
+
+    static io::ArrowStream Wrap(io::ArrowStream inner,
+                                std::function<void(ArrowSchema&)> mutate_schema,
+                                std::function<void(ArrowArray&)> mutate_array) {
+        auto* self =
+            new MutatingStream{std::move(inner), std::move(mutate_schema), std::move(mutate_array)};
+        io::ArrowStream stream;
+        ArrowArrayStream* raw = stream.Get();
+        raw->get_schema = &GetSchema;
+        raw->get_next = &GetNext;
+        raw->get_last_error = &GetLastError;
+        raw->private_data = self;
+        raw->release = &Release;
+        return stream;
+    }
+
+    static int GetSchema(ArrowArrayStream* stream, ArrowSchema* out) {
+        auto* self = static_cast<MutatingStream*>(stream->private_data);
+        ArrowArrayStream* raw = self->inner.Get();
+        const int status = raw->get_schema(raw, out);
+        if (status == 0 && self->mutate_schema) {
+            self->mutate_schema(*out);
+        }
+        return status;
+    }
+
+    static int GetNext(ArrowArrayStream* stream, ArrowArray* out) {
+        auto* self = static_cast<MutatingStream*>(stream->private_data);
+        ArrowArrayStream* raw = self->inner.Get();
+        const int status = raw->get_next(raw, out);
+        if (status == 0 && out->release != nullptr && self->mutate_array) {
+            self->mutate_array(*out);
+        }
+        return status;
+    }
+
+    static const char* GetLastError(ArrowArrayStream* stream) {
+        auto* self = static_cast<MutatingStream*>(stream->private_data);
+        ArrowArrayStream* raw = self->inner.Get();
+        return raw->get_last_error(raw);
+    }
+
+    static void Release(ArrowArrayStream* stream) {
+        delete static_cast<MutatingStream*>(stream->private_data);
+        stream->release = nullptr;
+    }
+};
+
+/// Expect FromArrow of \p batch's export, damaged by \p mutate_array (and
+/// \p mutate_schema), to throw std::invalid_argument whose message contains \p expected.
+template <typename BatchType>
+void expect_rejected(const BatchType& batch, std::function<void(ArrowArray&)> mutate_array,
+                     const std::string& expected,
+                     std::function<void(ArrowSchema&)> mutate_schema = {}) {
+    io::ArrowStream stream =
+        MutatingStream::Wrap(batch.ToArrow(), std::move(mutate_schema), std::move(mutate_array));
+    try {
+        (void)BatchType::FromArrow(std::move(stream));
+        ADD_FAILURE() << "FromArrow accepted a malformed stream";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find(expected), std::string::npos) << error.what();
+    }
+}
+
+ArrowArray& column_array(ArrowArray& batch, std::int64_t index) { return *batch.children[index]; }
+
+ArrowArray& values_array(ArrowArray& batch, std::int64_t index) {
+    return *batch.children[index]->children[0];
+}
 
 std::map<std::string, std::string> metadata_of(io::ArrowStream& stream) {
     SchemaHolder holder;
@@ -400,6 +480,219 @@ TEST(FingerprintArrow, FromArrowRejectsAnotherBatchTypesTable) {
 
 TEST(FingerprintArrow, FromArrowRejectsAnInvalidStream) {
     EXPECT_THROW((void)Batch::FromArrow(io::ArrowStream()), std::invalid_argument);
+}
+
+// The hostile-producer tests below damage a valid export. Column indices: 0 is
+// record_index, 1 is title, then fingerprint (dense), indices (sparse, count) and
+// counts (count). sparse_batch() has row offsets {0, 3, 3, 4}.
+
+TEST(FingerprintArrow, FromArrowRejectsAMissingBufferTable) {
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).buffers = nullptr; }, "indices");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).buffers = nullptr; }, "indices");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).buffers = nullptr; }, "record_index");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 1).buffers = nullptr; }, "title");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 2).buffers = nullptr; }, "fingerprint");
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.buffers = nullptr; }, "(record batch)");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsAWrongBufferCount) {
+    // Only the count is changed; a correct reader never looks past the real table.
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).n_buffers = 1; }, "indices");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).n_buffers = 3; }, "indices");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).n_buffers = 3; }, "indices");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 1).n_buffers = 4; }, "title");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).n_buffers = 3; }, "record_index");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 2).n_buffers = 2; }, "fingerprint");
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.n_buffers = 0; }, "(record batch)");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsAMissingDataBuffer) {
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).buffers[1] = nullptr; },
+        "record_index");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { values_array(a, 2).buffers[1] = nullptr; },
+        "fingerprint");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).buffers[1] = nullptr; }, "indices");
+    expect_rejected(
+        count_batch(), [](ArrowArray& a) { values_array(a, 3).buffers[1] = nullptr; }, "counts");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsAMissingOffsetsBuffer) {
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).buffers[1] = nullptr; }, "indices");
+    expect_rejected(
+        count_batch(), [](ArrowArray& a) { column_array(a, 3).buffers[1] = nullptr; }, "counts");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 1).buffers[1] = nullptr; }, "title");
+}
+
+TEST(FingerprintArrow, FromArrowAcceptsMissingBuffersInAnEmptyColumn) {
+    // The C data interface lets a zero-length array leave its data and offsets null.
+    const SparseBatch sparse(make_spec(64, ValueType::BINARY));
+    auto strip = [](ArrowArray& a) {
+        for (std::int64_t index = 0; index < a.n_children; ++index) {
+            ArrowArray& column = column_array(a, index);
+            for (std::int64_t buffer = 1; buffer < column.n_buffers; ++buffer) {
+                column.buffers[buffer] = nullptr;
+            }
+        }
+        values_array(a, 2).buffers[1] = nullptr;
+    };
+    io::ArrowStream stream = MutatingStream::Wrap(sparse.ToArrow(), {}, strip);
+    EXPECT_EQ(SparseBatch::FromArrow(std::move(stream)), sparse);
+}
+
+TEST(FingerprintArrow, FromArrowRejectsNullsWithoutAValidityBitmap) {
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).null_count = 1; }, "record_index");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 1).null_count = 3; }, "title");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { values_array(a, 2).null_count = 1; }, "fingerprint");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).null_count = 2; }, "indices");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).null_count = 1; }, "indices");
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.null_count = 1; }, "(record batch)");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).null_count = -2; }, "record_index");
+}
+
+TEST(FingerprintArrow, FromArrowReadsAnUnknownNullCountWithoutABitmapAsNoNulls) {
+    std::function<void(ArrowArray&)> unknown = [&unknown](ArrowArray& array) {
+        array.null_count = -1;
+        for (std::int64_t index = 0; index < array.n_children; ++index) {
+            unknown(*array.children[index]);
+        }
+    };
+    const Batch dense = dense_batch();
+    EXPECT_EQ(Batch::FromArrow(MutatingStream::Wrap(dense.ToArrow(), {}, unknown)), dense);
+    const SparseBatch sparse = sparse_batch();
+    EXPECT_EQ(SparseBatch::FromArrow(MutatingStream::Wrap(sparse.ToArrow(), {}, unknown)), sparse);
+    const CountBatch count = count_batch();
+    EXPECT_EQ(CountBatch::FromArrow(MutatingStream::Wrap(count.ToArrow(), {}, unknown)), count);
+}
+
+TEST(FingerprintArrow, FromArrowRejectsMissingChildren) {
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.children = nullptr; }, "(record batch)");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { a.children[2] = nullptr; }, "(record batch)");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).children = nullptr; }, "indices");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).children[0] = nullptr; }, "indices");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 2).children[0] = nullptr; },
+        "fingerprint");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { column_array(a, 2).n_children = 0; }, "indices");
+
+    expect_rejected(dense_batch(), {}, "schema", [](ArrowSchema& s) { s.children = nullptr; });
+    expect_rejected(dense_batch(), {}, "schema", [](ArrowSchema& s) { s.children[1] = nullptr; });
+    expect_rejected(sparse_batch(), {}, "indices",
+                    [](ArrowSchema& s) { s.children[2]->children = nullptr; });
+    expect_rejected(sparse_batch(), {}, "indices",
+                    [](ArrowSchema& s) { s.children[2]->children[0] = nullptr; });
+}
+
+TEST(FingerprintArrow, FromArrowRejectsListOffsetsOutOfRange) {
+    // Each vector outlives its FromArrow call, which is all the damaged stream needs.
+    const std::vector<std::int64_t> past_the_values = {0, 3, 3, 5};
+    expect_rejected(
+        sparse_batch(),
+        [&](ArrowArray& a) { column_array(a, 2).buffers[1] = past_the_values.data(); }, "indices");
+    const std::vector<std::int64_t> decreasing = {0, 3, 2, 4};
+    expect_rejected(
+        sparse_batch(), [&](ArrowArray& a) { column_array(a, 2).buffers[1] = decreasing.data(); },
+        "indices");
+    const std::vector<std::int64_t> negative = {-1, 3, 3, 4};
+    expect_rejected(
+        sparse_batch(), [&](ArrowArray& a) { column_array(a, 2).buffers[1] = negative.data(); },
+        "indices");
+    const std::vector<std::int64_t> title_decreasing = {0, 1, 0, 1};
+    expect_rejected(
+        sparse_batch(),
+        [&](ArrowArray& a) { column_array(a, 1).buffers[1] = title_decreasing.data(); }, "title");
+    // The values a list's offsets name must lie within its child.
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).length = 3; }, "indices");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { values_array(a, 2).length = 8; }, "fingerprint");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsOffsetsThatOverflow) {
+    constexpr std::int64_t huge = std::numeric_limits<std::int64_t>::max();
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.offset = huge; }, "(record batch)");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).offset = huge; }, "record_index");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).offset = huge; }, "indices");
+    // A fixed-size list's first value index is its row offset times the list size.
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 2).offset = huge / 2; }, "fingerprint");
+}
+
+TEST(FingerprintArrow, FromArrowRejectsNegativeLengthsAndOffsets) {
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.length = -1; }, "(record batch)");
+    expect_rejected(dense_batch(), [](ArrowArray& a) { a.offset = -1; }, "(record batch)");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).length = -1; }, "record_index");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { column_array(a, 0).offset = -1; }, "record_index");
+    expect_rejected(dense_batch(), [](ArrowArray& a) { column_array(a, 1).offset = -1; }, "title");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).offset = -1; }, "indices");
+    expect_rejected(
+        sparse_batch(), [](ArrowArray& a) { values_array(a, 2).length = -1; }, "indices");
+    expect_rejected(
+        dense_batch(), [](ArrowArray& a) { values_array(a, 2).offset = -1; }, "fingerprint");
+}
+
+TEST(FingerprintArrow, ToArrowRejectsSpecStringsThatAreNotUtf8) {
+    const std::vector<std::pair<std::string, std::string fingerprint::Spec::*>> fields = {
+        {"source_name", &fingerprint::Spec::source_name},
+        {"source_type", &fingerprint::Spec::source_type},
+        {"source_version", &fingerprint::Spec::source_version},
+        {"parameters", &fingerprint::Spec::parameters},
+    };
+    for (const auto& [name, member] : fields) {
+        SCOPED_TRACE(name);
+        fingerprint::Spec spec = make_spec(64, ValueType::BINARY);
+        spec.*member = "bad\xff\xfe";
+        try {
+            (void)Batch(spec).ToArrow();
+            ADD_FAILURE() << "ToArrow accepted a spec string that is not UTF-8";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string(error.what()).find(name), std::string::npos) << error.what();
+        }
+    }
+
+    fingerprint::Spec binary = make_spec(64, ValueType::BINARY);
+    binary.parameters = "truncated \xc3";
+    EXPECT_THROW((void)SparseBatch(binary).ToArrow(), std::invalid_argument);
+    fingerprint::Spec counted = make_spec(64, ValueType::COUNTED);
+    counted.source_name = "\xc0\xaf"; // an overlong encoding of '/'
+    EXPECT_THROW((void)CountBatch(counted).ToArrow(), std::invalid_argument);
+}
+
+TEST(FingerprintArrow, NonAsciiUtf8SpecStringsRoundTrip) {
+    fingerprint::Spec spec = make_spec(64, ValueType::BINARY);
+    spec.source_name = "caf\xc3\xa9 \xe2\x82\xac \xf0\x9f\x98\x80";
+    const Batch batch(spec);
+    EXPECT_EQ(Batch::FromArrow(batch.ToArrow()).Spec(), spec);
 }
 
 TEST(FingerprintArrow, AppendingAfterExportLeavesTheExportUnchanged) {

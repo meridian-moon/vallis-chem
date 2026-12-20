@@ -32,7 +32,25 @@ constexpr const char* FORMAT_VERSION_KEY = "vallis.format_version";
 constexpr const char* FORMAT_VERSION = "1";
 constexpr const char* SPEC_KEY = "vallis.fingerprint_spec_json";
 
+/// Throw std::invalid_argument naming \p field when \p value is not valid UTF-8.
+///
+/// JSON text is UTF-8, and any lossy or custom encoding would break the promise that
+/// FromArrow returns the spec ToArrow was given, so such a spec is refused instead.
+void require_utf8(const std::string& value, const char* field) {
+    try {
+        // nlohmann's strict serialization validates UTF-8, overlong forms included.
+        (void)nlohmann::json(value).dump();
+    } catch (const nlohmann::json::type_error&) {
+        throw std::invalid_argument(std::string("fingerprint spec field '") + field +
+                                    "' is not valid UTF-8, so it cannot be exported to Arrow");
+    }
+}
+
 std::string spec_to_json(const fingerprint::Spec& spec) {
+    require_utf8(spec.source_name, "source_name");
+    require_utf8(spec.source_type, "source_type");
+    require_utf8(spec.source_version, "source_version");
+    require_utf8(spec.parameters, "parameters");
     const nlohmann::ordered_json json = {
         {"size_bits", spec.size_bits},
         {"value_type", spec.value_type == ValueType::BINARY ? "binary" : "counted"},
@@ -43,9 +61,7 @@ std::string spec_to_json(const fingerprint::Spec& spec) {
         {"has_source_type_id", spec.has_source_type_id},
         {"source_type_id", spec.source_type_id},
     };
-    // A spec string that is not UTF-8 cannot be written as JSON; replacing the bad
-    // bytes keeps the export working, at the cost of that string's exact round trip.
-    return json.dump(-1, ' ', false, nlohmann::ordered_json::error_handler_t::replace);
+    return json.dump();
 }
 
 std::string spec_string(const nlohmann::json& json, const char* key) {

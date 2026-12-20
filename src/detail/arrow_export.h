@@ -107,8 +107,8 @@ class ArrowStreamReader {
 public:
     /// \brief Take \p stream and read its schema, which must be a struct.
     ///
-    /// \throws std::invalid_argument: When the stream is invalid or its schema is not a
-    ///     struct.
+    /// \throws std::invalid_argument: When the stream is invalid, or its schema is not a
+    ///     struct or has a missing or null field.
     /// \throws std::runtime_error: When the producer fails.
     explicit ArrowStreamReader(io::ArrowStream&& stream);
 
@@ -121,8 +121,10 @@ public:
     /// \brief Read the next record batch into \p out, releasing what it held.
     ///
     /// \returns False at the end of the stream.
-    /// \throws std::invalid_argument: When the batch is not a struct array matching the
-    ///     schema's field count.
+    /// \throws std::invalid_argument: When the batch is not a well-formed struct array
+    ///     (one buffer, a child table of the schema's field count with no null child, a
+    ///     non-negative length and offset, a null count its bitmap supports) or holds a
+    ///     null row.
     /// \throws std::runtime_error: When the producer fails.
     bool Next(ArrowArrayHolder& out);
 
@@ -146,14 +148,18 @@ struct ArrowColumn {
 
 /// \brief Find the column named \p name in a record batch of \p reader's schema.
 ///
-/// \throws std::invalid_argument: When no field has that name, or the column is shorter
-///     than the batch or holds a null.
+/// Only the column's length and offset are checked here; the accessors below check its
+/// layout and nulls before reading it.
+///
+/// \throws std::invalid_argument: When no field has that name, or the column has a
+///     negative or overflowing length or offset or is shorter than the batch.
 ArrowColumn find_arrow_column(const ArrowSchema& schema, const ArrowArray& batch,
                               std::string_view name);
 
 /// \brief Return the values of a \c uint64 column ("L"), starting at its first row.
 ///
-/// \throws std::invalid_argument: When the column has another type.
+/// \throws std::invalid_argument: When the column has another type, a malformed layout
+///     or a null value.
 const std::uint64_t* arrow_uint64_values(const ArrowColumn& column);
 
 /// \brief A \c large_string column ("U").
@@ -167,7 +173,8 @@ struct ArrowLargeStrings {
 
 /// \brief Read a \c large_string column, checking its offsets.
 ///
-/// \throws std::invalid_argument: When the column has another type or bad offsets.
+/// \throws std::invalid_argument: When the column has another type, a malformed layout,
+///     bad offsets or a null value.
 ArrowLargeStrings arrow_large_strings(const ArrowColumn& column);
 
 /// \brief The values of a list column, row by row.
@@ -188,16 +195,16 @@ struct ArrowListValues {
 /// \brief Read a \c large_list column ("+L") of \p value_format values whose elements are
 /// \p value_size bytes, checking its offsets and that no value is null.
 ///
-/// \throws std::invalid_argument: When the column has another type, bad offsets or a
-///     null value.
+/// \throws std::invalid_argument: When the column has another type, a malformed layout,
+///     bad offsets or a null value.
 ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view value_format,
                                  std::size_t value_size);
 
 /// \brief Read a \c fixed_size_list column ("+w:<list_size>") of \p value_format values
 /// whose elements are \p value_size bytes.
 ///
-/// \throws std::invalid_argument: When the column has another type or list size, or a
-///     null value.
+/// \throws std::invalid_argument: When the column has another type or list size, a
+///     malformed layout, too few values or a null value.
 ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::string_view value_format,
                                       std::size_t value_size, std::int64_t list_size);
 

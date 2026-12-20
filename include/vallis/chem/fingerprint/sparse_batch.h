@@ -150,6 +150,9 @@ public:
     /// while it is shared, so the export keeps the rows as they were. The schema
     /// metadata holds \c vallis.format_version ("1") and
     /// \c vallis.fingerprint_spec_json (the spec as JSON).
+    ///
+    /// \throws std::invalid_argument: When a spec string is not valid UTF-8, which the
+    ///     JSON cannot hold without changing it; the message names the field.
     io::ArrowStream ToArrow() const;
 
     /// \brief Build a batch from an Arrow C stream laid out as \c ToArrow writes it.
@@ -162,7 +165,9 @@ public:
     ///     \c vallis.fingerprint_spec_json metadata ("missing vallis.fingerprint_spec_json
     ///     metadata"), another \c vallis.format_version, a spec that does not parse or
     ///     does not suit this batch type, a column missing or of another type, a null
-    ///     value, or a row the batch rejects.
+    ///     value, a malformed array (a missing buffer, child or validity bitmap, a
+    ///     buffer or child count that does not suit its type, or a length or offset
+    ///     that is negative or out of range), or a row the batch rejects.
     /// \throws std::runtime_error: When the stream's producer reports an error.
     static SparseBatch FromArrow(io::ArrowStream&& stream);
 
