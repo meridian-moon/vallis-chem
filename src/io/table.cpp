@@ -24,14 +24,14 @@ bool ends_with_ci(const std::string& text, const std::string& suffix) {
     if (text.size() < suffix.size()) {
         return false;
     }
-    return std::equal(suffix.begin(), suffix.end(), text.end() - static_cast<std::ptrdiff_t>(suffix.size()),
-                      [](char a, char b) {
+    return std::equal(suffix.begin(), suffix.end(),
+                      text.end() - static_cast<std::ptrdiff_t>(suffix.size()), [](char a, char b) {
                           return std::tolower(static_cast<unsigned char>(a)) ==
                                  std::tolower(static_cast<unsigned char>(b));
                       });
 }
 
-}  // namespace
+} // namespace
 
 std::optional<TableFormat> table_format(const std::string& path) {
     if (ends_with_ci(path, ".parquet")) {
@@ -49,7 +49,7 @@ void reject_table_path(const std::string& path) {
     }
 }
 
-}  // namespace detail
+} // namespace detail
 
 namespace {
 
@@ -63,7 +63,7 @@ detail::TableFormat require_table_format(const std::string& path) {
     return *format;
 }
 
-}  // namespace
+} // namespace
 
 void write_table(const std::string& path, ArrowStream&& stream, const TableOptions& options) {
     // Own the stream from here on, so it is released on every path out of
@@ -106,4 +106,4 @@ ArrowStream read_table(const std::string& path) {
     return stream;
 }
 
-}  // namespace vallis::chem::io
+} // namespace vallis::chem::io

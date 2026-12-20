@@ -53,9 +53,16 @@ std::shared_ptr<arrow::RecordBatchReader> import_stream(ArrowArrayStream* stream
 /// being reported, so errors here are ignored. The file is closed first
 /// because Windows cannot remove an open file.
 void discard_partial(arrow::io::OutputStream& output, const std::string& path) noexcept {
-    (void)output.Close();
-    std::error_code ignored;
-    std::filesystem::remove(std::filesystem::path(path), ignored);
+    // This runs inside catch blocks that rethrow the original failure, so an
+    // exception escaping here would call std::terminate instead. Building the
+    // filesystem::path can throw bad_alloc and Close() is not noexcept; at
+    // worst the partial file stays behind, which beats losing the real error.
+    try {
+        (void)output.Close();
+        std::error_code ignored;
+        std::filesystem::remove(std::filesystem::path(path), ignored);
+    } catch (...) { // NOLINT(bugprone-empty-catch): swallowing is the point, see above
+    }
 }
 
 /// Write every batch of `reader` with `write`, then `close` the writer, and
@@ -142,10 +149,9 @@ private:
     int next_ = 0;
 };
 
-}  // namespace
+} // namespace
 
-void write_parquet(const std::string& path, ArrowArrayStream* stream,
-                   const TableOptions& options) {
+void write_parquet(const std::string& path, ArrowArrayStream* stream, const TableOptions& options) {
     auto reader = import_stream(stream, path);
     auto output = unwrap(arrow::io::FileOutputStream::Open(path), "write", path);
 
@@ -159,11 +165,10 @@ void write_parquet(const std::string& path, ArrowArrayStream* stream,
 
     std::unique_ptr<parquet::arrow::FileWriter> writer;
     try {
-        writer = unwrap(parquet::arrow::FileWriter::Open(*reader->schema(),
-                                                         arrow::default_memory_pool(), output,
-                                                         properties.build(),
-                                                         arrow_properties.build()),
-                        "write", path);
+        writer = unwrap(
+            parquet::arrow::FileWriter::Open(*reader->schema(), arrow::default_memory_pool(),
+                                             output, properties.build(), arrow_properties.build()),
+            "write", path);
     } catch (...) {
         discard_partial(*output, path);
         throw;
@@ -225,4 +230,4 @@ void read_ipc(const std::string& path, ArrowArrayStream* out) {
     check(arrow::ExportRecordBatchReader(std::move(reader), out), "read", path);
 }
 
-}  // namespace vallis::chem::io::detail
+} // namespace vallis::chem::io::detail

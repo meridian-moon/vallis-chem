@@ -72,4 +72,4 @@ private:
     ArrowArrayStream stream_;
 };
 
-}  // namespace vallis::chem::io
+} // namespace vallis::chem::io

@@ -41,8 +41,7 @@ void reject_table_path(const std::string& path);
 /// it before this returns; were the import to fail without moving it, the
 /// caller's ArrowStream would still release it.
 /// \throws std::runtime_error With Arrow's message.
-void write_parquet(const std::string& path, ArrowArrayStream* stream,
-                   const TableOptions& options);
+void write_parquet(const std::string& path, ArrowArrayStream* stream, const TableOptions& options);
 
 /// \brief Write `stream` to `path` as an Arrow IPC file; as write_parquet.
 /// The codec is not SNAPPY, which table.cpp refuses for IPC.
@@ -57,4 +56,4 @@ void read_parquet(const std::string& path, ArrowArrayStream* out);
 /// \throws std::runtime_error With Arrow's message.
 void read_ipc(const std::string& path, ArrowArrayStream* out);
 
-}  // namespace vallis::chem::io::detail
+} // namespace vallis::chem::io::detail

@@ -122,7 +122,8 @@ void make_fixture_batch(ArrowArray* out) {
     make_array(x, 3, 1, {{0b101}, bytes_of(std::vector<std::int64_t>{1, 0, 3})});
     auto* name = new ArrowArray;
     make_array(name, 3, 1,
-               {{0b011}, bytes_of(std::vector<std::int32_t>{0, 1, 3, 3}),
+               {{0b011},
+                bytes_of(std::vector<std::int32_t>{0, 1, 3, 3}),
                 bytes_of(std::vector<char>{'a', 'b', 'c'})});
     make_array(out, 3, 0, {{}}, {x, name});
 }
@@ -144,7 +145,7 @@ int stream_get_next(ArrowArrayStream* stream, ArrowArray* out) {
     auto* state = static_cast<StreamState*>(stream->private_data);
     if (state->fail_next) return EIO;
     if (state->sent) {
-        out->release = nullptr;  // end of stream
+        out->release = nullptr; // end of stream
         return 0;
     }
     state->sent = true;
@@ -174,9 +175,14 @@ ArrowArrayStream make_raw_stream(int* release_count = nullptr, bool fail_next = 
     return raw;
 }
 
+/// Bind `raw` to ArrowStream's rvalue-reference constructor. ArrowArrayStream is
+/// trivially copyable, so clang-tidy reads std::move on it as a no-op and loses
+/// track of the transfer; the constructor nulls `raw.release`, which the tests
+/// check.
+ArrowArrayStream&& hand_over(ArrowArrayStream& raw) { return static_cast<ArrowArrayStream&&>(raw); }
+
 io::ArrowStream make_stream(int* release_count = nullptr, bool fail_next = false) {
-    ArrowArrayStream raw = make_raw_stream(release_count, fail_next);
-    return io::ArrowStream(std::move(raw));
+    return io::ArrowStream(make_raw_stream(release_count, fail_next));
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +192,8 @@ io::ArrowStream make_stream(int* release_count = nullptr, bool fail_next = false
 bool is_valid(const ArrowArray& array, std::int64_t index) {
     if (array.null_count == 0 || array.buffers[0] == nullptr) return true;
     const auto* bitmap = static_cast<const std::uint8_t*>(array.buffers[0]);
-    return ((bitmap[index / 8] >> (index % 8)) & 1) != 0;
+    const auto bit = static_cast<unsigned>(index % 8);
+    return ((static_cast<unsigned>(bitmap[index / 8]) >> bit) & 1U) != 0U;
 }
 
 struct ReadBack {
@@ -245,8 +252,7 @@ void expect_fixture(const ReadBack& table) {
     EXPECT_EQ(table.names, (std::vector<std::string>{"x", "name"}));
     EXPECT_EQ(table.formats, (std::vector<std::string>{"l", "u"}));
     EXPECT_EQ(table.x, (std::vector<std::optional<std::int64_t>>{1, std::nullopt, 3}));
-    EXPECT_EQ(table.name,
-              (std::vector<std::optional<std::string>>{"a", "bc", std::nullopt}));
+    EXPECT_EQ(table.name, (std::vector<std::optional<std::string>>{"a", "bc", std::nullopt}));
 }
 
 class Table : public ::testing::Test {
@@ -264,7 +270,7 @@ protected:
     std::filesystem::path dir_;
 };
 
-}  // namespace
+} // namespace
 
 // ============================================================================
 // Table I/O
@@ -305,7 +311,7 @@ TEST_F(Table, EveryCompressionRoundTrips) {
         io::write_table(parquet, make_stream(), options);
         io::ArrowStream stream = io::read_table(parquet);
         expect_fixture(consume(stream));
-        if (compression == io::Compression::SNAPPY) continue;  // IPC has no Snappy codec
+        if (compression == io::Compression::SNAPPY) continue; // IPC has no Snappy codec
         const std::string ipc = Path(std::string(label) + ".arrow");
         io::write_table(ipc, make_stream(), options);
         io::ArrowStream ipc_stream = io::read_table(ipc);
@@ -325,8 +331,7 @@ TEST_F(Table, SnappyIpcIsRejectedAndConsumesTheStream) {
 TEST_F(Table, NonPositiveRowGroupSizeIsRejected) {
     io::TableOptions options;
     options.parquet_row_group_size = 0;
-    EXPECT_THROW(io::write_table(Path("x.parquet"), make_stream(), options),
-                 std::invalid_argument);
+    EXPECT_THROW(io::write_table(Path("x.parquet"), make_stream(), options), std::invalid_argument);
 }
 
 TEST_F(Table, UppercaseExtensionIsAccepted) {
@@ -356,12 +361,12 @@ TEST_F(Table, WriteConsumesTheStreamEvenWhenItThrows) {
     io::ArrowStream stream = make_stream(&releases);
     EXPECT_THROW(io::write_table(Path("x.csv"), std::move(stream)), io::FormatError);
     // Released inside write_table, not left to the caller.
-    EXPECT_FALSE(stream.Valid());  // NOLINT(bugprone-use-after-move)
+    EXPECT_FALSE(stream.Valid()); // NOLINT(bugprone-use-after-move)
     EXPECT_EQ(releases, 1);
 
     io::ArrowStream failing = make_stream(&releases, /*fail_next=*/true);
     EXPECT_THROW(io::write_table(Path("x.parquet"), std::move(failing)), io::FileError);
-    EXPECT_FALSE(failing.Valid());  // NOLINT(bugprone-use-after-move)
+    EXPECT_FALSE(failing.Valid()); // NOLINT(bugprone-use-after-move)
     EXPECT_EQ(releases, 2);
 }
 
@@ -389,8 +394,7 @@ TEST_F(Table, FailedWriteReleasesTheStreamOnceAndReportsTheProducerError) {
             io::write_table(Path(file), make_stream(&releases, /*fail_next=*/true));
             FAIL() << "write_table succeeded on a failing stream";
         } catch (const io::FileError& error) {
-            EXPECT_NE(std::string(error.what()).find("fixture producer failed"),
-                      std::string::npos)
+            EXPECT_NE(std::string(error.what()).find("fixture producer failed"), std::string::npos)
                 << error.what();
         }
         EXPECT_EQ(releases, 1);
@@ -444,7 +448,7 @@ TEST(ArrowStream, ConstructionTakesOwnership) {
     int releases = 0;
     ArrowArrayStream raw = make_raw_stream(&releases);
     {
-        io::ArrowStream stream(std::move(raw));
+        io::ArrowStream stream(hand_over(raw));
         EXPECT_EQ(raw.release, nullptr);
         EXPECT_TRUE(stream.Valid());
     }
@@ -470,7 +474,7 @@ TEST(ArrowStream, MoveConstructionLeavesTheSourceInvalid) {
     {
         io::ArrowStream source = make_stream(&releases);
         io::ArrowStream target(std::move(source));
-        EXPECT_FALSE(source.Valid());  // NOLINT(bugprone-use-after-move)
+        EXPECT_FALSE(source.Valid()); // NOLINT(bugprone-use-after-move)
         EXPECT_TRUE(target.Valid());
     }
     EXPECT_EQ(releases, 1);
@@ -486,7 +490,7 @@ TEST(ArrowStream, MoveAssignmentReleasesThePreviousStream) {
         EXPECT_EQ(first_releases, 1);
         EXPECT_EQ(second_releases, 0);
         EXPECT_TRUE(target.Valid());
-        EXPECT_FALSE(source.Valid());  // NOLINT(bugprone-use-after-move)
+        EXPECT_FALSE(source.Valid()); // NOLINT(bugprone-use-after-move)
     }
     EXPECT_EQ(first_releases, 1);
     EXPECT_EQ(second_releases, 1);

@@ -61,4 +61,4 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
 ///     that format; the message is Arrow's.
 ArrowStream read_table(const std::string& path);
 
-}  // namespace vallis::chem::io
+} // namespace vallis::chem::io

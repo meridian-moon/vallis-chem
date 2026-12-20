@@ -10,9 +10,7 @@ namespace vallis::chem::io {
 
 ArrowStream::ArrowStream() noexcept : stream_{} {}
 
-ArrowStream::ArrowStream(ArrowArrayStream&& raw) noexcept : stream_(raw) {
-    raw.release = nullptr;
-}
+ArrowStream::ArrowStream(ArrowArrayStream&& raw) noexcept : stream_(raw) { raw.release = nullptr; }
 
 ArrowStream::ArrowStream(ArrowStream&& other) noexcept : stream_(other.Release()) {}
 
@@ -45,4 +43,4 @@ void ArrowStream::Reset() noexcept {
     }
 }
 
-}  // namespace vallis::chem::io
+} // namespace vallis::chem::io
