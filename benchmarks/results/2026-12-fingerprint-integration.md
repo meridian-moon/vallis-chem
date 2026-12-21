@@ -211,10 +211,10 @@ default 14 threads both builds already exceed 5x (5.32x and 5.47x).
 Fix (1) was taken: the reader may now run `CHUNKS_AHEAD_PER_THREAD * threads`
 chunks ahead of the in-order appends, with `CHUNKS_AHEAD_PER_THREAD = 3`
 (`src/detail/build_pipeline.cpp`). To choose it, a scratch Release wheel of
-0d6d1fe that read the multiplier from an environment variable timed the
-8-thread builds at several windows in one session; the speed-ups below use
-that session's 1-thread times (Mordred 44.107 s, RDKit 8.972 s), which ran
-about 2-4% slower than the recorded ones.
+3d4e231 (the library of 0d6d1fe) that read the multiplier from an
+environment variable timed the 8-thread builds at several windows in one
+session; the speed-ups below use that session's 1-thread times (Mordred
+44.107 s, RDKit 8.972 s), which ran about 2-4% slower than the recorded ones.
 
 | Chunks per worker (window at 8 threads) | Mordred 8 threads, s | Mordred speed-up | RDKit 8 threads, s | RDKit speed-up |
 |---|---:|---:|---:|---:|
