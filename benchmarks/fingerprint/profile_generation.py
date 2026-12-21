@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Profile OEFP reusable generation against RDKit generator calls."""
+"""Profile vallis.chem reusable generation against RDKit generator calls."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 
@@ -157,7 +157,7 @@ def _print_timing(label: str, stats: TimingStats, baseline: TimingStats | None =
 
 
 def _profile_total_seconds(profile: Any) -> float:
-    return float(profile.TotalSeconds())
+    return float(profile.total_seconds())
 
 
 def _print_stage_summary(
@@ -201,40 +201,18 @@ def main() -> int:
     from rdkit import DataStructs  # type: ignore[import-not-found]
     from rdkit.Chem import rdFingerprintGenerator  # type: ignore[import-not-found]
 
-    import oefp  # type: ignore[import-not-found]
-    from oefp import api as oefp_api  # type: ignore[import-not-found]
+    from vallis.chem import _fingerprint, fingerprint, similarity
 
     oe_mols, rd_mols = _load_molecules(args.smiles, args.max_mols)
 
-    native_api = cast(Any, oefp_api)
-    native_module = cast(Any, oefp_api._native)  # noqa: SLF001
-
-    native_morgan_dense_options = native_api._morgan_options(
-        2,
-        2048,
-        False,
-        True,
-        False,
-        True,
-        False,
-        False,
-        None,
-    )
-    native_morgan_count_options = native_api._morgan_options(
-        2,
-        2048,
-        False,
-        True,
-        False,
-        True,
-        False,
-        True,
-        None,
-    )
-    py_morgan_dense = oefp.MorganGenerator(radius=2, num_bits=2048)
-    py_morgan_count = oefp.MorganGenerator(radius=2, num_bits=2048, count_simulation=True)
-    native_morgan_dense = native_module._NativeMorganGenerator(native_morgan_dense_options)
-    native_morgan_count = native_module._NativeMorganGenerator(native_morgan_count_options)
+    # The wrapper generators validate their keyword options; the native ones
+    # are the SWIG classes they derive from, built from the same options.
+    py_morgan_dense = fingerprint.MorganGenerator(radius=2, num_bits=2048)
+    py_morgan_count = fingerprint.MorganGenerator(radius=2, num_bits=2048, count_simulation=True)
+    native_morgan_dense_options = py_morgan_dense.options()
+    native_morgan_count_options = py_morgan_count.options()
+    native_morgan_dense = _fingerprint.MorganGenerator(native_morgan_dense_options)
+    native_morgan_count = _fingerprint.MorganGenerator(native_morgan_count_options)
     rd_morgan_dense = rdFingerprintGenerator.GetMorganGenerator(
         radius=2,
         fpSize=2048,
@@ -251,32 +229,12 @@ def main() -> int:
         includeRingMembership=True,
     )
 
-    native_atom_pair_dense_options = native_api._atom_pair_options(
-        1,
-        30,
-        2048,
-        False,
-        True,
-        False,
-        None,
-    )
-    native_atom_pair_count_options = native_api._atom_pair_options(
-        1,
-        30,
-        2048,
-        False,
-        True,
-        True,
-        None,
-    )
-    py_atom_pair_dense = oefp.AtomPairGenerator(num_bits=2048, count_simulation=False)
-    py_atom_pair_count = oefp.AtomPairGenerator(num_bits=2048, count_simulation=True)
-    native_atom_pair_dense = native_module._NativeAtomPairGenerator(
-        native_atom_pair_dense_options
-    )
-    native_atom_pair_count = native_module._NativeAtomPairGenerator(
-        native_atom_pair_count_options
-    )
+    py_atom_pair_dense = fingerprint.AtomPairGenerator(num_bits=2048, count_simulation=False)
+    py_atom_pair_count = fingerprint.AtomPairGenerator(num_bits=2048, count_simulation=True)
+    native_atom_pair_dense_options = py_atom_pair_dense.options()
+    native_atom_pair_count_options = py_atom_pair_count.options()
+    native_atom_pair_dense = _fingerprint.AtomPairGenerator(native_atom_pair_dense_options)
+    native_atom_pair_count = _fingerprint.AtomPairGenerator(native_atom_pair_count_options)
     rd_atom_pair_dense = rdFingerprintGenerator.GetAtomPairGenerator(
         minDistance=1,
         maxDistance=30,
@@ -317,76 +275,76 @@ def main() -> int:
         if not bucket.oe_mols:
             continue
 
-        def morgan_oefp_python_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
+        def morgan_vallis_python_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [py_morgan_dense.fingerprint(mol) for mol in bucket.oe_mols]
 
-        def morgan_oefp_native_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
-            return [native_morgan_dense.Fingerprint(mol) for mol in bucket.oe_mols]
+        def morgan_vallis_native_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
+            return [native_morgan_dense.fingerprint(mol) for mol in bucket.oe_mols]
 
         def morgan_rdkit_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [rd_morgan_dense.GetFingerprint(mol) for mol in bucket.rd_mols]
 
-        def morgan_oefp_python_count(bucket: MoleculeBucket = bucket) -> list[Any]:
+        def morgan_vallis_python_count(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [py_morgan_count.fingerprint(mol) for mol in bucket.oe_mols]
 
-        def morgan_oefp_native_count(bucket: MoleculeBucket = bucket) -> list[Any]:
-            return [native_morgan_count.Fingerprint(mol) for mol in bucket.oe_mols]
+        def morgan_vallis_native_count(bucket: MoleculeBucket = bucket) -> list[Any]:
+            return [native_morgan_count.fingerprint(mol) for mol in bucket.oe_mols]
 
         def morgan_rdkit_count(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [rd_morgan_count.GetFingerprint(mol) for mol in bucket.rd_mols]
 
-        def atom_pair_oefp_python_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
+        def atom_pair_vallis_python_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [py_atom_pair_dense.fingerprint(mol) for mol in bucket.oe_mols]
 
-        def atom_pair_oefp_native_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
-            return [native_atom_pair_dense.Fingerprint(mol) for mol in bucket.oe_mols]
+        def atom_pair_vallis_native_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
+            return [native_atom_pair_dense.fingerprint(mol) for mol in bucket.oe_mols]
 
         def atom_pair_rdkit_dense(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [rd_atom_pair_dense.GetFingerprint(mol) for mol in bucket.rd_mols]
 
-        def atom_pair_oefp_python_count(bucket: MoleculeBucket = bucket) -> list[Any]:
+        def atom_pair_vallis_python_count(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [py_atom_pair_count.fingerprint(mol) for mol in bucket.oe_mols]
 
-        def atom_pair_oefp_native_count(bucket: MoleculeBucket = bucket) -> list[Any]:
-            return [native_atom_pair_count.Fingerprint(mol) for mol in bucket.oe_mols]
+        def atom_pair_vallis_native_count(bucket: MoleculeBucket = bucket) -> list[Any]:
+            return [native_atom_pair_count.fingerprint(mol) for mol in bucket.oe_mols]
 
         def atom_pair_rdkit_count(bucket: MoleculeBucket = bucket) -> list[Any]:
             return [rd_atom_pair_count.GetFingerprint(mol) for mol in bucket.rd_mols]
 
         calls: list[tuple[str, Callable[[], Any], str | None]] = [
-            ("Morgan OEFP wrapper dense", morgan_oefp_python_dense, "Morgan RDKit dense"),
-            ("Morgan OEFP native dense", morgan_oefp_native_dense, "Morgan RDKit dense"),
+            ("Morgan vallis wrapper dense", morgan_vallis_python_dense, "Morgan RDKit dense"),
+            ("Morgan vallis native dense", morgan_vallis_native_dense, "Morgan RDKit dense"),
             ("Morgan RDKit dense", morgan_rdkit_dense, None),
             (
-                "Morgan OEFP wrapper count",
-                morgan_oefp_python_count,
+                "Morgan vallis wrapper count",
+                morgan_vallis_python_count,
                 "Morgan RDKit count",
             ),
             (
-                "Morgan OEFP native count",
-                morgan_oefp_native_count,
+                "Morgan vallis native count",
+                morgan_vallis_native_count,
                 "Morgan RDKit count",
             ),
             ("Morgan RDKit count", morgan_rdkit_count, None),
             (
-                "Atom Pair OEFP wrapper dense",
-                atom_pair_oefp_python_dense,
+                "Atom Pair vallis wrapper dense",
+                atom_pair_vallis_python_dense,
                 "Atom Pair RDKit dense",
             ),
             (
-                "Atom Pair OEFP native dense",
-                atom_pair_oefp_native_dense,
+                "Atom Pair vallis native dense",
+                atom_pair_vallis_native_dense,
                 "Atom Pair RDKit dense",
             ),
             ("Atom Pair RDKit dense", atom_pair_rdkit_dense, None),
             (
-                "Atom Pair OEFP wrapper count",
-                atom_pair_oefp_python_count,
+                "Atom Pair vallis wrapper count",
+                atom_pair_vallis_python_count,
                 "Atom Pair RDKit count",
             ),
             (
-                "Atom Pair OEFP native count",
-                atom_pair_oefp_native_count,
+                "Atom Pair vallis native count",
+                atom_pair_vallis_native_count,
                 "Atom Pair RDKit count",
             ),
             ("Atom Pair RDKit count", atom_pair_rdkit_count, None),
@@ -410,22 +368,22 @@ def main() -> int:
             _print_timing(label, timings[label], baseline)
 
         morgan_dense_profiles = [
-            native_module._ProfileMorganFingerprintStages(mol, native_morgan_dense_options)
+            fingerprint.profile_morgan(mol, native_morgan_dense_options)
             for mol in bucket.oe_mols
         ]
         morgan_count_profiles = [
-            native_module._ProfileMorganFingerprintStages(mol, native_morgan_count_options)
+            fingerprint.profile_morgan(mol, native_morgan_count_options)
             for mol in bucket.oe_mols
         ]
         atom_pair_dense_profiles = [
-            native_module._ProfileAtomPairFingerprintStages(
+            fingerprint.profile_atom_pair(
                 mol,
                 native_atom_pair_dense_options,
             )
             for mol in bucket.oe_mols
         ]
         atom_pair_count_profiles = [
-            native_module._ProfileAtomPairFingerprintStages(
+            fingerprint.profile_atom_pair(
                 mol,
                 native_atom_pair_count_options,
             )
@@ -436,25 +394,25 @@ def main() -> int:
             "Morgan native dense stages",
             morgan_dense_profiles,
             morgan_stage_fields,
-            timings["Morgan OEFP native dense"],
+            timings["Morgan vallis native dense"],
         )
         _print_stage_summary(
             "Morgan native count stages",
             morgan_count_profiles,
             morgan_stage_fields,
-            timings["Morgan OEFP native count"],
+            timings["Morgan vallis native count"],
         )
         _print_stage_summary(
             "Atom Pair native dense stages",
             atom_pair_dense_profiles,
             atom_pair_stage_fields,
-            timings["Atom Pair OEFP native dense"],
+            timings["Atom Pair vallis native dense"],
         )
         _print_stage_summary(
             "Atom Pair native count stages",
             atom_pair_count_profiles,
             atom_pair_stage_fields,
-            timings["Atom Pair OEFP native count"],
+            timings["Atom Pair vallis native count"],
         )
 
         if bucket.label == "all":
@@ -465,12 +423,12 @@ def main() -> int:
         raise SystemExit("Need at least two parsed molecules for pdist parity guardrail")
     morgan_fps = [py_morgan_dense.fingerprint(m) for m in oe_mols[:pdist_n]]
     rd_fps = [rd_morgan_dense.GetFingerprint(m) for m in rd_mols[:pdist_n]]
-    batch = oefp.OEFPBatch.from_fingerprints(morgan_fps)
-    metric = oefp.Metric.tanimoto()
-    oe_pdist = np.asarray(oefp.pdist(batch, metric), dtype=float)
+    batch = fingerprint.Batch.from_fingerprints(morgan_fps)
+    metric = similarity.Metric.tanimoto()
+    oe_pdist = np.asarray(similarity.pdist(batch, metric), dtype=float)
     rd_pdist = np.asarray(_rdkit_bulk_pdist(rd_fps, DataStructs), dtype=float)
     np.testing.assert_allclose(oe_pdist, rd_pdist, rtol=1e-7, atol=1e-7)
-    print(f"pdist_guardrail_size={pdist_n} rdkit/oefp_values_match=true")
+    print(f"pdist_guardrail_size={pdist_n} rdkit/vallis_values_match=true")
 
     if args.profile:
         for label, fn, _ in all_bucket_calls:

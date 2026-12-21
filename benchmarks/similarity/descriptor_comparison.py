@@ -144,40 +144,45 @@ def _families(selected: str) -> tuple[str, ...]:
 
 
 def _raw_descriptors(family: str, mols: Sequence[Any]) -> list[Any]:
-    import oefp  # type: ignore[import-not-found]
+    from vallis.chem import descriptor
 
     if family == "atom-pair":
-        return [oefp.atom_pair_descriptors(mol) for mol in mols]
+        return [descriptor.atom_pair(mol) for mol in mols]
     if family == "morgan":
-        return [oefp.morgan_descriptors(mol) for mol in mols]
+        return [descriptor.morgan(mol) for mol in mols]
     raise ValueError(f"Unknown descriptor family: {family}")
 
 
 def _folded_fingerprints(family: str, mols: Sequence[Any], num_bits: int) -> list[Any]:
-    import oefp  # type: ignore[import-not-found]
+    from vallis.chem import fingerprint
 
+    generator: fingerprint.AtomPairGenerator | fingerprint.MorganGenerator
     if family == "atom-pair":
-        generator = oefp.AtomPairGenerator(num_bits=num_bits)
+        generator = fingerprint.AtomPairGenerator(num_bits=num_bits)
     elif family == "morgan":
-        generator = oefp.MorganGenerator(num_bits=num_bits)
+        generator = fingerprint.MorganGenerator(num_bits=num_bits)
     else:
         raise ValueError(f"Unknown descriptor family: {family}")
     return [generator.fingerprint(mol) for mol in mols]
 
 
 def _compare_family(family: str, mols: Sequence[Any], num_bits: int) -> ComparisonSummary:
-    import oefp  # type: ignore[import-not-found]
+    from vallis.chem import descriptor, fingerprint, similarity
 
     raw_timed = _time_call(lambda: _raw_descriptors(family, mols))
-    raw_batch = oefp.DescriptorBatch.from_descriptors(raw_timed.value)
+    raw_batch = descriptor.Batch.from_descriptors(raw_timed.value)
     raw_pdist_timed = _time_call(
-        lambda: oefp.pdist(raw_batch, oefp.Metric.tanimoto(), descriptor_mode="count_overlap")
+        lambda: similarity.pdist(
+            raw_batch, similarity.Metric.tanimoto(), descriptor_mode="count_overlap"
+        )
     )
     raw_values = np.asarray(raw_pdist_timed.value, dtype=float)
 
     folded_timed = _time_call(lambda: _folded_fingerprints(family, mols, num_bits))
-    folded_batch = oefp.OEFPBatch.from_fingerprints(folded_timed.value)
-    folded_pdist_timed = _time_call(lambda: oefp.pdist(folded_batch, oefp.Metric.tanimoto()))
+    folded_batch = fingerprint.Batch.from_fingerprints(folded_timed.value)
+    folded_pdist_timed = _time_call(
+        lambda: similarity.pdist(folded_batch, similarity.Metric.tanimoto())
+    )
     folded_values = np.asarray(folded_pdist_timed.value, dtype=float)
 
     mean_abs_delta, max_abs_delta = _paired_deltas(raw_values, folded_values)

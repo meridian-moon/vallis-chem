@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark OEFP reusable fingerprint generation against RDKit."""
+"""Benchmark vallis.chem reusable fingerprint generation against RDKit."""
 
 from __future__ import annotations
 
@@ -140,14 +140,14 @@ def _rdkit_bulk_pdist(rd_fps: list[Any], data_structs: Any) -> list[float]:
 
 
 def main() -> int:
-    """Run the benchmark and fail if OEFP misses the generation ratio gate."""
+    """Run the benchmark and fail if vallis.chem misses the generation ratio gate."""
     args = _parser().parse_args()
     _validate_args(args)
 
     from rdkit import DataStructs  # type: ignore[import-not-found]
     from rdkit.Chem import rdFingerprintGenerator  # type: ignore[import-not-found]
 
-    import oefp  # type: ignore[import-not-found]
+    from vallis.chem import fingerprint, similarity
 
     oe_mols, rd_mols = _load_molecules(args.smiles, args.max_mols)
     rd_morgan_generator = rdFingerprintGenerator.GetMorganGenerator(
@@ -157,7 +157,7 @@ def main() -> int:
         useBondTypes=True,
         includeRingMembership=True,
     )
-    oe_morgan_generator = oefp.MorganGenerator(radius=2, num_bits=2048)
+    oe_morgan_generator = fingerprint.MorganGenerator(radius=2, num_bits=2048)
     rd_atom_pair_generator = rdFingerprintGenerator.GetAtomPairGenerator(
         minDistance=1,
         maxDistance=30,
@@ -166,7 +166,7 @@ def main() -> int:
         countSimulation=True,
         fpSize=2048,
     )
-    oe_atom_pair_generator = oefp.AtomPairGenerator(num_bits=2048)
+    oe_atom_pair_generator = fingerprint.AtomPairGenerator(num_bits=2048)
 
     # Generation timing intentionally includes the Python loop plus Python
     # wrapper/object allocation over prebuilt molecules and reusable generators.
@@ -206,26 +206,26 @@ def main() -> int:
     print(f"Atom Pair generation gate: {args.atom_pair_generation_max_ratio:.3f}")
     print(f"molecules:                 {len(oe_mols)}")
     print(
-        f"oefp Morgan median/IQR:    "
+        f"vallis Morgan median/IQR:  "
         f"{oe_generation.median_s:.6f}s / {oe_generation.iqr_s:.6f}s"
     )
     print(
         f"rdkit Morgan median/IQR:   "
         f"{rd_morgan_generation.median_s:.6f}s / {rd_morgan_generation.iqr_s:.6f}s"
     )
-    print(f"oefp/rdkit Morgan generation:     {morgan_generation_ratio:.3f}")
-    print(f"oefp Morgan per molecule:  {oe_generation.per_mol_us:.3f}us")
+    print(f"vallis/rdkit Morgan generation:    {morgan_generation_ratio:.3f}")
+    print(f"vallis Morgan per molecule: {oe_generation.per_mol_us:.3f}us")
     print(f"rdkit Morgan per molecule: {rd_morgan_generation.per_mol_us:.3f}us")
     print(
-        f"oefp Atom Pair median/IQR: "
+        f"vallis Atom Pair median/IQR: "
         f"{oe_atom_pair_generation.median_s:.6f}s / {oe_atom_pair_generation.iqr_s:.6f}s"
     )
     print(
-        f"rdkit Atom Pair median/IQR:"
-        f" {rd_atom_pair_generation.median_s:.6f}s / {rd_atom_pair_generation.iqr_s:.6f}s"
+        f"rdkit Atom Pair median/IQR:  "
+        f"{rd_atom_pair_generation.median_s:.6f}s / {rd_atom_pair_generation.iqr_s:.6f}s"
     )
-    print(f"oefp/rdkit Atom Pair generation:  {atom_pair_generation_ratio:.3f}")
-    print(f"oefp Atom Pair per molecule:      {oe_atom_pair_generation.per_mol_us:.3f}us")
+    print(f"vallis/rdkit Atom Pair generation: {atom_pair_generation_ratio:.3f}")
+    print(f"vallis Atom Pair per molecule:     {oe_atom_pair_generation.per_mol_us:.3f}us")
     print(f"rdkit Atom Pair per molecule:     {rd_atom_pair_generation.per_mol_us:.3f}us")
 
     pdist_n = min(args.pdist_size, len(oe_mols))
@@ -236,17 +236,17 @@ def main() -> int:
         )
     pdist_oe_fps = [oe_morgan_generator.fingerprint(mol) for mol in oe_mols[:pdist_n]]
     pdist_rd_fps = [rd_morgan_generator.GetFingerprint(mol) for mol in rd_mols[:pdist_n]]
-    batch = oefp.OEFPBatch.from_fingerprints(pdist_oe_fps)
-    metric = oefp.Metric.tanimoto()
+    batch = fingerprint.Batch.from_fingerprints(pdist_oe_fps)
+    metric = similarity.Metric.tanimoto()
     oe_pdist_values = np.asarray(
-        oefp.pdist(batch, metric, num_threads=0, chunk_size=256),
+        similarity.pdist(batch, metric, num_threads=0, chunk_size=256),
         dtype=float,
     )
     rd_pdist_values = np.asarray(_rdkit_bulk_pdist(pdist_rd_fps, DataStructs), dtype=float)
     np.testing.assert_allclose(oe_pdist_values, rd_pdist_values, rtol=1e-7, atol=1e-7)
 
     oe_pdist = _time_trials(
-        lambda: oefp.pdist(batch, metric, num_threads=0, chunk_size=256),
+        lambda: similarity.pdist(batch, metric, num_threads=0, chunk_size=256),
         trials=args.trials,
         warmup=args.warmup,
         molecule_count=pdist_n,
@@ -260,18 +260,18 @@ def main() -> int:
     pdist_speedup = rd_pdist.median_s / oe_pdist.median_s
 
     print(f"pdist molecules:            {pdist_n}")
-    print(f"oefp pdist median/IQR:      {oe_pdist.median_s:.6f}s / {oe_pdist.iqr_s:.6f}s")
+    print(f"vallis pdist median/IQR:    {oe_pdist.median_s:.6f}s / {oe_pdist.iqr_s:.6f}s")
     print(f"rdkit bulk median/IQR:      {rd_pdist.median_s:.6f}s / {rd_pdist.iqr_s:.6f}s")
-    print(f"rdkit/oefp pdist speedup:   {pdist_speedup:.3f}")
+    print(f"rdkit/vallis pdist speedup: {pdist_speedup:.3f}")
 
     if morgan_generation_ratio > args.generation_max_ratio:
         raise SystemExit(
-            f"OEFP Morgan generation ratio {morgan_generation_ratio:.3f} exceeds "
+            f"vallis.chem Morgan generation ratio {morgan_generation_ratio:.3f} exceeds "
             f"configured gate {args.generation_max_ratio:.3f}"
         )
     if atom_pair_generation_ratio > args.atom_pair_generation_max_ratio:
         raise SystemExit(
-            f"OEFP Atom Pair generation ratio {atom_pair_generation_ratio:.3f} exceeds "
+            f"vallis.chem Atom Pair generation ratio {atom_pair_generation_ratio:.3f} exceeds "
             f"configured gate {args.atom_pair_generation_max_ratio:.3f}"
         )
     return 0
