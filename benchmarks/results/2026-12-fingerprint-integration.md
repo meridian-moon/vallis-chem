@@ -1,5 +1,316 @@
 # Fingerprint integration benchmark results
 
+## vallis-chem against the spec's targets
+
+Every figure is the median of 3 runs on the dataset, prefixes and machine of
+the oefp baseline below.
+
+| Measure | Target | Measured | Result |
+|---|---|---|---|
+| File to Morgan-2048 batch, 1 thread | at least as fast as oefp's path (12.132 s) | 3.144 s (`from_reader`, 1 worker) | met |
+| File to Morgan-2048 batch, 1/2/4/8 threads, with and without `ReaderConfig.num_threads` | best setting at least 80% of the parse-only ceiling (3.035 s) | best 3.041 s (2 workers), 99.8% | met |
+| File to Mordred `descriptor::Batch`, 8 threads against 1 | at least 5x | 42.425 s against 8.914 s, 4.76x (`chunk_size` 8, 240 records) | **missed** |
+| File to RDKit `descriptor::Batch`, 8 threads against 1 | at least 5x | 8.773 s against 1.803 s, 4.87x (`chunk_size` 8, 240 records) | **missed** |
+| `ToArrow` of `fingerprint::Batch`, 100,000 rows against 100 | at most 2x | 5.04 us against 5.05 us, 1.00x | met |
+| `ToArrow` of `SparseBatch`, 100,000 rows against 100 | at most 2x | 4.97 us against 4.91 us, 1.01x | met |
+| `ToArrow` of `CountBatch`, 100,000 rows against 100 | at most 2x | 5.18 us against 5.12 us, 1.01x | met |
+| `ToArrow` of a 100,000-row Mordred batch against a `memcpy` of its validity bytes | at most 2x | 68.1 ms against 3.09 ms, 22.1x | **missed** |
+| Parquet write of that batch against pyarrow writing `pa.table(batch)` | within 10% | 2.052 s against 1.948 s, +5.3% | met |
+| `pdist`, `cdist` on fingerprint and descriptor batches | within 5% of oefp | 7.4x to 9.1x faster than the recorded oefp numbers in all 8 rows | met against the recorded numbers; Debug against Debug, single-threaded Morgan `pdist`/`cdist` are 6.5% and 7.0% slower (see below) |
+| Wheel size | none (reported) | 2,466,419 bytes on main, 6,140,849 bytes here (+3.67 MB) | no target |
+
+**Caveat on every oefp comparison.** The oefp 0.3.0 numbers below were
+measured with the oefp venv that Task 1 built: an editable install of a
+**Debug** build (oefp's `debug` preset, `build-debug`, per the Task 1 report,
+which describes that venv). vallis-chem was measured from a Release wheel
+(`-O3`). The "faster than oefp" results are therefore not like for like, and
+the margins (3.9x for the file-to-Morgan path, 7.4x to 9.1x for the kernels)
+are mostly the build type. The single-threaded descriptor costs in
+`dataset.md` (695 s for Mordred and 129 s for RDKit on the prefix) are Debug
+figures too; in Release the prefix takes 42.4 s and 8.8 s. The oefp build
+environment no longer exists and was not rebuilt, so a Release oefp baseline
+is still missing; the "Debug against Debug" section below is the closest fair
+comparison available.
+
+### Environment
+
+- Machine: Apple M3 Max, 14 cores (10 performance, 4 efficiency), 36 GB RAM, arm64
+- OS: macOS 26.7.3 (25G342, Darwin 25.6.0)
+- Date: 2026-12-20
+- vallis-chem commit: 0d6d1fe (branch `fingerprint-integration`; the benchmark
+  scripts and this section are committed on top of it and do not change the
+  library)
+- Build type: Release (`CMAKE_BUILD_TYPE=Release`, `-O3 -DNDEBUG`), static
+  Arrow from `build/arrow-prefix`
+- Python 3.12.16, OpenEye Toolkits 2026.1.0 (`oechem` 20260726), pyarrow
+  26.0.1, NumPy 2.5.5, RDKit 2026.9.3
+- Dataset: first 100,000 records of ChEMBL 37, SHA-256
+  `1cf0f89e45f245821a6ffcc3185a61737e8e432c7f422edab62130bb6835d411`
+  (`benchmarks/fingerprint/dataset.md`)
+
+How the Release build was made and run: `git archive 0d6d1fe` was extracted
+into a scratch directory and built there with
+`python scripts/build_python.py --openeye-root <OpenEye C++ SDK>`, with
+`CMAKE_ARGS=-DVALLIS_ARROW_PREFIX=<worktree>/build/arrow-prefix` so the wheel
+links the same static Arrow as the development build. The interpreter was a
+scratch venv (Python 3.12.16, `scikit-build-core` 1.2.1, SWIG 4.5.1 from PyPI,
+`delocate`, plus the packages above). The wheel
+(`vallis_chem-0.1.0-cp311-abi3-macosx_26_0_arm64.whl`) was installed into that
+venv with `uv pip install --no-deps`, and every script was run from the
+worktree root as `<scratch venv>/bin/python benchmarks/<dir>/<script>.py`.
+Only the script's own directory is added to `sys.path`, so the worktree's
+editable Debug build under `python/` is not imported. No other benchmark or
+build ran at the same time.
+
+After the measured runs the scripts had lint-only edits (`functools.partial`
+in place of default-argument lambdas, formatting, one annotation for mypy);
+each was rerun on the 1,000-record smoke file afterwards.
+
+Commands (OEChem's stereo warnings go to stderr and were discarded):
+
+```bash
+python benchmarks/fingerprint/bench_from_reader.py --sdf <100k SDF> --runs 3
+python benchmarks/similarity/bench_kernels.py --sdf <100k SDF> --runs 3
+python benchmarks/io/bench_tables.py --sdf <100k SDF> --runs 3
+python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source mordred --threads 1 --runs 3
+python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source mordred --threads 8,0 --runs 3
+python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source rdkit --threads 1,8,0 --runs 3
+```
+
+### File to Morgan-2048 batch
+
+`benchmarks/fingerprint/bench_from_reader.py`. Folded binary Morgan, radius 2,
+2048 bits, default `chunk_size` 256. `t<T>` is `threads=T` workers; `rt<R>` is
+`ReaderConfig.num_threads = R` on the `io.Reader`.
+
+| Measure | Wall s | CPU s | Molecules |
+|---|---:|---:|---:|
+| `parse_only_oereadmolecule` (oefp's parse-only measure) | 3.035 | 3.018 | 100,000 |
+| `parse_only_io_reader_rt0` (`io.Reader.read_into` loop) | 3.126 | 3.123 | 100,000 |
+| `parse_only_io_reader_rt4` | 3.130 | 3.126 | 100,000 |
+| `parse_only_oemolithread` (OEChem's threaded reader, for reference) | 3.060 | 3.359 | 100,000 |
+| `file_to_morgan2048_python_read` (oefp's path: read in Python, then `from_molecules`, 1 worker) | 4.995 | 5.514 | 100,000 |
+| `morgan2048_from_molecules_threads1` | 1.009 | 1.527 | 100,000 |
+| `from_reader_morgan2048_t1_rt0` | 3.144 | 4.145 | 100,000 |
+| `from_reader_morgan2048_t2_rt0` | 3.041 | 4.074 | 100,000 |
+| `from_reader_morgan2048_t4_rt0` | 3.046 | 4.090 | 100,000 |
+| `from_reader_morgan2048_t8_rt0` | 3.047 | 4.108 | 100,000 |
+| `from_reader_morgan2048_t1_rt4` | 3.060 | 4.082 | 100,000 |
+| `from_reader_morgan2048_t2_rt4` | 3.062 | 4.101 | 100,000 |
+| `from_reader_morgan2048_t4_rt4` | 3.056 | 4.104 | 100,000 |
+| `from_reader_morgan2048_t8_rt4` | 3.064 | 4.114 | 100,000 |
+
+- The parse-only ceiling is the fastest parse-only setting, the Python
+  `OEReadMolecule` loop at 3.035 s. The best build, 2 workers, takes 3.041 s,
+  so it runs at 99.8% of the ceiling's throughput; every setting is at or
+  above 96.5%.
+- The build is bound by the single reader thread: Morgan itself takes 1.0 s
+  for 100,000 molecules on one worker, so more workers do not shorten it.
+  Faster builds need faster parsing, which is the spec's deferred parallel
+  parsing. Because the 80% target is met, the `BACKLOG.md` item for it was not
+  added.
+- `ReaderConfig.num_threads` has no effect: `rt0` and `rt4` are the same
+  within noise because io's OEChem source (`src/io/oechem_handler.cpp`) never
+  reads the field; it opens a plain `oemolistream` either way. The spec's
+  premise that it "turns on OEChem's own threaded parsing" does not hold in
+  the current code. OEChem's own `oemolithread`, timed directly, is no faster
+  than `oemolistream` on this file either (3.060 s).
+
+### Mordred and RDKit descriptor builds
+
+`benchmarks/descriptor/bench_from_reader.py`: `Calculator.calculate_batch` on
+an `io.Reader` over the first 240 records (copied byte for byte into a
+temporary file), `chunk_size` 8 (30 chunks), as `dataset.md` prescribes.
+`t0` is the default thread count (14), for comparison with oefp's default
+threading.
+
+| Measure | Wall s | CPU s | Rows | Speed-up over 1 thread |
+|---|---:|---:|---:|---:|
+| `mordred_from_reader_t1_chunk8` | 42.425 | 42.410 | 240 | |
+| `mordred_from_reader_t8_chunk8` | 8.914 | 43.407 | 240 | 4.76x |
+| `mordred_from_reader_t0_chunk8` | 7.982 | 48.300 | 240 | 5.32x |
+| `rdkit_from_reader_t1_chunk8` | 8.773 | 8.783 | 240 | |
+| `rdkit_from_reader_t8_chunk8` | 1.803 | 9.144 | 240 | 4.87x |
+| `rdkit_from_reader_t0_chunk8` | 1.604 | 10.103 | 240 | 5.47x |
+
+oefp's default-threading rows below (Debug build) took 103.655 s for Mordred
+and 18.237 s for RDKit on the same records.
+
+#### Missed: Mordred 4.76x and RDKit 4.87x at 8 threads (target 5x)
+
+Profile: each of the 240 molecules was timed alone on one thread (sums 42.8 s
+for Mordred and 9.9 s for RDKit, matching the one-thread builds), the build's
+scheduling was simulated from those times, and the 8-thread Mordred build was
+sampled with macOS `sample` (14 s).
+
+- The workers are idle, not slow. CPU time at 8 threads is only 2% (Mordred)
+  and 4% (RDKit) above the one-thread figure, so contention costs little.
+- The idle time comes from the reader's window: the reader stays at most
+  `2 * threads` (16) chunks ahead of the in-order appends
+  (`src/detail/build_pipeline.cpp`). Chunk 10 holds record 80
+  (CHEMBL438541, 325 atoms, 4.6 s of Mordred and 0.9 s of RDKit, the slowest
+  molecule), so chunk 26 and later cannot be read until chunk 10 is appended,
+  and the other workers run dry. Simulating that rule with the measured
+  per-molecule times predicts 8.74 s for Mordred (measured 8.914 s) and
+  4.90x; without the window, chunks handed out in order to the first free
+  worker would finish in 7.37 s, 5.81x (RDKit: 5.36x with the window, 5.86x
+  without; measured 4.87x). Smaller chunks make it worse under the window
+  (chunk size 1: 2.3x for Mordred) because 16 chunks then cover fewer records.
+- Where the Mordred CPU time goes: 85% of the busy samples are in
+  `detail::symmetric_eigensystem_jacobi` (`src/detail/linear_algebra.cpp`),
+  called from `compute_matrix_eigenvalue_values` and one Mordred group
+  lambda. Jacobi sweeps grow as the cube of the atom count, which is why a
+  few large molecules (250 to 325 atoms, 2 to 4.6 s each) make up the tail
+  that the window then exposes.
+
+Candidate fixes, most payoff first (not measured): (1) bound the reader by
+queued or in-flight chunks rather than by distance from the oldest unappended
+chunk, or widen the window, so one slow chunk does not stop the reader (the
+simulation gives 5.8x for this input); (2) replace the Jacobi eigensolver with
+a tridiagonal (Householder plus QR) or divide-and-conquer symmetric solver,
+which cuts the cost of the large molecules and so the tail itself; (3) at the
+default 14 threads both builds already exceed 5x (5.32x and 5.47x).
+
+### `ToArrow` export
+
+`benchmarks/io/bench_tables.py`. One `batch.__arrow_c_stream__()` call (the
+C++ `ToArrow` plus its PyCapsule), averaged over many calls per run;
+`pa.table(batch)` adds pyarrow's import, for reference.
+
+| Measure | 100 rows, us | 100,000 rows, us | Ratio |
+|---|---:|---:|---:|
+| `fingerprint.Batch` `ToArrow` | 5.05 | 5.04 | 1.00 |
+| `fingerprint.Batch` `pa.table` | 9.22 | 8.95 | 0.97 |
+| `SparseBatch` `ToArrow` | 4.91 | 4.97 | 1.01 |
+| `SparseBatch` `pa.table` | 8.82 | 8.91 | 1.01 |
+| `CountBatch` `ToArrow` | 5.12 | 5.18 | 1.01 |
+| `CountBatch` `pa.table` | 9.94 | 9.92 | 1.00 |
+| Mordred `descriptor.Batch` `ToArrow` (1,826 columns) | 8,217.86 | 68,093.02 | 8.3 |
+| `memcpy` of the Mordred validity bytes (rows x 1,826) | 2.46 | 3,087.95 | |
+| 16 float and int columns, `ToArrow` | 59.63 | 994.13 | 16.7 |
+| 16 bool and string columns, `ToArrow` | 67.75 | 5,418.85 | 80.0 |
+
+The descriptor batches of 100,000 rows repeat the 240-row Mordred batch (and
+a 100-row batch for the 16-column pairs) through pyarrow and
+`Batch.from_arrow`; computing Mordred on 100,000 records is out of reach.
+
+Bool and string columns are packed into new buffers on every export (bit-packed
+bools, string offsets and characters), so their export cost grows with the row
+count: 16 bool and string columns take 5.4 ms at 100,000 rows against 1.0 ms
+for 16 float and int columns, whose values are shared without copying. The
+float and int export still grows with the row count (16.7x from 100 to 100,000
+rows) because every column's validity bitmap is also packed on each export.
+
+#### Missed: descriptor `ToArrow` against `memcpy` (22.1x, target 2x)
+
+Profile (macOS `sample`, 10 s at 1 ms intervals, of a loop calling
+`__arrow_c_stream__()` on the 100,000-row Mordred batch; symbols resolved
+against the unstripped build-tree `libvallis_chem.dylib`):
+
+- About 85% of the samples are in two loops inlined into
+  `descriptor::Batch::ToArrow`, splitting roughly evenly (3,257 and 3,221 of
+  7,597 samples). By the code, these are `pack_validity` in
+  `src/descriptor/arrow.cpp`: one pass counts the zero flags, a second sets one
+  bit per byte. Each reads all 182.6 MB of validity flags a byte at a time,
+  about 7 GB/s together, against 59 GB/s for the `memcpy`; the loops are bound
+  by per-byte work, not memory bandwidth.
+- About 14% (1,060 samples) is `table_metadata`, which serializes all 1,826
+  definitions to JSON with nlohmann on every export. It is a fixed cost of
+  about 8 ms per call, and it is almost all of the 100-row export (5,992 of
+  6,102 samples in a 100-row profile), which is why the 100-row Mordred export
+  takes 8.2 ms against 5 us for a fingerprint batch.
+- Malloc and free of the per-column bitmaps and JSON nodes make up most of
+  the rest.
+
+Candidate fixes, most payoff first (not measured): (1) pack each column's
+validity in one pass, 8 flags per step (a 64-bit load and a multiply, or NEON)
+with the null count taken from popcounts, which attacks the 85%; (2) cache the
+schema JSON on the schema, which is immutable, to remove the 8 ms fixed cost;
+(3) keep packed validity in the batch's storage so an export only points at
+it, which makes the export independent of the row count but costs memory and
+changes `Append`. Meeting 2x needs the 52 ms of packing cut to about 6 ms.
+
+### Parquet write
+
+`benchmarks/io/bench_tables.py`, the 100,000-row Mordred batch, zstd, 65,536
+rows per row group.
+
+| Measure | Wall s | File bytes |
+|---|---:|---:|
+| `io.write_table(path, batch)` | 2.052 | 9,864,432 |
+| `pyarrow.parquet.write_table(pa.table(batch), path)` (table built beforehand) | 1.948 | 9,814,459 |
+| `io.write_table(path, pa.table(batch))` | 1.903 | 9,864,432 |
+
+vallis-chem is 5.3% slower than pyarrow on the batch, within the 10% target.
+Writing the same pyarrow table through `io.write_table` takes 1.903 s, so the
+writers are equal and the gap is the export (about 0.07 s per write, the
+`ToArrow` cost above, which Parquet writing pays once per file). The repeated
+rows compress far better than real data would, for both writers alike.
+
+### `pdist` and `cdist`
+
+`benchmarks/similarity/bench_kernels.py`, on the inputs of the oefp baseline.
+oefp's figures are from the table below (a Debug build; see the caveat).
+
+| Measure | vallis-chem wall s | CPU s | oefp wall s | oefp / vallis-chem |
+|---|---:|---:|---:|---:|
+| `morgan2048_pdist_jaccard_threads1` | 0.771 | 0.765 | 6.265 | 8.1 |
+| `morgan2048_cdist_jaccard_threads1` | 1.527 | 1.525 | 12.592 | 8.2 |
+| `morgan2048_pdist_jaccard_threads0` | 0.072 | 0.940 | 0.654 | 9.1 |
+| `morgan2048_cdist_jaccard_threads0` | 0.158 | 2.036 | 1.341 | 8.5 |
+| `rdkit_pdist_euclidean_threads1` | 19.489 | 19.464 | 153.921 | 7.9 |
+| `rdkit_cdist_euclidean_threads1` | 3.874 | 3.868 | 29.559 | 7.6 |
+| `rdkit_pdist_euclidean_threads0` | 1.907 | 23.411 | 15.117 | 7.9 |
+| `rdkit_cdist_euclidean_threads0` | 0.461 | 4.590 | 3.433 | 7.4 |
+
+The RDKit distance batch held 9,986 molecules (14 skipped by
+`descriptor_skip.tsv`), 213 columns; it was built once, untimed, in 26.5 s.
+A Jaccard `pdist` of 300 molecules matches SciPy's `jaccard` on the unpacked
+bits exactly (maximum difference 0.0), so the speed is not from computing
+something else.
+
+### Debug against Debug
+
+To compare like for like with the recorded oefp numbers, the Morgan measures
+were also run with the worktree's development install (`.venv`, an editable
+install of `build/debug`, `CMAKE_BUILD_TYPE=Debug`, flags `-g`), the same
+build type as the oefp baseline. RDKit descriptor kernels were not rerun in
+Debug (about 10 minutes per `pdist` run).
+
+| Measure | vallis-chem Debug wall s | oefp Debug wall s | vallis-chem / oefp |
+|---|---:|---:|---:|
+| `parse_only_oereadmolecule` | 2.993 | 3.145 | 0.95 |
+| `file_to_morgan2048_python_read` (oefp: `file_to_morgan2048_batch`) | 11.374 | 12.132 | 0.94 |
+| `from_reader_morgan2048_t1_rt0` | 7.493 | 12.132 | 0.62 |
+| `morgan2048_from_molecules_threads1` | 7.487 | 7.835 | 0.96 |
+| `morgan2048_pdist_jaccard_threads1` | 6.675 | 6.265 | 1.065 |
+| `morgan2048_cdist_jaccard_threads1` | 13.479 | 12.592 | 1.070 |
+| `morgan2048_pdist_jaccard_threads0` | 0.632 | 0.654 | 0.97 |
+| `morgan2048_cdist_jaccard_threads0` | 1.263 | 1.341 | 0.94 |
+
+In Debug, the file-to-Morgan target still holds (7.493 s against 12.132 s),
+but the single-threaded Morgan `pdist` and `cdist` are 6.5% and 7.0% slower
+than oefp, outside the 5% target, while the default-threaded ones are faster.
+Unoptimized code is a poor guide to optimized code, so this neither confirms
+nor rules out a Release miss; settling it needs a Release build of oefp
+df00397, measured with `oefp_baseline.py`.
+
+### Wheel size
+
+Both wheels were built with `python scripts/build_python.py` (Release,
+delocated, macOS arm64, `cp311-abi3`) from `git archive` extractions in a
+scratch directory; neither the main checkout nor another worktree was used.
+
+| Wheel | Commit | Bytes | Unpacked bytes |
+|---|---|---:|---:|
+| main, `vallis_chem-0.3.0-cp311-abi3-macosx_26_0_arm64.whl` | 4fede41 | 2,466,419 | 7,059,612 |
+| this branch, `vallis_chem-0.1.0-cp311-abi3-macosx_26_0_arm64.whl` | 0d6d1fe | 6,140,849 | 18,833,029 |
+
+The wheel grows by 3.67 MB (2.5x). Most of it is `libvallis_chem.dylib`,
+14.8 MB unpacked here against 2.8 MB on main: the static Arrow and Parquet
+libraries and the fingerprint, descriptor and similarity code. The version
+numbers differ because this branch has not had its version bump yet.
+
 ## oefp 0.3.0 baseline
 
 Measured with `benchmarks/fingerprint/oefp_baseline.py --runs 3`; each figure is
@@ -57,6 +368,7 @@ Measure definitions:
 - OS: macOS 26.7.3 (Darwin 25.6.0)
 - Date: 2026-12-18 (descriptor distance rows; the other rows were rerun in the same invocation)
 - oefp: 0.3.0 at commit df00397 (venv `oefp-df00397/.venv`), Python 3.12.16
+- oefp build type: Debug (the Task 1 extraction's `build-debug`, installed editable; noted in Task 26, see the caveat at the top)
 - OpenEye toolkits 2026.1.0 (`oechem` 20260726), RDKit 2026.9.3, NumPy 2.5.5
 - vallis-chem commit: 462f96b (branch `fingerprint-integration`; the benchmark
   script and this file are added on top of it)
