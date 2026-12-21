@@ -5,11 +5,14 @@
 Every figure is the median of 3 runs on the dataset, prefixes and machine of
 the oefp baseline below. The descriptor build rows were measured again after
 the build pipeline's reader window was widened (commit f14ceed, see "Reader
-window change" below); every other row is from commit 0d6d1fe.
+window change" below). The oefp-relative rows (file to Morgan at 1 thread,
+`pdist` and `cdist`) were measured again from f14ceed against a Release build
+of oefp df00397, back to back with it (see "oefp comparison: Release against
+Release" below). Every other row is from commit 0d6d1fe.
 
 | Measure | Target | Measured | Result |
 |---|---|---|---|
-| File to Morgan-2048 batch, 1 thread | at least as fast as oefp's path (12.132 s) | 3.144 s (`from_reader`, 1 worker) | met |
+| File to Morgan-2048 batch, 1 thread | at least as fast as oefp's path (Release oefp: 5.071 s) | 3.143 s (`from_reader`, 1 worker), 0.62x oefp's time | met |
 | File to Morgan-2048 batch, 1/2/4/8 threads, with and without `ReaderConfig.num_threads` | best setting at least 80% of the parse-only ceiling (3.035 s) | best 3.041 s (2 workers), 99.8% | met |
 | File to Mordred `descriptor::Batch`, 8 threads against 1 | at least 5x | 42.087 s against 7.434 s, 5.66x (`chunk_size` 8, 240 records; 4.76x before the window change) | met |
 | File to RDKit `descriptor::Batch`, 8 threads against 1 | at least 5x | 8.575 s against 1.566 s, 5.48x (`chunk_size` 8, 240 records; 4.87x before the window change) | met |
@@ -18,21 +21,68 @@ window change" below); every other row is from commit 0d6d1fe.
 | `ToArrow` of `CountBatch`, 100,000 rows against 100 | at most 2x | 5.18 us against 5.12 us, 1.01x | met |
 | `ToArrow` of a 100,000-row Mordred batch against a `memcpy` of its validity bytes | at most 2x | 68.1 ms against 3.09 ms, 22.1x | **missed** |
 | Parquet write of that batch against pyarrow writing `pa.table(batch)` | within 10% | 2.052 s against 1.948 s, +5.3% | met |
-| `pdist`, `cdist` on fingerprint and descriptor batches | within 5% of oefp | 7.4x to 9.1x faster than the recorded oefp numbers in all 8 rows | met against the recorded numbers; Debug against Debug, single-threaded Morgan `pdist`/`cdist` are 6.5% and 7.0% slower (see below) |
+| `pdist`, `cdist` on fingerprint and descriptor batches | within 5% of oefp | Release against Release, all 8 rows within 5% or faster; the slowest is single-threaded Morgan `pdist`, +2.7% (0.770 s against 0.750 s; -1.3% in a second pass) | met |
 | Wheel size | none (reported) | 2,466,419 bytes on main, 6,140,849 bytes here (+3.67 MB) | no target |
 
-**Caveat on every oefp comparison.** The oefp 0.3.0 numbers below were
-measured with the oefp venv that Task 1 built: an editable install of a
-**Debug** build (oefp's `debug` preset, `build-debug`, per the Task 1 report,
-which describes that venv). vallis-chem was measured from a Release wheel
-(`-O3`). The "faster than oefp" results are therefore not like for like, and
-the margins (3.9x for the file-to-Morgan path, 7.4x to 9.1x for the kernels)
-are mostly the build type. The single-threaded descriptor costs in
-`dataset.md` (695 s for Mordred and 129 s for RDKit on the prefix) are Debug
-figures too; in Release the prefix takes 42.4 s and 8.8 s. The oefp build
-environment no longer exists and was not rebuilt, so a Release oefp baseline
-is still missing; the "Debug against Debug" section below is the closest fair
-comparison available.
+**Build types of the oefp comparisons.** The first oefp baseline (Task 3,
+"oefp 0.3.0 baseline, Debug build" at the end of this file) came from a
+**Debug** build of oefp, while vallis-chem was measured from a Release wheel,
+so those comparisons were not like for like. oefp df00397 was then built in
+Release and measured again, back to back with vallis-chem. The Release
+against Release table below is the oefp comparison of record; the Release
+against Debug table ("Superseded: `pdist` and `cdist` against the Debug oefp
+baseline") and the "Superseded: Debug against Debug" table are kept for the
+record only. The single-threaded descriptor costs in `dataset.md` (695 s for
+Mordred and 129 s for RDKit on the prefix) are Debug oefp figures; in Release
+vallis-chem takes 42.4 s and 8.8 s.
+
+### oefp comparison: Release against Release
+
+oefp 0.3.0 at commit df00397, built with `CMAKE_BUILD_TYPE=Release`
+(`-O3 -DNDEBUG`, from its `CMakeCache.txt` and `flags.make`), against the
+vallis-chem Release wheel from f14ceed. oefp ran `oefp_baseline.py`, then
+vallis-chem ran `bench_from_reader.py` and `bench_kernels.py`, one after the
+other in one session (2026-12-20, 20:21 to 20:28), on the same dataset,
+prefixes and machine; each figure is the median of 3 runs. The whole sequence
+was then run a second time (20:28 to 20:35) to see how much the margins move
+between sessions. The verdict uses pass 1 and holds in both passes.
+
+| Measure | Target | vallis-chem s | oefp s | vallis-chem / oefp | Pass 2: vallis-chem / oefp s | Pass 2 ratio | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| File to Morgan-2048, 1 thread (vallis-chem `from_reader_morgan2048_t1_rt0`; oefp `file_to_morgan2048_batch`) | at least as fast as oefp | 3.143 | 5.071 | 0.620 | 3.042 / 5.206 | 0.584 | met |
+| `morgan2048_pdist_jaccard_threads1` | within 5% of oefp | 0.770 | 0.750 | 1.027 (+2.7%) | 0.750 / 0.760 | 0.987 | met |
+| `morgan2048_cdist_jaccard_threads1` | within 5% of oefp | 1.525 | 1.518 | 1.005 (+0.5%) | 1.506 / 1.508 | 0.999 | met |
+| `morgan2048_pdist_jaccard_threads0` | within 5% of oefp | 0.071 | 0.108 | 0.657 | 0.069 / 0.070 | 0.986 | met |
+| `morgan2048_cdist_jaccard_threads0` | within 5% of oefp | 0.151 | 0.163 | 0.926 | 0.150 / 0.153 | 0.980 | met |
+| `rdkit_pdist_euclidean_threads1` | within 5% of oefp | 19.369 | 19.648 | 0.986 | 19.076 / 21.017 | 0.908 | met |
+| `rdkit_cdist_euclidean_threads1` | within 5% of oefp | 3.841 | 4.020 | 0.955 | 3.811 / 4.079 | 0.934 | met |
+| `rdkit_pdist_euclidean_threads0` | within 5% of oefp | 1.868 | 2.101 | 0.889 | 1.861 / 2.134 | 0.872 | met |
+| `rdkit_cdist_euclidean_threads0` | within 5% of oefp | 0.450 | 0.679 | 0.663 | 0.449 / 0.706 | 0.636 | met |
+
+Rows without a target, for context (pass 1, pass 2 in parentheses):
+
+| Measure | vallis-chem s | oefp s | vallis-chem / oefp |
+|---|---:|---:|---:|
+| Parse only (`parse_only_oereadmolecule`; oefp `parse_only`) | 3.016 (3.114) | 2.984 (3.116) | 1.011 (0.999) |
+| oefp's path in vallis-chem (`file_to_morgan2048_python_read`; oefp `file_to_morgan2048_batch`) | 5.013 (4.915) | 5.071 (5.206) | 0.989 (0.944) |
+| Morgan-2048 from molecules, 1 thread (`morgan2048_from_molecules_threads1`; oefp `morgan2048_from_molecules`) | 1.030 (1.026) | 1.107 (1.137) | 0.930 (0.902) |
+| Best file to Morgan-2048 setting / parse-only ceiling | 3.064 s, 98.4% (3.000 s, 103.8%) | | |
+
+- In Release the single-threaded Morgan kernels run at the same speed in both
+  libraries (within 3% either way), and the descriptor rows are 1% to 36%
+  faster in vallis-chem (most in default-threaded `cdist`). The 7.4x to 9.1x
+  margins against the Debug baseline were the build type.
+- The file-to-Morgan margin is real but smaller than first recorded: 0.62x
+  oefp's time (was 0.26x against Debug). It comes from reading in C++ and
+  overlapping the read with the fingerprinting, not from faster fingerprints:
+  oefp's own path, run through vallis-chem, takes the same time as in oefp.
+- The default-threaded Morgan rows take 0.07 to 0.16 s, so a few milliseconds
+  of scheduling move them by several percent: oefp's `pdist` took 0.108 s in
+  pass 1 and 0.070 s in pass 2. The single-threaded rows are the stable ones.
+- oefp's pass 2 `rdkit_pdist_euclidean_threads1` has wall 21.017 s against
+  CPU 20.174 s, so something else briefly took the core; the pass 1 figure
+  (wall 19.648, CPU 19.621) is the cleaner one.
+- No oefp-relative target is missed, so nothing was profiled.
 
 ### Environment
 
@@ -41,8 +91,8 @@ comparison available.
 - Date: 2026-12-20
 - vallis-chem commit: 0d6d1fe (branch `fingerprint-integration`; the benchmark
   scripts and this section are committed on top of it and do not change the
-  library). The reader window rows and the Morgan rerun are from f14ceed,
-  built and installed the same way.
+  library). The reader window rows, the Morgan rerun and the Release against
+  Release oefp comparison are from f14ceed, built and installed the same way.
 - Build type: Release (`CMAKE_BUILD_TYPE=Release`, `-O3 -DNDEBUG`), static
   Arrow from `build/arrow-prefix`
 - Python 3.12.16, OpenEye Toolkits 2026.1.0 (`oechem` 20260726), pyarrow
@@ -82,6 +132,10 @@ python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source rdki
 python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source mordred --threads 1,8 --runs 3
 python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source rdkit --threads 1,8 --runs 3
 python benchmarks/fingerprint/bench_from_reader.py --sdf <100k SDF> --runs 3
+# Release against Release (f14ceed), twice, each pass in this order
+<Release oefp venv>/bin/python benchmarks/fingerprint/oefp_baseline.py --sdf <100k SDF> --runs 3
+python benchmarks/fingerprint/bench_from_reader.py --sdf <100k SDF> --runs 3
+python benchmarks/similarity/bench_kernels.py --sdf <100k SDF> --runs 3
 ```
 
 ### File to Morgan-2048 batch
@@ -168,8 +222,12 @@ Before the window change (0d6d1fe, 2 chunks per worker):
 | `rdkit_from_reader_t8_chunk8` | 1.803 | 9.144 | 240 | 4.87x |
 | `rdkit_from_reader_t0_chunk8` | 1.604 | 10.103 | 240 | 5.47x |
 
-oefp's default-threading rows below (Debug build) took 103.655 s for Mordred
-and 18.237 s for RDKit on the same records.
+oefp's default-threading rows took 103.655 s for Mordred and 18.237 s for
+RDKit on the same records in the Debug build, and 5.832 s and 1.178 s in the
+Release build (pass 1; 5.802 s and 1.190 s in pass 2). Right after the
+Release passes, vallis-chem at the default 14 threads (f14ceed, `chunk_size`
+8) took 5.847 s (CPU 48.734 s) for Mordred and 1.147 s (CPU 10.403 s) for
+RDKit, 1.003x and 0.974x oefp's time. There is no target for this row.
 
 #### Before the window change: Mordred 4.76x and RDKit 4.87x at 8 threads (target 5x)
 
@@ -309,10 +367,14 @@ writers are equal and the gap is the export (about 0.07 s per write, the
 `ToArrow` cost above, which Parquet writing pays once per file). The repeated
 rows compress far better than real data would, for both writers alike.
 
-### `pdist` and `cdist`
+### Superseded: `pdist` and `cdist` against the Debug oefp baseline
+
+Superseded by "oefp comparison: Release against Release" above; kept for the
+record. The oefp column is the Debug baseline, so the ratios mostly measure
+the build type.
 
 `benchmarks/similarity/bench_kernels.py`, on the inputs of the oefp baseline.
-oefp's figures are from the table below (a Debug build; see the caveat).
+oefp's figures are from the Debug baseline table at the end of this file.
 
 | Measure | vallis-chem wall s | CPU s | oefp wall s | oefp / vallis-chem |
 |---|---:|---:|---:|---:|
@@ -331,7 +393,11 @@ A Jaccard `pdist` of 300 molecules matches SciPy's `jaccard` on the unpacked
 bits exactly (maximum difference 0.0), so the speed is not from computing
 something else.
 
-### Debug against Debug
+### Superseded: Debug against Debug
+
+Superseded by "oefp comparison: Release against Release" above; kept for the
+record. In Release, single-threaded Morgan `pdist` and `cdist` are within 5%
+of oefp (+2.7% and +0.5%), so the Debug gap below does not carry over.
 
 To compare like for like with the recorded oefp numbers, the Morgan measures
 were also run with the worktree's development install (`.venv`, an editable
@@ -353,9 +419,9 @@ Debug (about 10 minutes per `pdist` run).
 In Debug, the file-to-Morgan target still holds (7.493 s against 12.132 s),
 but the single-threaded Morgan `pdist` and `cdist` are 6.5% and 7.0% slower
 than oefp, outside the 5% target, while the default-threaded ones are faster.
-Unoptimized code is a poor guide to optimized code, so this neither confirms
-nor rules out a Release miss; settling it needs a Release build of oefp
-df00397, measured with `oefp_baseline.py`.
+Unoptimized code is a poor guide to optimized code, so this neither confirmed
+nor ruled out a Release miss; the Release build of oefp df00397 above settled
+it (no miss).
 
 ### Wheel size
 
@@ -373,11 +439,59 @@ The wheel grows by 3.67 MB (2.5x). Most of it is `libvallis_chem.dylib`,
 libraries and the fingerprint, descriptor and similarity code. The version
 numbers differ because this branch has not had its version bump yet.
 
-## oefp 0.3.0 baseline
+## oefp 0.3.0 baseline, Release build
+
+Measured with `benchmarks/fingerprint/oefp_baseline.py --runs 3` against a
+Release build of oefp df00397 on 2026-12-20; each figure is the median of 3
+runs. This is the oefp baseline of record. Pass 2 is the same invocation run
+again about seven minutes later (after the vallis-chem runs of pass 1).
+
+| Measure | Wall s | CPU s | Pass 2 wall s | Pass 2 CPU s | Molecules |
+|---|---:|---:|---:|---:|---:|
+| `parse_only` | 2.984 | 2.974 | 3.116 | 3.105 | 100,000 |
+| `file_to_morgan2048_batch` | 5.071 | 5.063 | 5.206 | 5.198 | 100,000 |
+| `morgan2048_from_molecules` | 1.107 | 1.106 | 1.137 | 1.137 | 100,000 |
+| `morgan2048_pdist_jaccard_threads1` | 0.750 | 0.750 | 0.760 | 0.759 | 10,000 |
+| `morgan2048_cdist_jaccard_threads1` | 1.518 | 1.516 | 1.508 | 1.506 | 1,000 |
+| `morgan2048_pdist_jaccard_threads0` | 0.108 | 1.189 | 0.070 | 0.913 | 10,000 |
+| `morgan2048_cdist_jaccard_threads0` | 0.163 | 2.058 | 0.153 | 2.039 | 1,000 |
+| `mordred_batch_build` | 5.832 | 51.209 | 5.802 | 52.063 | 240 |
+| `rdkit_batch_build` | 1.178 | 11.100 | 1.190 | 11.148 | 240 |
+| `rdkit_pdist_euclidean_threads1` | 19.648 | 19.621 | 21.017 | 20.174 | 9,986 |
+| `rdkit_cdist_euclidean_threads1` | 4.020 | 4.017 | 4.079 | 4.043 | 1,000 |
+| `rdkit_pdist_euclidean_threads0` | 2.101 | 23.856 | 2.134 | 23.806 | 9,986 |
+| `rdkit_cdist_euclidean_threads0` | 0.679 | 4.870 | 0.706 | 4.880 | 1,000 |
+
+Measure definitions and the prefix rule are those of the Debug baseline below.
+
+### Environment and build
+
+- Machine, OS, Python, OpenEye Toolkits, NumPy and dataset: as in the Debug
+  baseline below; pyarrow 25.0.1 (oefp pins `pyarrow>=25,<26`)
+- oefp: 0.3.0 at commit df00397, extracted with
+  `git -C <oefp checkout> archive df00397 | tar -x` into a fresh scratch
+  directory (the oefp checkout was only read)
+- Build: a scratch `CMakeUserPresets.json` inheriting oefp's `default` preset
+  (Release) with `OEFP_BUILD_TESTS=OFF`, the OpenEye C++ SDK, the scratch
+  venv's interpreter and Homebrew SWIG 4.5.1; `cmake --preset local` and
+  `cmake --build build -j 12` with Apple clang 21.0.0. `CMakeCache.txt`:
+  `CMAKE_BUILD_TYPE=Release`, `CMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG`; the
+  library's and extension's `flags.make` both compile with `-O3 -DNDEBUG`.
+  vallis-chem's wheel uses the same build type and flags.
+- Install: `uv pip install -e python/` into a Python 3.12.16 venv in the
+  extraction; `oefp._oefp` resolves to the Release build's `_oefp.so`.
+- vallis-chem commit for the comparison: f14ceed (the scratch wheel); the
+  results file is committed on top of it.
+
+## oefp 0.3.0 baseline, Debug build (superseded)
+
+Superseded by the Release baseline above: this baseline came from a Debug
+build of oefp, so comparisons against it are not like for like. Kept for the
+record.
 
 Measured with `benchmarks/fingerprint/oefp_baseline.py --runs 3`; each figure is
-the median of 3 runs. This is the baseline that Task 26 compares vallis-chem
-against, on the same dataset, prefixes and machine.
+the median of 3 runs. This was the baseline that Task 26 first compared
+vallis-chem against, on the same dataset, prefixes and machine.
 
 | Measure | Wall s (median) | CPU s (median) | Molecules | Runs |
 |---|---:|---:|---:|---:|
@@ -430,7 +544,7 @@ Measure definitions:
 - OS: macOS 26.7.3 (Darwin 25.6.0)
 - Date: 2026-12-18 (descriptor distance rows; the other rows were rerun in the same invocation)
 - oefp: 0.3.0 at commit df00397 (venv `oefp-df00397/.venv`), Python 3.12.16
-- oefp build type: Debug (the Task 1 extraction's `build-debug`, installed editable; noted in Task 26, see the caveat at the top)
+- oefp build type: Debug (the Task 1 extraction's `build-debug`, installed editable; noted in Task 26, see "Build types of the oefp comparisons" at the top)
 - OpenEye toolkits 2026.1.0 (`oechem` 20260726), RDKit 2026.9.3, NumPy 2.5.5
 - vallis-chem commit: 462f96b (branch `fingerprint-integration`; the benchmark
   script and this file are added on top of it)
