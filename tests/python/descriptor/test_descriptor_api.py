@@ -154,7 +154,7 @@ def test_atom_pair_expose_raw_keys_for_aromatic_heterocycle():
     )
     assert descriptors.counts.tolist() == [4, 2, 4, 2, 2, 1]
     assert descriptors.spec.value_type == descriptor.ValueType_STRING
-    assert descriptors.spec.source_name == "OEFP"
+    assert descriptors.spec.source_name == "vallis-chem"
     assert descriptors.spec.source_type == "TopologicalAtomPair"
     assert descriptors.spec.source_version == "TopologicalAtomPair-1.1.0"
     assert descriptors.spec.parameters == (
@@ -188,7 +188,7 @@ def test_morgan_expose_raw_integer_keys_for_complex_molecules():
     )
     assert descriptors.counts.tolist() == [3, 1, 1, 5, 2]
     assert descriptors.spec.value_type == descriptor.ValueType_INTEGER
-    assert descriptors.spec.source_name == "OEFP"
+    assert descriptors.spec.source_name == "vallis-chem"
     assert descriptors.spec.source_type == "Morgan"
     assert descriptors.spec.source_version == "Morgan-2026.03.1"
     assert descriptors.spec.parameters == (
@@ -196,6 +196,18 @@ def test_morgan_expose_raw_integer_keys_for_complex_molecules():
         "only_nonzero_invariants=false;include_ring_membership=true;"
         "include_redundant_environments=false;output=descriptors"
     )
+
+
+def test_generated_and_manual_rows_name_vallis_chem_as_their_source():
+    mol = _openeye_mol("c1ccncc1")
+
+    generated = (
+        descriptor.morgan(mol),
+        descriptor.atom_pair(mol),
+        descriptor.topological_torsion(mol),
+    )
+    assert [row.spec.source_name for row in generated] == ["vallis-chem"] * 3
+    assert descriptor.Row.from_strings(["alpha"]).spec.source_name == "vallis-chem"
 
 
 def test_morgan_compare_as_rows():

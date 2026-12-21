@@ -248,7 +248,7 @@ def _schema_id(definitions: list[dict[str, Any]]) -> str:
     def append_field(text: str, value: str) -> str:
         return f"{text}{len(value.encode('utf-8'))}:{value}"
 
-    serialized = "oefp-descriptor-schema-v1\n"
+    serialized = "vallis-descriptor-schema-v1\n"
     for definition in definitions:
         serialized = append_field(serialized, definition["name"])
         serialized += "|"

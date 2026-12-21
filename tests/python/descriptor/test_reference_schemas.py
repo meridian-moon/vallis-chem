@@ -51,6 +51,18 @@ def test_cpp_schema_matches_the_reference_definitions(name, schema_fn):
             assert getattr(native, field) == expected, (entry["name"], field)
 
 
+# Ids of the ``vallis-descriptor-schema-v1`` serialization. The generators'
+# ``_schema_id`` writes them into the reference files, so the C++ id and the
+# file must agree.
+@pytest.mark.parametrize("name,schema_fn,expected",
+                         [("mordred", descriptor.mordred_schema, "14fa7b6777724488"),
+                          ("rdkit", descriptor.rdkit_schema, "5d5409367cc23f62")])
+def test_cpp_schema_id_matches_the_reference_file(name, schema_fn, expected):
+    reference = json.loads((DATA / f"{name}_references.json").read_text())
+    assert schema_fn().schema_id == expected
+    assert reference["schema_id"] == expected
+
+
 @pytest.mark.parametrize("key,schema_fn", [("atom_schema", descriptor.kallisto_atom_schema),
                                            ("bond_schema", descriptor.kallisto_bond_schema)])
 def test_cpp_kallisto_schema_matches_the_reference(key, schema_fn):

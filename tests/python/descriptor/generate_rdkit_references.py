@@ -470,7 +470,7 @@ def _schema_id(definitions: list[dict[str, Any]]) -> str:
     # verbatim (it excludes `tier`, which is not a schema field).
     def append_field(text: str, value: str) -> str:
         return f"{text}{len(value.encode('utf-8'))}:{value}"
-    serialized = "oefp-descriptor-schema-v1\n"
+    serialized = "vallis-descriptor-schema-v1\n"
     for d in definitions:
         serialized = append_field(serialized, d["name"])
         serialized += "|"

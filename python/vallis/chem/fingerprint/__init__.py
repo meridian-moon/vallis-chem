@@ -306,7 +306,7 @@ def _from_on_bits(
     spec = Spec()
     spec.size_bits = int(num_bits)
     spec.value_type = ValueType_BINARY
-    spec.source_name = "OEFP"
+    spec.source_name = "vallis-chem"
     spec.source_type = algorithm
     fp = cls(spec)
     for bit in bits:

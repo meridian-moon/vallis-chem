@@ -174,7 +174,7 @@ TEST(TopologicalTorsionTest, GeneratedDescriptorsCarryStrictSpec) {
     const auto& definition = schema.Definition(schema.IndexOf("topological_torsions"));
 
     EXPECT_EQ(definition.value_kind, descriptor::ValueKind::COUNTED_STRING_KEYS);
-    EXPECT_EQ(definition.source_name, "OEFP");
+    EXPECT_EQ(definition.source_name, "vallis-chem");
     EXPECT_EQ(definition.source_type, "TopologicalTorsions");
     EXPECT_EQ(definition.source_version, "TopologicalTorsions-1.0.0");
     EXPECT_EQ(definition.parameters, "torsion_atom_count=4;use_chirality=false;output=descriptors");

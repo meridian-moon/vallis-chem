@@ -272,7 +272,7 @@ fingerprint::Spec morgan_sparse_binary_spec(const MorganOptions& options) {
 descriptor::Spec morgan_descriptor_spec(const MorganOptions& options) {
     descriptor::Spec spec;
     spec.value_type = descriptor::ValueType::INTEGER;
-    spec.source_name = "OEFP";
+    spec.source_name = "vallis-chem";
     spec.source_type = "Morgan";
     spec.source_version = MORGAN_COMPAT_VERSION;
     spec.parameters = canonical_descriptor_parameters(options);

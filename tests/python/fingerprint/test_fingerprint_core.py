@@ -20,6 +20,13 @@ def test_words_view_is_read_only():
         arr[0] = 0
 
 
+def test_from_on_bits_names_vallis_chem_as_the_source():
+    fp = fingerprint.Fingerprint.from_on_bits(8, [1], algorithm="unit-test")
+
+    assert fp.spec.source_name == "vallis-chem"
+    assert fp.spec.source_type == "unit-test"
+
+
 def test_scalar_compare_from_python():
     from vallis.chem import similarity
 

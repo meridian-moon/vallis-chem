@@ -569,7 +569,7 @@ def _row_factory(
         counts: Sequence[int] | None = None,
         *,
         spec: Any = None,
-        source_name: str = "OEFP",
+        source_name: str = "vallis-chem",
         source_type: str = "manual",
         source_version: str = "",
         parameters: str = "",

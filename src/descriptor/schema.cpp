@@ -92,7 +92,7 @@ void validate_shape(const std::optional<descriptor::Shape>& shape) {
 }
 
 std::string schema_id_for(const std::vector<descriptor::Definition>& definitions) {
-    std::string serialized = "oefp-descriptor-schema-v1\n";
+    std::string serialized = "vallis-descriptor-schema-v1\n";
     for (const auto& definition : definitions) {
         append_field(serialized, definition.name);
         serialized.push_back('|');

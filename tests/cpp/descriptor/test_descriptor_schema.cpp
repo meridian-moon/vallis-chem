@@ -38,7 +38,7 @@ TEST(SchemaTest, BuildsStableSchemaWithNameAndGroupLookup) {
     EXPECT_EQ(schema->IndexOf("nAtom"), 1u);
     EXPECT_EQ(schema->Definition(0).name, "MW");
     EXPECT_EQ(schema->IndicesForGroup("mordred:constitutional"), std::vector<std::size_t>({0u}));
-    EXPECT_EQ(schema->SchemaId(), "4c405acfbf24dbde");
+    EXPECT_EQ(schema->SchemaId(), "6b27dc54a9dde179");
 }
 
 TEST(SchemaTest, RejectsDuplicateNames) {

@@ -17,7 +17,7 @@ TEST(RDKitSchemaTest, HasAll213Descriptors) { EXPECT_EQ(rdkit_schema()->Size(), 
 TEST(RDKitSchemaTest, MatchesCommittedFixtureIdentity) {
     const auto schema = rdkit_schema();
 
-    EXPECT_EQ(schema->SchemaId(), "1faa8f3e6f579c15");
+    EXPECT_EQ(schema->SchemaId(), "5d5409367cc23f62");
 
     // First and last columns pin the schema's ordering endpoints.
     EXPECT_EQ(schema->Definition(0).name, "MaxAbsEStateIndex");

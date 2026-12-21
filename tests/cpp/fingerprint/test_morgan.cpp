@@ -493,7 +493,7 @@ TEST(MorganTest, GeneratedDescriptorsCarryStrictMorganSpec) {
     const auto& definition = schema.Definition(schema.IndexOf("morgan"));
 
     EXPECT_EQ(definition.value_kind, descriptor::ValueKind::COUNTED_INTEGER_KEYS);
-    EXPECT_EQ(definition.source_name, "OEFP");
+    EXPECT_EQ(definition.source_name, "vallis-chem");
     EXPECT_EQ(definition.source_type, "Morgan");
     EXPECT_EQ(definition.source_version, "Morgan-2026.03.1");
     EXPECT_EQ(definition.parameters,

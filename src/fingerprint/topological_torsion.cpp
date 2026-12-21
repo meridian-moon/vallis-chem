@@ -171,7 +171,7 @@ fingerprint::Spec topological_torsions_sparse_count_spec(const TopologicalTorsio
 descriptor::Spec topological_torsions_descriptor_spec(const TopologicalTorsionOptions& options) {
     descriptor::Spec spec;
     spec.value_type = descriptor::ValueType::STRING;
-    spec.source_name = "OEFP";
+    spec.source_name = "vallis-chem";
     spec.source_type = "TopologicalTorsions";
     spec.source_version = TOPOLOGICAL_TORSIONS_COMPAT_VERSION;
     spec.parameters = canonical_descriptor_parameters(options);

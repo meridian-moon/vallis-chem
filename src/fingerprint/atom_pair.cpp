@@ -151,7 +151,7 @@ fingerprint::Spec atom_pair_sparse_count_spec(const AtomPairOptions& options) {
 descriptor::Spec atom_pair_descriptor_spec(const AtomPairOptions& options) {
     descriptor::Spec spec;
     spec.value_type = descriptor::ValueType::STRING;
-    spec.source_name = "OEFP";
+    spec.source_name = "vallis-chem";
     spec.source_type = "TopologicalAtomPair";
     spec.source_version = TOPOLOGICAL_ATOM_PAIR_COMPAT_VERSION;
     spec.parameters = canonical_descriptor_parameters(options);

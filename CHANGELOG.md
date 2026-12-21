@@ -111,6 +111,14 @@ summary:
   instead of one row per atom or bond.
 - `FromArrow` and `from_arrow` reject tables without vallis metadata, so
   files written by oefp read as plain tables only.
+- The raw-key descriptors from `descriptor::morgan`, `atom_pair` and
+  `topological_torsion`, `Fingerprint.from_on_bits` and the `Row.from_strings`,
+  `from_integers` and `from_floats` defaults name `vallis-chem` as their
+  `source_name` instead of `OEFP`. Specs compare unequal to oefp's as a result.
+- Descriptor schema ids hash a `vallis-descriptor-schema-v1` serialization
+  instead of oefp's `oefp-descriptor-schema-v1`, so every schema id differs
+  from the one oefp computed for the same definitions (Mordred's is
+  `14fa7b6777724488`, RDKit's `5d5409367cc23f62`). Nothing reads oefp's ids.
 - pyarrow is no longer needed: vallis-chem links its own private static Arrow
   C++ and exchanges data through the Arrow C Data Interface, so any pyarrow
   from 14 on works beside it.

@@ -309,7 +309,7 @@ TEST(AtomPairTest, GeneratedDescriptorsCarryStrictAtomPairSpec) {
     const auto& definition = schema.Definition(schema.IndexOf("atom_pair"));
 
     EXPECT_EQ(definition.value_kind, descriptor::ValueKind::COUNTED_STRING_KEYS);
-    EXPECT_EQ(definition.source_name, "OEFP");
+    EXPECT_EQ(definition.source_name, "vallis-chem");
     EXPECT_EQ(definition.source_type, "TopologicalAtomPair");
     EXPECT_EQ(definition.source_version, "TopologicalAtomPair-1.1.0");
     EXPECT_EQ(definition.parameters,
