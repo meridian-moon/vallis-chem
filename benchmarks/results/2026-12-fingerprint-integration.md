@@ -3,14 +3,16 @@
 ## vallis-chem against the spec's targets
 
 Every figure is the median of 3 runs on the dataset, prefixes and machine of
-the oefp baseline below.
+the oefp baseline below. The descriptor build rows were measured again after
+the build pipeline's reader window was widened (commit f14ceed, see "Reader
+window change" below); every other row is from commit 0d6d1fe.
 
 | Measure | Target | Measured | Result |
 |---|---|---|---|
 | File to Morgan-2048 batch, 1 thread | at least as fast as oefp's path (12.132 s) | 3.144 s (`from_reader`, 1 worker) | met |
 | File to Morgan-2048 batch, 1/2/4/8 threads, with and without `ReaderConfig.num_threads` | best setting at least 80% of the parse-only ceiling (3.035 s) | best 3.041 s (2 workers), 99.8% | met |
-| File to Mordred `descriptor::Batch`, 8 threads against 1 | at least 5x | 42.425 s against 8.914 s, 4.76x (`chunk_size` 8, 240 records) | **missed** |
-| File to RDKit `descriptor::Batch`, 8 threads against 1 | at least 5x | 8.773 s against 1.803 s, 4.87x (`chunk_size` 8, 240 records) | **missed** |
+| File to Mordred `descriptor::Batch`, 8 threads against 1 | at least 5x | 42.087 s against 7.434 s, 5.66x (`chunk_size` 8, 240 records; 4.76x before the window change) | met |
+| File to RDKit `descriptor::Batch`, 8 threads against 1 | at least 5x | 8.575 s against 1.566 s, 5.48x (`chunk_size` 8, 240 records; 4.87x before the window change) | met |
 | `ToArrow` of `fingerprint::Batch`, 100,000 rows against 100 | at most 2x | 5.04 us against 5.05 us, 1.00x | met |
 | `ToArrow` of `SparseBatch`, 100,000 rows against 100 | at most 2x | 4.97 us against 4.91 us, 1.01x | met |
 | `ToArrow` of `CountBatch`, 100,000 rows against 100 | at most 2x | 5.18 us against 5.12 us, 1.01x | met |
@@ -39,7 +41,8 @@ comparison available.
 - Date: 2026-12-20
 - vallis-chem commit: 0d6d1fe (branch `fingerprint-integration`; the benchmark
   scripts and this section are committed on top of it and do not change the
-  library)
+  library). The reader window rows and the Morgan rerun are from f14ceed,
+  built and installed the same way.
 - Build type: Release (`CMAKE_BUILD_TYPE=Release`, `-O3 -DNDEBUG`), static
   Arrow from `build/arrow-prefix`
 - Python 3.12.16, OpenEye Toolkits 2026.1.0 (`oechem` 20260726), pyarrow
@@ -75,6 +78,10 @@ python benchmarks/io/bench_tables.py --sdf <100k SDF> --runs 3
 python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source mordred --threads 1 --runs 3
 python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source mordred --threads 8,0 --runs 3
 python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source rdkit --threads 1,8,0 --runs 3
+# after the window change (f14ceed)
+python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source mordred --threads 1,8 --runs 3
+python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source rdkit --threads 1,8 --runs 3
+python benchmarks/fingerprint/bench_from_reader.py --sdf <100k SDF> --runs 3
 ```
 
 ### File to Morgan-2048 batch
@@ -115,6 +122,23 @@ python benchmarks/descriptor/bench_from_reader.py --sdf <100k SDF> --source rdki
   premise that it "turns on OEChem's own threaded parsing" does not hold in
   the current code. OEChem's own `oemolithread`, timed directly, is no faster
   than `oemolistream` on this file either (3.060 s).
+- After the reader window change (f14ceed) the same script gives the same
+  picture: parse-only ceiling 2.945 s, builds 2.990 to 3.015 s at every
+  worker count and `num_threads` setting (best 2.990 s, 98.5% of the
+  ceiling). The machine ran about 2% faster in this session, parse-only
+  included, so the window change cost the Morgan build nothing measurable.
+
+| Measure, after the window change | Wall s | CPU s |
+|---|---:|---:|
+| `parse_only_oereadmolecule` | 2.945 | 2.934 |
+| `from_reader_morgan2048_t1_rt0` | 3.015 | 4.028 |
+| `from_reader_morgan2048_t2_rt0` | 3.002 | 4.020 |
+| `from_reader_morgan2048_t4_rt0` | 3.004 | 4.024 |
+| `from_reader_morgan2048_t8_rt0` | 3.009 | 4.034 |
+| `from_reader_morgan2048_t1_rt4` | 2.997 | 4.010 |
+| `from_reader_morgan2048_t2_rt4` | 2.990 | 4.009 |
+| `from_reader_morgan2048_t4_rt4` | 2.997 | 4.017 |
+| `from_reader_morgan2048_t8_rt4` | 2.996 | 4.020 |
 
 ### Mordred and RDKit descriptor builds
 
@@ -123,6 +147,17 @@ an `io.Reader` over the first 240 records (copied byte for byte into a
 temporary file), `chunk_size` 8 (30 chunks), as `dataset.md` prescribes.
 `t0` is the default thread count (14), for comparison with oefp's default
 threading.
+
+After the reader window change (f14ceed, 3 chunks per worker):
+
+| Measure | Wall s | CPU s | Rows | Speed-up over 1 thread |
+|---|---:|---:|---:|---:|
+| `mordred_from_reader_t1_chunk8` | 42.087 | 42.068 | 240 | |
+| `mordred_from_reader_t8_chunk8` | 7.434 | 43.651 | 240 | 5.66x |
+| `rdkit_from_reader_t1_chunk8` | 8.575 | 8.594 | 240 | |
+| `rdkit_from_reader_t8_chunk8` | 1.566 | 9.049 | 240 | 5.48x |
+
+Before the window change (0d6d1fe, 2 chunks per worker):
 
 | Measure | Wall s | CPU s | Rows | Speed-up over 1 thread |
 |---|---:|---:|---:|---:|
@@ -136,7 +171,7 @@ threading.
 oefp's default-threading rows below (Debug build) took 103.655 s for Mordred
 and 18.237 s for RDKit on the same records.
 
-#### Missed: Mordred 4.76x and RDKit 4.87x at 8 threads (target 5x)
+#### Before the window change: Mordred 4.76x and RDKit 4.87x at 8 threads (target 5x)
 
 Profile: each of the 240 molecules was timed alone on one thread (sums 42.8 s
 for Mordred and 9.9 s for RDKit, matching the one-thread builds), the build's
@@ -145,7 +180,7 @@ sampled with macOS `sample` (14 s).
 
 - The workers are idle, not slow. CPU time at 8 threads is only 2% (Mordred)
   and 4% (RDKit) above the one-thread figure, so contention costs little.
-- The idle time comes from the reader's window: the reader stays at most
+- The idle time comes from the reader's window: the reader stayed at most
   `2 * threads` (16) chunks ahead of the in-order appends
   (`src/detail/build_pipeline.cpp`). Chunk 10 holds record 80
   (CHEMBL438541, 325 atoms, 4.6 s of Mordred and 0.9 s of RDKit, the slowest
@@ -170,6 +205,31 @@ simulation gives 5.8x for this input); (2) replace the Jacobi eigensolver with
 a tridiagonal (Householder plus QR) or divide-and-conquer symmetric solver,
 which cuts the cost of the large molecules and so the tail itself; (3) at the
 default 14 threads both builds already exceed 5x (5.32x and 5.47x).
+
+#### Reader window change
+
+Fix (1) was taken: the reader may now run `CHUNKS_AHEAD_PER_THREAD * threads`
+chunks ahead of the in-order appends, with `CHUNKS_AHEAD_PER_THREAD = 3`
+(`src/detail/build_pipeline.cpp`). To choose it, a scratch Release wheel of
+0d6d1fe that read the multiplier from an environment variable timed the
+8-thread builds at several windows in one session; the speed-ups below use
+that session's 1-thread times (Mordred 44.107 s, RDKit 8.972 s), which ran
+about 2-4% slower than the recorded ones.
+
+| Chunks per worker (window at 8 threads) | Mordred 8 threads, s | Mordred speed-up | RDKit 8 threads, s | RDKit speed-up |
+|---|---:|---:|---:|---:|
+| 2 (16), the old bound | 9.062 | 4.87x | 1.822 | 4.92x |
+| 3 (24) | 7.817 | 5.64x | 1.609 | 5.58x |
+| 4 (32) | 7.639 | 5.77x | 1.568 | 5.72x |
+| 8 (64) | 7.544 | 5.85x | 1.561 | 5.75x |
+
+3 is the smallest multiplier that meets 5x for both. The prefix has 30 chunks
+of 8, so a window of 32 or more never binds on it (4 and 8 match the
+simulation's unbounded 5.81x); 24 still binds, and the simulation gives 5.76x
+for it. The memory bound grows by half: at most `3 * threads` chunks are
+queued, being computed or waiting to be appended, and finished chunks hold
+rows rather than molecules. The final wheel built from f14ceed gives the
+numbers in the table above, 5.66x and 5.48x.
 
 ### `ToArrow` export
 
@@ -229,6 +289,8 @@ schema JSON on the schema, which is immutable, to remove the 8 ms fixed cost;
 (3) keep packed validity in the batch's storage so an export only points at
 it, which makes the export independent of the row count but costs memory and
 changes `Append`. Meeting 2x needs the 52 ms of packing cut to about 6 ms.
+
+This miss was left for after phase 1 and recorded in `BACKLOG.md`.
 
 ### Parquet write
 
