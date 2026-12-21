@@ -74,11 +74,12 @@ def _openeye_include_dir() -> Path | None:
 
 
 @cache
-def inventory(include_root: Path, namespace: str) -> frozenset[str]:
+def inventory(include_root: Path, namespace: str, methods: bool = False) -> frozenset[str]:
     """Run ``api_inventory.py cpp`` and return the declared names.
 
     :param include_root: Header directory to inventory.
     :param namespace: Namespace the names are written relative to.
+    :param methods: Also list public methods as ``Class::Method``.
     :returns: The ``name`` column of the inventory.
     """
     openeye = _openeye_include_dir()
@@ -95,6 +96,7 @@ def inventory(include_root: Path, namespace: str) -> frozenset[str]:
             str(include_root),
             "--namespace",
             namespace,
+            *(["--methods"] if methods else []),
             "-I",
             str(openeye),
         ],
@@ -167,3 +169,25 @@ def test_cpp_destinations_exist():
             assert row["new"] in declared, row["new"]
         else:
             assert key in operators, row["new"]
+
+
+_QUALIFIED = re.compile(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)+")
+
+
+def test_cpp_replacement_destinations_exist():
+    declared = inventory(INCLUDE_ROOT, "vallis::chem", methods=True)
+    rows = api_rows(language="C++", dispositions={"replaced"})
+    assert rows
+    for row in rows:
+        # "descriptor::Batch::FromArrow(io::read_table(path))" names both
+        # descriptor::Batch::FromArrow and io::read_table.
+        names = _QUALIFIED.findall(row["new"])
+        assert names, row["new"]
+        for name in names:
+            assert name in declared, (row["old"], name)
+
+
+def test_arrow_headers_are_gone():
+    assert not list(INCLUDE_ROOT.rglob("*arrow.h"))
+    assert not (INCLUDE_ROOT / "descriptor" / "arrow.h").exists()
+    assert not (INCLUDE_ROOT / "descriptor" / "atom_arrow.h").exists()
