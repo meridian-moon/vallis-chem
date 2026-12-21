@@ -229,7 +229,7 @@ const descriptor::Spec& Row::Spec() const {
         if (counted_descriptor_view(schema_, values_)) {
             return spec_;
         }
-        throw std::invalid_argument("Schema-backed descriptor rows do not expose DescriptorSpec.");
+        throw std::invalid_argument("Schema-backed descriptor rows do not expose Spec.");
     }
     return spec_;
 }
