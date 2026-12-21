@@ -69,8 +69,8 @@ Rows without a target, for context (pass 1, pass 2 in parentheses):
 | Best file to Morgan-2048 setting / parse-only ceiling | 3.064 s, 98.4% (3.000 s, 103.8%) | | |
 
 - In Release the single-threaded Morgan kernels run at the same speed in both
-  libraries (within 3% either way), and the descriptor rows are 1% to 36%
-  faster in vallis-chem (most in default-threaded `cdist`). The 7.4x to 9.1x
+  libraries (within 3% either way), and the descriptor rows are 1% to 34%
+  (36% in pass 2) faster in vallis-chem (most in default-threaded `cdist`). The 7.4x to 9.1x
   margins against the Debug baseline were the build type.
 - The file-to-Morgan margin is real but smaller than first recorded: 0.62x
   oefp's time (was 0.26x against Debug). It comes from reading in C++ and
