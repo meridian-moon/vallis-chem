@@ -32,7 +32,7 @@ Phase 1, in a worktree off `main` (`.worktrees/fingerprint-integration`, branch
   record index.
 - Read and write Arrow IPC and Parquet tables in io, on a private static Arrow
   C++ behind the Arrow C Data Interface.
-- Decision records, README, CHANGELOG, BACKLOG, version 0.2.0, and an archive
+- Decision records, README, CHANGELOG, BACKLOG, version 0.4.0, and an archive
   note in oefp's README.
 
 Phase 2, after the `structure-annotations` branch merges into `main`: its
@@ -508,7 +508,8 @@ writes.
 - New runtime dependency: `numpy>=1.24`. pyarrow is neither a runtime
   dependency nor an extra.
 - The SDK (`_sdk/`) gains the new headers and `.i` files.
-- `vrzn bump minor -y` sets 0.2.0. The CHANGELOG entry lists every breaking
+- `vrzn set 0.4.0 -y` sets 0.4.0 (`main` reached an untagged 0.3.0 while
+  phase 1 was in progress). The CHANGELOG entry lists every breaking
   rename and names oefp 0.3.0 as a source.
 - oefp's `examples/getting_started.ipynb` and assets move to
   `examples/fingerprint/` with the new names; its benchmarks move to
@@ -632,7 +633,7 @@ Phase 1 is one plan in stages.
 7. **Benchmarks** and the evidence file; decision records already committed
    with this spec are checked against what was built; README, CHANGELOG,
    `BACKLOG.md` (vallis-bio follow-up, the documentation site, the unfolded
-   count batch), version 0.2.0, and the archive note in oefp's README.
+   count batch), version 0.4.0, and the archive note in oefp's README.
 
 Then a brainstorm checkpoint for phase 2.
 

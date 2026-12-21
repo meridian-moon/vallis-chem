@@ -34,7 +34,7 @@ also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
-vallis-chem 0.2.0 is built from oeio 0.7.6, the chemistry half of oehealth
+vallis-chem 0.4.0 is built from oeio 0.7.6, the chemistry half of oehealth
 0.4.0 and oefp 0.3.0. oefp's names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
 See [CHANGELOG.md](CHANGELOG.md).

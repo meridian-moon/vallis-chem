@@ -1,12 +1,12 @@
 # Changelog
 
-## 0.2.0
+## 0.4.0
 
-vallis-chem 0.2.0 renames its two modules and adds three more, imported from
+vallis-chem 0.4.0 renames its two modules and adds three more, imported from
 oefp 0.3.0 (commit df00397) without its history: `fingerprint`, `descriptor`
-and `similarity`. It breaks C++ and Python callers of vallis-chem 0.1.0 and of
-oefp, and there is no compatibility shim for the old names or for
-`import oefp`.
+and `similarity`. It breaks C++ and Python callers of earlier vallis-chem
+versions and of oefp, and there is no compatibility shim for the old names or
+for `import oefp`.
 
 ### Breaking: io and health
 
