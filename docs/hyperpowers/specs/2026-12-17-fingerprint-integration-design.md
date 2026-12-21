@@ -35,10 +35,10 @@ Phase 1, in a worktree off `main` (`.worktrees/fingerprint-integration`, branch
 - Decision records, README, CHANGELOG, BACKLOG, version 0.4.0, and an archive
   note in oefp's README.
 
-Phase 2, after the `structure-annotations` branch merges into `main`: its
-`MolAnnotation` module becomes `vallis::chem::annotation` under the conventions
-here, and fingerprint bit provenance (`BitMapping`, `BitEnvironment`,
-`BitLabels`, see the rename table) is connected to it. See "Phase 2" below.
+Phase 2, after phase 1 merges into `main`: the `structure-annotations` branch
+already merged into `main` as `vallis::chem::annotation`, and phase 2 connects
+fingerprint bit provenance (`BitMapping`, `BitEnvironment`, `BitLabels`, see
+the rename table) to it. See "Phase 2" below.
 
 Out of scope:
 

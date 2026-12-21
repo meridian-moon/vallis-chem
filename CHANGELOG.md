@@ -22,6 +22,7 @@ for `import oefp`.
   (`VALLIS_IO_REGISTER_FORMAT`), and the Allen table's PDF check reads
   `VALLIS_HEALTH_ALLEN_PDF`.
 - The format plugin entry-point group is `vallis.chem.io.plugins`.
+- io's error and warning messages start with `io:` instead of `MolIO:`.
 - io types lose the `Mol` prefix: `MolRange`, `TypedMolRange<T>` and
   `GridMolRange` are `io::Reader`, `io::TypedReader<T>` and `io::GridReader`;
   `MolSource` and `MolSink` are `io::Source` and `io::Sink`, and the cube,
