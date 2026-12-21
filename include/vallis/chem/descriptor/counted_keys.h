@@ -18,10 +18,6 @@ namespace vallis::chem::descriptor {
 /// \brief Prerequisites for topological Atom Pair descriptors.
 inline constexpr Prerequisites ATOM_PAIR_PREREQUISITES = PREREQUISITE_GRAPH;
 
-/// \brief Prerequisites for 3D coordinate-distance Atom Pair descriptors.
-inline constexpr Prerequisites kDistanceAtomPairPrerequisites =
-    PREREQUISITE_GRAPH | PREREQUISITE_COORDINATES_3D;
-
 /// \brief Prerequisites for graph-only Topological Torsions descriptors.
 inline constexpr Prerequisites TOPOLOGICAL_TORSION_PREREQUISITES = PREREQUISITE_GRAPH;
 

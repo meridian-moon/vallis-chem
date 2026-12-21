@@ -239,8 +239,7 @@ descriptor::ValueType Row::ValueType() const {
         if (const auto view = counted_descriptor_view(schema_, values_)) {
             return view->value_type;
         }
-        throw std::invalid_argument(
-            "Schema-backed descriptor rows do not expose DescriptorValueType.");
+        throw std::invalid_argument("Schema-backed descriptor rows do not expose ValueType.");
     }
     return spec_.value_type;
 }

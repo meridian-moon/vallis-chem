@@ -49,11 +49,11 @@ Calculator::Calculator(const std::vector<SourceEntry>& entries) {
     plans_.reserve(entries.size());
     for (const auto& entry : entries) {
         if (!entry.source) {
-            throw std::invalid_argument("DescriptorCalculator source must not be null.");
+            throw std::invalid_argument("Calculator source must not be null.");
         }
         auto source_schema = entry.source->Schema();
         if (!source_schema) {
-            throw std::invalid_argument("DescriptorSource returned a null schema.");
+            throw std::invalid_argument("Source returned a null schema.");
         }
 
         std::vector<std::size_t> indices;
@@ -138,7 +138,7 @@ Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mo
     for (const auto* mol : mols) {
         if (mol == nullptr) {
             throw std::invalid_argument(
-                "DescriptorCalculator::CalculateBatch molecule pointers must not be null.");
+                "Calculator::CalculateBatch molecule pointers must not be null.");
         }
     }
     auto batch = Batch::Empty(schema_);

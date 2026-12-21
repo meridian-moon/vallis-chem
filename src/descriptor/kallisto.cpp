@@ -826,7 +826,7 @@ AtomBatch KallistoAtomSource::CalculateBatch(
     for (const auto* mol : mols) {
         if (mol == nullptr) {
             throw std::invalid_argument(
-                "KallistoAtomDescriptorSource::CalculateBatch molecule pointers must not be null.");
+                "KallistoAtomSource::CalculateBatch molecule pointers must not be null.");
         }
     }
     auto batch = AtomBatch::Empty(Schema());
@@ -1029,7 +1029,7 @@ BondBatch KallistoBondSource::CalculateBatch(
     for (const auto* mol : mols) {
         if (mol == nullptr) {
             throw std::invalid_argument(
-                "KallistoBondDescriptorSource::CalculateBatch molecule pointers must not be null.");
+                "KallistoBondSource::CalculateBatch molecule pointers must not be null.");
         }
     }
     auto batch = BondBatch::Empty(Schema());
