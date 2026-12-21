@@ -103,12 +103,16 @@ struct MutatingStream {
     io::ArrowStream inner;
     std::function<void(ArrowSchema&)> mutate_schema;
     std::function<void(ArrowArray&)> mutate_array;
+    /// End the stream before its first record batch, as a producer of an empty table
+    /// may.
+    bool drop_batches = false;
 
     static io::ArrowStream Wrap(io::ArrowStream inner,
                                 std::function<void(ArrowSchema&)> mutate_schema,
-                                std::function<void(ArrowArray&)> mutate_array) {
-        auto* self =
-            new MutatingStream{std::move(inner), std::move(mutate_schema), std::move(mutate_array)};
+                                std::function<void(ArrowArray&)> mutate_array,
+                                bool drop_batches = false) {
+        auto* self = new MutatingStream{std::move(inner), std::move(mutate_schema),
+                                        std::move(mutate_array), drop_batches};
         io::ArrowStream stream;
         ArrowArrayStream* raw = stream.Get();
         raw->get_schema = &GetSchema;
@@ -131,6 +135,10 @@ struct MutatingStream {
 
     static int GetNext(ArrowArrayStream* stream, ArrowArray* out) {
         auto* self = static_cast<MutatingStream*>(stream->private_data);
+        if (self->drop_batches) {
+            *out = ArrowArray{};
+            return 0;
+        }
         ArrowArrayStream* raw = self->inner.Get();
         const int status = raw->get_next(raw, out);
         if (status == 0 && out->release != nullptr && self->mutate_array) {
@@ -175,6 +183,12 @@ inline io::ArrowStream with_metadata(
 inline io::ArrowStream without_metadata(io::ArrowStream stream) {
     return MutatingStream::Wrap(std::move(stream),
                                 [](ArrowSchema& schema) { schema.metadata = nullptr; }, {});
+}
+
+/// \p stream's schema, changed by \p mutate_schema when given, with no record batch.
+inline io::ArrowStream without_batches(io::ArrowStream stream,
+                                       std::function<void(ArrowSchema&)> mutate_schema = {}) {
+    return MutatingStream::Wrap(std::move(stream), std::move(mutate_schema), {}, true);
 }
 
 /// The index of the top-level field named \p name in \p stream's schema, or -1.

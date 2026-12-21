@@ -373,13 +373,10 @@ void require_field(const ArrowSchema& field, std::string_view format, std::int64
 }
 
 /// The single child of a list column whose own array has \p n_buffers buffers, with the
-/// column's and the child's layouts checked and the child's type checked against
-/// \p value_format (a primitive type: a validity bitmap and a data buffer). The caller
-/// has checked the column's own field.
-const ArrowArray& list_child(const ArrowColumn& column, std::int64_t n_buffers,
-                             std::string_view value_format) {
+/// column's and the child's layouts checked; the child is primitive (a validity bitmap
+/// and a data buffer). \c ArrowColumns has checked both types.
+const ArrowArray& list_child(const ArrowColumn& column, std::int64_t n_buffers) {
     require_layout(*column.array, n_buffers, 1, column.name);
-    require_field(*column.field->children[0], value_format, 0, column.name);
     const ArrowArray& child = *column.array->children[0];
     require_layout(child, 2, 0, column.name);
     return child;
@@ -566,24 +563,50 @@ bool ArrowStreamReader::Next(ArrowArrayHolder& out) {
     return true;
 }
 
-ArrowColumn find_arrow_column(const ArrowSchema& schema, const ArrowArray& batch,
-                              std::string_view name) {
-    // ArrowStreamReader has checked both child tables and that they are the same size.
-    auto is_named = [&](std::int64_t index) {
-        const char* field_name = schema.children[index]->name;
+ArrowColumns::ArrowColumns(const ArrowStreamReader& reader,
+                           const std::vector<ArrowColumnSpec>& columns)
+    : schema_(&reader.Schema()) {
+    std::vector<ArrowColumnSpec> required = {{"record_index", "L", ""}, {"title", "U", ""}};
+    required.insert(required.end(), columns.begin(), columns.end());
+    // ArrowStreamReader has checked the schema's field table.
+    auto is_named = [this](std::int64_t index, std::string_view name) {
+        const char* field_name = schema_->children[index]->name;
         return field_name != nullptr && std::string_view(field_name) == name;
     };
-    for (std::int64_t index = 0; index < schema.n_children; ++index) {
-        if (!is_named(index)) {
+    fields_.reserve(required.size());
+    for (const ArrowColumnSpec& spec : required) {
+        std::int64_t found = -1;
+        for (std::int64_t index = 0; index < schema_->n_children; ++index) {
+            if (!is_named(index, spec.name)) {
+                continue;
+            }
+            // Arrow allows repeated field names, but then which one holds the data is a
+            // guess.
+            if (found >= 0) {
+                throw std::invalid_argument(column_error(spec.name, "appears more than once"));
+            }
+            found = index;
+        }
+        if (found < 0) {
+            throw std::invalid_argument("The Arrow table has no '" + spec.name + "' column.");
+        }
+        const ArrowSchema& field = *schema_->children[found];
+        const bool is_list = !spec.value_format.empty();
+        require_field(field, spec.format, is_list ? 1 : 0, spec.name);
+        if (is_list) {
+            require_field(*field.children[0], spec.value_format, 0, spec.name);
+        }
+        fields_.emplace_back(spec.name, found);
+    }
+}
+
+ArrowColumn ArrowColumns::Find(const ArrowArray& batch, std::string_view name) const {
+    for (const auto& [field_name, index] : fields_) {
+        if (field_name != name) {
             continue;
         }
-        // Arrow allows repeated field names, but then which one holds the data is a guess.
-        for (std::int64_t other = index + 1; other < schema.n_children; ++other) {
-            if (is_named(other)) {
-                throw std::invalid_argument(column_error(name, "appears more than once"));
-            }
-        }
-        const ArrowSchema* field = schema.children[index];
+        // ArrowStreamReader::Next has checked that the batch has one child per field.
+        const ArrowSchema* field = schema_->children[index];
         const ArrowArray* array = batch.children[index];
         require_extent(*array, name);
         if (array->length < batch.offset + batch.length) {
@@ -594,11 +617,11 @@ ArrowColumn find_arrow_column(const ArrowSchema& schema, const ArrowArray& batch
         return ArrowColumn{std::string(name), field, array,
                            checked_add(batch.offset, array->offset, name), batch.length};
     }
-    throw std::invalid_argument("The Arrow table has no '" + std::string(name) + "' column.");
+    throw std::logic_error("Arrow column '" + std::string(name) +
+                           "' was not among the columns checked against the schema.");
 }
 
 const std::uint64_t* arrow_uint64_values(const ArrowColumn& column) {
-    require_field(*column.field, "L", 0, column.name);
     require_layout(*column.array, 2, 0, column.name);
     const auto* values =
         static_cast<const std::uint64_t*>(required_buffer(*column.array, 1, column.name, "data"));
@@ -615,8 +638,7 @@ bool ArrowValidity::IsValid(std::int64_t index) const {
 
 bool ArrowNullableValues::Bit(std::int64_t index) const { return bit_set(data, offset + index); }
 
-ArrowNullableValues arrow_nullable_values(const ArrowColumn& column, std::string_view format) {
-    require_field(*column.field, format, 0, column.name);
+ArrowNullableValues arrow_nullable_values(const ArrowColumn& column) {
     require_layout(*column.array, 2, 0, column.name);
     ArrowNullableValues values;
     values.data = required_buffer(*column.array, 1, column.name, "data");
@@ -632,7 +654,6 @@ std::string_view ArrowLargeStrings::Value(std::int64_t row) const {
 }
 
 ArrowLargeStrings arrow_large_strings(const ArrowColumn& column, ArrowValidity* validity) {
-    require_field(*column.field, "U", 0, column.name);
     require_layout(*column.array, 3, 0, column.name);
     const auto* offsets =
         static_cast<const std::int64_t*>(required_buffer(*column.array, 1, column.name, "offsets"));
@@ -665,10 +686,9 @@ std::int64_t ArrowListValues::End(std::int64_t row) const {
     return offsets != nullptr ? offsets[row + 1] : (row + 1) * list_size;
 }
 
-ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view value_format,
-                                 std::size_t value_size, ArrowValidity* value_validity) {
-    require_field(*column.field, "+L", 1, column.name);
-    const ArrowArray& child = list_child(column, 2, value_format);
+ArrowListValues arrow_large_list(const ArrowColumn& column, std::size_t value_size,
+                                 ArrowValidity* value_validity) {
+    const ArrowArray& child = list_child(column, 2);
     const auto* offsets =
         static_cast<const std::int64_t*>(required_buffer(*column.array, 1, column.name, "offsets"));
     const auto* values =
@@ -693,11 +713,10 @@ ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view val
     return list;
 }
 
-ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::string_view value_format,
-                                      std::size_t value_size, std::int64_t list_size) {
-    require_field(*column.field, "+w:" + std::to_string(list_size), 1, column.name);
+ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::size_t value_size,
+                                      std::int64_t list_size) {
     // A fixed-size list has no offsets: the validity bitmap is its only buffer.
-    const ArrowArray& child = list_child(column, 1, value_format);
+    const ArrowArray& child = list_child(column, 1);
     const auto* values =
         static_cast<const unsigned char*>(required_buffer(child, 1, column.name, "value data"));
     require_no_nulls(*column.array, column.offset, column.length, column.name);
@@ -717,10 +736,10 @@ ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::string_vie
     return list;
 }
 
-ArrowIdentity read_arrow_identity(const ArrowSchema& schema, const ArrowArray& batch) {
+ArrowIdentity read_arrow_identity(const ArrowColumns& columns, const ArrowArray& batch) {
     ArrowIdentity identity;
-    identity.record_indices = arrow_uint64_values(find_arrow_column(schema, batch, "record_index"));
-    identity.titles = arrow_large_strings(find_arrow_column(schema, batch, "title"));
+    identity.record_indices = arrow_uint64_values(columns.Find(batch, "record_index"));
+    identity.titles = arrow_large_strings(columns.Find(batch, "title"));
     return identity;
 }
 

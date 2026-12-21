@@ -206,12 +206,16 @@ struct MutatingStream {
     io::ArrowStream inner;
     std::function<void(ArrowSchema&)> mutate_schema;
     std::function<void(ArrowArray&)> mutate_array;
+    /// End the stream before its first record batch, as a producer of an empty table
+    /// may.
+    bool drop_batches = false;
 
     static io::ArrowStream Wrap(io::ArrowStream inner,
                                 std::function<void(ArrowSchema&)> mutate_schema,
-                                std::function<void(ArrowArray&)> mutate_array) {
-        auto* self =
-            new MutatingStream{std::move(inner), std::move(mutate_schema), std::move(mutate_array)};
+                                std::function<void(ArrowArray&)> mutate_array,
+                                bool drop_batches = false) {
+        auto* self = new MutatingStream{std::move(inner), std::move(mutate_schema),
+                                        std::move(mutate_array), drop_batches};
         io::ArrowStream stream;
         ArrowArrayStream* raw = stream.Get();
         raw->get_schema = &GetSchema;
@@ -234,6 +238,10 @@ struct MutatingStream {
 
     static int GetNext(ArrowArrayStream* stream, ArrowArray* out) {
         auto* self = static_cast<MutatingStream*>(stream->private_data);
+        if (self->drop_batches) {
+            *out = ArrowArray{};
+            return 0;
+        }
         ArrowArrayStream* raw = self->inner.Get();
         const int status = raw->get_next(raw, out);
         if (status == 0 && out->release != nullptr && self->mutate_array) {
@@ -268,6 +276,40 @@ void expect_rejected(const BatchType& batch, std::function<void(ArrowArray&)> mu
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string(error.what()).find(expected), std::string::npos) << error.what();
     }
+}
+
+/// Expect FromArrow of \p batch's schema, changed by \p mutate_schema and followed by no
+/// record batch, to throw std::invalid_argument whose message contains \p expected.
+template <typename BatchType>
+void expect_rejected_without_batches(const BatchType& batch,
+                                     std::function<void(ArrowSchema&)> mutate_schema,
+                                     const std::string& expected) {
+    io::ArrowStream stream =
+        MutatingStream::Wrap(batch.ToArrow(), std::move(mutate_schema), {}, true);
+    try {
+        (void)BatchType::FromArrow(std::move(stream));
+        ADD_FAILURE() << "FromArrow accepted a malformed stream with no record batch";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find(expected), std::string::npos) << error.what();
+    }
+}
+
+/// A schema mutation that appends a uint64 field named \p name to the schema's field
+/// table. \p extra holds the new field and table and must outlive the stream.
+struct ExtraField {
+    ArrowSchema field{};
+    std::vector<ArrowSchema*> table;
+};
+
+std::function<void(ArrowSchema&)> add_field(ExtraField& extra, const char* name) {
+    return [&extra, name](ArrowSchema& s) {
+        extra.field.format = "L";
+        extra.field.name = name;
+        extra.table.assign(s.children, s.children + s.n_children);
+        extra.table.push_back(&extra.field);
+        s.children = extra.table.data();
+        s.n_children = static_cast<std::int64_t>(extra.table.size());
+    };
 }
 
 ArrowArray& column_array(ArrowArray& batch, std::int64_t index) { return *batch.children[index]; }
@@ -789,8 +831,10 @@ TEST(FingerprintArrow, FromArrowRejectsSchemaChildCountsThatDoNotMatchTheType) {
         s.children[2]->n_children = 2;
         s.children[2]->children = s.children;
     });
-    // The record batch's array and its schema must agree on the column count.
-    expect_rejected(dense_batch(), {}, "(record batch)", [](ArrowSchema& s) { s.n_children = 2; });
+    // The record batch's array and its schema must agree on the column count. The schema
+    // gains a column rather than losing one, which the schema check alone would catch.
+    ExtraField extra;
+    expect_rejected(dense_batch(), {}, "(record batch)", add_field(extra, "extra"));
     expect_rejected(dense_batch(), [](ArrowArray& a) { a.n_children = 2; }, "(record batch)");
 }
 
@@ -870,6 +914,67 @@ TEST(FingerprintArrow, AppendingAfterExportLeavesTheExportUnchanged) {
     const auto* exported = static_cast<const std::uint64_t*>(values.buffers[1]);
     EXPECT_EQ(std::vector<std::uint64_t>(exported, exported + 9), words);
     EXPECT_EQ(batch.Size(), 4u);
+}
+
+// A producer may end a stream before its first record batch, as for an empty table. The
+// columns must then be checked against the schema alone.
+
+TEST(FingerprintArrow, AStreamWithoutRecordBatchesReadsAsAnEmptyBatch) {
+    const Batch dense = dense_batch();
+    const Batch dense_back = Batch::FromArrow(MutatingStream::Wrap(dense.ToArrow(), {}, {}, true));
+    EXPECT_EQ(dense_back, Batch(dense.Spec()));
+
+    const SparseBatch sparse = sparse_batch();
+    const SparseBatch sparse_back =
+        SparseBatch::FromArrow(MutatingStream::Wrap(sparse.ToArrow(), {}, {}, true));
+    EXPECT_EQ(sparse_back, SparseBatch(sparse.Spec()));
+
+    const CountBatch count = count_batch();
+    const CountBatch count_back =
+        CountBatch::FromArrow(MutatingStream::Wrap(count.ToArrow(), {}, {}, true));
+    EXPECT_EQ(count_back, CountBatch(count.Spec()));
+}
+
+TEST(FingerprintArrow, AStreamWithoutRecordBatchesHasItsColumnsChecked) {
+    static ArrowSchema dictionary_schema{};
+    auto rename = [](std::int64_t column, const char* name) {
+        return [column, name](ArrowSchema& s) { s.children[column]->name = name; };
+    };
+    auto format = [](ExportNode node, const char* value) {
+        return [node, value](ArrowSchema& s) { node.In(s).format = value; };
+    };
+    auto dictionary = [](ExportNode node) {
+        return [node](ArrowSchema& s) { node.In(s).dictionary = &dictionary_schema; };
+    };
+
+    expect_rejected_without_batches(dense_batch(), rename(2, "other"), "no 'fingerprint' column");
+    expect_rejected_without_batches(dense_batch(), rename(1, "record_index"),
+                                    "'record_index' appears more than once");
+    expect_rejected_without_batches(dense_batch(), format({2, false}, "+w:4"),
+                                    "'fingerprint' has Arrow format");
+    expect_rejected_without_batches(dense_batch(), format({2, true}, "l"),
+                                    "'fingerprint' has Arrow format");
+    expect_rejected_without_batches(dense_batch(), dictionary({2, true}),
+                                    "'fingerprint' is dictionary-encoded");
+    expect_rejected_without_batches(dense_batch(), dictionary({1, false}),
+                                    "'title' is dictionary-encoded");
+
+    expect_rejected_without_batches(sparse_batch(), rename(2, "other"), "no 'indices' column");
+    ExtraField extra;
+    expect_rejected_without_batches(sparse_batch(), add_field(extra, "indices"),
+                                    "'indices' appears more than once");
+    expect_rejected_without_batches(sparse_batch(), format({2, true}, "i"),
+                                    "'indices' has Arrow format");
+    expect_rejected_without_batches(sparse_batch(), dictionary({2, false}),
+                                    "'indices' is dictionary-encoded");
+
+    expect_rejected_without_batches(count_batch(), rename(3, "other"), "no 'counts' column");
+    expect_rejected_without_batches(count_batch(), add_field(extra, "counts"),
+                                    "'counts' appears more than once");
+    expect_rejected_without_batches(count_batch(), format({3, true}, "L"),
+                                    "'counts' has Arrow format");
+    expect_rejected_without_batches(count_batch(), dictionary({3, true}),
+                                    "'counts' is dictionary-encoded");
 }
 
 TEST(FingerprintBatchStorage, CopiesShareStorageUntilOneIsModified) {

@@ -210,12 +210,14 @@ Batch Batch::FromArrow(io::ArrowStream&& stream) {
     const fingerprint::Spec spec = read_spec(reader);
     Batch batch(spec);
     const auto words = static_cast<std::int64_t>(batch.words_per_fingerprint_);
+    const chem::detail::ArrowColumns columns(reader,
+                                             {{"fingerprint", "+w:" + std::to_string(words), "L"}});
     chem::detail::read_arrow_batches(
-        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
-                    std::uint64_t rows_before) {
+        reader, columns,
+        [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+            std::uint64_t rows_before) {
             const auto list = chem::detail::arrow_fixed_size_list(
-                chem::detail::find_arrow_column(reader.Schema(), array, "fingerprint"), "L",
-                sizeof(std::uint64_t), words);
+                columns.Find(array, "fingerprint"), sizeof(std::uint64_t), words);
             for (std::int64_t row = 0; row < array.length; ++row) {
                 chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
                     std::vector<std::uint64_t> row_words = list_row<std::uint64_t>(list, row);
@@ -245,12 +247,13 @@ SparseBatch SparseBatch::FromArrow(io::ArrowStream&& stream) {
     chem::detail::ArrowStreamReader reader(std::move(stream));
     const fingerprint::Spec spec = read_spec(reader);
     SparseBatch batch(spec);
+    const chem::detail::ArrowColumns columns(reader, {{"indices", "+L", "I"}});
     chem::detail::read_arrow_batches(
-        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
-                    std::uint64_t rows_before) {
-            const auto indices = chem::detail::arrow_large_list(
-                chem::detail::find_arrow_column(reader.Schema(), array, "indices"), "I",
-                sizeof(std::uint32_t));
+        reader, columns,
+        [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+            std::uint64_t rows_before) {
+            const auto indices = chem::detail::arrow_large_list(columns.Find(array, "indices"),
+                                                                sizeof(std::uint32_t));
             for (std::int64_t row = 0; row < array.length; ++row) {
                 chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
                     batch.Append(SparseFingerprint(spec, list_row<std::uint32_t>(indices, row)),
@@ -275,15 +278,16 @@ CountBatch CountBatch::FromArrow(io::ArrowStream&& stream) {
     chem::detail::ArrowStreamReader reader(std::move(stream));
     const fingerprint::Spec spec = read_spec(reader);
     CountBatch batch(spec);
+    const chem::detail::ArrowColumns columns(reader,
+                                             {{"indices", "+L", "I"}, {"counts", "+L", "I"}});
     chem::detail::read_arrow_batches(
-        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
-                    std::uint64_t rows_before) {
-            const auto indices = chem::detail::arrow_large_list(
-                chem::detail::find_arrow_column(reader.Schema(), array, "indices"), "I",
-                sizeof(std::uint32_t));
-            const auto counts = chem::detail::arrow_large_list(
-                chem::detail::find_arrow_column(reader.Schema(), array, "counts"), "I",
-                sizeof(std::uint32_t));
+        reader, columns,
+        [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+            std::uint64_t rows_before) {
+            const auto indices = chem::detail::arrow_large_list(columns.Find(array, "indices"),
+                                                                sizeof(std::uint32_t));
+            const auto counts = chem::detail::arrow_large_list(columns.Find(array, "counts"),
+                                                               sizeof(std::uint32_t));
             for (std::int64_t row = 0; row < array.length; ++row) {
                 chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
                     batch.Append(CountFingerprint(spec, list_row<std::uint32_t>(indices, row),

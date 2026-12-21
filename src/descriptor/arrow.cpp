@@ -435,26 +435,42 @@ struct ScalarColumn {
     }
 };
 
-ScalarColumn read_scalar_column(const ArrowSchema& schema, const ArrowArray& array,
-                                const descriptor::Definition& definition) {
-    const auto column = chem::detail::find_arrow_column(schema, array, definition.name);
-    ScalarColumn read;
-    read.kind = definition.value_kind;
-    switch (definition.value_kind) {
+/// The Arrow format of a descriptor batch column of kind \p kind.
+std::string_view scalar_format(ValueKind kind) {
+    switch (kind) {
         case ValueKind::FLOAT:
-            read.values = chem::detail::arrow_nullable_values(column, "g");
-            break;
+            return "g";
         case ValueKind::INT:
-            read.values = chem::detail::arrow_nullable_values(column, "l");
-            break;
+            return "l";
         case ValueKind::BOOL:
-            read.values = chem::detail::arrow_nullable_values(column, "b");
-            break;
+            return "b";
         case ValueKind::STRING:
-            read.strings = chem::detail::arrow_large_strings(column, &read.string_validity);
-            break;
+            return "U";
         default:
             throw std::invalid_argument("Descriptor batch column kind is not scalar.");
+    }
+}
+
+/// The descriptor columns of a descriptor batch's table, one per definition.
+std::vector<chem::detail::ArrowColumnSpec> scalar_columns(const descriptor::Schema& descriptors) {
+    std::vector<chem::detail::ArrowColumnSpec> columns;
+    columns.reserve(descriptors.Size());
+    for (const auto& definition : descriptors.Definitions()) {
+        columns.push_back({definition.name, std::string(scalar_format(definition.value_kind)), ""});
+    }
+    return columns;
+}
+
+/// The column of \p definition in a record batch; \c scalar_columns gave its type.
+ScalarColumn read_scalar_column(const chem::detail::ArrowColumns& columns, const ArrowArray& array,
+                                const descriptor::Definition& definition) {
+    const auto column = columns.Find(array, definition.name);
+    ScalarColumn read;
+    read.kind = definition.value_kind;
+    if (definition.value_kind == ValueKind::STRING) {
+        read.strings = chem::detail::arrow_large_strings(column, &read.string_validity);
+    } else {
+        read.values = chem::detail::arrow_nullable_values(column);
     }
     return read;
 }
@@ -465,15 +481,30 @@ struct DescriptorList {
     chem::detail::ArrowValidity validity;
 };
 
+/// The columns of a segment batch's table: \p index_columns, each a \c large_list<uint32>,
+/// then a \c large_list<float64> per descriptor.
+std::vector<chem::detail::ArrowColumnSpec> segment_columns(
+    std::initializer_list<const char*> index_columns, const descriptor::Schema& descriptors) {
+    std::vector<chem::detail::ArrowColumnSpec> columns;
+    columns.reserve(index_columns.size() + descriptors.Size());
+    for (const char* name : index_columns) {
+        columns.push_back({name, "+L", "I"});
+    }
+    for (const auto& definition : descriptors.Definitions()) {
+        columns.push_back({definition.name, "+L", "g"});
+    }
+    return columns;
+}
+
 /// Every descriptor list column of a segment batch's record batch, in schema order.
-std::vector<DescriptorList> read_descriptor_lists(const ArrowSchema& schema,
+std::vector<DescriptorList> read_descriptor_lists(const chem::detail::ArrowColumns& columns,
                                                   const ArrowArray& array,
                                                   const descriptor::Schema& descriptors) {
     std::vector<DescriptorList> lists(descriptors.Size());
     for (std::size_t column = 0; column < descriptors.Size(); ++column) {
-        lists[column].list = chem::detail::arrow_large_list(
-            chem::detail::find_arrow_column(schema, array, descriptors.Definition(column).name),
-            "g", sizeof(double), &lists[column].validity);
+        lists[column].list =
+            chem::detail::arrow_large_list(columns.Find(array, descriptors.Definition(column).name),
+                                           sizeof(double), &lists[column].validity);
     }
     return lists;
 }
@@ -540,13 +571,15 @@ Batch Batch::FromArrow(io::ArrowStream&& stream) {
     chem::detail::ArrowStreamReader reader(std::move(stream));
     const auto schema = read_schema(reader);
     Batch batch = Batch::Empty(schema);
+    const chem::detail::ArrowColumns checked(reader, scalar_columns(*schema));
     chem::detail::read_arrow_batches(
-        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
-                    std::uint64_t rows_before) {
+        reader, checked,
+        [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+            std::uint64_t rows_before) {
             std::vector<ScalarColumn> columns;
             columns.reserve(schema->Size());
             for (const auto& definition : schema->Definitions()) {
-                columns.push_back(read_scalar_column(reader.Schema(), array, definition));
+                columns.push_back(read_scalar_column(checked, array, definition));
             }
             for (std::int64_t row = 0; row < array.length; ++row) {
                 chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
@@ -588,13 +621,14 @@ AtomBatch AtomBatch::FromArrow(io::ArrowStream&& stream) {
     chem::detail::ArrowStreamReader reader(std::move(stream));
     const auto schema = read_schema(reader);
     AtomBatch batch = AtomBatch::Empty(schema);
+    const chem::detail::ArrowColumns checked(reader, segment_columns({"atom_index"}, *schema));
     chem::detail::read_arrow_batches(
-        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
-                    std::uint64_t rows_before) {
-            const auto atoms = chem::detail::arrow_large_list(
-                chem::detail::find_arrow_column(reader.Schema(), array, "atom_index"), "I",
-                sizeof(std::uint32_t));
-            const auto lists = read_descriptor_lists(reader.Schema(), array, *schema);
+        reader, checked,
+        [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+            std::uint64_t rows_before) {
+            const auto atoms = chem::detail::arrow_large_list(checked.Find(array, "atom_index"),
+                                                              sizeof(std::uint32_t));
+            const auto lists = read_descriptor_lists(checked, array, *schema);
             for (std::int64_t row = 0; row < array.length; ++row) {
                 chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
                     auto indices = list_row<std::uint32_t>(atoms, row);
@@ -626,16 +660,16 @@ BondBatch BondBatch::FromArrow(io::ArrowStream&& stream) {
     chem::detail::ArrowStreamReader reader(std::move(stream));
     const auto schema = read_schema(reader);
     BondBatch batch = BondBatch::Empty(schema);
+    const chem::detail::ArrowColumns checked(reader, segment_columns({"begin", "end"}, *schema));
     chem::detail::read_arrow_batches(
-        reader, [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
-                    std::uint64_t rows_before) {
-            const auto begins = chem::detail::arrow_large_list(
-                chem::detail::find_arrow_column(reader.Schema(), array, "begin"), "I",
-                sizeof(std::uint32_t));
-            const auto ends = chem::detail::arrow_large_list(
-                chem::detail::find_arrow_column(reader.Schema(), array, "end"), "I",
-                sizeof(std::uint32_t));
-            const auto lists = read_descriptor_lists(reader.Schema(), array, *schema);
+        reader, checked,
+        [&](const ArrowArray& array, const chem::detail::ArrowIdentity& identity,
+            std::uint64_t rows_before) {
+            const auto begins =
+                chem::detail::arrow_large_list(checked.Find(array, "begin"), sizeof(std::uint32_t));
+            const auto ends =
+                chem::detail::arrow_large_list(checked.Find(array, "end"), sizeof(std::uint32_t));
+            const auto lists = read_descriptor_lists(checked, array, *schema);
             for (std::int64_t row = 0; row < array.length; ++row) {
                 chem::detail::append_arrow_row(rows_before + static_cast<std::uint64_t>(row), [&] {
                     const auto begin = list_row<std::uint32_t>(begins, row);

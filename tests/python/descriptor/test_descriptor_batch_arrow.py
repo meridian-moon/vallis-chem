@@ -361,6 +361,43 @@ def test_from_arrow_rejects_a_missing_column():
         descriptor.Batch.from_arrow(dropped)
 
 
+def _drop_field(schema: Any, name: str) -> Any:
+    return schema.remove(schema.get_field_index(name))
+
+
+def _retype_field(schema: Any, name: str, arrow_type: Any) -> Any:
+    return schema.set(schema.get_field_index(name), pa.field(name, arrow_type))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda schema: _drop_field(schema, "nAtom"), "no 'nAtom' column"),
+        (lambda schema: schema.append(pa.field("MW", pa.float64())), "'MW' appears more than once"),
+        (lambda schema: _retype_field(schema, "MW", pa.float32()), "'MW' has Arrow format"),
+        (
+            lambda schema: _retype_field(
+                schema, "Source", pa.dictionary(pa.int32(), pa.large_string())
+            ),
+            "dictionary",
+        ),
+    ],
+)
+def test_from_arrow_checks_the_columns_of_a_table_without_record_batches(change, message):
+    schema = pa.table(_scalar_batch()).schema
+    table = pa.Table.from_batches([], schema=change(schema).with_metadata(schema.metadata))
+    assert table.to_batches() == []
+    with pytest.raises(ValueError, match=message):
+        descriptor.Batch.from_arrow(table)
+
+
+def test_a_table_without_record_batches_reads_as_an_empty_batch():
+    schema = pa.table(_scalar_batch()).schema
+    back = descriptor.Batch.from_arrow(pa.Table.from_batches([], schema=schema))
+    assert back.size == 0
+    assert back.schema == _scalar_batch().schema
+
+
 def test_from_arrow_rejects_an_object_without_an_arrow_stream():
     with pytest.raises(TypeError, match="__arrow_c_stream__"):
         descriptor.Batch.from_arrow([1, 2, 3])

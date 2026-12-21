@@ -161,6 +161,16 @@ private:
     std::map<std::string, std::string> metadata_;
 };
 
+/// \brief A column that \c FromArrow reads, and the exact Arrow type it must have.
+struct ArrowColumnSpec {
+    std::string name;
+    /// The column's format, compared whole, so that a list size or an offset or value
+    /// width cannot differ.
+    std::string format;
+    /// A list column's value format; empty for a column that is not a list.
+    std::string value_format;
+};
+
 /// \brief One top-level column of a record batch: its field, its array and the rows of
 /// that array the batch's rows are.
 struct ArrowColumn {
@@ -173,21 +183,49 @@ struct ArrowColumn {
     std::int64_t length = 0;
 };
 
-/// \brief Find the column named \p name in a record batch of \p reader's schema.
+/// \brief The columns a reader needs, checked against a stream's schema once, before any
+/// record batch is read.
 ///
-/// Only the column's length and offset are checked here; the accessors below check its
-/// layout and nulls before reading it.
+/// The schema is checked here and not per record batch because a stream may hold no
+/// record batch at all: an empty table must still be the table its schema says it is.
+/// Every record batch shares the schema, so what each needs checked is only that its
+/// arrays have the layout the schema's types give them, which the accessors below do.
 ///
-/// \throws std::invalid_argument: When no field or more than one field has that name, or
-///     the column has a negative or overflowing length or offset or is shorter than the
-///     batch.
-ArrowColumn find_arrow_column(const ArrowSchema& schema, const ArrowArray& batch,
-                              std::string_view name);
+/// A column "has another type" when its format, or a list's value format, differs in any
+/// character, when the column or a list's value child is dictionary-encoded in its
+/// schema, or when a schema's child count is not the type's (none for a primitive or
+/// string, one for a list). Field names other than the columns', the nullable flag and
+/// metadata do not change the bytes, so they are not checked, and other columns are
+/// ignored.
+class ArrowColumns {
+public:
+    /// \brief Check \p reader's schema for the identity columns (\c record_index, uint64,
+    /// and \c title, large_string) and for \p columns.
+    ///
+    /// \throws std::invalid_argument: When a column is missing, appears more than once
+    ///     or has another type.
+    ArrowColumns(const ArrowStreamReader& reader, const std::vector<ArrowColumnSpec>& columns);
 
-// In the accessors below a column "has another type" when its format, or a list's value
-// format, differs in any character, when the column or a list's value child is
-// dictionary-encoded in its schema or its array, or when a schema's child count is not
-// the type's (none for a primitive or string, one for a list).
+    /// \brief Find column \p name, one of the checked columns, in \p batch, a record batch
+    /// of the reader's stream.
+    ///
+    /// Only the column's length and offset are checked here; the accessors below check
+    /// its layout and nulls before reading it.
+    ///
+    /// \throws std::invalid_argument: When the column has a negative or overflowing length
+    ///     or offset or is shorter than the batch.
+    /// \throws std::logic_error: When \p name is not a checked column.
+    ArrowColumn Find(const ArrowArray& batch, std::string_view name) const;
+
+private:
+    const ArrowSchema* schema_ = nullptr;
+    /// Each checked column's name and index in the schema.
+    std::vector<std::pair<std::string, std::int64_t>> fields_;
+};
+
+// The accessors below read a column that \c ArrowColumns found, so its type is already
+// known to be the one its spec gave; they check that its array has that type's layout
+// (and is not dictionary-encoded) before reading it.
 
 /// \brief Which entries of an array are present.
 ///
@@ -219,17 +257,14 @@ struct ArrowNullableValues {
     bool Bit(std::int64_t index) const;
 };
 
-/// \brief Read a column of fixed-width \p format values ("g", "l" or "b"), which may
-/// hold nulls.
+/// \brief Read a column of fixed-width values ("g", "l" or "b"), which may hold nulls.
 ///
-/// \throws std::invalid_argument: When the column has another type or a malformed
-///     layout.
-ArrowNullableValues arrow_nullable_values(const ArrowColumn& column, std::string_view format);
+/// \throws std::invalid_argument: When the column has a malformed layout.
+ArrowNullableValues arrow_nullable_values(const ArrowColumn& column);
 
 /// \brief Return the values of a \c uint64 column ("L"), starting at its first row.
 ///
-/// \throws std::invalid_argument: When the column has another type, a malformed layout
-///     or a null value.
+/// \throws std::invalid_argument: When the column has a malformed layout or a null value.
 const std::uint64_t* arrow_uint64_values(const ArrowColumn& column);
 
 /// \brief A \c large_string column ("U").
@@ -246,8 +281,8 @@ struct ArrowLargeStrings {
 /// \param column The column.
 /// \param validity When given, null values are allowed and this receives the column's
 ///     validity, indexed by row; otherwise a null value is an error.
-/// \throws std::invalid_argument: When the column has another type, a malformed layout,
-///     bad offsets or a null value that \p validity does not allow.
+/// \throws std::invalid_argument: When the column has a malformed layout, bad offsets
+///     or a null value that \p validity does not allow.
 ArrowLargeStrings arrow_large_strings(const ArrowColumn& column, ArrowValidity* validity = nullptr);
 
 /// \brief The values of a list column, row by row.
@@ -265,24 +300,25 @@ struct ArrowListValues {
     std::int64_t End(std::int64_t row) const;
 };
 
-/// \brief Read a \c large_list column ("+L") of \p value_format values whose elements are
+/// \brief Read a \c large_list column ("+L") of primitive values whose elements are
 /// \p value_size bytes, checking its offsets and that no list is null.
 ///
 /// \param value_validity When given, null values inside the lists are allowed and this
 ///     receives their validity, indexed as \c ArrowListValues indexes the values;
 ///     otherwise a null value is an error.
-/// \throws std::invalid_argument: When the column has another type, a malformed layout,
-///     bad offsets, a null list or a null value that \p value_validity does not allow.
-ArrowListValues arrow_large_list(const ArrowColumn& column, std::string_view value_format,
-                                 std::size_t value_size, ArrowValidity* value_validity = nullptr);
+/// \throws std::invalid_argument: When the column has a malformed layout, bad offsets, a
+///     null list or a null value that \p value_validity does not allow.
+ArrowListValues arrow_large_list(const ArrowColumn& column, std::size_t value_size,
+                                 ArrowValidity* value_validity = nullptr);
 
-/// \brief Read a \c fixed_size_list column ("+w:<list_size>") of \p value_format values
-/// whose elements are \p value_size bytes.
+/// \brief Read a \c fixed_size_list column ("+w:<list_size>") of primitive values whose
+/// elements are \p value_size bytes.
 ///
-/// \throws std::invalid_argument: When the column has another type or list size, a
-///     malformed layout, too few values or a null value.
-ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::string_view value_format,
-                                      std::size_t value_size, std::int64_t list_size);
+/// \param list_size The list size its spec's format gave.
+/// \throws std::invalid_argument: When the column has a malformed layout, too few values
+///     or a null value.
+ArrowListValues arrow_fixed_size_list(const ArrowColumn& column, std::size_t value_size,
+                                      std::int64_t list_size);
 
 /// \brief One record batch's identity columns.
 struct ArrowIdentity {
@@ -293,17 +329,21 @@ struct ArrowIdentity {
 /// \brief Read the \c record_index and \c title columns of a record batch.
 ///
 /// \throws std::invalid_argument: As \c arrow_uint64_values and \c arrow_large_strings.
-ArrowIdentity read_arrow_identity(const ArrowSchema& schema, const ArrowArray& batch);
+ArrowIdentity read_arrow_identity(const ArrowColumns& columns, const ArrowArray& batch);
 
 /// \brief Call \p append_rows for every record batch of \p reader with the batch, its
 /// identity columns and the number of rows before it.
+///
+/// \param columns The columns checked against \p reader's schema, which must be built
+///     before this is called so that a stream of no record batch is checked as well.
 template <typename AppendRows>
-void read_arrow_batches(ArrowStreamReader& reader, AppendRows&& append_rows) {
+void read_arrow_batches(ArrowStreamReader& reader, const ArrowColumns& columns,
+                        AppendRows&& append_rows) {
     ArrowArrayHolder holder;
     std::uint64_t rows_before = 0;
     while (reader.Next(holder)) {
         const ArrowArray& array = holder.array;
-        const ArrowIdentity identity = read_arrow_identity(reader.Schema(), array);
+        const ArrowIdentity identity = read_arrow_identity(columns, array);
         append_rows(array, identity, rows_before);
         rows_before += static_cast<std::uint64_t>(array.length);
     }

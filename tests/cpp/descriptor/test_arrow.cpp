@@ -124,6 +124,19 @@ void expect_rejected(const BatchType& batch, std::function<void(ArrowArray&)> mu
         expected);
 }
 
+/// Expect FromArrow of \p batch's schema, changed by \p mutate_schema and followed by no
+/// record batch, to be rejected with a message containing \p expected.
+template <typename BatchType>
+void expect_rejected_without_batches(const BatchType& batch,
+                                     std::function<void(ArrowSchema&)> mutate_schema,
+                                     const std::string& expected) {
+    expect_invalid(
+        [&] {
+            (void)BatchType::FromArrow(without_batches(batch.ToArrow(), std::move(mutate_schema)));
+        },
+        expected);
+}
+
 constexpr std::int64_t MW = 2;
 constexpr std::int64_t N_ATOM = 3;
 constexpr std::int64_t LIPINSKI = 4;
@@ -539,6 +552,97 @@ TEST(DescriptorBondArrow, ExportLayoutSharingAndRoundTrip) {
     const BondBatch back = BondBatch::FromArrow(batch.ToArrow());
     EXPECT_EQ(back, batch);
     EXPECT_EQ(back.Titles(), batch.Titles());
+}
+
+// ============================================================================
+// Streams with no record batch
+// ============================================================================
+
+// A producer may end a stream before its first record batch, as for an empty table. The
+// columns must then be checked against the schema alone.
+
+TEST(DescriptorArrowWithoutBatches, AValidSchemaReadsAsAnEmptyBatch) {
+    const Batch scalar = scalar_batch();
+    const Batch scalar_back = Batch::FromArrow(without_batches(scalar.ToArrow()));
+    EXPECT_EQ(scalar_back, Batch::Empty(scalar_schema()));
+    EXPECT_EQ(scalar_back.Schema().SchemaId(), scalar.Schema().SchemaId());
+
+    const AtomBatch atoms = atom_batch();
+    const AtomBatch atoms_back = AtomBatch::FromArrow(without_batches(atoms.ToArrow()));
+    EXPECT_EQ(atoms_back, AtomBatch::Empty(segment_schema()));
+    EXPECT_EQ(atoms_back.Schema().SchemaId(), atoms.Schema().SchemaId());
+
+    const BondBatch bonds = bond_batch();
+    const BondBatch bonds_back = BondBatch::FromArrow(without_batches(bonds.ToArrow()));
+    EXPECT_EQ(bonds_back, BondBatch::Empty(segment_schema()));
+    EXPECT_EQ(bonds_back.Schema().SchemaId(), bonds.Schema().SchemaId());
+}
+
+TEST(DescriptorArrowWithoutBatches, ScalarColumnsAreCheckedAgainstTheSchema) {
+    static ArrowSchema dictionary_schema{};
+    const Batch batch = scalar_batch();
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[N_ATOM]->name = "renamed"; }, "no 'nAtom' column");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[0]->name = "other"; }, "no 'record_index' column");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[LIPINSKI]->name = "MW"; },
+        "'MW' appears more than once");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[MW]->format = "f"; }, "'MW' has Arrow format");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[1]->format = "u"; }, "'title' has Arrow format");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[CLASS]->dictionary = &dictionary_schema; },
+        "'Class' is dictionary-encoded");
+}
+
+TEST(DescriptorArrowWithoutBatches, AtomColumnsAreCheckedAgainstTheSchema) {
+    static ArrowSchema dictionary_schema{};
+    const AtomBatch batch = atom_batch();
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[2]->name = "renamed"; }, "no 'atom_index' column");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[4]->name = "charge"; },
+        "'charge' appears more than once");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[4]->children[0]->format = "f"; },
+        "'radius' has Arrow format");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[2]->format = "+l"; },
+        "'atom_index' has Arrow format");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[3]->dictionary = &dictionary_schema; },
+        "'charge' is dictionary-encoded");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[2]->children[0]->dictionary = &dictionary_schema; },
+        "'atom_index' is dictionary-encoded");
+}
+
+TEST(DescriptorArrowWithoutBatches, BondColumnsAreCheckedAgainstTheSchema) {
+    static ArrowSchema dictionary_schema{};
+    const BondBatch batch = bond_batch();
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[3]->name = "renamed"; }, "no 'end' column");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[3]->name = "begin"; },
+        "'begin' appears more than once");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[3]->children[0]->format = "i"; },
+        "'end' has Arrow format");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[5]->format = "+w:1"; }, "'radius' has Arrow format");
+    expect_rejected_without_batches(
+        batch, [](ArrowSchema& s) { s.children[5]->children[0]->dictionary = &dictionary_schema; },
+        "'radius' is dictionary-encoded");
+    // A list type has exactly one child type.
+    expect_rejected_without_batches(
+        batch,
+        [](ArrowSchema& s) {
+            s.children[4]->n_children = 2;
+            s.children[4]->children = s.children;
+        },
+        "'charge' has 2 child types");
 }
 
 // ============================================================================
