@@ -212,6 +212,16 @@ TEST(BondBatchTest, BatchesMultipleSetsIncludingEmpty) {
     EXPECT_EQ(batch.SegmentBondCount(2), 1u);
 }
 
+// The Empty factories are public and SWIG-exposed, so a null schema must raise an
+// argument error (ValueError in Python) instead of being dereferenced.
+TEST(EmptyFactoryTest, RejectsNullSchema) {
+    const std::shared_ptr<const descriptor::Schema> null_schema;
+    EXPECT_THROW(AtomRow::Empty(null_schema), std::invalid_argument);
+    EXPECT_THROW(BondRow::Empty(null_schema), std::invalid_argument);
+    EXPECT_THROW(AtomBatch::Empty(null_schema), std::invalid_argument);
+    EXPECT_THROW(BondBatch::Empty(null_schema), std::invalid_argument);
+}
+
 TEST(AtomBatchTest, RejectsDifferentColumnCount) {
     auto schema = test_schema(); // 2 columns
 

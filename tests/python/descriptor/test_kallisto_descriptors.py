@@ -865,6 +865,21 @@ def test_kallisto_batch_threaded_smoke() -> None:
         assert "sterimol_L" in bond_seg
 
 
+@pytest.mark.parametrize(
+    "factory",
+    [
+        descriptor.AtomRow.empty,
+        descriptor.BondRow.empty,
+        descriptor.AtomBatch.empty,
+        descriptor.BondBatch.empty,
+    ],
+)
+def test_atom_and_bond_empty_reject_none_schema(factory) -> None:
+    """A None schema raises ValueError rather than crashing the interpreter."""
+    with pytest.raises(ValueError, match="schema must not be null"):
+        factory(None)
+
+
 @pytest.mark.skipif(not HAS_OPENEYE, reason="OpenEye not available")
 def test_kallisto_atom_batch_charge_override() -> None:
     """Verify atom descriptor batch charge override matches single-molecule charge override."""

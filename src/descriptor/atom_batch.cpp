@@ -47,11 +47,15 @@ void check_molecule_index(std::size_t molecule, std::size_t molecule_count) {
     }
 }
 
-void validate_schema_match(const std::shared_ptr<const descriptor::Schema>& batch_schema,
-                           const descriptor::Schema& set_schema) {
-    if (!batch_schema) {
+void require_schema(const std::shared_ptr<const descriptor::Schema>& schema) {
+    if (!schema) {
         throw std::invalid_argument("Descriptor schema must not be null.");
     }
+}
+
+void validate_schema_match(const std::shared_ptr<const descriptor::Schema>& batch_schema,
+                           const descriptor::Schema& set_schema) {
+    require_schema(batch_schema);
     if (batch_schema->SchemaId() != set_schema.SchemaId()) {
         throw std::invalid_argument("Descriptor set schema does not match batch schema.");
     }
@@ -92,6 +96,7 @@ AtomRow::AtomRow(std::shared_ptr<const descriptor::Schema> schema,
 }
 
 AtomRow AtomRow::Empty(std::shared_ptr<const descriptor::Schema> schema) {
+    require_schema(schema);
     std::vector<std::vector<std::optional<double>>> empty_columns(schema->Size());
     return {std::move(schema), {}, std::move(empty_columns)};
 }
@@ -134,6 +139,7 @@ BondRow::BondRow(std::shared_ptr<const descriptor::Schema> schema,
 }
 
 BondRow BondRow::Empty(std::shared_ptr<const descriptor::Schema> schema) {
+    require_schema(schema);
     std::vector<std::vector<std::optional<double>>> empty_columns(schema->Size());
     return {std::move(schema), {}, std::move(empty_columns)};
 }
@@ -160,6 +166,7 @@ std::optional<double> BondRow::Value(std::size_t bond, std::size_t column) const
 // AtomBatch implementation
 
 AtomBatch AtomBatch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
+    require_schema(schema);
     AtomBatch batch;
     batch.schema_ = std::move(schema);
     Storage& storage = *batch.storage_;
@@ -297,6 +304,7 @@ bool operator!=(const AtomBatch& lhs, const AtomBatch& rhs) { return !(lhs == rh
 // BondBatch implementation
 
 BondBatch BondBatch::Empty(std::shared_ptr<const descriptor::Schema> schema) {
+    require_schema(schema);
     BondBatch batch;
     batch.schema_ = std::move(schema);
     Storage& storage = *batch.storage_;
