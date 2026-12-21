@@ -8,7 +8,7 @@ namespace {
 
 fingerprint::Spec validate_counted_spec(fingerprint::Spec spec) {
     if (spec.value_type != ValueType::COUNTED) {
-        throw std::invalid_argument("OEFPCount requires counted fingerprint metadata.");
+        throw std::invalid_argument("CountFingerprint requires counted fingerprint metadata.");
     }
     return spec;
 }
@@ -85,7 +85,7 @@ std::uint64_t CountFingerprint::CountDataAddress() const {
 
 void CountFingerprint::ValidateCountedSpec() const {
     if (spec_.value_type != ValueType::COUNTED) {
-        throw std::invalid_argument("OEFPCount requires counted fingerprint metadata.");
+        throw std::invalid_argument("CountFingerprint requires counted fingerprint metadata.");
     }
 }
 
@@ -190,7 +190,7 @@ std::uint64_t CountFingerprint64::CountDataAddress() const {
 
 void CountFingerprint64::ValidateCountedSpec() const {
     if (spec_.value_type != ValueType::COUNTED) {
-        throw std::invalid_argument("OEFPCount64 requires counted fingerprint metadata.");
+        throw std::invalid_argument("CountFingerprint64 requires counted fingerprint metadata.");
     }
 }
 

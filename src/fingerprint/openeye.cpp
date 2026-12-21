@@ -73,12 +73,11 @@ fingerprint::Spec openeye_spec_from_fingerprint(const OEGraphSim::OEFingerPrint&
 
 const OEGraphSim::OEFPTypeBase* resolve_openeye_type(const fingerprint::Spec& spec) {
     if (spec.value_type != ValueType::BINARY) {
-        throw std::invalid_argument(
-            "Only binary OEFP fingerprints can be exported to OEFingerPrint.");
+        throw std::invalid_argument("Only binary fingerprints can be exported to OEFingerPrint.");
     }
     if (spec.source_name != "OpenEye") {
         throw std::invalid_argument(
-            "OEFP spec does not contain OpenEye fingerprint type metadata.");
+            "Fingerprint spec does not contain OpenEye fingerprint type metadata.");
     }
 
     if (!spec.source_type.empty()) {

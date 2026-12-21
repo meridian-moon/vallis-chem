@@ -409,7 +409,8 @@ std::vector<std::uint32_t> compute_feature_invariants(const OEChem::OEMolBase& m
     for (const auto& pattern : FEATURE_PATTERNS) {
         OEChem::OESubSearch subsearch(pattern.smarts);
         if (!subsearch) {
-            throw std::runtime_error(std::string("Invalid OEFP feature SMARTS: ") + pattern.smarts);
+            throw std::runtime_error(std::string("Invalid Morgan feature SMARTS: ") +
+                                     pattern.smarts);
         }
         // Feature aromaticity is perceived on the search molecule by
         // OEPrepareSearch; this is intentionally independent of the IsAromatic()

@@ -20,7 +20,7 @@ namespace vallis::chem::fingerprint {
 Batch::Batch(fingerprint::Spec spec)
     : spec_(std::move(spec)), words_per_fingerprint_(dense_word_count(spec_.size_bits)) {
     if (spec_.value_type != ValueType::BINARY) {
-        throw std::invalid_argument("OEFPBatch supports binary fingerprints only.");
+        throw std::invalid_argument("Batch supports binary fingerprints only.");
     }
 }
 

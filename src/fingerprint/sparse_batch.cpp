@@ -19,7 +19,7 @@ namespace {
 
 fingerprint::Spec validate_sparse_batch_spec(fingerprint::Spec spec) {
     if (spec.value_type != ValueType::BINARY) {
-        throw std::invalid_argument("OEFPSparseBatch supports binary fingerprints only.");
+        throw std::invalid_argument("SparseBatch supports binary fingerprints only.");
     }
     return spec;
 }

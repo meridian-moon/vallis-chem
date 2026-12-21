@@ -1224,7 +1224,7 @@ def to_openeye(fp: Fingerprint) -> Any:
 
     spec = fp.spec
     if spec.value_type != ValueType_BINARY or spec.source_name != "OpenEye":
-        raise ValueError("OEFP spec does not contain OpenEye fingerprint type metadata.")
+        raise ValueError("Fingerprint spec does not contain OpenEye fingerprint type metadata.")
 
     fp_type = None
     if spec.source_type:

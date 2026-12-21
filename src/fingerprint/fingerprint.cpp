@@ -44,7 +44,7 @@ std::uint64_t count_words(const std::vector<std::uint64_t>& words) {
 
 fingerprint::Spec validate_binary_spec(fingerprint::Spec spec) {
     if (spec.value_type != ValueType::BINARY) {
-        throw std::invalid_argument("OEFP currently supports binary fingerprints only.");
+        throw std::invalid_argument("Fingerprint supports binary fingerprints only.");
     }
     return spec;
 }
@@ -160,7 +160,7 @@ void Fingerprint::MaskUnusedBits() {
 
 void Fingerprint::ValidateBinarySpec() const {
     if (spec_.value_type != ValueType::BINARY) {
-        throw std::invalid_argument("OEFP currently supports binary fingerprints only.");
+        throw std::invalid_argument("Fingerprint supports binary fingerprints only.");
     }
 }
 
