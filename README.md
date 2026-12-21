@@ -1,11 +1,11 @@
 # vallis-chem
 
-Molecule I/O and molecule health checks on the
-[OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
+Molecule I/O, molecule health checks, fingerprints, descriptors and similarity
+on the [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides two modules in the `vallis.chem` package:
+vallis-chem provides five modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -16,14 +16,28 @@ vallis-chem provides two modules in the `vallis.chem` package:
   (1987) and aromatic rings and conjugated groups that are not planar.
   Assessments combine into suites, every result serializes to JSON, and
   findings can be located, annotated onto the molecule and drawn.
+- **fingerprint** generates RDKit-compatible Morgan, atom pair and
+  topological torsion fingerprints (dense binary, sparse binary and counted)
+  and stores them in batches.
+- **descriptor** computes Mordred-compatible and RDKit-compatible named
+  descriptors, OpenEye molecular properties, and kallisto atom and bond
+  descriptors, alone or merged through one calculator.
+- **similarity** compares fingerprints and descriptor rows with scalar,
+  query-to-batch (`cdist`) and SciPy-compatible condensed (`pdist`) kernels.
+
+Fingerprint and descriptor batches are built from io readers on worker
+threads, keep each molecule's title and record index, and export to Arrow
+without copying; io reads and writes them as Parquet and Arrow IPC files.
 
 The `mol_doctor` command runs the assessments on structure files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
-vallis-chem starts at version 0.1.0 and is built from oeio 0.7.6 and the
-chemistry half of oehealth 0.4.0. See [CHANGELOG.md](CHANGELOG.md).
+vallis-chem 0.2.0 is built from oeio 0.7.6, the chemistry half of oehealth
+0.4.0 and oefp 0.3.0. oefp's names map to vallis-chem's in
+[`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Install from PyPI
 
@@ -39,6 +53,11 @@ pip install vallis-chem
 
 `--upgrade` replaces an older `openeye-toolkits` already in the environment.
 
+pyarrow is optional. vallis-chem carries its own private Arrow C++ and hands
+tables over through the Arrow PyCapsule interface (`__arrow_c_stream__`), so
+any pyarrow from version 14 on and polars read its batches and tables, and
+neither is a dependency.
+
 ## Prerequisites
 
 - OpenEye C++ SDK (headers; the libraries come from the Python wheel below)
@@ -51,19 +70,26 @@ pip install vallis-chem
 - Python >= 3.11
 - patchelf on Linux, so editable builds can add the OpenEye library
   directories to the extensions' RPATH
+- Network access for the first build in a new build directory, which
+  downloads Apache Arrow C++ 26.0.1 and compiles it as a static library (this
+  takes several minutes). Set `VALLIS_ARROW_PREFIX` to a directory that
+  already holds that build (for example `build/arrow-prefix`) to reuse it.
 
 ## Install and build
 
 ### 1. Create the environment
 
 Each checkout has its own virtual environment. Install `openeye-toolkits` into
-it from OpenEye's package index alone, then pytest and the command line
-dependencies (click, rich, rich-click) from PyPI:
+it from OpenEye's package index alone, then numpy, the command line
+dependencies (click, rich, rich-click) and pytest from PyPI. The conformance
+tests also use pyarrow, polars, RDKit, SciPy and scikit-learn, and skip what
+is not installed; none of them is a runtime dependency.
 
 ```bash
 uv venv --python 3.12
 uv pip install --upgrade "openeye-toolkits>=2026.1" --index-url https://pypi.anaconda.org/openeye/simple
-uv pip install pytest click rich rich-click
+uv pip install numpy click rich rich-click pytest
+uv pip install pyarrow polars rdkit scipy scikit-learn   # optional, for the tests
 ```
 
 Configure through a `CMakeUserPresets.json` (gitignored) that inherits a
@@ -96,7 +122,8 @@ cmake --preset local
 cmake --build --preset local
 ```
 
-The build writes the extensions (`_io_ext`, `_health_ext`), their SWIG
+The build writes the extensions (`_io_ext`, `_health_ext`,
+`_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`), their SWIG
 proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -136,6 +163,7 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_BUILD_BENCHMARKS` | OFF | Build the benchmarks |
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
+| `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; an existing build of the pinned version there is reused |
 
 ## io
 
@@ -207,8 +235,10 @@ with io.write("prepared.sdf") as writer:
 ```
 
 Reading and writing take a `ReaderConfig` or `WriterConfig` for input and
-output flavors, the format and the thread count. Single molecules convert to
-and from `bytes` and `str` without touching the filesystem:
+output flavors and the format. Their `num_threads` fields are not used: the
+OEChem handler reads and writes with a single thread whatever they hold. Single
+molecules convert to and from `bytes` and `str` without touching the
+filesystem:
 
 ```python
 mol = oechem.OEGraphMol()
@@ -385,6 +415,348 @@ view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
 view.depict_2d(complex_mol, result, residue=("A", 201))
 ```
 
+## fingerprint
+
+```python
+from openeye import oechem
+from vallis.chem import fingerprint, similarity
+
+mol = oechem.OEGraphMol()
+oechem.OESmilesToMol(mol, "CC(=O)OC1=CC=CC=C1C(=O)O")  # aspirin
+
+# An RDKit-compatible Morgan fingerprint
+fp = fingerprint.morgan(mol, radius=2, num_bits=2048)
+print(fp.popcount)
+print(fp.words[:4])
+
+print(similarity.compare(fp, fp, similarity.Metric.tanimoto()))
+```
+
+A generator object fixes the options once, for many molecules and for batch
+builds:
+
+```python
+smiles = ["c1ccccc1", "c1ccc(O)cc1", "CC(=O)O"]
+mols = []
+for smi in smiles:
+    m = oechem.OEGraphMol()
+    oechem.OESmilesToMol(m, smi)
+    mols.append(m)
+
+generator = fingerprint.MorganGenerator(radius=2, num_bits=2048)
+fps = [generator.fingerprint(m) for m in mols]
+batch = fingerprint.Batch.from_fingerprints(fps)
+
+# The same batch in one call
+batch = fingerprint.Batch.from_molecules(mols, generator)
+distances = similarity.pdist(batch, similarity.Metric.jaccard())
+```
+
+`Batch`, `SparseBatch` and `CountBatch` hold dense binary, sparse binary and
+folded count fingerprints. Each has `from_fingerprints`, `from_molecules` and
+`from_reader` (see "Fingerprints and descriptors from files"), `titles()` and
+`record_indices()`, and read-only numpy views of its storage (`Batch.words`,
+`SparseBatch.indices`, `CountBatch.indices` and `counts`). A view is a
+snapshot: appending to the batch afterwards copies the storage once and leaves
+the view as it was. The generators are `MorganGenerator`, `AtomPairGenerator`
+and `TopologicalTorsionGenerator`; in C++ they derive from
+`fingerprint::Generator`, which batch builds take.
+
+Sparse and counted fingerprints:
+
+```python
+folded_count = fingerprint.morgan_count(mol)
+sparse_binary = fingerprint.morgan_sparse(mol)
+atom_pair_count = fingerprint.atom_pair_sparse_count(mol)
+
+print(folded_count.indices[:5])
+print(folded_count.counts[:5])
+print(sparse_binary.indices[:5])
+print(atom_pair_count.total_count)
+```
+
+Morgan bit provenance:
+
+```python
+result = fingerprint.morgan_with_mapping(mol)
+print(result.fingerprint.popcount)
+print(result.mapping.bit_info())
+```
+
+OpenEye fingerprints convert both ways:
+
+```python
+from openeye import oegraphsim
+
+ethanol = oechem.OEGraphMol()
+oechem.OESmilesToMol(ethanol, "CCO")
+
+oe_fp = oegraphsim.OEFingerPrint()
+oegraphsim.OEMakeCircularFP(oe_fp, ethanol)
+
+fp = fingerprint.from_openeye(oe_fp)
+round_tripped = fingerprint.to_openeye(fp)
+print(oegraphsim.OETanimoto(oe_fp, round_tripped))
+```
+
+The same in C++:
+
+```cpp
+#include "vallis/chem/fingerprint.h"
+#include "vallis/chem/similarity.h"
+
+#include <oechem.h>
+#include <iostream>
+
+using namespace vallis::chem;
+
+int main() {
+    OEChem::OEGraphMol mol_a;
+    OEChem::OEGraphMol mol_b;
+    OEChem::OESmilesToMol(mol_a, "c1ccccc1");
+    OEChem::OESmilesToMol(mol_b, "c1ccc(O)cc1");
+
+    fingerprint::MorganGenerator generator;
+    fingerprint::Fingerprint fp_a = generator.Fingerprint(mol_a);
+    fingerprint::Fingerprint fp_b = generator.Fingerprint(mol_b);
+
+    std::cout << similarity::compare(fp_a, fp_b, similarity::Metric::Tanimoto()) << "\n";
+    return 0;
+}
+```
+
+| Family | Outputs | Notes |
+|--------|---------|-------|
+| Morgan | Folded binary, folded count, sparse binary, sparse count | Bit mapping is available for all Morgan outputs |
+| Atom pair | Folded binary, folded count, sparse binary, sparse count | Topological: uses graph distances |
+| Topological torsion | Folded binary, folded count, sparse binary, sparse count | |
+| OpenEye | `OEFingerPrint` import and export | Numeric type metadata is kept when available |
+
+Morgan computes ECFP-style fingerprints by default and FCFP-style ones with
+`use_features=True` (Donor, Acceptor, Aromatic, Halogen, Basic, Acidic, as
+RDKit defines them): `fingerprint.morgan(mol, radius=2)` is ECFP4 and
+`fingerprint.morgan(mol, radius=2, use_features=True)` is FCFP4. All three
+families encode chirality as RDKit does with `use_chirality=True`, read
+directly from OpenEye molecules; OpenEye and RDKit represent some stereo
+differently, so the encodings can differ.
+
+## descriptor
+
+Mordred-compatible named descriptors:
+
+```python
+from openeye import oechem
+from vallis.chem import descriptor
+
+mol = oechem.OEGraphMol()
+oechem.OESmilesToMol(mol, "CCO")
+
+row = descriptor.mordred(mol)
+schema = row.schema
+
+print(schema.schema_id)
+print(row["MW"])
+print(row["GeomDiameter"])  # None unless the input already has 3D coordinates
+
+requires_3d = [
+    definition.name
+    for definition in schema.definitions
+    if definition.prerequisites & descriptor.PREREQUISITE_COORDINATES_3D
+]
+print(len(requires_3d))
+```
+
+Descriptor calculation never generates 2D or 3D coordinates. A descriptor that
+needs coordinates the molecule does not have is missing (`None` in Python).
+
+RDKit-compatible named descriptors:
+
+```python
+aspirin = oechem.OEGraphMol()
+oechem.OESmilesToMol(aspirin, "CC(=O)OC1=CC=CC=C1C(=O)O")
+
+row = descriptor.rdkit(aspirin)
+print(len(row.schema.names))    # 213 native RDKit 2D descriptors
+print(row["MolWt"])             # 180.157...
+print(row["TPSA"])              # 63.6
+print(row["NumAromaticRings"])  # 1
+print(row["MolLogP"])           # Wildman-Crippen SLogP
+print(row["qed"])               # 0.550...
+```
+
+213 of RDKit's 2D descriptors are computed natively and match RDKit 2026.03.3
+within per-descriptor tolerance tiers. RDKit is a test-time conformance
+oracle, not a runtime dependency. Four of RDKit's 217 descriptors are left
+out: three VSA bins that are always zero by construction (`SMR_VSA8`,
+`SlogP_VSA9`, `EState_VSA11`) and `SPS` (`SpacialScore`), whose value depends
+on RDKit's aromaticity perception, which differs from OpenEye's on some
+conjugated ring systems.
+
+A `Calculator` computes batches from one or more sources (`MordredSource`,
+`RDKitSource`, `PropertySource`), optionally narrowed to some columns:
+
+```python
+smiles = ["c1ccccc1", "c1ccc(O)cc1", "CC(=O)O"]
+mols = []
+for smi in smiles:
+    m = oechem.OEGraphMol()
+    oechem.OESmilesToMol(m, smi)
+    mols.append(m)
+
+calc = descriptor.Calculator([descriptor.RDKitSource()])
+batch = calc.calculate_batch(mols)
+print(batch.size)               # 3
+print(batch[0]["MolLogP"], batch[0]["NumHAcceptors"])
+```
+
+The Mordred and RDKit sources share many descriptor names (`BalabanJ`, `Chi0`
+and `TPSA`, for example), so registering both whole raises a name-collision
+error. Select the columns you want from one of them:
+
+```python
+calc = descriptor.Calculator([
+    descriptor.PropertySource(),
+    (descriptor.RDKitSource(), ["MolLogP", "TPSA", "qed"]),
+])
+print("MolLogP" in calc.schema.names)  # True
+```
+
+Sources merge by canonical identity, and the first registered source wins:
+
+```python
+calc = descriptor.Calculator([
+    descriptor.MordredSource(),
+    descriptor.PropertySource(),
+])
+
+# Mordred is registered first, so its MW and nHBAcc are kept and the
+# property source's MolecularWeight and HBA, which mean the same, are
+# dropped. XLogP has no Mordred equivalent and is kept.
+print("MW" in calc.schema.names)               # True
+print("MolecularWeight" in calc.schema.names)  # False
+print("HBA" in calc.schema.names)              # False
+print("XLogP" in calc.schema.names)            # True
+
+batch = calc.calculate_batch(mols)
+print(batch.size)
+print(list(batch.schema.names)[:5])
+```
+
+A descriptor `Batch` reads as rows and columns:
+
+```python
+for row in batch:                  # rows as {name: value} dictionaries
+    print(row["MW"], row["XLogP"])
+print(batch[0]["MW"])
+
+columns = batch.to_dict()          # {name: [value, ...]}
+print(columns["MW"])
+rows = batch.to_records()          # [{name: value}, ...]
+print(rows[0]["MW"])
+
+combined = batch + batch           # same schema, rows appended
+print(combined.size)
+```
+
+kallisto atom and bond descriptors need molecules that already have 3D
+coordinates:
+
+```python
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(
+    oechem.oemolistream("tests/data/descriptor/kallisto_panel/ethane.sdf"), mol
+)
+
+# Per atom: coordination numbers (cn_erf, cn_cov, cn_exp), proximity (prox),
+# EEQ partial charge (eeq), dynamic polarizability (alp) and van der Waals
+# radii (vdw_rahm, vdw_truhlar)
+atoms = descriptor.kallisto_atoms(mol)
+print(atoms.atom_count)            # 8 atoms in ethane
+print(atoms["eeq"])                # EEQ partial charges (e)
+print(atoms.cn_erf)                # columns are attributes too
+
+# Per directed bond: Sterimol L, B1 and B5
+bonds = descriptor.kallisto_bonds(mol)
+print(bonds.bond_count)            # 14 directed bonds in ethane
+print(bonds["sterimol_L"])         # Bohr
+
+print(descriptor.kallisto_atom_schema().names)
+print(descriptor.kallisto_bond_schema().names)
+
+L, B1, B5 = descriptor.kallisto_sterimol(mol, 0, 1)  # the C-C bond
+print(f"Sterimol L={L:.3f} B1={B1:.3f} B5={B5:.3f}")
+
+# Batches hold one segment per molecule
+mols = []
+for name in ["methane.sdf", "ethane.sdf", "methanethiol.sdf"]:
+    m = oechem.OEGraphMol()
+    oechem.OEReadMolecule(
+        oechem.oemolistream(f"tests/data/descriptor/kallisto_panel/{name}"), m
+    )
+    mols.append(m)
+
+atom_batch = descriptor.kallisto_atom_batch(mols)
+bond_batch = descriptor.kallisto_bond_batch(mols)
+print(len(atom_batch))                   # 3 segments
+print(len(atom_batch[0]["eeq"]))         # 5 atoms in methane
+print(len(bond_batch[1]["sterimol_L"]))  # 14 directed bonds in ethane
+```
+
+A molecule without 3D coordinates, or with an atom whose atomic number is
+above 86, gives empty atom and bond results. Values are in kallisto's atomic
+units: coordination numbers and proximity are dimensionless, EEQ charges are
+in elementary charges (e), polarizabilities in cubic Bohr, and van der Waals
+radii and Sterimol parameters in Bohr. The port reproduces kallisto 1.0.10's
+parameter tables and numerical methods; kallisto is a test-time conformance
+oracle, not a runtime dependency (https://github.com/AstraZeneca/kallisto).
+
+| Family | Output | Notes |
+|--------|--------|-------|
+| Mordred-compatible | Named descriptor rows | The full Mordred 1.2.0 schema; values not implemented or not available are missing |
+| RDKit-compatible | Named descriptor rows | 213 of RDKit's 2D descriptors, matched to RDKit within tolerance |
+| OpenEye properties | Named descriptor rows | Molecular weights, atom counts, topological PSA, XLogP, Lipinski donors and acceptors, and others |
+| Morgan | Counted integer-key rows | Unfolded Morgan environment identifiers |
+| Atom pair | Counted string-key rows | Graph shortest-path distances; no coordinates needed |
+| Topological torsion | Counted string-key rows | |
+| kallisto | Per-atom and per-bond values | Coordination numbers, EEQ charges, polarizabilities, van der Waals radii, Sterimol; needs 3D coordinates |
+
+## similarity
+
+`compare` scores two fingerprints or descriptor rows, `cdist` compares every
+row of one batch with every row of another, and `pdist` returns SciPy's
+condensed pairwise form for one batch. The batch kernels run on a thread pool
+(`num_threads`, 0 for the default).
+
+```python
+from openeye import oechem
+from vallis.chem import descriptor, fingerprint, similarity
+
+mols = []
+for smi in ["c1ccccc1", "c1ccc(O)cc1", "CC(=O)O"]:
+    mol = oechem.OEGraphMol()
+    oechem.OESmilesToMol(mol, smi)
+    mols.append(mol)
+
+a = fingerprint.morgan(mols[0])
+b = fingerprint.morgan(mols[1])
+print(similarity.compare(a, b, similarity.Metric.tanimoto()))
+
+generator = fingerprint.MorganGenerator()
+library = fingerprint.Batch.from_molecules(mols, generator)
+query = fingerprint.Batch.from_molecules(mols[:1], generator)
+print(similarity.cdist(query, library, similarity.Metric.tanimoto()))  # 1 x 3
+print(similarity.pdist(library, similarity.Metric.jaccard(), num_threads=4))
+
+# Descriptor batches compare numerically on the columns you name
+rdkit = descriptor.Calculator([descriptor.RDKitSource()]).calculate_batch(mols)
+print(similarity.pdist(rdkit, similarity.Metric.euclidean(), columns=["MolLogP", "TPSA"]))
+```
+
+`Metric` has binary set metrics (Tanimoto, Jaccard, Dice, Tversky and others)
+and numeric distances (Euclidean, Manhattan, Minkowski, standardized
+Euclidean, Mahalanobis, Canberra and others). `pdist` and `cdist` take any
+fingerprint or descriptor batch, whichever extension built it.
+
 ## Fingerprints and descriptors from files
 
 `fingerprint.Batch.from_reader` and `descriptor.Calculator.calculate_batch`
@@ -440,6 +812,77 @@ For lenient formats such as SDF, OEChem skips a malformed record without
 reporting it. Record indices count the records OEChem returned, so a record it
 silently skips takes no index, and the indices after it are one lower than the
 record's position in the file.
+
+## Tables
+
+Every batch type (`fingerprint.Batch`, `SparseBatch`, `CountBatch`,
+`descriptor.Batch`, `AtomBatch`, `BondBatch`) is an Arrow stream: it
+implements `__arrow_c_stream__`, and `from_arrow` rebuilds it from any object
+that does. `io.write_table` and `io.read_table` write and read Parquet
+(`.parquet`) and Arrow IPC (`.arrow`, `.feather`) files in C++, with the GIL
+released, so tables need no pyarrow:
+
+```python
+from vallis.chem import descriptor, fingerprint, io
+
+fps = fingerprint.Batch.from_reader(
+    io.read("tests/data/STI_ideal.sdf"), fingerprint.MorganGenerator()
+)
+props = descriptor.Calculator([descriptor.PropertySource()]).calculate_batch(
+    io.read("tests/data/STI_ideal.sdf")
+)
+
+io.write_table("descriptors.parquet", props)  # zstd by default
+io.write_table("fingerprints.arrow", fps, compression="lz4")
+
+again = descriptor.Batch.from_arrow(io.read_table("descriptors.parquet"))
+print(again.titles(), again.record_indices())
+```
+
+pyarrow and polars read batches and table files directly:
+
+```python
+import polars as pl
+import pyarrow as pa
+
+table = pa.table(props)       # record_index, title, then one column per descriptor
+frame = pl.from_arrow(pa.table(fps))
+plain = pa.table(io.read_table("fingerprints.arrow"))
+io.write_table("frame.parquet", frame)   # any __arrow_c_stream__ object
+```
+
+`io.read_table` returns a stream that can be consumed once. Every exported
+table has one row per molecule and starts with `record_index` (uint64) and
+`title` (large_string). Dense fingerprints are a `fixed_size_list<uint64>`
+column of words, sparse and count fingerprints `large_list` columns, descriptor
+values one float64, int64, bool or string column each, and kallisto atom and
+bond batches one row per molecule with list columns. The fingerprint spec and
+the descriptor schema are kept in the schema metadata under `vallis.*` keys, so
+a round trip through a file is lossless. Batches of counted-key descriptor
+rows cannot be exported.
+
+Export does not copy fingerprint storage, titles, record indices, float64 and
+int64 descriptor columns or kallisto lists: the Arrow buffers point at the
+batch's memory and keep it alive. Descriptor validity bitmaps and bool and
+string columns are packed into new buffers on every export. `from_arrow`
+copies.
+
+Tables written by oefp 0.3 read as plain tables, but `from_arrow` raises on
+them, because they carry `oefp.*` metadata instead of `vallis.*`.
+
+The same in C++:
+
+```cpp
+#include "vallis/chem/descriptor.h"
+#include "vallis/chem/io.h"
+
+using namespace vallis::chem;
+
+descriptor::Calculator calc({descriptor::SourceEntry(std::make_shared<descriptor::PropertySource>())});
+descriptor::Batch batch = calc.CalculateBatch(io::read("tests/data/STI_ideal.sdf"));
+io::write_table("descriptors.parquet", batch.ToArrow());
+descriptor::Batch again = descriptor::Batch::FromArrow(io::read_table("descriptors.parquet"));
+```
 
 ## Command line
 
@@ -521,17 +964,23 @@ that version.
 ## Project layout
 
 ```
-include/vallis/chem/io/          io public headers (version.h holds the version macros)
-include/vallis/chem/health/      health public headers
-src/io/, src/health/             Library sources
-swig/                            io.i, health.i, openeye_typemaps.i
+include/vallis/chem/<module>.h   Umbrella header of each module
+include/vallis/chem/<module>/    Public headers of io, health, fingerprint, descriptor, similarity
+                                 (io/version.h holds the version macros)
+include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
+src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
+                                 Arrow export and helpers shared by the modules
+swig/                            One .i file per module, and openeye_typemaps.i
+cmake/VallisArrow.cmake          The private static Arrow build
 python/vallis/chem/              The Python package and its build outputs
-tests/cpp/, tests/python/        GoogleTest and pytest suites
+tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per module
+benchmarks/                      Benchmarks per module; results/ holds recorded runs
+examples/                        Notebooks (examples/fingerprint/getting_started.ipynb)
 ```
 
 ## Adding a module
 
-A module (`io`, `health`) is a C++ namespace `vallis::chem::<module>` built into
+A module (`io`, `health`, `fingerprint`, `descriptor`, `similarity`) is a C++ namespace `vallis::chem::<module>` built into
 `libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 

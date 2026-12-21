@@ -77,8 +77,10 @@ Mordred timeouts (60 s) by index (ChEMBL ID, heavy atoms): 80 (CHEMBL438541,
 
 On the 240-record prefix a single-threaded descriptor run costs about 695 s
 for Mordred and 129 s for RDKit (sums of the per-molecule times, with index 80
-counted at its measured 78 s for Mordred). Descriptor builds on all 100,000
-records are not attempted.
+counted at its measured 78 s for Mordred). These sums, and the per-molecule
+costs above, come from a Debug build of oefp; in Release, vallis-chem takes
+42.4 s and 8.8 s (`benchmarks/results/2026-12-fingerprint-integration.md`).
+Descriptor builds on all 100,000 records are not attempted.
 
 oefp's descriptor batch build uses its default threading (all 14 cores; CPU time
 over wall time is about 8.5). Those rows are what oefp does by default; they

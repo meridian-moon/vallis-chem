@@ -120,7 +120,7 @@ package directory is not on `sys.path`.
 Other renamed paths: the entry-point group `vallis.chem.MolIO.plugins` becomes
 `vallis.chem.io.plugins`; `vallis.chem.MolHealth.cli` becomes
 `vallis.chem.health.cli`; `vallis.chem.MolHealth.view` becomes
-`vallis.chem.health.view`. The console script `molhealth` keeps its name: a
+`vallis.chem.health.view`. The console script `mol_doctor` keeps its name: a
 command on `PATH` needs a distinctive name, and `health` alone is too generic.
 
 ### Rename table: io and health
@@ -203,14 +203,15 @@ The complete mapping is `2026-12-17-fingerprint-integration-api-map.tsv`,
 beside this spec. It has one row for every public type, type alias, free
 function, comparison operator, constant, parameter table and macro in oefp's
 C++ headers at `df00397` (include guards excepted) and for every name in
-oefp's Python `__all__` (318 rows), each with its destination and a
-disposition: `renamed` (236), `replaced` (18: the Arrow functions, now
+oefp's Python `__all__` (342 rows), each with its destination and a
+disposition: `renamed` (238), `replaced` (18: the Arrow functions, now
 `ToArrow`/`FromArrow` and `io::read_table`/`io::write_table`), `internal`
-(52: moved to a `detail` namespace, not public API) or `removed` (12, each
+(73: moved to a `detail` namespace, not public API) or `removed` (13, each
 with its reason). The
-removals are the five Python `distance_atom_pair_*` functions and
-`DISTANCE_ATOM_PAIR_PREREQUISITES` (they only raised "not implemented"), and
-six Python aliases that duplicated another name: `TopologicalAtomPairGenerator`
+removals are the five Python `distance_atom_pair_*` functions,
+`DISTANCE_ATOM_PAIR_PREREQUISITES` and its C++ counterpart
+`kDistanceAtomPairPrerequisites` (they only described or raised "not
+implemented"), and six Python aliases that duplicated another name: `TopologicalAtomPairGenerator`
 and the five `topological_atom_pair_*` functions, which called the
 `atom_pair_*` functions with the same arguments. `AtomPairGenerator` also loses
 its `use_2d` option, whose only other value raised "not implemented". Where
@@ -303,10 +304,13 @@ segment), including molecules with zero atoms or bonds.
   the standard allows that call to return 0. The queue holds at most
   `3 * threads` chunks, so memory stays bounded.
 - Output is identical whatever the thread count.
-- io's `ReaderConfig.num_threads` already turns on OEChem's own threaded
-  parsing. The benchmarks measure with and without it. Parallel parsing of
-  raw records by vallis-chem is not in phase 1; a `BACKLOG.md` item is added
-  only if the benchmarks show the reader is the limit.
+- io's `ReaderConfig.num_threads` has no effect: `src/io/oechem_handler.cpp`
+  never reads it and always reads with a single-threaded `oemolistream`.
+  (This spec first said it turned on OEChem's threaded parsing; the Task 26
+  benchmarks found builds with 0 and 4 time the same, and `oemolithread` read
+  directly was no faster.) A `BACKLOG.md` item records it. Parallel parsing
+  of raw records by vallis-chem is not in phase 1; the benchmarks put the
+  best file-to-Morgan setting at 98% of the parse-only ceiling.
 
 ### Errors
 
@@ -368,7 +372,8 @@ segment), including molecules with zero atoms or bonds.
 - Layouts:
   - `descriptor::Batch`: one column per descriptor, typed float64, int64,
     bool or string by the definition's value type, as oefp's Arrow export does
-    today. Counted-key rows keep oefp's current Arrow layout.
+    today. Batches of counted-key rows cannot be exported, as in oefp, whose
+    export took scalar columns only.
   - `fingerprint::Batch`: one `fingerprint` column of
     `fixed_size_list<uint64, words>` over the existing words.
   - `fingerprint::SparseBatch`: an `indices` column of `large_list<uint32>`.
@@ -407,12 +412,19 @@ segment), including molecules with zero atoms or bonds.
 - The few methods that change a built batch (oefp's `Append` and `Reserve*`)
   copy the storage first when it is shared.
 - What export does per batch type: fingerprint batches, titles, record
-  indices, descriptor value columns and atom/bond lists are exported without
-  copying, so their export time does not grow with the row count. Descriptor
-  validity stays one byte per entry inside the batch and is packed into an
-  Arrow bitmap on export, a linear pass over the validity bytes alone (one bit
-  written per byte read). Changing the stored layout waits until the
-  benchmarks show the pass matters.
+  indices, descriptor float64 and int64 value columns and atom/bond lists are
+  exported without copying, so their export time does not grow with the row
+  count. Descriptor bool and string columns are not: they are packed into new
+  buffers (bit-packed bools, string offsets and characters) on every export.
+  Descriptor validity stays one byte per entry inside the batch and is packed
+  into an Arrow bitmap for every column on every export, a linear pass over
+  the validity bytes (one bit written per byte read). The benchmarks show
+  that these passes matter: a 100,000-row Mordred batch exports in 68.1 ms,
+  22.1 times a `memcpy` of its validity bytes against a target of 2 times, and
+  16 bool and string columns take 5.4 ms at 100,000 rows against 1.0 ms for 16
+  float and int columns (`benchmarks/results/2026-12-fingerprint-integration.md`).
+  The `BACKLOG.md` item on descriptor `ToArrow` records the fix: store
+  validity as Arrow bitmaps, or cache the packed buffers between exports.
 - `FromArrow` copies into batch storage, because Arrow's layout and the
   batch's differ (validity in particular) and import is not the hot path.
 
@@ -559,9 +571,9 @@ Phase 1 is done when, in the worktree, built from a clean build directory:
     batch equals the address of the batch's own storage, for a
     `fingerprint::Batch`'s words, a `SparseBatch`'s indices and offsets, a
     `CountBatch`'s indices, counts and offsets, an `AtomBatch`'s offsets and
-    values, the title and record-index columns, and a descriptor batch's value
-    columns (descriptor validity is packed on export, so its bitmap is a new
-    buffer);
+    values, the title and record-index columns, and a descriptor batch's
+    float64 and int64 value columns (descriptor validity, bool and string
+    columns are packed on export, so their buffers are new);
   - Parquet and IPC round trips are lossless for every batch type;
   - pyarrow and polars consume a batch's stream and an `io.read_table` stream;
   - an Arrow file written by oefp 0.3 reads as a plain table, and
@@ -649,9 +661,12 @@ Recorded here and in `BACKLOG.md` for the separate vallis-bio rename:
   `detail/`.
 - `AssessmentResult`, `AssessmentSuite`, `StructureContext` become `Result`,
   `Suite`, `Context`.
+- `make_ligand_geometry_suite` becomes `ligand_geometry_suite`, in C++ and
+  Python.
 - Python: `vallis.chem.MolHealth` becomes `vallis.chem.health`, the CLI
   factory moves to `vallis.chem.health.cli`, and methods are snake_case
-  (`get_name`, `assess`, `run`).
+  (`get_name`, `run`). `Assessment::Assess` stays hidden from Python, as
+  before; Python calls `run`.
 - `VALLIS_MOLHEALTH_*` macros become `VALLIS_HEALTH_*`.
 - vallis-bio's own module (`Vallis::StructureHealth`) is renamed in that work,
   presumably to `vallis::bio::health`.
@@ -732,7 +747,7 @@ Recorded here and in `BACKLOG.md` for the separate vallis-bio rename:
   keys become `vallis.*` without a compatibility read, following the mmCIF
   `_oeio_*` decision. Rejected: reading both prefixes (new code for files that
   may not matter; it can be added later).
-- **The `molhealth` command keeps its name.** A command on `PATH` needs a
+- **The `mol_doctor` command keeps its name.** A command on `PATH` needs a
   distinctive name; `health` is too generic.
 - **Unfolded counted fingerprints are not batched from readers in phase 1.**
   oefp has no batch type for `CountFingerprint64`; adding one is new design.

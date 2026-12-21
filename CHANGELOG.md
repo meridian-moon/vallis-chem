@@ -1,6 +1,150 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+vallis-chem 0.2.0 renames its two modules and adds three more, imported from
+oefp 0.3.0 (commit df00397) without its history: `fingerprint`, `descriptor`
+and `similarity`. It breaks C++ and Python callers of vallis-chem 0.1.0 and of
+oefp, and there is no compatibility shim for the old names or for
+`import oefp`.
+
+### Breaking: io and health
+
+- `Vallis::MolIO` is `vallis::chem::io` and `Vallis::MolHealth` is
+  `vallis::chem::health`; in Python, `vallis.chem.MolIO` is `vallis.chem.io`
+  and `vallis.chem.MolHealth` is `vallis.chem.health`, with
+  `vallis.chem.health.cli` and `vallis.chem.health.view`.
+- Headers moved from `vallis/chem/MolIO/` and `vallis/chem/MolHealth/` to
+  `vallis/chem/io/` and `vallis/chem/health/`, with umbrella headers
+  `vallis/chem/io.h` and `vallis/chem/health.h`. The SWIG interfaces are
+  `io.i` and `health.i` and the extensions `_io_ext` and `_health_ext`.
+  Macros use `VALLIS_IO_*` and `VALLIS_HEALTH_*`
+  (`VALLIS_IO_REGISTER_FORMAT`), and the Allen table's PDF check reads
+  `VALLIS_HEALTH_ALLEN_PDF`.
+- The format plugin entry-point group is `vallis.chem.io.plugins`.
+- io types lose the `Mol` prefix: `MolRange`, `TypedMolRange<T>` and
+  `GridMolRange` are `io::Reader`, `io::TypedReader<T>` and `io::GridReader`;
+  `MolSource` and `MolSink` are `io::Source` and `io::Sink`, and the cube,
+  fchk, mmCIF and OEChem sources and sinks follow (`CubeSource`,
+  `MmcifSink`, `oechem::Handler`). The C++ functions `mol_to_string`,
+  `mol_from_string`, `mol_to_bytes` and `mol_from_bytes` are `to_string`,
+  `from_string`, `to_bytes` and `from_bytes`. io's C++ methods are PascalCase
+  (`FormatHandler::make_reader` is `MakeReader`, `Table::column` is
+  `Table::ResolveColumn`). io's Python names do not change.
+- health: `AssessmentResult`, `AssessmentSuite` and `StructureContext` are
+  `Result`, `Suite` and `Context`, `make_ligand_geometry_suite` is
+  `ligand_geometry_suite`, and the Python vector of results is
+  `ResultVector`. health's Python methods are snake_case (`run`, `get_name`,
+  `get_description`, `get_children`, `get_options`, and `FindingIndex`'s
+  `findings`, `for_atom`, `for_residue`, `atom_severities` and
+  `residue_severities`). `mol_doctor`'s output does not change.
+- C++ follows one convention in every module: classes and methods PascalCase,
+  free functions snake_case, constants and enumerators CAPITAL_SNAKE_CASE.
+  Python methods are snake_case.
+- The library is compiled as C++20 (Arrow 23 and later need it).
+
+### Breaking: oefp names
+
+`OEFP::` and the `oefp` Python package split into three namespaces, and the
+`OE`, `OEFP` and redundant type prefixes are dropped. Every public oefp name,
+with its destination and disposition (renamed, replaced, internal or
+removed), is listed in
+`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`. In
+summary:
+
+- `fingerprint`: `OEFP`, `OEFPSparse`, `OEFPCount`, `OEFPCount64` and the
+  batches `OEFPBatch`, `OEFPSparseBatch`, `OEFPCountBatch` are `Fingerprint`,
+  `SparseFingerprint`, `CountFingerprint`, `CountFingerprint64`, `Batch`,
+  `SparseBatch` and `CountBatch`; `FingerprintSpec` is `Spec`;
+  `TopologicalTorsionsGenerator` is `TopologicalTorsionGenerator`;
+  `OEFPMappingSet` is `BitMapping`. The functions drop `make_` and
+  `_fingerprint`: `morgan_fingerprint` is `fingerprint.morgan`,
+  `atom_pair_sparse_count_fingerprint` is `fingerprint.atom_pair_sparse_count`,
+  `from_openeye_fingerprint` is `fingerprint.from_openeye`, and in C++
+  `MakeMorganFingerprint` is `fingerprint::morgan`.
+- `descriptor`: `DescriptorBatch`, `DescriptorCalculator`, `DescriptorSchema`,
+  `DescriptorSet` and the other `Descriptor*` types drop the prefix (`Batch`,
+  `Calculator`, `Schema`, `Row`); `MordredDescriptorSource`,
+  `RDKitDescriptorSource` and `OpenEyePropertyDescriptorSource` are
+  `MordredSource`, `RDKitSource` and `PropertySource`; the kallisto types are
+  `AtomRow`, `AtomBatch`, `BondRow` and `BondBatch`. `mordred_descriptors` is
+  `descriptor.mordred`, `kallisto_atom_descriptors_batch` is
+  `descriptor.kallisto_atom_batch`, `sterimol` is
+  `descriptor.kallisto_sterimol`, and `DESCRIPTOR_PREREQUISITE_*` is
+  `descriptor.PREREQUISITE_*`.
+- `similarity`: `Metric`, `compare`, `pdist` and `cdist`. In C++ the
+  metric's nested enums are the namespace-level `MetricName`, `MetricType`
+  and `MetricSpace`, and `MissingPolicy::Ignore` is `IGNORE_MISSING`.
+- Removed: the `distance_atom_pair_*` functions and
+  `DISTANCE_ATOM_PAIR_PREREQUISITES`, which only raised "not implemented";
+  the aliases `TopologicalAtomPairGenerator` and `topological_atom_pair_*`;
+  and `AtomPairGenerator`'s `use_2d` option.
+- `from_molecules` takes a generator (`Batch.from_molecules(mols,
+  fingerprint.MorganGenerator(radius=2))`); oefp's form that took a function
+  and keyword options is gone.
+- Python objects are the SWIG classes; oefp's wrapper classes in `api.py` are
+  gone, and the numpy views and Arrow entry points sit on the SWIG classes.
+
+### Behaviour changes for oefp users
+
+- `std::invalid_argument` maps to Python `ValueError` in the fingerprint,
+  descriptor and similarity modules, so several errors oefp raised as
+  `RuntimeError` are now `ValueError`: a Morgan batch whose spec does not
+  match, torsion overflow, and the similarity input checks.
+- The numpy view of a single fingerprint is a snapshot: a later `set_bit` does
+  not show in a view taken before it. Batch views are copy-on-write
+  snapshots: appending to a batch while a view or an Arrow export of it is
+  alive copies the storage once instead of raising `BufferError`.
+- Every raw `*_data_address` and `*_address` storage method is gone from
+  Python; use the numpy views or the Arrow stream.
+- oefp's Arrow functions (`descriptor/arrow.h`, `atom_arrow.h`:
+  `ToArrowRecordBatch`, `FromArrowRecordBatch`, `WriteDescriptorParquet`,
+  `ReadKallistoAtomIpc` and the rest) are replaced by `ToArrow` and
+  `FromArrow` on every batch, `__arrow_c_stream__` and `from_arrow` in Python,
+  and `io.read_table` and `io.write_table`.
+- The descriptor table layout and metadata changed. Metadata keys are
+  `vallis.*`, and `vallis.descriptor_schema_json` is a JSON array of
+  definitions, not oefp's `{"definitions": [...]}` object. Row ids are no
+  longer exported: the `record_index` and `title` columns replace them.
+  Batches of counted-key descriptor rows cannot be exported, as in oefp.
+  kallisto atom and bond tables have one row per molecule with list columns
+  instead of one row per atom or bond.
+- `FromArrow` and `from_arrow` reject tables without vallis metadata, so
+  files written by oefp read as plain tables only.
+- pyarrow is no longer needed: vallis-chem links its own private static Arrow
+  C++ and exchanges data through the Arrow C Data Interface, so any pyarrow
+  from 14 on works beside it.
+
+### New
+
+- Batches from readers: `fingerprint.Batch.from_reader`, the same on
+  `SparseBatch` and `CountBatch`, and `descriptor.Calculator.calculate_batch`
+  (with `kallisto_atom_batch` and `kallisto_bond_batch`) take an `io.Reader`
+  or any iterable of molecules (C++: `FromReader` and `CalculateBatch` with
+  `BuildOptions`). One thread reads, a worker pool computes with the GIL
+  released, and rows come out in input order whatever the thread count; the
+  pipeline keeps at most 3 x `threads` chunks in flight. `on_error="skip"`
+  (the default) leaves failed records out with one warning, and
+  `on_error="raise"` raises `vallis.chem.BuildError` with the lowest failing
+  `record_index`.
+- Every batch stores `titles()` and `record_indices()`, the zero-based
+  position of each row's record among those the reader reported. `io.Reader`
+  gains `record_index()` and `records_reported()`.
+- Table I/O in io: `io.write_table` and `io.read_table` (C++
+  `io::write_table`, `io::read_table` and `io::ArrowStream`) write and read
+  Parquet and Arrow IPC files in C++, with zstd, lz4 or (Parquet only) snappy
+  compression.
+  `io.read` and `io.write` refuse table paths and point to them.
+- Arrow export without copying: every batch implements `__arrow_c_stream__`
+  (C++ `ToArrow`), with `record_index` and `title` first, and exports
+  fingerprint storage, titles, record indices, float and int descriptor
+  columns and kallisto lists without copying. Round trips through
+  `from_arrow` and through files are lossless.
+- `similarity.pdist` and `cdist` accept batches built by any of the
+  extensions.
+- The package depends on numpy (`numpy>=1.24`).
+
+### Other changes
 
 - `mol_doctor check --annotate` writes the annotated file atomically, through a
   temporary file renamed into place, and replaces a symlink at its path
@@ -15,13 +159,13 @@
 - When a molecule's result cannot be recorded because it holds text that is
   not valid UTF-8, `mol_doctor check` says so instead of printing the JSON
   library's raw message.
-- `vallis.chem.MolHealth.view.show_3d` accepts a retry with the same entry name
+- `vallis.chem.health.view.show_3d` accepts a retry with the same entry name
   after a failed add.
 - `make_cli` rejects a default suite that is missing from the suite table with
   a clear message.
 - SWIG argument conversion raises `TypeError` for an OpenEye object whose
   `this` is not a SWIG pointer, instead of crashing the interpreter.
-- `VALLIS_MOLIO_REGISTER_FORMAT` can be used more than once in one translation
+- `VALLIS_IO_REGISTER_FORMAT` can be used more than once in one translation
   unit.
 - `make_cli` rejects a bare string for `default_suites`.
 - `check_wheel.py manifest` reports an unreadable wheel, a non-UTF-8
@@ -30,7 +174,7 @@
   a SWIG pointer, or is a SWIG pointer of another type, and a missing `this`
   raises `AttributeError` instead of `SystemError`.
 - A cached extension load sets the module as an attribute of the `vallis.chem`
-  package, so `vallis.chem._MolIO_ext` no longer raises `AttributeError`.
+  package, so `vallis.chem._io_ext` no longer raises `AttributeError`.
 - Wheel builds no longer write into the checkout's `python/vallis/chem/`
   directory.
 
