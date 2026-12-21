@@ -599,6 +599,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "_health.py" EXCLUDE
         PATTERN "_fingerprint.py" EXCLUDE
         PATTERN "_descriptor.py" EXCLUDE
+        PATTERN "_similarity.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"

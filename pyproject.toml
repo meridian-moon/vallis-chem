@@ -54,6 +54,7 @@ build.targets = [
     "_health_python",
     "_fingerprint_python",
     "_descriptor_python",
+    "_similarity_python",
     "vallis_chem_sdk",
 ]
 install.components = ["python"]

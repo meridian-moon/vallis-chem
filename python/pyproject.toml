@@ -33,6 +33,7 @@ packages = [
     "vallis.chem.health.cli",
     "vallis.chem.fingerprint",
     "vallis.chem.descriptor",
+    "vallis.chem.similarity",
 ]
 
 [tool.setuptools.package-data]
