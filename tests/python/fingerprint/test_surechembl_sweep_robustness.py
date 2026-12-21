@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
+
+# pyarrow is optional, and the wheel tests in CI install only pytest and the
+# wheel, so a module-level import would fail collection there.
+pa = pytest.importorskip("pyarrow")
+pq = pytest.importorskip("pyarrow.parquet")
 
 
 def test_sweep_skips_invalid_smiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
