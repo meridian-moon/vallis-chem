@@ -23,8 +23,9 @@
 /// Python iterable may be read from several threads. It groups them into numbered
 /// chunks on a queue. Worker threads compute each chunk's rows, and the calling thread
 /// appends finished chunks in chunk order, so the batch does not depend on the thread
-/// count. The reader stays at most 2 * threads chunks ahead of the appends, which bounds
-/// memory whether chunks are queued, being computed or waiting for their turn.
+/// count. The reader stays at most 3 * threads chunks ahead of the appends, which bounds
+/// memory whether chunks are queued, being computed or waiting for their turn, and leaves
+/// the other workers chunks to compute while one slow chunk holds up the appends.
 
 namespace vallis::chem::detail {
 

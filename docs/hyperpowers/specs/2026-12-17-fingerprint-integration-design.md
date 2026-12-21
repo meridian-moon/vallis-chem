@@ -301,7 +301,7 @@ segment), including molecules with zero atoms or bonds.
 - `BuildOptions{threads = 0, chunk_size = 256, on_error = OnError::SKIP}`.
   `threads = 0` means `max(1, std::thread::hardware_concurrency())`, since
   the standard allows that call to return 0. The queue holds at most
-  `2 * threads` chunks, so memory stays bounded.
+  `3 * threads` chunks, so memory stays bounded.
 - Output is identical whatever the thread count.
 - io's `ReaderConfig.num_threads` already turns on OEChem's own threaded
   parsing. The benchmarks measure with and without it. Parallel parsing of

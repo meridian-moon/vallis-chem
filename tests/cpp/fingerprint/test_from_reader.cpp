@@ -17,10 +17,13 @@
 #include <oechem.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -482,6 +485,71 @@ TEST(FromReader, PartlyConsumedReaderContinuesItsIndices) {
 
     EXPECT_EQ(batch.RecordIndices(), iota_indices(1, 5));
     EXPECT_EQ(batch.Titles(), (std::vector<std::string>{"mol1", "mol2", "mol3", "mol4", "mol5"}));
+}
+
+TEST(FromReader, LaterChunksRunWhileAnEarlyChunkIsSlow) {
+    // With 2 threads and one-record chunks the reader may run WINDOW chunks ahead of the
+    // appends (CHUNKS_AHEAD_PER_THREAD in build_pipeline.cpp, times the threads). Record
+    // 0 holds its worker until the other worker has computed the rest of that window,
+    // which a narrower window would never let the reader queue.
+    constexpr std::size_t THREADS = 2;
+    constexpr std::size_t WINDOW = 6;
+    constexpr std::size_t RECORDS = WINDOW + 4;
+
+    std::vector<std::unique_ptr<OEChem::OEMolBase>> owned;
+    std::vector<const OEChem::OEMolBase*> mols;
+    for (std::size_t i = 0; i < RECORDS; ++i) {
+        std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMolBase());
+        OEChem::OESmilesToMol(*mol, "CCO");
+        mol->SetTitle(std::to_string(i));
+        mols.push_back(mol.get());
+        owned.push_back(std::move(mol));
+    }
+    const chem::detail::RecordSource list = chem::detail::molecule_list_source(mols);
+    std::atomic<std::size_t> reads{0};
+    const chem::detail::RecordSource counted = [&list,
+                                                &reads](chem::detail::PipelineRecord& record) {
+        const bool more = list(record);
+        if (more) {
+            ++reads;
+        }
+        return more;
+    };
+
+    std::mutex mutex;
+    std::condition_variable computed_cv;
+    std::size_t computed = 0;
+    bool window_computed = false;
+    std::size_t reads_while_pending = 0;
+    const std::function<std::uint64_t(const OEChem::OEMolBase&)> compute =
+        [&](const OEChem::OEMolBase& mol) -> std::uint64_t {
+        const std::uint64_t index = std::stoull(mol.GetTitle());
+        std::unique_lock lock(mutex);
+        if (index == 0) {
+            // The timeout only ends the test when the window is too narrow.
+            window_computed = computed_cv.wait_for(lock, std::chrono::seconds(10),
+                                                   [&] { return computed >= WINDOW - 1; });
+            reads_while_pending = reads.load();
+        } else {
+            ++computed;
+            computed_cv.notify_all();
+        }
+        return index;
+    };
+    std::vector<std::uint64_t> appended;
+    const std::function<void(std::vector<std::uint64_t>&&, const chem::detail::IdentityColumns&)>
+        append = [&appended](std::vector<std::uint64_t>&& rows,
+                             const chem::detail::IdentityColumns& /*identity*/) {
+            appended.insert(appended.end(), rows.begin(), rows.end());
+        };
+
+    chem::detail::TypedChunkProcessor<std::uint64_t> processor(compute, append);
+    chem::detail::run_chunks(counted, processor, options(THREADS, 1, OnError::RAISE), {}, "test");
+
+    EXPECT_TRUE(window_computed);
+    // Chunk WINDOW - 1 was computed, so it was read; the window kept chunk WINDOW out.
+    EXPECT_EQ(reads_while_pending, WINDOW);
+    EXPECT_EQ(appended, iota_indices(0, RECORDS));
 }
 
 TEST(FromReader, ZeroHardwareConcurrencyUsesOneThread) {

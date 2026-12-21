@@ -42,6 +42,18 @@ constexpr std::chrono::milliseconds CHECKPOINT_INTERVAL{100};
 /// Below this many chunks per worker, a molecule list leaves workers idle at its end.
 constexpr std::size_t LIST_CHUNKS_PER_WORKER = 4;
 
+/// How many chunks per worker the reader may run ahead of the in-order appends.
+///
+/// Appends go in chunk order, so one slow chunk holds back every chunk read after it.
+/// Until it is appended the other workers can only take chunks the window has let the
+/// reader queue, and once those are done they wait. At 2 the 8-thread Mordred and RDKit
+/// builds of the benchmark prefix (240 records, chunk_size 8, where one chunk takes
+/// 5.2 s of Mordred) reached 4.9x their 1-thread time; at 3 they reached 5.6x, at 4
+/// 5.8x (benchmarks/results/2026-12-fingerprint-integration.md). 3 is the smallest
+/// window that meets the spec's 5x; the memory bound grows by half over 2. Finished
+/// chunks waiting for their turn hold rows, not molecules.
+constexpr std::size_t CHUNKS_AHEAD_PER_THREAD = 3;
+
 /// A failed record, as the summary and BuildError report it.
 struct Failure {
     std::uint64_t record_index = 0;
@@ -91,9 +103,10 @@ public:
           threads_(threads),
           chunk_size_(chunk_size),
           raise_(raise),
-          in_flight_limit_(threads > std::numeric_limits<std::size_t>::max() / 2
+          in_flight_limit_(threads >
+                                   std::numeric_limits<std::size_t>::max() / CHUNKS_AHEAD_PER_THREAD
                                ? std::numeric_limits<std::size_t>::max()
-                               : 2 * threads) {}
+                               : CHUNKS_AHEAD_PER_THREAD * threads) {}
 
     ~Pipeline() { Shutdown(); }
 
