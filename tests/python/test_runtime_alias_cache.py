@@ -73,6 +73,21 @@ def _mach_o_dependency(binary: Path, lib_name: str) -> str | None:
     return None
 
 
+def _dependency_names(binary: Path) -> list[str]:
+    """Return the file names of the shared libraries ``binary`` links directly."""
+    if sys.platform == "darwin":
+        listing = subprocess.run(
+            ["otool", "-L", str(binary)], capture_output=True, text=True, check=True
+        ).stdout
+        return [
+            os.path.basename(line.strip().split(" ", 1)[0]) for line in listing.splitlines()[1:]
+        ]
+    listing = subprocess.run(
+        ["readelf", "-d", str(binary)], capture_output=True, text=True, check=True
+    ).stdout
+    return re.findall(r"Shared library: \[([^\]]+)\]", listing)
+
+
 def _rename_dependency(binary: Path, old_name: str, new_name: str) -> None:
     """Rewrite ``binary``'s dependency on ``old_name`` to ``new_name``."""
     if sys.platform == "darwin":
@@ -103,15 +118,26 @@ def _rename_dependency(binary: Path, old_name: str, new_name: str) -> None:
 
 
 @pytest.mark.slow
-def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
-    """A drifted ``liboechem`` name loads through an expected-name alias.
+@pytest.mark.parametrize(
+    ("family", "renamed_stems"),
+    [
+        # Every extension and libvallis_chem link liboechem.
+        ("liboechem", EXPECTED_BINARY_STEMS),
+        # Only libvallis_chem links liboemolprop, and the runtime reads
+        # dependencies from the extensions alone, so this drift is covered
+        # only if the build recorded the library in OPENEYE_EXPECTED_LIBS.
+        ("liboemolprop", ["libvallis_chem"]),
+    ],
+)
+def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path, family, renamed_stems):
+    """A drifted OpenEye library name loads through an expected-name alias.
 
-    Simulates an openeye-toolkits upgrade that renamed ``liboechem``: the
-    copied binaries and ``_build_info.OPENEYE_EXPECTED_LIBS`` name
-    ``liboechem-99.0.0.0``, which the runtime directory lacks. Because the
-    ``liboechem`` family has a single candidate there,
-    ``_ensure_library_compat`` aliases the drifted name to the real library
-    in ``$XDG_CACHE_HOME/vallis/openeye-libs/<key>/`` and the extensions load
+    Simulates an openeye-toolkits upgrade that renamed one library family:
+    the copied binaries that link it and ``_build_info.OPENEYE_EXPECTED_LIBS``
+    name ``<family>-99.0.0.0``, which the runtime directory lacks. Because the
+    family has a single candidate there, ``_ensure_library_compat`` aliases
+    the drifted name to the real library in
+    ``$XDG_CACHE_HOME/vallis/openeye-libs/<key>/`` and the extensions load
     from that directory.
     """
     if sys.platform == "darwin":
@@ -128,16 +154,21 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
 
     if getattr(_build_info, "OPENEYE_LIBRARY_TYPE", "STATIC") != "SHARED":
         pytest.skip("vallis.chem links the static OpenEye libraries")
+    source_dir = Path(vallis.chem.__file__).resolve().parent
+    # Take the name from the binary, not from _build_info, so a dependency the
+    # build failed to record fails the load below instead of skipping.
+    core_library = next(
+        path for path in source_dir.glob("libvallis_chem.*") if path.suffix in (".so", ".dylib")
+    )
     old_name = next(
-        (lib for lib in _build_info.OPENEYE_EXPECTED_LIBS if lib.startswith("liboechem-")),
+        (lib for lib in _dependency_names(core_library) if lib.startswith(f"{family}-")),
         None,
     )
     if old_name is None:
-        pytest.skip("the build records no versioned liboechem")
+        pytest.skip(f"libvallis_chem links no versioned {family}")
     new_name = _drifted_name(old_name)
     assert new_name != old_name
 
-    source_dir = Path(vallis.chem.__file__).resolve().parent
     package_dir = tmp_path / "pkg" / "vallis" / "chem"
     shutil.copytree(source_dir, package_dir, ignore=shutil.ignore_patterns("__pycache__"))
     binaries = sorted(package_dir.glob("_*_ext.*")) + sorted(package_dir.glob("libvallis_chem.*"))
@@ -149,10 +180,11 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
     assert stems == EXPECTED_BINARY_STEMS, f"unexpected binaries in the copied package: {binaries}"
 
     for binary in binaries:
-        _rename_dependency(binary, old_name, new_name)
+        if binary.name.split(".", 1)[0] in renamed_stems:
+            _rename_dependency(binary, old_name, new_name)
     build_info_path = package_dir / "_build_info.py"
     build_info_text = build_info_path.read_text()
-    assert f'"{old_name}"' in build_info_text
+    recorded = f'"{old_name}"' in build_info_text
     build_info_path.write_text(build_info_text.replace(f'"{old_name}"', f'"{new_name}"'))
 
     cache_home = tmp_path / "cache"
@@ -168,6 +200,7 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path):
         check=False,
     )
     assert completed.returncode == 0, completed.stderr
+    assert recorded, f"OPENEYE_EXPECTED_LIBS does not record {old_name}"
 
     printed = dict(line.split("=", 1) for line in completed.stdout.splitlines() if "=" in line)
     assert Path(printed["package"]).is_relative_to(package_dir.resolve())

@@ -19,13 +19,16 @@ endif()
 
 # Each openeye_add_swig_module call rewrites the shared _build_info.py, so all
 # calls pass the same list (oeio's and oehealth's merged) and the file does
-# not depend on which extension was built last.
+# not depend on which extension was built last. The runtime reads OpenEye
+# dependencies from the extensions alone, so a library that only
+# libvallis_chem links (OEMolProp, found in the top-level CMakeLists.txt)
+# reaches the alias cache only through this list.
 set(VALLIS_CHEM_EXPECTED_LIB_VARS
     OECHEM_LIBRARY OESYSTEM_LIBRARY OEPLATFORM_LIBRARY
     OEMATH_LIBRARY OEZSTD_LIBRARY OEBIO_LIBRARY OEGRID_LIBRARY
     OEQUACPAC_LIBRARY OESZYBKI_LIBRARY OEMMFF_LIBRARY OEFF_LIBRARY
     OESMIRNOFF_LIBRARY OEAMBER_LIBRARY OEAM1BCC_LIBRARY OEAM1_LIBRARY
-    OEMOLPOTENTIAL_LIBRARY OEOPT_LIBRARY
+    OEMOLPOTENTIAL_LIBRARY OEOPT_LIBRARY OEMOLPROP_LIBRARY
 )
 
 # openeye_add_swig_module assumes the extension sits directly in
