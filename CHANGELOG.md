@@ -137,7 +137,7 @@ summary:
   `record_index`.
 - Every batch stores `titles()` and `record_indices()`, the zero-based
   position of each row's record among those the reader reported. `io.Reader`
-  gains `record_index()` and `records_reported()`.
+  gains the `record_index` and `records_reported` properties.
 - Table I/O in io: `io.write_table` and `io.read_table` (C++
   `io::write_table`, `io::read_table` and `io::ArrowStream`) write and read
   Parquet and Arrow IPC files in C++, with zstd, lz4 or (Parquet only) snappy
