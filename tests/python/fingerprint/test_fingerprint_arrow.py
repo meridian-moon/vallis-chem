@@ -131,6 +131,31 @@ def test_round_trip_through_pyarrow(kind, mols):
 
 
 @pytest.mark.parametrize("kind", KINDS)
+def test_polars_consumes_the_batch_stream_directly(kind, mols):
+    pl = pytest.importorskip("polars")
+    batch = build(kind, mols)
+    frame = pl.DataFrame(batch)
+    assert frame.height == len(mols)
+    assert frame["record_index"].to_list() == batch.record_indices()
+    assert frame["title"].to_list() == batch.titles()
+    if kind == "dense":
+        assert frame.columns == ["record_index", "title", "fingerprint"]
+        assert frame["fingerprint"].to_list() == batch.words.tolist()
+        return
+    offsets = batch.row_offsets.tolist()
+
+    def rows(values: list[int]) -> list[list[int]]:
+        return [values[offsets[row] : offsets[row + 1]] for row in range(len(batch))]
+
+    assert frame["indices"].to_list() == rows(batch.indices.tolist())
+    if kind == "sparse":
+        assert frame.columns == ["record_index", "title", "indices"]
+    else:
+        assert frame.columns == ["record_index", "title", "indices", "counts"]
+        assert frame["counts"].to_list() == rows(batch.counts.tolist())
+
+
+@pytest.mark.parametrize("kind", KINDS)
 def test_empty_batch_round_trips(kind, mols, tmp_path):
     batch = type(build(kind, mols))(build(kind, mols).spec)
     path = tmp_path / "empty.parquet"

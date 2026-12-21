@@ -213,6 +213,22 @@ def test_export_layout_and_metadata():
     assert definitions[0]["units"] == "Da"
 
 
+def test_polars_consumes_the_batch_stream_directly():
+    pl = pytest.importorskip("polars")
+    frame = pl.DataFrame(_scalar_batch())
+    assert frame.columns == ["record_index", "title", "MW", "nAtom", "Lipinski", "Source",
+                             "AllNull"]
+    assert frame.dtypes[:6] == [pl.UInt64, pl.String, pl.Float64, pl.Int64, pl.Boolean,
+                                pl.String]
+    assert frame["record_index"].to_list() == [0, 10, 20]
+    assert frame["title"].to_list() == ["mol-0", "mol-1", "mol-2"]
+    assert frame["MW"].to_list() == [46.069, None, 78.114]
+    assert frame["nAtom"].to_list() == [9, None, 12]
+    assert frame["Lipinski"].to_list() == [True, None, False]
+    assert frame["Source"].to_list() == ["mordred", None, "rdkit"]
+    assert frame["AllNull"].to_list() == [None, None, None]
+
+
 def test_atom_and_bond_layouts(kallisto_molecules):
     atoms = pa.table(descriptor.kallisto_atom_batch(kallisto_molecules))
     assert atoms.schema.names[:3] == ["record_index", "title", "atom_index"]

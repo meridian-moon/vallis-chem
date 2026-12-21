@@ -57,6 +57,19 @@ def test_read_table_stream_can_be_consumed_once(tmp_path):
         pa.table(stream)
 
 
+@pytest.mark.parametrize("name", ["t.parquet", "t.arrow"])
+def test_polars_consumes_the_read_table_stream_directly(tmp_path, name):
+    io.write_table(tmp_path / name, _fixture_table())
+    stream = io.read_table(tmp_path / name)
+    frame = pl.DataFrame(stream)
+    assert not stream.valid()
+    assert frame.columns == ["record_index", "title", "value"]
+    assert frame.dtypes == [pl.UInt64, pl.String, pl.Float64]
+    assert frame["record_index"].to_list() == [0, 2, 5]
+    assert frame["title"].to_list() == ["a", None, "c"]
+    assert frame["value"].to_list() == [1.5, 2.5, None]
+
+
 def test_write_table_rejects_objects_without_the_protocol(tmp_path):
     with pytest.raises(TypeError, match="__arrow_c_stream__"):
         io.write_table(tmp_path / "a.parquet", [1, 2, 3])
