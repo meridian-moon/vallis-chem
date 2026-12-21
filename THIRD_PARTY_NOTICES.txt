@@ -10,6 +10,18 @@ PEGTL (bundled by gemmi under include/gemmi/third_party/tao)
   License: MIT (LICENSES/PEGTL-MIT.txt)
   Source:  https://github.com/taocpp/PEGTL, as bundled in gemmi v0.7.5
 
+PEGTL v3.2.7 (header-only; compiled into select's selection parser)
+  License: MIT (LICENSES/PEGTL-3.2.7-MIT.txt)
+  Source:  https://github.com/taocpp/PEGTL (tag 3.2.7)
+
+nanoflann v1.5.5 (header-only; compiled into select's spatial index)
+  License: BSD-2-Clause (LICENSES/nanoflann-BSD-2-Clause.txt)
+  Source:  https://github.com/jlblancoc/nanoflann (tag v1.5.5)
+
+UniProtKB (sequence and entry data used as test fixtures under tests/data)
+  License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+  Source:  https://www.uniprot.org
+
 nlohmann/json v3.11.3 (header-only; compiled into the health module's JSON writer)
   License: MIT (reproduced below from LICENSE.MIT in the v3.11.3 source)
   Source:  https://github.com/nlohmann/json (tag v3.11.3)

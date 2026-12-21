@@ -1,11 +1,12 @@
 # vallis-chem
 
-Molecule I/O, molecule health checks, fingerprints, descriptors and similarity
-on the [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
+Molecule I/O, molecule health checks, atom selection, structure annotations,
+fingerprints, descriptors and similarity on the
+[OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides five modules in the `vallis.chem` package:
+vallis-chem provides seven modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -16,6 +17,14 @@ vallis-chem provides five modules in the `vallis.chem` package:
   (1987) and aromatic rings and conjugated groups that are not planar.
   Assessments combine into suites, every result serializes to JSON, and
   findings can be located, annotated onto the molecule and drawn.
+- **select** evaluates PyMOL-style selection strings such as `ligand around 5`
+  against OpenEye molecules, as atom predicates, indices, residue selectors
+  and atom-bond sets.
+- **annotation** records what is known about a structure (sites, regions,
+  variants, connections, interactions, missing residues and more) as an
+  `AnnotationSet` that can be queried, resolved to atoms of a molecule or
+  design unit, attached to the molecule, read from the file header and written
+  as JSON.
 - **fingerprint** generates RDKit-compatible Morgan, atom pair and
   topological torsion fingerprints (dense binary, sparse binary and counted)
   and stores them in batches.
@@ -36,7 +45,7 @@ protein checks) compile against vallis-chem and share its single copy of the
 library.
 
 vallis-chem 0.4.0 is built from oeio 0.7.6, the chemistry half of oehealth
-0.4.0 and oefp 0.3.0. oefp's names map to vallis-chem's in
+0.4.0, oeselect 1.4.1 and oefp 0.3.0. oefp's names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
 See [CHANGELOG.md](CHANGELOG.md).
 
@@ -123,9 +132,9 @@ cmake --preset local
 cmake --build --preset local
 ```
 
-The build writes the extensions (`_io_ext`, `_health_ext`,
-`_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`), their SWIG
-proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
+The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
+`_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`),
+their SWIG proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
 Install the Python package for development. The editable install puts
@@ -885,6 +894,508 @@ io::write_table("descriptors.parquet", batch.ToArrow());
 descriptor::Batch again = descriptor::Batch::FromArrow(io::read_table("descriptors.parquet"));
 ```
 
+## select
+
+`select` parses PyMOL-style selection strings such as `protein and chain A` or
+`ligand around 5` into predicate trees and evaluates them against OpenEye
+molecules. A selection can be used as an OpenEye atom predicate, anywhere OEChem
+accepts one, or turned into atom indices, residue selectors and atom-bond sets.
+It was ported from oeselect 1.4.1; the language is unchanged.
+
+### Python
+
+```python
+from openeye import oechem
+from vallis.chem import select
+
+mol = oechem.OEGraphMol()
+with oechem.oemolistream("tests/data/6LU7.pdb") as ifs:
+    oechem.OEReadMolecule(ifs, mol)
+
+# Atom indices of the atoms matching a query
+backbone_indices = select.select(mol, "backbone and chain A")
+
+# Number of matching atoms
+num_waters = select.count(mol, "water")
+
+# A molecule-bound predicate for OpenEye functions
+pred = select.Select(mol, "ligand around 5")
+for atom in mol.GetAtoms(pred):
+    print(atom.GetName())
+num_selected = oechem.OECount(mol, pred)
+
+# Parse and inspect a selection without a molecule
+sele = select.parse("protein and ligand around 5")
+print(sele.to_canonical())  # normalized form
+print(sele.is_empty())  # False
+```
+
+Functions are snake_case and classes are PascalCase. A parse failure raises
+`ValueError`. `Select`, `ResidueSelector`, `HasResidueName` and `HasAtomName`
+are Python classes that OpenEye accepts as atom predicates, so `mol.GetAtoms(pred)`
+makes one Python call per atom; use `select.select` or `select.count` when
+you need only the result.
+
+### C++
+
+```cpp
+#include <vallis/chem/select.h>
+#include <oechem.h>
+
+using namespace vallis::chem;
+
+// Parse once, reuse across molecules
+auto sele = select::Selection::Parse("protein and not backbone");
+
+// Create a molecule-bound evaluator
+select::Select sel(mol, sele);
+
+// Compatible with OEChem's predicate interface
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(sel); atom; ++atom) {
+    std::cout << atom->GetName() << "\n";
+}
+
+// Or use OEChem counting functions directly
+unsigned int n = OEChem::OECount(mol, sel);
+```
+
+A `Selection` is immutable and safe to share across threads. Each thread should
+create its own `Select`, which keeps a per-molecule evaluation context with
+lazily built caches. Two threads must not run selections on the same molecule at
+the same time, because selecting tags the molecule's atoms (the component tagger
+writes OEChem generic data on them).
+
+### Residue selectors
+
+In addition to selection strings, `select` provides residue selectors for
+workflows that need stable residue-level identifiers. A `Selector` identifies
+one residue using the format `NAME:NUMBER:ICODE:CHAIN`, such as `ALA:123: :A`.
+The insertion-code field is a single space for residues without an insertion
+code.
+
+Use selector helpers to extract the residues matched by a normal selection,
+store those residue IDs, and later reapply them as an OpenEye atom predicate.
+Selector sets are returned in selector order: chain, residue number, insertion
+code, then residue name.
+
+#### Python
+
+```python
+from vallis.chem.select import (
+    ResidueSelector,
+    Select,
+    Selector,
+    get_selector_string,
+    mol_to_selector_set,
+    selector_set,
+)
+
+#################################################################
+# Example 1: Using an existing selection
+sele = Select(mol, "ligand around 5")
+selectors = selector_set(sele)
+for s in selectors:
+    print(s.to_string())
+
+#################################################################
+# Example 2: Using a molecule and selection
+selectors = selector_set(mol, "ligand around 5")
+for s in selectors:
+    print(s.to_string())
+
+#################################################################
+# Example 3: Parse from strings
+selectors = selector_set("ALA:123: :A,GLY:124: :A")
+for s in selectors:
+    print(s.to_string())
+
+# Alternative
+s = Selector.from_string("ALA:123: :A")
+print(s.name, s.residue_number, s.chain)
+
+#################################################################
+# Example 4: Use selectors as a predicate
+
+# Match all atoms that belong to the selected residues.
+residue_pred = ResidueSelector(selectors)
+for atom in mol.GetAtoms(residue_pred):
+    print(atom.GetName())
+
+#################################################################
+# Example 5: Selectors from an entire molecule
+all_residues = mol_to_selector_set(mol)
+```
+
+#### C++
+
+```cpp
+#include <vallis/chem/select.h>
+
+using namespace vallis::chem;
+
+// Extract Selector objects for residues with atoms matching a selection.
+std::set<select::Selector> active_site =
+    select::selector_set(mol, "ligand around 5");
+
+// Existing parsed selections are accepted too.
+select::Selection selection = select::Selection::Parse("ligand around 5");
+std::set<select::Selector> same_selectors =
+    select::selector_set(mol, selection);
+
+// Molecule-bound Select objects are accepted too.
+select::Select selector(mol, "ligand around 5");
+std::set<select::Selector> selector_residues =
+    select::selector_set(selector);
+
+// Parse one or more selectors. Commas, semicolons, tabs, and newlines are accepted.
+std::set<select::Selector> selectors =
+    select::parse_selector_set("ALA:123: :A,GLY:124: :A");
+
+// Use selectors as an OpenEye-compatible atom predicate.
+select::ResidueSelector residue_sel(active_site);
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(residue_sel); atom; ++atom) {
+    std::cout << atom->GetName() << "\n";
+}
+
+// Convert atoms or residues back to selector strings.
+select::Selector one = select::Selector::FromString("ALA:123: :A");
+std::string residue_id = one.ToString();
+
+OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms();
+if (atom) {
+    std::string atom_selector = select::get_selector_string(*atom);
+}
+```
+
+### Atom/bond sets
+
+`atom_bond_set` materializes a selection into an OpenEye `OEAtomBondSet`: every
+selected atom plus every bond whose begin and end atoms are *both* selected.
+Bonds with only one selected endpoint are excluded. The set holds pointers into
+the molecule, so the molecule must outlive it.
+
+#### Python
+
+```python
+from vallis.chem.select import Select, atom_bond_set, parse
+
+# From a molecule and selection string
+abset = atom_bond_set(mol, "ligand")
+print(abset.NumAtoms(), abset.NumBonds())
+
+# From a parsed selection
+abset = atom_bond_set(mol, parse("protein and chain A"))
+
+# From a molecule-bound Select
+pred = Select(mol, "ligand around 5")
+abset = atom_bond_set(pred)
+```
+
+#### C++
+
+```cpp
+#include <vallis/chem/select.h>
+
+using namespace vallis::chem;
+
+// From a molecule and selection string
+OEChem::OEAtomBondSet abset = select::atom_bond_set(mol, "ligand");
+
+// From a parsed selection
+select::Selection sele = select::Selection::Parse("protein and chain A");
+OEChem::OEAtomBondSet abset2 = select::atom_bond_set(mol, sele);
+
+// From a molecule-bound Select
+select::Select selector(mol, "ligand around 5");
+OEChem::OEAtomBondSet abset3 = select::atom_bond_set(selector);
+```
+
+### Selection language reference
+
+#### Atom Properties
+
+| Keyword             | Syntax                        | Examples                                |
+|---------------------|-------------------------------|-----------------------------------------|
+| `name`              | Atom name (glob patterns)     | `name CA`, `name C*`, `name CA+CB+N`    |
+| `resn`              | Residue name (glob patterns)  | `resn ALA`, `resn AL*`                  |
+| `resi`              | Residue number                | `resi 42`, `resi 1-100`, `resi > 50`    |
+| `chain`             | Chain identifier              | `chain A`                               |
+| `elem`              | Element symbol                | `elem C`, `elem Fe`                     |
+| `index`             | Atom index (zero-based)       | `index 0`, `index 0-99`, `index >= 100` |
+| `id` / `serial`     | Atom serial number            | `id 42`, `id 1-100`, `id > 50`          |
+| `alt`               | Alternate location            | `alt A`                                 |
+| `b` / `bfactor`     | B-factor (temperature factor) | `b > 30.0`, `b 20.0-50.0`               |
+| `frag` / `fragment` | Fragment number               | `frag 1`, `frag 1-3`                    |
+
+#### Component Types
+
+| Keyword            | Description                                                |
+|--------------------|------------------------------------------------------------|
+| `protein`          | Atoms in standard amino acid residues                      |
+| `ligand`           | Atoms in unrecognized residues (default classification)    |
+| `water`            | Water molecules (HOH, WAT, H2O, and variants)              |
+| `solvent`          | Water and common solvents (DMS, GOL, PEG, and others)      |
+| `organic`          | Carbon-containing atoms excluding protein and nucleic acid |
+| `backbone` / `bb`  | Protein backbone atoms (N, CA, C, O)                       |
+| `sidechain` / `sc` | Protein sidechain atoms (excludes N, CA, C, O, OXT)        |
+| `metal` / `metals` | Metal ions (Li, Na, Mg, K, Ca, Fe, Zn, Cu, and others)     |
+| `capping` / `caps` | Terminal capping groups (ACE, NME)                          |
+
+#### Atom Types
+
+| Keyword                                       | Description                            |
+|-----------------------------------------------|----------------------------------------|
+| `heavy`                                       | Non-hydrogen atoms (atomic number > 1) |
+| `hydrogen` / `h`                              | All hydrogen atoms                     |
+| `polar_hydrogen` / `polar_hydrogens` / `polarh` | Hydrogens bonded to N, O, or S         |
+| `nonpolar_hydrogen` / `nonpolar_hydrogens` / `apolarh` | Hydrogens bonded to C                  |
+
+#### Secondary Structure
+
+| Keyword | Description                           |
+|---------|---------------------------------------|
+| `helix` | Alpha helix residues                  |
+| `sheet` | Beta sheet residues                   |
+| `turn`  | Turn residues                         |
+| `loop`  | Residues not in helix, sheet, or turn |
+
+#### Distance Operators
+
+| Keyword             | Description                                                            |
+|---------------------|------------------------------------------------------------------------|
+| `<sele> around <r>` | Atoms within *r* angstroms of reference selection, excluding reference |
+| `<sele> expand <r>` | Atoms within *r* angstroms of reference selection, including reference |
+| `<sele> beyond <r>` | Atoms farther than *r* angstroms from reference selection              |
+
+#### Expansion Operators
+
+| Keyword          | Description                                              |
+|------------------|----------------------------------------------------------|
+| `byres <sele>`   | Expand to complete residues containing any matching atom |
+| `bychain <sele>` | Expand to complete chains containing any matching atom   |
+
+#### Logical Operators
+
+Operator precedence from highest to lowest: `not`, `and`, `or`, `xor`. Parentheses override precedence.
+
+| Operator | Aliases | Description         |
+|----------|---------|---------------------|
+| `not`    | `!`     | Logical negation    |
+| `and`    | `&`     | Logical conjunction |
+| `or`     | `\|`    | Logical disjunction |
+| `xor`    | `^`     | Exclusive or        |
+
+#### Special Keywords
+
+| Keyword | Description        |
+|---------|--------------------|
+| `all`   | Matches every atom |
+| `none`  | Matches no atoms   |
+
+#### Hierarchical Macro Syntax
+
+The `//chain/resi/name` syntax provides compact selections. Omitted fields act as wildcards:
+
+```
+//A//CA      chain A, any residue, atom name CA
+//A/42/      chain A, residue 42, all atoms
+///100/      any chain, residue 100, all atoms
+//A/42/CA    chain A, residue 42, atom name CA
+```
+
+#### Multi-value Syntax
+
+The `+` separator allows matching multiple values in a single keyword:
+
+```
+name CA+CB+N       atoms named CA, CB, or N    equal to: (name CA or name CB or name N)
+resn ALA+GLY+VAL   residues ALA, GLY, or VAL   equal to: (resn ALA or resn GLY or resn VAL)
+```
+
+## annotation
+
+`annotation` keeps what is known about a structure in an `AnnotationSet`: typed
+annotations (`SiteAnnotation`, `RegionAnnotation`, `VariantAnnotation`,
+`ConnectionAnnotation`, `InteractionAnnotation`, `MissingAnnotation`,
+`SegmentAnnotation` and the plain `Annotation`), each pointing at residues,
+atoms, reference-sequence positions, components or points through targets. A set
+also holds reference sequences and the maps that align a chain to them. It is
+queried, resolved to atoms of an OpenEye molecule or design unit, attached to
+the molecule, filled from the mmCIF or PDB header and read and written as JSON.
+
+### Python
+
+```python
+from pathlib import Path
+
+from openeye import oechem
+
+from vallis.chem.annotation import (
+    ANNOTATION_IDS_TAG,
+    AnnotationSet,
+    AtomKey,
+    JsonWriteOptions,
+    MirrorOptions,
+    ReferenceSequence,
+    ResidueKey,
+    ResolveOptions,
+    SiteAnnotation,
+    StringVector,
+    align_to_reference,
+    annotate_from_header,
+    get_annotations,
+    mirror_to_atoms,
+    resolve,
+    set_annotations,
+)
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/1crn.pdb"), mol)
+
+# Build a catalytic site: the catalytic cysteine and its sulfur atom
+cys = ResidueKey()
+cys.chain = "A"
+cys.number = 3
+cys.name = "CYS"
+sg = AtomKey()
+sg.residue = cys
+sg.atom_name = "SG"
+annotations = AnnotationSet()
+site_id = annotations.Add(SiteAnnotation.Catalytic(cys, sg))  # "a1"
+
+# Query by kind and type, residue or atom. Results are typed copies.
+sites = annotations.find(kind="site", type="catalytic")
+on_residue = annotations.ForResidue(cys)
+on_atom = annotations.ForAtom(sg)
+assert len(sites) == len(on_residue) == len(on_atom) == 1
+
+# Resolve the targets to atoms; targets that match nothing are reported
+resolution = resolve(annotations, mol)
+atoms = resolution.AtomsFor(site_id)  # AtomPosition list; .index is the atom index
+print([a.index for a in atoms])
+for unresolved in resolution.Unresolved():
+    print(unresolved.annotation_id, unresolved.reason)  # e.g. "no residue A:999"
+options = ResolveOptions()
+options.strict = True  # resolve(annotations, mol, options) raises ValueError instead
+resolve(annotations, mol, options)
+
+# Attach the set to the molecule
+set_annotations(mol, annotations)
+assert get_annotations(mol).to_json() == annotations.to_json()
+
+# Mirror the annotation ids onto the atoms of the sites
+mirror = MirrorOptions()
+mirror.kinds = StringVector(["site.catalytic"])
+mirror_to_atoms(mol, annotations, mirror)
+marked = [a for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)]
+assert len(marked) == 6  # CYS 3: N, CA, C, O, CB, SG
+
+# JSON, with options that filter what is written
+write_options = JsonWriteOptions()
+write_options.kinds = StringVector(["site"])
+write_options.indent = 2
+text = annotations.to_json(write_options)
+back = AnnotationSet.from_json(annotations.to_json())
+assert len(back) == 1
+
+# Annotate from the header of a structure file
+header_mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/6LU7.pdb"), header_mol)
+from_header = AnnotationSet()
+ids = annotate_from_header(header_mol, from_header)
+covalent = from_header.find(kind="connection", type="covalent")
+assert ids and covalent
+
+# Align a chain to a reference sequence held by the set
+fasta = Path("tests/data/sequences/P0DTD1.fasta").read_text().splitlines()
+reference = ReferenceSequence()
+reference.id = "UniProtKB:P0DTD1"
+reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
+from_header.AddReference(reference)
+chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A")
+assert chain_map.ConstructToReference(1) == 3264
+```
+
+The Python example is assembled from `tests/python/annotation`: building the
+site from `test_json.py`, queries from `test_set.py`, resolution, strict mode,
+attaching and the atom mirror from `test_attach_resolve.py`, the header from
+`test_header.py` and the alignment from `test_sequences.py`.
+
+### C++
+
+```cpp
+#include <vallis/chem/annotation.h>
+#include <oechem.h>
+
+using namespace vallis::chem::annotation;
+
+OEChem::OEGraphMol mol;
+// ... read 1crn.pdb into mol
+
+// Build a catalytic site
+ResidueKey cys;
+cys.chain = "A";
+cys.number = 3;
+cys.name = "CYS";
+AtomKey sg;
+sg.residue = cys;
+sg.atom_name = "SG";
+AnnotationSet set;
+set.Add(SiteAnnotation::Catalytic(cys, sg));
+
+// Query
+const std::vector<Annotation> sites = set.OfKind(KIND_SITE);
+const std::vector<Annotation> on_residue = set.ForResidue(cys);
+const std::vector<Annotation> on_atom = set.ForAtom(sg);
+Query q;
+q.tags_any = {"kinase", "missing"};
+const std::vector<Annotation> tagged = set.Find(q);
+
+// Resolve the targets to atom positions
+const Resolution resolution = resolve(set, mol);
+for (const AtomPosition& position : resolution.AtomsFor("a1")) {
+    // position.index is the atom index in mol
+}
+for (const UnresolvedTarget& u : resolution.Unresolved()) {
+    // u.annotation_id and u.reason, e.g. "no residue A:999"
+}
+
+// Attach the set to the molecule and read it back
+set_annotations(mol, set);
+const AnnotationSet attached = get_annotations(mol);
+
+// Mirror the annotation ids onto the atoms
+MirrorOptions mirror;
+mirror.kinds = {"site.catalytic", "region"};
+mirror_to_atoms(mol, set, mirror);
+
+// JSON, with options
+JsonWriteOptions options;
+options.kinds = {"site"};
+options.indent = 2;
+const std::string text = to_json(set, options);
+const AnnotationSet restored = from_json(text);
+
+// Annotate from the header of an mmCIF or PDB structure
+OEChem::OEGraphMol header_mol;
+// ... read 6LU7.pdb into header_mol
+AnnotationSet from_header;
+const std::vector<std::string> ids = annotate_from_header(header_mol, from_header);
+
+// Align a chain to a reference sequence held by the set
+ReferenceSequence reference;
+reference.id = "UniProtKB:P0DTD1";
+reference.sequence = polyprotein;  // read from a FASTA file
+from_header.AddReference(reference);
+const SequenceMap chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A");
+const int first = chain_map.ConstructToReference(1);  // 3264 for chain A of 6LU7
+```
+
+The C++ calls come from `tests/cpp/annotation`: the site and the attach and
+mirror calls from `test_attach.cpp`, queries from `test_query.cpp`, resolution
+from `test_resolve.cpp`, the JSON options from `test_json.cpp`, the header from
+`test_header.cpp` and the alignment from `test_align.cpp`.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -951,7 +1462,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"` or `%import "annotation.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -966,7 +1477,8 @@ that version.
 
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
-include/vallis/chem/<module>/    Public headers of io, health, fingerprint, descriptor, similarity
+include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
+                                 descriptor, similarity
                                  (io/version.h holds the version macros)
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
@@ -981,7 +1493,8 @@ examples/                        Notebooks (examples/fingerprint/getting_started
 
 ## Adding a module
 
-A module (`io`, `health`, `fingerprint`, `descriptor`, `similarity`) is a C++ namespace `vallis::chem::<module>` built into
+A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
+`similarity`) is a C++ namespace `vallis::chem::<module>` built into
 `libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 

@@ -2,8 +2,10 @@
 
 Importing the package prepares the OpenEye runtime for every extension module
 built beside it (see :mod:`vallis.chem._openeye_runtime`), so the modules
-``vallis.chem.io``, ``vallis.chem.health``, ``vallis.chem.fingerprint``,
-``vallis.chem.descriptor`` and ``vallis.chem.similarity`` import their extensions directly.
+``vallis.chem.io``, ``vallis.chem.health``, ``vallis.chem.select``,
+``vallis.chem.annotation``, ``vallis.chem.fingerprint``,
+``vallis.chem.descriptor`` and ``vallis.chem.similarity`` import their
+extensions directly.
 """
 
 from pathlib import Path
@@ -19,7 +21,15 @@ __version_info__ = (0, 4, 0)
 _prepare(
     __name__,
     Path(__file__).parent,
-    ["_io_ext", "_health_ext", "_fingerprint_ext", "_descriptor_ext", "_similarity_ext"],
+    [
+        "_io_ext",
+        "_health_ext",
+        "_select_ext",
+        "_annotation_ext",
+        "_fingerprint_ext",
+        "_descriptor_ext",
+        "_similarity_ext",
+    ],
 )
 
 # The build SDK that downstream packages (vallis-bio) compile against. Read at

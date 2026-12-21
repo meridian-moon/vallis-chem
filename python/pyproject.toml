@@ -31,6 +31,8 @@ packages = [
     "vallis.chem.io",
     "vallis.chem.health",
     "vallis.chem.health.cli",
+    "vallis.chem.annotation",
+    "vallis.chem.select",
     "vallis.chem.fingerprint",
     "vallis.chem.descriptor",
     "vallis.chem.similarity",

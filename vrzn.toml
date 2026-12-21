@@ -18,8 +18,9 @@ type = "python-version-info"
 file = "CMakeLists.txt"
 type = "cmake-project"
 
-# The one definition of the version macros. health.i and io.i both
-# %include it, and io's Python proxy builds its __version__ from them.
+# The one definition of the version macros. health.i, io.i, select.i and
+# annotation.i all %include it, and io's Python proxy builds its __version__
+# from them.
 [[locations]]
 file = "include/vallis/chem/io/version.h"
 type = "c-define"

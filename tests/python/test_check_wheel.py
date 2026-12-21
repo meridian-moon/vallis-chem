@@ -20,7 +20,7 @@ check = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = check
 SPEC.loader.exec_module(check)
 
-MODULES = ["io", "health", "fingerprint", "descriptor", "similarity"]
+MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
@@ -67,6 +67,14 @@ def test_missing_sdk_file_is_reported(tmp_path, missing):
     files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
+
+
+def test_manifest_requires_select_extension(tmp_path):
+    files = [f for f in COMPLETE if f != "vallis/chem/_select_ext.abi3.so"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [
+        "missing: vallis/chem/_select_ext.*"
+    ]
 
 
 def test_sdk_headers_cover_the_include_tree():

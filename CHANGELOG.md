@@ -2,11 +2,12 @@
 
 ## 0.4.0
 
-vallis-chem 0.4.0 renames its two modules and adds three more, imported from
-oefp 0.3.0 (commit df00397) without its history: `fingerprint`, `descriptor`
-and `similarity`. It breaks C++ and Python callers of earlier vallis-chem
-versions and of oefp, and there is no compatibility shim for the old names or
-for `import oefp`.
+vallis-chem 0.4.0 follows the untagged 0.3.0, which added the `annotation` and
+`select` modules. It renames two modules, `MolIO` and `MolHealth`, to `io`
+and `health`, and adds three more, imported from oefp 0.3.0 (commit df00397)
+without its history: `fingerprint`, `descriptor` and `similarity`. It breaks
+C++ and Python callers of earlier vallis-chem versions and of oefp, and there
+is no compatibility shim for the old names or for `import oefp`.
 
 ### Breaking: io and health
 
@@ -41,7 +42,8 @@ for `import oefp`.
   `residue_severities`). `mol_doctor`'s output does not change.
 - C++ follows one convention in every module: classes and methods PascalCase,
   free functions snake_case, constants and enumerators CAPITAL_SNAKE_CASE.
-  Python methods are snake_case.
+  Python methods are snake_case, except in `annotation`, whose Python methods
+  keep their C++ names (`AnnotationSet.Add`, `Get`) for now.
 - The library is compiled as C++20 (Arrow 23 and later need it).
 
 ### Breaking: oefp names
@@ -153,8 +155,48 @@ summary:
   extensions.
 - The package depends on numpy (`numpy>=1.24`).
 
-### Other changes
+## 0.3.0
 
+0.2.0 and 0.3.0 were version bumps on the main branch and were never tagged or
+published; this section covers both. Names are as they were then (`MolIO`,
+`MolHealth`); 0.4.0 renames them.
+
+- New `annotation` module: structure annotations as C++
+  `vallis::chem::annotation` and Python `vallis.chem.annotation`. An
+  `AnnotationSet` holds typed annotations (site, region, segment, variant,
+  missing, connection and interaction classes, and the plain `Annotation`), each
+  pointing at residues, atoms, reference-sequence positions, components or
+  points through targets, together with reference sequences and the sequence
+  maps that align chains to them. The set is queried by kind, type, tag,
+  source, residue, atom or reference range, and `resolve` maps its targets to
+  atoms of an OEMol, OEGraphMol or OEDesignUnit, reporting the targets that
+  match nothing (or raising, in strict mode). `align_to_reference` aligns a
+  chain to a reference sequence, `annotate_sequence_differences`,
+  `annotate_chain_breaks` and `find_motifs` add annotations from the sequence,
+  and `annotate_from_header` recovers reference sequences, helices and strands,
+  disulfides, covalent links, missing residues and sites from mmCIF and PDB
+  headers. A set attaches to a molecule or design unit with `set_annotations`
+  and survives OEB and OEDU files, `mirror_to_atoms` tags the atoms with the
+  annotation ids, and interaction annotations match OpenEye interaction hints.
+  Sets read and write as versioned JSON (schema `vallis.annotations`) with
+  options that filter by kind, type, tag and source and leave out references,
+  maps or provenance. Python raises `ValueError` for invalid input and
+  `IndexError` for an unknown id.
+- New `select` module: PyMOL-style atom selection for OpenEye molecules, as C++
+  `vallis::chem::select` and Python `vallis.chem.select`, ported from oeselect
+  1.4.1 with the `OE` prefixes dropped (`OESelection` is `Selection`,
+  `OESelect` is `Select`, `OEResidueSelector` is `ResidueSelector`,
+  `OEHasResidueName` is `HasResidueName`, `OEHasAtomNameAdvanced` is
+  `HasAtomName`). Python functions and methods are snake_case. `PredicateType`
+  members are spelled as in C++ and now include `CAPPING`. `EvaluateSelection`
+  and `CountSelection` are removed, because `select` and `count` do the same.
+  The OEChem tags the tagger writes on atoms are renamed from `OESel_*` to
+  `vallis_select_*`, which matters to code that reads them by name. The
+  helper that returns an `OEAtomBondSet` to Python checks the SWIG type name
+  of the object it wraps. Parse failures raise `ValueError`.
+- `select`: `xor` combines its operands. Before, `A xor B` selected what `B`
+  selects, and a chain of `xor`s selected its last operand (oeselect's fix
+  a9c6fc8, which landed after the port's baseline).
 - `mol_doctor check --annotate` writes the annotated file atomically, through a
   temporary file renamed into place, and replaces a symlink at its path
   instead of writing through it. A failure while annotating keeps the report
@@ -168,13 +210,13 @@ summary:
 - When a molecule's result cannot be recorded because it holds text that is
   not valid UTF-8, `mol_doctor check` says so instead of printing the JSON
   library's raw message.
-- `vallis.chem.health.view.show_3d` accepts a retry with the same entry name
+- `vallis.chem.MolHealth.view.show_3d` accepts a retry with the same entry name
   after a failed add.
 - `make_cli` rejects a default suite that is missing from the suite table with
   a clear message.
 - SWIG argument conversion raises `TypeError` for an OpenEye object whose
   `this` is not a SWIG pointer, instead of crashing the interpreter.
-- `VALLIS_IO_REGISTER_FORMAT` can be used more than once in one translation
+- `VALLIS_MOLIO_REGISTER_FORMAT` can be used more than once in one translation
   unit.
 - `make_cli` rejects a bare string for `default_suites`.
 - `check_wheel.py manifest` reports an unreadable wheel, a non-UTF-8
@@ -183,7 +225,7 @@ summary:
   a SWIG pointer, or is a SWIG pointer of another type, and a missing `this`
   raises `AttributeError` instead of `SystemError`.
 - A cached extension load sets the module as an attribute of the `vallis.chem`
-  package, so `vallis.chem._io_ext` no longer raises `AttributeError`.
+  package, so `vallis.chem._MolIO_ext` no longer raises `AttributeError`.
 - Wheel builds no longer write into the checkout's `python/vallis/chem/`
   directory.
 

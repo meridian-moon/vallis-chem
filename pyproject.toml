@@ -5,7 +5,7 @@ build-backend = "scikit_build_core.build"
 [project]
 name = "vallis-chem"
 version = "0.4.0"
-description = "Molecule I/O, health checks, fingerprints, descriptors and similarity on the OpenEye Toolkits"
+description = "Molecule I/O, health checks, atom selection, structure annotations, fingerprints, descriptors and similarity on the OpenEye Toolkits"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt", "LICENSES/*.txt"]
@@ -31,7 +31,7 @@ dependencies = [
 
 [project.optional-dependencies]
 view = ["cnotebook>=4.0"]
-dev = ["pytest>=7.0", "vrzn>=0.1.0"]
+dev = ["pytest>=7.0", "vrzn>=0.1.0", "mypy>=1.0"]
 
 [project.scripts]
 mol_doctor = "vallis.chem.health.cli:main"
@@ -52,6 +52,8 @@ build-dir = "build/{wheel_tag}"
 build.targets = [
     "_io_python",
     "_health_python",
+    "_select_python",
+    "_annotation_python",
     "_fingerprint_python",
     "_descriptor_python",
     "_similarity_python",
@@ -127,6 +129,8 @@ include = [
 extend-exclude = [
     "python/vallis/chem/_io.py",
     "python/vallis/chem/_health.py",
+    "python/vallis/chem/_select.py",
+    "python/vallis/chem/_annotation.py",
     "python/vallis/chem/_fingerprint.py",
     "python/vallis/chem/_descriptor.py",
     "python/vallis/chem/_similarity.py",
@@ -160,6 +164,8 @@ files = ["python/vallis", "scripts", "tests"]
 exclude = [
     '^python/vallis/chem/_io\.py$',
     '^python/vallis/chem/_health\.py$',
+    '^python/vallis/chem/_select\.py$',
+    '^python/vallis/chem/_annotation\.py$',
     '^python/vallis/chem/_fingerprint\.py$',
     '^python/vallis/chem/_descriptor\.py$',
     '^python/vallis/chem/_similarity\.py$',
@@ -174,6 +180,8 @@ warn_redundant_casts = true
 module = [
     "vallis.chem._io",
     "vallis.chem._health",
+    "vallis.chem._select",
+    "vallis.chem._annotation",
     "vallis.chem._fingerprint",
     "vallis.chem._descriptor",
     "vallis.chem._similarity",

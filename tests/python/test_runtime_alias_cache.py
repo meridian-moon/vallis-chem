@@ -28,10 +28,12 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 # ``.dylib``).
 EXPECTED_BINARY_STEMS = sorted(
     [
+        "_annotation_ext",
         "_descriptor_ext",
         "_fingerprint_ext",
         "_health_ext",
         "_io_ext",
+        "_select_ext",
         "_similarity_ext",
         "libvallis_chem",
     ]

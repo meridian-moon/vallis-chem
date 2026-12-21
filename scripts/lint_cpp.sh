@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Check the health, io, fingerprint, descriptor and similarity modules' C++
-# (and the src/detail helpers they share) with clang-format and clang-tidy;
-# exit non-zero on any finding.
+# Check the health, io, annotation, select, fingerprint, descriptor and
+# similarity modules' C++ (and the src/detail helpers they share) with
+# clang-format and clang-tidy, and check that select's parser object keeps its
+# PEGTL 3 symbols out of gemmi's tao::pegtl namespace; exit non-zero on any
+# finding.
 #
 # Usage: bash scripts/lint_cpp.sh <build-dir>
 #   <build-dir> must hold the compile_commands.json clang-tidy reads.
@@ -25,6 +27,9 @@ cd "$repo_root"
 lint_dirs=(
     include/vallis/chem/health.h include/vallis/chem/health src/health tests/cpp/health
     include/vallis/chem/io.h include/vallis/chem/io src/io tests/cpp/io
+    include/vallis/chem/annotation.h include/vallis/chem/annotation src/annotation
+    tests/cpp/annotation
+    include/vallis/chem/select.h include/vallis/chem/select src/select tests/cpp/select
     include/vallis/chem/fingerprint.h include/vallis/chem/fingerprint src/fingerprint
     tests/cpp/fingerprint
     include/vallis/chem/descriptor.h include/vallis/chem/descriptor src/descriptor
@@ -75,5 +80,24 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     tidy_args+=(--extra-arg=-isysroot --extra-arg="$(xcrun --show-sdk-path)")
 fi
 clang-tidy "${tidy_args[@]}" "${tidy_files[@]}" || status=1
+
+# gemmi bundles PEGTL 2.8.3 in tao::pegtl; parser.cpp is compiled with
+# TAO_PEGTL_NAMESPACE=vallis_select_pegtl so the two copies cannot collide (ODR).
+# A tao::pegtl symbol in its object means that definition was lost.
+if ! command -v nm >/dev/null 2>&1; then
+    echo "error: nm not found; needed for the PEGTL namespace check" >&2
+    exit 2
+fi
+parser_obj=$(find "$build_dir" \( -path '*src/select/parser.cpp.o' -o -path '*src/select/parser.cpp.obj' \) \
+    -print -quit)
+if [[ -z "$parser_obj" ]]; then
+    echo "error: object file for src/select/parser.cpp not found under $build_dir; build first" >&2
+    exit 2
+fi
+parser_syms=$(nm -C "$parser_obj") || { echo "error: nm failed on $parser_obj" >&2; exit 2; }
+if grep -q 'tao::pegtl' <<<"$parser_syms"; then
+    echo "error: PEGTL 3 symbols in tao::pegtl (see CMakeLists.txt)" >&2
+    status=1
+fi
 
 exit "$status"

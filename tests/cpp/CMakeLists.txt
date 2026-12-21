@@ -12,6 +12,8 @@ include(GoogleTest)
 
 add_subdirectory(io)
 add_subdirectory(health)
+add_subdirectory(select)
+add_subdirectory(annotation)
 add_subdirectory(fingerprint)
 add_subdirectory(descriptor)
 add_subdirectory(similarity)

@@ -211,6 +211,8 @@ python/vallis/chem/*.dylib
 python/vallis/chem/_*_ext*
 python/vallis/chem/_io.py
 python/vallis/chem/_health.py
+python/vallis/chem/_annotation.py
+python/vallis/chem/_select.py
 python/vallis/chem/_fingerprint.py
 python/vallis/chem/_descriptor.py
 python/vallis/chem/_similarity.py

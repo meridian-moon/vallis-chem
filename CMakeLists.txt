@@ -58,7 +58,8 @@ if(NOT gemmi_POPULATED)
     FetchContent_Populate(gemmi)
 endif()
 
-# nlohmann/json is header-only and used only by health's JSON writer.
+# nlohmann/json is header-only and used by health's JSON writer and by
+# annotation's JSON reader and writer.
 FetchContent_Declare(
     nlohmann_json
     GIT_REPOSITORY https://github.com/nlohmann/json.git
@@ -66,6 +67,40 @@ FetchContent_Declare(
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(nlohmann_json)
+
+# select's parser and spatial index use PEGTL and nanoflann, both header-only
+# and linked PRIVATE: no public or detail header includes them. Neither
+# project has an option to skip its install rules, which would put its
+# headers and CMake package into this project's install prefix, so each is
+# added EXCLUDE_FROM_ALL, which leaves its install script out of ours.
+# (FetchContent_Declare's own EXCLUDE_FROM_ALL needs CMake 3.28.)
+FetchContent_Declare(
+    pegtl
+    GIT_REPOSITORY https://github.com/taocpp/PEGTL.git
+    GIT_TAG 3.2.7
+    GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(pegtl)
+if(NOT pegtl_POPULATED)
+    FetchContent_Populate(pegtl)
+    add_subdirectory("${pegtl_SOURCE_DIR}" "${pegtl_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endif()
+
+# nanoflann builds its examples and unit tests by default, which would add
+# its tests to this project's ctest run.
+set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    nanoflann
+    GIT_REPOSITORY https://github.com/jlblancoc/nanoflann.git
+    GIT_TAG v1.5.5
+    GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(nanoflann)
+if(NOT nanoflann_POPULATED)
+    FetchContent_Populate(nanoflann)
+    add_subdirectory("${nanoflann_SOURCE_DIR}" "${nanoflann_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endif()
 
 if(VALLIS_CHEM_BUILD_PYTHON)
     find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
@@ -186,7 +221,7 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health fingerprint descriptor similarity)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -315,6 +350,52 @@ set(VALLIS_CHEM_similarity_SOURCES
     src/similarity/metric.cpp
 )
 
+set(VALLIS_CHEM_select_SOURCES
+    src/select/atom_bond_set.cpp
+    src/select/context.cpp
+    src/select/custom_predicates.cpp
+    src/select/parser.cpp
+    src/select/predicate.cpp
+    src/select/residue_selector.cpp
+    src/select/select.cpp
+    src/select/selection.cpp
+    src/select/spatial_index.cpp
+    src/select/tagger.cpp
+)
+
+set(VALLIS_CHEM_annotation_SOURCES
+    src/annotation/align.cpp
+    src/annotation/aligner.cpp
+    src/annotation/annotation.cpp
+    src/annotation/annotation_set.cpp
+    src/annotation/attach.cpp
+    src/annotation/blosum62.cpp
+    src/annotation/chain_breaks.cpp
+    src/annotation/codec.cpp
+    src/annotation/construct.cpp
+    src/annotation/differences.cpp
+    src/annotation/header.cpp
+    src/annotation/interactions.cpp
+    src/annotation/interval_index.cpp
+    src/annotation/json_read.cpp
+    src/annotation/json_write.cpp
+    src/annotation/kinds/connection.cpp
+    src/annotation/kinds/interaction.cpp
+    src/annotation/kinds/missing.cpp
+    src/annotation/kinds/region.cpp
+    src/annotation/kinds/segment.cpp
+    src/annotation/kinds/site.cpp
+    src/annotation/kinds/variant.cpp
+    src/annotation/motifs.cpp
+    src/annotation/registry.cpp
+    src/annotation/residue_codes.cpp
+    src/annotation/resolve.cpp
+    src/annotation/sequence_map.cpp
+    src/annotation/set_index.cpp
+    src/annotation/target.cpp
+    src/annotation/value.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 set(VALLIS_CHEM_ARROW_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
@@ -402,6 +483,14 @@ set_property(SOURCE
     ${VALLIS_CHEM_similarity_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/detail")
 
+# gemmi bundles PEGTL 2.8.3 in tao::pegtl, and select's parser uses PEGTL 3,
+# whose entities share those names; moving PEGTL 3 into its own namespace
+# keeps the two apart inside libvallis_chem. The define is set on parser.cpp
+# alone because PEGTL 2 reads TAO_PEGTL_NAMESPACE differently (as a name
+# nested in tao), so a target-wide define would also move gemmi's copy.
+set_property(SOURCE src/select/parser.cpp APPEND PROPERTY
+    COMPILE_DEFINITIONS TAO_PEGTL_NAMESPACE=vallis_select_pegtl)
+
 target_include_directories(vallis_chem
     PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -429,6 +518,10 @@ target_link_libraries(vallis_chem
         # The BUILD_INTERFACE wrapper keeps the header-only json target out of
         # the installed export set.
         $<BUILD_INTERFACE:nlohmann_json::nlohmann_json>
+        # select's parser (PEGTL 3) and spatial index (nanoflann); both are
+        # header-only and never reach an installed header.
+        taocpp::pegtl
+        nanoflann::nanoflann
 )
 
 vallis_link_arrow_private(vallis_chem)
@@ -522,6 +615,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/io.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/health.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/select.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/annotation.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/fingerprint.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/descriptor.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
@@ -540,8 +635,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     )
     # The extensions put libvallis_chem beside the package; the SDK's config
     # is only usable once that copy exists.
-    add_dependencies(vallis_chem_sdk _io_python _health_python _fingerprint_python
-        _descriptor_python _similarity_python)
+    add_dependencies(vallis_chem_sdk _io_python _health_python _select_python
+        _annotation_python _fingerprint_python _descriptor_python _similarity_python)
 endif()
 
 # Tests
@@ -597,6 +692,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "__pycache__" EXCLUDE
         PATTERN "_io.py" EXCLUDE
         PATTERN "_health.py" EXCLUDE
+        PATTERN "_select.py" EXCLUDE
+        PATTERN "_annotation.py" EXCLUDE
         PATTERN "_fingerprint.py" EXCLUDE
         PATTERN "_descriptor.py" EXCLUDE
         PATTERN "_similarity.py" EXCLUDE
