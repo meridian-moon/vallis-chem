@@ -146,7 +146,7 @@ def test_producer_error_mid_stream_is_file_error_with_its_message(tmp_path):
     schema = pa.schema([pa.field("x", pa.int64())])
 
     def batches():
-        yield pa.record_batch({"x": [1, 2]}, schema=schema)
+        yield pa.record_batch([pa.array([1, 2], type=pa.int64())], schema=schema)
         raise RuntimeError("producer broke")
 
     reader = pa.RecordBatchReader.from_batches(schema, batches())
@@ -178,7 +178,7 @@ def test_failed_write_over_an_existing_file_leaves_it_unchanged(tmp_path, name):
     schema = pa.schema([pa.field("x", pa.int64())])
 
     def batches():
-        yield pa.record_batch({"x": [1, 2]}, schema=schema)
+        yield pa.record_batch([pa.array([1, 2], type=pa.int64())], schema=schema)
         raise RuntimeError("producer broke")
 
     reader = pa.RecordBatchReader.from_batches(schema, batches())
@@ -235,7 +235,7 @@ def test_failed_overwrite_leaves_the_targets_permission_bits(tmp_path, umask_022
     schema = pa.schema([pa.field("x", pa.int64())])
 
     def batches():
-        yield pa.record_batch({"x": [1, 2]}, schema=schema)
+        yield pa.record_batch([pa.array([1, 2], type=pa.int64())], schema=schema)
         raise RuntimeError("producer broke")
 
     with pytest.raises(io.FileError, match="producer broke"):
@@ -267,7 +267,7 @@ def test_temporary_file_is_owner_only_while_the_table_is_written(tmp_path, umask
         for value in range(3):
             for leftover in _leftover_temporary_files(tmp_path):
                 seen.append(_mode(tmp_path / leftover))
-            yield pa.record_batch({"x": [value]})
+            yield pa.record_batch([pa.array([value], type=pa.int64())], names=["x"])
 
     schema = pa.schema([pa.field("x", pa.int64())])
     io.write_table(tmp_path / name, pa.RecordBatchReader.from_batches(schema, batches()))
