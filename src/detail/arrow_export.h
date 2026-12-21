@@ -202,8 +202,9 @@ public:
     /// \brief Check \p reader's schema for the identity columns (\c record_index, uint64,
     /// and \c title, large_string) and for \p columns.
     ///
-    /// \throws std::invalid_argument: When a column is missing, appears more than once
-    ///     or has another type.
+    /// \throws std::invalid_argument: When two of the columns share a name (as a
+    ///     definition named like an identity or index column would), or when a column
+    ///     is missing, appears more than once or has another type.
     ArrowColumns(const ArrowStreamReader& reader, const std::vector<ArrowColumnSpec>& columns);
 
     /// \brief Find column \p name, one of the checked columns, in \p batch, a record batch

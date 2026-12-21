@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -643,6 +644,130 @@ TEST(DescriptorArrowWithoutBatches, BondColumnsAreCheckedAgainstTheSchema) {
             s.children[4]->children = s.children;
         },
         "'charge' has 2 child types");
+}
+
+// ============================================================================
+// Descriptors named like a column of the layout
+// ============================================================================
+
+namespace {
+
+using SegmentColumns = std::vector<std::vector<std::optional<double>>>;
+
+/// A schema with one definition, named \c placeholder, of kind \p kind.
+std::shared_ptr<const descriptor::Schema> placeholder_schema(ValueKind kind) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"placeholder", kind, ""});
+    return builder.Build();
+}
+
+/// \p batch's export, with its metadata describing \p batch's schema with definition
+/// \p from renamed \p to, and with no record batch when \p drop_batches.
+///
+/// ToArrow refuses a descriptor named like a column the export adds, so this is how a
+/// producer other than vallis-chem is imitated. The table keeps the column of \p from,
+/// which FromArrow then ignores as an extra column.
+template <typename BatchType>
+io::ArrowStream with_renamed_definition(const BatchType& batch, const std::string& from,
+                                        const std::string& to, bool drop_batches) {
+    io::ArrowStream stream = batch.ToArrow();
+    auto entries = metadata_of(stream);
+    std::string& json = entries["vallis.descriptor_schema_json"];
+    const std::string old_name = R"("name":")" + from + "\"";
+    const auto at = json.find(old_name);
+    EXPECT_NE(at, std::string::npos) << json;
+    if (at != std::string::npos) {
+        json.replace(at, old_name.size(), R"("name":")" + to + "\"");
+    }
+    std::vector<descriptor::Definition> definitions = batch.Schema().Definitions();
+    std::set<std::string> names;
+    bool unique = true;
+    for (auto& definition : definitions) {
+        if (definition.name == from) {
+            definition.name = to;
+        }
+        unique = names.insert(definition.name).second && unique;
+    }
+    // Definitions that repeat a name make no schema, so they have no id to match; FromArrow
+    // rejects their JSON before it compares ids.
+    if (unique) {
+        entries["vallis.schema_id"] = descriptor::Schema(definitions).SchemaId();
+    }
+    auto encoded = std::make_shared<std::string>(encode_metadata(entries));
+    return MutatingStream::Wrap(
+        std::move(stream), [encoded](ArrowSchema& schema) { schema.metadata = encoded->data(); },
+        {}, drop_batches);
+}
+
+/// Expect FromArrow to reject \p batch read as if definition \c placeholder were named
+/// \p name, both with the batch's one record batch and with none.
+template <typename BatchType>
+void expect_reserved_rejected(const BatchType& batch, const std::string& name) {
+    for (const bool drop_batches : {false, true}) {
+        SCOPED_TRACE(drop_batches ? "without record batches" : "with one record batch");
+        expect_invalid(
+            [&] {
+                (void)BatchType::FromArrow(
+                    with_renamed_definition(batch, "placeholder", name, drop_batches));
+            },
+            "'" + name + "' is required twice");
+    }
+}
+
+} // namespace
+
+// The finding this guards: a string descriptor named "title" resolved to the identity
+// column, so each title was read again as the descriptor's value.
+TEST(DescriptorArrowReservedNames, AScalarDescriptorCannotBeNamedLikeAnIdentityColumn) {
+    const auto strings = placeholder_schema(ValueKind::STRING);
+    auto titled = Batch::Empty(strings);
+    RowBuilder string_row(strings);
+    string_row.Set("placeholder", Value::String("descriptor"));
+    titled.Append(string_row.Build(), "identity", 0);
+    expect_reserved_rejected(titled, "title");
+
+    const auto integers = placeholder_schema(ValueKind::INT);
+    auto indexed = Batch::Empty(integers);
+    RowBuilder integer_row(integers);
+    integer_row.Set("placeholder", Value::Int(7));
+    indexed.Append(integer_row.Build(), "identity", 0);
+    expect_reserved_rejected(indexed, "record_index");
+}
+
+TEST(DescriptorArrowReservedNames, AnAtomDescriptorCannotBeNamedAtomIndex) {
+    const auto schema = placeholder_schema(ValueKind::FLOAT);
+    auto batch = AtomBatch::Empty(schema);
+    batch.Append(AtomRow(schema, {0u}, SegmentColumns{{1.0}}), "identity", 0);
+    expect_reserved_rejected(batch, "atom_index");
+}
+
+TEST(DescriptorArrowReservedNames, ABondDescriptorCannotBeNamedBeginOrEnd) {
+    const auto schema = placeholder_schema(ValueKind::FLOAT);
+    auto batch = BondBatch::Empty(schema);
+    batch.Append(BondRow(schema, {{0u, 1u}}, SegmentColumns{{1.0}}), "identity", 0);
+    expect_reserved_rejected(batch, "begin");
+    expect_reserved_rejected(batch, "end");
+}
+
+TEST(DescriptorArrowReservedNames, SchemaJsonWithARepeatedNameIsRejected) {
+    SchemaBuilder builder;
+    builder.Add(descriptor::Definition{"MW", ValueKind::FLOAT, ""});
+    builder.Add(descriptor::Definition{"placeholder", ValueKind::FLOAT, ""});
+    const auto schema = builder.Build();
+    auto batch = Batch::Empty(schema);
+    RowBuilder row(schema);
+    row.Set("MW", Value::Float(1.0));
+    row.Set("placeholder", Value::Float(2.0));
+    batch.Append(row.Build(), "identity", 0);
+    for (const bool drop_batches : {false, true}) {
+        SCOPED_TRACE(drop_batches ? "without record batches" : "with one record batch");
+        expect_invalid(
+            [&] {
+                (void)Batch::FromArrow(
+                    with_renamed_definition(batch, "placeholder", "MW", drop_batches));
+            },
+            "names must be unique");
+    }
 }
 
 // ============================================================================

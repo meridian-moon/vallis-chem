@@ -9,8 +9,10 @@
 #include <exception>
 #include <limits>
 #include <new>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace vallis::chem::detail {
@@ -568,6 +570,17 @@ ArrowColumns::ArrowColumns(const ArrowStreamReader& reader,
     : schema_(&reader.Schema()) {
     std::vector<ArrowColumnSpec> required = {{"record_index", "L", ""}, {"title", "U", ""}};
     required.insert(required.end(), columns.begin(), columns.end());
+    // Two columns of one name would both resolve to the same field, so one would silently
+    // read the other's values, as a descriptor named "title" would read the titles.
+    std::set<std::string_view> names;
+    for (const ArrowColumnSpec& spec : required) {
+        if (!names.insert(spec.name).second) {
+            throw std::invalid_argument(
+                column_error(spec.name,
+                             "is required twice: a definition has the name of a column the layout "
+                             "reserves or of another definition"));
+        }
+    }
     // ArrowStreamReader has checked the schema's field table.
     auto is_named = [this](std::int64_t index, std::string_view name) {
         const char* field_name = schema_->children[index]->name;

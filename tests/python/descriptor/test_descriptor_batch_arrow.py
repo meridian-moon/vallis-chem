@@ -398,6 +398,26 @@ def test_a_table_without_record_batches_reads_as_an_empty_batch():
     assert back.schema == _scalar_batch().schema
 
 
+def test_from_arrow_rejects_a_descriptor_named_like_the_title_column():
+    # Before the check, the descriptor resolved to the identity column and came back
+    # holding each row's title.
+    placeholder = descriptor.Batch.empty(descriptor.Schema([descriptor.Definition("p", "string")]))
+    metadata = pa.table(placeholder).schema.metadata
+    definitions = json.loads(metadata[b"vallis.descriptor_schema_json"])
+    definitions[0]["name"] = "title"
+    titled = descriptor.Schema([descriptor.Definition("title", "string")])
+    metadata[b"vallis.descriptor_schema_json"] = json.dumps(definitions).encode()
+    metadata[b"vallis.schema_id"] = titled.schema_id.encode()
+    table = pa.table(
+        {
+            "record_index": pa.array([0], pa.uint64()),
+            "title": pa.array(["identity"], pa.large_string()),
+        }
+    ).replace_schema_metadata(metadata)
+    with pytest.raises(ValueError, match="'title' is required twice"):
+        descriptor.Batch.from_arrow(table)
+
+
 def test_from_arrow_rejects_an_object_without_an_arrow_stream():
     with pytest.raises(TypeError, match="__arrow_c_stream__"):
         descriptor.Batch.from_arrow([1, 2, 3])
