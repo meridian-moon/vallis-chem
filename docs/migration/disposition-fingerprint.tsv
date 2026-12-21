@@ -1666,7 +1666,7 @@ vallis-chem	tests/python/test_runtime.py::test_prepare_is_idempotent	chem	tests/
 vallis-chem	tests/python/test_runtime.py::test_vallis_is_a_namespace_package	chem	tests/python/test_runtime.py::test_vallis_is_a_namespace_package	2	
 vallis-chem	tests/python/test_runtime.py::test_vallis_proxies_raise_no_swigpy_deprecation	chem	tests/python/test_runtime.py::test_vallis_proxies_raise_no_swigpy_deprecation	2	
 vallis-chem	tests/python/test_runtime.py::test_version	chem	tests/python/test_runtime.py::test_version	2	
-vallis-chem	tests/python/test_runtime_alias_cache.py::test_drifted_openeye_name_loads_through_the_alias_cache	chem	tests/python/test_runtime_alias_cache.py::test_drifted_openeye_name_loads_through_the_alias_cache	2	
+vallis-chem	tests/python/test_runtime_alias_cache.py::test_drifted_openeye_name_loads_through_the_alias_cache	chem	tests/python/test_runtime_alias_cache.py::test_drifted_openeye_name_loads_through_the_alias_cache[liboechem-renamed_stems0]	2	
 vallis-chem	tests/python/test_sdk.py::test_cmake_dir_has_config	chem	tests/python/test_sdk.py::test_cmake_dir_has_config	2	
 vallis-chem	tests/python/test_sdk.py::test_config_is_consumable	chem	tests/python/test_sdk.py::test_config_is_consumable	2	
 vallis-chem	tests/python/test_sdk.py::test_installed_from_checkout_is_false_outside_the_checkout	chem	tests/python/test_sdk.py::test_installed_from_checkout_is_false_outside_the_checkout	2	
