@@ -639,18 +639,58 @@ Then a brainstorm checkpoint for phase 2.
 
 ## Phase 2
 
-Phase 2 starts after `structure-annotations` merges into `main` (that branch
-rebases onto phase 1's layout if phase 1 lands first). It covers:
+`structure-annotations` merged into `main` before phase 1 finished, already
+renamed to `vallis::chem::annotation`, but still on the `MolIO`/`MolHealth`
+layout. Phase 1 finishes first: its final review, then the merge into `main`,
+which moves the annotation and select modules' includes, `%import` lines and
+CMake module entries to `io` and `health`. Phase 2 is planned separately from
+`main` and adds no tasks to the phase 1 plan.
 
-- `Vallis::MolAnnotation` becomes `vallis::chem::annotation` under the naming
-  convention and layout above.
-- Fingerprint bit provenance (`fingerprint::BitMapping`, `BitEnvironment`,
-  `BitLabels`) connects to the annotation module: how a bit's atoms become
-  annotations on a molecule, and whether `BitLabels` folds into the annotation
+### Atom-index targets in the annotation module
+
+Annotation targets name atoms by `AtomKey` (residue key, atom name, alternate
+location), which survives atom reordering but cannot tell apart the unnamed
+atoms of most SDF molecules, the main fingerprint input. Phase 2 adds
+index-based targets:
+
+- `Target::AtomIndex(index, role)` and
+  `Target::FragmentOfAtomIndices(indices, role)`, with their own `TargetForm`
   values.
+- JSON reads and writes them; `AnnotationSet` indexes them by atom index, so a
+  query finds them without reading atoms.
+- `resolve` maps an index straight to an `AtomPosition`. On a design unit an
+  index target needs a component tag, and the index counts atoms within that
+  component's molecule. An index outside the molecule is reported in
+  `Unresolved()` with a reason, not thrown.
+- An index holds only for the molecule as annotated: reordering, adding or
+  deleting atoms invalidates it. The module documentation says so.
 
-Its design waits for the annotations module to land, because its types are
-not final on that branch.
+### Bit annotations from fingerprints
+
+`fingerprint::bit_annotations(mapping, row, labels)` (Python:
+`fingerprint.bit_annotations(mapping, row, labels=None)`) returns one
+annotation per bit set in `row` of a `BitMapping`:
+
+- one fragment target holding the bit's atom indices;
+- type `fingerprint_bit`, with properties `bit_id`, `radius` (from the bit's
+  environments) and the fingerprint spec;
+- the bit's `BitLabels` text as its label when `labels` is given and holds
+  one.
+
+The annotation kind is chosen from the annotation module's existing general
+classes when phase 2 is planned. `fingerprint` depends on `annotation`; the
+annotation module learns nothing about fingerprints. `BitLabels` stays a
+fingerprint type, unchanged.
+
+### Phase 2 tests
+
+- Index targets: JSON round trip, `AnnotationSet` queries by atom index,
+  resolution on a molecule and on a design unit, and an out-of-range index
+  reported as unresolved.
+- Bit annotations: for a Morgan fingerprint of an SDF molecule with blank atom
+  names, each bit's annotation resolves to exactly the atoms `BitMapping`
+  holds for that bit; a label in `BitLabels` is copied to the annotation's
+  label; C++ and Python give the same records.
 
 ## vallis-bio follow-up
 
@@ -752,6 +792,24 @@ Recorded here and in `BACKLOG.md` for the separate vallis-bio rename:
   distinctive name; `health` is too generic.
 - **Unfolded counted fingerprints are not batched from readers in phase 1.**
   oefp has no batch type for `CountFingerprint64`; adding one is new design.
+- **Phase 1 finishes before phase 2 starts.** Annotation merged into `main`
+  first; the phase 1 merge moves it to the `io`/`health` layout, and phase 2
+  gets its own plan from `main`. Rejected: merging `main` into this branch and
+  adding phase 2 tasks to the phase 1 plan (a much larger final review of a
+  plan that is already accepted).
+- **Fingerprints emit annotations.** `fingerprint::bit_annotations` turns a
+  `BitMapping` row into annotation records; annotation does not depend on
+  fingerprint. Rejected: an annotation function that reads a `BitMapping`
+  (every future producer would add a dependency to annotation), and no bridge
+  at all.
+- **Annotation gains atom-index targets.** Unnamed small-molecule atoms need
+  them. Rejected: requiring unique atom keys (fails for most SDF input) and
+  naming atoms on request (mutates or copies the caller's molecule, and
+  generated names can clash).
+- **`BitLabels` stays a fingerprint type.** A label belongs to the bit
+  definition, not to one molecule; the bridge copies it into each bit
+  annotation's label. Rejected: folding it into annotation values (an API
+  removal, and labels would exist only on emitted annotations).
 
 ## Assumptions
 
