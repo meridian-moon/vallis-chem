@@ -145,10 +145,10 @@ public:
         // for a format it cannot read (e.g. ".inchikey") instead of failing.
         const unsigned int format = cfg.format;
         if (format != 0 ? !OEChem::OEIsReadable(format) : !OEChem::OEIsReadable(path)) {
-            throw FormatError("MolIO: OEChem cannot read the format of '" + path + "'");
+            throw FormatError("io: OEChem cannot read the format of '" + path + "'");
         }
         if (!open_stream(ifs_, path, quiet_open)) {
-            throw FileError("MolIO: unable to open '" + path + "' for reading");
+            throw FileError("io: unable to open '" + path + "' for reading");
         }
         if (format != 0) {
             ifs_.SetFormat(format);
@@ -173,8 +173,7 @@ public:
                 ifs_.SetConfTest(OEChem::OEAbsCanonicalConfTest());
                 break;
             default:
-                throw FormatError("MolIO: unknown conf_test value " +
-                                  std::to_string(cfg.conf_test));
+                throw FormatError("io: unknown conf_test value " + std::to_string(cfg.conf_test));
         }
     }
 
@@ -271,10 +270,10 @@ public:
         // (e.g. ".rdf") instead of failing.
         const unsigned int format = cfg.format;
         if (format != 0 ? !OEChem::OEIsWriteable(format) : !OEChem::OEIsWriteable(path)) {
-            throw FormatError("MolIO: OEChem cannot write the format of '" + path + "'");
+            throw FormatError("io: OEChem cannot write the format of '" + path + "'");
         }
         if (!open_stream(ofs_, path, quiet_open)) {
-            throw FileError("MolIO: unable to open '" + path + "' for writing");
+            throw FileError("io: unable to open '" + path + "' for writing");
         }
         if (format != 0) {
             ofs_.SetFormat(format);
@@ -335,7 +334,7 @@ public:
                 cfg = std::any_cast<ReaderConfig>(config);
             } catch (const std::bad_any_cast&) {
                 OESystem::OEThrow.Warning(
-                    "MolIO: OEChem reader received unexpected config type; "
+                    "io: OEChem reader received unexpected config type; "
                     "using defaults");
             }
         }
@@ -350,7 +349,7 @@ public:
                 cfg = std::any_cast<WriterConfig>(config);
             } catch (const std::bad_any_cast&) {
                 OESystem::OEThrow.Warning(
-                    "MolIO: OEChem writer received unexpected config type; "
+                    "io: OEChem writer received unexpected config type; "
                     "using defaults");
             }
         }
@@ -375,7 +374,7 @@ std::unique_ptr<Sink> make_oechem_sink(const std::string& path, const oechem::Wr
 
 /// Force-link function to ensure OEChem handler gets registered
 /// when linking statically.
-void oeio_force_link_oechem_handler() {
+void io_force_link_oechem_handler() {
     // This function exists solely to be referenced from tests
     // to prevent the linker from dropping oechem_handler.o
 }

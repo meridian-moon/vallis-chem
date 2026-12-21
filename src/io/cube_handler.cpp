@@ -29,8 +29,8 @@ std::unique_ptr<Sink> CubeHandler::MakeWriter(const std::string& path, const std
 } // namespace builtin
 
 /// Force-link function so the CUBE handler's static registration survives
-/// static linking (mirrors oeio_force_link_oechem_handler).
-void oeio_force_link_cube_handler() {
+/// static linking (mirrors io_force_link_oechem_handler).
+void io_force_link_cube_handler() {
     // This function exists solely to be referenced from the SWIG module and
     // tests so the linker does not drop cube_handler.o (and its
     // VALLIS_IO_REGISTER_FORMAT static initializer) from the static library.

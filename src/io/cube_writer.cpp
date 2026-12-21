@@ -31,7 +31,7 @@ bool same_geometry(const OESystem::OEScalarGrid& a, const OESystem::OEScalarGrid
 /// Throw FormatError unless the value is finite (no NaN/Inf).
 void require_finite(double value, const char* what) {
     if (!std::isfinite(value)) {
-        throw FormatError(std::string("MolIO: CUBE: non-finite ") + what);
+        throw FormatError(std::string("io: CUBE: non-finite ") + what);
     }
 }
 } // namespace
@@ -42,20 +42,20 @@ CubeSink::CubeSink(const std::string& path) : path_(path) {}
 
 bool CubeSink::Write(const OEChem::OEMolBase&) {
     throw FormatError(
-        "MolIO: CUBE requires at least one grid; use "
+        "io: CUBE requires at least one grid; use "
         "append(mol, grid) / writer.append(mol, *grids)");
 }
 
 bool CubeSink::Write(const OEChem::OEMolBase& mol,
                      const std::vector<const OESystem::OEScalarGrid*>& grids) {
     if (grids.empty()) {
-        throw FormatError("MolIO: CUBE requires at least one grid");
+        throw FormatError("io: CUBE requires at least one grid");
     }
     for (const auto* g : grids) {
-        if (!g) throw FormatError("MolIO: CUBE: null grid");
+        if (!g) throw FormatError("io: CUBE: null grid");
         if (!same_geometry(*grids[0], *g)) {
             throw FormatError(
-                "MolIO: CUBE: all grids must share geometry (dimensions, "
+                "io: CUBE: all grids must share geometry (dimensions, "
                 "origin, and spacing)");
         }
     }
@@ -65,7 +65,7 @@ bool CubeSink::Write(const OEChem::OEMolBase& mol,
     // overwrite the first record (silent data loss). This mirrors the reader's
     // single-record contract.
     if (written_) {
-        throw FormatError("MolIO: CUBE holds a single record; cannot append again");
+        throw FormatError("io: CUBE holds a single record; cannot append again");
     }
 
     const int ngrid = static_cast<int>(grids.size());
@@ -96,7 +96,7 @@ bool CubeSink::Write(const OEChem::OEMolBase& mol,
     // stores spacing in Bohr, so the Bohr magnitude is what must clear the tol.
     const double spacing_bohr_check = static_cast<double>(spacing) / cube::BOHR_TO_ANGSTROM;
     if (!std::isfinite(spacing) || spacing_bohr_check <= cube::AXIS_TOL) {
-        throw FormatError("MolIO: CUBE: grid spacing must be finite and positive");
+        throw FormatError("io: CUBE: grid spacing must be finite and positive");
     }
     float midx, midy, midz;
     g0.GetMid(midx, midy, midz);
@@ -111,7 +111,7 @@ bool CubeSink::Write(const OEChem::OEMolBase& mol,
         // OEChem atomic numbers are small, so the cast cannot wrap; the range is checked next.
         const int z = static_cast<int>(ai->GetAtomicNum());
         if (z < 1 || z > cube::MAX_ATOMIC_NUMBER) {
-            throw FormatError("MolIO: CUBE: atomic number out of range [1, " +
+            throw FormatError("io: CUBE: atomic number out of range [1, " +
                               std::to_string(cube::MAX_ATOMIC_NUMBER) + "]");
         }
         std::array<float, 3> xyz{};
@@ -126,14 +126,14 @@ bool CubeSink::Write(const OEChem::OEMolBase& mol,
     const std::size_t voxels = static_cast<std::size_t>(nx) * ny * nz;
     for (int g = 0; g < ngrid; ++g) {
         const float* vals = grids[g]->GetValues();
-        if (!vals) throw FormatError("MolIO: CUBE: grid has no values");
+        if (!vals) throw FormatError("io: CUBE: grid has no values");
         for (std::size_t vx = 0; vx < voxels; ++vx) {
             require_finite(vals[vx], "volumetric value");
         }
     }
 
     std::ofstream out(path_);
-    if (!out) throw FileError("MolIO: unable to open '" + path_ + "' for writing");
+    if (!out) throw FileError("io: unable to open '" + path_ + "' for writing");
 
     // Emit enough significant digits to round-trip IEEE-754 single precision
     // exactly; the default (~6) would silently truncate non-round coordinates

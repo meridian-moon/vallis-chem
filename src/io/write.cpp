@@ -43,11 +43,11 @@ Writer write(const std::string& path) {
     detail::reject_table_path(path);
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
-        throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
+        throw FormatError("io: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->MakeWriter(path, std::any{});
     if (!sink) {
-        throw FileError("MolIO: failed to create writer for '" + path + "'");
+        throw FileError("io: failed to create writer for '" + path + "'");
     }
     return Writer(std::move(sink), path);
 }
@@ -58,11 +58,11 @@ Writer write(const std::string& path, std::any config) {
     detail::reject_table_path(path);
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
-        throw FormatError("MolIO: unrecognized file extension for '" + path + "'");
+        throw FormatError("io: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->MakeWriter(path, config);
     if (!sink) {
-        throw FileError("MolIO: failed to create writer for '" + path + "'");
+        throw FileError("io: failed to create writer for '" + path + "'");
     }
     return Writer(std::move(sink), path);
 }

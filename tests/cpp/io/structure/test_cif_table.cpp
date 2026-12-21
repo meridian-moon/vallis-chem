@@ -124,17 +124,16 @@ TEST(CifTable, NumberCellsParseTheTextTheyStandFor) {
     EXPECT_EQ(outcome([&] { return t.Num(3, "v"); }), "4.5");
     EXPECT_EQ(outcome([&] { return t.Num(4, "v"); }), "null");
     EXPECT_EQ(outcome([&] { return t.Num(5, "v"); }), "null");
-    EXPECT_EQ(outcome([&] { return t.Num(6, "v"); }), "error: MolIO: _t.v row 7: not a number: ?");
-    EXPECT_EQ(outcome([&] { return t.Num(7, "v"); }),
-              "error: MolIO: _t.v row 8: not a number: abc");
+    EXPECT_EQ(outcome([&] { return t.Num(6, "v"); }), "error: io: _t.v row 7: not a number: ?");
+    EXPECT_EQ(outcome([&] { return t.Num(7, "v"); }), "error: io: _t.v row 8: not a number: abc");
     EXPECT_EQ(outcome([&] { return t.Num(0, "missing"); }), "null");
     EXPECT_EQ(outcome([&] { return t.Integer(0, "id"); }), "1");
     EXPECT_EQ(outcome([&] { return t.Integer(0, "v"); }),
-              "error: MolIO: _t.v row 1: not an integer: 1.5");
+              "error: io: _t.v row 1: not an integer: 1.5");
     const Table w = find_table(doc.blocks.at(0), "_w");
     EXPECT_EQ(outcome([&] { return w.Integer(0, "n"); }), "12");
     EXPECT_EQ(outcome([&] { return w.Integer(0, "big"); }),
-              "error: MolIO: _w.big row 1: not an integer: 99999999999");
+              "error: io: _w.big row 1: not an integer: 99999999999");
     EXPECT_EQ(outcome([&] { return w.Integer(0, "sq"); }), "42");
     EXPECT_EQ(outcome([&] { return w.Integer(0, "dq"); }), "7");
 }

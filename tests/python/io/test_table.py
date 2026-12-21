@@ -301,7 +301,7 @@ def test_plugins_cannot_take_table_paths(tmp_path, monkeypatch, extension, case)
         writer_factory=lambda path: "plugin writer",
     )
     path = str(tmp_path / ("a" + case(extension)))
-    message = re.escape(f"MolIO: '{path}' is a table format; use read_table/write_table")
+    message = re.escape(f"io: '{path}' is a table format; use read_table/write_table")
     with pytest.raises(io.FormatError, match=message):
         io.read(path)
     with pytest.raises(io.FormatError, match=message):

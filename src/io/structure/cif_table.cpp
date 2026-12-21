@@ -121,7 +121,7 @@ std::optional<double> Table::Num(std::size_t row, const Column& c) const {
     char* end = nullptr;
     const double d = std::strtod(begin, &end);
     if (v.empty() || end != begin + v.size() || !std::isfinite(d)) {
-        throw BlockError("MolIO: " + category + "." + c.name + " row " + std::to_string(row + 1) +
+        throw BlockError("io: " + category + "." + c.name + " row " + std::to_string(row + 1) +
                          ": not a number: " + v);
     }
     return d;
@@ -144,7 +144,7 @@ std::optional<int> Table::Integer(std::size_t row, const Column& c) const {
     errno = 0;
     const long n = std::strtol(begin, &end, 10);
     if (v.empty() || end != begin + v.size() || errno == ERANGE || n > INT_MAX || n < INT_MIN) {
-        throw BlockError("MolIO: " + category + "." + c.name + " row " + std::to_string(row + 1) +
+        throw BlockError("io: " + category + "." + c.name + " row " + std::to_string(row + 1) +
                          ": not an integer: " + v);
     }
     return static_cast<int>(n);

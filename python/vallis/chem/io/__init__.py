@@ -77,7 +77,7 @@ def _load_plugins():
             ep.load()
         except Exception as exc:  # noqa: BLE001 - a broken plugin must not break the import
             warnings.warn(
-                f"MolIO: failed to load plugin '{ep.name}': {exc}",
+                f"io: failed to load plugin '{ep.name}': {exc}",
                 RuntimeWarning,
                 stacklevel=2,
             )
@@ -422,7 +422,7 @@ def from_bytes(data, format="oeb", flavor=None, gzip=False, mol_type=None):
     mol = _new_mol(oechem.OEMol if mol_type is None else mol_type)
     fl = 0 if flavor is None else int(flavor)
     if not _parse_bytes(mol, data, format, fl, bool(gzip)):
-        raise FormatError("MolIO: failed to parse molecule from bytes")
+        raise FormatError("io: failed to parse molecule from bytes")
     return mol
 
 
@@ -473,7 +473,7 @@ def from_string(data, format, flavor=None, mol_type=None):
     mol = _new_mol(oechem.OEMol if mol_type is None else mol_type)
     fl = 0 if flavor is None else int(flavor)
     if not _parse_string(mol, data, format, fl):
-        raise FormatError("MolIO: failed to parse molecule from string")
+        raise FormatError("io: failed to parse molecule from string")
     return mol
 
 

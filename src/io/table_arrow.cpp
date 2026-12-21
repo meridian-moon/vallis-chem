@@ -30,7 +30,7 @@ namespace {
 
 void check(const arrow::Status& status, const std::string& what, const std::string& path) {
     if (!status.ok()) {
-        throw std::runtime_error("MolIO: cannot " + what + " '" + path + "': " + status.ToString());
+        throw std::runtime_error("io: cannot " + what + " '" + path + "': " + status.ToString());
     }
 }
 
@@ -100,7 +100,7 @@ arrow::Compression::type parquet_codec(Compression compression) {
         case Compression::SNAPPY:
             return arrow::Compression::SNAPPY;
     }
-    throw std::invalid_argument("MolIO: unknown table compression");
+    throw std::invalid_argument("io: unknown table compression");
 }
 
 /// Keeps the Parquet FileReader alive for as long as its batch reader: the
@@ -196,7 +196,7 @@ void write_ipc(const std::string& path, const std::string& output_file, ArrowArr
             break;
         case Compression::SNAPPY:
             // table.cpp refuses SNAPPY for IPC before calling here.
-            throw std::invalid_argument("MolIO: Arrow IPC files do not support SNAPPY");
+            throw std::invalid_argument("io: Arrow IPC files do not support SNAPPY");
     }
 
     auto reader = import_stream(stream, path);

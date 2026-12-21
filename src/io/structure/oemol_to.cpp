@@ -173,7 +173,7 @@ CreatedAtoms create_atoms(const Structure& s, const Model& model, bool all_alt_l
                 if (!all_alt_locs && !kept_by_default(atom.alt_loc)) continue;
 
                 OEChem::OEAtomBase* oa = mol.NewAtom(OEChem::OEGetAtomicNum(atom.element.c_str()));
-                if (oa == nullptr) throw FormatError("MolIO: to_oemol: failed to create atom");
+                if (oa == nullptr) throw FormatError("io: to_oemol: failed to create atom");
                 const std::array<double, 3> xyz = {atom.xyz.x, atom.xyz.y, atom.xyz.z};
                 mol.SetCoords(oa, xyz.data());
                 oa->SetName(pdb_atom_name(atom.name, atom.element).c_str());
@@ -506,7 +506,7 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
     // keep the molecule's previous contents.
     mol.Clear();
     if (model_index >= s.models.size()) {
-        throw FormatError("MolIO: to_oemol: block " + s.block_name + " has no model " +
+        throw FormatError("io: to_oemol: block " + s.block_name + " has no model " +
                           std::to_string(model_index));
     }
     const unsigned int flags = iflavor == 0 ? F::DEFAULT : iflavor;

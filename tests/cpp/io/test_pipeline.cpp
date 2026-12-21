@@ -315,7 +315,7 @@ TEST_F(PipelineTest, PipeWarnsOnceAboutRejectedRecords) {
     vallis::chem::io::transform(vallis::chem::io::read(in_path), make_unwritable) |
         vallis::chem::io::write(out_path);
     const std::string text = warnings.Str();
-    const std::string summary = "MolIO: 1 of 4 records were not written to " + out_path;
+    const std::string summary = "io: 1 of 4 records were not written to " + out_path;
     EXPECT_EQ(count_of(text, summary), 1u) << text;
     // The summary comes after the writer closed, so after its own warnings.
     EXPECT_GT(text.find(summary), text.find("methane")) << text;
@@ -329,7 +329,7 @@ TEST_F(PipelineTest, PipeIntoBorrowedWriterWarnsAboutRejectedRecords) {
     {
         auto writer = vallis::chem::io::write(out_path);
         vallis::chem::io::transform(vallis::chem::io::read(in_path), make_unwritable) | writer;
-        EXPECT_EQ(count_of(warnings.Str(), "MolIO: 1 of 4 records were not written to " + out_path),
+        EXPECT_EQ(count_of(warnings.Str(), "io: 1 of 4 records were not written to " + out_path),
                   1u)
             << warnings.Str();
     }
@@ -352,7 +352,7 @@ TEST_F(PipelineTest, PipeIntoCompileTimeWriterNamesThePath) {
     CapturedWarnings warnings;
     vallis::chem::io::transform(vallis::chem::io::read(in_path), make_unwritable) |
         vallis::chem::io::write<CifFormat>(out_path);
-    EXPECT_EQ(count_of(warnings.Str(), "MolIO: 1 of 4 records were not written to " + out_path), 1u)
+    EXPECT_EQ(count_of(warnings.Str(), "io: 1 of 4 records were not written to " + out_path), 1u)
         << warnings.Str();
     EXPECT_EQ(CountMolecules(out_path), 3);
 }

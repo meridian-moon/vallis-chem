@@ -269,7 +269,7 @@ def test_reader_thread_warnings_reach_a_python_handler(tmp_path, warnings_captur
     path.write_text("data_meta\n_entry.id META\n" + "data_atoms\n" + CIF_ATOMS)
     batch = fingerprint.Batch.from_reader(io.read(str(path)), fingerprint.MorganGenerator())
     assert batch.size == 1
-    skipped = [w for w in warnings_captured if w.startswith("MolIO: skipped in mmCIF")]
+    skipped = [w for w in warnings_captured if w.startswith("io: skipped in mmCIF")]
     assert len(skipped) == 1, warnings_captured
 
 

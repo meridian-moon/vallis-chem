@@ -173,13 +173,13 @@ using namespace vallis::chem::io;
 
 // Force the linker to include the built-in handlers' objects from
 // libvallis_chem so that their VALLIS_IO_REGISTER_FORMAT static initializers run.
-namespace vallis::chem::io { void oeio_force_link_oechem_handler(); void oeio_force_link_cube_handler(); void oeio_force_link_fchk_handler(); void oeio_force_link_mmcif_handler(); }
+namespace vallis::chem::io { void io_force_link_oechem_handler(); void io_force_link_cube_handler(); void io_force_link_fchk_handler(); void io_force_link_mmcif_handler(); }
 static struct _IoForceLink {
     _IoForceLink() {
-        vallis::chem::io::oeio_force_link_oechem_handler();
-        vallis::chem::io::oeio_force_link_cube_handler();
-        vallis::chem::io::oeio_force_link_fchk_handler();
-        vallis::chem::io::oeio_force_link_mmcif_handler();
+        vallis::chem::io::io_force_link_oechem_handler();
+        vallis::chem::io::io_force_link_cube_handler();
+        vallis::chem::io::io_force_link_fchk_handler();
+        vallis::chem::io::io_force_link_mmcif_handler();
     }
 } _io_force_link;
 %}
@@ -304,7 +304,7 @@ public:
 
 namespace {
 
-const char* const HANDOFF_FAILED = "MolIO: static-build molecule hand-off failed";
+const char* const HANDOFF_FAILED = "io: static-build molecule hand-off failed";
 
 /// \brief A molecule owned by this module's OEChem, for the static-build
 /// hand-off.
@@ -326,7 +326,7 @@ public:
         } else if (kind == "graph") {
             graph_.emplace();
         } else {
-            throw HandoffKindError("MolIO: unknown molecule kind '" + kind +
+            throw HandoffKindError("io: unknown molecule kind '" + kind +
                                    "' (expected \"mc\" or \"graph\")");
         }
     }
@@ -561,7 +561,7 @@ void _reject_table_path(const std::string& path);
 
 namespace vallis::chem::io {
 
-const char* const READER_IN_BUILD = "MolIO: the reader is in use by a batch build";
+const char* const READER_IN_BUILD = "io: the reader is in use by a batch build";
 
 namespace detail {
 // Defined and exported by libvallis_chem (src/io/table.cpp), as io::read and
@@ -818,7 +818,7 @@ public:
     bool Next(vallis::chem::detail::ProducedRecord& out) override {
         // Once released, handle_ may already be freed.
         if (owner_ == nullptr) {
-            throw std::runtime_error("MolIO: the reader's build producer was released");
+            throw std::runtime_error("io: the reader's build producer was released");
         }
         std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMCMolBase());
         ReadResult result = handle_.TryNextForBuild(*mol);
@@ -859,12 +859,12 @@ _ReaderHandle* _open_reader_with(const std::string& path, const std::any& config
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError(
-            "MolIO: unrecognized file extension for '" + path + "'");
+            "io: unrecognized file extension for '" + path + "'");
     }
     auto source = handler->MakeReader(path, config);
     if (!source) {
         throw FileError(
-            "MolIO: failed to create reader for '" + path + "'");
+            "io: failed to create reader for '" + path + "'");
     }
     return new _ReaderHandle(std::move(source));
 }
@@ -875,12 +875,12 @@ _WriterHandle* _open_writer_with(const std::string& path, const std::any& config
     auto* handler = FormatRegistry::Instance().Lookup(path);
     if (!handler) {
         throw FormatError(
-            "MolIO: unrecognized file extension for '" + path + "'");
+            "io: unrecognized file extension for '" + path + "'");
     }
     auto sink = handler->MakeWriter(path, config);
     if (!sink) {
         throw FileError(
-            "MolIO: failed to create writer for '" + path + "'");
+            "io: failed to create writer for '" + path + "'");
     }
     return new _WriterHandle(std::move(sink));
 }
@@ -955,7 +955,7 @@ PyObject* _reader_producer(_ReaderHandle* reader_handle, PyObject* reader_owner)
 // read it must have returned.
 void _reader_producer_release(PyObject* capsule) {
     if (!PyCapsule_IsValid(capsule, READER_PRODUCER_CAPSULE)) {
-        throw std::runtime_error("MolIO: not a reader producer");
+        throw std::runtime_error("io: not a reader producer");
     }
     auto* producer = static_cast<vallis::chem::detail::RecordProducer*>(
         PyCapsule_GetPointer(capsule, READER_PRODUCER_CAPSULE));
@@ -1014,7 +1014,7 @@ namespace {
 
 const char* const VALLIS_ARROW_STREAM_CAPSULE = "arrow_array_stream";
 const char* const VALLIS_ARROW_SCHEMA_CAPSULE = "arrow_schema";
-const char* const VALLIS_STREAM_CONSUMED = "MolIO: the Arrow stream was already consumed";
+const char* const VALLIS_STREAM_CONSUMED = "io: the Arrow stream was already consumed";
 
 /// The destructor the PyCapsule interface prescribes: release the stream if
 /// no consumer has moved it out (a consumer sets release to null), then free
@@ -1074,20 +1074,20 @@ bool vallis_check_requested_schema(vallis::chem::io::ArrowStream& stream, PyObje
     // A C++ extension can hand Python a stream from any producer, which may
     // leave get_schema null; calling it would crash instead of raising.
     if (raw->get_schema == nullptr) {
-        PyErr_SetString(PyExc_ValueError, "MolIO: the Arrow stream has no get_schema callback");
+        PyErr_SetString(PyExc_ValueError, "io: the Arrow stream has no get_schema callback");
         return false;
     }
     ArrowSchema actual{};
     if (raw->get_schema(raw, &actual) != 0) {
         const char* detail = raw->get_last_error != nullptr ? raw->get_last_error(raw) : nullptr;
-        PyErr_Format(_io_py_FileError, "MolIO: cannot read the stream's schema: %s",
+        PyErr_Format(_io_py_FileError, "io: cannot read the stream's schema: %s",
                      detail != nullptr ? detail : "unknown error");
         return false;
     }
     const bool struct_request = wanted->format != nullptr && std::strcmp(wanted->format, "+s") == 0;
     const bool compatible = struct_request && vallis_same_fields(*wanted, actual);
     if (!compatible) {
-        const std::string message = "MolIO: requested_schema has fields " +
+        const std::string message = "io: requested_schema has fields " +
             (struct_request ? vallis_field_names(*wanted) : std::string("(not a struct)")) +
             " but the table has fields " + vallis_field_names(actual);
         actual.release(&actual);
@@ -1199,7 +1199,7 @@ PyObject* _write_table(const std::string& path, PyObject* capsule, int compressi
     }
     if (compression < static_cast<int>(Compression::NONE) ||
         compression > static_cast<int>(Compression::SNAPPY)) {
-        PyErr_SetString(PyExc_ValueError, "MolIO: unknown table compression");
+        PyErr_SetString(PyExc_ValueError, "io: unknown table compression");
         return NULL;
     }
     auto* raw = static_cast<ArrowArrayStream*>(
@@ -1275,7 +1275,7 @@ def _static_link():
 
 _STATIC_LINK = _static_link()
 
-_HANDOFF_FAILED = "MolIO: static-build molecule hand-off failed"
+_HANDOFF_FAILED = "io: static-build molecule hand-off failed"
 
 
 def _require_mol(mol):

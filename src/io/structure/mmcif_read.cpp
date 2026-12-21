@@ -55,7 +55,7 @@ void check_duplicates(const gemmi::cif::Block& block) {
     std::set<std::string> seen;
     auto note = [&](const std::string& tag) {
         if (!seen.insert(lower(tag)).second)
-            throw BlockError("MolIO: duplicate item " + tag + " in block " + block.name);
+            throw BlockError("io: duplicate item " + tag + " in block " + block.name);
     };
     for (const gemmi::cif::Item& item : block.items) {
         if (item.type == gemmi::cif::ItemType::Pair) {
@@ -103,7 +103,7 @@ std::string guess_element(const std::string& atom_name, bool het) {
 double required_coordinate(const Table& atoms, std::size_t row, const Table::Column& item) {
     const std::optional<double> v = atoms.Num(row, item);
     if (!v)
-        throw BlockError("MolIO: _atom_site." + item.name + " row " + std::to_string(row + 1) +
+        throw BlockError("io: _atom_site." + item.name + " row " + std::to_string(row + 1) +
                          ": coordinate is null");
     return *v;
 }
@@ -254,11 +254,11 @@ Structure convert_block(const gemmi::cif::Block& block) {
     const Table atoms = find_table(block, "_atom_site");
     for (const char* required : {"Cartn_x", "Cartn_y", "Cartn_z"}) {
         if (!atoms.Has(required))
-            throw BlockError(std::string("MolIO: block ") + block.name + ": _atom_site." +
-                             required + " is missing");
+            throw BlockError(std::string("io: block ") + block.name + ": _atom_site." + required +
+                             " is missing");
     }
     if (!atoms.Has("auth_atom_id") && !atoms.Has("label_atom_id"))
-        throw BlockError("MolIO: block " + block.name +
+        throw BlockError("io: block " + block.name +
                          ": _atom_site has neither auth_atom_id nor label_atom_id");
 
     const TypeTables types(block);
@@ -414,7 +414,7 @@ std::string drain(OEPlatform::oeistream& in) {
 std::string gunzip(const std::string& bytes, const std::string& path) {
     z_stream zs{};
     if (inflateInit2(&zs, 15 + 16) != Z_OK)
-        throw FileError("MolIO: cannot initialize gzip decoder for " + path);
+        throw FileError("io: cannot initialize gzip decoder for " + path);
     struct InflateEnd {
         z_stream* zs;
         ~InflateEnd() { inflateEnd(zs); }
@@ -448,15 +448,15 @@ std::string gunzip(const std::string& bytes, const std::string& path) {
             continue;
         }
         if (rc == Z_BUF_ERROR && zs.avail_in == 0 && fed == bytes.size())
-            throw FormatError("MolIO: truncated gzip file: " + path);
-        throw FormatError("MolIO: corrupt gzip file: " + path +
+            throw FormatError("io: truncated gzip file: " + path);
+        throw FormatError("io: corrupt gzip file: " + path +
                           (zs.msg ? std::string(" (") + zs.msg + ")" : ""));
     }
 }
 
 std::string read_text_file(const std::string& path) {
     OEPlatform::oeifstream in(path.c_str());
-    if (!in) throw FileError("MolIO: cannot open file: " + path);
+    if (!in) throw FileError("io: cannot open file: " + path);
     std::string bytes = drain(in);
     // oeifstream hands back raw bytes; the gzip magic number, not the
     // extension, decides whether to decompress.
@@ -468,7 +468,7 @@ std::string read_text_file(const std::string& path) {
     // would let a damaged magic number skip every gzip check, and would
     // accept a file that the OEChem path cannot read.
     if (vallis::chem::io::detail::has_gz_suffix(path))
-        throw FormatError("MolIO: not a gzip file (no gzip magic number): " + path);
+        throw FormatError("io: not a gzip file (no gzip magic number): " + path);
     return bytes;
 }
 
@@ -485,7 +485,7 @@ MmcifDocument::MmcifDocument(std::string text, const std::string& source_name) :
         impl_->doc =
             gemmi::cif::read_memory(impl_->text.data(), impl_->text.size(), source_name.c_str(), 0);
     } catch (const std::exception& e) {
-        throw FormatError(std::string("MolIO: mmCIF syntax error: ") + e.what());
+        throw FormatError(std::string("io: mmCIF syntax error: ") + e.what());
     }
     for (std::size_t i = 0; i < impl_->doc.blocks.size(); ++i) {
         const gemmi::cif::Block& block = impl_->doc.blocks[i];

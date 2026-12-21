@@ -1256,7 +1256,7 @@ ConnPartner read_partner(const Table& t, std::size_t row, const std::string& n,
     c.atom = t.Str(row, p + "label_atom_id", "");
     // read_metadata builds the partner atoms whenever _struct_conn has rows,
     // and only read_connections, reading those rows, calls this.
-    if (!index.partners) throw FormatError("MolIO: connection partners read without an index");
+    if (!index.partners) throw FormatError("io: connection partners read without an index");
     const PartnerAtoms& partners = *index.partners;
     const auto named = partners.label_name.find(
         PartnerAtoms::AtomKey(c.res.chain, c.res.seq_num, c.res.icode, c.res.name, c.atom));
@@ -1727,7 +1727,7 @@ ParsedMetadata::ParsedMetadata(const std::string& text) : impl_(std::make_unique
     try {
         impl_->doc = gemmi::cif::read_memory(doc_text.data(), doc_text.size(), "MMCIF block", 0);
     } catch (const std::exception& e) {
-        throw FormatError(std::string("MolIO: MMCIF block syntax error: ") + e.what());
+        throw FormatError(std::string("io: MMCIF block syntax error: ") + e.what());
     }
 }
 

@@ -40,7 +40,7 @@ using detail::to_finite_float;
 std::istringstream next_record_line(std::istream& in, const char* what) {
     std::string line;
     if (!std::getline(in, line)) {
-        throw FormatError(std::string("MolIO: CUBE: truncated file, expected ") + what);
+        throw FormatError(std::string("io: CUBE: truncated file, expected ") + what);
     }
     return std::istringstream(line);
 }
@@ -54,13 +54,13 @@ std::vector<double> parse_doubles(std::istringstream& line, int count, const cha
     double v;
     for (int i = 0; i < count; ++i) {
         if (!(line >> v)) {
-            throw FormatError(std::string("MolIO: CUBE: malformed ") + what);
+            throw FormatError(std::string("io: CUBE: malformed ") + what);
         }
         out.push_back(v);
     }
     std::string leftover;
     if (line >> leftover) {
-        throw FormatError(std::string("MolIO: CUBE: unexpected extra data on ") + what);
+        throw FormatError(std::string("io: CUBE: unexpected extra data on ") + what);
     }
     return out;
 }
@@ -100,12 +100,12 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
 
     std::ifstream in(path_);
     if (!in) {
-        throw FileError("MolIO: unable to open '" + path_ + "' for reading");
+        throw FileError("io: unable to open '" + path_ + "' for reading");
     }
 
     std::string comment1, comment2;
     if (!std::getline(in, comment1) || !std::getline(in, comment2)) {
-        throw FormatError("MolIO: CUBE: truncated header (missing comment lines)");
+        throw FormatError("io: CUBE: truncated header (missing comment lines)");
     }
 
     // Line 3: atom count + origin (a single fixed record line).
@@ -114,12 +114,12 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
     const bool mo_cube = natom_raw < 0;
     const long natom = checked_abs(natom_raw, "CUBE atom count");
     if (natom > MAX_ATOM_COUNT) {
-        throw FormatError("MolIO: CUBE: atom count exceeds limit (" +
-                          std::to_string(MAX_ATOM_COUNT) + ")");
+        throw FormatError("io: CUBE: atom count exceeds limit (" + std::to_string(MAX_ATOM_COUNT) +
+                          ")");
     }
     auto origin = parse_doubles(atom_count_line, 3, "origin");
     for (double o : origin) {
-        if (!std::isfinite(o)) throw FormatError("MolIO: CUBE: non-finite origin");
+        if (!std::isfinite(o)) throw FormatError("io: CUBE: non-finite origin");
     }
 
     // Lines 4-6: voxel counts + axis vectors.
@@ -135,7 +135,7 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
         if (nv < 0) angstrom = true; // negative voxel count -> Angstrom
         const long nv_abs = checked_abs(nv, "CUBE voxel count");
         if (nv_abs < 1 || nv_abs > MAX_VOXELS_PER_DIM) {
-            throw FormatError("MolIO: CUBE: voxel count per dimension must be in [1, " +
+            throw FormatError("io: CUBE: voxel count per dimension must be in [1, " +
                               std::to_string(MAX_VOXELS_PER_DIM) + "]");
         }
         ax.nvox[i] = static_cast<int>(nv_abs);
@@ -148,7 +148,7 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
     double spacing = 0.0;
     if (!cube::is_axis_aligned_uniform(ax, AXIS_TOL, spacing)) {
         throw FormatError(
-            "MolIO: CUBE: only axis-aligned, positively-oriented, cubic-voxel "
+            "io: CUBE: only axis-aligned, positively-oriented, cubic-voxel "
             "grids are supported (v1); rotated/skewed/reflected/anisotropic "
             "axes rejected");
     }
@@ -169,7 +169,7 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
         const double z = atom_line[0];
         if (!std::isfinite(z) || z < 1.0 || z > static_cast<double>(MAX_ATOMIC_NUMBER) ||
             z != std::floor(z)) {
-            throw FormatError("MolIO: CUBE: atomic number out of range [1, " +
+            throw FormatError("io: CUBE: atomic number out of range [1, " +
                               std::to_string(MAX_ATOMIC_NUMBER) + "]");
         }
         // Convert to Angstrom and narrow to float, rejecting values that are
@@ -182,7 +182,7 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
             to_finite_float(atom_line[4] * to_ang, "CUBE atom coordinate")};
         OEChem::OEAtomBase* atom = mol.NewAtom(static_cast<unsigned int>(z));
         if (!atom) {
-            throw FormatError("MolIO: CUBE: failed to create atom");
+            throw FormatError("io: CUBE: failed to create atom");
         }
         mol.SetCoords(atom, coords.data());
     }
@@ -197,7 +197,7 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
         std::istringstream orbital_line = next_record_line(in, "orbital header line");
         const long m = parse_int_token(orbital_line, "CUBE orbital count");
         if (m < 1 || m > MAX_ORBITAL_COUNT) {
-            throw FormatError("MolIO: CUBE: orbital count must be in [1, " +
+            throw FormatError("io: CUBE: orbital count must be in [1, " +
                               std::to_string(MAX_ORBITAL_COUNT) + "]");
         }
         ngrid = static_cast<int>(m);
@@ -206,7 +206,7 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
         }
         std::string leftover;
         if (orbital_line >> leftover) {
-            throw FormatError("MolIO: CUBE: unexpected extra data on orbital header line");
+            throw FormatError("io: CUBE: unexpected extra data on orbital header line");
         }
     }
 
@@ -226,8 +226,8 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
     // accepted. This ceiling also guarantees voxels <= MAX_TOTAL_ELEMENTS <
     // UINT_MAX, so the SetValues() length cast below cannot truncate.
     if (voxels > MAX_TOTAL_ELEMENTS / static_cast<std::size_t>(ngrid)) {
-        throw FormatError("MolIO: CUBE: total grid element count (" + std::to_string(voxels) +
-                          " x " + std::to_string(ngrid) + ") exceeds limit (" +
+        throw FormatError("io: CUBE: total grid element count (" + std::to_string(voxels) + " x " +
+                          std::to_string(ngrid) + ") exceeds limit (" +
                           std::to_string(MAX_TOTAL_ELEMENTS) + " floats)");
     }
 
@@ -264,7 +264,7 @@ bool CubeSource::ReadRecord(OEChem::OEMolBase& mol, std::vector<OESystem::OEScal
         }
     }
     if (count < total) {
-        throw FormatError("MolIO: CUBE: truncated volumetric block");
+        throw FormatError("io: CUBE: truncated volumetric block");
     }
 
     // Materialize each grid, releasing its source buffer immediately afterwards so

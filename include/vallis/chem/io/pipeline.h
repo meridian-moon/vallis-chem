@@ -20,7 +20,7 @@ namespace vallis::chem::io {
 ///
 /// Reads all molecules from the range, writes them to the writer and closes
 /// it. Records the writer rejects do not stop the pipe; after the close, one
-/// warning reports how many there were ("MolIO: N of M records were not
+/// warning reports how many there were ("io: N of M records were not
 /// written to <path>").
 ///
 /// \param range The molecule range to read from (rvalue).

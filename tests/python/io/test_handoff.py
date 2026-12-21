@@ -15,7 +15,7 @@ from openeye import oechem, oegrid
 from vallis.chem import _io as swig
 from vallis.chem import io
 
-HANDOFF_FAILED = "MolIO: static-build molecule hand-off failed"
+HANDOFF_FAILED = "io: static-build molecule hand-off failed"
 
 TINY_PDB = (
     "ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00  0.00           N\n"

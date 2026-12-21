@@ -25,7 +25,7 @@
 #include <vector>
 
 namespace vallis::chem::io {
-void oeio_force_link_mmcif_handler();
+void io_force_link_mmcif_handler();
 
 namespace test {
 
@@ -87,7 +87,7 @@ private:
 class MmcifHandlerTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        vallis::chem::io::oeio_force_link_mmcif_handler();
+        vallis::chem::io::io_force_link_mmcif_handler();
         tmpdir_ = std::filesystem::temp_directory_path() /
                   ("oeio_mmcif_test_" + std::to_string(getpid()));
         std::filesystem::create_directories(tmpdir_);

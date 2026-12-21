@@ -5,9 +5,9 @@
 
 #include "vallis/chem/io.h"
 
-namespace vallis::chem::io { void oeio_force_link_oechem_handler(); }
+namespace vallis::chem::io { void io_force_link_oechem_handler(); }
 static struct _BenchForceLink {
-    _BenchForceLink() { vallis::chem::io::oeio_force_link_oechem_handler(); }
+    _BenchForceLink() { vallis::chem::io::io_force_link_oechem_handler(); }
 } _bench_force_link;
 
 static void BM_LookupSimpleExt(benchmark::State& state) {

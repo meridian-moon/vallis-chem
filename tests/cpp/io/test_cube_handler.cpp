@@ -26,7 +26,7 @@ namespace vallis::chem::io {
 
 // Forward-declared so the CUBE handler's translation unit (and its static
 // registration) survives static linking; mirrors the OEChem force-link pattern.
-void oeio_force_link_cube_handler();
+void io_force_link_cube_handler();
 
 namespace test {
 
@@ -992,7 +992,7 @@ TEST(CubeWriter, RoundTripPreservesNonRoundValues) {
 // facade). The force-link call ensures the handler's translation unit -- and
 // hence its static registration -- is not dropped by the linker.
 TEST(CubeHandler, RegistersForCubeExtensions) {
-    vallis::chem::io::oeio_force_link_cube_handler(); // ensure the TU is linked in
+    vallis::chem::io::io_force_link_cube_handler(); // ensure the TU is linked in
     auto* h = vallis::chem::io::FormatRegistry::Instance().Lookup("foo.cube");
     ASSERT_NE(h, nullptr);
     EXPECT_EQ(h->Info().name, "CUBE");
@@ -1001,7 +1001,7 @@ TEST(CubeHandler, RegistersForCubeExtensions) {
 
 // A reader created through the handler must parse a real CUBE record.
 TEST(CubeHandler, MakesWorkingReader) {
-    vallis::chem::io::oeio_force_link_cube_handler();
+    vallis::chem::io::io_force_link_cube_handler();
     auto* h = vallis::chem::io::FormatRegistry::Instance().Lookup("x.cube");
     ASSERT_NE(h, nullptr);
     auto src = h->MakeReader(data_path("single_grid.cube"), std::any{});

@@ -66,12 +66,12 @@ void check_representable(const std::string& value, const std::string& item) {
          pos = value.find_first_of("\n\r", pos + 1)) {
         if (pos + 1 < value.size() && value[pos + 1] == ';') {
             throw FormatError(
-                "MolIO: mmCIF: value of " + item +
+                "io: mmCIF: value of " + item +
                 " cannot be written in CIF 1.1 (a line after the first starts with ';')");
         }
     }
     if (!value.empty() && value.back() == '\r') {
-        throw FormatError("MolIO: mmCIF: value of " + item +
+        throw FormatError("io: mmCIF: value of " + item +
                           " cannot be written in CIF 1.1 (it ends with a carriage return)");
     }
 }
@@ -731,8 +731,8 @@ void write_atom_site(const Structure& s, std::ostream& out) {
                         "Cartn_x", "Cartn_y", "Cartn_z", "occupancy", "B_iso_or_equiv"};
                     for (std::size_t k = 0; k < values.size(); ++k) {
                         if (!std::isfinite(values[k])) {
-                            throw FormatError("MolIO: mmCIF: atom " + a.name + " of " + r.name +
-                                              " " + c.auth_id + std::to_string(r.seq_num) +
+                            throw FormatError("io: mmCIF: atom " + a.name + " of " + r.name + " " +
+                                              c.auth_id + std::to_string(r.seq_num) +
                                               (r.icode == ' ' ? "" : std::string(1, r.icode)) +
                                               " has a non-finite " + NAMES[k]);
                         }

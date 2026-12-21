@@ -54,7 +54,7 @@ void FormatRegistry::RegisterHandler(std::unique_ptr<FormatHandler> handler) {
             for (auto& entry : compound_ext_map_) {
                 if (entry.extension == ext) {
                     OESystem::OEThrow.Warning(
-                        "MolIO: extension '%s' re-registered (was %s, now %s)", ext.c_str(),
+                        "io: extension '%s' re-registered (was %s, now %s)", ext.c_str(),
                         handlers_[entry.handler_index]->Info().name.c_str(), info.name.c_str());
                     entry.handler_index = index;
                     found = true;
@@ -68,7 +68,7 @@ void FormatRegistry::RegisterHandler(std::unique_ptr<FormatHandler> handler) {
             // Simple extension (e.g., ".sdf") → hash map
             auto it = ext_hash_.find(ext);
             if (it != ext_hash_.end()) {
-                OESystem::OEThrow.Warning("MolIO: extension '%s' re-registered (was %s, now %s)",
+                OESystem::OEThrow.Warning("io: extension '%s' re-registered (was %s, now %s)",
                                           ext.c_str(), handlers_[it->second]->Info().name.c_str(),
                                           info.name.c_str());
                 it->second = index;
@@ -171,7 +171,7 @@ std::vector<FormatInfo> FormatRegistry::Formats() const {
 
 std::unique_ptr<Source> FormatHandler::MakeReader(OEPlatform::oeifstream& /*stream*/,
                                                   const std::any& /*config*/) const {
-    throw FormatError("MolIO: stream-based reading not supported for this format");
+    throw FormatError("io: stream-based reading not supported for this format");
 }
 
 } // namespace vallis::chem::io

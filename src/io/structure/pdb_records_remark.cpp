@@ -164,7 +164,7 @@ void emit_assemblies(const Structure& s, std::vector<PdbRecord>& out) {
             if (listed.insert(id).second) ids += (ids.empty() ? "" : ", ") + std::to_string(id);
         }
         OESystem::OEThrow.Warning(
-            "MolIO: skipping REMARK 350 assembly '%s': unresolved operator id(s) %s", a.id.c_str(),
+            "io: skipping REMARK 350 assembly '%s': unresolved operator id(s) %s", a.id.c_str(),
             ids.c_str());
     }
     if (writable.empty()) return;

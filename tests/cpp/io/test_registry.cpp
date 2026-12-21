@@ -4,12 +4,12 @@
 
 // Force-link the OEChem handler when using static libraries
 namespace vallis::chem::io {
-extern void oeio_force_link_oechem_handler();
+extern void io_force_link_oechem_handler();
 }
 
 namespace {
 struct ForceLink {
-    ForceLink() { vallis::chem::io::oeio_force_link_oechem_handler(); }
+    ForceLink() { vallis::chem::io::io_force_link_oechem_handler(); }
 };
 // Static initialization is the design: the object exists only to reference the
 // handler's translation unit so a static library keeps its registration.

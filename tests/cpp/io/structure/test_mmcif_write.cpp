@@ -371,7 +371,7 @@ TEST(MmcifWrite, NonFiniteAtomValuesAreAFormatError) {
         ADD_FAILURE() << "no FormatError";
     } catch (const vallis::chem::io::FormatError& e) {
         EXPECT_EQ(std::string(e.what()),
-                  "MolIO: mmCIF: atom N of GLY A5 has a non-finite B_iso_or_equiv");
+                  "io: mmCIF: atom N of GLY A5 has a non-finite B_iso_or_equiv");
     }
 }
 

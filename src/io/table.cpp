@@ -65,7 +65,7 @@ std::optional<TableFormat> table_format(const std::string& path) {
 
 void reject_table_path(const std::string& path) {
     if (table_format(path)) {
-        throw FormatError("MolIO: '" + path + "' is a table format; use read_table/write_table");
+        throw FormatError("io: '" + path + "' is a table format; use read_table/write_table");
     }
 }
 
@@ -76,7 +76,7 @@ namespace {
 detail::TableFormat require_table_format(const std::string& path) {
     auto format = detail::table_format(path);
     if (!format) {
-        throw FormatError("MolIO: '" + path +
+        throw FormatError("io: '" + path +
                           "' is not a table file; read_table and write_table accept "
                           ".parquet, .arrow and .feather");
     }
@@ -148,7 +148,7 @@ std::string create_temporary(const std::string& path) {
         error = create_owner_only(temporary);
     }
     if (error != 0) {
-        throw FileError("MolIO: cannot write '" + path + "': cannot create the temporary file '" +
+        throw FileError("io: cannot write '" + path + "': cannot create the temporary file '" +
                         temporary + "': " + std::generic_category().message(error));
     }
     return temporary;
@@ -241,7 +241,7 @@ void replace_with(const std::string& temporary, const std::string& path) {
     std::filesystem::rename(filesystem_path(temporary), filesystem_path(path), error);
     if (error) {
         remove_temporary(temporary);
-        throw FileError("MolIO: cannot write '" + path + "': cannot replace it with the written '" +
+        throw FileError("io: cannot write '" + path + "': cannot replace it with the written '" +
                         temporary + "': " + error.message());
     }
 }
@@ -257,27 +257,27 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
     ArrowStream owned(std::move(stream));
     const detail::TableFormat format = require_table_format(path);
     if (!owned.Valid()) {
-        throw std::invalid_argument("MolIO: write_table was given an empty stream");
+        throw std::invalid_argument("io: write_table was given an empty stream");
     }
     // Arrow's importer calls these callbacks without checking them, so a broken
     // producer that leaves one null would crash the process instead of failing.
     ArrowArrayStream* raw = owned.Get();
     if (raw->get_schema == nullptr) {
-        throw std::invalid_argument("MolIO: write_table was given a stream with no get_schema");
+        throw std::invalid_argument("io: write_table was given a stream with no get_schema");
     }
     if (raw->get_next == nullptr) {
-        throw std::invalid_argument("MolIO: write_table was given a stream with no get_next");
+        throw std::invalid_argument("io: write_table was given a stream with no get_next");
     }
     if (raw->get_last_error == nullptr) {
         // The struct is ours now, and the producer's release reads only private_data.
         raw->get_last_error = &no_last_error;
     }
     if (options.parquet_row_group_size <= 0) {
-        throw std::invalid_argument("MolIO: the Parquet row group size must be positive");
+        throw std::invalid_argument("io: the Parquet row group size must be positive");
     }
     if (format == detail::TableFormat::IPC && options.compression == Compression::SNAPPY) {
         throw std::invalid_argument(
-            "MolIO: Arrow IPC files support NONE, ZSTD or LZ4 compression, not SNAPPY");
+            "io: Arrow IPC files support NONE, ZSTD or LZ4 compression, not SNAPPY");
     }
     // Write to a temporary file and rename it into place, so an existing file
     // at `path` is never truncated: it survives a failed write intact, and a

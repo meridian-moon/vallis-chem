@@ -153,7 +153,7 @@ PipeCounts pipe_into(Reader& range, Writer& writer) {
 /// One summary, rather than a throw, keeps the records that were written.
 void warn_rejected(const PipeCounts& counts, const std::string& path) {
     if (counts.rejected == 0) return;
-    OESystem::OEThrow.Warning("MolIO: %zu of %zu records were not written to %s", counts.rejected,
+    OESystem::OEThrow.Warning("io: %zu of %zu records were not written to %s", counts.rejected,
                               counts.total, path.c_str());
 }
 

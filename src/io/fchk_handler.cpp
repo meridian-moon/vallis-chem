@@ -26,14 +26,14 @@ std::unique_ptr<Source> FchkHandler::MakeReader(const std::string& path, const s
 }
 
 std::unique_ptr<Sink> FchkHandler::MakeWriter(const std::string&, const std::any&) const {
-    throw FormatError("MolIO: FCHK is read-only; writing is not supported");
+    throw FormatError("io: FCHK is read-only; writing is not supported");
 }
 
 } // namespace builtin
 
 /// Force-link function so the FCHK handler's static registration survives static
-/// linking (mirrors oeio_force_link_cube_handler).
-void oeio_force_link_fchk_handler() {
+/// linking (mirrors io_force_link_cube_handler).
+void io_force_link_fchk_handler() {
     // Exists solely to be referenced from the SWIG module and tests so the
     // linker does not drop fchk_handler.o (and its VALLIS_IO_REGISTER_FORMAT static
     // initializer) from the static library.

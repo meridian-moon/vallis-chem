@@ -2,7 +2,7 @@
 
 /// \file parse_util.h
 /// \brief Shared parse/validation primitives for text-based molecular formats
-/// (CUBE, FCHK). Diagnostics are format-neutral ("MolIO: " + what); each caller
+/// (CUBE, FCHK). Diagnostics are format-neutral ("io: " + what); each caller
 /// passes a context-carrying `what` (e.g. "CUBE atom coordinate",
 /// "FCHK atomic number") so the message names the right format.
 
@@ -33,7 +33,7 @@ constexpr long MAX_ATOM_COUNT = 100000000L;
 /// because -LONG_MIN overflows; reject that value before taking the magnitude.
 inline long checked_abs(long value, const char* what) {
     if (value == std::numeric_limits<long>::min()) {
-        throw FormatError(std::string("MolIO: ") + what + " out of range");
+        throw FormatError(std::string("io: ") + what + " out of range");
     }
     return std::labs(value);
 }
@@ -45,29 +45,29 @@ inline long checked_abs(long value, const char* what) {
 inline long parse_int_token(std::istream& line, const char* what) {
     std::string tok;
     if (!(line >> tok)) {
-        throw FormatError(std::string("MolIO: missing ") + what);
+        throw FormatError(std::string("io: missing ") + what);
     }
     std::size_t i = 0;
     if (i < tok.size() && (tok[i] == '+' || tok[i] == '-')) ++i;
     if (i == tok.size()) { // sign with no digits
-        throw FormatError(std::string("MolIO: malformed ") + what);
+        throw FormatError(std::string("io: malformed ") + what);
     }
     for (std::size_t j = i; j < tok.size(); ++j) {
         if (tok[j] < '0' || tok[j] > '9') {
-            throw FormatError(std::string("MolIO: malformed ") + what);
+            throw FormatError(std::string("io: malformed ") + what);
         }
     }
     try {
         std::size_t consumed = 0;
         const long value = std::stol(tok, &consumed);
         if (consumed != tok.size()) {
-            throw FormatError(std::string("MolIO: malformed ") + what);
+            throw FormatError(std::string("io: malformed ") + what);
         }
         return value;
     } catch (const std::out_of_range&) {
-        throw FormatError(std::string("MolIO: ") + what + " out of range");
+        throw FormatError(std::string("io: ") + what + " out of range");
     } catch (const std::invalid_argument&) {
-        throw FormatError(std::string("MolIO: malformed ") + what);
+        throw FormatError(std::string("io: malformed ") + what);
     }
 }
 
@@ -77,7 +77,7 @@ inline long parse_int_token(std::istream& line, const char* what) {
 inline float to_finite_float(double value, const char* what) {
     if (!std::isfinite(value) ||
         std::fabs(value) > static_cast<double>(std::numeric_limits<float>::max())) {
-        throw FormatError(std::string("MolIO: ") + what + " is non-finite or out of range");
+        throw FormatError(std::string("io: ") + what + " is non-finite or out of range");
     }
     return static_cast<float>(value);
 }

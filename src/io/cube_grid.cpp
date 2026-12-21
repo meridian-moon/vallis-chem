@@ -12,15 +12,15 @@ namespace vallis::chem::io::cube {
 
 void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny, int nz) {
     if (ngrid == 0) {
-        throw FormatError("MolIO: CUBE requires at least one grid");
+        throw FormatError("io: CUBE requires at least one grid");
     }
     if (ngrid > static_cast<std::size_t>(MAX_ORBITAL_COUNT)) {
-        throw FormatError("MolIO: CUBE: grid count exceeds MO orbital limit (" +
+        throw FormatError("io: CUBE: grid count exceeds MO orbital limit (" +
                           std::to_string(MAX_ORBITAL_COUNT) + ")");
     }
     if (natom > static_cast<unsigned long>(MAX_ATOM_COUNT)) {
-        throw FormatError("MolIO: CUBE: atom count exceeds limit (" +
-                          std::to_string(MAX_ATOM_COUNT) + ")");
+        throw FormatError("io: CUBE: atom count exceeds limit (" + std::to_string(MAX_ATOM_COUNT) +
+                          ")");
     }
     // A multi-grid CUBE is encoded as an MO cube via a NEGATIVE atom count. With
     // zero atoms, negating yields 0, which the reader treats as a single-grid
@@ -28,14 +28,14 @@ void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny,
     // encoding for an atomless molecule, so reject it.
     if (ngrid > 1 && natom == 0) {
         throw FormatError(
-            "MolIO: CUBE: cannot write a multi-grid (MO) cube for a molecule "
+            "io: CUBE: cannot write a multi-grid (MO) cube for a molecule "
             "with no atoms");
     }
     if (nx < 1 || ny < 1 || nz < 1) {
-        throw FormatError("MolIO: CUBE: grid dimensions must be positive");
+        throw FormatError("io: CUBE: grid dimensions must be positive");
     }
     if (nx > MAX_VOXELS_PER_DIM || ny > MAX_VOXELS_PER_DIM || nz > MAX_VOXELS_PER_DIM) {
-        throw FormatError("MolIO: CUBE: voxel count per dimension must be <= " +
+        throw FormatError("io: CUBE: voxel count per dimension must be <= " +
                           std::to_string(MAX_VOXELS_PER_DIM));
     }
     // Bound the total element count (voxels * ngrid) to the reader's ceiling.
@@ -43,7 +43,7 @@ void validate_cube_shape(unsigned long natom, std::size_t ngrid, int nx, int ny,
     const std::size_t voxels =
         static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny) * static_cast<std::size_t>(nz);
     if (voxels > MAX_TOTAL_ELEMENTS / ngrid) {
-        throw FormatError("MolIO: CUBE: total grid element count exceeds limit (" +
+        throw FormatError("io: CUBE: total grid element count exceeds limit (" +
                           std::to_string(MAX_TOTAL_ELEMENTS) + " floats)");
     }
 }

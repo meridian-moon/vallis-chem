@@ -15,7 +15,7 @@
 #include "vallis/chem/io/format_registry.h"
 
 namespace vallis::chem::io {
-void oeio_force_link_fchk_handler();
+void io_force_link_fchk_handler();
 }
 
 namespace {
@@ -173,7 +173,7 @@ TEST(FchkReader, SkipsHollerithArray) {
 }
 
 TEST(FchkRegistry, ResolvesExtensionsAndIsReadOnly) {
-    vallis::chem::io::oeio_force_link_fchk_handler(); // ensure the TU is linked in
+    vallis::chem::io::io_force_link_fchk_handler(); // ensure the TU is linked in
     const vallis::chem::io::FormatHandler* h =
         vallis::chem::io::FormatRegistry::Instance().Lookup("mol.fchk");
     ASSERT_NE(h, nullptr);
