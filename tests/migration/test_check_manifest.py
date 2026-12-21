@@ -189,6 +189,24 @@ def test_baseline_failure_is_expected_to_fail(
     assert "unexpected-outcome: Clash.Detects" in capsys.readouterr().out
 
 
+def test_fixed_row_expects_a_pass(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    baseline = [("oehealth", "Clash.Detects", "failed")]
+    disposition = [
+        ("oehealth", "Clash.Detects", "chem", "Clash.Detects", "1", "fixed: path-independent")
+    ]
+    argv = make_argv(tmp_path, baseline, disposition)
+    xml = tmp_path / "results" / "a-cpp.xml"
+
+    write_gtest_xml(xml, [("Clash", "Detects", "passed")])
+    assert check_manifest.main(argv) == 0
+
+    write_gtest_xml(xml, [("Clash", "Detects", "failed")])
+    assert check_manifest.main(argv) == 1
+    assert "unexpected-outcome: Clash.Detects expected passed, got failed" in (
+        capsys.readouterr().out
+    )
+
+
 def test_pytest_node_ids_are_exact(tmp_path: Path) -> None:
     param_id = "tests/python/test_a.py::TestB::test_c[x-1]"
     plain_id = "tests/python/test_a.py::test_d"
@@ -647,6 +665,8 @@ def synthesized_results(tmp_path: Path) -> Path:
         if row.destination == "removed":
             continue
         outcome = baseline[(row.source, row.old_test_id)]
+        if row.reason.startswith(check_manifest.FIXED_PREFIX):
+            outcome = "passed"
         for new_id in row.new_test_ids:
             if "::" in new_id:
                 if outcome == "failed":

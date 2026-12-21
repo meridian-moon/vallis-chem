@@ -13,6 +13,10 @@ assertions move to vallis-bio is a split pair: two rows for the same old test,
 one ``chem`` and one ``bio``, each with a reason starting ``split:``. Each row
 is checked only under its own ``--repo`` and its own stage.
 
+A row whose reason starts with ``fixed:`` expects its replacements to pass
+although the old test failed or errored in the baseline: the cause was fixed
+after the baseline was recorded, and the baseline stays as recorded.
+
 Result files are GoogleTest XML reports (``*.xml``) and pytest-reportlog
 JSON Lines files (``*.jsonl``). The test runner exits 0 whatever the tests do,
 so this script is the verdict: it also rejects any failed or errored result it
@@ -80,6 +84,7 @@ DESTINATIONS = ("chem", "bio", "both", "removed")
 REPOS = ("chem", "bio")
 STAGES = range(1, 8)
 SPLIT_PREFIX = "split:"
+FIXED_PREFIX = "fixed:"
 
 # When one test ID appears in several result files, the worst outcome wins,
 # so a failure in any run cannot be hidden by a pass in another.
@@ -357,18 +362,22 @@ def read_disposition(path: Path) -> tuple[list[Disposition], list[str]]:
     return rows, problems
 
 
-def expected_outcome(baseline_outcome: str, split: bool) -> str:
+def expected_outcome(baseline_outcome: str, split: bool, fixed: bool = False) -> str:
     """Return the outcome a replacement test is expected to have.
 
     A one-to-one move keeps the baseline outcome. The replacements of a split
     test are expected to pass, unless the old test failed or errored, which
-    carries to every replacement.
+    carries to every replacement. A fixed row's replacements are expected to
+    pass whatever the baseline says.
 
     :param baseline_outcome: The old test's baseline outcome.
     :param split: Whether the old test is split (several new tests, or a
         split pair across repositories).
+    :param fixed: Whether the row's reason starts with ``fixed:``.
     :returns: The expected outcome.
     """
+    if fixed:
+        return "passed"
     if not split or baseline_outcome in ("failed", "error"):
         return baseline_outcome
     return "passed"
@@ -425,7 +434,11 @@ def check(
             continue
         if not row.valid or row.destination not in (repo, "both") or row.stage > through_stage:
             continue
-        expected = expected_outcome(baseline[key], pair or len(row.new_test_ids) > 1)
+        expected = expected_outcome(
+            baseline[key],
+            pair or len(row.new_test_ids) > 1,
+            fixed=row.reason.startswith(FIXED_PREFIX),
+        )
         for new_id in row.new_test_ids:
             checked.add(new_id)
             actual = results.get(new_id)
