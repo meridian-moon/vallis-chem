@@ -3,10 +3,10 @@
 // Regenerate only when a numeric change has been reviewed and accepted:
 //   cmake --build build-debug --target maptitude_pin_generator
 //   ./build-debug/tests/cpp/maptitude_pin_generator > tests/cpp/pin_values.h
-#ifndef MAPTITUDE_TEST_PIN_VALUES_H
-#define MAPTITUDE_TEST_PIN_VALUES_H
+#ifndef VALLIS_GRID_TESTS_PIN_VALUES_H
+#define VALLIS_GRID_TESTS_PIN_VALUES_H
 
-namespace MaptitudePins {
+namespace vallis::chem::grid::test::pins {
 
 constexpr double RSCC_CARBON_BINNED = 0.9105036927608251;
 constexpr double RSCC_CARBON_FIXED = 0.85714050393647834;
@@ -69,6 +69,6 @@ constexpr double GRIDOPS_DIFF_TO_CALC_MIN = -228;
 constexpr double GRIDOPS_DIFF_TO_CALC_MAX = 216;
 constexpr double GRIDOPS_DIFF_TO_CALC_INDEX_MOMENT = 19904130;
 
-}  // namespace MaptitudePins
+}  // namespace vallis::chem::grid::test::pins
 
-#endif  // MAPTITUDE_TEST_PIN_VALUES_H
+#endif  // VALLIS_GRID_TESTS_PIN_VALUES_H

@@ -1,5 +1,5 @@
-#ifndef MAPTITUDE_TEST_GRID_SUMMARY_H
-#define MAPTITUDE_TEST_GRID_SUMMARY_H
+#ifndef VALLIS_GRID_TESTS_GRID_SUMMARY_H
+#define VALLIS_GRID_TESTS_GRID_SUMMARY_H
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@
 /// assertion in lockstep if they are written independently. Sharing between test
 /// files is safe — neither is the generator.
 
-namespace MaptitudeTest {
+namespace vallis::chem::grid::test {
 
 constexpr double PIN_RELATIVE_TOLERANCE = 1e-6;
 
@@ -75,6 +75,6 @@ inline void ExpectPinned(double actual, double pinned) {
     EXPECT_NEAR(actual, pinned, PIN_RELATIVE_TOLERANCE * scale);
 }
 
-}  // namespace MaptitudeTest
+}  // namespace vallis::chem::grid::test
 
-#endif  // MAPTITUDE_TEST_GRID_SUMMARY_H
+#endif  // VALLIS_GRID_TESTS_GRID_SUMMARY_H

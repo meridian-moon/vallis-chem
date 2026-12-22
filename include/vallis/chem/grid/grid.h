@@ -1,13 +1,13 @@
 /**
- * @file Grid.h
+ * @file grid.h
  * @brief Utilities for working with OESkewGrid objects.
  *
  * Provides helper functions for converting between OpenEye grid
  * representations and raw data arrays used by the computation kernels.
  */
 
-#ifndef MAPTITUDE_GRID_H
-#define MAPTITUDE_GRID_H
+#ifndef VALLIS_GRID_GRID_H
+#define VALLIS_GRID_GRID_H
 
 #include <cstddef>
 #include <vector>
@@ -16,7 +16,7 @@ namespace OESystem {
 class OESkewGrid;
 }
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 /**
  * @brief Parameters describing a grid's geometry.
@@ -418,6 +418,6 @@ std::vector<unsigned int> get_atom_grid_points(
     const OESystem::OESkewGrid& grid,
     double x, double y, double z, double radius);
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid
 
-#endif  // MAPTITUDE_GRID_H
+#endif  // VALLIS_GRID_GRID_H

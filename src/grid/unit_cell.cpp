@@ -1,12 +1,12 @@
-#include "maptitude/UnitCell.h"
+#include "vallis/chem/grid/unit_cell.h"
 
 #include <algorithm>
 #include <cmath>
 #include <sstream>
 
-#include "maptitude/Error.h"
+#include "vallis/chem/grid/error.h"
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 namespace {
 constexpr double PI = 3.14159265358979323846;
@@ -274,4 +274,4 @@ void validate_cell(const UnitCell& cell) {
     }
 }
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid

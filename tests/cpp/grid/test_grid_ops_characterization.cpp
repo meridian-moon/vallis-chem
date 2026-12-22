@@ -7,25 +7,25 @@
 
 #include <memory>
 
-#include "maptitude/GridOps.h"
+#include "vallis/chem/grid/grid_ops.h"
 
 #include "fixtures.h"
 #include "grid_summary.h"
 #include "pin_values.h"
 
-using namespace Maptitude;
-using namespace MaptitudeTest;
+using namespace vallis::chem::grid;
+using namespace vallis::chem::grid::test;
 
 TEST(GridOpsCharacterizationTest, ScaleMap) {
     OESystem::OESkewGrid grid = MakeRampGrid(2.0, 0.5);
     scale_map(grid, 1.5);
 
     const GridSummary s = Summarize(grid);
-    ExpectPinned(s.sum, MaptitudePins::GRIDOPS_SCALE_SUM);
-    ExpectPinned(s.sum_sq, MaptitudePins::GRIDOPS_SCALE_SUM_SQ);
-    ExpectPinned(s.min, MaptitudePins::GRIDOPS_SCALE_MIN);
-    ExpectPinned(s.max, MaptitudePins::GRIDOPS_SCALE_MAX);
-    ExpectPinned(s.index_moment, MaptitudePins::GRIDOPS_SCALE_INDEX_MOMENT);
+    ExpectPinned(s.sum, pins::GRIDOPS_SCALE_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_SCALE_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_SCALE_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_SCALE_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_SCALE_INDEX_MOMENT);
 }
 
 TEST(GridOpsCharacterizationTest, CombineAdd) {
@@ -36,11 +36,11 @@ TEST(GridOpsCharacterizationTest, CombineAdd) {
     ASSERT_NE(result, nullptr);
 
     const GridSummary s = Summarize(*result);
-    ExpectPinned(s.sum, MaptitudePins::GRIDOPS_ADD_SUM);
-    ExpectPinned(s.sum_sq, MaptitudePins::GRIDOPS_ADD_SUM_SQ);
-    ExpectPinned(s.min, MaptitudePins::GRIDOPS_ADD_MIN);
-    ExpectPinned(s.max, MaptitudePins::GRIDOPS_ADD_MAX);
-    ExpectPinned(s.index_moment, MaptitudePins::GRIDOPS_ADD_INDEX_MOMENT);
+    ExpectPinned(s.sum, pins::GRIDOPS_ADD_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_ADD_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_ADD_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_ADD_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_ADD_INDEX_MOMENT);
 }
 
 TEST(GridOpsCharacterizationTest, CombineSubtract) {
@@ -51,11 +51,11 @@ TEST(GridOpsCharacterizationTest, CombineSubtract) {
     ASSERT_NE(result, nullptr);
 
     const GridSummary s = Summarize(*result);
-    ExpectPinned(s.sum, MaptitudePins::GRIDOPS_SUBTRACT_SUM);
-    ExpectPinned(s.sum_sq, MaptitudePins::GRIDOPS_SUBTRACT_SUM_SQ);
-    ExpectPinned(s.min, MaptitudePins::GRIDOPS_SUBTRACT_MIN);
-    ExpectPinned(s.max, MaptitudePins::GRIDOPS_SUBTRACT_MAX);
-    ExpectPinned(s.index_moment, MaptitudePins::GRIDOPS_SUBTRACT_INDEX_MOMENT);
+    ExpectPinned(s.sum, pins::GRIDOPS_SUBTRACT_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_SUBTRACT_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_SUBTRACT_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_SUBTRACT_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_SUBTRACT_INDEX_MOMENT);
 }
 
 TEST(GridOpsCharacterizationTest, CombineMin) {
@@ -66,11 +66,11 @@ TEST(GridOpsCharacterizationTest, CombineMin) {
     ASSERT_NE(result, nullptr);
 
     const GridSummary s = Summarize(*result);
-    ExpectPinned(s.sum, MaptitudePins::GRIDOPS_MIN_SUM);
-    ExpectPinned(s.sum_sq, MaptitudePins::GRIDOPS_MIN_SUM_SQ);
-    ExpectPinned(s.min, MaptitudePins::GRIDOPS_MIN_MIN);
-    ExpectPinned(s.max, MaptitudePins::GRIDOPS_MIN_MAX);
-    ExpectPinned(s.index_moment, MaptitudePins::GRIDOPS_MIN_INDEX_MOMENT);
+    ExpectPinned(s.sum, pins::GRIDOPS_MIN_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_MIN_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_MIN_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_MIN_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_MIN_INDEX_MOMENT);
 }
 
 TEST(GridOpsCharacterizationTest, CombineMax) {
@@ -81,11 +81,11 @@ TEST(GridOpsCharacterizationTest, CombineMax) {
     ASSERT_NE(result, nullptr);
 
     const GridSummary s = Summarize(*result);
-    ExpectPinned(s.sum, MaptitudePins::GRIDOPS_MAX_SUM);
-    ExpectPinned(s.sum_sq, MaptitudePins::GRIDOPS_MAX_SUM_SQ);
-    ExpectPinned(s.min, MaptitudePins::GRIDOPS_MAX_MIN);
-    ExpectPinned(s.max, MaptitudePins::GRIDOPS_MAX_MAX);
-    ExpectPinned(s.index_moment, MaptitudePins::GRIDOPS_MAX_INDEX_MOMENT);
+    ExpectPinned(s.sum, pins::GRIDOPS_MAX_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_MAX_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_MAX_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_MAX_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_MAX_INDEX_MOMENT);
 }
 
 TEST(GridOpsCharacterizationTest, DiffToCalc) {
@@ -96,9 +96,9 @@ TEST(GridOpsCharacterizationTest, DiffToCalc) {
     ASSERT_NE(result, nullptr);
 
     const GridSummary s = Summarize(*result);
-    ExpectPinned(s.sum, MaptitudePins::GRIDOPS_DIFF_TO_CALC_SUM);
-    ExpectPinned(s.sum_sq, MaptitudePins::GRIDOPS_DIFF_TO_CALC_SUM_SQ);
-    ExpectPinned(s.min, MaptitudePins::GRIDOPS_DIFF_TO_CALC_MIN);
-    ExpectPinned(s.max, MaptitudePins::GRIDOPS_DIFF_TO_CALC_MAX);
-    ExpectPinned(s.index_moment, MaptitudePins::GRIDOPS_DIFF_TO_CALC_INDEX_MOMENT);
+    ExpectPinned(s.sum, pins::GRIDOPS_DIFF_TO_CALC_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_DIFF_TO_CALC_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_DIFF_TO_CALC_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_DIFF_TO_CALC_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_DIFF_TO_CALC_INDEX_MOMENT);
 }

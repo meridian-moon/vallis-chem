@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
-#include "maptitude/Grid.h"
-#include "maptitude/GridOps.h"
-#include "maptitude/Error.h"
+#include "vallis/chem/grid/grid.h"
+#include "vallis/chem/grid/grid_ops.h"
+#include "vallis/chem/grid/error.h"
 
 #include <oechem.h>
 #include <oegrid.h>
@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-using namespace Maptitude;
+using namespace vallis::chem::grid;
 
 // Placeholder: verify MapOp enum values compile
 TEST(GridOpsTest, MapOpEnumValues) {

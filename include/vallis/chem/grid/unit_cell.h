@@ -1,15 +1,15 @@
 /**
- * @file UnitCell.h
+ * @file unit_cell.h
  * @brief Crystallographic unit cell representation and coordinate transforms.
  */
 
-#ifndef MAPTITUDE_UNITCELL_H
-#define MAPTITUDE_UNITCELL_H
+#ifndef VALLIS_GRID_UNIT_CELL_H
+#define VALLIS_GRID_UNIT_CELL_H
 
 #include <array>
 #include <string>
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 /**
  * @brief Crystallographic unit cell defined by lengths and angles.
@@ -134,6 +134,6 @@ struct UnitCell {
 /// \throws CellError If any check fails; the message names the specific cause.
 void validate_cell(const UnitCell& cell);
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid
 
-#endif  // MAPTITUDE_UNITCELL_H
+#endif  // VALLIS_GRID_UNIT_CELL_H

@@ -6,7 +6,7 @@
 
 #include "fixtures.h"
 
-using namespace MaptitudeTest;
+using namespace vallis::chem::grid::test;
 
 TEST(FixturesTest, AtomMolIsFreshEachCall) {
     OEChem::OEGraphMol first = MakeAtomMol(6, 0.0, 0.0, 0.0);

@@ -41,16 +41,16 @@
 #include <oegrid.h>
 #include <oesystem.h>
 
-#include "maptitude/Error.h"
-#include "maptitude/Grid.h"
-#include "maptitude/MapIO.h"
-#include "maptitude/SymOp.h"
-#include "maptitude/detail/MapIOHelpers.h"
+#include "vallis/chem/grid/error.h"
+#include "vallis/chem/grid/grid.h"
+#include "vallis/chem/grid/map_io.h"
+#include "vallis/chem/grid/symop.h"
+#include "vallis/chem/grid/detail/map_io_helpers.h"
 
 #include "fixtures.h"
 
-using namespace Maptitude;
-using namespace MaptitudeTest;
+using namespace vallis::chem::grid;
+using namespace vallis::chem::grid::test;
 
 namespace {
 

@@ -1,9 +1,9 @@
-#include "maptitude/MapIO.h"
-#include "maptitude/detail/MapIOHelpers.h"
+#include "vallis/chem/grid/map_io.h"
+#include "vallis/chem/grid/detail/map_io_helpers.h"
 
-#include "maptitude/Error.h"
-#include "maptitude/Grid.h"
-#include "maptitude/SymOp.h"
+#include "vallis/chem/grid/error.h"
+#include "vallis/chem/grid/grid.h"
+#include "vallis/chem/grid/symop.h"
 
 #include <oechem.h>
 #include <oegrid.h>
@@ -49,7 +49,7 @@
 #include <unistd.h>
 #endif
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 namespace {
 
@@ -1294,4 +1294,4 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
     temporary.Release();
 }
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid

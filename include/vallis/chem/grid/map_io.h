@@ -1,5 +1,5 @@
 /**
- * @file MapIO.h
+ * @file map_io.h
  * @brief CCP4/MRC map reading and writing that preserves two header records
  *        the OpenEye grid I/O discards: the MRC2000 ORIGIN placement and the
  *        symmetry block.
@@ -9,8 +9,8 @@
  * place an EM map correctly and to keep a crystallographic map's symmetry with
  * it, so this module reads and writes them alongside the toolkit calls.
  */
-#ifndef MAPTITUDE_MAPIO_H
-#define MAPTITUDE_MAPIO_H
+#ifndef VALLIS_GRID_MAP_IO_H
+#define VALLIS_GRID_MAP_IO_H
 
 #include <memory>
 #include <string>
@@ -19,7 +19,7 @@ namespace OESystem {
 class OESkewGrid;
 }
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 /// Which header record wins when both encode a nonzero origin.
 enum class OriginSource {
@@ -283,6 +283,6 @@ void write_map(const std::string& path,
                const OESystem::OESkewGrid& grid,
                const std::string& symops = "");
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid
 
-#endif  // MAPTITUDE_MAPIO_H
+#endif  // VALLIS_GRID_MAP_IO_H

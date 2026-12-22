@@ -1,16 +1,16 @@
 /**
- * @file SymOp.h
+ * @file symop.h
  * @brief Crystallographic symmetry operator representation and parsing.
  */
 
-#ifndef MAPTITUDE_SYMOP_H
-#define MAPTITUDE_SYMOP_H
+#ifndef VALLIS_GRID_SYMOP_H
+#define VALLIS_GRID_SYMOP_H
 
 #include <array>
 #include <string>
 #include <vector>
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 /**
  * @brief A crystallographic symmetry operator consisting of a 3x3 rotation
@@ -99,6 +99,6 @@ struct SymOp {
     bool operator!=(const SymOp& other) const;
 };
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid
 
-#endif  // MAPTITUDE_SYMOP_H
+#endif  // VALLIS_GRID_SYMOP_H

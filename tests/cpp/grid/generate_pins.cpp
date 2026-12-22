@@ -15,18 +15,18 @@
 
 #include "maptitude/CoverageOptions.h"
 #include "maptitude/DensityCalculator.h"
-#include "maptitude/GridOps.h"
+#include "vallis/chem/grid/grid_ops.h"
 #include "maptitude/Metric.h"
 #include "maptitude/QScoreOptions.h"
 #include "maptitude/RsccOptions.h"
 #include "maptitude/RsrOptions.h"
-#include "maptitude/SymOp.h"
-#include "maptitude/UnitCell.h"
+#include "vallis/chem/grid/symop.h"
+#include "vallis/chem/grid/unit_cell.h"
 
 #include "fixtures.h"
 
-using namespace Maptitude;
-using namespace MaptitudeTest;
+using namespace vallis::chem::grid;
+using namespace vallis::chem::grid::test;
 
 namespace {
 
@@ -301,14 +301,14 @@ int main() {
         buffer << "// Regenerate only when a numeric change has been reviewed and accepted:\n";
         buffer << "//   cmake --build build-debug --target maptitude_pin_generator\n";
         buffer << "//   ./build-debug/tests/cpp/maptitude_pin_generator > tests/cpp/pin_values.h\n";
-        buffer << "#ifndef MAPTITUDE_TEST_PIN_VALUES_H\n";
-        buffer << "#define MAPTITUDE_TEST_PIN_VALUES_H\n\n";
-        buffer << "namespace MaptitudePins {\n\n";
+        buffer << "#ifndef VALLIS_GRID_TESTS_PIN_VALUES_H\n";
+        buffer << "#define VALLIS_GRID_TESTS_PIN_VALUES_H\n\n";
+        buffer << "namespace vallis::chem::grid::test::pins {\n\n";
         EmitMetricPins(buffer);
         EmitFcPins(buffer);
         EmitGridOpsPins(buffer);
-        buffer << "\n}  // namespace MaptitudePins\n\n";
-        buffer << "#endif  // MAPTITUDE_TEST_PIN_VALUES_H\n";
+        buffer << "\n}  // namespace vallis::chem::grid::test::pins\n\n";
+        buffer << "#endif  // VALLIS_GRID_TESTS_PIN_VALUES_H\n";
 
         std::cout << buffer.str();
         return 0;

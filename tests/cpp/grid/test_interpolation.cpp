@@ -17,9 +17,9 @@
 #include <string>
 #include <vector>
 
-#include "maptitude/Grid.h"
+#include "vallis/chem/grid/grid.h"
 
-using namespace Maptitude;
+using namespace vallis::chem::grid;
 
 namespace {
 

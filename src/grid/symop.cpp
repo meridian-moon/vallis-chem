@@ -1,5 +1,5 @@
-#include "maptitude/SymOp.h"
-#include "maptitude/Error.h"
+#include "vallis/chem/grid/symop.h"
+#include "vallis/chem/grid/error.h"
 
 #include <algorithm>
 #include <cctype>
@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 namespace {
 
@@ -329,4 +329,4 @@ bool SymOp::operator!=(const SymOp& other) const {
     return !(*this == other);
 }
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid

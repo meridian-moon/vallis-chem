@@ -1,5 +1,5 @@
-#include "maptitude/Grid.h"
-#include "maptitude/Error.h"
+#include "vallis/chem/grid/grid.h"
+#include "vallis/chem/grid/error.h"
 
 #include <oegrid.h>
 
@@ -8,7 +8,7 @@
 #include <sstream>
 #include <string>
 
-namespace Maptitude {
+namespace vallis::chem::grid {
 
 namespace {
 
@@ -697,4 +697,4 @@ std::vector<unsigned int> get_atom_grid_points(
     return result;
 }
 
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid

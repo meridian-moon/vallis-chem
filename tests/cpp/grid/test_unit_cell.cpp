@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
-#include "maptitude/UnitCell.h"
+#include "vallis/chem/grid/unit_cell.h"
 
 #include <cmath>
 
-using namespace Maptitude;
+using namespace vallis::chem::grid;
 
 TEST(UnitCellTest, OrthorhombicVolume) {
     UnitCell cell(50.0, 60.0, 70.0, 90.0, 90.0, 90.0);

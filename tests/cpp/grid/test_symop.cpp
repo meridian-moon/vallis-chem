@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
-#include "maptitude/SymOp.h"
-#include "maptitude/Error.h"
+#include "vallis/chem/grid/symop.h"
+#include "vallis/chem/grid/error.h"
 
 #include <cmath>
 #include <limits>
 #include <sstream>
 #include <string>
 
-using namespace Maptitude;
+using namespace vallis::chem::grid;
 
 TEST(SymOpTest, ParseIdentity) {
     auto op = SymOp::Parse("x,y,z");

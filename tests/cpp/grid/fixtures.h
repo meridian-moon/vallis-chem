@@ -1,5 +1,5 @@
-#ifndef MAPTITUDE_TEST_FIXTURES_H
-#define MAPTITUDE_TEST_FIXTURES_H
+#ifndef VALLIS_GRID_TESTS_FIXTURES_H
+#define VALLIS_GRID_TESTS_FIXTURES_H
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@
 /// Every builder returns a fresh object by value. Metric entry points take a
 /// non-const molecule reference and PrepareStructure assigns radii in place, so
 /// a shared fixture would make results depend on test execution order.
-namespace MaptitudeTest {
+namespace vallis::chem::grid::test {
 
 /// Build a single-atom molecule with one residue, positioned at (x, y, z).
 static inline OEChem::OEGraphMol MakeAtomMol(unsigned int atomic_num, double x, double y, double z) {
@@ -171,6 +171,6 @@ MakeNegatedPair(const OESystem::OESkewGrid& grid) {
     return {OESystem::OESkewGrid(grid), negated};
 }
 
-}  // namespace MaptitudeTest
+}  // namespace vallis::chem::grid::test
 
-#endif  // MAPTITUDE_TEST_FIXTURES_H
+#endif  // VALLIS_GRID_TESTS_FIXTURES_H

@@ -15,20 +15,20 @@
 
 #include "maptitude/CoverageOptions.h"
 #include "maptitude/DensityCalculator.h"
-#include "maptitude/Error.h"
-#include "maptitude/Grid.h"
-#include "maptitude/GridOps.h"
+#include "vallis/chem/grid/error.h"
+#include "vallis/chem/grid/grid.h"
+#include "vallis/chem/grid/grid_ops.h"
 #include "maptitude/Metric.h"
 #include "maptitude/QScoreOptions.h"
-#include "maptitude/SymOp.h"
-#include "maptitude/UnitCell.h"
+#include "vallis/chem/grid/symop.h"
+#include "vallis/chem/grid/unit_cell.h"
 
 #include "fixtures.h"
 
-using namespace Maptitude;
-using MaptitudeTest::MakeAtomMol;
-using MaptitudeTest::MakeEmptyGrid;
-using MaptitudeTest::MakeGaussianGrid;
+using namespace vallis::chem::grid;
+using vallis::chem::grid::test::MakeAtomMol;
+using vallis::chem::grid::test::MakeEmptyGrid;
+using vallis::chem::grid::test::MakeGaussianGrid;
 
 // ---- Acceptance tests: valid cells must pass ----
 

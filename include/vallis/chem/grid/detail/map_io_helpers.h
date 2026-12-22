@@ -1,11 +1,10 @@
-#ifndef MAPTITUDE_DETAIL_MAPIOHELPERS_H
-#define MAPTITUDE_DETAIL_MAPIOHELPERS_H
+#ifndef VALLIS_GRID_DETAIL_MAP_IO_HELPERS_H
+#define VALLIS_GRID_DETAIL_MAP_IO_HELPERS_H
 
 #include <filesystem>
 #include <functional>
 
-namespace Maptitude {
-namespace detail {
+namespace vallis::chem::grid::detail {
 
 /// Draws reserve_temporary_sibling makes before giving up.
 constexpr int TEMPORARY_NAME_ATTEMPTS = 8;
@@ -26,7 +25,6 @@ std::filesystem::path reserve_temporary_sibling(
     const std::filesystem::path& dest,
     const std::function<unsigned int()>& entropy);
 
-}  // namespace detail
-}  // namespace Maptitude
+}  // namespace vallis::chem::grid::detail
 
-#endif  // MAPTITUDE_DETAIL_MAPIOHELPERS_H
+#endif  // VALLIS_GRID_DETAIL_MAP_IO_HELPERS_H
