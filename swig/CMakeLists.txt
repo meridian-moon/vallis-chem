@@ -42,6 +42,15 @@ endif()
 set(VALLIS_CHEM_EXTENSION_RPATH
     "${_VALLIS_CHEM_SWIG_ORIGIN};${_VALLIS_CHEM_SWIG_ORIGIN}/../../openeye/libs/${OpenEyePython_PLATFORM}")
 
+# SWIG's stdint.i typedefs int64_t as long long unless SWIGWORDSIZE64 is
+# defined. On 64-bit Linux int64_t is long, so without the define a wrapped
+# std::vector<std::int64_t> is generated as std::vector<long long> and fails
+# to compile. macOS and Windows use long long, so they need no define.
+set(VALLIS_CHEM_SWIG_PLATFORM_FLAGS)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND VALLIS_CHEM_SWIG_PLATFORM_FLAGS "-DSWIGWORDSIZE64")
+endif()
+
 # Module naming. Each .i declares %module(package="vallis.chem") _<module>, so
 # a cross-repository %import resolves base classes to the proxy
 # vallis.chem._<module>. The compiled extension is _<module>_ext: SWIG's
@@ -62,7 +71,7 @@ openeye_add_swig_module(
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_io_ext"
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_io_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
 )
@@ -77,7 +86,7 @@ openeye_add_swig_module(
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_health_ext"
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_health_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
     # windows.h, reached through OpenEye's headers, pulls in wingdi.h, whose
@@ -96,7 +105,7 @@ openeye_add_swig_module(
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_fingerprint_ext"
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_fingerprint_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
 )
@@ -111,7 +120,7 @@ openeye_add_swig_module(
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_descriptor_ext"
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_descriptor_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
 )
@@ -126,7 +135,7 @@ openeye_add_swig_module(
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_similarity_ext"
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_similarity_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
 )
@@ -141,7 +150,7 @@ openeye_add_swig_module(
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_select_ext"
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_select_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
 )
@@ -156,7 +165,7 @@ openeye_add_swig_module(
     LINK_LIBS vallis_chem
     PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
     STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
-    SWIG_FLAGS "-doxygen" "-interface" "_annotation_ext"
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_annotation_ext"
         "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
     EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
     COMPILE_DEFS $<$<PLATFORM_ID:Windows>:NOGDI>
