@@ -87,6 +87,11 @@ def inventory(include_root: Path, namespace: str, methods: bool = False) -> froz
         pytest.skip("no OpenEye include directory (set OPENEYE_ROOT or configure build/debug)")
     if shutil.which("clang++") is None:
         pytest.skip("clang++ is not installed")
+    if sys.platform == "win32":
+        # clang++ on Windows parses against the MSVC STL, which rejects any
+        # clang older than the one it was released with (STL1000). The
+        # headers are the same on every platform and POSIX runs cover them.
+        pytest.skip("the clang++ header inventory does not run against the MSVC STL")
     result = subprocess.run(
         [
             sys.executable,
