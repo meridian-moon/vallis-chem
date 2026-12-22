@@ -13,6 +13,14 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# MSVC reads sources in the system code page and converts string literals,
+# \u escapes included, to it as well, so the trademark sign (\u2122) in the
+# FilterItLogS description became the single cp1252 byte 0x99. The sources
+# are UTF-8, and the strings reach Python as UTF-8.
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 # Options
 option(VALLIS_CHEM_BUILD_TESTS "Build tests" ON)
 option(VALLIS_CHEM_BUILD_PYTHON "Build Python bindings" ON)
