@@ -38,8 +38,16 @@ set(VALLIS_ARROW_PREFIX "${CMAKE_BINARY_DIR}/_deps/arrow-install" CACHE PATH
     "Install prefix of the private static Arrow build")
 
 set(_vallis_arrow_include_dir "${VALLIS_ARROW_PREFIX}/include")
-set(_vallis_arrow_lib "${VALLIS_ARROW_PREFIX}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}arrow${CMAKE_STATIC_LIBRARY_SUFFIX}")
-set(_vallis_parquet_lib "${VALLIS_ARROW_PREFIX}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}parquet${CMAKE_STATIC_LIBRARY_SUFFIX}")
+# With an MSVC toolchain Arrow names its static libraries arrow_static.lib and
+# parquet_static.lib (BuildUtils.cmake), so they cannot clash with a shared
+# build's import libraries. The merged arrow_bundled_dependencies keeps its name.
+if(MSVC)
+    set(_vallis_arrow_static_suffix "_static")
+else()
+    set(_vallis_arrow_static_suffix "")
+endif()
+set(_vallis_arrow_lib "${VALLIS_ARROW_PREFIX}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}arrow${_vallis_arrow_static_suffix}${CMAKE_STATIC_LIBRARY_SUFFIX}")
+set(_vallis_parquet_lib "${VALLIS_ARROW_PREFIX}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}parquet${_vallis_arrow_static_suffix}${CMAKE_STATIC_LIBRARY_SUFFIX}")
 set(_vallis_arrow_bundled_lib "${VALLIS_ARROW_PREFIX}/lib/${CMAKE_STATIC_LIBRARY_PREFIX}arrow_bundled_dependencies${CMAKE_STATIC_LIBRARY_SUFFIX}")
 
 # Arrow writes its version into ArrowConfigVersion.cmake, which tells a usable
