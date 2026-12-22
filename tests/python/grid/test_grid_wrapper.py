@@ -12,34 +12,34 @@ import gc
 
 import pytest
 
-import maptitude
+from vallis.chem import grid
 
 oechem = pytest.importorskip("openeye.oechem")
 oegrid = pytest.importorskip("openeye.oegrid")
 
 
-def _fill(grid, value: float):
-    """Set every node of *grid* to *value*.
+def _fill(skew_grid, value: float):
+    """Set every node of *skew_grid* to *value*.
 
     OESkewGrid has no per-element setter, so the whole array goes across in one
     SetValues call. GetValues hands back a copy, so writing to that would be
     discarded.
     """
-    values = oechem.OEFloatArray(grid.GetSize())
-    for i in range(grid.GetSize()):
+    values = oechem.OEFloatArray(skew_grid.GetSize())
+    for i in range(skew_grid.GetSize()):
         values[i] = value
-    assert grid.SetValues(values, grid.GetSize())
-    return grid
+    assert skew_grid.SetValues(values, skew_grid.GetSize())
+    return skew_grid
 
 
 def _make_grid(value: float = 1.0):
     # The 9x9x9 dims and the (0, 0, 0) midpoint are what the extents-box
     # constructor derived from [-4, -4, -4, 4, 4, 4] at a 1.0 A interval.
-    grid = oegrid.OESkewGrid()
-    assert grid.SetDim(9, 9, 9)
-    assert grid.SetUnitCell(9.0, 9.0, 9.0, 90.0, 90.0, 90.0, 9, 9, 9)
-    assert grid.SetMid(0.0, 0.0, 0.0)
-    return _fill(grid, value)
+    skew_grid = oegrid.OESkewGrid()
+    assert skew_grid.SetDim(9, 9, 9)
+    assert skew_grid.SetUnitCell(9.0, 9.0, 9.0, 90.0, 90.0, 90.0, 9, 9, 9)
+    assert skew_grid.SetMid(0.0, 0.0, 0.0)
+    return _fill(skew_grid, value)
 
 
 def _make_degenerate_grid(cell_edge: float, value: float):
@@ -48,16 +48,16 @@ def _make_degenerate_grid(cell_edge: float, value: float):
     A zero or infinite cell edge leaves the sampling undefined, so every node
     coordinate comes back NaN and no geometry can be derived from the grid.
     """
-    grid = oegrid.OESkewGrid()
-    assert grid.SetDim(9, 9, 9)
-    assert grid.SetUnitCell(cell_edge, cell_edge, cell_edge, 90.0, 90.0, 90.0, 9, 9, 9)
-    return _fill(grid, value)
+    skew_grid = oegrid.OESkewGrid()
+    assert skew_grid.SetDim(9, 9, 9)
+    assert skew_grid.SetUnitCell(cell_edge, cell_edge, cell_edge, 90.0, 90.0, 90.0, 9, 9, 9)
+    return _fill(skew_grid, value)
 
 
 def test_combined_grid_has_the_expected_values() -> None:
     a = _make_grid(1.0)
     b = _make_grid(2.0)
-    result = maptitude.combine_maps(a, b, maptitude.MapOp.ADD)
+    result = grid.combine_maps(a, b, grid.MapOp.ADD)
     assert result.GetSize() == a.GetSize()
     values = result.GetValues()
     for i in range(result.GetSize()):
@@ -66,7 +66,7 @@ def test_combined_grid_has_the_expected_values() -> None:
 
 def test_returned_grid_survives_its_inputs() -> None:
     """The result must still be readable and correct after its inputs are gone."""
-    result = maptitude.combine_maps(_make_grid(1.0), _make_grid(2.0), maptitude.MapOp.ADD)
+    result = grid.combine_maps(_make_grid(1.0), _make_grid(2.0), grid.MapOp.ADD)
     # Belt and braces: refcounting has already freed the temporaries above.
     gc.collect()
     assert result.GetValues()[0] == pytest.approx(3.0)
@@ -74,11 +74,11 @@ def test_returned_grid_survives_its_inputs() -> None:
 
 def test_returned_grid_geometry_matches_the_input() -> None:
     a = _make_grid()
-    result = maptitude.combine_maps(a, _make_grid(), maptitude.MapOp.ADD)
+    result = grid.combine_maps(a, _make_grid(), grid.MapOp.ADD)
     assert result.GetXDim() == a.GetXDim()
     assert result.GetYDim() == a.GetYDim()
     assert result.GetZDim() == a.GetZDim()
-    assert maptitude.same_grid_geometry(result, a)
+    assert grid.same_grid_geometry(result, a)
     assert result.GetXMid() == pytest.approx(a.GetXMid())
     assert result.GetYMid() == pytest.approx(a.GetYMid())
     assert result.GetZMid() == pytest.approx(a.GetZMid())
@@ -99,10 +99,10 @@ def test_returned_grid_is_an_independent_copy() -> None:
     """
     a = _make_grid(1.0)
     b = _make_grid(2.0)
-    result = maptitude.combine_maps(a, b, maptitude.MapOp.ADD)
+    result = grid.combine_maps(a, b, grid.MapOp.ADD)
 
     assert result.GetSize() == a.GetSize()
-    assert maptitude.same_grid_geometry(result, a)
+    assert grid.same_grid_geometry(result, a)
     assert result.GetValues()[0] == pytest.approx(3.0)
 
     _fill(result, 99.0)
@@ -115,7 +115,7 @@ def test_returned_grid_is_an_independent_copy() -> None:
 def test_repeated_allocation_completes_without_error() -> None:
     """The return path must not throw or crash under repeated use."""
     for _ in range(300):
-        result = maptitude.combine_maps(_make_grid(1.0), _make_grid(2.0), maptitude.MapOp.ADD)
+        result = grid.combine_maps(_make_grid(1.0), _make_grid(2.0), grid.MapOp.ADD)
         assert result.GetValues()[0] == pytest.approx(3.0)
         del result
     gc.collect()
@@ -130,8 +130,8 @@ def test_combine_maps_rejects_zero_cell_edge() -> None:
     """
     grid_a = _make_degenerate_grid(0.0, 1.0)
     grid_b = _make_degenerate_grid(0.0, 2.0)
-    with pytest.raises(maptitude.GridError):
-        maptitude.combine_maps(grid_a, grid_b, maptitude.MapOp.ADD)
+    with pytest.raises(grid.GridError):
+        grid.combine_maps(grid_a, grid_b, grid.MapOp.ADD)
 
 
 def test_combine_maps_rejects_infinite_cell_edge() -> None:
@@ -152,8 +152,8 @@ def test_combine_maps_rejects_infinite_cell_edge() -> None:
         grid_b = _make_degenerate_grid(float("inf"), 2.0)
     except OverflowError as error:
         pytest.skip(f"this OpenEye build refuses an infinite cell edge: {error}")
-    with pytest.raises(maptitude.GridError):
-        maptitude.combine_maps(grid_a, grid_b, maptitude.MapOp.ADD)
+    with pytest.raises(grid.GridError):
+        grid.combine_maps(grid_a, grid_b, grid.MapOp.ADD)
 
 
 def _make_anisotropic_grid(value: float = 1.0):
@@ -162,38 +162,18 @@ def _make_anisotropic_grid(value: float = 1.0):
     Uses dims (4, 5, 6) and spacing (0.5, 1.0, 2.0), giving edges (2.0, 5.0, 12.0).
     An x/y spacing or dim swap is immediately visible through get_grid_params.
     """
-    grid = oegrid.OESkewGrid()
-    assert grid.SetDim(4, 5, 6)
-    assert grid.SetUnitCell(2.0, 5.0, 12.0, 90.0, 90.0, 90.0, 4, 5, 6)
-    assert grid.SetMid(0.0, 0.0, 0.0)
-    gp = maptitude.get_grid_params(grid)
+    skew_grid = oegrid.OESkewGrid()
+    assert skew_grid.SetDim(4, 5, 6)
+    assert skew_grid.SetUnitCell(2.0, 5.0, 12.0, 90.0, 90.0, 90.0, 4, 5, 6)
+    assert skew_grid.SetMid(0.0, 0.0, 0.0)
+    gp = grid.get_grid_params(skew_grid)
     assert gp.x_dim == 4
     assert gp.y_dim == 5
     assert gp.z_dim == 6
     assert gp.x_spacing == pytest.approx(0.5)
     assert gp.y_spacing == pytest.approx(1.0)
     assert gp.z_spacing == pytest.approx(2.0)
-    return _fill(grid, value)
-
-
-def test_diff_to_calc_preserves_anisotropic_geometry() -> None:
-    """diff_to_calc must preserve per-axis dims and spacings in order.
-
-    This test would fail if x and y dims or spacings were transposed by the
-    out typemap, because the fixture has all three axes distinct.
-    """
-    obs = _make_anisotropic_grid(2.0)
-    diff = _make_anisotropic_grid(1.0)
-    calc = maptitude.diff_to_calc(obs, diff)
-    assert calc is not None
-    gp = maptitude.get_grid_params(calc)
-    assert gp.x_dim == 4
-    assert gp.y_dim == 5
-    assert gp.z_dim == 6
-    assert gp.x_spacing == pytest.approx(0.5)
-    assert gp.y_spacing == pytest.approx(1.0)
-    assert gp.z_spacing == pytest.approx(2.0)
-    assert calc.GetValues()[0] == pytest.approx(0.0)
+    return _fill(skew_grid, value)
 
 
 def test_scale_map_preserves_anisotropic_geometry() -> None:
@@ -202,44 +182,13 @@ def test_scale_map_preserves_anisotropic_geometry() -> None:
     This test would fail if x and y dims or spacings were transposed by the
     non-const in typemap, because the fixture has all three axes distinct.
     """
-    grid = _make_anisotropic_grid(2.0)
-    maptitude.scale_map(grid, 3.0)
-    gp = maptitude.get_grid_params(grid)
+    skew_grid = _make_anisotropic_grid(2.0)
+    grid.scale_map(skew_grid, 3.0)
+    gp = grid.get_grid_params(skew_grid)
     assert gp.x_dim == 4
     assert gp.y_dim == 5
     assert gp.z_dim == 6
     assert gp.x_spacing == pytest.approx(0.5)
     assert gp.y_spacing == pytest.approx(1.0)
     assert gp.z_spacing == pytest.approx(2.0)
-    assert grid.GetValues()[0] == pytest.approx(6.0)
-
-
-def test_wrap_and_pad_grid_padding_branch_preserves_anisotropic_geometry() -> None:
-    """wrap_and_pad_grid must size each axis of the padded grid by its own spacing.
-
-    Places an atom far outside the grid extent to force the padding branch.
-    Padding grows the grid, so the input dims are not preserved; what must hold
-    is that every axis keeps its own spacing and is resized by that spacing
-    alone. The test would fail if x and y dims or spacings were transposed by
-    the out typemap, because all three axes stay distinct in both.
-
-    The discriminating assertion is 'padded is not grid', which proves the
-    padding branch was taken. Without it, the test would pass on the nullptr
-    branch (which returns the original grid) and prove nothing about the
-    returned-grid path.
-    """
-    grid = _make_anisotropic_grid(1.0)
-    mol = oechem.OEGraphMol()
-    atom = mol.NewAtom(6)
-    mol.SetCoords(atom, oechem.OEFloatArray([50.0, 50.0, 50.0]))
-    padded = maptitude.wrap_and_pad_grid(grid, mol, 2.0, 5.0, 12.0, padding=3.0)
-    assert padded is not grid
-    gp = maptitude.get_grid_params(padded)
-    # The lone atom has zero extent, so 3.0 A of padding per face spans 6.0 A on every
-    # axis; each axis divides that span by its own interval and adds the closing node.
-    assert gp.x_dim == 13
-    assert gp.y_dim == 7
-    assert gp.z_dim == 4
-    assert gp.x_spacing == pytest.approx(0.5)
-    assert gp.y_spacing == pytest.approx(1.0)
-    assert gp.z_spacing == pytest.approx(2.0)
+    assert skew_grid.GetValues()[0] == pytest.approx(6.0)

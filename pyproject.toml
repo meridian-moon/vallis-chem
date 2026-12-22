@@ -134,6 +134,7 @@ extend-exclude = [
     "python/vallis/chem/_fingerprint.py",
     "python/vallis/chem/_descriptor.py",
     "python/vallis/chem/_similarity.py",
+    "python/vallis/chem/_grid.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -169,6 +170,7 @@ exclude = [
     '^python/vallis/chem/_fingerprint\.py$',
     '^python/vallis/chem/_descriptor\.py$',
     '^python/vallis/chem/_similarity\.py$',
+    '^python/vallis/chem/_grid\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -185,6 +187,8 @@ module = [
     "vallis.chem._fingerprint",
     "vallis.chem._descriptor",
     "vallis.chem._similarity",
+    "vallis.chem._grid",
+    "vallis.chem._grid_ext",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",

@@ -4,6 +4,10 @@ import pytest
 
 pytest.importorskip("openeye.oechem", reason="OpenEye Toolkits not installed")
 
+# Still maptitude's copies, which import maptitude; they move to vallis.chem.grid
+# with its map I/O helpers, and this list goes away then.
+collect_ignore = ["test_map_io.py", "test_gemmi_control.py", "test_package_imports.py"]
+
 
 @pytest.fixture
 def aspirin_mol():

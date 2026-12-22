@@ -36,6 +36,7 @@ packages = [
     "vallis.chem.fingerprint",
     "vallis.chem.descriptor",
     "vallis.chem.similarity",
+    "vallis.chem.grid",
 ]
 
 [tool.setuptools.package-data]
