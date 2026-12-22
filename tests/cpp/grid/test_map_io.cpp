@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -41,11 +42,11 @@
 #include <oegrid.h>
 #include <oesystem.h>
 
+#include "vallis/chem/grid/detail/map_io_helpers.h"
 #include "vallis/chem/grid/error.h"
 #include "vallis/chem/grid/grid.h"
 #include "vallis/chem/grid/map_io.h"
 #include "vallis/chem/grid/symop.h"
-#include "vallis/chem/grid/detail/map_io_helpers.h"
 
 #include "fixtures.h"
 
@@ -69,11 +70,11 @@ long TestProcessId() {
 }
 
 std::string AssetPath(const std::string& name) {
-    return std::string(MAPTITUDE_TEST_ASSET_DIR) + "/" + name;
+    return std::string(VALLIS_GRID_TEST_DATA_DIR) + "/" + name;
 }
 
 std::string DataPath(const std::string& name) {
-    return std::string(MAPTITUDE_TEST_DATA_DIR) + "/" + name;
+    return std::string(VALLIS_GRID_TEST_DATA_DIR) + "/" + name;
 }
 
 /// One row of the section 2.1 read table.
@@ -82,16 +83,16 @@ std::string DataPath(const std::string& name) {
 /// a temporary: `AssetPath(...).c_str()` in an aggregate initializer would
 /// dangle the moment the initialization's full expression ended.
 struct ReadPin {
-    const char* name;         ///< Fixture file name.
-    bool in_data_dir;         ///< True for tests/data, false for the asset dir.
-    unsigned int dim[3];      ///< Node count per axis.
-    double cell[3];           ///< Declared cell edges (Angstroms).
-    double spacing[3];        ///< Node interval per axis (Angstroms).
-    unsigned int space_group; ///< ISPG as the carrier reports it.
-    std::size_t symop_count;  ///< Number of 80-byte records in the block.
-    const char* symop_first;  ///< First record, stripped.
-    const char* symop_second; ///< Second record, stripped; "" when there is one.
-    double node0[3];          ///< Position of element 0 after read_map.
+    const char* name;                ///< Fixture file name.
+    bool in_data_dir;                ///< True for tests/data, false for the asset dir.
+    std::array<unsigned int, 3> dim; ///< Node count per axis.
+    std::array<double, 3> cell;      ///< Declared cell edges (Angstroms).
+    std::array<double, 3> spacing;   ///< Node interval per axis (Angstroms).
+    unsigned int space_group;        ///< ISPG as the carrier reports it.
+    std::size_t symop_count;         ///< Number of 80-byte records in the block.
+    const char* symop_first;         ///< First record, stripped.
+    const char* symop_second;        ///< Second record, stripped; "" when there is one.
+    std::array<double, 3> node0;     ///< Position of element 0 after read_map.
 };
 
 std::vector<std::string> SplitLines(const std::string& text) {
@@ -118,12 +119,10 @@ std::vector<std::string> SplitLines(const std::string& text) {
 class HeaderVariant {
 public:
     explicit HeaderVariant(const std::string& source)
-        : path_(::testing::TempDir() + "/maptitude_variant_" +
-                std::to_string(TestProcessId()) + "_" +
-                std::to_string(++counter_) + ".ccp4") {
+        : path_(::testing::TempDir() + "/maptitude_variant_" + std::to_string(TestProcessId()) +
+                "_" + std::to_string(++counter_) + ".ccp4") {
         std::ifstream in(source, std::ios::binary);
-        bytes_.assign(std::istreambuf_iterator<char>(in),
-                      std::istreambuf_iterator<char>());
+        bytes_.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
 
     ~HeaderVariant() { std::remove(path_.c_str()); }
@@ -154,10 +153,10 @@ public:
     /// GridError, never reaching the parser they exist to exercise.
     HeaderVariant& SetSymopBlock(const std::string& block) {
         std::int32_t existing = 0;
-        std::memcpy(&existing, &bytes_[(24 - 1) * 4], 4);
+        std::memcpy(&existing, &bytes_[(std::size_t{24} - 1) * 4], 4);
         bytes_.replace(1024u, static_cast<std::size_t>(existing), block);
-        const std::int32_t updated = static_cast<std::int32_t>(block.size());
-        std::memcpy(&bytes_[(24 - 1) * 4], &updated, 4);
+        const auto updated = static_cast<std::int32_t>(block.size());
+        std::memcpy(&bytes_[(std::size_t{24} - 1) * 4], &updated, 4);
         return *this;
     }
 
@@ -184,12 +183,10 @@ int HeaderVariant::counter_ = 0;
 class BigEndianCopy {
 public:
     explicit BigEndianCopy(const std::string& source)
-        : path_(::testing::TempDir() + "/maptitude_bigendian_" +
-                std::to_string(TestProcessId()) + "_" +
-                std::to_string(++counter_) + ".ccp4") {
+        : path_(::testing::TempDir() + "/maptitude_bigendian_" + std::to_string(TestProcessId()) +
+                "_" + std::to_string(++counter_) + ".ccp4") {
         std::ifstream in(source, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(in)),
-                          std::istreambuf_iterator<char>());
+        std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
         auto swap_word = [&bytes](const std::size_t word) {
             std::uint32_t value = 0u;
@@ -200,7 +197,7 @@ public:
         };
 
         std::int32_t nsymbt = 0;
-        std::memcpy(&nsymbt, &bytes[(24 - 1) * 4], 4);
+        std::memcpy(&nsymbt, &bytes[(std::size_t{24} - 1) * 4], 4);
 
         for (std::size_t word = 1; word <= 52; ++word) {
             swap_word(word);
@@ -214,8 +211,7 @@ public:
         bytes[(54 - 1) * 4 + 3] = static_cast<char>(0x00);
 
         const std::size_t payload_start = 1024u + static_cast<std::size_t>(nsymbt);
-        for (std::size_t offset = payload_start; offset + 4u <= bytes.size();
-             offset += 4u) {
+        for (std::size_t offset = payload_start; offset + 4u <= bytes.size(); offset += 4u) {
             std::uint32_t value = 0u;
             std::memcpy(&value, &bytes[offset], 4);
             value = ((value & 0x000000FFu) << 24) | ((value & 0x0000FF00u) << 8) |
@@ -242,9 +238,8 @@ int BigEndianCopy::counter_ = 0;
 class TruncatedFile {
 public:
     TruncatedFile()
-        : path_(::testing::TempDir() + "/maptitude_truncated_" +
-                std::to_string(TestProcessId()) + "_" +
-                std::to_string(++counter_) + ".ccp4") {
+        : path_(::testing::TempDir() + "/maptitude_truncated_" + std::to_string(TestProcessId()) +
+                "_" + std::to_string(++counter_) + ".ccp4") {
         std::ofstream out(path_, std::ios::binary);
         out << "not a map";
     }
@@ -268,8 +263,7 @@ int TruncatedFile::counter_ = 0;
 class ScratchPath {
 public:
     explicit ScratchPath(const std::string& extension)
-        : path_(::testing::TempDir() + "/maptitude_write_" +
-                std::to_string(TestProcessId()) + "_" +
+        : path_(::testing::TempDir() + "/maptitude_write_" + std::to_string(TestProcessId()) + "_" +
                 std::to_string(++counter_) + extension) {
         std::remove(path_.c_str());
     }
@@ -284,8 +278,7 @@ private:
 int ScratchPath::counter_ = 0;
 
 /// Assert that a written file reads back as the grid it came from.
-void ExpectRoundTrip(const OESystem::OESkewGrid& original,
-                     const std::string& path,
+void ExpectRoundTrip(const OESystem::OESkewGrid& original, const std::string& path,
                      const std::string& symops) {
     const MapFile back = read_map(path);
     ASSERT_TRUE(back.grid);
@@ -319,13 +312,11 @@ std::string ReadBytesAt(const std::string& path, const std::size_t offset,
 void ZeroWordTwentyFour(const std::string& path) {
     std::ifstream in(path, std::ios::binary);
     ASSERT_TRUE(in.good()) << "cannot open " << path;
-    std::string bytes((std::istreambuf_iterator<char>(in)),
-                      std::istreambuf_iterator<char>());
+    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     in.close();
-    ASSERT_GE(bytes.size(), 24u * 4u)
-        << path << " is shorter than the word being patched";
+    ASSERT_GE(bytes.size(), 24u * 4u) << path << " is shorter than the word being patched";
     const std::int32_t zero = 0;
-    std::memcpy(&bytes[(24 - 1) * 4], &zero, 4);
+    std::memcpy(&bytes[(std::size_t{24} - 1) * 4], &zero, 4);
 
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     ASSERT_TRUE(out.good()) << "cannot rewrite " << path;
@@ -355,22 +346,19 @@ void ZeroWordTwentyFour(const std::string& path) {
 /// readily as under `ctest -j 8`.
 std::size_t CountTemporarySiblings(const std::string& destination) {
     const std::filesystem::path dest(destination);
-    const std::string prefix =
-        ".maptitude-" + std::to_string(TestProcessId()) + "-";
+    const std::string prefix = ".maptitude-" + std::to_string(TestProcessId()) + "-";
     const std::string suffix = dest.extension().string();
 
     std::error_code error;
     std::filesystem::directory_iterator entries(dest.parent_path(), error);
-    EXPECT_FALSE(error) << "cannot enumerate " << dest.parent_path().string()
-                        << ": " << error.message();
+    EXPECT_FALSE(error) << "cannot enumerate " << dest.parent_path().string() << ": "
+                        << error.message();
 
     std::size_t found = 0;
     for (const std::filesystem::directory_entry& entry : entries) {
         const std::string name = entry.path().filename().string();
-        if (name.size() > prefix.size() + suffix.size() &&
-            name.compare(0, prefix.size(), prefix) == 0 &&
-            name.compare(name.size() - suffix.size(), suffix.size(), suffix) ==
-                0) {
+        if (name.size() > prefix.size() + suffix.size() && name.starts_with(prefix) &&
+            name.ends_with(suffix)) {
             ++found;
         }
     }
@@ -387,9 +375,8 @@ class DecoySibling {
 public:
     explicit DecoySibling(const std::string& destination) {
         const std::filesystem::path dest(destination);
-        path_ = (dest.parent_path() /
-                 (".maptitude-" + std::to_string(TestProcessId()) + "-decoy" +
-                  dest.extension().string()))
+        path_ = (dest.parent_path() / (".maptitude-" + std::to_string(TestProcessId()) + "-decoy" +
+                                       dest.extension().string()))
                     .string();
         std::ofstream out(path_, std::ios::binary);
         out << "decoy";
@@ -413,9 +400,7 @@ class StaleSibling {
 public:
     explicit StaleSibling(const std::string& destination) {
         const std::filesystem::path dest(destination);
-        path_ = (dest.parent_path() /
-                 (".maptitude-0-stale" + dest.extension().string()))
-                    .string();
+        path_ = (dest.parent_path() / (".maptitude-0-stale" + dest.extension().string())).string();
         std::ofstream out(path_, std::ios::binary);
         out << "stale";
     }
@@ -460,33 +445,49 @@ private:
     std::locale previous_;
 };
 
-}  // namespace
+} // namespace
 
 TEST(MapIoReadTest, PinsTheFiveFixtures) {
-    const ReadPin pins[] = {
-        {"1d26_2fofc.ccp4", false,
+    const auto pins = std::to_array<ReadPin>({
+        {"1d26_2fofc.ccp4",
+         false,
          {49u, 49u, 25u},
          {43.3, 43.3, 24.52},
          {0.902083, 0.902083, 1.021667},
-         96u, 8u, "x,y,z", "-y+1/2,x+1/2,z+3/4",
+         96u,
+         8u,
+         "x,y,z",
+         "-y+1/2,x+1/2,z+3/4",
          {0.0, 0.0, 0.0}},
-        {"340d_2fofc.ccp4", false,
+        {"340d_2fofc.ccp4",
+         false,
          {61u, 61u, 37u},
          {43.18, 43.18, 25.12},
          {0.719667, 0.719667, 0.697778},
-         96u, 8u, "x,y,z", "-y+1/2,x+1/2,z+3/4",
+         96u,
+         8u,
+         "x,y,z",
+         "-y+1/2,x+1/2,z+3/4",
          {0.0, 0.0, 0.0}},
-        {"3q9g_2fofc.ccp4", false,
+        {"3q9g_2fofc.ccp4",
+         false,
          {37u, 37u, 61u},
          {32.867, 32.867, 55.413},
          {0.912972, 0.912972, 0.92355},
-         98u, 16u, "x,y,z", "-y,x+1/2,z+1/4",
+         98u,
+         16u,
+         "x,y,z",
+         "-y,x+1/2,z+1/4",
          {0.0, 0.0, 0.0}},
-        {"390_emd_30342_A_z4.mrc", false,
+        {"390_emd_30342_A_z4.mrc",
+         false,
          {90u, 82u, 64u},
          {99.057, 90.153, 70.119},
          {1.113, 1.113, 1.113},
-         0u, 0u, "", "",
+         0u,
+         0u,
+         "",
+         "",
          {145.825, 112.825, 120.517}},
         // test_map.ccp4 is load-bearing: the only fixture whose NC differs from
         // its NX, and the only one with a nonzero NxSTART. It is also the only
@@ -497,18 +498,21 @@ TEST(MapIoReadTest, PinsTheFiveFixtures) {
         // committed file predates the generator's current form. Pin the 146 the
         // file carries. Regenerating it to agree with its generator would move
         // the space-group pins underneath the tests that read them.
-        {"test_map.ccp4", true,
+        {"test_map.ccp4",
+         true,
          {21u, 21u, 21u},
          {21.0, 21.0, 21.0},
          {0.5, 0.5, 0.5},
-         146u, 0u, "", "",
+         146u,
+         0u,
+         "",
+         "",
          {-5.0, -5.0, -5.0}},
-    };
+    });
 
     for (const ReadPin& pin : pins) {
         SCOPED_TRACE(pin.name);
-        const std::string path =
-            pin.in_data_dir ? DataPath(pin.name) : AssetPath(pin.name);
+        const std::string path = pin.in_data_dir ? DataPath(pin.name) : AssetPath(pin.name);
         const MapFile map = read_map(path);
         ASSERT_TRUE(map.grid);
 
@@ -673,10 +677,8 @@ TEST(MapIoHeaderVariantTest, DistinctStartsAreWhatMakeThePermutationVisible) {
     // meaningful because it sets distinct ones.
     HeaderVariant permuted(DataPath("test_map.ccp4"));
     permuted.SetInt(17, 3).SetInt(18, 1).SetInt(19, 2);
-    const GridParams permuted_gp =
-        get_grid_params(*read_map(permuted.Write()).grid);
-    const GridParams plain_gp =
-        get_grid_params(*read_map(DataPath("test_map.ccp4")).grid);
+    const GridParams permuted_gp = get_grid_params(*read_map(permuted.Write()).grid);
+    const GridParams plain_gp = get_grid_params(*read_map(DataPath("test_map.ccp4")).grid);
 
     EXPECT_EQ(permuted_gp.x_origin, plain_gp.x_origin);
     EXPECT_EQ(permuted_gp.y_origin, plain_gp.y_origin);
@@ -706,12 +708,9 @@ TEST(MapIoHeaderVariantTest, OriginRecordWinsWhenNxStartIsAlsoSet) {
 
 TEST(MapIoHeaderVariantTest, TiebreakIsIgnoredWhenOnlyOneRecordIsSet) {
     // NxSTART alone: both tiebreaks leave the reader's placement alone.
-    const MapFile a = read_map(DataPath("test_map.ccp4"),
-                               OriginSource::ORIGIN_RECORD);
-    const MapFile b = read_map(DataPath("test_map.ccp4"),
-                               OriginSource::NXSTART);
-    EXPECT_NEAR(get_grid_params(*a.grid).x_origin,
-                get_grid_params(*b.grid).x_origin, 1e-9);
+    const MapFile a = read_map(DataPath("test_map.ccp4"), OriginSource::ORIGIN_RECORD);
+    const MapFile b = read_map(DataPath("test_map.ccp4"), OriginSource::NXSTART);
+    EXPECT_NEAR(get_grid_params(*a.grid).x_origin, get_grid_params(*b.grid).x_origin, 1e-9);
     EXPECT_NEAR(get_grid_params(*a.grid).x_origin, -5.0, 1e-6);
 
     // ORIGIN alone: both tiebreaks apply it.
@@ -719,27 +718,23 @@ TEST(MapIoHeaderVariantTest, TiebreakIsIgnoredWhenOnlyOneRecordIsSet) {
     variant.SetInt(5, 0).SetInt(6, 0).SetInt(7, 0);
     variant.SetFloat(50, 3.5f).SetFloat(51, 3.5f).SetFloat(52, 3.5f);
     const std::string path = variant.Write();
-    EXPECT_NEAR(get_grid_params(*read_map(path, OriginSource::NXSTART).grid)
-                    .x_origin,
-                3.5, 1e-6);
-    EXPECT_NEAR(
-        get_grid_params(*read_map(path, OriginSource::ORIGIN_RECORD).grid)
-            .x_origin,
-        3.5, 1e-6);
+    EXPECT_NEAR(get_grid_params(*read_map(path, OriginSource::NXSTART).grid).x_origin, 3.5, 1e-6);
+    EXPECT_NEAR(get_grid_params(*read_map(path, OriginSource::ORIGIN_RECORD).grid).x_origin, 3.5,
+                1e-6);
 }
 
 TEST(MapIoHeaderVariantTest, ResolvesLittleEndianForEveryShippedFixture) {
     // Every committed fixture reads correctly on this little-endian host, so
     // none of them can be carrying a big-endian MACHST. Pinning that keeps a
     // future fixture from silently taking the swap path.
-    const char* fixtures[] = {"1d26_2fofc.ccp4", "340d_2fofc.ccp4",
-                              "3q9g_2fofc.ccp4", "390_emd_30342_A_z4.mrc"};
+    std::array fixtures = {"1d26_2fofc.ccp4", "340d_2fofc.ccp4", "3q9g_2fofc.ccp4",
+                           "390_emd_30342_A_z4.mrc"};
     for (const char* name : fixtures) {
         SCOPED_TRACE(name);
         std::ifstream in(AssetPath(name), std::ios::binary);
-        char header[1024] = {0};
-        in.read(header, 1024);
-        EXPECT_NE(static_cast<unsigned char>(header[(54 - 1) * 4]), 0x11u);
+        std::array<char, 1024> header = {0};
+        in.read(header.data(), 1024);
+        EXPECT_NE(static_cast<unsigned char>(header[(std::size_t{54} - 1) * 4]), 0x11u);
     }
 }
 
@@ -775,8 +770,7 @@ TEST(MapIoErrorTest, RaisesOnAPathWithAnEmbeddedNul) {
         // so the assertion would hold whether or not the message carried it.
         const std::string message(error.what());
         EXPECT_NE(message.find("embedded NUL"), std::string::npos)
-            << "refused by the wrong branch, or truncated at the NUL: "
-            << message;
+            << "refused by the wrong branch, or truncated at the NUL: " << message;
     }
 }
 
@@ -817,12 +811,11 @@ TEST(MapIoErrorTest, RefusesAnExtensionOpenEyeDoesNotMapToCcp4) {
     ASSERT_TRUE(OESystem::OEReadGrid(grasp.Str(), readable))
         << "OEReadGrid no longer reads the patched Grasp file, so this case no "
            "longer reaches the header parse the gate exists to stop";
-    const std::string nsymbt_bytes = ReadBytesAt(grasp.Str(), (24 - 1) * 4, 4);
+    const std::string nsymbt_bytes = ReadBytesAt(grasp.Str(), (std::size_t{24} - 1) * 4, 4);
     std::int32_t nsymbt = -1;
     std::memcpy(&nsymbt, nsymbt_bytes.data(), 4);
-    ASSERT_EQ(nsymbt, 0)
-        << "word 24 is not zero, so the NSYMBT check refuses this file with or "
-           "without the gate";
+    ASSERT_EQ(nsymbt, 0) << "word 24 is not zero, so the NSYMBT check refuses this file with or "
+                            "without the gate";
 
     try {
         read_map(grasp.Str());
@@ -832,7 +825,8 @@ TEST(MapIoErrorTest, RefusesAnExtensionOpenEyeDoesNotMapToCcp4) {
         const std::string message(error.what());
         EXPECT_NE(message.find("CCP4"), std::string::npos)
             << "the message does not name the format family this reader "
-               "parses: " << message;
+               "parses: "
+            << message;
         EXPECT_EQ(message.find("NSYMBT"), std::string::npos)
             << "the message still blames NSYMBT: " << message;
     }
@@ -897,11 +891,11 @@ TEST(MapIoErrorTest, RaisesSymOpErrorOnEachMalformedRecordShape) {
     // the fixed 80 bytes the on-disk block uses. A valid first record precedes
     // the bad one so the case shows the parser rejecting a record rather than
     // rejecting the block wholesale.
-    const char* malformed[] = {
-        "not a symop at all",  // non-triplet
-        "x,y",                 // two components
-        "x,y,z,w",             // four components
-        "x,y,q*z",             // bad coefficient
+    std::array malformed = {
+        "not a symop at all", // non-triplet
+        "x,y",                // two components
+        "x,y,z,w",            // four components
+        "x,y,q*z",            // bad coefficient
     };
     for (const char* record : malformed) {
         SCOPED_TRACE(record);
@@ -958,8 +952,7 @@ TEST(MapIoErrorTest, RefusesTwoTripletsInOneRecordAndAcceptsThemInTwo) {
     // read_map hands the parser.
     const std::string joined = "x,y,z\n-x,-y,z\nz,x,y";
     HeaderVariant accepted(DataPath("test_map.ccp4"));
-    accepted.SetSymopBlock(padded("x,y,z") + padded("-x,-y,z") +
-                           padded("z,x,y"));
+    accepted.SetSymopBlock(padded("x,y,z") + padded("-x,-y,z") + padded("z,x,y"));
     const MapFile map = read_map(accepted.Write());
     EXPECT_EQ(map.symops, joined);
     EXPECT_EQ(SymOp::ParseAll(map.symops).size(), 3u);
@@ -967,7 +960,7 @@ TEST(MapIoErrorTest, RefusesTwoTripletsInOneRecordAndAcceptsThemInTwo) {
     // The same three operators in two records, under each separator spelling
     // ParseAll splits on. Crammed into record 1 rather than record 0, so the
     // index the message names has to have come from the record's offset.
-    const char* crammed[] = {
+    std::array crammed = {
         "-x,-y,z;z,x,y",
         "-x,-y,z\nz,x,y",
     };
@@ -1057,8 +1050,8 @@ TEST(MapIoEndiannessTest, SwapsTheOriginRecordOnABigEndianEmMap) {
 }
 
 TEST(MapIoWriteTest, RoundTripsEachOfTheFiveFixtures) {
-    const char* fixtures[] = {"1d26_2fofc.ccp4", "340d_2fofc.ccp4",
-                              "3q9g_2fofc.ccp4", "390_emd_30342_A_z4.mrc"};
+    std::array fixtures = {"1d26_2fofc.ccp4", "340d_2fofc.ccp4", "3q9g_2fofc.ccp4",
+                           "390_emd_30342_A_z4.mrc"};
     for (const char* name : fixtures) {
         SCOPED_TRACE(name);
         const MapFile source = read_map(AssetPath(name));
@@ -1081,10 +1074,10 @@ TEST(MapIoWriteTest, WritesTheEmOriginIntoTheHeader) {
     write_map(out.Str(), *source.grid, source.symops);
 
     std::ifstream in(out.Str(), std::ios::binary);
-    char header[1024] = {0};
-    in.read(header, 1024);
-    float origin[3] = {0.0f, 0.0f, 0.0f};
-    std::memcpy(origin, header + (50 - 1) * 4, 12);
+    std::array<char, 1024> header = {0};
+    in.read(header.data(), 1024);
+    std::array<float, 3> origin = {0.0f, 0.0f, 0.0f};
+    std::memcpy(origin.data(), header.data() + (std::ptrdiff_t{50} - 1) * 4, 12);
     EXPECT_NEAR(origin[0], 145.825f, 1e-3f);
     EXPECT_NEAR(origin[1], 112.825f, 1e-3f);
     EXPECT_NEAR(origin[2], 120.517f, 1e-3f);
@@ -1114,8 +1107,8 @@ TEST(MapIoWriteTest, WritesTheSymmetryBlockAsFixedWidthRecordsOnDisk) {
         std::int32_t nsymbt;
         std::size_t records;
     };
-    const Fixture fixtures[] = {{"1d26_2fofc.ccp4", 640, 8},
-                                {"3q9g_2fofc.ccp4", 1280, 16}};
+    const auto fixtures =
+        std::to_array<Fixture>({{"1d26_2fofc.ccp4", 640, 8}, {"3q9g_2fofc.ccp4", 1280, 16}});
 
     for (const Fixture& fixture : fixtures) {
         SCOPED_TRACE(fixture.name);
@@ -1130,23 +1123,21 @@ TEST(MapIoWriteTest, WritesTheSymmetryBlockAsFixedWidthRecordsOnDisk) {
 
         const std::string header = ReadBytesAt(out.Str(), 0, 1024);
         std::int32_t nsymbt = 0;
-        std::memcpy(&nsymbt, header.data() + (24 - 1) * 4, 4);
+        std::memcpy(&nsymbt, header.data() + (std::ptrdiff_t{24} - 1) * 4, 4);
         EXPECT_EQ(nsymbt, fixture.nsymbt);
 
         const std::string written =
             ReadBytesAt(out.Str(), 1024, static_cast<std::size_t>(fixture.nsymbt));
         ASSERT_EQ(written.size() % 80u, 0u);
         EXPECT_EQ(written.size() / 80u, fixture.records);
-        EXPECT_EQ(written.substr(0, 80),
-                  std::string("x,y,z") + std::string(75, ' '));
+        EXPECT_EQ(written.substr(0, 80), std::string("x,y,z") + std::string(75, ' '));
         EXPECT_EQ(written.substr((fixture.records - 1u) * 80u, 80u),
                   std::string("y,x,-z") + std::string(74, ' '));
 
         // The shape assertions above name which property broke; this one is the
         // actual contract, and would otherwise fail as 640 bytes of diff.
         EXPECT_EQ(written,
-                  ReadBytesAt(source_path, 1024,
-                              static_cast<std::size_t>(fixture.nsymbt)));
+                  ReadBytesAt(source_path, 1024, static_cast<std::size_t>(fixture.nsymbt)));
     }
 }
 
@@ -1178,15 +1169,12 @@ TEST(MapIoWriteTest, SplitsSemicolonSeparatedSymopsIntoOneRecordEach) {
 
     const std::string header = ReadBytesAt(out.Str(), 0, 1024);
     std::int32_t nsymbt = 0;
-    std::memcpy(&nsymbt, header.data() + (24 - 1) * 4, 4);
-    EXPECT_EQ(nsymbt, 160)
-        << "the two operators were not written as two 80-byte records";
+    std::memcpy(&nsymbt, header.data() + (std::ptrdiff_t{24} - 1) * 4, 4);
+    EXPECT_EQ(nsymbt, 160) << "the two operators were not written as two 80-byte records";
 
     const std::string written = ReadBytesAt(out.Str(), 1024, 160);
-    EXPECT_EQ(written.substr(0, 80),
-              std::string("x,y,z") + std::string(75, ' '));
-    EXPECT_EQ(written.substr(80, 80),
-              std::string("-x,y+1/2,-z") + std::string(69, ' '));
+    EXPECT_EQ(written.substr(0, 80), std::string("x,y,z") + std::string(75, ' '));
+    EXPECT_EQ(written.substr(80, 80), std::string("-x,y+1/2,-z") + std::string(69, ' '));
 }
 
 TEST(MapIoWriteTest, WritesToEachDocumentedExtension) {
@@ -1212,20 +1200,17 @@ TEST(MapIoWriteTest, RoundTripsAGridWhoseNodeZeroIsAHalfIntegerOfSpacings) {
     // mechanism regresses, this grid lands half a voxel out.
     OESystem::OESkewGrid grid;
     ASSERT_TRUE(grid.SetDim(20u, 20u, 20u));
-    ASSERT_TRUE(grid.SetUnitCell(20.0f, 20.0f, 20.0f, 90.0f, 90.0f, 90.0f,
-                                 40u, 40u, 40u));
+    ASSERT_TRUE(grid.SetUnitCell(20.0f, 20.0f, 20.0f, 90.0f, 90.0f, 90.0f, 40u, 40u, 40u));
     ASSERT_TRUE(grid.SetMid(0.0f, 0.0f, 0.0f));
     ASSERT_TRUE(grid.SetSpaceGroup(1u));
     std::vector<float> values(grid.GetSize());
     for (std::size_t i = 0; i < values.size(); ++i) {
         values[i] = static_cast<float>(i % 17u);
     }
-    ASSERT_TRUE(grid.SetValues(values.data(),
-                               static_cast<unsigned int>(values.size())));
+    ASSERT_TRUE(grid.SetValues(values.data(), static_cast<unsigned int>(values.size())));
 
     const GridParams before = get_grid_params(grid);
-    ASSERT_NEAR(std::fmod(std::fabs(before.x_origin / before.x_spacing), 1.0),
-                0.5, 1e-6)
+    ASSERT_NEAR(std::fmod(std::fabs(before.x_origin / before.x_spacing), 1.0), 0.5, 1e-6)
         << "node 0 is not a half-integer number of spacings, so this test no "
            "longer exercises what it was written for";
 
@@ -1279,8 +1264,7 @@ TEST(MapIoWriteTest, RefusesAGridWhoseCellEqualsItsSampledExtent) {
         write_map(out.Str(), grid);
         FAIL() << "expected GridError: the written header describes a 22^3 grid";
     } catch (const GridError& error) {
-        EXPECT_NE(std::string(error.what()).find("dimensions differ"),
-                  std::string::npos)
+        EXPECT_NE(std::string(error.what()).find("dimensions differ"), std::string::npos)
             << "refused by the wrong branch: " << error.what();
     }
     std::ifstream probe(out.Str(), std::ios::binary);
@@ -1350,8 +1334,7 @@ TEST(MapIoWriteTest, WritesPastASiblingOfTheTemporaryNameShape) {
     write_map(out.Str(), *source.grid, source.symops);
     ExpectRoundTrip(*source.grid, out.Str(), source.symops);
 
-    EXPECT_EQ(ReadBytesAt(decoy.Str(), 0, 5), "decoy")
-        << "the write went through " << decoy.Str();
+    EXPECT_EQ(ReadBytesAt(decoy.Str(), 0, 5), "decoy") << "the write went through " << decoy.Str();
     EXPECT_EQ(CountTemporarySiblings(out.Str()), 1u)
         << "the count beside " << out.Str()
         << " is not the planted decoy alone, so the write left a temporary";
@@ -1382,21 +1365,18 @@ TEST(MapIoWriteTest, LeavesTheDestinationAtTheModeAnOrdinaryCreateGives) {
         ordinary << "reference";
     }
     const auto mode_of = [](const std::string& path, std::error_code& error) {
-        return static_cast<unsigned int>(
-            std::filesystem::status(path, error).permissions() &
-            std::filesystem::perms::mask);
+        return static_cast<unsigned int>(std::filesystem::status(path, error).permissions() &
+                                         std::filesystem::perms::mask);
     };
 
     std::error_code error;
     const unsigned int reference_mode = mode_of(reference.Str(), error);
-    ASSERT_FALSE(error) << "cannot stat " << reference.Str() << ": "
-                        << error.message();
+    ASSERT_FALSE(error) << "cannot stat " << reference.Str() << ": " << error.message();
 
     ScratchPath out(".ccp4");
     write_map(out.Str(), *source.grid, source.symops);
     const unsigned int written_mode = mode_of(out.Str(), error);
-    ASSERT_FALSE(error) << "cannot stat " << out.Str() << ": "
-                        << error.message();
+    ASSERT_FALSE(error) << "cannot stat " << out.Str() << ": " << error.message();
 
     EXPECT_EQ(written_mode, reference_mode)
         << "the written map's mode is not the one an ordinary create gives in "
@@ -1446,9 +1426,8 @@ TEST(MapIoWriteTest, ResolvesARelativeDestinationAgainstTheWorkingDirectoryAtEnt
     // no error and no temporary left in either.
     const MapFile source = read_map(DataPath("test_map.ccp4"));
     const std::filesystem::path original = std::filesystem::current_path();
-    const std::filesystem::path base =
-        std::filesystem::path(::testing::TempDir()) /
-        ("maptitude_cwd_flip_" + std::to_string(TestProcessId()));
+    const std::filesystem::path base = std::filesystem::path(::testing::TempDir()) /
+                                       ("maptitude_cwd_flip_" + std::to_string(TestProcessId()));
     const std::filesystem::path a = base / "a";
     const std::filesystem::path b = base / "b";
     std::filesystem::remove_all(base);
@@ -1485,13 +1464,11 @@ TEST(MapIoWriteTest, ResolvesARelativeDestinationAgainstTheWorkingDirectoryAtEnt
     std::filesystem::current_path(original);
 
     EXPECT_EQ(failures, 0) << first_error;
-    EXPECT_TRUE(std::filesystem::exists(a / "rel.ccp4") ||
-                std::filesystem::exists(b / "rel.ccp4"))
+    EXPECT_TRUE(std::filesystem::exists(a / "rel.ccp4") || std::filesystem::exists(b / "rel.ccp4"))
         << "no write published anywhere";
     for (const std::filesystem::path& dir : {a, b}) {
         for (const auto& entry : std::filesystem::directory_iterator(dir)) {
-            EXPECT_EQ(entry.path().filename().string().rfind(".maptitude-", 0),
-                      std::string::npos)
+            EXPECT_EQ(entry.path().filename().string().rfind(".maptitude-", 0), std::string::npos)
                 << "a temporary was left behind: " << entry.path().string();
         }
     }
@@ -1500,9 +1477,8 @@ TEST(MapIoWriteTest, ResolvesARelativeDestinationAgainstTheWorkingDirectoryAtEnt
 
 /// The candidate name write_map's reservation draws for one entropy value.
 std::filesystem::path CandidateBeside(const std::filesystem::path& dest, const char* hex) {
-    return dest.parent_path() /
-           (".maptitude-" + std::to_string(TestProcessId()) + "-" + hex +
-            dest.extension().string());
+    return dest.parent_path() / (".maptitude-" + std::to_string(TestProcessId()) + "-" + hex +
+                                 dest.extension().string());
 }
 
 TEST(MapIoWriteTest, ReservationSkipsATakenCandidateAndLeavesItUntouched) {
@@ -1565,10 +1541,10 @@ TEST(MapIoWriteTest, ReservationSkipsASymlinkAtTheCandidateWhateverItResolvesTo)
         const char* hex;
         std::filesystem::path to;
     };
-    const Case cases[] = {
+    const auto cases = std::to_array<Case>({
         {0xdead, "dead", target},
         {0xd00d, "d00d", absent},
-    };
+    });
     for (const Case& c : cases) {
         SCOPED_TRACE(c.hex);
         const std::filesystem::path link = CandidateBeside(dest, c.hex);
@@ -1582,8 +1558,7 @@ TEST(MapIoWriteTest, ReservationSkipsASymlinkAtTheCandidateWhateverItResolvesTo)
         // which an unelevated account without Developer Mode does not hold.
         // That says nothing about the reservation, so it is a skip.
         if (link_error) {
-            GTEST_SKIP() << "cannot create a symlink here: "
-                         << link_error.message();
+            GTEST_SKIP() << "cannot create a symlink here: " << link_error.message();
         }
 #endif
         ASSERT_FALSE(link_error) << "cannot create " << link.string() << ": "
@@ -1629,16 +1604,14 @@ TEST(MapIoWriteTest, ReservationSkipsADirectoryAtTheCandidate) {
     ScratchPath out(".ccp4");
     const std::filesystem::path dest(out.Str());
     const std::filesystem::path real_dir =
-        dest.parent_path() /
-        ("maptitude_candidate_dir_target_" + std::to_string(TestProcessId()));
+        dest.parent_path() / ("maptitude_candidate_dir_target_" + std::to_string(TestProcessId()));
     std::filesystem::remove_all(real_dir);
     const RemoveAllOnExit real_dir_guard{real_dir};
     ASSERT_TRUE(std::filesystem::create_directory(real_dir));
     // The dangling link's target: removed up front and guarded, so a create
     // that followed the link on an earlier run cannot make it resolve.
     const std::filesystem::path missing_dir =
-        dest.parent_path() /
-        ("maptitude_candidate_missing_dir_" + std::to_string(TestProcessId()));
+        dest.parent_path() / ("maptitude_candidate_missing_dir_" + std::to_string(TestProcessId()));
     std::filesystem::remove_all(missing_dir);
     const RemoveAllOnExit missing_dir_guard{missing_dir};
     ASSERT_FALSE(std::filesystem::exists(missing_dir))
@@ -1658,14 +1631,14 @@ TEST(MapIoWriteTest, ReservationSkipsADirectoryAtTheCandidate) {
     // Shapes that need no privilege run first: a link case skips the whole
     // test when symlinks cannot be created, and a junction needs no
     // privilege, so it must not sit behind one.
-    const Case cases[] = {
+    const auto cases = std::to_array<Case>({
         {0xd1d1, "d1d1", Shape::Directory},
 #ifdef _WIN32
         {0xd4d4, "d4d4", Shape::Junction},
 #endif
         {0xd2d2, "d2d2", Shape::DirectoryLink},
         {0xd3d3, "d3d3", Shape::DanglingDirectoryLink},
-    };
+    });
     for (const Case& c : cases) {
         SCOPED_TRACE(c.hex);
         const std::filesystem::path planted = CandidateBeside(dest, c.hex);
@@ -1676,56 +1649,49 @@ TEST(MapIoWriteTest, ReservationSkipsADirectoryAtTheCandidate) {
         const RemoveAllOnExit free_name_guard{free_name};
         std::error_code plant_error;
         switch (c.shape) {
-        case Shape::Directory:
-            std::filesystem::create_directory(planted, plant_error);
-            break;
-        case Shape::DirectoryLink:
-        case Shape::DanglingDirectoryLink:
-            std::filesystem::create_directory_symlink(
-                c.shape == Shape::DirectoryLink ? real_dir : missing_dir,
-                planted, plant_error);
+            case Shape::Directory:
+                std::filesystem::create_directory(planted, plant_error);
+                break;
+            case Shape::DirectoryLink:
+            case Shape::DanglingDirectoryLink:
+                std::filesystem::create_directory_symlink(
+                    c.shape == Shape::DirectoryLink ? real_dir : missing_dir, planted, plant_error);
 #ifdef _WIN32
-            // As in the symlink case: without SeCreateSymbolicLinkPrivilege
-            // the link cannot be planted, which says nothing about the
-            // reservation.
-            if (plant_error) {
-                GTEST_SKIP() << "cannot create a directory symlink here: "
-                             << plant_error.message();
+                // As in the symlink case: without SeCreateSymbolicLinkPrivilege
+                // the link cannot be planted, which says nothing about the
+                // reservation.
+                if (plant_error) {
+                    GTEST_SKIP() << "cannot create a directory symlink here: "
+                                 << plant_error.message();
+                }
+#endif
+                break;
+            case Shape::Junction:
+#ifdef _WIN32
+            {
+                // A junction needs no privilege, unlike a symlink. mklink is a
+                // cmd.exe builtin, which std::system runs; make_preferred keeps
+                // a forward slash from being read as a switch.
+                const std::string mklink =
+                    "mklink /J \"" + std::filesystem::path(planted).make_preferred().string() +
+                    "\" \"" + std::filesystem::path(real_dir).make_preferred().string() + "\" >NUL";
+                if (std::system(mklink.c_str()) != 0) {
+                    plant_error = std::make_error_code(std::errc::operation_not_permitted);
+                }
             }
 #endif
             break;
-        case Shape::Junction:
-#ifdef _WIN32
-        {
-            // A junction needs no privilege, unlike a symlink. mklink is a
-            // cmd.exe builtin, which std::system runs; make_preferred keeps
-            // a forward slash from being read as a switch.
-            const std::string mklink =
-                "mklink /J \"" +
-                std::filesystem::path(planted).make_preferred().string() +
-                "\" \"" +
-                std::filesystem::path(real_dir).make_preferred().string() +
-                "\" >NUL";
-            if (std::system(mklink.c_str()) != 0) {
-                plant_error =
-                    std::make_error_code(std::errc::operation_not_permitted);
-            }
         }
-#endif
-            break;
-        }
-        ASSERT_FALSE(plant_error) << "cannot plant " << planted.string()
-                                  << ": " << plant_error.message();
+        ASSERT_FALSE(plant_error) << "cannot plant " << planted.string() << ": "
+                                  << plant_error.message();
 
         const std::vector<unsigned int> draws = {c.value, 0xbeef};
         std::size_t next = 0;
         std::filesystem::path reserved;
         try {
-            reserved = detail::reserve_temporary_sibling(
-                dest, [&] { return draws.at(next++); });
+            reserved = detail::reserve_temporary_sibling(dest, [&] { return draws.at(next++); });
         } catch (const GridError& error) {
-            ADD_FAILURE() << "the reservation threw instead of drawing again: "
-                          << error.what();
+            ADD_FAILURE() << "the reservation threw instead of drawing again: " << error.what();
         }
 
         EXPECT_EQ(reserved, free_name);
@@ -1735,38 +1701,34 @@ TEST(MapIoWriteTest, ReservationSkipsADirectoryAtTheCandidate) {
         const std::filesystem::file_status planted_status =
             std::filesystem::symlink_status(planted);
         switch (c.shape) {
-        case Shape::Directory:
-            EXPECT_EQ(planted_status.type(),
-                      std::filesystem::file_type::directory)
-                << "the planted directory was replaced";
-            break;
-        case Shape::DirectoryLink:
-        case Shape::DanglingDirectoryLink: {
-            EXPECT_TRUE(std::filesystem::is_symlink(planted_status))
-                << "the planted link was replaced";
-            // The error_code overload keeps a replaced link a failed check
-            // here instead of an exception that ends the loop.
-            std::error_code link_error;
-            EXPECT_EQ(std::filesystem::read_symlink(planted, link_error),
-                      c.shape == Shape::DirectoryLink ? real_dir
-                                                      : missing_dir)
-                << "the planted link now points elsewhere";
-            break;
-        }
-        case Shape::Junction: {
+            case Shape::Directory:
+                EXPECT_EQ(planted_status.type(), std::filesystem::file_type::directory)
+                    << "the planted directory was replaced";
+                break;
+            case Shape::DirectoryLink:
+            case Shape::DanglingDirectoryLink: {
+                EXPECT_TRUE(std::filesystem::is_symlink(planted_status))
+                    << "the planted link was replaced";
+                // The error_code overload keeps a replaced link a failed check
+                // here instead of an exception that ends the loop.
+                std::error_code link_error;
+                EXPECT_EQ(std::filesystem::read_symlink(planted, link_error),
+                          c.shape == Shape::DirectoryLink ? real_dir : missing_dir)
+                    << "the planted link now points elsewhere";
+                break;
+            }
+            case Shape::Junction: {
 #ifdef _MSC_VER
-            // MSVC's standard library reports a junction as its own
-            // file_type rather than as a symlink.
-            EXPECT_EQ(planted_status.type(),
-                      std::filesystem::file_type::junction)
-                << "the planted junction was replaced";
-            std::error_code target_error;
-            EXPECT_TRUE(
-                std::filesystem::equivalent(planted, real_dir, target_error))
-                << "the planted junction now points elsewhere";
+                // MSVC's standard library reports a junction as its own
+                // file_type rather than as a symlink.
+                EXPECT_EQ(planted_status.type(), std::filesystem::file_type::junction)
+                    << "the planted junction was replaced";
+                std::error_code target_error;
+                EXPECT_TRUE(std::filesystem::equivalent(planted, real_dir, target_error))
+                    << "the planted junction now points elsewhere";
 #endif
-            break;
-        }
+                break;
+            }
         }
         EXPECT_TRUE(std::filesystem::is_empty(real_dir))
             << "the link target directory is no longer empty";
@@ -1783,9 +1745,8 @@ TEST(MapIoWriteTest, ReservationReportsAccessDeniedWhenNothingIsAtTheCandidate) 
     // name". It would have passed before the fix too, when every
     // ERROR_ACCESS_DENIED was reported on the first draw; it is here to fail
     // if the fix ever treats every ERROR_ACCESS_DENIED as a collision.
-    const std::filesystem::path dir =
-        std::filesystem::path(::testing::TempDir()) /
-        ("maptitude_no_add_file_" + std::to_string(TestProcessId()));
+    const std::filesystem::path dir = std::filesystem::path(::testing::TempDir()) /
+                                      ("maptitude_no_add_file_" + std::to_string(TestProcessId()));
     std::filesystem::remove_all(dir);
     ASSERT_TRUE(std::filesystem::create_directory(dir));
     struct Cleanup {
@@ -1793,8 +1754,8 @@ TEST(MapIoWriteTest, ReservationReportsAccessDeniedWhenNothingIsAtTheCandidate) 
         ~Cleanup() {
             // The deny entry is removed first, so a failed removal does not
             // leave behind a directory that refuses new files.
-            const std::string allow = "icacls \"" + path.string() +
-                                      "\" /remove:d *S-1-1-0 >NUL 2>&1";
+            const std::string allow =
+                "icacls \"" + path.string() + "\" /remove:d *S-1-1-0 >NUL 2>&1";
             std::system(allow.c_str());
             std::error_code ignored;
             std::filesystem::remove_all(path, ignored);
@@ -1802,11 +1763,9 @@ TEST(MapIoWriteTest, ReservationReportsAccessDeniedWhenNothingIsAtTheCandidate) 
     } const cleanup{dir};
     // Deny "write data / add file" (WD) to Everyone (S-1-1-0); a deny entry
     // applies to an elevated runner account as well.
-    const std::string deny =
-        "icacls \"" + dir.string() + "\" /deny *S-1-1-0:(WD) >NUL 2>&1";
+    const std::string deny = "icacls \"" + dir.string() + "\" /deny *S-1-1-0:(WD) >NUL 2>&1";
     if (std::system(deny.c_str()) != 0) {
-        GTEST_SKIP() << "icacls could not deny file creation in "
-                     << dir.string();
+        GTEST_SKIP() << "icacls could not deny file creation in " << dir.string();
     }
 
     const std::filesystem::path dest = dir / "out.ccp4";
@@ -1819,15 +1778,11 @@ TEST(MapIoWriteTest, ReservationReportsAccessDeniedWhenNothingIsAtTheCandidate) 
         FAIL() << "expected GridError for a directory that refuses new files";
     } catch (const GridError& error) {
         const std::string what = error.what();
-        EXPECT_NE(what.find("cannot create a temporary beside it"),
-                  std::string::npos)
-            << what;
+        EXPECT_NE(what.find("cannot create a temporary beside it"), std::string::npos) << what;
         // The guard discriminates only if the refusal really was
         // ERROR_ACCESS_DENIED; any other icacls outcome would throw on draw 1
         // under an over-broad fix as well.
-        EXPECT_NE(what.find(std::error_code(ERROR_ACCESS_DENIED,
-                                            std::system_category())
-                                .message()),
+        EXPECT_NE(what.find(std::error_code(ERROR_ACCESS_DENIED, std::system_category()).message()),
                   std::string::npos)
             << what;
     }
@@ -1882,7 +1837,8 @@ TEST(MapIoWriteTest, ReservesTheTemporaryBeforeHandingTheNameToOEWriteGrid) {
         ("maptitude_absent_reserve_" + std::to_string(TestProcessId()));
     ASSERT_FALSE(std::filesystem::exists(absent))
         << "the parent directory exists, so the temporary's create would "
-           "succeed: " << absent.string();
+           "succeed: "
+        << absent.string();
     const std::string out = (absent / "out.ccp4").string();
 
     try {
@@ -1894,11 +1850,11 @@ TEST(MapIoWriteTest, ReservesTheTemporaryBeforeHandingTheNameToOEWriteGrid) {
         EXPECT_NE(message.find(out), std::string::npos)
             << "the message does not name the destination: " << message;
         EXPECT_NE(message.find("temporary"), std::string::npos)
-            << "the message does not name the temporary whose create failed: "
-            << message;
+            << "the message does not name the temporary whose create failed: " << message;
         EXPECT_EQ(message.find("OEWriteGrid"), std::string::npos)
             << "the name reached OEWriteGrid, so it was not reserved ahead of "
-               "it: " << message;
+               "it: "
+            << message;
     }
 
     EXPECT_FALSE(std::filesystem::exists(absent))
@@ -1968,8 +1924,7 @@ TEST(MapIoWriteTest, BuildsTheTemporarysNameOutsideTheGlobalLocale) {
     // too: reported in place, the failure names 'test_map_io.cpp:1/2/8/3'.
     std::string refusal;
     {
-        const ScopedGlobalLocale grouping(
-            std::locale(std::locale::classic(), new SlashGrouping));
+        const ScopedGlobalLocale grouping(std::locale(std::locale::classic(), new SlashGrouping));
         try {
             write_map(out.Str(), *source.grid, source.symops);
         } catch (const GridError& error) {
@@ -2059,10 +2014,8 @@ TEST(MapIoWriteTest, RefusesADestinationWithAnEmbeddedNul) {
     // The size is asserted first only to keep the report readable: a map
     // written through the NUL differs in length, and comparing the contents
     // outright prints the whole 38068 bytes of it.
-    ASSERT_EQ(after.size(), original.size())
-        << victim.Str() << " was written through the NUL";
-    EXPECT_EQ(after, original)
-        << victim.Str() << " was written through the NUL";
+    ASSERT_EQ(after.size(), original.size()) << victim.Str() << " was written through the NUL";
+    EXPECT_EQ(after, original) << victim.Str() << " was written through the NUL";
 
     ASSERT_FALSE(refusal.empty()) << "the write was not refused";
     // As in the read case above, this substring also pins that the message
@@ -2088,23 +2041,19 @@ TEST(MapIoWriteTest, RaisesCellErrorOnSamplingThatIsNotAxisAligned) {
     // clean refusal so the documented contract is not just prose.
     OESystem::OESkewGrid grid;
     ASSERT_TRUE(grid.SetDim(4u, 5u, 6u));
-    ASSERT_TRUE(grid.SetUnitCell(4.0f, 5.0f, 6.0f, 90.0f, 90.0f, 120.0f,
-                                 8u, 10u, 12u));
+    ASSERT_TRUE(grid.SetUnitCell(4.0f, 5.0f, 6.0f, 90.0f, 90.0f, 120.0f, 8u, 10u, 12u));
     ASSERT_TRUE(grid.SetMid(0.0f, 0.0f, 0.0f));
     ASSERT_TRUE(grid.SetSpaceGroup(1u));
     std::vector<float> values(grid.GetSize(), 1.0f);
-    ASSERT_TRUE(grid.SetValues(values.data(),
-                               static_cast<unsigned int>(values.size())));
+    ASSERT_TRUE(grid.SetValues(values.data(), static_cast<unsigned int>(values.size())));
 
     ScratchPath out(".ccp4");
     try {
         write_map(out.Str(), grid);
         FAIL() << "expected CellError: the sampling is not axis-aligned";
     } catch (const CellError& error) {
-        EXPECT_NE(std::string(error.what()).find("axis-aligned"),
-                  std::string::npos)
-            << "the message does not name the axis alignment requirement: "
-            << error.what();
+        EXPECT_NE(std::string(error.what()).find("axis-aligned"), std::string::npos)
+            << "the message does not name the axis alignment requirement: " << error.what();
     }
 
     std::ifstream probe(out.Str(), std::ios::binary);
@@ -2182,10 +2131,10 @@ TEST(MapIoWriteTest, RefusesAGridFormatOpenEyeWritesButThisPathCannotPatch) {
         const std::string message(error.what());
         EXPECT_NE(message.find("CCP4"), std::string::npos)
             << "the message does not name the format family this writer "
-               "produces: " << message;
-        EXPECT_EQ(message.find("does not read back"), std::string::npos)
-            << "the message still blames the map for not reading back: "
+               "produces: "
             << message;
+        EXPECT_EQ(message.find("does not read back"), std::string::npos)
+            << "the message still blames the map for not reading back: " << message;
     }
 
     std::ifstream probe(out.Str(), std::ios::binary);
@@ -2206,12 +2155,12 @@ TEST(MapIoWriteTest, RefusesAnUnpatchableExtensionBeforeItReachesOEWriteGrid) {
     // extension, while anything that gets past it fails at OEWriteGrid, which
     // has nowhere to open a file.
     const MapFile source = read_map(DataPath("test_map.ccp4"));
-    const std::filesystem::path absent =
-        std::filesystem::path(::testing::TempDir()) /
-        ("maptitude_absent_" + std::to_string(TestProcessId()));
+    const std::filesystem::path absent = std::filesystem::path(::testing::TempDir()) /
+                                         ("maptitude_absent_" + std::to_string(TestProcessId()));
     ASSERT_FALSE(std::filesystem::exists(absent))
         << "the parent directory exists, so this case no longer separates the "
-           "gate from the write: " << absent.string();
+           "gate from the write: "
+        << absent.string();
     const std::string out = (absent / "out.grd").string();
 
     try {
@@ -2222,10 +2171,12 @@ TEST(MapIoWriteTest, RefusesAnUnpatchableExtensionBeforeItReachesOEWriteGrid) {
         const std::string message(error.what());
         EXPECT_NE(message.find("CCP4"), std::string::npos)
             << "the message does not name the format family this writer "
-               "produces: " << message;
+               "produces: "
+            << message;
         EXPECT_EQ(message.find("OEWriteGrid failed"), std::string::npos)
             << "the extension reached OEWriteGrid, so the gate did not run "
-               "ahead of it: " << message;
+               "ahead of it: "
+            << message;
     }
 
     EXPECT_FALSE(std::filesystem::exists(absent))
@@ -2307,11 +2258,9 @@ TEST(MapIoWriteTest, WritesAnEmMapWhoseTwoPlacementRecordsAgree) {
     // reason -- neither of which is what the check is meant to establish.
     const GridParams origin_gp = get_grid_params(*by_origin.grid);
     const GridParams nxstart_gp = get_grid_params(*by_nxstart.grid);
-    const double divergence =
-        std::fabs(origin_gp.x_origin - nxstart_gp.x_origin);
-    EXPECT_GT(divergence, 0.0)
-        << "the two reads place node 0 identically, so this file cannot "
-           "distinguish a correct NxSTART from an absent one";
+    const double divergence = std::fabs(origin_gp.x_origin - nxstart_gp.x_origin);
+    EXPECT_GT(divergence, 0.0) << "the two reads place node 0 identically, so this file cannot "
+                                  "distinguish a correct NxSTART from an absent one";
     EXPECT_LT(divergence, 0.5 * origin_gp.x_spacing)
         << "the two placement records are further apart than the rounding an "
            "integer node index forces";
@@ -2327,16 +2276,14 @@ TEST(MapIoWriteTest, AcceptsANonDyadicSpacingWhosePlacementLandsInsideTheSlack) 
     // zero, write_map refuses this grid.
     OESystem::OESkewGrid grid;
     ASSERT_TRUE(grid.SetDim(20u, 20u, 20u));
-    ASSERT_TRUE(grid.SetUnitCell(20.0f, 20.0f, 20.0f, 90.0f, 90.0f, 90.0f,
-                                 47u, 47u, 47u));
+    ASSERT_TRUE(grid.SetUnitCell(20.0f, 20.0f, 20.0f, 90.0f, 90.0f, 90.0f, 47u, 47u, 47u));
     ASSERT_TRUE(grid.SetMid(0.0f, 0.0f, 0.0f));
     ASSERT_TRUE(grid.SetSpaceGroup(1u));
     std::vector<float> values(grid.GetSize());
     for (std::size_t i = 0; i < values.size(); ++i) {
         values[i] = static_cast<float>(i % 17u);
     }
-    ASSERT_TRUE(grid.SetValues(values.data(),
-                               static_cast<unsigned int>(values.size())));
+    ASSERT_TRUE(grid.SetValues(values.data(), static_cast<unsigned int>(values.size())));
 
     ScratchPath out(".ccp4");
     write_map(out.Str(), grid);
@@ -2346,10 +2293,8 @@ TEST(MapIoWriteTest, AcceptsANonDyadicSpacingWhosePlacementLandsInsideTheSlack) 
     // implementation with no slack at all, which is the gap this test closes.
     const GridParams by_origin =
         get_grid_params(*read_map(out.Str(), OriginSource::ORIGIN_RECORD).grid);
-    const GridParams by_nxstart =
-        get_grid_params(*read_map(out.Str(), OriginSource::NXSTART).grid);
-    const double divergence =
-        std::fabs(by_origin.x_origin - by_nxstart.x_origin);
+    const GridParams by_nxstart = get_grid_params(*read_map(out.Str(), OriginSource::NXSTART).grid);
+    const double divergence = std::fabs(by_origin.x_origin - by_nxstart.x_origin);
     const double half = 0.5 * by_origin.x_spacing;
     EXPECT_GT(divergence, half)
         << "the divergence no longer exceeds half the node interval, so this "
@@ -2371,7 +2316,7 @@ OESystem::OESkewGrid SeamGrid() {
     return grid;
 }
 
-}  // namespace
+} // namespace
 
 TEST(MapIoVerifySeamTest, AgreesWithItself) {
     const OESystem::OESkewGrid grid = SeamGrid();
@@ -2389,8 +2334,7 @@ TEST(MapIoVerifySeamTest, NamesADimensionDifference) {
 TEST(MapIoVerifySeamTest, NamesACellDifference) {
     const OESystem::OESkewGrid expected = SeamGrid();
     OESystem::OESkewGrid actual = SeamGrid();
-    ASSERT_TRUE(actual.SetUnitCell(4.5f, 5.0f, 6.0f, 90.0f, 90.0f, 90.0f,
-                                   8u, 10u, 12u));
+    ASSERT_TRUE(actual.SetUnitCell(4.5f, 5.0f, 6.0f, 90.0f, 90.0f, 90.0f, 8u, 10u, 12u));
     const std::string message = compare_written_map(expected, actual);
     EXPECT_NE(message.find("cell"), std::string::npos) << message;
 }
@@ -2401,8 +2345,7 @@ TEST(MapIoVerifySeamTest, NamesASpacingDifference) {
     // spacing would pass this pair.
     const OESystem::OESkewGrid expected = SeamGrid();
     OESystem::OESkewGrid actual = SeamGrid();
-    ASSERT_TRUE(actual.SetUnitCell(4.0f, 5.0f, 6.0f, 90.0f, 90.0f, 90.0f,
-                                   16u, 20u, 24u));
+    ASSERT_TRUE(actual.SetUnitCell(4.0f, 5.0f, 6.0f, 90.0f, 90.0f, 90.0f, 16u, 20u, 24u));
 
     // The pair rests on SetUnitCell's division count moving the derived
     // spacing. If it stops doing that, the assertion below still passes for the
@@ -2431,8 +2374,7 @@ TEST(MapIoVerifySeamTest, NamesAVoxelDifference) {
     OESystem::OESkewGrid actual = SeamGrid();
     std::vector<float> values(actual.GetSize(), 1.0f);
     values[7] = 2.0f;
-    ASSERT_TRUE(actual.SetValues(values.data(),
-                                 static_cast<unsigned int>(values.size())));
+    ASSERT_TRUE(actual.SetValues(values.data(), static_cast<unsigned int>(values.size())));
     const std::string message = compare_written_map(expected, actual);
     EXPECT_NE(message.find("voxel"), std::string::npos) << message;
 }
@@ -2453,8 +2395,8 @@ TEST(MapIoPlacementSeamTest, AcceptsADisagreementOfExactlyHalfANodeInterval) {
 
     const GridParams origin_gp = get_grid_params(by_origin);
     const GridParams nxstart_gp = get_grid_params(by_nxstart);
-    ASSERT_NEAR(std::fabs(origin_gp.x_origin - nxstart_gp.x_origin),
-                0.5 * origin_gp.x_spacing, 1e-6)
+    ASSERT_NEAR(std::fabs(origin_gp.x_origin - nxstart_gp.x_origin), 0.5 * origin_gp.x_spacing,
+                1e-6)
         << "the shift is no longer exactly half a node interval, so this pair "
            "no longer sits on the bound it is meant to pin";
 
@@ -2468,13 +2410,11 @@ TEST(MapIoPlacementSeamTest, NamesAnAxisWhoseRecordsPlaceNodeZeroApart) {
 
     const GridParams origin_gp = get_grid_params(by_origin);
     const GridParams nxstart_gp = get_grid_params(by_nxstart);
-    ASSERT_NEAR(std::fabs(origin_gp.x_origin - nxstart_gp.x_origin) /
-                    origin_gp.x_spacing,
-                2.0, 1e-6)
+    ASSERT_NEAR(std::fabs(origin_gp.x_origin - nxstart_gp.x_origin) / origin_gp.x_spacing, 2.0,
+                1e-6)
         << "the disagreement is no longer about two node intervals";
 
-    const std::string message =
-        compare_placement_records(by_origin, by_nxstart);
+    const std::string message = compare_placement_records(by_origin, by_nxstart);
     EXPECT_NE(message.find("node 0 x"), std::string::npos) << message;
 }
 
@@ -2493,18 +2433,19 @@ TEST(MapIoPlacementSeamTest, AcceptsThreeAxesEachInsideItsOwnHalfInterval) {
 
     const GridParams origin_gp = get_grid_params(by_origin);
     const GridParams nxstart_gp = get_grid_params(by_nxstart);
-    const struct {
+    struct AxisDivergence {
         const char* label;
         double divergence;
         double half_interval;
-    } axes[] = {
+    };
+    const auto axes = std::to_array<AxisDivergence>({
         {"x", std::fabs(origin_gp.x_origin - nxstart_gp.x_origin),
          0.5 * std::fabs(origin_gp.x_spacing)},
         {"y", std::fabs(origin_gp.y_origin - nxstart_gp.y_origin),
          0.5 * std::fabs(origin_gp.y_spacing)},
         {"z", std::fabs(origin_gp.z_origin - nxstart_gp.z_origin),
          0.5 * std::fabs(origin_gp.z_spacing)},
-    };
+    });
 
     // State both premises rather than assume them: if either stops holding, the
     // EXPECT below still passes, for a reason that has nothing to do with the
@@ -2512,12 +2453,12 @@ TEST(MapIoPlacementSeamTest, AcceptsThreeAxesEachInsideItsOwnHalfInterval) {
     double square_sum = 0.0;
     double largest_half = 0.0;
     for (const auto& axis : axes) {
-        ASSERT_GT(axis.divergence, 0.0)
-            << "axis " << axis.label << " does not diverge, so this pair no "
-               "longer exercises three axes at once";
+        ASSERT_GT(axis.divergence, 0.0) << "axis " << axis.label
+                                        << " does not diverge, so this pair no "
+                                           "longer exercises three axes at once";
         ASSERT_LT(axis.divergence, axis.half_interval)
-            << "axis " << axis.label << " diverges by " << axis.divergence
-            << " A, past its own " << axis.half_interval
+            << "axis " << axis.label << " diverges by " << axis.divergence << " A, past its own "
+            << axis.half_interval
             << " A half-interval, so the per-axis rule refuses this pair too "
                "and it no longer discriminates";
         square_sum += axis.divergence * axis.divergence;
@@ -2525,8 +2466,8 @@ TEST(MapIoPlacementSeamTest, AcceptsThreeAxesEachInsideItsOwnHalfInterval) {
     }
     const double distance = std::sqrt(square_sum);
     ASSERT_GT(distance, largest_half)
-        << "the two placements are " << distance << " A apart, inside the "
-        << largest_half << " A largest half-interval, so a Euclidean rule "
+        << "the two placements are " << distance << " A apart, inside the " << largest_half
+        << " A largest half-interval, so a Euclidean rule "
            "would accept this pair too and it no longer discriminates";
 
     EXPECT_EQ(compare_placement_records(by_origin, by_nxstart), "");
@@ -2537,10 +2478,8 @@ TEST(MapIoVerifySeamTest, TreatsTwoNaNVoxelsAsAgreeing) {
     OESystem::OESkewGrid actual = SeamGrid();
     std::vector<float> values(expected.GetSize(), 1.0f);
     values[7] = std::numeric_limits<float>::quiet_NaN();
-    ASSERT_TRUE(expected.SetValues(values.data(),
-                                   static_cast<unsigned int>(values.size())));
-    ASSERT_TRUE(actual.SetValues(values.data(),
-                                 static_cast<unsigned int>(values.size())));
+    ASSERT_TRUE(expected.SetValues(values.data(), static_cast<unsigned int>(values.size())));
+    ASSERT_TRUE(actual.SetValues(values.data(), static_cast<unsigned int>(values.size())));
     EXPECT_EQ(compare_written_map(expected, actual), "");
 }
 
@@ -2551,8 +2490,7 @@ TEST(MapIoVerifySeamTest, StillNamesANaNAgainstAFiniteVoxel) {
     OESystem::OESkewGrid actual = SeamGrid();
     std::vector<float> values(actual.GetSize(), 1.0f);
     values[7] = std::numeric_limits<float>::quiet_NaN();
-    ASSERT_TRUE(actual.SetValues(values.data(),
-                                 static_cast<unsigned int>(values.size())));
+    ASSERT_TRUE(actual.SetValues(values.data(), static_cast<unsigned int>(values.size())));
     const std::string message = compare_written_map(expected, actual);
     EXPECT_NE(message.find("voxel"), std::string::npos) << message;
 }

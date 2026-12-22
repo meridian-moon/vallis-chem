@@ -10,6 +10,7 @@
 #include <oegrid.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <iostream>
@@ -26,13 +27,11 @@ namespace {
 constexpr unsigned int N = 4u;
 constexpr double OUTSIDE = -99.0;
 
-GridParams UnitGridParams() {
-    return GridParams{0.0, 0.0, 0.0, N, N, N, 1.0, 1.0, 1.0};
-}
+GridParams UnitGridParams() { return GridParams{0.0, 0.0, 0.0, N, N, N, 1.0, 1.0, 1.0}; }
 
 /// values[el] == el, with el = iz*N*N + iy*N + ix.
 std::vector<float> ElementNumberValues() {
-    std::vector<float> values(N * N * N);
+    std::vector<float> values(static_cast<std::size_t>(N) * N * N);
     for (unsigned int i = 0; i < values.size(); ++i) {
         values[i] = static_cast<float>(i);
     }
@@ -40,15 +39,14 @@ std::vector<float> ElementNumberValues() {
 }
 
 float GuardFieldValue(const double x, const double y, const double z) {
-    return static_cast<float>(x * x + 2.0 * y * y * y - 0.5 * z * z +
-                              3.0 * x * y - y * z);
+    return static_cast<float>(x * x + 2.0 * y * y * y - 0.5 * z * z + 3.0 * x * y - y * z);
 }
 
 // The guard's whole purpose is to compare against OpenEye's scalar-grid
 // interpolation, so this arm cannot move to the skew carrier.
-OESystem::OEScalarGrid MakeGuardScalarGrid() {  // OE-SCALARGRID-OK: the guard's OpenEye arm
-    double minmax[6] = {0.0, 0.0, 0.0, 3.0, 3.0, 3.0};
-    OESystem::OEScalarGrid grid(minmax, 1.0);  // OE-SCALARGRID-OK: the guard's OpenEye arm
+OESystem::OEScalarGrid MakeGuardScalarGrid() { // OE-SCALARGRID-OK: the guard's OpenEye arm
+    std::array<double, 6> minmax = {0.0, 0.0, 0.0, 3.0, 3.0, 3.0};
+    OESystem::OEScalarGrid grid(minmax.data(), 1.0); // OE-SCALARGRID-OK: the guard's OpenEye arm
     for (unsigned int iz = 0; iz < 4u; ++iz) {
         for (unsigned int iy = 0; iy < 4u; ++iy) {
             for (unsigned int ix = 0; ix < 4u; ++ix) {
@@ -61,8 +59,11 @@ OESystem::OEScalarGrid MakeGuardScalarGrid() {  // OE-SCALARGRID-OK: the guard's
 
 // Fractional index, then OEFloatGridLinearInterpolate's return at it.
 // Captured in Task 2; the guard's reference after Task 3 removes the call.
-struct GuardSample { double f[3]; double expected; };
-static constexpr GuardSample GUARD_SAMPLES[] = {
+struct GuardSample {
+    std::array<double, 3> f{};
+    double expected;
+};
+static constexpr auto GUARD_SAMPLES = std::to_array<GuardSample>({
     // Every entry is strictly interior:
     // 0 < f_i < 3 on all three axes, so the domain split does not apply.
     {{0.13, 0.13, 0.13}, 0.35879999399185181},
@@ -281,9 +282,9 @@ static constexpr GuardSample GUARD_SAMPLES[] = {
     {{2.8599999999999999, 2.8599999999999999, 1.47}, 76.109596252441406},
     {{2.8599999999999999, 2.8599999999999999, 2}, 73.798797607421875},
     {{2.8599999999999999, 2.8599999999999999, 2.8599999999999999}, 69.189193725585938},
-};
+});
 
-}  // namespace
+} // namespace
 
 TEST(InterpolateDensityAt, ReturnsTheNodeValueAtANode) {
     const GridParams gp = UnitGridParams();
@@ -371,10 +372,10 @@ TEST(InterpolateDensityAt, ScalesTheBoundaryToleranceWithTheGridsCoordinateMagni
     const GridParams near_origin{0.0, 0.0, 0.0, N, N, N, 1.0, 1.0, 1.0};
     const GridParams far_out{1000.0, 1000.0, 1000.0, N, N, N, 1.0, 1.0, 1.0};
 
-    EXPECT_DOUBLE_EQ(
-        interpolate_density_at(near_origin, v.data(), 3.0 + 1e-5, 0.0, 0.0, OUTSIDE), OUTSIDE);
-    EXPECT_DOUBLE_EQ(
-        interpolate_density_at(near_origin, v.data(), -1e-5, 0.0, 0.0, OUTSIDE), OUTSIDE);
+    EXPECT_DOUBLE_EQ(interpolate_density_at(near_origin, v.data(), 3.0 + 1e-5, 0.0, 0.0, OUTSIDE),
+                     OUTSIDE);
+    EXPECT_DOUBLE_EQ(interpolate_density_at(near_origin, v.data(), -1e-5, 0.0, 0.0, OUTSIDE),
+                     OUTSIDE);
 
     EXPECT_DOUBLE_EQ(
         interpolate_density_at(far_out, v.data(), 1003.0 + 1e-5, 1000.0, 1000.0, OUTSIDE), 3.0);
@@ -466,12 +467,11 @@ TEST(InterpolateDensityAt, ResolvesEachAxisOnANonCubicGrid) {
     constexpr unsigned int NY = 4u;
     constexpr unsigned int NZ = 5u;
     const GridParams gp{0.0, 0.0, 0.0, NX, NY, NZ, 1.0, 1.0, 1.0};
-    std::vector<float> v(NX * NY * NZ);
+    std::vector<float> v(static_cast<std::size_t>(NX) * NY * NZ);
     for (unsigned int iz = 0; iz < NZ; ++iz) {
         for (unsigned int iy = 0; iy < NY; ++iy) {
             for (unsigned int ix = 0; ix < NX; ++ix) {
-                v[iz * NX * NY + iy * NX + ix] =
-                    static_cast<float>(100u * ix + 10u * iy + iz);
+                v[iz * NX * NY + iy * NX + ix] = static_cast<float>(100u * ix + 10u * iy + iz);
             }
         }
     }
@@ -511,11 +511,11 @@ TEST(InterpolationTiming, DISABLED_OpenEyeVersusMaptitudeOn1d26) {
                     "./build-release/tests/cpp/maptitude_tests";
 #endif
 
-    const std::string path = std::string(MAPTITUDE_TEST_ASSET_DIR) + "/1d26_2fofc.ccp4";
+    const std::string path = std::string(VALLIS_GRID_TEST_DATA_DIR) + "/1d26_2fofc.ccp4";
 
     // The OpenEye arm of the timing comparison needs the scalar overload of
     // OEFloatGridLinearInterpolate, which is what this test measures against.
-    OESystem::OEScalarGrid scalar;  // OE-SCALARGRID-OK: the OpenEye arm of the comparison
+    OESystem::OEScalarGrid scalar; // OE-SCALARGRID-OK: the OpenEye arm of the comparison
     ASSERT_TRUE(OESystem::OEReadGrid(path, scalar)) << "failed to read " << path;
     const OESystem::OESkewGrid skew(scalar);
 
@@ -543,16 +543,15 @@ TEST(InterpolationTiming, DISABLED_OpenEyeVersusMaptitudeOn1d26) {
     for (int r = 0; r < REPEATS; ++r) {
         for (size_t i = 0; i < n; ++i) {
             sink += OESystem::OEFloatGridLinearInterpolate(
-                scalar, static_cast<float>(pts[i * 3]),
-                static_cast<float>(pts[i * 3 + 1]),
+                scalar, static_cast<float>(pts[i * 3]), static_cast<float>(pts[i * 3 + 1]),
                 static_cast<float>(pts[i * 3 + 2]), 0.0f);
         }
     }
     auto t1 = std::chrono::steady_clock::now();
     for (int r = 0; r < REPEATS; ++r) {
         for (size_t i = 0; i < n; ++i) {
-            sink += interpolate_density_at(gp, values, pts[i * 3], pts[i * 3 + 1],
-                                           pts[i * 3 + 2], 0.0);
+            sink +=
+                interpolate_density_at(gp, values, pts[i * 3], pts[i * 3 + 1], pts[i * 3 + 2], 0.0);
         }
     }
     auto t2 = std::chrono::steady_clock::now();
@@ -579,7 +578,8 @@ TEST(InterpolationEquivalence, MatchesTheValuesOpenEyePinnedInTaskTwo) {
     // Task 2 captured GUARD_SAMPLES from OEFloatGridLinearInterpolate while the
     // OpenEye path still existed. It is gone now, so the literals are the
     // reference: they are what OpenEye returned, not what maptitude returns.
-    const OESystem::OEScalarGrid scalar = MakeGuardScalarGrid();  // OE-SCALARGRID-OK: the guard's OpenEye arm
+    const OESystem::OEScalarGrid scalar =
+        MakeGuardScalarGrid(); // OE-SCALARGRID-OK: the guard's OpenEye arm
     const OESystem::OESkewGrid skew(scalar);
     const GridParams gp = get_grid_params(skew);
     const float* values = skew.GetValues();
@@ -588,10 +588,10 @@ TEST(InterpolationEquivalence, MatchesTheValuesOpenEyePinnedInTaskTwo) {
     for (const GuardSample& s : GUARD_SAMPLES) {
         // The literals are float32 captures and maptitude blends in double, so
         // the residual is representation error, which scales with the value.
-        EXPECT_NEAR(interpolate_density_at(gp, values, s.f[0], s.f[1], s.f[2], 0.0),
-                    s.expected, 1e-5 * std::max(1.0, std::abs(s.expected)))
-            << "maptitude disagrees with OpenEye's pinned value at ("
-            << s.f[0] << ", " << s.f[1] << ", " << s.f[2] << ")";
+        EXPECT_NEAR(interpolate_density_at(gp, values, s.f[0], s.f[1], s.f[2], 0.0), s.expected,
+                    1e-5 * std::max(1.0, std::abs(s.expected)))
+            << "maptitude disagrees with OpenEye's pinned value at (" << s.f[0] << ", " << s.f[1]
+            << ", " << s.f[2] << ")";
     }
 }
 
@@ -624,8 +624,7 @@ TEST(InterpolationFarFace, BilinearlyBlendsOnAFarFace) {
     const double expected =
         0.25 * (GuardFieldValue(3.0, 1.0, 1.0) + GuardFieldValue(3.0, 2.0, 1.0) +
                 GuardFieldValue(3.0, 1.0, 2.0) + GuardFieldValue(3.0, 2.0, 2.0));
-    EXPECT_NEAR(interpolate_density_at(gp, values, 3.0, 1.5, 1.5, -99.0),
-                expected, 1e-4);
+    EXPECT_NEAR(interpolate_density_at(gp, values, 3.0, 1.5, 1.5, -99.0), expected, 1e-4);
 }
 
 TEST(InterpolationFarFace, LinearlyBlendsOnAFarEdge) {
@@ -634,8 +633,6 @@ TEST(InterpolationFarFace, LinearlyBlendsOnAFarEdge) {
     const float* values = skew.GetValues();
     ASSERT_NE(values, nullptr);
     // Two indices pinned at n - 1, one interior: a linear blend of two nodes.
-    const double expected =
-        0.5 * (GuardFieldValue(3.0, 3.0, 1.0) + GuardFieldValue(3.0, 3.0, 2.0));
-    EXPECT_NEAR(interpolate_density_at(gp, values, 3.0, 3.0, 1.5, -99.0),
-                expected, 1e-4);
+    const double expected = 0.5 * (GuardFieldValue(3.0, 3.0, 1.0) + GuardFieldValue(3.0, 3.0, 2.0));
+    EXPECT_NEAR(interpolate_density_at(gp, values, 3.0, 3.0, 1.5, -99.0), expected, 1e-4);
 }

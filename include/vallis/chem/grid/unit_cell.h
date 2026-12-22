@@ -28,9 +28,9 @@ struct UnitCell {
     double a = 0.0;      ///< Cell length a (Angstroms)
     double b = 0.0;      ///< Cell length b (Angstroms)
     double c = 0.0;      ///< Cell length c (Angstroms)
-    double alpha = 90.0;  ///< Angle between b and c (degrees)
-    double beta = 90.0;   ///< Angle between a and c (degrees)
-    double gamma = 90.0;  ///< Angle between a and b (degrees)
+    double alpha = 90.0; ///< Angle between b and c (degrees)
+    double beta = 90.0;  ///< Angle between a and c (degrees)
+    double gamma = 90.0; ///< Angle between a and b (degrees)
 
     /// @brief Default constructor.
     UnitCell() = default;
@@ -45,8 +45,7 @@ struct UnitCell {
      * @param beta Angle beta in degrees.
      * @param gamma Angle gamma in degrees.
      */
-    UnitCell(double a, double b, double c,
-             double alpha, double beta, double gamma);
+    UnitCell(double a, double b, double c, double alpha, double beta, double gamma);
 
     /**
      * @brief Compute the unit cell volume.
@@ -82,8 +81,7 @@ struct UnitCell {
      * @param z Cartesian z coordinate.
      * @return Fractional coordinates {u, v, w}.
      */
-    [[nodiscard]] std::array<double, 3> CartesianToFractional(
-        double x, double y, double z) const;
+    [[nodiscard]] std::array<double, 3> CartesianToFractional(double x, double y, double z) const;
 
     /**
      * @brief Convert fractional coordinates to Cartesian.
@@ -93,8 +91,7 @@ struct UnitCell {
      * @param w Fractional coordinate along c.
      * @return Cartesian coordinates {x, y, z} in Angstroms.
      */
-    [[nodiscard]] std::array<double, 3> FractionalToCartesian(
-        double u, double v, double w) const;
+    [[nodiscard]] std::array<double, 3> FractionalToCartesian(double u, double v, double w) const;
 
     /**
      * @brief Format as string for display.
@@ -134,6 +131,6 @@ struct UnitCell {
 /// \throws CellError If any check fails; the message names the specific cause.
 void validate_cell(const UnitCell& cell);
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid
 
-#endif  // VALLIS_GRID_UNIT_CELL_H
+#endif // VALLIS_GRID_UNIT_CELL_H

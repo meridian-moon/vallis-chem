@@ -17,9 +17,8 @@ static std::string DescribeGeometry(const OESystem::OESkewGrid& grid) {
     const GridParams gp = get_grid_params(grid);
     std::ostringstream out;
     out << std::setprecision(std::numeric_limits<float>::max_digits10);
-    out << gp.x_dim << "x" << gp.y_dim << "x" << gp.z_dim
-        << " centred at (" << grid.GetXMid() << ", " << grid.GetYMid() << ", "
-        << grid.GetZMid() << ") spacing (" << gp.x_spacing << ", "
+    out << gp.x_dim << "x" << gp.y_dim << "x" << gp.z_dim << " centred at (" << grid.GetXMid()
+        << ", " << grid.GetYMid() << ", " << grid.GetZMid() << ") spacing (" << gp.x_spacing << ", "
         << gp.y_spacing << ", " << gp.z_spacing << ")";
     return out.str();
 }
@@ -32,10 +31,8 @@ void scale_map(OESystem::OESkewGrid& grid, const double factor) {
     }
 }
 
-OESystem::OESkewGrid* combine_maps(
-    const OESystem::OESkewGrid& lhs,
-    const OESystem::OESkewGrid& rhs,
-    const MapOp op) {
+OESystem::OESkewGrid* combine_maps(const OESystem::OESkewGrid& lhs, const OESystem::OESkewGrid& rhs,
+                                   const MapOp op) {
     // same_grid_geometry compares dimensions, node origin, per-axis spacing and
     // the unit cell. The previous hand-rolled check ignored the origin, so grids
     // of the same shape at different positions were combined element-wise --
@@ -57,10 +54,18 @@ OESystem::OESkewGrid* combine_maps(
         float combined = 0.0f;
 
         switch (op) {
-            case MapOp::ADD:      combined = lval + rval;          break;
-            case MapOp::SUBTRACT: combined = lval - rval;          break;
-            case MapOp::MIN:      combined = std::min(lval, rval); break;
-            case MapOp::MAX:      combined = std::max(lval, rval); break;
+            case MapOp::ADD:
+                combined = lval + rval;
+                break;
+            case MapOp::SUBTRACT:
+                combined = lval - rval;
+                break;
+            case MapOp::MIN:
+                combined = std::min(lval, rval);
+                break;
+            case MapOp::MAX:
+                combined = std::max(lval, rval);
+                break;
         }
 
         out[i] = combined;
@@ -69,4 +74,4 @@ OESystem::OESkewGrid* combine_maps(
     return result;
 }
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid

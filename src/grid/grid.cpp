@@ -4,9 +4,11 @@
 #include <oegrid.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace vallis::chem::grid {
 
@@ -24,7 +26,7 @@ namespace {
 /// moved to 12.3 A reports its first node 1.9e-7 A away -- eight orders larger.
 /// A fixed tolerance sized for the first case rejects a caller querying the
 /// second grid's own corner.
-constexpr double FLOAT_HALF_ULP = 5.9604644775390625e-08;  // 0x1p-24
+constexpr double FLOAT_HALF_ULP = 5.9604644775390625e-08; // 0x1p-24
 
 /// Float roundings that separate a caller's nominal node coordinate from the
 /// derived end of the node span.
@@ -127,10 +129,10 @@ constexpr double CELL_TOL_INTERVAL_CAP = 0.25;
 
 /// Read one node's Cartesian coordinate, enforcing derivation checks 2 and 3.
 /// @p axis names the axis whose walk needs this node, for the error text.
-void ReadNodeCoord(const OESystem::OESkewGrid& grid, const unsigned int element,
-                   const char* axis, double out[3]) {
-    static const char* const COMPONENT[3] = {"x", "y", "z"};
-    float f[3] = {0.0f, 0.0f, 0.0f};
+void ReadNodeCoord(const OESystem::OESkewGrid& grid, const unsigned int element, const char* axis,
+                   std::array<double, 3>& out) {
+    static constexpr std::array<const char*, 3> COMPONENT = {"x", "y", "z"};
+    std::array<float, 3> f = {0.0f, 0.0f, 0.0f};
 
     if (!grid.ElementToSpatialCoord(element, f[0], f[1], f[2])) {
         std::ostringstream message;
@@ -143,8 +145,8 @@ void ReadNodeCoord(const OESystem::OESkewGrid& grid, const unsigned int element,
         if (!std::isfinite(f[j])) {
             std::ostringstream message;
             message << "Grid element " << element << " (walking axis " << axis
-                    << ") has a non-finite " << COMPONENT[j] << " coordinate ("
-                    << f[j] << "); the geometry cannot be derived";
+                    << ") has a non-finite " << COMPONENT[j] << " coordinate (" << f[j]
+                    << "); the geometry cannot be derived";
             throw GridError(message.str());
         }
         out[j] = f[j];
@@ -172,7 +174,7 @@ void ReadNodeCoord(const OESystem::OESkewGrid& grid, const unsigned int element,
 /// tolerance built from it from around 1e-7 A to around 1536 A.
 double AxisMagnitude(const double origin, const unsigned int dim, const double spacing) {
     const double last = (static_cast<double>(dim) - 1.0) * spacing;
-    return std::max(std::max(std::abs(origin), std::abs(origin + last)), dim * spacing);
+    return std::max({std::abs(origin), std::abs(origin + last), dim * spacing});
 }
 
 /// True when a fractional index lies within its axis's node span, allowing for
@@ -185,8 +187,7 @@ double AxisMagnitude(const double origin, const unsigned int dim, const double s
 /// query far from the grid does not widen the span it is tested against.
 bool WithinAxisSpan(const double f, const double origin, const unsigned int dim,
                     const double spacing) {
-    const double tol =
-        NODE_SPAN_ROUNDINGS * FLOAT_HALF_ULP * AxisMagnitude(origin, dim, spacing);
+    const double tol = NODE_SPAN_ROUNDINGS * FLOAT_HALF_ULP * AxisMagnitude(origin, dim, spacing);
     // In double, for the reason AxisMagnitude gives, and the wrap costs more
     // here than a slack tolerance: unsigned, a dim of 0 puts this axis's far
     // endpoint at element 2^32 - 1, and grid_contains then reported every point
@@ -217,8 +218,8 @@ bool WithinAxisSpan(const double f, const double origin, const unsigned int dim,
 /// instead of from the grid, which would make `f <= (n - 1) + inf` hold. Neither
 /// is hypothetical enough to be worth a wrong answer for an infinite coordinate,
 /// and the cost is three predictable branches outside the blend.
-bool ContainsFractionalIndex(const GridParams& gp,
-                             const double fx, const double fy, const double fz) {
+bool ContainsFractionalIndex(const GridParams& gp, const double fx, const double fy,
+                             const double fz) {
     return std::isfinite(fx) && std::isfinite(fy) && std::isfinite(fz) &&
            WithinAxisSpan(fx, gp.x_origin, gp.x_dim, gp.x_spacing) &&
            WithinAxisSpan(fy, gp.y_origin, gp.y_dim, gp.y_spacing) &&
@@ -231,9 +232,8 @@ bool ContainsFractionalIndex(const GridParams& gp,
 /// serves both interpolators: the periodic path's upper corner may wrap to
 /// element 0 of its axis, where the plain path's is always the lower corner plus
 /// one stride. @p t holds the weight of the upper corner on each axis.
-double BlendTrilinear(const float* values,
-                      const unsigned int lo[3], const unsigned int hi[3],
-                      const double t[3]) {
+double BlendTrilinear(const float* values, const std::array<unsigned int, 3>& lo,
+                      const std::array<unsigned int, 3>& hi, const std::array<double, 3>& t) {
     const double c000 = values[lo[2] + lo[1] + lo[0]];
     const double c100 = values[lo[2] + lo[1] + hi[0]];
     const double c010 = values[lo[2] + hi[1] + lo[0]];
@@ -266,15 +266,15 @@ bool NearlyEqual(const double p, const double q, const double tol) {
     return std::abs(p - q) <= tol * std::max({1.0, std::abs(p), std::abs(q)});
 }
 
-}  // namespace
+} // namespace
 
 GridParams get_grid_params(const OESystem::OESkewGrid& grid) {
-    static const char* const AXIS[3] = {"x", "y", "z"};
+    static constexpr std::array<const char*, 3> AXIS = {"x", "y", "z"};
     // Off-axis drift above this over an axis's full span means the sampling is
     // not axis-aligned, so no per-axis spacing describes it.
     constexpr double MAX_OFF_AXIS_LEAK = 1e-4;
 
-    const unsigned int n[3] = {grid.GetXDim(), grid.GetYDim(), grid.GetZDim()};
+    const std::array<unsigned int, 3> n = {grid.GetXDim(), grid.GetYDim(), grid.GetZDim()};
 
     // Check 1 runs over all three axes before any walk, so a grid that fails
     // both check 1 and check 5 reports check 1.
@@ -288,14 +288,14 @@ GridParams get_grid_params(const OESystem::OESkewGrid& grid) {
     }
 
     // Elements linearize x-fastest: el = iz*nx*ny + iy*nx + ix.
-    const unsigned int step[3] = {1u, n[0], n[0] * n[1]};
+    const std::array<unsigned int, 3> step = {1u, n[0], n[0] * n[1]};
 
-    double origin[3];
+    std::array<double, 3> origin{};
     ReadNodeCoord(grid, 0u, AXIS[0], origin);
 
-    double spacing[3];
+    std::array<double, 3> spacing{};
     for (int i = 0; i < 3; ++i) {
-        double node[3];
+        std::array<double, 3> node{};
         ReadNodeCoord(grid, (n[i] - 1u) * step[i], AXIS[i], node);
 
         for (int j = 0; j < 3; ++j) {
@@ -303,9 +303,9 @@ GridParams get_grid_params(const OESystem::OESkewGrid& grid) {
             const double leak = std::abs(node[j] - origin[j]);
             if (leak > MAX_OFF_AXIS_LEAK) {
                 std::ostringstream message;
-                message << "Grid axis " << AXIS[i] << " leaks " << leak
-                        << " A into " << AXIS[j] << " over its full span (limit "
-                        << MAX_OFF_AXIS_LEAK << " A); maptitude requires axis-aligned sampling";
+                message << "Grid axis " << AXIS[i] << " leaks " << leak << " A into " << AXIS[j]
+                        << " over its full span (limit " << MAX_OFF_AXIS_LEAK
+                        << " A); maptitude requires axis-aligned sampling";
                 throw CellError(message.str());
             }
         }
@@ -318,15 +318,14 @@ GridParams get_grid_params(const OESystem::OESkewGrid& grid) {
 
         if (!std::isfinite(spacing[i]) || spacing[i] <= 0.0) {
             std::ostringstream message;
-            message << "Grid axis " << AXIS[i] << " has a derived node interval of "
-                    << spacing[i] << " A; the interval must be finite and positive";
+            message << "Grid axis " << AXIS[i] << " has a derived node interval of " << spacing[i]
+                    << " A; the interval must be finite and positive";
             throw GridError(message.str());
         }
     }
 
-    return GridParams{origin[0], origin[1], origin[2],
-                      n[0],      n[1],      n[2],
-                      spacing[0], spacing[1], spacing[2]};
+    return GridParams{origin[0], origin[1],  origin[2],  n[0],      n[1],
+                      n[2],      spacing[0], spacing[1], spacing[2]};
 }
 
 UnitCellParams get_unit_cell(const OESystem::OESkewGrid& grid) {
@@ -343,25 +342,22 @@ void grid_node_origin(const GridParams& gp, double& x, double& y, double& z) {
     z = gp.z_origin;
 }
 
-void grid_fractional_index(const GridParams& gp,
-                           const double x, const double y, const double z,
+void grid_fractional_index(const GridParams& gp, const double x, const double y, const double z,
                            double& fx, double& fy, double& fz) {
     fx = (x - gp.x_origin) / gp.x_spacing;
     fy = (y - gp.y_origin) / gp.y_spacing;
     fz = (z - gp.z_origin) / gp.z_spacing;
 }
 
-bool grid_contains(const GridParams& gp,
-                   const double x, const double y, const double z) {
+bool grid_contains(const GridParams& gp, const double x, const double y, const double z) {
     double fx = 0.0, fy = 0.0, fz = 0.0;
     grid_fractional_index(gp, x, y, z, fx, fy, fz);
     return ContainsFractionalIndex(gp, fx, fy, fz);
 }
 
-double interpolate_density_at(const GridParams& gp, const float* values,
-                              const double x, const double y, const double z,
-                              const double default_value) {
-    double f[3] = {0.0, 0.0, 0.0};
+double interpolate_density_at(const GridParams& gp, const float* values, const double x,
+                              const double y, const double z, const double default_value) {
+    std::array<double, 3> f = {0.0, 0.0, 0.0};
     grid_fractional_index(gp, x, y, z, f[0], f[1], f[2]);
 
     // Steps 2 and 3 of the algorithm, through the one predicate grid_contains
@@ -379,14 +375,13 @@ double interpolate_density_at(const GridParams& gp, const float* values,
     // f == 0 and one cell above the last full cell just above f == n - 1.
     // Clamping the weight to match stops the blend extrapolating that tolerance
     // back out past the edge node.
-    const unsigned int n[3] = {gp.x_dim, gp.y_dim, gp.z_dim};
-    const unsigned int stride[3] = {1u, gp.x_dim, gp.x_dim * gp.y_dim};
-    unsigned int lo[3], hi[3];
-    double t[3];
+    const std::array<unsigned int, 3> n = {gp.x_dim, gp.y_dim, gp.z_dim};
+    const std::array<unsigned int, 3> stride = {1u, gp.x_dim, gp.x_dim * gp.y_dim};
+    std::array<unsigned int, 3> lo{}, hi{};
+    std::array<double, 3> t{};
     for (int i = 0; i < 3; ++i) {
         const double base = std::floor(f[i]);
-        const double clamped = std::min(std::max(base, 0.0),
-                                        static_cast<double>(n[i] - 2u));
+        const double clamped = std::min(std::max(base, 0.0), static_cast<double>(n[i] - 2u));
         lo[i] = static_cast<unsigned int>(clamped) * stride[i];
         hi[i] = lo[i] + stride[i];
         t[i] = std::min(std::max(f[i] - clamped, 0.0), 1.0);
@@ -395,8 +390,7 @@ double interpolate_density_at(const GridParams& gp, const float* values,
     return BlendTrilinear(values, lo, hi, t);
 }
 
-bool same_grid_geometry(const OESystem::OESkewGrid& lhs,
-                        const OESystem::OESkewGrid& rhs,
+bool same_grid_geometry(const OESystem::OESkewGrid& lhs, const OESystem::OESkewGrid& rhs,
                         const double tol) {
     const GridParams a = get_grid_params(lhs);
     const GridParams b = get_grid_params(rhs);
@@ -438,7 +432,8 @@ void vector_to_grid(const std::vector<double>& values, OESystem::OESkewGrid& gri
     if (values.size() != size) {
         std::ostringstream message;
         message << "vector_to_grid needs exactly " << size << " values for this grid, got "
-                << values.size() << "; a short vector previously left the tail of the grid "
+                << values.size()
+                << "; a short vector previously left the tail of the grid "
                    "holding stale density";
         throw GridError(message.str());
     }
@@ -448,48 +443,44 @@ void vector_to_grid(const std::vector<double>& values, OESystem::OESkewGrid& gri
     }
 }
 
-double interpolate_density(const OESystem::OESkewGrid& grid,
-                           const double x, const double y, const double z,
-                           const double default_value) {
+double interpolate_density(const OESystem::OESkewGrid& grid, const double x, const double y,
+                           const double z, const double default_value) {
     const GridParams gp = get_grid_params(grid);
     return interpolate_density_at(gp, grid.GetValues(), x, y, z, default_value);
 }
 
-std::vector<double> interpolate_density_batch(
-    const OESystem::OESkewGrid& grid,
-    const std::vector<double>& points,
-    const size_t num_points,
-    const double default_value) {
+std::vector<double> interpolate_density_batch(const OESystem::OESkewGrid& grid,
+                                              const std::vector<double>& points,
+                                              const size_t num_points, const double default_value) {
     const GridParams gp = get_grid_params(grid);
     const float* values = grid.GetValues();
     std::vector<double> result(num_points);
     for (size_t i = 0; i < num_points; ++i) {
-        result[i] = interpolate_density_at(
-            gp, values, points[i * 3], points[i * 3 + 1], points[i * 3 + 2],
-            default_value);
+        result[i] = interpolate_density_at(gp, values, points[i * 3], points[i * 3 + 1],
+                                           points[i * 3 + 2], default_value);
     }
     return result;
 }
 
 CellPeriods require_commensurate_cell(const GridParams& gp, const double cell_a,
                                       const double cell_b, const double cell_c) {
-    static const char* const EDGE[3] = {"a", "b", "c"};
-    static const char* const AXIS[3] = {"x", "y", "z"};
-    const double given[3] = {cell_a, cell_b, cell_c};
-    const unsigned int n[3] = {gp.x_dim, gp.y_dim, gp.z_dim};
-    const double spacing[3] = {gp.x_spacing, gp.y_spacing, gp.z_spacing};
-    const double origin[3] = {gp.x_origin, gp.y_origin, gp.z_origin};
+    static constexpr std::array<const char*, 3> EDGE = {"a", "b", "c"};
+    static constexpr std::array<const char*, 3> AXIS = {"x", "y", "z"};
+    const std::array<double, 3> given = {cell_a, cell_b, cell_c};
+    const std::array<unsigned int, 3> n = {gp.x_dim, gp.y_dim, gp.z_dim};
+    const std::array<double, 3> spacing = {gp.x_spacing, gp.y_spacing, gp.z_spacing};
+    const std::array<double, 3> origin = {gp.x_origin, gp.y_origin, gp.z_origin};
 
-    unsigned int period[3] = {0u, 0u, 0u};
+    std::array<unsigned int, 3> period = {0u, 0u, 0u};
     for (int i = 0; i < 3; ++i) {
         const double full = n[i] * spacing[i];
         const double closed = (n[i] - 1u) * spacing[i];
         // Capped, because the rounding budget alone would let this allowance
         // reach the point where the comparison it feeds is vacuous. See
         // CELL_TOL_INTERVAL_CAP.
-        const double tol = std::min(CELL_EXTENT_ROUNDINGS * FLOAT_HALF_ULP *
-                                        AxisMagnitude(origin[i], n[i], spacing[i]),
-                                    CELL_TOL_INTERVAL_CAP * spacing[i]);
+        const double tol = std::min(
+            CELL_EXTENT_ROUNDINGS * FLOAT_HALF_ULP * AxisMagnitude(origin[i], n[i], spacing[i]),
+            CELL_TOL_INTERVAL_CAP * spacing[i]);
 
         // llround is defined only over the range its return type holds, so the
         // ratio is bounded before it is rounded rather than after. n_i + 1 is the
@@ -507,9 +498,9 @@ CellPeriods require_commensurate_cell(const GridParams& gp, const double cell_a,
         // p >= 1 keeps a negative or zero count out of the unsigned conversion
         // below, and phrasing the short case as p + 1 == n_i keeps the comparison
         // off an unsigned n_i - 1 that could wrap.
-        const bool count_ok = ratio_roundable && p >= 1 &&
-                              (static_cast<unsigned long long>(p) == n[i] ||
-                               static_cast<unsigned long long>(p) + 1u == n[i]);
+        const bool count_ok =
+            ratio_roundable && p >= 1 &&
+            (std::cmp_equal(p, n[i]) || static_cast<unsigned long long>(p) + 1u == n[i]);
         const double residual = std::abs(given[i] - static_cast<double>(p) * spacing[i]);
         const bool accepted = count_ok && residual <= tol;
 
@@ -517,23 +508,20 @@ CellPeriods require_commensurate_cell(const GridParams& gp, const double cell_a,
             std::ostringstream message;
             message << "Periodic interpolation needs cell edge " << EDGE[i]
                     << " to be a whole number of the grid's node intervals along " << AXIS[i]
-                    << ", and that number to be either the node count or one less: got "
-                    << given[i] << " A against " << full << " A (" << n[i] << " nodes at "
-                    << spacing[i] << " A, every node distinct) or " << closed << " A ("
-                    << (n[i] - 1u)
+                    << ", and that number to be either the node count or one less: got " << given[i]
+                    << " A against " << full << " A (" << n[i] << " nodes at " << spacing[i]
+                    << " A, every node distinct) or " << closed << " A (" << (n[i] - 1u)
                     << " intervals, for a grid whose closing plane duplicates its first, "
                        "which is what OpenEye's reader hands back for a whole-cell CCP4 or "
                        "MRC map), to within a "
-                    << tol
-                    << " A allowance for float node coordinates. ";
+                    << tol << " A allowance for float node coordinates. ";
             // Which of the two tests refused this edge is the whole of what the
             // caller can act on, and they call for opposite responses: a wrong
             // count means the cell does not belong to this grid, while a count
             // that lands and a residual that does not means the grid's own
             // coordinates no longer pin its spacing that finely.
             if (count_ok) {
-                message << "This edge does round to " << p << " of them, but sits "
-                        << residual
+                message << "This edge does round to " << p << " of them, but sits " << residual
                         << " A away from that count, which is past the allowance. Node "
                            "coordinates far from the Cartesian origin quantize coarsely "
                            "enough to move the spacing the count is measured against, so a "
@@ -562,11 +550,10 @@ namespace {
 /// per point. @p periods carries that check's result: the wrap period is a
 /// property of the caller's cell, not of the node count, so it is passed in
 /// rather than read off @p gp.
-double WrapAndBlendPeriodic(const GridParams& gp, const float* values,
-                            const CellPeriods& periods,
+double WrapAndBlendPeriodic(const GridParams& gp, const float* values, const CellPeriods& periods,
                             const double x, const double y, const double z,
                             const double default_value) {
-    double f[3] = {0.0, 0.0, 0.0};
+    std::array<double, 3> f = {0.0, 0.0, 0.0};
     grid_fractional_index(gp, x, y, z, f[0], f[1], f[2]);
 
     // The only remaining way out: fmod of a non-finite index is NaN, which would
@@ -578,10 +565,10 @@ double WrapAndBlendPeriodic(const GridParams& gp, const float* values,
         return default_value;
     }
 
-    const unsigned int p[3] = {periods.x_period, periods.y_period, periods.z_period};
-    const unsigned int stride[3] = {1u, gp.x_dim, gp.x_dim * gp.y_dim};
-    unsigned int lo[3], hi[3];
-    double t[3];
+    const std::array<unsigned int, 3> p = {periods.x_period, periods.y_period, periods.z_period};
+    const std::array<unsigned int, 3> stride = {1u, gp.x_dim, gp.x_dim * gp.y_dim};
+    std::array<unsigned int, 3> lo{}, hi{};
+    std::array<double, 3> t{};
     for (int i = 0; i < 3; ++i) {
         // Wrapping the fractional index modulo the interval count, rather than the
         // Cartesian coordinate modulo the cell edge, makes the reduction itself
@@ -602,7 +589,7 @@ double WrapAndBlendPeriodic(const GridParams& gp, const float* values,
         // 1d26_2fofc.ccp4, sweeping it under the n * spacing cell gives a spread
         // of exactly 0 on all three axes, against 0.09, 0.18 and 0.05 under the
         // map's own cell.
-        const double period = static_cast<double>(p[i]);
+        const auto period = static_cast<double>(p[i]);
         double w = std::fmod(f[i], period);
         if (w < 0.0) w += period;
 
@@ -616,33 +603,30 @@ double WrapAndBlendPeriodic(const GridParams& gp, const float* values,
     return BlendTrilinear(values, lo, hi, t);
 }
 
-}  // namespace
+} // namespace
 
-double interpolate_density_periodic_at(
-    const GridParams& gp, const float* values,
-    const double x, const double y, const double z,
-    const double cell_a, const double cell_b, const double cell_c,
-    const double default_value) {
+double interpolate_density_periodic_at(const GridParams& gp, const float* values, const double x,
+                                       const double y, const double z, const double cell_a,
+                                       const double cell_b, const double cell_c,
+                                       const double default_value) {
     const CellPeriods periods = require_commensurate_cell(gp, cell_a, cell_b, cell_c);
     return WrapAndBlendPeriodic(gp, values, periods, x, y, z, default_value);
 }
 
-double interpolate_density_periodic(
-    const OESystem::OESkewGrid& grid,
-    const double x, const double y, const double z,
-    const double cell_a, const double cell_b, const double cell_c,
-    const double default_value) {
+double interpolate_density_periodic(const OESystem::OESkewGrid& grid, const double x,
+                                    const double y, const double z, const double cell_a,
+                                    const double cell_b, const double cell_c,
+                                    const double default_value) {
     const GridParams gp = get_grid_params(grid);
-    return interpolate_density_periodic_at(gp, grid.GetValues(), x, y, z,
-                                           cell_a, cell_b, cell_c, default_value);
+    return interpolate_density_periodic_at(gp, grid.GetValues(), x, y, z, cell_a, cell_b, cell_c,
+                                           default_value);
 }
 
-std::vector<double> interpolate_density_periodic_batch(
-    const OESystem::OESkewGrid& grid,
-    const std::vector<double>& points,
-    const size_t num_points,
-    const double cell_a, const double cell_b, const double cell_c,
-    const double default_value) {
+std::vector<double> interpolate_density_periodic_batch(const OESystem::OESkewGrid& grid,
+                                                       const std::vector<double>& points,
+                                                       const size_t num_points, const double cell_a,
+                                                       const double cell_b, const double cell_c,
+                                                       const double default_value) {
     const GridParams gp = get_grid_params(grid);
     // The cell is a property of the batch, not of a point in it, so the check
     // runs once here rather than num_points times inside the loop, and the wrap
@@ -652,31 +636,31 @@ std::vector<double> interpolate_density_periodic_batch(
     const float* values = grid.GetValues();
     std::vector<double> result(num_points);
     for (size_t i = 0; i < num_points; ++i) {
-        result[i] = WrapAndBlendPeriodic(
-            gp, values, periods, points[i * 3], points[i * 3 + 1], points[i * 3 + 2],
-            default_value);
+        result[i] = WrapAndBlendPeriodic(gp, values, periods, points[i * 3], points[i * 3 + 1],
+                                         points[i * 3 + 2], default_value);
     }
     return result;
 }
 
-std::vector<unsigned int> get_atom_grid_points(
-    const OESystem::OESkewGrid& grid,
-    const double x, const double y, const double z, const double radius) {
+std::vector<unsigned int> get_atom_grid_points(const OESystem::OESkewGrid& grid, const double x,
+                                               const double y, const double z,
+                                               const double radius) {
     std::vector<unsigned int> result;
 
     const GridParams gp = get_grid_params(grid);
     const double r2 = radius * radius;
-    const double origin[3] = {gp.x_origin, gp.y_origin, gp.z_origin};
-    const double spacing[3] = {gp.x_spacing, gp.y_spacing, gp.z_spacing};
-    const unsigned int dim[3] = {gp.x_dim, gp.y_dim, gp.z_dim};
-    const double centre[3] = {x, y, z};
+    const std::array<double, 3> origin = {gp.x_origin, gp.y_origin, gp.z_origin};
+    const std::array<double, 3> spacing = {gp.x_spacing, gp.y_spacing, gp.z_spacing};
+    const std::array<unsigned int, 3> dim = {gp.x_dim, gp.y_dim, gp.z_dim};
+    const std::array<double, 3> centre = {x, y, z};
 
-    int lo[3], hi[3];
+    std::array<int, 3> lo{}, hi{};
     for (int i = 0; i < 3; ++i) {
-        lo[i] = std::max(0, static_cast<int>(
-            std::floor((centre[i] - radius - origin[i]) / spacing[i])));
-        hi[i] = std::min(static_cast<int>(dim[i]) - 1, static_cast<int>(
-            std::ceil((centre[i] + radius - origin[i]) / spacing[i])));
+        lo[i] = std::max(
+            0, static_cast<int>(std::floor((centre[i] - radius - origin[i]) / spacing[i])));
+        hi[i] =
+            std::min(static_cast<int>(dim[i]) - 1,
+                     static_cast<int>(std::ceil((centre[i] + radius - origin[i]) / spacing[i])));
     }
 
     for (int ix = lo[0]; ix <= hi[0]; ++ix) {
@@ -686,9 +670,9 @@ std::vector<unsigned int> get_atom_grid_points(
             for (int iz = lo[2]; iz <= hi[2]; ++iz) {
                 const double dz = origin[2] + iz * spacing[2] - z;
                 if (dx * dx + dy * dy + dz * dz <= r2) {
-                    result.push_back(static_cast<unsigned int>(
-                        iz * static_cast<int>(dim[0]) * static_cast<int>(dim[1]) +
-                        iy * static_cast<int>(dim[0]) + ix));
+                    result.push_back(static_cast<unsigned int>(iz * static_cast<int>(dim[0]) *
+                                                                   static_cast<int>(dim[1]) +
+                                                               iy * static_cast<int>(dim[0]) + ix));
                 }
             }
         }
@@ -697,4 +681,4 @@ std::vector<unsigned int> get_atom_grid_points(
     return result;
 }
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid

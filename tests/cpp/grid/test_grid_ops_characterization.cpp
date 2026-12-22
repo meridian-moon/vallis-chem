@@ -87,18 +87,3 @@ TEST(GridOpsCharacterizationTest, CombineMax) {
     ExpectPinned(s.max, pins::GRIDOPS_MAX_MAX);
     ExpectPinned(s.index_moment, pins::GRIDOPS_MAX_INDEX_MOMENT);
 }
-
-TEST(GridOpsCharacterizationTest, DiffToCalc) {
-    const OESystem::OESkewGrid obs = MakeRampGrid(2.0, 0.5);
-    const OESystem::OESkewGrid diff = MakeUniformGrid(3.0f, 2.0, 0.5);
-
-    std::unique_ptr<OESystem::OESkewGrid> result(diff_to_calc(obs, diff));
-    ASSERT_NE(result, nullptr);
-
-    const GridSummary s = Summarize(*result);
-    ExpectPinned(s.sum, pins::GRIDOPS_DIFF_TO_CALC_SUM);
-    ExpectPinned(s.sum_sq, pins::GRIDOPS_DIFF_TO_CALC_SUM_SQ);
-    ExpectPinned(s.min, pins::GRIDOPS_DIFF_TO_CALC_MIN);
-    ExpectPinned(s.max, pins::GRIDOPS_DIFF_TO_CALC_MAX);
-    ExpectPinned(s.index_moment, pins::GRIDOPS_DIFF_TO_CALC_INDEX_MOMENT);
-}

@@ -1,7 +1,9 @@
 #include "vallis/chem/grid/unit_cell.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <numbers>
 #include <sstream>
 
 #include "vallis/chem/grid/error.h"
@@ -9,7 +11,7 @@
 namespace vallis::chem::grid {
 
 namespace {
-constexpr double PI = 3.14159265358979323846;
+constexpr double PI = std::numbers::pi;
 constexpr double DEG_TO_RAD = PI / 180.0;
 
 // Minimum radicand for a cell to be considered numerically usable. The radicand
@@ -43,31 +45,29 @@ constexpr double MAX_CONDITION_NUMBER = 1.0e9;
 // 23,240 cells is 9.10e-13 — five orders below this threshold.
 constexpr double MAX_INVERSE_RESIDUAL = 1.0e-7;
 
-std::array<double, 9> BuildOrthogonalizationMatrix(double a, double b, double c,
-                                                   double ca, double cb, double cg,
-                                                   double sg, double vol) {
+std::array<double, 9> BuildOrthogonalizationMatrix(double a, double b, double c, double ca,
+                                                   double cb, double cg, double sg, double vol) {
     // Row-major 3x3 matrix: fractional -> Cartesian
-    return {
-        a,  b * cg,  c * cb,
-        0,  b * sg,  c * (ca - cb * cg) / sg,
-        0,  0,       vol / (a * b * sg)
-    };
+    return {a, b * cg, c * cb, 0, b * sg, c * (ca - cb * cg) / sg, 0, 0, vol / (a * b * sg)};
 }
 
-std::array<double, 9> BuildDeorthogonalizationMatrix(double a, double b, double c,
-                                                     double ca, double cb, double cg,
-                                                     double sg, double vol) {
+std::array<double, 9> BuildDeorthogonalizationMatrix(double a, double b, double c, double ca,
+                                                     double cb, double cg, double sg, double vol) {
     // Inverse of orthogonalization matrix: Cartesian -> fractional
-    return {
-        1.0 / a,  -cg / (a * sg),  (cg * (ca - cb * cg) / sg - cb * sg) * b * c / vol,
-        0,        1.0 / (b * sg),  -(ca - cb * cg) * a * c / (vol * sg),
-        0,        0,               a * b * sg / vol
-    };
+    return {1.0 / a,
+            -cg / (a * sg),
+            (cg * (ca - cb * cg) / sg - cb * sg) * b * c / vol,
+            0,
+            1.0 / (b * sg),
+            -(ca - cb * cg) * a * c / (vol * sg),
+            0,
+            0,
+            a * b * sg / vol};
 }
-}
+} // namespace
 
-UnitCell::UnitCell(const double a, const double b, const double c,
-                   const double alpha, const double beta, const double gamma)
+UnitCell::UnitCell(const double a, const double b, const double c, const double alpha,
+                   const double beta, const double gamma)
     : a(a), b(b), c(c), alpha(alpha), beta(beta), gamma(gamma) {
     validate_cell(*this);
 }
@@ -104,56 +104,48 @@ std::array<double, 9> UnitCell::DeorthogonalizationMatrix() const {
     return BuildDeorthogonalizationMatrix(a, b, c, ca, cb, cg, sg, vol);
 }
 
-std::array<double, 3> UnitCell::CartesianToFractional(
-    const double x, const double y, const double z) const {
+std::array<double, 3> UnitCell::CartesianToFractional(const double x, const double y,
+                                                      const double z) const {
     const auto M = DeorthogonalizationMatrix();
-    return {
-        M[0] * x + M[1] * y + M[2] * z,
-        M[3] * x + M[4] * y + M[5] * z,
-        M[6] * x + M[7] * y + M[8] * z
-    };
+    return {M[0] * x + M[1] * y + M[2] * z, M[3] * x + M[4] * y + M[5] * z,
+            M[6] * x + M[7] * y + M[8] * z};
 }
 
-std::array<double, 3> UnitCell::FractionalToCartesian(
-    const double u, const double v, const double w) const {
+std::array<double, 3> UnitCell::FractionalToCartesian(const double u, const double v,
+                                                      const double w) const {
     const auto M = OrthogonalizationMatrix();
-    return {
-        M[0] * u + M[1] * v + M[2] * w,
-        M[3] * u + M[4] * v + M[5] * w,
-        M[6] * u + M[7] * v + M[8] * w
-    };
+    return {M[0] * u + M[1] * v + M[2] * w, M[3] * u + M[4] * v + M[5] * w,
+            M[6] * u + M[7] * v + M[8] * w};
 }
 
 std::string UnitCell::ToString() const {
     std::ostringstream oss;
-    oss << "UnitCell(a=" << a << ", b=" << b << ", c=" << c
-        << ", alpha=" << alpha << ", beta=" << beta << ", gamma=" << gamma << ")";
+    oss << "UnitCell(a=" << a << ", b=" << b << ", c=" << c << ", alpha=" << alpha
+        << ", beta=" << beta << ", gamma=" << gamma << ")";
     return oss.str();
 }
 
 bool UnitCell::operator==(const UnitCell& other) const {
-    return a == other.a && b == other.b && c == other.c &&
-           alpha == other.alpha && beta == other.beta && gamma == other.gamma;
+    return a == other.a && b == other.b && c == other.c && alpha == other.alpha &&
+           beta == other.beta && gamma == other.gamma;
 }
 
-bool UnitCell::operator!=(const UnitCell& other) const {
-    return !(*this == other);
-}
+bool UnitCell::operator!=(const UnitCell& other) const { return !(*this == other); }
 
 void validate_cell(const UnitCell& cell) {
-    const double lengths[3] = {cell.a, cell.b, cell.c};
-    const char* length_names[3] = {"a", "b", "c"};
+    const std::array<double, 3> lengths = {cell.a, cell.b, cell.c};
+    std::array<const char*, 3> length_names = {"a", "b", "c"};
     for (int i = 0; i < 3; ++i) {
         if (!std::isfinite(lengths[i]) || lengths[i] <= 0.0) {
             std::ostringstream message;
-            message << "Unit cell length " << length_names[i] << " must be finite and positive (got "
-                    << lengths[i] << ")";
+            message << "Unit cell length " << length_names[i]
+                    << " must be finite and positive (got " << lengths[i] << ")";
             throw CellError(message.str());
         }
     }
 
-    const double angles[3] = {cell.alpha, cell.beta, cell.gamma};
-    const char* angle_names[3] = {"alpha", "beta", "gamma"};
+    const std::array<double, 3> angles = {cell.alpha, cell.beta, cell.gamma};
+    std::array<const char*, 3> angle_names = {"alpha", "beta", "gamma"};
     for (int i = 0; i < 3; ++i) {
         if (!std::isfinite(angles[i]) || angles[i] <= 0.0 || angles[i] >= 180.0) {
             std::ostringstream message;
@@ -192,7 +184,8 @@ void validate_cell(const UnitCell& cell) {
     }
 
     const auto ortho = BuildOrthogonalizationMatrix(cell.a, cell.b, cell.c, ca, cb, cg, sg, vol);
-    const auto deortho = BuildDeorthogonalizationMatrix(cell.a, cell.b, cell.c, ca, cb, cg, sg, vol);
+    const auto deortho =
+        BuildDeorthogonalizationMatrix(cell.a, cell.b, cell.c, ca, cb, cg, sg, vol);
 
     // Verify all matrix entries are finite and the diagonal is nonzero (a zero
     // diagonal entry means a degenerate transform). Indices 0, 4, 8 are the diagonal.
@@ -274,4 +267,4 @@ void validate_cell(const UnitCell& cell) {
     }
 }
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid

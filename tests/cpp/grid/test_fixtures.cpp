@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <set>
 #include <stdexcept>
 
@@ -144,13 +145,13 @@ TEST(FixturesTest, AtomMolHasResidueMetadata) {
 
     EXPECT_EQ(atom->GetAtomicNum(), 6);
 
-    double coords[3];
-    mol.GetCoords(atom, coords);
+    std::array<double, 3> coords{};
+    mol.GetCoords(atom, coords.data());
     EXPECT_NEAR(coords[0], 1.0, 1e-6);
     EXPECT_NEAR(coords[1], 2.0, 1e-6);
     EXPECT_NEAR(coords[2], 3.0, 1e-6);
 
-    const OEChem::OEResidue &residue = OEChem::OEAtomGetResidue(atom);
+    const OEChem::OEResidue& residue = OEChem::OEAtomGetResidue(atom);
     EXPECT_STREQ(residue.GetName(), "LIG");
     EXPECT_EQ(residue.GetResidueNumber(), 1);
     EXPECT_EQ(residue.GetChainID(), 'A');

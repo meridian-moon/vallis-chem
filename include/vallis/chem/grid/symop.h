@@ -27,8 +27,8 @@ namespace vallis::chem::grid {
  * @endcode
  */
 struct SymOp {
-    std::array<double, 9> R = {1, 0, 0, 0, 1, 0, 0, 0, 1};  ///< Rotation matrix (row-major)
-    std::array<double, 3> t = {0, 0, 0};                       ///< Translation vector
+    std::array<double, 9> R = {1, 0, 0, 0, 1, 0, 0, 0, 1}; ///< Rotation matrix (row-major)
+    std::array<double, 3> t = {0, 0, 0};                   ///< Translation vector
 
     /// @brief Default constructor creates the identity operator.
     SymOp() = default;
@@ -99,6 +99,6 @@ struct SymOp {
     bool operator!=(const SymOp& other) const;
 };
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid
 
-#endif  // VALLIS_GRID_SYMOP_H
+#endif // VALLIS_GRID_SYMOP_H

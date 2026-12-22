@@ -9,6 +9,7 @@
 #include <oegrid.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -32,7 +33,7 @@
 // a dangling symlink at the candidate name (see MakeTemporarySibling). getpid
 // also takes a guard -- MSVC has no <unistd.h> and declares _getpid() in
 // <process.h> -- and ProcessId below is where it is settled. Both spellings are
-// reached, because CMakeLists.txt builds this file into libmaptitude
+// reached, because CMakeLists.txt builds this file into libvallis_chem
 // unconditionally and the release workflow builds a Windows wheel with MSVC.
 #ifdef _WIN32
 // NOMINMAX keeps <windows.h> from defining min and max macros over the
@@ -75,10 +76,10 @@ constexpr std::size_t WORD_MACHST = 54;
 
 /// The four records OEReadGrid discards or never exposes.
 struct MapHeader {
-    std::int32_t nxstart[3] = {0, 0, 0};
+    std::array<std::int32_t, 3> nxstart = {0, 0, 0};
     std::int32_t nsymbt = 0;
-    float origin[3] = {0.0f, 0.0f, 0.0f};
-    bool byte_swapped = false;  ///< File byte order differs from this host's.
+    std::array<float, 3> origin = {0.0f, 0.0f, 0.0f};
+    bool byte_swapped = false; ///< File byte order differs from this host's.
 };
 
 bool HostIsLittleEndian() {
@@ -99,19 +100,15 @@ std::uint32_t RawWord(const std::string& header, const std::size_t word) {
     return value;
 }
 
-std::int32_t WordAsInt(const std::string& header, const std::size_t word,
-                       const bool swapped) {
-    const std::uint32_t raw = swapped ? Swap32(RawWord(header, word))
-                                      : RawWord(header, word);
+std::int32_t WordAsInt(const std::string& header, const std::size_t word, const bool swapped) {
+    const std::uint32_t raw = swapped ? Swap32(RawWord(header, word)) : RawWord(header, word);
     std::int32_t value = 0;
     std::memcpy(&value, &raw, 4);
     return value;
 }
 
-float WordAsFloat(const std::string& header, const std::size_t word,
-                  const bool swapped) {
-    const std::uint32_t raw = swapped ? Swap32(RawWord(header, word))
-                                      : RawWord(header, word);
+float WordAsFloat(const std::string& header, const std::size_t word, const bool swapped) {
+    const std::uint32_t raw = swapped ? Swap32(RawWord(header, word)) : RawWord(header, word);
     float value = 0.0f;
     std::memcpy(&value, &raw, 4);
     return value;
@@ -127,8 +124,7 @@ std::string ReadRawHeader(const std::string& path) {
     in.read(&header[0], static_cast<std::streamsize>(CCP4_HEADER_BYTES));
     if (in.gcount() != static_cast<std::streamsize>(CCP4_HEADER_BYTES)) {
         throw GridError("Map file '" + path + "' is shorter than a " +
-                        std::to_string(CCP4_HEADER_BYTES) +
-                        "-byte CCP4 header");
+                        std::to_string(CCP4_HEADER_BYTES) + "-byte CCP4 header");
     }
     return header;
 }
@@ -137,8 +133,7 @@ std::string ReadRawHeader(const std::string& path) {
 /// big-endian one. Files written by tools that leave it zero are read in host
 /// order, which is what the toolkit does with them too.
 bool FileIsBigEndian(const std::string& header) {
-    const unsigned char stamp =
-        static_cast<unsigned char>(header[(WORD_MACHST - 1u) * 4u]);
+    const auto stamp = static_cast<unsigned char>(header[(WORD_MACHST - 1u) * 4u]);
     return stamp == 0x11u;
 }
 
@@ -146,27 +141,25 @@ MapHeader ParseHeader(const std::string& raw) {
     MapHeader header;
     header.byte_swapped = FileIsBigEndian(raw) == HostIsLittleEndian();
     for (std::size_t axis = 0; axis < 3; ++axis) {
-        header.nxstart[axis] =
-            WordAsInt(raw, WORD_NCSTART + axis, header.byte_swapped);
-        header.origin[axis] =
-            WordAsFloat(raw, WORD_ORIGIN + axis, header.byte_swapped);
+        header.nxstart[axis] = WordAsInt(raw, WORD_NCSTART + axis, header.byte_swapped);
+        header.origin[axis] = WordAsFloat(raw, WORD_ORIGIN + axis, header.byte_swapped);
     }
     header.nsymbt = WordAsInt(raw, WORD_NSYMBT, header.byte_swapped);
     return header;
 }
 
-bool AnyNonzero(const std::int32_t (&values)[3]) {
+bool AnyNonzero(const std::array<std::int32_t, 3>& values) {
     return values[0] != 0 || values[1] != 0 || values[2] != 0;
 }
 
-bool AnyNonzero(const float (&values)[3]) {
+bool AnyNonzero(const std::array<float, 3>& values) {
     return values[0] != 0.0f || values[1] != 0.0f || values[2] != 0.0f;
 }
 
 std::string Strip(const std::string& text) {
     const std::size_t first = text.find_first_not_of(" \t\r\n\f\v");
     if (first == std::string::npos) {
-        return std::string();
+        return {};
     }
     const std::size_t last = text.find_last_not_of(" \t\r\n\f\v");
     return text.substr(first, last - first + 1u);
@@ -181,33 +174,27 @@ std::string Strip(const std::string& text) {
 /// given at that check.
 std::string ReadSymopBlock(const std::string& path, const MapHeader& header) {
     if (header.nsymbt == 0) {
-        return std::string();
+        return {};
     }
-    if (header.nsymbt < 0 ||
-        header.nsymbt % static_cast<std::int32_t>(SYMOP_RECORD_BYTES) != 0) {
-        throw GridError("Map file '" + path + "' declares NSYMBT " +
-                        std::to_string(header.nsymbt) +
+    if (header.nsymbt < 0 || header.nsymbt % static_cast<std::int32_t>(SYMOP_RECORD_BYTES) != 0) {
+        throw GridError("Map file '" + path + "' declares NSYMBT " + std::to_string(header.nsymbt) +
                         ", which is not a non-negative multiple of " +
                         std::to_string(SYMOP_RECORD_BYTES));
     }
 
-    const std::size_t record_count =
-        static_cast<std::size_t>(header.nsymbt) / SYMOP_RECORD_BYTES;
+    const std::size_t record_count = static_cast<std::size_t>(header.nsymbt) / SYMOP_RECORD_BYTES;
     if (record_count > MAX_SYMOP_RECORDS) {
         const std::size_t cap_bytes = MAX_SYMOP_RECORDS * SYMOP_RECORD_BYTES;
-        throw GridError("Map file '" + path + "' declares " +
-                        std::to_string(record_count) +
-                        " symmetry records (" +
-                        std::to_string(header.nsymbt) + " bytes), exceeds cap of " +
-                        std::to_string(MAX_SYMOP_RECORDS) + " records (" +
-                        std::to_string(cap_bytes) + " bytes)");
+        throw GridError("Map file '" + path + "' declares " + std::to_string(record_count) +
+                        " symmetry records (" + std::to_string(header.nsymbt) +
+                        " bytes), exceeds cap of " + std::to_string(MAX_SYMOP_RECORDS) +
+                        " records (" + std::to_string(cap_bytes) + " bytes)");
     }
 
-    const std::size_t block_bytes = static_cast<std::size_t>(header.nsymbt);
+    const auto block_bytes = static_cast<std::size_t>(header.nsymbt);
     std::ifstream in(path, std::ios::binary);
     if (!in) {
-        throw GridError("Cannot reopen map file '" + path +
-                        "' to read its symmetry block");
+        throw GridError("Cannot reopen map file '" + path + "' to read its symmetry block");
     }
 
     // Check that the file is large enough before allocating block_bytes.
@@ -216,13 +203,11 @@ std::string ReadSymopBlock(const std::string& path, const MapHeader& header) {
     if (!in || file_size_pos < 0) {
         throw GridError("Cannot determine size of map file '" + path + "'");
     }
-    const std::size_t file_size = static_cast<std::size_t>(file_size_pos);
+    const auto file_size = static_cast<std::size_t>(file_size_pos);
     const std::size_t required_size = CCP4_HEADER_BYTES + block_bytes;
     if (file_size < required_size) {
-        throw GridError("Map file '" + path + "' declares NSYMBT " +
-                        std::to_string(header.nsymbt) + " (" +
-                        std::to_string(block_bytes) +
-                        " bytes) but file size is " +
+        throw GridError("Map file '" + path + "' declares NSYMBT " + std::to_string(header.nsymbt) +
+                        " (" + std::to_string(block_bytes) + " bytes) but file size is " +
                         std::to_string(file_size) + " bytes, need at least " +
                         std::to_string(required_size) + " bytes");
     }
@@ -231,16 +216,13 @@ std::string ReadSymopBlock(const std::string& path, const MapHeader& header) {
     std::string block(block_bytes, '\0');
     in.read(&block[0], static_cast<std::streamsize>(block_bytes));
     if (in.gcount() != static_cast<std::streamsize>(block_bytes)) {
-        throw GridError("Map file '" + path + "' declares NSYMBT " +
-                        std::to_string(header.nsymbt) +
+        throw GridError("Map file '" + path + "' declares NSYMBT " + std::to_string(header.nsymbt) +
                         " but ends before the symmetry block does");
     }
 
     std::string joined;
-    for (std::size_t offset = 0; offset < block_bytes;
-         offset += SYMOP_RECORD_BYTES) {
-        const std::string record =
-            Strip(block.substr(offset, SYMOP_RECORD_BYTES));
+    for (std::size_t offset = 0; offset < block_bytes; offset += SYMOP_RECORD_BYTES) {
+        const std::string record = Strip(block.substr(offset, SYMOP_RECORD_BYTES));
         if (record.empty()) {
             continue;
         }
@@ -265,16 +247,16 @@ std::string ReadSymopBlock(const std::string& path, const MapHeader& header) {
         // triplets, not two well-formed ones.
         const std::size_t separator = record.find_first_of("\n;");
         if (separator != std::string::npos) {
-            throw SymOpError(
-                "Map file '" + path + "' holds " +
-                (record[separator] == ';' ? "a ';'" : "a newline") +
-                " inside symmetry record " +
-                std::to_string(offset / SYMOP_RECORD_BYTES) + " of " +
-                std::to_string(record_count) + " (counting from 0): a CCP4 "
-                "symmetry record is a fixed " +
-                std::to_string(SYMOP_RECORD_BYTES) +
-                "-byte field carrying one operator, so a separator inside one "
-                "separates nothing on disk");
+            throw SymOpError("Map file '" + path + "' holds " +
+                             (record[separator] == ';' ? "a ';'" : "a newline") +
+                             " inside symmetry record " +
+                             std::to_string(offset / SYMOP_RECORD_BYTES) + " of " +
+                             std::to_string(record_count) +
+                             " (counting from 0): a CCP4 "
+                             "symmetry record is a fixed " +
+                             std::to_string(SYMOP_RECORD_BYTES) +
+                             "-byte field carrying one operator, so a separator inside one "
+                             "separates nothing on disk");
         }
         if (!joined.empty()) {
             joined += '\n';
@@ -289,12 +271,11 @@ std::string ReadSymopBlock(const std::string& path, const MapHeader& header) {
 /// The same shape as the predicate in Grid.cpp, which lives in an anonymous
 /// namespace there and so cannot be linked from this translation unit.
 bool NearlyEqualRelative(const double p, const double q, const double tol) {
-    const double scale = std::max(1.0, std::max(std::fabs(p), std::fabs(q)));
+    const double scale = std::max({1.0, std::fabs(p), std::fabs(q)});
     return std::fabs(p - q) <= tol * scale;
 }
 
-std::string Describe(const char* label, const double expected,
-                     const double actual) {
+std::string Describe(const char* label, const double expected, const double actual) {
     std::ostringstream out;
     out << label << " differs: wrote " << actual << ", expected " << expected;
     return out.str();
@@ -304,8 +285,7 @@ std::string Describe(const char* label, const double expected,
 /// and the rename leaves nothing behind.
 class TemporaryFile {
 public:
-    explicit TemporaryFile(std::filesystem::path path)
-        : path_(std::move(path)) {}
+    explicit TemporaryFile(std::filesystem::path path) : path_(std::move(path)) {}
     ~TemporaryFile() {
         if (!released_) {
             std::error_code ignored;
@@ -368,9 +348,7 @@ void RejectEmbeddedNul(const std::string& path, const std::string& verb) {
 bool IsCompressedPath(const std::string& path) {
     std::string extension = std::filesystem::path(path).extension().string();
     std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](const unsigned char c) {
-                       return static_cast<char>(std::tolower(c));
-                   });
+                   [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return extension == ".gz";
 }
 
@@ -380,8 +358,7 @@ bool IsCompressedPath(const std::string& path) {
 /// hidden sibling name the caller never asked for and cannot look at. Every
 /// GridError the read path raises interpolates its path argument unmodified, so
 /// replacing that exact substring keeps the diagnosis and drops the leak.
-std::string MessageAgainstDestination(const std::string& message,
-                                      const std::string& temporary,
+std::string MessageAgainstDestination(const std::string& message, const std::string& temporary,
                                       const std::string& destination) {
     std::string out = message;
     for (std::size_t at = out.find(temporary); at != std::string::npos;
@@ -543,8 +520,7 @@ TemporaryFile MakeTemporarySibling(const std::filesystem::path& dest) {
     // anonymous namespace so that a test can hand it its own draws. This is
     // the only caller that draws from the device.
     std::random_device entropy;
-    return TemporaryFile(
-        detail::reserve_temporary_sibling(dest, [&entropy] { return entropy(); }));
+    return TemporaryFile(detail::reserve_temporary_sibling(dest, [&entropy] { return entropy(); }));
 }
 
 /// Normalize symop text to the one-triplet-per-line form read_map returns.
@@ -573,8 +549,7 @@ std::string CanonicalSymops(const std::string& symops) {
     while (start <= symops.size() && !symops.empty()) {
         const std::size_t end = symops.find_first_of("\n;", start);
         const std::string record = Strip(
-            end == std::string::npos ? symops.substr(start)
-                                     : symops.substr(start, end - start));
+            end == std::string::npos ? symops.substr(start) : symops.substr(start, end - start));
         if (!record.empty()) {
             if (!joined.empty()) {
                 joined += '\n';
@@ -598,9 +573,8 @@ std::string SymopBlockBytes(const std::string& canonical) {
     std::size_t start = 0;
     while (start <= canonical.size()) {
         const std::size_t end = canonical.find('\n', start);
-        const std::string record =
-            end == std::string::npos ? canonical.substr(start)
-                                     : canonical.substr(start, end - start);
+        const std::string record = end == std::string::npos ? canonical.substr(start)
+                                                            : canonical.substr(start, end - start);
         // resize() truncates as readily as it pads, and the tail it drops is
         // usually a whole component. The truncated block then fails the verify's
         // own read_map with a component-count error against text ParseAll had
@@ -609,10 +583,9 @@ std::string SymopBlockBytes(const std::string& canonical) {
         // Records that came from read_map cannot reach this: it strips them out
         // of 80-byte fields to begin with. Hand-built symops can.
         if (record.size() > SYMOP_RECORD_BYTES) {
-            throw SymOpError(
-                "Symmetry record is " + std::to_string(record.size()) +
-                " characters, over the " + std::to_string(SYMOP_RECORD_BYTES) +
-                "-character CCP4 record field: '" + record + "'");
+            throw SymOpError("Symmetry record is " + std::to_string(record.size()) +
+                             " characters, over the " + std::to_string(SYMOP_RECORD_BYTES) +
+                             "-character CCP4 record field: '" + record + "'");
         }
         std::string padded = record;
         padded.resize(SYMOP_RECORD_BYTES, ' ');
@@ -635,8 +608,7 @@ std::string SymopBlockBytes(const std::string& canonical) {
 /// @p destination is the caller's path, named in failures instead of @p file:
 /// @p file is the randomly named hidden sibling, which the caller never chose
 /// and whose destructor has removed it by the time the message is read.
-std::string ReadSymopBlock(const std::filesystem::path& file,
-                           const std::size_t count,
+std::string ReadSymopBlock(const std::filesystem::path& file, const std::size_t count,
                            const std::string& destination) {
     std::string block(count, '\0');
     if (count == 0u) {
@@ -651,8 +623,7 @@ std::string ReadSymopBlock(const std::filesystem::path& file,
     in.read(&block[0], static_cast<std::streamsize>(count));
     if (in.gcount() != static_cast<std::streamsize>(count)) {
         throw GridError("The map written for '" + destination + "' declares " +
-                        std::to_string(count) +
-                        " bytes of symmetry records but holds fewer");
+                        std::to_string(count) + " bytes of symmetry records but holds fewer");
     }
     return block;
 }
@@ -663,8 +634,7 @@ std::string ReadSymopBlock(const std::filesystem::path& file,
 /// writes inside the 1024-byte header -- PatchHeaderRecords also splices the
 /// symop block, but that starts past it. It takes the word already in file byte
 /// order; the caller swaps.
-void SetRawWord(std::string& bytes, const std::size_t word,
-                const std::uint32_t raw) {
+void SetRawWord(std::string& bytes, const std::size_t word, const std::uint32_t raw) {
     std::memcpy(&bytes[(word - 1u) * 4u], &raw, 4);
 }
 
@@ -678,36 +648,31 @@ void SetRawWord(std::string& bytes, const std::size_t word,
 ///
 /// @p destination is the caller's path, named in failures instead of @p file,
 /// for the reason given on ReadSymopBlock.
-void PatchHeaderRecords(const std::filesystem::path& file,
-                        const std::string& canonical_symops,
-                        const OESystem::OESkewGrid& grid,
-                        const std::string& destination) {
+void PatchHeaderRecords(const std::filesystem::path& file, const std::string& canonical_symops,
+                        const OESystem::OESkewGrid& grid, const std::string& destination) {
     std::string bytes;
     {
         std::ifstream in(file, std::ios::binary);
         if (!in) {
-            throw GridError("Cannot reopen the map written for '" +
-                            destination + "' to restore its header records");
+            throw GridError("Cannot reopen the map written for '" + destination +
+                            "' to restore its header records");
         }
-        bytes.assign(std::istreambuf_iterator<char>(in),
-                     std::istreambuf_iterator<char>());
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     if (bytes.size() < CCP4_HEADER_BYTES) {
         throw GridError("OEWriteGrid produced a map for '" + destination +
-                        "' with a header shorter than " +
-                        std::to_string(CCP4_HEADER_BYTES) + " bytes");
+                        "' with a header shorter than " + std::to_string(CCP4_HEADER_BYTES) +
+                        " bytes");
     }
 
     // Match whatever byte order OEWriteGrid emitted rather than assuming one.
     const bool swapped = FileIsBigEndian(bytes) == HostIsLittleEndian();
-    auto put_int = [&bytes, swapped](const std::size_t word,
-                                     const std::int32_t value) {
+    auto put_int = [&bytes, swapped](const std::size_t word, const std::int32_t value) {
         std::uint32_t raw = 0u;
         std::memcpy(&raw, &value, 4);
         SetRawWord(bytes, word, swapped ? Swap32(raw) : raw);
     };
-    auto put_float = [&bytes, swapped](const std::size_t word,
-                                       const float value) {
+    auto put_float = [&bytes, swapped](const std::size_t word, const float value) {
         std::uint32_t raw = 0u;
         std::memcpy(&raw, &value, 4);
         SetRawWord(bytes, word, swapped ? Swap32(raw) : raw);
@@ -715,22 +680,21 @@ void PatchHeaderRecords(const std::filesystem::path& file,
 
     const std::int32_t existing_nsymbt = WordAsInt(bytes, WORD_NSYMBT, swapped);
     if (existing_nsymbt < 0 ||
-        static_cast<std::size_t>(existing_nsymbt) >
-            bytes.size() - CCP4_HEADER_BYTES) {
+        static_cast<std::size_t>(existing_nsymbt) > bytes.size() - CCP4_HEADER_BYTES) {
         throw GridError("OEWriteGrid produced a map for '" + destination +
-                        "' with an unusable NSYMBT of " +
-                        std::to_string(existing_nsymbt));
+                        "' with an unusable NSYMBT of " + std::to_string(existing_nsymbt));
     }
 
     const std::string block = SymopBlockBytes(canonical_symops);
-    bytes.replace(CCP4_HEADER_BYTES, static_cast<std::size_t>(existing_nsymbt),
-                  block);
+    bytes.replace(CCP4_HEADER_BYTES, static_cast<std::size_t>(existing_nsymbt), block);
     put_int(WORD_NSYMBT, static_cast<std::int32_t>(block.size()));
 
     float node_x = 0.0f, node_y = 0.0f, node_z = 0.0f;
     if (!grid.ElementToSpatialCoord(0u, node_x, node_y, node_z)) {
-        throw GridError("Cannot read the position of element 0 to write the "
-                        "ORIGIN record of the map for '" + destination + "'");
+        throw GridError(
+            "Cannot read the position of element 0 to write the "
+            "ORIGIN record of the map for '" +
+            destination + "'");
     }
     if (node_x != 0.0f || node_y != 0.0f || node_z != 0.0f) {
         put_float(WORD_ORIGIN + 0u, node_x);
@@ -772,16 +736,14 @@ void PatchHeaderRecords(const std::filesystem::path& file,
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     out.close();
     if (!out) {
-        throw GridError("Failed while rewriting the map written for '" +
-                        destination + "'");
+        throw GridError("Failed while rewriting the map written for '" + destination + "'");
     }
 }
 
-}  // namespace
+} // namespace
 
 std::filesystem::path detail::reserve_temporary_sibling(
-    const std::filesystem::path& dest,
-    const std::function<unsigned int()>& entropy) {
+    const std::filesystem::path& dest, const std::function<unsigned int()>& entropy) {
     for (int attempt = 0; attempt < TEMPORARY_NAME_ATTEMPTS; ++attempt) {
         std::ostringstream name;
         name.imbue(std::locale::classic());
@@ -798,9 +760,9 @@ std::filesystem::path detail::reserve_temporary_sibling(
         // See the doc comment on MakeTemporarySibling. The last error is read
         // once, before anything else runs, for the reason the POSIX branch
         // reads errno once.
-        const HANDLE reserved = ::CreateFileW(
-            candidate.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        const HANDLE reserved =
+            ::CreateFileW(candidate.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                          FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         const DWORD failure = ::GetLastError();
         if (reserved != INVALID_HANDLE_VALUE) {
             ::CloseHandle(reserved);
@@ -811,18 +773,13 @@ std::filesystem::path detail::reserve_temporary_sibling(
         // counts as a collision when something is at the name. With nothing
         // there it is a real refusal and is reported, so a directory the
         // process cannot create files in still fails on the first draw.
-        const bool collision =
-            failure == ERROR_FILE_EXISTS || failure == ERROR_ALREADY_EXISTS ||
-            (failure == ERROR_ACCESS_DENIED &&
-             ::GetFileAttributesW(candidate.c_str()) !=
-                 INVALID_FILE_ATTRIBUTES);
+        const bool collision = failure == ERROR_FILE_EXISTS || failure == ERROR_ALREADY_EXISTS ||
+                               (failure == ERROR_ACCESS_DENIED &&
+                                ::GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES);
         if (!collision) {
             throw GridError(
-                "Cannot write '" + dest.string() +
-                "': cannot create a temporary beside it: " +
-                std::error_code(static_cast<int>(failure),
-                                std::system_category())
-                    .message());
+                "Cannot write '" + dest.string() + "': cannot create a temporary beside it: " +
+                std::error_code(static_cast<int>(failure), std::system_category()).message());
         }
 #else
         // Narrowed into a named local rather than a temporary, so that no
@@ -840,10 +797,9 @@ std::filesystem::path detail::reserve_temporary_sibling(
             return candidate;
         }
         if (failure != EEXIST) {
-            throw GridError(
-                "Cannot write '" + dest.string() +
-                "': cannot create a temporary beside it: " +
-                std::error_code(failure, std::generic_category()).message());
+            throw GridError("Cannot write '" + dest.string() +
+                            "': cannot create a temporary beside it: " +
+                            std::error_code(failure, std::generic_category()).message());
         }
 #endif
     }
@@ -872,8 +828,7 @@ MapFile read_map(const std::string& path, const OriginSource tiebreak) {
     if (!extension.empty()) {
         extension.erase(0, 1u);
     }
-    if (OESystem::OEGetGridFileType(extension.c_str()) !=
-        OESystem::OEGridFileType::CCP4) {
+    if (OESystem::OEGetGridFileType(extension.c_str()) != OESystem::OEGridFileType::CCP4) {
         // OEReadGrid alone would take this file: it reads every format OpenEye
         // reads. What cannot is everything after it -- ReadRawHeader and
         // ParseHeader interpret the file's own first 1024 bytes as a CCP4
@@ -912,7 +867,7 @@ MapFile read_map(const std::string& path, const OriginSource tiebreak) {
     }
 
     MapFile result;
-    result.grid.reset(new OESystem::OESkewGrid());
+    result.grid = std::make_unique<OESystem::OESkewGrid>();
     if (!OESystem::OEReadGrid(path, *result.grid)) {
         throw GridError("OEReadGrid could not read map file '" + path + "'");
     }
@@ -931,8 +886,8 @@ MapFile read_map(const std::string& path, const OriginSource tiebreak) {
     if (apply_origin) {
         float node_x = 0.0f, node_y = 0.0f, node_z = 0.0f;
         if (!result.grid->ElementToSpatialCoord(0u, node_x, node_y, node_z)) {
-            throw GridError("Cannot read the position of element 0 of '" +
-                            path + "' to apply its ORIGIN record");
+            throw GridError("Cannot read the position of element 0 of '" + path +
+                            "' to apply its ORIGIN record");
         }
         float mid_x = 0.0f, mid_y = 0.0f, mid_z = 0.0f;
         if (!result.grid->GetMid(mid_x, mid_y, mid_z)) {
@@ -942,8 +897,7 @@ MapFile read_map(const std::string& path, const OriginSource tiebreak) {
         if (!result.grid->SetMid(mid_x + (header.origin[0] - node_x),
                                  mid_y + (header.origin[1] - node_y),
                                  mid_z + (header.origin[2] - node_z))) {
-            throw GridError("Cannot move '" + path +
-                            "' onto the origin its header declares");
+            throw GridError("Cannot move '" + path + "' onto the origin its header declares");
         }
     }
 
@@ -958,14 +912,12 @@ std::string compare_written_map(const OESystem::OESkewGrid& expected,
                                 const OESystem::OESkewGrid& actual) {
     // Node counts first: a dim mismatch makes every later comparison
     // meaningless, and it is the one the sub-box case trips.
-    if (expected.GetXDim() != actual.GetXDim() ||
-        expected.GetYDim() != actual.GetYDim() ||
+    if (expected.GetXDim() != actual.GetXDim() || expected.GetYDim() != actual.GetYDim() ||
         expected.GetZDim() != actual.GetZDim()) {
         std::ostringstream out;
-        out << "dimensions differ: wrote " << actual.GetXDim() << "x"
-            << actual.GetYDim() << "x" << actual.GetZDim() << ", expected "
-            << expected.GetXDim() << "x" << expected.GetYDim() << "x"
-            << expected.GetZDim();
+        out << "dimensions differ: wrote " << actual.GetXDim() << "x" << actual.GetYDim() << "x"
+            << actual.GetZDim() << ", expected " << expected.GetXDim() << "x" << expected.GetYDim()
+            << "x" << expected.GetZDim();
         return out.str();
     }
     if (expected.GetSize() != actual.GetSize()) {
@@ -980,18 +932,19 @@ std::string compare_written_map(const OESystem::OESkewGrid& expected,
     if (expected.HasUnitCell()) {
         const UnitCellParams want = get_unit_cell(expected);
         const UnitCellParams got = get_unit_cell(actual);
-        const struct {
+        struct CellTerm {
             const char* label;
             double want;
             double got;
-        } cell_terms[] = {
+        };
+        const auto cell_terms = std::to_array<CellTerm>({
             {"cell edge a", want.a, got.a},
             {"cell edge b", want.b, got.b},
             {"cell edge c", want.c, got.c},
             {"cell angle alpha", want.alpha, got.alpha},
             {"cell angle beta", want.beta, got.beta},
             {"cell angle gamma", want.gamma, got.gamma},
-        };
+        });
         for (const auto& term : cell_terms) {
             if (!NearlyEqualRelative(term.want, term.got, MAP_VERIFY_TOL)) {
                 return Describe(term.label, term.want, term.got);
@@ -1001,18 +954,19 @@ std::string compare_written_map(const OESystem::OESkewGrid& expected,
 
     const GridParams want_gp = get_grid_params(expected);
     const GridParams got_gp = get_grid_params(actual);
-    const struct {
+    struct GeometryTerm {
         const char* label;
         double want;
         double got;
-    } geometry_terms[] = {
+    };
+    const auto geometry_terms = std::to_array<GeometryTerm>({
         {"spacing along x", want_gp.x_spacing, got_gp.x_spacing},
         {"spacing along y", want_gp.y_spacing, got_gp.y_spacing},
         {"spacing along z", want_gp.z_spacing, got_gp.z_spacing},
         {"node 0 x", want_gp.x_origin, got_gp.x_origin},
         {"node 0 y", want_gp.y_origin, got_gp.y_origin},
         {"node 0 z", want_gp.z_origin, got_gp.z_origin},
-    };
+    });
     for (const auto& term : geometry_terms) {
         if (!NearlyEqualRelative(term.want, term.got, MAP_VERIFY_TOL)) {
             return Describe(term.label, term.want, term.got);
@@ -1031,45 +985,42 @@ std::string compare_written_map(const OESystem::OESkewGrid& expected,
         }
         if (want_values[i] != got_values[i]) {
             std::ostringstream out;
-            out << "voxel " << i << " differs: wrote " << got_values[i]
-                << ", expected " << want_values[i];
+            out << "voxel " << i << " differs: wrote " << got_values[i] << ", expected "
+                << want_values[i];
             return out.str();
         }
     }
-    return std::string();
+    return {};
 }
 
 std::string compare_placement_records(const OESystem::OESkewGrid& by_origin,
                                       const OESystem::OESkewGrid& by_nxstart) {
     const GridParams origin_gp = get_grid_params(by_origin);
     const GridParams nxstart_gp = get_grid_params(by_nxstart);
-    const struct {
+    struct AxisRecords {
         const char* label;
         double spacing;
         double from_origin;
         double from_nxstart;
-    } axes[] = {
-        {"node 0 x", origin_gp.x_spacing, origin_gp.x_origin,
-         nxstart_gp.x_origin},
-        {"node 0 y", origin_gp.y_spacing, origin_gp.y_origin,
-         nxstart_gp.y_origin},
-        {"node 0 z", origin_gp.z_spacing, origin_gp.z_origin,
-         nxstart_gp.z_origin},
     };
+    const auto axes = std::to_array<AxisRecords>({
+        {"node 0 x", origin_gp.x_spacing, origin_gp.x_origin, nxstart_gp.x_origin},
+        {"node 0 y", origin_gp.y_spacing, origin_gp.y_origin, nxstart_gp.y_origin},
+        {"node 0 z", origin_gp.z_spacing, origin_gp.z_origin, nxstart_gp.z_origin},
+    });
     for (const auto& axis : axes) {
         const double interval = std::fabs(axis.spacing);
-        const double divergence = std::fabs(axis.from_origin -
-                                            axis.from_nxstart);
+        const double divergence = std::fabs(axis.from_origin - axis.from_nxstart);
         if (divergence > 0.5 * interval * (1.0 + MAP_PLACEMENT_SLACK)) {
             std::ostringstream out;
             out << axis.label << " differs between the header's two placement "
-                << "records by " << divergence << " A, more than half the "
-                << interval << " A node interval: ORIGIN puts it at "
-                << axis.from_origin << ", NxSTART at " << axis.from_nxstart;
+                << "records by " << divergence << " A, more than half the " << interval
+                << " A node interval: ORIGIN puts it at " << axis.from_origin << ", NxSTART at "
+                << axis.from_nxstart;
             return out.str();
         }
     }
-    return std::string();
+    return {};
 }
 
 void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
@@ -1093,8 +1044,7 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
     if (!extension.empty()) {
         extension.erase(0, 1u);
     }
-    if (OESystem::OEGetGridFileType(extension.c_str()) !=
-        OESystem::OEGridFileType::CCP4) {
+    if (OESystem::OEGetGridFileType(extension.c_str()) != OESystem::OEGridFileType::CCP4) {
         // Section 2.4 measures that OEWriteGrid on an extension OpenEye does
         // not recognize prints a fatal error and exits rather than returning
         // false. This check is still the only thing between the caller and a
@@ -1118,8 +1068,10 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
     // space group is what makes OEWriteGrid double the cell and regrid.
     OESystem::OESkewGrid out(grid);
     if (!out.HasSpaceGroup() && !out.SetSpaceGroup(1u)) {
-        throw GridError("Cannot default the space group to P1 before "
-                        "writing '" + path + "'");
+        throw GridError(
+            "Cannot default the space group to P1 before "
+            "writing '" +
+            path + "'");
     }
 
     // Every step from here names the temporary and the destination by path,
@@ -1134,9 +1086,9 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
     const std::filesystem::path dest =
         std::filesystem::absolute(std::filesystem::path(path), resolve_error);
     if (resolve_error) {
-        throw GridError("Cannot write '" + path +
-                        "': cannot resolve it against the working directory: " +
-                        resolve_error.message());
+        throw GridError(
+            "Cannot write '" + path +
+            "': cannot resolve it against the working directory: " + resolve_error.message());
     }
     // MakeTemporarySibling creates the file it names, so it hands back the
     // owner rather than a path a caller has to remember to wrap.
@@ -1167,14 +1119,12 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
         throw GridError("Refusing to write '" + path +
                         "': the map written for it does not read back as a "
                         "map: " +
-                        MessageAgainstDestination(error.what(),
-                                                  temporary.Path().string(),
-                                                  path));
+                        MessageAgainstDestination(error.what(), temporary.Path().string(), path));
     }
     const std::string difference = compare_written_map(out, *back.grid);
     if (!difference.empty()) {
-        throw GridError("Refusing to write '" + path +
-                        "': the map read back from disk " + difference);
+        throw GridError("Refusing to write '" + path + "': the map read back from disk " +
+                        difference);
     }
     if (back.symops != canonical) {
         throw GridError("Refusing to write '" + path +
@@ -1196,9 +1146,7 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
         throw GridError("Refusing to write '" + path +
                         "': the header of the map written for it cannot be "
                         "re-read: " +
-                        MessageAgainstDestination(error.what(),
-                                                  temporary.Path().string(),
-                                                  path));
+                        MessageAgainstDestination(error.what(), temporary.Path().string(), path));
     }
     const MapHeader written = ParseHeader(raw);
 
@@ -1216,12 +1164,12 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
     const std::string expected_block = SymopBlockBytes(canonical);
     if (static_cast<std::size_t>(written.nsymbt) != expected_block.size()) {
         throw GridError("Refusing to write '" + path + "': NSYMBT is " +
-                        std::to_string(written.nsymbt) + " but the symmetry "
-                        "block is " + std::to_string(expected_block.size()) +
-                        " bytes");
+                        std::to_string(written.nsymbt) +
+                        " but the symmetry "
+                        "block is " +
+                        std::to_string(expected_block.size()) + " bytes");
     }
-    if (ReadSymopBlock(temporary.Path(), expected_block.size(), path) !=
-        expected_block) {
+    if (ReadSymopBlock(temporary.Path(), expected_block.size(), path) != expected_block) {
         throw GridError("Refusing to write '" + path +
                         "': the symmetry records on disk are not the "
                         "80-byte space-padded block that was written");
@@ -1267,18 +1215,14 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
     // noticing.
     MapFile by_nxstart;
     try {
-        by_nxstart = read_map(temporary.Path().string(),
-                              OriginSource::NXSTART);
+        by_nxstart = read_map(temporary.Path().string(), OriginSource::NXSTART);
     } catch (const GridError& error) {
         throw GridError("Refusing to write '" + path +
                         "': the map written for it cannot be re-read under "
                         "the NxSTART placement: " +
-                        MessageAgainstDestination(error.what(),
-                                                  temporary.Path().string(),
-                                                  path));
+                        MessageAgainstDestination(error.what(), temporary.Path().string(), path));
     }
-    const std::string placement =
-        compare_placement_records(*back.grid, *by_nxstart.grid);
+    const std::string placement = compare_placement_records(*back.grid, *by_nxstart.grid);
     if (!placement.empty()) {
         throw GridError("Refusing to write '" + path + "': " + placement);
     }
@@ -1294,4 +1238,4 @@ void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
     temporary.Release();
 }
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid

@@ -23,8 +23,8 @@ namespace vallis::chem::grid {
 
 /// Which header record wins when both encode a nonzero origin.
 enum class OriginSource {
-    ORIGIN_RECORD,  ///< Header words 50-52, the MRC2000 ORIGIN.
-    NXSTART         ///< Words 5-7, as the reader already applied them.
+    ORIGIN_RECORD, ///< Header words 50-52, the MRC2000 ORIGIN.
+    NXSTART        ///< Words 5-7, as the reader already applied them.
 };
 
 /// The contents of a map file: the density carrier and its symmetry text.
@@ -38,7 +38,7 @@ struct MapFile {
     ~MapFile();
 
     std::unique_ptr<OESystem::OESkewGrid> grid;
-    std::string symops;  ///< Empty when the file carries no symmetry block.
+    std::string symops; ///< Empty when the file carries no symmetry block.
 };
 
 /**
@@ -65,8 +65,7 @@ struct MapFile {
  *         triplets that way is refused rather than read as two operators, which
  *         would give a write_map round trip one more record than the file has.
  */
-MapFile read_map(const std::string& path,
-                 OriginSource tiebreak = OriginSource::ORIGIN_RECORD);
+MapFile read_map(const std::string& path, OriginSource tiebreak = OriginSource::ORIGIN_RECORD);
 
 /// Relative tolerance for the geometry comparison write_map verifies with.
 ///
@@ -279,10 +278,9 @@ std::string compare_placement_records(const OESystem::OESkewGrid& by_origin,
  *         angle away from 90 degrees produces. read_map can return such a grid;
  *         this writer cannot express one.
  */
-void write_map(const std::string& path,
-               const OESystem::OESkewGrid& grid,
+void write_map(const std::string& path, const OESystem::OESkewGrid& grid,
                const std::string& symops = "");
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid
 
-#endif  // VALLIS_GRID_MAP_IO_H
+#endif // VALLIS_GRID_MAP_IO_H

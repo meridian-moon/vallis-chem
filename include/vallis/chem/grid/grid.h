@@ -26,15 +26,15 @@ namespace vallis::chem::grid {
  * resamples the density and mispositions the nodes.
  */
 struct GridParams {
-    double x_origin;      ///< Cartesian x of element 0 (Angstroms)
-    double y_origin;      ///< Cartesian y of element 0 (Angstroms)
-    double z_origin;      ///< Cartesian z of element 0 (Angstroms)
-    unsigned int x_dim;   ///< Number of grid nodes along x
-    unsigned int y_dim;   ///< Number of grid nodes along y
-    unsigned int z_dim;   ///< Number of grid nodes along z
-    double x_spacing;     ///< Node interval along x (Angstroms)
-    double y_spacing;     ///< Node interval along y (Angstroms)
-    double z_spacing;     ///< Node interval along z (Angstroms)
+    double x_origin;    ///< Cartesian x of element 0 (Angstroms)
+    double y_origin;    ///< Cartesian y of element 0 (Angstroms)
+    double z_origin;    ///< Cartesian z of element 0 (Angstroms)
+    unsigned int x_dim; ///< Number of grid nodes along x
+    unsigned int y_dim; ///< Number of grid nodes along y
+    unsigned int z_dim; ///< Number of grid nodes along z
+    double x_spacing;   ///< Node interval along x (Angstroms)
+    double y_spacing;   ///< Node interval along y (Angstroms)
+    double z_spacing;   ///< Node interval along z (Angstroms)
 };
 
 /**
@@ -46,19 +46,19 @@ struct GridParams {
  * not have to guess it from the node count.
  */
 struct CellPeriods {
-    unsigned int x_period;  ///< Node intervals in one period along x
-    unsigned int y_period;  ///< Node intervals in one period along y
-    unsigned int z_period;  ///< Node intervals in one period along z
+    unsigned int x_period; ///< Node intervals in one period along x
+    unsigned int y_period; ///< Node intervals in one period along y
+    unsigned int z_period; ///< Node intervals in one period along z
 };
 
 /// Unit cell of a skew grid: a, b, c in Angstroms, alpha, beta, gamma in degrees.
 struct UnitCellParams {
-    double a;      ///< Cell edge a (Angstroms)
-    double b;      ///< Cell edge b (Angstroms)
-    double c;      ///< Cell edge c (Angstroms)
-    double alpha;  ///< Angle between b and c (degrees)
-    double beta;   ///< Angle between a and c (degrees)
-    double gamma;  ///< Angle between a and b (degrees)
+    double a;     ///< Cell edge a (Angstroms)
+    double b;     ///< Cell edge b (Angstroms)
+    double c;     ///< Cell edge c (Angstroms)
+    double alpha; ///< Angle between b and c (degrees)
+    double beta;  ///< Angle between a and c (degrees)
+    double gamma; ///< Angle between a and b (degrees)
 };
 
 /**
@@ -96,9 +96,8 @@ void grid_node_origin(const GridParams& gp, double& x, double& y, double& z);
  *
  * Values outside [0, n_i - 1] denote a point outside the grid.
  */
-void grid_fractional_index(const GridParams& gp,
-                           double x, double y, double z,
-                           double& fx, double& fy, double& fz);
+void grid_fractional_index(const GridParams& gp, double x, double y, double z, double& fx,
+                           double& fy, double& fz);
 
 /**
  * @brief True when (x, y, z) lies within the node span on all three axes.
@@ -144,9 +143,8 @@ bool grid_contains(const GridParams& gp, double x, double y, double z);
  *        for a non-finite coordinate.
  * @return Interpolated density value.
  */
-double interpolate_density_at(const GridParams& gp, const float* values,
-                              double x, double y, double z,
-                              double default_value = 0.0);
+double interpolate_density_at(const GridParams& gp, const float* values, double x, double y,
+                              double z, double default_value = 0.0);
 
 /**
  * @brief Throw unless each cell edge is a whole number of node intervals, and
@@ -216,8 +214,8 @@ double interpolate_density_at(const GridParams& gp, const float* values,
  *         allowance is, where it stops widening, and what that costs a grid far
  *         from the Cartesian origin.
  */
-CellPeriods require_commensurate_cell(const GridParams& gp,
-                                      double cell_a, double cell_b, double cell_c);
+CellPeriods require_commensurate_cell(const GridParams& gp, double cell_a, double cell_b,
+                                      double cell_c);
 
 /**
  * @brief Periodic trilinear interpolation at a point, from derived geometry.
@@ -262,10 +260,9 @@ CellPeriods require_commensurate_cell(const GridParams& gp,
  *         a lattice it never had, so the caller is told rather than handed a
  *         plausible wrong number.
  */
-double interpolate_density_periodic_at(const GridParams& gp, const float* values,
-                                       double x, double y, double z,
-                                       double cell_a, double cell_b, double cell_c,
-                                       double default_value = 0.0);
+double interpolate_density_periodic_at(const GridParams& gp, const float* values, double x,
+                                       double y, double z, double cell_a, double cell_b,
+                                       double cell_c, double default_value = 0.0);
 
 /**
  * @brief True when two grids describe the same sampling of the same region.
@@ -280,8 +277,7 @@ double interpolate_density_periodic_at(const GridParams& gp, const float* values
  * @param tol Relative tolerance with unit floor (default 1e-6).
  * @throws GridError, CellError As get_grid_params, for either operand.
  */
-bool same_grid_geometry(const OESystem::OESkewGrid& lhs,
-                        const OESystem::OESkewGrid& rhs,
+bool same_grid_geometry(const OESystem::OESkewGrid& lhs, const OESystem::OESkewGrid& rhs,
                         double tol = 1e-6);
 
 /**
@@ -321,8 +317,7 @@ void vector_to_grid(const std::vector<double>& values, OESystem::OESkewGrid& gri
  * @return Interpolated density value.
  * @throws GridError, CellError As get_grid_params.
  */
-double interpolate_density(const OESystem::OESkewGrid& grid,
-                           double x, double y, double z,
+double interpolate_density(const OESystem::OESkewGrid& grid, double x, double y, double z,
                            double default_value = 0.0);
 
 /**
@@ -338,11 +333,9 @@ double interpolate_density(const OESystem::OESkewGrid& grid,
  * @return Vector of interpolated values.
  * @throws GridError, CellError As get_grid_params.
  */
-std::vector<double> interpolate_density_batch(
-    const OESystem::OESkewGrid& grid,
-    const std::vector<double>& points,
-    size_t num_points,
-    double default_value = 0.0);
+std::vector<double> interpolate_density_batch(const OESystem::OESkewGrid& grid,
+                                              const std::vector<double>& points, size_t num_points,
+                                              double default_value = 0.0);
 
 /**
  * @brief Periodic-aware trilinear interpolation at a Cartesian point.
@@ -369,11 +362,9 @@ std::vector<double> interpolate_density_batch(
  *         `n_i` or `n_i - 1` of that axis's node intervals, to within the
  *         allowance require_commensurate_cell makes for float node coordinates.
  */
-double interpolate_density_periodic(
-    const OESystem::OESkewGrid& grid,
-    double x, double y, double z,
-    double cell_a, double cell_b, double cell_c,
-    double default_value = 0.0);
+double interpolate_density_periodic(const OESystem::OESkewGrid& grid, double x, double y, double z,
+                                    double cell_a, double cell_b, double cell_c,
+                                    double default_value = 0.0);
 
 /**
  * @brief Batch periodic-aware trilinear interpolation at multiple points.
@@ -394,12 +385,11 @@ double interpolate_density_periodic(
  *         `n_i` or `n_i - 1` of that axis's node intervals, to within the
  *         allowance require_commensurate_cell makes for float node coordinates.
  */
-std::vector<double> interpolate_density_periodic_batch(
-    const OESystem::OESkewGrid& grid,
-    const std::vector<double>& points,
-    size_t num_points,
-    double cell_a, double cell_b, double cell_c,
-    double default_value = 0.0);
+std::vector<double> interpolate_density_periodic_batch(const OESystem::OESkewGrid& grid,
+                                                       const std::vector<double>& points,
+                                                       size_t num_points, double cell_a,
+                                                       double cell_b, double cell_c,
+                                                       double default_value = 0.0);
 
 /**
  * @brief Collect grid element indices within a sphere.
@@ -414,10 +404,9 @@ std::vector<double> interpolate_density_periodic_batch(
  * @param radius Search radius in Angstroms.
  * @return Vector of grid element indices.
  */
-std::vector<unsigned int> get_atom_grid_points(
-    const OESystem::OESkewGrid& grid,
-    double x, double y, double z, double radius);
+std::vector<unsigned int> get_atom_grid_points(const OESystem::OESkewGrid& grid, double x, double y,
+                                               double z, double radius);
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid
 
-#endif  // VALLIS_GRID_GRID_H
+#endif // VALLIS_GRID_GRID_H

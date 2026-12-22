@@ -2,6 +2,7 @@
 #include "vallis/chem/grid/error.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <limits>
@@ -44,8 +45,8 @@ double ParseNumber(const std::string& text, const std::string& component, size_t
     // decimal with an optional exponent.
     const std::string token = text.substr(0, consumed);
     for (const char ch : token) {
-        if (!std::isdigit(static_cast<unsigned char>(ch)) && ch != '.' && ch != 'e' &&
-            ch != 'E' && ch != '+' && ch != '-') {
+        if (!std::isdigit(static_cast<unsigned char>(ch)) && ch != '.' && ch != 'e' && ch != 'E' &&
+            ch != '+' && ch != '-') {
             throw SymOpError("Malformed number in symmetry operator component: " + component);
         }
     }
@@ -63,7 +64,7 @@ void ParseComponent(const std::string& component, const int row, std::array<doub
     double trans = 0.0;
     size_t pos = 0;
     double sign = 1.0;
-    bool axis_seen[3] = {false, false, false};
+    std::array<bool, 3> axis_seen = {false, false, false};
     // 'sign' alone cannot tell a leading '-' from a stray one: it is just a
     // multiplier the next term happens to pick up. These two flags record the
     // grammar state the multiplier does not -- whether a sign is still owed a term,
@@ -76,8 +77,7 @@ void ParseComponent(const std::string& component, const int row, std::array<doub
 
         if (ch == '+' || ch == '-') {
             if (pending_sign) {
-                throw SymOpError("Consecutive signs in symmetry operator component: " +
-                                 component);
+                throw SymOpError("Consecutive signs in symmetry operator component: " + component);
             }
             sign = (ch == '-') ? -1.0 : 1.0;
             pending_sign = true;
@@ -99,9 +99,9 @@ void ParseComponent(const std::string& component, const int row, std::array<doub
             // hexagonal operators such as "x-y,x,z" legitimately populate two columns.
             const int axis = (ch == 'x' || ch == 'X') ? 0 : (ch == 'y' || ch == 'Y') ? 1 : 2;
             if (axis_seen[axis]) {
-                throw SymOpError("Axis '" + std::string(1, ch) +
-                                 "' appears more than once in symmetry operator component: " +
-                                 component);
+                throw SymOpError(
+                    "Axis '" + std::string(1, ch) +
+                    "' appears more than once in symmetry operator component: " + component);
             }
             axis_seen[axis] = true;
             R[row * 3 + axis] = sign;
@@ -109,8 +109,8 @@ void ParseComponent(const std::string& component, const int row, std::array<doub
             ++pos;
             pending_sign = false;
             saw_term = true;
-        // The <cctype> classifiers are only defined for values representable as
-        // unsigned char; a negative char is undefined behavior.
+            // The <cctype> classifiers are only defined for values representable as
+            // unsigned char; a negative char is undefined behavior.
         } else if (std::isdigit(static_cast<unsigned char>(ch)) || ch == '.') {
             // Same term-boundary rule as the axis branch: "x.5" and "x1/2" would otherwise
             // both become x+1/2.
@@ -158,7 +158,7 @@ void ParseComponent(const std::string& component, const int row, std::array<doub
     t[row] = trans;
 }
 
-}  // namespace
+} // namespace
 
 SymOp::SymOp(std::array<double, 9> rotation, std::array<double, 3> translation)
     : R(rotation), t(translation) {}
@@ -219,17 +219,14 @@ std::vector<SymOp> SymOp::ParseAll(const std::string& text) {
 }
 
 std::array<double, 3> SymOp::Apply(const double u, const double v, const double w) const {
-    return {
-        R[0] * u + R[1] * v + R[2] * w + t[0],
-        R[3] * u + R[4] * v + R[5] * w + t[1],
-        R[6] * u + R[7] * v + R[8] * w + t[2]
-    };
+    return {R[0] * u + R[1] * v + R[2] * w + t[0], R[3] * u + R[4] * v + R[5] * w + t[1],
+            R[6] * u + R[7] * v + R[8] * w + t[2]};
 }
 
 std::string SymOp::ToString() const {
     // Reconstruct triplet notation from matrix + translation
     std::ostringstream oss;
-    const char* axes[] = {"x", "y", "z"};
+    std::array axes = {"x", "y", "z"};
 
     for (int row = 0; row < 3; ++row) {
         if (row > 0) oss << ",";
@@ -321,12 +318,8 @@ std::string SymOp::ToString() const {
     return oss.str();
 }
 
-bool SymOp::operator==(const SymOp& other) const {
-    return R == other.R && t == other.t;
-}
+bool SymOp::operator==(const SymOp& other) const { return R == other.R && t == other.t; }
 
-bool SymOp::operator!=(const SymOp& other) const {
-    return !(*this == other);
-}
+bool SymOp::operator!=(const SymOp& other) const { return !(*this == other); }
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid

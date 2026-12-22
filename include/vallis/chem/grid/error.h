@@ -16,8 +16,7 @@ namespace vallis::chem::grid {
  */
 class GridError : public std::runtime_error {
 public:
-    explicit GridError(const std::string& message)
-        : std::runtime_error(message) {}
+    explicit GridError(const std::string& message) : std::runtime_error(message) {}
 };
 
 /**
@@ -25,8 +24,7 @@ public:
  */
 class SymOpError : public std::runtime_error {
 public:
-    explicit SymOpError(const std::string& message)
-        : std::runtime_error(message) {}
+    explicit SymOpError(const std::string& message) : std::runtime_error(message) {}
 };
 
 /// Thrown when unit-cell parameters are geometrically invalid or describe a
@@ -36,6 +34,6 @@ public:
     explicit CellError(const std::string& message) : std::runtime_error(message) {}
 };
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid
 
-#endif  // VALLIS_GRID_ERROR_H
+#endif // VALLIS_GRID_ERROR_H

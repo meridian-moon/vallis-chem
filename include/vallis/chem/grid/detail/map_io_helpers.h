@@ -21,10 +21,9 @@ constexpr int TEMPORARY_NAME_ATTEMPTS = 8;
 ///
 /// @throws GridError naming @p dest if the create fails for a reason other
 ///         than an existing entry, or once every draw has collided.
-std::filesystem::path reserve_temporary_sibling(
-    const std::filesystem::path& dest,
-    const std::function<unsigned int()>& entropy);
+std::filesystem::path reserve_temporary_sibling(const std::filesystem::path& dest,
+                                                const std::function<unsigned int()>& entropy);
 
-}  // namespace vallis::chem::grid::detail
+} // namespace vallis::chem::grid::detail
 
-#endif  // VALLIS_GRID_DETAIL_MAP_IO_HELPERS_H
+#endif // VALLIS_GRID_DETAIL_MAP_IO_HELPERS_H

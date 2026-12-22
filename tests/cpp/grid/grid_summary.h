@@ -75,6 +75,6 @@ inline void ExpectPinned(double actual, double pinned) {
     EXPECT_NEAR(actual, pinned, PIN_RELATIVE_TOLERANCE * scale);
 }
 
-}  // namespace vallis::chem::grid::test
+} // namespace vallis::chem::grid::test
 
-#endif  // VALLIS_GRID_TESTS_GRID_SUMMARY_H
+#endif // VALLIS_GRID_TESTS_GRID_SUMMARY_H

@@ -2,6 +2,7 @@
 #define VALLIS_GRID_TESTS_FIXTURES_H
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -18,11 +19,12 @@
 namespace vallis::chem::grid::test {
 
 /// Build a single-atom molecule with one residue, positioned at (x, y, z).
-static inline OEChem::OEGraphMol MakeAtomMol(unsigned int atomic_num, double x, double y, double z) {
+static inline OEChem::OEGraphMol MakeAtomMol(unsigned int atomic_num, double x, double y,
+                                             double z) {
     OEChem::OEGraphMol mol;
     OEChem::OEAtomBase* atom = mol.NewAtom(atomic_num);
-    const double coords[3] = {x, y, z};
-    mol.SetCoords(atom, coords);
+    const std::array<double, 3> coords = {x, y, z};
+    mol.SetCoords(atom, coords.data());
 
     OEChem::OEResidue residue;
     residue.SetName("LIG");
@@ -53,15 +55,15 @@ static inline OEChem::OEGraphMol MakeAtomMol(unsigned int atomic_num, double x, 
 /// SetDim must precede any GetValues() call: the value array does not exist
 /// until the dimensions are known.
 static inline OESystem::OESkewGrid MakeEmptyGrid(double half_width, double spacing) {
-    const unsigned int n =
-        static_cast<unsigned int>(std::lround(2.0 * half_width / spacing)) + 1u;
+    const unsigned int n = static_cast<unsigned int>(std::lround(2.0 * half_width / spacing)) + 1u;
     OESystem::OESkewGrid grid;
-    const float edge = static_cast<float>(n * spacing);
-    const float mid = static_cast<float>(-half_width + (n - 1) * spacing / 2.0);
+    const auto edge = static_cast<float>(n * spacing);
+    const auto mid = static_cast<float>(-half_width + (n - 1) * spacing / 2.0);
     // A silently rejected geometry call would leave a grid that still reads
     // plausibly but sits somewhere else, which would move every pin at once with
     // nothing pointing at the cause. Fail loudly instead.
-    if (!grid.SetDim(n, n, n) || !grid.SetUnitCell(edge, edge, edge, 90.0f, 90.0f, 90.0f, n, n, n) ||
+    if (!grid.SetDim(n, n, n) ||
+        !grid.SetUnitCell(edge, edge, edge, 90.0f, 90.0f, 90.0f, n, n, n) ||
         !grid.SetMid(mid, mid, mid)) {
         throw std::invalid_argument("MakeEmptyGrid: the skew carrier rejected the geometry");
     }
@@ -138,11 +140,12 @@ static inline OESystem::OESkewGrid MakeRampGrid(double half_width, double spacin
 ///
 /// The geometry is set explicitly and the setters are checked for the same reasons as in
 /// `MakeEmptyGrid` above, including throwing rather than using `ASSERT_*`.
-static inline OESystem::OESkewGrid MakeAnisotropicGaussianGrid(
-    double cx, double cy, double cz, double sigma, double edge,
-    unsigned int nx, unsigned int ny, unsigned int nz) {
+static inline OESystem::OESkewGrid MakeAnisotropicGaussianGrid(double cx, double cy, double cz,
+                                                               double sigma, double edge,
+                                                               unsigned int nx, unsigned int ny,
+                                                               unsigned int nz) {
     OESystem::OESkewGrid grid;
-    const float cell_edge = static_cast<float>(edge);
+    const auto cell_edge = static_cast<float>(edge);
     if (!grid.SetDim(nx, ny, nz) ||
         !grid.SetUnitCell(cell_edge, cell_edge, cell_edge, 90.0f, 90.0f, 90.0f, nx, ny, nz) ||
         !grid.SetMid(0.0f, 0.0f, 0.0f)) {
@@ -161,8 +164,8 @@ static inline OESystem::OESkewGrid MakeAnisotropicGaussianGrid(
 }
 
 /// Return (grid, -grid). Used to assert that RSCC of exact anticorrelation is -1.
-static inline std::pair<OESystem::OESkewGrid, OESystem::OESkewGrid>
-MakeNegatedPair(const OESystem::OESkewGrid& grid) {
+static inline std::pair<OESystem::OESkewGrid, OESystem::OESkewGrid> MakeNegatedPair(
+    const OESystem::OESkewGrid& grid) {
     OESystem::OESkewGrid negated(grid);
     float* values = negated.GetValues();
     for (unsigned int i = 0; i < negated.GetSize(); ++i) {
@@ -171,6 +174,6 @@ MakeNegatedPair(const OESystem::OESkewGrid& grid) {
     return {OESystem::OESkewGrid(grid), negated};
 }
 
-}  // namespace vallis::chem::grid::test
+} // namespace vallis::chem::grid::test
 
-#endif  // VALLIS_GRID_TESTS_FIXTURES_H
+#endif // VALLIS_GRID_TESTS_FIXTURES_H

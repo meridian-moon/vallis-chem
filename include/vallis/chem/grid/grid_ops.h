@@ -16,10 +16,10 @@ namespace vallis::chem::grid {
  * @brief Supported grid combination operations.
  */
 enum class MapOp {
-    ADD,       ///< Element-wise addition
-    SUBTRACT,  ///< Element-wise subtraction
-    MIN,       ///< Element-wise minimum
-    MAX        ///< Element-wise maximum
+    ADD,      ///< Element-wise addition
+    SUBTRACT, ///< Element-wise subtraction
+    MIN,      ///< Element-wise minimum
+    MAX       ///< Element-wise maximum
 };
 
 /**
@@ -48,11 +48,9 @@ void scale_map(OESystem::OESkewGrid& grid, double factor);
  *         same_grid_geometry raises here where OEGridSameGeometry returned
  *         false for a grid it could not compare.
  */
-OESystem::OESkewGrid* combine_maps(
-    const OESystem::OESkewGrid& lhs,
-    const OESystem::OESkewGrid& rhs,
-    MapOp op);
+OESystem::OESkewGrid* combine_maps(const OESystem::OESkewGrid& lhs, const OESystem::OESkewGrid& rhs,
+                                   MapOp op);
 
-}  // namespace vallis::chem::grid
+} // namespace vallis::chem::grid
 
-#endif  // VALLIS_GRID_GRID_OPS_H
+#endif // VALLIS_GRID_GRID_OPS_H

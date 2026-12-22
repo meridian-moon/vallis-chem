@@ -221,7 +221,7 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -396,6 +396,14 @@ set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/value.cpp
 )
 
+set(VALLIS_CHEM_grid_SOURCES
+    src/grid/grid.cpp
+    src/grid/grid_ops.cpp
+    src/grid/map_io.cpp
+    src/grid/symop.cpp
+    src/grid/unit_cell.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 set(VALLIS_CHEM_ARROW_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
@@ -525,6 +533,16 @@ target_link_libraries(vallis_chem
 )
 
 vallis_link_arrow_private(vallis_chem)
+
+# GCC 8's libstdc++ keeps std::filesystem in a separate archive; GCC 9 folded
+# it into libstdc++ proper. grid's map I/O uses std::filesystem, and a shared
+# object may leave symbols unresolved that an executable may not, so without
+# this a GCC 8 wheel links and then fails at import with an undefined
+# std::filesystem symbol. PUBLIC because grid's detail header exposes
+# std::filesystem::path to whatever links libvallis_chem.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9)
+    target_link_libraries(vallis_chem PUBLIC stdc++fs)
+endif()
 
 # OpenEye pulls in windows.h, whose wingdi.h defines an ERROR macro that breaks
 # Severity::ERROR and Status::ERROR where health's .cpp files name them after

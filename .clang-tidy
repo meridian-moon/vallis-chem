@@ -29,7 +29,7 @@ Checks: >
   -modernize-use-ranges,
   -performance-no-int-to-ptr
 WarningsAsErrors: ''
-HeaderFilterRegex: '.*/(include/vallis/chem/(health|io|annotation|select|fingerprint|descriptor|similarity)(\.h|/.*)|src/(health|io|annotation|select|fingerprint|descriptor|similarity|detail)/.*|tests/cpp/(health|io|annotation|select|fingerprint|descriptor|similarity)/.*)'
+HeaderFilterRegex: '.*/(include/vallis/chem/(health|io|annotation|select|fingerprint|descriptor|similarity|grid)(\.h|/.*)|src/(health|io|annotation|select|fingerprint|descriptor|similarity|grid|detail)/.*|tests/cpp/(health|io|annotation|select|fingerprint|descriptor|similarity|grid)/.*)'
 ExcludeHeaderFilterRegex: '.*/include/vallis/chem/descriptor/detail/kallisto_data\.h'
 FormatStyle: file
 CheckOptions:

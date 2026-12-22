@@ -1,7 +1,8 @@
 #include <gtest/gtest.h>
-#include "vallis/chem/grid/symop.h"
 #include "vallis/chem/grid/error.h"
+#include "vallis/chem/grid/symop.h"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -13,9 +14,9 @@ TEST(SymOpTest, ParseIdentity) {
     auto op = SymOp::Parse("x,y,z");
 
     // Rotation should be identity
-    EXPECT_NEAR(op.R[0], 1.0, 1e-10);  // R[0][0]
-    EXPECT_NEAR(op.R[4], 1.0, 1e-10);  // R[1][1]
-    EXPECT_NEAR(op.R[8], 1.0, 1e-10);  // R[2][2]
+    EXPECT_NEAR(op.R[0], 1.0, 1e-10); // R[0][0]
+    EXPECT_NEAR(op.R[4], 1.0, 1e-10); // R[1][1]
+    EXPECT_NEAR(op.R[8], 1.0, 1e-10); // R[2][2]
 
     // Off-diagonal should be zero
     EXPECT_NEAR(op.R[1], 0.0, 1e-10);
@@ -121,10 +122,10 @@ TEST(SymOpTest, StillAcceptsTrigonalAndHexagonalOperators) {
     // rejects a repeated axis, which is a different and much narrower claim.
     // Tightening it to one-per-row would silently lose every trigonal and
     // hexagonal setting, so pin the distinction rather than leave it to a comment.
-    EXPECT_NO_THROW(SymOp::Parse("x-y,x,z"));      // P3, 3+ about c
-    EXPECT_NO_THROW(SymOp::Parse("-y,x-y,z"));     // P3, 3- about c
-    EXPECT_NO_THROW(SymOp::Parse("y-x,-x,z"));     // P6, 6- about c
-    EXPECT_NO_THROW(SymOp::Parse("-x+y,-x,z+1/3"));  // P3(1), screw component
+    EXPECT_NO_THROW(SymOp::Parse("x-y,x,z"));       // P3, 3+ about c
+    EXPECT_NO_THROW(SymOp::Parse("-y,x-y,z"));      // P3, 3- about c
+    EXPECT_NO_THROW(SymOp::Parse("y-x,-x,z"));      // P6, 6- about c
+    EXPECT_NO_THROW(SymOp::Parse("-x+y,-x,z+1/3")); // P3(1), screw component
 
     // The rotation really is populated, not silently dropped: "x-y,x,z" sends
     // (u, v, w) to (u - v, u, w).
@@ -141,13 +142,12 @@ TEST(SymOpTest, RepresentativeOperatorsRoundTripThroughToString) {
     // the translations this list does not reach. Compare the operators themselves,
     // not two ToString() outputs: string equality survives information lost in the
     // FIRST serialization, because the second serialization loses it identically.
-    const char* operators[] = {"x,y,z", "-x,-y,z", "y,x,-z", "-x,y+1/2,-z+1/2",
-                               "1/2-x,1/2+y,-z", "x-y,x,z", "-y,x-y,z+1/3"};
+    std::array operators = {"x,y,z",          "-x,-y,z", "y,x,-z",      "-x,y+1/2,-z+1/2",
+                            "1/2-x,1/2+y,-z", "x-y,x,z", "-y,x-y,z+1/3"};
     for (const char* text : operators) {
         SymOp first = SymOp::Parse(text);
         SymOp second = SymOp::Parse(first.ToString());
-        EXPECT_TRUE(first == second) << "input: " << text
-                                     << " serialized as " << first.ToString();
+        EXPECT_TRUE(first == second) << "input: " << text << " serialized as " << first.ToString();
     }
 }
 
@@ -182,9 +182,9 @@ TEST(SymOpTest, RejectsZeroDenominator) {
 TEST(SymOpTest, RejectsMalformedSignSequences) {
     // The loop carried 'sign' as mutable state with no record of whether a term was
     // owed, so a sign with nothing to apply to was silently absorbed.
-    EXPECT_THROW(SymOp::Parse("--x,y,z"), SymOpError);  // parsed as -x
-    EXPECT_THROW(SymOp::Parse("x+,y,z"), SymOpError);   // trailing '+' discarded
-    EXPECT_THROW(SymOp::Parse(",y,z"), SymOpError);     // empty component, all-zero row
+    EXPECT_THROW(SymOp::Parse("--x,y,z"), SymOpError); // parsed as -x
+    EXPECT_THROW(SymOp::Parse("x+,y,z"), SymOpError);  // trailing '+' discarded
+    EXPECT_THROW(SymOp::Parse(",y,z"), SymOpError);    // empty component, all-zero row
 }
 
 TEST(SymOpTest, StillAcceptsAPureTranslationComponent) {
@@ -225,9 +225,9 @@ TEST(SymOpTest, EverySerializedOperatorReparses) {
     // "0,y,z" because of ToString's 1e-10 suppression threshold, so it reparses
     // successfully but not to an equal operator. Exact round-tripping is pinned
     // separately by UnusualTranslationsRoundTripExactly.
-    const char* operators[] = {"0,y,z",  "0,0,0",      "-0,y,z",      "1e-11,y,z",
-                               "1/2,y,z", "3,y,z",     "x,y,z",       "-x,-y,z",
-                               "x-y,x,z", "-y,x-y,z+1/3", "x+1/13,y,z", "x-1/2,y,z"};
+    std::array operators = {"0,y,z",   "0,0,0",        "-0,y,z",     "1e-11,y,z",
+                            "1/2,y,z", "3,y,z",        "x,y,z",      "-x,-y,z",
+                            "x-y,x,z", "-y,x-y,z+1/3", "x+1/13,y,z", "x-1/2,y,z"};
     for (const char* text : operators) {
         const SymOp op = SymOp::Parse(text);
         const std::string serialized = op.ToString();
@@ -246,12 +246,11 @@ TEST(SymOpTest, PureTranslationComponentsRoundTripExactly) {
     // other test serializes one -- StillAcceptsAPureTranslationComponent parses without
     // serializing, and every operator in the two round-trip samples has a rotation
     // coefficient in each row carrying a translation.
-    const char* operators[] = {"1/2,y,z", "3,y,z", "-1/2,y,z"};
+    std::array operators = {"1/2,y,z", "3,y,z", "-1/2,y,z"};
     for (const char* text : operators) {
         const SymOp first = SymOp::Parse(text);
         const SymOp second = SymOp::Parse(first.ToString());
-        EXPECT_TRUE(first == second) << "input: " << text
-                                     << " serialized as " << first.ToString();
+        EXPECT_TRUE(first == second) << "input: " << text << " serialized as " << first.ToString();
     }
 }
 
@@ -263,15 +262,13 @@ TEST(SymOpTest, LargeTranslationsRoundTripWithoutIntegerOverflow) {
     // EverySerializedOperatorReparses stays green -- only exact equality detects it.
     // The two values below the boundary are controls: they must keep using the fraction
     // path rather than being pushed onto the decimal fallback by an over-broad guard.
-    const char* operators[] = {"x+1073741822,y,z", "x+1073741823,y,z",
-                               "x+1073741824,y,z", "x+1073741825,y,z",
-                               "x+2147483647,y,z", "x+1e20,y,z",
-                               "x-1e20,y,z",       "1e20,y,z"};
+    std::array operators = {"x+1073741822,y,z", "x+1073741823,y,z", "x+1073741824,y,z",
+                            "x+1073741825,y,z", "x+2147483647,y,z", "x+1e20,y,z",
+                            "x-1e20,y,z",       "1e20,y,z"};
     for (const char* text : operators) {
         const SymOp first = SymOp::Parse(text);
         const SymOp second = SymOp::Parse(first.ToString());
-        EXPECT_TRUE(first == second) << "input: " << text
-                                     << " serialized as " << first.ToString();
+        EXPECT_TRUE(first == second) << "input: " << text << " serialized as " << first.ToString();
     }
 }
 
@@ -282,8 +279,8 @@ TEST(SymOpTest, NegativeNearZeroTranslationsSerializeWithASeparator) {
     // does not survive the cast of -0.0 to int). "x-1e-9,y,z" served as "x0/2,y,z", which
     // the term-boundary rule added at f8bedfc rejects -- the serializer emitting a string
     // its own parser refuses.
-    const char* operators[] = {"x-1e-9,y,z", "x-2e-10,y,z", "x-1e-9,y-1e-9,z-1e-9",
-                               "y-1e-9,x,z", "x-y-1e-9,x,z"};
+    std::array operators = {"x-1e-9,y,z", "x-2e-10,y,z", "x-1e-9,y-1e-9,z-1e-9", "y-1e-9,x,z",
+                            "x-y-1e-9,x,z"};
     for (const char* text : operators) {
         const SymOp op = SymOp::Parse(text);
         const std::string serialized = op.ToString();
@@ -302,12 +299,13 @@ TEST(SymOpTest, EveryTranslationMagnitudeAndSignRoundTrips) {
     // select different branches -- suppressed, fraction, near-fraction, decimal, int-range
     // boundary, non-finite-product -- in both signs and in three row shapes, because the
     // round-6 defect only appears when a translation follows an already-emitted term.
-    const double magnitudes[] = {
-        1e-11, 1e-10, 2e-10, 1e-9, 5e-9, 1e-8, 1e-7, 1e-3,
-        1.0 / 12, 1.0 / 6, 1.0 / 4, 1.0 / 3, 0.5, 2.0 / 3, 0.75, 1.0 / 13,
-        1.0, 1.5, 3.0, 1e6, 1073741823.0, 1073741824.0, 2147483647.0, 1e20,
-        std::numeric_limits<double>::max()};
-    const char* prefixes[] = {"", "x", "x-y"};
+    const std::array magnitudes = {
+        1e-11,        1e-10,        2e-10,        1e-9,     5e-9,
+        1e-8,         1e-7,         1e-3,         1.0 / 12, 1.0 / 6,
+        1.0 / 4,      1.0 / 3,      0.5,          2.0 / 3,  0.75,
+        1.0 / 13,     1.0,          1.5,          3.0,      1e6,
+        1073741823.0, 1073741824.0, 2147483647.0, 1e20,     std::numeric_limits<double>::max()};
+    std::array prefixes = {"", "x", "x-y"};
 
     for (const double magnitude : magnitudes) {
         for (const double sign : {1.0, -1.0}) {
