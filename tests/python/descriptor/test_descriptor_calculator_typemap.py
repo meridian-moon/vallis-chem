@@ -143,11 +143,13 @@ def test_calculate_batch_oversized_sequence_does_not_abort():
     this sequence, whose first ``__getitem__`` raises ``IndexError``, gives an
     empty batch. A catchable Python exception is also acceptable; an abort is not.
     """
-    repo_python = Path(__file__).resolve().parents[3] / "python"
+    import vallis.chem
+
+    # The child imports the package this test imported, which is the installed
+    # wheel in CI; the checkout's python/ directory has no built extensions there.
+    package_root = str(Path(vallis.chem.__file__).resolve().parents[2])
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(
-        [str(repo_python), env["PYTHONPATH"]] if env.get("PYTHONPATH") else [str(repo_python)]
-    )
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [package_root, env.get("PYTHONPATH")]))
 
     result = subprocess.run(
         [sys.executable, "-c", _OVERSIZED_CHILD],
