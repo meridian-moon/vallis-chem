@@ -162,6 +162,7 @@ if(NOT TARGET OpenEye::OEMolProp)
                 file(GLOB _VALLIS_CHEM_VERSIONED_OEMOLPROP
                     "${_VALLIS_CHEM_OEMOLPROP_SEARCH_PATH}/liboemolprop-*.dylib"
                     "${_VALLIS_CHEM_OEMOLPROP_SEARCH_PATH}/liboemolprop-*.so"
+                    "${_VALLIS_CHEM_OEMOLPROP_SEARCH_PATH}/oemolprop-*.dll"
                 )
                 if(_VALLIS_CHEM_VERSIONED_OEMOLPROP)
                     list(GET _VALLIS_CHEM_VERSIONED_OEMOLPROP 0 OEMOLPROP_LIBRARY)
@@ -181,7 +182,28 @@ if(NOT TARGET OpenEye::OEMolProp)
         message(FATAL_ERROR
             "OpenEye OEMolProp library is required for Mordred-compatible descriptors.")
     endif()
-    add_library(OpenEye::OEMolProp UNKNOWN IMPORTED)
+    # A Windows shared build links the wheel's DLL the way FindOpenEye links
+    # its own targets: a SHARED IMPORTED target whose import library is
+    # generated from the DLL's export table. The SDK's oemolprop.lib is a
+    # static archive and cannot be mixed with the other toolkits' DLLs.
+    if(WIN32 AND OPENEYE_USE_SHARED)
+        if(NOT OEMOLPROP_LIBRARY MATCHES "\\.dll$")
+            message(FATAL_ERROR
+                "A Windows shared build links OEMolProp from the openeye-toolkits "
+                "wheel, but no oemolprop-*.dll was found (found ${OEMOLPROP_LIBRARY}).")
+        endif()
+        openeye_generate_import_library(
+            DLL "${OEMOLPROP_LIBRARY}"
+            OUTPUT_DIR "${OPENEYE_IMPLIB_DIR}"
+            OUTPUT_VARIABLE _VALLIS_CHEM_OEMOLPROP_IMPLIB
+        )
+        add_library(OpenEye::OEMolProp SHARED IMPORTED)
+        set_target_properties(OpenEye::OEMolProp PROPERTIES
+            IMPORTED_IMPLIB "${_VALLIS_CHEM_OEMOLPROP_IMPLIB}"
+        )
+    else()
+        add_library(OpenEye::OEMolProp UNKNOWN IMPORTED)
+    endif()
     set_target_properties(OpenEye::OEMolProp PROPERTIES
         IMPORTED_LOCATION "${OEMOLPROP_LIBRARY}"
         INTERFACE_INCLUDE_DIRECTORIES "${OPENEYE_INCLUDE_DIR}"
