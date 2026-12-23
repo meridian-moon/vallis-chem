@@ -607,6 +607,12 @@ Correction (2026-12-22), Task 18: the local user preset that inherits `tsan` nee
 - [ ] **Step 4: Run** `.venv/bin/python -m pytest tests/python/test_openeye_typemaps.py tests/python/select tests/python/io tests/python/test_cross_extension.py -q`; expect PASS.
 - [ ] **Step 5: Commit** — `fix: verify the OpenEye class and ownership before swapping a SWIG pointer`
 
+Correction (2026-12-22), Task 20: four details differ from the text above.
+- OpenEye's concrete molecule objects carry the wrapper names `_p_OEGraphMolWrapper`, `_p_OEMolWrapper` and `_p_OEQMolWrapper`, not `_p_OEChem__OEGraphMol`. These were confirmed at runtime on real objects, and the allowlists and tests use them. The mangled names are not in `oechem.py`. They come from the generated "Proxy of C++ X class" docstrings and the class hierarchy across the OpenEye modules.
+- `OE_CROSS_RUNTIME_REF_TYPEMAPS` and `OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS` now take the checker tag instead of a checker function name, so their `in` typemaps can reach each type's allowlist.
+- `build_in.i`, `io.i` and `fingerprint.i` also call `_vallis_extract_swig_ptr` and move to the shared allowlisted helper. `fingerprint.i` defines its `OEFingerPrint` checker with `DEFINE_OE_TYPE_CHECKER`, which is therefore no longer `#undef`'d after use.
+- The build's SWIG is 4.5.1. The `SwigPyObject` layout (`ptr`, `ty`, `own`) was confirmed against that runtime and against OpenEye's objects (`__basicsize__` 48).
+
 ### Task 21: Record the Selector and predicate-proxy decisions
 
 **Risk tier:** standard — creates a new benchmark script and records two decisions
