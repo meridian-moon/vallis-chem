@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "vallis/chem/detail/sequence/align.h"
+#include "vallis/chem/detail/sequence/matrices.h"
 #include "vallis/chem/detail/sequence/residue_codes.h"
 
 #include <oechem.h>
@@ -115,7 +116,7 @@ TEST(Aligner, AffineGapScoreIsOpenPlusExtend) {
     const std::string construct = "MKVLGHEW";
     int matches = 0;
     for (const char c : construct) {
-        matches += blosum62_score(c, c);
+        matches += matrix_score(Matrix::BLOSUM62, c, c);
     }
     auto r = align_semi_global("MKVLATGHEW", construct, 10, 1);
     EXPECT_EQ(r.score, matches - (10 + 1));
@@ -161,8 +162,8 @@ TEST(Aligner, GlobalModeChargesReferenceEndGaps) {
 }
 
 TEST(Aligner, UnknownLettersScoreAsX) {
-    EXPECT_EQ(blosum62_score('J', 'X'), blosum62_score('X', 'X'));
-    EXPECT_EQ(blosum62_score('W', 'W'), 11);
+    EXPECT_EQ(matrix_score(Matrix::BLOSUM62, 'J', 'X'), matrix_score(Matrix::BLOSUM62, 'X', 'X'));
+    EXPECT_EQ(matrix_score(Matrix::BLOSUM62, 'W', 'W'), 11);
     auto r = align_semi_global("MKX", "MKJ", 10, 1);
     ASSERT_EQ(r.runs.size(), 1u);
     EXPECT_EQ(r.runs[0].type, RunType::MATCH);
@@ -173,7 +174,8 @@ TEST(Aligner, MatrixIsSymmetric) {
     const std::string symbols = "ARNDCQEGHILKMFPSTWYVBZX*";
     for (const char a : symbols) {
         for (const char b : symbols) {
-            EXPECT_EQ(blosum62_score(a, b), blosum62_score(b, a)) << a << b;
+            EXPECT_EQ(matrix_score(Matrix::BLOSUM62, a, b), matrix_score(Matrix::BLOSUM62, b, a))
+                << a << b;
         }
     }
 }

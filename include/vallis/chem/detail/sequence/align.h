@@ -28,10 +28,9 @@ struct AlignmentResult {
     int score = 0;
 };
 
-/// \brief The BLOSUM62 score of two residue letters; any letter outside the matrix scores as `X`.
-int blosum62_score(char a, char b);
-
 /// \brief Align a construct to a reference with a Gotoh affine-gap dynamic programme.
+///
+/// Aligned residues score by BLOSUM62 (see matrix_score).
 ///
 /// A gap of length `k` costs `gap_open + (k - 1) * gap_extend`. With
 /// `free_reference_end_gaps`, reference residues before the first and after the last

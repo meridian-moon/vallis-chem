@@ -1,5 +1,6 @@
 add_executable(vallis_chem_sequence_tests
     test_aligner.cpp
+    test_matrices.cpp
     test_residue_codes.cpp
 )
 

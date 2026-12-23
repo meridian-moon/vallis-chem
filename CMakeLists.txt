@@ -436,7 +436,7 @@ set(VALLIS_CHEM_grid_SOURCES
 # them.
 set(VALLIS_CHEM_INTERNAL_SOURCES
     src/detail/sequence/align.cpp
-    src/detail/sequence/blosum62.cpp
+    src/detail/sequence/matrices.cpp
     src/detail/sequence/residue_codes.cpp
 )
 

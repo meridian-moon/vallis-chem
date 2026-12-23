@@ -1,4 +1,5 @@
 #include "vallis/chem/detail/sequence/align.h"
+#include "vallis/chem/detail/sequence/matrices.h"
 
 #include <algorithm>
 #include <array>
@@ -84,7 +85,8 @@ void fill(Matrices& matrices, std::string_view reference, std::string_view const
                 const int diagonal = best_of(matrices, i - 1, j - 1);
                 if (diagonal > NEG) {
                     matrices.At(State::MATCH, i, j) =
-                        diagonal + blosum62_score(reference[i - 1], construct[j - 1]);
+                        diagonal +
+                        matrix_score(Matrix::BLOSUM62, reference[i - 1], construct[j - 1]);
                 }
             }
             const bool reference_gap_allowed = i > 0 && (j > 0 || !free_reference_end_gaps);
@@ -112,7 +114,8 @@ void trace_back(const Matrices& matrices, std::string_view reference, std::strin
         const int here = matrices.At(state, i, j);
         if (state == State::MATCH) {
             reverse_steps.push_back(RunType::MATCH);
-            const int previous = here - blosum62_score(reference[i - 1], construct[j - 1]);
+            const int previous =
+                here - matrix_score(Matrix::BLOSUM62, reference[i - 1], construct[j - 1]);
             state = first_state_with(matrices, i - 1, j - 1, previous);
             --i;
             --j;
