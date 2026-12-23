@@ -272,9 +272,11 @@ def _run_kernel(
     elif kind == "compare":
         inputs = (query, _snapshot(library))
         sizes = (len(inputs[1]),)
-    else:
+    elif kind == "pdist":
         inputs = (_snapshot(library),)
         sizes = (len(inputs[0]),)
+    else:
+        raise ValueError(f"unknown kernel kind {kind!r}")
     output = np.empty(out_shape(*sizes), dtype=np.float64)
     call(inputs, _address(output), output.size)
     return output

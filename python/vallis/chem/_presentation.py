@@ -1,4 +1,4 @@
-"""Presentation helpers shared by the fingerprint and descriptor packages.
+"""Presentation helpers shared by the fingerprint, descriptor and similarity packages.
 
 Both packages put the same numpy views, Arrow methods and equality on their
 SWIG classes. The helpers live here so neither package imports another

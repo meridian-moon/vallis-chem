@@ -1147,7 +1147,8 @@ def _batch_getitem(self: Any, key: int | slice) -> Any:
 
 def _batch_to_dict(self: Any) -> dict[str, list[Any]]:
     """Return a column-oriented ``{name: [values...]}`` mapping."""
-    _batch_schema(self)
+    if not self._is_schema_backed():
+        raise TypeError("Legacy descriptor batches do not expose a descriptor schema.")
     return {name: list(self._column_values(name)) for name in _column_names(self)}
 
 
