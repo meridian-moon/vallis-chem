@@ -689,6 +689,8 @@ Correction (2026-12-22), decision 12 (Named constructors validate), Task 22: `Se
 - [ ] **Step 4: Run the annotation suite, expect PASS**
 - [ ] **Step 5: Commit** — `fix: normalise insertion codes and include blank alt locs in atom queries`
 
+Correction (2026-12-22), decision 27 (Header records on absent alt locs are skipped), Task 23: `annotate_from_header` has no skipped-record warning to count in, so a connection record whose atom names an absent alt loc is dropped silently, as symmetry-mate records already are, and `header.h` documents it. Adding a warning channel is out of scope. Insertion codes are normalised in comparison, hashing and index text as well as where keys are produced, because `ResidueKey` is brace-initialised in `construct.cpp` and `header.cpp` and its fields are writable from SWIG. JSON written back carries the upper-case code. `Header.AnnotationsResolveAgainstTheSameMolecule` now expects no unresolved targets for `1aho.cif.gz`.
+
 ### Task 24: AnnotationSet indexes, bulk add and merge cases
 
 **Risk tier:** standard — index structures behind every query
