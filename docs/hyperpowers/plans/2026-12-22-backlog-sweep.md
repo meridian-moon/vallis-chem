@@ -563,6 +563,8 @@ Run: `cmake --preset local-tsan && cmake --build --preset local-tsan --target va
 Expected: no ThreadSanitizer report from a vallis-chem frame. If reports name only OpenEye library frames, add `tests/cpp/tsan.supp` with `called_from_lib:liboe*` lines, point the preset's `TSAN_OPTIONS` note in the README at it, and rerun clean.
 - [ ] **Step 5: Commit** — `fix: initialise the select tags once and add a ThreadSanitizer preset`
 
+Correction (2026-12-22), Task 18: the local user preset that inherits `tsan` needs `Python3_EXECUTABLE` as well as `OPENEYE_ROOT`. `FindOpenEyePython` runs even when `VALLIS_CHEM_BUILD_PYTHON=OFF`. The README's tsan note says so. The TSan run was clean without a suppression file, so `tests/cpp/tsan.supp` is not added.
+
 ### Task 19: Split the select test file by language area
 
 **Risk tier:** low — test-only move
