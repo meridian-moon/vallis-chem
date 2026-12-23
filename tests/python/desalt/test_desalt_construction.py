@@ -63,6 +63,13 @@ def test_empty_salt_path_raises_pattern_file_error():
         desalt.Desalter(salt_file="")
 
 
+@pytest.mark.parametrize("argument", ["salt_file", "solvent_file"])
+def test_embedded_nul_raises_pattern_file_error(argument, one_pattern_file):
+    # The part before the NUL names a valid file, so a path cut there would load.
+    with pytest.raises(desalt.PatternFileError):
+        desalt.Desalter(**{argument: f"{one_pattern_file}\0-x"})
+
+
 def test_flags_take_truthy_values():
     d = desalt.Desalter(strip_solvents=1, aggressive="yes")
     assert (d.pattern_count, d.aggressive) == (148, True)

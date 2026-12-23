@@ -4,6 +4,7 @@
 
 #include "bundled_patterns.h"
 
+#include <cstddef>
 #include <fstream>
 #include <istream>
 #include <sstream>
@@ -74,9 +75,25 @@ std::vector<SaltPattern> parse_salt_patterns_string(const std::string& text,
     return parse_salt_patterns(input, source_label);
 }
 
+// Refuse a path carrying an embedded NUL, before anything opens it.
+//
+// std::ifstream takes the path as a NUL-terminated name, so "a.smarts\0-x"
+// would load a.smarts, a file the caller never named. The message gives only
+// the part before the NUL, because what() would end at the NUL.
+void reject_embedded_nul(const std::string& path) {
+    const std::size_t nul = path.find('\0');
+    if (nul == std::string::npos) {
+        return;
+    }
+    throw PatternFileError("failed to open salt pattern file: '" + path.substr(0, nul) +
+                           "...': the path contains an embedded NUL, so the name given here and "
+                           "the name the operating system would open are not the same name");
+}
+
 } // namespace
 
 std::vector<SaltPattern> load_salt_patterns(const std::string& path) {
+    reject_embedded_nul(path);
     std::ifstream input(path);
     if (!input) {
         throw PatternFileError("failed to open salt pattern file: " + path);

@@ -201,8 +201,10 @@ case needs no data files. The settings are fixed at construction; build a new
     is a scientific choice.
 :param aggressive: Strip matching components even from single-component inputs,
     which can empty the molecule.
-:raises TypeError: If a file argument is not a path.
-:raises PatternFileError: If a pattern file cannot be opened.
+:raises TypeError: If a file argument is not a path, or if its name is not valid
+    UTF-8.
+:raises PatternFileError: If a pattern file cannot be opened, or if its path
+    contains an embedded NUL.
 :raises InvalidPatternError: If a pattern file has a malformed SMARTS line.
 ";
 

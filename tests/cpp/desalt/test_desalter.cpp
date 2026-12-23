@@ -75,6 +75,19 @@ TEST(Desalter, MissingFileThrows) {
     EXPECT_THROW(load_salt_patterns("/no/such/file.smarts"), PatternFileError);
 }
 
+TEST(Desalter, EmbeddedNulInPathThrows) {
+    // The part before the NUL names a valid file, so a path cut there would load.
+    const std::string path = WriteTempSaltFile(kMiniSalts) + '\0' + "-x";
+    try {
+        load_salt_patterns(path);
+        FAIL() << "Expected PatternFileError to be thrown";
+    } catch (const PatternFileError& exc) {
+        // what() ends at the first NUL, so this also shows that the message leaves it out.
+        const std::string message(exc.what());
+        EXPECT_NE(message.find("embedded NUL"), std::string::npos) << message;
+    }
+}
+
 TEST(Desalter, StripsWholeFragmentCounterion) {
     // Aspirin . HCl -> aspirin survives, Cl stripped as "Halides".
     const auto result = MakeMiniDesalter().Desalt(MolFromSmiles("CC(=O)Oc1ccccc1C(=O)O.Cl"));
