@@ -29,7 +29,6 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
-from numbers import Integral
 from typing import Any
 
 import numpy as np
@@ -62,6 +61,14 @@ from vallis.chem._fingerprint import (
     from_openeye,
     profile_atom_pair,
     profile_morgan,
+)
+from vallis.chem._fingerprint_options import (
+    atom_pair_options,
+    morgan_options,
+    normalized_atom_pair_values,
+    normalized_morgan_values,
+    normalized_topological_torsion_values,
+    topological_torsion_options,
 )
 
 __all__ = [
@@ -113,7 +120,7 @@ __all__ = [
     "topological_torsion_sparse_count",
 ]
 
-_UINT32_MAX = 2**32 - 1
+UINT32_MAX = 2**32 - 1
 
 # The sparse functions do not fold, but the options still carry a fold size;
 # these are the values oefp passed.
@@ -414,215 +421,6 @@ CountBatch.from_reader, CountBatch.from_molecules = _batch_builder(
 )
 
 # ============================================================================
-# Option validation (oefp's messages)
-# ============================================================================
-
-
-def _uint32_option(context: str, name: str, value: Any, *, positive: bool) -> int:
-    if not isinstance(value, Integral):
-        raise TypeError(f"{context} {name} must be an integer.")
-    normalized = int(value)
-    if positive:
-        if normalized <= 0:
-            raise ValueError(f"{context} {name} must be greater than zero.")
-    elif normalized < 0:
-        raise ValueError(f"{context} {name} must be non-negative.")
-    if normalized > _UINT32_MAX:
-        raise ValueError(f"{context} {name} must be no greater than {_UINT32_MAX}.")
-    return normalized
-
-
-def _uint32_sequence(context: str, name: str, values: Iterable[Any]) -> list[int]:
-    normalized_values: list[int] = []
-    for value in values:
-        if not isinstance(value, Integral):
-            raise TypeError(f"{context} {name} entries must be integers.")
-        normalized = int(value)
-        if normalized < 0:
-            raise ValueError(f"{context} {name} entries must be non-negative.")
-        if normalized > _UINT32_MAX:
-            raise ValueError(f"{context} {name} entries must be no greater than {_UINT32_MAX}.")
-        normalized_values.append(normalized)
-    return normalized_values
-
-
-def _normalized_count_bounds(context: str, count_bounds: Sequence[int] | None) -> tuple[int, ...]:
-    if count_bounds is None:
-        return (1, 2, 4, 8)
-    return tuple(_uint32_sequence(context, "count_bounds", count_bounds))
-
-
-def _check_count_simulation(
-    context: str, count_simulation: bool, count_bounds: tuple[int, ...], num_bits: int
-) -> None:
-    if count_simulation and not count_bounds:
-        raise ValueError(
-            f"{context} count_bounds cannot be empty when count simulation is enabled."
-        )
-    if count_simulation and len(count_bounds) >= num_bits:
-        raise ValueError(f"{context} count_bounds length must be smaller than num_bits.")
-
-
-def _normalized_morgan_values(
-    radius: int,
-    num_bits: int,
-    use_chirality: bool,
-    use_features: bool,
-    use_bond_types: bool,
-    only_nonzero_invariants: bool,
-    include_ring_membership: bool,
-    include_redundant_environments: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> tuple[int, int, bool, bool, bool, bool, bool, bool, bool, tuple[int, ...]]:
-    radius_int = _uint32_option("Morgan", "radius", radius, positive=False)
-    num_bits_int = _uint32_option("Morgan", "num_bits", num_bits, positive=True)
-    bounds = _normalized_count_bounds("Morgan", count_bounds)
-    _check_count_simulation("Morgan", count_simulation, bounds, num_bits_int)
-    return (
-        radius_int,
-        num_bits_int,
-        bool(use_chirality),
-        bool(use_features),
-        bool(use_bond_types),
-        bool(only_nonzero_invariants),
-        bool(include_ring_membership),
-        bool(include_redundant_environments),
-        bool(count_simulation),
-        bounds,
-    )
-
-
-def _morgan_options(
-    radius: int = 2,
-    num_bits: int = 2048,
-    use_chirality: bool = False,
-    use_features: bool = False,
-    use_bond_types: bool = True,
-    only_nonzero_invariants: bool = False,
-    include_ring_membership: bool = True,
-    include_redundant_environments: bool = False,
-    count_simulation: bool = False,
-    count_bounds: Sequence[int] | None = None,
-) -> Any:
-    values = _normalized_morgan_values(
-        radius,
-        num_bits,
-        use_chirality,
-        use_features,
-        use_bond_types,
-        only_nonzero_invariants,
-        include_ring_membership,
-        include_redundant_environments,
-        count_simulation,
-        count_bounds,
-    )
-    options = MorganOptions()
-    options.radius = values[0]
-    options.num_bits = values[1]
-    options.use_chirality = values[2]
-    options.use_features = values[3]
-    options.use_bond_types = values[4]
-    options.only_nonzero_invariants = values[5]
-    options.include_ring_membership = values[6]
-    options.include_redundant_environments = values[7]
-    options.count_simulation = values[8]
-    options.count_bounds = list(values[9])
-    return options
-
-
-def _normalized_atom_pair_values(
-    min_distance: int,
-    max_distance: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> tuple[int, int, int, bool, bool, tuple[int, ...]]:
-    min_distance_int = _uint32_option("Atom Pair", "min_distance", min_distance, positive=False)
-    max_distance_int = _uint32_option("Atom Pair", "max_distance", max_distance, positive=False)
-    num_bits_int = _uint32_option("Atom Pair", "num_bits", num_bits, positive=True)
-    bounds = _normalized_count_bounds("Atom Pair", count_bounds)
-    if min_distance_int > max_distance_int:
-        raise ValueError("Atom Pair min_distance cannot exceed max_distance.")
-    if max_distance_int >= 31:
-        raise ValueError("Atom Pair max_distance must be smaller than 31.")
-    _check_count_simulation("Atom Pair", count_simulation, bounds, num_bits_int)
-    return (
-        min_distance_int,
-        max_distance_int,
-        num_bits_int,
-        bool(use_chirality),
-        bool(count_simulation),
-        bounds,
-    )
-
-
-def _atom_pair_options(
-    min_distance: int,
-    max_distance: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> Any:
-    values = _normalized_atom_pair_values(
-        min_distance, max_distance, num_bits, use_chirality, count_simulation, count_bounds
-    )
-    options = AtomPairOptions()
-    options.min_distance = values[0]
-    options.max_distance = values[1]
-    options.num_bits = values[2]
-    options.use_chirality = values[3]
-    options.count_simulation = values[4]
-    options.count_bounds = list(values[5])
-    return options
-
-
-def _normalized_topological_torsion_values(
-    torsion_atom_count: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> tuple[int, int, bool, bool, tuple[int, ...]]:
-    torsion_atom_count_int = _uint32_option(
-        "Topological Torsions", "torsion_atom_count", torsion_atom_count, positive=True
-    )
-    num_bits_int = _uint32_option("Topological Torsions", "num_bits", num_bits, positive=True)
-    bounds = _normalized_count_bounds("Topological Torsions", count_bounds)
-    if torsion_atom_count_int >= 8:
-        raise ValueError("Topological Torsions torsion_atom_count must be smaller than 8.")
-    _check_count_simulation("Topological Torsions", count_simulation, bounds, num_bits_int)
-    return (
-        torsion_atom_count_int,
-        num_bits_int,
-        bool(use_chirality),
-        bool(count_simulation),
-        bounds,
-    )
-
-
-def _topological_torsion_options(
-    torsion_atom_count: int,
-    num_bits: int,
-    use_chirality: bool,
-    count_simulation: bool,
-    count_bounds: Sequence[int] | None,
-) -> Any:
-    values = _normalized_topological_torsion_values(
-        torsion_atom_count, num_bits, use_chirality, count_simulation, count_bounds
-    )
-    options = TopologicalTorsionOptions()
-    options.torsion_atom_count = values[0]
-    options.num_bits = values[1]
-    options.use_chirality = values[2]
-    options.count_simulation = values[3]
-    options.count_bounds = list(values[4])
-    return options
-
-
-# ============================================================================
 # Generators
 # ============================================================================
 
@@ -652,7 +450,7 @@ class MorganGenerator(_fingerprint.MorganGenerator):
         :raises ValueError: When an option is out of range.
         """
         super().__init__(
-            _morgan_options(
+            morgan_options(
                 radius,
                 num_bits,
                 use_chirality,
@@ -686,7 +484,7 @@ class AtomPairGenerator(_fingerprint.AtomPairGenerator):
         :raises ValueError: When an option is out of range.
         """
         super().__init__(
-            _atom_pair_options(
+            atom_pair_options(
                 min_distance, max_distance, num_bits, use_chirality, count_simulation, count_bounds
             )
         )
@@ -710,7 +508,7 @@ class TopologicalTorsionGenerator(_fingerprint.TopologicalTorsionGenerator):
         :raises ValueError: When an option is out of range.
         """
         super().__init__(
-            _topological_torsion_options(
+            topological_torsion_options(
                 torsion_atom_count, num_bits, use_chirality, count_simulation, count_bounds
             )
         )
@@ -810,7 +608,7 @@ def morgan(
     :returns: A :class:`Fingerprint`; the options are :class:`MorganGenerator`'s.
     """
     generator = _cached_morgan_generator(
-        *_normalized_morgan_values(
+        *normalized_morgan_values(
             radius,
             num_bits,
             use_chirality,
@@ -845,7 +643,7 @@ def morgan_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedFingerprint` (``.fingerprint`` and ``.mapping``).
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         num_bits,
         use_chirality,
@@ -877,7 +675,7 @@ def morgan_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         num_bits,
         use_chirality,
@@ -907,7 +705,7 @@ def morgan_count_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedCountFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         num_bits,
         use_chirality,
@@ -936,7 +734,7 @@ def morgan_sparse(
     :param mol: OpenEye molecule.
     :returns: A :class:`SparseFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -965,7 +763,7 @@ def morgan_sparse_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedSparseFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -994,7 +792,7 @@ def morgan_sparse_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint` over the raw identifier domain.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -1023,7 +821,7 @@ def morgan_sparse_count_with_mapping(
     :param mol: OpenEye molecule.
     :returns: A :class:`MappedSparseCountFingerprint`.
     """
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         _UNFOLDED_NUM_BITS,
         use_chirality,
@@ -1057,7 +855,7 @@ def atom_pair(
     :returns: A :class:`Fingerprint`; the options are :class:`AtomPairGenerator`'s.
     """
     generator = _cached_atom_pair_generator(
-        *_normalized_atom_pair_values(
+        *normalized_atom_pair_values(
             min_distance, max_distance, num_bits, use_chirality, count_simulation, count_bounds
         )
     )
@@ -1077,7 +875,7 @@ def atom_pair_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint`.
     """
-    options = _atom_pair_options(min_distance, max_distance, num_bits, use_chirality, False, None)
+    options = atom_pair_options(min_distance, max_distance, num_bits, use_chirality, False, None)
     return _fingerprint.atom_pair_count(mol, options)
 
 
@@ -1095,7 +893,7 @@ def atom_pair_sparse(
     :param mol: OpenEye molecule.
     :returns: A :class:`SparseFingerprint`.
     """
-    options = _atom_pair_options(
+    options = atom_pair_options(
         min_distance,
         max_distance,
         _ATOM_PAIR_SPARSE_NUM_BITS,
@@ -1118,7 +916,7 @@ def atom_pair_sparse_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint` over the raw identifier domain.
     """
-    options = _atom_pair_options(
+    options = atom_pair_options(
         min_distance, max_distance, _ATOM_PAIR_SPARSE_NUM_BITS, use_chirality, False, None
     )
     return _fingerprint.atom_pair_sparse_count(mol, options)
@@ -1145,7 +943,7 @@ def topological_torsion(
         :class:`TopologicalTorsionGenerator`'s.
     """
     generator = _cached_topological_torsion_generator(
-        *_normalized_topological_torsion_values(
+        *normalized_topological_torsion_values(
             torsion_atom_count, num_bits, use_chirality, count_simulation, count_bounds
         )
     )
@@ -1164,7 +962,7 @@ def topological_torsion_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint`.
     """
-    options = _topological_torsion_options(torsion_atom_count, num_bits, use_chirality, False, None)
+    options = topological_torsion_options(torsion_atom_count, num_bits, use_chirality, False, None)
     return _fingerprint.topological_torsion_count(mol, options)
 
 
@@ -1181,7 +979,7 @@ def topological_torsion_sparse(
     :param mol: OpenEye molecule.
     :returns: A :class:`SparseFingerprint`.
     """
-    options = _topological_torsion_options(
+    options = topological_torsion_options(
         torsion_atom_count, _UNFOLDED_NUM_BITS, use_chirality, count_simulation, count_bounds
     )
     return _fingerprint.topological_torsion_sparse(mol, options)
@@ -1198,7 +996,7 @@ def topological_torsion_sparse_count(
     :param mol: OpenEye molecule.
     :returns: A :class:`CountFingerprint64`, whose indices are uint64 codes.
     """
-    options = _topological_torsion_options(
+    options = topological_torsion_options(
         torsion_atom_count, _UNFOLDED_NUM_BITS, use_chirality, False, None
     )
     return _fingerprint.topological_torsion_sparse_count(mol, options)

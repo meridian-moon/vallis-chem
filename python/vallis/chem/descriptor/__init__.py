@@ -98,10 +98,11 @@ from vallis.chem._descriptor import (
     rdkit,
     rdkit_schema,
 )
-from vallis.chem.fingerprint import (
-    _atom_pair_options,
-    _morgan_options,
-    _topological_torsion_options,
+from vallis.chem._fingerprint_options import (
+    UINT32_MAX,
+    atom_pair_options,
+    morgan_options,
+    topological_torsion_options,
 )
 
 __all__ = [
@@ -178,7 +179,6 @@ __all__ = [
     "topological_torsion",
 ]
 
-_UINT32_MAX = 2**32 - 1
 
 # The value-kind names oefp used for schema columns; Definition also accepts
 # "integer", as oefp did.
@@ -228,7 +228,7 @@ def _storage_view(
 
 def _normalized_prerequisites(value: Any) -> int:
     prerequisites = int(value)
-    if prerequisites < 0 or prerequisites > _UINT32_MAX:
+    if prerequisites < 0 or prerequisites > UINT32_MAX:
         raise ValueError("Descriptor prerequisites must fit in uint32.")
     return prerequisites
 
@@ -1331,7 +1331,7 @@ def morgan(
     """
     if count_simulation:
         raise ValueError("Morgan count simulation is only supported for binary fingerprints.")
-    options = _morgan_options(
+    options = morgan_options(
         radius,
         2048,
         use_chirality,
@@ -1356,7 +1356,7 @@ def atom_pair(
     :returns: A legacy :class:`Row` of string keys.
     :raises ValueError: When an option is out of range.
     """
-    options = _atom_pair_options(min_distance, max_distance, 2048, use_chirality, False, None)
+    options = atom_pair_options(min_distance, max_distance, 2048, use_chirality, False, None)
     return _descriptor._atom_pair(mol, options)
 
 
@@ -1371,7 +1371,7 @@ def topological_torsion(
     :returns: A legacy :class:`Row` of string keys.
     :raises ValueError: When an option is out of range.
     """
-    options = _topological_torsion_options(torsion_atom_count, 2048, use_chirality, False, None)
+    options = topological_torsion_options(torsion_atom_count, 2048, use_chirality, False, None)
     return _descriptor._topological_torsion(mol, options)
 
 
