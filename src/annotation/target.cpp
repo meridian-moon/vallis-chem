@@ -115,9 +115,9 @@ Target Target::ResidueRange(std::string chain, int begin_number, char begin_icod
     t.chain = std::move(chain);
     t.component = std::move(component);
     t.begin_number = begin_number;
-    t.begin_insertion_code = begin_icode;
+    t.begin_insertion_code = normalize_insertion_code(begin_icode);
     t.end_number = end_number;
-    t.end_insertion_code = end_icode;
+    t.end_insertion_code = normalize_insertion_code(end_icode);
     return t;
 }
 

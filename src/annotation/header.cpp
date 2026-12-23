@@ -34,7 +34,10 @@ ResidueKey key_of(const structure::ResidueId& id) {
 }
 
 AtomKey atom_of(const structure::ConnPartner& partner) {
-    return AtomKey{key_of(partner.res), partner.atom, blank_code(partner.alt_loc)};
+    // An alternate location is kept as read, as the molecule's atom keys keep it; only a missing
+    // one becomes blank.
+    const char alt_loc = partner.alt_loc == '\0' ? ' ' : partner.alt_loc;
+    return AtomKey{key_of(partner.res), partner.atom, alt_loc};
 }
 
 std::pair<int, int> order_of(const structure::ResidueId& id) {

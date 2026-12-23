@@ -161,6 +161,24 @@ TEST(Json, KeyAndTargetFieldNames) {
     EXPECT_EQ(j["annotations"][0]["targets"][2]["conformer"], 3);
 }
 
+TEST(Json, RangeInsertionCodesReadAsLowerCaseWriteBackUpperCase) {
+    AnnotationSet s;
+    Annotation a("note");
+    a.AddTarget(Target::ResidueRange("A", 1, 'A', 2, 'C', ROLE_SUBJECT));
+    s.Add(a);
+    std::string text = to_json(s);
+    for (const std::string code : {"begin_insertion_code\":\"A", "end_insertion_code\":\"C"}) {
+        const std::size_t at = text.find(code);
+        ASSERT_NE(at, std::string::npos) << code;
+        text[at + code.size() - 1] = static_cast<char>(text[at + code.size() - 1] - 'A' + 'a');
+    }
+    const AnnotationSet back = from_json(text);
+    const Json j = Json::parse(to_json(back));
+    const Json& range = j["annotations"][0]["targets"][0];
+    EXPECT_EQ(range["begin_insertion_code"], "A");
+    EXPECT_EQ(range["end_insertion_code"], "C");
+}
+
 TEST(Json, RealsAndIntegersKeepTheirType) {
     AnnotationSet s;
     Annotation a("note");

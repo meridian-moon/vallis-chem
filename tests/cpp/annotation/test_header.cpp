@@ -761,7 +761,58 @@ TEST(Header, DisulfideOnAnAbsentAltLocIsSkipped) {
             EXPECT_NE(t.atom.alt_loc, 'B') << connection.GetId();
         }
     }
+    // The record on the A locations is real and stays.
+    bool found_a_a = false;
+    for (const Annotation& connection : r.set.OfKind(KIND_CONNECTION)) {
+        const std::vector<Target> targets = connection.GetTargets();
+        found_a_a = found_a_a ||
+                    (targets.size() == 2 && targets[0].atom.alt_loc == 'A' &&
+                     targets[1].atom.alt_loc == 'A' && targets[0].atom.atom_name == "SG" &&
+                     targets[1].atom.atom_name == "SG" && targets[0].atom.residue.number == 12 &&
+                     targets[1].atom.residue.number == 63);
+    }
+    EXPECT_TRUE(found_a_a);
     ResolveOptions strict;
     strict.strict = true;
     EXPECT_NO_THROW(resolve(r.set, mol, strict));
+}
+
+TEST(Header, ConnectionOnALowerCaseAltLocIsKeptAsRead) {
+    // Alternate locations are not case-folded: the molecule keeps 'a' as read, so a header
+    // connection on 'a' must keep it too or it would be taken for an absent location.
+    structure::Structure s = header_of("mmcif/1l63.cif.gz");
+    ASSERT_EQ(s.connections.size(), 1U);
+    structure::Connection& link = s.connections[0];
+    for (structure::ConnPartner* partner : {&link.p1, &link.p2}) {
+        partner->alt_loc = 'a';
+        bool changed = false;
+        for (structure::Chain& chain : s.models[0].chains) {
+            for (structure::Residue& residue : chain.residues) {
+                if (chain.auth_id != partner->res.chain ||
+                    residue.seq_num != partner->res.seq_num) {
+                    continue;
+                }
+                for (structure::Atom& atom : residue.atoms) {
+                    if (atom.name == partner->atom) {
+                        atom.alt_loc = 'a';
+                        changed = true;
+                    }
+                }
+            }
+        }
+        ASSERT_TRUE(changed) << partner->res.chain << partner->res.seq_num << partner->atom;
+    }
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol, OEChem::OEIFlavor::MMCIF::ALTLOC);
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> connections = r.set.OfKind(KIND_CONNECTION);
+    ASSERT_EQ(connections.size(), 1U);
+    for (const Target& t : connections[0].GetTargets()) {
+        EXPECT_EQ(t.atom.alt_loc, 'a');
+    }
+    // Only the connection is checked: 1L63's reference-range annotations have no sequence map.
+    for (const UnresolvedTarget& target : resolve(r.set, mol).Unresolved()) {
+        EXPECT_NE(target.annotation_id, connections[0].GetId()) << target.reason;
+    }
 }

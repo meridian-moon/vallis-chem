@@ -449,9 +449,11 @@ Target read_target(const Json& j, const Path& path) {
             target.chain = string_field(j, path, "chain", true);
             target.component = string_field(j, path, "component");
             target.begin_number = int_field(j, path, "begin_number", true);
-            target.begin_insertion_code = char_field(j, path, "begin_insertion_code");
+            target.begin_insertion_code =
+                normalize_insertion_code(char_field(j, path, "begin_insertion_code"));
             target.end_number = int_field(j, path, "end_number", true);
-            target.end_insertion_code = char_field(j, path, "end_insertion_code");
+            target.end_insertion_code =
+                normalize_insertion_code(char_field(j, path, "end_insertion_code"));
             break;
         case TargetForm::REFERENCE_RANGE:
             target.reference_id = string_field(j, path, "reference_id", true);

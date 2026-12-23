@@ -49,9 +49,10 @@ struct ResidueKey {
                component == other.component;
     }
     bool operator<(const ResidueKey& other) const {
-        return std::make_tuple(component, chain, number, normalize_insertion_code(insertion_code)) <
-               std::make_tuple(other.component, other.chain, other.number,
-                               normalize_insertion_code(other.insertion_code));
+        const char code = normalize_insertion_code(insertion_code);
+        const char other_code = normalize_insertion_code(other.insertion_code);
+        return std::tie(component, chain, number, code) <
+               std::tie(other.component, other.chain, other.number, other_code);
     }
 };
 
