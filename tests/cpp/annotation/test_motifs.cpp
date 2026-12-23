@@ -329,7 +329,9 @@ TEST(Motifs, RepeatWithMinAboveMaxIsRejected) {
 TEST(Motifs, OverflowingRepeatIsRejected) {
     for (const std::string counts :
          {"(99999999999)", "(2147483648)", "(99999999999999999999999999)", "(1,99999999999)",
-          "(99999999999,99999999999)"}) {
+          "(99999999999,99999999999)",
+          // These fit in an int, but the regular-expression engine cannot take them.
+          "(2147483640)", "(2147483647)", "(1,2147483645)", "(2147483640,2147483647)"}) {
         std::string expected = "invalid PROSITE pattern: x";
         expected += counts;
         expected += ": the repeat ";
@@ -337,8 +339,9 @@ TEST(Motifs, OverflowingRepeatIsRejected) {
         expected += " has a count that is too large";
         EXPECT_EQ(pattern_error("x" + counts), expected);
     }
-    EXPECT_EQ(prosite_to_regex("x(2147483647)"), ".{2147483647}");
-    EXPECT_EQ(pattern_error("x(1000000)"), "no error");
+    EXPECT_THROW(prosite_to_regex("x(2147483640)"), std::invalid_argument);
+    EXPECT_EQ(prosite_to_regex("x(10000)"), ".{10000}");
+    EXPECT_EQ(pattern_error("x(10000)"), "no error");
 }
 
 TEST(Motifs, TerminalAnchorInsideBrackets) {

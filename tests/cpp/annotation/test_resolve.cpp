@@ -9,8 +9,6 @@
 #include <oechem.h>
 
 #include <algorithm>
-#include <array>
-#include <cstdio>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -22,6 +20,7 @@
 namespace vallis::chem::annotation {
 
 using test::chain_a_pdb;
+using test::modres_line;
 using test::read_pdb_text;
 using test::read_test_molecule;
 using test::read_with_alternate_locations;
@@ -743,11 +742,12 @@ TEST(Resolve, UnobservedRunComparesOneLetterCodes) {
     };
 
     // The code agrees, or one side has none: no name, a name without a code (a nucleotide, a
-    // residue no table knows), or X in the construct. MSE has the code of MET.
+    // residue no table knows), or X in the construct. MSE has the code of MET. Nothing confirms
+    // the count in the run before A:14, so there either code agrees with either number.
     for (const ResidueKey& key :
-         {named(12, "GLY"), named(13, "SER"), named(15, "ALA"), named(16, "MET"), named(16, "MSE"),
-          named(19, "THR"), named(15, ""), named(15, "DA"), named(15, "G"), named(15, "ZZZ"),
-          named(17, "TRP")}) {
+         {named(12, "GLY"), named(13, "SER"), named(12, "SER"), named(13, "GLY"), named(15, "ALA"),
+          named(16, "MET"), named(16, "MSE"), named(19, "THR"), named(15, ""), named(15, "DA"),
+          named(15, "G"), named(15, "ZZZ"), named(17, "TRP")}) {
         add_note(set, {Target::Residue(key)});
     }
     add_note(set, {Target::FragmentOfResidues({named(15, "ALA"), named(16, "MSE")})});
@@ -756,7 +756,9 @@ TEST(Resolve, UnobservedRunComparesOneLetterCodes) {
     EXPECT_NO_THROW(resolve(set, mol, strict_options()));
 
     std::vector<std::string> expected;
-    for (const ResidueKey& key : {named(12, "SER"), named(13, "GLY"), named(15, "GLY"),
+    // A name that occurs nowhere in a terminal run is as unknown as a wrong one at a position
+    // the numbers fix.
+    for (const ResidueKey& key : {named(12, "ALA"), named(13, "MSE"), named(15, "GLY"),
                                   named(16, "ALA"), named(15, "MSE"), named(19, "SER")}) {
         expected.push_back(add_note(set, {Target::Residue(key)}) +
                            ": no residue A:" + std::to_string(key.number));
@@ -799,16 +801,109 @@ TEST(Resolve, HeaderInsertionsInARunAcrossANumberingJumpStayResolved) {
     EXPECT_NO_THROW(resolve(set, mol, strict_options()));
 }
 
+TEST(Resolve, HeaderInsertionsInATagWhoseNumbersSkipOneStayResolved) {
+    // The unobserved tag GLY SER HIS is numbered -3, -2, -1 and MET is 1, so counting back from
+    // MET puts SER -2 on GLY and HIS -1 on SER.
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, chain_a_pdb({seqres_line({"GLY", "SER", "HIS", "MET", "ALA", "LEU"}),
+                                    seqadv_line("SER", -2, "CLONING ARTIFACT"),
+                                    seqadv_line("HIS", -1, "CLONING ARTIFACT")},
+                                   {{"MET", 1}, {"ALA", 2}, {"LEU", 3}}));
+    AnnotationSet set;
+    annotate_from_header(mol, set);
+    ASSERT_EQ(set.SequenceMaps().size(), 1u);
+    ASSERT_EQ(set.OfKind(KIND_VARIANT).size(), 2u);
+    EXPECT_NO_THROW(resolve(set, mol, strict_options()));
+
+    const std::string other = add_note(set, {Target::Residue(residue("A", -1, ' ', "TRP"))});
+    EXPECT_EQ(unresolved_text(resolve(set, mol)),
+              (std::vector<std::string>{other + ": no residue A:-1"}));
+
+    // The same after the last observed residue, where 4 is skipped: GLY 5 and SER 6 are counted
+    // as 4 and 5.
+    OEChem::OEGraphMol tail;
+    read_pdb_text(tail, chain_a_pdb({seqres_line({"MET", "ALA", "LEU", "GLY", "SER"}),
+                                     seqadv_line("GLY", 5, "CLONING ARTIFACT")},
+                                    {{"MET", 1}, {"ALA", 2}, {"LEU", 3}}));
+    AnnotationSet tail_set;
+    annotate_from_header(tail, tail_set);
+    ASSERT_EQ(tail_set.OfKind(KIND_VARIANT).size(), 1u);
+    EXPECT_NO_THROW(resolve(tail_set, tail, strict_options()));
+}
+
+TEST(Resolve, HeaderModifiedResiduesHaveTheirModresParent) {
+    // PCA is GLU in the built-in table, but MODRES may name GLN, and the construct follows it.
+    for (const auto& [parent, code] : {std::make_pair("GLN", 'Q'), std::make_pair("GLU", 'E')}) {
+        SCOPED_TRACE(parent);
+        // PCA 12 and VAL 13 are unobserved at the start, PCA 17 between observed residues.
+        OEChem::OEGraphMol mol;
+        read_pdb_text(
+            mol, chain_a_pdb({seqres_line({"PCA", "VAL", "LEU", "LYS", "TRP", "PCA", "HIS", "PHE"}),
+                              seqadv_line("PCA", 12, "MODIFIED RESIDUE", ' ', parent, "2"),
+                              modres_line("PCA", 12, parent), modres_line("PCA", 17, parent)},
+                             {{"LEU", 14}, {"LYS", 15}, {"TRP", 16}, {"HIS", 18}, {"PHE", 19}}));
+        AnnotationSet set;
+        annotate_from_header(mol, set);
+        const std::string sequence = std::string(1, code) + "VLKW" + code + "HF";
+        ASSERT_EQ(set.SequenceMaps().size(), 1u);
+        ASSERT_EQ(set.SequenceMaps()[0].ConstructSequence(), sequence);
+        ASSERT_EQ(set.OfKind(KIND_VARIANT).size(), 1u);
+        ASSERT_EQ(set.OfKind(KIND_SITE, SITE_MODIFIED_RESIDUE).size(), 2u);
+        // The SEQADV names a UniProt position, which needs a map of that reference.
+        add_two_residue_reference(set, "UniProtKB:P00000", "M" + sequence);
+        align_to_reference(set, "UniProtKB:P00000", mol, "A");
+        EXPECT_NO_THROW(resolve(set, mol, strict_options()));
+
+        // The parent does not make a modified residue agree with every code.
+        const std::string other = add_note(set, {Target::Residue(residue("A", 13, ' ', "MSE"))});
+        EXPECT_EQ(unresolved_text(resolve(set, mol)),
+                  (std::vector<std::string>{other + ": no residue A:13"}));
+    }
+}
+
+TEST(Resolve, ModifiedResidueParentsComeFromTheSetThenTheTable) {
+    // PCA is observed at A:10; the sites point there, so that they resolve themselves.
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, chain_a_pdb({}, {{"PCA", 10}, {"LEU", 13}}));
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "QQEL");
+    set.AddSequenceMap(chain_a_map("ref", "QQEL", {10, 0, 0, 13}));
+    const std::string on_gln = add_note(set, {Target::Residue(residue("A", 11, ' ', "PCA"))});
+    const std::string on_glu = add_note(set, {Target::Residue(residue("A", 12, ' ', "PCA"))});
+    const std::vector<std::string> table{on_gln + ": no residue A:11"};
+    EXPECT_EQ(unresolved_text(resolve(set, mol)), table);
+
+    // A site on a residue without a name, or without a parent as text, leaves it to the table.
+    SiteAnnotation site;
+    site.SetSiteType(SITE_MODIFIED_RESIDUE);
+    site.AddTarget(Target::Residue(residue("A", 10, ' ', "PCA")));
+    set.Add(site);
+    site.SetProperty("standard_residue", Value::FromString(""));
+    set.Add(site);
+    site.SetProperty("standard_residue", Value::FromInt(1));
+    set.Add(site);
+    SiteAnnotation unnamed;
+    unnamed.SetSiteType(SITE_MODIFIED_RESIDUE);
+    unnamed.AddTarget(Target::Residue(residue("A", 10)));
+    unnamed.SetProperty("standard_residue", Value::FromString("GLN"));
+    set.Add(unnamed);
+    EXPECT_EQ(unresolved_text(resolve(set, mol)), table);
+
+    // A construct takes parents by residue name, so the site at A:10 counts for A:11 and A:12.
+    site.SetProperty("standard_residue", Value::FromString("GLN"));
+    set.Add(site);
+    EXPECT_EQ(unresolved_text(resolve(set, mol)),
+              (std::vector<std::string>{on_glu + ": no residue A:12"}));
+}
+
 TEST(Resolve, HeaderInsertionsOnModifiedResiduesTheTableLacksStayResolved) {
     // MODRES gives MLZ, an unobserved cloning artifact, the parent LYS, so the construct has K
-    // there. A resolution does not see the header, so MLZ has no code to compare.
-    std::array<char, 64> modres{};
-    std::snprintf(modres.data(), modres.size(), "MODRES XXXX %3s A %4d  %3s  %s", "MLZ", 0, "LYS",
-                  "N-METHYL-LYSINE");
+    // there.
     OEChem::OEGraphMol mol;
-    read_pdb_text(mol, chain_a_pdb({seqres_line({"MLZ", "GLY", "ALA", "SER"}),
-                                    seqadv_line("MLZ", 0, "CLONING ARTIFACT"), modres.data()},
-                                   {{"GLY", 1}, {"ALA", 2}, {"SER", 3}}));
+    read_pdb_text(
+        mol, chain_a_pdb({seqres_line({"MLZ", "GLY", "ALA", "SER"}),
+                          seqadv_line("MLZ", 0, "CLONING ARTIFACT"), modres_line("MLZ", 0, "LYS")},
+                         {{"GLY", 1}, {"ALA", 2}, {"SER", 3}}));
     AnnotationSet set;
     annotate_from_header(mol, set);
     ASSERT_EQ(set.SequenceMaps().size(), 1u);

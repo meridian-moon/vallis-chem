@@ -32,6 +32,18 @@ bool read_count(const std::string& digits, int& count) {
     return std::from_chars(digits.data(), end, count).ec == std::errc();
 }
 
+/// True when the regular-expression engine takes the repeat ``{n}`` or ``{n,m}``. Its limit is
+/// below INT_MAX and differs between standard libraries, so the engine itself is asked.
+bool engine_accepts(const std::string& repeat) {
+    try {
+        std::regex expression;
+        expression.assign("." + repeat, std::regex::ECMAScript);
+        return true;
+    } catch (const std::regex_error&) {
+        return false;
+    }
+}
+
 /// Translate an optional ``(n)`` or ``(n,m)`` suffix starting at ``pos``; ``pos`` ends past it.
 std::string translate_repeat(const std::string& element, std::size_t& pos,
                              const std::string& pattern) {
@@ -64,8 +76,12 @@ std::string translate_repeat(const std::string& element, std::size_t& pos,
     if (minimum > maximum) {
         invalid_prosite(pattern, "the repeat (" + counts + ") has a minimum above its maximum");
     }
+    std::string repeat = "{" + counts + "}";
+    if (!engine_accepts(repeat)) {
+        invalid_prosite(pattern, "the repeat (" + counts + ") has a count that is too large");
+    }
     pos = element.size();
-    return "{" + counts + "}";
+    return repeat;
 }
 
 /// Translate the residues between brackets or braces. A ``>`` among the residues of ``[...]``

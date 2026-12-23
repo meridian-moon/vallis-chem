@@ -33,8 +33,10 @@ struct MotifOptions {
 /// ``<`` anchors the start and a trailing ``>`` the end; a trailing ``.`` is dropped. In the
 /// last element a ``>`` may stand inside square brackets, where it means "or the C-terminus":
 /// ``A-[ST>]`` is A followed by S, by T or by the end of the sequence. Such an element takes no
-/// repeat count, and ``<`` is not allowed inside brackets. Repeat counts must fit in an ``int``
-/// and ``n`` may not exceed ``m``; the error names a repeat that breaks this.
+/// repeat count, and ``<`` is not allowed inside brackets. ``n`` may not exceed ``m``, and a
+/// repeat count must be one that ``std::regex`` accepts: the limit depends on the standard
+/// library (2147483639 with libc++) and is always below 2147483648. The error names a repeat that
+/// breaks either rule.
 /// \throws std::invalid_argument naming the pattern when it is not valid PROSITE syntax.
 std::string prosite_to_regex(const std::string& pattern);
 

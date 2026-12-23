@@ -126,16 +126,21 @@ private:
 /// one), across a numbering jump too, and stay below the observed residue after the run.
 /// Building a construct is stricter: it numbers an internal run, to find expression tags, only
 /// when the flanking author numbers leave exactly the run's length between them. A residue key
-/// with a name must also agree with the construct: the name's one-letter code (a modified
-/// residue has its parent's, so MSE is M) must be the code at the position the key's number is
-/// counted to, or, where the numbers around the run do not leave exactly its length and so do
-/// not fix the position, a code of the run. A name without a code (nucleotides, unknown
-/// residues) and an ``X`` in the construct agree with anything. A residue key that disagrees is
-/// unresolved with ``no residue <residue>``. A header's expression-tag segments and SEQADV
-/// insertions on unobserved residues resolve this way. A residue a map names as observed is never
-/// unobserved: when the structure lacks it, a REFERENCE_RANGE with a position on it that finds no
-/// atoms, and a residue key or RESIDUE_RANGE that covers it, are unresolved, as for any absent
-/// residue.
+/// with a name must also agree with the construct. In a run between two observed residues whose
+/// numbers leave exactly its length, the name's one-letter code must be the code at the
+/// position the key's number is counted to. In any other run, such as an expression tag at a
+/// chain end, nothing confirms the count (the numbering may skip a number), so the code may be
+/// that of any position of the run. The number must still lie in the counted run, so where the
+/// numbering skips a number the residue farthest from the observed ones is unresolved. A modified
+/// residue has its parent's code: the parent in the ``standard_residue`` property of the set's
+/// ``modified_residue`` sites on residues of that name (any of them when they differ), which
+/// annotate_from_header adds from MODRES, else the parent in a built-in table of common ones (MSE
+/// is M). A name without a code (nucleotides, unknown residues) and an ``X`` in the construct agree
+/// with anything. A residue key that disagrees is unresolved with ``no residue <residue>``. A
+/// header's expression-tag segments and SEQADV insertions on unobserved residues resolve this way.
+/// A residue a map names as observed is never unobserved: when the structure lacks it, a
+/// REFERENCE_RANGE with a position on it that finds no atoms, and a residue key or RESIDUE_RANGE
+/// that covers it, are unresolved, as for any absent residue.
 ///
 /// Otherwise a target is unresolved when it names an absent atom or residue, a residue name
 /// that matches no atom where it points (``residue name <name> does not match <actual>``,
