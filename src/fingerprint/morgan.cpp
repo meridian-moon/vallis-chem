@@ -23,6 +23,8 @@
 namespace vallis::chem::fingerprint {
 namespace {
 
+constexpr const char* COUNT_SIMULATION_BINARY_ONLY =
+    "Morgan count simulation is only supported for binary fingerprints.";
 constexpr const char* MORGAN_COMPAT_VERSION = "Morgan-2026.03.1";
 constexpr std::int32_t RDKIT_AROMATIC_BOND_TYPE = 12;
 constexpr std::uint32_t OXYGEN_ATOMIC_NUM = 8u;
@@ -1039,10 +1041,18 @@ CountFingerprint MorganGenerator::Count(const OEChem::OEMolBase& mol) const {
 fingerprint::Spec MorganGenerator::BinarySpec() const { return binary_spec_; }
 
 fingerprint::Spec MorganGenerator::SparseSpec() const {
+    // Batch builds take their spec first, so rejecting here fails the set-up rather than every
+    // record in the build.
+    if (options_.count_simulation) {
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
+    }
     return morgan_sparse_binary_spec(options_);
 }
 
 fingerprint::Spec MorganGenerator::CountSpec() const {
+    if (options_.count_simulation) {
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
+    }
     return morgan_spec(options_, ValueType::COUNTED);
 }
 
@@ -1070,8 +1080,7 @@ MappedFingerprint morgan_with_mapping(const OEChem::OEMolBase& mol, const Morgan
 CountFingerprint morgan_count(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument(
-            "Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
     }
 
     const auto events = enumerate_events(mol, options, options.num_bits);
@@ -1083,8 +1092,7 @@ MappedCountFingerprint morgan_count_with_mapping(const OEChem::OEMolBase& mol,
                                                  const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument(
-            "Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
     }
 
     const auto events = enumerate_events(mol, options, options.num_bits);
@@ -1096,8 +1104,7 @@ MappedCountFingerprint morgan_count_with_mapping(const OEChem::OEMolBase& mol,
 CountFingerprint morgan_sparse_count(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument(
-            "Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
     }
 
     const auto events = enumerate_events(mol, options, UNFOLDED_MORGAN_IDS);
@@ -1110,8 +1117,7 @@ MappedSparseCountFingerprint morgan_sparse_count_with_mapping(const OEChem::OEMo
                                                               const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument(
-            "Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
     }
 
     const auto events = enumerate_events(mol, options, UNFOLDED_MORGAN_IDS);
@@ -1124,8 +1130,7 @@ MappedSparseCountFingerprint morgan_sparse_count_with_mapping(const OEChem::OEMo
 SparseFingerprint morgan_sparse(const OEChem::OEMolBase& mol, const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument(
-            "Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
     }
 
     std::set<std::uint32_t> raw_ids;
@@ -1146,8 +1151,7 @@ MappedSparseFingerprint morgan_sparse_with_mapping(const OEChem::OEMolBase& mol,
                                                    const MorganOptions& options) {
     validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument(
-            "Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(COUNT_SIMULATION_BINARY_ONLY);
     }
 
     const auto events = enumerate_events(mol, options, UNFOLDED_MORGAN_IDS);
@@ -1182,8 +1186,7 @@ namespace vallis::chem::descriptor {
 Row morgan(const OEChem::OEMolBase& mol, const fingerprint::MorganOptions& options) {
     fingerprint::validate_options(options);
     if (options.count_simulation) {
-        throw std::invalid_argument(
-            "Morgan count simulation is only supported for binary fingerprints.");
+        throw std::invalid_argument(fingerprint::COUNT_SIMULATION_BINARY_ONLY);
     }
 
     const auto events =

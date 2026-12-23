@@ -166,3 +166,17 @@ def test_morgan_cache_distinguishes_options(monkeypatch: Any):
 
     assert len(constructed) == 2
     _clear_morgan_generator_cache(api)
+
+
+def test_count_simulation_fails_the_sparse_build_once(tmp_path):
+    from vallis.chem import fingerprint, io
+
+    path = tmp_path / "three.smi"
+    path.write_text("CCO a\nCCN b\nCCC c\n")
+    message = "Morgan count simulation is only supported for binary fingerprints."
+    generator = fingerprint.MorganGenerator(count_simulation=True)
+    reader = io.read(str(path))
+    with pytest.raises(ValueError, match=message):
+        fingerprint.SparseBatch.from_reader(reader, generator)
+    # The failure comes from the batch set-up, before the build reads a record.
+    assert reader.records_reported == 0
