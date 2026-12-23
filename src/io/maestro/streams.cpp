@@ -1,43 +1,47 @@
-#include "oemaestro/StreamAdapter.h"
+#include "streams.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstddef>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
+#include <string>
 
-namespace OEMaestro {
+namespace vallis::chem::io::maestro::detail {
 
-OEStreamBuf::OEStreamBuf(OEPlatform::oeifstream& ifs, size_t buf_size)
+InputStreamBuf::InputStreamBuf(OEPlatform::oeifstream& ifs, std::size_t buf_size)
     : ifs_(ifs), buffer_(buf_size) {
     setg(buffer_.data(), buffer_.data(), buffer_.data());
 }
 
-OEStreamBuf::int_type OEStreamBuf::underflow() {
-    if (gptr() < egptr())
-        return traits_type::to_int_type(*gptr());
+InputStreamBuf::int_type InputStreamBuf::underflow() {
+    if (gptr() < egptr()) return traits_type::to_int_type(*gptr());
 
     // Read from oeifstream into our buffer
     oesize_t bytes_read = ifs_.read(buffer_.data(), static_cast<oesize_t>(buffer_.size()));
 
-    if (bytes_read == 0)
-        return traits_type::eof();
+    if (bytes_read == 0) return traits_type::eof();
 
     setg(buffer_.data(), buffer_.data(), buffer_.data() + bytes_read);
     return traits_type::to_int_type(*gptr());
 }
 
-StreamAdapter::StreamAdapter(OEPlatform::oeifstream& ifs)
+InputStreamAdapter::InputStreamAdapter(OEPlatform::oeifstream& ifs)
     : std::istream(&buf_), buf_(ifs) {}
 
-std::shared_ptr<std::istream> make_maeparser_stream(OEPlatform::oeifstream& ifs) {
-    return std::make_shared<StreamAdapter>(ifs);
+std::shared_ptr<std::istream> make_input_stream(OEPlatform::oeifstream& ifs) {
+    return std::make_shared<InputStreamAdapter>(ifs);
 }
 
 // --- Output adapter ---
 
-OEOutputStreamBuf::OEOutputStreamBuf(OEPlatform::oeofstream& ofs, std::size_t buf_size)
+OutputStreamBuf::OutputStreamBuf(OEPlatform::oeofstream& ofs, std::size_t buf_size)
     : ofs_(ofs), buffer_(buf_size + 1) {
     setp(buffer_.data(), buffer_.data() + buf_size);
 }
 
-bool OEOutputStreamBuf::FlushBuffer() {
+bool OutputStreamBuf::FlushBuffer() {
     std::ptrdiff_t n = pptr() - pbase();
     if (n > 0) {
         ofs_.write(pbase(), static_cast<oesize_t>(n));
@@ -46,8 +50,9 @@ bool OEOutputStreamBuf::FlushBuffer() {
     return true;
 }
 
-int OEOutputStreamBuf::overflow(int ch) {
-    if (!FlushBuffer()) return traits_type::eof();  // NOLINT -- defensive; FlushBuffer may fail in subclasses
+int OutputStreamBuf::overflow(int ch) {
+    if (!FlushBuffer())
+        return traits_type::eof(); // NOLINT -- defensive; FlushBuffer may fail in subclasses
     if (ch != traits_type::eof()) {
         *pptr() = static_cast<char>(ch);
         pbump(1);
@@ -55,7 +60,7 @@ int OEOutputStreamBuf::overflow(int ch) {
     return ch;
 }
 
-std::streamsize OEOutputStreamBuf::xsputn(const char* s, std::streamsize count) {
+std::streamsize OutputStreamBuf::xsputn(const char* s, std::streamsize count) {
     if (count > epptr() - pptr()) {
         FlushBuffer();
         ofs_.write(s, static_cast<oesize_t>(count));
@@ -66,20 +71,20 @@ std::streamsize OEOutputStreamBuf::xsputn(const char* s, std::streamsize count) 
     return count;
 }
 
-int OEOutputStreamBuf::sync() {
-    return FlushBuffer() ? 0 : -1;  // NOLINT -- defensive; FlushBuffer may fail in subclasses
+int OutputStreamBuf::sync() {
+    return FlushBuffer() ? 0 : -1; // NOLINT -- defensive; FlushBuffer may fail in subclasses
 }
 
 OutputStreamAdapter::OutputStreamAdapter(OEPlatform::oeofstream& ofs)
     : std::ostream(&buf_), buf_(ofs) {}
 
-std::shared_ptr<std::ostream> make_maeparser_ostream(OEPlatform::oeofstream& ofs) {
+std::shared_ptr<std::ostream> make_output_stream(OEPlatform::oeofstream& ofs) {
     return std::make_shared<OutputStreamAdapter>(ofs);
 }
 
 // --- Gzip stream adapters using zlib ---
 
-GzipInputBuf::GzipInputBuf(const std::string& filename, size_t buf_size)
+GzipInputBuf::GzipInputBuf(const std::string& filename, std::size_t buf_size)
     : gz_(gzopen(filename.c_str(), "rb")), buffer_(buf_size) {
     if (!gz_) {
         throw std::runtime_error("Failed to open gzip file for reading: " + filename);
@@ -92,14 +97,11 @@ GzipInputBuf::~GzipInputBuf() {
 }
 
 GzipInputBuf::int_type GzipInputBuf::underflow() {
-    if (gptr() < egptr())
-        return traits_type::to_int_type(*gptr());
-    if (!gz_)
-        return traits_type::eof();
+    if (gptr() < egptr()) return traits_type::to_int_type(*gptr());
+    if (!gz_) return traits_type::eof();
 
     int bytes = gzread(gz_, buffer_.data(), static_cast<unsigned>(buffer_.size()));
-    if (bytes <= 0)
-        return traits_type::eof();
+    if (bytes <= 0) return traits_type::eof();
 
     setg(buffer_.data(), buffer_.data(), buffer_.data() + bytes);
     return traits_type::to_int_type(*gptr());
@@ -108,16 +110,29 @@ GzipInputBuf::int_type GzipInputBuf::underflow() {
 GzipInputStream::GzipInputStream(const std::string& filename)
     : std::istream(&buf_), buf_(filename) {}
 
+namespace {
+
+bool ends_with_ignoring_case(const std::string& text, const std::string& lower_suffix) {
+    if (text.size() < lower_suffix.size()) return false;
+    return std::equal(lower_suffix.begin(), lower_suffix.end(),
+                      text.end() - static_cast<std::ptrdiff_t>(lower_suffix.size()),
+                      [](char expected, char actual) {
+                          return expected == std::tolower(static_cast<unsigned char>(actual));
+                      });
+}
+
+} // namespace
+
 bool is_gzip_filename(const std::string& filename) {
-    return (filename.size() >= 7 && filename.substr(filename.size() - 7) == ".mae.gz") ||
-           (filename.size() >= 6 && filename.substr(filename.size() - 6) == ".maegz");
+    return ends_with_ignoring_case(filename, ".mae.gz") ||
+           ends_with_ignoring_case(filename, ".maegz");
 }
 
 std::shared_ptr<std::istream> make_gzip_istream(const std::string& filename) {
     return std::make_shared<GzipInputStream>(filename);
 }
 
-GzipOutputBuf::GzipOutputBuf(const std::string& filename, size_t buf_size)
+GzipOutputBuf::GzipOutputBuf(const std::string& filename, std::size_t buf_size)
     : gz_(gzopen(filename.c_str(), "wb")), buffer_(buf_size + 1) {
     if (!gz_) {
         throw std::runtime_error("Failed to open gzip file for writing: " + filename);
@@ -161,19 +176,15 @@ std::streamsize GzipOutputBuf::xsputn(const char* s, std::streamsize count) {
     return count;
 }
 
-int GzipOutputBuf::sync() {
-    return FlushBuffer() ? 0 : -1;
-}
+int GzipOutputBuf::sync() { return FlushBuffer() ? 0 : -1; }
 
 GzipOutputStream::GzipOutputStream(const std::string& filename)
     : std::ostream(&buf_), buf_(filename) {}
 
-GzipOutputStream::~GzipOutputStream() {
-    flush();
-}
+GzipOutputStream::~GzipOutputStream() { flush(); }
 
 std::shared_ptr<std::ostream> make_gzip_ostream(const std::string& filename) {
     return std::make_shared<GzipOutputStream>(filename);
 }
 
-}  // namespace OEMaestro
+} // namespace vallis::chem::io::maestro::detail

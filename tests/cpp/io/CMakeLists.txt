@@ -29,6 +29,13 @@ add_executable(vallis_chem_io_tests
     structure/test_oemol_from.cpp
     structure/test_roundtrip.cpp
     support/fixtures.cpp
+    maestro/test_mol.cpp
+    maestro/test_ct_reader.cpp
+    maestro/test_ct_writer.cpp
+    maestro/test_converter.cpp
+    maestro/test_tag_converter.cpp
+    maestro/test_bounded_queue.cpp
+    maestro/test_residue_classifier.cpp
 )
 
 target_link_libraries(vallis_chem_io_tests
@@ -49,6 +56,12 @@ target_include_directories(vallis_chem_io_tests PRIVATE ${CMAKE_CURRENT_SOURCE_D
 # The mmCIF writer tests parse written text with gemmi directly (spec 9.4
 # item 3) and include the internal carrier table, which uses gemmi types.
 target_include_directories(vallis_chem_io_tests PRIVATE ${gemmi_SOURCE_DIR}/include)
+# maestro/test_mol.cpp parses the Maestro fixtures with maeparser directly,
+# independent of the reader under test. libvallis_chem hides its own copy of
+# maeparser, so the tests link the static library themselves; its headers
+# include Boost's.
+target_link_libraries(vallis_chem_io_tests PRIVATE maeparser)
+target_include_directories(vallis_chem_io_tests PRIVATE ${Boost_INCLUDE_DIRS})
 
 target_compile_definitions(vallis_chem_io_tests PRIVATE
     VALLIS_IO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")

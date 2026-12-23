@@ -1,11 +1,17 @@
 #include <gtest/gtest.h>
-#include "oemaestro/BoundedQueue.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <mutex>
 #include <thread>
 #include <vector>
-#include <algorithm>
-#include <numeric>
 
-using OEMaestro::BoundedQueue;
+#include "../../../../src/io/maestro/bounded_queue.h"
+
+namespace vallis::chem::io::maestro::test {
+
+using detail::BoundedQueue;
 
 TEST(BoundedQueueTest, PushPopBasic) {
     BoundedQueue<int> q(4);
@@ -82,10 +88,11 @@ TEST(BoundedQueueTest, MultiThreadedStress) {
     });
 
     std::vector<std::thread> consumers;
+    consumers.reserve(4);
     for (int c = 0; c < 4; c++) {
         consumers.emplace_back([&] {
             while (auto v = q.Pop()) {
-                std::lock_guard lk(results_mu);
+                std::scoped_lock lk(results_mu);
                 results.push_back(*v);
             }
         });
@@ -100,3 +107,5 @@ TEST(BoundedQueueTest, MultiThreadedStress) {
         EXPECT_EQ(results[i], i);
     }
 }
+
+} // namespace vallis::chem::io::maestro::test

@@ -1,63 +1,63 @@
-#ifndef OEMAESTRO_MAESTROREADER_H
-#define OEMAESTRO_MAESTROREADER_H
+#pragma once
+
+/// \file ct_reader.h
+/// \brief Reads Maestro CT blocks into Mol with maeparser (not installed).
 
 #include <istream>
 #include <memory>
 #include <string>
 
-#include "oemaestro/MaestroMol.h"
+#include "mol.h"
 
-namespace OEMaestro {
+namespace vallis::chem::io::maestro::detail {
 
-/// Reads Maestro format files (.mae, .mae.gz) into MaestroMol objects.
+/// Reads Maestro format files (.mae, .mae.gz, .maegz) into Mol objects.
 ///
 /// Wraps the maeparser library to sequentially read CT blocks from a Maestro
-/// file. Each call to Read() populates a MaestroMol with atom coordinates,
+/// file. Each call to Read() populates a Mol with atom coordinates,
 /// bond connectivity, and associated properties.
 ///
 /// Example::
 ///
-///     MaestroReader reader("input.mae");
-///     MaestroMol mol;
+///     CtReader reader("input.mae");
+///     Mol mol;
 ///     while (reader.Read(mol)) {
 ///         // process mol
 ///     }
-class MaestroReader {
+class CtReader {
 public:
     /// Constructs a reader from a filename.
     ///
     /// :param filename: Path to a Maestro file (.mae or .mae.gz).
-    /// :raises MaestroParseError: If the file cannot be opened.
-    explicit MaestroReader(const std::string& filename);
+    /// :raises io::FileError: If the file cannot be opened.
+    explicit CtReader(const std::string& filename);
 
     /// Constructs a reader from an input stream.
     ///
     /// :param stream: Shared pointer to an input stream.
-    /// :raises MaestroParseError: If the stream is invalid.
-    explicit MaestroReader(std::shared_ptr<std::istream> stream);
+    /// :raises io::FileError: If maeparser cannot read from the stream.
+    explicit CtReader(std::shared_ptr<std::istream> stream);
 
-    /// Reads the next CT block into a MaestroMol.
+    /// Reads the next CT block into a Mol.
     ///
-    /// Clears and repopulates the provided MaestroMol with data from the
+    /// Clears and repopulates the provided Mol with data from the
     /// next CT block in the file. Returns false at end of file.
     ///
-    /// :param mol: MaestroMol to populate.
+    /// :param mol: Mol to populate.
     /// :returns: True if a molecule was read, false at end of file.
-    /// :raises MaestroParseError: If parsing fails.
-    bool Read(MaestroMol& mol);
+    /// :raises io::FormatError: If the CT block is malformed.
+    bool Read(Mol& mol);
 
-    ~MaestroReader();
+    ~CtReader();
 
-    MaestroReader(const MaestroReader&) = delete;
-    MaestroReader& operator=(const MaestroReader&) = delete;
-    MaestroReader(MaestroReader&&) noexcept;
-    MaestroReader& operator=(MaestroReader&&) noexcept;
+    CtReader(const CtReader&) = delete;
+    CtReader& operator=(const CtReader&) = delete;
+    CtReader(CtReader&&) noexcept;
+    CtReader& operator=(CtReader&&) noexcept;
 
 private:
     struct Impl;
     std::unique_ptr<Impl> pimpl_;
 };
 
-}  // namespace OEMaestro
-
-#endif  // OEMAESTRO_MAESTROREADER_H
+} // namespace vallis::chem::io::maestro::detail

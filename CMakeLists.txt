@@ -6,6 +6,12 @@ endif()
 if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
 endif()
+# FindBoost stays available for find_package(Boost): the Windows wheel job
+# points BOOST_ROOT at Boost's unbuilt source tree, which has no
+# BoostConfig.cmake. FindBoost still prefers BoostConfig.cmake where one exists.
+if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 OLD)
+endif()
 
 project(vallis_chem VERSION 0.5.0 LANGUAGES CXX)
 
@@ -109,6 +115,43 @@ if(NOT nanoflann_POPULATED)
     FetchContent_Populate(nanoflann)
     add_subdirectory("${nanoflann_SOURCE_DIR}" "${nanoflann_BINARY_DIR}" EXCLUDE_FROM_ALL)
 endif()
+
+# io's Maestro reader and writer parse with maeparser, built static and linked
+# PRIVATE into libvallis_chem; no installed header includes it. Hidden
+# visibility keeps maeparser's symbols out of libvallis_chem's exports.
+# maeparser installs its library, headers and CMake package unconditionally,
+# so it is added EXCLUDE_FROM_ALL like PEGTL and nanoflann above, which keeps
+# those files out of this project's install prefix and the wheel.
+set(MAEPARSER_USE_BOOST_IOSTREAMS OFF CACHE BOOL "" FORCE)
+set(MAEPARSER_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(MAEPARSER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    maeparser
+    GIT_REPOSITORY https://github.com/schrodinger/maeparser.git
+    GIT_TAG v1.3.2
+    GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(maeparser)
+if(NOT maeparser_POPULATED)
+    FetchContent_Populate(maeparser)
+    add_subdirectory("${maeparser_SOURCE_DIR}" "${maeparser_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endif()
+set_target_properties(maeparser PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+# maeparser v1.3.2 applies STATIC_MAEPARSER PRIVATE in a static build, so a
+# Windows consumer of its headers would take the dllimport branch of
+# MaeParserConfig.hpp and fail to link. PUBLIC passes it to every consumer.
+target_compile_definitions(maeparser PUBLIC STATIC_MAEPARSER)
+
+# maeparser includes Boost's algorithm, dynamic_bitset and spirit headers
+# unconditionally, even with Boost iostreams off, so its sources and any source
+# that includes its headers need Boost's include directory. Only headers are
+# used; no Boost library is linked.
+find_package(Boost REQUIRED)
+target_include_directories(maeparser PRIVATE ${Boost_INCLUDE_DIRS})
 
 if(VALLIS_CHEM_BUILD_PYTHON)
     find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
@@ -287,6 +330,13 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/structure/mmcif_write_meta.cpp
     src/io/structure/oemol_to.cpp
     src/io/structure/oemol_from.cpp
+    src/io/maestro/mol.cpp
+    src/io/maestro/ct_reader.cpp
+    src/io/maestro/ct_writer.cpp
+    src/io/maestro/converter.cpp
+    src/io/maestro/streams.cpp
+    src/io/maestro/residue_classifier.cpp
+    src/io/maestro/tag_converter.cpp
 )
 
 set(VALLIS_CHEM_health_SOURCES
@@ -503,6 +553,8 @@ set_target_properties(vallis_chem PROPERTIES
 target_include_directories(vallis_chem
     PRIVATE
         ${gemmi_SOURCE_DIR}/include
+        # The Maestro sources include maeparser's headers, which include Boost's.
+        ${Boost_INCLUDE_DIRS}
 )
 
 # The health module's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
@@ -560,6 +612,8 @@ target_link_libraries(vallis_chem
         # header-only and never reach an installed header.
         taocpp::pegtl
         nanoflann::nanoflann
+        # io's Maestro reader and writer; see the maeparser block above.
+        maeparser
 )
 
 vallis_link_arrow_private(vallis_chem)

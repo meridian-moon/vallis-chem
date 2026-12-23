@@ -1,19 +1,36 @@
-#include "oemaestro/MaestroWriter.h"
-#include "oemaestro/StreamAdapter.h"
-#include "oemaestro/Error.h"
-
-#include <Writer.hpp>
-#include <MaeBlock.hpp>
-#include <MaeConstants.hpp>
+#include "ct_writer.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
+#include <exception>
 #include <fstream>
 #include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "streams.h"
+#include "vallis/chem/io/exceptions.h"
+
+// maeparser builds with hidden visibility, but its headers define inline members and
+// templates, and include Boost's; code instantiated from them in this file would
+// otherwise be exported from libvallis_chem with default visibility.
+#if defined(__GNUC__)
+#pragma GCC visibility push(hidden)
+#endif
+#include <MaeBlock.hpp>
+#include <MaeConstants.hpp>
+#include <Writer.hpp>
+#if defined(__GNUC__)
+#pragma GCC visibility pop
+#endif
 
 namespace mae = schrodinger::mae;
 
-namespace OEMaestro {
+namespace vallis::chem::io::maestro::detail {
 
 namespace {
 
@@ -33,8 +50,8 @@ std::string sanitize_maestro_key(const std::string& key) {
     return out;
 }
 
-/// Build a maeparser Block from a MaestroMol.
-std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
+/// Build a maeparser Block from a Mol.
+std::shared_ptr<mae::Block> BuildBlock(const Mol& mol) {
     auto block = std::make_shared<mae::Block>(mae::CT_BLOCK);
 
     // Set title
@@ -83,7 +100,7 @@ std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
 
     // Build atom indexed block
     if (!mol.atoms.empty()) {
-        size_t n = mol.atoms.size();
+        std::size_t n = mol.atoms.size();
         auto atom_block = std::make_shared<mae::IndexedBlock>(mae::ATOM_BLOCK);
 
         std::vector<int> atomic_nums(n);
@@ -105,7 +122,7 @@ std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
         bool has_partial_charge = false;
         bool has_secondary_structure = false;
 
-        for (size_t i = 0; i < n; ++i) {
+        for (std::size_t i = 0; i < n; ++i) {
             const auto& a = mol.atoms[i];
             atomic_nums[i] = a.atomic_number;
             x_coords[i] = a.x;
@@ -131,47 +148,50 @@ std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
 
         // Required properties
         atom_block->setIntProperty(mae::ATOM_ATOMIC_NUM,
-            std::make_shared<mae::IndexedIntProperty>(atomic_nums));
+                                   std::make_shared<mae::IndexedIntProperty>(atomic_nums));
         atom_block->setRealProperty(mae::ATOM_X_COORD,
-            std::make_shared<mae::IndexedRealProperty>(x_coords));
+                                    std::make_shared<mae::IndexedRealProperty>(x_coords));
         atom_block->setRealProperty(mae::ATOM_Y_COORD,
-            std::make_shared<mae::IndexedRealProperty>(y_coords));
+                                    std::make_shared<mae::IndexedRealProperty>(y_coords));
         atom_block->setRealProperty(mae::ATOM_Z_COORD,
-            std::make_shared<mae::IndexedRealProperty>(z_coords));
+                                    std::make_shared<mae::IndexedRealProperty>(z_coords));
         atom_block->setIntProperty(mae::ATOM_FORMAL_CHARGE,
-            std::make_shared<mae::IndexedIntProperty>(formal_charges));
+                                   std::make_shared<mae::IndexedIntProperty>(formal_charges));
         atom_block->setStringProperty("s_m_pdb_atom_name",
-            std::make_shared<mae::IndexedStringProperty>(atom_names));
+                                      std::make_shared<mae::IndexedStringProperty>(atom_names));
 
         // Optional residue properties
         if (has_residue_info) {
-            atom_block->setStringProperty("s_m_pdb_residue_name",
+            atom_block->setStringProperty(
+                "s_m_pdb_residue_name",
                 std::make_shared<mae::IndexedStringProperty>(residue_names));
             atom_block->setIntProperty("i_m_residue_number",
-                std::make_shared<mae::IndexedIntProperty>(residue_numbers));
-            atom_block->setStringProperty("s_m_chain_name",
-                std::make_shared<mae::IndexedStringProperty>(chain_names));
-            atom_block->setStringProperty("s_m_pdb_insertion_code",
+                                       std::make_shared<mae::IndexedIntProperty>(residue_numbers));
+            atom_block->setStringProperty(
+                "s_m_chain_name", std::make_shared<mae::IndexedStringProperty>(chain_names));
+            atom_block->setStringProperty(
+                "s_m_pdb_insertion_code",
                 std::make_shared<mae::IndexedStringProperty>(insertion_codes));
             atom_block->setRealProperty("r_m_pdb_tfactor",
-                std::make_shared<mae::IndexedRealProperty>(bfactors));
+                                        std::make_shared<mae::IndexedRealProperty>(bfactors));
             atom_block->setRealProperty("r_m_pdb_occupancy",
-                std::make_shared<mae::IndexedRealProperty>(occupancies));
+                                        std::make_shared<mae::IndexedRealProperty>(occupancies));
         }
 
         if (has_secondary_structure) {
-            atom_block->setIntProperty("i_m_secondary_structure",
+            atom_block->setIntProperty(
+                "i_m_secondary_structure",
                 std::make_shared<mae::IndexedIntProperty>(secondary_structures));
         }
 
         if (has_isotope) {
             atom_block->setIntProperty("i_m_isotope",
-                std::make_shared<mae::IndexedIntProperty>(isotopes));
+                                       std::make_shared<mae::IndexedIntProperty>(isotopes));
         }
 
         if (has_partial_charge) {
-            atom_block->setRealProperty("r_m_charge1",
-                std::make_shared<mae::IndexedRealProperty>(partial_charges));
+            atom_block->setRealProperty(
+                "r_m_charge1", std::make_shared<mae::IndexedRealProperty>(partial_charges));
         }
 
         // Non-structural atom properties
@@ -189,39 +209,49 @@ std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
             const std::string ekey = sanitize_maestro_key(key);
             char type_char = (key.size() >= 4 && key[1] == '_') ? key[0] : 's';
             switch (type_char) {
-                case 'i': case 'b': {
+                case 'i':
+                case 'b': {
                     std::vector<int> vals(n, 0);
-                    for (size_t i = 0; i < n; ++i) {
+                    for (std::size_t i = 0; i < n; ++i) {
                         auto it = mol.atoms[i].properties.find(key);
                         if (it != mol.atoms[i].properties.end()) {
-                            try { vals[i] = std::stoi(it->second); } catch (...) {}
+                            try {
+                                vals[i] = std::stoi(it->second);
+                            } catch (const std::logic_error&) {
+                                // An unparsable value keeps the column default.
+                                vals[i] = 0;
+                            }
                         }
                     }
                     atom_block->setIntProperty(ekey,
-                        std::make_shared<mae::IndexedIntProperty>(vals));
+                                               std::make_shared<mae::IndexedIntProperty>(vals));
                     break;
                 }
                 case 'r': {
                     std::vector<double> vals(n, 0.0);
-                    for (size_t i = 0; i < n; ++i) {
+                    for (std::size_t i = 0; i < n; ++i) {
                         auto it = mol.atoms[i].properties.find(key);
                         if (it != mol.atoms[i].properties.end()) {
-                            try { vals[i] = std::stod(it->second); } catch (...) {}
+                            try {
+                                vals[i] = std::stod(it->second);
+                            } catch (const std::logic_error&) {
+                                // An unparsable value keeps the column default.
+                                vals[i] = 0.0;
+                            }
                         }
                     }
                     atom_block->setRealProperty(ekey,
-                        std::make_shared<mae::IndexedRealProperty>(vals));
+                                                std::make_shared<mae::IndexedRealProperty>(vals));
                     break;
                 }
                 default: {
                     std::vector<std::string> vals(n);
-                    for (size_t i = 0; i < n; ++i) {
+                    for (std::size_t i = 0; i < n; ++i) {
                         auto it = mol.atoms[i].properties.find(key);
-                        if (it != mol.atoms[i].properties.end())
-                            vals[i] = it->second;
+                        if (it != mol.atoms[i].properties.end()) vals[i] = it->second;
                     }
-                    atom_block->setStringProperty(ekey,
-                        std::make_shared<mae::IndexedStringProperty>(vals));
+                    atom_block->setStringProperty(
+                        ekey, std::make_shared<mae::IndexedStringProperty>(vals));
                     break;
                 }
             }
@@ -232,11 +262,11 @@ std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
 
     // Build bond indexed block
     if (!mol.bonds.empty()) {
-        size_t nb = mol.bonds.size();
+        std::size_t nb = mol.bonds.size();
         auto bond_block = std::make_shared<mae::IndexedBlock>(mae::BOND_BLOCK);
 
         std::vector<int> from_indices(nb), to_indices(nb), orders(nb);
-        for (size_t i = 0; i < nb; ++i) {
+        for (std::size_t i = 0; i < nb; ++i) {
             // Maestro uses 1-based indices. The legacy MMCT m2io reader
             // (structconvert, Maestro import) requires i_m_from < i_m_to, so
             // emit the lower atom index as the "from" endpoint regardless of
@@ -249,11 +279,11 @@ std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
         }
 
         bond_block->setIntProperty(mae::BOND_ATOM_1,
-            std::make_shared<mae::IndexedIntProperty>(from_indices));
+                                   std::make_shared<mae::IndexedIntProperty>(from_indices));
         bond_block->setIntProperty(mae::BOND_ATOM_2,
-            std::make_shared<mae::IndexedIntProperty>(to_indices));
+                                   std::make_shared<mae::IndexedIntProperty>(to_indices));
         bond_block->setIntProperty(mae::BOND_ORDER,
-            std::make_shared<mae::IndexedIntProperty>(orders));
+                                   std::make_shared<mae::IndexedIntProperty>(orders));
 
         ibm->addIndexedBlock(mae::BOND_BLOCK, bond_block);
     }
@@ -262,23 +292,22 @@ std::shared_ptr<mae::Block> BuildBlock(const MaestroMol& mol) {
     return block;
 }
 
-}  // anonymous namespace
+} // anonymous namespace
 
-struct MaestroWriter::Impl {
-    std::unique_ptr<mae::Writer> writer;   // Only for CREATE mode
-    std::shared_ptr<std::ostream> stream;  // For APPEND mode
+struct CtWriter::Impl {
+    std::unique_ptr<mae::Writer> writer;  // Only for CREATE mode
+    std::shared_ptr<std::ostream> stream; // For APPEND mode
     bool closed = false;
-    OEMaestroWriteMode mode;
+    WriteMode mode;
 
-    Impl(const std::string& filename, OEMaestroWriteMode m) : mode(m) {
+    Impl(const std::string& filename, WriteMode m) : mode(m) {
         if (m == WRITE_APPEND) {
             if (is_gzip_filename(filename)) {
-                throw OEMaestroError("APPEND mode is not supported for compressed files");
+                throw io::Error("APPEND mode is not supported for compressed files");
             }
-            stream = std::make_shared<std::ofstream>(
-                filename, std::ios::out | std::ios::app);
+            stream = std::make_shared<std::ofstream>(filename, std::ios::out | std::ios::app);
             if (!stream || !(*stream)) {
-                throw MaestroParseError("Failed to open file for append: " + filename);
+                throw io::FileError("Failed to open file for append: " + filename);
             }
         } else {
             try {
@@ -288,27 +317,29 @@ struct MaestroWriter::Impl {
                     writer = std::make_unique<mae::Writer>(filename);
                 }
             } catch (const std::exception& e) {
-                throw MaestroParseError("Failed to open file for writing: " + filename + ": " + e.what());
+                throw io::FileError("Failed to open file for writing: " + filename + ": " +
+                                    e.what());
             }
         }
     }
 
-    Impl(std::shared_ptr<std::ostream> s, OEMaestroWriteMode m) : mode(m) {
+    Impl(std::shared_ptr<std::ostream> s, WriteMode m) : mode(m) {
         if (m == WRITE_CREATE) {
             try {
                 writer = std::make_unique<mae::Writer>(s);
             } catch (const std::exception& e) {
-                throw MaestroParseError(
-                    std::string("Failed to create writer from stream: ") + e.what());
+                throw io::FileError(std::string("Failed to create writer from stream: ") +
+                                    e.what());
             }
         } else {
             stream = std::move(s);
         }
     }
 
-    bool Write(const MaestroMol& mol) {  // NOLINT(readability-make-member-function-const) -- mutates writer state
+    bool Write(
+        const Mol& mol) { // NOLINT(readability-make-member-function-const) -- mutates writer state
         if (closed) {
-            throw OEMaestroError("Cannot write to closed MaestroWriter");
+            throw io::Error("Cannot write to a closed Maestro writer");
         }
 
         auto block = BuildBlock(mol);
@@ -334,17 +365,17 @@ struct MaestroWriter::Impl {
     }
 };
 
-MaestroWriter::MaestroWriter(const std::string& filename, OEMaestroWriteMode mode)
+CtWriter::CtWriter(const std::string& filename, WriteMode mode)
     : impl_(std::make_unique<Impl>(filename, mode)) {}
 
-MaestroWriter::MaestroWriter(std::shared_ptr<std::ostream> stream, OEMaestroWriteMode mode)
+CtWriter::CtWriter(std::shared_ptr<std::ostream> stream, WriteMode mode)
     : impl_(std::make_unique<Impl>(std::move(stream), mode)) {}
 
-MaestroWriter::~MaestroWriter() = default;
-MaestroWriter::MaestroWriter(MaestroWriter&&) noexcept = default;
-MaestroWriter& MaestroWriter::operator=(MaestroWriter&&) noexcept = default;
+CtWriter::~CtWriter() = default;
+CtWriter::CtWriter(CtWriter&&) noexcept = default;
+CtWriter& CtWriter::operator=(CtWriter&&) noexcept = default;
 
-bool MaestroWriter::Write(const MaestroMol& mol) { return impl_->Write(mol); }
-void MaestroWriter::Close() { impl_->Close(); }
+bool CtWriter::Write(const Mol& mol) { return impl_->Write(mol); }
+void CtWriter::Close() { impl_->Close(); }
 
-}  // namespace OEMaestro
+} // namespace vallis::chem::io::maestro::detail

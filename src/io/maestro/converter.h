@@ -1,53 +1,55 @@
-#ifndef OEMAESTRO_MOLCONVERTER_H
-#define OEMAESTRO_MOLCONVERTER_H
+#pragma once
+
+/// \file converter.h
+/// \brief Conversion between Mol and OpenEye molecules (not installed).
+
+#include <oechem.h>
 
 #include <vector>
-#include <oechem.h>
-#include "oemaestro/Enums.h"
-#include "oemaestro/MaestroMol.h"
-#include "oemaestro/OEMaestroTagConverter.h"
 
-namespace OEMaestro {
+#include "mol.h"
+#include "vallis/chem/io/maestro/config.h"
+#include "vallis/chem/io/maestro/tag_converter.h"
 
-/// Converts between MaestroMol IR and OpenEye OEMolBase.
+namespace vallis::chem::io::maestro::detail {
+
+/// Converts between Mol IR and OpenEye OEMolBase.
 ///
 /// The two directions have distinct method names rather than overloads of a
-/// single Convert. The write overload (MaestroMol, OEMolBase) would otherwise be
+/// single Convert. The write overload (Mol, OEMolBase) would otherwise be
 /// indistinguishable from a read call written with the arguments transposed, and
 /// SWIG's pointer-based overload resolution would silently bind such a call to
 /// the wrong direction. Argument order follows OpenEye convention: (dst, src).
-class MolConverter {
+class Converter {
 public:
-    MolConverter();
-    explicit MolConverter(OEMaestroTag tags,
-                          OEMaestroPerception perception = PERCEPTION_ALL);
+    Converter();
+    explicit Converter(Tag tags, Perception perception = PERCEPTION_ALL);
 
-    /// Read direction: MaestroMol -> OEMolBase.
-    void ConvertToOE(OEChem::OEMolBase& dst, const MaestroMol& src) const;
-
-    /// Write direction: OEMolBase -> MaestroMol (active conformer).
-    void ConvertToMaestro(MaestroMol& dst, const OEChem::OEMolBase& src) const;
-
-    /// Write direction: OEMolBase -> vector of MaestroMol (one per conformer).
+    /// Read direction: Mol -> OEMolBase.
     ///
-    /// If src is a multi-conformer molecule (OEMCMolBase), produces one MaestroMol
-    /// per conformer. Otherwise produces a single MaestroMol from the active conformer.
-    void ConvertToMaestro(std::vector<MaestroMol>& dst, const OEChem::OEMolBase& src) const;
+    /// :raises io::FormatError: If a bond names an atom index outside the atom block.
+    void ConvertToOE(OEChem::OEMolBase& dst, const Mol& src) const;
 
-    void SetTagFormat(OEMaestroTag tags);
-    OEMaestroTag GetTagFormat() const;          // NOLINT(modernize-use-nodiscard)
-    void SetPerception(OEMaestroPerception perception);
-    OEMaestroPerception GetPerception() const;  // NOLINT(modernize-use-nodiscard)
+    /// Write direction: OEMolBase -> Mol (active conformer).
+    void ConvertToMaestro(Mol& dst, const OEChem::OEMolBase& src) const;
+
+    /// Write direction: OEMolBase -> vector of Mol (one per conformer).
+    ///
+    /// If src is a multi-conformer molecule (OEMCMolBase), produces one Mol
+    /// per conformer. Otherwise produces a single Mol from the active conformer.
+    void ConvertToMaestro(std::vector<Mol>& dst, const OEChem::OEMolBase& src) const;
+
+    void SetTagFormat(Tag tags);
+    Tag GetTagFormat() const;
+    void SetPerception(Perception perception);
+    Perception GetPerception() const;
 
 private:
-    void ApplyDataTags(const MaestroMol& maestro_mol,
-                       OEChem::OEMolBase& mol) const;
+    void ApplyDataTags(const Mol& maestro_mol, OEChem::OEMolBase& mol) const;
     void RunPerception(OEChem::OEMolBase& mol, int dimension) const;
 
-    OEMaestroTagConverter tag_converter_;
-    OEMaestroPerception perception_;
+    TagConverter tag_converter_;
+    Perception perception_;
 };
 
-}  // namespace OEMaestro
-
-#endif  // OEMAESTRO_MOLCONVERTER_H
+} // namespace vallis::chem::io::maestro::detail

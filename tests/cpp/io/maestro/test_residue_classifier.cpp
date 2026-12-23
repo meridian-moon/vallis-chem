@@ -1,91 +1,96 @@
 #include <gtest/gtest.h>
-#include "oemaestro/ResidueClassifier.h"
+
+#include "../../../../src/io/maestro/residue_classifier.h"
+
+namespace vallis::chem::io::maestro::test {
 
 TEST(ResidueClassifierTest, WaterIsSolvent) {
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("HOH"));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("DOD"));
+    EXPECT_TRUE(detail::is_solvent_residue("HOH"));
+    EXPECT_TRUE(detail::is_solvent_residue("DOD"));
 }
 
 TEST(ResidueClassifierTest, OrganicSolventsAreSolvent) {
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("GOL"));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("DMS"));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("EDO"));
+    EXPECT_TRUE(detail::is_solvent_residue("GOL"));
+    EXPECT_TRUE(detail::is_solvent_residue("DMS"));
+    EXPECT_TRUE(detail::is_solvent_residue("EDO"));
 }
 
 TEST(ResidueClassifierTest, BuffersAreSolvent) {
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("TRS"));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("MES"));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("EPE"));
+    EXPECT_TRUE(detail::is_solvent_residue("TRS"));
+    EXPECT_TRUE(detail::is_solvent_residue("MES"));
+    EXPECT_TRUE(detail::is_solvent_residue("EPE"));
 }
 
 TEST(ResidueClassifierTest, DetergentsAreSolvent) {
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("BME"));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("DTT"));
+    EXPECT_TRUE(detail::is_solvent_residue("BME"));
+    EXPECT_TRUE(detail::is_solvent_residue("DTT"));
 }
 
 TEST(ResidueClassifierTest, MetalCationsAreNotSolvent) {
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("ZN"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("MG"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("CA"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("FE"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("NA"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("K"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("MN"));
+    EXPECT_FALSE(detail::is_solvent_residue("ZN"));
+    EXPECT_FALSE(detail::is_solvent_residue("MG"));
+    EXPECT_FALSE(detail::is_solvent_residue("CA"));
+    EXPECT_FALSE(detail::is_solvent_residue("FE"));
+    EXPECT_FALSE(detail::is_solvent_residue("NA"));
+    EXPECT_FALSE(detail::is_solvent_residue("K"));
+    EXPECT_FALSE(detail::is_solvent_residue("MN"));
 }
 
 TEST(ResidueClassifierTest, AnionsAreNotSolvent) {
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("CL"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("SO4"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("PO4"));
+    EXPECT_FALSE(detail::is_solvent_residue("CL"));
+    EXPECT_FALSE(detail::is_solvent_residue("SO4"));
+    EXPECT_FALSE(detail::is_solvent_residue("PO4"));
 }
 
 TEST(ResidueClassifierTest, NucleotideCofactors) {
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("NAD"));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("FAD"));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("ATP"));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("ADP"));
+    EXPECT_TRUE(detail::is_cofactor_residue("NAD"));
+    EXPECT_TRUE(detail::is_cofactor_residue("FAD"));
+    EXPECT_TRUE(detail::is_cofactor_residue("ATP"));
+    EXPECT_TRUE(detail::is_cofactor_residue("ADP"));
 }
 
 TEST(ResidueClassifierTest, HemeCofactors) {
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("HEM"));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("HEC"));
+    EXPECT_TRUE(detail::is_cofactor_residue("HEM"));
+    EXPECT_TRUE(detail::is_cofactor_residue("HEC"));
 }
 
 TEST(ResidueClassifierTest, CoenzymeCofactors) {
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("COA"));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("SAM"));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("PLP"));
+    EXPECT_TRUE(detail::is_cofactor_residue("COA"));
+    EXPECT_TRUE(detail::is_cofactor_residue("SAM"));
+    EXPECT_TRUE(detail::is_cofactor_residue("PLP"));
 }
 
 TEST(ResidueClassifierTest, StandardAminoAcidsNotClassified) {
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("ALA"));
-    EXPECT_FALSE(OEMaestro::IsCofactorResidue("ALA"));
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("GLY"));
-    EXPECT_FALSE(OEMaestro::IsCofactorResidue("GLY"));
+    EXPECT_FALSE(detail::is_solvent_residue("ALA"));
+    EXPECT_FALSE(detail::is_cofactor_residue("ALA"));
+    EXPECT_FALSE(detail::is_solvent_residue("GLY"));
+    EXPECT_FALSE(detail::is_cofactor_residue("GLY"));
 }
 
 TEST(ResidueClassifierTest, WhitespaceStripping) {
-    EXPECT_TRUE(OEMaestro::IsSolventResidue("HOH "));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue(" HOH"));
-    EXPECT_TRUE(OEMaestro::IsSolventResidue(" HOH "));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("HEM "));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue(" HEM"));
+    EXPECT_TRUE(detail::is_solvent_residue("HOH "));
+    EXPECT_TRUE(detail::is_solvent_residue(" HOH"));
+    EXPECT_TRUE(detail::is_solvent_residue(" HOH "));
+    EXPECT_TRUE(detail::is_cofactor_residue("HEM "));
+    EXPECT_TRUE(detail::is_cofactor_residue(" HEM"));
 }
 
 TEST(ResidueClassifierTest, CITIsCofactorOnly) {
-    EXPECT_FALSE(OEMaestro::IsSolventResidue("CIT"));
-    EXPECT_TRUE(OEMaestro::IsCofactorResidue("CIT"));
+    EXPECT_FALSE(detail::is_solvent_residue("CIT"));
+    EXPECT_TRUE(detail::is_cofactor_residue("CIT"));
 }
 
 TEST(ResidueClassifierTest, GetSolventCodesNonEmpty) {
-    const auto& codes = OEMaestro::GetSolventCodes();
+    const auto& codes = detail::solvent_codes();
     EXPECT_GT(codes.size(), 40u);
     EXPECT_TRUE(codes.count("HOH"));
     EXPECT_FALSE(codes.count("ZN"));
 }
 
 TEST(ResidueClassifierTest, GetCofactorCodesNonEmpty) {
-    const auto& codes = OEMaestro::GetCofactorCodes();
+    const auto& codes = detail::cofactor_codes();
     EXPECT_GT(codes.size(), 50u);
     EXPECT_TRUE(codes.count("HEM"));
 }
+
+} // namespace vallis::chem::io::maestro::test

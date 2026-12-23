@@ -1,14 +1,28 @@
 #include <gtest/gtest.h>
+
+#include <filesystem>
 #include <fstream>
-#include "oemaestro/MaestroReader.h"
-#include "oemaestro/StreamAdapter.h"
-#include "oemaestro/Error.h"
+#include <memory>
+#include <string>
 
-static const std::string DATA_DIR = TEST_DATA_DIR;
+#include "../../../../src/io/maestro/ct_reader.h"
+#include "../../../../src/io/maestro/mol.h"
+#include "../../../../src/io/maestro/streams.h"
+#include "vallis/chem/io/exceptions.h"
 
-TEST(MaestroReaderTest, ReadSimpleMolecule) {
-    OEMaestro::MaestroReader reader(DATA_DIR + "/simple.mae");
-    OEMaestro::MaestroMol mol;
+namespace vallis::chem::io::maestro::test {
+
+namespace {
+
+std::string data_path(const std::string& name) {
+    return std::string(VALLIS_IO_TEST_DATA_DIR) + "/maestro/" + name;
+}
+
+} // namespace
+
+TEST(CtReaderTest, ReadSimpleMolecule) {
+    detail::CtReader reader(data_path("simple.mae"));
+    detail::Mol mol;
     ASSERT_TRUE(reader.Read(mol));
     EXPECT_EQ(mol.title, "Ethanol");
     EXPECT_EQ(mol.NumAtoms(), 9u);
@@ -24,22 +38,22 @@ TEST(MaestroReaderTest, ReadSimpleMolecule) {
     EXPECT_EQ(mol.bonds[0].order, 1);
 }
 
-TEST(MaestroReaderTest, ReadMultipleCTs) {
-    OEMaestro::MaestroReader reader(DATA_DIR + "/multi.mae");
-    OEMaestro::MaestroMol mol;
-    ASSERT_TRUE(reader.Read(mol));   // First molecule (Ethanol)
+TEST(CtReaderTest, ReadMultipleCTs) {
+    detail::CtReader reader(data_path("multi.mae"));
+    detail::Mol mol;
+    ASSERT_TRUE(reader.Read(mol)); // First molecule (Ethanol)
     EXPECT_EQ(mol.title, "Ethanol");
     EXPECT_EQ(mol.NumAtoms(), 9u);
-    ASSERT_TRUE(reader.Read(mol));   // Second molecule (Methane)
+    ASSERT_TRUE(reader.Read(mol)); // Second molecule (Methane)
     EXPECT_EQ(mol.title, "Methane");
     EXPECT_EQ(mol.NumAtoms(), 5u);
     EXPECT_EQ(mol.NumBonds(), 4u);
-    ASSERT_FALSE(reader.Read(mol));  // End of file
+    ASSERT_FALSE(reader.Read(mol)); // End of file
 }
 
-TEST(MaestroReaderTest, ReadProteinWithResidueInfo) {
-    OEMaestro::MaestroReader reader(DATA_DIR + "/protein.mae");
-    OEMaestro::MaestroMol mol;
+TEST(CtReaderTest, ReadProteinWithResidueInfo) {
+    detail::CtReader reader(data_path("protein.mae"));
+    detail::Mol mol;
     ASSERT_TRUE(reader.Read(mol));
     EXPECT_EQ(mol.title, "Ala-Gly Dipeptide");
     EXPECT_EQ(mol.NumAtoms(), 13u);
@@ -62,67 +76,93 @@ TEST(MaestroReaderTest, ReadProteinWithResidueInfo) {
     }
 }
 
-TEST(MaestroReaderTest, ReadsGzipFilename) {
-    OEMaestro::MaestroReader reader(DATA_DIR + "/simple.mae.gz");
-    OEMaestro::MaestroMol mol;
+TEST(CtReaderTest, ReadsGzipFilename) {
+    detail::CtReader reader(data_path("simple.mae.gz"));
+    detail::Mol mol;
     ASSERT_TRUE(reader.Read(mol));
     EXPECT_EQ(mol.title, "Ethanol");
     EXPECT_EQ(mol.NumAtoms(), 9u);
 }
 
-TEST(MaestroReaderTest, NonExistentFileThrows) {
-    EXPECT_THROW(
-        OEMaestro::MaestroReader("/nonexistent/file.mae"),
-        OEMaestro::MaestroParseError
-    );
+TEST(CtReaderTest, NonExistentFileThrows) {
+    EXPECT_THROW(detail::CtReader("/nonexistent/file.mae"), io::FileError);
 }
 
-TEST(MaestroReaderTest, NonExistentGzipFileThrows) {
-    EXPECT_THROW(
-        OEMaestro::MaestroReader(DATA_DIR + "/does_not_exist.mae.gz"),
-        OEMaestro::MaestroParseError
-    );
+TEST(CtReaderTest, NonExistentGzipFileThrows) {
+    EXPECT_THROW(detail::CtReader(data_path("does_not_exist.mae.gz")), io::FileError);
 }
 
-TEST(MaestroReaderTest, EndOfFileReturnsFalse) {
-    OEMaestro::MaestroReader reader(DATA_DIR + "/simple.mae");
-    OEMaestro::MaestroMol mol;
+TEST(CtReaderTest, EndOfFileReturnsFalse) {
+    detail::CtReader reader(data_path("simple.mae"));
+    detail::Mol mol;
     ASSERT_TRUE(reader.Read(mol));
     ASSERT_FALSE(reader.Read(mol));
 }
 
-TEST(MaestroReaderTest, StreamConstructor) {
-    auto* fs = new std::ifstream(DATA_DIR + "/simple.mae", std::ios::binary);
+TEST(CtReaderTest, StreamConstructor) {
+    auto* fs = new std::ifstream(data_path("simple.mae"), std::ios::binary);
     ASSERT_TRUE(fs->is_open());
     std::shared_ptr<std::istream> stream(fs);
-    OEMaestro::MaestroReader reader(stream);
-    OEMaestro::MaestroMol mol;
+    detail::CtReader reader(stream);
+    detail::Mol mol;
     ASSERT_TRUE(reader.Read(mol));
     EXPECT_EQ(mol.title, "Ethanol");
     EXPECT_EQ(mol.NumAtoms(), 9u);
 }
 
-TEST(MaestroReaderTest, ProteinBfactorAndOccupancy) {
-    OEMaestro::MaestroReader reader(DATA_DIR + "/protein.mae");
-    OEMaestro::MaestroMol mol;
+TEST(CtReaderTest, ProteinBfactorAndOccupancy) {
+    detail::CtReader reader(data_path("protein.mae"));
+    detail::Mol mol;
     ASSERT_TRUE(reader.Read(mol));
     // First atom (N of ALA) should have bfactor=20.0 and occupancy=1.0
     EXPECT_NEAR(mol.atoms[0].bfactor, 20.0, 0.01);
     EXPECT_NEAR(mol.atoms[0].occupancy, 1.0, 0.01);
 }
 
-TEST(MaestroReaderTest, MoveConstructor) {
-    OEMaestro::MaestroReader reader1(DATA_DIR + "/simple.mae");
-    OEMaestro::MaestroReader reader2(std::move(reader1));
-    OEMaestro::MaestroMol mol;
+TEST(CtReaderTest, MoveConstructor) {
+    detail::CtReader reader1(data_path("simple.mae"));
+    detail::CtReader reader2(std::move(reader1));
+    detail::Mol mol;
     ASSERT_TRUE(reader2.Read(mol));
     EXPECT_EQ(mol.title, "Ethanol");
 }
 
-TEST(StreamAdapterTest, IsGzipFilename) {
-    EXPECT_TRUE(OEMaestro::is_gzip_filename("x.mae.gz"));
-    EXPECT_TRUE(OEMaestro::is_gzip_filename("x.maegz"));
-    EXPECT_FALSE(OEMaestro::is_gzip_filename("x.mae"));
-    EXPECT_FALSE(OEMaestro::is_gzip_filename("x.gz"));
-    EXPECT_FALSE(OEMaestro::is_gzip_filename(""));
+TEST(StreamsTest, IsGzipFilename) {
+    EXPECT_TRUE(detail::is_gzip_filename("x.mae.gz"));
+    EXPECT_TRUE(detail::is_gzip_filename("x.maegz"));
+    EXPECT_FALSE(detail::is_gzip_filename("x.mae"));
+    EXPECT_FALSE(detail::is_gzip_filename("x.gz"));
+    EXPECT_FALSE(detail::is_gzip_filename(""));
 }
+
+TEST(StreamsTest, GzipNameIsCaseInsensitive) {
+    EXPECT_TRUE(detail::is_gzip_filename("X.MAE.GZ"));
+    EXPECT_TRUE(detail::is_gzip_filename("x.MaeGz"));
+    EXPECT_FALSE(detail::is_gzip_filename("x.mae"));
+}
+
+TEST(CtReaderTest, UpperCaseGzipNameReadsAsGzip) {
+    // io's registry matches extensions case-insensitively, so an upper-case name
+    // reaches this reader and must not be parsed as plain text.
+    namespace fs = std::filesystem;
+    const fs::path tmp_dir = fs::temp_directory_path() / "vallis_maestro_upper_case_gzip";
+    fs::create_directories(tmp_dir);
+    const fs::path upper = tmp_dir / "SIMPLE.MAE.GZ";
+    fs::copy_file(data_path("simple.mae.gz"), upper, fs::copy_options::overwrite_existing);
+
+    detail::Mol expected;
+    detail::CtReader plain(data_path("simple.mae"));
+    ASSERT_TRUE(plain.Read(expected));
+
+    detail::Mol mol;
+    detail::CtReader reader(upper.string());
+    ASSERT_TRUE(reader.Read(mol));
+    EXPECT_EQ(mol.NumAtoms(), expected.NumAtoms());
+    fs::remove_all(tmp_dir);
+}
+
+TEST(CtReaderTest, MissingFileThrowsFileError) {
+    EXPECT_THROW(detail::CtReader("does_not_exist.mae"), io::FileError);
+}
+
+} // namespace vallis::chem::io::maestro::test

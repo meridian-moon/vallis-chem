@@ -1,8 +1,14 @@
-#ifndef OEMAESTRO_STREAMADAPTER_H
-#define OEMAESTRO_STREAMADAPTER_H
+#pragma once
 
+/// \file streams.h
+/// \brief std::istream and std::ostream adapters over OpenEye and gzip streams for
+/// maeparser (not installed).
+
+#include <cstddef>
 #include <istream>
 #include <memory>
+#include <ostream>
+#include <streambuf>
 #include <string>
 #include <vector>
 
@@ -10,19 +16,19 @@
 
 #include <oechem.h>
 
-namespace OEMaestro {
+namespace vallis::chem::io::maestro::detail {
 
 /// Adapts OEPlatform::oeifstream to std::istream for use with maeparser.
 ///
 /// This streambuf adapter bridges OpenEye's oeifstream to std::istream
 /// so it can be passed to maeparser's Reader which requires shared_ptr<std::istream>.
-class OEStreamBuf : public std::streambuf {
+class InputStreamBuf : public std::streambuf {
 public:
     /// Constructs a streambuf adapter.
     ///
     /// :param ifs: The OpenEye input file stream to adapt.
     /// :param buf_size: Size of the internal buffer (default: 4096 bytes).
-    explicit OEStreamBuf(OEPlatform::oeifstream& ifs, size_t buf_size = 4096);
+    explicit InputStreamBuf(OEPlatform::oeifstream& ifs, std::size_t buf_size = 4096);
 
 protected:
     /// Refills the buffer when it's exhausted.
@@ -39,38 +45,37 @@ private:
 ///
 /// This class makes it easy to use an oeifstream as a std::istream by managing
 /// the streambuf internally.
-class StreamAdapter : public std::istream {
+class InputStreamAdapter : public std::istream {
 public:
     /// Constructs an istream adapter.
     ///
     /// :param ifs: The OpenEye input file stream to adapt.
-    explicit StreamAdapter(OEPlatform::oeifstream& ifs);
+    explicit InputStreamAdapter(OEPlatform::oeifstream& ifs);
 
 private:
-    OEStreamBuf buf_;
+    InputStreamBuf buf_;
 };
 
 /// Creates a shared_ptr<std::istream> from an oeifstream for use with maeparser.
 ///
-/// The returned shared_ptr owns the underlying StreamAdapter, keeping it alive
+/// The returned shared_ptr owns the underlying InputStreamAdapter, keeping it alive
 /// as long as the maeparser Reader holds the pointer.
 ///
 /// :param ifs: The OpenEye input file stream to adapt.
 /// :returns: Shared pointer to an istream wrapping the oeifstream.
-std::shared_ptr<std::istream> make_maeparser_stream(OEPlatform::oeifstream& ifs);
+std::shared_ptr<std::istream> make_input_stream(OEPlatform::oeifstream& ifs);
 
 /// Adapts OEPlatform::oeofstream to std::ostream for use with maeparser Writer.
 ///
 /// This streambuf adapter bridges OpenEye's oeofstream to std::ostream
 /// so it can be passed to maeparser's Writer which requires shared_ptr<std::ostream>.
-class OEOutputStreamBuf : public std::streambuf {
+class OutputStreamBuf : public std::streambuf {
 public:
     /// Constructs an output streambuf adapter.
     ///
     /// :param ofs: The OpenEye output file stream to adapt.
     /// :param buf_size: Size of the internal buffer (default: 8192 bytes).
-    explicit OEOutputStreamBuf(OEPlatform::oeofstream& ofs,
-                               std::size_t buf_size = 8192);
+    explicit OutputStreamBuf(OEPlatform::oeofstream& ofs, std::size_t buf_size = 8192);
 
 protected:
     int overflow(int ch) override;
@@ -92,21 +97,21 @@ public:
     explicit OutputStreamAdapter(OEPlatform::oeofstream& ofs);
 
 private:
-    OEOutputStreamBuf buf_;
+    OutputStreamBuf buf_;
 };
 
 /// Creates a shared_ptr<std::ostream> from an oeofstream for use with maeparser Writer.
 ///
 /// :param ofs: The OpenEye output file stream to adapt.
 /// :returns: Shared pointer to an ostream wrapping the oeofstream.
-std::shared_ptr<std::ostream> make_maeparser_ostream(OEPlatform::oeofstream& ofs);
+std::shared_ptr<std::ostream> make_output_stream(OEPlatform::oeofstream& ofs);
 
 // --- Gzip stream adapters using zlib (universal2-safe) ---
 
 /// Streambuf that reads from a gzip file via zlib.
 class GzipInputBuf : public std::streambuf {
 public:
-    explicit GzipInputBuf(const std::string& filename, size_t buf_size = 4096);
+    explicit GzipInputBuf(const std::string& filename, std::size_t buf_size = 4096);
     ~GzipInputBuf() override;
 
     GzipInputBuf(const GzipInputBuf&) = delete;
@@ -129,7 +134,8 @@ private:
     GzipInputBuf buf_;
 };
 
-/// Returns true if the filename has a gzip Maestro extension (.mae.gz or .maegz).
+/// Returns true if the filename has a gzip Maestro extension (.mae.gz or .maegz), in any
+/// letter case, as io's format registry matches extensions.
 bool is_gzip_filename(const std::string& filename);
 
 /// Creates a shared_ptr<istream> for a gzip file, suitable for maeparser.
@@ -138,7 +144,7 @@ std::shared_ptr<std::istream> make_gzip_istream(const std::string& filename);
 /// Streambuf that writes to a gzip file via zlib.
 class GzipOutputBuf : public std::streambuf {
 public:
-    explicit GzipOutputBuf(const std::string& filename, size_t buf_size = 8192);
+    explicit GzipOutputBuf(const std::string& filename, std::size_t buf_size = 8192);
     ~GzipOutputBuf() override;
 
     GzipOutputBuf(const GzipOutputBuf&) = delete;
@@ -168,6 +174,4 @@ private:
 /// Creates a shared_ptr<ostream> for a gzip file, suitable for maeparser.
 std::shared_ptr<std::ostream> make_gzip_ostream(const std::string& filename);
 
-}  // namespace OEMaestro
-
-#endif  // OEMAESTRO_STREAMADAPTER_H
+} // namespace vallis::chem::io::maestro::detail

@@ -1,48 +1,51 @@
-#ifndef OEMAESTRO_MAESTROWRITER_H
-#define OEMAESTRO_MAESTROWRITER_H
+#pragma once
+
+/// \file ct_writer.h
+/// \brief Writes Mol as Maestro CT blocks with maeparser (not installed).
 
 #include <memory>
+#include <ostream>
 #include <string>
-#include "oemaestro/Enums.h"
-#include "oemaestro/MaestroMol.h"
 
-namespace OEMaestro {
+#include "mol.h"
+#include "vallis/chem/io/maestro/config.h"
 
-/// Layer 1 writer: converts MaestroMol IR to Maestro file format.
+namespace vallis::chem::io::maestro::detail {
+
+/// Layer 1 writer: converts Mol IR to Maestro file format.
 ///
 /// Uses a pimpl pattern to keep maeparser (private dependency) out of
 /// the public header. Supports plain text and gzip-compressed output.
-class MaestroWriter {
+class CtWriter {
 public:
     /// Construct from filename. Compression inferred from extension.
     ///
     /// :param filename: Output file path (.mae or .mae.gz/.maegz).
     /// :param mode: WRITE_CREATE (default) or WRITE_APPEND.
-    /// :raises OEMaestroError: If APPEND mode with compressed filename.
-    /// :raises MaestroParseError: If file cannot be opened.
-    explicit MaestroWriter(const std::string& filename,
-                           OEMaestroWriteMode mode = WRITE_CREATE);
+    /// :raises io::Error: If APPEND mode with compressed filename.
+    /// :raises io::FileError: If file cannot be opened.
+    explicit CtWriter(const std::string& filename, WriteMode mode = WRITE_CREATE);
 
     /// Construct from shared ostream.
     ///
     /// :param stream: Output stream (caller retains ownership via shared_ptr).
     /// :param mode: WRITE_CREATE (default) or WRITE_APPEND.
-    explicit MaestroWriter(std::shared_ptr<std::ostream> stream,
-                           OEMaestroWriteMode mode = WRITE_CREATE);
+    /// :raises io::FileError: If maeparser cannot write to the stream.
+    explicit CtWriter(std::shared_ptr<std::ostream> stream, WriteMode mode = WRITE_CREATE);
 
-    ~MaestroWriter();
+    ~CtWriter();
 
-    MaestroWriter(MaestroWriter&&) noexcept;
-    MaestroWriter& operator=(MaestroWriter&&) noexcept;
-    MaestroWriter(const MaestroWriter&) = delete;
-    MaestroWriter& operator=(const MaestroWriter&) = delete;
+    CtWriter(CtWriter&&) noexcept;
+    CtWriter& operator=(CtWriter&&) noexcept;
+    CtWriter(const CtWriter&) = delete;
+    CtWriter& operator=(const CtWriter&) = delete;
 
-    /// Write a single MaestroMol as one CT block.
+    /// Write a single Mol as one CT block.
     ///
     /// :param mol: The molecule IR to write.
     /// :returns: True on success, false on stream failure.
-    /// :raises OEMaestroError: If writer is closed.
-    bool Write(const MaestroMol& mol);
+    /// :raises io::Error: If writer is closed.
+    bool Write(const Mol& mol);
 
     /// Flush and close the underlying stream.
     void Close();
@@ -52,6 +55,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace OEMaestro
-
-#endif  // OEMAESTRO_MAESTROWRITER_H
+} // namespace vallis::chem::io::maestro::detail

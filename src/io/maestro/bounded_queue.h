@@ -1,17 +1,26 @@
-#ifndef OEMAESTRO_BOUNDEDQUEUE_H
-#define OEMAESTRO_BOUNDEDQUEUE_H
+#pragma once
+
+/// \file bounded_queue.h
+/// \brief Blocking bounded queue that connects the Maestro reader's threads (not installed).
 
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
 #include <mutex>
 #include <optional>
+#include <utility>
 
-namespace OEMaestro {
+namespace vallis::chem::io::maestro::detail {
 
+/// Fixed-capacity FIFO queue whose Push blocks while full and whose Pop blocks while empty.
+///
+/// Close wakes every waiter: Push then fails, and Pop drains what is left before
+/// returning ``std::nullopt``, so a consumer can stop a producer and a producer can
+/// signal the end of its output.
 template <typename T>
 class BoundedQueue {
 public:
-    explicit BoundedQueue(size_t capacity) : capacity_(capacity) {}
+    explicit BoundedQueue(std::size_t capacity) : capacity_(capacity) {}
 
     bool Push(T item) {
         std::unique_lock lock(mutex_);
@@ -33,26 +42,24 @@ public:
     }
 
     void Close() {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         closed_ = true;
         not_full_.notify_all();
         not_empty_.notify_all();
     }
 
     bool IsClosed() const {
-        std::lock_guard lock(mutex_);
+        std::scoped_lock lock(mutex_);
         return closed_;
     }
 
 private:
     std::deque<T> queue_;
-    size_t capacity_;
+    std::size_t capacity_;
     bool closed_ = false;
     mutable std::mutex mutex_;
     std::condition_variable not_full_;
     std::condition_variable not_empty_;
 };
 
-}  // namespace OEMaestro
-
-#endif  // OEMAESTRO_BOUNDEDQUEUE_H
+} // namespace vallis::chem::io::maestro::detail

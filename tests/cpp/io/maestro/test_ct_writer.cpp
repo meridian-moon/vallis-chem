@@ -1,32 +1,46 @@
 #include <gtest/gtest.h>
+
+#include <array>
 #include <filesystem>
 #include <fstream>
-#include "oemaestro/MaestroWriter.h"
-#include "oemaestro/MaestroReader.h"
-#include "oemaestro/MaestroMol.h"
-#include "oemaestro/Error.h"
+#include <string>
 
-using namespace OEMaestro;
+#include "../../../../src/io/maestro/ct_reader.h"
+#include "../../../../src/io/maestro/ct_writer.h"
+#include "../../../../src/io/maestro/mol.h"
+#include "vallis/chem/io/exceptions.h"
+
+namespace vallis::chem::io::maestro::test {
+
+using detail::Atom;
+using detail::Bond;
+using detail::CtReader;
+using detail::CtWriter;
+using detail::Mol;
 namespace fs = std::filesystem;
 
 namespace {
 
-MaestroMol make_simple_maestro_mol() {
-    MaestroMol mol;
+Mol make_simple_maestro_mol() {
+    Mol mol;
     mol.title = "test_mol";
 
-    MaestroAtom c;
+    Atom c;
     c.atomic_number = 6;
-    c.x = 0.0; c.y = 0.0; c.z = 0.0;
+    c.x = 0.0;
+    c.y = 0.0;
+    c.z = 0.0;
     mol.atoms.push_back(c);
 
-    MaestroAtom o;
+    Atom o;
     o.atomic_number = 8;
-    o.x = 1.2; o.y = 0.0; o.z = 0.0;
+    o.x = 1.2;
+    o.y = 0.0;
+    o.z = 0.0;
     o.formal_charge = -1;
     mol.atoms.push_back(o);
 
-    MaestroBond bond;
+    Bond bond;
     bond.atom1_index = 0;
     bond.atom2_index = 1;
     bond.order = 2;
@@ -36,32 +50,34 @@ MaestroMol make_simple_maestro_mol() {
     return mol;
 }
 
-class MaestroWriterTest : public ::testing::Test {
+class CtWriterTest : public ::testing::Test {
 protected:
     fs::path tmp_dir_;
     void SetUp() override {
-        tmp_dir_ = fs::temp_directory_path() / "oemaestro_writer_test";
+        // One directory per test: ctest runs each test in its own process, in parallel
+        // under -j, and TearDown removes the directory.
+        tmp_dir_ = fs::temp_directory_path() /
+                   (std::string("vallis_maestro_ct_writer_") +
+                    ::testing::UnitTest::GetInstance()->current_test_info()->name());
         fs::create_directories(tmp_dir_);
     }
-    void TearDown() override {
-        fs::remove_all(tmp_dir_);
-    }
+    void TearDown() override { fs::remove_all(tmp_dir_); }
 };
 
-}  // namespace
+} // namespace
 
-TEST_F(MaestroWriterTest, WriteAndReadBack) {
+TEST_F(CtWriterTest, WriteAndReadBack) {
     auto path = (tmp_dir_ / "test.mae").string();
     auto mol = make_simple_maestro_mol();
 
     {
-        MaestroWriter writer(path);
+        CtWriter writer(path);
         EXPECT_TRUE(writer.Write(mol));
         writer.Close();
     }
 
-    MaestroReader reader(path);
-    MaestroMol read_mol;
+    CtReader reader(path);
+    Mol read_mol;
     EXPECT_TRUE(reader.Read(read_mol));
     EXPECT_EQ(read_mol.title, "test_mol");
     EXPECT_EQ(read_mol.NumAtoms(), 2u);
@@ -72,71 +88,77 @@ TEST_F(MaestroWriterTest, WriteAndReadBack) {
     EXPECT_EQ(read_mol.bonds[0].order, 2);
 }
 
-TEST_F(MaestroWriterTest, NormalizesReversedBondEndpoints) {
+TEST_F(CtWriterTest, NormalizesReversedBondEndpoints) {
     // Regression: the legacy MMCT m2io reader (structconvert, Maestro import)
-    // requires i_m_from < i_m_to. A MaestroBond whose atom1_index exceeds its
+    // requires i_m_from < i_m_to. A Bond whose atom1_index exceeds its
     // atom2_index must still be emitted with from < to.
     auto path = (tmp_dir_ / "revbond.mae").string();
-    MaestroMol mol;
+    Mol mol;
     mol.title = "revbond";
 
-    MaestroAtom a;
+    Atom a;
     a.atomic_number = 6;
-    a.x = 0.0; a.y = 0.0; a.z = 0.0;
+    a.x = 0.0;
+    a.y = 0.0;
+    a.z = 0.0;
     mol.atoms.push_back(a);
 
-    MaestroAtom b;
+    Atom b;
     b.atomic_number = 6;
-    b.x = 1.5; b.y = 0.0; b.z = 0.0;
+    b.x = 1.5;
+    b.y = 0.0;
+    b.z = 0.0;
     mol.atoms.push_back(b);
 
-    MaestroBond bond;
-    bond.atom1_index = 1;  // reversed: from-atom index > to-atom index
+    Bond bond;
+    bond.atom1_index = 1; // reversed: from-atom index > to-atom index
     bond.atom2_index = 0;
     bond.order = 1;
     mol.bonds.push_back(bond);
 
     {
-        MaestroWriter writer(path);
+        CtWriter writer(path);
         EXPECT_TRUE(writer.Write(mol));
         writer.Close();
     }
 
-    // MaestroReader copies the emitted i_m_from / i_m_to directly into
+    // CtReader copies the emitted i_m_from / i_m_to directly into
     // atom1_index / atom2_index, so this asserts on the emitted ordering.
-    MaestroReader reader(path);
-    MaestroMol read_mol;
+    CtReader reader(path);
+    Mol read_mol;
     ASSERT_TRUE(reader.Read(read_mol));
     ASSERT_EQ(read_mol.NumBonds(), 1u);
     EXPECT_LT(read_mol.bonds[0].atom1_index, read_mol.bonds[0].atom2_index);
 }
 
-TEST_F(MaestroWriterTest, SanitizesWhitespaceInPropertyKeys) {
+TEST_F(CtWriterTest, SanitizesWhitespaceInPropertyKeys) {
     // Regression: Maestro/m2io property keys are whitespace-delimited tokens.
     // A key containing a space (e.g. a POSIT SD tag "POSIT receptor filename")
     // is rejected by both the legacy MMCT reader and by maeparser, so the
     // writer must emit a whitespace-free key.
     auto path = (tmp_dir_ / "spacedkey.mae").string();
-    MaestroMol mol;
+    Mol mol;
     mol.title = "spacedkey";
 
-    MaestroAtom a;
+    Atom a;
     a.atomic_number = 6;
-    a.x = 0.0; a.y = 0.0; a.z = 0.0;
+    a.x = 0.0;
+    a.y = 0.0;
+    a.z = 0.0;
     mol.atoms.push_back(a);
 
     mol.ct_properties["s_user_POSIT receptor filename"] = "receptor.oedu";
 
     {
-        MaestroWriter writer(path);
+        CtWriter writer(path);
         EXPECT_TRUE(writer.Write(mol));
         writer.Close();
     }
 
     // Before the fix, the emitted key contains a space and maeparser rejects
     // the block, so Read throws. After the fix the key is whitespace-free.
-    MaestroReader reader(path);
-    MaestroMol read_mol;
+    CtReader reader(path);
+    Mol read_mol;
     ASSERT_TRUE(reader.Read(read_mol));
 
     bool found_value = false;
@@ -148,7 +170,7 @@ TEST_F(MaestroWriterTest, SanitizesWhitespaceInPropertyKeys) {
     EXPECT_TRUE(found_value) << "property value did not survive round-trip";
 }
 
-TEST_F(MaestroWriterTest, WriteMultiple) {
+TEST_F(CtWriterTest, WriteMultiple) {
     auto path = (tmp_dir_ / "multi.mae").string();
     auto mol1 = make_simple_maestro_mol();
     mol1.title = "mol1";
@@ -156,14 +178,14 @@ TEST_F(MaestroWriterTest, WriteMultiple) {
     mol2.title = "mol2";
 
     {
-        MaestroWriter writer(path);
+        CtWriter writer(path);
         EXPECT_TRUE(writer.Write(mol1));
         EXPECT_TRUE(writer.Write(mol2));
         writer.Close();
     }
 
-    MaestroReader reader(path);
-    MaestroMol read_mol;
+    CtReader reader(path);
+    Mol read_mol;
     EXPECT_TRUE(reader.Read(read_mol));
     EXPECT_EQ(read_mol.title, "mol1");
     EXPECT_TRUE(reader.Read(read_mol));
@@ -171,13 +193,13 @@ TEST_F(MaestroWriterTest, WriteMultiple) {
     EXPECT_FALSE(reader.Read(read_mol));
 }
 
-TEST_F(MaestroWriterTest, AppendMode) {
+TEST_F(CtWriterTest, AppendMode) {
     auto path = (tmp_dir_ / "append.mae").string();
     auto mol1 = make_simple_maestro_mol();
     mol1.title = "first";
 
     {
-        MaestroWriter writer(path, WRITE_CREATE);
+        CtWriter writer(path, WRITE_CREATE);
         writer.Write(mol1);
         writer.Close();
     }
@@ -185,76 +207,78 @@ TEST_F(MaestroWriterTest, AppendMode) {
     auto mol2 = make_simple_maestro_mol();
     mol2.title = "second";
     {
-        MaestroWriter writer(path, WRITE_APPEND);
+        CtWriter writer(path, WRITE_APPEND);
         writer.Write(mol2);
         writer.Close();
     }
 
-    MaestroReader reader(path);
-    MaestroMol read_mol;
+    CtReader reader(path);
+    Mol read_mol;
     EXPECT_TRUE(reader.Read(read_mol));
     EXPECT_EQ(read_mol.title, "first");
     EXPECT_TRUE(reader.Read(read_mol));
     EXPECT_EQ(read_mol.title, "second");
 }
 
-TEST_F(MaestroWriterTest, WritesGzipFilenameRoundTrip) {
+TEST_F(CtWriterTest, WritesGzipFilenameRoundTrip) {
     std::string path = (tmp_dir_ / "test.mae.gz").string();
     auto mol = make_simple_maestro_mol();
     mol.title = "gztest";
     {
-        MaestroWriter writer(path);
+        CtWriter writer(path);
         EXPECT_TRUE(writer.Write(mol));
         writer.Close();
     }
     // The file must be genuinely gzip-compressed (magic bytes 0x1f 0x8b).
     {
         std::ifstream raw(path, std::ios::binary);
-        unsigned char magic[2] = {0, 0};
-        raw.read(reinterpret_cast<char*>(magic), 2);
-        EXPECT_EQ(magic[0], 0x1fu);
-        EXPECT_EQ(magic[1], 0x8bu);
+        std::array<char, 2> magic{};
+        raw.read(magic.data(), magic.size());
+        EXPECT_EQ(static_cast<unsigned char>(magic[0]), 0x1fU);
+        EXPECT_EQ(static_cast<unsigned char>(magic[1]), 0x8bU);
     }
-    MaestroReader reader(path);
-    MaestroMol read_mol;
+    CtReader reader(path);
+    Mol read_mol;
     ASSERT_TRUE(reader.Read(read_mol));
     EXPECT_EQ(read_mol.title, "gztest");
     EXPECT_EQ(read_mol.NumAtoms(), mol.NumAtoms());
 }
 
-TEST_F(MaestroWriterTest, UnwritableGzipPathThrows) {
+TEST_F(CtWriterTest, UnwritableGzipPathThrows) {
     std::string path = (tmp_dir_ / "no_such_subdir" / "x.mae.gz").string();
-    EXPECT_THROW(MaestroWriter(path, WRITE_CREATE), MaestroParseError);
+    EXPECT_THROW(CtWriter(path, WRITE_CREATE), io::FileError);
 }
 
-TEST_F(MaestroWriterTest, WriteToClosedThrows) {
+TEST_F(CtWriterTest, WriteToClosedThrows) {
     auto path = (tmp_dir_ / "closed.mae").string();
-    MaestroWriter writer(path);
+    CtWriter writer(path);
     writer.Close();
 
     auto mol = make_simple_maestro_mol();
-    EXPECT_THROW(writer.Write(mol), OEMaestroError);
+    EXPECT_THROW(writer.Write(mol), io::Error);
 }
 
-TEST_F(MaestroWriterTest, EmptyMolecule) {
+TEST_F(CtWriterTest, EmptyMolecule) {
     auto path = (tmp_dir_ / "empty.mae").string();
-    MaestroMol mol;
+    Mol mol;
     mol.title = "empty";
 
     {
-        MaestroWriter writer(path);
+        CtWriter writer(path);
         EXPECT_TRUE(writer.Write(mol));
         writer.Close();
     }
 
-    MaestroReader reader(path);
-    MaestroMol read_mol;
+    CtReader reader(path);
+    Mol read_mol;
     EXPECT_TRUE(reader.Read(read_mol));
     EXPECT_EQ(read_mol.title, "empty");
     EXPECT_EQ(read_mol.NumAtoms(), 0u);
 }
 
-TEST_F(MaestroWriterTest, AppendGzipThrows) {
+TEST_F(CtWriterTest, AppendGzipThrows) {
     auto path = (tmp_dir_ / "test.mae.gz").string();
-    EXPECT_THROW(MaestroWriter(path, WRITE_APPEND), OEMaestroError);
+    EXPECT_THROW(CtWriter(path, WRITE_APPEND), io::Error);
 }
+
+} // namespace vallis::chem::io::maestro::test
