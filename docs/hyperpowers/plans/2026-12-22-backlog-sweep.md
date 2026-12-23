@@ -632,6 +632,8 @@ Correction (2026-12-22), Task 20: four details differ from the text above.
 - [ ] **Step 3: Write the addenda** (`## Addendum (2026-12-22)`): to the predicates decision, the numbers, the ratio adapter/snapshot, and that Task 20's ownership and class checks remove two of the risks the decision listed against a native proxy, so the proxy is worth building when a caller needs the throughput; to the oeselect decision, decision 9's reasons for keeping `Selector` separate from `ResidueKey`.
 - [ ] **Step 4: Commit** — `docs: record the select predicate throughput and keep Selector apart from ResidueKey`
 
+Correction (2026-12-22), Task 21: the predicates decision lists three risks against a native proxy: the SWIG layout, double frees, and missing `Select` methods. Task 20 (535d4a8) removes the double-free risk for the pointer-swap wrappers and narrows the layout risk with class and size checks. It leaves the missing-methods risk as it was. The addendum states exactly that rather than "removes two". `OEIsAtomMember` does not accept an `OEAtomBondSet`, so the snapshot measure builds it from `atom_bond_set(mol, s).GetAtoms()`.
+
 ## Stage 5: Annotation fixes
 
 Every task in this stage edits only C++ behaviour and tests; Python method names change in Task 31. Tests go in `tests/cpp/annotation/test_<area>.cpp` (gtest) unless a Python test is named. Build and run with `cmake --build --preset local && ctest --test-dir build/debug -R '<Suite>' --output-on-failure`; the annotation suite as a whole runs with `ctest --test-dir build/debug -R 'annotation|Annotation' --output-on-failure` plus `.venv/bin/python -m pytest tests/python/annotation -q`.
