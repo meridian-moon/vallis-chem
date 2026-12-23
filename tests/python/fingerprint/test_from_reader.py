@@ -439,9 +439,12 @@ def test_keyboard_interrupt_stops_a_long_build(large_sdf):
         signal.signal(signal.SIGALRM, previous)
     assert elapsed < 5
     assert caught.tb is not None
+    # With chunk_size=LARGE_COUNT the build reads all 40,000 records before it computes
+    # anything, which takes well over the 0.2 s alarm, so the interrupt lands mid-file.
     # The build joined its threads and gave the reader back, though the traceback
     # still holds the build's frames.
-    assert reader.records_reported <= LARGE_COUNT
+    assert reader.records_reported < LARGE_COUNT
+    assert next(reader) is not None
 
 
 @needs_itimer

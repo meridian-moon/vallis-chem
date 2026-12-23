@@ -20,7 +20,31 @@ def _assert_close_or_nan(actual: float, expected: float) -> None:
         assert actual == pytest.approx(expected)
 
 
-def test_dense_binary_distances_match_sklearn_distance_metric():
+DENSE_BINARY_METRICS = [
+    "euclidean",
+    "manhattan",
+    "chebyshev",
+    "minkowski",
+    "seuclidean",
+    "mahalanobis",
+    "hamming",
+    "canberra",
+    "braycurtis",
+    "jaccard",
+    "matching",
+    "dice",
+    "kulsinski",
+    "rogerstanimoto",
+    "russellrao",
+    "sokalmichener",
+    "sokalsneath",
+]
+
+
+@pytest.mark.parametrize("sklearn_name", DENSE_BINARY_METRICS)
+def test_dense_binary_distances_match_sklearn_distance_metric(sklearn_name):
+    import sklearn
+
     from vallis.chem import fingerprint, similarity
 
     left = np.array([[1.0, 0.0, 1.0, 0.0, 0.0, 1.0]])
@@ -31,35 +55,52 @@ def test_dense_binary_distances_match_sklearn_distance_metric():
     variances = np.array([1.0, 2.0, 4.0, 8.0, 16.0, 32.0])
     inverse_covariance = np.diag([1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
 
-    cases = [
-        (similarity.Metric.euclidean(), "euclidean", {}),
-        (similarity.Metric.manhattan(), "manhattan", {}),
-        (similarity.Metric.chebyshev(), "chebyshev", {}),
-        (similarity.Metric.minkowski(3.0, weights), "minkowski", {"p": 3.0, "w": weights}),
-        (similarity.Metric.standardized_euclidean(variances), "seuclidean", {"V": variances}),
-        (
+    # (vallis metric, scikit-learn name, scikit-learn kwargs, matrix scikit-learn sees)
+    cases = {
+        "euclidean": (similarity.Metric.euclidean(), "euclidean", {}, None),
+        "manhattan": (similarity.Metric.manhattan(), "manhattan", {}, None),
+        "chebyshev": (similarity.Metric.chebyshev(), "chebyshev", {}, None),
+        "minkowski": (
+            similarity.Metric.minkowski(3.0, weights),
+            "minkowski",
+            {"p": 3.0, "w": weights},
+            None,
+        ),
+        "seuclidean": (
+            similarity.Metric.standardized_euclidean(variances),
+            "seuclidean",
+            {"V": variances},
+            None,
+        ),
+        "mahalanobis": (
             similarity.Metric.mahalanobis(inverse_covariance.ravel()),
             "mahalanobis",
             {"VI": inverse_covariance},
+            None,
         ),
-        (similarity.Metric.hamming(), "hamming", {}),
-        (similarity.Metric.canberra(), "canberra", {}),
-        (similarity.Metric.bray_curtis(), "braycurtis", {}),
-        (similarity.Metric.jaccard(), "jaccard", {}),
-        (similarity.Metric.matching(), "matching", {}),
-        (similarity.Metric.dice(), "dice", {}),
-        (similarity.Metric.kulsinski(), "kulsinski", {}),
-        (similarity.Metric.rogers_tanimoto(), "rogerstanimoto", {}),
-        (similarity.Metric.russell_rao(), "russellrao", {}),
-        (similarity.Metric.sokal_michener(), "sokalmichener", {}),
-        (similarity.Metric.sokal_sneath(), "sokalsneath", {}),
-    ]
-
-    for metric, sklearn_name, kwargs in cases:
-        expected = sklearn_metrics.DistanceMetric.get_metric(sklearn_name, **kwargs).pairwise(
-            left, right
-        )[0, 0]
-        _assert_close_or_nan(similarity.compare(fp_left, fp_right, metric), expected)
+        "hamming": (similarity.Metric.hamming(), "hamming", {}, None),
+        "canberra": (similarity.Metric.canberra(), "canberra", {}, None),
+        "braycurtis": (similarity.Metric.bray_curtis(), "braycurtis", {}, None),
+        "jaccard": (similarity.Metric.jaccard(), "jaccard", {}, None),
+        # scikit-learn 1.10 dropped "matching", which was the same function as
+        # "hamming"; the boolean matrix keeps the comparison on the binary path.
+        "matching": (similarity.Metric.matching(), "hamming", {}, bool),
+        "dice": (similarity.Metric.dice(), "dice", {}, None),
+        "kulsinski": (similarity.Metric.kulsinski(), "kulsinski", {}, None),
+        "rogerstanimoto": (similarity.Metric.rogers_tanimoto(), "rogerstanimoto", {}, None),
+        "russellrao": (similarity.Metric.russell_rao(), "russellrao", {}, None),
+        "sokalmichener": (similarity.Metric.sokal_michener(), "sokalmichener", {}, None),
+        "sokalsneath": (similarity.Metric.sokal_sneath(), "sokalsneath", {}, None),
+    }
+    metric, name, kwargs, dtype = cases[sklearn_name]
+    try:
+        sklearn_metric = sklearn_metrics.DistanceMetric.get_metric(name, **kwargs)
+    except ValueError:
+        pytest.skip(f"scikit-learn {sklearn.__version__} lacks {sklearn_name}")
+    if dtype is not None:
+        left, right = left.astype(dtype), right.astype(dtype)
+    expected = sklearn_metric.pairwise(left, right)[0, 0]
+    _assert_close_or_nan(similarity.compare(fp_left, fp_right, metric), expected)
 
 
 def test_haversine_distance_matches_sklearn_distance_metric():

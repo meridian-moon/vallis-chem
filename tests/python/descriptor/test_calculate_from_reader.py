@@ -236,9 +236,18 @@ def test_non_molecule_item_is_type_error_even_under_skip():
         descriptor.kallisto_bond_batch([None])
 
 
-def test_build_error_is_shared_with_fingerprint():
-    from vallis.chem import fingerprint  # noqa: F401 - both extensions loaded
+def test_build_error_is_shared_with_fingerprint(bad_block_cif):
+    from vallis.chem import fingerprint
 
+    with pytest.raises(vallis.chem.BuildError) as descriptor_caught:
+        _calculator().calculate_batch(io.read(bad_block_cif), on_error="raise")
+    with pytest.raises(vallis.chem.BuildError) as fingerprint_caught:
+        fingerprint.Batch.from_reader(
+            io.read(bad_block_cif), fingerprint.MorganGenerator(), on_error="raise"
+        )
+    assert (
+        type(descriptor_caught.value) is type(fingerprint_caught.value) is vallis.chem.BuildError
+    )
     assert vallis.chem.BuildError.__module__ == "vallis.chem._build"
     assert issubclass(vallis.chem.BuildError, RuntimeError)
 
