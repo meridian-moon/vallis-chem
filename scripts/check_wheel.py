@@ -33,7 +33,9 @@ DIST_NAME = "vallis_chem"
 ENTRY_POINT = "mol_doctor = vallis.chem.health.cli:main"
 
 _PKG_DIR = "vallis/chem"
-_MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
+_MODULES = [
+    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
+]  # fmt: skip
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",
     *(f"{module}/__init__.py" for module in _MODULES),

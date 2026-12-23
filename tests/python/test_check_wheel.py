@@ -20,7 +20,9 @@ check = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = check
 SPEC.loader.exec_module(check)
 
-MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
+MODULES = [
+    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
+]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
@@ -75,6 +77,24 @@ def test_manifest_requires_select_extension(tmp_path):
     assert check.check_manifest(make(tmp_path, MAC, files)) == [
         "missing: vallis/chem/_select_ext.*"
     ]
+
+
+@pytest.mark.parametrize(
+    ("missing", "pattern"),
+    [
+        ("grid/__init__.py", "grid/__init__.py"), ("_grid.py", "_grid.py"),
+        ("_grid_ext.abi3.so", "_grid_ext.*"), ("_sdk/swig/grid.i", "_sdk/swig/grid.i"),
+        ("_sdk/include/vallis/chem/grid/map_io.h", "_sdk/include/vallis/chem/grid/map_io.h"),
+        (
+            "_sdk/include/vallis/chem/grid/detail/map_io_helpers.h",
+            "_sdk/include/vallis/chem/grid/detail/map_io_helpers.h",
+        ),
+    ],
+)  # fmt: skip
+def test_manifest_requires_grid_files(tmp_path, missing, pattern):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
 
 
 def test_sdk_headers_cover_the_include_tree():
