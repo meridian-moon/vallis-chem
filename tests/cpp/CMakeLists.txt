@@ -19,6 +19,7 @@ add_subdirectory(fingerprint)
 add_subdirectory(descriptor)
 add_subdirectory(similarity)
 add_subdirectory(grid)
+add_subdirectory(geometry)
 
 # libvallis_chem links a private static Arrow; none of its symbols, nor those
 # of Arrow's bundled dependencies, may be exported, or they would clash with

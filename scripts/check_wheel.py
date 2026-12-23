@@ -35,6 +35,7 @@ ENTRY_POINT = "mol_doctor = vallis.chem.health.cli:main"
 _PKG_DIR = "vallis/chem"
 _MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
+    "geometry",
 ]  # fmt: skip
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",

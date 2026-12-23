@@ -37,6 +37,7 @@ lint_dirs=(
     include/vallis/chem/similarity.h include/vallis/chem/similarity src/similarity
     tests/cpp/similarity
     include/vallis/chem/grid.h include/vallis/chem/grid src/grid tests/cpp/grid
+    include/vallis/chem/geometry.h include/vallis/chem/geometry src/geometry tests/cpp/geometry
     include/vallis/chem/detail src/detail tests/cpp/sequence
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }

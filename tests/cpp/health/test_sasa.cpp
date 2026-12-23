@@ -1,6 +1,5 @@
 #include <gtest/gtest.h>
 
-#include "vallis/chem/health/detail/neighbor_grid.h"
 #include "vallis/chem/health/detail/sasa.h"
 
 #include <algorithm>
@@ -8,7 +7,6 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
-#include <stdexcept>
 #include <vector>
 
 namespace vallis::chem::health::test {
@@ -132,51 +130,6 @@ TEST(Sasa, BlankTargetIgnoresCodesOfSpheresTooFarToShield) {
         {{{0.0, 0.0, 0.0}, 1.0, ' '}, {{0.1, 0.0, 0.0}, 3.0, ' '}}, {0}, 1.4);
     EXPECT_DOUBLE_EQ(in_a[0], 0.0);
     EXPECT_NEAR(areas[0], in_a[0], 1e-9);
-}
-
-TEST(NeighborGrid, RejectsNonPositiveOrNonFiniteCellSize) {
-    const std::vector<std::array<double, 3>> points{{0.0, 0.0, 0.0}};
-    EXPECT_THROW(geometry::NeighborGrid(points, 0.0), std::invalid_argument);
-    EXPECT_THROW(geometry::NeighborGrid(points, -1.0), std::invalid_argument);
-    EXPECT_THROW(geometry::NeighborGrid(points, std::numeric_limits<double>::quiet_NaN()),
-                 std::invalid_argument);
-    EXPECT_THROW(geometry::NeighborGrid(points, std::numeric_limits<double>::infinity()),
-                 std::invalid_argument);
-}
-
-TEST(NeighborGrid, CandidatesIncludeEveryPointWithinReachInIncreasingOrder) {
-    // Points on a lattice spanning several cells, including negative coordinates.
-    std::vector<std::array<double, 3>> points;
-    for (int x = -4; x <= 4; ++x) {
-        for (int y = -4; y <= 4; ++y) {
-            points.push_back({1.3 * x, 1.3 * y, 0.7 * x - 0.4 * y});
-        }
-    }
-    const geometry::NeighborGrid grid(points, 2.0);
-    const std::array<double, 3> center{0.5, -0.8, 0.3};
-    const double reach = 3.1;
-    const auto found = grid.Candidates(center, reach);
-    EXPECT_TRUE(std::is_sorted(found.begin(), found.end()));
-    for (std::size_t i = 0; i < points.size(); ++i) {
-        const double dx = points[i][0] - center[0];
-        const double dy = points[i][1] - center[1];
-        const double dz = points[i][2] - center[2];
-        if (std::sqrt(dx * dx + dy * dy + dz * dz) <= reach) {
-            EXPECT_TRUE(std::binary_search(found.begin(), found.end(), i)) << "point " << i;
-        }
-    }
-    // The grid limits the search: far points are not all returned.
-    EXPECT_LT(found.size(), points.size());
-}
-
-TEST(NeighborGrid, PointsWithNonFiniteCoordinatesAreNeverReturned) {
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    const double inf = std::numeric_limits<double>::infinity();
-    const std::vector<std::array<double, 3>> points{
-        {0.0, 0.0, 0.0}, {nan, 0.0, 0.0}, {0.0, inf, 0.0}, {0.5, 0.5, 0.5}};
-    const geometry::NeighborGrid grid(points, 2.0);
-    const auto found = grid.Candidates({0.0, 0.0, 0.0}, 100.0);
-    EXPECT_EQ(found, (std::vector<std::size_t>{0, 3}));
 }
 
 } // namespace vallis::chem::health::test

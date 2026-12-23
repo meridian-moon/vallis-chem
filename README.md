@@ -6,7 +6,7 @@ fingerprints, descriptors, similarity and density grids on the
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides eight modules in the `vallis.chem` package:
+vallis-chem provides nine modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -37,6 +37,8 @@ vallis-chem provides eight modules in the `vallis.chem` package:
   objects, keeps their origin and symmetry records, interpolates density
   (periodically for a map that tiles space) and combines maps. It is imported
   from maptitude 0.6.5.
+- **geometry** finds the points near a position with a uniform grid
+  (`NeighborGrid`).
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -1482,6 +1484,49 @@ Functions throw `GridError`, `CellError` or `SymOpError` (each derived from
 `std::runtime_error`; `grid/error.h`) on failure. The headers are `grid/grid.h`,
 `grid/grid_ops.h`, `grid/map_io.h`, `grid/symop.h` and `grid/unit_cell.h`.
 
+## geometry
+
+`geometry` holds `NeighborGrid`, a uniform grid of cubic cells over a set of
+points, for neighbor search. It is built once from the points and a cell size
+(a finite positive number, usually close to the distance you will search), and
+`candidates(center, reach)` returns the indices of the points in the cells that
+overlap the cube of half-width `reach` around `center`. The indices are in
+increasing order and hold every point within `reach`; they may hold others, so
+test the exact distance. Points with a non-finite coordinate are left out. A
+center with a non-finite coordinate, or a reach that is negative or not finite,
+returns nothing.
+
+### Python
+
+```python
+from vallis.chem import geometry
+
+points = [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0), (20.0, 0.0, 0.0)]  # or an (n, 3) array
+grid = geometry.NeighborGrid(points, cell_size=4.0)
+near = grid.candidates((0.0, 0.0, 0.0), reach=4.0)  # [0, 1], a list of int
+```
+
+A bad cell size, points that are not an `(n, 3)` array of numbers or a center
+that is not three numbers raise `ValueError`.
+
+### C++
+
+```cpp
+#include <vallis/chem/geometry.h>
+
+#include <array>
+#include <cstddef>
+#include <vector>
+
+using vallis::chem::geometry::NeighborGrid;
+
+const std::vector<std::array<double, 3>> points{{0.0, 0.0, 0.0}, {3.0, 0.0, 0.0}};
+const NeighborGrid grid(points, 4.0);
+const std::vector<std::size_t> near = grid.Candidates({0.0, 0.0, 0.0}, 4.0);  // {0, 1}
+```
+
+The constructor throws `std::invalid_argument` for a bad cell size.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -1548,7 +1593,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"` or `%import "grid.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"` or `%import "geometry.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -1564,7 +1609,7 @@ that version.
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity, grid
+                                 descriptor, similarity, grid, geometry
                                  (io/version.h holds the version macros)
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
@@ -1580,8 +1625,9 @@ examples/                        Notebooks (examples/fingerprint/getting_started
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`, `grid`) is a C++ namespace `vallis::chem::<module>` built into
-`libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
+`similarity`, `grid`, `geometry`) is a C++ namespace `vallis::chem::<module>`
+built into `libvallis_chem`, one SWIG extension and one Python subpackage. Its
+name appears
 in each of these places, all of which a new module must be added to:
 
 - `CMakeLists.txt`: the `VALLIS_CHEM_MODULES` list, a
