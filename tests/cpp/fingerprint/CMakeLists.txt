@@ -16,10 +16,12 @@ add_executable(vallis_chem_fingerprint_tests
 )
 
 # test_from_reader.cpp drives the build pipeline's internal concurrency hook
-# (src/detail/build_pipeline.h), which is not part of the public headers.
+# (src/detail/build_pipeline.h), which is not part of the public headers. The
+# shared helpers live in tests/cpp.
 target_include_directories(vallis_chem_fingerprint_tests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/detail
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
 target_link_libraries(vallis_chem_fingerprint_tests

@@ -468,9 +468,13 @@ TEST(FromReader, CheckpointExceptionCancelsAndJoins) {
 TEST(FromReader, ProducerExceptionIsRethrownUnderSkip) {
     const MorganGenerator generator;
     ThrowingProducer producer(3);
-    EXPECT_THROW((void)detail::dense_batch_from_producer(producer, generator,
-                                                         options(4, 1, OnError::SKIP), {}),
-                 std::invalid_argument);
+    try {
+        (void)detail::dense_batch_from_producer(producer, generator, options(4, 1, OnError::SKIP),
+                                                {});
+        ADD_FAILURE() << "the producer's exception was swallowed under SKIP";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "producer failed");
+    }
 }
 
 TEST(FromReader, PartlyConsumedReaderContinuesItsIndices) {
@@ -549,6 +553,61 @@ TEST(FromReader, LaterChunksRunWhileAnEarlyChunkIsSlow) {
     EXPECT_TRUE(window_computed);
     // Chunk WINDOW - 1 was computed, so it was read; the window kept chunk WINDOW out.
     EXPECT_EQ(reads_while_pending, WINDOW);
+    EXPECT_EQ(appended, iota_indices(0, RECORDS));
+}
+
+TEST(FromReader, TimedCheckpointRunsWhileTheCollectorWaits) {
+    // Record 0 holds its worker until the checkpoint has run three times. The collector
+    // needs record 0 first, so each call is a timed wake-up of its wait, not a call made
+    // between chunks.
+    constexpr int REQUIRED_CALLS = 3;
+    constexpr std::size_t RECORDS = 2;
+
+    std::vector<std::unique_ptr<OEChem::OEMolBase>> owned;
+    std::vector<const OEChem::OEMolBase*> mols;
+    for (std::size_t i = 0; i < RECORDS; ++i) {
+        std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMolBase());
+        OEChem::OESmilesToMol(*mol, "CCO");
+        mol->SetTitle(std::to_string(i));
+        mols.push_back(mol.get());
+        owned.push_back(std::move(mol));
+    }
+    const chem::detail::RecordSource list = chem::detail::molecule_list_source(mols);
+
+    std::mutex mutex;
+    std::condition_variable calls_cv;
+    int calls = 0;
+    bool reached = false;
+    int calls_when_released = 0;
+    const chem::detail::Checkpoint checkpoint = [&] {
+        const std::lock_guard lock(mutex);
+        ++calls;
+        calls_cv.notify_all();
+    };
+    const std::function<std::uint64_t(const OEChem::OEMolBase&)> compute =
+        [&](const OEChem::OEMolBase& mol) -> std::uint64_t {
+        const std::uint64_t index = std::stoull(mol.GetTitle());
+        if (index == 0) {
+            std::unique_lock lock(mutex);
+            // The timeout only ends the test when the checkpoint never fires.
+            reached = calls_cv.wait_for(lock, std::chrono::seconds(10),
+                                        [&] { return calls >= REQUIRED_CALLS; });
+            calls_when_released = calls;
+        }
+        return index;
+    };
+    std::vector<std::uint64_t> appended;
+    const std::function<void(std::vector<std::uint64_t>&&, const chem::detail::IdentityColumns&)>
+        append = [&appended](std::vector<std::uint64_t>&& rows,
+                             const chem::detail::IdentityColumns& /*identity*/) {
+            appended.insert(appended.end(), rows.begin(), rows.end());
+        };
+
+    chem::detail::TypedChunkProcessor<std::uint64_t> processor(compute, append);
+    chem::detail::run_chunks(list, processor, options(2, 1, OnError::RAISE), checkpoint, "test");
+
+    EXPECT_TRUE(reached);
+    EXPECT_GE(calls_when_released, REQUIRED_CALLS);
     EXPECT_EQ(appended, iota_indices(0, RECORDS));
 }
 

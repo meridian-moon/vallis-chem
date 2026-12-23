@@ -31,10 +31,12 @@ add_executable(vallis_chem_descriptor_tests
 )
 
 # linear_algebra.h is internal to the library; the test reaches into
-# src/detail to cover the solver and pseudo-inverse directly, as oefp's did.
+# src/detail to cover the solver and pseudo-inverse directly, as oefp's did. The
+# shared helpers live in tests/cpp.
 target_include_directories(vallis_chem_descriptor_tests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/detail
+        ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
 # test_descriptor_source.cpp checks the property columns against OEMolProp
