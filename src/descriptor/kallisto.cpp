@@ -25,19 +25,6 @@ namespace vallis::chem::descriptor {
 
 namespace {
 
-/// Append a chunk's segments to \p batch one molecule at a time. Append keeps its own
-/// strong guarantee, and an exception here ends the build and discards the batch, so no
-/// caller sees a chunk half appended.
-template <class Row, class SegmentBatch>
-std::function<void(std::vector<Row>&&, const chem::detail::IdentityColumns&)> append_segments(
-    SegmentBatch& batch) {
-    return [&batch](std::vector<Row>&& rows, const chem::detail::IdentityColumns& identity) {
-        for (std::size_t row = 0; row < rows.size(); ++row) {
-            batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
-        }
-    };
-}
-
 // Not M_PI: it is a POSIX extension that MSVC only exposes when
 // _USE_MATH_DEFINES is defined ahead of every <cmath> inclusion, transitive
 // ones included.
@@ -832,8 +819,8 @@ AtomBatch KallistoAtomSource::CalculateBatch(
     auto batch = AtomBatch::Empty(Schema());
     chem::detail::run_pipeline<AtomRow>(
         mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
-        append_segments<AtomRow>(batch), chem::detail::molecule_list_options(mols.size()), {},
-        "descriptor");
+        chem::detail::append_rows<AtomRow>(batch), chem::detail::molecule_list_options(mols.size()),
+        {}, "descriptor");
     return batch;
 }
 
@@ -1035,8 +1022,8 @@ BondBatch KallistoBondSource::CalculateBatch(
     auto batch = BondBatch::Empty(Schema());
     chem::detail::run_pipeline<BondRow>(
         mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
-        append_segments<BondRow>(batch), chem::detail::molecule_list_options(mols.size()), {},
-        "descriptor");
+        chem::detail::append_rows<BondRow>(batch), chem::detail::molecule_list_options(mols.size()),
+        {}, "descriptor");
     return batch;
 }
 
@@ -1059,7 +1046,7 @@ AtomBatch kallisto_atoms_from_producer(const KallistoAtomSource& source,
     auto batch = AtomBatch::Empty(source.Schema());
     chem::detail::run_pipeline<AtomRow>(
         producer, [&source](const OEChem::OEMolBase& mol) { return source.Compute(mol); },
-        append_segments<AtomRow>(batch), options, checkpoint, "descriptor");
+        chem::detail::append_rows<AtomRow>(batch), options, checkpoint, "descriptor");
     return batch;
 }
 
@@ -1070,7 +1057,7 @@ BondBatch kallisto_bonds_from_producer(const KallistoBondSource& source,
     auto batch = BondBatch::Empty(source.Schema());
     chem::detail::run_pipeline<BondRow>(
         producer, [&source](const OEChem::OEMolBase& mol) { return source.Compute(mol); },
-        append_segments<BondRow>(batch), options, checkpoint, "descriptor");
+        chem::detail::append_rows<BondRow>(batch), options, checkpoint, "descriptor");
     return batch;
 }
 

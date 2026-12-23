@@ -184,19 +184,9 @@ Batch dense_batch_from_producer(chem::detail::RecordProducer& producer, const Ge
     Batch batch(generator.BinarySpec());
     const std::function<fingerprint::Fingerprint(const OEChem::OEMolBase&)> compute =
         [&generator](const OEChem::OEMolBase& mol) { return generator.Fingerprint(mol); };
-    // Row by row: Append keeps its own strong guarantee and grows geometrically, and an
-    // exception here ends the build and discards the batch, so no caller sees a chunk
-    // half appended.
-    const std::function<void(std::vector<fingerprint::Fingerprint>&&,
-                             const chem::detail::IdentityColumns&)>
-        append = [&batch](std::vector<fingerprint::Fingerprint>&& rows,
-                          const chem::detail::IdentityColumns& identity) {
-            for (std::size_t row = 0; row < rows.size(); ++row) {
-                batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
-            }
-        };
-    chem::detail::run_pipeline<fingerprint::Fingerprint>(producer, compute, append, options,
-                                                         checkpoint, "fingerprint");
+    chem::detail::run_pipeline<fingerprint::Fingerprint>(
+        producer, compute, chem::detail::append_rows<fingerprint::Fingerprint>(batch), options,
+        checkpoint, "fingerprint");
     return batch;
 }
 

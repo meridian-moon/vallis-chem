@@ -18,22 +18,6 @@
 
 namespace vallis::chem::descriptor {
 
-namespace {
-
-/// Append a chunk's rows to \p batch row by row. Append keeps its own strong guarantee,
-/// and an exception here ends the build and discards the batch, so no caller sees a
-/// chunk half appended.
-std::function<void(std::vector<Row>&&, const chem::detail::IdentityColumns&)> append_rows(
-    Batch& batch) {
-    return [&batch](std::vector<Row>&& rows, const chem::detail::IdentityColumns& identity) {
-        for (std::size_t row = 0; row < rows.size(); ++row) {
-            batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
-        }
-    };
-}
-
-} // namespace
-
 SourceEntry::SourceEntry(std::shared_ptr<const Source> source) : source(std::move(source)) {}
 
 SourceEntry::SourceEntry(std::shared_ptr<const Source> source, Selection selection)
@@ -143,8 +127,9 @@ Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mo
     }
     auto batch = Batch::Empty(schema_);
     chem::detail::run_pipeline<Row>(
-        mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); }, append_rows(batch),
-        chem::detail::molecule_list_options(mols.size()), {}, "descriptor");
+        mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
+        chem::detail::append_rows<Row>(batch), chem::detail::molecule_list_options(mols.size()), {},
+        "descriptor");
     return batch;
 }
 
@@ -162,7 +147,7 @@ Batch calculate_from_producer(const Calculator& calculator, chem::detail::Record
     // Compute makes the molecule's one ComputeContext on the worker that calls it.
     chem::detail::run_pipeline<Row>(
         producer, [&calculator](const OEChem::OEMolBase& mol) { return calculator.Compute(mol); },
-        append_rows(batch), options, checkpoint, "descriptor");
+        chem::detail::append_rows<Row>(batch), options, checkpoint, "descriptor");
     return batch;
 }
 

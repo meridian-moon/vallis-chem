@@ -225,6 +225,23 @@ void run_pipeline(const std::vector<const OEChem::OEMolBase*>& mols,
     run_chunks(molecule_list_source(mols), processor, options, checkpoint, module_name);
 }
 
+/// \brief Make the append step that adds each chunk's rows to \p batch.
+///
+/// Rows go in one at a time, each with its title and record index from the chunk's
+/// identity columns. \c batch.Append keeps its own strong guarantee, and an exception
+/// from it ends the build and discards the batch, so no caller sees a chunk half appended.
+///
+/// \param batch Receives the rows; it must outlive the returned function.
+/// \returns A function for the \c append parameter of \c run_pipeline.
+template <class Row, class BatchT>
+std::function<void(std::vector<Row>&&, const IdentityColumns&)> append_rows(BatchT& batch) {
+    return [&batch](std::vector<Row>&& rows, const IdentityColumns& identity) {
+        for (std::size_t row = 0; row < rows.size(); ++row) {
+            batch.Append(rows[row], identity.Title(row), identity.record_indices[row]);
+        }
+    };
+}
+
 } // namespace vallis::chem::detail
 
 #endif // VALLIS_CHEM_SRC_DETAIL_BUILD_PIPELINE_H
