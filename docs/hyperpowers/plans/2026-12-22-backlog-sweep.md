@@ -510,6 +510,8 @@ Correction (2026-12-22), Task 14: in `FromReader.RaiseReportsTheLowestFailingRec
 - [ ] **Step 4: Run, expect PASS** — `.venv/bin/python -m pytest tests/python/fingerprint/test_from_reader.py tests/python/descriptor/test_calculate_from_reader.py -q`
 - [ ] **Step 5: Commit** — `fix: accept build sources by keyword and bound thread and chunk counts`
 
+Correction (2026-12-22), Task 16: the interface line's `threads=None, chunk_size=None` was shorthand, not a request to change the defaults. The builders keep their existing defaults, `threads=0` (one per hardware thread) and `chunk_size=256`, and `_count` still rejects `None` with `TypeError`. The only signature change is that `source` and `generator` become positional-or-keyword. `descriptor.Calculator.calculate_batch` also gets a public `__name__` and `__qualname__`, so its wrong-call `TypeError` names no private function either.
+
 ## Stage 4: Select and the OpenEye typemaps
 
 ### Task 17: `None` is a `TypeError` in every select entry point
