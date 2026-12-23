@@ -654,6 +654,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/storage_buffer.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/arrow_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/build_in.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/common_in.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

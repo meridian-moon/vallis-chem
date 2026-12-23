@@ -79,6 +79,7 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, _vallis_is_oefingerprin
 // The batch builds from readers and iterables, shared with the descriptor
 // interface.
 %include "build_in.i"
+%include "common_in.i"
 
 // SWIG's python/std_common.i registers numeric value traits only for the
 // fundamental spellings (long long, unsigned long long, unsigned int, ...).
@@ -163,63 +164,33 @@ namespace std {
 // ============================================================================
 // Exception handling
 // ============================================================================
-// std::invalid_argument (bad options, mismatched specs) becomes ValueError;
-// every other C++ exception becomes RuntimeError. Defined after %import "io.i"
-// so this module does not pick up io's exception classes.
-%exception {
-    try {
-        $action
-    } catch (const std::invalid_argument& e) {
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
+// Applied after %import "io.i" so this module does not pick up io's exception
+// classes.
+VALLIS_DEFAULT_EXCEPTION
 
 // Fingerprint generation reads only the C++ molecule, so it runs without the
 // GIL and other Python threads can generate at the same time.
-%define VALLIS_FINGERPRINT_RELEASE_GIL(FUNC)
-%exception FUNC {
-    PyThreadState* _vallis_thread_state = PyEval_SaveThread();
-    try {
-        $action
-        PyEval_RestoreThread(_vallis_thread_state);
-    } catch (const std::invalid_argument& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
-%enddef
-
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::MorganGenerator::Fingerprint)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::AtomPairGenerator::Fingerprint)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::TopologicalTorsionGenerator::Fingerprint)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_count_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count_with_mapping)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::profile_morgan)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::profile_atom_pair)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_count)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse)
-VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::MorganGenerator::Fingerprint)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::AtomPairGenerator::Fingerprint)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::TopologicalTorsionGenerator::Fingerprint)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_count_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::morgan_sparse_count_with_mapping)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::profile_morgan)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::atom_pair_sparse_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::profile_atom_pair)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_count)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse)
+VALLIS_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sparse_count)
 
 // ============================================================================
 // numpy views
@@ -238,15 +209,11 @@ VALLIS_FINGERPRINT_RELEASE_GIL(vallis::chem::fingerprint::topological_torsion_sp
 
 // Spec() and Options() return references into their owner; Python gets copies,
 // because a view would dangle once Python collects the owner.
-%define VALLIS_FINGERPRINT_RETURN_COPY(TYPE)
-%typemap(out) const TYPE& {
-    $result = SWIG_NewPointerObj(new TYPE(*$1), $descriptor(TYPE*), SWIG_POINTER_OWN);
-}
-%enddef
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::Spec)
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::MorganOptions)
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::AtomPairOptions)
-VALLIS_FINGERPRINT_RETURN_COPY(vallis::chem::fingerprint::TopologicalTorsionOptions)
+VALLIS_RETURN_COPY(
+    vallis::chem::fingerprint::Spec,
+    vallis::chem::fingerprint::MorganOptions,
+    vallis::chem::fingerprint::AtomPairOptions,
+    vallis::chem::fingerprint::TopologicalTorsionOptions)
 
 // ============================================================================
 // Python presentation
