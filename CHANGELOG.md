@@ -71,6 +71,10 @@
   index even when the input or a worker thread fails later; before, that
   later exception could win. The exception is rethrown only when no earlier
   record failed.
+- The select tagger registers its two OEChem tag IDs inside one
+  `std::call_once`, so concurrent first selections on separate molecules no
+  longer rely on OpenEye's tag registry being thread-safe. A `tsan` CMake
+  preset builds the C++ tests under ThreadSanitizer.
 
 ## 0.4.0
 

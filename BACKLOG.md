@@ -33,9 +33,7 @@
 - Consider folding `select::Selector` into the annotation module's `ResidueKey` once `structure-annotations` merges: `ResidueKey` leaves the residue name out of equality and ordering, `Selector` includes it
 - Split `tests/cpp/select/test_selection.cpp` by selection-language area
 - `CMakeLists.txt` sets nanoflann's `NANOFLANN_BUILD_TESTS` and `NANOFLANN_BUILD_EXAMPLES` with `CACHE FORCE`, which also overrides a parent project's choice when vallis-chem is added as a subproject
-- No ThreadSanitizer run covers the select `Tagger`'s tag-ID initialisation: the first `OEGetTag` calls rely on OpenEye's tag registry being thread-safe
 - `scripts/lint_cpp.sh`: the `nm` check for a leaked `tao::pegtl` symbol passes vacuously when the parser object has no symbols (stripped or LTO); it could also require a `vallis_select_pegtl` symbol
-- No test shares one parsed `select::Selection` across threads with a separate `Select` per thread, although the README promises it; the predicates hold no mutable or static state, so the claim is expected to hold. Add such a test, ideally under ThreadSanitizer
 - Annotation module (structure-annotations, deferred minors from the per-task and final reviews; spec `docs/hyperpowers/specs/2026-12-17-structure-annotations-design.md`):
   - `Value`: no test that a 2-conformer `OEMol` keeps `NumConfs() == 2` through `Value`
   - `residue_order` gives a negative rank for a non-letter insertion code (`src/annotation/target.cpp`), and `ResidueKey::operator<` orders the raw insertion code while `residue_order` upper-cases it, so lower-case insertion codes can order inconsistently between hashing and range queries

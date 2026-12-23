@@ -178,6 +178,20 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
 | `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; an existing build of the pinned version there is reused |
 
+The `tsan` preset builds the C++ tests with ThreadSanitizer into `build/tsan`
+(`-fsanitize=thread -g`, no Python bindings). Like `debug`, it needs a user
+preset that inherits it and sets `OPENEYE_ROOT` and `Python3_EXECUTABLE`, as the
+`local` example above does; with one named `local-tsan`:
+
+```bash
+cmake --preset local-tsan
+cmake --build --preset local-tsan --target vallis_chem_select_tests
+ctest --test-dir build/tsan -R 'Tagger' --output-on-failure
+```
+
+ThreadSanitizer checks vallis-chem's own code only. The OpenEye libraries are
+not instrumented, so a race inside them stays invisible to it.
+
 ## io
 
 ### Supported formats
@@ -984,7 +998,11 @@ A `Selection` is immutable and safe to share across threads. Each thread should
 create its own `Select`, which keeps a per-molecule evaluation context with
 lazily built caches. Two threads must not run selections on the same molecule at
 the same time, because selecting tags the molecule's atoms (the component tagger
-writes OEChem generic data on them).
+writes OEChem generic data on them). The tagger registers its two OEChem tag IDs
+once, under `std::call_once`, so the first selections on separate threads do not
+depend on OpenEye's tag registry being thread-safe. The C++ tests that share
+selections across threads run under ThreadSanitizer through the `tsan` preset
+(see [CMake options](#cmake-options)).
 
 ### Residue selectors
 

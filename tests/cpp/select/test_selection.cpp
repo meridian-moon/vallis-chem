@@ -1365,6 +1365,66 @@ TEST(TaggerTest, ConcurrentTaggingOfDistinctMoleculesIsConsistent) {
     }
 }
 
+TEST(TaggerTest, OneParsedSelectionIsSharedAcrossThreads) {
+    // Pins the README's promise that one parsed Selection may be shared across
+    // threads as long as each thread builds its own Select on its own molecule.
+    constexpr int kThreads = 8;
+    constexpr int kIterations = 50;
+
+    OEChem::OEGraphMol protein;
+    OEChem::oemolistream ifs;
+    ASSERT_TRUE(ifs.open(VALLIS_SELECT_TEST_DATA_DIR "/1crn.pdb"));
+    ASSERT_TRUE(OEChem::OEReadMolecule(ifs, protein));
+
+    const Selection sele = Selection::Parse("protein and name CA");
+
+    unsigned int expected = 0;
+    {
+        OEChem::OEGraphMol mol(protein);
+        Select select(mol, sele);
+        expected = OEChem::OECount(mol, select);
+    }
+    ASSERT_GT(expected, 0U);
+
+    // Copy on the main thread so the threads never read one molecule together.
+    std::vector<OEChem::OEGraphMol> mols;
+    mols.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) {
+        mols.emplace_back(protein);
+    }
+
+    std::vector<std::vector<unsigned int>> results(kThreads);
+    std::atomic<bool> go{false};
+
+    auto worker = [&](const int thread_idx) {
+        while (!go.load()) {
+            std::this_thread::yield();
+        }
+        OEChem::OEGraphMol& mol = mols[thread_idx];
+        for (int iter = 0; iter < kIterations; ++iter) {
+            Select select(mol, sele);
+            results[thread_idx].push_back(OEChem::OECount(mol, select));
+        }
+    };
+
+    std::vector<std::thread> threads;
+    threads.reserve(kThreads);
+    for (int i = 0; i < kThreads; ++i) {
+        threads.emplace_back(worker, i);
+    }
+    go.store(true);
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    for (int i = 0; i < kThreads; ++i) {
+        ASSERT_EQ(results[i].size(), static_cast<size_t>(kIterations)) << "thread " << i;
+        for (const unsigned int count : results[i]) {
+            EXPECT_EQ(count, expected) << "thread " << i;
+        }
+    }
+}
+
 // ============================================================================
 // Component Predicate Tests (Task 10)
 // ============================================================================
