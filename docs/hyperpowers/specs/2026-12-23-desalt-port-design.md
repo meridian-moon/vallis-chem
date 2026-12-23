@@ -4,8 +4,11 @@
 
 Move oedesalt, the salt and solvent remover for OpenEye molecules, into
 vallis-chem as the module `vallis::chem::desalt`, without the OpenEye ("OE")
-branding, so oedesalt can be retired. The port preserves behavior; one defect
-in the copied molecule data is then fixed in a commit of its own.
+branding, so oedesalt can be retired. The port preserves desalting behavior and
+the Python interface of `Desalter` and `DesaltResult`. What callers must change
+is the import, the name `OEDesaltError`, and any use of `oedesalt.__version__`
+(see "Naming"). One defect in the copied molecule data is then fixed in a commit
+of its own.
 
 Names and layout follow the select port
 (`2026-12-17-select-port-design.md`) and the grid port (commits `d1c6ebf` to
@@ -127,20 +130,42 @@ The embedded text has the same lines as the source file, so a line number in an
 with the interface of oedesalt's Python wrapper:
 
 - `Desalter(salt_file=None, solvent_file=None, strip_solvents=False,
-  aggressive=False)`. The arguments work by position or by name. File
-  arguments accept `str` and `os.PathLike`. The two flags are converted with
-  `bool()`, as before. With no `salt_file` the bundled salts are used. A
-  `solvent_file` replaces the bundled solvents and implies `strip_solvents`;
-  `strip_solvents=True` alone adds the bundled solvents.
+  aggressive=False)`. The arguments work by position or by name. The two flags
+  are converted with `bool()`, as before. With no `salt_file` the bundled salts
+  are used. A `solvent_file` replaces the bundled solvents and implies
+  `strip_solvents`; `strip_solvents=True` alone adds the bundled solvents.
+  `solvent_file=""` still means no solvents, and `salt_file=""` still raises
+  `PatternFileError`.
+- File arguments are converted with `os.fsdecode`, so `str`, `bytes` and any
+  `os.PathLike` work and anything else raises `TypeError`. oedesalt called
+  `str()`, which gives the same result for `str` and `pathlib.Path`.
 - `desalt(mol)` returns a `DesaltResult` whose `mol` is a new
   `oechem.OEGraphMol` and whose `stripped_names` is a `list[str]`.
 - `pattern_count` and `aggressive` are read-only properties.
-- Setting any attribute of a `Desalter` raises `AttributeError`.
+- Setting an existing or a new public attribute of a `Desalter` raises
+  `AttributeError`.
 
-SWIG wraps constructors as `*args`, so `swig/desalt.i` defines `__init__` by
-hand to get this signature. It ignores the C++ constructor, the two factories,
-`Desalt`, `PatternCount`, `IsAggressive`, `SaltPattern`, the C++
-`DesaltResult`, `load_salt_patterns` and the two `bundled_*` functions.
+Construction works as follows, checked with a compiled prototype on SWIG 4.5.1
+and the stable ABI:
+
+- `swig/desalt.i` ignores the C++ constructor by its signature and adds one with
+  `%extend`. The added constructor takes plain values: whether a custom salt
+  file was given and its path, whether to strip solvents, whether a custom
+  solvent file was given and its path, and `aggressive`. It loads or copies the
+  patterns, and returns `new Desalter(...)`.
+- SWIG would expose that constructor as `*args`, so a hand-written `__init__` in
+  the class's `%pythoncode` replaces the generated one. It converts the
+  arguments and calls the same two functions the generated one does,
+  `new_Desalter` and `Desalter_swiginit`. Ownership is therefore SWIG's usual
+  one: the proxy owns the C++ object and deletes it once.
+- `%pythonnondynamic` makes attribute assignment raise `AttributeError`. It
+  leaves SWIG's own `this` and `thisown` assignable, which is how
+  `Desalter_swiginit` attaches the object.
+
+The interface file also ignores the two factories, `Desalt`, `PatternCount`,
+`IsAggressive`, `SaltPattern`, the C++ `DesaltResult`, `load_salt_patterns` and
+the two `bundled_*` functions. Private `%extend` methods back `desalt` and the
+two properties.
 Python's `DesaltResult` stays a small Python class with the same attributes
 and `repr`. The molecule crosses the boundary as in oedesalt and in io's
 `Next`: Python allocates it and C++ fills it.
@@ -151,10 +176,6 @@ that block runs again, as in `grid.i`. They report the module
 from `DesaltError`. Any other C++ exception becomes `RuntimeError`.
 
 Importing `vallis.chem.desalt` does not import `openeye.oechem`.
-
-One edge case changes. In oedesalt, `solvent_file=""` was accepted and loaded
-no solvents. An empty path is now an ordinary path that cannot be opened, so
-it raises `PatternFileError`, as `salt_file=""` already did.
 
 The wheel ships no `.smarts` files. oedesalt read its installed copies only
 when one custom file was combined with a bundled set, which
@@ -206,8 +227,10 @@ One plan in four stages.
 1. **Import.** One commit copies the C++ headers and source, `oedesalt.i`, the
    Python package file, both `.smarts` files, the generator and the tests to
    their new paths unchanged, naming `oedesalt@2cd4f51`. Before it, build that
-   commit's C++ and Python tests in a temporary export and record the result,
-   so a later failure can be traced to the port or to oedesalt.
+   commit in a temporary export and run its C++ and Python tests. The import
+   commit's message records the pass and fail counts, the OpenEye version and
+   any failing test by name. A test that fails there is expected to fail the
+   same way after the port, and goes in `BACKLOG.md`.
 2. **Port.** C++ rename, generator and tests; then SWIG and Python; then
    packaging.
 3. **Data fix**, with its tests written first and seen to fail.
@@ -235,16 +258,23 @@ One plan in four stages.
 - C++ and Python, for the data fix: an input with a repeated SD tag, a
   repeated `AddData` value and two surviving components keeps each entry once
   per occurrence in the input. Atom order matches the result before the fix.
-- Python: the generator reproduces the committed file; arguments work by
-  position and by name; a file argument accepts `str` and `pathlib.Path`;
-  setting an existing or a new attribute raises `AttributeError`;
-  `solvent_file=""` raises `PatternFileError`; a custom `solvent_file` alone
-  keeps the bundled salts; `__all__` is as listed; importing the module leaves
-  `openeye.oechem` unimported.
+- Python, construction: arguments work by position and by name; file arguments
+  accept `str`, `bytes`, `pathlib.Path` and a custom `os.PathLike` class, and an
+  `int` raises `TypeError`; flags accept truthy values such as `1`;
+  `solvent_file=""` strips no solvents; `salt_file=""` raises
+  `PatternFileError`; a custom `solvent_file` alone keeps the bundled salts;
+  setting an existing or a new attribute raises `AttributeError`; a `Desalter`
+  owns its C++ object (`thisown`), and building and dropping many of them,
+  failed constructions included, does not crash.
+- Python, module: the generator reproduces the committed file; the `repr` of
+  `DesaltResult` is oedesalt's; each exception's `__module__` is
+  `vallis.chem.desalt`; after the module is dropped from `sys.modules` and
+  imported again, the exception classes are the same objects; `__all__` is as
+  listed; importing the module leaves `openeye.oechem` unimported.
 - The alias-cache test loads `_desalt_ext` from the cache and desalts one
   molecule, as it does for `_grid_ext`.
 
-### Acceptance
+### Acceptance of vallis-chem 0.6.0
 
 - The full C++ and Python test suites pass from a clean build directory.
 - A wheel builds locally, and `scripts/check_wheel.py manifest` and `linking`
@@ -256,13 +286,25 @@ One plan in four stages.
 - `build-wheels.yml` passes on every platform. This needs a push, which waits
   for the user's approval; no Windows build can run locally.
 
+### Acceptance of oedesalt 0.2.0
+
+- Every version location in its `vrzn.toml` says 0.2.0, and its full C++ and
+  Python suites pass.
+- `import oedesalt` emits exactly one `DeprecationWarning`, whose text names
+  `vallis.chem.desalt`, and every name in `oedesalt.__all__` still works as in
+  0.1.3.
+- A wheel built locally installs into a fresh virtual environment, where the
+  import, the warning and one desalting call are checked.
+- Work stops there. The user approves the push, and then the tag and PyPI
+  release, after vallis-chem 0.6.0 is installable.
+
 ## Documentation
 
 - README: a `desalt` section with Python and C++ usage, oedesalt's
   matching rules and the pattern-file format, and `desalt` in the module
   lists.
 - CHANGELOG: 0.6.0 names oedesalt 0.1.3 (commit `2cd4f51`) as the source and
-  lists the data fix, the `solvent_file=""` change and the renamed error.
+  lists the data fix, the renamed error and the removed `__version__` names.
 - `BACKLOG.md`: migrate oemmpa and oemlflow, using the rename table. oemmpa
   also wraps `Desalter` in its own SWIG module, and moving it means linking the
   shared `libvallis_chem` in place of a static library.
@@ -274,9 +316,9 @@ oedesalt is on PyPI, so it retires the way maptitude did. Version 0.2.0 is
 `vallis.chem.desalt`; the notice carries the rename table. Its tests check the
 warning. Existing code keeps working, and oemmpa's pinned tag does not move.
 
-The commits are made locally in the oedesalt repository. Pushing them, tagging
-and publishing wait for the user's approval, and vallis-chem 0.6.0 should be
-available to install first, because the warning tells people to use it.
+The commits are made locally in the oedesalt repository. Publishing waits for
+vallis-chem 0.6.0 to be installable, because the warning tells people to use
+it. "Acceptance of oedesalt 0.2.0" has the checks and the approval stops.
 
 ## Decisions
 
