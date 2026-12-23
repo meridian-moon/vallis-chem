@@ -35,8 +35,6 @@
 - `CMakeLists.txt` sets nanoflann's `NANOFLANN_BUILD_TESTS` and `NANOFLANN_BUILD_EXAMPLES` with `CACHE FORCE`, which also overrides a parent project's choice when vallis-chem is added as a subproject
 - No ThreadSanitizer run covers the select `Tagger`'s tag-ID initialisation: the first `OEGetTag` calls rely on OpenEye's tag registry being thread-safe
 - `scripts/lint_cpp.sh`: the `nm` check for a leaked `tao::pegtl` symbol passes vacuously when the parser object has no symbols (stripped or LTO); it could also require a `vallis_select_pegtl` symbol
-- `vallis.chem.select.atom_bond_set(mol, None)` converts `None` with `str()` to `"None"`, which the selection language reads as the `none` keyword, so it returns an empty set; `Select(mol, None)` selects every atom and `select`/`count` raise `TypeError`. The port kept oeselect's behaviour (the spec's "anything else through `str()`"); make the four agree, for example by raising `TypeError` for `None`
-- The select spec's design text (`docs/hyperpowers/specs/2026-12-17-select-port-design.md`, Python `selector_set` description) does not mention that a lone string argument routes to `parse_selector_set`, which the code and README do
 - No test shares one parsed `select::Selection` across threads with a separate `Select` per thread, although the README promises it; the predicates hold no mutable or static state, so the claim is expected to hold. Add such a test, ideally under ThreadSanitizer
 - Annotation module (structure-annotations, deferred minors from the per-task and final reviews; spec `docs/hyperpowers/specs/2026-12-17-structure-annotations-design.md`):
   - `Value`: no test that a 2-conformer `OEMol` keeps `NumConfs() == 2` through `Value`

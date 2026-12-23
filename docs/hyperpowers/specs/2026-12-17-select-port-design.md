@@ -285,12 +285,15 @@ defines:
   around a copy of the SWIG object and returning `copy.__disown__()`.
   Constructors accept what oeselect's did: `Select(mol)` (selects all),
   `Select(mol, str)`, `Select(mol, Selection)`, anything else through
-  `str()`; `ResidueSelector(str)` or `ResidueSelector(set_of_selectors)`;
+  `str()` except `None`, which raises `TypeError("selection must not be
+  None")` as it does in `select`, `count`, `parse`, `selector_set`,
+  `parse_selector_set`, `str_selector_set` and `atom_bond_set`; `ResidueSelector(str)` or `ResidueSelector(set_of_selectors)`;
   `HasResidueName(name, case_sensitive=False, whitespace=False)` and the same
   for `HasAtomName`. `Select` also has `get_selection()`, `get_mol()`,
   `__iter__` over its matching atoms, and `__repr__`.
 - `selector_set(*args)` accepts a `Select` adapter and passes its SWIG object
-  to the SWIG `selector_set`; other arguments go to it unchanged.
+  to the SWIG `selector_set`; a lone string routes to `parse_selector_set`;
+  other arguments go to it unchanged.
 - `atom_bond_set(*args)` dispatches to the internal helpers as described
   under "SWIG interface".
 

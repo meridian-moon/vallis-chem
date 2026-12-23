@@ -12,6 +12,13 @@
   module-wide, so the `std::set` wrappers `SelectorSet` and `StringSet` in
   `_select` also lose `iterator`, `begin`, `end`, `rbegin`, `rend` and
   `__iter__`; `for x in s`, `in` and `len` still work.
+- Every `vallis.chem.select` entry point that takes a selection (`select`,
+  `count`, `parse`, `Select`, `selector_set`, `parse_selector_set`,
+  `str_selector_set` and `atom_bond_set`) raises
+  `TypeError("selection must not be None")` for an explicit `None`.
+  `atom_bond_set(mol, None)` used to return an empty set, because `str(None)`
+  parses as the `none` keyword, and `Select(mol, None)` used to select every
+  atom. `Select(mol)` without a selection still selects every atom.
 
 ### Added
 
