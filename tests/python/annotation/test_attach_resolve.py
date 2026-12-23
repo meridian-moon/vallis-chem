@@ -439,3 +439,25 @@ def test_find_hint_matches_only_the_subject_interaction():
     note.AddTarget(interaction_target(hints[0], ROLE_CONTEXT))
     assert find_hint_index(container, note) == -1
     assert find_hint(container, note) is None
+
+
+def test_interaction_target_role_argument():
+    from vallis.chem.annotation import (
+        ROLE_CONTEXT,
+        ROLE_PARTNER,
+        ROLE_SUBJECT,
+        Annotation,
+        interaction_target,
+    )
+
+    _protein, _ligand, _container, hints = _perceived_hints()
+    assert interaction_target(hints[0]).role == ROLE_SUBJECT
+    for role in (ROLE_PARTNER, ROLE_CONTEXT, "custom"):
+        target = interaction_target(hints[0], role)
+        assert target.role == role
+        assert target.interaction_type == hints[0].GetInteractionType().GetName()
+        note = Annotation("note")
+        note.AddTarget(target)
+        assert [t.role for t in note.GetTargets()] == [role]
+    with pytest.raises(TypeError):
+        interaction_target(hints[0], 3)

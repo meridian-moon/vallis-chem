@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -175,6 +176,90 @@ TEST(MoleculeCodec, RandomBytesNeverCrashAndThrowOrDecode) {
             }
         }
     }
+}
+
+TEST(Codec, MutatedEncodingsThrowOrDecode) {
+    // Random bytes fail at the first record; a valid encoding with one wrong byte gets much
+    // further into each reader.
+    constexpr int MUTATIONS = 200;
+    OEChem::OEMol in;
+    test::read_test_molecule(in, "1crn.pdb");
+    // A fixed seed keeps a failure reproducible. Under this one an mmCIF mutation spoils the name
+    // of a required _atom_site item, which used to crash OEChem.
+    std::mt19937 rng(15); // NOLINT(bugprone-random-generator-seed)
+    for (const MoleculeFormat format :
+         {MoleculeFormat::OEB, MoleculeFormat::MMCIF, MoleculeFormat::PDB}) {
+        const std::string mime = mime_type_of(format);
+        const std::string valid = encode_molecule(in, format);
+        ASSERT_FALSE(valid.empty()) << mime;
+        for (int round = 0; round < MUTATIONS; ++round) {
+            const std::size_t position = rng() % valid.size();
+            const auto mask = static_cast<unsigned char>(1 + rng() % 255);
+            SCOPED_TRACE(testing::Message()
+                         << mime << " byte " << position << " xor " << static_cast<unsigned>(mask));
+            std::string bytes = valid;
+            bytes[position] = static_cast<char>(static_cast<unsigned char>(bytes[position]) ^ mask);
+            OEChem::OEMol m;
+            try {
+                decode_molecule(bytes, mime, m);
+                EXPECT_GT(m.NumAtoms(), 0u);
+            } catch (const std::invalid_argument& e) {
+                EXPECT_EQ(std::string(e.what()), "molecule data could not be read as " + mime);
+                EXPECT_EQ(m.NumAtoms(), 0u);
+            }
+        }
+    }
+}
+
+TEST(Codec, MmcifWithConnectionsButNoReadableAtomsThrows) {
+    // OEChem dereferences a null model for these documents, so they must never reach it.
+    OEChem::OEMol in;
+    test::read_test_molecule(in, "1crn.pdb");
+    const std::string valid = encode_molecule(in, MoleculeFormat::MMCIF);
+    ASSERT_NE(valid.find("_struct_conn."), std::string::npos);
+    const auto expect_unreadable = [](const std::string& text) {
+        OEChem::OEMol m;
+        EXPECT_THROW(decode_molecule(text, MIME_MMCIF, m), std::invalid_argument);
+        EXPECT_EQ(m.NumAtoms(), 0u);
+    };
+    for (const std::string item : {"id", "type_symbol", "label_asym_id", "Cartn_x", "Cartn_y",
+                                   "Cartn_z", "occupancy", "B_iso_or_equiv"}) {
+        SCOPED_TRACE(item);
+        const std::string line = "_atom_site." + item + "\n";
+        const std::size_t at = valid.find(line);
+        ASSERT_NE(at, std::string::npos);
+        std::string renamed = valid;
+        renamed.replace(at, line.size(), "_atom_site.not_" + item + "\n");
+        expect_unreadable(renamed);
+        // CIF names ignore case, so the connections are found in upper case too.
+        const std::string category = "_struct_conn.";
+        for (std::size_t i = renamed.find(category); i != std::string::npos;
+             i = renamed.find(category, i)) {
+            renamed.replace(i, category.size(), "_STRUCT_CONN.");
+        }
+        expect_unreadable(renamed);
+    }
+    std::string no_rows;
+    std::istringstream lines(valid);
+    for (std::string line; std::getline(lines, line);) {
+        if (!line.starts_with("ATOM ") && !line.starts_with("HETATM ")) {
+            no_rows += line + "\n";
+        }
+    }
+    expect_unreadable(no_rows);
+}
+
+TEST(Codec, MmcifThatOechemToleratesStillDecodes) {
+    // Item names in any case and a stray control character, which OEChem skips.
+    OEChem::OEMol in;
+    test::read_test_molecule(in, "1crn.pdb");
+    std::string text = encode_molecule(in, MoleculeFormat::MMCIF);
+    const std::size_t at = text.find("_atom_site.Cartn_y");
+    ASSERT_NE(at, std::string::npos);
+    text.replace(at, 18, "_atom_site.CARTN_\x01Y");
+    OEChem::OEMol m;
+    decode_molecule(text, MIME_MMCIF, m);
+    EXPECT_EQ(m.NumAtoms(), in.NumAtoms());
 }
 
 TEST(MoleculeCodec, TruncatedOebThrows) {

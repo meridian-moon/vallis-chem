@@ -1,11 +1,14 @@
 #include "codec.h"
 
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+
+#include "gemmi/cif.hpp"
 
 namespace vallis::chem::annotation {
 
@@ -64,6 +67,49 @@ bool format_for_mime(const std::string& mime_type, MoleculeFormat& format) {
           MoleculeFormat::PDB}) {
         if (mime_type == mime_type_of(candidate)) {
             format = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True for an mmCIF document that OEChem cannot read and might crash on.
+///
+/// OEChem (toolkits 2026.1) looks each _struct_conn row up in the structure's first model
+/// without checking that there is one, and it builds no model when _atom_site has no rows or
+/// lacks one of the items below. Such a document kills the process instead of failing to read.
+///
+/// OEChem drops control characters and then parses with gemmi, so this does the same, and a
+/// document gemmi cannot parse counts as unreadable. Blocks after the first with atoms are not
+/// checked, because decode_molecule reads one molecule. Names in CIF ignore case.
+bool is_unreadable_mmcif(std::string_view text) {
+    std::string cleaned;
+    cleaned.reserve(text.size());
+    for (const char c : text) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte >= ' ' || c == '\t' || c == '\n' || c == '\r') {
+            cleaned.push_back(static_cast<char>(std::tolower(byte)));
+        }
+    }
+    if (cleaned.find("_struct_conn.") == std::string::npos) {
+        return false;
+    }
+    gemmi::cif::Document document;
+    try {
+        document = gemmi::cif::read_memory(cleaned.data(), cleaned.size(), "mmCIF", 0);
+    } catch (const std::exception&) {
+        return true;
+    }
+    for (gemmi::cif::Block& block : document.blocks) {
+        const bool has_atoms =
+            block
+                .find("_atom_site.", {"id", "type_symbol", "label_asym_id", "cartn_x", "cartn_y",
+                                      "cartn_z", "occupancy", "b_iso_or_equiv"})
+                .length() > 0;
+        if (has_atoms) {
+            return false;
+        }
+        if (block.find("_struct_conn.", {"id", "conn_type_id"}).length() > 0) {
             return true;
         }
     }
@@ -190,7 +236,9 @@ void decode_molecule(std::string_view data, const std::string& mime_type, OEChem
         throw std::invalid_argument("unknown molecule MIME type '" + mime_type + "'");
     }
     const std::string failure = "molecule data could not be read as " + mime_type;
-    if (data.empty()) throw std::invalid_argument(failure);
+    if (data.empty() || (format == MoleculeFormat::MMCIF && is_unreadable_mmcif(data))) {
+        throw std::invalid_argument(failure);
+    }
 
     const StreamSpec spec = stream_spec(format);
     OEChem::oemolistream in;

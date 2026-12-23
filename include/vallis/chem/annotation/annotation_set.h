@@ -38,7 +38,8 @@ struct MappedPosition {
 /// \brief Grants library code and its tests access to AnnotationSet's private members.
 ///
 /// The JSON reader restores saved ids through AddRestoring, the ``annotate_*`` producers add
-/// their results through AddAll, and the tests read CandidatesVisited.
+/// their results through AddAll, the atom mirror reads Annotations, and the tests read
+/// CandidatesVisited.
 class AnnotationSetAccess {
 public:
     static std::string AddRestoring(AnnotationSet& set, Annotation annotation);
@@ -47,6 +48,9 @@ public:
                                            std::vector<ReferenceSequence> references,
                                            std::vector<SequenceMap> maps,
                                            std::vector<Annotation> annotations);
+    /// \brief The stored annotations in insertion order, without the copies
+    /// AnnotationSet::Annotations makes. Valid until the set changes.
+    static const std::vector<Annotation>& Annotations(const AnnotationSet& set);
     /// \brief How many annotations Find tests against the query, for checking the indexes.
     static std::size_t CandidatesVisited(const AnnotationSet& set, const Query& query);
 };
@@ -239,6 +243,10 @@ inline std::vector<std::string> AnnotationSetAccess::AddAll(
     AnnotationSet& set, std::vector<ReferenceSequence> references, std::vector<SequenceMap> maps,
     std::vector<Annotation> annotations) {
     return set.AddAll(std::move(references), std::move(maps), std::move(annotations));
+}
+
+inline const std::vector<Annotation>& AnnotationSetAccess::Annotations(const AnnotationSet& set) {
+    return set.annotations_;
 }
 
 inline std::size_t AnnotationSetAccess::CandidatesVisited(const AnnotationSet& set,

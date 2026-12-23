@@ -591,11 +591,11 @@ TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
 
 #ifndef _WIN32
 
-// Fault injection defined in src/io/table.cpp, outside the public API.
-namespace vallis::chem::io::test {
+// Fault injection defined in src/detail/file_replace.cpp, outside the public API.
+namespace vallis::chem::detail::test {
 void SetDirectoryOpenErrorForTesting(int error) noexcept;
 void SetDirectorySyncErrorForTesting(int error) noexcept;
-} // namespace vallis::chem::io::test
+} // namespace vallis::chem::detail::test
 
 namespace {
 
@@ -784,7 +784,8 @@ TEST_F(Table, WriteNearTheNameLimitSucceeds) {
 }
 
 TEST_F(Table, DirectorySyncFailureIsReported) {
-    const ScopedDirectoryFault fault(&io::test::SetDirectorySyncErrorForTesting, EIO);
+    const ScopedDirectoryFault fault(&vallis::chem::detail::test::SetDirectorySyncErrorForTesting,
+                                     EIO);
     for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
         SCOPED_TRACE(file);
         const std::string path = Path(file);
@@ -807,7 +808,8 @@ TEST_F(Table, DirectorySyncFailureIsReported) {
 }
 
 TEST_F(Table, UnsupportedDirectorySyncIsBestEffort) {
-    const ScopedDirectoryFault fault(&io::test::SetDirectorySyncErrorForTesting, EINVAL);
+    const ScopedDirectoryFault fault(&vallis::chem::detail::test::SetDirectorySyncErrorForTesting,
+                                     EINVAL);
     const std::string path = Path("fixture.parquet");
     io::write_table(path, make_stream());
     io::ArrowStream stream = io::read_table(path);
@@ -815,7 +817,8 @@ TEST_F(Table, UnsupportedDirectorySyncIsBestEffort) {
 }
 
 TEST_F(Table, UnreadableDirectoryIsBestEffort) {
-    const ScopedDirectoryFault fault(&io::test::SetDirectoryOpenErrorForTesting, EACCES);
+    const ScopedDirectoryFault fault(&vallis::chem::detail::test::SetDirectoryOpenErrorForTesting,
+                                     EACCES);
     const std::string path = Path("fixture.parquet");
     io::write_table(path, make_stream());
     io::ArrowStream stream = io::read_table(path);

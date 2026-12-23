@@ -1,23 +1,27 @@
 #include "vallis/chem/annotation/json.h"
 
+#include "../detail/file_replace.h"
 #include "codec.h"
 #include "json_common.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
-#include <random>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
-#ifndef _WIN32
-#include <fcntl.h>
+#ifdef _WIN32
+#include <fstream>
+#else
 #include <sys/stat.h>
 #include <unistd.h>
+#include <atomic>
 #include <cerrno>
+#include <cstdio>
 #endif
 
 namespace vallis::chem::annotation {
@@ -398,31 +402,103 @@ std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options) {
     }
 }
 
-#ifndef _WIN32
-namespace detail {
+namespace {
 
-std::pair<int, std::string> create_private_temporary(const std::string& path) {
-    static std::atomic<unsigned long> counter{0};
-    // A name clash is improbable, but O_EXCL makes it detectable, so a few fresh names are tried.
-    constexpr int ATTEMPTS = 8;
-    for (int attempt = 0; attempt < ATTEMPTS; ++attempt) {
-        std::string name = path + ".tmp-" + std::to_string(counter.fetch_add(1)) + "-" +
-                           std::to_string(std::random_device{}());
-        // 0600 at creation, so no other user can read the text while it is being written.
-        const int fd = ::open(name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (fd >= 0) {
-            return {fd, std::move(name)};
-        }
-        if (errno != EEXIST) {
-            break;
+#ifndef _WIN32
+using vallis::chem::detail::Access;
+using vallis::chem::detail::create_beside;
+using vallis::chem::detail::new_file_permissions;
+using vallis::chem::detail::NewFile;
+using vallis::chem::detail::sync_directory_of;
+
+/// The error the tests inject into the ownership change (0 for none). An ordinary user cannot
+/// provoke one other than EPERM.
+std::atomic<int> injected_owner_change_error{0};
+
+/// The temporary file of one write. It is closed and removed on destruction unless Release was
+/// called, so no way out of the write leaves it behind.
+class Temporary {
+public:
+    Temporary() = default;
+    Temporary(const Temporary&) = delete;
+    Temporary& operator=(const Temporary&) = delete;
+    ~Temporary() {
+        Close();
+        if (created_) {
+            ::unlink(file_.name.c_str());
         }
     }
-    return {-1, std::string()};
+
+    bool Create(const std::string& path) {
+        created_ = create_beside(path, Access::OWNER_ONLY, file_) == 0;
+        return created_;
+    }
+    int Descriptor() const { return file_.descriptor; }
+    const std::string& Name() const { return file_.name; }
+    bool Close() {
+        if (file_.descriptor < 0) {
+            return true;
+        }
+        const bool closed = ::close(file_.descriptor) == 0;
+        file_.descriptor = -1;
+        return closed;
+    }
+    /// The file was renamed, so it is no longer this object's to remove.
+    void Release() { created_ = false; }
+
+private:
+    NewFile file_;
+    bool created_ = false;
+};
+
+/// The file a write replaces or creates.
+struct Destination {
+    std::string path;
+    std::optional<struct stat> existing; ///< Set when a file is there already.
+};
+
+/// Follows the symbolic links at `path`, so the rename replaces the file they name and not the
+/// first link. A link whose target does not exist yet names the file to create, as it does for
+/// open(2). Returns nullopt for a loop, a link that cannot be read, and anything but a regular
+/// file: a rename would replace a FIFO or a device with one.
+std::optional<Destination> find_destination(const std::string& path) {
+    Destination destination;
+    struct stat info{};
+    // stat follows the links itself, so the kernel's own limits on them (loops, protected links
+    // in shared directories) apply before any is followed here.
+    if (::stat(path.c_str(), &info) == 0) {
+        if (!S_ISREG(info.st_mode)) {
+            return std::nullopt;
+        }
+        destination.existing = info;
+    } else if (errno != ENOENT) {
+        return std::nullopt;
+    }
+    // More than any kernel follows, so only links that change in the meantime can exceed it.
+    constexpr int MAX_LINKS = 64;
+    std::filesystem::path current(path);
+    for (int links = 0; links <= MAX_LINKS; ++links) {
+        std::error_code error;
+        const std::filesystem::file_type type =
+            std::filesystem::symlink_status(current, error).type();
+        if (type == std::filesystem::file_type::none) {
+            return std::nullopt;
+        }
+        if (type != std::filesystem::file_type::symlink) {
+            destination.path = current.string();
+            return destination;
+        }
+        const std::filesystem::path target = std::filesystem::read_symlink(current, error);
+        if (error) {
+            return std::nullopt;
+        }
+        // A relative target starts at the link's directory; an absolute one replaces it. The
+        // path is not normalized, because ".." after a link to a directory leaves the directory
+        // the link names.
+        current = current.parent_path() / target;
+    }
+    return std::nullopt;
 }
-
-} // namespace detail
-
-namespace {
 
 /// Writes all of `text` to `fd`, retrying after partial writes and EINTR.
 bool write_all(int fd, const std::string& text) {
@@ -440,88 +516,143 @@ bool write_all(int fd, const std::string& text) {
     return true;
 }
 
-/// Creates the temporary owner-only and fills it; the name is returned even on failure so
-/// the caller can remove a partial file.
-bool write_private_temporary(const std::string& path, const std::string& text,
-                             std::string& temp_path) {
-    auto [fd, name] = detail::create_private_temporary(path);
-    if (fd < 0) {
+/// Flushes a file to disk, retrying after EINTR.
+bool sync_file(int fd) {
+    int result = -1;
+    do {
+        result = ::fsync(fd);
+    } while (result == -1 && errno == EINTR);
+    return result == 0;
+}
+
+/// fchown(2) that counts as done when the process may not change the owner (EPERM), which leaves
+/// the file with the writer's.
+bool change_owner(int fd, uid_t user, gid_t group) {
+    int error = injected_owner_change_error.load();
+    if (error == 0) {
+        while (::fchown(fd, user, group) != 0) {
+            error = errno;
+            if (error != EINTR) {
+                break;
+            }
+            error = 0;
+        }
+    }
+    return error == 0 || error == EPERM;
+}
+
+/// Gives the written file the group, owner and permission bits of the file it replaces, or the
+/// bits any new file gets there.
+///
+/// Group and owner are set apart, since a user who may not give a file away may still give it to
+/// one of their groups; both before the mode, so it never opens the file to a group about to
+/// change. Values that are right already are left alone, because some file systems refuse even
+/// that change.
+bool match_destination(int fd, const Destination& destination) {
+    constexpr mode_t PERMISSION_BITS = S_IRWXU | S_IRWXG | S_IRWXO;
+    struct stat written{};
+    if (::fstat(fd, &written) != 0) {
         return false;
     }
-    temp_path = std::move(name);
-    const bool written = write_all(fd, text);
-    const bool synced = written && ::fsync(fd) == 0;
-    const bool closed = ::close(fd) == 0;
-    return synced && closed;
+    mode_t mode = 0;
+    if (destination.existing) {
+        const struct stat& old = *destination.existing;
+        if (old.st_gid != written.st_gid && !change_owner(fd, static_cast<uid_t>(-1), old.st_gid)) {
+            return false;
+        }
+        if (old.st_uid != written.st_uid && !change_owner(fd, old.st_uid, static_cast<gid_t>(-1))) {
+            return false;
+        }
+        mode = old.st_mode & PERMISSION_BITS;
+    } else {
+        const std::optional<std::filesystem::perms> fresh = new_file_permissions(destination.path);
+        if (!fresh) {
+            return false;
+        }
+        mode = static_cast<mode_t>(*fresh);
+    }
+    return (written.st_mode & PERMISSION_BITS) == mode || ::fchmod(fd, mode) == 0;
 }
 
-/// The mode of the file `write_json` replaces, or else the mode a new file gets by default.
-std::filesystem::perms final_permissions(const std::string& path, std::error_code& ec) {
-    if (std::filesystem::is_regular_file(path, ec)) {
-        return std::filesystem::status(path, ec).permissions();
+/// Replaces the file `path` names with `text`, through a temporary file renamed over it. Returns
+/// the path of the replaced file, or nullopt, with the old file as it was, on any failure.
+std::optional<std::string> replace_file(const std::string& path, const std::string& text) {
+    std::optional<Destination> destination = find_destination(path);
+    Temporary temporary;
+    if (!destination || !temporary.Create(destination->path)) {
+        return std::nullopt;
     }
-    ec.clear();
-    // umask can only be read by setting it; this is process-global and not thread-safe, so a
-    // concurrent file creation in another thread could briefly see an empty mask.
-    const mode_t mask = ::umask(0);
-    ::umask(mask);
-    return static_cast<std::filesystem::perms>(0666U & ~static_cast<unsigned>(mask));
+    const int fd = temporary.Descriptor();
+    if (!write_all(fd, text) || !match_destination(fd, *destination) || !sync_file(fd) ||
+        !temporary.Close() || ::rename(temporary.Name().c_str(), destination->path.c_str()) != 0) {
+        return std::nullopt;
+    }
+    temporary.Release();
+    return std::move(destination->path);
 }
+#else
+using vallis::chem::detail::temporary_path;
+
+/// As on POSIX, but without following links, copying ownership or syncing.
+std::optional<std::string> replace_file(const std::string& path, const std::string& text) {
+    const std::string temporary = temporary_path(path);
+    std::error_code error;
+    {
+        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+        if (out) {
+            out.write(text.data(), static_cast<std::streamsize>(text.size()));
+            out.close();
+        }
+        if (out.fail()) {
+            error = std::make_error_code(std::errc::io_error);
+        }
+    }
+    if (!error) {
+        std::filesystem::rename(temporary, path, error);
+    }
+    if (error) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        return std::nullopt;
+    }
+    return path;
+}
+#endif
 
 } // namespace
-#endif
 
 void write_json(const std::string& path, const AnnotationSet& set,
                 const JsonWriteOptions& options) {
     // The document is built first so a failure to encode leaves any existing file alone.
     const std::string text = to_json(set, options);
-    // The text goes to a sibling temporary file that is renamed over the destination, so a
-    // failed write never damages a previous valid file. The rename is atomic on POSIX when
-    // both paths share a directory.
-    std::string temp_path;
-    bool ok = false;
+    std::optional<std::string> written;
     try {
-#ifdef _WIN32
-        static std::atomic<unsigned long> counter{0};
-        temp_path = path + ".tmp-" + std::to_string(counter.fetch_add(1)) + "-" +
-                    std::to_string(std::random_device{}());
-        {
-            std::ofstream out(temp_path, std::ios::binary | std::ios::trunc);
-            if (out) {
-                out.write(text.data(), static_cast<std::streamsize>(text.size()));
-                out.flush();
-                out.close();
-                ok = !out.fail();
-            }
-        }
-#else
-        ok = write_private_temporary(path, text, temp_path);
-        if (ok) {
-            // The temporary was private while it was written; only now does it take the mode
-            // of the file it replaces (so a private file is not widened by the umask), or the
-            // default for a new file. Ownership cannot be preserved without privileges.
-            std::error_code ec;
-            const std::filesystem::perms perms = final_permissions(path, ec);
-            if (!ec) {
-                std::filesystem::permissions(temp_path, perms,
-                                             std::filesystem::perm_options::replace, ec);
-            }
-            ok = !ec;
-        }
-#endif
-        if (ok) {
-            std::filesystem::rename(temp_path, path);
-        }
+        written = replace_file(path, text);
     } catch (const std::exception&) {
-        ok = false;
+        written.reset();
     }
-    if (!ok) {
-        if (!temp_path.empty()) {
-            std::error_code ignored;
-            std::filesystem::remove(temp_path, ignored);
-        }
+    if (!written) {
         throw std::runtime_error("cannot write " + path);
     }
+#ifndef _WIN32
+    // The new file is in place already, and undoing the rename could fail the same way.
+    if (const std::string reason = sync_directory_of(*written); !reason.empty()) {
+        throw std::runtime_error("wrote " + path + ", but its directory could not be synced (" +
+                                 reason + "), so the new file may not survive a crash");
+    }
+#endif
 }
+
+#ifndef _WIN32
+// Fault injection for the tests, which declare this themselves; it is not part of the public
+// API.
+namespace test {
+
+/// Make every ownership change in write_json fail with `error` (an errno value), or behave
+/// normally again when it is 0.
+void SetOwnerChangeErrorForTesting(int error) noexcept { injected_owner_change_error.store(error); }
+
+} // namespace test
+#endif
 
 } // namespace vallis::chem::annotation

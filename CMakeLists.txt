@@ -287,6 +287,9 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/structure/mmcif_write_meta.cpp
     src/io/structure/oemol_to.cpp
     src/io/structure/oemol_from.cpp
+    # Serves annotation's write_json as well as write_table, and is listed here, with
+    # its first user.
+    src/detail/file_replace.cpp
 )
 
 set(VALLIS_CHEM_health_SOURCES

@@ -22,6 +22,10 @@ constexpr const char* ANNOTATIONS_TAG = "vallis.annotations";
 /// \brief Atom generic data tag holding the space-separated ids of the annotations on the atom.
 constexpr const char* ANNOTATION_IDS_TAG = "vallis.annotation_ids";
 /// \brief Molecule generic data tag recording the atom tags mirror_to_atoms wrote.
+///
+/// The value is one string: the tag names, sorted and separated by spaces. The name and this form
+/// are public API, so a reader of the molecule can find the mirror's tags without the options it
+/// was written with. Code outside this library should read the tag, not write it.
 constexpr const char* ANNOTATION_MIRROR_TAGS_TAG = "vallis.annotation_mirror_tags";
 
 /// \brief Store the set on a molecule under ANNOTATIONS_TAG, replacing any earlier value.
@@ -65,7 +69,8 @@ struct MirrorOptions {
 /// kind, or the kind and type, of one of the atom's annotations matches. The names of the atom
 /// tags it will write are recorded, sorted and separated by spaces, in the molecule's string
 /// ANNOTATION_MIRROR_TAGS_TAG before any atom data is written, so a failure part way leaves a
-/// record that clear_atom_mirror can use; nothing is written, record included, when no atom
+/// record that names every tag on the atoms and clear_atom_mirror can use it; the opposite order
+/// could leave atom tags nothing names. Nothing is written, record included, when no atom
 /// resolves. Unresolved targets are skipped. The mirror is never read back: the set stays the
 /// source of truth. Existing atom data under a tag the mirror writes is replaced.
 ///
@@ -87,6 +92,10 @@ void mirror_to_atoms(OEChem::OEMolBase& mol, const AnnotationSet& set,
 /// record may come from a file, so a recorded name is acted on only when it is
 /// ANNOTATION_IDS_TAG or ``vallis.`` followed by a well-formed mirror entry; other names are
 /// ignored. No other generic data is touched.
+///
+/// One case is accepted: the record and the ids string are ordinary data, so a file whose author
+/// forges both, naming a ``vallis.<entry>`` bool that something else put on the same atom, makes
+/// this remove that bool.
 void clear_atom_mirror(OEChem::OEMolBase& mol);
 
 } // namespace vallis::chem::annotation

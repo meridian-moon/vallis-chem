@@ -1271,6 +1271,7 @@ from openeye import oechem
 
 from vallis.chem.annotation import (
     ANNOTATION_IDS_TAG,
+    ANNOTATION_MIRROR_TAGS_TAG,
     AnnotationSet,
     AtomKey,
     JsonWriteOptions,
@@ -1328,6 +1329,9 @@ mirror.kinds = StringVector(["site.catalytic"])
 mirror_to_atoms(mol, annotations, mirror)
 marked = [a for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)]
 assert len(marked) == 6  # CYS 3: N, CA, C, O, CB, SG
+# The molecule records the names of the atom tags the mirror wrote
+tags = mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG)
+assert tags.split() == ["vallis.annotation_ids", "vallis.site.catalytic"]
 
 # JSON, with options that filter what is written
 write_options = JsonWriteOptions()
@@ -1359,6 +1363,11 @@ The Python example is assembled from `tests/python/annotation`: building the
 site from `test_json.py`, queries from `test_set.py`, resolution, strict mode,
 attaching and the atom mirror from `test_attach_resolve.py`, the header from
 `test_header.py` and the alignment from `test_sequences.py`.
+
+`mirror_to_atoms` lists the names of the atom tags it writes, sorted and separated
+by spaces, in the molecule's string tag `ANNOTATION_MIRROR_TAGS_TAG`
+(`vallis.annotation_mirror_tags`). The tag's name and format are public API, and
+`clear_atom_mirror` uses it to remove the mirror.
 
 ### C++
 

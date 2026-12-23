@@ -6,30 +6,21 @@
 #include "vallis/chem/io/table.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cctype>
-#include <cerrno>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
-#include <iomanip>
 #include <memory>
 #include <optional>
-#include <random>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <system_error>
 #include <utility>
 
+#include "../detail/file_replace.h"
 #include "table_internal.h"
 #include "vallis/chem/io/exceptions.h"
 
 #ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
-#include <share.h>
-#include <sys/stat.h>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -37,10 +28,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
 #endif
 
 namespace vallis::chem::io {
@@ -82,6 +69,15 @@ void reject_table_path(const std::string& path) {
 
 namespace {
 
+using vallis::chem::detail::Access;
+using vallis::chem::detail::create_beside;
+using vallis::chem::detail::filesystem_path;
+using vallis::chem::detail::NewFile;
+#ifndef _WIN32
+using vallis::chem::detail::new_file_permissions;
+using vallis::chem::detail::sync_directory_of;
+#endif
+
 detail::TableFormat require_table_format(const std::string& path) {
     auto format = detail::table_format(path);
     if (!format) {
@@ -90,67 +86,6 @@ detail::TableFormat require_table_format(const std::string& path) {
                           ".parquet, .arrow and .feather");
     }
     return *format;
-}
-
-/// The filesystem path for a UTF-8 path string, the encoding Arrow assumes for
-/// the same string. On POSIX both are the bytes as given; on Windows a plain
-/// std::string would be read in the ANSI code page instead.
-std::filesystem::path filesystem_path(const std::string& path) {
-    return {std::u8string(path.begin(), path.end())};
-}
-
-/// A fresh name for the temporary file a write of `path` goes to: `path`
-/// plus `.`, eight hex digits and `.tmp`, thirteen characters in all, so a
-/// target name near the file system's 255-byte limit still leaves room. It is
-/// in the target's directory, so renaming it over the target never crosses
-/// filesystems. The random part keeps concurrent writers, in this process or
-/// others, from choosing the same name; the counter mixed into it separates
-/// writers in this process should the random device repeat. A clash that
-/// remains is caught by O_EXCL and retried with a new name.
-std::string temporary_path(const std::string& path) {
-    static std::atomic<std::uint32_t> counter{0};
-    std::random_device device;
-    // Multiplying by an odd constant is a bijection on 32 bits, so distinct
-    // counter values still give distinct names if the device repeats.
-    const std::uint32_t mixed =
-        static_cast<std::uint32_t>(device()) ^ (counter.fetch_add(1) * 0x9E3779B9U);
-    std::ostringstream name;
-    name << path << '.' << std::hex << std::setw(8) << std::setfill('0') << mixed << ".tmp";
-    return name.str();
-}
-
-/// The temporary file a write goes to: its name and, on POSIX, the descriptor
-/// it was created with (-1 on Windows, where Arrow opens it by name).
-struct Temporary {
-    std::string name;
-    int descriptor = -1;
-};
-
-/// Create the file `name` if nothing is there yet, readable and writable by
-/// its owner only. Returns the errno value of the failure (EEXIST when the
-/// name is taken), or 0 with `descriptor` set to the open file on POSIX and
-/// left at -1 on Windows.
-int create_owner_only(const std::string& name, int& descriptor) {
-#ifdef _WIN32
-    int opened = -1;
-    const errno_t error =
-        _wsopen_s(&opened, filesystem_path(name).c_str(),
-                  _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE);
-    if (error != 0) {
-        return error;
-    }
-    _close(opened);
-    descriptor = -1;
-#else
-    do {
-        descriptor =
-            ::open(name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
-    } while (descriptor == -1 && errno == EINTR);
-    if (descriptor == -1) {
-        return errno;
-    }
-#endif
-    return 0;
 }
 
 /// Create the temporary file a write of `path` goes to.
@@ -164,50 +99,14 @@ int create_owner_only(const std::string& name, int& descriptor) {
 /// file with truncation, which keeps its access); a user who can write to the
 /// directory could swap it in between, but such a user can replace `path`
 /// itself anyway.
-Temporary create_temporary(const std::string& path) {
-    constexpr int ATTEMPTS = 8;
-    Temporary temporary;
-    int error = EEXIST;
-    for (int attempt = 0; attempt < ATTEMPTS && error == EEXIST; ++attempt) {
-        temporary.name = temporary_path(path);
-        error = create_owner_only(temporary.name, temporary.descriptor);
-    }
-    if (error != 0) {
+NewFile create_temporary(const std::string& path) {
+    NewFile temporary;
+    if (const int error = create_beside(path, Access::OWNER_ONLY, temporary); error != 0) {
         throw FileError("io: cannot write '" + path + "': cannot create the temporary file '" +
                         temporary.name + "': " + std::generic_category().message(error));
     }
     return temporary;
 }
-
-#ifndef _WIN32
-/// The permission bits a file newly created at `path` gets, or nullopt.
-///
-/// This is 0666 less the umask, or what the directory's default ACL gives.
-/// Rather than computing it, an empty probe file is created next to `path`
-/// with mode 0666 and its mode read back, so the kernel applies the same rules
-/// it would to any new file. Reading the umask instead would mean setting it
-/// (umask(2) only sets), which changes it for a moment for every thread in
-/// the process.
-std::optional<std::filesystem::perms> new_file_permissions(const std::string& path) {
-    const std::string probe = temporary_path(path);
-    int descriptor = -1;
-    do {
-        descriptor = ::open(probe.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC,
-                            S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
-    } while (descriptor == -1 && errno == EINTR);
-    if (descriptor == -1) {
-        return std::nullopt;
-    }
-    struct stat info{};
-    const bool known = ::fstat(descriptor, &info) == 0;
-    ::close(descriptor);
-    ::unlink(probe.c_str());
-    if (!known) {
-        return std::nullopt;
-    }
-    return static_cast<std::filesystem::perms>(info.st_mode) & std::filesystem::perms::all;
-}
-#endif
 
 /// Give the finished temporary file the permission bits `path` should end up
 /// with: those of the file already at `path` (followed through a symbolic
@@ -252,85 +151,6 @@ void remove_temporary(const std::string& temporary) {
     std::filesystem::remove(filesystem_path(temporary), ignored);
 }
 
-#ifndef _WIN32
-/// Errors the tests inject into the directory sync after a rename (0 for
-/// none), set through the test namespace below. A real failure of either call
-/// cannot be provoked portably from a test.
-std::atomic<int> injected_directory_open_error{0};
-std::atomic<int> injected_directory_sync_error{0};
-
-/// open(2) a directory for fsync, retrying on EINTR. Returns -1 with errno set
-/// on failure.
-int open_directory(const char* directory) noexcept {
-    if (const int injected = injected_directory_open_error.load(); injected != 0) {
-        errno = injected;
-        return -1;
-    }
-    int descriptor = -1;
-    do {
-        descriptor = ::open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    } while (descriptor == -1 && errno == EINTR);
-    return descriptor;
-}
-
-/// fsync(2) a descriptor, retrying on EINTR. Returns -1 with errno set on
-/// failure.
-int sync_descriptor(int descriptor) noexcept {
-    if (const int injected = injected_directory_sync_error.load(); injected != 0) {
-        errno = injected;
-        return -1;
-    }
-    int result = -1;
-    do {
-        result = ::fsync(descriptor);
-    } while (result == -1 && errno == EINTR);
-    return result;
-}
-
-/// Throw the FileError for a directory sync that failed after the rename.
-[[noreturn]] void throw_directory_sync_error(const std::string& path, const std::string& reason) {
-    throw FileError("io: the table was written to '" + path +
-                    "', but its directory could not be synced (" + reason +
-                    "), so the replacement may not survive a crash");
-}
-
-/// Flush the directory holding `path` to disk, so the rename into it survives
-/// a crash, or throw FileError.
-///
-/// The rename has already happened, so the new table stays in place when this
-/// throws: rolling it back would need another rename that could fail the same
-/// way. Two failures are skipped instead, because no caller could do better:
-/// a directory the process may write but not read (open fails with EACCES or
-/// EPERM), and a file system that cannot sync a directory (fsync fails with
-/// EINVAL, ENOTSUP or EOPNOTSUPP). There the rename is not made durable.
-void sync_directory_of(const std::string& path) {
-    std::filesystem::path directory;
-    try {
-        directory = filesystem_path(path).parent_path();
-        if (directory.empty()) {
-            directory = ".";
-        }
-    } catch (const std::exception& error) {
-        throw_directory_sync_error(path, error.what());
-    }
-    const int descriptor = open_directory(directory.c_str());
-    if (descriptor == -1) {
-        const int error = errno;
-        if (error == EACCES || error == EPERM) {
-            return;
-        }
-        throw_directory_sync_error(path, "open: " + std::generic_category().message(error));
-    }
-    const int result = sync_descriptor(descriptor);
-    const int error = errno;
-    ::close(descriptor);
-    if (result == 0 || error == EINVAL || error == ENOTSUP || error == EOPNOTSUPP) {
-        return;
-    }
-    throw_directory_sync_error(path, "fsync: " + std::generic_category().message(error));
-}
-#endif
-
 /// Move the finished temporary file over `path`, replacing any file there, or
 /// remove it and throw FileError.
 ///
@@ -358,7 +178,13 @@ void replace_with(const std::string& temporary, const std::string& path) {
                         temporary + "': " + error.message());
     }
 #ifndef _WIN32
-    sync_directory_of(path);
+    // The rename has already happened, so the new table stays in place when this
+    // throws: rolling it back would need another rename that could fail the same way.
+    if (const std::string reason = sync_directory_of(path); !reason.empty()) {
+        throw FileError("io: the table was written to '" + path +
+                        "', but its directory could not be synced (" + reason +
+                        "), so the replacement may not survive a crash");
+    }
 #endif
 }
 
@@ -442,7 +268,7 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
     // at `path` is never truncated: it survives a failed write intact, and a
     // stream reading it lazily (read_table of the same path) is not cut short.
     ArrowStream forwarded = forward_stream(std::move(owned));
-    const Temporary temporary = create_temporary(path);
+    const NewFile temporary = create_temporary(path);
     try {
         // The writers take over the descriptor at once and close it on every
         // path, so nothing here needs to.
@@ -479,25 +305,5 @@ ArrowStream read_table(const std::string& path) {
     }
     return stream;
 }
-
-#ifndef _WIN32
-// Fault injection for the tests, which declare these themselves; they are not
-// part of the public API.
-namespace test {
-
-/// Make every directory open in write_table's post-rename sync fail with
-/// `error` (an errno value), or behave normally again when it is 0.
-void SetDirectoryOpenErrorForTesting(int error) noexcept {
-    injected_directory_open_error.store(error);
-}
-
-/// Make every directory fsync in write_table's post-rename sync fail with
-/// `error` (an errno value), or behave normally again when it is 0.
-void SetDirectorySyncErrorForTesting(int error) noexcept {
-    injected_directory_sync_error.store(error);
-}
-
-} // namespace test
-#endif
 
 } // namespace vallis::chem::io
