@@ -33,7 +33,7 @@ What it does not rule out, and what a fifth asset should therefore target:
 * Whatever hides at the payload nodes the value test skips. It walks a
   stride-3/5/7 lattice, roughly one node in a hundred.
 
-tests/data/test_map.ccp4 is deliberately not covered here. Its header NX (21)
+tests/data/grid/test_map.ccp4 is deliberately not covered here. Its header NX (21)
 and MX (42) differ and its NxSTART is (-10, -10, -10): it is a sub-block of a
 larger sampled cell, so the dims relation asserted below does not apply to it.
 It is the isotropic-invariance fixture of the carrier phase, not a faithfulness
@@ -46,9 +46,9 @@ import gemmi
 import pytest
 from openeye import oegrid
 
-import maptitude
+from vallis.chem import grid
 
-_ASSET_DIR = pathlib.Path(__file__).parent.parent / "assets" / "mapq"
+_ASSET_DIR = pathlib.Path(__file__).resolve().parents[2] / "data" / "grid"
 
 # (asset, gemmi dims, OpenEye dims, cell a/b/c/alpha/beta/gamma). OpenEye
 # appends a closing plane on every axis, so its dims are gemmi's plus one on
@@ -96,7 +96,7 @@ def test_dimensions_differ_by_exactly_the_closing_plane(name, gemmi_dims, oe_dim
     # Grid.h:232 makes these three fields the basis of maptitude's element
     # index, so the node-for-node test below only means what it says if they
     # are the dims the reader actually returned.
-    gp = maptitude.get_grid_params(oe)
+    gp = grid.get_grid_params(oe)
     assert (gp.x_dim, gp.y_dim, gp.z_dim) == o_dims
 
 
@@ -113,7 +113,7 @@ def test_per_axis_spacing_matches_gemmi(name, gemmi_dims, oe_dims, cell):
     module docstring).
     """
     g, oe = _read_both(name)
-    gp = maptitude.get_grid_params(oe)
+    gp = grid.get_grid_params(oe)
     uc = g.grid.unit_cell
 
     assert gp.x_spacing == pytest.approx(uc.a / g.grid.nu, rel=1e-6)
@@ -137,7 +137,7 @@ def test_unit_cell_matches_gemmi(name, gemmi_dims, oe_dims, cell):
     assert (uc.a, uc.b, uc.c) == pytest.approx(cell[:3], rel=1e-6)
     assert (uc.alpha, uc.beta, uc.gamma) == pytest.approx(cell[3:], rel=1e-6)
 
-    mine = maptitude.get_unit_cell(oe)
+    mine = grid.get_unit_cell(oe)
     assert (mine.a, mine.b, mine.c) == pytest.approx(cell[:3], rel=1e-5)
     assert (mine.alpha, mine.beta, mine.gamma) == pytest.approx(cell[3:], rel=1e-5)
 
@@ -238,7 +238,7 @@ def test_neither_reader_applies_the_origin_record():
         (0.0, 0.0, 0.0), abs=1e-6
     )
 
-    gp = maptitude.get_grid_params(oe)
+    gp = grid.get_grid_params(oe)
     assert (gp.x_origin, gp.y_origin, gp.z_origin) == pytest.approx(
         (gemmi_node0.x, gemmi_node0.y, gemmi_node0.z), abs=1e-3
     )

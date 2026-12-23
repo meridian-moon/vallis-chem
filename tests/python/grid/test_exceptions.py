@@ -91,7 +91,7 @@ def test_symop_error_is_raised_with_its_own_type() -> None:
     PyErr_SetString would leave the whole file green.
     """
     with pytest.raises(grid.SymOpError) as excinfo:
-        grid.SymOp.parse("not a symop")
+        grid.parse_symop("not a symop")
     assert type(excinfo.value) is grid.SymOpError
     assert "exactly 3 components" in str(excinfo.value)
 

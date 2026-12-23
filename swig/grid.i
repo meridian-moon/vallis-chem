@@ -204,6 +204,12 @@ SymOpError = _grid_ext.SymOpError
     $1 = static_cast<vallis::chem::grid::OriginSource>(source_value);
 }
 
+// read_map's defaulted tiebreak would otherwise make SWIG emit an overload pair,
+// and the overload dispatcher rejects a bad tiebreak with its generic "Wrong
+// number or type of arguments" TypeError before the typemap above can give the
+// TypeError or ValueError it documents. One wrapper keeps the typemap in charge.
+%feature("compactdefaultargs") vallis::chem::grid::read_map;
+
 // ============================================================================
 // read_map's result
 // ============================================================================
