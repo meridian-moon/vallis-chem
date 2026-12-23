@@ -195,6 +195,19 @@ then holds each entry as often as the input does. Atom order, title and
 structure do not change. When no component survives, the result stays an empty
 molecule with only the title, as today.
 
+An `OEMol` keeps data at two levels, and OEChem puts the SD data of a record it
+reads into an `OEMol` on the conformer. `OESubsetMol` and `OEAddMols` copy only
+the parent molecule's data, so reading an SDF with `vallis.chem.io`'s default
+type, desalting and writing lost every SD tag. A further commit appends the
+active conformer's data to the result, once, after the parent's data. That is
+the order OEChem uses when it writes a conformer's record, and a tag present at
+both levels appears twice in both. Data on the other conformers is dropped,
+because the result holds one conformer. An input that is itself a conformer or
+an `OEGraphMol` behaves as before, and so does a result with no survivors.
+
+A pattern file path that names a directory raises `PatternFileError`. oedesalt
+opened it, read nothing and stripped nothing.
+
 ## Build and packaging
 
 `desalt` is added wherever `grid` is registered:
@@ -346,3 +359,7 @@ it. "Acceptance of oedesalt 0.2.0" has the checks and the approval stops.
 - **oedesalt retires through a release that warns.** The user chose this over
   a README note alone, as oeselect and oefp had, because people installing from
   PyPI would not see the note.
+- **An `OEMol`'s active conformer keeps its data.** Added on 2026-12-23, after
+  the final review found the loss. The user chose this over matching oedesalt
+  and documenting the loss. The cost is a second deliberate difference from
+  oedesalt 0.1.3.
