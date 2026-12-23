@@ -262,4 +262,27 @@ TEST(CalculateFromReader, VectorOverloadSkipsAFailingMolecule) {
                                         "nitrogen rejected at record 1)"}));
 }
 
+TEST(Calculator, VectorOverloadHonoursRaise) {
+    const Calculator calculator({SourceEntry(std::make_shared<NitrogenRejectingSource>())});
+    std::vector<OEChem::OEGraphMol> mols{flat("CCO", "ethanol"), flat("CCN", "ethylamine"),
+                                         flat("CCC", "propane")};
+    const std::vector<const OEChem::OEMolBase*> list = pointers(mols);
+
+    BuildOptions raise = options(2, 1);
+    raise.on_error = OnError::RAISE;
+    try {
+        (void)calculator.CalculateBatch(list, raise);
+        FAIL() << "expected BuildError";
+    } catch (const BuildError& error) {
+        EXPECT_EQ(error.RecordIndex(), 1u);
+        EXPECT_NE(std::string(error.what()).find("nitrogen rejected"), std::string::npos)
+            << error.what();
+    }
+
+    const ScopedWarningCapture capture;
+    const Batch batch = calculator.CalculateBatch(list, BuildOptions{});
+    EXPECT_EQ(batch.Size(), list.size() - 1);
+    EXPECT_EQ(batch.RecordIndices(), (std::vector<std::uint64_t>{0, 2}));
+}
+
 } // namespace vallis::chem::descriptor::test

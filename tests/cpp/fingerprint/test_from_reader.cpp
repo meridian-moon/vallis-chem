@@ -191,6 +191,7 @@ private:
 };
 
 /// Throws from Next at a chosen record, as a misbehaving caller-side producer would.
+/// Each molecule is titled with its record index.
 class ThrowingProducer final : public chem::detail::RecordProducer {
 public:
     explicit ThrowingProducer(std::uint64_t throw_at) : throw_at_(throw_at) {}
@@ -201,8 +202,9 @@ public:
         }
         std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMolBase());
         OEChem::OESmilesToMol(*mol, "CCO");
+        mol->SetTitle(std::to_string(next_));
+        out.title = mol->GetTitle();
         out.record_index = next_++;
-        out.title = "produced";
         out.mol = std::move(mol);
         out.error.clear();
         out.ends_input = false;
@@ -474,6 +476,142 @@ TEST(FromReader, ProducerExceptionIsRethrownUnderSkip) {
         ADD_FAILURE() << "the producer's exception was swallowed under SKIP";
     } catch (const std::invalid_argument& error) {
         EXPECT_STREQ(error.what(), "producer failed");
+    }
+}
+
+TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAProducerError) {
+    // With 4 threads and two-record chunks the reader may read 12 chunks before the first
+    // append (CHUNKS_AHEAD_PER_THREAD in build_pipeline.cpp, times the threads), so it
+    // reaches the producer's failure at record 20 while record 3 is still computing.
+    // Record 3 fails only once the producer has thrown, so the producer's error is always
+    // stored first.
+    constexpr std::uint64_t FAILING_RECORD = 3;
+    constexpr std::uint64_t PRODUCER_FAILS_AT = 20;
+    constexpr int RUNS = 50;
+
+    for (int run = 0; run < RUNS; ++run) {
+        ThrowingProducer producer(PRODUCER_FAILS_AT);
+        const chem::detail::RecordSource produced = chem::detail::producer_source(producer);
+        std::mutex mutex;
+        std::condition_variable thrown_cv;
+        bool thrown = false;
+        const chem::detail::RecordSource source = [&](chem::detail::PipelineRecord& record) {
+            try {
+                return produced(record);
+            } catch (...) {
+                {
+                    const std::lock_guard lock(mutex);
+                    thrown = true;
+                }
+                thrown_cv.notify_all();
+                throw;
+            }
+        };
+        const std::function<std::uint64_t(const OEChem::OEMolBase&)> compute =
+            [&](const OEChem::OEMolBase& mol) -> std::uint64_t {
+            const std::uint64_t index = std::stoull(mol.GetTitle());
+            if (index == FAILING_RECORD) {
+                std::unique_lock lock(mutex);
+                // The timeout only ends the test when the producer never throws.
+                thrown_cv.wait_for(lock, std::chrono::seconds(10), [&] { return thrown; });
+                throw std::runtime_error("bad molecule");
+            }
+            return index;
+        };
+        const std::function<void(std::vector<std::uint64_t>&&,
+                                 const chem::detail::IdentityColumns&)>
+            append = [](std::vector<std::uint64_t>&& /*rows*/,
+                        const chem::detail::IdentityColumns& /*identity*/) {};
+
+        chem::detail::TypedChunkProcessor<std::uint64_t> processor(compute, append);
+        try {
+            chem::detail::run_chunks(source, processor, options(4, 2, OnError::RAISE), {}, "test");
+            ADD_FAILURE() << "run " << run << ": expected BuildError";
+        } catch (const BuildError& error) {
+            EXPECT_EQ(error.RecordIndex(), FAILING_RECORD) << "run " << run;
+        } catch (const std::invalid_argument& error) {
+            ADD_FAILURE() << "run " << run << ": the producer's error surfaced: " << error.what();
+            break;
+        }
+    }
+}
+
+TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAWorkerError) {
+    // A worker throws outside any record's compute while it holds chunk 5, and record 3
+    // in chunk 1 fails only after that, so the worker's error is always stored first.
+    constexpr std::uint64_t FAILING_RECORD = 3;
+    constexpr std::uint64_t FAILING_CHUNK = 5;
+    constexpr std::size_t RECORDS = 24;
+    constexpr int RUNS = 50;
+
+    std::vector<std::unique_ptr<OEChem::OEMolBase>> owned;
+    std::vector<const OEChem::OEMolBase*> mols;
+    for (std::size_t i = 0; i < RECORDS; ++i) {
+        std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMolBase());
+        OEChem::OESmilesToMol(*mol, "CCO");
+        mol->SetTitle(std::to_string(i));
+        mols.push_back(mol.get());
+        owned.push_back(std::move(mol));
+    }
+
+    struct Signal {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool raised = false;
+    };
+    // Throws for one chunk as a failing worker would, and computes the others as usual.
+    class FailingProcessor final : public chem::detail::ChunkProcessor {
+    public:
+        FailingProcessor(const chem::detail::ChunkProcessor& inner, Signal& signal)
+            : inner_(inner), signal_(signal) {}
+        void Compute(chem::detail::Chunk& chunk, bool stop_at_first_failure) const override {
+            if (chunk.number == FAILING_CHUNK) {
+                {
+                    const std::lock_guard lock(signal_.mutex);
+                    signal_.raised = true;
+                }
+                signal_.cv.notify_all();
+                throw std::logic_error("worker failed");
+            }
+            inner_.Compute(chunk, stop_at_first_failure);
+        }
+        void Append(chem::detail::Chunk& /*chunk*/) override {}
+
+    private:
+        const chem::detail::ChunkProcessor& inner_;
+        Signal& signal_;
+    };
+
+    for (int run = 0; run < RUNS; ++run) {
+        Signal signal;
+        const std::function<std::uint64_t(const OEChem::OEMolBase&)> compute =
+            [&signal](const OEChem::OEMolBase& mol) -> std::uint64_t {
+            const std::uint64_t index = std::stoull(mol.GetTitle());
+            if (index == FAILING_RECORD) {
+                std::unique_lock lock(signal.mutex);
+                // The timeout only ends the test when the worker never throws.
+                signal.cv.wait_for(lock, std::chrono::seconds(10), [&] { return signal.raised; });
+                throw std::runtime_error("bad molecule");
+            }
+            return index;
+        };
+        const std::function<void(std::vector<std::uint64_t>&&,
+                                 const chem::detail::IdentityColumns&)>
+            append = [](std::vector<std::uint64_t>&& /*rows*/,
+                        const chem::detail::IdentityColumns& /*identity*/) {};
+        const chem::detail::TypedChunkProcessor<std::uint64_t> inner(compute, append);
+        FailingProcessor processor(inner, signal);
+
+        try {
+            chem::detail::run_chunks(chem::detail::molecule_list_source(mols), processor,
+                                     options(4, 2, OnError::RAISE), {}, "test");
+            ADD_FAILURE() << "run " << run << ": expected BuildError";
+        } catch (const BuildError& error) {
+            EXPECT_EQ(error.RecordIndex(), FAILING_RECORD) << "run " << run;
+        } catch (const std::logic_error& error) {
+            ADD_FAILURE() << "run " << run << ": the worker's error surfaced: " << error.what();
+            break;
+        }
     }
 }
 

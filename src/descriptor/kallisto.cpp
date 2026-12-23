@@ -807,6 +807,11 @@ AtomRow KallistoAtomSource::Compute(const OEChem::OEMolBase& mol) const {
 
 AtomBatch KallistoAtomSource::CalculateBatch(
     const std::vector<const OEChem::OEMolBase*>& mols) const {
+    return CalculateBatch(mols, chem::detail::molecule_list_options(mols.size()));
+}
+
+AtomBatch KallistoAtomSource::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols,
+                                             const BuildOptions& options) const {
     // Reject null molecules up front, with this overload's own message: the reader
     // thread dereferences each pointer.
     for (const auto* mol : mols) {
@@ -818,8 +823,7 @@ AtomBatch KallistoAtomSource::CalculateBatch(
     auto batch = AtomBatch::Empty(Schema());
     chem::detail::run_pipeline<AtomRow>(
         mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
-        chem::detail::append_rows<AtomRow>(batch), chem::detail::molecule_list_options(mols.size()),
-        {}, "descriptor");
+        chem::detail::append_rows<AtomRow>(batch), options, {}, "descriptor");
     return batch;
 }
 
@@ -1010,6 +1014,11 @@ BondRow KallistoBondSource::Compute(const OEChem::OEMolBase& mol) const {
 
 BondBatch KallistoBondSource::CalculateBatch(
     const std::vector<const OEChem::OEMolBase*>& mols) const {
+    return CalculateBatch(mols, chem::detail::molecule_list_options(mols.size()));
+}
+
+BondBatch KallistoBondSource::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols,
+                                             const BuildOptions& options) const {
     // Reject null molecules up front, with this overload's own message: the reader
     // thread dereferences each pointer.
     for (const auto* mol : mols) {
@@ -1021,8 +1030,7 @@ BondBatch KallistoBondSource::CalculateBatch(
     auto batch = BondBatch::Empty(Schema());
     chem::detail::run_pipeline<BondRow>(
         mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
-        chem::detail::append_rows<BondRow>(batch), chem::detail::molecule_list_options(mols.size()),
-        {}, "descriptor");
+        chem::detail::append_rows<BondRow>(batch), options, {}, "descriptor");
     return batch;
 }
 
@@ -1034,6 +1042,11 @@ BondBatch KallistoBondSource::CalculateBatch(io::Reader&& reader,
 
 BondBatch kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols) {
     return KallistoBondSource().CalculateBatch(mols);
+}
+
+BondBatch kallisto_bond_batch(const std::vector<const OEChem::OEMolBase*>& mols,
+                              const BuildOptions& options) {
+    return KallistoBondSource().CalculateBatch(mols, options);
 }
 
 namespace detail {

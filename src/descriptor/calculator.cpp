@@ -116,6 +116,11 @@ Row Calculator::Compute(const OEChem::OEMolBase& mol) const {
 }
 
 Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const {
+    return CalculateBatch(mols, chem::detail::molecule_list_options(mols.size()));
+}
+
+Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols,
+                                 const BuildOptions& options) const {
     // Reject null molecules up front, with this overload's own message: the reader
     // thread dereferences each pointer.
     for (const auto* mol : mols) {
@@ -127,8 +132,7 @@ Batch Calculator::CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mo
     auto batch = Batch::Empty(schema_);
     chem::detail::run_pipeline<Row>(
         mols, [this](const OEChem::OEMolBase& mol) { return Compute(mol); },
-        chem::detail::append_rows<Row>(batch), chem::detail::molecule_list_options(mols.size()), {},
-        "descriptor");
+        chem::detail::append_rows<Row>(batch), options, {}, "descriptor");
     return batch;
 }
 

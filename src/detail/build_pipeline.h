@@ -130,9 +130,10 @@ using RecordSource = std::function<bool(PipelineRecord&)>;
 /// exception path.
 ///
 /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
-///     index.
+///     index, also when \p next or a worker throws for a later record.
 /// \throws std::invalid_argument: When \c options.chunk_size is 0.
-/// \throws Anything \p next or \p checkpoint throws, unchanged.
+/// \throws Anything \p next or \p checkpoint throws, unchanged; under \c OnError::RAISE
+///     only when no record before the failure failed.
 void run_chunks(const RecordSource& next, ChunkProcessor& processor, const BuildOptions& options,
                 const Checkpoint& checkpoint, const char* module_name);
 
