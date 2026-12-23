@@ -2,6 +2,14 @@
 
 ## 0.5.0 (unreleased)
 
+### Breaking
+
+- The `iterator`, `begin`, `end`, `rbegin`, `rend`, `insert` and `erase`
+  wrappers are gone from the SWIG vector classes of `_io`, `_health`,
+  `_annotation` and `_select` (such as `StringVector.iterator`), which held a
+  C++ iterator that a later append or resize left dangling. `for x in v` and
+  `list(v)` still work, through `__getitem__`.
+
 ### Fixed
 
 - `io.write_table` checks the file extension before it calls the producer's
