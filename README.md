@@ -133,7 +133,8 @@ cmake --build --preset local
 ```
 
 The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
-`_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`),
+`_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`,
+`_grid_ext`),
 their SWIG proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
