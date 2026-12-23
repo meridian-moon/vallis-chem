@@ -31,7 +31,6 @@
 - Hand `vallis.chem.select` predicates to OpenEye as native proxies, with no per-atom Python call, if throughput through `mol.GetAtoms(pred)` or `oechem.OECount` ever matters; see `docs/hyperpowers/decisions/2026-12-17-python-selection-predicates-are-adapter-subclasses.md`
 - Migrate oeifd, chimerax-oeselect, orion-ternary-complex-prep and posit-bms from oeselect to `vallis::chem::select` / `vallis.chem.select`, using the rename tables in `docs/hyperpowers/specs/2026-12-17-select-port-design.md`
 - Consider folding `select::Selector` into the annotation module's `ResidueKey` once `structure-annotations` merges: `ResidueKey` leaves the residue name out of equality and ordering, `Selector` includes it
-- Split `tests/cpp/select/test_selection.cpp` by selection-language area
 - `CMakeLists.txt` sets nanoflann's `NANOFLANN_BUILD_TESTS` and `NANOFLANN_BUILD_EXAMPLES` with `CACHE FORCE`, which also overrides a parent project's choice when vallis-chem is added as a subproject
 - `scripts/lint_cpp.sh`: the `nm` check for a leaked `tao::pegtl` symbol passes vacuously when the parser object has no symbols (stripped or LTO); it could also require a `vallis_select_pegtl` symbol
 - Annotation module (structure-annotations, deferred minors from the per-task and final reviews; spec `docs/hyperpowers/specs/2026-12-17-structure-annotations-design.md`):
