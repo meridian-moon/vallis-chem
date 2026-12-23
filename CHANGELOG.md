@@ -14,6 +14,13 @@
 - `io.formats()` describes mmCIF as "Macromolecular CIF (vallis-chem native)",
   and written cube files carry the comment "CUBE file written by vallis-chem",
   instead of the old MolIO name.
+- `write_table` flushes the table to disk before it renames the temporary
+  file over the target, and flushes the directory after (POSIX; Windows
+  renames with write-through), so a crash no longer leaves an empty or
+  partial file under the final name. The temporary name adds 13 characters
+  instead of about 25, so names up to 242 bytes write, and on POSIX Arrow
+  writes through the descriptor that created the temporary file instead of
+  reopening it by name.
 
 ## 0.4.0
 

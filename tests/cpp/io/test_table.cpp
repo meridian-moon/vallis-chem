@@ -536,9 +536,33 @@ TEST_F(Table, WriteLeavesTheCallersStreamUnmodified) {
     ArrowArrayStream raw = make_raw_stream(&releases, /*fail_next=*/true);
     raw.get_last_error = nullptr;
     static_cast<StreamState*>(raw.private_data)->had_last_error_at_release = &had_last_error;
-    EXPECT_THROW(io::write_table(Path("a.parquet"), io::ArrowStream(hand_over(raw))), io::FileError);
+    EXPECT_THROW(io::write_table(Path("a.parquet"), io::ArrowStream(hand_over(raw))),
+                 io::FileError);
     EXPECT_EQ(releases, 1);
     EXPECT_FALSE(had_last_error);
+}
+
+TEST_F(Table, TemporaryNameAddsAtMostThirteenCharacters) {
+    // `.`, eight hex digits and `.tmp`, so a target name near the file
+    // system's limit leaves room for its temporary file.
+    constexpr std::size_t MAX_ADDED = 13;
+    for (const std::string file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        std::vector<std::string> seen;
+        io::write_table(Path(file), make_observed_stream([&] {
+                            for (const std::string& name : Entries()) {
+                                if (name != file) {
+                                    seen.push_back(name);
+                                }
+                            }
+                        }));
+        ASSERT_FALSE(seen.empty());
+        for (const std::string& name : seen) {
+            EXPECT_EQ(name.rfind(file + ".", 0), 0U) << name;
+            EXPECT_LE(name.size(), file.size() + MAX_ADDED) << name;
+        }
+        std::filesystem::remove(Path(file));
+    }
 }
 
 TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
@@ -649,6 +673,48 @@ TEST_F(Table, TemporaryFileIsOwnerOnlyWhileTheTableIsWritten) {
         for (const unsigned mode : seen) {
             EXPECT_EQ(mode, OWNER_ONLY);
         }
+        std::filesystem::remove(Path(file));
+    }
+}
+
+TEST_F(Table, TemporaryFileIsTheDescriptorArrowWrites) {
+    // The file created owner-only is the one Arrow fills and the one renamed
+    // into place: same inode at the first get_next and at the end.
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        std::optional<ino_t> temporary_inode;
+        io::write_table(Path(file), make_observed_stream([&] {
+                            if (temporary_inode) {
+                                return;
+                            }
+                            for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
+                                struct stat info{};
+                                if (entry.path().extension() == ".tmp" &&
+                                    ::stat(entry.path().c_str(), &info) == 0) {
+                                    temporary_inode = info.st_ino;
+                                }
+                            }
+                        }));
+        ASSERT_TRUE(temporary_inode.has_value());
+        struct stat info{};
+        ASSERT_EQ(::stat(Path(file).c_str(), &info), 0);
+        EXPECT_EQ(info.st_ino, *temporary_inode);
+        std::filesystem::remove(Path(file));
+    }
+}
+
+TEST_F(Table, WriteNearTheNameLimitSucceeds) {
+    // A 240-byte name gives a 253-byte temporary name, under the 255-byte
+    // limit common to POSIX file systems. Not run on Windows, where the
+    // whole path would pass MAX_PATH unless long paths are enabled.
+    constexpr std::size_t NAME_LENGTH = 240;
+    for (const std::string extension : {".parquet", ".arrow"}) {
+        SCOPED_TRACE(extension);
+        const std::string file = std::string(NAME_LENGTH - extension.size(), 'n') + extension;
+        io::write_table(Path(file), make_stream());
+        io::ArrowStream stream = io::read_table(Path(file));
+        expect_fixture(consume(stream));
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
         std::filesystem::remove(Path(file));
     }
 }

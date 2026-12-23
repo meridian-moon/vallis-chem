@@ -883,6 +883,17 @@ copies.
 Tables written by oefp 0.3 read as plain tables, but `from_arrow` raises on
 them, because they carry `oefp.*` metadata instead of `vallis.*`.
 
+`io.write_table` replaces the file atomically and durably: it writes a
+temporary file next to the target (the target's name plus 13 characters),
+flushes it to disk and renames it into place, so a failed write or a crash
+leaves the old file or the complete new one. The directory needs room for
+both copies while the write runs.
+
+The Arrow C stream carries no buffer sizes, so neither `from_arrow` nor
+`io.write_table` can check a producer's buffers against the lengths it claims.
+A producer whose buffers or metadata lengths are shorter than they claim is
+undefined behaviour, as in Arrow's C Data Interface.
+
 The same in C++:
 
 ```cpp

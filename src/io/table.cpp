@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <iomanip>
 #include <memory>
 #include <optional>
 #include <random>
@@ -29,6 +30,13 @@
 #include <io.h>
 #include <share.h>
 #include <sys/stat.h>
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -91,35 +99,49 @@ std::filesystem::path filesystem_path(const std::string& path) {
     return {std::u8string(path.begin(), path.end())};
 }
 
-/// A fresh name for the temporary file a write of `path` goes to: `path` plus
-/// a random suffix and `.tmp`. It is in the target's directory, so renaming it
-/// over the target never crosses filesystems. The random part keeps
-/// concurrent writers, in this process or others, from sharing a file; the
-/// counter separates writers in this process should the random device repeat.
+/// A fresh name for the temporary file a write of `path` goes to: `path`
+/// plus `.`, eight hex digits and `.tmp`, thirteen characters in all, so a
+/// target name near the file system's 255-byte limit still leaves room. It is
+/// in the target's directory, so renaming it over the target never crosses
+/// filesystems. The random part keeps concurrent writers, in this process or
+/// others, from choosing the same name; the counter mixed into it separates
+/// writers in this process should the random device repeat. A clash that
+/// remains is caught by O_EXCL and retried with a new name.
 std::string temporary_path(const std::string& path) {
-    static std::atomic<std::uint64_t> counter{0};
+    static std::atomic<std::uint32_t> counter{0};
     std::random_device device;
-    const std::uint64_t random = (static_cast<std::uint64_t>(device()) << 32U) ^ device();
+    // Multiplying by an odd constant is a bijection on 32 bits, so distinct
+    // counter values still give distinct names if the device repeats.
+    const std::uint32_t mixed =
+        static_cast<std::uint32_t>(device()) ^ (counter.fetch_add(1) * 0x9E3779B9U);
     std::ostringstream name;
-    name << path << '.' << std::hex << random << '.' << counter.fetch_add(1) << ".tmp";
+    name << path << '.' << std::hex << std::setw(8) << std::setfill('0') << mixed << ".tmp";
     return name.str();
 }
 
-/// Create the file `name` if nothing is there yet, readable and writable by
-/// its owner only. Returns 0, or the errno value of the failure (EEXIST when
-/// the name is taken).
-int create_owner_only(const std::string& name) {
-#ifdef _WIN32
+/// The temporary file a write goes to: its name and, on POSIX, the descriptor
+/// it was created with (-1 on Windows, where Arrow opens it by name).
+struct Temporary {
+    std::string name;
     int descriptor = -1;
+};
+
+/// Create the file `name` if nothing is there yet, readable and writable by
+/// its owner only. Returns the errno value of the failure (EEXIST when the
+/// name is taken), or 0 with `descriptor` set to the open file on POSIX and
+/// left at -1 on Windows.
+int create_owner_only(const std::string& name, int& descriptor) {
+#ifdef _WIN32
+    int opened = -1;
     const errno_t error =
-        _wsopen_s(&descriptor, filesystem_path(name).c_str(),
+        _wsopen_s(&opened, filesystem_path(name).c_str(),
                   _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY, _SH_DENYNO, _S_IREAD | _S_IWRITE);
     if (error != 0) {
         return error;
     }
-    _close(descriptor);
+    _close(opened);
+    descriptor = -1;
 #else
-    int descriptor = -1;
     do {
         descriptor =
             ::open(name.c_str(), O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
@@ -127,30 +149,32 @@ int create_owner_only(const std::string& name) {
     if (descriptor == -1) {
         return errno;
     }
-    ::close(descriptor);
 #endif
     return 0;
 }
 
-/// Create the temporary file a write of `path` goes to and return its name.
+/// Create the temporary file a write of `path` goes to.
 ///
-/// The file is created empty and owner-only before Arrow opens it, so the
-/// table is never streamed into a file other users can read; Arrow's
-/// FileOutputStream opens an existing file with O_TRUNC, which keeps its mode.
-/// O_EXCL makes sure the name is new, so two writers never share a file.
-/// Arrow reopens the file by name, so a user who can write to the directory
-/// could swap it in between; such a user can replace `path` itself anyway.
-std::string create_temporary(const std::string& path) {
+/// The file is created empty and owner-only before Arrow writes to it, so the
+/// table is never streamed into a file other users can read. O_EXCL makes
+/// sure the name is new, so two writers never share a file. On POSIX the
+/// descriptor from the creation is what Arrow writes through, so no other
+/// file can be swapped in under the name between creation and writing. On
+/// Windows Arrow reopens the file by name (FileOutputStream opens an existing
+/// file with truncation, which keeps its access); a user who can write to the
+/// directory could swap it in between, but such a user can replace `path`
+/// itself anyway.
+Temporary create_temporary(const std::string& path) {
     constexpr int ATTEMPTS = 8;
-    std::string temporary;
+    Temporary temporary;
     int error = EEXIST;
     for (int attempt = 0; attempt < ATTEMPTS && error == EEXIST; ++attempt) {
-        temporary = temporary_path(path);
-        error = create_owner_only(temporary);
+        temporary.name = temporary_path(path);
+        error = create_owner_only(temporary.name, temporary.descriptor);
     }
     if (error != 0) {
         throw FileError("io: cannot write '" + path + "': cannot create the temporary file '" +
-                        temporary + "': " + std::generic_category().message(error));
+                        temporary.name + "': " + std::generic_category().message(error));
     }
     return temporary;
 }
@@ -228,23 +252,60 @@ void remove_temporary(const std::string& temporary) {
     std::filesystem::remove(filesystem_path(temporary), ignored);
 }
 
+#ifndef _WIN32
+/// Flush the directory holding `path` to disk, so a rename into it survives
+/// a crash. Failures are ignored: the new file is already in place, which a
+/// reported error would contradict, and some file systems refuse to sync a
+/// directory. Either way the file under `path` is a complete table, old or
+/// new.
+void sync_directory_of(const std::string& path) {
+    std::filesystem::path directory = filesystem_path(path).parent_path();
+    if (directory.empty()) {
+        directory = ".";
+    }
+    int descriptor = -1;
+    do {
+        descriptor = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    } while (descriptor == -1 && errno == EINTR);
+    if (descriptor == -1) {
+        return;
+    }
+    int result = -1;
+    do {
+        result = ::fsync(descriptor);
+    } while (result == -1 && errno == EINTR);
+    ::close(descriptor);
+}
+#endif
+
 /// Move the finished temporary file over `path`, replacing any file there, or
 /// remove it and throw FileError.
 ///
-/// std::filesystem::rename replaces an existing file on POSIX, atomically
-/// (rename(2)), and on Windows, where the standard library uses
-/// MoveFileExW(MOVEFILE_REPLACE_EXISTING). On Windows the replace fails if
+/// On POSIX this is rename(2), which replaces `path` atomically, followed by
+/// a sync of the directory so the rename is durable. On Windows it is
+/// MoveFileExW with MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH,
+/// which returns only once the move is on disk. There the replace fails if
 /// another process holds `path` open without delete sharing; that surfaces as
 /// a FileError and leaves the old file as it was. A stream from read_table
 /// over the same file is released before this runs, so it does not count.
 void replace_with(const std::string& temporary, const std::string& path) {
     std::error_code error;
+#ifdef _WIN32
+    if (MoveFileExW(filesystem_path(temporary).c_str(), filesystem_path(path).c_str(),
+                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) == 0) {
+        error = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+    }
+#else
     std::filesystem::rename(filesystem_path(temporary), filesystem_path(path), error);
+#endif
     if (error) {
         remove_temporary(temporary);
         throw FileError("io: cannot write '" + path + "': cannot replace it with the written '" +
                         temporary + "': " + error.message());
     }
+#ifndef _WIN32
+    sync_directory_of(path);
+#endif
 }
 
 /// A private stream that owns the caller's stream and forwards every callback
@@ -325,24 +386,27 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
     // at `path` is never truncated: it survives a failed write intact, and a
     // stream reading it lazily (read_table of the same path) is not cut short.
     ArrowStream forwarded = forward_stream(std::move(owned));
-    const std::string temporary = create_temporary(path);
+    const Temporary temporary = create_temporary(path);
     try {
+        // The writers take over the descriptor at once and close it on every
+        // path, so nothing here needs to.
         if (format == detail::TableFormat::PARQUET) {
-            detail::write_parquet(path, temporary, forwarded.Get(), options);
+            detail::write_parquet(path, temporary.name, temporary.descriptor, forwarded.Get(),
+                                  options);
         } else {
-            detail::write_ipc(path, temporary, forwarded.Get(), options);
+            detail::write_ipc(path, temporary.name, temporary.descriptor, forwarded.Get(), options);
         }
-        apply_target_permissions(temporary, path);
+        apply_target_permissions(temporary.name, path);
     } catch (const std::runtime_error& error) {
         // The writers remove their file on failure already; this repeats it
         // for anything thrown outside their cleanup.
-        remove_temporary(temporary);
+        remove_temporary(temporary.name);
         throw FileError(error.what());
     } catch (...) {
-        remove_temporary(temporary);
+        remove_temporary(temporary.name);
         throw;
     }
-    replace_with(temporary, path);
+    replace_with(temporary.name, path);
 }
 
 ArrowStream read_table(const std::string& path) {

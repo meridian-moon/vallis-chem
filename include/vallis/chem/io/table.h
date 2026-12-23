@@ -36,12 +36,26 @@ struct TableOptions {
 /// The stream is consumed on every path, including failures: it is released
 /// before this function returns or throws.
 ///
-/// The write is an atomic replace. The table goes to a temporary file in the
-/// same directory (`path` plus a random suffix and `.tmp`), which is renamed
-/// over `path` once it is complete. A file already at `path` is left
-/// unchanged when the write fails, and the temporary file is removed. Since
-/// the old file is never truncated, rewriting a file from its own stream
-/// (`write_table(path, read_table(path), options)`) is supported.
+/// The write is an atomic, durable replace. The table goes to a temporary
+/// file in the same directory (`path` plus `.`, eight hex digits and `.tmp`,
+/// so a name up to 242 bytes fits the common 255-byte limit), which is
+/// flushed to disk and then renamed over `path`; on POSIX the directory is
+/// flushed after the rename, and on Windows the rename is made with
+/// MOVEFILE_WRITE_THROUGH. After a crash, `path` holds the old table or the
+/// complete new one. A file already at `path` is left unchanged when the
+/// write fails, and the temporary file is removed. Since the old file is
+/// never truncated, rewriting a file from its own stream
+/// (`write_table(path, read_table(path), options)`) is supported. The
+/// directory needs space for a second copy of the table while both files
+/// exist.
+///
+/// On POSIX the table is written through the descriptor that created the
+/// temporary file, so no other file can be swapped in under its name. When
+/// nothing is at `path` yet, an empty probe file (a temporary name of the
+/// same form) is created next to it for a moment to learn the permission bits
+/// a new file gets. On Windows a file at `path` that another process holds
+/// open without delete sharing makes the replace fail with FileError and is
+/// left as it was; that case is not covered by the tests.
 ///
 /// The new file takes the permission bits of the file it replaces (read,
 /// write and execute only), or, when there was none, those any newly created
