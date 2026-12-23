@@ -778,6 +778,8 @@ Correction (2026-12-22), decision 23 (bulk add), Task 24: `AddAll` returns the n
 - [ ] **Step 4: Run the annotation suite, expect PASS**
 - [ ] **Step 5: Commit** — `fix: number unobserved runs only when the flanks agree and parse each header once`
 
+Correction (2026-12-23), decision 18 (Constructs), Task 26: `contains_ignoring_case` stays, as a wrapper over the shared `equals_ignoring_case`, because its one call site looks for `BINDING SITE FOR` inside a longer SITE description. The name rule for code-less residues also applies to mmCIF `label_seq_id` placement, so a residue whose name differs from the entity's at its labelled position makes `build_construct` throw and leaves that chain without a map. Unobserved positions store no author number; the number only decides whether a SEQADV expression tag covers the position. Missing residues are deduplicated gap by gap across models, so a gap that differs between models is annotated for each version. SEQADV insertion codes are normalised before matching, which the brief did not list. `MissingRunBetweenObservedResiduesHasAnchors` is in the `SequenceDifferences` suite and passes at base, because the producer already emitted both anchors.
+
 ### Task 27: Chain breaks, motifs, resolution and unobserved runs
 
 **Risk tier:** standard — query and resolution semantics
