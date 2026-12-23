@@ -96,16 +96,17 @@ def inventory(include_root: Path, namespace: str, methods: bool = False) -> froz
     :param methods: Also list public methods as ``Class::Method``.
     :returns: The ``name`` column of the inventory.
     """
+    if sys.platform == "win32":
+        # clang++ on Windows parses against the MSVC STL, which rejects any
+        # clang older than the one it was released with (STL1000). The
+        # headers are the same on every platform and POSIX runs cover them.
+        # This precedes the require checks so Windows always skips.
+        pytest.skip("the clang++ header inventory does not run against the MSVC STL")
     openeye = _openeye_include_dir()
     if openeye is None:
         _skip_or_fail("no OpenEye include directory (set OPENEYE_ROOT or configure build/debug)")
     if shutil.which("clang++") is None:
         _skip_or_fail("clang++ is not installed")
-    if sys.platform == "win32":
-        # clang++ on Windows parses against the MSVC STL, which rejects any
-        # clang older than the one it was released with (STL1000). The
-        # headers are the same on every platform and POSIX runs cover them.
-        pytest.skip("the clang++ header inventory does not run against the MSVC STL")
     result = subprocess.run(
         [
             sys.executable,
@@ -215,11 +216,12 @@ def test_arrow_headers_are_gone():
 
 
 def test_operator_key_keeps_argument_namespaces():
-    assert _operator_key("operator==(a::Batch, a::Batch)") != _operator_key(
-        "operator==(b::Batch, b::Batch)"
+    # Same operator namespace, argument types from different namespaces.
+    assert _operator_key("operator==(a::Batch, a::Batch)", scope="ns") != _operator_key(
+        "operator==(b::Batch, b::Batch)", scope="ns"
     )
     assert _operator_key("fingerprint::operator==(CountBatch, CountBatch)") == _operator_key(
-        "operator==(fingerprint::CountBatch, fingerprint::CountBatch)"
+        "operator==(fingerprint::CountBatch, fingerprint::CountBatch)", scope="fingerprint"
     )
 
 
@@ -233,3 +235,12 @@ def test_required_inventory_turns_a_skip_into_a_failure(monkeypatch, tmp_path: P
     monkeypatch.setenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", "1")
     with pytest.raises(pytest.fail.Exception):
         inventory(tmp_path / "required", "ns")
+
+
+def test_windows_skips_even_when_the_inventory_is_required(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys.modules[__name__], "_openeye_include_dir", lambda: None)
+    monkeypatch.setenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", "1")
+    # A fresh argument keeps a cached result from an earlier test out of the way.
+    with pytest.raises(pytest.skip.Exception):
+        inventory(tmp_path / "windows", "ns")
