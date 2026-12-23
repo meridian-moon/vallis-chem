@@ -259,15 +259,8 @@ std::vector<std::string> find_motifs(AnnotationSet& set, const std::string& patt
     if (motifs.empty()) {
         return {};
     }
-    // Add to a copy and move it in so a failing Add leaves the set unchanged.
-    AnnotationSet staged(set);
-    std::vector<std::string> ids;
-    ids.reserve(motifs.size());
-    for (Annotation& motif : motifs) {
-        ids.push_back(staged.Add(std::move(motif)));
-    }
-    set = std::move(staged);
-    return ids;
+    // All or none, so a failing add leaves the set unchanged.
+    return detail::AnnotationSetAccess::AddAll(set, std::move(motifs));
 }
 
 } // namespace vallis::chem::annotation

@@ -452,16 +452,8 @@ std::vector<std::string> annotate_sequence_differences(AnnotationSet& set, const
         throw std::invalid_argument("unknown reference '" + map.GetReferenceId() + "'");
     }
     std::vector<Annotation> annotations = DifferenceWalker(set, map, options).Collect();
-    // Add to a copy and move it in, as Merge does, so a late Add failure (such as exhausted
-    // generated ids) leaves the set unchanged.
-    AnnotationSet staged(set);
-    std::vector<std::string> ids;
-    ids.reserve(annotations.size());
-    for (Annotation& annotation : annotations) {
-        ids.push_back(staged.Add(std::move(annotation)));
-    }
-    set = std::move(staged);
-    return ids;
+    // All or none, so a late failure (such as exhausted generated ids) leaves the set unchanged.
+    return detail::AnnotationSetAccess::AddAll(set, std::move(annotations));
 }
 
 } // namespace vallis::chem::annotation

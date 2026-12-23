@@ -706,22 +706,10 @@ std::vector<std::string> annotate_from_header(const OEChem::OEMolBase& mol, Anno
         return {};
     }
     Staged staged = HeaderReader(mol, header).Read();
-    // Add to a copy and move it in, as annotate_sequence_differences does, so a conflicting
-    // reference or map, or a late Add failure, leaves the set unchanged.
-    AnnotationSet copy(set);
-    for (const ReferenceSequence& reference : staged.references) {
-        copy.AddReference(reference);
-    }
-    for (const SequenceMap& map : staged.maps) {
-        copy.AddSequenceMap(map);
-    }
-    std::vector<std::string> ids;
-    ids.reserve(staged.annotations.size());
-    for (Annotation& annotation : staged.annotations) {
-        ids.push_back(copy.Add(std::move(annotation)));
-    }
-    set = std::move(copy);
-    return ids;
+    // All or none, so a conflicting reference or map, or a late add failure, leaves the set
+    // unchanged.
+    return detail::AnnotationSetAccess::AddAll(
+        set, std::move(staged.references), std::move(staged.maps), std::move(staged.annotations));
 }
 
 } // namespace vallis::chem::annotation

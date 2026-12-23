@@ -9,6 +9,7 @@
 #include <iterator>
 #include <optional>
 #include <stdexcept>
+#include <unordered_set>
 #include <utility>
 
 namespace vallis::chem::annotation {
@@ -34,6 +35,13 @@ std::optional<std::size_t> generated_number(const std::string& id) {
         value = value * 10 + digit;
     }
     return value;
+}
+
+/// Callers may not choose an id of the generated form; only restoring code may.
+void reject_reserved_id(const std::string& id) {
+    if (is_generated_form(id)) {
+        throw std::invalid_argument("id '" + id + "' is reserved for generated ids");
+    }
 }
 
 /// Separates the parts of a lookup key; the SequenceMap constructor rejects a chain or
@@ -87,15 +95,7 @@ AnnotationSet& AnnotationSet::operator=(const AnnotationSet& other) {
     return *this;
 }
 
-std::string AnnotationSet::Insert(Annotation annotation, bool restoring) {
-    KindRegistry::Instance().Validate(annotation);
-    // Every step that can reject the annotation or allocate runs before the
-    // first change to the lists that queries read. The order is: reserve the
-    // vectors, insert the id (the only step that needs undoing), index the
-    // annotation (strong guarantee of its own), then push into the reserved
-    // vectors and assign the counters last. A throw anywhere, including
-    // std::bad_alloc, leaves the set unchanged.
-    std::size_t next_id = next_id_;
+void AnnotationSet::AssignId(Annotation& annotation, bool restoring, std::size_t& next_id) const {
     if (annotation.GetId().empty()) {
         // A restored or removed id may leave gaps, so skip any that is taken.
         // a<SIZE_MAX> is never generated: the counter would wrap to a0 after it.
@@ -110,27 +110,39 @@ std::string AnnotationSet::Insert(Annotation annotation, bool restoring) {
             }
         }
         annotation.SetId(std::move(generated));
-    } else {
-        const std::string& given = annotation.GetId();
-        if (positions_.count(given) != 0) {
-            throw std::invalid_argument("id '" + given + "' is already used");
-        }
-        if (restoring && is_generated_form(given)) {
-            // Restoring a<SIZE_MAX> would wrap the counter, so it must stay below it.
-            const auto number = generated_number(given);
-            if (!number || *number == SIZE_MAX) {
-                throw std::invalid_argument("id '" + given + "' is too large for a generated id");
-            }
-            next_id = std::max(next_id, *number + 1);
-        }
+        return;
     }
+    const std::string& given = annotation.GetId();
+    if (positions_.count(given) != 0) {
+        throw std::invalid_argument("id '" + given + "' is already used");
+    }
+    if (restoring && is_generated_form(given)) {
+        // Restoring a<SIZE_MAX> would wrap the counter, so it must stay below it.
+        const auto number = generated_number(given);
+        if (!number || *number == SIZE_MAX) {
+            throw std::invalid_argument("id '" + given + "' is too large for a generated id");
+        }
+        next_id = std::max(next_id, *number + 1);
+    }
+}
+
+std::string AnnotationSet::Insert(Annotation annotation, bool restoring) {
+    KindRegistry::Instance().Validate(annotation);
+    // Every step that can reject the annotation or allocate runs before the
+    // first change to the lists that queries read. The order is: reserve the
+    // vectors, insert the id (the only step that needs undoing), index the
+    // annotation (strong guarantee of its own), then push into the reserved
+    // vectors and assign the counters last. A throw anywhere, including
+    // std::bad_alloc, leaves the set unchanged.
+    std::size_t next_id = next_id_;
+    AssignId(annotation, restoring, next_id);
     std::string id = annotation.GetId();
     const std::size_t serial = next_serial_;
     if (!index_) {
         index_ = std::make_unique<SetIndex>();
     }
-    annotations_.reserve(annotations_.size() + 1);
-    serials_.reserve(serials_.size() + 1);
+    reserve_extra(annotations_, 1);
+    reserve_extra(serials_, 1);
     const auto inserted = positions_.emplace(id, annotations_.size());
     try {
         index_->Add(annotation, serial);
@@ -143,6 +155,92 @@ std::string AnnotationSet::Insert(Annotation annotation, bool restoring) {
     next_serial_ = serial + 1;
     next_id_ = next_id;
     return id;
+}
+
+std::vector<std::string> AnnotationSet::AddAll(std::vector<Annotation> annotations) {
+    // Check and name every annotation first, in order, so the first failure is the one a loop
+    // of Add calls would report and nothing has changed when it is thrown. Given ids cannot
+    // have the generated form, so generated ids never collide with ids given in the batch.
+    std::size_t next_id = next_id_;
+    std::unordered_set<std::string> given_ids;
+    std::vector<std::string> ids;
+    ids.reserve(annotations.size());
+    for (Annotation& annotation : annotations) {
+        const bool generate = annotation.GetId().empty();
+        reject_reserved_id(annotation.GetId());
+        KindRegistry::Instance().Validate(annotation);
+        AssignId(annotation, false, next_id);
+        if (!generate && !given_ids.insert(annotation.GetId()).second) {
+            throw std::invalid_argument("id '" + annotation.GetId() + "' is already used");
+        }
+        ids.push_back(annotation.GetId());
+    }
+    // The commit follows Insert: reserve, insert the ids (undone by erasing them), index (all
+    // or none of its own), then push into the reserved vectors, which cannot throw.
+    if (!index_) {
+        index_ = std::make_unique<SetIndex>();
+    }
+    reserve_extra(annotations_, annotations.size());
+    reserve_extra(serials_, annotations.size());
+    std::size_t inserted = 0;
+    try {
+        for (; inserted < ids.size(); ++inserted) {
+            positions_.emplace(ids[inserted], annotations_.size() + inserted);
+        }
+        index_->AddAll(annotations, next_serial_);
+    } catch (...) {
+        for (std::size_t i = 0; i < inserted; ++i) {
+            positions_.erase(ids[i]);
+        }
+        throw;
+    }
+    for (Annotation& annotation : annotations) {
+        annotations_.push_back(std::move(annotation));
+        serials_.push_back(next_serial_++);
+    }
+    next_id_ = next_id;
+    return ids;
+}
+
+std::vector<std::string> AnnotationSet::AddAll(std::vector<ReferenceSequence> references,
+                                               std::vector<SequenceMap> maps,
+                                               std::vector<Annotation> annotations) {
+    // AddReference and AddSequenceMap only append, so cutting back to the old sizes undoes
+    // them; AddAll undoes itself.
+    const std::size_t reference_count = references_.size();
+    const std::size_t map_count = sequence_maps_.size();
+    try {
+        for (ReferenceSequence& reference : references) {
+            AddReference(std::move(reference));
+        }
+        for (SequenceMap& map : maps) {
+            AddSequenceMap(std::move(map));
+        }
+        return AddAll(std::move(annotations));
+    } catch (...) {
+        TruncateReferencesAndMaps(reference_count, map_count);
+        throw;
+    }
+}
+
+void AnnotationSet::TruncateReferencesAndMaps(std::size_t reference_count,
+                                              std::size_t map_count) noexcept {
+    // AddSequenceMap appends a map's position to the end of its chain's list, so the positions
+    // to drop are at the ends of those lists.
+    for (auto it = sequence_maps_by_chain_.begin(); it != sequence_maps_by_chain_.end();) {
+        std::vector<std::size_t>& positions = it->second;
+        while (!positions.empty() && positions.back() >= map_count) {
+            positions.pop_back();
+        }
+        it = positions.empty() ? sequence_maps_by_chain_.erase(it) : std::next(it);
+    }
+    sequence_maps_.erase(sequence_maps_.begin() + static_cast<std::ptrdiff_t>(map_count),
+                         sequence_maps_.end());
+    for (std::size_t i = reference_count; i < references_.size(); ++i) {
+        reference_positions_.erase(references_[i].id);
+    }
+    references_.erase(references_.begin() + static_cast<std::ptrdiff_t>(reference_count),
+                      references_.end());
 }
 
 void AnnotationSet::Merge(const AnnotationSet& other) {
@@ -168,10 +266,7 @@ void AnnotationSet::Merge(const AnnotationSet& other) {
 }
 
 std::string AnnotationSet::Add(Annotation annotation) {
-    const std::string& id = annotation.GetId();
-    if (is_generated_form(id)) {
-        throw std::invalid_argument("id '" + id + "' is reserved for generated ids");
-    }
+    reject_reserved_id(annotation.GetId());
     return Insert(std::move(annotation), false);
 }
 
@@ -335,6 +430,20 @@ SetIndex::Postings atom_postings(const SetIndex& index, const AtomKey& key) {
     return serials;
 }
 
+/// Serials of the annotations carrying at least one of the tags.
+SetIndex::Postings any_tag_postings(const SetIndex& index, const std::vector<std::string>& tags) {
+    SetIndex::Postings serials;
+    for (const std::string& tag : tags) {
+        if (const SetIndex::Postings* tagged = index.ByTag(tag)) {
+            SetIndex::Postings joined;
+            std::set_union(serials.begin(), serials.end(), tagged->begin(), tagged->end(),
+                           std::back_inserter(joined));
+            serials = std::move(joined);
+        }
+    }
+    return serials;
+}
+
 bool targets_chain(const Annotation& a, const std::string& chain) {
     for (const Target& t : a.GetTargets()) {
         switch (t.form) {
@@ -475,6 +584,11 @@ std::vector<detail::MappedPosition> AnnotationSet::MapResidue(const ResidueKey& 
 }
 
 std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
+    return Search(query, nullptr);
+}
+
+std::vector<Annotation> AnnotationSet::Search(const Query& query,
+                                              std::size_t* candidates_visited) const {
     std::vector<Annotation> found;
     if (annotations_.empty()) {
         return found;
@@ -493,6 +607,9 @@ std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
     }
     for (const std::string& tag : query.tags_all) {
         candidates.Offer(index_->ByTag(tag));
+    }
+    if (!query.tags_any.empty()) {
+        candidates.Offer(any_tag_postings(*index_, query.tags_any));
     }
     if (!query.source.empty()) {
         candidates.Offer(index_->BySource(query.source));
@@ -524,6 +641,9 @@ std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
     if (!query.reference_id.empty()) {
         candidates.Offer(index_->ByReferenceRange(query.reference_id, query.reference_begin,
                                                   query.reference_end));
+    }
+    if (candidates_visited != nullptr) {
+        *candidates_visited = candidates.Has() ? candidates.Get().size() : annotations_.size();
     }
     if (candidates.Has()) {
         for (const std::size_t serial : candidates.Get()) {

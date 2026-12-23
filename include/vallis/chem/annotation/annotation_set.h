@@ -35,10 +35,20 @@ struct MappedPosition {
     int position;
 };
 
-/// \brief Grants the JSON reader and merge code access to AnnotationSet::AddRestoring.
+/// \brief Grants library code and its tests access to AnnotationSet's private members.
+///
+/// The JSON reader restores saved ids through AddRestoring, the ``annotate_*`` producers add
+/// their results through AddAll, and the tests read CandidatesVisited.
 class AnnotationSetAccess {
 public:
     static std::string AddRestoring(AnnotationSet& set, Annotation annotation);
+    static std::vector<std::string> AddAll(AnnotationSet& set, std::vector<Annotation> annotations);
+    static std::vector<std::string> AddAll(AnnotationSet& set,
+                                           std::vector<ReferenceSequence> references,
+                                           std::vector<SequenceMap> maps,
+                                           std::vector<Annotation> annotations);
+    /// \brief How many annotations Find tests against the query, for checking the indexes.
+    static std::size_t CandidatesVisited(const AnnotationSet& set, const Query& query);
 };
 
 } // namespace detail
@@ -70,6 +80,9 @@ public:
     /// an invalid annotation, a reserved id or an id already in use.
     std::string Add(Annotation annotation);
     /// \brief Remove an annotation; throws std::out_of_range for an unknown id.
+    ///
+    /// Costs O(N) in the size of the set: the annotations after the removed one shift down so
+    /// insertion order stays the storage order, and their recorded positions are updated.
     void Remove(const std::string& id);
     /// \brief Replace the annotation with the same id, keeping its position.
     ///
@@ -158,6 +171,29 @@ private:
     /// in size_t or equals SIZE_MAX, which would wrap the counter.
     std::string AddRestoring(Annotation annotation);
     std::string Insert(Annotation annotation, bool restoring);
+    /// \brief Give the annotation its id, as Insert does, without changing the set.
+    ///
+    /// An empty id gets the next free ``a<N>`` from ``next_id``, which advances past it. A
+    /// given id must not be used; when ``restoring`` one of the reserved form, ``next_id``
+    /// moves above it. Callers reject the reserved form first when they are not restoring.
+    void AssignId(Annotation& annotation, bool restoring, std::size_t& next_id) const;
+    /// \brief Add annotations as Add does, all or none.
+    ///
+    /// Every annotation is validated and given its id before the set changes, so on any throw,
+    /// including std::bad_alloc, the set and its indexes are as they were. Returns the ids in
+    /// order. This replaces staging a whole-set copy, which costs O(N) per call.
+    std::vector<std::string> AddAll(std::vector<Annotation> annotations);
+    /// \brief Add references, then maps, then annotations, as AddReference, AddSequenceMap and
+    /// AddAll do, all or none.
+    std::vector<std::string> AddAll(std::vector<ReferenceSequence> references,
+                                    std::vector<SequenceMap> maps,
+                                    std::vector<Annotation> annotations);
+    /// \brief Drop the references and maps stored after the first ``reference_count`` and
+    /// ``map_count``, undoing AddReference and AddSequenceMap calls.
+    void TruncateReferencesAndMaps(std::size_t reference_count, std::size_t map_count) noexcept;
+    /// \brief Find, also counting into ``candidates_visited`` (when not null) the annotations
+    /// it tests.
+    std::vector<Annotation> Search(const Query& query, std::size_t* candidates_visited) const;
 
     /// \brief The map for an identity, or nullptr.
     const SequenceMap* FindSequenceMap(const std::string& reference_id, const std::string& chain,
@@ -190,6 +226,24 @@ namespace detail {
 
 inline std::string AnnotationSetAccess::AddRestoring(AnnotationSet& set, Annotation annotation) {
     return set.AddRestoring(std::move(annotation));
+}
+
+inline std::vector<std::string> AnnotationSetAccess::AddAll(AnnotationSet& set,
+                                                            std::vector<Annotation> annotations) {
+    return set.AddAll(std::move(annotations));
+}
+
+inline std::vector<std::string> AnnotationSetAccess::AddAll(
+    AnnotationSet& set, std::vector<ReferenceSequence> references, std::vector<SequenceMap> maps,
+    std::vector<Annotation> annotations) {
+    return set.AddAll(std::move(references), std::move(maps), std::move(annotations));
+}
+
+inline std::size_t AnnotationSetAccess::CandidatesVisited(const AnnotationSet& set,
+                                                          const Query& query) {
+    std::size_t visited = 0;
+    set.Search(query, &visited);
+    return visited;
 }
 
 } // namespace detail

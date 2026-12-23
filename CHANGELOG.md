@@ -47,6 +47,16 @@
 
 ### Changed
 
+- `AnnotationSet` queries that name only `tags_any` read the tag index instead
+  of scanning every annotation, and residue-range and reference-range lookups
+  group ranges by length, so one chain-wide region no longer makes every
+  residue query scan the whole chain. `annotate_sequence_differences`,
+  `annotate_chain_breaks`, `find_motifs` and `annotate_from_header` add their
+  results in one all-or-nothing step instead of copying the whole set on each
+  call, so a per-chain loop over a large set is no longer quadratic. Adding
+  annotations one at a time (`Add`, and the JSON reader) no longer reallocates
+  the set's storage on every call. `AnnotationSet::Remove` stays O(N), as its
+  documentation now says.
 - A descriptor batch builds its column names once and reuses them until its
   schema changes, so a Python loop over `batch[i]` no longer copies the schema
   on every row (about 1.4 ms per row for the 1,826 Mordred columns).

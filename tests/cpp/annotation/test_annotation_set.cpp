@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace vallis::chem::annotation;
 
@@ -14,6 +15,61 @@ Annotation note_with_id(const std::string& id) {
     Annotation a("note");
     a.SetId(id);
     return a;
+}
+
+Annotation note_on(int residue, const std::string& tag = "") {
+    Annotation a("note");
+    a.AddTarget(Target::Residue(ResidueKey{"A", residue, ' ', "", ""}));
+    if (!tag.empty()) {
+        a.AddTag(tag);
+    }
+    return a;
+}
+
+std::vector<std::string> ids_of(const std::vector<Annotation>& found) {
+    std::vector<std::string> ids;
+    ids.reserve(found.size());
+    for (const Annotation& a : found) {
+        ids.push_back(a.GetId());
+    }
+    return ids;
+}
+
+/// What every index answers for the set, so a test can check a failed call left them alone.
+std::vector<std::vector<std::string>> index_answers(const AnnotationSet& s) {
+    Query any_tag;
+    any_tag.tags_any = {"x", "y"};
+    Query reference;
+    reference.reference_id = "r";
+    reference.reference_begin = 1;
+    reference.reference_end = 10;
+    return {ids_of(s.ForResidue(ResidueKey{"A", 3, ' ', "", ""})),
+            ids_of(s.ForResidue(ResidueKey{"A", 8, ' ', "", ""})),
+            ids_of(s.OfKind("note")),
+            ids_of(s.OfKind(KIND_REGION)),
+            ids_of(s.WithTag("x")),
+            ids_of(s.Find(any_tag)),
+            ids_of(s.Find(reference)),
+            ids_of(s.Annotations())};
+}
+
+ReferenceSequence reference_r(const std::string& sequence = "MKVL") {
+    ReferenceSequence r;
+    r.id = "r";
+    r.sequence = sequence;
+    return r;
+}
+
+SequenceMap map_r() {
+    std::vector<ConstructResidue> residues;
+    for (int i = 1; i <= 4; ++i) {
+        ConstructResidue residue;
+        residue.code = "MKVL"[i - 1];
+        residue.observed = true;
+        residue.key = ResidueKey{"A", i, ' ', "", ""};
+        residues.push_back(residue);
+    }
+    return SequenceMap("r", "A", "", {{RunType::MATCH, 1, 1, 4}}, residues);
 }
 
 } // namespace
@@ -216,4 +272,113 @@ TEST(AnnotationSet, GeneratedIdsStopBeforeTheCounterWouldWrap) {
     const std::size_t before = s.Size();
     EXPECT_THROW(s.Add(Annotation("note")), std::overflow_error);
     EXPECT_EQ(s.Size(), before);
+}
+
+TEST(AnnotationSet, AddAllAddsInOrderLikeAdd) {
+    AnnotationSet s;
+    s.Add(note_on(1));
+    std::vector<Annotation> batch{note_on(3, "x"),
+                                  RegionAnnotation::OfResidues("helix", "A", 2, ' ', 9, ' ')};
+    batch.push_back(note_on(8));
+    batch.back().SetId("named");
+    EXPECT_EQ(detail::AnnotationSetAccess::AddAll(s, batch),
+              (std::vector<std::string>{"a2", "a3", "named"}));
+    EXPECT_EQ(ids_of(s.ForResidue(ResidueKey{"A", 3, ' ', "", ""})),
+              (std::vector<std::string>{"a2", "a3"}));
+    EXPECT_EQ(ids_of(s.ForResidue(ResidueKey{"A", 8, ' ', "", ""})),
+              (std::vector<std::string>{"a3", "named"}));
+    EXPECT_EQ(ids_of(s.WithTag("x")), (std::vector<std::string>{"a2"}));
+    EXPECT_EQ(s.Add(note_on(4)), "a4");
+    EXPECT_TRUE(detail::AnnotationSetAccess::AddAll(s, {}).empty());
+    EXPECT_EQ(s.Size(), 5U);
+}
+
+TEST(AnnotationSet, AddAllIsAllOrNothing) {
+    AnnotationSet s;
+    s.AddReference(reference_r());
+    Annotation existing = RegionAnnotation::OfResidues("helix", "A", 1, ' ', 5, ' ');
+    existing.AddTag("x");
+    s.Add(existing);
+    s.Add(note_on(8, "y"));
+    Annotation on_reference("note");
+    on_reference.AddTarget(Target::ReferenceRange("r", 2, 3));
+    s.Add(on_reference);
+    const auto before = index_answers(s);
+    ASSERT_EQ(before[0].size(), 1U);
+    ASSERT_EQ(before[5].size(), 2U);
+    ASSERT_EQ(before[6].size(), 1U);
+
+    // Two valid annotations that every index would pick up, then a third that fails.
+    Annotation ranged = RegionAnnotation::OfResidues("helix", "A", 2, ' ', 9, ' ');
+    ranged.AddTag("y");
+    Annotation spanning("note");
+    spanning.AddTag("x");
+    spanning.AddTarget(Target::Residue(ResidueKey{"A", 3, ' ', "", ""}));
+    spanning.AddTarget(Target::ReferenceRange("r", 1, 4));
+    const std::vector<Annotation> valid{ranged, spanning};
+
+    std::vector<Annotation> invalid_third = valid;
+    invalid_third.push_back(RegionAnnotation());
+    EXPECT_THROW(detail::AnnotationSetAccess::AddAll(s, invalid_third), std::invalid_argument);
+    EXPECT_EQ(s.Size(), 3U);
+    EXPECT_EQ(index_answers(s), before);
+
+    std::vector<Annotation> used_id = valid;
+    used_id.push_back(note_on(4));
+    used_id.back().SetId(s.Annotations()[0].GetId());
+    EXPECT_THROW(detail::AnnotationSetAccess::AddAll(s, used_id), std::invalid_argument);
+    EXPECT_EQ(index_answers(s), before);
+
+    std::vector<Annotation> repeated_id = valid;
+    repeated_id[0].SetId("twice");
+    repeated_id[1].SetId("twice");
+    EXPECT_THROW(detail::AnnotationSetAccess::AddAll(s, repeated_id), std::invalid_argument);
+    EXPECT_FALSE(s.Contains("twice"));
+    EXPECT_EQ(index_answers(s), before);
+
+    std::vector<Annotation> reserved_id = valid;
+    reserved_id.push_back(note_on(4));
+    reserved_id.back().SetId("a9");
+    EXPECT_THROW(detail::AnnotationSetAccess::AddAll(s, reserved_id), std::invalid_argument);
+    EXPECT_EQ(index_answers(s), before);
+
+    // The failed calls generated no ids, so the counter still continues from a4.
+    EXPECT_EQ(s.Add(note_on(4)), "a4");
+}
+
+TEST(AnnotationSet, AddAllWithReferencesAndMapsIsAllOrNothing) {
+    AnnotationSet s;
+    s.Add(note_on(1));
+    ReferenceSequence other = reference_r("MKVLA");
+    other.id = "other";
+    EXPECT_THROW(detail::AnnotationSetAccess::AddAll(s, {reference_r(), other}, {map_r()},
+                                                     {note_on(2), RegionAnnotation()}),
+                 std::invalid_argument);
+    EXPECT_EQ(s.Size(), 1U);
+    EXPECT_FALSE(s.HasReference("r"));
+    EXPECT_FALSE(s.HasReference("other"));
+    EXPECT_TRUE(s.References().empty());
+    EXPECT_TRUE(s.SequenceMaps().empty());
+    EXPECT_FALSE(s.HasSequenceMap("r", "A"));
+    // A later add of the same content works, so nothing stale was left behind.
+    const auto ids =
+        detail::AnnotationSetAccess::AddAll(s, {reference_r(), other}, {map_r()}, {note_on(2)});
+    EXPECT_EQ(ids, (std::vector<std::string>{"a2"}));
+    EXPECT_EQ(s.References().size(), 2U);
+    EXPECT_TRUE(s.HasSequenceMap("r", "A"));
+    // A map conflicting with a stored one is also rolled back with its new reference.
+    ReferenceSequence third = reference_r("MKV");
+    third.id = "third";
+    std::vector<ConstructResidue> residues(1);
+    residues[0].code = 'M';
+    residues[0].observed = true;
+    residues[0].key = ResidueKey{"A", 1, ' ', "", ""};
+    EXPECT_THROW(
+        detail::AnnotationSetAccess::AddAll(
+            s, {third}, {SequenceMap("r", "A", "", {{RunType::MATCH, 1, 1, 1}}, residues)}, {}),
+        std::invalid_argument);
+    EXPECT_FALSE(s.HasReference("third"));
+    EXPECT_EQ(s.References().size(), 2U);
+    EXPECT_TRUE(s.GetSequenceMap("r", "A").SameContent(map_r()));
+    EXPECT_EQ(s.SequenceMaps().size(), 1U);
 }
