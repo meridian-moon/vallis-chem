@@ -1306,7 +1306,7 @@ Each task replaces oeselect with `vallis.chem.select` (Python) or `vallis::chem:
 **Unknown:** whether the Orion image's `openeye-toolkits` is at least 2026.1 (vallis-chem's floor); validate via the version `manifest.json` or `orion-requirements.txt` pins, or by asking your human partner if neither pins it; before Step 2.
 
 **Files:**
-- Modify: `orion-requirements.txt` (`vallis-chem>=0.5.0` instead of `oeselect`), `orion_ternary_complex_prep/prepare.py:10,58`, `README.md:216`, `mypy.ini`
+- Modify (in `/Users/johnss51/Development/orion/orion-ternary-complex-prep/`): `orion-ternary-complex-prep/orion-requirements.txt` (`vallis-chem>=0.5.0` instead of `oeselect`), `orion_ternary_complex_prep/prepare.py:10,58`, `orion-ternary-complex-prep/README.md:216`, `orion-ternary-complex-prep/mypy.ini` (the first path segment names the repository)
 
 - [ ] **Step 1: Write the failing test** in `tests/` (mirror the existing pytest files): `test_prepare_uses_vallis_select` — `prepare` builds its residue predicate from `vallis.chem.select.HasResidueName` and selects the expected residues of a small complex from the repository's test data. Run `python -m pytest tests -q`; expect FAIL.
 - [ ] **Step 2: Port** `from oeselect import OEHasResidueName` → `from vallis.chem.select import HasResidueName`; update README and the mypy override.
@@ -1324,7 +1324,7 @@ Each task replaces oeselect with `vallis.chem.select` (Python) or `vallis::chem:
 **Unknown:** what `get_residue_selector_set` (imported at `posit_bms/cubes/optimize.py:2`, used at `:93`) was meant to return; it exists in no oeselect release. Validate via reading its call site: if it is called with a molecule and a selection string and its result is used as a set of residue selectors, it maps to `vallis.chem.select.selector_set(mol, selection)`; otherwise ask your human partner; before Step 2.
 
 **Files:**
-- Modify: `orion-requirements.txt`, `environment.yml` (`vallis-chem>=0.5.0` instead of `oeselect`), `posit_bms/cubes/optimize.py:2,77,93`
+- Modify (in `/Users/johnss51/Development/orion/posit-bms/`): `posit-bms/orion-requirements.txt`, `posit-bms/environment.yml` (`vallis-chem>=0.5.0` instead of `oeselect`), `posit_bms/cubes/optimize.py:2,77,93` (the first path segment names the repository)
 
 - [ ] **Step 1: Write the failing test** in `tests/` (the untracked directory is the user's; create `tests/test_optimize_selection.py` only if `tests/` is tracked, otherwise ask where tests belong): the selection step in `optimize.py` returns the expected residues for a small protein from vallis-chem's `tests/data`.
 - [ ] **Step 2: Port** `OESelect` → `select.Select`, `get_residue_selector_set` per the Unknown's resolution.
