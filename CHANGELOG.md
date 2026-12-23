@@ -17,6 +17,11 @@
 
 - `descriptor.Batch.column_names`, the column names in schema order (empty
   for a batch without a schema), as the kallisto classes have.
+- The C++ molecule-list overloads of `Calculator::CalculateBatch`,
+  `KallistoAtomSource::CalculateBatch`, `KallistoBondSource::CalculateBatch`
+  and `kallisto_bond_batch` take a `BuildOptions`, so a list build can set
+  `on_error`, `threads` and `chunk_size`. The one-argument forms are
+  unchanged.
 
 ### Changed
 
@@ -45,6 +50,10 @@
   reopening it by name. A failed directory sync after the rename raises
   `FileError` with the new file in place; a directory that cannot be read,
   or a file system that cannot sync one, is skipped.
+- Under `OnError::RAISE`, a build reports the failing record with the lowest
+  index even when the input or a worker thread fails later; before, that
+  later exception could win. The exception is rethrown only when no earlier
+  record failed.
 
 ## 0.4.0
 
