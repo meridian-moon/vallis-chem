@@ -174,6 +174,7 @@ Run: `.venv/bin/python -m pytest tests/migration/test_oefp_inventory.py tests/py
   - `test_calculate_from_reader.py::test_build_error_is_shared_with_fingerprint`: trigger a real `RAISE` failure in a descriptor build and in a fingerprint build; assert `type(err_d) is type(err_f) is vallis.chem.BuildError`.
   - `test_fingerprint_arrow.py`: split `test_polars_consumes_the_batch_stream_directly` into `test_polars_consumes_the_dense_batch_stream` and `test_polars_consumes_the_sparse_and_count_batch_streams` (parametrized over the two), with no early return.
   - `test_cli.py::test_non_finite_metrics_reach_the_table_as_na`: build a `health.Result` with `health.Metric` values `nan`, `inf`, `-inf`; pass it through `writers.make_record` (which calls `health.to_json` then `json.loads`) into `TableWriter`; assert the three cells read `NA`, and that the JSON text holds `null` for each.
+    Correction (2026-12-22), Task 3: the cells read `n/a`, not `NA`. `n/a` is the health table writer's documented marker for a missing metric (`python/vallis/chem/health/cli/writers.py:146-149`, pinned by `tests/python/health/test_cli.py:1105`); `NA` was a planning error.
   - `test_metric_sklearn_conformance.py`: parametrize the dense-binary test by metric (one test id per metric); skip a case with `pytest.skip(f"scikit-learn {sklearn.__version__} lacks {metric}")` only when scikit-learn rejects the name; compare `matching` against scikit-learn's `hamming` on the boolean matrix.
 - [ ] **Step 2: Run**
 
