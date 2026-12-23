@@ -36,6 +36,9 @@ own callers: no existing name, header or behavior changes.
   `TypeError`. oedesalt converted it with `str()`.
 - A pattern file path with an embedded NUL raises `PatternFileError`. oedesalt
   read the file named before the NUL.
+- oedesalt installed `data/salts.smarts` and `data/solvents.smarts`; the wheel
+  does not. To extend a bundled set from Python, copy its file from
+  `src/desalt/data/` in the source repository.
 
 ### Fixed
 
