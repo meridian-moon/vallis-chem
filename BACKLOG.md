@@ -113,3 +113,5 @@
 - Migrate oemlflow's `pre_steps/desalt.py` from `oedesalt` to `vallis.chem.desalt`, using the same rename table.
 - A directory given as a desalt pattern file loads no patterns without an error on macOS, as in oedesalt: `load_salt_patterns` (`src/desalt/desalter.cpp`) opens it successfully and reads nothing. It should raise `PatternFileError`.
 - A desalt pattern file whose name is not valid UTF-8 raises `TypeError` from Python, as `io.read` and `grid.read_map` do, because the path reaches C++ as a UTF-8 `std::string`.
+- A malformed line that is not valid UTF-8 in a desalt pattern file raises `UnicodeDecodeError` from Python in place of `InvalidPatternError`, as in oedesalt: the message quotes the line, and `PyErr_SetString` in `swig/desalt.i` cannot decode it, so the file and line number are lost. Decode the message with `surrogateescape` and raise it with `PyErr_SetObject`.
+- No test guards the `%ignore` of `Desalter`'s C++ constructor in `swig/desalt.i`. If it stopped matching, SWIG would add an unused `new_Desalter` overload; `__init__` would still call the six-argument one.
