@@ -8,7 +8,6 @@
 #include "vallis/chem/detail/record_producer.h"
 
 #include <cstddef>
-#include <functional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
