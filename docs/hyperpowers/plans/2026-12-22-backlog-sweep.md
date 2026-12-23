@@ -805,6 +805,8 @@ Correction (2026-12-23), decision 18 (Constructs), Task 26: `contains_ignoring_c
 - [ ] **Step 4: Run the annotation suite, expect PASS**
 - [ ] **Step 5: Commit** — `fix: bound motif repeats, honour terminal anchors and compare codes in unobserved runs`
 
+Correction (2026-12-23), decision 25 (Unobserved runs compare one-letter codes), Task 27: `X` on either side agrees with any code, which covers nucleotides, unknown residues and parents known only from MODRES. `resolve` keeps counting unobserved positions across a numbering jump, because decision 18 covers constructs only; there the target's code may match any position of the run. `include/vallis/chem/annotation/chain_breaks.h` does not exist, so the decision 29 text is in `differences.h`, where `annotate_chain_breaks` is declared. A design unit stores one conformer per component, so the two conformer tests exercise a private function in `src/annotation/resolve_components.h` that the design-unit `resolve` also calls.
+
 ### Task 28: Atom mirror, interactions, decoding and JSON writes
 
 **Risk tier:** high — `write_json` is a durable-record writer
