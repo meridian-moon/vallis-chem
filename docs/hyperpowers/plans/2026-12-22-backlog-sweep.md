@@ -536,6 +536,8 @@ Correction (2026-12-22), Task 16: the interface line's `threads=None, chunk_size
 - [ ] **Step 4: Run, expect PASS**
 - [ ] **Step 5: Commit** — `fix: reject None in every select entry point`
 
+Correction (2026-12-22), Task 17: "every select entry point" also covers `parse`, `parse_selector_set` and `str_selector_set`, which take a selection too. They join the parametrized `None` test. The last two were raw SWIG re-exports, so they become thin Python wrappers in `select/__init__.py` that make the same `is None` check first.
+
 ### Task 18: Thread safety of select: one tag initialisation, a shared-selection test, a TSan preset
 
 **Risk tier:** high — concurrency
