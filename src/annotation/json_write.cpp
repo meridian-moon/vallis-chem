@@ -458,7 +458,9 @@ private:
 
 /// The file a write replaces or creates.
 struct Destination {
-    std::string path;                    ///< The file's own path, with every link resolved.
+    std::string path;       ///< The file's own path, with every link resolved.
+    dev_t directory_device; ///< With directory_inode, which directory holds it.
+    ino_t directory_inode;
     std::optional<struct stat> existing; ///< Set when a file is there already.
 };
 
@@ -484,18 +486,20 @@ std::optional<Destination> find_destination(const std::string& path) {
         const std::filesystem::path parent = current.parent_path();
         const std::filesystem::path directory =
             std::filesystem::canonical(parent.empty() ? "." : parent, error);
-        if (error) {
+        struct stat holder{};
+        if (error || ::stat(directory.c_str(), &holder) != 0) {
             return std::nullopt;
         }
         current = directory / current.filename();
-        if (::lstat(current.c_str(), &info) != 0) {
-            if (errno != ENOENT) {
-                return std::nullopt;
-            }
-            return Destination{.path = current.string(), .existing = std::nullopt};
+        const bool exists = ::lstat(current.c_str(), &info) == 0;
+        if (!exists && errno != ENOENT) {
+            return std::nullopt;
         }
-        if (S_ISREG(info.st_mode)) {
-            return Destination{.path = current.string(), .existing = info};
+        if (!exists || S_ISREG(info.st_mode)) {
+            return Destination{.path = current.string(),
+                               .directory_device = holder.st_dev,
+                               .directory_inode = holder.st_ino,
+                               .existing = exists ? std::optional(info) : std::nullopt};
         }
         if (!S_ISLNK(info.st_mode)) {
             return std::nullopt;
@@ -510,17 +514,14 @@ std::optional<Destination> find_destination(const std::string& path) {
     return std::nullopt;
 }
 
-/// True when `path` still leads to `destination`: the same final path, with the same file there
-/// or still none. A file rewritten in place is the same file.
+/// True when `path` still leads to `destination`: the same final path in the same directory, with
+/// a regular file or nothing there. Which file it is does not matter: another writer may have
+/// replaced, created or removed it, and the last writer wins.
 bool still_names(const std::string& path, const Destination& destination) {
     const std::optional<Destination> now = find_destination(path);
-    if (!now || now->path != destination.path ||
-        now->existing.has_value() != destination.existing.has_value()) {
-        return false;
-    }
-    // Both are regular files, the only type find_destination returns.
-    return !now->existing || (now->existing->st_dev == destination.existing->st_dev &&
-                              now->existing->st_ino == destination.existing->st_ino);
+    return now && now->path == destination.path &&
+           now->directory_device == destination.directory_device &&
+           now->directory_inode == destination.directory_inode;
 }
 
 /// Writes all of `text` to `fd`, retrying after partial writes and EINTR.
@@ -600,7 +601,7 @@ bool match_destination(int fd, const Destination& destination) {
 
 /// Replaces the file `path` names with `text`, through a temporary file renamed over it. Returns
 /// the path of the replaced file, or nullopt, with the old file as it was, on any failure. That
-/// includes a path that came to name another file during the write.
+/// includes a path that came to lead to another place during the write.
 std::optional<std::string> replace_file(const std::string& path, const std::string& text) {
     std::optional<Destination> destination = find_destination(path);
     Temporary temporary;
@@ -608,6 +609,8 @@ std::optional<std::string> replace_file(const std::string& path, const std::stri
         return std::nullopt;
     }
     const int fd = temporary.Descriptor();
+    // The mode and owner are those of the file found above, even if another writer replaces or
+    // removes it before the rename.
     if (!write_all(fd, text) || !match_destination(fd, *destination) || !sync_file(fd) ||
         !temporary.Close()) {
         return std::nullopt;
@@ -616,7 +619,7 @@ std::optional<std::string> replace_file(const std::string& path, const std::stri
         (*hook)();
     }
     // A change between this check and the rename still goes unnoticed: rename(2) takes only
-    // paths, and cannot be told which file to replace.
+    // paths, and cannot be told what they must lead to.
     if (!still_names(path, *destination) ||
         ::rename(temporary.Name().c_str(), destination->path.c_str()) != 0) {
         return std::nullopt;

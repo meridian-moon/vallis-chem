@@ -141,11 +141,10 @@
   old group, the permission bits still stay the same, so a group that could not
   read the old file may be able to read the new one. A path that names something
   other than a regular file, such as a FIFO, is refused instead of replaced. A
-  write also fails, leaving every file as it was, when the path comes to name
-  another file before the new one is moved into place: a link was changed, or
-  another process replaced, created or removed the file. Of two `write_json`
-  calls to one path at the same time, one can therefore raise an error where the
-  last one used to win. The directory is flushed after the rename, and a failure
+  write also fails, leaving every file as it was, when the path comes to lead to
+  another place before the new file is moved there, because a link or a directory
+  was changed. Of several `write_json` calls to one path at the same time, the
+  last one still wins. The directory is flushed after the rename, and a failure
   there raises an error with the new file in place.
 - Reading a molecule value stored as mmCIF (`from_json`, `read_json`) raises a
   `ValueError` when a block lists connections but its atom table has no rows or

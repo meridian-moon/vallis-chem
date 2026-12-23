@@ -15,6 +15,7 @@
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cerrno>
@@ -1328,36 +1329,144 @@ TEST(Json, ADirectoryLinkRetargetedDuringTheWriteFailsAndLeavesBothDirectories) 
     }
 }
 
-TEST(Json, AFileThatAppearsDuringTheWriteIsKept) {
+TEST(Json, ADirectorySwappedForAnotherDuringTheWriteFailsAndLeavesBoth) {
+    ScratchDir dir;
+    const fs::path current = dir.path / "current";
+    const fs::path aside = dir.path / "aside";
+    const fs::path file = current / "a.json";
+    fs::create_directories(current);
+    write_text(file, "old");
+    const ScopedInterruption swap([&] {
+        fs::rename(current, aside);
+        fs::create_directories(current);
+        // The temporary file moves along, so the rename would succeed if it were tried.
+        for (const fs::directory_entry& entry : fs::directory_iterator(aside)) {
+            if (entry.path().filename() != "a.json") {
+                fs::rename(entry.path(), current / entry.path().filename());
+            }
+        }
+        write_text(file, "theirs");
+    });
+    expect_cannot_write(file, small_set());
+    EXPECT_EQ(file_text(file), "theirs");
+    EXPECT_EQ(file_text(aside / "a.json"), "old");
+    EXPECT_EQ(count_entries(current), 1u);
+    EXPECT_EQ(count_entries(aside), 1u);
+}
+
+TEST(Json, AFileThatStopsBeingRegularDuringTheWriteIsKept) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    const fs::path other = dir.path / "other.json";
+    write_text(other, "other");
+    const std::array<std::pair<fs::file_type, std::function<void()>>, 3> replacements = {{
+        {fs::file_type::fifo, [&] { ASSERT_EQ(::mkfifo(file.c_str(), OWNER_ONLY), 0); }},
+        {fs::file_type::directory, [&] { fs::create_directory(file); }},
+        {fs::file_type::symlink, [&] { fs::create_symlink("other.json", file); }},
+    }};
+    for (const auto& [type, create] : replacements) {
+        SCOPED_TRACE(static_cast<int>(type));
+        write_text(file, "old");
+        const ScopedInterruption replace([&, &make = create] {
+            fs::remove(file);
+            make();
+        });
+        expect_cannot_write(file, small_set());
+        EXPECT_EQ(fs::symlink_status(file).type(), type);
+        EXPECT_EQ(file_text(other), "other");
+        EXPECT_EQ(count_entries(dir.path), 2u);
+        fs::remove(file);
+    }
+}
+
+TEST(Json, AFileThatAppearsDuringTheWriteIsReplaced) {
+    const ScopedUmask umask(027);
     ScratchDir dir;
     const fs::path file = dir.path / "new.json";
     const fs::path link = dir.path / "link.json";
     fs::create_symlink("new.json", link);
     for (const fs::path& path : {file, link}) {
         SCOPED_TRACE(path);
-        const ScopedInterruption create([&] { write_text(file, "theirs"); });
-        expect_cannot_write(path, small_set());
-        EXPECT_EQ(file_text(file), "theirs");
+        const ScopedInterruption create([&] {
+            write_text(file, "theirs");
+            fs::permissions(file, static_cast<fs::perms>(OWNER_ONLY));
+        });
+        EXPECT_NO_THROW(write_json(path.string(), small_set()));
+        EXPECT_EQ(file_text(file), to_json(small_set()));
+        // No file was there at the start, so the new one has the mode of any new file.
+        EXPECT_EQ(permission_bits(file), 0640U);
+        EXPECT_TRUE(fs::is_symlink(link));
         EXPECT_EQ(count_entries(dir.path), 2u);
         fs::remove(file);
     }
 }
 
-TEST(Json, AFileReplacedDuringTheWriteIsKept) {
+TEST(Json, AFileReplacedDuringTheWriteIsReplacedAgain) {
     ScratchDir dir;
     const fs::path file = dir.path / "a.json";
     write_text(file, "old");
+    fs::permissions(file, static_cast<fs::perms>(0640));
     const ScopedInterruption replace([&] {
         write_text(dir.path / "theirs", "theirs");
+        fs::permissions(dir.path / "theirs", static_cast<fs::perms>(OWNER_ONLY));
         fs::rename(dir.path / "theirs", file);
     });
-    expect_cannot_write(file, small_set());
-    EXPECT_EQ(file_text(file), "theirs");
+    EXPECT_NO_THROW(write_json(file.string(), small_set()));
+    EXPECT_EQ(file_text(file), to_json(small_set()));
+    // The mode is that of the file found at the start.
+    EXPECT_EQ(permission_bits(file), 0640U);
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, AFileDeletedDuringTheWriteIsWrittenAnew) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    fs::permissions(file, static_cast<fs::perms>(0640));
+    const ScopedInterruption remove([&] { fs::remove(file); });
+    EXPECT_NO_THROW(write_json(file.string(), small_set()));
+    EXPECT_EQ(file_text(file), to_json(small_set()));
+    EXPECT_EQ(permission_bits(file), 0640U);
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, ConcurrentWritesToOnePathAllSucceed) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "shared.json";
+    constexpr int WRITERS = 8;
+    constexpr int WRITES = 40;
+    // Documents of different lengths, so a mixture of two could not pass for either.
+    std::vector<AnnotationSet> sets(WRITERS);
+    std::vector<std::string> documents;
+    for (int i = 0; i < WRITERS; ++i) {
+        Annotation note("note");
+        note.SetProperty("text", Value::FromString(std::string(std::size_t{1000} * i, 'x')));
+        sets[i].Add(note);
+        documents.push_back(to_json(sets[i]));
+    }
+    std::atomic<int> failures{0};
+    std::vector<std::thread> writers;
+    writers.reserve(WRITERS);
+    for (const AnnotationSet& set : sets) {
+        writers.emplace_back([&failures, &file, &set] {
+            for (int i = 0; i < WRITES; ++i) {
+                try {
+                    write_json(file.string(), set);
+                } catch (const std::exception&) {
+                    ++failures;
+                }
+            }
+        });
+    }
+    for (std::thread& writer : writers) {
+        writer.join();
+    }
+    EXPECT_EQ(failures.load(), 0);
+    EXPECT_NE(std::find(documents.begin(), documents.end(), file_text(file)), documents.end());
     EXPECT_EQ(count_entries(dir.path), 1u);
 }
 
 TEST(Json, AFileRewrittenInPlaceDuringTheWriteIsReplaced) {
-    // It is still the file that was checked, and the last writer wins.
     ScratchDir dir;
     const fs::path file = dir.path / "a.json";
     write_text(file, "old");
