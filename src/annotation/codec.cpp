@@ -1,5 +1,6 @@
 #include "codec.h"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdint>
@@ -73,47 +74,88 @@ bool format_for_mime(const std::string& mime_type, MoleculeFormat& format) {
     return false;
 }
 
-/// True for an mmCIF document that OEChem cannot read and might crash on.
+/// True for a block of an mmCIF document that kills the process when OEChem reads it.
 ///
 /// OEChem (toolkits 2026.1) looks each _struct_conn row up in the structure's first model
 /// without checking that there is one, and it builds no model when _atom_site has no rows or
-/// lacks one of the items below. Such a document kills the process instead of failing to read.
+/// lacks one of the items below. It skips a block whose text does not have "_atom_site" in it,
+/// but any mention will do: another category such as _atom_sites, or a comment. A header is cut
+/// at its first space before that search.
 ///
-/// OEChem drops control characters and then parses with gemmi, so this does the same, and a
-/// document gemmi cannot parse counts as unreadable. Blocks after the first with atoms are not
-/// checked, because decode_molecule reads one molecule. Names in CIF ignore case.
-bool is_unreadable_mmcif(std::string_view text) {
-    std::string cleaned;
-    cleaned.reserve(text.size());
-    for (const char c : text) {
-        const auto byte = static_cast<unsigned char>(c);
-        if (byte >= ' ' || c == '\t' || c == '\n' || c == '\r') {
-            cleaned.push_back(static_cast<char>(std::tolower(byte)));
-        }
+/// OEChem parses the block with gemmi, so this does the same, and text gemmi cannot parse counts
+/// as unsafe. Names in CIF ignore case; the search for "_atom_site" does not.
+bool crashes_oechem(std::string_view text) {
+    std::string block(text);
+    const std::size_t header_end = std::min(block.find_first_of("\r\n"), block.size());
+    const std::size_t space = block.find(' ');
+    if (space < header_end) {
+        block.erase(space, header_end - space);
     }
-    if (cleaned.find("_struct_conn.") == std::string::npos) {
+    if (block.find("_atom_site") == std::string::npos) {
+        return false;
+    }
+    for (char& c : block) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (block.find("_struct_conn.") == std::string::npos) {
         return false;
     }
     gemmi::cif::Document document;
     try {
-        document = gemmi::cif::read_memory(cleaned.data(), cleaned.size(), "mmCIF", 0);
+        document = gemmi::cif::read_memory(block.data(), block.size(), "mmCIF", 0);
     } catch (const std::exception&) {
         return true;
     }
-    for (gemmi::cif::Block& block : document.blocks) {
+    // There can be several, because OEChem takes only a lower-case header for the start of one.
+    for (gemmi::cif::Block& parsed : document.blocks) {
         const bool has_atoms =
-            block
+            parsed
                 .find("_atom_site.", {"id", "type_symbol", "label_asym_id", "cartn_x", "cartn_y",
                                       "cartn_z", "occupancy", "b_iso_or_equiv"})
                 .length() > 0;
         if (has_atoms) {
             return false;
         }
-        if (block.find("_struct_conn.", {"id", "conn_type_id"}).length() > 0) {
+        if (parsed.find("_struct_conn.", {"id", "conn_type_id"}).length() > 0) {
             return true;
         }
     }
     return false;
+}
+
+/// The part of an mmCIF document before the first block that crashes OEChem, without the control
+/// characters, which OEChem drops as well.
+///
+/// OEChem reads the first block it can and goes on to the next when it cannot. Cutting the
+/// document here keeps the blocks OEChem would try before that one, and turns the crash into an
+/// ordinary failure to read, without having to know which blocks OEChem can read. The one loss is
+/// a molecule after a block with connections that gemmi cannot parse.
+std::string readable_mmcif(std::string_view text) {
+    constexpr std::string_view HEADER = "data_";
+    std::string cleaned;
+    cleaned.reserve(text.size());
+    for (const char c : text) {
+        if (static_cast<unsigned char>(c) >= ' ' || c == '\t' || c == '\n' || c == '\r') {
+            cleaned.push_back(c);
+        }
+    }
+    const std::string_view document = cleaned;
+    std::size_t begin = 0;
+    while (begin < document.size()) {
+        // Like OEChem, take any line that starts with the header, even one inside a text field.
+        std::size_t end = document.find(HEADER, begin + 1);
+        while (end != std::string_view::npos && document[end - 1] != '\n' &&
+               document[end - 1] != '\r') {
+            end = document.find(HEADER, end + 1);
+        }
+        end = std::min(end, document.size());
+        if (crashes_oechem(document.substr(begin, end - begin))) {
+            cleaned.resize(begin);
+            break;
+        }
+        begin = end;
+    }
+    return cleaned;
 }
 
 } // namespace
@@ -236,7 +278,12 @@ void decode_molecule(std::string_view data, const std::string& mime_type, OEChem
         throw std::invalid_argument("unknown molecule MIME type '" + mime_type + "'");
     }
     const std::string failure = "molecule data could not be read as " + mime_type;
-    if (data.empty() || (format == MoleculeFormat::MMCIF && is_unreadable_mmcif(data))) {
+    std::string readable;
+    if (format == MoleculeFormat::MMCIF) {
+        readable = readable_mmcif(data);
+        data = readable;
+    }
+    if (data.empty()) {
         throw std::invalid_argument(failure);
     }
 

@@ -55,11 +55,13 @@ AnnotationSet from_json(const std::string& text);
 ///
 /// On POSIX a symbolic link at ``path`` stays in place and the file it names is replaced, or
 /// created when it does not exist. The new file keeps the replaced file's permission bits, and
-/// its owner and group where the process may set them; otherwise it belongs to the writer, and
-/// the group bits then apply to the writer's group. ACLs, extended attributes and hard links are
-/// not kept. A new file gets the permissions any new file does, which an empty probe file
-/// created beside it for a moment shows. The directory is flushed after the rename. On Windows a
-/// link is itself replaced, and nothing is flushed.
+/// its owner and group where the process may set them. One it may not set is what any new file
+/// there gets: the writer as owner, and as group the writer's own, or the directory's on macOS and
+/// in a setgid directory. The permission bits stay the same, so a group that could not read the
+/// old file may then be able to read the new one. ACLs, extended attributes and hard links are
+/// not kept. A new file gets the permissions any new file does, which an empty probe file created
+/// beside it for a moment shows. The directory is flushed after the rename. On Windows a link is
+/// itself replaced, and nothing is flushed.
 /// \throws std::runtime_error("cannot write <path>") when the file cannot be written, or when
 ///         ``path`` names something other than a regular file. On POSIX also, with another
 ///         message, when the new file is in place but its directory cannot be flushed to disk, so

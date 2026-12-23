@@ -412,7 +412,7 @@ using vallis::chem::detail::NewFile;
 using vallis::chem::detail::sync_directory_of;
 
 /// The error the tests inject into the ownership change (0 for none). An ordinary user cannot
-/// provoke one other than EPERM.
+/// provoke one other than EPERM outside a container.
 std::atomic<int> injected_owner_change_error{0};
 
 /// The temporary file of one write. It is closed and removed on destruction unless Release was
@@ -525,8 +525,9 @@ bool sync_file(int fd) {
     return result == 0;
 }
 
-/// fchown(2) that counts as done when the process may not change the owner (EPERM), which leaves
-/// the file with the writer's.
+/// fchown(2) that counts as done when the process may not make the change, which leaves the file
+/// with the owner or group it was created with. That is EPERM, or EINVAL in a Linux user
+/// namespace (an unprivileged container) that has no mapping for the old file's owner or group.
 bool change_owner(int fd, uid_t user, gid_t group) {
     int error = injected_owner_change_error.load();
     if (error == 0) {
@@ -538,7 +539,7 @@ bool change_owner(int fd, uid_t user, gid_t group) {
             error = 0;
         }
     }
-    return error == 0 || error == EPERM;
+    return error == 0 || error == EPERM || error == EINVAL;
 }
 
 /// Gives the written file the group, owner and permission bits of the file it replaces, or the

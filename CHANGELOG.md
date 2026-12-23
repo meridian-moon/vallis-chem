@@ -137,13 +137,16 @@
   from an empty probe file created beside it instead of from setting the umask,
   which gave files that other threads created at that moment too wide a mode.
   The new file keeps the replaced file's owner and group where the process may
-  set them. A path that names something other than a regular file, such as a
-  FIFO, is refused instead of replaced. The directory is flushed after the
-  rename, and a failure there raises an error with the new file in place.
+  set them. Where it may not, for example in a container that does not know the
+  old group, the permission bits still stay the same, so a group that could not
+  read the old file may be able to read the new one. A path that names something
+  other than a regular file, such as a FIFO, is refused instead of replaced. The
+  directory is flushed after the rename, and a failure there raises an error with
+  the new file in place.
 - Reading a molecule value stored as mmCIF (`from_json`, `read_json`) raises a
-  `ValueError` when the text lists connections but its atom table has no rows or
-  lacks a required item, such as `_atom_site.Cartn_x`. OEChem's reader used to
-  crash the process on such text.
+  `ValueError` when a block lists connections but its atom table has no rows or
+  lacks a required item, such as `_atom_site.Cartn_x`, and no block before it can
+  be read. OEChem's reader used to crash the process on such text.
 
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`

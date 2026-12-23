@@ -9,10 +9,13 @@
 
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <random>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace vallis::chem::annotation {
 
@@ -247,6 +250,91 @@ TEST(Codec, MmcifWithConnectionsButNoReadableAtomsThrows) {
         }
     }
     expect_unreadable(no_rows);
+}
+
+namespace {
+
+// Parts of small mmCIF documents: three atoms of two bonded cysteines.
+constexpr std::string_view ATOM_ITEMS =
+    "loop_\n_atom_site.group_PDB\n_atom_site.id\n_atom_site.type_symbol\n"
+    "_atom_site.label_atom_id\n_atom_site.label_comp_id\n_atom_site.label_asym_id\n"
+    "_atom_site.label_seq_id\n_atom_site.Cartn_x\n_atom_site.Cartn_y\n_atom_site.Cartn_z\n"
+    "_atom_site.occupancy\n_atom_site.B_iso_or_equiv\n";
+constexpr std::string_view ATOM_ROWS =
+    "ATOM 1 N N CYS A 1 0.0 0.0 0.0 1.0 9.0\n"
+    "ATOM 2 S SG CYS A 1 2.0 0.0 0.0 1.0 9.0\n"
+    "ATOM 3 S SG CYS A 2 4.0 0.0 0.0 1.0 9.0\n#\n";
+// Their bond, with the items OEChem needs before it looks the partners up, which is where it
+// crashes.
+constexpr std::string_view CONNECTION =
+    "loop_\n_struct_conn.id\n_struct_conn.conn_type_id\n"
+    "_struct_conn.ptnr1_label_comp_id\n_struct_conn.ptnr1_label_atom_id\n"
+    "_struct_conn.ptnr1_auth_asym_id\n_struct_conn.ptnr1_auth_seq_id\n"
+    "_struct_conn.ptnr2_label_comp_id\n_struct_conn.ptnr2_label_atom_id\n"
+    "_struct_conn.ptnr2_auth_asym_id\n_struct_conn.ptnr2_auth_seq_id\n"
+    "disulf1 disulf CYS SG A 1 CYS SG A 2\n#\n";
+
+std::string join(std::initializer_list<std::string_view> parts) {
+    std::string text;
+    for (const std::string_view part : parts) {
+        text += part;
+    }
+    return text;
+}
+
+} // namespace
+
+TEST(Codec, MmcifWithAtomsInAnotherBlockThanTheConnectionsDecodes) {
+    const std::string connections = join({"data_x\n", CONNECTION});
+    const std::string atoms = join({"data_y\n", ATOM_ITEMS, ATOM_ROWS});
+    const std::string unreadable = join({"data_z\n", CONNECTION, ATOM_ITEMS});
+    for (const std::string& text :
+         {join({connections, atoms}), join({connections, atoms, CONNECTION}),
+          join({atoms, connections}), join({"data_my name\n", CONNECTION, ATOM_ITEMS, ATOM_ROWS}),
+          // OEChem stops at the first block it can read, so it never sees the last one here.
+          join({atoms, unreadable}), join({connections, atoms, unreadable})}) {
+        SCOPED_TRACE(text);
+        OEChem::OEMol m;
+        EXPECT_NO_THROW(decode_molecule(text, MIME_MMCIF, m));
+        EXPECT_EQ(m.NumAtoms(), 3u);
+    }
+}
+
+TEST(Codec, MmcifThatCrashesOechemThrows) {
+    // OEChem itself dies on each of these: a block with connections and no atom it can use, whose
+    // text has "_atom_site" anywhere, unless a block before it is readable.
+    const std::string atoms = join({ATOM_ITEMS, ATOM_ROWS});
+    const std::string save_frame = join({"save_f\n", atoms, "save_\n"});
+    std::vector<std::string> documents;
+    for (const std::string_view part :
+         {ATOM_ITEMS, std::string_view("_atom_site.id 1\n#\n"),
+          std::string_view("_atom_sites.entry_id X\n#\n"),
+          std::string_view("# no _atom_site rows\n"), std::string_view(save_frame)}) {
+        documents.push_back(join({"data_x\n", part, CONNECTION}));
+        documents.push_back(join({"data_x\n", CONNECTION, part}));
+        documents.push_back(join({"data_x\n", CONNECTION, part, "data_y\n", atoms}));
+        documents.push_back(join({"data_w\n", CONNECTION, "data_x\n", CONNECTION, part}));
+    }
+    // OEChem goes on to the next block when it cannot use the atoms of the one before.
+    const std::string crash = join({"data_x\n", CONNECTION, ATOM_ITEMS});
+    std::string bad_number = atoms;
+    bad_number.replace(bad_number.find("CYS A 1"), 7, "CYS A z");
+    documents.push_back(join({"data_w\n", bad_number, crash}));
+    documents.push_back(join({"data_w\n", atoms, "_a.b 1\n_a.b 2\n", crash}));
+    documents.push_back(join({"data_w\n", atoms, "_a.b\n", crash}));
+    // How OEChem finds the blocks: a header in lower case at the start of a line, cut at its
+    // first space, once control characters are gone.
+    documents.push_back(join({"data__atom_site\n", CONNECTION}));
+    documents.push_back(join({"data_my name\n", CONNECTION, ATOM_ITEMS}));
+    documents.push_back(join({"data_x\n", CONNECTION, "DATA_y\n", atoms}));
+    documents.push_back(join({"data_x\n", CONNECTION, " data_y\n", atoms}));
+    documents.push_back(join({"data_x\n", CONNECTION, "# _atom\x01_site\nda\x01ta_y\n", atoms}));
+    for (const std::string& text : documents) {
+        SCOPED_TRACE(text);
+        OEChem::OEMol m;
+        EXPECT_THROW(decode_molecule(text, MIME_MMCIF, m), std::invalid_argument);
+        EXPECT_EQ(m.NumAtoms(), 0u);
+    }
 }
 
 TEST(Codec, MmcifThatOechemToleratesStillDecodes) {

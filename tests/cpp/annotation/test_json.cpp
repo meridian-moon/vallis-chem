@@ -1235,11 +1235,15 @@ TEST(Json, WriteKeepsTheGroupOfTheFileItReplaces) {
     EXPECT_EQ(permission_bits(file), 0660U);
     EXPECT_EQ(file_text(file), to_json(small_set()));
 
-    // When the process may not change the owner, the file stays the writer's and the write
-    // succeeds; any other failure is reported and leaves the old file.
-    {
-        const ScopedFault fault(&test::SetOwnerChangeErrorForTesting, EPERM);
-        write_json(file.string(), make_rich_set());
+    // When the process may not change the owner (EPERM), or its user namespace does not know the
+    // old one (EINVAL), the write succeeds without it; any other failure is reported and leaves
+    // the old file.
+    for (const int error : {EPERM, EINVAL}) {
+        SCOPED_TRACE(error);
+        write_text(file, "old");
+        ASSERT_EQ(::chown(file.c_str(), static_cast<uid_t>(-1), other), 0);
+        const ScopedFault fault(&test::SetOwnerChangeErrorForTesting, error);
+        EXPECT_NO_THROW(write_json(file.string(), make_rich_set()));
         EXPECT_EQ(stat_of(file).st_gid, default_group);
         EXPECT_EQ(permission_bits(file), 0660U);
         EXPECT_EQ(file_text(file), to_json(make_rich_set()));
