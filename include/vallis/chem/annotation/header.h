@@ -49,7 +49,8 @@ class AnnotationSet;
 ///   anchors on the flanking observed residues. Otherwise records are grouped while their
 ///   author numbers follow one another with no observed residue between, and anchored where
 ///   exactly one gap between the chain's observed polymer residues encloses the run; a position
-///   listed under two residue names counts once. A gap listed more than once, by several models
+///   listed under two residue names counts once, and residues that a matched map holds are
+///   grouped by their map positions instead of their numbers. A gap listed more than once, by several models
 ///   or by records with and without a model number, is added once: as the map places it when
 ///   some of the records match the map, and else as the first of them does, in any record order
 ///   and whatever else their lists hold. A run of other residues is a gap of its own, even when
