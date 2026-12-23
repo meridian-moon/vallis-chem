@@ -31,6 +31,19 @@ constexpr const char* ROLE_END = "END";
 /// whichever way a key was built or edited.
 char normalize_insertion_code(char insertion_code);
 
+/// \brief Read ``'\0'`` as the blank alternate location ``' '``; any other character is kept as
+/// read.
+///
+/// Atom keys compare, order, hash and index on this value, so a key built with ``'\0'`` and one
+/// built with ``' '`` name the same atom. The case of a named location is significant.
+char normalize_alt_loc(char alt_loc);
+
+/// \brief Sort key for a residue within a chain: 52 < 52A < 52B < 53.
+///
+/// The rank of the insertion code is 0 for blank, 1-26 for a letter in either case, and
+/// ``27 + (c & 0x7F)`` for any other character, so it lies in [0, 154].
+std::pair<int, int> residue_order(int number, char insertion_code);
+
 /// \brief Identifies a residue by chain, number and insertion code.
 ///
 /// The residue name is carried for validation and display only; it is not part
@@ -49,10 +62,14 @@ struct ResidueKey {
                component == other.component;
     }
     bool operator<(const ResidueKey& other) const {
+        // Rank the code as residue_order does, so a key sorts where a range walk expects it;
+        // the code bytes break the tie between two codes that share a rank.
+        const auto order = residue_order(number, insertion_code);
+        const auto other_order = residue_order(other.number, other.insertion_code);
         const char code = normalize_insertion_code(insertion_code);
         const char other_code = normalize_insertion_code(other.insertion_code);
-        return std::tie(component, chain, number, code) <
-               std::tie(other.component, other.chain, other.number, other_code);
+        return std::tie(component, chain, order, code) <
+               std::tie(other.component, other.chain, other_order, other_code);
     }
 };
 
@@ -66,7 +83,8 @@ struct AtomKey {
     char alt_loc = ' ';
 
     bool operator==(const AtomKey& other) const {
-        return residue == other.residue && atom_name == other.atom_name && alt_loc == other.alt_loc;
+        return residue == other.residue && atom_name == other.atom_name &&
+               normalize_alt_loc(alt_loc) == normalize_alt_loc(other.alt_loc);
     }
     bool operator<(const AtomKey& other) const {
         if (residue < other.residue) {
@@ -75,7 +93,9 @@ struct AtomKey {
         if (other.residue < residue) {
             return false;
         }
-        return std::tie(atom_name, alt_loc) < std::tie(other.atom_name, other.alt_loc);
+        const char alt = normalize_alt_loc(alt_loc);
+        const char other_alt = normalize_alt_loc(other.alt_loc);
+        return std::tie(atom_name, alt) < std::tie(other.atom_name, other_alt);
     }
 };
 
@@ -84,12 +104,6 @@ ResidueKey residue_key_of(const OEChem::OEAtomBase& atom, const std::string& com
 
 /// \brief Read the atom identifiers of an atom.
 AtomKey atom_key_of(const OEChem::OEAtomBase& atom, const std::string& component = "");
-
-/// \brief Sort key for a residue within a chain: 52 < 52A < 52B < 53.
-///
-/// The rank of the insertion code is 0 for blank, 1-26 for a letter in either case, and
-/// ``27 + (c & 0x7F)`` for any other character, so it lies in [0, 154].
-std::pair<int, int> residue_order(int number, char insertion_code);
 
 /// \brief The shape of a target.
 enum class TargetForm {

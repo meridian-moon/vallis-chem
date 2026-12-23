@@ -63,6 +63,8 @@ AtomKey atom_key_of(const OEChem::OEAtomBase& atom, const std::string& component
     return key;
 }
 
+char normalize_alt_loc(char alt_loc) { return alt_loc == '\0' ? ' ' : alt_loc; }
+
 std::pair<int, int> residue_order(int number, char insertion_code) {
     const char code = normalize_insertion_code(insertion_code);
     if (code == ' ') {
@@ -247,5 +249,6 @@ std::size_t std::hash<vallis::chem::annotation::AtomKey>::operator()(
     const vallis::chem::annotation::AtomKey& key) const noexcept {
     std::size_t h = std::hash<vallis::chem::annotation::ResidueKey>{}(key.residue);
     h = combine_hash(h, std::hash<std::string>{}(key.atom_name));
-    return combine_hash(h, std::hash<char>{}(key.alt_loc));
+    return combine_hash(
+        h, std::hash<char>{}(vallis::chem::annotation::normalize_alt_loc(key.alt_loc)));
 }

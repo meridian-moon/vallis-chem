@@ -116,7 +116,7 @@ Json value_to_json(const Value& value, const JsonWriteOptions& options, const st
 void add_residue_fields(Json& out, const ResidueKey& key) {
     out["chain"] = key.chain;
     out["number"] = key.number;
-    out["insertion_code"] = std::string(1, key.insertion_code);
+    out["insertion_code"] = std::string(1, normalize_insertion_code(key.insertion_code));
     out["name"] = key.name;
     out["component"] = key.component;
 }
@@ -163,9 +163,11 @@ Json target_to_json(const Target& target) {
             out["chain"] = target.chain;
             out["component"] = target.component;
             out["begin_number"] = target.begin_number;
-            out["begin_insertion_code"] = std::string(1, target.begin_insertion_code);
+            out["begin_insertion_code"] =
+                std::string(1, normalize_insertion_code(target.begin_insertion_code));
             out["end_number"] = target.end_number;
-            out["end_insertion_code"] = std::string(1, target.end_insertion_code);
+            out["end_insertion_code"] =
+                std::string(1, normalize_insertion_code(target.end_insertion_code));
             break;
         case TargetForm::REFERENCE_RANGE:
             out["reference_id"] = target.reference_id;
@@ -323,7 +325,8 @@ Json sequence_map_to_json(const SequenceMap& map) {
         if (residue.observed) {
             residues.push_back(
                 Json::array({residue.key.chain, residue.key.number,
-                             std::string(1, residue.key.insertion_code), residue.key.name}));
+                             std::string(1, normalize_insertion_code(residue.key.insertion_code)),
+                             residue.key.name}));
         } else {
             residues.push_back(nullptr);
         }

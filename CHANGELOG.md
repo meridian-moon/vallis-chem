@@ -56,9 +56,12 @@
 - Annotation residue keys treat a lower-case insertion code as its upper-case
   letter: `A:10a` and `A:10A` compare equal, hash equal and are one residue in
   every index and range. Keys read from a molecule or from JSON store the code
-  upper-cased, so a JSON document written back carries `"A"` where it read
-  `"a"`. `residue_order` ranks every insertion code in 0 to 154, where a
-  non-letter code used to rank negative.
+  upper-cased, and the JSON writer always writes the upper-case code, so a
+  document written back carries `"A"` where it read `"a"`. Residue keys sort by
+  `residue_order` (blank, then letters, then other characters), which ranks
+  every insertion code in 0 to 154, where a non-letter code used to rank
+  negative. An atom key's null alternate location (`'\0'`) is the same as a
+  blank one for comparison, hashing and queries.
 - `AnnotationSet::Find` with `Query::use_atom`
   for an atom key with an alternate location now also returns annotations on
   the same atom with a blank alternate location, as `ForAtom` does.

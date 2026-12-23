@@ -711,3 +711,18 @@ TEST(Query, AtomKeyWithAltLocAlsoFindsBlankAltLocAnnotations) {
     q.atom = AtomKey{rkey("A", 12), "SG", ' '};
     EXPECT_TRUE(t.Find(q).empty());
 }
+
+TEST(Query, NullAltLocAnnotationIsFoundByBlankAndExplicitAltLocKeys) {
+    AnnotationSet s;
+    const AtomKey null_alt_loc{rkey("A", 12), "SG", '\0'};
+    s.Add(SiteAnnotation::Catalytic(rkey("A", 12), null_alt_loc));
+    const AtomKey blank{rkey("A", 12), "SG", ' '};
+    const AtomKey with_alt_loc{rkey("A", 12), "SG", 'A'};
+    for (const AtomKey& key : {null_alt_loc, blank, with_alt_loc}) {
+        Query q;
+        q.use_atom = true;
+        q.atom = key;
+        EXPECT_EQ(s.Find(q).size(), 1u) << "Find alt_loc " << static_cast<int>(key.alt_loc);
+        EXPECT_EQ(s.ForAtom(key).size(), 1u) << "ForAtom alt_loc " << static_cast<int>(key.alt_loc);
+    }
+}

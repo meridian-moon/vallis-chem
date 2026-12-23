@@ -205,4 +205,27 @@ TEST(Target, LowerCaseInsertionCodeKeysEqualUpperCase) {
     EXPECT_EQ(std::hash<AtomKey>{}(atom_lower), std::hash<AtomKey>{}(atom_upper));
 }
 
+TEST(Target, ResidueKeyOrderingMatchesResidueOrder) {
+    const std::string codes = std::string(" aAbBzZ09") + "!~";
+    for (const char x : codes) {
+        for (const char y : codes) {
+            ResidueKey a;
+            a.chain = "A";
+            a.number = 10;
+            a.insertion_code = x;
+            ResidueKey b = a;
+            b.insertion_code = y;
+            const auto ra = residue_order(10, x);
+            const auto rb = residue_order(10, y);
+            EXPECT_EQ(a < b, ra < rb) << '[' << x << "] [" << y << ']';
+            EXPECT_EQ(a == b, ra == rb) << '[' << x << "] [" << y << ']';
+        }
+    }
+    ResidueKey zed;
+    zed.insertion_code = 'Z';
+    ResidueKey zero;
+    zero.insertion_code = '0';
+    EXPECT_LT(zed, zero);
+}
+
 } // namespace vallis::chem::annotation

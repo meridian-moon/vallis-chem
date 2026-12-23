@@ -255,7 +255,7 @@ const ConstructResidue* variant_with_letter(const ObservedPosition& variants, ch
     return found == variants.end() ? nullptr : &*found;
 }
 
-using ResidueOrder = std::pair<int, char>;
+using ResidueOrder = std::pair<int, int>; // as returned by residue_order
 
 std::string mismatch_message(const std::string& chain) {
     return "chain '" + chain + "' residues do not match its entity sequence";
@@ -274,7 +274,8 @@ std::vector<std::string> recorded_gaps(const structure::Structure& header, const
     std::vector<ResidueOrder> orders;
     orders.reserve(count);
     for (const ObservedPosition& variants : observed) {
-        orders.emplace_back(variants.front().key.number, variants.front().key.insertion_code);
+        orders.push_back(
+            residue_order(variants.front().key.number, variants.front().key.insertion_code));
     }
     const std::set<ResidueOrder> observed_orders(orders.begin(), orders.end());
 
@@ -292,8 +293,7 @@ std::vector<std::string> recorded_gaps(const structure::Structure& header, const
         if (record.model != first_model) {
             continue;
         }
-        const ResidueOrder order{record.res.seq_num,
-                                 record.res.icode == '\0' ? ' ' : record.res.icode};
+        const ResidueOrder order = residue_order(record.res.seq_num, record.res.icode);
         if (observed_orders.count(order) > 0) {
             continue;
         }

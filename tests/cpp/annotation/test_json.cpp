@@ -179,6 +179,46 @@ TEST(Json, RangeInsertionCodesReadAsLowerCaseWriteBackUpperCase) {
     EXPECT_EQ(range["end_insertion_code"], "C");
 }
 
+TEST(Json, HandBuiltLowerCaseInsertionCodesAreWrittenUpperCase) {
+    AnnotationSet s;
+    Annotation a("note");
+    ResidueKey key;
+    key.chain = "A";
+    key.number = 10;
+    key.insertion_code = 'a';
+    a.AddTarget(Target::Residue(key, ROLE_SUBJECT));
+    Target range = Target::ResidueRange("A", 1, ' ', 2, ' ', ROLE_CONTEXT);
+    range.begin_insertion_code = 'b';
+    range.end_insertion_code = 'c';
+    a.AddTarget(range);
+    s.Add(a);
+    const Json j = Json::parse(to_json(s));
+    const Json& targets = j["annotations"][0]["targets"];
+    EXPECT_EQ(targets[0]["insertion_code"], "A");
+    EXPECT_EQ(targets[1]["begin_insertion_code"], "B");
+    EXPECT_EQ(targets[1]["end_insertion_code"], "C");
+}
+
+TEST(Json, HandBuiltLowerCaseSequenceMapInsertionCodeIsWrittenUpperCase) {
+    std::vector<ConstructResidue> residues;
+    ConstructResidue residue;
+    residue.code = 'M';
+    residue.observed = true;
+    residue.key.chain = "A";
+    residue.key.number = 5;
+    residue.key.insertion_code = 'a';
+    residue.key.name = "MET";
+    residues.push_back(residue);
+    AnnotationSet s;
+    ReferenceSequence r;
+    r.id = "r";
+    r.sequence = "M";
+    s.AddReference(r);
+    s.AddSequenceMap(SequenceMap("r", "A", "protein", {{RunType::MATCH, 1, 1, 1}}, residues));
+    const Json j = Json::parse(to_json(s));
+    EXPECT_EQ(j["sequence_maps"][0]["residues"][0], (Json::array({"A", 5, "A", "MET"})));
+}
+
 TEST(Json, RealsAndIntegersKeepTheirType) {
     AnnotationSet s;
     Annotation a("note");

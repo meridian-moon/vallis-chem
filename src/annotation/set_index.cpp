@@ -42,7 +42,7 @@ std::string atom_text(const AtomKey& key) {
     text += SEPARATOR;
     text += key.atom_name;
     text += SEPARATOR;
-    text += key.alt_loc;
+    text += normalize_alt_loc(key.alt_loc);
     return text;
 }
 

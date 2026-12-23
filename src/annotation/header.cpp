@@ -606,7 +606,7 @@ private:
         std::set<AtomKey> keys;
         for (OESystem::OEIter<const OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
             AtomKey key = atom_key_of(*atom);
-            if (key.alt_loc != ' ') {
+            if (normalize_alt_loc(key.alt_loc) != ' ') {
                 keys.insert(std::move(key));
             }
         }
@@ -622,7 +622,7 @@ private:
         // only the first one) would never resolve, so it is left out.
         const std::set<AtomKey> alternates = AlternateLocationAtoms();
         const auto absent = [&alternates](const AtomKey& key) {
-            return key.alt_loc != ' ' && alternates.count(key) == 0;
+            return normalize_alt_loc(key.alt_loc) != ' ' && alternates.count(key) == 0;
         };
         for (const structure::Connection& record : header_.connections) {
             const auto type = TYPES.find(record.type);
