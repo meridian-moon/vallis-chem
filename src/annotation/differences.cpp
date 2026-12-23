@@ -2,8 +2,11 @@
 
 #include "vallis/chem/annotation/annotation_set.h"
 #include "vallis/chem/annotation/kinds.h"
+#include "vallis/chem/detail/sequence/align.h"
+#include "vallis/chem/detail/sequence/differences.h"
 
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -14,41 +17,30 @@ namespace vallis::chem::annotation {
 
 namespace {
 
+namespace sequence = vallis::chem::detail::sequence;
+
 bool is_entity_reference(const std::string& reference_id) {
     const std::string prefix = "entity:";
     return reference_id.starts_with(prefix);
 }
 
-/// One alignment column; -1 marks the side with no position.
-struct Column {
-    int reference = -1;
-    int construct = -1;
-
-    RunType Type() const {
-        if (reference == -1) {
-            return RunType::CONSTRUCT_ONLY;
-        }
-        return construct == -1 ? RunType::REFERENCE_ONLY : RunType::MATCH;
-    }
-};
-
-/// A maximal stretch of columns of one type, as the half-open column range [begin, end).
+/// A maximal stretch of aligned columns, by its first 0-based reference and construct
+/// positions.
 struct Block {
-    RunType type = RunType::MATCH;
-    std::size_t begin = 0;
-    std::size_t end = 0;
+    std::size_t reference = 0;
+    std::size_t construct = 0;
+    std::size_t length = 0;
 };
 
-/// Part of a block whose observed residues are in increasing residue order on one chain:
-/// the columns [begin, end) and the first and last observed residue, null when none is.
+/// Part of a stretch whose observed residues are in increasing residue order on one chain:
+/// the construct positions [begin, end] and the first and last observed residue, null when
+/// none is.
 struct Piece {
-    std::size_t begin = 0;
-    std::size_t end = 0;
+    int begin = 0;
+    int end = 0;
     const ResidueKey* first = nullptr;
     const ResidueKey* last = nullptr;
 };
-
-constexpr std::size_t NO_BLOCK = static_cast<std::size_t>(-1);
 
 /// True when ``next`` comes after ``previous`` on the same chain in residue order.
 bool follows(const ResidueKey& previous, const ResidueKey& next) {
@@ -67,30 +59,18 @@ public:
           options_(options),
           reference_(set.GetReference(map.GetReferenceId()).sequence) {
         FindEntityMap(set);
-        ExpandColumns();
-        GroupBlocks();
+        BuildAlignment();
     }
 
     std::vector<Annotation> Collect() {
-        for (std::size_t i = 0; i < blocks_.size(); ++i) {
-            const Block& block = blocks_[i];
-            if (block.type == RunType::MATCH) {
-                AddReferenceSegments(block);
-                AddSubstitutions(block);
-            } else if (first_match_ == NO_BLOCK || i < first_match_ || i > last_match_) {
-                // Reference-only columns outside the aligned span are outside the construct.
-                if (block.type == RunType::CONSTRUCT_ONLY) {
-                    AddTerminalConstructOnly(block, first_match_ == NO_BLOCK || i < first_match_);
-                }
-            } else {
-                std::size_t next = i;
-                while (blocks_[next].type != RunType::MATCH) {
-                    ++next;
-                }
-                AddInternalGap(i, next);
-                i = next - 1;
-            }
+        differences_ = sequence::differences(alignment_, reference_, map_.ConstructSequence());
+        for (const Block& block : blocks_) {
+            AddGaps(block.reference, block.construct);
+            AddReferenceSegments(block);
+            AddSubstitutions(block.reference + block.length);
         }
+        constexpr std::size_t END = std::numeric_limits<std::size_t>::max();
+        AddGaps(END, END);
         AddMissing();
         return std::move(out_);
     }
@@ -117,56 +97,57 @@ private:
         }
     }
 
-    void ExpandColumns() {
+    /// The map's runs as an alignment of the reference and the construct, and its MATCH
+    /// stretches in blocks_.
+    void BuildAlignment() {
         const auto reference_length = static_cast<long long>(reference_.size());
-        int last_reference = 0;
         for (const Run& run : map_.GetRuns()) {
-            if (run.type != RunType::CONSTRUCT_ONLY) {
-                const long long run_end =
-                    static_cast<long long>(run.reference_begin) + run.length - 1;
-                if (run_end > reference_length) {
-                    throw std::invalid_argument(
-                        "sequence map of chain " + map_.GetChain() + " reaches position " +
-                        std::to_string(run_end) + " of reference '" + map_.GetReferenceId() +
-                        "', which has " + std::to_string(reference_length) + " residues");
-                }
-                // A jump between runs is a reference-only gap the runs leave implicit;
-                // spelling it out finds the deletion the same way as an explicit run.
-                if (last_reference > 0) {
-                    for (int p = last_reference + 1; p < run.reference_begin; ++p) {
-                        columns_.push_back({p, -1});
-                    }
-                }
-                last_reference = static_cast<int>(run_end);
+            const auto length = static_cast<std::size_t>(run.length);
+            if (run.type == RunType::CONSTRUCT_ONLY) {
+                Append(sequence::RunKind::B_ONLY, length);
+                continue;
             }
-            for (int k = 0; k < run.length; ++k) {
-                Column column;
-                if (run.type != RunType::CONSTRUCT_ONLY) {
-                    column.reference = run.reference_begin + k;
-                }
-                if (run.type != RunType::REFERENCE_ONLY) {
-                    column.construct = run.construct_begin + k;
-                }
-                columns_.push_back(column);
+            const long long run_end = static_cast<long long>(run.reference_begin) + run.length - 1;
+            if (run_end > reference_length) {
+                throw std::invalid_argument(
+                    "sequence map of chain " + map_.GetChain() + " reaches position " +
+                    std::to_string(run_end) + " of reference '" + map_.GetReferenceId() +
+                    "', which has " + std::to_string(reference_length) + " residues");
             }
+            const auto begin = static_cast<std::size_t>(run.reference_begin - 1);
+            // A jump between runs is a reference-only gap the runs leave implicit; spelling it
+            // out finds the deletion the same way as an explicit run. Reference positions
+            // before the first run are outside the alignment.
+            if (alignment_.a_end == 0) {
+                alignment_.a_begin = alignment_.a_end = begin;
+            }
+            Append(sequence::RunKind::A_ONLY, begin - alignment_.a_end);
+            Append(
+                run.type == RunType::MATCH ? sequence::RunKind::MATCH : sequence::RunKind::A_ONLY,
+                length);
         }
     }
 
-    void GroupBlocks() {
-        for (std::size_t i = 0; i < columns_.size(); ++i) {
-            const RunType type = columns_[i].Type();
-            if (blocks_.empty() || blocks_.back().type != type) {
-                blocks_.push_back({type, i, i + 1});
+    /// Extend the alignment, keeping neighbouring runs different in kind.
+    void Append(sequence::RunKind kind, std::size_t length) {
+        if (length == 0) {
+            return;
+        }
+        const bool extends = !alignment_.runs.empty() && alignment_.runs.back().kind == kind;
+        if (extends) {
+            alignment_.runs.back().length += length;
+        } else {
+            alignment_.runs.push_back({kind, length});
+        }
+        if (kind == sequence::RunKind::MATCH) {
+            if (extends) {
+                blocks_.back().length += length;
             } else {
-                blocks_.back().end = i + 1;
-            }
-            if (type == RunType::MATCH) {
-                last_match_ = blocks_.size() - 1;
-                if (first_match_ == NO_BLOCK) {
-                    first_match_ = last_match_;
-                }
+                blocks_.push_back({alignment_.a_end, alignment_.b_end, length});
             }
         }
+        alignment_.a_end += kind == sequence::RunKind::B_ONLY ? 0 : length;
+        alignment_.b_end += kind == sequence::RunKind::A_ONLY ? 0 : length;
     }
 
     const ConstructResidue& ResidueAt(int construct_position) const {
@@ -202,20 +183,21 @@ private:
         }
     }
 
-    /// The block split into maximal pieces whose observed residues increase in residue order
-    /// (spec: number, then insertion code, blank first). Author numbering need not increase
-    /// along a chain, and one range over a decrease would run backwards. An unobserved column
-    /// stays in the piece in progress, so leading ones join the first piece.
-    std::vector<Piece> Pieces(const Block& block) const {
-        std::vector<Piece> pieces{{block.begin, block.end}};
-        for (std::size_t i = block.begin; i < block.end; ++i) {
-            if (!ObservedAt(columns_[i].construct)) {
+    /// The construct positions [begin, end] split into maximal pieces whose observed residues
+    /// increase in residue order (spec: number, then insertion code, blank first). Author
+    /// numbering need not increase along a chain, and one range over a decrease would run
+    /// backwards. An unobserved position stays in the piece in progress, so leading ones join
+    /// the first piece.
+    std::vector<Piece> Pieces(int begin, int end) const {
+        std::vector<Piece> pieces{{begin, end}};
+        for (int position = begin; position <= end; ++position) {
+            if (!ObservedAt(position)) {
                 continue;
             }
-            const ResidueKey& key = ResidueAt(columns_[i].construct).key;
+            const ResidueKey& key = ResidueAt(position).key;
             if (pieces.back().last != nullptr && !follows(*pieces.back().last, key)) {
-                pieces.back().end = i;
-                pieces.push_back({i, block.end});
+                pieces.back().end = position - 1;
+                pieces.push_back({position, end});
             }
             Piece& piece = pieces.back();
             piece.first = piece.first == nullptr ? &key : piece.first;
@@ -236,8 +218,8 @@ private:
         if (entity_map_ == nullptr) {
             return std::nullopt;
         }
-        const int first = columns_[piece.begin].construct;
-        const int last = columns_[piece.end - 1].construct;
+        const int first = piece.begin;
+        const int last = piece.end;
         const int entity_first = entity_map_->ConstructToReference(first);
         const int entity_last = entity_map_->ConstructToReference(last);
         if (entity_first == -1 || entity_last == -1 || entity_last - entity_first != last - first) {
@@ -259,7 +241,11 @@ private:
 
     /// One ``reference`` segment per piece of the MATCH block, each with its own source range.
     void AddReferenceSegments(const Block& block) {
-        for (const Piece& piece : Pieces(block)) {
+        // The reference position of a construct position of the block is that position + shift.
+        const int shift = static_cast<int>(block.reference) - static_cast<int>(block.construct);
+        const int begin = static_cast<int>(block.construct) + 1;
+        const int end = static_cast<int>(block.construct + block.length);
+        for (const Piece& piece : Pieces(begin, end)) {
             std::optional<Target> subject = PieceSubject(piece);
             if (!subject) {
                 continue;
@@ -268,28 +254,32 @@ private:
             segment.SetSegmentType(SEGMENT_REFERENCE);
             segment.AddTarget(std::move(*subject));
             segment.SetSourceReference(map_.GetReferenceId());
-            segment.SetSourceRange(columns_[piece.begin].reference,
-                                   columns_[piece.end - 1].reference);
+            segment.SetSourceRange(piece.begin + shift, piece.end + shift);
             Finish(segment);
         }
     }
 
-    void AddSubstitutions(const Block& block) {
-        for (std::size_t i = block.begin; i < block.end; ++i) {
-            const Column& column = columns_[i];
-            const ConstructResidue& residue = ResidueAt(column.construct);
-            const char reference = ReferenceAt(column.reference);
+    /// The substitutions before the 0-based reference position ``reference_end``.
+    void AddSubstitutions(std::size_t reference_end) {
+        for (; next_ < differences_.size() &&
+               differences_[next_].kind == sequence::DifferenceKind::SUBSTITUTION &&
+               differences_[next_].a_begin < reference_end;
+             ++next_) {
+            const int position = static_cast<int>(differences_[next_].a_begin) + 1;
+            const ConstructResidue& residue =
+                ResidueAt(static_cast<int>(differences_[next_].b_begin) + 1);
+            const char reference = ReferenceAt(position);
             // X is an unknown residue on either side, so the column says nothing about a
             // difference: sequence_map_from_pairs gives every construct position X, and a
             // reference may hold X where its residue is unknown.
-            if (residue.code == reference || residue.code == 'X' || reference == 'X') {
+            if (residue.code == 'X' || reference == 'X') {
                 continue;
             }
             VariantAnnotation variant;
             variant.SetVariantType(VARIANT_SUBSTITUTION);
             variant.SetReferenceResidues(std::string(1, reference));
             variant.SetObservedResidues(std::string(1, residue.code));
-            variant.AddTarget(RangeOn(map_.GetReferenceId(), column.reference, column.reference));
+            variant.AddTarget(RangeOn(map_.GetReferenceId(), position, position));
             if (residue.observed) {
                 variant.AddTarget(Target::Residue(residue.key));
             }
@@ -319,43 +309,40 @@ private:
         FinishVariant(variant);
     }
 
-    /// The non-MATCH blocks [first_block, end_block) between two MATCH blocks.
-    void AddInternalGap(std::size_t first_block, std::size_t end_block) {
-        const int after_reference = columns_[blocks_[first_block - 1].end - 1].reference;
-        const int before_construct = columns_[blocks_[first_block - 1].end - 1].construct;
-        const int next_construct = columns_[blocks_[end_block].begin].construct;
-        int reference_begin = 0;
-        int reference_end = -1;
-        for (std::size_t b = first_block; b < end_block; ++b) {
-            if (blocks_[b].type == RunType::REFERENCE_ONLY) {
-                reference_end = columns_[blocks_[b].end - 1].reference;
-                reference_begin =
-                    reference_begin == 0 ? columns_[blocks_[b].begin].reference : reference_begin;
+    /// The differences other than substitutions that end at or before the 0-based positions
+    /// ``reference_end`` and ``construct_end``. Reference-only columns outside the aligned
+    /// span are outside the construct, so a terminal deletion gives nothing.
+    void AddGaps(std::size_t reference_end, std::size_t construct_end) {
+        for (; next_ < differences_.size() && differences_[next_].a_end <= reference_end &&
+               differences_[next_].b_end <= construct_end;
+             ++next_) {
+            const sequence::Difference& difference = differences_[next_];
+            const int begin = static_cast<int>(difference.a_begin) + 1;
+            const int end = static_cast<int>(difference.a_end);
+            const int first = static_cast<int>(difference.b_begin) + 1;
+            const int last = static_cast<int>(difference.b_end);
+            if (!difference.terminal) {
+                const char* variant_type = VARIANT_DELINS;
+                if (difference.kind == sequence::DifferenceKind::DELETION) {
+                    variant_type = VARIANT_DELETION;
+                } else if (difference.kind == sequence::DifferenceKind::INSERTION) {
+                    variant_type = VARIANT_INSERTION;
+                }
+                AddVariant(variant_type, begin, end, first, last);
+            } else if (difference.kind == sequence::DifferenceKind::INSERTION) {
+                AddTerminalConstructOnly(first, last);
             }
-        }
-        const bool has_reference = reference_begin != 0;
-        const bool has_construct = next_construct - before_construct > 1;
-        if (has_reference && has_construct) {
-            AddVariant(VARIANT_DELINS, reference_begin, reference_end, before_construct + 1,
-                       next_construct - 1);
-        } else if (has_reference) {
-            AddVariant(VARIANT_DELETION, reference_begin, reference_end, before_construct + 1,
-                       before_construct);
-        } else {
-            AddVariant(VARIANT_INSERTION, after_reference + 1, after_reference,
-                       before_construct + 1, next_construct - 1);
         }
     }
 
-    void AddTerminalConstructOnly(const Block& block, bool leading) {
-        const int first = columns_[block.begin].construct;
-        const int last = columns_[block.end - 1].construct;
+    /// The construct-only positions [first, last] before or after every MATCH column.
+    void AddTerminalConstructOnly(int first, int last) {
         bool all_tags = true;
         for (int position = first; position <= last; ++position) {
             all_tags = all_tags && ResidueAt(position).expression_tag;
         }
         if (all_tags) {
-            for (const Piece& piece : Pieces(block)) {
+            for (const Piece& piece : Pieces(first, last)) {
                 std::optional<Target> subject = PieceSubject(piece);
                 if (!subject) {
                     // A segment's subject must be a residue range or an entity range, and a
@@ -372,14 +359,16 @@ private:
             }
             return;
         }
-        int after = 0;
-        if (leading) {
-            after =
-                first_match_ == NO_BLOCK ? 0 : columns_[blocks_[first_match_].begin].reference - 1;
-        } else {
-            after = columns_[blocks_[last_match_].end - 1].reference;
+        // An insertion before the aligned span sits just before its first reference position,
+        // one after it just after its last, whatever reference-only columns lie between.
+        std::size_t after = 0;
+        if (!blocks_.empty()) {
+            const bool leading = std::cmp_less_equal(last, blocks_.front().construct);
+            after = leading ? blocks_.front().reference
+                            : blocks_.back().reference + blocks_.back().length;
         }
-        AddVariant(VARIANT_INSERTION, after + 1, after, first, last);
+        const int position = static_cast<int>(after);
+        AddVariant(VARIANT_INSERTION, position + 1, position, first, last);
     }
 
     void AddMissing() {
@@ -435,10 +424,11 @@ private:
     std::string reference_;
     std::optional<SequenceMap> entity_copy_;
     const SequenceMap* entity_map_ = nullptr;
-    std::vector<Column> columns_;
+    sequence::Alignment alignment_;
     std::vector<Block> blocks_;
-    std::size_t first_match_ = NO_BLOCK;
-    std::size_t last_match_ = NO_BLOCK;
+    std::vector<sequence::Difference> differences_;
+    /// The first difference not yet turned into an annotation.
+    std::size_t next_ = 0;
     std::vector<Annotation> out_;
     /// Construct positions [first, last] of expression-tag runs that got no segment.
     std::vector<std::pair<int, int>> untagged_runs_;
