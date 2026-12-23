@@ -23,7 +23,9 @@ std::string CanonicalSmiles(const OEChem::OEMolBase& mol) { return OEChem::OEMol
 
 // A tiny inline salt file: halide + sodium, whole-fragment convention.
 std::string WriteTempSaltFile(const std::string& body) {
-    const std::string path = std::string(::testing::TempDir()) + "/vallis_desalt_test_salts.smarts";
+    // Named after the test, because ctest runs tests as separate, possibly parallel processes.
+    const std::string test = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+    const std::string path = ::testing::TempDir() + "/vallis_desalt_test_" + test + ".smarts";
     std::ofstream out(path);
     out << body;
     out.close();
