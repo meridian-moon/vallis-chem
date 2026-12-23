@@ -123,11 +123,19 @@ private:
 /// one run of unobserved construct positions of a map of their chain (and component, when
 /// set), with blank insertion codes. Unobserved positions carry no author numbers, so they are
 /// counted from the nearest observed neighbour (from the one before the run when there is
-/// one), as expression tags are when a construct is built, and stay below the observed residue
-/// after the run; a header's expression-tag segments and SEQADV insertions on unobserved
-/// residues resolve this way. A residue a map names as observed is never unobserved: when
-/// the structure lacks it, a REFERENCE_RANGE with a position on it that finds no atoms, and
-/// a residue key or RESIDUE_RANGE that covers it, are unresolved, as for any absent residue.
+/// one), across a numbering jump too, and stay below the observed residue after the run.
+/// Building a construct is stricter: it numbers an internal run, to find expression tags, only
+/// when the flanking author numbers leave exactly the run's length between them. A residue key
+/// with a name must also agree with the construct: the name's one-letter code (a modified
+/// residue has its parent's, so MSE is M) must be the code at the position the key's number is
+/// counted to, or, where the numbers around the run do not leave exactly its length and so do
+/// not fix the position, a code of the run. A name without a code (nucleotides, unknown
+/// residues) and an ``X`` in the construct agree with anything. A residue key that disagrees is
+/// unresolved with ``no residue <residue>``. A header's expression-tag segments and SEQADV
+/// insertions on unobserved residues resolve this way. A residue a map names as observed is never
+/// unobserved: when the structure lacks it, a REFERENCE_RANGE with a position on it that finds no
+/// atoms, and a residue key or RESIDUE_RANGE that covers it, are unresolved, as for any absent
+/// residue.
 ///
 /// Otherwise a target is unresolved when it names an absent atom or residue, a residue name
 /// that matches no atom where it points (``residue name <name> does not match <actual>``,

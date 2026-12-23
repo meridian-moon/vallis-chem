@@ -1,5 +1,7 @@
 #include "vallis/chem/annotation/resolve.h"
 
+#include "residue_codes.h"
+#include "resolve_components.h"
 #include "vallis/chem/annotation/annotation_set.h"
 
 #include <oebio.h>
@@ -7,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -330,7 +333,8 @@ private:
         } else if (!mismatch.empty()) {
             reason = mismatch;
         } else if (OnUnobservedResidues(key.component, key.chain, key.number, key.insertion_code,
-                                        key.number, key.insertion_code)) {
+                                        key.number, key.insertion_code,
+                                        one_letter_code(key.name, {}))) {
             return true;
         } else {
             reason = "no residue " + residue_path(key);
@@ -354,9 +358,10 @@ private:
             }
         });
         if (out.size() == before) {
-            if (searched && OnUnobservedResidues(target.component, target.chain,
-                                                 target.begin_number, target.begin_insertion_code,
-                                                 target.end_number, target.end_insertion_code)) {
+            if (searched &&
+                OnUnobservedResidues(target.component, target.chain, target.begin_number,
+                                     target.begin_insertion_code, target.end_number,
+                                     target.end_insertion_code, UNKNOWN_CODE)) {
                 return true;
             }
             reason = searched ? "no residue " + range_path(target) : ConformerReason();
@@ -365,14 +370,44 @@ private:
         return true;
     }
 
+    /// The code of a residue without a known one; it agrees with every code.
+    static constexpr char UNKNOWN_CODE = 'X';
+
+    static bool CodesAgree(char a, char b) {
+        return a == b || a == UNKNOWN_CODE || b == UNKNOWN_CODE;
+    }
+
+    /// A run of unobserved construct positions with its estimated author numbers.
+    struct UnobservedRun {
+        std::string component;
+        std::int64_t low = 0;
+        std::int64_t high = 0;
+        std::string codes; ///< One-letter code of each position; the first is numbered ``low``.
+        /// False when the flanking numbers do not leave exactly the run's length, so that a
+        /// number may mean another position than the one it is counted to.
+        bool numbers_fit = true;
+
+        /// True when the residue at ``number`` can have the one-letter code ``code``.
+        bool Agrees(std::int64_t number, char code) const {
+            if (numbers_fit) {
+                return CodesAgree(codes[static_cast<std::size_t>(number - low)], code);
+            }
+            return std::any_of(codes.begin(), codes.end(),
+                               [&](char position) { return CodesAgree(position, code); });
+        }
+    };
+
     /// True when residues ``begin`` to ``end`` lie within one run of unobserved construct
     /// positions of a map of the chain (and component, when set), so they are residues the
-    /// structure lacks rather than residues it does not know. Unobserved positions have no
-    /// author numbers; they are counted from the nearest observed neighbour, as
-    /// build_construct counts expression tags, and stay below the observed residue that
-    /// follows the run.
+    /// structure lacks rather than residues it does not know, and ``code`` agrees with the
+    /// construct at ``begin``. Unobserved positions have no author numbers; they are counted
+    /// from the nearest observed neighbour, across a numbering jump too, and stay below the
+    /// observed residue that follows the run. build_construct instead leaves an internal run
+    /// unnumbered unless the flanking numbers leave exactly its length: refusing to count here
+    /// would make residues that a header names in such a run unresolved.
     bool OnUnobservedResidues(const std::string& component, const std::string& chain, int begin,
-                              char begin_insertion_code, int end, char end_insertion_code) {
+                              char begin_insertion_code, int end, char end_insertion_code,
+                              char code) {
         if (!is_blank(begin_insertion_code) || !is_blank(end_insertion_code)) {
             return false;
         }
@@ -399,7 +434,7 @@ private:
         }
         return std::any_of(runs->second.begin(), runs->second.end(), [&](const UnobservedRun& run) {
             return (component.empty() || run.component == component) && run.low <= begin &&
-                   end <= run.high;
+                   end <= run.high && run.Agrees(begin, code);
         });
     }
 
@@ -426,7 +461,10 @@ private:
                 const ResidueKey* left = first > 0 ? &residues[first - 1].key : nullptr;
                 const ResidueKey* right = end < residues.size() ? &residues[end].key : nullptr;
                 const auto length = static_cast<std::int64_t>(end - first);
-                first = end;
+                std::string codes;
+                for (; first < end; ++first) {
+                    codes += residues[first].code;
+                }
                 if (left == nullptr && right == nullptr) {
                     continue; // Nothing observed to count from.
                 }
@@ -440,11 +478,14 @@ private:
                     low = std::int64_t{right->number} - length;
                     high = std::int64_t{right->number} - 1;
                 }
+                const bool numbers_fit = left == nullptr || right == nullptr ||
+                                         std::int64_t{right->number} - left->number == length + 1;
                 if (right != nullptr) {
                     high = std::min(high, std::int64_t{right->number} - 1);
                 }
                 if (low <= high) {
-                    unobserved_runs_[map.GetChain()].push_back({map.GetComponent(), low, high});
+                    unobserved_runs_[map.GetChain()].push_back(
+                        {map.GetComponent(), low, high, std::move(codes), numbers_fit});
                 }
             }
         }
@@ -647,12 +688,6 @@ private:
         chains_;
     std::unordered_map<std::string, std::vector<AtomPosition>> component_atoms_;
     std::unordered_map<std::string, std::vector<SequenceMap>> maps_;
-    /// A run of unobserved construct positions with its estimated author numbers.
-    struct UnobservedRun {
-        std::string component;
-        std::int64_t low = 0;
-        std::int64_t high = 0;
-    };
     /// Unobserved runs of every map by chain, built on the first residue range that needs them.
     std::unordered_map<std::string, std::vector<UnobservedRun>> unobserved_runs_;
     /// Components of the residues every map names as observed, by chain and residue_order;
@@ -661,6 +696,17 @@ private:
         observed_residues_;
     bool unobserved_runs_built_ = false;
 };
+
+Resolution resolve_components(
+    const AnnotationSet& set,
+    const std::function<void(const ComponentVisitor&)>& for_each_component,
+    const ResolveOptions& options) {
+    Resolver resolver(set, true);
+    for_each_component([&](const std::string& tag, const OEChem::OEMolBase& mol) {
+        resolver.AddComponent(tag, mol);
+    });
+    return resolver.Run(options);
+}
 
 } // namespace detail
 
@@ -699,15 +745,16 @@ Resolution resolve(const AnnotationSet& set, const OEChem::OEMolBase& mol,
 
 Resolution resolve(const AnnotationSet& set, const OEBio::OEDesignUnit& du,
                    const ResolveOptions& options) {
-    detail::Resolver resolver(set, true);
     // The component molecules are read while the iterator holds them; the tables keep only
     // copied keys and indices.
-    for (OESystem::OEIter<std::pair<std::string, const OEChem::OEMolBase&>> tagged =
-             du.GetTaggedComponents(OEBio::OEDesignUnitComponents::All);
-         tagged; ++tagged) {
-        resolver.AddComponent(tagged->first, tagged->second);
-    }
-    return resolver.Run(options);
+    const auto for_each_component = [&](const detail::ComponentVisitor& visit) {
+        for (OESystem::OEIter<std::pair<std::string, const OEChem::OEMolBase&>> tagged =
+                 du.GetTaggedComponents(OEBio::OEDesignUnitComponents::All);
+             tagged; ++tagged) {
+            visit(tagged->first, tagged->second);
+        }
+    };
+    return detail::resolve_components(set, for_each_component, options);
 }
 
 } // namespace vallis::chem::annotation

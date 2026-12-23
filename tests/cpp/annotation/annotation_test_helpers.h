@@ -33,6 +33,15 @@ inline void read_test_molecule(OEChem::OEMolBase& mol, const std::string& file_n
 inline constexpr unsigned int DEFAULT_PDB_FLAVOR =
     OEChem::OEIFlavor::Generic::Default | OEChem::OEIFlavor::PDB::Default;
 
+/// Read a PDB file from tests/data keeping every alternate location.
+inline void read_with_alternate_locations(OEChem::OEMolBase& mol, const std::string& file_name) {
+    const std::string path = std::string(VALLIS_ANNOTATION_TEST_DATA_DIR) + "/" + file_name;
+    OEChem::oemolistream stream;
+    ASSERT_TRUE(stream.open(path));
+    stream.SetFlavor(OEChem::OEFormat::PDB, DEFAULT_PDB_FLAVOR | OEChem::OEIFlavor::PDB::ALTLOC);
+    ASSERT_TRUE(OEChem::OEReadMolecule(stream, mol));
+}
+
 inline void read_pdb_text(OEChem::OEMolBase& mol, const std::string& text) {
     OEChem::oemolistream stream;
     stream.SetFormat(OEChem::OEFormat::PDB);
@@ -55,6 +64,15 @@ inline std::string seqres_line(const std::vector<std::string>& names) {
         line += " " + name;
     }
     return line;
+}
+
+/// A SEQADV record of chain A for a residue the database sequence lacks.
+inline std::string seqadv_line(const std::string& name, int number, const std::string& conflict,
+                               char insertion_code = ' ') {
+    std::array<char, 96> line{};
+    std::snprintf(line.data(), line.size(), "SEQADV XXXX %3s A %4d%c UNP  %-9s %3s %5s %-21s",
+                  name.c_str(), number, insertion_code, "P00000", "", "", conflict.c_str());
+    return line.data();
 }
 
 /// A PDB record of chain A: a HEADER, the given header lines, then a few backbone atoms of each

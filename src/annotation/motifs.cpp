@@ -4,10 +4,12 @@
 #include "vallis/chem/annotation/kinds.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cstddef>
 #include <regex>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -19,8 +21,15 @@ bool is_upper(char c) { return c >= 'A' && c <= 'Z'; }
 
 bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
-[[noreturn]] void invalid_prosite(const std::string& pattern) {
-    throw std::invalid_argument("invalid PROSITE pattern: " + pattern);
+[[noreturn]] void invalid_prosite(const std::string& pattern, const std::string& reason = "") {
+    throw std::invalid_argument("invalid PROSITE pattern: " + pattern +
+                                (reason.empty() ? "" : ": " + reason));
+}
+
+/// Read a count of digits into an ``int``; false when it does not fit.
+bool read_count(const std::string& digits, int& count) {
+    const char* const end = digits.data() + digits.size();
+    return std::from_chars(digits.data(), end, count).ec == std::errc();
 }
 
 /// Translate an optional ``(n)`` or ``(n,m)`` suffix starting at ``pos``; ``pos`` ends past it.
@@ -46,11 +55,42 @@ std::string translate_repeat(const std::string& element, std::size_t& pos,
     if (!is_number(first) || (comma != std::string::npos && !is_number(second))) {
         invalid_prosite(pattern);
     }
+    // Checked here because the regular expression's own error would not name the repeat.
+    int minimum = 0;
+    int maximum = 0;
+    if (!read_count(first, minimum) || !read_count(second.empty() ? first : second, maximum)) {
+        invalid_prosite(pattern, "the repeat (" + counts + ") has a count that is too large");
+    }
+    if (minimum > maximum) {
+        invalid_prosite(pattern, "the repeat (" + counts + ") has a minimum above its maximum");
+    }
     pos = element.size();
     return "{" + counts + "}";
 }
 
-std::string translate_element(const std::string& element, const std::string& pattern) {
+/// Translate the residues between brackets or braces. A ``>`` among the residues of ``[...]``
+/// also accepts the C-terminus, so it is only valid in the pattern's last element.
+std::string translate_class(std::string letters, bool negated, bool last, bool& c_terminus,
+                            const std::string& pattern) {
+    if (letters.find('<') != std::string::npos) {
+        invalid_prosite(pattern, "'<' is not allowed inside brackets");
+    }
+    const std::size_t anchor = negated ? std::string::npos : letters.find('>');
+    c_terminus = anchor != std::string::npos;
+    if (c_terminus) {
+        if (!last) {
+            invalid_prosite(pattern, "'>' inside brackets is only allowed in the last element");
+        }
+        letters.erase(anchor, 1);
+    }
+    if (letters.empty() || !std::all_of(letters.begin(), letters.end(), is_upper)) {
+        invalid_prosite(pattern);
+    }
+    const std::string residues = (negated ? "[^" : "[") + letters + "]";
+    return c_terminus ? "(?:" + residues + "|$)" : residues;
+}
+
+std::string translate_element(const std::string& element, bool last, const std::string& pattern) {
     if (element.empty()) {
         invalid_prosite(pattern);
     }
@@ -61,17 +101,17 @@ std::string translate_element(const std::string& element, const std::string& pat
     } else if (is_upper(element[0])) {
         out = std::string(1, element[0]);
     } else if (element[0] == '[' || element[0] == '{') {
-        const char closer = element[0] == '[' ? ']' : '}';
-        const std::size_t close = element.find(closer);
-        if (close == std::string::npos || close == 1) {
+        const bool negated = element[0] == '{';
+        const std::size_t close = element.find(negated ? '}' : ']');
+        if (close == std::string::npos) {
             invalid_prosite(pattern);
         }
-        const std::string letters = element.substr(1, close - 1);
-        if (!std::all_of(letters.begin(), letters.end(), is_upper)) {
-            invalid_prosite(pattern);
-        }
-        out = (element[0] == '[' ? "[" : "[^") + letters + "]";
+        bool c_terminus = false;
+        out = translate_class(element.substr(1, close - 1), negated, last, c_terminus, pattern);
         pos = close + 1;
+        if (c_terminus && pos < element.size() && element[pos] == '(') {
+            invalid_prosite(pattern, "an element with '>' inside brackets cannot repeat");
+        }
     } else {
         invalid_prosite(pattern);
     }
@@ -173,10 +213,22 @@ void collect_chain_matches(const AnnotationSet& set, const std::string& pattern,
                            const std::regex& expression, const MotifOptions& options,
                            std::vector<Annotation>& out) {
     const std::vector<SequenceMap> maps = set.SequenceMaps();
-    const auto found = std::find_if(maps.begin(), maps.end(), [&](const SequenceMap& map) {
-        return map.GetChain() == options.chain && map.GetComponent() == options.component;
-    });
-    if (found == maps.end()) {
+    // The entity map gives matches a REFERENCE_RANGE, so it is preferred whatever the order the
+    // chain's maps were added in.
+    const SequenceMap* found = nullptr;
+    for (const SequenceMap& map : maps) {
+        if (map.GetChain() != options.chain || map.GetComponent() != options.component) {
+            continue;
+        }
+        if (is_entity_reference(map.GetReferenceId())) {
+            found = &map;
+            break;
+        }
+        if (found == nullptr) {
+            found = &map;
+        }
+    }
+    if (found == nullptr) {
         throw std::invalid_argument("no sequence map for chain " + options.chain);
     }
     const SequenceMap& map = *found;
@@ -237,7 +289,8 @@ std::string prosite_to_regex(const std::string& pattern) {
     while (true) {
         const std::size_t dash = body.find('-', begin);
         const std::size_t end = dash == std::string::npos ? body.size() : dash;
-        out += translate_element(body.substr(begin, end - begin), pattern);
+        out +=
+            translate_element(body.substr(begin, end - begin), dash == std::string::npos, pattern);
         if (dash == std::string::npos) {
             break;
         }

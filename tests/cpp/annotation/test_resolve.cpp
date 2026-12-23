@@ -1,6 +1,7 @@
 #include "vallis/chem/annotation.h"
 
 #include "annotation_test_helpers.h"
+#include "resolve_components.h"
 
 #include <gtest/gtest.h>
 
@@ -8,6 +9,8 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <fstream>
 #include <functional>
 #include <limits>
@@ -18,7 +21,12 @@
 
 namespace vallis::chem::annotation {
 
+using test::chain_a_pdb;
+using test::read_pdb_text;
 using test::read_test_molecule;
+using test::read_with_alternate_locations;
+using test::seqadv_line;
+using test::seqres_line;
 
 namespace {
 
@@ -96,16 +104,6 @@ void set_residue(OEChem::OEMolBase& mol, const std::function<void(OEChem::OEResi
             OEChem::OEAtomSetResidue(&*a, res);
         }
     }
-}
-
-void read_with_alternate_locations(OEChem::OEMolBase& mol, const std::string& file_name) {
-    const std::string path = std::string(VALLIS_ANNOTATION_TEST_DATA_DIR) + "/" + file_name;
-    OEChem::oemolistream stream;
-    ASSERT_TRUE(stream.open(path));
-    stream.SetFlavor(OEChem::OEFormat::PDB, OEChem::OEIFlavor::Generic::Default |
-                                                OEChem::OEIFlavor::PDB::Default |
-                                                OEChem::OEIFlavor::PDB::ALTLOC);
-    ASSERT_TRUE(OEChem::OEReadMolecule(stream, mol));
 }
 
 std::string read_fasta_sequence(const std::string& file_name) {
@@ -199,6 +197,81 @@ std::vector<AtomPosition> joined(std::vector<AtomPosition> first,
     first.insert(first.end(), second.begin(), second.end());
     std::sort(first.begin(), first.end());
     return first;
+}
+
+/// Remove every atom of the residues of chain A with these numbers.
+void delete_residues(OEChem::OEMolBase& mol, const std::vector<int>& numbers) {
+    std::vector<OEChem::OEAtomBase*> doomed;
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        const ResidueKey key = residue_key_of(*a);
+        if (key.chain == "A" &&
+            std::find(numbers.begin(), numbers.end(), key.number) != numbers.end()) {
+            doomed.push_back(&*a);
+        }
+    }
+    for (OEChem::OEAtomBase* a : doomed) {
+        mol.DeleteAtom(a);
+    }
+}
+
+/// A map of chain A onto a reference as long as ``codes``, every position matched. Position i
+/// is residue A:<numbers[i]>, or unobserved when that is 0.
+SequenceMap chain_a_map(const std::string& reference_id, const std::string& codes,
+                        const std::vector<int>& numbers, const std::string& component = "") {
+    std::vector<ConstructResidue> residues(codes.size());
+    for (std::size_t i = 0; i < codes.size(); ++i) {
+        residues[i].code = codes[i];
+        if (numbers[i] != 0) {
+            residues[i].observed = true;
+            residues[i].key = residue("A", numbers[i], ' ', "", component);
+        }
+    }
+    return SequenceMap(reference_id, "A", component,
+                       {{RunType::MATCH, 1, 1, static_cast<int>(codes.size())}}, residues);
+}
+
+std::vector<std::string> unresolved_text(const Resolution& resolution) {
+    std::vector<std::string> text;
+    for (const UnresolvedTarget& target : resolution.Unresolved()) {
+        text.push_back(target.annotation_id + ": " + target.reason);
+    }
+    return text;
+}
+
+ResolveOptions strict_options() {
+    ResolveOptions options;
+    options.strict = true;
+    return options;
+}
+
+/// Crambin as the protein and a copy of its residues 1 and 2 as the ligand, so both components
+/// hold A:1 and A:2.
+struct TwoComponents {
+    OEBio::OEDesignUnit du;
+    std::vector<AtomPosition> protein_1;
+    std::vector<AtomPosition> ligand_1;
+
+    TwoComponents() {
+        OEChem::OEGraphMol protein;
+        read_test_molecule(protein, "1crn.pdb");
+        OEChem::OEGraphMol ligand(protein);
+        std::vector<int> others;
+        for (int number = 3; number <= 46; ++number) {
+            others.push_back(number);
+        }
+        delete_residues(ligand, others);
+        ligand.Compress();
+        du = OEBio::OEDesignUnit(protein, ligand);
+        protein_1 = positions_where(du.GetProtein(), in_residue("A", 1), "protein");
+        ligand_1 = positions_where(du.GetLigand(), in_residue("A", 1), "ligand");
+    }
+};
+
+/// A second conformer with the coordinates of the first.
+void add_conformer(OEChem::OEMol& mol) {
+    std::vector<float> coords(static_cast<std::size_t>(mol.GetMaxAtomIdx()) * 3);
+    mol.GetCoords(coords.data());
+    ASSERT_NE(mol.NewConf(coords.data()), nullptr);
 }
 
 /// The atoms of one chain of a molecule, without waters.
@@ -656,6 +729,94 @@ TEST(Resolve, AbsentObservedResiduesInsideAnEstimatedUnobservedRunStayUnresolved
     EXPECT_THROW(resolve(set, mol, strict), std::invalid_argument);
 }
 
+TEST(Resolve, UnobservedRunComparesOneLetterCodes) {
+    // Crambin with the residues the map calls unobserved removed: G12 and S13 before A:14,
+    // then A15, M16 and a residue without a code (17) before A:18, and T19 after it.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    delete_residues(mol, {12, 13, 15, 16, 17, 19});
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "GSPAMXLT");
+    set.AddSequenceMap(chain_a_map("ref", "GSPAMXLT", {0, 0, 14, 0, 0, 0, 18, 0}));
+    const auto named = [](int number, const std::string& name) {
+        return residue("A", number, ' ', name);
+    };
+
+    // The code agrees, or one side has none: no name, a name without a code (a nucleotide, a
+    // residue no table knows), or X in the construct. MSE has the code of MET.
+    for (const ResidueKey& key :
+         {named(12, "GLY"), named(13, "SER"), named(15, "ALA"), named(16, "MET"), named(16, "MSE"),
+          named(19, "THR"), named(15, ""), named(15, "DA"), named(15, "G"), named(15, "ZZZ"),
+          named(17, "TRP")}) {
+        add_note(set, {Target::Residue(key)});
+    }
+    add_note(set, {Target::FragmentOfResidues({named(15, "ALA"), named(16, "MSE")})});
+    // A range names no residue, so there is nothing to compare.
+    add_note(set, {Target::ResidueRange("A", 15, ' ', 17, ' ')});
+    EXPECT_NO_THROW(resolve(set, mol, strict_options()));
+
+    std::vector<std::string> expected;
+    for (const ResidueKey& key : {named(12, "SER"), named(13, "GLY"), named(15, "GLY"),
+                                  named(16, "ALA"), named(15, "MSE"), named(19, "SER")}) {
+        expected.push_back(add_note(set, {Target::Residue(key)}) +
+                           ": no residue A:" + std::to_string(key.number));
+    }
+    const std::string fragment =
+        add_note(set, {Target::FragmentOfResidues({named(15, "ALA"), named(16, "GLY")})});
+    expected.push_back(fragment + ": no residue A:16");
+    EXPECT_EQ(unresolved_text(resolve(set, mol)), expected);
+}
+
+TEST(Resolve, UnobservedRunAcrossANumberingJumpComparesItsWholeRun) {
+    // Three unobserved residues between A:10 and A:20. They are counted from A:10 as 11 to 13,
+    // but the numbers leave room for nine, so any of the three may be the one a number means.
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, chain_a_pdb({}, {{"ALA", 10}, {"LEU", 20}}));
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "AGSTL");
+    set.AddSequenceMap(chain_a_map("ref", "AGSTL", {10, 0, 0, 0, 20}));
+    for (const char* name : {"GLY", "SER", "THR"}) {
+        add_note(set, {Target::Residue(residue("A", 13, ' ', name))});
+    }
+    EXPECT_NO_THROW(resolve(set, mol, strict_options()));
+    const std::string other = add_note(set, {Target::Residue(residue("A", 13, ' ', "TRP"))});
+    const std::string beyond = add_note(set, {Target::Residue(residue("A", 15, ' ', "GLY"))});
+    EXPECT_EQ(
+        unresolved_text(resolve(set, mol)),
+        (std::vector<std::string>{other + ": no residue A:13", beyond + ": no residue A:15"}));
+}
+
+TEST(Resolve, HeaderInsertionsInARunAcrossANumberingJumpStayResolved) {
+    // SEQRES ALA GLY SER THR LEU with A:10 and A:20 observed. The SEQADV names GLY 13, which
+    // counting from A:10 puts on THR.
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, chain_a_pdb({seqres_line({"ALA", "GLY", "SER", "THR", "LEU"}),
+                                    seqadv_line("GLY", 13, "CLONING ARTIFACT")},
+                                   {{"ALA", 10}, {"LEU", 20}}));
+    AnnotationSet set;
+    annotate_from_header(mol, set);
+    ASSERT_EQ(set.OfKind(KIND_VARIANT).size(), 1u);
+    EXPECT_NO_THROW(resolve(set, mol, strict_options()));
+}
+
+TEST(Resolve, HeaderInsertionsOnModifiedResiduesTheTableLacksStayResolved) {
+    // MODRES gives MLZ, an unobserved cloning artifact, the parent LYS, so the construct has K
+    // there. A resolution does not see the header, so MLZ has no code to compare.
+    std::array<char, 64> modres{};
+    std::snprintf(modres.data(), modres.size(), "MODRES XXXX %3s A %4d  %3s  %s", "MLZ", 0, "LYS",
+                  "N-METHYL-LYSINE");
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, chain_a_pdb({seqres_line({"MLZ", "GLY", "ALA", "SER"}),
+                                    seqadv_line("MLZ", 0, "CLONING ARTIFACT"), modres.data()},
+                                   {{"GLY", 1}, {"ALA", 2}, {"SER", 3}}));
+    AnnotationSet set;
+    annotate_from_header(mol, set);
+    ASSERT_EQ(set.SequenceMaps().size(), 1u);
+    ASSERT_EQ(set.SequenceMaps()[0].ConstructSequence(), "KGAS");
+    ASSERT_EQ(set.OfKind(KIND_VARIANT).size(), 1u);
+    EXPECT_NO_THROW(resolve(set, mol, strict_options()));
+}
+
 TEST(Resolve, HeaderAnnotationsOnAbsentResiduesAreNotUnresolved) {
     // 2BUK's header lists residues 1-12 of entity 1 as missing.
     OEChem::OEGraphMol buk;
@@ -803,17 +964,14 @@ TEST(Resolve, ConformerOutOfRangeIsUnresolved) {
               (std::vector<std::string>{in_range}));
 }
 
-TEST(Resolve, DesignUnitConformersAreCheckedPerComponent) {
+TEST(Resolve, DesignUnitStoresOneConformerPerComponent) {
     // OEDesignUnit keeps one conformer per component: both its constructor and
     // OEUpdateDesignUnit drop the second conformer of this protein. Every component therefore
-    // has one conformer, and the test checks conformers against the component each target
-    // searches. Should a design unit ever keep several conformers, extend this test to a
-    // protein-qualified conformer 1 that resolves.
+    // has one conformer, and conformer 1 is out of range in each. A tag the design unit lacks
+    // sets no limit, so its lookup fails for its own reason.
     OEChem::OEMol protein;
     read_test_molecule(protein, "1crn.pdb");
-    std::vector<float> coords(static_cast<std::size_t>(protein.GetMaxAtomIdx()) * 3);
-    protein.GetCoords(coords.data());
-    ASSERT_NE(protein.NewConf(coords.data()), nullptr);
+    add_conformer(protein);
     ASSERT_EQ(protein.NumConfs(), 2u);
     OEChem::OEGraphMol ligand;
     ASSERT_TRUE(OEChem::OESmilesToMol(ligand, "CCO"));
@@ -832,11 +990,14 @@ TEST(Resolve, DesignUnitConformersAreCheckedPerComponent) {
     anywhere.conformer = 0;
     Target beyond = Target::Residue(residue("A", 3));
     beyond.conformer = 1;
+    Target absent = Target::Component("cofactors");
+    absent.conformer = 1;
     const std::string in_protein = add_note(set, {protein_sg});
     const std::string protein_beyond = add_note(set, {protein_sg_1});
     const std::string in_ligand = add_note(set, {ligand_component});
     const std::string unqualified = add_note(set, {anywhere});
     const std::string out_everywhere = add_note(set, {beyond});
+    const std::string no_component = add_note(set, {absent});
     const Resolution resolution = resolve(set, du);
 
     const unsigned sg = atom_index(du.GetProtein(), "A", 3, "SG");
@@ -849,13 +1010,81 @@ TEST(Resolve, DesignUnitConformersAreCheckedPerComponent) {
     EXPECT_EQ(resolution.AtomsFor(unqualified), residue_3);
     EXPECT_TRUE(resolution.AtomsFor(in_ligand).empty());
 
-    ASSERT_EQ(resolution.Unresolved().size(), 3u);
-    EXPECT_EQ(resolution.Unresolved()[0].annotation_id, protein_beyond);
-    EXPECT_EQ(resolution.Unresolved()[0].reason, "conformer 1 out of range");
-    EXPECT_EQ(resolution.Unresolved()[1].annotation_id, in_ligand);
-    EXPECT_EQ(resolution.Unresolved()[1].reason, "conformer 1 out of range");
-    EXPECT_EQ(resolution.Unresolved()[2].annotation_id, out_everywhere);
-    EXPECT_EQ(resolution.Unresolved()[2].reason, "conformer 1 out of range");
+    EXPECT_EQ(unresolved_text(resolution),
+              (std::vector<std::string>{protein_beyond + ": conformer 1 out of range",
+                                        in_ligand + ": conformer 1 out of range",
+                                        out_everywhere + ": conformer 1 out of range",
+                                        no_component + ": no component cofactors"}));
+}
+
+TEST(Resolve, DesignUnitConformersAreCheckedPerComponent) {
+    // A protein with two conformers and a ligand with one. OEDesignUnit stores one conformer
+    // per component, so the components are given to the step under the design-unit overload. A
+    // check against the smallest count would reject conformer 1 everywhere.
+    OEChem::OEMol protein;
+    read_test_molecule(protein, "1crn.pdb");
+    add_conformer(protein);
+    ASSERT_EQ(protein.NumConfs(), 2u);
+    OEChem::OEMol ligand;
+    add_residue_atom(ligand, "LIG", 3, ' ', "SG");
+    ASSERT_EQ(ligand.NumConfs(), 1u);
+
+    const auto sg_target = [](const std::string& component) {
+        Target target = Target::Atom(atom(residue("A", 3, ' ', "", component), "SG"));
+        target.conformer = 1;
+        return target;
+    };
+    AnnotationSet set;
+    const std::string in_protein = add_note(set, {sg_target("protein")});
+    const std::string in_ligand = add_note(set, {sg_target("ligand")});
+    const std::string unqualified = add_note(set, {sg_target("")});
+    const std::string in_absent = add_note(set, {sg_target("cofactors")});
+    const Resolution resolution =
+        detail::resolve_components(set, [&](const detail::ComponentVisitor& visit) {
+            visit("protein", protein);
+            visit("ligand", ligand);
+        });
+
+    const std::vector<AtomPosition> protein_sg{{"protein", atom_index(protein, "A", 3, "SG"), 1}};
+    EXPECT_EQ(resolution.AtomsFor(in_protein), protein_sg);
+    EXPECT_EQ(resolution.AtomsFor(unqualified), protein_sg);
+    EXPECT_EQ(unresolved_text(resolution),
+              (std::vector<std::string>{in_ligand + ": conformer 1 out of range",
+                                        in_absent + ": no atom cofactors/A:3.SG"}));
+}
+
+TEST(Resolve, DesignUnitUsesTheMinimumConformerCount) {
+    // Two cofactors share the tag "cofactors", one with two conformers and one with one, in
+    // either order: a conformer resolves only when both have it.
+    OEChem::OEMol two;
+    const unsigned two_atom = add_residue_atom(two, "LIG", 1, ' ', "C1");
+    add_conformer(two);
+    ASSERT_EQ(two.NumConfs(), 2u);
+    OEChem::OEMol one;
+    add_residue_atom(one, "LIG", 2, ' ', "C1");
+    add_residue_atom(one, "LIG", 2, ' ', "C2");
+    ASSERT_EQ(one.NumConfs(), 1u);
+
+    Target first = Target::Component("cofactors");
+    first.conformer = 0;
+    Target second = Target::Residue(residue("A", 1, ' ', "", "cofactors"));
+    second.conformer = 1;
+    AnnotationSet set;
+    const std::string in_range = add_note(set, {first});
+    const std::string beyond = add_note(set, {second});
+    for (const bool two_first : {true, false}) {
+        SCOPED_TRACE(two_first);
+        const Resolution resolution =
+            detail::resolve_components(set, [&](const detail::ComponentVisitor& visit) {
+                visit("cofactors", two_first ? two : one);
+                visit("cofactors", two_first ? one : two);
+            });
+        EXPECT_EQ(resolution.AtomsFor(in_range),
+                  (std::vector<AtomPosition>{{"cofactors", two_atom, 0}, {"cofactors", 1, 0}}));
+        EXPECT_TRUE(resolution.AtomsFor(beyond).empty());
+        EXPECT_EQ(unresolved_text(resolution),
+                  (std::vector<std::string>{beyond + ": conformer 1 out of range"}));
+    }
 }
 
 TEST(Resolve, DesignUnitComponentsShareChainIds) {
@@ -918,6 +1147,67 @@ TEST(Resolve, DesignUnitComponentsShareChainIds) {
     ASSERT_EQ(resolution.Unresolved().size(), 1u);
     EXPECT_EQ(resolution.Unresolved()[0].annotation_id, absent);
     EXPECT_EQ(resolution.Unresolved()[0].reason, "no component cofactor");
+}
+
+TEST(Resolve, ReferenceRangeFiltersByComponent) {
+    const TwoComponents structure;
+    ASSERT_FALSE(structure.protein_1.empty());
+    ASSERT_FALSE(structure.ligand_1.empty());
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "TT");
+    set.AddSequenceMap(chain_a_map("ref", "TT", {1, 2}, "protein"));
+    set.AddSequenceMap(chain_a_map("ref", "TT", {1, 2}, "ligand"));
+    const auto in_component = [](const std::string& component) {
+        Target target = Target::ReferenceRange("ref", 1, 1);
+        target.component = component;
+        return target;
+    };
+    const std::string everywhere = add_note(set, {in_component("")});
+    const std::string in_protein = add_note(set, {in_component("protein")});
+    const std::string in_ligand = add_note(set, {in_component("ligand")});
+    const std::string in_absent = add_note(set, {in_component("cofactors")});
+    const Resolution resolution = resolve(set, structure.du);
+    EXPECT_EQ(resolution.AtomsFor(everywhere), joined(structure.ligand_1, structure.protein_1));
+    EXPECT_EQ(resolution.AtomsFor(in_protein), structure.protein_1);
+    EXPECT_EQ(resolution.AtomsFor(in_ligand), structure.ligand_1);
+    EXPECT_EQ(unresolved_text(resolution),
+              (std::vector<std::string>{in_absent + ": no sequence map for ref"}));
+}
+
+TEST(Resolve, TwoMapsDeduplicateAtoms) {
+    // A map without a component and one of the protein both lead to the protein's A:1.
+    const TwoComponents structure;
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "TT");
+    set.AddSequenceMap(chain_a_map("ref", "TT", {1, 2}));
+    set.AddSequenceMap(chain_a_map("ref", "TT", {1, 2}, "protein"));
+    const std::string id = add_note(set, {Target::ReferenceRange("ref", 1, 1)});
+    const Resolution resolution = resolve(set, structure.du);
+    const std::vector<AtomPosition> expected = joined(structure.ligand_1, structure.protein_1);
+    EXPECT_EQ(resolution.AtomsFor(id), expected);
+    EXPECT_EQ(resolution.AtomsFor(id, ROLE_SUBJECT), expected);
+    ASSERT_FALSE(structure.protein_1.empty());
+    EXPECT_EQ(resolution.AnnotationsOn(structure.protein_1.front()),
+              (std::vector<std::string>{id}));
+}
+
+TEST(Resolve, EmptyComponentMapOnADesignUnit) {
+    // A map without a component places its positions in every component, but is not a map of
+    // any one component.
+    const TwoComponents structure;
+    AnnotationSet set;
+    add_two_residue_reference(set, "ref", "GTT");
+    set.AddSequenceMap(chain_a_map("ref", "GTT", {0, 1, 2}));
+    const std::string first = add_note(set, {Target::ReferenceRange("ref", 2, 2)});
+    const std::string unobserved = add_note(set, {Target::ReferenceRange("ref", 1, 1)});
+    Target in_protein = Target::ReferenceRange("ref", 2, 2);
+    in_protein.component = "protein";
+    const std::string filtered = add_note(set, {in_protein});
+    const Resolution resolution = resolve(set, structure.du);
+    EXPECT_EQ(resolution.AtomsFor(first), joined(structure.ligand_1, structure.protein_1));
+    EXPECT_TRUE(resolution.AtomsFor(unobserved).empty());
+    EXPECT_EQ(unresolved_text(resolution),
+              (std::vector<std::string>{filtered + ": no sequence map for ref"}));
 }
 
 TEST(Resolve, AnnotationsOnIsALookup) {

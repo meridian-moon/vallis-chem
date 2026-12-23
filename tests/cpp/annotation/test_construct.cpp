@@ -10,9 +10,7 @@
 #include <oechem.h>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
-#include <cstdio>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -24,6 +22,7 @@ using test::chain_a_pdb;
 using test::DEFAULT_PDB_FLAVOR;
 using test::read_pdb_text;
 using test::read_test_molecule;
+using test::seqadv_line;
 using test::seqres_line;
 
 namespace {
@@ -92,10 +91,7 @@ void read_with_default_flavor(OEChem::OEMolBase& mol, const std::string& file_na
 }
 
 std::string expression_tag_line(const std::string& name, int number, char insertion_code = ' ') {
-    std::array<char, 96> line{};
-    std::snprintf(line.data(), line.size(), "SEQADV XXXX %3s A %4d%c UNP  %-9s %3s %5s %-21s",
-                  name.c_str(), number, insertion_code, "P00000", "", "", "EXPRESSION TAG");
-    return line.data();
+    return seqadv_line(name, number, "EXPRESSION TAG", insertion_code);
 }
 
 } // namespace

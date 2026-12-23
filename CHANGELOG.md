@@ -114,6 +114,19 @@
   length between the same observed residues, or without anchors, are now both
   added; the second used to be dropped. A missing residue listed under two names
   counts once instead of splitting its gap.
+- `find_motifs` and `prosite_to_regex` accept a PROSITE `>` inside the brackets of
+  the last element (`A-[ST>]`: S, T or the C-terminus). A repeat whose minimum is
+  above its maximum (`x(4,2)`) or whose count does not fit in an `int`, a `>`
+  inside the brackets of an earlier or repeated element, and a `<` inside brackets
+  raise a `ValueError` (`std::invalid_argument`) that names the problem.
+- `find_motifs` with `options.chain` searches the chain's `entity:` map when it
+  has one, so whether a match carries a reference range no longer depends on the
+  order the maps were added in.
+- `resolve` compares a named residue target, or fragment member, that falls in a
+  run of unobserved residues with the construct there: `GLY 15` where the
+  construct has an alanine is now unresolved instead of counting as absent, and
+  strict `resolve` raises for it. Names without a one-letter code, and `X` in the
+  construct, still agree with anything.
 
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`
