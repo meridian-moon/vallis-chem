@@ -664,6 +664,8 @@ Every task in this stage edits only C++ behaviour and tests; Python method names
 - [ ] **Step 4: Run the annotation suite, expect PASS**
 - [ ] **Step 5: Commit** — `fix: validate annotations at construction and widen typed accessors`
 
+Correction (2026-12-22), decision 12 (Named constructors validate), Task 22: `SegmentAnnotation::OfResidues` is the one named constructor that does not call `Validate()`. A `reference` or `fusion_partner` segment needs a source reference and range that the caller sets after construction: `src/annotation/header.cpp` (DBREF segments) and `tests/python/annotation/test_kinds.py` both build segments that way. `AnnotationSet::Add` still validates, so an incomplete segment cannot enter a set. `MissingAnnotation::Residues` has the signature `(type, count, ...)`, so the test calls `Residues("", 3, nullptr, nullptr)`. An empty Missing type string is still rejected; decision 13 covers only non-empty unknown types. Segment setters keep their `int` parameters; only the getters widen. Three existing tests now expect the constructor to throw: the VariantMissingValidation harness, `VariantAnnotation.MissingOriginIsInvalid`, and the empty-sequence case in `AnnotationSet.ReferenceLookupAndCheck`.
+
 ### Task 23: Residue keys and alternate locations
 
 **Risk tier:** standard — key ordering, hashing and query semantics
