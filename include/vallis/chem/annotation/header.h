@@ -49,10 +49,12 @@ class AnnotationSet;
 ///   anchors on the flanking observed residues. Otherwise records are grouped while their
 ///   author numbers follow one another with no observed residue between, and anchored where
 ///   exactly one gap between the chain's observed polymer residues encloses the run. A gap
-///   that several models list is added once, as the first of them places it, whatever else
-///   their lists hold; a run of other residues is a gap of its own;
+///   that several models list is added once, as the map places it when it does and else as the
+///   first of them does, whatever else their lists hold; a run of other residues is a gap of
+///   its own, even when its length and anchors equal another's;
 /// - each residue with missing atoms becomes an ``atoms`` MissingAnnotation, once when
-///   several models list the same atoms of it;
+///   several models list the same atoms of it; two residue names at one position are two
+///   residues;
 /// - each HELIX and each SHEET strand becomes a ``helix`` or ``strand`` RegionAnnotation;
 /// - each ``disulf``, ``covale`` and ``metalc`` connection becomes a ``disulfide``,
 ///   ``covalent`` or ``metal_coordination`` ConnectionAnnotation between two atoms, with the

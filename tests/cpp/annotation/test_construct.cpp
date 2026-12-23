@@ -20,7 +20,11 @@
 
 namespace vallis::chem::annotation {
 
+using test::chain_a_pdb;
+using test::DEFAULT_PDB_FLAVOR;
+using test::read_pdb_text;
 using test::read_test_molecule;
+using test::seqres_line;
 
 namespace {
 
@@ -79,11 +83,6 @@ std::string construct_codes(const Construct& construct) {
     return codes;
 }
 
-/// The PDB reader's default flavour, named so that tests whose residues share an author number
-/// do not depend on what a stream defaults to.
-constexpr unsigned int DEFAULT_PDB_FLAVOR =
-    OEChem::OEIFlavor::Generic::Default | OEChem::OEIFlavor::PDB::Default;
-
 void read_with_default_flavor(OEChem::OEMolBase& mol, const std::string& file_name) {
     const std::string path = std::string(VALLIS_ANNOTATION_TEST_DATA_DIR) + "/" + file_name;
     OEChem::oemolistream stream;
@@ -92,71 +91,11 @@ void read_with_default_flavor(OEChem::OEMolBase& mol, const std::string& file_na
     ASSERT_TRUE(OEChem::OEReadMolecule(stream, mol));
 }
 
-void read_pdb_text(OEChem::OEMolBase& mol, const std::string& text) {
-    OEChem::oemolistream stream;
-    stream.SetFormat(OEChem::OEFormat::PDB);
-    stream.SetFlavor(OEChem::OEFormat::PDB, DEFAULT_PDB_FLAVOR);
-    ASSERT_TRUE(stream.openstring(text));
-    ASSERT_TRUE(OEChem::OEReadMolecule(stream, mol));
-}
-
-struct PdbResidue {
-    std::string name;
-    int number = 0;
-    char insertion_code = ' ';
-};
-
-std::string seqres_line(const std::vector<std::string>& names) {
-    std::array<char, 32> start{};
-    std::snprintf(start.data(), start.size(), "SEQRES   1 A %4zu ", names.size());
-    std::string line = start.data();
-    for (const std::string& name : names) {
-        line += " " + name;
-    }
-    return line;
-}
-
 std::string expression_tag_line(const std::string& name, int number, char insertion_code = ' ') {
     std::array<char, 96> line{};
     std::snprintf(line.data(), line.size(), "SEQADV XXXX %3s A %4d%c UNP  %-9s %3s %5s %-21s",
                   name.c_str(), number, insertion_code, "P00000", "", "", "EXPRESSION TAG");
     return line.data();
-}
-
-/// A PDB record of chain A: a HEADER, the given header lines, then the backbone atoms N, CA,
-/// C and O of each residue, a residue without a one-letter code as HETATM.
-std::string chain_a_pdb(const std::vector<std::string>& header_lines,
-                        const std::vector<PdbResidue>& residues) {
-    std::string text =
-        "HEADER    TEST FIXTURE                            22-DEC-26   XXXX              \n";
-    for (const std::string& line : header_lines) {
-        text += line + "\n";
-    }
-    struct BackboneAtom {
-        const char* name;
-        double dx;
-        double dy;
-        const char* element;
-    };
-    constexpr std::array<BackboneAtom, 4> BACKBONE = {{{" N  ", 0.0, 0.0, "N"},
-                                                       {" CA ", 1.46, 0.0, "C"},
-                                                       {" C  ", 2.0, 1.42, "C"},
-                                                       {" O  ", 1.3, 2.4, "O"}}};
-    int serial = 0;
-    for (std::size_t i = 0; i < residues.size(); ++i) {
-        const PdbResidue& residue = residues[i];
-        const bool het = residue.name == "LIG";
-        for (const BackboneAtom& atom : BACKBONE) {
-            std::array<char, 96> line{};
-            std::snprintf(line.data(), line.size(),
-                          "%-6s%5d %-4s %3s A%4d%c   %8.3f%8.3f%8.3f  1.00  0.00          %2s",
-                          het ? "HETATM" : "ATOM", ++serial, atom.name, residue.name.c_str(),
-                          residue.number, residue.insertion_code,
-                          3.8 * static_cast<double>(i) + atom.dx, atom.dy, 0.0, atom.element);
-            text += std::string(line.data()) + "\n";
-        }
-    }
-    return text + "END\n";
 }
 
 } // namespace

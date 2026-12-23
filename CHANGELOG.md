@@ -109,7 +109,9 @@
   sequence of `X`.
 - `annotate_from_header` adds a gap that several models list once, even when
   the models' lists differ elsewhere, and a residue's missing atoms once when
-  several models list the same ones. Later models used to repeat them.
+  several models list the same ones. Later models used to repeat them. Two gaps
+  of equal length between the same observed residues, or without anchors, are
+  now both added; the second used to be dropped.
 
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`

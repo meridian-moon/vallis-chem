@@ -16,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -363,17 +364,30 @@ private:
             }
             groups[found->second].push_back(&record);
         }
+        // The groups the map can place go first, so that a gap other models list too is placed by
+        // the map and not by numbering, whatever the order of the records.
+        std::stable_partition(groups.begin(), groups.end(), [this](const auto& records) {
+            return OfMappedModel(records.front()->model);
+        });
         // The numbered runs of the models read so far. A later model often lists some or all of an
         // earlier one's gaps; matching run by run, whether the map or numbering placed the
         // earlier one, keeps one annotation per gap even when the two lists differ elsewhere.
+        // Residues are compared, not annotations: two gaps of equal length between the same
+        // observed residues have equal annotations.
         std::set<std::vector<ResidueKey>> listed;
+        std::set<std::string> mapped_chains;
         for (const auto& records : groups) {
-            const auto map = staged_.map_of_chain.find(records.front()->res.chain);
-            const bool placed_by_map = map != staged_.map_of_chain.end() &&
-                                       OfMappedModel(records.front()->model) &&
-                                       AddMissingFromMap(staged_.maps[map->second], records);
-            const std::vector<ResidueKey> observed =
-                ObservedPolymer(records.front()->model, records.front()->res.chain);
+            const std::string& chain = records.front()->res.chain;
+            const auto map = staged_.map_of_chain.find(chain);
+            const bool placed_by_map =
+                map != staged_.map_of_chain.end() && OfMappedModel(records.front()->model) &&
+                RecordsMatchMap(staged_.maps[map->second].GetResidues(), records);
+            // Records without a model number and records of the first model may both match the
+            // map; its runs are added once.
+            if (placed_by_map && mapped_chains.insert(chain).second) {
+                AddMissingFromMap(staged_.maps[map->second]);
+            }
+            const std::vector<ResidueKey> observed = ObservedPolymer(records.front()->model, chain);
             for (const std::vector<ResidueKey>& run : NumberedRuns(observed, records)) {
                 if (listed.insert(run).second && !placed_by_map) {
                     AddMissingRun(observed, run);
@@ -388,13 +402,16 @@ private:
         return model == 0 || (!header_.models.empty() && model == header_.models.front().number);
     }
 
-    /// True when each record stands, in order, for the map's next unobserved position: the same
-    /// letter, and an author number after the observed residue before the position and before
-    /// the one after it. Where those neighbours' numbers do not increase (a fusion partner
-    /// numbered from 1000 inside its host), a number past either neighbour will do.
+    /// True when the map has residues and each record stands, in order, for the map's next
+    /// unobserved position: the same letter, and an author number after the observed residue before
+    /// the position and before the one after it. Where those neighbours' numbers do not increase (a
+    /// fusion partner numbered from 1000 inside its host), a number past either neighbour will do.
     bool RecordsMatchMap(const std::vector<ConstructResidue>& residues,
                          const std::vector<const structure::MissingResidue*>& records) const {
         const std::size_t size = residues.size();
+        if (size == 0) {
+            return false;
+        }
         // The nearest observed residue before and after each position.
         std::vector<const ResidueKey*> before(size, nullptr);
         std::vector<const ResidueKey*> after(size, nullptr);
@@ -431,15 +448,11 @@ private:
         return next == records.size();
     }
 
-    /// The map's unobserved runs, when the records match its unobserved positions one for one.
+    /// The map's unobserved runs, for records that match its unobserved positions one for one.
     /// The map knows the chain order, which author numbering need not follow (a fusion's
     /// partner is often numbered from 1000), so it places the runs exactly.
-    bool AddMissingFromMap(const SequenceMap& map,
-                           const std::vector<const structure::MissingResidue*>& records) {
+    void AddMissingFromMap(const SequenceMap& map) {
         const std::vector<ConstructResidue>& residues = map.GetResidues();
-        if (residues.empty() || !RecordsMatchMap(residues, records)) {
-            return false;
-        }
         const auto size = static_cast<int>(residues.size());
         const auto observed_at = [&](int position) {
             return residues[static_cast<std::size_t>(position - 1)].observed;
@@ -470,9 +483,8 @@ private:
             Target range = Target::ReferenceRange(map.GetReferenceId(), first, last);
             range.chain = map.GetChain();
             missing.AddTarget(std::move(range));
-            FinishMissingRun(missing);
+            Finish(missing);
         }
-        return true;
     }
 
     /// The observed polymer residues of a chain in the model the records name (the first model
@@ -572,32 +584,21 @@ private:
         }
         MissingAnnotation missing = MissingAnnotation::Residues(
             segment_position, static_cast<int>(run.size()), before, after);
-        FinishMissingRun(missing);
-    }
-
-    /// Stage a run, unless it equals one already staged.
-    void FinishMissingRun(MissingAnnotation& missing) {
-        missing.SetProvenance(provenance_);
-        for (const std::size_t index : staged_missing_runs_) {
-            if (staged_.annotations[index] == missing) {
-                return;
-            }
-        }
-        staged_missing_runs_.push_back(staged_.annotations.size());
         Finish(missing);
     }
 
     void AddMissingAtoms() {
         // Each model of a multi-model entry lists its residues' missing atoms, mostly the same
-        // ones; a residue whose same atoms are already staged is not added again.
-        std::set<std::pair<ResidueKey, std::set<std::string>>> staged;
+        // ones; a residue whose same atoms are already staged is not added again. The name is
+        // compared too, which ResidueKey leaves out: two residues may share a position.
+        std::set<std::tuple<ResidueKey, std::string, std::set<std::string>>> staged;
         for (const structure::MissingAtoms& record : header_.missing_atoms) {
             if (record.atoms.empty()) {
                 continue;
             }
             const ResidueKey key = key_of(record.res);
             const std::set<std::string> atoms(record.atoms.begin(), record.atoms.end());
-            if (!staged.emplace(key, atoms).second) {
+            if (!staged.emplace(key, key.name, atoms).second) {
                 continue;
             }
             MissingAnnotation missing = MissingAnnotation::Atoms(key, record.atoms);
@@ -720,8 +721,7 @@ private:
     std::map<std::string, std::string> parents_;
     Provenance provenance_;
     Staged staged_;
-    std::set<std::string> nucleic_strands_;        ///< Strands of nucleic-acid entities.
-    std::vector<std::size_t> staged_missing_runs_; ///< Indexes of staged residue runs.
+    std::set<std::string> nucleic_strands_; ///< Strands of nucleic-acid entities.
 };
 
 } // namespace
