@@ -49,7 +49,7 @@ using namespace vallis::chem::io;
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _vallis_extract_swig_ptr(item);
+        void* p = _vallis_extract_oescalargrid(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError
@@ -78,7 +78,7 @@ using namespace vallis::chem::io;
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _vallis_extract_swig_ptr(item);
+        void* p = _vallis_extract_oescalargrid(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError

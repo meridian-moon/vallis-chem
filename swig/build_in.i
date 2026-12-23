@@ -206,7 +206,7 @@ private:
                 exhausted_ = true;
                 return;
             }
-            void* source = _vallis_is_oemolbase(item) ? _vallis_extract_swig_ptr(item) : nullptr;
+            void* source = _vallis_is_oemolbase(item) ? _vallis_extract_oemolbase(item) : nullptr;
             if (source == nullptr) {
                 vallis_set_not_a_molecule(item, next_index_);
                 Py_DECREF(item);

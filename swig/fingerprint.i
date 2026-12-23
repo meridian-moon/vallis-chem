@@ -33,25 +33,11 @@ namespace OEGraphSim {
 }
 
 %{
-static PyObject* _vallis_oe_oefingerprint_type = NULL;
-
-static bool _vallis_is_oefingerprint(PyObject* obj) {
-    if (!_vallis_oe_oefingerprint_type) {
-        PyObject* mod = PyImport_ImportModule("openeye.oegraphsim");
-        if (mod) {
-            _vallis_oe_oefingerprint_type = PyObject_GetAttrString(mod, "OEFingerPrint");
-            Py_DECREF(mod);
-        }
-        if (!_vallis_oe_oefingerprint_type) {
-            PyErr_Clear();
-            return false;
-        }
-    }
-    return PyObject_IsInstance(obj, _vallis_oe_oefingerprint_type) == 1;
-}
+DEFINE_OE_TYPE_CHECKER(oefingerprint, "openeye.oegraphsim", "OEFingerPrint",
+                       "_p_OEGraphSim__OEFingerPrint")
 %}
 
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, _vallis_is_oefingerprint, "Expected OEFingerPrint object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEGraphSim::OEFingerPrint, oefingerprint, "Expected OEFingerPrint object.")
 
 // ============================================================================
 // Include STL typemaps
