@@ -1,14 +1,15 @@
-#include "oedesalt/Desalter.h"
+#include "vallis/chem/desalt/desalter.h"
 
-#include "oedesalt/BundledPatterns.h"
-#include "oedesalt/Error.h"
+#include "vallis/chem/desalt/error.h"
+
+#include "bundled_patterns.h"
 
 #include <fstream>
 #include <istream>
 #include <sstream>
 #include <utility>
 
-namespace OEDESALT {
+namespace vallis::chem::desalt {
 namespace {
 
 // Trim leading/trailing ASCII whitespace.
@@ -23,7 +24,7 @@ std::string trim(const std::string& value) {
 
 bool is_comment_or_blank(const std::string& line) {
     const std::string trimmed = trim(line);
-    return trimmed.empty() || trimmed.rfind("//", 0) == 0 || trimmed[0] == '#';
+    return trimmed.empty() || trimmed.starts_with("//") || trimmed[0] == '#';
 }
 
 // Count heavy (non-hydrogen) atoms of a molecule.
@@ -53,9 +54,13 @@ std::vector<SaltPattern> parse_salt_patterns(std::istream& input, const std::str
         SaltPattern pattern;
         pattern.name = name;
         if (!pattern.search.Init(smarts.c_str())) {
-            throw InvalidPatternError(
-                "invalid salt SMARTS in " + source_label + ":" + std::to_string(line_number) + ": " + trimmed
-            );
+            std::string message = "invalid salt SMARTS in ";
+            message += source_label;
+            message += ':';
+            message += std::to_string(line_number);
+            message += ": ";
+            message += trimmed;
+            throw InvalidPatternError(message);
         }
         patterns.push_back(std::move(pattern));
     }
@@ -63,12 +68,13 @@ std::vector<SaltPattern> parse_salt_patterns(std::istream& input, const std::str
 }
 
 // Parse compiled patterns from an in-memory SMARTS string.
-std::vector<SaltPattern> parse_salt_patterns_string(const std::string& text, const std::string& source_label) {
+std::vector<SaltPattern> parse_salt_patterns_string(const std::string& text,
+                                                    const std::string& source_label) {
     std::istringstream input(text);
     return parse_salt_patterns(input, source_label);
 }
 
-}  // namespace
+} // namespace
 
 std::vector<SaltPattern> load_salt_patterns(const std::string& path) {
     std::ifstream input(path);
@@ -78,14 +84,20 @@ std::vector<SaltPattern> load_salt_patterns(const std::string& path) {
     return parse_salt_patterns(input, path);
 }
 
+std::vector<SaltPattern> bundled_salt_patterns() {
+    return parse_salt_patterns_string(std::string(detail::bundled_salts_text()), "<bundled salts>");
+}
+
+std::vector<SaltPattern> bundled_solvent_patterns() {
+    return parse_salt_patterns_string(std::string(detail::bundled_solvents_text()),
+                                      "<bundled solvents>");
+}
+
 Desalter::Desalter(std::vector<SaltPattern> patterns, bool aggressive)
     : patterns_(std::move(patterns)), aggressive_(aggressive) {}
 
-Desalter Desalter::FromFiles(
-    const std::string& salt_path,
-    const std::string& solvent_path,
-    bool aggressive
-) {
+Desalter Desalter::FromFiles(const std::string& salt_path, const std::string& solvent_path,
+                             bool aggressive) {
     std::vector<SaltPattern> patterns = load_salt_patterns(salt_path);
     if (!solvent_path.empty()) {
         std::vector<SaltPattern> solvents = load_salt_patterns(solvent_path);
@@ -97,11 +109,9 @@ Desalter Desalter::FromFiles(
 }
 
 Desalter Desalter::WithBundledPatterns(bool strip_solvents, bool aggressive) {
-    std::vector<SaltPattern> patterns =
-        parse_salt_patterns_string(detail::kBundledSalts, "<bundled salts>");
+    std::vector<SaltPattern> patterns = bundled_salt_patterns();
     if (strip_solvents) {
-        std::vector<SaltPattern> solvents =
-            parse_salt_patterns_string(detail::kBundledSolvents, "<bundled solvents>");
+        std::vector<SaltPattern> solvents = bundled_solvent_patterns();
         for (SaltPattern& solvent : solvents) {
             patterns.push_back(std::move(solvent));
         }
@@ -109,13 +119,9 @@ Desalter Desalter::WithBundledPatterns(bool strip_solvents, bool aggressive) {
     return Desalter(std::move(patterns), aggressive);
 }
 
-std::size_t Desalter::PatternCount() const {
-    return patterns_.size();
-}
+std::size_t Desalter::PatternCount() const { return patterns_.size(); }
 
-bool Desalter::IsAggressive() const {
-    return aggressive_;
-}
+bool Desalter::IsAggressive() const { return aggressive_; }
 
 DesaltResult Desalter::Desalt(const OEChem::OEMolBase& mol) const {
     DesaltResult result;
@@ -148,17 +154,13 @@ DesaltResult Desalter::Desalt(const OEChem::OEMolBase& mol) const {
         for (const SaltPattern& pattern : patterns_) {
             // A match whose atom count covers all heavy atoms of the component
             // means the pattern matches the ENTIRE fragment.
-            for (
-                OESystem::OEIter<OEChem::OEMatchBase> match = pattern.search.Match(component, true);
-                match;
-                ++match
-            ) {
+            for (OESystem::OEIter<OEChem::OEMatchBase> match =
+                     pattern.search.Match(component, true);
+                 match; ++match) {
                 unsigned int matched_heavies = 0;
-                for (
-                    OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> pair = match->GetAtoms();
-                    pair;
-                    ++pair
-                ) {
+                for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> pair =
+                         match->GetAtoms();
+                     pair; ++pair) {
                     if (pair->target != nullptr && pair->target->GetAtomicNum() > 1) {
                         ++matched_heavies;
                     }
@@ -184,4 +186,4 @@ DesaltResult Desalter::Desalt(const OEChem::OEMolBase& mol) const {
     return result;
 }
 
-}  // namespace OEDESALT
+} // namespace vallis::chem::desalt

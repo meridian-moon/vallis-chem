@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Check the health, io, annotation, select, fingerprint, descriptor, similarity
-# and grid modules' C++ (and the src/detail helpers they share) with
+# Check the health, io, annotation, select, fingerprint, descriptor, similarity,
+# grid and desalt modules' C++ (and the src/detail helpers they share) with
 # clang-format and clang-tidy, and check that select's parser object keeps its
 # PEGTL 3 symbols out of gemmi's tao::pegtl namespace; exit non-zero on any
 # finding.
@@ -37,6 +37,7 @@ lint_dirs=(
     include/vallis/chem/similarity.h include/vallis/chem/similarity src/similarity
     tests/cpp/similarity
     include/vallis/chem/grid.h include/vallis/chem/grid src/grid tests/cpp/grid
+    include/vallis/chem/desalt.h include/vallis/chem/desalt src/desalt tests/cpp/desalt
     include/vallis/chem/detail src/detail
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }

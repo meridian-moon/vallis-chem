@@ -1,16 +1,21 @@
-#ifndef OEDESALT_BUNDLED_PATTERNS_H
-#define OEDESALT_BUNDLED_PATTERNS_H
+/**
+ * @file bundled_patterns.h
+ * @brief The pattern files compiled into the library; private to desalt.
+ */
 
-namespace OEDESALT {
-namespace detail {
+#ifndef VALLIS_DESALT_BUNDLED_PATTERNS_H
+#define VALLIS_DESALT_BUNDLED_PATTERNS_H
 
-/// \brief Embedded default salt SMARTS (generated from salts.smarts at build time).
-extern const char* const kBundledSalts;
+#include <string_view>
 
-/// \brief Embedded default solvent SMARTS (generated from solvents.smarts at build time).
-extern const char* const kBundledSolvents;
+namespace vallis::chem::desalt::detail {
 
-}  // namespace detail
-}  // namespace OEDESALT
+/// The text of data/salts.smarts, defined in the generated bundled_patterns.cpp.
+std::string_view bundled_salts_text();
 
-#endif  // OEDESALT_BUNDLED_PATTERNS_H
+/// The text of data/solvents.smarts, defined in the generated bundled_patterns.cpp.
+std::string_view bundled_solvents_text();
+
+} // namespace vallis::chem::desalt::detail
+
+#endif // VALLIS_DESALT_BUNDLED_PATTERNS_H

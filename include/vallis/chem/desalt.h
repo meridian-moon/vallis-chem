@@ -1,12 +1,35 @@
-#ifndef OEDESALT_H
-#define OEDESALT_H
+/**
+ * @file desalt.h
+ * @brief Umbrella header for vallis-chem's desalt module.
+ *
+ * Include this header to access all desalting functionality: salt and solvent
+ * pattern loading, the bundled pattern sets and the Desalter.
+ *
+ * @code
+ * #include <vallis/chem/desalt.h>
+ *
+ * auto desalter = vallis::chem::desalt::Desalter::WithBundledPatterns();
+ * vallis::chem::desalt::DesaltResult result = desalter.Desalt(mol);
+ * @endcode
+ */
 
-// Version information
-#define OEDESALT_VERSION_MAJOR 0
-#define OEDESALT_VERSION_MINOR 1
-#define OEDESALT_VERSION_PATCH 3
+#ifndef VALLIS_DESALT_H
+#define VALLIS_DESALT_H
 
-#include "oedesalt/Error.h"
-#include "oedesalt/Desalter.h"
+// desalt shares libvallis_chem's version macros (VALLIS_CHEM_VERSION_*).
+#include "vallis/chem/io/version.h"
 
-#endif // OEDESALT_H
+/**
+ * @namespace vallis::chem::desalt
+ * @brief Removal of salt and solvent components from molecules.
+ */
+
+/**
+ * @namespace vallis::chem::desalt::detail
+ * @brief Implementation helpers; not stable API.
+ */
+
+#include "vallis/chem/desalt/desalter.h"
+#include "vallis/chem/desalt/error.h"
+
+#endif // VALLIS_DESALT_H

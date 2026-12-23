@@ -251,7 +251,7 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid desalt)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -432,6 +432,11 @@ set(VALLIS_CHEM_grid_SOURCES
     src/grid/map_io.cpp
     src/grid/symop.cpp
     src/grid/unit_cell.cpp
+)
+
+set(VALLIS_CHEM_desalt_SOURCES
+    src/desalt/bundled_patterns.cpp
+    src/desalt/desalter.cpp
 )
 
 set(VALLIS_CHEM_SOURCES)

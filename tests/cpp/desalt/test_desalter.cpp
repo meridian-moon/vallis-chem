@@ -1,17 +1,16 @@
 #include <gtest/gtest.h>
 
-#include "oedesalt/Desalter.h"
-#include "oedesalt/Error.h"
-#include "oedesalt/oedesalt.h"
+#include "vallis/chem/desalt.h"
 
 #include <oechem.h>
 
 #include <fstream>
+#include <ios>
 #include <string>
+#include <utility>
 #include <vector>
 
-namespace OEDESALT {
-namespace test {
+namespace vallis::chem::desalt::test {
 namespace {
 
 OEChem::OEGraphMol MolFromSmiles(const std::string& smiles) {
@@ -20,13 +19,11 @@ OEChem::OEGraphMol MolFromSmiles(const std::string& smiles) {
     return mol;
 }
 
-std::string CanonicalSmiles(const OEChem::OEMolBase& mol) {
-    return OEChem::OEMolToSmiles(mol);
-}
+std::string CanonicalSmiles(const OEChem::OEMolBase& mol) { return OEChem::OEMolToSmiles(mol); }
 
 // A tiny inline salt file: halide + sodium, whole-fragment convention.
 std::string WriteTempSaltFile(const std::string& body) {
-    const std::string path = std::string(::testing::TempDir()) + "/oedesalt_test_salts.smarts";
+    const std::string path = std::string(::testing::TempDir()) + "/vallis_desalt_test_salts.smarts";
     std::ofstream out(path);
     out << body;
     out.close();
@@ -44,17 +41,9 @@ const char* kMiniSolvents =
     "// mini solvent set\n"
     "O                  Water\n";
 
-Desalter MakeMiniDesalter() {
-    return Desalter(load_salt_patterns(WriteTempSaltFile(kMiniSalts)));
-}
+Desalter MakeMiniDesalter() { return Desalter(load_salt_patterns(WriteTempSaltFile(kMiniSalts))); }
 
-}  // namespace
-
-TEST(Version, MacrosDefined) {
-    EXPECT_GE(OEDESALT_VERSION_MAJOR, 0);
-    EXPECT_GE(OEDESALT_VERSION_MINOR, 0);
-    EXPECT_GE(OEDESALT_VERSION_PATCH, 0);
-}
+} // namespace
 
 TEST(Desalter, LoadsPatternsIgnoringCommentsAndBlanks) {
     const auto patterns = load_salt_patterns(WriteTempSaltFile(kMiniSalts));
@@ -104,7 +93,8 @@ TEST(Desalter, DoesNotStripCovalentHalogen) {
 
 TEST(Desalter, ChargeAgnosticStripsSodiumCation) {
     const auto result = MakeMiniDesalter().Desalt(MolFromSmiles("CC(=O)[O-].[Na+]"));
-    EXPECT_TRUE(result.mol.NumAtoms() == 0 || CanonicalSmiles(result.mol).find("Na") == std::string::npos);
+    EXPECT_TRUE(result.mol.NumAtoms() == 0 ||
+                CanonicalSmiles(result.mol).find("Na") == std::string::npos);
     EXPECT_FALSE(result.stripped_names.empty());
 }
 
@@ -128,17 +118,15 @@ TEST(Desalter, AllSaltYieldsEmptyMolecule) {
 }
 
 TEST(Desalter, SingleComponentSaltFormerSurvivesByDefault) {
-    const std::string input = "OC=O";  // formic acid, single component
+    const std::string input = "OC=O"; // formic acid, single component
     const auto result = MakeMiniDesalter().Desalt(MolFromSmiles(input));
     EXPECT_EQ(CanonicalSmiles(result.mol), CanonicalSmiles(MolFromSmiles(input)));
     EXPECT_TRUE(result.stripped_names.empty());
 }
 
 TEST(Desalter, AggressiveStripsSingleComponentSaltFormer) {
-    const auto desalter = Desalter(
-        load_salt_patterns(WriteTempSaltFile(kMiniSalts)),
-        /*aggressive=*/true
-    );
+    const auto desalter = Desalter(load_salt_patterns(WriteTempSaltFile(kMiniSalts)),
+                                   /*aggressive=*/true);
     const auto result = desalter.Desalt(MolFromSmiles("OC=O"));
     EXPECT_EQ(result.mol.NumAtoms(), 0u);
     ASSERT_EQ(result.stripped_names.size(), 1u);
@@ -154,22 +142,25 @@ TEST(Desalter, NonAggressiveStillDesaltsMultiComponentInputs) {
 
 TEST(Desalter, IsAggressiveReflectsConstruction) {
     EXPECT_FALSE(MakeMiniDesalter().IsAggressive());
-    const auto aggressive = Desalter(
-        load_salt_patterns(WriteTempSaltFile(kMiniSalts)),
-        /*aggressive=*/true
-    );
+    const auto aggressive = Desalter(load_salt_patterns(WriteTempSaltFile(kMiniSalts)),
+                                     /*aggressive=*/true);
     EXPECT_TRUE(aggressive.IsAggressive());
 }
 
 TEST(Desalter, SolventsStrippedOnlyWhenSolventFileLoaded) {
     const std::string salt_path = WriteTempSaltFile(kMiniSalts);
-    const std::string solvent_path = std::string(::testing::TempDir()) + "/oedesalt_test_solvents.smarts";
-    { std::ofstream out(solvent_path); out << kMiniSolvents; }
+    const std::string solvent_path =
+        std::string(::testing::TempDir()) + "/vallis_desalt_test_solvents.smarts";
+    {
+        std::ofstream out(solvent_path);
+        out << kMiniSolvents;
+    }
 
-    const std::string input = "c1ccncc1C(=O)NC.O";  // drug . water
+    const std::string input = "c1ccncc1C(=O)NC.O"; // drug . water
     const auto salts_only = Desalter::FromFiles(salt_path).Desalt(MolFromSmiles(input));
     EXPECT_NE(CanonicalSmiles(salts_only.mol).find('.'), std::string::npos);
-    const auto with_solvents = Desalter::FromFiles(salt_path, solvent_path).Desalt(MolFromSmiles(input));
+    const auto with_solvents =
+        Desalter::FromFiles(salt_path, solvent_path).Desalt(MolFromSmiles(input));
     EXPECT_EQ(CanonicalSmiles(with_solvents.mol).find('.'), std::string::npos);
 }
 
@@ -220,5 +211,67 @@ TEST(BundledPatterns, SolventsOffByDefaultKeepsWater) {
     EXPECT_NE(CanonicalSmiles(result.mol).find('.'), std::string::npos);
 }
 
-}  // namespace test
-}  // namespace OEDESALT
+TEST(BundledPatterns, CountsMatchThePatternFiles) {
+    EXPECT_EQ(bundled_salt_patterns().size(), 103U);
+    EXPECT_EQ(bundled_solvent_patterns().size(), 45U);
+    EXPECT_EQ(Desalter::WithBundledPatterns(true).PatternCount(), 148U);
+}
+
+TEST(BundledPatterns, CombineWithACustomSaltFile) {
+    std::vector<SaltPattern> patterns = load_salt_patterns(WriteTempSaltFile("[Cl] Chloride\n"));
+    for (SaltPattern& solvent : bundled_solvent_patterns()) {
+        patterns.push_back(std::move(solvent));
+    }
+    const auto result = Desalter(std::move(patterns)).Desalt(MolFromSmiles("c1ccncc1C(=O)NC.O.Cl"));
+    EXPECT_EQ(
+        result.stripped_names,
+        (std::vector<std::string>{"Water / hydroxide / oxide / ammonia (lone O,N)", "Chloride"}));
+}
+
+TEST(Desalter, EmptyMoleculeGivesAnEmptyResult) {
+    for (const bool aggressive : {false, true}) {
+        SCOPED_TRACE(aggressive);
+        const auto desalter = Desalter::WithBundledPatterns(false, aggressive);
+        const auto result = desalter.Desalt(OEChem::OEGraphMol());
+        EXPECT_EQ(result.mol.NumAtoms(), 0U);
+        EXPECT_TRUE(result.stripped_names.empty());
+    }
+}
+
+TEST(Desalter, ExplicitHydrogensDoNotHideACounterion) {
+    const auto desalter = Desalter::WithBundledPatterns();
+    OEChem::OEGraphMol all_explicit = MolFromSmiles("c1ccncc1C(=O)NC.Cl");
+    ASSERT_TRUE(OEChem::OEAddExplicitHydrogens(all_explicit));
+
+    for (const auto& mol : {MolFromSmiles("c1ccncc1C(=O)NC.[H]Cl"), all_explicit}) {
+        const auto result = desalter.Desalt(mol);
+        EXPECT_EQ(result.stripped_names, std::vector<std::string>{"Halides"});
+    }
+}
+
+TEST(Desalter, LoneProtonIsKept) {
+    const auto result =
+        Desalter::WithBundledPatterns().Desalt(MolFromSmiles("c1ccncc1C(=O)NC.[H+]"));
+    EXPECT_TRUE(result.stripped_names.empty());
+    EXPECT_EQ(result.mol.NumAtoms(), 11U);
+}
+
+TEST(Desalter, ReadsCrlfPatternFiles) {
+    const std::string path = std::string(::testing::TempDir()) + "/vallis_desalt_test_crlf.smarts";
+    {
+        // Binary mode, so the bytes are the same on every platform.
+        std::ofstream out(path, std::ios::binary);
+        out << "// x\r\n[Cl]  Halide\r\n";
+    }
+    const auto patterns = load_salt_patterns(path);
+    ASSERT_EQ(patterns.size(), 1U);
+    EXPECT_EQ(patterns.at(0).name, "Halide");
+}
+
+TEST(Desalter, UnnamedPatternReportsAnEmptyName) {
+    const auto desalter = Desalter(load_salt_patterns(WriteTempSaltFile("[Cl]\n")));
+    const auto result = desalter.Desalt(MolFromSmiles("c1ccncc1C(=O)NC.Cl"));
+    EXPECT_EQ(result.stripped_names, std::vector<std::string>{""});
+}
+
+} // namespace vallis::chem::desalt::test

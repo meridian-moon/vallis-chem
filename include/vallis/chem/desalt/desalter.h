@@ -1,12 +1,18 @@
-#ifndef OEDESALT_DESALTER_H
-#define OEDESALT_DESALTER_H
+/**
+ * @file desalter.h
+ * @brief Salt patterns and the Desalter.
+ */
 
+#ifndef VALLIS_DESALT_DESALTER_H
+#define VALLIS_DESALT_DESALTER_H
+
+#include <cstddef>
 #include <string>
 #include <vector>
 
 #include <oechem.h>
 
-namespace OEDESALT {
+namespace vallis::chem::desalt {
 
 /// \brief One compiled salt/solvent SMARTS pattern and its display name.
 ///
@@ -38,6 +44,12 @@ struct DesaltResult {
 ///   the file and the offending line).
 std::vector<SaltPattern> load_salt_patterns(const std::string& path);
 
+/// \brief The salt patterns compiled into the library.
+std::vector<SaltPattern> bundled_salt_patterns();
+
+/// \brief The solvent patterns compiled into the library.
+std::vector<SaltPattern> bundled_solvent_patterns();
+
 /// \brief Removes whole disconnected components that match a salt/solvent
 /// pattern set. Charge-agnostic, whole-fragment: a component is deleted iff a
 /// pattern's match covers all of its heavy atoms. Pure removal — never keeps a
@@ -64,21 +76,15 @@ public:
     /// \param solvent_path Optional solvent pattern file; appended when non-empty.
     /// \param aggressive When true, desalt single-component inputs too; when
     ///   false (default), single-component molecules are returned untouched.
-    static Desalter FromFiles(
-        const std::string& salt_path,
-        const std::string& solvent_path = "",
-        bool aggressive = false
-    );
+    static Desalter FromFiles(const std::string& salt_path, const std::string& solvent_path = "",
+                              bool aggressive = false);
 
     /// \brief Build a desalter from the compiled-in bundled SMARTS — no file
     /// needed.
     ///
     /// \param strip_solvents When true, append the embedded solvent set.
     /// \param aggressive When true, desalt single-component inputs too.
-    static Desalter WithBundledPatterns(
-        bool strip_solvents = false,
-        bool aggressive = false
-    );
+    static Desalter WithBundledPatterns(bool strip_solvents = false, bool aggressive = false);
 
     /// \brief Desalt a molecule.
     ///
@@ -100,6 +106,6 @@ private:
     bool aggressive_;
 };
 
-}  // namespace OEDESALT
+} // namespace vallis::chem::desalt
 
-#endif  // OEDESALT_DESALTER_H
+#endif // VALLIS_DESALT_DESALTER_H
