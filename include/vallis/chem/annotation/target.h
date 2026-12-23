@@ -25,6 +25,12 @@ constexpr const char* ROLE_CONTEXT = "CONTEXT";
 constexpr const char* ROLE_BEGIN = "BEGIN";
 constexpr const char* ROLE_END = "END";
 
+/// \brief Upper-case a letter insertion code and read ``'\0'`` as blank; other characters are kept.
+///
+/// Keys compare, order and hash on the normalised code, so ``10a`` and ``10A`` are one residue
+/// whichever way a key was built or edited.
+char normalize_insertion_code(char insertion_code);
+
 /// \brief Identifies a residue by chain, number and insertion code.
 ///
 /// The residue name is carried for validation and display only; it is not part
@@ -38,11 +44,14 @@ struct ResidueKey {
 
     bool operator==(const ResidueKey& other) const {
         return chain == other.chain && number == other.number &&
-               insertion_code == other.insertion_code && component == other.component;
+               normalize_insertion_code(insertion_code) ==
+                   normalize_insertion_code(other.insertion_code) &&
+               component == other.component;
     }
     bool operator<(const ResidueKey& other) const {
-        return std::tie(component, chain, number, insertion_code) <
-               std::tie(other.component, other.chain, other.number, other.insertion_code);
+        return std::make_tuple(component, chain, number, normalize_insertion_code(insertion_code)) <
+               std::make_tuple(other.component, other.chain, other.number,
+                               normalize_insertion_code(other.insertion_code));
     }
 };
 
@@ -76,6 +85,9 @@ ResidueKey residue_key_of(const OEChem::OEAtomBase& atom, const std::string& com
 AtomKey atom_key_of(const OEChem::OEAtomBase& atom, const std::string& component = "");
 
 /// \brief Sort key for a residue within a chain: 52 < 52A < 52B < 53.
+///
+/// The rank of the insertion code is 0 for blank, 1-26 for a letter in either case, and
+/// ``27 + (c & 0x7F)`` for any other character, so it lies in [0, 154].
 std::pair<int, int> residue_order(int number, char insertion_code);
 
 /// \brief The shape of a target.

@@ -688,8 +688,7 @@ TEST(Header, SymmetryRelatedConnectionsAreSkipped) {
 TEST(Header, AnnotationsResolveAgainstTheSameMolecule) {
     // Every committed fixture OEChem reads, except 1aon_trim.pdb.gz, whose coordinates were cut
     // down without its header. What stays unresolved is listed: variants on references the set
-    // does not hold, and 1AHO's disulfide between the B locations, which the default reader
-    // drops.
+    // does not hold.
     struct Case {
         const char* file;
         std::vector<std::string> unresolved;
@@ -698,7 +697,7 @@ TEST(Header, AnnotationsResolveAgainstTheSameMolecule) {
     const std::vector<Case> cases{
         {"mmcif/1a14.cif.gz", none},
         {"mmcif/1a14.pdb.gz", none},
-        {"mmcif/1aho.cif.gz", {"a9 t0: no atom A:12.SG[B]", "a9 t1: no atom A:63.SG[B]"}},
+        {"mmcif/1aho.cif.gz", none},
         {"mmcif/1aho.pdb.gz", none},
         {"mmcif/1bna.cif.gz", none},
         {"mmcif/1bna.pdb.gz", none},
@@ -749,4 +748,20 @@ TEST(Header, AnnotationsResolveAgainstTheSameMolecule) {
         }
         EXPECT_EQ(unresolved, c.unresolved) << c.file;
     }
+}
+
+TEST(Header, DisulfideOnAnAbsentAltLocIsSkipped) {
+    // 1AHO's mmCIF header has a disulfide between the B locations of 12 and 63; the default
+    // reader keeps only location A, so the record has no atoms to resolve to.
+    OEChem::OEMol mol;
+    read_test_molecule(mol, "mmcif/1aho.cif.gz");
+    const Annotated r = annotate(mol);
+    for (const Annotation& connection : r.set.OfKind(KIND_CONNECTION)) {
+        for (const Target& t : connection.GetTargets()) {
+            EXPECT_NE(t.atom.alt_loc, 'B') << connection.GetId();
+        }
+    }
+    ResolveOptions strict;
+    strict.strict = true;
+    EXPECT_NO_THROW(resolve(r.set, mol, strict));
 }

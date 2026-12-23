@@ -289,7 +289,15 @@ bool targets_residue(const Annotation& a, const ResidueKey& key,
     return false;
 }
 
-bool targets_atom(const Annotation& a, const AtomKey& key) {
+bool has_alt_loc(const AtomKey& key) { return key.alt_loc != ' ' && key.alt_loc != '\0'; }
+
+/// The same atom with a blank alternate location: an annotation on it holds for every location.
+AtomKey without_alt_loc(AtomKey key) {
+    key.alt_loc = ' ';
+    return key;
+}
+
+bool targets_exact_atom(const Annotation& a, const AtomKey& key) {
     for (const Target& t : a.GetTargets()) {
         if (t.form == TargetForm::ATOM && t.atom == key) {
             return true;
@@ -300,6 +308,31 @@ bool targets_atom(const Annotation& a, const AtomKey& key) {
         }
     }
     return false;
+}
+
+/// An atom key with an alternate location also reaches annotations on the blank location, as
+/// ForAtom does.
+bool targets_atom(const Annotation& a, const AtomKey& key) {
+    return targets_exact_atom(a, key) ||
+           (has_alt_loc(key) && targets_exact_atom(a, without_alt_loc(key)));
+}
+
+/// Serials of the annotations on the atom, including those on its blank alternate location when
+/// the key names one.
+SetIndex::Postings atom_postings(const SetIndex& index, const AtomKey& key) {
+    SetIndex::Postings serials;
+    if (const SetIndex::Postings* exact = index.ByAtom(key)) {
+        serials = *exact;
+    }
+    if (has_alt_loc(key)) {
+        if (const SetIndex::Postings* blank = index.ByAtom(without_alt_loc(key))) {
+            SetIndex::Postings joined;
+            std::set_union(serials.begin(), serials.end(), blank->begin(), blank->end(),
+                           std::back_inserter(joined));
+            serials = std::move(joined);
+        }
+    }
+    return serials;
 }
 
 bool targets_chain(const Annotation& a, const std::string& chain) {
@@ -465,7 +498,7 @@ std::vector<Annotation> AnnotationSet::Find(const Query& query) const {
         candidates.Offer(index_->BySource(query.source));
     }
     if (query.use_atom) {
-        candidates.Offer(index_->ByAtom(query.atom));
+        candidates.Offer(atom_postings(*index_, query.atom));
     }
     if (query.use_residue) {
         SetIndex::Postings merged;
@@ -524,20 +557,7 @@ std::vector<Annotation> AnnotationSet::ForAtom(const AtomKey& key) const {
     }
     // The atom index holds exactly the ATOM targets and FRAGMENT members with this key, so its
     // postings need no further check.
-    SetIndex::Postings serials;
-    if (const SetIndex::Postings* exact = index_->ByAtom(key)) {
-        serials = *exact;
-    }
-    if (key.alt_loc != ' ' && key.alt_loc != '\0') {
-        AtomKey any_location = key;
-        any_location.alt_loc = ' ';
-        if (const SetIndex::Postings* blank = index_->ByAtom(any_location)) {
-            SetIndex::Postings joined;
-            std::set_union(serials.begin(), serials.end(), blank->begin(), blank->end(),
-                           std::back_inserter(joined));
-            serials = std::move(joined);
-        }
-    }
+    const SetIndex::Postings serials = atom_postings(*index_, key);
     found.reserve(serials.size());
     for (const std::size_t serial : serials) {
         found.push_back(AtSerial(serial));

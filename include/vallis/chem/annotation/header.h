@@ -57,7 +57,8 @@ class AnnotationSet;
 ///   distance when given; other connection types are skipped, and so is a connection either of
 ///   whose partners has a symmetry operator other than the identity (``1555``, ``1_555`` or
 ///   none), since an atom target cannot name a symmetry mate and would resolve to a false bond
-///   within the molecule;
+///   within the molecule, and so is a connection naming an alternate location the molecule does
+///   not carry (the default reader keeps only the first one of an atom);
 /// - each MODRES becomes a ``modified_residue`` SiteAnnotation with the ``standard_residue``
 ///   property;
 /// - each SITE with residues becomes a SiteAnnotation labelled with the site id, of type

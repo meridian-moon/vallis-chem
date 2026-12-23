@@ -176,4 +176,33 @@ TEST(Targets, EqualityComparesEveryField) {
     EXPECT_FALSE(a == b);
 }
 
+TEST(Target, ResidueOrderIsNonNegativeForEveryInsertionCode) {
+    for (int c = 0x20; c <= 0x7E; ++c) {
+        const int rank = residue_order(10, static_cast<char>(c)).second;
+        EXPECT_GE(rank, 0) << c;
+        EXPECT_LE(rank, 154) << c;
+    }
+    EXPECT_EQ(residue_order(10, 'a'), residue_order(10, 'A'));
+    EXPECT_LT(residue_order(10, 'Z'), residue_order(10, '0'));
+    // A char with the high bit set still ranks inside the range.
+    const int high = residue_order(10, static_cast<char>(0xE9)).second;
+    EXPECT_GE(high, 0);
+    EXPECT_LE(high, 154);
+}
+
+TEST(Target, LowerCaseInsertionCodeKeysEqualUpperCase) {
+    const ResidueKey lower{"A", 10, 'a', "", ""};
+    const ResidueKey upper{"A", 10, 'A', "", ""};
+    EXPECT_TRUE(lower == upper);
+    EXPECT_FALSE(lower < upper);
+    EXPECT_FALSE(upper < lower);
+    EXPECT_EQ(std::hash<ResidueKey>{}(lower), std::hash<ResidueKey>{}(upper));
+    const AtomKey atom_lower{lower, "CA", ' '};
+    const AtomKey atom_upper{upper, "CA", ' '};
+    EXPECT_TRUE(atom_lower == atom_upper);
+    EXPECT_FALSE(atom_lower < atom_upper);
+    EXPECT_FALSE(atom_upper < atom_lower);
+    EXPECT_EQ(std::hash<AtomKey>{}(atom_lower), std::hash<AtomKey>{}(atom_upper));
+}
+
 } // namespace vallis::chem::annotation

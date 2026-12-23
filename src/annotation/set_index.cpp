@@ -38,7 +38,7 @@ std::string atom_text(const AtomKey& key) {
     text += SEPARATOR;
     text += std::to_string(r.number);
     text += SEPARATOR;
-    text += r.insertion_code;
+    text += normalize_insertion_code(r.insertion_code);
     text += SEPARATOR;
     text += key.atom_name;
     text += SEPARATOR;
@@ -121,8 +121,7 @@ const std::vector<std::size_t>* lookup(const Map& map, const Key& key) {
 } // namespace
 
 std::int64_t SetIndex::ResidueOrdinal(int number, char insertion_code) {
-    // residue_order ranks a blank code 0 and a code character c as 1 + (toupper(c) - 'A'),
-    // which spans [-64, 190] for any char; the band is wide enough to hold that rank
+    // residue_order ranks a code in [0, 154]; the band is wide enough to hold that rank
     // without spilling into a neighbouring residue number.
     constexpr std::int64_t BAND = 1024;
     constexpr std::int64_t OFFSET = 512;

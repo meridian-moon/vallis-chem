@@ -53,6 +53,20 @@
 
 ### Fixed
 
+- Annotation residue keys treat a lower-case insertion code as its upper-case
+  letter: `A:10a` and `A:10A` compare equal, hash equal and are one residue in
+  every index and range. Keys read from a molecule or from JSON store the code
+  upper-cased, so a JSON document written back carries `"A"` where it read
+  `"a"`. `residue_order` ranks every insertion code in 0 to 154, where a
+  non-letter code used to rank negative.
+- `AnnotationSet::Find` with `Query::use_atom`
+  for an atom key with an alternate location now also returns annotations on
+  the same atom with a blank alternate location, as `ForAtom` does.
+- `annotate_from_header` skips a connection record that names an alternate
+  location the molecule does not carry, such as 1AHO's disulfide between the B
+  locations when read with the default flavour, which used to make a strict
+  `resolve` throw.
+
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`
   above 2**64 - 1 raises a `ValueError` naming the argument instead of SWIG's

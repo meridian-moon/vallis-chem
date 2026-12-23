@@ -27,7 +27,7 @@ namespace structure = vallis::chem::io::structure;
 
 constexpr const char* FUSION_TAG = "fusion";
 
-char blank_code(char insertion_code) { return insertion_code == '\0' ? ' ' : insertion_code; }
+char blank_code(char insertion_code) { return normalize_insertion_code(insertion_code); }
 
 ResidueKey key_of(const structure::ResidueId& id) {
     return ResidueKey{id.chain, id.seq_num, blank_code(id.icode), id.name, ""};
@@ -598,11 +598,29 @@ private:
         }
     }
 
+    /// The atoms of the molecule that carry an alternate location, by key.
+    std::set<AtomKey> AlternateLocationAtoms() const {
+        std::set<AtomKey> keys;
+        for (OESystem::OEIter<const OEChem::OEAtomBase> atom = mol_.GetAtoms(); atom; ++atom) {
+            AtomKey key = atom_key_of(*atom);
+            if (key.alt_loc != ' ') {
+                keys.insert(std::move(key));
+            }
+        }
+        return keys;
+    }
+
     void AddConnections() {
         static const std::map<std::string, const char*> TYPES = {
             {"disulf", CONNECTION_DISULFIDE},
             {"covale", CONNECTION_COVALENT},
             {"metalc", CONNECTION_METAL_COORDINATION}};
+        // A record on an alternate location the molecule does not carry (the default reader keeps
+        // only the first one) would never resolve, so it is left out.
+        const std::set<AtomKey> alternates = AlternateLocationAtoms();
+        const auto absent = [&alternates](const AtomKey& key) {
+            return key.alt_loc != ' ' && alternates.count(key) == 0;
+        };
         for (const structure::Connection& record : header_.connections) {
             const auto type = TYPES.find(record.type);
             // A partner in a symmetry mate is not an atom of this molecule, and no target can
@@ -611,8 +629,13 @@ private:
                 !identity_symmetry(record.p2.symmetry)) {
                 continue;
             }
+            const AtomKey first = atom_of(record.p1);
+            const AtomKey second = atom_of(record.p2);
+            if (absent(first) || absent(second)) {
+                continue;
+            }
             ConnectionAnnotation connection =
-                ConnectionAnnotation::Between(type->second, atom_of(record.p1), atom_of(record.p2));
+                ConnectionAnnotation::Between(type->second, first, second);
             if (record.distance) {
                 connection.SetDistance(*record.distance);
             }

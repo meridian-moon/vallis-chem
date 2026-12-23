@@ -402,7 +402,7 @@ ResidueKey read_residue_key(const Json& j, const Path& path) {
     ResidueKey key;
     key.chain = string_field(j, path, "chain", true);
     key.number = int_field(j, path, "number", true);
-    key.insertion_code = char_field(j, path, "insertion_code");
+    key.insertion_code = normalize_insertion_code(char_field(j, path, "insertion_code"));
     key.name = string_field(j, path, "name");
     key.component = string_field(j, path, "component");
     return key;
@@ -612,7 +612,7 @@ SequenceMap read_sequence_map(const Json& j, const Path& path) {
         residue.observed = true;
         residue.key.chain = as_string(item[0], item_path.Index(0));
         residue.key.number = as_int(item[1], item_path.Index(1));
-        residue.key.insertion_code = as_char(item[2], item_path.Index(2));
+        residue.key.insertion_code = normalize_insertion_code(as_char(item[2], item_path.Index(2)));
         residue.key.name = as_string(item[3], item_path.Index(3));
     }
     if (const Json* tags = optional_field(j, "expression_tags")) {

@@ -695,3 +695,19 @@ TEST(Query, SeveralReferenceRangesOnOneReferenceAreAllIndexed) {
     EXPECT_EQ(count_at(305, 305), 0u);
     EXPECT_EQ(count_at(405, 405), 0u);
 }
+
+TEST(Query, AtomKeyWithAltLocAlsoFindsBlankAltLocAnnotations) {
+    AnnotationSet s;
+    s.Add(SiteAnnotation::Catalytic(rkey("A", 12), AtomKey{rkey("A", 12), "SG", ' '}));
+    const AtomKey with_alt_loc{rkey("A", 12), "SG", 'A'};
+    Query q;
+    q.use_atom = true;
+    q.atom = with_alt_loc;
+    EXPECT_EQ(ids_of(s.Find(q)), ids_of(s.ForAtom(with_alt_loc)));
+    EXPECT_EQ(s.Find(q).size(), 1u);
+    // The blank key does not reach an annotation on one explicit location.
+    AnnotationSet t;
+    t.Add(SiteAnnotation::Catalytic(rkey("A", 12), with_alt_loc));
+    q.atom = AtomKey{rkey("A", 12), "SG", ' '};
+    EXPECT_TRUE(t.Find(q).empty());
+}
