@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.5.0
+
+vallis-chem 0.5.0 adds the `grid` module, imported from maptitude 0.6.5
+(commit f21800c) without its history. The change is additive: no existing
+name, header or behavior changes.
+
+### Added: grid
+
+- `vallis::chem::grid` in C++ (headers under `include/vallis/chem/grid/`,
+  umbrella `vallis/chem/grid.h`) and `vallis.chem.grid` in Python (the SWIG
+  extension `_grid_ext`, interface `grid.i`). It reads and writes CCP4 and MRC
+  density maps as `OESkewGrid` objects with their ORIGIN and symmetry records,
+  interpolates density (plain and periodic, single and batch), combines and
+  scales maps, and parses symmetry operators.
+- maptitude's numerical behavior is preserved, and its pinned test values moved
+  with their tests unchanged.
+- The wheel's SDK ships grid's headers and `grid.i`, so downstream libraries
+  can `%import "grid.i"`.
+
+### Build and test
+
+- gemmi is now a test-only dependency: the `dev` extra and the CI wheel-test
+  installs carry it, for the grid tests that compare against gemmi. The
+  runtime dependencies do not change.
+- The wheel manifest check (`scripts/check_wheel.py manifest`) now requires
+  grid's files: `_grid_ext`, `_grid.py`, `grid/__init__.py`,
+  `_sdk/include/vallis/chem/grid/map_io.h` and `_sdk/swig/grid.i`.
+
 ## 0.4.0
 
 vallis-chem 0.4.0 follows the untagged 0.3.0, which added the `annotation` and

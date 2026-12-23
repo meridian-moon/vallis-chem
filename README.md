@@ -1,12 +1,12 @@
 # vallis-chem
 
 Molecule I/O, molecule health checks, atom selection, structure annotations,
-fingerprints, descriptors and similarity on the
+fingerprints, descriptors, similarity and density grids on the
 [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides seven modules in the `vallis.chem` package:
+vallis-chem provides eight modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -33,6 +33,10 @@ vallis-chem provides seven modules in the `vallis.chem` package:
   descriptors, alone or merged through one calculator.
 - **similarity** compares fingerprints and descriptor rows with scalar,
   query-to-batch (`cdist`) and SciPy-compatible condensed (`pdist`) kernels.
+- **grid** reads and writes CCP4 and MRC density maps as `OESkewGrid`
+  objects, keeps their origin and symmetry records, interpolates density
+  (periodically for a map that tiles space) and combines maps. It is imported
+  from maptitude 0.6.5.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -44,8 +48,8 @@ also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
-vallis-chem 0.4.0 is built from oeio 0.7.6, the chemistry half of oehealth
-0.4.0, oeselect 1.4.1 and oefp 0.3.0. oefp's names map to vallis-chem's in
+vallis-chem 0.5.0 is built from oeio 0.7.6, the chemistry half of oehealth
+0.4.0, oeselect 1.4.1, oefp 0.3.0 and maptitude 0.6.5. oefp's names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
 See [CHANGELOG.md](CHANGELOG.md).
 
@@ -1397,6 +1401,87 @@ mirror calls from `test_attach.cpp`, queries from `test_query.cpp`, resolution
 from `test_resolve.cpp`, the JSON options from `test_json.cpp`, the header from
 `test_header.cpp` and the alignment from `test_align.cpp`.
 
+## grid
+
+`grid` reads and writes CCP4 and MRC density maps and samples them. A map is an
+`openeye.oegrid.OESkewGrid` of float32 density, placed at the file's origin;
+the symmetry operators travel beside it as text. The module was imported from
+maptitude 0.6.5 (commit f21800c) without its history, and its numerical
+behavior is unchanged. Grids must be axis-aligned (orthorhombic): a skewed one
+raises `CellError`. Interpolation is trilinear, over the span of the nodes, and
+returns a default value outside it. The periodic functions instead wrap the
+point into a unit cell that must be a whole number of node intervals per edge.
+
+### Python
+
+```python
+from vallis.chem import grid
+
+# read_map returns a MapFile, a (grid, symops) tuple: the OESkewGrid and the
+# file's symmetry operators as newline-separated triplets ("" if none)
+density, symops = grid.read_map("tests/data/grid/1d26_2fofc.ccp4")
+operators = grid.parse_symops(symops)  # list of SymOp, 8 for this map
+
+params = grid.get_grid_params(density)  # per-axis dims, spacing and origin
+print(params.x_dim, params.y_dim, params.z_dim)  # 49 49 25
+cell = grid.get_unit_cell(density)  # a, b, c, alpha, beta, gamma
+
+# Trilinear interpolation at a Cartesian point, in Angstroms
+value = grid.interpolate_density(
+    density, params.x_origin + 1.0, params.y_origin + 1.0, params.z_origin + 1.0
+)
+# Batches take a flat [x0, y0, z0, x1, ...] list, and the periodic forms wrap
+# the point into the cell edges you pass
+point = [params.x_origin, params.y_origin, params.z_origin]
+values = grid.interpolate_density_batch(density, point, 1)
+
+# scale_map changes its grid in place; combine_maps returns a new grid
+other = grid.read_map("tests/data/grid/1d26_2fofc.ccp4").grid
+grid.scale_map(other, 2.0)
+assert grid.same_grid_geometry(density, other)
+total = grid.combine_maps(density, other, grid.MapOp.ADD)
+
+# write_map verifies the file by reading it back before it replaces the target
+grid.write_map("total.ccp4", total, symops)
+```
+
+`read_map(path, tiebreak=grid.OriginSource.ORIGIN_RECORD)` chooses which header
+record places the map when both the MRC2000 ORIGIN record and NxSTART are
+nonzero. Errors are `GridError`, `CellError` and `SymOpError`, subclasses of
+`grid.Error`. `grid.SymOp` and `grid.UnitCell` are the symmetry operator and
+unit-cell types, and `parse_symop` parses a single triplet such as
+`"-x,y+1/2,-z"`.
+
+### C++
+
+```cpp
+#include <oegrid.h>
+#include <vallis/chem/grid.h>
+
+#include <memory>
+#include <vector>
+
+using namespace vallis::chem::grid;
+
+MapFile map = read_map("tests/data/grid/1d26_2fofc.ccp4");  // grid and symops
+const std::vector<SymOp> operators = SymOp::ParseAll(map.symops);
+
+const GridParams gp = get_grid_params(*map.grid);
+const double value = interpolate_density(*map.grid, gp.x_origin + 1.0, gp.y_origin + 1.0,
+                                         gp.z_origin + 1.0);
+
+scale_map(*map.grid, 2.0);  // in place
+// combine_maps returns a heap grid that the caller owns
+std::unique_ptr<OESystem::OESkewGrid> total(
+    combine_maps(*map.grid, *map.grid, MapOp::ADD));
+
+write_map("total.ccp4", *total, map.symops);
+```
+
+Functions throw `GridError`, `CellError` or `SymOpError` (each derived from
+`std::runtime_error`; `grid/error.h`) on failure. The headers are `grid/grid.h`,
+`grid/grid_ops.h`, `grid/map_io.h`, `grid/symop.h` and `grid/unit_cell.h`.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -1463,7 +1548,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"` or `%import "annotation.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"` or `%import "annotation.i"` or `%import "grid.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -1479,7 +1564,7 @@ that version.
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity
+                                 descriptor, similarity, grid
                                  (io/version.h holds the version macros)
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
@@ -1495,7 +1580,7 @@ examples/                        Notebooks (examples/fingerprint/getting_started
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`) is a C++ namespace `vallis::chem::<module>` built into
+`similarity`, `grid`) is a C++ namespace `vallis::chem::<module>` built into
 `libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 
