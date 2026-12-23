@@ -265,6 +265,7 @@ Expected: tests pass; the grep count is 0.
   - `MmcifHandlerTest.DroppingAReaderEarlyWithAThrowingHandlerDoesNotTerminate`: install an `OEErrorHandlerImplBase` subclass whose warning handler throws; open the alt-loc-only fixture, read one record, destroy the source; assert the test process continues (no `std::terminate`) and the handler was called once.
   - `MmcifHandlerTest.FormatDescriptionNamesVallisChem`: `Lookup(".cif")->Info().description == "Macromolecular CIF (vallis-chem native)"`.
   - `CubeWriter.CommentLineNamesVallisChem`: the second line of a written cube file is `"CUBE file written by vallis-chem"`.
+    Correction (2026-12-22), Task 6: the first line, not the second. `src/io/cube_writer.cpp:153` has always written this comment as line 1 (line 2 is "OEScalarGrid volumetric data"); B58 asks only that the project name in it change, not its position.
 - [ ] **Step 2: Run, expect FAIL** — `ctest --test-dir build/debug -R 'MmcifHandlerTest|CubeWriter' --output-on-failure`
 - [ ] **Step 3: Implement**: wrap the destructor's `WarnSkipped()` in `try { ... } catch (...) {}` with a one-line comment giving decision 1's reason; drop the NOLINT and the "left open" comment; change the two strings; change the docstring to "with vallis-chem's type checks".
 - [ ] **Step 4: Run, expect PASS** (same command)
