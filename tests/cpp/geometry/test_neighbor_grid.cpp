@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <functional>
 #include <limits>
 #include <random>
@@ -43,6 +44,24 @@ std::vector<Point> random_points(std::size_t count, double edge, unsigned int se
         }
     }
     return points;
+}
+
+// Either of the two ways a caller is likely to test the distance.
+bool accepted(const Point& point, const Point& center, double reach) {
+    const double dx = point[0] - center[0];
+    const double dy = point[1] - center[1];
+    const double dz = point[2] - center[2];
+    const double squared = dx * dx + dy * dy + dz * dz;
+    return std::sqrt(squared) <= reach || squared <= reach * reach;
+}
+
+double nudged(double value, int ulps) {
+    const double toward = ulps < 0 ? -std::numeric_limits<double>::infinity()
+                                   : std::numeric_limits<double>::infinity();
+    for (int i = 0; i < std::abs(ulps); ++i) {
+        value = std::nextafter(value, toward);
+    }
+    return value;
 }
 
 } // namespace
@@ -182,6 +201,87 @@ TEST(NeighborGrid, PointsWhoseKeysRepeatAreReturnedOnce) {
             expect_superset(points, grid.Candidates(center, reach), center, reach);
         }
     }
+}
+
+// The computed distance is exactly the reach, but center - reach rounds up to
+// the next cell.
+TEST(NeighborGrid, PointRoundedOntoTheLowerEdgeOfTheReachIsACandidate) {
+    const Point point{std::nextafter(1.0, 0.0), 0.0, 0.0};
+    const Point center{2.0, 0.0, 0.0};
+    ASSERT_TRUE(accepted(point, center, 1.0));
+    EXPECT_EQ(NeighborGrid({point}, 1.0).Candidates(center, 1.0), (std::vector<std::size_t>{0}));
+}
+
+// The same on the other side: center + reach stays in the cell below the point.
+TEST(NeighborGrid, PointRoundedOntoTheUpperEdgeOfTheReachIsACandidate) {
+    const Point point{1.0, 0.0, 0.0};
+    const Point center{std::nextafter(1.0, 0.0) - 1.0, 0.0, 0.0};
+    ASSERT_TRUE(accepted(point, center, 1.0));
+    EXPECT_EQ(NeighborGrid({point}, 1.0).Candidates(center, 1.0), (std::vector<std::size_t>{0}));
+}
+
+// The squared distance underflows to zero, which a reach of 0 accepts.
+TEST(NeighborGrid, PointWhoseSquaredDistanceUnderflowsIsACandidate) {
+    const Point point{-1e-200, 0.0, 0.0};
+    const Point center{1e-200, 0.0, 0.0};
+    ASSERT_TRUE(accepted(point, center, 0.0));
+    EXPECT_EQ(NeighborGrid({point}, 1.0).Candidates(center, 0.0), (std::vector<std::size_t>{0}));
+}
+
+// Points within a few ulps of both a cell boundary and the sphere surface.
+TEST(NeighborGrid, PointsAtTheEdgeOfTheReachAreCandidates) {
+    // A fixed seed keeps the test reproducible.
+    // NOLINTNEXTLINE(bugprone-random-generator-seed)
+    std::mt19937 generator(2468U);
+    std::uniform_int_distribution<int> ulps(-4, 4);
+    std::uniform_int_distribution<int> choice(0, 5);
+    std::uniform_real_distribution<double> unit(-1.0, 1.0);
+    std::size_t tested = 0;
+    std::size_t missed = 0;
+    for (const double magnitude : {1.0, 100.0, 1e6}) {
+        for (const double cell_size : {0.1, 1.0, 1.7}) {
+            for (int trial = 0; trial < 600; ++trial) {
+                const std::array<double, 4> reaches{0.0, cell_size, 2.5 * cell_size,
+                                                    1.0 + unit(generator)};
+                const double reach = reaches[static_cast<std::size_t>(trial) % reaches.size()];
+                // Along an axis for half of the trials, diagonal for the rest.
+                Point direction{0.0, 0.0, 0.0};
+                if (trial % 2 == 0) {
+                    const int side = choice(generator);
+                    direction[static_cast<std::size_t>(side / 2)] = side % 2 == 0 ? 1.0 : -1.0;
+                } else {
+                    direction = {unit(generator), unit(generator), unit(generator)};
+                    const double length = std::hypot(direction[0], direction[1], direction[2]);
+                    for (auto& value : direction) {
+                        value /= length;
+                    }
+                }
+                Point edge{};
+                Point center{};
+                for (std::size_t axis = 0; axis < 3; ++axis) {
+                    edge[axis] = std::round(magnitude * unit(generator) / cell_size) * cell_size;
+                    center[axis] = nudged(edge[axis] - reach * direction[axis], ulps(generator));
+                }
+                std::vector<Point> points(8);
+                for (auto& point : points) {
+                    for (std::size_t axis = 0; axis < 3; ++axis) {
+                        point[axis] = nudged(edge[axis], ulps(generator));
+                    }
+                }
+                const auto found = NeighborGrid(points, cell_size).Candidates(center, reach);
+                for (std::size_t i = 0; i < points.size(); ++i) {
+                    if (accepted(points[i], center, reach)) {
+                        ++tested;
+                        if (!std::binary_search(found.begin(), found.end(), i)) {
+                            ++missed;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    EXPECT_GT(tested, 1000U);
+    EXPECT_EQ(missed, 0U) << "of " << tested << " accepted points";
 }
 
 } // namespace vallis::chem::geometry::test

@@ -25,7 +25,10 @@ public:
 
     /// \brief Indices of the points in cells overlapping the cube center +/- reach.
     ///
-    /// Every point within reach of center is included; others may be too.
+    /// Every point within reach of center is included; others may be too. This
+    /// holds for the distance as a caller computes it in double precision:
+    /// sqrt(dx*dx + dy*dy + dz*dz) <= reach, or the squared distance <=
+    /// reach * reach where that product is finite.
     /// Indices are in increasing order, without duplicates. A center with a
     /// non-finite coordinate, or a reach that is negative or not finite, gives
     /// no indices. The time taken does not grow with reach beyond the number
