@@ -206,8 +206,9 @@ TEST(MorganGeneratorTest, CountSimulationRejectsSparseAndCountSpecs) {
         static_cast<void>(gen.SparseSpec());
         FAIL() << "SparseSpec did not throw";
     } catch (const std::invalid_argument& error) {
-        EXPECT_STREQ(error.what(), "Morgan count simulation is only supported for binary "
-                                   "fingerprints.");
+        EXPECT_STREQ(error.what(),
+                     "Morgan count simulation is only supported for binary "
+                     "fingerprints.");
     }
 }
 

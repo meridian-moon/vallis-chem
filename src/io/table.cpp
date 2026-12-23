@@ -407,6 +407,8 @@ ArrowStream forward_stream(ArrowStream&& inner) {
     wrapper.get_last_error = &ForwardedStream::get_last_error;
     wrapper.release = &ForwardedStream::release;
     wrapper.private_data = state.release();
+    // The rvalue parameter marks the ownership hand-off; the struct itself is trivially copyable.
+    // NOLINTNEXTLINE(performance-move-const-arg)
     return ArrowStream(std::move(wrapper));
 }
 

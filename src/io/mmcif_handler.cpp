@@ -72,6 +72,7 @@ MmcifSource::~MmcifSource() {
     // the skip warning (out of memory, or a throwing OEThrow handler) is the smaller harm.
     try {
         WarnSkipped();
+        // NOLINTNEXTLINE(bugprone-empty-catch)
     } catch (...) {
     }
 }

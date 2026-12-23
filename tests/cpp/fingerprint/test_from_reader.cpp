@@ -542,7 +542,7 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAProducerError) {
                 return produced(record);
             } catch (...) {
                 {
-                    const std::lock_guard lock(mutex);
+                    const std::scoped_lock lock(mutex);
                     thrown = true;
                 }
                 thrown_cv.notify_all();
@@ -617,7 +617,7 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAWorkerError) {
         void Compute(chem::detail::Chunk& chunk, bool stop_at_first_failure) const override {
             if (chunk.number == FAILING_CHUNK) {
                 {
-                    const std::lock_guard lock(signal_.mutex);
+                    const std::scoped_lock lock(signal_.mutex);
                     signal_.raised = true;
                 }
                 signal_.cv.notify_all();
@@ -775,7 +775,7 @@ TEST(FromReader, TimedCheckpointRunsWhileTheCollectorWaits) {
     bool reached = false;
     int calls_when_released = 0;
     const chem::detail::Checkpoint checkpoint = [&] {
-        const std::lock_guard lock(mutex);
+        const std::scoped_lock lock(mutex);
         ++calls;
         calls_cv.notify_all();
     };
