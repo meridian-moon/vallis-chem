@@ -287,7 +287,8 @@ defines:
   `Select(mol, str)`, `Select(mol, Selection)`, anything else through
   `str()` except `None`, which raises `TypeError("selection must not be
   None")` as it does in `select`, `count`, `parse`, `selector_set`,
-  `parse_selector_set`, `str_selector_set` and `atom_bond_set`; `ResidueSelector(str)` or `ResidueSelector(set_of_selectors)`;
+  `parse_selector_set`, `str_selector_set` and `atom_bond_set`;
+  `ResidueSelector(str)` or `ResidueSelector(set_of_selectors)`;
   `HasResidueName(name, case_sensitive=False, whitespace=False)` and the same
   for `HasAtomName`. `Select` also has `get_selection()`, `get_mol()`,
   `__iter__` over its matching atoms, and `__repr__`.
