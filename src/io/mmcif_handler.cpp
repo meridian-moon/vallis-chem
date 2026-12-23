@@ -250,7 +250,9 @@ void MmcifSink::Close() {
 
 FormatInfo MmcifHandler::Info() const {
     return {
-        "mmCIF", {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"}, "Macromolecular CIF (vallis-chem native)",
+        "mmCIF",
+        {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"},
+        "Macromolecular CIF (vallis-chem native)",
         true,  // supports_read
         true,  // supports_write
         false, // supports_threaded_read

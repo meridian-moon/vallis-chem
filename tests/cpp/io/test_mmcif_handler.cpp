@@ -359,8 +359,9 @@ TEST_F(MmcifHandlerTest, DroppingAReaderEarlyWithAThrowingHandlerDoesNotTerminat
 
 TEST_F(MmcifHandlerTest, FormatDescriptionNamesVallisChem) {
     const auto path = tmpdir_ / "any.cif";
-    EXPECT_EQ(vallis::chem::io::FormatRegistry::Instance().Lookup(path.string())->Info().description,
-              "Macromolecular CIF (vallis-chem native)");
+    EXPECT_EQ(
+        vallis::chem::io::FormatRegistry::Instance().Lookup(path.string())->Info().description,
+        "Macromolecular CIF (vallis-chem native)");
 }
 
 TEST_F(MmcifHandlerTest, ConfigWarningsAreIssuedOncePerReader) {
