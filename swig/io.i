@@ -1745,7 +1745,8 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
         or a row group size that is not positive.
     :raises FormatError: If the extension is not a table extension.
     :raises FileError: If the file cannot be written, or the producer reports
-        an error while streaming.
+        an error while streaming. On POSIX it is also raised after ``path``
+        was replaced when its directory cannot be synced to disk.
 
     Example::
 
