@@ -229,6 +229,26 @@ def test_bad_on_error_value_is_value_error(on_error):
         descriptor.kallisto_bond_batch(mols, on_error=on_error)
 
 
+@pytest.mark.parametrize("option", ["threads", "chunk_size"])
+def test_count_above_the_64_bit_bound_is_value_error(option):
+    with pytest.raises(ValueError, match=option):
+        _calculator().calculate_batch([_mol("CCO")], **{option: 2**70})
+    with pytest.raises(ValueError, match=option):
+        descriptor.kallisto_bond_batch([_mol("CCO")], **{option: 2**70})
+
+
+def test_wrong_call_names_the_public_method():
+    with pytest.raises(TypeError) as info:
+        _calculator().calculate_batch()
+    assert "calculate_batch" in str(info.value)
+    assert "_calculate_batch" not in str(info.value)
+
+
+def test_build_docs_mention_the_active_conformer():
+    assert "active conformer" in descriptor.Calculator.calculate_batch.__doc__
+    assert "active conformer" in descriptor.kallisto_atom_batch.__doc__
+
+
 def test_non_molecule_item_is_type_error_even_under_skip():
     with pytest.raises(TypeError, match="item 2 is int, not an OEMolBase"):
         _calculator().calculate_batch([_mol("CCO"), _mol("CCN"), 5], on_error="skip")

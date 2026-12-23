@@ -268,18 +268,19 @@ def _from_on_bits(
 Fingerprint.from_on_bits = classmethod(_from_on_bits)
 
 
-def _batch_builder(build: Callable[..., Any], rows: str) -> tuple[Any, Any]:
+def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[Any, Any]:
     """Return the ``from_reader`` and ``from_molecules`` class methods of one batch type.
 
     :param build: The extension function that builds this batch type.
     :param rows: How a generator makes each row, for the docstring.
+    :param owner: The batch class's name, so a wrong call's TypeError names
+        ``Owner.from_reader`` rather than this factory's local function.
     """
 
     def from_reader(
         cls: Any,
         source: Any,
         generator: Any,
-        /,
         *,
         threads: int = 0,
         chunk_size: int = 256,
@@ -307,7 +308,6 @@ def _batch_builder(build: Callable[..., Any], rows: str) -> tuple[Any, Any]:
         cls: Any,
         molecules: Any,
         generator: Any,
-        /,
         *,
         threads: int = 0,
         chunk_size: int = 256,
@@ -322,17 +322,23 @@ def _batch_builder(build: Callable[..., Any], rows: str) -> tuple[Any, Any]:
             molecules, generator, threads=threads, chunk_size=chunk_size, on_error=on_error
         )
 
+    # The TypeError for a missing argument is built from __qualname__, which
+    # would otherwise be the private "_batch_builder.<locals>.from_reader".
+    for method in (from_reader, from_molecules):
+        method.__qualname__ = f"{owner}.{method.__name__}"
     return classmethod(from_reader), classmethod(from_molecules)
 
 
 Batch.from_reader, Batch.from_molecules = _batch_builder(
-    _fingerprint._dense_batch_from_source, "generator.fingerprint(mol)"
+    _fingerprint._dense_batch_from_source, "generator.fingerprint(mol)", "Batch"
 )
 SparseBatch.from_reader, SparseBatch.from_molecules = _batch_builder(
-    _fingerprint._sparse_batch_from_source, "the generator's sparse binary fingerprint"
+    _fingerprint._sparse_batch_from_source,
+    "the generator's sparse binary fingerprint",
+    "SparseBatch",
 )
 CountBatch.from_reader, CountBatch.from_molecules = _batch_builder(
-    _fingerprint._count_batch_from_source, "the generator's folded count fingerprint"
+    _fingerprint._count_batch_from_source, "the generator's folded count fingerprint", "CountBatch"
 )
 
 # ============================================================================

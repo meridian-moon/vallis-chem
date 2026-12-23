@@ -31,6 +31,12 @@
 
 ### Fixed
 
+- `fingerprint.Batch.from_reader` and its siblings take `source` and
+  `generator` by keyword as well as by position. `threads` or `chunk_size`
+  above 2**64 - 1 raises a `ValueError` naming the argument instead of SWIG's
+  `OverflowError`, a call with missing arguments names the public method in its
+  `TypeError`, and the build docstrings say that an `OEMol` in an iterable is
+  copied as its active conformer only.
 - A Morgan generator with `count_simulation` set now fails when a sparse or
   count batch build starts, with one `ValueError` (`std::invalid_argument` in
   C++), instead of skipping every record as "N of N records skipped". Count

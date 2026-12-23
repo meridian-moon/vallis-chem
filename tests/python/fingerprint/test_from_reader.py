@@ -7,8 +7,11 @@ released, KeyboardInterrupt stopping a build, and the reader handed to a build
 being refused to Python until the build is done.
 """
 
+import os
 import pickle
 import signal
+import subprocess
+import sys
 import threading
 import time
 
@@ -289,10 +292,13 @@ def test_bad_on_error_value_is_value_error(on_error):
         ({"chunk_size": -5}, ValueError),
         ({"threads": "2"}, TypeError),
         ({"chunk_size": 2.5}, TypeError),
+        ({"threads": 2**70}, ValueError),
+        ({"chunk_size": 2**70}, ValueError),
     ],
 )
 def test_bad_threads_or_chunk_size(options, error):
-    with pytest.raises(error):
+    (name,) = options
+    with pytest.raises(error, match=name):
         fingerprint.Batch.from_reader([_mol("CCO")], fingerprint.MorganGenerator(), **options)
 
 
@@ -480,3 +486,72 @@ def test_build_error_is_one_class_for_every_extension():
     err = vallis.chem.BuildError("fingerprint: record 7 failed: x", 7)
     assert err.record_index == 7
     assert str(err) == "fingerprint: record 7 failed: x"
+
+
+def test_from_reader_accepts_keywords(tmp_path):
+    path = tmp_path / "three.smi"
+    path.write_text("CCO a\nc1ccccc1 b\nCCN c\n")
+    batch = fingerprint.Batch.from_reader(
+        source=io.read(str(path)), generator=fingerprint.MorganGenerator()
+    )
+    assert batch.size == 3
+
+
+@pytest.mark.parametrize(
+    "owner", [fingerprint.Batch, fingerprint.SparseBatch, fingerprint.CountBatch]
+)
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_wrong_call_names_the_public_method(owner, method):
+    with pytest.raises(TypeError) as info:
+        getattr(owner, method)()
+    message = str(info.value)
+    assert method in message
+    assert "_batch_builder" not in message
+    assert "<locals>" not in message
+
+
+def test_build_docs_mention_the_active_conformer():
+    assert "active conformer" in fingerprint.Batch.from_reader.__doc__
+
+
+_DEADLOCK_SCRIPT = """
+import sys, time
+from openeye import oechem
+from vallis.chem import fingerprint, io
+
+
+class Handler(oechem.OEErrorHandlerImplBase):
+    seen = 0
+
+    def Msg(self, level, message):
+        if level == oechem.OEErrorLevel_Warning:
+            Handler.seen += 1
+            time.sleep(0.01)
+            oechem.OEThrow.Info("saw a warning")
+
+    def CreateCopy(self):
+        return Handler().__disown__()
+
+
+handler = Handler()
+oechem.OEThrow.SetHandlerImpl(handler, False)
+batch = fingerprint.Batch.from_reader(
+    io.read(sys.argv[1]), fingerprint.MorganGenerator(), threads=4, chunk_size=2
+)
+assert batch.size == 40, batch.size
+assert Handler.seen >= 40, Handler.seen
+"""
+
+
+def test_python_handler_warning_during_a_threaded_build_does_not_deadlock(tmp_path):
+    # Every second record is an unparsable SMILES, so the reader warns once per bad record.
+    source = tmp_path / "warns.smi"
+    source.write_text("".join(f"CCO ok{i}\nC1CC bad{i}\n" for i in range(40)))
+    result = subprocess.run(
+        [sys.executable, "-c", _DEADLOCK_SCRIPT, str(source)],
+        env=os.environ.copy(),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr

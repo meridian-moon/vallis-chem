@@ -15,6 +15,9 @@ from typing import Any
 
 __all__ = ["BuildError"]
 
+# The extension functions take these counts as 64-bit unsigned integers.
+_MAX_COUNT = 2**64 - 1
+
 # The docstring paragraphs every batch builder shares, indented for a
 # docstring whose body starts at four spaces.
 BUILD_DOC = """
@@ -30,6 +33,9 @@ BUILD_DOC = """
     thread, which takes the GIL only while it takes and copies a molecule, and
     its record indices are positions in the iterable, counting from 0. Titles
     are the molecules' titles.
+
+    An ``OEMol`` with several conformers passed in an iterable is copied as its
+    active conformer only; a reader keeps every conformer.
 
     Under ``on_error="skip"`` (the default) a molecule whose computation fails,
     or a record that cannot be read, is left out, so the batch can have fewer
@@ -48,8 +54,8 @@ BUILD_RAISES = """:raises vallis.chem.BuildError: When a record fails under
     :raises TypeError: When an item of an iterable is not an ``OEMolBase``,
         whatever ``on_error`` is.
     :raises ValueError: When ``on_error`` is neither ``"skip"`` nor ``"raise"``,
-        ``chunk_size`` is not positive, ``threads`` is negative, or ``source``
-        is a closed reader.
+        ``chunk_size`` is not positive, ``threads`` is negative, ``threads`` or
+        ``chunk_size`` exceeds 2**64 - 1, or ``source`` is a closed reader.
     :raises KeyboardInterrupt: When Ctrl-C stops the build, which happens within
         about 100 ms, after its threads have joined."""
 
@@ -90,6 +96,8 @@ def _count(name: str, value: Any, *, positive: bool) -> int:
     if isinstance(value, bool) or not isinstance(value, Integral):
         raise TypeError(f"{name} must be an integer, not {type(value).__name__}.")
     number = int(value)
+    if number > _MAX_COUNT:
+        raise ValueError(f"{name} must be at most {_MAX_COUNT}")
     if number < 0 or (positive and number == 0):
         bound = "greater than zero" if positive else "zero or greater"
         raise ValueError(f"{name} must be {bound}, got {number}.")

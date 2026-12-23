@@ -1291,6 +1291,8 @@ _calculate_batch.__doc__ = f"""Compute a schema-backed batch from a reader or mo
     {_build.BUILD_RAISES}
     """
 
+_calculate_batch.__name__ = "calculate_batch"
+_calculate_batch.__qualname__ = "Calculator.calculate_batch"
 Calculator.calculate_batch = _calculate_batch
 Calculator.schema = property(
     lambda self: self._schema_ptr(), doc="Merged, deduplicated schema of every column."
