@@ -477,7 +477,7 @@ ctest --test-dir build/debug -R '^(Desalter|BundledPatterns)\.' --output-on-fail
 
 - [ ] **Step 4: Implement.** In the multi-component path, before adding any surviving component after the first, delete all of its generic data: collect the distinct tags from `GetDataIter()` first, then call `DeleteData(tag)` for each. SD data is stored under a generic data tag, so this covers it. A comment says why: `OESubsetMol` gives every component a copy of the input's data and `OEAddMols` appends it again. Do not replace the loop with one subset of all survivors, which can reorder atoms.
 
-- [ ] **Step 5: Run BUILD, Step 3's two test commands and LINT.** Expected: 31 C++ tests pass, 0 Python tests fail, and LINT is clean.
+- [ ] **Step 5: Run BUILD, Step 3's two test commands and LINT.** Expected: 32 C++ tests pass (28 after Task 3, whose review added one, and 4 new), 0 Python tests fail, and LINT is clean.
 
 - [ ] **Step 6: Commit** as `fix: keep a desalted molecule's data once when several components survive`.
 
@@ -526,7 +526,7 @@ c++ -std=c++20 -Iinclude -I/Users/johnss51/Support/openeye/openeye/toolkits/incl
 
 - [ ] **Step 4: CHANGELOG 0.6.0,** shaped like the 0.5.0 entry: the source (oedesalt 0.1.3, commit `2cd4f51`), the module, what a caller of oedesalt must change (import, `OEDesaltError` to `DesaltError`, no `__version__`), the two new C++ functions, and the data fix.
 
-- [ ] **Step 5: BACKLOG.** Add three items: migrate oemmpa (it wraps `Desalter` in its own SWIG module, and moves from a static to the shared library); migrate oemlflow's `pre_steps/desalt.py`; and a directory given as a pattern file loads no patterns without an error on macOS, as in oedesalt.
+- [ ] **Step 5: BACKLOG.** Add four items: migrate oemmpa (it wraps `Desalter` in its own SWIG module, and moves from a static to the shared library); migrate oemlflow's `pre_steps/desalt.py`; and a directory given as a pattern file loads no patterns without an error on macOS, as in oedesalt; and a pattern file whose name is not valid UTF-8 raises `TypeError`, as `io.read` and `grid.read_map` do, because the path reaches C++ as a UTF-8 `std::string`.
 
 - [ ] **Step 6: Run the full acceptance from a clean build.** Remove the worktree's `build/debug` with `rm -rf build/debug` and run BUILD. Then run these, plus PYLINT and WHEEL, as separate background jobs:
 
