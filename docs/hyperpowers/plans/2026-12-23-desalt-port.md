@@ -276,7 +276,7 @@ diff <(grep -vE '^(//|#|$)' /private/tmp/desalt-port/oedesalt-0.1.3/python/oedes
 
   Expected: no output.
 
-- [ ] **Step 9: Run LINT and `ruff check`.** Fix findings without changing behavior.
+- [ ] **Step 9: Run LINT and `ruff check scripts/generate_desalt_patterns.py tests/python/desalt/test_generate_desalt_patterns.py`.** Fix findings without changing behavior. The other imported Python files are linted in Task 3, which ports them.
 
 - [ ] **Step 10: Commit** as `feat: build vallis::chem::desalt and its C++ tests`.
 
