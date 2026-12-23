@@ -292,6 +292,7 @@ Correction (2026-12-22), Task 7: reword B54 to keep only its untested-guard half
 - [ ] **Step 1: Write the failing tests**
   - Python `test_wrong_extension_leaves_the_producer_unconsumed`: a producer counting `__arrow_c_stream__` calls; `io.write_table("x.csv", producer)` raises `FormatError` and the count is 0; a second call with `"x.parquet"` succeeds.
   - C++ `Table.WriteLeavesTheCallersStreamUnmodified`: a raw stream with `get_last_error == nullptr` that fails; after `write_table` throws `FileError`, the caller's struct still has `get_last_error == nullptr`.
+    Correction (2026-12-22), Task 7: `ArrowStream(ArrowArrayStream&&)` already takes ownership and nulls the caller's `release` (`src/io/arrow_stream.cpp:13`), so the caller's own struct is moved-from and never observable afterwards. The test checks the struct the producer's `release` callback receives, which is the struct the old code wrote `get_last_error` into: it must still have `get_last_error == nullptr` when released.
 - [ ] **Step 2: Run, expect FAIL**
 - [ ] **Step 3: Implement**: Python `write_table` calls `_check_table_path(target)` before `__arrow_c_stream__()`; `io::write_table` moves the caller's stream into a private wrapper stream that forwards every callback and supplies `get_last_error` when the original has none, instead of writing into the caller's struct.
 - [ ] **Step 4: Run, expect PASS** — `ctest --test-dir build/debug -R Table --output-on-failure && .venv/bin/python -m pytest tests/python/io/test_table.py -q`
