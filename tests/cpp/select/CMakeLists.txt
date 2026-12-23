@@ -20,4 +20,4 @@ target_link_libraries(vallis_chem_select_tests
         Threads::Threads
 )
 
-gtest_discover_tests(vallis_chem_select_tests)
+gtest_discover_tests(vallis_chem_select_tests DISCOVERY_TIMEOUT 60)

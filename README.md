@@ -158,6 +158,9 @@ ctest --test-dir build/debug --output-on-failure
 .venv/bin/python -m pytest tests/python -q
 ```
 
+Bare `mypy` needs `--python-executable .venv/bin/python` to see numpy, click,
+rich and pytest.
+
 ### 3. Rebuild
 
 Rebuilding vallis-chem refreshes `libvallis_chem` and `_sdk/` in place.

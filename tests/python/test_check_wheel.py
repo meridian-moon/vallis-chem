@@ -60,7 +60,7 @@ def test_complete_wheel_passes(tmp_path):
     "missing",
     [
         "_sdk/include/vallis/chem/io/read.h", "_sdk/swig/openeye_typemaps.i",
-        "health/cli/__main__.py",
+        "health/cli/__main__.py", "_select.py", "_sdk/swig/select.i",
     ],
 )  # fmt: skip
 def test_missing_sdk_file_is_reported(tmp_path, missing):
@@ -69,7 +69,7 @@ def test_missing_sdk_file_is_reported(tmp_path, missing):
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
 
 
-def test_manifest_requires_select_extension(tmp_path):
+def test_manifest_requires_the_select_extension_binary(tmp_path):
     files = [f for f in COMPLETE if f != "vallis/chem/_select_ext.abi3.so"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [

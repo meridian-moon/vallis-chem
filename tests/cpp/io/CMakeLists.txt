@@ -53,4 +53,4 @@ target_include_directories(vallis_chem_io_tests PRIVATE ${gemmi_SOURCE_DIR}/incl
 target_compile_definitions(vallis_chem_io_tests PRIVATE
     VALLIS_IO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
-gtest_discover_tests(vallis_chem_io_tests)
+gtest_discover_tests(vallis_chem_io_tests DISCOVERY_TIMEOUT 60)

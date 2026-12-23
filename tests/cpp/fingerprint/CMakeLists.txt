@@ -28,4 +28,4 @@ target_link_libraries(vallis_chem_fingerprint_tests
         GTest::gtest_main
 )
 
-gtest_discover_tests(vallis_chem_fingerprint_tests)
+gtest_discover_tests(vallis_chem_fingerprint_tests DISCOVERY_TIMEOUT 60)
