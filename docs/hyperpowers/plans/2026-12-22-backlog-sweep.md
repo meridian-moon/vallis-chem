@@ -363,6 +363,8 @@ Correction (2026-12-22), Task 7: reword B54 to keep only its untested-guard half
 - [ ] **Step 3: Rebuild and run** `cmake --build --preset local && .venv/bin/python -m pytest tests/python/test_sdk.py tests/python/test_check_wheel.py tests/python/fingerprint tests/python/descriptor tests/python/similarity -q`; expect PASS. Also `grep -c "RELEASE_GIL" swig/*.i` shows one `%define` in total.
 - [ ] **Step 4: Commit** — `refactor: share the SWIG exception, GIL-release and return-copy macros`
 
+Correction (2026-12-22), Task 10: the generic `%exception` block is a macro, `%define VALLIS_DEFAULT_EXCEPTION`, in `common_in.i`, not a bare block. Each module calls it after its `%import` lines, where the old block sat. `%import "io.i"` brings io's own global `%exception` with it, and a bare block included before the imports would be replaced by that one. `common_in.i` itself is still `%include`d before the `%import` lines, so its support code is emitted into each module.
+
 ### Task 11: Shared private module for fingerprint option builders
 
 **Risk tier:** standard — moves private Python used by two packages
