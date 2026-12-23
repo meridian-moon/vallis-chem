@@ -364,32 +364,53 @@ private:
             }
             groups[found->second].push_back(&record);
         }
-        // The groups the map can place go first, so that a gap other models list too is placed by
-        // the map and not by numbering, whatever the order of the records.
-        std::stable_partition(groups.begin(), groups.end(), [this](const auto& records) {
-            return OfMappedModel(records.front()->model);
-        });
-        // The numbered runs of the models read so far. A later model often lists some or all of an
-        // earlier one's gaps; matching run by run, whether the map or numbering placed the
-        // earlier one, keeps one annotation per gap even when the two lists differ elsewhere.
+        // The map and author numbering can place the same gap, so both kinds of run are identified
+        // by their residues, with map_positions deciding which residues are neighbours. Invariant:
+        // every map run is in `listed`, and a chain's map runs are added before its first numbered
+        // run, so each gap is added once, by the map where it can, whatever the record order.
         // Residues are compared, not annotations: two gaps of equal length between the same
         // observed residues have equal annotations.
         std::set<std::vector<ResidueKey>> listed;
-        std::set<std::string> mapped_chains;
+        std::set<std::string> matched_chains;
+        std::map<ResidueKey, std::size_t> map_positions;
         for (const auto& records : groups) {
             const std::string& chain = records.front()->res.chain;
             const auto map = staged_.map_of_chain.find(chain);
-            const bool placed_by_map =
-                map != staged_.map_of_chain.end() && OfMappedModel(records.front()->model) &&
-                RecordsMatchMap(staged_.maps[map->second].GetResidues(), records);
-            // Records without a model number and records of the first model may both match the
-            // map; its runs are added once.
-            if (placed_by_map && mapped_chains.insert(chain).second) {
-                AddMissingFromMap(staged_.maps[map->second]);
+            if (map == staged_.map_of_chain.end() || !OfMappedModel(records.front()->model)) {
+                continue;
             }
-            const std::vector<ResidueKey> observed = ObservedPolymer(records.front()->model, chain);
-            for (const std::vector<ResidueKey>& run : NumberedRuns(observed, records)) {
-                if (listed.insert(run).second && !placed_by_map) {
+            const std::vector<ConstructResidue>& residues = staged_.maps[map->second].GetResidues();
+            if (!RecordsMatchMap(residues, records)) {
+                continue;
+            }
+            matched_chains.insert(chain);
+            std::size_t next = 0;
+            for (std::size_t i = 0; i < residues.size(); ++i) {
+                if (!residues[i].observed) {
+                    map_positions.emplace(key_of(records[next++]->res), i);
+                }
+            }
+            for (std::vector<ResidueKey>& run : MissingRuns({}, map_positions, records)) {
+                listed.insert(std::move(run));
+            }
+        }
+        for (const auto& records : groups) {
+            const int model = records.front()->model;
+            const std::string& chain = records.front()->res.chain;
+            if (matched_chains.erase(chain) > 0) {
+                AddMissingFromMap(staged_.maps[staged_.map_of_chain.at(chain)]);
+            }
+            const std::vector<ResidueKey> observed = ObservedPolymer(model, chain);
+            for (const std::vector<ResidueKey>& run :
+                 MissingRuns(observed, map_positions, records)) {
+                // The map's gaps are the mapped model's own, so its records cannot name another
+                // gap there, even when they list only part of one. Another model's can.
+                const bool in_map_gap =
+                    OfMappedModel(model) &&
+                    std::all_of(run.begin(), run.end(), [&](const ResidueKey& key) {
+                        return map_positions.count(key) > 0;
+                    });
+                if (listed.insert(run).second && !in_map_gap) {
                     AddMissingRun(observed, run);
                 }
             }
@@ -523,16 +544,24 @@ private:
         return keys;
     }
 
-    /// The records split into runs whose author numbers follow one another with no observed
-    /// residue between.
-    static std::vector<std::vector<ResidueKey>> NumberedRuns(
+    /// The records split into runs of neighbouring residues, each position counted once: one listed
+    /// under two residue names (microheterogeneity) is still one missing residue. Two residues with
+    /// map positions are neighbours when those are adjacent, any others when their author numbers
+    /// follow one another with no observed residue between.
+    static std::vector<std::vector<ResidueKey>> MissingRuns(
         const std::vector<ResidueKey>& observed,
+        const std::map<ResidueKey, std::size_t>& map_positions,
         const std::vector<const structure::MissingResidue*>& records) {
         std::set<std::pair<int, int>> observed_orders;
         for (const ResidueKey& key : observed) {
             observed_orders.insert(residue_order(key.number, key.insertion_code));
         }
         const auto follows = [&](const ResidueKey& previous, const ResidueKey& next) {
+            const auto previous_position = map_positions.find(previous);
+            const auto next_position = map_positions.find(next);
+            if (previous_position != map_positions.end() && next_position != map_positions.end()) {
+                return next_position->second == previous_position->second + 1;
+            }
             const auto from = residue_order(previous.number, previous.insertion_code);
             const auto to = residue_order(next.number, next.insertion_code);
             const bool next_number =
@@ -542,8 +571,13 @@ private:
                    (between == observed_orders.end() || !(*between < to));
         };
         std::vector<std::vector<ResidueKey>> runs;
+        std::set<ResidueKey> counted;
         for (const structure::MissingResidue* record : records) {
             ResidueKey key = key_of(record->res);
+            // ResidueKey compares the insertion code but not the name.
+            if (!counted.insert(key).second) {
+                continue;
+            }
             if (runs.empty() || !follows(runs.back().back(), key)) {
                 runs.emplace_back();
             }

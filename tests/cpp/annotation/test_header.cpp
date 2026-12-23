@@ -626,11 +626,31 @@ std::vector<std::string> seqres_and_missing_lines(
     for (const structure::MissingResidue& record : records) {
         const std::string model = record.model == 0 ? "" : std::to_string(record.model);
         std::array<char, 48> line{};
-        std::snprintf(line.data(), line.size(), "REMARK 465 %3s %3s A %5d", model.c_str(),
-                      record.res.name.c_str(), record.res.seq_num);
+        std::snprintf(line.data(), line.size(), "REMARK 465 %3s %3s A %5d%c", model.c_str(),
+                      record.res.name.c_str(), record.res.seq_num, record.res.icode);
         lines.emplace_back(line.data());
     }
     return lines;
+}
+
+/// The (begin, end) entity positions of each residues MissingAnnotation, in order; (0, 0) for one
+/// placed by numbering.
+std::vector<std::pair<int, int>> missing_ranges(const AnnotationSet& set) {
+    std::vector<std::pair<int, int>> ranges;
+    for (const Annotation& a : set.OfKind(KIND_MISSING, MISSING_RESIDUES)) {
+        const Target range = reference_range(a);
+        ranges.emplace_back(range.begin, range.end);
+    }
+    return ranges;
+}
+
+/// The lengths of the residues MissingAnnotations, in order.
+std::vector<int> missing_lengths(const AnnotationSet& set) {
+    std::vector<int> lengths;
+    for (const Annotation& a : set.OfKind(KIND_MISSING, MISSING_RESIDUES)) {
+        lengths.push_back(MissingAnnotation::FromAnnotation(a).GetLength());
+    }
+    return lengths;
 }
 
 } // namespace
@@ -813,6 +833,88 @@ TEST(Header, AGapTheMapPlacesIsAddedOnceWhateverTheRecordOrder) {
     const std::vector<Annotation> once = both.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
     ASSERT_EQ(once.size(), 1U);
     expect_c_terminal_from_map(once[0]);
+}
+
+TEST(Header, PartialUnnumberedRecordsDoNotRepeatTheMapsGaps) {
+    // The map has the gaps 2-3 and 6-7. Model 1's records list both and match it; the records
+    // without a model number list only some of them, so numbering alone would place those.
+    const std::vector<std::string> sequence = {"ALA", "GLY", "SER", "THR",
+                                               "LEU", "VAL", "ALA", "GLY"};
+    const std::vector<PdbResidue> observed = {{"ALA", 1}, {"THR", 4}, {"LEU", 5}, {"GLY", 8}};
+    const auto records_of = [&](int model, const std::vector<int>& numbers) {
+        std::vector<structure::MissingResidue> records;
+        records.reserve(numbers.size());
+        for (const int number : numbers) {
+            records.push_back(
+                missing_record(model, number, sequence.at(static_cast<std::size_t>(number) - 1)));
+        }
+        return records;
+    };
+    // The last list holds one residue of a gap: with no model number it is still model 1's gap.
+    for (const std::vector<int>& numbers : std::vector<std::vector<int>>{{2, 3}, {6, 7}, {3}}) {
+        for (const bool partial_first : {true, false}) {
+            SCOPED_TRACE(std::to_string(numbers.front()) + (partial_first ? " first" : " last"));
+            const std::vector<structure::MissingResidue> partial = records_of(0, numbers);
+            const std::vector<structure::MissingResidue> complete = records_of(1, {2, 3, 6, 7});
+            std::vector<structure::MissingResidue> records = partial_first ? partial : complete;
+            const auto& rest = partial_first ? complete : partial;
+            records.insert(records.end(), rest.begin(), rest.end());
+            const Annotated r = annotate_pdb_text(
+                chain_a_pdb(seqres_and_missing_lines(sequence, records), observed));
+            EXPECT_EQ(missing_ranges(r.set), (std::vector<std::pair<int, int>>{{2, 3}, {6, 7}}));
+            EXPECT_EQ(missing_lengths(r.set), (std::vector<int>{2, 2}));
+        }
+    }
+}
+
+TEST(Header, MapGapsThatNumberingJoinsOrSplitsAreNotRepeated) {
+    // THR A 1001 sits between two gaps numbered 2-3 and 4-5, which numbering alone reads as one
+    // run; the gap after TRP A 8 is numbered 9 and 20, which numbering reads as two.
+    const std::vector<std::string> sequence = {"ALA", "GLY", "SER", "THR", "LEU",
+                                               "VAL", "TRP", "PHE", "TYR"};
+    const std::vector<PdbResidue> observed = {{"ALA", 1}, {"THR", 1001}, {"TRP", 8}};
+    const std::vector<structure::MissingResidue> complete = {
+        missing_record(1, 2, "GLY"), missing_record(1, 3, "SER"), missing_record(1, 4, "LEU"),
+        missing_record(1, 5, "VAL"), missing_record(1, 9, "PHE"), missing_record(1, 20, "TYR")};
+    const std::vector<std::pair<int, int>> gaps = {{2, 3}, {5, 6}, {8, 9}};
+    // Records without a model number and records of model 2 (which has its own copy of the
+    // coordinates) each list the first and last gap only.
+    for (const int model : {0, 2}) {
+        for (const bool partial_first : {true, false}) {
+            SCOPED_TRACE(std::to_string(model) + (partial_first ? " first" : " last"));
+            const std::vector<structure::MissingResidue> partial = {
+                missing_record(model, 2, "GLY"), missing_record(model, 3, "SER"),
+                missing_record(model, 9, "PHE"), missing_record(model, 20, "TYR")};
+            std::vector<structure::MissingResidue> records = partial_first ? partial : complete;
+            const auto& rest = partial_first ? complete : partial;
+            records.insert(records.end(), rest.begin(), rest.end());
+            const Annotated r = annotate_pdb_text(
+                chain_a_pdb(seqres_and_missing_lines(sequence, records), observed, 2));
+            EXPECT_EQ(missing_ranges(r.set), gaps);
+        }
+    }
+}
+
+TEST(Header, AMissingPositionListedUnderTwoNamesCountsOnce) {
+    // Microheterogeneity: residue 3 is listed as SER and as THR, inside the one gap 2-4.
+    const std::vector<std::string> sequence = {"ALA", "GLY", "SER", "THR", "LEU"};
+    const std::vector<PdbResidue> observed = {{"ALA", 1}, {"LEU", 5}};
+    const Annotated variants = annotate_pdb_text(
+        chain_a_pdb(seqres_and_missing_lines(
+                        sequence, {missing_record(0, 2, "GLY"), missing_record(0, 3, "SER"),
+                                   missing_record(0, 3, "THR"), missing_record(0, 4, "THR")}),
+                    observed));
+    EXPECT_EQ(missing_lengths(variants.set), (std::vector<int>{3}));
+
+    // Residues 3 and 3A share a number but not an insertion code, so they are two residues.
+    structure::MissingResidue inserted = missing_record(0, 3, "THR");
+    inserted.res.icode = 'A';
+    const Annotated insertion = annotate_pdb_text(
+        chain_a_pdb(seqres_and_missing_lines(
+                        sequence, {missing_record(0, 2, "GLY"), missing_record(0, 3, "SER"),
+                                   inserted, missing_record(0, 4, "THR")}),
+                    observed));
+    EXPECT_EQ(missing_lengths(insertion.set), (std::vector<int>{4}));
 }
 
 TEST(Header, MissingAtomsOfTwoNamesAtOnePositionAreBothKept) {
