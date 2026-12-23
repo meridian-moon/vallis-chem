@@ -253,32 +253,81 @@ void remove_temporary(const std::string& temporary) {
 }
 
 #ifndef _WIN32
-/// Flush the directory holding `path` to disk, so a rename into it survives
-/// a crash. Failures are ignored: the new file is already in place, which a
-/// reported error would contradict, and some file systems refuse to sync a
-/// directory. Either way the file under `path` is a complete table, old or
-/// new. Building the directory's path can throw bad_alloc, so the body is
-/// wrapped to keep that promise too.
-void sync_directory_of(const std::string& path) noexcept {
+/// Errors the tests inject into the directory sync after a rename (0 for
+/// none), set through the test namespace below. A real failure of either call
+/// cannot be provoked portably from a test.
+std::atomic<int> injected_directory_open_error{0};
+std::atomic<int> injected_directory_sync_error{0};
+
+/// open(2) a directory for fsync, retrying on EINTR. Returns -1 with errno set
+/// on failure.
+int open_directory(const char* directory) noexcept {
+    if (const int injected = injected_directory_open_error.load(); injected != 0) {
+        errno = injected;
+        return -1;
+    }
+    int descriptor = -1;
+    do {
+        descriptor = ::open(directory, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    } while (descriptor == -1 && errno == EINTR);
+    return descriptor;
+}
+
+/// fsync(2) a descriptor, retrying on EINTR. Returns -1 with errno set on
+/// failure.
+int sync_descriptor(int descriptor) noexcept {
+    if (const int injected = injected_directory_sync_error.load(); injected != 0) {
+        errno = injected;
+        return -1;
+    }
+    int result = -1;
+    do {
+        result = ::fsync(descriptor);
+    } while (result == -1 && errno == EINTR);
+    return result;
+}
+
+/// Throw the FileError for a directory sync that failed after the rename.
+[[noreturn]] void throw_directory_sync_error(const std::string& path, const std::string& reason) {
+    throw FileError("io: the table was written to '" + path +
+                    "', but its directory could not be synced (" + reason +
+                    "), so the replacement may not survive a crash");
+}
+
+/// Flush the directory holding `path` to disk, so the rename into it survives
+/// a crash, or throw FileError.
+///
+/// The rename has already happened, so the new table stays in place when this
+/// throws: rolling it back would need another rename that could fail the same
+/// way. Two failures are skipped instead, because no caller could do better:
+/// a directory the process may write but not read (open fails with EACCES or
+/// EPERM), and a file system that cannot sync a directory (fsync fails with
+/// EINVAL, ENOTSUP or EOPNOTSUPP). There the rename is not made durable.
+void sync_directory_of(const std::string& path) {
+    std::filesystem::path directory;
     try {
-        std::filesystem::path directory = filesystem_path(path).parent_path();
+        directory = filesystem_path(path).parent_path();
         if (directory.empty()) {
             directory = ".";
         }
-        int descriptor = -1;
-        do {
-            descriptor = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        } while (descriptor == -1 && errno == EINTR);
-        if (descriptor == -1) {
+    } catch (const std::exception& error) {
+        throw_directory_sync_error(path, error.what());
+    }
+    const int descriptor = open_directory(directory.c_str());
+    if (descriptor == -1) {
+        const int error = errno;
+        if (error == EACCES || error == EPERM) {
             return;
         }
-        int result = -1;
-        do {
-            result = ::fsync(descriptor);
-        } while (result == -1 && errno == EINTR);
-        ::close(descriptor);
-    } catch (...) { // NOLINT(bugprone-empty-catch): failures are ignored, see above
+        throw_directory_sync_error(path, "open: " + std::generic_category().message(error));
     }
+    const int result = sync_descriptor(descriptor);
+    const int error = errno;
+    ::close(descriptor);
+    if (result == 0 || error == EINVAL || error == ENOTSUP || error == EOPNOTSUPP) {
+        return;
+    }
+    throw_directory_sync_error(path, "fsync: " + std::generic_category().message(error));
 }
 #endif
 
@@ -286,7 +335,8 @@ void sync_directory_of(const std::string& path) noexcept {
 /// remove it and throw FileError.
 ///
 /// On POSIX this is rename(2), which replaces `path` atomically, followed by
-/// a sync of the directory so the rename is durable. On Windows it is
+/// a sync of the directory so the rename is durable (see sync_directory_of,
+/// which can throw with the new file already in place). On Windows it is
 /// MoveFileExW with MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH,
 /// which returns only once the move is on disk. There the replace fails if
 /// another process holds `path` open without delete sharing; that surfaces as
@@ -427,5 +477,25 @@ ArrowStream read_table(const std::string& path) {
     }
     return stream;
 }
+
+#ifndef _WIN32
+// Fault injection for the tests, which declare these themselves; they are not
+// part of the public API.
+namespace test {
+
+/// Make every directory open in write_table's post-rename sync fail with
+/// `error` (an errno value), or behave normally again when it is 0.
+void SetDirectoryOpenErrorForTesting(int error) noexcept {
+    injected_directory_open_error.store(error);
+}
+
+/// Make every directory fsync in write_table's post-rename sync fail with
+/// `error` (an errno value), or behave normally again when it is 0.
+void SetDirectorySyncErrorForTesting(int error) noexcept {
+    injected_directory_sync_error.store(error);
+}
+
+} // namespace test
+#endif
 
 } // namespace vallis::chem::io

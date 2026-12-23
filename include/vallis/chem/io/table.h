@@ -44,7 +44,10 @@ struct TableOptions {
 /// MOVEFILE_WRITE_THROUGH. After a crash, `path` holds the old table or the
 /// complete new one. On macOS this covers a process or system crash but not
 /// a power loss, because fsync there does not flush the drive's write cache
-/// (F_FULLFSYNC would). A file already at `path` is left unchanged when the
+/// (F_FULLFSYNC would). On POSIX, when the directory can be written but not
+/// read, or its file system does not support syncing a directory, the rename
+/// itself is not made durable and no error is reported. A file already at
+/// `path` is left unchanged when the
 /// write fails, and the temporary file is removed. Since the old file is
 /// never truncated, rewriting a file from its own stream
 /// (`write_table(path, read_table(path), options)`) is supported. The
@@ -79,6 +82,9 @@ struct TableOptions {
 ///     a failure it reports then carries no producer text.
 /// \throws FileError When the file cannot be written or replaced, or the
 ///     producer reports an error; the message is Arrow's (or the producer's).
+///     On POSIX it can also arrive after `path` was replaced: when the
+///     directory cannot be synced after the rename, the new table stays at
+///     `path` and the message says the replacement may not survive a crash.
 void write_table(const std::string& path, ArrowStream&& stream, const TableOptions& options = {});
 
 /// \brief Open a Parquet or Arrow IPC file as a stream.

@@ -20,7 +20,9 @@
   partial file under the final name. The temporary name adds 13 characters
   instead of about 25, so names up to 242 bytes write, and on POSIX Arrow
   writes through the descriptor that created the temporary file instead of
-  reopening it by name.
+  reopening it by name. A failed directory sync after the rename raises
+  `FileError` with the new file in place; a directory that cannot be read,
+  or a file system that cannot sync one, is skipped.
 
 ## 0.4.0
 

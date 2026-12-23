@@ -591,9 +591,29 @@ TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {
 
 #ifndef _WIN32
 
+// Fault injection defined in src/io/table.cpp, outside the public API.
+namespace vallis::chem::io::test {
+void SetDirectoryOpenErrorForTesting(int error) noexcept;
+void SetDirectorySyncErrorForTesting(int error) noexcept;
+} // namespace vallis::chem::io::test
+
 namespace {
 
 using std::filesystem::perms;
+
+/// Inject an errno into one step of the post-rename directory sync for one
+/// test, and clear it afterwards so later tests sync normally.
+class ScopedDirectoryFault {
+public:
+    using Setter = void (*)(int) noexcept;
+    ScopedDirectoryFault(Setter setter, int error) : setter_(setter) { setter_(error); }
+    ScopedDirectoryFault(const ScopedDirectoryFault&) = delete;
+    ScopedDirectoryFault& operator=(const ScopedDirectoryFault&) = delete;
+    ~ScopedDirectoryFault() { setter_(0); }
+
+private:
+    Setter setter_;
+};
 
 /// A file's permission bits as an integer, so a failure prints them readably.
 unsigned permission_bits(const std::string& path) {
@@ -761,6 +781,45 @@ TEST_F(Table, WriteNearTheNameLimitSucceeds) {
         EXPECT_EQ(Entries(), std::vector<std::string>{file});
         std::filesystem::remove(Path(file));
     }
+}
+
+TEST_F(Table, DirectorySyncFailureIsReported) {
+    const ScopedDirectoryFault fault(&io::test::SetDirectorySyncErrorForTesting, EIO);
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        const std::string path = Path(file);
+        std::ofstream(path) << "old contents";
+        try {
+            io::write_table(path, make_stream());
+            ADD_FAILURE() << "write_table did not report the failed directory sync";
+        } catch (const io::FileError& error) {
+            const std::string message = error.what();
+            EXPECT_NE(message.find(path), std::string::npos) << message;
+            EXPECT_NE(message.find("directory could not be synced"), std::string::npos) << message;
+        }
+        // The rename happened before the sync failed, so the new table is in
+        // place and nothing is rolled back.
+        io::ArrowStream stream = io::read_table(path);
+        expect_fixture(consume(stream));
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
+        std::filesystem::remove(path);
+    }
+}
+
+TEST_F(Table, UnsupportedDirectorySyncIsBestEffort) {
+    const ScopedDirectoryFault fault(&io::test::SetDirectorySyncErrorForTesting, EINVAL);
+    const std::string path = Path("fixture.parquet");
+    io::write_table(path, make_stream());
+    io::ArrowStream stream = io::read_table(path);
+    expect_fixture(consume(stream));
+}
+
+TEST_F(Table, UnreadableDirectoryIsBestEffort) {
+    const ScopedDirectoryFault fault(&io::test::SetDirectoryOpenErrorForTesting, EACCES);
+    const std::string path = Path("fixture.parquet");
+    io::write_table(path, make_stream());
+    io::ArrowStream stream = io::read_table(path);
+    expect_fixture(consume(stream));
 }
 
 #endif // _WIN32

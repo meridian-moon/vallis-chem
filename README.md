@@ -888,7 +888,11 @@ temporary file next to the target (the target's name plus 13 characters),
 flushes it to disk and renames it into place, so a failed write or a crash
 leaves the old file or the complete new one. On macOS that holds against a
 crash of the process or the system, but not a power loss: `fsync` there does
-not flush the drive's write cache. The directory needs room for both copies
+not flush the drive's write cache. On POSIX, a directory that can be written
+but not read, or a file system that cannot sync a directory, leaves the rename
+itself not durable, and no error is raised. Any other failure to sync the
+directory raises `FileError` after the new file is in place, saying that the
+replacement may not survive a crash. The directory needs room for both copies
 while the write runs.
 
 The Arrow C stream carries no buffer sizes, so neither `from_arrow` nor
