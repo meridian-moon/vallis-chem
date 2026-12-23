@@ -79,7 +79,8 @@
   overflowed `int` in `Recompute` and `ConstructToReference`.
 - `sequence_map_from_pairs` derives each residue's one-letter code from its
   name (`ALA` gives `A`, a modified residue such as `MSE` gives its parent's
-  `M`) and keeps `X` only for an unknown or empty name. A map built from
+  `M`) and keeps `X` for an empty name or a name that is not an amino acid
+  (nucleotides included). A map built from
   SIFTS-style pairs used to hold `X` at every position, so its identity was 0
   and it found no substitutions or motifs. Maps read from JSON keep the codes
   they store. No BLOSUM62 score changed: the aligner's matrix matches the NCBI
