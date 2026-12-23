@@ -257,24 +257,28 @@ void remove_temporary(const std::string& temporary) {
 /// a crash. Failures are ignored: the new file is already in place, which a
 /// reported error would contradict, and some file systems refuse to sync a
 /// directory. Either way the file under `path` is a complete table, old or
-/// new.
-void sync_directory_of(const std::string& path) {
-    std::filesystem::path directory = filesystem_path(path).parent_path();
-    if (directory.empty()) {
-        directory = ".";
+/// new. Building the directory's path can throw bad_alloc, so the body is
+/// wrapped to keep that promise too.
+void sync_directory_of(const std::string& path) noexcept {
+    try {
+        std::filesystem::path directory = filesystem_path(path).parent_path();
+        if (directory.empty()) {
+            directory = ".";
+        }
+        int descriptor = -1;
+        do {
+            descriptor = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        } while (descriptor == -1 && errno == EINTR);
+        if (descriptor == -1) {
+            return;
+        }
+        int result = -1;
+        do {
+            result = ::fsync(descriptor);
+        } while (result == -1 && errno == EINTR);
+        ::close(descriptor);
+    } catch (...) { // NOLINT(bugprone-empty-catch): failures are ignored, see above
     }
-    int descriptor = -1;
-    do {
-        descriptor = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    } while (descriptor == -1 && errno == EINTR);
-    if (descriptor == -1) {
-        return;
-    }
-    int result = -1;
-    do {
-        result = ::fsync(descriptor);
-    } while (result == -1 && errno == EINTR);
-    ::close(descriptor);
 }
 #endif
 

@@ -19,6 +19,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -31,6 +32,7 @@
 
 #ifndef _WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace io = vallis::chem::io;
@@ -139,7 +141,8 @@ void make_fixture_batch(ArrowArray* out) {
 /// Producer state. `release_count`, when set, counts calls to release;
 /// `fail_next` makes get_next fail, as a producer hitting an error mid-stream.
 /// `on_get_next`, when set, runs at the start of every get_next call, while
-/// write_table has its output file open.
+/// write_table has its output file open. `on_get_schema` does the same for
+/// get_schema, which write_table's import calls once the output is open.
 struct StreamState {
     bool sent = false;
     bool fail_next = false;
@@ -147,9 +150,12 @@ struct StreamState {
     /// When set, receives whether the released struct had a get_last_error.
     bool* had_last_error_at_release = nullptr;
     std::function<void()> on_get_next;
+    std::function<void()> on_get_schema;
 };
 
-int stream_get_schema(ArrowArrayStream*, ArrowSchema* out) {
+int stream_get_schema(ArrowArrayStream* stream, ArrowSchema* out) {
+    auto* state = static_cast<StreamState*>(stream->private_data);
+    if (state->on_get_schema) state->on_get_schema();
     make_fixture_schema(out);
     return 0;
 }
@@ -206,6 +212,13 @@ io::ArrowStream make_stream(int* release_count = nullptr, bool fail_next = false
 io::ArrowStream make_observed_stream(std::function<void()> on_get_next) {
     ArrowArrayStream raw = make_raw_stream();
     static_cast<StreamState*>(raw.private_data)->on_get_next = std::move(on_get_next);
+    return io::ArrowStream(hand_over(raw));
+}
+
+/// The fixture stream, calling `on_get_schema` from every get_schema.
+io::ArrowStream make_schema_observed_stream(std::function<void()> on_get_schema) {
+    ArrowArrayStream raw = make_raw_stream();
+    static_cast<StreamState*>(raw.private_data)->on_get_schema = std::move(on_get_schema);
     return io::ArrowStream(hand_over(raw));
 }
 
@@ -699,6 +712,37 @@ TEST_F(Table, TemporaryFileIsTheDescriptorArrowWrites) {
         struct stat info{};
         ASSERT_EQ(::stat(Path(file).c_str(), &info), 0);
         EXPECT_EQ(info.st_ino, *temporary_inode);
+        std::filesystem::remove(Path(file));
+    }
+}
+
+TEST_F(Table, WriteKeepsTheDescriptorWhenTheTemporaryLosesItsPermissions) {
+    // The import calls get_schema after the temporary file is open. Taking
+    // every permission bit away there makes a later reopen by name fail with
+    // EACCES, while the descriptor that created the file keeps writing. The
+    // target's permissions are applied to the file afterwards.
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root opens files regardless of their permission bits";
+    }
+    const ScopedUmask umask(022);
+    constexpr unsigned UMASK_DEFAULT = 0644;
+    for (const char* file : {"fixture.parquet", "fixture.arrow"}) {
+        SCOPED_TRACE(file);
+        int revoked = 0;
+        io::write_table(Path(file), make_schema_observed_stream([&] {
+                            for (const auto& entry : std::filesystem::directory_iterator(dir_)) {
+                                std::error_code error;
+                                if (entry.path().extension() == ".tmp") {
+                                    std::filesystem::permissions(entry.path(), perms::none, error);
+                                    revoked += error ? 0 : 1;
+                                }
+                            }
+                        }));
+        EXPECT_EQ(revoked, 1);
+        EXPECT_EQ(permission_bits(Path(file)), UMASK_DEFAULT);
+        io::ArrowStream stream = io::read_table(Path(file));
+        expect_fixture(consume(stream));
+        EXPECT_EQ(Entries(), std::vector<std::string>{file});
         std::filesystem::remove(Path(file));
     }
 }

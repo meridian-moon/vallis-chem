@@ -42,7 +42,9 @@ struct TableOptions {
 /// flushed to disk and then renamed over `path`; on POSIX the directory is
 /// flushed after the rename, and on Windows the rename is made with
 /// MOVEFILE_WRITE_THROUGH. After a crash, `path` holds the old table or the
-/// complete new one. A file already at `path` is left unchanged when the
+/// complete new one. On macOS this covers a process or system crash but not
+/// a power loss, because fsync there does not flush the drive's write cache
+/// (F_FULLFSYNC would). A file already at `path` is left unchanged when the
 /// write fails, and the temporary file is removed. Since the old file is
 /// never truncated, rewriting a file from its own stream
 /// (`write_table(path, read_table(path), options)`) is supported. The
