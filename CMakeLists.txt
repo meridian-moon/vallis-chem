@@ -438,6 +438,7 @@ set(VALLIS_CHEM_grid_SOURCES
 set(VALLIS_CHEM_INTERNAL_SOURCES
     src/detail/sequence/align.cpp
     src/detail/sequence/differences.cpp
+    src/detail/sequence/fasta.cpp
     src/detail/sequence/identity.cpp
     src/detail/sequence/matrices.cpp
     src/detail/sequence/residue_codes.cpp

@@ -1,6 +1,7 @@
 add_executable(vallis_chem_sequence_tests
     test_align.cpp
     test_differences.cpp
+    test_fasta.cpp
     test_identity.cpp
     test_matrices.cpp
     test_residue_codes.cpp
