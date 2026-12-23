@@ -23,6 +23,10 @@ cpp:OEMaestro::PERCEPTION_IMPLICIT_HYDROGENS	cpp:vallis::chem::io::maestro::PERC
 cpp:OEMaestro::PERCEPTION_FORMAL_CHARGES	cpp:vallis::chem::io::maestro::PERCEPTION_FORMAL_CHARGES	renamed
 cpp:OEMaestro::PERCEPTION_ALL	cpp:vallis::chem::io::maestro::PERCEPTION_ALL	renamed
 cpp:OEMaestro::PERCEPTION_DEFAULT	cpp:vallis::chem::io::maestro::PERCEPTION_DEFAULT	renamed
+cpp:OEMaestro::operator|	cpp:vallis::chem::io::maestro::operator|	renamed	the Tag and Perception overloads
+cpp:OEMaestro::operator&	cpp:vallis::chem::io::maestro::operator&	renamed	the Tag and Perception overloads
+cpp:OEMaestro::operator^	cpp:vallis::chem::io::maestro::operator^	renamed	the Tag and Perception overloads
+cpp:OEMaestro::operator~	cpp:vallis::chem::io::maestro::operator~	renamed	the Tag and Perception overloads
 cpp:OEMaestro::OEMaestroWriteMode	cpp:vallis::chem::io::maestro::WriteMode	renamed
 cpp:OEMaestro::WRITE_CREATE	cpp:vallis::chem::io::maestro::WRITE_CREATE	renamed
 cpp:OEMaestro::WRITE_APPEND	cpp:vallis::chem::io::maestro::WRITE_APPEND	renamed

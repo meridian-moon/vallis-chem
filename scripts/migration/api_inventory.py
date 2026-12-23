@@ -15,7 +15,8 @@ set of headers declares, so a symbol the expressions missed still shows up.
 
 ``python``
     The names in the literal ``__all__`` of an ``__init__.py``, read with
-    :func:`ast.literal_eval`; nothing is imported.
+    :func:`ast.literal_eval`; nothing is imported. Their fourth column is the
+    ``--package`` label (``oefp`` by default).
 
 Rows are printed as TSV with the columns ``language kind name header``.
 Standard library only, so it runs under any Python >= 3.11.
@@ -470,10 +471,11 @@ def macro_rows(header: Path, root: Path, base: Path, include_dirs: list[Path]) -
     return rows
 
 
-def python_rows(source: Path) -> list[Row]:
+def python_rows(source: Path, package: str = "oefp") -> list[Row]:
     """Read the names in the literal ``__all__`` of a module.
 
     :param source: Path of an ``__init__.py``.
+    :param package: Package name written in the ``header`` column.
     :returns: One ``Python`` row per name, in file order.
     :raises InventoryError: When there is no literal ``__all__`` list.
     """
@@ -489,7 +491,7 @@ def python_rows(source: Path) -> list[Row]:
             isinstance(t, ast.Name) and t.id == "__all__" for t in targets
         ):
             names = ast.literal_eval(value)
-            return [("Python", "name", str(name), "oefp") for name in names]
+            return [("Python", "name", str(name), package) for name in names]
     raise InventoryError(f"{source} has no literal __all__")
 
 
@@ -522,6 +524,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     py = sub.add_parser("python", help="inventory a Python package's __all__")
     py.add_argument("--source", type=Path, required=True)
+    py.add_argument("--package", default="oefp", help="package named in the header column")
     return parser
 
 
@@ -538,7 +541,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.include_root, args.namespace, args.methods, args.include_dirs, args.ast_filter
             )
         else:
-            rows = python_rows(args.source)
+            rows = python_rows(args.source, args.package)
     except InventoryError as err:
         print(err, file=sys.stderr)
         return 1
