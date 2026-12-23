@@ -1,12 +1,12 @@
 # vallis-chem
 
 Molecule I/O, molecule health checks, atom selection, structure annotations,
-fingerprints, descriptors, similarity and density grids on the
+fingerprints, descriptors, similarity, density grids and desalting on the
 [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides eight modules in the `vallis.chem` package:
+vallis-chem provides nine modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -37,6 +37,8 @@ vallis-chem provides eight modules in the `vallis.chem` package:
   objects, keeps their origin and symmetry records, interpolates density
   (periodically for a map that tiles space) and combines maps. It is imported
   from maptitude 0.6.5.
+- **desalt** removes salt and solvent components from molecules, using
+  patterns compiled into the library. It is imported from oedesalt 0.1.3.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -48,8 +50,9 @@ also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
-vallis-chem 0.5.0 is built from oeio 0.7.6, the chemistry half of oehealth
-0.4.0, oeselect 1.4.1, oefp 0.3.0 and maptitude 0.6.5. oefp's names map to vallis-chem's in
+vallis-chem 0.6.0 is built from oeio 0.7.6, the chemistry half of oehealth
+0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5 and oedesalt 0.1.3. oefp's
+names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
 See [CHANGELOG.md](CHANGELOG.md).
 
@@ -138,7 +141,7 @@ cmake --build --preset local
 
 The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
 `_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`,
-`_grid_ext`),
+`_grid_ext`, `_desalt_ext`),
 their SWIG proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -1482,6 +1485,116 @@ Functions throw `GridError`, `CellError` or `SymOpError` (each derived from
 `std::runtime_error`; `grid/error.h`) on failure. The headers are `grid/grid.h`,
 `grid/grid_ops.h`, `grid/map_io.h`, `grid/symop.h` and `grid/unit_cell.h`.
 
+## desalt
+
+`desalt` removes counterions, salts and crystallization solvents from a
+molecule and leaves the compound of interest. The salt and solvent patterns are
+compiled into the library, so there are no data files to ship or configure. The
+module was imported from oedesalt 0.1.3.
+
+The matching rules:
+
+- A disconnected component is removed only when one pattern matches all of its
+  heavy atoms. A chlorine bound to your molecule is never taken for a chloride
+  counterion, and a component with no heavy atom, such as a lone proton, is
+  kept.
+- The bundled patterns carry no formal charges and match charged and neutral
+  forms alike: `[Na]` matches `Na+`, and you do not need charged input.
+- Only salts are removed by default. Water and other solvents stay unless you
+  ask for them with `strip_solvents`.
+- A molecule with a single component is returned unchanged, even when it looks
+  like a salt former (pyridine, tosylic acid, a fatty acid): on its own it is
+  the compound of interest. `aggressive` removes it too.
+- Components are only removed. Nothing is neutralized or reprotonated, and no
+  last component is held back, so the result is empty when every component
+  matches.
+
+The result keeps the input's title, SD data and generic data. When every
+component matched, only the title remains.
+
+### Python
+
+```python
+from openeye import oechem
+from vallis.chem import desalt
+
+desalter = desalt.Desalter()
+
+mol = oechem.OEGraphMol()
+oechem.OESmilesToMol(mol, "CC(=O)Oc1ccccc1C(=O)O.Cl")  # aspirin . HCl
+
+result = desalter.desalt(mol)
+print(oechem.OEMolToSmiles(result.mol))  # CC(=O)Oc1ccccc1C(=O)O
+print(result.stripped_names)  # ['Halides']
+```
+
+`desalt` takes any OpenEye molecule and does not modify it. It returns a
+`DesaltResult`: `mol` is a new `OEGraphMol`, which holds a single conformer,
+and `stripped_names` lists the name of the pattern that removed each component.
+
+The settings are fixed when a `Desalter` is built, so build one and reuse it.
+`pattern_count` and `aggressive` report them.
+
+```python
+desalt.Desalter()                     # bundled salts; solvents stay
+desalt.Desalter(strip_solvents=True)  # also the bundled solvents
+desalt.Desalter(aggressive=True)      # also single-component molecules
+desalt.Desalter(salt_file="my_salts.smarts")  # your salts instead of the bundled ones
+desalt.Desalter(salt_file="my_salts.smarts", solvent_file="my_solvents.smarts")
+```
+
+`salt_file` and `solvent_file` take a `str`, `bytes` or `os.PathLike` path. A
+`solvent_file` replaces the bundled solvents and implies `strip_solvents=True`;
+an empty string adds no solvents. Without a `salt_file`, the bundled salts are
+used with your solvents.
+
+`PatternFileError` means a pattern file could not be opened, or its path holds
+an embedded NUL. `InvalidPatternError` means a SMARTS line failed to parse, and
+its message names the file and line. Both are subclasses of `DesaltError`.
+`TypeError` means a file argument is not a path or its name is not valid UTF-8,
+or the argument of `desalt` is not a molecule.
+
+### C++
+
+```cpp
+#include <oechem.h>
+#include <vallis/chem/desalt.h>
+
+using namespace vallis::chem::desalt;
+
+OEChem::OEGraphMol mol;
+OEChem::OESmilesToMol(mol, "CC(=O)Oc1ccccc1C(=O)O.Cl");  // aspirin . HCl
+
+const Desalter desalter = Desalter::WithBundledPatterns();
+const DesaltResult result = desalter.Desalt(mol);  // result.mol, result.stripped_names
+```
+
+`WithBundledPatterns(strip_solvents = false, aggressive = false)` uses the
+compiled-in patterns, and `Desalter::FromFiles(salt_path, solvent_path = "",
+aggressive = false)` reads your own. To combine the two, load the sets with
+`load_salt_patterns(path)`, `bundled_salt_patterns()` or
+`bundled_solvent_patterns()`, join them and pass them to the `Desalter`
+constructor. Pattern-file problems throw `PatternFileError` or
+`InvalidPatternError`, both derived from `DesaltError`. The headers are
+`desalt/desalter.h` and `desalt/error.h`.
+
+### Pattern files
+
+A pattern file holds one pattern per line: a SMARTS, then whitespace, then a
+display name, which may be left out. Blank lines and lines starting with `//`
+or `#` are ignored. Patterns are tried in file order, salts before solvents,
+and the first that matches names the component.
+
+```text
+// my_salts.smarts
+[F,Cl,Br,I]        Halides
+[Li,Na,K,Rb,Cs]    Alkali metals
+C(=O)O             Formic acid / formate
+```
+
+A formal charge in a pattern restricts what it matches, so write `[Na]`, not
+`[Na+]`.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -1548,7 +1661,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"` or `%import "grid.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"` or `%import "desalt.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -1564,7 +1677,7 @@ that version.
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity, grid
+                                 descriptor, similarity, grid, desalt
                                  (io/version.h holds the version macros)
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
@@ -1580,7 +1693,7 @@ examples/                        Notebooks (examples/fingerprint/getting_started
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`, `grid`) is a C++ namespace `vallis::chem::<module>` built into
+`similarity`, `grid`, `desalt`) is a C++ namespace `vallis::chem::<module>` built into
 `libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 
