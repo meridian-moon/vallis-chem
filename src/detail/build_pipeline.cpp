@@ -165,6 +165,9 @@ private:
     }
 
     void ReadLoop() {
+        // Outside the try, so that a failure of next_ can still queue the records read
+        // before it.
+        std::unique_ptr<Chunk> chunk;
         try {
             std::uint64_t number = 0;
             bool more = true;
@@ -179,7 +182,7 @@ private:
                         break;
                     }
                 }
-                auto chunk = std::make_unique<Chunk>();
+                chunk = std::make_unique<Chunk>();
                 chunk->number = number++;
                 chunk->records.reserve(chunk_size_);
                 while (chunk->records.size() < chunk_size_) {
@@ -215,10 +218,28 @@ private:
                 worker_cv_.notify_one();
             }
         } catch (...) {
-            const std::scoped_lock lock(mutex_);
-            reader_error_ = std::current_exception();
-            // The chunk being read is lost; every chunk before it has been queued.
-            failed_chunk_ = std::min(failed_chunk_, read_);
+            bool queued = false;
+            {
+                const std::scoped_lock lock(mutex_);
+                reader_error_ = std::current_exception();
+                // The records read before the failure precede it, so under RAISE a failing
+                // record among them is still the one to report: queue them as a last,
+                // short chunk. An exception here would end the program, since nothing
+                // catches it on this thread, so a failed push loses the chunk instead.
+                if (!stop_ && chunk && !chunk->records.empty()) {
+                    try {
+                        queue_.push_back(std::move(chunk));
+                        ++read_;
+                        queued = true;
+                    } catch (...) { // NOLINT(bugprone-empty-catch): the chunk is lost
+                    }
+                }
+                // Every chunk before read_ has been queued, the short one included.
+                failed_chunk_ = std::min(failed_chunk_, read_);
+            }
+            if (queued) {
+                worker_cv_.notify_one();
+            }
         }
         {
             const std::scoped_lock lock(mutex_);

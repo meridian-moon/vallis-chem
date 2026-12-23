@@ -26,6 +26,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -190,15 +191,26 @@ private:
     mutable std::set<std::thread::id> threads_;
 };
 
-/// Throws from Next at a chosen record, as a misbehaving caller-side producer would.
-/// Each molecule is titled with its record index.
+/// Throws from Next at a chosen record, as a misbehaving caller-side producer would, and
+/// can return one unreadable record before that. Each molecule is titled with its record
+/// index.
 class ThrowingProducer final : public chem::detail::RecordProducer {
 public:
-    explicit ThrowingProducer(std::uint64_t throw_at) : throw_at_(throw_at) {}
+    explicit ThrowingProducer(std::uint64_t throw_at,
+                              std::optional<std::uint64_t> unreadable_at = std::nullopt)
+        : throw_at_(throw_at), unreadable_at_(unreadable_at) {}
 
     bool Next(chem::detail::ProducedRecord& out) override {
         if (next_ == throw_at_) {
             throw std::invalid_argument("producer failed");
+        }
+        if (next_ == unreadable_at_) {
+            out.title.clear();
+            out.record_index = next_++;
+            out.mol.reset();
+            out.error = "unreadable record";
+            out.ends_input = false;
+            return true;
         }
         std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMolBase());
         OEChem::OESmilesToMol(*mol, "CCO");
@@ -213,6 +225,7 @@ public:
 
 private:
     std::uint64_t throw_at_;
+    std::optional<std::uint64_t> unreadable_at_;
     std::uint64_t next_ = 0;
 };
 
@@ -479,6 +492,34 @@ TEST(FromReader, ProducerExceptionIsRethrownUnderSkip) {
     }
 }
 
+TEST(FromReader, RaiseReportsAnUnreadableRecordReadJustBeforeAProducerError) {
+    // Records 0 to 2 fill part of the first four-record chunk when the producer throws, so
+    // the failed record 1 is reported only if that partial chunk is still collected.
+    constexpr std::uint64_t UNREADABLE_RECORD = 1;
+    constexpr std::uint64_t PRODUCER_FAILS_AT = 3;
+    const MorganGenerator generator;
+
+    ThrowingProducer raising(PRODUCER_FAILS_AT, UNREADABLE_RECORD);
+    try {
+        (void)detail::dense_batch_from_producer(raising, generator, options(2, 4, OnError::RAISE),
+                                                {});
+        ADD_FAILURE() << "expected BuildError";
+    } catch (const BuildError& error) {
+        EXPECT_EQ(error.RecordIndex(), UNREADABLE_RECORD);
+    } catch (const std::invalid_argument& error) {
+        ADD_FAILURE() << "the producer's error surfaced: " << error.what();
+    }
+
+    ThrowingProducer skipping(PRODUCER_FAILS_AT, UNREADABLE_RECORD);
+    try {
+        (void)detail::dense_batch_from_producer(skipping, generator, options(2, 4, OnError::SKIP),
+                                                {});
+        ADD_FAILURE() << "the producer's exception was swallowed under SKIP";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_STREQ(error.what(), "producer failed");
+    }
+}
+
 TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAProducerError) {
     // With 4 threads and two-record chunks the reader may read 12 chunks before the first
     // append (CHUNKS_AHEAD_PER_THREAD in build_pipeline.cpp, times the threads), so it
@@ -495,6 +536,7 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAProducerError) {
         std::mutex mutex;
         std::condition_variable thrown_cv;
         bool thrown = false;
+        bool timed_out = false;
         const chem::detail::RecordSource source = [&](chem::detail::PipelineRecord& record) {
             try {
                 return produced(record);
@@ -512,8 +554,10 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAProducerError) {
             const std::uint64_t index = std::stoull(mol.GetTitle());
             if (index == FAILING_RECORD) {
                 std::unique_lock lock(mutex);
-                // The timeout only ends the test when the producer never throws.
-                thrown_cv.wait_for(lock, std::chrono::seconds(10), [&] { return thrown; });
+                // A timeout means the producer never threw, so the record failure that
+                // follows would not test the ordering; the test checks for it below.
+                timed_out =
+                    !thrown_cv.wait_for(lock, std::chrono::seconds(10), [&] { return thrown; });
                 throw std::runtime_error("bad molecule");
             }
             return index;
@@ -531,6 +575,11 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAProducerError) {
             EXPECT_EQ(error.RecordIndex(), FAILING_RECORD) << "run " << run;
         } catch (const std::invalid_argument& error) {
             ADD_FAILURE() << "run " << run << ": the producer's error surfaced: " << error.what();
+            break;
+        }
+        if (timed_out) {
+            ADD_FAILURE() << "run " << run << ": the producer never threw before record "
+                          << FAILING_RECORD << " failed";
             break;
         }
     }
@@ -558,6 +607,7 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAWorkerError) {
         std::mutex mutex;
         std::condition_variable cv;
         bool raised = false;
+        bool timed_out = false;
     };
     // Throws for one chunk as a failing worker would, and computes the others as usual.
     class FailingProcessor final : public chem::detail::ChunkProcessor {
@@ -589,8 +639,10 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAWorkerError) {
             const std::uint64_t index = std::stoull(mol.GetTitle());
             if (index == FAILING_RECORD) {
                 std::unique_lock lock(signal.mutex);
-                // The timeout only ends the test when the worker never throws.
-                signal.cv.wait_for(lock, std::chrono::seconds(10), [&] { return signal.raised; });
+                // A timeout means the worker never threw, so the record failure that
+                // follows would not test the ordering; the test checks for it below.
+                signal.timed_out = !signal.cv.wait_for(lock, std::chrono::seconds(10),
+                                                       [&] { return signal.raised; });
                 throw std::runtime_error("bad molecule");
             }
             return index;
@@ -610,6 +662,11 @@ TEST(FromReader, RaiseReportsTheLowestFailingRecordBeforeAWorkerError) {
             EXPECT_EQ(error.RecordIndex(), FAILING_RECORD) << "run " << run;
         } catch (const std::logic_error& error) {
             ADD_FAILURE() << "run " << run << ": the worker's error surfaced: " << error.what();
+            break;
+        }
+        if (signal.timed_out) {
+            ADD_FAILURE() << "run " << run << ": the worker never threw before record "
+                          << FAILING_RECORD << " failed";
             break;
         }
     }
