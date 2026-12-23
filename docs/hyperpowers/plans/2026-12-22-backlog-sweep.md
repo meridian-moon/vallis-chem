@@ -460,6 +460,8 @@ Correction (2026-12-22), Task 12: four interface details differ from the text ab
 - [ ] **Step 4: Run** the two tests, then `ctest --test-dir build/debug -R 'FromReader|Calculator|Kallisto' --output-on-failure --repeat until-fail:20`; expect PASS.
 - [ ] **Step 5: Commit** — `fix: report the lowest failing record under RAISE and accept build options for molecule lists`
 
+Correction (2026-12-22), Task 14: in `FromReader.RaiseReportsTheLowestFailingRecordBeforeAProducerError` the producer throws after record 20, not 50. With 4 threads and chunk size 2 the reader runs at most 24 records ahead of the appends, so the old code always reported record 3 before the producer reached record 50, and the test as first written could never fail. Every other value stays: 4 threads, chunk size 2, the generator failing at record 3, `OnError::RAISE`, 50 runs. A default argument cannot name `mols`, so each class takes the brief's fallback: a new two-argument overload, with the old one-argument signature forwarding to it. `FromReader.RaiseReportsTheLowestFailingRecordBeforeAWorkerError` is added to cover the worker-error half of the rule.
+
 ### Task 15: Morgan count simulation fails up front
 
 **Risk tier:** standard — changes when a configuration error surfaces
