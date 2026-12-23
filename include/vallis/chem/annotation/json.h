@@ -53,6 +53,11 @@ AnnotationSet from_json(const std::string& text);
 /// file unchanged and no temporary file behind. The directory must be writable; a read-only file
 /// in it is replaced and stays read-only.
 ///
+/// On POSIX the target is checked again just before the rename. The write fails when ``path`` has
+/// come to name another file since it began: a link was changed, or another process replaced,
+/// created or removed the file, as a second write_json to the same path does. A file rewritten in
+/// place is still replaced. A change in the moment between that check and the rename is not seen.
+///
 /// On POSIX a symbolic link at ``path`` stays in place and the file it names is replaced, or
 /// created when it does not exist. The new file keeps the replaced file's permission bits, and
 /// its owner and group where the process may set them. One it may not set is what any new file
@@ -63,9 +68,9 @@ AnnotationSet from_json(const std::string& text);
 /// beside it for a moment shows. The directory is flushed after the rename. On Windows a link is
 /// itself replaced, and nothing is flushed.
 /// \throws std::runtime_error("cannot write <path>") when the file cannot be written, or when
-///         ``path`` names something other than a regular file. On POSIX also, with another
-///         message, when the new file is in place but its directory cannot be flushed to disk, so
-///         the file may not survive a crash.
+///         ``path`` names something other than a regular file or, on POSIX, came to name another
+///         file during the write. On POSIX also, with another message, when the new file is in
+///         place but its directory cannot be flushed to disk, so the file may not survive a crash.
 void write_json(const std::string& path, const AnnotationSet& set,
                 const JsonWriteOptions& options = JsonWriteOptions());
 

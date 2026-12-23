@@ -140,13 +140,20 @@
   set them. Where it may not, for example in a container that does not know the
   old group, the permission bits still stay the same, so a group that could not
   read the old file may be able to read the new one. A path that names something
-  other than a regular file, such as a FIFO, is refused instead of replaced. The
-  directory is flushed after the rename, and a failure there raises an error with
-  the new file in place.
+  other than a regular file, such as a FIFO, is refused instead of replaced. A
+  write also fails, leaving every file as it was, when the path comes to name
+  another file before the new one is moved into place: a link was changed, or
+  another process replaced, created or removed the file. Of two `write_json`
+  calls to one path at the same time, one can therefore raise an error where the
+  last one used to win. The directory is flushed after the rename, and a failure
+  there raises an error with the new file in place.
 - Reading a molecule value stored as mmCIF (`from_json`, `read_json`) raises a
   `ValueError` when a block lists connections but its atom table has no rows or
   lacks a required item, such as `_atom_site.Cartn_x`, and no block before it can
-  be read. OEChem's reader used to crash the process on such text.
+  be read. The same holds for a block with atoms whose component table
+  (`_chem_comp_atom`) starts with a null `comp_id`, which `to_json` in mmCIF
+  format writes for a residue named `.`, `?` or `''`. OEChem's reader used to
+  crash the process on such text.
 
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`

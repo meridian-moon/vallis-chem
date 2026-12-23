@@ -22,6 +22,7 @@
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
+#include <functional>
 #endif
 
 namespace vallis::chem::annotation {
@@ -415,6 +416,10 @@ using vallis::chem::detail::sync_directory_of;
 /// provoke one other than EPERM outside a container.
 std::atomic<int> injected_owner_change_error{0};
 
+/// What the tests run after the temporary file is written and before the destination is checked
+/// for the last time (null for nothing), to change the destination at exactly that point.
+std::atomic<const std::function<void()>*> before_final_check{nullptr};
+
 /// The temporary file of one write. It is closed and removed on destruction unless Release was
 /// called, so no way out of the write leaves it behind.
 class Temporary {
@@ -453,7 +458,7 @@ private:
 
 /// The file a write replaces or creates.
 struct Destination {
-    std::string path;
+    std::string path;                    ///< The file's own path, with every link resolved.
     std::optional<struct stat> existing; ///< Set when a file is there already.
 };
 
@@ -462,42 +467,60 @@ struct Destination {
 /// open(2). Returns nullopt for a loop, a link that cannot be read, and anything but a regular
 /// file: a rename would replace a FIFO or a device with one.
 std::optional<Destination> find_destination(const std::string& path) {
-    Destination destination;
     struct stat info{};
     // stat follows the links itself, so the kernel's own limits on them (loops, protected links
-    // in shared directories) apply before any is followed here.
-    if (::stat(path.c_str(), &info) == 0) {
-        if (!S_ISREG(info.st_mode)) {
-            return std::nullopt;
-        }
-        destination.existing = info;
-    } else if (errno != ENOENT) {
+    // in shared directories) apply before any is followed here. What it finds is not used,
+    // because a link can change before it is followed again below.
+    if (::stat(path.c_str(), &info) != 0 && errno != ENOENT) {
         return std::nullopt;
     }
     // More than any kernel follows, so only links that change in the meantime can exceed it.
     constexpr int MAX_LINKS = 64;
     std::filesystem::path current(path);
     for (int links = 0; links <= MAX_LINKS; ++links) {
+        // The directory's real path keeps naming the same directory when a link to it changes,
+        // so the temporary file created there can still be removed.
         std::error_code error;
-        const std::filesystem::file_type type =
-            std::filesystem::symlink_status(current, error).type();
-        if (type == std::filesystem::file_type::none) {
+        const std::filesystem::path parent = current.parent_path();
+        const std::filesystem::path directory =
+            std::filesystem::canonical(parent.empty() ? "." : parent, error);
+        if (error) {
             return std::nullopt;
         }
-        if (type != std::filesystem::file_type::symlink) {
-            destination.path = current.string();
-            return destination;
+        current = directory / current.filename();
+        if (::lstat(current.c_str(), &info) != 0) {
+            if (errno != ENOENT) {
+                return std::nullopt;
+            }
+            return Destination{.path = current.string(), .existing = std::nullopt};
+        }
+        if (S_ISREG(info.st_mode)) {
+            return Destination{.path = current.string(), .existing = info};
+        }
+        if (!S_ISLNK(info.st_mode)) {
+            return std::nullopt;
         }
         const std::filesystem::path target = std::filesystem::read_symlink(current, error);
         if (error) {
             return std::nullopt;
         }
-        // A relative target starts at the link's directory; an absolute one replaces it. The
-        // path is not normalized, because ".." after a link to a directory leaves the directory
-        // the link names.
-        current = current.parent_path() / target;
+        // A relative target starts at the link's directory; an absolute one replaces it.
+        current = directory / target;
     }
     return std::nullopt;
+}
+
+/// True when `path` still leads to `destination`: the same final path, with the same file there
+/// or still none. A file rewritten in place is the same file.
+bool still_names(const std::string& path, const Destination& destination) {
+    const std::optional<Destination> now = find_destination(path);
+    if (!now || now->path != destination.path ||
+        now->existing.has_value() != destination.existing.has_value()) {
+        return false;
+    }
+    // Both are regular files, the only type find_destination returns.
+    return !now->existing || (now->existing->st_dev == destination.existing->st_dev &&
+                              now->existing->st_ino == destination.existing->st_ino);
 }
 
 /// Writes all of `text` to `fd`, retrying after partial writes and EINTR.
@@ -576,7 +599,8 @@ bool match_destination(int fd, const Destination& destination) {
 }
 
 /// Replaces the file `path` names with `text`, through a temporary file renamed over it. Returns
-/// the path of the replaced file, or nullopt, with the old file as it was, on any failure.
+/// the path of the replaced file, or nullopt, with the old file as it was, on any failure. That
+/// includes a path that came to name another file during the write.
 std::optional<std::string> replace_file(const std::string& path, const std::string& text) {
     std::optional<Destination> destination = find_destination(path);
     Temporary temporary;
@@ -585,7 +609,16 @@ std::optional<std::string> replace_file(const std::string& path, const std::stri
     }
     const int fd = temporary.Descriptor();
     if (!write_all(fd, text) || !match_destination(fd, *destination) || !sync_file(fd) ||
-        !temporary.Close() || ::rename(temporary.Name().c_str(), destination->path.c_str()) != 0) {
+        !temporary.Close()) {
+        return std::nullopt;
+    }
+    if (const std::function<void()>* hook = before_final_check.load(); hook != nullptr) {
+        (*hook)();
+    }
+    // A change between this check and the rename still goes unnoticed: rename(2) takes only
+    // paths, and cannot be told which file to replace.
+    if (!still_names(path, *destination) ||
+        ::rename(temporary.Name().c_str(), destination->path.c_str()) != 0) {
         return std::nullopt;
     }
     temporary.Release();
@@ -652,6 +685,12 @@ namespace test {
 /// Make every ownership change in write_json fail with `error` (an errno value), or behave
 /// normally again when it is 0.
 void SetOwnerChangeErrorForTesting(int error) noexcept { injected_owner_change_error.store(error); }
+
+/// Make write_json call `hook` between writing the temporary file and its last check of the
+/// destination, or nothing again when it is null. The hook must outlive the writes.
+void SetBeforeFinalCheckForTesting(const std::function<void()>* hook) noexcept {
+    before_final_check.store(hook);
+}
 
 } // namespace test
 #endif

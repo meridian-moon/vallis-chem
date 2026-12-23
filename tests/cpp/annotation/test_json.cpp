@@ -894,6 +894,7 @@ void SetDirectorySyncErrorForTesting(int error) noexcept;
 } // namespace vallis::chem::detail::test
 namespace vallis::chem::annotation::test {
 void SetOwnerChangeErrorForTesting(int error) noexcept;
+void SetBeforeFinalCheckForTesting(const std::function<void()>* hook) noexcept;
 } // namespace vallis::chem::annotation::test
 
 namespace {
@@ -926,6 +927,27 @@ public:
 private:
     Setter setter_;
 };
+
+/// Runs a step inside every write of one test, after the temporary file is written and before the
+/// destination is checked for the last time.
+class ScopedInterruption {
+public:
+    explicit ScopedInterruption(std::function<void()> step) : step_(std::move(step)) {
+        test::SetBeforeFinalCheckForTesting(&step_);
+    }
+    ScopedInterruption(const ScopedInterruption&) = delete;
+    ScopedInterruption& operator=(const ScopedInterruption&) = delete;
+    ~ScopedInterruption() { test::SetBeforeFinalCheckForTesting(nullptr); }
+
+private:
+    std::function<void()> step_;
+};
+
+/// Points an existing symbolic link at another target.
+void retarget(const fs::path& link, const fs::path& target) {
+    fs::remove(link);
+    fs::create_symlink(target, link);
+}
 
 unsigned permission_bits(const fs::path& path) {
     return static_cast<unsigned>(fs::status(path).permissions() & fs::perms::all);
@@ -1255,6 +1277,93 @@ TEST(Json, WriteKeepsTheGroupOfTheFileItReplaces) {
         EXPECT_EQ(stat_of(file).st_gid, other);
         EXPECT_EQ(file_text(file), to_json(make_rich_set()));
     }
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, ALinkRetargetedDuringTheWriteFailsAndLeavesEveryFile) {
+    // The new target was never checked, and the first one's permissions are not its own.
+    ScratchDir dir;
+    const fs::path first = dir.path / "first.json";
+    const fs::path second = dir.path / "second.json";
+    const fs::path fifo = dir.path / "fifo";
+    const fs::path link = dir.path / "link.json";
+    write_text(first, "first");
+    write_text(second, "second");
+    fs::permissions(first, static_cast<fs::perms>(0644));
+    fs::permissions(second, static_cast<fs::perms>(0600));
+    ASSERT_EQ(::mkfifo(fifo.c_str(), OWNER_ONLY), 0);
+    for (const char* target : {"second.json", "fifo", "absent.json"}) {
+        SCOPED_TRACE(target);
+        fs::remove(link);
+        fs::create_symlink("first.json", link);
+        const ScopedInterruption swap([&] { retarget(link, target); });
+        expect_cannot_write(link, small_set());
+        EXPECT_EQ(fs::read_symlink(link), target);
+        EXPECT_EQ(file_text(first), "first");
+        EXPECT_EQ(file_text(second), "second");
+        EXPECT_EQ(permission_bits(second), OWNER_ONLY);
+        EXPECT_TRUE(fs::is_fifo(fifo));
+        EXPECT_EQ(count_entries(dir.path), 4u);
+    }
+}
+
+TEST(Json, ADirectoryLinkRetargetedDuringTheWriteFailsAndLeavesBothDirectories) {
+    ScratchDir dir;
+    const fs::path link = dir.path / "current";
+    for (const char* name : {"v1", "v2"}) {
+        fs::create_directories(dir.path / name);
+        write_text(dir.path / name / "a.json", name);
+    }
+    // The second file exists in neither directory, so only the directory tells the two apart.
+    for (const char* file : {"a.json", "new.json"}) {
+        SCOPED_TRACE(file);
+        fs::remove(link);
+        fs::create_directory_symlink("v1", link);
+        const ScopedInterruption swap([&] { retarget(link, "v2"); });
+        expect_cannot_write(link / file, small_set());
+        for (const char* name : {"v1", "v2"}) {
+            EXPECT_EQ(file_text(dir.path / name / "a.json"), name);
+            EXPECT_EQ(count_entries(dir.path / name), 1u) << name;
+        }
+    }
+}
+
+TEST(Json, AFileThatAppearsDuringTheWriteIsKept) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "new.json";
+    const fs::path link = dir.path / "link.json";
+    fs::create_symlink("new.json", link);
+    for (const fs::path& path : {file, link}) {
+        SCOPED_TRACE(path);
+        const ScopedInterruption create([&] { write_text(file, "theirs"); });
+        expect_cannot_write(path, small_set());
+        EXPECT_EQ(file_text(file), "theirs");
+        EXPECT_EQ(count_entries(dir.path), 2u);
+        fs::remove(file);
+    }
+}
+
+TEST(Json, AFileReplacedDuringTheWriteIsKept) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    const ScopedInterruption replace([&] {
+        write_text(dir.path / "theirs", "theirs");
+        fs::rename(dir.path / "theirs", file);
+    });
+    expect_cannot_write(file, small_set());
+    EXPECT_EQ(file_text(file), "theirs");
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, AFileRewrittenInPlaceDuringTheWriteIsReplaced) {
+    // It is still the file that was checked, and the last writer wins.
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    const ScopedInterruption rewrite([&] { write_text(file, "rewritten in place"); });
+    write_json(file.string(), small_set());
+    EXPECT_EQ(file_text(file), to_json(small_set()));
     EXPECT_EQ(count_entries(dir.path), 1u);
 }
 

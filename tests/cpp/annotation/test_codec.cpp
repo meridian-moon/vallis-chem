@@ -337,6 +337,104 @@ TEST(Codec, MmcifThatCrashesOechemThrows) {
     }
 }
 
+namespace {
+
+// A component table of two atoms, given the component of each.
+constexpr std::string_view COMPONENT_ITEMS =
+    "loop_\n_chem_comp_atom.comp_id\n_chem_comp_atom.atom_id\n_chem_comp_atom.type_symbol\n";
+
+std::string component_table(std::string_view first, std::string_view second = "CYS") {
+    return join({COMPONENT_ITEMS, first, " N N\n", second, " SG S\n#\n"});
+}
+
+std::string with_line_endings(std::string_view text, std::string_view ending) {
+    std::string out;
+    for (const char c : text) {
+        if (c == '\n') {
+            out += ending;
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+TEST(Codec, MmcifWithANullFirstComponentThrows) {
+    // OEChem dies on each of these, with or without connections.
+    const std::string atoms = join({ATOM_ITEMS, ATOM_ROWS});
+    std::vector<std::string> documents;
+    for (const std::string_view null : {".", "?", "''", "\"\"", "\n;\n;\n"}) {
+        const std::string table = component_table(null);
+        documents.push_back(join({"data_x\n", table, atoms}));
+        documents.push_back(join({"data_x\n", atoms, table}));
+        documents.push_back(join({"data_x\n", table, CONNECTION, atoms}));
+        documents.push_back(join({"data_x\n", table, "# no _atom_site rows\n"}));
+        documents.push_back(join({"data_x\n", table, atoms, "data_y\n", atoms}));
+        documents.push_back(join({"data_x\n", table, atoms, "DATA_y\n", atoms}));
+    }
+    documents.push_back(join({"data_x\n",
+                              "_chem_comp_atom.comp_id ?\n_chem_comp_atom.atom_id N\n"
+                              "_chem_comp_atom.type_symbol N\n#\n",
+                              atoms}));
+    std::string upper = component_table("?");
+    upper.replace(upper.find("_chem_comp_atom.comp_id"), 23, "_CHEM_COMP_ATOM.COMP_ID");
+    documents.push_back(join({"data_x\n", upper, atoms}));
+    for (const std::string& text : documents) {
+        for (const std::string_view ending : {"\n", "\r\n", "\r"}) {
+            const std::string document = with_line_endings(text, ending);
+            SCOPED_TRACE(document);
+            OEChem::OEMol m;
+            EXPECT_THROW(decode_molecule(document, MIME_MMCIF, m), std::invalid_argument);
+            EXPECT_EQ(m.NumAtoms(), 0u);
+        }
+    }
+}
+
+TEST(Codec, MmcifWithAnotherComponentTableStillDecodes) {
+    // OEChem reads each of these: only a null first component is a problem for it.
+    const std::string atoms = join({ATOM_ITEMS, ATOM_ROWS});
+    const std::string null_table = component_table("?");
+    for (const std::string& text :
+         {join({"data_x\n", component_table("CYS"), atoms}),
+          join({"data_x\n", component_table("CYS", "?"), atoms}),
+          join({"data_x\n", component_table("'.'"), atoms}),
+          join({"data_x\n", component_table("' '"), atoms}),
+          join({"data_x\n_chem_comp_atom.comp_id ?\n_chem_comp_atom.atom_id N\n", atoms}),
+          join({"data_x\n", atoms, "data_y\n", null_table, atoms}),
+          join({"data_x\n", atoms, "DATA_y\n", null_table}),
+          join({"data_x\n", component_table("\n;CYS\n;\n"), atoms})}) {
+        for (const std::string_view ending : {"\n", "\r\n", "\r"}) {
+            const std::string document = with_line_endings(text, ending);
+            SCOPED_TRACE(document);
+            OEChem::OEMol m;
+            EXPECT_NO_THROW(decode_molecule(document, MIME_MMCIF, m));
+            EXPECT_EQ(m.NumAtoms(), 3u);
+        }
+    }
+}
+
+TEST(Codec, MmcifWrittenWithANullResidueNameThrows) {
+    // OEChem writes these names as they are, and the text then crashes its own reader.
+    for (const char* name : {".", "?", "''"}) {
+        SCOPED_TRACE(name);
+        OEChem::OEMol in;
+        test::read_test_molecule(in, "1crn.pdb");
+        for (OESystem::OEIter<OEChem::OEAtomBase> atom = in.GetAtoms(); atom; ++atom) {
+            OEChem::OEResidue residue = OEChem::OEAtomGetResidue(&*atom);
+            if (residue.GetResidueNumber() == 1) {
+                residue.SetName(name);
+                OEChem::OEAtomSetResidue(&*atom, residue);
+            }
+        }
+        const std::string text = encode_molecule(in, MoleculeFormat::MMCIF);
+        OEChem::OEMol m;
+        EXPECT_THROW(decode_molecule(text, MIME_MMCIF, m), std::invalid_argument);
+        EXPECT_EQ(m.NumAtoms(), 0u);
+    }
+}
+
 TEST(Codec, MmcifThatOechemToleratesStillDecodes) {
     // Item names in any case and a stray control character, which OEChem skips.
     OEChem::OEMol in;
