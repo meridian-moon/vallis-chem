@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+### Fixed
+
+- Dropping an mmCIF reader early no longer terminates the process when an
+  `OEThrow` handler throws on the skipped-model warning; the warning is lost
+  instead.
+- `io.formats()` describes mmCIF as "Macromolecular CIF (vallis-chem native)",
+  and written cube files carry the comment "CUBE file written by vallis-chem",
+  instead of the old MolIO name.
+
 ## 0.4.0
 
 vallis-chem 0.4.0 follows the untagged 0.3.0, which added the `annotation` and

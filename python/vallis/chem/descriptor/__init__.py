@@ -480,7 +480,7 @@ Spec.__repr__ = _spec_repr
 
 
 def _native_value(definition: Any, value: Any) -> Any:
-    """Return the C++ value of one Python value, with oefp's type checks."""
+    """Return the C++ value of one Python value, with vallis-chem's type checks."""
     name = definition.name
     kind = definition.value_kind
     if value is None:

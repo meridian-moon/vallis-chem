@@ -67,11 +67,14 @@ MmcifSource::MmcifSource(const std::string& path, const oechem::ReaderConfig& cf
     }
 }
 
-// WarnSkipped can throw only while building or reporting its warning (out of memory,
-// or an OEThrow handler that throws). Catching that here would hide the failure instead of
-// terminating, so the choice is left open (BACKLOG.md).
-// NOLINTNEXTLINE(bugprone-exception-escape)
-MmcifSource::~MmcifSource() { WarnSkipped(); }
+MmcifSource::~MmcifSource() {
+    // A destructor cannot report a failure, and one that throws ends the process: losing
+    // the skip warning (out of memory, or a throwing OEThrow handler) is the smaller harm.
+    try {
+        WarnSkipped();
+    } catch (...) {
+    }
+}
 
 bool MmcifSource::Next(OEChem::OEGraphMol& mol) {
     if (delegate_) return delegate_->Next(mol);
@@ -247,7 +250,7 @@ void MmcifSink::Close() {
 
 FormatInfo MmcifHandler::Info() const {
     return {
-        "mmCIF", {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"}, "Macromolecular CIF (MolIO native)",
+        "mmCIF", {".cif", ".mmcif", ".cif.gz", ".mmcif.gz"}, "Macromolecular CIF (vallis-chem native)",
         true,  // supports_read
         true,  // supports_write
         false, // supports_threaded_read
