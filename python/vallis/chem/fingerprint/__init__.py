@@ -120,8 +120,6 @@ __all__ = [
     "topological_torsion_sparse_count",
 ]
 
-UINT32_MAX = 2**32 - 1
-
 # The sparse functions do not fold, but the options still carry a fold size;
 # these are the values oefp passed.
 _ATOM_PAIR_SPARSE_NUM_BITS = 1 << 23
