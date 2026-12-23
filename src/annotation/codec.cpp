@@ -74,13 +74,14 @@ bool format_for_mime(const std::string& mime_type, MoleculeFormat& format) {
     return false;
 }
 
-/// True for a block of an mmCIF document that kills the process when OEChem reads it.
+/// True for a block of an mmCIF document whose connections kill the process when OEChem reads it.
 ///
 /// OEChem (toolkits 2026.1) looks each _struct_conn row up in the structure's first model
 /// without checking that there is one, and it builds no model when _atom_site has no rows or
-/// lacks one of the items below. It skips a block whose text does not have "_atom_site" in it,
-/// but any mention will do: another category such as _atom_sites, or a comment. A header is cut
-/// at its first space before that search.
+/// lacks one of the items below. A block whose text does not have "_atom_site" in it is safe,
+/// because OEChem skips it or reads it as a component definition, but any mention will do:
+/// another category such as _atom_sites, or a comment. A header is cut at its first space before
+/// that search.
 ///
 /// OEChem parses the block with gemmi, so this does the same, and text gemmi cannot parse counts
 /// as unsafe. Names in CIF ignore case; the search for "_atom_site" does not.
@@ -128,8 +129,9 @@ bool crashes_oechem(std::string_view text) {
 ///
 /// OEChem reads the first block it can and goes on to the next when it cannot. Cutting the
 /// document here keeps the blocks OEChem would try before that one, and turns the crash into an
-/// ordinary failure to read, without having to know which blocks OEChem can read. The one loss is
-/// a molecule after a block with connections that gemmi cannot parse.
+/// ordinary failure to read, without having to know which blocks OEChem can read. The cost is an
+/// error for some documents OEChem could read: those with the molecule after a block whose
+/// connections gemmi cannot parse, or whose connection rows OEChem would have passed over.
 std::string readable_mmcif(std::string_view text) {
     constexpr std::string_view HEADER = "data_";
     std::string cleaned;
