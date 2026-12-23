@@ -8,7 +8,10 @@
   wrappers are gone from the SWIG vector classes of `_io`, `_health`,
   `_annotation` and `_select` (such as `StringVector.iterator`), which held a
   C++ iterator that a later append or resize left dangling. `for x in v` and
-  `list(v)` still work, through `__getitem__`.
+  `list(v)` still work, through `__getitem__`. The same suppression is
+  module-wide, so the `std::set` wrappers `SelectorSet` and `StringSet` in
+  `_select` also lose `iterator`, `begin`, `end`, `rbegin`, `rend` and
+  `__iter__`; `for x in s`, `in` and `len` still work.
 
 ### Fixed
 

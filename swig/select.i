@@ -22,10 +22,12 @@
 // Include STL typemaps
 // ============================================================================
 // SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
-// insert/erase and __iter__ wrappers of the vectors. Each holds a C++
-// iterator into the vector's buffer, which a later append or resize frees.
-// Python then iterates through __getitem__, which bounds-checks every step
-// and returns elements by value. It must precede the first container include.
+// insert/erase and __iter__ wrappers of every container in the module, the
+// std::set wrappers (SelectorSet, StringSet) included; it cannot be scoped to
+// one template. Each holds a C++ iterator into the container, which a later
+// append, resize or erase invalidates. Python then iterates through
+// __getitem__, which bounds-checks every step and returns elements by value.
+// It must precede the first container include.
 #define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "std_vector.i"
