@@ -411,6 +411,12 @@ Correction (2026-12-22), Task 10: the generic `%exception` block is a macro, `%d
 - [ ] **Step 3: Run** `.venv/bin/python -m pytest tests/python/fingerprint tests/python/descriptor tests/python/similarity tests/python/test_cross_extension.py -q`; expect PASS. Record `wc -l` of the four Python files before and after in the commit message body.
 - [ ] **Step 4: Commit** — `refactor: share the batch presentation helpers and cache descriptor column names`
 
+Correction (2026-12-22), Task 12: four interface details differ from the text above.
+- `arrow_builder` takes `(build, doc)`, so each batch family keeps its own `from_arrow` docstring.
+- `_build` also shares `BUILD_PARAMS` and `BUILD_RAISES`, which were duplicated the same way as `BUILD_DOC`.
+- `descriptor.Batch` gains the public `column_names` property that Step 1's second test reads. The row classes and kallisto batches already had it, but `Batch` did not. It returns `()` for a batch without a schema, and the CHANGELOG lists it under Added.
+- Reading a batch's `schema_id` needs `_schema_ptr()`, which copies the whole schema, and that copy is the cost the cache removes. The cache therefore relies on the invariant cited above, that a schema only goes from unset to set. An entry with a non-None `schema_id` is reused without a check. An entry taken while the batch had no schema (`schema_id` None) is checked again through the cheap `_is_schema_backed()`, and is recomputed once the schema is set.
+
 ### Task 13: One C++ helper appends built rows
 
 **Risk tier:** standard — refactor in five build paths
