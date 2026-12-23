@@ -26,6 +26,9 @@ int blosum62_score(char a, char b);
 /// cost as internal gaps. Ties break toward a match, then a gap in the construct
 /// (REFERENCE_ONLY), then a gap in the reference (CONSTRUCT_ONLY); among equal ends, the
 /// one with the fewest reference residues wins.
+///
+/// The dynamic programme keeps three full (reference + 1) x (construct + 1) score matrices of
+/// `int`, about 12 bytes per cell, so memory grows with the product of the two lengths.
 AlignmentResult align_semi_global(std::string_view reference, std::string_view construct,
                                   int gap_open, int gap_extend,
                                   bool free_reference_end_gaps = true);

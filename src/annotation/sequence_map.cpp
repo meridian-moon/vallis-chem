@@ -1,5 +1,7 @@
 #include "vallis/chem/annotation/sequence.h"
 
+#include "residue_codes.h"
+
 #include <algorithm>
 #include <stdexcept>
 
@@ -228,6 +230,7 @@ SequenceMap sequence_map_from_pairs(const std::string& reference_id, const std::
         ConstructResidue residue;
         residue.observed = true;
         residue.key = pairs[i].second;
+        residue.code = one_letter_code(residue.key.name, {});
         residues.push_back(std::move(residue));
         previous = position;
     }

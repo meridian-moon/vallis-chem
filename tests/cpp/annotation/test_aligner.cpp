@@ -2,6 +2,7 @@
 
 #include "aligner.h"
 #include "annotation_test_helpers.h"
+#include "blosum62_fixture.h"
 #include "residue_codes.h"
 #include "vallis/chem/annotation/sequence.h"
 
@@ -148,10 +149,51 @@ TEST(Aligner, GlobalModeChargesReferenceEndGaps) {
     auto semi = align_semi_global("AAAAMKVLAT", "MKVLAT", 10, 1, true);
     auto global = align_semi_global("AAAAMKVLAT", "MKVLAT", 10, 1, false);
     EXPECT_EQ(semi.score - global.score, 10 + 3 * 1);
-    EXPECT_EQ(semi.runs.size(), 2u);
-    EXPECT_EQ(global.runs.size(), 2u);
+    // Both modes report the four leading reference residues as one run; only the score differs.
+    for (const auto* result : {&semi, &global}) {
+        ASSERT_EQ(result->runs.size(), 2u);
+        EXPECT_EQ(result->runs[0].type, RunType::REFERENCE_ONLY);
+        EXPECT_EQ(result->runs[0].reference_begin, 1);
+        EXPECT_EQ(result->runs[0].construct_begin, -1);
+        EXPECT_EQ(result->runs[0].length, 4);
+        EXPECT_EQ(result->runs[1].type, RunType::MATCH);
+        EXPECT_EQ(result->runs[1].reference_begin, 5);
+        EXPECT_EQ(result->runs[1].construct_begin, 1);
+        EXPECT_EQ(result->runs[1].length, 6);
+    }
     EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT", AlignmentMode::GLOBAL).size(), 2u);
     EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT").size(), 2u);
+}
+
+TEST(Aligner, LeadingAndTrailingConstructGapsAreReported) {
+    // End gaps on the construct cost as internal gaps in both modes.
+    for (const bool free_ends : {true, false}) {
+        const auto r = align_semi_global("MKVLAT", "HHMKVLATHH", 10, 1, free_ends);
+        ASSERT_EQ(r.runs.size(), 3u) << free_ends;
+        EXPECT_EQ(r.runs[0].type, RunType::CONSTRUCT_ONLY);
+        EXPECT_EQ(r.runs[0].reference_begin, -1);
+        EXPECT_EQ(r.runs[0].construct_begin, 1);
+        EXPECT_EQ(r.runs[0].length, 2);
+        EXPECT_EQ(r.runs[1].type, RunType::MATCH);
+        EXPECT_EQ(r.runs[1].reference_begin, 1);
+        EXPECT_EQ(r.runs[1].construct_begin, 3);
+        EXPECT_EQ(r.runs[1].length, 6);
+        EXPECT_EQ(r.runs[2].type, RunType::CONSTRUCT_ONLY);
+        EXPECT_EQ(r.runs[2].reference_begin, -1);
+        EXPECT_EQ(r.runs[2].construct_begin, 9);
+        EXPECT_EQ(r.runs[2].length, 2);
+    }
+}
+
+TEST(Aligner, Blosum62MatchesTheNcbiMatrix) {
+    const std::string_view symbols = blosum62_fixture::SYMBOLS;
+    ASSERT_EQ(symbols.size(), 24u);
+    for (std::size_t i = 0; i < symbols.size(); ++i) {
+        for (std::size_t j = 0; j < symbols.size(); ++j) {
+            EXPECT_EQ(blosum62_score(symbols[i], symbols[j]), blosum62_fixture::MATRIX[i][j])
+                << symbols[i] << symbols[j];
+        }
+    }
 }
 
 TEST(Aligner, UnknownLettersScoreAsX) {

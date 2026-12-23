@@ -141,7 +141,9 @@ public:
     ///
     /// The reference must exist, else std::invalid_argument is thrown. A map is identified by
     /// (reference id, component, chain): adding one with the same content again does nothing,
-    /// and one with other content throws std::invalid_argument.
+    /// and one with other content throws std::invalid_argument. A run reaching past the reference
+    /// length, or an observed residue whose key chain differs from the map's chain, also throws
+    /// std::invalid_argument, and the set is unchanged.
     void AddSequenceMap(SequenceMap map);
     /// \brief Copies of the maps of one reference in insertion order.
     std::vector<SequenceMap> GetSequenceMaps(const std::string& reference_id) const;

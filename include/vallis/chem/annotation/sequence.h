@@ -69,6 +69,9 @@ struct Run {
 /// A gap of length `k` costs `gap_open + (k - 1) * gap_extend`. In SEMI_GLOBAL mode the
 /// reference residues before and after the aligned construct cost nothing and appear as
 /// REFERENCE_ONLY runs; in GLOBAL mode they are charged as gaps.
+///
+/// Memory grows with the product of the two lengths: the aligner keeps three full score
+/// matrices of `int`, about 12 bytes per (reference + 1) x (construct + 1) cell.
 std::vector<Run> align_sequences(const std::string& reference, const std::string& construct,
                                  AlignmentMode mode = AlignmentMode::SEMI_GLOBAL, int gap_open = 10,
                                  int gap_extend = 1);
@@ -155,8 +158,10 @@ private:
 /// \brief Build a map from (reference position, residue) pairs.
 ///
 /// The pairs are sorted by strictly increasing reference position. The construct is the
-/// given residues, all observed with code 'X'; gaps between consecutive reference positions
-/// become REFERENCE_ONLY runs. Throws std::invalid_argument for unsorted pairs.
+/// given residues, all observed; each code comes from the residue name (a modified residue
+/// such as MSE gives its parent's code) and is 'X' for an unknown or empty name. Gaps between
+/// consecutive reference positions become REFERENCE_ONLY runs. Throws std::invalid_argument
+/// for unsorted pairs.
 SequenceMap sequence_map_from_pairs(const std::string& reference_id, const std::string& chain,
                                     const std::vector<std::pair<int, ResidueKey>>& pairs,
                                     const std::string& component = "");

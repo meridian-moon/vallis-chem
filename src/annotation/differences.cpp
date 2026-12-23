@@ -280,8 +280,8 @@ private:
             const ConstructResidue& residue = ResidueAt(column.construct);
             const char reference = ReferenceAt(column.reference);
             // X is an unknown residue on either side, so the column says nothing about a
-            // difference: sequence_map_from_pairs gives every construct position X, and a
-            // reference may hold X where its residue is unknown.
+            // difference: sequence_map_from_pairs gives X to a residue whose name has no known
+            // code, and a reference may hold X where its residue is unknown.
             if (residue.code == reference || residue.code == 'X' || reference == 'X') {
                 continue;
             }

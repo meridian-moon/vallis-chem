@@ -4,6 +4,8 @@
 #include <array>
 #include <cstddef>
 #include <limits>
+#include <type_traits>
+#include <vector>
 
 namespace vallis::chem::annotation {
 
@@ -16,6 +18,9 @@ constexpr int NEG = std::numeric_limits<int>::min() / 4;
 enum class State { MATCH, REFERENCE_GAP, CONSTRUCT_GAP };
 
 /// The score matrices of the dynamic programme over (reference + 1) x (construct + 1) cells.
+///
+/// Memory is three `int` matrices, so about 12 bytes per cell: a 5,000 residue reference
+/// against a 1,000 residue construct needs roughly 60 MB.
 class Matrices {
 public:
     Matrices(std::size_t reference_length, std::size_t construct_length)
@@ -24,21 +29,26 @@ public:
           reference_gap_((reference_length + 1) * columns_, NEG),
           construct_gap_((reference_length + 1) * columns_, NEG) {}
 
-    int& At(State state, std::size_t i, std::size_t j) { return Matrix(state)[i * columns_ + j]; }
+    int& At(State state, std::size_t i, std::size_t j) {
+        return Select(*this, state)[i * columns_ + j];
+    }
 
     int At(State state, std::size_t i, std::size_t j) const {
-        return const_cast<Matrices*>(this)->At(state, i, j);
+        return Select(*this, state)[i * columns_ + j];
     }
 
 private:
-    std::vector<int>& Matrix(State state) {
+    /// The matrix of `state`, with the constness of `self`.
+    template <typename Self>
+    static std::conditional_t<std::is_const_v<Self>, const std::vector<int>&, std::vector<int>&>
+    Select(Self& self, State state) {
         switch (state) {
             case State::MATCH:
-                return match_;
+                return self.match_;
             case State::REFERENCE_GAP:
-                return reference_gap_;
+                return self.reference_gap_;
             default:
-                return construct_gap_;
+                return self.construct_gap_;
         }
     }
 

@@ -15,8 +15,8 @@ namespace {
 
 const char* const REFERENCE = "MKVLATGHEWRS";
 
-ResidueKey rkey(int number, const std::string& chain = "A") {
-    return ResidueKey{chain, number, ' ', "", ""};
+ResidueKey rkey(int number, const std::string& chain = "A", const std::string& name = "") {
+    return ResidueKey{chain, number, ' ', name, ""};
 }
 
 /// Construct residues for ``codes``: position i is residue A<i>, observed unless listed in
@@ -408,11 +408,15 @@ TEST(SequenceDifferences, FullyUnobservedConstructIsOneMissingSegment) {
 }
 
 TEST(SequenceDifferences, NonMonotonicNumberingSplitsReferenceSegments) {
-    // Author numbers 10, 11, 12, 1, 2, 3 over reference positions 1..6.
+    // Author numbers 10, 11, 12, 1, 2, 3 over reference positions 1..6, named to match MKVLAT.
     AnnotationSet s = set_with();
-    const SequenceMap pairs = sequence_map_from_pairs(
-        "r", "A",
-        {{1, rkey(10)}, {2, rkey(11)}, {3, rkey(12)}, {4, rkey(1)}, {5, rkey(2)}, {6, rkey(3)}});
+    const SequenceMap pairs = sequence_map_from_pairs("r", "A",
+                                                      {{1, rkey(10, "A", "MET")},
+                                                       {2, rkey(11, "A", "LYS")},
+                                                       {3, rkey(12, "A", "VAL")},
+                                                       {4, rkey(1, "A", "LEU")},
+                                                       {5, rkey(2, "A", "ALA")},
+                                                       {6, rkey(3, "A", "THR")}});
     const std::vector<std::string> ids = annotate_sequence_differences(s, pairs);
     const std::vector<Annotation> segments = added(s, ids, KIND_SEGMENT, SEGMENT_REFERENCE);
     ASSERT_EQ(segments.size(), 2U);
@@ -500,15 +504,35 @@ TEST(SequenceDifferences, AFailedAddLeavesTheSetUnchanged) {
 }
 
 TEST(SequenceDifferences, UnknownResiduesAreNotSubstitutions) {
-    // sequence_map_from_pairs gives every construct position the code X.
+    // sequence_map_from_pairs derives each code from the residue name: names that agree with the
+    // reference give no difference, an unnamed residue is X and never differs, and a named
+    // residue that disagrees is a substitution.
+    const std::vector<std::string> names = {"MET", "LYS", "VAL", "LEU", "ALA", "THR",
+                                            "GLY", "HIS", "GLU", "TRP", "ARG", "SER"};
     AnnotationSet pairs_set = set_with();
     std::vector<std::pair<int, ResidueKey>> pairs;
     for (int position = 1; position <= 12; ++position) {
-        pairs.emplace_back(position, rkey(position));
+        pairs.emplace_back(position,
+                           rkey(position, "A", names[static_cast<std::size_t>(position - 1)]));
     }
     const std::vector<std::string> pairs_ids =
         annotate_sequence_differences(pairs_set, sequence_map_from_pairs("r", "A", pairs));
     EXPECT_EQ(count_kind(pairs_set, pairs_ids, KIND_VARIANT), 0U);
+
+    AnnotationSet unnamed_set = set_with();
+    std::vector<std::pair<int, ResidueKey>> unnamed;
+    for (int position = 1; position <= 12; ++position) {
+        unnamed.emplace_back(position, rkey(position));
+    }
+    const std::vector<std::string> unnamed_ids =
+        annotate_sequence_differences(unnamed_set, sequence_map_from_pairs("r", "A", unnamed));
+    EXPECT_EQ(count_kind(unnamed_set, unnamed_ids, KIND_VARIANT), 0U);
+
+    AnnotationSet differing_set = set_with();
+    pairs[4].second.name = "PRO";
+    const std::vector<std::string> differing_ids =
+        annotate_sequence_differences(differing_set, sequence_map_from_pairs("r", "A", pairs));
+    EXPECT_EQ(count_kind(differing_set, differing_ids, KIND_VARIANT), 1U);
 
     // X in the reference at 4 and in the construct at 7; the known pair A/T at 5 differs.
     AnnotationSet s = set_with("r", "MKVXATGHEWRS");

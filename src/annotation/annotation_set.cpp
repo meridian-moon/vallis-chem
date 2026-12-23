@@ -763,12 +763,47 @@ ReferenceSequence AnnotationSet::GetReference(const std::string& id) const {
     return references_[found->second];
 }
 
+namespace {
+
+/// Throw std::invalid_argument when a run reaches outside the reference or an observed residue
+/// sits on another chain than the map's.
+void check_sequence_map_bounds(const SequenceMap& map, std::size_t reference_length) {
+    const std::vector<Run>& runs = map.GetRuns();
+    for (std::size_t i = 0; i < runs.size(); ++i) {
+        const Run& run = runs[i];
+        if (run.type == RunType::CONSTRUCT_ONLY) {
+            continue;
+        }
+        // The constructor guarantees reference_begin >= 1 and length >= 1. Comparing against the
+        // remaining length avoids adding to a position that may sit near INT_MAX.
+        const auto begin = static_cast<std::size_t>(run.reference_begin);
+        if (begin > reference_length ||
+            static_cast<std::size_t>(run.length) > reference_length - begin + 1) {
+            throw std::invalid_argument("sequence map run " + std::to_string(i) +
+                                        " reaches past the reference length " +
+                                        std::to_string(reference_length));
+        }
+    }
+    const std::vector<ConstructResidue>& residues = map.GetResidues();
+    for (std::size_t i = 0; i < residues.size(); ++i) {
+        if (residues[i].observed && residues[i].key.chain != map.GetChain()) {
+            throw std::invalid_argument("sequence map construct position " + std::to_string(i + 1) +
+                                        " has a residue on chain '" + residues[i].key.chain +
+                                        "', not '" + map.GetChain() + "'");
+        }
+    }
+}
+
+} // namespace
+
 void AnnotationSet::AddSequenceMap(SequenceMap map) {
     const auto reference = reference_positions_.find(map.GetReferenceId());
     if (reference == reference_positions_.end()) {
         throw std::invalid_argument("sequence map references unknown reference '" +
                                     map.GetReferenceId() + "'");
     }
+    // Every check runs before anything is stored, so a rejected map leaves the set unchanged.
+    check_sequence_map_bounds(map, references_[reference->second].sequence.size());
     const std::string key = chain_map_key(map.GetComponent(), map.GetChain());
     const auto chain_maps = sequence_maps_by_chain_.find(key);
     if (chain_maps != sequence_maps_by_chain_.end()) {

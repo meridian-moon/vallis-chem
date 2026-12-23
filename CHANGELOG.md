@@ -72,6 +72,18 @@
   every insertion code in 0 to 154, where a non-letter code used to rank
   negative. An atom key's null alternate location (`'\0'`) is the same as a
   blank one for comparison, hashing and queries.
+- `AnnotationSet::AddSequenceMap` throws `std::invalid_argument`, leaving the set
+  unchanged, for a map with a run that reaches past the reference's length or an
+  observed residue whose key is on a chain other than the map's. A JSON map
+  whose reference positions ran to `INT_MAX` used to be accepted and then
+  overflowed `int` in `Recompute` and `ConstructToReference`.
+- `sequence_map_from_pairs` derives each residue's one-letter code from its
+  name (`ALA` gives `A`, a modified residue such as `MSE` gives its parent's
+  `M`) and keeps `X` only for an unknown or empty name. A map built from
+  SIFTS-style pairs used to hold `X` at every position, so its identity was 0
+  and it found no substitutions or motifs. Maps read from JSON keep the codes
+  they store. No BLOSUM62 score changed: the aligner's matrix matches the NCBI
+  file in all 576 cells.
 - `AnnotationSet::Find` with `Query::use_atom`
   for an atom key with an alternate location now also returns annotations on
   the same atom with a blank alternate location, as `ForAtom` does.
