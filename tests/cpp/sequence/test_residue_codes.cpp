@@ -50,8 +50,12 @@ TEST(ResidueCodes, NamesAreTrimmed) {
     EXPECT_EQ(one_letter_code("XYZ ", {{"XYZ", "TRP"}}), 'W');
 }
 
-TEST(ResidueCodes, VariantNameWinsOverModres) {
-    EXPECT_EQ(one_letter_code("HSE", {{"HSE", "SER"}}), 'H');
+TEST(ResidueCodes, ModresWinsOverVariantName) {
+    EXPECT_EQ(one_letter_code("HSE", {{"HSE", "SER"}}), 'S');
+    EXPECT_EQ(one_letter_code("HSE", {}), 'H');
+    EXPECT_EQ(one_letter_code(" HSE ", {{"HSE", "SER"}}), 'S');
+    EXPECT_EQ(one_letter_code("HSE", {{"HSE", "HOH"}}), 'X');
+    // OEChem knows CYX as a standard residue, so MODRES does not change it.
     EXPECT_EQ(one_letter_code("CYX", {{"CYX", "ALA"}}), 'C');
 }
 

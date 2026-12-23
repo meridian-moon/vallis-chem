@@ -28,10 +28,15 @@ std::string standard_residue_name(const std::string& name);
 
 /// \brief The one-letter code of a residue name.
 ///
-/// The name is first passed through standard_residue_name. A standard residue then gives its
-/// own code. Otherwise the parent is looked up in `modres_parents` (from the structure's
-/// MODRES records), then in modified_residue_parents(). A residue with no known parent gives
-/// `'X'`.
+/// Leading and trailing spaces are ignored, and the first of these that applies gives the code:
+///
+/// 1. a name OEChem knows as a standard amino acid (some variant names, such as CYX, are
+///    among them) gives its own code;
+/// 2. a parent in `modres_parents` (from the structure's MODRES records) gives the parent's
+///    code, or `'X'` when the parent is not standard;
+/// 3. a variant name gives the code of standard_residue_name();
+/// 4. a parent in modified_residue_parents() gives the parent's code;
+/// 5. anything else gives `'X'`.
 char one_letter_code(const std::string& residue_name,
                      const std::map<std::string, std::string>& modres_parents);
 

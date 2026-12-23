@@ -33,6 +33,14 @@ char standard_nucleotide_code(const std::string& residue_name) {
     return found == CODES.end() ? 'X' : found->second;
 }
 
+std::string trimmed_name(const std::string& name) {
+    const std::size_t first = name.find_first_not_of(' ');
+    if (first == std::string::npos) {
+        return "";
+    }
+    return name.substr(first, name.find_last_not_of(' ') - first + 1);
+}
+
 } // namespace
 
 std::string standard_residue_name(const std::string& name) {
@@ -41,29 +49,27 @@ std::string standard_residue_name(const std::string& name) {
         {"HSP", "HIS"}, {"CYX", "CYS"}, {"CYM", "CYS"}, {"ASH", "ASP"}, {"AS4", "ASP"},
         {"GLH", "GLU"}, {"GL4", "GLU"}, {"LYN", "LYS"}, {"TYM", "TYR"},
     };
-    const std::size_t first = name.find_first_not_of(' ');
-    if (first == std::string::npos) {
-        return "";
-    }
-    const std::string trimmed = name.substr(first, name.find_last_not_of(' ') - first + 1);
+    const std::string trimmed = trimmed_name(name);
     const auto found = VARIANTS.find(trimmed);
     return found == VARIANTS.end() ? trimmed : found->second;
 }
 
 char one_letter_code(const std::string& residue_name,
                      const std::map<std::string, std::string>& modres_parents) {
-    const std::string name = standard_residue_name(residue_name);
+    const std::string name = trimmed_name(residue_name);
     if (const char code = standard_code(name); code != 'X') {
         return code;
     }
-    for (const auto* parents : {&modres_parents, &modified_residue_parents()}) {
-        const auto found = parents->find(name);
-        if (found != parents->end()) {
-            // A parent is a standard residue; do not follow chains of parents.
-            return standard_code(found->second);
-        }
+    // A parent is a standard residue; do not follow chains of parents. The file's own MODRES
+    // record comes before the variant names, some of which are also component codes.
+    if (const auto found = modres_parents.find(name); found != modres_parents.end()) {
+        return standard_code(found->second);
     }
-    return 'X';
+    if (const std::string standard = standard_residue_name(name); standard != name) {
+        return standard_code(standard);
+    }
+    const auto found = modified_residue_parents().find(name);
+    return found == modified_residue_parents().end() ? 'X' : standard_code(found->second);
 }
 
 std::optional<std::string> three_letter_code(char letter) {
