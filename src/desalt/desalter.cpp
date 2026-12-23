@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <fstream>
 #include <istream>
+#include <set>
 #include <sstream>
 #include <utility>
 
@@ -31,6 +32,18 @@ bool is_comment_or_blank(const std::string& line) {
 // Count heavy (non-hydrogen) atoms of a molecule.
 unsigned int heavy_atom_count(const OEChem::OEMolBase& mol) {
     return OEChem::OECount(mol, OEChem::OEIsHeavy());
+}
+
+// Remove every molecule-level generic data entry, SD data included.
+void delete_molecule_data(OEChem::OEMolBase& mol) {
+    // Collected before deleting, so the iterator never walks data being removed.
+    std::set<unsigned int> tags;
+    for (OESystem::OEIter<OESystem::OEBaseData> data = mol.GetDataIter(); data; ++data) {
+        tags.insert(data->GetTag());
+    }
+    for (const unsigned int tag : tags) {
+        mol.DeleteData(tag);
+    }
 }
 
 // Parse compiled patterns from any input stream. `source_label` names the
@@ -159,6 +172,7 @@ DesaltResult Desalter::Desalt(const OEChem::OEMolBase& mol) const {
 
     // Build the surviving molecule from the components that no pattern matches
     // as a whole fragment. An empty result molecule when everything matched.
+    bool has_survivor = false;
     for (unsigned int part = 1; part <= part_count; ++part) {
         OEChem::OEGraphMol component;
         part_pred.SelectPart(part);
@@ -195,7 +209,13 @@ DesaltResult Desalter::Desalt(const OEChem::OEMolBase& mol) const {
         if (matched_name != nullptr) {
             result.stripped_names.push_back(*matched_name);
         } else {
+            // OESubsetMol gives every component a copy of the input's data and
+            // OEAddMols appends it again, so only the first survivor keeps it.
+            if (has_survivor) {
+                delete_molecule_data(component);
+            }
             OEChem::OEAddMols(result.mol, component);
+            has_survivor = true;
         }
     }
 

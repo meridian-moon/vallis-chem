@@ -45,6 +45,37 @@ const char* kMiniSolvents =
 
 Desalter MakeMiniDesalter() { return Desalter(load_salt_patterns(WriteTempSaltFile(kMiniSalts))); }
 
+// A molecule titled "t" carrying a repeated SD tag and a repeated generic data tag.
+OEChem::OEGraphMol MolWithData(const std::string& smiles) {
+    OEChem::OEGraphMol mol = MolFromSmiles(smiles);
+    mol.SetTitle("t");
+    EXPECT_TRUE(OEChem::OEAddSDData(mol, "ID", "42"));
+    EXPECT_TRUE(OEChem::OEAddSDData(mol, "ID", "43"));
+    EXPECT_TRUE(mol.AddData<int>("multi", 1));
+    EXPECT_TRUE(mol.AddData<int>("multi", 2));
+    return mol;
+}
+
+using SDPairs = std::vector<std::pair<std::string, std::string>>;
+
+SDPairs SDDataOf(const OEChem::OEMolBase& mol) {
+    SDPairs pairs;
+    for (OESystem::OEIter<OEChem::OESDDataPair> pair = OEChem::OEGetSDDataPairs(mol); pair;
+         ++pair) {
+        pairs.emplace_back(pair->GetTag(), pair->GetValue());
+    }
+    return pairs;
+}
+
+std::vector<int> MultiValuesOf(const OEChem::OEMolBase& mol) {
+    std::vector<int> values;
+    for (OESystem::OEIter<OESystem::OEBaseData> data = mol.GetDataIter(OESystem::OEGetTag("multi"));
+         data; ++data) {
+        values.push_back(static_cast<const OESystem::OEBaseDataT<int>&>(*data).GetData());
+    }
+    return values;
+}
+
 } // namespace
 
 TEST(Desalter, LoadsPatternsIgnoringCommentsAndBlanks) {
@@ -287,6 +318,39 @@ TEST(Desalter, UnnamedPatternReportsAnEmptyName) {
     const auto desalter = Desalter(load_salt_patterns(WriteTempSaltFile("[Cl]\n")));
     const auto result = desalter.Desalt(MolFromSmiles("c1ccncc1C(=O)NC.Cl"));
     EXPECT_EQ(result.stripped_names, std::vector<std::string>{""});
+}
+
+TEST(Desalter, KeepsEachDataEntryOnce) {
+    const auto result = MakeMiniDesalter().Desalt(MolWithData("c1ccccc1CCN.Cl.c1ccccc1CCO"));
+    EXPECT_EQ(SDDataOf(result.mol), (SDPairs{{"ID", "42"}, {"ID", "43"}}));
+    EXPECT_EQ(MultiValuesOf(result.mol), (std::vector<int>{1, 2}));
+}
+
+TEST(Desalter, DataFixKeepsAtomOrderAndTitle) {
+    const auto result = MakeMiniDesalter().Desalt(MolWithData("c1ccccc1CCN.Cl.c1ccccc1CCO"));
+    std::vector<unsigned int> atomic_numbers;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = result.mol.GetAtoms(); atom; ++atom) {
+        atomic_numbers.push_back(atom->GetAtomicNum());
+    }
+    // Recorded from the output before the data fix, which must not reorder atoms.
+    EXPECT_EQ(atomic_numbers,
+              (std::vector<unsigned int>{6, 6, 6, 6, 6, 6, 6, 6, 7, 6, 6, 6, 6, 6, 6, 6, 6, 8}));
+    EXPECT_EQ(result.mol.GetTitle(), std::string("t"));
+    EXPECT_EQ(CanonicalSmiles(result.mol),
+              CanonicalSmiles(MolFromSmiles("c1ccccc1CCN.c1ccccc1CCO")));
+}
+
+TEST(Desalter, SingleSurvivorKeepsItsData) {
+    const auto result = MakeMiniDesalter().Desalt(MolWithData("c1ccccc1CCN.Cl"));
+    EXPECT_EQ(SDDataOf(result.mol), (SDPairs{{"ID", "42"}, {"ID", "43"}}));
+    EXPECT_EQ(MultiValuesOf(result.mol), (std::vector<int>{1, 2}));
+}
+
+TEST(Desalter, AllSaltResultHasOnlyTheTitle) {
+    const auto result = MakeMiniDesalter().Desalt(MolWithData("[Na].Cl"));
+    EXPECT_TRUE(SDDataOf(result.mol).empty());
+    EXPECT_TRUE(MultiValuesOf(result.mol).empty());
+    EXPECT_EQ(result.mol.GetTitle(), std::string("t"));
 }
 
 } // namespace vallis::chem::desalt::test

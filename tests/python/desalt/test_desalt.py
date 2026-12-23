@@ -120,3 +120,16 @@ def test_multi_conformer_molecule():
 def test_result_repr(aspirin_hcl_mol):
     result = desalt.Desalter().desalt(aspirin_hcl_mol)
     assert repr(result) == "DesaltResult(stripped_names=['Halides'], mol=<OEGraphMol>)"
+
+
+def test_sd_data_is_not_repeated(mol_factory):
+    mol = mol_factory("c1ccccc1CCN.Cl.c1ccccc1CCO", "t")
+    oechem.OEAddSDData(mol, "ID", "42")
+    oechem.OEAddSDData(mol, "ID", "43")
+    mol.AddData("multi", 1)
+    mol.AddData("multi", 2)
+
+    result = desalt.Desalter().desalt(mol)
+
+    pairs = [(p.GetTag(), p.GetValue()) for p in oechem.OEGetSDDataPairs(result.mol)]
+    assert pairs == [("ID", "42"), ("ID", "43")]

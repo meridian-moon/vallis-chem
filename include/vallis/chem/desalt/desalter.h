@@ -93,6 +93,9 @@ public:
     /// \param mol Input molecule (any number of disconnected components).
     /// \returns The molecule with all whole-fragment salt/solvent components
     ///   removed (empty when every component matched), plus stripped names.
+    ///   The molecule carries the input's title and its SD and generic data,
+    ///   each entry as often as the input has it; when every component matched,
+    ///   it carries only the title.
     ///   When non-aggressive, a single-component input is returned unchanged
     ///   with no stripped names.
     DesaltResult Desalt(const OEChem::OEMolBase& mol) const;
