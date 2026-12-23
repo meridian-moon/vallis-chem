@@ -8,9 +8,12 @@
 #include <oebio.h>
 #include <oechem.h>
 
+#include <array>
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <vector>
 
 namespace vallis::chem::annotation {
 
@@ -61,6 +64,21 @@ std::string crambin_sequence() {
         codes.push_back(residue.code);
     }
     return codes;
+}
+
+constexpr std::array<AlignmentMode, 2> BOTH_MODES = {AlignmentMode::SEMI_GLOBAL,
+                                                     AlignmentMode::GLOBAL};
+
+/// A run's type, reference_begin, construct_begin and length, which compare and print.
+using RunFields = std::tuple<RunType, int, int, int>;
+
+std::vector<RunFields> fields(const std::vector<Run>& runs) {
+    std::vector<RunFields> result;
+    result.reserve(runs.size());
+    for (const Run& run : runs) {
+        result.emplace_back(run.type, run.reference_begin, run.construct_begin, run.length);
+    }
+    return result;
 }
 
 } // namespace
@@ -147,8 +165,82 @@ TEST(AlignToReference, DesignUnitComponentChain) {
 }
 
 TEST(AlignSequences, BothModesAlignAConstructInsideAReference) {
-    EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT", AlignmentMode::GLOBAL).size(), 2u);
-    EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT").size(), 2u);
+    const std::vector<RunFields> expected = {{RunType::REFERENCE_ONLY, 1, -1, 4},
+                                             {RunType::MATCH, 5, 1, 6}};
+    for (const AlignmentMode mode : BOTH_MODES) {
+        EXPECT_EQ(fields(align_sequences("AAAAMKVLAT", "MKVLAT", mode)), expected);
+    }
+    EXPECT_EQ(fields(align_sequences("AAAAMKVLAT", "MKVLAT")), expected);
+}
+
+TEST(AlignSequences, ConstructOverhangsAreConstructOnlyRuns) {
+    const std::vector<RunFields> expected = {{RunType::CONSTRUCT_ONLY, -1, 1, 2},
+                                             {RunType::MATCH, 1, 3, 6},
+                                             {RunType::CONSTRUCT_ONLY, -1, 9, 2}};
+    for (const AlignmentMode mode : BOTH_MODES) {
+        EXPECT_EQ(fields(align_sequences("MKVLAT", "HHMKVLATHH", mode)), expected);
+    }
+}
+
+TEST(AlignSequences, InsertedConstructResiduesAreAConstructOnlyRun) {
+    const std::vector<RunFields> expected = {
+        {RunType::MATCH, 1, 1, 4}, {RunType::CONSTRUCT_ONLY, -1, 5, 3}, {RunType::MATCH, 5, 8, 4}};
+    for (const AlignmentMode mode : BOTH_MODES) {
+        EXPECT_EQ(fields(align_sequences("MKVLGHEW", "MKVLPPPGHEW", mode)), expected);
+    }
+}
+
+TEST(AlignSequences, EmptyConstructIsOneReferenceRun) {
+    const std::vector<RunFields> expected = {{RunType::REFERENCE_ONLY, 1, -1, 3}};
+    for (const AlignmentMode mode : BOTH_MODES) {
+        EXPECT_EQ(fields(align_sequences("MKV", "", mode)), expected);
+    }
+}
+
+TEST(AlignSequences, EmptyReferenceIsOneConstructRun) {
+    const std::vector<RunFields> expected = {{RunType::CONSTRUCT_ONLY, -1, 1, 3}};
+    for (const AlignmentMode mode : BOTH_MODES) {
+        EXPECT_EQ(fields(align_sequences("", "MKV", mode)), expected);
+    }
+}
+
+TEST(AlignSequences, TwoEmptySequencesHaveNoRuns) {
+    for (const AlignmentMode mode : BOTH_MODES) {
+        EXPECT_TRUE(align_sequences("", "", mode).empty());
+    }
+}
+
+TEST(AlignSequences, GapsThatCostNothingKeepTheTieOrder) {
+    const auto semi_global = AlignmentMode::SEMI_GLOBAL;
+    const std::vector<RunFields> last_construct_residue = {{RunType::CONSTRUCT_ONLY, -1, 1, 1},
+                                                           {RunType::MATCH, 1, 2, 1}};
+    EXPECT_EQ(fields(align_sequences("A", "AA", semi_global, 0, 0)), last_construct_residue);
+    EXPECT_EQ(fields(align_sequences("A", "AA", AlignmentMode::GLOBAL, 0, 0)),
+              last_construct_residue);
+    EXPECT_EQ(
+        fields(align_sequences("AA", "A", semi_global, 0, 0)),
+        (std::vector<RunFields>{{RunType::MATCH, 1, 1, 1}, {RunType::REFERENCE_ONLY, 2, -1, 1}}));
+    EXPECT_EQ(
+        fields(align_sequences("AA", "A", AlignmentMode::GLOBAL, 0, 0)),
+        (std::vector<RunFields>{{RunType::REFERENCE_ONLY, 1, -1, 1}, {RunType::MATCH, 2, 1, 1}}));
+}
+
+TEST(AlignSequences, NegativeGapCostThrows) {
+    for (const AlignmentMode mode : BOTH_MODES) {
+        EXPECT_THROW(align_sequences("MKV", "MKV", mode, -1, 1), std::invalid_argument);
+        EXPECT_THROW(align_sequences("MKV", "MKV", mode, 10, -1), std::invalid_argument);
+        EXPECT_THROW(align_sequences("MKV", "", mode, -1, 1), std::invalid_argument);
+    }
+}
+
+TEST(AlignToReference, NegativeGapCostThrows) {
+    AnnotationSet set;
+    set.AddReference(reference("crambin", crambin_sequence()));
+    OEChem::OEGraphMol mol = headerless_crambin();
+    AlignmentOptions options;
+    options.gap_extend = -1;
+    EXPECT_THROW(align_to_reference(set, "crambin", mol, "A", options), std::invalid_argument);
+    EXPECT_FALSE(set.HasSequenceMap("crambin", "A"));
 }
 
 } // namespace vallis::chem::annotation

@@ -395,6 +395,7 @@ set(VALLIS_CHEM_select_SOURCES
 
 set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/align.cpp
+    src/annotation/align_runs.cpp
     src/annotation/annotation.cpp
     src/annotation/annotation_set.cpp
     src/annotation/attach.cpp

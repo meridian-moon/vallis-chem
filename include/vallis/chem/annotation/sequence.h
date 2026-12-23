@@ -70,6 +70,7 @@ struct Run {
 /// reference residues before and after the aligned construct cost nothing and appear as
 /// REFERENCE_ONLY runs; in GLOBAL mode they are charged as gaps. For general sequence
 /// alignment, use ``vallis.bio.sequence``; this function returns annotation's run type.
+/// Throws std::invalid_argument for a negative gap cost.
 std::vector<Run> align_sequences(const std::string& reference, const std::string& construct,
                                  AlignmentMode mode = AlignmentMode::SEMI_GLOBAL, int gap_open = 10,
                                  int gap_extend = 1);
@@ -174,7 +175,8 @@ struct AlignmentOptions {
 ///
 /// The construct is the chain's full entity sequence when the molecule's header has one, else
 /// its observed protein residues. Throws std::invalid_argument for an unknown reference, a
-/// chain with no protein residues, or an alignment below ``min_identity`` or ``min_coverage``.
+/// chain with no protein residues, a negative gap cost, or an alignment below
+/// ``min_identity`` or ``min_coverage``.
 /// \returns The map that was added.
 SequenceMap align_to_reference(AnnotationSet& set, const std::string& reference_id,
                                const OEChem::OEMolBase& mol, const std::string& chain,

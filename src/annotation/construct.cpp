@@ -1,6 +1,6 @@
 #include "construct.h"
 
-#include "vallis/chem/detail/sequence/align.h"
+#include "align_runs.h"
 #include "vallis/chem/detail/sequence/residue_codes.h"
 #include "vallis/chem/io/structure/oemol_bridge.h"
 
@@ -21,7 +21,6 @@
 
 namespace vallis::chem::annotation {
 
-using vallis::chem::detail::sequence::align_semi_global;
 using vallis::chem::detail::sequence::one_letter_code;
 
 namespace {
@@ -349,7 +348,7 @@ bool gap_agrees(const std::string& reference, std::size_t begin, std::size_t end
 /// ids were derived and so say nothing about positions (a PDB-format record). Throws
 /// std::invalid_argument when the residues cannot sit, in order, on identical entity letters.
 ///
-/// The observed one-letter string is aligned to the entity with align_semi_global, and the
+/// The observed one-letter string is aligned to the entity with align_runs, and the
 /// alignment's MATCH columns are the preferred positions. Gaps are then refined:
 ///
 /// - (a) where REMARK 465 records of the chain say which observed neighbours a gap lies between
@@ -395,9 +394,8 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
     // The aligned entity position of each observed residue; none for a CONSTRUCT_ONLY one.
     constexpr auto NONE = static_cast<std::size_t>(-1);
     std::vector<std::size_t> aligned(count, NONE);
-    for (const auto& run : align_semi_global(reference, codes, 10, 1).runs) {
-        for (int k = 0;
-             run.type == vallis::chem::detail::sequence::RunType::MATCH && k < run.length; ++k) {
+    for (const Run& run : align_runs(reference, codes, AlignmentMode::SEMI_GLOBAL, 10, 1)) {
+        for (int k = 0; run.type == RunType::MATCH && k < run.length; ++k) {
             aligned[static_cast<std::size_t>(run.construct_begin + k - 1)] =
                 static_cast<std::size_t>(run.reference_begin + k - 1);
         }

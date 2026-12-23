@@ -1,4 +1,4 @@
-#include "vallis/chem/detail/sequence/align.h"
+#include "align_runs.h"
 #include "construct.h"
 #include "vallis/chem/annotation/annotation_set.h"
 #include "vallis/chem/annotation/sequence.h"
@@ -15,30 +15,6 @@
 namespace vallis::chem::annotation {
 
 namespace {
-
-namespace sequence = vallis::chem::detail::sequence;
-
-RunType run_type(sequence::RunType type) {
-    switch (type) {
-        case sequence::RunType::MATCH:
-            return RunType::MATCH;
-        case sequence::RunType::REFERENCE_ONLY:
-            return RunType::REFERENCE_ONLY;
-        default:
-            return RunType::CONSTRUCT_ONLY;
-    }
-}
-
-/// The shared aligner's runs as annotation's public run type.
-std::vector<Run> annotation_runs(const std::vector<sequence::Run>& runs) {
-    std::vector<Run> converted;
-    converted.reserve(runs.size());
-    for (const sequence::Run& run : runs) {
-        converted.push_back(
-            Run{run_type(run.type), run.reference_begin, run.construct_begin, run.length});
-    }
-    return converted;
-}
 
 std::string fixed3(double value) {
     std::vector<char> buffer(32);
@@ -60,10 +36,9 @@ SequenceMap align_component(AnnotationSet& set, const std::string& reference_id,
     for (const ConstructResidue& residue : construct.residues) {
         codes.push_back(residue.code);
     }
-    const sequence::AlignmentResult result = sequence::align_semi_global(
-        reference.sequence, codes, options.gap_open, options.gap_extend);
-
-    SequenceMap map(reference_id, chain, component, annotation_runs(result.runs),
+    SequenceMap map(reference_id, chain, component,
+                    align_runs(reference.sequence, codes, AlignmentMode::SEMI_GLOBAL,
+                               options.gap_open, options.gap_extend),
                     std::move(construct.residues));
     map.Recompute(reference);
     if (map.GetIdentity() < options.min_identity || map.GetCoverage() < options.min_coverage) {
@@ -80,9 +55,7 @@ SequenceMap align_component(AnnotationSet& set, const std::string& reference_id,
 
 std::vector<Run> align_sequences(const std::string& reference, const std::string& construct,
                                  AlignmentMode mode, int gap_open, int gap_extend) {
-    return annotation_runs(sequence::align_semi_global(reference, construct, gap_open, gap_extend,
-                                                       mode == AlignmentMode::SEMI_GLOBAL)
-                               .runs);
+    return align_runs(reference, construct, mode, gap_open, gap_extend);
 }
 
 SequenceMap align_to_reference(AnnotationSet& set, const std::string& reference_id,

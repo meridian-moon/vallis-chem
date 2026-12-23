@@ -202,3 +202,8 @@ follow_imports = "skip"
 module = ["cnotebook", "cnotebook.*"]
 ignore_missing_imports = true
 
+# scripts/generate_alignment_reference.py runs in a throwaway environment that has Biopython.
+[[tool.mypy.overrides]]
+module = ["Bio", "Bio.*"]
+ignore_missing_imports = true
+

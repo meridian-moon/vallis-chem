@@ -47,7 +47,19 @@ TEST(Matrices, EveryCellEqualsTheNcbiFile) {
     }
 }
 
+TEST(Matrices, MatrixIsSymmetric) {
+    const std::string symbols = "ARNDCQEGHILKMFPSTWYVBZX*";
+    for (const char a : symbols) {
+        for (const char b : symbols) {
+            EXPECT_EQ(matrix_score(Matrix::BLOSUM62, a, b), matrix_score(Matrix::BLOSUM62, b, a))
+                << a << b;
+        }
+    }
+}
+
 TEST(Matrices, LowercaseAndUnknownLetters) {
+    EXPECT_EQ(matrix_score(Matrix::BLOSUM62, 'J', 'X'), matrix_score(Matrix::BLOSUM62, 'X', 'X'));
+    EXPECT_EQ(matrix_score(Matrix::BLOSUM62, 'W', 'W'), 11);
     EXPECT_EQ(matrix_score(Matrix::BLOSUM62, 'w', 'w'), matrix_score(Matrix::BLOSUM62, 'W', 'W'));
     EXPECT_EQ(matrix_score(Matrix::BLOSUM62, 'J', 'A'), matrix_score(Matrix::BLOSUM62, 'X', 'A'));
 }
