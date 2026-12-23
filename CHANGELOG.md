@@ -4,6 +4,10 @@
 
 ### Fixed
 
+- `io.write_table` checks the file extension before it calls the producer's
+  `__arrow_c_stream__`, so a wrong extension no longer consumes a one-shot
+  producer. The C++ `io::write_table` no longer writes a `get_last_error`
+  into the stream it was given when the producer has none.
 - Dropping an mmCIF reader early no longer terminates the process when an
   `OEThrow` handler throws on the skipped-model warning; the warning is lost
   instead.

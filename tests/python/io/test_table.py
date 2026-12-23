@@ -144,6 +144,22 @@ def test_unknown_extension_is_format_error(tmp_path):
         io.read_table(tmp_path / "a.csv")
 
 
+def test_wrong_extension_leaves_the_producer_unconsumed(tmp_path):
+    class Producer:
+        calls = 0
+
+        def __arrow_c_stream__(self, requested_schema=None):
+            type(self).calls += 1
+            return _fixture_table().__arrow_c_stream__(requested_schema)
+
+    producer = Producer()
+    with pytest.raises(io.FormatError):
+        io.write_table(tmp_path / "x.csv", producer)
+    assert Producer.calls == 0
+    io.write_table(tmp_path / "x.parquet", producer)
+    assert Producer.calls == 1
+
+
 def test_read_of_missing_file_is_file_error(tmp_path):
     with pytest.raises(io.FileError):
         io.read_table(tmp_path / "missing.parquet")

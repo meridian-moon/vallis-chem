@@ -144,6 +144,8 @@ struct StreamState {
     bool sent = false;
     bool fail_next = false;
     int* release_count = nullptr;
+    /// When set, receives whether the released struct had a get_last_error.
+    bool* had_last_error_at_release = nullptr;
     std::function<void()> on_get_next;
 };
 
@@ -173,6 +175,9 @@ const char* stream_get_last_error(ArrowArrayStream* stream) {
 void stream_release(ArrowArrayStream* stream) {
     auto* state = static_cast<StreamState*>(stream->private_data);
     if (state->release_count != nullptr) ++*state->release_count;
+    if (state->had_last_error_at_release != nullptr) {
+        *state->had_last_error_at_release = stream->get_last_error != nullptr;
+    }
     delete state;
     stream->release = nullptr;
 }
@@ -521,6 +526,19 @@ TEST_F(Table, FailingStreamWithoutGetLastErrorIsFileErrorAndLeavesNoFile) {
         EXPECT_EQ(releases, 1);
         EXPECT_TRUE(Entries().empty());
     }
+}
+
+TEST_F(Table, WriteLeavesTheCallersStreamUnmodified) {
+    // write_table consumes the stream, so what it must not do is write into
+    // the struct it was handed: the producer's release sees that struct.
+    int releases = 0;
+    bool had_last_error = true;
+    ArrowArrayStream raw = make_raw_stream(&releases, /*fail_next=*/true);
+    raw.get_last_error = nullptr;
+    static_cast<StreamState*>(raw.private_data)->had_last_error_at_release = &had_last_error;
+    EXPECT_THROW(io::write_table(Path("a.parquet"), io::ArrowStream(hand_over(raw))), io::FileError);
+    EXPECT_EQ(releases, 1);
+    EXPECT_FALSE(had_last_error);
 }
 
 TEST_F(Table, WriteOverADirectoryIsFileErrorAndLeavesNoTemporaryFile) {

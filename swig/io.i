@@ -552,6 +552,9 @@ _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig&
 // Raise FormatError when `path` names a table format. Python's io.read and
 // io.write call it before consulting their plugin registry.
 void _reject_table_path(const std::string& path);
+// Raise FormatError when `path` does not name a table format, as write_table
+// does. Python's io.write_table calls it before consuming the producer.
+void _check_table_path(const std::string& path);
 
 }  // namespace vallis::chem::io
 
@@ -568,6 +571,9 @@ namespace detail {
 // io::write use it; the handles below open files themselves, so they call it
 // too and Python's io.read/io.write point table paths to the table functions.
 void reject_table_path(const std::string& path);
+// Likewise (src/io/table_internal.h): the format an extension names, or nullopt.
+enum class TableFormat { PARQUET, IPC };
+std::optional<TableFormat> table_format(const std::string& path);
 }  // namespace detail
 
 /// The capsule name the fingerprint and descriptor extensions look for.
@@ -891,6 +897,16 @@ _WriterHandle* _open_writer_with(const std::string& path, const std::any& config
 /// registered for one of them cannot take its paths.
 void _reject_table_path(const std::string& path) {
     detail::reject_table_path(path);
+}
+
+/// Raise FormatError when `path` does not name a table format. It asks the
+/// same C++ function as write_table, so the extension list lives only there.
+void _check_table_path(const std::string& path) {
+    if (!detail::table_format(path)) {
+        throw FormatError("io: '" + path +
+                          "' is not a table file; read_table and write_table accept "
+                          ".parquet, .arrow and .feather");
+    }
 }
 
 /// Create a reader handle for a file path with the handler's default config.
@@ -1747,6 +1763,9 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
     if row_group_size <= 0:
         raise ValueError(f"row_group_size must be positive, not {row_group_size}")
     target = _os.fsdecode(path)
+    # Check the path first: the producer's export may consume it, and a wrong
+    # extension must leave it usable.
+    _check_table_path(target)
     _write_table(target, obj.__arrow_c_stream__(), code, row_group_size)
 
 

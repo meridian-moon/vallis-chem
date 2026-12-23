@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <random>
 #include <sstream>
@@ -246,8 +247,53 @@ void replace_with(const std::string& temporary, const std::string& path) {
     }
 }
 
-/// Stands in for a producer's missing get_last_error: there is no error text.
-const char* no_last_error(ArrowArrayStream* /*stream*/) { return nullptr; }
+/// A private stream that owns the caller's stream and forwards every callback
+/// to it, supplying an empty get_last_error when the producer left it null.
+/// Arrow's importer calls get_last_error unchecked, and the caller's struct
+/// was handed over to be consumed, not modified.
+struct ForwardedStream {
+    ArrowArrayStream inner;
+
+    static int get_schema(ArrowArrayStream* stream, ArrowSchema* out) {
+        ArrowArrayStream& inner = from(stream)->inner;
+        return inner.get_schema(&inner, out);
+    }
+
+    static int get_next(ArrowArrayStream* stream, ArrowArray* out) {
+        ArrowArrayStream& inner = from(stream)->inner;
+        return inner.get_next(&inner, out);
+    }
+
+    static const char* get_last_error(ArrowArrayStream* stream) {
+        ArrowArrayStream& inner = from(stream)->inner;
+        return inner.get_last_error != nullptr ? inner.get_last_error(&inner) : nullptr;
+    }
+
+    static void release(ArrowArrayStream* stream) {
+        std::unique_ptr<ForwardedStream> state(from(stream));
+        if (state->inner.release != nullptr) {
+            state->inner.release(&state->inner);
+        }
+        stream->release = nullptr;
+    }
+
+    static ForwardedStream* from(ArrowArrayStream* stream) {
+        return static_cast<ForwardedStream*>(stream->private_data);
+    }
+};
+
+/// Take ownership of `inner`, which has get_schema and get_next, behind a
+/// stream whose callbacks are all set.
+ArrowStream forward_stream(ArrowStream&& inner) {
+    auto state = std::make_unique<ForwardedStream>(ForwardedStream{inner.Release()});
+    ArrowArrayStream wrapper{};
+    wrapper.get_schema = &ForwardedStream::get_schema;
+    wrapper.get_next = &ForwardedStream::get_next;
+    wrapper.get_last_error = &ForwardedStream::get_last_error;
+    wrapper.release = &ForwardedStream::release;
+    wrapper.private_data = state.release();
+    return ArrowStream(std::move(wrapper));
+}
 
 } // namespace
 
@@ -268,10 +314,6 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
     if (raw->get_next == nullptr) {
         throw std::invalid_argument("io: write_table was given a stream with no get_next");
     }
-    if (raw->get_last_error == nullptr) {
-        // The struct is ours now, and the producer's release reads only private_data.
-        raw->get_last_error = &no_last_error;
-    }
     if (options.parquet_row_group_size <= 0) {
         throw std::invalid_argument("io: the Parquet row group size must be positive");
     }
@@ -282,12 +324,13 @@ void write_table(const std::string& path, ArrowStream&& stream, const TableOptio
     // Write to a temporary file and rename it into place, so an existing file
     // at `path` is never truncated: it survives a failed write intact, and a
     // stream reading it lazily (read_table of the same path) is not cut short.
+    ArrowStream forwarded = forward_stream(std::move(owned));
     const std::string temporary = create_temporary(path);
     try {
         if (format == detail::TableFormat::PARQUET) {
-            detail::write_parquet(path, temporary, owned.Get(), options);
+            detail::write_parquet(path, temporary, forwarded.Get(), options);
         } else {
-            detail::write_ipc(path, temporary, owned.Get(), options);
+            detail::write_ipc(path, temporary, forwarded.Get(), options);
         }
         apply_target_permissions(temporary, path);
     } catch (const std::runtime_error& error) {
