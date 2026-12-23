@@ -4,6 +4,7 @@
 #include <oechem.h>
 #include <vallis/chem/select.h>
 
+#include <set>
 #include <string>
 #include <vector>
 

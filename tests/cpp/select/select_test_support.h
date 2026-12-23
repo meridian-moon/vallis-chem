@@ -7,6 +7,7 @@
 #include <oechem.h>
 #include <vallis/chem/select.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
