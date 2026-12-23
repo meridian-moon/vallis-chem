@@ -31,6 +31,10 @@
 
 ### Fixed
 
+- A Morgan generator with `count_simulation` set now fails when a sparse or
+  count batch build starts, with one `ValueError` (`std::invalid_argument` in
+  C++), instead of skipping every record as "N of N records skipped". Count
+  simulation applies to binary fingerprints only.
 - `io.write_table` checks the file extension before it calls the producer's
   `__arrow_c_stream__`, so a wrong extension no longer consumes a one-shot
   producer. The C++ `io::write_table` no longer writes a `get_last_error`
