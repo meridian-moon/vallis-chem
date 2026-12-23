@@ -109,4 +109,3 @@
 - User-visible strings that still say maptitude (maptitude integration): the `CellError` message at `src/grid/grid.cpp:308`, the `.maptitude-` temporary-file prefix at `src/grid/map_io.cpp:750` and the GoogleTest name `DISABLED_OpenEyeVersusMaptitudeOn1d26`. They were kept to preserve maptitude's pinned behavior; decide whether to rename them in a later release.
 - No test raises `CellError` live through the binding (maptitude integration): `swig/grid.i:106` maps the exception, but only the C++ tests throw it. Add a Python test that reads or writes a skewed grid.
 - The `OESkewGrid` out-typemap's copy-failure path is untested (maptitude integration): `swig/openeye_typemaps.i` around lines 378-392 looks up `vallis.chem._grid_ext`'s exception classes at call time, and no test forces the copy to fail.
-- The Windows abi3 smoke test in `.github/workflows/build-wheels.yml` (about line 559) imports every module except `vallis.chem.grid`. Add it.
