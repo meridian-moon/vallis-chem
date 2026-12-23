@@ -136,6 +136,7 @@ def test_sd_data_is_not_repeated(mol_factory):
     result = desalt.Desalter().desalt(mol)
 
     assert _sd_pairs(result.mol) == [("ID", "42"), ("ID", "43")]
+    assert [d.GetData() for d in result.mol.GetDataIter(oechem.OEGetTag("multi"))] == [1, 2]
 
 
 @pytest.mark.parametrize("smiles", ["c1ccccc1CCN.Cl", "c1ccccc1CCN.Cl.c1ccccc1CCO", "c1ccccc1CCN"])
