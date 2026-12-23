@@ -229,6 +229,17 @@ def test_include_guard_accepts_if_not_defined(sample_root: Path):
     assert "SAMPLE_GUARD" not in {r["name"] for r in rows if r["kind"] == "macro"}
 
 
+@needs_clang
+def test_include_guard_rejects_compound_conditions(sample_root: Path):
+    (sample_root / "compound.h").write_text(
+        "#if !defined(FEATURE) || FEATURE < 2\n#define FEATURE 2\n"
+        "namespace sample { class Compound {}; }\n#endif\n"
+    )
+    assert api_inventory.include_guard(sample_root / "compound.h") is None
+    rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "sample")
+    assert "FEATURE" in {r["name"] for r in rows if r["kind"] == "macro"}
+
+
 def test_clang_command_uses_cpp20(tmp_path: Path):
     cmd = api_inventory.clang_command([], tmp_path / "x.h", [tmp_path])
     assert "-std=c++20" in cmd

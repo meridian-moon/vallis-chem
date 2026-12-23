@@ -423,7 +423,12 @@ def cpp_rows(
 
 DEFINE = re.compile(r"#define\s+([A-Za-z_]\w*)")
 LINE_MARKER = re.compile(r'# \d+ "(.*)"')
-IFNDEF = re.compile(r"\s*#\s*(?:ifndef\s+|if\s+!\s*defined\s*\(\s*)([A-Za-z_]\w*)")
+# Only a bare guard directive counts; a compound condition such as
+# ``#if !defined(X) || X < 2`` tests more than inclusion and X stays public.
+IFNDEF = re.compile(
+    r"\s*#\s*(?:ifndef\s+|if\s+!\s*defined\s*(?:\(\s*|\s+))([A-Za-z_]\w*)"
+    r"(?:\s*\))?\s*(?://.*|/\*.*?\*/\s*)?$"
+)
 
 
 def include_guard(path: Path) -> str | None:
