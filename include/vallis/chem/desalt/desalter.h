@@ -39,9 +39,9 @@ struct DesaltResult {
 ///
 /// \param path Path to the `.smarts` file.
 /// \returns Compiled patterns in file order.
-/// \raises PatternFileError When the file cannot be opened, or when \p path
-///   contains an embedded NUL: opening it would stop at the NUL and read a file
-///   the caller did not name.
+/// \raises PatternFileError When the file cannot be opened, when \p path names a
+///   directory, or when it contains an embedded NUL: opening it would stop at
+///   the NUL and read a file the caller did not name.
 /// \raises InvalidPatternError When a SMARTS line fails to parse (message names
 ///   the file and the offending line).
 std::vector<SaltPattern> load_salt_patterns(const std::string& path);

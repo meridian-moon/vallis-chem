@@ -70,6 +70,13 @@ def test_embedded_nul_raises_pattern_file_error(argument, one_pattern_file):
         desalt.Desalter(**{argument: f"{one_pattern_file}\0-x"})
 
 
+@pytest.mark.parametrize("argument", ["salt_file", "solvent_file"])
+def test_directory_raises_pattern_file_error(argument, tmp_path):
+    with pytest.raises(desalt.PatternFileError, match="is a directory") as excinfo:
+        desalt.Desalter(**{argument: tmp_path})
+    assert str(tmp_path) in str(excinfo.value)
+
+
 def test_flags_take_truthy_values():
     d = desalt.Desalter(strip_solvents=1, aggressive="yes")
     assert (d.pattern_count, d.aggressive) == (148, True)

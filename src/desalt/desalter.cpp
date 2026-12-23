@@ -5,10 +5,12 @@
 #include "bundled_patterns.h"
 
 #include <cstddef>
+#include <filesystem>
 #include <fstream>
 #include <istream>
 #include <set>
 #include <sstream>
+#include <system_error>
 #include <utility>
 
 namespace vallis::chem::desalt {
@@ -127,6 +129,12 @@ void reject_embedded_nul(const std::string& path) {
 
 std::vector<SaltPattern> load_salt_patterns(const std::string& path) {
     reject_embedded_nul(path);
+    // std::ifstream opens a directory on some platforms and reads no lines from
+    // it, which would load no patterns and strip nothing.
+    std::error_code error;
+    if (std::filesystem::is_directory(path, error)) {
+        throw PatternFileError("failed to open salt pattern file: " + path + " is a directory");
+    }
     std::ifstream input(path);
     if (!input) {
         throw PatternFileError("failed to open salt pattern file: " + path);

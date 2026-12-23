@@ -204,7 +204,7 @@ case needs no data files. The settings are fixed at construction; build a new
 :raises TypeError: If a file argument is not a path, or if its name is not valid
     UTF-8.
 :raises PatternFileError: If a pattern file cannot be opened, or if its path
-    contains an embedded NUL.
+    names a directory or contains an embedded NUL.
 :raises InvalidPatternError: If a pattern file has a malformed SMARTS line.
 ";
 

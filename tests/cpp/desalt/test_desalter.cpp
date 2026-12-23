@@ -132,6 +132,18 @@ TEST(Desalter, MissingFileThrows) {
     EXPECT_THROW(load_salt_patterns("/no/such/file.smarts"), PatternFileError);
 }
 
+TEST(Desalter, DirectoryAsPatternFileThrows) {
+    const std::string path = ::testing::TempDir();
+    try {
+        load_salt_patterns(path);
+        FAIL() << "Expected PatternFileError to be thrown";
+    } catch (const PatternFileError& exc) {
+        const std::string message(exc.what());
+        EXPECT_NE(message.find(path), std::string::npos) << message;
+        EXPECT_NE(message.find("is a directory"), std::string::npos) << message;
+    }
+}
+
 TEST(Desalter, EmbeddedNulInPathThrows) {
     // The part before the NUL names a valid file, so a path cut there would load.
     const std::string path = WriteTempSaltFile(kMiniSalts) + '\0' + "-x";

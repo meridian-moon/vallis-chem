@@ -1550,11 +1550,11 @@ desalt.Desalter(salt_file="my_salts.smarts", solvent_file="my_solvents.smarts")
 an empty string adds no solvents. Without a `salt_file`, the bundled salts are
 used with your solvents.
 
-`PatternFileError` means a pattern file could not be opened, or its path holds
-an embedded NUL. `InvalidPatternError` means a SMARTS line failed to parse, and
-its message names the file and line. Both are subclasses of `DesaltError`.
-`TypeError` means a file argument is not a path or its name is not valid UTF-8,
-or the argument of `desalt` is not a molecule.
+`PatternFileError` means a pattern file could not be opened, or its path names a
+directory or holds an embedded NUL. `InvalidPatternError` means a SMARTS line
+failed to parse, and its message names the file and line. Both are subclasses of
+`DesaltError`. `TypeError` means a file argument is not a path or its name is
+not valid UTF-8, or the argument of `desalt` is not a molecule.
 
 ### C++
 
