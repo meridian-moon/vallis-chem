@@ -1,7 +1,7 @@
 #include "construct.h"
 
-#include "aligner.h"
-#include "residue_codes.h"
+#include "vallis/chem/detail/sequence/align.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 #include "vallis/chem/io/structure/oemol_bridge.h"
 
 #include <oebio.h>
@@ -20,6 +20,9 @@
 #include <vector>
 
 namespace vallis::chem::annotation {
+
+using vallis::chem::detail::sequence::align_semi_global;
+using vallis::chem::detail::sequence::one_letter_code;
 
 namespace {
 
@@ -392,8 +395,9 @@ void place_by_sequence(const structure::Structure& header, const std::string& ch
     // The aligned entity position of each observed residue; none for a CONSTRUCT_ONLY one.
     constexpr auto NONE = static_cast<std::size_t>(-1);
     std::vector<std::size_t> aligned(count, NONE);
-    for (const Run& run : align_semi_global(reference, codes, 10, 1).runs) {
-        for (int k = 0; run.type == RunType::MATCH && k < run.length; ++k) {
+    for (const auto& run : align_semi_global(reference, codes, 10, 1).runs) {
+        for (int k = 0;
+             run.type == vallis::chem::detail::sequence::RunType::MATCH && k < run.length; ++k) {
             aligned[static_cast<std::size_t>(run.construct_begin + k - 1)] =
                 static_cast<std::size_t>(run.reference_begin + k - 1);
         }

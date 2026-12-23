@@ -395,11 +395,9 @@ set(VALLIS_CHEM_select_SOURCES
 
 set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/align.cpp
-    src/annotation/aligner.cpp
     src/annotation/annotation.cpp
     src/annotation/annotation_set.cpp
     src/annotation/attach.cpp
-    src/annotation/blosum62.cpp
     src/annotation/chain_breaks.cpp
     src/annotation/codec.cpp
     src/annotation/construct.cpp
@@ -418,7 +416,6 @@ set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/kinds/variant.cpp
     src/annotation/motifs.cpp
     src/annotation/registry.cpp
-    src/annotation/residue_codes.cpp
     src/annotation/resolve.cpp
     src/annotation/sequence_map.cpp
     src/annotation/set_index.cpp
@@ -434,12 +431,22 @@ set(VALLIS_CHEM_grid_SOURCES
     src/grid/unit_cell.cpp
 )
 
+# Internal libraries compiled into libvallis_chem that are not modules: they
+# have no SWIG extension and no Python package, and no public header exposes
+# them.
+set(VALLIS_CHEM_INTERNAL_SOURCES
+    src/detail/sequence/align.cpp
+    src/detail/sequence/blosum62.cpp
+    src/detail/sequence/residue_codes.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 set(VALLIS_CHEM_ARROW_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
     list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_${_module}_SOURCES})
     list(APPEND VALLIS_CHEM_ARROW_SOURCES ${VALLIS_CHEM_${_module}_ARROW_SOURCES})
 endforeach()
+list(APPEND VALLIS_CHEM_SOURCES ${VALLIS_CHEM_INTERNAL_SOURCES})
 
 # Sources that include Arrow headers compile apart, with hidden visibility.
 # libvallis_chem exports its API through default visibility, and Arrow code

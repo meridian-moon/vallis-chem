@@ -1,11 +1,11 @@
-#include "aligner.h"
+#include "vallis/chem/detail/sequence/align.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <limits>
 
-namespace vallis::chem::annotation {
+namespace vallis::chem::detail::sequence {
 
 namespace {
 
@@ -195,11 +195,4 @@ AlignmentResult align_semi_global(std::string_view reference, std::string_view c
     return result;
 }
 
-std::vector<Run> align_sequences(const std::string& reference, const std::string& construct,
-                                 AlignmentMode mode, int gap_open, int gap_extend) {
-    return align_semi_global(reference, construct, gap_open, gap_extend,
-                             mode == AlignmentMode::SEMI_GLOBAL)
-        .runs;
-}
-
-} // namespace vallis::chem::annotation
+} // namespace vallis::chem::detail::sequence

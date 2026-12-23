@@ -5,7 +5,7 @@
 #include <map>
 #include <string>
 
-namespace vallis::chem::annotation {
+namespace vallis::chem::detail::sequence {
 
 /// \brief Parent standard residues of common modified residues.
 ///
@@ -28,4 +28,4 @@ char one_letter_code(const std::string& residue_name,
 char nucleotide_code(const std::string& residue_name,
                      const std::map<std::string, std::string>& modres_parents);
 
-} // namespace vallis::chem::annotation
+} // namespace vallis::chem::detail::sequence

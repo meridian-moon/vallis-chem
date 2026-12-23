@@ -1,9 +1,9 @@
-#include "aligner.h"
+#include "vallis/chem/detail/sequence/align.h"
 
 #include <array>
 #include <cctype>
 
-namespace vallis::chem::annotation {
+namespace vallis::chem::detail::sequence {
 
 namespace {
 
@@ -52,4 +52,4 @@ int blosum62_score(char a, char b) {
     return BLOSUM62[static_cast<std::size_t>(index_of(a))][static_cast<std::size_t>(index_of(b))];
 }
 
-} // namespace vallis::chem::annotation
+} // namespace vallis::chem::detail::sequence

@@ -68,7 +68,8 @@ struct Run {
 ///
 /// A gap of length `k` costs `gap_open + (k - 1) * gap_extend`. In SEMI_GLOBAL mode the
 /// reference residues before and after the aligned construct cost nothing and appear as
-/// REFERENCE_ONLY runs; in GLOBAL mode they are charged as gaps.
+/// REFERENCE_ONLY runs; in GLOBAL mode they are charged as gaps. For general sequence
+/// alignment, use ``vallis.bio.sequence``; this function returns annotation's run type.
 std::vector<Run> align_sequences(const std::string& reference, const std::string& construct,
                                  AlignmentMode mode = AlignmentMode::SEMI_GLOBAL, int gap_open = 10,
                                  int gap_extend = 1);

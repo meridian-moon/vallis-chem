@@ -146,4 +146,9 @@ TEST(AlignToReference, DesignUnitComponentChain) {
                  std::invalid_argument);
 }
 
+TEST(AlignSequences, BothModesAlignAConstructInsideAReference) {
+    EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT", AlignmentMode::GLOBAL).size(), 2u);
+    EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT").size(), 2u);
+}
+
 } // namespace vallis::chem::annotation

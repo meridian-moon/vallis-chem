@@ -1,13 +1,26 @@
-/// \file aligner.h
+/// \file align.h
 /// \brief Semi-global affine-gap alignment of a construct to a reference sequence.
 #pragma once
-
-#include "vallis/chem/annotation/sequence.h"
 
 #include <string_view>
 #include <vector>
 
-namespace vallis::chem::annotation {
+namespace vallis::chem::detail::sequence {
+
+/// \brief The kind of one alignment run.
+enum class RunType {
+    MATCH,          ///< Reference and construct positions aligned (identical or not).
+    REFERENCE_ONLY, ///< Reference residues with no construct position.
+    CONSTRUCT_ONLY  ///< Construct positions with no reference residue.
+};
+
+/// \brief A stretch of an alignment of one type.
+struct Run {
+    RunType type = RunType::MATCH;
+    int reference_begin = -1; ///< 1-based; -1 for a CONSTRUCT_ONLY run.
+    int construct_begin = -1; ///< 1-based; -1 for a REFERENCE_ONLY run.
+    int length = 0;
+};
 
 /// \brief The runs of an alignment and its score.
 struct AlignmentResult {
@@ -30,4 +43,4 @@ AlignmentResult align_semi_global(std::string_view reference, std::string_view c
                                   int gap_open, int gap_extend,
                                   bool free_reference_end_gaps = true);
 
-} // namespace vallis::chem::annotation
+} // namespace vallis::chem::detail::sequence

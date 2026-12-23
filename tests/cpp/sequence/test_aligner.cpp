@@ -1,24 +1,23 @@
 #include <gtest/gtest.h>
 
-#include "aligner.h"
-#include "annotation_test_helpers.h"
-#include "residue_codes.h"
-#include "vallis/chem/annotation/sequence.h"
+#include "vallis/chem/detail/sequence/align.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 
 #include <oechem.h>
 
 #include <array>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
-using namespace vallis::chem::annotation;
+using namespace vallis::chem::detail::sequence;
 
 namespace {
 
 /// The sequence of a FASTA file with a single record.
 std::string read_fasta_sequence(const std::string& file_name) {
-    std::ifstream in(std::string(VALLIS_ANNOTATION_TEST_DATA_DIR) + "/" + file_name);
+    std::ifstream in(std::string(VALLIS_SEQUENCE_TEST_DATA_DIR) + "/" + file_name);
     std::string line;
     std::string sequence;
     int records = 0;
@@ -31,6 +30,15 @@ std::string read_fasta_sequence(const std::string& file_name) {
     }
     EXPECT_EQ(records, 1);
     return sequence;
+}
+
+/// Read a file from tests/data; OEChem picks the format from the extension.
+void read_test_molecule(OEChem::OEMolBase& mol, const std::string& file_name) {
+    const std::string path = std::string(VALLIS_SEQUENCE_TEST_DATA_DIR) + "/" + file_name;
+    OEChem::oemolistream stream;
+    if (!stream.open(path) || !OEChem::OEReadMolecule(stream, mol)) {
+        throw std::runtime_error("cannot read " + path);
+    }
 }
 
 /// The one-letter sequence of the polymer residues of one chain.
@@ -130,7 +138,7 @@ TEST(Aligner, ConstructGapTiesPreferReferenceGapPredecessor) {
     auto r = align_semi_global("CW", "WCAA", 1, 2, false);
     EXPECT_EQ(r.score, 5);
     ASSERT_EQ(r.runs.size(), 5u);
-    const std::array<vallis::chem::annotation::Run, 5> expected = {
+    const std::array<vallis::chem::detail::sequence::Run, 5> expected = {
         {{RunType::CONSTRUCT_ONLY, -1, 1, 1},
          {RunType::MATCH, 1, 2, 1},
          {RunType::CONSTRUCT_ONLY, -1, 3, 1},
@@ -150,8 +158,6 @@ TEST(Aligner, GlobalModeChargesReferenceEndGaps) {
     EXPECT_EQ(semi.score - global.score, 10 + 3 * 1);
     EXPECT_EQ(semi.runs.size(), 2u);
     EXPECT_EQ(global.runs.size(), 2u);
-    EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT", AlignmentMode::GLOBAL).size(), 2u);
-    EXPECT_EQ(align_sequences("AAAAMKVLAT", "MKVLAT").size(), 2u);
 }
 
 TEST(Aligner, UnknownLettersScoreAsX) {
@@ -183,12 +189,12 @@ TEST(Aligner, EmptyConstructIsOneReferenceRun) {
 TEST(Aligner, MproChainInsideP0DTD1) {
     const std::string reference = read_fasta_sequence("sequences/P0DTD1.fasta");
     OEChem::OEGraphMol mol;
-    vallis::chem::annotation::test::read_test_molecule(mol, "6LU7.pdb");
+    read_test_molecule(mol, "6LU7.pdb");
     const std::string construct = chain_sequence(mol, "A");
     ASSERT_EQ(construct.size(), 306u);
     auto r = align_semi_global(reference, construct, 10, 1);
     int match_runs = 0;
-    for (const vallis::chem::annotation::Run& run : r.runs) {
+    for (const vallis::chem::detail::sequence::Run& run : r.runs) {
         if (run.type == RunType::MATCH) {
             ++match_runs;
             EXPECT_EQ(run.length, 306);

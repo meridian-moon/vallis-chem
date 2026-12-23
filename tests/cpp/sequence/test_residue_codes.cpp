@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "residue_codes.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 
-using namespace vallis::chem::annotation;
+using namespace vallis::chem::detail::sequence;
 
 TEST(ResidueCodes, StandardModresAndTableParents) {
     EXPECT_EQ(one_letter_code("CYS", {}), 'C');

@@ -1,8 +1,8 @@
-#include "residue_codes.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 
 #include <oechem.h>
 
-namespace vallis::chem::annotation {
+namespace vallis::chem::detail::sequence {
 
 // The table is small and fixed; an allocation failure here would end the process either way.
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization)
@@ -56,4 +56,4 @@ char nucleotide_code(const std::string& residue_name,
     return found == modres_parents.end() ? 'X' : standard_nucleotide_code(found->second);
 }
 
-} // namespace vallis::chem::annotation
+} // namespace vallis::chem::detail::sequence
