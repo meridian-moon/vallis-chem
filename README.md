@@ -1509,8 +1509,10 @@ The matching rules:
   last component is held back, so the result is empty when every component
   matches.
 
-The result keeps the input's title, SD data and generic data. When every
-component matched, only the title remains.
+The result keeps the input's title, SD data and generic data. For an `OEMol`,
+that is the molecule's own data followed by the active conformer's, so SD data
+read from a file, which OEChem stores on the conformer, is kept. Data on other
+conformers is not included. When every component matched, only the title remains.
 
 ### Python
 

@@ -94,8 +94,10 @@ public:
     /// \returns The molecule with all whole-fragment salt/solvent components
     ///   removed (empty when every component matched), plus stripped names.
     ///   The molecule carries the input's title and its SD and generic data,
-    ///   each entry as often as the input has it; when every component matched,
-    ///   it carries only the title.
+    ///   each entry as often as the input has it. For a multi-conformer input
+    ///   (`OEMol`) that is the molecule's own data followed by the active
+    ///   conformer's; data on the other conformers is not included. When every
+    ///   component matched, the molecule carries only the title.
     ///   When non-aggressive, a single-component input is returned unchanged
     ///   with no stripped names.
     DesaltResult Desalt(const OEChem::OEMolBase& mol) const;

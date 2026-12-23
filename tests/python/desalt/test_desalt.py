@@ -3,11 +3,15 @@
 import pytest
 from openeye import oechem
 
-from vallis.chem import desalt
+from vallis.chem import desalt, io
 
 
 def _smiles(mol):
     return oechem.OEMolToSmiles(mol)
+
+
+def _sd_pairs(mol):
+    return [(pair.GetTag(), pair.GetValue()) for pair in oechem.OEGetSDDataPairs(mol)]
 
 
 def test_bare_desalter_strips_halide(aspirin_hcl_mol):
@@ -131,5 +135,26 @@ def test_sd_data_is_not_repeated(mol_factory):
 
     result = desalt.Desalter().desalt(mol)
 
-    pairs = [(p.GetTag(), p.GetValue()) for p in oechem.OEGetSDDataPairs(result.mol)]
-    assert pairs == [("ID", "42"), ("ID", "43")]
+    assert _sd_pairs(result.mol) == [("ID", "42"), ("ID", "43")]
+
+
+@pytest.mark.parametrize("smiles", ["c1ccccc1CCN.Cl", "c1ccccc1CCN.Cl.c1ccccc1CCO", "c1ccccc1CCN"])
+def test_sd_data_survives_a_file_round_trip(smiles, tmp_path, mol_factory):
+    record = mol_factory(smiles, "t")
+    oechem.OESetSDData(record, "IC50", "42")
+    oechem.OESetSDData(record, "ASSAY", "binding")
+    source, output = tmp_path / "in.sdf", tmp_path / "out.sdf"
+    with io.write(source) as writer:
+        writer.append(record)
+
+    # io.read gives an OEMol by default, and OEChem puts the SD data on its conformer.
+    (mol,) = list(io.read(source))
+    assert isinstance(mol, oechem.OEMol)
+    result = desalt.Desalter().desalt(mol)
+    with io.write(output) as writer:
+        writer.append(result.mol)
+
+    expected = [("IC50", "42"), ("ASSAY", "binding")]
+    assert _sd_pairs(result.mol) == expected
+    (written,) = list(io.read(output).as_type(oechem.OEGraphMol))
+    assert _sd_pairs(written) == expected

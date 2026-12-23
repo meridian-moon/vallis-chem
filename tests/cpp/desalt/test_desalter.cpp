@@ -76,6 +76,32 @@ std::vector<int> MultiValuesOf(const OEChem::OEMolBase& mol) {
     return values;
 }
 
+// A molecule with two conformers, the second active. The parent and both conformers carry their
+// own title and values, and the "BOTH" and "multi" tags are present at every level.
+OEChem::OEMol TwoConformerMol(const std::string& smiles) {
+    OEChem::OEMol mol;
+    EXPECT_TRUE(OEChem::OESmilesToMol(mol, smiles));
+    OEChem::OEConfBase* first = mol.GetActive();
+    OEChem::OEConfBase* second = mol.NewConf(first);
+    EXPECT_TRUE(mol.SetActive(second));
+
+    mol.SetTitle("parent");
+    EXPECT_TRUE(OEChem::OEAddSDData(mol, "BOTH", "parent"));
+    EXPECT_TRUE(OEChem::OEAddSDData(mol, "PARENT", "parent"));
+    EXPECT_TRUE(mol.AddData<int>("multi", 1));
+
+    first->SetTitle("inactive");
+    EXPECT_TRUE(OEChem::OEAddSDData(*first, "BOTH", "inactive"));
+    EXPECT_TRUE(OEChem::OEAddSDData(*first, "CONF", "inactive"));
+    EXPECT_TRUE(first->AddData<int>("multi", 2));
+
+    second->SetTitle("active");
+    EXPECT_TRUE(OEChem::OEAddSDData(*second, "BOTH", "active"));
+    EXPECT_TRUE(OEChem::OEAddSDData(*second, "CONF", "active"));
+    EXPECT_TRUE(second->AddData<int>("multi", 3));
+    return mol;
+}
+
 } // namespace
 
 TEST(Desalter, LoadsPatternsIgnoringCommentsAndBlanks) {
@@ -351,6 +377,46 @@ TEST(Desalter, AllSaltResultHasOnlyTheTitle) {
     EXPECT_TRUE(SDDataOf(result.mol).empty());
     EXPECT_TRUE(MultiValuesOf(result.mol).empty());
     EXPECT_EQ(result.mol.GetTitle(), std::string("t"));
+}
+
+TEST(Desalter, ActiveConformerDataFollowsTheParentData) {
+    // One survivor, two survivors, and a single component, which is copied without matching.
+    const std::vector<std::string> inputs = {"c1ccccc1CCN.Cl", "c1ccccc1CCN.Cl.c1ccccc1CCO",
+                                             "c1ccccc1CCN"};
+    const SDPairs parent_then_active = {
+        {"BOTH", "parent"}, {"PARENT", "parent"}, {"BOTH", "active"}, {"CONF", "active"}};
+    for (const std::string& smiles : inputs) {
+        SCOPED_TRACE(smiles);
+        const auto result = MakeMiniDesalter().Desalt(TwoConformerMol(smiles));
+        EXPECT_EQ(SDDataOf(result.mol), parent_then_active);
+        EXPECT_EQ(MultiValuesOf(result.mol), (std::vector<int>{1, 3}));
+        EXPECT_EQ(result.mol.GetTitle(), std::string("parent"));
+    }
+}
+
+TEST(Desalter, AllSaltMultiConformerResultHasOnlyTheTitle) {
+    const auto result = MakeMiniDesalter().Desalt(TwoConformerMol("[Na].Cl"));
+    EXPECT_EQ(result.mol.NumAtoms(), 0U);
+    EXPECT_TRUE(SDDataOf(result.mol).empty());
+    EXPECT_TRUE(MultiValuesOf(result.mol).empty());
+    EXPECT_EQ(result.mol.GetTitle(), std::string("parent"));
+}
+
+TEST(Desalter, MultiConformerInputIsNotModified) {
+    const OEChem::OEMol mol = TwoConformerMol("c1ccccc1CCN.Cl");
+    MakeMiniDesalter().Desalt(mol);
+    EXPECT_EQ(SDDataOf(mol), (SDPairs{{"BOTH", "parent"}, {"PARENT", "parent"}}));
+    EXPECT_EQ(MultiValuesOf(mol), std::vector<int>{1});
+    EXPECT_EQ(SDDataOf(*mol.GetActive()), (SDPairs{{"BOTH", "active"}, {"CONF", "active"}}));
+    EXPECT_EQ(MultiValuesOf(*mol.GetActive()), std::vector<int>{3});
+}
+
+TEST(Desalter, ConformerInputKeepsOnlyItsOwnData) {
+    const OEChem::OEMol mol = TwoConformerMol("c1ccccc1CCN.Cl");
+    const auto result = MakeMiniDesalter().Desalt(*mol.GetActive());
+    EXPECT_EQ(SDDataOf(result.mol), (SDPairs{{"BOTH", "active"}, {"CONF", "active"}}));
+    EXPECT_EQ(MultiValuesOf(result.mol), std::vector<int>{3});
+    EXPECT_EQ(result.mol.GetTitle(), std::string("active"));
 }
 
 } // namespace vallis::chem::desalt::test

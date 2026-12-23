@@ -46,6 +46,26 @@ void delete_molecule_data(OEChem::OEMolBase& mol) {
     }
 }
 
+// Append the active conformer's generic data, SD data included, to `result`.
+//
+// A multi-conformer molecule keeps data on the molecule and on each conformer,
+// and OEChem puts the SD data of a record it reads on the conformer. OEAddMols
+// and OESubsetMol copy the molecule's data only. Other molecules have one level,
+// which they have already copied.
+void append_active_conformer_data(OEChem::OEGraphMol& result, const OEChem::OEMolBase& mol) {
+    const auto* multi = dynamic_cast<const OEChem::OEMCMolBase*>(&mol);
+    if (multi == nullptr) {
+        return;
+    }
+    const OEChem::OEConfBase* active = multi->GetActive();
+    if (active == nullptr) {
+        return;
+    }
+    for (OESystem::OEIter<OESystem::OEBaseData> data = active->GetDataIter(); data; ++data) {
+        result.AddBaseData(&*data);
+    }
+}
+
 // Parse compiled patterns from any input stream. `source_label` names the
 // origin (file path or embedded label) in error messages.
 std::vector<SaltPattern> parse_salt_patterns(std::istream& input, const std::string& source_label) {
@@ -166,6 +186,7 @@ DesaltResult Desalter::Desalt(const OEChem::OEMolBase& mol) const {
     // acid) — so leave it untouched unless aggressive desalting is requested.
     if (part_count <= 1 && !aggressive_) {
         OEChem::OEAddMols(result.mol, mol);
+        append_active_conformer_data(result.mol, mol);
         result.mol.SetTitle(mol.GetTitle());
         return result;
     }
@@ -217,6 +238,9 @@ DesaltResult Desalter::Desalt(const OEChem::OEMolBase& mol) const {
             OEChem::OEAddMols(result.mol, component);
             has_survivor = true;
         }
+    }
+    if (has_survivor) {
+        append_active_conformer_data(result.mol, mol);
     }
 
     result.mol.SetTitle(mol.GetTitle());

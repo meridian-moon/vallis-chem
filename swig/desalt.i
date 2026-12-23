@@ -263,6 +263,9 @@ def desalt(self, mol):
         It is not modified.
     :returns: A :class:`DesaltResult` with the surviving molecule, a new
         ``OEGraphMol``, and the names of the patterns that removed a component.
+        The molecule keeps the input's title, SD data and generic data. For an
+        ``OEMol`` that includes the data of the active conformer and not that of
+        the others. When every component matched, only the title remains.
     :raises TypeError: If ``mol`` is not an OpenEye molecule.
     """
     # Imported here so that importing vallis.chem.desalt loads no openeye module.

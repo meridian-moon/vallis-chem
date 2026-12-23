@@ -45,6 +45,10 @@ own callers: no existing name, header or behavior changes.
 - When several components of a molecule survive, its SD and generic data appear
   on the result as often as on the input. oedesalt repeated each entry once for
   every surviving component.
+- For an `OEMol`, the result includes the SD and generic data of the active
+  conformer, after the molecule's own. OEChem stores the SD data it reads into an
+  `OEMol` there, and oedesalt dropped it. Data on other conformers is not
+  included.
 
 ### Build and test
 
