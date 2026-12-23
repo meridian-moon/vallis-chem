@@ -34,6 +34,14 @@ def test_subclasses_have_property_and_tag_views():
     assert segment.properties["organism"] == "Homo sapiens"
 
 
+def test_segment_taxon_keeps_sixty_four_bits():
+    from vallis.chem.annotation import SegmentAnnotation, Value
+
+    segment = SegmentAnnotation.OfResidues("linker", "A", 1, " ", 4, " ")
+    segment.SetProperty("taxon_id", Value.FromInt(5_000_000_000))
+    assert segment.GetTaxonId() == 5_000_000_000
+
+
 def test_validate_reports_through_value_error():
     from vallis.chem.annotation import RegionAnnotation
 

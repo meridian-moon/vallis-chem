@@ -125,16 +125,16 @@ public:
     void SetSourceReference(std::string reference_id);
 
     /// \brief The ``source_begin`` property; throws std::out_of_range when it is not set.
-    int GetSourceBegin() const;
+    std::int64_t GetSourceBegin() const;
     /// \brief The ``source_end`` property; throws std::out_of_range when it is not set.
-    int GetSourceEnd() const;
+    std::int64_t GetSourceEnd() const;
     void SetSourceRange(int begin, int end);
 
     /// \brief The ``organism`` property, or an empty string when it is not set.
     std::string GetOrganism() const;
     void SetOrganism(std::string organism);
     /// \brief The ``taxon_id`` property; throws std::out_of_range when it is not set.
-    int GetTaxonId() const;
+    std::int64_t GetTaxonId() const;
     void SetTaxonId(int taxon_id);
 
     /// \brief A segment over a range of residues.

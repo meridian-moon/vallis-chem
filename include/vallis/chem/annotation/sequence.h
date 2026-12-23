@@ -32,8 +32,8 @@ struct ReferenceSequence {
     int taxon_id = 0; ///< NCBI taxon id, 0 when unknown.
     Provenance provenance;
 
-    /// \brief Throw std::invalid_argument for an empty id or a sequence that is not upper-case
-    /// letters.
+    /// \brief Throw std::invalid_argument for an empty id, an empty sequence or a sequence that is
+    /// not upper-case letters.
     void Check() const;
 
     bool operator==(const ReferenceSequence& other) const {

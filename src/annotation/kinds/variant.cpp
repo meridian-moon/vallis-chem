@@ -38,6 +38,7 @@ VariantAnnotation make_variant(std::string variant_type, std::string reference_i
     variant.SetObservedResidues(std::move(observed_residues));
     variant.SetOrigin(std::move(origin));
     variant.AddTarget(Target::ReferenceRange(std::move(reference_id), begin, end));
+    variant.Validate();
     return variant;
 }
 } // namespace

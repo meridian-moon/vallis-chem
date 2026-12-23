@@ -25,8 +25,13 @@ Target position(const std::string& reference_id, int number, std::string atom_na
 } // namespace
 
 double ConnectionAnnotation::GetDistance() const {
-    return HasProperty("distance") ? GetProperty("distance").AsReal()
-                                   : std::numeric_limits<double>::quiet_NaN();
+    if (!HasProperty("distance")) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    // Validate accepts an INTEGER here (JSON writes 2, not 2.0), so read it as a real.
+    const Value& distance = GetProperty("distance");
+    return distance.Kind() == ValueKind::INTEGER ? static_cast<double>(distance.AsInt())
+                                                 : distance.AsReal();
 }
 
 void ConnectionAnnotation::SetDistance(double distance) {
@@ -39,6 +44,7 @@ ConnectionAnnotation ConnectionAnnotation::Between(std::string connection_type, 
     connection.SetConnectionType(std::move(connection_type));
     connection.AddTarget(Target::Atom(a));
     connection.AddTarget(Target::Atom(b));
+    connection.Validate();
     return connection;
 }
 
@@ -50,6 +56,7 @@ ConnectionAnnotation ConnectionAnnotation::BetweenPositions(std::string connecti
     connection.SetConnectionType(std::move(connection_type));
     connection.AddTarget(position(reference_id, position_a, std::move(atom_a)));
     connection.AddTarget(position(reference_id, position_b, std::move(atom_b)));
+    connection.Validate();
     return connection;
 }
 

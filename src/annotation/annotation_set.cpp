@@ -50,6 +50,9 @@ void ReferenceSequence::Check() const {
     if (id.empty()) {
         throw std::invalid_argument("reference sequence needs an id");
     }
+    if (sequence.empty()) {
+        throw std::invalid_argument("reference '" + id + "' sequence must not be empty");
+    }
     const bool upper_only =
         std::all_of(sequence.begin(), sequence.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
     if (!upper_only) {

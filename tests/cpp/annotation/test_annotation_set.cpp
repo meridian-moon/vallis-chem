@@ -133,6 +133,12 @@ TEST(AnnotationSet, EqualReferenceIsANoOpAndDifferentOrganismThrows) {
     }
 }
 
+TEST(AnnotationSet, EmptyReferenceSequenceIsRejected) {
+    AnnotationSet s;
+    EXPECT_THROW(s.AddReference({"UniProtKB:P1", "", "", "", 0, {}}), std::invalid_argument);
+    EXPECT_TRUE(s.References().empty());
+}
+
 TEST(AnnotationSet, ReferenceLookupAndCheck) {
     AnnotationSet s;
     s.AddReference({"B", "MK", "", "", 0, {}});
@@ -149,7 +155,8 @@ TEST(AnnotationSet, ReferenceLookupAndCheck) {
     EXPECT_THROW(s.AddReference({"", "MK", "", "", 0, {}}), std::invalid_argument);
     EXPECT_THROW(s.AddReference({"D", "mk", "", "", 0, {}}), std::invalid_argument);
     EXPECT_THROW(s.AddReference({"D", "M K", "", "", 0, {}}), std::invalid_argument);
-    EXPECT_NO_THROW(s.AddReference({"D", "", "", "", 0, {}}));
+    EXPECT_THROW(s.AddReference({"D", "", "", "", 0, {}}), std::invalid_argument);
+    EXPECT_NO_THROW(s.AddReference({"D", "M", "", "", 0, {}}));
 }
 
 TEST(AnnotationSet, TypedGetConvertsToTheClass) {

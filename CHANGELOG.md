@@ -19,6 +19,21 @@
   `atom_bond_set(mol, None)` used to return an empty set, because `str(None)`
   parses as the `none` keyword, and `Select(mol, None)` used to select every
   atom. `Select(mol)` without a selection still selects every atom.
+- `SegmentAnnotation::GetSourceBegin`, `GetSourceEnd` and `GetTaxonId` return
+  `std::int64_t` instead of `int`, so a source position or taxon id above
+  2**31 is no longer truncated (Python callers already receive an `int`).
+- The named annotation constructors (`SiteAnnotation::Catalytic`, `Covalent`
+  and `Binding`, `InteractionAnnotation::For`, `MissingAnnotation::Residues`
+  and `Atoms`, `RegionAnnotation::Domain` and `OfResidues`,
+  `ConnectionAnnotation::Between` and `BetweenPositions`,
+  `VariantAnnotation::Substitution`, `Insertion` and `Deletion`) validate the
+  annotation they build and throw `std::invalid_argument` for an invalid one,
+  where they used to return it and fail only at `AnnotationSet::Add`.
+  `SegmentAnnotation::OfResidues` is the exception, because a `reference`
+  segment needs properties set after it is built.
+  `MissingAnnotation::Validate` now accepts a type other than `residues` and
+  `atoms`, as `VariantAnnotation::Validate` does, and `AnnotationSet`
+  rejects a `ReferenceSequence` with an empty sequence.
 
 ### Added
 
