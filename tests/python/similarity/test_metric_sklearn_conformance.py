@@ -43,7 +43,7 @@ DENSE_BINARY_METRICS = [
 
 @pytest.mark.parametrize("sklearn_name", DENSE_BINARY_METRICS)
 def test_dense_binary_distances_match_sklearn_distance_metric(sklearn_name):
-    import sklearn
+    import sklearn  # type: ignore[import-untyped]
 
     from vallis.chem import fingerprint, similarity
 
