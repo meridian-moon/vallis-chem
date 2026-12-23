@@ -5,7 +5,7 @@ import importlib
 import pytest
 
 MODULES = ["_io", "_health", "_annotation", "_select"]
-ITERATOR_METHODS = ["begin", "end", "rbegin", "rend", "iterator"]
+ITERATOR_METHODS = ["begin", "end", "rbegin", "rend", "iterator", "insert", "erase"]
 
 
 def _vector_cases():
