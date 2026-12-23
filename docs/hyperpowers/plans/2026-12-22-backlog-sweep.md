@@ -720,6 +720,8 @@ Correction (2026-12-22), decision 27 (Header records on absent alt locs are skip
 - [ ] **Step 4: Run the annotation suite, expect PASS**
 - [ ] **Step 5: Commit** — `perf: index annotation tags and interval length classes, and add annotations in bulk`
 
+Correction (2026-12-22), decision 23 (bulk add), Task 24: `AddAll` returns the new ids (`std::vector<std::string>`), because the four producers return them. A second overload, `AddAll(references, maps, annotations)`, serves `annotate_from_header`: on failure it also rolls back the references and sequence maps it added. The candidate counter is a caller-owned `std::size_t*` out-parameter, not a member counter. `IntervalIndex::Overlapping` takes it, and so does a private `AnnotationSet::Search` that tests reach through `detail::AnnotationSetAccess::CandidatesVisited`. A member counter would race under concurrent const queries. `Add` now grows storage geometrically instead of calling `reserve(size() + 1)`, which made N adds O(N^2). `Merge` still copies the whole set; it was not one of the four producers.
+
 ### Task 25: Sequence maps, the aligner and residue codes
 
 **Risk tier:** standard — input validation and derived codes
