@@ -449,9 +449,20 @@ double interpolate_density(const OESystem::OESkewGrid& grid, const double x, con
     return interpolate_density_at(gp, grid.GetValues(), x, y, z, default_value);
 }
 
+// The batch loops index points[i*3 + k] unchecked, so a short vector would read
+// out of bounds. The comparison is split to avoid overflow in num_points * 3.
+static void require_points_match_count(const std::vector<double>& points, const size_t num_points) {
+    if (points.size() % 3 != 0 || points.size() / 3 != num_points) {
+        throw GridError("points has " + std::to_string(points.size()) +
+                        " values, which does not equal 3 * num_points (num_points is " +
+                        std::to_string(num_points) + ")");
+    }
+}
+
 std::vector<double> interpolate_density_batch(const OESystem::OESkewGrid& grid,
                                               const std::vector<double>& points,
                                               const size_t num_points, const double default_value) {
+    require_points_match_count(points, num_points);
     const GridParams gp = get_grid_params(grid);
     const float* values = grid.GetValues();
     std::vector<double> result(num_points);
@@ -627,6 +638,7 @@ std::vector<double> interpolate_density_periodic_batch(const OESystem::OESkewGri
                                                        const size_t num_points, const double cell_a,
                                                        const double cell_b, const double cell_c,
                                                        const double default_value) {
+    require_points_match_count(points, num_points);
     const GridParams gp = get_grid_params(grid);
     // The cell is a property of the batch, not of a point in it, so the check
     // runs once here rather than num_points times inside the loop, and the wrap

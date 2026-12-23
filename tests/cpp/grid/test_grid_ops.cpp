@@ -737,3 +737,19 @@ TEST(GridOpsTest, CombineStillAcceptsIdenticalGeometry) {
         ASSERT_NE(result, nullptr);
     });
 }
+
+TEST(GridOpsTest, InterpolateDensityBatchRejectsShortPoints) {
+    auto grid = MakeTestGrid();
+
+    EXPECT_THROW(interpolate_density_batch(grid, {}, 1), GridError);
+    EXPECT_THROW(interpolate_density_batch(grid, {1.0, 2.0, 3.0, 4.0}, 1), GridError);
+}
+
+TEST(GridOpsTest, InterpolateDensityPeriodicBatchRejectsShortPoints) {
+    auto grid = MakeTestGrid();
+
+    EXPECT_THROW(interpolate_density_periodic_batch(grid, {}, 1, 10.0, 10.0, 10.0), GridError);
+    EXPECT_THROW(
+        interpolate_density_periodic_batch(grid, {1.0, 2.0, 3.0, 4.0}, 1, 10.0, 10.0, 10.0),
+        GridError);
+}

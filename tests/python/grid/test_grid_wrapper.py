@@ -192,3 +192,21 @@ def test_scale_map_preserves_anisotropic_geometry() -> None:
     assert gp.y_spacing == pytest.approx(1.0)
     assert gp.z_spacing == pytest.approx(2.0)
     assert skew_grid.GetValues()[0] == pytest.approx(6.0)
+
+
+def test_interpolate_density_batch_rejects_short_points():
+    """A points list shorter than 3 * num_points is an error, not an overread."""
+    skew_grid = _make_grid()
+    with pytest.raises(grid.GridError):
+        grid.interpolate_density_batch(skew_grid, [], 1)
+    with pytest.raises(grid.GridError):
+        grid.interpolate_density_batch(skew_grid, [1.0, 2.0, 3.0, 4.0], 1)
+
+
+def test_interpolate_density_periodic_batch_rejects_short_points():
+    """The periodic variant applies the same points-length check."""
+    skew_grid = _make_grid()
+    with pytest.raises(grid.GridError):
+        grid.interpolate_density_periodic_batch(skew_grid, [], 1, 9.0, 9.0, 9.0)
+    with pytest.raises(grid.GridError):
+        grid.interpolate_density_periodic_batch(skew_grid, [1.0, 2.0, 3.0, 4.0], 1, 9.0, 9.0, 9.0)
