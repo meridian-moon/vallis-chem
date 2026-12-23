@@ -674,6 +674,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/descriptor.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/grid.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/desalt.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/storage_buffer.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/arrow_in.i"
@@ -691,7 +692,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # is only usable once that copy exists.
     add_dependencies(vallis_chem_sdk _io_python _health_python _select_python
         _annotation_python _fingerprint_python _descriptor_python _similarity_python
-        _grid_python)
+        _grid_python _desalt_python)
 endif()
 
 # Tests
@@ -753,6 +754,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "_descriptor.py" EXCLUDE
         PATTERN "_similarity.py" EXCLUDE
         PATTERN "_grid.py" EXCLUDE
+        PATTERN "_desalt.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"

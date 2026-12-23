@@ -1,4 +1,4 @@
-"""Shared fixtures and configuration for oedesalt Python tests."""
+"""Shared fixtures and configuration for the vallis.chem.desalt Python tests."""
 
 import pytest
 

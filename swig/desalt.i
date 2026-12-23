@@ -1,351 +1,105 @@
-// swig/oedesalt.i
-// SWIG interface file for oedesalt Python bindings
-%module _oedesalt
+// swig/desalt.i
+// SWIG interface file for the vallis.chem.desalt Python bindings
+%module(package="vallis.chem") _desalt
 
+// %include below only parses declarations; this block makes them visible to
+// the compiler of the generated wrapper.
 %{
-#include "oedesalt/oedesalt.h"
-#include "oedesalt/Desalter.h"
-#include "oedesalt/Error.h"
+#include "vallis/chem/desalt.h"
 #include <oechem.h>
 
-using namespace OEDESALT;
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
 
-// Python exception classes, populated at module import via the %pythoncode
-// call to _install_exception_types below, and read by the %exception handler.
-static PyObject* _oedesalt_py_OEDesaltError      = nullptr;
-static PyObject* _oedesalt_py_PatternFileError   = nullptr;
-static PyObject* _oedesalt_py_InvalidPatternError = nullptr;
+/* Python exception objects, created on the first %init. Module-level statics:
+   the interpreter owns the references for the life of the process.
 
-static void _oedesalt_set_exception_types(PyObject* base,
-                                          PyObject* file_err,
-                                          PyObject* pattern_err) {
-    Py_XINCREF(base);        _oedesalt_py_OEDesaltError       = base;
-    Py_XINCREF(file_err);    _oedesalt_py_PatternFileError    = file_err;
-    Py_XINCREF(pattern_err); _oedesalt_py_InvalidPatternError = pattern_err;
+   Sharing one set of classes across every interpreter makes this module unsafe
+   under subinterpreters, as in grid.i. */
+static PyObject* g_desalt_error = NULL;
+static PyObject* g_pattern_file_error = NULL;
+static PyObject* g_invalid_pattern_error = NULL;
+
+/* Create one exception class, or reuse the cached one, then bind it on the
+   module being executed. Returns 0 on success, or -1 with a Python error
+   already set.
+
+   SWIG emits %init into a Py_mod_exec slot that can run more than once per
+   process: dropping the desalt keys from sys.modules and importing again is
+   enough. Reusing the cached object keeps an `except` clause bound before the
+   second import catching what %exception raises after it.
+
+   PyModule_AddObjectRef does not steal, so the module takes its own reference
+   and the static keeps the one PyErr_NewExceptionWithDoc returned. */
+static int vallis_desalt_add_exception(PyObject* module, const char* qualified_name,
+                                       const char* attribute_name, const char* doc,
+                                       PyObject* base, PyObject** slot) {
+    if (*slot == NULL) {
+        *slot = PyErr_NewExceptionWithDoc(qualified_name, doc, base, NULL);
+        if (*slot == NULL) {
+            return -1;
+        }
+    }
+    return PyModule_AddObjectRef(module, attribute_name, *slot) < 0 ? -1 : 0;
 }
 %}
 
-%inline %{
-void _install_exception_types(PyObject* base,
-                              PyObject* file_err,
-                              PyObject* pattern_err) {
-    _oedesalt_set_exception_types(base, file_err, pattern_err);
-}
+%init %{
+    /* SWIG emits this block into SWIG_mod_exec, a Py_mod_exec slot returning
+       int -- 0 for success, -1 for failure. Returning NULL here would be 0,
+       i.e. a successful import with NULL exception statics. */
+    if (vallis_desalt_add_exception(m, "vallis.chem.desalt.DesaltError", "DesaltError",
+                                    "Base class of all desalt errors.", NULL,
+                                    &g_desalt_error) < 0) {
+        return -1;
+    }
+    if (vallis_desalt_add_exception(m, "vallis.chem.desalt.PatternFileError", "PatternFileError",
+                                    "Raised when a salt or solvent pattern file cannot be opened.",
+                                    g_desalt_error, &g_pattern_file_error) < 0) {
+        return -1;
+    }
+    if (vallis_desalt_add_exception(m, "vallis.chem.desalt.InvalidPatternError",
+                                    "InvalidPatternError",
+                                    "Raised when a SMARTS line in a pattern file fails to parse.",
+                                    g_desalt_error, &g_invalid_pattern_error) < 0) {
+        return -1;
+    }
 %}
 
 // ============================================================================
-// Forward declarations for cross-module SWIG type resolution
+// Cross-runtime OpenEye typemaps (shared with the other vallis modules)
 // ============================================================================
-// These enable typemaps for OpenEye types whose definitions live in the
-// OpenEye SWIG runtime (v4). Only types you actually use in your wrapped API
-// need full #include — forward declarations suffice for the typemaps.
-
-namespace OEChem {
-    class OEMolBase;
-    class OEMCMolBase;
-    class OEMol;
-    class OEGraphMol;
-    class OEAtomBase;
-    class OEBondBase;
-    class OEConfBase;
-    class OEMatchBase;
-    class OEMolDatabase;
-    class oemolistream;
-    class oemolostream;
-    class OEQMol;
-    class OEResidue;
-    class OEUniMolecularRxn;
-}
-
-namespace OEBio {
-    class OEDesignUnit;
-    class OEHierView;
-    class OEHierResidue;
-    class OEHierFragment;
-    class OEHierChain;
-    class OEInteractionHint;
-    class OEInteractionHintContainer;
-}
-
-namespace OEDocking {
-    class OEReceptor;
-}
-
-namespace OEPlatform {
-    class oeifstream;
-    class oeofstream;
-    class oeisstream;
-    class oeosstream;
-}
-
-namespace OESystem {
-    class OERecord;
-    class OEMolRecord;
-}
-
-// ============================================================================
-// Cross-runtime SWIG compatibility layer
-// ============================================================================
-// OpenEye's Python bindings use SWIG runtime v4; our module uses v5.
-// Since the runtimes are separate, SWIG_TypeQuery cannot access OpenEye types.
-// We use Python isinstance for type safety and directly extract the void*
-// pointer from the SwigPyObject struct layout (stable across SWIG versions).
-//
-// This approach enables passing OpenEye objects between Python and C++ without
-// serialization. The macros below generate the boilerplate for each type.
-
-%{
-// Minimal SwigPyObject layout compatible across SWIG runtime versions.
-// The actual struct may have more fields, but ptr is always first after
-// PyObject_HEAD.
-struct _SwigPyObjectCompat {
-    PyObject_HEAD
-    void *ptr;
-};
-
-static void* _oedesalt_extract_swig_ptr(PyObject* obj) {
-    PyObject* thisAttr = PyObject_GetAttrString(obj, "this");
-    if (!thisAttr) {
-        PyErr_Clear();
-        return NULL;
-    }
-    void* ptr = ((_SwigPyObjectCompat*)thisAttr)->ptr;
-    Py_DECREF(thisAttr);
-    return ptr;
-}
-
-// ---- Type checker generator macro ----
-// Generates a cached isinstance checker for an OpenEye Python type.
-// TAG:    identifier suffix (e.g., oemolbase)
-// MODULE: Python module string (e.g., "openeye.oechem")
-// CLASS:  Python class name string (e.g., "OEMolBase")
-#define DEFINE_OE_TYPE_CHECKER(TAG, MODULE, CLASS) \
-    static PyObject* _oedesalt_oe_##TAG##_type = NULL; \
-    static bool _oedesalt_is_##TAG(PyObject* obj) { \
-        if (!_oedesalt_oe_##TAG##_type) { \
-            PyObject* mod = PyImport_ImportModule(MODULE); \
-            if (mod) { \
-                _oedesalt_oe_##TAG##_type = PyObject_GetAttrString(mod, CLASS); \
-                Py_DECREF(mod); \
-            } \
-            if (!_oedesalt_oe_##TAG##_type) return false; \
-        } \
-        return PyObject_IsInstance(obj, _oedesalt_oe_##TAG##_type) == 1; \
-    }
-
-// ---- Molecule types (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oemolbase,    "openeye.oechem", "OEMolBase")
-DEFINE_OE_TYPE_CHECKER(oemcmolbase,  "openeye.oechem", "OEMCMolBase")
-DEFINE_OE_TYPE_CHECKER(oemol,        "openeye.oechem", "OEMol")
-DEFINE_OE_TYPE_CHECKER(oegraphmol,   "openeye.oechem", "OEGraphMol")
-DEFINE_OE_TYPE_CHECKER(oeqmol,       "openeye.oechem", "OEQMol")
-
-// ---- Atom / bond / conformer / residue (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeatombase,   "openeye.oechem", "OEAtomBase")
-DEFINE_OE_TYPE_CHECKER(oebondbase,   "openeye.oechem", "OEBondBase")
-DEFINE_OE_TYPE_CHECKER(oeconfbase,   "openeye.oechem", "OEConfBase")
-DEFINE_OE_TYPE_CHECKER(oeresidue,    "openeye.oechem", "OEResidue")
-DEFINE_OE_TYPE_CHECKER(oematchbase,  "openeye.oechem", "OEMatchBase")
-
-// ---- Molecule I/O (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oemolistream, "openeye.oechem", "oemolistream")
-DEFINE_OE_TYPE_CHECKER(oemolostream, "openeye.oechem", "oemolostream")
-DEFINE_OE_TYPE_CHECKER(oemoldatabase,"openeye.oechem", "OEMolDatabase")
-
-// ---- Reactions (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeunimolecularrxn, "openeye.oechem", "OEUniMolecularRxn")
-
-// ---- Platform streams (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeifstream,   "openeye.oechem", "oeifstream")
-DEFINE_OE_TYPE_CHECKER(oeofstream,   "openeye.oechem", "oeofstream")
-DEFINE_OE_TYPE_CHECKER(oeisstream,   "openeye.oechem", "oeisstream")
-DEFINE_OE_TYPE_CHECKER(oeosstream,   "openeye.oechem", "oeosstream")
-
-// ---- Records (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oerecord,     "openeye.oechem", "OERecord")
-DEFINE_OE_TYPE_CHECKER(oemolrecord,  "openeye.oechem", "OEMolRecord")
-
-// ---- Bio / hierarchy (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oedesignunit, "openeye.oechem", "OEDesignUnit")
-DEFINE_OE_TYPE_CHECKER(oehierview,   "openeye.oechem", "OEHierView")
-DEFINE_OE_TYPE_CHECKER(oehierresidue,"openeye.oechem", "OEHierResidue")
-DEFINE_OE_TYPE_CHECKER(oehierfragment,"openeye.oechem","OEHierFragment")
-DEFINE_OE_TYPE_CHECKER(oehierchain,  "openeye.oechem", "OEHierChain")
-DEFINE_OE_TYPE_CHECKER(oeinteractionhint,          "openeye.oechem", "OEInteractionHint")
-DEFINE_OE_TYPE_CHECKER(oeinteractionhintcontainer, "openeye.oechem", "OEInteractionHintContainer")
-
-// ---- Docking (openeye.oedocking) ----
-DEFINE_OE_TYPE_CHECKER(oereceptor,   "openeye.oedocking", "OEReceptor")
-
-#undef DEFINE_OE_TYPE_CHECKER
-%}
-
-// ============================================================================
-// Typemap generator macros
-// ============================================================================
-
-// Generate const-ref and non-const-ref typemaps for a cross-runtime OpenEye type.
-// CPP_TYPE: fully qualified C++ type (e.g., OEChem::OEMolBase)
-// CHECKER:  isinstance checker function name
-// ERR_MSG:  error message on type mismatch
-%define OE_CROSS_RUNTIME_REF_TYPEMAPS(CPP_TYPE, CHECKER, ERR_MSG)
-
-%typemap(in) const CPP_TYPE& (void *argp = 0, int res = 0) {
-    res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
-    if (!SWIG_IsOK(res)) {
-        if (CHECKER($input)) {
-            argp = _oedesalt_extract_swig_ptr($input);
-            if (argp) res = SWIG_OK;
-        }
-    }
-    if (!SWIG_IsOK(res)) {
-        SWIG_exception_fail(SWIG_ArgError(res), ERR_MSG);
-    }
-    if (!argp) {
-        SWIG_exception_fail(SWIG_NullReferenceError, "Null reference.");
-    }
-    $1 = reinterpret_cast< $1_ltype >(argp);
-}
-
-%typemap(typecheck, precedence=10) const CPP_TYPE& {
-    void *vptr = 0;
-    int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
-    $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
-}
-
-%typemap(in) CPP_TYPE& (void *argp = 0, int res = 0) {
-    res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
-    if (!SWIG_IsOK(res)) {
-        if (CHECKER($input)) {
-            argp = _oedesalt_extract_swig_ptr($input);
-            if (argp) res = SWIG_OK;
-        }
-    }
-    if (!SWIG_IsOK(res)) {
-        SWIG_exception_fail(SWIG_ArgError(res), ERR_MSG);
-    }
-    if (!argp) {
-        SWIG_exception_fail(SWIG_NullReferenceError, "Null reference.");
-    }
-    $1 = reinterpret_cast< $1_ltype >(argp);
-}
-
-%typemap(typecheck, precedence=10) CPP_TYPE& {
-    void *vptr = 0;
-    int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
-    $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
-}
-
-%enddef
-
-// Generate nullable-pointer typemaps (accepts None) for a cross-runtime type.
-%define OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(CPP_TYPE, CHECKER, ERR_MSG)
-
-%typemap(in) const CPP_TYPE* (void *argp = 0, int res = 0) {
-    if ($input == Py_None) {
-        $1 = NULL;
-    } else {
-        res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
-        if (!SWIG_IsOK(res)) {
-            if (CHECKER($input)) {
-                argp = _oedesalt_extract_swig_ptr($input);
-                if (argp) res = SWIG_OK;
-            }
-        }
-        if (!SWIG_IsOK(res)) {
-            SWIG_exception_fail(SWIG_ArgError(res), ERR_MSG);
-        }
-        $1 = reinterpret_cast< $1_ltype >(argp);
-    }
-}
-
-%typemap(typecheck, precedence=10) const CPP_TYPE* {
-    if ($input == Py_None) {
-        $1 = 1;
-    } else {
-        void *vptr = 0;
-        int res = SWIG_ConvertPtr($input, &vptr, $descriptor, 0);
-        $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
-    }
-}
-
-%enddef
-
-// ============================================================================
-// Typemap declarations for all OpenEye types
-// ============================================================================
-// Each type gets const-ref and non-const-ref typemaps. Types that commonly
-// appear as optional parameters also get nullable-pointer typemaps.
-// These are inert until a wrapped function signature uses the type.
-
-// ---- Molecule hierarchy (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolBase,    _oedesalt_is_oemolbase,    "Expected OEMolBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMCMolBase,  _oedesalt_is_oemcmolbase,  "Expected OEMCMolBase-derived object (OEMCMolBase or OEMol).")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMol,        _oedesalt_is_oemol,        "Expected OEMol object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEGraphMol,   _oedesalt_is_oegraphmol,   "Expected OEGraphMol object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEQMol,       _oedesalt_is_oeqmol,       "Expected OEQMol object.")
-
-// ---- Atom / bond / conformer / residue / match (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEAtomBase,   _oedesalt_is_oeatombase,   "Expected OEAtomBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEBondBase,   _oedesalt_is_oebondbase,   "Expected OEBondBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEConfBase,   _oedesalt_is_oeconfbase,   "Expected OEConfBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEResidue,    _oedesalt_is_oeresidue,    "Expected OEResidue object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMatchBase,  _oedesalt_is_oematchbase,  "Expected OEMatchBase-derived object.")
-
-// ---- Molecule I/O (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolistream,  _oedesalt_is_oemolistream, "Expected oemolistream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolostream,  _oedesalt_is_oemolostream, "Expected oemolostream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolDatabase, _oedesalt_is_oemoldatabase,"Expected OEMolDatabase object.")
-
-// ---- Reactions (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEUniMolecularRxn, _oedesalt_is_oeunimolecularrxn, "Expected OEUniMolecularRxn object.")
-
-// ---- Platform streams (OEPlatform) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeifstream, _oedesalt_is_oeifstream, "Expected oeifstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeofstream, _oedesalt_is_oeofstream, "Expected oeofstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeisstream, _oedesalt_is_oeisstream, "Expected oeisstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeosstream, _oedesalt_is_oeosstream, "Expected oeosstream object.")
-
-// ---- Records (OESystem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OERecord,    _oedesalt_is_oerecord,    "Expected OERecord object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEMolRecord, _oedesalt_is_oemolrecord, "Expected OEMolRecord object.")
-
-// ---- Bio / hierarchy (OEBio) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEDesignUnit,   _oedesalt_is_oedesignunit, "Expected OEDesignUnit object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierView,     _oedesalt_is_oehierview,   "Expected OEHierView object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierResidue,  _oedesalt_is_oehierresidue,"Expected OEHierResidue object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierFragment,  _oedesalt_is_oehierfragment,"Expected OEHierFragment object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierChain,    _oedesalt_is_oehierchain,  "Expected OEHierChain object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHint,          _oedesalt_is_oeinteractionhint,          "Expected OEInteractionHint object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHintContainer, _oedesalt_is_oeinteractionhintcontainer, "Expected OEInteractionHintContainer object.")
-
-// ---- Docking (OEDocking) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, _oedesalt_is_oereceptor, "Expected OEReceptor object.")
+%include "openeye_typemaps.i"
 
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
 %include "std_string.i"
+%include "std_vector.i"
 %include "stdint.i"
 %include "exception.i"
-%include "std_vector.i"
 
 %template(StringVector) std::vector<std::string>;
 
 // ============================================================================
 // Exception handling
 // ============================================================================
+// The desalt exceptions become the module's own classes, created in %init
+// above; every other C++ exception becomes RuntimeError. The base class comes
+// last, or it would catch the other two.
 %exception {
     try {
         $action
-    } catch (const OEDESALT::PatternFileError& e) {
-        PyErr_SetString(_oedesalt_py_PatternFileError, e.what());
+    } catch (const vallis::chem::desalt::PatternFileError& e) {
+        PyErr_SetString(g_pattern_file_error, e.what());
         SWIG_fail;
-    } catch (const OEDESALT::InvalidPatternError& e) {
-        PyErr_SetString(_oedesalt_py_InvalidPatternError, e.what());
+    } catch (const vallis::chem::desalt::InvalidPatternError& e) {
+        PyErr_SetString(g_invalid_pattern_error, e.what());
         SWIG_fail;
-    } catch (const OEDESALT::OEDesaltError& e) {
-        PyErr_SetString(_oedesalt_py_OEDesaltError, e.what());
+    } catch (const vallis::chem::desalt::DesaltError& e) {
+        PyErr_SetString(g_desalt_error, e.what());
         SWIG_fail;
     } catch (const std::exception& e) {
         SWIG_exception(SWIG_RuntimeError, e.what());
@@ -354,70 +108,178 @@ OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, _oedesalt_is_oereceptor, "E
     }
 }
 
+%pythoncode %{
+import os
+
+# The exception classes are created in the extension module's init function.
+# SWIG's proxy module does not mirror arbitrary extension attributes, so alias
+# them here; vallis/chem/desalt/__init__.py re-exports from this module.
+DesaltError = _desalt_ext.DesaltError
+PatternFileError = _desalt_ext.PatternFileError
+InvalidPatternError = _desalt_ext.InvalidPatternError
+
+
+class DesaltResult:
+    """Outcome of desalting a molecule.
+
+    :ivar mol: The surviving molecule (an empty molecule when every component
+        matched a salt or solvent pattern).
+    :ivar stripped_names: Names of the patterns that removed a component.
+    """
+
+    # The class is public only through the package that re-exports it.
+    __module__ = "vallis.chem.desalt"
+    __slots__ = ("mol", "stripped_names")
+
+    def __init__(self, mol, stripped_names):
+        self.mol = mol
+        self.stripped_names = stripped_names
+
+    def __repr__(self):
+        return (
+            f"DesaltResult(stripped_names={self.stripped_names!r}, "
+            f"mol=<{type(self.mol).__name__}>)"
+        )
+%}
+
 // ============================================================================
 // Version macros
 // ============================================================================
-#define OEDESALT_VERSION_MAJOR 0
-#define OEDESALT_VERSION_MINOR 1
-#define OEDESALT_VERSION_PATCH 3
+// desalt shares libvallis_chem's version, so the macros come from the one
+// header that defines it rather than from a second copy here.
+%include "vallis/chem/io/version.h"
+
+// ============================================================================
+// Python naming
+// ============================================================================
+// Methods are snake_case in Python; classes keep their C++ names.
+%rename("%(undercase)s", %$isfunction, %$ismember) "";
+
+// ============================================================================
+// Unwrapped API
+// ============================================================================
+// SaltPattern holds an OESubSearch and DesaltResult an OEGraphMol, and neither
+// can cross into OpenEye's own SWIG runtime. The %extend block below replaces
+// everything that takes or returns them.
+%ignore vallis::chem::desalt::SaltPattern;
+%ignore vallis::chem::desalt::DesaltResult;
+%ignore vallis::chem::desalt::load_salt_patterns;
+%ignore vallis::chem::desalt::bundled_salt_patterns;
+%ignore vallis::chem::desalt::bundled_solvent_patterns;
+// By exact signature, because a broader %ignore would also drop the
+// constructor that %extend adds. The default value belongs to the signature:
+// without it SWIG still wraps the one-argument overload.
+%ignore vallis::chem::desalt::Desalter::Desalter(std::vector<SaltPattern>, bool = false);
+%ignore vallis::chem::desalt::Desalter::FromFiles;
+%ignore vallis::chem::desalt::Desalter::WithBundledPatterns;
+%ignore vallis::chem::desalt::Desalter::Desalt;
+// Python reads these two as properties.
+%ignore vallis::chem::desalt::Desalter::PatternCount;
+%ignore vallis::chem::desalt::Desalter::IsAggressive;
 
 // ============================================================================
 // Wrapped API
 // ============================================================================
-// Ignore raw types Python does not use directly. Desalt() returns a
-// DesaltResult by value (holds an OEGraphMol that cannot be safely handed back
-// across the SWIG runtime boundary), so it is ignored in favor of the
-// fill-in-place DesaltInto() helper below. SaltPattern holds an OESubSearch,
-// which has no cross-runtime typemap. Every Desalter constructor is ignored —
-// Python builds Desalters only through the static factories (WithBundledPatterns
-// / FromFiles), and the sole public constructor takes a vector<SaltPattern>,
-// whose element type is ignored, so exposing it would produce an unusable
-// wrapper. A broad constructor %ignore is used because the signature-specific
-// form does not match SWIG's generated overload and leaves the constructor
-// exposed in the proxy.
-%ignore OEDESALT::SaltPattern;
-%ignore OEDESALT::DesaltResult;
-%ignore OEDESALT::load_salt_patterns;
-%ignore OEDESALT::Desalter::Desalt;
-%ignore OEDESALT::Desalter::Desalter;
+// Setting any public attribute of a Desalter raises AttributeError.
+%pythonnondynamic vallis::chem::desalt::Desalter;
 
-%include "../include/oedesalt/Desalter.h"
+%feature("docstring") vallis::chem::desalt::Desalter "
+Immutable remover of salt and solvent components.
 
-// Fill-in-place desalt: Python allocates `out`, C++ writes the surviving
-// molecule into it, and the stripped-pattern names are returned. This is the
-// proven cross-runtime idiom (a molecule pointer extracted from a Python
-// openeye.oechem object is an internal OEMolBase, not an OEGraphMol handle, so
-// returning a molecule is unsafe).
-%extend OEDESALT::Desalter {
-    std::vector<std::string> DesaltInto(const OEChem::OEMolBase& mol,
-                                        OEChem::OEMolBase& out) const {
-        OEDESALT::DesaltResult result = $self->Desalt(mol);
+A component is removed when one pattern matches all of its heavy atoms. A bare
+``Desalter()`` uses the salt patterns compiled into the library, so the common
+case needs no data files. The settings are fixed at construction; build a new
+``Desalter`` to change them.
+
+:param salt_file: Path of a salt pattern file (``str``, ``bytes`` or
+    :class:`os.PathLike`), or ``None`` for the bundled salts.
+:param solvent_file: Path of a solvent pattern file, or ``None``. A path
+    replaces the bundled solvents and implies ``strip_solvents=True``; an empty
+    path adds no solvent patterns.
+:param strip_solvents: Also strip solvent components, with the bundled solvents
+    unless ``solvent_file`` is given. Off by default, because removing a solvate
+    is a scientific choice.
+:param aggressive: Strip matching components even from single-component inputs,
+    which can empty the molecule.
+:raises TypeError: If a file argument is not a path.
+:raises PatternFileError: If a pattern file cannot be opened.
+:raises InvalidPatternError: If a pattern file has a malformed SMARTS line.
+";
+
+%extend vallis::chem::desalt::Desalter {
+    Desalter(bool custom_salts, const std::string& salt_path, bool strip_solvents,
+             bool custom_solvents, const std::string& solvent_path, bool aggressive) {
+        namespace desalt = vallis::chem::desalt;
+        std::vector<desalt::SaltPattern> patterns = custom_salts
+                                                        ? desalt::load_salt_patterns(salt_path)
+                                                        : desalt::bundled_salt_patterns();
+        /* An empty custom path means "no solvents", as in Desalter::FromFiles. */
+        if (strip_solvents && !(custom_solvents && solvent_path.empty())) {
+            std::vector<desalt::SaltPattern> solvents =
+                custom_solvents ? desalt::load_salt_patterns(solvent_path)
+                                : desalt::bundled_solvent_patterns();
+            for (desalt::SaltPattern& solvent : solvents) {
+                patterns.push_back(std::move(solvent));
+            }
+        }
+        return new desalt::Desalter(std::move(patterns), aggressive);
+    }
+
+    /* Python allocates `out` and C++ fills it: a molecule created here could
+       not be handed to OpenEye's own SWIG runtime. */
+    std::vector<std::string> _desalt_into(const OEChem::OEMolBase& mol,
+                                          OEChem::OEMolBase& out) const {
+        vallis::chem::desalt::DesaltResult result = $self->Desalt(mol);
         out.Clear();
         OEChem::OEAddMols(out, result.mol);
         out.SetTitle(result.mol.GetTitle());
         return result.stripped_names;
     }
+
+    std::size_t _pattern_count() const { return $self->PatternCount(); }
+
+    bool _is_aggressive() const { return $self->IsAggressive(); }
+
+%pythoncode %{
+# Replaces the generated __init__, whose parameters are the plain C++ values.
+def __init__(self, salt_file=None, solvent_file=None, strip_solvents=False, aggressive=False):
+    custom_salts = salt_file is not None
+    custom_solvents = solvent_file is not None
+    _desalt_ext.Desalter_swiginit(self, _desalt_ext.new_Desalter(
+        custom_salts,
+        os.fsdecode(salt_file) if custom_salts else "",
+        bool(strip_solvents) or custom_solvents,
+        custom_solvents,
+        os.fsdecode(solvent_file) if custom_solvents else "",
+        bool(aggressive),
+    ))
+
+def desalt(self, mol):
+    """Remove the salt components, and the solvents if enabled, from a molecule.
+
+    :param mol: An OpenEye molecule with any number of disconnected components.
+        It is not modified.
+    :returns: A :class:`DesaltResult` with the surviving molecule, a new
+        ``OEGraphMol``, and the names of the patterns that removed a component.
+    :raises TypeError: If ``mol`` is not an OpenEye molecule.
+    """
+    # Imported here so that importing vallis.chem.desalt loads no openeye module.
+    from openeye import oechem
+
+    out = oechem.OEGraphMol()
+    names = self._desalt_into(mol, out)
+    return DesaltResult(mol=out, stripped_names=list(names))
+
+@property
+def pattern_count(self):
+    """Number of loaded salt and solvent patterns."""
+    return self._pattern_count()
+
+@property
+def aggressive(self):
+    """Whether single-component inputs are desalted."""
+    return self._is_aggressive()
+%}
 }
 
-// ============================================================================
-// Module-level Python convenience code
-// ============================================================================
-%pythoncode %{
-__version__ = "0.1.0"
-
-
-class OEDesaltError(Exception):
-    """Base class for all oedesalt exceptions."""
-
-
-class PatternFileError(OEDesaltError):
-    """Raised when a salt/solvent pattern file cannot be opened."""
-
-
-class InvalidPatternError(OEDesaltError):
-    """Raised when a SMARTS line in a pattern file fails to parse."""
-
-
-# Register the classes so the C++ %exception handler raises them by type.
-_install_exception_types(OEDesaltError, PatternFileError, InvalidPatternError)
-%}
+%include "vallis/chem/desalt/desalter.h"
