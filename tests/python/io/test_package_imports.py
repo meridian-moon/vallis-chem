@@ -204,3 +204,14 @@ def test_reader_is_the_type_read_returns(sdf_file):
     with io.read(sdf_file) as reader:
         assert type(reader).__name__ == "Reader"
         assert hasattr(reader, "read_into")
+
+
+@pytest.mark.parametrize("handle", ["_ReaderHandle", "_WriterHandle"])
+def test_private_handles_expose_only_snake_case(handle):
+    """A C++ method added without a ``%rename`` would surface in CamelCase."""
+    from vallis.chem import _io
+
+    public = [name for name in dir(getattr(_io, handle)) if not name.startswith("_")]
+    assert [name for name in public if any(c.isupper() for c in name)] == []
+    assert "next_oeb" in dir(_io._ReaderHandle)
+    assert "append_oeb" in dir(_io._WriterHandle)
