@@ -24,7 +24,7 @@ Example::
 # or its extension, so the stdlib imports are bound privately and there is no
 # ``from __future__ import annotations`` (it would bind ``annotations``).
 import os as _os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING as _TYPE_CHECKING
 
 from vallis.chem import _grid
 from vallis.chem._grid import (
@@ -54,7 +54,7 @@ from vallis.chem._grid import (
     scale_map,
 )
 
-if TYPE_CHECKING:
+if _TYPE_CHECKING:
     from openeye import oegrid
 
 # The order groups the names by role.
