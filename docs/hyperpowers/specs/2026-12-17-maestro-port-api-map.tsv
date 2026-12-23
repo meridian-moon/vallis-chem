@@ -8,13 +8,13 @@ cpp:OEMaestro::OEWriteMaestro	cpp:vallis::chem::io::write_maestro	renamed	all fo
 cpp:OEMaestro::OEReadMaestroDesignUnit	cpp:vallis::chem::io::read_maestro_design_unit	renamed	all four overloads
 cpp:OEMaestro::OEMaestroReaderConfig	cpp:vallis::chem::io::maestro::ReaderConfig	renamed	gains GetConfTest/SetConfTest
 cpp:OEMaestro::OEMaestroWriterConfig	cpp:vallis::chem::io::maestro::WriterConfig	renamed
-cpp:OEMaestro::OEMaestroTag	cpp:vallis::chem::io::maestro::Tag	renamed	includes its |, &, ^, ~ operators
+cpp:OEMaestro::OEMaestroTag	cpp:vallis::chem::io::maestro::Tag	renamed	operators have their own rows
 cpp:OEMaestro::TAG_NONE	cpp:vallis::chem::io::maestro::TAG_NONE	renamed
 cpp:OEMaestro::TAG_TYPE	cpp:vallis::chem::io::maestro::TAG_TYPE	renamed
 cpp:OEMaestro::TAG_OWNER	cpp:vallis::chem::io::maestro::TAG_OWNER	renamed
 cpp:OEMaestro::TAG_NAME	cpp:vallis::chem::io::maestro::TAG_NAME	renamed
 cpp:OEMaestro::TAG_ALL	cpp:vallis::chem::io::maestro::TAG_ALL	renamed
-cpp:OEMaestro::OEMaestroPerception	cpp:vallis::chem::io::maestro::Perception	renamed	includes its |, &, ^, ~ operators
+cpp:OEMaestro::OEMaestroPerception	cpp:vallis::chem::io::maestro::Perception	renamed	operators have their own rows
 cpp:OEMaestro::PERCEPTION_NONE	cpp:vallis::chem::io::maestro::PERCEPTION_NONE	renamed
 cpp:OEMaestro::PERCEPTION_CONNECTIVITY	cpp:vallis::chem::io::maestro::PERCEPTION_CONNECTIVITY	renamed
 cpp:OEMaestro::PERCEPTION_RINGS	cpp:vallis::chem::io::maestro::PERCEPTION_RINGS	renamed
