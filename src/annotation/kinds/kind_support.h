@@ -15,7 +15,9 @@ inline std::string id_or_placeholder(const Annotation& a) {
 }
 
 /// \brief The ``annotation <id>: `` prefix of a validation message (``(no id)`` when unset).
-inline std::string describe(const Annotation& a) { return "annotation " + id_or_placeholder(a) + ": "; }
+inline std::string describe(const Annotation& a) {
+    return "annotation " + id_or_placeholder(a) + ": ";
+}
 
 /// \brief Throw std::invalid_argument unless the annotation is of the expected kind.
 inline void require_kind(const Annotation& a, const std::string& expected) {

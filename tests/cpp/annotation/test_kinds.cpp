@@ -837,7 +837,8 @@ TEST(KindRegistry, ValidatesVariantAndMissingKinds) {
 
 namespace {
 
-template <typename Make> void expect_invalid_argument(Make make) {
+template <typename Make>
+void expect_invalid_argument(Make make) {
     EXPECT_THROW(make(), std::invalid_argument);
 }
 
