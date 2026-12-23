@@ -24,7 +24,7 @@ MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", 
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
-    "vallis/chem/_fingerprint_options.py",
+    "vallis/chem/_fingerprint_options.py", "vallis/chem/_presentation.py",
     *(f"vallis/chem/{module}/__init__.py" for module in MODULES),
     "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
     *(f"vallis/chem/_{module}.py" for module in MODULES),
@@ -63,7 +63,7 @@ def test_complete_wheel_passes(tmp_path):
     [
         "_sdk/include/vallis/chem/io/read.h", "_sdk/swig/openeye_typemaps.i",
         "health/cli/__main__.py", "_select.py", "_sdk/swig/select.i",
-        "_fingerprint_options.py",
+        "_fingerprint_options.py", "_presentation.py",
     ],
 )  # fmt: skip
 def test_missing_sdk_file_is_reported(tmp_path, missing):

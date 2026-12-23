@@ -36,7 +36,7 @@ _PKG_DIR = "vallis/chem"
 _MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",
-    "_fingerprint_options.py",
+    "_fingerprint_options.py", "_presentation.py",
     *(f"{module}/__init__.py" for module in _MODULES),
     "health/cli/__init__.py", "health/cli/__main__.py",
     *(f"_{module}.py" for module in _MODULES),

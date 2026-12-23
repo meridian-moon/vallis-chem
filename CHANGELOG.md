@@ -13,6 +13,17 @@
   `_select` also lose `iterator`, `begin`, `end`, `rbegin`, `rend` and
   `__iter__`; `for x in s`, `in` and `len` still work.
 
+### Added
+
+- `descriptor.Batch.column_names`, the column names in schema order (empty
+  for a batch without a schema), as the kallisto classes have.
+
+### Changed
+
+- A descriptor batch builds its column names once and reuses them until its
+  schema changes, so a Python loop over `batch[i]` no longer copies the schema
+  on every row (about 1.4 ms per row for the 1,826 Mordred columns).
+
 ### Fixed
 
 - `io.write_table` checks the file extension before it calls the producer's

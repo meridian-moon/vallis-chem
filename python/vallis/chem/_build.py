@@ -15,6 +15,44 @@ from typing import Any
 
 __all__ = ["BuildError"]
 
+# The docstring paragraphs every batch builder shares, indented for a
+# docstring whose body starts at four spaces.
+BUILD_DOC = """
+    The build runs in C++ on ``threads`` worker threads with the GIL released,
+    and the rows come out in input order whatever the thread count.
+
+    An :class:`vallis.chem.io.Reader` is read by the C++ build itself: each
+    row's record index is the record's position in the input, continuing from
+    any records already read from the reader. The reader is left after the
+    last record the build read, and while the build runs reading the reader
+    from Python raises ``RuntimeError``. Any other iterable (a list of
+    molecules, say) is read one molecule at a time by the build's reader
+    thread, which takes the GIL only while it takes and copies a molecule, and
+    its record indices are positions in the iterable, counting from 0. Titles
+    are the molecules' titles.
+
+    Under ``on_error="skip"`` (the default) a molecule whose computation fails,
+    or a record that cannot be read, is left out, so the batch can have fewer
+    rows than the input: ``record_indices()`` maps each row back to its input
+    position. One OpenEye warning lists the skipped records. Under
+    ``on_error="raise"`` the failing record with the lowest index raises
+    :class:`vallis.chem.BuildError`, whose ``record_index`` names it.
+"""
+
+BUILD_PARAMS = """:param threads: Worker threads; 0 uses one per hardware thread.
+    :param chunk_size: Records handed to a worker at a time.
+    :param on_error: ``"skip"`` or ``"raise"``; see above."""
+
+BUILD_RAISES = """:raises vallis.chem.BuildError: When a record fails under
+        ``on_error="raise"``.
+    :raises TypeError: When an item of an iterable is not an ``OEMolBase``,
+        whatever ``on_error`` is.
+    :raises ValueError: When ``on_error`` is neither ``"skip"`` nor ``"raise"``,
+        ``chunk_size`` is not positive, ``threads`` is negative, or ``source``
+        is a closed reader.
+    :raises KeyboardInterrupt: When Ctrl-C stops the build, which happens within
+        about 100 ms, after its threads have joined."""
+
 
 class BuildError(RuntimeError):
     """A record failed while a batch was built with ``on_error="raise"``.
