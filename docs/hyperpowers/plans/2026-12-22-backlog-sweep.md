@@ -224,6 +224,8 @@ Expected: PASS.
 
 **Resolves:** B34, B35, B50, the untested-guard half of B54
 
+Correction (2026-12-22), Task 5: the untested-guard half of B54 stays open. The guard at `swig/io.i:1076` runs only in `ArrowStream.__arrow_c_stream__`'s requested-schema check, and `ArrowStream` is built only by `read_table`, so no Python-built stream reaches it (`io.write_table` uses the separate guard at `src/io/table.cpp:265`, already covered by `test_write_table_rejects_a_stream_without_callbacks`). `test_from_arrow_rejects_a_stream_without_get_schema` is not written.
+
 **Files:**
 - Modify: `tests/python/io/test_table.py:355-408`, `tests/python/io/test_package_imports.py`, `tests/python/io/conftest.py`, io tests that exercise error paths on purpose (`tests/python/io/test_oeio.py` and others that print the OEChem warnings B35 lists)
 
@@ -275,6 +277,8 @@ Expected: tests pass; the grep count is 0.
 **Depends on:** Task 5
 
 **Resolves:** B51, the `get_last_error` half of B54
+
+Correction (2026-12-22), Task 7: reword B54 to keep only its untested-guard half (Task 5 left it open) instead of deleting the entry.
 
 **Files:**
 - Modify: `swig/io.i:554,888-894,1738-1750`, `src/io/table.cpp:56-84,249-274`, `src/io/table_internal.h:32`, `tests/python/io/test_table.py`, `tests/cpp/io/test_table.cpp:514-524`
