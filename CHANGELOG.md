@@ -92,6 +92,24 @@
   location the molecule does not carry, such as 1AHO's disulfide between the B
   locations when read with the default flavour, which used to make a strict
   `resolve` throw.
+- An unobserved run between two observed residues is given author numbers, which
+  decide whether a SEQADV expression tag covers it, only when the residues'
+  numbers leave exactly the run's length between them. A numbering jump used to
+  let the run borrow the numbers just after its left neighbour and be marked an
+  expression tag by mistake. Expression tags also match their residue whatever
+  the case of the SEQADV insertion code.
+- A residue with no one-letter code takes an unknown (`X`) position of the
+  entity sequence only when the sequence names it there, so a ligand with
+  backbone atoms no longer takes an `UNK` position. An mmCIF chain with such a
+  residue at a position the sequence names differently gets no sequence map
+  from `annotate_from_header`.
+- `annotate_from_header` treats an entity with no polymer type (a PDB-format
+  record) as a nucleic acid when most of its residues are nucleotides. One
+  modified base without a MODRES record used to make a DNA or RNA entity a
+  sequence of `X`.
+- `annotate_from_header` adds a gap that several models list once, even when
+  the models' lists differ elsewhere, and a residue's missing atoms once when
+  several models list the same ones. Later models used to repeat them.
 
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`

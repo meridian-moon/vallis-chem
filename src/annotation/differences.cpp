@@ -400,7 +400,10 @@ private:
 
     void AddMissingRun(int first, int last, int size) {
         // A run over the whole construct (nothing observed) starts at position 1, so it is
-        // n_terminal like any other run that does, and it has no anchor.
+        // n_terminal like any other run that does, and it has no anchor. Every other run is
+        // maximal, so the positions on either side of it are observed and give its anchors:
+        // MissingAnnotation::Validate accepts a run without anchors (header annotation makes
+        // them when numbering is not monotonic), so the anchors must come from here.
         const char* segment_position = SEGMENT_INTERNAL;
         if (first == 1) {
             segment_position = SEGMENT_N_TERMINAL;

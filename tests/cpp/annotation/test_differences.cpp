@@ -263,6 +263,27 @@ TEST(SequenceDifferences, UnobservedRunsBecomeMissingSegments) {
     expect_anchor(c_terminal.Anchors()[0], 11, "C");
 }
 
+TEST(SequenceDifferences, MissingRunBetweenObservedResiduesHasAnchors) {
+    // Construct positions 5 and 6 are unobserved and align to nothing, so the run gets no
+    // reference range; its observed neighbours still anchor it.
+    AnnotationSet s = set_with();
+    const SequenceMap m(
+        "r", "A", "",
+        {{RunType::MATCH, 1, 1, 4}, {RunType::CONSTRUCT_ONLY, -1, 5, 2}, {RunType::MATCH, 5, 7, 8}},
+        residues_of("MKVLPPATGHEWRS", {5, 6}));
+    const std::vector<std::string> ids = annotate_sequence_differences(s, m);
+
+    const std::vector<Annotation> found = added(s, ids, KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(found.size(), 1U);
+    const MissingAnnotation missing = MissingAnnotation::FromAnnotation(found[0]);
+    EXPECT_EQ(missing.GetSegmentPosition(), SEGMENT_INTERNAL);
+    EXPECT_EQ(missing.GetLength(), 2);
+    EXPECT_TRUE(missing.TargetsWithRole(ROLE_SUBJECT).empty());
+    ASSERT_EQ(missing.Anchors().size(), 2U);
+    expect_anchor(missing.Anchors()[0], 4, "C");
+    expect_anchor(missing.Anchors()[1], 7, "N");
+}
+
 TEST(SequenceDifferences, MatchRunsBecomeReferenceSegments) {
     AnnotationSet s = set_with();
     const SequenceMap m("r", "A", "", {{RunType::MATCH, 1, 1, 12}}, residues_of(REFERENCE));

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -475,7 +476,40 @@ TEST(Header, MetalLinksBecomeMetalCoordination) {
     EXPECT_EQ(r.set.OfKind(KIND_CONNECTION, CONNECTION_METAL_COORDINATION).size(), 4U);
 }
 
-TEST(Header, HeaderlessMoleculeAddsNothing) {
+namespace {
+
+/// Redirects OEThrow to a string for the lifetime of the object.
+class ScopedOEThrowCapture {
+public:
+    ScopedOEThrowCapture() { OESystem::OEThrow.SetOutputStream(stream_); }
+    ~ScopedOEThrowCapture() { OESystem::OEThrow.SetOutputStream(OEPlatform::oeerr); }
+    ScopedOEThrowCapture(const ScopedOEThrowCapture&) = delete;
+    ScopedOEThrowCapture& operator=(const ScopedOEThrowCapture&) = delete;
+
+    std::string Text() { return stream_.str(); }
+
+private:
+    OEPlatform::oeosstream stream_;
+};
+
+} // namespace
+
+TEST(Header, HeaderlessMoleculeReturnsEarly) {
+    // No title and no header data at all: from_oemol calls it headerless.
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "c1ccccc1O"));
+    ASSERT_TRUE(structure::from_oemol(mol).meta.headerless);
+    ScopedOEThrowCapture warnings;
+    const Annotated r = annotate(mol);
+    EXPECT_TRUE(r.ids.empty());
+    EXPECT_EQ(r.set.Size(), 0U);
+    EXPECT_TRUE(r.set.References().empty());
+    EXPECT_EQ(warnings.Text(), "");
+}
+
+TEST(Header, TitledLigandWithoutHeaderRecordsAddsNothing) {
+    // An SDF ligand's title makes it not headerless, so the header is read and holds nothing.
+    ASSERT_FALSE(header_of("STI_ideal.sdf").meta.headerless);
     const Annotated r = annotate("STI_ideal.sdf");
     EXPECT_TRUE(r.ids.empty());
     EXPECT_EQ(r.set.Size(), 0U);
@@ -601,20 +635,85 @@ TEST(Header, MissingRecordsOfAnotherModelFollowThatModel) {
     expect_n_terminal_from_records(missing[1]);
 }
 
-TEST(Header, IdenticalGapsOfSeveralModelsAreNotRepeated) {
-    // Models 2 and 3 repeat model 1's gap: model 1 uses the map, the others the records, and
-    // the two record-placed runs are the same annotation.
+TEST(Header, RepeatedGapsOfLaterModelsAreNotDuplicated) {
+    // Models 2 and 3 repeat model 1's missing residues and missing atoms. Model 1's gap is
+    // placed by the map; the repeats, which numbering would place without a reference range,
+    // add nothing.
+    structure::Structure s = header_of("mmcif/1l63.cif.gz");
+    s.missing_residues.clear();
+    s.missing_atoms.clear();
+    for (const int model : {1, 2, 3}) {
+        s.missing_residues.push_back(missing_record(model, 163, "ASN"));
+        s.missing_residues.push_back(missing_record(model, 164, "LEU"));
+        structure::MissingAtoms atoms;
+        atoms.model = model;
+        atoms.res = {"A", 16, ' ', "LYS"};
+        atoms.atoms = {"CD", "CE", "NZ"};
+        s.missing_atoms.push_back(atoms);
+    }
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    const structure::Structure back = structure::from_oemol(mol);
+    ASSERT_EQ(back.missing_residues.size(), 6U);
+    ASSERT_EQ(back.missing_atoms.size(), 3U);
+    EXPECT_EQ(back.missing_atoms[2].model, 3);
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 1U);
+    expect_c_terminal_from_map(missing[0]);
+    const std::vector<Annotation> atoms = r.set.OfKind(KIND_MISSING, MISSING_ATOMS);
+    ASSERT_EQ(atoms.size(), 1U);
+    const MissingAnnotation m = MissingAnnotation::FromAnnotation(atoms[0]);
+    EXPECT_EQ(subjects(m).at(0).residue.number, 16);
+    EXPECT_EQ(m.GetAtomNames(), (std::vector<std::string>{"CD", "CE", "NZ"}));
+}
+
+TEST(Header, GapsSharedWithAPartlyDifferentModelAreNotDuplicated) {
+    // 1L63 without residues 50 and 51, so the map has two gaps: 50-51 and 163-164. Model 1 lists
+    // both, model 2 only the second, and model 3 the first beside a gap of its own before A 1.
+    OEChem::OEMol source;
+    read_test_molecule(source, "mmcif/1l63.cif.gz");
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = source.GetAtoms(); atom; ++atom) {
+        const int number = OEChem::OEAtomGetResidue(&*atom).GetResidueNumber();
+        if (number == 50 || number == 51) {
+            source.DeleteAtom(&*atom);
+        }
+    }
+    structure::Structure s = structure::from_oemol(source);
+    const std::string name_50 = s.entities.at(0).sequence.at(49);
+    const std::string name_51 = s.entities.at(0).sequence.at(50);
+    s.missing_residues = {missing_record(1, 50, name_50), missing_record(1, 51, name_51),
+                          missing_record(1, 163, "ASN"),  missing_record(1, 164, "LEU"),
+                          missing_record(2, 163, "ASN"),  missing_record(2, 164, "LEU"),
+                          missing_record(3, -1, "GLY"),   missing_record(3, 0, "SER"),
+                          missing_record(3, 50, name_50), missing_record(3, 51, name_51)};
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    ASSERT_EQ(structure::from_oemol(mol).missing_residues.size(), 10U);
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 3U);
+    const MissingAnnotation internal = MissingAnnotation::FromAnnotation(missing[0]);
+    EXPECT_EQ(internal.GetSegmentPosition(), SEGMENT_INTERNAL);
+    EXPECT_EQ(reference_range(internal).begin, 50);
+    EXPECT_EQ(reference_range(internal).end, 51);
+    EXPECT_EQ(internal.Anchors().size(), 2U);
+    expect_c_terminal_from_map(missing[1]);
+    expect_n_terminal_from_records(missing[2]);
+}
+
+TEST(Header, ALongerGapOfALaterModelIsItsOwnGap) {
+    // Model 2's run holds one residue more than model 1's, so it is a different gap.
     const Annotated r =
         annotate_1l63_with_missing({missing_record(1, 163, "ASN"), missing_record(1, 164, "LEU"),
                                     missing_record(2, 163, "ASN"), missing_record(2, 164, "LEU"),
-                                    missing_record(3, 163, "ASN"), missing_record(3, 164, "LEU")});
+                                    missing_record(2, 165, "GLY")});
     const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
     ASSERT_EQ(missing.size(), 2U);
     expect_c_terminal_from_map(missing[0]);
-    const MissingAnnotation other = MissingAnnotation::FromAnnotation(missing[1]);
-    EXPECT_EQ(other.GetSegmentPosition(), SEGMENT_C_TERMINAL);
-    EXPECT_EQ(other.GetLength(), 2);
-    EXPECT_EQ(reference_range(other).reference_id, "");
+    EXPECT_EQ(MissingAnnotation::FromAnnotation(missing[1]).GetLength(), 3);
 }
 
 TEST(Header, IncompleteMissingRecordsUseTheRecords) {
@@ -659,6 +758,74 @@ TEST(Header, NucleicAcidEntitiesGetReferencesForBothFormats) {
     // PDB input has derived label ids only, which place nothing: no map.
     const Annotated pdb = annotate("mmcif/1bna.pdb.gz");
     EXPECT_TRUE(pdb.set.GetSequenceMaps("entity:1").empty());
+}
+
+namespace {
+
+/// 1BNA (entity 1: DC DG DC DG DA DA DT DT DC DG DC DG, strands A and B) with no polymer type,
+/// as PDB-format records give, and each residue name of the entity and its strands replaced by
+/// ``rename(entity position, name)``.
+Annotated annotate_untyped_1bna(const std::function<std::string(int, const std::string&)>& rename) {
+    structure::Structure s = header_of("mmcif/1bna.cif.gz");
+    structure::Entity& entity = s.entities.at(0);
+    entity.polymer_type.clear();
+    for (std::size_t i = 0; i < entity.sequence.size(); ++i) {
+        entity.sequence[i] = rename(static_cast<int>(i) + 1, entity.sequence[i]);
+    }
+    for (structure::Model& model : s.models) {
+        for (structure::Chain& chain : model.chains) {
+            for (structure::Residue& residue : chain.residues) {
+                if (residue.entity_id == entity.id && residue.label_seq_id) {
+                    residue.name = rename(*residue.label_seq_id, residue.name);
+                }
+            }
+        }
+    }
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    const structure::Structure back = structure::from_oemol(mol);
+    EXPECT_TRUE(back.entities.at(0).polymer_type.empty());
+    EXPECT_TRUE(back.meta.labels_derived.empty());
+    EXPECT_TRUE(back.modres.empty());
+    return annotate(mol);
+}
+
+/// The one-letter codes of a sequence map's construct.
+std::string map_codes(const SequenceMap& map) {
+    std::string codes;
+    for (const ConstructResidue& residue : map.GetResidues()) {
+        codes.push_back(residue.code);
+    }
+    return codes;
+}
+
+} // namespace
+
+TEST(Header, DnaEntityWithModifiedBaseWithoutModresIsNucleic) {
+    // 5CM (a methylated DC) at entity position 1 has no MODRES and no nucleotide code, so not
+    // every residue is a nucleotide; most are, and the entity stays nucleic.
+    const Annotated r = annotate_untyped_1bna([](int position, const std::string& name) {
+        return position == 1 ? std::string("5CM") : name;
+    });
+    ASSERT_TRUE(r.set.HasReference("entity:1"));
+    EXPECT_EQ(r.set.GetReference("entity:1").sequence, "XGCGAATTCGCG");
+    ASSERT_TRUE(r.set.HasSequenceMap("entity:1", "A"));
+    const SequenceMap map = r.set.GetSequenceMap("entity:1", "A");
+    EXPECT_EQ(map_codes(map), "XGCGAATTCGCG");
+    ResidueKey key;
+    ASSERT_TRUE(map.ReferenceToResidue(1, key));
+    EXPECT_EQ(key.name, "5CM");
+}
+
+TEST(Header, RnaNamesAreNucleic) {
+    // The RNA names A, C, G and U, with no polymer type to say so.
+    const Annotated r = annotate_untyped_1bna([](int, const std::string& name) {
+        return name == "DT" ? std::string("U") : name.substr(1);
+    });
+    ASSERT_TRUE(r.set.HasReference("entity:1"));
+    EXPECT_EQ(r.set.GetReference("entity:1").sequence, "CGCGAAUUCGCG");
+    ASSERT_TRUE(r.set.HasSequenceMap("entity:1", "B"));
+    EXPECT_EQ(map_codes(r.set.GetSequenceMap("entity:1", "B")), "CGCGAAUUCGCG");
 }
 
 TEST(Header, SymmetryRelatedConnectionsAreSkipped) {

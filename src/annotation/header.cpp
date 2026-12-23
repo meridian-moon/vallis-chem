@@ -10,12 +10,12 @@
 #include <oechem.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -68,10 +68,14 @@ bool identity_symmetry(const std::string& symmetry) {
            symmetry == "?";
 }
 
-bool contains_ignoring_case(const std::string& text, const std::string& upper) {
-    return std::search(text.begin(), text.end(), upper.begin(), upper.end(), [](char a, char b) {
-               return std::toupper(static_cast<unsigned char>(a)) == b;
-           }) != text.end();
+/// True when ``text`` contains the upper-case ``upper`` ignoring case.
+bool contains_ignoring_case(std::string_view text, std::string_view upper) {
+    for (std::size_t i = 0; i + upper.size() <= text.size(); ++i) {
+        if (equals_ignoring_case(text.substr(i, upper.size()), upper)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// What one header implies, collected before anything touches the set.
@@ -123,15 +127,18 @@ private:
     }
 
     /// True for an entity of nucleotides: its polymer type names them or, with no polymer type
-    /// (PDB-format records), every residue is a nucleotide and none an amino acid.
+    /// (PDB-format records), most of its residues are nucleotides and not amino acids. A
+    /// majority rather than every residue, so one modified base without MODRES (code X either
+    /// way) does not send a DNA entity down the peptide path.
     bool IsNucleicAcid(const structure::Entity& entity) const {
         if (!entity.polymer_type.empty()) {
             return entity.polymer_type.find("nucleotide") != std::string::npos;
         }
-        return std::all_of(
+        const auto nucleotides = std::count_if(
             entity.sequence.begin(), entity.sequence.end(), [this](const std::string& name) {
                 return nucleotide_code(name, parents_) != 'X' && LetterOf(name) == 'X';
             });
+        return 2 * static_cast<std::size_t>(nucleotides) > entity.sequence.size();
     }
 
     void AddEntities() {
@@ -166,7 +173,7 @@ private:
                       const std::string& strand) {
         Construct construct;
         try {
-            construct = build_construct(mol_, strand);
+            construct = build_construct(mol_, strand, "", header_);
         } catch (const std::invalid_argument&) {
             // A strand with no protein residues, or residues that cannot sit on the entity
             // sequence, has nothing a map could say.
@@ -356,13 +363,22 @@ private:
             }
             groups[found->second].push_back(&record);
         }
+        // The numbered runs of the models read so far. A later model often lists some or all of an
+        // earlier one's gaps; matching run by run, whether the map or numbering placed the
+        // earlier one, keeps one annotation per gap even when the two lists differ elsewhere.
+        std::set<std::vector<ResidueKey>> listed;
         for (const auto& records : groups) {
             const auto map = staged_.map_of_chain.find(records.front()->res.chain);
-            if (map != staged_.map_of_chain.end() && OfMappedModel(records.front()->model) &&
-                AddMissingFromMap(staged_.maps[map->second], records)) {
-                continue;
+            const bool placed_by_map = map != staged_.map_of_chain.end() &&
+                                       OfMappedModel(records.front()->model) &&
+                                       AddMissingFromMap(staged_.maps[map->second], records);
+            const std::vector<ResidueKey> observed =
+                ObservedPolymer(records.front()->model, records.front()->res.chain);
+            for (const std::vector<ResidueKey>& run : NumberedRuns(observed, records)) {
+                if (listed.insert(run).second && !placed_by_map) {
+                    AddMissingRun(observed, run);
+                }
             }
-            AddMissingByNumbering(records);
         }
     }
 
@@ -495,40 +511,42 @@ private:
         return keys;
     }
 
-    /// Runs of records whose author numbers follow one another with no observed residue
-    /// between, each anchored in the one gap between observed residues that encloses it. When
-    /// author numbering is not monotonic several gaps may enclose a run; it then gets no anchors
-    /// and is called internal.
-    void AddMissingByNumbering(const std::vector<const structure::MissingResidue*>& records) {
-        const std::vector<ResidueKey> observed =
-            ObservedPolymer(records.front()->model, records.front()->res.chain);
+    /// The records split into runs whose author numbers follow one another with no observed
+    /// residue between.
+    static std::vector<std::vector<ResidueKey>> NumberedRuns(
+        const std::vector<ResidueKey>& observed,
+        const std::vector<const structure::MissingResidue*>& records) {
         std::set<std::pair<int, int>> observed_orders;
         for (const ResidueKey& key : observed) {
             observed_orders.insert(residue_order(key.number, key.insertion_code));
         }
-        const auto follows = [&](const structure::ResidueId& previous,
-                                 const structure::ResidueId& next) {
-            const auto from = order_of(previous);
-            const auto to = order_of(next);
+        const auto follows = [&](const ResidueKey& previous, const ResidueKey& next) {
+            const auto from = residue_order(previous.number, previous.insertion_code);
+            const auto to = residue_order(next.number, next.insertion_code);
             const bool next_number =
-                next.seq_num == previous.seq_num || next.seq_num == previous.seq_num + 1;
+                next.number == previous.number || next.number == previous.number + 1;
             const auto between = observed_orders.upper_bound(from);
             return next_number && from < to &&
                    (between == observed_orders.end() || !(*between < to));
         };
-        std::size_t begin = 0;
-        for (std::size_t i = 1; i <= records.size(); ++i) {
-            if (i < records.size() && follows(records[i - 1]->res, records[i]->res)) {
-                continue;
+        std::vector<std::vector<ResidueKey>> runs;
+        for (const structure::MissingResidue* record : records) {
+            ResidueKey key = key_of(record->res);
+            if (runs.empty() || !follows(runs.back().back(), key)) {
+                runs.emplace_back();
             }
-            AddMissingRun(observed, order_of(records[begin]->res), order_of(records[i - 1]->res),
-                          static_cast<int>(i - begin));
-            begin = i;
+            runs.back().push_back(std::move(key));
         }
+        return runs;
     }
 
-    void AddMissingRun(const std::vector<ResidueKey>& observed, std::pair<int, int> first,
-                       std::pair<int, int> last, int length) {
+    /// A numbered run, anchored in the one gap between observed residues that encloses it. When
+    /// author numbering is not monotonic several gaps may enclose a run; it then gets no anchors
+    /// and is called internal.
+    void AddMissingRun(const std::vector<ResidueKey>& observed,
+                       const std::vector<ResidueKey>& run) {
+        const auto first = residue_order(run.front().number, run.front().insertion_code);
+        const auto last = residue_order(run.back().number, run.back().insertion_code);
         const std::size_t count = observed.size();
         const auto order = [&](std::size_t i) {
             return residue_order(observed[i].number, observed[i].insertion_code);
@@ -552,12 +570,12 @@ private:
                 segment_position = SEGMENT_C_TERMINAL;
             }
         }
-        MissingAnnotation missing =
-            MissingAnnotation::Residues(segment_position, length, before, after);
+        MissingAnnotation missing = MissingAnnotation::Residues(
+            segment_position, static_cast<int>(run.size()), before, after);
         FinishMissingRun(missing);
     }
 
-    /// Several models often list the same gap; a run equal to one already staged is dropped.
+    /// Stage a run, unless it equals one already staged.
     void FinishMissingRun(MissingAnnotation& missing) {
         missing.SetProvenance(provenance_);
         for (const std::size_t index : staged_missing_runs_) {
@@ -570,11 +588,19 @@ private:
     }
 
     void AddMissingAtoms() {
+        // Each model of a multi-model entry lists its residues' missing atoms, mostly the same
+        // ones; a residue whose same atoms are already staged is not added again.
+        std::set<std::pair<ResidueKey, std::set<std::string>>> staged;
         for (const structure::MissingAtoms& record : header_.missing_atoms) {
             if (record.atoms.empty()) {
                 continue;
             }
-            MissingAnnotation missing = MissingAnnotation::Atoms(key_of(record.res), record.atoms);
+            const ResidueKey key = key_of(record.res);
+            const std::set<std::string> atoms(record.atoms.begin(), record.atoms.end());
+            if (!staged.emplace(key, atoms).second) {
+                continue;
+            }
+            MissingAnnotation missing = MissingAnnotation::Atoms(key, record.atoms);
             Finish(missing);
         }
     }
