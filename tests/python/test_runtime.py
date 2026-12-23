@@ -70,16 +70,17 @@ def test_load_cached_extension_sets_the_parent_attribute(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "vallis_fakepkg.fake_ext", None)
     monkeypatch.delitem(sys.modules, "vallis_fakepkg.fake_ext")
 
-    _openeye_runtime._load_cached_extension(
+    loaded = _openeye_runtime._load_cached_extension(
         "vallis_fakepkg", pkg_dir, "fake_ext", pkg_dir / "fake_ext.py", tmp_path / "cache"
     )
 
+    assert loaded is sys.modules["vallis_fakepkg.fake_ext"]
     parent = sys.modules["vallis_fakepkg"]
     assert parent.fake_ext is sys.modules["vallis_fakepkg.fake_ext"]
 
 
 def test_load_cached_extension_reuses_a_module_already_imported(tmp_path, monkeypatch):
-    """A module already in ``sys.modules`` is returned as is and bound to its parent."""
+    """A module already in ``sys.modules`` is returned and bound to its parent."""
     import types
 
     from vallis.chem import _openeye_runtime
@@ -91,10 +92,11 @@ def test_load_cached_extension_reuses_a_module_already_imported(tmp_path, monkey
     monkeypatch.setitem(sys.modules, "vallis_fakepkg", parent)
     monkeypatch.setitem(sys.modules, "vallis_fakepkg.fake_ext", sentinel)
 
-    _openeye_runtime._load_cached_extension(
+    loaded = _openeye_runtime._load_cached_extension(
         "vallis_fakepkg", pkg_dir, "fake_ext", pkg_dir / "fake_ext.py", cache
     )
 
+    assert loaded is sentinel
     assert sys.modules["vallis_fakepkg.fake_ext"] is sentinel
     assert parent.fake_ext is sentinel
     assert not cache.exists() or not any(cache.iterdir())
