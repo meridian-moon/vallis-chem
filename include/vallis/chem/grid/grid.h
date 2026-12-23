@@ -358,7 +358,7 @@ std::vector<double> interpolate_density_batch(const OESystem::OESkewGrid& grid,
  * @param default_value Value returned when a point's fractional index is not
  *        finite.
  * @return Interpolated density value.
- * @throws GridError As get_grid_params, or if points.size() != 3 * num_points.
+ * @throws GridError As get_grid_params.
  * @throws CellError As get_grid_params, or if a cell edge does not round to
  *         `n_i` or `n_i - 1` of that axis's node intervals, to within the
  *         allowance require_commensurate_cell makes for float node coordinates.
@@ -381,7 +381,7 @@ double interpolate_density_periodic(const OESystem::OESkewGrid& grid, double x, 
  * @param default_value Value returned when a point's fractional index is not
  *        finite.
  * @return Vector of interpolated values.
- * @throws GridError As get_grid_params.
+ * @throws GridError As get_grid_params, or if points.size() != 3 * num_points.
  * @throws CellError As get_grid_params, or if a cell edge does not round to
  *         `n_i` or `n_i - 1` of that axis's node intervals, to within the
  *         allowance require_commensurate_cell makes for float node coordinates.
