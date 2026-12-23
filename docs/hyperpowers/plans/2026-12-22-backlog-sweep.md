@@ -831,6 +831,8 @@ Correction (2026-12-23), decision 25 (Unobserved runs compare one-letter codes),
 - [ ] **Step 4: Run the annotation suite, expect PASS**
 - [ ] **Step 5: Commit** — `fix: write annotation JSON through symlinks without reading the umask`
 
+Correction (2026-12-23), decision 16 (`write_json` uses the probe-file permission method), Task 28: the temporary-file, probe and directory-sync steps move from `src/io/table.cpp` to `src/detail/file_replace.{h,cpp}`, which both writers use. `write_table` still replaces a symlink, as its docs say. When the old group cannot be kept, the mode is kept exactly and applies to the new file's group. `decode_molecule` in `src/annotation/codec.cpp` also changes: OEChem's mmCIF reader segfaults on text with `_struct_conn` rows but no usable `_atom_site` rows, so such text is refused before OEChem reads it. `Attach.WhitespaceMirrorEntriesAreIgnored` is about the recorded tag list; whitespace in `MirrorOptions.kinds` still throws. The hint-key map is built in `locate`, so annotations without interaction targets skip it.
+
 ## Stage 6: Breaking API changes for 0.5.0
 
 ### Task 29: `io::ReadStatus` enumerators in CAPITAL_SNAKE_CASE
