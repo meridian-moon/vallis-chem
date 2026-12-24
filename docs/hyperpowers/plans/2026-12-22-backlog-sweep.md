@@ -1127,6 +1127,8 @@ Correction (2026-12-24), Task 39 step 4: the Arrow cache keys hold the compiler'
 - [ ] **Step 4: Run** `cmake --build --preset local && .venv/bin/python -m pytest tests/python/test_sdk.py tests/python/test_check_wheel.py tests/python/test_build_python.py -q && bash scripts/lint_cpp.sh`; expect PASS.
 - [ ] **Step 5: Commit** — `build: withhold unreachable detail headers and list every expected OpenEye library`
 
+Correction (2026-12-24), decision 34 (SDK withholds unreachable detail headers), Task 40: the headers the decision names are 14, not 12; the names were right. The list lives in one file that the prune script and `check_wheel.py` both read, and a test holds it to what the shipped headers, the `.i` files and vallis-bio reach.
+
 ### Task 41: Benchmark methodology
 
 **Risk tier:** standard — creates a shared benchmark helper module; no product code
