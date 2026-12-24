@@ -10,6 +10,7 @@
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/count_batch.h"
 #include "vallis/chem/fingerprint/count_batch64.h"
+#include "vallis/chem/fingerprint/detail/count_rows.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
 
 #include <nlohmann/json.hpp>
@@ -188,6 +189,22 @@ std::vector<T> list_row(const chem::detail::ArrowListValues& list, std::int64_t 
     return std::vector<T>(values + list.Begin(row), values + list.End(row));
 }
 
+/// Export the rows of a count batch whose indices have the Arrow format \p index_format.
+template <typename Index>
+io::ArrowStream count_rows_to_arrow(const detail::CountRows<Index>& count_rows,
+                                    const char* index_format) {
+    const auto& storage = count_rows.Data();
+    const auto rows = static_cast<std::int64_t>(count_rows.Size());
+    std::vector<ArrowExportNode> columns =
+        chem::detail::arrow_identity_columns(count_rows.Identity(), rows);
+    columns.push_back(
+        list_column("indices", index_format, rows, storage.row_offsets, storage.indices));
+    columns.push_back(
+        list_column("counts", UINT32_FORMAT, rows, storage.row_offsets, storage.counts));
+    return chem::detail::export_arrow_stream(
+        std::move(columns), rows, table_metadata(count_rows.Spec()), count_rows.Owners());
+}
+
 /// Read a count batch whose \c indices are \p Index values, of Arrow format
 /// \p index_format, and whose \c counts are uint32.
 template <typename BatchType, typename FingerprintType, typename Index>
@@ -299,34 +316,14 @@ SparseBatch SparseBatch::FromArrow(io::ArrowStream&& stream) {
     return batch;
 }
 
-io::ArrowStream CountBatch::ToArrow() const {
-    const Storage& storage = Data();
-    const auto rows = static_cast<std::int64_t>(Size());
-    std::vector<ArrowExportNode> columns = chem::detail::arrow_identity_columns(Identity(), rows);
-    columns.push_back(
-        list_column("indices", UINT32_FORMAT, rows, storage.row_offsets, storage.indices));
-    columns.push_back(
-        list_column("counts", UINT32_FORMAT, rows, storage.row_offsets, storage.counts));
-    return chem::detail::export_arrow_stream(std::move(columns), rows, table_metadata(spec_),
-                                             {storage_, identity_});
-}
+io::ArrowStream CountBatch::ToArrow() const { return count_rows_to_arrow(rows_, UINT32_FORMAT); }
 
 CountBatch CountBatch::FromArrow(io::ArrowStream&& stream) {
     return count_batch_from_arrow<CountBatch, CountFingerprint, std::uint32_t>(std::move(stream),
                                                                                UINT32_FORMAT);
 }
 
-io::ArrowStream CountBatch64::ToArrow() const {
-    const Storage& storage = Data();
-    const auto rows = static_cast<std::int64_t>(Size());
-    std::vector<ArrowExportNode> columns = chem::detail::arrow_identity_columns(Identity(), rows);
-    columns.push_back(
-        list_column("indices", UINT64_FORMAT, rows, storage.row_offsets, storage.indices));
-    columns.push_back(
-        list_column("counts", UINT32_FORMAT, rows, storage.row_offsets, storage.counts));
-    return chem::detail::export_arrow_stream(std::move(columns), rows, table_metadata(spec_),
-                                             {storage_, identity_});
-}
+io::ArrowStream CountBatch64::ToArrow() const { return count_rows_to_arrow(rows_, UINT64_FORMAT); }
 
 CountBatch64 CountBatch64::FromArrow(io::ArrowStream&& stream) {
     return count_batch_from_arrow<CountBatch64, CountFingerprint64, std::uint64_t>(

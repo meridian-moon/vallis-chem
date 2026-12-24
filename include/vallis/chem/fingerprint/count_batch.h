@@ -4,11 +4,11 @@
 #include "vallis/chem/build.h"
 #include "vallis/chem/detail/identity.h"
 #include "vallis/chem/fingerprint/count.h"
+#include "vallis/chem/fingerprint/detail/count_rows.h"
 #include "vallis/chem/io/arrow_stream.h"
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -208,26 +208,10 @@ public:
     static CountBatch FromArrow(io::ArrowStream&& stream);
 
 private:
-    /// \brief The row data, shared copy-on-write between copies of a batch, its numpy
-    /// views and its Arrow exports.
-    struct Storage {
-        std::vector<std::uint32_t> indices;
-        std::vector<std::uint32_t> counts;
-        std::vector<std::uint64_t> row_offsets{0u};
-    };
+    friend bool operator==(const CountBatch& lhs, const CountBatch& rhs);
 
-    fingerprint::Spec spec_;
-    // Never changed in place while another owner holds them (see detach in
-    // src/detail/copy_on_write.h); null only in a moved-from batch, which reads as empty.
-    std::shared_ptr<Storage> storage_ = std::make_shared<Storage>();
-    std::shared_ptr<chem::detail::IdentityColumns> identity_ =
-        std::make_shared<chem::detail::IdentityColumns>();
-
-    const Storage& Data() const;
-
-    void ValidateFingerprint(const CountFingerprint& fp) const;
-    void CheckRowIndex(std::size_t row) const;
-    void CheckOffsetIndex(std::size_t row) const;
+    // Every method forwards to it, so the two count batch types share one implementation.
+    detail::CountRows<std::uint32_t> rows_;
 };
 
 bool operator==(const CountBatch& lhs, const CountBatch& rhs);

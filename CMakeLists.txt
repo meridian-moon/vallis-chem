@@ -325,6 +325,7 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/fingerprint/count.cpp
     src/fingerprint/count_batch.cpp
     src/fingerprint/count_batch64.cpp
+    src/fingerprint/count_rows.cpp
     src/fingerprint/fingerprint.cpp
     src/fingerprint/morgan.cpp
     src/fingerprint/openeye.cpp
