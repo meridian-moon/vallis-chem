@@ -1176,6 +1176,8 @@ Correction (2026-12-24), Task 41: `measure` returns a named tuple of the median 
 - [ ] **Step 3: Build**: `make -C docs/site check`; expect exit 0 with no warnings, and `docs/site/_build/html/cpp-api/library_root.html` present when doxygen is available.
 - [ ] **Step 4: Commit** — `docs: add a Sphinx site with the C++ API reference`
 
+Correction (2026-12-24), decision 37 (Docs site lives in `docs/site/`), Task 42: the C++ pages leave out `detail/` headers, `detail` namespaces and private nested types, which are internal. A Doxygen input filter (`docs/site/doxygen_filter.py`, tested by `tests/python/test_docs_filter.py`) turns the headers' `:param:` fields into Doxygen commands, so that both comment styles render, and `conf.py` repairs two faults in the pages exhale writes. Six headers get comment corrections.
+
 ### Task 43: Python API pages for every module
 
 **Risk tier:** low — documentation pages
