@@ -37,6 +37,8 @@ public:
     ResidueRenumbering() = default;
 
     /// \param residues Every residue of the molecule, changed or not, in chain order.
+    ///     Residues that move to one new position are accepted; a caller that needs unique new
+    ///     positions checks them itself.
     /// \throws std::invalid_argument if a pair changes the chain or the name, if a key has a
     ///     component, or if two entries have the same old key and name.
     explicit ResidueRenumbering(std::vector<RenumberedResidue> residues);
