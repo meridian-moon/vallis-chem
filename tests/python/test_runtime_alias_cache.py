@@ -29,6 +29,7 @@ DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 EXPECTED_BINARY_STEMS = sorted(
     [
         "_annotation_ext",
+        "_desalt_ext",
         "_descriptor_ext",
         "_fingerprint_ext",
         "_geometry_ext",
@@ -50,10 +51,10 @@ LOAD_SCRIPT = """
 import sys
 from pathlib import Path
 
-from openeye import oegrid
+from openeye import oechem, oegrid
 
 import vallis.chem
-from vallis.chem import grid, health, io
+from vallis.chem import desalt, grid, health, io
 
 mol = next(iter(io.read(sys.argv[1])))
 result = health.ligand_geometry_suite().run(mol)
@@ -61,11 +62,16 @@ skew_grid = oegrid.OESkewGrid()
 assert skew_grid.SetDim(4, 5, 6)
 assert skew_grid.SetUnitCell(2.0, 5.0, 12.0, 90.0, 90.0, 90.0, 4, 5, 6)
 params = grid.get_grid_params(skew_grid)
+salt = oechem.OEGraphMol()
+assert oechem.OESmilesToMol(salt, "c1ccncc1C(=O)NC.Cl")
+desalted = desalt.Desalter().desalt(salt)
 print("package=" + str(Path(vallis.chem.__file__).resolve()))
 print("status=" + str(result.status))
 print("extension=" + str(Path(vallis.chem._io_ext.__file__).resolve()))
 print("grid_dims=" + ",".join(str(d) for d in (params.x_dim, params.y_dim, params.z_dim)))
 print("grid_extension=" + str(Path(vallis.chem._grid_ext.__file__).resolve()))
+print("desalt_stripped=" + ",".join(desalted.stripped_names))
+print("desalt_extension=" + str(Path(vallis.chem._desalt_ext.__file__).resolve()))
 """
 
 
@@ -223,6 +229,9 @@ def test_drifted_openeye_name_loads_through_the_alias_cache(tmp_path, family, re
     assert printed["grid_dims"] == "4,5,6"
     grid_extension = Path(printed["grid_extension"])
     assert grid_extension.is_relative_to(cache_home.resolve()), completed.stdout
+    assert printed["desalt_stripped"] == "Halides"
+    desalt_extension = Path(printed["desalt_extension"])
+    assert desalt_extension.is_relative_to(cache_home.resolve()), completed.stdout
 
     alias = extension.parent / new_name
     assert alias.is_symlink()

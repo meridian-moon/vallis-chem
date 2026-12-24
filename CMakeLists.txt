@@ -7,7 +7,7 @@ if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
 endif()
 
-project(vallis_chem VERSION 0.5.0 LANGUAGES CXX)
+project(vallis_chem VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -251,8 +251,8 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid geometry
-    hierarchy)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid desalt
+    geometry hierarchy)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -433,6 +433,11 @@ set(VALLIS_CHEM_grid_SOURCES
     src/grid/map_io.cpp
     src/grid/symop.cpp
     src/grid/unit_cell.cpp
+)
+
+set(VALLIS_CHEM_desalt_SOURCES
+    src/desalt/bundled_patterns.cpp
+    src/desalt/desalter.cpp
 )
 
 set(VALLIS_CHEM_geometry_SOURCES
@@ -694,6 +699,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/descriptor.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/grid.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/desalt.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/geometry.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/hierarchy.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
@@ -715,7 +721,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # is only usable once that copy exists.
     add_dependencies(vallis_chem_sdk _io_python _health_python _select_python
         _annotation_python _fingerprint_python _descriptor_python _similarity_python
-        _grid_python _geometry_python _hierarchy_python)
+        _grid_python _desalt_python _geometry_python _hierarchy_python)
 endif()
 
 # Tests
@@ -777,6 +783,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "_descriptor.py" EXCLUDE
         PATTERN "_similarity.py" EXCLUDE
         PATTERN "_grid.py" EXCLUDE
+        PATTERN "_desalt.py" EXCLUDE
         PATTERN "_geometry.py" EXCLUDE
         PATTERN "_hierarchy.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE

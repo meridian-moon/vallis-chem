@@ -19,6 +19,7 @@ add_subdirectory(fingerprint)
 add_subdirectory(descriptor)
 add_subdirectory(similarity)
 add_subdirectory(grid)
+add_subdirectory(desalt)
 add_subdirectory(geometry)
 add_subdirectory(hierarchy)
 

@@ -4,8 +4,8 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "vallis-chem"
-version = "0.5.0"
-description = "Molecule I/O, health checks, atom selection, structure annotations, fingerprints, descriptors, similarity and density grids on the OpenEye Toolkits"
+version = "0.6.0"
+description = "Molecule I/O, health checks, atom selection, structure annotations, fingerprints, descriptors, similarity, density grids and desalting on the OpenEye Toolkits"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt", "LICENSES/*.txt"]
@@ -58,6 +58,7 @@ build.targets = [
     "_descriptor_python",
     "_similarity_python",
     "_grid_python",
+    "_desalt_python",
     "_geometry_python",
     "_hierarchy_python",
     "vallis_chem_sdk",
@@ -138,6 +139,7 @@ extend-exclude = [
     "python/vallis/chem/_descriptor.py",
     "python/vallis/chem/_similarity.py",
     "python/vallis/chem/_grid.py",
+    "python/vallis/chem/_desalt.py",
     "python/vallis/chem/_geometry.py",
     "python/vallis/chem/_hierarchy.py",
     "python/vallis/chem/_build_info.py",
@@ -176,6 +178,7 @@ exclude = [
     '^python/vallis/chem/_descriptor\.py$',
     '^python/vallis/chem/_similarity\.py$',
     '^python/vallis/chem/_grid\.py$',
+    '^python/vallis/chem/_desalt\.py$',
     '^python/vallis/chem/_geometry\.py$',
     '^python/vallis/chem/_hierarchy\.py$',
     '^python/vallis/chem/_build_info\.py$',
@@ -198,6 +201,8 @@ module = [
     "vallis.chem._geometry",
     "vallis.chem._hierarchy",
     "vallis.chem._grid_ext",
+    "vallis.chem._desalt",
+    "vallis.chem._desalt_ext",
     "vallis.chem._build_info",
     "openeye",
     "openeye.*",

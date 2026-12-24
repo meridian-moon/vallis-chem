@@ -22,7 +22,7 @@ SPEC.loader.exec_module(check)
 
 MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
-    "geometry", "hierarchy",
+    "desalt", "geometry", "hierarchy",
 ]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
@@ -96,6 +96,24 @@ def test_manifest_requires_the_select_extension_binary(tmp_path):
     ],
 )  # fmt: skip
 def test_manifest_requires_grid_files(tmp_path, missing, pattern):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
+
+
+@pytest.mark.parametrize(
+    ("missing", "pattern"),
+    [
+        ("desalt/__init__.py", "desalt/__init__.py"), ("_desalt.py", "_desalt.py"),
+        ("_desalt_ext.abi3.so", "_desalt_ext.*"),
+        ("_sdk/swig/desalt.i", "_sdk/swig/desalt.i"),
+        (
+            "_sdk/include/vallis/chem/desalt/desalter.h",
+            "_sdk/include/vallis/chem/desalt/desalter.h",
+        ),
+    ],
+)  # fmt: skip
+def test_manifest_requires_desalt_files(tmp_path, missing, pattern):
     files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]

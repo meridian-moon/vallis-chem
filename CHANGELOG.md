@@ -254,6 +254,67 @@
   longer rely on OpenEye's tag registry being thread-safe. A `tsan` CMake
   preset builds the C++ tests under ThreadSanitizer.
 
+## 0.6.0
+
+vallis-chem 0.6.0 adds the `desalt` module, imported from oedesalt 0.1.3
+(commit 2cd4f51) without its history. The change is additive for vallis-chem's
+own callers: no existing name, header or behavior changes.
+
+### Added: desalt
+
+- `vallis::chem::desalt` in C++ (headers under `include/vallis/chem/desalt/`,
+  umbrella `vallis/chem/desalt.h`) and `vallis.chem.desalt` in Python (the SWIG
+  extension `_desalt_ext`, interface `desalt.i`). `Desalter` removes the
+  disconnected components of a molecule that are salts or, on request,
+  solvents, with patterns compiled into the library or read from files.
+- oedesalt's matching rules and pattern sets are unchanged.
+- New C++ functions `bundled_salt_patterns` and `bundled_solvent_patterns`
+  return the compiled-in sets, so that one of them can be combined with your own
+  pattern file.
+- The wheel's SDK ships desalt's headers and `desalt.i`. The wheel ships no
+  `.smarts` files.
+
+### Changes for oedesalt callers
+
+- Python: `import oedesalt` becomes `from vallis.chem import desalt`.
+- `OEDesaltError` is `DesaltError`, in Python and in C++.
+  `PatternFileError` and `InvalidPatternError` keep their names.
+- There is no `desalt.__version__` or `__version_info__`; use
+  `vallis.chem.__version__`. In C++ the `OEDESALT_VERSION_*` macros are gone, and
+  the module shares `VALLIS_CHEM_VERSION_*`.
+- C++: namespace `OEDESALT` is `vallis::chem::desalt`; the headers are
+  `vallis/chem/desalt.h`, `vallis/chem/desalt/desalter.h` and
+  `vallis/chem/desalt/error.h`; the code is part of the shared
+  `libvallis_chem`, which needs C++20, in place of a static library.
+- A file argument that is not a `str`, `bytes` or `os.PathLike` raises
+  `TypeError`. oedesalt converted it with `str()`.
+- A pattern file path with an embedded NUL raises `PatternFileError`. oedesalt
+  read the file named before the NUL.
+- A pattern file path that names a directory raises `PatternFileError`. oedesalt
+  could open it, read no patterns and strip nothing.
+- oedesalt installed `data/salts.smarts` and `data/solvents.smarts`; the wheel
+  does not. To extend a bundled set from Python, copy its file from
+  `src/desalt/data/` in the source repository.
+
+### Fixed
+
+- When several components of a molecule survive, its SD and generic data appear
+  on the result as often as on the input. oedesalt repeated each entry once for
+  every surviving component.
+- For an `OEMol`, the result includes the SD and generic data of the active
+  conformer, after the molecule's own. OEChem stores the SD data it reads into an
+  `OEMol` there, and oedesalt dropped it. Data on other conformers is not
+  included.
+
+### Build and test
+
+- The wheel manifest check (`scripts/check_wheel.py manifest`) now requires
+  desalt's files, among them `_desalt_ext`, `_desalt.py`, `desalt/__init__.py`,
+  `_sdk/include/vallis/chem/desalt/desalter.h` and `_sdk/swig/desalt.i`.
+- `scripts/generate_desalt_patterns.py` writes the C++ source that embeds the
+  pattern files. The generated file is committed, and a test compares it with
+  the generator's output.
+
 ## 0.5.0
 
 vallis-chem 0.5.0 adds the `grid` module, imported from maptitude 0.6.5

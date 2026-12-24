@@ -4,5 +4,5 @@
 /// \brief io version macros.
 
 #define VALLIS_CHEM_VERSION_MAJOR 0
-#define VALLIS_CHEM_VERSION_MINOR 5
+#define VALLIS_CHEM_VERSION_MINOR 6
 #define VALLIS_CHEM_VERSION_PATCH 0

@@ -9,7 +9,7 @@ build-backend = "setuptools.build_meta"
 # vallis-bio, so there is no vallis/__init__.py.
 [project]
 name = "vallis-chem"
-version = "0.5.0"
+version = "0.6.0"
 requires-python = ">=3.11"
 dependencies = [
     "openeye-toolkits>=2026.1",
@@ -37,6 +37,7 @@ packages = [
     "vallis.chem.descriptor",
     "vallis.chem.similarity",
     "vallis.chem.grid",
+    "vallis.chem.desalt",
     "vallis.chem.geometry",
     "vallis.chem.hierarchy",
 ]
