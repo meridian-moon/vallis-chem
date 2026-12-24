@@ -38,6 +38,7 @@ packages = [
     "vallis.chem.similarity",
     "vallis.chem.grid",
     "vallis.chem.geometry",
+    "vallis.chem.hierarchy",
 ]
 
 [tool.setuptools.package-data]

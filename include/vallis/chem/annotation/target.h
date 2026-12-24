@@ -3,12 +3,12 @@
 #pragma once
 
 #include "vallis/chem/annotation/value.h"
+#include "vallis/chem/hierarchy/residue_key.h"
 
 #include <cstddef>
 #include <functional>
 #include <string>
 #include <tuple>
-#include <utility>
 #include <vector>
 
 namespace OEChem {
@@ -25,11 +25,11 @@ constexpr const char* ROLE_CONTEXT = "CONTEXT";
 constexpr const char* ROLE_BEGIN = "BEGIN";
 constexpr const char* ROLE_END = "END";
 
-/// \brief Upper-case a letter insertion code and read ``'\0'`` as blank; other characters are kept.
-///
-/// Keys compare, order and hash on the normalised code, so ``10a`` and ``10A`` are one residue
-/// whichever way a key was built or edited.
-char normalize_insertion_code(char insertion_code);
+// The residue key belongs to the hierarchy module; these names keep it usable from here.
+using ResidueKey = hierarchy::ResidueKey;
+using hierarchy::normalize_insertion_code;
+using hierarchy::residue_order;
+using hierarchy::SameName;
 
 /// \brief Read ``'\0'`` as the blank alternate location ``' '``; any other character is kept as
 /// read.
@@ -37,44 +37,6 @@ char normalize_insertion_code(char insertion_code);
 /// Atom keys compare, order, hash and index on this value, so a key built with ``'\0'`` and one
 /// built with ``' '`` name the same atom. The case of a named location is significant.
 char normalize_alt_loc(char alt_loc);
-
-/// \brief Sort key for a residue within a chain: 52 < 52A < 52B < 53.
-///
-/// The rank of the insertion code is 0 for blank, 1-26 for a letter in either case, and
-/// ``27 + (c & 0x7F)`` for any other character, so it lies in [0, 154].
-std::pair<int, int> residue_order(int number, char insertion_code);
-
-/// \brief Identifies a residue by chain, number and insertion code.
-///
-/// The residue name is carried for validation and display only; it is not part
-/// of equality, ordering or hashing because index keys do not include it.
-struct ResidueKey {
-    std::string chain;
-    int number = 0;
-    char insertion_code = ' ';
-    std::string name;
-    std::string component; ///< Component tag for multi-component molecules.
-
-    bool operator==(const ResidueKey& other) const {
-        return chain == other.chain && number == other.number &&
-               normalize_insertion_code(insertion_code) ==
-                   normalize_insertion_code(other.insertion_code) &&
-               component == other.component;
-    }
-    bool operator<(const ResidueKey& other) const {
-        // Rank the code as residue_order does, so a key sorts where a range walk expects it;
-        // the code bytes break the tie between two codes that share a rank.
-        const auto order = residue_order(number, insertion_code);
-        const auto other_order = residue_order(other.number, other.insertion_code);
-        const char code = normalize_insertion_code(insertion_code);
-        const char other_code = normalize_insertion_code(other.insertion_code);
-        return std::tie(component, chain, order, code) <
-               std::tie(other.component, other.chain, other_order, other_code);
-    }
-};
-
-/// \brief True when the names agree, or when either one is empty (unknown).
-bool SameName(const ResidueKey& a, const ResidueKey& b);
 
 /// \brief Identifies an atom by residue, atom name and alternate location.
 struct AtomKey {
@@ -169,11 +131,6 @@ struct Target {
 };
 
 } // namespace vallis::chem::annotation
-
-template <>
-struct std::hash<vallis::chem::annotation::ResidueKey> {
-    std::size_t operator()(const vallis::chem::annotation::ResidueKey& key) const noexcept;
-};
 
 template <>
 struct std::hash<vallis::chem::annotation::AtomKey> {

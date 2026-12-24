@@ -6,7 +6,7 @@ fingerprints, descriptors, similarity and density grids on the
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides nine modules in the `vallis.chem` package:
+vallis-chem provides ten modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -39,6 +39,8 @@ vallis-chem provides nine modules in the `vallis.chem` package:
   from maptitude 0.6.5.
 - **geometry** finds the points near a position with a uniform grid
   (`NeighborGrid`).
+- **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
+  looks them up by residue key, chain and atom name.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -140,7 +142,7 @@ cmake --build --preset local
 
 The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
 `_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`,
-`_grid_ext`, `_geometry_ext`),
+`_grid_ext`, `_geometry_ext`, `_hierarchy_ext`),
 their SWIG proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -1575,6 +1577,78 @@ const std::vector<std::size_t> near = grid.Candidates({0.0, 0.0, 0.0}, 4.0);  //
 
 The constructor throws `std::invalid_argument` for a bad cell size.
 
+## hierarchy
+
+`hierarchy` holds `ResidueKey`, which names a residue by chain, number and
+insertion code, and `ResidueTable`, the residues of a molecule. The table
+groups atoms by the chain, number, insertion code and name of their OEChem
+residue data, and orders the residues by their first atom index (file order for
+PDB and mmCIF input). The chain is OEChem's extended chain id, so chains `AA`
+and `AB` stay apart. Atoms without residue data form one residue with an empty
+key.
+
+Each `Residue` has its `key`, its `atom_indices` (alternate locations
+included), the `alt_locs` its atoms use (sorted, blank left out) and its
+`alternate_residues`: the residues at the same position with another name, such
+as SER and PRO at residue 22 of crambin (PDB entry 1CBN). OEChem's PDB reader
+keeps only one alternate location unless it is given the `ALTLOC` flavor.
+
+The table copies what it needs and keeps no reference to the molecule. After a
+change to the molecule's atoms or residue data, build a new table.
+
+### Python
+
+```python
+from openeye import oechem
+from vallis.chem import hierarchy
+
+mol = oechem.OEGraphMol()
+with oechem.oemolistream("tests/data/1CBN.pdb") as stream:
+    flavor = oechem.OEIFlavor_PDB_Default | oechem.OEIFlavor_PDB_ALTLOC
+    stream.SetFlavor(oechem.OEFormat_PDB, flavor)
+    oechem.OEReadMolecule(stream, mol)
+
+table = hierarchy.ResidueTable(mol)
+residues = table.residues()  # a list of Residue
+table.chains()  # ["A"]
+
+key = hierarchy.ResidueKey()
+key.chain = "A"
+key.number = 22
+[residues[i].key.name for i in table.find(key)]  # ["SER", "PRO"]
+
+key.name = "PRO"
+index = table.find_named(key)  # an int, or None
+table.find_atoms(index, "CA")  # the atom indices, one per alternate location
+```
+
+`ResidueKey` equality ignores the name, so `find` returns every residue at a
+position; `find_named` also needs the name to match. Every result is a copy:
+changing a returned list or key does not change the table, and a `Residue` stays
+valid after its table is gone. `find_atoms` raises `IndexError` for an index the
+table does not have.
+
+### C++
+
+```cpp
+#include <vallis/chem/hierarchy.h>
+
+#include <cstddef>
+#include <optional>
+
+using vallis::chem::hierarchy::ResidueKey;
+using vallis::chem::hierarchy::ResidueTable;
+
+const ResidueTable table(mol);
+const std::optional<std::size_t> index = table.FindNamed(ResidueKey{"A", 22, ' ', "PRO", ""});
+if (index) {
+    const auto atoms = table.FindAtoms(*index, "CA");
+}
+```
+
+`FindAtoms` throws `std::out_of_range` for an index the table does not have.
+`annotation::ResidueKey` is the same type.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -1641,7 +1715,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"` or `%import "geometry.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"`, `%import "geometry.i"` or `%import "hierarchy.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -1657,7 +1731,7 @@ that version.
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity, grid, geometry
+                                 descriptor, similarity, grid, geometry, hierarchy
                                  (io/version.h holds the version macros)
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
@@ -1673,7 +1747,7 @@ examples/                        Notebooks (examples/fingerprint/getting_started
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`, `grid`, `geometry`) is a C++ namespace `vallis::chem::<module>`
+`similarity`, `grid`, `geometry`, `hierarchy`) is a C++ namespace `vallis::chem::<module>`
 built into `libvallis_chem`, one SWIG extension and one Python subpackage. Its
 name appears
 in each of these places, all of which a new module must be added to:

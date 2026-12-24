@@ -251,7 +251,8 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid geometry)
+set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid geometry
+    hierarchy)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -436,6 +437,11 @@ set(VALLIS_CHEM_grid_SOURCES
 
 set(VALLIS_CHEM_geometry_SOURCES
     src/geometry/neighbor_grid.cpp
+)
+
+set(VALLIS_CHEM_hierarchy_SOURCES
+    src/hierarchy/residue_key.cpp
+    src/hierarchy/residue_table.cpp
 )
 
 # Internal libraries compiled into libvallis_chem that are not modules: they
@@ -687,7 +693,9 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/similarity.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/grid.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/geometry.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/hierarchy.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/sequence_in.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/std_optional.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/storage_buffer.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/arrow_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/build_in.i"
@@ -705,7 +713,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # is only usable once that copy exists.
     add_dependencies(vallis_chem_sdk _io_python _health_python _select_python
         _annotation_python _fingerprint_python _descriptor_python _similarity_python
-        _grid_python _geometry_python)
+        _grid_python _geometry_python _hierarchy_python)
 endif()
 
 # Tests
@@ -768,6 +776,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         PATTERN "_similarity.py" EXCLUDE
         PATTERN "_grid.py" EXCLUDE
         PATTERN "_geometry.py" EXCLUDE
+        PATTERN "_hierarchy.py" EXCLUDE
         PATTERN "_build_info.py" EXCLUDE
         PATTERN "*.py"
         PATTERN "py.typed"

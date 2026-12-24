@@ -218,6 +218,7 @@ python/vallis/chem/_descriptor.py
 python/vallis/chem/_similarity.py
 python/vallis/chem/_grid.py
 python/vallis/chem/_geometry.py
+python/vallis/chem/_hierarchy.py
 python/vallis/chem/_build_info.py
 .venv/
 # Scratch environments, e.g. .venv-pyarrow14 for the oldest supported pyarrow

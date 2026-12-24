@@ -59,6 +59,7 @@ build.targets = [
     "_similarity_python",
     "_grid_python",
     "_geometry_python",
+    "_hierarchy_python",
     "vallis_chem_sdk",
 ]
 install.components = ["python"]
@@ -138,6 +139,7 @@ extend-exclude = [
     "python/vallis/chem/_similarity.py",
     "python/vallis/chem/_grid.py",
     "python/vallis/chem/_geometry.py",
+    "python/vallis/chem/_hierarchy.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",
 ]
@@ -175,6 +177,7 @@ exclude = [
     '^python/vallis/chem/_similarity\.py$',
     '^python/vallis/chem/_grid\.py$',
     '^python/vallis/chem/_geometry\.py$',
+    '^python/vallis/chem/_hierarchy\.py$',
     '^python/vallis/chem/_build_info\.py$',
     '^python/vallis/chem/_sdk/',
 ]
@@ -193,6 +196,7 @@ module = [
     "vallis.chem._similarity",
     "vallis.chem._grid",
     "vallis.chem._geometry",
+    "vallis.chem._hierarchy",
     "vallis.chem._grid_ext",
     "vallis.chem._build_info",
     "openeye",

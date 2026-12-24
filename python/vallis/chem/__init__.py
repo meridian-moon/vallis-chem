@@ -4,8 +4,8 @@ Importing the package prepares the OpenEye runtime for every extension module
 built beside it (see :mod:`vallis.chem._openeye_runtime`), so the modules
 ``vallis.chem.io``, ``vallis.chem.health``, ``vallis.chem.select``,
 ``vallis.chem.annotation``, ``vallis.chem.fingerprint``,
-``vallis.chem.descriptor``, ``vallis.chem.similarity``, ``vallis.chem.grid`` and
-``vallis.chem.geometry`` import their extensions directly.
+``vallis.chem.descriptor``, ``vallis.chem.similarity``, ``vallis.chem.grid``,
+``vallis.chem.geometry`` and ``vallis.chem.hierarchy`` import their extensions directly.
 """
 
 from pathlib import Path
@@ -31,6 +31,7 @@ _prepare(
         "_similarity_ext",
         "_grid_ext",
         "_geometry_ext",
+        "_hierarchy_ext",
     ],
 )
 
