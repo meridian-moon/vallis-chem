@@ -86,6 +86,15 @@ def test_sdk_has_the_renamed_modules():
     assert not (Path(get_include()) / "vallis/chem/MolIO").exists()
 
 
+def test_sdk_has_maestro_and_no_third_party_headers():
+    inc = Path(get_include())
+    assert (inc / "vallis/chem/io/maestro_reader.h").is_file()
+    assert (Path(get_swig_dir()) / "io_maestro.i").is_file()
+    assert not list(inc.rglob("maeparser*"))
+    assert not (inc / "boost").exists()
+    assert not list(inc.rglob("*.hpp"))
+
+
 def test_sdk_headers_mirror_include():
     _skip_outside_checkout()
     assert _relative_files(Path(get_include())) == _relative_files(REPO_INCLUDE)
