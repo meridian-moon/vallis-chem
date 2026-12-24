@@ -160,7 +160,7 @@ TEST(ResidueTable, HoldsNoReferenceToTheMolecule) {
     EXPECT_EQ(table.FindAtoms(0, "CA"), Indices{1});
 }
 
-TEST(ResidueTable, CopiesAndMovesAreIndependent) {
+TEST(ResidueTable, CopiesAreIndependent) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1crn.pdb");
     auto original = std::make_unique<ResidueTable>(mol);

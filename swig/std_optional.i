@@ -9,9 +9,10 @@
 //
 // Both cover return values, by-value and const-reference parameters, and data
 // members. An argument converts as a plain T argument does (so an int accepts a
-// bool, and a value out of range raises OverflowError), except that a char must
-// be a one-character str. Another type raises TypeError. An object comes back as
-// a copy that Python owns.
+// bool, and an integer out of range raises OverflowError unless the function is
+// overloaded or has a default argument), except that a char must be a
+// one-character str. Another type raises TypeError. An object comes back as a
+// copy that Python owns.
 //
 // std::vector<std::optional<std::size_t>> comes back as a list of int and None
 // without a macro. A data member of that type also needs %naturalvar.
