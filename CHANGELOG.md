@@ -56,7 +56,8 @@
     `of_component` and `of_point`. `InteractionAnnotation.For` is `for_target`,
     because `for` is a Python keyword.
   - `AnnotationSet.Find(query)` is gone. Use `AnnotationSet.find` with keyword
-    criteria, which covers every field of `Query`.
+    criteria, which covers every field of `Query`: `tags_all` is `tags` there,
+    and the three `reference_` fields are `reference=(id, begin, end)`.
   - `AnnotationSet.Annotations()` is `annotations()` and returns a list of typed
     annotations, as iteration does, where it used to return an
     `AnnotationVector` of plain `Annotation` objects.
