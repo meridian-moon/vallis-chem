@@ -292,8 +292,8 @@ def show_constructor_signature(
         if forms is None:
             logger.warning("%s: add its constructors to OVERLOADED_CONSTRUCTORS in conf.py", name)
             return None
-        # autodoc writes one signature per line.
-        return "\n".join(forms), return_annotation
+        # autodoc puts the class name before the first signature only.
+        return f"\n   {name.rpartition('.')[2]}".join(forms), return_annotation
 
     # autodoc reads __new__ first, and that of the select predicates takes anything;
     # inspect finds the parameters of their __init__.
