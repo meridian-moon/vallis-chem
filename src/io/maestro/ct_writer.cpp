@@ -383,6 +383,11 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtWriter::Impl {
         if (closed) return true;
         writer.reset();
         stream->flush();
+        // flush stops at the gzip and oeofstream adapters' backends, which buffer again;
+        // Finish writes their data through, so a full disk is seen here and not lost.
+        if (auto* finishable = dynamic_cast<FinishableOutput*>(stream.get())) {
+            (void)finishable->Finish();
+        }
         // A stream that failed during an earlier Write stays failed, so Close reports it too.
         const bool ok = !stream->fail();
         stream.reset();

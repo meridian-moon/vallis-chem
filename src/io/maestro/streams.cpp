@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstring>
+#include <ios>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -42,41 +43,44 @@ OutputStreamBuf::OutputStreamBuf(OEPlatform::oeofstream& ofs, std::size_t buf_si
 }
 
 bool OutputStreamBuf::FlushBuffer() {
-    std::ptrdiff_t n = pptr() - pbase();
-    if (n > 0) {
-        ofs_.write(pbase(), static_cast<oesize_t>(n));
-    }
+    const std::ptrdiff_t n = pptr() - pbase();
+    // Emptied even when the write fails, so a failed stream does not resend these bytes.
     pbump(static_cast<int>(-n));
-    return true;
+    if (n == 0) return true;
+    return ofs_.write(pbase(), static_cast<oesize_t>(n)) == static_cast<oesize_t>(n);
 }
 
+bool OutputStreamBuf::Finish() { return FlushBuffer() && ofs_.flush(); }
+
 int OutputStreamBuf::overflow(int ch) {
-    if (!FlushBuffer())
-        return traits_type::eof(); // NOLINT -- defensive; FlushBuffer may fail in subclasses
+    if (!FlushBuffer()) return traits_type::eof();
     if (ch != traits_type::eof()) {
         *pptr() = static_cast<char>(ch);
         pbump(1);
     }
-    return ch;
+    return traits_type::not_eof(ch);
 }
 
 std::streamsize OutputStreamBuf::xsputn(const char* s, std::streamsize count) {
     if (count > epptr() - pptr()) {
-        FlushBuffer();
-        ofs_.write(s, static_cast<oesize_t>(count));
-        return count;
+        // A short count makes std::ostream set badbit.
+        if (!FlushBuffer()) return 0;
+        return static_cast<std::streamsize>(ofs_.write(s, static_cast<oesize_t>(count)));
     }
     std::memcpy(pptr(), s, static_cast<std::size_t>(count));
     pbump(static_cast<int>(count));
     return count;
 }
 
-int OutputStreamBuf::sync() {
-    return FlushBuffer() ? 0 : -1; // NOLINT -- defensive; FlushBuffer may fail in subclasses
-}
+int OutputStreamBuf::sync() { return FlushBuffer() ? 0 : -1; }
 
 OutputStreamAdapter::OutputStreamAdapter(OEPlatform::oeofstream& ofs)
     : std::ostream(&buf_), buf_(ofs) {}
+
+bool OutputStreamAdapter::Finish() {
+    if (!buf_.Finish()) setstate(std::ios::badbit);
+    return !fail();
+}
 
 std::shared_ptr<std::ostream> make_output_stream(OEPlatform::oeofstream& ofs) {
     return std::make_shared<OutputStreamAdapter>(ofs);
@@ -141,19 +145,25 @@ GzipOutputBuf::GzipOutputBuf(const std::string& filename, std::size_t buf_size)
 }
 
 GzipOutputBuf::~GzipOutputBuf() {
-    if (gz_) {
-        FlushBuffer();
-        gzclose(gz_);
-    }
+    // A destructor cannot report a failure; writers call Close through Finish first.
+    (void)Close();
+}
+
+bool GzipOutputBuf::Close() {
+    if (!gz_) return true;
+    const bool flushed = FlushBuffer();
+    // gzclose compresses and writes what zlib still holds, so it can fail too.
+    const bool closed = gzclose(gz_) == Z_OK;
+    gz_ = nullptr;
+    return flushed && closed;
 }
 
 bool GzipOutputBuf::FlushBuffer() {
-    std::ptrdiff_t n = pptr() - pbase();
-    if (n > 0 && gz_) {
-        gzwrite(gz_, pbase(), static_cast<unsigned>(n));
-    }
+    const std::ptrdiff_t n = pptr() - pbase();
+    // Emptied even when the write fails, so a failed stream does not resend these bytes.
     pbump(static_cast<int>(-n));
-    return true;
+    if (n == 0) return true;
+    return gz_ && gzwrite(gz_, pbase(), static_cast<unsigned>(n)) == static_cast<int>(n);
 }
 
 int GzipOutputBuf::overflow(int ch) {
@@ -162,14 +172,14 @@ int GzipOutputBuf::overflow(int ch) {
         *pptr() = static_cast<char>(ch);
         pbump(1);
     }
-    return ch;
+    return traits_type::not_eof(ch);
 }
 
 std::streamsize GzipOutputBuf::xsputn(const char* s, std::streamsize count) {
     if (count > epptr() - pptr()) {
-        FlushBuffer();
-        if (gz_) gzwrite(gz_, s, static_cast<unsigned>(count));
-        return count;
+        // A short count makes std::ostream set badbit; gzwrite returns 0 on error.
+        if (!FlushBuffer() || !gz_) return 0;
+        return std::max(gzwrite(gz_, s, static_cast<unsigned>(count)), 0);
     }
     std::memcpy(pptr(), s, static_cast<std::size_t>(count));
     pbump(static_cast<int>(count));
@@ -182,6 +192,11 @@ GzipOutputStream::GzipOutputStream(const std::string& filename)
     : std::ostream(&buf_), buf_(filename) {}
 
 GzipOutputStream::~GzipOutputStream() { flush(); }
+
+bool GzipOutputStream::Finish() {
+    if (!buf_.Close()) setstate(std::ios::badbit);
+    return !fail();
+}
 
 std::shared_ptr<std::ostream> make_gzip_ostream(const std::string& filename) {
     return std::make_shared<GzipOutputStream>(filename);

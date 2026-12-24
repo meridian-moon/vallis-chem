@@ -1,9 +1,12 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <oechem.h>
 
@@ -21,6 +24,28 @@ namespace {
 
 std::string data_path(const std::string& name) {
     return std::string(VALLIS_IO_TEST_DATA_DIR) + "/maestro/" + name;
+}
+
+// A molecule whose CT block is megabytes of text, so writing it overruns every buffer
+// between the writer and the file (the adapter's, oeofstream's and zlib's) and the
+// failure surfaces during Write, not only at Close. Pseudo-random coordinates keep
+// gzip from compressing it below those buffers' sizes.
+OEChem::OEGraphMol make_large_mol() {
+    constexpr std::size_t ATOM_COUNT = 20000;
+    OEChem::OEGraphMol mol;
+    std::vector<float> coords;
+    coords.reserve(3 * ATOM_COUNT);
+    std::uint32_t state = 12345U;
+    for (std::size_t i = 0; i < ATOM_COUNT; ++i) {
+        mol.NewAtom(6);
+        for (int axis = 0; axis < 3; ++axis) {
+            state = state * 1664525U + 1013904223U;
+            coords.push_back(static_cast<float>(state % 1000000U) / 1000.0F);
+        }
+    }
+    mol.SetCoords(coords.data());
+    mol.SetTitle("large");
+    return mol;
 }
 
 class MaestroWriterTest : public ::testing::Test {
@@ -249,6 +274,125 @@ TEST_F(MaestroWriterTest, DestructorClosesTheFile) {
     OEChem::OEGraphMol read_mol;
     ASSERT_TRUE(reader.Read(static_cast<OEChem::OEMolBase&>(read_mol)));
     EXPECT_STREQ(read_mol.GetTitle(), "unclosed");
+}
+
+TEST_F(MaestroWriterTest, UnopenedStreamThrowsFileError) {
+    // A stream that was never opened would swallow everything written to it.
+    OEPlatform::oeofstream unopened;
+    EXPECT_THROW(MaestroWriter{unopened}, io::FileError);
+}
+
+TEST_F(MaestroWriterTest, CloseReportsGzipFlushFailure) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "forces the failure with RLIMIT_FSIZE, which Windows lacks";
+#else
+    OEChem::OEGraphMol mol;
+    mol.NewAtom(6);
+    mol.SetTitle("unflushed");
+    const auto path = tmp_dir_.File("full.maegz");
+
+    MaestroWriter writer(path);
+    {
+        const NoFileGrowth no_growth;
+        if (!no_growth.Active()) GTEST_SKIP() << "could not lower RLIMIT_FSIZE";
+        // zlib holds a small block in memory, so only closing the gzip file writes it.
+        EXPECT_TRUE(writer.Write(mol));
+        try {
+            writer.Close();
+            ADD_FAILURE() << "Close did not report the failed gzip close";
+        } catch (const io::Error& e) {
+            EXPECT_NE(std::string(e.what()).find(path), std::string::npos) << e.what();
+        }
+    }
+    EXPECT_NO_THROW(writer.Close());
+#endif
+}
+
+TEST_F(MaestroWriterTest, WriteReportsGzipWriteFailure) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "forces the failure with RLIMIT_FSIZE, which Windows lacks";
+#else
+    const auto mol = make_large_mol();
+    const auto path = tmp_dir_.File("full.mae.gz");
+
+    MaestroWriter writer(path);
+    {
+        const NoFileGrowth no_growth;
+        if (!no_growth.Active()) GTEST_SKIP() << "could not lower RLIMIT_FSIZE";
+        EXPECT_FALSE(writer.Write(mol));
+        EXPECT_THROW(writer.Close(), io::Error);
+    }
+#endif
+}
+
+TEST_F(MaestroWriterTest, CloseReportsOeofstreamFlushFailure) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "forces the failure with RLIMIT_FSIZE, which Windows lacks";
+#else
+    OEChem::OEGraphMol mol;
+    mol.NewAtom(6);
+    mol.SetTitle("unflushed");
+    OEPlatform::oeofstream ofs(tmp_dir_.File("full.mae"));
+    ASSERT_GE(ofs.fd(), 0);
+
+    MaestroWriter writer(ofs);
+    {
+        const NoFileGrowth no_growth;
+        if (!no_growth.Active()) GTEST_SKIP() << "could not lower RLIMIT_FSIZE";
+        // oeofstream buffers a small block, so only Close's flush writes it.
+        EXPECT_TRUE(writer.Write(mol));
+        try {
+            writer.Close();
+            ADD_FAILURE() << "Close did not report the failed oeofstream flush";
+        } catch (const io::Error& e) {
+            EXPECT_NE(std::string(e.what()).find("stream"), std::string::npos) << e.what();
+        }
+    }
+    EXPECT_NO_THROW(writer.Close());
+#endif
+}
+
+TEST_F(MaestroWriterTest, WriteReportsOeofstreamWriteFailure) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "forces the failure with RLIMIT_FSIZE, which Windows lacks";
+#else
+    const auto mol = make_large_mol();
+    OEPlatform::oeofstream ofs(tmp_dir_.File("full.mae"));
+    ASSERT_GE(ofs.fd(), 0);
+
+    MaestroWriter writer(ofs);
+    {
+        const NoFileGrowth no_growth;
+        if (!no_growth.Active()) GTEST_SKIP() << "could not lower RLIMIT_FSIZE";
+        EXPECT_FALSE(writer.Write(mol));
+        EXPECT_THROW(writer.Close(), io::Error);
+    }
+#endif
+}
+
+TEST_F(MaestroWriterTest, LargeMoleculeRoundTripsThroughGzipAndOeofstream) {
+    // The failure tests' molecule, written without a limit, guards the success path of
+    // the same buffer boundaries.
+    const auto mol = make_large_mol();
+    const auto gz_path = tmp_dir_.File("large.maegz");
+    const auto oe_path = tmp_dir_.File("large.mae");
+    {
+        MaestroWriter writer(gz_path);
+        ASSERT_TRUE(writer.Write(mol));
+        writer.Close();
+    }
+    {
+        OEPlatform::oeofstream ofs(oe_path);
+        MaestroWriter writer(ofs);
+        ASSERT_TRUE(writer.Write(mol));
+        writer.Close();
+    }
+    for (const auto& path : {gz_path, oe_path}) {
+        MaestroReader reader(path);
+        OEChem::OEGraphMol read_mol;
+        ASSERT_TRUE(reader.Read(static_cast<OEChem::OEMolBase&>(read_mol))) << path;
+        EXPECT_EQ(read_mol.NumAtoms(), mol.NumAtoms()) << path;
+    }
 }
 
 } // namespace vallis::chem::io::maestro::test

@@ -65,10 +65,38 @@ private:
 /// :returns: Shared pointer to an istream wrapping the oeifstream.
 std::shared_ptr<std::istream> make_input_stream(OEPlatform::oeifstream& ifs);
 
+/// An output stream whose backend holds data that std::ostream::flush does not reach.
+///
+/// ``flush`` hands the adapters' buffers to their backend (an oeofstream or zlib), which
+/// buffers again; only ``Finish`` writes that through, so a backend failure such as a
+/// full disk can surface there and nowhere else. A writer calls ``Finish`` once, when
+/// it is done with the stream.
+class FinishableOutput {
+public:
+    /// Writes everything still buffered through to the backend.
+    ///
+    /// Sets badbit on the stream when that fails.
+    ///
+    /// :returns: True when the stream has not failed, now or earlier.
+    virtual bool Finish() = 0;
+
+protected:
+    FinishableOutput() = default;
+    ~FinishableOutput() = default;
+    FinishableOutput(const FinishableOutput&) = default;
+    FinishableOutput& operator=(const FinishableOutput&) = default;
+    FinishableOutput(FinishableOutput&&) = default;
+    FinishableOutput& operator=(FinishableOutput&&) = default;
+};
+
 /// Adapts OEPlatform::oeofstream to std::ostream for use with maeparser Writer.
 ///
 /// This streambuf adapter bridges OpenEye's oeofstream to std::ostream
 /// so it can be passed to maeparser's Writer which requires shared_ptr<std::ostream>.
+///
+/// oeofstream keeps no error state: a write that cannot reach the file returns a short
+/// count, and a flush that fails returns false. The adapter turns both into streambuf
+/// failures, so the wrapping std::ostream sets badbit.
 class OutputStreamBuf : public std::streambuf {
 public:
     /// Constructs an output streambuf adapter.
@@ -77,9 +105,16 @@ public:
     /// :param buf_size: Size of the internal buffer (default: 8192 bytes).
     explicit OutputStreamBuf(OEPlatform::oeofstream& ofs, std::size_t buf_size = 8192);
 
+    /// Hands the buffer to the oeofstream and flushes it to its file.
+    ///
+    /// :returns: False if either step fails.
+    bool Finish();
+
 protected:
     int overflow(int ch) override;
     std::streamsize xsputn(const char* s, std::streamsize count) override;
+    /// Hands the buffer to the oeofstream without flushing the oeofstream: maeparser
+    /// ends every atom row with std::endl, and a system call per row would be slow.
     int sync() override;
 
 private:
@@ -89,12 +124,15 @@ private:
 };
 
 /// Convenience wrapper: owns the streambuf and provides std::ostream interface.
-class OutputStreamAdapter : public std::ostream {
+class OutputStreamAdapter : public std::ostream, public FinishableOutput {
 public:
     /// Constructs an ostream adapter.
     ///
     /// :param ofs: The OpenEye output file stream to adapt.
     explicit OutputStreamAdapter(OEPlatform::oeofstream& ofs);
+
+    /// Flushes the oeofstream; it stays open, as it belongs to the caller.
+    bool Finish() override;
 
 private:
     OutputStreamBuf buf_;
@@ -142,6 +180,9 @@ bool is_gzip_filename(const std::string& filename);
 std::shared_ptr<std::istream> make_gzip_istream(const std::string& filename);
 
 /// Streambuf that writes to a gzip file via zlib.
+///
+/// A gzwrite that accepts fewer bytes than it was given is a failure, reported the way
+/// std::streambuf requires, so the wrapping std::ostream sets badbit.
 class GzipOutputBuf : public std::streambuf {
 public:
     explicit GzipOutputBuf(const std::string& filename, std::size_t buf_size = 8192);
@@ -149,6 +190,13 @@ public:
 
     GzipOutputBuf(const GzipOutputBuf&) = delete;
     GzipOutputBuf& operator=(const GzipOutputBuf&) = delete;
+
+    /// Writes the buffer, ends the gzip stream and closes the file.
+    ///
+    /// Later writes fail. Calling Close again does nothing and returns true.
+    ///
+    /// :returns: False if the final write or gzclose fails.
+    bool Close();
 
 protected:
     int overflow(int ch) override;
@@ -162,10 +210,19 @@ private:
 };
 
 /// ostream that writes to a gzip file.
-class GzipOutputStream : public std::ostream {
+class GzipOutputStream : public std::ostream, public FinishableOutput {
 public:
     explicit GzipOutputStream(const std::string& filename);
     ~GzipOutputStream() override;
+
+    GzipOutputStream(const GzipOutputStream&) = delete;
+    GzipOutputStream& operator=(const GzipOutputStream&) = delete;
+    GzipOutputStream(GzipOutputStream&&) = delete;
+    GzipOutputStream& operator=(GzipOutputStream&&) = delete;
+
+    /// Closes the gzip file. zlib holds compressed data until then, so this is where a
+    /// failed write of the file's tail is seen.
+    bool Finish() override;
 
 private:
     GzipOutputBuf buf_;

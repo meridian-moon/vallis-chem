@@ -6,6 +6,7 @@
 #include <oebio.h>
 #include <oechem.h>
 
+#include "vallis/chem/io/exceptions.h"
 #include "vallis/chem/io/maestro/config.h"
 #include "vallis/chem/io/maestro_design_unit_reader.h"
 #include "vallis/chem/io/maestro_reader.h"
@@ -187,6 +188,12 @@ TEST(DesignUnitReaderTest, GetConfig) {
     auto config = reader.GetConfig();
     EXPECT_EQ(config.GetTags(), TAG_NAME);
     EXPECT_EQ(config.GetPerception(), PERCEPTION_NONE);
+}
+
+TEST(DesignUnitReaderTest, UnopenedStreamThrowsFileError) {
+    // A stream that was never opened is refused, rather than read as empty.
+    OEPlatform::oeifstream unopened;
+    EXPECT_THROW(MaestroDesignUnitReader{unopened}, io::FileError);
 }
 
 } // namespace vallis::chem::io::maestro::test

@@ -10,6 +10,7 @@
 #include "../../../../src/io/maestro/ct_reader.h"
 #include "../../../../src/io/maestro/ct_writer.h"
 #include "../../../../src/io/maestro/mol.h"
+#include "maestro_test_support.h"
 #include "vallis/chem/io/exceptions.h"
 
 namespace vallis::chem::io::maestro::test {
@@ -336,6 +337,19 @@ TEST_F(CtWriterTest, CloseReturnsTrueAfterSuccessfulWrite) {
     EXPECT_TRUE(writer.Close());
     EXPECT_TRUE(writer.Close());
     EXPECT_NE(stream->str().find("f_m_ct"), std::string::npos);
+}
+
+TEST_F(CtWriterTest, GzipCloseReportsFailure) {
+#if defined(_WIN32)
+    GTEST_SKIP() << "forces the failure with RLIMIT_FSIZE, which Windows lacks";
+#else
+    CtWriter writer((tmp_dir_ / "full.mae.gz").string());
+    const NoFileGrowth no_growth;
+    if (!no_growth.Active()) GTEST_SKIP() << "could not lower RLIMIT_FSIZE";
+    // zlib keeps a small block in memory, so the failure appears when Close ends the file.
+    EXPECT_TRUE(writer.Write(make_simple_maestro_mol()));
+    EXPECT_FALSE(writer.Close());
+#endif
 }
 
 } // namespace vallis::chem::io::maestro::test
