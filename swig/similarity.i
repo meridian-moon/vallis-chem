@@ -30,6 +30,7 @@
 %include "stdint.i"
 %include "exception.i"
 %include "sequence_in.i"
+%include "common_in.i"
 
 // ============================================================================
 // fingerprint and descriptor types
@@ -46,44 +47,15 @@
 // std::invalid_argument (mismatched specs, invalid metric parameters) becomes
 // ValueError; every other C++ exception becomes RuntimeError. Defined after
 // the imports so this module does not pick up their exception handlers.
-%exception {
-    try {
-        $action
-    } catch (const std::invalid_argument& e) {
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
+VALLIS_DEFAULT_EXCEPTION
 
 // The batch kernels read only C++ storage and the caller's output buffer, so
 // they run without the GIL and other Python threads keep running.
-%define VALLIS_SIMILARITY_RELEASE_GIL(FUNC)
-%exception FUNC {
-    PyThreadState* _vallis_thread_state = PyEval_SaveThread();
-    try {
-        $action
-        PyEval_RestoreThread(_vallis_thread_state);
-    } catch (const std::invalid_argument& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
-%enddef
-
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::compare_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::cdist_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::pdist_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::pdist_numeric_into_address)
-VALLIS_SIMILARITY_RELEASE_GIL(vallis::chem::similarity::detail::cdist_numeric_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::compare_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::cdist_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::pdist_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::pdist_numeric_into_address)
+VALLIS_RELEASE_GIL(vallis::chem::similarity::detail::cdist_numeric_into_address)
 
 // ============================================================================
 // Conversions

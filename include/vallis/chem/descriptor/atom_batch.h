@@ -234,6 +234,10 @@ public:
     /// The rows are copied and validated; the stream is consumed on every path. Columns
     /// are found by name and the stream may hold any number of record batches.
     ///
+    /// A producer whose buffers or metadata lengths are shorter than they claim is
+    /// undefined behaviour, as in Arrow's C Data Interface: the stream carries no buffer
+    /// sizes to check against (see io/arrow_stream.h).
+    ///
     /// \throws std::invalid_argument: As \c Batch::FromArrow, and when a row's lists
     ///     differ in length or a list is null.
     /// \throws std::runtime_error: When the stream's producer reports an error.
@@ -389,6 +393,10 @@ public:
     ///
     /// The rows are copied and validated; the stream is consumed on every path. Columns
     /// are found by name and the stream may hold any number of record batches.
+    ///
+    /// A producer whose buffers or metadata lengths are shorter than they claim is
+    /// undefined behaviour, as in Arrow's C Data Interface: the stream carries no buffer
+    /// sizes to check against (see io/arrow_stream.h).
     ///
     /// \throws std::invalid_argument: As \c Batch::FromArrow, and when a row's lists
     ///     differ in length or a list is null.

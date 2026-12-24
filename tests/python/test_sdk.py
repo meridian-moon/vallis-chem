@@ -103,6 +103,7 @@ def test_sdk_headers_declare_no_arrow_types():
 def test_sdk_swig_has_the_storage_buffer_and_no_export_tokens():
     swig = Path(get_swig_dir())
     assert (swig / "storage_buffer.i").is_file()
+    assert (swig / "common_in.i").is_file()
     assert not (swig / "view_exports.i").exists()
 
 

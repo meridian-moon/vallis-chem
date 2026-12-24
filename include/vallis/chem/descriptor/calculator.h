@@ -81,15 +81,31 @@ public:
 
     /// \brief Compute merged descriptor rows for several molecules, in parallel.
     ///
-    /// Runs through the same pipeline as the reader overload, with its default options:
-    /// rows are titled with each molecule's title and indexed 0 to n-1, and a molecule
-    /// whose computation throws is left out, leaving a gap in the indices, and reported
-    /// in one \c OEThrow warning.
+    /// Runs through the same pipeline as the reader overload, with \c OnError::SKIP and
+    /// a chunk size and thread count chosen for the list's length: rows are titled with
+    /// each molecule's title and indexed 0 to n-1, and a molecule whose computation
+    /// throws is left out, leaving a gap in the indices, and reported in one \c OEThrow
+    /// warning.
     ///
     /// \param mols Molecules to describe.
     /// \returns Descriptor batch over the merged schema.
     /// \throws std::invalid_argument: When a molecule pointer is null.
     Batch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols) const;
+
+    /// \brief Compute merged descriptor rows for several molecules with \p options.
+    ///
+    /// As the overload without options, with the caller's threads, chunk size and
+    /// failure handling.
+    ///
+    /// \param mols Molecules to describe.
+    /// \param options How the batch is built.
+    /// \returns Descriptor batch over the merged schema.
+    /// \throws BuildError: Under \c OnError::RAISE, for the failing molecule with the
+    ///     lowest index.
+    /// \throws std::invalid_argument: When a molecule pointer is null or
+    ///     \c options.chunk_size is 0.
+    Batch CalculateBatch(const std::vector<const OEChem::OEMolBase*>& mols,
+                         const BuildOptions& options) const;
 
     /// \brief Compute merged descriptor rows for every molecule \p reader reads, in
     /// parallel.

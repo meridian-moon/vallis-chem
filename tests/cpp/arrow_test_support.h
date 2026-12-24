@@ -1,8 +1,8 @@
-#ifndef VALLIS_CHEM_TESTS_DESCRIPTOR_ARROW_TEST_SUPPORT_H
-#define VALLIS_CHEM_TESTS_DESCRIPTOR_ARROW_TEST_SUPPORT_H
+#ifndef VALLIS_CHEM_TESTS_ARROW_TEST_SUPPORT_H
+#define VALLIS_CHEM_TESTS_ARROW_TEST_SUPPORT_H
 
 /// \file
-/// Helpers for the descriptor Arrow tests: owners for the C data interface structs, the
+/// Helpers for the Arrow tests: owners for the C data interface structs, the
 /// interface's metadata encoding, and a stream wrapper that lets a test damage what an
 /// export hands out, as a hostile or broken producer could.
 
@@ -20,7 +20,7 @@
 #include <string>
 #include <utility>
 
-namespace vallis::chem::descriptor::test {
+namespace vallis::chem::test::arrow {
 
 /// Owns an ArrowSchema and releases it.
 struct SchemaHolder {
@@ -215,6 +215,6 @@ void expect_invalid(Read&& read, const std::string& expected) {
     }
 }
 
-} // namespace vallis::chem::descriptor::test
+} // namespace vallis::chem::test::arrow
 
-#endif // VALLIS_CHEM_TESTS_DESCRIPTOR_ARROW_TEST_SUPPORT_H
+#endif // VALLIS_CHEM_TESTS_ARROW_TEST_SUPPORT_H

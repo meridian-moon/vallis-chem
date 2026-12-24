@@ -148,7 +148,17 @@ public:
     CountFingerprint Count(const OEChem::OEMolBase& mol) const override;
 
     fingerprint::Spec BinarySpec() const override;
+
+    /// \brief Return the sparse binary spec.
+    ///
+    /// \throws std::invalid_argument: When the options ask for count simulation, so a sparse
+    ///     batch build fails before it reads a record.
     fingerprint::Spec SparseSpec() const override;
+
+    /// \brief Return the count spec.
+    ///
+    /// \throws std::invalid_argument: When the options ask for count simulation, so a count
+    ///     batch build fails before it reads a record.
     fingerprint::Spec CountSpec() const override;
 
     /// \brief Return the normalized generator options.

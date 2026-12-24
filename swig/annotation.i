@@ -2,6 +2,10 @@
 // SWIG interface file for the vallis.chem.annotation Python bindings
 %module(package="vallis.chem") _annotation
 
+// C++ methods are PascalCase; Python sees them as snake_case. The explicit
+// %rename directives below take precedence.
+%rename("%(undercase)s", %$isfunction, %$ismember) "";
+
 %{
 #include "vallis/chem/annotation.h"
 
@@ -20,6 +24,12 @@ using namespace vallis::chem::annotation;
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of the vectors. Each holds a C++
+// iterator into the vector's buffer, which a later append or resize frees.
+// Python then iterates through __getitem__, which bounds-checks every step
+// and returns elements by value. It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "stdint.i"
 %include "exception.i"
@@ -154,7 +164,7 @@ namespace vallis::chem::annotation { class Value; }
 ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Value>)
 
 // The shared molecule pointer is for C++ callers; Python gets copies through
-// GetMolecule.
+// get_molecule.
 %ignore vallis::chem::annotation::Value::MoleculePtr;
 
 %include "vallis/chem/annotation/value.h"
@@ -179,6 +189,13 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Target>)
 %ignore std::hash;
 %ignore vallis::chem::annotation::ResidueKey::operator<;
 %ignore vallis::chem::annotation::AtomKey::operator<;
+
+// In snake_case these factories would share a name with a field of Target, and
+// SWIG drops the later of the two (warning 302) instead of failing.
+%rename(of_atom) vallis::chem::annotation::Target::Atom;
+%rename(of_residue) vallis::chem::annotation::Target::Residue;
+%rename(of_component) vallis::chem::annotation::Target::Component;
+%rename(of_point) vallis::chem::annotation::Target::Point;
 
 %include "vallis/chem/annotation/provenance.h"
 %include "vallis/chem/annotation/target.h"
@@ -220,9 +237,12 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Target>)
 %ignore vallis::chem::annotation::VariantAnnotation::VariantAnnotation(VariantAnnotation&&);
 %ignore vallis::chem::annotation::MissingAnnotation::MissingAnnotation(MissingAnnotation&&);
 
-// The pointer overload is for C++ callers; Python uses ResiduesBetween,
-// ResiduesAfter and ResiduesBefore.
+// The pointer overload is for C++ callers; Python uses residues_between,
+// residues_after and residues_before.
 %ignore vallis::chem::annotation::MissingAnnotation::Residues;
+
+// The undercased name would be the Python keyword for.
+%rename(for_target) vallis::chem::annotation::InteractionAnnotation::For;
 
 %include "vallis/chem/annotation/kinds.h"
 
@@ -231,16 +251,17 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Target>)
 // ============================================================================
 // The typed Get is for C++ callers; Python converts with typed().
 %ignore vallis::chem::annotation::AnnotationSet::Get(const std::string&) const;
-%rename(_GetAnnotation) vallis::chem::annotation::AnnotationSet::Get(const std::string&) const;
+%rename(_get_annotation) vallis::chem::annotation::AnnotationSet::Get(const std::string&) const;
 
-// The query methods return generic annotations; the wrappers below convert each
-// to the typed class of its kind, so the C++ names are kept private.
-%rename(_Find) vallis::chem::annotation::AnnotationSet::Find;
-%rename(_ForResidue) vallis::chem::annotation::AnnotationSet::ForResidue;
-%rename(_ForAtom) vallis::chem::annotation::AnnotationSet::ForAtom;
-%rename(_ForInteraction) vallis::chem::annotation::AnnotationSet::ForInteraction;
-%rename(_OfKind) vallis::chem::annotation::AnnotationSet::OfKind;
-%rename(_WithTag) vallis::chem::annotation::AnnotationSet::WithTag;
+// These methods return generic annotations; the wrappers below convert each to
+// the typed class of its kind, so the direct wrappers are private.
+%rename(_annotations) vallis::chem::annotation::AnnotationSet::Annotations;
+%rename(_find) vallis::chem::annotation::AnnotationSet::Find;
+%rename(_for_residue) vallis::chem::annotation::AnnotationSet::ForResidue;
+%rename(_for_atom) vallis::chem::annotation::AnnotationSet::ForAtom;
+%rename(_for_interaction) vallis::chem::annotation::AnnotationSet::ForInteraction;
+%rename(_of_kind) vallis::chem::annotation::AnnotationSet::OfKind;
+%rename(_with_tag) vallis::chem::annotation::AnnotationSet::WithTag;
 
 // Moves are a C++ optimization; Python copies.
 %ignore vallis::chem::annotation::AnnotationSet::AnnotationSet(AnnotationSet&&);
@@ -248,41 +269,44 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Target>)
 
 %extend vallis::chem::annotation::AnnotationSet {
 %pythoncode %{
-    def Find(self, query):
-        """Return typed copies of the annotations meeting a :class:`Query`."""
+    def annotations(self):
+        """Return a list of typed copies of every annotation, in insertion order.
+
+        The copies stay valid after the set changes or is collected.
+        """
         from vallis.chem.annotation._typed import typed
 
-        return [typed(a) for a in self._Find(query)]
+        return [typed(a) for a in self._annotations()]
 
-    def ForResidue(self, *args):
+    def for_residue(self, *args):
         """Return typed copies of the annotations on a residue key or an OEAtom's residue."""
         from vallis.chem.annotation._typed import typed
 
-        return [typed(a) for a in self._ForResidue(*args)]
+        return [typed(a) for a in self._for_residue(*args)]
 
-    def ForAtom(self, *args):
+    def for_atom(self, *args):
         """Return typed copies of the annotations on an atom key or an OEAtom."""
         from vallis.chem.annotation._typed import typed
 
-        return [typed(a) for a in self._ForAtom(*args)]
+        return [typed(a) for a in self._for_atom(*args)]
 
-    def ForInteraction(self, hint):
+    def for_interaction(self, hint):
         """Return typed copies of the annotations matching an OEInteractionHint."""
         from vallis.chem.annotation._typed import typed
 
-        return [typed(a) for a in self._ForInteraction(hint)]
+        return [typed(a) for a in self._for_interaction(hint)]
 
-    def OfKind(self, kind, type=""):
+    def of_kind(self, kind, type=""):
         """Return typed copies of the annotations of a kind and, when given, a type."""
         from vallis.chem.annotation._typed import typed
 
-        return [typed(a) for a in self._OfKind(kind, type)]
+        return [typed(a) for a in self._of_kind(kind, type)]
 
-    def WithTag(self, tag):
+    def with_tag(self, tag):
         """Return typed copies of the annotations carrying a tag."""
         from vallis.chem.annotation._typed import typed
 
-        return [typed(a) for a in self._WithTag(tag)]
+        return [typed(a) for a in self._with_tag(tag)]
 
     def find(
         self,
@@ -348,13 +372,15 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Target>)
             query.reference_end = end
         if label_contains is not None:
             query.label_contains = label_contains
-        return self.Find(query)
+        from vallis.chem.annotation._typed import typed
 
-    def Get(self, id):
+        return [typed(a) for a in self._find(query)]
+
+    def get(self, id):
         """Return a copy of the annotation as the typed class of its kind."""
         from vallis.chem.annotation._typed import typed
 
-        return typed(self._GetAnnotation(id))
+        return typed(self._get_annotation(id))
 
     def to_json(self, options=None):
         """Return the set as a JSON document.
@@ -379,15 +405,13 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Target>)
         return from_json(text)
 
     def __len__(self):
-        return self.Size()
+        return self.size()
 
     def __contains__(self, id):
-        return self.Contains(id)
+        return self.contains(id)
 
     def __iter__(self):
-        from vallis.chem.annotation._typed import typed
-
-        return iter([typed(a) for a in self.Annotations()])
+        return iter(self.annotations())
 %}
 }
 

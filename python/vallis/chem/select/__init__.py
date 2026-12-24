@@ -38,8 +38,6 @@ from vallis.chem._select import (
     Selector,
     get_selector_string,
     mol_to_selector_set,
-    parse_selector_set,
-    str_selector_set,
 )
 
 if TYPE_CHECKING:
@@ -64,6 +62,16 @@ __all__ = [  # noqa: RUF022
     "get_selector_string",
     "atom_bond_set",
 ]
+
+
+# Marks an omitted ``Select`` selection, so that an explicit ``None`` can be
+# rejected like everywhere else in this module.
+_ALL = object()
+
+
+def _reject_none(selection: object) -> None:
+    if selection is None:
+        raise TypeError("selection must not be None")
 
 
 class PredicateType:
@@ -119,8 +127,10 @@ def select(mol: oechem.OEMolBase, selection: str) -> list[int]:
     :param selection: PyMOL-style selection string.
     :returns: Matching atom indices, in atom order.
     :raises ValueError: When the selection cannot be parsed.
-    :raises TypeError: When ``mol`` is not an OpenEye molecule.
+    :raises TypeError: When ``mol`` is not an OpenEye molecule or
+        ``selection`` is ``None``.
     """
+    _reject_none(selection)
     return list(_select._select_indices(mol, selection))
 
 
@@ -131,8 +141,10 @@ def count(mol: oechem.OEMolBase, selection: str) -> int:
     :param selection: PyMOL-style selection string.
     :returns: Number of matching atoms.
     :raises ValueError: When the selection cannot be parsed.
-    :raises TypeError: When ``mol`` is not an OpenEye molecule.
+    :raises TypeError: When ``mol`` is not an OpenEye molecule or
+        ``selection`` is ``None``.
     """
+    _reject_none(selection)
     return int(_select._select_count(mol, selection))
 
 
@@ -144,8 +156,36 @@ def parse(selection: str) -> Selection:
     :param selection: PyMOL-style selection string.
     :returns: The parsed selection.
     :raises ValueError: When the selection cannot be parsed.
+    :raises TypeError: When ``selection`` is ``None``.
     """
+    _reject_none(selection)
     return Selection.parse(selection)
+
+
+def parse_selector_set(selector_str: str) -> Any:
+    """Parse a selector string into a set of :class:`Selector` objects.
+
+    :param selector_str: One or more selectors, separated by commas,
+        semicolons, ampersands, tabs or newlines.
+    :returns: The parsed selectors.
+    :raises ValueError: When a selector is malformed.
+    :raises TypeError: When ``selector_str`` is ``None``.
+    """
+    _reject_none(selector_str)
+    return _select.parse_selector_set(selector_str)
+
+
+def str_selector_set(mol: oechem.OEMolBase, selection_str: str) -> Any:
+    """Return the unique selector strings of the atoms matching a selection.
+
+    :param mol: The molecule to evaluate.
+    :param selection_str: PyMOL-style selection string.
+    :returns: Unique ``NAME:NUMBER:ICODE:CHAIN`` selector strings.
+    :raises ValueError: When the selection cannot be parsed.
+    :raises TypeError: When ``selection_str`` is ``None``.
+    """
+    _reject_none(selection_str)
+    return _select.str_selector_set(mol, selection_str)
 
 
 @functools.cache
@@ -224,10 +264,12 @@ class Select(_AtomPredicateAdapter):
     the molecule it was built on.
 
     :param mol: The molecule the selection is evaluated on.
-    :param sele: A selection string, a :class:`Selection`, ``None`` for every
-        atom, or any other object, which is converted with ``str()``.
+    :param sele: A selection string, a :class:`Selection`, or any other
+        object, which is converted with ``str()``. When omitted, every atom
+        is selected. An explicit ``None`` is rejected.
     :raises ValueError: When the selection cannot be parsed.
-    :raises TypeError: When ``mol`` is not an OpenEye molecule.
+    :raises TypeError: When ``mol`` is not an OpenEye molecule, or ``sele``
+        is ``None``.
 
     Example::
 
@@ -239,10 +281,11 @@ class Select(_AtomPredicateAdapter):
 
     _mol: oechem.OEMolBase
 
-    def __init__(self, mol: oechem.OEMolBase, sele: object = None) -> None:
-        if sele is None:
+    def __init__(self, mol: oechem.OEMolBase, sele: object = _ALL) -> None:
+        if sele is _ALL:
             sele = "all"
-        elif not isinstance(sele, (str, Selection)):
+        _reject_none(sele)
+        if not isinstance(sele, (str, Selection)):
             sele = str(sele)
         self._init_predicate(_select.Select(mol, sele))
         self._mol = mol
@@ -340,7 +383,10 @@ def selector_set(*args: Any) -> Any:
         selection are used.
     :returns: A tuple of :class:`Selector` objects, in selector order.
     :raises ValueError: When a selector or selection cannot be parsed.
+    :raises TypeError: When a selection or selector string is ``None``.
     """
+    if args:
+        _reject_none(args[-1])
     if len(args) == 1:
         # The C++ overloads all take a molecule or a Select; a lone string is
         # a selector list, as oeselect's selector_set accepted.
@@ -360,7 +406,8 @@ def atom_bond_set(*args: Any) -> oechem.OEAtomBondSet:
         or a molecule and a selection string (any other second argument is
         converted with ``str()``).
     :returns: An ``openeye.oechem.OEAtomBondSet``. The molecule must outlive it.
-    :raises TypeError: When given any other arguments.
+    :raises TypeError: When given any other arguments, or a ``None``
+        selection.
     :raises ValueError: When the selection cannot be parsed.
 
     Example::
@@ -376,6 +423,7 @@ def atom_bond_set(*args: Any) -> oechem.OEAtomBondSet:
         )
     if len(args) == 2:
         mol, selection = args
+        _reject_none(selection)
         if isinstance(selection, Selection):
             return _select._atom_bond_set_from_selection(mol, selection)
         return _select._atom_bond_set_from_string(mol, str(selection))

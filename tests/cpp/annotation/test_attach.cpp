@@ -526,4 +526,78 @@ TEST(AtomMirror, RecordNamesEveryMirrorTagOnTheAtoms) {
                                                "vallis.region.helix", "vallis.site"}));
 }
 
+TEST(Attach, WhitespaceMirrorEntriesAreIgnored) {
+    // The record is split on whitespace of any kind, so padding and blank entries in it name no
+    // tag, and the well-formed entry between them is still cleared.
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    MirrorOptions options;
+    options.kinds = {"site"};
+    mirror_to_atoms(mol, catalytic_cys3_set(), options);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        a->SetBoolData("vallis.", true);
+    }
+    mol.SetStringData(ANNOTATION_MIRROR_TAGS_TAG, "  \t vallis.  \n\n vallis.site \r\n ");
+    clear_atom_mirror(mol);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        EXPECT_FALSE(a->HasData("vallis.site"));
+        EXPECT_FALSE(a->HasData(ANNOTATION_IDS_TAG));
+        EXPECT_TRUE(a->GetBoolData("vallis."));
+    }
+    EXPECT_FALSE(mol.HasData(ANNOTATION_MIRROR_TAGS_TAG));
+
+    // A record of whitespace alone names nothing.
+    mirror_to_atoms(mol, catalytic_cys3_set(), options);
+    mol.SetStringData(ANNOTATION_MIRROR_TAGS_TAG, " \t\n ");
+    clear_atom_mirror(mol);
+    for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        EXPECT_FALSE(a->HasData(ANNOTATION_IDS_TAG));
+        EXPECT_EQ(a->HasData("vallis.site"), in_residue(*a, 3));
+    }
+    EXPECT_FALSE(mol.HasData(ANNOTATION_MIRROR_TAGS_TAG));
+}
+
+TEST(Attach, WhitespaceMirrorOptionsAreRejectedBeforeTheMoleculeChanges) {
+    OEChem::OEGraphMol mol;
+    read_test_molecule(mol, "1crn.pdb");
+    MirrorOptions options;
+    options.kinds = {"site"};
+    mirror_to_atoms(mol, catalytic_cys3_set(), options);
+    const std::string record = mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG);
+    for (const char* bad :
+         {"", " ", "\t", " site", "site ", "site catalytic", "site.\ncatalytic"}) {
+        SCOPED_TRACE(testing::Message() << "entry '" << bad << "'");
+        options.kinds = {"region", bad};
+        EXPECT_THROW(mirror_to_atoms(mol, catalytic_cys3_set(), options), std::invalid_argument);
+        EXPECT_EQ(mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG), record);
+        for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+            EXPECT_EQ(a->HasData(ANNOTATION_IDS_TAG), in_residue(*a, 3));
+            EXPECT_EQ(a->HasData("vallis.site"), in_residue(*a, 3));
+        }
+    }
+}
+
+TEST(Attach, RemirrorWithNothingResolvedClearsTheMirror) {
+    AnnotationSet unresolved;
+    Annotation note("note");
+    note.AddTarget(Target::Residue(residue("Z", 999, "")));
+    unresolved.Add(note);
+    MirrorOptions options;
+    options.kinds = {"site", "note"};
+    for (const AnnotationSet& next : {unresolved, AnnotationSet()}) {
+        SCOPED_TRACE(testing::Message() << next.Size() << " annotations");
+        OEChem::OEGraphMol mol;
+        read_test_molecule(mol, "1crn.pdb");
+        mirror_to_atoms(mol, catalytic_cys3_set(), options);
+        ASSERT_TRUE(mol.HasData(ANNOTATION_MIRROR_TAGS_TAG));
+        mirror_to_atoms(mol, next, options);
+        for (OESystem::OEIter<OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+            EXPECT_FALSE(a->HasData(ANNOTATION_IDS_TAG));
+            EXPECT_FALSE(a->HasData("vallis.site"));
+            EXPECT_FALSE(a->HasData("vallis.note"));
+        }
+        EXPECT_FALSE(mol.HasData(ANNOTATION_MIRROR_TAGS_TAG));
+    }
+}
+
 } // namespace vallis::chem::annotation

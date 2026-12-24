@@ -27,6 +27,7 @@ MODULES = [
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
+    "vallis/chem/_fingerprint_options.py", "vallis/chem/_presentation.py",
     *(f"vallis/chem/{module}/__init__.py" for module in MODULES),
     "vallis/chem/health/cli/__init__.py", "vallis/chem/health/cli/__main__.py",
     *(f"vallis/chem/_{module}.py" for module in MODULES),
@@ -38,6 +39,7 @@ COMPLETE = [
     *(f"vallis/chem/_sdk/swig/{module}.i" for module in MODULES),
     "vallis/chem/_sdk/swig/sequence_in.i", "vallis/chem/_sdk/swig/storage_buffer.i",
     "vallis/chem/_sdk/swig/arrow_in.i", "vallis/chem/_sdk/swig/build_in.i",
+    "vallis/chem/_sdk/swig/common_in.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
@@ -63,7 +65,8 @@ def test_complete_wheel_passes(tmp_path):
     "missing",
     [
         "_sdk/include/vallis/chem/io/read.h", "_sdk/swig/openeye_typemaps.i",
-        "health/cli/__main__.py",
+        "health/cli/__main__.py", "_select.py", "_sdk/swig/select.i",
+        "_fingerprint_options.py", "_presentation.py",
     ],
 )  # fmt: skip
 def test_missing_sdk_file_is_reported(tmp_path, missing):
@@ -72,7 +75,7 @@ def test_missing_sdk_file_is_reported(tmp_path, missing):
     assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{missing}"]
 
 
-def test_manifest_requires_select_extension(tmp_path):
+def test_manifest_requires_the_select_extension_binary(tmp_path):
     files = [f for f in COMPLETE if f != "vallis/chem/_select_ext.abi3.so"]
     assert len(files) == len(COMPLETE) - 1
     assert check.check_manifest(make(tmp_path, MAC, files)) == [

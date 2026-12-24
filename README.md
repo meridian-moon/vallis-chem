@@ -165,6 +165,9 @@ ctest --test-dir build/debug --output-on-failure
 .venv/bin/python -m pytest tests/python -q
 ```
 
+Bare `mypy` needs `--python-executable .venv/bin/python` to see numpy, click,
+rich and pytest.
+
 ### 3. Rebuild
 
 Rebuilding vallis-chem refreshes `libvallis_chem` and `_sdk/` in place.
@@ -181,6 +184,20 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
 | `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; an existing build of the pinned version there is reused |
+
+The `tsan` preset builds the C++ tests with ThreadSanitizer into `build/tsan`
+(`-fsanitize=thread -g`, no Python bindings). Like `debug`, it needs a user
+preset that inherits it and sets `OPENEYE_ROOT` and `Python3_EXECUTABLE`, as the
+`local` example above does; with one named `local-tsan`:
+
+```bash
+cmake --preset local-tsan
+cmake --build --preset local-tsan --target vallis_chem_select_tests
+ctest --test-dir build/tsan -R 'Tagger' --output-on-failure
+```
+
+ThreadSanitizer checks vallis-chem's own code only. The OpenEye libraries are
+not instrumented, so a race inside them stays invisible to it.
 
 ## io
 
@@ -252,10 +269,8 @@ with io.write("prepared.sdf") as writer:
 ```
 
 Reading and writing take a `ReaderConfig` or `WriterConfig` for input and
-output flavors and the format. Their `num_threads` fields are not used: the
-OEChem handler reads and writes with a single thread whatever they hold. Single
-molecules convert to and from `bytes` and `str` without touching the
-filesystem:
+output flavors and the format. Single molecules convert to and from `bytes` and
+`str` without touching the filesystem:
 
 ```python
 mol = oechem.OEGraphMol()
@@ -887,6 +902,23 @@ copies.
 Tables written by oefp 0.3 read as plain tables, but `from_arrow` raises on
 them, because they carry `oefp.*` metadata instead of `vallis.*`.
 
+`io.write_table` replaces the file atomically and durably: it writes a
+temporary file next to the target (the target's name plus 13 characters),
+flushes it to disk and renames it into place, so a failed write or a crash
+leaves the old file or the complete new one. On macOS that holds against a
+crash of the process or the system, but not a power loss: `fsync` there does
+not flush the drive's write cache. On POSIX, a directory that can be written
+but not read, or a file system that cannot sync a directory, leaves the rename
+itself not durable, and no error is raised. Any other failure to sync the
+directory raises `FileError` after the new file is in place, saying that the
+replacement may not survive a crash. The directory needs room for both copies
+while the write runs.
+
+The Arrow C stream carries no buffer sizes, so neither `from_arrow` nor
+`io.write_table` can check a producer's buffers against the lengths it claims.
+A producer whose buffers or metadata lengths are shorter than they claim is
+undefined behaviour, as in Arrow's C Data Interface.
+
 The same in C++:
 
 ```cpp
@@ -938,7 +970,8 @@ print(sele.is_empty())  # False
 ```
 
 Functions are snake_case and classes are PascalCase. A parse failure raises
-`ValueError`. `Select`, `ResidueSelector`, `HasResidueName` and `HasAtomName`
+`ValueError`, and a `None` selection raises `TypeError`. `Select`,
+`ResidueSelector`, `HasResidueName` and `HasAtomName`
 are Python classes that OpenEye accepts as atom predicates, so `mol.GetAtoms(pred)`
 makes one Python call per atom; use `select.select` or `select.count` when
 you need only the result.
@@ -970,7 +1003,11 @@ A `Selection` is immutable and safe to share across threads. Each thread should
 create its own `Select`, which keeps a per-molecule evaluation context with
 lazily built caches. Two threads must not run selections on the same molecule at
 the same time, because selecting tags the molecule's atoms (the component tagger
-writes OEChem generic data on them).
+writes OEChem generic data on them). The tagger registers its two OEChem tag IDs
+once, under `std::call_once`, so the first selections on separate threads do not
+depend on OpenEye's tag registry being thread-safe. The C++ tests that share
+selections across threads run under ThreadSanitizer through the `tsan` preset
+(see [CMake options](#cmake-options)).
 
 ### Residue selectors
 
@@ -1239,6 +1276,7 @@ from openeye import oechem
 
 from vallis.chem.annotation import (
     ANNOTATION_IDS_TAG,
+    ANNOTATION_MIRROR_TAGS_TAG,
     AnnotationSet,
     AtomKey,
     JsonWriteOptions,
@@ -1268,19 +1306,21 @@ sg = AtomKey()
 sg.residue = cys
 sg.atom_name = "SG"
 annotations = AnnotationSet()
-site_id = annotations.Add(SiteAnnotation.Catalytic(cys, sg))  # "a1"
+site_id = annotations.add(SiteAnnotation.catalytic(cys, sg))  # "a1"
 
 # Query by kind and type, residue or atom. Results are typed copies.
 sites = annotations.find(kind="site", type="catalytic")
-on_residue = annotations.ForResidue(cys)
-on_atom = annotations.ForAtom(sg)
+on_residue = annotations.for_residue(cys)
+on_atom = annotations.for_atom(sg)
 assert len(sites) == len(on_residue) == len(on_atom) == 1
+every = annotations.annotations()  # a list of all of them, as iteration gives
+assert [a.get_id() for a in every] == [site_id]
 
 # Resolve the targets to atoms; targets that match nothing are reported
 resolution = resolve(annotations, mol)
-atoms = resolution.AtomsFor(site_id)  # AtomPosition list; .index is the atom index
+atoms = resolution.atoms_for(site_id)  # AtomPosition list; .index is the atom index
 print([a.index for a in atoms])
-for unresolved in resolution.Unresolved():
+for unresolved in resolution.unresolved():
     print(unresolved.annotation_id, unresolved.reason)  # e.g. "no residue A:999"
 options = ResolveOptions()
 options.strict = True  # resolve(annotations, mol, options) raises ValueError instead
@@ -1296,6 +1336,9 @@ mirror.kinds = StringVector(["site.catalytic"])
 mirror_to_atoms(mol, annotations, mirror)
 marked = [a for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)]
 assert len(marked) == 6  # CYS 3: N, CA, C, O, CB, SG
+# The molecule records the names of the atom tags the mirror wrote
+tags = mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG)
+assert tags.split() == ["vallis.annotation_ids", "vallis.site.catalytic"]
 
 # JSON, with options that filter what is written
 write_options = JsonWriteOptions()
@@ -1318,15 +1361,20 @@ fasta = Path("tests/data/sequences/P0DTD1.fasta").read_text().splitlines()
 reference = ReferenceSequence()
 reference.id = "UniProtKB:P0DTD1"
 reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
-from_header.AddReference(reference)
+from_header.add_reference(reference)
 chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A")
-assert chain_map.ConstructToReference(1) == 3264
+assert chain_map.construct_to_reference(1) == 3264
 ```
 
 The Python example is assembled from `tests/python/annotation`: building the
 site from `test_json.py`, queries from `test_set.py`, resolution, strict mode,
 attaching and the atom mirror from `test_attach_resolve.py`, the header from
 `test_header.py` and the alignment from `test_sequences.py`.
+
+`mirror_to_atoms` lists the names of the atom tags it writes, sorted and separated
+by spaces, in the molecule's string tag `ANNOTATION_MIRROR_TAGS_TAG`
+(`vallis.annotation_mirror_tags`). The tag's name and format are public API, and
+`clear_atom_mirror` uses it to remove the mirror.
 
 ### C++
 

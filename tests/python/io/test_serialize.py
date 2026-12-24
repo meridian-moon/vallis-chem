@@ -209,15 +209,17 @@ class TestMmcifTokens:
         assert io.from_bytes_into(dst, io.to_bytes(_ethanol(), "cif"), "cif") is True
         assert dst.NumAtoms() == 3
 
-    def test_truncated_gzip_cif_bytes_fail(self):
+    def test_truncated_gzip_cif_bytes_fail(self, oe_warnings):
         data = io.to_bytes(_ethanol(), "cif", gzip=True)
         with pytest.raises(io.FormatError):
             io.from_bytes(data[:-4], "cif", gzip=True)
         assert io.from_bytes_into(oechem.OEGraphMol(), data[:-4], "cif", gzip=True) is False
+        assert any("truncated gzip file" in w for w in oe_warnings)
 
-    def test_syntax_error_raises_format_error(self):
+    def test_syntax_error_raises_format_error(self, oe_warnings):
         with pytest.raises(io.FormatError):
             io.from_string("data_x\nloop_\n_a.b\n_a.c\n1\n", "cif")
+        assert any("mmCIF syntax error" in w for w in oe_warnings)
 
     def test_unrepresentable_value_raises_format_error(self):
         # A passthrough value with a line starting with ";" cannot be written

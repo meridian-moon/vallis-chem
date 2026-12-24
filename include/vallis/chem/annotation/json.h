@@ -47,7 +47,34 @@ std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options = 
 AnnotationSet from_json(const std::string& text);
 
 /// \brief Write the set to a file.
-/// \throws std::runtime_error("cannot write <path>") when the file cannot be written.
+///
+/// The document goes to a temporary file in the target's directory, readable by its owner only,
+/// which is flushed to disk and renamed over the target. A write that fails leaves an existing
+/// file unchanged and no temporary file behind, unless the directory or one above it was renamed
+/// during the write; the temporary file then stays in the directory. The directory must be
+/// writable; a read-only file in it is replaced and stays read-only.
+///
+/// On POSIX, when several writers write the same path at once, the last one wins and the file is
+/// always one complete document. The target is checked again just before the rename. The write
+/// fails when ``path`` has come to lead to another place since it began, because a link or a
+/// directory was changed, or to something other than a regular file. Another file at the same
+/// place, or none, is no failure; the new file still takes its permissions and owner from what was
+/// there at the start. A change in the moment between that check and the rename is not seen.
+///
+/// On POSIX a symbolic link at ``path`` stays in place and the file it names is replaced, or
+/// created when it does not exist. The new file keeps the replaced file's permission bits, and
+/// its owner and group where the process may set them. One it may not set is what any new file
+/// there gets: the writer as owner, and as group the writer's own, or the directory's on macOS and
+/// in a setgid directory. The permission bits stay the same, so a group that could not read the
+/// old file may then be able to read the new one. ACLs, extended attributes and hard links are
+/// not kept. A new file gets the permissions any new file does, which an empty probe file created
+/// beside it for a moment shows. The directory is flushed after the rename. On Windows a link is
+/// itself replaced, and nothing is flushed.
+/// \throws std::runtime_error("cannot write <path>") when the file cannot be written, or when
+///         ``path`` names something other than a regular file or, on POSIX, came to lead to
+///         another place during the write. On POSIX also, with another message, when the new file
+///         is in place but its directory cannot be flushed to disk, so the file may not survive a
+///         crash.
 void write_json(const std::string& path, const AnnotationSet& set,
                 const JsonWriteOptions& options = JsonWriteOptions());
 

@@ -10,23 +10,35 @@
 
 #include <oechem.h>
 
+#include <mutex>
 #include <set>
 #include <string>
 
 namespace vallis::chem::select {
 
 namespace {
-// Function-local statics give lazy initialization that the standard makes
-// thread-safe, so concurrent selections on distinct molecules do not race on
-// the tag IDs.
+// Both OEGetTag calls run inside one std::call_once, so the tag IDs are written
+// exactly once and vallis-chem does not rely on OpenEye's tag registry being
+// thread-safe when concurrent selections on distinct molecules first tag.
+std::once_flag tag_init_flag;
+unsigned int component_tag = 0;
+unsigned int tagged_tag = 0;
+
+void init_tags() {
+    std::call_once(tag_init_flag, [] {
+        component_tag = OESystem::OEGetTag("vallis_select_Component");
+        tagged_tag = OESystem::OEGetTag("vallis_select_Tagged");
+    });
+}
+
 unsigned int get_component_tag() {
-    static const unsigned int tag = OESystem::OEGetTag("vallis_select_Component");
-    return tag;
+    init_tags();
+    return component_tag;
 }
 
 unsigned int get_tagged_tag() {
-    static const unsigned int tag = OESystem::OEGetTag("vallis_select_Tagged");
-    return tag;
+    init_tags();
+    return tagged_tag;
 }
 
 // Standard residue name sets for classification. These are built once at load time;

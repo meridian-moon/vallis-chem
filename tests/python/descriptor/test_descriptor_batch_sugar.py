@@ -85,3 +85,30 @@ def test_dict_batch_raises_regardless_of_column_count(panel_mols):
     columns = two_col.to_dict()
     assert set(columns) == {"XLogP", "HBA"}
     assert len(columns["HBA"]) == len(panel_mols)
+
+
+def test_integer_indexing_reuses_the_column_names(monkeypatch, aspirin_mol):
+    # Building the names copies the schema, an O(columns) cost (1,826 Mordred
+    # columns) that must be paid once per batch, not once per row.
+    batch = descriptor.Batch.from_descriptor_sets([descriptor.mordred(aspirin_mol)] * 50)
+    schema_ptr = descriptor.Batch._schema_ptr
+    calls = 0
+
+    def counting_schema_ptr(self):
+        nonlocal calls
+        calls += 1
+        return schema_ptr(self)
+
+    monkeypatch.setattr(descriptor.Batch, "_schema_ptr", counting_schema_ptr)
+    rows = [batch[i] for i in range(50)]
+    assert calls == 1
+    assert list(rows[0]) == list(batch.schema.names)
+
+
+def test_names_cache_follows_a_schema_set_by_the_first_append(aspirin_mol):
+    batch = descriptor.Batch.from_descriptor_sets([])
+    assert batch.column_names == ()
+    row = descriptor.mordred(aspirin_mol)
+    batch.append(row)
+    assert batch.column_names == row.schema.names
+    assert list(batch[0]) == list(row.schema.names)

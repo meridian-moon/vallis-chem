@@ -1,11 +1,15 @@
 #include "codec.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
+
+#include "gemmi/cif.hpp"
 
 namespace vallis::chem::annotation {
 
@@ -68,6 +72,110 @@ bool format_for_mime(const std::string& mime_type, MoleculeFormat& format) {
         }
     }
     return false;
+}
+
+/// True for a block of an mmCIF document that kills the process when OEChem reads it.
+///
+/// Two things do that to OEChem (toolkits 2026.1), both only in a block whose text has
+/// "_atom_site" in it. Any mention will do: another category such as _atom_sites, or a comment.
+/// OEChem skips other blocks or reads them as component definitions, which is safe.
+///
+/// - Connections without atoms. Each _struct_conn row is looked up in the structure's first
+///   model without checking that there is one, and there is none when _atom_site has no rows or
+///   lacks one of the items below.
+/// - A _chem_comp_atom table whose first row has a null comp_id (".", "?" or an empty string),
+///   with or without atoms and connections. A null in a later row is harmless. OEChem writes
+///   such a table itself for a residue named that way.
+///
+/// A header is cut at its first space before the search for "_atom_site", which is
+/// case-sensitive; names in CIF ignore case. OEChem parses the block with gemmi after turning
+/// each newline, and each run of carriage returns with the newline that may follow it, into one
+/// newline. This does the same, because a text field of only such a run is null. Text gemmi cannot
+/// parse counts as unsafe.
+bool crashes_oechem(std::string_view text) {
+    std::string block(text);
+    const std::size_t header_end = std::min(block.find_first_of("\r\n"), block.size());
+    const std::size_t space = block.find(' ');
+    if (space < header_end) {
+        block.erase(space, header_end - space);
+    }
+    if (block.find("_atom_site") == std::string::npos) {
+        return false;
+    }
+    std::string lines;
+    lines.reserve(block.size());
+    for (std::size_t i = 0; i < block.size(); ++i) {
+        if (block[i] != '\r') {
+            lines.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(block[i]))));
+        } else if (i + 1 == block.size() || (block[i + 1] != '\n' && block[i + 1] != '\r')) {
+            lines.push_back('\n');
+        }
+    }
+    if (lines.find("_struct_conn.") == std::string::npos &&
+        lines.find("_chem_comp_atom.") == std::string::npos) {
+        return false;
+    }
+    gemmi::cif::Document document;
+    try {
+        document = gemmi::cif::read_memory(lines.data(), lines.size(), "mmCIF", 0);
+    } catch (const std::exception&) {
+        return true;
+    }
+    if (document.blocks.empty()) {
+        return false;
+    }
+    // There can be several, because only a lower-case header starts a block for OEChem, which
+    // then uses the first.
+    gemmi::cif::Block& parsed = document.blocks.front();
+    gemmi::cif::Table components =
+        parsed.find("_chem_comp_atom.", {"comp_id", "atom_id", "type_symbol"});
+    if (components.length() > 0 && components[0].str(0).empty()) {
+        return true;
+    }
+    const bool has_atoms =
+        parsed
+            .find("_atom_site.", {"id", "type_symbol", "label_asym_id", "cartn_x", "cartn_y",
+                                  "cartn_z", "occupancy", "b_iso_or_equiv"})
+            .length() > 0;
+    return !has_atoms && parsed.find("_struct_conn.", {"id", "conn_type_id"}).length() > 0;
+}
+
+/// The part of an mmCIF document before the first block that crashes OEChem, without the control
+/// characters, which OEChem drops as well.
+///
+/// OEChem reads the first block it can and goes on to the next when it cannot. Cutting the
+/// document here keeps the blocks OEChem would try before that one, and turns the crash into an
+/// ordinary failure to read, without having to know which blocks OEChem can read. The cost is an
+/// error for some documents OEChem could read: those with the molecule after a block that has
+/// connections or a component table and that gemmi cannot parse, or after connection rows OEChem
+/// would have passed over, and those whose first component id is null only once the control
+/// characters are gone.
+std::string readable_mmcif(std::string_view text) {
+    constexpr std::string_view HEADER = "data_";
+    std::string cleaned;
+    cleaned.reserve(text.size());
+    for (const char c : text) {
+        if (static_cast<unsigned char>(c) >= ' ' || c == '\t' || c == '\n' || c == '\r') {
+            cleaned.push_back(c);
+        }
+    }
+    const std::string_view document = cleaned;
+    std::size_t begin = 0;
+    while (begin < document.size()) {
+        // Like OEChem, take any line that starts with the header, even one inside a text field.
+        std::size_t end = document.find(HEADER, begin + 1);
+        while (end != std::string_view::npos && document[end - 1] != '\n' &&
+               document[end - 1] != '\r') {
+            end = document.find(HEADER, end + 1);
+        }
+        end = std::min(end, document.size());
+        if (crashes_oechem(document.substr(begin, end - begin))) {
+            cleaned.resize(begin);
+            break;
+        }
+        begin = end;
+    }
+    return cleaned;
 }
 
 } // namespace
@@ -190,7 +298,14 @@ void decode_molecule(std::string_view data, const std::string& mime_type, OEChem
         throw std::invalid_argument("unknown molecule MIME type '" + mime_type + "'");
     }
     const std::string failure = "molecule data could not be read as " + mime_type;
-    if (data.empty()) throw std::invalid_argument(failure);
+    std::string readable;
+    if (format == MoleculeFormat::MMCIF) {
+        readable = readable_mmcif(data);
+        data = readable;
+    }
+    if (data.empty()) {
+        throw std::invalid_argument(failure);
+    }
 
     const StreamSpec spec = stream_spec(format);
     OEChem::oemolistream in;

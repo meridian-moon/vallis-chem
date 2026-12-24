@@ -44,9 +44,9 @@ if ! command -v "$python" >/dev/null 2>&1; then
 fi
 # The interpreter runs after `cd "$repo_root"`, so a relative path (one with a
 # slash; a bare name is looked up on PATH) must be anchored to this directory.
-# A Windows drive path (C:/... or C:\...) is already absolute.
+# A Windows drive path (C:/..., C:\... or drive-relative C:foo) is left as given.
 case $python in
-    /*|[A-Za-z]:/*|[A-Za-z]:\\*) ;;
+    /*|[A-Za-z]:*) ;;
     */*) python="$PWD/$python" ;;
 esac
 

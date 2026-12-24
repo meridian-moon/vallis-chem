@@ -7,6 +7,15 @@
 /// interface, so callers never need Arrow's C++ headers or a matching Arrow
 /// version: any Arrow implementation (pyarrow, polars, nanoarrow, another
 /// Arrow C++) can produce or consume the stream.
+///
+/// The C interface carries no buffer sizes, so a consumer cannot check a
+/// buffer against the length its array claims. A producer whose buffers, or
+/// whose schema metadata's encoded key and value lengths, are shorter than
+/// they claim makes every consumer of its stream (write_table and the batch
+/// types' FromArrow included) read out of bounds: that is undefined
+/// behaviour, as it is in Arrow's C Data Interface. FromArrow rejects what
+/// can be seen without a size (missing buffers, wrong counts, negative or
+/// out-of-range lengths and offsets).
 
 #include "vallis/chem/io/detail/arrow_abi.h"
 

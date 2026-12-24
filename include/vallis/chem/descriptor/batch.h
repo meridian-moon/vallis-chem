@@ -227,6 +227,10 @@ public:
     /// are found by name, so others may sit beside them or in another order, and the
     /// stream may hold any number of record batches. Row identifiers are empty.
     ///
+    /// A producer whose buffers or metadata lengths are shorter than they claim is
+    /// undefined behaviour, as in Arrow's C Data Interface: the stream carries no buffer
+    /// sizes to check against (see io/arrow_stream.h).
+    ///
     /// \throws std::invalid_argument: When the stream is invalid; its schema has no
     ///     \c vallis.descriptor_schema_json metadata ("missing
     ///     vallis.descriptor_schema_json metadata"), no or another

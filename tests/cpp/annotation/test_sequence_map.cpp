@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -193,6 +194,78 @@ TEST(SequenceMap, FromPairsRejectsUnsortedPairs) {
                  std::invalid_argument);
     EXPECT_THROW(sequence_map_from_pairs("r", "A", {{5, rkey("A", 1)}, {4, rkey("A", 2)}}),
                  std::invalid_argument);
+}
+
+TEST(SequenceMap, PairsDeriveOneLetterCodes) {
+    const SequenceMap m = sequence_map_from_pairs("r", "A",
+                                                  {{1, rkey("A", 1, ' ', "ALA")},
+                                                   {2, rkey("A", 2, ' ', "MSE")},
+                                                   {3, rkey("A", 3, ' ', "UNK")}});
+    ASSERT_EQ(m.GetResidues().size(), 3u);
+    EXPECT_EQ(m.GetResidues()[0].code, 'A');
+    EXPECT_EQ(m.GetResidues()[1].code, 'M');
+    EXPECT_EQ(m.GetResidues()[2].code, 'X');
+}
+
+TEST(SequenceMap, JsonMapKeepsStoredCodes) {
+    AnnotationSet s = set_with_reference();
+    s.AddSequenceMap(sequence_map_from_pairs("r", "A", {{1, rkey("A", 1, ' ', "UNK")}}));
+    // A hand-built map may store X for a residue whose name would give another code.
+    std::vector<ConstructResidue> residues = {observed('X', rkey("B", 1, ' ', "ALA"))};
+    const SequenceMap stored("r", "B", "", {{RunType::MATCH, 1, 1, 1}}, residues);
+    s.AddSequenceMap(stored);
+    const AnnotationSet back = from_json(to_json(s));
+    const SequenceMap restored = back.GetSequenceMap("r", "B");
+    EXPECT_EQ(restored.GetResidues()[0].code, 'X');
+    EXPECT_TRUE(restored.SameContent(stored));
+}
+
+TEST(SequenceMap, DuplicateResidueKeyThrows) {
+    std::vector<ConstructResidue> residues = {observed('M', rkey("A", 1)),
+                                              observed('K', rkey("A", 1))};
+    EXPECT_THROW(SequenceMap("r", "A", "", {{RunType::MATCH, 1, 1, 2}}, residues),
+                 std::invalid_argument);
+}
+
+TEST(SequenceMap, PastTheEndReferencePositionIsRejected) {
+    // The reference "MKVLATGHEW" has 10 residues.
+    AnnotationSet s = set_with_reference();
+    std::vector<ConstructResidue> residues = {observed('W', rkey("A", 1))};
+    const SequenceMap past("r", "A", "", {{RunType::MATCH, 11, 1, 1}}, residues);
+    EXPECT_THROW(s.AddSequenceMap(past), std::invalid_argument);
+    // A run that starts inside the reference but ends past it is also rejected.
+    std::vector<ConstructResidue> two = {observed('E', rkey("A", 1)), observed('W', rkey("A", 2))};
+    const SequenceMap overrun("r", "A", "", {{RunType::MATCH, 10, 1, 2}}, two);
+    EXPECT_THROW(s.AddSequenceMap(overrun), std::invalid_argument);
+    EXPECT_TRUE(s.SequenceMaps().empty());
+    const SequenceMap last("r", "A", "", {{RunType::MATCH, 10, 1, 1}}, residues);
+    EXPECT_NO_THROW(s.AddSequenceMap(last));
+}
+
+TEST(SequenceMap, KeyOnAnotherChainIsRejected) {
+    AnnotationSet s = set_with_reference();
+    std::vector<ConstructResidue> residues = {observed('M', rkey("B", 1))};
+    const SequenceMap map("r", "A", "", {{RunType::MATCH, 1, 1, 1}}, residues);
+    try {
+        s.AddSequenceMap(map);
+        FAIL() << "expected std::invalid_argument";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_STREQ(e.what(),
+                     "sequence map construct position 1 has a residue on chain 'B', not 'A'");
+    }
+    EXPECT_TRUE(s.SequenceMaps().empty());
+}
+
+TEST(SequenceMap, PositionNearIntMaxIsRejectedBeforeArithmetic) {
+    AnnotationSet s = set_with_reference();
+    constexpr int INT_MAX_VALUE = std::numeric_limits<int>::max();
+    for (const int begin : {INT_MAX_VALUE, INT_MAX_VALUE - 1}) {
+        std::vector<ConstructResidue> residues = {observed('M', rkey("A", 1)),
+                                                  observed('K', rkey("A", 2))};
+        const SequenceMap map("r", "A", "", {{RunType::MATCH, begin, 1, 2}}, residues);
+        EXPECT_THROW(s.AddSequenceMap(map), std::invalid_argument) << begin;
+    }
+    EXPECT_TRUE(s.SequenceMaps().empty());
 }
 
 TEST(AnnotationSet, MapIdentityIncludesComponent) {

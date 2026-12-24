@@ -44,4 +44,4 @@ target_link_libraries(vallis_chem_health_tests
         GTest::gtest_main
 )
 
-gtest_discover_tests(vallis_chem_health_tests)
+gtest_discover_tests(vallis_chem_health_tests DISCOVERY_TIMEOUT 60)

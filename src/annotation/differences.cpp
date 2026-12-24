@@ -270,8 +270,8 @@ private:
                 ResidueAt(static_cast<int>(differences_[next_].b_begin) + 1);
             const char reference = ReferenceAt(position);
             // X is an unknown residue on either side, so the column says nothing about a
-            // difference: sequence_map_from_pairs gives every construct position X, and a
-            // reference may hold X where its residue is unknown.
+            // difference: sequence_map_from_pairs gives X to a residue whose name has no known
+            // code, and a reference may hold X where its residue is unknown.
             if (residue.code == 'X' || reference == 'X') {
                 continue;
             }
@@ -389,7 +389,10 @@ private:
 
     void AddMissingRun(int first, int last, int size) {
         // A run over the whole construct (nothing observed) starts at position 1, so it is
-        // n_terminal like any other run that does, and it has no anchor.
+        // n_terminal like any other run that does, and it has no anchor. Every other run is
+        // maximal, so the positions on either side of it are observed and give its anchors:
+        // MissingAnnotation::Validate accepts a run without anchors (header annotation makes
+        // them when numbering is not monotonic), so the anchors must come from here.
         const char* segment_position = SEGMENT_INTERNAL;
         if (first == 1) {
             segment_position = SEGMENT_N_TERMINAL;
@@ -442,16 +445,8 @@ std::vector<std::string> annotate_sequence_differences(AnnotationSet& set, const
         throw std::invalid_argument("unknown reference '" + map.GetReferenceId() + "'");
     }
     std::vector<Annotation> annotations = DifferenceWalker(set, map, options).Collect();
-    // Add to a copy and move it in, as Merge does, so a late Add failure (such as exhausted
-    // generated ids) leaves the set unchanged.
-    AnnotationSet staged(set);
-    std::vector<std::string> ids;
-    ids.reserve(annotations.size());
-    for (Annotation& annotation : annotations) {
-        ids.push_back(staged.Add(std::move(annotation)));
-    }
-    set = std::move(staged);
-    return ids;
+    // All or none, so a late failure (such as exhausted generated ids) leaves the set unchanged.
+    return detail::AnnotationSetAccess::AddAll(set, std::move(annotations));
 }
 
 } // namespace vallis::chem::annotation

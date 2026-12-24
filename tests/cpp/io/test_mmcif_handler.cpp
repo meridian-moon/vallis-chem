@@ -20,6 +20,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -80,6 +82,41 @@ private:
     void (*saved_handler_)(int) = SIG_ERR;
     bool capped_ = false;
     std::string error_;
+};
+
+/// An OEThrow handler that counts warnings and throws on each, as a caller's
+/// handler may.
+class ThrowingWarningHandler final : public OESystem::OEErrorHandlerImplBase {
+public:
+    explicit ThrowingWarningHandler(int* calls) : calls_(calls) {}
+    void Msg(unsigned int level, const std::string&) override {
+        if (level != OESystem::OEErrorLevel::Warning) return;
+        ++*calls_;
+        throw std::runtime_error("handler refuses warnings");
+    }
+    OESystem::OEErrorHandlerImplBase* CreateCopy() const override {
+        return new ThrowingWarningHandler(calls_);
+    }
+
+private:
+    int* calls_;
+};
+
+/// Installs a handler on OEThrow for one scope and puts back a copy of the one it
+/// replaced, even when an assertion fails. A copy, because OEThrow deletes the
+/// handler it owned when it is given a new one.
+class ScopedErrorHandler {
+public:
+    explicit ScopedErrorHandler(OESystem::OEErrorHandlerImplBase& handler)
+        : previous_(OESystem::OEThrow.GetHandlerImpl()->CreateCopy()) {
+        OESystem::OEThrow.SetHandlerImpl(&handler, false);
+    }
+    ~ScopedErrorHandler() { OESystem::OEThrow.SetHandlerImpl(previous_.release(), true); }
+    ScopedErrorHandler(const ScopedErrorHandler&) = delete;
+    ScopedErrorHandler& operator=(const ScopedErrorHandler&) = delete;
+
+private:
+    std::unique_ptr<OESystem::OEErrorHandlerImplBase> previous_;
 };
 
 } // namespace
@@ -226,10 +263,10 @@ TEST_F(MmcifHandlerTest, BadBlockResynchronizes) {
     EXPECT_FALSE(src->Position().has_value());
     OEChem::OEGraphMol mol;
     auto r1 = src->TryNext(mol);
-    EXPECT_EQ(r1.status, vallis::chem::io::ReadStatus::RecordError);
+    EXPECT_EQ(r1.status, vallis::chem::io::ReadStatus::RECORD_ERROR);
     EXPECT_TRUE(r1.resynchronized);
-    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::Ok);
-    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::EndOfStream);
+    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::OK);
+    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::END_OF_STREAM);
 }
 
 TEST_F(MmcifHandlerTest, BooleanNextStopsAtBadBlockWithWarning) {
@@ -291,6 +328,40 @@ TEST_F(MmcifHandlerTest, AltLocOnlyModelIsSkippedAndCountedOnce) {
     EXPECT_EQ(count_of(text, "Warning"), 1u) << text;
     EXPECT_NE(text.find("meta"), std::string::npos) << text;
     EXPECT_NE(text.find("1 model"), std::string::npos) << text;
+}
+
+TEST_F(MmcifHandlerTest, DroppingAReaderEarlyWithAThrowingHandlerDoesNotTerminate) {
+    // Block "alt" is skipped while the first record is read, so the destructor owes
+    // the skip warning; the handler throws on it. A destructor is noexcept, so the
+    // exception must not escape.
+    std::string alt = std::string("data_alt\n") + MINIMAL_ATOMS;
+    for (std::size_t line = 0; line < alt.size(); line = alt.find('\n', line) + 1) {
+        const std::size_t end = alt.find('\n', line);
+        const std::size_t at = alt.find(" . ", line);
+        if (at != std::string::npos && at < end) alt.replace(at, 3, " B ");
+        if (end == std::string::npos) break;
+    }
+    const auto path = tmpdir_ / "alt_early.cif";
+    WriteText(path, alt + GoodBlockText() + "data_more\n" + MINIMAL_ATOMS);
+    int calls = 0;
+    ThrowingWarningHandler handler(&calls);
+    {
+        const ScopedErrorHandler scope(handler);
+        auto src = vallis::chem::io::FormatRegistry::Instance()
+                       .Lookup(path.string())
+                       ->MakeReader(path.string(), {});
+        OEChem::OEGraphMol mol;
+        EXPECT_TRUE(src->Next(mol));
+        EXPECT_EQ(calls, 0);
+    }
+    EXPECT_EQ(calls, 1);
+}
+
+TEST_F(MmcifHandlerTest, FormatDescriptionNamesVallisChem) {
+    const auto path = tmpdir_ / "any.cif";
+    EXPECT_EQ(
+        vallis::chem::io::FormatRegistry::Instance().Lookup(path.string())->Info().description,
+        "Macromolecular CIF (vallis-chem native)");
 }
 
 TEST_F(MmcifHandlerTest, ConfigWarningsAreIssuedOncePerReader) {

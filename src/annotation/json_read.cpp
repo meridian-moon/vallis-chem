@@ -402,7 +402,7 @@ ResidueKey read_residue_key(const Json& j, const Path& path) {
     ResidueKey key;
     key.chain = string_field(j, path, "chain", true);
     key.number = int_field(j, path, "number", true);
-    key.insertion_code = char_field(j, path, "insertion_code");
+    key.insertion_code = normalize_insertion_code(char_field(j, path, "insertion_code"));
     key.name = string_field(j, path, "name");
     key.component = string_field(j, path, "component");
     return key;
@@ -449,9 +449,11 @@ Target read_target(const Json& j, const Path& path) {
             target.chain = string_field(j, path, "chain", true);
             target.component = string_field(j, path, "component");
             target.begin_number = int_field(j, path, "begin_number", true);
-            target.begin_insertion_code = char_field(j, path, "begin_insertion_code");
+            target.begin_insertion_code =
+                normalize_insertion_code(char_field(j, path, "begin_insertion_code"));
             target.end_number = int_field(j, path, "end_number", true);
-            target.end_insertion_code = char_field(j, path, "end_insertion_code");
+            target.end_insertion_code =
+                normalize_insertion_code(char_field(j, path, "end_insertion_code"));
             break;
         case TargetForm::REFERENCE_RANGE:
             target.reference_id = string_field(j, path, "reference_id", true);
@@ -612,7 +614,7 @@ SequenceMap read_sequence_map(const Json& j, const Path& path) {
         residue.observed = true;
         residue.key.chain = as_string(item[0], item_path.Index(0));
         residue.key.number = as_int(item[1], item_path.Index(1));
-        residue.key.insertion_code = as_char(item[2], item_path.Index(2));
+        residue.key.insertion_code = normalize_insertion_code(as_char(item[2], item_path.Index(2)));
         residue.key.name = as_string(item[3], item_path.Index(3));
     }
     if (const Json* tags = optional_field(j, "expression_tags")) {

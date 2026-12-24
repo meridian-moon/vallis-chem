@@ -53,6 +53,7 @@
 // Before %import "fingerprint.i", which includes it too, so its support code is
 // emitted here.
 %include "build_in.i"
+%include "common_in.i"
 
 // Schemas are shared between rows, batches and calculators, and the sources
 // are polymorphic, so Python holds both through shared pointers.
@@ -76,17 +77,7 @@
 // std::invalid_argument (bad values, mismatched schemas) becomes ValueError;
 // every other C++ exception becomes RuntimeError. Defined after the imports so
 // this module does not pick up their exception handlers.
-%exception {
-    try {
-        $action
-    } catch (const std::invalid_argument& e) {
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
+VALLIS_DEFAULT_EXCEPTION
 
 // Descriptor computation reads only C++ data, so it runs without the GIL and
 // other Python threads can compute at the same time. Each released function
@@ -94,44 +85,25 @@
 // (a copy that shares the caller's copy-on-write storage, made while the GIL is
 // held, so an append on another thread copies the storage rather than write
 // under the computation), or numpy buffers the package allocated and owns.
-%define VALLIS_DESCRIPTOR_RELEASE_GIL(FUNC)
-%exception FUNC {
-    PyThreadState* _vallis_thread_state = PyEval_SaveThread();
-    try {
-        $action
-        PyEval_RestoreThread(_vallis_thread_state);
-    } catch (const std::invalid_argument& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_ValueError, e.what());
-    } catch (const std::exception& e) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, e.what());
-    } catch (...) {
-        PyEval_RestoreThread(_vallis_thread_state);
-        SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
-    }
-}
-%enddef
-
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::mordred)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::rdkit)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_morgan)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_atom_pair)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_topological_torsion)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::kallisto_atoms)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::kallisto_bonds)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis_descriptor_kallisto_sterimol)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::Source::Compute)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::MordredSource::Compute)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::PropertySource::Compute)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::RDKitSource::Compute)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::Calculator::Compute)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::column_statistics)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::covariance_matrix)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::inverse_covariance_matrix)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::detail::column_statistics_address)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::detail::covariance_matrix_address)
-VALLIS_DESCRIPTOR_RELEASE_GIL(vallis::chem::descriptor::detail::inverse_covariance_matrix_address)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::mordred)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::rdkit)
+VALLIS_RELEASE_GIL(vallis_descriptor_morgan)
+VALLIS_RELEASE_GIL(vallis_descriptor_atom_pair)
+VALLIS_RELEASE_GIL(vallis_descriptor_topological_torsion)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::kallisto_atoms)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::kallisto_bonds)
+VALLIS_RELEASE_GIL(vallis_descriptor_kallisto_sterimol)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::Source::Compute)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::MordredSource::Compute)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::PropertySource::Compute)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::RDKitSource::Compute)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::Calculator::Compute)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::column_statistics)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::covariance_matrix)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::inverse_covariance_matrix)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::detail::column_statistics_address)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::detail::covariance_matrix_address)
+VALLIS_RELEASE_GIL(vallis::chem::descriptor::detail::inverse_covariance_matrix_address)
 
 // ============================================================================
 // Sequence conversion
@@ -313,14 +285,10 @@ VALLIS_OBJECT_VECTOR_IN(vallis::chem::descriptor::SourceEntry, "SourceEntry")
 
 // These accessors return references into their owner; Python gets copies,
 // because a view would dangle once Python collects the owner.
-%define VALLIS_DESCRIPTOR_RETURN_COPY(TYPE)
-%typemap(out) const TYPE& {
-    $result = SWIG_NewPointerObj(new TYPE(*$1), $descriptor(TYPE*), SWIG_POINTER_OWN);
-}
-%enddef
-VALLIS_DESCRIPTOR_RETURN_COPY(vallis::chem::descriptor::Definition)
-VALLIS_DESCRIPTOR_RETURN_COPY(vallis::chem::descriptor::Spec)
-VALLIS_DESCRIPTOR_RETURN_COPY(vallis::chem::descriptor::Value)
+VALLIS_RETURN_COPY(
+    vallis::chem::descriptor::Definition,
+    vallis::chem::descriptor::Spec,
+    vallis::chem::descriptor::Value)
 
 // Value, Selection and the kallisto results are built only by their factories
 // and functions. They have no default constructor, so the wrappers hold

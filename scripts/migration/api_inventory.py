@@ -77,7 +77,7 @@ def clang_command(extra: list[str], header: Path, include_dirs: list[Path]) -> l
     :param include_dirs: Directories for ``-I``.
     :returns: The argument vector.
     """
-    cmd = ["clang++", "-std=c++17", *extra, "-x", "c++-header"]
+    cmd = ["clang++", "-std=c++20", *extra, "-x", "c++-header"]
     for directory in include_dirs:
         cmd.append(f"-I{directory}")
     cmd.append(str(header))
@@ -423,11 +423,16 @@ def cpp_rows(
 
 DEFINE = re.compile(r"#define\s+([A-Za-z_]\w*)")
 LINE_MARKER = re.compile(r'# \d+ "(.*)"')
-IFNDEF = re.compile(r"\s*#\s*ifndef\s+([A-Za-z_]\w*)")
+# Only a bare guard directive counts; a compound condition such as
+# ``#if !defined(X) || X < 2`` tests more than inclusion and X stays public.
+IFNDEF = re.compile(
+    r"\s*#\s*(?:ifndef\s+|if\s+!\s*defined\s*(?:\(\s*|\s+))([A-Za-z_]\w*)"
+    r"(?:\s*\))?\s*(?://.*|/\*.*?\*/\s*)?$"
+)
 
 
 def include_guard(path: Path) -> str | None:
-    """Return the macro a header tests in its leading ``#ifndef``.
+    """Return the macro a header tests in its leading ``#ifndef`` or ``#if !defined(...)``.
 
     :param path: The header.
     :returns: The guard macro, or ``None`` when the header has no ``#ifndef``

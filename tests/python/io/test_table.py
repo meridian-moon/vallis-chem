@@ -1,6 +1,7 @@
 """Tests for Arrow and Parquet table I/O: io.write_table, io.read_table, io.ArrowStream."""
 
 import ctypes
+import gc
 import os
 import re
 import stat
@@ -141,6 +142,22 @@ def test_unknown_extension_is_format_error(tmp_path):
         io.write_table(tmp_path / "a.csv", _fixture_table())
     with pytest.raises(io.FormatError, match=r"\.feather"):
         io.read_table(tmp_path / "a.csv")
+
+
+def test_wrong_extension_leaves_the_producer_unconsumed(tmp_path):
+    class Producer:
+        calls = 0
+
+        def __arrow_c_stream__(self, requested_schema=None):
+            type(self).calls += 1
+            return _fixture_table().__arrow_c_stream__(requested_schema)
+
+    producer = Producer()
+    with pytest.raises(io.FormatError):
+        io.write_table(tmp_path / "x.csv", producer)
+    assert Producer.calls == 0
+    io.write_table(tmp_path / "x.parquet", producer)
+    assert Producer.calls == 1
 
 
 def test_read_of_missing_file_is_file_error(tmp_path):
@@ -352,19 +369,33 @@ def test_requested_schema_with_other_fields_is_value_error(tmp_path):
     assert pa.table(stream).equals(_fixture_table())
 
 
+def _open_fd_count():
+    return len(os.listdir("/dev/fd"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs /dev/fd")
 def test_unconsumed_capsule_is_released(tmp_path):
     path = tmp_path / "a.parquet"
     io.write_table(path, _fixture_table())
+    baseline = _open_fd_count()
     stream = io.read_table(path)
     capsule = stream.__arrow_c_stream__()
     assert not stream.valid()
-    del capsule  # the capsule destructor releases the stream
+    # The open file belongs to the stream now held by the capsule.
+    assert _open_fd_count() > baseline
+    del capsule  # the capsule destructor releases the stream, once
+    gc.collect()
+    assert _open_fd_count() == baseline
     del stream
+    gc.collect()
+    assert _open_fd_count() == baseline
 
 
 # Run in a child process so a regression shows as a timeout, not a hung suite.
 # The writer reads its batches natively from a pipe that a Python thread
-# fills; that thread can only run if write_table released the GIL.
+# fills; that thread can only run if write_table released the GIL. The producer
+# tells the feeder when write_table has started, and the feeder withholds the
+# data until a third thread has run, so the test never waits on a clock.
 _GIL_SCRIPT = r"""
 import os, sys, threading, time
 import pyarrow as pa
@@ -383,13 +414,39 @@ read_fd, write_fd = os.pipe()
 os.write(write_fd, payload[:schema_len])
 reader = pa.ipc.open_stream(pa.OSFile(f"/dev/fd/{read_fd}"))
 
+started = threading.Event()
+stop = threading.Event()
+ticks = 0
+advanced = threading.Event()
+
+def tick():
+    global ticks
+    while not stop.is_set():
+        ticks += 1
+        time.sleep(0)
+
+class Producer:
+    def __arrow_c_stream__(self, requested_schema=None):
+        started.set()
+        return reader.__arrow_c_stream__(requested_schema)
+
 def feed():
-    time.sleep(0.1)
+    started.wait()
+    seen = ticks
+    while ticks == seen:
+        time.sleep(0)
+    advanced.set()
     os.write(write_fd, payload[schema_len:])
     os.close(write_fd)
 
-threading.Thread(target=feed).start()
-io.write_table(sys.argv[1], reader)
+threads = [threading.Thread(target=tick), threading.Thread(target=feed)]
+for thread in threads:
+    thread.start()
+io.write_table(sys.argv[1], Producer())
+stop.set()
+for thread in threads:
+    thread.join()
+assert advanced.is_set()
 assert pa.table(io.read_table(sys.argv[1])).num_rows == 3
 print("ok")
 """

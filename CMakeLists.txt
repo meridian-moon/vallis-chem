@@ -287,6 +287,9 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/structure/mmcif_write_meta.cpp
     src/io/structure/oemol_to.cpp
     src/io/structure/oemol_from.cpp
+    # Serves annotation's write_json as well as write_table, and is listed here, with
+    # its first user.
+    src/detail/file_replace.cpp
 )
 
 set(VALLIS_CHEM_health_SOURCES
@@ -688,6 +691,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/storage_buffer.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/arrow_in.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/build_in.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/common_in.i"
             "${VALLIS_CHEM_SDK_DIR}/swig/"
         COMMAND ${CMAKE_COMMAND} -E make_directory "${VALLIS_CHEM_SDK_DIR}/cmake"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

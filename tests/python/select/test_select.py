@@ -611,15 +611,6 @@ class TestAtomBondSet:
         assert abset.NumAtoms() == 3
         assert abset.NumBonds() == 2
 
-    def test_atom_bond_set_none_is_empty(self):
-        """'none' yields an empty set."""
-        from vallis.chem.select import atom_bond_set
-
-        abset = atom_bond_set(self._propane(), "none")
-        assert abset.IsEmpty()
-        assert abset.NumAtoms() == 0
-        assert abset.NumBonds() == 0
-
     def test_atom_bond_set_internal_bond(self):
         """Both endpoints selected -> the connecting bond is included."""
         from vallis.chem.select import atom_bond_set
@@ -788,3 +779,39 @@ class TestPortAdditions:
             select("not a mol", "all")
         with pytest.raises(TypeError):
             Select(None, "all")
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda mol, select: select.select(mol, None),
+            lambda mol, select: select.count(mol, None),
+            lambda mol, select: select.Select(mol, None),
+            lambda mol, select: select.atom_bond_set(mol, None),
+            lambda mol, select: select.selector_set(mol, None),
+            lambda mol, select: select.parse(None),
+            lambda mol, select: select.parse_selector_set(None),
+            lambda mol, select: select.str_selector_set(mol, None),
+        ],
+        ids=[
+            "select",
+            "count",
+            "Select",
+            "atom_bond_set",
+            "selector_set",
+            "parse",
+            "parse_selector_set",
+            "str_selector_set",
+        ],
+    )
+    def test_none_selection_raises_type_error(self, simple_mol, call):
+        """An explicit None selection is a TypeError in every entry point."""
+        from vallis.chem import select
+
+        with pytest.raises(TypeError, match="selection must not be None"):
+            call(simple_mol, select)
+
+    def test_select_without_a_selection_selects_every_atom(self, simple_mol):
+        """Omitting the selection (unlike passing None) selects every atom."""
+        from vallis.chem.select import Select
+
+        assert oechem.OECount(simple_mol, Select(simple_mol)) == simple_mol.NumAtoms()

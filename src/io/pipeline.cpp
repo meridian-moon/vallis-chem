@@ -47,20 +47,20 @@ public:
     }
 
     ReadResult TryNext(OEChem::OEMolBase& mol) override {
-        // Loop on upstream TryNext(); pass RecordError and EndOfStream through
+        // Loop on upstream TryNext(); pass RECORD_ERROR and END_OF_STREAM through
         // UNCHANGED (including message and resynchronized). Apply the predicate
-        // only on Ok, continuing the loop when the predicate rejects.
+        // only on OK, continuing the loop when the predicate rejects.
         for (;;) {
             ReadResult result = upstream_->TryNext(mol);
-            if (result.status != ReadStatus::Ok) {
-                // Non-Ok: pass through unchanged (EOF or error)
+            if (result.status != ReadStatus::OK) {
+                // Non-OK: pass through unchanged (EOF or error)
                 return result;
             }
             if (pred_(mol)) {
-                // Ok and passes predicate: return it
+                // OK and passes predicate: return it
                 return result;
             }
-            // Ok but rejected by predicate: continue loop
+            // OK but rejected by predicate: continue loop
         }
     }
 
@@ -112,9 +112,9 @@ public:
     }
 
     ReadResult TryNext(OEChem::OEMolBase& mol) override {
-        // Forward upstream TryNext(); apply fn only on Ok; pass non-Ok through unchanged.
+        // Forward upstream TryNext(); apply fn only on OK; pass non-OK through unchanged.
         ReadResult result = upstream_->TryNext(mol);
-        if (result.status == ReadStatus::Ok) {
+        if (result.status == ReadStatus::OK) {
             fn_(mol);
         }
         return result;

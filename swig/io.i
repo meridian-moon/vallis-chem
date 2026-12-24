@@ -49,7 +49,7 @@ using namespace vallis::chem::io;
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _vallis_extract_swig_ptr(item);
+        void* p = _vallis_extract_oescalargrid(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError
@@ -78,7 +78,7 @@ using namespace vallis::chem::io;
             Py_DECREF(keepalive); keepalive = NULL;
             SWIG_exception_fail(SWIG_TypeError, "Expected OEScalarGrid in sequence.");
         }
-        void* p = _vallis_extract_swig_ptr(item);
+        void* p = _vallis_extract_oescalargrid(item);
         if (!p) {
             Py_DECREF(keepalive); keepalive = NULL;
             if (PyErr_Occurred()) SWIG_fail;  // keep the extractor's TypeError
@@ -95,6 +95,12 @@ using namespace vallis::chem::io;
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of the vectors. Each holds a C++
+// iterator into the vector's buffer, which a later append or resize frees.
+// Python then iterates through __getitem__, which bounds-checks every step
+// and returns elements by value. It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "stdint.i"
 %include "exception.i"
@@ -237,7 +243,6 @@ struct ReaderConfig {
     unsigned int format;
     unsigned int iflavor_format;
     unsigned int iflavor;
-    unsigned int num_threads;
     unsigned int conf_test;
 };
 
@@ -245,7 +250,6 @@ struct WriterConfig {
     unsigned int format;
     unsigned int oflavor_format;
     unsigned int oflavor;
-    unsigned int num_threads;
 };
 
 }  // namespace oechem
@@ -552,6 +556,9 @@ _WriterHandle* _open_writer(const std::string& path, const oechem::WriterConfig&
 // Raise FormatError when `path` names a table format. Python's io.read and
 // io.write call it before consulting their plugin registry.
 void _reject_table_path(const std::string& path);
+// Raise FormatError when `path` does not name a table format, as write_table
+// does. Python's io.write_table calls it before consuming the producer.
+void _check_table_path(const std::string& path);
 
 }  // namespace vallis::chem::io
 
@@ -568,6 +575,9 @@ namespace detail {
 // io::write use it; the handles below open files themselves, so they call it
 // too and Python's io.read/io.write point table paths to the table functions.
 void reject_table_path(const std::string& path);
+// Likewise (src/io/table_internal.h): the format an extension names, or nullopt.
+enum class TableFormat { PARQUET, IPC };
+std::optional<TableFormat> table_format(const std::string& path);
 }  // namespace detail
 
 /// The capsule name the fingerprint and descriptor extensions look for.
@@ -707,7 +717,7 @@ public:
     ReadResult TryNextForBuild(OEChem::OEMolBase& mol) {
         if (!source_) return read_end();
         ReadResult result = source_->TryNext(mol);
-        if (result.status != ReadStatus::EndOfStream) ++reported_;
+        if (result.status != ReadStatus::END_OF_STREAM) ++reported_;
         return result;
     }
 
@@ -823,16 +833,16 @@ public:
         std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMCMolBase());
         ReadResult result = handle_.TryNextForBuild(*mol);
         switch (result.status) {
-            case ReadStatus::EndOfStream:
+            case ReadStatus::END_OF_STREAM:
                 return false;
-            case ReadStatus::Ok:
+            case ReadStatus::OK:
                 out.record_index = handle_.RecordIndexForBuild();
                 out.title = mol->GetTitle();
                 out.mol = std::move(mol);
                 out.error.clear();
                 out.ends_input = false;
                 return true;
-            case ReadStatus::RecordError:
+            case ReadStatus::RECORD_ERROR:
                 out.record_index = handle_.RecordIndexForBuild();
                 out.title.clear();
                 out.mol.reset();
@@ -891,6 +901,16 @@ _WriterHandle* _open_writer_with(const std::string& path, const std::any& config
 /// registered for one of them cannot take its paths.
 void _reject_table_path(const std::string& path) {
     detail::reject_table_path(path);
+}
+
+/// Raise FormatError when `path` does not name a table format. It asks the
+/// same C++ function as write_table, so the extension list lives only there.
+void _check_table_path(const std::string& path) {
+    if (!detail::table_format(path)) {
+        throw FormatError("io: '" + path +
+                          "' is not a table file; read_table and write_table accept "
+                          ".parquet, .arrow and .feather");
+    }
 }
 
 /// Create a reader handle for a file path with the handler's default config.
@@ -1729,7 +1749,8 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
         or a row group size that is not positive.
     :raises FormatError: If the extension is not a table extension.
     :raises FileError: If the file cannot be written, or the producer reports
-        an error while streaming.
+        an error while streaming. On POSIX it is also raised after ``path``
+        was replaced when its directory cannot be synced to disk.
 
     Example::
 
@@ -1747,6 +1768,9 @@ def write_table(path, obj, *, compression="zstd", row_group_size=65536):
     if row_group_size <= 0:
         raise ValueError(f"row_group_size must be positive, not {row_group_size}")
     target = _os.fsdecode(path)
+    # Check the path first: the producer's export may consume it, and a wrong
+    # extension must leave it usable.
+    _check_table_path(target)
     _write_table(target, obj.__arrow_c_stream__(), code, row_group_size)
 
 

@@ -759,13 +759,14 @@ class TestExceptions:
         with pytest.raises(io.FormatError):
             list(io.read(str(tmp_path / "bad.xyzzy")))
 
-    def test_missing_file_raises_file_error(self, tmp_path):
+    def test_missing_file_raises_file_error(self, tmp_path, oe_warnings):
         """Reading a nonexistent file raises FileError."""
         from vallis.chem import io
 
         missing = tmp_path / "nonexistent.sdf"
         with pytest.raises(io.FileError, match="unable to open"):
             list(io.read(str(missing)))
+        assert any("Unable to open" in w for w in oe_warnings)
 
     def test_format_error_is_runtime_error(self, tmp_path):
         """FormatError is catchable as RuntimeError (backwards-compat)."""
@@ -892,7 +893,7 @@ class TestExtensionCoverage:
         assert "Warning" not in capfd.readouterr().err
 
     @pytest.mark.parametrize("name", ["out.mmcif", "OUT.MMCIF.gz"])
-    def test_mmcif_writes_mmcif(self, ethanol_mol, tmp_path, name):
+    def test_mmcif_writes_mmcif(self, ethanol_mol, tmp_path, name, oe_warnings):
         """Writing .mmcif produces mmCIF, not the SMILES fallback."""
         from vallis.chem import io
 
@@ -906,6 +907,9 @@ class TestExtensionCoverage:
         ifs.SetFormat(oechem.OEFormat_MMCIF)
         assert [(m.GetTitle(), m.NumAtoms()) for m in ifs.GetOEGraphMols()] == [("ethanol", 3)]
         assert [(m.GetTitle(), m.NumAtoms()) for m in io.read(path)] == [("ethanol", 3)]
+        # OEChem itself cannot set the mmCIF format on the reader above; only
+        # vallis's reader parses the file.
+        assert any("Unable to set unknown read format" in w for w in oe_warnings)
 
 
 def _two_conformer_sdf(path):

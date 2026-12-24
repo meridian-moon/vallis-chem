@@ -12,14 +12,21 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdio>
+#include <functional>
 #include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace vallis::chem::annotation;
+using vallis::chem::annotation::test::chain_a_pdb;
+using vallis::chem::annotation::test::PdbResidue;
+using vallis::chem::annotation::test::read_pdb_text;
 using vallis::chem::annotation::test::read_test_molecule;
+using vallis::chem::annotation::test::seqres_line;
 namespace structure = vallis::chem::io::structure;
 
 namespace {
@@ -475,7 +482,40 @@ TEST(Header, MetalLinksBecomeMetalCoordination) {
     EXPECT_EQ(r.set.OfKind(KIND_CONNECTION, CONNECTION_METAL_COORDINATION).size(), 4U);
 }
 
-TEST(Header, HeaderlessMoleculeAddsNothing) {
+namespace {
+
+/// Redirects OEThrow to a string for the lifetime of the object.
+class ScopedOEThrowCapture {
+public:
+    ScopedOEThrowCapture() { OESystem::OEThrow.SetOutputStream(stream_); }
+    ~ScopedOEThrowCapture() { OESystem::OEThrow.SetOutputStream(OEPlatform::oeerr); }
+    ScopedOEThrowCapture(const ScopedOEThrowCapture&) = delete;
+    ScopedOEThrowCapture& operator=(const ScopedOEThrowCapture&) = delete;
+
+    std::string Text() { return stream_.str(); }
+
+private:
+    OEPlatform::oeosstream stream_;
+};
+
+} // namespace
+
+TEST(Header, HeaderlessMoleculeReturnsEarly) {
+    // No title and no header data at all: from_oemol calls it headerless.
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "c1ccccc1O"));
+    ASSERT_TRUE(structure::from_oemol(mol).meta.headerless);
+    ScopedOEThrowCapture warnings;
+    const Annotated r = annotate(mol);
+    EXPECT_TRUE(r.ids.empty());
+    EXPECT_EQ(r.set.Size(), 0U);
+    EXPECT_TRUE(r.set.References().empty());
+    EXPECT_EQ(warnings.Text(), "");
+}
+
+TEST(Header, TitledLigandWithoutHeaderRecordsAddsNothing) {
+    // An SDF ligand's title makes it not headerless, so the header is read and holds nothing.
+    ASSERT_FALSE(header_of("STI_ideal.sdf").meta.headerless);
     const Annotated r = annotate("STI_ideal.sdf");
     EXPECT_TRUE(r.ids.empty());
     EXPECT_EQ(r.set.Size(), 0U);
@@ -562,6 +602,57 @@ void expect_c_terminal_from_map(const Annotation& a) {
     EXPECT_EQ(reference_range(m).end, 164);
 }
 
+/// The annotations of a PDB-format record of chain A (see chain_a_pdb).
+Annotated annotate_pdb_text(const std::string& pdb) {
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, pdb);
+    return annotate(mol);
+}
+
+/// A SEQRES line for chain A and the REMARK 465 rows of the records.
+std::vector<std::string> seqres_and_missing_lines(
+    const std::vector<std::string>& sequence,
+    const std::vector<structure::MissingResidue>& records) {
+    // io reads the rows only below the exact wwPDB preamble.
+    std::vector<std::string> lines = {
+        seqres_line(sequence),
+        "REMARK 465",
+        "REMARK 465 MISSING RESIDUES",
+        "REMARK 465 THE FOLLOWING RESIDUES WERE NOT LOCATED IN THE",
+        "REMARK 465 EXPERIMENT. (M=MODEL NUMBER; RES=RESIDUE NAME; C=CHAIN",
+        "REMARK 465 IDENTIFIER; SSSEQ=SEQUENCE NUMBER; I=INSERTION CODE.)",
+        "REMARK 465",
+        "REMARK 465   M RES C SSSEQI"};
+    for (const structure::MissingResidue& record : records) {
+        const std::string model = record.model == 0 ? "" : std::to_string(record.model);
+        std::array<char, 48> line{};
+        std::snprintf(line.data(), line.size(), "REMARK 465 %3s %3s A %5d%c", model.c_str(),
+                      record.res.name.c_str(), record.res.seq_num, record.res.icode);
+        lines.emplace_back(line.data());
+    }
+    return lines;
+}
+
+/// The (begin, end) entity positions of each residues MissingAnnotation, in order; (0, 0) for one
+/// placed by numbering.
+std::vector<std::pair<int, int>> missing_ranges(const AnnotationSet& set) {
+    std::vector<std::pair<int, int>> ranges;
+    for (const Annotation& a : set.OfKind(KIND_MISSING, MISSING_RESIDUES)) {
+        const Target range = reference_range(a);
+        ranges.emplace_back(range.begin, range.end);
+    }
+    return ranges;
+}
+
+/// The lengths of the residues MissingAnnotations, in order.
+std::vector<int> missing_lengths(const AnnotationSet& set) {
+    std::vector<int> lengths;
+    for (const Annotation& a : set.OfKind(KIND_MISSING, MISSING_RESIDUES)) {
+        lengths.push_back(MissingAnnotation::FromAnnotation(a).GetLength());
+    }
+    return lengths;
+}
+
 } // namespace
 
 TEST(Header, MissingRecordsMatchingTheMapUseIt) {
@@ -601,20 +692,252 @@ TEST(Header, MissingRecordsOfAnotherModelFollowThatModel) {
     expect_n_terminal_from_records(missing[1]);
 }
 
-TEST(Header, IdenticalGapsOfSeveralModelsAreNotRepeated) {
-    // Models 2 and 3 repeat model 1's gap: model 1 uses the map, the others the records, and
-    // the two record-placed runs are the same annotation.
+TEST(Header, RepeatedGapsOfLaterModelsAreNotDuplicated) {
+    // Models 2 and 3 repeat model 1's missing residues and missing atoms. Model 1's gap is
+    // placed by the map; the repeats, which numbering would place without a reference range,
+    // add nothing.
+    structure::Structure s = header_of("mmcif/1l63.cif.gz");
+    s.missing_residues.clear();
+    s.missing_atoms.clear();
+    for (const int model : {1, 2, 3}) {
+        s.missing_residues.push_back(missing_record(model, 163, "ASN"));
+        s.missing_residues.push_back(missing_record(model, 164, "LEU"));
+        structure::MissingAtoms atoms;
+        atoms.model = model;
+        atoms.res = {"A", 16, ' ', "LYS"};
+        atoms.atoms = {"CD", "CE", "NZ"};
+        s.missing_atoms.push_back(atoms);
+    }
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    const structure::Structure back = structure::from_oemol(mol);
+    ASSERT_EQ(back.missing_residues.size(), 6U);
+    ASSERT_EQ(back.missing_atoms.size(), 3U);
+    EXPECT_EQ(back.missing_atoms[2].model, 3);
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 1U);
+    expect_c_terminal_from_map(missing[0]);
+    const std::vector<Annotation> atoms = r.set.OfKind(KIND_MISSING, MISSING_ATOMS);
+    ASSERT_EQ(atoms.size(), 1U);
+    const MissingAnnotation m = MissingAnnotation::FromAnnotation(atoms[0]);
+    EXPECT_EQ(subjects(m).at(0).residue.number, 16);
+    EXPECT_EQ(m.GetAtomNames(), (std::vector<std::string>{"CD", "CE", "NZ"}));
+}
+
+TEST(Header, GapsSharedWithAPartlyDifferentModelAreNotDuplicated) {
+    // 1L63 without residues 50 and 51, so the map has two gaps: 50-51 and 163-164. Model 1 lists
+    // both, model 2 only the second, and model 3 the first beside a gap of its own before A 1.
+    OEChem::OEMol source;
+    read_test_molecule(source, "mmcif/1l63.cif.gz");
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = source.GetAtoms(); atom; ++atom) {
+        const int number = OEChem::OEAtomGetResidue(&*atom).GetResidueNumber();
+        if (number == 50 || number == 51) {
+            source.DeleteAtom(&*atom);
+        }
+    }
+    structure::Structure s = structure::from_oemol(source);
+    const std::string name_50 = s.entities.at(0).sequence.at(49);
+    const std::string name_51 = s.entities.at(0).sequence.at(50);
+    s.missing_residues = {missing_record(1, 50, name_50), missing_record(1, 51, name_51),
+                          missing_record(1, 163, "ASN"),  missing_record(1, 164, "LEU"),
+                          missing_record(2, 163, "ASN"),  missing_record(2, 164, "LEU"),
+                          missing_record(3, -1, "GLY"),   missing_record(3, 0, "SER"),
+                          missing_record(3, 50, name_50), missing_record(3, 51, name_51)};
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    ASSERT_EQ(structure::from_oemol(mol).missing_residues.size(), 10U);
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 3U);
+    const MissingAnnotation internal = MissingAnnotation::FromAnnotation(missing[0]);
+    EXPECT_EQ(internal.GetSegmentPosition(), SEGMENT_INTERNAL);
+    EXPECT_EQ(reference_range(internal).begin, 50);
+    EXPECT_EQ(reference_range(internal).end, 51);
+    EXPECT_EQ(internal.Anchors().size(), 2U);
+    expect_c_terminal_from_map(missing[1]);
+    expect_n_terminal_from_records(missing[2]);
+}
+
+TEST(Header, ALongerGapOfALaterModelIsItsOwnGap) {
+    // Model 2's run holds one residue more than model 1's, so it is a different gap.
     const Annotated r =
         annotate_1l63_with_missing({missing_record(1, 163, "ASN"), missing_record(1, 164, "LEU"),
                                     missing_record(2, 163, "ASN"), missing_record(2, 164, "LEU"),
-                                    missing_record(3, 163, "ASN"), missing_record(3, 164, "LEU")});
+                                    missing_record(2, 165, "GLY")});
     const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
     ASSERT_EQ(missing.size(), 2U);
     expect_c_terminal_from_map(missing[0]);
-    const MissingAnnotation other = MissingAnnotation::FromAnnotation(missing[1]);
-    EXPECT_EQ(other.GetSegmentPosition(), SEGMENT_C_TERMINAL);
-    EXPECT_EQ(other.GetLength(), 2);
-    EXPECT_EQ(reference_range(other).reference_id, "");
+    EXPECT_EQ(MissingAnnotation::FromAnnotation(missing[1]).GetLength(), 3);
+}
+
+TEST(Header, EqualLengthGapsBetweenTheSameFlanksAreBothKept) {
+    // A nucleic-acid chain in PDB format has no map, so numbering places 11-12 and 15-16. Both
+    // are two residues between A 10 and A 20 and differ only in their numbers.
+    const Annotated r = annotate_pdb_text(chain_a_pdb(
+        seqres_and_missing_lines({"DA", "DC", "DG", "DT", "DA", "DC"},
+                                 {missing_record(0, 11, "DC"), missing_record(0, 12, "DG"),
+                                  missing_record(0, 15, "DT"), missing_record(0, 16, "DA")}),
+        {{"DA", 10}, {"DC", 20}}));
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 2U);
+    for (const Annotation& a : missing) {
+        const MissingAnnotation m = MissingAnnotation::FromAnnotation(a);
+        EXPECT_EQ(m.GetSegmentPosition(), SEGMENT_INTERNAL);
+        EXPECT_EQ(m.GetLength(), 2);
+        ASSERT_EQ(m.Anchors().size(), 2U);
+        EXPECT_EQ(m.Anchors()[0].atom.residue.number, 10);
+        EXPECT_EQ(m.Anchors()[1].atom.residue.number, 20);
+    }
+}
+
+TEST(Header, EqualLengthGapsOfDifferentModelsAreBothKept) {
+    // Three models read as one molecule: model 1 observes every residue, so the gaps of models 2
+    // (2-3) and 3 (6-7) enclose no residue of the molecule and get no anchors.
+    const std::vector<std::string> sequence = {"ALA", "GLY", "SER", "THR",
+                                               "LEU", "VAL", "ALA", "GLY"};
+    std::vector<PdbResidue> observed;
+    observed.reserve(sequence.size());
+    for (std::size_t i = 0; i < sequence.size(); ++i) {
+        observed.push_back({sequence[i], static_cast<int>(i) + 1});
+    }
+    const Annotated r = annotate_pdb_text(
+        chain_a_pdb(seqres_and_missing_lines(
+                        sequence, {missing_record(2, 2, "GLY"), missing_record(2, 3, "SER"),
+                                   missing_record(3, 6, "VAL"), missing_record(3, 7, "ALA")}),
+                    observed, 3));
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 2U);
+    for (const Annotation& a : missing) {
+        const MissingAnnotation m = MissingAnnotation::FromAnnotation(a);
+        EXPECT_EQ(m.GetLength(), 2);
+        EXPECT_TRUE(m.Anchors().empty());
+    }
+}
+
+TEST(Header, AGapTheMapPlacesIsAddedOnceWhateverTheRecordOrder) {
+    // Model 2's records come before model 1's; numbering alone would place them first.
+    const Annotated later =
+        annotate_1l63_with_missing({missing_record(2, 163, "ASN"), missing_record(2, 164, "LEU"),
+                                    missing_record(1, 163, "ASN"), missing_record(1, 164, "LEU")});
+    const std::vector<Annotation> missing = later.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 1U);
+    expect_c_terminal_from_map(missing[0]);
+
+    // Records without a model number and records of model 1 both match the map.
+    const Annotated both =
+        annotate_1l63_with_missing({missing_record(0, 163, "ASN"), missing_record(0, 164, "LEU"),
+                                    missing_record(1, 163, "ASN"), missing_record(1, 164, "LEU")});
+    const std::vector<Annotation> once = both.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(once.size(), 1U);
+    expect_c_terminal_from_map(once[0]);
+}
+
+TEST(Header, PartialUnnumberedRecordsDoNotRepeatTheMapsGaps) {
+    // The map has the gaps 2-3 and 6-7. Model 1's records list both and match it; the records
+    // without a model number list only some of them, so numbering alone would place those.
+    const std::vector<std::string> sequence = {"ALA", "GLY", "SER", "THR",
+                                               "LEU", "VAL", "ALA", "GLY"};
+    const std::vector<PdbResidue> observed = {{"ALA", 1}, {"THR", 4}, {"LEU", 5}, {"GLY", 8}};
+    const auto records_of = [&](int model, const std::vector<int>& numbers) {
+        std::vector<structure::MissingResidue> records;
+        records.reserve(numbers.size());
+        for (const int number : numbers) {
+            records.push_back(
+                missing_record(model, number, sequence.at(static_cast<std::size_t>(number) - 1)));
+        }
+        return records;
+    };
+    // The last list holds one residue of a gap: with no model number it is still model 1's gap.
+    for (const std::vector<int>& numbers : std::vector<std::vector<int>>{{2, 3}, {6, 7}, {3}}) {
+        for (const bool partial_first : {true, false}) {
+            SCOPED_TRACE(std::to_string(numbers.front()) + (partial_first ? " first" : " last"));
+            const std::vector<structure::MissingResidue> partial = records_of(0, numbers);
+            const std::vector<structure::MissingResidue> complete = records_of(1, {2, 3, 6, 7});
+            std::vector<structure::MissingResidue> records = partial_first ? partial : complete;
+            const auto& rest = partial_first ? complete : partial;
+            records.insert(records.end(), rest.begin(), rest.end());
+            const Annotated r = annotate_pdb_text(
+                chain_a_pdb(seqres_and_missing_lines(sequence, records), observed));
+            EXPECT_EQ(missing_ranges(r.set), (std::vector<std::pair<int, int>>{{2, 3}, {6, 7}}));
+            EXPECT_EQ(missing_lengths(r.set), (std::vector<int>{2, 2}));
+        }
+    }
+}
+
+TEST(Header, MapGapsThatNumberingJoinsOrSplitsAreNotRepeated) {
+    // THR A 1001 sits between two gaps numbered 2-3 and 4-5, which numbering alone reads as one
+    // run; the gap after TRP A 8 is numbered 9 and 20, which numbering reads as two.
+    const std::vector<std::string> sequence = {"ALA", "GLY", "SER", "THR", "LEU",
+                                               "VAL", "TRP", "PHE", "TYR"};
+    const std::vector<PdbResidue> observed = {{"ALA", 1}, {"THR", 1001}, {"TRP", 8}};
+    const std::vector<structure::MissingResidue> complete = {
+        missing_record(1, 2, "GLY"), missing_record(1, 3, "SER"), missing_record(1, 4, "LEU"),
+        missing_record(1, 5, "VAL"), missing_record(1, 9, "PHE"), missing_record(1, 20, "TYR")};
+    const std::vector<std::pair<int, int>> gaps = {{2, 3}, {5, 6}, {8, 9}};
+    // Records without a model number and records of model 2 (which has its own copy of the
+    // coordinates) each list the first and last gap only.
+    for (const int model : {0, 2}) {
+        for (const bool partial_first : {true, false}) {
+            SCOPED_TRACE(std::to_string(model) + (partial_first ? " first" : " last"));
+            const std::vector<structure::MissingResidue> partial = {
+                missing_record(model, 2, "GLY"), missing_record(model, 3, "SER"),
+                missing_record(model, 9, "PHE"), missing_record(model, 20, "TYR")};
+            std::vector<structure::MissingResidue> records = partial_first ? partial : complete;
+            const auto& rest = partial_first ? complete : partial;
+            records.insert(records.end(), rest.begin(), rest.end());
+            const Annotated r = annotate_pdb_text(
+                chain_a_pdb(seqres_and_missing_lines(sequence, records), observed, 2));
+            EXPECT_EQ(missing_ranges(r.set), gaps);
+        }
+    }
+}
+
+TEST(Header, AMissingPositionListedUnderTwoNamesCountsOnce) {
+    // Microheterogeneity: residue 3 is listed as SER and as THR, inside the one gap 2-4.
+    const std::vector<std::string> sequence = {"ALA", "GLY", "SER", "THR", "LEU"};
+    const std::vector<PdbResidue> observed = {{"ALA", 1}, {"LEU", 5}};
+    const Annotated variants = annotate_pdb_text(
+        chain_a_pdb(seqres_and_missing_lines(
+                        sequence, {missing_record(0, 2, "GLY"), missing_record(0, 3, "SER"),
+                                   missing_record(0, 3, "THR"), missing_record(0, 4, "THR")}),
+                    observed));
+    EXPECT_EQ(missing_lengths(variants.set), (std::vector<int>{3}));
+
+    // Residues 3 and 3A share a number but not an insertion code, so they are two residues.
+    structure::MissingResidue inserted = missing_record(0, 3, "THR");
+    inserted.res.icode = 'A';
+    const Annotated insertion = annotate_pdb_text(
+        chain_a_pdb(seqres_and_missing_lines(
+                        sequence, {missing_record(0, 2, "GLY"), missing_record(0, 3, "SER"),
+                                   inserted, missing_record(0, 4, "THR")}),
+                    observed));
+    EXPECT_EQ(missing_lengths(insertion.set), (std::vector<int>{4}));
+}
+
+TEST(Header, MissingAtomsOfTwoNamesAtOnePositionAreBothKept) {
+    // Microheterogeneity: ASP 16 and ASN 16 lack the same atom, and model 2 repeats ASP 16.
+    structure::Structure s = header_of("mmcif/1l63.cif.gz");
+    s.missing_atoms.clear();
+    const std::vector<std::pair<int, std::string>> records = {{1, "ASP"}, {1, "ASN"}, {2, "ASP"}};
+    for (const auto& [model, name] : records) {
+        structure::MissingAtoms atoms;
+        atoms.model = model;
+        atoms.res = {"A", 16, ' ', name};
+        atoms.atoms = {"CG"};
+        s.missing_atoms.push_back(atoms);
+    }
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    ASSERT_EQ(structure::from_oemol(mol).missing_atoms.size(), 3U);
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> atoms = r.set.OfKind(KIND_MISSING, MISSING_ATOMS);
+    ASSERT_EQ(atoms.size(), 2U);
+    EXPECT_EQ(subjects(atoms[0]).at(0).residue.name, "ASP");
+    EXPECT_EQ(subjects(atoms[1]).at(0).residue.name, "ASN");
 }
 
 TEST(Header, IncompleteMissingRecordsUseTheRecords) {
@@ -661,6 +984,74 @@ TEST(Header, NucleicAcidEntitiesGetReferencesForBothFormats) {
     EXPECT_TRUE(pdb.set.GetSequenceMaps("entity:1").empty());
 }
 
+namespace {
+
+/// 1BNA (entity 1: DC DG DC DG DA DA DT DT DC DG DC DG, strands A and B) with no polymer type,
+/// as PDB-format records give, and each residue name of the entity and its strands replaced by
+/// ``rename(entity position, name)``.
+Annotated annotate_untyped_1bna(const std::function<std::string(int, const std::string&)>& rename) {
+    structure::Structure s = header_of("mmcif/1bna.cif.gz");
+    structure::Entity& entity = s.entities.at(0);
+    entity.polymer_type.clear();
+    for (std::size_t i = 0; i < entity.sequence.size(); ++i) {
+        entity.sequence[i] = rename(static_cast<int>(i) + 1, entity.sequence[i]);
+    }
+    for (structure::Model& model : s.models) {
+        for (structure::Chain& chain : model.chains) {
+            for (structure::Residue& residue : chain.residues) {
+                if (residue.entity_id == entity.id && residue.label_seq_id) {
+                    residue.name = rename(*residue.label_seq_id, residue.name);
+                }
+            }
+        }
+    }
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol);
+    const structure::Structure back = structure::from_oemol(mol);
+    EXPECT_TRUE(back.entities.at(0).polymer_type.empty());
+    EXPECT_TRUE(back.meta.labels_derived.empty());
+    EXPECT_TRUE(back.modres.empty());
+    return annotate(mol);
+}
+
+/// The one-letter codes of a sequence map's construct.
+std::string map_codes(const SequenceMap& map) {
+    std::string codes;
+    for (const ConstructResidue& residue : map.GetResidues()) {
+        codes.push_back(residue.code);
+    }
+    return codes;
+}
+
+} // namespace
+
+TEST(Header, DnaEntityWithModifiedBaseWithoutModresIsNucleic) {
+    // 5CM (a methylated DC) at entity position 1 has no MODRES and no nucleotide code, so not
+    // every residue is a nucleotide; most are, and the entity stays nucleic.
+    const Annotated r = annotate_untyped_1bna([](int position, const std::string& name) {
+        return position == 1 ? std::string("5CM") : name;
+    });
+    ASSERT_TRUE(r.set.HasReference("entity:1"));
+    EXPECT_EQ(r.set.GetReference("entity:1").sequence, "XGCGAATTCGCG");
+    ASSERT_TRUE(r.set.HasSequenceMap("entity:1", "A"));
+    const SequenceMap map = r.set.GetSequenceMap("entity:1", "A");
+    EXPECT_EQ(map_codes(map), "XGCGAATTCGCG");
+    ResidueKey key;
+    ASSERT_TRUE(map.ReferenceToResidue(1, key));
+    EXPECT_EQ(key.name, "5CM");
+}
+
+TEST(Header, RnaNamesAreNucleic) {
+    // The RNA names A, C, G and U, with no polymer type to say so.
+    const Annotated r = annotate_untyped_1bna([](int, const std::string& name) {
+        return name == "DT" ? std::string("U") : name.substr(1);
+    });
+    ASSERT_TRUE(r.set.HasReference("entity:1"));
+    EXPECT_EQ(r.set.GetReference("entity:1").sequence, "CGCGAAUUCGCG");
+    ASSERT_TRUE(r.set.HasSequenceMap("entity:1", "B"));
+    EXPECT_EQ(map_codes(r.set.GetSequenceMap("entity:1", "B")), "CGCGAAUUCGCG");
+}
+
 TEST(Header, SymmetryRelatedConnectionsAreSkipped) {
     // 1L63 has one covalent link in the asymmetric unit; add copies whose partner is a symmetry
     // mate, which no atom target can express.
@@ -688,8 +1079,7 @@ TEST(Header, SymmetryRelatedConnectionsAreSkipped) {
 TEST(Header, AnnotationsResolveAgainstTheSameMolecule) {
     // Every committed fixture OEChem reads, except 1aon_trim.pdb.gz, whose coordinates were cut
     // down without its header. What stays unresolved is listed: variants on references the set
-    // does not hold, and 1AHO's disulfide between the B locations, which the default reader
-    // drops.
+    // does not hold.
     struct Case {
         const char* file;
         std::vector<std::string> unresolved;
@@ -698,7 +1088,7 @@ TEST(Header, AnnotationsResolveAgainstTheSameMolecule) {
     const std::vector<Case> cases{
         {"mmcif/1a14.cif.gz", none},
         {"mmcif/1a14.pdb.gz", none},
-        {"mmcif/1aho.cif.gz", {"a9 t0: no atom A:12.SG[B]", "a9 t1: no atom A:63.SG[B]"}},
+        {"mmcif/1aho.cif.gz", none},
         {"mmcif/1aho.pdb.gz", none},
         {"mmcif/1bna.cif.gz", none},
         {"mmcif/1bna.pdb.gz", none},
@@ -748,5 +1138,72 @@ TEST(Header, AnnotationsResolveAgainstTheSameMolecule) {
                                  ": " + target.reason);
         }
         EXPECT_EQ(unresolved, c.unresolved) << c.file;
+    }
+}
+
+TEST(Header, DisulfideOnAnAbsentAltLocIsSkipped) {
+    // 1AHO's mmCIF header has a disulfide between the B locations of 12 and 63; the default
+    // reader keeps only location A, so the record has no atoms to resolve to.
+    OEChem::OEMol mol;
+    read_test_molecule(mol, "mmcif/1aho.cif.gz");
+    const Annotated r = annotate(mol);
+    for (const Annotation& connection : r.set.OfKind(KIND_CONNECTION)) {
+        for (const Target& t : connection.GetTargets()) {
+            EXPECT_NE(t.atom.alt_loc, 'B') << connection.GetId();
+        }
+    }
+    // The record on the A locations is real and stays.
+    bool found_a_a = false;
+    for (const Annotation& connection : r.set.OfKind(KIND_CONNECTION)) {
+        const std::vector<Target> targets = connection.GetTargets();
+        found_a_a = found_a_a ||
+                    (targets.size() == 2 && targets[0].atom.alt_loc == 'A' &&
+                     targets[1].atom.alt_loc == 'A' && targets[0].atom.atom_name == "SG" &&
+                     targets[1].atom.atom_name == "SG" && targets[0].atom.residue.number == 12 &&
+                     targets[1].atom.residue.number == 63);
+    }
+    EXPECT_TRUE(found_a_a);
+    ResolveOptions strict;
+    strict.strict = true;
+    EXPECT_NO_THROW(resolve(r.set, mol, strict));
+}
+
+TEST(Header, ConnectionOnALowerCaseAltLocIsKeptAsRead) {
+    // Alternate locations are not case-folded: the molecule keeps 'a' as read, so a header
+    // connection on 'a' must keep it too or it would be taken for an absent location.
+    structure::Structure s = header_of("mmcif/1l63.cif.gz");
+    ASSERT_EQ(s.connections.size(), 1U);
+    structure::Connection& link = s.connections[0];
+    for (structure::ConnPartner* partner : {&link.p1, &link.p2}) {
+        partner->alt_loc = 'a';
+        bool changed = false;
+        for (structure::Chain& chain : s.models[0].chains) {
+            for (structure::Residue& residue : chain.residues) {
+                if (chain.auth_id != partner->res.chain ||
+                    residue.seq_num != partner->res.seq_num) {
+                    continue;
+                }
+                for (structure::Atom& atom : residue.atoms) {
+                    if (atom.name == partner->atom) {
+                        atom.alt_loc = 'a';
+                        changed = true;
+                    }
+                }
+            }
+        }
+        ASSERT_TRUE(changed) << partner->res.chain << partner->res.seq_num << partner->atom;
+    }
+    OEChem::OEMol mol;
+    structure::to_oemol(s, 0, mol, OEChem::OEIFlavor::MMCIF::ALTLOC);
+
+    const Annotated r = annotate(mol);
+    const std::vector<Annotation> connections = r.set.OfKind(KIND_CONNECTION);
+    ASSERT_EQ(connections.size(), 1U);
+    for (const Target& t : connections[0].GetTargets()) {
+        EXPECT_EQ(t.atom.alt_loc, 'a');
+    }
+    // Only the connection is checked: 1L63's reference-range annotations have no sequence map.
+    for (const UnresolvedTarget& target : resolve(r.set, mol).Unresolved()) {
+        EXPECT_NE(target.annotation_id, connections[0].GetId()) << target.reason;
     }
 }
