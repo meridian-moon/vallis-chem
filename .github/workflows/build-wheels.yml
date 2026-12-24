@@ -69,6 +69,15 @@ jobs:
           fi
           echo "tag=$tag" >> $GITHUB_OUTPUT
 
+      # VallisArrow.cmake rebuilds a prefix that another compiler version filled.
+      # The version is part of the cache key, because a key that still hit would
+      # keep the new build from being saved.
+      - name: Read the compiler version
+        id: compiler
+        run: |
+          version=$("$CC" -dumpfullversion)
+          echo "version=gcc-$version" >> "$GITHUB_OUTPUT"
+
       # On a hit the prefix holds the pinned Arrow and VallisArrow.cmake skips
       # the Arrow build; on a miss the wheel build fills the prefix and the
       # post step saves it.
@@ -76,7 +85,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.ARROW_PREFIX }}
-          key: arrow-${{ runner.os }}-${{ matrix.arch }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
+          key: arrow-${{ runner.os }}-${{ matrix.arch }}-${{ steps.compiler.outputs.version }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
 
       - name: Setup Python environment
         run: |
@@ -93,7 +102,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! python scripts/check_openeye_version.py pin "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -188,7 +197,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           /opt/testenv/bin/pip install pytest dist/vallis_chem-*.whl
-          /opt/testenv/bin/python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          /opt/testenv/bin/python scripts/check_openeye_version.py installed "${{ vars.OPENEYE_VERSION }}"
           /opt/testenv/bin/python scripts/check_wheel.py linking vallis.chem
           # The alias-cache test skips when patchelf or readelf is missing;
           # here both cases (liboechem and liboemolprop) must run and pass,
@@ -201,6 +210,14 @@ jobs:
             exit 1
           fi
           VALLIS_CHEM_CHECK_INSTALLED=1 /opt/testenv/bin/python -m pytest tests/python/ -v
+
+      # No job runs the C++ tests, so this is where the hiding of Arrow's
+      # symbols on Linux is checked, on the library that users install.
+      - name: Check exported symbols
+        run: |
+          package=$(/opt/testenv/bin/python -c \
+            "import importlib.util as u; print(u.find_spec('vallis.chem').submodule_search_locations[0])")
+          /opt/testenv/bin/python scripts/check_exported_symbols.py "$package/libvallis_chem.so"
 
       - name: List built artifacts
         run: |
@@ -255,6 +272,18 @@ jobs:
           fi
           echo "tag=$tag" >> $GITHUB_OUTPUT
 
+      # VallisArrow.cmake rebuilds a prefix that another compiler version filled.
+      # The version is part of the cache key, because a key that still hit would
+      # keep the new build from being saved.
+      - name: Read the compiler version
+        id: compiler
+        run: |
+          clang=$(clang --version)
+          xcode=$(xcodebuild -version)
+          # A cache key may hold no commas; spaces, parentheses and newlines go too.
+          version=$(printf '%s-%s' "${clang%%$'\n'*}" "$xcode" | tr -cs 'A-Za-z0-9.' '-')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       # On a hit the prefix holds the pinned Arrow and VallisArrow.cmake skips
       # the Arrow build; on a miss the wheel build fills the prefix and the
       # post step saves it. The path is fixed, outside the build tree, so the
@@ -263,7 +292,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/vallis-arrow
-          key: arrow-${{ runner.os }}-arm64-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
+          key: arrow-${{ runner.os }}-arm64-${{ steps.compiler.outputs.version }}-macos${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
 
       - name: Validate configuration
         run: |
@@ -271,7 +300,7 @@ jobs:
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! python scripts/check_openeye_version.py pin "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -356,7 +385,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           "$RUNNER_TEMP/testenv/bin/pip" install pytest dist/vallis_chem-*.whl
-          "$RUNNER_TEMP/testenv/bin/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          "$RUNNER_TEMP/testenv/bin/python" scripts/check_openeye_version.py installed "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/bin/python" scripts/check_wheel.py linking vallis.chem
           # The alias-cache test skips when install_name_tool, codesign or
           # otool is missing; here both cases (liboechem and liboemolprop)
@@ -421,13 +450,53 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           python -m pip install scikit-build-core ninja cmake build swig
 
+      - name: Read the Arrow tag
+        id: arrow
+        run: |
+          tag=$(sed -n 's/^set(VALLIS_ARROW_TAG "\(.*\)")$/\1/p' cmake/VallisArrow.cmake)
+          if [ -z "$tag" ]; then
+            echo "::error::no VALLIS_ARROW_TAG in cmake/VallisArrow.cmake"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      # VallisArrow.cmake rebuilds a prefix that another compiler version filled.
+      # The version is part of the cache key, because a key that still hit would
+      # keep the new build from being saved.
+      - name: Read the compiler version
+        id: compiler
+        run: |
+          # cl prints its banner on stderr, and may exit non-zero without input.
+          banner=$(cl 2>&1) || true
+          version=$(sed -n 's/^.* Version \([0-9][0-9.]*\) .*$/\1/p' <<< "$banner")
+          if [ -z "$version" ]; then
+            echo "$banner"
+            echo "::error::cannot read the MSVC version from cl's banner"
+            exit 1
+          fi
+          echo "version=msvc-$version" >> "$GITHUB_OUTPUT"
+
+      # Forward slashes, because scikit-build-core splits CMAKE_ARGS by shell
+      # rules, which drop the backslashes of a Windows path.
+      - name: Choose the Arrow prefix
+        run: echo "ARROW_PREFIX=${RUNNER_TEMP//\\//}/vallis-arrow" >> "$GITHUB_ENV"
+
+      # On a hit the prefix holds the pinned Arrow and VallisArrow.cmake skips
+      # the Arrow build; on a miss the wheel build fills the prefix and the
+      # post step saves it.
+      - name: Cache the Arrow build
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.ARROW_PREFIX }}
+          key: arrow-${{ runner.os }}-x64-${{ steps.compiler.outputs.version }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
+
       - name: Validate configuration
         run: |
           errors=0
           if [ -z "${{ vars.OPENEYE_VERSION }}" ]; then
             echo "::error::GitHub variable OPENEYE_VERSION is not set"
             errors=1
-          elif ! grep -Eq '^2026\.1(\.(0|[1-9][0-9]*))?$' <<< "${{ vars.OPENEYE_VERSION }}"; then
+          elif ! python scripts/check_openeye_version.py pin "${{ vars.OPENEYE_VERSION }}"; then
             echo "::error::OPENEYE_VERSION must be a 2026.1 release, got ${{ vars.OPENEYE_VERSION }}"
             errors=1
           fi
@@ -484,6 +553,9 @@ jobs:
           python -c "from openeye import oechem; print('OpenEye version:', oechem.OEToolkitsGetRelease())"
 
       - name: Build wheel
+        env:
+          # scikit-build-core appends CMAKE_ARGS to its CMake command line.
+          CMAKE_ARGS: -DVALLIS_ARROW_PREFIX=${{ env.ARROW_PREFIX }}
         run: |
           python scripts/build_python.py \
             --openeye-root "${OPENEYE_ROOT}" \
@@ -533,7 +605,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           "$RUNNER_TEMP/testenv/Scripts/pip" install pytest dist/vallis_chem-*.whl
-          "$RUNNER_TEMP/testenv/Scripts/python" -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_openeye_version.py installed "${{ vars.OPENEYE_VERSION }}"
           "$RUNNER_TEMP/testenv/Scripts/python" scripts/check_wheel.py linking vallis.chem
           VALLIS_CHEM_CHECK_INSTALLED=1 "$RUNNER_TEMP/testenv/Scripts/python" -m pytest tests/python/ -v
 
@@ -555,7 +627,7 @@ jobs:
             --index-url https://pypi.anaconda.org/openeye/simple \
             --no-cache-dir
           pip install dist/vallis_chem-*.whl
-          python -c "import importlib.metadata as m, re, sys; n = lambda s: re.sub(r'(\.0+)+$', '', s); v = m.version('openeye-toolkits'); sys.exit(0 if n(v) == n(sys.argv[1]) else f'openeye-toolkits {v} is installed, expected {sys.argv[1]}')" "${{ vars.OPENEYE_VERSION }}"
+          python scripts/check_openeye_version.py installed "${{ vars.OPENEYE_VERSION }}"
           python -c "import sys, vallis.chem, vallis.chem.io, vallis.chem.health, vallis.chem.annotation, vallis.chem.select, vallis.chem.fingerprint, vallis.chem.descriptor, vallis.chem.similarity; print('vallis.chem', vallis.chem.__version__, 'loaded under Python', sys.version)"
 
       - name: Upload wheel artifact
