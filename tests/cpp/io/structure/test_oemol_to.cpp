@@ -2,6 +2,7 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <array>
 #include <map>
 #include <optional>
 #include <set>
@@ -23,6 +24,9 @@
 
 namespace {
 using namespace vallis::chem::io::structure;
+using vallis::chem::io::test::load_molecule;
+using vallis::chem::io::test::pdb_pairs;
+using vallis::chem::io::test::pdb_pairs_tagged;
 
 Structure schrodinger() {
     return MmcifDocument(
@@ -1560,6 +1564,152 @@ TEST(ToOEMol, WwpdbMmcifKeepsLabelIdsOnTheMolecule) {
         }
         EXPECT_TRUE(from_oemol(mol).meta.labels_derived.empty()) << id;
     }
+}
+
+/// What write_header must leave alone: residue data, names, coordinates, bonds and the title.
+std::string body_of(const OEChem::OEMolBase& mol) {
+    std::ostringstream out;
+    out << mol.GetTitle() << '\n' << mol.NumBonds() << '\n';
+    for (OESystem::OEIter<const OEChem::OEAtomBase> a = mol.GetAtoms(); a; ++a) {
+        const OEChem::OEResidue& r = OEChem::OEAtomGetResidue(a);
+        std::array<float, 3> xyz{};
+        mol.GetCoords(a, xyz.data());
+        out << a->GetIdx() << a->GetName() << a->GetFormalCharge() << ' ' << r.GetName()
+            << r.GetExtChainID() << r.GetResidueNumber() << r.GetInsertCode() << '|'
+            << r.GetEntityID() << '|' << r.GetSubChainID() << '|' << r.GetSequenceID() << ' '
+            << xyz[0] << ' ' << xyz[1] << ' ' << xyz[2] << '\n';
+    }
+    return out.str();
+}
+
+TEST(WriteHeader, ReplacesOnlyWhatTheMoleculeHas) {
+    for (const std::string id : {"1CBN", "2rh1"}) {
+        SCOPED_TRACE(id);
+        const bool has_block = id == "2rh1";
+        OEChem::OEGraphMol mol;
+        load_molecule(id, mol);
+        ASSERT_EQ(OEChem::OEHasMMCIFData(mol), has_block);
+        const std::string body = body_of(mol);
+        Structure s = from_oemol(mol);
+        s.meta.keywords = "A NEW KEYWORD";
+        s.helices.clear();
+        write_header(s, mol);
+        EXPECT_EQ(body_of(mol), body);
+        EXPECT_EQ(pdb_pairs_tagged(mol, "KEYWDS"), (std::vector<std::string>{"    A NEW KEYWORD"}));
+        EXPECT_TRUE(pdb_pairs_tagged(mol, "HELIX").empty());
+        EXPECT_FALSE(pdb_pairs_tagged(mol, "SSBOND").empty());
+        EXPECT_EQ(pdb_pairs(mol), to_pdb_records(s));
+        ASSERT_EQ(OEChem::OEHasMMCIFData(mol), has_block);
+        if (has_block) {
+            const std::string block = OEChem::OEGetMMCIFData(mol);
+            EXPECT_NE(block.find("A NEW KEYWORD"), std::string::npos);
+            EXPECT_EQ(block.find("_struct_conf."), std::string::npos);
+        }
+    }
+    // Only a block: no pairs are added.
+    OEChem::OEGraphMol mol;
+    load_molecule("2rh1", mol);
+    OEChem::OEClearPDBData(mol);
+    write_header(from_oemol(mol), mol);
+    EXPECT_TRUE(pdb_pairs(mol).empty());
+    EXPECT_TRUE(OEChem::OEHasMMCIFData(mol));
+}
+
+TEST(WriteHeader, UneditedHeaderIsUnchanged) {
+    for (const std::string id : {"1CBN", "1IEP", "6LU7", "2rh1"}) {
+        SCOPED_TRACE(id);
+        OEChem::OEGraphMol mol;
+        load_molecule(id, mol);
+        const auto pairs = logical_pdb_records(pdb_pairs(mol));
+        const Structure s = from_oemol(mol);
+        write_header(s, mol);
+        EXPECT_EQ(logical_pdb_records(pdb_pairs(mol)), pairs);
+        std::string why;
+        EXPECT_TRUE(structures_equal(s, from_oemol(mol), &why)) << why;
+    }
+}
+
+TEST(WriteHeader, MoleculeWithoutHeaderGetsPairs) {
+    OEChem::OEGraphMol mol;
+    load_molecule("1CBN", mol);
+    OEChem::OEClearPDBData(mol);
+    mol.SetTitle("");
+    Structure s = from_oemol(mol);
+    ASSERT_TRUE(s.meta.headerless);
+    write_header(s, mol);
+    EXPECT_TRUE(pdb_pairs(mol).empty());
+    EXPECT_FALSE(OEChem::OEHasMMCIFData(mol));
+
+    ASSERT_FALSE(s.entities.empty());
+    s.entities[0].sequence = {"THR", "THR", "CYS"};
+    write_header(s, mol);
+    EXPECT_TRUE(pdb_pairs(mol).empty());
+    s.meta.headerless = false;
+    write_header(s, mol);
+    EXPECT_EQ(pdb_pairs_tagged(mol, "SEQRES"),
+              (std::vector<std::string>{"   1 A    3  THR THR CYS"}));
+    EXPECT_FALSE(OEChem::OEHasMMCIFData(mol));
+}
+
+TEST(WriteHeader, FormatErrorLeavesTheMoleculeUnchanged) {
+    OEChem::OEGraphMol mol;
+    load_molecule("2rh1", mol);
+    const auto pairs = pdb_pairs(mol);
+    const std::string block = OEChem::OEGetMMCIFData(mol);
+    Structure s = from_oemol(mol);
+    s.meta.keywords = "NEW";
+    // CIF cannot hold a text whose second line starts with a semicolon.
+    s.extra_categories.push_back({"_other", {"text"}, {{"a\n;b"}}});
+    EXPECT_THROW(write_header(s, mol), vallis::chem::io::FormatError);
+    EXPECT_EQ(pdb_pairs(mol), pairs);
+    EXPECT_EQ(std::string(OEChem::OEGetMMCIFData(mol)), block);
+}
+
+TEST(WriteHeader, MultiConformerMolecule) {
+    OEChem::OEMol mol;
+    load_molecule("2rh1", mol.SCMol());
+    ASSERT_TRUE(OEChem::OEHasMMCIFData(mol));
+    ASSERT_FALSE(pdb_pairs(mol).empty());
+    const std::size_t old_pairs = pdb_pairs(mol).size();
+    mol.NewConf(mol.GetActive());
+    ASSERT_EQ(mol.NumConfs(), 2u);
+    Structure s = from_oemol(mol);
+    ASSERT_EQ(s.models.size(), 2u);
+    s.meta.keywords = "NEW";
+    write_header(s, mol);
+    {
+        const auto g = from_oemol(mol);
+    }
+    EXPECT_EQ(pdb_pairs_tagged(mol, "KEYWDS"), (std::vector<std::string>{"    NEW"}));
+    EXPECT_LE(pdb_pairs(mol).size(), old_pairs);
+    EXPECT_NE(std::string(OEChem::OEGetMMCIFData(mol)).find("NEW"), std::string::npos);
+    EXPECT_EQ(mol.NumConfs(), 2u);
+    // The second model made the old pairs differ from the block, so s came from the pairs. The
+    // header written here agrees with itself: reading it gives the same records, and writing that
+    // again changes nothing.
+    const Structure again = from_oemol(mol);
+    EXPECT_EQ(to_pdb_records(again), to_pdb_records(s));
+    write_header(again, mol);
+    std::string why;
+    EXPECT_TRUE(structures_equal(again, from_oemol(mol), &why)) << why;
+}
+
+TEST(WriteHeader, ConformerGetsAHeaderOfItsOwn) {
+    OEChem::OEMol mol;
+    load_molecule("2rh1", mol);
+    OEChem::OEConfBase& conf = *mol.GetActive();
+    // It shows its parent's header until it has one.
+    EXPECT_EQ(pdb_pairs(conf), pdb_pairs(mol));
+    ASSERT_TRUE(OEChem::OEHasMMCIFData(conf));
+    const auto pairs = pdb_pairs(mol);
+    const std::string block = OEChem::OEGetMMCIFData(mol);
+    Structure s = from_oemol(conf);
+    s.meta.keywords = "NEW";
+    write_header(s, conf);
+    EXPECT_EQ(pdb_pairs(conf), to_pdb_records(s));
+    EXPECT_NE(std::string(OEChem::OEGetMMCIFData(conf)).find("NEW"), std::string::npos);
+    EXPECT_EQ(pdb_pairs(mol), pairs);
+    EXPECT_EQ(std::string(OEChem::OEGetMMCIFData(mol)), block);
 }
 
 } // namespace

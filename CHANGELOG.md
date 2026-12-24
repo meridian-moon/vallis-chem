@@ -15,6 +15,13 @@
   sequence maps replaced through a `ResidueRenumbering`. It throws
   `std::invalid_argument` (`ValueError`), naming the annotation or the map, when
   one would no longer point at the same residues.
+- `io::structure::renumber_residues` (C++) gives the residues of a `Structure`,
+  and the header records that name them, the numbers of a `ResidueRenumbering`.
+  A record that names a residue without a new number is removed and returned as
+  a `DroppedRecord`.
+- `io::structure::write_header` (C++) replaces the PDB data pairs and the mmCIF
+  block of a molecule with the header of a `Structure`, and leaves its atoms,
+  bonds and title alone.
 
 ## 0.7.0
 

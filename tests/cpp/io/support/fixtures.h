@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vallis::chem::io::test {
@@ -54,6 +55,16 @@ std::vector<std::string> logical_records(const std::string& pdb_text);
 /// \brief Compare two PDB texts record by record under logical_records.
 ::testing::AssertionResult pdb_logically_equal(const std::string& expected,
                                                const std::string& actual);
+
+/// \brief A molecule of the test data with its header: "2rh1" from mmCIF through to_oemol, so with
+/// PDB pairs and an MMCIF block, any other id from `<data>/<id>.pdb` through OEChem.
+void load_molecule(const std::string& id, OEChem::OEMolBase& mol);
+
+/// \brief The PDB data pairs of \p mol, COMPND split as in a file.
+std::vector<std::pair<std::string, std::string>> pdb_pairs(const OEChem::OEMolBase& mol);
+
+/// \brief The values of the PDB data pairs of \p mol tagged \p tag.
+std::vector<std::string> pdb_pairs_tagged(const OEChem::OEMolBase& mol, const std::string& tag);
 
 /// \brief Atoms of \p mol in iteration order.
 std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol);

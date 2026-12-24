@@ -14,9 +14,11 @@
 #include <cmath>
 #include <map>
 #include <sstream>
+#include <utility>
 
 #include "../../../../src/io/structure/pdb_format.h"
 #include "vallis/chem/io/structure/mmcif.h"
+#include "vallis/chem/io/structure/oemol_bridge.h"
 #include "vallis/chem/io/structure/pdb_records.h"
 
 namespace vallis::chem::io::test {
@@ -212,6 +214,32 @@ std::vector<std::string> logical_records(const std::string& pdb_text) {
                << "; first extra record: [" << (a.size() > b.size() ? a[n] : b[n]) << "]";
     }
     return ::testing::AssertionSuccess();
+}
+
+void load_molecule(const std::string& id, OEChem::OEMolBase& mol) {
+    if (id == "2rh1") {
+        const std::string text = structure::read_text_file(fixture_path(id + ".cif.gz"));
+        structure::to_oemol(structure::MmcifDocument(text, id).ReadBlock(0), 0, mol);
+        return;
+    }
+    const std::string path = std::string(VALLIS_IO_TEST_DATA_DIR) + "/" + id + ".pdb";
+    OEChem::oemolistream ifs(path);
+    ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol)) << path;
+}
+
+std::vector<PdbRecord> pdb_pairs(const OEChem::OEMolBase& mol) {
+    std::vector<PdbRecord> out;
+    for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p)
+        out.emplace_back(p->GetTag(), p->GetValue());
+    return structure::repair_oechem_compnd(std::move(out));
+}
+
+std::vector<std::string> pdb_pairs_tagged(const OEChem::OEMolBase& mol, const std::string& tag) {
+    std::vector<std::string> out;
+    for (const PdbRecord& r : pdb_pairs(mol)) {
+        if (structure::trim_tag(r.first) == tag) out.push_back(r.second);
+    }
+    return out;
 }
 
 std::vector<const OEChem::OEAtomBase*> atoms_of(const OEChem::OEMolBase& mol) {

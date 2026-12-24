@@ -67,4 +67,21 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
 /// fingerprinted in Metadata::labels_derived.
 Structure from_oemol(const OEChem::OEMolBase& mol);
 
+/// \brief Replace the header data of \p mol with the header of \p s.
+///
+/// The PDB data pairs and the MMCIF block are each replaced when \p mol has them. A molecule with
+/// neither gets PDB data pairs, unless \p s is headerless (Metadata::headerless), so a caller that
+/// adds header data to the Structure of such a molecule clears that flag. Atoms, bonds,
+/// coordinates and the title stay as they are.
+///
+/// \p s must describe \p mol: records such as HET, and the MMCIF block, are derived from the atoms
+/// of its first model. Take \p s from from_oemol, and change the atoms of \p mol as the residues
+/// of \p s were changed. Nothing checks this.
+///
+/// \param s Source structure.
+/// \param mol A molecule, or a multi-conformer molecule. A conformer (OEConfBase) gets a header of
+///     its own, and that of its parent stays; pass the parent to change the header of all.
+/// \throws FormatError when the MMCIF block cannot hold a value of \p s; \p mol is then unchanged.
+void write_header(const Structure& s, OEChem::OEMolBase& mol);
+
 } // namespace vallis::chem::io::structure

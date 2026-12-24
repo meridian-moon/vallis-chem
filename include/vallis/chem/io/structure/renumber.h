@@ -1,0 +1,69 @@
+#pragma once
+
+/// \file renumber.h
+/// \brief Give the residues of a Structure, and the header records that name them, new numbers.
+
+#include <string>
+#include <vector>
+
+#include "vallis/chem/hierarchy/residue_renumbering.h"
+#include "vallis/chem/io/structure/structure.h"
+
+namespace vallis::chem::io::structure {
+
+/// \brief A header record, or a part of one, that renumber_residues removed.
+struct DroppedRecord {
+    /// The PDB record name: "REMARK 465", "REMARK 470", "DBREF" (also for DBREF1/DBREF2),
+    /// "SEQADV", "MODRES", "HET", "HELIX", "SHEET", "SSBOND", "LINK", "CISPEP" or "SITE". A
+    /// connection that PDB files do not list, such as a hydrogen bond, counts as "LINK".
+    std::string record;
+    /// The first residue of the record without a place, with its old number. The name is empty
+    /// for DBREF, whose ends have none.
+    ResidueId residue;
+};
+
+/// \brief Renumber the residues of every model of \p s and of the header records that name them.
+///
+/// Each residue becomes what ``ResidueRenumbering::Place`` gives for it, so a residue the molecule
+/// lacks, such as one of REMARK 465, moves with its neighbors. Rewritten are the residues of
+/// REMARK 465 and 470, DBREF (the chain's numbers; the database's stay), SEQADV, MODRES, HET,
+/// HELIX, SHEET, SSBOND, LINK, CISPEP and SITE. A field that names no residue, such as the number
+/// of a SEQADV deletion or the registration of a sheet's first strand, stays as it is.
+///
+/// What is kept beside a record stays with it: Structure::het_text, Structure::het_atom_counts and
+/// the rows of Structure::extra_items, under their new keys. Author numbers in extra items change
+/// too: those of ``_struct_site``, and those ``_pdbx_poly_seq_scheme`` gives for residues without
+/// atoms (``?`` for one without a place). The fingerprints of Metadata that still matched their
+/// residues match them afterwards, so a header gains no HET or FORMUL record and a molecule no
+/// label ids.
+///
+/// These keep the old numbers:
+///
+/// - text, such as Site::description, a comment, or a REMARK other than 465 and 470;
+/// - Structure::extra_categories and Structure::extra_rows;
+/// - Structure::extra_pdb_records other than HET. A record family that the PDB reader could not
+///   decode is there, whole, instead of in the model, so its records are neither renumbered nor
+///   reported.
+///
+/// A record that names a residue without a place is removed and reported, with these rules:
+///
+/// - SITE loses only that residue, and goes when no residue is left;
+/// - SHEET loses only the strand. The strands left are numbered from 1. The one after a removed
+///   strand loses its registration, and its sense becomes relative to the strand now before it. A
+///   sheet without strands goes;
+/// - HELIX and SSBOND serials that counted the records from 1 still do.
+///
+/// Label ids do not change. Where they were derived from the author numbers
+/// (Metadata::labels_derived), a renumbering that changes the gaps in a chain can make a fresh
+/// derivation give others; to_oemol then writes the ones \p s has.
+///
+/// \param s The structure to change.
+/// \param renumbering Every residue of the molecule \p s describes, changed or not.
+/// \return The removed records, in the order of the families in a PDB file, then of the model;
+///     empty when the renumbering changes nothing.
+/// \throws std::invalid_argument naming a residue of a model that has no place; \p s is then
+///     unchanged.
+std::vector<DroppedRecord> renumber_residues(Structure& s,
+                                             const hierarchy::ResidueRenumbering& renumbering);
+
+} // namespace vallis::chem::io::structure

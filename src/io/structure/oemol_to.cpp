@@ -428,6 +428,17 @@ void set_label_ids(const Model& model, const CreatedAtoms& atoms) {
     }
 }
 
+void add_pdb_pairs(const std::vector<PdbRecord>& records, OEChem::OEMolBase& mol) {
+    for (const PdbRecord& r : records) OEChem::OEAddPDBData(mol, r.first, r.second);
+}
+
+/// The MMCIF block a molecule carries: \p s without its atoms.
+std::string header_block(const Structure& s) {
+    std::ostringstream block;
+    write_mmcif_block(s, block, /*include_atoms=*/false);
+    return block.str();
+}
+
 /// The bonds, perception and header of the molecule create_atoms began.
 void attach(const Structure& s, const Model& model, bool with_header, unsigned int flags,
             const CreatedAtoms& atoms, OEChem::OEMolBase& mol) {
@@ -473,10 +484,8 @@ void attach(const Structure& s, const Model& model, bool with_header, unsigned i
     const std::vector<PdbRecord> records = to_pdb_records(*header);
     mol.SetTitle(header->meta.molecule_title ? *header->meta.molecule_title
                                              : derived_title(*header, !records.empty()));
-    for (const PdbRecord& r : records) OEChem::OEAddPDBData(mol, r.first, r.second);
-    std::ostringstream block;
-    write_mmcif_block(*header, block, /*include_atoms=*/false);
-    OEChem::OESetMMCIFData(mol, block.str());
+    add_pdb_pairs(records, mol);
+    OEChem::OESetMMCIFData(mol, header_block(*header));
 }
 
 void build(const Structure& s, const Model& model, bool with_header, unsigned int flags,
@@ -519,6 +528,19 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
     } else {
         build(s, model, with_header, flags, mol);
     }
+}
+
+void write_header(const Structure& s, OEChem::OEMolBase& mol) {
+    const bool has_block = OEChem::OEHasMMCIFData(mol);
+    const bool has_pairs = OEChem::OEHasPDBData(mol);
+    const bool gets_pairs = has_pairs || (!has_block && !s.meta.headerless);
+    // Both texts are rendered before the first change, so a FormatError leaves mol as it was.
+    const std::vector<PdbRecord> records =
+        gets_pairs ? to_pdb_records(s) : std::vector<PdbRecord>();
+    const std::string block = has_block ? header_block(s) : std::string();
+    if (has_pairs) OEChem::OEClearPDBData(mol);
+    add_pdb_pairs(records, mol);
+    if (has_block) OEChem::OESetMMCIFData(mol, block);
 }
 
 } // namespace vallis::chem::io::structure
