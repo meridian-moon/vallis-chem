@@ -28,8 +28,9 @@ namespace vallis::chem::io::builtin {
 /// test; given any other molecule, they read one CT block.
 ///
 /// maeparser leaves no stream position after a failed CT block, so a record error ends
-/// the input: Next() warns, naming the record, and returns false from then on; TryNext()
-/// returns a RecordError that is not resynchronized, then EndOfStream.
+/// the input: Next() warns, naming the failed CT block by its 0-based index, and returns
+/// false from then on; TryNext() returns a RecordError that is not resynchronized, then
+/// EndOfStream. A group read before the failed block is returned first.
 class MaestroSource : public Source {
 public:
     /// \param path File to read.
@@ -52,8 +53,8 @@ private:
 
     std::string path_;
     MaestroReader reader_;
-    /// CT blocks returned so far, and so the 0-based index of the first CT block of the
-    /// next record. A grouped record counts one CT block per conformer.
+    /// CT blocks returned so far, and so the 0-based index of the next CT block, which is
+    /// the one named when a read fails. A grouped record counts one CT block per conformer.
     std::size_t blocks_returned_ = 0;
     bool failed_ = false; // a record failed; the input has ended
 };

@@ -119,8 +119,34 @@ TEST_F(MaestroHandlerTest, NextStopsAtCorruptRecordWithOneWarning) {
         << warnings;
 }
 
+TEST_F(MaestroHandlerTest, GroupingNextStopsAtCorruptRecord) {
+    // With a grouping conf_test, block 1 fails while the reader looks ahead from block 0.
+    // Block 0 is still returned, and the warning names the bad block, not block 0.
+    oechem::ReaderConfig cfg;
+    cfg.conf_test = oechem::CONF_TEST_ISOMERIC;
+    const std::string path = data_path("corrupt_second_ct.mae");
+    auto reader = io::read(path, cfg);
+    OEChem::OEMol mol;
+    std::string warnings;
+    {
+        CapturedWarnings captured;
+        EXPECT_TRUE(reader.ReadInto(mol));
+        EXPECT_STREQ(mol.GetTitle(), "Ethanol");
+        EXPECT_FALSE(reader.ReadInto(mol));
+        EXPECT_EQ(mol.NumAtoms(), 0U);
+        EXPECT_FALSE(reader.ReadInto(mol));
+        warnings = captured.Str();
+    }
+    EXPECT_EQ(count_of(warnings, "Warning"), 1U) << warnings;
+    EXPECT_NE(warnings.find("io: Maestro record 1 in " + path + " could not be read: "),
+              std::string::npos)
+        << warnings;
+}
+
 TEST_F(MaestroHandlerTest, TryNextReportsRecordErrorThenEnd) {
-    // Both the one-CT-block path and the grouping path report the error the same way.
+    // The OEGraphMol path and the OEMol path report the error the same way. The default
+    // config does not group, so the OEMol path reads one CT block per record here;
+    // GroupingNextStopsAtCorruptRecord covers a grouping conf_test.
     for (const bool grouping : {false, true}) {
         SCOPED_TRACE(grouping ? "OEMol" : "OEGraphMol");
         auto source = make_source(data_path("corrupt_second_ct.mae"));

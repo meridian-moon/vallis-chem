@@ -235,6 +235,34 @@ TEST(MaestroReaderTest, LastGroupAtEndOfFileIsReturned) {
     }
 }
 
+TEST(MaestroReaderTest, GroupingKeepsGroupBeforeCorruptBlock) {
+    // Block 1 fails to parse while the reader looks ahead from block 0 (Ethanol) for a
+    // block that ends its group. The group is complete, so it is returned, and the
+    // error is reported by the next read.
+    for (const unsigned int num_threads : {1U, 4U}) {
+        SCOPED_TRACE("num_threads " + std::to_string(num_threads));
+        ReaderConfig cfg;
+        cfg.SetNumThreads(num_threads);
+        cfg.SetConfTest(oechem::CONF_TEST_ISOMERIC);
+
+        MaestroReader trying(data_path("corrupt_second_ct.mae"), cfg);
+        OEChem::OEMol mol;
+        ASSERT_EQ(trying.TryRead(mol).status, ReadStatus::Ok);
+        EXPECT_STREQ(mol.GetTitle(), "Ethanol");
+        EXPECT_EQ(mol.NumAtoms(), 3U);
+        EXPECT_EQ(mol.NumConfs(), 1U);
+        const ReadResult error = trying.TryRead(mol);
+        EXPECT_EQ(error.status, ReadStatus::RecordError);
+        EXPECT_FALSE(error.message.empty());
+        EXPECT_EQ(trying.TryRead(mol).status, ReadStatus::EndOfStream);
+
+        MaestroReader throwing(data_path("corrupt_second_ct.mae"), cfg);
+        ASSERT_TRUE(throwing.Read(mol));
+        EXPECT_STREQ(mol.GetTitle(), "Ethanol");
+        EXPECT_THROW(throwing.Read(mol), io::FormatError);
+    }
+}
+
 TEST(MaestroReaderTest, HeaderOnlyFileReadsNothing) {
     const ScopedTestDir tmp("vallis_maestro_reader_");
     const auto path = tmp.File("empty.mae");

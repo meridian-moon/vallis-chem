@@ -53,6 +53,9 @@ public:
 
     /// Reads the next molecule, grouping conformers under the config's conformer test.
     ///
+    /// Grouping reads ahead one CT block. When that block is malformed, the group read
+    /// so far is returned and the next read raises the block's error.
+    ///
     /// :param mol: OEMol to populate.
     /// :returns: True if a molecule was read, false at end of file.
     /// :raises io::FormatError: If a CT block is malformed or cannot be converted.

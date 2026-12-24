@@ -80,6 +80,10 @@ struct MaestroReader::Impl {
     std::unique_ptr<OEChem::OEConfTestBase> conf_test;
     OEChem::OEMol pending_mol;
     bool has_pending = false;
+    // A CT block that failed during a grouped read's read-ahead. That read returns the
+    // group it had built, and the next read rethrows this, so the error is reported
+    // in file order, after every block before it.
+    std::exception_ptr pending_error;
     maestro::detail::Mol maestro_buf;
 
     // Terminal-state latch for TryRead. Set when a RecordError occurs; causes
@@ -241,7 +245,14 @@ struct MaestroReader::Impl {
         return true;
     }
 
+    void RethrowPendingError() {
+        if (pending_error) {
+            std::rethrow_exception(std::exchange(pending_error, nullptr));
+        }
+    }
+
     bool Read(OEChem::OEMol& mol) {
+        RethrowPendingError();
         if (!conf_test->HasCompareMols()) {
             return NextBlock(mol);
         }
@@ -252,9 +263,10 @@ struct MaestroReader::Impl {
             return false;
         }
         // Read ahead until a CT block is not a conformer of mol. That block starts the
-        // next molecule; end of file ends this one, which is still returned.
+        // next molecule; end of file ends this one, which is still returned, and so
+        // does a block that fails, which the next read reports.
         OEChem::OEMol next;
-        while (NextBlock(next)) {
+        while (ReadAhead(next)) {
             if (!conf_test->CompareMols(mol, next)) {
                 pending_mol = next;
                 has_pending = true;
@@ -265,7 +277,19 @@ struct MaestroReader::Impl {
         return true;
     }
 
+    // NextBlock for a grouped read's read-ahead: a block that fails ends the group like
+    // end of file, and its error waits in pending_error for the next read.
+    bool ReadAhead(OEChem::OEMol& next) {
+        try {
+            return NextBlock(next);
+        } catch (const std::exception&) {
+            pending_error = std::current_exception();
+            return false;
+        }
+    }
+
     bool Read(OEChem::OEMolBase& mol) {
+        RethrowPendingError();
         // A block a grouped Read(OEMol&) read ahead is the next one in the file.
         if (has_pending) {
             mol = pending_mol;

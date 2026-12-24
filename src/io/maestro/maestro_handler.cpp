@@ -69,8 +69,8 @@ bool MaestroSource::Next(OEChem::OEMolBase& mol) {
     }
     const ReadResult result = ReadRecord(mol);
     if (result.status == ReadStatus::RecordError) {
-        // The warning is the only sign that this false is not the end of the file. A failed
-        // record returns no CT block, so the count is the index of its first one.
+        // The warning is the only sign that this false is not the end of the file. A grouped
+        // read returns the blocks before a failed one, so the count is the failed block's.
         OESystem::OEThrow.Warning("io: Maestro record %zu in %s could not be read: %s",
                                   blocks_returned_, path_.c_str(), result.message.c_str());
     }
