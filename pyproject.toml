@@ -91,6 +91,9 @@ expected-missing-libs = [
     "liboemath", "libzstd",
     "liboebio", "liboegrid", "liboefizzchem",
     "liboegraphsim", "liboemolprop", "liboequacpac",
+    "liboeszybki", "liboemmff", "liboeff",
+    "liboesmirnoff", "liboeamber", "liboeam1bcc",
+    "liboeam1", "liboemolpotential", "liboeopt",
 ]
 
 # Additional CMake defines passed during wheel build (beyond the standard ones)

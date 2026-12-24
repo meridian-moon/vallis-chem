@@ -3,7 +3,7 @@
 # similarity modules' C++ (and the src/detail helpers they share) with
 # clang-format and clang-tidy, and check that select's parser object keeps its
 # PEGTL 3 symbols out of gemmi's tao::pegtl namespace; exit non-zero on any
-# finding.
+# finding, and when that object has no PEGTL symbols to check.
 #
 # Usage: bash scripts/lint_cpp.sh <build-dir>
 #   <build-dir> must hold the compile_commands.json clang-tidy reads.
@@ -97,6 +97,12 @@ fi
 parser_syms=$(nm -C "$parser_obj") || { echo "error: nm failed on $parser_obj" >&2; exit 2; }
 if grep -q 'tao::pegtl' <<<"$parser_syms"; then
     echo "error: PEGTL 3 symbols in tao::pegtl (see CMakeLists.txt)" >&2
+    status=1
+elif ! grep -q 'vallis_select_pegtl' <<<"$parser_syms"; then
+    # A stripped or LTO object lists no symbols, so the check above would pass
+    # without having looked at anything.
+    echo "error: $parser_obj has no vallis_select_pegtl symbols to check;" \
+        "build it unstripped and without LTO" >&2
     status=1
 fi
 

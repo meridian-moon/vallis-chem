@@ -1,0 +1,21 @@
+# Headers under include/ that the build SDK (vallis/chem/_sdk) leaves out: the
+# detail/ headers that no public header, shipped .i file or vallis-bio source
+# includes, directly or through another header. cmake/VallisChemPruneSdk.cmake
+# and scripts/check_wheel.py both read this list, and tests/python/test_sdk.py
+# checks it against the include graph.
+#
+# One path per line, relative to include/. Lines starting with # are comments.
+vallis/chem/descriptor/detail/input_normalization.h
+vallis/chem/descriptor/detail/kallisto_data.h
+vallis/chem/descriptor/detail/rdkit_stereogenicity.h
+vallis/chem/descriptor/detail/stereo.h
+vallis/chem/select/detail/glob_match.h
+vallis/chem/select/detail/predicates/atom_property_predicates.h
+vallis/chem/select/detail/predicates/atom_type_predicates.h
+vallis/chem/select/detail/predicates/component_predicates.h
+vallis/chem/select/detail/predicates/distance_predicates.h
+vallis/chem/select/detail/predicates/expansion_predicates.h
+vallis/chem/select/detail/predicates/logical_predicates.h
+vallis/chem/select/detail/predicates/name_predicate.h
+vallis/chem/select/detail/predicates/secondary_structure_predicates.h
+vallis/chem/select/detail/spatial_index.h

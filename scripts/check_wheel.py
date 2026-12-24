@@ -47,9 +47,10 @@ _NON_BINARY = [
     "_sdk/swig/sequence_in.i", "_sdk/swig/storage_buffer.i",
     "_sdk/swig/arrow_in.i", "_sdk/swig/build_in.i", "_sdk/swig/common_in.i",
 ]  # fmt: skip
-# The checker runs from a repository checkout, whose include/ tree is what the
-# vallis_chem_sdk CMake target stages, so deriving the header list from it
-# keeps the manifest from going stale when a header is added.
+# The checker runs from a repository checkout, whose include/ tree, less the
+# headers in cmake/sdk_withheld_headers.txt, is what the vallis_chem_sdk CMake
+# target stages, so deriving the header list from both keeps the manifest from
+# going stale when a header is added.
 _SOURCE_ROOT = Path(__file__).resolve().parent.parent
 _OPENEYE_NAME = re.compile(r"^(lib)?oe[a-z0-9]*([-.][0-9][0-9.]*)?\.(so|dylib|dll)(\.[0-9.]+)?$")
 _EXTENSION_NAME = re.compile(r"^_(\w+)_ext\.")
@@ -73,20 +74,37 @@ def library_name(platform_tag: str) -> str:
     return "libvallis_chem.so"
 
 
+def withheld_headers(source_root: Path | None = None) -> list[str]:
+    """Return the headers the SDK leaves out, relative to ``include/``.
+
+    :param source_root: Repository root; defaults to the one containing this script.
+    :returns: The paths in ``cmake/sdk_withheld_headers.txt``, in file order.
+    :raises FileNotFoundError: When the root has no such list.
+    """
+    path = (source_root or _SOURCE_ROOT) / "cmake" / "sdk_withheld_headers.txt"
+    if not path.is_file():
+        raise FileNotFoundError(f"withheld header list not found: {path}")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    return [line for line in lines if line and not line.startswith("#")]
+
+
 def sdk_headers(source_root: Path | None = None) -> list[str]:
     """Return the staged SDK header paths, relative to the package directory.
 
     :param source_root: Repository root; defaults to the one containing this script.
-    :returns: Sorted ``_sdk/include/...`` paths, one per file under ``include/``.
-    :raises FileNotFoundError: When the root has no ``include/`` directory.
+    :returns: Sorted ``_sdk/include/...`` paths, one per file under ``include/``
+        that the SDK does not withhold.
+    :raises FileNotFoundError: When the root has no ``include/`` directory or no
+        list of withheld headers.
     """
     include = (source_root or _SOURCE_ROOT) / "include"
     if not include.is_dir():
         raise FileNotFoundError(f"source include directory not found: {include}")
+    headers = {
+        path.relative_to(include).as_posix() for path in include.rglob("*") if path.is_file()
+    }
     return sorted(
-        f"_sdk/include/{path.relative_to(include).as_posix()}"
-        for path in include.rglob("*")
-        if path.is_file()
+        f"_sdk/include/{header}" for header in headers - set(withheld_headers(source_root))
     )
 
 
@@ -96,7 +114,8 @@ def required_paths(platform_tag: str, *, source_root: Path | None = None) -> lis
     :param platform_tag: Wheel platform tag.
     :param source_root: Repository root whose ``include/`` tree defines the SDK headers.
     :returns: Exact paths and glob patterns, one per required file.
-    :raises FileNotFoundError: When the source ``include/`` directory is missing.
+    :raises FileNotFoundError: When the source ``include/`` directory or the list
+        of withheld headers is missing.
     """
     paths = [f"{_PKG_DIR}/{name}" for name in [*_NON_BINARY, *sdk_headers(source_root)]]
     paths += [f"{_PKG_DIR}/_{module}_ext.*" for module in _MODULES]

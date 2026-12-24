@@ -82,8 +82,33 @@ def test_manifest_requires_the_select_extension_binary(tmp_path):
 
 def test_sdk_headers_cover_the_include_tree():
     headers = check.sdk_headers()
-    assert len(headers) == sum(1 for p in (ROOT / "include").rglob("*") if p.is_file())
+    withheld = check.withheld_headers()
+    tree = {
+        path.relative_to(ROOT / "include").as_posix()
+        for path in (ROOT / "include").rglob("*")
+        if path.is_file()
+    }
+    assert withheld and set(withheld) < tree
+    assert headers == sorted(f"_sdk/include/{header}" for header in tree - set(withheld))
     assert "_sdk/include/vallis/chem/io/read.h" in headers
+
+
+@pytest.mark.parametrize("header", check.withheld_headers())
+def test_withheld_header_in_the_wheel_is_reported(tmp_path, header):
+    extra = f"vallis/chem/_sdk/include/{header}"
+    assert check.check_manifest(make(tmp_path, MAC, [*COMPLETE, extra])) == [f"unexpected: {extra}"]
+
+
+def test_withheld_headers_skips_comments_and_blank_lines(tmp_path):
+    (tmp_path / "cmake").mkdir()
+    (tmp_path / "cmake" / "sdk_withheld_headers.txt").write_text("# why\n\na/detail/b.h\n")
+    assert check.withheld_headers(tmp_path) == ["a/detail/b.h"]
+
+
+def test_missing_withheld_list_is_a_problem(tmp_path):
+    (tmp_path / "include").mkdir()
+    problems = check.check_manifest(make(tmp_path, MAC, COMPLETE), source_root=tmp_path)
+    assert len(problems) == 1 and problems[0].startswith("source: withheld header list")
 
 
 def test_missing_source_include_is_a_problem(tmp_path):

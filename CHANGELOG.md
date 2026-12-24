@@ -65,6 +65,13 @@
     `from_annotation` instead of `FromAnnotation`. Rename it in every class
     registered outside vallis-chem; `typed`, iteration and the queries raise
     `AttributeError` for a class that still has only the old name.
+- The SDK in the wheel (`vallis.chem.get_include()`) no longer holds 14 internal
+  headers that nothing else in it includes:
+  `descriptor/detail/{input_normalization,kallisto_data,rdkit_stereogenicity,stereo}.h`,
+  `select/detail/{glob_match,spatial_index}.h` and the eight in
+  `select/detail/predicates/`. C++ code that includes one of them no longer
+  compiles against the SDK. The `detail/` headers that public headers, the `.i`
+  files or vallis-bio include are still there.
 
 ### Added
 

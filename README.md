@@ -1541,18 +1541,34 @@ NO_DEFAULT_PATH)` and links the imported target `VallisChem::vallis_chem`. The
 match is exact: a library built against one vallis-chem version works only with
 that version.
 
+Headers under a `detail/` directory are internal: they are in a `detail`
+namespace and can change in any release. The SDK holds only those that a
+consumer needs in order to compile:
+
+| `detail/` headers in the SDK | Why |
+|------------------------------|-----|
+| `detail/{identity,lazy_cache,record_producer}.h`, `descriptor/detail/{batch_columns,build,mordred_intermediates}.h`, `fingerprint/detail/{build,count_rows}.h`, `io/detail/{arrow_abi,parse_util}.h`, `select/detail/{context,parser}.h` | a public header or an `.i` file in the SDK includes them, directly or through another header |
+| `health/detail/{common,measure,neighbor_grid,row_span,sasa}.h` | vallis-bio's health assessments and tests include them |
+
+The build leaves the other `detail/` headers out.
+`cmake/sdk_withheld_headers.txt` lists them, and `tests/python/test_sdk.py`
+fails when a new `detail/` header is neither in that list nor included by
+anything the SDK holds.
+
 ## Project layout
 
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
                                  descriptor, similarity
-                                 (io/version.h holds the version macros)
+                                 (io/version.h holds the version macros);
+                                 detail/ directories hold internal headers
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
                                  Arrow export and helpers shared by the modules
 swig/                            One .i file per module, and openeye_typemaps.i
 cmake/VallisArrow.cmake          The private static Arrow build
+cmake/sdk_withheld_headers.txt   The internal headers the SDK leaves out
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per module
 benchmarks/                      Benchmarks per module; results/ holds recorded runs

@@ -1,5 +1,7 @@
 """Tests for the build SDK staged in the package and its path helpers."""
 
+import importlib.util
+import re
 import shutil
 import subprocess
 import sys
@@ -14,9 +16,46 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 REPO_INCLUDE = REPO_ROOT / "include"
 BUILD_DIR = REPO_ROOT / "build" / "debug"
 
+SPEC = importlib.util.spec_from_file_location(
+    "check_wheel_for_sdk", REPO_ROOT / "scripts" / "check_wheel.py"
+)
+assert SPEC is not None and SPEC.loader is not None
+check_wheel = importlib.util.module_from_spec(SPEC)
+# @dataclass resolves string annotations through sys.modules, so the module
+# must be registered before it executes.
+sys.modules[SPEC.name] = check_wheel
+SPEC.loader.exec_module(check_wheel)
+
+# Nothing vallis-chem ships includes these; vallis-bio's sources and tests do.
+KEPT_FOR_VALLIS_BIO = {
+    f"vallis/chem/health/detail/{name}.h"
+    for name in ("common", "measure", "neighbor_grid", "row_span", "sasa")
+}
+_INCLUDE = re.compile(r'^\s*[#%]\s*(?:include|import)\b[^"<\n]*["<]([^">]+)[">]', re.MULTILINE)
+
 
 def _relative_files(root: Path) -> set[Path]:
     return {p.relative_to(root) for p in root.rglob("*") if p.is_file()}
+
+
+def _included_headers(file: Path) -> set[str]:
+    """Return the headers under ``include/`` that a header or ``.i`` file includes."""
+    included = set()
+    for name in _INCLUDE.findall(file.read_text()):
+        for candidate in (file.parent / name, REPO_INCLUDE / name):
+            resolved = candidate.resolve()
+            if resolved.is_file() and resolved.is_relative_to(REPO_INCLUDE):
+                included.add(resolved.relative_to(REPO_INCLUDE).as_posix())
+    return included
+
+
+def _shipped_interfaces() -> list[Path]:
+    prefix = "vallis/chem/_sdk/swig/"
+    return [
+        REPO_ROOT / "swig" / path.removeprefix(prefix)
+        for path in check_wheel.required_paths("macosx_11_0_arm64")
+        if path.startswith(prefix)
+    ]
 
 
 def _installed_from_checkout() -> bool:
@@ -88,7 +127,52 @@ def test_sdk_has_the_renamed_modules():
 
 def test_sdk_headers_mirror_include():
     _skip_outside_checkout()
-    assert _relative_files(Path(get_include())) == _relative_files(REPO_INCLUDE)
+    withheld = {Path(header) for header in check_wheel.withheld_headers()}
+    assert _relative_files(Path(get_include())) == _relative_files(REPO_INCLUDE) - withheld
+
+
+def test_sdk_withholds_unreachable_detail_headers():
+    include = Path(get_include())
+    withheld = check_wheel.withheld_headers()
+    assert "vallis/chem/select/detail/glob_match.h" in withheld
+    assert [header for header in withheld if (include / header).exists()] == []
+    # A directory that holds only withheld headers is not staged empty.
+    assert not (include / "vallis/chem/select/detail/predicates").exists()
+    assert (include / "vallis/chem/health/detail/measure.h").is_file()
+    assert (include / "vallis/chem/select/detail/context.h").is_file()
+
+
+def test_every_detail_header_is_reachable_or_withheld():
+    # A new detail header that nothing shipped includes fails here until it is
+    # added to cmake/sdk_withheld_headers.txt or something shipped includes it.
+    headers = {path.as_posix() for path in _relative_files(REPO_INCLUDE)}
+    detail = {header for header in headers if "/detail/" in header}
+    assert detail >= KEPT_FOR_VALLIS_BIO
+    interfaces = _shipped_interfaces()
+    assert interfaces
+    reachable = (headers - detail) | KEPT_FOR_VALLIS_BIO
+    reachable |= {header for file in interfaces for header in _included_headers(file)}
+    pending = list(reachable)
+    while pending:
+        found = _included_headers(REPO_INCLUDE / pending.pop()) - reachable
+        reachable |= found
+        pending += found
+    assert set(check_wheel.withheld_headers()) == detail - reachable
+
+
+def test_nothing_shipped_includes_a_withheld_header():
+    withheld = set(check_wheel.withheld_headers())
+    shipped = [
+        REPO_INCLUDE / path
+        for path in _relative_files(REPO_INCLUDE)
+        if path.as_posix() not in withheld
+    ]
+    offenders = {
+        file.relative_to(REPO_ROOT).as_posix(): sorted(included)
+        for file in [*shipped, *_shipped_interfaces()]
+        if (included := _included_headers(file) & withheld)
+    }
+    assert offenders == {}
 
 
 def test_sdk_headers_declare_no_arrow_types():
@@ -175,3 +259,22 @@ def test_restaging_removes_stale_headers():
         assert not stale.exists()
     finally:
         stale.unlink(missing_ok=True)
+
+
+@pytest.mark.slow
+def test_restaging_removes_withheld_headers():
+    # An SDK staged before a header was withheld still holds it. Staging once
+    # first skips the test, where it cannot stage, before it writes anything.
+    _stage_sdk()
+    staged = [Path(get_include(), header) for header in check_wheel.withheld_headers()]
+    assert staged
+    try:
+        for header in staged:
+            header.parent.mkdir(parents=True, exist_ok=True)
+            header.write_text("// staged by an older build\n")
+        _stage_sdk()
+        assert [header for header in staged if header.exists()] == []
+        assert not Path(get_include(), "vallis/chem/select/detail/predicates").exists()
+    finally:
+        for header in staged:
+            header.unlink(missing_ok=True)

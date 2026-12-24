@@ -622,7 +622,8 @@ if(VALLIS_CHEM_BUILD_PYTHON)
     # keeps its timestamp until its source changes and vallis-bio rebuilds
     # only when vallis-chem's headers or interfaces do. The prune steps drop
     # staged headers, header directories and interfaces deleted from include/
-    # and swig/.
+    # and swig/, and the detail/ headers that cmake/sdk_withheld_headers.txt
+    # keeps out of the SDK.
     #
     # scikit-build-core reuses build/{wheel_tag} between local wheel builds,
     # so a wheel build clears its staging directory first; nothing consumes
@@ -639,6 +640,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/include"
             "-DSTAGED_DIR=${VALLIS_CHEM_SDK_DIR}/include"
+            "-DWITHHELD_LIST=${CMAKE_CURRENT_SOURCE_DIR}/cmake/sdk_withheld_headers.txt"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VallisChemPruneSdk.cmake"
         COMMAND ${CMAKE_COMMAND}
             "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/swig"
