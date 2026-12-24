@@ -365,7 +365,10 @@ TEST(Codec, MmcifWithANullFirstComponentThrows) {
     // OEChem dies on each of these, with or without connections.
     const std::string atoms = join({ATOM_ITEMS, ATOM_ROWS});
     std::vector<std::string> documents;
-    for (const std::string_view null : {".", "?", "''", "\"\"", "\n;\n;\n"}) {
+    // A run of carriage returns, with a newline after it or not, ends one line for OEChem. The
+    // last field has such a run once its control character is gone.
+    for (const std::string_view null :
+         {".", "?", "''", "\"\"", "\n;\n;\n", "\n;\r\r;\n", "\n;\r\r\n;\n", "\n;\r\x01\r;\n"}) {
         const std::string table = component_table(null);
         documents.push_back(join({"data_x\n", table, atoms}));
         documents.push_back(join({"data_x\n", atoms, table}));
@@ -389,6 +392,15 @@ TEST(Codec, MmcifWithANullFirstComponentThrows) {
             EXPECT_THROW(decode_molecule(document, MIME_MMCIF, m), std::invalid_argument);
             EXPECT_EQ(m.NumAtoms(), 0u);
         }
+    }
+    // A blank line in the field is a value, except with bare carriage returns, which are one run.
+    const std::string blank_line = join({"data_x\n", component_table("\n;\n\n;\n"), atoms});
+    OEChem::OEMol m;
+    EXPECT_THROW(decode_molecule(with_line_endings(blank_line, "\r"), MIME_MMCIF, m),
+                 std::invalid_argument);
+    for (const std::string_view ending : {"\n", "\r\n"}) {
+        EXPECT_NO_THROW(decode_molecule(with_line_endings(blank_line, ending), MIME_MMCIF, m));
+        EXPECT_EQ(m.NumAtoms(), 3u);
     }
 }
 

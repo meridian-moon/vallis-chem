@@ -89,8 +89,9 @@ bool format_for_mime(const std::string& mime_type, MoleculeFormat& format) {
 ///
 /// A header is cut at its first space before the search for "_atom_site", which is
 /// case-sensitive; names in CIF ignore case. OEChem parses the block with gemmi after turning
-/// every line ending into a newline, so this does the same, and text gemmi cannot parse counts as
-/// unsafe.
+/// each newline, and each run of carriage returns with the newline that may follow it, into one
+/// newline. This does the same, because a text field of only such a run is null. Text gemmi cannot
+/// parse counts as unsafe.
 bool crashes_oechem(std::string_view text) {
     std::string block(text);
     const std::size_t header_end = std::min(block.find_first_of("\r\n"), block.size());
@@ -106,7 +107,7 @@ bool crashes_oechem(std::string_view text) {
     for (std::size_t i = 0; i < block.size(); ++i) {
         if (block[i] != '\r') {
             lines.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(block[i]))));
-        } else if (i + 1 == block.size() || block[i + 1] != '\n') {
+        } else if (i + 1 == block.size() || (block[i + 1] != '\n' && block[i + 1] != '\r')) {
             lines.push_back('\n');
         }
     }

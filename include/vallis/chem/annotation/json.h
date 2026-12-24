@@ -50,8 +50,9 @@ AnnotationSet from_json(const std::string& text);
 ///
 /// The document goes to a temporary file in the target's directory, readable by its owner only,
 /// which is flushed to disk and renamed over the target. A write that fails leaves an existing
-/// file unchanged and no temporary file behind. The directory must be writable; a read-only file
-/// in it is replaced and stays read-only.
+/// file unchanged and no temporary file behind, unless the directory itself was renamed during the
+/// write; the temporary file then stays in it. The directory must be writable; a read-only file in
+/// it is replaced and stays read-only.
 ///
 /// On POSIX, when several writers write the same path at once, the last one wins and the file is
 /// always one complete document. The target is checked again just before the rename. The write
