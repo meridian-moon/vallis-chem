@@ -1057,6 +1057,8 @@ Correction (2026-12-23), decision 32 (Unfolded counts), Task 36: `CountBatch` an
 - [ ] **Step 4: Run** `ctest --test-dir build/debug -R 'Compare|CountBatch64' --output-on-failure && .venv/bin/python -m pytest tests/python/similarity -q`; expect PASS.
 - [ ] **Step 5: Commit** — `feat: compare CountBatch64 rows with the count metrics`
 
+Correction (2026-12-23), decision 32 (Unfolded counts), Task 37: `compare` also takes two `CountFingerprint64` objects, as it takes two of every other fingerprint type. The kernel bodies are templates private to `compare.cpp`, shared by both index widths.
+
 ## Stage 8: Build, CI, packaging and benchmarks
 
 ### Task 38: CMake hygiene and the oecluster benchmark
