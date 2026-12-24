@@ -54,6 +54,13 @@ public:
     fingerprint::Spec SparseSpec() const override;
     fingerprint::Spec CountSpec() const override;
 
+    /// \brief Generate an unfolded count Topological Torsions fingerprint, as
+    /// \c topological_torsion_sparse_count does, which ignores \c num_bits and the
+    /// count-simulation options.
+    CountFingerprint64 SparseCount64(const OEChem::OEMolBase& mol) const override;
+
+    fingerprint::Spec SparseCount64Spec() const override;
+
     /// \brief Return the normalized generator options.
     const TopologicalTorsionOptions& Options() const;
 

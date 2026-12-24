@@ -18,8 +18,9 @@ SWIG does not express well:
   has ``fingerprint``, a ``fixed_size_list<uint64>`` of the row's words; a
   :class:`SparseBatch` ``indices``, a ``large_list<uint32>``; a
   :class:`CountBatch` ``indices`` and ``counts``, two ``large_list<uint32>``
-  columns. The schema metadata holds ``vallis.format_version`` (``"1"``) and
-  ``vallis.fingerprint_spec_json``;
+  columns; a :class:`CountBatch64` the same columns with ``indices`` a
+  ``large_list<uint64>``. The schema metadata holds ``vallis.format_version``
+  (``"1"``) and ``vallis.fingerprint_spec_json``;
 - keyword-argument generators and functions (``morgan(mol, radius=2)``), which
   validate their options with oefp's error messages and reuse a cached generator
   for repeated dense calls;
@@ -47,6 +48,7 @@ from vallis.chem._fingerprint import (
     BitLabels,
     BitMapping,
     CountBatch,
+    CountBatch64,
     CountFingerprint,
     CountFingerprint64,
     Fingerprint,
@@ -91,6 +93,7 @@ __all__ = [
     "BitLabels",
     "BitMapping",
     "CountBatch",
+    "CountBatch64",
     "CountFingerprint",
     "CountFingerprint64",
     "Fingerprint",
@@ -181,6 +184,11 @@ def _sparse_batch_indices(self: Any) -> np.ndarray[Any, Any]:
     return storage_view(self._indices_view(), np.uint32)
 
 
+def _count_batch64_indices(self: Any) -> np.ndarray[Any, Any]:
+    """Read-only view of the flattened uint64 indices of every row."""
+    return storage_view(self._indices_view(), np.uint64)
+
+
 def _sparse_batch_counts(self: Any) -> np.ndarray[Any, Any]:
     """Read-only view of the flattened uint32 counts, parallel to ``indices``."""
     return storage_view(self._counts_view(), np.uint32)
@@ -202,6 +210,9 @@ Batch.popcounts = property(_batch_popcounts)
 CountBatch.indices = property(_sparse_batch_indices)
 CountBatch.counts = property(_sparse_batch_counts)
 CountBatch.row_offsets = property(_sparse_batch_row_offsets)
+CountBatch64.indices = property(_count_batch64_indices)
+CountBatch64.counts = property(_sparse_batch_counts)
+CountBatch64.row_offsets = property(_sparse_batch_row_offsets)
 SparseBatch.indices = property(_sparse_batch_indices)
 SparseBatch.row_offsets = property(_sparse_batch_row_offsets)
 
@@ -232,11 +243,12 @@ for _batch_type, _build_from_arrow in (
     (Batch, _fingerprint._dense_batch_from_arrow),
     (SparseBatch, _fingerprint._sparse_batch_from_arrow),
     (CountBatch, _fingerprint._count_batch_from_arrow),
+    (CountBatch64, _fingerprint._count_batch64_from_arrow),
 ):
     _batch_type.__arrow_c_stream__ = arrow_c_stream
     _batch_type.from_arrow = arrow_builder(_build_from_arrow, _FROM_ARROW_DOC)
 del _batch_type, _build_from_arrow
-install_equality((Batch, SparseBatch, CountBatch))
+install_equality((Batch, SparseBatch, CountBatch, CountBatch64))
 
 # ============================================================================
 # Construction helpers
@@ -268,10 +280,19 @@ def _from_on_bits(
 Fingerprint.from_on_bits = classmethod(_from_on_bits)
 
 
-def _from_reader_doc(rows: str, form_param: str = "", type_error: str = "") -> str:
+_ANY_GENERATOR = """A :class:`MorganGenerator`, :class:`AtomPairGenerator`
+        or :class:`TopologicalTorsionGenerator`. A Morgan generator with
+        ``count_simulation=True`` builds a :class:`Batch` only; for it,
+        :class:`SparseBatch` and :class:`CountBatch` raise a ``ValueError``."""
+
+
+def _from_reader_doc(
+    rows: str, generator: str = _ANY_GENERATOR, form_param: str = "", type_error: str = ""
+) -> str:
     """Return the docstring of one batch type's ``from_reader``.
 
     :param rows: How a generator makes each row.
+    :param generator: The text of the ``generator`` parameter's entry.
     :param form_param: The ``:param:`` entry of a keyword only this type takes.
     :param type_error: Another reason for the ``TypeError`` about ``generator``.
     """
@@ -281,15 +302,43 @@ def _from_reader_doc(rows: str, form_param: str = "", type_error: str = "") -> s
 {_build.BUILD_DOC}
     :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
         ``OEMolBase``.
-    :param generator: A :class:`MorganGenerator`, :class:`AtomPairGenerator`
-        or :class:`TopologicalTorsionGenerator`. A Morgan generator with
-        ``count_simulation=True`` builds a :class:`Batch` only; the other batch
-        types raise a ``ValueError`` for it.{form_param}
+    :param generator: {generator}{form_param}
     {_build.BUILD_PARAMS}
     :returns: A new batch, in input order.
     {_build.BUILD_RAISES}
     :raises TypeError: When ``generator`` is not a generator object{type_error}.
     """
+
+
+def _from_molecules_doc(form: str = "") -> str:
+    """Return the docstring of one batch type's ``from_molecules``.
+
+    :param form: A closing sentence about a keyword only this type takes.
+    """
+    return f"""Build a batch from molecules; another name for :meth:`from_reader`.
+
+    oefp's form that took a fingerprint function and keyword options is not
+    kept: a generator object carries the options.{form}
+    """
+
+
+def _build_batch(
+    build: Callable[..., Any],
+    source: Any,
+    generator: Any,
+    threads: int,
+    chunk_size: int,
+    on_error: str,
+    *form: bool,
+) -> Any:
+    """Run one batch type's build: the body every ``from_reader`` shares.
+
+    :param build: The extension function that builds the batch type.
+    :param form: The extension function's arguments after the build options.
+    """
+    options = _build.build_options(threads, chunk_size, on_error)
+    with _build.build_source(source) as built:
+        return build(built, generator, *options, *form)
 
 
 def _public_class_methods(owner: str, *functions: Callable[..., Any]) -> tuple[Any, ...]:
@@ -303,11 +352,11 @@ def _public_class_methods(owner: str, *functions: Callable[..., Any]) -> tuple[A
     return tuple(classmethod(function) for function in functions)
 
 
-def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[Any, ...]:
+def _batch_builder(build: Callable[..., Any], doc: str, owner: str) -> tuple[Any, ...]:
     """Return the ``from_reader`` and ``from_molecules`` class methods of one batch type.
 
     :param build: The extension function that builds this batch type.
-    :param rows: How a generator makes each row, for the docstring.
+    :param doc: The docstring of ``from_reader``.
     :param owner: The batch class's name, so a wrong call's TypeError names
         ``Owner.from_reader`` rather than this factory's local function.
     """
@@ -321,11 +370,7 @@ def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[An
         chunk_size: int = 256,
         on_error: str = "skip",
     ) -> Any:
-        options = _build.build_options(threads, chunk_size, on_error)
-        with _build.build_source(source) as built:
-            return build(built, generator, *options)
-
-    from_reader.__doc__ = _from_reader_doc(rows)
+        return _build_batch(build, source, generator, threads, chunk_size, on_error)
 
     def from_molecules(
         cls: Any,
@@ -336,23 +381,20 @@ def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[An
         chunk_size: int = 256,
         on_error: str = "skip",
     ) -> Any:
-        """Build a batch from molecules; another name for :meth:`from_reader`.
-
-        oefp's form that took a fingerprint function and keyword options is
-        not kept: a generator object carries the options.
-        """
         return cls.from_reader(
             molecules, generator, threads=threads, chunk_size=chunk_size, on_error=on_error
         )
 
+    from_reader.__doc__ = doc
+    from_molecules.__doc__ = _from_molecules_doc()
     return _public_class_methods(owner, from_reader, from_molecules)
 
 
 def _count_batch_builder() -> tuple[Any, ...]:
     """Return ``CountBatch``'s ``from_reader`` and ``from_molecules`` class methods.
 
-    They are :func:`_batch_builder`'s with the ``unfolded`` keyword, which the
-    binary batch types do not take.
+    They are :func:`_batch_builder`'s with the ``unfolded`` keyword, which no
+    other batch type takes.
     """
 
     def from_reader(
@@ -365,22 +407,15 @@ def _count_batch_builder() -> tuple[Any, ...]:
         chunk_size: int = 256,
         on_error: str = "skip",
     ) -> Any:
-        options = _build.build_options(threads, chunk_size, on_error)
-        with _build.build_source(source) as built:
-            return _fingerprint._count_batch_from_source(built, generator, *options, bool(unfolded))
-
-    from_reader.__doc__ = _from_reader_doc(
-        "the generator's folded count fingerprint, or its unfolded one\n"
-        "    (:func:`morgan_sparse_count`, :func:`atom_pair_sparse_count`) with\n"
-        "    ``unfolded=True``,",
-        form_param="""
-    :param unfolded: Whether the rows keep the method's own feature identifiers
-        as indices instead of folding them to the generator's ``num_bits``. A
-        :class:`TopologicalTorsionGenerator` has no such rows.""",
-        type_error=""",
-        or ``unfolded`` is set and the generator has no unfolded count form;
-        nothing is read from ``source`` then""",
-    )
+        return _build_batch(
+            _fingerprint._count_batch_from_source,
+            source,
+            generator,
+            threads,
+            chunk_size,
+            on_error,
+            bool(unfolded),
+        )
 
     def from_molecules(
         cls: Any,
@@ -392,12 +427,6 @@ def _count_batch_builder() -> tuple[Any, ...]:
         chunk_size: int = 256,
         on_error: str = "skip",
     ) -> Any:
-        """Build a batch from molecules; another name for :meth:`from_reader`.
-
-        oefp's form that took a fingerprint function and keyword options is
-        not kept: a generator object carries the options. ``unfolded=True``
-        keeps the unfolded counts, as in :meth:`from_reader`.
-        """
         return cls.from_reader(
             molecules,
             generator,
@@ -407,18 +436,52 @@ def _count_batch_builder() -> tuple[Any, ...]:
             on_error=on_error,
         )
 
+    from_reader.__doc__ = _from_reader_doc(
+        "the generator's folded count fingerprint, or its unfolded one\n"
+        "    (:func:`morgan_sparse_count`, :func:`atom_pair_sparse_count`) with\n"
+        "    ``unfolded=True``,",
+        form_param="""
+    :param unfolded: Whether the rows keep the method's own feature identifiers
+        as indices instead of folding them to the generator's ``num_bits``. A
+        :class:`TopologicalTorsionGenerator`'s identifiers need 64 bits; build
+        those rows with :class:`CountBatch64`.""",
+        type_error=""",
+        or ``unfolded`` is set and the generator has no 32-bit unfolded count
+        form; nothing is read from ``source`` then""",
+    )
+    from_molecules.__doc__ = _from_molecules_doc(
+        """ ``unfolded=True``
+    keeps the unfolded counts, as in :meth:`from_reader`."""
+    )
     return _public_class_methods("CountBatch", from_reader, from_molecules)
 
 
 Batch.from_reader, Batch.from_molecules = _batch_builder(
-    _fingerprint._dense_batch_from_source, "``generator.fingerprint(mol)``", "Batch"
+    _fingerprint._dense_batch_from_source,
+    _from_reader_doc("``generator.fingerprint(mol)``"),
+    "Batch",
 )
 SparseBatch.from_reader, SparseBatch.from_molecules = _batch_builder(
     _fingerprint._sparse_batch_from_source,
-    "the generator's sparse binary fingerprint",
+    _from_reader_doc("the generator's sparse binary fingerprint"),
     "SparseBatch",
 )
 CountBatch.from_reader, CountBatch.from_molecules = _count_batch_builder()
+CountBatch64.from_reader, CountBatch64.from_molecules = _batch_builder(
+    _fingerprint._count_batch64_from_source,
+    _from_reader_doc(
+        "the generator's unfolded count fingerprint\n"
+        "    (:func:`topological_torsion_sparse_count`)",
+        generator="""A :class:`TopologicalTorsionGenerator`, whose ``num_bits``
+        and count simulation do not affect the rows. The unfolded counts of the
+        other generators have 32-bit indices; build those with
+        :class:`CountBatch` and ``unfolded=True``.""",
+        type_error=""",
+        or has no 64-bit unfolded count form; nothing is read from ``source``
+        then""",
+    ),
+    "CountBatch64",
+)
 
 # ============================================================================
 # Generators

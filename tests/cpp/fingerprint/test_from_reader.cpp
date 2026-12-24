@@ -6,6 +6,7 @@
 #include "vallis/chem/fingerprint/atom_pair.h"
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/count_batch64.h"
 #include "vallis/chem/fingerprint/detail/build.h"
 #include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/morgan.h"
@@ -159,7 +160,7 @@ private:
     std::string slow_title_;
 };
 
-/// A generator whose specs name no method, and which has no unfolded count form.
+/// A generator whose specs name no method, and which has neither unfolded count form.
 class UnnamedGenerator final : public Generator {
 public:
     fingerprint::Fingerprint Fingerprint(const OEChem::OEMolBase& mol) const override {
@@ -357,13 +358,13 @@ void expect_unfolded_rows(
     EXPECT_EQ(empty.Spec(), generator.SparseCountSpec());
 }
 
-/// Ask \p generator for an unfolded build, which must throw an \p Error exactly, with
-/// \p message, and leave the reader unread.
-template <typename Error>
-void expect_unfolded_fails_before_reading(const Generator& generator, const std::string& message) {
+/// Run \p build on a reader, which must throw an \p Error exactly, with \p message, and
+/// leave the reader unread.
+template <typename Error, typename Build>
+void expect_fails_before_reading(const Build& build, const std::string& message) {
     io::Reader reader = scripted_reader({io::read_ok(), io::read_ok()});
     try {
-        (void)CountBatch::FromReader(std::move(reader), generator, {}, CountForm::UNFOLDED);
+        build(std::move(reader));
         FAIL() << "expected an exception: " << message;
     } catch (const std::logic_error& error) {
         EXPECT_EQ(typeid(error), typeid(Error));
@@ -372,6 +373,28 @@ void expect_unfolded_fails_before_reading(const Generator& generator, const std:
     // FromReader reads through the reference it is given and never moves the reader.
     // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     EXPECT_EQ(reader.RecordsReported(), 0u);
+}
+
+/// Ask \p generator for an unfolded \c CountBatch, which must fail before reading.
+template <typename Error>
+void expect_unfolded_fails_before_reading(const Generator& generator, const std::string& message) {
+    expect_fails_before_reading<Error>(
+        [&generator](io::Reader&& reader) {
+            (void)CountBatch::FromReader(std::move(reader), generator, {}, CountForm::UNFOLDED);
+        },
+        message);
+}
+
+/// Ask \p generator for a \c CountBatch64, which must fail before reading.
+void expect_no_64_bit_form(const Generator& generator, const std::string& message) {
+    expect_fails_before_reading<std::logic_error>(
+        [&generator](io::Reader&& reader) {
+            (void)CountBatch64::FromReader(std::move(reader), generator);
+        },
+        message);
+    OEChem::OEGraphMol mol;
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
+    EXPECT_THROW(static_cast<void>(generator.SparseCount64(mol)), std::logic_error);
 }
 
 } // namespace
@@ -431,7 +454,7 @@ TEST(CountBatchFromReader, UnfoldedAtomPairRowsMatchTheFreeFunction) {
 TEST(CountBatchFromReader, GeneratorWithoutUnfoldedFormFailsBeforeReading) {
     const TopologicalTorsionGenerator generator;
     expect_unfolded_fails_before_reading<std::logic_error>(
-        generator, "TopologicalTorsions has no unfolded count form");
+        generator, "TopologicalTorsions has no 32-bit unfolded count form");
 
     OEChem::OEGraphMol mol;
     ASSERT_TRUE(OEChem::OESmilesToMol(mol, "CCO"));
@@ -451,8 +474,38 @@ TEST(CountBatchFromReader, GeneratorWithoutTheOverridesStillBuildsFoldedRows) {
     const UnnamedGenerator unnamed;
     EXPECT_EQ(CountBatch::FromReader(io::read(path), unnamed),
               CountBatch::FromReader(io::read(path), MorganGenerator{}));
-    expect_unfolded_fails_before_reading<std::logic_error>(unnamed,
-                                                           "generator has no unfolded count form");
+    expect_unfolded_fails_before_reading<std::logic_error>(
+        unnamed, "generator has no 32-bit unfolded count form");
+    expect_no_64_bit_form(unnamed, "generator has no 64-bit unfolded count form");
+}
+
+TEST(CountBatch64FromReader, GeneratorWithoutTheFormFailsBeforeReading) {
+    expect_no_64_bit_form(MorganGenerator{}, "Morgan has no 64-bit unfolded count form");
+    expect_no_64_bit_form(AtomPairGenerator{},
+                          "TopologicalAtomPair has no 64-bit unfolded count form");
+    // The missing form is reported whatever the options.
+    MorganOptions simulated;
+    simulated.count_simulation = true;
+    expect_no_64_bit_form(MorganGenerator{simulated}, "Morgan has no 64-bit unfolded count form");
+}
+
+TEST(CountBatch64FromReader, EmptyInputKeepsTheSpec) {
+    const TopologicalTorsionGenerator generator;
+    const auto batch = CountBatch64::FromReader(scripted_reader({}), generator);
+    EXPECT_EQ(batch, CountBatch64(generator.SparseCount64Spec()));
+}
+
+TEST(CountBatch64FromReader, SkippedRecordsLeaveGapsInTheRecordIndices) {
+    const TopologicalTorsionGenerator generator;
+    const std::vector<io::ReadResult> script{io::read_ok(), io::read_error("broken", true),
+                                             io::read_ok()};
+    const ScopedWarningCapture capture;
+    const auto batch = CountBatch64::FromReader(scripted_reader(script), generator);
+    EXPECT_EQ(batch.RecordIndices(), std::vector<std::uint64_t>({0u, 2u}));
+    EXPECT_EQ(batch.Titles(), std::vector<std::string>({"scripted0", "scripted2"}));
+    EXPECT_THROW(
+        CountBatch64::FromReader(scripted_reader(script), generator, options(1, 1, OnError::RAISE)),
+        BuildError);
 }
 
 TEST(FromReader, IdenticalAtOneAndEightThreads) {

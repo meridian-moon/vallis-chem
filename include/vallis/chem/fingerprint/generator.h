@@ -10,7 +10,7 @@
 namespace vallis::chem::fingerprint {
 
 /// \brief A fingerprint method with its options fixed, able to produce every folded form
-/// and, where the method has one, the unfolded count form.
+/// and, where the method has one, an unfolded count form with 32-bit or 64-bit indices.
 ///
 /// Batch builds (\c Batch::FromReader and the others) call one compute method on many
 /// molecules at once from several threads, so an implementation's compute methods must
@@ -48,8 +48,8 @@ public:
     /// The default, for a method without this form, throws. \c MorganGenerator and
     /// \c AtomPairGenerator override it.
     ///
-    /// \throws std::logic_error: When the generator has no unfolded count form. The
-    ///     message is "NAME has no unfolded count form", where NAME is
+    /// \throws std::logic_error: When the generator has no 32-bit unfolded count form. The
+    ///     message is "NAME has no 32-bit unfolded count form", where NAME is
     ///     \c BinarySpec().source_type, or "generator" when that is empty.
     virtual CountFingerprint SparseCount(const OEChem::OEMolBase& mol) const;
 
@@ -59,9 +59,29 @@ public:
     /// a batch build takes its spec first, so a rejection here fails the build before it
     /// reads a record.
     ///
-    /// \throws std::logic_error: As \c SparseCount, when the generator has no unfolded
-    ///     count form.
+    /// \throws std::logic_error: As \c SparseCount, when the generator has no 32-bit
+    ///     unfolded count form.
     virtual fingerprint::Spec SparseCountSpec() const;
+
+    /// \brief Generate the unfolded count fingerprint of a method whose own feature
+    /// identifiers need 64 bits.
+    ///
+    /// The default, for a method without this form, throws. \c TopologicalTorsionGenerator
+    /// overrides it.
+    ///
+    /// \throws std::logic_error: When the generator has no 64-bit unfolded count form. The
+    ///     message is "NAME has no 64-bit unfolded count form", with NAME as for
+    ///     \c SparseCount.
+    virtual CountFingerprint64 SparseCount64(const OEChem::OEMolBase& mol) const;
+
+    /// \brief Return the spec every \c SparseCount64 result carries.
+    ///
+    /// An override must accept or reject the generator's options as \c SparseCount64 does,
+    /// for the reason \c SparseCountSpec gives.
+    ///
+    /// \throws std::logic_error: As \c SparseCount64, when the generator has no 64-bit
+    ///     unfolded count form.
+    virtual fingerprint::Spec SparseCount64Spec() const;
 
 protected:
     Generator(const Generator&) = default;

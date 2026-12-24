@@ -478,18 +478,25 @@ distances = similarity.pdist(batch, similarity.Metric.jaccard())
 ```
 
 `Batch`, `SparseBatch` and `CountBatch` hold dense binary, sparse binary and
-count fingerprints. Each has `from_fingerprints`, `from_molecules` and
-`from_reader` (see "Fingerprints and descriptors from files"), `titles()` and
-`record_indices()`, and read-only numpy views of its storage (`Batch.words`,
-`SparseBatch.indices`, `CountBatch.indices` and `counts`). A view is a
-snapshot: appending to the batch afterwards copies the storage once and leaves
-the view as it was. The generators are `MorganGenerator`, `AtomPairGenerator`
+count fingerprints, and `CountBatch64` counts with 64-bit indices. Each has
+`from_fingerprints`, `from_molecules` and `from_reader` (see "Fingerprints and
+descriptors from files"), `titles()` and `record_indices()`, and read-only
+numpy views of its storage (`Batch.words`, `SparseBatch.indices`,
+`CountBatch.indices` and `counts`). A view is a snapshot: appending to the batch
+afterwards copies the storage once and leaves the view as it was. The generators are `MorganGenerator`, `AtomPairGenerator`
 and `TopologicalTorsionGenerator`; in C++ they derive from
 `fingerprint::Generator`, which batch builds take.
 
 A `CountBatch` built from molecules or a reader holds folded counts, or with
 `unfolded=True` the counts of `morgan_sparse_count` or `atom_pair_sparse_count`.
-Topological torsions have no unfolded batch.
+The unfolded identifiers of topological torsions need 64 bits, so their counts
+(`topological_torsion_sparse_count`) have a batch type of their own:
+
+```python
+torsions = fingerprint.CountBatch64.from_molecules(
+    mols, fingerprint.TopologicalTorsionGenerator()
+)
+```
 
 Sparse and counted fingerprints:
 
@@ -845,9 +852,9 @@ record's position in the file.
 ## Tables
 
 Every batch type (`fingerprint.Batch`, `SparseBatch`, `CountBatch`,
-`descriptor.Batch`, `AtomBatch`, `BondBatch`) is an Arrow stream: it
-implements `__arrow_c_stream__`, and `from_arrow` rebuilds it from any object
-that does. `io.write_table` and `io.read_table` write and read Parquet
+`CountBatch64`, `descriptor.Batch`, `AtomBatch`, `BondBatch`) is an Arrow
+stream: it implements `__arrow_c_stream__`, and `from_arrow` rebuilds it from
+any object that does. `io.write_table` and `io.read_table` write and read Parquet
 (`.parquet`) and Arrow IPC (`.arrow`, `.feather`) files in C++, with the GIL
 released, so tables need no pyarrow:
 

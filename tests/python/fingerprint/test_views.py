@@ -26,6 +26,12 @@ BATCH_CASES = [
         id="CountBatch",
     ),
     pytest.param(
+        fingerprint.CountBatch64,
+        fingerprint.topological_torsion_sparse_count,
+        ("indices", "counts", "row_offsets"),
+        id="CountBatch64",
+    ),
+    pytest.param(
         fingerprint.SparseBatch,
         fingerprint.morgan_sparse,
         ("indices", "row_offsets"),
@@ -54,7 +60,12 @@ FINGERPRINT_ARRAY_CASES = [
 
 
 def _batch(batch_class, molecules):
-    return batch_class.from_molecules(molecules, fingerprint.MorganGenerator())
+    generator = (
+        fingerprint.TopologicalTorsionGenerator()
+        if batch_class is fingerprint.CountBatch64
+        else fingerprint.MorganGenerator()
+    )
+    return batch_class.from_molecules(molecules, generator)
 
 
 def _base_chain(array):

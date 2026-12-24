@@ -78,11 +78,19 @@
 - Unfolded count batches: `fingerprint.CountBatch.from_reader` and
   `from_molecules` take `unfolded=True`, and C++ `CountBatch::FromReader` a
   `CountForm`, to build rows equal to `morgan_sparse_count` and
-  `atom_pair_sparse_count`. Folded counts stay the default. A
-  `TopologicalTorsionGenerator`, which has no such form yet, raises a
-  `TypeError` before anything is read. In C++, `Generator` gains the virtual
-  methods `SparseCount` and `SparseCountSpec`, which throw `std::logic_error`
-  unless a generator overrides them, so existing subclasses still compile.
+  `atom_pair_sparse_count`. Folded counts stay the default. In C++, `Generator`
+  gains the virtual methods `SparseCount` and `SparseCountSpec`, which throw
+  `std::logic_error` unless a generator overrides them, so existing subclasses
+  still compile.
+- `fingerprint.CountBatch64`, a batch of `CountFingerprint64` rows, for the
+  unfolded counts of topological torsions, whose identifiers need 64 bits. Its
+  `from_reader` and `from_molecules` take a `TopologicalTorsionGenerator` and
+  build rows equal to `topological_torsion_sparse_count`. It has the numpy
+  views and Arrow layout of `CountBatch`, with uint64 `indices`. In C++,
+  `Generator` gains `SparseCount64` and `SparseCount64Spec`, with the same
+  default as `SparseCount`. A generator without the unfolded form a batch type
+  asks for (torsions in `CountBatch`, Morgan or atom pairs in `CountBatch64`)
+  raises a `TypeError` before anything is read.
 
 ### Changed
 

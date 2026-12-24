@@ -14,12 +14,13 @@ namespace vallis::chem::fingerprint {
 
 namespace {
 
-[[noreturn]] void throw_no_unfolded_count_form(const Generator& generator) {
+/// \p width names the indices of the missing form: "32-bit" or "64-bit".
+[[noreturn]] void throw_no_unfolded_count_form(const Generator& generator, const char* width) {
     std::string name = generator.BinarySpec().source_type;
     if (name.empty()) {
         name = "generator";
     }
-    throw std::logic_error(name + " has no unfolded count form");
+    throw std::logic_error(name + " has no " + width + " unfolded count form");
 }
 
 } // namespace
@@ -29,10 +30,20 @@ namespace {
 Generator::~Generator() = default;
 
 CountFingerprint Generator::SparseCount(const OEChem::OEMolBase& /*mol*/) const {
-    throw_no_unfolded_count_form(*this);
+    throw_no_unfolded_count_form(*this, "32-bit");
 }
 
-fingerprint::Spec Generator::SparseCountSpec() const { throw_no_unfolded_count_form(*this); }
+fingerprint::Spec Generator::SparseCountSpec() const {
+    throw_no_unfolded_count_form(*this, "32-bit");
+}
+
+CountFingerprint64 Generator::SparseCount64(const OEChem::OEMolBase& /*mol*/) const {
+    throw_no_unfolded_count_form(*this, "64-bit");
+}
+
+fingerprint::Spec Generator::SparseCount64Spec() const {
+    throw_no_unfolded_count_form(*this, "64-bit");
+}
 
 namespace {
 

@@ -25,7 +25,8 @@ class Generator;
 enum class CountForm {
     /// \c Generator::Count, folded to the generator's size.
     FOLDED,
-    /// \c Generator::SparseCount, with the method's own feature identifiers as indices.
+    /// \c Generator::SparseCount, with the method's own 32-bit feature identifiers as
+    /// indices. \c CountBatch64 holds the 64-bit ones.
     UNFOLDED,
 };
 
@@ -75,7 +76,8 @@ public:
     /// \throws std::invalid_argument: When \c options.chunk_size is 0, or the generator's
     ///     options rule out the count form, before anything is read.
     /// \throws std::logic_error: When \p form is \c CountForm::UNFOLDED and the generator
-    ///     has no unfolded count form, before anything is read.
+    ///     has no 32-bit unfolded count form, before anything is read.
+    ///     \c CountBatch64::FromReader builds the 64-bit one.
     static CountBatch FromReader(io::Reader&& reader, const Generator& generator,
                                  const BuildOptions& options = {},
                                  CountForm form = CountForm::FOLDED);

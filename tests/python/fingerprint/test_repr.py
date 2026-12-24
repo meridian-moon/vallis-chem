@@ -56,6 +56,9 @@ def test_batch_reprs_and_len(panel_mols):
 
     dense = fingerprint.Batch.from_molecules(panel_mols, fingerprint.MorganGenerator())
     count = fingerprint.CountBatch.from_molecules(panel_mols, fingerprint.MorganGenerator())
+    count64 = fingerprint.CountBatch64.from_molecules(
+        panel_mols, fingerprint.TopologicalTorsionGenerator()
+    )
     sparse = fingerprint.SparseBatch.from_molecules(panel_mols, fingerprint.MorganGenerator())
 
     assert repr(dense) == "Batch(size=4, num_bits=2048, source_type='Morgan')"
@@ -66,6 +69,12 @@ def test_batch_reprs_and_len(panel_mols):
     assert "source_type='Morgan'" in count_repr
     assert "num_bits" not in count_repr
     assert len(count) == count.size == 4
+
+    count64_repr = repr(count64)
+    assert count64_repr.startswith("CountBatch64(size=4, entry_count=")
+    assert "source_type='TopologicalTorsions'" in count64_repr
+    assert "num_bits" not in count64_repr
+    assert len(count64) == count64.size == 4
 
     sparse_repr = repr(sparse)
     assert sparse_repr.startswith("SparseBatch(size=4, entry_count=")

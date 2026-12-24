@@ -10,6 +10,7 @@
 #include "vallis/chem/fingerprint/bit_mapping.h"
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/count_batch64.h"
 #include "vallis/chem/fingerprint/fingerprint.h"
 #include "vallis/chem/fingerprint/generator.h"
 #include "vallis/chem/fingerprint/morgan.h"

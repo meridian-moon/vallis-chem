@@ -17,7 +17,7 @@ from vallis.chem import fingerprint, io
 
 pa = pytest.importorskip("pyarrow")
 
-KINDS = ("dense", "sparse", "count")
+KINDS = ("dense", "sparse", "count", "count64")
 
 
 @pytest.fixture
@@ -33,7 +33,10 @@ def build(kind: str, mols: list[Any]) -> Any:
         "dense": fingerprint.Batch,
         "sparse": fingerprint.SparseBatch,
         "count": fingerprint.CountBatch,
+        "count64": fingerprint.CountBatch64,
     }[kind]
+    if kind == "count64":
+        return batch_type.from_reader(mols, fingerprint.TopologicalTorsionGenerator())
     return batch_type.from_reader(mols, fingerprint.MorganGenerator(radius=2, num_bits=1024))
 
 
@@ -49,7 +52,7 @@ def storage_addresses(batch: Any) -> dict[str, int]:
         "indices.values": _address(batch.indices),
         "indices.offsets": _address(batch.row_offsets),
     }
-    if isinstance(batch, fingerprint.CountBatch):
+    if isinstance(batch, (fingerprint.CountBatch, fingerprint.CountBatch64)):
         addresses["counts.values"] = _address(batch.counts)
         addresses["counts.offsets"] = _address(batch.row_offsets)
     return addresses
@@ -75,8 +78,8 @@ def test_export_does_not_copy(kind, mols):
         assert buffer_address(table, column) == address, column
 
 
-def _is_uint32_large_list(arrow_type: Any) -> bool:
-    return pa.types.is_large_list(arrow_type) and arrow_type.value_type == pa.uint32()
+def _is_large_list(arrow_type: Any, value_type: Any) -> bool:
+    return pa.types.is_large_list(arrow_type) and arrow_type.value_type == value_type
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -97,14 +100,15 @@ def test_export_layout(kind, mols):
         assert fingerprint_type.value_type == pa.uint64()
         assert table.column("fingerprint").to_pylist() == batch.words.tolist()
     else:
-        assert _is_uint32_large_list(table.schema.field("indices").type)
+        index_type = pa.uint64() if kind == "count64" else pa.uint32()
+        assert _is_large_list(table.schema.field("indices").type, index_type)
         offsets = batch.row_offsets.tolist()
         indices = batch.indices.tolist()
         expected = [indices[offsets[row] : offsets[row + 1]] for row in range(len(batch))]
         assert table.column("indices").to_pylist() == expected
-    if kind == "count":
+    if kind in ("count", "count64"):
         assert table.schema.names == ["record_index", "title", "indices", "counts"]
-        assert _is_uint32_large_list(table.schema.field("counts").type)
+        assert _is_large_list(table.schema.field("counts").type, pa.uint32())
     # No value is ever null, so no field is nullable.
     assert not any(field.nullable for field in table.schema)
     metadata = table.schema.metadata
@@ -146,7 +150,7 @@ def test_polars_consumes_the_dense_batch_stream(mols):
     assert frame["fingerprint"].to_list() == batch.words.tolist()
 
 
-@pytest.mark.parametrize("kind", ["sparse", "count"])
+@pytest.mark.parametrize("kind", ["sparse", "count", "count64"])
 def test_polars_consumes_the_sparse_and_count_batch_streams(kind, mols):
     batch, frame = _polars_frame(kind, mols)
     offsets = batch.row_offsets.tolist()
@@ -191,6 +195,8 @@ def test_mutating_after_export_does_not_change_the_export(kind, mols, aspirin):
         batch.append(generator.fingerprint(aspirin))
     elif kind == "sparse":
         batch.append(fingerprint.morgan_sparse(aspirin, radius=2))
+    elif kind == "count64":
+        batch.append(fingerprint.topological_torsion_sparse_count(aspirin))
     else:
         batch.append(fingerprint.morgan_count(aspirin, radius=2, num_bits=1024))
 
@@ -210,6 +216,17 @@ def test_from_arrow_rejects_another_batch_types_table(mols):
         fingerprint.SparseBatch.from_arrow(pa.table(build("count", mols)))
     with pytest.raises(ValueError):
         fingerprint.Batch.from_arrow(pa.table(build("sparse", mols)))
+
+
+@pytest.mark.parametrize(
+    ("batch_type", "kind"),
+    [(fingerprint.CountBatch, "count64"), (fingerprint.CountBatch64, "count")],
+    ids=["count-from-count64", "count64-from-count"],
+)
+def test_from_arrow_rejects_count_indices_of_another_width(batch_type, kind, mols):
+    # The spec suits both count batch types, so the column type has to tell them apart.
+    with pytest.raises(ValueError, match="'indices' has Arrow format"):
+        batch_type.from_arrow(build(kind, mols))
 
 
 def test_from_arrow_rejects_a_table_with_nulls(mols):

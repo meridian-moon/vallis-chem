@@ -72,6 +72,20 @@ def test_similarity_rejects_objects_it_does_not_compare(mols):
         similarity.cdist(batch, mols, similarity.Metric.tanimoto())
 
 
+def test_similarity_has_no_kernels_for_count_batch64(mols):
+    from vallis.chem import fingerprint, similarity
+
+    batch = fingerprint.CountBatch64.from_molecules(mols, fingerprint.TopologicalTorsionGenerator())
+    query = fingerprint.topological_torsion_sparse_count(mols[0])
+    metric = similarity.Metric.tanimoto()
+    with pytest.raises(TypeError, match="pdist expects"):
+        similarity.pdist(batch, metric)
+    with pytest.raises(TypeError, match="cdist expects"):
+        similarity.cdist(batch, batch, metric)
+    with pytest.raises(TypeError, match="compare expects"):
+        similarity.compare(query, batch, metric)
+
+
 def test_mismatched_specs_raise_value_error(mols):
     from vallis.chem import fingerprint, similarity
 
@@ -86,11 +100,14 @@ def test_mismatched_specs_raise_value_error(mols):
 # ============================================================================
 
 
-@pytest.mark.parametrize("batch_name", ["Batch", "CountBatch", "SparseBatch"])
+@pytest.mark.parametrize("batch_name", ["Batch", "CountBatch", "CountBatch64", "SparseBatch"])
 def test_fingerprint_from_molecules_keeps_titles_and_positions(mols, batch_name):
     from vallis.chem import fingerprint
 
-    generator = fingerprint.MorganGenerator()
+    if batch_name == "CountBatch64":
+        generator = fingerprint.TopologicalTorsionGenerator()
+    else:
+        generator = fingerprint.MorganGenerator()
     batch = getattr(fingerprint, batch_name).from_molecules(mols, generator)
 
     assert batch.titles() == TITLES

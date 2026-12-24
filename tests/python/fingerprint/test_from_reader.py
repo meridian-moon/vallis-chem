@@ -7,6 +7,7 @@ released, KeyboardInterrupt stopping a build, and the reader handed to a build
 being refused to Python until the build is done.
 """
 
+import inspect
 import os
 import pickle
 import signal
@@ -237,7 +238,7 @@ def test_unfolded_count_batch_matches_atom_pair_sparse_count(sdf_path):
         (
             fingerprint.TopologicalTorsionGenerator(),
             TypeError,
-            "TopologicalTorsions has no unfolded count form",
+            "TopologicalTorsions has no 32-bit unfolded count form",
         ),
         (
             fingerprint.MorganGenerator(count_simulation=True),
@@ -273,7 +274,9 @@ def test_other_logic_errors_of_an_unfolded_build_are_not_type_errors(benzene):
         )
 
 
-@pytest.mark.parametrize("batch_class", [fingerprint.Batch, fingerprint.SparseBatch])
+@pytest.mark.parametrize(
+    "batch_class", [fingerprint.Batch, fingerprint.SparseBatch, fingerprint.CountBatch64]
+)
 @pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
 def test_only_count_batches_take_unfolded(batch_class, method):
     with pytest.raises(TypeError, match="unexpected keyword argument 'unfolded'"):
@@ -594,16 +597,37 @@ def test_from_reader_accepts_keywords(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "owner", [fingerprint.Batch, fingerprint.SparseBatch, fingerprint.CountBatch]
+    "owner",
+    [fingerprint.Batch, fingerprint.SparseBatch, fingerprint.CountBatch, fingerprint.CountBatch64],
 )
 @pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
 def test_wrong_call_names_the_public_method(owner, method):
     with pytest.raises(TypeError) as info:
         getattr(owner, method)()
     message = str(info.value)
-    assert method in message
+    assert f"{owner.__name__}.{method}()" in message
     assert "_batch_builder" not in message
     assert "<locals>" not in message
+
+
+@pytest.mark.parametrize(
+    ("owner", "extra"),
+    [
+        (fingerprint.Batch, []),
+        (fingerprint.SparseBatch, []),
+        (fingerprint.CountBatch, ["unfolded"]),
+        (fingerprint.CountBatch64, []),
+    ],
+)
+def test_builder_signatures(owner, extra):
+    keywords = [*extra, "threads", "chunk_size", "on_error"]
+    reader = inspect.signature(owner.from_reader).parameters
+    molecules = inspect.signature(owner.from_molecules).parameters
+    assert list(reader) == ["source", "generator", *keywords]
+    assert list(molecules) == ["molecules", "generator", *keywords]
+    for name in keywords:
+        assert reader[name].kind is inspect.Parameter.KEYWORD_ONLY
+        assert reader[name].default == molecules[name].default
 
 
 def test_build_docs_mention_the_active_conformer():
