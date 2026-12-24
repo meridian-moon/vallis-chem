@@ -868,6 +868,8 @@ Correction (2026-12-23), decision 16 (`write_json` uses the probe-file permissio
 - [ ] **Step 4: CHANGELOG** `### Breaking`: the two removed fields.
 - [ ] **Step 5: Commit** — `refactor!: remove the oechem reader and writer num_threads fields`
 
+Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConfig` also declares a defaulted default constructor, so in C++20 it is no longer an aggregate. Without that, old code that initializes it with four values in braces would still compile and set `conf_test` with its thread count. Its members are now set by name after construction. `WriterConfig` stays an aggregate, because its `num_threads` was last.
+
 ### Task 31: Annotation's Python API in snake_case
 
 **Risk tier:** standard — breaking Python API across one extension, its wrappers and every annotation test
