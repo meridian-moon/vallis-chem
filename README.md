@@ -54,7 +54,7 @@ also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
-vallis-chem 0.6.0 is built from oeio 0.7.6, the chemistry half of oehealth
+vallis-chem is built from oeio 0.7.6, the chemistry half of oehealth
 0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5 and oedesalt 0.1.3. oefp's
 names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
@@ -1920,6 +1920,10 @@ tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per
 benchmarks/                      Benchmarks per module; results/ holds recorded runs
 examples/                        Notebooks (examples/fingerprint/getting_started.ipynb)
 ```
+
+`src/detail/sequence/` and `include/vallis/chem/detail/sequence/` hold a
+sequence library that annotation uses. It is internal to vallis-chem, which has
+no public sequence module; vallis-bio publishes it.
 
 ## Adding a module
 

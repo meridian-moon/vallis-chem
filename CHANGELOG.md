@@ -1,9 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+vallis-chem 0.7.0 adds the `hierarchy` and `geometry` modules and wildcards in
+residue selectors, gives `vallis.chem.annotation`'s Python methods snake_case
+names, and fixes defects in annotation, io, select and the batch builders. Some
+changes break callers; they are listed under Breaking.
 
 ### Breaking
 
+- `annotation.align_sequences` and `annotation.align_to_reference` raise
+  `ValueError` (`std::invalid_argument`) for a negative gap cost, which they
+  used to accept.
+- The neighbor grid moved out of health (C++). The header
+  `vallis/chem/health/detail/neighbor_grid.h` is
+  `vallis/chem/geometry/neighbor_grid.h`, and
+  `vallis::chem::health::geometry::NeighborGrid` is
+  `vallis::chem::geometry::NeighborGrid`, with no alias.
+- `annotation::ResidueKey` is now an alias of `hierarchy::ResidueKey`, declared
+  in `vallis/chem/hierarchy/residue_key.h` with `residue_order`, `SameName` and
+  `normalize_insertion_code`; `vallis/chem/annotation/target.h` still provides
+  all four names. A C++ forward declaration of
+  `struct vallis::chem::annotation::ResidueKey` no longer compiles.
 - The `io::ReadStatus` enumerators `Ok`, `EndOfStream` and `RecordError` are
   now `OK`, `END_OF_STREAM` and `RECORD_ERROR` (C++ only).
 - `io::oechem::ReaderConfig::num_threads` and `WriterConfig::num_threads`
@@ -97,16 +115,40 @@
   matching anything, so `:300::` is residue 300 of every chain and `:::A` is
   chain A. `Selector::Matches` (`matches` in Python) applies them to a residue,
   and `Selector::any_residue_number` marks an empty number.
-- `hierarchy::select_residues` returns the residues of a `ResidueTable` that a
-  `select::Selector`, or any of a set of them, matches, and
-  `hierarchy::selector_of` gives the selector of a `ResidueKey`.
-- `hierarchy::residues_near` returns the residues within a radius of given atoms,
-  with `NearOptions` for hydrogens and for the residues of the query itself. It
-  throws `std::invalid_argument` (`ValueError` in Python) for a molecule without
-  coordinates.
+- The `hierarchy` module: `vallis::chem::hierarchy` in C++ (headers under
+  `include/vallis/chem/hierarchy/`, umbrella `vallis/chem/hierarchy.h`) and
+  `vallis.chem.hierarchy` in Python (the extension `_hierarchy_ext`).
+  - `ResidueKey` names a residue by chain, number and insertion code, and
+    `ResidueTable` groups a molecule's atoms into residues, looked up by key,
+    chain and atom name. The table holds no reference to the molecule.
+  - `select_residues` returns the residues of a table that a `select::Selector`,
+    or any of a set of them, matches, and `selector_of` gives the selector of a
+    `ResidueKey`.
+  - `residues_near` returns the residues within a radius of given atoms, with
+    `NearOptions` for hydrogens and for the residues of the query itself. It
+    throws `std::invalid_argument` (`ValueError` in Python) for a molecule
+    without coordinates.
+- The `geometry` module: `geometry::NeighborGrid`, a uniform grid over a set of
+  points for neighbor search, in C++ (`vallis/chem/geometry.h`) and as
+  `vallis.chem.geometry.NeighborGrid` in Python (the extension
+  `_geometry_ext`).
+- The wheel's SDK ships `geometry.i`, `hierarchy.i` and `std_optional.i`, which
+  converts `std::optional` to a value or `None` in a SWIG interface.
 
 ### Changed
 
+- `residue_order` (`vallis.chem.annotation.residue_order`, also in
+  `vallis.chem.hierarchy`) returns a tuple such as `(52, 1)` in Python. It used
+  to return an opaque SWIG pointer that leaked.
+- Annotation reads the residue variant names `HSD`, `HSE` and `HSP` as
+  histidine, `AS4` as aspartate and `GL4` as glutamate, where their one-letter
+  code used to be `X`. A MODRES record still wins over a variant name. A
+  component with one of these names now counts as part of the protein chain by
+  its name alone.
+- The sequence aligner behind `annotation.align_sequences`,
+  `align_to_reference` and `annotate_from_header` moved into an internal library
+  and keeps about 2 bytes per (reference + 1) x (construct + 1) cell, where it
+  kept 12.
 - `AnnotationSet` queries that name only `tags_any` read the tag index instead
   of scanning every annotation, and residue-range and reference-range lookups
   group ranges by length, so one chain-wide region no longer makes every
@@ -215,7 +257,6 @@
   (`_chem_comp_atom`) starts with a null `comp_id`, which `to_json` in mmCIF
   format writes for a residue named `.`, `?` or `''`. OEChem's reader used to
   crash the process on such text.
-
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`
   above 2**64 - 1 raises a `ValueError` naming the argument instead of SWIG's

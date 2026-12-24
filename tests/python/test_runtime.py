@@ -139,8 +139,8 @@ def test_version():
     """The package version is the one vrzn manages."""
     import vallis.chem
 
-    assert vallis.chem.__version__ == "0.6.0"
-    assert vallis.chem.__version_info__ == (0, 6, 0)
+    assert vallis.chem.__version__ == "0.7.0"
+    assert vallis.chem.__version_info__ == (0, 7, 0)
 
 
 def test_vallis_proxies_raise_no_swigpy_deprecation():

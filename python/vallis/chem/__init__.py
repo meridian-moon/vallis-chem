@@ -14,8 +14,8 @@ from pathlib import Path
 from vallis.chem._build import BuildError as BuildError
 from vallis.chem._openeye_runtime import prepare as _prepare
 
-__version__ = "0.6.0"
-__version_info__ = (0, 6, 0)
+__version__ = "0.7.0"
+__version_info__ = (0, 7, 0)
 
 # Extension modules not built yet (or absent from this installation) are
 # skipped by prepare.
