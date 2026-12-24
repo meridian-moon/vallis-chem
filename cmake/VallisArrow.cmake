@@ -104,7 +104,10 @@ endif()
 # What the options file records: the options above, and the parts of the setup
 # that change the libraries without being one of them. No directory appears in it,
 # because build trees that share a prefix would then reject each other's build;
-# the compilers are named by id and version instead of by path.
+# the compilers are named by id and version instead of by path. CMake detects the
+# version once per build tree: after a compiler is upgraded in place, an older tree
+# and a new one that share a prefix reject each other's build until the older one
+# is configured with cmake --fresh.
 set(_vallis_arrow_options ${_vallis_arrow_cmake_args})
 list(TRANSFORM _vallis_arrow_options REPLACE "^-D" "")
 list(APPEND _vallis_arrow_options
@@ -125,13 +128,12 @@ endif()
 # Arrow builds Boost.Locale for Thrift. CMake 4.5 rejects Boost.Locale's
 # source_group(TREE) call, which names a header outside the tree root
 # (CMake 4.4 accepted it). source_group only sorts files into IDE folders,
-# so it becomes a no-op from Boost.Locale's project() on.
+# so it becomes a no-op from Boost.Locale's project() on. The libraries are the
+# same either way, so the options file does not mention it.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
     set(_vallis_arrow_locale_hook "${CMAKE_BINARY_DIR}/_deps/arrow/boost_locale_hook.cmake")
-    list(APPEND _vallis_arrow_options "BOOST_LOCALE_HOOK=ON")
 else()
     set(_vallis_arrow_locale_hook "")
-    list(APPEND _vallis_arrow_options "BOOST_LOCALE_HOOK=OFF")
 endif()
 list(SORT _vallis_arrow_options)
 
@@ -220,7 +222,9 @@ else()
 
     # A rebuild starts by removing the prefix's options file, so an interrupted one
     # is never reused, and Arrow's build tree, whose objects would survive a change
-    # of compiler version. It ends by recording the options.
+    # of compiler version. It ends by recording the options. The options file goes
+    # again before the install, because another build tree that shares the prefix may
+    # have finished its own build there since this one started.
     ExternalProject_Add_Step(vallis_arrow_ep discard_previous
         COMMAND ${CMAKE_COMMAND} -E rm -f "${_vallis_arrow_options_file}"
         COMMAND ${CMAKE_COMMAND} -E rm -rf <BINARY_DIR>
@@ -228,6 +232,11 @@ else()
         DEPENDEES patch
         DEPENDERS configure
         DEPENDS "${_vallis_arrow_new_options_file}"
+    )
+    ExternalProject_Add_Step(vallis_arrow_ep discard_options
+        COMMAND ${CMAKE_COMMAND} -E rm -f "${_vallis_arrow_options_file}"
+        DEPENDEES build
+        DEPENDERS install
     )
     ExternalProject_Add_Step(vallis_arrow_ep record_options
         COMMAND ${CMAKE_COMMAND} -E copy
@@ -241,14 +250,19 @@ else()
     # nor an install stamp; it keeps its stamps and resumes. Multi-config
     # generators keep the stamps in a directory per configuration.
     ExternalProject_Get_Property(vallis_arrow_ep STAMP_DIR)
-    file(GLOB _vallis_arrow_installed_stamps
+    file(GLOB _vallis_arrow_stale_stamps
          "${STAMP_DIR}/vallis_arrow_ep-install"
          "${STAMP_DIR}/*/vallis_arrow_ep-install")
-    if(_vallis_arrow_installed_stamps OR EXISTS "${_vallis_arrow_options_file}")
+    if(_vallis_arrow_stale_stamps OR EXISTS "${_vallis_arrow_options_file}")
         file(GLOB _vallis_arrow_discard_stamps
              "${STAMP_DIR}/vallis_arrow_ep-discard_previous"
              "${STAMP_DIR}/*/vallis_arrow_ep-discard_previous")
-        file(REMOVE ${_vallis_arrow_installed_stamps} ${_vallis_arrow_discard_stamps})
+        list(APPEND _vallis_arrow_stale_stamps ${_vallis_arrow_discard_stamps})
+        # Before CMake 3.30, file(REMOVE) without a file is an error. There is none
+        # when this build tree has never built Arrow.
+        if(_vallis_arrow_stale_stamps)
+            file(REMOVE ${_vallis_arrow_stale_stamps})
+        endif()
     endif()
 endif()
 

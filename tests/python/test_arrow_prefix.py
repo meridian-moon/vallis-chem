@@ -1,7 +1,7 @@
 """cmake/VallisArrow.cmake's choice between reusing and rebuilding an Arrow prefix.
 
-These tests only configure, with empty files in place of Arrow's libraries, so
-nothing is downloaded or built.
+Nothing is downloaded: most of these tests only configure, with empty files in place
+of Arrow's libraries, and the one that builds has a stand-in for Arrow's sources.
 """
 
 import shutil
@@ -12,6 +12,34 @@ import pytest
 
 ARROW_MODULE = Path(__file__).resolve().parents[2] / "cmake" / "VallisArrow.cmake"
 OPTIONS_FILE = "vallis-arrow-options.txt"
+
+# Goes before the include of VallisArrow.cmake and builds the project in fake-arrow
+# instead of the release. ExternalProject has a global include guard, so the
+# module's own include does not undo the override.
+FAKE_ARROW_OVERRIDE = """
+include(ExternalProject)
+function(ExternalProject_Add name)
+    cmake_parse_arguments(PARSE_ARGV 1 _arg "" "URL;URL_HASH;DOWNLOAD_EXTRACT_TIMESTAMP" "")
+    _ExternalProject_Add(${name} SOURCE_DIR "${CMAKE_SOURCE_DIR}/fake-arrow"
+                         DOWNLOAD_COMMAND "" ${_arg_UNPARSED_ARGUMENTS})
+endfunction()
+"""
+
+# Fails in its build or install step while a file fail-build or fail-install exists.
+FAKE_ARROW_PROJECT = """
+cmake_minimum_required(VERSION 3.26)
+project(fake_arrow LANGUAGES NONE)
+file(WRITE "${CMAKE_BINARY_DIR}/fail.cmake" [[
+if(EXISTS "${MARKER}")
+    message(FATAL_ERROR "stopped by ${MARKER}")
+endif()
+]])
+add_custom_target(library ALL
+    COMMAND "${CMAKE_COMMAND}" "-DMARKER=${CMAKE_SOURCE_DIR}/fail-build"
+            -P "${CMAKE_BINARY_DIR}/fail.cmake")
+install(CODE "set(MARKER [[${CMAKE_SOURCE_DIR}/fail-install]])")
+install(SCRIPT "${CMAKE_BINARY_DIR}/fail.cmake")
+"""
 
 pytestmark = [
     pytest.mark.slow,
@@ -48,11 +76,27 @@ class Consumer:
             check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
-        [line] = [
-            line for line in result.stdout.splitlines()
-            if line.startswith("-- Arrow ") and self.prefix.as_posix() in line
-        ]
+        # Not matched by the prefix: older CMakes print /private/tmp as /tmp on macOS.
+        [line] = [line for line in result.stdout.splitlines() if line.startswith("-- Arrow ")]
         return line
+
+    def use_fake_arrow_sources(self) -> Path:
+        """Build a stand-in for Arrow from now on and return its source directory."""
+        lists = self.root / "CMakeLists.txt"
+        lists.write_text(lists.read_text().replace("include(", FAKE_ARROW_OVERRIDE + "include(", 1))
+        sources = self.root / "fake-arrow"
+        (sources / "cpp").mkdir(parents=True)
+        (sources / "cpp" / "CMakeLists.txt").write_text(FAKE_ARROW_PROJECT)
+        return sources / "cpp"
+
+    def build(self, build: str = "b") -> subprocess.CompletedProcess[str]:
+        """Build Arrow in ``build``, which has been configured."""
+        return subprocess.run(
+            ["cmake", "--build", str(self.root / build), "--target", "vallis_arrow_ep"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
 
     def wanted_options(self, build: str = "b") -> Path:
         """Return the options file a build in ``build`` would install."""
@@ -94,7 +138,7 @@ def test_matching_prefix_is_reused_from_any_build_tree(consumer):
 
 def test_options_file_names_no_directory(consumer):
     options = consumer.wanted_options().read_text()
-    assert consumer.root.as_posix() not in options
+    assert consumer.root.name not in options
     lines = options.splitlines()
     assert lines == sorted(lines)
     keys = {line.partition("=")[0] for line in lines}
@@ -102,7 +146,10 @@ def test_options_file_names_no_directory(consumer):
         "ARROW_TAG", "ARROW_PARQUET", "CMAKE_CXX_COMPILER_ID", "CMAKE_CXX_COMPILER_VERSION",
         "CMAKE_C_COMPILER_ID", "CMAKE_C_COMPILER_VERSION", "CMAKE_SYSTEM_PROCESSOR",
     }
-    assert not keys & {"CMAKE_CXX_COMPILER", "CMAKE_C_COMPILER", "CMAKE_INSTALL_PREFIX"}
+    # The hook depends on the CMake version and does not change the libraries.
+    assert not keys & {
+        "BOOST_LOCALE_HOOK", "CMAKE_CXX_COMPILER", "CMAKE_C_COMPILER", "CMAKE_INSTALL_PREFIX",
+    }
 
 
 def test_prefix_without_an_options_file_is_rebuilt(consumer):
@@ -143,3 +190,33 @@ def test_interrupted_build_is_resumed(consumer):
     consumer.stamp("discard_previous").touch()
     consumer.configure()
     assert consumer.stamp("discard_previous").exists()
+
+
+def test_install_interrupted_after_another_tree_built_leaves_no_options_file(tmp_path):
+    """The other tree's options file must not vouch for a partly replaced install."""
+    consumer = Consumer(tmp_path)
+    sources = consumer.use_fake_arrow_sources()
+    options = consumer.prefix / OPTIONS_FILE
+    consumer.configure()
+    consumer.configure("other")
+
+    (sources / "fail-build").touch()
+    assert consumer.build().returncode != 0
+    assert consumer.stamp("discard_previous").exists()
+    assert not consumer.stamp("build").exists()
+
+    (sources / "fail-build").unlink()
+    result = consumer.build("other")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert options.read_text() == consumer.wanted_options("other").read_text()
+
+    (sources / "fail-install").touch()
+    assert consumer.build().returncode != 0
+    assert consumer.stamp("build").exists()
+    assert not consumer.stamp("install").exists()
+    assert not options.exists()
+
+    (sources / "fail-install").unlink()
+    result = consumer.build()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert options.read_text() == consumer.wanted_options().read_text()
