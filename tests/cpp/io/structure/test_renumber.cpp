@@ -1081,6 +1081,273 @@ TEST(StructureRenumber, ThereAndBackGivesTheSameHeader) {
     }
 }
 
+// --- renumber_residues: rows and items the model does not hold
+// --------------------------------------
+
+/// Every author residue number of the owned categories of CIF \p text, as "category.item value",
+/// found by the names of the items and not by the table the implementation goes through.
+std::vector<std::pair<std::string, int>> author_numbers(const std::string& text) {
+    std::vector<std::pair<std::string, int>> out;
+    for (const RawCategory& raw : MmcifDocument(text, "written").RawCategories(0)) {
+        if (!is_owned_category(raw.name) && raw.name != "_atom_site") continue;
+        for (std::size_t i = 0; i < raw.items.size(); ++i) {
+            if (raw.items[i].find("auth_seq") == std::string::npos &&
+                raw.items[i].find("pdb_seq_num") == std::string::npos) {
+                continue;
+            }
+            for (const auto& row : raw.rows) {
+                if (!raw_is_null(row[i]))
+                    out.emplace_back(raw.name + "." + raw.items[i], std::stoi(row[i]));
+            }
+        }
+    }
+    return out;
+}
+
+/// The values of \p item in the rows of \p category in CIF \p text whose \p key is \p value.
+std::set<std::string> written_values_of(const std::string& text, const std::string& category,
+                                        const std::string& item, const std::string& key,
+                                        const std::string& value) {
+    std::set<std::string> out;
+    for (const RawCategory& raw : MmcifDocument(text, "written").RawCategories(0)) {
+        if (raw.name != category) continue;
+        const auto column = [&raw](const std::string& name) {
+            return static_cast<std::size_t>(std::find(raw.items.begin(), raw.items.end(), name) -
+                                            raw.items.begin());
+        };
+        for (const auto& row : raw.rows) {
+            if (row.at(column(key)) == value) out.insert(row.at(column(item)));
+        }
+    }
+    return out;
+}
+
+TEST(StructureRenumber, NoOldNumberIsLeftInTheWrittenMmcif) {
+    // The numbers of these entries are below LOWEST_NEW, and all of them move by SHIFT.
+    constexpr int SHIFT = 5000;
+    constexpr int LOWEST_NEW = 4900;
+    for (const std::string id : {"2rh1", "1a14", "1l63", "3htb"}) {
+        SCOPED_TRACE(id);
+        const Structure source = read_cif(id);
+        OEChem::OEGraphMol mol;
+        to_oemol(source, 0, mol);
+        Structure s = from_oemol(mol);
+        std::ostringstream old_text;
+        write_mmcif_block(s, old_text);
+        const auto old_numbers = author_numbers(old_text.str());
+        for (const auto& [item, number] : old_numbers) ASSERT_LT(number, LOWEST_NEW) << item;
+
+        EXPECT_EQ(text_of(renumber_residues(s, shifted(mol, SHIFT))), "");
+        renumber_atoms(mol, SHIFT);
+        write_header(s, mol);
+        std::ostringstream text;
+        write_mmcif_block(from_oemol(mol), text);
+        const auto numbers = author_numbers(text.str());
+        EXPECT_EQ(numbers.size(), old_numbers.size());
+        std::map<std::string, int> left;
+        for (const auto& [item, number] : numbers) left[item] += number < LOWEST_NEW ? 1 : 0;
+        for (const auto& [item, count] : left) EXPECT_EQ(count, 0) << item;
+        if (id != "2rh1") continue;
+        // The unobserved atoms of the ligand 12P are in rows the model does not hold.
+        const std::set<std::string> number = {"5416"};
+        EXPECT_EQ(written_values_of(text.str(), "_pdbx_unobs_or_zero_occ_atoms", "auth_seq_id",
+                                    "auth_comp_id", "12P"),
+                  number);
+        EXPECT_EQ(written_values_of(text.str(), "_atom_site", "auth_seq_id", "auth_comp_id", "12P"),
+                  number);
+    }
+}
+
+TEST(StructureRenumber, StrandRowsOfStructConfMove) {
+    // AlphaFold DB files list strands beside the helices.
+    std::ostringstream cif;
+    cif << R"(data_t
+loop_
+_struct_conf.conf_type_id
+_struct_conf.id
+_struct_conf.beg_auth_comp_id
+_struct_conf.beg_auth_asym_id
+_struct_conf.beg_auth_seq_id
+_struct_conf.end_auth_comp_id
+_struct_conf.end_auth_asym_id
+_struct_conf.end_auth_seq_id
+HELX_RH_AL_P H1 GLY A 1 GLY A 3
+STRN S1 GLY A 3 GLY A 5
+loop_
+_atom_site.group_PDB
+_atom_site.id
+_atom_site.type_symbol
+_atom_site.label_atom_id
+_atom_site.label_comp_id
+_atom_site.label_asym_id
+_atom_site.label_seq_id
+_atom_site.auth_asym_id
+_atom_site.auth_seq_id
+_atom_site.Cartn_x
+_atom_site.Cartn_y
+_atom_site.Cartn_z
+)";
+    for (int i = 1; i <= 5; ++i) {
+        cif << "ATOM " << i << " C CA GLY A " << i << " A " << i << ' ' << i << " 0 0\n";
+    }
+    Structure s = MmcifDocument(cif.str(), "t").ReadBlock(0);
+    ASSERT_EQ(s.extra_rows.size(), 1u);
+    std::vector<RenumberedResidue> residues;
+    for (int i = 1; i <= 5; ++i)
+        residues.push_back({{"A", i, ' ', "GLY", ""}, {"A", i + 1000, ' ', "GLY", ""}, true});
+    EXPECT_EQ(text_of(renumber_residues(s, ResidueRenumbering(residues))), "");
+    std::ostringstream text;
+    write_mmcif_block(s, text);
+    const auto value = [&text](const std::string& item, const std::string& row) {
+        return written_values_of(text.str(), "_struct_conf", item, "id", row);
+    };
+    EXPECT_EQ(value("beg_auth_seq_id", "H1"), (std::set<std::string>{"1001"}));
+    EXPECT_EQ(value("beg_auth_seq_id", "S1"), (std::set<std::string>{"1003"}));
+    EXPECT_EQ(value("end_auth_seq_id", "S1"), (std::set<std::string>{"1005"}));
+}
+
+TEST(StructureRenumber, WholeRowWithoutAPlaceIsDroppedAndReported) {
+    using Rows = std::vector<std::vector<std::string>>;
+    Structure s;
+    s.missing_residues = {{0, id(5, "THR")}};
+    const std::vector<std::string> unobserved = {"PDB_model_num", "auth_asym_id", "auth_comp_id",
+                                                 "auth_seq_id", "auth_atom_id"};
+    // The families are out of order here; the result has them in the order of a PDB file.
+    s.extra_rows = {
+        {"_pdbx_poly_seq_scheme",
+         {"pdb_strand_id", "pdb_mon_id", "pdb_seq_num", "auth_seq_num"},
+         {{"A", "THR", "5", "5"}, {"A", "GLY", "6", "6"}, {"A", "GLY", "4", "77"}}},
+        {"_struct_site",
+         {"id", "pdbx_auth_asym_id", "pdbx_auth_comp_id", "pdbx_auth_seq_id"},
+         {{"AC1", "A", "THR", "5"}, {"AC1", "?", "?", "?"}}},
+        {"_struct_conn",
+         {"conn_type_id", "ptnr1_auth_asym_id", "ptnr1_auth_comp_id", "ptnr1_auth_seq_id",
+          "ptnr2_auth_asym_id", "ptnr2_auth_comp_id", "ptnr2_auth_seq_id"},
+         {{"covale", "A", "GLY", "3", "A", "THR", "5"},
+          {"disulf", "A", "THR", "5", "A", "GLY", "6"},
+          {"covale", "A", "GLY", "3", "A", "GLY", "6"}}},
+        {"_pdbx_struct_sheet_hbond",
+         {"sheet_id", "range_1_auth_asym_id", "range_1_auth_seq_id", "range_2_auth_asym_id",
+          "range_2_auth_seq_id"},
+         {{"T", "A", "3", "A", "5"}}},
+        {"_struct_conf",
+         {"conf_type_id", "beg_auth_asym_id", "beg_auth_seq_id", "end_auth_asym_id",
+          "end_auth_seq_id"},
+         {{"STRN", "A", "4", "A", "5"},
+          {"STRN", "A", "4", "A", "6"},
+          {"TURN", "A", "x", "A", "?"}}},
+        {"_pdbx_unobs_or_zero_occ_atoms",
+         unobserved,
+         {{"1", "A", "THR", "5", "CB"},
+          {"1", "A", "THR", "5", "OG1"},
+          {"2", "A", "THR", "5", "CB"},
+          {"1", "A", "GLY", "6", "O"}}},
+        {"_pdbx_unobs_or_zero_occ_residues",
+         {"auth_asym_id", "auth_comp_id", "auth_seq_id"},
+         {{"A", "THR", "5"}, {"A", "GLY", "3"}}}};
+    // One entry for the atoms of a residue in a model, as for the ones the model holds.
+    EXPECT_EQ(text_of(renumber_residues(s, gap_map(3, 4, 6, 9))),
+              "REMARK 465 A 5 THR, REMARK 465 A 5 THR, REMARK 470 A 5 THR, REMARK 470 A 5 THR, "
+              "_struct_conf A 5 , SHEET A 5 , LINK A 5 THR, SSBOND A 5 THR, SITE A 5 THR, "
+              "_pdbx_poly_seq_scheme A 5 THR");
+    std::map<std::string, Rows> rows;
+    for (const RawCategory& raw : s.extra_rows) rows[raw.name] = raw.rows;
+    // The number the depositor gave a residue is not the one of its atoms, and stays.
+    EXPECT_EQ(
+        rows,
+        (std::map<std::string, Rows>{
+            {"_pdbx_poly_seq_scheme", {{"A", "GLY", "206", "206"}, {"A", "GLY", "104", "77"}}},
+            {"_struct_site", {{"AC1", "?", "?", "?"}}},
+            {"_struct_conn", {{"covale", "A", "GLY", "103", "A", "GLY", "206"}}},
+            {"_struct_conf", {{"STRN", "A", "104", "A", "206"}, {"TURN", "A", "x", "A", "?"}}},
+            {"_pdbx_unobs_or_zero_occ_atoms", {{"1", "A", "GLY", "206", "O"}}},
+            {"_pdbx_unobs_or_zero_occ_residues", {{"A", "GLY", "103"}}}}));
+}
+
+/// GLY 52 and ALA 53 become 52 and 52A.
+ResidueRenumbering inserted_map() {
+    return ResidueRenumbering({{{"A", 52, ' ', "GLY", ""}, {"A", 52, ' ', "GLY", ""}, true},
+                               {{"A", 53, ' ', "ALA", ""}, {"A", 52, 'A', "ALA", ""}, true}});
+}
+
+TEST(StructureRenumber, NewInsertionCodeGetsAColumn) {
+    // Without the code the row and the site would name GLY 52.
+    Structure s;
+    s.extra_rows = {{"_pdbx_unobs_or_zero_occ_atoms",
+                     {"auth_asym_id", "auth_comp_id", "auth_seq_id"},
+                     {{"A", "GLY", "52"}, {"A", "ALA", "53"}, {"A", "GLY", "52"}}}};
+    s.sites = {{"AC1", "", "", {}}};
+    s.extra_items["_struct_site"]["AC1"] = {
+        {"pdbx_auth_asym_id", "A"}, {"pdbx_auth_comp_id", "ALA"}, {"pdbx_auth_seq_id", "53"}};
+    EXPECT_TRUE(renumber_residues(s, inserted_map()).empty());
+    EXPECT_EQ(s.extra_rows[0].items, (std::vector<std::string>{"auth_asym_id", "auth_comp_id",
+                                                               "auth_seq_id", "PDB_ins_code"}));
+    EXPECT_EQ(s.extra_rows[0].rows,
+              (std::vector<std::vector<std::string>>{
+                  {"A", "GLY", "52", "?"}, {"A", "ALA", "52", "A"}, {"A", "GLY", "52", "?"}}));
+    EXPECT_EQ(filed(s, "_struct_site", "AC1", "pdbx_auth_seq_id"), "52");
+    EXPECT_EQ(filed(s, "_struct_site", "AC1", "pdbx_auth_ins_code"), "A");
+}
+
+TEST(StructureRenumber, FiledItemsOfConnectionsAndCisPeptidesMove) {
+    Structure s;
+    s.connections = {connection("metalc", id(52, "GLY"), id(53, "ALA")),
+                     connection("hydrog", id(52, "GLY"), id(53, "ALA"))};
+    const auto keys = identity_keys(s, "_struct_conn");
+    s.extra_items["_struct_conn"] = {{keys[0],
+                                      {{"pdbx_ptnr3_auth_asym_id", "A"},
+                                       {"pdbx_ptnr3_auth_comp_id", "ALA"},
+                                       {"pdbx_ptnr3_auth_seq_id", "53"},
+                                       {"pdbx_ptnr3_PDB_ins_code", "?"},
+                                       {"pdbx_ptnr3_auth_ins_code", "?"}}},
+                                     {keys[1], {{"pdbx_ptnr3_auth_seq_id", "?"}}}};
+    s.cispeps = {{1, id(52, "GLY"), id(53, "ALA"), 0, 0.5}};
+    const auto cis = identity_keys(s, "_struct_mon_prot_cis");
+    s.extra_items["_struct_mon_prot_cis"][cis[0]] = {{"pdbx_auth_ins_code", "?"},
+                                                     {"pdbx_auth_ins_code_2", "?"}};
+    EXPECT_TRUE(renumber_residues(s, inserted_map()).empty());
+    const auto new_keys = identity_keys(s, "_struct_conn");
+    EXPECT_EQ(filed(s, "_struct_conn", new_keys[0], "pdbx_ptnr3_auth_seq_id"), "52");
+    EXPECT_EQ(filed(s, "_struct_conn", new_keys[0], "pdbx_ptnr3_PDB_ins_code"), "A");
+    EXPECT_EQ(filed(s, "_struct_conn", new_keys[0], "pdbx_ptnr3_auth_ins_code"), "A");
+    EXPECT_EQ(filed(s, "_struct_conn", new_keys[1], "pdbx_ptnr3_auth_seq_id"), "?");
+    const auto new_cis = identity_keys(s, "_struct_mon_prot_cis");
+    EXPECT_EQ(filed(s, "_struct_mon_prot_cis", new_cis[0], "pdbx_auth_ins_code"), "?");
+    EXPECT_EQ(filed(s, "_struct_mon_prot_cis", new_cis[0], "pdbx_auth_ins_code_2"), "A");
+}
+
+TEST(StructureRenumber, ThirdPartnerWithoutAPlaceLosesItsNumber) {
+    Structure s;
+    s.connections = {connection("metalc", id(3, "GLY"), id(6, "GLY"))};
+    s.extra_items["_struct_conn"][identity_keys(s, "_struct_conn")[0]] = {
+        {"pdbx_ptnr3_auth_asym_id", "A"},
+        {"pdbx_ptnr3_auth_comp_id", "THR"},
+        {"pdbx_ptnr3_auth_seq_id", "5"},
+        {"pdbx_ptnr3_PDB_ins_code", "B"}};
+    EXPECT_EQ(text_of(renumber_residues(s, gap_map(3, 4, 6, 9))), "");
+    const std::string key = identity_keys(s, "_struct_conn")[0];
+    EXPECT_EQ(filed(s, "_struct_conn", key, "pdbx_ptnr3_auth_seq_id"), "?");
+    EXPECT_EQ(filed(s, "_struct_conn", key, "pdbx_ptnr3_PDB_ins_code"), "?");
+}
+
+TEST(StructureRenumber, DigitInsertionCodeKeepsTheHetText) {
+    // "A 1651 EDO" is the key of residue 165 with the code 1, not of a residue 1651.
+    Structure s;
+    s.models.emplace_back();
+    s.models[0].chains.push_back(
+        {"A", {model_residue(10, "GLY"), model_residue(165, "EDO", true)}});
+    s.models[0].chains[0].residues[1].icode = '1';
+    s.het_text = {{"A 1651 EDO", "TEXT"}};
+    s.het_atom_counts = {{"A 1651 EDO", {2, 1}}};
+    const ResidueRenumbering map(
+        {{{"A", 10, ' ', "GLY", ""}, {"A", 1010, ' ', "GLY", ""}, true},
+         {{"A", 165, '1', "EDO", ""}, {"A", 1165, '1', "EDO", ""}, false}});
+    EXPECT_EQ(text_of(renumber_residues(s, map)), "");
+    EXPECT_EQ(s.het_text, (std::map<std::string, std::string>{{"A 11651 EDO", "TEXT"}}));
+    EXPECT_EQ(s.het_atom_counts,
+              (std::map<std::string, std::pair<int, int>>{{"A 11651 EDO", {2, 1}}}));
+}
+
 // --- the whole path ------------------------------------------------------------------------------
 
 std::string as_pdb(const OEChem::OEMolBase& mol) {

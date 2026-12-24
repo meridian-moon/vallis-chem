@@ -531,16 +531,35 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
 }
 
 void write_header(const Structure& s, OEChem::OEMolBase& mol) {
-    const bool has_block = OEChem::OEHasMMCIFData(mol);
-    const bool has_pairs = OEChem::OEHasPDBData(mol);
-    const bool gets_pairs = has_pairs || (!has_block && !s.meta.headerless);
+    // OEChem keeps no link between the header data of a multi-conformer molecule and that of its
+    // conformers: a conformer has a copy of its own, or none.
+    std::vector<OEChem::OEMolBase*> conformers;
+    if (auto* mc = dynamic_cast<OEChem::OEMCMolBase*>(&mol)) {
+        for (OESystem::OEIter<OEChem::OEConfBase> conf = mc->GetConfs(); conf; ++conf)
+            conformers.push_back(&*conf);
+    }
+    const auto has_block = [](const OEChem::OEMolBase* m) { return OEChem::OEHasMMCIFData(*m); };
+    const auto has_pairs = [](const OEChem::OEMolBase* m) { return OEChem::OEHasPDBData(*m); };
+    const bool new_pairs = !has_pairs(&mol) && !has_block(&mol) && !s.meta.headerless;
     // Both texts are rendered before the first change, so a FormatError leaves mol as it was.
-    const std::vector<PdbRecord> records =
-        gets_pairs ? to_pdb_records(s) : std::vector<PdbRecord>();
-    const std::string block = has_block ? header_block(s) : std::string();
-    if (has_pairs) OEChem::OEClearPDBData(mol);
-    add_pdb_pairs(records, mol);
-    if (has_block) OEChem::OESetMMCIFData(mol, block);
+    std::vector<PdbRecord> records;
+    if (new_pairs || has_pairs(&mol) ||
+        std::any_of(conformers.begin(), conformers.end(), has_pairs)) {
+        records = to_pdb_records(s);
+    }
+    std::string block;
+    if (has_block(&mol) || std::any_of(conformers.begin(), conformers.end(), has_block))
+        block = header_block(s);
+
+    const auto replace = [&](OEChem::OEMolBase& m) {
+        if (has_block(&m)) OEChem::OESetMMCIFData(m, block);
+        if (!has_pairs(&m)) return;
+        OEChem::OEClearPDBData(m);
+        add_pdb_pairs(records, m);
+    };
+    replace(mol);
+    if (new_pairs) add_pdb_pairs(records, mol);
+    for (OEChem::OEMolBase* conf : conformers) replace(*conf);
 }
 
 } // namespace vallis::chem::io::structure

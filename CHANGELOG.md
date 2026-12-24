@@ -20,8 +20,8 @@
   A record that names a residue without a new number is removed and returned as
   a `DroppedRecord`.
 - `io::structure::write_header` (C++) replaces the PDB data pairs and the mmCIF
-  block of a molecule with the header of a `Structure`, and leaves its atoms,
-  bonds and title alone.
+  block of a molecule, and those of its conformers, with the header of a
+  `Structure`, and leaves its atoms, bonds and title alone.
 
 ## 0.7.0
 

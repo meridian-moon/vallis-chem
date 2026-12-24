@@ -1677,9 +1677,6 @@ TEST(WriteHeader, MultiConformerMolecule) {
     ASSERT_EQ(s.models.size(), 2u);
     s.meta.keywords = "NEW";
     write_header(s, mol);
-    {
-        const auto g = from_oemol(mol);
-    }
     EXPECT_EQ(pdb_pairs_tagged(mol, "KEYWDS"), (std::vector<std::string>{"    NEW"}));
     EXPECT_LE(pdb_pairs(mol).size(), old_pairs);
     EXPECT_NE(std::string(OEChem::OEGetMMCIFData(mol)).find("NEW"), std::string::npos);
@@ -1694,11 +1691,88 @@ TEST(WriteHeader, MultiConformerMolecule) {
     EXPECT_TRUE(structures_equal(again, from_oemol(mol), &why)) << why;
 }
 
+/// The begin of the first HELIX of the header of \p mol, "none" without one.
+std::string first_helix(const OEChem::OEMolBase& mol) {
+    const Structure s = from_oemol(mol);
+    return s.helices.empty() ? "none" : het_key(s.helices[0].begin);
+}
+
+/// The lines of the PDB file OEChem writes from \p conf that start with \p record.
+std::string pdb_lines(const OEChem::OEConfBase& conf, const std::string& record) {
+    OEPlatform::oeosstream text;
+    OEChem::oemolostream ofs(&text, false);
+    ofs.SetFormat(OEChem::OEFormat::PDB);
+    OEChem::OEGraphMol copy(conf);
+    OEChem::OEWriteMolecule(ofs, copy);
+    ofs.flush();
+    std::istringstream lines(text.str());
+    std::string out;
+    for (std::string line; std::getline(lines, line);) {
+        if (line.starts_with(record)) out += line + "\n";
+    }
+    return out;
+}
+
+TEST(WriteHeader, ConformersWithAHeaderGetTheNewOne) {
+    // to_oemol, and a copy of an OEGraphMol, give each conformer pairs and a block of its own.
+    OEChem::OEMol converted;
+    load_molecule("2rh1", converted);
+    OEChem::OEGraphMol graph;
+    load_molecule("1CBN", graph);
+    OEChem::OEMol copied(graph);
+    for (OEChem::OEMol* mol : {&converted, &copied}) {
+        const bool has_block = mol == &converted;
+        SCOPED_TRACE(has_block ? "to_oemol" : "OEGraphMol");
+        mol->NewConf(mol->GetActive());
+        Structure s = from_oemol(*mol);
+        ASSERT_FALSE(s.helices.empty());
+        s.helices[0].begin.seq_num += 1000;
+        s.meta.keywords = "NEW";
+        write_header(s, *mol);
+        EXPECT_EQ(pdb_pairs(*mol), to_pdb_records(s));
+        std::size_t conformers = 0;
+        for (OESystem::OEIter<OEChem::OEConfBase> conf = mol->GetConfs(); conf; ++conf) {
+            ++conformers;
+            EXPECT_EQ(pdb_pairs(*conf), to_pdb_records(s));
+            ASSERT_EQ(OEChem::OEHasMMCIFData(*conf), has_block);
+            EXPECT_EQ(std::string(OEChem::OEGetMMCIFData(*conf)),
+                      std::string(OEChem::OEGetMMCIFData(*mol)));
+            EXPECT_EQ(first_helix(*conf), het_key(s.helices[0].begin));
+            const std::string helices = pdb_lines(*conf, "HELIX");
+            EXPECT_NE(helices.find(std::to_string(s.helices[0].begin.seq_num)), std::string::npos)
+                << helices;
+        }
+        EXPECT_EQ(conformers, 2u);
+    }
+}
+
+TEST(WriteHeader, ConformerWithoutAHeaderGetsNone) {
+    // OEChem's PDB reader gives the pairs to the parent alone.
+    OEChem::OEMol mol;
+    load_molecule("1CBN", mol);
+    OEChem::OEConfBase& conf = *mol.GetActive();
+    ASSERT_FALSE(pdb_pairs(mol).empty());
+    ASSERT_TRUE(pdb_pairs(conf).empty());
+    Structure s = from_oemol(mol);
+    s.meta.keywords = "NEW";
+    write_header(s, mol);
+    EXPECT_EQ(pdb_pairs_tagged(mol, "KEYWDS"), (std::vector<std::string>{"    NEW"}));
+    EXPECT_FALSE(OEChem::OEHasPDBData(conf));
+    EXPECT_FALSE(OEChem::OEHasMMCIFData(conf));
+
+    // Each kind of data is replaced only where it is: here a block on the conformer alone.
+    OEChem::OESetMMCIFData(conf, "data_old\n_entry.id OLD\n");
+    write_header(s, mol);
+    EXPECT_FALSE(OEChem::OEHasMMCIFData(mol));
+    EXPECT_FALSE(OEChem::OEHasPDBData(conf));
+    EXPECT_NE(std::string(OEChem::OEGetMMCIFData(conf)).find("NEW"), std::string::npos);
+}
+
 TEST(WriteHeader, ConformerGetsAHeaderOfItsOwn) {
     OEChem::OEMol mol;
     load_molecule("2rh1", mol);
     OEChem::OEConfBase& conf = *mol.GetActive();
-    // It shows its parent's header until it has one.
+    // to_oemol gave the conformer a copy of its parent's header.
     EXPECT_EQ(pdb_pairs(conf), pdb_pairs(mol));
     ASSERT_TRUE(OEChem::OEHasMMCIFData(conf));
     const auto pairs = pdb_pairs(mol);

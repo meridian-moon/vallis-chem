@@ -81,12 +81,155 @@ std::optional<int> whole_int(const std::string& text) {
     return value;
 }
 
-/// The items that carry a residue's number and insertion code in a row, and the rows.
+/// The items that name one residue in a row of an mmCIF category.
+struct ResidueItems {
+    const char* name; ///< null where the category gives the residue no name
+    const char* chain;
+    const char* number;
+    /// The insertion code; items after the first are further ones the dictionary has for it.
+    std::vector<const char*> codes;
+    /// Holds the same number, unless the depositor gave the residue another one.
+    const char* copy = nullptr;
+};
+
+/// An owned category whose rows name residues by their author numbers.
+struct NumberedCategory {
+    const char* category;
+    /// What DroppedRecord::record says for a row the model does not hold.
+    const char* record;
+    std::vector<ResidueItems> residues;
+};
+
+/// Every author residue number that the PDBx/mmCIF dictionary (5.362) defines in an owned category
+/// (carrier_specs), in the order of the families in a PDB file. Numbers of the entity's sequence
+/// (label_seq_id, seq_num, ndb_seq_num, pdbx_beg_seq_num) and of a database are not among them.
+const std::vector<NumberedCategory>& numbered_categories() {
+    static const std::vector<NumberedCategory> CATEGORIES = {
+        {"_pdbx_unobs_or_zero_occ_residues",
+         "REMARK 465",
+         {{"auth_comp_id", "auth_asym_id", "auth_seq_id", {"PDB_ins_code"}}}},
+        {"_pdbx_unobs_or_zero_occ_atoms",
+         "REMARK 470",
+         {{"auth_comp_id", "auth_asym_id", "auth_seq_id", {"PDB_ins_code"}}}},
+        {"_struct_ref_seq",
+         "DBREF",
+         {{nullptr, "pdbx_strand_id", "pdbx_auth_seq_align_beg", {"pdbx_seq_align_beg_ins_code"}},
+          {nullptr, "pdbx_strand_id", "pdbx_auth_seq_align_end", {"pdbx_seq_align_end_ins_code"}}}},
+        {"_struct_ref_seq_dif",
+         "SEQADV",
+         {{"mon_id", "pdbx_pdb_strand_id", "pdbx_auth_seq_num", {"pdbx_pdb_ins_code"}}}},
+        {"_pdbx_struct_mod_residue",
+         "MODRES",
+         {{"auth_comp_id", "auth_asym_id", "auth_seq_id", {"PDB_ins_code"}}}},
+        // The model holds the helices, so the other rows are turns and strands.
+        {"_struct_conf",
+         "_struct_conf",
+         {{"beg_auth_comp_id", "beg_auth_asym_id", "beg_auth_seq_id", {"pdbx_beg_PDB_ins_code"}},
+          {"end_auth_comp_id", "end_auth_asym_id", "end_auth_seq_id", {"pdbx_end_PDB_ins_code"}}}},
+        {"_struct_sheet_range",
+         "SHEET",
+         {{"beg_auth_comp_id", "beg_auth_asym_id", "beg_auth_seq_id", {"pdbx_beg_PDB_ins_code"}},
+          {"end_auth_comp_id", "end_auth_asym_id", "end_auth_seq_id", {"pdbx_end_PDB_ins_code"}}}},
+        {"_pdbx_struct_sheet_hbond",
+         "SHEET",
+         {{"range_1_auth_comp_id",
+           "range_1_auth_asym_id",
+           "range_1_auth_seq_id",
+           {"range_1_PDB_ins_code"}},
+          {"range_2_auth_comp_id",
+           "range_2_auth_asym_id",
+           "range_2_auth_seq_id",
+           {"range_2_PDB_ins_code"}}}},
+        {"_struct_conn",
+         "LINK",
+         {{"ptnr1_auth_comp_id",
+           "ptnr1_auth_asym_id",
+           "ptnr1_auth_seq_id",
+           {"pdbx_ptnr1_PDB_ins_code"}},
+          {"ptnr2_auth_comp_id",
+           "ptnr2_auth_asym_id",
+           "ptnr2_auth_seq_id",
+           {"pdbx_ptnr2_PDB_ins_code"}},
+          {"pdbx_ptnr3_auth_comp_id",
+           "pdbx_ptnr3_auth_asym_id",
+           "pdbx_ptnr3_auth_seq_id",
+           {"pdbx_ptnr3_PDB_ins_code", "pdbx_ptnr3_auth_ins_code"}}}},
+        {"_struct_mon_prot_cis",
+         "CISPEP",
+         {{"auth_comp_id",
+           "auth_asym_id",
+           "auth_seq_id",
+           {"pdbx_PDB_ins_code", "pdbx_auth_ins_code"}},
+          {"pdbx_auth_comp_id_2",
+           "pdbx_auth_asym_id_2",
+           "pdbx_auth_seq_id_2",
+           {"pdbx_PDB_ins_code_2", "pdbx_auth_ins_code_2"}}}},
+        {"_struct_site",
+         "SITE",
+         {{"pdbx_auth_comp_id", "pdbx_auth_asym_id", "pdbx_auth_seq_id", {"pdbx_auth_ins_code"}}}},
+        {"_struct_site_gen",
+         "SITE",
+         {{"auth_comp_id", "auth_asym_id", "auth_seq_id", {"pdbx_auth_ins_code"}}}},
+        {"_pdbx_poly_seq_scheme",
+         "_pdbx_poly_seq_scheme",
+         {{"pdb_mon_id", "pdb_strand_id", "pdb_seq_num", {"pdb_ins_code"}, "auth_seq_num"}}}};
+    return CATEGORIES;
+}
+
+const NumberedCategory& numbered_category(const std::string& name) {
+    for (const NumberedCategory& c : numbered_categories()) {
+        if (name == c.category) return c;
+    }
+    throw std::logic_error("io: renumber_residues: no author numbers are listed for " + name);
+}
+
+/// The items that carry a residue the model holds, and the rows that have them.
 struct Carrier {
-    const char* number_item;
-    const char* icode_item;
+    const ResidueItems* items;
     std::vector<FiledItems*> rows; ///< the filed items of the rows, where there are any
 };
+
+/// The carrier of the residue at \p index in the rows of \p category.
+Carrier carrier(const std::string& category, std::size_t index, std::vector<FiledItems*> rows) {
+    return {&numbered_category(category).residues.at(index), std::move(rows)};
+}
+
+/// The raw value of an insertion code; null for a blank.
+std::string raw_code(char icode) {
+    return icode == ' ' ? RAW_UNKNOWN : raw_from_text(std::string(1, icode));
+}
+
+/// Gives the residue that \p names finds in \p items its new position. A null or a text that is no
+/// number names no residue. When the residue has no place, nothing changes and it is returned.
+std::optional<ResidueId> move_items(FiledItems& items, const ResidueItems& names,
+                                    const ResidueRenumbering& renumbering) {
+    std::optional<int> number = whole_int(filed_text(items, names.number));
+    if (!number && names.copy != nullptr) number = whole_int(filed_text(items, names.copy));
+    if (!number) return std::nullopt;
+    ResidueId id{filed_text(items, names.chain), *number, ' ',
+                 names.name == nullptr ? std::string() : filed_text(items, names.name)};
+    for (const char* code : names.codes) {
+        const std::string text = filed_text(items, code);
+        if (id.icode == ' ' && !text.empty()) id.icode = text[0];
+    }
+    const std::optional<Position> position = place(renumbering, id);
+    if (!position) return id;
+    for (const char* name : {names.number, names.copy}) {
+        if (name != nullptr && whole_int(filed_text(items, name)) == number)
+            find_item(items, name)->second = std::to_string(position->number);
+    }
+    if (position->icode == id.icode) return std::nullopt;
+    bool written = false;
+    for (const char* code : names.codes) {
+        const auto it = find_item(items, code);
+        if (it == items.end()) continue;
+        it->second = raw_code(position->icode);
+        written = true;
+    }
+    if (!written && position->icode != ' ')
+        items.emplace_back(names.codes.front(), raw_code(position->icode));
+    return std::nullopt;
+}
 
 /// One residue a record names, by the fields that hold it.
 struct NamedResidue {
@@ -109,7 +252,7 @@ bool names_residue(const NamedResidue& r) {
     if (*r.number != 0) return true;
     if (r.has_name && r.id.name.empty()) return false;
     return std::none_of(r.carrier.rows.begin(), r.carrier.rows.end(), [&r](FiledItems* items) {
-        return items != nullptr && find_item(*items, r.carrier.number_item) != items->end();
+        return items != nullptr && find_item(*items, r.carrier.items->number) != items->end();
     });
 }
 
@@ -137,9 +280,15 @@ std::optional<ResidueId> move_residues(const std::vector<NamedResidue>& residues
             if (items == nullptr) continue;
             // The writer prefers a filed value over the model's, and a filed null over a model
             // value that is the default, so either would bring the old one back.
-            if (new_code && !filed_text(*items, r.carrier.icode_item).empty())
-                erase_item(items, r.carrier.icode_item);
-            if (*r.number == 0) erase_item(items, r.carrier.number_item);
+            const ResidueItems& names = *r.carrier.items;
+            if (*r.number == 0) erase_item(items, names.number);
+            if (!new_code) continue;
+            if (!filed_text(*items, names.codes.front()).empty())
+                erase_item(items, names.codes.front());
+            for (std::size_t k = 1; k < names.codes.size(); ++k) {
+                const auto it = find_item(*items, names.codes[k]);
+                if (it != items->end()) it->second = raw_code(*r.icode);
+            }
         }
     }
     return std::nullopt;
@@ -190,22 +339,37 @@ std::vector<int> counted_serials(const std::vector<Connection>& connections) {
 /// The renumbering of a Structure that holds copies of the header families and nothing else.
 class HeaderRenumbering {
 public:
-    HeaderRenumbering(Structure& header, const ResidueRenumbering& renumbering)
-        : s_(header), map_(renumbering) {}
+    /// \p het_keys gives the new het_key of each residue of the models by its old one.
+    HeaderRenumbering(Structure& header, const ResidueRenumbering& renumbering,
+                      std::map<std::string, std::string> het_keys)
+        : s_(header), map_(renumbering), het_keys_(std::move(het_keys)) {}
 
     /// Renumbers every family, in the order a PDB file has them.
     std::vector<DroppedRecord> Run() {
         MissingResidues();
+        WholeRows("_pdbx_unobs_or_zero_occ_residues");
         MissingAtoms();
+        WholeRows("_pdbx_unobs_or_zero_occ_atoms");
         DbRefs();
+        WholeRows("_struct_ref_seq");
         SeqAdvs();
+        WholeRows("_struct_ref_seq_dif");
         ModifiedResidues();
+        WholeRows("_pdbx_struct_mod_residue");
         Het();
         Helices();
+        WholeRows("_struct_conf");
         Sheets();
+        WholeRows("_struct_sheet_range");
+        WholeRows("_pdbx_struct_sheet_hbond");
         Connections();
+        WholeRows("_struct_conn");
         CisPeps();
+        WholeRows("_struct_mon_prot_cis");
         Sites();
+        WholeRows("_struct_site");
+        WholeRows("_struct_site_gen");
+        WholeRows("_pdbx_poly_seq_scheme");
         UnmodelledNumbers();
         return std::move(dropped_);
     }
@@ -275,7 +439,8 @@ private:
     void MissingResidues() {
         OneRowRecords(s_.missing_residues, "_pdbx_unobs_or_zero_occ_residues", "REMARK 465",
                       [](MissingResidue& m, const std::vector<FiledItems*>& rows) {
-                          return std::vector{named(m.res, {"auth_seq_id", "PDB_ins_code", rows})};
+                          return std::vector{
+                              named(m.res, carrier("_pdbx_unobs_or_zero_occ_residues", 0, rows))};
                       });
     }
 
@@ -285,7 +450,7 @@ private:
             s_.missing_atoms, "_pdbx_unobs_or_zero_occ_atoms",
             [](const Missing& m) { return m.atoms.size(); },
             [](Missing& m, const std::vector<FiledItems*>& rows) {
-                return std::vector{named(m.res, {"auth_seq_id", "PDB_ins_code", rows})};
+                return std::vector{named(m.res, carrier("_pdbx_unobs_or_zero_occ_atoms", 0, rows))};
             },
             [this](const Missing&, const ResidueId& lost) { Drop("REMARK 470", lost); });
     }
@@ -293,39 +458,41 @@ private:
     void DbRefs() {
         OneRowRecords(s_.dbrefs, "_struct_ref_seq", "DBREF",
                       [](DbRef& d, const std::vector<FiledItems*>& rows) {
-                          return std::vector<NamedResidue>{
-                              {{d.chain, d.seq_begin, d.ins_begin, ""},
-                               &d.seq_begin,
-                               &d.ins_begin,
-                               {"pdbx_auth_seq_align_beg", "pdbx_seq_align_beg_ins_code", rows},
-                               false},
-                              {{d.chain, d.seq_end, d.ins_end, ""},
-                               &d.seq_end,
-                               &d.ins_end,
-                               {"pdbx_auth_seq_align_end", "pdbx_seq_align_end_ins_code", rows},
-                               false}};
+                          return std::vector<NamedResidue>{{{d.chain, d.seq_begin, d.ins_begin, ""},
+                                                            &d.seq_begin,
+                                                            &d.ins_begin,
+                                                            carrier("_struct_ref_seq", 0, rows),
+                                                            false},
+                                                           {{d.chain, d.seq_end, d.ins_end, ""},
+                                                            &d.seq_end,
+                                                            &d.ins_end,
+                                                            carrier("_struct_ref_seq", 1, rows),
+                                                            false}};
                       });
     }
 
     void SeqAdvs() {
-        OneRowRecords(
-            s_.seqadvs, "_struct_ref_seq_dif", "SEQADV",
-            [](SeqAdv& a, const std::vector<FiledItems*>& rows) {
-                return std::vector{named(a.res, {"pdbx_auth_seq_num", "pdbx_pdb_ins_code", rows})};
-            });
-    }
-
-    void ModifiedResidues() {
-        OneRowRecords(s_.modres, "_pdbx_struct_mod_residue", "MODRES",
-                      [](ModRes& m, const std::vector<FiledItems*>& rows) {
-                          return std::vector{named(m.res, {"auth_seq_id", "PDB_ins_code", rows})};
+        OneRowRecords(s_.seqadvs, "_struct_ref_seq_dif", "SEQADV",
+                      [](SeqAdv& a, const std::vector<FiledItems*>& rows) {
+                          return std::vector{named(a.res, carrier("_struct_ref_seq_dif", 0, rows))};
                       });
     }
 
+    void ModifiedResidues() {
+        OneRowRecords(
+            s_.modres, "_pdbx_struct_mod_residue", "MODRES",
+            [](ModRes& m, const std::vector<FiledItems*>& rows) {
+                return std::vector{named(m.res, carrier("_pdbx_struct_mod_residue", 0, rows))};
+            });
+    }
+
     /// The new het_key of a het_key; empty when the residue has no place, which is reported once
-    /// for each residue. The models may lack the residue, so its fields come from the key: the
-    /// name follows the last space, the number and code the one before.
+    /// for each residue. Only a residue the models lack takes its fields from the key: the name
+    /// follows the last space, the number and code the one before. A digit used as an insertion
+    /// code reads as part of the number there.
     std::string NewHetKey(const std::string& key) {
+        const auto known = het_keys_.find(key);
+        if (known != het_keys_.end()) return known->second;
         const std::size_t name = key.rfind(' ');
         const std::size_t number =
             name == std::string::npos || name == 0 ? std::string::npos : key.rfind(' ', name - 1);
@@ -429,9 +596,8 @@ private:
         const bool was_counted = counted();
         OneRowRecords(s_.helices, "_struct_conf", "HELIX",
                       [](Helix& h, const std::vector<FiledItems*>& rows) {
-                          return std::vector{
-                              named(h.begin, {"beg_auth_seq_id", "pdbx_beg_PDB_ins_code", rows}),
-                              named(h.end, {"end_auth_seq_id", "pdbx_end_PDB_ins_code", rows})};
+                          return std::vector{named(h.begin, carrier("_struct_conf", 0, rows)),
+                                             named(h.end, carrier("_struct_conf", 1, rows))};
                       });
         if (!was_counted || counted()) return;
         // The serial is part of a full identity key, so the filed rows follow it.
@@ -504,10 +670,10 @@ private:
             }
             Strand& st = sheet.strands[k];
             const auto lost = move_residues(
-                {named(st.begin, {"beg_auth_seq_id", "pdbx_beg_PDB_ins_code", {&row.range}}),
-                 named(st.end, {"end_auth_seq_id", "pdbx_end_PDB_ins_code", {&row.range}}),
-                 named(st.cur, {"range_2_auth_seq_id", "range_2_PDB_ins_code", {&row.hbond}}),
-                 named(st.prev, {"range_1_auth_seq_id", "range_1_PDB_ins_code", {&row.hbond}})},
+                {named(st.begin, carrier("_struct_sheet_range", 0, {&row.range})),
+                 named(st.end, carrier("_struct_sheet_range", 1, {&row.range})),
+                 named(st.cur, carrier("_pdbx_struct_sheet_hbond", 1, {&row.hbond})),
+                 named(st.prev, carrier("_pdbx_struct_sheet_hbond", 0, {&row.hbond}))},
                 map_);
             sense *= st.sense;
             if (lost) {
@@ -578,9 +744,61 @@ private:
                                           }),
                            raw.rows.end());
         }
+        EraseEmptyExtraRows();
+    }
+
+    void EraseEmptyExtraRows() {
         s_.extra_rows.erase(std::remove_if(s_.extra_rows.begin(), s_.extra_rows.end(),
                                            [](const RawCategory& raw) { return raw.rows.empty(); }),
                             s_.extra_rows.end());
+    }
+
+    /// Renumbers the rows of \p category kept whole. A row that names a residue without a place is
+    /// removed and reported.
+    void WholeRows(const std::string& category) {
+        const NumberedCategory& numbered = numbered_category(category);
+        std::set<std::string> lost_atoms;
+        for (RawCategory& raw : s_.extra_rows) {
+            if (lower(raw.name) != category) continue;
+            std::vector<std::vector<std::string>> left;
+            for (std::vector<std::string>& values : raw.rows) {
+                values.resize(raw.items.size(), RAW_UNKNOWN);
+                FiledItems items;
+                for (std::size_t i = 0; i < values.size(); ++i)
+                    items.emplace_back(raw.items[i], std::move(values[i]));
+                std::optional<ResidueId> lost;
+                for (const ResidueItems& names : numbered.residues) {
+                    if (!lost) lost = move_items(items, names, map_);
+                }
+                if (lost) {
+                    ReportRow(numbered, items, *lost, lost_atoms);
+                    continue;
+                }
+                // A new insertion code can need a column the rows did not have.
+                for (std::size_t i = raw.items.size(); i < items.size(); ++i)
+                    raw.items.push_back(items[i].first);
+                std::vector<std::string> row;
+                for (auto& item : items) row.push_back(std::move(item.second));
+                left.push_back(std::move(row));
+            }
+            for (std::vector<std::string>& row : left) row.resize(raw.items.size(), RAW_UNKNOWN);
+            raw.rows = std::move(left);
+        }
+        EraseEmptyExtraRows();
+    }
+
+    /// Reports a row removed from \p numbered. The rows of the missing atoms of one residue in one
+    /// model give one entry, as the ones the model holds do; \p lost_atoms has those reported.
+    void ReportRow(const NumberedCategory& numbered, FiledItems& items, const ResidueId& lost,
+                   std::set<std::string>& lost_atoms) {
+        const std::string category = numbered.category;
+        if (category == "_pdbx_unobs_or_zero_occ_atoms" &&
+            !lost_atoms.insert(filed_text(items, "PDB_model_num") + " " + het_key(lost)).second) {
+            return;
+        }
+        const bool bridge =
+            category == "_struct_conn" && lower(filed_text(items, "conn_type_id")) == "disulf";
+        Drop(bridge ? "SSBOND" : numbered.record, lost);
     }
 
     void Connections() {
@@ -596,9 +814,8 @@ private:
         Records(
             s_.connections, "_struct_conn", [](const Connection&) { return std::size_t{1}; },
             [](Connection& c, const std::vector<FiledItems*>& rows) {
-                return std::vector{
-                    named(c.p1.res, {"ptnr1_auth_seq_id", "pdbx_ptnr1_PDB_ins_code", rows}),
-                    named(c.p2.res, {"ptnr2_auth_seq_id", "pdbx_ptnr2_PDB_ins_code", rows})};
+                return std::vector{named(c.p1.res, carrier("_struct_conn", 0, rows)),
+                                   named(c.p2.res, carrier("_struct_conn", 1, rows))};
             },
             [&](const Connection& c, const ResidueId& lost) {
                 if (c.type != "disulf") {
@@ -624,8 +841,8 @@ private:
         OneRowRecords(s_.cispeps, "_struct_mon_prot_cis", "CISPEP",
                       [](CisPep& c, const std::vector<FiledItems*>& rows) {
                           return std::vector{
-                              named(c.pep1, {"auth_seq_id", "pdbx_PDB_ins_code", rows}),
-                              named(c.pep2, {"pdbx_auth_seq_id_2", "pdbx_PDB_ins_code_2", rows})};
+                              named(c.pep1, carrier("_struct_mon_prot_cis", 0, rows)),
+                              named(c.pep2, carrier("_struct_mon_prot_cis", 1, rows))};
                       });
     }
 
@@ -644,7 +861,7 @@ private:
                 const auto it = filed.find(keys[row++]);
                 FiledItems items = it == filed.end() ? FiledItems() : std::move(it->second);
                 if (const auto lost = move_residues(
-                        {named(residue, {"auth_seq_id", "pdbx_auth_ins_code", {&items}})}, map_)) {
+                        {named(residue, carrier("_struct_site_gen", 0, {&items}))}, map_)) {
                     Drop("SITE", *lost);
                     continue;
                 }
@@ -681,48 +898,37 @@ private:
             find_item(items, name)->second = std::to_string(count);
     }
 
-    /// Author numbers in items the model does not hold: the residue a site is for, and the
-    /// numbers of the residues without atoms in the sequence scheme, whose other rows the writer
-    /// takes from the atoms.
+    /// Author numbers in items the model does not hold: the residue a site is for, the third
+    /// partner of a connection, and the residues without atoms in the sequence scheme, whose other
+    /// rows the writer takes from the atoms.
     void UnmodelledNumbers() {
-        FiledNumbers("_struct_site", "pdbx_auth_asym_id", "pdbx_auth_comp_id", {"pdbx_auth_seq_id"},
-                     "pdbx_auth_ins_code");
-        FiledNumbers("_pdbx_poly_seq_scheme", "pdb_strand_id", "pdb_mon_id",
-                     {"auth_seq_num", "pdb_seq_num"}, "pdb_ins_code");
+        FiledNumbers("_struct_site", 0);
+        FiledNumbers("_struct_conn", 2);
+        FiledNumbers("_pdbx_poly_seq_scheme", 0);
     }
 
-    /// Renumbers the items \p numbers, which share the code \p ins, in the filed rows of \p
-    /// category that give both a chain and a number. The scheme files the chain only for a residue
-    /// without atoms, so the depositor's own numbering of an observed one stays.
-    void FiledNumbers(const std::string& category, const std::string& asym, const std::string& comp,
-                      const std::vector<std::string>& numbers, const std::string& ins) {
+    /// Renumbers the residue at \p index in the filed rows of \p category that give both a chain
+    /// and a number; a residue without a place loses its number. The scheme files the chain only
+    /// for a residue without atoms, so the depositor's own numbering of an observed one stays.
+    void FiledNumbers(const std::string& category, std::size_t index) {
+        const ResidueItems& names = numbered_category(category).residues.at(index);
         const auto rows = s_.extra_items.find(category);
         if (rows == s_.extra_items.end()) return;
         for (auto& [key, items] : rows->second) {
-            const std::string chain = filed_text(items, asym);
-            if (chain.empty()) continue;
-            const std::string code_text = filed_text(items, ins);
-            const char code = code_text.empty() ? ' ' : code_text[0];
-            char new_code = code;
-            for (const std::string& name : numbers) {
-                const std::optional<int> number = whole_int(filed_text(items, name));
-                if (!number) continue;
-                const ResidueId id{chain, *number, code, filed_text(items, comp)};
-                const std::optional<Position> position = place(map_, id);
-                find_item(items, name)->second =
-                    position ? std::to_string(position->number) : RAW_UNKNOWN;
-                if (position) new_code = position->icode;
-            }
-            const auto ins_item = find_item(items, ins);
-            if (ins_item != items.end() && new_code != code) {
-                ins_item->second =
-                    new_code == ' ' ? RAW_UNKNOWN : raw_from_text(std::string(1, new_code));
+            if (filed_text(items, names.chain).empty() || !move_items(items, names, map_)) continue;
+            std::vector<const char*> lost = names.codes;
+            lost.push_back(names.number);
+            if (names.copy != nullptr) lost.push_back(names.copy);
+            for (const char* name : lost) {
+                const auto it = find_item(items, name);
+                if (it != items.end()) it->second = RAW_UNKNOWN;
             }
         }
     }
 
     Structure& s_;
     const ResidueRenumbering& map_;
+    std::map<std::string, std::string> het_keys_;
     std::vector<DroppedRecord> dropped_;
     std::set<std::string> lost_het_;
 };
@@ -747,6 +953,24 @@ std::vector<Position> model_positions(const Structure& s, const ResidueRenumberi
     return out;
 }
 
+/// The new het_key of every residue of the models by its old one, from the result of
+/// model_positions.
+std::map<std::string, std::string> model_het_keys(const Structure& s,
+                                                  const std::vector<Position>& positions) {
+    std::map<std::string, std::string> out;
+    auto position = positions.begin();
+    for (const Model& m : s.models) {
+        for (const Chain& c : m.chains) {
+            for (const Residue& r : c.residues) {
+                out.emplace(het_key({c.auth_id, r.seq_num, r.icode, r.name}),
+                            het_key({c.auth_id, position->number, position->icode, r.name}));
+                ++position;
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
 
 std::vector<DroppedRecord> renumber_residues(Structure& s,
@@ -755,7 +979,8 @@ std::vector<DroppedRecord> renumber_residues(Structure& s,
     const std::vector<Position> positions = model_positions(s, renumbering);
     Structure header;
     for_each_family(header, s, [](auto& to, const auto& from) { to = from; });
-    std::vector<DroppedRecord> dropped = HeaderRenumbering(header, renumbering).Run();
+    std::vector<DroppedRecord> dropped =
+        HeaderRenumbering(header, renumbering, model_het_keys(s, positions)).Run();
 
     // A fingerprint says that its residues are the ones that were read. It moves with them only
     // while that holds.
