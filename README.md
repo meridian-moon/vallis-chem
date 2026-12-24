@@ -24,7 +24,8 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
   variants, connections, interactions, missing residues and more) as an
   `AnnotationSet` that can be queried, resolved to atoms of a molecule or
   design unit, attached to the molecule, read from the file header and written
-  as JSON.
+  as JSON;
+  it follows a renumbering of the residues.
 - **fingerprint** generates RDKit-compatible Morgan, atom pair and
   topological torsion fingerprints (dense binary, sparse binary and counted)
   and stores them in batches.
@@ -42,7 +43,8 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 - **geometry** finds the points near a position with a uniform grid
   (`NeighborGrid`).
 - **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
-  looks them up by residue key, chain, atom name, residue selector and distance.
+  looks them up by residue key, chain, atom name, residue selector and distance;
+  `ResidueRenumbering` maps old residue keys to new ones.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -308,6 +310,62 @@ io::transform(
     [](OEChem::OEMolBase& mol) { OEChem::OEAddExplicitHydrogens(mol); }
 ) | io::write("output.sdf");
 ```
+
+#### Renumbering residues
+
+`io::structure::renumber_residues` gives the residues of a `Structure`, and the
+header records that name them, the numbers of a
+`hierarchy::ResidueRenumbering`. It does not change a molecule: change the
+residue data of the atoms yourself, the same way, and then
+`io::structure::write_header` replaces the header data (PDB data pairs and
+mmCIF block) of the molecule and its conformers.
+
+```cpp
+#include <oechem.h>
+
+#include "vallis/chem/hierarchy.h"
+#include "vallis/chem/io/structure/oemol_bridge.h"
+#include "vallis/chem/io/structure/renumber.h"
+
+using namespace vallis::chem;
+
+OEChem::OEGraphMol mol;
+// ... read 1crn.pdb into mol
+
+// Add 100 to every residue number. The map takes every residue of the molecule,
+// changed or not; set polymer to false for waters and ligands.
+const hierarchy::ResidueTable table(mol);
+std::vector<hierarchy::RenumberedResidue> residues;
+for (const hierarchy::Residue& residue : table.Residues()) {
+    hierarchy::RenumberedResidue entry{residue.key, residue.key};
+    entry.to.number += 100;
+    residues.push_back(entry);
+}
+const hierarchy::ResidueRenumbering renumbering(residues);
+
+io::structure::Structure s = io::structure::from_oemol(mol);
+const std::vector<io::structure::DroppedRecord> dropped =
+    io::structure::renumber_residues(s, renumbering);
+
+for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+    OEChem::OEResidue residue = OEChem::OEAtomGetResidue(&*atom);
+    residue.SetResidueNumber(residue.GetResidueNumber() + 100);
+    OEChem::OEAtomSetResidue(&*atom, residue);
+}
+io::structure::write_header(s, mol);
+```
+
+A record that names a residue without a new number is removed and returned in
+`dropped`; a `SITE` record loses only that residue, and a `SHEET` record only
+that strand. It throws `std::invalid_argument`, and leaves the structure as it
+was, when a residue with atoms has no new number, or when two residues of one
+name that were apart would get one number in a model, or where one of them has
+HET data. Old numbers stay in text, such as a `REMARK` other than 465 and 470,
+in the mmCIF categories the library does not model
+(`Structure::extra_categories`), and in the PDB records it keeps verbatim
+(`Structure::extra_pdb_records`, `HET` excepted), which include a record family
+the PDB reader could not decode.
+[`renumber.h`](include/vallis/chem/io/structure/renumber.h) gives every rule.
 
 ### Registering format plugins
 
@@ -1483,6 +1541,56 @@ The C++ calls come from `tests/cpp/annotation`: the site and the attach and
 mirror calls from `test_attach.cpp`, queries from `test_query.cpp`, resolution
 from `test_resolve.cpp`, the JSON options from `test_json.cpp`, the header from
 `test_header.cpp` and the alignment from `test_align.cpp`.
+
+### Renumbering
+
+`renumber_residues` returns a copy of a set for a molecule whose residues were
+renumbered; the set it is given does not change. It takes a
+`hierarchy.ResidueRenumbering`, built from every residue of the molecule,
+changed or not. A residue the molecule lacks, such as an unobserved one, moves
+with its neighbors in the chain.
+
+```python
+from openeye import oechem
+
+from vallis.chem import hierarchy
+from vallis.chem.annotation import (
+    AnnotationSet,
+    ResidueKey,
+    SiteAnnotation,
+    renumber_residues,
+)
+
+mol = oechem.OEGraphMol()
+oechem.OEReadMolecule(oechem.oemolistream("tests/data/1crn.pdb"), mol)
+
+cys = ResidueKey()
+cys.chain = "A"
+cys.number = 3
+cys.name = "CYS"
+annotations = AnnotationSet()
+annotations.add(SiteAnnotation.binding([cys], "STI"))
+
+# Add 100 to every residue number
+table = hierarchy.ResidueTable(mol)
+residues = []
+for residue in table.residues():
+    new_key = residue.key  # a copy
+    new_key.number += 100
+    residues.append(hierarchy.RenumberedResidue(residue.key, new_key))
+renumbering = hierarchy.ResidueRenumbering(residues)
+
+renumbered = renumber_residues(annotations, renumbering)
+assert [t.residue.number for a in renumbered for t in a.get_targets()] == [103]
+```
+
+The keys rewritten are those of the targets and of the observed residues of the
+sequence maps, in one component (`component=`, by default the empty one). Text
+that holds residue numbers, such as a label or a string property, is not
+rewritten. `renumber_residues` raises `ValueError`
+(`std::invalid_argument`), naming the annotation or the map, when one would no
+longer point at the same residues, for instance when a residue it names has no
+new number.
 
 ## grid
 

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
+
+vallis-chem 0.8.0 adds residue renumbering: a map from old residue keys to new
+ones in `hierarchy`, functions that apply it to an annotation set and to the
+header records of a structure, and one that writes a header back to a molecule.
+There are no breaking changes.
 
 ### Added
 
@@ -16,13 +21,18 @@
   `std::invalid_argument` (`ValueError`), naming the annotation or the map, when
   one would no longer point at the same residues.
 - `io::structure::renumber_residues` (C++) gives the residues of a `Structure`,
-  and the header records that name them, the numbers of a `ResidueRenumbering`.
-  A record that names a residue without a new number is removed and returned as
-  a `DroppedRecord`. It throws `std::invalid_argument` when a residue with atoms
-  has no new number, or when two residues of one name would become one.
+  and the header records and mmCIF rows that name them, the numbers of a
+  `ResidueRenumbering`. A record that names a residue without a new number, or
+  the part of it that does, is removed and returned as a `DroppedRecord`. It
+  throws `std::invalid_argument` when a residue with atoms has no new number, or
+  when two residues of one name that were apart would get one number in a model,
+  or where one of them has HET data. Text, such as a `REMARK` other than 465 and
+  470, unmodeled mmCIF categories and PDB records kept verbatim (other than
+  `HET`) keep the old numbers.
 - `io::structure::write_header` (C++) replaces the PDB data pairs and the mmCIF
   block of a molecule, and those of its conformers, with the header of a
-  `Structure`, and leaves its atoms, bonds and title alone.
+  `Structure`, and leaves its atoms, bonds and title alone. A molecule with
+  neither gets PDB data pairs, unless the structure is headerless.
 
 ## 0.7.0
 
