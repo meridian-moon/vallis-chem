@@ -148,7 +148,8 @@ bool crashes_oechem(std::string_view text) {
 /// ordinary failure to read, without having to know which blocks OEChem can read. The cost is an
 /// error for some documents OEChem could read: those with the molecule after a block that has
 /// connections or a component table and that gemmi cannot parse, or after connection rows OEChem
-/// would have passed over.
+/// would have passed over, and those whose first component id is null only once the control
+/// characters are gone.
 std::string readable_mmcif(std::string_view text) {
     constexpr std::string_view HEADER = "data_";
     std::string cleaned;

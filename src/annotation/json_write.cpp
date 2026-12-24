@@ -421,7 +421,7 @@ std::atomic<int> injected_owner_change_error{0};
 std::atomic<const std::function<void()>*> before_final_check{nullptr};
 
 /// The temporary file of one write. It is closed and removed on destruction unless Release was
-/// called, so no way out of the write leaves it behind.
+/// called, so no way out of the write leaves it behind while its directory keeps its path.
 class Temporary {
 public:
     Temporary() = default;
