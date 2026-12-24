@@ -1033,6 +1033,8 @@ Correction (2026-12-23), decision 33 (A descriptor that cannot finish fails its 
 - [ ] **Step 4: Run** `ctest --test-dir build/debug -R 'CountBatch64|FingerprintArrow' --output-on-failure && .venv/bin/python -m pytest tests/python/fingerprint tests/python/test_check_wheel.py tests/python/test_sdk.py -q`; expect PASS.
 - [ ] **Step 5: Commit** — `feat: add CountBatch64 for unfolded topological-torsion counts`
 
+Correction (2026-12-23), decision 32 (Unfolded counts), Task 36: `CountBatch` and `CountBatch64` hold their rows in one private template, `detail::CountRows<Index>` (`include/vallis/chem/fingerprint/detail/count_rows.h`, `src/fingerprint/count_rows.cpp`), instead of a second copy of `count_batch.cpp`; the user chose this after the task review. The public API is as written above. The errors for a missing form name the index width, because each generator has one width and not the other: `<generator name> has no 32-bit unfolded count form` from `SparseCount`/`SparseCountSpec`, and `... no 64-bit ...` from the `SparseCount64` pair. The generator name is the spec's `source_type`.
+
 ### Task 37: Similarity kernels for `CountBatch64`
 
 **Risk tier:** standard — new kernel overloads in C++, SWIG and Python dispatch
