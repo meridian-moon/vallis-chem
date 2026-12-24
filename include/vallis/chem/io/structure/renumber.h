@@ -73,8 +73,12 @@ struct DroppedRecord {
 /// \return The removed records, in the order of the families in a PDB file, then of the model, then
 ///     of Structure::extra_rows. ``_struct_conf`` follows HELIX, ``_pdbx_poly_seq_scheme`` is last;
 ///     empty when the renumbering changes nothing.
-/// \throws std::invalid_argument naming a residue of a model that has no place; \p s is then
-///     unchanged.
+/// \throws std::invalid_argument naming a residue of a model that has no place, or two residues of
+///     one name that were apart and would get one chain, number and insertion code, which no record
+///     could tell apart: two of one model, or two of which one has HET data (Structure::het_text,
+///     Structure::het_atom_counts, a HET record kept verbatim), even if the models lack it.
+///     Residues of different names may meet, and those that already shared a position may move
+///     together. \p s is unchanged after a throw.
 std::vector<DroppedRecord> renumber_residues(Structure& s,
                                              const hierarchy::ResidueRenumbering& renumbering);
 

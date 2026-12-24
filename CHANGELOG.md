@@ -18,7 +18,8 @@
 - `io::structure::renumber_residues` (C++) gives the residues of a `Structure`,
   and the header records that name them, the numbers of a `ResidueRenumbering`.
   A record that names a residue without a new number is removed and returned as
-  a `DroppedRecord`.
+  a `DroppedRecord`. It throws `std::invalid_argument` when a residue with atoms
+  has no new number, or when two residues of one name would become one.
 - `io::structure::write_header` (C++) replaces the PDB data pairs and the mmCIF
   block of a molecule, and those of its conformers, with the header of a
   `Structure`, and leaves its atoms, bonds and title alone.

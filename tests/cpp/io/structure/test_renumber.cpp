@@ -1348,6 +1348,183 @@ TEST(StructureRenumber, DigitInsertionCodeKeepsTheHetText) {
               (std::map<std::string, std::pair<int, int>>{{"A 11651 EDO", {2, 1}}}));
 }
 
+/// GLY 3, GLY 4 and GLY 6 of the blank chain move by 100.
+ResidueRenumbering blank_chain_map() {
+    std::vector<RenumberedResidue> residues;
+    for (const int n : {3, 4, 6})
+        residues.push_back({{"", n, ' ', "GLY", ""}, {"", n + 100, ' ', "GLY", ""}, true});
+    return ResidueRenumbering(std::move(residues));
+}
+
+TEST(StructureRenumber, FiledItemsOfABlankChainMove) {
+    // A blank chain is filed as a null or as an empty text; an item that is not there names none.
+    for (const std::string blank : {"?", ".", ""}) {
+        SCOPED_TRACE("chain '" + blank + "'");
+        Structure s;
+        s.sites = {{"AC1", "", "", {}}, {"AC2", "", "", {}}};
+        s.extra_items["_struct_site"] = {
+            {"AC1",
+             {{"pdbx_auth_asym_id", blank},
+              {"pdbx_auth_comp_id", "GLY"},
+              {"pdbx_auth_seq_id", "4"}}},
+            {"AC2", {{"pdbx_auth_comp_id", "GLY"}, {"pdbx_auth_seq_id", "4"}}}};
+        s.connections = {connection("metalc", {"", 3, ' ', "GLY"}, {"", 4, ' ', "GLY"})};
+        s.extra_items["_struct_conn"][identity_keys(s, "_struct_conn")[0]] = {
+            {"pdbx_ptnr3_auth_asym_id", blank},
+            {"pdbx_ptnr3_auth_comp_id", "GLY"},
+            {"pdbx_ptnr3_auth_seq_id", "6"}};
+        s.extra_items["_pdbx_poly_seq_scheme"]["A|3|SER"] = {
+            {"pdb_strand_id", blank}, {"pdb_mon_id", "SER"}, {"pdb_seq_num", "5"}};
+        EXPECT_EQ(text_of(renumber_residues(s, blank_chain_map())), "");
+        EXPECT_EQ(filed(s, "_struct_site", "AC1", "pdbx_auth_seq_id"), "104");
+        EXPECT_EQ(filed(s, "_struct_site", "AC2", "pdbx_auth_seq_id"), "4");
+        EXPECT_EQ(
+            filed(s, "_struct_conn", identity_keys(s, "_struct_conn")[0], "pdbx_ptnr3_auth_seq_id"),
+            "106");
+        EXPECT_EQ(filed(s, "_pdbx_poly_seq_scheme", "A|3|SER", "pdb_seq_num"), "105");
+    }
+}
+
+TEST(StructureRenumber, DepositorsNumberOfAnObservedResidueOfABlankChainStays) {
+    // The reader files every null, so on a blank chain it files the chain of the residues with
+    // atoms too.
+    Structure s;
+    s.models.emplace_back();
+    s.models[0].chains.push_back({"", {model_residue(3, "GLY"), model_residue(4, "GLY")}});
+    for (int i = 0; i < 2; ++i) {
+        s.models[0].chains[0].residues[i].label_asym_id = "A";
+        s.models[0].chains[0].residues[i].label_seq_id = i + 1;
+    }
+    s.extra_items["_pdbx_poly_seq_scheme"] = {
+        {"A|2|GLY", {{"auth_seq_num", "77"}, {"pdb_strand_id", "?"}, {"pdb_ins_code", "?"}}},
+        {"A|3|SER",
+         {{"pdb_seq_num", "5"},
+          {"auth_seq_num", "?"},
+          {"pdb_mon_id", "?"},
+          {"pdb_strand_id", "?"}}}};
+    EXPECT_EQ(text_of(renumber_residues(s, blank_chain_map())), "");
+    EXPECT_EQ(s.models[0].chains[0].residues[1].seq_num, 104);
+    EXPECT_EQ(filed(s, "_pdbx_poly_seq_scheme", "A|2|GLY", "auth_seq_num"), "77");
+    EXPECT_EQ(filed(s, "_pdbx_poly_seq_scheme", "A|3|SER", "pdb_seq_num"), "105");
+}
+
+TEST(StructureRenumber, WholeRowsOfABlankChainMove) {
+    using Rows = std::vector<std::vector<std::string>>;
+    Structure s;
+    s.extra_rows = {
+        {"_struct_site",
+         {"id", "pdbx_auth_asym_id", "pdbx_auth_comp_id", "pdbx_auth_seq_id"},
+         {{"AC1", "?", "GLY", "4"}, {"AC2", ".", "GLY", "6"}, {"AC3", "?", "?", "?"}}},
+        {"_struct_conn",
+         {"conn_type_id", "ptnr1_auth_asym_id", "ptnr1_auth_seq_id", "ptnr2_auth_asym_id",
+          "ptnr2_auth_seq_id", "pdbx_ptnr3_auth_asym_id", "pdbx_ptnr3_auth_seq_id"},
+         {{"covale", "?", "3", "?", "4", "?", "6"}}},
+        {"_pdbx_poly_seq_scheme",
+         {"pdb_strand_id", "pdb_mon_id", "pdb_seq_num"},
+         {{"?", "SER", "5"}}}};
+    EXPECT_EQ(text_of(renumber_residues(s, blank_chain_map())), "");
+    ASSERT_EQ(s.extra_rows.size(), 3u);
+    EXPECT_EQ(
+        s.extra_rows[0].rows,
+        (Rows{{"AC1", "?", "GLY", "104"}, {"AC2", ".", "GLY", "106"}, {"AC3", "?", "?", "?"}}));
+    EXPECT_EQ(s.extra_rows[1].rows, (Rows{{"covale", "?", "103", "?", "104", "?", "106"}}));
+    EXPECT_EQ(s.extra_rows[2].rows, (Rows{{"?", "SER", "105"}}));
+}
+
+// --- renumber_residues: residues that meet -------------------------------------------------------
+
+/// Runs renumber_residues, which must refuse with a message that has each of \p names and leave
+/// \p s as it is.
+void expect_refused(Structure& s, const ResidueRenumbering& map,
+                    const std::vector<std::string>& names) {
+    const Structure before = s;
+    try {
+        renumber_residues(s, map);
+        ADD_FAILURE() << "no exception";
+    } catch (const std::invalid_argument& e) {
+        for (const std::string& name : names)
+            EXPECT_NE(std::string(e.what()).find(name), std::string::npos) << e.what();
+    }
+    expect_equal(before, s, "after the exception");
+}
+
+/// Residues 201 and 202 of chain A, with the names given, both become 301.
+ResidueRenumbering meeting_map(const std::string& first, const std::string& second) {
+    return ResidueRenumbering({{{"A", 10, ' ', "GLY", ""}, {"A", 110, ' ', "GLY", ""}, true},
+                               {{"A", 201, ' ', first, ""}, {"A", 301, ' ', first, ""}, false},
+                               {{"A", 202, ' ', second, ""}, {"A", 301, ' ', second, ""}, false}});
+}
+
+Structure two_ligands(const std::string& first, const std::string& second) {
+    Structure s;
+    s.models.emplace_back();
+    s.models[0].chains.push_back({"A",
+                                  {model_residue(10, "GLY"), model_residue(201, first, true),
+                                   model_residue(202, second, true)}});
+    return s;
+}
+
+TEST(StructureRenumber, WatersThatMeetAreRefused) {
+    Structure s = two_ligands("HOH", "HOH");
+    s.missing_residues = {{0, id(11, "SER")}};
+    expect_refused(s, meeting_map("HOH", "HOH"), {"A 201 HOH", "A 202 HOH"});
+
+    // The two can be in different Chain entries, and in a later model.
+    s = two_ligands("HOH", "HOH");
+    s.models.push_back(s.models[0]);
+    s.models[0].chains[0].residues.pop_back();
+    s.models[1].chains.push_back({"A", {s.models[1].chains[0].residues.back()}});
+    s.models[1].chains[0].residues.pop_back();
+    expect_refused(s, meeting_map("HOH", "HOH"), {"A 201 HOH", "A 202 HOH"});
+}
+
+TEST(StructureRenumber, HetEntriesThatMeetAreRefused) {
+    // EDO 202 has no atoms in the models, only HET data.
+    const auto one_ligand = [] {
+        Structure s = two_ligands("EDO", "EDO");
+        s.models[0].chains[0].residues.pop_back();
+        return s;
+    };
+    const std::vector<std::string> names = {"A 201 EDO", "A 202 EDO"};
+    Structure text = one_ligand();
+    text.het_text = {{"A 201 EDO", "FIRST"}, {"A 202 EDO", "SECOND"}};
+    expect_refused(text, meeting_map("EDO", "EDO"), names);
+    Structure counts = one_ligand();
+    counts.het_atom_counts = {{"A 201 EDO", {4, 1}}, {"A 202 EDO", {4, 0}}};
+    expect_refused(counts, meeting_map("EDO", "EDO"), names);
+    // The residue with atoms would get the data of the other one.
+    Structure absent = one_ligand();
+    absent.het_text = {{"A 202 EDO", "SECOND"}};
+    expect_refused(absent, meeting_map("EDO", "EDO"), names);
+    Structure verbatim = one_ligand();
+    verbatim.extra_pdb_records = {{"HET   ", " EDO  A 202       4"}};
+    verbatim.extra_pdb_positions = {0};
+    expect_refused(verbatim, meeting_map("EDO", "EDO"), names);
+}
+
+TEST(StructureRenumber, ResiduesWithDifferentNamesMayMeet) {
+    Structure s = two_ligands("EDO", "GOL");
+    s.het_text = {{"A 201 EDO", "FIRST"}, {"A 202 GOL", "SECOND"}};
+    s.het_atom_counts = {{"A 201 EDO", {4, 1}}, {"A 202 GOL", {6, 1}}};
+    EXPECT_EQ(text_of(renumber_residues(s, meeting_map("EDO", "GOL"))), "");
+    EXPECT_EQ(s.models[0].chains[0].residues[1].seq_num, 301);
+    EXPECT_EQ(s.models[0].chains[0].residues[2].seq_num, 301);
+    EXPECT_EQ(s.het_text, (std::map<std::string, std::string>{{"A 301 EDO", "FIRST"},
+                                                              {"A 301 GOL", "SECOND"}}));
+    EXPECT_EQ(s.het_atom_counts, (std::map<std::string, std::pair<int, int>>{
+                                     {"A 301 EDO", {4, 1}}, {"A 301 GOL", {6, 1}}}));
+}
+
+TEST(StructureRenumber, ResiduesThatSharedAPositionMayMoveTogether) {
+    Structure s = two_ligands("HOH", "HOH");
+    s.models[0].chains[0].residues[2].seq_num = 201;
+    s.het_text = {{"A 201 HOH", "TEXT"}};
+    EXPECT_EQ(text_of(renumber_residues(s, meeting_map("HOH", "HOH"))), "");
+    EXPECT_EQ(s.models[0].chains[0].residues[1].seq_num, 301);
+    EXPECT_EQ(s.models[0].chains[0].residues[2].seq_num, 301);
+    EXPECT_EQ(s.het_text, (std::map<std::string, std::string>{{"A 301 HOH", "TEXT"}}));
+}
+
 // --- the whole path ------------------------------------------------------------------------------
 
 std::string as_pdb(const OEChem::OEMolBase& mol) {
@@ -1361,7 +1538,12 @@ std::string as_pdb(const OEChem::OEMolBase& mol) {
 }
 
 TEST(StructureRenumber, FileReadBackAgrees) {
-    for (const std::string id : {"1CBN", "2rh1"}) {
+    // The covalent LINK records of 2RH1 come from mmCIF, those of 6LU7 from PDB.
+    const std::vector<std::pair<std::string, std::vector<std::string>>> files = {
+        {"1CBN", {"HELIX", "SHEET", "disulf"}},
+        {"2rh1", {"HELIX", "SHEET", "disulf", "covale"}},
+        {"6LU7", {"HELIX", "SHEET", "covale"}}};
+    for (const auto& [id, expected] : files) {
         SCOPED_TRACE(id);
         OEChem::OEGraphMol mol;
         load_molecule(id, mol);
@@ -1369,7 +1551,7 @@ TEST(StructureRenumber, FileReadBackAgrees) {
         const std::vector<std::string> before = residues_and_atoms(s, 0);
         const std::vector<Vec3> centers = residue_centers(s);
         const std::vector<std::string> families = families_of(s);
-        for (const char* family : {"HELIX", "SHEET", "disulf"})
+        for (const std::string& family : expected)
             EXPECT_TRUE(std::count(families.begin(), families.end(), family)) << family;
         renumber_residues(s, shifted(mol, 1000));
         renumber_atoms(mol, 1000);

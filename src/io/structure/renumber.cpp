@@ -336,13 +336,26 @@ std::vector<int> counted_serials(const std::vector<Connection>& connections) {
     return out;
 }
 
+/// What renumber_residues throws when two residues would become one. The arguments are het_keys.
+std::invalid_argument residues_meet(const std::string& first, const std::string& second,
+                                    const std::string& to) {
+    return std::invalid_argument("io: renumber_residues: residues " + first + " and " + second +
+                                 " would both become " + to);
+}
+
 /// The renumbering of a Structure that holds copies of the header families and nothing else.
 class HeaderRenumbering {
 public:
-    /// \p het_keys gives the new het_key of each residue of the models by its old one.
+    /// \p het_keys gives the new het_key of each residue of the models by its old one, and
+    /// \p observed the positions with atoms that _pdbx_poly_seq_scheme lists (observed_positions).
     HeaderRenumbering(Structure& header, const ResidueRenumbering& renumbering,
-                      std::map<std::string, std::string> het_keys)
-        : s_(header), map_(renumbering), het_keys_(std::move(het_keys)) {}
+                      std::map<std::string, std::string> het_keys, std::set<std::string> observed)
+        : s_(header),
+          map_(renumbering),
+          het_keys_(std::move(het_keys)),
+          observed_(std::move(observed)) {
+        for (const auto& [from, to] : het_keys_) het_sources_[to].insert(from);
+    }
 
     /// Renumbers every family, in the order a PDB file has them.
     std::vector<DroppedRecord> Run() {
@@ -523,12 +536,22 @@ private:
         return true;
     }
 
+    /// Notes that HET data of the het_key \p from goes to \p to. Another residue with that key,
+    /// one of the models included, would share the data or lose its own, so it is refused.
+    void MoveHetData(const std::string& from, const std::string& to) {
+        std::set<std::string>& sources = het_sources_[to];
+        sources.insert(from);
+        if (sources.size() > 1) throw residues_meet(*sources.begin(), *sources.rbegin(), to);
+    }
+
     template <typename T>
     void HetMap(std::map<std::string, T>& values) {
         std::map<std::string, T> moved;
         for (auto& [key, value] : values) {
             const std::string new_key = NewHetKey(key);
-            if (!new_key.empty()) moved.emplace(new_key, std::move(value));
+            if (new_key.empty()) continue;
+            MoveHetData(key, new_key);
+            moved.emplace(new_key, std::move(value));
         }
         values = std::move(moved);
     }
@@ -558,10 +581,12 @@ private:
             if (trim_tag(record.first) == "HET" && number) {
                 ResidueId id{col(line, 13, 13), *number, col_raw(line, 18, 18)[0],
                              col(line, 8, 10)};
+                const std::string old_key = het_key(id);
                 if (!PlaceHet(id)) {
                     if (position && *position >= 0) removed.push_back(*position);
                     continue;
                 }
+                MoveHetData(old_key, het_key(id));
                 std::string& value = record.second;
                 value.resize(std::max(value.size(), NUMBER + WIDTH + 1), ' ');
                 std::array<char, 16> text{};
@@ -904,18 +929,23 @@ private:
     void UnmodelledNumbers() {
         FiledNumbers("_struct_site", 0);
         FiledNumbers("_struct_conn", 2);
-        FiledNumbers("_pdbx_poly_seq_scheme", 0);
+        FiledNumbers("_pdbx_poly_seq_scheme", 0, observed_);
     }
 
     /// Renumbers the residue at \p index in the filed rows of \p category that give both a chain
-    /// and a number; a residue without a place loses its number. The scheme files the chain only
-    /// for a residue without atoms, so the depositor's own numbering of an observed one stays.
-    void FiledNumbers(const std::string& category, std::size_t index) {
+    /// and a number; a residue without a place loses its number. A null or empty chain is the blank
+    /// one. The rows at the positions \p observed stay: what the scheme files for a residue with
+    /// atoms is the depositor's own numbering. The chain does not tell those rows apart, because a
+    /// null one is filed for them too.
+    void FiledNumbers(const std::string& category, std::size_t index,
+                      const std::set<std::string>& observed = {}) {
         const ResidueItems& names = numbered_category(category).residues.at(index);
         const auto rows = s_.extra_items.find(category);
         if (rows == s_.extra_items.end()) return;
         for (auto& [key, items] : rows->second) {
-            if (filed_text(items, names.chain).empty() || !move_items(items, names, map_)) continue;
+            const bool has_atoms = observed.count(key.substr(0, key.rfind('|'))) != 0;
+            if (has_atoms || find_item(items, names.chain) == items.end()) continue;
+            if (!move_items(items, names, map_)) continue;
             std::vector<const char*> lost = names.codes;
             lost.push_back(names.number);
             if (names.copy != nullptr) lost.push_back(names.copy);
@@ -929,14 +959,19 @@ private:
     Structure& s_;
     const ResidueRenumbering& map_;
     std::map<std::string, std::string> het_keys_;
+    /// The old het_keys of the residues that get each new one.
+    std::map<std::string, std::set<std::string>> het_sources_;
+    std::set<std::string> observed_;
     std::vector<DroppedRecord> dropped_;
     std::set<std::string> lost_het_;
 };
 
-/// The new positions of the residues of every model, in order.
+/// The new positions of the residues of every model, in order. Throws when one has no place, or
+/// when two of one name and model that were apart would share one.
 std::vector<Position> model_positions(const Structure& s, const ResidueRenumbering& renumbering) {
     std::vector<Position> out;
     for (const Model& m : s.models) {
+        std::map<std::pair<ResidueKey, std::string>, ResidueId> old_ids; // by new key and name
         for (const Chain& c : m.chains) {
             for (const Residue& r : c.residues) {
                 const ResidueId id{c.auth_id, r.seq_num, r.icode, r.name};
@@ -947,7 +982,25 @@ std::vector<Position> model_positions(const Structure& s, const ResidueRenumberi
                         het_key(id) + ", which has atoms");
                 }
                 out.push_back(*position);
+                const ResidueId new_id{c.auth_id, position->number, position->icode, r.name};
+                const auto [other, added] = old_ids.emplace(std::pair(key_of(new_id), r.name), id);
+                if (!added && !(key_of(other->second) == key_of(id)))
+                    throw residues_meet(het_key(other->second), het_key(id), het_key(new_id));
             }
+        }
+    }
+    return out;
+}
+
+/// "label_asym_id|label_seq_id" of each residue with atoms, the start of its row key in
+/// _pdbx_poly_seq_scheme. The first model's, as for the reader and the writer of that category.
+std::set<std::string> observed_positions(const Structure& s) {
+    std::set<std::string> out;
+    if (s.models.empty()) return out;
+    for (const Chain& c : s.models[0].chains) {
+        for (const Residue& r : c.residues) {
+            if (r.label_seq_id)
+                out.insert(compose_key({r.label_asym_id, std::to_string(*r.label_seq_id)}));
         }
     }
     return out;
@@ -980,7 +1033,8 @@ std::vector<DroppedRecord> renumber_residues(Structure& s,
     Structure header;
     for_each_family(header, s, [](auto& to, const auto& from) { to = from; });
     std::vector<DroppedRecord> dropped =
-        HeaderRenumbering(header, renumbering, model_het_keys(s, positions)).Run();
+        HeaderRenumbering(header, renumbering, model_het_keys(s, positions), observed_positions(s))
+            .Run();
 
     // A fingerprint says that its residues are the ones that were read. It moves with them only
     // while that holds.
