@@ -42,14 +42,9 @@ std::vector<std::size_t> residues_near(const ResidueTable& table, const OEChem::
     const auto in_molecule = [&](std::size_t index) {
         return index < atoms.size() && atoms[index] != nullptr;
     };
-    const auto point_of = [&](std::size_t index) {
-        Point point{};
-        mol.GetCoords(atoms[index], point.data());
-        return point;
-    };
 
     std::vector<bool> in_query(atoms.size(), false);
-    std::vector<Point> query;
+    std::vector<std::size_t> query_indices;
     for (const std::size_t index : atom_indices) {
         if (!in_molecule(index)) {
             throw std::invalid_argument("the molecule has no atom with query atom index " +
@@ -57,7 +52,7 @@ std::vector<std::size_t> residues_near(const ResidueTable& table, const OEChem::
         }
         if (!in_query[index]) {
             in_query[index] = true;
-            query.push_back(point_of(index));
+            query_indices.push_back(index);
         }
     }
     for (const Residue& residue : table.Residues()) {
@@ -68,6 +63,24 @@ std::vector<std::size_t> residues_near(const ResidueTable& table, const OEChem::
                     std::to_string(index) + ", which the molecule does not have");
             }
         }
+    }
+
+    // GetCoords succeeds with the origin for the atoms of most molecules without coordinates, such
+    // as one read from SMILES. A dimension of 0 alone does not tell, because SetCoords leaves it.
+    const bool no_coordinates =
+        mol.GetDimension() == 0 && OEChem::OEGetDimensionFromCoords(mol) == 0;
+    const auto point_of = [&](std::size_t index) {
+        Point point{};
+        if (no_coordinates || !mol.GetCoords(atoms[index], point.data())) {
+            throw std::invalid_argument("the molecule has no coordinates for atom index " +
+                                        std::to_string(index));
+        }
+        return point;
+    };
+    std::vector<Point> query;
+    query.reserve(query_indices.size());
+    for (const std::size_t index : query_indices) {
+        query.push_back(point_of(index));
     }
 
     // The grid needs a positive cell size, and cells far smaller than the spacing of atoms would

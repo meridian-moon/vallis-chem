@@ -166,6 +166,98 @@ TEST(ResiduesNear, BadRadiusThrows) {
     EXPECT_TRUE(residues_near(table, mol, {}, 5.0).empty());
 }
 
+/// Two unbonded carbons in residues 1 and 2, as a molecule read from SMILES has them.
+void read_two_residues(OEChem::OEMolBase& mol) {
+    ASSERT_TRUE(OEChem::OESmilesToMol(mol, "C.C"));
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        OEChem::OEResidue residue;
+        residue.SetName("GLY");
+        residue.SetResidueNumber(static_cast<int>(atom->GetIdx()) + 1);
+        OEChem::OEAtomSetResidue(atom, residue);
+    }
+}
+
+void expect_no_coordinates(const OEChem::OEMolBase& mol, std::size_t query) {
+    const ResidueTable table(mol);
+    try {
+        residues_near(table, mol, {query}, 0.0);
+        ADD_FAILURE() << "no exception";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_EQ(std::string(error.what()),
+                  "the molecule has no coordinates for atom index " + std::to_string(query));
+    }
+    EXPECT_TRUE(residues_near(table, mol, {}, 0.0).empty());
+}
+
+TEST(ResiduesNear, AtomsWithoutCoordinatesThrow) {
+    OEChem::OEGraphMol graph;
+    read_two_residues(graph);
+    expect_no_coordinates(graph, 0);
+    expect_no_coordinates(graph, 1);
+
+    OEChem::OEMol conformers;
+    read_two_residues(conformers);
+    expect_no_coordinates(conformers, 1);
+
+    OEChem::OEGraphMol cleared;
+    read_crambin(cleared);
+    cleared.ClearCoords();
+    expect_no_coordinates(cleared, 70);
+}
+
+TEST(ResiduesNear, FailedCoordinateReadThrows) {
+    // This implementation reports missing coordinates through GetCoords, whatever the dimension.
+    OEChem::OEGraphMol mol(OEChem::OEMolBaseType::OEMiniMol);
+    read_two_residues(mol);
+    expect_no_coordinates(mol, 0);
+    mol.SetDimension(3);
+    expect_no_coordinates(mol, 1);
+}
+
+TEST(ResiduesNear, DimensionZeroWithCoordinatesWorks) {
+    OEChem::OEGraphMol built;
+    add_atom(built, OEChem::OEElemNo::C, 1, 0.0);
+    add_atom(built, OEChem::OEElemNo::C, 2, 0.0, 0.0, 2.0);
+    ASSERT_EQ(built.GetDimension(), 0U);
+    const ResidueTable built_table(built);
+    // The first atom is at the origin, which is a position like any other here.
+    EXPECT_EQ(residues_near(built_table, built, {0}, 2.0), Indices{1});
+    EXPECT_EQ(residues_near(built_table, built, {1}, 2.0), Indices{0});
+    EXPECT_TRUE(residues_near(built_table, built, {0}, 1.9).empty());
+
+    OEChem::OEGraphMol mol;
+    read_crambin(mol);
+    const ResidueTable table(mol);
+    const Indices expected = residues_near(table, mol, {70}, 5.0);
+    ASSERT_FALSE(expected.empty());
+    mol.SetDimension(0);
+    EXPECT_EQ(residues_near(table, mol, {70}, 5.0), expected);
+}
+
+TEST(ResiduesNear, OriginCountsAsAPositionWhenADimensionIsSet) {
+    OEChem::OEGraphMol mol;
+    add_atom(mol, OEChem::OEElemNo::C, 1, 0.0);
+    add_atom(mol, OEChem::OEElemNo::C, 2, 0.0);
+    mol.SetDimension(3);
+    EXPECT_EQ(residues_near(ResidueTable(mol), mol, {0}, 0.0), Indices{1});
+}
+
+TEST(ResiduesNear, NonFiniteCoordinatesAreNearNothing) {
+    constexpr double infinity = std::numeric_limits<double>::infinity();
+    constexpr double largest = std::numeric_limits<double>::max();
+    for (const double bad : {std::nan(""), infinity, -infinity}) {
+        OEChem::OEGraphMol mol;
+        add_atom(mol, OEChem::OEElemNo::C, 1, bad);
+        add_atom(mol, OEChem::OEElemNo::C, 2, bad);
+        add_atom(mol, OEChem::OEElemNo::C, 3, 0.0);
+        add_atom(mol, OEChem::OEElemNo::C, 4, 1.0);
+        const ResidueTable table(mol);
+        EXPECT_TRUE(residues_near(table, mol, {0}, largest).empty());
+        EXPECT_EQ(residues_near(table, mol, {2}, largest), Indices{3});
+        EXPECT_EQ(residues_near(table, mol, {0, 2}, largest), Indices{3});
+    }
+}
+
 TEST(ResiduesNear, AtomsTheMoleculeLacksThrow) {
     OEChem::OEGraphMol mol;
     read_crambin(mol);

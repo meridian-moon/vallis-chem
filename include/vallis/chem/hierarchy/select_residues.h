@@ -14,9 +14,9 @@ namespace vallis::chem::hierarchy {
 
 /// \brief The selector that names a key's residue.
 ///
-/// A blank chain and a blank insertion code become one space, because an empty field of a selector
-/// is a wildcard. The insertion code goes through ``normalize_insertion_code``. The component is
-/// ignored. A key without a name gives a selector that matches any name.
+/// A blank name, chain or insertion code becomes one space, because an empty field of a selector is
+/// a wildcard. The insertion code goes through ``normalize_insertion_code``. The component is
+/// ignored.
 select::Selector selector_of(const ResidueKey& key);
 
 /// \brief The indices of the residues a selector matches, in table order.

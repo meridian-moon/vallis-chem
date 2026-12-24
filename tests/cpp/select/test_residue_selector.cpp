@@ -66,9 +66,9 @@ TEST(SelectorWildcards, EmptyFieldsMatchAnything) {
 
 TEST(SelectorWildcards, FieldsAreTrimmed) {
     EXPECT_EQ(Selector::FromString(" ALA : 1 : B : A "), Selector("ALA", 1, "A", "B"));
-    // Blank NAME and NUMBER fields are wildcards; blank ICODE and CHAIN fields are one space.
+    // A blank NUMBER field is a wildcard; blank NAME, ICODE and CHAIN fields are one space.
     const auto blank = Selector::FromString("  : \t:  :\t ");
-    EXPECT_EQ(blank.name, "");
+    EXPECT_EQ(blank.name, " ");
     EXPECT_TRUE(blank.any_residue_number);
     EXPECT_EQ(blank.insert_code, " ");
     EXPECT_EQ(blank.chain, " ");
@@ -109,8 +109,9 @@ TEST(SelectorWildcards, OnlyTheSelectorsOwnFieldsAreWildcards) {
     EXPECT_FALSE(exact.Matches(Selector("ALA", 1, "")));
     EXPECT_FALSE(exact.Matches(Selector("ALA", 1, "A", "")));
     EXPECT_FALSE(exact.Matches(Selector::FromString("ALA:: :A")));
-    // A blank name of the selector's own is a wildcard, spaces included.
-    EXPECT_TRUE(Selector("   ", 1, "A").Matches(exact));
+    // An empty name of the selector's own is a wildcard; spaces are not.
+    EXPECT_TRUE(Selector("", 1, "A").Matches(exact));
+    EXPECT_FALSE(Selector("   ", 1, "A").Matches(exact));
     // So are the empty chain and name of a default-constructed selector.
     Selector built;
     built.residue_number = 1;
@@ -118,6 +119,46 @@ TEST(SelectorWildcards, OnlyTheSelectorsOwnFieldsAreWildcards) {
     EXPECT_FALSE(built.Matches(Selector("ALA", 1, "A", "B")));
     built.insert_code.clear();
     EXPECT_TRUE(built.Matches(Selector("ALA", 1, "A", "B")));
+}
+
+TEST(SelectorBlankNames, ASpaceMatchesOnlyABlankName) {
+    for (const std::string wanted : {" ", "   ", "\t"}) {
+        const Selector blank(wanted, 1, "A");
+        for (const std::string name : {"", " ", "   "}) {
+            EXPECT_TRUE(blank.Matches(Selector(name, 1, "A")));
+        }
+        EXPECT_FALSE(blank.Matches(Selector("ALA", 1, "A")));
+        EXPECT_FALSE(blank.Matches(Selector(" ", 2, "A")));
+    }
+    EXPECT_FALSE(Selector("ALA", 1, "A").Matches(Selector(" ", 1, "A")));
+    EXPECT_TRUE(Selector("", 1, "A").Matches(Selector(" ", 1, "A")));
+}
+
+TEST(SelectorBlankNames, TextRoundTrips) {
+    const auto blank = Selector::FromString(" :1: :A");
+    EXPECT_EQ(blank, Selector(" ", 1, "A"));
+    EXPECT_NE(blank, Selector::FromString(":1: :A"));
+    EXPECT_EQ(Selector::FromString(" \t :1: :A"), blank);
+    for (const std::string text : {" :1: :A", " :0: : ", " :::", " ::B:"}) {
+        EXPECT_EQ(Selector::FromString(text).ToString(), text);
+    }
+}
+
+TEST(SelectorBlankNames, FromResidueWritesOneSpace) {
+    OEChem::OEGraphMol mol;
+    for (const std::string name : {"", " ", "   "}) {
+        const Selector selector = Selector::FromAtom(*add_atom(mol, name, 1, "A"));
+        EXPECT_EQ(selector.name, " ");
+        EXPECT_EQ(selector.ToString(), " :1: :A");
+        EXPECT_EQ(Selector::FromString(selector.ToString()), selector);
+    }
+}
+
+TEST(SelectorBlankNames, AListCannotHoldABlankName) {
+    // The spaces before a selector in a list are dropped, so its name is a wildcard.
+    EXPECT_EQ(parse_selector_set(" :300::"), std::set<Selector>{Selector::FromString(":300::")});
+    EXPECT_EQ(texts(parse_selector_set("ALA:1: :A, :300::")),
+              (std::vector<std::string>{":300::", "ALA:1: :A"}));
 }
 
 TEST(SelectorSetText, BlankChainsSurviveInAList) {
@@ -160,6 +201,25 @@ TEST(ResidueSelectorMatching, ExactSelectorsAgreeWithMatches) {
             EXPECT_EQ(predicate(*atom), selector.Matches(Selector::FromAtom(*atom)))
                 << selector.ToString() << " on atom " << atom->GetIdx();
         }
+    }
+}
+
+TEST(ResidueSelectorMatching, BlankNamesAgreeWithMatches) {
+    OEChem::OEGraphMol mol;
+    const auto* named = add_atom(mol, "ALA", 1, "A");
+    const auto* empty = add_atom(mol, "", 1, "A");
+    const auto* spaces = add_atom(mol, "   ", 1, "A");
+    // A blank name takes the lookup in the first two selectors and Matches in the third.
+    for (const Selector& selector : {Selector(" ", 1, "A"), Selector("   ", 1, "A"),
+                                     Selector(" ", 1, ""), Selector("", 1, "A")}) {
+        const ResidueSelector predicate(std::set<Selector>{selector});
+        for (const auto* atom : {named, empty, spaces}) {
+            EXPECT_EQ(predicate(*atom), selector.Matches(Selector::FromAtom(*atom)))
+                << selector.ToString() << " on atom " << atom->GetIdx();
+        }
+        EXPECT_TRUE(predicate(*empty));
+        EXPECT_TRUE(predicate(*spaces));
+        EXPECT_EQ(predicate(*named), selector.name.empty());
     }
 }
 

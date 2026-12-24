@@ -29,11 +29,11 @@ class Select;
  * string format is "NAME:NUMBER:ICODE:CHAIN", e.g., "ALA:123: :A".
  *
  * An empty field is a wildcard in Matches(): ":300::" matches residue 300 of
- * every chain, and ":::A" every residue of chain A. One space in ICODE means no
- * insertion code, and one space in CHAIN a blank chain ID. The same holds for a
- * Selector built in code: one whose name, chain, or insert_code is empty, such
- * as the chain and name of a default-constructed Selector, matches any value of
- * that field.
+ * every chain, and ":::A" every residue of chain A. One space in NAME means that
+ * the residue has no name, one space in ICODE no insertion code, and one space in
+ * CHAIN a blank chain ID. The same holds for a Selector built in code: one whose
+ * name, chain, or insert_code is empty, such as the chain and name of a
+ * default-constructed Selector, matches any value of that field.
  *
  * Equality, order, and hashing compare the fields as they are, so ":300::"
  * equals only ":300::".
@@ -50,7 +50,7 @@ class Select;
  * @endcode
  */
 struct Selector {
-    std::string name;                ///< Residue name (e.g., "ALA", "GLY")
+    std::string name;                ///< Residue name (e.g., "ALA", "GLY"; " " when blank)
     int residue_number;              ///< Residue sequence number
     std::string chain;               ///< Chain identifier (e.g., "A", "AB"; " " when blank)
     std::string insert_code;         ///< PDB insertion code (default " ")
@@ -75,7 +75,8 @@ struct Selector {
      * @brief Create a Selector from an OEResidue.
      *
      * The chain is OEChem's extended chain ID, trimmed, or one space when it is
-     * blank. The name and the insertion code are kept as read.
+     * blank. A blank name is one space too; any other name and the insertion code
+     * are kept as read.
      *
      * @param res The residue to extract info from.
      * @return Selector for the residue.
@@ -87,8 +88,9 @@ struct Selector {
      *
      * The text must have exactly four fields; each is trimmed of spaces and tabs.
      * An empty field is a wildcard, and an empty NUMBER sets any_residue_number.
-     * An ICODE or CHAIN of nothing but spaces is not empty: it becomes one space,
-     * for no insertion code or a blank chain.
+     * A NAME, ICODE, or CHAIN of nothing but spaces and tabs is not empty: it
+     * becomes one space, for a residue without a name, no insertion code, or a
+     * blank chain.
      *
      * @param selector_str The selector string to parse.
      * @return Parsed Selector.
@@ -106,11 +108,9 @@ struct Selector {
      * @brief Test whether a residue fits this Selector, wildcards applied.
      *
      * An empty name, insert_code, or chain of this Selector matches any value,
-     * and any_residue_number matches any number. Names are compared trimmed; the
-     * other fields, and the case of every field, must agree exactly.
-     *
-     * A blank name counts as empty, so the Selector of a residue whose own name is
-     * blank matches every residue at that position.
+     * and any_residue_number matches any number. Names are compared trimmed, so a
+     * name of one space matches a blank name and nothing else. The other fields,
+     * and the case of every field, must agree exactly.
      *
      * @param residue An exact residue, as FromAtom() gives. Its empty fields and
      *     its any_residue_number have no special meaning.
@@ -175,7 +175,7 @@ public:
     [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* CreateCopy() const override;
 
 private:
-    std::set<Selector> exact_;        ///< Selectors without a wildcard, their names trimmed.
+    std::set<Selector> exact_;        ///< Selectors without a wildcard, names trimmed or " ".
     std::vector<Selector> wildcards_; ///< Selectors with a wildcard.
 };
 
@@ -188,7 +188,10 @@ private:
  *
  * Splits on comma, semicolon, ampersand, tab, and newline delimiters. Whitespace
  * before a selector and carriage returns after it are dropped. Spaces after it
- * belong to its CHAIN field, so "ALA:1: : ,GLY:2: :A" keeps the blank chain.
+ * belong to its CHAIN field, so "ALA:1: : ,GLY:2: :A" keeps the blank chain. A
+ * blank name cannot be written here: " :300::" is read as ":300::", whose name is
+ * a wildcard. Build the set from Selector objects to select residues without a
+ * name.
  *
  * @param selector_str String containing one or more selectors.
  * @return Set of parsed Selector objects.

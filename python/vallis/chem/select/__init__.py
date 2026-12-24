@@ -165,6 +165,10 @@ def parse(selection: str) -> Selection:
 def parse_selector_set(selector_str: str) -> Any:
     """Parse a selector string into a set of :class:`Selector` objects.
 
+    Spaces before a selector are dropped, so a blank name cannot be written
+    here: ``" :300::"`` matches any name. Use a set of :class:`Selector` objects
+    to select residues without a name.
+
     :param selector_str: One or more selectors, separated by commas,
         semicolons, ampersands, tabs or newlines.
     :returns: The parsed selectors.

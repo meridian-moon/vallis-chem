@@ -75,9 +75,14 @@
 - An empty field of a `select::Selector` is a wildcard for `ResidueSelector`,
   which used to look for a field that is empty. This includes a `Selector`
   built in code with an empty name, chain or insertion code, such as the chain
-  of a default-constructed one; use one space for a blank chain or no insertion
-  code. `ResidueSelector` also compares residue names without the spaces around
-  them. `Selector` equality, order and hashing stay exact.
+  of a default-constructed one; use one space for a blank name, a blank chain or
+  no insertion code. `ResidueSelector` also compares residue names without the
+  spaces around them. `Selector` equality, order and hashing stay exact.
+- The `select::Selector` of a residue with a blank name holds one space as its
+  name, where it used to hold the name as read, so its text starts with a space
+  (` :1: :A`). `Selector::FromString` reads a name field of nothing but spaces
+  the same way. In a list, spaces before a selector are dropped, so a blank name
+  cannot be written there.
 
 ### Added
 
@@ -96,7 +101,9 @@
   `select::Selector`, or any of a set of them, matches, and
   `hierarchy::selector_of` gives the selector of a `ResidueKey`.
 - `hierarchy::residues_near` returns the residues within a radius of given atoms,
-  with `NearOptions` for hydrogens and for the residues of the query itself.
+  with `NearOptions` for hydrogens and for the residues of the query itself. It
+  throws `std::invalid_argument` (`ValueError` in Python) for a molecule without
+  coordinates.
 
 ### Changed
 

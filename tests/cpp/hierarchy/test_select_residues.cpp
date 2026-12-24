@@ -58,6 +58,28 @@ TEST(SelectResidues, SelectorOfWritesBlanksAsOneSpace) {
     EXPECT_EQ(selector_of({"A", 52, ' ', "GLY", "ligand"}), selector_of({"A", 52, ' ', "GLY", ""}));
 }
 
+TEST(SelectResidues, SelectorOfWritesABlankNameAsOneSpace) {
+    EXPECT_EQ(selector_of({}).ToString(), " :0: : ");
+    EXPECT_EQ(selector_of({"A", 52, ' ', "  ", ""}).ToString(), " :52: :A");
+    // A name that is not blank is kept as it is.
+    EXPECT_EQ(selector_of({"A", 52, ' ', " DA", ""}).name, " DA");
+}
+
+TEST(SelectResidues, SelectorOfIsExactForAtomsWithoutResidueData) {
+    OEChem::OEGraphMol mol;
+    mol.NewAtom(OEChem::OEElemNo::C); // no residue data: the empty key
+    add_atom(mol, "GLY", 0, "");
+    add_atom(mol, "GLY", 5, "A");
+    add_atom(mol, "  ", 5, "A");
+    const ResidueTable table(mol);
+    ASSERT_EQ(table.Residues().size(), 4U);
+    for (std::size_t i = 0; i < table.Residues().size(); ++i) {
+        EXPECT_EQ(select_residues(table, selector_of(table.Residues()[i].key)), Indices{i});
+    }
+    EXPECT_EQ(select_residues(table, Selector::FromString(" :0: : ")), Indices{0});
+    EXPECT_EQ(select_residues(table, Selector::FromString(":0: : ")), (Indices{0, 1}));
+}
+
 TEST(SelectResidues, WildcardsAndSets) {
     OEChem::OEGraphMol mol;
     read_test_molecule(mol, "1crn.pdb");

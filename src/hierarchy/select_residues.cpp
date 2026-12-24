@@ -6,8 +6,11 @@
 namespace vallis::chem::hierarchy {
 
 select::Selector selector_of(const ResidueKey& key) {
-    const bool blank_chain = key.chain.find_first_not_of(' ') == std::string::npos;
-    return {key.name, key.number, blank_chain ? " " : key.chain,
+    // An empty field of a selector is a wildcard.
+    const auto blank_as_space = [](const std::string& text) {
+        return text.find_first_not_of(' ') == std::string::npos ? " " : text;
+    };
+    return {blank_as_space(key.name), key.number, blank_as_space(key.chain),
             std::string(1, normalize_insertion_code(key.insertion_code))};
 }
 

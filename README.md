@@ -1017,8 +1017,9 @@ In addition to selection strings, `select` provides residue selectors for
 workflows that need stable residue-level identifiers. A `Selector` identifies
 one residue using the format `NAME:NUMBER:ICODE:CHAIN`, such as `ALA:123: :A`.
 The insertion-code field is a single space for residues without an insertion
-code, and the chain field is a single space for a blank chain. The chain is
-OEChem's extended chain id, so chains `AA` and `AB` stay apart.
+code, the chain field is a single space for a blank chain, and the name field is
+a single space for a residue without a name. The chain is OEChem's extended
+chain id, so chains `AA` and `AB` stay apart.
 
 An empty field is a wildcard:
 
@@ -1029,17 +1030,19 @@ An empty field is a wildcard:
 | `:::AB` | every residue of chain AB |
 | `ARG:::` | every ARG |
 | `ALA:1: : ` | ALA 1 of the blank chain |
+| ` :1: :A` | residue 1 of chain A, only if it has no name |
 
 `Selector.matches` and `ResidueSelector` apply the wildcards, and compare names
 without the spaces around them. Equality, order and hashing compare the fields
 as they are, so `:300::` equals only `:300::`. An empty number sets
 `any_residue_number`. The rule also holds for a `Selector` built in code: one
-with an empty chain or insertion code, such as the chain of a
-default-constructed `Selector`, matches any. The selector of a residue whose own
-name is blank matches every residue at its position.
+with an empty name, chain or insertion code, such as the name and chain of a
+default-constructed `Selector`, matches any.
 
 In a list, spaces before a selector are dropped, but spaces after it belong to
-its chain field: `:300:: ,:301::` asks for residue 300 of the blank chain.
+its chain field: `:300:: ,:301::` asks for residue 300 of the blank chain. A
+blank name therefore cannot be written in a list, where ` :300::` matches any
+name; pass a set of `Selector` objects instead.
 
 Use selector helpers to extract the residues matched by a normal selection,
 store those residue IDs, and later reapply them as an OpenEye atom predicate.
@@ -1677,7 +1680,10 @@ angstroms) of any of the given atoms. By default it measures to the heavy atoms
 of the residues it searches and leaves out every residue that holds a query
 atom; `NearOptions` changes either. The query atoms are all used as given,
 hydrogens included. It raises `ValueError` for a negative or non-finite radius,
-and for a query atom or a table atom that the molecule does not have.
+for a query atom or a table atom that the molecule does not have, and for a
+molecule without coordinates, such as one read from SMILES. OEChem places the
+atoms of such a molecule at the origin, so a molecule of dimension 0 with every
+atom at the origin counts as one without coordinates.
 
 ### C++
 

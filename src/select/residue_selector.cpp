@@ -50,6 +50,9 @@ std::string trim_keeping_blank(const std::string& text) {
     std::string trimmed = trim(text);
     return trimmed.empty() && !text.empty() ? " " : trimmed;
 }
+
+// A residue has no wildcards, so a blank value of one is written as one space.
+std::string blank_as_space(const std::string& text) { return trim(text).empty() ? " " : text; }
 } // namespace
 
 // ============================================================================
@@ -62,12 +65,8 @@ Selector Selector::FromAtom(const OEChem::OEAtomBase& atom) {
 }
 
 Selector Selector::FromResidue(const OEChem::OEResidue& res) {
-    std::string chain = trim(res.GetExtChainID());
-    if (chain.empty()) {
-        chain = " ";
-    }
-    return {res.GetName(), res.GetResidueNumber(), std::move(chain),
-            std::string(1, res.GetInsertCode())};
+    return {blank_as_space(res.GetName()), res.GetResidueNumber(),
+            blank_as_space(trim(res.GetExtChainID())), std::string(1, res.GetInsertCode())};
 }
 
 Selector Selector::FromString(const std::string& selector_str) {
@@ -87,7 +86,8 @@ Selector Selector::FromString(const std::string& selector_str) {
     }
 
     const std::string number = trim(parts[1]);
-    Selector selector(trim(parts[0]), number.empty() ? 0 : parse_selector_residue_number(number),
+    Selector selector(trim_keeping_blank(parts[0]),
+                      number.empty() ? 0 : parse_selector_residue_number(number),
                       trim_keeping_blank(parts[3]), trim_keeping_blank(parts[2]));
     selector.any_residue_number = number.empty();
     return selector;
@@ -104,8 +104,7 @@ bool Selector::Matches(const Selector& residue) const {
         (!insert_code.empty() && insert_code != residue.insert_code)) {
         return false;
     }
-    const std::string wanted = trim(name);
-    return wanted.empty() || wanted == trim(residue.name);
+    return name.empty() || trim(name) == trim(residue.name);
 }
 
 bool Selector::operator<(const Selector& other) const {
@@ -138,7 +137,7 @@ ResidueSelector::ResidueSelector(const std::string& selector_str)
 ResidueSelector::ResidueSelector(const std::set<Selector>& selectors) {
     for (const Selector& selector : selectors) {
         Selector trimmed = selector;
-        trimmed.name = trim(selector.name);
+        trimmed.name = trim_keeping_blank(selector.name);
         if (trimmed.name.empty() || trimmed.chain.empty() || trimmed.insert_code.empty() ||
             trimmed.any_residue_number) {
             wildcards_.push_back(std::move(trimmed));
@@ -154,9 +153,10 @@ ResidueSelector::ResidueSelector(const ResidueSelector& other)
 ResidueSelector::~ResidueSelector() = default;
 
 bool ResidueSelector::operator()(const OEChem::OEAtomBase& atom) const {
-    // Matches compares names trimmed, so both sides of the lookup are trimmed as well.
+    // Matches compares names trimmed, so both sides of the lookup are trimmed as well, with a blank
+    // name as one space on both.
     Selector residue = Selector::FromAtom(atom);
-    residue.name = trim(residue.name);
+    residue.name = trim_keeping_blank(residue.name);
     return exact_.count(residue) > 0 ||
            std::any_of(wildcards_.begin(), wildcards_.end(),
                        [&](const Selector& selector) { return selector.Matches(residue); });

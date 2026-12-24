@@ -51,6 +51,26 @@ def test_selector_of_is_the_select_class(table):
     assert selector.to_string() == "ARG:10: :A"
 
 
+def test_selector_of_is_exact_without_residue_data():
+    from vallis.chem.hierarchy import ResidueTable, select_residues, selector_of
+    from vallis.chem.select import Selector, parse_selector_set
+
+    mol = oechem.OEGraphMol()
+    mol.NewAtom(6)
+    residue = oechem.OEResidue()
+    residue.SetName("GLY")
+    residue.SetResidueNumber(0)
+    oechem.OEAtomSetResidue(mol.NewAtom(6), residue)
+    table = ResidueTable(mol)
+
+    selectors = [selector_of(r.key) for r in table.residues()]
+    assert [s.to_string() for s in selectors] == [" :0: : ", "GLY:0: : "]
+    assert [select_residues(table, s) for s in selectors] == [[0], [1]]
+    # A list of selectors cannot hold a blank name, but a set can.
+    assert select_residues(table, {Selector.from_string(" :0: : ")}) == [0]
+    assert select_residues(table, parse_selector_set(" :0: : ")) == [0, 1]
+
+
 @pytest.mark.parametrize("selector", [":10::", "", b"", ["ARG:10: :A"], None, 10])
 def test_select_residues_needs_selectors(table, selector):
     from vallis.chem.hierarchy import select_residues
@@ -109,6 +129,15 @@ def test_unknown_atom_raises_value_error(mol, table):
         small = oechem.OEGraphMol()
         small.NewAtom(6)
         residues_near(table, small, [0], 5.0)
+
+
+def test_missing_coordinates_raise_value_error():
+    from vallis.chem.hierarchy import ResidueTable, residues_near
+
+    mol = oechem.OEGraphMol()
+    assert oechem.OESmilesToMol(mol, "C.C")
+    with pytest.raises(ValueError, match="no coordinates for atom index 1"):
+        residues_near(ResidueTable(mol), mol, [1], 5.0)
 
 
 @pytest.mark.parametrize("atoms", ["12", b"12", [1.5], ["1"], 5, None])
