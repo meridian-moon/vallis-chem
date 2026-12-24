@@ -16,7 +16,7 @@ def _catalytic_set():
     atom = AtomKey()
     atom.residue = cys
     atom.atom_name = "SG"
-    s.Add(SiteAnnotation.Catalytic(cys, atom))
+    s.add(SiteAnnotation.catalytic(cys, atom))
     return s
 
 
@@ -25,7 +25,7 @@ def test_to_json_from_json_round_trip_in_python():
 
     back = AnnotationSet.from_json(_catalytic_set().to_json())
     assert isinstance(next(iter(back)), SiteAnnotation)
-    assert back.Get("a1").GetSiteType() == "catalytic"
+    assert back.get("a1").get_site_type() == "catalytic"
 
 
 def test_document_shape():

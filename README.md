@@ -1299,19 +1299,21 @@ sg = AtomKey()
 sg.residue = cys
 sg.atom_name = "SG"
 annotations = AnnotationSet()
-site_id = annotations.Add(SiteAnnotation.Catalytic(cys, sg))  # "a1"
+site_id = annotations.add(SiteAnnotation.catalytic(cys, sg))  # "a1"
 
 # Query by kind and type, residue or atom. Results are typed copies.
 sites = annotations.find(kind="site", type="catalytic")
-on_residue = annotations.ForResidue(cys)
-on_atom = annotations.ForAtom(sg)
+on_residue = annotations.for_residue(cys)
+on_atom = annotations.for_atom(sg)
 assert len(sites) == len(on_residue) == len(on_atom) == 1
+every = annotations.annotations()  # a list of all of them, as iteration gives
+assert [a.get_id() for a in every] == [site_id]
 
 # Resolve the targets to atoms; targets that match nothing are reported
 resolution = resolve(annotations, mol)
-atoms = resolution.AtomsFor(site_id)  # AtomPosition list; .index is the atom index
+atoms = resolution.atoms_for(site_id)  # AtomPosition list; .index is the atom index
 print([a.index for a in atoms])
-for unresolved in resolution.Unresolved():
+for unresolved in resolution.unresolved():
     print(unresolved.annotation_id, unresolved.reason)  # e.g. "no residue A:999"
 options = ResolveOptions()
 options.strict = True  # resolve(annotations, mol, options) raises ValueError instead
@@ -1352,9 +1354,9 @@ fasta = Path("tests/data/sequences/P0DTD1.fasta").read_text().splitlines()
 reference = ReferenceSequence()
 reference.id = "UniProtKB:P0DTD1"
 reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
-from_header.AddReference(reference)
+from_header.add_reference(reference)
 chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A")
-assert chain_map.ConstructToReference(1) == 3264
+assert chain_map.construct_to_reference(1) == 3264
 ```
 
 The Python example is assembled from `tests/python/annotation`: building the

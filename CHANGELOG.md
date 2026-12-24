@@ -43,6 +43,27 @@
   `MissingAnnotation::Validate` now accepts a type other than `residues` and
   `atoms`, as `VariantAnnotation::Validate` does, and `AnnotationSet`
   rejects a `ReferenceSequence` with an empty sequence.
+- `vallis.chem.annotation`'s Python methods are snake_case, as in every other
+  module; the PascalCase names are gone, with no aliases. C++ does not change.
+  - Each method is its C++ name in snake_case, with the `get_` and `set_`
+    prefixes kept: `AnnotationSet.Add` is `add`, `Get` is `get`, `ForResidue`
+    is `for_residue`, `OfKind` is `of_kind`, `Annotation.GetLabel` is
+    `get_label`, `SiteAnnotation.Catalytic` is `catalytic`,
+    `Resolution.AtomsFor` is `atoms_for`, `Value.FromInt` is `from_int` and
+    `Blob.GetBytes` is `get_bytes`.
+  - Four `Target` factories would clash with the field of the same name, so
+    `Atom`, `Residue`, `Component` and `Point` are `of_atom`, `of_residue`,
+    `of_component` and `of_point`. `InteractionAnnotation.For` is `for_target`,
+    because `for` is a Python keyword.
+  - `AnnotationSet.Find(query)` is gone. Use `AnnotationSet.find` with keyword
+    criteria, which covers every field of `Query`.
+  - `AnnotationSet.Annotations()` is `annotations()` and returns a list of typed
+    annotations, as iteration does, where it used to return an
+    `AnnotationVector` of plain `Annotation` objects.
+  - A class passed to `register_kind_class` must provide a static
+    `from_annotation` instead of `FromAnnotation`. Rename it in every class
+    registered outside vallis-chem; `typed`, iteration and the queries raise
+    `AttributeError` for a class that still has only the old name.
 
 ### Added
 
@@ -244,7 +265,7 @@ is no compatibility shim for the old names or for `import oefp`.
 - C++ follows one convention in every module: classes and methods PascalCase,
   free functions snake_case, constants and enumerators CAPITAL_SNAKE_CASE.
   Python methods are snake_case, except in `annotation`, whose Python methods
-  keep their C++ names (`AnnotationSet.Add`, `Get`) for now.
+  keep their C++ names in this release and become snake_case in 0.5.0.
 - The library is compiled as C++20 (Arrow 23 and later need it).
 
 ### Breaking: oefp names

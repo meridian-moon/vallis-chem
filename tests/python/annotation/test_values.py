@@ -13,7 +13,7 @@ def test_blob_round_trips_binary_bytes():
     from vallis.chem import annotation
 
     blob = annotation.Blob(b"\x00\xff\x10", "image/png")
-    assert blob.GetBytes() == b"\x00\xff\x10"
+    assert blob.get_bytes() == b"\x00\xff\x10"
     assert blob.mime_type == "image/png"
 
 
@@ -24,9 +24,9 @@ def test_blob_accepts_only_bytes():
         annotation.Blob("text", "text/plain")
     blob = annotation.Blob(b"", "text/plain")
     with pytest.raises(TypeError):
-        blob.SetBytes("text")
-    blob.SetBytes(b"ab")
-    assert blob.GetBytes() == b"ab"
+        blob.set_bytes("text")
+    blob.set_bytes(b"ab")
+    assert blob.get_bytes() == b"ab"
 
 
 @pytest.mark.parametrize("obj", [True, 3, 8.3, "text", [1, "a", [2.5]]])
@@ -40,7 +40,7 @@ def test_native_values_round_trip(obj):
 def test_bool_is_not_converted_to_integer():
     from vallis.chem.annotation import ValueKind_BOOL, to_value
 
-    assert to_value(True).Kind() == ValueKind_BOOL
+    assert to_value(True).kind() == ValueKind_BOOL
 
 
 def test_molecule_value_returns_a_new_oemol():
@@ -87,7 +87,7 @@ def test_bytes_point_and_blob_conversions():
     with pytest.raises(TypeError, match="use Blob"):
         to_value(b"raw")
     assert from_value(to_value(Point3(1.0, 2.0, 3.0))).z == 3.0
-    assert from_value(to_value(Blob(b"\x00a", "x/y"))).GetBytes() == b"\x00a"
+    assert from_value(to_value(Blob(b"\x00a", "x/y"))).get_bytes() == b"\x00a"
     assert from_value(to_value((1, 2))) == [1, 2]
 
 
@@ -97,9 +97,9 @@ def test_value_vector_element_is_an_owned_copy():
     from vallis.chem import annotation
 
     values = annotation.ValueVector()
-    values.push_back(annotation.Value.FromInt(7))
+    values.push_back(annotation.Value.from_int(7))
     element = values[0]
     assert element.thisown
     del values
     gc.collect()
-    assert element.AsInt() == 7
+    assert element.as_int() == 7
