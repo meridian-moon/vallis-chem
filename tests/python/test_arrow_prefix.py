@@ -68,7 +68,11 @@ class Consumer:
         """Configure into ``build`` and return the line that states the choice."""
         result = subprocess.run(
             [
-                "cmake", "-S", str(self.root), "-B", str(self.root / build),
+                "cmake",
+                "-S",
+                str(self.root),
+                "-B",
+                str(self.root / build),
                 f"-DVALLIS_ARROW_PREFIX={self.prefix.as_posix()}",
             ],
             capture_output=True,
@@ -105,7 +109,9 @@ class Consumer:
     def stamp(self, step: str) -> Path:
         """Return the stamp ExternalProject leaves when ``step`` is done."""
         stamps = self.root / "b" / "_deps" / "arrow" / "src" / "vallis_arrow_ep-stamp"
-        return stamps / f"vallis_arrow_ep-{step}"
+        name = f"vallis_arrow_ep-{step}"
+        # A multi-config generator puts its stamps in a directory per configuration.
+        return next(stamps.glob(f"*/{name}"), stamps / name)
 
     def install_fake_arrow(self) -> None:
         """Fill the prefix with what the pinned version's build would install."""
@@ -143,12 +149,20 @@ def test_options_file_names_no_directory(consumer):
     assert lines == sorted(lines)
     keys = {line.partition("=")[0] for line in lines}
     assert keys >= {
-        "ARROW_TAG", "ARROW_PARQUET", "CMAKE_CXX_COMPILER_ID", "CMAKE_CXX_COMPILER_VERSION",
-        "CMAKE_C_COMPILER_ID", "CMAKE_C_COMPILER_VERSION", "CMAKE_SYSTEM_PROCESSOR",
+        "ARROW_TAG",
+        "ARROW_PARQUET",
+        "CMAKE_CXX_COMPILER_ID",
+        "CMAKE_CXX_COMPILER_VERSION",
+        "CMAKE_C_COMPILER_ID",
+        "CMAKE_C_COMPILER_VERSION",
+        "CMAKE_SYSTEM_PROCESSOR",
     }
     # The hook depends on the CMake version and does not change the libraries.
     assert not keys & {
-        "BOOST_LOCALE_HOOK", "CMAKE_CXX_COMPILER", "CMAKE_C_COMPILER", "CMAKE_INSTALL_PREFIX",
+        "BOOST_LOCALE_HOOK",
+        "CMAKE_CXX_COMPILER",
+        "CMAKE_C_COMPILER",
+        "CMAKE_INSTALL_PREFIX",
     }
 
 
