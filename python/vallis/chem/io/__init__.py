@@ -90,7 +90,7 @@ def _load_plugins():
 # ============================================================================
 # Python-level plugin registry
 # ============================================================================
-# Plugins that are installed as separate packages (e.g. oemaestro) each get
+# Plugins that are installed as separate packages each get
 # their own copy of the io C++ FormatRegistry when statically linked.
 # The Python-level registry bridges this gap: plugins register their
 # reader/writer factories here, and the top-level read()/write()/formats()
@@ -188,7 +188,7 @@ def register_handler(name, extensions, description="",
                      reader_factory=None, writer_factory=None):
     """Register a Python-level format handler with io.
 
-    This is used by external plugins (e.g. oemaestro) to register their
+    This is used by separately installed plugin packages to register their
     format handlers so that ``io.read()`` and ``io.write()`` can
     dispatch to them.
 

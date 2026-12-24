@@ -8,7 +8,6 @@ check that no legacy name is left in the files the package ships.
 
 import csv
 import importlib
-import os
 import re
 import shutil
 import subprocess
@@ -17,6 +16,7 @@ from functools import cache
 from pathlib import Path
 
 import pytest
+from _openeye_headers import openeye_include_dir
 
 from vallis.chem import get_cmake_dir, get_include, get_swig_dir, io
 from vallis.chem.io import maestro
@@ -62,28 +62,12 @@ def short_name(qualified: str) -> str:
     return qualified.rpartition("::")[2]
 
 
-def _openeye_include_dir() -> Path | None:
-    """Find OpenEye's C++ headers from ``OPENEYE_ROOT`` or the debug build cache."""
-    candidates = []
-    if os.environ.get("OPENEYE_ROOT"):
-        candidates.append(Path(os.environ["OPENEYE_ROOT"]))
-    cache_file = REPO_ROOT / "build" / "debug" / "CMakeCache.txt"
-    if cache_file.is_file():
-        match = re.search(r"^OPENEYE_ROOT:PATH=(.+)$", cache_file.read_text(), re.MULTILINE)
-        if match:
-            candidates.append(Path(match.group(1)))
-    for root in candidates:
-        if (root / "include").is_dir():
-            return root / "include"
-    return None
-
-
 def clang_include_dirs() -> list[Path]:
     """Return the ``-I`` directories Clang needs, or skip the calling test.
 
     :returns: The installed SDK's headers and OpenEye's.
     """
-    openeye = _openeye_include_dir()
+    openeye = openeye_include_dir()
     if openeye is None:
         pytest.skip("no OpenEye include directory (set OPENEYE_ROOT or configure build/debug)")
     if shutil.which("clang++") is None:
@@ -213,9 +197,16 @@ def test_reused_names_point_at_the_renamed_classes():
 
 def _shipped_files() -> list[Path]:
     """List the SDK files and the io package's Python modules."""
-    roots = (get_include(), get_swig_dir(), get_cmake_dir())
-    files = [p for root in roots for p in Path(root).rglob("*") if p.is_file()]
-    return files + list(Path(io.__file__).parent.glob("*.py"))
+    io_dir = Path(io.__file__).parent
+    scans = [(Path(root), "**/*") for root in (get_include(), get_swig_dir(), get_cmake_dir())]
+    scans.append((io_dir, "*.py"))
+    files = []
+    for root, pattern in scans:
+        found = [p for p in root.glob(pattern) if p.is_file()]
+        # An empty or misplaced root would let the legacy-name scan pass unread.
+        assert found, (root, pattern)
+        files += found
+    return files
 
 
 def test_no_legacy_name_in_shipped_surface():
@@ -236,6 +227,8 @@ def test_no_legacy_name_in_shipped_surface():
     assert gone
     names = "|".join(map(re.escape, sorted(gone)))
     identifier = re.compile(rf"(?<!\w)(?:{names})(?!\w)")
-    for header in Path(get_include()).rglob("*.h"):
+    headers = list(Path(get_include()).rglob("*.h"))
+    assert headers
+    for header in headers:
         match = identifier.search(header.read_text(errors="replace"))
         assert match is None, (header, match and match[0])
