@@ -42,9 +42,9 @@ struct DroppedRecord {
 /// model does not hold change too, to ``?`` for a residue without a place: the residue a
 /// ``_struct_site`` is for, the third partner of a ``_struct_conn``, and the residues without atoms
 /// in ``_pdbx_poly_seq_scheme``. An ``auth_seq_num`` of that category that differs from the
-/// ``pdb_seq_num`` beside it is the depositor's and stays. The fingerprints of Metadata that still
-/// matched their residues match them afterwards, so a header gains no HET or FORMUL record and a
-/// molecule no label ids.
+/// ``pdb_seq_num`` beside it is the depositor's and stays, unless the residue has no place. The
+/// fingerprints of Metadata that still matched their residues match them afterwards, so a header
+/// gains no HET or FORMUL record and a molecule no label ids.
 ///
 /// These keep the old numbers:
 ///
