@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <exception>
+#include <fstream>
+#include <ios>
+#include <istream>
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -56,6 +59,14 @@ const std::unordered_set<std::string>& structural_ct_props() {
     return props;
 }
 
+// maeparser dereferences the stream it is given without a null check, and reads a
+// failed stream as an empty file, so an unusable stream is rejected before it gets there.
+void require_usable_stream(const std::ios* stream, const std::string& message) {
+    if (stream == nullptr || stream->fail()) {
+        throw io::FileError(message);
+    }
+}
+
 } // namespace
 
 // Impl holds maeparser types, which are hidden above; GCC warns (-Wattributes) when a
@@ -70,18 +81,29 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
     std::unique_ptr<schrodinger::mae::Reader> reader;
 
     explicit Impl(const std::string& filename) {
+        // Opening the file here, not through maeparser's filename constructor, lets the
+        // path and stream constructors share one usability check.
+        std::shared_ptr<std::istream> stream;
         try {
             if (is_gzip_filename(filename)) {
-                reader = std::make_unique<schrodinger::mae::Reader>(make_gzip_istream(filename));
+                stream = make_gzip_istream(filename);
             } else {
-                reader = std::make_unique<schrodinger::mae::Reader>(filename);
+                stream = std::make_shared<std::ifstream>(filename, std::ios::in | std::ios::binary);
             }
         } catch (const std::exception& e) {
             throw io::FileError("Failed to open Maestro file '" + filename + "': " + e.what());
         }
+        require_usable_stream(stream.get(), "Failed to open Maestro file '" + filename + "'");
+        Open(stream);
     }
 
     explicit Impl(const std::shared_ptr<std::istream>& stream) {
+        require_usable_stream(stream.get(),
+                              "Cannot read Maestro input: the stream is null or has failed");
+        Open(stream);
+    }
+
+    void Open(const std::shared_ptr<std::istream>& stream) {
         try {
             reader = std::make_unique<schrodinger::mae::Reader>(stream);
         } catch (const std::exception& e) {

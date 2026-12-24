@@ -3,6 +3,8 @@
 #include <array>
 #include <filesystem>
 #include <fstream>
+#include <memory>
+#include <sstream>
 #include <string>
 
 #include "../../../../src/io/maestro/ct_reader.h"
@@ -49,6 +51,21 @@ Mol make_simple_maestro_mol() {
     mol.ct_properties["r_m_mol_weight"] = "28.01";
     return mol;
 }
+
+// An output stream that accepts every character but fails every flush, as a device
+// that rejects buffered data on close would.
+class FailingFlushStream : public std::ostream {
+public:
+    FailingFlushStream() : std::ostream(nullptr) { rdbuf(&buf_); }
+
+private:
+    class Buf : public std::streambuf {
+    protected:
+        int overflow(int ch) override { return traits_type::not_eof(ch); }
+        int sync() override { return -1; }
+    };
+    Buf buf_;
+};
 
 class CtWriterTest : public ::testing::Test {
 protected:
@@ -279,6 +296,46 @@ TEST_F(CtWriterTest, EmptyMolecule) {
 TEST_F(CtWriterTest, AppendGzipThrows) {
     auto path = (tmp_dir_ / "test.mae.gz").string();
     EXPECT_THROW(CtWriter(path, WRITE_APPEND), io::Error);
+}
+
+TEST_F(CtWriterTest, NullStreamThrowsFileError) {
+    EXPECT_THROW(CtWriter(std::shared_ptr<std::ostream>(), WRITE_CREATE), io::FileError);
+    EXPECT_THROW(CtWriter(std::shared_ptr<std::ostream>(), WRITE_APPEND), io::FileError);
+}
+
+TEST_F(CtWriterTest, FailedStreamThrowsFileError) {
+    for (WriteMode mode : {WRITE_CREATE, WRITE_APPEND}) {
+        auto stream = std::make_shared<std::ofstream>();
+        stream->setstate(std::ios::failbit);
+        EXPECT_THROW(CtWriter(std::shared_ptr<std::ostream>(stream), mode), io::FileError)
+            << "mode " << mode;
+    }
+}
+
+TEST_F(CtWriterTest, StreamFailureDuringWriteReturnsFalse) {
+    for (WriteMode mode : {WRITE_CREATE, WRITE_APPEND}) {
+        auto stream = std::make_shared<std::ostringstream>();
+        CtWriter writer(std::shared_ptr<std::ostream>(stream), mode);
+        // Stands in for a device error (disk full, closed pipe) after the writer opened.
+        stream->setstate(std::ios::badbit);
+        EXPECT_FALSE(writer.Write(make_simple_maestro_mol())) << "mode " << mode;
+    }
+}
+
+TEST_F(CtWriterTest, CloseReportsFlushFailure) {
+    for (WriteMode mode : {WRITE_CREATE, WRITE_APPEND}) {
+        CtWriter writer(std::make_shared<FailingFlushStream>(), mode);
+        EXPECT_FALSE(writer.Close()) << "mode " << mode;
+    }
+}
+
+TEST_F(CtWriterTest, CloseReturnsTrueAfterSuccessfulWrite) {
+    auto stream = std::make_shared<std::ostringstream>();
+    CtWriter writer{std::shared_ptr<std::ostream>(stream)};
+    EXPECT_TRUE(writer.Write(make_simple_maestro_mol()));
+    EXPECT_TRUE(writer.Close());
+    EXPECT_TRUE(writer.Close());
+    EXPECT_NE(stream->str().find("f_m_ct"), std::string::npos);
 }
 
 } // namespace vallis::chem::io::maestro::test

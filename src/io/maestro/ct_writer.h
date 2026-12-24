@@ -30,7 +30,8 @@ public:
     ///
     /// :param stream: Output stream (caller retains ownership via shared_ptr).
     /// :param mode: WRITE_CREATE (default) or WRITE_APPEND.
-    /// :raises io::FileError: If maeparser cannot write to the stream.
+    /// :raises io::FileError: If the stream is null or in a failed state, or if
+    ///     maeparser cannot write to it.
     explicit CtWriter(std::shared_ptr<std::ostream> stream, WriteMode mode = WRITE_CREATE);
 
     ~CtWriter();
@@ -43,12 +44,18 @@ public:
     /// Write a single Mol as one CT block.
     ///
     /// :param mol: The molecule IR to write.
-    /// :returns: True on success, false on stream failure.
+    /// :returns: True on success, false if the stream is in a failed state after
+    ///     writing.
     /// :raises io::Error: If writer is closed.
     bool Write(const Mol& mol);
 
-    /// Flush and close the underlying stream.
-    void Close();
+    /// Flush and release the underlying stream.
+    ///
+    /// Calling Close on a closed writer does nothing and returns true.
+    ///
+    /// :returns: True on success, false if the stream is in a failed state after
+    ///     flushing, including a failure left by an earlier Write.
+    bool Close();
 
 private:
     struct Impl;

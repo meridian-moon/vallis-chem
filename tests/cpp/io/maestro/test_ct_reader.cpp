@@ -191,4 +191,15 @@ TEST(CtReaderTest, MissingFileThrowsFileError) {
     EXPECT_THROW(detail::CtReader("does_not_exist.mae"), io::FileError);
 }
 
+TEST(CtReaderTest, NullStreamThrowsFileError) {
+    EXPECT_THROW(detail::CtReader(std::shared_ptr<std::istream>()), io::FileError);
+}
+
+TEST(CtReaderTest, FailedStreamThrowsFileError) {
+    // An unopened file must not read as an empty Maestro file.
+    auto stream = std::make_shared<std::ifstream>("does_not_exist.mae", std::ios::binary);
+    ASSERT_TRUE(stream->fail());
+    EXPECT_THROW(detail::CtReader(std::shared_ptr<std::istream>(stream)), io::FileError);
+}
+
 } // namespace vallis::chem::io::maestro::test

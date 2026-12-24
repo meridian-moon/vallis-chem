@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <exception>
 #include <fstream>
+#include <ios>
 #include <map>
 #include <memory>
 #include <stdexcept>
@@ -292,6 +293,14 @@ std::shared_ptr<mae::Block> BuildBlock(const Mol& mol) {
     return block;
 }
 
+// maeparser's Writer dereferences the stream it is given without a null check, and a
+// failed stream silently discards whatever is written to it.
+void require_usable_stream(const std::ios* stream, const std::string& message) {
+    if (stream == nullptr || stream->fail()) {
+        throw io::FileError(message);
+    }
+}
+
 } // anonymous namespace
 
 // Impl holds maeparser types, which are hidden above; GCC warns (-Wattributes) when a
@@ -303,44 +312,53 @@ std::shared_ptr<mae::Block> BuildBlock(const Mol& mol) {
 #endif
 
 struct VALLIS_MAESTRO_IMPL_HIDDEN CtWriter::Impl {
-    std::unique_ptr<mae::Writer> writer;  // Only for CREATE mode
-    std::shared_ptr<std::ostream> stream; // For APPEND mode
+    // Kept in both modes: maeparser's Writer does not expose its stream, and Write and
+    // Close must inspect it to report failed writes and flushes.
+    std::shared_ptr<std::ostream> stream;
+    std::unique_ptr<mae::Writer> writer; // CREATE mode only; APPEND writes blocks directly
     bool closed = false;
-    WriteMode mode;
 
-    Impl(const std::string& filename, WriteMode m) : mode(m) {
-        if (m == WRITE_APPEND) {
-            if (is_gzip_filename(filename)) {
-                throw io::Error("APPEND mode is not supported for compressed files");
-            }
-            stream = std::make_shared<std::ofstream>(filename, std::ios::out | std::ios::app);
-            if (!stream || !(*stream)) {
-                throw io::FileError("Failed to open file for append: " + filename);
-            }
-        } else {
-            try {
-                if (is_gzip_filename(filename)) {
-                    writer = std::make_unique<mae::Writer>(make_gzip_ostream(filename));
-                } else {
-                    writer = std::make_unique<mae::Writer>(filename);
-                }
-            } catch (const std::exception& e) {
-                throw io::FileError("Failed to open file for writing: " + filename + ": " +
-                                    e.what());
-            }
+    Impl(const std::string& filename, WriteMode mode) {
+        const bool append = mode == WRITE_APPEND;
+        if (append && is_gzip_filename(filename)) {
+            throw io::Error("APPEND mode is not supported for compressed files");
         }
+        const std::string message =
+            (append ? "Failed to open file for append: " : "Failed to open file for writing: ") +
+            filename;
+        // Opening the file here, not through maeparser's filename constructor, keeps the
+        // stream for Write and Close and lets both constructors share one check.
+        std::shared_ptr<std::ostream> s;
+        try {
+            if (append) {
+                s = std::make_shared<std::ofstream>(filename, std::ios::out | std::ios::app);
+            } else if (is_gzip_filename(filename)) {
+                s = make_gzip_ostream(filename);
+            } else {
+                s = std::make_shared<std::ofstream>(filename, std::ios::out | std::ios::binary);
+            }
+        } catch (const std::exception& e) {
+            throw io::FileError(message + ": " + e.what());
+        }
+        require_usable_stream(s.get(), message);
+        Open(std::move(s), mode);
     }
 
-    Impl(std::shared_ptr<std::ostream> s, WriteMode m) : mode(m) {
-        if (m == WRITE_CREATE) {
+    Impl(std::shared_ptr<std::ostream> s, WriteMode mode) {
+        require_usable_stream(s.get(),
+                              "Cannot write Maestro output: the stream is null or has failed");
+        Open(std::move(s), mode);
+    }
+
+    void Open(std::shared_ptr<std::ostream> s, WriteMode mode) {
+        stream = std::move(s);
+        if (mode == WRITE_CREATE) {
             try {
-                writer = std::make_unique<mae::Writer>(s);
+                writer = std::make_unique<mae::Writer>(stream);
             } catch (const std::exception& e) {
                 throw io::FileError(std::string("Failed to create writer from stream: ") +
                                     e.what());
             }
-        } else {
-            stream = std::move(s);
         }
     }
 
@@ -354,22 +372,22 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtWriter::Impl {
 
         if (writer) {
             writer->write(block);
-        } else if (stream) {
+        } else {
             block->write(*stream);
         }
 
-        if (stream && stream->fail()) return false;
-        return true;
+        return !stream->fail();
     }
 
-    void Close() {
-        if (closed) return;
+    bool Close() {
+        if (closed) return true;
         writer.reset();
-        if (stream) {
-            stream->flush();
-            stream.reset();
-        }
+        stream->flush();
+        // A stream that failed during an earlier Write stays failed, so Close reports it too.
+        const bool ok = !stream->fail();
+        stream.reset();
         closed = true;
+        return ok;
     }
 };
 
@@ -384,6 +402,6 @@ CtWriter::CtWriter(CtWriter&&) noexcept = default;
 CtWriter& CtWriter::operator=(CtWriter&&) noexcept = default;
 
 bool CtWriter::Write(const Mol& mol) { return impl_->Write(mol); }
-void CtWriter::Close() { impl_->Close(); }
+bool CtWriter::Close() { return impl_->Close(); }
 
 } // namespace vallis::chem::io::maestro::detail

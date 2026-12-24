@@ -35,7 +35,8 @@ public:
     /// Constructs a reader from an input stream.
     ///
     /// :param stream: Shared pointer to an input stream.
-    /// :raises io::FileError: If maeparser cannot read from the stream.
+    /// :raises io::FileError: If the stream is null or in a failed state, or if
+    ///     maeparser cannot read from it.
     explicit CtReader(std::shared_ptr<std::istream> stream);
 
     /// Reads the next CT block into a Mol.
