@@ -19,10 +19,12 @@ add_subdirectory(descriptor)
 add_subdirectory(similarity)
 add_subdirectory(grid)
 
-# libvallis_chem links a private static Arrow; none of its symbols, nor those
-# of Arrow's bundled dependencies, may be exported, or they would clash with
-# another Arrow (pyarrow's) in the same process. The script reads exports with
-# nm, which a Windows toolchain does not provide.
+# libvallis_chem links private static copies of Arrow and maeparser (with
+# Boost headers); none of their symbols, nor those of Arrow's bundled
+# dependencies, may be exported, or they would clash with other copies (such
+# as pyarrow's) in the same process. The test name predates maeparser and is
+# kept so test IDs stay stable. The script reads exports with nm, which a
+# Windows toolchain does not provide.
 if(NOT WIN32)
     add_test(NAME vallis_chem_exports_no_arrow
         COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/scripts/check_exported_symbols.py
