@@ -132,8 +132,10 @@ changes break callers; they are listed under Breaking.
   points for neighbor search, in C++ (`vallis/chem/geometry.h`) and as
   `vallis.chem.geometry.NeighborGrid` in Python (the extension
   `_geometry_ext`).
-- The wheel's SDK ships `geometry.i`, `hierarchy.i` and `std_optional.i`, which
-  converts `std::optional` to a value or `None` in a SWIG interface.
+- The wheel's SDK ships `geometry.i`, `hierarchy.i`, `common_in.i` (exception
+  handling shared by the fingerprint, descriptor and similarity interfaces) and
+  `std_optional.i`, which converts `std::optional` to a value or `None` in a
+  SWIG interface.
 
 ### Changed
 
