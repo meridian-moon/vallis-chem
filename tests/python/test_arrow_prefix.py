@@ -1,7 +1,7 @@
 """cmake/VallisArrow.cmake's choice between reusing and rebuilding an Arrow prefix.
 
 Nothing is downloaded: most of these tests only configure, with empty files in place
-of Arrow's libraries, and the one that builds has a stand-in for Arrow's sources.
+of Arrow's libraries, and those that build have a stand-in for Arrow's sources.
 """
 
 import shutil
