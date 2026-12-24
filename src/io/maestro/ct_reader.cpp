@@ -58,7 +58,15 @@ const std::unordered_set<std::string>& structural_ct_props() {
 
 } // namespace
 
-struct CtReader::Impl {
+// Impl holds maeparser types, which are hidden above; GCC warns (-Wattributes) when a
+// class is more visible than the types of its fields.
+#if defined(__GNUC__)
+#define VALLIS_MAESTRO_IMPL_HIDDEN __attribute__((visibility("hidden")))
+#else
+#define VALLIS_MAESTRO_IMPL_HIDDEN
+#endif
+
+struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
     std::unique_ptr<schrodinger::mae::Reader> reader;
 
     explicit Impl(const std::string& filename) {

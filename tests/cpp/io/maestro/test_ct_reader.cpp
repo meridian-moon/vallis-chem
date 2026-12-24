@@ -4,6 +4,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <system_error>
 
 #include "../../../../src/io/maestro/ct_reader.h"
 #include "../../../../src/io/maestro/mol.h"
@@ -17,6 +18,33 @@ namespace {
 std::string data_path(const std::string& name) {
     return std::string(VALLIS_IO_TEST_DATA_DIR) + "/maestro/" + name;
 }
+
+// A directory named after the running test, removed when the test ends even if an
+// assertion returns early. ctest runs each test in its own process, in parallel
+// under -j, so the name keeps tests apart, as CtWriterTest's fixture does.
+class ScopedTestDir {
+public:
+    ScopedTestDir()
+        : path_(std::filesystem::temp_directory_path() /
+                (std::string("vallis_maestro_ct_reader_") +
+                 ::testing::UnitTest::GetInstance()->current_test_info()->name())) {
+        std::filesystem::remove_all(path_);
+        std::filesystem::create_directories(path_);
+    }
+    ~ScopedTestDir() {
+        std::error_code ec;
+        std::filesystem::remove_all(path_, ec);
+    }
+    ScopedTestDir(const ScopedTestDir&) = delete;
+    ScopedTestDir& operator=(const ScopedTestDir&) = delete;
+    ScopedTestDir(ScopedTestDir&&) = delete;
+    ScopedTestDir& operator=(ScopedTestDir&&) = delete;
+
+    const std::filesystem::path& path() const { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
 
 } // namespace
 
@@ -145,9 +173,8 @@ TEST(CtReaderTest, UpperCaseGzipNameReadsAsGzip) {
     // io's registry matches extensions case-insensitively, so an upper-case name
     // reaches this reader and must not be parsed as plain text.
     namespace fs = std::filesystem;
-    const fs::path tmp_dir = fs::temp_directory_path() / "vallis_maestro_upper_case_gzip";
-    fs::create_directories(tmp_dir);
-    const fs::path upper = tmp_dir / "SIMPLE.MAE.GZ";
+    const ScopedTestDir tmp_dir;
+    const fs::path upper = tmp_dir.path() / "SIMPLE.MAE.GZ";
     fs::copy_file(data_path("simple.mae.gz"), upper, fs::copy_options::overwrite_existing);
 
     detail::Mol expected;
@@ -158,7 +185,6 @@ TEST(CtReaderTest, UpperCaseGzipNameReadsAsGzip) {
     detail::CtReader reader(upper.string());
     ASSERT_TRUE(reader.Read(mol));
     EXPECT_EQ(mol.NumAtoms(), expected.NumAtoms());
-    fs::remove_all(tmp_dir);
 }
 
 TEST(CtReaderTest, MissingFileThrowsFileError) {

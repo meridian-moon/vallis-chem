@@ -149,9 +149,12 @@ target_compile_definitions(maeparser PUBLIC STATIC_MAEPARSER)
 # maeparser includes Boost's algorithm, dynamic_bitset and spirit headers
 # unconditionally, even with Boost iostreams off, so its sources and any source
 # that includes its headers need Boost's include directory. Only headers are
-# used; no Boost library is linked.
+# used; no Boost library is linked. Boost::headers (defined by BoostConfig and
+# FindBoost alike) is imported, so its directory comes in as -isystem; a raw
+# -I would put a package manager's whole include tree, such as
+# /opt/homebrew/include, ahead of this project's and the fetched headers.
 find_package(Boost REQUIRED)
-target_include_directories(maeparser PRIVATE ${Boost_INCLUDE_DIRS})
+target_link_libraries(maeparser PRIVATE Boost::headers)
 
 if(VALLIS_CHEM_BUILD_PYTHON)
     find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
@@ -553,8 +556,6 @@ set_target_properties(vallis_chem PROPERTIES
 target_include_directories(vallis_chem
     PRIVATE
         ${gemmi_SOURCE_DIR}/include
-        # The Maestro sources include maeparser's headers, which include Boost's.
-        ${Boost_INCLUDE_DIRS}
 )
 
 # The health module's private headers (ligand/, data/allen_1987.h, geometry/plane_fit.h)
@@ -617,6 +618,10 @@ target_link_libraries(vallis_chem
 )
 
 vallis_link_arrow_private(vallis_chem)
+
+# The Maestro sources include maeparser's headers, which include Boost's.
+# Linked last so Boost's -isystem directory follows every other dependency's.
+target_link_libraries(vallis_chem PRIVATE Boost::headers)
 
 # GCC 8's libstdc++ keeps std::filesystem in a separate archive; GCC 9 folded
 # it into libstdc++ proper. grid's map I/O uses std::filesystem, and a shared

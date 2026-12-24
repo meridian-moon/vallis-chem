@@ -500,17 +500,20 @@ TEST(ConverterTest, WriteDirection_AssignsElementColors) {
 
 TEST(ConverterTest, InvalidBondIndexThrowsFormatError) {
     // The fixture's first CT block is valid and its second names a bond atom
-    // index past the end of its atom block.
+    // index past the end of its atom block. CtReader does not check bond
+    // indices, so reading succeeds and only the conversion may throw.
     detail::CtReader reader(std::string(VALLIS_IO_TEST_DATA_DIR) +
                             "/maestro/invalid_bond_index.mae");
     Converter conv;
     Mol mm;
     OEChem::OEGraphMol mol;
-    EXPECT_THROW(
-        {
-            while (reader.Read(mm)) conv.ConvertToOE(mol, mm);
-        },
-        io::FormatError);
+
+    ASSERT_TRUE(reader.Read(mm));
+    ASSERT_NO_THROW(conv.ConvertToOE(mol, mm));
+
+    ASSERT_TRUE(reader.Read(mm));
+    ASSERT_EQ(mm.title, "InvalidBond");
+    EXPECT_THROW(conv.ConvertToOE(mol, mm), io::FormatError);
 }
 
 } // namespace vallis::chem::io::maestro::test

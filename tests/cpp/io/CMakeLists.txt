@@ -59,9 +59,9 @@ target_include_directories(vallis_chem_io_tests PRIVATE ${gemmi_SOURCE_DIR}/incl
 # maestro/test_mol.cpp parses the Maestro fixtures with maeparser directly,
 # independent of the reader under test. libvallis_chem hides its own copy of
 # maeparser, so the tests link the static library themselves; its headers
-# include Boost's.
-target_link_libraries(vallis_chem_io_tests PRIVATE maeparser)
-target_include_directories(vallis_chem_io_tests PRIVATE ${Boost_INCLUDE_DIRS})
+# include Boost's. Boost::headers goes last so its -isystem directory follows
+# googletest's.
+target_link_libraries(vallis_chem_io_tests PRIVATE maeparser Boost::headers)
 
 target_compile_definitions(vallis_chem_io_tests PRIVATE
     VALLIS_IO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")

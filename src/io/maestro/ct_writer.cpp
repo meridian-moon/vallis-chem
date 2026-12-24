@@ -294,7 +294,15 @@ std::shared_ptr<mae::Block> BuildBlock(const Mol& mol) {
 
 } // anonymous namespace
 
-struct CtWriter::Impl {
+// Impl holds maeparser types, which are hidden above; GCC warns (-Wattributes) when a
+// class is more visible than the types of its fields.
+#if defined(__GNUC__)
+#define VALLIS_MAESTRO_IMPL_HIDDEN __attribute__((visibility("hidden")))
+#else
+#define VALLIS_MAESTRO_IMPL_HIDDEN
+#endif
+
+struct VALLIS_MAESTRO_IMPL_HIDDEN CtWriter::Impl {
     std::unique_ptr<mae::Writer> writer;  // Only for CREATE mode
     std::shared_ptr<std::ostream> stream; // For APPEND mode
     bool closed = false;
