@@ -21,6 +21,9 @@ namespace vallis::chem::annotation {
 /// happens to hold residue numbers, such as a label, a string property or a provenance record id,
 /// is not rewritten.
 ///
+/// Annotations that name two different residues the molecule lacks can end up with one key, when
+/// parts of a chain move toward each other.
+///
 /// A renumbering that changes nothing gives an equal copy.
 /// \param set The set to copy; it is never changed.
 /// \param renumbering Every residue of the molecule the set describes, changed or not.
