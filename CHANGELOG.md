@@ -56,6 +56,8 @@ Python:
   iteration grouped.
 - The first argument of `MaestroWriter` and `write_maestro` is `destination`,
   not `source`.
+- `MaestroWriter(path, config=..., mode=...)` with both keywords raises
+  `TypeError`; oemaestro silently used `config`.
 - `__version__` and `__version_info__` are `vallis.chem.__version__` and
   `vallis.chem.__version_info__`.
 
