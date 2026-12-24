@@ -1,0 +1,1071 @@
+language	source_header	old	new	disposition	note
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod	mmpa::AnalysisMethod	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::AddMolecule	mmpa::AnalysisMethod::AddMolecule	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::Analyze	mmpa::AnalysisMethod::Analyze	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::Clear	mmpa::AnalysisMethod::Clear	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::GetFragmenter	mmpa::AnalysisMethod::GetFragmenter	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::GetPairs	mmpa::AnalysisMethod::GetPairs	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::GetRingPerceptionPolicy	mmpa::AnalysisMethod::GetRingPerceptionPolicy	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::GetSeries	mmpa::AnalysisMethod::GetSeries	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::GetTransforms	mmpa::AnalysisMethod::GetTransforms	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::LastAnalyzeWorkerCount	mmpa::AnalysisMethod::LastAnalyzeWorkerCount	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::ProducesSeries	mmpa::AnalysisMethod::ProducesSeries	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::SetFragmenter	mmpa::AnalysisMethod::SetFragmenter	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::SetRingPerceptionPolicy	mmpa::AnalysisMethod::SetRingPerceptionPolicy	renamed	
+C++	oemmpa/AnalysisMethod.h	OEMMPA::AnalysisMethod::~AnalysisMethod	mmpa::AnalysisMethod::~AnalysisMethod	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer	mmpa::Analyzer	renamed	constructor desalts salts by default; keeps generated IDs, input SMILES and load reports
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::AddMolecule	mmpa::Analyzer::AddMolecule	replaced	returns the external ID; an empty ID generates molecule_N
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::AddProperty	mmpa::Analyzer::AddProperty	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::Analyze	mmpa::Analyzer::Analyze	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::Analyzer	mmpa::Analyzer::Analyzer	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::Clear	mmpa::Analyzer::Clear	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ClearDesalting	mmpa::Analyzer::ClearDesalting	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ClearFragmentationMaxHeavyAtoms	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ClearFragmentationMaxRotatableBonds	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureDesalting	mmpa::Analyzer::ConfigureDesalting	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureDesaltingFromFiles	mmpa::Analyzer::ConfigureDesaltingFromFiles	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ConfigureFragmentation	mmpa::Analyzer::ConfigureFragmentation(mmpa::FragmentationUpdate)	replaced	both overloads; std::optional fields replace set_*/clear_* flags
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetMethodName	mmpa::Analyzer::GetMethodName	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetPairs	mmpa::Analyzer::GetPairs	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetRingPerceptionPolicy	mmpa::Analyzer::GetRingPerceptionPolicy	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetSeries	mmpa::Analyzer::GetSeries	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetSeriesEnumeration	mmpa::Analyzer::GetSeriesEnumeration	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetStrippedNames	mmpa::Analyzer::GetStrippedNames	renamed	takes the external ID, not the internal ID
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::GetTransforms	mmpa::Analyzer::GetTransforms	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::LastAnalyzeWorkerCount	mmpa::Analyzer::LastAnalyzeWorkerCount	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::ProducesSeries	mmpa::Analyzer::ProducesSeries	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SaveTo	mmpa::DuckDBStore::SaveAnalyzer	replaced	store library; both overloads; the store takes the Analyzer
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationCutSmarts	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationMaxCutBonds	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationMaxCuts	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationMaxHeavyAtoms	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationMaxRotatableBonds	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationMaxUpEnumerations	mmpa::Analyzer::ConfigureFragmentation	replaced	set max_up_enumerations in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationMinCuts	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetFragmentationRotatableSmarts	mmpa::Analyzer::ConfigureFragmentation	replaced	set the field in FragmentationUpdate
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetRingPerceptionPolicy	mmpa::Analyzer::SetRingPerceptionPolicy	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetSeriesEnumeration	mmpa::Analyzer::SetSeriesEnumeration	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetWizePairZIdentityFraction	mmpa::Analyzer::SetWizePairZIdentityFraction	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::Analyzer::SetWizePairZMaxEnvironmentRadius	mmpa::Analyzer::SetWizePairZMaxEnvironmentRadius	renamed	
+C++	oemmpa/Analyzer.h	OEMMPA::resolve_analyze_threads	mmpa::resolve_analyze_threads	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary	mmpa::DatabaseSummary	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::DatabaseSummary	mmpa::DatabaseSummary::DatabaseSummary	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumCompounds	mmpa::DatabaseSummary::GetNumCompounds	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumPairs	mmpa::DatabaseSummary::GetNumPairs	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumRuleEnvironments	mmpa::DatabaseSummary::GetNumRuleEnvironments	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumRuleEnvironmentStatistics	mmpa::DatabaseSummary::GetNumRuleEnvironmentStatistics	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumRules	mmpa::DatabaseSummary::GetNumRules	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumSeries	mmpa::DatabaseSummary::GetNumSeries	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumSeriesMembers	mmpa::DatabaseSummary::GetNumSeriesMembers	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetNumSeriesVariantMembers	mmpa::DatabaseSummary::GetNumSeriesVariantMembers	renamed	
+C++	oemmpa/DatabaseSummary.h	OEMMPA::DatabaseSummary::GetSeriesSource	mmpa::DatabaseSummary::GetSeriesSource	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod	mmpa::DMCSSMethod	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::AddMolecule	mmpa::DMCSSMethod::AddMolecule	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::Analyze	mmpa::DMCSSMethod::Analyze	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::Clear	mmpa::DMCSSMethod::Clear	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::DMCSSMethod	mmpa::DMCSSMethod::DMCSSMethod	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::GetPairs	mmpa::DMCSSMethod::GetPairs	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::GetTransforms	mmpa::DMCSSMethod::GetTransforms	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::LastAnalyzeWorkerCount	mmpa::DMCSSMethod::LastAnalyzeWorkerCount	renamed	
+C++	oemmpa/DMCSSMethod.h	OEMMPA::DMCSSMethod::SetRingPerceptionPolicy	mmpa::DMCSSMethod::SetRingPerceptionPolicy	renamed	
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore	mmpa::DuckDBStore	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddMolecule	mmpa::DuckDBStore::AddMolecule	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddMoleculeProperty	mmpa::DuckDBStore::AddMoleculeProperty	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddMoleculesFromSmilesFile	mmpa::DuckDBStore::AddMoleculesFromSmilesFile	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddPair	mmpa::DuckDBStore::AddPair	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddPairs	mmpa::DuckDBStore::AddPairs	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::AddPropertiesFromCsvFile	mmpa::DuckDBStore::AddPropertiesFromCsvFile	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::BuildSeriesNetwork	mmpa::DuckDBStore::BuildSeriesNetwork	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::DuckDBStore	mmpa::DuckDBStore::DuckDBStore	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::Execute	mmpa::DuckDBStore::Execute	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::FindSimilarSeries	mmpa::DuckDBStore::FindSimilarSeries	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetFragmentOptions	mmpa::DuckDBStore::GetFragmentOptions	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetLastSeriesAppendSeconds	mmpa::DuckDBStore::GetLastSeriesAppendSeconds	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetLastSeriesCountRefreshSeconds	mmpa::DuckDBStore::GetLastSeriesCountRefreshSeconds	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetLibraryVersion	mmpa::DuckDBStore::GetLibraryVersion	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetMoleculeProperty	mmpa::DuckDBStore::GetMoleculeProperty	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetPairs	mmpa::DuckDBStore::GetPairs	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetPairsForRuleEnvironment	mmpa::DuckDBStore::GetPairsForRuleEnvironment	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetRowCount	mmpa::DuckDBStore::GetRowCount	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetRuleEnvironmentStatistics	mmpa::DuckDBStore::GetRuleEnvironmentStatistics	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetRuleEnvironmentStatisticsCount	mmpa::DuckDBStore::GetRuleEnvironmentStatisticsCount	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetSeries	mmpa::DuckDBStore::GetSeries	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetSeriesCount	mmpa::DuckDBStore::GetSeriesCount	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetSummary	mmpa::DuckDBStore::GetSummary	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetTableNames	mmpa::DuckDBStore::GetTableNames	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::GetTransforms	mmpa::DuckDBStore::GetTransforms	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::HasMolecule	mmpa::DuckDBStore::HasMolecule	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::HasTable	mmpa::DuckDBStore::HasTable	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::InitializeSchema	mmpa::DuckDBStore::InitializeSchema	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::kOemmpaSchemaVersion	mmpa::DuckDBStore::SCHEMA_VERSION	renamed	store library; the stored column keeps the name oemmpa_schema_version
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::RankNextSubstituents	mmpa::DuckDBStore::RankNextSubstituents	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::RefreshDatasetCounts	mmpa::DuckDBStore::RefreshDatasetCounts	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::RefreshRuleEnvironmentStatistics	mmpa::DuckDBStore::RefreshRuleEnvironmentStatistics	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::SetAnalysisMethod	mmpa::DuckDBStore::SetAnalysisMethod	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::DuckDBStore::~DuckDBStore	mmpa::DuckDBStore::~DuckDBStore	renamed	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::PairHash	mmpa::detail::PairHash	internal	store library; cache key hash
+C++	oemmpa/DuckDBStore.h	OEMMPA::PairHash::operator()	mmpa::detail::PairHash::operator()	internal	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::PairIdentityHash	mmpa::detail::PairIdentityHash	internal	store library; cache key hash
+C++	oemmpa/DuckDBStore.h	OEMMPA::PairIdentityHash::operator()	mmpa::detail::PairIdentityHash::operator()	internal	store library
+C++	oemmpa/DuckDBStore.h	OEMMPA::TupleHash	mmpa::detail::TupleHash	internal	store library; cache key hash
+C++	oemmpa/DuckDBStore.h	OEMMPA::TupleHash::operator()	mmpa::detail::TupleHash::operator()	internal	store library
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::ComputeConstantEnvironmentFingerprints	mmpa::compute_constant_environment_fingerprints	renamed	free functions are lower_snake_case
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::EnvironmentFingerprint	mmpa::EnvironmentFingerprint	renamed	
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::EnvironmentFingerprint::EnvironmentFingerprint	mmpa::EnvironmentFingerprint::EnvironmentFingerprint	renamed	
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::EnvironmentFingerprint::GetParentSmarts	mmpa::EnvironmentFingerprint::GetParentSmarts	renamed	
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::EnvironmentFingerprint::GetPseudoSmiles	mmpa::EnvironmentFingerprint::GetPseudoSmiles	renamed	
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::EnvironmentFingerprint::GetRadius	mmpa::EnvironmentFingerprint::GetRadius	renamed	
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::EnvironmentFingerprint::GetSmarts	mmpa::EnvironmentFingerprint::GetSmarts	renamed	
+C++	oemmpa/EnvironmentFingerprint.h	OEMMPA::MAX_ATTACHMENT_LABELS	mmpa::MAX_ATTACHMENT_LABELS	renamed	
+C++	oemmpa/Error.h	OEMMPA::AnalysisStateError	mmpa::AnalysisStateError	renamed	Python: vallis.chem.mmpa.AnalysisStateError exception class
+C++	oemmpa/Error.h	OEMMPA::AnalysisStateError::AnalysisStateError	mmpa::AnalysisStateError::AnalysisStateError	renamed	
+C++	oemmpa/Error.h	OEMMPA::DuplicateIdError	mmpa::DuplicateIdError	renamed	Python: vallis.chem.mmpa.DuplicateIdError exception class
+C++	oemmpa/Error.h	OEMMPA::DuplicateIdError::DuplicateIdError	mmpa::DuplicateIdError::DuplicateIdError	renamed	
+C++	oemmpa/Error.h	OEMMPA::EnvironmentFingerprintError	mmpa::EnvironmentFingerprintError	renamed	Python: vallis.chem.mmpa.EnvironmentFingerprintError exception class
+C++	oemmpa/Error.h	OEMMPA::EnvironmentFingerprintError::EnvironmentFingerprintError	mmpa::EnvironmentFingerprintError::EnvironmentFingerprintError	renamed	
+C++	oemmpa/Error.h	OEMMPA::FragmentationError	mmpa::FragmentationError	renamed	Python: vallis.chem.mmpa.FragmentationError exception class
+C++	oemmpa/Error.h	OEMMPA::FragmentationError::FragmentationError	mmpa::FragmentationError::FragmentationError	renamed	
+C++	oemmpa/Error.h	OEMMPA::InvalidMoleculeError	mmpa::InvalidMoleculeError	renamed	Python: vallis.chem.mmpa.InvalidMoleculeError exception class
+C++	oemmpa/Error.h	OEMMPA::InvalidMoleculeError::InvalidMoleculeError	mmpa::InvalidMoleculeError::InvalidMoleculeError	renamed	
+C++	oemmpa/Error.h	OEMMPA::InvalidQueryError	mmpa::InvalidQueryError	renamed	Python: vallis.chem.mmpa.InvalidQueryError exception class
+C++	oemmpa/Error.h	OEMMPA::InvalidQueryError::InvalidQueryError	mmpa::InvalidQueryError::InvalidQueryError	renamed	
+C++	oemmpa/Error.h	OEMMPA::MissingPropertyError	mmpa::MissingPropertyError	renamed	Python: vallis.chem.mmpa.MissingPropertyError exception class
+C++	oemmpa/Error.h	OEMMPA::MissingPropertyError::MissingPropertyError	mmpa::MissingPropertyError::MissingPropertyError	renamed	
+C++	oemmpa/Error.h	OEMMPA::OEMMPAError	mmpa::MMPAError	renamed	Python: vallis.chem.mmpa.MMPAError exception class
+C++	oemmpa/Error.h	OEMMPA::OEMMPAError::OEMMPAError	mmpa::MMPAError::MMPAError	renamed	
+C++	oemmpa/Error.h	OEMMPA::RingPerceptionError	mmpa::RingPerceptionError	renamed	Python: vallis.chem.mmpa.RingPerceptionError exception class
+C++	oemmpa/Error.h	OEMMPA::RingPerceptionError::RingPerceptionError	mmpa::RingPerceptionError::RingPerceptionError	renamed	
+C++	oemmpa/Error.h	OEMMPA::StorageError	mmpa::StorageError	renamed	Python: vallis.chem.mmpa.StorageError exception class
+C++	oemmpa/Error.h	OEMMPA::StorageError::StorageError	mmpa::StorageError::StorageError	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation	mmpa::Fragmentation	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::EnumerationLabel	mmpa::Fragmentation::EnumerationLabel	renamed	enumerators NONE, CONSTANT_UP, VARIABLE_UP
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::Fragmentation	mmpa::Fragmentation::Fragmentation	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetConstantSmiles	mmpa::Fragmentation::GetConstantSmiles	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetConstantWithHydrogenSmiles	mmpa::Fragmentation::GetConstantWithHydrogenSmiles	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetCutCount	mmpa::Fragmentation::GetCutCount	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetEnumerationLabel	mmpa::Fragmentation::GetEnumerationLabel	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetMoleculeId	mmpa::Fragmentation::GetMoleculeId	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetVariableAttachmentLabels	mmpa::Fragmentation::GetVariableAttachmentLabels	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetVariableHeavyAtomCount	mmpa::Fragmentation::GetVariableHeavyAtomCount	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetVariableHeavyBondCount	mmpa::Fragmentation::GetVariableHeavyBondCount	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::GetVariableSmiles	mmpa::Fragmentation::GetVariableSmiles	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::HasVariableMetrics	mmpa::Fragmentation::HasVariableMetrics	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::SetEnumerationLabel	mmpa::Fragmentation::SetEnumerationLabel	renamed	
+C++	oemmpa/Fragmentation.h	OEMMPA::Fragmentation::SetVariableMetrics	mmpa::Fragmentation::SetVariableMetrics	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod	mmpa::FragmentationMethod	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::AddMolecule	mmpa::FragmentationMethod::AddMolecule	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::Analyze	mmpa::FragmentationMethod::Analyze	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::Clear	mmpa::FragmentationMethod::Clear	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::FragmentationMethod	mmpa::FragmentationMethod::FragmentationMethod	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::GetPairs	mmpa::FragmentationMethod::GetPairs	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::GetRingPerceptionPolicy	mmpa::FragmentationMethod::GetRingPerceptionPolicy	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::GetSeries	mmpa::FragmentationMethod::GetSeries	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::GetTransforms	mmpa::FragmentationMethod::GetTransforms	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::LastAnalyzeWorkerCount	mmpa::FragmentationMethod::LastAnalyzeWorkerCount	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::ProducesSeries	mmpa::FragmentationMethod::ProducesSeries	renamed	
+C++	oemmpa/FragmentationMethod.h	OEMMPA::FragmentationMethod::SetRingPerceptionPolicy	mmpa::FragmentationMethod::SetRingPerceptionPolicy	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::capture_fragmentation_settings	mmpa::capture_fragmentation_settings	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::default_fragmentation_settings	mmpa::default_fragmentation_settings	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::fragment_options_json	mmpa::fragment_options_json	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings	mmpa::FragmentationSettings	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::cut_smarts	mmpa::FragmentationSettings::cut_smarts	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::max_cut_bonds	mmpa::FragmentationSettings::max_cut_bonds	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::max_cuts	mmpa::FragmentationSettings::max_cuts	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::max_heavy_atoms	mmpa::FragmentationSettings::max_heavy_atoms	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::max_rotatable_bonds	mmpa::FragmentationSettings::max_rotatable_bonds	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::max_up_enumerations	mmpa::FragmentationSettings::max_up_enumerations	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::min_cuts	mmpa::FragmentationSettings::min_cuts	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::ring_perception	mmpa::FragmentationSettings::ring_perception	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::FragmentationSettings::rotatable_smarts	mmpa::FragmentationSettings::rotatable_smarts	renamed	
+C++	oemmpa/FragmentationSettings.h	OEMMPA::make_fragmenter	mmpa::make_fragmenter	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::BondIndexFragmentationStrategy	mmpa::BondIndexFragmentationStrategy	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::BondIndexFragmentationStrategy::BondIndexFragmentationStrategy	mmpa::BondIndexFragmentationStrategy::BondIndexFragmentationStrategy	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::BondIndexFragmentationStrategy::Clone	mmpa::BondIndexFragmentationStrategy::Clone	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::BondIndexFragmentationStrategy::FindCutBonds	mmpa::BondIndexFragmentationStrategy::FindCutBonds	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::BondIndexFragmentationStrategy::UsesCallerIndices	mmpa::BondIndexFragmentationStrategy::UsesCallerIndices	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::CutBond	mmpa::CutBond	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::CutBond::begin_atom_idx	mmpa::CutBond::begin_atom_idx	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::CutBond::bond_idx	mmpa::CutBond::bond_idx	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::CutBond::end_atom_idx	mmpa::CutBond::end_atom_idx	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::FragmentationStrategy	mmpa::FragmentationStrategy	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::FragmentationStrategy::Clone	mmpa::FragmentationStrategy::Clone	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::FragmentationStrategy::FindCutBonds	mmpa::FragmentationStrategy::FindCutBonds	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::FragmentationStrategy::UsesCallerIndices	mmpa::FragmentationStrategy::UsesCallerIndices	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::FragmentationStrategy::~FragmentationStrategy	mmpa::FragmentationStrategy::~FragmentationStrategy	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::SmartsFragmentationStrategy	mmpa::SmartsFragmentationStrategy	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::SmartsFragmentationStrategy::Clone	mmpa::SmartsFragmentationStrategy::Clone	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::SmartsFragmentationStrategy::FindCutBonds	mmpa::SmartsFragmentationStrategy::FindCutBonds	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::SmartsFragmentationStrategy::RDKitCompatible	mmpa::SmartsFragmentationStrategy::RDKitCompatible	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::SmartsFragmentationStrategy::SmartsFragmentationStrategy	mmpa::SmartsFragmentationStrategy::SmartsFragmentationStrategy	renamed	
+C++	oemmpa/FragmentationStrategy.h	OEMMPA::SmartsFragmentationStrategy::UsesCallerIndices	mmpa::SmartsFragmentationStrategy::UsesCallerIndices	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter	mmpa::Fragmenter	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::ClearMaxHeavyAtoms	mmpa::Fragmenter::ClearMaxHeavyAtoms	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::ClearMaxRotatableBonds	mmpa::Fragmenter::ClearMaxRotatableBonds	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::Fragment	mmpa::Fragmenter::Fragment	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::Fragmenter	mmpa::Fragmenter::Fragmenter	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetMaxCutBonds	mmpa::Fragmenter::GetMaxCutBonds	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetMaxCuts	mmpa::Fragmenter::GetMaxCuts	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetMaxHeavyAtoms	mmpa::Fragmenter::GetMaxHeavyAtoms	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetMaxRotatableBonds	mmpa::Fragmenter::GetMaxRotatableBonds	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetMaxUpEnumerations	mmpa::Fragmenter::GetMaxUpEnumerations	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetMinCuts	mmpa::Fragmenter::GetMinCuts	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetRingPerceptionPolicy	mmpa::Fragmenter::GetRingPerceptionPolicy	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::GetRotatableSmarts	mmpa::Fragmenter::GetRotatableSmarts	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::HasMaxHeavyAtoms	mmpa::Fragmenter::HasMaxHeavyAtoms	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::HasMaxRotatableBonds	mmpa::Fragmenter::HasMaxRotatableBonds	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::operator=	mmpa::Fragmenter::operator=	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetMaxCutBonds	mmpa::Fragmenter::SetMaxCutBonds	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetMaxCuts	mmpa::Fragmenter::SetMaxCuts	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetMaxHeavyAtoms	mmpa::Fragmenter::SetMaxHeavyAtoms	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetMaxRotatableBonds	mmpa::Fragmenter::SetMaxRotatableBonds	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetMaxUpEnumerations	mmpa::Fragmenter::SetMaxUpEnumerations	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetMinCuts	mmpa::Fragmenter::SetMinCuts	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetRingPerceptionPolicy	mmpa::Fragmenter::SetRingPerceptionPolicy	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetRotatableSmarts	mmpa::Fragmenter::SetRotatableSmarts	renamed	
+C++	oemmpa/Fragmenter.h	OEMMPA::Fragmenter::SetStrategy	mmpa::Fragmenter::SetStrategy	renamed	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::assert_tetrahedral_parity	mmpa::detail::assert_tetrahedral_parity	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::build_stereo_cleanup_context	mmpa::detail::build_stereo_cleanup_context	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::capture_tetrahedral_parity	mmpa::detail::capture_tetrahedral_parity	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::clear_fragmentation_invalidated_stereo	mmpa::detail::clear_fragmentation_invalidated_stereo	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::has_dependent_ring_stereo	mmpa::detail::has_dependent_ring_stereo	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::has_specified_stereo	mmpa::detail::has_specified_stereo	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::is_potential_stereocenter	mmpa::detail::is_potential_stereocenter	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::order_atoms_for_label_stable_rendering	mmpa::detail::order_atoms_for_label_stable_rendering	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::rdkit_keeps_tetrahedral_tag	mmpa::detail::rdkit_keeps_tetrahedral_tag	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::render_fragment_smiles	mmpa::render_fragment_smiles	renamed	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::ScopedMapIndexClear	mmpa::detail::ScopedMapIndexClear	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::ScopedMapIndexClear::ScopedMapIndexClear	mmpa::detail::ScopedMapIndexClear::ScopedMapIndexClear	internal	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::ScopedMapIndexClear::~ScopedMapIndexClear	mmpa::detail::ScopedMapIndexClear::~ScopedMapIndexClear	internal	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::StereoCleanupContext	mmpa::detail::StereoCleanupContext	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::StereoCleanupContext::bridgeheads	mmpa::detail::StereoCleanupContext::bridgeheads	internal	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::StereoCleanupContext::ranks	mmpa::detail::StereoCleanupContext::ranks	internal	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::StereoCleanupContext::resolved	mmpa::detail::StereoCleanupContext::resolved	internal	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::StereoCleanupContext::ring_systems	mmpa::detail::StereoCleanupContext::ring_systems	internal	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::TetrahedralParity	mmpa::detail::TetrahedralParity	internal	stereo cleanup helper; %ignored by oemmpa's SWIG
+C++	oemmpa/FragmentSmiles.h	OEMMPA::TetrahedralParity::neighbors	mmpa::detail::TetrahedralParity::neighbors	internal	
+C++	oemmpa/FragmentSmiles.h	OEMMPA::TetrahedralParity::value	mmpa::detail::TetrahedralParity::value	internal	
+C++	oemmpa/LoadReport.h	OEMMPA::AcceptedMolecule	mmpa::AcceptedMolecule	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::AcceptedMolecule::external_id	mmpa::AcceptedMolecule::external_id	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::AcceptedMolecule::stripped_names	mmpa::AcceptedMolecule::stripped_names	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadError	mmpa::LoadError	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadError::message	mmpa::LoadError::message	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadError::row	mmpa::LoadError::row	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport	mmpa::LoadReport	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport::GetAcceptedCount	mmpa::LoadReport::GetAcceptedCount	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport::GetAcceptedIds	mmpa::LoadReport::GetAcceptedIds	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport::GetAcceptedMolecules	mmpa::LoadReport::GetAcceptedMolecules	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport::GetErrors	mmpa::LoadReport::GetErrors	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport::GetRejectedCount	mmpa::LoadReport::GetRejectedCount	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport::RecordAccepted	mmpa::LoadReport::RecordAccepted	renamed	
+C++	oemmpa/LoadReport.h	OEMMPA::LoadReport::RecordRejected	mmpa::LoadReport::RecordRejected	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::count_variable_heavy_atoms	mmpa::detail::count_variable_heavy_atoms	internal	%ignored by oemmpa's SWIG
+C++	oemmpa/MatchedPair.h	OEMMPA::kHydrogenVariableSmiles	mmpa::detail::HYDROGEN_VARIABLE_SMILES	internal	%ignored by oemmpa's SWIG
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair	mmpa::MatchedPair	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetConstantSmiles	mmpa::MatchedPair::GetConstantSmiles	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetCutCount	mmpa::MatchedPair::GetCutCount	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetEnvironmentSmirks	mmpa::MatchedPair::GetEnvironmentSmirks	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetHeavyAtomDelta	mmpa::MatchedPair::GetHeavyAtomDelta	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetHeavyBondDelta	mmpa::MatchedPair::GetHeavyBondDelta	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetMaxValidRadius	mmpa::MatchedPair::GetMaxValidRadius	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetMinValidRadius	mmpa::MatchedPair::GetMinValidRadius	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetPropertyDelta	mmpa::MatchedPair::GetPropertyDelta	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetSourceExternalId	mmpa::MatchedPair::GetSourceExternalId	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetSourceMoleculeId	mmpa::MatchedPair::GetSourceMoleculeId	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetSourceProperty	mmpa::MatchedPair::GetSourceProperty	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetSourceSmiles	mmpa::MatchedPair::GetSourceSmiles	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetSourceVariableHeavyAtoms	mmpa::MatchedPair::GetSourceVariableHeavyAtoms	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetSourceVariableSmiles	mmpa::MatchedPair::GetSourceVariableSmiles	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetTargetExternalId	mmpa::MatchedPair::GetTargetExternalId	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetTargetMoleculeId	mmpa::MatchedPair::GetTargetMoleculeId	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetTargetProperty	mmpa::MatchedPair::GetTargetProperty	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetTargetSmiles	mmpa::MatchedPair::GetTargetSmiles	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetTargetVariableHeavyAtoms	mmpa::MatchedPair::GetTargetVariableHeavyAtoms	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetTargetVariableSmiles	mmpa::MatchedPair::GetTargetVariableSmiles	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::GetTransformSmiles	mmpa::MatchedPair::GetTransformSmiles	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::HasProperty	mmpa::MatchedPair::HasProperty	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::HasRecordedVariableHeavyAtomCounts	mmpa::MatchedPair::HasRecordedVariableHeavyAtomCounts	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::HasValidRadiusRange	mmpa::MatchedPair::HasValidRadiusRange	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::MatchedPair	mmpa::MatchedPair::MatchedPair	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::SetEnvironmentSmirks	mmpa::MatchedPair::SetEnvironmentSmirks	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::SetProperty	mmpa::MatchedPair::SetProperty	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::SetValidRadiusRange	mmpa::MatchedPair::SetValidRadiusRange	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::MatchedPair::SetVariableHeavyAtomCounts	mmpa::MatchedPair::SetVariableHeavyAtomCounts	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::PairEnvironmentSmirks	mmpa::PairEnvironmentSmirks	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::PairEnvironmentSmirks::radius	mmpa::PairEnvironmentSmirks::radius	renamed	
+C++	oemmpa/MatchedPair.h	OEMMPA::PairEnvironmentSmirks::smirks	mmpa::PairEnvironmentSmirks::smirks	renamed	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::admitted_molecules	mmpa::detail::mcs::admitted_molecules	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::admitted_under_policy	mmpa::detail::mcs::admitted_under_policy	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::all_atom_indices	mmpa::detail::mcs::all_atom_indices	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::atom_at	mmpa::detail::mcs::atom_at	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::Boundary	mmpa::detail::mcs::Boundary	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::Boundary::bond_idx	mmpa::detail::mcs::Boundary::bond_idx	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::Boundary::constant_atom_idx	mmpa::detail::mcs::Boundary::constant_atom_idx	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::Boundary::label	mmpa::detail::mcs::Boundary::label	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::Boundary::sort_constant_idx	mmpa::detail::mcs::Boundary::sort_constant_idx	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::Boundary::variable_atom_idx	mmpa::detail::mcs::Boundary::variable_atom_idx	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::build_atom_index	mmpa::detail::mcs::build_atom_index	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::build_region_smiles	mmpa::detail::mcs::build_region_smiles	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::CandidateKey	mmpa::detail::mcs::CandidateKey	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::clone_atom_subset_with_original_maps	mmpa::detail::mcs::clone_atom_subset_with_original_maps	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::collect_source_boundaries	mmpa::detail::mcs::collect_source_boundaries	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::collect_target_boundaries	mmpa::detail::mcs::collect_target_boundaries	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::compare_pairs	mmpa::detail::mcs::compare_pairs	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::copy_bond_flags	mmpa::detail::mcs::copy_bond_flags	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::count_heavy_atoms	mmpa::detail::mcs::count_heavy_atoms	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::count_heavy_bonds	mmpa::detail::mcs::count_heavy_bonds	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::find_disconnected_mcs_match	mmpa::detail::mcs::find_disconnected_mcs_match	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::find_mcs_match	mmpa::detail::mcs::find_mcs_match	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::fragments_parse_as_smiles	mmpa::detail::mcs::fragments_parse_as_smiles	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::invert_atom_selection	mmpa::detail::mcs::invert_atom_selection	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::is_heavy_atom	mmpa::detail::mcs::is_heavy_atom	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::is_single_fragment	mmpa::detail::mcs::is_single_fragment	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::make_matched_pair	mmpa::detail::mcs::make_matched_pair	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::McsMatch	mmpa::detail::mcs::McsMatch	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::McsMatch::source_constant_atoms	mmpa::detail::mcs::McsMatch::source_constant_atoms	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::McsMatch::target_constant_atoms	mmpa::detail::mcs::McsMatch::target_constant_atoms	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::McsMatch::target_to_source	mmpa::detail::mcs::McsMatch::target_to_source	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::operator<(StandInKey, StandInKey)	operator<(mmpa::detail::mcs::StandInKey, mmpa::detail::mcs::StandInKey)	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::passes_atom_delta_filters	mmpa::detail::mcs::passes_atom_delta_filters	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::RegionRenderOptions	mmpa::detail::mcs::RegionRenderOptions	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::RegionRenderOptions::explicit_hydrogens	mmpa::detail::mcs::RegionRenderOptions::explicit_hydrogens	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::render_hydrogen_variable_smiles	mmpa::detail::mcs::render_hydrogen_variable_smiles	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::render_mapped_region_with_explicit_h	mmpa::detail::mcs::render_mapped_region_with_explicit_h	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::run_all_pairs	mmpa::detail::mcs::run_all_pairs	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::select_scored_pairs	mmpa::detail::mcs::select_scored_pairs	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::StandInKey	mmpa::detail::mcs::StandInKey	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::StandInKey::bond_end_idx	mmpa::detail::mcs::StandInKey::bond_end_idx	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::StandInKey::operator<	mmpa::detail::mcs::StandInKey::operator<	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::StandInKey::removed_neighbor_idx	mmpa::detail::mcs::StandInKey::removed_neighbor_idx	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::transfer_atom_stereo	mmpa::detail::mcs::transfer_atom_stereo	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::transfer_bond_stereo	mmpa::detail::mcs::transfer_bond_stereo	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::VariableRegion	mmpa::detail::mcs::VariableRegion	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::VariableRegion::atoms	mmpa::detail::mcs::VariableRegion::atoms	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::VariableRegion::hydrogen	mmpa::detail::mcs::VariableRegion::hydrogen	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::VariableRegion::hydrogen_label	mmpa::detail::mcs::VariableRegion::hydrogen_label	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::VariableRegion::Kind	mmpa::detail::mcs::VariableRegion::Kind	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::VariableRegion::kind	mmpa::detail::mcs::VariableRegion::kind	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::VariableRegion::subset	mmpa::detail::mcs::VariableRegion::subset	internal	
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::wizepairz_bound_passes_threshold	mmpa::detail::mcs::wizepairz_bound_passes_threshold	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MCSCommon.h	OEMMPA::mcs::wizepairz_mcs_passes_threshold	mmpa::detail::mcs::wizepairz_mcs_passes_threshold	internal	MCS method helper; not exposed to Python by oemmpa
+C++	oemmpa/MemoryIndex.h	OEMMPA::CacheMutex	mmpa::detail::CacheMutex	internal	%ignored by oemmpa's SWIG
+C++	oemmpa/MemoryIndex.h	OEMMPA::CacheMutex::CacheMutex	mmpa::detail::CacheMutex::CacheMutex	internal	
+C++	oemmpa/MemoryIndex.h	OEMMPA::CacheMutex::Get	mmpa::detail::CacheMutex::Get	internal	
+C++	oemmpa/MemoryIndex.h	OEMMPA::CacheMutex::operator=	mmpa::detail::CacheMutex::operator=	internal	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex	mmpa::MemoryIndex	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::AddFragmentation	mmpa::MemoryIndex::AddFragmentation	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::AddMolecule	mmpa::MemoryIndex::AddMolecule	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::Clear	mmpa::MemoryIndex::Clear	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::GetMolecule	mmpa::MemoryIndex::GetMolecule	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::GetPairs	mmpa::MemoryIndex::GetPairs	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::GetSeries	mmpa::MemoryIndex::GetSeries	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::GetTransforms	mmpa::MemoryIndex::GetTransforms	renamed	
+C++	oemmpa/MemoryIndex.h	OEMMPA::MemoryIndex::HasMolecule	mmpa::MemoryIndex::HasMolecule	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord	mmpa::MoleculeRecord	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::FromMol	mmpa::MoleculeRecord::FromMol	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::FromSmiles	mmpa::MoleculeRecord::FromSmiles	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetCanonicalSmiles	mmpa::MoleculeRecord::GetCanonicalSmiles	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetExternalId	mmpa::MoleculeRecord::GetExternalId	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetHeavyAtomCount	mmpa::MoleculeRecord::GetHeavyAtomCount	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetHeavyBondCount	mmpa::MoleculeRecord::GetHeavyBondCount	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetInternalId	mmpa::MoleculeRecord::GetInternalId	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetMol	mmpa::MoleculeRecord::GetMol	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetStrippedNames	mmpa::MoleculeRecord::GetStrippedNames	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::GetTitle	mmpa::MoleculeRecord::GetTitle	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::HasExternalId	mmpa::MoleculeRecord::HasExternalId	renamed	
+C++	oemmpa/MoleculeRecord.h	OEMMPA::MoleculeRecord::MoleculeRecord	mmpa::MoleculeRecord::MoleculeRecord	renamed	
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod	mmpa::OEMedChemMethod	renamed	name kept: it wraps OpenEye's OEMedChem; always built
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod::AddMolecule	mmpa::OEMedChemMethod::AddMolecule	renamed	
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod::Analyze	mmpa::OEMedChemMethod::Analyze	renamed	
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod::Clear	mmpa::OEMedChemMethod::Clear	renamed	
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod::GetPairs	mmpa::OEMedChemMethod::GetPairs	renamed	
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod::GetTransforms	mmpa::OEMedChemMethod::GetTransforms	renamed	
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod::OEMedChemMethod	mmpa::OEMedChemMethod::OEMedChemMethod	renamed	
+C++	oemmpa/OEMedChemMethod.h	OEMMPA::OEMedChemMethod::SetRingPerceptionPolicy	mmpa::OEMedChemMethod::SetRingPerceptionPolicy	renamed	
+C++	oemmpa/oemmpa.h	OEMMPA::calculate_molecular_weight		removed	duplicates vallis.chem.descriptor's molecular weight
+C++	oemmpa/oemmpa.h	OEMMPA_HAS_DUCKDB		removed	macro; the store library is always built
+C++	oemmpa/oemmpa.h	OEMMPA_HAS_OEMEDCHEM		removed	macro; OEMedChem is a required OpenEye library
+C++	oemmpa/oemmpa.h	OEMMPA_VERSION_MAJOR	VALLIS_CHEM_VERSION_MAJOR	renamed	macro; vallis-chem's existing version macros
+C++	oemmpa/oemmpa.h	OEMMPA_VERSION_MINOR	VALLIS_CHEM_VERSION_MINOR	renamed	macro; vallis-chem's existing version macros
+C++	oemmpa/oemmpa.h	OEMMPA_VERSION_PATCH	VALLIS_CHEM_VERSION_PATCH	renamed	macro; vallis-chem's existing version macros
+C++	oemmpa/PairScoring.h	OEMMPA::PairScoring	mmpa::PairScoring	renamed	
+C++	oemmpa/PairScoring.h	OEMMPA::PairScoring::Select	mmpa::PairScoring::Select	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::ComputeQueryEnvironments	mmpa::compute_query_environments	renamed	free functions are lower_snake_case
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment	mmpa::QueryEnvironment	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetConstantSmiles	mmpa::QueryEnvironment::GetConstantSmiles	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetCutCount	mmpa::QueryEnvironment::GetCutCount	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetParentSmarts	mmpa::QueryEnvironment::GetParentSmarts	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetPseudoSmiles	mmpa::QueryEnvironment::GetPseudoSmiles	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetRadius	mmpa::QueryEnvironment::GetRadius	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetSmarts	mmpa::QueryEnvironment::GetSmarts	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::GetVariableSmiles	mmpa::QueryEnvironment::GetVariableSmiles	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::QueryEnvironment::QueryEnvironment	mmpa::QueryEnvironment::QueryEnvironment	renamed	
+C++	oemmpa/QueryEnvironment.h	OEMMPA::SmilesContainsSubstructure	mmpa::smiles_contains_substructure	renamed	free functions are lower_snake_case
+C++	oemmpa/QueryOptions.h	OEMMPA::kDefaultMaxVariableHeavies	mmpa::DEFAULT_MAX_VARIABLE_HEAVIES	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions	mmpa::QueryOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::AllowsVariableFragment	mmpa::QueryOptions::AllowsVariableFragment	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMaxHeavyAtomChange	mmpa::QueryOptions::GetMaxHeavyAtomChange	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMaxRelativeHeavyAtomChange	mmpa::QueryOptions::GetMaxRelativeHeavyAtomChange	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMaxVariableHeavies	mmpa::QueryOptions::GetMaxVariableHeavies	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMaxVariableRatio	mmpa::QueryOptions::GetMaxVariableRatio	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMinVariableHeavies	mmpa::QueryOptions::GetMinVariableHeavies	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetMinVariableRatio	mmpa::QueryOptions::GetMinVariableRatio	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetScoringOptions	mmpa::QueryOptions::GetScoringOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::GetSymmetric	mmpa::QueryOptions::GetSymmetric	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::HasVariableFragmentBounds	mmpa::QueryOptions::HasVariableFragmentBounds	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::QueryOptions	mmpa::QueryOptions::QueryOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetMaxHeavyAtomChange	mmpa::QueryOptions::SetMaxHeavyAtomChange	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetMaxRelativeHeavyAtomChange	mmpa::QueryOptions::SetMaxRelativeHeavyAtomChange	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetMaxVariableHeavies	mmpa::QueryOptions::SetMaxVariableHeavies	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetMaxVariableRatio	mmpa::QueryOptions::SetMaxVariableRatio	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetMinVariableHeavies	mmpa::QueryOptions::SetMinVariableHeavies	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetMinVariableRatio	mmpa::QueryOptions::SetMinVariableRatio	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetScoringOptions	mmpa::QueryOptions::SetScoringOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::QueryOptions::SetSymmetric	mmpa::QueryOptions::SetSymmetric	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::ScoringMode	mmpa::ScoringMode	renamed	enumerators CAPITAL_SNAKE_CASE (KEEP_ALL, MINIMAL_HEAVY_ATOM_CHANGE, ...)
+C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions	mmpa::ScoringOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions::GetMode	mmpa::ScoringOptions::GetMode	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions::ScoringOptions	mmpa::ScoringOptions::ScoringOptions	renamed	
+C++	oemmpa/QueryOptions.h	OEMMPA::ScoringOptions::SetMode	mmpa::ScoringOptions::SetMode	renamed	
+C++	oemmpa/RingPerception.h	OEMMPA::bridgehead_atoms	mmpa::bridgehead_atoms	renamed	
+C++	oemmpa/RingPerception.h	OEMMPA::detail::ring_search_queue_bound	mmpa::detail::ring_search_queue_bound	internal	test hook
+C++	oemmpa/RingPerception.h	OEMMPA::detail::set_ring_search_queue_bound_for_tests	mmpa::detail::set_ring_search_queue_bound_for_tests	internal	test hook
+C++	oemmpa/RingPerception.h	OEMMPA::find_bridgeheads	mmpa::detail::find_bridgeheads	internal	%ignored by oemmpa's SWIG
+C++	oemmpa/RingPerception.h	OEMMPA::perceives_rings	mmpa::perceives_rings	renamed	
+C++	oemmpa/RingPerception.h	OEMMPA::RingPerceptionPolicy	mmpa::RingPerceptionPolicy	renamed	
+C++	oemmpa/RingPerception.h	OEMMPA::symmetrized_sssr	mmpa::symmetrized_sssr	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics	mmpa::RuleEnvironmentStatistics	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetAvg	mmpa::RuleEnvironmentStatistics::GetAvg	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetCount	mmpa::RuleEnvironmentStatistics::GetCount	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetEnvironmentSmirks	mmpa::RuleEnvironmentStatistics::GetEnvironmentSmirks	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetFromSmiles	mmpa::RuleEnvironmentStatistics::GetFromSmiles	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetKurtosis	mmpa::RuleEnvironmentStatistics::GetKurtosis	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetMax	mmpa::RuleEnvironmentStatistics::GetMax	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetMedian	mmpa::RuleEnvironmentStatistics::GetMedian	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetMin	mmpa::RuleEnvironmentStatistics::GetMin	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetPairedT	mmpa::RuleEnvironmentStatistics::GetPairedT	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetParentSmarts	mmpa::RuleEnvironmentStatistics::GetParentSmarts	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetPropertyName	mmpa::RuleEnvironmentStatistics::GetPropertyName	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetPseudoSmiles	mmpa::RuleEnvironmentStatistics::GetPseudoSmiles	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetPValue	mmpa::RuleEnvironmentStatistics::GetPValue	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetQ1	mmpa::RuleEnvironmentStatistics::GetQ1	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetQ3	mmpa::RuleEnvironmentStatistics::GetQ3	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetRadius	mmpa::RuleEnvironmentStatistics::GetRadius	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetRuleEnvironmentId	mmpa::RuleEnvironmentStatistics::GetRuleEnvironmentId	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetSkewness	mmpa::RuleEnvironmentStatistics::GetSkewness	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetSmarts	mmpa::RuleEnvironmentStatistics::GetSmarts	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetStd	mmpa::RuleEnvironmentStatistics::GetStd	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetToSmiles	mmpa::RuleEnvironmentStatistics::GetToSmiles	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::GetTransformSmiles	mmpa::RuleEnvironmentStatistics::GetTransformSmiles	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasKurtosis	mmpa::RuleEnvironmentStatistics::HasKurtosis	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasPairedT	mmpa::RuleEnvironmentStatistics::HasPairedT	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasPValue	mmpa::RuleEnvironmentStatistics::HasPValue	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasSkewness	mmpa::RuleEnvironmentStatistics::HasSkewness	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::HasStd	mmpa::RuleEnvironmentStatistics::HasStd	renamed	
+C++	oemmpa/RuleEnvironmentStatistics.h	OEMMPA::RuleEnvironmentStatistics::RuleEnvironmentStatistics	mmpa::RuleEnvironmentStatistics::RuleEnvironmentStatistics	renamed	
+C++	oemmpa/Series.h	OEMMPA::enumeration_label_name	mmpa::detail::enumeration_label_name	internal	store spelling of a label; %ignored by oemmpa's SWIG
+C++	oemmpa/Series.h	OEMMPA::operator!=(Series, Series)	operator!=(mmpa::Series, mmpa::Series)	renamed	follows its type
+C++	oemmpa/Series.h	OEMMPA::operator!=(SeriesMember, SeriesMember)	operator!=(mmpa::SeriesMember, mmpa::SeriesMember)	renamed	follows its type
+C++	oemmpa/Series.h	OEMMPA::operator==(Series, Series)	operator==(mmpa::Series, mmpa::Series)	renamed	follows its type
+C++	oemmpa/Series.h	OEMMPA::operator==(SeriesMember, SeriesMember)	operator==(mmpa::SeriesMember, mmpa::SeriesMember)	renamed	follows its type
+C++	oemmpa/Series.h	OEMMPA::parse_enumeration_label	mmpa::detail::parse_enumeration_label	internal	store spelling of a label; %ignored by oemmpa's SWIG
+C++	oemmpa/Series.h	OEMMPA::Series	mmpa::Series	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::GetConstantHeavyAtomCount	mmpa::Series::GetConstantHeavyAtomCount	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::GetConstantSmiles	mmpa::Series::GetConstantSmiles	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::GetCutCount	mmpa::Series::GetCutCount	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::GetMembers	mmpa::Series::GetMembers	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::GetSeriesId	mmpa::Series::GetSeriesId	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::operator!=	mmpa::Series::operator!=	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::operator==	mmpa::Series::operator==	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::Series	mmpa::Series::Series	renamed	
+C++	oemmpa/Series.h	OEMMPA::Series::Size	mmpa::Series::Size	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember	mmpa::SeriesMember	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::GetEnumerationLabels	mmpa::SeriesMember::GetEnumerationLabels	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::GetExternalIds	mmpa::SeriesMember::GetExternalIds	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::GetHeavyAtomCount	mmpa::SeriesMember::GetHeavyAtomCount	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::GetMoleculeIds	mmpa::SeriesMember::GetMoleculeIds	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::GetVariableSmiles	mmpa::SeriesMember::GetVariableSmiles	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::HasBaselineCompound	mmpa::SeriesMember::HasBaselineCompound	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::operator!=	mmpa::SeriesMember::operator!=	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::operator==	mmpa::SeriesMember::operator==	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesMember::SeriesMember	mmpa::SeriesMember::SeriesMember	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesSelection	mmpa::SeriesSelection	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesSelection::cut_count	mmpa::SeriesSelection::cut_count	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesSelection::include_up_enumerated	mmpa::SeriesSelection::include_up_enumerated	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesSelection::max_variable_heavy_atoms	mmpa::SeriesSelection::max_variable_heavy_atoms	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesSelection::min_constant_heavy_atoms	mmpa::SeriesSelection::min_constant_heavy_atoms	renamed	
+C++	oemmpa/Series.h	OEMMPA::SeriesSelection::min_series_length	mmpa::SeriesSelection::min_series_length	renamed	
+C++	oemmpa/SeriesNetwork.h	OEMMPA::score_series_network	mmpa::detail::score_series_network	internal	network build helper; not exposed to Python by oemmpa
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkMember	mmpa::detail::SeriesNetworkMember	internal	network build helper; not exposed to Python by oemmpa
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkMember::num_heavies	mmpa::detail::SeriesNetworkMember::num_heavies	internal	
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkMember::rgroup	mmpa::detail::SeriesNetworkMember::rgroup	internal	
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkMember::value	mmpa::detail::SeriesNetworkMember::value	internal	
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkProfile	mmpa::detail::SeriesNetworkProfile	internal	network build helper; not exposed to Python by oemmpa
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkProfile::cut_count	mmpa::detail::SeriesNetworkProfile::cut_count	internal	
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkProfile::id	mmpa::detail::SeriesNetworkProfile::id	internal	
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkProfile::label	mmpa::detail::SeriesNetworkProfile::label	internal	
+C++	oemmpa/SeriesNetwork.h	OEMMPA::SeriesNetworkProfile::members	mmpa::detail::SeriesNetworkProfile::members	internal	
+C++	oemmpa/SeriesQuery.h	OEMMPA::canonicalize_query_rgroup	mmpa::canonicalize_query_rgroup	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::CanonicalQueryRGroup	mmpa::CanonicalQueryRGroup	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::CanonicalQueryRGroup::cut_count	mmpa::CanonicalQueryRGroup::cut_count	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::CanonicalQueryRGroup::variable_smiles	mmpa::CanonicalQueryRGroup::variable_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::centred_rmsd	mmpa::centred_rmsd	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::PropertyDirection	mmpa::PropertyDirection	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::RankCorrelation	mmpa::RankCorrelation	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::RankCorrelation::defined	mmpa::RankCorrelation::defined	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::RankCorrelation::rho	mmpa::RankCorrelation::rho	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SERIES_QUERY_INVALID_PREFIX	mmpa::SERIES_QUERY_INVALID_PREFIX	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge	mmpa::SeriesNetworkEdge	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge::centred_rmsd	mmpa::SeriesNetworkEdge::centred_rmsd	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge::cut_count	mmpa::SeriesNetworkEdge::cut_count	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge::has_spearman	mmpa::SeriesNetworkEdge::has_spearman	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge::overlap	mmpa::SeriesNetworkEdge::overlap	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge::source_id	mmpa::SeriesNetworkEdge::source_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge::spearman	mmpa::SeriesNetworkEdge::spearman	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkEdge::target_id	mmpa::SeriesNetworkEdge::target_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode	mmpa::SeriesNetworkNode	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::cut_count	mmpa::SeriesNetworkNode::cut_count	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::id	mmpa::SeriesNetworkNode::id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::label	mmpa::SeriesNetworkNode::label	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkNode::size	mmpa::SeriesNetworkNode::size	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest	mmpa::SeriesNetworkRequest	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::environment_radius	mmpa::SeriesNetworkRequest::environment_radius	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::has_threshold	mmpa::SeriesNetworkRequest::has_threshold	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::measure	mmpa::SeriesNetworkRequest::measure	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::min_overlap	mmpa::SeriesNetworkRequest::min_overlap	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::property_name	mmpa::SeriesNetworkRequest::property_name	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::selection	mmpa::SeriesNetworkRequest::selection	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::threads	mmpa::SeriesNetworkRequest::threads	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::threshold	mmpa::SeriesNetworkRequest::threshold	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkRequest::top	mmpa::SeriesNetworkRequest::top	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkResult	mmpa::SeriesNetworkResult	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkResult::edges	mmpa::SeriesNetworkResult::edges	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkResult::environment_radius	mmpa::SeriesNetworkResult::environment_radius	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesNetworkResult::nodes	mmpa::SeriesNetworkResult::nodes	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity	mmpa::SeriesSimilarity	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::centred_rmsd	mmpa::SeriesSimilarity::centred_rmsd	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::constant_smiles	mmpa::SeriesSimilarity::constant_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::cut_count	mmpa::SeriesSimilarity::cut_count	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::environment_fingerprint_id	mmpa::SeriesSimilarity::environment_fingerprint_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::environment_smarts	mmpa::SeriesSimilarity::environment_smarts	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::has_spearman	mmpa::SeriesSimilarity::has_spearman	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::overlap	mmpa::SeriesSimilarity::overlap	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::series_id	mmpa::SeriesSimilarity::series_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarity::spearman	mmpa::SeriesSimilarity::spearman	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence	mmpa::SeriesSimilarityEvidence	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::candidate_value	mmpa::SeriesSimilarityEvidence::candidate_value	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::environment_fingerprint_id	mmpa::SeriesSimilarityEvidence::environment_fingerprint_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::environment_smarts	mmpa::SeriesSimilarityEvidence::environment_smarts	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::query_value	mmpa::SeriesSimilarityEvidence::query_value	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::series_id	mmpa::SeriesSimilarityEvidence::series_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityEvidence::variable_smiles	mmpa::SeriesSimilarityEvidence::variable_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest	mmpa::SeriesSimilarityRequest	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::environment_radius	mmpa::SeriesSimilarityRequest::environment_radius	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::include_evidence	mmpa::SeriesSimilarityRequest::include_evidence	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::measure	mmpa::SeriesSimilarityRequest::measure	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::min_overlap	mmpa::SeriesSimilarityRequest::min_overlap	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::property_name	mmpa::SeriesSimilarityRequest::property_name	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::query_series_id	mmpa::SeriesSimilarityRequest::query_series_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::query_values	mmpa::SeriesSimilarityRequest::query_values	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::query_variable_smiles	mmpa::SeriesSimilarityRequest::query_variable_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::selection	mmpa::SeriesSimilarityRequest::selection	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityRequest::top	mmpa::SeriesSimilarityRequest::top	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityResult	mmpa::SeriesSimilarityResult	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityResult::environment_radius	mmpa::SeriesSimilarityResult::environment_radius	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityResult::evidence	mmpa::SeriesSimilarityResult::evidence	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityResult::matches	mmpa::SeriesSimilarityResult::matches	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SeriesSimilarityResult::query_size	mmpa::SeriesSimilarityResult::query_size	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SimilarityMeasure	mmpa::SimilarityMeasure	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::spearman_correlation	mmpa::spearman_correlation	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRanking	mmpa::SubstituentRanking	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRanking::fraction	mmpa::SubstituentRanking::fraction	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRanking::heavy_atom_count	mmpa::SubstituentRanking::heavy_atom_count	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRanking::support	mmpa::SubstituentRanking::support	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRanking::variable_smiles	mmpa::SubstituentRanking::variable_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRanking::wins	mmpa::SubstituentRanking::wins	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence	mmpa::SubstituentRankingEvidence	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::constant_smiles	mmpa::SubstituentRankingEvidence::constant_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::environment_fingerprint_id	mmpa::SubstituentRankingEvidence::environment_fingerprint_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::environment_smarts	mmpa::SubstituentRankingEvidence::environment_smarts	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::position	mmpa::SubstituentRankingEvidence::position	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::role	mmpa::SubstituentRankingEvidence::role	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::series_id	mmpa::SubstituentRankingEvidence::series_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::value	mmpa::SubstituentRankingEvidence::value	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::variable_smiles	mmpa::SubstituentRankingEvidence::variable_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingEvidence::win	mmpa::SubstituentRankingEvidence::win	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest	mmpa::SubstituentRankingRequest	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::direction	mmpa::SubstituentRankingRequest::direction	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::environment_radius	mmpa::SubstituentRankingRequest::environment_radius	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::include_evidence	mmpa::SubstituentRankingRequest::include_evidence	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::min_query_length	mmpa::SubstituentRankingRequest::min_query_length	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::property_name	mmpa::SubstituentRankingRequest::property_name	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::query_series_id	mmpa::SubstituentRankingRequest::query_series_id	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::query_values	mmpa::SubstituentRankingRequest::query_values	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::query_variable_smiles	mmpa::SubstituentRankingRequest::query_variable_smiles	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::selection	mmpa::SubstituentRankingRequest::selection	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::shorten	mmpa::SubstituentRankingRequest::shorten	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingRequest::support_ladder	mmpa::SubstituentRankingRequest::support_ladder	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult	mmpa::SubstituentRankingResult	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult::candidates	mmpa::SubstituentRankingResult::candidates	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult::dropped	mmpa::SubstituentRankingResult::dropped	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult::environment_radius	mmpa::SubstituentRankingResult::environment_radius	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult::evidence	mmpa::SubstituentRankingResult::evidence	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult::matched_series	mmpa::SubstituentRankingResult::matched_series	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult::query_used	mmpa::SubstituentRankingResult::query_used	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::SubstituentRankingResult::support_level	mmpa::SubstituentRankingResult::support_level	renamed	
+C++	oemmpa/SeriesQuery.h	OEMMPA::validate_support_ladder	mmpa::detail::validate_support_ladder	internal	%ignored by oemmpa's SWIG
+C++	oemmpa/Statistics.h	OEMMPA::regularized_incomplete_beta	mmpa::regularized_incomplete_beta	renamed	
+C++	oemmpa/Statistics.h	OEMMPA::two_sided_t_p_value	mmpa::two_sided_t_p_value	renamed	
+C++	oemmpa/ThreadSupport.h	OEMMPA::ensure_thread_safe_mempool	detail::ensure_thread_safe_mempool	internal	merged into src/detail/thread_pool.h
+C++	oemmpa/ThreadSupport.h	OEMMPA::for_each_index	detail::for_each_index	internal	merged into src/detail/thread_pool.h
+C++	oemmpa/Transform.h	OEMMPA::build_transforms	mmpa::detail::build_transforms	internal	%ignored by oemmpa's SWIG
+C++	oemmpa/Transform.h	OEMMPA::Transform	mmpa::Transform	renamed	
+C++	oemmpa/Transform.h	OEMMPA::Transform::AddPair	mmpa::Transform::AddPair	renamed	
+C++	oemmpa/Transform.h	OEMMPA::Transform::GetEvidenceCount	mmpa::Transform::GetEvidenceCount	renamed	
+C++	oemmpa/Transform.h	OEMMPA::Transform::GetPairs	mmpa::Transform::GetPairs	renamed	
+C++	oemmpa/Transform.h	OEMMPA::Transform::GetTransformSmiles	mmpa::Transform::GetTransformSmiles	renamed	
+C++	oemmpa/Transform.h	OEMMPA::Transform::Transform	mmpa::Transform::Transform	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GeneratedProduct	mmpa::GeneratedProduct	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GeneratedProduct::GeneratedProduct	mmpa::GeneratedProduct::GeneratedProduct	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GeneratedProduct::GetEvidenceCount	mmpa::GeneratedProduct::GetEvidenceCount	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GeneratedProduct::GetSmiles	mmpa::GeneratedProduct::GetSmiles	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GeneratedProduct::GetTransformSmiles	mmpa::GeneratedProduct::GetTransformSmiles	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GenerationOptions	mmpa::GenerationOptions	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GenerationOptions::GetMinEvidence	mmpa::GenerationOptions::GetMinEvidence	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GenerationOptions::GetSkipUnsupportedTransforms	mmpa::GenerationOptions::GetSkipUnsupportedTransforms	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GenerationOptions::SetMinEvidence	mmpa::GenerationOptions::SetMinEvidence	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::GenerationOptions::SetSkipUnsupportedTransforms	mmpa::GenerationOptions::SetSkipUnsupportedTransforms	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformApplicator	mmpa::TransformApplicator	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformApplicator::ApplyPairTransform	mmpa::TransformApplicator::ApplyPairTransform	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformApplicator::ApplySmirks	mmpa::TransformApplicator::ApplySmirks	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformApplicator::ApplyVariableTransform	mmpa::TransformApplicator::ApplyVariableTransform	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformApplicator::BuildVariableTransformSmirks	mmpa::TransformApplicator::BuildVariableTransformSmirks	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformApplicator::GenerateProducts	mmpa::TransformApplicator::GenerateProducts	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformProduct	mmpa::TransformProduct	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformProduct::GetSmiles	mmpa::TransformProduct::GetSmiles	renamed	
+C++	oemmpa/TransformApplication.h	OEMMPA::TransformProduct::TransformProduct	mmpa::TransformProduct::TransformProduct	renamed	
+C++	oemmpa/VariableFragmentMetrics.h	OEMMPA::validate_and_measure_fragmentation	mmpa::detail::validate_and_measure_fragmentation	internal	fragmentation validation helper; not exposed to Python by oemmpa
+C++	oemmpa/VariableFragmentMetrics.h	OEMMPA::VariableFragmentMetrics	mmpa::detail::VariableFragmentMetrics	internal	fragmentation validation helper; not exposed to Python by oemmpa
+C++	oemmpa/VariableFragmentMetrics.h	OEMMPA::VariableFragmentMetrics::attachment_labels	mmpa::detail::VariableFragmentMetrics::attachment_labels	internal	
+C++	oemmpa/VariableFragmentMetrics.h	OEMMPA::VariableFragmentMetrics::heavy_atom_count	mmpa::detail::VariableFragmentMetrics::heavy_atom_count	internal	
+C++	oemmpa/VariableFragmentMetrics.h	OEMMPA::VariableFragmentMetrics::heavy_bond_count	mmpa::detail::VariableFragmentMetrics::heavy_bond_count	internal	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod	mmpa::WizePairZMethod	renamed	joins its sibling methods in the umbrella header
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::AddMolecule	mmpa::WizePairZMethod::AddMolecule	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::Analyze	mmpa::WizePairZMethod::Analyze	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::Clear	mmpa::WizePairZMethod::Clear	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::GetPairs	mmpa::WizePairZMethod::GetPairs	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::GetTransforms	mmpa::WizePairZMethod::GetTransforms	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::LastAnalyzeWorkerCount	mmpa::WizePairZMethod::LastAnalyzeWorkerCount	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::SetMaxEnvironmentRadius	mmpa::WizePairZMethod::SetMaxEnvironmentRadius	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::SetMcsIdentityFraction	mmpa::WizePairZMethod::SetMcsIdentityFraction	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::SetRingPerceptionPolicy	mmpa::WizePairZMethod::SetRingPerceptionPolicy	renamed	
+C++	oemmpa/WizePairZMethod.h	OEMMPA::WizePairZMethod::WizePairZMethod	mmpa::WizePairZMethod::WizePairZMethod	renamed	
+Python	oemmpa.cli	oemmpa (console script)	mol_mmpa (console script)	renamed	
+Python	oemmpa	oemmpa.__version__	vallis.chem.__version__	renamed	
+Python	oemmpa	oemmpa.__version_info__	vallis.chem.__version_info__	renamed	
+Python	oemmpa	oemmpa._oemmpa	vallis.chem._mmpa	internal	private SWIG module
+Python	oemmpa	oemmpa.AnalysisResult	vallis.chem.mmpa.Analyzer	replaced	analyze_dataframe returns the Analyzer; see the member rows
+Python	oemmpa	oemmpa.AnalysisResult.analyzer	vallis.chem.mmpa.Analyzer	replaced	the result is the Analyzer itself
+Python	oemmpa	oemmpa.AnalysisResult.generate	vallis.chem.mmpa.Analyzer.generate	replaced	C++ Generate; keywords fill GenerateOptions; returns GeneratedProductList
+Python	oemmpa	oemmpa.AnalysisResult.load_report	vallis.chem.mmpa.Analyzer.get_load_report	replaced	method, not attribute
+Python	oemmpa	oemmpa.AnalysisResult.molecule_smiles	vallis.chem.mmpa.Analyzer.get_input_smiles	replaced	method, not attribute
+Python	oemmpa	oemmpa.AnalysisResult.objective		removed	pass objective= to query_transforms, generate and find_opportunities
+Python	oemmpa	oemmpa.AnalysisResult.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	replaced	keywords fill OpportunityOptions; returns OpportunityList
+Python	oemmpa	oemmpa.AnalysisResult.pairs	vallis.chem.mmpa.Analyzer.query_pairs	replaced	method returning PairQuery
+Python	oemmpa	oemmpa.AnalysisResult.property_names	vallis.chem.mmpa.Analyzer.get_property_names	replaced	method, not attribute
+Python	oemmpa	oemmpa.AnalysisResult.save	vallis.chem.mmpa.Analyzer.save	renamed	%pythoncode: opens a DuckDBStore and calls save_analyzer
+Python	oemmpa	oemmpa.AnalysisResult.series	vallis.chem.mmpa.Analyzer.get_series	replaced	takes a SeriesSelection; returns SeriesList
+Python	oemmpa	oemmpa.AnalysisResult.summary	vallis.chem.mmpa.Analyzer.get_summary	replaced	returns AnalysisSummary with to_dict()
+Python	oemmpa	oemmpa.AnalysisResult.transforms	vallis.chem.mmpa.Analyzer.query_transforms	replaced	method returning TransformQuery; takes objective=
+Python	oemmpa	oemmpa.AnalyticKramerModel		removed	the model= hook had one implementation; annotate_kramer_statistics computes it in C++
+Python	oemmpa	oemmpa.AnalyticKramerModel.annotate		removed	call annotate_kramer_statistics
+Python	oemmpa	oemmpa.analyze	vallis.chem.mmpa.analyze	renamed	returns the Analyzer
+Python	oemmpa	oemmpa.analyze_dataframe	vallis.chem.mmpa.analyze_dataframe	renamed	returns the Analyzer
+Python	oemmpa	oemmpa.Analyzer	vallis.chem.mmpa.Analyzer	replaced	the SWIG class; .raw gone; see the method rows
+Python	oemmpa	oemmpa.Analyzer.active_desalter	vallis.chem.mmpa.Analyzer.get_desalter	replaced	C++ GetDesalter; returns a vallis.chem.desalt.Desalter or None
+Python	oemmpa	oemmpa.Analyzer.add_molecule	vallis.chem.mmpa.Analyzer.add_molecule	renamed	returns the external ID, as before
+Python	oemmpa	oemmpa.Analyzer.add_molecules	vallis.chem.mmpa.Analyzer.add_molecules	renamed	returns the SWIG LoadReport
+Python	oemmpa	oemmpa.Analyzer.add_molecules_from_dataframe	vallis.chem.mmpa.Analyzer.add_molecules_from_dataframe	renamed	returns the SWIG LoadReport
+Python	oemmpa	oemmpa.Analyzer.add_molecules_from_file	vallis.chem.mmpa.Analyzer.add_molecules_from_smiles_file	renamed	named as on DuckDBStore; shared C++ reader; returns the SWIG LoadReport
+Python	oemmpa	oemmpa.Analyzer.add_property	vallis.chem.mmpa.Analyzer.add_property	renamed	
+Python	oemmpa	oemmpa.Analyzer.analyze	vallis.chem.mmpa.Analyzer.analyze	renamed	threads=None reads VALLIS_MMPA_ANALYZE_THREADS
+Python	oemmpa	oemmpa.Analyzer.configure_desalting	vallis.chem.mmpa.Analyzer.configure_desalting	renamed	
+Python	oemmpa	oemmpa.Analyzer.configure_fragmentation	vallis.chem.mmpa.Analyzer.configure_fragmentation	renamed	keywords fill a FragmentationUpdate
+Python	oemmpa	oemmpa.Analyzer.configure_wizepairz	vallis.chem.mmpa.Analyzer.configure_wizepairz	renamed	
+Python	oemmpa	oemmpa.Analyzer.get_ring_perception_policy	vallis.chem.mmpa.Analyzer.get_ring_perception_policy	renamed	
+Python	oemmpa	oemmpa.Analyzer.method	vallis.chem.mmpa.Analyzer.get_method_name	renamed	method, not property
+Python	oemmpa	oemmpa.Analyzer.pairs	vallis.chem.mmpa.Analyzer.get_pairs	replaced	returns MatchedPairList
+Python	oemmpa	oemmpa.Analyzer.produces_series	vallis.chem.mmpa.Analyzer.produces_series	renamed	method, not property
+Python	oemmpa	oemmpa.Analyzer.raw		removed	the Analyzer is the SWIG class
+Python	oemmpa	oemmpa.Analyzer.series	vallis.chem.mmpa.Analyzer.get_series	replaced	returns SeriesList
+Python	oemmpa	oemmpa.Analyzer.set_fragmentation_max_up_enumerations	vallis.chem.mmpa.Analyzer.configure_fragmentation	replaced	pass max_up_enumerations=
+Python	oemmpa	oemmpa.Analyzer.set_ring_perception_policy	vallis.chem.mmpa.Analyzer.set_ring_perception_policy	renamed	
+Python	oemmpa	oemmpa.Analyzer.set_series_enumeration	vallis.chem.mmpa.Analyzer.set_series_enumeration	renamed	
+Python	oemmpa	oemmpa.Analyzer.stripped_names	vallis.chem.mmpa.Analyzer.get_stripped_names	renamed	C++ GetStrippedNames by external ID
+Python	oemmpa	oemmpa.Analyzer.transforms	vallis.chem.mmpa.Analyzer.get_transforms	replaced	returns TransformList
+Python	oemmpa	oemmpa.annotate_kramer_statistics	vallis.chem.mmpa.annotate_kramer_statistics	replaced	C++; sets the kramer field of each row; model= gone
+Python	oemmpa	oemmpa.apply_pair_transform	vallis.chem.mmpa.apply_pair_transform	renamed	
+Python	oemmpa	oemmpa.apply_transform_smirks	vallis.chem.mmpa.apply_transform_smirks	renamed	
+Python	oemmpa	oemmpa.apply_variable_transform	vallis.chem.mmpa.apply_variable_transform	renamed	
+Python	oemmpa	oemmpa.build_variable_transform_smirks	vallis.chem.mmpa.build_variable_transform_smirks	renamed	
+Python	oemmpa	oemmpa.calculate_molecular_weight		removed	use vallis.chem.descriptor
+Python	oemmpa	oemmpa.compute_query_environments	vallis.chem.mmpa.compute_query_environments	replaced	the C++ function; returns QueryEnvironmentList
+Python	oemmpa	oemmpa.compute_transform_statistics	vallis.chem.mmpa.compute_transform_statistics	replaced	C++ in mmpa; shares the store's delta statistics
+Python	oemmpa	oemmpa.duckdb_available		removed	the store is always built
+Python	oemmpa	oemmpa.duckdb_library_version	vallis.chem.mmpa.duckdb_library_version	renamed	
+Python	oemmpa	oemmpa.DuckDBStore	vallis.chem.mmpa.DuckDBStore	replaced	the SWIG class (store library); .raw gone; see the method rows
+Python	oemmpa	oemmpa.DuckDBStore.execute	vallis.chem.mmpa.DuckDBStore.execute	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.find_similar_series	vallis.chem.mmpa.DuckDBStore.find_similar_series	replaced	takes a SeriesSimilarityRequest; mmpa.find_similar_series keeps the keywords
+Python	oemmpa	oemmpa.DuckDBStore.fragment_options	vallis.chem.mmpa.DuckDBStore.get_fragment_options	replaced	returns a SWIG struct with to_dict(); was a dict parsed from JSON
+Python	oemmpa	oemmpa.DuckDBStore.get_molecule_property	vallis.chem.mmpa.DuckDBStore.get_molecule_property	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.has_table	vallis.chem.mmpa.DuckDBStore.has_table	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.initialize_schema	vallis.chem.mmpa.DuckDBStore.initialize_schema	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.load_molecules_from_file	vallis.chem.mmpa.DuckDBStore.add_molecules_from_smiles_file	renamed	C++ name; returns the SWIG LoadReport
+Python	oemmpa	oemmpa.DuckDBStore.load_properties_from_csv	vallis.chem.mmpa.DuckDBStore.add_properties_from_csv_file	renamed	C++ name; returns the SWIG LoadReport
+Python	oemmpa	oemmpa.DuckDBStore.pairs	vallis.chem.mmpa.DuckDBStore.get_pairs	replaced	returns MatchedPairList
+Python	oemmpa	oemmpa.DuckDBStore.pairs_for_rule_environment	vallis.chem.mmpa.DuckDBStore.get_pairs_for_rule_environment	replaced	returns MatchedPairList
+Python	oemmpa	oemmpa.DuckDBStore.rank_next_substituents	vallis.chem.mmpa.DuckDBStore.rank_next_substituents	replaced	takes a SubstituentRankingRequest; mmpa.rank_next_substituents keeps the keywords
+Python	oemmpa	oemmpa.DuckDBStore.raw		removed	the store is the SWIG class
+Python	oemmpa	oemmpa.DuckDBStore.refresh_rule_environment_statistics	vallis.chem.mmpa.DuckDBStore.refresh_rule_environment_statistics	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.row_count	vallis.chem.mmpa.DuckDBStore.get_row_count	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.rule_environment_statistics	vallis.chem.mmpa.DuckDBStore.get_rule_environment_statistics	replaced	returns RuleEnvironmentStatisticsList; Kramer keywords kept, model= gone
+Python	oemmpa	oemmpa.DuckDBStore.rule_environment_statistics_count	vallis.chem.mmpa.DuckDBStore.get_rule_environment_statistics_count	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.save_analyzer	vallis.chem.mmpa.DuckDBStore.save_analyzer	replaced	C++ DuckDBStore::SaveAnalyzer; takes the SWIG Analyzer
+Python	oemmpa	oemmpa.DuckDBStore.series	vallis.chem.mmpa.DuckDBStore.get_series	replaced	takes a SeriesSelection; returns SeriesList
+Python	oemmpa	oemmpa.DuckDBStore.series_count	vallis.chem.mmpa.DuckDBStore.get_series_count	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.series_count_refresh_seconds	vallis.chem.mmpa.DuckDBStore.get_last_series_count_refresh_seconds	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.series_network	vallis.chem.mmpa.DuckDBStore.build_series_network	replaced	takes a SeriesNetworkRequest; mmpa.series_network keeps the keywords
+Python	oemmpa	oemmpa.DuckDBStore.summary	vallis.chem.mmpa.DuckDBStore.get_summary	replaced	returns DatabaseSummary with to_dict(); was a dict
+Python	oemmpa	oemmpa.DuckDBStore.table_names	vallis.chem.mmpa.DuckDBStore.get_table_names	renamed	
+Python	oemmpa	oemmpa.DuckDBStore.transforms	vallis.chem.mmpa.DuckDBStore.get_transforms	replaced	returns TransformList
+Python	oemmpa	oemmpa.ExperimentalUncertainty	vallis.chem.mmpa.ExperimentalUncertainty	replaced	C++ in mmpa; SciPy no longer needed at runtime
+Python	oemmpa	oemmpa.ExperimentalUncertainty.degrees_of_freedom	vallis.chem.mmpa.ExperimentalUncertainty.degrees_of_freedom	replaced	C++
+Python	oemmpa	oemmpa.ExperimentalUncertainty.from_measurements	vallis.chem.mmpa.ExperimentalUncertainty.from_measurements	replaced	C++ static method
+Python	oemmpa	oemmpa.ExperimentalUncertainty.from_replicate_groups	vallis.chem.mmpa.ExperimentalUncertainty.from_replicate_groups	replaced	C++ static method
+Python	oemmpa	oemmpa.ExperimentalUncertainty.from_sigma	vallis.chem.mmpa.ExperimentalUncertainty.from_sigma	replaced	C++ static method
+Python	oemmpa	oemmpa.ExperimentalUncertainty.has	vallis.chem.mmpa.ExperimentalUncertainty.has	replaced	C++
+Python	oemmpa	oemmpa.ExperimentalUncertainty.is_estimated	vallis.chem.mmpa.ExperimentalUncertainty.is_estimated	replaced	C++
+Python	oemmpa	oemmpa.ExperimentalUncertainty.method	vallis.chem.mmpa.ExperimentalUncertainty.get_method	renamed	method, not property
+Python	oemmpa	oemmpa.ExperimentalUncertainty.n_groups	vallis.chem.mmpa.ExperimentalUncertainty.n_groups	replaced	C++
+Python	oemmpa	oemmpa.ExperimentalUncertainty.properties	vallis.chem.mmpa.ExperimentalUncertainty.properties	replaced	C++
+Python	oemmpa	oemmpa.ExperimentalUncertainty.scale	vallis.chem.mmpa.ExperimentalUncertainty.get_scale	renamed	method, not property
+Python	oemmpa	oemmpa.ExperimentalUncertainty.sigma	vallis.chem.mmpa.ExperimentalUncertainty.sigma	replaced	C++
+Python	oemmpa	oemmpa.ExperimentalUncertainty.to_dict	vallis.chem.mmpa.ExperimentalUncertainty.to_dict	renamed	
+Python	oemmpa	oemmpa.ExperimentalUncertainty.with_sigma	vallis.chem.mmpa.ExperimentalUncertainty.with_sigma	replaced	C++
+Python	oemmpa	oemmpa.find_query_environments	vallis.chem.mmpa.find_query_environments	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.find_similar_series	vallis.chem.mmpa.find_similar_series	renamed	returns SeriesSimilarityResult
+Python	oemmpa	oemmpa.find_transform_environments	vallis.chem.mmpa.find_transform_environments	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.generate_products	vallis.chem.mmpa.generate_products	renamed	returns GeneratedProductList
+Python	oemmpa	oemmpa.generate_products_from_rule_environments	vallis.chem.mmpa.generate_products_from_rule_environments	renamed	returns GeneratedProductList
+Python	oemmpa	oemmpa.GeneratedProductCollection	vallis.chem.mmpa.GeneratedProductList	replaced	SWIG vector of GeneratedProduct
+Python	oemmpa	oemmpa.GeneratedProductCollection.to_dataframe	vallis.chem.mmpa.GeneratedProductList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.GeneratedProductCollection.to_dicts	vallis.chem.mmpa.GeneratedProductList.to_dicts	renamed	
+Python	oemmpa	oemmpa.GeneratedProductCollection.with_known_products		removed	Analyzer.generate fills the known product IDs
+Python	oemmpa	oemmpa.GeneratedProductResult	vallis.chem.mmpa.GeneratedProduct	replaced	the SWIG class; ._raw_product gone
+Python	oemmpa	oemmpa.GeneratedProductResult.evidence_count	vallis.chem.mmpa.GeneratedProduct.get_evidence_count	renamed	method, not property
+Python	oemmpa	oemmpa.GeneratedProductResult.is_known_product	vallis.chem.mmpa.GeneratedProduct.is_known_product	replaced	C++; method, not property
+Python	oemmpa	oemmpa.GeneratedProductResult.known_product_ids	vallis.chem.mmpa.GeneratedProduct.get_known_product_ids	replaced	C++; method, not property
+Python	oemmpa	oemmpa.GeneratedProductResult.predicted_delta	vallis.chem.mmpa.GeneratedProduct.predicted_delta	replaced	C++
+Python	oemmpa	oemmpa.GeneratedProductResult.smiles	vallis.chem.mmpa.GeneratedProduct.get_smiles	renamed	method, not property
+Python	oemmpa	oemmpa.GeneratedProductResult.statistics	vallis.chem.mmpa.GeneratedProduct.get_statistics	replaced	C++; returns TransformStatistics or None
+Python	oemmpa	oemmpa.GeneratedProductResult.to_dict	vallis.chem.mmpa.GeneratedProduct.to_dict	renamed	
+Python	oemmpa	oemmpa.GeneratedProductResult.transform	vallis.chem.mmpa.GeneratedProduct.get_transform_smiles	renamed	method, not property
+Python	oemmpa	oemmpa.GeneratedProductResult.with_known_product_ids		removed	Analyzer.generate fills the known product IDs
+Python	oemmpa	oemmpa.KRAMER_FIELDS	vallis.chem.mmpa.KRAMER_FIELDS	replaced	C++ in mmpa; SciPy no longer needed at runtime
+Python	oemmpa	oemmpa.KramerConfig	vallis.chem.mmpa.KramerConfig	replaced	C++ in mmpa; SciPy no longer needed at runtime
+Python	oemmpa	oemmpa.KramerConfig.alternative	vallis.chem.mmpa.KramerConfig.alternative	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.KramerConfig.confidence	vallis.chem.mmpa.KramerConfig.confidence	renamed	
+Python	oemmpa	oemmpa.KramerConfig.fdr	vallis.chem.mmpa.KramerConfig.fdr	renamed	
+Python	oemmpa	oemmpa.KramerConfig.fdr_scope	vallis.chem.mmpa.KramerConfig.fdr_scope	renamed	
+Python	oemmpa	oemmpa.KramerResult	vallis.chem.mmpa.KramerResult	replaced	C++ struct; read as row.kramer
+Python	oemmpa	oemmpa.KramerResult.as_dict	vallis.chem.mmpa.KramerResult.to_dict	renamed	named to_dict like every other result
+Python	oemmpa	oemmpa.KramerResult.experimental_se	vallis.chem.mmpa.KramerResult.experimental_se	renamed	
+Python	oemmpa	oemmpa.KramerResult.experimental_variance_fraction	vallis.chem.mmpa.KramerResult.experimental_variance_fraction	renamed	
+Python	oemmpa	oemmpa.KramerResult.mean_ci_high	vallis.chem.mmpa.KramerResult.mean_ci_high	renamed	
+Python	oemmpa	oemmpa.KramerResult.mean_ci_low	vallis.chem.mmpa.KramerResult.mean_ci_low	renamed	
+Python	oemmpa	oemmpa.KramerResult.minimum_significant_difference	vallis.chem.mmpa.KramerResult.minimum_significant_difference	renamed	
+Python	oemmpa	oemmpa.KramerResult.noise_p_value	vallis.chem.mmpa.KramerResult.noise_p_value	renamed	
+Python	oemmpa	oemmpa.KramerResult.q_value	vallis.chem.mmpa.KramerResult.q_value	renamed	
+Python	oemmpa	oemmpa.KramerResult.sigma_exp	vallis.chem.mmpa.KramerResult.sigma_exp	renamed	
+Python	oemmpa	oemmpa.KramerResult.sigma_true	vallis.chem.mmpa.KramerResult.sigma_true	renamed	
+Python	oemmpa	oemmpa.KramerResult.significant	vallis.chem.mmpa.KramerResult.significant	renamed	
+Python	oemmpa	oemmpa.KramerResult.variance_clamped	vallis.chem.mmpa.KramerResult.variance_clamped	renamed	
+Python	oemmpa	oemmpa.LoadReport	vallis.chem.mmpa.LoadReport	replaced	the SWIG class; read through get_accepted_ids(), get_errors() and so on
+Python	oemmpa	oemmpa.LoadReport.accepted	vallis.chem.mmpa.LoadReport.get_accepted_molecules	replaced	method returning AcceptedMolecule structs
+Python	oemmpa	oemmpa.LoadReport.accepted_count	vallis.chem.mmpa.LoadReport.get_accepted_count	renamed	method, not property
+Python	oemmpa	oemmpa.LoadReport.accepted_ids	vallis.chem.mmpa.LoadReport.get_accepted_ids	replaced	method, not field
+Python	oemmpa	oemmpa.LoadReport.errors	vallis.chem.mmpa.LoadReport.get_errors	replaced	method returning LoadError structs
+Python	oemmpa	oemmpa.LoadReport.record_accepted	vallis.chem.mmpa.LoadReport.record_accepted	renamed	
+Python	oemmpa	oemmpa.LoadReport.record_rejected	vallis.chem.mmpa.LoadReport.record_rejected	renamed	
+Python	oemmpa	oemmpa.LoadReport.rejected_count	vallis.chem.mmpa.LoadReport.get_rejected_count	renamed	method, not property
+Python	oemmpa	oemmpa.Objective	vallis.chem.mmpa.Objective	replaced	C++ struct
+Python	oemmpa	oemmpa.Objective.aggregation	vallis.chem.mmpa.Objective.aggregation	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.Objective.direction	vallis.chem.mmpa.Objective.direction	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.Objective.higher_is_better	vallis.chem.mmpa.Objective.higher_is_better	replaced	C++ method, not property
+Python	oemmpa	oemmpa.Objective.property		removed	alias; read property_name
+Python	oemmpa	oemmpa.Objective.property_name	vallis.chem.mmpa.Objective.property_name	renamed	
+Python	oemmpa	oemmpa.ObjectiveAnalysis		removed	pass objective= to query_transforms, generate and find_opportunities
+Python	oemmpa	oemmpa.ObjectiveAnalysis.analysis		removed	ObjectiveAnalysis is removed
+Python	oemmpa	oemmpa.ObjectiveAnalysis.generate	vallis.chem.mmpa.Analyzer.generate	removed	pass objective= to generate
+Python	oemmpa	oemmpa.ObjectiveAnalysis.objective		removed	ObjectiveAnalysis is removed; pass objective= to the Analyzer methods
+Python	oemmpa	oemmpa.ObjectiveAnalysis.opportunities	vallis.chem.mmpa.Analyzer.find_opportunities	removed	pass objective= to find_opportunities
+Python	oemmpa	oemmpa.ObjectiveAnalysis.pairs	vallis.chem.mmpa.Analyzer.query_pairs	removed	use query_pairs().with_delta(property_name)
+Python	oemmpa	oemmpa.ObjectiveAnalysis.summary	vallis.chem.mmpa.Analyzer.get_summary	removed	the objective is the caller's own value
+Python	oemmpa	oemmpa.ObjectiveAnalysis.transforms	vallis.chem.mmpa.Analyzer.query_transforms	removed	pass objective= to query_transforms
+Python	oemmpa	oemmpa.open	vallis.chem.mmpa.open	renamed	
+Python	oemmpa	oemmpa.open_store	vallis.chem.mmpa.open_store	renamed	
+Python	oemmpa	oemmpa.OpportunityResult	vallis.chem.mmpa.Opportunity	replaced	C++ struct returned in an OpportunityList by Analyzer.find_opportunities
+Python	oemmpa	oemmpa.OpportunityResult.molecule_id	vallis.chem.mmpa.Opportunity.molecule_id	renamed	
+Python	oemmpa	oemmpa.OpportunityResult.pairs	vallis.chem.mmpa.Opportunity.pairs	renamed	a C++ PairQuery
+Python	oemmpa	oemmpa.OpportunityResult.products	vallis.chem.mmpa.Opportunity.products	renamed	a GeneratedProductList
+Python	oemmpa	oemmpa.OpportunityResult.rules	vallis.chem.mmpa.Opportunity.rules	renamed	a C++ TransformQuery
+Python	oemmpa	oemmpa.OpportunityResult.source_smiles	vallis.chem.mmpa.Opportunity.source_smiles	renamed	
+Python	oemmpa	oemmpa.OpportunityResult.summary	vallis.chem.mmpa.Opportunity.summary	renamed	
+Python	oemmpa	oemmpa.OpportunityResult.to_dict	vallis.chem.mmpa.Opportunity.to_dict	renamed	
+Python	oemmpa	oemmpa.PairCollection	vallis.chem.mmpa.MatchedPairList	replaced	SWIG vector of MatchedPair; attach_raw gone
+Python	oemmpa	oemmpa.PairCollection.attach_raw		removed	the list is the SWIG vector
+Python	oemmpa	oemmpa.PairCollection.to_dataframe	vallis.chem.mmpa.MatchedPairList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.PairCollection.to_dicts	vallis.chem.mmpa.MatchedPairList.to_dicts	renamed	
+Python	oemmpa	oemmpa.PairQuery	vallis.chem.mmpa.PairQuery	replaced	C++ class; chaining copies indices, not pairs
+Python	oemmpa	oemmpa.PairQuery.decreases	vallis.chem.mmpa.PairQuery.decreases	replaced	C++
+Python	oemmpa	oemmpa.PairQuery.improves	vallis.chem.mmpa.PairQuery.improves	replaced	C++
+Python	oemmpa	oemmpa.PairQuery.to_dataframe	vallis.chem.mmpa.PairQuery.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.PairQuery.to_dicts	vallis.chem.mmpa.PairQuery.to_dicts	renamed	
+Python	oemmpa	oemmpa.PairQuery.unchanged	vallis.chem.mmpa.PairQuery.unchanged	replaced	C++
+Python	oemmpa	oemmpa.PairQuery.where_constant_matches	vallis.chem.mmpa.PairQuery.where_constant_matches	replaced	C++
+Python	oemmpa	oemmpa.PairQuery.where_from_matches	vallis.chem.mmpa.PairQuery.where_from_matches	replaced	C++
+Python	oemmpa	oemmpa.PairQuery.where_to_matches	vallis.chem.mmpa.PairQuery.where_to_matches	replaced	C++
+Python	oemmpa	oemmpa.PairQuery.where_variables_match	vallis.chem.mmpa.PairQuery.where_variables_match	replaced	C++
+Python	oemmpa	oemmpa.PairQuery.with_delta	vallis.chem.mmpa.PairQuery.with_delta	replaced	C++
+Python	oemmpa	oemmpa.PairResult	vallis.chem.mmpa.MatchedPair	replaced	the SWIG class; ._raw_pair gone
+Python	oemmpa	oemmpa.PairResult.apply_transform	vallis.chem.mmpa.MatchedPair.apply_transform	renamed	%extend
+Python	oemmpa	oemmpa.PairResult.constant	vallis.chem.mmpa.MatchedPair.get_constant_smiles	renamed	method, not property
+Python	oemmpa	oemmpa.PairResult.environment_smirks	vallis.chem.mmpa.MatchedPair.get_environment_smirks	renamed	method, not property
+Python	oemmpa	oemmpa.PairResult.property_delta	vallis.chem.mmpa.MatchedPair.property_delta	renamed	%extend
+Python	oemmpa	oemmpa.PairResult.source_id	vallis.chem.mmpa.MatchedPair.get_source_external_id	replaced	method; the Analyzer always sets an external ID
+Python	oemmpa	oemmpa.PairResult.source_variable	vallis.chem.mmpa.MatchedPair.get_source_variable_smiles	renamed	method, not property
+Python	oemmpa	oemmpa.PairResult.target_id	vallis.chem.mmpa.MatchedPair.get_target_external_id	replaced	method; the Analyzer always sets an external ID
+Python	oemmpa	oemmpa.PairResult.target_variable	vallis.chem.mmpa.MatchedPair.get_target_variable_smiles	renamed	method, not property
+Python	oemmpa	oemmpa.PairResult.to_dict	vallis.chem.mmpa.MatchedPair.to_dict	renamed	%extend
+Python	oemmpa	oemmpa.PairResult.transform	vallis.chem.mmpa.MatchedPair.get_transform_smiles	renamed	method, not property
+Python	oemmpa	oemmpa.predict_property_delta	vallis.chem.mmpa.predict_property_delta	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.predict_query_property_delta	vallis.chem.mmpa.predict_query_property_delta	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.predict_rule_environment_delta	vallis.chem.mmpa.predict_rule_environment_delta	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.predict_transform_delta	vallis.chem.mmpa.predict_transform_delta	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.PredictionResult	vallis.chem.mmpa.Prediction	replaced	C++ struct mmpa::Prediction
+Python	oemmpa	oemmpa.PredictionResult.aggregation	vallis.chem.mmpa.Prediction.aggregation	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.PredictionResult.count	vallis.chem.mmpa.Prediction.count	renamed	
+Python	oemmpa	oemmpa.PredictionResult.kramer	vallis.chem.mmpa.Prediction.kramer	renamed	
+Python	oemmpa	oemmpa.PredictionResult.p_value	vallis.chem.mmpa.Prediction.p_value	renamed	
+Python	oemmpa	oemmpa.PredictionResult.predicted_delta	vallis.chem.mmpa.Prediction.predicted_delta	renamed	
+Python	oemmpa	oemmpa.PredictionResult.property_name	vallis.chem.mmpa.Prediction.property_name	renamed	
+Python	oemmpa	oemmpa.PredictionResult.std	vallis.chem.mmpa.Prediction.std	renamed	
+Python	oemmpa	oemmpa.PredictionResult.to_dict	vallis.chem.mmpa.Prediction.to_dict	renamed	
+Python	oemmpa	oemmpa.PredictionResult.transform	vallis.chem.mmpa.Prediction.transform	renamed	
+Python	oemmpa	oemmpa.QueryEnvironmentCollection	vallis.chem.mmpa.QueryEnvironmentList	replaced	SWIG vector of QueryEnvironment
+Python	oemmpa	oemmpa.QueryEnvironmentCollection.to_dicts	vallis.chem.mmpa.QueryEnvironmentList.to_dicts	renamed	
+Python	oemmpa	oemmpa.QueryEnvironmentMatch	vallis.chem.mmpa.QueryEnvironmentMatch	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.QueryEnvironmentMatch.query_environment	vallis.chem.mmpa.QueryEnvironmentMatch.query_environment	renamed	
+Python	oemmpa	oemmpa.QueryEnvironmentMatch.statistics	vallis.chem.mmpa.QueryEnvironmentMatch.statistics	renamed	
+Python	oemmpa	oemmpa.QueryEnvironmentMatch.to_dict	vallis.chem.mmpa.QueryEnvironmentMatch.to_dict	renamed	
+Python	oemmpa	oemmpa.QueryEnvironmentMatchCollection	vallis.chem.mmpa.QueryEnvironmentMatchList	replaced	SWIG vector of QueryEnvironmentMatch
+Python	oemmpa	oemmpa.QueryEnvironmentMatchCollection.to_dicts	vallis.chem.mmpa.QueryEnvironmentMatchList.to_dicts	renamed	
+Python	oemmpa	oemmpa.QueryEnvironmentResult	vallis.chem.mmpa.QueryEnvironment	replaced	the SWIG class
+Python	oemmpa	oemmpa.QueryEnvironmentResult.constant_smiles	vallis.chem.mmpa.QueryEnvironment.get_constant_smiles	renamed	method, not field
+Python	oemmpa	oemmpa.QueryEnvironmentResult.cut_count	vallis.chem.mmpa.QueryEnvironment.get_cut_count	renamed	method, not field
+Python	oemmpa	oemmpa.QueryEnvironmentResult.from_raw		removed	rows are the SWIG class
+Python	oemmpa	oemmpa.QueryEnvironmentResult.parent_smarts	vallis.chem.mmpa.QueryEnvironment.get_parent_smarts	renamed	method, not field
+Python	oemmpa	oemmpa.QueryEnvironmentResult.pseudosmiles	vallis.chem.mmpa.QueryEnvironment.get_pseudo_smiles	renamed	method, not field
+Python	oemmpa	oemmpa.QueryEnvironmentResult.radius	vallis.chem.mmpa.QueryEnvironment.get_radius	renamed	method, not field
+Python	oemmpa	oemmpa.QueryEnvironmentResult.smarts	vallis.chem.mmpa.QueryEnvironment.get_smarts	renamed	method, not field
+Python	oemmpa	oemmpa.QueryEnvironmentResult.to_dict	vallis.chem.mmpa.QueryEnvironment.to_dict	renamed	%extend
+Python	oemmpa	oemmpa.QueryEnvironmentResult.variable_smiles	vallis.chem.mmpa.QueryEnvironment.get_variable_smiles	renamed	method, not field
+Python	oemmpa	oemmpa.rank_next_substituents	vallis.chem.mmpa.rank_next_substituents	renamed	returns SubstituentRankingResult
+Python	oemmpa	oemmpa.read_rgroup_file	vallis.chem.mmpa.read_rgroup_file	renamed	
+Python	oemmpa	oemmpa.rgroup_smiles_to_smarts	vallis.chem.mmpa.rgroup_smiles_to_smarts	renamed	
+Python	oemmpa	oemmpa.rgroups_to_recursive_smarts	vallis.chem.mmpa.rgroups_to_recursive_smarts	renamed	
+Python	oemmpa	oemmpa.RowError	vallis.chem.mmpa.LoadError	replaced	SWIG struct with the same row and message fields
+Python	oemmpa	oemmpa.RowError.message	vallis.chem.mmpa.LoadError.message	renamed	
+Python	oemmpa	oemmpa.RowError.row	vallis.chem.mmpa.LoadError.row	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentMatch	vallis.chem.mmpa.RuleEnvironmentStatistics	replaced	supporting_pairs() is DuckDBStore.get_pairs_for_rule_environment(rule_environment_id)
+Python	oemmpa	oemmpa.RuleEnvironmentMatch.rule_environment_id	vallis.chem.mmpa.RuleEnvironmentStatistics.get_rule_environment_id	replaced	method on the statistics row
+Python	oemmpa	oemmpa.RuleEnvironmentMatch.statistics		removed	the row is the statistics
+Python	oemmpa	oemmpa.RuleEnvironmentMatch.store		removed	rows hold no store; call DuckDBStore.get_pairs_for_rule_environment
+Python	oemmpa	oemmpa.RuleEnvironmentMatch.supporting_pairs	vallis.chem.mmpa.DuckDBStore.get_pairs_for_rule_environment	replaced	store library; takes the rule_environment_id
+Python	oemmpa	oemmpa.RuleEnvironmentMatch.to_dict	vallis.chem.mmpa.RuleEnvironmentStatistics.to_dict	replaced	the statistics row's fields
+Python	oemmpa	oemmpa.RuleEnvironmentMatch.to_transform		removed	generate_products_from_rule_environments builds transforms in C++
+Python	oemmpa	oemmpa.RuleEnvironmentMatch.transform	vallis.chem.mmpa.RuleEnvironmentStatistics.get_transform_smiles	replaced	method on the statistics row
+Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection	vallis.chem.mmpa.RuleEnvironmentStatisticsList	replaced	SWIG vector of RuleEnvironmentStatistics
+Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection.statistics		removed	the list already holds the statistics rows
+Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	replaced	the statistics rows' fields
+Python	oemmpa	oemmpa.RuleEnvironmentMatchCollection.to_transforms		removed	generate_products_from_rule_environments builds transforms in C++
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult	vallis.chem.mmpa.RuleEnvironmentPrediction	replaced	C++ in mmpa
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.aggregation	vallis.chem.mmpa.RuleEnvironmentPrediction.aggregation	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.count	vallis.chem.mmpa.RuleEnvironmentPrediction.count	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.from_statistics		removed	built in C++
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.p_value	vallis.chem.mmpa.RuleEnvironmentPrediction.p_value	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.predicted_delta	vallis.chem.mmpa.RuleEnvironmentPrediction.predicted_delta	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.predicted_value	vallis.chem.mmpa.RuleEnvironmentPrediction.predicted_value	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.property_name	vallis.chem.mmpa.RuleEnvironmentPrediction.property_name	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.pseudosmiles	vallis.chem.mmpa.RuleEnvironmentPrediction.pseudosmiles	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.query_environment	vallis.chem.mmpa.RuleEnvironmentPrediction.query_environment	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.radius	vallis.chem.mmpa.RuleEnvironmentPrediction.radius	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.reference_environment	vallis.chem.mmpa.RuleEnvironmentPrediction.reference_environment	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.rule_environment_id	vallis.chem.mmpa.RuleEnvironmentPrediction.rule_environment_id	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.smarts	vallis.chem.mmpa.RuleEnvironmentPrediction.smarts	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.std	vallis.chem.mmpa.RuleEnvironmentPrediction.std	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.to_dict	vallis.chem.mmpa.RuleEnvironmentPrediction.to_dict	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentPredictionResult.transform	vallis.chem.mmpa.RuleEnvironmentPrediction.transform	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection	vallis.chem.mmpa.RuleEnvironmentStatisticsList	replaced	SWIG vector; filter and select_rule_view in C++
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.filter	vallis.chem.mmpa.RuleEnvironmentStatisticsList.filter	replaced	C++; takes a RuleSelection
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.get	vallis.chem.mmpa.RuleEnvironmentStatisticsList.get	renamed	%extend; looks up by transform SMILES
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.select_rule_view	vallis.chem.mmpa.RuleEnvironmentStatisticsList.select_rule_view	replaced	C++
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	renamed	
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult	vallis.chem.mmpa.RuleEnvironmentStatistics	replaced	the SWIG class
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.avg	vallis.chem.mmpa.RuleEnvironmentStatistics.get_avg	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.count	vallis.chem.mmpa.RuleEnvironmentStatistics.get_count	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.environment_smirks	vallis.chem.mmpa.RuleEnvironmentStatistics.get_environment_smirks	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.from_raw		removed	rows are the SWIG class
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.from_smiles	vallis.chem.mmpa.RuleEnvironmentStatistics.get_from_smiles	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.kurtosis	vallis.chem.mmpa.RuleEnvironmentStatistics.get_kurtosis	renamed	method; has_kurtosis() says whether set
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.max	vallis.chem.mmpa.RuleEnvironmentStatistics.get_max	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.median	vallis.chem.mmpa.RuleEnvironmentStatistics.get_median	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.min	vallis.chem.mmpa.RuleEnvironmentStatistics.get_min	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.p_value	vallis.chem.mmpa.RuleEnvironmentStatistics.get_p_value	renamed	method; has_p_value() says whether set
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.paired_t	vallis.chem.mmpa.RuleEnvironmentStatistics.get_paired_t	renamed	method; has_paired_t() says whether set
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.parent_smarts	vallis.chem.mmpa.RuleEnvironmentStatistics.get_parent_smarts	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.predicted_delta	vallis.chem.mmpa.RuleEnvironmentStatistics.predicted_delta	replaced	C++
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.property_name	vallis.chem.mmpa.RuleEnvironmentStatistics.get_property_name	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.pseudosmiles	vallis.chem.mmpa.RuleEnvironmentStatistics.get_pseudo_smiles	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.q1	vallis.chem.mmpa.RuleEnvironmentStatistics.get_q1	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.q3	vallis.chem.mmpa.RuleEnvironmentStatistics.get_q3	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.radius	vallis.chem.mmpa.RuleEnvironmentStatistics.get_radius	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.rule_environment_id	vallis.chem.mmpa.RuleEnvironmentStatistics.get_rule_environment_id	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.skewness	vallis.chem.mmpa.RuleEnvironmentStatistics.get_skewness	renamed	method; has_skewness() says whether set
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.smarts	vallis.chem.mmpa.RuleEnvironmentStatistics.get_smarts	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.std	vallis.chem.mmpa.RuleEnvironmentStatistics.get_std	renamed	method; has_std() says whether set
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.to_dict	vallis.chem.mmpa.RuleEnvironmentStatistics.to_dict	renamed	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.to_smiles	vallis.chem.mmpa.RuleEnvironmentStatistics.get_to_smiles	renamed	method, not field
+Python	oemmpa	oemmpa.RuleEnvironmentStatisticsResult.transform	vallis.chem.mmpa.RuleEnvironmentStatistics.get_transform_smiles	renamed	method, not field
+Python	oemmpa	oemmpa.RuleSelectionOptions	vallis.chem.mmpa.RuleSelection	replaced	SWIG struct built by keyword; selection runs in C++
+Python	oemmpa	oemmpa.RuleSelectionOptions.aggregation	vallis.chem.mmpa.RuleSelection.aggregation	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.RuleSelectionOptions.max_radius	vallis.chem.mmpa.RuleSelection.max_radius	renamed	
+Python	oemmpa	oemmpa.RuleSelectionOptions.min_pairs	vallis.chem.mmpa.RuleSelection.min_pairs	renamed	
+Python	oemmpa	oemmpa.RuleSelectionOptions.min_radius	vallis.chem.mmpa.RuleSelection.min_radius	renamed	
+Python	oemmpa	oemmpa.RuleSelectionOptions.property_name	vallis.chem.mmpa.RuleSelection.property_name	renamed	
+Python	oemmpa	oemmpa.RuleSelectionOptions.rule_view	vallis.chem.mmpa.RuleSelection.rule_view	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.RuleSelectionOptions.score	vallis.chem.mmpa.RuleSelection.score	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.RuleSelectionOptions.substructure	vallis.chem.mmpa.RuleSelection.variable_smarts	replaced	field renamed variable_smarts in the merged struct
+Python	oemmpa	oemmpa.RuleSelectionOptions.substructure_smarts		removed	alias dropped; use variable_smarts
+Python	oemmpa	oemmpa.RuleSelectionOptions.where	vallis.chem.mmpa.RuleSelection.where	renamed	
+Python	oemmpa	oemmpa.Selection	vallis.chem.mmpa.RuleSelection	replaced	C++ struct; merged with RuleSelectionOptions
+Python	oemmpa	oemmpa.Selection.aggregation	vallis.chem.mmpa.RuleSelection.aggregation	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.Selection.max_radius	vallis.chem.mmpa.RuleSelection.max_radius	renamed	
+Python	oemmpa	oemmpa.Selection.min_pairs	vallis.chem.mmpa.RuleSelection.min_pairs	renamed	
+Python	oemmpa	oemmpa.Selection.min_radius	vallis.chem.mmpa.RuleSelection.min_radius	renamed	
+Python	oemmpa	oemmpa.Selection.property_name	vallis.chem.mmpa.RuleSelection.property_name	renamed	
+Python	oemmpa	oemmpa.Selection.rule_view	vallis.chem.mmpa.RuleSelection.rule_view	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.Selection.score	vallis.chem.mmpa.RuleSelection.score	replaced	C++ enum; the constructor accepts oemmpa's strings
+Python	oemmpa	oemmpa.Selection.substructure		removed	alias dropped; use variable_smarts
+Python	oemmpa	oemmpa.Selection.substructure_smarts		removed	alias dropped; use variable_smarts
+Python	oemmpa	oemmpa.Selection.to_rule_selection_options		removed	Selection and RuleSelectionOptions are one struct
+Python	oemmpa	oemmpa.Selection.variable_smarts	vallis.chem.mmpa.RuleSelection.variable_smarts	renamed	
+Python	oemmpa	oemmpa.Selection.where	vallis.chem.mmpa.RuleSelection.where	renamed	
+Python	oemmpa	oemmpa.series_network	vallis.chem.mmpa.series_network	renamed	returns SeriesNetworkResult
+Python	oemmpa	oemmpa.SeriesNetworkCollection	vallis.chem.mmpa.SeriesNetworkResult	replaced	SWIG struct with edges and nodes; measure, top and threshold stay on the request
+Python	oemmpa	oemmpa.SeriesNetworkCollection.environment_radius	vallis.chem.mmpa.SeriesNetworkResult.environment_radius	replaced	-1, not None, for stored series
+Python	oemmpa	oemmpa.SeriesNetworkCollection.from_raw		removed	the result is the SWIG struct
+Python	oemmpa	oemmpa.SeriesNetworkCollection.measure	vallis.chem.mmpa.SeriesNetworkRequest.measure	replaced	read from the request
+Python	oemmpa	oemmpa.SeriesNetworkCollection.nodes	vallis.chem.mmpa.SeriesNetworkResult.nodes	renamed	
+Python	oemmpa	oemmpa.SeriesNetworkCollection.threshold	vallis.chem.mmpa.SeriesNetworkRequest.threshold	replaced	read from the request; has_threshold says whether set
+Python	oemmpa	oemmpa.SeriesNetworkCollection.to_dataframe	vallis.chem.mmpa.SeriesNetworkResult.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SeriesNetworkCollection.to_dicts	vallis.chem.mmpa.SeriesNetworkResult.to_dicts	renamed	
+Python	oemmpa	oemmpa.SeriesNetworkCollection.top	vallis.chem.mmpa.SeriesNetworkRequest.top	replaced	read from the request
+Python	oemmpa	oemmpa.SeriesQuery	vallis.chem.mmpa.SeriesList	replaced	SWIG vector of Series; filter() becomes SeriesSelection fields
+Python	oemmpa	oemmpa.SeriesQuery.filter	vallis.chem.mmpa.SeriesSelection	replaced	pass constant, cut_count and min_series_length to get_series
+Python	oemmpa	oemmpa.SeriesQuery.to_dataframe	vallis.chem.mmpa.SeriesList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SeriesQuery.to_dicts	vallis.chem.mmpa.SeriesList.to_dicts	renamed	
+Python	oemmpa	oemmpa.SeriesSelectionOptions	vallis.chem.mmpa.SeriesSelection	replaced	the SWIG struct its to_raw() built, constructed by keyword
+Python	oemmpa	oemmpa.SeriesSelectionOptions.cut_count	vallis.chem.mmpa.SeriesSelection.cut_count	renamed	
+Python	oemmpa	oemmpa.SeriesSelectionOptions.include_up_enumerated	vallis.chem.mmpa.SeriesSelection.include_up_enumerated	renamed	
+Python	oemmpa	oemmpa.SeriesSelectionOptions.max_variable_heavy_atoms	vallis.chem.mmpa.SeriesSelection.max_variable_heavy_atoms	renamed	
+Python	oemmpa	oemmpa.SeriesSelectionOptions.min_constant_heavy_atoms	vallis.chem.mmpa.SeriesSelection.min_constant_heavy_atoms	renamed	
+Python	oemmpa	oemmpa.SeriesSelectionOptions.min_series_length	vallis.chem.mmpa.SeriesSelection.min_series_length	renamed	
+Python	oemmpa	oemmpa.SeriesSelectionOptions.to_raw		removed	it is the SWIG struct
+Python	oemmpa	oemmpa.SeriesSimilarityCollection	vallis.chem.mmpa.SeriesSimilarityResult	replaced	SWIG struct with matches, query_size and evidence
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.environment_radius	vallis.chem.mmpa.SeriesSimilarityResult.environment_radius	replaced	-1, not None, for stored series
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.evidence	vallis.chem.mmpa.SeriesSimilarityResult.evidence	renamed	a SeriesSimilarityEvidence vector
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.filter	vallis.chem.mmpa.SeriesSimilarityResult.filter	renamed	%extend
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.from_raw		removed	the result is the SWIG struct
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.query_size	vallis.chem.mmpa.SeriesSimilarityResult.query_size	renamed	
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dataframe	vallis.chem.mmpa.SeriesSimilarityResult.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.to_dicts	vallis.chem.mmpa.SeriesSimilarityResult.to_dicts	renamed	
+Python	oemmpa	oemmpa.SeriesSimilarityCollection.top	vallis.chem.mmpa.SeriesSimilarityResult.top	renamed	%extend
+Python	oemmpa	oemmpa.SubstituentRankingCollection	vallis.chem.mmpa.SubstituentRankingResult	replaced	SWIG struct with candidates, query_used, dropped and evidence
+Python	oemmpa	oemmpa.SubstituentRankingCollection.dropped	vallis.chem.mmpa.SubstituentRankingResult.dropped	renamed	
+Python	oemmpa	oemmpa.SubstituentRankingCollection.environment_radius	vallis.chem.mmpa.SubstituentRankingResult.environment_radius	replaced	-1, not None, for stored series
+Python	oemmpa	oemmpa.SubstituentRankingCollection.evidence	vallis.chem.mmpa.SubstituentRankingResult.evidence	renamed	a SubstituentRankingEvidence vector
+Python	oemmpa	oemmpa.SubstituentRankingCollection.filter	vallis.chem.mmpa.SubstituentRankingResult.filter	renamed	%extend
+Python	oemmpa	oemmpa.SubstituentRankingCollection.from_raw		removed	the result is the SWIG struct
+Python	oemmpa	oemmpa.SubstituentRankingCollection.matched_series	vallis.chem.mmpa.SubstituentRankingResult.matched_series	renamed	
+Python	oemmpa	oemmpa.SubstituentRankingCollection.query_used	vallis.chem.mmpa.SubstituentRankingResult.query_used	renamed	
+Python	oemmpa	oemmpa.SubstituentRankingCollection.support_level	vallis.chem.mmpa.SubstituentRankingResult.support_level	renamed	
+Python	oemmpa	oemmpa.SubstituentRankingCollection.to_dataframe	vallis.chem.mmpa.SubstituentRankingResult.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.SubstituentRankingCollection.to_dicts	vallis.chem.mmpa.SubstituentRankingResult.to_dicts	renamed	
+Python	oemmpa	oemmpa.TransformCollection	vallis.chem.mmpa.TransformList	replaced	SWIG vector of Transform
+Python	oemmpa	oemmpa.TransformCollection.to_dataframe	vallis.chem.mmpa.TransformList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.TransformCollection.to_dicts	vallis.chem.mmpa.TransformList.to_dicts	renamed	
+Python	oemmpa	oemmpa.TransformEffectModel		removed	only AnalyticKramerModel implemented it; the C++ overlay takes no Python model
+Python	oemmpa	oemmpa.TransformEffectModel.annotate		removed	the model= hook is gone
+Python	oemmpa	oemmpa.TransformQuery	vallis.chem.mmpa.TransformQuery	replaced	C++ class
+Python	oemmpa	oemmpa.TransformQuery.decreases	vallis.chem.mmpa.TransformQuery.decreases	replaced	C++
+Python	oemmpa	oemmpa.TransformQuery.improves	vallis.chem.mmpa.TransformQuery.improves	replaced	C++
+Python	oemmpa	oemmpa.TransformQuery.statistics	vallis.chem.mmpa.TransformQuery.get_statistics	replaced	C++; method, not property
+Python	oemmpa	oemmpa.TransformQuery.to_dataframe	vallis.chem.mmpa.TransformQuery.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.TransformQuery.to_dicts	vallis.chem.mmpa.TransformQuery.to_dicts	renamed	
+Python	oemmpa	oemmpa.TransformQuery.top	vallis.chem.mmpa.TransformQuery.top	replaced	C++
+Python	oemmpa	oemmpa.TransformQuery.unchanged	vallis.chem.mmpa.TransformQuery.unchanged	replaced	C++
+Python	oemmpa	oemmpa.TransformQuery.with_statistics	vallis.chem.mmpa.TransformQuery.with_statistics	replaced	C++
+Python	oemmpa	oemmpa.TransformResult	vallis.chem.mmpa.Transform	replaced	the SWIG class; ._raw_transform gone
+Python	oemmpa	oemmpa.TransformResult.evidence_count	vallis.chem.mmpa.Transform.get_evidence_count	renamed	method, not property
+Python	oemmpa	oemmpa.TransformResult.to_dict	vallis.chem.mmpa.Transform.to_dict	renamed	%extend
+Python	oemmpa	oemmpa.TransformResult.transform	vallis.chem.mmpa.Transform.get_transform_smiles	renamed	method, not property
+Python	oemmpa	oemmpa.TransformStatisticsCollection	vallis.chem.mmpa.TransformStatisticsList	replaced	SWIG vector of TransformStatistics
+Python	oemmpa	oemmpa.TransformStatisticsCollection.get	vallis.chem.mmpa.TransformStatisticsList.get	renamed	%extend; looks up by transform SMILES
+Python	oemmpa	oemmpa.TransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	renamed	through __arrow_c_stream__
+Python	oemmpa	oemmpa.TransformStatisticsCollection.to_dicts	vallis.chem.mmpa.TransformStatisticsList.to_dicts	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult	vallis.chem.mmpa.TransformStatistics	replaced	C++ struct mmpa::TransformStatistics
+Python	oemmpa	oemmpa.TransformStatisticsResult.avg	vallis.chem.mmpa.TransformStatistics.avg	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.count	vallis.chem.mmpa.TransformStatistics.count	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.from_values	vallis.chem.mmpa.compute_transform_statistics	replaced	the shared C++ delta statistics
+Python	oemmpa	oemmpa.TransformStatisticsResult.kurtosis	vallis.chem.mmpa.TransformStatistics.kurtosis	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.max	vallis.chem.mmpa.TransformStatistics.max	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.median	vallis.chem.mmpa.TransformStatistics.median	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.min	vallis.chem.mmpa.TransformStatistics.min	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.p_value	vallis.chem.mmpa.TransformStatistics.p_value	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.paired_t	vallis.chem.mmpa.TransformStatistics.paired_t	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.predicted_delta	vallis.chem.mmpa.TransformStatistics.predicted_delta	replaced	C++
+Python	oemmpa	oemmpa.TransformStatisticsResult.property_name	vallis.chem.mmpa.TransformStatistics.property_name	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.q1	vallis.chem.mmpa.TransformStatistics.q1	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.q3	vallis.chem.mmpa.TransformStatistics.q3	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.skewness	vallis.chem.mmpa.TransformStatistics.skewness	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.std	vallis.chem.mmpa.TransformStatistics.std	renamed	
+Python	oemmpa	oemmpa.TransformStatisticsResult.to_dict	vallis.chem.mmpa.TransformStatistics.to_dict	renamed	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.TransformStatisticsResult.transform	vallis.chem.mmpa.TransformStatistics.transform	renamed	
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection	vallis.chem.mmpa.RuleEnvironmentStatisticsList	replaced	Kramer values are in the optional kramer field; no wrapper type
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.filter	vallis.chem.mmpa.RuleEnvironmentStatisticsList.filter	replaced	C++; takes a RuleSelection
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.get	vallis.chem.mmpa.RuleEnvironmentStatisticsList.get	replaced	the list holds RuleEnvironmentStatistics
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dataframe	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dataframe	replaced	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsCollection.to_dicts	vallis.chem.mmpa.RuleEnvironmentStatisticsList.to_dicts	replaced	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult	vallis.chem.mmpa.RuleEnvironmentStatistics	replaced	Kramer values are in the optional kramer field; no wrapper type
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.base		removed	the row is the RuleEnvironmentStatistics itself
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.kramer	vallis.chem.mmpa.RuleEnvironmentStatistics.kramer	replaced	optional field of the statistics row
+Python	oemmpa	oemmpa.UncertaintyRuleEnvironmentStatisticsResult.to_dict	vallis.chem.mmpa.RuleEnvironmentStatistics.to_dict	replaced	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection	vallis.chem.mmpa.TransformStatisticsList	replaced	Kramer values are in the optional kramer field; no wrapper type
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.get	vallis.chem.mmpa.TransformStatisticsList.get	replaced	the list holds TransformStatistics
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dataframe	vallis.chem.mmpa.TransformStatisticsList.to_dataframe	replaced	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsCollection.to_dicts	vallis.chem.mmpa.TransformStatisticsList.to_dicts	replaced	includes the kramer columns when the kramer field is set
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult	vallis.chem.mmpa.TransformStatistics	replaced	Kramer values are in the optional kramer field; no wrapper type
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult.base		removed	the row is the TransformStatistics itself
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult.kramer	vallis.chem.mmpa.TransformStatistics.kramer	replaced	optional field of the statistics row
+Python	oemmpa	oemmpa.UncertaintyTransformStatisticsResult.to_dict	vallis.chem.mmpa.TransformStatistics.to_dict	replaced	includes the kramer columns when the kramer field is set
