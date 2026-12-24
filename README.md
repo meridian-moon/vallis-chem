@@ -23,9 +23,8 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 - **annotation** records what is known about a structure (sites, regions,
   variants, connections, interactions, missing residues and more) as an
   `AnnotationSet` that can be queried, resolved to atoms of a molecule or
-  design unit, attached to the molecule, read from the file header and written
-  as JSON;
-  it follows a renumbering of the residues.
+  design unit, attached to the molecule, read from the file header, written as
+  JSON and rewritten when residues are renumbered.
 - **fingerprint** generates RDKit-compatible Morgan, atom pair and
   topological torsion fingerprints (dense binary, sparse binary and counted)
   and stores them in batches.
@@ -355,8 +354,9 @@ for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
 io::structure::write_header(s, mol);
 ```
 
-A record that names a residue without a new number is removed and returned in
-`dropped`; a `SITE` record loses only that residue, and a `SHEET` record only
+A residue the molecule lacks, such as an unobserved one, moves with its
+neighbors in the chain. A record that names a residue without a new number is
+removed and returned in `dropped`; a `SITE` record loses only that residue, and a `SHEET` record only
 that strand. It throws `std::invalid_argument`, and leaves the structure as it
 was, when a residue with atoms has no new number, or when two residues of one
 name that were apart would get one number in a model, or where one of them has

@@ -26,9 +26,9 @@ There are no breaking changes.
   the part of it that does, is removed and returned as a `DroppedRecord`. It
   throws `std::invalid_argument` when a residue with atoms has no new number, or
   when two residues of one name that were apart would get one number in a model,
-  or where one of them has HET data. Text, such as a `REMARK` other than 465 and
-  470, unmodeled mmCIF categories and PDB records kept verbatim (other than
-  `HET`) keep the old numbers.
+  or where one of them has HET data. Old numbers stay in text, such as a
+  `REMARK` other than 465 and 470, in unmodeled mmCIF categories and in PDB
+  records kept verbatim (other than `HET`).
 - `io::structure::write_header` (C++) replaces the PDB data pairs and the mmCIF
   block of a molecule, and those of its conformers, with the header of a
   `Structure`, and leaves its atoms, bonds and title alone. A molecule with
