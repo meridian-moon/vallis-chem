@@ -343,13 +343,16 @@ std::invalid_argument residues_meet(const std::string& first, const std::string&
                                  " would both become " + to);
 }
 
+/// The residues with atoms that _pdbx_poly_seq_scheme lists, by "label_asym_id|label_seq_id".
+using ObservedResidues = std::map<std::string, ResidueId>;
+
 /// The renumbering of a Structure that holds copies of the header families and nothing else.
 class HeaderRenumbering {
 public:
     /// \p het_keys gives the new het_key of each residue of the models by its old one, and
-    /// \p observed the positions with atoms that _pdbx_poly_seq_scheme lists (observed_positions).
+    /// \p observed the result of observed_positions, with the old numbers.
     HeaderRenumbering(Structure& header, const ResidueRenumbering& renumbering,
-                      std::map<std::string, std::string> het_keys, std::set<std::string> observed)
+                      std::map<std::string, std::string> het_keys, ObservedResidues observed)
         : s_(header),
           map_(renumbering),
           het_keys_(std::move(het_keys)),
@@ -384,6 +387,7 @@ public:
         WholeRows("_struct_site_gen");
         WholeRows("_pdbx_poly_seq_scheme");
         UnmodelledNumbers();
+        ObservedSchemeRows();
         return std::move(dropped_);
     }
 
@@ -938,12 +942,12 @@ private:
     /// atoms is the depositor's own numbering. The chain does not tell those rows apart, because a
     /// null one is filed for them too.
     void FiledNumbers(const std::string& category, std::size_t index,
-                      const std::set<std::string>& observed = {}) {
+                      const ObservedResidues& observed = {}) {
         const ResidueItems& names = numbered_category(category).residues.at(index);
         const auto rows = s_.extra_items.find(category);
         if (rows == s_.extra_items.end()) return;
         for (auto& [key, items] : rows->second) {
-            const bool has_atoms = observed.count(key.substr(0, key.rfind('|'))) != 0;
+            const bool has_atoms = observed.count(SchemePosition(key)) != 0;
             if (has_atoms || find_item(items, names.chain) == items.end()) continue;
             if (!move_items(items, names, map_)) continue;
             std::vector<const char*> lost = names.codes;
@@ -956,12 +960,45 @@ private:
         }
     }
 
+    /// The start of a row key of _pdbx_poly_seq_scheme that observed_positions gives.
+    static std::string SchemePosition(const std::string& key) {
+        return key.substr(0, key.rfind('|'));
+    }
+
+    /// Removes what is filed for the residues with atoms in _pdbx_poly_seq_scheme and would replace
+    /// a new value. Unlike in the other families, the writer prefers even a filed null there, and
+    /// the reader files the null code of every residue without one. Other numbers filed are the
+    /// depositor's and stay.
+    void ObservedSchemeRows() {
+        const std::string category = "_pdbx_poly_seq_scheme";
+        const auto rows = s_.extra_items.find(category);
+        if (rows == s_.extra_items.end()) return;
+        const ResidueItems& names = numbered_category(category).residues.front();
+        for (auto row = rows->second.begin(); row != rows->second.end();) {
+            FiledItems& items = row->second;
+            const auto residue = observed_.find(SchemePosition(row->first));
+            const std::optional<Position> position =
+                residue == observed_.end() ? std::nullopt : place(map_, residue->second);
+            if (position && position->icode != residue->second.icode) {
+                for (const char* code : names.codes) erase_item(&items, code);
+            }
+            if (position && position->number == 0 && residue->second.seq_num != 0) {
+                for (const char* name : {names.number, names.copy}) {
+                    const auto it = find_item(items, name);
+                    if (it != items.end() && raw_is_null(it->second)) items.erase(it);
+                }
+            }
+            row = items.empty() ? rows->second.erase(row) : std::next(row);
+        }
+        if (rows->second.empty()) s_.extra_items.erase(rows);
+    }
+
     Structure& s_;
     const ResidueRenumbering& map_;
     std::map<std::string, std::string> het_keys_;
     /// The old het_keys of the residues that get each new one.
     std::map<std::string, std::set<std::string>> het_sources_;
-    std::set<std::string> observed_;
+    ObservedResidues observed_;
     std::vector<DroppedRecord> dropped_;
     std::set<std::string> lost_het_;
 };
@@ -992,15 +1029,16 @@ std::vector<Position> model_positions(const Structure& s, const ResidueRenumberi
     return out;
 }
 
-/// "label_asym_id|label_seq_id" of each residue with atoms, the start of its row key in
-/// _pdbx_poly_seq_scheme. The first model's, as for the reader and the writer of that category.
-std::set<std::string> observed_positions(const Structure& s) {
-    std::set<std::string> out;
+/// Each residue with atoms by the start of its row key in _pdbx_poly_seq_scheme. The first model's,
+/// and the first at a position, as for the writer of that category.
+ObservedResidues observed_positions(const Structure& s) {
+    ObservedResidues out;
     if (s.models.empty()) return out;
     for (const Chain& c : s.models[0].chains) {
         for (const Residue& r : c.residues) {
             if (r.label_seq_id)
-                out.insert(compose_key({r.label_asym_id, std::to_string(*r.label_seq_id)}));
+                out.emplace(compose_key({r.label_asym_id, std::to_string(*r.label_seq_id)}),
+                            ResidueId{c.auth_id, r.seq_num, r.icode, r.name});
         }
     }
     return out;

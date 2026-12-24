@@ -43,6 +43,7 @@ struct DroppedRecord {
 /// ``_struct_site`` is for, the third partner of a ``_struct_conn``, and the residues without atoms
 /// in ``_pdbx_poly_seq_scheme``. An ``auth_seq_num`` of that category that differs from the
 /// ``pdb_seq_num`` beside it is the depositor's and stays, unless the residue has no place. The
+/// insertion code filed there for a residue with atoms goes when the residue's code changes. The
 /// fingerprints of Metadata that still matched their residues match them afterwards, so a header
 /// gains no HET or FORMUL record and a molecule no label ids.
 ///
@@ -63,6 +64,9 @@ struct DroppedRecord {
 /// - HELIX and SSBOND serials that counted the records from 1 still do;
 /// - a row of Structure::extra_rows goes when any residue it names has no place. Those of the
 ///   missing atoms of one residue in one model are reported once.
+///
+/// Two residues that the models lack can get one number in REMARK 465 when parts of a chain move
+/// toward each other; both records stay.
 ///
 /// Label ids do not change. Where they were derived from the author numbers
 /// (Metadata::labels_derived), a renumbering that changes the gaps in a chain can make a fresh

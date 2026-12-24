@@ -1408,6 +1408,103 @@ TEST(StructureRenumber, DepositorsNumberOfAnObservedResidueOfABlankChainStays) {
     EXPECT_EQ(filed(s, "_pdbx_poly_seq_scheme", "A|3|SER", "pdb_seq_num"), "105");
 }
 
+TEST(StructureRenumber, SchemeRowGetsTheNewInsertionCode) {
+    // The reader files the null code of a residue with atoms, and the writer prefers a filed null.
+    const std::string category = "_pdbx_poly_seq_scheme";
+    Structure s = read_cif("2rh1");
+    const auto map_of = [](const Structure& from, const ResidueId& old_id,
+                           const ResidueId& new_id) {
+        std::vector<RenumberedResidue> residues;
+        for (const Chain& c : from.models[0].chains) {
+            for (const Residue& r : c.residues) {
+                const ResidueKey key{c.auth_id, r.seq_num, r.icode, r.name, ""};
+                ResidueKey to = key;
+                if (same_residue({c.auth_id, r.seq_num, r.icode, r.name}, old_id)) {
+                    to.number = new_id.seq_num;
+                    to.insertion_code = new_id.icode;
+                }
+                residues.push_back({key, to, !r.het});
+            }
+        }
+        return ResidueRenumbering(std::move(residues));
+    };
+    std::string row; // the row key of residue 31
+    ResidueId plain;
+    for (const Residue& r : s.models[0].chains[0].residues) {
+        if (r.seq_num != 31 || !r.label_seq_id) continue;
+        row = compose_key({r.label_asym_id, std::to_string(*r.label_seq_id), r.name});
+        plain = {"A", 31, ' ', r.name};
+    }
+    ASSERT_TRUE(raw_is_null(filed(s, category, row, "pdb_ins_code"))) << row;
+    const std::string seq_id = row.substr(2, row.rfind('|') - 2);
+    const auto written = [&](const Structure& from, const std::string& item) {
+        std::ostringstream text;
+        write_mmcif_block(from, text);
+        return written_values_of(text.str(), category, item, "seq_id", seq_id);
+    };
+    const ResidueId inserted{"A", 30, 'A', plain.name};
+    EXPECT_EQ(text_of(renumber_residues(s, map_of(s, plain, inserted))), "");
+    EXPECT_EQ(written(s, "pdb_seq_num"), std::set<std::string>{"30"});
+    EXPECT_EQ(written(s, "pdb_ins_code"), std::set<std::string>{"A"});
+    std::ostringstream text;
+    write_mmcif_block(s, text);
+    Structure again = MmcifDocument(text.str(), "w").ReadBlock(0);
+    expect_equal(s, again, "2rh1 with residue 30A");
+
+    EXPECT_EQ(text_of(renumber_residues(again, map_of(again, inserted, plain))), "");
+    EXPECT_EQ(written(again, "pdb_seq_num"), std::set<std::string>{"31"});
+    EXPECT_EQ(written(again, "pdb_ins_code"), std::set<std::string>{"?"});
+}
+
+/// GLY 3, GLY 4A and GLY 5 of chain A with atoms, at the positions 1 to 3 of the entity "A".
+Structure three_observed() {
+    Structure s;
+    s.models.emplace_back();
+    s.models[0].chains.push_back(
+        {"A", {model_residue(3, "GLY"), model_residue(4, "GLY"), model_residue(5, "GLY")}});
+    std::vector<Residue>& residues = s.models[0].chains[0].residues;
+    residues[1].icode = 'A';
+    for (int i = 0; i < 3; ++i) {
+        residues[i].label_asym_id = "A";
+        residues[i].label_seq_id = i + 1;
+    }
+    return s;
+}
+
+TEST(StructureRenumber, FiledCodeOfASchemeRowGoesWithTheOldCode) {
+    // A code of two characters is filed. GLY 4A loses its code, GLY 5 gets one, GLY 3 has none.
+    Structure s = three_observed();
+    s.extra_items["_pdbx_poly_seq_scheme"] = {
+        {"A|1|GLY", {{"auth_seq_num", "71"}, {"pdb_ins_code", "."}}},
+        {"A|2|GLY", {{"auth_seq_num", "72"}, {"pdb_ins_code", "AB"}}},
+        {"A|3|GLY", {{"pdb_ins_code", "?"}}}};
+    const ResidueRenumbering map({{{"A", 3, ' ', "GLY", ""}, {"A", 13, ' ', "GLY", ""}, true},
+                                  {{"A", 4, 'A', "GLY", ""}, {"A", 14, ' ', "GLY", ""}, true},
+                                  {{"A", 5, ' ', "GLY", ""}, {"A", 14, 'B', "GLY", ""}, true}});
+    EXPECT_EQ(text_of(renumber_residues(s, map)), "");
+    // What the depositor gave stays, and a row with nothing filed is not kept.
+    EXPECT_EQ(s.extra_items.at("_pdbx_poly_seq_scheme"),
+              (std::map<std::string, std::vector<std::pair<std::string, std::string>>>{
+                  {"A|1|GLY", {{"auth_seq_num", "71"}, {"pdb_ins_code", "."}}},
+                  {"A|2|GLY", {{"auth_seq_num", "72"}}}}));
+}
+
+TEST(StructureRenumber, FiledNullNumberOfASchemeRowGoesAtZero) {
+    // As for the other families: a filed null number goes only when the number becomes 0.
+    Structure s = three_observed();
+    s.extra_items["_pdbx_poly_seq_scheme"] = {
+        {"A|1|GLY", {{"pdb_seq_num", "?"}, {"auth_seq_num", "."}, {"hetero", "n"}}},
+        {"A|2|GLY", {{"pdb_seq_num", "?"}, {"auth_seq_num", "."}, {"hetero", "n"}}}};
+    const ResidueRenumbering map({{{"A", 3, ' ', "GLY", ""}, {"A", 0, ' ', "GLY", ""}, true},
+                                  {{"A", 4, 'A', "GLY", ""}, {"A", 1, 'A', "GLY", ""}, true},
+                                  {{"A", 5, ' ', "GLY", ""}, {"A", 2, ' ', "GLY", ""}, true}});
+    EXPECT_EQ(text_of(renumber_residues(s, map)), "");
+    EXPECT_EQ(s.extra_items.at("_pdbx_poly_seq_scheme"),
+              (std::map<std::string, std::vector<std::pair<std::string, std::string>>>{
+                  {"A|1|GLY", {{"hetero", "n"}}},
+                  {"A|2|GLY", {{"pdb_seq_num", "?"}, {"auth_seq_num", "."}, {"hetero", "n"}}}}));
+}
+
 TEST(StructureRenumber, WholeRowsOfABlankChainMove) {
     using Rows = std::vector<std::vector<std::string>>;
     Structure s;
