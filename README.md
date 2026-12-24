@@ -890,9 +890,10 @@ Export does not copy fingerprint storage, titles, record indices, float64 and
 int64 descriptor columns or kallisto lists: the Arrow buffers point at the
 batch's memory and keep it alive. A descriptor or kallisto batch packs its
 validity bitmaps, and its bool and string columns, on the first export and
-keeps them for later exports until a row is appended: one bit per row for each
-column with missing values and each bool column, and the text plus 8 bytes per
-row for each string column. `from_arrow` copies.
+keeps them for later exports until a row is appended: one bit per row (per atom
+or bond in a kallisto batch) for each column with missing values and each bool
+column, and the text plus 8 bytes per row for each string column. `from_arrow`
+copies.
 
 Tables written by oefp 0.3 read as plain tables, but `from_arrow` raises on
 them, because they carry `oefp.*` metadata instead of `vallis.*`.

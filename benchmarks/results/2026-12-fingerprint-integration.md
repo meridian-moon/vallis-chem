@@ -632,6 +632,10 @@ batch, and is **met**: 0.02x.
   8 ms of the Mordred first export is the schema JSON, as the 100-row first
   export shows, and is paid once per schema, not once per batch. The rest,
   about 9 ms, is packing (about 61 ms before).
+- The first export of a 100-row batch of 16 columns is no faster: 78 us before
+  against 200 and 86 us after for float and int columns, and 75 us against 77
+  and 93 us for bool and string columns. These are medians of five single calls
+  on a loaded machine, so they show no gain rather than a measured loss.
 - The batch keeps the packed buffers. For the Mordred batch they are at most
   22.8 MB (one bit per value, less the columns without a missing value) beside
   1.6 GB of values and validity bytes.
