@@ -135,6 +135,9 @@ extend-exclude = [
     "python/vallis/chem/_fingerprint.py",
     "python/vallis/chem/_descriptor.py",
     "python/vallis/chem/_similarity.py",
+    # Copied unchanged from oemaestro; linted once ported.
+    "tests/python/io/maestro/test_maestro.py",
+    "tests/python/io/maestro/test_maestro_writer.py",
     "python/vallis/chem/_grid.py",
     "python/vallis/chem/_build_info.py",
     "python/vallis/chem/_sdk",

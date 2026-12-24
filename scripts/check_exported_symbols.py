@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a shared library exports Arrow, Parquet or bundled-dependency symbols.
+"""Fail when a shared library exports symbols of a privately linked dependency.
 
 Usage: ``check_exported_symbols.py <library>``
 
@@ -9,6 +9,9 @@ bind to ours or ours to it. This script lists the library's exported, defined
 symbols with ``nm`` and reports every one that demangles into the ``arrow::`` or
 ``parquet::`` namespaces, or names one of Arrow's bundled dependencies (thrift,
 zstd, lz4, snappy, mimalloc).
+
+maeparser and the Boost it is built against are private for the same reason:
+symbols in the ``schrodinger::`` or ``boost::`` namespaces are reported too.
 
 Exit status: 0 when nothing is exported that should not be, 1 when offenders are
 found (they are listed on standard output), 2 when ``nm`` cannot read the file.
@@ -22,7 +25,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-_NAMESPACE = re.compile(r"\b(?:arrow|parquet)::")
+_NAMESPACE = re.compile(r"\b(?:arrow|parquet|schrodinger|boost)::")
 _DEPENDENCY = re.compile(r"thrift|zstd|lz4|snappy|mimalloc", re.IGNORECASE)
 # mimalloc's C API uses an ``mi_`` prefix rather than its name.
 _MIMALLOC_API = re.compile(r"^_?mi_")
@@ -59,7 +62,7 @@ def exported_symbols(library: Path) -> list[str]:
 
 
 def is_offender(symbol: str) -> bool:
-    """Return whether an exported symbol belongs to Arrow or a bundled dependency.
+    """Return whether an exported symbol belongs to a privately linked dependency.
 
     :param symbol: A demangled symbol name.
     :returns: True when the symbol must not be exported.
@@ -86,11 +89,11 @@ def main(argv: list[str]) -> int:
         return 2
     offenders = [symbol for symbol in symbols if is_offender(symbol)]
     if offenders:
-        print(f"{library} exports {len(offenders)} Arrow or bundled-dependency symbol(s):")
+        print(f"{library} exports {len(offenders)} private-dependency symbol(s):")
         for symbol in offenders:
             print(f"  {symbol}")
         return 1
-    print(f"{library}: {len(symbols)} exported symbol(s), none from Arrow or its dependencies")
+    print(f"{library}: {len(symbols)} exported symbol(s), none from a private dependency")
     return 0
 
 
