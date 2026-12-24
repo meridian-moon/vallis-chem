@@ -4,6 +4,8 @@
 
 ### Breaking
 
+- The `io::ReadStatus` enumerators `Ok`, `EndOfStream` and `RecordError` are
+  now `OK`, `END_OF_STREAM` and `RECORD_ERROR` (C++ only).
 - The `iterator`, `begin`, `end`, `rbegin`, `rend`, `insert` and `erase`
   wrappers are gone from the SWIG vector classes of `_io`, `_health`,
   `_annotation` and `_select` (such as `StringVector.iterator`), which held a

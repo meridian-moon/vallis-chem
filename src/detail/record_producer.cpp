@@ -21,16 +21,16 @@ bool ReaderProducer::Next(ProducedRecord& out) {
     std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMCMolBase());
     io::ReadResult result = reader_->TryReadInto(*mol);
     switch (result.status) {
-        case io::ReadStatus::EndOfStream:
+        case io::ReadStatus::END_OF_STREAM:
             return false;
-        case io::ReadStatus::Ok:
+        case io::ReadStatus::OK:
             out.record_index = reader_->RecordIndex();
             out.title = mol->GetTitle();
             out.mol = std::move(mol);
             out.error.clear();
             out.ends_input = false;
             return true;
-        case io::ReadStatus::RecordError:
+        case io::ReadStatus::RECORD_ERROR:
             out.record_index = reader_->RecordIndex();
             out.title.clear();
             out.mol.reset();

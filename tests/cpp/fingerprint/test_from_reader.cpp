@@ -84,7 +84,7 @@ BuildOptions options(std::size_t threads, std::size_t chunk_size, OnError on_err
 }
 
 /// Replays a fixed list of read results, so parse failures are reachable without
-/// depending on how strict OEChem happens to be. Ok records parse as ethanol,
+/// depending on how strict OEChem happens to be. OK records parse as ethanol,
 /// titled by their position in the script.
 class ScriptedSource : public io::Source {
 public:
@@ -101,7 +101,7 @@ public:
         }
         const std::size_t position = next_++;
         const io::ReadResult& result = script_[position];
-        if (result.status == io::ReadStatus::Ok) {
+        if (result.status == io::ReadStatus::OK) {
             OEChem::OESmilesToMol(mol, "CCO");
             mol.SetTitle("scripted" + std::to_string(position));
         }

@@ -44,7 +44,7 @@ ReadResult Reader::TryReadInto(OEChem::OEMolBase& mol) {
     ReadResult result = source_->TryNext(mol);
     // A failed record is still a record: downstream rows that skip or report
     // it must keep pointing at the right place in the input.
-    if (result.status != ReadStatus::EndOfStream) {
+    if (result.status != ReadStatus::END_OF_STREAM) {
         ++*reported_;
     }
     return result;

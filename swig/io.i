@@ -719,7 +719,7 @@ public:
     ReadResult TryNextForBuild(OEChem::OEMolBase& mol) {
         if (!source_) return read_end();
         ReadResult result = source_->TryNext(mol);
-        if (result.status != ReadStatus::EndOfStream) ++reported_;
+        if (result.status != ReadStatus::END_OF_STREAM) ++reported_;
         return result;
     }
 
@@ -835,16 +835,16 @@ public:
         std::unique_ptr<OEChem::OEMolBase> mol(OEChem::OENewMCMolBase());
         ReadResult result = handle_.TryNextForBuild(*mol);
         switch (result.status) {
-            case ReadStatus::EndOfStream:
+            case ReadStatus::END_OF_STREAM:
                 return false;
-            case ReadStatus::Ok:
+            case ReadStatus::OK:
                 out.record_index = handle_.RecordIndexForBuild();
                 out.title = mol->GetTitle();
                 out.mol = std::move(mol);
                 out.error.clear();
                 out.ends_input = false;
                 return true;
-            case ReadStatus::RecordError:
+            case ReadStatus::RECORD_ERROR:
                 out.record_index = handle_.RecordIndexForBuild();
                 out.title.clear();
                 out.mol.reset();

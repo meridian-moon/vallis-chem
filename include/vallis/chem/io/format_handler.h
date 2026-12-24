@@ -129,10 +129,10 @@ public:
     /// Reads one record, distinguishing end-of-stream from a record failure.
     ///
     /// The default implementation adapts the boolean Next(): it cannot tell the
-    /// two apart, so it reports EndOfStream. Formats that can tell must override
+    /// two apart, so it reports END_OF_STREAM. Formats that can tell must override
     /// this; io's own OEChem-backed source does.
     ///
-    /// On RecordError, mol is left in a cleared state.
+    /// On RECORD_ERROR, mol is left in a cleared state.
     virtual ReadResult TryNext(OEChem::OEMolBase& mol) {
         return Next(mol) ? read_ok() : read_end();
     }

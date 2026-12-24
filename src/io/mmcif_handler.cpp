@@ -93,11 +93,11 @@ bool MmcifSource::Next(OEChem::OEMolBase& mol) {
         return false;
     }
     ReadResult r = ReadRecord(mol);
-    if (r.status == ReadStatus::RecordError) {
+    if (r.status == ReadStatus::RECORD_ERROR) {
         next_failed_ = true;
         OESystem::OEThrow.Warning("%s; reading of '%s' stopped", r.message.c_str(), path_.c_str());
     }
-    return r.status == ReadStatus::Ok;
+    return r.status == ReadStatus::OK;
 }
 
 bool MmcifSource::CanResynchronize() const {

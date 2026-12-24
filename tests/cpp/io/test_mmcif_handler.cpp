@@ -263,10 +263,10 @@ TEST_F(MmcifHandlerTest, BadBlockResynchronizes) {
     EXPECT_FALSE(src->Position().has_value());
     OEChem::OEGraphMol mol;
     auto r1 = src->TryNext(mol);
-    EXPECT_EQ(r1.status, vallis::chem::io::ReadStatus::RecordError);
+    EXPECT_EQ(r1.status, vallis::chem::io::ReadStatus::RECORD_ERROR);
     EXPECT_TRUE(r1.resynchronized);
-    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::Ok);
-    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::EndOfStream);
+    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::OK);
+    EXPECT_EQ(src->TryNext(mol).status, vallis::chem::io::ReadStatus::END_OF_STREAM);
 }
 
 TEST_F(MmcifHandlerTest, BooleanNextStopsAtBadBlockWithWarning) {
