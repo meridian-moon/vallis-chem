@@ -42,7 +42,8 @@ public:
     /// :raises io::FileError: If the file cannot be opened.
     MaestroWriter(const std::string& filename, const maestro::WriterConfig& config);
 
-    /// Constructs a writer for an OpenEye output stream, which must outlive the writer.
+    /// Constructs a writer for an OpenEye output stream, which must outlive the writer and
+    /// stay open until the writer is closed, because Close flushes it to detect write errors.
     ///
     /// :param ofs: An open OpenEye output file stream.
     /// :param mode: WRITE_CREATE (default) or WRITE_APPEND.
