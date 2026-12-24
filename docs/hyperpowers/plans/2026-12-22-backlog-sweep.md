@@ -1150,6 +1150,8 @@ Correction (2026-12-24), decision 34 (SDK withholds unreachable detail headers),
 - [ ] **Step 4: Smoke-run** each script with `--help` and `bench_kernels.py --runs 1` on the 1k SDF (`/Users/johnss51/Data/benchmarks/chembl/chembl_37_first1k.sdf`); expect TSV output with the new column name. `ruff check benchmarks` passes.
 - [ ] **Step 5: Commit** — `bench: share the timing helper with a warm-up run and count cdist pairs`
 
+Correction (2026-12-24), Task 41: `measure` returns a named tuple of the median wall seconds, the median CPU seconds and the item count, because four of the scripts print a CPU column that a wall time and a count alone would have dropped. It also takes an optional `setup` callable that runs untimed before each call. `oefp_baseline.py` gets the same cdist count and column name as `bench_kernels.py`, since rows of the same name are meant to be compared.
+
 ## Stage 9: Documentation site
 
 ### Task 42: Sphinx scaffolding and the C++ API
