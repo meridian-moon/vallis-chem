@@ -42,6 +42,7 @@ add_executable(vallis_chem_io_tests
     maestro/test_design_unit_reader.cpp
     maestro/test_threaded_reader.cpp
     maestro/test_read_status.cpp
+    maestro/test_maestro_handler.cpp
 )
 
 target_link_libraries(vallis_chem_io_tests

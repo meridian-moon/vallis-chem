@@ -343,6 +343,7 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/maestro/maestro_reader.cpp
     src/io/maestro/maestro_writer.cpp
     src/io/maestro/maestro_design_unit_reader.cpp
+    src/io/maestro/maestro_handler.cpp
 )
 
 set(VALLIS_CHEM_health_SOURCES

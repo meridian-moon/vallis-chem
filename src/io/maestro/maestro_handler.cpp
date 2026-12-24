@@ -1,130 +1,165 @@
-/// \file oeio_handler.cpp
-/// \brief oeio format handler plugin for Schrodinger Maestro files.
+/// \file maestro_handler.cpp
+/// \brief MaestroHandler: the built-in io format handler for Maestro files.
 
-#include <oeio/format_handler.h>
-#include <oeio/format_registry.h>
-#include <oeio/read_status.h>
+#include "vallis/chem/io/maestro_handler.h"
 
-#include "oemaestro/OEMaestroReader.h"
-#include "oemaestro/OEMaestroWriter.h"
-#include "oemaestro/Enums.h"
-#include "oemaestro/ReadStatus.h"
+#include <exception>
+#include <string>
 
-#include <oechem.h>
 #include <oesystem.h>
 
-#include <optional>
+#include "vallis/chem/io/exceptions.h"
+#include "vallis/chem/io/format_registry.h"
+#include "vallis/chem/io/oechem_config.h"
+
+namespace vallis::chem::io {
+namespace builtin {
 
 namespace {
 
-class MaestroMolSource : public oeio::MolSource {
-public:
-    MaestroMolSource(const std::string& path, const std::any& config) {
-        OEMaestro::OEMaestroReaderConfig cfg;
-        if (config.has_value()) {
-            try {
-                cfg = std::any_cast<OEMaestro::OEMaestroReaderConfig>(config);
-            } catch (const std::bad_any_cast&) {
-                OESystem::OEThrow.Warning(
-                    "oeio: Maestro reader received unexpected config type; "
-                    "using defaults");
+maestro::ReaderConfig reader_config_from(const std::any& config) {
+    maestro::ReaderConfig cfg;
+    if (!config.has_value()) return cfg;
+    if (const auto* maestro_cfg = std::any_cast<maestro::ReaderConfig>(&config)) {
+        return *maestro_cfg;
+    }
+    // io's Python read() passes an oechem::ReaderConfig whatever the format, so its
+    // fields that mean something to Maestro are honored and the rest ignored.
+    if (const auto* oechem_cfg = std::any_cast<oechem::ReaderConfig>(&config)) {
+        if (oechem_cfg->num_threads != 0) cfg.SetNumThreads(oechem_cfg->num_threads);
+        if (oechem_cfg->conf_test > oechem::CONF_TEST_ABS_CANONICAL) {
+            // The OEChem handler's error for the same value, so both formats fail alike.
+            throw FormatError("io: unknown conf_test value " +
+                              std::to_string(oechem_cfg->conf_test));
+        }
+        cfg.SetConfTest(oechem_cfg->conf_test);
+        return cfg;
+    }
+    OESystem::OEThrow.Warning(
+        "io: Maestro reader received an unexpected config type; using defaults");
+    return cfg;
+}
+
+maestro::WriterConfig writer_config_from(const std::any& config) {
+    // An oechem::WriterConfig, which io's Python write() passes, holds nothing Maestro uses.
+    if (!config.has_value() || std::any_cast<oechem::WriterConfig>(&config) != nullptr) {
+        return {};
+    }
+    if (const auto* maestro_cfg = std::any_cast<maestro::WriterConfig>(&config)) {
+        return *maestro_cfg;
+    }
+    OESystem::OEThrow.Warning(
+        "io: Maestro writer received an unexpected config type; using defaults");
+    return {};
+}
+
+} // namespace
+
+MaestroSource::MaestroSource(const std::string& path, const maestro::ReaderConfig& config)
+    : path_(path), reader_(path, config) {}
+
+bool MaestroSource::Next(OEChem::OEGraphMol& mol) {
+    return Next(static_cast<OEChem::OEMolBase&>(mol));
+}
+
+bool MaestroSource::Next(OEChem::OEMolBase& mol) {
+    if (failed_) {
+        mol.Clear();
+        return false;
+    }
+    const ReadResult result = ReadRecord(mol);
+    if (result.status == ReadStatus::RecordError) {
+        // The warning is the only sign that this false is not the end of the file. A failed
+        // record returns no CT block, so the count is the index of its first one.
+        OESystem::OEThrow.Warning("io: Maestro record %zu in %s could not be read: %s",
+                                  blocks_returned_, path_.c_str(), result.message.c_str());
+    }
+    return result.status == ReadStatus::Ok;
+}
+
+bool MaestroSource::CanResynchronize() const { return false; }
+
+std::optional<std::uint64_t> MaestroSource::Position() { return std::nullopt; }
+
+ReadResult MaestroSource::TryNext(OEChem::OEMolBase& mol) { return ReadRecord(mol); }
+
+ReadResult MaestroSource::ReadRecord(OEChem::OEMolBase& mol) {
+    if (failed_) {
+        mol.Clear();
+        return read_end();
+    }
+    // MaestroReader::Read throws where TryRead would return the error, and saves TryRead's
+    // staging copy; the source clears the molecule itself on failure.
+    try {
+        mol.Clear();
+        bool ok = false;
+        std::size_t blocks = 1;
+        if (auto* mcmol = dynamic_cast<OEChem::OEMCMolBase*>(&mol)) {
+            if (auto* oemol = dynamic_cast<OEChem::OEMol*>(&mol)) {
+                ok = reader_.Read(*oemol);
+            } else {
+                OEChem::OEMol grouped;
+                ok = reader_.Read(grouped);
+                if (ok) OEChem::OECopyMol(*mcmol, grouped);
             }
+            // Each CT block is one conformer of the grouped molecule.
+            blocks = mcmol->NumConfs();
+        } else {
+            ok = reader_.Read(mol);
         }
-        reader_.emplace(path, cfg);
-    }
-
-    bool next(OEChem::OEGraphMol& mol) override {
-        mol.Clear();
-        return reader_->Read(mol);
-    }
-
-    bool next(OEChem::OEMolBase& mol) override {
-        mol.Clear();
-        return reader_->Read(mol);
-    }
-
-    bool can_resynchronize() const override { return reader_->CanResynchronize(); }
-
-    oeio::ReadResult try_next(OEChem::OEMolBase& mol) override {
-        mol.Clear();
-        const OEMaestro::ReadResult result = reader_->TryRead(mol);
-        switch (result.status) {
-            case OEMaestro::ReadStatus::Ok:
-                return oeio::read_ok();
-            case OEMaestro::ReadStatus::EndOfStream:
-                return oeio::read_end();
-            case OEMaestro::ReadStatus::RecordError:
-                return oeio::read_error(result.message, result.resynchronized);
+        if (!ok) {
+            mol.Clear();
+            return read_end();
         }
-        return oeio::read_end();
+        blocks_returned_ += blocks;
+        return read_ok();
+    } catch (const std::exception& e) {
+        failed_ = true;
+        mol.Clear();
+        return read_error(e.what(), false);
     }
+}
 
-private:
-    std::optional<OEMaestro::OEMaestroReader> reader_;
-};
+MaestroSink::MaestroSink(const std::string& path, const maestro::WriterConfig& config)
+    : path_(path), writer_(path, config) {}
 
-class MaestroMolSink : public oeio::MolSink {
-public:
-    MaestroMolSink(const std::string& path, const std::any& config) {
-        OEMaestro::OEMaestroWriterConfig cfg;
-        if (config.has_value()) {
-            try {
-                cfg = std::any_cast<OEMaestro::OEMaestroWriterConfig>(config);
-            } catch (const std::bad_any_cast&) {
-                OESystem::OEThrow.Warning(
-                    "oeio: Maestro writer received unexpected config type; "
-                    "using defaults");
-            }
-        }
-        writer_.emplace(path, cfg);
+bool MaestroSink::Write(const OEChem::OEMolBase& mol) { return writer_.Write(mol); }
+
+void MaestroSink::Close() {
+    try {
+        writer_.Close();
+    } catch (const Error& e) {
+        OESystem::OEThrow.Warning("io: unable to finish writing Maestro file %s: %s", path_.c_str(),
+                                  e.what());
     }
+}
 
-    bool write(const OEChem::OEMolBase& mol) override {
-        return writer_->Write(mol);
-    }
+FormatInfo MaestroHandler::Info() const {
+    return {
+        "Maestro", {".mae.gz", ".maegz", ".mae"}, "Schrodinger Maestro format",
+        true,  // supports_read
+        true,  // supports_write
+        false, // supports_threaded_read
+        false  // supports_threaded_write
+    };
+}
 
-    void close() override {
-        writer_->Close();
-    }
+std::unique_ptr<Source> MaestroHandler::MakeReader(const std::string& path,
+                                                   const std::any& config) const {
+    return std::make_unique<MaestroSource>(path, reader_config_from(config));
+}
 
-private:
-    std::optional<OEMaestro::OEMaestroWriter> writer_;
-};
+std::unique_ptr<Sink> MaestroHandler::MakeWriter(const std::string& path,
+                                                 const std::any& config) const {
+    return std::make_unique<MaestroSink>(path, writer_config_from(config));
+}
 
-class MaestroFormatHandler : public oeio::FormatHandler {
-public:
-    oeio::FormatInfo info() const override {
-        return {
-            "Maestro",
-            {".mae.gz", ".maegz", ".mae"},
-            "Schrodinger Maestro format",
-            true,   // supports_read
-            true,   // supports_write
-            false,  // supports_threaded_read
-            false   // supports_threaded_write
-        };
-    }
+} // namespace builtin
 
-    std::unique_ptr<oeio::MolSource> make_reader(
-        const std::string& path, const std::any& config) const override
-    {
-        return std::make_unique<MaestroMolSource>(path, config);
-    }
+/// Referenced from the io SWIG module so that the linker keeps this object, and with it
+/// the VALLIS_IO_REGISTER_FORMAT static initializer below, in libvallis_chem.
+void force_link_maestro_handler() {}
 
-    std::unique_ptr<oeio::MolSink> make_writer(
-        const std::string& path, const std::any& config) const override
-    {
-        return std::make_unique<MaestroMolSink>(path, config);
-    }
-};
+} // namespace vallis::chem::io
 
-}  // namespace
-
-OEIO_REGISTER_FORMAT(MaestroFormatHandler)
-
-namespace OEMaestro {
-/// Dummy function referenced by the SWIG module to prevent the linker
-/// from stripping oeio_handler.o (and its static OEIO_REGISTER_FORMAT
-/// initializer) from the final shared library.
-void oemaestro_force_link_oeio_handler() {}
-}  // namespace OEMaestro
+VALLIS_IO_REGISTER_FORMAT(vallis::chem::io::builtin::MaestroHandler)

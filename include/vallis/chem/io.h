@@ -10,6 +10,7 @@
 #include "vallis/chem/io/maestro/config.h"
 #include "vallis/chem/io/maestro/tag_converter.h"
 #include "vallis/chem/io/maestro_design_unit_reader.h"
+#include "vallis/chem/io/maestro_handler.h"
 #include "vallis/chem/io/maestro_reader.h"
 #include "vallis/chem/io/maestro_writer.h"
 #include "vallis/chem/io/mol_range.h"
