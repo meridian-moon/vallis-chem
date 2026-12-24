@@ -27,8 +27,6 @@ option(VALLIS_CHEM_BUILD_PYTHON "Build Python bindings" ON)
 option(VALLIS_CHEM_UNIVERSAL2 "Build universal2 binary for macOS" OFF)
 option(VALLIS_CHEM_USE_STABLE_ABI "Use Python stable ABI" ON)
 option(VALLIS_CHEM_BUILD_BENCHMARKS "Build benchmarks" OFF)
-set(VALLIS_CHEM_OECLUSTER_SOURCE_DIR "" CACHE PATH
-    "oecluster source tree for the fingerprint parity benchmark (benchmarks/fingerprint)")
 
 if(APPLE AND VALLIS_CHEM_UNIVERSAL2)
     set(CMAKE_OSX_ARCHITECTURES "x86_64;arm64" CACHE STRING "Build architectures" FORCE)
@@ -95,9 +93,10 @@ if(NOT pegtl_POPULATED)
 endif()
 
 # nanoflann builds its examples and unit tests by default, which would add
-# its tests to this project's ctest run.
-set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+# its tests to this project's ctest run. No FORCE: a parent project that has
+# already set either keeps its choice.
+set(NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "Build nanoflann's examples")
+set(NANOFLANN_BUILD_TESTS OFF CACHE BOOL "Build nanoflann's unit tests")
 FetchContent_Declare(
     nanoflann
     GIT_REPOSITORY https://github.com/jlblancoc/nanoflann.git
@@ -684,7 +683,6 @@ endif()
 # Benchmarks
 if(VALLIS_CHEM_BUILD_BENCHMARKS)
     add_subdirectory(benchmarks/io)
-    add_subdirectory(benchmarks/fingerprint)
 endif()
 
 # Install

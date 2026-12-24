@@ -83,7 +83,11 @@ neither is a dependency.
 - Network access for the first build in a new build directory, which
   downloads Apache Arrow C++ 26.0.1 and compiles it as a static library (this
   takes several minutes). Set `VALLIS_ARROW_PREFIX` to a directory that
-  already holds that build (for example `build/arrow-prefix`) to reuse it.
+  already holds that build (for example `build/arrow-prefix`) to reuse it. The
+  build is reused only when the `vallis-arrow-options.txt` it left there matches
+  what this configure would build (Arrow release, options, compiler versions,
+  macOS deployment target); otherwise Arrow is rebuilt into that directory, and
+  the configure output says why.
 
 ## Install and build
 
@@ -176,7 +180,7 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_BUILD_BENCHMARKS` | OFF | Build the benchmarks |
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
-| `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; an existing build of the pinned version there is reused |
+| `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; a build there is reused when its `vallis-arrow-options.txt` matches, and otherwise replaced |
 
 The `tsan` preset builds the C++ tests with ThreadSanitizer into `build/tsan`
 (`-fsanitize=thread -g`, no Python bindings). Like `debug`, it needs a user

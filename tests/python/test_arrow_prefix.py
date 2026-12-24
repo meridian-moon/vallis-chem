@@ -1,0 +1,145 @@
+"""cmake/VallisArrow.cmake's choice between reusing and rebuilding an Arrow prefix.
+
+These tests only configure, with empty files in place of Arrow's libraries, so
+nothing is downloaded or built.
+"""
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ARROW_MODULE = Path(__file__).resolve().parents[2] / "cmake" / "VallisArrow.cmake"
+OPTIONS_FILE = "vallis-arrow-options.txt"
+
+pytestmark = [
+    pytest.mark.slow,
+    pytest.mark.skipif(shutil.which("cmake") is None, reason="cmake not on PATH"),
+]
+
+
+class Consumer:
+    """A scratch project that includes VallisArrow.cmake."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.prefix = root / "prefix"
+        (root / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.26)\n"
+            "project(consumer LANGUAGES CXX)\n"
+            f'include("{ARROW_MODULE.as_posix()}")\n'
+            'file(WRITE "${CMAKE_BINARY_DIR}/version.txt" "${VALLIS_ARROW_VERSION}")\n'
+            "foreach(_lib IN ITEMS arrow parquet bundled)\n"
+            '    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/$<CONFIG>/${_lib}.txt"\n'
+            '         CONTENT "$<TARGET_PROPERTY:VallisArrow::${_lib},IMPORTED_LOCATION>")\n'
+            "endforeach()\n"
+        )
+
+    def configure(self, build: str = "b") -> str:
+        """Configure into ``build`` and return the line that states the choice."""
+        result = subprocess.run(
+            [
+                "cmake", "-S", str(self.root), "-B", str(self.root / build),
+                f"-DVALLIS_ARROW_PREFIX={self.prefix.as_posix()}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        [line] = [
+            line for line in result.stdout.splitlines()
+            if line.startswith("-- Arrow ") and self.prefix.as_posix() in line
+        ]
+        return line
+
+    def wanted_options(self, build: str = "b") -> Path:
+        """Return the options file a build in ``build`` would install."""
+        return self.root / build / "_deps" / "arrow" / OPTIONS_FILE
+
+    def stamp(self, step: str) -> Path:
+        """Return the stamp ExternalProject leaves when ``step`` is done."""
+        stamps = self.root / "b" / "_deps" / "arrow" / "src" / "vallis_arrow_ep-stamp"
+        return stamps / f"vallis_arrow_ep-{step}"
+
+    def install_fake_arrow(self) -> None:
+        """Fill the prefix with what the pinned version's build would install."""
+        build = self.root / "b"
+        for location in build.rglob("*.txt"):
+            if location.stem in {"arrow", "parquet", "bundled"}:
+                library = Path(location.read_text())
+                library.parent.mkdir(parents=True, exist_ok=True)
+                library.touch()
+        config = self.prefix / "lib" / "cmake" / "Arrow"
+        config.mkdir(parents=True)
+        version = (build / "version.txt").read_text()
+        (config / "ArrowConfigVersion.cmake").write_text(f'set(PACKAGE_VERSION "{version}")\n')
+        shutil.copy(self.wanted_options(), self.prefix)
+
+
+@pytest.fixture
+def consumer(tmp_path):
+    """Return a scratch project whose prefix holds a matching fake Arrow."""
+    project = Consumer(tmp_path)
+    assert "building into" in project.configure()
+    project.install_fake_arrow()
+    return project
+
+
+def test_matching_prefix_is_reused_from_any_build_tree(consumer):
+    assert "using the build in" in consumer.configure()
+    assert "using the build in" in consumer.configure("other")
+
+
+def test_options_file_names_no_directory(consumer):
+    options = consumer.wanted_options().read_text()
+    assert consumer.root.as_posix() not in options
+    lines = options.splitlines()
+    assert lines == sorted(lines)
+    keys = {line.partition("=")[0] for line in lines}
+    assert keys >= {
+        "ARROW_TAG", "ARROW_PARQUET", "CMAKE_CXX_COMPILER_ID", "CMAKE_CXX_COMPILER_VERSION",
+        "CMAKE_C_COMPILER_ID", "CMAKE_C_COMPILER_VERSION", "CMAKE_SYSTEM_PROCESSOR",
+    }
+    assert not keys & {"CMAKE_CXX_COMPILER", "CMAKE_C_COMPILER", "CMAKE_INSTALL_PREFIX"}
+
+
+def test_prefix_without_an_options_file_is_rebuilt(consumer):
+    (consumer.prefix / OPTIONS_FILE).unlink()
+    line = consumer.configure()
+    assert "building into" in line
+    assert f"no {OPTIONS_FILE}" in line
+
+
+def test_prefix_with_other_options_is_rebuilt_and_they_are_named(consumer):
+    options = consumer.prefix / OPTIONS_FILE
+    options.write_text(options.read_text().replace("ARROW_WITH_LZ4=ON", "ARROW_WITH_LZ4=OFF"))
+    line = consumer.configure()
+    assert "building into" in line
+    assert "ARROW_WITH_LZ4=OFF" in line
+    assert "ARROW_WITH_LZ4=ON" in line
+    assert "ARROW_WITH_ZSTD" not in line
+
+
+@pytest.mark.parametrize("stale", [True, False], ids=["other options", "no options file"])
+def test_rejected_prefix_undoes_a_finished_build(consumer, stale):
+    """ExternalProject would otherwise take its own stamps for a finished build."""
+    options = consumer.prefix / OPTIONS_FILE
+    if stale:
+        options.write_text("ARROW_TAG=other\n")
+    else:
+        options.unlink()
+    consumer.stamp("discard_previous").touch()
+    consumer.stamp("install").touch()
+    consumer.configure()
+    assert not consumer.stamp("discard_previous").exists()
+    assert not consumer.stamp("install").exists()
+
+
+def test_interrupted_build_is_resumed(consumer):
+    """A rebuild that has started but not installed keeps what it has compiled."""
+    (consumer.prefix / OPTIONS_FILE).unlink()
+    consumer.stamp("discard_previous").touch()
+    consumer.configure()
+    assert consumer.stamp("discard_previous").exists()

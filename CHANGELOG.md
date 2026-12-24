@@ -120,6 +120,18 @@
   column.
 - `AtomBatch::ToArrow` and `BondBatch::ToArrow` throw `std::invalid_argument`
   for a batch that was moved from, instead of dereferencing a null schema.
+- An Arrow build in `VALLIS_ARROW_PREFIX` is reused only when it was built with
+  the same Arrow release, options, compiler versions and macOS deployment target,
+  which each build now records there in `vallis-arrow-options.txt`. The version
+  alone used to decide, so a change of build options kept the old build. An
+  existing prefix has no such file, so the first build after this change rebuilds
+  Arrow into it once; the configure output says why a prefix is rebuilt.
+- The CMake option `VALLIS_CHEM_OECLUSTER_SOURCE_DIR` is gone, with the oecluster
+  parity benchmark it was for, which no longer compiled.
+  `VALLIS_CHEM_BUILD_BENCHMARKS` still builds the io benchmarks.
+- A project that adds vallis-chem with `add_subdirectory` keeps the values it
+  has set for `NANOFLANN_BUILD_TESTS` and `NANOFLANN_BUILD_EXAMPLES`. Both still
+  default to `OFF`.
 
 ### Fixed
 

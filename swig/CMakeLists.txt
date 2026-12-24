@@ -175,6 +175,15 @@ set_target_properties(_annotation_python PROPERTIES
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
+# openeye_add_swig_module writes _build_info.py at configure time but copies it
+# beside an extension only when that extension links, so a configure that changes
+# nothing else would leave the editable copy stale.
+if(NOT SKBUILD)
+    file(MAKE_DIRECTORY "${VALLIS_CHEM_PYTHON_OUTPUT_DIR}")
+    file(COPY_FILE "${CMAKE_CURRENT_BINARY_DIR}/_build_info.py"
+        "${VALLIS_CHEM_PYTHON_OUTPUT_DIR}/_build_info.py" ONLY_IF_DIFFERENT)
+endif()
+
 # Wheel contents. The proxies are installed from the build tree under their
 # final names; the editable copies in python/vallis/chem are not used.
 install(TARGETS _io_python _health_python _select_python _annotation_python
