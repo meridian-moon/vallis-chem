@@ -1221,6 +1221,8 @@ Correction (2026-12-24), Task 43: with `:undoc-members:` off, a class without a 
 - [ ] **Step 2: Implement**; **Step 3: run** `npm test` and `npm run build`; expect PASS and a build.
 - [ ] **Step 4: Bump** with vrzn (`vrzn bump minor -y`, 0.4.0 → 0.5.0) and commit — `feat: load every alternate location when allAltLocs is set`
 
+Correction (2026-12-24), Task 44: the precondition fails. 2bb887b is on `feat/host-api`, 16 commits ahead of where `master` left it, and `master` has neither the `frames` option nor version 0.4.0. The human partner chose to branch `alt-loc-option` from 2bb887b, not from `master`; `feat/host-api` and `master` stay as they are.
+
 ### Task 45: cnotebook passes the alternate-location option
 
 **Risk tier:** standard — viewer payload in another repository
@@ -1255,6 +1257,8 @@ Correction (2026-12-24), Task 43: with `:undoc-members:` off, a class without a 
 - [ ] **Step 1: Stop and ask** your human partner for approval, showing both branches' `git log --oneline master..` and the version numbers, and asking how cnotebook is published. Do nothing further without an explicit yes.
 - [ ] **Step 2: With approval**: in 3dmol-js-gui merge `alt-loc-option` into `master` locally, push `master` and a `v0.5.0` tag; remove the `3dmol-js-gui-alt-loc` worktree. In cnotebook, merge `all-alt-locs` into `master` locally and push.
 - [ ] **Step 3: Publish** cnotebook 5.3.0 the way your human partner said; confirm with `pip index versions cnotebook` (or the PyPI JSON API) that 5.3.0 is listed.
+
+Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/host-api` (Task 44), so merging it into `master` also brings the 16 host API commits. Step 1 asks how to publish the viewer commit: merge everything into `master`, or push only the branch that cnotebook's submodule pins. `master` also has e555cb9, which the branch lacks.
 
 ### Task 47: Draw findings on every alternate location in `show_3d`
 
