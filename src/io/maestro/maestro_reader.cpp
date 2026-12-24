@@ -1,341 +1,362 @@
-#include "oemaestro/OEMaestroReader.h"
-#include "oemaestro/MaestroReader.h"
-#include "oemaestro/MolConverter.h"
-#include "oemaestro/StreamAdapter.h"
-#include "oemaestro/Error.h"
-#include "oemaestro/BoundedQueue.h"
-#include "oemaestro/ReadStatus.h"
-#include <thread>
-#include <map>
-#include <variant>
-#include <stdexcept>
+#include "vallis/chem/io/maestro_reader.h"
+
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <istream>
+#include <map>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <variant>
+#include <vector>
 
-namespace OEMaestro {
+#include "bounded_queue.h"
+#include "converter.h"
+#include "ct_reader.h"
+#include "mol.h"
+#include "streams.h"
+#include "vallis/chem/io/exceptions.h"
+#include "vallis/chem/io/oechem_config.h"
 
-struct OEMaestroReader::Impl {
-    std::unique_ptr<OEPlatform::oeifstream> owned_ifs_;
-    std::unique_ptr<MaestroReader> reader;
-    MolConverter converter;
+namespace vallis::chem::io {
+
+namespace {
+
+using maestro::detail::BoundedQueue;
+using maestro::detail::Converter;
+using maestro::detail::CtReader;
+
+// The five conformer tests io's OEChem handler offers, by the same constants.
+std::unique_ptr<OEChem::OEConfTestBase> make_conf_test(const unsigned int conf_test) {
+    switch (conf_test) {
+        case oechem::CONF_TEST_DEFAULT:
+            return std::make_unique<OEChem::OEDefaultConfTest>();
+        case oechem::CONF_TEST_OMEGA:
+            return std::make_unique<OEChem::OEOmegaConfTest>();
+        case oechem::CONF_TEST_ABSOLUTE:
+            return std::make_unique<OEChem::OEAbsoluteConfTest>();
+        case oechem::CONF_TEST_ISOMERIC:
+            return std::make_unique<OEChem::OEIsomericConfTest>();
+        case oechem::CONF_TEST_ABS_CANONICAL:
+            return std::make_unique<OEChem::OEAbsCanonicalConfTest>();
+        default:
+            // ReaderConfig::SetConfTest refuses anything else, so this is unreachable
+            // through the public API.
+            throw std::invalid_argument("io: unknown conformer test " + std::to_string(conf_test));
+    }
+}
+
+maestro::ReaderConfig with_at_least_one_thread(maestro::ReaderConfig config) {
+    if (config.GetNumThreads() == 0) {
+        config.SetNumThreads(1);
+    }
+    return config;
+}
+
+// An unopened oeifstream would otherwise read as an empty file.
+std::shared_ptr<std::istream> open_input(OEPlatform::oeifstream& ifs) {
+    if (ifs.fd() < 0) {
+        throw FileError("io: cannot read Maestro input: the stream is not open");
+    }
+    return maestro::detail::make_input_stream(ifs);
+}
+
+} // namespace
+
+struct MaestroReader::Impl {
+    // A converted molecule, or the error that parsing or converting its CT block raised.
+    // OEMol has no move constructor, so it travels through the queues by pointer.
+    using Converted = std::variant<std::unique_ptr<OEChem::OEMol>, std::exception_ptr>;
+    using InputItem = std::pair<std::uint64_t, maestro::detail::Mol>;
+    using OutputItem = std::pair<std::uint64_t, Converted>;
+
+    maestro::ReaderConfig config;
+    CtReader reader;
+    Converter converter;
     std::unique_ptr<OEChem::OEConfTestBase> conf_test;
     OEChem::OEMol pending_mol;
     bool has_pending = false;
-    MaestroMol maestro_buf;
+    maestro::detail::Mol maestro_buf;
 
     // Terminal-state latch for TryRead. Set when a RecordError occurs; causes
     // subsequent TryRead calls to return EndOfStream immediately without
     // consulting the underlying reader. The throwing/boolean Read path does
-    // not consult this latch (backward compatibility isolation).
-    bool failed_ = false;
+    // not consult this latch.
+    bool failed = false;
 
-    unsigned int num_threads_ = 1;
+    // With more than one thread: one producer parses CT blocks in file order into
+    // input_queue, num_threads - 1 workers convert them into output_queue in any
+    // order, and the caller's thread restores file order through reorder_buf.
+    std::unique_ptr<BoundedQueue<InputItem>> input_queue;
+    std::unique_ptr<BoundedQueue<OutputItem>> output_queue;
+    std::thread producer;
+    std::vector<std::thread> workers;
+    std::atomic<bool> stopping{false};
+    std::atomic<unsigned int> active_workers{0};
+    std::map<std::uint64_t, Converted> reorder_buf;
+    std::uint64_t next_seq = 0;
 
-    // Threading infrastructure (only used when num_threads_ > 1)
-    using InputItem = std::pair<uint64_t, MaestroMol>;
-    using OutputItem = std::pair<uint64_t, std::variant<OEChem::OEMol, std::exception_ptr>>;
-
-    std::unique_ptr<BoundedQueue<InputItem>> input_queue_;
-    std::unique_ptr<BoundedQueue<OutputItem>> output_queue_;
-    std::thread producer_;
-    std::vector<std::thread> workers_;
-    std::map<uint64_t, std::variant<OEChem::OEMol, std::exception_ptr>> reorder_buf_;
-    uint64_t next_seq_ = 0;
-    std::shared_ptr<std::atomic<unsigned int>> active_workers_;
-
-    Impl(const std::string& filename, OEMaestroReaderConfig config)
-        : converter(config.GetTags(), config.GetPerception()),
-          conf_test(std::make_unique<OEChem::OEDefaultConfTest>()),
-          num_threads_((config.GetNumThreads() == 0) ? 1 : config.GetNumThreads()) {
-        if (is_gzip_filename(filename)) {
-            reader = std::make_unique<MaestroReader>(make_gzip_istream(filename));
-        } else {
-            owned_ifs_ = std::make_unique<OEPlatform::oeifstream>(filename);
-            reader = std::make_unique<MaestroReader>(make_maeparser_stream(*owned_ifs_));
-        }
-        if (num_threads_ > 1) StartThreads();  // NOLINT(readability-simplify-boolean-expr)
+    Impl(const std::string& filename, const maestro::ReaderConfig& cfg)
+        : config(with_at_least_one_thread(cfg)),
+          reader(filename),
+          converter(config.GetTags(), config.GetPerception()),
+          conf_test(make_conf_test(config.GetConfTest())) {
+        StartThreads();
     }
 
-    Impl(OEPlatform::oeifstream& ifs, OEMaestroReaderConfig config)
-        : converter(config.GetTags(), config.GetPerception()),
-          conf_test(std::make_unique<OEChem::OEDefaultConfTest>()),
-          num_threads_((config.GetNumThreads() == 0) ? 1 : config.GetNumThreads()) {
-        reader = std::make_unique<MaestroReader>(make_maeparser_stream(ifs));
-        if (num_threads_ > 1) StartThreads();  // NOLINT(readability-simplify-boolean-expr)
+    Impl(OEPlatform::oeifstream& ifs, const maestro::ReaderConfig& cfg)
+        : config(with_at_least_one_thread(cfg)),
+          reader(open_input(ifs)),
+          converter(config.GetTags(), config.GetPerception()),
+          conf_test(make_conf_test(config.GetConfTest())) {
+        StartThreads();
     }
 
-    ~Impl() {
-        if (num_threads_ > 1) StopThreads();  // NOLINT(readability-simplify-boolean-expr)
-    }
+    // The threads use this object; it must not be destroyed while they run.
+    ~Impl() { StopThreads(); }
+
+    Impl(const Impl&) = delete;
+    Impl& operator=(const Impl&) = delete;
+    Impl(Impl&&) = delete;
+    Impl& operator=(Impl&&) = delete;
+
+    [[nodiscard]] bool Threaded() const { return config.GetNumThreads() > 1; }
 
     void StartThreads() {
-        size_t cap = 2 * num_threads_;
-        input_queue_ = std::make_unique<BoundedQueue<InputItem>>(cap);
-        output_queue_ = std::make_unique<BoundedQueue<OutputItem>>(cap);
-        unsigned int num_workers = num_threads_ - 1;
-        active_workers_ = std::make_shared<std::atomic<unsigned int>>(num_workers);
-
-        producer_ = std::thread([this] {
-            uint64_t seq = 0;
-            MaestroMol buf;
-            try {
-                while (reader->Read(buf)) {
-                    if (!input_queue_->Push({seq++, std::move(buf)})) break;
-                    buf = MaestroMol{};
-                }
-            } catch (...) {
-                output_queue_->Push({seq, std::current_exception()});
+        if (!Threaded()) return;
+        // Twice the thread count keeps every worker busy without holding a large part
+        // of the file in memory.
+        const std::size_t capacity = 2 * static_cast<std::size_t>(config.GetNumThreads());
+        input_queue = std::make_unique<BoundedQueue<InputItem>>(capacity);
+        output_queue = std::make_unique<BoundedQueue<OutputItem>>(capacity);
+        const unsigned int num_workers = config.GetNumThreads() - 1;
+        active_workers = num_workers;
+        try {
+            producer = std::thread([this] { Produce(); });
+            for (unsigned int i = 0; i < num_workers; ++i) {
+                workers.emplace_back([this] { Work(); });
             }
-            input_queue_->Close();
-        });
-
-        OEMaestroTag tags = converter.GetTagFormat();          // NOLINT -- captured by lambda below
-        OEMaestroPerception perception = converter.GetPerception();  // NOLINT -- captured by lambda below
-        auto active = active_workers_;
-        auto* out_q = output_queue_.get();  // NOLINT -- captured by lambda below
-        for (unsigned int i = 0; i < num_workers; i++) {
-            workers_.emplace_back([this, tags, perception, active, out_q] {
-                const MolConverter local_converter(tags, perception);
-                while (auto item = input_queue_->Pop()) {
-                    auto& [seq, maestro_mol] = *item;
-                    try {
-                        OEChem::OEMol mol;
-                        local_converter.ConvertToOE(mol, maestro_mol);
-                        out_q->Push({seq, std::move(mol)});
-                    } catch (...) {
-                        out_q->Push({seq, std::current_exception()});
-                    }
-                }
-                if (active->fetch_sub(1) == 1) {
-                    out_q->Close();
-                }
-            });
+        } catch (...) {
+            // The destructor does not run for a constructor that throws, and a joinable
+            // std::thread would terminate the process when destroyed.
+            StopThreads();
+            throw;
         }
     }
 
+    // Shutdown works wherever each thread is blocked: Close wakes a producer waiting
+    // for room in input_queue and a worker waiting for room in output_queue (their
+    // Push fails), and a worker waiting for input (its Pop returns nothing). stopping
+    // keeps the producer from parsing, and workers from converting, any further block.
+    // A producer inside CtReader::Read finishes that one block first.
     void StopThreads() {
-        input_queue_->Close();
-        output_queue_->Close();
-        if (producer_.joinable()) producer_.join();
-        for (auto& w : workers_) {
-            if (w.joinable()) w.join();
+        stopping = true;
+        if (input_queue) input_queue->Close();
+        if (output_queue) output_queue->Close();
+        if (producer.joinable()) producer.join();
+        for (auto& worker : workers) {
+            if (worker.joinable()) worker.join();
         }
     }
 
-    bool ReadThreaded(OEChem::OEMol& mol) {
-        while (true) {
-            auto it = reorder_buf_.find(next_seq_);
-            if (it != reorder_buf_.end()) {
-                auto& val = it->second;
-                if (std::holds_alternative<std::exception_ptr>(val)) {
-                    auto eptr = std::get<std::exception_ptr>(val);
-                    reorder_buf_.erase(it);
-                    next_seq_++;
-                    std::rethrow_exception(eptr);
-                }
-                mol = std::get<OEChem::OEMol>(val);
-                reorder_buf_.erase(it);
-                next_seq_++;
-                return true;
+    void Produce() {
+        std::uint64_t seq = 0;
+        try {
+            maestro::detail::Mol buf;
+            while (!stopping && reader.Read(buf)) {
+                if (!input_queue->Push({seq++, std::move(buf)})) break;
+                buf = maestro::detail::Mol{};
             }
-            auto item = output_queue_->Pop();
-            if (!item) return false;
-            auto& [seq, val] = *item;
-            if (seq == next_seq_) {
-                if (std::holds_alternative<std::exception_ptr>(val)) {
-                    next_seq_++;
-                    std::rethrow_exception(std::get<std::exception_ptr>(val));
-                }
-                mol = std::get<OEChem::OEMol>(val);
-                next_seq_++;
-                return true;
-            }
-            reorder_buf_.emplace(seq, std::move(val));
+        } catch (...) {
+            // The error takes the failed block's place in file order, so the caller
+            // gets every molecule before it first.
+            output_queue->Push({seq, std::current_exception()});
         }
+        input_queue->Close();
+    }
+
+    void Work() {
+        const Converter local_converter(config.GetTags(), config.GetPerception());
+        while (!stopping) {
+            auto item = input_queue->Pop();
+            if (!item) break;
+            auto& [seq, maestro_mol] = *item;
+            try {
+                auto mol = std::make_unique<OEChem::OEMol>();
+                local_converter.ConvertToOE(*mol, maestro_mol);
+                output_queue->Push({seq, std::move(mol)});
+            } catch (...) {
+                output_queue->Push({seq, std::current_exception()});
+            }
+        }
+        // The last worker out ends the output; the producer has closed the input by then.
+        if (active_workers.fetch_sub(1) == 1) {
+            output_queue->Close();
+        }
+    }
+
+    // The next converted molecule in file order, or null at end of file.
+    std::unique_ptr<OEChem::OEMol> NextThreaded() {
+        while (true) {
+            auto it = reorder_buf.find(next_seq);
+            if (it != reorder_buf.end()) {
+                Converted value = std::move(it->second);
+                reorder_buf.erase(it);
+                ++next_seq;
+                return Unwrap(value);
+            }
+            auto item = output_queue->Pop();
+            if (!item) return nullptr;
+            if (item->first == next_seq) {
+                ++next_seq;
+                return Unwrap(item->second);
+            }
+            reorder_buf.emplace(item->first, std::move(item->second));
+        }
+    }
+
+    static std::unique_ptr<OEChem::OEMol> Unwrap(Converted& value) {
+        if (auto* error = std::get_if<std::exception_ptr>(&value)) {
+            std::rethrow_exception(*error);
+        }
+        return std::move(std::get<std::unique_ptr<OEChem::OEMol>>(value));
+    }
+
+    // Reads the next CT block into mol. A template so that the copy out of the threaded
+    // path assigns between the caller's concrete type and OEMol.
+    template <typename MolType>
+    bool NextBlock(MolType& mol) {
+        if (Threaded()) {
+            const auto next = NextThreaded();
+            if (!next) return false;
+            mol = *next;
+            return true;
+        }
+        if (!reader.Read(maestro_buf)) return false;
+        converter.ConvertToOE(mol, maestro_buf);
+        return true;
     }
 
     bool Read(OEChem::OEMol& mol) {
-        if (num_threads_ > 1) {
-            if (!conf_test->HasCompareMols()) {
-                return ReadThreaded(mol);
-            }
-            // Conformer grouping (post-reorder on main thread)
-            if (has_pending) {
-                mol = pending_mol;  // NOLINT(performance-move-const-arg) OEMol has no move operator
-                has_pending = false;
-            } else {
-                if (!ReadThreaded(mol)) return false;
-            }
-            while (true) {
-                OEChem::OEMol next;
-                if (!ReadThreaded(next)) break;
-                if (conf_test->CompareMols(mol, next)) {
-                    conf_test->CombineMols(mol, next);
-                } else {
-                    pending_mol = next;  // OEMol has no move operator
-                    has_pending = true;
-                    return true;
-                }
-            }
-            return true;
-        }
-
-        // Sequential path (unchanged)
         if (!conf_test->HasCompareMols()) {
-            if (!reader->Read(maestro_buf))
-                return false;
-            converter.ConvertToOE(mol, maestro_buf);
-            return true;
+            return NextBlock(mol);
         }
-
         if (has_pending) {
             mol = pending_mol;
             has_pending = false;
-        } else {
-            if (!reader->Read(maestro_buf))
-                return false;
-            converter.ConvertToOE(mol, maestro_buf);
+        } else if (!NextBlock(mol)) {
+            return false;
         }
-
-        while (reader->Read(maestro_buf)) {
-            pending_mol = OEChem::OEMol();
-            converter.ConvertToOE(pending_mol, maestro_buf);
-            if (conf_test->CompareMols(mol, pending_mol)) {
-                conf_test->CombineMols(mol, pending_mol);
-            } else {
+        // Read ahead until a CT block is not a conformer of mol. That block starts the
+        // next molecule; end of file ends this one, which is still returned.
+        OEChem::OEMol next;
+        while (NextBlock(next)) {
+            if (!conf_test->CompareMols(mol, next)) {
+                pending_mol = next;
                 has_pending = true;
                 return true;
             }
+            conf_test->CombineMols(mol, next);
         }
         return true;
     }
+
+    bool Read(OEChem::OEMolBase& mol) {
+        // A block a grouped Read(OEMol&) read ahead is the next one in the file.
+        if (has_pending) {
+            mol = pending_mol;
+            has_pending = false;
+            return true;
+        }
+        return NextBlock(mol);
+    }
+
+    // Stages through a local so that failure never contaminates the caller's molecule.
+    // Cost: one molecule copy per successful read, paid for correctness.
+    //
+    // The try/catch covers only the read into the local, not the final copy into mol.
+    // If that copy throws, the exception propagates, consistent with the documented
+    // contract ("TryRead converts parse and I/O errors, not foreign throws"); failed
+    // stays false, so the stream is not falsely reported as terminal.
+    template <typename Staging, typename MolType>
+    ReadResult TryRead(MolType& mol) {
+        if (failed) {
+            return read_end();
+        }
+        Staging staged;
+        bool ok = false;
+        try {
+            ok = Read(static_cast<MolType&>(staged));
+        } catch (const std::exception& e) {
+            failed = true;
+            return read_error(e.what(), false);
+        }
+        if (!ok) {
+            return read_end();
+        }
+        mol = staged;
+        return read_ok();
+    }
 };
 
-OEMaestroReader::OEMaestroReader(const std::string& filename,
-                                 OEMaestroReaderConfig config)
+MaestroReader::MaestroReader(const std::string& filename, maestro::ReaderConfig config)
     : pimpl_(std::make_unique<Impl>(filename, config)) {}
 
-OEMaestroReader::OEMaestroReader(OEPlatform::oeifstream& ifs,
-                                 OEMaestroReaderConfig config)
+MaestroReader::MaestroReader(OEPlatform::oeifstream& ifs, maestro::ReaderConfig config)
     : pimpl_(std::make_unique<Impl>(ifs, config)) {}
 
-bool OEMaestroReader::Read(OEChem::OEMol& mol) {
-    return pimpl_->Read(mol);
+MaestroReader::~MaestroReader() = default;
+MaestroReader::MaestroReader(MaestroReader&&) noexcept = default;
+MaestroReader& MaestroReader::operator=(MaestroReader&&) noexcept = default;
+
+bool MaestroReader::Read(OEChem::OEMol& mol) { return pimpl_->Read(mol); }
+
+bool MaestroReader::Read(OEChem::OEMolBase& mol) { return pimpl_->Read(mol); }
+
+ReadResult MaestroReader::TryRead(OEChem::OEMol& mol) {
+    return pimpl_->TryRead<OEChem::OEMol>(mol);
 }
 
-bool OEMaestroReader::Read(OEChem::OEMolBase& mol) {
-    if (pimpl_->num_threads_ > 1) {
-        OEChem::OEMol temp;
-        if (!pimpl_->ReadThreaded(temp)) return false;
-        mol = temp;
-        return true;
-    }
-    // Sequential path
-    if (pimpl_->has_pending) {
-        mol = pimpl_->pending_mol;
-        pimpl_->has_pending = false;
-        return true;
-    }
-    if (!pimpl_->reader->Read(pimpl_->maestro_buf))
-        return false;
-    pimpl_->converter.ConvertToOE(mol, pimpl_->maestro_buf);
-    return true;
+ReadResult MaestroReader::TryRead(OEChem::OEMolBase& mol) {
+    // OEGraphMol keeps the overload's one-block-per-molecule reading.
+    return pimpl_->TryRead<OEChem::OEGraphMol>(mol);
 }
 
-void OEMaestroReader::SetConfTest(OEChem::OEConfTestBase* conf_test) {
-    if (conf_test) {
-        pimpl_->conf_test.reset(conf_test);
-    } else {
-        pimpl_->conf_test = std::make_unique<OEChem::OEDefaultConfTest>();
-    }
-}
+bool MaestroReader::CanResynchronize() const { return false; }
 
-OEMaestroPerception OEMaestroReader::GetPerception() const {
+maestro::Perception MaestroReader::GetPerception() const {
     return pimpl_->converter.GetPerception();
 }
 
-OEMaestroTag OEMaestroReader::GetTagFormat() const {
-    return pimpl_->converter.GetTagFormat();
+maestro::Tag MaestroReader::GetTagFormat() const { return pimpl_->converter.GetTagFormat(); }
+
+maestro::ReaderConfig MaestroReader::GetConfig() const { return pimpl_->config; }
+
+MaestroReader read_maestro(const std::string& filename, maestro::ReaderConfig config) {
+    return MaestroReader(filename, config);
 }
 
-OEMaestroReaderConfig OEMaestroReader::GetConfig() const {
-    return OEMaestroReaderConfig(pimpl_->converter.GetTagFormat(),  // NOLINT(modernize-return-braced-init-list)
-                                pimpl_->converter.GetPerception(), pimpl_->num_threads_);
+MaestroReader read_maestro(OEPlatform::oeifstream& ifs, maestro::ReaderConfig config) {
+    return MaestroReader(ifs, config);
 }
 
-
-ReadResult OEMaestroReader::TryRead(OEChem::OEMol& mol) {
-    // Stage through a local temporary so that failure never contaminates the
-    // caller's mol. Cost: one molecule copy per successful read, paid for
-    // correctness (imports are per-record and I/O-bound, so correctness wins).
-    //
-    // The try/catch covers ONLY Read(temp), not the final mol=temp commit.
-    // If the destination copy throws (allocation failure, a throwing copy path),
-    // that exception propagates — consistent with the documented contract
-    // ("TryRead converts parse and I/O errors, not foreign throws"). The record
-    // was already consumed from the stream, so it is lost, but the stream itself
-    // remains readable (failed_ is NOT set, so no false terminal state).
-    // The caller's molecule state after a copy failure is defined by OEChem's
-    // assignment semantics, not by TryRead.
-    if (pimpl_->failed_) {
-        return ReadResult{ReadStatus::EndOfStream, {}, false};
-    }
-    OEChem::OEMol temp;
-    bool ok = false;
-    try {
-        ok = Read(temp);
-    } catch (const OEMaestroError& e) {
-        pimpl_->failed_ = true;
-        return ReadResult{ReadStatus::RecordError, e.what(), false};
-    } catch (const std::exception& e) {
-        pimpl_->failed_ = true;
-        return ReadResult{ReadStatus::RecordError, e.what(), false};
-    }
-    // Commit the staged read AFTER the catch block so a copy failure cannot
-    // masquerade as a record problem (it propagates; failed_ stays false).
-    if (ok) {
-        mol = temp;
-        return ReadResult{ReadStatus::Ok, {}, false};
-    }
-    return ReadResult{ReadStatus::EndOfStream, {}, false};
+// One block needs no worker threads, so these read on the calling thread.
+bool read_maestro(const std::string& filename, OEChem::OEMolBase& mol,
+                  maestro::ReaderConfig config) {
+    config.SetNumThreads(1);
+    MaestroReader reader(filename, config);
+    return reader.Read(mol);
 }
 
-ReadResult OEMaestroReader::TryRead(OEChem::OEMolBase& mol) {
-    // Stage through a concrete local (OEGraphMol is an OEMolBase) to preserve
-    // the overload's semantics (no conformer grouping). On success, assign via
-    // base-level assignment. Cost: one molecule copy per successful read.
-    //
-    // The try/catch covers ONLY Read(temp), not the final mol=temp commit.
-    // If the destination copy throws, that exception propagates (the record
-    // was consumed but lost; the stream remains readable, failed_ stays false).
-    // The caller's molecule state after a copy failure is defined by OEChem's
-    // OEMolBase::operator= semantics, not by TryRead.
-    if (pimpl_->failed_) {
-        return ReadResult{ReadStatus::EndOfStream, {}, false};
-    }
-    OEChem::OEGraphMol temp;
-    bool ok = false;
-    try {
-        ok = Read(static_cast<OEChem::OEMolBase&>(temp));
-    } catch (const OEMaestroError& e) {
-        pimpl_->failed_ = true;
-        return ReadResult{ReadStatus::RecordError, e.what(), false};
-    } catch (const std::exception& e) {
-        pimpl_->failed_ = true;
-        return ReadResult{ReadStatus::RecordError, e.what(), false};
-    }
-    // Commit the staged read AFTER the catch block so a copy failure cannot
-    // masquerade as a record problem (it propagates; failed_ stays false).
-    if (ok) {
-        mol = temp;
-        return ReadResult{ReadStatus::Ok, {}, false};
-    }
-    return ReadResult{ReadStatus::EndOfStream, {}, false};
+bool read_maestro(OEPlatform::oeifstream& ifs, OEChem::OEMolBase& mol,
+                  maestro::ReaderConfig config) {
+    config.SetNumThreads(1);
+    MaestroReader reader(ifs, config);
+    return reader.Read(mol);
 }
 
-bool OEMaestroReader::CanResynchronize() const { return false; }
-
-OEMaestroReader::~OEMaestroReader() = default;
-OEMaestroReader::OEMaestroReader(OEMaestroReader&&) noexcept = default;
-OEMaestroReader& OEMaestroReader::operator=(OEMaestroReader&&) noexcept = default;
-
-}  // namespace OEMaestro
+} // namespace vallis::chem::io

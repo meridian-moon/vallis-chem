@@ -36,6 +36,12 @@ add_executable(vallis_chem_io_tests
     maestro/test_tag_converter.cpp
     maestro/test_bounded_queue.cpp
     maestro/test_residue_classifier.cpp
+    maestro/test_maestro_reader.cpp
+    maestro/test_maestro_writer.cpp
+    maestro/test_write_maestro.cpp
+    maestro/test_design_unit_reader.cpp
+    maestro/test_threaded_reader.cpp
+    maestro/test_read_status.cpp
 )
 
 target_link_libraries(vallis_chem_io_tests
@@ -66,4 +72,10 @@ target_link_libraries(vallis_chem_io_tests PRIVATE maeparser Boost::headers)
 target_compile_definitions(vallis_chem_io_tests PRIVATE
     VALLIS_IO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
-gtest_discover_tests(vallis_chem_io_tests)
+# The threaded Maestro reader tests hang, rather than fail, if a worker thread misses
+# its shutdown, so they get a timeout of their own; ctest's default is 25 minutes.
+set(VALLIS_IO_THREADED_TESTS "ThreadedReaderTest.*:MaestroReaderTest.AbandonedThreadedReaderShutsDown")
+gtest_discover_tests(vallis_chem_io_tests TEST_FILTER "-${VALLIS_IO_THREADED_TESTS}")
+gtest_discover_tests(vallis_chem_io_tests
+    TEST_FILTER "${VALLIS_IO_THREADED_TESTS}"
+    PROPERTIES TIMEOUT 30)

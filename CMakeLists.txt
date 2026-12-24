@@ -340,6 +340,9 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/maestro/streams.cpp
     src/io/maestro/residue_classifier.cpp
     src/io/maestro/tag_converter.cpp
+    src/io/maestro/maestro_reader.cpp
+    src/io/maestro/maestro_writer.cpp
+    src/io/maestro/maestro_design_unit_reader.cpp
 )
 
 set(VALLIS_CHEM_health_SOURCES

@@ -1,97 +1,102 @@
-#include "oemaestro/OEMaestroDesignUnitReader.h"
-#include "oemaestro/MaestroReader.h"
-#include "oemaestro/MolConverter.h"
-#include "oemaestro/ResidueClassifier.h"
-#include "oemaestro/StreamAdapter.h"
-#include "oemaestro/Error.h"
+#include "vallis/chem/io/maestro_design_unit_reader.h"
 
-namespace OEMaestro {
+#include <istream>
+#include <memory>
+#include <string>
+
+#include "converter.h"
+#include "ct_reader.h"
+#include "mol.h"
+#include "residue_classifier.h"
+#include "streams.h"
+#include "vallis/chem/io/exceptions.h"
+
+namespace vallis::chem::io {
+
+namespace {
+
+using AtomPredicate = OESystem::OEUnaryPredicate<OEChem::OEAtomBase>;
+using AtomPredicatePtr = std::unique_ptr<AtomPredicate>;
 
 // --- Default predicates ---
 
-class IsLigandAtom : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
+class IsLigandAtom : public AtomPredicate {
 public:
     bool operator()(const OEChem::OEAtomBase& atom) const override {
         return atom.GetBoolData("is_ligand_atom");
     }
-    OESystem::OEUnaryPredicate<OEChem::OEAtomBase>* CreateCopy() const override {  // NOLINT(modernize-use-nodiscard)
-        return new IsLigandAtom(*this);
-    }
+    [[nodiscard]] AtomPredicate* CreateCopy() const override { return new IsLigandAtom(*this); }
 };
 
-class IsSolventAtom : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
+class IsSolventAtom : public AtomPredicate {
 public:
     bool operator()(const OEChem::OEAtomBase& atom) const override {
-        OEChem::OEResidue res = OEChem::OEAtomGetResidue(&atom);
-        return IsSolventResidue(res.GetName());
+        const OEChem::OEResidue res = OEChem::OEAtomGetResidue(&atom);
+        return maestro::detail::is_solvent_residue(res.GetName());
     }
-    OESystem::OEUnaryPredicate<OEChem::OEAtomBase>* CreateCopy() const override {  // NOLINT(modernize-use-nodiscard)
-        return new IsSolventAtom(*this);
-    }
+    [[nodiscard]] AtomPredicate* CreateCopy() const override { return new IsSolventAtom(*this); }
 };
 
-class IsCofactorAtom : public OESystem::OEUnaryPredicate<OEChem::OEAtomBase> {
+class IsCofactorAtom : public AtomPredicate {
 public:
     bool operator()(const OEChem::OEAtomBase& atom) const override {
-        OEChem::OEResidue res = OEChem::OEAtomGetResidue(&atom);
-        std::string name = res.GetName();
+        const OEChem::OEResidue res = OEChem::OEAtomGetResidue(&atom);
+        const std::string name = res.GetName();
         // Cofactor only if NOT already classified as solvent (solvent has priority)
-        return IsCofactorResidue(name) && !IsSolventResidue(name);
+        return maestro::detail::is_cofactor_residue(name) &&
+               !maestro::detail::is_solvent_residue(name);
     }
-    OESystem::OEUnaryPredicate<OEChem::OEAtomBase>* CreateCopy() const override {  // NOLINT(modernize-use-nodiscard)
-        return new IsCofactorAtom(*this);
-    }
+    [[nodiscard]] AtomPredicate* CreateCopy() const override { return new IsCofactorAtom(*this); }
 };
 
-// --- Impl ---
+AtomPredicatePtr copy_predicate(const AtomPredicate& pred) {
+    // CreateCopy is declared on OEUnaryFunction and returns that type.
+    return AtomPredicatePtr(static_cast<AtomPredicate*>( // NOLINT(*-static-cast-downcast)
+        pred.CreateCopy()));
+}
 
-using OEAtomPredPtr = std::unique_ptr<OESystem::OEUnaryPredicate<OEChem::OEAtomBase>>;
-
-struct OEMaestroDesignUnitReader::Impl {
-    std::unique_ptr<OEPlatform::oeifstream> owned_ifs_;
-    std::unique_ptr<MaestroReader> reader;
-    MolConverter converter;
-    MaestroMol maestro_buf;
-
-    OEAtomPredPtr ligand_pred;
-    OEAtomPredPtr solvent_pred;
-    OEAtomPredPtr cofactor_pred;
-
-    Impl(const std::string& filename, OEMaestroReaderConfig config)
-        : converter(config.GetTags(), config.GetPerception()),
-          ligand_pred(std::make_unique<IsLigandAtom>()),
-          solvent_pred(std::make_unique<IsSolventAtom>()),
-          cofactor_pred(std::make_unique<IsCofactorAtom>()) {
-        if (is_gzip_filename(filename)) {
-            reader = std::make_unique<MaestroReader>(make_gzip_istream(filename));
-        } else {
-            owned_ifs_ = std::make_unique<OEPlatform::oeifstream>(filename);
-            reader = std::make_unique<MaestroReader>(make_maeparser_stream(*owned_ifs_));
-        }
+// An unopened oeifstream would otherwise read as an empty file.
+std::shared_ptr<std::istream> open_input(OEPlatform::oeifstream& ifs) {
+    if (ifs.fd() < 0) {
+        throw FileError("io: cannot read Maestro input: the stream is not open");
     }
+    return maestro::detail::make_input_stream(ifs);
+}
 
-    Impl(OEPlatform::oeifstream& ifs, OEMaestroReaderConfig config)
-        : converter(config.GetTags(), config.GetPerception()),
-          ligand_pred(std::make_unique<IsLigandAtom>()),
-          solvent_pred(std::make_unique<IsSolventAtom>()),
-          cofactor_pred(std::make_unique<IsCofactorAtom>()) {
-        reader = std::make_unique<MaestroReader>(make_maeparser_stream(ifs));
-    }
+} // namespace
+
+struct MaestroDesignUnitReader::Impl {
+    maestro::ReaderConfig config;
+    maestro::detail::CtReader reader;
+    maestro::detail::Converter converter;
+    maestro::detail::Mol maestro_buf;
+
+    AtomPredicatePtr ligand_pred = std::make_unique<IsLigandAtom>();
+    AtomPredicatePtr solvent_pred = std::make_unique<IsSolventAtom>();
+    AtomPredicatePtr cofactor_pred = std::make_unique<IsCofactorAtom>();
+
+    Impl(const std::string& filename, const maestro::ReaderConfig& cfg)
+        : config(cfg), reader(filename), converter(cfg.GetTags(), cfg.GetPerception()) {}
+
+    Impl(OEPlatform::oeifstream& ifs, const maestro::ReaderConfig& cfg)
+        : config(cfg), reader(open_input(ifs)), converter(cfg.GetTags(), cfg.GetPerception()) {}
 
     bool Read(OEBio::OEDesignUnit& du) {
-        if (!reader->Read(maestro_buf))
-            return false;
+        if (!reader.Read(maestro_buf)) return false;
 
         OEChem::OEGraphMol full_mol;
         converter.ConvertToOE(full_mol, maestro_buf);
 
         // Build the protein predicate: NOT(ligand OR solvent OR cofactor)
-        OESystem::OEOr<OEChem::OEAtomBase> non_protein(*ligand_pred, *solvent_pred);
-        OESystem::OEOr<OEChem::OEAtomBase> any_component(non_protein, *cofactor_pred);
-        OESystem::OENot<OEChem::OEAtomBase> protein_pred(any_component);
+        const OESystem::OEOr<OEChem::OEAtomBase> non_protein(*ligand_pred, *solvent_pred);
+        const OESystem::OEOr<OEChem::OEAtomBase> any_component(non_protein, *cofactor_pred);
+        const OESystem::OENot<OEChem::OEAtomBase> protein_pred(any_component);
 
         // Split into components
-        OEChem::OEGraphMol protein, ligand, solvent, cofactors;
+        OEChem::OEGraphMol protein;
+        OEChem::OEGraphMol ligand;
+        OEChem::OEGraphMol solvent;
+        OEChem::OEGraphMol cofactors;
         OEChem::OESubsetMol(protein, full_mol, protein_pred);
         OEChem::OESubsetMol(ligand, full_mol, *ligand_pred);
         OEChem::OESubsetMol(solvent, full_mol, *solvent_pred);
@@ -101,58 +106,68 @@ struct OEMaestroDesignUnitReader::Impl {
         protein.SetTitle(full_mol.GetTitle());
 
         du = OEBio::OEDesignUnit(protein, ligand, solvent, cofactors,
-                                  OEBio::OEDesignUnitComponents::Protein);
+                                 OEBio::OEDesignUnitComponents::Protein);
         return true;
     }
 };
 
-OEMaestroDesignUnitReader::OEMaestroDesignUnitReader(
-    const std::string& filename, OEMaestroReaderConfig config)
+MaestroDesignUnitReader::MaestroDesignUnitReader(const std::string& filename,
+                                                 maestro::ReaderConfig config)
     : pimpl_(std::make_unique<Impl>(filename, config)) {}
 
-OEMaestroDesignUnitReader::OEMaestroDesignUnitReader(
-    OEPlatform::oeifstream& ifs, OEMaestroReaderConfig config)
+MaestroDesignUnitReader::MaestroDesignUnitReader(OEPlatform::oeifstream& ifs,
+                                                 maestro::ReaderConfig config)
     : pimpl_(std::make_unique<Impl>(ifs, config)) {}
 
-bool OEMaestroDesignUnitReader::Read(OEBio::OEDesignUnit& du) {
-    return pimpl_->Read(du);
+MaestroDesignUnitReader::~MaestroDesignUnitReader() = default;
+MaestroDesignUnitReader::MaestroDesignUnitReader(MaestroDesignUnitReader&&) noexcept = default;
+MaestroDesignUnitReader& MaestroDesignUnitReader::operator=(MaestroDesignUnitReader&&) noexcept =
+    default;
+
+bool MaestroDesignUnitReader::Read(OEBio::OEDesignUnit& du) { return pimpl_->Read(du); }
+
+void MaestroDesignUnitReader::SetLigandPredicate(const AtomPredicate& pred) {
+    pimpl_->ligand_pred = copy_predicate(pred);
 }
 
-void OEMaestroDesignUnitReader::SetLigandPredicate(
-    const OESystem::OEUnaryPredicate<OEChem::OEAtomBase>& pred) {
-    pimpl_->ligand_pred.reset(  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
-        static_cast<OESystem::OEUnaryPredicate<OEChem::OEAtomBase>*>(pred.CreateCopy()));
+void MaestroDesignUnitReader::SetSolventPredicate(const AtomPredicate& pred) {
+    pimpl_->solvent_pred = copy_predicate(pred);
 }
 
-void OEMaestroDesignUnitReader::SetSolventPredicate(
-    const OESystem::OEUnaryPredicate<OEChem::OEAtomBase>& pred) {
-    pimpl_->solvent_pred.reset(  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
-        static_cast<OESystem::OEUnaryPredicate<OEChem::OEAtomBase>*>(pred.CreateCopy()));
+void MaestroDesignUnitReader::SetCofactorPredicate(const AtomPredicate& pred) {
+    pimpl_->cofactor_pred = copy_predicate(pred);
 }
 
-void OEMaestroDesignUnitReader::SetCofactorPredicate(
-    const OESystem::OEUnaryPredicate<OEChem::OEAtomBase>& pred) {
-    pimpl_->cofactor_pred.reset(  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
-        static_cast<OESystem::OEUnaryPredicate<OEChem::OEAtomBase>*>(pred.CreateCopy()));
-}
-
-OEMaestroPerception OEMaestroDesignUnitReader::GetPerception() const {
+maestro::Perception MaestroDesignUnitReader::GetPerception() const {
     return pimpl_->converter.GetPerception();
 }
 
-OEMaestroTag OEMaestroDesignUnitReader::GetTagFormat() const {
+maestro::Tag MaestroDesignUnitReader::GetTagFormat() const {
     return pimpl_->converter.GetTagFormat();
 }
 
-OEMaestroReaderConfig OEMaestroDesignUnitReader::GetConfig() const {
-    return OEMaestroReaderConfig(pimpl_->converter.GetTagFormat(),  // NOLINT(modernize-return-braced-init-list)
-                                pimpl_->converter.GetPerception());
+maestro::ReaderConfig MaestroDesignUnitReader::GetConfig() const { return pimpl_->config; }
+
+MaestroDesignUnitReader read_maestro_design_unit(const std::string& filename,
+                                                 maestro::ReaderConfig config) {
+    return MaestroDesignUnitReader(filename, config);
 }
 
-OEMaestroDesignUnitReader::~OEMaestroDesignUnitReader() = default;
-OEMaestroDesignUnitReader::OEMaestroDesignUnitReader(
-    OEMaestroDesignUnitReader&&) noexcept = default;
-OEMaestroDesignUnitReader& OEMaestroDesignUnitReader::operator=(
-    OEMaestroDesignUnitReader&&) noexcept = default;
+MaestroDesignUnitReader read_maestro_design_unit(OEPlatform::oeifstream& ifs,
+                                                 maestro::ReaderConfig config) {
+    return MaestroDesignUnitReader(ifs, config);
+}
 
-}  // namespace OEMaestro
+bool read_maestro_design_unit(const std::string& filename, OEBio::OEDesignUnit& du,
+                              maestro::ReaderConfig config) {
+    MaestroDesignUnitReader reader(filename, config);
+    return reader.Read(du);
+}
+
+bool read_maestro_design_unit(OEPlatform::oeifstream& ifs, OEBio::OEDesignUnit& du,
+                              maestro::ReaderConfig config) {
+    MaestroDesignUnitReader reader(ifs, config);
+    return reader.Read(du);
+}
+
+} // namespace vallis::chem::io

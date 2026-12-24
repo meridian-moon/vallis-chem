@@ -1,32 +1,45 @@
 #include <gtest/gtest.h>
-#include "oemaestro/OEMaestroDesignUnitReader.h"
-#include "oemaestro/OEReadMaestroDesignUnit.h"
-#include "oemaestro/OEMaestroReader.h"
-#include <oechem.h>
-#include <oebio.h>
 
-static const std::string DATA_DIR = TEST_DATA_DIR;
+#include <string>
+#include <utility>
+
+#include <oebio.h>
+#include <oechem.h>
+
+#include "vallis/chem/io/maestro/config.h"
+#include "vallis/chem/io/maestro_design_unit_reader.h"
+#include "vallis/chem/io/maestro_reader.h"
+
+namespace vallis::chem::io::maestro::test {
+
+namespace {
+
+std::string data_path(const std::string& name) {
+    return std::string(VALLIS_IO_TEST_DATA_DIR) + "/maestro/" + name;
+}
+
+} // namespace
 
 // --- Tests using 8G66.maegz (known protein + ligand + solvent structure) ---
 
 TEST(DesignUnitReaderTest, ReadSingleDU) {
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/8G66.maegz");
+    MaestroDesignUnitReader reader(data_path("8G66.maegz"));
     OEBio::OEDesignUnit du;
     ASSERT_TRUE(reader.Read(du));
     EXPECT_TRUE(du.HasProtein());
 }
 
 TEST(DesignUnitReaderTest, ProteinHasAtoms) {
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/8G66.maegz");
+    MaestroDesignUnitReader reader(data_path("8G66.maegz"));
     OEBio::OEDesignUnit du;
     ASSERT_TRUE(reader.Read(du));
     OEChem::OEGraphMol protein;
     du.GetProtein(protein);
-    EXPECT_GT(protein.NumAtoms(), 0u);
+    EXPECT_GT(protein.NumAtoms(), 0U);
 }
 
 TEST(DesignUnitReaderTest, SolventDetected) {
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/8G66.maegz");
+    MaestroDesignUnitReader reader(data_path("8G66.maegz"));
     OEBio::OEDesignUnit du;
     ASSERT_TRUE(reader.Read(du));
 
@@ -45,7 +58,7 @@ TEST(DesignUnitReaderTest, SolventDetected) {
 
 TEST(DesignUnitReaderTest, AtomCountConservation) {
     // protein + ligand + solvent + cofactors == total
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/8G66.maegz");
+    MaestroDesignUnitReader reader(data_path("8G66.maegz"));
     OEBio::OEDesignUnit du;
     ASSERT_TRUE(reader.Read(du));
 
@@ -55,26 +68,26 @@ TEST(DesignUnitReaderTest, AtomCountConservation) {
     du.GetSolvent(solvent);
     du.GetComponent(cofactors, OEBio::OEDesignUnitComponents::Cofactors);
 
-    unsigned total_from_du = protein.NumAtoms() + ligand.NumAtoms() +
-                             solvent.NumAtoms() + cofactors.NumAtoms();
+    unsigned total_from_du =
+        protein.NumAtoms() + ligand.NumAtoms() + solvent.NumAtoms() + cofactors.NumAtoms();
 
     // Read same structure as a plain mol to get total
     OEChem::OEGraphMol full_mol;
-    OEMaestro::OEMaestroReader mol_reader(DATA_DIR + "/8G66.maegz");
+    MaestroReader mol_reader(data_path("8G66.maegz"));
     ASSERT_TRUE(mol_reader.Read(full_mol));
 
     EXPECT_EQ(total_from_du, full_mol.NumAtoms());
 }
 
 TEST(DesignUnitReaderTest, EOFReturnsFalse) {
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/simple.mae");
+    MaestroDesignUnitReader reader(data_path("simple.mae"));
     OEBio::OEDesignUnit du;
-    ASSERT_TRUE(reader.Read(du));   // First CT
-    EXPECT_FALSE(reader.Read(du));  // EOF
+    ASSERT_TRUE(reader.Read(du));  // First CT
+    EXPECT_FALSE(reader.Read(du)); // EOF
 }
 
 TEST(DesignUnitReaderTest, MultipleStructures) {
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/multi.mae");
+    MaestroDesignUnitReader reader(data_path("multi.mae"));
     OEBio::OEDesignUnit du;
     int count = 0;
     while (reader.Read(du)) count++;
@@ -83,7 +96,7 @@ TEST(DesignUnitReaderTest, MultipleStructures) {
 
 TEST(DesignUnitReaderTest, MetalsStayInProtein) {
     // 8G66 contains ZN -- it should be in protein, not solvent
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/8G66.maegz");
+    MaestroDesignUnitReader reader(data_path("8G66.maegz"));
     OEBio::OEDesignUnit du;
     ASSERT_TRUE(reader.Read(du));
 
@@ -92,40 +105,40 @@ TEST(DesignUnitReaderTest, MetalsStayInProtein) {
 
     // Check no zinc in solvent
     for (OESystem::OEIter<OEChem::OEAtomBase> ai = solvent.GetAtoms(); ai; ++ai) {
-        EXPECT_NE(ai->GetAtomicNum(), 30u) << "Zinc found in solvent component";
+        EXPECT_NE(ai->GetAtomicNum(), 30U) << "Zinc found in solvent component";
     }
 }
 
 TEST(DesignUnitReaderTest, MoveConstruct) {
-    OEMaestro::OEMaestroDesignUnitReader reader1(DATA_DIR + "/8G66.maegz");
-    OEMaestro::OEMaestroDesignUnitReader reader2(std::move(reader1));
+    MaestroDesignUnitReader reader1(data_path("8G66.maegz"));
+    MaestroDesignUnitReader reader2(std::move(reader1));
     OEBio::OEDesignUnit du;
     ASSERT_TRUE(reader2.Read(du));
     EXPECT_TRUE(du.HasProtein());
 }
 
-// --- OEReadMaestroDesignUnit free function tests ---
+// --- read_maestro_design_unit free function tests ---
 
-TEST(OEReadMaestroDesignUnitTest, SingleDUOverload) {
+TEST(ReadMaestroDesignUnitTest, SingleDUOverload) {
     OEBio::OEDesignUnit du;
-    bool ok = OEMaestro::OEReadMaestroDesignUnit(DATA_DIR + "/8G66.maegz", du);
+    bool ok = read_maestro_design_unit(data_path("8G66.maegz"), du);
     ASSERT_TRUE(ok);
     EXPECT_TRUE(du.HasProtein());
 }
 
-TEST(OEReadMaestroDesignUnitTest, IteratorOverload) {
-    auto reader = OEMaestro::OEReadMaestroDesignUnit(DATA_DIR + "/multi.mae");
+TEST(ReadMaestroDesignUnitTest, IteratorOverload) {
+    auto reader = read_maestro_design_unit(data_path("multi.mae"));
     int count = 0;
     OEBio::OEDesignUnit du;
     while (reader.Read(du)) count++;
     EXPECT_EQ(count, 2);
 }
 
-TEST(OEReadMaestroDesignUnitTest, NonexistentFile) {
+TEST(ReadMaestroDesignUnitTest, NonexistentFile) {
     OEBio::OEDesignUnit du;
     bool ok = false;
     try {
-        ok = OEMaestro::OEReadMaestroDesignUnit("/nonexistent.mae", du);
+        ok = read_maestro_design_unit("/nonexistent.mae", du);
     } catch (...) {
         ok = false;
     }
@@ -136,7 +149,7 @@ TEST(OEReadMaestroDesignUnitTest, NonexistentFile) {
 
 TEST(DesignUnitReaderTest, CustomLigandPredicate) {
     // Use a predicate that classifies all hydrogen atoms as ligand
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/simple.mae");
+    MaestroDesignUnitReader reader(data_path("simple.mae"));
     reader.SetLigandPredicate(OEChem::OEIsHydrogen());
     OEBio::OEDesignUnit du;
     ASSERT_TRUE(reader.Read(du));
@@ -145,7 +158,7 @@ TEST(DesignUnitReaderTest, CustomLigandPredicate) {
     du.GetLigand(ligand);
     // All atoms in ligand should be hydrogen
     for (OESystem::OEIter<OEChem::OEAtomBase> ai = ligand.GetAtoms(); ai; ++ai) {
-        EXPECT_EQ(ai->GetAtomicNum(), 1u);
+        EXPECT_EQ(ai->GetAtomicNum(), 1U);
     }
     EXPECT_TRUE(du.HasLigand());
 }
@@ -153,25 +166,27 @@ TEST(DesignUnitReaderTest, CustomLigandPredicate) {
 // --- Config passthrough tests ---
 
 TEST(DesignUnitReaderTest, PerceptionConfig) {
-    OEMaestro::OEMaestroReaderConfig cfg;
-    cfg.SetPerception(OEMaestro::PERCEPTION_NONE);
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/simple.mae", cfg);
-    EXPECT_EQ(reader.GetPerception(), OEMaestro::PERCEPTION_NONE);
+    ReaderConfig cfg;
+    cfg.SetPerception(PERCEPTION_NONE);
+    MaestroDesignUnitReader reader(data_path("simple.mae"), cfg);
+    EXPECT_EQ(reader.GetPerception(), PERCEPTION_NONE);
 }
 
 TEST(DesignUnitReaderTest, TagFormatConfig) {
-    OEMaestro::OEMaestroReaderConfig cfg;
-    cfg.SetTags(OEMaestro::TAG_NAME);
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/simple.mae", cfg);
-    EXPECT_EQ(reader.GetTagFormat(), OEMaestro::TAG_NAME);
+    ReaderConfig cfg;
+    cfg.SetTags(TAG_NAME);
+    MaestroDesignUnitReader reader(data_path("simple.mae"), cfg);
+    EXPECT_EQ(reader.GetTagFormat(), TAG_NAME);
 }
 
 TEST(DesignUnitReaderTest, GetConfig) {
-    OEMaestro::OEMaestroReaderConfig cfg;
-    cfg.SetTags(OEMaestro::TAG_NAME);
-    cfg.SetPerception(OEMaestro::PERCEPTION_NONE);
-    OEMaestro::OEMaestroDesignUnitReader reader(DATA_DIR + "/simple.mae", cfg);
+    ReaderConfig cfg;
+    cfg.SetTags(TAG_NAME);
+    cfg.SetPerception(PERCEPTION_NONE);
+    MaestroDesignUnitReader reader(data_path("simple.mae"), cfg);
     auto config = reader.GetConfig();
-    EXPECT_EQ(config.GetTags(), OEMaestro::TAG_NAME);
-    EXPECT_EQ(config.GetPerception(), OEMaestro::PERCEPTION_NONE);
+    EXPECT_EQ(config.GetTags(), TAG_NAME);
+    EXPECT_EQ(config.GetPerception(), PERCEPTION_NONE);
 }
+
+} // namespace vallis::chem::io::maestro::test
