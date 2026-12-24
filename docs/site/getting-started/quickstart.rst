@@ -177,7 +177,7 @@ More examples
 -------------
 
 Each module has a page in the :doc:`Python API reference <../python/index>` with
-more examples and all of its classes and functions, including the
+more examples and its documented classes and functions, including the
 :doc:`selection language <../python/select>` and the
 :doc:`annotation types <../python/annotation>`. :doc:`../python/build` covers
 batches built straight from files, and :doc:`../python/tables` covers Parquet
