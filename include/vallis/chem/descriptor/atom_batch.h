@@ -3,6 +3,7 @@
 
 #include "vallis/chem/descriptor/schema.h"
 #include "vallis/chem/detail/identity.h"
+#include "vallis/chem/detail/lazy_cache.h"
 #include "vallis/chem/io/arrow_stream.h"
 
 #include <cstddef>
@@ -15,6 +16,10 @@
 #include <vector>
 
 namespace vallis::chem::descriptor {
+
+namespace detail {
+struct ExportCache;
+} // namespace detail
 
 /// \brief Per-atom descriptor values for one molecule.
 ///
@@ -221,12 +226,15 @@ public:
     /// lists. Every list column uses the segment offsets as its offsets. The offsets, the
     /// indices and the values point into this batch's copy-on-write storage, which the
     /// export holds, so it stays valid after the batch is destroyed and keeps the rows as
-    /// they were; only the validity bitmaps are built for the export. The schema metadata
+    /// they were. The validity bitmaps are packed by the first export and kept with the
+    /// batch for the next ones until an \c Append: one bit per atom for each descriptor
+    /// with a missing value, against 9 bytes per atom for its values and flags. Several
+    /// threads may export one batch at once. The schema metadata
     /// holds \c vallis.format_version ("1"), \c vallis.schema_id and
     /// \c vallis.descriptor_schema_json.
     ///
     /// \throws std::invalid_argument: When a descriptor shares a name with one of the
-    ///     columns above, or a schema string is not valid UTF-8.
+    ///     columns above, a schema string is not valid UTF-8, or the batch was moved from.
     io::ArrowStream ToArrow() const;
 
     /// \brief Build a batch from an Arrow C stream laid out as \c ToArrow writes it.
@@ -251,6 +259,8 @@ private:
         std::vector<std::uint32_t> atom_indices;
         std::vector<std::vector<double>> column_values;
         std::vector<std::vector<std::uint8_t>> column_validity;
+        // What ToArrow packed from the validity above; every write clears it.
+        chem::detail::LazyCache<detail::ExportCache> export_cache;
     };
 
     std::shared_ptr<const descriptor::Schema> schema_;
@@ -261,6 +271,8 @@ private:
         std::make_shared<chem::detail::IdentityColumns>();
 
     const Storage& Data() const;
+    /// The storage to write to: this batch's alone, with its export cache cleared.
+    Storage& MutableData();
 };
 
 /// \brief Return whether two batches hold the same schema, segments, values and row
@@ -381,12 +393,15 @@ public:
     /// lists. Every list column uses the segment offsets as its offsets. The offsets, the
     /// indices and the values point into this batch's copy-on-write storage, which the
     /// export holds, so it stays valid after the batch is destroyed and keeps the rows as
-    /// they were; only the validity bitmaps are built for the export. The schema metadata
+    /// they were. The validity bitmaps are packed by the first export and kept with the
+    /// batch for the next ones until an \c Append: one bit per bond for each descriptor
+    /// with a missing value, against 9 bytes per bond for its values and flags. Several
+    /// threads may export one batch at once. The schema metadata
     /// holds \c vallis.format_version ("1"), \c vallis.schema_id and
     /// \c vallis.descriptor_schema_json.
     ///
     /// \throws std::invalid_argument: When a descriptor shares a name with one of the
-    ///     columns above, or a schema string is not valid UTF-8.
+    ///     columns above, a schema string is not valid UTF-8, or the batch was moved from.
     io::ArrowStream ToArrow() const;
 
     /// \brief Build a batch from an Arrow C stream laid out as \c ToArrow writes it.
@@ -411,6 +426,8 @@ private:
         std::vector<std::uint32_t> bond_end;
         std::vector<std::vector<double>> column_values;
         std::vector<std::vector<std::uint8_t>> column_validity;
+        // What ToArrow packed from the validity above; every write clears it.
+        chem::detail::LazyCache<detail::ExportCache> export_cache;
     };
 
     std::shared_ptr<const descriptor::Schema> schema_;
@@ -419,6 +436,8 @@ private:
         std::make_shared<chem::detail::IdentityColumns>();
 
     const Storage& Data() const;
+    /// The storage to write to: this batch's alone, with its export cache cleared.
+    Storage& MutableData();
 };
 
 /// \brief Return whether two batches hold the same schema, segments, values and row

@@ -2,24 +2,25 @@
 /// \brief Arrow export and import of descriptor, atom and bond batches.
 ///
 /// The export shares the batches' copy-on-write storage where the Arrow layout matches
-/// it (fixed-width values, offsets, identity columns) and builds the rest (validity
-/// bitmaps, bool bits, strings) into buffers the export owns; see arrow_export.h. The
+/// it (fixed-width values, offsets, identity columns). The rest (validity bitmaps, bool
+/// bits, strings) is packed on the first export into a cache the storage keeps and every
+/// export of the unchanged batch shares; see arrow_export.h and lazy_cache.h. The
 /// import copies each row through the batch's own Append, so every row is validated as
 /// an appended row is.
 
 #include "arrow_export.h"
 #include "vallis/chem/descriptor/atom_batch.h"
 #include "vallis/chem/descriptor/batch.h"
-#include "vallis/chem/descriptor/detail/batch_columns.h"
 #include "vallis/chem/descriptor/row.h"
 #include "vallis/chem/descriptor/schema.h"
 
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <deque>
+#include <cstring>
 #include <exception>
 #include <initializer_list>
 #include <limits>
@@ -241,12 +242,6 @@ std::shared_ptr<const descriptor::Schema> read_schema(
     return schema;
 }
 
-std::string table_metadata(const descriptor::Schema& schema) {
-    return chem::detail::encode_arrow_metadata({{FORMAT_VERSION_KEY, FORMAT_VERSION},
-                                                {SCHEMA_ID_KEY, schema.SchemaId()},
-                                                {SCHEMA_JSON_KEY, schema_to_json(schema)}});
-}
-
 /// Refuse a schema with a definition named like a column the export adds, which would
 /// make the table's column names ambiguous.
 void require_unreserved(const descriptor::Schema& schema,
@@ -264,93 +259,146 @@ void require_unreserved(const descriptor::Schema& schema,
 // Export
 // ============================================================================
 
-/// Buffers built for an export, which it holds as one of its owners. A deque never moves
-/// its elements, so a buffer's address stays valid while more are added.
-struct OwnedBuffers {
-    std::deque<std::vector<std::uint8_t>> bytes;
-    std::deque<std::vector<std::int64_t>> offsets;
-    std::deque<std::vector<char>> characters;
+/// Arrow's bitmap of \p flags' first \p length entries, each of which is 0 or 1.
+std::vector<std::uint8_t> pack_flags(const std::vector<std::uint8_t>& flags, std::size_t length) {
+    // Eight flags load as one integer with flag i in bit 8i. The product with GATHER is the
+    // sum of that integer shifted left by 56 - 7k for k from 0 to 7; the shift for k = i
+    // puts flag i in bit 56 + i. No two shifted flags meet in one bit, so nothing carries
+    // and the top byte is the bitmap's.
+    static_assert(std::endian::native == std::endian::little);
+    constexpr std::uint64_t GATHER = 0x0102040810204080U;
+    std::vector<std::uint8_t> bitmap((length + 7u) / 8u, std::uint8_t{0});
+    const std::size_t whole_bytes = length / 8u;
+    for (std::size_t byte = 0; byte < whole_bytes; ++byte) {
+        std::uint64_t eight = 0;
+        std::memcpy(&eight, flags.data() + (byte * 8u), sizeof(eight));
+        bitmap[byte] = static_cast<std::uint8_t>((eight * GATHER) >> 56U);
+    }
+    for (std::size_t index = whole_bytes * 8u; index < length; ++index) {
+        bitmap[whole_bytes] |= static_cast<std::uint8_t>(flags[index] << (index % 8u));
+    }
+    return bitmap;
+}
+
+} // namespace
+
+namespace detail {
+
+/// \brief One column's buffers that Arrow lays out differently from the batch.
+struct PackedColumn {
+    /// The validity bitmap; empty when no value is missing.
+    std::vector<std::uint8_t> validity;
+    std::int64_t null_count = 0;
+    /// A \c Bool column's bits.
+    std::vector<std::uint8_t> bools;
+    /// A \c String column's offsets and characters.
+    std::vector<std::int64_t> string_offsets;
+    std::string characters;
+
+    const void* ValidityBuffer() const { return validity.empty() ? nullptr : validity.data(); }
 };
 
-/// A validity bitmap of \p validity's first \p length flags, or null with a null count of
-/// 0 when every one is set.
-std::pair<const void*, std::int64_t> pack_validity(const std::vector<std::uint8_t>& validity,
-                                                   std::size_t length, OwnedBuffers& owned) {
-    std::int64_t nulls = 0;
-    for (std::size_t index = 0; index < length; ++index) {
-        nulls += validity[index] == 0u ? 1 : 0;
+/// \brief What the exports of an unchanged batch share, one entry per descriptor column.
+///
+/// Every export holds it as one of its owners.
+struct ExportCache {
+    std::vector<PackedColumn> columns;
+};
+
+struct SchemaExport {
+    /// \brief The schema's definitions as JSON, serialized once per schema.
+    static std::shared_ptr<const std::string> Json(const descriptor::Schema& schema) {
+        return schema.export_json_.Get([&schema] { return schema_to_json(schema); });
     }
-    if (nulls == 0) {
-        return {nullptr, 0};
+};
+
+} // namespace detail
+
+namespace {
+
+std::string table_metadata(const descriptor::Schema& schema) {
+    return chem::detail::encode_arrow_metadata(
+        {{FORMAT_VERSION_KEY, FORMAT_VERSION},
+         {SCHEMA_ID_KEY, schema.SchemaId()},
+         {SCHEMA_JSON_KEY, *detail::SchemaExport::Json(schema)}});
+}
+
+/// Pack \p validity's first \p length flags into \p column.
+void pack_validity(const std::vector<std::uint8_t>& validity, std::size_t length,
+                   detail::PackedColumn& column) {
+    std::vector<std::uint8_t> bitmap = pack_flags(validity, length);
+    auto nulls = static_cast<std::int64_t>(length);
+    for (const std::uint8_t byte : bitmap) {
+        nulls -= std::popcount(byte);
     }
-    auto& bitmap = owned.bytes.emplace_back((length + 7u) / 8u, std::uint8_t{0});
+    if (nulls != 0) {
+        column.validity = std::move(bitmap);
+        column.null_count = nulls;
+    }
+}
+
+/// Pack \p values' first \p length entries into \p column as a \c large_string's buffers.
+void pack_strings(const std::vector<std::string>& values, std::size_t length,
+                  detail::PackedColumn& column) {
+    // Sized first, so that the characters are kept without spare capacity.
+    column.string_offsets.reserve(length + 1u);
+    std::size_t size = 0;
+    column.string_offsets.push_back(0);
     for (std::size_t index = 0; index < length; ++index) {
-        if (validity[index] != 0u) {
-            bitmap[index / 8u] |= static_cast<std::uint8_t>(1U << (index % 8U));
+        size += values[index].size();
+        column.string_offsets.push_back(static_cast<std::int64_t>(size));
+    }
+    column.characters.reserve(size);
+    for (std::size_t index = 0; index < length; ++index) {
+        column.characters += values[index];
+    }
+}
+
+/// Pack what the Arrow layout of a descriptor batch's columns needs. \p Block is the
+/// batch's private column type.
+template <typename Block>
+detail::ExportCache pack_scalar_columns(const std::vector<Block>& blocks, std::size_t rows) {
+    detail::ExportCache cache;
+    cache.columns.reserve(blocks.size());
+    for (const Block& block : blocks) {
+        detail::PackedColumn& column = cache.columns.emplace_back();
+        pack_validity(block.validity, rows, column);
+        if (block.value_kind == ValueKind::BOOL) {
+            column.bools = pack_flags(block.bool_values, rows);
+        } else if (block.value_kind == ValueKind::STRING) {
+            pack_strings(block.string_values, rows, column);
         }
     }
-    return {bitmap.data(), nulls};
+    return cache;
 }
 
-/// Arrow's bit-packed bools of \p values' first \p length entries.
-const void* pack_bools(const std::vector<std::uint8_t>& values, std::size_t length,
-                       OwnedBuffers& owned) {
-    auto& bits = owned.bytes.emplace_back((length + 7u) / 8u, std::uint8_t{0});
-    for (std::size_t index = 0; index < length; ++index) {
-        if (values[index] != 0u) {
-            bits[index / 8u] |= static_cast<std::uint8_t>(1U << (index % 8U));
-        }
-    }
-    return chem::detail::non_null_buffer(bits.data());
-}
-
-/// Arrow's large_string offsets and characters of \p values' first \p length entries.
-std::pair<const void*, const void*> pack_strings(const std::vector<std::string>& values,
-                                                 std::size_t length, OwnedBuffers& owned) {
-    auto& offsets = owned.offsets.emplace_back();
-    auto& characters = owned.characters.emplace_back();
-    offsets.reserve(length + 1u);
-    offsets.push_back(0);
-    for (std::size_t index = 0; index < length; ++index) {
-        characters.insert(characters.end(), values[index].begin(), values[index].end());
-        offsets.push_back(static_cast<std::int64_t>(characters.size()));
-    }
-    return {offsets.data(), chem::detail::non_null_buffer(characters.data())};
-}
-
-/// The column of a descriptor batch's definition \p index.
-ArrowExportNode scalar_column(const Batch& batch, const descriptor::Definition& definition,
-                              std::size_t rows, OwnedBuffers& owned) {
-    const auto& validity = detail::column_validity_values(batch, definition.name);
-    const auto [bitmap, nulls] = pack_validity(validity, rows, owned);
+/// The export column of a descriptor batch's column \p block, named \p name.
+template <typename Block>
+ArrowExportNode scalar_column(const std::string& name, const Block& block,
+                              const detail::PackedColumn& packed, std::size_t rows) {
     ArrowExportNode node;
-    node.name = definition.name;
+    node.name = name;
     node.length = static_cast<std::int64_t>(rows);
-    node.null_count = nulls;
+    node.null_count = packed.null_count;
     node.nullable = true;
-    switch (definition.value_kind) {
+    const void* bitmap = packed.ValidityBuffer();
+    switch (block.value_kind) {
         case ValueKind::FLOAT:
             node.format = "g";
-            node.buffers = {bitmap,
-                            chem::detail::non_null_buffer(
-                                detail::float_column_values(batch, definition.name).data())};
+            node.buffers = {bitmap, chem::detail::non_null_buffer(block.float_values.data())};
             break;
         case ValueKind::INT:
             node.format = "l";
-            node.buffers = {bitmap, chem::detail::non_null_buffer(
-                                        detail::int_column_values(batch, definition.name).data())};
+            node.buffers = {bitmap, chem::detail::non_null_buffer(block.int_values.data())};
             break;
         case ValueKind::BOOL:
             node.format = "b";
-            node.buffers = {bitmap, pack_bools(batch.BoolColumn(definition.name), rows, owned)};
+            node.buffers = {bitmap, chem::detail::non_null_buffer(packed.bools.data())};
             break;
-        case ValueKind::STRING: {
+        case ValueKind::STRING:
             node.format = "U";
-            const auto [offsets, characters] =
-                pack_strings(batch.StringColumn(definition.name), rows, owned);
-            node.buffers = {bitmap, offsets, characters};
+            node.buffers = {bitmap, packed.string_offsets.data(), packed.characters.data()};
             break;
-        }
         default:
             throw std::invalid_argument("Descriptor batch column kind is not scalar.");
     }
@@ -377,23 +425,35 @@ ArrowExportNode uint32_list_column(const char* name, std::size_t rows,
     return column;
 }
 
+/// Pack what the Arrow layout of a segment batch's descriptor columns needs.
+template <typename SegmentBatch>
+detail::ExportCache pack_segment_columns(const SegmentBatch& batch) {
+    detail::ExportCache cache;
+    const std::size_t columns = batch.Schema().Size();
+    cache.columns.reserve(columns);
+    for (std::size_t column = 0; column < columns; ++column) {
+        const auto& validity = batch.ColumnValidity(column);
+        pack_validity(validity, validity.size(), cache.columns.emplace_back());
+    }
+    return cache;
+}
+
 /// A \c large_list<float64> column per descriptor of a segment batch, missing values
 /// null inside the lists.
 template <typename SegmentBatch>
-void append_descriptor_lists(const SegmentBatch& batch, std::vector<ArrowExportNode>& columns,
-                             OwnedBuffers& owned) {
+void append_descriptor_lists(const SegmentBatch& batch, const detail::ExportCache& packed,
+                             std::vector<ArrowExportNode>& columns) {
     const auto& schema = batch.Schema();
     const auto& row_offsets = batch.RowOffsets();
     for (std::size_t column = 0; column < schema.Size(); ++column) {
         const auto& values = batch.ColumnValues(column);
-        const auto [bitmap, nulls] =
-            pack_validity(batch.ColumnValidity(column), values.size(), owned);
         ArrowExportNode child;
         child.name = "item";
         child.format = "g";
         child.length = static_cast<std::int64_t>(values.size());
-        child.buffers = {bitmap, chem::detail::non_null_buffer(values.data())};
-        child.null_count = nulls;
+        child.buffers = {packed.columns[column].ValidityBuffer(),
+                         chem::detail::non_null_buffer(values.data())};
+        child.null_count = packed.columns[column].null_count;
         child.nullable = true;
         ArrowExportNode list;
         list.name = schema.Definition(column).name;
@@ -559,12 +619,15 @@ io::ArrowStream Batch::ToArrow() const {
     const std::size_t rows = Size();
     std::vector<ArrowExportNode> columns =
         chem::detail::arrow_identity_columns(Identity(), static_cast<std::int64_t>(rows));
-    auto owned = std::make_shared<OwnedBuffers>();
-    for (const auto& definition : schema_->Definitions()) {
-        columns.push_back(scalar_column(*this, definition, rows, *owned));
+    const auto& blocks = Data().columns;
+    const auto packed = Data().export_cache.Get([&] { return pack_scalar_columns(blocks, rows); });
+    columns.reserve(columns.size() + blocks.size());
+    for (std::size_t column = 0; column < blocks.size(); ++column) {
+        columns.push_back(scalar_column(schema_->Definition(column).name, blocks[column],
+                                        packed->columns[column], rows));
     }
     return chem::detail::export_arrow_stream(std::move(columns), static_cast<std::int64_t>(rows),
-                                             std::move(metadata), {storage_, identity_, owned});
+                                             std::move(metadata), {storage_, identity_, packed});
 }
 
 Batch Batch::FromArrow(io::ArrowStream&& stream) {
@@ -605,16 +668,19 @@ Batch Batch::FromArrow(io::ArrowStream&& stream) {
 // ============================================================================
 
 io::ArrowStream AtomBatch::ToArrow() const {
+    if (schema_ == nullptr) {
+        throw std::invalid_argument("An atom batch that was moved from has no schema to export.");
+    }
     require_unreserved(Schema(), {"record_index", "title", "atom_index"});
     std::string metadata = table_metadata(Schema());
     const std::size_t rows = Size();
     std::vector<ArrowExportNode> columns =
         chem::detail::arrow_identity_columns(Identity(), static_cast<std::int64_t>(rows));
     columns.push_back(uint32_list_column("atom_index", rows, RowOffsets(), AtomIndices()));
-    auto owned = std::make_shared<OwnedBuffers>();
-    append_descriptor_lists(*this, columns, *owned);
+    const auto packed = Data().export_cache.Get([this] { return pack_segment_columns(*this); });
+    append_descriptor_lists(*this, *packed, columns);
     return chem::detail::export_arrow_stream(std::move(columns), static_cast<std::int64_t>(rows),
-                                             std::move(metadata), {storage_, identity_, owned});
+                                             std::move(metadata), {storage_, identity_, packed});
 }
 
 AtomBatch AtomBatch::FromArrow(io::ArrowStream&& stream) {
@@ -643,6 +709,9 @@ AtomBatch AtomBatch::FromArrow(io::ArrowStream&& stream) {
 }
 
 io::ArrowStream BondBatch::ToArrow() const {
+    if (schema_ == nullptr) {
+        throw std::invalid_argument("A bond batch that was moved from has no schema to export.");
+    }
     require_unreserved(Schema(), {"record_index", "title", "begin", "end"});
     std::string metadata = table_metadata(Schema());
     const std::size_t rows = Size();
@@ -650,10 +719,10 @@ io::ArrowStream BondBatch::ToArrow() const {
         chem::detail::arrow_identity_columns(Identity(), static_cast<std::int64_t>(rows));
     columns.push_back(uint32_list_column("begin", rows, RowOffsets(), BondBegin()));
     columns.push_back(uint32_list_column("end", rows, RowOffsets(), BondEnd()));
-    auto owned = std::make_shared<OwnedBuffers>();
-    append_descriptor_lists(*this, columns, *owned);
+    const auto packed = Data().export_cache.Get([this] { return pack_segment_columns(*this); });
+    append_descriptor_lists(*this, *packed, columns);
     return chem::detail::export_arrow_stream(std::move(columns), static_cast<std::int64_t>(rows),
-                                             std::move(metadata), {storage_, identity_, owned});
+                                             std::move(metadata), {storage_, identity_, packed});
 }
 
 BondBatch BondBatch::FromArrow(io::ArrowStream&& stream) {

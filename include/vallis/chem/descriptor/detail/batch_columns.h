@@ -10,7 +10,7 @@
 /// \file
 /// The stored columns of a schema-backed descriptor batch, read in place.
 ///
-/// The Arrow export and the SWIG layer's numpy views read these without copying. A
+/// The SWIG layer's numpy views read these without copying. A
 /// reference is invalidated by \c Batch::Append and by destroying the batch; the
 /// storage behind it is copy-on-write, so whoever keeps it longer holds a copy of the
 /// batch instead. These are not part of the public API.

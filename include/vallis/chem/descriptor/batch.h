@@ -4,6 +4,7 @@
 #include "vallis/chem/descriptor/row.h"
 #include "vallis/chem/descriptor/selection.h"
 #include "vallis/chem/detail/identity.h"
+#include "vallis/chem/detail/lazy_cache.h"
 #include "vallis/chem/io/arrow_stream.h"
 
 #include <cstddef>
@@ -18,6 +19,7 @@ namespace vallis::chem::descriptor {
 
 namespace detail {
 struct BatchStorage;
+struct ExportCache;
 } // namespace detail
 
 /// \brief Dense row-major numeric view of selected scalar descriptor columns.
@@ -209,11 +211,17 @@ public:
     /// missing values as nulls in a validity bitmap. The float and int values, the record
     /// indices and the titles point into this batch's storage, which the stream and every
     /// array it hands out hold, so the export stays valid after the batch is destroyed
-    /// and keeps the rows as they were when a later \c Append copies the storage; the
-    /// bitmaps, bool bits and strings are built for the export. Row identifiers
-    /// (\c RowIds()) are not exported. The schema metadata holds
+    /// and keeps the rows as they were when a later \c Append copies the storage. Row
+    /// identifiers (\c RowIds()) are not exported. The schema metadata holds
     /// \c vallis.format_version ("1"), \c vallis.schema_id and
     /// \c vallis.descriptor_schema_json (the definitions as a JSON array).
+    ///
+    /// The bitmaps, bool bits and strings are packed by the first export and kept with the
+    /// batch, so that later exports share them, until an \c Append. That memory is one bit
+    /// per row for each column with a missing value and for each \c Bool column, and for
+    /// each \c String column 8 bytes per row plus its characters. A 100,000-row batch of
+    /// 1,826 float columns holds 1.6 GB and its bitmaps at most 23 MB. The schema likewise
+    /// keeps its JSON. Several threads may export one batch at once.
     ///
     /// \throws std::invalid_argument: For a legacy counted-key batch, which has no Arrow
     ///     layout; when a definition is named \c record_index or \c title; or when a
@@ -261,6 +269,8 @@ private:
         std::vector<std::uint64_t> row_offsets{0u};
         std::vector<std::string> row_ids;
         std::vector<DescriptorColumnBlock> columns;
+        // What ToArrow packed from the columns above; every write clears it.
+        chem::detail::LazyCache<detail::ExportCache> export_cache;
     };
 
     descriptor::Spec spec_;
@@ -273,6 +283,8 @@ private:
         std::make_shared<chem::detail::IdentityColumns>();
 
     const Storage& Data() const;
+    /// The storage to write to: this batch's alone, with its export cache cleared.
+    Storage& MutableData();
 
     void ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count);
     void AppendActiveKeys(const Row& descriptors);
@@ -287,7 +299,7 @@ private:
 
     friend bool operator==(const Batch& lhs, const Batch& rhs);
     // Lets the column accessors in detail/batch_columns.h read the column blocks in
-    // place for the Arrow export and the numpy views.
+    // place for the numpy views.
     friend struct detail::BatchStorage;
 };
 

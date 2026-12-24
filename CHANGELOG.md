@@ -91,6 +91,16 @@
 - A descriptor batch builds its column names once and reuses them until its
   schema changes, so a Python loop over `batch[i]` no longer copies the schema
   on every row (about 1.4 ms per row for the 1,826 Mordred columns).
+- Descriptor and kallisto batches keep the buffers their Arrow export packs
+  (validity bitmaps, bool bits, string offsets and characters) until a row is
+  appended, and a descriptor schema keeps its JSON, so later exports of an
+  unchanged batch no longer repeat that work. For a 100,000-row Mordred batch a
+  later export takes 0.07 ms where every export took 70 ms, and the first takes
+  18 ms. The batch keeps one more bit per value for each column with missing
+  values and each bool column, and a second copy of the text for each string
+  column.
+- `AtomBatch::ToArrow` and `BondBatch::ToArrow` throw `std::invalid_argument`
+  for a batch that was moved from, instead of dereferencing a null schema.
 
 ### Fixed
 

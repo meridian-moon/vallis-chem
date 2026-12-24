@@ -94,7 +94,7 @@ void Batch::Append(const Row& descriptors, std::string_view title, std::uint64_t
     // Detaching from shared storage copies it without changing its values, so a failure
     // here leaves the batch as it was. The identity goes in first and comes out again when
     // the row is rejected, so it never holds an entry for a row the batch does not have.
-    chem::detail::detach(storage_);
+    MutableData();
     chem::detail::IdentityColumns& identity = chem::detail::detach(identity_);
     const std::size_t identity_size = identity.Size();
     identity.Append(title, record_index);
@@ -157,9 +157,15 @@ const Batch::Storage& Batch::Data() const {
     return storage_ ? *storage_ : empty;
 }
 
+Batch::Storage& Batch::MutableData() {
+    Storage& storage = chem::detail::detach(storage_);
+    storage.export_cache.Clear();
+    return storage;
+}
+
 void Batch::ReserveRowsAndEntries(std::size_t row_count, std::size_t entry_count) {
     chem::detail::detach(identity_).Reserve(row_count);
-    Storage& storage = chem::detail::detach(storage_);
+    Storage& storage = MutableData();
     storage.row_offsets.reserve(row_count + 1u);
     storage.counts.reserve(entry_count);
 
@@ -321,7 +327,7 @@ void Batch::InitializeColumns(std::shared_ptr<const descriptor::Schema> schema) 
     }
 
     // All validations passed; commit both schema and columns atomically.
-    Storage& storage = chem::detail::detach(storage_);
+    Storage& storage = MutableData();
     schema_ = std::move(schema);
     storage.columns = std::move(new_columns);
 }
