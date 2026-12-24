@@ -48,6 +48,6 @@ def test_notice_and_licenses_exist_and_are_packaged():
 def test_notices_name_maeparser_and_boost():
     notices = (ROOT / "THIRD_PARTY_NOTICES.txt").read_text()
     assert "maeparser v1.3.2" in notices and "https://github.com/schrodinger/maeparser" in notices
-    assert "Boost" in notices and "BSL-1.0" in notices
+    assert "Boost (header-only templates" in notices and "BSL-1.0" in notices
     assert (ROOT / "LICENSES/maeparser-MIT.txt").is_file()
     assert (ROOT / "LICENSES/Boost-BSL-1.0.txt").is_file()

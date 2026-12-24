@@ -51,6 +51,9 @@ Python:
   conformer test objects are not supported.
 - The `num_threads=` keyword of the readers and one-call read functions is
   dropped; use `maestro.ReaderConfig.set_num_threads`.
+- `MaestroReader.read(oechem.OEMol())` groups conformers when the config has a
+  conformer test; oemaestro's `read()` always read one CT block and only
+  iteration grouped.
 - `MaestroReader` has no `close()`; drop the reader to release the file.
 - `MaestroWriter` takes its config or write mode as `config_or_mode=`;
   oemaestro's `config=` and `mode=` keywords are not accepted. The writer's and
