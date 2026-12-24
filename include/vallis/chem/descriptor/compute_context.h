@@ -19,9 +19,9 @@ namespace vallis::chem::descriptor {
 /// expensive intermediates several descriptor groups share (ring-perceived
 /// working molecule, heavy-atom graph, heavy-atom distance matrix, Gasteiger
 /// charges, Crippen contributions, per-atom EState indices, per-atom Labute
-/// surface contributions). Each accessor computes its intermediate on first
-/// call, caches it, and returns a const reference to the cached value;
-/// subsequent calls return the same object without recomputing.
+/// surface contributions, symmetrized SSSR rings). Each accessor computes its
+/// intermediate on first call, caches it, and returns a const reference to the
+/// cached value; subsequent calls return the same object without recomputing.
 ///
 /// Ownership invariant: a context is per-molecule-per-thread. It must never be
 /// shared across molecules or threads, and performs no internal locking. The
@@ -124,6 +124,17 @@ public:
     /// \returns Cached BCUT2D extreme eigenvalues for the owned normalized molecule.
     const detail::MordredBCUTEigenvalues& BCUTEigenvalues() const;
 
+    /// \brief RDKit's symmetrized SSSR ring set, as heavy-atom positions.
+    ///
+    /// Memoized rings of the owned normalized molecule, shared by the ring-count,
+    /// framework and ring-membership descriptors. Each ring is an ordered cycle of
+    /// positions in ``HeavyAtomGraph().atoms``, which are also the positions of the
+    /// heavy atoms of any copy of :cpp:func:`NormalizedMol`.
+    ///
+    /// \returns Cached symmetrized SSSR rings for the owned normalized molecule.
+    /// \throws std::runtime_error When the ring search exceeds its operation limit.
+    const std::vector<std::vector<std::size_t>>& SymmetrizedSssrRingIndices() const;
+
     /// \brief Number of times an intermediate was actually computed (not
     ///     served from cache). Used by tests to prove memoization/sharing.
     ///
@@ -141,6 +152,7 @@ private:
     mutable std::optional<std::vector<double>> estate_indices_;
     mutable std::optional<std::vector<double>> labute_atom_contributions_;
     mutable std::optional<detail::MordredBCUTEigenvalues> bcut_eigenvalues_;
+    mutable std::optional<std::vector<std::vector<std::size_t>>> symmetrized_sssr_ring_indices_;
     mutable std::size_t compute_count_ = 0; // incremented once per actual computation
 };
 

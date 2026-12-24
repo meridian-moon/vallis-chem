@@ -7,10 +7,10 @@ Run it with an interpreter that has a release build of vallis-chem installed::
 The build reads a prefix of the SDF file (the first ``--records`` records,
 copied byte for byte into a temporary file) through ``io.read`` and runs
 ``Calculator.calculate_batch`` on it. The default prefix is the 240 records of
-the oefp baseline: record index 244 hangs both calculators (see
-``benchmarks/fingerprint/dataset.md``). The default ``chunk_size`` of 8 splits
-240 records into 30 chunks, so 8 threads have work; at the library default
-of 256 the prefix is one chunk.
+the oefp baseline: record index 244 hangs both oefp calculators, and hung
+vallis-chem's before 0.5.0 (see ``benchmarks/fingerprint/dataset.md``). The
+default ``chunk_size`` of 8 splits 240 records into 30 chunks, so 8 threads have
+work; at the library default of 256 the prefix is one chunk.
 
 It prints one tab-separated line per measure, in the layout of
 ``oefp_baseline.py``: name, median wall seconds, median CPU seconds (user plus

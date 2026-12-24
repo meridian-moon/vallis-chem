@@ -13,7 +13,13 @@ namespace vallis::chem::descriptor::test {
 
 namespace {
 
+// The Mordred row takes 6 to 7 s in a Debug build, most of it in the Chi subgraph
+// search, so a Debug build gets room for a loaded machine.
+#ifdef NDEBUG
 constexpr std::chrono::seconds TIME_LIMIT{10};
+#else
+constexpr std::chrono::seconds TIME_LIMIT{30};
+#endif
 
 // CHEMBL439119, a fullerene fused to two pyrrolidinium rings: 66 of its 84 heavy
 // atoms form one ring system.
@@ -27,7 +33,7 @@ void read_slow_molecule(OEChem::OEGraphMol& mol) {
 
 // The limit is checked only after Compute returns. The ctest TIMEOUT of this
 // executable stops a computation that does not return.
-void expect_all_columns_within_limit(const Source& source) {
+void expect_ring_count_within_limit(const Source& source, const std::string& ring_count_column) {
     OEChem::OEGraphMol mol;
     ASSERT_NO_FATAL_FAILURE(read_slow_molecule(mol));
     ComputeContext context(mol);
@@ -38,15 +44,17 @@ void expect_all_columns_within_limit(const Source& source) {
 
     EXPECT_EQ(row.Schema().Size(), source.Schema()->Size());
     EXPECT_LT(elapsed, TIME_LIMIT);
+    EXPECT_EQ(row.Int(ring_count_column), 34); // 14 five-membered and 20 six-membered rings
 }
 
 } // namespace
 
-// Disabled because neither source finishes on this molecule (BACKLOG.md).
-TEST(SlowMolecule, DISABLED_RDKitSourceFinishes) { expect_all_columns_within_limit(RDKitSource()); }
+TEST(SlowMolecule, RDKitSourceFinishes) {
+    expect_ring_count_within_limit(RDKitSource(), "RingCount");
+}
 
-TEST(SlowMolecule, DISABLED_MordredSourceFinishes) {
-    expect_all_columns_within_limit(MordredSource());
+TEST(SlowMolecule, MordredSourceFinishes) {
+    expect_ring_count_within_limit(MordredSource(), "nRing");
 }
 
 } // namespace vallis::chem::descriptor::test

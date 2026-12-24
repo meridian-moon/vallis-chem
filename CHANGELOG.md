@@ -94,6 +94,17 @@
 
 ### Fixed
 
+- `descriptor.RDKitSource` and `descriptor.MordredSource` no longer hang on a
+  large cage such as a fullerene (CHEMBL439119, for example, stalled every batch
+  that reached it). The ring search behind the
+  ring counts, five of the RDKit fragment counts, the extended topochemical
+  atom columns and `fMF` walked every simple path through the molecule. It now
+  follows only paths that can still close a ring RDKit's ring set can use, and
+  runs once per molecule for both sources. No value changes. A molecule that
+  would still need more than 5,000,000 search steps (the most among the first
+  10,000 ChEMBL records is 124,037) fails with a `RuntimeError` that names the
+  ring search, so a batch build with `on_error="skip"` leaves out only that
+  record.
 - Annotation residue keys treat a lower-case insertion code as its upper-case
   letter: `A:10a` and `A:10A` compare equal, hash equal and are one residue in
   every index and range. Keys read from a molecule or from JSON store the code

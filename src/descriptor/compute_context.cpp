@@ -92,6 +92,16 @@ const detail::MordredBCUTEigenvalues& ComputeContext::BCUTEigenvalues() const {
     return *bcut_eigenvalues_;
 }
 
+const std::vector<std::vector<std::size_t>>& ComputeContext::SymmetrizedSssrRingIndices() const {
+    if (!symmetrized_sssr_ring_indices_) {
+        // Reuse the cached graph so it is shared, never rebuilt.
+        symmetrized_sssr_ring_indices_.emplace(
+            detail::compute_symmetrized_sssr_ring_indices(HeavyAtomGraph()));
+        ++compute_count_;
+    }
+    return *symmetrized_sssr_ring_indices_;
+}
+
 std::size_t ComputeContext::ComputeCount() const { return compute_count_; }
 
 } // namespace vallis::chem::descriptor

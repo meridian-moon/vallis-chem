@@ -48,8 +48,11 @@ calculators: a single-molecule call made no progress for 15 minutes and was
 killed. Any batch that reaches it never finishes, which is what stalled the
 earlier 400- and 500-record runs. The descriptor prefix is therefore the first
 240 records, always stopping below index 244, so the build rows need no skip
-list. Only the descriptor distance batch skips records (see below). vallis-chem carries
-the same descriptor code and will meet the same molecule.
+list. Only the descriptor distance batch skips records (see below).
+
+vallis-chem carried the same descriptor code and hung on the same molecule until
+0.5.0, which computes it. The prefix stays at 240 records and the skip list keeps
+its 14 records, because recorded results use them and oefp still needs both.
 
 Per-molecule cost (oefp 0.3.0, one molecule per call, first 2,000 records,
 60 s limit; scratch script and raw TSVs are not in the repo):
@@ -105,6 +108,28 @@ failed. It was built by `build_skip_list.py` (one molecule per call in a worker
 that is killed on timeout, 8 workers at once, 346 s wall), and is the fixed
 exclusion set for the benchmarks, including Task 26. Timings near the 30 s limit
 depend on load, which is why the list is recorded instead of recomputed.
+
+vallis-chem 0.5.0 finishes every one of these records with RDKit, and all but
+index 4592 with Mordred, within the same 30 s limit. Seconds per molecule for
+all columns of a source, in a Release build with one process per molecule and
+source and four at once; "before" is the same build without the ring search fix:
+
+| Index | RDKit | RDKit before | Mordred | Mordred before |
+|---:|---:|---:|---:|---:|
+| 244 | 0.04 | over 30 | 0.47 | over 30 |
+| 1124 | 3.0 | 3.1 | 16.4 | 17.6 |
+| 1509 | 1.9 | 3.3 | 10.3 | 10.3 |
+| 1528 | 4.5 | over 30 | 25.7 | over 30 |
+| 1930 | 0.69 | 1.9 | 3.8 | 4.9 |
+| 2109 | 2.5 | 5.8 | 14.1 | 17.4 |
+| 2248 | 0.04 | over 30 | 1.4 | over 30 |
+| 2249 | 0.03 | over 30 | 1.4 | over 30 |
+| 2300 | 0.03 | over 30 | 1.4 | over 30 |
+| 2332 | 0.04 | over 30 | 1.6 | over 30 |
+| 2402 | 0.04 | over 30 | 1.6 | over 30 |
+| 2648 | 0.04 | over 30 | 0.43 | over 30 |
+| 2967 | 0.75 | 8.2 | 4.0 | 11.3 |
+| 4592 | 7.1 | 7.0 | over 30 (41 alone) | over 30 |
 
 | Index (0-based) | ChEMBL ID |
 |---:|---|

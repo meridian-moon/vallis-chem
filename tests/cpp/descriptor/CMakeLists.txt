@@ -28,6 +28,7 @@ add_executable(vallis_chem_descriptor_tests
     test_rdkit_pruning_equivalence.cpp
     test_rdkit_schema.cpp
     test_rdkit_stereogenicity.cpp
+    test_ring_search.cpp
 )
 
 # linear_algebra.h is internal to the library; the test reaches into

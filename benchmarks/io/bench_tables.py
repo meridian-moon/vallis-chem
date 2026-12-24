@@ -28,8 +28,9 @@ Measures:
   export, so their cost grows with the row count.
 
 Descriptor batches of 100,000 rows are made by repeating a smaller batch (the
-first 240 records for Mordred, which stop below the record that hangs the
-calculator; see ``benchmarks/fingerprint/dataset.md``) through pyarrow and
+first 240 records for Mordred, which stop below the record that hangs oefp's
+calculator and hung vallis-chem's before 0.5.0; see
+``benchmarks/fingerprint/dataset.md``) through pyarrow and
 ``Batch.from_arrow``, because computing Mordred on 100,000 records is out of
 reach. Repeated rows compress far better than real ones, which favours both
 Parquet writers alike.
