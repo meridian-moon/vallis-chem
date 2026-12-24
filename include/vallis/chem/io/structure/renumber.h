@@ -43,9 +43,11 @@ struct DroppedRecord {
 /// ``_struct_site`` is for, the third partner of a ``_struct_conn``, and the residues without atoms
 /// in ``_pdbx_poly_seq_scheme``. An ``auth_seq_num`` of that category that differs from the
 /// ``pdb_seq_num`` beside it is the depositor's and stays, unless the residue has no place. The
-/// insertion code filed there for a residue with atoms goes when the residue's code changes. The
-/// fingerprints of Metadata that still matched their residues match them afterwards, so a header
-/// gains no HET or FORMUL record and a molecule no label ids.
+/// insertion code filed there for a residue with atoms goes when the residue's code changes; a null
+/// number filed there stays null unless the new number is 0.
+///
+/// The fingerprints of Metadata that still matched their residues match them afterwards, so a
+/// header gains no HET or FORMUL record and a molecule no label ids.
 ///
 /// These keep the old numbers:
 ///
@@ -82,7 +84,8 @@ struct DroppedRecord {
 ///     could tell apart: two of one model, or two of which one has HET data (Structure::het_text,
 ///     Structure::het_atom_counts, a HET record kept verbatim), even if the models lack it.
 ///     Residues of different names may meet, and those that already shared a position may move
-///     together. \p s is unchanged after a throw.
+///     together. HET data compares by het_key, in which residue 100 with the digit 1 as its code
+///     reads as residue 1001. \p s is unchanged after a throw.
 std::vector<DroppedRecord> renumber_residues(Structure& s,
                                              const hierarchy::ResidueRenumbering& renumbering);
 
