@@ -27,10 +27,6 @@ struct ReaderConfig {
     /// Input flavor flags.
     unsigned int iflavor = 0;
 
-    /// Not used: the OEChem handler reads with a single-threaded
-    /// oemolistream whatever the value (see BACKLOG.md).
-    unsigned int num_threads = 0;
-
     /// Conformer test (one of the CONF_TEST_* constants).
     unsigned int conf_test = CONF_TEST_DEFAULT;
 };
@@ -45,10 +41,6 @@ struct WriterConfig {
 
     /// Output flavor flags.
     unsigned int oflavor = 0;
-
-    /// Not used: the OEChem handler writes with a single-threaded
-    /// oemolostream whatever the value.
-    unsigned int num_threads = 0;
 };
 
 } // namespace vallis::chem::io::oechem

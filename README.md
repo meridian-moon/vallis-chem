@@ -262,10 +262,8 @@ with io.write("prepared.sdf") as writer:
 ```
 
 Reading and writing take a `ReaderConfig` or `WriterConfig` for input and
-output flavors and the format. Their `num_threads` fields are not used: the
-OEChem handler reads and writes with a single thread whatever they hold. Single
-molecules convert to and from `bytes` and `str` without touching the
-filesystem:
+output flavors and the format. Single molecules convert to and from `bytes` and
+`str` without touching the filesystem:
 
 ```python
 mol = oechem.OEGraphMol()

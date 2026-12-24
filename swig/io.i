@@ -243,7 +243,6 @@ struct ReaderConfig {
     unsigned int format;
     unsigned int iflavor_format;
     unsigned int iflavor;
-    unsigned int num_threads;
     unsigned int conf_test;
 };
 
@@ -251,7 +250,6 @@ struct WriterConfig {
     unsigned int format;
     unsigned int oflavor_format;
     unsigned int oflavor;
-    unsigned int num_threads;
 };
 
 }  // namespace oechem

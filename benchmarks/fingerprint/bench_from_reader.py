@@ -13,17 +13,15 @@ Measures:
 
 - ``parse_only_oereadmolecule``: oefp's parse-only measure, a Python
   ``OEReadMolecule`` loop over the file.
-- ``parse_only_io_reader_rt<R>``: a Python ``io.Reader.read_into`` loop, with
-  ``ReaderConfig.num_threads`` set to ``R``.
+- ``parse_only_io_reader``: a Python ``io.Reader.read_into`` loop.
 - ``parse_only_oemolithread``: a Python loop over OEChem's threaded reader,
   ``oemolithread``, for reference.
 - ``file_to_morgan2048_python_read``: oefp's path in vallis-chem: read the file
   in Python into a list, then ``Batch.from_molecules`` on one thread.
 - ``morgan2048_from_molecules_threads1``: ``Batch.from_molecules`` on molecules
   already in memory, on one thread.
-- ``from_reader_morgan2048_t<T>_rt<R>``: ``Batch.from_reader`` on an
-  ``io.Reader`` opened with ``ReaderConfig.num_threads`` set to ``R``, on ``T``
-  worker threads.
+- ``from_reader_morgan2048_t<T>``: ``Batch.from_reader`` on an ``io.Reader``,
+  on ``T`` worker threads.
 
 Morgan is folded binary Morgan, radius 2, 2048 bits, as in the oefp baseline.
 """
@@ -37,7 +35,6 @@ import resource
 import statistics
 import time
 from collections.abc import Callable
-from functools import partial
 from typing import Any
 
 from openeye import oechem
@@ -75,16 +72,6 @@ def measure(name: str, runs: int, func: Callable[[], int]) -> float:
     return wall
 
 
-def reader_config(num_threads: int) -> Any:
-    """Return an ``io.ReaderConfig`` with ``num_threads`` set.
-
-    :param num_threads: Value for ``ReaderConfig.num_threads``.
-    """
-    config = io.ReaderConfig()
-    config.num_threads = num_threads
-    return config
-
-
 def parse_oereadmolecule(path: str) -> int:
     """Read every record with ``OEReadMolecule``; returns the record count."""
     ifs = oechem.oemolistream(path)
@@ -95,11 +82,11 @@ def parse_oereadmolecule(path: str) -> int:
     return count
 
 
-def parse_io_reader(path: str, num_threads: int) -> int:
+def parse_io_reader(path: str) -> int:
     """Read every record with ``io.Reader.read_into``; returns the record count."""
     mol = oechem.OEGraphMol()
     count = 0
-    with io.read(path, reader_config(num_threads)) as reader:
+    with io.read(path) as reader:
         while reader.read_into(mol):
             count += 1
     return count
@@ -134,15 +121,9 @@ def main() -> None:
     parser.add_argument(
         "--threads", default="1,2,4,8", help="worker thread counts, comma separated"
     )
-    parser.add_argument(
-        "--reader-threads",
-        default="0,4",
-        help="ReaderConfig.num_threads values, comma separated (0 is the default)",
-    )
     args = parser.parse_args()
 
     thread_counts = [int(value) for value in args.threads.split(",")]
-    reader_threads = [int(value) for value in args.reader_threads.split(",")]
     runs = args.runs
     generator = fingerprint.MorganGenerator(radius=2, num_bits=2048)
 
@@ -150,7 +131,7 @@ def main() -> None:
     print(f"# machine {platform.machine()}, {platform.platform()}, cpu count {os.cpu_count()}")
     print(f"# openeye {oechem.OEChemGetVersion()}")
     print(f"# sdf {args.sdf}, runs {runs}")
-    print(f"# threads {thread_counts}, ReaderConfig.num_threads {reader_threads}, chunk_size 256")
+    print(f"# threads {thread_counts}, chunk_size 256")
     print("# columns: measure, median wall s, median cpu s, molecules, runs")
 
     parse_walls = {
@@ -158,9 +139,9 @@ def main() -> None:
             "parse_only_oereadmolecule", runs, lambda: parse_oereadmolecule(args.sdf)
         )
     }
-    for rt in reader_threads:
-        name = f"parse_only_io_reader_rt{rt}"
-        parse_walls[name] = measure(name, runs, partial(parse_io_reader, args.sdf, rt))
+    parse_walls["parse_only_io_reader"] = measure(
+        "parse_only_io_reader", runs, lambda: parse_io_reader(args.sdf)
+    )
     oemolithread_wall = measure(
         "parse_only_oemolithread", runs, lambda: parse_oemolithread(args.sdf)
     )
@@ -182,16 +163,15 @@ def main() -> None:
     mols.clear()
 
     build_walls = {}
-    for rt in reader_threads:
-        for threads in thread_counts:
-            name = f"from_reader_morgan2048_t{threads}_rt{rt}"
+    for threads in thread_counts:
+        name = f"from_reader_morgan2048_t{threads}"
 
-            def build(threads: int = threads, rt: int = rt) -> int:
-                with io.read(args.sdf, reader_config(rt)) as reader:
-                    batch = fingerprint.Batch.from_reader(reader, generator, threads=threads)
-                    return int(batch.size)
+        def build(threads: int = threads) -> int:
+            with io.read(args.sdf) as reader:
+                batch = fingerprint.Batch.from_reader(reader, generator, threads=threads)
+                return int(batch.size)
 
-            build_walls[name] = measure(name, runs, build)
+        build_walls[name] = measure(name, runs, build)
 
     ceiling_name = min(parse_walls, key=lambda name: parse_walls[name])
     ceiling = parse_walls[ceiling_name]
