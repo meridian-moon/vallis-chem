@@ -206,20 +206,28 @@ def test_interrupted_build_is_resumed(consumer):
     assert consumer.stamp("discard_previous").exists()
 
 
-def test_install_interrupted_after_another_tree_built_leaves_no_options_file(tmp_path):
-    """The other tree's options file must not vouch for a partly replaced install."""
-    consumer = Consumer(tmp_path)
+@pytest.mark.parametrize("first_failure", ["build", "install"])
+def test_install_interrupted_after_another_tree_built_leaves_no_options_file(
+    consumer, first_failure
+):
+    """The other tree's options file must not vouch for a partly replaced install.
+
+    A tree resumes at the step that failed, so one that failed in its install before
+    the other tree finished must still remove the file on its next attempt.
+    """
     sources = consumer.use_fake_arrow_sources()
     options = consumer.prefix / OPTIONS_FILE
+    options.unlink()
     consumer.configure()
     consumer.configure("other")
 
-    (sources / "fail-build").touch()
+    (sources / f"fail-{first_failure}").touch()
     assert consumer.build().returncode != 0
     assert consumer.stamp("discard_previous").exists()
-    assert not consumer.stamp("build").exists()
+    assert consumer.stamp("build").exists() == (first_failure == "install")
+    assert not consumer.stamp("install").exists()
 
-    (sources / "fail-build").unlink()
+    (sources / f"fail-{first_failure}").unlink()
     result = consumer.build("other")
     assert result.returncode == 0, result.stdout + result.stderr
     assert options.read_text() == consumer.wanted_options("other").read_text()
@@ -229,8 +237,21 @@ def test_install_interrupted_after_another_tree_built_leaves_no_options_file(tmp
     assert consumer.stamp("build").exists()
     assert not consumer.stamp("install").exists()
     assert not options.exists()
+    assert f"no {OPTIONS_FILE}" in consumer.configure("third")
 
     (sources / "fail-install").unlink()
     result = consumer.build()
     assert result.returncode == 0, result.stdout + result.stderr
     assert options.read_text() == consumer.wanted_options().read_text()
+
+
+def test_finished_build_is_not_installed_again(consumer):
+    sources = consumer.use_fake_arrow_sources()
+    (consumer.prefix / OPTIONS_FILE).unlink()
+    consumer.configure()
+    result = consumer.build()
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    (sources / "fail-install").touch()
+    result = consumer.build()
+    assert result.returncode == 0, result.stdout + result.stderr

@@ -204,6 +204,18 @@ else()
     file(CONFIGURE OUTPUT "${_vallis_arrow_new_options_file}"
          CONTENT "${_vallis_arrow_options_text}\n" @ONLY)
 
+    # A single-config build tree installs the Release build it was configured for;
+    # a multi-config one has to be told which configuration was built.
+    set(_vallis_arrow_install_config "")
+    get_property(_vallis_arrow_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(_vallis_arrow_multi_config)
+        set(_vallis_arrow_install_config --config $<CONFIG>)
+    endif()
+
+    # The install step removes the prefix's options file, installs, and records the
+    # options. These are one step because ExternalProject resumes at the step that
+    # failed: every attempt has to remove the file again, since another build tree
+    # that shares the prefix may have recorded its own build there in between.
     ExternalProject_Add(vallis_arrow_ep
         URL "https://github.com/apache/arrow/archive/refs/tags/${VALLIS_ARROW_TAG}.tar.gz"
         URL_HASH "SHA256=${VALLIS_ARROW_SHA256}"
@@ -214,55 +226,40 @@ else()
         CMAKE_GENERATOR "${CMAKE_GENERATOR}"
         CMAKE_ARGS ${_vallis_arrow_cmake_args}
         BUILD_BYPRODUCTS "${_vallis_arrow_lib}" "${_vallis_parquet_lib}" "${_vallis_arrow_bundled_lib}"
+        INSTALL_COMMAND ${CMAKE_COMMAND} -E rm -f "${_vallis_arrow_options_file}"
+        COMMAND ${CMAKE_COMMAND} --install <BINARY_DIR> ${_vallis_arrow_install_config}
+        COMMAND ${CMAKE_COMMAND} -E copy
+            "${_vallis_arrow_new_options_file}" "${_vallis_arrow_options_file}"
         LOG_CONFIGURE TRUE
         LOG_BUILD TRUE
         LOG_INSTALL TRUE
         LOG_OUTPUT_ON_FAILURE TRUE
     )
 
-    # A rebuild starts by removing the prefix's options file, so an interrupted one
-    # is never reused, and Arrow's build tree, whose objects would survive a change
-    # of compiler version. It ends by recording the options. The options file goes
-    # again before the install, because another build tree that shares the prefix may
-    # have finished its own build there since this one started.
+    # A rebuild starts without Arrow's old build tree, whose objects would survive a
+    # change of compiler version.
     ExternalProject_Add_Step(vallis_arrow_ep discard_previous
-        COMMAND ${CMAKE_COMMAND} -E rm -f "${_vallis_arrow_options_file}"
         COMMAND ${CMAKE_COMMAND} -E rm -rf <BINARY_DIR>
         COMMAND ${CMAKE_COMMAND} -E make_directory <BINARY_DIR>
         DEPENDEES patch
         DEPENDERS configure
         DEPENDS "${_vallis_arrow_new_options_file}"
     )
-    ExternalProject_Add_Step(vallis_arrow_ep discard_options
-        COMMAND ${CMAKE_COMMAND} -E rm -f "${_vallis_arrow_options_file}"
-        DEPENDEES build
-        DEPENDERS install
-    )
-    ExternalProject_Add_Step(vallis_arrow_ep record_options
-        COMMAND ${CMAKE_COMMAND} -E copy
-            "${_vallis_arrow_new_options_file}" "${_vallis_arrow_options_file}"
-        DEPENDEES install
-    )
 
     # ExternalProject skips every step whose stamp is in this build tree, also when
-    # the prefix has changed since. Dropping the first step's stamp reruns it and
-    # all that follow. A rebuild that was interrupted has neither an options file
-    # nor an install stamp; it keeps its stamps and resumes. Multi-config
-    # generators keep the stamps in a directory per configuration.
+    # the prefix has changed since. An install stamp marks a finished build: dropping
+    # it and the first step's stamp reruns that step and all that follow. A rebuild
+    # that was interrupted has no install stamp; it keeps its stamps and resumes.
+    # Multi-config generators keep the stamps in a directory per configuration.
     ExternalProject_Get_Property(vallis_arrow_ep STAMP_DIR)
-    file(GLOB _vallis_arrow_stale_stamps
+    file(GLOB _vallis_arrow_install_stamps
          "${STAMP_DIR}/vallis_arrow_ep-install"
          "${STAMP_DIR}/*/vallis_arrow_ep-install")
-    if(_vallis_arrow_stale_stamps OR EXISTS "${_vallis_arrow_options_file}")
+    if(_vallis_arrow_install_stamps)
         file(GLOB _vallis_arrow_discard_stamps
              "${STAMP_DIR}/vallis_arrow_ep-discard_previous"
              "${STAMP_DIR}/*/vallis_arrow_ep-discard_previous")
-        list(APPEND _vallis_arrow_stale_stamps ${_vallis_arrow_discard_stamps})
-        # Before CMake 3.30, file(REMOVE) without a file is an error. There is none
-        # when this build tree has never built Arrow.
-        if(_vallis_arrow_stale_stamps)
-            file(REMOVE ${_vallis_arrow_stale_stamps})
-        endif()
+        file(REMOVE ${_vallis_arrow_install_stamps} ${_vallis_arrow_discard_stamps})
     endif()
 endif()
 
