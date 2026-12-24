@@ -626,6 +626,8 @@ def test_no_legacy_name_in_shipped_surface():
     # unqualified destination in the map (MaestroReader, MaestroWriter, ReadResult, ReadStatus, default_num_threads, ...)
 ```
 
+Correction (2026-12-23): `test_reused_names_point_at_the_renamed_classes` asserts `hasattr(io.MaestroReader, "get_config")` instead of `try_read`. oemaestro's Python API at `8410083` never had `try_read`, the API map has no Python `try_read` row, and Task 10 leaves `TryRead` unbound (`swig/io_maestro.i`, `%ignore`) because io's `ReadResult` has no Python binding; `read()` raises `FormatError` instead.
+
 In `tests/python/test_sdk.py`:
 
 ```python
