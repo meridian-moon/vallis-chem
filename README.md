@@ -444,9 +444,9 @@ view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
 view.depict_2d(complex_mol, result, residue=("A", 201))
 ```
 
-`show_3d` shows every alternate location the molecule holds. OEChem keeps one
-location per atom when it reads a PDB file unless the input flavor includes
-`OEIFlavor_PDB_ALTLOC`.
+`show_3d` shows every alternate location the molecule holds. Unless the input
+flavor includes `OEIFlavor_PDB_ALTLOC`, OEChem's PDB reader drops every atom
+whose alternate location is not blank, `A` or `1`.
 
 ## fingerprint
 
