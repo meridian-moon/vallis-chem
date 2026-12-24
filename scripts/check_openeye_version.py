@@ -64,7 +64,7 @@ def check_pin(version: str) -> str | None:
         release = parse_release(version)
     except ValueError:
         return problem
-    return None if release[: len(RELEASE)] == RELEASE else problem
+    return None if release[:2] == RELEASE and len(release) <= 3 else problem
 
 
 def check_installed(pin: str) -> str | None:

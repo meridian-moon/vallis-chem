@@ -18,7 +18,7 @@ check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
 
 UNPARSABLE = [
-    "", "2026.1.x", "2026.1.", "2026.1.3rc1", "2026.1.3+", "v2026.1", "2026.1\n",
+    "", "2026.1.3.2", "2026.1.x", "2026.1.", "2026.1.3rc1", "2026.1.3+", "v2026.1", "2026.1\n",
     "\u0662\u0660\u0662\u0666.\u0661",  # 2026.1 in Arabic-Indic digits
 ]  # fmt: skip
 

@@ -1105,6 +1105,8 @@ Correction (2026-12-24), Task 38 step 4: the options list leaves out paths (inst
 - [ ] **Step 5: Validate**: `.venv/bin/python -m pytest tests/python/test_check_openeye_version.py -q` passes; `actionlint .github/workflows/build-wheels.yml` reports nothing if `actionlint` is on `PATH`, otherwise `python -c "import yaml,sys; yaml.safe_load(open(sys.argv[1]))" .github/workflows/build-wheels.yml` succeeds and the lack of actionlint is reported. A real CI run happens at Task 51's gate.
 - [ ] **Step 6: Commit** — `ci: compare OpenEye versions by release, salt the Arrow cache, cache Arrow on Windows, check exported symbols`
 
+Correction (2026-12-24), Task 39 step 4: the Arrow cache keys hold the compiler's full version, not the gcc-toolset major, because the options file `VallisArrow.cmake` compares records the full version; `MACOSX_DEPLOYMENT_TARGET` is in the macOS key only, because the options file records it only on Apple.
+
 ### Task 40: Packaging: SDK headers, expected libraries, the PEGTL lint check
 
 **Risk tier:** high — changes the lint gate (`lint_cpp.sh`) and the wheel's SDK contents that downstream builds trust
