@@ -59,9 +59,7 @@ std::string cycloparaphenylene_smiles(int benzenes) {
     return smiles + "-c1ccc%90cc1";
 }
 
-// Computes only the ring counts: Mordred's fMF searches a path between every pair of rings,
-// which takes minutes on this molecule.
-Row ring_counts_within_limit(const Source& source, const std::vector<std::string>& columns) {
+Row columns_within_limit(const Source& source, const std::vector<std::string>& columns) {
     OEChem::OEGraphMol mol;
     EXPECT_TRUE(OEChem::OESmilesToMol(mol, cycloparaphenylene_smiles(14)));
     ComputeContext context(mol);
@@ -88,15 +86,21 @@ TEST(SlowMolecule, MordredSourceFinishes) {
 }
 
 TEST(SlowMolecule, RDKitCountsManyEqualRings) {
-    const auto row = ring_counts_within_limit(RDKitSource(), {"RingCount"});
+    const auto row = columns_within_limit(RDKitSource(), {"RingCount"});
     EXPECT_EQ(row.Int("RingCount"), 16'398); // 14 benzenes and 2^14 macrocycles
 }
 
 TEST(SlowMolecule, MordredCountsManyEqualRings) {
-    const auto row = ring_counts_within_limit(MordredSource(), {"nRing", "nFRing", "nG12FRing"});
+    const auto row = columns_within_limit(MordredSource(), {"nRing", "nFRing", "nG12FRing"});
     EXPECT_EQ(row.Int("nRing"), 16'398);
     EXPECT_EQ(row.Int("nFRing"), 1); // All of them form one fused system.
     EXPECT_EQ(row.Int("nG12FRing"), 1);
+}
+
+// Every heavy atom is in a ring, so the framework is the 6 carbon atoms of each C6H4 unit.
+TEST(SlowMolecule, MordredFindsTheFrameworkOfManyEqualRings) {
+    const auto row = columns_within_limit(MordredSource(), {"fMF"});
+    EXPECT_DOUBLE_EQ(row.Float("fMF"), 0.6);
 }
 
 } // namespace vallis::chem::descriptor::test

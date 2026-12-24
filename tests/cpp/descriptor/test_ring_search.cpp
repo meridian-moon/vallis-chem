@@ -28,6 +28,9 @@ std::vector<std::vector<std::size_t>> FindRingsForTesting(const OEChem::OEMolBas
                                                           std::uint64_t max_search_operations);
 std::vector<std::vector<std::size_t>> FindFusedRingSystemsForTesting(
     const std::vector<std::vector<std::size_t>>& rings);
+std::vector<bool> FindFrameworkLinkersForTesting(
+    std::size_t atom_count, const std::vector<std::pair<std::size_t, std::size_t>>& bonds,
+    const std::vector<std::vector<std::size_t>>& rings);
 
 namespace {
 
@@ -206,6 +209,64 @@ std::vector<Cycle> reference_fused_systems(const std::vector<Cycle>& rings) {
     return systems;
 }
 
+std::vector<Bond> bond_list(const OEChem::OEMolBase& mol) {
+    std::vector<Bond> bonds;
+    for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
+        bonds.emplace_back(bond->GetBgnIdx(), bond->GetEndIdx());
+    }
+    return bonds;
+}
+
+// Mordred's framework linkers by definition: every ring becomes one node, an atom in several
+// rings belongs to the last of them, and the atoms on one shortest path from each ring to
+// each later ring are linkers. Of equally short paths the search meets the first in bond
+// order.
+std::vector<bool> reference_linkers(std::size_t atom_count, const std::vector<Bond>& bonds,
+                                    const std::vector<Cycle>& rings) {
+    std::vector<std::size_t> node_of(atom_count);
+    std::iota(node_of.begin(), node_of.end(), 0u);
+    for (std::size_t ring = 0u; ring < rings.size(); ++ring) {
+        for (const auto atom : rings[ring]) {
+            node_of[atom] = atom_count + ring;
+        }
+    }
+    const auto node_count = atom_count + rings.size();
+    std::vector<std::vector<std::size_t>> neighbors(node_count);
+    for (const auto& [left, right] : bonds) {
+        if (node_of[left] != node_of[right]) {
+            neighbors[node_of[left]].push_back(node_of[right]);
+            neighbors[node_of[right]].push_back(node_of[left]);
+        }
+    }
+
+    std::vector<bool> linkers(atom_count, false);
+    for (auto source = atom_count; source < node_count; ++source) {
+        for (auto target = source + 1u; target < node_count; ++target) {
+            std::vector<std::size_t> parent(node_count, node_count);
+            parent[source] = source;
+            Cycle queue{source};
+            for (std::size_t head = 0u; head < queue.size() && parent[target] == node_count;
+                 ++head) {
+                for (const auto next : neighbors[queue[head]]) {
+                    if (parent[next] == node_count) {
+                        parent[next] = queue[head];
+                        queue.push_back(next);
+                    }
+                }
+            }
+            if (parent[target] == node_count) {
+                continue;
+            }
+            for (auto node = parent[target]; node != source; node = parent[node]) {
+                if (node < atom_count) {
+                    linkers[node] = true;
+                }
+            }
+        }
+    }
+    return linkers;
+}
+
 // Adds a square sheet of fused four-membered rings, or a chain of atoms, and returns the
 // new atoms.
 std::vector<OEChem::OEAtomBase*> add_sheet(OEChem::OEMolBase& mol, std::size_t width) {
@@ -299,6 +360,8 @@ TEST(RingSearch, MatchesAPlainEnumerationOnRandomGraphs) {
         const auto rings = found_rings(mol);
         EXPECT_EQ(rings, reference_rings(graph_of(mol)));
         EXPECT_EQ(FindFusedRingSystemsForTesting(rings), reference_fused_systems(rings));
+        EXPECT_EQ(FindFrameworkLinkersForTesting(size, bond_list(mol), rings),
+                  reference_linkers(size, bond_list(mol), rings));
         large_rings += static_cast<std::size_t>(std::count_if(
             rings.begin(), rings.end(), [](const Cycle& r) { return r.size() > 6u; }));
     }
@@ -329,6 +392,89 @@ TEST(RingSearch, FusedSystemsMatchAPairwiseComparison) {
     }
     EXPECT_GT(several_systems, 0u);
     EXPECT_GT(unfused_rings, 0u);
+}
+
+TEST(RingSearch, FrameworkLinkersMatchAPairwiseSearch) {
+    struct Case {
+        std::string name;
+        std::string smiles;
+        std::vector<std::size_t> linkers;
+    };
+    const std::vector<Case> cases{
+        {"no ring", "CCO", {}},
+        {"one ring with a side chain", "C1CC1CC", {}},
+        {"two unconnected rings", "C1CC1CC.C1CC1", {}},
+        {"two rings joined by a bond", "C1CC1C1CC1", {}},
+        {"two rings joined by a chain", "C1CC1CCC1CC1", {3u, 4u}},
+        {"fused, spiro and single ring systems on a branched chain",
+         "C1CC2CC2C1CC(C)CC(CC1CC13CC3)CCC1CC1",
+         {6u, 7u, 9u, 10u, 11u, 17u, 18u}},
+    };
+    for (const auto& [name, smiles, linkers] : cases) {
+        SCOPED_TRACE(name);
+        const auto mol = mol_from_smiles(smiles);
+        const auto atom_count = static_cast<std::size_t>(mol.GetMaxAtomIdx());
+        std::vector<bool> expected(atom_count, false);
+        for (const auto atom : linkers) {
+            expected[atom] = true;
+        }
+        const auto bonds = bond_list(mol);
+        const auto rings = found_rings(mol);
+        EXPECT_EQ(reference_linkers(atom_count, bonds, rings), expected);
+        EXPECT_EQ(FindFrameworkLinkersForTesting(atom_count, bonds, rings), expected);
+    }
+}
+
+// Two equally short chains between two rings close a macrocycle, whose atoms are ring atoms
+// in a real ring set. Rings given by hand leave both chains as linkers to choose from.
+TEST(RingSearch, FrameworkLinkersTakeTheFirstOfEquallyShortChains) {
+    const std::vector<Cycle> rings{{0u, 1u, 2u}, {3u, 4u, 5u}};
+    std::vector<Bond> bonds{{0u, 6u}, {6u, 3u}, {1u, 7u}, {7u, 4u}};
+    std::vector<bool> expected(8u, false);
+    expected[6] = true;
+    EXPECT_EQ(reference_linkers(8u, bonds, rings), expected);
+    EXPECT_EQ(FindFrameworkLinkersForTesting(8u, bonds, rings), expected);
+
+    std::rotate(bonds.begin(), bonds.begin() + 2, bonds.end());
+    expected[6] = false;
+    expected[7] = true;
+    EXPECT_EQ(reference_linkers(8u, bonds, rings), expected);
+    EXPECT_EQ(FindFrameworkLinkersForTesting(8u, bonds, rings), expected);
+}
+
+// The bonds and the rings are drawn separately, so that many ring pairs have several equally
+// short paths, repeated edges and rings whose atoms all belong to later rings.
+TEST(RingSearch, FrameworkLinkersMatchAPairwiseSearchOnRandomGraphs) {
+    std::mt19937 random(20261225u); // NOLINT(bugprone-random-generator-seed)
+    const auto below = [&random](std::size_t limit) { return random() % limit; };
+    std::size_t with_linkers = 0u;
+    std::size_t order_dependent = 0u;
+    for (std::size_t round = 0u; round < 2'000u; ++round) {
+        SCOPED_TRACE(round);
+        Cycle atoms(8u + below(40u));
+        std::iota(atoms.begin(), atoms.end(), 0u);
+        std::vector<Bond> bonds;
+        const auto bond_count = atoms.size() / 2u + below(atoms.size() * 3u / 2u);
+        while (bonds.size() < bond_count) {
+            const Bond bond{below(atoms.size()), below(atoms.size())};
+            if (bond.first != bond.second) {
+                bonds.push_back(bond);
+            }
+        }
+        std::vector<Cycle> rings(below(10u));
+        for (auto& ring : rings) {
+            std::shuffle(atoms.begin(), atoms.end(), random);
+            ring.assign(atoms.begin(), atoms.begin() + static_cast<std::ptrdiff_t>(3u + below(4u)));
+        }
+
+        const auto linkers = FindFrameworkLinkersForTesting(atoms.size(), bonds, rings);
+        EXPECT_EQ(linkers, reference_linkers(atoms.size(), bonds, rings));
+        with_linkers += std::count(linkers.begin(), linkers.end(), true) != 0 ? 1u : 0u;
+        std::reverse(bonds.begin(), bonds.end());
+        order_dependent += reference_linkers(atoms.size(), bonds, rings) != linkers ? 1u : 0u;
+    }
+    EXPECT_GT(with_linkers, 0u);
+    EXPECT_GT(order_dependent, 0u); // The choice among equally short paths is tested.
 }
 
 // RDKit takes the back edges of one depth-first search for a complete graph of five atoms

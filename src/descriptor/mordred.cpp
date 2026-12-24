@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <iomanip>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -4261,40 +4262,85 @@ void add_collapsed_edge(std::vector<std::vector<std::size_t>>& adjacency, std::s
     adjacency[right].push_back(left);
 }
 
+// Marks the atoms on one shortest path from ring node `source` to each later ring node.
+// Nodes below `atom_count` are atoms, the others rings. Of equally short paths the search
+// takes the one it meets first, so the order of the neighbors matters.
 void collect_shortest_path_linkers(const std::vector<std::vector<std::size_t>>& collapsed_adjacency,
-                                   std::size_t atom_count, std::size_t source, std::size_t target,
+                                   std::size_t atom_count, std::size_t source,
                                    std::vector<bool>& linkers) {
-    std::vector<std::size_t> parent(collapsed_adjacency.size(), collapsed_adjacency.size());
+    const auto node_count = collapsed_adjacency.size();
+    std::vector<std::size_t> parent(node_count, node_count);
     std::vector<std::size_t> queue;
-    queue.reserve(collapsed_adjacency.size());
+    queue.reserve(node_count);
     parent[source] = source;
     queue.push_back(source);
 
-    for (std::size_t current_index = 0u;
-         current_index < queue.size() && parent[target] == collapsed_adjacency.size();
-         ++current_index) {
-        const auto current = queue[current_index];
+    for (std::size_t head = 0u; head < queue.size(); ++head) {
+        const auto current = queue[head];
         for (const auto neighbor : collapsed_adjacency[current]) {
-            if (parent[neighbor] != collapsed_adjacency.size()) {
-                continue;
-            }
-            parent[neighbor] = current;
-            queue.push_back(neighbor);
-            if (neighbor == target) {
-                break;
+            if (parent[neighbor] == node_count) {
+                parent[neighbor] = current;
+                queue.push_back(neighbor);
             }
         }
     }
 
-    if (parent[target] == collapsed_adjacency.size()) {
-        return;
-    }
-
-    for (auto node = target; node != source; node = parent[node]) {
+    // A node comes after its parent in the queue, so one backward pass follows all paths.
+    std::vector<bool> on_path(node_count, false);
+    for (auto position = queue.size() - 1u; position > 0u; --position) {
+        const auto node = queue[position];
+        if (!on_path[node] && node <= source) {
+            continue; // An atom or an earlier ring that no path uses.
+        }
+        on_path[parent[node]] = true;
         if (node < atom_count) {
             linkers[node] = true;
         }
     }
+}
+
+// Finds the atoms that link rings in Mordred's framework. Every ring is one node, and an
+// atom in several rings belongs to the last of them.
+std::vector<bool> find_framework_linkers(
+    std::size_t atom_count, const std::vector<std::pair<std::size_t, std::size_t>>& bonds,
+    const std::vector<std::vector<std::size_t>>& rings) {
+    std::vector<std::size_t> last_ring_with_atom(atom_count, rings.size());
+    for (std::size_t ring_index = 0u; ring_index < rings.size(); ++ring_index) {
+        for (const auto atom : rings[ring_index]) {
+            last_ring_with_atom[atom] = ring_index;
+        }
+    }
+
+    // A ring that is the last one of no atom has no bonds, so no path reaches it. Without
+    // those rings there are at most as many ring nodes as atoms, however many rings there are.
+    std::vector<std::size_t> node_rings;
+    std::copy_if(last_ring_with_atom.begin(), last_ring_with_atom.end(),
+                 std::back_inserter(node_rings),
+                 [&rings](std::size_t ring_index) { return ring_index != rings.size(); });
+    std::sort(node_rings.begin(), node_rings.end());
+    node_rings.erase(std::unique(node_rings.begin(), node_rings.end()), node_rings.end());
+
+    std::vector<std::size_t> collapsed_node_for_atom(atom_count);
+    for (std::size_t atom = 0u; atom < atom_count; ++atom) {
+        const auto ring_index = last_ring_with_atom[atom];
+        const auto position = std::lower_bound(node_rings.begin(), node_rings.end(), ring_index);
+        collapsed_node_for_atom[atom] =
+            ring_index == rings.size()
+                ? atom
+                : atom_count + static_cast<std::size_t>(position - node_rings.begin());
+    }
+
+    std::vector<std::vector<std::size_t>> collapsed_adjacency(atom_count + node_rings.size());
+    for (const auto& bond : bonds) {
+        add_collapsed_edge(collapsed_adjacency, collapsed_node_for_atom[bond.first],
+                           collapsed_node_for_atom[bond.second]);
+    }
+
+    std::vector<bool> linkers(atom_count, false);
+    for (auto source = atom_count; source < collapsed_adjacency.size(); ++source) {
+        collect_shortest_path_linkers(collapsed_adjacency, atom_count, source, linkers);
+    }
+    return linkers;
 }
 
 std::optional<double> compute_framework_ratio(const detail::MordredHeavyAtomGraph& graph,
@@ -4309,31 +4355,14 @@ std::optional<double> compute_framework_ratio(const detail::MordredHeavyAtomGrap
         return 0.0;
     }
 
-    std::vector<std::size_t> collapsed_node_for_atom(atom_count);
-    std::iota(collapsed_node_for_atom.begin(), collapsed_node_for_atom.end(), 0u);
     std::vector<bool> ring_atoms(atom_count, false);
-    for (std::size_t ring_index = 0u; ring_index < rings.size(); ++ring_index) {
-        const auto ring_node = atom_count + ring_index;
-        for (const auto atom : rings[ring_index]) {
-            collapsed_node_for_atom[atom] = ring_node;
+    for (const auto& ring : rings) {
+        for (const auto atom : ring) {
             ring_atoms[atom] = true;
         }
     }
 
-    std::vector<std::vector<std::size_t>> collapsed_adjacency(atom_count + rings.size());
-    for (const auto& bond : graph.bonds) {
-        add_collapsed_edge(collapsed_adjacency, collapsed_node_for_atom[bond.first],
-                           collapsed_node_for_atom[bond.second]);
-    }
-
-    std::vector<bool> linkers(atom_count, false);
-    for (std::size_t left = 0u; left < rings.size(); ++left) {
-        for (std::size_t right = left + 1u; right < rings.size(); ++right) {
-            collect_shortest_path_linkers(collapsed_adjacency, atom_count, atom_count + left,
-                                          atom_count + right, linkers);
-        }
-    }
-
+    const auto linkers = find_framework_linkers(atom_count, graph.bonds, rings);
     const auto linker_count =
         static_cast<std::size_t>(std::count(linkers.begin(), linkers.end(), true));
     const auto ring_atom_count =
@@ -9676,6 +9705,12 @@ std::vector<std::vector<std::size_t>> FindRingsForTesting(const OEChem::OEMolBas
 std::vector<std::vector<std::size_t>> FindFusedRingSystemsForTesting(
     const std::vector<std::vector<std::size_t>>& rings) {
     return fused_ring_systems(rings);
+}
+
+std::vector<bool> FindFrameworkLinkersForTesting(
+    std::size_t atom_count, const std::vector<std::pair<std::size_t, std::size_t>>& bonds,
+    const std::vector<std::vector<std::size_t>>& rings) {
+    return find_framework_linkers(atom_count, bonds, rings);
 }
 
 } // namespace test
