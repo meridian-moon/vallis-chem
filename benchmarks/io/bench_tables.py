@@ -45,6 +45,10 @@ Timed calls print one tab-separated line each: name, median microseconds per
 call, calls per run, rows, runs; whole-file writes print name, median
 seconds, file bytes, rows, runs. Lines starting with ``#`` carry metadata and
 the ratios the spec's targets use.
+
+Every measure, the first export and the file writes included, runs once untimed
+before its timed runs. Results recorded before that warm-up run was added have
+none.
 """
 
 from __future__ import annotations
@@ -52,7 +56,7 @@ from __future__ import annotations
 import argparse
 import os
 import platform
-import statistics
+import sys
 import tempfile
 import time
 from collections.abc import Callable
@@ -68,6 +72,9 @@ from openeye import oechem
 from vallis.chem import __version__ as vallis_version
 from vallis.chem import descriptor, fingerprint, io
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _timing import measure
+
 ROW_COUNTS = (100, 100_000)
 
 
@@ -79,25 +86,23 @@ def per_call(name: str, rows: int, runs: int, func: Callable[[], Any]) -> float:
 
     :param name: Measure name printed in the first column.
     :param rows: Rows the call covers, for the record.
-    :param runs: Number of timed runs.
+    :param runs: Number of timed runs, after one untimed warm-up run.
     :param func: Call to time; its result is discarded.
     :returns: The median seconds per call.
     """
     calls = 1
-    while True:
-        start = time.perf_counter()
+
+    def repeat() -> None:
         for _ in range(calls):
             func()
+
+    while True:
+        start = time.perf_counter()
+        repeat()
         if time.perf_counter() - start >= 0.2 or calls >= 1 << 20:
             break
         calls *= 2
-    means = []
-    for _ in range(runs):
-        start = time.perf_counter()
-        for _ in range(calls):
-            func()
-        means.append((time.perf_counter() - start) / calls)
-    median = statistics.median(means)
+    median = measure(repeat, runs=runs, count=rows).wall / calls
     print(f"{name}\t{median * 1e6:.2f}\t{calls}\t{rows}\t{runs}", flush=True)
     return median
 
@@ -107,20 +112,24 @@ def first_export(name: str, rows: int, runs: int, build: Callable[[], Any]) -> A
 
     :param name: Measure name printed in the first column.
     :param rows: Rows the batch holds, for the record.
-    :param runs: Number of timed runs, each on a new batch.
+    :param runs: Number of timed runs, after one untimed warm-up run, each on a new
+        batch.
     :param build: Builds a batch, with its own schema, that was never exported; not timed.
     :returns: The last run's batch, which has been exported once.
     """
-    walls = []
-    batch = None
-    for _ in range(runs):
+    batch: Any = None
+
+    def build_afresh() -> None:
+        nonlocal batch
         # Release the previous run's batch first; at 100,000 rows it holds 1.6 GB.
         batch = None
         batch = build()
-        start = time.perf_counter()
+
+    def export() -> None:
         batch.__arrow_c_stream__()
-        walls.append(time.perf_counter() - start)
-    print(f"{name}\t{statistics.median(walls) * 1e6:.2f}\t1\t{rows}\t{runs}", flush=True)
+
+    wall = measure(export, runs=runs, count=rows, setup=build_afresh).wall
+    print(f"{name}\t{wall * 1e6:.2f}\t1\t{rows}\t{runs}", flush=True)
     return batch
 
 
@@ -129,18 +138,12 @@ def whole_file(name: str, rows: int, runs: int, path: Path, func: Callable[[], A
 
     :param name: Measure name printed in the first column.
     :param rows: Rows written, for the record.
-    :param runs: Number of timed runs.
+    :param runs: Number of timed runs, after one untimed warm-up run.
     :param path: File the write produces; removed before every run.
     :param func: The write.
     :returns: The median seconds.
     """
-    walls = []
-    for _ in range(runs):
-        path.unlink(missing_ok=True)
-        start = time.perf_counter()
-        func()
-        walls.append(time.perf_counter() - start)
-    median = statistics.median(walls)
+    median = measure(func, runs=runs, count=rows, setup=partial(path.unlink, missing_ok=True)).wall
     print(f"{name}\t{median:.3f}\t{path.stat().st_size}\t{rows}\t{runs}", flush=True)
     return median
 

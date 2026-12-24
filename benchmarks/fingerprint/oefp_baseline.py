@@ -5,16 +5,20 @@ Run it with oefp's own interpreter, not vallis-chem's::
     <oefp-venv>/bin/python benchmarks/fingerprint/oefp_baseline.py --sdf <path>
 
 It prints one tab-separated line per measure: name, median wall seconds, median
-CPU seconds (user + system, all threads), the number of molecules, and the
-number of runs. Lines starting with ``#`` carry the run's metadata.
+CPU seconds (user + system, all threads), pairs or molecules, and the number
+of runs. A cdist row holds queries times library rows; a pdist row holds n
+molecules, which make n(n-1)/2 pairs; other rows hold the molecules covered.
+Lines starting with ``#`` carry the run's metadata.
+
+Each measure runs once untimed before its timed runs. Results recorded before
+that change have no warm-up run, and their cdist rows hold the query count in
+the ``pairs_or_molecules`` column, then headed ``molecules``.
 """
 
 import argparse
 import os
 import platform
-import resource
-import statistics
-import time
+import sys
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
@@ -22,6 +26,9 @@ from typing import Any
 
 import oefp  # type: ignore[import-not-found, unused-ignore]
 from openeye import oechem
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _timing import measure
 
 
 def read_molecules(path: str, limit: int | None = None) -> list:
@@ -41,36 +48,16 @@ def read_molecules(path: str, limit: int | None = None) -> list:
     return mols
 
 
-def cpu_seconds() -> float:
-    """Return user plus system CPU time of this process, all threads included."""
-    usage = resource.getrusage(resource.RUSAGE_SELF)
-    return usage.ru_utime + usage.ru_stime
-
-
-def measure(name: str, runs: int, count: int | None, func: Callable[[], Any]) -> None:
-    """Run ``func`` several times and print the medians on one line.
+def report(name: str, runs: int, count: int | None, func: Callable[[], Any]) -> None:
+    """Time ``func`` and print the medians on one line.
 
     :param name: Measure name printed in the first column.
-    :param runs: Number of timed runs.
-    :param count: Number of molecules the measure covers, for the record. ``None``
+    :param runs: Number of timed runs, after one untimed warm-up run.
+    :param count: Pairs or molecules the measure covers, for the record. ``None``
         means ``func`` returns the count it processed.
     :param func: Work to time; its result is discarded unless ``count`` is ``None``.
     """
-    walls = []
-    cpus = []
-    processed = 0
-    for _ in range(runs):
-        cpu_start = cpu_seconds()
-        start = time.perf_counter()
-        result = func()
-        walls.append(time.perf_counter() - start)
-        if count is None:
-            processed = result
-        cpus.append(cpu_seconds() - cpu_start)
-    if count is None:
-        count = processed
-    wall = statistics.median(walls)
-    cpu = statistics.median(cpus)
+    wall, cpu, count = measure(func, runs=runs, count=count)
     print(f"{name}\t{wall:.3f}\t{cpu:.3f}\t{count}\t{runs}", flush=True)
 
 
@@ -144,10 +131,12 @@ def main() -> None:
           "pdist/cdist as below")
     print("# threads: threads1 = num_threads=1; threads0 = num_threads=0 (oefp default); "
           "batch builds, parsing and Morgan builds use oefp's own default threading")
-    print("# columns: measure, median wall s, median cpu s, molecules, runs")
+    print("# columns: measure, median wall s, median cpu s, pairs_or_molecules, runs")
+    print("# pairs_or_molecules: cdist rows hold queries times library rows; pdist rows "
+          "hold n molecules, which make n(n-1)/2 pairs; other rows hold the molecules covered")
 
-    measure("parse_only", runs, None, lambda: parse_only(args.sdf))
-    measure("file_to_morgan2048_batch", runs, None, lambda: file_to_morgan(args.sdf))
+    report("parse_only", runs, None, lambda: parse_only(args.sdf))
+    report("file_to_morgan2048_batch", runs, None, lambda: file_to_morgan(args.sdf))
 
     # The remaining measures start from molecules already in memory. The descriptor
     # build prefixes stop below record index 244 (CHEMBL439119): both the RDKit and
@@ -157,7 +146,7 @@ def main() -> None:
     mols = read_molecules(args.sdf)
     total = len(mols)
     morgan = oefp.OEFPBatch.from_molecules(mols, oefp.morgan_fingerprint, radius=2, num_bits=2048)
-    measure("morgan2048_from_molecules", runs, total, lambda: oefp.OEFPBatch.from_molecules(
+    report("morgan2048_from_molecules", runs, total, lambda: oefp.OEFPBatch.from_molecules(
         mols, oefp.morgan_fingerprint, radius=2, num_bits=2048))
 
     n_pdist = min(args.pdist_mols, total)
@@ -168,10 +157,10 @@ def main() -> None:
     queries = oefp.OEFPBatch.from_molecules(mols[:n_query], oefp.morgan_fingerprint, **morgan_args)
     # num_threads=1 is the single-thread figure; 0 lets oefp pick its default.
     for threads in (1, 0):
-        measure(f"morgan2048_pdist_jaccard_threads{threads}", runs, n_pdist,
-                partial(oefp.pdist, small, jaccard, num_threads=threads))
-        measure(f"morgan2048_cdist_jaccard_threads{threads}", runs, n_query,
-                partial(oefp.cdist, queries, morgan, jaccard, num_threads=threads))
+        report(f"morgan2048_pdist_jaccard_threads{threads}", runs, n_pdist,
+               partial(oefp.pdist, small, jaccard, num_threads=threads))
+        report(f"morgan2048_cdist_jaccard_threads{threads}", runs, n_query * total,
+               partial(oefp.cdist, queries, morgan, jaccard, num_threads=threads))
 
     euclidean = oefp.Metric.euclidean()
     # The 240-record builds are the descriptor build baseline; Mordred has no
@@ -184,8 +173,8 @@ def main() -> None:
         count = min(prefix, total)
         build_calc = oefp.DescriptorCalculator([source()])
         subset = mols[:count]
-        measure(f"{label}_batch_build", runs, count,
-                partial(build_calc.calculate_batch, subset))
+        report(f"{label}_batch_build", runs, count,
+               partial(build_calc.calculate_batch, subset))
 
     # Descriptor distances run on a batch built once, untimed, from the leading
     # records minus the skip list; cdist uses its first rows as queries.
@@ -204,12 +193,12 @@ def main() -> None:
     print(f"# rdkit distance batch: {n_batch} molecules, {len(pool) - n_batch} skipped, "
           f"{n_queries} cdist queries")
     for threads in (1, 0):
-        measure(f"rdkit_pdist_euclidean_threads{threads}", runs, n_batch,
-                partial(oefp.pdist, batch, euclidean, columns=columns,
-                        missing="ignore", num_threads=threads))
-        measure(f"rdkit_cdist_euclidean_threads{threads}", runs, n_queries,
-                partial(oefp.cdist, query_batch, batch, euclidean, columns=columns,
-                        missing="ignore", num_threads=threads))
+        report(f"rdkit_pdist_euclidean_threads{threads}", runs, n_batch,
+               partial(oefp.pdist, batch, euclidean, columns=columns,
+                       missing="ignore", num_threads=threads))
+        report(f"rdkit_cdist_euclidean_threads{threads}", runs, n_queries * n_batch,
+               partial(oefp.cdist, query_batch, batch, euclidean, columns=columns,
+                       missing="ignore", num_threads=threads))
 
 
 if __name__ == "__main__":

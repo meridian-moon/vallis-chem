@@ -9,6 +9,9 @@ It prints one tab-separated line per measure, in the layout of
 system, all threads), the number of molecules, and the number of runs. Lines
 starting with ``#`` carry the run's metadata and the derived ratios.
 
+Each measure runs once untimed before its timed runs. Results recorded before
+that warm-up run was added have none.
+
 Measures:
 
 - ``parse_only_oereadmolecule``: oefp's parse-only measure, a Python
@@ -31,10 +34,9 @@ from __future__ import annotations
 import argparse
 import os
 import platform
-import resource
-import statistics
-import time
+import sys
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from openeye import oechem
@@ -42,32 +44,19 @@ from openeye import oechem
 from vallis.chem import __version__ as vallis_version
 from vallis.chem import fingerprint, io
 
-
-def cpu_seconds() -> float:
-    """Return user plus system CPU time of this process, all threads included."""
-    usage = resource.getrusage(resource.RUSAGE_SELF)
-    return usage.ru_utime + usage.ru_stime
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from _timing import measure
 
 
-def measure(name: str, runs: int, func: Callable[[], int]) -> float:
-    """Run ``func`` several times and print the medians on one line.
+def report(name: str, runs: int, func: Callable[[], int]) -> float:
+    """Time ``func`` and print the medians on one line.
 
     :param name: Measure name printed in the first column.
-    :param runs: Number of timed runs.
+    :param runs: Number of timed runs, after one untimed warm-up run.
     :param func: Work to time; returns the number of molecules it processed.
     :returns: The median wall time in seconds.
     """
-    walls = []
-    cpus = []
-    count = 0
-    for _ in range(runs):
-        cpu_start = cpu_seconds()
-        start = time.perf_counter()
-        count = func()
-        walls.append(time.perf_counter() - start)
-        cpus.append(cpu_seconds() - cpu_start)
-    wall = statistics.median(walls)
-    cpu = statistics.median(cpus)
+    wall, cpu, count = measure(func, runs=runs)
     print(f"{name}\t{wall:.3f}\t{cpu:.3f}\t{count}\t{runs}", flush=True)
     return wall
 
@@ -135,14 +124,14 @@ def main() -> None:
     print("# columns: measure, median wall s, median cpu s, molecules, runs")
 
     parse_walls = {
-        "parse_only_oereadmolecule": measure(
+        "parse_only_oereadmolecule": report(
             "parse_only_oereadmolecule", runs, lambda: parse_oereadmolecule(args.sdf)
         )
     }
-    parse_walls["parse_only_io_reader"] = measure(
+    parse_walls["parse_only_io_reader"] = report(
         "parse_only_io_reader", runs, lambda: parse_io_reader(args.sdf)
     )
-    oemolithread_wall = measure(
+    oemolithread_wall = report(
         "parse_only_oemolithread", runs, lambda: parse_oemolithread(args.sdf)
     )
 
@@ -151,10 +140,10 @@ def main() -> None:
         fingerprint.Batch.from_molecules(mols, generator, threads=1)
         return len(mols)
 
-    measure("file_to_morgan2048_python_read", runs, python_read_then_build)
+    report("file_to_morgan2048_python_read", runs, python_read_then_build)
 
     mols = read_molecules(args.sdf)
-    measure(
+    report(
         "morgan2048_from_molecules_threads1",
         runs,
         lambda: fingerprint.Batch.from_molecules(mols, generator, threads=1).size,
@@ -171,7 +160,7 @@ def main() -> None:
                 batch = fingerprint.Batch.from_reader(reader, generator, threads=threads)
                 return int(batch.size)
 
-        build_walls[name] = measure(name, runs, build)
+        build_walls[name] = report(name, runs, build)
 
     ceiling_name = min(parse_walls, key=lambda name: parse_walls[name])
     ceiling = parse_walls[ceiling_name]

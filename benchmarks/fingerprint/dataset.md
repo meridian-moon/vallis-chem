@@ -55,7 +55,9 @@ vallis-chem carried the same descriptor code and hung on the same molecule until
 its 14 records, because recorded results use them and oefp still needs both.
 
 Per-molecule cost (oefp 0.3.0, one molecule per call, first 2,000 records,
-60 s limit; scratch script and raw TSVs are not in the repo):
+60 s limit; scratch script and raw TSVs are not in the repo). The RDKit and
+Mordred runs behind this table went at the same time, so each one's times
+include the other's load:
 
 | | Median | p95 | Max | Over 10 s | Timed out at 60 s |
 |---|---:|---:|---:|---:|---:|
@@ -93,7 +95,8 @@ chunks: with the default `BuildOptions.chunk_size` of 256 that means 4,096
 records, which the hang at index 244 rules out, so it runs on the same 240
 records with `chunk_size` 8 (30 chunks), and the chunk size is recorded with the
 result. The slowest molecule bounds the speed-up (Mordred index 80 at about 78 s
-against 695 s in total).
+against 695 s in total). For RDKit the same bound makes the threading ceiling
+about 8x (index 80 at 15 s against 129 s in total).
 
 The SHA-256 of the smoke prefix `chembl_37_first1k.sdf` is
 `27fefb6b5bfd94831f3c80e63309b0a92f6bb56ecc01242d0f7d4755ebeb8d37`.
