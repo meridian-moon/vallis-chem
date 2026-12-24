@@ -24,6 +24,9 @@ select::Selector selector_of(const ResidueKey& key);
 /// Wildcards apply as in ``select::Selector::Matches``. The selector's insertion code goes through
 /// ``normalize_insertion_code`` first, as the table's keys do, so ``GLY:52:a:A`` finds residue 52A;
 /// ``select::ResidueSelector`` compares the code as it is.
+///
+/// The atoms without residue data form a residue with an empty key here, but
+/// ``select::Selector::FromAtom`` names OEChem's stand-in residue ``UNL 1`` for them.
 std::vector<std::size_t> select_residues(const ResidueTable& table,
                                          const select::Selector& selector);
 
