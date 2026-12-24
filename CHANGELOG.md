@@ -90,7 +90,10 @@
   `Generator` gains `SparseCount64` and `SparseCount64Spec`, with the same
   default as `SparseCount`. A generator without the unfolded form a batch type
   asks for (torsions in `CountBatch`, Morgan or atom pairs in `CountBatch64`)
-  raises a `TypeError` before anything is read.
+  raises a `TypeError` before anything is read. `similarity.compare`, `cdist`
+  and `pdist`, and their C++ counterparts, take `CountFingerprint64` and
+  `CountBatch64` with every metric they take for `CountFingerprint` and
+  `CountBatch`.
 
 ### Changed
 

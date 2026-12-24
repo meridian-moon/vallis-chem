@@ -202,6 +202,9 @@ double compare(const vallis::chem::fingerprint::Fingerprint& a,
 double compare(const vallis::chem::fingerprint::CountFingerprint& a,
                const vallis::chem::fingerprint::CountFingerprint& b,
                const vallis::chem::similarity::Metric& metric);
+double compare(const vallis::chem::fingerprint::CountFingerprint64& a,
+               const vallis::chem::fingerprint::CountFingerprint64& b,
+               const vallis::chem::similarity::Metric& metric);
 double compare(const vallis::chem::fingerprint::SparseFingerprint& a,
                const vallis::chem::fingerprint::SparseFingerprint& b,
                const vallis::chem::similarity::Metric& metric);
@@ -231,6 +234,11 @@ void compare_into_address(vallis::chem::fingerprint::CountFingerprint query,
                           const vallis::chem::similarity::Metric& metric,
                           std::uint64_t output_address, std::size_t output_length,
                           const vallis::chem::similarity::KernelOptions& options);
+void compare_into_address(vallis::chem::fingerprint::CountFingerprint64 query,
+                          vallis::chem::fingerprint::CountBatch64 library,
+                          const vallis::chem::similarity::Metric& metric,
+                          std::uint64_t output_address, std::size_t output_length,
+                          const vallis::chem::similarity::KernelOptions& options);
 void compare_into_address(vallis::chem::fingerprint::SparseFingerprint query,
                           vallis::chem::fingerprint::SparseBatch library,
                           const vallis::chem::similarity::Metric& metric,
@@ -253,6 +261,11 @@ void cdist_into_address(vallis::chem::fingerprint::CountBatch a,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
+void cdist_into_address(vallis::chem::fingerprint::CountBatch64 a,
+                        vallis::chem::fingerprint::CountBatch64 b,
+                        const vallis::chem::similarity::Metric& metric,
+                        std::uint64_t output_address, std::size_t output_length,
+                        const vallis::chem::similarity::KernelOptions& options);
 void cdist_into_address(vallis::chem::fingerprint::SparseBatch a,
                         vallis::chem::fingerprint::SparseBatch b,
                         const vallis::chem::similarity::Metric& metric,
@@ -270,6 +283,10 @@ void pdist_into_address(vallis::chem::fingerprint::Batch batch,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);
 void pdist_into_address(vallis::chem::fingerprint::CountBatch batch,
+                        const vallis::chem::similarity::Metric& metric,
+                        std::uint64_t output_address, std::size_t output_length,
+                        const vallis::chem::similarity::KernelOptions& options);
+void pdist_into_address(vallis::chem::fingerprint::CountBatch64 batch,
                         const vallis::chem::similarity::Metric& metric,
                         std::uint64_t output_address, std::size_t output_length,
                         const vallis::chem::similarity::KernelOptions& options);

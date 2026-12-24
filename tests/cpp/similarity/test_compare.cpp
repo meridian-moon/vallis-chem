@@ -2,6 +2,7 @@
 
 #include "vallis/chem/fingerprint/count.h"
 #include "vallis/chem/fingerprint/count_batch.h"
+#include "vallis/chem/fingerprint/count_batch64.h"
 #include "vallis/chem/fingerprint/sparse.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
 #include "vallis/chem/similarity/compare.h"
@@ -50,6 +51,12 @@ fingerprint::CountFingerprint count_fingerprint(std::uint64_t size_bits,
     return {count_spec(size_bits), std::move(indices), std::move(counts)};
 }
 
+fingerprint::CountFingerprint64 count_fingerprint64(std::uint64_t size_bits,
+                                                    std::vector<std::uint64_t> indices,
+                                                    std::vector<std::uint32_t> counts) {
+    return {count_spec(size_bits), std::move(indices), std::move(counts)};
+}
+
 fingerprint::Spec sparse_binary_spec() {
     fingerprint::Spec spec;
     spec.size_bits = std::numeric_limits<std::uint64_t>::max();
@@ -63,6 +70,74 @@ fingerprint::Spec sparse_binary_spec() {
 
 fingerprint::SparseFingerprint sparse_fingerprint(std::vector<std::uint32_t> indices) {
     return {sparse_binary_spec(), std::move(indices)};
+}
+
+/// \brief The same rows as a 32-bit and a 64-bit count batch, with their fingerprints.
+struct CountBatchPair {
+    std::vector<fingerprint::CountFingerprint> fingerprints;
+    std::vector<fingerprint::CountFingerprint64> fingerprints64;
+    fingerprint::CountBatch batch;
+    fingerprint::CountBatch64 batch64;
+};
+
+using CountRow = std::pair<std::vector<std::uint32_t>, std::vector<std::uint32_t>>;
+
+CountBatchPair count_batch_pair(std::uint64_t size_bits, const std::vector<CountRow>& rows) {
+    CountBatchPair pair;
+    for (const auto& [indices, counts] : rows) {
+        pair.fingerprints.push_back(count_fingerprint(size_bits, indices, counts));
+        pair.fingerprints64.push_back(
+            count_fingerprint64(size_bits, {indices.begin(), indices.end()}, counts));
+    }
+    pair.batch = fingerprint::CountBatch::FromFingerprints(pair.fingerprints);
+    pair.batch64 = fingerprint::CountBatch64::FromFingerprints(pair.fingerprints64);
+    return pair;
+}
+
+/// \brief Every metric the count kernels accept for any fingerprint width.
+std::vector<Metric> width_independent_metrics() {
+    return {Metric::Euclidean(),      Metric::Manhattan(),      Metric::Chebyshev(),
+            Metric::Minkowski(1.0),   Metric::Minkowski(2.0),   Metric::Minkowski(3.0),
+            Metric::Hamming(),        Metric::Canberra(),       Metric::BrayCurtis(),
+            Metric::Jaccard(),        Metric::Matching(),       Metric::Dice(),
+            Metric::Kulsinski(),      Metric::RogersTanimoto(), Metric::RussellRao(),
+            Metric::SokalMichener(),  Metric::SokalSneath(),    Metric::Tanimoto(),
+            Metric::Tversky(0.5, 0.5)};
+}
+
+/// \brief The metrics whose parameters must match an 8-dimensional fingerprint.
+std::vector<Metric> eight_dimensional_metrics() {
+    // Distinct entries, so a value read at the wrong index changes the result.
+    std::vector<double> weights;
+    std::vector<double> inverse_covariance(64, 0.0);
+    for (std::size_t i = 0; i < 8; ++i) {
+        weights.push_back(0.5 + static_cast<double>(i));
+        inverse_covariance[i * 8 + i] = 1.0 + static_cast<double>(i);
+    }
+    inverse_covariance[1] = inverse_covariance[8] = 0.25;
+    return {Metric::Minkowski(3.0, weights), Metric::StandardizedEuclidean(weights),
+            Metric::Mahalanobis(inverse_covariance)};
+}
+
+void expect_kernels_match(const CountBatchPair& pair, const Metric& metric) {
+    SCOPED_TRACE(static_cast<int>(metric.Name()));
+    KernelOptions threaded;
+    threaded.num_threads = 4;
+    threaded.chunk_size = 2;
+
+    EXPECT_EQ(cdist(pair.batch64, pair.batch64, metric, threaded),
+              cdist(pair.batch, pair.batch, metric));
+    for (std::size_t a = 0; a < pair.fingerprints.size(); ++a) {
+        EXPECT_EQ(compare(pair.fingerprints64[a], pair.batch64, metric, threaded),
+                  compare(pair.fingerprints[a], pair.batch, metric));
+        for (std::size_t b = 0; b < pair.fingerprints.size(); ++b) {
+            EXPECT_EQ(compare(pair.fingerprints64[a], pair.fingerprints64[b], metric),
+                      compare(pair.fingerprints[a], pair.fingerprints[b], metric));
+        }
+    }
+    if (metric.IsSymmetric()) {
+        EXPECT_EQ(pdist(pair.batch64, metric, threaded), pdist(pair.batch, metric));
+    }
 }
 
 } // namespace
@@ -553,6 +628,81 @@ TEST(CompareCountBatchTest, ThreadedPDistMatchesSingleThreadedOutput) {
     for (std::size_t i = 0; i < expected.size(); ++i) {
         EXPECT_DOUBLE_EQ(actual[i], expected[i]);
     }
+}
+
+TEST(CountBatch64Kernels, MatchCountBatchOnSmallIndices) {
+    const std::vector<CountRow> narrow_rows = {
+        {{0u, 1u, 5u}, {2u, 1u, 4u}}, {{1u, 5u, 7u}, {3u, 4u, 1u}}, {{}, {}}, {{6u}, {5u}}};
+    const auto narrow = count_batch_pair(8, narrow_rows);
+    // The top of the 32-bit range, where a signed or narrowed index would go wrong.
+    const auto wide =
+        count_batch_pair(std::uint64_t{1} << 32u, {{{3u, 0x80000001u}, {2u, 1u}},
+                                                   {{3u, 0x80000001u, 0xffffffffu}, {1u, 6u, 2u}},
+                                                   {{0xffffffffu}, {2u}}});
+
+    auto metrics = width_independent_metrics();
+    metrics.push_back(Metric::Tversky(0.25, 0.75));
+    for (const auto& metric : metrics) {
+        expect_kernels_match(narrow, metric);
+        expect_kernels_match(wide, metric);
+    }
+    for (const auto& metric : eight_dimensional_metrics()) {
+        expect_kernels_match(narrow, metric);
+    }
+    expect_kernels_match(count_batch_pair(2, {{{0u, 1u}, {1u, 2u}}, {{1u}, {1u}}, {{0u}, {3u}}}),
+                         Metric::Haversine());
+}
+
+TEST(CountBatch64Kernels, IndicesWithEqualLowBitsStayDistinct) {
+    // Both indices are 5 in their low 32 bits, so a truncated index would merge them.
+    const auto low = count_fingerprint64(std::numeric_limits<std::uint64_t>::max(),
+                                         {(std::uint64_t{1} << 32u) + 5u}, {2u});
+    const auto high = count_fingerprint64(std::numeric_limits<std::uint64_t>::max(),
+                                          {(std::uint64_t{1} << 33u) + 5u}, {5u});
+    const auto batch = fingerprint::CountBatch64::FromFingerprints({low, high});
+
+    const std::vector<std::pair<Metric, double>> expected = {
+        {Metric::Tanimoto(), 0.0},
+        {Metric::Manhattan(), 7.0},
+        {Metric::Minkowski(3.0), std::cbrt(8.0 + 125.0)},
+    };
+    for (const auto& [metric, value] : expected) {
+        SCOPED_TRACE(static_cast<int>(metric.Name()));
+        EXPECT_DOUBLE_EQ(compare(low, high, metric), value);
+        EXPECT_DOUBLE_EQ(compare(low, batch, metric).at(1), value);
+        EXPECT_DOUBLE_EQ(cdist(batch, batch, metric).at(1), value);
+        EXPECT_DOUBLE_EQ(pdist(batch, metric).at(0), value);
+    }
+}
+
+TEST(CountBatch64Kernels, RejectWhatTheCountBatchKernelsReject) {
+    const auto pair = count_batch_pair(8, {{{1u}, {2u}}, {{2u}, {3u}}});
+
+    EXPECT_THROW(pdist(pair.batch, Metric::Tversky(0.25, 0.75)), std::invalid_argument);
+    EXPECT_THROW(pdist(pair.batch64, Metric::Tversky(0.25, 0.75)), std::invalid_argument);
+    const std::vector<Metric> wrong_width = {
+        Metric::Haversine(), Metric::Minkowski(3.0, {1.0, 1.0}),
+        Metric::StandardizedEuclidean({1.0, 1.0}), Metric::Mahalanobis({1.0})};
+    for (const auto& metric : wrong_width) {
+        SCOPED_TRACE(static_cast<int>(metric.Name()));
+        EXPECT_THROW(pdist(pair.batch, metric), std::invalid_argument);
+        EXPECT_THROW(pdist(pair.batch64, metric), std::invalid_argument);
+        EXPECT_THROW(cdist(pair.batch64, pair.batch64, metric), std::invalid_argument);
+        EXPECT_THROW(compare(pair.fingerprints64[0], pair.batch64, metric), std::invalid_argument);
+        EXPECT_THROW(compare(pair.fingerprints64[0], pair.fingerprints64[1], metric),
+                     std::invalid_argument);
+    }
+}
+
+TEST(CountBatch64Kernels, RejectMismatchedSpecs) {
+    const auto narrow = count_batch_pair(8, {{{1u}, {2u}}});
+    const auto wide = count_batch_pair(16, {{{1u}, {2u}}});
+
+    EXPECT_THROW(compare(narrow.fingerprints64[0], wide.fingerprints64[0], Metric::Tanimoto()),
+                 std::invalid_argument);
+    EXPECT_THROW(compare(narrow.fingerprints64[0], wide.batch64, Metric::Tanimoto()),
+                 std::invalid_argument);
+    EXPECT_THROW(cdist(narrow.batch64, wide.batch64, Metric::Tanimoto()), std::invalid_argument);
 }
 
 TEST(CompareBatchTest, QueryToBatchMatchesScalarComparison) {

@@ -289,14 +289,21 @@ def _run_kernel(
 _SCALAR_PAIRS = (
     (fingerprint.Fingerprint, fingerprint.Fingerprint),
     (fingerprint.CountFingerprint, fingerprint.CountFingerprint),
+    (fingerprint.CountFingerprint64, fingerprint.CountFingerprint64),
     (fingerprint.SparseFingerprint, fingerprint.SparseFingerprint),
 )
 _QUERY_LIBRARY_PAIRS = (
     (fingerprint.Fingerprint, fingerprint.Batch),
     (fingerprint.CountFingerprint, fingerprint.CountBatch),
+    (fingerprint.CountFingerprint64, fingerprint.CountBatch64),
     (fingerprint.SparseFingerprint, fingerprint.SparseBatch),
 )
-_FINGERPRINT_BATCHES = (fingerprint.Batch, fingerprint.CountBatch, fingerprint.SparseBatch)
+_FINGERPRINT_BATCHES = (
+    fingerprint.Batch,
+    fingerprint.CountBatch,
+    fingerprint.CountBatch64,
+    fingerprint.SparseBatch,
+)
 
 
 def _condensed_shape(size: int) -> tuple[int]:
@@ -314,9 +321,10 @@ def compare(
 ) -> float | np.ndarray[Any, Any]:
     """Compare one fingerprint or descriptor row with another, or with a batch.
 
-    :param a: A fingerprint (dense, count or sparse) or a legacy descriptor
-        :class:`~vallis.chem.descriptor.Row`.
-    :param b: An object of the same kind as ``a``, or a batch of that kind.
+    :param a: A fingerprint (dense, sparse, or count with 32-bit or 64-bit
+        indices) or a legacy descriptor :class:`~vallis.chem.descriptor.Row`.
+    :param b: An object of the same kind as ``a``, or a batch of that kind. The
+        batch of a ``CountFingerprint64`` is a ``CountBatch64``.
     :param metric: Distance or similarity metric.
     :param descriptor_mode: Descriptor comparison mode (``"count_overlap"``,
         ``"exact_count"`` or ``"presence"``).
@@ -348,6 +356,7 @@ def compare(
         raise TypeError(
             "compare expects Fingerprint/Fingerprint, Fingerprint/Batch, "
             "CountFingerprint/CountFingerprint, CountFingerprint/CountBatch, "
+            "CountFingerprint64/CountFingerprint64, CountFingerprint64/CountBatch64, "
             "SparseFingerprint/SparseFingerprint, SparseFingerprint/SparseBatch, "
             "Row/Row, or Row/descriptor Batch inputs."
         )
@@ -376,8 +385,9 @@ def cdist(
 ) -> np.ndarray[Any, Any]:
     """Return the cross-comparison matrix of two batches.
 
-    :param a: First fingerprint or descriptor batch.
-    :param b: Second batch, of the same kind as ``a``.
+    :param a: First batch: a fingerprint ``Batch``, ``CountBatch``,
+        ``CountBatch64`` or ``SparseBatch``, or a descriptor ``Batch``.
+    :param b: Second batch, of the same type as ``a``.
     :param metric: Distance or similarity metric.
     :param descriptor_mode: Descriptor comparison mode (``"count_overlap"``,
         ``"exact_count"`` or ``"presence"``). Only the default is accepted
@@ -408,8 +418,8 @@ def cdist(
         or any(isinstance(a, kind) and isinstance(b, kind) for kind in _FINGERPRINT_BATCHES)
     ):
         raise TypeError(
-            "cdist expects Batch/Batch, CountBatch/CountBatch, SparseBatch/SparseBatch, "
-            "or descriptor Batch/descriptor Batch inputs."
+            "cdist expects Batch/Batch, CountBatch/CountBatch, CountBatch64/CountBatch64, "
+            "SparseBatch/SparseBatch, or descriptor Batch/descriptor Batch inputs."
         )
 
     if columns is not None:
@@ -472,7 +482,8 @@ def pdist(
 ) -> np.ndarray[Any, Any]:
     """Return SciPy-compatible condensed pairwise values of one batch.
 
-    :param batch: Fingerprint or descriptor batch.
+    :param batch: A fingerprint ``Batch``, ``CountBatch``, ``CountBatch64`` or
+        ``SparseBatch``, or a descriptor ``Batch``.
     :param metric: Distance or similarity metric.
     :param descriptor_mode: Descriptor comparison mode (``"count_overlap"``,
         ``"exact_count"`` or ``"presence"``). Only the default is accepted
@@ -494,7 +505,8 @@ def pdist(
     is_descriptor = isinstance(batch, descriptor.Batch)
     if not (is_descriptor or isinstance(batch, _FINGERPRINT_BATCHES)):
         raise TypeError(
-            "pdist expects a Batch, CountBatch, SparseBatch, or descriptor Batch input."
+            "pdist expects a Batch, CountBatch, CountBatch64, SparseBatch, or descriptor "
+            "Batch input."
         )
 
     if columns is not None:

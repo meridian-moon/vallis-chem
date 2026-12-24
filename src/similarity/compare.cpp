@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -618,8 +619,12 @@ double dense_binary_row_value_at(const std::uint64_t* words, std::uint64_t index
     return dense_row_bit_at(words, index) ? 1.0 : 0.0;
 }
 
-SparseCountStats count_sparse_rows(const std::uint32_t* a_indices, const std::uint32_t* a_counts,
-                                   std::size_t a_size, const std::uint32_t* b_indices,
+// The count kernels are templates over the index type of the rows, or over the
+// fingerprint and batch types, so the 32-bit and 64-bit types share one body. The
+// public overloads choose the types.
+template <typename Index>
+SparseCountStats count_sparse_rows(const Index* a_indices, const std::uint32_t* a_counts,
+                                   std::size_t a_size, const Index* b_indices,
                                    const std::uint32_t* b_counts, std::size_t b_size) {
     SparseCountStats stats;
     double a_square = 0.0;
@@ -678,8 +683,8 @@ SparseCountStats count_sparse_rows(const std::uint32_t* a_indices, const std::ui
     return stats;
 }
 
-SparseCountStats count_sparse_pair(const fingerprint::CountFingerprint& a,
-                                   const fingerprint::CountFingerprint& b) {
+template <typename CountFingerprint>
+SparseCountStats count_sparse_pair(const CountFingerprint& a, const CountFingerprint& b) {
     return count_sparse_rows(a.IndexData(), a.CountData(), a.NonzeroCount(), b.IndexData(),
                              b.CountData(), b.NonzeroCount());
 }
@@ -718,9 +723,10 @@ std::vector<Difference> collect_sparse_binary_row_differences(const std::uint32_
                                                               const std::uint32_t* b_indices,
                                                               std::size_t b_size);
 
+template <typename Index>
 std::vector<Difference> collect_sparse_count_row_differences(
-    const std::uint32_t* a_indices, const std::uint32_t* a_counts, std::size_t a_size,
-    const std::uint32_t* b_indices, const std::uint32_t* b_counts, std::size_t b_size);
+    const Index* a_indices, const std::uint32_t* a_counts, std::size_t a_size,
+    const Index* b_indices, const std::uint32_t* b_counts, std::size_t b_size);
 
 std::vector<Difference> collect_sparse_binary_differences(const fingerprint::SparseFingerprint& a,
                                                           const fingerprint::SparseFingerprint& b) {
@@ -751,15 +757,17 @@ std::vector<Difference> collect_sparse_binary_row_differences(const std::uint32_
     return differences;
 }
 
-std::vector<Difference> collect_sparse_count_differences(const fingerprint::CountFingerprint& a,
-                                                         const fingerprint::CountFingerprint& b) {
+template <typename CountFingerprint>
+std::vector<Difference> collect_sparse_count_differences(const CountFingerprint& a,
+                                                         const CountFingerprint& b) {
     return collect_sparse_count_row_differences(a.IndexData(), a.CountData(), a.NonzeroCount(),
                                                 b.IndexData(), b.CountData(), b.NonzeroCount());
 }
 
+template <typename Index>
 std::vector<Difference> collect_sparse_count_row_differences(
-    const std::uint32_t* a_indices, const std::uint32_t* a_counts, std::size_t a_size,
-    const std::uint32_t* b_indices, const std::uint32_t* b_counts, std::size_t b_size) {
+    const Index* a_indices, const std::uint32_t* a_counts, std::size_t a_size,
+    const Index* b_indices, const std::uint32_t* b_counts, std::size_t b_size) {
     std::vector<Difference> differences;
     differences.reserve(a_size + b_size);
     std::size_t a_row = 0;
@@ -798,11 +806,11 @@ double sparse_binary_row_value_at(const std::uint32_t* indices, std::size_t size
                                                                                           : 0.0;
 }
 
-double sparse_count_value_at(const fingerprint::CountFingerprint& fingerprint,
-                             std::uint64_t index) {
+template <typename CountFingerprint>
+double sparse_count_value_at(const CountFingerprint& fingerprint, std::uint64_t index) {
     const auto& indices = fingerprint.Indices();
-    const auto found =
-        std::lower_bound(indices.begin(), indices.end(), static_cast<std::uint32_t>(index));
+    using Index = typename std::decay_t<decltype(indices)>::value_type;
+    const auto found = std::lower_bound(indices.begin(), indices.end(), static_cast<Index>(index));
     if (found == indices.end() || *found != index) {
         return 0.0;
     }
@@ -810,9 +818,10 @@ double sparse_count_value_at(const fingerprint::CountFingerprint& fingerprint,
         fingerprint.Count(static_cast<std::size_t>(found - indices.begin())));
 }
 
-double sparse_count_row_value_at(const std::uint32_t* indices, const std::uint32_t* counts,
+template <typename Index>
+double sparse_count_row_value_at(const Index* indices, const std::uint32_t* counts,
                                  std::size_t size, std::uint64_t index) {
-    const auto found = std::lower_bound(indices, indices + size, static_cast<std::uint32_t>(index));
+    const auto found = std::lower_bound(indices, indices + size, static_cast<Index>(index));
     if (found == indices + size || *found != index) {
         return 0.0;
     }
@@ -910,9 +919,9 @@ double evaluate_sparse_binary_row_metric(const std::uint32_t* a_indices, std::si
     throw std::invalid_argument("Unsupported fingerprint metric.");
 }
 
-double evaluate_sparse_count_row_metric(const std::uint32_t* a_indices,
-                                        const std::uint32_t* a_counts, std::size_t a_size,
-                                        const std::uint32_t* b_indices,
+template <typename Index>
+double evaluate_sparse_count_row_metric(const Index* a_indices, const std::uint32_t* a_counts,
+                                        std::size_t a_size, const Index* b_indices,
                                         const std::uint32_t* b_counts, std::size_t b_size,
                                         std::uint64_t dimensions, const Metric& metric) {
     const auto stats = count_sparse_rows(a_indices, a_counts, a_size, b_indices, b_counts, b_size);
@@ -1044,8 +1053,8 @@ double evaluate_sparse_binary_metric(const fingerprint::SparseFingerprint& a,
     throw std::invalid_argument("Unsupported fingerprint metric.");
 }
 
-double evaluate_sparse_count_metric(const fingerprint::CountFingerprint& a,
-                                    const fingerprint::CountFingerprint& b,
+template <typename CountFingerprint>
+double evaluate_sparse_count_metric(const CountFingerprint& a, const CountFingerprint& b,
                                     const SparseCountStats& stats, const Metric& metric) {
     const auto dimensions = a.SizeBits();
     switch (metric.Name()) {
@@ -1114,8 +1123,9 @@ void validate_batch_compatibility(const fingerprint::Batch& a, const fingerprint
     }
 }
 
-void validate_count_fingerprint_batch_compatibility(const fingerprint::CountFingerprint& query,
-                                                    const fingerprint::CountBatch& library) {
+template <typename CountFingerprint, typename CountBatch>
+void validate_count_fingerprint_batch_compatibility(const CountFingerprint& query,
+                                                    const CountBatch& library) {
     if (library.Size() == 0) {
         return;
     }
@@ -1136,8 +1146,8 @@ void validate_sparse_fingerprint_batch_compatibility(const fingerprint::SparseFi
     }
 }
 
-void validate_count_batch_compatibility(const fingerprint::CountBatch& a,
-                                        const fingerprint::CountBatch& b) {
+template <typename CountBatch>
+void validate_count_batch_compatibility(const CountBatch& a, const CountBatch& b) {
     if (a.Size() == 0 || b.Size() == 0) {
         return;
     }
@@ -1182,6 +1192,118 @@ void validate_descriptor_batch_compatibility(const descriptor::Batch& a,
     }
 }
 
+template <typename CountFingerprint>
+double compare_counts(const CountFingerprint& a, const CountFingerprint& b, const Metric& metric) {
+    if (a.Spec() != b.Spec()) {
+        throw std::invalid_argument("Count fingerprint specifications must match for comparison.");
+    }
+
+    return evaluate_sparse_count_metric(a, b, count_sparse_pair(a, b), metric);
+}
+
+template <typename CountFingerprint, typename CountBatch>
+void compare_counts_into(const CountFingerprint& query, const CountBatch& library,
+                         const Metric& metric, double* output, std::size_t output_length,
+                         const KernelOptions& options) {
+    detail::validate_output(output, output_length, library.Size());
+    validate_count_fingerprint_batch_compatibility(query, library);
+
+    const auto* query_indices = query.IndexData();
+    const auto* query_counts = query.CountData();
+    const auto query_size = query.NonzeroCount();
+    const auto dimensions = query.SizeBits();
+    chem::detail::ParallelFor(0, library.Size(), options.chunk_size, options.num_threads,
+                              [&](std::size_t begin, std::size_t end) {
+                                  for (std::size_t row = begin; row < end; ++row) {
+                                      output[row] = evaluate_sparse_count_row_metric(
+                                          query_indices, query_counts, query_size,
+                                          library.RowIndices(row), library.RowCounts(row),
+                                          library.RowEntryCount(row), dimensions, metric);
+                                  }
+                              });
+}
+
+template <typename CountBatch>
+void cdist_counts_into(const CountBatch& a, const CountBatch& b, const Metric& metric,
+                       double* output, std::size_t output_length, const KernelOptions& options) {
+    const auto expected_length =
+        detail::checked_product(a.Size(), b.Size(), "CDist output size is too large.");
+    detail::validate_output(output, output_length, expected_length);
+    validate_count_batch_compatibility(a, b);
+
+    const auto b_size = b.Size();
+    const auto dimensions = a.SizeBits();
+    chem::detail::ParallelFor(
+        0, expected_length, options.chunk_size, options.num_threads,
+        [&](std::size_t begin, std::size_t end) {
+            auto row_a = begin / b_size;
+            auto row_b = begin % b_size;
+            std::size_t cached_row_a = std::numeric_limits<std::size_t>::max();
+            decltype(a.RowIndices(0)) a_indices = nullptr;
+            const std::uint32_t* a_counts = nullptr;
+            std::size_t a_count = 0;
+
+            for (std::size_t output_index = begin; output_index < end; ++output_index) {
+                if (row_a != cached_row_a) {
+                    cached_row_a = row_a;
+                    a_indices = a.RowIndices(row_a);
+                    a_counts = a.RowCounts(row_a);
+                    a_count = a.RowEntryCount(row_a);
+                }
+                output[output_index] = evaluate_sparse_count_row_metric(
+                    a_indices, a_counts, a_count, b.RowIndices(row_b), b.RowCounts(row_b),
+                    b.RowEntryCount(row_b), dimensions, metric);
+
+                ++row_b;
+                if (row_b == b_size) {
+                    row_b = 0;
+                    ++row_a;
+                }
+            }
+        });
+}
+
+template <typename CountBatch>
+void pdist_counts_into(const CountBatch& batch, const Metric& metric, double* output,
+                       std::size_t output_length, const KernelOptions& options) {
+    metric.ValidateForPDist();
+    const auto expected_length = detail::condensed_size(batch.Size());
+    detail::validate_output(output, output_length, expected_length);
+
+    const auto batch_size = batch.Size();
+    const auto dimensions = batch.SizeBits();
+    chem::detail::ParallelFor(
+        0, expected_length, options.chunk_size, options.num_threads,
+        [&](std::size_t begin, std::size_t end) {
+            std::size_t row_a = 0;
+            std::size_t row_b = 0;
+            detail::condensed_pair_from_index(begin, batch_size, row_a, row_b);
+
+            std::size_t cached_row_a = std::numeric_limits<std::size_t>::max();
+            decltype(batch.RowIndices(0)) a_indices = nullptr;
+            const std::uint32_t* a_counts = nullptr;
+            std::size_t a_count = 0;
+
+            for (std::size_t output_index = begin; output_index < end; ++output_index) {
+                if (row_a != cached_row_a) {
+                    cached_row_a = row_a;
+                    a_indices = batch.RowIndices(row_a);
+                    a_counts = batch.RowCounts(row_a);
+                    a_count = batch.RowEntryCount(row_a);
+                }
+                output[output_index] = evaluate_sparse_count_row_metric(
+                    a_indices, a_counts, a_count, batch.RowIndices(row_b), batch.RowCounts(row_b),
+                    batch.RowEntryCount(row_b), dimensions, metric);
+
+                ++row_b;
+                if (row_b == batch_size) {
+                    ++row_a;
+                    row_b = row_a + 1;
+                }
+            }
+        });
+}
+
 } // namespace
 
 double compare(const fingerprint::Fingerprint& a, const fingerprint::Fingerprint& b,
@@ -1203,11 +1325,12 @@ double compare(const fingerprint::Fingerprint& a, const fingerprint::Fingerprint
 
 double compare(const fingerprint::CountFingerprint& a, const fingerprint::CountFingerprint& b,
                const Metric& metric) {
-    if (a.Spec() != b.Spec()) {
-        throw std::invalid_argument("Count fingerprint specifications must match for comparison.");
-    }
+    return compare_counts(a, b, metric);
+}
 
-    return evaluate_sparse_count_metric(a, b, count_sparse_pair(a, b), metric);
+double compare(const fingerprint::CountFingerprint64& a, const fingerprint::CountFingerprint64& b,
+               const Metric& metric) {
+    return compare_counts(a, b, metric);
 }
 
 double compare(const fingerprint::SparseFingerprint& a, const fingerprint::SparseFingerprint& b,
@@ -1289,25 +1412,24 @@ std::vector<double> compare(const fingerprint::CountFingerprint& query,
     return output;
 }
 
+std::vector<double> compare(const fingerprint::CountFingerprint64& query,
+                            const fingerprint::CountBatch64& library, const Metric& metric,
+                            const KernelOptions& options) {
+    std::vector<double> output(library.Size(), 0.0);
+    detail::compare_into(query, library, metric, output.data(), output.size(), options);
+    return output;
+}
+
 void detail::compare_into(const fingerprint::CountFingerprint& query,
                           const fingerprint::CountBatch& library, const Metric& metric,
                           double* output, std::size_t output_length, const KernelOptions& options) {
-    detail::validate_output(output, output_length, library.Size());
-    validate_count_fingerprint_batch_compatibility(query, library);
+    compare_counts_into(query, library, metric, output, output_length, options);
+}
 
-    const auto* query_indices = query.IndexData();
-    const auto* query_counts = query.CountData();
-    const auto query_size = query.NonzeroCount();
-    const auto dimensions = query.SizeBits();
-    chem::detail::ParallelFor(0, library.Size(), options.chunk_size, options.num_threads,
-                              [&](std::size_t begin, std::size_t end) {
-                                  for (std::size_t row = begin; row < end; ++row) {
-                                      output[row] = evaluate_sparse_count_row_metric(
-                                          query_indices, query_counts, query_size,
-                                          library.RowIndices(row), library.RowCounts(row),
-                                          library.RowEntryCount(row), dimensions, metric);
-                                  }
-                              });
+void detail::compare_into(const fingerprint::CountFingerprint64& query,
+                          const fingerprint::CountBatch64& library, const Metric& metric,
+                          double* output, std::size_t output_length, const KernelOptions& options) {
+    compare_counts_into(query, library, metric, output, output_length, options);
 }
 
 std::vector<double> compare(const fingerprint::Fingerprint& query,
@@ -1394,44 +1516,24 @@ std::vector<double> cdist(const fingerprint::CountBatch& a, const fingerprint::C
     return output;
 }
 
+std::vector<double> cdist(const fingerprint::CountBatch64& a, const fingerprint::CountBatch64& b,
+                          const Metric& metric, const KernelOptions& options) {
+    std::vector<double> output(
+        detail::checked_product(a.Size(), b.Size(), "CDist output size is too large."), 0.0);
+    detail::cdist_into(a, b, metric, output.data(), output.size(), options);
+    return output;
+}
+
 void detail::cdist_into(const fingerprint::CountBatch& a, const fingerprint::CountBatch& b,
                         const Metric& metric, double* output, std::size_t output_length,
                         const KernelOptions& options) {
-    const auto expected_length =
-        detail::checked_product(a.Size(), b.Size(), "CDist output size is too large.");
-    detail::validate_output(output, output_length, expected_length);
-    validate_count_batch_compatibility(a, b);
+    cdist_counts_into(a, b, metric, output, output_length, options);
+}
 
-    const auto b_size = b.Size();
-    const auto dimensions = a.SizeBits();
-    chem::detail::ParallelFor(
-        0, expected_length, options.chunk_size, options.num_threads,
-        [&](std::size_t begin, std::size_t end) {
-            auto row_a = begin / b_size;
-            auto row_b = begin % b_size;
-            std::size_t cached_row_a = std::numeric_limits<std::size_t>::max();
-            const std::uint32_t* a_indices = nullptr;
-            const std::uint32_t* a_counts = nullptr;
-            std::size_t a_count = 0;
-
-            for (std::size_t output_index = begin; output_index < end; ++output_index) {
-                if (row_a != cached_row_a) {
-                    cached_row_a = row_a;
-                    a_indices = a.RowIndices(row_a);
-                    a_counts = a.RowCounts(row_a);
-                    a_count = a.RowEntryCount(row_a);
-                }
-                output[output_index] = evaluate_sparse_count_row_metric(
-                    a_indices, a_counts, a_count, b.RowIndices(row_b), b.RowCounts(row_b),
-                    b.RowEntryCount(row_b), dimensions, metric);
-
-                ++row_b;
-                if (row_b == b_size) {
-                    row_b = 0;
-                    ++row_a;
-                }
-            }
-        });
+void detail::cdist_into(const fingerprint::CountBatch64& a, const fingerprint::CountBatch64& b,
+                        const Metric& metric, double* output, std::size_t output_length,
+                        const KernelOptions& options) {
+    cdist_counts_into(a, b, metric, output, output_length, options);
 }
 
 std::vector<double> cdist(const fingerprint::SparseBatch& a, const fingerprint::SparseBatch& b,
@@ -1569,44 +1671,21 @@ std::vector<double> pdist(const fingerprint::CountBatch& batch, const Metric& me
     return output;
 }
 
+std::vector<double> pdist(const fingerprint::CountBatch64& batch, const Metric& metric,
+                          const KernelOptions& options) {
+    std::vector<double> output(detail::condensed_size(batch.Size()), 0.0);
+    detail::pdist_into(batch, metric, output.data(), output.size(), options);
+    return output;
+}
+
 void detail::pdist_into(const fingerprint::CountBatch& batch, const Metric& metric, double* output,
                         std::size_t output_length, const KernelOptions& options) {
-    metric.ValidateForPDist();
-    const auto expected_length = detail::condensed_size(batch.Size());
-    detail::validate_output(output, output_length, expected_length);
+    pdist_counts_into(batch, metric, output, output_length, options);
+}
 
-    const auto batch_size = batch.Size();
-    const auto dimensions = batch.SizeBits();
-    chem::detail::ParallelFor(
-        0, expected_length, options.chunk_size, options.num_threads,
-        [&](std::size_t begin, std::size_t end) {
-            std::size_t row_a = 0;
-            std::size_t row_b = 0;
-            detail::condensed_pair_from_index(begin, batch_size, row_a, row_b);
-
-            std::size_t cached_row_a = std::numeric_limits<std::size_t>::max();
-            const std::uint32_t* a_indices = nullptr;
-            const std::uint32_t* a_counts = nullptr;
-            std::size_t a_count = 0;
-
-            for (std::size_t output_index = begin; output_index < end; ++output_index) {
-                if (row_a != cached_row_a) {
-                    cached_row_a = row_a;
-                    a_indices = batch.RowIndices(row_a);
-                    a_counts = batch.RowCounts(row_a);
-                    a_count = batch.RowEntryCount(row_a);
-                }
-                output[output_index] = evaluate_sparse_count_row_metric(
-                    a_indices, a_counts, a_count, batch.RowIndices(row_b), batch.RowCounts(row_b),
-                    batch.RowEntryCount(row_b), dimensions, metric);
-
-                ++row_b;
-                if (row_b == batch_size) {
-                    ++row_a;
-                    row_b = row_a + 1;
-                }
-            }
-        });
+void detail::pdist_into(const fingerprint::CountBatch64& batch, const Metric& metric,
+                        double* output, std::size_t output_length, const KernelOptions& options) {
+    pdist_counts_into(batch, metric, output, output_length, options);
 }
 
 std::vector<double> pdist(const fingerprint::SparseBatch& batch, const Metric& metric,
@@ -1705,6 +1784,14 @@ void detail::compare_into_address(const fingerprint::CountFingerprint& query,
                          output_length, options);
 }
 
+void detail::compare_into_address(const fingerprint::CountFingerprint64& query,
+                                  const fingerprint::CountBatch64& library, const Metric& metric,
+                                  std::uint64_t output_address, std::size_t output_length,
+                                  const KernelOptions& options) {
+    detail::compare_into(query, library, metric, detail::address_to_output(output_address),
+                         output_length, options);
+}
+
 void detail::compare_into_address(const fingerprint::SparseFingerprint& query,
                                   const fingerprint::SparseBatch& library, const Metric& metric,
                                   std::uint64_t output_address, std::size_t output_length,
@@ -1735,6 +1822,14 @@ void detail::cdist_into_address(const fingerprint::CountBatch& a, const fingerpr
                        options);
 }
 
+void detail::cdist_into_address(const fingerprint::CountBatch64& a,
+                                const fingerprint::CountBatch64& b, const Metric& metric,
+                                std::uint64_t output_address, std::size_t output_length,
+                                const KernelOptions& options) {
+    detail::cdist_into(a, b, metric, detail::address_to_output(output_address), output_length,
+                       options);
+}
+
 void detail::cdist_into_address(const fingerprint::SparseBatch& a,
                                 const fingerprint::SparseBatch& b, const Metric& metric,
                                 std::uint64_t output_address, std::size_t output_length,
@@ -1759,6 +1854,13 @@ void detail::pdist_into_address(const fingerprint::Batch& batch, const Metric& m
 }
 
 void detail::pdist_into_address(const fingerprint::CountBatch& batch, const Metric& metric,
+                                std::uint64_t output_address, std::size_t output_length,
+                                const KernelOptions& options) {
+    detail::pdist_into(batch, metric, detail::address_to_output(output_address), output_length,
+                       options);
+}
+
+void detail::pdist_into_address(const fingerprint::CountBatch64& batch, const Metric& metric,
                                 std::uint64_t output_address, std::size_t output_length,
                                 const KernelOptions& options) {
     detail::pdist_into(batch, metric, detail::address_to_output(output_address), output_length,

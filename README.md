@@ -791,7 +791,9 @@ print(similarity.pdist(rdkit, similarity.Metric.euclidean(), columns=["MolLogP",
 `Metric` has binary set metrics (Tanimoto, Jaccard, Dice, Tversky and others)
 and numeric distances (Euclidean, Manhattan, Minkowski, standardized
 Euclidean, Mahalanobis, Canberra and others). `pdist` and `cdist` take any
-fingerprint or descriptor batch, whichever extension built it.
+fingerprint or descriptor batch, whichever extension built it. Both batches of
+a `cdist` must be of the same type, so a `CountBatch64` does not compare with a
+`CountBatch`; `compare` takes a `CountFingerprint64` with a `CountBatch64`.
 
 ## Fingerprints and descriptors from files
 

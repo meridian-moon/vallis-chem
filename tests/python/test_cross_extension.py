@@ -72,18 +72,24 @@ def test_similarity_rejects_objects_it_does_not_compare(mols):
         similarity.cdist(batch, mols, similarity.Metric.tanimoto())
 
 
-def test_similarity_has_no_kernels_for_count_batch64(mols):
+def test_similarity_takes_unfolded_torsion_counts():
     from vallis.chem import fingerprint, similarity
 
+    # Chains long enough to share torsions, whose identifiers need 64 bits.
+    mols = [_molecule(smiles, "") for smiles in ("CCCCO", "CCCCCO", "CCCCN")]
     batch = fingerprint.CountBatch64.from_molecules(mols, fingerprint.TopologicalTorsionGenerator())
-    query = fingerprint.topological_torsion_sparse_count(mols[0])
+    fps = [fingerprint.topological_torsion_sparse_count(mol) for mol in mols]
+    assert batch.indices.max() >= 2**32
     metric = similarity.Metric.tanimoto()
-    with pytest.raises(TypeError, match="pdist expects"):
-        similarity.pdist(batch, metric)
-    with pytest.raises(TypeError, match="cdist expects"):
-        similarity.cdist(batch, batch, metric)
-    with pytest.raises(TypeError, match="compare expects"):
-        similarity.compare(query, batch, metric)
+
+    scalar = np.array([[similarity.compare(a, b, metric) for b in fps] for a in fps])
+
+    # Some pairs share torsions and some do not, so the values are not all alike.
+    assert 0.0 < scalar[0, 1] < 1.0
+    np.testing.assert_array_equal(np.diag(scalar), 1.0)
+    np.testing.assert_array_equal(similarity.cdist(batch, batch, metric), scalar)
+    np.testing.assert_array_equal(similarity.pdist(batch, metric), scalar[[0, 0, 1], [1, 2, 2]])
+    np.testing.assert_array_equal(similarity.compare(fps[0], batch, metric), scalar[0])
 
 
 def test_mismatched_specs_raise_value_error(mols):
