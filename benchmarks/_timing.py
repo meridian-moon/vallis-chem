@@ -6,7 +6,6 @@ interpreter that does not have vallis-chem installed.
 
 from __future__ import annotations
 
-import resource
 import statistics
 import time
 from collections.abc import Callable
@@ -28,8 +27,7 @@ class Timing(NamedTuple):
 
 def cpu_seconds() -> float:
     """Return user plus system CPU time of this process, all threads included."""
-    usage = resource.getrusage(resource.RUSAGE_SELF)
-    return usage.ru_utime + usage.ru_stime
+    return time.process_time()
 
 
 def measure(
