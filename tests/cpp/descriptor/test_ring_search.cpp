@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <random>
 #include <set>
 #include <stdexcept>
@@ -25,6 +26,8 @@ namespace vallis::chem::descriptor::test {
 
 std::vector<std::vector<std::size_t>> FindRingsForTesting(const OEChem::OEMolBase& mol,
                                                           std::uint64_t max_search_operations);
+std::vector<std::vector<std::size_t>> FindFusedRingSystemsForTesting(
+    const std::vector<std::vector<std::size_t>>& rings);
 
 namespace {
 
@@ -51,8 +54,10 @@ Graph graph_of(const OEChem::OEMolBase& mol) {
 
 std::vector<Bond> bonds_of(const Cycle& cycle) {
     std::vector<Bond> bonds;
+    bonds.reserve(cycle.size());
     for (std::size_t i = 0u; i < cycle.size(); ++i) {
-        bonds.push_back(std::minmax(cycle[i], cycle[(i + 1u) % cycle.size()]));
+        const auto next = cycle[(i + 1u) % cycle.size()];
+        bonds.emplace_back(std::min(cycle[i], next), std::max(cycle[i], next));
     }
     return bonds;
 }
@@ -166,6 +171,41 @@ std::vector<Cycle> found_rings(const OEChem::OEMolBase& mol) {
     return rings;
 }
 
+// Fused systems by definition: compare every pair of rings, join those that share two
+// atoms or more, and take the atoms of each group in the order of its first ring.
+std::vector<Cycle> reference_fused_systems(const std::vector<Cycle>& rings) {
+    const auto fused = [&rings](std::size_t left, std::size_t right) {
+        return std::count_if(rings[left].begin(), rings[left].end(), [&](std::size_t atom) {
+                   return std::find(rings[right].begin(), rings[right].end(), atom) !=
+                          rings[right].end();
+               }) >= 2;
+    };
+    std::vector<Cycle> systems;
+    std::vector<bool> visited(rings.size(), false);
+    for (std::size_t start = 0u; start < rings.size(); ++start) {
+        if (visited[start]) {
+            continue;
+        }
+        visited[start] = true;
+        Cycle members{start};
+        std::set<std::size_t> atoms;
+        for (std::size_t next = 0u; next < members.size(); ++next) {
+            const auto member = members[next];
+            atoms.insert(rings[member].begin(), rings[member].end());
+            for (std::size_t other = 0u; other < rings.size(); ++other) {
+                if (!visited[other] && fused(member, other)) {
+                    visited[other] = true;
+                    members.push_back(other);
+                }
+            }
+        }
+        if (members.size() > 1u) {
+            systems.emplace_back(atoms.begin(), atoms.end());
+        }
+    }
+    return systems;
+}
+
 // Adds a square sheet of fused four-membered rings, or a chain of atoms, and returns the
 // new atoms.
 std::vector<OEChem::OEAtomBase*> add_sheet(OEChem::OEMolBase& mol, std::size_t width) {
@@ -227,12 +267,14 @@ TEST(RingSearch, MatchesAPlainEnumeration) {
     for (const auto& [name, smiles] : cases) {
         SCOPED_TRACE(name);
         const auto mol = mol_from_smiles(smiles);
-        EXPECT_EQ(found_rings(mol), reference_rings(graph_of(mol)));
+        const auto rings = found_rings(mol);
+        EXPECT_EQ(rings, reference_rings(graph_of(mol)));
+        EXPECT_EQ(FindFusedRingSystemsForTesting(rings), reference_fused_systems(rings));
     }
 }
 
 TEST(RingSearch, MatchesAPlainEnumerationOnRandomGraphs) {
-    std::mt19937 random(20261223u);
+    std::mt19937 random(20261223u); // NOLINT(bugprone-random-generator-seed)
     const auto below = [&random](std::size_t limit) { return random() % limit; };
     std::size_t large_rings = 0u;
     for (std::size_t round = 0u; round < 400u; ++round) {
@@ -256,10 +298,37 @@ TEST(RingSearch, MatchesAPlainEnumerationOnRandomGraphs) {
 
         const auto rings = found_rings(mol);
         EXPECT_EQ(rings, reference_rings(graph_of(mol)));
+        EXPECT_EQ(FindFusedRingSystemsForTesting(rings), reference_fused_systems(rings));
         large_rings += static_cast<std::size_t>(std::count_if(
             rings.begin(), rings.end(), [](const Cycle& r) { return r.size() > 6u; }));
     }
     EXPECT_GT(large_rings, 0u);
+}
+
+// Many small rings on few atoms give molecules with several fused systems, rings that
+// share one atom only, and rings fused to none, in a mixed order.
+TEST(RingSearch, FusedSystemsMatchAPairwiseComparison) {
+    std::mt19937 random(20261224u); // NOLINT(bugprone-random-generator-seed)
+    const auto below = [&random](std::size_t limit) { return random() % limit; };
+    std::size_t several_systems = 0u;
+    std::size_t unfused_rings = 0u;
+    for (std::size_t round = 0u; round < 1'000u; ++round) {
+        SCOPED_TRACE(round);
+        Cycle atoms(12u + below(40u));
+        std::iota(atoms.begin(), atoms.end(), 0u);
+        std::vector<Cycle> rings(below(16u));
+        for (auto& ring : rings) {
+            std::shuffle(atoms.begin(), atoms.end(), random);
+            ring.assign(atoms.begin(), atoms.begin() + static_cast<std::ptrdiff_t>(3u + below(5u)));
+        }
+
+        const auto systems = FindFusedRingSystemsForTesting(rings);
+        EXPECT_EQ(systems, reference_fused_systems(rings));
+        several_systems += systems.size() > 1u ? 1u : 0u;
+        unfused_rings += rings.size() > 1u && systems.empty() ? 1u : 0u;
+    }
+    EXPECT_GT(several_systems, 0u);
+    EXPECT_GT(unfused_rings, 0u);
 }
 
 // RDKit takes the back edges of one depth-first search for a complete graph of five atoms

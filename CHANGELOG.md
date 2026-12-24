@@ -105,6 +105,12 @@
   10,000 ChEMBL records is 124,037) fails with a `RuntimeError` that names the
   ring search, so a batch build with `on_error="skip"` leaves out only that
   record.
+- The ring counts of `descriptor.RDKitSource` and `descriptor.MordredSource` stay
+  fast on a molecule with tens of thousands of equal rings, such as a macrocycle
+  of para-linked benzene rings. Mordred's fused-ring counts compared every pair
+  of rings, which took minutes for a macrocycle of 15 benzenes. No value changes.
+  Mordred's `fMF` still compares every pair, and takes about a minute for a
+  macrocycle of 13 benzenes and far longer for a larger one.
 - Annotation residue keys treat a lower-case insertion code as its upper-case
   letter: `A:10a` and `A:10A` compare equal, hash equal and are one residue in
   every index and range. Keys read from a molecule or from JSON store the code

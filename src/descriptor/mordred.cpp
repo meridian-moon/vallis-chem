@@ -3419,49 +3419,37 @@ std::vector<std::size_t> rdkit_like_symmetrized_ring_indices(
     std::vector<std::uint64_t> bond_union(word_count, 0u);
 
     for (std::size_t i = 0u; i < sorted_cycles.size(); ++i) {
-        if (bit_vector_is_subset(bit_cycles[i], bond_union)) {
-            available[i] = false;
-        }
-        if (!available[i]) {
+        if (!available[i] || bit_vector_is_subset(bit_cycles[i], bond_union)) {
             continue;
         }
 
-        bit_vector_or_into(bond_union, bit_cycles[i]);
-        keep[i] = true;
+        // Keep this cycle, then those of its size, always the one with the largest
+        // overlap next, until none of them covers a new bond. The overlaps change only
+        // when a cycle is kept, and at most one cycle per bond is, so the number of
+        // passes stays small however many cycles there are.
+        std::optional<std::size_t> next = i;
+        while (next.has_value()) {
+            keep[*next] = true;
+            available[*next] = false;
+            bit_vector_or_into(bond_union, bit_cycles[*next]);
 
-        std::vector<bool> consider(sorted_cycles.size(), false);
-        for (std::size_t j = i + 1u; j < sorted_cycles.size(); ++j) {
-            if (available[j] && sorted_cycles[j].size() == sorted_cycles[i].size()) {
-                consider[j] = true;
-            }
-        }
-
-        while (std::any_of(consider.begin(), consider.end(), [](bool value) { return value; })) {
-            std::size_t best_index = i + 1u;
+            next.reset();
             std::uint32_t best_overlap = 0u;
-            bool found = false;
-            for (std::size_t j = i + 1u; j < sorted_cycles.size(); ++j) {
-                if (!consider[j] || !available[j]) {
+            for (std::size_t j = i + 1u;
+                 j < sorted_cycles.size() && sorted_cycles[j].size() == sorted_cycles[i].size();
+                 ++j) {
+                if (!available[j]) {
+                    continue;
+                }
+                if (bit_vector_is_subset(bit_cycles[j], bond_union)) {
+                    available[j] = false;
                     continue;
                 }
                 const auto overlap = bit_vector_overlap_count(bit_cycles[j], bond_union);
-                if (!found || overlap > best_overlap) {
-                    found = true;
+                if (!next.has_value() || overlap > best_overlap) {
                     best_overlap = overlap;
-                    best_index = j;
+                    next = j;
                 }
-            }
-            if (!found) {
-                break;
-            }
-
-            consider[best_index] = false;
-            if (bit_vector_is_subset(bit_cycles[best_index], bond_union)) {
-                available[best_index] = false;
-            } else {
-                keep[best_index] = true;
-                available[best_index] = false;
-                bit_vector_or_into(bond_union, bit_cycles[best_index]);
             }
         }
     }
@@ -3483,13 +3471,13 @@ std::vector<std::size_t> rdkit_like_symmetrized_ring_indices(
         }
     }
 
+    const auto kept_indices = selected_indices;
     for (std::size_t extra_index = 0u; extra_index < sorted_cycles.size(); ++extra_index) {
         if (keep[extra_index]) {
             continue;
         }
-        for (std::size_t ring_index = 0u; ring_index < sorted_cycles.size(); ++ring_index) {
-            if (!keep[ring_index] ||
-                sorted_cycles[ring_index].size() != sorted_cycles[extra_index].size()) {
+        for (const auto ring_index : kept_indices) {
+            if (sorted_cycles[ring_index].size() != sorted_cycles[extra_index].size()) {
                 continue;
             }
 
@@ -3613,57 +3601,85 @@ std::vector<std::vector<std::size_t>> compute_component_base_ring_cycles(
     return selected_cycles;
 }
 
-std::size_t shared_atom_count(const std::vector<std::size_t>& left,
-                              const std::vector<std::size_t>& right) {
-    std::size_t count = 0u;
-    for (const auto atom : left) {
-        if (std::find(right.begin(), right.end(), atom) != right.end()) {
-            ++count;
-        }
-    }
-    return count;
-}
-
+// Atoms of each fused ring system, sorted, in the order of the systems' first rings. Two
+// rings are fused when they share two atoms or more, and a system is every ring reached
+// from another that way; a ring fused to none belongs to no system.
+//
+// Rings share two atoms exactly when some pair of atoms lies in both, so joining each ring
+// with the first ring at each of its pairs finds the systems without comparing rings with
+// each other. A macrocycle of n para-linked six-membered rings has 2^n + n rings.
 std::vector<std::vector<std::size_t>> fused_ring_systems(
     const std::vector<std::vector<std::size_t>>& rings) {
-    if (rings.size() < 2u) {
-        return {};
+    std::size_t atom_count = 0u;
+    for (const auto& ring : rings) {
+        for (const auto atom : ring) {
+            atom_count = std::max(atom_count, atom + 1u);
+        }
+    }
+    std::vector<std::vector<std::size_t>> rings_at(atom_count);
+    for (std::size_t ring = 0u; ring < rings.size(); ++ring) {
+        for (const auto atom : rings[ring]) {
+            rings_at[atom].push_back(ring);
+        }
     }
 
-    std::vector<std::vector<std::size_t>> ring_adjacency(rings.size());
-    for (std::size_t left = 0u; left < rings.size(); ++left) {
-        for (std::size_t right = left + 1u; right < rings.size(); ++right) {
-            if (shared_atom_count(rings[left], rings[right]) >= 2u) {
-                ring_adjacency[left].push_back(right);
-                ring_adjacency[right].push_back(left);
+    // Disjoint sets of rings. The root of a set is its lowest ring.
+    std::vector<std::size_t> parents(rings.size());
+    std::iota(parents.begin(), parents.end(), 0u);
+    const auto find_root = [&parents](std::size_t ring) {
+        while (parents[ring] != ring) {
+            parents[ring] = parents[parents[ring]];
+            ring = parents[ring];
+        }
+        return ring;
+    };
+    std::vector<std::size_t> first_ring_with(atom_count);
+    for (std::size_t atom = 0u; atom < atom_count; ++atom) {
+        std::fill(first_ring_with.begin(), first_ring_with.end(), rings.size());
+        for (const auto ring : rings_at[atom]) {
+            for (const auto other : rings[ring]) {
+                if (other <= atom) {
+                    continue;
+                }
+                if (first_ring_with[other] == rings.size()) {
+                    first_ring_with[other] = ring;
+                    continue;
+                }
+                const auto [low, high] =
+                    std::minmax({find_root(first_ring_with[other]), find_root(ring)});
+                parents[high] = low;
             }
+        }
+    }
+
+    std::vector<std::vector<bool>> atoms_in(rings.size());
+    for (std::size_t ring = 0u; ring < rings.size(); ++ring) {
+        const auto root = find_root(ring);
+        if (root == ring) {
+            continue;
+        }
+        if (atoms_in[root].empty()) {
+            atoms_in[root].resize(atom_count, false);
+            for (const auto atom : rings[root]) {
+                atoms_in[root][atom] = true;
+            }
+        }
+        for (const auto atom : rings[ring]) {
+            atoms_in[root][atom] = true;
         }
     }
 
     std::vector<std::vector<std::size_t>> systems;
-    std::vector<bool> visited(rings.size(), false);
-    for (std::size_t start = 0u; start < rings.size(); ++start) {
-        if (visited[start] || ring_adjacency[start].empty()) {
+    for (const auto& atoms : atoms_in) {
+        if (atoms.empty()) {
             continue;
         }
-
-        std::set<std::size_t> fused_atoms;
-        std::vector<std::size_t> stack{start};
-        visited[start] = true;
-        while (!stack.empty()) {
-            const auto ring_index = stack.back();
-            stack.pop_back();
-            fused_atoms.insert(rings[ring_index].begin(), rings[ring_index].end());
-
-            for (const auto neighbor : ring_adjacency[ring_index]) {
-                if (!visited[neighbor]) {
-                    visited[neighbor] = true;
-                    stack.push_back(neighbor);
-                }
+        auto& system = systems.emplace_back();
+        for (std::size_t atom = 0u; atom < atom_count; ++atom) {
+            if (atoms[atom]) {
+                system.push_back(atom);
             }
         }
-
-        systems.emplace_back(fused_atoms.begin(), fused_atoms.end());
     }
     return systems;
 }
@@ -9655,6 +9671,11 @@ std::vector<std::vector<std::size_t>> FindRingsForTesting(const OEChem::OEMolBas
     const auto graph = detail::build_mordred_heavy_atom_graph(mol);
     return compute_global_base_ring_cycles(simple_heavy_atom_adjacency(graph),
                                            max_search_operations);
+}
+
+std::vector<std::vector<std::size_t>> FindFusedRingSystemsForTesting(
+    const std::vector<std::vector<std::size_t>>& rings) {
+    return fused_ring_systems(rings);
 }
 
 } // namespace test
