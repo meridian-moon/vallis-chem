@@ -195,13 +195,21 @@ static struct _IoForceLink {
 // ============================================================================
 namespace vallis::chem::io {
 
+/// \brief One molecule file format and what this build can do with it.
 struct FormatInfo {
+    /// Format name.
     std::string name;
+    /// File extensions, each with its leading dot.
     std::vector<std::string> extensions;
+    /// Short description of the format.
     std::string description;
+    /// Whether files of this format can be read.
     bool supports_read;
+    /// Whether files of this format can be written.
     bool supports_write;
+    /// Whether the format has a threaded reader.
     bool supports_threaded_read;
+    /// Whether the format has a threaded writer.
     bool supports_threaded_write;
 };
 
@@ -239,16 +247,28 @@ const unsigned int CONF_TEST_ABSOLUTE = 2;
 const unsigned int CONF_TEST_ISOMERIC = 3;
 const unsigned int CONF_TEST_ABS_CANONICAL = 4;
 
+/// \brief OEChem settings for reading: the format, its input flavor and the conformer test.
 struct ReaderConfig {
+    /// ``oechem.OEFormat_*`` constant; 0 takes the format from the file name.
     unsigned int format;
+    /// Format that ``iflavor`` applies to; 0 is the format being read.
     unsigned int iflavor_format;
+    /// ``oechem.OEIFlavor_*`` flags; 0 keeps the format's default flavor.
     unsigned int iflavor;
+    /// How records are grouped into conformers, one of the ``CONF_TEST_*`` constants.
+    ///
+    /// With ``CONF_TEST_DEFAULT`` every record is a molecule of its own. The
+    /// setting has no effect when reading into an ``OEGraphMol``.
     unsigned int conf_test;
 };
 
+/// \brief OEChem settings for writing: the format and its output flavor.
 struct WriterConfig {
+    /// ``oechem.OEFormat_*`` constant; 0 takes the format from the file name.
     unsigned int format;
+    /// Format that ``oflavor`` applies to; 0 is the format being written.
     unsigned int oflavor_format;
+    /// ``oechem.OEOFlavor_*`` flags; 0 keeps the format's default flavor.
     unsigned int oflavor;
 };
 
@@ -1156,8 +1176,13 @@ enum class Compression { NONE, ZSTD, LZ4, SNAPPY };
 
 // Python never constructs one; read_table and the batches return them.
 %nodefaultctor ArrowStream;
+/// \brief A table as an Arrow stream, which can be read once.
+///
+/// ``read_table`` returns one. pyarrow, polars and the batches' ``from_arrow``
+/// take it directly, through ``__arrow_c_stream__``.
 class ArrowStream {
 public:
+    /// \brief Return whether the stream can still be read.
     bool Valid() const;
 };
 
@@ -1404,11 +1429,9 @@ class Reader:
     count those records. A build that stops early (``on_error="raise"`` or
     an interrupt) may have read a few records past the one it stopped on;
     they stay consumed.
-
-    :ivar _handle: Underlying ``_ReaderHandle`` or ``None`` after close.
-    :ivar _closed: ``True`` once :meth:`close` has been called.
     """
 
+    # _handle is the _ReaderHandle, or None once close() has set _closed.
     def __init__(self, handle):
         self._handle = handle
         self._closed = False

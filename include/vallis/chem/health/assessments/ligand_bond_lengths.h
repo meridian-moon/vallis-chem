@@ -8,8 +8,8 @@ namespace vallis::chem::health {
 /// \brief Settings for LigandBondLengthAssessment.
 struct LigandBondLengthOptions {
     double slop = 0.02;     ///< Angstroms, added to sigma in quadrature.
-    double warning_z = 4.0; ///< |Z| at which a WARNING is given.
-    double error_z = 10.0;  ///< |Z| at which an ERROR is given.
+    double warning_z = 4.0; ///< ``|Z|`` at which a WARNING is given.
+    double error_z = 10.0;  ///< ``|Z|`` at which an ERROR is given.
 };
 
 /// \brief Compares small-molecule bond lengths with the mean values of
@@ -19,7 +19,7 @@ struct LigandBondLengthOptions {
 /// and neither atom is a metal or a hydrogen. The first usable row of the
 /// Allen table whose pattern matches the bond gives d and sigma;
 /// sigma_eff = sqrt(sigma^2 + slop^2) and Z = (observed - d) / sigma_eff.
-/// |Z| >= warning_z gives a WARNING finding and |Z| >= error_z an ERROR
+/// ``|Z|`` >= warning_z gives a WARNING finding and ``|Z|`` >= error_z an ERROR
 /// finding, code "ligand_bond_length_outlier". An eligible bond that no row
 /// matches is counted in n_unmatched and not reported.
 class LigandBondLengthAssessment : public Assessment {

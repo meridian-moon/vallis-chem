@@ -441,6 +441,10 @@ def _spec_init(
 
     :param value_type: A ``ValueType_*`` constant, or ``"integer"``,
         ``"float"`` or ``"string"``.
+    :param source_name: Name of the source that made the keys.
+    :param source_type: Type of that source.
+    :param source_version: Version of that source.
+    :param parameters: Parameters the keys depend on, as text.
     :raises ValueError: For an unknown value type.
     """
     normalized = _normalized_value_type(value_type)
@@ -1746,12 +1750,25 @@ def _square(values: Sequence[float]) -> np.ndarray[Any, Any]:
 
 
 ColumnStatistics.names = property(lambda self: tuple(self._names), doc="Column names.")
-ColumnStatistics.mean = property(lambda self: np.array(self._mean, dtype=np.float64))
-ColumnStatistics.variance = property(lambda self: np.array(self._variance, dtype=np.float64))
-ColumnStatistics.minimum = property(lambda self: np.array(self._minimum, dtype=np.float64))
-ColumnStatistics.maximum = property(lambda self: np.array(self._maximum, dtype=np.float64))
+ColumnStatistics.mean = property(
+    lambda self: np.array(self._mean, dtype=np.float64),
+    doc="Mean of each column's present values.",
+)
+ColumnStatistics.variance = property(
+    lambda self: np.array(self._variance, dtype=np.float64),
+    doc="Sample variance of each column, with denominator ``n - 1``.",
+)
+ColumnStatistics.minimum = property(
+    lambda self: np.array(self._minimum, dtype=np.float64),
+    doc="Smallest present value of each column.",
+)
+ColumnStatistics.maximum = property(
+    lambda self: np.array(self._maximum, dtype=np.float64),
+    doc="Largest present value of each column.",
+)
 ColumnStatistics.present_count = property(
-    lambda self: np.array(self._present_count, dtype=np.uint64)
+    lambda self: np.array(self._present_count, dtype=np.uint64),
+    doc="Number of present values in each column.",
 )
 for _matrix_class in (Covariance, InverseCovariance):
     _matrix_class.names = property(

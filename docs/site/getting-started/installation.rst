@@ -88,6 +88,9 @@ CMake options and explains how to link another C++ library against vallis-chem.
 This documentation
 ------------------
 
+The Python pages come from the built package, so build and install it first, as
+above.
+
 .. code-block:: bash
 
    uv pip install -r docs/site/requirements.txt

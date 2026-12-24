@@ -49,11 +49,11 @@ std::pair<int, int> residue_order(int number, char insertion_code);
 /// The residue name is carried for validation and display only; it is not part
 /// of equality, ordering or hashing because index keys do not include it.
 struct ResidueKey {
-    std::string chain;
-    int number = 0;
-    char insertion_code = ' ';
-    std::string name;
-    std::string component; ///< Component tag for multi-component molecules.
+    std::string chain;         ///< Chain identifier.
+    int number = 0;            ///< Residue number.
+    char insertion_code = ' '; ///< Insertion code; a space when there is none.
+    std::string name;          ///< Residue name; empty when unknown.
+    std::string component;     ///< Component tag for multi-component molecules.
 
     bool operator==(const ResidueKey& other) const {
         return chain == other.chain && number == other.number &&
@@ -78,9 +78,9 @@ bool SameName(const ResidueKey& a, const ResidueKey& b);
 
 /// \brief Identifies an atom by residue, atom name and alternate location.
 struct AtomKey {
-    ResidueKey residue;
-    std::string atom_name;
-    char alt_loc = ' ';
+    ResidueKey residue;    ///< The atom's residue.
+    std::string atom_name; ///< Atom name.
+    char alt_loc = ' ';    ///< Alternate location; a space when there is none.
 
     bool operator==(const AtomKey& other) const {
         return residue == other.residue && atom_name == other.atom_name &&
@@ -149,19 +149,28 @@ struct Target {
 
     bool operator==(const Target& other) const;
 
+    /// \brief Point at one atom.
     static Target Atom(AtomKey key, std::string role = ROLE_SUBJECT);
+    /// \brief Point at one residue.
     static Target Residue(ResidueKey key, std::string role = ROLE_SUBJECT);
+    /// \brief Point at the residues of a chain between two residue numbers, both included.
     static Target ResidueRange(std::string chain, int begin_number, char begin_icode,
                                int end_number, char end_icode, std::string role = ROLE_SUBJECT,
                                std::string component = "");
+    /// \brief Point at positions of a reference sequence, counted from 1, both ends included.
     static Target ReferenceRange(std::string reference_id, int begin, int end,
                                  std::string role = ROLE_SUBJECT);
+    /// \brief Point at a set of atoms.
     static Target FragmentOfAtoms(std::vector<AtomKey> atoms, std::string role = ROLE_SUBJECT);
+    /// \brief Point at a set of residues.
     static Target FragmentOfResidues(std::vector<ResidueKey> residues,
                                      std::string role = ROLE_SUBJECT);
+    /// \brief Point at a whole component, by its tag.
     static Target Component(std::string tag, std::string role = ROLE_SUBJECT);
+    /// \brief Point at an interaction between two sets of atoms.
     static Target Interaction(std::string type, std::vector<AtomKey> begin,
                               std::vector<AtomKey> end, std::string role = ROLE_SUBJECT);
+    /// \brief Point at a position in space.
     static Target Point(Point3 point, std::string role = ROLE_SUBJECT);
 
     /// \brief Throw std::invalid_argument when the target is malformed.

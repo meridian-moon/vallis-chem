@@ -240,8 +240,8 @@ public:
     /// sizes to check against (see io/arrow_stream.h).
     ///
     /// \throws std::invalid_argument: When the stream is invalid; its schema has no
-    ///     \c vallis.descriptor_schema_json metadata ("missing
-    ///     vallis.descriptor_schema_json metadata"), no or another
+    ///     \c vallis.descriptor_schema_json metadata
+    ///     ("missing vallis.descriptor_schema_json metadata"), no or another
     ///     \c vallis.format_version, no \c vallis.schema_id or one that does not match
     ///     the definitions, or definitions that do not parse or are not scalar; or a
     ///     column is missing, repeated, dictionary-encoded, of another type or malformed,

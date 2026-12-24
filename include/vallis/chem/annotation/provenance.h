@@ -20,12 +20,12 @@ struct Reference {
 
 /// \brief The source, evidence and authorship of an annotation.
 struct Provenance {
-    std::string source;
-    std::string source_version;
-    std::string record_id;
-    std::vector<std::string> evidence;
-    std::vector<Reference> references;
-    std::string created_by;
+    std::string source;                ///< Where the information comes from, e.g. "UniProtKB".
+    std::string source_version;        ///< Release or entry version of the source.
+    std::string record_id;             ///< Identifier of the record in the source.
+    std::vector<std::string> evidence; ///< Evidence codes.
+    std::vector<Reference> references; ///< Literature and database references.
+    std::string created_by;            ///< Tool and version that made the annotation.
 
     /// \brief True when no field carries any information.
     bool Empty() const {

@@ -20,14 +20,14 @@ enum class ValueType {
 /// a stable place for future OpenEye or RDKit provenance without making the
 /// dense fingerprint object responsible for annotations or feature mappings.
 struct Spec {
-    std::uint64_t size_bits = 0;
-    ValueType value_type = ValueType::BINARY;
-    std::string source_name;
-    std::string source_type;
-    std::string source_version;
-    std::string parameters;
-    bool has_source_type_id = false;
-    std::uint32_t source_type_id = 0;
+    std::uint64_t size_bits = 0;              ///< Size of the fingerprint in bits.
+    ValueType value_type = ValueType::BINARY; ///< Whether the values are bits or counts.
+    std::string source_name;                  ///< Name of the generator.
+    std::string source_type;                  ///< Fingerprint type.
+    std::string source_version;               ///< Version of the generator.
+    std::string parameters;                   ///< Generator parameters, as text.
+    bool has_source_type_id = false;          ///< Whether source_type_id is set.
+    std::uint32_t source_type_id = 0;         ///< OpenEye fingerprint type number.
 };
 
 bool operator==(const fingerprint::Spec& lhs, const fingerprint::Spec& rhs);

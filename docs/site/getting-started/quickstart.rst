@@ -176,6 +176,9 @@ form.
 More examples
 -------------
 
-The `README <https://github.com/meridian-moon/vallis-chem#readme>`_ covers each
-module further, including batches built straight from files, Parquet and Arrow
-tables, the selection language and the annotation types.
+Each module has a page in the :doc:`Python API reference <../python/index>` with
+more examples and all of its classes and functions, including the
+:doc:`selection language <../python/select>` and the
+:doc:`annotation types <../python/annotation>`. :doc:`../python/build` covers
+batches built straight from files, and :doc:`../python/tables` covers Parquet
+and Arrow tables.

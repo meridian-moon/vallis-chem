@@ -26,11 +26,11 @@ struct AtomSeverity {
 
 /// \brief The worst severity of the findings located in a residue.
 struct ResidueSeverity {
-    std::string chain_id;
-    int residue_number = 0;
-    std::string insert_code;
-    std::string residue_name;
-    Severity severity = Severity::INFO;
+    std::string chain_id;               ///< Chain identifier.
+    int residue_number = 0;             ///< Residue number.
+    std::string insert_code;            ///< Insertion code; empty when the residue has none.
+    std::string residue_name;           ///< Residue name.
+    Severity severity = Severity::INFO; ///< The worst severity.
 };
 
 /// \brief Findings of a result tree, looked up by location.

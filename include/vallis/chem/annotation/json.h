@@ -43,7 +43,7 @@ std::string to_json(const AnnotationSet& set, const JsonWriteOptions& options = 
 ///
 /// The set is built aside and returned only when the whole document is valid.
 /// \throws std::invalid_argument with a message that starts with the JSON path of the
-///         problem, such as ``annotations[3].targets[0].form: ``.
+///         problem, such as ``annotations[3].targets[0].form``.
 AnnotationSet from_json(const std::string& text);
 
 /// \brief Write the set to a file.

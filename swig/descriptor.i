@@ -469,69 +469,170 @@ enum class ComparisonMode {
 Prerequisites missing_prerequisites(Prerequisites required, Prerequisites available);
 bool prerequisites_satisfied(Prerequisites required, Prerequisites available);
 
+/// \brief One descriptor column: its name, value kind and metadata.
 struct Definition {
+    /// Column name, unique within a schema.
     std::string name;
+    /// Kind of value the column holds, one of the ``ValueKind_*`` constants.
     vallis::chem::descriptor::ValueKind value_kind;
+    /// Group the column belongs to, which ``Selection.group`` selects.
     std::string group;
+    /// Name of the source that defines the column.
     std::string source_name;
+    /// Type of that source.
     std::string source_type;
+    /// Version of that source.
     std::string source_version;
+    /// Parameters the values depend on, as text.
     std::string parameters;
+    /// Units of the values; empty when none are given.
     std::string units;
+    /// What the column measures.
     std::string description;
+    /// ``PREREQUISITE_*`` bits that a molecule must satisfy.
+    ///
+    /// A value whose prerequisites a molecule lacks stays missing: no
+    /// coordinates are generated for it.
     vallis::chem::descriptor::Prerequisites prerequisites;
+    /// Identity shared by columns that run the same computation.
+    ///
+    /// A calculator keeps the first of the columns that share a non-empty
+    /// identity. A column with an empty one is never treated as a duplicate.
     std::string canonical_id;
 };
 
+/// \brief An ordered, immutable list of column definitions.
+///
+/// Column names are not empty and are unique. ``schema_id`` is a hash over
+/// every field of every definition, so two schemas with the same id describe
+/// the same columns.
 class Schema {
 public:
     explicit Schema(std::vector<vallis::chem::descriptor::Definition> definitions);
+    /// \brief Return the number of columns.
     std::size_t Size() const;
     const std::string& SchemaId() const;
+    /// \brief Return one definition by its position (a copy).
+    ///
+    /// \param index Column position.
+    /// \throws RuntimeError: When the index is out of range.
     const vallis::chem::descriptor::Definition& Definition(std::size_t index) const;
+    /// \brief Return the position of a column.
+    ///
+    /// \param name Column name.
+    /// \throws RuntimeError: When the schema has no such column.
     std::size_t IndexOf(const std::string& name) const;
+    /// \brief Return whether the schema has a column of this name.
+    ///
+    /// \param name Column name.
     bool Contains(const std::string& name) const;
+    /// \brief Return the positions of a group's columns.
+    ///
+    /// \param group Group name.
+    /// \returns The positions in schema order; empty for an unknown group.
     std::vector<std::size_t> IndicesForGroup(const std::string& group) const;
+    /// \brief Return a schema of the named columns.
+    ///
+    /// \param names Column names, in the order the new schema should have.
+    /// \returns A new schema.
+    /// \throws RuntimeError: When a name is not in the schema.
     std::shared_ptr<const vallis::chem::descriptor::Schema>
     Project(const std::vector<std::string>& names) const;
     const std::vector<vallis::chem::descriptor::Definition>& Definitions() const;
 };
 
+/// \brief Collects definitions one at a time and builds a schema from them.
 class SchemaBuilder {
 public:
+    /// \brief Add one column definition.
+    ///
+    /// \param definition The definition to add after those already added.
     void Add(vallis::chem::descriptor::Definition definition);
+    /// \brief Return a new schema of the definitions added so far.
+    ///
+    /// \throws ValueError: When a name is empty or used twice.
     std::shared_ptr<const vallis::chem::descriptor::Schema> Build() const;
 };
 
+/// \brief One typed descriptor value: a bool, int, float or string.
+///
+/// A value is made by the factory for its kind. The missing values of a row
+/// are not values of this class: they have no value at all.
 class Value {
 public:
+    /// \brief Make a bool value.
     static vallis::chem::descriptor::Value Bool(bool value);
+    /// \brief Make an int value.
     static vallis::chem::descriptor::Value Int(std::int64_t value);
+    /// \brief Make a float value.
     static vallis::chem::descriptor::Value Float(double value);
+    /// \brief Make a string value.
     static vallis::chem::descriptor::Value String(std::string value);
+    /// \brief Return the value's kind, one of the ``ValueKind_*`` constants.
     vallis::chem::descriptor::ValueKind Kind() const;
+    /// \brief Return a bool value.
+    ///
+    /// \throws ValueError: When the value is of another kind.
     bool AsBool() const;
+    /// \brief Return an int value.
+    ///
+    /// \throws ValueError: When the value is of another kind.
     std::int64_t AsInt() const;
+    /// \brief Return a float value.
+    ///
+    /// \throws ValueError: When the value is of another kind.
     double AsFloat() const;
+    /// \brief Return a string value.
+    ///
+    /// \throws ValueError: When the value is of another kind.
     const std::string& AsString() const;
 };
 
+/// \brief Chooses columns of a schema by name, by group or by position.
 class Selection {
 public:
+    /// \brief Select columns by name.
+    ///
+    /// \param names Column names, in the order the result should have.
     static vallis::chem::descriptor::Selection Names(std::vector<std::string> names);
+    /// \brief Select every column of a group.
+    ///
+    /// \param group Group name.
     static vallis::chem::descriptor::Selection Group(std::string group);
+    /// \brief Select columns by position.
+    ///
+    /// \param indices Column positions, in the order the result should have.
     static vallis::chem::descriptor::Selection Indices(std::vector<std::size_t> indices);
+    /// \brief Return the positions this selection names in a schema.
+    ///
+    /// \param schema The schema to look the columns up in.
+    /// \returns Column positions; empty for a group the schema does not have.
+    /// \throws RuntimeError: When a name is not in the schema or a position is
+    ///     out of range.
     std::vector<std::size_t> Resolve(const vallis::chem::descriptor::Schema& schema) const;
 };
 
+/// \brief Metadata of a counted-key row or batch: what its keys are and where they come from.
 struct Spec {
+    /// Type of the keys, one of the ``ValueType_*`` constants.
     vallis::chem::descriptor::ValueType value_type;
+    /// Name of the source that made the keys.
     std::string source_name;
+    /// Type of that source.
     std::string source_type;
+    /// Version of that source.
     std::string source_version;
+    /// Parameters the keys depend on, as text.
     std::string parameters;
 };
 
+/// \brief The descriptors of one molecule.
+///
+/// A schema-backed row holds one value per column of its schema, any of which
+/// may be missing. A counted-key row, which ``morgan``, ``atom_pair`` and
+/// ``topological_torsion`` return, holds sorted keys with a count for each,
+/// and a ``Spec`` in place of a schema. The attributes of one form raise
+/// ``TypeError`` on the other.
 class Row {
 public:
     Row(std::shared_ptr<const vallis::chem::descriptor::Schema> schema,
@@ -564,47 +665,120 @@ public:
 
     std::shared_ptr<const vallis::chem::descriptor::Schema> SchemaPtr() const;
     const std::string& RowId() const;
+    /// \brief Return whether a column has a value.
+    ///
+    /// ``False`` for a column that the row does not have.
     bool Has(const std::string& name) const;
     bool Has(std::size_t index) const;
+    /// \brief Return one value as a typed ``Value``.
+    ///
+    /// ``row[name]`` returns the plain Python value, or ``None`` when it is missing.
+    ///
+    /// \throws ValueError: When the value is missing or the row has no schema.
+    /// \throws RuntimeError: When the schema has no column of this name.
     const vallis::chem::descriptor::Value& Value(const std::string& name) const;
     const vallis::chem::descriptor::Value& Value(std::size_t index) const;
+    /// \brief Return the value of a bool column.
+    ///
+    /// \throws ValueError: When the value is missing or of another kind.
+    /// \throws RuntimeError: When the schema has no column of this name.
     bool Bool(const std::string& name) const;
+    /// \brief Return the value of an int column.
+    ///
+    /// \throws ValueError: When the value is missing or of another kind.
+    /// \throws RuntimeError: When the schema has no column of this name.
     std::int64_t Int(const std::string& name) const;
+    /// \brief Return the value of a float column.
+    ///
+    /// \throws ValueError: When the value is missing or of another kind.
+    /// \throws RuntimeError: When the schema has no column of this name.
     double Float(const std::string& name) const;
+    /// \brief Return the value of a string column.
+    ///
+    /// \throws ValueError: When the value is missing or of another kind.
+    /// \throws RuntimeError: When the schema has no column of this name.
     const std::string& String(const std::string& name) const;
     vallis::chem::descriptor::Row Subset(const std::vector<std::string>& names) const;
     vallis::chem::descriptor::Row Subset(const vallis::chem::descriptor::Selection& selection) const;
 };
 
+/// \brief Fills a row of a schema one value at a time.
+///
+/// A column that is never set stays missing.
 class RowBuilder {
 public:
+    /// \param schema The schema of the row.
+    /// \param available_prerequisites ``PREREQUISITE_*`` bits the molecule
+    ///     satisfies. All are taken as satisfied by default.
+    /// \throws ValueError: When the schema is ``None``.
     explicit RowBuilder(std::shared_ptr<const vallis::chem::descriptor::Schema> schema,
                         vallis::chem::descriptor::Prerequisites available_prerequisites =
                             vallis::chem::descriptor::PREREQUISITE_ALL);
+    /// \brief Set one column, given by name or position.
+    ///
+    /// A value whose column needs a prerequisite that is not available is
+    /// ignored, so the column stays missing.
+    ///
+    /// \throws ValueError: When the value's kind is not the column's.
+    /// \throws RuntimeError: When the schema has no such column.
     void Set(const std::string& name, vallis::chem::descriptor::Value value);
     void Set(std::size_t index, vallis::chem::descriptor::Value value);
+    /// \brief Return the ``PREREQUISITE_*`` bits the builder was given.
     vallis::chem::descriptor::Prerequisites AvailablePrerequisites() const;
+    /// \brief Return a row of the values set so far.
+    ///
+    /// \param row_id Optional identifier of the row.
     vallis::chem::descriptor::Row Build(std::string row_id = "") const;
 };
 
+/// \brief The names and extents of a numeric matrix.
+///
+/// ``Batch.to_numeric_matrix`` returns the values and the validity mask of a
+/// batch's columns as numpy arrays.
 struct NumericMatrix {
     std::vector<double> values;
     std::vector<std::uint8_t> validity;
+    /// Column names, in column order.
     std::vector<std::string> names;
+    /// Number of rows.
     std::size_t rows;
+    /// Number of columns.
     std::size_t columns;
 };
 
+/// \brief The descriptors of many molecules, one row each.
+///
+/// A schema-backed batch stores one typed column per definition. A
+/// counted-key batch stores the keys and counts of all its rows one after
+/// another, with ``offsets`` marking where each row starts. The attributes of
+/// one form raise ``TypeError`` on the other.
+///
+/// A copy shares the batch's storage until one of the two is changed, so a
+/// numpy view or an Arrow export keeps the rows it was made from.
 class Batch {
 public:
     static vallis::chem::descriptor::Batch
     FromDescriptorSets(const std::vector<vallis::chem::descriptor::Row>& descriptors);
     static vallis::chem::descriptor::Batch
     Empty(std::shared_ptr<const vallis::chem::descriptor::Schema> schema);
+    /// \brief Append one row, with an optional title and record index.
+    ///
+    /// Without them the title is empty and the record index is the row's
+    /// position.
+    ///
+    /// \throws ValueError: When the row does not have the batch's schema or spec.
     void Append(const vallis::chem::descriptor::Row& descriptors);
     void Append(const vallis::chem::descriptor::Row& descriptors, std::string_view title,
                 std::uint64_t record_index);
+    /// \brief Return each row's title, in row order.
+    ///
+    /// A batch built from molecules holds their titles. A row added without a
+    /// title has an empty one.
     std::vector<std::string> Titles() const;
+    /// \brief Return each row's record index, in row order.
+    ///
+    /// It is the position of the row's record in the input, so a record that was
+    /// skipped leaves a gap.
     const std::vector<std::uint64_t>& RecordIndices() const;
     const vallis::chem::descriptor::Spec& Spec() const;
     vallis::chem::descriptor::ValueType ValueType() const;
@@ -619,113 +793,266 @@ public:
     vallis::chem::descriptor::NumericMatrix
     ToNumericMatrix(const vallis::chem::descriptor::Selection& selection) const;
     std::size_t EntryCount() const;
+    /// \brief Return where a row's keys start in a counted-key batch.
+    ///
+    /// \param row Row position; the number of rows gives the end of the last row.
+    /// \throws RuntimeError: When the row is out of range.
     std::uint64_t RowOffset(std::size_t row) const;
+    /// \brief Return the number of keys in one row of a counted-key batch.
+    ///
+    /// \param row Row position.
+    /// \throws RuntimeError: When the row is out of range.
     std::size_t RowEntryCount(std::size_t row) const;
     const std::vector<std::string>& StringKeys() const;
     vallis::chem::io::ArrowStream ToArrow() const;
 };
 
+/// \brief Computes the descriptors of one family for a molecule.
+///
+/// This is the base class of the sources that a ``Calculator`` combines. It
+/// is not created or subclassed in Python.
 class Source {
 public:
     virtual ~Source();
     virtual std::shared_ptr<const vallis::chem::descriptor::Schema> Schema() const = 0;
+    /// \brief Compute the descriptors of one molecule.
+    ///
+    /// \param mol Molecule to describe.
+    /// \returns A row with the source's schema.
     virtual vallis::chem::descriptor::Row Compute(const OEChem::OEMolBase& mol) const = 0;
 };
 
+/// \brief Computes descriptors compatible with Mordred 1.2.0.
+///
+/// Its schema lists every Mordred descriptor. The families that are not
+/// implemented here stay missing.
 class MordredSource : public vallis::chem::descriptor::Source {
 public:
     MordredSource();
     std::shared_ptr<const vallis::chem::descriptor::Schema> Schema() const;
+    /// \brief Compute the descriptors of one molecule.
+    ///
+    /// \param mol Molecule to describe.
+    /// \returns A row with the source's schema.
     vallis::chem::descriptor::Row Compute(const OEChem::OEMolBase& mol) const;
 };
 
+/// \brief Computes molecular properties with OpenEye.
+///
+/// Seven of its eleven columns run the same computation as a Mordred column
+/// and share its ``canonical_id``, so a calculator given both keeps only the
+/// first. The other four have no counterpart.
 class PropertySource : public vallis::chem::descriptor::Source {
 public:
     PropertySource();
     std::shared_ptr<const vallis::chem::descriptor::Schema> Schema() const;
+    /// \brief Compute the descriptors of one molecule.
+    ///
+    /// \param mol Molecule to describe.
+    /// \returns A row with the source's schema.
     vallis::chem::descriptor::Row Compute(const OEChem::OEMolBase& mol) const;
 };
 
+/// \brief Computes 213 of RDKit's 2D descriptors with OpenEye.
+///
+/// RDKit itself is not used. The values agree with RDKit's within a tolerance
+/// that depends on the descriptor.
 class RDKitSource : public vallis::chem::descriptor::Source {
 public:
     RDKitSource();
     std::shared_ptr<const vallis::chem::descriptor::Schema> Schema() const;
+    /// \brief Compute the descriptors of one molecule.
+    ///
+    /// \param mol Molecule to describe.
+    /// \returns A row with the source's schema.
     vallis::chem::descriptor::Row Compute(const OEChem::OEMolBase& mol) const;
 };
 
+/// \brief A source for a calculator, with an optional choice of its columns.
+///
+/// \code
+/// SourceEntry(source)
+/// SourceEntry(source, selection)
+/// \endcode
+///
+/// A selection is applied before duplicate columns are removed.
 struct SourceEntry {
     SourceEntry(std::shared_ptr<const vallis::chem::descriptor::Source> source);
     SourceEntry(std::shared_ptr<const vallis::chem::descriptor::Source> source,
                 vallis::chem::descriptor::Selection selection);
 };
 
+/// \brief Combines several sources into one schema and computes their rows.
+///
+/// A column that shares its ``canonical_id`` with an earlier column is left
+/// out, so the order of the sources decides which one is kept.
 class Calculator {
 public:
     explicit Calculator(const std::vector<vallis::chem::descriptor::SourceEntry>& entries);
     std::shared_ptr<const vallis::chem::descriptor::Schema> SchemaPtr() const;
+    /// \brief Compute the merged descriptors of one molecule.
+    ///
+    /// \param mol Molecule to describe.
+    /// \returns A row with the calculator's schema.
     vallis::chem::descriptor::Row Compute(const OEChem::OEMolBase& mol) const;
 };
 
+/// \brief Return the schema of the Mordred 1.2.0 descriptors, in Mordred's order.
 std::shared_ptr<const vallis::chem::descriptor::Schema> mordred_schema();
+/// \brief Compute Mordred-compatible descriptors for one molecule.
+///
+/// A descriptor stays missing when its family is not implemented here, or when
+/// it needs 3D coordinates that the molecule does not have. No coordinates are
+/// generated.
+///
+/// \param mol Molecule to describe.
+/// \returns A row with ``mordred_schema()``.
 vallis::chem::descriptor::Row mordred(const OEChem::OEMolBase& mol);
+/// \brief Return the schema of the 213 RDKit 2D descriptors, in RDKit's order.
+///
+/// RDKit's ``SMR_VSA8``, ``SlogP_VSA9``, ``EState_VSA11`` and ``SPS`` are left out.
 std::shared_ptr<const vallis::chem::descriptor::Schema> rdkit_schema();
+/// \brief Compute RDKit-compatible 2D descriptors for one molecule.
+///
+/// \param mol Molecule to describe.
+/// \returns A row with ``rdkit_schema()``.
 vallis::chem::descriptor::Row rdkit(const OEChem::OEMolBase& mol);
 
+/// \brief The kallisto values of one molecule, one entry per atom.
+///
+/// It is empty for a molecule that kallisto cannot describe. A column is read
+/// as ``row[name]`` or as an attribute.
 class AtomRow {
 public:
     static vallis::chem::descriptor::AtomRow
     Empty(std::shared_ptr<const vallis::chem::descriptor::Schema> schema);
     std::size_t AtomCount() const;
     const std::vector<std::uint32_t>& AtomIndices() const;
+    /// \brief Return one value, by atom position and column name or position.
+    ///
+    /// The position counts entries from 0; it is not an OpenEye index.
+    ///
+    /// \returns The value, or ``None`` when it is missing.
+    /// \throws RuntimeError: When either position is out of range, or there is
+    ///     no such column.
     std::optional<double> Value(std::size_t atom, const std::string& name) const;
     std::optional<double> Value(std::size_t atom, std::size_t column) const;
 };
 
+/// \brief The kallisto values of one molecule, one entry per directed bond.
+///
+/// It is empty for a molecule that kallisto cannot describe. A column is read
+/// as ``row[name]`` or as an attribute.
 class BondRow {
 public:
     static vallis::chem::descriptor::BondRow
     Empty(std::shared_ptr<const vallis::chem::descriptor::Schema> schema);
     std::size_t BondCount() const;
+    /// \brief Return one value, by bond position and column name or position.
+    ///
+    /// The position counts entries from 0; it is not an OpenEye index.
+    ///
+    /// \returns The value, or ``None`` when it is missing.
+    /// \throws RuntimeError: When either position is out of range, or there is
+    ///     no such column.
     std::optional<double> Value(std::size_t bond, const std::string& name) const;
     std::optional<double> Value(std::size_t bond, std::size_t column) const;
 };
 
+/// \brief The kallisto values of many molecules, one segment each.
+///
+/// The columns hold the values of all molecules one after another. A molecule
+/// that kallisto cannot describe has an empty segment.
 class AtomBatch {
 public:
     static vallis::chem::descriptor::AtomBatch
     Empty(std::shared_ptr<const vallis::chem::descriptor::Schema> schema);
+    /// \brief Append one molecule's values, with an optional title and record index.
+    ///
+    /// Without them the title is empty and the record index is the molecule's
+    /// position.
+    ///
+    /// \throws ValueError: When the row does not have the batch's schema.
     void Append(const vallis::chem::descriptor::AtomRow& set);
     void Append(const vallis::chem::descriptor::AtomRow& set, std::string_view title,
                 std::uint64_t record_index);
+    /// \brief Return each molecule's title, in molecule order.
     std::vector<std::string> Titles() const;
+    /// \brief Return each molecule's record index, in molecule order.
+    ///
+    /// It is the position of the molecule's record in the input, so a record that
+    /// was skipped leaves a gap.
     const std::vector<std::uint64_t>& RecordIndices() const;
     std::size_t Size() const;
     std::size_t AtomCount() const;
+    /// \brief Return the number of atoms in one molecule's segment.
+    ///
+    /// \param molecule Molecule position.
+    /// \throws RuntimeError: When the position is out of range.
     std::size_t SegmentAtomCount(std::size_t molecule) const;
     vallis::chem::io::ArrowStream ToArrow() const;
 };
 
+/// \brief The kallisto values of many molecules, one segment each.
+///
+/// The columns hold the values of all molecules one after another. A molecule
+/// that kallisto cannot describe has an empty segment.
 class BondBatch {
 public:
     static vallis::chem::descriptor::BondBatch
     Empty(std::shared_ptr<const vallis::chem::descriptor::Schema> schema);
+    /// \brief Append one molecule's values, with an optional title and record index.
+    ///
+    /// Without them the title is empty and the record index is the molecule's
+    /// position.
+    ///
+    /// \throws ValueError: When the row does not have the batch's schema.
     void Append(const vallis::chem::descriptor::BondRow& set);
     void Append(const vallis::chem::descriptor::BondRow& set, std::string_view title,
                 std::uint64_t record_index);
+    /// \brief Return each molecule's title, in molecule order.
     std::vector<std::string> Titles() const;
+    /// \brief Return each molecule's record index, in molecule order.
+    ///
+    /// It is the position of the molecule's record in the input, so a record that
+    /// was skipped leaves a gap.
     const std::vector<std::uint64_t>& RecordIndices() const;
     std::size_t Size() const;
     std::size_t BondCount() const;
+    /// \brief Return the number of bonds in one molecule's segment.
+    ///
+    /// \param molecule Molecule position.
+    /// \throws RuntimeError: When the position is out of range.
     std::size_t SegmentBondCount(std::size_t molecule) const;
     vallis::chem::io::ArrowStream ToArrow() const;
 };
 
+/// \brief Return the schema of the kallisto atom descriptors.
+///
+/// The columns are ``cn_erf``, ``cn_cov`` and ``cn_exp`` (coordination
+/// numbers), ``prox`` (proximity shell), ``eeq`` (atomic charge), ``alp``
+/// (polarizability), and ``vdw_rahm`` and ``vdw_truhlar`` (van der Waals radii).
 std::shared_ptr<const vallis::chem::descriptor::Schema> kallisto_atom_schema();
+/// \brief Return the schema of the kallisto bond descriptors.
+///
+/// The columns are ``sterimol_L``, ``sterimol_B1`` and ``sterimol_B5``, in Bohr.
 std::shared_ptr<const vallis::chem::descriptor::Schema> kallisto_bond_schema();
 vallis::chem::descriptor::AtomRow kallisto_atoms(const OEChem::OEMolBase& mol,
                                                  std::optional<int> charge);
+/// \brief Compute kallisto bond descriptors for a 3D molecule.
+///
+/// Every bond that is not in a ring gives two entries, one per direction. The
+/// molecule needs 3D coordinates and atoms with Z <= 86; otherwise the result
+/// is empty.
+///
+/// \param mol Molecule to describe.
+/// \returns The Sterimol parameters of each directed bond.
 vallis::chem::descriptor::BondRow kallisto_bonds(const OEChem::OEMolBase& mol);
 
+/// \brief Summary statistics of numeric columns, over the present values of each.
+///
+/// A column without present values has a NaN mean, minimum and maximum. One
+/// with fewer than two has a NaN variance.
 struct ColumnStatistics {
     std::vector<std::string> names;
     std::vector<double> mean;
@@ -735,14 +1062,19 @@ struct ColumnStatistics {
     std::vector<std::uint64_t> present_count;
 };
 
+/// \brief Sample covariance of numeric columns, over the rows that have every value.
 struct Covariance {
     std::vector<double> matrix;
+    /// Number of complete rows used.
     std::uint64_t row_count;
 };
 
+/// \brief Moore-Penrose pseudo-inverse of the covariance of numeric columns.
 struct InverseCovariance {
     std::vector<double> matrix;
+    /// Number of complete rows used.
     std::uint64_t row_count;
+    /// Number of eigenvalues kept.
     std::size_t rank;
 };
 

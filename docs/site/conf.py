@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import shutil
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 from sphinx.application import Sphinx
+from sphinx.errors import ConfigError
 from sphinx.util import logging
 
 logger = logging.getLogger(__name__)
@@ -42,7 +45,6 @@ version = ".".join(release.split(".")[:2])
 
 extensions = [
     "sphinx.ext.autodoc",
-    "sphinx.ext.napoleon",
     "sphinx_autodoc_typehints",
     "sphinx.ext.viewcode",
     "sphinx.ext.autosummary",
@@ -100,9 +102,32 @@ QUIET                = YES
 
 # -- Python API ----------------------------------------------------------------
 
+PYTHON_MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
+
+# autodoc reads the built package, and without it every Python page would be empty.
+try:
+    for module_name in PYTHON_MODULES:
+        importlib.import_module(f"vallis.chem.{module_name}")
+except ImportError as error:
+    raise ConfigError(
+        f"cannot import vallis.chem ({error}). The Python pages come from the built package: "
+        "build vallis-chem and install it into this environment first, as the README's "
+        '"Install and build" section describes.'
+    ) from error
+
+autoclass_content = "both"
 autodoc_member_order = "bysource"
-autodoc_typehints = "description"
+autodoc_typehints = "signature"
+autodoc_preserve_defaults = True
 autodoc_typehints_format = "short"
+autodoc_default_options = {
+    "show-inheritance": True,
+    "special-members": "__getitem__, __iter__, __next__, __add__, __arrow_c_stream__",
+    # SWIG gives every class this property.
+    "exclude-members": "thisown",
+}
+# The other choice links to the source SWIG generates.
+viewcode_follow_imported_members = False
 
 # -- HTML output ---------------------------------------------------------------
 
@@ -170,11 +195,106 @@ def warn_private_type(app: Sphinx, docname: str, source: list[str]) -> None:
         logger.warning("private type: add it to EXCLUDE_SYMBOLS in conf.py", location=docname)
 
 
+def tidy_swig_docstring(
+    app: Sphinx, what: str, name: str, obj: Any, options: Any, lines: list[str]
+) -> None:
+    """Put a docstring that SWIG made from a C++ comment into Python's terms.
+
+    A module's own docstring is written for maintainers, so the page's text replaces it.
+
+    :param app: The Sphinx application.
+    :param what: The kind of object.
+    :param name: Its full name.
+    :param obj: The object.
+    :param options: The options of the autodoc directive.
+    :param lines: The docstring's lines, changed in place.
+    """
+    if what == "module":
+        lines.clear()
+        return
+    # Only annotation.i gives std::out_of_range an exception of its own.
+    out_of_range = "IndexError" if name.startswith("vallis.chem.annotation.") else "RuntimeError"
+    tidied: list[str] = []
+    in_fields = False
+    for line in lines:
+        # SWIG names C++ types that Python callers never see.
+        if re.match(r"\s*:r?type\b.*::", line):
+            continue
+        # The exceptions as the %exception blocks of swig/*.i convert them.
+        line = re.sub(r"std::invalid_argument|\bSelectionError\b", "ValueError", line)
+        line = line.replace("std::out_of_range", out_of_range)
+        line = re.sub(r"std::(?:runtime|overflow|logic)_error", "RuntimeError", line)
+        line = re.sub(r"^(\s*):raises: (\w+):?", r"\1:raises \2:", line)
+        # SWIG leaves out the blank line that must separate a field list from the text.
+        is_field = re.match(r"\s*:(?:param|type|rtype|returns?|raises)\b", line) is not None
+        if is_field and not in_fields and tidied and tidied[-1].strip():
+            tidied.append("")
+        in_fields = is_field or (in_fields and bool(line.strip()))
+        tidied.append(line)
+    lines[:] = tidied
+
+
+def drop_placeholder_signature(
+    app: Sphinx,
+    what: str,
+    name: str,
+    obj: Any,
+    options: Any,
+    signature: str | None,
+    return_annotation: str | None,
+) -> tuple[str, str | None] | None:
+    """Show no signature for a class that Python cannot construct.
+
+    :param app: The Sphinx application.
+    :param what: The kind of object.
+    :param name: Its full name.
+    :param obj: The object.
+    :param options: The options of the autodoc directive.
+    :param signature: The signature autodoc found.
+    :param return_annotation: The return annotation autodoc found.
+    :returns: The signature and return annotation to show, or None to keep them.
+    """
+    # SWIG gives such a class an __init__(self, *args, **kwargs) that always raises. An
+    # enum's own signature, (*values), says as little.
+    if what == "class" and re.fullmatch(
+        r"\(\*args(: [\w.~]+)?, \*\*kwargs(: [\w.~]+)?\)|\(\*values\)", signature or ""
+    ):
+        return "", return_annotation
+    return None
+
+
+def show_public_bases(app: Sphinx, name: str, obj: Any, options: Any, bases: list[Any]) -> None:
+    """Name the base classes of a class by their public names.
+
+    :param app: The Sphinx application.
+    :param name: The full name of the class.
+    :param obj: The class.
+    :param options: The options of the autodoc directive.
+    :param bases: The base classes, changed in place.
+    """
+    module_name = name.rpartition(".")[0]
+    public = vars(importlib.import_module(module_name))
+    shown: list[Any] = []
+    for base in bases:
+        if base.__name__ in public.get("__all__", ()) and public[base.__name__] is base:
+            shown.append(f":py:class:`{base.__name__}`")
+        elif base.__module__.startswith("vallis.chem."):
+            # A private helper or extension class: show what it derives from.
+            shown.extend(base.__bases__)
+        else:
+            shown.append(base)
+    bases[:] = shown
+
+
 def setup(app: Sphinx) -> None:
     """Connect the event handlers above.
 
     :param app: The Sphinx application.
     """
+    # Before sphinx_autodoc_typehints, whose handlers have the default priority of 500.
+    app.connect("autodoc-process-docstring", tidy_swig_docstring, priority=400)
+    app.connect("autodoc-process-bases", show_public_bases, priority=400)
+    app.connect("autodoc-process-signature", drop_placeholder_signature, priority=400)
     app.connect("source-read", render_cpp_index)
     app.connect("source-read", repair_exhale_page)
     app.connect("source-read", warn_private_type)

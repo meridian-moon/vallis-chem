@@ -38,8 +38,10 @@ similarity
    Compares fingerprints and descriptor rows, one pair or whole batches at a
    time.
 
-The `README <https://github.com/meridian-moon/vallis-chem#readme>`_ describes each
-module in more detail.
+:doc:`python/index` has a page for each module, with examples and its public
+classes and functions. :doc:`cpp-api/index` covers the C++ library. The
+`README <https://github.com/meridian-moon/vallis-chem#readme>`_ describes the
+command-line tools, the CMake options and how to add a module.
 
 .. toctree::
    :caption: Getting started
@@ -52,4 +54,5 @@ module in more detail.
    :caption: Reference
    :maxdepth: 2
 
+   python/index
    cpp-api/index

@@ -214,7 +214,7 @@ def read(path, config=None):
 
     .. note::
         The default ``OEMol`` iteration, :meth:`Reader.as_type`, and
-        :meth:`Reader.read_into` apply to the built-in SWIG-backed
+        :meth:`Reader.read_into` apply to the built-in
         :class:`Reader`. When a registered plugin handler matches ``path``,
         this returns the plugin's ``reader_factory`` result instead, which is
         governed by that plugin's own contract and may not expose ``as_type``/
@@ -246,7 +246,8 @@ def write(path, config=None):
     :param path: Path to write to.
     :param config: Optional :class:`WriterConfig` for OEChem-native formats.
         Plugin handlers are opened by path alone and do not receive it.
-    :returns: A context manager with an ``add(mol)`` method.
+    :returns: A context manager with an ``append(mol, *grids)`` method, or the
+        writer of the plugin that handles ``path``.
     :raises FormatError: For a table path; use :func:`write_table`.
     """
     path = str(path)

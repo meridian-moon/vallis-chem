@@ -15,15 +15,25 @@ namespace vallis::chem::fingerprint {
 
 /// \brief Public options for RDKit-compatible Morgan fingerprints.
 struct MorganOptions {
+    /// Largest environment radius, in bonds.
     std::uint32_t radius = 2;
+    /// Size of the folded fingerprint in bits.
     std::uint32_t num_bits = 2048;
+    /// Whether stereochemistry distinguishes features.
     bool use_chirality = false;
+    /// Whether atoms start from pharmacophore features rather than from their connectivity.
     bool use_features = false;
+    /// Whether bond orders distinguish environments.
     bool use_bond_types = true;
+    /// Whether to skip environments centred on an atom whose invariant is zero.
     bool only_nonzero_invariants = false;
+    /// Whether ring membership is part of an atom's invariant.
     bool include_ring_membership = true;
+    /// Whether to keep an environment that covers the same bonds as an earlier one.
     bool include_redundant_environments = false;
+    /// Whether a binary fingerprint also encodes how often a feature occurs.
     bool count_simulation = false;
+    /// Counts at which a feature sets one more bit, when count_simulation is on.
     std::vector<std::uint32_t> count_bounds{1u, 2u, 4u, 8u};
 };
 

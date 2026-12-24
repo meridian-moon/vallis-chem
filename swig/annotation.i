@@ -141,11 +141,13 @@ ANNOTATION_RETURN_COPY(vallis::chem::annotation::MirrorOptions)
         return blob;
     }
 
+    /// \brief The data, as bytes.
     PyObject* GetBytes() const {
         return PyBytes_FromStringAndSize(
             $self->bytes.data(), static_cast<Py_ssize_t>($self->bytes.size()));
     }
 
+    /// \brief Replace the data; throws TypeError when it is not bytes.
     void SetBytes(PyObject* data) {
         char* buffer = nullptr;
         Py_ssize_t length = 0;

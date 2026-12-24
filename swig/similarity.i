@@ -146,28 +146,71 @@ enum class MetricSpace {
     BOOLEAN,
 };
 
+/// \brief A metric for ``compare``, ``cdist`` and ``pdist``.
+///
+/// A metric is made by one of the factory methods. Each returns a distance,
+/// except ``tanimoto`` and ``tversky``, which return similarities.
 class Metric {
 public:
+    /// \brief Euclidean distance.
     static vallis::chem::similarity::Metric Euclidean();
+    /// \brief Manhattan distance.
     static vallis::chem::similarity::Metric Manhattan();
+    /// \brief Chebyshev distance.
     static vallis::chem::similarity::Metric Chebyshev();
     static vallis::chem::similarity::Metric Minkowski(double p);
     static vallis::chem::similarity::Metric Minkowski(double p, std::vector<double> weights);
+    /// \brief Standardized Euclidean distance.
+    ///
+    /// \param variances The variance of each dimension.
     static vallis::chem::similarity::Metric StandardizedEuclidean(std::vector<double> variances);
+    /// \brief Mahalanobis distance.
+    ///
+    /// An asymmetric matrix is used as its symmetric part.
+    ///
+    /// \param inverse_covariance The inverse covariance matrix, flattened row by
+    ///     row.
     static vallis::chem::similarity::Metric Mahalanobis(std::vector<double> inverse_covariance);
+    /// \brief Haversine distance between points given as latitude and longitude.
+    ///
+    /// The coordinates are in radians, and so is the distance.
     static vallis::chem::similarity::Metric Haversine();
+    /// \brief Hamming distance.
     static vallis::chem::similarity::Metric Hamming();
+    /// \brief Canberra distance.
     static vallis::chem::similarity::Metric Canberra();
+    /// \brief Bray-Curtis distance.
+    ///
+    /// It is ``sum|a - b| / (sum|a| + sum|b|)``, which stays within [0, 1] for
+    /// negative values too, unlike the form that scipy uses. It is 0.0 when both
+    /// inputs are all zero. It does not satisfy the triangle inequality.
     static vallis::chem::similarity::Metric BrayCurtis();
+    /// \brief Jaccard distance.
     static vallis::chem::similarity::Metric Jaccard();
+    /// \brief Matching distance.
     static vallis::chem::similarity::Metric Matching();
+    /// \brief Dice distance.
+    ///
+    /// It is 0.0 when both inputs are empty. It does not satisfy the triangle
+    /// inequality.
     static vallis::chem::similarity::Metric Dice();
+    /// \brief Kulsinski distance.
     static vallis::chem::similarity::Metric Kulsinski();
+    /// \brief Rogers-Tanimoto distance.
     static vallis::chem::similarity::Metric RogersTanimoto();
+    /// \brief Russell-Rao distance.
     static vallis::chem::similarity::Metric RussellRao();
+    /// \brief Sokal-Michener distance.
     static vallis::chem::similarity::Metric SokalMichener();
+    /// \brief Sokal-Sneath distance. It is 0.0 when both inputs are empty.
     static vallis::chem::similarity::Metric SokalSneath();
+    /// \brief Tanimoto similarity.
     static vallis::chem::similarity::Metric Tanimoto();
+    /// \brief Tversky similarity.
+    ///
+    /// \param alpha Weight of what only the first input has, from 0.0 to 1.0.
+    /// \param beta Weight of what only the second input has, from 0.0 to 1.0.
+    /// \throws ValueError: When a weight is outside that range.
     static vallis::chem::similarity::Metric Tversky(double alpha, double beta);
 
     vallis::chem::similarity::MetricName Name() const;
@@ -183,6 +226,13 @@ public:
     bool HasZeroSelfDistance() const;
     bool SatisfiesTriangleInequality() const;
     void ValidateForPDist() const;
+    /// \brief Check that this metric is a true distance.
+    ///
+    /// It must return distances, be symmetric, give zero for an input compared
+    /// with itself and satisfy the triangle inequality, as ball trees, metric
+    /// indexes and some clustering methods require.
+    ///
+    /// \throws ValueError: When the metric lacks one of these properties.
     void ValidateAsDistanceMetric() const;
 };
 

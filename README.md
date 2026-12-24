@@ -1579,7 +1579,10 @@ examples/                        Notebooks (examples/fingerprint/getting_started
 ## Documentation
 
 `docs/site/` holds a Sphinx site with an installation page, a quickstart and
-the C++ API reference. Install its requirements into the checkout's virtual
+the Python and C++ API references. The Python pages come from the built
+package, so build and install vallis-chem first (see
+[Install and build](#install-and-build)); without it the site build stops and
+says so. Install the site's requirements into the checkout's virtual
 environment, then build it:
 
 ```bash
