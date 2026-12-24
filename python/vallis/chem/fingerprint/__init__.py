@@ -282,7 +282,9 @@ def _from_reader_doc(rows: str, form_param: str = "", type_error: str = "") -> s
     :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
         ``OEMolBase``.
     :param generator: A :class:`MorganGenerator`, :class:`AtomPairGenerator`
-        or :class:`TopologicalTorsionGenerator`.{form_param}
+        or :class:`TopologicalTorsionGenerator`. A Morgan generator with
+        ``count_simulation=True`` builds a :class:`Batch` only; the other batch
+        types raise a ``ValueError`` for it.{form_param}
     {_build.BUILD_PARAMS}
     :returns: A new batch, in input order.
     {_build.BUILD_RAISES}
