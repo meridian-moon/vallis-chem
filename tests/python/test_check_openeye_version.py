@@ -18,7 +18,7 @@ check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
 
 UNPARSABLE = [
-    "", "2026.1.3.2", "2026.1.x", "2026.1.", "2026.1.3rc1", "2026.1.3+", "v2026.1", "2026.1\n",
+    "", "2026.1.x", "2026.1.", "2026.1.3rc1", "2026.1.3+", "v2026.1", "2026.1\n",
     "\u0662\u0660\u0662\u0666.\u0661",  # 2026.1 in Arabic-Indic digits
 ]  # fmt: skip
 
@@ -53,7 +53,9 @@ def test_pin_accepts_2026_1_releases(version: str) -> None:
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("version", ["2026.2", "2026.10", "2026", "2025.1", *UNPARSABLE])
+@pytest.mark.parametrize(
+    "version", ["2026.2", "2026.10", "2026", "2025.1", "2026.1.3.2", *UNPARSABLE]
+)
 def test_pin_rejects_anything_else(version: str) -> None:
     result = run("pin", version)
     assert result.returncode == 1
