@@ -74,7 +74,7 @@ class TestMaestroReader:
         config = maestro.ReaderConfig()
         config.set_tags(TAG_NAME)
         config.set_perception(PERCEPTION_NONE)
-        reader = io.MaestroReader(f"{data_dir}/simple.mae", config)
+        reader = io.MaestroReader(f"{data_dir}/simple.mae", config=config)
         mol = next(iter(reader))
         assert mol.NumAtoms() == 9
 
@@ -104,13 +104,13 @@ class TestTagFormatting:
     def test_tag_format_via_config(self, data_dir):
         cfg = maestro.ReaderConfig()
         cfg.set_tags(TAG_NAME)
-        reader = io.MaestroReader(f"{data_dir}/protein.mae", cfg)
+        reader = io.MaestroReader(f"{data_dir}/protein.mae", config=cfg)
         assert reader.get_tag_format() == TAG_NAME
 
     def test_tag_none_no_tags(self, data_dir):
         cfg = maestro.ReaderConfig()
         cfg.set_tags(TAG_NONE)
-        reader = io.MaestroReader(f"{data_dir}/protein.mae", cfg)
+        reader = io.MaestroReader(f"{data_dir}/protein.mae", config=cfg)
         mol = next(iter(reader))
         tags = list(mol.GetDataIter())
         assert len(tags) == 0
@@ -120,13 +120,13 @@ class TestPerception:
     def test_perception_via_config(self, data_dir):
         cfg = maestro.ReaderConfig()
         cfg.set_perception(PERCEPTION_NONE)
-        reader = io.MaestroReader(f"{data_dir}/simple.mae", cfg)
+        reader = io.MaestroReader(f"{data_dir}/simple.mae", config=cfg)
         assert reader.get_perception() == PERCEPTION_NONE
 
     def test_perception_none(self, data_dir):
         cfg = maestro.ReaderConfig()
         cfg.set_perception(PERCEPTION_NONE)
-        reader = io.MaestroReader(f"{data_dir}/simple.mae", cfg)
+        reader = io.MaestroReader(f"{data_dir}/simple.mae", config=cfg)
         mol = next(iter(reader))
         assert mol.NumAtoms() > 0
 

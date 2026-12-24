@@ -105,7 +105,11 @@ def test_path_objects_are_accepted(data_dir, tmp_path):
     simple = data_dir / "simple.mae"
     assert len(list(io.MaestroReader(simple))) == 1
     assert len(list(io.MaestroReader(simple, None))) == 1
+    assert len(list(io.MaestroReader(simple, config=None))) == 1
+    assert len(list(io.MaestroReader(simple, config=maestro.ReaderConfig()))) == 1
     assert len(list(io.MaestroDesignUnitReader(simple))) == 1
+    assert len(list(io.MaestroDesignUnitReader(simple, None))) == 1
+    assert len(list(io.MaestroDesignUnitReader(simple, config=maestro.ReaderConfig()))) == 1
     assert len(list(io.read_maestro(simple))) == 1
     du = oechem.OEDesignUnit()
     assert io.read_maestro_design_unit(simple, du)
@@ -115,6 +119,8 @@ def test_path_objects_are_accepted(data_dir, tmp_path):
     assert io.read_maestro(simple, mol)
     out = tmp_path / "written.mae"
     with io.MaestroWriter(out) as writer:
+        assert writer.write(mol)
+    with io.MaestroWriter(out, config_or_mode=None) as writer:
         assert writer.write(mol)
     assert len(list(io.MaestroReader(out))) == 1
     appended = tmp_path / "written_by_function.mae"
@@ -138,6 +144,12 @@ def test_read_maestro_from_oeifstream(data_dir):
     stream = oechem.oeifstream(str(data_dir / "multi.mae"))
     mols = list(io.read_maestro(stream))
     assert len(mols) == 2
+
+    # The reader keeps a stream passed by keyword alive too.
+    path = str(data_dir / "multi.mae")
+    reader = io.MaestroReader(oechem.oeifstream(path), config=maestro.ReaderConfig())
+    gc.collect()
+    assert len(list(reader)) == 2
 
 
 def test_write_maestro_returns_true_and_reads_back(tmp_path):
@@ -173,7 +185,14 @@ def test_writer_takes_a_write_mode_or_a_config(tmp_path):
     mol.SetTitle("second")
     with io.MaestroWriter(path, maestro.WriterConfig(maestro.TAG_ALL, maestro.WRITE_APPEND)) as w:
         w.write(mol)
-    assert [m.GetTitle() for m in io.MaestroReader(path)] == ["first", "second"]
+    mol.SetTitle("third")
+    with io.MaestroWriter(path, config_or_mode=maestro.WRITE_APPEND) as w:
+        w.write(mol)
+    mol.SetTitle("fourth")
+    append = maestro.WriterConfig(maestro.TAG_ALL, maestro.WRITE_APPEND)
+    with io.MaestroWriter(path, config_or_mode=append) as w:
+        w.write(mol)
+    assert [m.GetTitle() for m in io.MaestroReader(path)] == ["first", "second", "third", "fourth"]
 
 
 def test_missing_file_raises_file_error(tmp_path):

@@ -104,6 +104,16 @@ VALLIS_MAESTRO_SOURCE_ARGUMENTS(MaestroDesignUnitReader)
     }
 
 %pythoncode %{
+    # SWIG gives overloaded constructors no keyword arguments, so this
+    # wrapper adds the config= keyword oemaestro accepted. The generated
+    # constructor still converts the arguments and keeps the source alive.
+    _swig_init = __init__
+
+    def __init__(self, source, config=None):
+        self._swig_init(source, config)
+
+    __init__.__doc__ = _swig_init.__doc__
+
     def read(self, mol):
         """Read the next molecule into ``mol``.
 
@@ -161,6 +171,16 @@ VALLIS_MAESTRO_SOURCE_ARGUMENTS(MaestroDesignUnitReader)
 
 %extend vallis::chem::io::MaestroDesignUnitReader {
 %pythoncode %{
+    # SWIG gives overloaded constructors no keyword arguments, so this
+    # wrapper adds the config= keyword oemaestro accepted. The generated
+    # constructor still converts the arguments and keeps the source alive.
+    _swig_init = __init__
+
+    def __init__(self, source, config=None):
+        self._swig_init(source, config)
+
+    __init__.__doc__ = _swig_init.__doc__
+
     def __iter__(self):
         return self
 
@@ -182,6 +202,16 @@ VALLIS_MAESTRO_SOURCE_ARGUMENTS(MaestroDesignUnitReader)
 
 %extend vallis::chem::io::MaestroWriter {
 %pythoncode %{
+    # SWIG gives overloaded constructors no keyword arguments, so this
+    # wrapper adds the config_or_mode= keyword oemaestro accepted. The generated
+    # constructor still converts the arguments and keeps the source alive.
+    _swig_init = __init__
+
+    def __init__(self, destination, config_or_mode=None):
+        self._swig_init(destination, config_or_mode)
+
+    __init__.__doc__ = _swig_init.__doc__
+
     def __enter__(self):
         return self
 
