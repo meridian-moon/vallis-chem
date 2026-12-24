@@ -3,6 +3,7 @@
 #include "vallis/chem/fingerprint/generator.h"
 
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 #ifdef _MSC_VER
@@ -11,9 +12,27 @@
 
 namespace vallis::chem::fingerprint {
 
+namespace {
+
+[[noreturn]] void throw_no_unfolded_count_form(const Generator& generator) {
+    std::string name = generator.BinarySpec().source_type;
+    if (name.empty()) {
+        name = "generator";
+    }
+    throw std::logic_error(name + " has no unfolded count form");
+}
+
+} // namespace
+
 // The generators' shared base anchors its vtable here, beside the fingerprint types
 // it returns.
 Generator::~Generator() = default;
+
+CountFingerprint Generator::SparseCount(const OEChem::OEMolBase& /*mol*/) const {
+    throw_no_unfolded_count_form(*this);
+}
+
+fingerprint::Spec Generator::SparseCountSpec() const { throw_no_unfolded_count_form(*this); }
 
 namespace {
 

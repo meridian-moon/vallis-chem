@@ -75,6 +75,14 @@
   and `kallisto_bond_batch` take a `BuildOptions`, so a list build can set
   `on_error`, `threads` and `chunk_size`. The one-argument forms are
   unchanged.
+- Unfolded count batches: `fingerprint.CountBatch.from_reader` and
+  `from_molecules` take `unfolded=True`, and C++ `CountBatch::FromReader` a
+  `CountForm`, to build rows equal to `morgan_sparse_count` and
+  `atom_pair_sparse_count`. Folded counts stay the default. A
+  `TopologicalTorsionGenerator`, which has no such form yet, raises a
+  `TypeError` before anything is read. In C++, `Generator` gains the virtual
+  methods `SparseCount` and `SparseCountSpec`, which throw `std::logic_error`
+  unless a generator overrides them, so existing subclasses still compile.
 
 ### Changed
 

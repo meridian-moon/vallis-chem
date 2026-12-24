@@ -478,7 +478,7 @@ distances = similarity.pdist(batch, similarity.Metric.jaccard())
 ```
 
 `Batch`, `SparseBatch` and `CountBatch` hold dense binary, sparse binary and
-folded count fingerprints. Each has `from_fingerprints`, `from_molecules` and
+count fingerprints. Each has `from_fingerprints`, `from_molecules` and
 `from_reader` (see "Fingerprints and descriptors from files"), `titles()` and
 `record_indices()`, and read-only numpy views of its storage (`Batch.words`,
 `SparseBatch.indices`, `CountBatch.indices` and `counts`). A view is a
@@ -486,6 +486,10 @@ snapshot: appending to the batch afterwards copies the storage once and leaves
 the view as it was. The generators are `MorganGenerator`, `AtomPairGenerator`
 and `TopologicalTorsionGenerator`; in C++ they derive from
 `fingerprint::Generator`, which batch builds take.
+
+A `CountBatch` built from molecules or a reader holds folded counts, or with
+`unfolded=True` the counts of `morgan_sparse_count` or `atom_pair_sparse_count`.
+Topological torsions have no unfolded batch.
 
 Sparse and counted fingerprints:
 

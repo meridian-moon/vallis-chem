@@ -776,6 +776,14 @@ fingerprint::Spec AtomPairGenerator::SparseSpec() const {
 
 fingerprint::Spec AtomPairGenerator::CountSpec() const { return atom_pair_count_spec(options_); }
 
+CountFingerprint AtomPairGenerator::SparseCount(const OEChem::OEMolBase& mol) const {
+    return atom_pair_sparse_count(mol, options_);
+}
+
+fingerprint::Spec AtomPairGenerator::SparseCountSpec() const {
+    return atom_pair_sparse_count_spec(options_);
+}
+
 const AtomPairOptions& AtomPairGenerator::Options() const { return options_; }
 
 fingerprint::Fingerprint atom_pair(const OEChem::OEMolBase& mol, const AtomPairOptions& options) {

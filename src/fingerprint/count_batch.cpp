@@ -58,9 +58,9 @@ CountBatch CountBatch::FromFingerprints(const std::vector<CountFingerprint>& fin
 }
 
 CountBatch CountBatch::FromReader(io::Reader&& reader, const Generator& generator,
-                                  const BuildOptions& options) {
+                                  const BuildOptions& options, CountForm form) {
     chem::detail::ReaderProducer producer(reader);
-    return detail::count_batch_from_producer(producer, generator, options, {});
+    return detail::count_batch_from_producer(producer, generator, options, {}, form);
 }
 
 void CountBatch::Append(const CountFingerprint& fp) { Append(fp, {}, Size()); }
@@ -211,10 +211,13 @@ namespace detail {
 
 CountBatch count_batch_from_producer(chem::detail::RecordProducer& producer,
                                      const Generator& generator, const BuildOptions& options,
-                                     const chem::detail::Checkpoint& checkpoint) {
-    CountBatch batch(generator.CountSpec());
+                                     const chem::detail::Checkpoint& checkpoint, CountForm form) {
+    const bool unfolded = form == CountForm::UNFOLDED;
+    CountBatch batch(unfolded ? generator.SparseCountSpec() : generator.CountSpec());
     const std::function<CountFingerprint(const OEChem::OEMolBase&)> compute =
-        [&generator](const OEChem::OEMolBase& mol) { return generator.Count(mol); };
+        [&generator, unfolded](const OEChem::OEMolBase& mol) {
+            return unfolded ? generator.SparseCount(mol) : generator.Count(mol);
+        };
     chem::detail::run_pipeline<CountFingerprint>(producer, compute,
                                                  chem::detail::append_rows<CountFingerprint>(batch),
                                                  options, checkpoint, "fingerprint");

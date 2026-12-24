@@ -184,6 +184,102 @@ def test_sparse_and_count_batches_build_from_readers_and_iterables(sdf_path, bat
     assert _same_sparse(a, b)
 
 
+class _RecordedUse:
+    """An iterable of molecules that counts every ``iter`` and ``next`` call on it."""
+
+    def __init__(self, mols):
+        self._mols = iter(mols)
+        self.calls = 0
+
+    def __iter__(self):
+        self.calls += 1
+        return self
+
+    def __next__(self):
+        self.calls += 1
+        return next(self._mols)
+
+
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_unfolded_count_batch_matches_morgan_sparse_count(sdf_path, method):
+    mols = list(io.read(sdf_path))
+    rows = [fingerprint.morgan_sparse_count(mol, radius=3) for mol in mols]
+    expected = fingerprint.CountBatch.from_fingerprints(rows)
+    build = getattr(fingerprint.CountBatch, method)
+    gen = fingerprint.MorganGenerator(radius=3)
+    batch = build(mols, gen, unfolded=True)
+    assert batch.spec == rows[0].spec
+    np.testing.assert_array_equal(batch.indices, expected.indices)
+    np.testing.assert_array_equal(batch.counts, expected.counts)
+    np.testing.assert_array_equal(batch.row_offsets, expected.row_offsets)
+    assert batch.titles() == [f"mol{i}" for i in range(len(SMALL_SMILES))]
+    # Folding stays the default.
+    assert _same_sparse(build(mols, gen), build(mols, gen, unfolded=False))
+    assert build(mols, gen).spec == fingerprint.morgan_count(mols[0], radius=3).spec
+
+
+def test_unfolded_count_batch_matches_atom_pair_sparse_count(sdf_path):
+    # Atom pair's unfolded counts ignore count simulation, which is on by default.
+    rows = [fingerprint.atom_pair_sparse_count(mol) for mol in io.read(sdf_path)]
+    expected = fingerprint.CountBatch.from_fingerprints(rows)
+    batch = fingerprint.CountBatch.from_reader(
+        io.read(sdf_path), fingerprint.AtomPairGenerator(), unfolded=True
+    )
+    assert batch.spec == rows[0].spec
+    np.testing.assert_array_equal(batch.indices, expected.indices)
+    np.testing.assert_array_equal(batch.counts, expected.counts)
+    np.testing.assert_array_equal(batch.row_offsets, expected.row_offsets)
+
+
+@pytest.mark.parametrize(
+    ("generator", "error", "message"),
+    [
+        (
+            fingerprint.TopologicalTorsionGenerator(),
+            TypeError,
+            "TopologicalTorsions has no unfolded count form",
+        ),
+        (
+            fingerprint.MorganGenerator(count_simulation=True),
+            ValueError,
+            "Morgan count simulation is only supported for binary fingerprints",
+        ),
+    ],
+    ids=["torsions", "morgan-count-simulation"],
+)
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_unfolded_without_the_form_raises_type_error(sdf_path, method, generator, error, message):
+    # Only a generator with no unfolded form is a TypeError; options that rule the form
+    # out are a ValueError, as for the folded form.
+    build = getattr(fingerprint.CountBatch, method)
+    mols = _RecordedUse([_mol("CCO")])
+    with pytest.raises(error, match=message):
+        build(mols, generator, unfolded=True)
+    assert mols.calls == 0
+
+    reader = io.read(sdf_path)
+    with pytest.raises(error, match=message):
+        build(reader, generator, unfolded=True)
+    assert reader.records_reported == 0
+    assert len(list(reader)) == len(SMALL_SMILES)
+
+
+def test_other_logic_errors_of_an_unfolded_build_are_not_type_errors(benzene):
+    # No vector holds 2**62 records, so the build itself throws a std::length_error, a
+    # std::logic_error like the one for a missing unfolded form.
+    with pytest.raises(RuntimeError):
+        fingerprint.CountBatch.from_molecules(
+            [benzene], fingerprint.MorganGenerator(), unfolded=True, chunk_size=2**62
+        )
+
+
+@pytest.mark.parametrize("batch_class", [fingerprint.Batch, fingerprint.SparseBatch])
+@pytest.mark.parametrize("method", ["from_reader", "from_molecules"])
+def test_only_count_batches_take_unfolded(batch_class, method):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'unfolded'"):
+        getattr(batch_class, method)([], fingerprint.MorganGenerator(), unfolded=False)
+
+
 def test_thread_count_and_chunk_size_do_not_change_the_batch(sdf_path):
     gen = fingerprint.TopologicalTorsionGenerator()
     one = fingerprint.Batch.from_reader(io.read(sdf_path), gen, threads=1, chunk_size=1)

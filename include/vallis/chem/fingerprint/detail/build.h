@@ -31,12 +31,18 @@ SparseBatch sparse_batch_from_producer(chem::detail::RecordProducer& producer,
                                        const Generator& generator, const BuildOptions& options,
                                        const chem::detail::Checkpoint& checkpoint);
 
-/// \brief Build a count batch from \p producer with \c Generator::Count.
+/// \brief Build a count batch from \p producer with \c Generator::Count, or with
+/// \c Generator::SparseCount when \p form is \c CountForm::UNFOLDED.
 ///
+/// The spec is taken from the generator before \p producer is asked for a record.
+///
+/// \throws std::logic_error: When \p form is \c CountForm::UNFOLDED and the generator has
+///     no unfolded count form.
 /// \throws As \c dense_batch_from_producer.
 CountBatch count_batch_from_producer(chem::detail::RecordProducer& producer,
                                      const Generator& generator, const BuildOptions& options,
-                                     const chem::detail::Checkpoint& checkpoint);
+                                     const chem::detail::Checkpoint& checkpoint,
+                                     CountForm form = CountForm::FOLDED);
 
 } // namespace vallis::chem::fingerprint::detail
 

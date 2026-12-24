@@ -21,6 +21,14 @@ namespace vallis::chem::fingerprint {
 
 class Generator;
 
+/// \brief Which count fingerprint of a \c Generator a batch build computes.
+enum class CountForm {
+    /// \c Generator::Count, folded to the generator's size.
+    FOLDED,
+    /// \c Generator::SparseCount, with the method's own feature identifiers as indices.
+    UNFOLDED,
+};
+
 /// \brief Contiguous sparse counted fingerprint batch.
 ///
 /// Rows are stored in CSR-like form. ``RowOffsets()[row]`` and
@@ -49,11 +57,13 @@ public:
 
     /// \brief Build a batch from every molecule \p reader reads, in parallel.
     ///
-    /// Each row is \c generator.Count(mol), titled with the molecule's title and
-    /// indexed with the reader's record index, so the indices of a reader that has
-    /// already read some records continue from there. Rows are in input order whatever
-    /// the thread count. An empty input gives an empty batch with
-    /// \c generator.CountSpec().
+    /// Each row is \c generator.Count(mol), or \c generator.SparseCount(mol) when \p form
+    /// is \c CountForm::UNFOLDED, titled with the molecule's title and indexed with the
+    /// reader's record index, so the indices of a reader that has already read some
+    /// records continue from there. Rows are in input order whatever the thread count.
+    /// The batch's spec is \c generator.CountSpec() or \c generator.SparseCountSpec(),
+    /// taken before the first record is read, and an empty input gives an empty batch
+    /// with it.
     ///
     /// Under \c OnError::SKIP a record whose fingerprint throws, or that fails to parse
     /// in a source that can skip past it, is left out and leaves a gap in the record
@@ -62,9 +72,13 @@ public:
     ///
     /// \throws BuildError: Under \c OnError::RAISE, for the failing record with the lowest
     ///     index.
-    /// \throws std::invalid_argument: When \c options.chunk_size is 0.
+    /// \throws std::invalid_argument: When \c options.chunk_size is 0, or the generator's
+    ///     options rule out the count form, before anything is read.
+    /// \throws std::logic_error: When \p form is \c CountForm::UNFOLDED and the generator
+    ///     has no unfolded count form, before anything is read.
     static CountBatch FromReader(io::Reader&& reader, const Generator& generator,
-                                 const BuildOptions& options = {});
+                                 const BuildOptions& options = {},
+                                 CountForm form = CountForm::FOLDED);
 
     /// \brief Append one counted fingerprint row.
     ///

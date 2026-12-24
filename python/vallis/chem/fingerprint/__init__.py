@@ -268,7 +268,40 @@ def _from_on_bits(
 Fingerprint.from_on_bits = classmethod(_from_on_bits)
 
 
-def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[Any, Any]:
+def _from_reader_doc(rows: str, form_param: str = "", type_error: str = "") -> str:
+    """Return the docstring of one batch type's ``from_reader``.
+
+    :param rows: How a generator makes each row.
+    :param form_param: The ``:param:`` entry of a keyword only this type takes.
+    :param type_error: Another reason for the ``TypeError`` about ``generator``.
+    """
+    return f"""Build a batch from an io reader or an iterable of molecules.
+
+    Each row is {rows} for one molecule.
+{_build.BUILD_DOC}
+    :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
+        ``OEMolBase``.
+    :param generator: A :class:`MorganGenerator`, :class:`AtomPairGenerator`
+        or :class:`TopologicalTorsionGenerator`.{form_param}
+    {_build.BUILD_PARAMS}
+    :returns: A new batch, in input order.
+    {_build.BUILD_RAISES}
+    :raises TypeError: When ``generator`` is not a generator object{type_error}.
+    """
+
+
+def _public_class_methods(owner: str, *functions: Callable[..., Any]) -> tuple[Any, ...]:
+    """Return ``functions`` as class methods that name ``owner`` in their errors.
+
+    The TypeError for a wrong call is built from ``__qualname__``, which would
+    otherwise name the private factory the function was defined in.
+    """
+    for function in functions:
+        function.__qualname__ = f"{owner}.{function.__name__}"
+    return tuple(classmethod(function) for function in functions)
+
+
+def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[Any, ...]:
     """Return the ``from_reader`` and ``from_molecules`` class methods of one batch type.
 
     :param build: The extension function that builds this batch type.
@@ -290,19 +323,7 @@ def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[An
         with _build.build_source(source) as built:
             return build(built, generator, *options)
 
-    from_reader.__doc__ = f"""Build a batch from an io reader or an iterable of molecules.
-
-    Each row is ``{rows}`` for one molecule.
-{_build.BUILD_DOC}
-    :param source: An :class:`vallis.chem.io.Reader`, or an iterable of
-        ``OEMolBase``.
-    :param generator: A :class:`MorganGenerator`, :class:`AtomPairGenerator`
-        or :class:`TopologicalTorsionGenerator`.
-    {_build.BUILD_PARAMS}
-    :returns: A new batch, in input order.
-    {_build.BUILD_RAISES}
-    :raises TypeError: When ``generator`` is not a generator object.
-    """
+    from_reader.__doc__ = _from_reader_doc(rows)
 
     def from_molecules(
         cls: Any,
@@ -322,24 +343,80 @@ def _batch_builder(build: Callable[..., Any], rows: str, owner: str) -> tuple[An
             molecules, generator, threads=threads, chunk_size=chunk_size, on_error=on_error
         )
 
-    # The TypeError for a missing argument is built from __qualname__, which
-    # would otherwise be the private "_batch_builder.<locals>.from_reader".
-    for method in (from_reader, from_molecules):
-        method.__qualname__ = f"{owner}.{method.__name__}"
-    return classmethod(from_reader), classmethod(from_molecules)
+    return _public_class_methods(owner, from_reader, from_molecules)
+
+
+def _count_batch_builder() -> tuple[Any, ...]:
+    """Return ``CountBatch``'s ``from_reader`` and ``from_molecules`` class methods.
+
+    They are :func:`_batch_builder`'s with the ``unfolded`` keyword, which the
+    binary batch types do not take.
+    """
+
+    def from_reader(
+        cls: Any,
+        source: Any,
+        generator: Any,
+        *,
+        unfolded: bool = False,
+        threads: int = 0,
+        chunk_size: int = 256,
+        on_error: str = "skip",
+    ) -> Any:
+        options = _build.build_options(threads, chunk_size, on_error)
+        with _build.build_source(source) as built:
+            return _fingerprint._count_batch_from_source(built, generator, *options, bool(unfolded))
+
+    from_reader.__doc__ = _from_reader_doc(
+        "the generator's folded count fingerprint, or its unfolded one\n"
+        "    (:func:`morgan_sparse_count`, :func:`atom_pair_sparse_count`) with\n"
+        "    ``unfolded=True``,",
+        form_param="""
+    :param unfolded: Whether the rows keep the method's own feature identifiers
+        as indices instead of folding them to the generator's ``num_bits``. A
+        :class:`TopologicalTorsionGenerator` has no such rows.""",
+        type_error=""",
+        or ``unfolded`` is set and the generator has no unfolded count form;
+        nothing is read from ``source`` then""",
+    )
+
+    def from_molecules(
+        cls: Any,
+        molecules: Any,
+        generator: Any,
+        *,
+        unfolded: bool = False,
+        threads: int = 0,
+        chunk_size: int = 256,
+        on_error: str = "skip",
+    ) -> Any:
+        """Build a batch from molecules; another name for :meth:`from_reader`.
+
+        oefp's form that took a fingerprint function and keyword options is
+        not kept: a generator object carries the options. ``unfolded=True``
+        keeps the unfolded counts, as in :meth:`from_reader`.
+        """
+        return cls.from_reader(
+            molecules,
+            generator,
+            unfolded=unfolded,
+            threads=threads,
+            chunk_size=chunk_size,
+            on_error=on_error,
+        )
+
+    return _public_class_methods("CountBatch", from_reader, from_molecules)
 
 
 Batch.from_reader, Batch.from_molecules = _batch_builder(
-    _fingerprint._dense_batch_from_source, "generator.fingerprint(mol)", "Batch"
+    _fingerprint._dense_batch_from_source, "``generator.fingerprint(mol)``", "Batch"
 )
 SparseBatch.from_reader, SparseBatch.from_molecules = _batch_builder(
     _fingerprint._sparse_batch_from_source,
     "the generator's sparse binary fingerprint",
     "SparseBatch",
 )
-CountBatch.from_reader, CountBatch.from_molecules = _batch_builder(
-    _fingerprint._count_batch_from_source, "the generator's folded count fingerprint", "CountBatch"
-)
+CountBatch.from_reader, CountBatch.from_molecules = _count_batch_builder()
 
 # ============================================================================
 # Generators

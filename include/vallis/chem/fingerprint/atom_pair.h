@@ -77,6 +77,12 @@ public:
     fingerprint::Spec SparseSpec() const override;
     fingerprint::Spec CountSpec() const override;
 
+    /// \brief Generate an unfolded count Atom Pair fingerprint, as \c atom_pair_sparse_count
+    /// does, which ignores the count-simulation options.
+    CountFingerprint SparseCount(const OEChem::OEMolBase& mol) const override;
+
+    fingerprint::Spec SparseCountSpec() const override;
+
     /// \brief Return the normalized generator options.
     const AtomPairOptions& Options() const;
 

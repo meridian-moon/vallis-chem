@@ -161,6 +161,17 @@ public:
     ///     batch build fails before it reads a record.
     fingerprint::Spec CountSpec() const override;
 
+    /// \brief Generate an unfolded count Morgan fingerprint, as \c morgan_sparse_count does.
+    ///
+    /// \throws std::invalid_argument: When the options ask for count simulation.
+    CountFingerprint SparseCount(const OEChem::OEMolBase& mol) const override;
+
+    /// \brief Return the unfolded count spec.
+    ///
+    /// \throws std::invalid_argument: When the options ask for count simulation, so an
+    ///     unfolded count batch build fails before it reads a record.
+    fingerprint::Spec SparseCountSpec() const override;
+
     /// \brief Return the normalized generator options.
     const MorganOptions& Options() const;
 

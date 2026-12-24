@@ -332,11 +332,13 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::SparseBatch::Identity;
 
 // Python builds batches from readers through from_reader (see the build
-// functions below), so the C++ FromReader methods, the Generator base and the
-// sparse and count forms it adds to the generators are not wrapped.
+// functions below), so the C++ FromReader methods, CountBatch's CountForm, the
+// Generator base and the sparse and count forms it adds to the generators are
+// not wrapped.
 %ignore vallis::chem::fingerprint::Batch::FromReader;
 %ignore vallis::chem::fingerprint::CountBatch::FromReader;
 %ignore vallis::chem::fingerprint::SparseBatch::FromReader;
+%ignore vallis::chem::fingerprint::CountForm;
 %ignore vallis::chem::fingerprint::Generator;
 %ignore vallis::chem::fingerprint::Generator::operator=;
 %ignore vallis::chem::fingerprint::MorganGenerator::Sparse;
@@ -344,11 +346,15 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::MorganGenerator::BinarySpec;
 %ignore vallis::chem::fingerprint::MorganGenerator::SparseSpec;
 %ignore vallis::chem::fingerprint::MorganGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::MorganGenerator::SparseCount;
+%ignore vallis::chem::fingerprint::MorganGenerator::SparseCountSpec;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::Sparse;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::Count;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::BinarySpec;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::SparseSpec;
 %ignore vallis::chem::fingerprint::AtomPairGenerator::CountSpec;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::SparseCount;
+%ignore vallis::chem::fingerprint::AtomPairGenerator::SparseCountSpec;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::Sparse;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::Count;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::BinarySpec;
@@ -429,12 +435,29 @@ _sparse_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Gen
 
 vallis::chem::fingerprint::CountBatch
 _count_batch_from_source(PyObject* source, const vallis::chem::fingerprint::Generator& generator,
-                         std::size_t threads, std::size_t chunk_size, bool raise_errors) {
+                         std::size_t threads, std::size_t chunk_size, bool raise_errors,
+                         bool unfolded) {
+    if (unfolded) {
+        // A generator without the unfolded form is the wrong type of argument. Asking for
+        // the spec here, rather than catching std::logic_error from the build, keeps any
+        // other logic error a RuntimeError, and leaves the source untouched. Options that
+        // rule the form out are a std::invalid_argument, which stays a ValueError.
+        try {
+            (void)generator.SparseCountSpec();
+        } catch (const std::invalid_argument&) {
+            throw;
+        } catch (const std::logic_error& e) {
+            PyErr_SetString(PyExc_TypeError, e.what());
+            throw VallisPythonErrorSet{};
+        }
+    }
+    const auto form = unfolded ? vallis::chem::fingerprint::CountForm::UNFOLDED
+                               : vallis::chem::fingerprint::CountForm::FOLDED;
     return vallis_build_from_source(
         source, threads, chunk_size, raise_errors,
-        [&generator](auto& producer, const auto& options, const auto& checkpoint) {
+        [&generator, form](auto& producer, const auto& options, const auto& checkpoint) {
             return vallis::chem::fingerprint::detail::count_batch_from_producer(
-                producer, generator, options, checkpoint);
+                producer, generator, options, checkpoint, form);
         });
 }
 %}
