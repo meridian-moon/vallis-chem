@@ -47,6 +47,7 @@ _NON_BINARY = [
     *(f"_sdk/swig/{module}.i" for module in _MODULES),
     "_sdk/swig/sequence_in.i", "_sdk/swig/storage_buffer.i",
     "_sdk/swig/arrow_in.i", "_sdk/swig/build_in.i",
+    "io/maestro.py", "_sdk/swig/io_maestro.i",
 ]  # fmt: skip
 # The checker runs from a repository checkout, whose include/ tree is what the
 # vallis_chem_sdk CMake target stages, so deriving the header list from it
