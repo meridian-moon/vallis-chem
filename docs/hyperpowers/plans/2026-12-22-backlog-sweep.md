@@ -1246,6 +1246,8 @@ Correction (2026-12-24), Task 44: the precondition fails. 2bb887b is on `feat/ho
 - [ ] **Step 3: Implement**; **Step 4: run** `invoke test` (pytest and `npm test`); expect PASS.
 - [ ] **Step 5: Bump** `vrzn bump minor -y` (5.2.0 → 5.3.0), commit — `feat: draw every alternate location on request`
 
+Correction (2026-12-24), Task 45: `add_conformers` does not get the keyword. It always writes SDF, which has no alternate locations, so the option would do nothing there. The payload key is written for every entry all the same. The repository's virtual environment is `venv/`, not `.venv`, which its `.gitignore` does not cover.
+
 ### Task 46: Gate: publish 3dmol-js-gui 0.5.0 and cnotebook 5.3.0
 
 **Risk tier:** high — publishing to GitHub and PyPI
@@ -1258,7 +1260,7 @@ Correction (2026-12-24), Task 44: the precondition fails. 2bb887b is on `feat/ho
 - [ ] **Step 2: With approval**: in 3dmol-js-gui merge `alt-loc-option` into `master` locally, push `master` and a `v0.5.0` tag; remove the `3dmol-js-gui-alt-loc` worktree. In cnotebook, merge `all-alt-locs` into `master` locally and push.
 - [ ] **Step 3: Publish** cnotebook 5.3.0 the way your human partner said; confirm with `pip index versions cnotebook` (or the PyPI JSON API) that 5.3.0 is listed.
 
-Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/host-api` (Task 44), so merging it into `master` also brings the 16 host API commits. Step 1 asks how to publish the viewer commit: merge everything into `master`, or push only the branch that cnotebook's submodule pins. `master` also has e555cb9, which the branch lacks.
+Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/host-api` (Task 44), so merging it into `master` also brings the 16 host API commits. Step 1 asks how to publish the viewer commit: merge everything into `master`, or push only the branch that cnotebook's submodule pins. `master` also has e555cb9, which the branch lacks. The changelog heading of 0.5.0 gets the publishing date. cnotebook's `master` holds other unreleased changes, which 5.3.0 would publish too; Step 1 says so.
 
 ### Task 47: Draw findings on every alternate location in `show_3d`
 
