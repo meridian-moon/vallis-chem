@@ -79,6 +79,8 @@ neither is a dependency.
   that builds and runs vallis-chem. vallis-chem links the shared libraries
   that wheel ships, and configuring fails when it is not found.
 - CMake >= 3.26
+- Boost headers, for the Maestro reader and writer (`brew install boost`,
+  `dnf install boost-devel`); no Boost library is linked
 - SWIG >= 4.4.1 (4.5.1 is what the repositories are built with; 4.4.0 generates
   stable-ABI wrappers that do not compile against Python 3.13 or newer)
 - Python >= 3.11
@@ -201,6 +203,7 @@ match case-insensitively, and each has a `.gz` variant. Common ones:
 | Formula, SLN, InChIKey, MOPAC | `.mf`, `.sln`, `.inchikey`, `.mopac` | write only |
 | Gaussian CUBE | `.cube`, `.cub` | read, write |
 | FCHK | `.fchk`, `.fch` | read only |
+| Maestro | `.mae`, `.mae.gz`, `.maegz` | read, write (see "Maestro files") |
 
 Opening a read-only format for writing, or a write-only format for reading,
 raises `FormatError`.
@@ -250,8 +253,9 @@ with io.write("prepared.sdf") as writer:
 ```
 
 Reading and writing take a `ReaderConfig` or `WriterConfig` for input and
-output flavors and the format. Their `num_threads` fields are not used: the
-OEChem handler reads and writes with a single thread whatever they hold. Single
+output flavors and the format. The OEChem handler does not use their
+`num_threads` fields: it reads and writes with a single thread whatever they
+hold. Single
 molecules convert to and from `bytes` and `str` without touching the
 filesystem:
 
@@ -286,6 +290,61 @@ io::transform(
     [](OEChem::OEMolBase& mol) { OEChem::OEAddExplicitHydrogens(mol); }
 ) | io::write("output.sdf");
 ```
+
+### Maestro files
+
+`io.read` and `io.write` handle Schrodinger Maestro files like any other
+format. The classes below add the Maestro options: tag formatting, perception,
+reader threads, conformer grouping and design units. Their config types are in
+`vallis.chem.io.maestro`.
+
+```python
+from vallis.chem import io
+from vallis.chem.io import maestro
+
+cfg = maestro.ReaderConfig()
+cfg.set_num_threads(4)
+cfg.set_conf_test(io.CONF_TEST_ISOMERIC)
+for mol in io.MaestroReader("poses.maegz", cfg):
+    print(mol.GetTitle(), mol.NumConfs())
+
+with io.MaestroWriter("out.mae") as writer:
+    writer.write(mol)
+
+# Conversion through the format registry
+with io.write("out.sdf") as out:
+    for mol in io.read("in.mae"):
+        out.append(mol)
+```
+
+`MaestroReader` yields `OEGraphMol`, one per CT block, or `OEMol` when the
+config's conformer test groups consecutive blocks into conformers. The writer
+writes one CT block per conformer and runs no perception. A `.mae.gz` or
+`.maegz` name writes gzip, and `maestro.WRITE_APPEND` (not available for gzip
+names) appends to an existing file. `io.read_maestro`, `io.write_maestro` and
+`io.read_maestro_design_unit` are the one-call forms.
+
+`MaestroDesignUnitReader` reads each CT block as an `OEDesignUnit`, split into
+protein, ligand, solvent and cofactors. `set_ligand_predicate`,
+`set_solvent_predicate` and `set_cofactor_predicate` replace the default rules.
+It reads on the calling thread and ignores the config's thread count and
+conformer test.
+
+```python
+from openeye import oechem
+
+for du in io.MaestroDesignUnitReader("prepared.mae"):
+    ligand = oechem.OEGraphMol()
+    du.GetLigand(ligand)
+    print(ligand.NumAtoms())
+```
+
+In C++, the readers and the writer are `io::MaestroReader`, `io::MaestroWriter`
+and `io::MaestroDesignUnitReader`, and their types are in `io::maestro`, all
+through `vallis/chem/io.h`.
+
+oemaestro's `oemaestro` command has no replacement command; convert files with
+`io.read` and `io.write` as above.
 
 ### Registering format plugins
 

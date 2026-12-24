@@ -1,5 +1,106 @@
 # Changelog
 
+## 0.6.0
+
+vallis-chem 0.6.0 adds Schrodinger Maestro files to `io`, imported from
+oemaestro 0.9.1 (commit 8410083) without its history. The change is additive
+for vallis-chem's own callers: no existing name, header or behavior changes.
+
+### Added: Maestro files
+
+- `io::read`, `io::write`, `io.read` and `io.write` handle `.mae`, `.mae.gz`
+  and `.maegz` files.
+- `MaestroReader`, `MaestroWriter`, `MaestroDesignUnitReader`, `read_maestro`,
+  `write_maestro` and `read_maestro_design_unit`, in `vallis::chem::io` and
+  `vallis.chem.io`.
+- `vallis::chem::io::maestro` and `vallis.chem.io.maestro`: `ReaderConfig`,
+  `WriterConfig`, `TagConverter` and the tag, perception and write-mode
+  constants.
+- The wheel's SDK ships the Maestro headers and `io_maestro.i`.
+
+### Build and test: Maestro files
+
+- maeparser v1.3.2 is fetched and built into `libvallis_chem` with hidden
+  symbols. Building now needs Boost headers; no Boost library is linked and the
+  SDK ships neither.
+
+### Changed for oemaestro users
+
+The full mapping is
+`docs/hyperpowers/specs/2026-12-17-maestro-port-api-map.tsv`.
+
+Python:
+
+- `import oemaestro` becomes `from vallis.chem import io` and
+  `from vallis.chem.io import maestro`. There is no compatibility shim, and
+  methods are snake_case (`SetTags` is `set_tags`).
+- `OEMaestroReader`, `OEMaestroWriter` and `OEMaestroDesignUnitReader` are
+  `io.MaestroReader`, `io.MaestroWriter` and `io.MaestroDesignUnitReader`.
+- `OEReadMaestro`, `OEWriteMaestro` and `OEReadMaestroDesignUnit` are
+  `io.read_maestro`, `io.write_maestro` and `io.read_maestro_design_unit`.
+- `OEMaestroReaderConfig`, `OEMaestroWriterConfig` and `OEMaestroTagConverter`
+  are `maestro.ReaderConfig`, `maestro.WriterConfig` and
+  `maestro.TagConverter`.
+- The `TAG_*`, `PERCEPTION_*` and `WRITE_*` constants are in
+  `vallis.chem.io.maestro`.
+- `MaestroReader` and `MaestroWriter` now name the former `OEMaestroReader` and
+  `OEMaestroWriter`. The CT-block classes that had those names, `MaestroMol`,
+  `MaestroAtom`, `MaestroBond` and `MolConverter` are no longer in Python.
+- `set_conf_test(conf_test_object)` is replaced by
+  `maestro.ReaderConfig.set_conf_test` with an `io.CONF_TEST_*` value; custom
+  conformer test objects are not supported.
+- The `num_threads=` keyword of the readers and one-call read functions is
+  dropped; use `maestro.ReaderConfig.set_num_threads`.
+- `MaestroReader` has no `close()`; drop the reader to release the file.
+- `MaestroWriter` takes its config or write mode as `config_or_mode=`;
+  oemaestro's `config=` and `mode=` keywords are not accepted. The writer's and
+  `write_maestro`'s first argument is `destination`, not `source`.
+- `__version__` and `__version_info__` are `vallis.chem.__version__` and
+  `vallis.chem.__version_info__`.
+
+C++:
+
+- Namespace `OEMaestro` is split: the readers, writer and one-call functions
+  are in `vallis::chem::io` (`MaestroReader`, `MaestroWriter`,
+  `MaestroDesignUnitReader`, `read_maestro`, `write_maestro`,
+  `read_maestro_design_unit`, formerly the `OE*` names).
+- `OEMaestroReaderConfig`, `OEMaestroWriterConfig`, `OEMaestroTag`,
+  `OEMaestroPerception`, `OEMaestroWriteMode` and `OEMaestroTagConverter` are
+  `io::maestro::ReaderConfig`, `WriterConfig`, `Tag`, `Perception`, `WriteMode`
+  and `TagConverter`. The enumerators (`TAG_*`, `PERCEPTION_*`, `WRITE_*`) and
+  bitmask operators keep their names in `io::maestro`.
+- `OEMaestroReader::SetConfTest(OEConfTestBase*)` is replaced by
+  `maestro::ReaderConfig::SetConfTest`, which takes an `oechem::CONF_TEST_*`
+  value and throws `std::invalid_argument` for any other.
+- `ReadStatus` and `ReadResult` are io's.
+- The parser layer is internal, in `io::maestro::detail`, and is not installed:
+  `MaestroAtom`, `MaestroBond` and `MaestroMol` are `Atom`, `Bond` and `Mol`;
+  the CT-level `MaestroReader` and `MaestroWriter` are `CtReader` and
+  `CtWriter`; `MolConverter` is `Converter`; the stream adapters, gzip streams,
+  `BoundedQueue`, `default_num_threads` and the residue classifier moved there
+  too.
+- The oeio plugin classes `MaestroFormatHandler`, `MaestroMolSource` and
+  `MaestroMolSink` are `io::builtin::MaestroHandler`, `MaestroSource` and
+  `MaestroSink`.
+- `oemaestro/oemaestro.h` is replaced by `vallis/chem/io.h`. The code is part
+  of the shared `libvallis_chem`, which needs C++20, in place of a static
+  library.
+- The `OEMAESTRO_VERSION_*` and `OEMAESTRO_HAS_OEIO` macros are gone.
+  `OEMAESTRO_BUILD_TESTS`, `OEMAESTRO_BUILD_PYTHON`, `OEMAESTRO_UNIVERSAL2` and
+  `OEMAESTRO_USE_STABLE_ABI` are the `VALLIS_CHEM_*` options of the same
+  suffix, and `OEMAESTRO_BUILD_OEIO` is gone.
+
+Behavior and packaging:
+
+- `OEMaestroError`, `MaestroParseError` and `MaestroConvertError` are replaced
+  by io's exceptions: `FileError` when a file or stream cannot be opened,
+  `FormatError` for parse and conversion failures, and `Error` otherwise.
+- Maestro is a built-in io format, so the `oeio.plugins` entry point is gone.
+  A CT block that fails through `io::read` issues a warning naming the record
+  and ends the input instead of throwing.
+- The `oemaestro` command is dropped; convert files with `io.read` and
+  `io.write`.
+
 ## 0.5.0
 
 vallis-chem 0.5.0 adds the `grid` module, imported from maptitude 0.6.5
