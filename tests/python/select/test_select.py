@@ -427,6 +427,34 @@ class TestSelector:
         with pytest.raises(ValueError):
             Selector.from_string("ALA:9999999999999999999999999: :A")
 
+    def test_wildcard_fields(self):
+        """An empty field matches anything, but does not equal it."""
+        from vallis.chem.select import Selector
+
+        sel = Selector.from_string(":300::")
+        assert Selector.from_string(":::A").any_residue_number
+        assert not sel.any_residue_number
+        assert sel.matches(Selector("ARG", 300, "A"))
+        assert not sel.matches(Selector("ARG", 301, "A"))
+        assert sel != Selector("ARG", 300, "A")
+        assert sel.to_string() == ":300::"
+
+    def test_wildcard_hash_differs_from_exact(self):
+        """A wildcard number and number 0 are two members of a set."""
+        from vallis.chem.select import Selector
+
+        any_number = Selector.from_string("ARG:: :A")
+        zero = Selector.from_string("ARG:0: :A")
+        assert len({any_number, zero}) == 2
+        assert hash(any_number) != hash(zero)
+
+    def test_residue_selector_accepts_wildcards(self, protein_mol):
+        """ResidueSelector applies the wildcards of its selectors."""
+        from vallis.chem.select import ResidueSelector
+
+        atoms = list(protein_mol.GetAtoms(ResidueSelector(":1::")))
+        assert [atom.GetIdx() for atom in atoms] == [0, 1, 2, 3, 4]
+
 
 class TestResidueSelector:
     """Tests for ResidueSelector predicate."""

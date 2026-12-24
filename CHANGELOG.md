@@ -65,6 +65,19 @@
     `from_annotation` instead of `FromAnnotation`. Rename it in every class
     registered outside vallis-chem; `typed`, iteration and the queries raise
     `AttributeError` for a class that still has only the old name.
+- `select::Selector` holds OEChem's extended chain id, trimmed, where it used to
+  hold the first character, so chains `AA` and `AB` are no longer one chain `A`.
+  `Selector::ToString`, `str_selector_set` and `get_selector_string` write the
+  full chain id. Text saved from a structure with longer chain ids by an earlier
+  version no longer matches it. One-character chains are unchanged and a blank
+  chain is still one space. The selection language's `chain` keyword still
+  compares one character.
+- An empty field of a `select::Selector` is a wildcard for `ResidueSelector`,
+  which used to look for a field that is empty. This includes a `Selector`
+  built in code with an empty name, chain or insertion code, such as the chain
+  of a default-constructed one; use one space for a blank chain or no insertion
+  code. `ResidueSelector` also compares residue names without the spaces around
+  them. `Selector` equality, order and hashing stay exact.
 
 ### Added
 
@@ -75,6 +88,15 @@
   and `kallisto_bond_batch` take a `BuildOptions`, so a list build can set
   `on_error`, `threads` and `chunk_size`. The one-argument forms are
   unchanged.
+- Wildcards in residue selectors: `Selector::FromString` reads an empty field as
+  matching anything, so `:300::` is residue 300 of every chain and `:::A` is
+  chain A. `Selector::Matches` (`matches` in Python) applies them to a residue,
+  and `Selector::any_residue_number` marks an empty number.
+- `hierarchy::select_residues` returns the residues of a `ResidueTable` that a
+  `select::Selector`, or any of a set of them, matches, and
+  `hierarchy::selector_of` gives the selector of a `ResidueKey`.
+- `hierarchy::residues_near` returns the residues within a radius of given atoms,
+  with `NearOptions` for hydrogens and for the residues of the query itself.
 
 ### Changed
 
@@ -94,6 +116,8 @@
 
 ### Fixed
 
+- `parse_selector_set` keeps a blank chain (`ALA:1: : `) wherever the selector
+  stands in the list. It used to trim the space away and raise an error.
 - Annotation residue keys treat a lower-case insertion code as its upper-case
   letter: `A:10a` and `A:10A` compare equal, hash equal and are one residue in
   every index and range. Keys read from a molecule or from JSON store the code

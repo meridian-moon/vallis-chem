@@ -7,6 +7,7 @@ add_executable(vallis_chem_select_tests
     test_distance_predicate.cpp
     test_expansion_predicate.cpp
     test_glob_match.cpp
+    test_residue_selector.cpp
     test_secondary_structure.cpp
     test_selection_core.cpp
     test_spatial_index.cpp

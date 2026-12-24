@@ -213,6 +213,8 @@ def __str__(self):
     return self.to_string()
 
 def __hash__(self):
-    return hash((self.name, self.residue_number, self.chain, self.insert_code))
+    return hash(
+        (self.name, self.residue_number, self.any_residue_number, self.chain, self.insert_code)
+    )
 %}
 }

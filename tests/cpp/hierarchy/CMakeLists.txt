@@ -1,5 +1,7 @@
 add_executable(vallis_chem_hierarchy_tests
+    test_near.cpp
     test_residue_table.cpp
+    test_select_residues.cpp
 )
 
 target_compile_definitions(vallis_chem_hierarchy_tests

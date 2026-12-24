@@ -325,7 +325,8 @@ class ResidueSelector(_AtomPredicateAdapter):
 
     :param selectors: Selector strings in ``NAME:NUMBER:ICODE:CHAIN`` format,
         separated by commas, semicolons, tabs or newlines, or a set of
-        :class:`Selector` objects.
+        :class:`Selector` objects. An empty field matches anything, so
+        ``:300::`` is residue 300 of every chain.
     :raises ValueError: When a selector string is malformed.
 
     Example::

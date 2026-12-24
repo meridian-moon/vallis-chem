@@ -22,6 +22,18 @@
 %include "stdint.i"
 %include "exception.i"
 %include "std_optional.i"
+%include "sequence_in.i"
+
+// hierarchy shares libvallis_chem's version, so the macros come from the one
+// header that defines it rather than from a second copy here. It precedes the
+// %import below, which reads it too: SWIG reads a file once, and a file first
+// read under %import wraps nothing here.
+%include "vallis/chem/io/version.h"
+
+// Selector and the sets of it belong to the select extension, which alone wraps
+// them. The import comes after the library files above, for the same reason, and
+// before %exception, because select.i installs its own.
+%import "select.i"
 
 // ============================================================================
 // Exception handling
@@ -43,13 +55,6 @@
         SWIG_exception(SWIG_RuntimeError, "Unknown C++ exception");
     }
 }
-
-// ============================================================================
-// Version macros
-// ============================================================================
-// hierarchy shares libvallis_chem's version, so the macros come from the one
-// header that defines it rather than from a second copy here.
-%include "vallis/chem/io/version.h"
 
 // ============================================================================
 // Results by value
@@ -92,6 +97,8 @@ PyObject* vallis_hierarchy_list(const std::vector<T>& values, Convert convert) {
     std::vector<std::size_t> vallis::chem::hierarchy::ResidueTable::ResiduesInChain,
     std::vector<std::size_t> vallis::chem::hierarchy::ResidueTable::Find,
     std::vector<std::size_t> vallis::chem::hierarchy::ResidueTable::FindAtoms,
+    std::vector<std::size_t> vallis::chem::hierarchy::select_residues,
+    std::vector<std::size_t> vallis::chem::hierarchy::residues_near,
     std::vector<std::size_t> vallis::chem::hierarchy::Residue::atom_indices,
     std::vector<std::size_t> vallis::chem::hierarchy::Residue::alternate_residues {
     const std::vector<std::size_t>& indices = $1;
@@ -188,3 +195,67 @@ VALLIS_OPTIONAL_VALUE(std::size_t)
 
 %include "vallis/chem/hierarchy/residue_key.h"
 %include "vallis/chem/hierarchy/residue_table.h"
+
+// std_set.i's check takes any iterable of Selector objects. An empty str or bytes
+// is one, so text is refused first; so is an iterator, which the check would use
+// up and leave empty for the conversion.
+%typemap(typecheck, precedence=SWIG_TYPECHECK_SET, fragment="StdSequenceTraits")
+    const std::set<vallis::chem::select::Selector>& selectors {
+    using Selectors = std::set<vallis::chem::select::Selector>;
+    $1 = !PyUnicode_Check($input) && !PyBytes_Check($input) && !PyIter_Check($input) &&
+         SWIG_IsOK(swig::asptr($input, static_cast<Selectors**>(nullptr)));
+}
+
+%include "vallis/chem/hierarchy/select_residues.h"
+
+// Named for this one function; an interface that %imports this one keeps its own.
+%clear const std::set<vallis::chem::select::Selector>& selectors;
+
+// residues_near takes its atom indices from any iterable of integers, numpy
+// arrays included; the converter is needed by this one argument only.
+%{
+namespace {
+
+// Integers go through __index__, so numpy integers convert like Python ints; a
+// float is refused rather than truncated.
+bool vallis_atom_index_from(PyObject* item, std::size_t& out) {
+    PyObject* index = PyNumber_Index(item);
+    if (index == nullptr) {
+        PyErr_Clear();
+        return false;
+    }
+    out = PyLong_AsSize_t(index);
+    Py_DECREF(index);
+    return PyErr_Occurred() == nullptr;
+}
+
+}  // namespace
+%}
+
+%typemap(in) const std::vector<std::size_t>& atom_indices (std::vector<std::size_t> items) {
+    if (!vallis_sequence_in($input, "$symname", $argnum, "int", [&](PyObject* item) {
+            std::size_t index = 0;
+            if (!vallis_atom_index_from(item, index)) {
+                return false;
+            }
+            items.push_back(index);
+            return true;
+        })) {
+        SWIG_fail;
+    }
+    $1 = &items;
+}
+// The two overloads of residues_near differ in their number of arguments alone, so
+// the check passes everything and the conversion reports what is wrong.
+%typemap(typecheck, precedence=SWIG_TYPECHECK_VECTOR)
+    const std::vector<std::size_t>& atom_indices {
+    $1 = 1;
+}
+// The typemaps std_vector.i brings through select.i free a converted copy; this
+// copy lives in the typemap's own local.
+%typemap(freearg) const std::vector<std::size_t>& atom_indices ""
+
+%include "vallis/chem/hierarchy/near.h"
+
+// An interface that %imports this one lacks the helpers above.
+%clear const std::vector<std::size_t>& atom_indices;

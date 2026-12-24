@@ -8,10 +8,13 @@
 #include "vallis/chem/select/select.h"
 #include "vallis/chem/select/selection.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <limits>
 #include <regex>
-#include <sstream>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 #include <oechem.h>
 
@@ -33,6 +36,20 @@ int parse_selector_residue_number(const std::string& token) {
         throw SelectionError("Invalid residue number in selector: " + token);
     }
 }
+
+std::string trim(const std::string& text) {
+    const auto first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+        return "";
+    }
+    return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
+// An empty field is a wildcard, so a field that is blank but present must not become empty.
+std::string trim_keeping_blank(const std::string& text) {
+    std::string trimmed = trim(text);
+    return trimmed.empty() && !text.empty() ? " " : trimmed;
+}
 } // namespace
 
 // ============================================================================
@@ -45,47 +62,56 @@ Selector Selector::FromAtom(const OEChem::OEAtomBase& atom) {
 }
 
 Selector Selector::FromResidue(const OEChem::OEResidue& res) {
-    return {res.GetName(), res.GetResidueNumber(), std::string(1, res.GetChainID()),
+    std::string chain = trim(res.GetExtChainID());
+    if (chain.empty()) {
+        chain = " ";
+    }
+    return {res.GetName(), res.GetResidueNumber(), std::move(chain),
             std::string(1, res.GetInsertCode())};
 }
 
 Selector Selector::FromString(const std::string& selector_str) {
-    // Parse "NAME:NUMBER:ICODE:CHAIN" format
+    // Split on every colon, so that empty fields at the end count too.
     std::vector<std::string> parts;
-    std::istringstream stream(selector_str);
-    std::string part;
-    while (std::getline(stream, part, ':')) {
-        parts.push_back(part);
+    std::size_t begin = 0;
+    for (std::size_t colon = selector_str.find(':'); colon != std::string::npos;
+         colon = selector_str.find(':', begin)) {
+        parts.push_back(selector_str.substr(begin, colon - begin));
+        begin = colon + 1;
     }
+    parts.push_back(selector_str.substr(begin));
 
     if (parts.size() != 4) {
         throw SelectionError("Invalid selector format: " + selector_str +
                              " (expected NAME:NUMBER:ICODE:CHAIN)");
     }
 
-    // Trim whitespace from parts
-    for (auto& p : parts) {
-        // Trim leading whitespace
-        if (auto start = p.find_first_not_of(" \t"); start != std::string::npos) {
-            p = p.substr(start);
-        }
-        // Trim trailing whitespace
-        if (auto end = p.find_last_not_of(" \t"); end != std::string::npos) {
-            p = p.substr(0, end + 1);
-        }
-    }
-
-    const int residue_number = parse_selector_residue_number(parts[1]);
-    return {parts[0], residue_number, parts[3], parts[2]};
+    const std::string number = trim(parts[1]);
+    Selector selector(trim(parts[0]), number.empty() ? 0 : parse_selector_residue_number(number),
+                      trim_keeping_blank(parts[3]), trim_keeping_blank(parts[2]));
+    selector.any_residue_number = number.empty();
+    return selector;
 }
 
 std::string Selector::ToString() const {
-    return name + ":" + std::to_string(residue_number) + ":" + insert_code + ":" + chain;
+    const std::string number = any_residue_number ? "" : std::to_string(residue_number);
+    return name + ":" + number + ":" + insert_code + ":" + chain;
+}
+
+bool Selector::Matches(const Selector& residue) const {
+    if ((!any_residue_number && residue_number != residue.residue_number) ||
+        (!chain.empty() && chain != residue.chain) ||
+        (!insert_code.empty() && insert_code != residue.insert_code)) {
+        return false;
+    }
+    const std::string wanted = trim(name);
+    return wanted.empty() || wanted == trim(residue.name);
 }
 
 bool Selector::operator<(const Selector& other) const {
-    return std::tie(chain, residue_number, insert_code, name) <
-           std::tie(other.chain, other.residue_number, other.insert_code, other.name);
+    return std::tie(chain, residue_number, any_residue_number, insert_code, name) <
+           std::tie(other.chain, other.residue_number, other.any_residue_number, other.insert_code,
+                    other.name);
 }
 
 bool Selector::operator>(const Selector& other) const { return other < *this; }
@@ -95,8 +121,9 @@ bool Selector::operator<=(const Selector& other) const { return !(other < *this)
 bool Selector::operator>=(const Selector& other) const { return !(*this < other); }
 
 bool Selector::operator==(const Selector& other) const {
-    return std::tie(name, residue_number, chain, insert_code) ==
-           std::tie(other.name, other.residue_number, other.chain, other.insert_code);
+    return std::tie(name, residue_number, any_residue_number, chain, insert_code) ==
+           std::tie(other.name, other.residue_number, other.any_residue_number, other.chain,
+                    other.insert_code);
 }
 
 bool Selector::operator!=(const Selector& other) const { return !(*this == other); }
@@ -106,17 +133,33 @@ bool Selector::operator!=(const Selector& other) const { return !(*this == other
 // ============================================================================
 
 ResidueSelector::ResidueSelector(const std::string& selector_str)
-    : selectors_(parse_selector_set(selector_str)) {}
+    : ResidueSelector(parse_selector_set(selector_str)) {}
 
-ResidueSelector::ResidueSelector(const std::set<Selector>& selectors) : selectors_(selectors) {}
+ResidueSelector::ResidueSelector(const std::set<Selector>& selectors) {
+    for (const Selector& selector : selectors) {
+        Selector trimmed = selector;
+        trimmed.name = trim(selector.name);
+        if (trimmed.name.empty() || trimmed.chain.empty() || trimmed.insert_code.empty() ||
+            trimmed.any_residue_number) {
+            wildcards_.push_back(std::move(trimmed));
+        } else {
+            exact_.insert(std::move(trimmed));
+        }
+    }
+}
 
-ResidueSelector::ResidueSelector(const ResidueSelector& other) : selectors_(other.selectors_) {}
+ResidueSelector::ResidueSelector(const ResidueSelector& other)
+    : exact_(other.exact_), wildcards_(other.wildcards_) {}
 
 ResidueSelector::~ResidueSelector() = default;
 
 bool ResidueSelector::operator()(const OEChem::OEAtomBase& atom) const {
-    const Selector sel = Selector::FromAtom(atom);
-    return selectors_.count(sel) > 0;
+    // Matches compares names trimmed, so both sides of the lookup are trimmed as well.
+    Selector residue = Selector::FromAtom(atom);
+    residue.name = trim(residue.name);
+    return exact_.count(residue) > 0 ||
+           std::any_of(wildcards_.begin(), wildcards_.end(),
+                       [&](const Selector& selector) { return selector.Matches(residue); });
 }
 
 OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* ResidueSelector::CreateCopy() const {
@@ -135,15 +178,15 @@ std::set<Selector> parse_selector_set(const std::string& selector_str) {
     std::sregex_token_iterator it(selector_str.begin(), selector_str.end(), delimiter, -1);
     for (std::sregex_token_iterator end; it != end; ++it) {
         std::string token = it->str();
-        // Trim whitespace
-        auto start = token.find_first_not_of(" \t\r\n");
+        const auto start = token.find_first_not_of(" \r");
         if (start == std::string::npos) continue;
-        auto finish = token.find_last_not_of(" \t\r\n");
-        token = token.substr(start, finish - start + 1);
-
-        if (!token.empty()) {
-            result.insert(Selector::FromString(token));
-        }
+        token.erase(0, start);
+        // Spaces at the end are the CHAIN field of a residue with a blank chain, so only the
+        // carriage returns among them go.
+        const auto tail =
+            token.begin() + static_cast<std::ptrdiff_t>(token.find_last_not_of(" \r") + 1);
+        token.erase(std::remove(tail, token.end(), '\r'), token.end());
+        result.insert(Selector::FromString(token));
     }
     return result;
 }

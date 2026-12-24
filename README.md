@@ -40,7 +40,7 @@ vallis-chem provides ten modules in the `vallis.chem` package:
 - **geometry** finds the points near a position with a uniform grid
   (`NeighborGrid`).
 - **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
-  looks them up by residue key, chain and atom name.
+  looks them up by residue key, chain, atom name, residue selector and distance.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -1017,7 +1017,29 @@ In addition to selection strings, `select` provides residue selectors for
 workflows that need stable residue-level identifiers. A `Selector` identifies
 one residue using the format `NAME:NUMBER:ICODE:CHAIN`, such as `ALA:123: :A`.
 The insertion-code field is a single space for residues without an insertion
-code.
+code, and the chain field is a single space for a blank chain. The chain is
+OEChem's extended chain id, so chains `AA` and `AB` stay apart.
+
+An empty field is a wildcard:
+
+| Selector | Matches |
+|----------|---------|
+| `ALA:123: :A` | ALA 123 of chain A, without an insertion code |
+| `:300::` | residue 300 of every chain, whatever its name and insertion code |
+| `:::AB` | every residue of chain AB |
+| `ARG:::` | every ARG |
+| `ALA:1: : ` | ALA 1 of the blank chain |
+
+`Selector.matches` and `ResidueSelector` apply the wildcards, and compare names
+without the spaces around them. Equality, order and hashing compare the fields
+as they are, so `:300::` equals only `:300::`. An empty number sets
+`any_residue_number`. The rule also holds for a `Selector` built in code: one
+with an empty chain or insertion code, such as the chain of a
+default-constructed `Selector`, matches any. The selector of a residue whose own
+name is blank matches every residue at its position.
+
+In a list, spaces before a selector are dropped, but spaces after it belong to
+its chain field: `:300:: ,:301::` asks for residue 300 of the blank chain.
 
 Use selector helpers to extract the residues matched by a normal selection,
 store those residue IDs, and later reapply them as an OpenEye atom predicate.
@@ -1058,6 +1080,9 @@ for s in selectors:
 # Alternative
 s = Selector.from_string("ALA:123: :A")
 print(s.name, s.residue_number, s.chain)
+
+# Wildcards
+Selector.from_string(":123::").matches(s)  # True
 
 #################################################################
 # Example 4: Use selectors as a predicate
@@ -1620,6 +1645,19 @@ key.number = 22
 key.name = "PRO"
 index = table.find_named(key)  # an int, or None
 table.find_atoms(index, "CA")  # the atom indices, one per alternate location
+
+# Residues by selector and by distance
+from vallis.chem.select import Selector, parse_selector_set
+
+hierarchy.select_residues(table, Selector.from_string("PRO:22: :A"))  # [index]
+hierarchy.select_residues(table, parse_selector_set(":1::,:2::"))  # [0, 1]
+hierarchy.selector_of(key).to_string()  # "PRO:22: :A"
+
+query = residues[index].atom_indices
+hierarchy.residues_near(table, mol, query, 4.0)  # without the query's own residue
+options = hierarchy.NearOptions()
+options.exclude_residues_of_query = False
+hierarchy.residues_near(table, mol, query, 4.0, options)
 ```
 
 `ResidueKey` equality ignores the name, so `find` returns every residue at a
@@ -1627,6 +1665,19 @@ position; `find_named` also needs the name to match. Every result is a copy:
 changing a returned list or key does not change the table, and a `Residue` stays
 valid after its table is gone. `find_atoms` raises `IndexError` for an index the
 table does not have.
+
+`select_residues` takes a [residue selector](#residue-selectors) or a set of
+them, wildcards included, and returns residue indices in table order. A
+selector's insertion code is upper-cased first, as the table's keys are, so
+`GLY:52:a:A` finds residue 52A; `select.ResidueSelector` compares the code as it
+is.
+
+`residues_near` returns the residues with an atom within a radius (inclusive, in
+angstroms) of any of the given atoms. By default it measures to the heavy atoms
+of the residues it searches and leaves out every residue that holds a query
+atom; `NearOptions` changes either. The query atoms are all used as given,
+hydrogens included. It raises `ValueError` for a negative or non-finite radius,
+and for a query atom or a table atom that the molecule does not have.
 
 ### C++
 
@@ -1643,10 +1694,15 @@ const ResidueTable table(mol);
 const std::optional<std::size_t> index = table.FindNamed(ResidueKey{"A", 22, ' ', "PRO", ""});
 if (index) {
     const auto atoms = table.FindAtoms(*index, "CA");
+    const auto near = vallis::chem::hierarchy::residues_near(
+        table, mol, table.Residues()[*index].atom_indices, 4.0);
 }
+const auto chain_a = vallis::chem::hierarchy::select_residues(
+    table, vallis::chem::select::Selector::FromString(":::A"));
 ```
 
-`FindAtoms` throws `std::out_of_range` for an index the table does not have.
+`FindAtoms` throws `std::out_of_range` for an index the table does not have, and
+`residues_near` throws `std::invalid_argument` for the bad input listed above.
 `annotation::ResidueKey` is the same type.
 
 ## Command line
