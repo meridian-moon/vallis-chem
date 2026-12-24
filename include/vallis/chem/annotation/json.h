@@ -70,8 +70,8 @@ AnnotationSet from_json(const std::string& text);
 /// not kept. A new file gets the permissions any new file does, which an empty probe file created
 /// beside it for a moment shows. The directory is flushed after the rename. On Windows a link is
 /// itself replaced, and nothing is flushed.
-/// \throws std::runtime_error("cannot write <path>") when the file cannot be written, or when
-///         ``path`` names something other than a regular file or, on POSIX, came to lead to
+/// \throws std::runtime_error with ``"cannot write <path>"`` when the file cannot be written, or
+///         when ``path`` names something other than a regular file or, on POSIX, came to lead to
 ///         another place during the write. On POSIX also, with another message, when the new file
 ///         is in place but its directory cannot be flushed to disk, so the file may not survive a
 ///         crash.
@@ -79,7 +79,7 @@ void write_json(const std::string& path, const AnnotationSet& set,
                 const JsonWriteOptions& options = JsonWriteOptions());
 
 /// \brief Read a file written by write_json.
-/// \throws std::runtime_error("cannot read <path>") when the file cannot be read.
+/// \throws std::runtime_error with ``"cannot read <path>"`` when the file cannot be read.
 AnnotationSet read_json(const std::string& path);
 
 } // namespace vallis::chem::annotation

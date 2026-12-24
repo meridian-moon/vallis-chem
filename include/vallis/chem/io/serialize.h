@@ -27,7 +27,7 @@ namespace vallis::chem::io {
 /// \brief Resolve a format token ("sdf", ".oeb", "smi") to an OEFormat code.
 /// \param fmt Extension/format token, with or without a leading dot.
 /// \returns The OEChem::OEFormat code.
-/// \raises FormatError if the token is not a recognized OEChem format.
+/// \throws FormatError if the token is not a recognized OEChem format.
 unsigned resolve_format(const std::string& fmt);
 
 /// \brief Whether a format token selects io's mmCIF adapter.
@@ -39,11 +39,11 @@ bool is_mmcif_token(const std::string& fmt);
 /// \param fmt An OEFormat code.
 /// \param flavor Output flavor; 0 uses the per-format default.
 /// \returns The serialized text.
-/// \raises FormatError if the format is not writeable.
+/// \throws FormatError if the format is not writeable.
 std::string to_string(const OEChem::OEMolBase& mol, unsigned fmt, unsigned flavor = 0);
 
 /// \brief String-format overload of to_string.
-/// \raises FormatError for an mmCIF token when the molecule cannot be written
+/// \throws FormatError for an mmCIF token when the molecule cannot be written
 /// as mmCIF (a value CIF cannot represent).
 std::string to_string(const OEChem::OEMolBase& mol, const std::string& fmt, unsigned flavor = 0);
 
@@ -53,7 +53,7 @@ std::string to_string(const OEChem::OEMolBase& mol, const std::string& fmt, unsi
 /// \param fmt An OEFormat code.
 /// \param flavor Input flavor; 0 uses the per-format default.
 /// \returns true if a molecule was read, false otherwise.
-/// \raises FormatError if the format is not readable.
+/// \throws FormatError if the format is not readable.
 bool from_string(OEChem::OEMolBase& mol, const std::string& data, unsigned fmt,
                  unsigned flavor = 0);
 
@@ -71,18 +71,18 @@ bool from_string(OEChem::OEMolBase& mol, const std::string& data, const std::str
 /// \param flavor Output flavor; 0 uses the per-format default.
 /// \param gzip Whether to gzip-compress the output.
 /// \returns The serialized bytes as a std::string.
-/// \raises FormatError if the format is not writeable.
+/// \throws FormatError if the format is not writeable.
 std::string to_bytes(const OEChem::OEMolBase& mol, unsigned fmt = OEChem::OEFormat::OEB,
                      unsigned flavor = 0, bool gzip = false);
 
 /// \brief String-format overload of to_bytes.
-/// \raises FormatError for an mmCIF token, as to_string does.
+/// \throws FormatError for an mmCIF token, as to_string does.
 std::string to_bytes(const OEChem::OEMolBase& mol, const std::string& fmt, unsigned flavor = 0,
                      bool gzip = false);
 
 /// \brief Parse a molecule from binary bytes (default OEB).
 /// \returns true if a molecule was read, false otherwise.
-/// \raises FormatError if the format is not readable.
+/// \throws FormatError if the format is not readable.
 bool from_bytes(OEChem::OEMolBase& mol, const std::string& data,
                 unsigned fmt = OEChem::OEFormat::OEB, unsigned flavor = 0, bool gzip = false);
 

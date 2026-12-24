@@ -1572,8 +1572,27 @@ cmake/sdk_withheld_headers.txt   The internal headers the SDK leaves out
 python/vallis/chem/              The Python package and its build outputs
 tests/cpp/, tests/python/        GoogleTest and pytest suites, one directory per module
 benchmarks/                      Benchmarks per module; results/ holds recorded runs
+docs/site/                       The Sphinx documentation site
 examples/                        Notebooks (examples/fingerprint/getting_started.ipynb)
 ```
+
+## Documentation
+
+`docs/site/` holds a Sphinx site with an installation page, a quickstart and
+the C++ API reference. Install its requirements into the checkout's virtual
+environment, then build it:
+
+```bash
+uv pip install -r docs/site/requirements.txt
+make -C docs/site html
+```
+
+The pages are written to `docs/site/_build/html`. The C++ pages need
+[Doxygen](https://www.doxygen.nl/) on `PATH` and are skipped without it.
+`make -C docs/site check` builds the same pages and fails on any Sphinx
+warning, and `make -C docs/site clean` removes everything the build wrote. Set
+`VALLIS_DOCS_ONLINE=1` to link to the Python and NumPy documentation, which
+needs a network.
 
 ## Adding a module
 

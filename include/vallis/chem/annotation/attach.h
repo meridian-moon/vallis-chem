@@ -76,7 +76,7 @@ struct MirrorOptions {
 ///
 /// The mirror owns ANNOTATION_IDS_TAG and the ``vallis.<entry>`` tag names on atoms, and
 /// ANNOTATION_MIRROR_TAGS_TAG on the molecule.
-/// \throws std::invalid_argument, before the molecule changes, for an entry that is not
+/// \throws std::invalid_argument before the molecule changes, for an entry that is not
 ///         ``<kind>`` or ``<kind>.<type>`` with a non-empty kind and type and no whitespace,
 ///         one whose tag would be ANNOTATION_IDS_TAG, or a set holding an annotation id with
 ///         whitespace, which the space-separated ids string could not keep apart.
