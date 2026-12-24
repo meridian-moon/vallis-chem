@@ -22,6 +22,12 @@ UniProtKB (sequence and entry data used as test fixtures under tests/data)
   License: Creative Commons Attribution 4.0 International (CC BY 4.0)
   Source:  https://www.uniprot.org
 
+ChEMBL release 37 (the structure of CHEMBL439119, used as a test fixture in
+  tests/data/descriptor/chembl439119.smi, rewritten there as SMILES)
+  License: Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0,
+           https://creativecommons.org/licenses/by-sa/3.0/)
+  Source:  https://www.ebi.ac.uk/chembl/
+
 nlohmann/json v3.11.3 (header-only; compiled into the health module's JSON writer)
   License: MIT (reproduced below from LICENSE.MIT in the v3.11.3 source)
   Source:  https://github.com/nlohmann/json (tag v3.11.3)

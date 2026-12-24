@@ -923,6 +923,8 @@ Correction (2026-12-23), decision 2 (Remove `num_threads`), Task 30: `ReaderConf
 
 ### Task 33: Make the descriptors finish on CHEMBL439119
 
+Finding (2026-12-23): `enumerate_chordless_cycles`, `src/descriptor/mordred.cpp:3107-3130` (recursing at 3125), called from `compute_component_base_ring_cycles` (3395). RDKit reaches it from `rdkit` (`rdkit.cpp:2933`) → the RingCounts group (2417) → `classify_ring_counts` (1441) → `detail::compute_symmetrized_sssr_rings` (`mordred.cpp:3858`) → `compute_global_base_ring_cycles` (3529). Mordred reaches it from `mordred` (9620) → the RingCount group (9109) → `compute_ring_count_value_sets` (3614), which does not go through `compute_symmetrized_sssr_rings`. Chord pruning alone (Step 2a) is not enough in the Debug build; also stopping at the longest cycle the ring selection can use (6 atoms here) is.
+
 **Risk tier:** standard — descriptor algorithms whose values tests compare against references
 
 **Depends on:** Task 32
