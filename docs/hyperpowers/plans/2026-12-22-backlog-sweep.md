@@ -949,6 +949,8 @@ Correction (2026-12-23), decision 33 (A descriptor that cannot finish fails its 
 - `test_slow_molecule.cpp` keeps the 10 s limit in optimized builds (`NDEBUG`) and allows 30 s in Debug builds, where the Mordred row takes 6 to 7 s after the fix and a loaded machine could pass 10 s. It also asserts that RDKit's `RingCount` is 34.
 - Step 3's regex gains `slow_molecule`, because the new executable is one ctest entry named `vallis_chem_descriptor_slow_molecule_tests`.
 - Step 4 leaves `descriptor_skip.tsv` as it is. `oefp_baseline.py` and `bench_kernels.py` share it, oefp still hangs on these records, and removing rows would change the batch that recorded results compare. `dataset.md` instead lists which of the 14 records finish in vallis-chem now, with their times. `build_skip_list.py` runs oefp, so the check uses a scratch script on a Release build of vallis-chem.
+- The steps after the ring search change too, because the budget does not cover them and they were quadratic in the number of rings: a macrocycle of 15 para-linked benzenes passes the budget with 32,783 rings and took minutes. The ring selection, Mordred's fused ring systems and `fMF`'s linker search now give the same results without comparing every pair of rings.
+- The budget throws `std::runtime_error`, and the ring tests are in a new file, `tests/cpp/descriptor/test_ring_search.cpp`.
 
 ### Task 34: Cache descriptor Arrow export buffers
 
