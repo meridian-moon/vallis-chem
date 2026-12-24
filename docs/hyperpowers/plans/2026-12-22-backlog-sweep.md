@@ -942,12 +942,13 @@ Finding (2026-12-23): `enumerate_chordless_cycles`, `src/descriptor/mordred.cpp:
 - [ ] **Step 4: Re-check the other 13 slow records**: run `benchmarks/fingerprint/build_skip_list.py` (its 30 s per-molecule timeout) over the records listed in `descriptor_skip.tsv` against this build; remove the rows that now finish, and update `dataset.md`'s note on the 240-record prefix to say what remains.
 - [ ] **Step 5: Commit** — `fix: stop the ring search from enumerating every simple path`
 
-Correction (2026-12-23), decision 33 (the ring search on CHEMBL439119), Task 33, from Task 32's diagnosis and review:
+Correction (2026-12-23), decision 33 (A descriptor that cannot finish fails its record), Task 33, from Task 32's diagnosis and review:
 - Step 2 combines three parts instead of stopping at the first that passes. (a) Prune extensions that create a chord. (b) Stop at cycle length L, where L is the largest, over the ring bonds of one ring system, of the shortest cycle through that bond (one BFS per bond that leaves the bond itself out). This keeps every value: shortest cycles have no chord, once every ring bond is covered the selection accepts no longer cycle, and symmetry extras must match the size of a kept ring. A constant, a per-atom value or a value for the whole component is wrong or slower. (c) Keep the 5,000,000-operation budget for ring systems whose L is itself large, counted over the pruned and capped search. Pruning alone needs 75.8 million calls on this molecule, so (a) with (c) would reject it.
 - The complete-graph fallback in `compute_component_base_ring_cycles` stays ahead of the cap and is not capped.
 - The cache in `ComputeContext` serves every caller: `compute_symmetrized_sssr_rings`, Mordred's `compute_ring_count_value_sets` and `compute_framework_ratio`, and RDKit's `sssr_membership_by_atom` for the Fragments columns.
-- `test_slow_molecule.cpp` allows 30 s per source instead of 10 s, because the Mordred row takes 6 to 7 s in a Debug build after the fix. It also asserts that RDKit's `RingCount` is 34.
+- `test_slow_molecule.cpp` keeps the 10 s limit in optimized builds (`NDEBUG`) and allows 30 s in Debug builds, where the Mordred row takes 6 to 7 s after the fix and a loaded machine could pass 10 s. It also asserts that RDKit's `RingCount` is 34.
 - Step 3's regex gains `slow_molecule`, because the new executable is one ctest entry named `vallis_chem_descriptor_slow_molecule_tests`.
+- Step 4 leaves `descriptor_skip.tsv` as it is. `oefp_baseline.py` and `bench_kernels.py` share it, oefp still hangs on these records, and removing rows would change the batch that recorded results compare. `dataset.md` instead lists which of the 14 records finish in vallis-chem now, with their times. `build_skip_list.py` runs oefp, so the check uses a scratch script on a Release build of vallis-chem.
 
 ### Task 34: Cache descriptor Arrow export buffers
 
