@@ -3,8 +3,8 @@
  * @brief Umbrella header for vallis-chem's hierarchy module.
  *
  * Include this header to access all hierarchy functionality: residue keys, the
- * table of a molecule's residues, and the search of that table by residue
- * selector or by distance.
+ * table of a molecule's residues, the search of that table by residue selector or
+ * by distance, and the map from old to new residue numbers.
  *
  * @code
  * #include <vallis/chem/hierarchy.h>
@@ -29,6 +29,7 @@
 
 #include "vallis/chem/hierarchy/near.h"
 #include "vallis/chem/hierarchy/residue_key.h"
+#include "vallis/chem/hierarchy/residue_renumbering.h"
 #include "vallis/chem/hierarchy/residue_table.h"
 #include "vallis/chem/hierarchy/select_residues.h"
 

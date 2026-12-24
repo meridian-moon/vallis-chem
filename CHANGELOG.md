@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `hierarchy::ResidueRenumbering` (`vallis.chem.hierarchy.ResidueRenumbering`),
+  a map from the residues of a molecule before a renumbering to those after it,
+  built from one `RenumberedResidue` for each residue. `Find` gives the new key
+  of a residue of the molecule, and `Place` also that of a residue the molecule
+  lacks, from its neighbors in the chain. In Python the old key of a
+  `RenumberedResidue` is `from_`.
+
 ## 0.7.0
 
 vallis-chem 0.7.0 adds the `hierarchy` and `geometry` modules and wildcards in

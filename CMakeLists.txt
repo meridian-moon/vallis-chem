@@ -447,6 +447,7 @@ set(VALLIS_CHEM_geometry_SOURCES
 set(VALLIS_CHEM_hierarchy_SOURCES
     src/hierarchy/near.cpp
     src/hierarchy/residue_key.cpp
+    src/hierarchy/residue_renumbering.cpp
     src/hierarchy/residue_table.cpp
     src/hierarchy/select_residues.cpp
 )
