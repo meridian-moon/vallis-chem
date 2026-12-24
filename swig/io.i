@@ -1003,6 +1003,12 @@ void _reader_producer_release(PyObject* capsule) {
 }
 
 // ============================================================================
+// Maestro readers and writer (io.MaestroReader, io.MaestroWriter,
+// io.MaestroDesignUnitReader)
+// ============================================================================
+%include "io_maestro.i"
+
+// ============================================================================
 // Arrow tables (io.read_table, io.write_table, io.ArrowStream)
 // ============================================================================
 // Streams cross into and out of Python as Arrow PyCapsules

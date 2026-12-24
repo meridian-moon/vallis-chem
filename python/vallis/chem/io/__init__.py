@@ -21,6 +21,9 @@ from vallis.chem._io import (
     FormatError,
     FormatInfo,
     FormatRegistry,  # noqa: F401
+    MaestroDesignUnitReader,
+    MaestroReader,
+    MaestroWriter,
     Reader,
     ReaderConfig,
     WriterConfig,
@@ -54,6 +57,7 @@ from vallis.chem._io import (
     transform,
     write_table,
 )
+from vallis.chem._io import MaestroReaderConfig as _MaestroReaderConfig
 from vallis.chem._io import formats as _cpp_formats
 from vallis.chem._io import read as _cpp_read
 from vallis.chem._io import write as _cpp_write
@@ -486,6 +490,82 @@ def from_string_into(mol, data, format, flavor=None):
     return _parse_string(mol, data, format, fl)
 
 
+# ============================================================================
+# Maestro one-call functions
+# ============================================================================
+# SWIG cannot return the move-only C++ readers by value, so these are built on
+# the reader and writer classes, as the C++ functions are.
+
+
+def read_maestro(source, mol=None, config=None):
+    """Open a Maestro reader, or read the first molecule of a Maestro file.
+
+    :param source: Path (``str`` or ``os.PathLike``) to a ``.mae``,
+        ``.mae.gz`` or ``.maegz`` file, or an open ``oechem.oeifstream``.
+    :param mol: ``None`` to return a reader; otherwise the molecule to fill
+        with the first CT block, which is read as one molecule whatever the
+        conformer test.
+    :param config: Optional :class:`vallis.chem.io.maestro.ReaderConfig`. A
+        one-molecule read ignores its thread count.
+    :returns: A :class:`MaestroReader` when ``mol`` is ``None``; otherwise
+        ``True`` if a molecule was read, ``False`` if the file holds no CT block.
+    :raises FileError: If the file or stream cannot be opened.
+    :raises FormatError: If the CT block is malformed or cannot be converted.
+
+    Example::
+
+        mol = oechem.OEGraphMol()
+        if io.read_maestro("ligand.mae", mol):
+            print(mol.GetTitle())
+    """
+    if mol is None:
+        return MaestroReader(source, config)
+    # One block needs no worker threads, so read it on the calling thread.
+    single = _MaestroReaderConfig() if config is None else _MaestroReaderConfig(config)
+    single.set_num_threads(1)
+    return MaestroReader(source, single)._read_one(mol)
+
+
+def read_maestro_design_unit(source, du=None, config=None):
+    """Open a Maestro design unit reader, or read the first design unit of a file.
+
+    :param source: Path (``str`` or ``os.PathLike``) to a ``.mae``,
+        ``.mae.gz`` or ``.maegz`` file, or an open ``oechem.oeifstream``.
+    :param du: ``None`` to return a reader; otherwise the
+        ``oechem.OEDesignUnit`` to fill with the first CT block.
+    :param config: Optional :class:`vallis.chem.io.maestro.ReaderConfig`.
+    :returns: A :class:`MaestroDesignUnitReader` when ``du`` is ``None``;
+        otherwise ``True`` if a design unit was read, ``False`` if the file
+        holds no CT block.
+    :raises FileError: If the file or stream cannot be opened.
+    :raises FormatError: If the CT block is malformed or cannot be converted.
+    """
+    reader = MaestroDesignUnitReader(source, config)
+    if du is None:
+        return reader
+    return reader.read(du)
+
+
+def write_maestro(destination, mol, config=None):
+    """Write one molecule to a new Maestro file or an output stream.
+
+    :param destination: Path (``str`` or ``os.PathLike``); a ``.mae.gz`` or
+        ``.maegz`` name writes gzip. Or an open ``oechem.oeofstream``.
+    :param mol: The molecule to write, one CT block per conformer.
+    :param config: Optional :class:`vallis.chem.io.maestro.WriterConfig`.
+    :returns: ``True`` on success, ``False`` if writing or closing failed.
+    :raises FileError: If the file or stream cannot be opened.
+    :raises Error: If the config appends to a gzip name.
+    """
+    writer = MaestroWriter(destination, config)
+    ok = writer.write(mol)
+    try:
+        writer.close()
+    except Error:
+        return False
+    return ok
+
+
 _load_plugins()
 
 __all__ = [
@@ -500,6 +580,9 @@ __all__ = [
     "FileError",
     "FormatError",
     "FormatInfo",
+    "MaestroDesignUnitReader",
+    "MaestroReader",
+    "MaestroWriter",
     "Reader",
     "ReaderConfig",
     "WriterConfig",
@@ -512,11 +595,14 @@ __all__ = [
     "from_string",
     "from_string_into",
     "read",
+    "read_maestro",
+    "read_maestro_design_unit",
     "read_table",
     "register_handler",
     "to_bytes",
     "to_string",
     "transform",
     "write",
+    "write_maestro",
     "write_table",
 ]

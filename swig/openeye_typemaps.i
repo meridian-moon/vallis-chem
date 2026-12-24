@@ -724,6 +724,9 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OESkewGrid, _vallis_is_oeskewgr
 // An optional atom mask, such as the mask parameter of vallis-bio's density
 // scores.
 OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, _vallis_is_oeunaryatompred, "Expected OEUnaryAtomPred or None for mask parameter.")
+// A required atom predicate, such as the component predicates of io's
+// MaestroDesignUnitReader.
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, _vallis_is_oeunaryatompred, "Expected OEUnaryAtomPred object.")
 
 // ---- Docking (OEDocking) ----
 OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, _vallis_is_oereceptor, "Expected OEReceptor object.")

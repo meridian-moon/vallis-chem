@@ -725,6 +725,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/io.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/io_maestro.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/health.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/select.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/annotation.i"
