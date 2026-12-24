@@ -75,7 +75,8 @@ struct MaestroReader::Impl {
     using OutputItem = std::pair<std::uint64_t, Converted>;
 
     maestro::ReaderConfig config;
-    CtReader reader;
+    // Null after Close, which releases the input.
+    std::unique_ptr<CtReader> reader;
     Converter converter;
     std::unique_ptr<OEChem::OEConfTestBase> conf_test;
     OEChem::OEMol pending_mol;
@@ -92,6 +93,9 @@ struct MaestroReader::Impl {
     // not consult this latch.
     bool failed = false;
 
+    // Set by Close. Every later read reports end of input.
+    bool closed = false;
+
     // With more than one thread: one producer parses CT blocks in file order into
     // input_queue, num_threads - 1 workers convert them into output_queue in any
     // order, and the caller's thread restores file order through reorder_buf.
@@ -106,7 +110,7 @@ struct MaestroReader::Impl {
 
     Impl(const std::string& filename, const maestro::ReaderConfig& cfg)
         : config(with_at_least_one_thread(cfg)),
-          reader(filename),
+          reader(std::make_unique<CtReader>(filename)),
           converter(config.GetTags(), config.GetPerception()),
           conf_test(make_conf_test(config.GetConfTest())) {
         StartThreads();
@@ -114,7 +118,7 @@ struct MaestroReader::Impl {
 
     Impl(OEPlatform::oeifstream& ifs, const maestro::ReaderConfig& cfg)
         : config(with_at_least_one_thread(cfg)),
-          reader(open_input(ifs)),
+          reader(std::make_unique<CtReader>(open_input(ifs))),
           converter(config.GetTags(), config.GetPerception()),
           conf_test(make_conf_test(config.GetConfTest())) {
         StartThreads();
@@ -167,11 +171,28 @@ struct MaestroReader::Impl {
         }
     }
 
+    // Stops the threads as the destructor does, then frees what they and the reads
+    // held: the queued and reordered molecules, a read-ahead molecule or error, and
+    // the input. The configuration and converter stay, so GetConfig still answers.
+    void Close() noexcept {
+        if (closed) return;
+        closed = true;
+        StopThreads();
+        workers.clear();
+        input_queue.reset();
+        output_queue.reset();
+        reorder_buf.clear();
+        pending_error = nullptr;
+        has_pending = false;
+        pending_mol.Clear();
+        reader.reset();
+    }
+
     void Produce() {
         std::uint64_t seq = 0;
         try {
             maestro::detail::Mol buf;
-            while (!stopping && reader.Read(buf)) {
+            while (!stopping && reader->Read(buf)) {
                 if (!input_queue->Push({seq++, std::move(buf)})) break;
                 buf = maestro::detail::Mol{};
             }
@@ -240,7 +261,7 @@ struct MaestroReader::Impl {
             mol = *next;
             return true;
         }
-        if (!reader.Read(maestro_buf)) return false;
+        if (!reader->Read(maestro_buf)) return false;
         converter.ConvertToOE(mol, maestro_buf);
         return true;
     }
@@ -252,6 +273,7 @@ struct MaestroReader::Impl {
     }
 
     bool Read(OEChem::OEMol& mol) {
+        if (closed) return false;
         RethrowPendingError();
         if (!conf_test->HasCompareMols()) {
             return NextBlock(mol);
@@ -289,6 +311,7 @@ struct MaestroReader::Impl {
     }
 
     bool Read(OEChem::OEMolBase& mol) {
+        if (closed) return false;
         RethrowPendingError();
         // A block a grouped Read(OEMol&) read ahead is the next one in the file.
         if (has_pending) {
@@ -340,6 +363,11 @@ MaestroReader& MaestroReader::operator=(MaestroReader&&) noexcept = default;
 bool MaestroReader::Read(OEChem::OEMol& mol) { return pimpl_->Read(mol); }
 
 bool MaestroReader::Read(OEChem::OEMolBase& mol) { return pimpl_->Read(mol); }
+
+void MaestroReader::Close() noexcept {
+    // A moved-from reader has nothing to close.
+    if (pimpl_) pimpl_->Close();
+}
 
 ReadResult MaestroReader::TryRead(OEChem::OEMol& mol) {
     return pimpl_->TryRead<OEChem::OEMol>(mol);

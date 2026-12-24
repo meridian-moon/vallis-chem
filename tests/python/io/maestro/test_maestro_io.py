@@ -120,7 +120,7 @@ def test_path_objects_are_accepted(data_dir, tmp_path):
     out = tmp_path / "written.mae"
     with io.MaestroWriter(out) as writer:
         assert writer.write(mol)
-    with io.MaestroWriter(out, config_or_mode=None) as writer:
+    with io.MaestroWriter(out, config=None, mode=None) as writer:
         assert writer.write(mol)
     assert len(list(io.MaestroReader(out))) == 1
     appended = tmp_path / "written_by_function.mae"
@@ -186,13 +186,37 @@ def test_writer_takes_a_write_mode_or_a_config(tmp_path):
     with io.MaestroWriter(path, maestro.WriterConfig(maestro.TAG_ALL, maestro.WRITE_APPEND)) as w:
         w.write(mol)
     mol.SetTitle("third")
-    with io.MaestroWriter(path, config_or_mode=maestro.WRITE_APPEND) as w:
+    with io.MaestroWriter(path, mode=maestro.WRITE_APPEND) as w:
         w.write(mol)
     mol.SetTitle("fourth")
     append = maestro.WriterConfig(maestro.TAG_ALL, maestro.WRITE_APPEND)
-    with io.MaestroWriter(path, config_or_mode=append) as w:
+    with io.MaestroWriter(path, config=append) as w:
         w.write(mol)
-    assert [m.GetTitle() for m in io.MaestroReader(path)] == ["first", "second", "third", "fourth"]
+    mol.SetTitle("fifth")
+    with io.MaestroWriter(destination=path, config=None, mode=maestro.WRITE_APPEND) as w:
+        w.write(mol)
+    titles = [m.GetTitle() for m in io.MaestroReader(path)]
+    assert titles == ["first", "second", "third", "fourth", "fifth"]
+
+
+def test_writer_rejects_both_config_and_mode(tmp_path):
+    path = tmp_path / "both.mae"
+    with pytest.raises(TypeError):
+        io.MaestroWriter(path, config=maestro.WriterConfig(), mode=maestro.WRITE_CREATE)
+    with pytest.raises(TypeError):
+        io.MaestroWriter(path, maestro.WriterConfig(), mode=maestro.WRITE_CREATE)
+    with pytest.raises(TypeError):
+        io.MaestroWriter(path, config_or_mode=maestro.WRITE_CREATE)
+    assert not path.exists()
+
+
+def test_writer_and_reader_docstrings_name_python_parameters():
+    init_doc = io.MaestroWriter.__init__.__doc__
+    for name in ("destination", "config", "mode"):
+        assert f":param {name}:" in init_doc
+    assert ":param ofs:" not in init_doc
+    assert io.MaestroReader.close.__doc__
+    assert ":param" not in io.MaestroReader.close.__doc__
 
 
 def test_missing_file_raises_file_error(tmp_path):
@@ -220,13 +244,17 @@ def test_invalid_bond_index_raises_format_error(data_dir):
         next(reader)
 
 
-def test_breaking_out_of_threaded_iteration_shuts_down(data_dir, tmp_path):
+def _write_many(data_dir, path):
     with io.read(str(data_dir / "simple.mae")) as reader:
         mol = next(reader)
-    path = tmp_path / "many.mae"
     with io.MaestroWriter(str(path)) as writer:
         for _ in range(100):
             assert writer.write(mol)
+
+
+def test_breaking_out_of_threaded_iteration_shuts_down(data_dir, tmp_path):
+    path = tmp_path / "many.mae"
+    _write_many(data_dir, path)
 
     # Far more CT blocks than the reader's queues hold, so its threads are blocked
     # on a full queue when the reader is dropped; destroying it must stop and join them.
@@ -254,6 +282,68 @@ def test_breaking_out_of_threaded_iteration_shuts_down(data_dir, tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "done"
+
+
+def test_closing_threaded_reader_after_break_shuts_down(data_dir, tmp_path):
+    path = tmp_path / "many.mae"
+    _write_many(data_dir, path)
+
+    # As above, but close() must stop and join the threads while the reader lives on.
+    script = textwrap.dedent(
+        """
+        import sys
+        from openeye import oechem
+        from vallis.chem import io
+        from vallis.chem.io import maestro
+
+        cfg = maestro.ReaderConfig()
+        cfg.set_num_threads(4)
+        reader = io.MaestroReader(sys.argv[1], cfg)
+        for mol in reader:
+            break
+        reader.close()
+        assert reader.read(oechem.OEGraphMol()) is False
+        assert list(reader) == []
+        print("done")
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(path)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "done"
+
+
+def test_reader_close_ends_reading(data_dir):
+    for num_threads in (1, 4):
+        cfg = maestro.ReaderConfig()
+        cfg.set_num_threads(num_threads)
+        reader = io.MaestroReader(data_dir / "multi.mae", cfg)
+        assert reader.read(oechem.OEGraphMol())
+        reader.close()
+        assert reader.read(oechem.OEGraphMol()) is False
+        assert reader.read(oechem.OEMol()) is False
+        with pytest.raises(StopIteration):
+            next(reader)
+        assert "MaestroReader(" in repr(reader)
+
+
+def test_reader_close_twice_is_harmless(data_dir):
+    reader = io.MaestroReader(data_dir / "multi.mae")
+    reader.close()
+    reader.close()
+    assert list(reader) == []
+
+
+def test_with_block_closes_reader(data_dir):
+    with io.MaestroReader(data_dir / "multi.mae") as reader:
+        assert next(reader).GetTitle()
+    assert reader.read(oechem.OEGraphMol()) is False
+    assert list(reader) == []
 
 
 def test_design_unit_iteration_yields_new_design_units(data_dir):

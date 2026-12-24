@@ -323,6 +323,90 @@ TEST(MaestroReaderTest, AbandonedThreadedReaderShutsDown) {
     }
 }
 
+TEST(MaestroReaderTest, CloseMidThreadedReadShutsDown) {
+    // As in AbandonedThreadedReaderShutsDown, the producer and workers are blocked on
+    // full queues when Close runs. A missed wake-up hangs here.
+    const ScopedTestDir tmp("vallis_maestro_reader_");
+    const auto ethanol = read_first(data_path("simple.mae"));
+    const auto path = tmp.File("many.mae");
+    {
+        MaestroWriter writer(path);
+        for (int i = 0; i < 100; ++i) {
+            ASSERT_TRUE(writer.Write(ethanol));
+        }
+        writer.Close();
+    }
+
+    ReaderConfig cfg;
+    cfg.SetNumThreads(4);
+    ReaderConfig sequential;
+    sequential.SetNumThreads(1);
+    for (int round = 0; round < 3; ++round) {
+        MaestroReader reader(path, cfg);
+        OEChem::OEMol mol;
+        if (round > 0) {
+            ASSERT_TRUE(reader.Read(mol));
+        }
+        if (round == 2) {
+            MaestroReader pass(path, sequential);
+            while (pass.Read(mol)) {
+            }
+        }
+        reader.Close();
+        EXPECT_FALSE(reader.Read(mol));
+        EXPECT_EQ(reader.GetConfig().GetNumThreads(), 4U);
+    }
+}
+
+TEST(MaestroReaderTest, CloseTwiceIsHarmless) {
+    for (const unsigned int num_threads : {1U, 4U}) {
+        SCOPED_TRACE("num_threads " + std::to_string(num_threads));
+        ReaderConfig cfg;
+        cfg.SetNumThreads(num_threads);
+        MaestroReader reader(data_path("multi.mae"), cfg);
+        reader.Close();
+        reader.Close();
+        OEChem::OEMol mol;
+        EXPECT_FALSE(reader.Read(mol));
+    }
+}
+
+TEST(MaestroReaderTest, ReadAfterCloseReportsEndOfInput) {
+    for (const unsigned int num_threads : {1U, 4U}) {
+        SCOPED_TRACE("num_threads " + std::to_string(num_threads));
+        ReaderConfig cfg;
+        cfg.SetNumThreads(num_threads);
+        cfg.SetConfTest(oechem::CONF_TEST_ISOMERIC);
+        MaestroReader reader(data_path("multi.mae"), cfg);
+        OEChem::OEMol mol;
+        ASSERT_TRUE(reader.Read(mol));
+        reader.Close();
+        EXPECT_FALSE(reader.Read(mol));
+        OEChem::OEGraphMol graph;
+        EXPECT_FALSE(reader.Read(static_cast<OEChem::OEMolBase&>(graph)));
+        EXPECT_EQ(reader.TryRead(mol).status, ReadStatus::EndOfStream);
+        EXPECT_EQ(reader.TryRead(static_cast<OEChem::OEMolBase&>(graph)).status,
+                  ReadStatus::EndOfStream);
+    }
+}
+
+TEST(MaestroReaderTest, CloseDropsHeldReadAheadError) {
+    // The grouped read holds block 1's parse error for the next read; Close discards it.
+    for (const unsigned int num_threads : {1U, 4U}) {
+        SCOPED_TRACE("num_threads " + std::to_string(num_threads));
+        ReaderConfig cfg;
+        cfg.SetNumThreads(num_threads);
+        cfg.SetConfTest(oechem::CONF_TEST_ISOMERIC);
+        MaestroReader reader(data_path("corrupt_second_ct.mae"), cfg);
+        OEChem::OEMol mol;
+        ASSERT_TRUE(reader.Read(mol));
+        EXPECT_STREQ(mol.GetTitle(), "Ethanol");
+        reader.Close();
+        EXPECT_NO_THROW(EXPECT_FALSE(reader.Read(mol)));
+        EXPECT_EQ(reader.TryRead(mol).status, ReadStatus::EndOfStream);
+    }
+}
+
 TEST(MaestroReaderTest, EveryOneCallOverloadCompilesAndWorks) {
     const ScopedTestDir tmp("vallis_maestro_reader_");
     const std::string simple = data_path("simple.mae");

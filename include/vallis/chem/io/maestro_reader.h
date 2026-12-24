@@ -20,8 +20,8 @@ namespace vallis::chem::io {
 /// With the default, ``oechem::CONF_TEST_DEFAULT``, each CT block is its own molecule.
 ///
 /// With more than one thread in the config, a background thread parses CT blocks and
-/// worker threads convert them while the caller reads. Destroying the reader, at any
-/// point in the file, stops and joins those threads.
+/// worker threads convert them while the caller reads. Close or destroying the reader,
+/// at any point in the file, stops and joins those threads.
 ///
 /// Example::
 ///
@@ -90,6 +90,14 @@ public:
     /// :param mol: OEMolBase to populate. Untouched unless the status is Ok.
     /// :returns: Ok, EndOfStream, or RecordError with a diagnostic.
     ReadResult TryRead(OEChem::OEMolBase& mol);
+
+    /// Stops and joins the reader's threads and releases its input at once, without
+    /// waiting for the reader to be destroyed.
+    ///
+    /// Every later Read returns false and every later TryRead returns EndOfStream. An
+    /// error held back by a grouped read is discarded. A second call does nothing.
+    /// The configuration getters keep working.
+    void Close() noexcept;
 
     /// :returns: False, always. maeparser cannot resume after a failed CT block.
     [[nodiscard]] bool CanResynchronize() const;

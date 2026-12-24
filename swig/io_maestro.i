@@ -161,6 +161,7 @@ VALLIS_MAESTRO_SOURCE_ARGUMENTS(MaestroDesignUnitReader)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
+        self.close()
         return False
 
     def __repr__(self):
@@ -203,14 +204,29 @@ VALLIS_MAESTRO_SOURCE_ARGUMENTS(MaestroDesignUnitReader)
 %extend vallis::chem::io::MaestroWriter {
 %pythoncode %{
     # SWIG gives overloaded constructors no keyword arguments, so this
-    # wrapper adds the config_or_mode= keyword oemaestro accepted. The generated
-    # constructor still converts the arguments and keeps the source alive.
+    # wrapper adds the config= and mode= keywords oemaestro's Python writer
+    # took. The C++ overloads take one or the other as the second argument, so a
+    # positional second argument may be either. The generated constructor still
+    # converts the arguments and keeps the destination alive.
     _swig_init = __init__
 
-    def __init__(self, destination, config_or_mode=None):
-        self._swig_init(destination, config_or_mode)
+    def __init__(self, destination, config=None, mode=None):
+        """Open a writer for a Maestro file or stream.
 
-    __init__.__doc__ = _swig_init.__doc__
+        A ``.mae.gz`` or ``.maegz`` name (any letter case) writes gzip.
+
+        :param destination: Output path (``str`` or ``os.PathLike``), or an open
+            ``oechem.oeofstream``, which must stay open until the writer is closed.
+        :param config: A ``maestro.WriterConfig`` (tag format and write mode). As a
+            positional argument, a ``maestro.WRITE_*`` mode is accepted too.
+        :param mode: ``maestro.WRITE_CREATE`` (the default) or ``maestro.WRITE_APPEND``.
+        :raises TypeError: If both ``config`` and ``mode`` are given.
+        :raises Error: If the mode is ``WRITE_APPEND`` and the name is a gzip name.
+        :raises FileError: If the file cannot be opened or the stream is not open.
+        """
+        if config is not None and mode is not None:
+            raise TypeError("MaestroWriter takes config or mode, not both")
+        self._swig_init(destination, mode if config is None else config)
 
     def __enter__(self):
         return self

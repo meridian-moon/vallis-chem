@@ -54,10 +54,8 @@ Python:
 - `MaestroReader.read(oechem.OEMol())` groups conformers when the config has a
   conformer test; oemaestro's `read()` always read one CT block and only
   iteration grouped.
-- `MaestroReader` has no `close()`; drop the reader to release the file.
-- `MaestroWriter` takes its config or write mode as `config_or_mode=`;
-  oemaestro's `config=` and `mode=` keywords are not accepted. The writer's and
-  `write_maestro`'s first argument is `destination`, not `source`.
+- The first argument of `MaestroWriter` and `write_maestro` is `destination`,
+  not `source`.
 - `__version__` and `__version_info__` are `vallis.chem.__version__` and
   `vallis.chem.__version_info__`.
 
@@ -82,6 +80,8 @@ C++:
   `CtWriter`; `MolConverter` is `Converter`; the stream adapters, gzip streams,
   `BoundedQueue`, `default_num_threads` and the residue classifier moved there
   too.
+- `MaestroReader::Close` is new. It stops the reader's threads and releases its
+  input before the reader is destroyed, as Python's `close()` did.
 - The oeio plugin classes `MaestroFormatHandler`, `MaestroMolSource` and
   `MaestroMolSink` are `io::builtin::MaestroHandler`, `MaestroSource` and
   `MaestroSink`.
