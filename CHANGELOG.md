@@ -106,6 +106,10 @@
 
 ### Changed
 
+- `vallis.chem.health.view.show_3d` shows every alternate location the molecule
+  holds and draws findings on each, where it used to warn that atoms outside
+  conformer `A` were not drawn. The `view` extra now needs cnotebook 5.3 or
+  newer.
 - `AnnotationSet` queries that name only `tags_any` read the tag index instead
   of scanning every annotation, and residue-range and reference-range lookups
   group ranges by length, so one chain-wide region no longer makes every

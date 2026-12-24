@@ -429,8 +429,8 @@ written file by severity. The generic data tags are visible to
 libraries, as it always is here.
 
 The optional `vallis.chem.health.view` module draws findings in cnotebook's
-3D viewer and in OEDepict depictions. It needs cnotebook, which the `view`
-extra installs:
+3D viewer and in OEDepict depictions. It needs cnotebook 5.3 or newer, which
+the `view` extra installs:
 
 ```bash
 uv pip install "vallis-chem[view]"
@@ -443,6 +443,10 @@ view.show_3d(mol, result)                  # C3D viewer, coloured by severity
 view.depict_2d(ligand, ligand_result)      # OE2DMolDisplay with highlights
 view.depict_2d(complex_mol, result, residue=("A", 201))
 ```
+
+`show_3d` shows every alternate location the molecule holds. OEChem keeps one
+location per atom when it reads a PDB file unless the input flavor includes
+`OEIFlavor_PDB_ALTLOC`.
 
 ## fingerprint
 

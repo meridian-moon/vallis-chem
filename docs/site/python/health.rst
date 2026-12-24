@@ -50,7 +50,8 @@ to its B-factor and to generic data:
    oechem.OEWriteMolecule(oechem.oemolostream("annotated.pdb"), mol)
 
 The optional ``vallis.chem.health.view`` module draws findings in cnotebook. It
-needs the ``view`` extra: ``uv pip install "vallis-chem[view]"``.
+needs the ``view`` extra: ``uv pip install "vallis-chem[view]"``. ``show_3d``
+shows every alternate location the molecule holds.
 
 Constants
 ---------
