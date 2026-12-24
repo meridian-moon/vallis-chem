@@ -5,8 +5,10 @@
 #include "vallis/chem/annotation/registry.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <iterator>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <unordered_set>
@@ -241,6 +243,33 @@ void AnnotationSet::TruncateReferencesAndMaps(std::size_t reference_count,
     }
     references_.erase(references_.begin() + static_cast<std::ptrdiff_t>(reference_count),
                       references_.end());
+}
+
+AnnotationSet AnnotationSet::CopyWith(std::vector<Annotation> annotations,
+                                      std::vector<SequenceMap> maps) const {
+    assert(annotations.size() == annotations_.size() && maps.size() == sequence_maps_.size());
+    for (const Annotation& annotation : annotations) {
+        KindRegistry::Instance().Validate(annotation);
+    }
+    // The index is built once from the new annotations. Copying the set and calling Replace for
+    // each annotation would shift the posting list of a common kind once per annotation.
+    AnnotationSet copy;
+    copy.index_ = std::make_unique<SetIndex>();
+    copy.index_->AddAll(annotations, 0);
+    copy.serials_.resize(annotations.size());
+    std::iota(copy.serials_.begin(), copy.serials_.end(), std::size_t{0});
+    copy.next_serial_ = annotations.size();
+    copy.annotations_ = std::move(annotations);
+    copy.positions_ = positions_;
+    copy.next_id_ = next_id_;
+    copy.references_ = references_;
+    copy.reference_positions_ = reference_positions_;
+    for (SequenceMap& map : maps) {
+        map.Recompute(references_[reference_positions_.at(map.GetReferenceId())]);
+    }
+    copy.sequence_maps_ = std::move(maps);
+    copy.sequence_maps_by_chain_ = sequence_maps_by_chain_;
+    return copy;
 }
 
 void AnnotationSet::Merge(const AnnotationSet& other) {

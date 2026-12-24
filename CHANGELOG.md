@@ -10,6 +10,11 @@
   of a residue of the molecule, and `Place` also that of a residue the molecule
   lacks, from its neighbors in the chain. In Python the old key of a
   `RenumberedResidue` is `from_`.
+- `annotation::renumber_residues` (`vallis.chem.annotation.renumber_residues`)
+  returns a copy of an `AnnotationSet` with the residues of its targets and
+  sequence maps replaced through a `ResidueRenumbering`. It throws
+  `std::invalid_argument` (`ValueError`), naming the annotation or the map, when
+  one would no longer point at the same residues.
 
 ## 0.7.0
 

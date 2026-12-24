@@ -3,6 +3,11 @@
 Importing this module first imports the parent package, :mod:`vallis.chem`,
 which prepares the OpenEye runtime before the ``_annotation`` extension
 loads.
+
+:func:`renumber_residues` returns a copy of a set for a molecule whose residues
+were renumbered, from a :class:`vallis.chem.hierarchy.ResidueRenumbering`. It
+raises :class:`ValueError` when an annotation or a sequence map would no longer
+point at the same residues.
 """
 
 from typing import Any
@@ -175,6 +180,7 @@ from vallis.chem._annotation import (
     mirror_to_atoms,
     prosite_to_regex,
     read_json,
+    renumber_residues,
     residue_key_of,
     resolve,
     sequence_map_from_pairs,
@@ -395,6 +401,7 @@ __all__ = [
     "prosite_to_regex",
     "read_json",
     "register_kind_class",
+    "renumber_residues",
     "residue_key_of",
     "residue_order",
     "resolve",

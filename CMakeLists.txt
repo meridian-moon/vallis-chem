@@ -420,6 +420,7 @@ set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/kinds/variant.cpp
     src/annotation/motifs.cpp
     src/annotation/registry.cpp
+    src/annotation/renumber.cpp
     src/annotation/resolve.cpp
     src/annotation/sequence_map.cpp
     src/annotation/set_index.cpp
