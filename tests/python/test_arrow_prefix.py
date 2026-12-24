@@ -109,9 +109,9 @@ class Consumer:
     def stamp(self, step: str) -> Path:
         """Return the stamp ExternalProject leaves when ``step`` is done."""
         stamps = self.root / "b" / "_deps" / "arrow" / "src" / "vallis_arrow_ep-stamp"
-        name = f"vallis_arrow_ep-{step}"
         # A multi-config generator puts its stamps in a directory per configuration.
-        return next(stamps.glob(f"*/{name}"), stamps / name)
+        per_config = stamps / "Debug"
+        return (per_config if per_config.is_dir() else stamps) / f"vallis_arrow_ep-{step}"
 
     def install_fake_arrow(self) -> None:
         """Fill the prefix with what the pinned version's build would install."""
