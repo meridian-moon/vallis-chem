@@ -1195,6 +1195,8 @@ Correction (2026-12-24), decision 37 (Docs site lives in `docs/site/`), Task 42:
 - [ ] **Step 3: Render check**: `grep -c 'class="py class"' docs/site/_build/html/python/*.html` shows at least one documented class on every module page whose module defines classes.
 - [ ] **Step 4: Commit** — `docs: add Python API pages for every vallis.chem module`
 
+Correction (2026-12-24), Task 43: with `:undoc-members:` off, a class without a docstring would be missing from its page, and 28 public classes had none, `descriptor.Batch` and `descriptor.Calculator` among them. The task gives them class docstrings in `swig/*.i`. Annotation's `*Vector` containers stay off the pages, and so do methods without a docstring. It also rewraps the quoted error messages in six headers that rendered as broken paragraphs in the C++ pages.
+
 ## Stage 10: Every alternate location in 3D
 
 ### Task 44: 3dmol-js-gui loads every alternate location on request

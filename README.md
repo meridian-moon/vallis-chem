@@ -396,7 +396,7 @@ Every finding says what it refers to and why each atom is listed.
 `AtomRole_SUBJECT` for an atom at fault, `AtomRole_CONTEXT` for an atom that
 locates the problem without being at fault, and `AtomRole_PARTNER` for the
 nearest candidate partner of an atom. Atom references also carry `alt_loc`.
-The JSON report (schema version 2) has the same fields.
+The JSON report (schema version 3) has the same fields.
 
 `FindingIndex` collects the findings of a result tree and looks them up by
 location:
