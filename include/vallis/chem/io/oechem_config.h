@@ -18,6 +18,11 @@ constexpr unsigned int CONF_TEST_ABS_CANONICAL = 4; ///< OEAbsCanonicalConfTest
 
 /// \brief Configuration for OEChem-based molecule readers.
 struct ReaderConfig {
+    /// Declared so that the struct is not an aggregate. The removed num_threads
+    /// was the fourth member, and an old brace list of four values would
+    /// otherwise set conf_test.
+    ReaderConfig() = default;
+
     /// The file format constant (e.g., OEFormat::SDF). 0 means auto-detect.
     unsigned int format = 0;
 

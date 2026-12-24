@@ -9,10 +9,10 @@
 - `io::oechem::ReaderConfig::num_threads` and `WriterConfig::num_threads`
   (`vallis.chem.io.ReaderConfig.num_threads` and
   `io.WriterConfig.num_threads` in Python) are removed. The OEChem handler never
-  read them; reading and writing are single-threaded as before. Two old uses give
-  no error: Python still accepts `config.num_threads = 4` and ignores it, and a
-  C++ `ReaderConfig` initialized by position now puts its fourth value in
-  `conf_test`.
+  read them; reading and writing are single-threaded as before. In C++,
+  `ReaderConfig` can no longer be initialized with values in braces, neither by
+  position nor by member name; set the members by name after construction.
+  Python still accepts `config.num_threads = 4` and ignores it, with no error.
 - The `iterator`, `begin`, `end`, `rbegin`, `rend`, `insert` and `erase`
   wrappers are gone from the SWIG vector classes of `_io`, `_health`,
   `_annotation` and `_select` (such as `StringVector.iterator`), which held a
