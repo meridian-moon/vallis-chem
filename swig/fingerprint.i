@@ -381,6 +381,53 @@ VALLIS_IDENTITY_OUT
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::CountSpec;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseCount64;
 %ignore vallis::chem::fingerprint::TopologicalTorsionGenerator::SparseCount64Spec;
+// The headers describe C++ copies of a batch, which share storage and then
+// change separately. copy.copy() in Python makes a second proxy of one batch.
+%feature("docstring") vallis::chem::fingerprint::Batch "
+Contiguous row-major storage for dense binary fingerprints.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+%feature("docstring") vallis::chem::fingerprint::SparseBatch "
+Contiguous sparse binary fingerprint batch.
+
+Rows are stored in CSR-like form. ``row_offsets[row]`` and
+``row_offsets[row + 1]`` bound each row in the flattened index array.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+%feature("docstring") vallis::chem::fingerprint::CountBatch "
+Contiguous sparse counted fingerprint batch.
+
+Rows are stored in CSR-like form. ``row_offsets[row]`` and
+``row_offsets[row + 1]`` bound each row in the flattened index and count
+arrays.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+%feature("docstring") vallis::chem::fingerprint::CountBatch64 "
+Contiguous sparse counted fingerprint batch with 64-bit indices.
+
+Holds ``CountFingerprint64`` rows: the unfolded counts of a method whose own
+feature identifiers exceed 32 bits, as topological torsions' do. ``CountBatch``
+holds folded counts and the unfolded counts of the methods with 32-bit
+identifiers.
+
+Rows are stored in CSR-like form. ``row_offsets[row]`` and
+``row_offsets[row + 1]`` bound each row in the flattened index and count
+arrays.
+
+A numpy view or an Arrow export keeps the rows it was made from when the
+batch grows.
+"
+// SWIG would put the \endcond before this class into its docstring.
+%feature("docstring") vallis::chem::fingerprint::MappedFingerprint "
+Dense binary Morgan fingerprint plus separate environment mappings.
+"
+
 %include "vallis/chem/fingerprint/generator.h"
 
 %include "vallis/chem/fingerprint/batch.h"

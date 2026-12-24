@@ -75,6 +75,8 @@
 
 ### Added
 
+- A documentation site in `docs/site`, built with Sphinx, with the C++ API
+  reference and a page for each Python module. `make -C docs/site html` builds it.
 - `descriptor.Batch.column_names`, the column names in schema order (empty
   for a batch without a schema), as the kallisto classes have.
 - The C++ molecule-list overloads of `Calculator::CalculateBatch`,

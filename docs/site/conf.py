@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 import os
 import re
 import shutil
@@ -129,6 +130,36 @@ autodoc_default_options = {
 # The other choice links to the source SWIG generates.
 viewcode_follow_imported_members = False
 
+# SWIG gives a class with several constructors the signature (*args). These are the
+# forms it takes, by position only, with the parameter names of the C++ headers.
+OVERLOADED_CONSTRUCTORS = {
+    "health.AtomIntegrityAssessment": ["(options=AtomIntegrityOptions(), /)"],
+    "health.ClashAssessment": ["(options=ClashOptions(), /)"],
+    "health.LigandBondLengthAssessment": ["(options=LigandBondLengthOptions(), /)"],
+    "health.LigandPlanarityAssessment": ["(options=LigandPlanarityOptions(), /)"],
+    "select.Selection": ["()", "(other, /)"],
+    "select.Selector": ["()", "(name, residue_number, chain, insert_code=' ', /)"],
+    "annotation.Annotation": ["()", "(kind, /)", "(other, /)"],
+    "annotation.AnnotationSet": ["()", "(other, /)"],
+    "annotation.SequenceMap": ["()", "(reference_id, chain, component, runs, residues, /)"],
+    "fingerprint.Batch": ["()", "(spec, /)"],
+    "fingerprint.SparseBatch": ["()", "(spec, /)"],
+    "fingerprint.CountBatch": ["()", "(spec, /)"],
+    "fingerprint.CountBatch64": ["()", "(spec, /)"],
+    "fingerprint.Fingerprint": ["()", "(spec, /)", "(spec, words, /)"],
+    "fingerprint.SparseFingerprint": ["()", "(spec, /)", "(spec, indices, /)"],
+    "fingerprint.CountFingerprint": ["()", "(spec, /)", "(spec, indices, counts, /)"],
+    "fingerprint.CountFingerprint64": ["()", "(spec, /)", "(spec, indices, counts, /)"],
+    "fingerprint.BitEnvironment": ["()", "(atom_id, radius, /)"],
+    "fingerprint.MappedFingerprint": ["()", "(fingerprint, mapping, /)"],
+    "fingerprint.MappedSparseFingerprint": ["()", "(fingerprint, mapping, /)"],
+    "fingerprint.MappedCountFingerprint": ["()", "(fingerprint, mapping, /)"],
+    "fingerprint.MappedSparseCountFingerprint": ["()", "(fingerprint, mapping, /)"],
+    "descriptor.RowBuilder": ["(schema, available_prerequisites=PREREQUISITE_ALL, /)"],
+    "descriptor.SourceEntry": ["(source, /)", "(source, selection, /)"],
+}
+VARIADIC = (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+
 # -- HTML output ---------------------------------------------------------------
 
 html_theme = "sphinx_rtd_theme"
@@ -234,7 +265,7 @@ def tidy_swig_docstring(
     lines[:] = tidied
 
 
-def drop_placeholder_signature(
+def show_constructor_signature(
     app: Sphinx,
     what: str,
     name: str,
@@ -243,7 +274,7 @@ def drop_placeholder_signature(
     signature: str | None,
     return_annotation: str | None,
 ) -> tuple[str, str | None] | None:
-    """Show no signature for a class that Python cannot construct.
+    """Show how Python constructs a class, or no signature when it cannot.
 
     :param app: The Sphinx application.
     :param what: The kind of object.
@@ -254,13 +285,30 @@ def drop_placeholder_signature(
     :param return_annotation: The return annotation autodoc found.
     :returns: The signature and return annotation to show, or None to keep them.
     """
-    # SWIG gives such a class an __init__(self, *args, **kwargs) that always raises. An
-    # enum's own signature, (*values), says as little.
-    if what == "class" and re.fullmatch(
-        r"\(\*args(: [\w.~]+)?, \*\*kwargs(: [\w.~]+)?\)|\(\*values\)", signature or ""
-    ):
+    if what != "class" or not re.match(r"\(\*(args|values)\b", signature or ""):
+        return None
+    if signature == "(*args)":
+        forms = OVERLOADED_CONSTRUCTORS.get(name.removeprefix("vallis.chem."))
+        if forms is None:
+            logger.warning("%s: add its constructors to OVERLOADED_CONSTRUCTORS in conf.py", name)
+            return None
+        # autodoc writes one signature per line.
+        return "\n".join(forms), return_annotation
+
+    # autodoc reads __new__ first, and that of the select predicates takes anything;
+    # inspect finds the parameters of their __init__.
+    found = inspect.signature(obj)
+    parameters = [
+        parameter.replace(annotation=inspect.Parameter.empty)
+        for parameter in found.parameters.values()
+    ]
+    # SWIG gives a class that Python cannot construct an __init__(self, *args, **kwargs)
+    # that always raises. An enum's own signature, (*values), says as little.
+    if all(parameter.kind in VARIADIC for parameter in parameters):
         return "", return_annotation
-    return None
+    text = str(inspect.Signature(parameters))
+    # A default that is a private sentinel object only means "not given".
+    return re.sub(r"<object object at \w+>", "...", text), return_annotation
 
 
 def show_public_bases(app: Sphinx, name: str, obj: Any, options: Any, bases: list[Any]) -> None:
@@ -294,7 +342,7 @@ def setup(app: Sphinx) -> None:
     # Before sphinx_autodoc_typehints, whose handlers have the default priority of 500.
     app.connect("autodoc-process-docstring", tidy_swig_docstring, priority=400)
     app.connect("autodoc-process-bases", show_public_bases, priority=400)
-    app.connect("autodoc-process-signature", drop_placeholder_signature, priority=400)
+    app.connect("autodoc-process-signature", show_constructor_signature, priority=400)
     app.connect("source-read", render_cpp_index)
     app.connect("source-read", repair_exhale_page)
     app.connect("source-read", warn_private_type)

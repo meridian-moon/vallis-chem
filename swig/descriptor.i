@@ -631,8 +631,10 @@ struct Spec {
 /// A schema-backed row holds one value per column of its schema, any of which
 /// may be missing. A counted-key row, which ``morgan``, ``atom_pair`` and
 /// ``topological_torsion`` return, holds sorted keys with a count for each,
-/// and a ``Spec`` in place of a schema. The attributes of one form raise
-/// ``TypeError`` on the other.
+/// and a ``Spec`` in place of a schema. The properties of one form raise
+/// ``TypeError`` on the other, except ``row_id``, which is empty on a
+/// counted-key row. There ``has`` returns ``False``, and ``value``, ``bool``,
+/// ``int``, ``float`` and ``string`` raise ``ValueError``.
 class Row {
 public:
     Row(std::shared_ptr<const vallis::chem::descriptor::Schema> schema,
@@ -750,11 +752,15 @@ struct NumericMatrix {
 ///
 /// A schema-backed batch stores one typed column per definition. A
 /// counted-key batch stores the keys and counts of all its rows one after
-/// another, with ``offsets`` marking where each row starts. The attributes of
-/// one form raise ``TypeError`` on the other.
+/// another, with ``offsets`` marking where each row starts.
 ///
-/// A copy shares the batch's storage until one of the two is changed, so a
-/// numpy view or an Arrow export keeps the rows it was made from.
+/// The properties and methods of one form raise ``TypeError`` on the other,
+/// with these exceptions. On a counted-key batch ``column_names`` is empty, and
+/// an Arrow export raises ``ValueError``. On a schema-backed batch
+/// ``row_offset`` and ``row_entry_count`` raise ``ValueError``.
+///
+/// A numpy view or an Arrow export keeps the rows it was made from when the
+/// batch grows.
 class Batch {
 public:
     static vallis::chem::descriptor::Batch
@@ -796,11 +802,13 @@ public:
     /// \brief Return where a row's keys start in a counted-key batch.
     ///
     /// \param row Row position; the number of rows gives the end of the last row.
+    /// \throws ValueError: When the batch has a schema.
     /// \throws RuntimeError: When the row is out of range.
     std::uint64_t RowOffset(std::size_t row) const;
     /// \brief Return the number of keys in one row of a counted-key batch.
     ///
     /// \param row Row position.
+    /// \throws ValueError: When the batch has a schema.
     /// \throws RuntimeError: When the row is out of range.
     std::size_t RowEntryCount(std::size_t row) const;
     const std::vector<std::string>& StringKeys() const;
