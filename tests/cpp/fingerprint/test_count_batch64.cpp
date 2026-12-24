@@ -168,7 +168,7 @@ TEST(CountBatch64Test, CopiesShareStorageUntilOneIsModified) {
 
     CountBatch64 target = std::move(copy);
     EXPECT_EQ(target.Size(), 2u);
-    // A moved-from batch reads as empty and takes rows again.
+    // A moved-from batch reads as empty.
     // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
     EXPECT_EQ(copy.Size(), 0u);
 }
