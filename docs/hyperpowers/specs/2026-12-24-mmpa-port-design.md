@@ -536,7 +536,10 @@ Python loop records its own before-and-after timing in its commit message.
 - `rg -i 'oemmpa'` over `include`, `src`, `swig`, `python`, `scripts`,
   `tests` and `benchmarks` finds only the `oemmpa_schema_version` column, its
   comment, the import commit's fixture provenance, the oemmpa 6.0.0 store
-  fixture, `check_store_compat.py` and `compare_oemmpa.py`. The same paths
+  fixture and its test, `check_store_compat.py`, `compare_oemmpa.py`, and the
+  migration tooling that has to name its source: the inventory generator and
+  its completeness test, the disposition test's baseline file names, and the
+  two generators of the statistics and quantile reference values. The same paths
   contain no `/Users/` path and not the value of `PROPRIETARY_TOKEN` in
   oemmpa's `benchmarks/corpus.py`.
 - The performance comparison passes.
