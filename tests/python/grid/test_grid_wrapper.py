@@ -210,3 +210,16 @@ def test_interpolate_density_periodic_batch_rejects_short_points():
         grid.interpolate_density_periodic_batch(skew_grid, [], 1, 9.0, 9.0, 9.0)
     with pytest.raises(grid.GridError):
         grid.interpolate_density_periodic_batch(skew_grid, [1.0, 2.0, 3.0, 4.0], 1, 9.0, 9.0, 9.0)
+
+
+def test_symop_vector_elements_survive_growth() -> None:
+    ops = grid.SymOpVector()
+    for op in grid.parse_symops("x+1/2,y,-z\n-x,y+1/4,z"):
+        ops.append(op)
+    held = [*list(ops), ops[0]]
+    before = [(tuple(op.R), tuple(op.t)) for op in held]
+
+    for _ in range(2000):
+        ops.append(grid.SymOp())
+
+    assert [(tuple(op.R), tuple(op.t)) for op in held] == before

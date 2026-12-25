@@ -254,6 +254,13 @@ namespace vallis::chem::grid {
 struct SymOp;
 }
 
+// SymOpVector element access yields a const reference into the vector, which a
+// later append can free. Return a copy; this must precede the %template line.
+%typemap(out) const vallis::chem::grid::SymOp& {
+    $result = SWIG_NewPointerObj(new vallis::chem::grid::SymOp(*$1),
+                                 $descriptor(vallis::chem::grid::SymOp*), SWIG_POINTER_OWN);
+}
+
 %template(DoubleVector) std::vector<double>;
 %template(UnsignedIntVector) std::vector<unsigned int>;
 %template(SymOpVector) std::vector<vallis::chem::grid::SymOp>;
