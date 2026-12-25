@@ -1,6 +1,6 @@
 #include "vallis/chem/mmpa/series_network.h"
 
-#include "thread_support.h"
+#include "thread_pool.h"
 
 #include <algorithm>
 #include <cmath>
@@ -140,7 +140,7 @@ SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profi
     // result does not depend on the thread count.
     const std::size_t count = eligible.size();
     std::vector<std::vector<Selection>> kept(count);
-    for_each_index<NetworkWorkerState>(
+    chem::detail::for_each_index<NetworkWorkerState>(
         count, request.threads, [&](std::size_t s, NetworkWorkerState& state) {
             if (state.counter.size() != count) {
                 state.counter.assign(count, 0U);

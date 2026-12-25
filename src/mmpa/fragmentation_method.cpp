@@ -1,6 +1,6 @@
 #include "vallis/chem/mmpa/fragmentation_method.h"
 
-#include "thread_support.h"
+#include "thread_pool.h"
 #include "vallis/chem/mmpa/error.h"
 #include "vallis/chem/mmpa/variable_fragment_metrics.h"
 
@@ -63,7 +63,7 @@ void FragmentationMethod::Analyze(unsigned int threads) {
         }
     }
 
-    ensure_thread_safe_mempool();
+    chem::detail::ensure_thread_safe_mempool();
 
     struct MoleculeResult {
         std::vector<Fragmentation> fragmentations;

@@ -15,7 +15,7 @@ add_executable(vallis_chem_mmpa_tests
     test_environment_fingerprint.cpp
     test_mcs_common.cpp
     test_memory_index.cpp
-    test_thread_support.cpp
+    test_thread_pool.cpp
     test_series.cpp
     test_series_network.cpp
     test_analyzer.cpp
@@ -23,11 +23,12 @@ add_executable(vallis_chem_mmpa_tests
     test_wizepairz.cpp
 )
 
-# Tests reach the private headers src/mmpa/thread_support.h and
-# src/mmpa/mcs_common.h by bare name.
+# Tests reach the private headers src/mmpa/mcs_common.h and
+# src/detail/thread_pool.h by bare name.
 target_include_directories(vallis_chem_mmpa_tests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/mmpa
+        ${PROJECT_SOURCE_DIR}/src/detail
 )
 
 target_compile_definitions(vallis_chem_mmpa_tests
@@ -56,6 +57,7 @@ set_target_properties(vallis_chem_mmpa_no_prefilter PROPERTIES POSITION_INDEPEND
 target_include_directories(vallis_chem_mmpa_no_prefilter
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/mmpa
+        ${PROJECT_SOURCE_DIR}/src/detail
 )
 target_compile_definitions(vallis_chem_mmpa_no_prefilter
     PRIVATE

@@ -346,6 +346,10 @@ set(VALLIS_CHEM_fingerprint_SOURCES
     src/detail/build_pipeline.cpp
     src/detail/identity.cpp
     src/detail/record_producer.cpp
+    # The thread pool's memory-pool switch stays out of mmpa's list, its only caller
+    # today, because tests/cpp/mmpa compiles that list a second time and the
+    # switch's std::once_flag must have one definition per process.
+    src/detail/thread_pool.cpp
 )
 
 # The Arrow sources (VALLIS_CHEM_<module>_ARROW_SOURCES) build separately;
@@ -476,7 +480,6 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/series_network.cpp
     src/mmpa/series_query.cpp
     src/mmpa/statistics.cpp
-    src/mmpa/thread_support.cpp
     src/mmpa/transform.cpp
     src/mmpa/transform_application.cpp
     src/mmpa/wize_pair_z_method.cpp
@@ -562,16 +565,17 @@ set_property(SOURCE ${VALLIS_CHEM_health_SOURCES} APPEND PROPERTY
 
 # oefp's private headers (thread_pool.h, linear_algebra.h) live in src/detail
 # and are included by bare name, as they were in oefp's src/. The same scoping
-# applies: only the modules imported from oefp see that directory.
+# applies: only the modules imported from oefp, and mmpa, whose ThreadSupport.h
+# merged into thread_pool.h, see that directory.
 set_property(SOURCE
     ${VALLIS_CHEM_fingerprint_SOURCES}
     ${VALLIS_CHEM_descriptor_SOURCES}
     ${VALLIS_CHEM_similarity_SOURCES}
+    ${VALLIS_CHEM_mmpa_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/detail")
 
-# oemmpa's ThreadSupport.h and MCSCommon.h became the private
-# src/mmpa/thread_support.h and src/mmpa/mcs_common.h, which are included by
-# bare name; only mmpa's sources (and its tests) see that directory.
+# oemmpa's MCSCommon.h became the private src/mmpa/mcs_common.h, which is
+# included by bare name; only mmpa's sources (and its tests) see that directory.
 set_property(SOURCE ${VALLIS_CHEM_mmpa_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/mmpa")
 

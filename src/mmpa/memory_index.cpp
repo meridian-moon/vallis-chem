@@ -1,7 +1,7 @@
 #include "vallis/chem/mmpa/memory_index.h"
 
 #include "mcs_common.h"
-#include "thread_support.h"
+#include "thread_pool.h"
 #include "vallis/chem/mmpa/error.h"
 #include "vallis/chem/mmpa/pair_scoring.h"
 #include "vallis/chem/mmpa/variable_fragment_metrics.h"
@@ -807,7 +807,7 @@ std::vector<MatchedPair> MemoryIndex::ComputePairs(const QueryOptions& options) 
     // `constants` list reproduces the serial pre-sort order however the workers
     // stole the constants, so the final std::sort keeps its near-sorted input.
     std::vector<std::vector<MatchedPair>> per_constant(constants.size());
-    for_each_index<VariableOrderKeyCache>(
+    chem::detail::for_each_index<VariableOrderKeyCache>(
         constants.size(), pair_thread_count_,
         [&](std::size_t i, VariableOrderKeyCache& order_key_cache) {
             process_constant(constants[i], order_key_cache, per_constant[i]);
@@ -997,7 +997,7 @@ std::vector<Series> MemoryIndex::ComputeSeries() const {
         }
     };
 
-    for_each_index<NoState>(constants.size(), pair_thread_count_, process_constant);
+    chem::detail::for_each_index<NoState>(constants.size(), pair_thread_count_, process_constant);
 
     std::vector<Series> series;
     for (std::vector<Series>& slot : per_constant) {

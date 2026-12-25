@@ -331,7 +331,7 @@ std::vector<MatchedPair> run_all_pairs(const std::vector<MoleculeRecord>& molecu
 } // namespace vallis::chem::mmpa::detail::mcs
 
 // Template implementation
-#include "thread_support.h"
+#include "thread_pool.h"
 
 #include <algorithm>
 #include <atomic>
@@ -358,7 +358,11 @@ std::vector<MatchedPair> run_all_pairs(const std::vector<MoleculeRecord>& molecu
         return pairs;
     }
 
-    ensure_thread_safe_mempool();
+    // This loop does not use chem::detail::for_each_index: each worker's sink must
+    // outlive the worker to be concatenated below, and for_each_index's per-worker
+    // State is destroyed inside its thread without knowing its worker number. A
+    // sink per index instead would cost one vector per molecule pair.
+    chem::detail::ensure_thread_safe_mempool();
 
     // Upper-triangular: (molecule_count * (molecule_count - 1)) / 2 pairs.
     const std::size_t total_pairs = (molecule_count * (molecule_count - 1)) / 2;

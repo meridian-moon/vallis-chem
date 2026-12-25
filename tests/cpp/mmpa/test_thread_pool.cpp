@@ -6,9 +6,9 @@
 #include <string>
 #include <vector>
 
-#include "thread_support.h"
+#include "thread_pool.h"
 
-namespace mmpa = vallis::chem::mmpa;
+namespace detail = vallis::chem::detail;
 
 namespace {
 
@@ -22,6 +22,8 @@ struct CountedState {
     std::size_t calls = 0;
 };
 
+struct NoState {};
+
 } // namespace
 
 TEST(ForEachIndex, VisitsEveryIndexExactlyOnceForEveryWorkerCount) {
@@ -29,11 +31,11 @@ TEST(ForEachIndex, VisitsEveryIndexExactlyOnceForEveryWorkerCount) {
          {std::size_t{0}, std::size_t{1}, std::size_t{7}, std::size_t{1000}}) {
         for (const unsigned int workers : {1U, 2U, 8U}) {
             std::vector<std::atomic<int>> visits(count);
-            mmpa::for_each_index<CountedState>(count, workers,
-                                               [&visits](std::size_t i, CountedState& state) {
-                                                   ++visits[i];
-                                                   ++state.calls;
-                                               });
+            detail::for_each_index<CountedState>(count, workers,
+                                                 [&visits](std::size_t i, CountedState& state) {
+                                                     ++visits[i];
+                                                     ++state.calls;
+                                                 });
             for (std::size_t i = 0; i < count; ++i) {
                 EXPECT_EQ(visits[i].load(), 1)
                     << "index " << i << " of " << count << ", " << workers << " workers";
@@ -46,8 +48,8 @@ TEST(ForEachIndex, ConstructsOneStatePerWorkerAndHandsItToEveryCall) {
     const auto run = [](std::size_t count, unsigned int workers) {
         state_constructions = 0;
         calls_seen_by_states = 0;
-        mmpa::for_each_index<CountedState>(count, workers,
-                                           [](std::size_t, CountedState& state) { ++state.calls; });
+        detail::for_each_index<CountedState>(
+            count, workers, [](std::size_t, CountedState& state) { ++state.calls; });
         EXPECT_EQ(calls_seen_by_states.load(), count)
             << count << " indices, " << workers << " workers";
         return state_constructions.load();
@@ -63,17 +65,40 @@ TEST(ForEachIndex, RethrowsAFailureOnceTheWorkersHaveStopped) {
     for (const unsigned int workers : {1U, 4U}) {
         std::atomic<std::size_t> visited{0};
         try {
-            mmpa::for_each_index<CountedState>(50, workers,
-                                               [&visited](std::size_t i, CountedState&) {
-                                                   ++visited;
-                                                   if (i == 7) {
-                                                       throw std::runtime_error("index 7 failed");
-                                                   }
-                                               });
+            detail::for_each_index<CountedState>(50, workers,
+                                                 [&visited](std::size_t i, CountedState&) {
+                                                     ++visited;
+                                                     if (i == 7) {
+                                                         throw std::runtime_error("index 7 failed");
+                                                     }
+                                                 });
             ADD_FAILURE() << "the failure must propagate with " << workers << " workers";
         } catch (const std::runtime_error& error) {
             EXPECT_EQ(std::string(error.what()), "index 7 failed");
         }
         EXPECT_GE(visited.load(), 8U);
+    }
+}
+
+// mmpa's for_each_index and similarity's ParallelFor share one header; neither
+// may skip or repeat an index when both run with the same worker count.
+TEST(ThreadPool, ForEachIndexAndParallelForAgreeOnCoverage) {
+    constexpr std::size_t COUNT = 1000;
+    constexpr unsigned int WORKERS = 8;
+
+    std::vector<std::atomic<int>> per_index(COUNT);
+    detail::for_each_index<NoState>(COUNT, WORKERS,
+                                    [&per_index](std::size_t i, NoState&) { ++per_index[i]; });
+
+    std::vector<std::atomic<int>> per_chunk(COUNT);
+    detail::ParallelFor(0, COUNT, 1, WORKERS, [&per_chunk](std::size_t begin, std::size_t end) {
+        for (std::size_t i = begin; i < end; ++i) {
+            ++per_chunk[i];
+        }
+    });
+
+    for (std::size_t i = 0; i < COUNT; ++i) {
+        EXPECT_EQ(per_index[i].load(), 1) << "for_each_index, index " << i;
+        EXPECT_EQ(per_chunk[i].load(), 1) << "ParallelFor, index " << i;
     }
 }
