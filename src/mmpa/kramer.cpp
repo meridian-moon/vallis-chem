@@ -112,6 +112,13 @@ public:
         if (noise == nullptr) {
             return std::nullopt;
         }
+        // oemmpa divided by the count here and raised ZeroDivisionError; an
+        // infinite standard error would give NaN p-values the FDR sort
+        // cannot order.
+        if (row.count == 0) {
+            throw std::invalid_argument("cannot annotate a statistics row of property '" +
+                                        row.property_name + "' with a count of zero");
+        }
         const auto n = static_cast<double>(row.count);
         KramerResult result;
         result.sigma_exp = noise->sigma;

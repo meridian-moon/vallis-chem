@@ -246,6 +246,45 @@ TEST(ExperimentalUncertainty, RejectsNegativeOrNonFiniteSigma) {
         "must be finite and non-negative");
 }
 
+TEST(ExperimentalUncertainty, RejectsNonFinitePooledSigma) {
+    // oemmpa's constructor rejected the NaN a missing or infinite replicate
+    // value pools to, with the message it gave a non-finite direct sigma.
+    const double infinity = std::numeric_limits<double>::infinity();
+    for (const double bad : {std::numeric_limits<double>::quiet_NaN(), infinity, -infinity}) {
+        expect_invalid_argument_containing(
+            [bad] {
+                return mmpa::ExperimentalUncertainty::FromReplicateGroups(
+                    {{"p", {{1.0, bad}, {2.0, 2.5}}}}, minimum_signal(2, 2));
+            },
+            "sigma_exp for 'p' must be finite and non-negative");
+        const std::vector<mmpa::Measurement> rows = {
+            {"A", "p", 1.0, std::nullopt},
+            {"A", "p", bad, std::nullopt},
+            {"B", "p", 2.0, std::nullopt},
+            {"B", "p", 2.5, std::nullopt},
+        };
+        expect_invalid_argument_containing(
+            [&rows] {
+                return mmpa::ExperimentalUncertainty::FromMeasurements(
+                    rows, mmpa::ReplicateStratification::POOLED, minimum_signal(2, 2));
+            },
+            "sigma_exp for 'p' must be finite and non-negative");
+    }
+}
+
+TEST(ExperimentalUncertainty, NoDegreesOfFreedomThrowsUnderNegativeMinimums) {
+    // With no minimum, single-value groups pool to df 0, where oemmpa divided
+    // by zero; a NaN sigma must not be stored.
+    EXPECT_THROW((void)mmpa::ExperimentalUncertainty::FromReplicateGroups({{1.0}, {2.0}}, "p",
+                                                                          minimum_signal(-1, -1)),
+                 std::invalid_argument);
+    const std::vector<mmpa::Measurement> rows = {{"A", "p", 1.0, std::nullopt},
+                                                 {"B", "p", 2.0, std::nullopt}};
+    EXPECT_THROW((void)mmpa::ExperimentalUncertainty::FromMeasurements(
+                     rows, mmpa::ReplicateStratification::POOLED, minimum_signal(-1, -1)),
+                 std::invalid_argument);
+}
+
 TEST(ExperimentalUncertainty, UncoveredPropertyLookups) {
     const mmpa::ExperimentalUncertainty uncertainty =
         mmpa::ExperimentalUncertainty::FromSigma(0.5, "p", "log10");
@@ -504,6 +543,34 @@ TEST(Kramer, ZeroSigmaMakesAnyNonzeroMeanSignificant) {
         row("p", 3, -0.2, 0.1), uncertainty, with_alternative(mmpa::KramerAlternative::GREATER));
     EXPECT_FALSE(wrong_way.significant);
     EXPECT_EQ(wrong_way.noise_p_value, 1.0);
+}
+
+TEST(Kramer, ZeroCountCoveredRowThrows) {
+    // oemmpa divided by the count (ZeroDivisionError); an infinite or NaN
+    // standard error would otherwise reach the FDR sort.
+    const auto uncertainty = mmpa::ExperimentalUncertainty::FromSigma({{"p", 0.5}});
+    expect_invalid_argument_containing(
+        [&uncertainty] {
+            return mmpa::annotate_kramer_statistics(
+                std::vector<mmpa::TransformStatistics>{row("p", 0, 0.2, std::nullopt)}, uncertainty,
+                with_fdr("property"));
+        },
+        "count of zero");
+    mmpa::DeltaStatistics empty;
+    empty.count = 0;
+    expect_invalid_argument_containing(
+        [&uncertainty, &empty] {
+            return mmpa::annotate_kramer_statistics(
+                std::vector<mmpa::RuleEnvironmentStatistics>{
+                    {1, "p", "[*:1]C", "[*:1]O", 0, "", "", "", empty, ""}},
+                uncertainty, with_fdr("property"));
+        },
+        "count of zero");
+    // An uncovered row is passed through whatever its count.
+    const std::vector<mmpa::TransformStatistics> passed = mmpa::annotate_kramer_statistics(
+        std::vector<mmpa::TransformStatistics>{row("other", 0, 0.2, std::nullopt)}, uncertainty);
+    ASSERT_EQ(passed.size(), 1U);
+    EXPECT_FALSE(passed.front().kramer.has_value());
 }
 
 TEST(Kramer, ConfigValidateRejectsUnsupportedSettings) {

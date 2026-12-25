@@ -94,7 +94,8 @@ public:
     /// \returns An uncertainty whose values are all estimated.
     /// \throws std::invalid_argument When a property has too few usable
     ///     groups or degrees of freedom (the message starts with
-    ///     ``insufficient replicate signal``), or no property is given.
+    ///     ``insufficient replicate signal``), a pooled sigma is not finite
+    ///     (a NaN or infinite value), or no property is given.
     static ExperimentalUncertainty FromReplicateGroups(
         const std::map<std::string, std::vector<std::vector<double>>>& groups,
         const ReplicateSettings& settings = {});

@@ -99,7 +99,8 @@ inline constexpr std::array<std::string_view, 11> KRAMER_FIELDS = {
 /// \param uncertainty Experimental uncertainty per property.
 /// \param config Overlay settings.
 /// \returns ``rows``, in the same order, with ``kramer`` set.
-/// \throws std::invalid_argument When ``config`` is invalid.
+/// \throws std::invalid_argument When ``config`` is invalid or a covered row
+///     has a count of zero.
 std::vector<TransformStatistics> annotate_kramer_statistics(
     std::vector<TransformStatistics> rows, const ExperimentalUncertainty& uncertainty,
     const KramerConfig& config = {});

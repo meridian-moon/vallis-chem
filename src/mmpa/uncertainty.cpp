@@ -60,7 +60,11 @@ PooledEstimate pool_replicates(const std::string& property_name,
             "), df=" + std::to_string(degrees_of_freedom) +
             " (need >= " + std::to_string(settings.min_df) + ")");
     }
-    return {std::sqrt(sum_of_squares / degrees_of_freedom), degrees_of_freedom, usable};
+    // A NaN or infinite replicate value pools to a NaN sigma, which oemmpa's
+    // constructor rejected as it did a direct one.
+    const double sigma = std::sqrt(sum_of_squares / degrees_of_freedom);
+    require_valid_sigma(property_name, sigma);
+    return {sigma, degrees_of_freedom, usable};
 }
 
 } // namespace

@@ -128,6 +128,17 @@ TEST(Quantiles, InfiniteDegreesOfFreedomAreNormal) {
     EXPECT_EQ(mmpa::student_t_cdf(1.5, infinity), mmpa::normal_cdf(1.5));
 }
 
+TEST(Quantiles, InfiniteArgumentsGiveTheEndpoints) {
+    // scipy.stats.t.cdf and norm.cdf give 1 at +inf and 0 at -inf.
+    const double infinity = std::numeric_limits<double>::infinity();
+    for (const double degrees_of_freedom : {1.0, 10.0, 1000.0}) {
+        EXPECT_EQ(mmpa::student_t_cdf(infinity, degrees_of_freedom), 1.0) << degrees_of_freedom;
+        EXPECT_EQ(mmpa::student_t_cdf(-infinity, degrees_of_freedom), 0.0) << degrees_of_freedom;
+    }
+    EXPECT_EQ(mmpa::normal_cdf(infinity), 1.0);
+    EXPECT_EQ(mmpa::normal_cdf(-infinity), 0.0);
+}
+
 TEST(Quantiles, CentreIsExactlyZero) {
     EXPECT_EQ(mmpa::normal_quantile(0.5), 0.0);
     EXPECT_EQ(mmpa::student_t_quantile(0.5, 3.0), 0.0);
