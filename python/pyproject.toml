@@ -39,6 +39,8 @@ packages = [
     "vallis.chem.similarity",
     "vallis.chem.grid",
     "vallis.chem.desalt",
+    "vallis.chem.mmpa",
+    "vallis.chem.mmpa.cli",
 ]
 
 [tool.setuptools.package-data]
