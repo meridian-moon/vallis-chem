@@ -48,6 +48,7 @@ const std::unordered_set<std::string>& structural_atom_props() {
                                                           "i_m_secondary_structure",
                                                           "i_psp_ligand_atom",
                                                           "i_m_isotope",
+                                                          "r_m_charge1",
                                                           "r_m_partial_charge"};
     return props;
 }
@@ -189,7 +190,10 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
             auto ss_prop = atom_block->getIntProperty("i_m_secondary_structure");
             auto ligand_prop = atom_block->getIntProperty("i_psp_ligand_atom");
             auto isotope_prop = atom_block->getIntProperty("i_m_isotope");
-            auto partial_charge_prop = atom_block->getRealProperty("r_m_partial_charge");
+            // Schrodinger's files and CtWriter carry partial charges as r_m_charge1;
+            // r_m_partial_charge is the older key, read only where the first is absent.
+            auto partial_charge_prop = atom_block->getRealProperty("r_m_charge1");
+            auto legacy_partial_charge_prop = atom_block->getRealProperty("r_m_partial_charge");
 
             for (std::size_t i = 0; i < num_atoms; ++i) {
                 auto& atom = mol.atoms[i];
@@ -209,8 +213,11 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
                 if (ligand_prop && ligand_prop->isDefined(i))
                     atom.is_ligand_atom = ((*ligand_prop)[i] == 1);
                 if (isotope_prop && isotope_prop->isDefined(i)) atom.isotope = (*isotope_prop)[i];
-                if (partial_charge_prop && partial_charge_prop->isDefined(i))
+                if (partial_charge_prop && partial_charge_prop->isDefined(i)) {
                     atom.partial_charge = (*partial_charge_prop)[i];
+                } else if (legacy_partial_charge_prop && legacy_partial_charge_prop->isDefined(i)) {
+                    atom.partial_charge = (*legacy_partial_charge_prop)[i];
+                }
             }
 
             // Extract non-structural atom properties

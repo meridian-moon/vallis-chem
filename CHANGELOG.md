@@ -272,6 +272,11 @@ Behavior and packaging:
 - The writer gives a data tag without an owner the `WriterConfig`'s default
   owner, so `foo` written with owner `owner` becomes `s_owner_foo`. oemaestro
   ignored the config's owner and always wrote `s_user_foo`.
+- The readers take atom partial charges from `r_m_charge1`, the key the writer
+  and Schrodinger's files use, and fall back to `r_m_partial_charge`. Neither
+  key is repeated as atom data. oemaestro read only `r_m_partial_charge`, so
+  the charges it wrote read back as zero and `r_m_charge1` appeared as atom
+  data.
 
 ### Fixed
 

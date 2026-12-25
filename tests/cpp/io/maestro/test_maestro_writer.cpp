@@ -238,6 +238,46 @@ TEST_F(MaestroWriterTest, ConfigDefaultOwnerQualifiesUnqualifiedTags) {
     }
 }
 
+TEST_F(MaestroWriterTest, PartialChargesRoundTrip) {
+    // The writer stores partial charges as r_m_charge1, as Schrodinger's own files do,
+    // so the reader must take them from there and not repeat them as atom data.
+    OEChem::OEGraphMol mol;
+    auto* c = mol.NewAtom(6);
+    auto* o = mol.NewAtom(8);
+    mol.NewBond(c, o, 2);
+    const std::array<float, 6> coords = {0.0F, 0.0F, 0.0F, 1.2F, 0.0F, 0.0F};
+    mol.SetCoords(coords.data());
+    mol.SetTitle("charges");
+    c->SetPartialCharge(0.375);
+    o->SetPartialCharge(-0.375);
+
+    const auto path = tmp_dir_.File("charges.mae");
+    {
+        MaestroWriter writer(path);
+        ASSERT_TRUE(writer.Write(mol));
+        writer.Close();
+    }
+
+    ReaderConfig config;
+    config.SetTags(TAG_ALL);
+    config.SetPerception(PERCEPTION_NONE);
+    MaestroReader reader(path, config);
+    OEChem::OEGraphMol read_mol;
+    ASSERT_TRUE(reader.Read(read_mol));
+    ASSERT_EQ(read_mol.NumAtoms(), 2U);
+    const std::array<double, 2> expected = {0.375, -0.375};
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = read_mol.GetAtoms(); atom; ++atom) {
+        EXPECT_NEAR(atom->GetPartialCharge(), expected.at(atom->GetIdx()), 1e-6);
+        for (OESystem::OEIter<OESystem::OEBaseData> data = atom->GetDataIter(); data; ++data) {
+            EXPECT_NE(std::string(OESystem::OEGetTag(data->GetTag())), "r_m_charge1");
+        }
+    }
+    for (OESystem::OEIter<OEChem::OESDDataPair> pair = OEChem::OEGetSDDataPairs(read_mol); pair;
+         ++pair) {
+        EXPECT_NE(std::string(pair->GetTag()), "r_m_charge1");
+    }
+}
+
 TEST_F(MaestroWriterTest, AppendToGzipNameThrowsError) {
     EXPECT_THROW(MaestroWriter(tmp_dir_.File("x.maegz"), WRITE_APPEND), io::Error);
 }
