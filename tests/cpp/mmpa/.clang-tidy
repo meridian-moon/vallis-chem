@@ -1,0 +1,18 @@
+---
+# mmpa's tests were ported without clang-tidy, and these style checks report
+# findings in the ported tests (and, through mcs_common.h, in the library). They
+# stay off here until the cleanup listed in BACKLOG.md ("mmpa clang-tidy style
+# findings") fixes those findings and removes this file.
+InheritParentConfig: true
+Checks: >
+  -modernize-avoid-c-arrays,
+  -modernize-return-braced-init-list,
+  -modernize-type-traits,
+  -modernize-use-scoped-lock,
+  -modernize-use-starts-ends-with,
+  -modernize-use-string-view,
+  -performance-faster-string-find,
+  -performance-inefficient-vector-operation,
+  -performance-prefer-single-char-overloads,
+  -performance-unnecessary-copy-initialization
+...

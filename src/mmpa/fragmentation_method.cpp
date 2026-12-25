@@ -1,8 +1,8 @@
-#include "oemmpa/FragmentationMethod.h"
+#include "vallis/chem/mmpa/fragmentation_method.h"
 
-#include "oemmpa/Error.h"
-#include "oemmpa/ThreadSupport.h"
-#include "oemmpa/VariableFragmentMetrics.h"
+#include "thread_support.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/variable_fragment_metrics.h"
 
 #include <algorithm>
 #include <atomic>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 void FragmentationMethod::Clear() {
     molecules_.clear();
@@ -58,9 +58,8 @@ void FragmentationMethod::Analyze(unsigned int threads) {
     for (const MoleculeRecord& molecule : molecules_) {
         const unsigned int internal_id = molecule.GetInternalId();
         if (!seen_ids.insert(internal_id).second) {
-            throw DuplicateIdError(
-                "duplicate molecule internal id: " + std::to_string(internal_id)
-            );
+            throw DuplicateIdError("duplicate molecule internal id: " +
+                                   std::to_string(internal_id));
         }
     }
 
@@ -109,10 +108,10 @@ void FragmentationMethod::Analyze(unsigned int threads) {
                     std::vector<Fragmentation> frags =
                         worker_fragmenters[w].Fragment(molecule.GetInternalId(), molecule.GetMol());
                     for (Fragmentation& frag : frags) {
-                        const VariableFragmentMetrics m =
-                            validate_and_measure_fragmentation(frag);
-                        frag.SetVariableMetrics(
-                            m.heavy_atom_count, m.heavy_bond_count, m.attachment_labels);
+                        const detail::VariableFragmentMetrics m =
+                            detail::validate_and_measure_fragmentation(frag);
+                        frag.SetVariableMetrics(m.heavy_atom_count, m.heavy_bond_count,
+                                                m.attachment_labels);
                     }
                     results[i].fragmentations = std::move(frags);
                 } catch (...) {
@@ -163,18 +162,14 @@ std::vector<Transform> FragmentationMethod::GetTransforms(const QueryOptions& op
     return index_.GetTransforms(options);
 }
 
-std::vector<Series> FragmentationMethod::GetSeries() const {
-    return GetSeries(false);
-}
+std::vector<Series> FragmentationMethod::GetSeries() const { return GetSeries(false); }
 
 std::vector<Series> FragmentationMethod::GetSeries(bool include_up_enumerated) const {
     RequireAnalyzed();
     return index_.GetSeries(include_up_enumerated);
 }
 
-Fragmenter* FragmentationMethod::GetFragmenter() {
-    return &fragmenter_;
-}
+Fragmenter* FragmentationMethod::GetFragmenter() { return &fragmenter_; }
 
 void FragmentationMethod::SetFragmenter(const Fragmenter& fragmenter) {
     fragmenter_ = fragmenter;
@@ -199,4 +194,4 @@ void FragmentationMethod::RequireAnalyzed() const {
     }
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

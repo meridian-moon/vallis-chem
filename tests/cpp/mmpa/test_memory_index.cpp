@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
 #include "concurrent_reader_support.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/MemoryIndex.h"
-#include "oemmpa/VariableFragmentMetrics.h"
-#include "oemmpa/oemmpa.h"
+#include "vallis/chem/mmpa.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/memory_index.h"
+#include "vallis/chem/mmpa/variable_fragment_metrics.h"
 
 #include <algorithm>
 #include <atomic>
@@ -15,25 +15,17 @@
 #include <type_traits>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 namespace {
 
-MoleculeRecord MakeMolecule(
-    unsigned int internal_id,
-    const std::string& smiles,
-    const std::string& external_id
-) {
+MoleculeRecord MakeMolecule(unsigned int internal_id, const std::string& smiles,
+                            const std::string& external_id) {
     return MoleculeRecord::FromSmiles(internal_id, smiles, external_id);
 }
 
-Fragmentation MakeFragmentation(
-    unsigned int molecule_id,
-    const std::string& constant_smiles,
-    const std::string& variable_smiles,
-    unsigned int cut_count = 1
-) {
+Fragmentation MakeFragmentation(unsigned int molecule_id, const std::string& constant_smiles,
+                                const std::string& variable_smiles, unsigned int cut_count = 1) {
     return Fragmentation(molecule_id, constant_smiles, variable_smiles, cut_count);
 }
 
@@ -52,16 +44,12 @@ MemoryIndex MakeToluenePhenolIndex() {
 }
 
 bool HasTransform(const std::vector<MatchedPair>& pairs, const std::string& transform_smiles) {
-    return std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [&transform_smiles](const MatchedPair& pair) {
-            return pair.GetTransformSmiles() == transform_smiles;
-        }
-    );
+    return std::any_of(pairs.begin(), pairs.end(), [&transform_smiles](const MatchedPair& pair) {
+        return pair.GetTransformSmiles() == transform_smiles;
+    });
 }
 
-}  // namespace
+} // namespace
 
 TEST(MemoryIndexTest, SharedConstantBuildsTwoOrientedPairsByDefault) {
     MemoryIndex index = MakeToluenePhenolIndex();
@@ -104,10 +92,8 @@ TEST(MemoryIndexTest, DuplicateMoleculeIdThrows) {
 TEST(MemoryIndexTest, AddingFragmentationForMissingMoleculeThrows) {
     MemoryIndex index;
 
-    EXPECT_THROW(
-        index.AddFragmentation(MakeFragmentation(9, "C[*:1]", "O[*:1]")),
-        InvalidQueryError
-    );
+    EXPECT_THROW(index.AddFragmentation(MakeFragmentation(9, "C[*:1]", "O[*:1]")),
+                 InvalidQueryError);
 }
 
 TEST(MemoryIndexTest, MissingGetMoleculeThrows) {
@@ -240,12 +226,8 @@ TEST(MemoryIndexTest, DotSeparatedMultiCutVariablesCanPair) {
     MemoryIndex index;
     index.AddMolecule(MakeMolecule(1, "CCO", "ethanol"));
     index.AddMolecule(MakeMolecule(2, "CCCN", "propylamine"));
-    index.AddFragmentation(
-        MakeFragmentation(1, "C([*:1])[*:2]", "C[*:1].O[*:2]", 2)
-    );
-    index.AddFragmentation(
-        MakeFragmentation(2, "C([*:1])[*:2]", "CC[*:1].N[*:2]", 2)
-    );
+    index.AddFragmentation(MakeFragmentation(1, "C([*:1])[*:2]", "C[*:1].O[*:2]", 2));
+    index.AddFragmentation(MakeFragmentation(2, "C([*:1])[*:2]", "CC[*:1].N[*:2]", 2));
 
     QueryOptions options;
     options.SetSymmetric(false);
@@ -263,10 +245,8 @@ namespace {
 /// constants.
 const char* const MULTI_CUT_REFERENCE_SMILES = "CCC(Cl)CCO";
 
-std::vector<Fragmentation> TwoCutFragmentations(
-    unsigned int molecule_id,
-    const std::string& smiles
-) {
+std::vector<Fragmentation> TwoCutFragmentations(unsigned int molecule_id,
+                                                const std::string& smiles) {
     OEChem::OEGraphMol mol;
     EXPECT_TRUE(OEChem::OESmilesToMol(mol, smiles));
     OEChem::OESuppressHydrogens(mol);
@@ -281,8 +261,7 @@ std::size_t MultiCutPairCount(const std::string& partner_smiles) {
     index.AddMolecule(MakeMolecule(1, MULTI_CUT_REFERENCE_SMILES, "reference"));
     index.AddMolecule(MakeMolecule(2, partner_smiles, "partner"));
 
-    for (const Fragmentation& fragmentation :
-         TwoCutFragmentations(1, MULTI_CUT_REFERENCE_SMILES)) {
+    for (const Fragmentation& fragmentation : TwoCutFragmentations(1, MULTI_CUT_REFERENCE_SMILES)) {
         index.AddFragmentation(fragmentation);
     }
     for (const Fragmentation& fragmentation : TwoCutFragmentations(2, partner_smiles)) {
@@ -292,7 +271,7 @@ std::size_t MultiCutPairCount(const std::string& partner_smiles) {
     return index.GetPairs(QueryOptions()).size();
 }
 
-}  // namespace
+} // namespace
 
 // The defect one layer up from the labels. The index buckets by exact constant
 // SMILES, so when the partner's spelling changes which attachment carries
@@ -336,7 +315,7 @@ TEST(MemoryIndexTest, ScoringOptionsSelectDuplicateCandidateWithinSourceTargetCo
     index.AddFragmentation(MakeFragmentation(2, "C[*:1]", "O[*:1]", 1));
 
     ScoringOptions scoring_options;
-    scoring_options.SetMode(ScoringMode::FewerCutsThenHeavyAtomChange);
+    scoring_options.SetMode(ScoringMode::FEWER_CUTS_THEN_HEAVY_ATOM_CHANGE);
     QueryOptions options;
     options.SetSymmetric(false);
     options.SetScoringOptions(scoring_options);
@@ -354,30 +333,15 @@ TEST(MemoryIndexTest, InvalidUserAddedFragmentationsThrowInvalidQueryError) {
     MemoryIndex index;
     index.AddMolecule(MakeMolecule(1, "CC", "ethane"));
 
-    EXPECT_THROW(
-        index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "C[*:1]", 0)),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(MakeFragmentation(1, "", "C[*:1]")),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "")),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "CC")),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(MakeFragmentation(1, "C([*:1])[*:2]", "C[*:1]", 2)),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "C[*:2]", 1)),
-        InvalidQueryError
-    );
+    EXPECT_THROW(index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "C[*:1]", 0)),
+                 InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(MakeFragmentation(1, "", "C[*:1]")), InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "")), InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "CC")), InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(MakeFragmentation(1, "C([*:1])[*:2]", "C[*:1]", 2)),
+                 InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(MakeFragmentation(1, "C[*:1]", "C[*:2]", 1)),
+                 InvalidQueryError);
 }
 
 TEST(MemoryIndexTest, PresetVariableMetricsDoNotBypassValidation) {
@@ -392,30 +356,19 @@ TEST(MemoryIndexTest, PresetVariableMetricsDoNotBypassValidation) {
         return fragmentation;
     };
 
-    EXPECT_THROW(
-        index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", "C[*:1]", 0))),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(with_metrics(MakeFragmentation(1, "", "C[*:1]"))),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", ""))),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", "CC"))),
-        InvalidQueryError
-    );
+    EXPECT_THROW(index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", "C[*:1]", 0))),
+                 InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(with_metrics(MakeFragmentation(1, "", "C[*:1]"))),
+                 InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", ""))),
+                 InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", "CC"))),
+                 InvalidQueryError);
     EXPECT_THROW(
         index.AddFragmentation(with_metrics(MakeFragmentation(1, "C([*:1])[*:2]", "C[*:1]", 2))),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", "C[*:2]", 1))),
-        InvalidQueryError
-    );
+        InvalidQueryError);
+    EXPECT_THROW(index.AddFragmentation(with_metrics(MakeFragmentation(1, "C[*:1]", "C[*:2]", 1))),
+                 InvalidQueryError);
 }
 
 TEST(MemoryIndexTest, MixedCutCountsInSharedConstantDoNotPair) {
@@ -423,9 +376,7 @@ TEST(MemoryIndexTest, MixedCutCountsInSharedConstantDoNotPair) {
     index.AddMolecule(MakeMolecule(1, "CC", "ethane"));
     index.AddMolecule(MakeMolecule(2, "CCC", "propane"));
     index.AddFragmentation(MakeFragmentation(1, "C([*:1])[*:2]", "C[*:1]", 1));
-    index.AddFragmentation(
-        MakeFragmentation(2, "C([*:1])[*:2]", "C[*:1].C[*:2]", 2)
-    );
+    index.AddFragmentation(MakeFragmentation(2, "C([*:1])[*:2]", "C[*:1].C[*:2]", 2));
 
     EXPECT_TRUE(index.GetPairs(QueryOptions()).empty());
 }
@@ -451,35 +402,20 @@ TEST(MemoryIndexTest, HydrogenParentBuildsDeletionAndInsertionPairs) {
     MemoryIndex index;
     index.AddMolecule(benzene);
     index.AddMolecule(phenol);
-    index.AddFragmentation(Fragmentation(
-        phenol.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1]O",
-        1,
-        benzene.GetCanonicalSmiles()
-    ));
+    index.AddFragmentation(Fragmentation(phenol.GetInternalId(), "[*:1]c1ccccc1", "[*:1]O", 1,
+                                         benzene.GetCanonicalSmiles()));
 
     const std::vector<MatchedPair> pairs = index.GetPairs(QueryOptions());
 
     ASSERT_EQ(pairs.size(), 2);
-    EXPECT_TRUE(std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceMoleculeId() == 2 &&
-                pair.GetTargetMoleculeId() == 1 &&
-                pair.GetTransformSmiles() == "[*:1]O>>[*:1][H]";
-        }
-    ));
-    EXPECT_TRUE(std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceMoleculeId() == 1 &&
-                pair.GetTargetMoleculeId() == 2 &&
-                pair.GetTransformSmiles() == "[*:1][H]>>[*:1]O";
-        }
-    ));
+    EXPECT_TRUE(std::any_of(pairs.begin(), pairs.end(), [](const MatchedPair& pair) {
+        return pair.GetSourceMoleculeId() == 2 && pair.GetTargetMoleculeId() == 1 &&
+               pair.GetTransformSmiles() == "[*:1]O>>[*:1][H]";
+    }));
+    EXPECT_TRUE(std::any_of(pairs.begin(), pairs.end(), [](const MatchedPair& pair) {
+        return pair.GetSourceMoleculeId() == 1 && pair.GetTargetMoleculeId() == 2 &&
+               pair.GetTransformSmiles() == "[*:1][H]>>[*:1]O";
+    }));
 }
 
 TEST(MemoryIndexTest, DuplicateFragmentationCanSupplyHydrogenParentMetadata) {
@@ -489,19 +425,9 @@ TEST(MemoryIndexTest, DuplicateFragmentationCanSupplyHydrogenParentMetadata) {
     MemoryIndex index;
     index.AddMolecule(benzene);
     index.AddMolecule(phenol);
-    index.AddFragmentation(Fragmentation(
-        phenol.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1]O",
-        1
-    ));
-    index.AddFragmentation(Fragmentation(
-        phenol.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1]O",
-        1,
-        benzene.GetCanonicalSmiles()
-    ));
+    index.AddFragmentation(Fragmentation(phenol.GetInternalId(), "[*:1]c1ccccc1", "[*:1]O", 1));
+    index.AddFragmentation(Fragmentation(phenol.GetInternalId(), "[*:1]c1ccccc1", "[*:1]O", 1,
+                                         benzene.GetCanonicalSmiles()));
 
     const std::vector<MatchedPair> pairs = index.GetPairs(QueryOptions());
 
@@ -527,40 +453,22 @@ TEST(MemoryIndexTest, HydrogenSourcesKeepTheirProvenanceInPairs) {
     index.AddMolecule(phenol);
     index.AddMolecule(toluene);
     index.AddMolecule(anisole);
-    index.AddFragmentation(Fragmentation(
-        phenol.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1]O",
-        1,
-        toluene.GetCanonicalSmiles()
-    ));
-    index.AddFragmentation(Fragmentation(
-        anisole.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1]OC",
-        1
-    ));
+    index.AddFragmentation(Fragmentation(phenol.GetInternalId(), "[*:1]c1ccccc1", "[*:1]O", 1,
+                                         toluene.GetCanonicalSmiles()));
+    index.AddFragmentation(Fragmentation(anisole.GetInternalId(), "[*:1]c1ccccc1", "[*:1]OC", 1));
 
     const std::vector<MatchedPair> pairs = index.GetPairs(QueryOptions());
 
     std::vector<std::tuple<unsigned int, unsigned int, std::string>> observed;
     for (const MatchedPair& pair : pairs) {
-        observed.emplace_back(
-            pair.GetSourceMoleculeId(),
-            pair.GetTargetMoleculeId(),
-            pair.GetTransformSmiles()
-        );
+        observed.emplace_back(pair.GetSourceMoleculeId(), pair.GetTargetMoleculeId(),
+                              pair.GetTransformSmiles());
     }
     std::sort(observed.begin(), observed.end());
     const std::vector<std::tuple<unsigned int, unsigned int, std::string>> expected = {
-        {1, 2, "[*:1][H]>>[*:1]O"},
-        {1, 4, "[*:1][H]>>[*:1]OC"},
-        {2, 1, "[*:1]O>>[*:1][H]"},
-        {2, 3, "[*:1]O>>[*:1][H]"},
-        {2, 4, "[*:1]O>>[*:1]OC"},
-        {3, 2, "[*:1][H]>>[*:1]O"},
-        {4, 1, "[*:1]OC>>[*:1][H]"},
-        {4, 2, "[*:1]OC>>[*:1]O"},
+        {1, 2, "[*:1][H]>>[*:1]O"},  {1, 4, "[*:1][H]>>[*:1]OC"}, {2, 1, "[*:1]O>>[*:1][H]"},
+        {2, 3, "[*:1]O>>[*:1][H]"},  {2, 4, "[*:1]O>>[*:1]OC"},   {3, 2, "[*:1][H]>>[*:1]O"},
+        {4, 1, "[*:1]OC>>[*:1][H]"}, {4, 2, "[*:1]OC>>[*:1]O"},
     };
     EXPECT_EQ(observed, expected);
 }
@@ -573,8 +481,8 @@ TEST(MemoryIndexTest, RecordLevelHydrogenParentPairsWithoutTheBucketLevelSource)
     MemoryIndex index;
     index.AddMolecule(phenol);
     index.AddMolecule(toluene);
-    index.AddFragmentation(Fragmentation(
-        2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
+    index.AddFragmentation(
+        Fragmentation(2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
 
     const std::vector<MatchedPair> pairs = index.GetPairs(QueryOptions());
 
@@ -609,19 +517,9 @@ TEST(MemoryIndexTest, ExplicitHydrogenFragmentationDoesNotInflateSyntheticHydrog
     MemoryIndex index;
     index.AddMolecule(benzene);
     index.AddMolecule(phenol);
-    index.AddFragmentation(Fragmentation(
-        phenol.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1]O",
-        1,
-        benzene.GetCanonicalSmiles()
-    ));
-    index.AddFragmentation(Fragmentation(
-        benzene.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1][H]",
-        1
-    ));
+    index.AddFragmentation(Fragmentation(phenol.GetInternalId(), "[*:1]c1ccccc1", "[*:1]O", 1,
+                                         benzene.GetCanonicalSmiles()));
+    index.AddFragmentation(Fragmentation(benzene.GetInternalId(), "[*:1]c1ccccc1", "[*:1][H]", 1));
 
     const std::vector<MatchedPair> pairs = index.GetPairs(QueryOptions());
     const std::vector<Transform> transforms = index.GetTransforms(QueryOptions());
@@ -639,13 +537,8 @@ TEST(MemoryIndexTest, HydrogenRowsRequireLoadedHydrogenParent) {
 
     MemoryIndex index;
     index.AddMolecule(phenol);
-    index.AddFragmentation(Fragmentation(
-        phenol.GetInternalId(),
-        "[*:1]c1ccccc1",
-        "[*:1]O",
-        1,
-        benzene.GetCanonicalSmiles()
-    ));
+    index.AddFragmentation(Fragmentation(phenol.GetInternalId(), "[*:1]c1ccccc1", "[*:1]O", 1,
+                                         benzene.GetCanonicalSmiles()));
 
     EXPECT_TRUE(index.GetPairs(QueryOptions()).empty());
 }
@@ -654,9 +547,7 @@ TEST(MemoryIndexTest, HydrogenVariableValidationAllowsOneCutMappedHydrogen) {
     MemoryIndex index;
     index.AddMolecule(MakeMolecule(1, "C", "methane"));
 
-    EXPECT_NO_THROW(index.AddFragmentation(
-        MakeFragmentation(1, "[*:1]", "[*:1][H]", 1)
-    ));
+    EXPECT_NO_THROW(index.AddFragmentation(MakeFragmentation(1, "[*:1]", "[*:1][H]", 1)));
 }
 
 TEST(MemoryIndexTest, FragmenterOutputCanBeInsertedIntoMemoryIndex) {
@@ -687,14 +578,13 @@ TEST(MemoryIndexTest, PreValidatedFragmentationSkipsReparseAndMatches) {
     plain.AddFragmentation(Fragmentation(1, "c1ccccc1[*:1]", "C[*:1]", 1));
 
     Fragmentation pre(1, "c1ccccc1[*:1]", "C[*:1]", 1);
-    const VariableFragmentMetrics m = validate_and_measure_fragmentation(pre);
+    const detail::VariableFragmentMetrics m = detail::validate_and_measure_fragmentation(pre);
     pre.SetVariableMetrics(m.heavy_atom_count, m.heavy_bond_count, m.attachment_labels);
     MemoryIndex fast;
     fast.AddMolecule(MoleculeRecord::FromSmiles(1, "c1ccccc1C"));
     fast.AddFragmentation(pre);
 
-    EXPECT_EQ(plain.GetPairs(QueryOptions()).size(),
-              fast.GetPairs(QueryOptions()).size());
+    EXPECT_EQ(plain.GetPairs(QueryOptions()).size(), fast.GetPairs(QueryOptions()).size());
 }
 
 TEST(MemoryIndexTest, MutationIsVisibleToLaterQueries) {
@@ -716,13 +606,13 @@ TEST(MemoryIndexTest, MutationIsVisibleToLaterQueries) {
 TEST(MemoryIndexTest, QueriesWithDifferentOptionsAreIndependent) {
     // Each query honours its own options regardless of which queries ran before.
     MemoryIndex index = MakeToluenePhenolIndex();
-    ASSERT_EQ(index.GetPairs(QueryOptions()).size(), 2u);       // symmetric
+    ASSERT_EQ(index.GetPairs(QueryOptions()).size(), 2u); // symmetric
 
     QueryOptions asymmetric;
     asymmetric.SetSymmetric(false);
-    EXPECT_EQ(index.GetPairs(asymmetric).size(), 1u);           // its own options apply
+    EXPECT_EQ(index.GetPairs(asymmetric).size(), 1u); // its own options apply
 
-    EXPECT_EQ(index.GetPairs(QueryOptions()).size(), 2u);       // back to symmetric
+    EXPECT_EQ(index.GetPairs(QueryOptions()).size(), 2u); // back to symmetric
 }
 
 namespace {
@@ -764,7 +654,7 @@ std::vector<std::string> SortedTransformSmiles(const std::vector<MatchedPair>& p
     return transforms;
 }
 
-}  // namespace
+} // namespace
 
 // What an unstable attachment label costs at the index: buckets are keyed on
 // the exact constant SMILES and pairs on the exact variable, so a record the
@@ -789,9 +679,12 @@ TEST(MemoryIndexMoves, AnIndexStaysMovableAndAMovedIndexAnswersFromItsOwnCaches)
     analyzer.AddMolecule("Cc1ccccc1", "toluene");
     analyzer.AddMolecule("Oc1ccccc1", "phenol");
     analyzer.Analyze();
-    static_assert(std::is_move_constructible<MemoryIndex>::value, "MemoryIndex must stay move constructible");
-    static_assert(std::is_move_assignable<MemoryIndex>::value, "MemoryIndex must stay move assignable");
-    static_assert(std::is_copy_constructible<MemoryIndex>::value, "MemoryIndex keeps its implicit copy");
+    static_assert(std::is_move_constructible<MemoryIndex>::value,
+                  "MemoryIndex must stay move constructible");
+    static_assert(std::is_move_assignable<MemoryIndex>::value,
+                  "MemoryIndex must stay move assignable");
+    static_assert(std::is_copy_constructible<MemoryIndex>::value,
+                  "MemoryIndex keeps its implicit copy");
     EXPECT_FALSE(analyzer.GetSeries().empty());
 }
 
@@ -847,7 +740,8 @@ MemoryIndex MakeDisubstitutedIndex() {
         for (const char* right : groups) {
             const std::string smiles = std::string(left) + "c1ccc(" + right + ")cc1";
             ++internal_id;
-            MoleculeRecord molecule = MakeMolecule(internal_id, smiles, "m" + std::to_string(internal_id));
+            MoleculeRecord molecule =
+                MakeMolecule(internal_id, smiles, "m" + std::to_string(internal_id));
             index.AddMolecule(molecule);
             for (const Fragmentation& fragmentation :
                  fragmenter.Fragment(molecule.GetInternalId(), molecule.GetMol())) {
@@ -858,7 +752,7 @@ MemoryIndex MakeDisubstitutedIndex() {
     return index;
 }
 
-}  // namespace
+} // namespace
 
 TEST(MemoryIndexTest, RepeatedQueriesReturnEqualResults) {
     QueryOptions symmetric;
@@ -897,7 +791,8 @@ TEST(MemoryIndexConcurrency, ColdConcurrentTransformReadersAgreeWithASequentialT
         transform_digests[variant] =
             TransformContentDigest(reference.GetTransforms(variants[variant]));
     }
-    ASSERT_FALSE(transform_digests[0].empty()) << "no transforms at all, so the test proves nothing";
+    ASSERT_FALSE(transform_digests[0].empty())
+        << "no transforms at all, so the test proves nothing";
     ASSERT_NE(transform_digests[0], transform_digests[1])
         << "the two option sets emit the same transforms, so no refill is exercised";
 
@@ -931,5 +826,4 @@ TEST(MemoryIndexConcurrency, ColdConcurrentTransformReadersAgreeWithASequentialT
     EXPECT_EQ(mismatches.load(), 0U);
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

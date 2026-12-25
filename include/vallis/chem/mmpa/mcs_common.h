@@ -1,10 +1,10 @@
-#ifndef OEMMPA_MCS_COMMON_H
-#define OEMMPA_MCS_COMMON_H
+#ifndef VALLIS_MMPA_MCS_COMMON_H
+#define VALLIS_MMPA_MCS_COMMON_H
 
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
 #include <oechem.h>
 
@@ -15,8 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace OEMMPA {
-namespace mcs {
+namespace vallis::chem::mmpa::detail::mcs {
 
 /// \brief A bond crossing the constant/variable boundary of one molecule.
 struct Boundary {
@@ -54,12 +53,9 @@ struct StandInKey {
 /// \param target Rebuilt region, mutated in place.
 /// \param clones Source atom index to its clone in `target`.
 /// \param stand_ins Edge key to the dummy atom that replaced the removed neighbour.
-void transfer_bond_stereo(
-    const OEChem::OEMolBase& source,
-    OEChem::OEMolBase& target,
-    const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
-    const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins
-);
+void transfer_bond_stereo(const OEChem::OEMolBase& source, OEChem::OEMolBase& target,
+                          const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
+                          const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins);
 
 /// \brief Re-assert every specified tetrahedral parity of `source` on its clone in `target`.
 ///
@@ -82,12 +78,9 @@ void transfer_bond_stereo(
 /// \param stand_ins Edge key to the dummy atom that replaced the removed neighbour.
 /// \throws AnalysisStateError when every neighbour resolves but OEChem rejects
 ///         the assignment: a region must not render with a guessed configuration.
-void transfer_atom_stereo(
-    const OEChem::OEMolBase& source,
-    OEChem::OEMolBase& target,
-    const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
-    const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins
-);
+void transfer_atom_stereo(const OEChem::OEMolBase& source, OEChem::OEMolBase& target,
+                          const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
+                          const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins);
 
 /// \brief One MCS solution: the mapped (constant) atoms on each side plus the
 /// target->source atom-index map used to align attachment labels.
@@ -100,15 +93,15 @@ struct McsMatch {
 /// \brief A variable region descriptor for WizePairZ: either an atom subset or a
 /// single hydrogen substituent.
 struct VariableRegion {
-    enum class Kind { AtomSubset, Hydrogen };
-    Kind kind = Kind::AtomSubset;
+    enum class Kind { ATOM_SUBSET, HYDROGEN };
+    Kind kind = Kind::ATOM_SUBSET;
     std::set<unsigned int> atoms;
     unsigned int hydrogen_label = 0;
     static VariableRegion subset(std::set<unsigned int> region_atoms) {
-        return VariableRegion{Kind::AtomSubset, std::move(region_atoms), 0};
+        return VariableRegion{Kind::ATOM_SUBSET, std::move(region_atoms), 0};
     }
     static VariableRegion hydrogen(unsigned int label) {
-        return VariableRegion{Kind::Hydrogen, {}, label};
+        return VariableRegion{Kind::HYDROGEN, {}, label};
     }
 };
 
@@ -118,16 +111,26 @@ struct RegionRenderOptions {
 };
 
 bool is_heavy_atom(const OEChem::OEAtomBase* atom);
-unsigned int count_heavy_atoms(const OEChem::OEMolBase& mol, const std::set<unsigned int>& atom_indices);
-unsigned int count_heavy_bonds(const OEChem::OEMolBase& mol, const std::set<unsigned int>& atom_indices);
+unsigned int count_heavy_atoms(const OEChem::OEMolBase& mol,
+                               const std::set<unsigned int>& atom_indices);
+unsigned int count_heavy_bonds(const OEChem::OEMolBase& mol,
+                               const std::set<unsigned int>& atom_indices);
 std::set<unsigned int> all_atom_indices(const OEChem::OEMolBase& mol);
-std::set<unsigned int> invert_atom_selection(const OEChem::OEMolBase& mol, const std::set<unsigned int>& selected_atoms);
+std::set<unsigned int> invert_atom_selection(const OEChem::OEMolBase& mol,
+                                             const std::set<unsigned int>& selected_atoms);
 void copy_bond_flags(const OEChem::OEBondBase& source, OEChem::OEBondBase& target);
-OEChem::OEGraphMol clone_atom_subset_with_original_maps(const OEChem::OEMolBase& mol, const std::set<unsigned int>& selected_atoms);
-std::vector<Boundary> collect_source_boundaries(const OEChem::OEMolBase& mol, const std::set<unsigned int>& constant_atoms);
-std::vector<Boundary> collect_target_boundaries(const OEChem::OEMolBase& mol, const std::set<unsigned int>& constant_atoms, const std::unordered_map<unsigned int, unsigned int>& target_to_source);
-bool find_mcs_match(const OEChem::OEMolBase& source_mol, const OEChem::OEMolBase& target_mol, const std::set<unsigned int>& source_candidates, const std::set<unsigned int>& target_candidates, McsMatch& record);
-McsMatch find_disconnected_mcs_match(const OEChem::OEMolBase& source_mol, const OEChem::OEMolBase& target_mol);
+OEChem::OEGraphMol clone_atom_subset_with_original_maps(
+    const OEChem::OEMolBase& mol, const std::set<unsigned int>& selected_atoms);
+std::vector<Boundary> collect_source_boundaries(const OEChem::OEMolBase& mol,
+                                                const std::set<unsigned int>& constant_atoms);
+std::vector<Boundary> collect_target_boundaries(
+    const OEChem::OEMolBase& mol, const std::set<unsigned int>& constant_atoms,
+    const std::unordered_map<unsigned int, unsigned int>& target_to_source);
+bool find_mcs_match(const OEChem::OEMolBase& source_mol, const OEChem::OEMolBase& target_mol,
+                    const std::set<unsigned int>& source_candidates,
+                    const std::set<unsigned int>& target_candidates, McsMatch& record);
+McsMatch find_disconnected_mcs_match(const OEChem::OEMolBase& source_mol,
+                                     const OEChem::OEMolBase& target_mol);
 std::string render_hydrogen_variable_smiles(unsigned int label);
 
 /// \brief Build an atom-index to atom-pointer lookup table.
@@ -150,17 +153,25 @@ std::vector<const OEChem::OEAtomBase*> build_atom_index(const OEChem::OEMolBase&
 /// \param index Table from build_atom_index().
 /// \param idx Atom index to look up.
 /// \returns The atom, or null.
-const OEChem::OEAtomBase* atom_at(
-    const std::vector<const OEChem::OEAtomBase*>& index,
-    unsigned int idx
-);
+const OEChem::OEAtomBase* atom_at(const std::vector<const OEChem::OEAtomBase*>& index,
+                                  unsigned int idx);
 
 /// \brief Check whether the given atom indices form a single connected component.
 /// Returns false if any index in `atoms` does not correspond to a real atom in `mol`.
 bool is_single_fragment(const OEChem::OEMolBase& mol, const std::set<unsigned int>& atoms);
-std::string build_region_smiles(const OEChem::OEMolBase& mol, const std::set<unsigned int>& selected_atoms, const std::vector<Boundary>& boundaries, bool selected_side_is_constant);
-std::string build_region_smiles(const OEChem::OEMolBase& mol, const std::set<unsigned int>& selected_atoms, const std::vector<Boundary>& boundaries, bool selected_side_is_constant, const RegionRenderOptions& render_options);
-std::string render_mapped_region_with_explicit_h(const OEChem::OEMolBase& mol, const std::set<unsigned int>& atoms, const std::vector<Boundary>& boundaries, bool selected_side_is_constant, const std::unordered_map<unsigned int, unsigned int>& atom_map_indices);
+std::string build_region_smiles(const OEChem::OEMolBase& mol,
+                                const std::set<unsigned int>& selected_atoms,
+                                const std::vector<Boundary>& boundaries,
+                                bool selected_side_is_constant);
+std::string build_region_smiles(const OEChem::OEMolBase& mol,
+                                const std::set<unsigned int>& selected_atoms,
+                                const std::vector<Boundary>& boundaries,
+                                bool selected_side_is_constant,
+                                const RegionRenderOptions& render_options);
+std::string render_mapped_region_with_explicit_h(
+    const OEChem::OEMolBase& mol, const std::set<unsigned int>& atoms,
+    const std::vector<Boundary>& boundaries, bool selected_side_is_constant,
+    const std::unordered_map<unsigned int, unsigned int>& atom_map_indices);
 bool compare_pairs(const MatchedPair& lhs, const MatchedPair& rhs);
 /// \brief A scoring group: constant SMILES plus the two molecule identifiers.
 ///
@@ -179,11 +190,9 @@ using CandidateKey = std::tuple<std::string, unsigned int, unsigned int>;
 /// \param pairs Input pairs, assumed to be sorted by compare_pairs.
 /// \param options Query options carrying the scoring mode.
 /// \returns Selected pairs in CandidateKey order (std::map iteration order).
-///          When the scoring mode is KeepAll, returns the input vector unchanged.
-std::vector<MatchedPair> select_scored_pairs(
-    const std::vector<MatchedPair>& pairs,
-    const QueryOptions& options
-);
+///          When the scoring mode is KEEP_ALL, returns the input vector unchanged.
+std::vector<MatchedPair> select_scored_pairs(const std::vector<MatchedPair>& pairs,
+                                             const QueryOptions& options);
 
 /// \brief Shared post-MCS query filter: heavy-atom delta plus the four
 /// variable-size bounds.
@@ -195,12 +204,9 @@ std::vector<MatchedPair> select_scored_pairs(
 /// \param target_molecule_heavy_atoms Heavy atoms in the whole target molecule,
 ///     the denominator of the target-side ratio bounds.
 /// \param options Query options supplying the bounds.
-bool passes_atom_delta_filters(
-    const MatchedPair& pair,
-    unsigned int source_molecule_heavy_atoms,
-    unsigned int target_molecule_heavy_atoms,
-    const QueryOptions& options
-);
+bool passes_atom_delta_filters(const MatchedPair& pair, unsigned int source_molecule_heavy_atoms,
+                               unsigned int target_molecule_heavy_atoms,
+                               const QueryOptions& options);
 
 /// \brief The post-MCS identity test, unchanged in behaviour.
 ///
@@ -211,22 +217,15 @@ bool passes_atom_delta_filters(
 /// \param source_heavy Heavy atoms in the source molecule.
 /// \param target_heavy Heavy atoms in the target molecule.
 /// \param fraction Identity fraction in (0, 1].
-bool wizepairz_mcs_passes_threshold(
-    unsigned int mcs_size,
-    unsigned int source_heavy,
-    unsigned int target_heavy,
-    double fraction
-);
+bool wizepairz_mcs_passes_threshold(unsigned int mcs_size, unsigned int source_heavy,
+                                    unsigned int target_heavy, double fraction);
 
 /// \brief The same test applied to min(source_heavy, target_heavy), the largest
 /// MCS the two molecules could possibly share.
 ///
 /// False means no achievable MCS size can pass, so the MCS need not be run.
-bool wizepairz_bound_passes_threshold(
-    unsigned int source_heavy,
-    unsigned int target_heavy,
-    double fraction
-);
+bool wizepairz_bound_passes_threshold(unsigned int source_heavy, unsigned int target_heavy,
+                                      double fraction);
 
 /// \brief Construct a MatchedPair with variable heavy-atom counts.
 ///
@@ -246,18 +245,14 @@ bool wizepairz_bound_passes_threshold(
 /// \param cut_count Number of cuts that produced this pair.
 /// \param heavy_atom_delta Target heavy atoms minus source heavy atoms.
 /// \param heavy_bond_delta Target heavy bonds minus source heavy bonds.
-MatchedPair make_matched_pair(
-    const MoleculeRecord& source_record,
-    const MoleculeRecord& target_record,
-    const std::string& constant_smiles,
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles,
-    unsigned int source_variable_heavy_atoms,
-    unsigned int target_variable_heavy_atoms,
-    unsigned int cut_count,
-    int heavy_atom_delta,
-    int heavy_bond_delta
-);
+MatchedPair make_matched_pair(const MoleculeRecord& source_record,
+                              const MoleculeRecord& target_record,
+                              const std::string& constant_smiles,
+                              const std::string& source_variable_smiles,
+                              const std::string& target_variable_smiles,
+                              unsigned int source_variable_heavy_atoms,
+                              unsigned int target_variable_heavy_atoms, unsigned int cut_count,
+                              int heavy_atom_delta, int heavy_bond_delta);
 
 /// \brief Whether OEChem reads back all three rendered SMILES of a candidate pair.
 ///
@@ -274,11 +269,9 @@ MatchedPair make_matched_pair(
 /// \param source_variable_smiles SMILES of the source variable region.
 /// \param target_variable_smiles SMILES of the target variable region.
 /// \returns True when OEChem parses all three.
-bool fragments_parse_as_smiles(
-    const std::string& constant_smiles,
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles
-);
+bool fragments_parse_as_smiles(const std::string& constant_smiles,
+                               const std::string& source_variable_smiles,
+                               const std::string& target_variable_smiles);
 
 /// \brief The molecules the strict ring-perception policy admits.
 ///
@@ -306,11 +299,9 @@ std::vector<MoleculeRecord> admitted_molecules(const std::vector<MoleculeRecord>
 /// \param owned Storage the caller owns for the admitted subset; it must
 ///     outlive every use of the returned reference.
 /// \returns The records to pair: `records` under CONSULTED, `owned` under VALIDATED.
-const std::vector<MoleculeRecord>& admitted_under_policy(
-    const std::vector<MoleculeRecord>& records,
-    RingPerceptionPolicy policy,
-    std::vector<MoleculeRecord>& owned
-);
+const std::vector<MoleculeRecord>& admitted_under_policy(const std::vector<MoleculeRecord>& records,
+                                                         RingPerceptionPolicy policy,
+                                                         std::vector<MoleculeRecord>& owned);
 
 /// \brief Parallel all-pairs MCS driver for wizepairz and dmcss.
 ///
@@ -333,18 +324,14 @@ const std::vector<MoleculeRecord>& admitted_under_policy(
 ///              thread-local sink only).
 /// :returns: Deterministically-sorted vector of all emitted pairs.
 template <typename EmitFn>
-std::vector<MatchedPair> run_all_pairs(
-    const std::vector<MoleculeRecord>& molecules,
-    unsigned int threads,
-    unsigned int& worker_count_out,
-    EmitFn emit
-);
+std::vector<MatchedPair> run_all_pairs(const std::vector<MoleculeRecord>& molecules,
+                                       unsigned int threads, unsigned int& worker_count_out,
+                                       EmitFn emit);
 
-}  // namespace mcs
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::detail::mcs
 
 // Template implementation
-#include "oemmpa/ThreadSupport.h"
+#include "thread_support.h"
 
 #include <algorithm>
 #include <atomic>
@@ -352,16 +339,12 @@ std::vector<MatchedPair> run_all_pairs(
 #include <mutex>
 #include <thread>
 
-namespace OEMMPA {
-namespace mcs {
+namespace vallis::chem::mmpa::detail::mcs {
 
 template <typename EmitFn>
-std::vector<MatchedPair> run_all_pairs(
-    const std::vector<MoleculeRecord>& molecules,
-    unsigned int threads,
-    unsigned int& worker_count_out,
-    EmitFn emit
-) {
+std::vector<MatchedPair> run_all_pairs(const std::vector<MoleculeRecord>& molecules,
+                                       unsigned int threads, unsigned int& worker_count_out,
+                                       EmitFn emit) {
     const std::size_t molecule_count = molecules.size();
     if (threads <= 1 || molecule_count <= 1) {
         worker_count_out = 1;
@@ -378,8 +361,7 @@ std::vector<MatchedPair> run_all_pairs(
     ensure_thread_safe_mempool();
 
     // Upper-triangular: (molecule_count * (molecule_count - 1)) / 2 pairs.
-    const std::size_t total_pairs =
-        (molecule_count * (molecule_count - 1)) / 2;
+    const std::size_t total_pairs = (molecule_count * (molecule_count - 1)) / 2;
     const unsigned int worker_count =
         std::min<unsigned int>(threads, static_cast<unsigned int>(total_pairs));
     worker_count_out = worker_count;
@@ -457,7 +439,6 @@ std::vector<MatchedPair> run_all_pairs(
     return all_pairs;
 }
 
-}  // namespace mcs
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::detail::mcs
 
-#endif  // OEMMPA_MCS_COMMON_H
+#endif // VALLIS_MMPA_MCS_COMMON_H

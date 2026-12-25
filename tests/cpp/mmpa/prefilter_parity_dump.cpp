@@ -1,5 +1,5 @@
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/MatchedPair.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/matched_pair.h"
 
 #include <algorithm>
 #include <fstream>
@@ -8,24 +8,25 @@
 #include <string>
 #include <vector>
 
+namespace mmpa = vallis::chem::mmpa;
+
 namespace {
 
 /// \brief The eight-field natural key used by the golden pair dumps.
-std::string natural_key(const OEMMPA::MatchedPair& pair) {
+std::string natural_key(const mmpa::MatchedPair& pair) {
     std::ostringstream key;
-    key << pair.GetSourceExternalId() << '\t'
-        << pair.GetTargetExternalId() << '\t'
-        << pair.GetConstantSmiles() << '\t'
-        << pair.GetSourceVariableSmiles() << '\t'
-        << pair.GetTargetVariableSmiles() << '\t'
-        << pair.GetCutCount() << '\t'
-        << pair.GetHeavyAtomDelta() << '\t'
-        << pair.GetHeavyBondDelta();
+    key << pair.GetSourceExternalId() << '\t' << pair.GetTargetExternalId() << '\t'
+        << pair.GetConstantSmiles() << '\t' << pair.GetSourceVariableSmiles() << '\t'
+        << pair.GetTargetVariableSmiles() << '\t' << pair.GetCutCount() << '\t'
+        << pair.GetHeavyAtomDelta() << '\t' << pair.GetHeavyBondDelta();
     return key.str();
 }
 
-}  // namespace
+} // namespace
 
+// An exception that escapes main terminates the dump, which the parity test
+// reports as a failed run.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 int main(int argc, char** argv) {
     if (argc != 3) {
         std::cerr << "usage: " << argv[0] << " <input.smi> <output.tsv>\n";
@@ -37,7 +38,7 @@ int main(int argc, char** argv) {
         return 2;
     }
 
-    OEMMPA::Analyzer analyzer("wizepairz");
+    mmpa::Analyzer analyzer("wizepairz");
     std::string smiles;
     std::string identifier;
     while (input >> smiles >> identifier) {
@@ -46,7 +47,7 @@ int main(int argc, char** argv) {
     analyzer.Analyze();
 
     std::vector<std::string> keys;
-    for (const OEMMPA::MatchedPair& pair : analyzer.GetPairs()) {
+    for (const mmpa::MatchedPair& pair : analyzer.GetPairs()) {
         keys.push_back(natural_key(pair));
     }
     // Sorted so the comparison is order-independent, but deliberately NOT

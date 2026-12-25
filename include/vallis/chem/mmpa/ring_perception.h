@@ -11,7 +11,7 @@
 
 #include <oechem.h>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 namespace detail {
 
@@ -32,7 +32,7 @@ void set_ring_search_queue_bound_for_tests(std::size_t bound);
 /// \returns 200000 unless a test has forced it.
 std::size_t ring_search_queue_bound();
 
-}  // namespace detail
+} // namespace detail
 
 /// \brief How an analysis treats a molecule whose ring perception RDKit would
 /// refuse.
@@ -63,7 +63,7 @@ bool perceives_rings(const OEChem::OEMolBase& mol);
 /// A transcription of ``MolOps::findSSSR`` and ``MolOps::symmetrizeSSSR`` from
 /// RDKit's ``Code/GraphMol/FindRings.cpp``, release ``Release_2026_03_6``,
 /// revision ``474df5a9a894529c211410aa3e0f25863b1eb0b5``. That release is the
-/// oracle OEMMPA's parity work is measured against; RDKit's ``master`` has
+/// oracle mmpa's parity work is measured against; RDKit's ``master`` has
 /// since switched ``symmetrizeSSSR`` to RingDecomposerLib relevant cycles
 /// (``SymmetrizeSSSRAlgorithm::RDL``), which is a different ring set and is not
 /// what the installed ``Chem.GetSymmSSSR`` returns.
@@ -89,6 +89,8 @@ bool perceives_rings(const OEChem::OEMolBase& mol);
 ///         returns None for.
 std::vector<std::vector<unsigned int>> symmetrized_sssr(const OEChem::OEMolBase& mol);
 
+namespace detail {
+
 /// \brief Bridgehead flag per atom index, over the symmetrized ring set.
 ///
 /// ``Code/GraphMol/QueryOps.cpp::queryIsAtomBridgehead``: three or more ring
@@ -107,6 +109,8 @@ std::vector<std::vector<unsigned int>> symmetrized_sssr(const OEChem::OEMolBase&
 /// \throws RingPerceptionError Propagated from symmetrized_sssr().
 std::vector<bool> find_bridgeheads(const OEChem::OEMolBase& mol);
 
+} // namespace detail
+
 /// \brief find_bridgeheads() as the ascending list of bridgehead atom indices.
 ///
 /// The form the Python parity measurement consumes, mirroring RDKit's
@@ -117,4 +121,4 @@ std::vector<bool> find_bridgeheads(const OEChem::OEMolBase& mol);
 /// \throws RingPerceptionError Propagated from symmetrized_sssr().
 std::vector<unsigned int> bridgehead_atoms(const OEChem::OEMolBase& mol);
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

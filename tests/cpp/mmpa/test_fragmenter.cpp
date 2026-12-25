@@ -1,13 +1,13 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/Error.h"
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/FragmentationStrategy.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/MemoryIndex.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
 #include "ring_search_bound_guard.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/fragmentation_strategy.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/memory_index.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
 
 #include <oechem.h>
 
@@ -20,8 +20,7 @@
 #include <tuple>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 namespace {
 
@@ -41,7 +40,7 @@ bool ContainsAttachmentLabel(const std::string& smiles, unsigned int label) {
 
 bool FragmentationHasAttachmentLabel(const Fragmentation& fragmentation, unsigned int label) {
     return ContainsAttachmentLabel(fragmentation.GetConstantSmiles(), label) &&
-        ContainsAttachmentLabel(fragmentation.GetVariableSmiles(), label);
+           ContainsAttachmentLabel(fragmentation.GetVariableSmiles(), label);
 }
 
 Fragmenter MakeCarbonOxygenFragmenter() {
@@ -55,15 +54,11 @@ Fragmenter MakeAcyclicHeavyAtomFragmenter() {
 }
 
 std::set<FragmentationRecord> NormalizeFragmentations(
-    const std::vector<Fragmentation>& fragmentations
-) {
+    const std::vector<Fragmentation>& fragmentations) {
     std::set<FragmentationRecord> records;
     for (const Fragmentation& fragmentation : fragmentations) {
-        records.insert({
-            fragmentation.GetConstantSmiles(),
-            fragmentation.GetVariableSmiles(),
-            fragmentation.GetCutCount()
-        });
+        records.insert({fragmentation.GetConstantSmiles(), fragmentation.GetVariableSmiles(),
+                        fragmentation.GetCutCount()});
     }
     return records;
 }
@@ -92,36 +87,25 @@ std::string JoinSortedSmiles(const std::vector<std::string>& smiles) {
 }
 
 std::set<RDKitLikeRecord> NormalizeRDKitLikeRecords(
-    const std::vector<Fragmentation>& fragmentations
-) {
+    const std::vector<Fragmentation>& fragmentations) {
     std::set<RDKitLikeRecord> records;
     for (const Fragmentation& fragmentation : fragmentations) {
         if (fragmentation.GetCutCount() == 1) {
-            records.insert({
-                "",
-                JoinSortedSmiles({
-                    fragmentation.GetConstantSmiles(),
-                    fragmentation.GetVariableSmiles()
-                })
-            });
+            records.insert({"", JoinSortedSmiles({fragmentation.GetConstantSmiles(),
+                                                  fragmentation.GetVariableSmiles()})});
             continue;
         }
 
-        // OEMMPA uses MMPDB's multi-cut convention: the disconnected pieces are
+        // mmpa uses MMPDB's multi-cut convention: the disconnected pieces are
         // the constant and the all-label component is the variable. RDKit's
         // string-output tuple presents the all-label component first.
-        records.insert({
-            fragmentation.GetVariableSmiles(),
-            fragmentation.GetConstantSmiles()
-        });
+        records.insert({fragmentation.GetVariableSmiles(), fragmentation.GetConstantSmiles()});
     }
     return records;
 }
 
-bool SameFragmentationRecords(
-    const std::vector<Fragmentation>& lhs,
-    const std::vector<Fragmentation>& rhs
-) {
+bool SameFragmentationRecords(const std::vector<Fragmentation>& lhs,
+                              const std::vector<Fragmentation>& rhs) {
     if (lhs.size() != rhs.size()) {
         return false;
     }
@@ -140,8 +124,7 @@ bool SameFragmentationRecords(
 
 class ExplicitCutOrderStrategy : public FragmentationStrategy {
 public:
-    explicit ExplicitCutOrderStrategy(bool reverse_order)
-        : reverse_order_(reverse_order) {}
+    explicit ExplicitCutOrderStrategy(bool reverse_order) : reverse_order_(reverse_order) {}
 
     std::vector<CutBond> FindCutBonds(const OEChem::OEMolBase& mol) const override {
         std::vector<CutBond> cuts;
@@ -169,7 +152,7 @@ private:
     bool reverse_order_ = false;
 };
 
-}  // namespace
+} // namespace
 
 TEST(FragmenterTest, DefaultsToOneThroughThreeCuts) {
     Fragmenter fragmenter;
@@ -209,16 +192,13 @@ TEST(FragmenterTest, PhenolSingleCutHydrogenConstantMatchesBenzeneCanonicalSmile
     const std::vector<Fragmentation> fragmentations = fragmenter.Fragment(7, mol);
 
     ASSERT_FALSE(fragmentations.empty());
-    EXPECT_TRUE(std::any_of(
-        fragmentations.begin(),
-        fragmentations.end(),
-        [&benzene](const Fragmentation& fragmentation) {
-            return fragmentation.GetConstantSmiles() == "[*:1]c1ccccc1" &&
-                fragmentation.GetVariableSmiles() == "[*:1]O" &&
-                fragmentation.GetConstantWithHydrogenSmiles() ==
-                    benzene.GetCanonicalSmiles();
-        }
-    ));
+    EXPECT_TRUE(std::any_of(fragmentations.begin(), fragmentations.end(),
+                            [&benzene](const Fragmentation& fragmentation) {
+                                return fragmentation.GetConstantSmiles() == "[*:1]c1ccccc1" &&
+                                       fragmentation.GetVariableSmiles() == "[*:1]O" &&
+                                       fragmentation.GetConstantWithHydrogenSmiles() ==
+                                           benzene.GetCanonicalSmiles();
+                            }));
 }
 
 TEST(FragmenterTest, InvalidCutBoundsThrowFragmentationError) {
@@ -240,14 +220,10 @@ TEST(FragmenterTest, EthanolFragmentsWithAttachmentLabels) {
 
     ASSERT_FALSE(fragmentations.empty());
     EXPECT_TRUE(std::any_of(
-        fragmentations.begin(),
-        fragmentations.end(),
-        [](const Fragmentation& fragmentation) {
-            return fragmentation.GetMoleculeId() == 7 &&
-                fragmentation.GetCutCount() == 1 &&
-                FragmentationHasAttachmentLabel(fragmentation, 1);
-        }
-    ));
+        fragmentations.begin(), fragmentations.end(), [](const Fragmentation& fragmentation) {
+            return fragmentation.GetMoleculeId() == 7 && fragmentation.GetCutCount() == 1 &&
+                   FragmentationHasAttachmentLabel(fragmentation, 1);
+        }));
 }
 
 TEST(FragmenterTest, MaxCutsIsRespected) {
@@ -287,16 +263,13 @@ TEST(FragmenterTest, TwoCutFragmentationUsesSequentialAttachmentLabels) {
     std::vector<Fragmentation> fragmentations = fragmenter.Fragment(17, mol);
 
     EXPECT_TRUE(std::any_of(
-        fragmentations.begin(),
-        fragmentations.end(),
-        [](const Fragmentation& fragmentation) {
+        fragmentations.begin(), fragmentations.end(), [](const Fragmentation& fragmentation) {
             return fragmentation.GetCutCount() == 2 &&
-                ContainsAttachmentLabel(fragmentation.GetConstantSmiles(), 1) &&
-                ContainsAttachmentLabel(fragmentation.GetConstantSmiles(), 2) &&
-                ContainsAttachmentLabel(fragmentation.GetVariableSmiles(), 1) &&
-                ContainsAttachmentLabel(fragmentation.GetVariableSmiles(), 2);
-        }
-    ));
+                   ContainsAttachmentLabel(fragmentation.GetConstantSmiles(), 1) &&
+                   ContainsAttachmentLabel(fragmentation.GetConstantSmiles(), 2) &&
+                   ContainsAttachmentLabel(fragmentation.GetVariableSmiles(), 1) &&
+                   ContainsAttachmentLabel(fragmentation.GetVariableSmiles(), 2);
+        }));
 }
 
 TEST(FragmenterTest, MultiCutFragmentationUsesDisconnectedPiecesAsConstant) {
@@ -308,18 +281,12 @@ TEST(FragmenterTest, MultiCutFragmentationUsesDisconnectedPiecesAsConstant) {
     const std::set<FragmentationRecord> records =
         NormalizeFragmentations(fragmenter.Fragment(17, mol));
 
-    EXPECT_EQ(records.count({
-        "[*:1]C.[*:2]C",
-        "[*:1]CC[*:2]",
-        2
-    }), 1);
+    EXPECT_EQ(records.count({"[*:1]C.[*:2]C", "[*:1]CC[*:2]", 2}), 1);
 }
 
 TEST(FragmenterTest, MultiCutFragmentationMatchesMMPDBCanonicalAttachmentDeduplication) {
     OEChem::OEGraphMol mol = MolFromSmiles("CCCC");
-    SmartsFragmentationStrategy strategy(
-        "[#6+0;!$(*=,#[!#6])]!@!=!#[!#0;!#1]"
-    );
+    SmartsFragmentationStrategy strategy("[#6+0;!$(*=,#[!#6])]!@!=!#[!#0;!#1]");
     Fragmenter fragmenter(strategy);
 
     const std::set<FragmentationRecord> records =
@@ -357,24 +324,18 @@ TEST(FragmenterTest, MultiCutFragmentationHasEmptyHydrogenConstant) {
     const std::vector<Fragmentation> fragmentations = fragmenter.Fragment(17, mol);
 
     ASSERT_FALSE(fragmentations.empty());
-    EXPECT_TRUE(std::any_of(
-        fragmentations.begin(),
-        fragmentations.end(),
-        [](const Fragmentation& fragmentation) {
-            return fragmentation.GetCutCount() == 2 &&
-                fragmentation.GetConstantSmiles() == "[*:1]C.[*:2]C" &&
-                fragmentation.GetVariableSmiles() == "[*:1]CC[*:2]" &&
-                fragmentation.GetConstantWithHydrogenSmiles().empty();
-        }
-    ));
+    EXPECT_TRUE(std::any_of(fragmentations.begin(), fragmentations.end(),
+                            [](const Fragmentation& fragmentation) {
+                                return fragmentation.GetCutCount() == 2 &&
+                                       fragmentation.GetConstantSmiles() == "[*:1]C.[*:2]C" &&
+                                       fragmentation.GetVariableSmiles() == "[*:1]CC[*:2]" &&
+                                       fragmentation.GetConstantWithHydrogenSmiles().empty();
+                            }));
 }
 
 TEST(FragmenterTest, DuplicateCutBondsDoNotDuplicateFragmentations) {
     OEChem::OEGraphMol mol = MolFromSmiles("CCO");
-    SmartsFragmentationStrategy strategy(std::vector<std::string>{
-        "[C:1]-[O:2]",
-        "[O:1]-[C:2]"
-    });
+    SmartsFragmentationStrategy strategy(std::vector<std::string>{"[C:1]-[O:2]", "[O:1]-[C:2]"});
     Fragmenter fragmenter(strategy);
     fragmenter.SetMaxCuts(1);
 
@@ -393,11 +354,9 @@ TEST(FragmenterTest, SingleCutEmitsBothComponentOrientations) {
 
     ASSERT_EQ(records.size(), 2);
     for (const Fragmentation& fragmentation : fragmentations) {
-        EXPECT_EQ(records.count({
-            fragmentation.GetVariableSmiles(),
-            fragmentation.GetConstantSmiles(),
-            fragmentation.GetCutCount()
-        }), 1);
+        EXPECT_EQ(records.count({fragmentation.GetVariableSmiles(),
+                                 fragmentation.GetConstantSmiles(), fragmentation.GetCutCount()}),
+                  1);
     }
 }
 
@@ -414,10 +373,8 @@ TEST(FragmenterTest, SparseAtomIndicesAfterDeletingLeadingAtomMatchDenseComponen
     std::vector<Fragmentation> dense_fragmentations = fragmenter.Fragment(23, dense_mol);
     std::vector<Fragmentation> sparse_fragmentations = fragmenter.Fragment(23, sparse_mol);
 
-    EXPECT_EQ(
-        NormalizeFragmentations(sparse_fragmentations),
-        NormalizeFragmentations(dense_fragmentations)
-    );
+    EXPECT_EQ(NormalizeFragmentations(sparse_fragmentations),
+              NormalizeFragmentations(dense_fragmentations));
 }
 
 TEST(FragmenterTest, CutOrderDoesNotChangeFragmentationRecords) {
@@ -535,19 +492,15 @@ TEST(FragmenterTest, RDKitTest3PatternArgumentChemistryIsRepresented) {
 
 TEST(FragmenterTest, RDKitTest8ExplicitBondListMatchesDefaultCutBonds) {
     OEChem::OEGraphMol mol = MolFromSmiles("Cc1ccccc1NC(=O)C(C)[NH+]1CCCC1");
-    SmartsFragmentationStrategy default_strategy =
-        SmartsFragmentationStrategy::RDKitCompatible();
+    SmartsFragmentationStrategy default_strategy = SmartsFragmentationStrategy::RDKitCompatible();
     Fragmenter default_fragmenter(default_strategy);
 
     BondIndexFragmentationStrategy explicit_strategy(
-        CutBondIndices(default_strategy.FindCutBonds(mol))
-    );
+        CutBondIndices(default_strategy.FindCutBonds(mol)));
     Fragmenter explicit_fragmenter(explicit_strategy);
 
-    EXPECT_EQ(
-        NormalizeFragmentations(explicit_fragmenter.Fragment(83, mol)),
-        NormalizeFragmentations(default_fragmenter.Fragment(83, mol))
-    );
+    EXPECT_EQ(NormalizeFragmentations(explicit_fragmenter.Fragment(83, mol)),
+              NormalizeFragmentations(default_fragmenter.Fragment(83, mol)));
 }
 
 TEST(FragmenterTest, ExplicitBondListRejectsUnknownBondIndices) {
@@ -697,12 +650,15 @@ TEST(FragmenterTest, MovingHandsOverTheStrategyRatherThanCloningIt) {
     Fragmenter source = MakeAcyclicHeavyAtomFragmenter();
     const Fragmenter moved_to(std::move(source));
     EXPECT_FALSE(moved_to.Fragment(11, mol).empty());
+    // The moved-from fragmenter is used on purpose: it must report the lost strategy.
+    // NOLINTNEXTLINE(bugprone-use-after-move)
     EXPECT_THROW(source.Fragment(12, mol), FragmentationError);
 
     Fragmenter assigned_source = MakeAcyclicHeavyAtomFragmenter();
     Fragmenter assigned_to;
     assigned_to = std::move(assigned_source);
     EXPECT_FALSE(assigned_to.Fragment(13, mol).empty());
+    // NOLINTNEXTLINE(bugprone-use-after-move)
     EXPECT_THROW(assigned_source.Fragment(14, mol), FragmentationError);
 }
 
@@ -721,6 +677,7 @@ TEST(FragmenterTest, StrictPolicyDoesNotPreemptTheStrategyCheck) {
 
     const ScopedRingSearchQueueBound forced(1);
     EXPECT_TRUE(moved_to.Fragment(75, ring).empty());
+    // NOLINTNEXTLINE(bugprone-use-after-move)
     EXPECT_THROW(source.Fragment(77, ring), FragmentationError);
 }
 
@@ -853,7 +810,8 @@ std::set<std::string> AllFragmentComponents(const std::vector<Fragmentation>& fr
             std::size_t start = 0;
             while (start <= smiles.size()) {
                 const std::size_t dot = smiles.find('.', start);
-                components.insert(smiles.substr(start, dot == std::string::npos ? std::string::npos : dot - start));
+                components.insert(smiles.substr(
+                    start, dot == std::string::npos ? std::string::npos : dot - start));
                 if (dot == std::string::npos) {
                     break;
                 }
@@ -870,7 +828,7 @@ OEChem::OEGraphMol CaptoprilForFragmenting() {
     return mol;
 }
 
-}  // namespace
+} // namespace
 
 // Captopril single cuts: every fragment that keeps a stereocentre keeps its
 // configuration, whichever neighbour the cut removed.
@@ -906,10 +864,11 @@ TEST(FragmenterTest, DoubleCutsAtTwoCentresPreserveConfiguration) {
     // Cuts at alpha-carbon/CH2S and at the proline carbon/carboxyl.
     const std::string labels_a = ExpectedFragmentSmiles("C[C@H]([*:1])C(=O)N1CCC[C@H]1[*:2]");
     const std::string labels_b = ExpectedFragmentSmiles("C[C@H]([*:2])C(=O)N1CCC[C@H]1[*:1]");
-    EXPECT_TRUE(produced.count(labels_a) || produced.count(labels_b)) << labels_a << " / " << labels_b;
-    for (const std::string& epimer : {
-             "C[C@@H]([*:1])C(=O)N1CCC[C@H]1[*:2]", "C[C@@H]([*:2])C(=O)N1CCC[C@H]1[*:1]",
-             "C[C@H]([*:1])C(=O)N1CCC[C@@H]1[*:2]", "C[C@H]([*:2])C(=O)N1CCC[C@@H]1[*:1]"}) {
+    EXPECT_TRUE(produced.count(labels_a) || produced.count(labels_b))
+        << labels_a << " / " << labels_b;
+    for (const std::string& epimer :
+         {"C[C@@H]([*:1])C(=O)N1CCC[C@H]1[*:2]", "C[C@@H]([*:2])C(=O)N1CCC[C@H]1[*:1]",
+          "C[C@H]([*:1])C(=O)N1CCC[C@@H]1[*:2]", "C[C@H]([*:2])C(=O)N1CCC[C@@H]1[*:1]"}) {
         EXPECT_FALSE(produced.count(ExpectedFragmentSmiles(epimer))) << epimer;
     }
 }
@@ -958,10 +917,9 @@ using LabelledRecord = std::tuple<std::string, std::string, int>;
 std::multiset<LabelledRecord> LabelledRecords(const std::vector<Fragmentation>& fragmentations) {
     std::multiset<LabelledRecord> records;
     for (const Fragmentation& fragmentation : fragmentations) {
-        records.insert(LabelledRecord(
-            fragmentation.GetConstantSmiles(),
-            fragmentation.GetVariableSmiles(),
-            static_cast<int>(fragmentation.GetEnumerationLabel())));
+        records.insert(LabelledRecord(fragmentation.GetConstantSmiles(),
+                                      fragmentation.GetVariableSmiles(),
+                                      static_cast<int>(fragmentation.GetEnumerationLabel())));
     }
     return records;
 }
@@ -969,10 +927,8 @@ std::multiset<LabelledRecord> LabelledRecords(const std::vector<Fragmentation>& 
 /// The one record whose variable side is `variable_smiles`; null when the cut
 /// is absent or appears more than once, so an ambiguous lookup fails loudly
 /// instead of asserting against an arbitrary record.
-const Fragmentation* RecordWithVariable(
-    const std::vector<Fragmentation>& fragmentations,
-    const std::string& variable_smiles
-) {
+const Fragmentation* RecordWithVariable(const std::vector<Fragmentation>& fragmentations,
+                                        const std::string& variable_smiles) {
     const Fragmentation* found = nullptr;
     for (const Fragmentation& fragmentation : fragmentations) {
         if (fragmentation.GetVariableSmiles() != variable_smiles) {
@@ -1007,11 +963,11 @@ std::vector<Fragmentation> SingleCutFragmentations(const std::string& smiles) {
     return fragmenter.Fragment(1, mol);
 }
 
-}  // namespace
+} // namespace
 
 // `C[C@H](C)CO` tags a carbon carrying two identical methyls, so the tag
 // describes nothing. RDKit strips it at parse time and mmpdb therefore
-// fragments plain isobutanol. OEMMPA has to normalize the parent before
+// fragments plain isobutanol. mmpa has to normalize the parent before
 // cutting: otherwise the phantom tag both survives into the fragments and, by
 // reading as an already-specified centre, suppresses the enumeration the real
 // achiral parent triggers.
@@ -1023,22 +979,19 @@ TEST(FragmenterTest, InvalidParentStereoIsNormalizedBeforeCutting) {
 
     // Spelled out as well, so a shared regression cannot make both sides
     // equally wrong and still compare equal.
-    const int none = static_cast<int>(Fragmentation::EnumerationLabel::None);
-    const int variable_up = static_cast<int>(Fragmentation::EnumerationLabel::VariableUp);
+    const int none = static_cast<int>(Fragmentation::EnumerationLabel::NONE);
+    const int variable_up = static_cast<int>(Fragmentation::EnumerationLabel::VARIABLE_UP);
     const std::multiset<LabelledRecord> records = LabelledRecords(tagged);
     const std::string methyl_constant = ExpectedFragmentSmiles("[*:1]C");
     EXPECT_EQ(
-        records.count(
-            LabelledRecord(methyl_constant, ExpectedFragmentSmiles("[*:1]C(C)CO"), none)),
+        records.count(LabelledRecord(methyl_constant, ExpectedFragmentSmiles("[*:1]C(C)CO"), none)),
         1u);
-    EXPECT_EQ(
-        records.count(
-            LabelledRecord(methyl_constant, ExpectedFragmentSmiles("[*:1][C@H](C)CO"), variable_up)),
-        1u);
-    EXPECT_EQ(
-        records.count(
-            LabelledRecord(methyl_constant, ExpectedFragmentSmiles("[*:1][C@@H](C)CO"), variable_up)),
-        1u);
+    EXPECT_EQ(records.count(LabelledRecord(methyl_constant,
+                                           ExpectedFragmentSmiles("[*:1][C@H](C)CO"), variable_up)),
+              1u);
+    EXPECT_EQ(records.count(LabelledRecord(
+                  methyl_constant, ExpectedFragmentSmiles("[*:1][C@@H](C)CO"), variable_up)),
+              1u);
 }
 
 // The two tags of a 1,4-disubstituted cyclohexane are dependent: neither carbon
@@ -1088,10 +1041,10 @@ TEST(FragmenterTest, StereoOnlyEpimersDoNotCollapseOntoOneRecordSet) {
         << ExpectedFragmentSmiles("C12(CC[*:1])CC3[N@@]1CC23");
     EXPECT_NE(cage_left, cage_right);
 
-    const std::set<std::string> azacage_left =
-        AllFragmentComponents(SingleCutFragmentations("[13C]123C4C1CC41[14C](C)(C2)[N@@]3[15C]1(C)CC"));
-    const std::set<std::string> azacage_right =
-        AllFragmentComponents(SingleCutFragmentations("[13C]123C4C1CC41[14C](C)(C2)[N@]3[15C]1(C)CC"));
+    const std::set<std::string> azacage_left = AllFragmentComponents(
+        SingleCutFragmentations("[13C]123C4C1CC41[14C](C)(C2)[N@@]3[15C]1(C)CC"));
+    const std::set<std::string> azacage_right = AllFragmentComponents(
+        SingleCutFragmentations("[13C]123C4C1CC41[14C](C)(C2)[N@]3[15C]1(C)CC"));
     EXPECT_TRUE(azacage_left.count(
         ExpectedFragmentSmiles("[13C]123C4C1CC41[14C](C)(C2)[N@@]3[15C]1([*:1])CC")))
         << ExpectedFragmentSmiles("[13C]123C4C1CC41[14C](C)(C2)[N@@]3[15C]1([*:1])CC");
@@ -1140,9 +1093,8 @@ TEST(FragmenterTest, DiaziridineCarbonTagTracksItsNitrogenPair) {
         << ExpectedFragmentSmiles("[C@H]1(CC[*:1])[N@](C)[N@@]1C");
     EXPECT_NE(opposed_left, opposed_right);
 
-    EXPECT_EQ(
-        AllFragmentComponents(SingleCutFragmentations("[C@H]1(CCO)[N@](C)[N@]1C")),
-        AllFragmentComponents(SingleCutFragmentations("[C@@H]1(CCO)[N@](C)[N@]1C")));
+    EXPECT_EQ(AllFragmentComponents(SingleCutFragmentations("[C@H]1(CCO)[N@](C)[N@]1C")),
+              AllFragmentComponents(SingleCutFragmentations("[C@@H]1(CCO)[N@](C)[N@]1C")));
 }
 
 // Capping the attachment with hydrogen can destroy the stereochemistry the
@@ -1183,16 +1135,14 @@ OEChem::OEGraphMol SparselyIndexedChloroAlcohol() {
     return mol;
 }
 
-std::vector<Fragmentation> FragmentAtBondIndex(
-    const OEChem::OEMolBase& mol,
-    unsigned int bond_index
-) {
+std::vector<Fragmentation> FragmentAtBondIndex(const OEChem::OEMolBase& mol,
+                                               unsigned int bond_index) {
     BondIndexFragmentationStrategy strategy({bond_index});
     Fragmenter fragmenter(strategy);
     return fragmenter.Fragment(1, mol);
 }
 
-}  // namespace
+} // namespace
 
 // Cut discovery has to run on the caller's molecule. BondIndexFragmentationStrategy
 // interprets its configured indices literally against whatever molecule it is
@@ -1235,9 +1185,7 @@ class LegacyFixedCutStrategy : public FragmentationStrategy {
 public:
     explicit LegacyFixedCutStrategy(const CutBond& cut) : cut_(cut) {}
 
-    std::vector<CutBond> FindCutBonds(const OEChem::OEMolBase&) const override {
-        return {cut_};
-    }
+    std::vector<CutBond> FindCutBonds(const OEChem::OEMolBase&) const override { return {cut_}; }
 
     std::unique_ptr<FragmentationStrategy> Clone() const override {
         return std::make_unique<LegacyFixedCutStrategy>(*this);
@@ -1262,7 +1210,7 @@ CutBond CutBondToChlorine(const OEChem::OEMolBase& mol) {
     return {0, 0, 0};
 }
 
-}  // namespace
+} // namespace
 
 // A strategy that predates the stereo-normalizing copy cannot opt into being
 // shown the caller's molecule, because the opt-in did not exist when it was
@@ -1282,10 +1230,8 @@ TEST(FragmenterTest, LegacyStrategyWithoutAnOptInCutsTheBondTheCallerNumbered) {
     // The reference is the same cut requested through the strategy that already
     // reads caller indices literally, so the two routes have to agree bond for
     // bond rather than merely producing something.
-    EXPECT_EQ(
-        NormalizeFragmentations(fragmentations),
-        NormalizeFragmentations(FragmentAtBondIndex(mol, chlorine_cut.bond_idx))
-    );
+    EXPECT_EQ(NormalizeFragmentations(fragmentations),
+              NormalizeFragmentations(FragmentAtBondIndex(mol, chlorine_cut.bond_idx)));
 
     const Fragmentation* chloride_cut =
         RecordWithVariable(fragmentations, ExpectedFragmentSmiles("[*:1]Cl"));
@@ -1312,7 +1258,7 @@ std::vector<Fragmentation> StereoSensitiveSmartsFragmentations(const OEChem::OEM
     return fragmenter.Fragment(1, mol);
 }
 
-}  // namespace
+} // namespace
 
 // The other half of the same contract: the built-in SMARTS strategy opts out
 // of the caller's molecule, which is the default. A structural query has to
@@ -1341,8 +1287,8 @@ TEST(FragmenterTest, StereoSensitiveSmartsSeesTheNormalizedParent) {
     const std::set<FragmentationRecord> kept =
         NormalizeFragmentations(StereoSensitiveSmartsFragmentations(valid));
     EXPECT_EQ(kept.size(), 2 * raw_cuts.size());
-    EXPECT_TRUE(kept.count(FragmentationRecord(
-        ExpectedFragmentSmiles("[*:1]CCO"), ExpectedFragmentSmiles("[*:1][C@H](C)Cl"), 1u)));
+    EXPECT_TRUE(kept.count(FragmentationRecord(ExpectedFragmentSmiles("[*:1]CCO"),
+                                               ExpectedFragmentSmiles("[*:1][C@H](C)Cl"), 1u)));
 }
 
 namespace {
@@ -1356,11 +1302,9 @@ using CountedRecord = std::tuple<unsigned int, std::string, std::string, int>;
 std::multiset<CountedRecord> CountedRecords(const std::vector<Fragmentation>& fragmentations) {
     std::multiset<CountedRecord> records;
     for (const Fragmentation& fragmentation : fragmentations) {
-        records.insert(CountedRecord(
-            fragmentation.GetCutCount(),
-            fragmentation.GetConstantSmiles(),
-            fragmentation.GetVariableSmiles(),
-            static_cast<int>(fragmentation.GetEnumerationLabel())));
+        records.insert(CountedRecord(fragmentation.GetCutCount(), fragmentation.GetConstantSmiles(),
+                                     fragmentation.GetVariableSmiles(),
+                                     static_cast<int>(fragmentation.GetEnumerationLabel())));
     }
     return records;
 }
@@ -1378,18 +1322,15 @@ OEChem::OEGraphMol MolFromSmilesInTraversalOrder(const std::string& smiles, bool
     return mol;
 }
 
-std::vector<Fragmentation> TwoCutFragmentations(
-    unsigned int molecule_id,
-    const std::string& smiles,
-    bool canonical
-) {
+std::vector<Fragmentation> TwoCutFragmentations(unsigned int molecule_id, const std::string& smiles,
+                                                bool canonical) {
     const OEChem::OEGraphMol mol = MolFromSmilesInTraversalOrder(smiles, canonical);
     Fragmenter fragmenter;
     fragmenter.SetMaxCuts(2);
     return fragmenter.Fragment(molecule_id, mol);
 }
 
-}  // namespace
+} // namespace
 
 // Attachment labels are handed out in cut order, so the cut order must be a
 // property of the molecule and not of the order OEChem happens to walk it in.
@@ -1398,15 +1339,13 @@ std::vector<Fragmentation> TwoCutFragmentations(
 // traversal order, which canonical ordering rewrites. Ordering the cuts after
 // that translation therefore lets [*:1] and [*:2] swap sides.
 TEST(FragmenterTest, AttachmentLabelsIgnoreAtomTraversalOrder) {
-    EXPECT_EQ(
-        CountedRecords(TwoCutFragmentations(1, "C[C@H](Cl)CCO", false)),
-        CountedRecords(TwoCutFragmentations(1, "C[C@H](Cl)CCO", true)));
+    EXPECT_EQ(CountedRecords(TwoCutFragmentations(1, "C[C@H](Cl)CCO", false)),
+              CountedRecords(TwoCutFragmentations(1, "C[C@H](Cl)CCO", true)));
 
     // The achiral analogue never takes the copy path, so this half pins the
     // behaviour the stereo case has to match.
-    EXPECT_EQ(
-        CountedRecords(TwoCutFragmentations(1, "CC(Cl)CCO", false)),
-        CountedRecords(TwoCutFragmentations(1, "CC(Cl)CCO", true)));
+    EXPECT_EQ(CountedRecords(TwoCutFragmentations(1, "CC(Cl)CCO", false)),
+              CountedRecords(TwoCutFragmentations(1, "CC(Cl)CCO", true)));
 }
 
 // The same invariant along the route a structural strategy now takes. Its cuts
@@ -1464,7 +1403,7 @@ std::size_t PairCountWithReorderedPartner(bool canonical) {
     return index.GetPairs(QueryOptions()).size();
 }
 
-}  // namespace
+} // namespace
 
 // The consequence of the label swap, one layer up: the index buckets by exact
 // constant SMILES, so a pair whose constant is spelled `[*:1]Cl.[*:2]O` on one
@@ -1482,16 +1421,15 @@ namespace {
 /// fragments could still disagree about which of them is a baseline and which
 /// an up-enumerated variant, and a comparison blind to the label would not see
 /// it.
-using LabelledFragmentationRecord =
-    std::tuple<std::string, std::string, unsigned int, std::string>;
+using LabelledFragmentationRecord = std::tuple<std::string, std::string, unsigned int, std::string>;
 
 std::string EnumerationLabelName(Fragmentation::EnumerationLabel label) {
     switch (label) {
-        case Fragmentation::EnumerationLabel::ConstantUp:
+        case Fragmentation::EnumerationLabel::CONSTANT_UP:
             return "ConstantUp";
-        case Fragmentation::EnumerationLabel::VariableUp:
+        case Fragmentation::EnumerationLabel::VARIABLE_UP:
             return "VariableUp";
-        case Fragmentation::EnumerationLabel::None:
+        case Fragmentation::EnumerationLabel::NONE:
             break;
     }
     return "None";
@@ -1499,11 +1437,9 @@ std::string EnumerationLabelName(Fragmentation::EnumerationLabel label) {
 
 /// The default fragmenter's records for one spelling, as a set: two spellings
 /// are free to emit in a different order, but not to emit different records.
-std::set<LabelledFragmentationRecord> RecordsForSpelling(
-    const std::string& smiles,
-    unsigned int max_cuts,
-    unsigned int min_cuts = 1
-) {
+std::set<LabelledFragmentationRecord> RecordsForSpelling(const std::string& smiles,
+                                                         unsigned int max_cuts,
+                                                         unsigned int min_cuts = 1) {
     OEChem::OEGraphMol mol = MolFromSmiles(smiles);
     OEChem::OESuppressHydrogens(mol);
     Fragmenter fragmenter;
@@ -1513,12 +1449,9 @@ std::set<LabelledFragmentationRecord> RecordsForSpelling(
 
     std::set<LabelledFragmentationRecord> records;
     for (const Fragmentation& fragmentation : fragmenter.Fragment(1, mol)) {
-        records.insert({
-            fragmentation.GetConstantSmiles(),
-            fragmentation.GetVariableSmiles(),
-            fragmentation.GetCutCount(),
-            EnumerationLabelName(fragmentation.GetEnumerationLabel())
-        });
+        records.insert({fragmentation.GetConstantSmiles(), fragmentation.GetVariableSmiles(),
+                        fragmentation.GetCutCount(),
+                        EnumerationLabelName(fragmentation.GetEnumerationLabel())});
     }
     return records;
 }
@@ -1535,7 +1468,7 @@ void ExpectSameMolecule(const std::string& lhs, const std::string& rhs) {
         << lhs << " and " << rhs << " are not the same molecule";
 }
 
-}  // namespace
+} // namespace
 
 // Attachment labels have to describe the fragments and nothing else. Handing
 // them out in cut order made them a function of the parent's atom numbering
@@ -1571,8 +1504,7 @@ TEST(FragmenterTest, MultiCutLabelsAreIndependentOfInputAtomOrder) {
                 RecordsForSpelling(spelling.first, max_cuts);
             ASSERT_FALSE(as_written.empty()) << spelling.first;
             EXPECT_EQ(as_written, RecordsForSpelling(spelling.second, max_cuts))
-                << spelling.first << " vs " << spelling.second
-                << " at max_cuts=" << max_cuts;
+                << spelling.first << " vs " << spelling.second << " at max_cuts=" << max_cuts;
         }
     }
 }
@@ -1595,8 +1527,7 @@ TEST(FragmenterTest, CallerMapIndicesOnRealAtomsAreNotAttachments) {
                 RecordsForSpelling(spelling.first, max_cuts);
             ASSERT_FALSE(as_written.empty()) << spelling.first;
             EXPECT_EQ(as_written, RecordsForSpelling(spelling.second, max_cuts))
-                << spelling.first << " vs " << spelling.second
-                << " at max_cuts=" << max_cuts;
+                << spelling.first << " vs " << spelling.second << " at max_cuts=" << max_cuts;
         }
     }
 }
@@ -1610,29 +1541,17 @@ TEST(FragmenterTest, CallerMapIndicesOnRealAtomsAreNotAttachments) {
 // variable's own canonical order rather than by whichever site the parent
 // happened to number first.
 TEST(FragmenterTest, SymmetricAttachmentSitesRenderIdentically) {
-    const std::string symmetric_constant = JoinSortedSmiles({
-        ExpectedFragmentSmiles("[*:1]Cl"),
-        ExpectedFragmentSmiles("[*:2]Cl")
-    });
-    const std::string swapped_constant = JoinSortedSmiles({
-        ExpectedFragmentSmiles("[*:2]Cl"),
-        ExpectedFragmentSmiles("[*:1]Cl")
-    });
+    const std::string symmetric_constant =
+        JoinSortedSmiles({ExpectedFragmentSmiles("[*:1]Cl"), ExpectedFragmentSmiles("[*:2]Cl")});
+    const std::string swapped_constant =
+        JoinSortedSmiles({ExpectedFragmentSmiles("[*:2]Cl"), ExpectedFragmentSmiles("[*:1]Cl")});
     EXPECT_EQ(symmetric_constant, swapped_constant);
 
     const std::set<LabelledFragmentationRecord> records = RecordsForSpelling("ClCCCl", 2);
     EXPECT_EQ(
-        records.count({
-            symmetric_constant,
-            ExpectedFragmentSmiles("[*:1]CC[*:2]"),
-            2,
-            "None"
-        }),
-        1);
+        records.count({symmetric_constant, ExpectedFragmentSmiles("[*:1]CC[*:2]"), 2, "None"}), 1);
 
-    EXPECT_NE(
-        ExpectedFragmentSmiles("[*:1]CC[*:2]"),
-        ExpectedFragmentSmiles("[*:2]CC[*:1]"))
+    EXPECT_NE(ExpectedFragmentSmiles("[*:1]CC[*:2]"), ExpectedFragmentSmiles("[*:2]CC[*:1]"))
         << "the variable side has no free tie to give away";
 }
 
@@ -1642,15 +1561,11 @@ namespace {
 /// configuration the input carried.
 std::size_t CountEnumeratedRecords(const std::set<LabelledFragmentationRecord>& records) {
     return static_cast<std::size_t>(std::count_if(
-        records.begin(),
-        records.end(),
-        [](const LabelledFragmentationRecord& record) {
-            return std::get<3>(record) != "None";
-        }
-    ));
+        records.begin(), records.end(),
+        [](const LabelledFragmentationRecord& record) { return std::get<3>(record) != "None"; }));
 }
 
-}  // namespace
+} // namespace
 
 // An up-enumerated record labels its fragments too, and inheriting the
 // baseline's labels is not enough when the baseline could not tell its
@@ -1677,8 +1592,7 @@ TEST(FragmenterTest, EnumeratedMultiCutLabelsAreIndependentOfInputAtomOrder) {
             ASSERT_GT(CountEnumeratedRecords(as_written), 0u)
                 << spelling.first << " at max_cuts=" << max_cuts;
             EXPECT_EQ(as_written, RecordsForSpelling(spelling.second, max_cuts))
-                << spelling.first << " vs " << spelling.second
-                << " at max_cuts=" << max_cuts;
+                << spelling.first << " vs " << spelling.second << " at max_cuts=" << max_cuts;
         }
     }
 }
@@ -1702,14 +1616,12 @@ std::string RespelledSmiles(const std::string& smiles, unsigned int seed) {
     // Everything but Canonical: canonicalizing here would undo the shuffle and
     // hand every seed the same string.
     std::string respelled;
-    OEChem::OECreateSmiString(
-        respelled,
-        mol,
-        OEChem::OESMILESFlag::ISOMERIC & ~OEChem::OESMILESFlag::Canonical);
+    OEChem::OECreateSmiString(respelled, mol,
+                              OEChem::OESMILESFlag::ISOMERIC & ~OEChem::OESMILESFlag::Canonical);
     return respelled;
 }
 
-}  // namespace
+} // namespace
 
 // Every attachment site of these rings is symmetry-equivalent to every other,
 // so the structural ranking separates none of them and the whole labelling
@@ -1734,9 +1646,7 @@ TEST(FragmenterTest, FullySymmetricMultiCutLabelsAreStableAcrossSpellings) {
         for (unsigned int seed = 1; seed <= 4; ++seed) {
             const std::string respelled = RespelledSmiles(molecule.first, seed);
             ExpectSameMolecule(molecule.first, respelled);
-            EXPECT_EQ(
-                as_written,
-                RecordsForSpelling(respelled, molecule.second, molecule.second))
+            EXPECT_EQ(as_written, RecordsForSpelling(respelled, molecule.second, molecule.second))
                 << molecule.first << " vs " << respelled;
         }
     }
@@ -1806,5 +1716,4 @@ TEST(FragmenterTest, TieBreakBoundHoldsWhenTheCandidateCountOverflows) {
     }
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

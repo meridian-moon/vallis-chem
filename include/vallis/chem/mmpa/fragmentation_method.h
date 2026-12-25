@@ -1,13 +1,13 @@
-#ifndef OEMMPA_FRAGMENTATION_METHOD_H
-#define OEMMPA_FRAGMENTATION_METHOD_H
+#ifndef VALLIS_MMPA_FRAGMENTATION_METHOD_H
+#define VALLIS_MMPA_FRAGMENTATION_METHOD_H
 
-#include "oemmpa/AnalysisMethod.h"
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/MemoryIndex.h"
+#include "vallis/chem/mmpa/analysis_method.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/memory_index.h"
 
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Analysis backend that fragments staged molecules into a memory index.
 class FragmentationMethod : public AnalysisMethod {
@@ -44,6 +44,6 @@ private:
     unsigned int last_analyze_worker_count_ = 1;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_FRAGMENTATION_METHOD_H
+#endif // VALLIS_MMPA_FRAGMENTATION_METHOD_H

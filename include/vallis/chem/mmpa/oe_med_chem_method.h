@@ -1,11 +1,11 @@
-#ifndef OEMMPA_OEMEDCHEM_METHOD_H
-#define OEMMPA_OEMEDCHEM_METHOD_H
+#ifndef VALLIS_MMPA_OE_MED_CHEM_METHOD_H
+#define VALLIS_MMPA_OE_MED_CHEM_METHOD_H
 
-#include "oemmpa/AnalysisMethod.h"
+#include "vallis/chem/mmpa/analysis_method.h"
 
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Analysis method backed by OpenEye OEMedChem's native MMP index.
 class OEMedChemMethod : public AnalysisMethod {
@@ -29,6 +29,6 @@ private:
     bool analyzed_ = false;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_OEMEDCHEM_METHOD_H
+#endif // VALLIS_MMPA_OE_MED_CHEM_METHOD_H

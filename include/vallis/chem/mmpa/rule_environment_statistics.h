@@ -1,42 +1,23 @@
-#ifndef OEMMPA_RULE_ENVIRONMENT_STATISTICS_H
-#define OEMMPA_RULE_ENVIRONMENT_STATISTICS_H
+#ifndef VALLIS_MMPA_RULE_ENVIRONMENT_STATISTICS_H
+#define VALLIS_MMPA_RULE_ENVIRONMENT_STATISTICS_H
 
 #include <cstdint>
 #include <string>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 class RuleEnvironmentStatistics {
 public:
     RuleEnvironmentStatistics() = default;
-    RuleEnvironmentStatistics(
-        std::uint64_t rule_environment_id,
-        const std::string& property_name,
-        const std::string& from_smiles,
-        const std::string& to_smiles,
-        unsigned int radius,
-        const std::string& smarts,
-        const std::string& pseudo_smiles,
-        const std::string& parent_smarts,
-        std::uint32_t count,
-        double avg,
-        bool has_std,
-        double std_value,
-        bool has_kurtosis,
-        double kurtosis,
-        bool has_skewness,
-        double skewness,
-        double min,
-        double q1,
-        double median,
-        double q3,
-        double max,
-        bool has_paired_t,
-        double paired_t,
-        bool has_p_value,
-        double p_value,
-        const std::string& environment_smirks
-    );
+    RuleEnvironmentStatistics(std::uint64_t rule_environment_id, const std::string& property_name,
+                              const std::string& from_smiles, const std::string& to_smiles,
+                              unsigned int radius, const std::string& smarts,
+                              const std::string& pseudo_smiles, const std::string& parent_smarts,
+                              std::uint32_t count, double avg, bool has_std, double std_value,
+                              bool has_kurtosis, double kurtosis, bool has_skewness,
+                              double skewness, double min, double q1, double median, double q3,
+                              double max, bool has_paired_t, double paired_t, bool has_p_value,
+                              double p_value, const std::string& environment_smirks);
 
     std::uint64_t GetRuleEnvironmentId() const;
     const std::string& GetPropertyName() const;
@@ -98,6 +79,6 @@ private:
     std::string environment_smirks_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_RULE_ENVIRONMENT_STATISTICS_H
+#endif // VALLIS_MMPA_RULE_ENVIRONMENT_STATISTICS_H

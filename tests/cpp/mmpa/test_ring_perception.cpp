@@ -1,17 +1,16 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/RingPerception.h"
 #include "ring_search_bound_guard.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
 #include <oechem.h>
 
 #include <string>
 #include <type_traits>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 namespace {
 
 OEChem::OEGraphMol MolFromSmiles(const std::string& smiles) {
@@ -30,7 +29,7 @@ const char* const DECALIN = "C1CCC2CCCCC2C1";
 /// this is the smallest render that goes through the ring search.
 const char* const TAGGED_RING_NITROGEN = "C[N@]1CCCCC1";
 
-}  // namespace
+} // namespace
 
 // The port used to answer a failed search with upstream's approximate ring
 // finder, which silently changed the bridgehead set the stereo cleanup reads.
@@ -38,9 +37,8 @@ const char* const TAGGED_RING_NITROGEN = "C[N@]1CCCCC1";
 // None -- so the error type is the one the fragmenter already treats as "this
 // molecule produces nothing".
 TEST(RingPerception, RingPerceptionErrorIsAFragmentationError) {
-    static_assert(
-        std::is_base_of<FragmentationError, RingPerceptionError>::value,
-        "a structure the ring search gives up on is a fragmentation failure");
+    static_assert(std::is_base_of<FragmentationError, RingPerceptionError>::value,
+                  "a structure the ring search gives up on is a fragmentation failure");
 
     try {
         throw RingPerceptionError("ring perception gave up");
@@ -127,5 +125,4 @@ TEST(RingPerception, PerceivesRingsAnswersWhatSymmetrizedSssrWouldDo) {
     EXPECT_TRUE(perceives_rings(ethanol));
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

@@ -1,17 +1,17 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/DMCSSMethod.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentationMethod.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/OEMedChemMethod.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/WizePairZMethod.h"
 #include "concurrent_reader_support.h"
-#include "series_fixture_support.h"
-#include "oemmpa/oemmpa.h"
 #include "ring_search_bound_guard.h"
+#include "series_fixture_support.h"
+#include "vallis/chem/mmpa.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/dmcss_method.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmentation_method.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/oe_med_chem_method.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #include <oesystem.h>
 
@@ -28,8 +28,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 namespace {
 
 Analyzer MakeToluenePhenolAnalyzer() {
@@ -56,24 +55,15 @@ bool TransformContainsTolueneToPhenolPair(const Transform& transform) {
     return std::any_of(pairs.begin(), pairs.end(), IsTolueneToPhenol);
 }
 
-bool HasUnorderedPair(
-    const std::vector<MatchedPair>& pairs,
-    const std::string& first_id,
-    const std::string& second_id
-) {
-    return std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [&first_id, &second_id](const MatchedPair& pair) {
-            return (
-                pair.GetSourceExternalId() == first_id &&
-                pair.GetTargetExternalId() == second_id
-            ) || (
-                pair.GetSourceExternalId() == second_id &&
-                pair.GetTargetExternalId() == first_id
-            );
-        }
-    );
+bool HasUnorderedPair(const std::vector<MatchedPair>& pairs, const std::string& first_id,
+                      const std::string& second_id) {
+    return std::any_of(pairs.begin(), pairs.end(),
+                       [&first_id, &second_id](const MatchedPair& pair) {
+                           return (pair.GetSourceExternalId() == first_id &&
+                                   pair.GetTargetExternalId() == second_id) ||
+                                  (pair.GetSourceExternalId() == second_id &&
+                                   pair.GetTargetExternalId() == first_id);
+                       });
 }
 
 unsigned int CountHeavyAtoms(const std::string& smiles) {
@@ -100,11 +90,8 @@ std::set<unsigned int> CollectAttachmentLabels(const std::string& smiles) {
 }
 
 const MatchedPair& FindTolueneToPhenolPair(const std::vector<Transform>& transforms) {
-    const auto transform_iter = std::find_if(
-        transforms.begin(),
-        transforms.end(),
-        TransformContainsTolueneToPhenolPair
-    );
+    const auto transform_iter =
+        std::find_if(transforms.begin(), transforms.end(), TransformContainsTolueneToPhenolPair);
     if (transform_iter == transforms.end()) {
         throw MissingPropertyError("tol->phenol transform pair not found");
     }
@@ -112,7 +99,7 @@ const MatchedPair& FindTolueneToPhenolPair(const std::vector<Transform>& transfo
     return FindTolueneToPhenolPair(transform_iter->GetPairs());
 }
 
-}  // namespace
+} // namespace
 
 TEST(AnalyzerTest, AnalyzeFindsPairsForToluenePhenol) {
     Analyzer analyzer = MakeToluenePhenolAnalyzer();
@@ -231,8 +218,10 @@ TEST(AnalyzerTest, WizePairZConfigGuardedByMethod) {
 TEST(AnalyzerTest, WizePairZConfigRejectsNonFiniteIdentityFraction) {
     Analyzer wp("wizepairz");
     EXPECT_THROW(wp.SetWizePairZIdentityFraction(std::nan("")), InvalidQueryError);
-    EXPECT_THROW(wp.SetWizePairZIdentityFraction(std::numeric_limits<double>::infinity()), InvalidQueryError);
-    EXPECT_THROW(wp.SetWizePairZIdentityFraction(-std::numeric_limits<double>::infinity()), InvalidQueryError);
+    EXPECT_THROW(wp.SetWizePairZIdentityFraction(std::numeric_limits<double>::infinity()),
+                 InvalidQueryError);
+    EXPECT_THROW(wp.SetWizePairZIdentityFraction(-std::numeric_limits<double>::infinity()),
+                 InvalidQueryError);
     EXPECT_THROW(wp.SetWizePairZIdentityFraction(0.0), InvalidQueryError);
     EXPECT_THROW(wp.SetWizePairZIdentityFraction(-0.5), InvalidQueryError);
     EXPECT_THROW(wp.SetWizePairZIdentityFraction(1.5), InvalidQueryError);
@@ -316,15 +305,10 @@ TEST(AnalyzerTest, DMCSSBuildsDisconnectedConstantsForChangedLinkers) {
 
     analyzer.Analyze();
     const std::vector<MatchedPair> pairs = analyzer.GetPairs();
-    const auto pair_iter = std::find_if(
-        pairs.begin(),
-        pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceExternalId() == "diphenylethane" &&
-                pair.GetTargetExternalId() == "diphenyl_ether" &&
-                pair.GetCutCount() == 2;
-        }
-    );
+    const auto pair_iter = std::find_if(pairs.begin(), pairs.end(), [](const MatchedPair& pair) {
+        return pair.GetSourceExternalId() == "diphenylethane" &&
+               pair.GetTargetExternalId() == "diphenyl_ether" && pair.GetCutCount() == 2;
+    });
 
     ASSERT_NE(pair_iter, pairs.end());
     EXPECT_NE(pair_iter->GetConstantSmiles().find("."), std::string::npos);
@@ -337,18 +321,21 @@ TEST(AnalyzerTest, DMCSSBuildsDisconnectedConstantsForChangedLinkers) {
 }
 
 TEST(AnalyzerTest, DMCSSParallelMatchesSerial) {
-    const std::vector<std::pair<std::string,std::string>> mols = {
-        {"Cc1ccccc1","a"},{"Oc1ccccc1","b"},{"Fc1ccccc1","c"},
-        {"Clc1ccccc1","d"},{"N#Cc1ccccc1","e"}};
+    const std::vector<std::pair<std::string, std::string>> mols = {{"Cc1ccccc1", "a"},
+                                                                   {"Oc1ccccc1", "b"},
+                                                                   {"Fc1ccccc1", "c"},
+                                                                   {"Clc1ccccc1", "d"},
+                                                                   {"N#Cc1ccccc1", "e"}};
     unsigned int parallel_workers = 0;
-    auto run = [&](unsigned int threads, unsigned int* workers_out){
+    auto run = [&](unsigned int threads, unsigned int* workers_out) {
         Analyzer analyzer("dmcss");
         for (auto& m : mols) analyzer.AddMolecule(m.first, m.second);
         analyzer.Analyze(threads);
         if (workers_out) *workers_out = analyzer.LastAnalyzeWorkerCount();
         std::vector<std::string> keys;
         for (auto& p : analyzer.GetPairs())
-            keys.push_back(p.GetSourceExternalId()+"|"+p.GetTargetExternalId()+"|"+p.GetTransformSmiles());
+            keys.push_back(p.GetSourceExternalId() + "|" + p.GetTargetExternalId() + "|" +
+                           p.GetTransformSmiles());
         return keys;
     };
     const std::vector<std::string> serial = run(1, nullptr);
@@ -400,14 +387,10 @@ void AddStrictPolicyCorpus(Analyzer& analyzer) {
 }
 
 bool MentionsMolecule(const std::vector<MatchedPair>& pairs, const std::string& external_id) {
-    return std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [&external_id](const MatchedPair& pair) {
-            return pair.GetSourceExternalId() == external_id ||
-                pair.GetTargetExternalId() == external_id;
-        }
-    );
+    return std::any_of(pairs.begin(), pairs.end(), [&external_id](const MatchedPair& pair) {
+        return pair.GetSourceExternalId() == external_id ||
+               pair.GetTargetExternalId() == external_id;
+    });
 }
 
 // The methods keep their pairs until the next Analyze, so a policy change has
@@ -430,7 +413,7 @@ void ExpectPolicyChangeInvalidatesTheAnalysis(const char* name) {
     EXPECT_FALSE(method.GetPairs(QueryOptions()).empty()) << name;
 }
 
-}  // namespace
+} // namespace
 
 // A molecule RDKit cannot ring-perceive contributes no records, so it cannot
 // reach a pair -- and the molecules around it are untouched, because the skip
@@ -571,7 +554,8 @@ TEST(AnalyzerTest, StrictPolicySkipsEveryRejectedMoleculeInEveryMethod) {
             const std::vector<MatchedPair> pairs = run(threads);
             EXPECT_TRUE(HasUnorderedPair(pairs, "nonanol", "nonyl-cl"))
                 << method << " threads " << threads;
-            for (const char* rejected : {"tol", "phenol", "ring-cl", "ring-br", "plain-cl", "plain-br"}) {
+            for (const char* rejected :
+                 {"tol", "phenol", "ring-cl", "ring-br", "plain-cl", "plain-br"}) {
                 EXPECT_FALSE(MentionsMolecule(pairs, rejected))
                     << method << " " << rejected << " threads " << threads;
             }
@@ -609,7 +593,7 @@ void ExpectInvalidRecordFailsStrictAnalysis(const char* name) {
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(AnalyzerTest, StrictAdmissionLetsAnInvalidRecordFailTheAnalysis) {
     ExpectInvalidRecordFailsStrictAnalysis<DMCSSMethod>("dmcss");
@@ -652,7 +636,8 @@ TEST(DMCSSVariableCounts, ReversePairCarriesSwappedCounts) {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 1u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 2u);
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "ethyl" && pair.GetTargetExternalId() == "chloro") {
+        } else if (pair.GetSourceExternalId() == "ethyl" &&
+                   pair.GetTargetExternalId() == "chloro") {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 2u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 1u);
             saw_reverse = true;
@@ -692,7 +677,8 @@ TEST(DMCSSVariableCounts, VariableRatioUsesEachSidesOwnMoleculeAsDenominator) {
         if (pair.GetSourceExternalId() == "chloro" && pair.GetTargetExternalId() == "ethyl" &&
             pair.GetTargetVariableHeavyAtoms() == 2u) {
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "ethyl" && pair.GetTargetExternalId() == "chloro" &&
+        } else if (pair.GetSourceExternalId() == "ethyl" &&
+                   pair.GetTargetExternalId() == "chloro" &&
                    pair.GetSourceVariableHeavyAtoms() == 2u) {
             saw_reverse = true;
         }
@@ -722,7 +708,8 @@ TEST(OEMedChemVariableCounts, ReversePairCarriesSwappedCounts) {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 1u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 2u);
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "butane" && pair.GetTargetExternalId() == "propane") {
+        } else if (pair.GetSourceExternalId() == "butane" &&
+                   pair.GetTargetExternalId() == "propane") {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 2u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 1u);
             saw_reverse = true;
@@ -762,7 +749,8 @@ TEST(OEMedChemVariableCounts, VariableRatioUsesEachSidesOwnMoleculeAsDenominator
         if (pair.GetSourceExternalId() == "propane" && pair.GetTargetExternalId() == "butane" &&
             pair.GetTargetVariableHeavyAtoms() == 2u) {
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "butane" && pair.GetTargetExternalId() == "propane" &&
+        } else if (pair.GetSourceExternalId() == "butane" &&
+                   pair.GetTargetExternalId() == "propane" &&
                    pair.GetSourceVariableHeavyAtoms() == 2u) {
             saw_reverse = true;
         }
@@ -800,7 +788,8 @@ TEST(FragmentationVariableCounts, PairsCarryTheirVariableFragmentCounts) {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 1u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 2u);
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "ethyl" && pair.GetTargetExternalId() == "chloro") {
+        } else if (pair.GetSourceExternalId() == "ethyl" &&
+                   pair.GetTargetExternalId() == "chloro") {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 2u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 1u);
             saw_reverse = true;
@@ -823,15 +812,11 @@ TEST(AnalyzerTest, AnalyzeFindsSmallSingleCutConstantPairs) {
     analyzer.Analyze();
     const std::vector<MatchedPair> pairs = analyzer.GetPairs();
 
-    EXPECT_TRUE(std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceExternalId() == "toluene" &&
-                pair.GetTargetExternalId() == "methylcyclohexane" &&
-                pair.GetConstantSmiles() == "[*:1]C";
-        }
-    ));
+    EXPECT_TRUE(std::any_of(pairs.begin(), pairs.end(), [](const MatchedPair& pair) {
+        return pair.GetSourceExternalId() == "toluene" &&
+               pair.GetTargetExternalId() == "methylcyclohexane" &&
+               pair.GetConstantSmiles() == "[*:1]C";
+    }));
 }
 
 TEST(AnalyzerTest, MMPDBReferenceDoesNotPairDisconnectedTwoCutSubstituentSwaps) {
@@ -855,24 +840,14 @@ TEST(AnalyzerTest, FragmentationDiscoversHydrogenDeletionAndInsertionTransforms)
     analyzer.Analyze();
     const std::vector<MatchedPair> pairs = analyzer.GetPairs(QueryOptions());
 
-    EXPECT_TRUE(std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceExternalId() == "phenol" &&
-                pair.GetTargetExternalId() == "benzene" &&
-                pair.GetTransformSmiles() == "[*:1]O>>[*:1][H]";
-        }
-    ));
-    EXPECT_TRUE(std::any_of(
-        pairs.begin(),
-        pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceExternalId() == "benzene" &&
-                pair.GetTargetExternalId() == "phenol" &&
-                pair.GetTransformSmiles() == "[*:1][H]>>[*:1]O";
-        }
-    ));
+    EXPECT_TRUE(std::any_of(pairs.begin(), pairs.end(), [](const MatchedPair& pair) {
+        return pair.GetSourceExternalId() == "phenol" && pair.GetTargetExternalId() == "benzene" &&
+               pair.GetTransformSmiles() == "[*:1]O>>[*:1][H]";
+    }));
+    EXPECT_TRUE(std::any_of(pairs.begin(), pairs.end(), [](const MatchedPair& pair) {
+        return pair.GetSourceExternalId() == "benzene" && pair.GetTargetExternalId() == "phenol" &&
+               pair.GetTransformSmiles() == "[*:1][H]>>[*:1]O";
+    }));
 }
 
 TEST(AnalyzerTest, PropertyDeltaInjectionUsesMatchingSourceAndTargetProperties) {
@@ -1012,10 +987,8 @@ TEST(AnalyzerTest, GetTransformsHonorsAsymmetricQueryOptions) {
     ASSERT_FALSE(transforms.empty());
     for (const Transform& transform : transforms) {
         for (const MatchedPair& pair : transform.GetPairs()) {
-            EXPECT_FALSE(
-                pair.GetSourceExternalId() == "phenol" &&
-                pair.GetTargetExternalId() == "tol"
-            );
+            EXPECT_FALSE(pair.GetSourceExternalId() == "phenol" &&
+                         pair.GetTargetExternalId() == "tol");
         }
     }
 }
@@ -1078,8 +1051,7 @@ TEST(AnalyzerTest, CreatedStereocentreUpEnumerationDoesNotJoinSeries) {
         const bool stereo_constant = entry.GetConstantSmiles().find('@') != std::string::npos;
         std::vector<std::string> ids;
         for (const SeriesMember& member : entry.GetMembers()) {
-            const bool stereo_variable =
-                member.GetVariableSmiles().find('@') != std::string::npos;
+            const bool stereo_variable = member.GetVariableSmiles().find('@') != std::string::npos;
             for (const std::string& id : member.GetExternalIds()) {
                 // Only the guarded records could file isopentane under a guessed
                 // constant or give it a guessed R-group, so this is the whole
@@ -1116,9 +1088,9 @@ TEST(AnalyzerTest, CreatedStereocentreUpEnumerationDoesNotJoinSeries) {
 
 TEST(ParallelAnalyzeTest, SeriesAreIdenticalAcrossThreadCounts) {
     const std::vector<std::pair<std::string, std::string>> molecules = {
-        {"Cc1ccccc1", "toluene"}, {"Oc1ccccc1", "phenol"}, {"Clc1ccccc1", "chlorobenzene"},
+        {"Cc1ccccc1", "toluene"},       {"Oc1ccccc1", "phenol"},   {"Clc1ccccc1", "chlorobenzene"},
         {"CCc1ccccc1", "ethylbenzene"}, {"Cc1ccncc1", "picoline"}, {"Oc1ccncc1", "hydroxypyridine"},
-        {"CCCCO", "butanol"}, {"CCCCN", "butylamine"}, {"CCCCCl", "chlorobutane"},
+        {"CCCCO", "butanol"},           {"CCCCN", "butylamine"},   {"CCCCCl", "chlorobutane"},
     };
     std::vector<std::vector<Series>> results;
     for (const unsigned int threads : {1U, 4U}) {
@@ -1135,7 +1107,10 @@ TEST(ParallelAnalyzeTest, SeriesAreIdenticalAcrossThreadCounts) {
 
 TEST(AnalyzerDesalt, ConfiguredDesalterStripsOnAddMolecule) {
     const std::string path = std::string(::testing::TempDir()) + "/an_salts.smarts";
-    { std::ofstream out(path); out << "[F,Cl,Br,I]  Halides\n"; }
+    {
+        std::ofstream out(path);
+        out << "[F,Cl,Br,I]  Halides\n";
+    }
 
     Analyzer analyzer;
     analyzer.ConfigureDesaltingFromFiles(path);
@@ -1152,7 +1127,10 @@ TEST(AnalyzerDesalt, NoDesalterByDefault) {
 
 TEST(AnalyzerDesalt, ClearResetsStrippedNamesButKeepsDesalter) {
     const std::string path = std::string(::testing::TempDir()) + "/an_clear_salts.smarts";
-    { std::ofstream out(path); out << "[F,Cl,Br,I]  Halides\n"; }
+    {
+        std::ofstream out(path);
+        out << "[F,Cl,Br,I]  Halides\n";
+    }
 
     Analyzer analyzer;
     analyzer.ConfigureDesaltingFromFiles(path);
@@ -1168,37 +1146,37 @@ TEST(AnalyzerDesalt, ClearResetsStrippedNamesButKeepsDesalter) {
 }
 
 TEST(AnalyzerThreadResolutionTest, ExplicitCountWinsAndClamps) {
-    ::setenv("OEMMPA_ANALYZE_THREADS", "999999", 1);
-    EXPECT_EQ(resolve_analyze_threads(std::optional<unsigned int>(1)), 1u);  // explicit beats env
+    ::setenv("VALLIS_MMPA_ANALYZE_THREADS", "999999", 1);
+    EXPECT_EQ(resolve_analyze_threads(std::optional<unsigned int>(1)), 1u); // explicit beats env
     const unsigned int hw = std::thread::hardware_concurrency();
     if (hw > 0) {
-        EXPECT_EQ(resolve_analyze_threads(std::optional<unsigned int>(999999u)), hw);  // clamp
+        EXPECT_EQ(resolve_analyze_threads(std::optional<unsigned int>(999999u)), hw); // clamp
     }
-    ::unsetenv("OEMMPA_ANALYZE_THREADS");
+    ::unsetenv("VALLIS_MMPA_ANALYZE_THREADS");
 }
 
 TEST(AnalyzerThreadResolutionTest, EnvFallbackAndDefensiveParsing) {
-    ::unsetenv("OEMMPA_ANALYZE_THREADS");
-    EXPECT_EQ(resolve_analyze_threads(std::nullopt), 1u);            // unset -> 1
-    ::setenv("OEMMPA_ANALYZE_THREADS", "3", 1);
-    EXPECT_EQ(resolve_analyze_threads(std::nullopt), 3u);            // valid env
+    ::unsetenv("VALLIS_MMPA_ANALYZE_THREADS");
+    EXPECT_EQ(resolve_analyze_threads(std::nullopt), 1u); // unset -> 1
+    ::setenv("VALLIS_MMPA_ANALYZE_THREADS", "3", 1);
+    EXPECT_EQ(resolve_analyze_threads(std::nullopt), 3u); // valid env
     for (const char* bad : {"0", "-2", "abc", ""}) {
-        ::setenv("OEMMPA_ANALYZE_THREADS", bad, 1);
+        ::setenv("VALLIS_MMPA_ANALYZE_THREADS", bad, 1);
         EXPECT_EQ(resolve_analyze_threads(std::nullopt), 1u) << bad; // defensive -> 1
     }
-    ::unsetenv("OEMMPA_ANALYZE_THREADS");
+    ::unsetenv("VALLIS_MMPA_ANALYZE_THREADS");
 }
 
 TEST(AnalyzerThreadsPlumbingTest, ExplicitThreadsAcceptedAndSerialResultUnchanged) {
     Analyzer a("fragmentation");
     a.AddMolecule("Cc1ccccc1", "tol");
     a.AddMolecule("Oc1ccccc1", "phenol");
-    a.Analyze();                 // env/default path
+    a.Analyze(); // env/default path
     const auto baseline = a.GetPairs();
     Analyzer b("fragmentation");
     b.AddMolecule("Cc1ccccc1", "tol");
     b.AddMolecule("Oc1ccccc1", "phenol");
-    b.Analyze(4);                // explicit (still serial in this task)
+    b.Analyze(4); // explicit (still serial in this task)
     EXPECT_EQ(b.GetPairs().size(), baseline.size());
 }
 
@@ -1212,7 +1190,7 @@ TEST(AnalyzerThreadsPlumbingTest, NonFragmentationBackendsIgnoreThreads) {
             a->AddMolecule("Oc1ccccc1", "phenol");
         }
         one.Analyze(1);
-        many.Analyze(4);          // must not throw; must match
+        many.Analyze(4); // must not throw; must match
         EXPECT_EQ(one.GetPairs().size(), many.GetPairs().size()) << method;
     }
 }
@@ -1296,8 +1274,7 @@ TEST(ParallelAnalyzeTest, ParallelPathThrowsDuplicateIdErrorBeforeFragmentation)
                 throw;
             }
         },
-        DuplicateIdError
-    );
+        DuplicateIdError);
 }
 
 namespace {
@@ -1327,7 +1304,7 @@ private:
     std::shared_ptr<std::atomic<unsigned int>> calls_;
 };
 
-}  // namespace
+} // namespace
 
 // Serial Analyze stops at the first molecule that fails, and the parallel path
 // has to stop there too: the up-enumeration cap makes worker failures reachable
@@ -1349,8 +1326,8 @@ TEST(ParallelAnalyzeTest, StopsClaimingMoleculesAfterTheFirstFailure) {
 
     const unsigned int first_id = 100;
     for (unsigned int offset = 0; offset < 32; ++offset) {
-        method.AddMolecule(MoleculeRecord::FromSmiles(
-            first_id + offset, "OCC(CO)N", "m" + std::to_string(offset)));
+        method.AddMolecule(MoleculeRecord::FromSmiles(first_id + offset, "OCC(CO)N",
+                                                      "m" + std::to_string(offset)));
     }
 
     EXPECT_THROW(
@@ -1362,13 +1339,12 @@ TEST(ParallelAnalyzeTest, StopsClaimingMoleculesAfterTheFirstFailure) {
                 // error surfaces is fixed however the workers interleave.
                 EXPECT_NE(
                     std::string(error.what()).find("for molecule " + std::to_string(first_id)),
-                    std::string::npos
-                ) << error.what();
+                    std::string::npos)
+                    << error.what();
                 throw;
             }
         },
-        FragmentationError
-    );
+        FragmentationError);
 
     // A worker only observes the failure between molecules, so it may already
     // have claimed one when the flag goes up -- but no worker claims a second.
@@ -1387,10 +1363,9 @@ TEST(ParallelAnalyzeTest, GetPairsAndTransformsIdenticalAcrossThreadCounts) {
     auto build = [](unsigned int threads) {
         Analyzer a("fragmentation");
         const std::vector<std::string> smiles = {
-            "Cc1ccccc1", "Oc1ccccc1", "Nc1ccccc1", "Clc1ccccc1", "CCc1ccccc1",
-            "Fc1ccccc1", "Brc1ccccc1", "CCOc1ccccc1",
-            "Cc1ccncc1", "Oc1ccncc1", "Nc1ccncc1", "Clc1ccncc1", "CCc1ccncc1",
-            "CCCCC", "CCCCO", "CCCCN", "CCCCCl", "CCCCBr",
+            "Cc1ccccc1",  "Oc1ccccc1",   "Nc1ccccc1", "Clc1ccccc1", "CCc1ccccc1", "Fc1ccccc1",
+            "Brc1ccccc1", "CCOc1ccccc1", "Cc1ccncc1", "Oc1ccncc1",  "Nc1ccncc1",  "Clc1ccncc1",
+            "CCc1ccncc1", "CCCCC",       "CCCCO",     "CCCCN",      "CCCCCl",     "CCCCBr",
         };
         int id = 0;
         for (const std::string& s : smiles) {
@@ -1434,18 +1409,14 @@ TEST(AnalyzerBoundary, QueryOptionsAreTakenByValueAtTheAnalyzerBoundary) {
     QueryOptions options;
     const std::vector<MatchedPair> by_lvalue = analyzer.GetPairs(options);
     EXPECT_EQ(by_temporary.size(), by_lvalue.size());
-    EXPECT_EQ(analyzer.GetTransforms(QueryOptions()).size(), analyzer.GetTransforms(options).size());
+    EXPECT_EQ(analyzer.GetTransforms(QueryOptions()).size(),
+              analyzer.GetTransforms(options).size());
     using GetPairsByValue = std::vector<MatchedPair> (Analyzer::*)(QueryOptions) const;
     const GetPairsByValue get_pairs_pinned = &Analyzer::GetPairs;
     EXPECT_NE(get_pairs_pinned, nullptr);
     using GetTransformsByValue = std::vector<Transform> (Analyzer::*)(QueryOptions) const;
     const GetTransformsByValue get_transforms_pinned = &Analyzer::GetTransforms;
     EXPECT_NE(get_transforms_pinned, nullptr);
-#if OEMMPA_HAS_DUCKDB
-    using SaveToByValue = void (Analyzer::*)(DuckDBStore&, QueryOptions) const;
-    const SaveToByValue save_to_pinned = &Analyzer::SaveTo;
-    EXPECT_NE(save_to_pinned, nullptr);
-#endif
 }
 
 namespace {
@@ -1467,14 +1438,15 @@ Analyzer MakeDisubstitutedAnalyzer() {
     unsigned int index = 0;
     for (const char* left : groups) {
         for (const char* right : groups) {
-            analyzer.AddMolecule(std::string(left) + "c1ccc(" + right + ")cc1", "m" + std::to_string(index++));
+            analyzer.AddMolecule(std::string(left) + "c1ccc(" + right + ")cc1",
+                                 "m" + std::to_string(index++));
         }
     }
     analyzer.Analyze();
     return analyzer;
 }
 
-}  // namespace
+} // namespace
 
 TEST(AnalyzerConcurrency, ColdConcurrentReadersAgreeWithASequentialTwin) {
     // The reference comes from a separate, identical analyzer so the instance
@@ -1530,8 +1502,8 @@ using Label = Fragmentation::EnumerationLabel;
 // A member pinned without spelling a stereo SMILES, whose canonical form is the
 // renderer's choice: whether its R-group carries a stereo mark, its heavy
 // atoms, its compounds and their labels.
-using MemberShape = std::tuple<bool, unsigned int, std::vector<unsigned int>, std::vector<std::string>,
-                               std::vector<Label>>;
+using MemberShape = std::tuple<bool, unsigned int, std::vector<unsigned int>,
+                               std::vector<std::string>, std::vector<Label>>;
 
 std::vector<MemberShape> Sorted(std::vector<MemberShape> shapes) {
     std::sort(shapes.begin(), shapes.end());
@@ -1542,16 +1514,16 @@ std::vector<MemberShape> ShapesOf(const Series& series) {
     std::vector<MemberShape> shapes;
     for (const SeriesMember& member : series.GetMembers()) {
         shapes.emplace_back(member.GetVariableSmiles().find('@') != std::string::npos,
-                            member.GetHeavyAtomCount(), member.GetMoleculeIds(), member.GetExternalIds(),
-                            member.GetEnumerationLabels());
+                            member.GetHeavyAtomCount(), member.GetMoleculeIds(),
+                            member.GetExternalIds(), member.GetEnumerationLabels());
     }
     return Sorted(shapes);
 }
 
-}  // namespace
+} // namespace
 
 TEST(AnalyzerSeries, CreatedStereocentreGuessesAttachOnlyToSeriesTheBaselineFormed) {
-    const Analyzer analyzer = MakeCreatedStereocentreAnalyzer();   // iso 1, rac-OH 2, R-OH 3, R-NH2 4
+    const Analyzer analyzer = MakeCreatedStereocentreAnalyzer(); // iso 1, rac-OH 2, R-OH 3, R-NH2 4
     const std::vector<Series> baseline = analyzer.GetSeries();
     EXPECT_EQ(analyzer.GetSeries(false), baseline);
     const std::vector<Series> labelled = analyzer.GetSeries(true);
@@ -1575,14 +1547,14 @@ TEST(AnalyzerSeries, CreatedStereocentreGuessesAttachOnlyToSeriesTheBaselineForm
         // compound anywhere is isopentane's, and the baseline view holds none.
         for (const SeriesMember& member : labelled[i].GetMembers()) {
             for (std::size_t c = 0; c < member.GetMoleculeIds().size(); ++c) {
-                if (member.GetEnumerationLabels()[c] != Label::None) {
+                if (member.GetEnumerationLabels()[c] != Label::NONE) {
                     EXPECT_EQ(member.GetMoleculeIds()[c], 1U) << member.GetVariableSmiles();
                 }
             }
         }
         for (const SeriesMember& member : baseline[i].GetMembers()) {
             EXPECT_EQ(member.GetEnumerationLabels(),
-                      std::vector<Label>(member.GetMoleculeIds().size(), Label::None))
+                      std::vector<Label>(member.GetMoleculeIds().size(), Label::NONE))
                 << member.GetVariableSmiles();
         }
     }
@@ -1592,29 +1564,30 @@ TEST(AnalyzerSeries, CreatedStereocentreGuessesAttachOnlyToSeriesTheBaselineForm
     // The stereo-constant series: R-OH and R-NH2 observed, and isopentane's
     // ConstantUp guess of the matching configuration adds its methyl, an R-group
     // no observed compound of the series realizes.
-    EXPECT_EQ(labelled[stereo_index].GetMembers(), (std::vector<SeriesMember>{
-        SeriesMember("[*:1]C", 1, {1}, {"iso"}, {Label::ConstantUp}),
-        SeriesMember("[*:1]N", 1, {4}, {"R-NH2"}),
-        SeriesMember("[*:1]O", 1, {3}, {"R-OH"}),
-    }));
+    EXPECT_EQ(labelled[stereo_index].GetMembers(),
+              (std::vector<SeriesMember>{
+                  SeriesMember("[*:1]C", 1, {1}, {"iso"}, {Label::CONSTANT_UP}),
+                  SeriesMember("[*:1]N", 1, {4}, {"R-NH2"}),
+                  SeriesMember("[*:1]O", 1, {3}, {"R-OH"}),
+              }));
     EXPECT_EQ(baseline[stereo_index].GetMembers(), (std::vector<SeriesMember>{
-        SeriesMember("[*:1]N", 1, {4}, {"R-NH2"}),
-        SeriesMember("[*:1]O", 1, {3}, {"R-OH"}),
-    }));
+                                                       SeriesMember("[*:1]N", 1, {4}, {"R-NH2"}),
+                                                       SeriesMember("[*:1]O", 1, {3}, {"R-OH"}),
+                                                   }));
 
     // The [*:1]C series: one observed member per compound's methyl cut (R-OH's
     // and R-NH2's R-groups keep their input stereo), and isopentane's VariableUp
     // guesses add one guess-only member per configuration of the stereocentre
     // the cut creates. Every R-group here has four heavy atoms.
     const std::vector<MemberShape> observed_methyl = {
-        MemberShape{false, 4, {1}, {"iso"}, {Label::None}},
-        MemberShape{false, 4, {2}, {"rac-OH"}, {Label::None}},
-        MemberShape{true, 4, {3}, {"R-OH"}, {Label::None}},
-        MemberShape{true, 4, {4}, {"R-NH2"}, {Label::None}},
+        MemberShape{false, 4, {1}, {"iso"}, {Label::NONE}},
+        MemberShape{false, 4, {2}, {"rac-OH"}, {Label::NONE}},
+        MemberShape{true, 4, {3}, {"R-OH"}, {Label::NONE}},
+        MemberShape{true, 4, {4}, {"R-NH2"}, {Label::NONE}},
     };
     std::vector<MemberShape> labelled_methyl = observed_methyl;
-    labelled_methyl.push_back(MemberShape{true, 4, {1}, {"iso"}, {Label::VariableUp}});
-    labelled_methyl.push_back(MemberShape{true, 4, {1}, {"iso"}, {Label::VariableUp}});
+    labelled_methyl.push_back(MemberShape{true, 4, {1}, {"iso"}, {Label::VARIABLE_UP}});
+    labelled_methyl.push_back(MemberShape{true, 4, {1}, {"iso"}, {Label::VARIABLE_UP}});
     EXPECT_EQ(ShapesOf(labelled[methyl_index]), Sorted(labelled_methyl));
     EXPECT_EQ(ShapesOf(baseline[methyl_index]), Sorted(observed_methyl));
     // Isopentane's observed R-group is the sec-butyl fragment that
@@ -1646,9 +1619,11 @@ TEST(AnalyzerSeries, McsMethodsReturnNoSeriesInEitherView) {
 TEST(ParallelAnalyzeTest, BothSeriesViewsAreIdenticalAcrossThreadCounts) {
     std::vector<std::pair<std::string, std::string>> molecules = CreatedStereocentreMolecules();
     molecules.insert(molecules.end(), {
-        {"Cc1ccccc1", "toluene"}, {"Oc1ccccc1", "phenol"}, {"CC(C)c1ccccc1", "cumene"},
-        {"CC(O)c1ccccc1", "phenylethanol"},
-    });
+                                          {"Cc1ccccc1", "toluene"},
+                                          {"Oc1ccccc1", "phenol"},
+                                          {"CC(C)c1ccccc1", "cumene"},
+                                          {"CC(O)c1ccccc1", "phenylethanol"},
+                                      });
     std::vector<std::vector<Series>> labelled;
     std::vector<std::vector<Series>> baseline;
     for (const unsigned int threads : {1U, 4U}) {
@@ -1687,12 +1662,19 @@ TEST(FragmentationSettings, JsonEscapesStringsLikePythonsJsonDumps) {
     // here, and so is the boundary: 0x1f is the last control byte escaped, and
     // the space after "e" (0x20) is the first byte passed through as is.
     // Python writes DEL (0x7f) as \u007f too.
-    settings.rotatable_smarts = std::string("a\"b\\c\n\t\b\f\r\x01" "d" "\x1f" "e \x7f" "f");
+    settings.rotatable_smarts = std::string(
+        "a\"b\\c\n\t\b\f\r\x01"
+        "d"
+        "\x1f"
+        "e \x7f"
+        "f");
     settings.cut_smarts = std::vector<std::string>{"[C:1]-[O:2]", "x/y"};
     const std::string json = fragment_options_json(settings);
-    EXPECT_NE(json.find(R"json("rotatable_smarts":"a\"b\\c\n\t\b\f\r\u0001d\u001fe \u007ff")json"), std::string::npos)
+    EXPECT_NE(json.find(R"json("rotatable_smarts":"a\"b\\c\n\t\b\f\r\u0001d\u001fe \u007ff")json"),
+              std::string::npos)
         << json;
-    EXPECT_NE(json.find(R"json("cut_smarts":["[C:1]-[O:2]","x/y"])json"), std::string::npos) << json;
+    EXPECT_NE(json.find(R"json("cut_smarts":["[C:1]-[O:2]","x/y"])json"), std::string::npos)
+        << json;
 }
 
 TEST(FragmentationSettings, MakeFragmenterAppliesEverySettingAndCaptureReadsItBack) {
@@ -1717,15 +1699,17 @@ TEST(FragmentationSettings, MakeFragmenterAppliesEverySettingAndCaptureReadsItBa
     EXPECT_EQ(fragmenter.GetMaxRotatableBonds(), 8U);
     EXPECT_EQ(fragmenter.GetRotatableSmarts(), "[#6]-[#6]");
     EXPECT_EQ(fragmenter.GetRingPerceptionPolicy(), RingPerceptionPolicy::VALIDATED);
-    EXPECT_EQ(fragment_options_json(capture_fragmentation_settings(fragmenter, settings.cut_smarts)),
-              fragment_options_json(settings));
+    EXPECT_EQ(
+        fragment_options_json(capture_fragmentation_settings(fragmenter, settings.cut_smarts)),
+        fragment_options_json(settings));
 
     // The cut SMARTS is applied, not only recorded: an aliphatic C-O query
     // cuts nothing in phenol, which the default rule fragments.
     FragmentationSettings smarts_only = default_fragmentation_settings();
     smarts_only.cut_smarts = std::vector<std::string>{"[C:1]-[O:2]"};
     const MoleculeRecord phenol = MoleculeRecord::FromSmiles(1, "Oc1ccccc1", "phenol");
-    EXPECT_FALSE(make_fragmenter(default_fragmentation_settings()).Fragment(1, phenol.GetMol()).empty());
+    EXPECT_FALSE(
+        make_fragmenter(default_fragmentation_settings()).Fragment(1, phenol.GetMol()).empty());
     EXPECT_TRUE(make_fragmenter(smarts_only).Fragment(1, phenol.GetMol()).empty());
 }
 
@@ -1734,18 +1718,15 @@ namespace {
 // MatchedPair has no operator==, and no helper in tests/cpp compares every public
 // field (PairDigest and PairContentDigest read a subset), so a change in an
 // unlisted field would pass a digest. This compares every getter of
-// include/oemmpa/MatchedPair.h in vector order: identity, external ids, the
+// include/vallis/chem/mmpa/matched_pair.h in vector order: identity, external ids, the
 // molecule and fragment SMILES, the transform, the deltas, every environment
 // SMIRKS entry, the valid-radius state and range, whether the variable
 // heavy-atom counts were recorded and their values, and the presence and
 // values of each named property (the class offers no way to list its
 // properties, so the caller names the ones its fixture sets).
-void ExpectSamePairs(
-    const std::vector<MatchedPair>& actual,
-    const std::vector<MatchedPair>& expected,
-    const std::vector<std::string>& property_names,
-    const std::string& context
-) {
+void ExpectSamePairs(const std::vector<MatchedPair>& actual,
+                     const std::vector<MatchedPair>& expected,
+                     const std::vector<std::string>& property_names, const std::string& context) {
     ASSERT_EQ(actual.size(), expected.size()) << context;
     for (std::size_t i = 0; i < actual.size(); ++i) {
         SCOPED_TRACE(context + ", pair " + std::to_string(i));
@@ -1766,8 +1747,10 @@ void ExpectSamePairs(
         EXPECT_EQ(a.GetHeavyBondDelta(), e.GetHeavyBondDelta());
         ASSERT_EQ(a.GetEnvironmentSmirks().size(), e.GetEnvironmentSmirks().size());
         for (std::size_t s = 0; s < e.GetEnvironmentSmirks().size(); ++s) {
-            EXPECT_EQ(a.GetEnvironmentSmirks()[s].radius, e.GetEnvironmentSmirks()[s].radius) << "smirks " << s;
-            EXPECT_EQ(a.GetEnvironmentSmirks()[s].smirks, e.GetEnvironmentSmirks()[s].smirks) << "smirks " << s;
+            EXPECT_EQ(a.GetEnvironmentSmirks()[s].radius, e.GetEnvironmentSmirks()[s].radius)
+                << "smirks " << s;
+            EXPECT_EQ(a.GetEnvironmentSmirks()[s].smirks, e.GetEnvironmentSmirks()[s].smirks)
+                << "smirks " << s;
         }
         EXPECT_EQ(a.HasValidRadiusRange(), e.HasValidRadiusRange());
         EXPECT_EQ(a.GetMinValidRadius(), e.GetMinValidRadius());
@@ -1787,12 +1770,10 @@ void ExpectSamePairs(
 }
 
 // Transforms are their SMILES, their evidence count and the pairs they group.
-void ExpectSameTransforms(
-    const std::vector<Transform>& actual,
-    const std::vector<Transform>& expected,
-    const std::vector<std::string>& property_names,
-    const std::string& context
-) {
+void ExpectSameTransforms(const std::vector<Transform>& actual,
+                          const std::vector<Transform>& expected,
+                          const std::vector<std::string>& property_names,
+                          const std::string& context) {
     ASSERT_EQ(actual.size(), expected.size()) << context;
     for (std::size_t t = 0; t < actual.size(); ++t) {
         EXPECT_EQ(actual[t].GetTransformSmiles(), expected[t].GetTransformSmiles()) << context;
@@ -1806,14 +1787,15 @@ const std::vector<std::pair<std::string, std::string>>& McsSeriesMolecules() {
     // Single-cut phenyl series plus the three xylenes, whose two methyls share
     // a two-cut constant, so a max_cuts of 1 visibly changes the series.
     static const std::vector<std::pair<std::string, std::string>> molecules = {
-        {"c1ccccc1", "benzene"}, {"Cc1ccccc1", "toluene"}, {"Oc1ccccc1", "phenol"},
-        {"Nc1ccccc1", "aniline"}, {"Cc1ccc(C)cc1", "p-xylene"}, {"Cc1cccc(C)c1", "m-xylene"},
+        {"c1ccccc1", "benzene"},    {"Cc1ccccc1", "toluene"},     {"Oc1ccccc1", "phenol"},
+        {"Nc1ccccc1", "aniline"},   {"Cc1ccc(C)cc1", "p-xylene"}, {"Cc1cccc(C)c1", "m-xylene"},
         {"Cc1ccccc1C", "o-xylene"},
     };
     return molecules;
 }
 
-void AddMolecules(Analyzer& analyzer, const std::vector<std::pair<std::string, std::string>>& molecules) {
+void AddMolecules(Analyzer& analyzer,
+                  const std::vector<std::pair<std::string, std::string>>& molecules) {
     for (const auto& entry : molecules) {
         analyzer.AddMolecule(entry.first, entry.second);
     }
@@ -1821,10 +1803,8 @@ void AddMolecules(Analyzer& analyzer, const std::vector<std::pair<std::string, s
 
 // The molecules with a distinct pIC50 each, so the pairs carry injected
 // property values the comparison covers too.
-void AddMoleculesWithProperty(
-    Analyzer& analyzer,
-    const std::vector<std::pair<std::string, std::string>>& molecules
-) {
+void AddMoleculesWithProperty(Analyzer& analyzer,
+                              const std::vector<std::pair<std::string, std::string>>& molecules) {
     double value = 5.0;
     for (const auto& entry : molecules) {
         analyzer.AddMolecule(entry.first, entry.second);
@@ -1833,7 +1813,7 @@ void AddMoleculesWithProperty(
     }
 }
 
-}  // namespace
+} // namespace
 
 TEST(AnalyzerSeriesEnumeration, TheFragmentationMethodAlwaysEnumerates) {
     Analyzer analyzer;
@@ -1841,7 +1821,7 @@ TEST(AnalyzerSeriesEnumeration, TheFragmentationMethodAlwaysEnumerates) {
     analyzer.AddMolecule("Cc1ccccc1", "toluene");
     analyzer.AddMolecule("Oc1ccccc1", "phenol");
     analyzer.Analyze();
-    analyzer.SetSeriesEnumeration(true);   // Accepted, and not a change: the analysis stays valid.
+    analyzer.SetSeriesEnumeration(true); // Accepted, and not a change: the analysis stays valid.
     EXPECT_FALSE(analyzer.GetSeries().empty());
     try {
         analyzer.SetSeriesEnumeration(false);
@@ -1908,8 +1888,8 @@ TEST(AnalyzerSeriesEnumeration, AnMcsMethodEnumeratesThroughTheAuxiliaryPassOnly
                         std::string(method) + " symmetric");
         ExpectSamePairs(opted.GetPairs(asymmetric), plain.GetPairs(asymmetric), properties,
                         std::string(method) + " asymmetric");
-        ExpectSameTransforms(opted.GetTransforms(symmetric), plain.GetTransforms(symmetric), properties,
-                             std::string(method) + " transforms");
+        ExpectSameTransforms(opted.GetTransforms(symmetric), plain.GetTransforms(symmetric),
+                             properties, std::string(method) + " transforms");
     }
 }
 
@@ -1958,8 +1938,8 @@ TEST(AnalyzerSeriesEnumeration, TogglingTheFlagMakesTheAnalysisStaleAndSettingsS
     analyzer.SetSeriesEnumeration(true);
     EXPECT_THROW(analyzer.GetSeries(), AnalysisStateError);
     analyzer.Analyze();
-    EXPECT_EQ(analyzer.GetSeries(), one_cut);   // max_cuts 1 survived both toggles.
-    analyzer.SetSeriesEnumeration(true);        // The value in force: not a change.
+    EXPECT_EQ(analyzer.GetSeries(), one_cut); // max_cuts 1 survived both toggles.
+    analyzer.SetSeriesEnumeration(true);      // The value in force: not a change.
     EXPECT_EQ(analyzer.GetSeries(), one_cut);
 }
 
@@ -1967,8 +1947,8 @@ TEST(AnalyzerSeriesEnumeration, FragmentationSettersNeedTheFlagOnAnMcsMethod) {
     Analyzer analyzer("dmcss");
     EXPECT_THROW(analyzer.SetFragmentationMaxCuts(1), InvalidQueryError);
     EXPECT_THROW(analyzer.SetFragmentationCutSmarts("[C:1]-[O:2]"), InvalidQueryError);
-    EXPECT_THROW(analyzer.ConfigureFragmentation(
-                     true, 1, false, 0, false, 0, false, 0, false, false, 0, false, false, ""),
+    EXPECT_THROW(analyzer.ConfigureFragmentation(true, 1, false, 0, false, 0, false, 0, false,
+                                                 false, 0, false, false, ""),
                  InvalidQueryError);
     analyzer.SetSeriesEnumeration(true);
     EXPECT_NO_THROW(analyzer.SetFragmentationMaxCuts(1));
@@ -2002,8 +1982,10 @@ TEST(AnalyzerSeriesEnumeration, ClearDiscardsTheAuxiliaryPassButKeepsTheFlagAndT
     // constant, so a max_cuts of 1 visibly changes their series, and p-cresol
     // gives the one-cut p-tolyl constant a second compound.
     const std::vector<std::pair<std::string, std::string>> after_clear = {
-        {"Cc1ccc(C)cc1", "p-xylene"}, {"Cc1cccc(C)c1", "m-xylene"},
-        {"Cc1ccccc1C", "o-xylene"}, {"Cc1ccc(O)cc1", "p-cresol"},
+        {"Cc1ccc(C)cc1", "p-xylene"},
+        {"Cc1cccc(C)c1", "m-xylene"},
+        {"Cc1ccccc1C", "o-xylene"},
+        {"Cc1ccc(O)cc1", "p-cresol"},
     };
     Analyzer unbounded("dmcss");
     unbounded.SetSeriesEnumeration(true);
@@ -2013,7 +1995,8 @@ TEST(AnalyzerSeriesEnumeration, ClearDiscardsTheAuxiliaryPassButKeepsTheFlagAndT
     for (const Series& entry : unbounded.GetSeries()) {
         multi_cut = multi_cut || entry.GetCutCount() > 1;
     }
-    ASSERT_TRUE(multi_cut) << "without the bound the post-clear fixture must form a multi-cut series";
+    ASSERT_TRUE(multi_cut)
+        << "without the bound the post-clear fixture must form a multi-cut series";
     Analyzer bounded("dmcss");
     bounded.SetSeriesEnumeration(true);
     bounded.SetFragmentationMaxCuts(1);
@@ -2023,13 +2006,13 @@ TEST(AnalyzerSeriesEnumeration, ClearDiscardsTheAuxiliaryPassButKeepsTheFlagAndT
 
     Analyzer analyzer("dmcss");
     analyzer.SetSeriesEnumeration(true);
-    analyzer.SetFragmentationMaxCuts(1);   // A non-default bound set before Clear().
+    analyzer.SetFragmentationMaxCuts(1); // A non-default bound set before Clear().
     AddMolecules(analyzer, McsSeriesMolecules());
     analyzer.Analyze();
     ASSERT_FALSE(analyzer.GetSeries().empty());
     analyzer.Clear();
     EXPECT_THROW(analyzer.GetSeries(), AnalysisStateError);
-    EXPECT_TRUE(analyzer.GetSeriesEnumeration());   // The flag is configuration and stays (D5).
+    EXPECT_TRUE(analyzer.GetSeriesEnumeration()); // The flag is configuration and stays (D5).
     AddMolecules(analyzer, after_clear);
     analyzer.Analyze();
     const std::vector<Series> series = analyzer.GetSeries();
@@ -2043,7 +2026,9 @@ TEST(AnalyzerSeriesEnumeration, ClearDiscardsTheAuxiliaryPassButKeepsTheFlagAndT
     for (const Series& entry : series) {
         for (const SeriesMember& member : entry.GetMembers()) {
             for (const std::string& id : member.GetExternalIds()) {
-                EXPECT_TRUE(id == "p-xylene" || id == "m-xylene" || id == "o-xylene" || id == "p-cresol") << id;
+                EXPECT_TRUE(id == "p-xylene" || id == "m-xylene" || id == "o-xylene" ||
+                            id == "p-cresol")
+                    << id;
             }
         }
     }
@@ -2073,7 +2058,8 @@ TEST(AnalyzerSeriesEnumeration, AnMcsMethodCarriesTheLabelledView) {
     // has identical views, so it cannot tell them apart. Here the cut creates
     // a stereocentre in isopentane that the fragmenter up-enumerates, so the
     // labelled view holds guessed rows the baseline view lacks.
-    const Analyzer reference = MakeCreatedStereocentreAnalyzer();   // tests/cpp/series_fixture_support.h
+    const Analyzer reference =
+        MakeCreatedStereocentreAnalyzer(); // tests/cpp/series_fixture_support.h
     const std::vector<Series> baseline = reference.GetSeries();
     const std::vector<Series> labelled = reference.GetSeries(true);
     ASSERT_GT(CountVariantRows(labelled), 0U);
@@ -2188,9 +2174,11 @@ TEST(AnalyzerTest, DMCSSSkipsCandidatesWhoseFragmentsCannotBeParsed) {
         EXPECT_FALSE(HasUnorderedPair(pairs, "S1683", "S1777")) << "threads " << threads;
         EXPECT_TRUE(HasUnorderedPair(pairs, "toluene", "phenol")) << "threads " << threads;
         for (const MatchedPair& pair : pairs) {
-            EXPECT_TRUE(count_variable_heavy_atoms(pair.GetSourceVariableSmiles()).has_value())
+            EXPECT_TRUE(
+                detail::count_variable_heavy_atoms(pair.GetSourceVariableSmiles()).has_value())
                 << "threads " << threads << ": " << pair.GetSourceVariableSmiles();
-            EXPECT_TRUE(count_variable_heavy_atoms(pair.GetTargetVariableSmiles()).has_value())
+            EXPECT_TRUE(
+                detail::count_variable_heavy_atoms(pair.GetTargetVariableSmiles()).has_value())
                 << "threads " << threads << ": " << pair.GetTargetVariableSmiles();
         }
     }
@@ -2236,13 +2224,14 @@ TEST(AnalyzerTest, WizePairZSkipsCandidatesWhoseFragmentsCannotBeParsed) {
         EXPECT_FALSE(HasUnorderedPair(pairs, "S1430", "S1442")) << "threads " << threads;
         EXPECT_TRUE(HasUnorderedPair(pairs, "toluene", "phenol")) << "threads " << threads;
         for (const MatchedPair& pair : pairs) {
-            EXPECT_TRUE(count_variable_heavy_atoms(pair.GetSourceVariableSmiles()).has_value())
+            EXPECT_TRUE(
+                detail::count_variable_heavy_atoms(pair.GetSourceVariableSmiles()).has_value())
                 << "threads " << threads << ": " << pair.GetSourceVariableSmiles();
-            EXPECT_TRUE(count_variable_heavy_atoms(pair.GetTargetVariableSmiles()).has_value())
+            EXPECT_TRUE(
+                detail::count_variable_heavy_atoms(pair.GetTargetVariableSmiles()).has_value())
                 << "threads " << threads << ": " << pair.GetTargetVariableSmiles();
         }
     }
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

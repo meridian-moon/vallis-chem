@@ -1,15 +1,15 @@
-#ifndef OEMMPA_ANALYZER_H
-#define OEMMPA_ANALYZER_H
+#ifndef VALLIS_MMPA_ANALYZER_H
+#define VALLIS_MMPA_ANALYZER_H
 
-#include "oedesalt/Desalter.h"
-#include "oemmpa/AnalysisMethod.h"
-#include "oemmpa/FragmentationSettings.h"
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/RingPerception.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/Transform.h"
+#include "vallis/chem/desalt/desalter.h"
+#include "vallis/chem/mmpa/analysis_method.h"
+#include "vallis/chem/mmpa/fragmentation_settings.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/ring_perception.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/transform.h"
 
 #include <oechem.h>
 
@@ -19,15 +19,13 @@
 #include <unordered_map>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Resolve the effective analyze() worker count.
 /// \param explicit_threads Set when the caller passed an explicit count (the
 ///        presence channel); empty means resolve from the environment.
 /// \returns A count >= 1, clamped to hardware_concurrency() when known.
 unsigned int resolve_analyze_threads(std::optional<unsigned int> explicit_threads);
-
-class DuckDBStore;
 
 /// \brief User-facing matched-pair analyzer.
 class Analyzer {
@@ -44,42 +42,23 @@ public:
     /// setter, apply to the fragmentation method, and to an MCS method while
     /// series enumeration is on (SetSeriesEnumeration(true)), where they
     /// configure the auxiliary series pass.
-    void ConfigureFragmentation(
-        bool set_min_cuts,
-        unsigned int min_cuts,
-        bool set_max_cuts,
-        unsigned int max_cuts,
-        bool set_max_cut_bonds,
-        unsigned int max_cut_bonds,
-        bool set_max_heavy_atoms,
-        unsigned int max_heavy_atoms,
-        bool clear_max_heavy_atoms,
-        bool set_max_rotatable_bonds,
-        unsigned int max_rotatable_bonds,
-        bool clear_max_rotatable_bonds,
-        bool set_rotatable_smarts,
-        const std::string& rotatable_smarts,
-        bool set_cut_smarts,
-        const std::string& cut_smarts
-    );
+    void ConfigureFragmentation(bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts,
+                                unsigned int max_cuts, bool set_max_cut_bonds,
+                                unsigned int max_cut_bonds, bool set_max_heavy_atoms,
+                                unsigned int max_heavy_atoms, bool clear_max_heavy_atoms,
+                                bool set_max_rotatable_bonds, unsigned int max_rotatable_bonds,
+                                bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
+                                const std::string& rotatable_smarts, bool set_cut_smarts,
+                                const std::string& cut_smarts);
 
     /// \brief Transactionally configure fragmentation-method controls.
-    void ConfigureFragmentation(
-        bool set_min_cuts,
-        unsigned int min_cuts,
-        bool set_max_cuts,
-        unsigned int max_cuts,
-        bool set_max_cut_bonds,
-        unsigned int max_cut_bonds,
-        bool set_max_heavy_atoms,
-        unsigned int max_heavy_atoms,
-        bool clear_max_heavy_atoms,
-        bool set_max_rotatable_bonds,
-        unsigned int max_rotatable_bonds,
-        bool clear_max_rotatable_bonds,
-        bool set_rotatable_smarts,
-        const std::string& rotatable_smarts
-    );
+    void ConfigureFragmentation(bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts,
+                                unsigned int max_cuts, bool set_max_cut_bonds,
+                                unsigned int max_cut_bonds, bool set_max_heavy_atoms,
+                                unsigned int max_heavy_atoms, bool clear_max_heavy_atoms,
+                                bool set_max_rotatable_bonds, unsigned int max_rotatable_bonds,
+                                bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
+                                const std::string& rotatable_smarts);
 
     /// \brief Configure fragmentation-method minimum cut count.
     void SetFragmentationMinCuts(unsigned int min_cuts);
@@ -138,12 +117,12 @@ public:
     void SetRingPerceptionPolicy(RingPerceptionPolicy policy);
     RingPerceptionPolicy GetRingPerceptionPolicy() const;
 
-    /// \brief Configure the shared desalter from oedesalt's compiled-in salt
+    /// \brief Configure the shared desalter from the desalt module's compiled-in salt
     /// (and optional solvent) patterns. Applied to every molecule added
     /// afterward.
     ///
     /// This is the default, no-file path — the bundled patterns live inside the
-    /// oedesalt library, so nothing needs to be resolved on disk.
+    /// desalt module, so nothing needs to be resolved on disk.
     ///
     /// \param strip_solvents When true, also apply the bundled solvent set.
     /// \param aggressive When true, desalt single-component inputs too; when
@@ -157,11 +136,8 @@ public:
     /// \param solvent_path Optional solvent pattern file.
     /// \param aggressive When true, desalt single-component inputs too; when
     ///   false (default), single-component molecules are ingested unchanged.
-    void ConfigureDesaltingFromFiles(
-        const std::string& salt_path,
-        const std::string& solvent_path = "",
-        bool aggressive = false
-    );
+    void ConfigureDesaltingFromFiles(const std::string& salt_path,
+                                     const std::string& solvent_path = "", bool aggressive = false);
 
     /// \brief Remove the desalter so molecules are ingested unchanged.
     void ClearDesalting();
@@ -182,10 +158,7 @@ public:
     ///
     /// Non-empty external IDs must be unique. Adding a molecule invalidates
     /// prior analysis results until Analyze() is called again.
-    unsigned int AddMolecule(
-        const OEChem::OEMolBase& mol,
-        const std::string& external_id = ""
-    );
+    unsigned int AddMolecule(const OEChem::OEMolBase& mol, const std::string& external_id = "");
 
     /// \brief Store a numeric property for a molecule external ID.
     ///
@@ -197,7 +170,7 @@ public:
     /// \brief Run matched-pair analysis for the current molecule set.
     ///
     /// Successful analysis is required before querying pairs or transforms.
-    /// Run analysis; resolves worker count from OEMMPA_ANALYZE_THREADS (else 1).
+    /// Run analysis; resolves worker count from VALLIS_MMPA_ANALYZE_THREADS (else 1).
     void Analyze();
     /// Run analysis with an explicit worker count (opt-in parallelism).
     void Analyze(unsigned int threads);
@@ -273,7 +246,7 @@ public:
     /// and false is rejected. An MCS method does not by default. With the flag
     /// on, Analyze() also runs an auxiliary fragmentation pass over the
     /// retained molecule records with this analyzer's fragmentation settings:
-    /// GetSeries and SaveTo then carry series from that pass, while GetPairs
+    /// GetSeries and a saved store then carry series from that pass, while GetPairs
     /// and GetTransforms still come from the MCS method. The fragmentation
     /// setters configure that pass while the flag is on and are refused while
     /// it is off. Any change of the flag marks the analysis stale; turning it
@@ -284,22 +257,6 @@ public:
 
     /// \brief Whether this analysis enumerates series (always true for the fragmentation method).
     bool GetSeriesEnumeration() const;
-
-#if OEMMPA_HAS_DUCKDB
-    /// \brief Save staged molecules, properties, and analyzed pairs to DuckDB.
-    ///
-    /// Throws if Analyze() has not succeeded since the last mutation.
-    void SaveTo(DuckDBStore& store) const;
-
-    /// \brief Save staged molecules, properties, and analyzed pairs selected by query options.
-    ///
-    /// Taken by value: the Python wrapper releases the GIL around this call and
-    /// must not read a Python-owned options object through a reference while
-    /// another thread can change it.
-    ///
-    /// Throws if Analyze() has not succeeded since the last mutation.
-    void SaveTo(DuckDBStore& store, QueryOptions options) const;
-#endif
 
     /// \brief Reset molecules, properties, external IDs, internal ID sequence,
     /// and analysis state.
@@ -315,7 +272,8 @@ private:
     void RunAnalysis(unsigned int threads);
     Fragmenter RequireFragmenter();
     void CommitFragmenter(const Fragmenter& fragmenter);
-    void CommitFragmenter(const Fragmenter& fragmenter, std::optional<std::vector<std::string>> cut_smarts);
+    void CommitFragmenter(const Fragmenter& fragmenter,
+                          std::optional<std::vector<std::string>> cut_smarts);
     std::vector<MatchedPair> InjectProperties(std::vector<MatchedPair> pairs) const;
 
     std::unique_ptr<AnalysisMethod> method_;
@@ -323,7 +281,7 @@ private:
     std::vector<MoleculeRecord> molecules_;
     std::unordered_map<std::string, unsigned int> external_ids_;
     PropertyMap properties_;
-    std::shared_ptr<OEDESALT::Desalter> desalter_;
+    std::shared_ptr<desalt::Desalter> desalter_;
     std::unordered_map<unsigned int, std::vector<std::string>> stripped_names_by_id_;
     unsigned int next_internal_id_ = 1;
     bool analyzed_ = false;
@@ -340,6 +298,6 @@ private:
     unsigned int series_worker_count_ = 0;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_ANALYZER_H
+#endif // VALLIS_MMPA_ANALYZER_H

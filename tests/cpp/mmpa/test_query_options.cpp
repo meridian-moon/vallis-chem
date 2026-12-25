@@ -1,13 +1,12 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/Error.h"
-#include "oemmpa/QueryOptions.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/query_options.h"
 
 #include <cmath>
 #include <limits>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 TEST(QueryOptionsTest, DefaultsMatchTaskApi) {
     QueryOptions options;
@@ -15,13 +14,13 @@ TEST(QueryOptionsTest, DefaultsMatchTaskApi) {
     EXPECT_EQ(options.GetMaxHeavyAtomChange(), -1);
     EXPECT_DOUBLE_EQ(options.GetMaxRelativeHeavyAtomChange(), -1.0);
     EXPECT_EQ(options.GetMaxVariableHeavies(), 10);
-    EXPECT_EQ(options.GetMaxVariableHeavies(), kDefaultMaxVariableHeavies);
+    EXPECT_EQ(options.GetMaxVariableHeavies(), DEFAULT_MAX_VARIABLE_HEAVIES);
     EXPECT_EQ(options.GetMinVariableHeavies(), -1);
     EXPECT_DOUBLE_EQ(options.GetMaxVariableRatio(), -1.0);
     EXPECT_DOUBLE_EQ(options.GetMinVariableRatio(), -1.0);
     EXPECT_TRUE(options.HasVariableFragmentBounds());
     EXPECT_TRUE(options.GetSymmetric());
-    EXPECT_EQ(options.GetScoringOptions().GetMode(), ScoringMode::KeepAll);
+    EXPECT_EQ(options.GetScoringOptions().GetMode(), ScoringMode::KEEP_ALL);
 }
 
 TEST(QueryOptionsTest, StoresVariableFragmentBounds) {
@@ -77,14 +76,10 @@ TEST(QueryOptionsTest, RejectsInvalidVariableFragmentBounds) {
     EXPECT_THROW(options.SetMinVariableHeavies(-2), InvalidQueryError);
     EXPECT_THROW(options.SetMaxVariableRatio(-0.5), InvalidQueryError);
     EXPECT_THROW(options.SetMinVariableRatio(-0.5), InvalidQueryError);
-    EXPECT_THROW(
-        options.SetMaxVariableRatio(std::numeric_limits<double>::quiet_NaN()),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        options.SetMinVariableRatio(std::numeric_limits<double>::infinity()),
-        InvalidQueryError
-    );
+    EXPECT_THROW(options.SetMaxVariableRatio(std::numeric_limits<double>::quiet_NaN()),
+                 InvalidQueryError);
+    EXPECT_THROW(options.SetMinVariableRatio(std::numeric_limits<double>::infinity()),
+                 InvalidQueryError);
     // Rejected calls must not mutate state.
     EXPECT_EQ(options.GetMaxVariableHeavies(), 10);
     EXPECT_EQ(options.GetMinVariableHeavies(), -1);
@@ -96,7 +91,7 @@ TEST(QueryOptionsTest, StoresRequiredTaskApiValues) {
     QueryOptions options;
     ScoringOptions scoring_options;
 
-    scoring_options.SetMode(ScoringMode::MinimalHeavyBondChange);
+    scoring_options.SetMode(ScoringMode::MINIMAL_HEAVY_BOND_CHANGE);
     options.SetMaxHeavyAtomChange(6);
     options.SetMaxRelativeHeavyAtomChange(0.25);
     options.SetSymmetric(false);
@@ -105,7 +100,7 @@ TEST(QueryOptionsTest, StoresRequiredTaskApiValues) {
     EXPECT_EQ(options.GetMaxHeavyAtomChange(), 6);
     EXPECT_DOUBLE_EQ(options.GetMaxRelativeHeavyAtomChange(), 0.25);
     EXPECT_FALSE(options.GetSymmetric());
-    EXPECT_EQ(options.GetScoringOptions().GetMode(), ScoringMode::MinimalHeavyBondChange);
+    EXPECT_EQ(options.GetScoringOptions().GetMode(), ScoringMode::MINIMAL_HEAVY_BOND_CHANGE);
 }
 
 TEST(QueryOptionsTest, AcceptsSentinelAndValidLimits) {
@@ -137,30 +132,21 @@ TEST(QueryOptionsTest, RejectsInvalidRelativeHeavyAtomChange) {
     QueryOptions options;
 
     EXPECT_THROW(options.SetMaxRelativeHeavyAtomChange(-2.0), InvalidQueryError);
-    EXPECT_THROW(
-        options.SetMaxRelativeHeavyAtomChange(
-            std::numeric_limits<double>::quiet_NaN()
-        ),
-        InvalidQueryError
-    );
-    EXPECT_THROW(
-        options.SetMaxRelativeHeavyAtomChange(
-            std::numeric_limits<double>::infinity()
-        ),
-        InvalidQueryError
-    );
+    EXPECT_THROW(options.SetMaxRelativeHeavyAtomChange(std::numeric_limits<double>::quiet_NaN()),
+                 InvalidQueryError);
+    EXPECT_THROW(options.SetMaxRelativeHeavyAtomChange(std::numeric_limits<double>::infinity()),
+                 InvalidQueryError);
     EXPECT_DOUBLE_EQ(options.GetMaxRelativeHeavyAtomChange(), -1.0);
 }
 
 TEST(QueryOptionsTest, ExposesRequiredFewerCutsScoringModeNames) {
     ScoringOptions options;
 
-    options.SetMode(ScoringMode::FewerCutsThenHeavyAtomChange);
-    EXPECT_EQ(options.GetMode(), ScoringMode::FewerCutsThenHeavyAtomChange);
+    options.SetMode(ScoringMode::FEWER_CUTS_THEN_HEAVY_ATOM_CHANGE);
+    EXPECT_EQ(options.GetMode(), ScoringMode::FEWER_CUTS_THEN_HEAVY_ATOM_CHANGE);
 
-    options.SetMode(ScoringMode::FewerCutsThenHeavyBondChange);
-    EXPECT_EQ(options.GetMode(), ScoringMode::FewerCutsThenHeavyBondChange);
+    options.SetMode(ScoringMode::FEWER_CUTS_THEN_HEAVY_BOND_CHANGE);
+    EXPECT_EQ(options.GetMode(), ScoringMode::FEWER_CUTS_THEN_HEAVY_BOND_CHANGE);
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

@@ -1,6 +1,6 @@
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
 
 #include <algorithm>
 #include <atomic>
@@ -87,7 +87,7 @@
 // counts bond overlaps between.
 // ---------------------------------------------------------------------------
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 /// Upstream's RingUtils::MAX_BFSQ_SIZE, the default of the bound the two BFS
@@ -115,12 +115,15 @@ const char* const SEARCH_INVARIANT_VIOLATED =
 /// returns None for and mmpdb never sees, and an approximate ring set here would
 /// silently answer stereo questions RDKit refused to answer at all.
 struct RingSearchAbort {
-    explicit RingSearchAbort(const char* reason_in)
-        : reason(reason_in) {}
+    explicit RingSearchAbort(const char* reason_in) : reason(reason_in) {}
 
     /// Sentence handed to RingPerceptionError. Static storage; never freed.
     const char* reason;
 };
+
+// RingSearchAbort deliberately does not derive from std::exception, so that no
+// catch of std::exception between a throw and perceive_rings() can swallow it.
+// NOLINTBEGIN(bugprone-std-exception-baseclass)
 
 using IntVect = std::vector<int>;
 using VectIntVect = std::vector<IntVect>;
@@ -251,9 +254,7 @@ RingGraph build_ring_graph(const OEChem::OEMolBase& mol) {
     std::vector<std::pair<unsigned int, std::pair<unsigned int, unsigned int>>> bonds;
     bonds.reserve(mol.NumBonds());
     for (OESystem::OEIter<const OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
-        bonds.emplace_back(
-            bond->GetIdx(),
-            std::make_pair(bond->GetBgnIdx(), bond->GetEndIdx()));
+        bonds.emplace_back(bond->GetIdx(), std::make_pair(bond->GetBgnIdx(), bond->GetEndIdx()));
     }
     std::sort(bonds.begin(), bonds.end());
     for (const auto& entry : bonds) {
@@ -341,13 +342,8 @@ void convert_to_bonds(const VectIntVect& res, VectIntVect& brings, const RingGra
 
 /// ``FindRings::trimBonds``: drop every active bond on `cand`, recording the
 /// neighbours whose degree that brings within reach of the next pruning round.
-void trim_bonds(
-    int cand,
-    const RingGraph& mol,
-    std::queue<int>& changed,
-    IntVect& atom_degrees,
-    std::vector<bool>& active_bonds
-) {
+void trim_bonds(int cand, const RingGraph& mol, std::queue<int>& changed, IntVect& atom_degrees,
+                std::vector<bool>& active_bonds) {
     for (const auto& step : mol.incident[cand]) {
         if (!active_bonds[step.first]) {
             continue;
@@ -364,13 +360,8 @@ void trim_bonds(
 /// ``FindRings::smallestRingsBfs``: Figueras' breadth-first search for the
 /// smallest ring through `root`, modified to return every ring tied at that
 /// size and to avoid a list of forbidden atoms.
-int smallest_rings_bfs(
-    const RingGraph& mol,
-    int root,
-    VectIntVect& rings,
-    const std::vector<bool>& active_bonds,
-    const IntVect* forbidden = nullptr
-) {
+int smallest_rings_bfs(const RingGraph& mol, int root, VectIntVect& rings,
+                       const std::vector<bool>& active_bonds, const IntVect* forbidden = nullptr) {
     const int WHITE = 0;
     const int GRAY = 1;
     const int BLACK = 2;
@@ -455,13 +446,8 @@ int smallest_rings_bfs(
 }
 
 /// ``FindRings::markUselessD2s``.
-void mark_useless_d2s(
-    int root,
-    const RingGraph& mol,
-    std::vector<bool>& forb,
-    const IntVect& atom_degrees,
-    const std::vector<bool>& active_bonds
-) {
+void mark_useless_d2s(int root, const RingGraph& mol, std::vector<bool>& forb,
+                      const IntVect& atom_degrees, const std::vector<bool>& active_bonds) {
     for (const auto& step : mol.incident[root]) {
         if (!active_bonds[step.first]) {
             continue;
@@ -475,13 +461,8 @@ void mark_useless_d2s(
 
 /// ``FindRings::pickD2Nodes``: one representative degree-two node per run of
 /// them, because a run of degree-two atoms all lie on the same rings.
-void pick_d2_nodes(
-    const RingGraph& mol,
-    IntVect& d2nodes,
-    const IntVect& curr_frag,
-    const IntVect& atom_degrees,
-    const std::vector<bool>& active_bonds
-) {
+void pick_d2_nodes(const RingGraph& mol, IntVect& d2nodes, const IntVect& curr_frag,
+                   const IntVect& atom_degrees, const std::vector<bool>& active_bonds) {
     d2nodes.clear();
 
     std::vector<bool> forb(mol.num_atoms(), false);
@@ -505,15 +486,10 @@ void pick_d2_nodes(
 /// ``FindRings::findSSSRforDupCands``: when several degree-two nodes find the
 /// same ring, break the bonds to the others and search again, which surfaces
 /// the ring the shared find was hiding.
-void find_sssr_for_dup_cands(
-    const RingGraph& mol,
-    VectIntVect& res,
-    RingInvariantSet& invars,
-    const IntIntVectMap& dup_map,
-    const RingInvariantIntVectMap& dup_d2_cands,
-    const IntVect& atom_degrees,
-    const std::vector<bool>& active_bonds
-) {
+void find_sssr_for_dup_cands(const RingGraph& mol, VectIntVect& res, RingInvariantSet& invars,
+                             const IntIntVectMap& dup_map,
+                             const RingInvariantIntVectMap& dup_d2_cands,
+                             const IntVect& atom_degrees, const std::vector<bool>& active_bonds) {
     for (const auto& dup_d2_cand : dup_d2_cands) {
         const IntVect& dup_cands = dup_d2_cand.second;
         if (dup_cands.size() <= 1) {
@@ -561,9 +537,8 @@ void find_sssr_for_dup_cands(
 /// The greedy pass that picks, among same-size candidates, the one overlapping
 /// the running bond union most is upstream's fix for github issue #526.
 void remove_extra_rings(VectIntVect& res, const RingGraph& mol, VectIntVect& extra_rings) {
-    std::sort(res.begin(), res.end(), [](const IntVect& left, const IntVect& right) {
-        return left.size() < right.size();
-    });
+    std::sort(res.begin(), res.end(),
+              [](const IntVect& left, const IntVect& right) { return left.size() < right.size(); });
 
     VectIntVect brings;
     convert_to_bonds(res, brings, mol);
@@ -602,8 +577,7 @@ void remove_extra_rings(VectIntVect& res, const RingGraph& mol, VectIntVect& ext
         while (std::find(consider.begin(), consider.end(), true) != consider.end()) {
             std::size_t best_j = i + 1;
             int best_overlap = -1;
-            for (std::size_t j = i + 1;
-                 j < res.size() && brings[j].size() == brings[i].size();
+            for (std::size_t j = i + 1; j < res.size() && brings[j].size() == brings[i].size();
                  ++j) {
                 if (!consider[j] || !avail_rings[j]) {
                     continue;
@@ -637,16 +611,10 @@ void remove_extra_rings(VectIntVect& res, const RingGraph& mol, VectIntVect& ext
 }
 
 /// ``FindRings::findRingsD2nodes``.
-void find_rings_d2_nodes(
-    const RingGraph& mol,
-    VectIntVect& res,
-    RingInvariantSet& invars,
-    const IntVect& d2nodes,
-    IntVect& atom_degrees,
-    std::vector<bool>& active_bonds,
-    std::vector<bool>& ring_bonds,
-    std::vector<bool>& ring_atoms
-) {
+void find_rings_d2_nodes(const RingGraph& mol, VectIntVect& res, RingInvariantSet& invars,
+                         const IntVect& d2nodes, IntVect& atom_degrees,
+                         std::vector<bool>& active_bonds, std::vector<bool>& ring_bonds,
+                         std::vector<bool>& ring_atoms) {
     RingInvariantIntVectMap dup_d2_cands;
     IntIntVectMap dup_map;
     for (int cand : d2nodes) {
@@ -695,19 +663,13 @@ void find_rings_d2_nodes(
         }
     }
 
-    find_sssr_for_dup_cands(
-        mol, res, invars, dup_map, dup_d2_cands, atom_degrees, active_bonds);
+    find_sssr_for_dup_cands(mol, res, invars, dup_map, dup_d2_cands, atom_degrees, active_bonds);
 }
 
 /// ``FindRings::findRingsD3Node``: with no degree-two node left, take a
 /// degree-three one and find the three rings it can contribute.
-void find_rings_d3_node(
-    const RingGraph& mol,
-    VectIntVect& res,
-    RingInvariantSet& invars,
-    int cand,
-    const std::vector<bool>& active_bonds
-) {
+void find_rings_d3_node(const RingGraph& mol, VectIntVect& res, RingInvariantSet& invars, int cand,
+                        const std::vector<bool>& active_bonds) {
     VectIntVect srings;
     const int nsmall = smallest_rings_bfs(mol, cand, srings, active_bonds);
 
@@ -814,14 +776,9 @@ void find_rings_d3_node(
 }
 
 /// ``FindRings::_atomSearchBFS``.
-bool atom_search_bfs(
-    const RingGraph& mol,
-    int start_atom_idx,
-    int end_atom_idx,
-    const std::vector<bool>& ring_atoms,
-    IntVect& res,
-    const RingInvariantSet& invars
-) {
+bool atom_search_bfs(const RingGraph& mol, int start_atom_idx, int end_atom_idx,
+                     const std::vector<bool>& ring_atoms, IntVect& res,
+                     const RingInvariantSet& invars) {
     res.clear();
     std::deque<IntVect> bfsq;
     bfsq.push_back(IntVect{start_atom_idx});
@@ -858,18 +815,12 @@ bool atom_search_bfs(
 }
 
 /// ``FindRings::findRingConnectingAtoms``.
-bool find_ring_connecting_atoms(
-    const RingGraph& mol,
-    int bond,
-    VectIntVect& res,
-    RingInvariantSet& invars,
-    std::vector<bool>& ring_bonds,
-    std::vector<bool>& ring_atoms
-) {
+bool find_ring_connecting_atoms(const RingGraph& mol, int bond, VectIntVect& res,
+                                RingInvariantSet& invars, std::vector<bool>& ring_bonds,
+                                std::vector<bool>& ring_atoms) {
     IntVect nring;
-    if (!atom_search_bfs(
-            mol, mol.bond_ends[bond].first, mol.bond_ends[bond].second,
-            ring_atoms, nring, invars)) {
+    if (!atom_search_bfs(mol, mol.bond_ends[bond].first, mol.bond_ends[bond].second, ring_atoms,
+                         nring, invars)) {
         return false;
     }
     const RingInvariant invr = compute_ring_invariant(nring, mol.num_atoms());
@@ -895,14 +846,8 @@ bool find_ring_connecting_atoms(
 }
 
 /// ``MolOps::fastFindRings``' _DFS helper.
-void dfs_rings(
-    const RingGraph& mol,
-    int atom,
-    IntVect& atom_colors,
-    std::vector<int>& traversal_order,
-    VectIntVect& res,
-    int from_atom
-) {
+void dfs_rings(const RingGraph& mol, int atom, IntVect& atom_colors,
+               std::vector<int>& traversal_order, VectIntVect& res, int from_atom) {
     atom_colors[atom] = 1;
     traversal_order.push_back(atom);
 
@@ -920,8 +865,7 @@ void dfs_rings(
                 std::vector<int>::const_reverse_iterator last_elem =
                     std::find(traversal_order.rbegin(), traversal_order.rend(), atom);
                 for (std::vector<int>::const_reverse_iterator rit = last_elem;
-                     rit != traversal_order.rend() && *rit != nbr_idx;
-                     ++rit) {
+                     rit != traversal_order.rend() && *rit != nbr_idx; ++rit) {
                     cycle.push_back(*rit);
                 }
                 cycle.push_back(nbr_idx);
@@ -1016,9 +960,8 @@ void find_sssr(const RingGraph& mol, VectIntVect& res, VectIntVect& extra_rings)
             IntVect d2nodes;
             pick_d2_nodes(mol, d2nodes, curr_frag, atom_degrees, active_bonds);
             if (!d2nodes.empty()) {
-                find_rings_d2_nodes(
-                    mol, frag_res, invars, d2nodes, atom_degrees, active_bonds,
-                    ring_bonds, ring_atoms);
+                find_rings_d2_nodes(mol, frag_res, invars, d2nodes, atom_degrees, active_bonds,
+                                    ring_bonds, ring_atoms);
 
                 for (int d2i : d2nodes) {
                     done_ats[d2i] = true;
@@ -1058,8 +1001,7 @@ void find_sssr(const RingGraph& mol, VectIntVect& res, VectIntVect& extra_rings)
             // upstream would have produced without the shadowing.
             std::vector<int> possible_bonds;
             for (unsigned int i = 0; i < nbnds; ++i) {
-                if (!ring_bonds[i] &&
-                    ring_atoms[mol.bond_ends[i].first] &&
+                if (!ring_bonds[i] && ring_atoms[mol.bond_ends[i].first] &&
                     ring_atoms[mol.bond_ends[i].second]) {
                     possible_bonds.push_back(static_cast<int>(i));
                     break;
@@ -1067,15 +1009,14 @@ void find_sssr(const RingGraph& mol, VectIntVect& res, VectIntVect& extra_rings)
             }
             std::vector<bool> dead_bonds(total_bonds, false);
             while (!possible_bonds.empty()) {
-                const bool ring_found = find_ring_connecting_atoms(
-                    mol, possible_bonds[0], frag_res, invars, ring_bonds, ring_atoms);
+                const bool ring_found = find_ring_connecting_atoms(mol, possible_bonds[0], frag_res,
+                                                                   invars, ring_bonds, ring_atoms);
                 if (!ring_found) {
                     dead_bonds[possible_bonds[0]] = true;
                 }
                 possible_bonds.clear();
                 for (unsigned int i = 0; i < nbnds; ++i) {
-                    if (!ring_bonds[i] && !dead_bonds[i] &&
-                        ring_atoms[mol.bond_ends[i].first] &&
+                    if (!ring_bonds[i] && !dead_bonds[i] && ring_atoms[mol.bond_ends[i].first] &&
                         ring_atoms[mol.bond_ends[i].second]) {
                         possible_bonds.push_back(static_cast<int>(i));
                         break;
@@ -1168,8 +1109,9 @@ VectIntVect perceive_rings(const RingGraph& graph) {
     }
     return rings;
 }
+// NOLINTEND(bugprone-std-exception-baseclass)
 
-}  // namespace
+} // namespace
 
 std::vector<std::vector<unsigned int>> symmetrized_sssr(const OEChem::OEMolBase& mol) {
     const RingGraph graph = build_ring_graph(mol);
@@ -1197,6 +1139,8 @@ bool perceives_rings(const OEChem::OEMolBase& mol) {
     return true;
 }
 
+namespace detail {
+
 std::vector<bool> find_bridgeheads(const OEChem::OEMolBase& mol) {
     std::vector<bool> bridgeheads(mol.GetMaxAtomIdx(), false);
     const RingGraph graph = build_ring_graph(mol);
@@ -1216,8 +1160,7 @@ std::vector<bool> find_bridgeheads(const OEChem::OEMolBase& mol) {
     for (const auto& ring : rings) {
         BondBits bits(graph.num_bonds());
         for (std::size_t i = 0; i < ring.size(); ++i) {
-            const int bond =
-                graph.bond_between(ring[i], ring[(i + 1) % ring.size()]);
+            const int bond = graph.bond_between(ring[i], ring[(i + 1) % ring.size()]);
             if (bond < 0) {
                 continue;
             }
@@ -1253,8 +1196,7 @@ std::vector<bool> find_bridgeheads(const OEChem::OEMolBase& mol) {
         for (std::size_t left = 0; left < touching.size() && every_ring_bridges; ++left) {
             bool bridged = false;
             for (std::size_t right = 0; right < touching.size() && !bridged; ++right) {
-                bridged = right != left &&
-                    touching[left]->count_shared(*touching[right]) >= 2;
+                bridged = right != left && touching[left]->count_shared(*touching[right]) >= 2;
             }
             every_ring_bridges = bridged;
         }
@@ -1263,8 +1205,10 @@ std::vector<bool> find_bridgeheads(const OEChem::OEMolBase& mol) {
     return bridgeheads;
 }
 
+} // namespace detail
+
 std::vector<unsigned int> bridgehead_atoms(const OEChem::OEMolBase& mol) {
-    const std::vector<bool> flags = find_bridgeheads(mol);
+    const std::vector<bool> flags = detail::find_bridgeheads(mol);
     std::vector<unsigned int> indices;
     for (std::size_t idx = 0; idx < flags.size(); ++idx) {
         if (flags[idx]) {
@@ -1284,6 +1228,6 @@ std::size_t ring_search_queue_bound() {
     return ring_search_queue_bound_storage().load(std::memory_order_relaxed);
 }
 
-}  // namespace detail
+} // namespace detail
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

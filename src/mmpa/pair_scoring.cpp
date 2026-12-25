@@ -1,11 +1,11 @@
-#include "oemmpa/PairScoring.h"
+#include "vallis/chem/mmpa/pair_scoring.h"
 
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
 
 #include <algorithm>
 #include <tuple>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 long long absolute_delta(int value) {
@@ -15,20 +15,11 @@ long long absolute_delta(int value) {
 
 auto tie_breaker_metrics(const MatchedPair& pair) {
     return std::make_tuple(
-        pair.GetCutCount(),
-        absolute_delta(pair.GetHeavyAtomDelta()),
-        absolute_delta(pair.GetHeavyBondDelta()),
-        pair.GetSourceMoleculeId(),
-        pair.GetTargetMoleculeId(),
-        pair.GetSourceExternalId(),
-        pair.GetTargetExternalId(),
-        pair.GetSourceSmiles(),
-        pair.GetTargetSmiles(),
-        pair.GetConstantSmiles(),
-        pair.GetTransformSmiles(),
-        pair.GetSourceVariableSmiles(),
-        pair.GetTargetVariableSmiles()
-    );
+        pair.GetCutCount(), absolute_delta(pair.GetHeavyAtomDelta()),
+        absolute_delta(pair.GetHeavyBondDelta()), pair.GetSourceMoleculeId(),
+        pair.GetTargetMoleculeId(), pair.GetSourceExternalId(), pair.GetTargetExternalId(),
+        pair.GetSourceSmiles(), pair.GetTargetSmiles(), pair.GetConstantSmiles(),
+        pair.GetTransformSmiles(), pair.GetSourceVariableSmiles(), pair.GetTargetVariableSmiles());
 }
 
 bool compare_after_primary(const MatchedPair& lhs, const MatchedPair& rhs) {
@@ -87,38 +78,33 @@ using PairComparator = bool (*)(const MatchedPair&, const MatchedPair&);
 
 PairComparator comparator_for_mode(ScoringMode mode) {
     switch (mode) {
-        case ScoringMode::MinimalHeavyBondChange:
+        case ScoringMode::MINIMAL_HEAVY_BOND_CHANGE:
             return compare_by_bond_delta;
-        case ScoringMode::FewerCutsThenHeavyAtomChange:
+        case ScoringMode::FEWER_CUTS_THEN_HEAVY_ATOM_CHANGE:
             return compare_by_cuts_then_atom_delta;
-        case ScoringMode::FewerCutsThenHeavyBondChange:
+        case ScoringMode::FEWER_CUTS_THEN_HEAVY_BOND_CHANGE:
             return compare_by_cuts_then_bond_delta;
-        case ScoringMode::MinimalHeavyAtomChange:
+        case ScoringMode::MINIMAL_HEAVY_ATOM_CHANGE:
             return compare_by_atom_delta;
-        case ScoringMode::KeepAll:
+        case ScoringMode::KEEP_ALL:
             break;
     }
 
     throw InvalidQueryError("unknown scoring mode");
 }
 
-}  // namespace
+} // namespace
 
-std::vector<MatchedPair> PairScoring::Select(
-    const std::vector<MatchedPair>& pairs,
-    const ScoringOptions& options
-) {
-    if (options.GetMode() == ScoringMode::KeepAll || pairs.empty()) {
+std::vector<MatchedPair> PairScoring::Select(const std::vector<MatchedPair>& pairs,
+                                             const ScoringOptions& options) {
+    if (options.GetMode() == ScoringMode::KEEP_ALL || pairs.empty()) {
         return pairs;
     }
 
-    const auto best_iter = std::min_element(
-        pairs.begin(),
-        pairs.end(),
-        comparator_for_mode(options.GetMode())
-    );
+    const auto best_iter =
+        std::min_element(pairs.begin(), pairs.end(), comparator_for_mode(options.GetMode()));
 
     return {*best_iter};
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

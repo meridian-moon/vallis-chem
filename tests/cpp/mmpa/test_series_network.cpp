@@ -6,15 +6,20 @@
 #include <utility>
 #include <vector>
 
-#include "oemmpa/SeriesNetwork.h"
-#include "oemmpa/SeriesQuery.h"
 #include "series_network_support.h"
+#include "vallis/chem/mmpa/series_network.h"
+#include "vallis/chem/mmpa/series_query.h"
 
-using namespace OEMMPA;
-using OEMMPA::test::EdgeKey;
-using OEMMPA::test::EdgeKeys;
-using OEMMPA::test::ExpectSameNetwork;
-using OEMMPA::test::FindEdge;
+namespace mmpa = vallis::chem::mmpa;
+
+using namespace vallis::chem::mmpa;
+using mmpa::detail::score_series_network;
+using mmpa::detail::SeriesNetworkMember;
+using mmpa::detail::SeriesNetworkProfile;
+using mmpa::test::EdgeKey;
+using mmpa::test::EdgeKeys;
+using mmpa::test::ExpectSameNetwork;
+using mmpa::test::FindEdge;
 
 namespace {
 
@@ -68,7 +73,7 @@ SeriesNetworkRequest Request(SimilarityMeasure measure, std::uint32_t top) {
     return request;
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesNetworkScoring, SpearmanTopOneKeepsEachSourcesBestAndUnionsThem) {
     const SeriesNetworkResult result =
@@ -78,7 +83,8 @@ TEST(SeriesNetworkScoring, SpearmanTopOneKeepsEachSourcesBestAndUnionsThem) {
     // S2); S4 picks S1 (rho 1 ties S2; lower id); S5 has only undefined
     // correlations and picks S1 (overlap 4, lowest id); S6 and S7 pick each other.
     // S1 ends with four incident edges although top is 1: the others chose it.
-    EXPECT_EQ(EdgeKeys(result), (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 3}, {1, 1, 4}, {1, 1, 5}, {2, 6, 7}}));
+    EXPECT_EQ(EdgeKeys(result),
+              (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 3}, {1, 1, 4}, {1, 1, 5}, {2, 6, 7}}));
     const SeriesNetworkEdge* reverse = FindEdge(result, 1, 1, 3);
     ASSERT_NE(reverse, nullptr);
     EXPECT_EQ(reverse->overlap, 4U);
@@ -103,7 +109,8 @@ TEST(SeriesNetworkScoring, CentredRmsdTopOneOrdersAscending) {
         score_series_network(HandBuiltProfiles(), Request(SimilarityMeasure::CENTRED_RMSD, 1));
     // S1 and S2 are 0 apart; S3 is nearest S5 (sqrt 1.25 against sqrt 5 and S4's
     // sqrt(8/3)); S4 picks S1 (0, ties S2, lower id); S5 is nearest S4 (sqrt(2/3)).
-    EXPECT_EQ(EdgeKeys(result), (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 4}, {1, 3, 5}, {1, 4, 5}, {2, 6, 7}}));
+    EXPECT_EQ(EdgeKeys(result),
+              (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 4}, {1, 3, 5}, {1, 4, 5}, {2, 6, 7}}));
 }
 
 TEST(SeriesNetworkScoring, SpearmanThresholdKeepsDefinedCorrelationsAtOrAboveIt) {
@@ -113,7 +120,7 @@ TEST(SeriesNetworkScoring, SpearmanThresholdKeepsDefinedCorrelationsAtOrAboveIt)
     const SeriesNetworkResult result = score_series_network(HandBuiltProfiles(), request);
     // Only the rho 1 pairs pass: S3's -1 does not, S5's undefined correlations never do.
     EXPECT_EQ(EdgeKeys(result), (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 4}, {1, 2, 4}, {2, 6, 7}}));
-    request.threshold = 1.0;   // Inclusive.
+    request.threshold = 1.0; // Inclusive.
     EXPECT_EQ(EdgeKeys(score_series_network(HandBuiltProfiles(), request)), EdgeKeys(result));
 }
 
@@ -123,7 +130,7 @@ TEST(SeriesNetworkScoring, CentredRmsdThresholdKeepsPairsAtOrBelowIt) {
     request.threshold = 1.0;
     EXPECT_EQ(EdgeKeys(score_series_network(HandBuiltProfiles(), request)),
               (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 4}, {1, 2, 4}, {1, 4, 5}, {2, 6, 7}}));
-    request.threshold = 0.0;   // Inclusive: only identical centred profiles.
+    request.threshold = 0.0; // Inclusive: only identical centred profiles.
     EXPECT_EQ(EdgeKeys(score_series_network(HandBuiltProfiles(), request)),
               (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 4}, {1, 2, 4}, {2, 6, 7}}));
 }
@@ -133,7 +140,7 @@ TEST(SeriesNetworkScoring, MemberBoundAndMinimumLengthDecideEligibility) {
     for (SeriesNetworkProfile& profile : profiles) {
         for (SeriesNetworkMember& member : profile.members) {
             if (member.rgroup == FLUORO) {
-                member.num_heavies = 5;   // Fluoro stands in for a heavy R-group.
+                member.num_heavies = 5; // Fluoro stands in for a heavy R-group.
             }
         }
     }
@@ -168,8 +175,9 @@ TEST(SeriesNetworkScoring, MinOverlapCountsSharedValuedRGroups) {
     SeriesNetworkRequest request = Request(SimilarityMeasure::SPEARMAN, 10);
     request.min_overlap = 4;
     // Only the four-member profiles S1, S2, S3 and S5 share four R-groups.
-    EXPECT_EQ(EdgeKeys(score_series_network(HandBuiltProfiles(), request)),
-              (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 3}, {1, 1, 5}, {1, 2, 3}, {1, 2, 5}, {1, 3, 5}}));
+    EXPECT_EQ(
+        EdgeKeys(score_series_network(HandBuiltProfiles(), request)),
+        (std::vector<EdgeKey>{{1, 1, 2}, {1, 1, 3}, {1, 1, 5}, {1, 2, 3}, {1, 2, 5}, {1, 3, 5}}));
 }
 
 TEST(SeriesNetworkScoring, ResultsAreIdenticalForOneTwoAndEightThreads) {
@@ -178,13 +186,16 @@ TEST(SeriesNetworkScoring, ResultsAreIdenticalForOneTwoAndEightThreads) {
     for (std::uint64_t id = 1; id <= 40; ++id) {
         std::vector<std::pair<std::uint32_t, double>> members;
         for (std::uint32_t rgroup = 1; rgroup <= 12; ++rgroup) {
+            // rgroup * 3 is at most 36, so the uint32 product cannot overflow.
+            // NOLINTNEXTLINE(bugprone-implicit-widening-of-multiplication-result)
             if ((id * 7 + rgroup * 3) % 4 != 0) {
                 members.emplace_back(rgroup, static_cast<double>((id * rgroup * 13) % 17) / 4.0);
             }
         }
         profiles.push_back(Profile(1, id, members));
     }
-    for (const SimilarityMeasure measure : {SimilarityMeasure::SPEARMAN, SimilarityMeasure::CENTRED_RMSD}) {
+    for (const SimilarityMeasure measure :
+         {SimilarityMeasure::SPEARMAN, SimilarityMeasure::CENTRED_RMSD}) {
         SeriesNetworkRequest request = Request(measure, 3);
         request.threads = 1;
         const SeriesNetworkResult serial = score_series_network(profiles, request);

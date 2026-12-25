@@ -1,12 +1,12 @@
-#ifndef OEMMPA_TRANSFORM_H
-#define OEMMPA_TRANSFORM_H
+#ifndef VALLIS_MMPA_TRANSFORM_H
+#define VALLIS_MMPA_TRANSFORM_H
 
 #include <string>
 #include <vector>
 
-#include "oemmpa/MatchedPair.h"
+#include "vallis/chem/mmpa/matched_pair.h"
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 class Transform {
 public:
@@ -37,6 +37,8 @@ private:
     std::vector<MatchedPair> pairs_;
 };
 
+namespace detail {
+
 /// \brief Group pairs into transforms, moving rather than copying.
 ///
 /// Takes ownership so each pair is moved into its transform. Output is sorted
@@ -46,6 +48,8 @@ private:
 /// \returns Transforms sorted by transform SMILES.
 std::vector<Transform> build_transforms(std::vector<MatchedPair> pairs);
 
-}  // namespace OEMMPA
+} // namespace detail
 
-#endif  // OEMMPA_TRANSFORM_H
+} // namespace vallis::chem::mmpa
+
+#endif // VALLIS_MMPA_TRANSFORM_H

@@ -1,17 +1,17 @@
-#ifndef OEMMPA_ANALYSIS_METHOD_H
-#define OEMMPA_ANALYSIS_METHOD_H
+#ifndef VALLIS_MMPA_ANALYSIS_METHOD_H
+#define VALLIS_MMPA_ANALYSIS_METHOD_H
 
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/RingPerception.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/Transform.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/ring_perception.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/transform.h"
 
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Interface for matched-pair analysis backends.
 class AnalysisMethod {
@@ -49,14 +49,12 @@ public:
     virtual void SetRingPerceptionPolicy(RingPerceptionPolicy policy) {
         ring_perception_policy_ = policy;
     }
-    virtual RingPerceptionPolicy GetRingPerceptionPolicy() const {
-        return ring_perception_policy_;
-    }
+    virtual RingPerceptionPolicy GetRingPerceptionPolicy() const { return ring_perception_policy_; }
 
 protected:
     RingPerceptionPolicy ring_perception_policy_ = RingPerceptionPolicy::CONSULTED;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_ANALYSIS_METHOD_H
+#endif // VALLIS_MMPA_ANALYSIS_METHOD_H

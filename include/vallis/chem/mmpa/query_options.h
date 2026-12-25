@@ -1,17 +1,17 @@
-#ifndef OEMMPA_QUERY_OPTIONS_H
-#define OEMMPA_QUERY_OPTIONS_H
+#ifndef VALLIS_MMPA_QUERY_OPTIONS_H
+#define VALLIS_MMPA_QUERY_OPTIONS_H
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Default maximum variable-fragment heavy-atom count (MMPDB's index default).
-inline constexpr int kDefaultMaxVariableHeavies = 10;
+inline constexpr int DEFAULT_MAX_VARIABLE_HEAVIES = 10;
 
 enum class ScoringMode {
-    KeepAll,
-    MinimalHeavyAtomChange,
-    MinimalHeavyBondChange,
-    FewerCutsThenHeavyAtomChange,
-    FewerCutsThenHeavyBondChange
+    KEEP_ALL,
+    MINIMAL_HEAVY_ATOM_CHANGE,
+    MINIMAL_HEAVY_BOND_CHANGE,
+    FEWER_CUTS_THEN_HEAVY_ATOM_CHANGE,
+    FEWER_CUTS_THEN_HEAVY_BOND_CHANGE
 };
 
 class ScoringOptions {
@@ -22,7 +22,7 @@ public:
     ScoringMode GetMode() const;
 
 private:
-    ScoringMode mode_ = ScoringMode::KeepAll;
+    ScoringMode mode_ = ScoringMode::KEEP_ALL;
 };
 
 class QueryOptions {
@@ -48,12 +48,12 @@ public:
 
     /// \brief Maximum variable-fragment heavy-atom count.
     ///
-    /// The default is ``kDefaultMaxVariableHeavies`` (10, MMPDB's index
+    /// The default is ``DEFAULT_MAX_VARIABLE_HEAVIES`` (10, MMPDB's index
     /// default); -1 means no limit.
     int GetMaxVariableHeavies() const;
     /// \brief Set the maximum variable-fragment heavy-atom count.
     ///
-    /// The default is ``kDefaultMaxVariableHeavies`` (10, MMPDB's index
+    /// The default is ``DEFAULT_MAX_VARIABLE_HEAVIES`` (10, MMPDB's index
     /// default); -1 means no limit.
     ///
     /// Bounds |V| for each side of a pair, matching MMPDB's
@@ -115,10 +115,8 @@ public:
     /// \param molecule_heavy_atoms The whole (cleaned) molecule's heavy-atom
     ///        count, used as the ratio denominator.
     /// \returns ``true`` when the fragment satisfies every active bound.
-    bool AllowsVariableFragment(
-        unsigned int variable_heavy_atoms,
-        unsigned int molecule_heavy_atoms
-    ) const;
+    bool AllowsVariableFragment(unsigned int variable_heavy_atoms,
+                                unsigned int molecule_heavy_atoms) const;
 
     /// \brief Whether any variable-fragment bound is active (not the -1 sentinel).
     ///
@@ -136,7 +134,7 @@ public:
 private:
     int max_heavy_atom_change_ = -1;
     double max_relative_heavy_atom_change_ = -1.0;
-    int max_variable_heavies_ = kDefaultMaxVariableHeavies;
+    int max_variable_heavies_ = DEFAULT_MAX_VARIABLE_HEAVIES;
     int min_variable_heavies_ = -1;
     double max_variable_ratio_ = -1.0;
     double min_variable_ratio_ = -1.0;
@@ -144,6 +142,6 @@ private:
     ScoringOptions scoring_options_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_QUERY_OPTIONS_H
+#endif // VALLIS_MMPA_QUERY_OPTIONS_H

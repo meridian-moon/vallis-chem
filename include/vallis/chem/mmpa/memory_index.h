@@ -1,12 +1,12 @@
-#ifndef OEMMPA_MEMORY_INDEX_H
-#define OEMMPA_MEMORY_INDEX_H
+#ifndef VALLIS_MMPA_MEMORY_INDEX_H
+#define VALLIS_MMPA_MEMORY_INDEX_H
 
-#include "oemmpa/Fragmentation.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/Transform.h"
+#include "vallis/chem/mmpa/fragmentation.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/transform.h"
 
 #include <mutex>
 #include <set>
@@ -15,7 +15,9 @@
 #include <unordered_map>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
+
+namespace detail {
 
 /// \brief A std::mutex that copies and moves as a no-op.
 ///
@@ -34,9 +36,12 @@ public:
     CacheMutex& operator=(const CacheMutex&) noexcept { return *this; }
     CacheMutex& operator=(CacheMutex&&) noexcept { return *this; }
     std::mutex& Get() const { return mutex_; }
+
 private:
     mutable std::mutex mutex_;
 };
+
+} // namespace detail
 
 class MemoryIndex {
 public:
@@ -121,12 +126,12 @@ private:
     // GetSeries may hand out references only because neither series slot is
     // options-keyed and so neither is refilled by another reader -- making them
     // options-keyed would need copy-out.
-    CacheMutex cache_mutex_;
+    detail::CacheMutex cache_mutex_;
     mutable bool series_cache_valid_ = false;
     mutable std::vector<Series> series_cache_;
     mutable std::vector<Series> labelled_series_cache_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_MEMORY_INDEX_H
+#endif // VALLIS_MMPA_MEMORY_INDEX_H

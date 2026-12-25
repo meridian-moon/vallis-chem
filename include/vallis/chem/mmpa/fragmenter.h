@@ -1,9 +1,9 @@
-#ifndef OEMMPA_FRAGMENTER_H
-#define OEMMPA_FRAGMENTER_H
+#ifndef VALLIS_MMPA_FRAGMENTER_H
+#define VALLIS_MMPA_FRAGMENTER_H
 
-#include "oemmpa/Fragmentation.h"
-#include "oemmpa/FragmentationStrategy.h"
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/fragmentation.h"
+#include "vallis/chem/mmpa/fragmentation_strategy.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
 #include <oechem.h>
 
@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Generate normalized fragmentation records for a molecule.
 class Fragmenter {
@@ -105,16 +105,14 @@ public:
     ///          the parent normalization or in a rendered fragment) and the
     ///          search hit one of RDKit's failure paths there; a molecule whose
     ///          cleanup never consults it is fragmented as usual even though
-    ///          RDKit would refuse to parse it, because under that policy OEMMPA
+    ///          RDKit would refuse to parse it, because under that policy mmpa
     ///          does not validate ring topology on RDKit's behalf.
     /// \throws FragmentationError When no strategy is set, when the
     ///         up-enumeration cap is exceeded, or when the stereo cleanup pass
     ///         cannot derive a substituent count for an atom. Not for
     ///         RingPerceptionError, which is a skip.
-    std::vector<Fragmentation> Fragment(
-        unsigned int molecule_id,
-        const OEChem::OEMolBase& mol
-    ) const;
+    std::vector<Fragmentation> Fragment(unsigned int molecule_id,
+                                        const OEChem::OEMolBase& mol) const;
 
 private:
     /// \brief Fragment(), without the ring-perception skip.
@@ -128,10 +126,8 @@ private:
     /// \param mol Molecule to fragment. Not modified.
     /// \returns The records, as Fragment() documents them.
     /// \throws RingPerceptionError From any stage of the pass.
-    std::vector<Fragmentation> BuildFragmentations(
-        unsigned int molecule_id,
-        const OEChem::OEMolBase& mol
-    ) const;
+    std::vector<Fragmentation> BuildFragmentations(unsigned int molecule_id,
+                                                   const OEChem::OEMolBase& mol) const;
 
     std::unique_ptr<FragmentationStrategy> strategy_;
     unsigned int min_cuts_ = 1;
@@ -151,6 +147,6 @@ private:
     OEChem::OESubSearch rotatable_subsearch_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_FRAGMENTER_H
+#endif // VALLIS_MMPA_FRAGMENTER_H

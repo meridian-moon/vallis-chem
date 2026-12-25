@@ -1,9 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/LoadReport.h"
+#include "vallis/chem/mmpa/load_report.h"
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 TEST(LoadReportTest, TracksAcceptedAndRejectedRows) {
     LoadReport report;
@@ -32,5 +31,4 @@ TEST(LoadReport, RecordsStrippedNamesPerAcceptedRow) {
     EXPECT_EQ(report.GetAcceptedIds()[0], "mol1");
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

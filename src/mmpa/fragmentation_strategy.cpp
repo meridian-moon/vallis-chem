@@ -1,6 +1,6 @@
-#include "oemmpa/FragmentationStrategy.h"
+#include "vallis/chem/mmpa/fragmentation_strategy.h"
 
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
 
 #include <algorithm>
 #include <set>
@@ -8,22 +8,18 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
-const char* kMMPDBDefaultCutSmarts =
-    "[#6+0;!$(*=,#[!#6])]!@!=!#[!#0;!#1;!$([CH2]);!$([CH3][CH2])]";
+const char* kMMPDBDefaultCutSmarts = "[#6+0;!$(*=,#[!#6])]!@!=!#[!#0;!#1;!$([CH2]);!$([CH3][CH2])]";
 
 std::vector<OEChem::OEAtomBase*> GetMatchedCutAtoms(const OEChem::OEMatchBase& match) {
     OEChem::OEAtomBase* mapped_begin = nullptr;
     OEChem::OEAtomBase* mapped_end = nullptr;
     std::vector<OEChem::OEAtomBase*> target_atoms;
 
-    for (
-        OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_pair = match.GetAtoms();
-        atom_pair;
-        ++atom_pair
-    ) {
+    for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_pair = match.GetAtoms();
+         atom_pair; ++atom_pair) {
         if (atom_pair->target == nullptr) {
             continue;
         }
@@ -79,7 +75,7 @@ SmartsFragmentationStrategy DefaultPreset() {
     return SmartsFragmentationStrategy(kMMPDBDefaultCutSmarts);
 }
 
-}  // namespace
+} // namespace
 
 SmartsFragmentationStrategy::SmartsFragmentationStrategy(const std::string& smarts)
     : SmartsFragmentationStrategy(std::vector<std::string>{smarts}) {}
@@ -99,18 +95,12 @@ SmartsFragmentationStrategy::SmartsFragmentationStrategy(const std::vector<std::
     }
 }
 
-std::vector<CutBond> SmartsFragmentationStrategy::FindCutBonds(
-    const OEChem::OEMolBase& mol
-) const {
+std::vector<CutBond> SmartsFragmentationStrategy::FindCutBonds(const OEChem::OEMolBase& mol) const {
     std::vector<CutBond> cut_bonds;
     std::set<std::pair<unsigned int, unsigned int>> seen_atom_pairs;
 
     for (const OEChem::OESubSearch& subsearch : subsearches_) {
-        for (
-            OESystem::OEIter<OEChem::OEMatchBase> match = subsearch.Match(mol);
-            match;
-            ++match
-        ) {
+        for (OESystem::OEIter<OEChem::OEMatchBase> match = subsearch.Match(mol); match; ++match) {
             std::vector<OEChem::OEAtomBase*> target_atoms = GetMatchedCutAtoms(*match);
             if (target_atoms.size() < 2 || target_atoms[0] == target_atoms[1]) {
                 continue;
@@ -124,29 +114,21 @@ std::vector<CutBond> SmartsFragmentationStrategy::FindCutBonds(
             const unsigned int first_idx = target_atoms[0]->GetIdx();
             const unsigned int second_idx = target_atoms[1]->GetIdx();
             const auto sorted_indices = std::minmax(first_idx, second_idx);
-            const std::pair<unsigned int, unsigned int> atom_pair(
-                sorted_indices.first,
-                sorted_indices.second
-            );
+            const std::pair<unsigned int, unsigned int> atom_pair(sorted_indices.first,
+                                                                  sorted_indices.second);
 
             if (!seen_atom_pairs.insert(atom_pair).second) {
                 continue;
             }
 
-            cut_bonds.push_back({
-                atom_pair.first,
-                atom_pair.second,
-                bond->GetIdx()
-            });
+            cut_bonds.push_back({atom_pair.first, atom_pair.second, bond->GetIdx()});
         }
     }
 
     return cut_bonds;
 }
 
-bool SmartsFragmentationStrategy::UsesCallerIndices() const {
-    return false;
-}
+bool SmartsFragmentationStrategy::UsesCallerIndices() const { return false; }
 
 std::unique_ptr<FragmentationStrategy> SmartsFragmentationStrategy::Clone() const {
     return std::make_unique<SmartsFragmentationStrategy>(*this);
@@ -157,12 +139,11 @@ SmartsFragmentationStrategy SmartsFragmentationStrategy::RDKitCompatible() {
 }
 
 BondIndexFragmentationStrategy::BondIndexFragmentationStrategy(
-    const std::vector<unsigned int>& bond_indices
-) : bond_indices_(bond_indices) {}
+    const std::vector<unsigned int>& bond_indices)
+    : bond_indices_(bond_indices) {}
 
 std::vector<CutBond> BondIndexFragmentationStrategy::FindCutBonds(
-    const OEChem::OEMolBase& mol
-) const {
+    const OEChem::OEMolBase& mol) const {
     std::vector<CutBond> cut_bonds;
     std::set<unsigned int> seen_bond_indices;
 
@@ -180,30 +161,23 @@ std::vector<CutBond> BondIndexFragmentationStrategy::FindCutBonds(
         }
 
         if (selected_bond == nullptr) {
-            throw InvalidQueryError(
-                "explicit cut bond index not found: " + std::to_string(bond_index)
-            );
+            throw InvalidQueryError("explicit cut bond index not found: " +
+                                    std::to_string(bond_index));
         }
 
         const unsigned int first_idx = selected_bond->GetBgn()->GetIdx();
         const unsigned int second_idx = selected_bond->GetEnd()->GetIdx();
         const auto sorted_indices = std::minmax(first_idx, second_idx);
-        cut_bonds.push_back({
-            sorted_indices.first,
-            sorted_indices.second,
-            selected_bond->GetIdx()
-        });
+        cut_bonds.push_back({sorted_indices.first, sorted_indices.second, selected_bond->GetIdx()});
     }
 
     return cut_bonds;
 }
 
-bool BondIndexFragmentationStrategy::UsesCallerIndices() const {
-    return true;
-}
+bool BondIndexFragmentationStrategy::UsesCallerIndices() const { return true; }
 
 std::unique_ptr<FragmentationStrategy> BondIndexFragmentationStrategy::Clone() const {
     return std::make_unique<BondIndexFragmentationStrategy>(*this);
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

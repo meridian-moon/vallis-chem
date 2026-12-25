@@ -1,10 +1,10 @@
-#ifndef OEMMPA_LOAD_REPORT_H
-#define OEMMPA_LOAD_REPORT_H
+#ifndef VALLIS_MMPA_LOAD_REPORT_H
+#define VALLIS_MMPA_LOAD_REPORT_H
 
 #include <string>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 struct LoadError {
     unsigned int row = 0;
@@ -18,7 +18,8 @@ struct AcceptedMolecule {
 
 class LoadReport {
 public:
-    void RecordAccepted(const std::string& external_id, const std::vector<std::string>& stripped_names = {});
+    void RecordAccepted(const std::string& external_id,
+                        const std::vector<std::string>& stripped_names = {});
     void RecordRejected(unsigned int row, const std::string& message);
 
     unsigned int GetAcceptedCount() const;
@@ -33,6 +34,6 @@ private:
     std::vector<LoadError> errors_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_LOAD_REPORT_H
+#endif // VALLIS_MMPA_LOAD_REPORT_H

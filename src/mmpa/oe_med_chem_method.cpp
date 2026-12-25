@@ -1,8 +1,8 @@
-#include "oemmpa/OEMedChemMethod.h"
+#include "vallis/chem/mmpa/oe_med_chem_method.h"
 
-#include "oemmpa/Error.h"
-#include "oemmpa/MCSCommon.h"
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/mcs_common.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
 #include <oechem.h>
 #include <oemedchem.h>
@@ -16,7 +16,7 @@
 #include <tuple>
 #include <unordered_map>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 using AtomIndexSet = std::set<unsigned int>;
@@ -24,7 +24,7 @@ using AtomIndexSet = std::set<unsigned int>;
 // OEMedChem's indexable fragment range is expressed as a percentage of the
 // molecule's heavy atoms. 50-100% keeps the variable (changing) fragment from
 // being smaller than the constant, matching the single-cut/combo-cut matched
-// pairs OEMMPA currently consumes.
+// pairs mmpa currently consumes.
 constexpr float OEMEDCHEM_MIN_FRAGMENT_PERCENT = 50.0f;
 constexpr float OEMEDCHEM_MAX_FRAGMENT_PERCENT = 100.0f;
 
@@ -48,8 +48,8 @@ AtomIndexSet unmapped_atoms(const OEChem::OEMolBase& mol) {
     return selected_atoms;
 }
 
-std::vector<mcs::Boundary> collect_boundaries(const OEChem::OEMolBase& mol) {
-    std::vector<mcs::Boundary> boundaries;
+std::vector<detail::mcs::Boundary> collect_boundaries(const OEChem::OEMolBase& mol) {
+    std::vector<detail::mcs::Boundary> boundaries;
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         OEChem::OEAtomBase* begin = bond->GetBgn();
         OEChem::OEAtomBase* end = bond->GetEnd();
@@ -63,7 +63,7 @@ std::vector<mcs::Boundary> collect_boundaries(const OEChem::OEMolBase& mol) {
             continue;
         }
 
-        mcs::Boundary boundary;
+        detail::mcs::Boundary boundary;
         boundary.constant_atom_idx = begin_constant ? begin->GetIdx() : end->GetIdx();
         boundary.variable_atom_idx = begin_constant ? end->GetIdx() : begin->GetIdx();
         boundary.bond_idx = bond->GetIdx();
@@ -72,20 +72,11 @@ std::vector<mcs::Boundary> collect_boundaries(const OEChem::OEMolBase& mol) {
     }
 
     std::sort(
-        boundaries.begin(),
-        boundaries.end(),
-        [](const mcs::Boundary& lhs, const mcs::Boundary& rhs) {
-            return std::make_tuple(
-                lhs.sort_constant_idx,
-                lhs.variable_atom_idx,
-                lhs.bond_idx
-            ) < std::make_tuple(
-                rhs.sort_constant_idx,
-                rhs.variable_atom_idx,
-                rhs.bond_idx
-            );
-        }
-    );
+        boundaries.begin(), boundaries.end(),
+        [](const detail::mcs::Boundary& lhs, const detail::mcs::Boundary& rhs) {
+            return std::make_tuple(lhs.sort_constant_idx, lhs.variable_atom_idx, lhs.bond_idx) <
+                   std::make_tuple(rhs.sort_constant_idx, rhs.variable_atom_idx, rhs.bond_idx);
+        });
 
     for (size_t index = 0; index < boundaries.size(); ++index) {
         boundaries[index].label = static_cast<unsigned int>(index + 1);
@@ -99,28 +90,22 @@ bool read_mapped_smiles(OEChem::OEGraphMol& mol, const std::string& smiles) {
 
 const MoleculeRecord& find_record(
     const std::unordered_map<unsigned int, const MoleculeRecord*>& records_by_id,
-    unsigned int internal_id
-) {
+    unsigned int internal_id) {
     const auto record = records_by_id.find(internal_id);
     if (record == records_by_id.end() || record->second == nullptr) {
-        throw AnalysisStateError(
-            "OEMedChem pair references unloaded molecule id: " + std::to_string(internal_id)
-        );
+        throw AnalysisStateError("OEMedChem pair references unloaded molecule id: " +
+                                 std::to_string(internal_id));
     }
     return *record->second;
 }
 
-void add_native_pair(
-    const OEMedChem::OEMatchedPair& native_pair,
-    const std::unordered_map<unsigned int, const MoleculeRecord*>& records_by_id,
-    std::vector<MatchedPair>& pairs
-) {
+void add_native_pair(const OEMedChem::OEMatchedPair& native_pair,
+                     const std::unordered_map<unsigned int, const MoleculeRecord*>& records_by_id,
+                     std::vector<MatchedPair>& pairs) {
     OEChem::OEGraphMol source_mol;
     OEChem::OEGraphMol target_mol;
-    if (
-        !read_mapped_smiles(source_mol, native_pair.FromSmiles()) ||
-        !read_mapped_smiles(target_mol, native_pair.ToSmiles())
-    ) {
+    if (!read_mapped_smiles(source_mol, native_pair.FromSmiles()) ||
+        !read_mapped_smiles(target_mol, native_pair.ToSmiles())) {
         return;
     }
 
@@ -129,137 +114,86 @@ void add_native_pair(
     const AtomIndexSet source_variable_atoms = unmapped_atoms(source_mol);
     const AtomIndexSet target_variable_atoms = unmapped_atoms(target_mol);
     const unsigned int source_variable_heavy_atoms =
-        mcs::count_heavy_atoms(source_mol, source_variable_atoms);
+        detail::mcs::count_heavy_atoms(source_mol, source_variable_atoms);
     const unsigned int target_variable_heavy_atoms =
-        mcs::count_heavy_atoms(target_mol, target_variable_atoms);
-    if (
-        source_constant_atoms.empty() ||
-        target_constant_atoms.empty() ||
-        source_variable_heavy_atoms == 0 ||
-        target_variable_heavy_atoms == 0
-    ) {
+        detail::mcs::count_heavy_atoms(target_mol, target_variable_atoms);
+    if (source_constant_atoms.empty() || target_constant_atoms.empty() ||
+        source_variable_heavy_atoms == 0 || target_variable_heavy_atoms == 0) {
         return;
     }
 
-    const std::vector<mcs::Boundary> source_boundaries = collect_boundaries(source_mol);
-    const std::vector<mcs::Boundary> target_boundaries = collect_boundaries(target_mol);
+    const std::vector<detail::mcs::Boundary> source_boundaries = collect_boundaries(source_mol);
+    const std::vector<detail::mcs::Boundary> target_boundaries = collect_boundaries(target_mol);
     if (source_boundaries.empty() || source_boundaries.size() != target_boundaries.size()) {
         return;
     }
 
-    const std::string constant_smiles = mcs::build_region_smiles(
-        source_mol,
-        source_constant_atoms,
-        source_boundaries,
-        true
-    );
-    const std::string source_variable_smiles = mcs::build_region_smiles(
-        source_mol,
-        source_variable_atoms,
-        source_boundaries,
-        false
-    );
-    const std::string target_variable_smiles = mcs::build_region_smiles(
-        target_mol,
-        target_variable_atoms,
-        target_boundaries,
-        false
-    );
-    if (
-        constant_smiles.empty() ||
-        source_variable_smiles.empty() ||
-        target_variable_smiles.empty() ||
-        source_variable_smiles == target_variable_smiles
-    ) {
+    const std::string constant_smiles = detail::mcs::build_region_smiles(
+        source_mol, source_constant_atoms, source_boundaries, true);
+    const std::string source_variable_smiles = detail::mcs::build_region_smiles(
+        source_mol, source_variable_atoms, source_boundaries, false);
+    const std::string target_variable_smiles = detail::mcs::build_region_smiles(
+        target_mol, target_variable_atoms, target_boundaries, false);
+    if (constant_smiles.empty() || source_variable_smiles.empty() ||
+        target_variable_smiles.empty() || source_variable_smiles == target_variable_smiles) {
         return;
     }
 
     const MoleculeRecord& source_record = find_record(records_by_id, native_pair.FromIndex());
     const MoleculeRecord& target_record = find_record(records_by_id, native_pair.ToIndex());
-    const int heavy_atom_delta =
-        static_cast<int>(target_variable_heavy_atoms) -
-        static_cast<int>(source_variable_heavy_atoms);
+    const int heavy_atom_delta = static_cast<int>(target_variable_heavy_atoms) -
+                                 static_cast<int>(source_variable_heavy_atoms);
     const int heavy_bond_delta =
-        static_cast<int>(mcs::count_heavy_bonds(target_mol, target_variable_atoms)) -
-        static_cast<int>(mcs::count_heavy_bonds(source_mol, source_variable_atoms));
+        static_cast<int>(detail::mcs::count_heavy_bonds(target_mol, target_variable_atoms)) -
+        static_cast<int>(detail::mcs::count_heavy_bonds(source_mol, source_variable_atoms));
     const unsigned int cut_count = static_cast<unsigned int>(source_boundaries.size());
 
-    pairs.push_back(mcs::make_matched_pair(
-        source_record,
-        target_record,
-        constant_smiles,
-        source_variable_smiles,
-        target_variable_smiles,
-        source_variable_heavy_atoms,
-        target_variable_heavy_atoms,
-        cut_count,
-        heavy_atom_delta,
-        heavy_bond_delta
-    ));
-    pairs.push_back(mcs::make_matched_pair(
-        target_record,
-        source_record,
-        constant_smiles,
-        target_variable_smiles,
-        source_variable_smiles,
-        target_variable_heavy_atoms,
-        source_variable_heavy_atoms,
-        cut_count,
-        -heavy_atom_delta,
-        -heavy_bond_delta
-    ));
+    pairs.push_back(detail::mcs::make_matched_pair(
+        source_record, target_record, constant_smiles, source_variable_smiles,
+        target_variable_smiles, source_variable_heavy_atoms, target_variable_heavy_atoms, cut_count,
+        heavy_atom_delta, heavy_bond_delta));
+    pairs.push_back(detail::mcs::make_matched_pair(
+        target_record, source_record, constant_smiles, target_variable_smiles,
+        source_variable_smiles, target_variable_heavy_atoms, source_variable_heavy_atoms, cut_count,
+        -heavy_atom_delta, -heavy_bond_delta));
 }
 
 bool same_pair_identity(const MatchedPair& lhs, const MatchedPair& rhs) {
-    return std::make_tuple(
-        lhs.GetConstantSmiles(),
-        lhs.GetSourceMoleculeId(),
-        lhs.GetTargetMoleculeId(),
-        lhs.GetTransformSmiles(),
-        lhs.GetCutCount()
-    ) == std::make_tuple(
-        rhs.GetConstantSmiles(),
-        rhs.GetSourceMoleculeId(),
-        rhs.GetTargetMoleculeId(),
-        rhs.GetTransformSmiles(),
-        rhs.GetCutCount()
-    );
+    return std::make_tuple(lhs.GetConstantSmiles(), lhs.GetSourceMoleculeId(),
+                           lhs.GetTargetMoleculeId(), lhs.GetTransformSmiles(),
+                           lhs.GetCutCount()) ==
+           std::make_tuple(rhs.GetConstantSmiles(), rhs.GetSourceMoleculeId(),
+                           rhs.GetTargetMoleculeId(), rhs.GetTransformSmiles(), rhs.GetCutCount());
 }
 
 bool is_expected_index_filter(int status) {
     return status == OEMedChem::OEMatchedPairIndexStatus::FragmentationLimitFilter ||
-        status == OEMedChem::OEMatchedPairIndexStatus::HeavyAtomFilter ||
-        status == OEMedChem::OEMatchedPairIndexStatus::FragmentRangeFilter ||
-        status == OEMedChem::OEMatchedPairIndexStatus::DuplicateStructure ||
-        status == OEMedChem::OEMatchedPairIndexStatus::NoFragmentationBonds;
+           status == OEMedChem::OEMatchedPairIndexStatus::HeavyAtomFilter ||
+           status == OEMedChem::OEMatchedPairIndexStatus::FragmentRangeFilter ||
+           status == OEMedChem::OEMatchedPairIndexStatus::DuplicateStructure ||
+           status == OEMedChem::OEMatchedPairIndexStatus::NoFragmentationBonds;
 }
 
 OEMedChem::OEMatchedPairAnalyzerOptions make_analyzer_options() {
     OEMedChem::OEMatchedPairAnalyzerOptions options;
-    options.SetOptions(
-        OEMedChem::OEMatchedPairOptions::SingleCuts |
-        OEMedChem::OEMatchedPairOptions::ComboCuts |
-        OEMedChem::OEMatchedPairOptions::UniquesOnly
-    );
-    options.SetIndexableFragmentRange(
-        OEMEDCHEM_MIN_FRAGMENT_PERCENT,
-        OEMEDCHEM_MAX_FRAGMENT_PERCENT
-    );
+    options.SetOptions(OEMedChem::OEMatchedPairOptions::SingleCuts |
+                       OEMedChem::OEMatchedPairOptions::ComboCuts |
+                       OEMedChem::OEMatchedPairOptions::UniquesOnly);
+    options.SetIndexableFragmentRange(OEMEDCHEM_MIN_FRAGMENT_PERCENT,
+                                      OEMEDCHEM_MAX_FRAGMENT_PERCENT);
     return options;
 }
 
 OEMedChem::OEMatchedPairTransformExtractOptions make_extract_options() {
     OEMedChem::OEMatchedPairTransformExtractOptions options;
     options.SetContext(OEMedChem::OEMatchedPairContext::Bond0);
-    options.SetOptions(
-        OEMedChem::OEMatchedPairTransformExtractMode::Sorted |
-        OEMedChem::OEMatchedPairTransformExtractMode::NoSMARTS |
-        OEMedChem::OEMatchedPairTransformExtractMode::AddMCSCorrespondence
-    );
+    options.SetOptions(OEMedChem::OEMatchedPairTransformExtractMode::Sorted |
+                       OEMedChem::OEMatchedPairTransformExtractMode::NoSMARTS |
+                       OEMedChem::OEMatchedPairTransformExtractMode::AddMCSCorrespondence);
     return options;
 }
 
-}  // namespace
+} // namespace
 
 void OEMedChemMethod::Clear() {
     molecules_.clear();
@@ -290,32 +224,24 @@ void OEMedChemMethod::Analyze(unsigned int /*threads*/) {
         if (strict && !perceives_rings(record.GetMol())) {
             continue;
         }
+        // OEMedChem takes the id as int; see BACKLOG.md for ids above INT_MAX.
+        // NOLINTNEXTLINE(bugprone-narrowing-conversions)
         const int status = analyzer.AddMol(record.GetMol(), record.GetInternalId());
         if (status < 0 && !is_expected_index_filter(status)) {
-            throw AnalysisStateError(
-                "OEMedChem indexing failed for molecule id " +
-                std::to_string(record.GetInternalId()) + ": " +
-                OEMedChem::OEMatchedPairIndexStatusName(status)
-            );
+            throw AnalysisStateError("OEMedChem indexing failed for molecule id " +
+                                     std::to_string(record.GetInternalId()) + ": " +
+                                     OEMedChem::OEMatchedPairIndexStatusName(status));
         }
         records_by_id[record.GetInternalId()] = &record;
     }
 
     std::vector<MatchedPair> next_pairs;
-    const OEMedChem::OEMatchedPairTransformExtractOptions extract_options =
-        make_extract_options();
-    for (
-        OESystem::OEIter<OEMedChem::OEMatchedPairTransform> transform =
-            OEMedChem::OEMatchedPairGetTransforms(analyzer, extract_options);
-        transform;
-        ++transform
-    ) {
-        for (
-            OESystem::OEIter<OEMedChem::OEMatchedPair> native_pair =
-                transform->GetMatchedPairs();
-            native_pair;
-            ++native_pair
-        ) {
+    const OEMedChem::OEMatchedPairTransformExtractOptions extract_options = make_extract_options();
+    for (OESystem::OEIter<OEMedChem::OEMatchedPairTransform> transform =
+             OEMedChem::OEMatchedPairGetTransforms(analyzer, extract_options);
+         transform; ++transform) {
+        for (OESystem::OEIter<OEMedChem::OEMatchedPair> native_pair = transform->GetMatchedPairs();
+             native_pair; ++native_pair) {
             // A candidate pair whose region rendering runs into a ring
             // perception RDKit itself rejects is skipped and the analysis goes
             // on, the same rule Fragmenter::Fragment() applies to such a
@@ -331,11 +257,9 @@ void OEMedChemMethod::Analyze(unsigned int /*threads*/) {
         }
     }
 
-    std::sort(next_pairs.begin(), next_pairs.end(), mcs::compare_pairs);
-    next_pairs.erase(
-        std::unique(next_pairs.begin(), next_pairs.end(), same_pair_identity),
-        next_pairs.end()
-    );
+    std::sort(next_pairs.begin(), next_pairs.end(), detail::mcs::compare_pairs);
+    next_pairs.erase(std::unique(next_pairs.begin(), next_pairs.end(), same_pair_identity),
+                     next_pairs.end());
     pairs_ = std::move(next_pairs);
     analyzed_ = true;
 }
@@ -349,46 +273,32 @@ std::vector<MatchedPair> OEMedChemMethod::GetPairs(const QueryOptions& options) 
     std::unordered_map<unsigned int, unsigned int> heavy_atoms_by_molecule_id;
     heavy_atoms_by_molecule_id.reserve(molecules_.size());
     for (const MoleculeRecord& molecule : molecules_) {
-        heavy_atoms_by_molecule_id[molecule.GetInternalId()] =
-            molecule.GetHeavyAtomCount();
+        heavy_atoms_by_molecule_id[molecule.GetInternalId()] = molecule.GetHeavyAtomCount();
     }
 
     std::vector<MatchedPair> pairs;
     for (const MatchedPair& pair : pairs_) {
-        if (
-            !options.GetSymmetric() &&
-            pair.GetSourceMoleculeId() > pair.GetTargetMoleculeId()
-        ) {
+        if (!options.GetSymmetric() && pair.GetSourceMoleculeId() > pair.GetTargetMoleculeId()) {
             continue;
         }
-        const auto source_heavy_atoms =
-            heavy_atoms_by_molecule_id.find(pair.GetSourceMoleculeId());
+        const auto source_heavy_atoms = heavy_atoms_by_molecule_id.find(pair.GetSourceMoleculeId());
         if (source_heavy_atoms == heavy_atoms_by_molecule_id.end()) {
-            throw AnalysisStateError(
-                "OEMedChem pair references unloaded molecule id: " +
-                std::to_string(pair.GetSourceMoleculeId())
-            );
+            throw AnalysisStateError("OEMedChem pair references unloaded molecule id: " +
+                                     std::to_string(pair.GetSourceMoleculeId()));
         }
-        const auto target_heavy_atoms =
-            heavy_atoms_by_molecule_id.find(pair.GetTargetMoleculeId());
+        const auto target_heavy_atoms = heavy_atoms_by_molecule_id.find(pair.GetTargetMoleculeId());
         if (target_heavy_atoms == heavy_atoms_by_molecule_id.end()) {
-            throw AnalysisStateError(
-                "OEMedChem pair references unloaded molecule id: " +
-                std::to_string(pair.GetTargetMoleculeId())
-            );
+            throw AnalysisStateError("OEMedChem pair references unloaded molecule id: " +
+                                     std::to_string(pair.GetTargetMoleculeId()));
         }
-        if (!mcs::passes_atom_delta_filters(
-            pair,
-            source_heavy_atoms->second,
-            target_heavy_atoms->second,
-            options
-        )) {
+        if (!detail::mcs::passes_atom_delta_filters(pair, source_heavy_atoms->second,
+                                                    target_heavy_atoms->second, options)) {
             continue;
         }
 
         pairs.push_back(pair);
     }
-    return mcs::select_scored_pairs(pairs, options);
+    return detail::mcs::select_scored_pairs(pairs, options);
 }
 
 std::vector<Transform> OEMedChemMethod::GetTransforms(const QueryOptions& options) const {
@@ -398,10 +308,9 @@ std::vector<Transform> OEMedChemMethod::GetTransforms(const QueryOptions& option
     for (const MatchedPair& pair : GetPairs(options)) {
         auto iter = transforms_by_smiles.find(pair.GetTransformSmiles());
         if (iter == transforms_by_smiles.end()) {
-            iter = transforms_by_smiles.emplace(
-                pair.GetTransformSmiles(),
-                Transform(pair.GetTransformSmiles())
-            ).first;
+            iter = transforms_by_smiles
+                       .emplace(pair.GetTransformSmiles(), Transform(pair.GetTransformSmiles()))
+                       .first;
         }
         iter->second.AddPair(pair);
     }
@@ -420,4 +329,4 @@ void OEMedChemMethod::RequireAnalyzed() const {
     }
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

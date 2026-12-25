@@ -1,33 +1,25 @@
-#ifndef OEMMPA_FRAGMENTATION_H
-#define OEMMPA_FRAGMENTATION_H
+#ifndef VALLIS_MMPA_FRAGMENTATION_H
+#define VALLIS_MMPA_FRAGMENTATION_H
 
 #include <set>
 #include <string>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 class Fragmentation {
 public:
     Fragmentation() = default;
-    Fragmentation(
-        unsigned int molecule_id,
-        const std::string& constant_smiles,
-        const std::string& variable_smiles,
-        unsigned int cut_count
-    );
-    Fragmentation(
-        unsigned int molecule_id,
-        const std::string& constant_smiles,
-        const std::string& variable_smiles,
-        unsigned int cut_count,
-        const std::string& constant_with_hydrogen_smiles
-    );
+    Fragmentation(unsigned int molecule_id, const std::string& constant_smiles,
+                  const std::string& variable_smiles, unsigned int cut_count);
+    Fragmentation(unsigned int molecule_id, const std::string& constant_smiles,
+                  const std::string& variable_smiles, unsigned int cut_count,
+                  const std::string& constant_with_hydrogen_smiles);
 
     /// \brief Which up-enumeration group produced this record.
     ///
     /// Mirrors mmpdb's ``N``/``C``/``V`` enumeration_label. Transient: the label
     /// governs pair formation and is never persisted.
-    enum class EnumerationLabel { None, ConstantUp, VariableUp };
+    enum class EnumerationLabel { NONE, CONSTANT_UP, VARIABLE_UP };
 
     unsigned int GetMoleculeId() const;
     const std::string& GetConstantSmiles() const;
@@ -44,11 +36,8 @@ public:
     unsigned int GetVariableHeavyAtomCount() const;
     unsigned int GetVariableHeavyBondCount() const;
     const std::set<unsigned int>& GetVariableAttachmentLabels() const;
-    void SetVariableMetrics(
-        unsigned int heavy_atom_count,
-        unsigned int heavy_bond_count,
-        std::set<unsigned int> attachment_labels
-    );
+    void SetVariableMetrics(unsigned int heavy_atom_count, unsigned int heavy_bond_count,
+                            std::set<unsigned int> attachment_labels);
 
     void SetEnumerationLabel(EnumerationLabel label);
     EnumerationLabel GetEnumerationLabel() const;
@@ -63,9 +52,9 @@ private:
     unsigned int variable_heavy_atom_count_ = 0;
     unsigned int variable_heavy_bond_count_ = 0;
     std::set<unsigned int> variable_attachment_labels_;
-    EnumerationLabel enumeration_label_ = EnumerationLabel::None;
+    EnumerationLabel enumeration_label_ = EnumerationLabel::NONE;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_FRAGMENTATION_H
+#endif // VALLIS_MMPA_FRAGMENTATION_H

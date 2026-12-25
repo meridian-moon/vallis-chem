@@ -1,11 +1,11 @@
-#ifndef OEMMPA_WIZEPAIRZ_METHOD_H
-#define OEMMPA_WIZEPAIRZ_METHOD_H
+#ifndef VALLIS_MMPA_WIZE_PAIR_Z_METHOD_H
+#define VALLIS_MMPA_WIZE_PAIR_Z_METHOD_H
 
-#include "oemmpa/AnalysisMethod.h"
+#include "vallis/chem/mmpa/analysis_method.h"
 
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief MCS-based matched-pair backend implementing the WizePairZ algorithm
 /// (Warner, Griffen, St-Gallay, J. Chem. Inf. Model. 2010, 50, 1350-1357).
@@ -40,6 +40,6 @@ private:
     unsigned int last_worker_count_ = 1;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_WIZEPAIRZ_METHOD_H
+#endif // VALLIS_MMPA_WIZE_PAIR_Z_METHOD_H

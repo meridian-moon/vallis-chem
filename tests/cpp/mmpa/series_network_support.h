@@ -7,7 +7,7 @@
 
 #include <gtest/gtest.h>
 
-#include "oemmpa/SeriesQuery.h"
+#include "vallis/chem/mmpa/series_query.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,8 +16,7 @@
 #include <tuple>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 /// \brief (cut_count, source_id, target_id) of an undirected edge.
 using EdgeKey = std::tuple<std::uint32_t, std::uint64_t, std::uint64_t>;
@@ -28,9 +27,7 @@ inline EdgeKey Key(std::uint32_t cut_count, std::uint64_t a, std::uint64_t b) {
 }
 
 /// \brief Two doubles are the same result: equal, or both NaN (an overflowed centred RMSD).
-inline bool SameDouble(double a, double b) {
-    return a == b || (std::isnan(a) && std::isnan(b));
-}
+inline bool SameDouble(double a, double b) { return a == b || (std::isnan(a) && std::isnan(b)); }
 
 /// \brief The keys of a result's edges, in the result's order.
 inline std::vector<EdgeKey> EdgeKeys(const SeriesNetworkResult& result) {
@@ -54,7 +51,8 @@ inline const SeriesNetworkEdge* FindEdge(const SeriesNetworkResult& result, std:
 }
 
 /// \brief Expect two results to agree on every field, doubles exactly.
-inline void ExpectSameNetwork(const SeriesNetworkResult& expected, const SeriesNetworkResult& actual) {
+inline void ExpectSameNetwork(const SeriesNetworkResult& expected,
+                              const SeriesNetworkResult& actual) {
     EXPECT_EQ(actual.environment_radius, expected.environment_radius);
     ASSERT_EQ(actual.nodes.size(), expected.nodes.size());
     for (std::size_t i = 0; i < expected.nodes.size(); ++i) {
@@ -67,7 +65,8 @@ inline void ExpectSameNetwork(const SeriesNetworkResult& expected, const SeriesN
     for (std::size_t i = 0; i < expected.edges.size(); ++i) {
         const SeriesNetworkEdge& a = actual.edges[i];
         const SeriesNetworkEdge& e = expected.edges[i];
-        EXPECT_EQ((EdgeKey{a.cut_count, a.source_id, a.target_id}), (EdgeKey{e.cut_count, e.source_id, e.target_id}))
+        EXPECT_EQ((EdgeKey{a.cut_count, a.source_id, a.target_id}),
+                  (EdgeKey{e.cut_count, e.source_id, e.target_id}))
             << "edge " << i;
         EXPECT_EQ(a.overlap, e.overlap) << "edge " << i;
         EXPECT_EQ(a.has_spearman, e.has_spearman) << "edge " << i;
@@ -76,5 +75,4 @@ inline void ExpectSameNetwork(const SeriesNetworkResult& expected, const SeriesN
     }
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

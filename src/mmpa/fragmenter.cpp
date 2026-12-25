@@ -1,7 +1,7 @@
-#include "oemmpa/Fragmenter.h"
+#include "vallis/chem/mmpa/fragmenter.h"
 
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentSmiles.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -16,7 +16,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 struct ComponentRecord {
@@ -49,11 +49,9 @@ using RetainedFragmentations = std::map<FragmentationKey, std::size_t>;
 /// every cap the caller can set -- including the maximum, where a counter of the
 /// cap's own width would saturate and silently turn the guard off.
 using UpEnumerationBudgetCounter = std::uint64_t;
-static_assert(
-    std::numeric_limits<UpEnumerationBudgetCounter>::max() >
-        std::numeric_limits<unsigned int>::max(),
-    "the up-enumeration counter must outrange the cap so the guard stays satisfiable"
-);
+static_assert(std::numeric_limits<UpEnumerationBudgetCounter>::max() >
+                  std::numeric_limits<unsigned int>::max(),
+              "the up-enumeration counter must outrange the cap so the guard stays satisfiable");
 
 /// The same cut with its endpoints in ascending index order, so that which end
 /// of the bond a strategy reported first cannot change the cut's identity.
@@ -68,20 +66,14 @@ std::tuple<unsigned int, unsigned int, unsigned int> CutBondSortKey(const CutBon
 }
 
 std::vector<CutBond> NormalizeCutBonds(std::vector<CutBond> cuts) {
-    std::sort(
-        cuts.begin(),
-        cuts.end(),
-        [](const CutBond& lhs, const CutBond& rhs) {
-            return CutBondSortKey(lhs) < CutBondSortKey(rhs);
-        }
-    );
+    std::sort(cuts.begin(), cuts.end(), [](const CutBond& lhs, const CutBond& rhs) {
+        return CutBondSortKey(lhs) < CutBondSortKey(rhs);
+    });
     return cuts;
 }
 
-CloneAtomIndexMap BuildOriginalToCloneAtomIndexMap(
-    const OEChem::OEMolBase& original_mol,
-    const OEChem::OEMolBase& clone_mol
-) {
+CloneAtomIndexMap BuildOriginalToCloneAtomIndexMap(const OEChem::OEMolBase& original_mol,
+                                                   const OEChem::OEMolBase& clone_mol) {
     CloneAtomIndexMap clone_atom_indices;
     OESystem::OEIter<OEChem::OEAtomBase> original_atom = original_mol.GetAtoms();
     OESystem::OEIter<OEChem::OEAtomBase> clone_atom = clone_mol.GetAtoms();
@@ -101,10 +93,8 @@ CloneAtomIndexMap BuildOriginalToCloneAtomIndexMap(
 ///
 /// Cuts discovered on the copy have to be ordered by the indices the caller can
 /// see, and only this direction can tell what those are.
-CloneAtomIndexMap BuildCloneToOriginalAtomIndexMap(
-    const OEChem::OEMolBase& original_mol,
-    const OEChem::OEMolBase& clone_mol
-) {
+CloneAtomIndexMap BuildCloneToOriginalAtomIndexMap(const OEChem::OEMolBase& original_mol,
+                                                   const OEChem::OEMolBase& clone_mol) {
     CloneAtomIndexMap original_atom_indices;
     for (const auto& entry : BuildOriginalToCloneAtomIndexMap(original_mol, clone_mol)) {
         original_atom_indices[entry.second] = entry.first;
@@ -121,35 +111,24 @@ CloneAtomIndexMap BuildCloneToOriginalAtomIndexMap(
 /// CutBondSortKey builds, and it needs no bond-index tiebreak: two atoms name at
 /// most one bond, so no two cuts can share a key.
 std::vector<CutBond> OrderCutBondsByOriginalIndices(
-    const std::vector<CutBond>& cuts,
-    const CloneAtomIndexMap& original_atom_indices
-) {
+    const std::vector<CutBond>& cuts, const CloneAtomIndexMap& original_atom_indices) {
     std::vector<std::pair<std::pair<unsigned int, unsigned int>, CutBond>> keyed;
     keyed.reserve(cuts.size());
     for (const CutBond& cut : cuts) {
         const CutBond ordered = OrderCutEndpoints(cut);
         const auto begin_original = original_atom_indices.find(ordered.begin_atom_idx);
         const auto end_original = original_atom_indices.find(ordered.end_atom_idx);
-        if (
-            begin_original == original_atom_indices.end() ||
-            end_original == original_atom_indices.end()
-        ) {
+        if (begin_original == original_atom_indices.end() ||
+            end_original == original_atom_indices.end()) {
             throw FragmentationError("cut bond endpoint is missing from the caller's molecule");
         }
-        keyed.push_back({
-            {
-                std::min(begin_original->second, end_original->second),
-                std::max(begin_original->second, end_original->second)
-            },
-            ordered
-        });
+        keyed.push_back({{std::min(begin_original->second, end_original->second),
+                          std::max(begin_original->second, end_original->second)},
+                         ordered});
     }
 
-    std::sort(
-        keyed.begin(),
-        keyed.end(),
-        [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; }
-    );
+    std::sort(keyed.begin(), keyed.end(),
+              [](const auto& lhs, const auto& rhs) { return lhs.first < rhs.first; });
 
     std::vector<CutBond> ordered_cuts;
     ordered_cuts.reserve(keyed.size());
@@ -185,7 +164,7 @@ std::unordered_map<unsigned int, unsigned int> ComputeChiralFlags(const OEChem::
         unsigned int flag = 0;
         if (perceived_atom->HasStereoSpecified(OEChem::OEAtomStereo::Tetrahedral)) {
             flag = 1;
-        } else if (is_potential_stereocenter(*perceived_atom)) {
+        } else if (detail::is_potential_stereocenter(*perceived_atom)) {
             flag = 2;
         }
         flags[source_atom->GetIdx()] = flag;
@@ -205,9 +184,7 @@ std::unordered_map<unsigned int, unsigned int> ComputeChiralFlags(const OEChem::
 std::vector<unsigned int> CollectCreatedStereocenters(
     const std::unordered_map<unsigned int, unsigned int>& parent_flags,
     const std::unordered_map<unsigned int, unsigned int>& cut_flags,
-    const CloneAtomIndexMap& clone_atom_indices,
-    const std::set<unsigned int>& side_cut_atoms
-) {
+    const CloneAtomIndexMap& clone_atom_indices, const std::set<unsigned int>& side_cut_atoms) {
     std::vector<unsigned int> created;
     for (const auto& entry : clone_atom_indices) {
         const unsigned int cut_idx = entry.second;
@@ -228,20 +205,15 @@ std::vector<unsigned int> CollectCreatedStereocenters(
 }
 
 template <typename Callback>
-void EnumerateCutCombinationsRecursive(
-    const std::vector<CutBond>& cuts,
-    unsigned int target_size,
-    unsigned int start,
-    CutCombination& current,
-    Callback&& callback
-) {
+void EnumerateCutCombinationsRecursive(const std::vector<CutBond>& cuts, unsigned int target_size,
+                                       unsigned int start, CutCombination& current,
+                                       Callback&& callback) {
     if (current.size() == target_size) {
         callback(current);
         return;
     }
 
-    const unsigned int remaining_needed =
-        target_size - static_cast<unsigned int>(current.size());
+    const unsigned int remaining_needed = target_size - static_cast<unsigned int>(current.size());
     for (unsigned int i = start; i + remaining_needed <= cuts.size(); ++i) {
         current.push_back(cuts[i]);
         EnumerateCutCombinationsRecursive(cuts, target_size, i + 1, current, callback);
@@ -250,14 +222,9 @@ void EnumerateCutCombinationsRecursive(
 }
 
 template <typename Callback>
-void EnumerateCutCombinations(
-    const std::vector<CutBond>& cuts,
-    unsigned int min_cuts,
-    unsigned int max_cuts,
-    Callback&& callback
-) {
-    const unsigned int capped_max_cuts =
-        std::min(max_cuts, static_cast<unsigned int>(cuts.size()));
+void EnumerateCutCombinations(const std::vector<CutBond>& cuts, unsigned int min_cuts,
+                              unsigned int max_cuts, Callback&& callback) {
+    const unsigned int capped_max_cuts = std::min(max_cuts, static_cast<unsigned int>(cuts.size()));
 
     for (unsigned int cut_count = min_cuts; cut_count <= capped_max_cuts; ++cut_count) {
         CutCombination current;
@@ -286,13 +253,10 @@ OEChem::OEAtomBase* GetAtomByIndex(OEChem::OEMolBase& mol, unsigned int atom_idx
 /// The incoming order is preserved: the caller has already fixed it, and the
 /// renumbering is free to invert it. Only each cut's own endpoints are re-sorted,
 /// which the translation can swap without changing which bond is named.
-std::vector<CutBond> TranslateCutBonds(
-    const std::vector<CutBond>& cuts,
-    const OEChem::OEMolBase& original,
-    OEChem::OEMolBase& clone
-) {
-    const CloneAtomIndexMap clone_atom_indices =
-        BuildOriginalToCloneAtomIndexMap(original, clone);
+std::vector<CutBond> TranslateCutBonds(const std::vector<CutBond>& cuts,
+                                       const OEChem::OEMolBase& original,
+                                       OEChem::OEMolBase& clone) {
+    const CloneAtomIndexMap clone_atom_indices = BuildOriginalToCloneAtomIndexMap(original, clone);
 
     std::vector<CutBond> translated;
     translated.reserve(cuts.size());
@@ -305,10 +269,9 @@ std::vector<CutBond> TranslateCutBonds(
 
         OEChem::OEAtomBase* begin_atom = GetAtomByIndex(clone, begin_index->second);
         OEChem::OEAtomBase* end_atom = GetAtomByIndex(clone, end_index->second);
-        OEChem::OEBondBase* bond =
-            (begin_atom == nullptr || end_atom == nullptr)
-                ? nullptr
-                : clone.GetBond(begin_atom, end_atom);
+        OEChem::OEBondBase* bond = (begin_atom == nullptr || end_atom == nullptr)
+                                       ? nullptr
+                                       : clone.GetBond(begin_atom, end_atom);
         if (bond == nullptr) {
             throw FragmentationError("cut bond is missing from the normalized parent");
         }
@@ -369,16 +332,10 @@ bool AdvanceStereoOdometer(std::vector<unsigned int>& digits) {
 }
 
 /// Apply one odometer state: digit 0 = Undefined, 1 = Left, 2 = Right.
-void ApplyStereoAssignment(
-    OEChem::OEMolBase& mol,
-    const std::vector<unsigned int>& centers,
-    const std::vector<unsigned int>& digits
-) {
+void ApplyStereoAssignment(OEChem::OEMolBase& mol, const std::vector<unsigned int>& centers,
+                           const std::vector<unsigned int>& digits) {
     static const unsigned int CHOICES[3] = {
-        OEChem::OEAtomStereo::Undefined,
-        OEChem::OEAtomStereo::Left,
-        OEChem::OEAtomStereo::Right
-    };
+        OEChem::OEAtomStereo::Undefined, OEChem::OEAtomStereo::Left, OEChem::OEAtomStereo::Right};
     for (std::size_t i = 0; i < centers.size(); ++i) {
         SetTetrahedralStereo(mol, centers[i], CHOICES[digits[i]]);
     }
@@ -394,10 +351,7 @@ unsigned int CountHeavyAtoms(const OEChem::OEMolBase& mol) {
     return count;
 }
 
-OEChem::OEQMol ParseBondSmartsQuery(
-    const std::string& smarts,
-    const std::string& description
-) {
+OEChem::OEQMol ParseBondSmartsQuery(const std::string& smarts, const std::string& description) {
     OEChem::OEQMol query;
     if (!OEChem::OEParseSmarts(query, smarts.c_str())) {
         throw InvalidQueryError("invalid " + description + " SMARTS query: " + smarts);
@@ -417,10 +371,7 @@ OEChem::OEQMol ParseBondSmartsQuery(
     return query;
 }
 
-OEChem::OESubSearch CompileBondSmarts(
-    const std::string& smarts,
-    const std::string& description
-) {
+OEChem::OESubSearch CompileBondSmarts(const std::string& smarts, const std::string& description) {
     OEChem::OEQMol query = ParseBondSmartsQuery(smarts, description);
     OEChem::OESubSearch subsearch;
     if (!subsearch.Init(query)) {
@@ -429,20 +380,15 @@ OEChem::OESubSearch CompileBondSmarts(
     return subsearch;
 }
 
-unsigned int CountUniqueBondMatches(
-    const OEChem::OEMolBase& mol,
-    const OEChem::OESubSearch& subsearch,
-    const std::string& description
-) {
+unsigned int CountUniqueBondMatches(const OEChem::OEMolBase& mol,
+                                    const OEChem::OESubSearch& subsearch,
+                                    const std::string& description) {
     std::set<std::pair<unsigned int, unsigned int>> seen_bonds;
     for (OESystem::OEIter<OEChem::OEMatchBase> match = subsearch.Match(mol); match; ++match) {
         std::vector<OEChem::OEAtomBase*> target_atoms;
-        for (
-            OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_pair =
-                match->GetAtoms();
-            atom_pair;
-            ++atom_pair
-        ) {
+        for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_pair =
+                 match->GetAtoms();
+             atom_pair; ++atom_pair) {
             if (atom_pair->target != nullptr) {
                 target_atoms.push_back(atom_pair->target);
             }
@@ -481,9 +427,7 @@ std::set<unsigned int> CollectAttachmentLabels(const OEChem::OEMolBase& mol) {
     return labels;
 }
 
-std::string CanonicalSmiles(OEChem::OEMolBase& mol) {
-    return render_fragment_smiles(mol);
-}
+std::string CanonicalSmiles(OEChem::OEMolBase& mol) { return render_fragment_smiles(mol); }
 
 std::string ConstantWithHydrogenSmiles(const OEChem::OEMolBase& mol) {
     OEChem::OEGraphMol hydrogen_mol(mol);
@@ -513,14 +457,12 @@ std::string ConstantWithHydrogenSmiles(const OEChem::OEMolBase& mol) {
     // that gave it meaning, and an exocyclic alkene loses the substituent that
     // defined its geometry. The capped molecule needs the same cleanup a
     // fragment gets, or it renders a descriptor that describes nothing.
-    clear_fragmentation_invalidated_stereo(hydrogen_mol);
+    detail::clear_fragmentation_invalidated_stereo(hydrogen_mol);
     return OEChem::OEMolToSmiles(hydrogen_mol);
 }
 
-std::vector<ComponentRecord> SplitComponents(
-    const OEChem::OEMolBase& mol,
-    bool include_hydrogen_smiles
-) {
+std::vector<ComponentRecord> SplitComponents(const OEChem::OEMolBase& mol,
+                                             bool include_hydrogen_smiles) {
     std::vector<unsigned int> parts(mol.GetMaxAtomIdx(), 0);
     const unsigned int part_count = OEChem::OEDetermineComponents(mol, parts.data());
     OEChem::OEPartPred part_pred(parts.data(), static_cast<unsigned int>(parts.size()));
@@ -552,26 +494,18 @@ std::vector<ComponentRecord> SplitComponents(
 
         const std::string hydrogen_smiles =
             include_hydrogen_smiles ? ConstantWithHydrogenSmiles(component) : "";
-        components.push_back({
-            CanonicalSmiles(component),
-            hydrogen_smiles,
-            CountHeavyAtoms(component),
-            CollectAttachmentLabels(component),
-            part,
-            atom_indices_by_part[part]
-        });
+        components.push_back({CanonicalSmiles(component), hydrogen_smiles,
+                              CountHeavyAtoms(component), CollectAttachmentLabels(component), part,
+                              atom_indices_by_part[part]});
     }
 
-    std::sort(
-        components.begin(),
-        components.end(),
-        [](const ComponentRecord& lhs, const ComponentRecord& rhs) {
-            if (lhs.smiles != rhs.smiles) {
-                return lhs.smiles < rhs.smiles;
-            }
-            return lhs.heavy_atom_count < rhs.heavy_atom_count;
-        }
-    );
+    std::sort(components.begin(), components.end(),
+              [](const ComponentRecord& lhs, const ComponentRecord& rhs) {
+                  if (lhs.smiles != rhs.smiles) {
+                      return lhs.smiles < rhs.smiles;
+                  }
+                  return lhs.heavy_atom_count < rhs.heavy_atom_count;
+              });
 
     return components;
 }
@@ -590,17 +524,12 @@ bool ContainsAllAttachmentLabels(const ComponentRecord& component, unsigned int 
     return true;
 }
 
-size_t SelectMultiCutVariable(
-    const std::vector<ComponentRecord>& components,
-    unsigned int cut_count
-) {
+size_t SelectMultiCutVariable(const std::vector<ComponentRecord>& components,
+                              unsigned int cut_count) {
     auto all_labels_component = std::find_if(
-        components.begin(),
-        components.end(),
-        [cut_count](const ComponentRecord& component) {
+        components.begin(), components.end(), [cut_count](const ComponentRecord& component) {
             return ContainsAllAttachmentLabels(component, cut_count);
-        }
-    );
+        });
     if (all_labels_component != components.end()) {
         return static_cast<size_t>(std::distance(components.begin(), all_labels_component));
     }
@@ -608,10 +537,8 @@ size_t SelectMultiCutVariable(
     return components.size();
 }
 
-std::vector<size_t> SelectSingleCutConstantIndices(
-    const std::vector<ComponentRecord>& components,
-    unsigned int cut_count
-) {
+std::vector<size_t> SelectSingleCutConstantIndices(const std::vector<ComponentRecord>& components,
+                                                   unsigned int cut_count) {
     std::vector<size_t> constant_indices;
     constant_indices.reserve(components.size());
     for (size_t i = 0; i < components.size(); ++i) {
@@ -623,10 +550,8 @@ std::vector<size_t> SelectSingleCutConstantIndices(
     return constant_indices;
 }
 
-const ComponentRecord* FindComponentByPart(
-    const std::vector<ComponentRecord>& components,
-    unsigned int part
-) {
+const ComponentRecord* FindComponentByPart(const std::vector<ComponentRecord>& components,
+                                           unsigned int part) {
     for (const ComponentRecord& component : components) {
         if (component.part == part) {
             return &component;
@@ -640,10 +565,8 @@ const ComponentRecord* FindComponentByPart(
 /// Excluding by part number rather than by position is what makes the join
 /// comparable across re-splits: enumeration changes a component's SMILES, and
 /// with it its place in the sorted vector, but never its part number.
-std::string JoinOtherComponentSmilesByPart(
-    const std::vector<ComponentRecord>& components,
-    unsigned int excluded_part
-) {
+std::string JoinOtherComponentSmilesByPart(const std::vector<ComponentRecord>& components,
+                                           unsigned int excluded_part) {
     std::vector<std::string> component_smiles;
     for (const ComponentRecord& component : components) {
         if (component.part != excluded_part) {
@@ -680,13 +603,10 @@ std::string AttachmentUnlabeledSmiles(const std::string& smiles) {
 }
 
 std::map<unsigned int, std::string> ConstantComponentKeysByLabel(
-    const std::string& constant_smiles
-) {
+    const std::string& constant_smiles) {
     OEChem::OEGraphMol mol;
     if (!OEChem::OESmilesToMol(mol, constant_smiles)) {
-        throw FragmentationError(
-            "could not parse generated constant SMILES: " + constant_smiles
-        );
+        throw FragmentationError("could not parse generated constant SMILES: " + constant_smiles);
     }
 
     std::map<unsigned int, std::string> component_keys;
@@ -701,13 +621,10 @@ std::map<unsigned int, std::string> ConstantComponentKeysByLabel(
 }
 
 std::map<unsigned int, unsigned int> VariableSymmetryClassesByLabel(
-    const std::string& variable_smiles
-) {
+    const std::string& variable_smiles) {
     OEChem::OEGraphMol mol;
     if (!OEChem::OESmilesToMol(mol, variable_smiles)) {
-        throw FragmentationError(
-            "could not parse generated variable SMILES: " + variable_smiles
-        );
+        throw FragmentationError("could not parse generated variable SMILES: " + variable_smiles);
     }
 
     OEChem::OEPerceiveSymmetry(mol, true, true);
@@ -733,13 +650,11 @@ std::string JoinDescriptors(const std::vector<std::string>& descriptors) {
 }
 
 std::pair<std::string, std::string> MultiCutAttachmentEquivalenceKey(
-    const std::string& constant_smiles,
-    const std::string& variable_smiles,
-    unsigned int cut_count
-) {
+    const std::string& constant_smiles, const std::string& variable_smiles,
+    unsigned int cut_count) {
     // MMPDB deduplicates multi-cut records across equivalent attachment-label
     // permutations; use variable symmetry plus constant component identity for
-    // the key while preserving OEMMPA's mapped-label output. The key
+    // the key while preserving mmpa's mapped-label output. The key
     // discriminates stereo variants because CanonicalSmiles renders isomeric
     // SMILES, so an enumerated record never collapses onto its baseline.
     const std::map<unsigned int, std::string> constant_keys =
@@ -752,34 +667,23 @@ std::pair<std::string, std::string> MultiCutAttachmentEquivalenceKey(
     for (unsigned int label = 1; label <= cut_count; ++label) {
         const auto constant_key = constant_keys.find(label);
         const auto variable_symmetry_class = variable_symmetry_classes.find(label);
-        if (
-            constant_key == constant_keys.end() ||
-            variable_symmetry_class == variable_symmetry_classes.end()
-        ) {
+        if (constant_key == constant_keys.end() ||
+            variable_symmetry_class == variable_symmetry_classes.end()) {
             throw FragmentationError("generated multi-cut attachment labels are incomplete");
         }
-        attachment_descriptors.push_back(
-            std::to_string(variable_symmetry_class->second) + ":" + constant_key->second
-        );
+        attachment_descriptors.push_back(std::to_string(variable_symmetry_class->second) + ":" +
+                                         constant_key->second);
     }
     std::sort(attachment_descriptors.begin(), attachment_descriptors.end());
 
-    return {
-        AttachmentUnlabeledSmiles(variable_smiles),
-        JoinDescriptors(attachment_descriptors)
-    };
+    return {AttachmentUnlabeledSmiles(variable_smiles), JoinDescriptors(attachment_descriptors)};
 }
 
-void AddFragmentationRecord(
-    unsigned int molecule_id,
-    const std::string& constant_smiles,
-    const std::string& variable_smiles,
-    unsigned int cut_count,
-    const std::string& constant_with_hydrogen_smiles,
-    Fragmentation::EnumerationLabel label,
-    RetainedFragmentations& seen,
-    std::vector<Fragmentation>& fragmentations
-) {
+void AddFragmentationRecord(unsigned int molecule_id, const std::string& constant_smiles,
+                            const std::string& variable_smiles, unsigned int cut_count,
+                            const std::string& constant_with_hydrogen_smiles,
+                            Fragmentation::EnumerationLabel label, RetainedFragmentations& seen,
+                            std::vector<Fragmentation>& fragmentations) {
     if (constant_smiles.empty() || variable_smiles.empty()) {
         return;
     }
@@ -788,11 +692,7 @@ void AddFragmentationRecord(
     std::string dedupe_variable_key = variable_smiles;
     if (cut_count > 1) {
         std::tie(dedupe_constant_key, dedupe_variable_key) =
-            MultiCutAttachmentEquivalenceKey(
-                constant_smiles,
-                variable_smiles,
-                cut_count
-            );
+            MultiCutAttachmentEquivalenceKey(constant_smiles, variable_smiles, cut_count);
     }
 
     // The enumeration label is deliberately absent from the key, so a baseline
@@ -800,12 +700,8 @@ void AddFragmentationRecord(
     // construction rather than by arrival order: within one role assignment the
     // baseline is emitted first, and across cut combinations a later baseline
     // reclaims a key an enumerated duplicate already took.
-    const auto key = std::make_tuple(
-        molecule_id,
-        dedupe_constant_key,
-        dedupe_variable_key,
-        cut_count
-    );
+    const auto key =
+        std::make_tuple(molecule_id, dedupe_constant_key, dedupe_variable_key, cut_count);
     const auto insertion = seen.emplace(key, fragmentations.size());
     if (!insertion.second) {
         // A key is only ever reclaimed in one direction, baseline over enumerated,
@@ -818,31 +714,21 @@ void AddFragmentationRecord(
         // but that guarantee is spread across chiral perception and fragment
         // rendering, so the rule is enforced here rather than assumed.
         Fragmentation& retained = fragmentations[insertion.first->second];
-        if (
-            label == Fragmentation::EnumerationLabel::None &&
-            retained.GetEnumerationLabel() != Fragmentation::EnumerationLabel::None
-        ) {
-            retained.SetEnumerationLabel(Fragmentation::EnumerationLabel::None);
+        if (label == Fragmentation::EnumerationLabel::NONE &&
+            retained.GetEnumerationLabel() != Fragmentation::EnumerationLabel::NONE) {
+            retained.SetEnumerationLabel(Fragmentation::EnumerationLabel::NONE);
         }
         return;
     }
 
-    Fragmentation record(
-        molecule_id,
-        constant_smiles,
-        variable_smiles,
-        cut_count,
-        constant_with_hydrogen_smiles
-    );
+    Fragmentation record(molecule_id, constant_smiles, variable_smiles, cut_count,
+                         constant_with_hydrogen_smiles);
     record.SetEnumerationLabel(label);
     fragmentations.push_back(std::move(record));
 }
 
-bool ApplyCutCombination(
-    OEChem::OEMolBase& mol,
-    const CloneAtomIndexMap& clone_atom_indices,
-    const CutCombination& cuts
-) {
+bool ApplyCutCombination(OEChem::OEMolBase& mol, const CloneAtomIndexMap& clone_atom_indices,
+                         const CutCombination& cuts) {
     for (size_t cut_index = 0; cut_index < cuts.size(); ++cut_index) {
         const CutBond& cut = cuts[cut_index];
         const auto begin_index = clone_atom_indices.find(cut.begin_atom_idx);
@@ -865,9 +751,9 @@ bool ApplyCutCombination(
         // OEChem stores tetrahedral parity against the neighbour order, which
         // DeleteBond plus NewBond permutes. Capture both ends now and re-assert
         // below with the dummy standing in for the removed neighbour.
-        TetrahedralParity begin_parity;
+        detail::TetrahedralParity begin_parity;
         const bool begin_is_centre = capture_tetrahedral_parity(*begin_atom, begin_parity);
-        TetrahedralParity end_parity;
+        detail::TetrahedralParity end_parity;
         const bool end_is_centre = capture_tetrahedral_parity(*end_atom, end_parity);
 
         if (!mol.DeleteBond(bond)) {
@@ -888,18 +774,16 @@ bool ApplyCutCombination(
             return false;
         }
 
-        if (begin_is_centre && !assert_tetrahedral_parity(
-                begin_parity, *begin_atom,
-                [&](OEChem::OEAtomBase& nbr) {
-                    return nbr.GetIdx() == end_atom->GetIdx() ? begin_dummy : &nbr;
-                })) {
+        if (begin_is_centre &&
+            !assert_tetrahedral_parity(begin_parity, *begin_atom, [&](OEChem::OEAtomBase& nbr) {
+                return nbr.GetIdx() == end_atom->GetIdx() ? begin_dummy : &nbr;
+            })) {
             return false;
         }
-        if (end_is_centre && !assert_tetrahedral_parity(
-                end_parity, *end_atom,
-                [&](OEChem::OEAtomBase& nbr) {
-                    return nbr.GetIdx() == begin_atom->GetIdx() ? end_dummy : &nbr;
-                })) {
+        if (end_is_centre &&
+            !assert_tetrahedral_parity(end_parity, *end_atom, [&](OEChem::OEAtomBase& nbr) {
+                return nbr.GetIdx() == begin_atom->GetIdx() ? end_dummy : &nbr;
+            })) {
             return false;
         }
     }
@@ -994,10 +878,8 @@ std::map<unsigned int, unsigned int> RankAttachmentSites(const OEChem::OEMolBase
 /// \param cut_mol Cut molecule, whose dummies are relabelled in place.
 /// \param assignment Old label to new label. Labels absent from the map, and
 ///        map indices the caller put on real atoms, are left alone.
-void ApplyAttachmentRelabelling(
-    OEChem::OEMolBase& cut_mol,
-    const std::map<unsigned int, unsigned int>& assignment
-) {
+void ApplyAttachmentRelabelling(OEChem::OEMolBase& cut_mol,
+                                const std::map<unsigned int, unsigned int>& assignment) {
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = cut_mol.GetAtoms(); atom; ++atom) {
         if (!IsAttachmentDummy(*atom)) {
             continue;
@@ -1033,11 +915,8 @@ struct RenderedFragmentPair {
 /// \param rendered Receives the pair on success.
 /// \returns false when the split has no single all-label component, which is
 ///          the same shape the caller declines to emit a record for.
-bool RenderMultiCutPair(
-    const OEChem::OEMolBase& prepared,
-    unsigned int cut_count,
-    RenderedFragmentPair& rendered
-) {
+bool RenderMultiCutPair(const OEChem::OEMolBase& prepared, unsigned int cut_count,
+                        RenderedFragmentPair& rendered) {
     // Hydrogen-capped constants are a single-cut concept, and nothing here is
     // single-cut, so the extra rendering they cost is skipped.
     const std::vector<ComponentRecord> components = SplitComponents(prepared, false);
@@ -1063,15 +942,12 @@ bool RenderMultiCutPair(
 /// \param cut_count Number of cuts, and so the number of labels.
 /// \param rendered Receives the pair on success.
 /// \returns false when the split has no single all-label component.
-bool RenderCandidatePair(
-    const OEChem::OEMolBase& cut_mol,
-    const std::map<unsigned int, unsigned int>& assignment,
-    unsigned int cut_count,
-    RenderedFragmentPair& rendered
-) {
+bool RenderCandidatePair(const OEChem::OEMolBase& cut_mol,
+                         const std::map<unsigned int, unsigned int>& assignment,
+                         unsigned int cut_count, RenderedFragmentPair& rendered) {
     OEChem::OEGraphMol scratch(cut_mol);
     ApplyAttachmentRelabelling(scratch, assignment);
-    order_atoms_for_label_stable_rendering(scratch);
+    detail::order_atoms_for_label_stable_rendering(scratch);
     return RenderMultiCutPair(scratch, cut_count, rendered);
 }
 
@@ -1090,9 +966,7 @@ using LabelOrderKey = std::pair<unsigned int, unsigned int>;
 /// \throws FragmentationError when the tied groups admit more than
 ///         MAX_TIE_BREAK_CANDIDATES labellings between them.
 std::vector<std::vector<unsigned int>> ExpandTiedOrders(
-    const std::vector<std::pair<LabelOrderKey, unsigned int>>& ordered,
-    unsigned int cut_count
-) {
+    const std::vector<std::pair<LabelOrderKey, unsigned int>>& ordered, unsigned int cut_count) {
     // Counted before any permutation is built, both because building them is the
     // cost the cap exists to refuse and because the error has to name the whole
     // tie, not the group that happened to cross the line. Every comparison
@@ -1133,11 +1007,11 @@ std::vector<std::vector<unsigned int>> ExpandTiedOrders(
     }
 
     if (over_cap) {
-        throw FragmentationError(
-            "attachment-label tie-break exceeded max candidate labellings (" +
-            std::to_string(MAX_TIE_BREAK_CANDIDATES) + ") for a " +
-            std::to_string(cut_count) + "-cut fragmentation with " +
-            std::to_string(tied_sites) + " symmetry-equivalent attachment sites");
+        throw FragmentationError("attachment-label tie-break exceeded max candidate labellings (" +
+                                 std::to_string(MAX_TIE_BREAK_CANDIDATES) + ") for a " +
+                                 std::to_string(cut_count) + "-cut fragmentation with " +
+                                 std::to_string(tied_sites) +
+                                 " symmetry-equivalent attachment sites");
     }
 
     // One entry per run of equal keys, holding every permutation of that run's
@@ -1183,8 +1057,7 @@ std::vector<std::vector<unsigned int>> ExpandTiedOrders(
 
 /// \brief Turn a label order into the relabelling it stands for.
 std::map<unsigned int, unsigned int> AttachmentAssignmentFor(
-    const std::vector<unsigned int>& order
-) {
+    const std::vector<unsigned int>& order) {
     std::map<unsigned int, unsigned int> assignment;
     for (std::size_t i = 0; i < order.size(); ++i) {
         assignment[order[i]] = static_cast<unsigned int>(i + 1);
@@ -1272,8 +1145,7 @@ bool RelabelAttachmentsByCanonicalOrder(OEChem::OEMolBase& cut_mol, unsigned int
     if (!OEChem::OESubsetMol(constant_side, cut_mol, role_pred)) {
         return false;
     }
-    const std::map<unsigned int, unsigned int> constant_ranks =
-        RankAttachmentSites(constant_side);
+    const std::map<unsigned int, unsigned int> constant_ranks = RankAttachmentSites(constant_side);
 
     std::vector<std::pair<LabelOrderKey, unsigned int>> ordered;
     ordered.reserve(cut_count);
@@ -1286,14 +1158,12 @@ bool RelabelAttachmentsByCanonicalOrder(OEChem::OEMolBase& cut_mol, unsigned int
     }
     std::sort(ordered.begin(), ordered.end());
 
-    const bool constant_ties = std::adjacent_find(
-        ordered.begin(),
-        ordered.end(),
-        [](const std::pair<LabelOrderKey, unsigned int>& lhs,
-           const std::pair<LabelOrderKey, unsigned int>& rhs) {
-            return lhs.first.first == rhs.first.first;
-        }
-    ) != ordered.end();
+    const bool constant_ties =
+        std::adjacent_find(ordered.begin(), ordered.end(),
+                           [](const std::pair<LabelOrderKey, unsigned int>& lhs,
+                              const std::pair<LabelOrderKey, unsigned int>& rhs) {
+                               return lhs.first.first == rhs.first.first;
+                           }) != ordered.end();
 
     // Ranking the variable costs a symmetry perception, a canonical ordering and
     // a subset molecule, and it can only ever change an order the constant left
@@ -1358,14 +1228,11 @@ bool RelabelAttachmentsByCanonicalOrder(OEChem::OEMolBase& cut_mol, unsigned int
 /// \param cut_count Number of cuts, and so the number of labels.
 /// \param rendered Receives the pair on success.
 /// \returns false when the split has no single all-label component.
-bool RenderRelabelledMultiCutPair(
-    const OEChem::OEMolBase& cut_mol,
-    unsigned int cut_count,
-    RenderedFragmentPair& rendered
-) {
+bool RenderRelabelledMultiCutPair(const OEChem::OEMolBase& cut_mol, unsigned int cut_count,
+                                  RenderedFragmentPair& rendered) {
     OEChem::OEGraphMol scratch(cut_mol);
     RelabelAttachmentsByCanonicalOrder(scratch, cut_count);
-    order_atoms_for_label_stable_rendering(scratch);
+    detail::order_atoms_for_label_stable_rendering(scratch);
     return RenderMultiCutPair(scratch, cut_count, rendered);
 }
 
@@ -1389,29 +1256,22 @@ bool RenderRelabelledMultiCutPair(
 ///        RelabelAttachmentsByCanonicalOrder. Enumerated variants then relabel
 ///        themselves rather than inheriting.
 void AddFragmentationsForRoleAssignment(
-    unsigned int molecule_id,
-    OEChem::OEMolBase& cut_mol,
+    unsigned int molecule_id, OEChem::OEMolBase& cut_mol,
     const CloneAtomIndexMap& clone_atom_indices,
     const std::unordered_map<unsigned int, unsigned int>& parent_flags,
     const std::unordered_map<unsigned int, unsigned int>& cut_flags,
-    const std::vector<ComponentRecord>& baseline,
-    std::size_t selected_index,
-    unsigned int cut_count,
-    bool labels_are_arbitrary,
-    unsigned int max_up_enumerations,
-    UpEnumerationBudgetCounter& emitted,
-    RetainedFragmentations& seen,
-    std::vector<Fragmentation>& fragmentations
-) {
+    const std::vector<ComponentRecord>& baseline, std::size_t selected_index,
+    unsigned int cut_count, bool labels_are_arbitrary, unsigned int max_up_enumerations,
+    UpEnumerationBudgetCounter& emitted, RetainedFragmentations& seen,
+    std::vector<Fragmentation>& fragmentations) {
     // Guard enforces the per-role-assignment budget. Charged before every
     // potential emission (baseline and each enumerated configuration), so
     // configurations discarded by dedup or null lookups still consume budget.
     const auto charge_budget = [&]() {
         if (emitted > max_up_enumerations) {
-            throw FragmentationError(
-                "up-enumeration exceeded max_up_enumerations (" +
-                std::to_string(max_up_enumerations) + ") for molecule " +
-                std::to_string(molecule_id));
+            throw FragmentationError("up-enumeration exceeded max_up_enumerations (" +
+                                     std::to_string(max_up_enumerations) + ") for molecule " +
+                                     std::to_string(molecule_id));
         }
         ++emitted;
     };
@@ -1423,45 +1283,38 @@ void AddFragmentationsForRoleAssignment(
 
     const auto render_constant =
         [&](const std::vector<ComponentRecord>& components) -> std::string {
-            if (!selected_is_constant) {
-                return JoinOtherComponentSmilesByPart(components, selected_part);
-            }
-            const ComponentRecord* selected = FindComponentByPart(components, selected_part);
-            return selected == nullptr ? std::string() : selected->smiles;
-        };
+        if (!selected_is_constant) {
+            return JoinOtherComponentSmilesByPart(components, selected_part);
+        }
+        const ComponentRecord* selected = FindComponentByPart(components, selected_part);
+        return selected == nullptr ? std::string() : selected->smiles;
+    };
     const auto render_variable =
         [&](const std::vector<ComponentRecord>& components) -> std::string {
-            if (!selected_is_constant) {
-                const ComponentRecord* selected = FindComponentByPart(components, selected_part);
-                return selected == nullptr ? std::string() : selected->smiles;
-            }
-            return JoinOtherComponentSmilesByPart(components, selected_part);
-        };
+        if (!selected_is_constant) {
+            const ComponentRecord* selected = FindComponentByPart(components, selected_part);
+            return selected == nullptr ? std::string() : selected->smiles;
+        }
+        return JoinOtherComponentSmilesByPart(components, selected_part);
+    };
     const auto render_hydrogen_constant =
         [&](const std::vector<ComponentRecord>& components) -> std::string {
-            // MMPDB stores the H-capped constant only for single-cut records.
-            if (!selected_is_constant) {
-                return std::string();
-            }
-            const ComponentRecord* selected = FindComponentByPart(components, selected_part);
-            return selected == nullptr ? std::string() : selected->hydrogen_smiles;
-        };
+        // MMPDB stores the H-capped constant only for single-cut records.
+        if (!selected_is_constant) {
+            return std::string();
+        }
+        const ComponentRecord* selected = FindComponentByPart(components, selected_part);
+        return selected == nullptr ? std::string() : selected->hydrogen_smiles;
+    };
 
     const std::string baseline_constant_smiles = render_constant(baseline);
     const std::string baseline_variable_smiles = render_variable(baseline);
     const std::string baseline_hydrogen_smiles = render_hydrogen_constant(baseline);
 
     charge_budget();
-    AddFragmentationRecord(
-        molecule_id,
-        baseline_constant_smiles,
-        baseline_variable_smiles,
-        cut_count,
-        baseline_hydrogen_smiles,
-        Fragmentation::EnumerationLabel::None,
-        seen,
-        fragmentations
-    );
+    AddFragmentationRecord(molecule_id, baseline_constant_smiles, baseline_variable_smiles,
+                           cut_count, baseline_hydrogen_smiles,
+                           Fragmentation::EnumerationLabel::NONE, seen, fragmentations);
 
     // Split the cut molecule's atoms by role. That is the selected/other split
     // only on the single-cut path, where the selected component is the
@@ -1498,10 +1351,8 @@ void AddFragmentationsForRoleAssignment(
         baseline_variable_tags.push_back(GetTetrahedralStereo(cut_mol, center));
     }
 
-    const auto restore = [&](
-        const std::vector<unsigned int>& centers,
-        const std::vector<unsigned int>& tags
-    ) {
+    const auto restore = [&](const std::vector<unsigned int>& centers,
+                             const std::vector<unsigned int>& tags) {
         for (std::size_t i = 0; i < centers.size(); ++i) {
             SetTetrahedralStereo(cut_mol, centers[i], tags[i]);
         }
@@ -1522,16 +1373,8 @@ void AddFragmentationsForRoleAssignment(
         if (!RenderRelabelledMultiCutPair(cut_mol, cut_count, relabelled)) {
             return false;
         }
-        AddFragmentationRecord(
-            molecule_id,
-            relabelled.constant,
-            relabelled.variable,
-            cut_count,
-            std::string(),
-            label,
-            seen,
-            fragmentations
-        );
+        AddFragmentationRecord(molecule_id, relabelled.constant, relabelled.variable, cut_count,
+                               std::string(), label, seen, fragmentations);
         return true;
     };
 
@@ -1539,19 +1382,13 @@ void AddFragmentationsForRoleAssignment(
     while (AdvanceStereoOdometer(constant_digits)) {
         charge_budget();
         ApplyStereoAssignment(cut_mol, constant_centers, constant_digits);
-        if (!emit_relabelled_variant(Fragmentation::EnumerationLabel::ConstantUp)) {
+        if (!emit_relabelled_variant(Fragmentation::EnumerationLabel::CONSTANT_UP)) {
             const std::vector<ComponentRecord> enumerated =
                 SplitComponents(cut_mol, cut_count == 1);
             AddFragmentationRecord(
-                molecule_id,
-                render_constant(enumerated),
-                baseline_variable_smiles,
-                cut_count,
-                render_hydrogen_constant(enumerated),
-                Fragmentation::EnumerationLabel::ConstantUp,
-                seen,
-                fragmentations
-            );
+                molecule_id, render_constant(enumerated), baseline_variable_smiles, cut_count,
+                render_hydrogen_constant(enumerated), Fragmentation::EnumerationLabel::CONSTANT_UP,
+                seen, fragmentations);
         }
         restore(constant_centers, baseline_constant_tags);
     }
@@ -1560,36 +1397,25 @@ void AddFragmentationsForRoleAssignment(
     while (AdvanceStereoOdometer(variable_digits)) {
         charge_budget();
         ApplyStereoAssignment(cut_mol, variable_centers, variable_digits);
-        if (!emit_relabelled_variant(Fragmentation::EnumerationLabel::VariableUp)) {
+        if (!emit_relabelled_variant(Fragmentation::EnumerationLabel::VARIABLE_UP)) {
             const std::vector<ComponentRecord> enumerated =
                 SplitComponents(cut_mol, cut_count == 1);
-            AddFragmentationRecord(
-                molecule_id,
-                baseline_constant_smiles,
-                render_variable(enumerated),
-                cut_count,
-                baseline_hydrogen_smiles,
-                Fragmentation::EnumerationLabel::VariableUp,
-                seen,
-                fragmentations
-            );
+            AddFragmentationRecord(molecule_id, baseline_constant_smiles,
+                                   render_variable(enumerated), cut_count, baseline_hydrogen_smiles,
+                                   Fragmentation::EnumerationLabel::VARIABLE_UP, seen,
+                                   fragmentations);
         }
         restore(variable_centers, baseline_variable_tags);
     }
 }
 
 void AddFragmentationForCombination(
-    unsigned int molecule_id,
-    const OEChem::OEMolBase& mol,
+    unsigned int molecule_id, const OEChem::OEMolBase& mol,
     const std::unordered_map<unsigned int, unsigned int>& parent_flags,
-    const CutCombination& combination,
-    unsigned int max_up_enumerations,
-    RetainedFragmentations& seen,
-    std::vector<Fragmentation>& fragmentations
-) {
+    const CutCombination& combination, unsigned int max_up_enumerations,
+    RetainedFragmentations& seen, std::vector<Fragmentation>& fragmentations) {
     OEChem::OEGraphMol cut_mol(mol);
-    const CloneAtomIndexMap clone_atom_indices =
-        BuildOriginalToCloneAtomIndexMap(mol, cut_mol);
+    const CloneAtomIndexMap clone_atom_indices = BuildOriginalToCloneAtomIndexMap(mol, cut_mol);
     if (!ApplyCutCombination(cut_mol, clone_atom_indices, combination)) {
         return;
     }
@@ -1602,7 +1428,7 @@ void AddFragmentationForCombination(
         // component keeps the labels the cut gave it, and the split below then
         // declines to emit a record for it.
         labels_are_arbitrary = RelabelAttachmentsByCanonicalOrder(cut_mol, cut_count);
-        order_atoms_for_label_stable_rendering(cut_mol);
+        detail::order_atoms_for_label_stable_rendering(cut_mol);
     }
 
     const std::vector<ComponentRecord> baseline = SplitComponents(cut_mol, cut_count == 1);
@@ -1613,8 +1439,7 @@ void AddFragmentationForCombination(
     // Read before any enumerated tag reaches cut_mol; every role assignment
     // restores cut_mol to that configuration before returning. The parent's
     // flags are invariant across combinations, so the caller supplies them.
-    const std::unordered_map<unsigned int, unsigned int> cut_flags =
-        ComputeChiralFlags(cut_mol);
+    const std::unordered_map<unsigned int, unsigned int> cut_flags = ComputeChiralFlags(cut_mol);
 
     // One role assignment per selected component: the single-cut path emits a
     // record for every candidate constant, the multi-cut path only for the
@@ -1638,48 +1463,26 @@ void AddFragmentationForCombination(
         // one partition per combination, and enumerates single-cut orientations
         // separately, so one budget per orientation matches it on every capped path.
         UpEnumerationBudgetCounter emitted = 0;
-        AddFragmentationsForRoleAssignment(
-            molecule_id,
-            cut_mol,
-            clone_atom_indices,
-            parent_flags,
-            cut_flags,
-            baseline,
-            selected_index,
-            cut_count,
-            labels_are_arbitrary,
-            max_up_enumerations,
-            emitted,
-            seen,
-            fragmentations
-        );
+        AddFragmentationsForRoleAssignment(molecule_id, cut_mol, clone_atom_indices, parent_flags,
+                                           cut_flags, baseline, selected_index, cut_count,
+                                           labels_are_arbitrary, max_up_enumerations, emitted, seen,
+                                           fragmentations);
     }
 }
 
 void SortFragmentations(std::vector<Fragmentation>& fragmentations) {
-    std::sort(
-        fragmentations.begin(),
-        fragmentations.end(),
-        [](const Fragmentation& lhs, const Fragmentation& rhs) {
-            return std::make_tuple(
-                lhs.GetCutCount(),
-                lhs.GetConstantSmiles(),
-                lhs.GetVariableSmiles(),
-                lhs.GetMoleculeId()
-            ) < std::make_tuple(
-                rhs.GetCutCount(),
-                rhs.GetConstantSmiles(),
-                rhs.GetVariableSmiles(),
-                rhs.GetMoleculeId()
-            );
-        }
-    );
+    std::sort(fragmentations.begin(), fragmentations.end(),
+              [](const Fragmentation& lhs, const Fragmentation& rhs) {
+                  return std::make_tuple(lhs.GetCutCount(), lhs.GetConstantSmiles(),
+                                         lhs.GetVariableSmiles(), lhs.GetMoleculeId()) <
+                         std::make_tuple(rhs.GetCutCount(), rhs.GetConstantSmiles(),
+                                         rhs.GetVariableSmiles(), rhs.GetMoleculeId());
+              });
 }
 
-}  // namespace
+} // namespace
 
-Fragmenter::Fragmenter()
-    : Fragmenter(SmartsFragmentationStrategy::RDKitCompatible()) {}
+Fragmenter::Fragmenter() : Fragmenter(SmartsFragmentationStrategy::RDKitCompatible()) {}
 
 Fragmenter::Fragmenter(const FragmentationStrategy& strategy)
     : strategy_(strategy.Clone()),
@@ -1743,9 +1546,7 @@ void Fragmenter::SetMaxCuts(unsigned int max_cuts) {
     max_cuts_ = max_cuts;
 }
 
-void Fragmenter::SetMaxCutBonds(unsigned int max_cut_bonds) {
-    max_cut_bonds_ = max_cut_bonds;
-}
+void Fragmenter::SetMaxCutBonds(unsigned int max_cut_bonds) { max_cut_bonds_ = max_cut_bonds; }
 
 void Fragmenter::SetMaxUpEnumerations(unsigned int max_up_enumerations) {
     max_up_enumerations_ = max_up_enumerations;
@@ -1765,13 +1566,9 @@ void Fragmenter::ClearMaxHeavyAtoms() {
     max_heavy_atoms_ = 0;
 }
 
-bool Fragmenter::HasMaxHeavyAtoms() const {
-    return has_max_heavy_atoms_;
-}
+bool Fragmenter::HasMaxHeavyAtoms() const { return has_max_heavy_atoms_; }
 
-unsigned int Fragmenter::GetMaxHeavyAtoms() const {
-    return max_heavy_atoms_;
-}
+unsigned int Fragmenter::GetMaxHeavyAtoms() const { return max_heavy_atoms_; }
 
 void Fragmenter::SetMaxRotatableBonds(unsigned int max_rotatable_bonds) {
     has_max_rotatable_bonds_ = true;
@@ -1783,13 +1580,9 @@ void Fragmenter::ClearMaxRotatableBonds() {
     max_rotatable_bonds_ = 0;
 }
 
-bool Fragmenter::HasMaxRotatableBonds() const {
-    return has_max_rotatable_bonds_;
-}
+bool Fragmenter::HasMaxRotatableBonds() const { return has_max_rotatable_bonds_; }
 
-unsigned int Fragmenter::GetMaxRotatableBonds() const {
-    return max_rotatable_bonds_;
-}
+unsigned int Fragmenter::GetMaxRotatableBonds() const { return max_rotatable_bonds_; }
 
 void Fragmenter::SetRotatableSmarts(const std::string& rotatable_smarts) {
     OEChem::OESubSearch subsearch = CompileBondSmarts(rotatable_smarts, "rotatable");
@@ -1797,34 +1590,20 @@ void Fragmenter::SetRotatableSmarts(const std::string& rotatable_smarts) {
     rotatable_subsearch_ = subsearch;
 }
 
-const std::string& Fragmenter::GetRotatableSmarts() const {
-    return rotatable_smarts_;
-}
+const std::string& Fragmenter::GetRotatableSmarts() const { return rotatable_smarts_; }
 
-unsigned int Fragmenter::GetMinCuts() const {
-    return min_cuts_;
-}
+unsigned int Fragmenter::GetMinCuts() const { return min_cuts_; }
 
-unsigned int Fragmenter::GetMaxCuts() const {
-    return max_cuts_;
-}
+unsigned int Fragmenter::GetMaxCuts() const { return max_cuts_; }
 
-unsigned int Fragmenter::GetMaxCutBonds() const {
-    return max_cut_bonds_;
-}
+unsigned int Fragmenter::GetMaxCutBonds() const { return max_cut_bonds_; }
 
-unsigned int Fragmenter::GetMaxUpEnumerations() const {
-    return max_up_enumerations_;
-}
+unsigned int Fragmenter::GetMaxUpEnumerations() const { return max_up_enumerations_; }
 
-RingPerceptionPolicy Fragmenter::GetRingPerceptionPolicy() const {
-    return ring_perception_policy_;
-}
+RingPerceptionPolicy Fragmenter::GetRingPerceptionPolicy() const { return ring_perception_policy_; }
 
-std::vector<Fragmentation> Fragmenter::Fragment(
-    unsigned int molecule_id,
-    const OEChem::OEMolBase& mol
-) const {
+std::vector<Fragmentation> Fragmenter::Fragment(unsigned int molecule_id,
+                                                const OEChem::OEMolBase& mol) const {
     // Under either policy a molecule whose ring perception hits one of RDKit's
     // failure paths where the stereo cleanup consults it -- a tetrahedral tag
     // on any nitrogen, ring or not, in the parent normalization or in a
@@ -1845,10 +1624,8 @@ std::vector<Fragmentation> Fragmenter::Fragment(
     }
 }
 
-std::vector<Fragmentation> Fragmenter::BuildFragmentations(
-    unsigned int molecule_id,
-    const OEChem::OEMolBase& mol
-) const {
+std::vector<Fragmentation> Fragmenter::BuildFragmentations(unsigned int molecule_id,
+                                                           const OEChem::OEMolBase& mol) const {
     if (!strategy_) {
         throw FragmentationError("fragmentation strategy is not set");
     }
@@ -1856,10 +1633,8 @@ std::vector<Fragmentation> Fragmenter::BuildFragmentations(
     if (has_max_heavy_atoms_ && CountHeavyAtoms(mol) > max_heavy_atoms_) {
         return {};
     }
-    if (
-        has_max_rotatable_bonds_ &&
-        CountUniqueBondMatches(mol, rotatable_subsearch_, "rotatable") > max_rotatable_bonds_
-    ) {
+    if (has_max_rotatable_bonds_ &&
+        CountUniqueBondMatches(mol, rotatable_subsearch_, "rotatable") > max_rotatable_bonds_) {
         return {};
     }
     // Under the strict policy the parent is put to RDKit's question before
@@ -1884,9 +1659,9 @@ std::vector<Fragmentation> Fragmenter::BuildFragmentations(
     // normalization could not change them, so the copy is worth its own guard:
     // it is a deep clone of every atom and bond, paid once per molecule.
     std::optional<OEChem::OEGraphMol> normalized;
-    if (has_specified_stereo(mol)) {
+    if (detail::has_specified_stereo(mol)) {
         normalized.emplace(mol);
-        clear_fragmentation_invalidated_stereo(*normalized);
+        detail::clear_fragmentation_invalidated_stereo(*normalized);
     }
     // The cast is what makes the conditional well formed: OEGraphMol converts
     // to and from OEMolBase, so without it the common type is ambiguous and the
@@ -1917,12 +1692,11 @@ std::vector<Fragmentation> Fragmenter::BuildFragmentations(
     if (!normalized) {
         discovered_cuts = NormalizeCutBonds(strategy_->FindCutBonds(mol));
     } else if (strategy_->UsesCallerIndices()) {
-        discovered_cuts = TranslateCutBonds(
-            NormalizeCutBonds(strategy_->FindCutBonds(mol)), mol, *normalized);
+        discovered_cuts =
+            TranslateCutBonds(NormalizeCutBonds(strategy_->FindCutBonds(mol)), mol, *normalized);
     } else {
         discovered_cuts = OrderCutBondsByOriginalIndices(
-            strategy_->FindCutBonds(parent),
-            BuildCloneToOriginalAtomIndexMap(mol, *normalized));
+            strategy_->FindCutBonds(parent), BuildCloneToOriginalAtomIndexMap(mol, *normalized));
     }
     const std::vector<CutBond> cut_bonds = std::move(discovered_cuts);
     if (max_cut_bonds_ > 0 && cut_bonds.size() > max_cut_bonds_) {
@@ -1935,19 +1709,15 @@ std::vector<Fragmentation> Fragmenter::BuildFragmentations(
     const std::unordered_map<unsigned int, unsigned int> parent_flags = ComputeChiralFlags(parent);
 
     EnumerateCutCombinations(
-        cut_bonds,
-        min_cuts_,
-        max_cuts_,
-        [molecule_id, &parent, &parent_flags, max_up_enumerations = max_up_enumerations_, &seen, &fragmentations](
-            const CutCombination& combination
-        ) {
-            AddFragmentationForCombination(
-                molecule_id, parent, parent_flags, combination, max_up_enumerations, seen, fragmentations);
-        }
-    );
+        cut_bonds, min_cuts_, max_cuts_,
+        [molecule_id, &parent, &parent_flags, max_up_enumerations = max_up_enumerations_, &seen,
+         &fragmentations](const CutCombination& combination) {
+            AddFragmentationForCombination(molecule_id, parent, parent_flags, combination,
+                                           max_up_enumerations, seen, fragmentations);
+        });
 
     SortFragmentations(fragmentations);
     return fragmentations;
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

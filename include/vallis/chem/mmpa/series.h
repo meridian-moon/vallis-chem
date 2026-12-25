@@ -1,14 +1,14 @@
-#ifndef OEMMPA_SERIES_H
-#define OEMMPA_SERIES_H
+#ifndef VALLIS_MMPA_SERIES_H
+#define VALLIS_MMPA_SERIES_H
 
-#include "oemmpa/Fragmentation.h"
+#include "vallis/chem/mmpa/fragmentation.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief One R-group of a matched molecular series and the compounds that carry it.
 ///
@@ -24,12 +24,8 @@ namespace OEMMPA {
 class SeriesMember {
 public:
     /// Every compound is an observed (label None) compound.
-    SeriesMember(
-        std::string variable_smiles,
-        unsigned int heavy_atom_count,
-        std::vector<unsigned int> molecule_ids,
-        std::vector<std::string> external_ids
-    );
+    SeriesMember(std::string variable_smiles, unsigned int heavy_atom_count,
+                 std::vector<unsigned int> molecule_ids, std::vector<std::string> external_ids);
 
     /// \brief A member whose compounds carry the label that produced them.
     ///
@@ -39,13 +35,9 @@ public:
     /// \param external_ids External id of each compound, parallel to the molecule ids.
     /// \param enumeration_labels One label per molecule id, parallel to it.
     /// \throws InvalidQueryError When the labels do not parallel the molecule ids.
-    SeriesMember(
-        std::string variable_smiles,
-        unsigned int heavy_atom_count,
-        std::vector<unsigned int> molecule_ids,
-        std::vector<std::string> external_ids,
-        std::vector<Fragmentation::EnumerationLabel> enumeration_labels
-    );
+    SeriesMember(std::string variable_smiles, unsigned int heavy_atom_count,
+                 std::vector<unsigned int> molecule_ids, std::vector<std::string> external_ids,
+                 std::vector<Fragmentation::EnumerationLabel> enumeration_labels);
 
     const std::string& GetVariableSmiles() const;
     unsigned int GetHeavyAtomCount() const;
@@ -85,19 +77,15 @@ private:
 /// members and a ``min_series_length`` of 0 or 1 admits a single survivor.
 class Series {
 public:
-    Series(
-        std::uint64_t series_id,
-        std::string constant_smiles,
-        unsigned int cut_count,
-        unsigned int constant_heavy_atom_count,
-        std::vector<SeriesMember> members
-    );
+    Series(std::uint64_t series_id, std::string constant_smiles, unsigned int cut_count,
+           unsigned int constant_heavy_atom_count, std::vector<SeriesMember> members);
 
     /// 0 for an in-memory series; the ``series.id`` row for one read from a store.
     std::uint64_t GetSeriesId() const;
     const std::string& GetConstantSmiles() const;
     unsigned int GetCutCount() const;
-    /// Heavy atoms of the constant under the fragmenter's rule (dummy atoms and hydrogens excluded).
+    /// Heavy atoms of the constant under the fragmenter's rule (dummy atoms and hydrogens
+    /// excluded).
     unsigned int GetConstantHeavyAtomCount() const;
     const std::vector<SeriesMember>& GetMembers() const;
     /// Number of members, that is distinct R-groups.
@@ -141,6 +129,8 @@ struct SeriesSelection {
     bool include_up_enumerated = false;
 };
 
+namespace detail {
+
 /// \brief The store's spelling of an enumeration label.
 ///
 /// "none", "constant-up" or "variable-up": the values the series_member check
@@ -153,6 +143,8 @@ const char* enumeration_label_name(Fragmentation::EnumerationLabel label);
 /// \throws InvalidQueryError For any other spelling.
 Fragmentation::EnumerationLabel parse_enumeration_label(const std::string& name);
 
-}  // namespace OEMMPA
+} // namespace detail
 
-#endif  // OEMMPA_SERIES_H
+} // namespace vallis::chem::mmpa
+
+#endif // VALLIS_MMPA_SERIES_H

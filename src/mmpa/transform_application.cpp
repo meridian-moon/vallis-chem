@@ -1,9 +1,9 @@
-#include "oemmpa/TransformApplication.h"
+#include "vallis/chem/mmpa/transform_application.h"
 
-#include "oedesalt/Desalter.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/MoleculeRecord.h"
+#include "vallis/chem/desalt/desalter.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/molecule_record.h"
 
 #include <map>
 #include <set>
@@ -11,7 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 OEChem::OEUniMolecularRxnOptions make_transform_options() {
@@ -36,8 +36,7 @@ std::string canonical_product_smiles(const OEChem::OEMolBase& mol) {
     // bridging atom) produces multiple components; reject those so callers do
     // not surface a disconnected ``a.b`` product as a generated molecule.
     std::vector<unsigned int> parts(mol.GetMaxAtomIdx());
-    const unsigned int part_count =
-        OEChem::OEDetermineComponents(mol, parts.data());
+    const unsigned int part_count = OEChem::OEDetermineComponents(mol, parts.data());
     if (part_count > 1) {
         return "";
     }
@@ -45,27 +44,20 @@ std::string canonical_product_smiles(const OEChem::OEMolBase& mol) {
 }
 
 std::pair<std::string, std::string> split_variable_transform(
-    const std::string& variable_transform_smiles
-) {
+    const std::string& variable_transform_smiles) {
     const std::string delimiter = ">>";
     const size_t delimiter_pos = variable_transform_smiles.find(delimiter);
-    if (
-        delimiter_pos == std::string::npos ||
+    if (delimiter_pos == std::string::npos ||
         variable_transform_smiles.find(delimiter, delimiter_pos + delimiter.size()) !=
-            std::string::npos
-    ) {
-        throw InvalidQueryError(
-            "invalid variable transform SMILES: " + variable_transform_smiles
-        );
+            std::string::npos) {
+        throw InvalidQueryError("invalid variable transform SMILES: " + variable_transform_smiles);
     }
 
     const std::string source_variable = variable_transform_smiles.substr(0, delimiter_pos);
     const std::string target_variable =
         variable_transform_smiles.substr(delimiter_pos + delimiter.size());
     if (source_variable.empty() || target_variable.empty()) {
-        throw InvalidQueryError(
-            "invalid variable transform SMILES: " + variable_transform_smiles
-        );
+        throw InvalidQueryError("invalid variable transform SMILES: " + variable_transform_smiles);
     }
 
     return {source_variable, target_variable};
@@ -73,13 +65,11 @@ std::pair<std::string, std::string> split_variable_transform(
 
 std::string unsupported_variable_message(const std::string& variable_smiles) {
     return "only connected variable transforms with one to three attachment "
-        "labels are supported: " + variable_smiles;
+           "labels are supported: " +
+           variable_smiles;
 }
 
-void ensure_connected_variable(
-    const OEChem::OEMolBase& mol,
-    const std::string& variable_smiles
-) {
+void ensure_connected_variable(const OEChem::OEMolBase& mol, const std::string& variable_smiles) {
     OEChem::OEAtomBase* first_atom = nullptr;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         first_atom = &*atom;
@@ -97,8 +87,7 @@ void ensure_connected_variable(
         if (!visited.insert(atom->GetIdx()).second) {
             continue;
         }
-        for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom->GetAtoms();
-             neighbor;
+        for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom->GetAtoms(); neighbor;
              ++neighbor) {
             if (visited.find(neighbor->GetIdx()) == visited.end()) {
                 stack.push_back(&*neighbor);
@@ -107,9 +96,8 @@ void ensure_connected_variable(
     }
 
     if (visited.size() != mol.NumAtoms()) {
-        throw InvalidQueryError(
-            "variable transform components must be connected: " + variable_smiles
-        );
+        throw InvalidQueryError("variable transform components must be connected: " +
+                                variable_smiles);
     }
 }
 
@@ -123,9 +111,7 @@ OEChem::OEGraphMol parse_variable(const std::string& variable_smiles) {
 }
 
 std::map<unsigned int, OEChem::OEAtomBase*> find_attachment_atoms(
-    OEChem::OEMolBase& mol,
-    const std::string& variable_smiles
-) {
+    OEChem::OEMolBase& mol, const std::string& variable_smiles) {
     std::map<unsigned int, OEChem::OEAtomBase*> attachment_atoms;
 
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -147,10 +133,8 @@ std::map<unsigned int, OEChem::OEAtomBase*> find_attachment_atoms(
 }
 
 std::map<unsigned int, OEChem::OEAtomBase*> find_anchor_atoms(
-    OEChem::OEMolBase& mol,
-    const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms,
-    const std::string& variable_smiles
-) {
+    OEChem::OEMolBase& mol, const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms,
+    const std::string& variable_smiles) {
     std::map<unsigned int, OEChem::OEAtomBase*> anchor_atoms;
 
     for (const auto& attachment : attachment_atoms) {
@@ -192,23 +176,18 @@ void clear_atom_maps(OEChem::OEMolBase& mol) {
     }
 }
 
-unsigned int next_map_idx(
-    const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms
-) {
+unsigned int next_map_idx(const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms) {
     return attachment_atoms.rbegin()->first + 1;
 }
 
-void map_attachment_atoms(
-    const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms
-) {
+void map_attachment_atoms(const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms) {
     for (const auto& attachment : attachment_atoms) {
         attachment.second->SetMapIdx(attachment.first);
     }
 }
 
 std::set<unsigned int> attachment_labels(
-    const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms
-) {
+    const std::map<unsigned int, OEChem::OEAtomBase*>& attachment_atoms) {
     std::set<unsigned int> labels;
     for (const auto& attachment : attachment_atoms) {
         labels.insert(attachment.first);
@@ -225,11 +204,8 @@ std::string variable_component_smiles(OEChem::OEMolBase& mol) {
     return render_fragment_smiles(mol);
 }
 
-std::string variable_component_to_smirks(
-    const std::string& variable_smiles,
-    bool is_source,
-    bool preserve_single_cut_anchor
-) {
+std::string variable_component_to_smirks(const std::string& variable_smiles, bool is_source,
+                                         bool preserve_single_cut_anchor) {
     OEChem::OEGraphMol mol = parse_variable(variable_smiles);
     const auto attachment_atoms = find_attachment_atoms(mol, variable_smiles);
     const auto anchor_atoms = find_anchor_atoms(mol, attachment_atoms, variable_smiles);
@@ -262,53 +238,32 @@ std::string variable_component_to_smirks(
     return variable_component_smiles(mol);
 }
 
-std::string variable_transform_to_smirks(
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles
-) {
+std::string variable_transform_to_smirks(const std::string& source_variable_smiles,
+                                         const std::string& target_variable_smiles) {
     OEChem::OEGraphMol source_mol = parse_variable(source_variable_smiles);
     OEChem::OEGraphMol target_mol = parse_variable(target_variable_smiles);
-    const auto source_attachment_atoms =
-        find_attachment_atoms(source_mol, source_variable_smiles);
-    const auto target_attachment_atoms =
-        find_attachment_atoms(target_mol, target_variable_smiles);
-    if (attachment_labels(source_attachment_atoms) !=
-        attachment_labels(target_attachment_atoms)) {
-        throw InvalidQueryError(
-            "source and target variable attachment labels must match: " +
-            source_variable_smiles + ">>" + target_variable_smiles
-        );
+    const auto source_attachment_atoms = find_attachment_atoms(source_mol, source_variable_smiles);
+    const auto target_attachment_atoms = find_attachment_atoms(target_mol, target_variable_smiles);
+    if (attachment_labels(source_attachment_atoms) != attachment_labels(target_attachment_atoms)) {
+        throw InvalidQueryError("source and target variable attachment labels must match: " +
+                                source_variable_smiles + ">>" + target_variable_smiles);
     }
     const bool preserve_single_cut_anchor = source_attachment_atoms.size() == 1;
 
-    return variable_component_to_smirks(
-        source_variable_smiles,
-        true,
-        preserve_single_cut_anchor
-    ) + ">>" +
-        variable_component_to_smirks(
-            target_variable_smiles,
-            false,
-            preserve_single_cut_anchor
-        );
+    return variable_component_to_smirks(source_variable_smiles, true, preserve_single_cut_anchor) +
+           ">>" +
+           variable_component_to_smirks(target_variable_smiles, false, preserve_single_cut_anchor);
 }
 
-}  // namespace
+} // namespace
 
-TransformProduct::TransformProduct(const std::string& smiles)
-    : smiles_(smiles) {}
+TransformProduct::TransformProduct(const std::string& smiles) : smiles_(smiles) {}
 
-const std::string& TransformProduct::GetSmiles() const {
-    return smiles_;
-}
+const std::string& TransformProduct::GetSmiles() const { return smiles_; }
 
-unsigned int GenerationOptions::GetMinEvidence() const {
-    return min_evidence_;
-}
+unsigned int GenerationOptions::GetMinEvidence() const { return min_evidence_; }
 
-void GenerationOptions::SetMinEvidence(unsigned int min_evidence) {
-    min_evidence_ = min_evidence;
-}
+void GenerationOptions::SetMinEvidence(unsigned int min_evidence) { min_evidence_ = min_evidence; }
 
 bool GenerationOptions::GetSkipUnsupportedTransforms() const {
     return skip_unsupported_transforms_;
@@ -318,41 +273,26 @@ void GenerationOptions::SetSkipUnsupportedTransforms(bool skip_unsupported_trans
     skip_unsupported_transforms_ = skip_unsupported_transforms;
 }
 
-GeneratedProduct::GeneratedProduct(
-    const std::string& smiles,
-    const std::string& transform_smiles,
-    unsigned int evidence_count
-)
-    : smiles_(smiles),
-      transform_smiles_(transform_smiles),
-      evidence_count_(evidence_count) {}
+GeneratedProduct::GeneratedProduct(const std::string& smiles, const std::string& transform_smiles,
+                                   unsigned int evidence_count)
+    : smiles_(smiles), transform_smiles_(transform_smiles), evidence_count_(evidence_count) {}
 
-const std::string& GeneratedProduct::GetSmiles() const {
-    return smiles_;
-}
+const std::string& GeneratedProduct::GetSmiles() const { return smiles_; }
 
-const std::string& GeneratedProduct::GetTransformSmiles() const {
-    return transform_smiles_;
-}
+const std::string& GeneratedProduct::GetTransformSmiles() const { return transform_smiles_; }
 
-unsigned int GeneratedProduct::GetEvidenceCount() const {
-    return evidence_count_;
-}
+unsigned int GeneratedProduct::GetEvidenceCount() const { return evidence_count_; }
 
-std::vector<TransformProduct> TransformApplicator::ApplySmirks(
-    const std::string& source_smiles,
-    const std::string& transform_smirks,
-    const OEDESALT::Desalter* desalter
-) {
+std::vector<TransformProduct> TransformApplicator::ApplySmirks(const std::string& source_smiles,
+                                                               const std::string& transform_smirks,
+                                                               const desalt::Desalter* desalter) {
     const MoleculeRecord source_record = MoleculeRecord::FromSmiles(0, source_smiles, "", desalter);
     return ApplySmirks(source_record.GetMol(), transform_smirks);
 }
 
-std::vector<TransformProduct> TransformApplicator::ApplySmirks(
-    const OEChem::OEMolBase& source_mol,
-    const std::string& transform_smirks,
-    const OEDESALT::Desalter* desalter
-) {
+std::vector<TransformProduct> TransformApplicator::ApplySmirks(const OEChem::OEMolBase& source_mol,
+                                                               const std::string& transform_smirks,
+                                                               const desalt::Desalter* desalter) {
     OEChem::OEGraphMol working(source_mol);
     if (desalter != nullptr) {
         working = desalter->Desalt(source_mol).mol;
@@ -366,8 +306,7 @@ std::vector<TransformProduct> TransformApplicator::ApplySmirks(
 
     std::set<std::string> unique_smiles;
     OESystem::OEIter<OEChem::OEMolBase> products(
-        OEChem::OEGetUniMolecularRxnIter(working, query, options)
-    );
+        OEChem::OEGetUniMolecularRxnIter(working, query, options));
     for (; products; ++products) {
         const std::string smiles = canonical_product_smiles(*products);
         if (!smiles.empty()) {
@@ -384,68 +323,44 @@ std::vector<TransformProduct> TransformApplicator::ApplySmirks(
 }
 
 std::string TransformApplicator::BuildVariableTransformSmirks(
-    const std::string& variable_transform_smiles
-) {
+    const std::string& variable_transform_smiles) {
     const auto variables = split_variable_transform(variable_transform_smiles);
     return BuildVariableTransformSmirks(variables.first, variables.second);
 }
 
 std::string TransformApplicator::BuildVariableTransformSmirks(
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles
-) {
-    return variable_transform_to_smirks(
-        source_variable_smiles,
-        target_variable_smiles
-    );
+    const std::string& source_variable_smiles, const std::string& target_variable_smiles) {
+    return variable_transform_to_smirks(source_variable_smiles, target_variable_smiles);
 }
 
 std::vector<TransformProduct> TransformApplicator::ApplyVariableTransform(
-    const std::string& source_smiles,
-    const std::string& variable_transform_smiles,
-    const OEDESALT::Desalter* desalter
-) {
-    return ApplySmirks(
-        source_smiles,
-        BuildVariableTransformSmirks(variable_transform_smiles),
-        desalter
-    );
+    const std::string& source_smiles, const std::string& variable_transform_smiles,
+    const desalt::Desalter* desalter) {
+    return ApplySmirks(source_smiles, BuildVariableTransformSmirks(variable_transform_smiles),
+                       desalter);
 }
 
 std::vector<TransformProduct> TransformApplicator::ApplyVariableTransform(
-    const OEChem::OEMolBase& source_mol,
-    const std::string& variable_transform_smiles,
-    const OEDESALT::Desalter* desalter
-) {
-    return ApplySmirks(
-        source_mol,
-        BuildVariableTransformSmirks(variable_transform_smiles),
-        desalter
-    );
+    const OEChem::OEMolBase& source_mol, const std::string& variable_transform_smiles,
+    const desalt::Desalter* desalter) {
+    return ApplySmirks(source_mol, BuildVariableTransformSmirks(variable_transform_smiles),
+                       desalter);
 }
 
-std::vector<TransformProduct> TransformApplicator::ApplyPairTransform(
-    const MatchedPair& pair
-) {
+std::vector<TransformProduct> TransformApplicator::ApplyPairTransform(const MatchedPair& pair) {
     return ApplyVariableTransform(pair.GetSourceSmiles(), pair.GetTransformSmiles());
 }
 
 std::vector<GeneratedProduct> TransformApplicator::GenerateProducts(
-    const std::string& source_smiles,
-    const std::vector<Transform>& transforms,
-    const GenerationOptions& options,
-    const OEDESALT::Desalter* desalter
-) {
+    const std::string& source_smiles, const std::vector<Transform>& transforms,
+    const GenerationOptions& options, const desalt::Desalter* desalter) {
     const MoleculeRecord source_record = MoleculeRecord::FromSmiles(0, source_smiles, "", desalter);
     return GenerateProducts(source_record.GetMol(), transforms, options);
 }
 
 std::vector<GeneratedProduct> TransformApplicator::GenerateProducts(
-    const OEChem::OEMolBase& source_mol,
-    const std::vector<Transform>& transforms,
-    const GenerationOptions& options,
-    const OEDESALT::Desalter* desalter
-) {
+    const OEChem::OEMolBase& source_mol, const std::vector<Transform>& transforms,
+    const GenerationOptions& options, const desalt::Desalter* desalter) {
     OEChem::OEGraphMol working(source_mol);
     if (desalter != nullptr) {
         working = desalter->Desalt(source_mol).mol;
@@ -485,21 +400,16 @@ std::vector<GeneratedProduct> TransformApplicator::GenerateProducts(
 
         for (const TransformProduct& product : products) {
             const std::pair<std::string, std::string> product_key = {
-                product.GetSmiles(),
-                transform.GetTransformSmiles()
-            };
+                product.GetSmiles(), transform.GetTransformSmiles()};
             if (!seen_products.insert(product_key).second) {
                 continue;
             }
-            results.emplace_back(
-                product.GetSmiles(),
-                transform.GetTransformSmiles(),
-                evidence_count
-            );
+            results.emplace_back(product.GetSmiles(), transform.GetTransformSmiles(),
+                                 evidence_count);
         }
     }
 
     return results;
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

@@ -1,8 +1,8 @@
-#include "oemmpa/MCSCommon.h"
+#include "vallis/chem/mmpa/mcs_common.h"
 
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/PairScoring.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/pair_scoring.h"
 
 #include <oechem.h>
 
@@ -13,8 +13,7 @@
 #include <string>
 #include <tuple>
 
-namespace OEMMPA {
-namespace mcs {
+namespace vallis::chem::mmpa::detail::mcs {
 namespace {
 
 long long absolute_delta(int value) {
@@ -24,22 +23,18 @@ long long absolute_delta(int value) {
 
 McsMatch extract_match_record(const OEChem::OEMatchBase& match) {
     McsMatch record;
-    for (
-        OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_pair =
-            match.GetAtoms();
-        atom_pair;
-        ++atom_pair
-    ) {
+    for (OESystem::OEIter<OEChem::OEMatchPair<OEChem::OEAtomBase>> atom_pair = match.GetAtoms();
+         atom_pair; ++atom_pair) {
         if (atom_pair->pattern == nullptr || atom_pair->target == nullptr) {
             continue;
         }
 
         const unsigned int source_idx = atom_pair->pattern->GetMapIdx() > 0
-            ? atom_pair->pattern->GetMapIdx() - 1
-            : atom_pair->pattern->GetIdx();
+                                            ? atom_pair->pattern->GetMapIdx() - 1
+                                            : atom_pair->pattern->GetIdx();
         const unsigned int target_idx = atom_pair->target->GetMapIdx() > 0
-            ? atom_pair->target->GetMapIdx() - 1
-            : atom_pair->target->GetIdx();
+                                            ? atom_pair->target->GetMapIdx() - 1
+                                            : atom_pair->target->GetIdx();
         record.source_constant_atoms.insert(source_idx);
         record.target_constant_atoms.insert(target_idx);
         record.target_to_source[target_idx] = source_idx;
@@ -53,10 +48,8 @@ McsMatch extract_match_record(const OEChem::OEMatchBase& match) {
 /// region kept it, otherwise the dummy the cut put in its place.
 OEChem::OEAtomBase* resolve_stereo_reference(
     const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
-    const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins,
-    unsigned int bond_end_idx,
-    unsigned int neighbor_idx
-) {
+    const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins, unsigned int bond_end_idx,
+    unsigned int neighbor_idx) {
     const auto clone = clones.find(neighbor_idx);
     if (clone != clones.end()) {
         return clone->second;
@@ -67,12 +60,10 @@ OEChem::OEAtomBase* resolve_stereo_reference(
 
 /// Transfer one double bond's cis/trans descriptor. Returns true once a usable
 /// reference pair has been found and applied.
-bool transfer_one_double_bond(
-    const OEChem::OEBondBase& source_bond,
-    OEChem::OEBondBase& target_bond,
-    const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
-    const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins
-) {
+bool transfer_one_double_bond(const OEChem::OEBondBase& source_bond,
+                              OEChem::OEBondBase& target_bond,
+                              const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
+                              const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins) {
     const unsigned int begin_idx = source_bond.GetBgnIdx();
     const unsigned int end_idx = source_bond.GetEndIdx();
     for (OESystem::OEIter<OEChem::OEAtomBase> begin_nbr = source_bond.GetBgn()->GetAtoms();
@@ -91,10 +82,10 @@ bool transfer_one_double_bond(
             if (value == OEChem::OEBondStereo::Undefined) {
                 continue;
             }
-            OEChem::OEAtomBase* target_begin = resolve_stereo_reference(
-                clones, stand_ins, begin_idx, begin_nbr->GetIdx());
-            OEChem::OEAtomBase* target_end = resolve_stereo_reference(
-                clones, stand_ins, end_idx, end_nbr->GetIdx());
+            OEChem::OEAtomBase* target_begin =
+                resolve_stereo_reference(clones, stand_ins, begin_idx, begin_nbr->GetIdx());
+            OEChem::OEAtomBase* target_end =
+                resolve_stereo_reference(clones, stand_ins, end_idx, end_nbr->GetIdx());
             if (target_begin == nullptr || target_end == nullptr) {
                 continue;
             }
@@ -117,7 +108,7 @@ bool parses_as_smiles(const std::string& smiles) {
     return OEChem::OEParseSmiles(mol, smiles, quiet_options);
 }
 
-}  // namespace
+} // namespace
 
 std::vector<MoleculeRecord> admitted_molecules(const std::vector<MoleculeRecord>& molecules) {
     std::vector<MoleculeRecord> admitted;
@@ -130,31 +121,28 @@ std::vector<MoleculeRecord> admitted_molecules(const std::vector<MoleculeRecord>
     return admitted;
 }
 
-const std::vector<MoleculeRecord>& admitted_under_policy(
-    const std::vector<MoleculeRecord>& records,
-    RingPerceptionPolicy policy,
-    std::vector<MoleculeRecord>& owned
-) {
+const std::vector<MoleculeRecord>& admitted_under_policy(const std::vector<MoleculeRecord>& records,
+                                                         RingPerceptionPolicy policy,
+                                                         std::vector<MoleculeRecord>& owned) {
     if (policy != RingPerceptionPolicy::VALIDATED) {
+        // Every caller passes its own molecules_ member, never a temporary, so
+        // the returned reference outlives the call.
+        // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
         return records;
     }
     owned = admitted_molecules(records);
     return owned;
 }
 
-std::vector<MatchedPair> select_scored_pairs(
-    const std::vector<MatchedPair>& pairs,
-    const QueryOptions& options
-) {
-    if (options.GetScoringOptions().GetMode() == ScoringMode::KeepAll) {
+std::vector<MatchedPair> select_scored_pairs(const std::vector<MatchedPair>& pairs,
+                                             const QueryOptions& options) {
+    if (options.GetScoringOptions().GetMode() == ScoringMode::KEEP_ALL) {
         return pairs;
     }
     std::map<CandidateKey, std::vector<MatchedPair>> candidates_by_group;
     for (const MatchedPair& pair : pairs) {
-        candidates_by_group[CandidateKey{
-            pair.GetConstantSmiles(),
-            pair.GetSourceMoleculeId(),
-            pair.GetTargetMoleculeId()}]
+        candidates_by_group[CandidateKey{pair.GetConstantSmiles(), pair.GetSourceMoleculeId(),
+                                         pair.GetTargetMoleculeId()}]
             .push_back(pair);
     }
     std::vector<MatchedPair> selected;
@@ -171,10 +159,8 @@ bool is_heavy_atom(const OEChem::OEAtomBase* atom) {
     return atom != nullptr && atom->GetAtomicNum() > 1;
 }
 
-unsigned int count_heavy_atoms(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& atom_indices
-) {
+unsigned int count_heavy_atoms(const OEChem::OEMolBase& mol,
+                               const std::set<unsigned int>& atom_indices) {
     unsigned int count = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (atom_indices.count(atom->GetIdx()) != 0 && is_heavy_atom(&*atom)) {
@@ -185,10 +171,8 @@ unsigned int count_heavy_atoms(
     return count;
 }
 
-unsigned int count_heavy_bonds(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& atom_indices
-) {
+unsigned int count_heavy_bonds(const OEChem::OEMolBase& mol,
+                               const std::set<unsigned int>& atom_indices) {
     unsigned int count = 0;
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const bool begin_selected = atom_indices.count(bond->GetBgnIdx()) != 0;
@@ -211,10 +195,8 @@ std::set<unsigned int> all_atom_indices(const OEChem::OEMolBase& mol) {
     return atom_indices;
 }
 
-std::set<unsigned int> invert_atom_selection(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& selected_atoms
-) {
+std::set<unsigned int> invert_atom_selection(const OEChem::OEMolBase& mol,
+                                             const std::set<unsigned int>& selected_atoms) {
     std::set<unsigned int> inverted;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (selected_atoms.count(atom->GetIdx()) == 0) {
@@ -232,12 +214,9 @@ void copy_bond_flags(const OEChem::OEBondBase& source, OEChem::OEBondBase& targe
     target.SetType(source.GetType());
 }
 
-void transfer_bond_stereo(
-    const OEChem::OEMolBase& source,
-    OEChem::OEMolBase& target,
-    const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
-    const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins
-) {
+void transfer_bond_stereo(const OEChem::OEMolBase& source, OEChem::OEMolBase& target,
+                          const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
+                          const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins) {
     for (OESystem::OEIter<OEChem::OEBondBase> bond = source.GetBonds(); bond; ++bond) {
         if (bond->GetOrder() != 2) {
             continue;
@@ -255,12 +234,9 @@ void transfer_bond_stereo(
     }
 }
 
-void transfer_atom_stereo(
-    const OEChem::OEMolBase& source,
-    OEChem::OEMolBase& /*target*/,
-    const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
-    const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins
-) {
+void transfer_atom_stereo(const OEChem::OEMolBase& source, OEChem::OEMolBase& /*target*/,
+                          const std::unordered_map<unsigned int, OEChem::OEAtomBase*>& clones,
+                          const std::map<StandInKey, OEChem::OEAtomBase*>& stand_ins) {
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = source.GetAtoms(); atom; ++atom) {
         const auto clone = clones.find(atom->GetIdx());
         if (clone == clones.end()) {
@@ -293,8 +269,8 @@ void transfer_atom_stereo(
             for (OESystem::OEIter<OEChem::OEAtomBase> nbr = clone->second->GetAtoms(); nbr; ++nbr) {
                 clone_neighbors.push_back(&*nbr);
             }
-            clone->second->SetStereo(
-                clone_neighbors, OEChem::OEAtomStereo::Tetrahedral, OEChem::OEAtomStereo::Undefined);
+            clone->second->SetStereo(clone_neighbors, OEChem::OEAtomStereo::Tetrahedral,
+                                     OEChem::OEAtomStereo::Undefined);
             continue;
         }
 
@@ -307,9 +283,7 @@ void transfer_atom_stereo(
 }
 
 OEChem::OEGraphMol clone_atom_subset_with_original_maps(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& selected_atoms
-) {
+    const OEChem::OEMolBase& mol, const std::set<unsigned int>& selected_atoms) {
     OEChem::OEGraphMol subset;
     std::unordered_map<unsigned int, OEChem::OEAtomBase*> clones;
 
@@ -350,10 +324,8 @@ OEChem::OEGraphMol clone_atom_subset_with_original_maps(
     return subset;
 }
 
-std::vector<Boundary> collect_source_boundaries(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& constant_atoms
-) {
+std::vector<Boundary> collect_source_boundaries(const OEChem::OEMolBase& mol,
+                                                const std::set<unsigned int>& constant_atoms) {
     std::vector<Boundary> boundaries;
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const unsigned int begin_idx = bond->GetBgnIdx();
@@ -372,21 +344,10 @@ std::vector<Boundary> collect_source_boundaries(
         boundaries.push_back(boundary);
     }
 
-    std::sort(
-        boundaries.begin(),
-        boundaries.end(),
-        [](const Boundary& lhs, const Boundary& rhs) {
-            return std::make_tuple(
-                lhs.sort_constant_idx,
-                lhs.variable_atom_idx,
-                lhs.bond_idx
-            ) < std::make_tuple(
-                rhs.sort_constant_idx,
-                rhs.variable_atom_idx,
-                rhs.bond_idx
-            );
-        }
-    );
+    std::sort(boundaries.begin(), boundaries.end(), [](const Boundary& lhs, const Boundary& rhs) {
+        return std::make_tuple(lhs.sort_constant_idx, lhs.variable_atom_idx, lhs.bond_idx) <
+               std::make_tuple(rhs.sort_constant_idx, rhs.variable_atom_idx, rhs.bond_idx);
+    });
 
     for (size_t index = 0; index < boundaries.size(); ++index) {
         boundaries[index].label = static_cast<unsigned int>(index + 1);
@@ -396,10 +357,8 @@ std::vector<Boundary> collect_source_boundaries(
 }
 
 std::vector<Boundary> collect_target_boundaries(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& constant_atoms,
-    const std::unordered_map<unsigned int, unsigned int>& target_to_source
-) {
+    const OEChem::OEMolBase& mol, const std::set<unsigned int>& constant_atoms,
+    const std::unordered_map<unsigned int, unsigned int>& target_to_source) {
     std::vector<Boundary> boundaries;
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const unsigned int begin_idx = bond->GetBgnIdx();
@@ -419,26 +378,15 @@ std::vector<Boundary> collect_target_boundaries(
         // sides the same label order for equivalent MCS attachment points.
         const auto mapped_constant = target_to_source.find(boundary.constant_atom_idx);
         boundary.sort_constant_idx = mapped_constant == target_to_source.end()
-            ? boundary.constant_atom_idx
-            : mapped_constant->second;
+                                         ? boundary.constant_atom_idx
+                                         : mapped_constant->second;
         boundaries.push_back(boundary);
     }
 
-    std::sort(
-        boundaries.begin(),
-        boundaries.end(),
-        [](const Boundary& lhs, const Boundary& rhs) {
-            return std::make_tuple(
-                lhs.sort_constant_idx,
-                lhs.variable_atom_idx,
-                lhs.bond_idx
-            ) < std::make_tuple(
-                rhs.sort_constant_idx,
-                rhs.variable_atom_idx,
-                rhs.bond_idx
-            );
-        }
-    );
+    std::sort(boundaries.begin(), boundaries.end(), [](const Boundary& lhs, const Boundary& rhs) {
+        return std::make_tuple(lhs.sort_constant_idx, lhs.variable_atom_idx, lhs.bond_idx) <
+               std::make_tuple(rhs.sort_constant_idx, rhs.variable_atom_idx, rhs.bond_idx);
+    });
 
     for (size_t index = 0; index < boundaries.size(); ++index) {
         boundaries[index].label = static_cast<unsigned int>(index + 1);
@@ -468,10 +416,8 @@ std::vector<const OEChem::OEAtomBase*> build_atom_index(const OEChem::OEMolBase&
     return index;
 }
 
-const OEChem::OEAtomBase* atom_at(
-    const std::vector<const OEChem::OEAtomBase*>& index,
-    unsigned int idx
-) {
+const OEChem::OEAtomBase* atom_at(const std::vector<const OEChem::OEAtomBase*>& index,
+                                  unsigned int idx) {
     return idx < index.size() ? index[idx] : nullptr;
 }
 
@@ -514,22 +460,19 @@ bool is_single_fragment(const OEChem::OEMolBase& mol, const std::set<unsigned in
     return visited_count == atoms.size();
 }
 
-std::string build_region_smiles(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& selected_atoms,
-    const std::vector<Boundary>& boundaries,
-    bool selected_side_is_constant
-) {
-    return build_region_smiles(mol, selected_atoms, boundaries, selected_side_is_constant, RegionRenderOptions{});
+std::string build_region_smiles(const OEChem::OEMolBase& mol,
+                                const std::set<unsigned int>& selected_atoms,
+                                const std::vector<Boundary>& boundaries,
+                                bool selected_side_is_constant) {
+    return build_region_smiles(mol, selected_atoms, boundaries, selected_side_is_constant,
+                               RegionRenderOptions{});
 }
 
-std::string build_region_smiles(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& selected_atoms,
-    const std::vector<Boundary>& boundaries,
-    bool selected_side_is_constant,
-    const RegionRenderOptions& render_options
-) {
+std::string build_region_smiles(const OEChem::OEMolBase& mol,
+                                const std::set<unsigned int>& selected_atoms,
+                                const std::vector<Boundary>& boundaries,
+                                bool selected_side_is_constant,
+                                const RegionRenderOptions& render_options) {
     OEChem::OEGraphMol region;
     std::unordered_map<unsigned int, OEChem::OEAtomBase*> clones;
 
@@ -563,12 +506,10 @@ std::string build_region_smiles(
 
     std::map<StandInKey, OEChem::OEAtomBase*> stand_ins;
     for (const Boundary& boundary : boundaries) {
-        const unsigned int selected_atom_idx = selected_side_is_constant
-            ? boundary.constant_atom_idx
-            : boundary.variable_atom_idx;
-        const unsigned int removed_atom_idx = selected_side_is_constant
-            ? boundary.variable_atom_idx
-            : boundary.constant_atom_idx;
+        const unsigned int selected_atom_idx =
+            selected_side_is_constant ? boundary.constant_atom_idx : boundary.variable_atom_idx;
+        const unsigned int removed_atom_idx =
+            selected_side_is_constant ? boundary.variable_atom_idx : boundary.constant_atom_idx;
         const auto selected_atom = clones.find(selected_atom_idx);
         if (selected_atom == clones.end()) {
             continue;
@@ -595,12 +536,9 @@ std::string build_region_smiles(
 }
 
 std::string render_mapped_region_with_explicit_h(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& atoms,
-    const std::vector<Boundary>& boundaries,
-    bool selected_side_is_constant,
-    const std::unordered_map<unsigned int, unsigned int>& atom_map_indices
-) {
+    const OEChem::OEMolBase& mol, const std::set<unsigned int>& atoms,
+    const std::vector<Boundary>& boundaries, bool selected_side_is_constant,
+    const std::unordered_map<unsigned int, unsigned int>& atom_map_indices) {
     OEChem::OEGraphMol region;
     std::unordered_map<unsigned int, OEChem::OEAtomBase*> clones;
 
@@ -641,12 +579,10 @@ std::string render_mapped_region_with_explicit_h(
 
     std::map<StandInKey, OEChem::OEAtomBase*> stand_ins;
     for (const Boundary& boundary : boundaries) {
-        const unsigned int selected_atom_idx = selected_side_is_constant
-            ? boundary.constant_atom_idx
-            : boundary.variable_atom_idx;
-        const unsigned int removed_atom_idx = selected_side_is_constant
-            ? boundary.variable_atom_idx
-            : boundary.constant_atom_idx;
+        const unsigned int selected_atom_idx =
+            selected_side_is_constant ? boundary.constant_atom_idx : boundary.variable_atom_idx;
+        const unsigned int removed_atom_idx =
+            selected_side_is_constant ? boundary.variable_atom_idx : boundary.constant_atom_idx;
         const auto selected_atom = clones.find(selected_atom_idx);
         if (selected_atom == clones.end()) {
             continue;
@@ -672,13 +608,9 @@ std::string render_mapped_region_with_explicit_h(
     return render_fragment_smiles(region, true);
 }
 
-bool find_mcs_match(
-    const OEChem::OEMolBase& source_mol,
-    const OEChem::OEMolBase& target_mol,
-    const std::set<unsigned int>& source_candidates,
-    const std::set<unsigned int>& target_candidates,
-    McsMatch& record
-) {
+bool find_mcs_match(const OEChem::OEMolBase& source_mol, const OEChem::OEMolBase& target_mol,
+                    const std::set<unsigned int>& source_candidates,
+                    const std::set<unsigned int>& target_candidates, McsMatch& record) {
     const OEChem::OEGraphMol source_subset =
         clone_atom_subset_with_original_maps(source_mol, source_candidates);
     const OEChem::OEGraphMol target_subset =
@@ -690,8 +622,7 @@ bool find_mcs_match(
     OEChem::OEMCSSearch search(OEChem::OEMCSType::Exhaustive);
     const unsigned int atom_expr =
         OEChem::OEExprOpts::AtomicNumber | OEChem::OEExprOpts::Aromaticity;
-    const unsigned int bond_expr =
-        OEChem::OEExprOpts::BondOrder | OEChem::OEExprOpts::Aromaticity;
+    const unsigned int bond_expr = OEChem::OEExprOpts::BondOrder | OEChem::OEExprOpts::Aromaticity;
     OEChem::OEMCSMaxAtomsCompleteCycles mcs_func;
 
     if (!search.Init(source_subset, atom_expr, bond_expr)) {
@@ -712,15 +643,12 @@ bool find_mcs_match(
     bool have_record = false;
     for (; matches; ++matches) {
         McsMatch candidate = extract_match_record(*matches);
-        if (candidate.source_constant_atoms.empty()
-            || candidate.target_constant_atoms.empty()) {
+        if (candidate.source_constant_atoms.empty() || candidate.target_constant_atoms.empty()) {
             continue;
         }
         // Convert the unordered mapping to a sorted vector for deterministic comparison.
         std::vector<std::pair<unsigned int, unsigned int>> candidate_mapping(
-            candidate.target_to_source.begin(),
-            candidate.target_to_source.end()
-        );
+            candidate.target_to_source.begin(), candidate.target_to_source.end());
         std::sort(candidate_mapping.begin(), candidate_mapping.end());
 
         if (!have_record) {
@@ -728,21 +656,13 @@ bool find_mcs_match(
             have_record = true;
         } else {
             std::vector<std::pair<unsigned int, unsigned int>> record_mapping(
-                record.target_to_source.begin(),
-                record.target_to_source.end()
-            );
+                record.target_to_source.begin(), record.target_to_source.end());
             std::sort(record_mapping.begin(), record_mapping.end());
 
-            if (std::tie(
-                    candidate.source_constant_atoms,
-                    candidate.target_constant_atoms,
-                    candidate_mapping
-                )
-                    < std::tie(
-                        record.source_constant_atoms,
-                        record.target_constant_atoms,
-                        record_mapping
-                    )) {
+            if (std::tie(candidate.source_constant_atoms, candidate.target_constant_atoms,
+                         candidate_mapping) < std::tie(record.source_constant_atoms,
+                                                       record.target_constant_atoms,
+                                                       record_mapping)) {
                 record = std::move(candidate);
             }
         }
@@ -750,23 +670,16 @@ bool find_mcs_match(
     return have_record;
 }
 
-McsMatch find_disconnected_mcs_match(
-    const OEChem::OEMolBase& source_mol,
-    const OEChem::OEMolBase& target_mol
-) {
+McsMatch find_disconnected_mcs_match(const OEChem::OEMolBase& source_mol,
+                                     const OEChem::OEMolBase& target_mol) {
     std::set<unsigned int> source_candidates = all_atom_indices(source_mol);
     std::set<unsigned int> target_candidates = all_atom_indices(target_mol);
     McsMatch aggregate;
 
     while (!source_candidates.empty() && !target_candidates.empty()) {
         McsMatch component;
-        if (!find_mcs_match(
-            source_mol,
-            target_mol,
-            source_candidates,
-            target_candidates,
-            component
-        )) {
+        if (!find_mcs_match(source_mol, target_mol, source_candidates, target_candidates,
+                            component)) {
             break;
         }
 
@@ -786,58 +699,38 @@ McsMatch find_disconnected_mcs_match(
             aggregate.target_constant_atoms.insert(atom_idx);
             target_candidates.erase(atom_idx);
         }
-        aggregate.target_to_source.insert(
-            component.target_to_source.begin(),
-            component.target_to_source.end()
-        );
+        aggregate.target_to_source.insert(component.target_to_source.begin(),
+                                          component.target_to_source.end());
     }
 
     return aggregate;
 }
 
 bool compare_pairs(const MatchedPair& lhs, const MatchedPair& rhs) {
-    return std::make_tuple(
-        lhs.GetConstantSmiles(),
-        lhs.GetSourceMoleculeId(),
-        lhs.GetTargetMoleculeId(),
-        lhs.GetTransformSmiles(),
-        lhs.GetSourceVariableSmiles(),
-        lhs.GetTargetVariableSmiles(),
-        lhs.GetCutCount(),
-        lhs.GetHeavyAtomDelta(),
-        lhs.GetHeavyBondDelta()
-    ) < std::make_tuple(
-        rhs.GetConstantSmiles(),
-        rhs.GetSourceMoleculeId(),
-        rhs.GetTargetMoleculeId(),
-        rhs.GetTransformSmiles(),
-        rhs.GetSourceVariableSmiles(),
-        rhs.GetTargetVariableSmiles(),
-        rhs.GetCutCount(),
-        rhs.GetHeavyAtomDelta(),
-        rhs.GetHeavyBondDelta()
-    );
+    return std::make_tuple(lhs.GetConstantSmiles(), lhs.GetSourceMoleculeId(),
+                           lhs.GetTargetMoleculeId(), lhs.GetTransformSmiles(),
+                           lhs.GetSourceVariableSmiles(), lhs.GetTargetVariableSmiles(),
+                           lhs.GetCutCount(), lhs.GetHeavyAtomDelta(), lhs.GetHeavyBondDelta()) <
+           std::make_tuple(rhs.GetConstantSmiles(), rhs.GetSourceMoleculeId(),
+                           rhs.GetTargetMoleculeId(), rhs.GetTransformSmiles(),
+                           rhs.GetSourceVariableSmiles(), rhs.GetTargetVariableSmiles(),
+                           rhs.GetCutCount(), rhs.GetHeavyAtomDelta(), rhs.GetHeavyBondDelta());
 }
 
-bool passes_atom_delta_filters(
-    const MatchedPair& pair,
-    unsigned int source_molecule_heavy_atoms,
-    unsigned int target_molecule_heavy_atoms,
-    const QueryOptions& options
-) {
+bool passes_atom_delta_filters(const MatchedPair& pair, unsigned int source_molecule_heavy_atoms,
+                               unsigned int target_molecule_heavy_atoms,
+                               const QueryOptions& options) {
     const long long abs_atom_delta = absolute_delta(pair.GetHeavyAtomDelta());
-    if (
-        options.GetMaxHeavyAtomChange() >= 0 &&
-        abs_atom_delta > options.GetMaxHeavyAtomChange()
-    ) {
+    if (options.GetMaxHeavyAtomChange() >= 0 && abs_atom_delta > options.GetMaxHeavyAtomChange()) {
         return false;
     }
 
     if (options.GetMaxRelativeHeavyAtomChange() >= 0.0) {
-        const double relative_change = source_molecule_heavy_atoms == 0
-            ? (abs_atom_delta == 0 ? 0.0 : std::numeric_limits<double>::infinity())
-            : static_cast<double>(abs_atom_delta) /
-                static_cast<double>(source_molecule_heavy_atoms);
+        const double relative_change =
+            source_molecule_heavy_atoms == 0
+                ? (abs_atom_delta == 0 ? 0.0 : std::numeric_limits<double>::infinity())
+                : static_cast<double>(abs_atom_delta) /
+                      static_cast<double>(source_molecule_heavy_atoms);
         if (relative_change > options.GetMaxRelativeHeavyAtomChange()) {
             return false;
         }
@@ -854,88 +747,60 @@ bool passes_atom_delta_filters(
     // variable fragment with zero heavy atoms" -- that would exempt more than
     // the reference does -- and it is per side, so the heavy side of a hydrogen
     // pair is still gated.
-    if (
-        pair.GetSourceVariableSmiles() != kHydrogenVariableSmiles &&
-        !options.AllowsVariableFragment(
-            pair.GetSourceVariableHeavyAtoms(), source_molecule_heavy_atoms)
-    ) {
+    if (pair.GetSourceVariableSmiles() != HYDROGEN_VARIABLE_SMILES &&
+        !options.AllowsVariableFragment(pair.GetSourceVariableHeavyAtoms(),
+                                        source_molecule_heavy_atoms)) {
         return false;
     }
-    if (
-        pair.GetTargetVariableSmiles() != kHydrogenVariableSmiles &&
-        !options.AllowsVariableFragment(
-            pair.GetTargetVariableHeavyAtoms(), target_molecule_heavy_atoms)
-    ) {
+    if (pair.GetTargetVariableSmiles() != HYDROGEN_VARIABLE_SMILES &&
+        !options.AllowsVariableFragment(pair.GetTargetVariableHeavyAtoms(),
+                                        target_molecule_heavy_atoms)) {
         return false;
     }
 
     return true;
 }
 
-bool wizepairz_mcs_passes_threshold(
-    unsigned int mcs_size,
-    unsigned int source_heavy,
-    unsigned int target_heavy,
-    double fraction
-) {
+bool wizepairz_mcs_passes_threshold(unsigned int mcs_size, unsigned int source_heavy,
+                                    unsigned int target_heavy, double fraction) {
     const unsigned int larger = std::max(source_heavy, target_heavy);
-    const auto cutoff = static_cast<unsigned int>(
-        std::floor(fraction * static_cast<double>(larger)));
+    const auto cutoff =
+        static_cast<unsigned int>(std::floor(fraction * static_cast<double>(larger)));
     return mcs_size >= cutoff;
 }
 
-bool wizepairz_bound_passes_threshold(
-    unsigned int source_heavy,
-    unsigned int target_heavy,
-    double fraction
-) {
+bool wizepairz_bound_passes_threshold(unsigned int source_heavy, unsigned int target_heavy,
+                                      double fraction) {
     // Expressed as the post-MCS test applied to the largest achievable MCS
     // rather than as an independent inequality: any re-derivation could round
     // differently at a floor() boundary and start rejecting candidates the
     // post-MCS test would have kept.
-    return wizepairz_mcs_passes_threshold(
-        std::min(source_heavy, target_heavy), source_heavy, target_heavy, fraction);
+    return wizepairz_mcs_passes_threshold(std::min(source_heavy, target_heavy), source_heavy,
+                                          target_heavy, fraction);
 }
 
-MatchedPair make_matched_pair(
-    const MoleculeRecord& source_record,
-    const MoleculeRecord& target_record,
-    const std::string& constant_smiles,
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles,
-    unsigned int source_variable_heavy_atoms,
-    unsigned int target_variable_heavy_atoms,
-    unsigned int cut_count,
-    int heavy_atom_delta,
-    int heavy_bond_delta
-) {
-    MatchedPair pair(
-        source_record.GetInternalId(),
-        target_record.GetInternalId(),
-        source_record.GetExternalId(),
-        target_record.GetExternalId(),
-        source_record.GetCanonicalSmiles(),
-        target_record.GetCanonicalSmiles(),
-        constant_smiles,
-        source_variable_smiles,
-        target_variable_smiles,
-        cut_count,
-        heavy_atom_delta,
-        heavy_bond_delta
-    );
+MatchedPair make_matched_pair(const MoleculeRecord& source_record,
+                              const MoleculeRecord& target_record,
+                              const std::string& constant_smiles,
+                              const std::string& source_variable_smiles,
+                              const std::string& target_variable_smiles,
+                              unsigned int source_variable_heavy_atoms,
+                              unsigned int target_variable_heavy_atoms, unsigned int cut_count,
+                              int heavy_atom_delta, int heavy_bond_delta) {
+    MatchedPair pair(source_record.GetInternalId(), target_record.GetInternalId(),
+                     source_record.GetExternalId(), target_record.GetExternalId(),
+                     source_record.GetCanonicalSmiles(), target_record.GetCanonicalSmiles(),
+                     constant_smiles, source_variable_smiles, target_variable_smiles, cut_count,
+                     heavy_atom_delta, heavy_bond_delta);
     pair.SetVariableHeavyAtomCounts(source_variable_heavy_atoms, target_variable_heavy_atoms);
     return pair;
 }
 
-bool fragments_parse_as_smiles(
-    const std::string& constant_smiles,
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles
-) {
-    return parses_as_smiles(constant_smiles) &&
-        parses_as_smiles(source_variable_smiles) &&
-        parses_as_smiles(target_variable_smiles);
+bool fragments_parse_as_smiles(const std::string& constant_smiles,
+                               const std::string& source_variable_smiles,
+                               const std::string& target_variable_smiles) {
+    return parses_as_smiles(constant_smiles) && parses_as_smiles(source_variable_smiles) &&
+           parses_as_smiles(target_variable_smiles);
 }
 
-}  // namespace mcs
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::detail::mcs

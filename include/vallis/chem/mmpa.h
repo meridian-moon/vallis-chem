@@ -1,57 +1,64 @@
-#ifndef OEMMPA_H
-#define OEMMPA_H
+/**
+ * @file mmpa.h
+ * @brief Umbrella header for vallis-chem's mmpa module.
+ *
+ * Include this header to access matched molecular pair analysis: molecule
+ * records, fragmentation, the analysis methods, pair and transform queries,
+ * statistics and series. The DuckDB store is a separate library
+ * (libvallis_chem_mmpa_store) and its header is not included here.
+ *
+ * @code
+ * #include <vallis/chem/mmpa.h>
+ *
+ * vallis::chem::mmpa::Analyzer analyzer;
+ * analyzer.AddMolecule("Cc1ccccc1", "toluene");
+ * analyzer.AddMolecule("Oc1ccccc1", "phenol");
+ * analyzer.Analyze();
+ * @endcode
+ */
 
-// Version information
-#define OEMMPA_VERSION_MAJOR 6
-#define OEMMPA_VERSION_MINOR 0
-#define OEMMPA_VERSION_PATCH 0
+#ifndef VALLIS_MMPA_H
+#define VALLIS_MMPA_H
 
-#include "oemmpa/AnalysisMethod.h"
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/DatabaseSummary.h"
-#include "oemmpa/DMCSSMethod.h"
-#if OEMMPA_HAS_DUCKDB
-#include "oemmpa/DuckDBStore.h"
-#endif
-#include "oemmpa/EnvironmentFingerprint.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/Fragmentation.h"
-#include "oemmpa/FragmentationMethod.h"
-#include "oemmpa/FragmentationSettings.h"
-#include "oemmpa/FragmentationStrategy.h"
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/LoadReport.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MemoryIndex.h"
-#include "oemmpa/MoleculeRecord.h"
-#if OEMMPA_HAS_OEMEDCHEM
-#include "oemmpa/OEMedChemMethod.h"
-#endif
-#include "oemmpa/PairScoring.h"
-#include "oemmpa/QueryEnvironment.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/RingPerception.h"
-#include "oemmpa/RuleEnvironmentStatistics.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/SeriesQuery.h"
-#include "oemmpa/Statistics.h"
-#include "oemmpa/Transform.h"
-#include "oemmpa/TransformApplication.h"
+// mmpa shares libvallis_chem's version macros (VALLIS_CHEM_VERSION_*).
+#include "vallis/chem/io/version.h"
 
-#include <oechem.h>
+/**
+ * @namespace vallis::chem::mmpa
+ * @brief Matched molecular pair analysis.
+ */
 
-namespace OEMMPA {
+/**
+ * @namespace vallis::chem::mmpa::detail
+ * @brief Implementation helpers; shipped in the SDK but not stable API.
+ */
 
-/// \brief Calculate the molecular weight of a molecule.
-///
-/// Passes the molecule natively from Python to C++ via SWIG typemaps,
-/// then delegates to OEChem's OECalculateMolecularWeight.
-///
-/// \param mol Reference to an OEMolBase object.
-/// \returns Molecular weight in Daltons.
-double calculate_molecular_weight(const OEChem::OEMolBase& mol);
+#include "vallis/chem/mmpa/analysis_method.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/database_summary.h"
+#include "vallis/chem/mmpa/dmcss_method.h"
+#include "vallis/chem/mmpa/environment_fingerprint.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/fragmentation.h"
+#include "vallis/chem/mmpa/fragmentation_method.h"
+#include "vallis/chem/mmpa/fragmentation_settings.h"
+#include "vallis/chem/mmpa/fragmentation_strategy.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/load_report.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/memory_index.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/oe_med_chem_method.h"
+#include "vallis/chem/mmpa/pair_scoring.h"
+#include "vallis/chem/mmpa/query_environment.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/ring_perception.h"
+#include "vallis/chem/mmpa/rule_environment_statistics.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/series_query.h"
+#include "vallis/chem/mmpa/statistics.h"
+#include "vallis/chem/mmpa/transform.h"
+#include "vallis/chem/mmpa/transform_application.h"
 
-} // namespace OEMMPA
-
-#endif // OEMMPA_H
+#endif // VALLIS_MMPA_H

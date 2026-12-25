@@ -7,7 +7,9 @@
 
 #include <oechem.h>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
+
+namespace detail {
 
 /// \brief Whether `mol` carries any specified tetrahedral or cis/trans stereo.
 ///
@@ -26,7 +28,7 @@ bool has_specified_stereo(const OEChem::OEMolBase& mol);
 /// Two independent questions have to be answered yes. OEChem's perception must
 /// find the substituents distinguishable, and the atom's valence shape must be
 /// one that can carry tetrahedral chirality at all. The second is RDKit's
-/// ``Code/GraphMol/Chirality.cpp::isAtomPotentialChiralCenter``, which OEMMPA
+/// ``Code/GraphMol/Chirality.cpp::isAtomPotentialChiralCenter``, which mmpa
 /// reaches through mmpdb's transcription of it in
 /// ``mmpdblib/fragment_algorithm.py:203-238``: the total degree must be 3 or 4,
 /// and then four substituents always qualify, three qualify when exactly one
@@ -70,7 +72,7 @@ struct StereoCleanupContext {
     std::vector<unsigned int> ring_systems;
     /// Bridgehead flag per atom index, from find_bridgeheads(): RDKit's
     /// ``QueryOps.cpp::queryIsAtomBridgehead`` evaluated over the symmetrized
-    /// SSSR that oemmpa/RingPerception.h carries from RDKit. All false when no
+    /// SSSR that vallis/chem/mmpa/ring_perception.h carries from RDKit. All false when no
     /// tagged nitrogen is present, because only the nitrogen clauses ask and
     /// ring perception is the most expensive step here.
     std::vector<bool> bridgeheads;
@@ -124,10 +126,8 @@ StereoCleanupContext build_stereo_cleanup_context(const OEChem::OEMolBase& mol);
 /// \returns true when the tag survives cleanup.
 /// \throws FragmentationError If OEChem reports fewer hydrogens on `atom` than
 ///         it has isotope-labelled hydrogen neighbours.
-bool rdkit_keeps_tetrahedral_tag(
-    const OEChem::OEAtomBase& atom,
-    const StereoCleanupContext& context
-);
+bool rdkit_keeps_tetrahedral_tag(const OEChem::OEAtomBase& atom,
+                                 const StereoCleanupContext& context);
 
 /// \brief Whether a specified tetrahedral tag on `atom` is half of a ring pair.
 ///
@@ -174,10 +174,7 @@ bool has_dependent_ring_stereo(const OEChem::OEAtomBase& atom);
 ///        single-argument overload.
 /// \param context The context built from `atom`'s parent.
 /// \returns true when the tag survives as one half of a dependent pair.
-bool has_dependent_ring_stereo(
-    const OEChem::OEAtomBase& atom,
-    const StereoCleanupContext& context
-);
+bool has_dependent_ring_stereo(const OEChem::OEAtomBase& atom, const StereoCleanupContext& context);
 
 /// \brief Zero a molecule's attachment map indices for the length of a scope.
 ///
@@ -229,6 +226,8 @@ private:
 ///         molecule should, rather than render it with the tag left alone.
 void clear_fragmentation_invalidated_stereo(OEChem::OEMolBase& mol);
 
+} // namespace detail
+
 /// \brief Render a fragment as isomeric, attachment-mapped canonical SMILES.
 ///
 /// Runs clear_fragmentation_invalidated_stereo() first, then renders with atom
@@ -244,6 +243,8 @@ void clear_fragmentation_invalidated_stereo(OEChem::OEMolBase& mol);
 /// \throws RingPerceptionError Propagated from the cleanup pass, for a structure
 ///         RDKit itself refuses to perceive; `mol` keeps its map indices.
 std::string render_fragment_smiles(OEChem::OEMolBase& mol, bool explicit_hydrogens = false);
+
+namespace detail {
 
 /// \brief Reorder atoms so rendering a multi-cut fragment is stable under label permutation.
 ///
@@ -296,8 +297,9 @@ bool capture_tetrahedral_parity(OEChem::OEAtomBase& atom, TetrahedralParity& par
 /// \returns false when `translate` returns null for any neighbour or when OEChem
 ///          rejects the assignment; true otherwise.
 bool assert_tetrahedral_parity(
-    const TetrahedralParity& parity,
-    OEChem::OEAtomBase& target,
+    const TetrahedralParity& parity, OEChem::OEAtomBase& target,
     const std::function<OEChem::OEAtomBase*(OEChem::OEAtomBase&)>& translate);
 
-}  // namespace OEMMPA
+} // namespace detail
+
+} // namespace vallis::chem::mmpa

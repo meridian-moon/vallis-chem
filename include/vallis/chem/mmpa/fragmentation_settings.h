@@ -1,14 +1,14 @@
-#ifndef OEMMPA_FRAGMENTATION_SETTINGS_H
-#define OEMMPA_FRAGMENTATION_SETTINGS_H
+#ifndef VALLIS_MMPA_FRAGMENTATION_SETTINGS_H
+#define VALLIS_MMPA_FRAGMENTATION_SETTINGS_H
 
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
 #include <optional>
 #include <string>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Every fragmentation option an analyzer applies, in a form a store can record.
 ///
@@ -43,9 +43,7 @@ FragmentationSettings default_fragmentation_settings();
 ///        default strategy. The strategy has no getter, so the caller that set
 ///        it supplies it.
 FragmentationSettings capture_fragmentation_settings(
-    const Fragmenter& fragmenter,
-    std::optional<std::vector<std::string>> cut_smarts
-);
+    const Fragmenter& fragmenter, std::optional<std::vector<std::string>> cut_smarts);
 
 /// \brief Build a fragmenter configured exactly as the settings say.
 ///
@@ -68,6 +66,6 @@ Fragmenter make_fragmenter(const FragmentationSettings& settings);
 /// json.dumps's \\u-escaped bytes.
 std::string fragment_options_json(const FragmentationSettings& settings);
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_FRAGMENTATION_SETTINGS_H
+#endif // VALLIS_MMPA_FRAGMENTATION_SETTINGS_H

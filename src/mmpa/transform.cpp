@@ -1,24 +1,21 @@
-#include "oemmpa/Transform.h"
+#include "vallis/chem/mmpa/transform.h"
 
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
 
 #include <algorithm>
 #include <unordered_map>
 #include <utility>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
-Transform::Transform(const std::string& transform_smiles)
-    : transform_smiles_(transform_smiles) {}
+Transform::Transform(const std::string& transform_smiles) : transform_smiles_(transform_smiles) {}
 
 void Transform::ValidateTransformSmiles(const MatchedPair& pair) {
     if (pairs_.empty() && transform_smiles_.empty()) {
         transform_smiles_ = pair.GetTransformSmiles();
     } else if (pair.GetTransformSmiles() != transform_smiles_) {
-        throw AnalysisStateError(
-            "matched pair transform does not match transform group: " +
-            pair.GetTransformSmiles() + " != " + transform_smiles_
-        );
+        throw AnalysisStateError("matched pair transform does not match transform group: " +
+                                 pair.GetTransformSmiles() + " != " + transform_smiles_);
     }
 }
 
@@ -34,17 +31,15 @@ void Transform::AddPair(MatchedPair&& pair) {
     pairs_.push_back(std::move(pair));
 }
 
-const std::string& Transform::GetTransformSmiles() const {
-    return transform_smiles_;
-}
+const std::string& Transform::GetTransformSmiles() const { return transform_smiles_; }
 
 unsigned int Transform::GetEvidenceCount() const {
     return static_cast<unsigned int>(pairs_.size());
 }
 
-const std::vector<MatchedPair>& Transform::GetPairs() const {
-    return pairs_;
-}
+const std::vector<MatchedPair>& Transform::GetPairs() const { return pairs_; }
+
+namespace detail {
 
 std::vector<Transform> build_transforms(std::vector<MatchedPair> pairs) {
     // unordered_map: the previous std::map paid an ordered insert per pair only
@@ -58,8 +53,8 @@ std::vector<Transform> build_transforms(std::vector<MatchedPair> pairs) {
         const std::string transform_smiles = pair.GetTransformSmiles();
         auto iter = transforms_by_smiles.find(transform_smiles);
         if (iter == transforms_by_smiles.end()) {
-            iter = transforms_by_smiles.emplace(transform_smiles, Transform(transform_smiles))
-                       .first;
+            iter =
+                transforms_by_smiles.emplace(transform_smiles, Transform(transform_smiles)).first;
         }
         iter->second.AddPair(std::move(pair));
     }
@@ -69,13 +64,12 @@ std::vector<Transform> build_transforms(std::vector<MatchedPair> pairs) {
     for (auto& entry : transforms_by_smiles) {
         transforms.push_back(std::move(entry.second));
     }
-    std::sort(
-        transforms.begin(),
-        transforms.end(),
-        [](const Transform& lhs, const Transform& rhs) {
-            return lhs.GetTransformSmiles() < rhs.GetTransformSmiles();
-        });
+    std::sort(transforms.begin(), transforms.end(), [](const Transform& lhs, const Transform& rhs) {
+        return lhs.GetTransformSmiles() < rhs.GetTransformSmiles();
+    });
     return transforms;
 }
 
-}  // namespace OEMMPA
+} // namespace detail
+
+} // namespace vallis::chem::mmpa

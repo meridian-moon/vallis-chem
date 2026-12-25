@@ -1,32 +1,22 @@
-#ifndef OEMMPA_DATABASE_SUMMARY_H
-#define OEMMPA_DATABASE_SUMMARY_H
+#ifndef VALLIS_MMPA_DATABASE_SUMMARY_H
+#define VALLIS_MMPA_DATABASE_SUMMARY_H
 
 #include <cstdint>
 #include <string>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 class DatabaseSummary {
 public:
     DatabaseSummary() = default;
-    DatabaseSummary(
-        std::uint64_t num_compounds,
-        std::uint64_t num_rules,
-        std::uint64_t num_pairs,
-        std::uint64_t num_rule_environments,
-        std::uint64_t num_rule_environment_statistics
-    );
+    DatabaseSummary(std::uint64_t num_compounds, std::uint64_t num_rules, std::uint64_t num_pairs,
+                    std::uint64_t num_rule_environments,
+                    std::uint64_t num_rule_environment_statistics);
 
-    DatabaseSummary(
-        std::uint64_t num_compounds,
-        std::uint64_t num_rules,
-        std::uint64_t num_pairs,
-        std::uint64_t num_rule_environments,
-        std::uint64_t num_rule_environment_statistics,
-        std::uint64_t num_series,
-        std::uint64_t num_series_members,
-        std::string series_source
-    );
+    DatabaseSummary(std::uint64_t num_compounds, std::uint64_t num_rules, std::uint64_t num_pairs,
+                    std::uint64_t num_rule_environments,
+                    std::uint64_t num_rule_environment_statistics, std::uint64_t num_series,
+                    std::uint64_t num_series_members, std::string series_source);
 
     /// \param num_compounds Compound rows.
     /// \param num_rules Rule rows.
@@ -37,17 +27,11 @@ public:
     /// \param num_series_members Observed (label 'none') series_member rows.
     /// \param num_series_variant_members Up-enumerated series_member rows.
     /// \param series_source The store's series source; see GetSeriesSource.
-    DatabaseSummary(
-        std::uint64_t num_compounds,
-        std::uint64_t num_rules,
-        std::uint64_t num_pairs,
-        std::uint64_t num_rule_environments,
-        std::uint64_t num_rule_environment_statistics,
-        std::uint64_t num_series,
-        std::uint64_t num_series_members,
-        std::uint64_t num_series_variant_members,
-        std::string series_source
-    );
+    DatabaseSummary(std::uint64_t num_compounds, std::uint64_t num_rules, std::uint64_t num_pairs,
+                    std::uint64_t num_rule_environments,
+                    std::uint64_t num_rule_environment_statistics, std::uint64_t num_series,
+                    std::uint64_t num_series_members, std::uint64_t num_series_variant_members,
+                    std::string series_source);
 
     std::uint64_t GetNumCompounds() const;
     std::uint64_t GetNumRules() const;
@@ -76,6 +60,6 @@ private:
     std::string series_source_ = "not-computed";
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_DATABASE_SUMMARY_H
+#endif // VALLIS_MMPA_DATABASE_SUMMARY_H

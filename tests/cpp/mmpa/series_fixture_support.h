@@ -10,22 +10,24 @@
 /// the fragmenter up-enumerates it, and the two specified compounds form the
 /// stereo-constant series the guesses can join.
 
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/Series.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/series.h"
 
 #include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 /// \brief (SMILES, external id) of the fixture, in the order that gives
 /// internal ids 1 (iso), 2 (rac-OH), 3 (R-OH) and 4 (R-NH2).
 inline const std::vector<std::pair<std::string, std::string>>& CreatedStereocentreMolecules() {
     static const std::vector<std::pair<std::string, std::string>> molecules = {
-        {"CC(C)CC", "iso"}, {"CC(O)CC", "rac-OH"}, {"C[C@H](O)CC", "R-OH"}, {"C[C@H](N)CC", "R-NH2"},
+        {"CC(C)CC", "iso"},
+        {"CC(O)CC", "rac-OH"},
+        {"C[C@H](O)CC", "R-OH"},
+        {"C[C@H](N)CC", "R-NH2"},
     };
     return molecules;
 }
@@ -47,7 +49,7 @@ inline std::size_t CountVariantRows(const std::vector<Series>& series) {
     for (const Series& entry : series) {
         for (const SeriesMember& member : entry.GetMembers()) {
             for (const Fragmentation::EnumerationLabel label : member.GetEnumerationLabels()) {
-                rows += label == Fragmentation::EnumerationLabel::None ? 0U : 1U;
+                rows += label == Fragmentation::EnumerationLabel::NONE ? 0U : 1U;
             }
         }
     }
@@ -60,5 +62,4 @@ inline std::size_t CountVariantRows(const std::vector<Series>& series) {
 inline constexpr const char* DEFAULT_FRAGMENT_OPTIONS_JSON =
     R"json({"cut_smarts":null,"max_cut_bonds":20,"max_cuts":3,"max_heavy_atoms":null,"max_rotatable_bonds":null,"max_up_enumerations":1000,"min_cuts":1,"ring_perception":"consulted","rotatable_smarts":"[!$([NH]!@C(=O))&!D1&!$(*#*)]-&!@[!$([NH]!@C(=O))&!D1&!$(*#*)]"})json";
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

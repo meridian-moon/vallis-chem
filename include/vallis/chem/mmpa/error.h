@@ -1,39 +1,34 @@
-#ifndef OEMMPA_ERROR_H
-#define OEMMPA_ERROR_H
+#ifndef VALLIS_MMPA_ERROR_H
+#define VALLIS_MMPA_ERROR_H
 
 #include <stdexcept>
 #include <string>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
-class OEMMPAError : public std::runtime_error {
+class MMPAError : public std::runtime_error {
 public:
-    explicit OEMMPAError(const std::string& message)
-        : std::runtime_error(message) {}
+    explicit MMPAError(const std::string& message) : std::runtime_error(message) {}
 };
 
-class InvalidMoleculeError : public OEMMPAError {
+class InvalidMoleculeError : public MMPAError {
 public:
-    explicit InvalidMoleculeError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit InvalidMoleculeError(const std::string& message) : MMPAError(message) {}
 };
 
-class DuplicateIdError : public OEMMPAError {
+class DuplicateIdError : public MMPAError {
 public:
-    explicit DuplicateIdError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit DuplicateIdError(const std::string& message) : MMPAError(message) {}
 };
 
-class MissingPropertyError : public OEMMPAError {
+class MissingPropertyError : public MMPAError {
 public:
-    explicit MissingPropertyError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit MissingPropertyError(const std::string& message) : MMPAError(message) {}
 };
 
-class FragmentationError : public OEMMPAError {
+class FragmentationError : public MMPAError {
 public:
-    explicit FragmentationError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit FragmentationError(const std::string& message) : MMPAError(message) {}
 };
 
 // Ring perception gave up, as RDKit's own findSSSR does on the same structure.
@@ -42,34 +37,29 @@ public:
 // because the callers that can skip the molecule outright do exactly that.
 class RingPerceptionError : public FragmentationError {
 public:
-    explicit RingPerceptionError(const std::string& message)
-        : FragmentationError(message) {}
+    explicit RingPerceptionError(const std::string& message) : FragmentationError(message) {}
 };
 
-class EnvironmentFingerprintError : public OEMMPAError {
+class EnvironmentFingerprintError : public MMPAError {
 public:
-    explicit EnvironmentFingerprintError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit EnvironmentFingerprintError(const std::string& message) : MMPAError(message) {}
 };
 
-class InvalidQueryError : public OEMMPAError {
+class InvalidQueryError : public MMPAError {
 public:
-    explicit InvalidQueryError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit InvalidQueryError(const std::string& message) : MMPAError(message) {}
 };
 
-class AnalysisStateError : public OEMMPAError {
+class AnalysisStateError : public MMPAError {
 public:
-    explicit AnalysisStateError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit AnalysisStateError(const std::string& message) : MMPAError(message) {}
 };
 
-class StorageError : public OEMMPAError {
+class StorageError : public MMPAError {
 public:
-    explicit StorageError(const std::string& message)
-        : OEMMPAError(message) {}
+    explicit StorageError(const std::string& message) : MMPAError(message) {}
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_ERROR_H
+#endif // VALLIS_MMPA_ERROR_H

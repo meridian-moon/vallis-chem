@@ -1,5 +1,5 @@
-#ifndef OEMMPA_FRAGMENTATION_STRATEGY_H
-#define OEMMPA_FRAGMENTATION_STRATEGY_H
+#ifndef VALLIS_MMPA_FRAGMENTATION_STRATEGY_H
+#define VALLIS_MMPA_FRAGMENTATION_STRATEGY_H
 
 #include <oechem.h>
 
@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Description of a molecule bond selected for fragmentation.
 struct CutBond {
@@ -79,7 +79,7 @@ private:
 /// \brief Fragmentation strategy backed by explicit molecule bond indices.
 ///
 /// This mirrors RDKit ``FragmentMol`` explicit bond-list workflows while
-/// keeping OEMMPA's core fragmenter responsible for cut enumeration and
+/// keeping mmpa's core fragmenter responsible for cut enumeration and
 /// constant/variable normalization.
 class BondIndexFragmentationStrategy : public FragmentationStrategy {
 public:
@@ -93,6 +93,6 @@ private:
     std::vector<unsigned int> bond_indices_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_FRAGMENTATION_STRATEGY_H
+#endif // VALLIS_MMPA_FRAGMENTATION_STRATEGY_H

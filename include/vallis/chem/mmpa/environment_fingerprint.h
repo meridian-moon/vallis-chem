@@ -1,13 +1,13 @@
-#ifndef OEMMPA_ENVIRONMENT_FINGERPRINT_H
-#define OEMMPA_ENVIRONMENT_FINGERPRINT_H
+#ifndef VALLIS_MMPA_ENVIRONMENT_FINGERPRINT_H
+#define VALLIS_MMPA_ENVIRONMENT_FINGERPRINT_H
 
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
 
 #include <cstddef>
 #include <string>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// Most attachment labels a constant fragment may carry.
 ///
@@ -21,12 +21,8 @@ constexpr std::size_t MAX_ATTACHMENT_LABELS = 3;
 class EnvironmentFingerprint {
 public:
     EnvironmentFingerprint() = default;
-    EnvironmentFingerprint(
-        unsigned int radius,
-        std::string smarts,
-        std::string pseudo_smiles,
-        std::string parent_smarts
-    );
+    EnvironmentFingerprint(unsigned int radius, std::string smarts, std::string pseudo_smiles,
+                           std::string parent_smarts);
 
     unsigned int GetRadius() const;
     const std::string& GetSmarts() const;
@@ -58,12 +54,9 @@ private:
  * :raises EnvironmentFingerprintError: If ``min_radius`` exceeds
  *     ``max_radius`` or the SMILES cannot be parsed.
  */
-std::vector<EnvironmentFingerprint> ComputeConstantEnvironmentFingerprints(
-    const std::string& constant_smiles,
-    unsigned int min_radius = 0,
-    unsigned int max_radius = 5
-);
+std::vector<EnvironmentFingerprint> compute_constant_environment_fingerprints(
+    const std::string& constant_smiles, unsigned int min_radius = 0, unsigned int max_radius = 5);
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_ENVIRONMENT_FINGERPRINT_H
+#endif // VALLIS_MMPA_ENVIRONMENT_FINGERPRINT_H

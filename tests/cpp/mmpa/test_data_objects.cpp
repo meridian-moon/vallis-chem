@@ -5,13 +5,12 @@
 #include <utility>
 #include <vector>
 
-#include "oemmpa/Fragmentation.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/Transform.h"
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmentation.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/transform.h"
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 TEST(DataObjectTest, FragmentationStoresConstantAndVariable) {
     Fragmentation fragmentation(4, "c1ccccc1[*:1]", "C[*:1]", 1);
@@ -59,12 +58,8 @@ TEST(DataObjectTest, DefaultConstructedObjectsHaveSafeDefaults) {
 }
 
 TEST(DataObjectTest, MatchedPairComputesDirectionalPropertyDelta) {
-    MatchedPair pair(
-        1, 2, "cmpd-a", "cmpd-b",
-        "Cc1ccccc1", "Oc1ccccc1",
-        "c1ccccc1[*:1]", "C[*:1]", "O[*:1]",
-        1, 0, 0
-    );
+    MatchedPair pair(1, 2, "cmpd-a", "cmpd-b", "Cc1ccccc1", "Oc1ccccc1", "c1ccccc1[*:1]", "C[*:1]",
+                     "O[*:1]", 1, 0, 0);
     pair.SetProperty("pIC50", 6.0, 7.25);
     EXPECT_DOUBLE_EQ(pair.GetSourceProperty("pIC50"), 6.0);
     EXPECT_DOUBLE_EQ(pair.GetTargetProperty("pIC50"), 7.25);
@@ -73,12 +68,8 @@ TEST(DataObjectTest, MatchedPairComputesDirectionalPropertyDelta) {
 }
 
 TEST(DataObjectTest, MatchedPairMissingPropertyThrows) {
-    MatchedPair pair(
-        1, 2, "cmpd-a", "cmpd-b",
-        "Cc1ccccc1", "Oc1ccccc1",
-        "c1ccccc1[*:1]", "C[*:1]", "O[*:1]",
-        1, 0, 0
-    );
+    MatchedPair pair(1, 2, "cmpd-a", "cmpd-b", "Cc1ccccc1", "Oc1ccccc1", "c1ccccc1[*:1]", "C[*:1]",
+                     "O[*:1]", 1, 0, 0);
 
     EXPECT_THROW(pair.GetPropertyDelta("pIC50"), MissingPropertyError);
 }
@@ -98,30 +89,19 @@ namespace {
 ///        distinguishable from one another.
 /// \param target_molecule_id Target molecule id, likewise.
 /// \returns A pair carrying that transform SMILES.
-MatchedPair MakeTestPairWithTransform(
-    const std::string& transform_smiles,
-    unsigned int source_molecule_id = 1,
-    unsigned int target_molecule_id = 2
-) {
+MatchedPair MakeTestPairWithTransform(const std::string& transform_smiles,
+                                      unsigned int source_molecule_id = 1,
+                                      unsigned int target_molecule_id = 2) {
     const std::string::size_type separator = transform_smiles.find(">>");
-    return MatchedPair(
-        source_molecule_id, target_molecule_id, "a", "b",
-        "CC", "CO",
-        "C[*:1]",
-        transform_smiles.substr(0, separator),
-        transform_smiles.substr(separator + 2),
-        1, 0, 0
-    );
+    return MatchedPair(source_molecule_id, target_molecule_id, "a", "b", "CC", "CO", "C[*:1]",
+                       transform_smiles.substr(0, separator),
+                       transform_smiles.substr(separator + 2), 1, 0, 0);
 }
 
-}  // namespace
+} // namespace
 
 TEST(DataObjectTest, TransformGroupsSupportingPairs) {
-    MatchedPair pair(
-        1, 2, "a", "b",
-        "CC", "CO", "C[*:1]", "C[*:1]", "O[*:1]",
-        1, 0, 0
-    );
+    MatchedPair pair(1, 2, "a", "b", "CC", "CO", "C[*:1]", "C[*:1]", "O[*:1]", 1, 0, 0);
     Transform transform("C[*:1]>>O[*:1]");
     transform.AddPair(pair);
     EXPECT_EQ(transform.GetTransformSmiles(), "C[*:1]>>O[*:1]");
@@ -129,11 +109,7 @@ TEST(DataObjectTest, TransformGroupsSupportingPairs) {
 }
 
 TEST(DataObjectTest, DefaultConstructedTransformAdoptsFirstPairTransform) {
-    MatchedPair pair(
-        1, 2, "a", "b",
-        "CC", "CO", "C[*:1]", "C[*:1]", "O[*:1]",
-        1, 0, 0
-    );
+    MatchedPair pair(1, 2, "a", "b", "CC", "CO", "C[*:1]", "C[*:1]", "O[*:1]", 1, 0, 0);
     Transform transform;
 
     transform.AddPair(pair);
@@ -143,16 +119,8 @@ TEST(DataObjectTest, DefaultConstructedTransformAdoptsFirstPairTransform) {
 }
 
 TEST(DataObjectTest, TransformRejectsMismatchedPairTransform) {
-    MatchedPair matching_pair(
-        1, 2, "a", "b",
-        "CC", "CO", "C[*:1]", "C[*:1]", "O[*:1]",
-        1, 0, 0
-    );
-    MatchedPair mismatched_pair(
-        3, 4, "c", "d",
-        "CN", "CO", "C[*:1]", "N[*:1]", "O[*:1]",
-        1, 0, 0
-    );
+    MatchedPair matching_pair(1, 2, "a", "b", "CC", "CO", "C[*:1]", "C[*:1]", "O[*:1]", 1, 0, 0);
+    MatchedPair mismatched_pair(3, 4, "c", "d", "CN", "CO", "C[*:1]", "N[*:1]", "O[*:1]", 1, 0, 0);
     Transform transform("C[*:1]>>O[*:1]");
 
     transform.AddPair(matching_pair);
@@ -168,12 +136,12 @@ TEST(BuildTransforms, MovesPairsRatherThanCopyingThem) {
         "[*:1]c1ccc(cc1)C(=O)NCCCC>>[*:1]c1ccc(cc1)C(=O)NCCCCC";
     ASSERT_GT(long_transform_smiles.size(), 22u);
 
-    std::vector<OEMMPA::MatchedPair> pairs;
+    std::vector<mmpa::MatchedPair> pairs;
     pairs.push_back(MakeTestPairWithTransform(long_transform_smiles));
     const char* original_buffer = pairs[0].GetTransformSmiles().data();
 
-    const std::vector<OEMMPA::Transform> transforms =
-        OEMMPA::build_transforms(std::move(pairs));
+    const std::vector<mmpa::Transform> transforms =
+        mmpa::detail::build_transforms(std::move(pairs));
 
     ASSERT_EQ(transforms.size(), 1u);
     ASSERT_EQ(transforms[0].GetPairs().size(), 1u);
@@ -190,7 +158,7 @@ TEST(BuildTransforms, GroupsPairsByTransformSmiles) {
     // The two same-transform pairs also carry distinct molecule ids and sit at
     // non-adjacent positions, so the order they are recovered in below is the
     // order they were inserted in and not an artefact of adjacency.
-    std::vector<OEMMPA::MatchedPair> pairs;
+    std::vector<mmpa::MatchedPair> pairs;
     pairs.push_back(MakeTestPairWithTransform("[*:1]C>>[*:1]O"));
     pairs.push_back(MakeTestPairWithTransform("[*:1]C>>[*:1]N", 11, 12));
     pairs.push_back(MakeTestPairWithTransform("[*:1]C>>[*:1]Br"));
@@ -198,8 +166,8 @@ TEST(BuildTransforms, GroupsPairsByTransformSmiles) {
     pairs.push_back(MakeTestPairWithTransform("[*:1]C>>[*:1]Cl"));
     pairs.push_back(MakeTestPairWithTransform("[*:1]C>>[*:1]F"));
 
-    const std::vector<OEMMPA::Transform> transforms =
-        OEMMPA::build_transforms(std::move(pairs));
+    const std::vector<mmpa::Transform> transforms =
+        mmpa::detail::build_transforms(std::move(pairs));
 
     ASSERT_EQ(transforms.size(), 5u);
     EXPECT_EQ(transforms[0].GetTransformSmiles(), "[*:1]C>>[*:1]Br");
@@ -227,26 +195,25 @@ TEST(TransformAddPair, ConstReferenceOverloadIsRetainedAndLeavesTheSourceIntact)
     // leave the caller's pair usable.
     const std::string long_transform_smiles =
         "[*:1]c1ccc(cc1)C(=O)NCCCC>>[*:1]c1ccc(cc1)C(=O)NCCCCC";
-    OEMMPA::MatchedPair pair = MakeTestPairWithTransform(long_transform_smiles);
+    mmpa::MatchedPair pair = MakeTestPairWithTransform(long_transform_smiles);
 
-    OEMMPA::Transform transform(long_transform_smiles);
+    mmpa::Transform transform(long_transform_smiles);
     transform.AddPair(pair);
 
     ASSERT_EQ(transform.GetPairs().size(), 1u);
     EXPECT_EQ(pair.GetTransformSmiles(), long_transform_smiles)
         << "the const-reference overload must not move out of its argument";
-    EXPECT_NE(transform.GetPairs()[0].GetTransformSmiles().data(),
-              pair.GetTransformSmiles().data())
+    EXPECT_NE(transform.GetPairs()[0].GetTransformSmiles().data(), pair.GetTransformSmiles().data())
         << "the stored pair should be an independent copy";
 }
 
 TEST(TransformAddPair, RvalueOverloadMovesTheHeapBuffer) {
     const std::string long_transform_smiles =
         "[*:1]c1ccc(cc1)C(=O)NCCCC>>[*:1]c1ccc(cc1)C(=O)NCCCCC";
-    OEMMPA::MatchedPair pair = MakeTestPairWithTransform(long_transform_smiles);
+    mmpa::MatchedPair pair = MakeTestPairWithTransform(long_transform_smiles);
     const char* original_buffer = pair.GetTransformSmiles().data();
 
-    OEMMPA::Transform transform(long_transform_smiles);
+    mmpa::Transform transform(long_transform_smiles);
     transform.AddPair(std::move(pair));
 
     ASSERT_EQ(transform.GetPairs().size(), 1u);
@@ -258,19 +225,20 @@ TEST(TransformAddPair, RvalueOverloadStillRejectsAMismatchedTransform) {
     // consumed the argument. Both SMILES are longer than the small-string
     // optimization buffer, so the source still owns its heap allocation and its
     // address is evidence that nothing was moved out of it.
-    const std::string transform_smiles =
-        "[*:1]c1ccc(cc1)C(=O)NCCCC>>[*:1]c1ccc(cc1)C(=O)NCCCCC";
-    const std::string mismatched_smiles =
-        "[*:1]c1ccc(cc1)C(=O)NCCCC>>[*:1]c1ccc(cc1)C(=O)NCCCCCC";
+    const std::string transform_smiles = "[*:1]c1ccc(cc1)C(=O)NCCCC>>[*:1]c1ccc(cc1)C(=O)NCCCCC";
+    const std::string mismatched_smiles = "[*:1]c1ccc(cc1)C(=O)NCCCC>>[*:1]c1ccc(cc1)C(=O)NCCCCCC";
     ASSERT_GT(mismatched_smiles.size(), 22u);
 
-    OEMMPA::Transform transform(transform_smiles);
-    OEMMPA::MatchedPair pair = MakeTestPairWithTransform(mismatched_smiles);
+    mmpa::Transform transform(transform_smiles);
+    mmpa::MatchedPair pair = MakeTestPairWithTransform(mismatched_smiles);
     const char* original_buffer = pair.GetTransformSmiles().data();
 
-    EXPECT_THROW(transform.AddPair(std::move(pair)), OEMMPA::AnalysisStateError);
+    EXPECT_THROW(transform.AddPair(std::move(pair)), mmpa::AnalysisStateError);
 
     EXPECT_TRUE(transform.GetPairs().empty());
+    // The rejected pair is read after the move on purpose: AddPair must not
+    // have consumed it.
+    // NOLINTNEXTLINE(bugprone-use-after-move)
     EXPECT_EQ(pair.GetTransformSmiles(), mismatched_smiles)
         << "the rejected pair must still hold its own value";
     EXPECT_EQ(pair.GetTransformSmiles().data(), original_buffer)
@@ -278,9 +246,7 @@ TEST(TransformAddPair, RvalueOverloadStillRejectsAMismatchedTransform) {
 }
 
 TEST(MatchedPairTest, CarriesOptionalEnvironmentSmirksAnnotation) {
-    OEMMPA::MatchedPair pair(
-        1, 2, "a", "b", "CC", "CO",
-        "[*:1]C", "[*:1]C", "[*:1]O", 1, 0, 0);
+    mmpa::MatchedPair pair(1, 2, "a", "b", "CC", "CO", "[*:1]C", "[*:1]C", "[*:1]O", 1, 0, 0);
     EXPECT_TRUE(pair.GetEnvironmentSmirks().empty());
     EXPECT_FALSE(pair.HasValidRadiusRange());
 
@@ -295,28 +261,17 @@ TEST(MatchedPairTest, CarriesOptionalEnvironmentSmirksAnnotation) {
 
 namespace {
 MatchedPair MakeTestPair() {
-    return MatchedPair(
-        1, 2, "test-a", "test-b",
-        "CC", "CO",
-        "C[*:1]", "C[*:1]", "O[*:1]",
-        1, 0, 0
-    );
+    return MatchedPair(1, 2, "test-a", "test-b", "CC", "CO", "C[*:1]", "C[*:1]", "O[*:1]", 1, 0, 0);
 }
 
 // A pair carrying no recorded counts, whose two variable fragments have
 // different sizes so a count taken from the wrong side would be visible.
-MatchedPair MakeUnrecordedPair(
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles
-) {
-    return MatchedPair(
-        1, 2, "test-a", "test-b",
-        "OCCc1ccccc1", "Clc1ccccc1",
-        "[*:1]c1ccccc1", source_variable_smiles, target_variable_smiles,
-        1, 0, 0
-    );
+MatchedPair MakeUnrecordedPair(const std::string& source_variable_smiles,
+                               const std::string& target_variable_smiles) {
+    return MatchedPair(1, 2, "test-a", "test-b", "OCCc1ccccc1", "Clc1ccccc1", "[*:1]c1ccccc1",
+                       source_variable_smiles, target_variable_smiles, 1, 0, 0);
 }
-}  // namespace
+} // namespace
 
 TEST(MatchedPairVariableCounts, UnrecordedCountsComeFromTheVariableSmiles) {
     // Producers that never recorded the counts -- a pair read back from a
@@ -330,7 +285,7 @@ TEST(MatchedPairVariableCounts, UnrecordedCountsComeFromTheVariableSmiles) {
 TEST(MatchedPairVariableCounts, HydrogenPseudoFragmentCountsZero) {
     // Zero is the truthful count for the synthesized hydrogen fragment, which
     // is why the size bounds exempt that side by SMILES rather than by count.
-    const MatchedPair pair = MakeUnrecordedPair("[*:1]CCO", kHydrogenVariableSmiles);
+    const MatchedPair pair = MakeUnrecordedPair("[*:1]CCO", detail::HYDROGEN_VARIABLE_SMILES);
     EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 3u);
     EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 0u);
 }
@@ -346,11 +301,10 @@ TEST(MatchedPairVariableCounts, RecordedCountsWinOverTheVariableSmiles) {
 }
 
 TEST(MatchedPairVariableCounts, RoundTrip) {
-    OEMMPA::MatchedPair pair = MakeTestPair();
+    mmpa::MatchedPair pair = MakeTestPair();
     pair.SetVariableHeavyAtomCounts(3, 5);
     EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 3u);
     EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 5u);
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

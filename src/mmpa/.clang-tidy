@@ -1,0 +1,19 @@
+---
+# mmpa's sources were ported without clang-tidy, and these style checks report
+# findings in the ported logic. They stay off here until the cleanup listed in
+# BACKLOG.md ("mmpa clang-tidy style findings") fixes those findings and
+# removes this file.
+InheritParentConfig: true
+Checks: >
+  -modernize-avoid-c-arrays,
+  -modernize-loop-convert,
+  -modernize-pass-by-value,
+  -modernize-return-braced-init-list,
+  -modernize-use-auto,
+  -modernize-use-integer-sign-comparison,
+  -modernize-use-scoped-lock,
+  -modernize-use-string-view,
+  -performance-faster-string-find,
+  -performance-prefer-single-char-overloads,
+  -performance-use-std-move
+...

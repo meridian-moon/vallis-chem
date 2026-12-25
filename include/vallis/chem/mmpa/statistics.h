@@ -1,6 +1,6 @@
 #pragma once
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Regularized incomplete beta function I_x(a, b).
 ///
@@ -24,4 +24,4 @@ double regularized_incomplete_beta(double a, double b, double x);
 ///     ``degrees_of_freedom`` is not positive.
 double two_sided_t_p_value(double t_statistic, double degrees_of_freedom);
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

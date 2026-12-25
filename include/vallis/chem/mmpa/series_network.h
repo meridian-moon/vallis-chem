@@ -1,27 +1,27 @@
-#ifndef OEMMPA_SERIES_NETWORK_H
-#define OEMMPA_SERIES_NETWORK_H
+#ifndef VALLIS_MMPA_SERIES_NETWORK_H
+#define VALLIS_MMPA_SERIES_NETWORK_H
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-#include "oemmpa/SeriesQuery.h"
+#include "vallis/chem/mmpa/series_query.h"
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa::detail {
 
 /// \brief One valued R-group of a profile loaded for a network build.
 struct SeriesNetworkMember {
-    std::uint32_t rgroup = 0;        ///< Dense rank of the R-group's SMILES in the store's string order.
-    std::uint32_t num_heavies = 0;   ///< Heavy atoms of the R-group.
-    double value = 0.0;              ///< Median over the R-group's distinct compounds in the profile.
+    std::uint32_t rgroup = 0; ///< Dense rank of the R-group's SMILES in the store's string order.
+    std::uint32_t num_heavies = 0; ///< Heavy atoms of the R-group.
+    double value = 0.0;            ///< Median over the R-group's distinct compounds in the profile.
 };
 
 /// \brief One profile loaded for a network build: a stored series, or every
 /// series of one cut count sharing an environment fingerprint (seams spec 9.1).
 struct SeriesNetworkProfile {
     std::uint32_t cut_count = 0;
-    std::uint64_t id = 0;            ///< Series id, or environment fingerprint id when pooled.
-    std::string label;               ///< Constant SMILES, or environment SMARTS when pooled.
+    std::uint64_t id = 0; ///< Series id, or environment fingerprint id when pooled.
+    std::string label;    ///< Constant SMILES, or environment SMARTS when pooled.
     std::vector<SeriesNetworkMember> members;
 };
 
@@ -46,6 +46,6 @@ struct SeriesNetworkProfile {
 SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profiles,
                                          const SeriesNetworkRequest& request);
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::detail
 
-#endif  // OEMMPA_SERIES_NETWORK_H
+#endif // VALLIS_MMPA_SERIES_NETWORK_H

@@ -1,11 +1,11 @@
-#ifndef OEMMPA_DMCSS_METHOD_H
-#define OEMMPA_DMCSS_METHOD_H
+#ifndef VALLIS_MMPA_DMCSS_METHOD_H
+#define VALLIS_MMPA_DMCSS_METHOD_H
 
-#include "oemmpa/AnalysisMethod.h"
+#include "vallis/chem/mmpa/analysis_method.h"
 
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Analysis backend that derives pairs from pairwise maximum common substructures.
 ///
@@ -36,6 +36,6 @@ private:
     unsigned int last_worker_count_ = 1;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_DMCSS_METHOD_H
+#endif // VALLIS_MMPA_DMCSS_METHOD_H

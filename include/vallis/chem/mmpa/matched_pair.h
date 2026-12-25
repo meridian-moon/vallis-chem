@@ -1,12 +1,14 @@
-#ifndef OEMMPA_MATCHED_PAIR_H
-#define OEMMPA_MATCHED_PAIR_H
+#ifndef VALLIS_MMPA_MATCHED_PAIR_H
+#define VALLIS_MMPA_MATCHED_PAIR_H
 
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
+
+namespace detail {
 
 /// \brief The synthesized hydrogen pseudo-fragment, exempt from the
 /// variable-size bounds on the side that carries it.
@@ -15,7 +17,7 @@ namespace OEMMPA {
 /// DuckDB store and the MCS filter) so the three cannot drift apart: the
 /// exemption is defined by this exact string, never by a fragment's heavy-atom
 /// count.
-extern const char* const kHydrogenVariableSmiles;
+extern const char* const HYDROGEN_VARIABLE_SMILES;
 
 /// \brief Count the heavy atoms of a variable fragment SMILES.
 ///
@@ -31,6 +33,8 @@ extern const char* const kHydrogenVariableSmiles;
 ///          parse, leaving the caller to decide whether that is an error.
 std::optional<unsigned int> count_variable_heavy_atoms(const std::string& variable_smiles);
 
+} // namespace detail
+
 /// \brief One rendered explicit-hydrogen SMIRKS for a pair at a given
 /// environment radius (WizePairZ). Empty for non-WizePairZ methods.
 struct PairEnvironmentSmirks {
@@ -41,20 +45,12 @@ struct PairEnvironmentSmirks {
 class MatchedPair {
 public:
     MatchedPair() = default;
-    MatchedPair(
-        unsigned int source_molecule_id,
-        unsigned int target_molecule_id,
-        const std::string& source_external_id,
-        const std::string& target_external_id,
-        const std::string& source_smiles,
-        const std::string& target_smiles,
-        const std::string& constant_smiles,
-        const std::string& source_variable_smiles,
-        const std::string& target_variable_smiles,
-        unsigned int cut_count,
-        int heavy_atom_delta,
-        int heavy_bond_delta
-    );
+    MatchedPair(unsigned int source_molecule_id, unsigned int target_molecule_id,
+                const std::string& source_external_id, const std::string& target_external_id,
+                const std::string& source_smiles, const std::string& target_smiles,
+                const std::string& constant_smiles, const std::string& source_variable_smiles,
+                const std::string& target_variable_smiles, unsigned int cut_count,
+                int heavy_atom_delta, int heavy_bond_delta);
 
     unsigned int GetSourceMoleculeId() const;
     unsigned int GetTargetMoleculeId() const;
@@ -87,10 +83,8 @@ public:
     ///
     /// \param source_heavy_atoms Heavy atoms in the source variable fragment.
     /// \param target_heavy_atoms Heavy atoms in the target variable fragment.
-    void SetVariableHeavyAtomCounts(
-        unsigned int source_heavy_atoms,
-        unsigned int target_heavy_atoms
-    );
+    void SetVariableHeavyAtomCounts(unsigned int source_heavy_atoms,
+                                    unsigned int target_heavy_atoms);
 
     /// \brief Whether a producer recorded the two variable heavy-atom counts.
     ///
@@ -130,11 +124,8 @@ public:
     bool HasProperty(const std::string& property_name) const;
 
 private:
-    double lookup_property(
-        const std::unordered_map<std::string, double>& values,
-        const std::string& property_name,
-        const std::string& side
-    ) const;
+    double lookup_property(const std::unordered_map<std::string, double>& values,
+                           const std::string& property_name, const std::string& side) const;
 
     unsigned int source_molecule_id_ = 0;
     unsigned int target_molecule_id_ = 0;
@@ -159,6 +150,6 @@ private:
     std::optional<unsigned int> target_variable_heavy_atoms_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_MATCHED_PAIR_H
+#endif // VALLIS_MMPA_MATCHED_PAIR_H

@@ -1,6 +1,6 @@
-#include "oemmpa/EnvironmentFingerprint.h"
+#include "vallis/chem/mmpa/environment_fingerprint.h"
 
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
 
 #include <oechem.h>
 
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 using AtomByIndex = std::map<unsigned int, const OEChem::OEAtomBase*>;
@@ -51,9 +51,8 @@ std::string atom_element_token(const OEChem::OEAtomBase& atom) {
 
     std::string symbol = OEChem::OEGetAtomicSymbol(atom.GetAtomicNum());
     if (atom.IsAromatic()) {
-        std::transform(symbol.begin(), symbol.end(), symbol.begin(), [](unsigned char value) {
-            return static_cast<char>(std::tolower(value));
-        });
+        std::transform(symbol.begin(), symbol.end(), symbol.begin(),
+                       [](unsigned char value) { return static_cast<char>(std::tolower(value)); });
     }
 
     return symbol;
@@ -90,11 +89,9 @@ unsigned int deletable_hydrogen_count(const OEChem::OEAtomBase& atom) {
 
 std::string atom_smarts_token(const OEChem::OEAtomBase& atom) {
     std::ostringstream token;
-    token << "[" << atom_element_token(atom)
-          << ";X" << atom.GetDegree()
-          << ";H" << deletable_hydrogen_count(atom)
-          << ";" << charge_token(atom.GetFormalCharge())
-          << ";" << (atom.IsInRing() ? "R" : "!R");
+    token << "[" << atom_element_token(atom) << ";X" << atom.GetDegree() << ";H"
+          << deletable_hydrogen_count(atom) << ";" << charge_token(atom.GetFormalCharge()) << ";"
+          << (atom.IsInRing() ? "R" : "!R");
 
     if (atom.GetAtomicNum() == 0 && atom.GetMapIdx() > 0) {
         token << ":" << atom.GetMapIdx();
@@ -152,36 +149,29 @@ AttachmentByLabel collect_attachment_atoms(const OEChem::OEMolBase& mol) {
             continue;
         }
         if (atom->GetMapIdx() == 0) {
-            throw EnvironmentFingerprintError(
-                "attachment dummy atoms must have map labels"
-            );
+            throw EnvironmentFingerprintError("attachment dummy atoms must have map labels");
         }
 
         const unsigned int label = atom->GetMapIdx();
         if (!attachments.emplace(label, &*atom).second) {
             throw EnvironmentFingerprintError(
-                "attachment labels must be unique in constant SMILES"
-            );
+                "attachment labels must be unique in constant SMILES");
         }
     }
 
     if (attachments.empty()) {
         throw EnvironmentFingerprintError(
-            "constant SMILES must contain at least one attachment label"
-        );
+            "constant SMILES must contain at least one attachment label");
     }
     if (attachments.size() > MAX_ATTACHMENT_LABELS) {
         throw EnvironmentFingerprintError(
-            "constant SMILES may contain at most three attachment labels"
-        );
+            "constant SMILES may contain at most three attachment labels");
     }
 
     unsigned int expected_label = 1;
     for (const auto& entry : attachments) {
         if (entry.first != expected_label) {
-            throw EnvironmentFingerprintError(
-                "attachment labels must be contiguous from 1"
-            );
+            throw EnvironmentFingerprintError("attachment labels must be contiguous from 1");
         }
         ++expected_label;
     }
@@ -189,12 +179,9 @@ AttachmentByLabel collect_attachment_atoms(const OEChem::OEMolBase& mol) {
     return attachments;
 }
 
-EnvironmentGraph build_environment_graph(
-    const OEChem::OEMolBase& mol,
-    const AtomByIndex& atoms,
-    const AttachmentByLabel& attachments,
-    unsigned int radius
-) {
+EnvironmentGraph build_environment_graph(const OEChem::OEMolBase& mol, const AtomByIndex& atoms,
+                                         const AttachmentByLabel& attachments,
+                                         unsigned int radius) {
     std::set<unsigned int> included_atoms;
     std::set<unsigned int> shell;
 
@@ -213,12 +200,8 @@ EnvironmentGraph build_environment_graph(
                 continue;
             }
 
-            for (
-                OESystem::OEIter<OEChem::OEAtomBase> neighbor =
-                    found_atom->second->GetAtoms();
-                neighbor;
-                ++neighbor
-            ) {
+            for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = found_atom->second->GetAtoms();
+                 neighbor; ++neighbor) {
                 const unsigned int neighbor_idx = neighbor->GetIdx();
                 if (included_atoms.insert(neighbor_idx).second) {
                     next_shell.insert(neighbor_idx);
@@ -234,10 +217,8 @@ EnvironmentGraph build_environment_graph(
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const unsigned int begin_idx = bond->GetBgnIdx();
         const unsigned int end_idx = bond->GetEndIdx();
-        if (
-            included_atoms.find(begin_idx) == included_atoms.end() ||
-            included_atoms.find(end_idx) == included_atoms.end()
-        ) {
+        if (included_atoms.find(begin_idx) == included_atoms.end() ||
+            included_atoms.find(end_idx) == included_atoms.end()) {
             continue;
         }
 
@@ -249,8 +230,7 @@ EnvironmentGraph build_environment_graph(
     return graph;
 }
 
-using GraphAdjacency =
-    std::map<unsigned int, std::vector<std::pair<unsigned int, std::string>>>;
+using GraphAdjacency = std::map<unsigned int, std::vector<std::pair<unsigned int, std::string>>>;
 using AttachmentDistance = std::map<unsigned int, std::pair<unsigned int, unsigned int>>;
 using RefinementRanks = std::map<unsigned int, unsigned int>;
 
@@ -272,11 +252,9 @@ GraphAdjacency build_graph_adjacency(const EnvironmentGraph& graph) {
     return adjacency;
 }
 
-AttachmentDistance compute_attachment_distances(
-    const EnvironmentGraph& graph,
-    const AtomByIndex& atoms,
-    const GraphAdjacency& adjacency
-) {
+AttachmentDistance compute_attachment_distances(const EnvironmentGraph& graph,
+                                                const AtomByIndex& atoms,
+                                                const GraphAdjacency& adjacency) {
     const unsigned int unset = std::numeric_limits<unsigned int>::max();
     AttachmentDistance best_distances;
     for (unsigned int atom_idx : graph.atom_indices) {
@@ -318,12 +296,8 @@ AttachmentDistance compute_attachment_distances(
         }
 
         for (const auto& distance : distances) {
-            const std::pair<unsigned int, unsigned int> candidate(
-                distance.second,
-                label
-            );
-            std::pair<unsigned int, unsigned int>& current =
-                best_distances[distance.first];
+            const std::pair<unsigned int, unsigned int> candidate(distance.second, label);
+            std::pair<unsigned int, unsigned int>& current = best_distances[distance.first];
             if (candidate < current) {
                 current = candidate;
             }
@@ -333,11 +307,8 @@ AttachmentDistance compute_attachment_distances(
     return best_distances;
 }
 
-std::string base_atom_signature(
-    unsigned int atom_idx,
-    const AtomByIndex& atoms,
-    const AttachmentDistance& distances
-) {
+std::string base_atom_signature(unsigned int atom_idx, const AtomByIndex& atoms,
+                                const AttachmentDistance& distances) {
     const auto found_atom = atoms.find(atom_idx);
     if (found_atom == atoms.end()) {
         throw EnvironmentFingerprintError("environment atom index was not found");
@@ -348,17 +319,13 @@ std::string base_atom_signature(
     }
 
     std::ostringstream signature;
-    signature << found_distance->second.second
-              << "|" << found_distance->second.first
-              << "|" << atom_smarts_token(*found_atom->second);
+    signature << found_distance->second.second << "|" << found_distance->second.first << "|"
+              << atom_smarts_token(*found_atom->second);
     return signature.str();
 }
 
-std::string ranked_neighbor_signature(
-    unsigned int atom_idx,
-    const GraphAdjacency& adjacency,
-    const RefinementRanks& ranks
-) {
+std::string ranked_neighbor_signature(unsigned int atom_idx, const GraphAdjacency& adjacency,
+                                      const RefinementRanks& ranks) {
     std::vector<std::string> neighbor_parts;
     const auto found_neighbors = adjacency.find(atom_idx);
     if (found_neighbors != adjacency.end()) {
@@ -386,9 +353,7 @@ std::string ranked_neighbor_signature(
     return signature.str();
 }
 
-RefinementRanks assign_signature_ranks(
-    const std::map<unsigned int, std::string>& signatures
-) {
+RefinementRanks assign_signature_ranks(const std::map<unsigned int, std::string>& signatures) {
     std::set<std::string> unique_signatures;
     for (const auto& signature : signatures) {
         unique_signatures.insert(signature.second);
@@ -409,12 +374,9 @@ RefinementRanks assign_signature_ranks(
     return ranks;
 }
 
-RefinementRanks compute_refinement_ranks(
-    const EnvironmentGraph& graph,
-    const AtomByIndex& atoms,
-    const GraphAdjacency& adjacency,
-    const AttachmentDistance& distances
-) {
+RefinementRanks compute_refinement_ranks(const EnvironmentGraph& graph, const AtomByIndex& atoms,
+                                         const GraphAdjacency& adjacency,
+                                         const AttachmentDistance& distances) {
     std::map<unsigned int, std::string> signatures;
     for (unsigned int atom_idx : graph.atom_indices) {
         signatures.emplace(atom_idx, base_atom_signature(atom_idx, atoms, distances));
@@ -425,9 +387,8 @@ RefinementRanks compute_refinement_ranks(
         std::map<unsigned int, std::string> refined_signatures;
         for (unsigned int atom_idx : graph.atom_indices) {
             std::ostringstream signature;
-            signature << signatures.at(atom_idx)
-                      << "|N{" << ranked_neighbor_signature(atom_idx, adjacency, ranks)
-                      << "}";
+            signature << signatures.at(atom_idx) << "|N{"
+                      << ranked_neighbor_signature(atom_idx, adjacency, ranks) << "}";
             refined_signatures.emplace(atom_idx, signature.str());
         }
 
@@ -443,15 +404,11 @@ RefinementRanks compute_refinement_ranks(
     return ranks;
 }
 
-std::vector<LocalAtomRecord> make_local_atom_order(
-    const EnvironmentGraph& graph,
-    const AtomByIndex& atoms
-) {
+std::vector<LocalAtomRecord> make_local_atom_order(const EnvironmentGraph& graph,
+                                                   const AtomByIndex& atoms) {
     const GraphAdjacency adjacency = build_graph_adjacency(graph);
-    const AttachmentDistance distances =
-        compute_attachment_distances(graph, atoms, adjacency);
-    const RefinementRanks ranks =
-        compute_refinement_ranks(graph, atoms, adjacency, distances);
+    const AttachmentDistance distances = compute_attachment_distances(graph, atoms, adjacency);
+    const RefinementRanks ranks = compute_refinement_ranks(graph, atoms, adjacency, distances);
 
     std::vector<LocalAtomRecord> ordered_atoms;
     for (unsigned int atom_idx : graph.atom_indices) {
@@ -474,8 +431,7 @@ std::vector<LocalAtomRecord> make_local_atom_order(
         record.shell = found_distance->second.first;
         record.refinement_rank = found_rank->second;
         record.atom_token = atom_smarts_token(*found_atom->second);
-        record.neighbor_signature =
-            ranked_neighbor_signature(atom_idx, adjacency, ranks);
+        record.neighbor_signature = ranked_neighbor_signature(atom_idx, adjacency, ranks);
         ordered_atoms.push_back(record);
     }
 
@@ -489,26 +445,13 @@ std::vector<LocalAtomRecord> make_local_atom_order(
     // persisted as a pooling key. Indices are unique within an environment, so
     // this leaves no ties for the sort to resolve on its own.
     std::sort(
-        ordered_atoms.begin(),
-        ordered_atoms.end(),
+        ordered_atoms.begin(), ordered_atoms.end(),
         [](const LocalAtomRecord& left, const LocalAtomRecord& right) {
-            return std::tie(
-                left.nearest_attachment_label,
-                left.shell,
-                left.atom_token,
-                left.neighbor_signature,
-                left.refinement_rank,
-                left.original_idx
-            ) < std::tie(
-                right.nearest_attachment_label,
-                right.shell,
-                right.atom_token,
-                right.neighbor_signature,
-                right.refinement_rank,
-                right.original_idx
-            );
-        }
-    );
+            return std::tie(left.nearest_attachment_label, left.shell, left.atom_token,
+                            left.neighbor_signature, left.refinement_rank, left.original_idx) <
+                   std::tie(right.nearest_attachment_label, right.shell, right.atom_token,
+                            right.neighbor_signature, right.refinement_rank, right.original_idx);
+        });
 
     return ordered_atoms;
 }
@@ -516,18 +459,12 @@ std::vector<LocalAtomRecord> make_local_atom_order(
 // Serialize the SMARTS and pseudo-SMILES forms of one environment together.
 // The expensive part -- the canonical local atom ordering -- is identical for
 // both forms, so it is computed once and only the per-atom token differs.
-std::pair<std::string, std::string> serialize_environment(
-    const EnvironmentGraph& graph,
-    const AtomByIndex& atoms
-) {
-    const std::vector<LocalAtomRecord> ordered_atoms =
-        make_local_atom_order(graph, atoms);
+std::pair<std::string, std::string> serialize_environment(const EnvironmentGraph& graph,
+                                                          const AtomByIndex& atoms) {
+    const std::vector<LocalAtomRecord> ordered_atoms = make_local_atom_order(graph, atoms);
     std::map<unsigned int, unsigned int> local_ids_by_atom_idx;
     for (size_t i = 0; i < ordered_atoms.size(); ++i) {
-        local_ids_by_atom_idx.emplace(
-            ordered_atoms[i].original_idx,
-            static_cast<unsigned int>(i)
-        );
+        local_ids_by_atom_idx.emplace(ordered_atoms[i].original_idx, static_cast<unsigned int>(i));
     }
 
     std::ostringstream smarts_output;
@@ -557,10 +494,8 @@ std::pair<std::string, std::string> serialize_environment(
     for (const auto& bond : graph.bonds) {
         const auto found_begin = local_ids_by_atom_idx.find(std::get<0>(bond));
         const auto found_end = local_ids_by_atom_idx.find(std::get<1>(bond));
-        if (
-            found_begin == local_ids_by_atom_idx.end() ||
-            found_end == local_ids_by_atom_idx.end()
-        ) {
+        if (found_begin == local_ids_by_atom_idx.end() ||
+            found_end == local_ids_by_atom_idx.end()) {
             throw EnvironmentFingerprintError("environment bond atom was not found");
         }
 
@@ -575,11 +510,9 @@ std::pair<std::string, std::string> serialize_environment(
             pseudo_output << ",";
         }
 
-        smarts_output << std::get<0>(local_bonds[i])
-                      << std::get<1>(local_bonds[i])
+        smarts_output << std::get<0>(local_bonds[i]) << std::get<1>(local_bonds[i])
                       << std::get<2>(local_bonds[i]);
-        pseudo_output << std::get<0>(local_bonds[i])
-                      << std::get<1>(local_bonds[i])
+        pseudo_output << std::get<0>(local_bonds[i]) << std::get<1>(local_bonds[i])
                       << std::get<2>(local_bonds[i]);
     }
     smarts_output << "}";
@@ -588,43 +521,27 @@ std::pair<std::string, std::string> serialize_environment(
     return {smarts_output.str(), pseudo_output.str()};
 }
 
-}  // namespace
+} // namespace
 
-EnvironmentFingerprint::EnvironmentFingerprint(
-    unsigned int radius,
-    std::string smarts,
-    std::string pseudo_smiles,
-    std::string parent_smarts
-) : radius_(radius),
-    smarts_(std::move(smarts)),
-    parent_smarts_(std::move(parent_smarts)),
-    pseudo_smiles_(std::move(pseudo_smiles)) {}
+EnvironmentFingerprint::EnvironmentFingerprint(unsigned int radius, std::string smarts,
+                                               std::string pseudo_smiles, std::string parent_smarts)
+    : radius_(radius),
+      smarts_(std::move(smarts)),
+      parent_smarts_(std::move(parent_smarts)),
+      pseudo_smiles_(std::move(pseudo_smiles)) {}
 
-unsigned int EnvironmentFingerprint::GetRadius() const {
-    return radius_;
-}
+unsigned int EnvironmentFingerprint::GetRadius() const { return radius_; }
 
-const std::string& EnvironmentFingerprint::GetSmarts() const {
-    return smarts_;
-}
+const std::string& EnvironmentFingerprint::GetSmarts() const { return smarts_; }
 
-const std::string& EnvironmentFingerprint::GetParentSmarts() const {
-    return parent_smarts_;
-}
+const std::string& EnvironmentFingerprint::GetParentSmarts() const { return parent_smarts_; }
 
-const std::string& EnvironmentFingerprint::GetPseudoSmiles() const {
-    return pseudo_smiles_;
-}
+const std::string& EnvironmentFingerprint::GetPseudoSmiles() const { return pseudo_smiles_; }
 
-std::vector<EnvironmentFingerprint> ComputeConstantEnvironmentFingerprints(
-    const std::string& constant_smiles,
-    unsigned int min_radius,
-    unsigned int max_radius
-) {
+std::vector<EnvironmentFingerprint> compute_constant_environment_fingerprints(
+    const std::string& constant_smiles, unsigned int min_radius, unsigned int max_radius) {
     if (min_radius > max_radius) {
-        throw EnvironmentFingerprintError(
-            "min_radius must be less than or equal to max_radius"
-        );
+        throw EnvironmentFingerprintError("min_radius must be less than or equal to max_radius");
     }
 
     OEChem::OEGraphMol mol;
@@ -648,10 +565,8 @@ std::vector<EnvironmentFingerprint> ComputeConstantEnvironmentFingerprints(
     std::string previous_smarts;
 
     for (unsigned int radius = 0; radius <= max_radius; ++radius) {
-        const EnvironmentGraph graph =
-            build_environment_graph(mol, atoms, attachments, radius);
-        const std::pair<std::string, std::string> serialized =
-            serialize_environment(graph, atoms);
+        const EnvironmentGraph graph = build_environment_graph(mol, atoms, attachments, radius);
+        const std::pair<std::string, std::string> serialized = serialize_environment(graph, atoms);
         const std::string& smarts = serialized.first;
         const std::string& pseudo_smiles = serialized.second;
 
@@ -665,4 +580,4 @@ std::vector<EnvironmentFingerprint> ComputeConstantEnvironmentFingerprints(
     return fingerprints;
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

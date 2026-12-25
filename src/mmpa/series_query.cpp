@@ -1,4 +1,4 @@
-#include "oemmpa/SeriesQuery.h"
+#include "vallis/chem/mmpa/series_query.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,10 +8,10 @@
 
 #include <oechem.h>
 
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/MatchedPair.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/matched_pair.h"
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 const char* const SERIES_QUERY_INVALID_PREFIX = "invalid series query: ";
 
@@ -88,7 +88,8 @@ std::vector<double> average_ranks(const std::vector<double>& values) {
             ++stop;
         }
         // Ranks are 1-based; a tie group shares the mean of the ranks it spans.
-        const double shared = (static_cast<double>(start + 1) + static_cast<double>(stop + 1)) / 2.0;
+        const double shared =
+            (static_cast<double>(start + 1) + static_cast<double>(stop + 1)) / 2.0;
         for (std::size_t i = start; i <= stop; ++i) {
             ranks[order[i]] = shared;
         }
@@ -100,11 +101,12 @@ std::vector<double> average_ranks(const std::vector<double>& values) {
 void require_same_nonempty_length(const std::vector<double>& x, const std::vector<double>& y,
                                   const char* what) {
     if (x.empty() || x.size() != y.size()) {
-        throw std::invalid_argument(std::string(what) + " needs two non-empty vectors of equal length");
+        throw std::invalid_argument(std::string(what) +
+                                    " needs two non-empty vectors of equal length");
     }
 }
 
-}  // namespace
+} // namespace
 
 CanonicalQueryRGroup canonicalize_query_rgroup(const std::string& smiles) {
     OEChem::OEGraphMol mol;
@@ -128,11 +130,13 @@ CanonicalQueryRGroup canonicalize_query_rgroup(const std::string& smiles) {
     }
     const unsigned int cut_count = static_cast<unsigned int>(labels.size());
     if (cut_count == 1 && is_hydrogen_rgroup(mol)) {
-        return {kHydrogenVariableSmiles, 1U};
+        return {detail::HYDROGEN_VARIABLE_SMILES, 1U};
     }
-    order_atoms_for_label_stable_rendering(mol);
+    detail::order_atoms_for_label_stable_rendering(mol);
     return {render_fragment_smiles(mol), cut_count};
 }
+
+namespace detail {
 
 void validate_support_ladder(const std::vector<unsigned int>& ladder) {
     if (ladder.empty()) {
@@ -147,6 +151,8 @@ void validate_support_ladder(const std::vector<unsigned int>& ladder) {
         }
     }
 }
+
+} // namespace detail
 
 RankCorrelation spearman_correlation(const std::vector<double>& x, const std::vector<double>& y) {
     require_same_nonempty_length(x, y, "spearman_correlation");
@@ -172,7 +178,7 @@ RankCorrelation spearman_correlation(const std::vector<double>& x, const std::ve
     }
     RankCorrelation result;
     if (sxx == 0.0 || syy == 0.0) {
-        return result;   // A constant rank vector has no correlation.
+        return result; // A constant rank vector has no correlation.
     }
     result.defined = true;
     result.rho = sxy / std::sqrt(sxx * syy);
@@ -198,4 +204,4 @@ double centred_rmsd(const std::vector<double>& x, const std::vector<double>& y) 
     return std::sqrt(sum / n);
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

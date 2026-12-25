@@ -1,11 +1,11 @@
-#include "oemmpa/FragmentationSettings.h"
+#include "vallis/chem/mmpa/fragmentation_settings.h"
 
-#include "oemmpa/FragmentationStrategy.h"
+#include "vallis/chem/mmpa/fragmentation_strategy.h"
 
 #include <cstdio>
 #include <utility>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 // Escape a string as Python's json.dumps escapes ASCII text: the quote, the
@@ -21,36 +21,37 @@ std::string json_string(const std::string& text) {
     std::string out = "\"";
     for (const char ch : text) {
         switch (ch) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\b':
-            out += "\\b";
-            break;
-        case '\f':
-            out += "\\f";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        default:
-            if (static_cast<unsigned char>(ch) < 0x20 || static_cast<unsigned char>(ch) == 0x7f) {
-                char escaped[7];
-                std::snprintf(escaped, sizeof(escaped), "\\u%04x",
-                              static_cast<unsigned int>(static_cast<unsigned char>(ch)));
-                out += escaped;
-            } else {
-                out += ch;
-            }
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\b':
+                out += "\\b";
+                break;
+            case '\f':
+                out += "\\f";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (static_cast<unsigned char>(ch) < 0x20 ||
+                    static_cast<unsigned char>(ch) == 0x7f) {
+                    char escaped[7];
+                    std::snprintf(escaped, sizeof(escaped), "\\u%04x",
+                                  static_cast<unsigned int>(static_cast<unsigned char>(ch)));
+                    out += escaped;
+                } else {
+                    out += ch;
+                }
         }
     }
     out += "\"";
@@ -61,16 +62,14 @@ std::string json_optional_count(const std::optional<unsigned int>& value) {
     return value ? std::to_string(*value) : std::string("null");
 }
 
-}  // namespace
+} // namespace
 
 FragmentationSettings default_fragmentation_settings() {
     return capture_fragmentation_settings(Fragmenter(), std::nullopt);
 }
 
 FragmentationSettings capture_fragmentation_settings(
-    const Fragmenter& fragmenter,
-    std::optional<std::vector<std::string>> cut_smarts
-) {
+    const Fragmenter& fragmenter, std::optional<std::vector<std::string>> cut_smarts) {
     FragmentationSettings settings;
     settings.min_cuts = fragmenter.GetMinCuts();
     settings.max_cuts = fragmenter.GetMaxCuts();
@@ -131,10 +130,11 @@ std::string fragment_options_json(const FragmentationSettings& settings) {
     json += ",\"max_up_enumerations\":" + std::to_string(settings.max_up_enumerations);
     json += ",\"min_cuts\":" + std::to_string(settings.min_cuts);
     json += std::string(",\"ring_perception\":") +
-        (settings.ring_perception == RingPerceptionPolicy::VALIDATED ? "\"strict\"" : "\"consulted\"");
+            (settings.ring_perception == RingPerceptionPolicy::VALIDATED ? "\"strict\""
+                                                                         : "\"consulted\"");
     json += ",\"rotatable_smarts\":" + json_string(settings.rotatable_smarts);
     json += "}";
     return json;
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

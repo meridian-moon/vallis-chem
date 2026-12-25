@@ -19,6 +19,7 @@ add_subdirectory(descriptor)
 add_subdirectory(similarity)
 add_subdirectory(grid)
 add_subdirectory(desalt)
+add_subdirectory(mmpa)
 add_subdirectory(mmpa_store)
 
 # libvallis_chem links a private static Arrow; none of its symbols, nor those

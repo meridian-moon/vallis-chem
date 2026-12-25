@@ -1,5 +1,5 @@
-#ifndef OEMMPA_MOLECULE_RECORD_H
-#define OEMMPA_MOLECULE_RECORD_H
+#ifndef VALLIS_MMPA_MOLECULE_RECORD_H
+#define VALLIS_MMPA_MOLECULE_RECORD_H
 
 #include <memory>
 #include <string>
@@ -7,27 +7,21 @@
 
 #include <oechem.h>
 
-#include "oedesalt/Desalter.h"
+#include "vallis/chem/desalt/desalter.h"
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 class MoleculeRecord {
 public:
     MoleculeRecord() = default;
 
-    static MoleculeRecord FromSmiles(
-        unsigned int internal_id,
-        const std::string& smiles,
-        const std::string& external_id = "",
-        const OEDESALT::Desalter* desalter = nullptr
-    );
+    static MoleculeRecord FromSmiles(unsigned int internal_id, const std::string& smiles,
+                                     const std::string& external_id = "",
+                                     const desalt::Desalter* desalter = nullptr);
 
-    static MoleculeRecord FromMol(
-        unsigned int internal_id,
-        const OEChem::OEMolBase& mol,
-        const std::string& external_id = "",
-        const OEDESALT::Desalter* desalter = nullptr
-    );
+    static MoleculeRecord FromMol(unsigned int internal_id, const OEChem::OEMolBase& mol,
+                                  const std::string& external_id = "",
+                                  const desalt::Desalter* desalter = nullptr);
 
     unsigned int GetInternalId() const;
     const std::string& GetExternalId() const;
@@ -50,6 +44,6 @@ private:
     std::vector<std::string> stripped_names_;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_MOLECULE_RECORD_H
+#endif // VALLIS_MMPA_MOLECULE_RECORD_H

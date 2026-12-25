@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/Fragmentation.h"
-#include "oemmpa/MemoryIndex.h"
-#include "oemmpa/Series.h"
 #include "concurrent_reader_support.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmentation.h"
+#include "vallis/chem/mmpa/memory_index.h"
+#include "vallis/chem/mmpa/series.h"
 
 #include <algorithm>
 #include <atomic>
@@ -14,24 +14,16 @@
 #include <thread>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 namespace {
 
-MoleculeRecord MakeMolecule(
-    unsigned int internal_id,
-    const std::string& smiles,
-    const std::string& external_id
-) {
+MoleculeRecord MakeMolecule(unsigned int internal_id, const std::string& smiles,
+                            const std::string& external_id) {
     return MoleculeRecord::FromSmiles(internal_id, smiles, external_id);
 }
 
-Fragmentation MakeFragmentation(
-    unsigned int molecule_id,
-    const std::string& constant_smiles,
-    const std::string& variable_smiles,
-    unsigned int cut_count = 1
-) {
+Fragmentation MakeFragmentation(unsigned int molecule_id, const std::string& constant_smiles,
+                                const std::string& variable_smiles, unsigned int cut_count = 1) {
     return Fragmentation(molecule_id, constant_smiles, variable_smiles, cut_count);
 }
 
@@ -47,7 +39,7 @@ MemoryIndex MakePhenylIndex() {
     return index;
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesTest, PhenylBucketBecomesOneSeriesWithTheHydrogenMember) {
     const MemoryIndex index = MakePhenylIndex();
@@ -79,8 +71,8 @@ TEST(SeriesTest, HydrogenMemberIsTheUnionOfBothHydrogenSources) {
     index.AddMolecule(MakeMolecule(1, "c1ccccc1", "benzene"));
     index.AddMolecule(MakeMolecule(2, "Oc1ccccc1", "phenol"));
     index.AddMolecule(toluene);
-    index.AddFragmentation(Fragmentation(
-        2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
+    index.AddFragmentation(
+        Fragmentation(2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
 
     const std::vector<Series>& series = index.GetSeries();
 
@@ -96,15 +88,14 @@ TEST(SeriesTest, RecordLevelHydrogenParentAloneMakesAHydrogenMember) {
     MemoryIndex index;
     index.AddMolecule(MakeMolecule(2, "Oc1ccccc1", "phenol"));
     index.AddMolecule(toluene);
-    index.AddFragmentation(Fragmentation(
-        2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
+    index.AddFragmentation(
+        Fragmentation(2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
 
     const std::vector<Series>& series = index.GetSeries();
 
     ASSERT_EQ(series.size(), 1U);
     ASSERT_EQ(series[0].Size(), 2U);
-    EXPECT_EQ(series[0].GetMembers()[1],
-              SeriesMember("[*:1][H]", 0, {3}, {"toluene"}));
+    EXPECT_EQ(series[0].GetMembers()[1], SeriesMember("[*:1][H]", 0, {3}, {"toluene"}));
 }
 
 TEST(SeriesTest, BucketLevelHydrogenSourceAloneMakesAHydrogenMember) {
@@ -119,8 +110,7 @@ TEST(SeriesTest, BucketLevelHydrogenSourceAloneMakesAHydrogenMember) {
 
     ASSERT_EQ(series.size(), 1U);
     ASSERT_EQ(series[0].Size(), 2U);
-    EXPECT_EQ(series[0].GetMembers()[1],
-              SeriesMember("[*:1][H]", 0, {1}, {"benzene"}));
+    EXPECT_EQ(series[0].GetMembers()[1], SeriesMember("[*:1][H]", 0, {1}, {"benzene"}));
 }
 
 TEST(SeriesTest, ABucketWithOneRGroupIsNotASeries) {
@@ -156,22 +146,16 @@ TEST(SeriesTest, ABucketWithOneCompoundIsNotASeries) {
     // The second compound makes the whole bucket a series: its own R-group and
     // both of the first compound's are members.
     ASSERT_EQ(series[0].Size(), 3U);
-    EXPECT_EQ(series[0].GetMembers()[0],
-              SeriesMember("[*:1]C.[*:2]N", 2, {2}, {"p-toluidine"}));
-    EXPECT_EQ(series[0].GetMembers()[1],
-              SeriesMember("[*:1]C.[*:2]O", 2, {1}, {"p-cresol"}));
-    EXPECT_EQ(series[0].GetMembers()[2],
-              SeriesMember("[*:1]O.[*:2]C", 2, {1}, {"p-cresol"}));
+    EXPECT_EQ(series[0].GetMembers()[0], SeriesMember("[*:1]C.[*:2]N", 2, {2}, {"p-toluidine"}));
+    EXPECT_EQ(series[0].GetMembers()[1], SeriesMember("[*:1]C.[*:2]O", 2, {1}, {"p-cresol"}));
+    EXPECT_EQ(series[0].GetMembers()[2], SeriesMember("[*:1]O.[*:2]C", 2, {1}, {"p-cresol"}));
     std::vector<unsigned int> compound_ids;
     for (const SeriesMember& member : series[0].GetMembers()) {
-        compound_ids.insert(
-            compound_ids.end(),
-            member.GetMoleculeIds().begin(),
-            member.GetMoleculeIds().end());
+        compound_ids.insert(compound_ids.end(), member.GetMoleculeIds().begin(),
+                            member.GetMoleculeIds().end());
     }
     std::sort(compound_ids.begin(), compound_ids.end());
-    compound_ids.erase(
-        std::unique(compound_ids.begin(), compound_ids.end()), compound_ids.end());
+    compound_ids.erase(std::unique(compound_ids.begin(), compound_ids.end()), compound_ids.end());
     EXPECT_EQ(compound_ids, (std::vector<unsigned int>{1, 2}));
 }
 
@@ -199,9 +183,8 @@ TEST(SeriesTest, UpEnumeratedRecordsDoNotJoinASeries) {
     // bucket-level cap cannot reach (that cap finds benzene). Both of the ways
     // a record can enter a series are therefore covered by this one record.
     const MoleculeRecord toluene = MakeMolecule(3, "Cc1ccccc1", "toluene");
-    Fragmentation guessed(
-        2, "[*:1]c1ccccc1", "[*:1]N", 1, toluene.GetCanonicalSmiles());
-    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::ConstantUp);
+    Fragmentation guessed(2, "[*:1]c1ccccc1", "[*:1]N", 1, toluene.GetCanonicalSmiles());
+    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::CONSTANT_UP);
     index.AddFragmentation(guessed);
 
     const std::vector<Series>& series = index.GetSeries();
@@ -214,8 +197,7 @@ TEST(SeriesTest, UpEnumeratedRecordsDoNotJoinASeries) {
     // A compound is a hydrogen member when a member of this bucket would pair
     // it as a hydrogen partner. The guess is not a member, so the parent only
     // it names is not one either; benzene, which the cap names, still is.
-    EXPECT_EQ(series[0].GetMembers()[2].GetExternalIds(),
-              (std::vector<std::string>{"benzene"}));
+    EXPECT_EQ(series[0].GetMembers()[2].GetExternalIds(), (std::vector<std::string>{"benzene"}));
     EXPECT_EQ(series[0].GetMembers()[2], SeriesMember("[*:1][H]", 0, {1}, {"benzene"}));
 }
 
@@ -245,7 +227,8 @@ TEST(SeriesTest, RelatedOneTwoAndThreeCutBucketsAreThreeSeries) {
     index.AddFragmentation(MakeFragmentation(1, "C([*:1])[*:2]", "C[*:1].O[*:2]", 2));
     index.AddFragmentation(MakeFragmentation(2, "C([*:1])[*:2]", "CC[*:1].N[*:2]", 2));
     index.AddFragmentation(MakeFragmentation(1, "C([*:1])([*:2])[*:3]", "C[*:1].O[*:2].F[*:3]", 3));
-    index.AddFragmentation(MakeFragmentation(2, "C([*:1])([*:2])[*:3]", "CC[*:1].N[*:2].Cl[*:3]", 3));
+    index.AddFragmentation(
+        MakeFragmentation(2, "C([*:1])([*:2])[*:3]", "CC[*:1].N[*:2].Cl[*:3]", 3));
 
     const std::vector<Series>& series = index.GetSeries();
 
@@ -267,7 +250,7 @@ TEST(SeriesTest, RelatedOneTwoAndThreeCutBucketsAreThreeSeries) {
     }
     std::sort(cut_counts.begin(), cut_counts.end());
     EXPECT_EQ(cut_counts, (std::vector<unsigned int>{1, 2, 3}));
-    EXPECT_EQ(series[0].GetConstantHeavyAtomCount(), 1U);   // "C([*:1])([*:2])[*:3]" sorts first
+    EXPECT_EQ(series[0].GetConstantHeavyAtomCount(), 1U); // "C([*:1])([*:2])[*:3]" sorts first
 }
 
 TEST(SeriesTest, MixedCutCountsUnderOneConstantDoNotShareASeries) {
@@ -301,8 +284,7 @@ TEST(SeriesTest, OneConstantWithTwoCutCountsBecomesTwoSeries) {
     index.AddMolecule(MakeMolecule(3, "Cc1ccc(C)cc1", "p-xylene"));
     index.AddMolecule(MakeMolecule(4, "Cc1ccc(N)cc1", "p-toluidine"));
     index.AddMolecule(benzene);
-    index.AddFragmentation(
-        Fragmentation(1, constant, "[*:1]O", 1, benzene.GetCanonicalSmiles()));
+    index.AddFragmentation(Fragmentation(1, constant, "[*:1]O", 1, benzene.GetCanonicalSmiles()));
     index.AddFragmentation(MakeFragmentation(2, constant, "[*:1]C", 1));
     index.AddFragmentation(MakeFragmentation(3, constant, "[*:1]C.[*:2]C", 2));
     index.AddFragmentation(MakeFragmentation(4, constant, "[*:1]C.[*:2]N", 2));
@@ -323,10 +305,8 @@ TEST(SeriesTest, OneConstantWithTwoCutCountsBecomesTwoSeries) {
     EXPECT_EQ(series[0].GetMembers()[2], SeriesMember("[*:1][H]", 0, {5}, {"benzene"}));
 
     ASSERT_EQ(series[1].Size(), 2U);
-    EXPECT_EQ(series[1].GetMembers()[0],
-              SeriesMember("[*:1]C.[*:2]C", 2, {3}, {"p-xylene"}));
-    EXPECT_EQ(series[1].GetMembers()[1],
-              SeriesMember("[*:1]C.[*:2]N", 2, {4}, {"p-toluidine"}));
+    EXPECT_EQ(series[1].GetMembers()[0], SeriesMember("[*:1]C.[*:2]C", 2, {3}, {"p-xylene"}));
+    EXPECT_EQ(series[1].GetMembers()[1], SeriesMember("[*:1]C.[*:2]N", 2, {4}, {"p-toluidine"}));
     for (const SeriesMember& member : series[1].GetMembers()) {
         EXPECT_NE(member.GetVariableSmiles(), "[*:1][H]");
     }
@@ -368,19 +348,20 @@ TEST(SeriesLabelledView, ConstantUpGuessBecomesAVariantOnlyMemberAndNamesAVarian
     MemoryIndex index = MakePhenylIndex();
     const MoleculeRecord toluene = MakeMolecule(3, "Cc1ccccc1", "toluene");
     Fragmentation guessed(2, "[*:1]c1ccccc1", "[*:1]N", 1, toluene.GetCanonicalSmiles());
-    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::ConstantUp);
+    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::CONSTANT_UP);
     index.AddFragmentation(guessed);
 
     const std::vector<Series>& labelled = index.GetSeries(true);
     ASSERT_EQ(labelled.size(), 1U);
     const std::vector<SeriesMember> expected = {
         SeriesMember("[*:1]C", 1, {3}, {"toluene"}),
-        SeriesMember("[*:1]N", 1, {2}, {"phenol"}, {Fragmentation::EnumerationLabel::ConstantUp}),
+        SeriesMember("[*:1]N", 1, {2}, {"phenol"}, {Fragmentation::EnumerationLabel::CONSTANT_UP}),
         SeriesMember("[*:1]O", 1, {2}, {"phenol"}),
         // Benzene is the bucket-level hydrogen source, an observed member; only
         // the guess names toluene, so toluene joins as a ConstantUp row.
-        SeriesMember("[*:1][H]", 0, {1, 3}, {"benzene", "toluene"},
-                     {Fragmentation::EnumerationLabel::None, Fragmentation::EnumerationLabel::ConstantUp}),
+        SeriesMember(
+            "[*:1][H]", 0, {1, 3}, {"benzene", "toluene"},
+            {Fragmentation::EnumerationLabel::NONE, Fragmentation::EnumerationLabel::CONSTANT_UP}),
     };
     EXPECT_EQ(labelled[0].GetMembers(), expected);
     EXPECT_EQ(labelled[0].Size(), 4U);
@@ -405,7 +386,7 @@ TEST(SeriesLabelledView, VariableUpGuessJoinsUnderItsStereoRGroupAndItsHydrogenP
     // shows the labelled view does not take a parent from it.
     const MoleculeRecord toluene = MakeMolecule(3, "Cc1ccccc1", "toluene");
     Fragmentation guessed(4, "[*:1]c1ccccc1", "[*:1][C@H](C)O", 1, toluene.GetCanonicalSmiles());
-    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VariableUp);
+    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(guessed);
 
     const std::vector<Series>& labelled = index.GetSeries(true);
@@ -415,7 +396,7 @@ TEST(SeriesLabelledView, VariableUpGuessJoinsUnderItsStereoRGroupAndItsHydrogenP
         SeriesMember("[*:1]C(C)O", 3, {4}, {"phenylethanol"}),
         SeriesMember("[*:1]O", 1, {2}, {"phenol"}),
         SeriesMember("[*:1][C@H](C)O", 3, {4}, {"phenylethanol"},
-                     {Fragmentation::EnumerationLabel::VariableUp}),
+                     {Fragmentation::EnumerationLabel::VARIABLE_UP}),
         SeriesMember("[*:1][H]", 0, {1}, {"benzene"}),
     };
     EXPECT_EQ(labelled[0].GetMembers(), expected);
@@ -431,10 +412,10 @@ TEST(SeriesLabelledView, APartitionThatFormsOnlyWithVariantsNeverForms) {
     index.AddMolecule(MakeMolecule(3, "Nc1ccccc1", "aniline"));
     index.AddFragmentation(MakeFragmentation(1, "[*:1]c1ccccc1", "[*:1]O"));
     Fragmentation constant_up(2, "[*:1]c1ccccc1", "[*:1]C", 1);
-    constant_up.SetEnumerationLabel(Fragmentation::EnumerationLabel::ConstantUp);
+    constant_up.SetEnumerationLabel(Fragmentation::EnumerationLabel::CONSTANT_UP);
     index.AddFragmentation(constant_up);
     Fragmentation variable_up(3, "[*:1]c1ccccc1", "[*:1]N", 1);
-    variable_up.SetEnumerationLabel(Fragmentation::EnumerationLabel::VariableUp);
+    variable_up.SetEnumerationLabel(Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(variable_up);
     EXPECT_TRUE(index.GetSeries(true).empty());
     EXPECT_TRUE(index.GetSeries(false).empty());
@@ -449,7 +430,7 @@ TEST(SeriesLabelledView, APartitionThatFormsOnlyWithVariantsNeverForms) {
     symmetric.AddFragmentation(MakeFragmentation(1, constant, "[*:1]C.[*:2]O", 2));
     symmetric.AddFragmentation(MakeFragmentation(1, constant, "[*:1]O.[*:2]C", 2));
     Fragmentation guessed(2, constant, "[*:1]C.[*:2]N", 2);
-    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VariableUp);
+    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VARIABLE_UP);
     symmetric.AddFragmentation(guessed);
     EXPECT_TRUE(symmetric.GetSeries(true).empty());
     EXPECT_TRUE(symmetric.GetSeries(false).empty());
@@ -467,30 +448,32 @@ TEST(SeriesLabelledView, BaselineCompoundsWinOverVariantContributions) {
     index.AddMolecule(toluene);
     index.AddMolecule(MakeMolecule(4, "Nc1ccccc1", "aniline"));
     index.AddMolecule(MakeMolecule(5, "Fc1ccccc1", "fluorobenzene"));
-    index.AddFragmentation(Fragmentation(2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
+    index.AddFragmentation(
+        Fragmentation(2, "[*:1]c1ccccc1", "[*:1]O", 1, toluene.GetCanonicalSmiles()));
     index.AddFragmentation(MakeFragmentation(3, "[*:1]c1ccccc1", "[*:1]C"));
     Fragmentation names_benzene(4, "[*:1]c1ccccc1", "[*:1]N", 1, benzene.GetCanonicalSmiles());
-    names_benzene.SetEnumerationLabel(Fragmentation::EnumerationLabel::ConstantUp);
+    names_benzene.SetEnumerationLabel(Fragmentation::EnumerationLabel::CONSTANT_UP);
     index.AddFragmentation(names_benzene);
     Fragmentation names_toluene(5, "[*:1]c1ccccc1", "[*:1]F", 1, toluene.GetCanonicalSmiles());
-    names_toluene.SetEnumerationLabel(Fragmentation::EnumerationLabel::ConstantUp);
+    names_toluene.SetEnumerationLabel(Fragmentation::EnumerationLabel::CONSTANT_UP);
     index.AddFragmentation(names_toluene);
 
     const std::vector<Series>& labelled = index.GetSeries(true);
     ASSERT_EQ(labelled.size(), 1U);
     const std::vector<SeriesMember> expected = {
         SeriesMember("[*:1]C", 1, {3}, {"toluene"}),
-        SeriesMember("[*:1]F", 1, {5}, {"fluorobenzene"}, {Fragmentation::EnumerationLabel::ConstantUp}),
-        SeriesMember("[*:1]N", 1, {4}, {"aniline"}, {Fragmentation::EnumerationLabel::ConstantUp}),
+        SeriesMember("[*:1]F", 1, {5}, {"fluorobenzene"},
+                     {Fragmentation::EnumerationLabel::CONSTANT_UP}),
+        SeriesMember("[*:1]N", 1, {4}, {"aniline"}, {Fragmentation::EnumerationLabel::CONSTANT_UP}),
         SeriesMember("[*:1]O", 1, {2}, {"phenol"}),
-        SeriesMember("[*:1][H]", 0, {1, 3}, {"benzene", "toluene"}),   // Both stay observed.
+        SeriesMember("[*:1][H]", 0, {1, 3}, {"benzene", "toluene"}), // Both stay observed.
     };
     EXPECT_EQ(labelled[0].GetMembers(), expected);
 }
 
 TEST(SeriesLabelledView, BothViewsAreFilledTogetherAndInvalidatedByEveryMutator) {
     MemoryIndex index = MakePhenylIndex();
-    EXPECT_EQ(index.GetSeries(true), index.GetSeries(false));   // No guess yet: the views agree.
+    EXPECT_EQ(index.GetSeries(true), index.GetSeries(false)); // No guess yet: the views agree.
 
     // AddMolecule alone, with both views filled: a second benzene is a second
     // bucket-level hydrogen source, so it joins the hydrogen member of both
@@ -507,11 +490,11 @@ TEST(SeriesLabelledView, BothViewsAreFilledTogetherAndInvalidatedByEveryMutator)
 
     // AddFragmentation alone, with both views filled again.
     Fragmentation guessed(5, "[*:1]c1ccccc1", "[*:1]N", 1);
-    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VariableUp);
+    guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(guessed);
     ASSERT_EQ(index.GetSeries(true).size(), 1U);
-    EXPECT_EQ(index.GetSeries(true)[0].Size(), 4U);    // The guess attached ...
-    EXPECT_EQ(index.GetSeries(false)[0].Size(), 3U);   // ... and stayed out of the baseline view.
+    EXPECT_EQ(index.GetSeries(true)[0].Size(), 4U);  // The guess attached ...
+    EXPECT_EQ(index.GetSeries(false)[0].Size(), 3U); // ... and stayed out of the baseline view.
 
     index.Clear();
     EXPECT_TRUE(index.GetSeries(true).empty());
@@ -525,7 +508,7 @@ TEST(SeriesLabelledView, ConcurrentReadersOfBothViewsAgreeWithASequentialTwin) {
         MemoryIndex index = MakePhenylIndex();
         index.AddMolecule(MakeMolecule(4, "Nc1ccccc1", "aniline"));
         Fragmentation guessed(4, "[*:1]c1ccccc1", "[*:1]N", 1);
-        guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VariableUp);
+        guessed.SetEnumerationLabel(Fragmentation::EnumerationLabel::VARIABLE_UP);
         index.AddFragmentation(guessed);
         return index;
     };
@@ -558,30 +541,34 @@ TEST(SeriesLabelledView, ConcurrentReadersOfBothViewsAgreeWithASequentialTwin) {
 
 TEST(SeriesMemberLabels, LabelsDefaultToNoneMustParallelTheIdsAndTakePartInEquality) {
     const SeriesMember observed("[*:1]C", 1, {3, 5}, {"a", "b"});
-    EXPECT_EQ(observed.GetEnumerationLabels(),
-              std::vector<Fragmentation::EnumerationLabel>(2, Fragmentation::EnumerationLabel::None));
+    EXPECT_EQ(observed.GetEnumerationLabels(), std::vector<Fragmentation::EnumerationLabel>(
+                                                   2, Fragmentation::EnumerationLabel::NONE));
     EXPECT_TRUE(observed.HasBaselineCompound());
-    const SeriesMember mixed("[*:1]C", 1, {3, 5}, {"a", "b"},
-                             {Fragmentation::EnumerationLabel::None, Fragmentation::EnumerationLabel::ConstantUp});
+    const SeriesMember mixed(
+        "[*:1]C", 1, {3, 5}, {"a", "b"},
+        {Fragmentation::EnumerationLabel::NONE, Fragmentation::EnumerationLabel::CONSTANT_UP});
     EXPECT_TRUE(mixed.HasBaselineCompound());
     EXPECT_NE(observed, mixed);
-    const SeriesMember guessed("[*:1]C", 1, {5}, {"b"}, {Fragmentation::EnumerationLabel::VariableUp});
+    const SeriesMember guessed("[*:1]C", 1, {5}, {"b"},
+                               {Fragmentation::EnumerationLabel::VARIABLE_UP});
     EXPECT_FALSE(guessed.HasBaselineCompound());
-    EXPECT_THROW(SeriesMember("[*:1]C", 1, {3, 5}, {"a", "b"}, {Fragmentation::EnumerationLabel::None}),
-                 InvalidQueryError);
+    EXPECT_THROW(
+        SeriesMember("[*:1]C", 1, {3, 5}, {"a", "b"}, {Fragmentation::EnumerationLabel::NONE}),
+        InvalidQueryError);
 }
 
 TEST(SeriesMemberLabels, StoreSpellingsRoundTripAndRejectAnythingElse) {
     for (const Fragmentation::EnumerationLabel label :
-         {Fragmentation::EnumerationLabel::None, Fragmentation::EnumerationLabel::ConstantUp,
-          Fragmentation::EnumerationLabel::VariableUp}) {
-        EXPECT_EQ(parse_enumeration_label(enumeration_label_name(label)), label);
+         {Fragmentation::EnumerationLabel::NONE, Fragmentation::EnumerationLabel::CONSTANT_UP,
+          Fragmentation::EnumerationLabel::VARIABLE_UP}) {
+        EXPECT_EQ(detail::parse_enumeration_label(detail::enumeration_label_name(label)), label);
     }
-    EXPECT_STREQ(enumeration_label_name(Fragmentation::EnumerationLabel::None), "none");
-    EXPECT_STREQ(enumeration_label_name(Fragmentation::EnumerationLabel::ConstantUp), "constant-up");
-    EXPECT_STREQ(enumeration_label_name(Fragmentation::EnumerationLabel::VariableUp), "variable-up");
-    EXPECT_THROW(parse_enumeration_label("guessed"), InvalidQueryError);
+    EXPECT_STREQ(detail::enumeration_label_name(Fragmentation::EnumerationLabel::NONE), "none");
+    EXPECT_STREQ(detail::enumeration_label_name(Fragmentation::EnumerationLabel::CONSTANT_UP),
+                 "constant-up");
+    EXPECT_STREQ(detail::enumeration_label_name(Fragmentation::EnumerationLabel::VARIABLE_UP),
+                 "variable-up");
+    EXPECT_THROW(detail::parse_enumeration_label("guessed"), InvalidQueryError);
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

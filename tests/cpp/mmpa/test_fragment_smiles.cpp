@@ -11,10 +11,12 @@
 
 #include <oechem.h>
 
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/MCSCommon.h"
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/mcs_common.h"
+#include "vallis/chem/mmpa/ring_perception.h"
+
+namespace mmpa = vallis::chem::mmpa;
 
 namespace {
 
@@ -26,7 +28,7 @@ OEChem::OEGraphMol parse(const std::string& smiles) {
 
 std::string render(const std::string& smiles) {
     OEChem::OEGraphMol mol = parse(smiles);
-    return OEMMPA::render_fragment_smiles(mol);
+    return mmpa::render_fragment_smiles(mol);
 }
 
 /// Render after dropping the explicit hydrogen OESmilesToMol keeps for a
@@ -35,12 +37,10 @@ std::string render(const std::string& smiles) {
 std::string render_suppressed(const std::string& smiles) {
     OEChem::OEGraphMol mol = parse(smiles);
     OEChem::OESuppressHydrogens(mol);
-    return OEMMPA::render_fragment_smiles(mol);
+    return mmpa::render_fragment_smiles(mol);
 }
 
-bool has_atom_stereo(const std::string& smiles) {
-    return smiles.find('@') != std::string::npos;
-}
+bool has_atom_stereo(const std::string& smiles) { return smiles.find('@') != std::string::npos; }
 
 // How many tetrahedral tags a rendered SMILES carries. Counting '@' characters
 // would count '@@' twice, so re-read the string as a molecule instead.
@@ -72,11 +72,8 @@ std::string canonical_isomeric(const std::string& smiles) {
 /// `other_tags` is how many tetrahedral tags the render carries besides the one
 /// under test, so the total pins whether it was kept without pinning a
 /// canonical output string that OEChem is free to re-spell.
-void expect_tag_kept_iff_informative(
-    const std::string& left_smiles,
-    const std::string& right_smiles,
-    std::size_t other_tags
-) {
+void expect_tag_kept_iff_informative(const std::string& left_smiles,
+                                     const std::string& right_smiles, std::size_t other_tags) {
     const bool informative = canonical_isomeric(left_smiles) != canonical_isomeric(right_smiles);
     const std::string left = render_suppressed(left_smiles);
     const std::string right = render_suppressed(right_smiles);
@@ -106,7 +103,7 @@ std::map<unsigned int, unsigned int> attachment_neighbors(const OEChem::OEMolBas
     return neighbors;
 }
 
-}  // namespace
+} // namespace
 
 // A carbon carrying two attachment dummies has no distinguishable substituent
 // pair once the map indices are ignored, so its stereo tag is meaningless --
@@ -136,8 +133,8 @@ TEST(FragmentSmiles, AttachmentLabelsAreRenderedVerbatim) {
     const std::map<unsigned int, unsigned int> swapped_before = attachment_neighbors(swapped);
     ASSERT_NE(forward_before, swapped_before);
 
-    const std::string forward_smiles = OEMMPA::render_fragment_smiles(forward);
-    const std::string swapped_smiles = OEMMPA::render_fragment_smiles(swapped);
+    const std::string forward_smiles = mmpa::render_fragment_smiles(forward);
+    const std::string swapped_smiles = mmpa::render_fragment_smiles(swapped);
     EXPECT_NE(forward_smiles, swapped_smiles);
 
     EXPECT_EQ(attachment_neighbors(forward), forward_before);
@@ -260,9 +257,8 @@ TEST(FragmentSmiles, DependentRingStereoSurvivesInPairs) {
     // tag and is cleared, exactly as RDKit clears it.
     const std::string spiro_pair = render_suppressed("C[C@H]1CCC2(CC1)CC[C@@H](O)CC2");
     EXPECT_TRUE(has_atom_stereo(spiro_pair)) << spiro_pair;
-    EXPECT_EQ(
-        render_suppressed("CC1CCC2(CC1)CC[C@@H](O)CC2"),
-        render_suppressed("CC1CCC2(CC1)CCC(O)CC2"));
+    EXPECT_EQ(render_suppressed("CC1CCC2(CC1)CC[C@@H](O)CC2"),
+              render_suppressed("CC1CCC2(CC1)CCC(O)CC2"));
 }
 
 // The pair is the descriptor, so half a pair describes nothing. A tag whose
@@ -280,9 +276,8 @@ TEST(FragmentSmiles, LoneDependentTagIsCleared) {
 // so they are kept on their own merits and neither can rescue the hydroxyl
 // centre, whose two ring paths remain equivalent.
 TEST(FragmentSmiles, DependentCandidateNeedsADependentPartner) {
-    EXPECT_EQ(
-        render_suppressed("C[C@H]1C[C@H](C)C[C@@H](O)C1"),
-        render_suppressed("C[C@H]1C[C@H](C)CC(O)C1"));
+    EXPECT_EQ(render_suppressed("C[C@H]1C[C@H](C)C[C@@H](O)C1"),
+              render_suppressed("C[C@H]1C[C@H](C)CC(O)C1"));
 }
 
 // Three distinguishable substituents are not enough on their own. mmpdb's
@@ -353,11 +348,9 @@ TEST(FragmentSmiles, BridgeheadDependentPairSurvives) {
     EXPECT_EQ(atom_stereo_count(diol_left), 2u) << diol_left;
     EXPECT_NE(diol_left, diol_right);
 
-    EXPECT_EQ(
-        render_suppressed("O[C@]12CCC(C)(CC1)CC2"), render_suppressed("OC12CCC(C)(CC1)CC2"));
-    EXPECT_EQ(
-        render_suppressed("O[C@H]1C2CC3CC(C2)CC1C3"),
-        render_suppressed("OC1C2CC3CC(C2)CC1C3"));
+    EXPECT_EQ(render_suppressed("O[C@]12CCC(C)(CC1)CC2"), render_suppressed("OC12CCC(C)(CC1)CC2"));
+    EXPECT_EQ(render_suppressed("O[C@H]1C2CC3CC(C2)CC1C3"),
+              render_suppressed("OC1C2CC3CC(C2)CC1C3"));
 }
 
 // Pairing is a "some other candidate shares the ring system" test, not a
@@ -374,9 +367,8 @@ TEST(FragmentSmiles, ThreeCandidatesInOneRingSurvive) {
     EXPECT_EQ(atom_stereo_count(cage_right), 3u) << cage_right;
     EXPECT_NE(cage_left, cage_right);
 
-    EXPECT_EQ(
-        render_suppressed("C1[C@]2(O)CC3(O)CC1(O)CC(C2)C3"),
-        render_suppressed("C1C2(O)CC3(O)CC1(O)CC(C2)C3"));
+    EXPECT_EQ(render_suppressed("C1[C@]2(O)CC3(O)CC1(O)CC(C2)C3"),
+              render_suppressed("C1C2(O)CC3(O)CC1(O)CC(C2)C3"));
 
     const std::string triol_meso = render_suppressed("O[C@H]1C[C@H](O)C[C@@H](O)C1");
     const std::string triol_other = render_suppressed("O[C@H]1C[C@@H](O)C[C@@H](O)C1");
@@ -405,8 +397,7 @@ TEST(FragmentSmiles, NitrogenTagKeptOnlyInThreeRingsOrBridgeheads) {
     EXPECT_EQ(render_suppressed("C[N@]1CCC(O)CC1"), render_suppressed("CN1CCC(O)CC1"));
     // A 6-5 ring fusion is not a bridgehead: the two rings share one bond, so
     // the nitrogen's tag goes while the carbon stereocentre keeps its own.
-    EXPECT_EQ(
-        render_suppressed("C1CC[N@]2CCC[C@H]2C1"), render_suppressed("C1CCN2CCC[C@H]2C1"));
+    EXPECT_EQ(render_suppressed("C1CC[N@]2CCC[C@H]2C1"), render_suppressed("C1CCN2CCC[C@H]2C1"));
     EXPECT_EQ(render_suppressed("[*:1][N@](C)CCO"), render_suppressed("[*:1]N(C)CCO"));
 }
 
@@ -542,11 +533,9 @@ TEST(FragmentSmiles, EZDependentCentreResolvesThroughBranchGeometry) {
     EXPECT_NE(epimer_left, epimer_right);
 
     // Identical branch geometry leaves nothing to re-rank on, either way round.
-    EXPECT_EQ(
-        render_suppressed("C/C=C/[C@@H](O)/C=C/C"), render_suppressed("C/C=C/C(O)/C=C/C"));
-    EXPECT_EQ(
-        render_suppressed("C/C=C\\[C@@H](O)/C=C\\C"),
-        render_suppressed("C/C=C\\C(O)/C=C\\C"));
+    EXPECT_EQ(render_suppressed("C/C=C/[C@@H](O)/C=C/C"), render_suppressed("C/C=C/C(O)/C=C/C"));
+    EXPECT_EQ(render_suppressed("C/C=C\\[C@@H](O)/C=C\\C"),
+              render_suppressed("C/C=C\\C(O)/C=C\\C"));
 }
 
 // Bridgehead nitrogen in a strained cage, where a single ring per ring bond is
@@ -572,8 +561,7 @@ TEST(FragmentSmiles, SymmetrizedRingSetExposesCageBridgeheadNitrogen) {
         EXPECT_NE(left, right) << cage.first;
     }
 
-    EXPECT_EQ(
-        render_suppressed("C1CC[N@]2CCC[C@H]2C1"), render_suppressed("C1CCN2CCC[C@H]2C1"));
+    EXPECT_EQ(render_suppressed("C1CC[N@]2CCC[C@H]2C1"), render_suppressed("C1CCN2CCC[C@H]2C1"));
 }
 
 // The bridgehead a ring-by-ring shortest-cycle search cannot find. This azacage
@@ -607,24 +595,24 @@ TEST(FragmentSmiles, SymmetrizedRingSetMatchesRDKit) {
         std::vector<unsigned int> bridgeheads;
     };
     const std::vector<Row> rows = {
-        {"C1CC2CCC1C2", {5, 5}, {2, 5}},                       // norbornane
-        {"C1C2CC3CC1CC(C2)C3", {6, 6, 6, 6}, {1, 3, 5, 7}},    // adamantane
-        {"C12C3C4C1C5C4C3C25", {4, 4, 4, 4, 4, 4}, {}},        // cubane
-        {"C1CC2CCC1CC2", {6, 6, 6}, {2, 5}},                   // bicyclo[2.2.2]octane
-        {"C1CCC2CCCCC2C1", {6, 6}, {}},                        // decalin
-        {"C1CCC2(CC1)CCCCC2", {6, 6}, {}},                     // spiro[5.5]undecane
+        {"C1CC2CCC1C2", {5, 5}, {2, 5}},                    // norbornane
+        {"C1C2CC3CC1CC(C2)C3", {6, 6, 6, 6}, {1, 3, 5, 7}}, // adamantane
+        {"C12C3C4C1C5C4C3C25", {4, 4, 4, 4, 4, 4}, {}},     // cubane
+        {"C1CC2CCC1CC2", {6, 6, 6}, {2, 5}},                // bicyclo[2.2.2]octane
+        {"C1CCC2CCCCC2C1", {6, 6}, {}},                     // decalin
+        {"C1CCC2(CC1)CCCCC2", {6, 6}, {}},                  // spiro[5.5]undecane
         {"[13C]123C4C1CC41[14C](C)(C2)[N@@]3[15C]1(C)CC", {3, 4, 4, 4, 5}, {5, 8}},
     };
 
     for (const Row& row : rows) {
         const OEChem::OEGraphMol mol = parse(row.smiles);
         std::vector<std::size_t> sizes;
-        for (const std::vector<unsigned int>& ring : OEMMPA::symmetrized_sssr(mol)) {
+        for (const std::vector<unsigned int>& ring : mmpa::symmetrized_sssr(mol)) {
             sizes.push_back(ring.size());
         }
         std::sort(sizes.begin(), sizes.end());
         EXPECT_EQ(sizes, row.ring_sizes) << row.smiles;
-        EXPECT_EQ(OEMMPA::bridgehead_atoms(mol), row.bridgeheads) << row.smiles;
+        EXPECT_EQ(mmpa::bridgehead_atoms(mol), row.bridgeheads) << row.smiles;
     }
 }
 
@@ -642,12 +630,9 @@ TEST(FragmentSmiles, EnumerationRuleIsUntouched) {
         bool potential;
     };
     const std::vector<Row> rows = {
-        {"C[P@](CC)c1ccccc1", 15, false},
-        {"C[As@](CC)c1ccccc1", 33, false},
-        {"C[N@]1C[C@H]1C", 7, false},
-        {"C[C@@H]1C[N@]2CC[C@H]1C2", 7, false},
-        {"C[S@](=O)c1ccccc1", 16, true},
-        {"C[C@H](O)CC", 6, true},
+        {"C[P@](CC)c1ccccc1", 15, false}, {"C[As@](CC)c1ccccc1", 33, false},
+        {"C[N@]1C[C@H]1C", 7, false},     {"C[C@@H]1C[N@]2CC[C@H]1C2", 7, false},
+        {"C[S@](=O)c1ccccc1", 16, true},  {"C[C@H](O)CC", 6, true},
     };
 
     for (const Row& row : rows) {
@@ -663,7 +648,7 @@ TEST(FragmentSmiles, EnumerationRuleIsUntouched) {
                 continue;
             }
             seen = true;
-            EXPECT_EQ(OEMMPA::is_potential_stereocenter(*atom), row.potential) << row.smiles;
+            EXPECT_EQ(mmpa::detail::is_potential_stereocenter(*atom), row.potential) << row.smiles;
         }
         EXPECT_TRUE(seen) << row.smiles;
     }
@@ -761,7 +746,7 @@ TEST(FragmentSmiles, FiveCoordinateAtomsAreNotPotentialStereocentres) {
             // say yes, so the premise is asserted rather than assumed.
             ASSERT_TRUE(atom->IsChiral()) << smiles;
             EXPECT_EQ(atom->GetHvyDegree() + atom->GetTotalHCount(), 5u) << smiles;
-            EXPECT_FALSE(OEMMPA::is_potential_stereocenter(*atom)) << smiles;
+            EXPECT_FALSE(mmpa::detail::is_potential_stereocenter(*atom)) << smiles;
         }
         EXPECT_TRUE(seen) << smiles;
     }
@@ -773,8 +758,8 @@ TEST(FragmentSmiles, ExplicitHydrogensAreOptInAndDoNotMutateCaller) {
     OEChem::OEGraphMol mol = parse("[*:1]CO");
     const unsigned int atoms_before = mol.NumAtoms();
 
-    const std::string implicit_smiles = OEMMPA::render_fragment_smiles(mol, false);
-    const std::string explicit_smiles = OEMMPA::render_fragment_smiles(mol, true);
+    const std::string implicit_smiles = mmpa::render_fragment_smiles(mol, false);
+    const std::string explicit_smiles = mmpa::render_fragment_smiles(mol, true);
 
     EXPECT_NE(implicit_smiles, explicit_smiles);
     EXPECT_EQ(implicit_smiles.find("[H]"), std::string::npos) << implicit_smiles;
@@ -795,7 +780,7 @@ std::map<unsigned int, unsigned int> map_indices_by_atom(const OEChem::OEMolBase
     return indices;
 }
 
-}  // namespace
+} // namespace
 
 // Map indices are perception scaffolding; they must come back untouched -- on
 // the atoms that carried them and with the labels they carried, because a
@@ -805,7 +790,7 @@ TEST(FragmentSmiles, CleanupRestoresMapIndices) {
     const std::map<unsigned int, unsigned int> before = map_indices_by_atom(mol);
     ASSERT_EQ(before.size(), 2u);
 
-    OEMMPA::clear_fragmentation_invalidated_stereo(mol);
+    mmpa::detail::clear_fragmentation_invalidated_stereo(mol);
 
     EXPECT_EQ(map_indices_by_atom(mol), before);
 }
@@ -824,10 +809,10 @@ TEST(FragmentSmiles, MapIndicesSurviveAnExceptionInsideTheClearedWindow) {
 
     bool caught = false;
     try {
-        OEMMPA::ScopedMapIndexClear cleared_maps(mol);
+        mmpa::detail::ScopedMapIndexClear cleared_maps(mol);
         EXPECT_TRUE(map_indices_by_atom(mol).empty());
-        throw OEMMPA::FragmentationError("stand-in for a tag-retention failure");
-    } catch (const OEMMPA::FragmentationError&) {
+        throw mmpa::FragmentationError("stand-in for a tag-retention failure");
+    } catch (const mmpa::FragmentationError&) {
         caught = true;
     }
 
@@ -840,7 +825,8 @@ namespace {
 /// Cut the bond between the atoms a SMARTS maps as :1 and :2 the way the
 /// fragmenter does -- DeleteBond, then a fresh dummy bonded to each end --
 /// optionally carrying the :1 end's tetrahedral parity across the cut.
-std::string cut_and_render(const std::string& smiles, const std::string& smarts, bool transfer_parity) {
+std::string cut_and_render(const std::string& smiles, const std::string& smarts,
+                           bool transfer_parity) {
     OEChem::OEGraphMol mol = parse(smiles);
     OEChem::OESuppressHydrogens(mol);
     OEChem::OEQMol query;
@@ -863,8 +849,9 @@ std::string cut_and_render(const std::string& smiles, const std::string& smarts,
     EXPECT_NE(begin, nullptr) << smarts;
     EXPECT_NE(end, nullptr) << smarts;
 
-    OEMMPA::TetrahedralParity parity;
-    const bool captured = transfer_parity && OEMMPA::capture_tetrahedral_parity(*begin, parity);
+    mmpa::detail::TetrahedralParity parity;
+    const bool captured =
+        transfer_parity && mmpa::detail::capture_tetrahedral_parity(*begin, parity);
 
     EXPECT_TRUE(mol.DeleteBond(mol.GetBond(begin, end)));
     OEChem::OEAtomBase* begin_dummy = mol.NewAtom(0);
@@ -875,14 +862,15 @@ std::string cut_and_render(const std::string& smiles, const std::string& smarts,
     EXPECT_NE(mol.NewBond(end, end_dummy, 1), nullptr);
 
     if (captured) {
-        EXPECT_TRUE(OEMMPA::assert_tetrahedral_parity(
-            parity, *begin,
-            [&](OEChem::OEAtomBase& nbr) { return nbr.GetIdx() == end->GetIdx() ? begin_dummy : &nbr; }));
+        EXPECT_TRUE(
+            mmpa::detail::assert_tetrahedral_parity(parity, *begin, [&](OEChem::OEAtomBase& nbr) {
+                return nbr.GetIdx() == end->GetIdx() ? begin_dummy : &nbr;
+            }));
     }
-    return OEMMPA::render_fragment_smiles(mol);
+    return mmpa::render_fragment_smiles(mol);
 }
 
-}  // namespace
+} // namespace
 
 // Captopril: cutting the alpha carbon's CH2S neighbour is the case that rendered
 // inverted against mmpdb before parity was transferred across the cut. The
@@ -914,8 +902,8 @@ TEST(FragmentSmiles, ParityCaptureIsSelective) {
     OEChem::OESuppressHydrogens(mol);
     unsigned int captured = 0;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
-        OEMMPA::TetrahedralParity parity;
-        if (OEMMPA::capture_tetrahedral_parity(*atom, parity)) {
+        mmpa::detail::TetrahedralParity parity;
+        if (mmpa::detail::capture_tetrahedral_parity(*atom, parity)) {
             ++captured;
             EXPECT_EQ(parity.neighbors.size(), 3u);
             EXPECT_NE(parity.value, OEChem::OEAtomStereo::Undefined);
@@ -935,9 +923,9 @@ TEST(FragmentSmiles, ParityAssertFailsWhenANeighbourCannotBeTranslated) {
         }
     }
     ASSERT_NE(centre, nullptr);
-    OEMMPA::TetrahedralParity parity;
-    ASSERT_TRUE(OEMMPA::capture_tetrahedral_parity(*centre, parity));
-    EXPECT_FALSE(OEMMPA::assert_tetrahedral_parity(
+    mmpa::detail::TetrahedralParity parity;
+    ASSERT_TRUE(mmpa::detail::capture_tetrahedral_parity(*centre, parity));
+    EXPECT_FALSE(mmpa::detail::assert_tetrahedral_parity(
         parity, *centre, [](OEChem::OEAtomBase&) -> OEChem::OEAtomBase* { return nullptr; }));
 }
 
@@ -945,18 +933,16 @@ TEST(FragmentSmiles, ParityAssertFailsWhenANeighbourCannotBeTranslated) {
 // fragmenter change atom-only.
 TEST(FragmentSmiles, BondStereoSurvivesACutWithoutTransfer) {
     EXPECT_EQ(cut_and_render("C/C=C/Cl", "[CX3:1][Cl:2]", false), render("C/C=C/[*:1].[*:1]Cl"));
-    EXPECT_EQ(cut_and_render("F/C(Cl)=C/Br", "[CX3:1][Cl:2]", false), render("F/C([*:1])=C/Br.[*:1]Cl"));
+    EXPECT_EQ(cut_and_render("F/C(Cl)=C/Br", "[CX3:1][Cl:2]", false),
+              render("F/C([*:1])=C/Br.[*:1]Cl"));
 }
 
 namespace {
 
 /// Rebuild the subset of `mol` given by `selected`, attaching one dummy per
 /// crossing bond, mirroring what the MCS region rebuilders do.
-OEChem::OEGraphMol rebuild_region(
-    const OEChem::OEMolBase& mol,
-    const std::set<unsigned int>& selected,
-    bool transfer
-) {
+OEChem::OEGraphMol rebuild_region(const OEChem::OEMolBase& mol,
+                                  const std::set<unsigned int>& selected, bool transfer) {
     OEChem::OEGraphMol region;
     std::unordered_map<unsigned int, OEChem::OEAtomBase*> clones;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -979,7 +965,7 @@ OEChem::OEGraphMol rebuild_region(
         region.NewBond(clones[begin_idx], clones[end_idx], bond->GetOrder());
     }
 
-    std::map<OEMMPA::mcs::StandInKey, OEChem::OEAtomBase*> stand_ins;
+    std::map<mmpa::detail::mcs::StandInKey, OEChem::OEAtomBase*> stand_ins;
     unsigned int label = 1;
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
         const unsigned int begin_idx = bond->GetBgnIdx();
@@ -995,12 +981,12 @@ OEChem::OEGraphMol rebuild_region(
         dummy->SetImplicitHCount(0);
         dummy->SetMapIdx(label++);
         region.NewBond(clones[kept], dummy, 1);
-        stand_ins[OEMMPA::mcs::StandInKey{kept, gone}] = dummy;
+        stand_ins[mmpa::detail::mcs::StandInKey{kept, gone}] = dummy;
     }
 
     if (transfer) {
-        OEMMPA::mcs::transfer_bond_stereo(mol, region, clones, stand_ins);
-        OEMMPA::mcs::transfer_atom_stereo(mol, region, clones, stand_ins);
+        mmpa::detail::mcs::transfer_bond_stereo(mol, region, clones, stand_ins);
+        mmpa::detail::mcs::transfer_atom_stereo(mol, region, clones, stand_ins);
     }
     return region;
 }
@@ -1015,7 +1001,7 @@ std::size_t count_directions(const std::string& smiles) {
            static_cast<std::size_t>(std::count(smiles.begin(), smiles.end(), '\\'));
 }
 
-}  // namespace
+} // namespace
 
 // E/Z entirely inside the region: the rebuild loses it without the transfer.
 //
@@ -1029,8 +1015,8 @@ TEST(TransferBondStereo, PreservesGeometryDistantFromTheCut) {
     const std::set<unsigned int> selected{0, 1, 2, 3};
     OEChem::OEGraphMol without = rebuild_region(mol, selected, false);
     OEChem::OEGraphMol with = rebuild_region(mol, selected, true);
-    const std::string smiles = OEMMPA::render_fragment_smiles(with);
-    EXPECT_FALSE(has_direction(OEMMPA::render_fragment_smiles(without)));
+    const std::string smiles = mmpa::render_fragment_smiles(with);
+    EXPECT_FALSE(has_direction(mmpa::render_fragment_smiles(without)));
     EXPECT_TRUE(has_direction(smiles));
     EXPECT_EQ(smiles, render("C/C=C/C[*:1]"));
     EXPECT_NE(smiles, render("C/C=C\\C[*:1]"));
@@ -1042,7 +1028,7 @@ TEST(TransferBondStereo, PreservesZGeometryDistantFromTheCut) {
     OEChem::OEGraphMol mol = parse("C/C=C\\CCl");
     const std::set<unsigned int> selected{0, 1, 2, 3};
     OEChem::OEGraphMol with = rebuild_region(mol, selected, true);
-    const std::string smiles = OEMMPA::render_fragment_smiles(with);
+    const std::string smiles = mmpa::render_fragment_smiles(with);
     EXPECT_TRUE(has_direction(smiles));
     EXPECT_EQ(smiles, render("C/C=C\\C[*:1]"));
     EXPECT_NE(smiles, render("C/C=C/C[*:1]"));
@@ -1055,7 +1041,7 @@ TEST(TransferBondStereo, RemapsAReferenceNeighborToItsDummy) {
     OEChem::OEGraphMol mol = parse("C/C=C/CCl");
     const std::set<unsigned int> selected{1, 2, 3, 4};
     OEChem::OEGraphMol with = rebuild_region(mol, selected, true);
-    const std::string smiles = OEMMPA::render_fragment_smiles(with);
+    const std::string smiles = mmpa::render_fragment_smiles(with);
     EXPECT_TRUE(has_direction(smiles));
     EXPECT_EQ(smiles, render("[*:1]/C=C/CCl"));
     EXPECT_NE(smiles, render("[*:1]/C=C\\CCl"));
@@ -1066,7 +1052,7 @@ TEST(TransferBondStereo, RemapsAReferenceNeighborToItsDummyForZ) {
     OEChem::OEGraphMol mol = parse("C/C=C\\CCl");
     const std::set<unsigned int> selected{1, 2, 3, 4};
     OEChem::OEGraphMol with = rebuild_region(mol, selected, true);
-    const std::string smiles = OEMMPA::render_fragment_smiles(with);
+    const std::string smiles = mmpa::render_fragment_smiles(with);
     EXPECT_TRUE(has_direction(smiles));
     EXPECT_EQ(smiles, render("[*:1]/C=C\\CCl"));
     EXPECT_NE(smiles, render("[*:1]/C=C/CCl"));
@@ -1078,7 +1064,7 @@ TEST(TransferBondStereo, DestroyedGeometryIsNotEmitted) {
     OEChem::OEGraphMol mol = parse("C/C=C(\\F)CCl");
     const std::set<unsigned int> selected{0, 1, 2};
     OEChem::OEGraphMol with = rebuild_region(mol, selected, true);
-    EXPECT_FALSE(has_direction(OEMMPA::render_fragment_smiles(with)));
+    EXPECT_FALSE(has_direction(mmpa::render_fragment_smiles(with)));
 }
 
 // B15 regression, on a real molecule rather than on the comparator.
@@ -1106,9 +1092,9 @@ TEST(TransferBondStereo, StandInKeyDistinguishesEdgesSharingARemovedAtom) {
 
     OEChem::OEGraphMol without = rebuild_region(mol, selected, false);
     OEChem::OEGraphMol with = rebuild_region(mol, selected, true);
-    const std::string smiles = OEMMPA::render_fragment_smiles(with);
+    const std::string smiles = mmpa::render_fragment_smiles(with);
 
-    EXPECT_EQ(count_directions(OEMMPA::render_fragment_smiles(without)), 0u);
+    EXPECT_EQ(count_directions(mmpa::render_fragment_smiles(without)), 0u);
     EXPECT_EQ(count_directions(smiles), 4u);
     EXPECT_EQ(smiles, render("C/C=C/[*:1].[*:2]/C=C\\C"));
     // Either bond alone coming back reversed has to fail.
@@ -1150,7 +1136,7 @@ std::set<unsigned int> every_atom(const OEChem::OEMolBase& mol) {
     return selected;
 }
 
-}  // namespace
+} // namespace
 
 // A rebuilt region that keeps a stereocentre keeps its configuration. The
 // reference is the parent with the dummy written where the removed neighbour
@@ -1161,11 +1147,11 @@ TEST(TransferAtomStereo, RebuiltRegionKeepsTetrahedralConfiguration) {
     const std::string reference = render("C[C@H]([*:1])C(=O)N1CCC[C@H]1C(=O)O");
 
     OEChem::OEGraphMol with = rebuild_region(mol, selected, true);
-    EXPECT_EQ(OEMMPA::render_fragment_smiles(with), reference);
+    EXPECT_EQ(mmpa::render_fragment_smiles(with), reference);
     // Without the transfer the clone renders a scrambled centre; this pins the
     // direction of the fix.
     OEChem::OEGraphMol without = rebuild_region(mol, selected, false);
-    EXPECT_NE(OEMMPA::render_fragment_smiles(without), reference);
+    EXPECT_NE(mmpa::render_fragment_smiles(without), reference);
 }
 
 // A whole-molecule rebuild in the original atom and bond order is the case
@@ -1174,7 +1160,7 @@ TEST(TransferAtomStereo, WholeMoleculeRebuildRoundTrips) {
     OEChem::OEGraphMol mol = captopril();
     const std::string reference = render("C[C@H](CS)C(=O)N1CCC[C@H]1C(=O)O");
     OEChem::OEGraphMol with = rebuild_region(mol, every_atom(mol), true);
-    EXPECT_EQ(OEMMPA::render_fragment_smiles(with), reference);
+    EXPECT_EQ(mmpa::render_fragment_smiles(with), reference);
 }
 
 // A neighbour with neither a clone nor a stand-in means the centre lost a
@@ -1189,7 +1175,7 @@ TEST(TransferAtomStereo, MissingStandInClearsTheCentre) {
     OEChem::OEAtomBase* centre_clone = nullptr;
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
         if (atom->GetAtomicNum() == 7) {
-            continue;  // drop the amine with no dummy in its place
+            continue; // drop the amine with no dummy in its place
         }
         clones[atom->GetIdx()] = region.NewAtom(*atom);
         if (atom->HasStereoSpecified(OEChem::OEAtomStereo::Tetrahedral)) {
@@ -1206,8 +1192,8 @@ TEST(TransferAtomStereo, MissingStandInClearsTheCentre) {
     // NewAtom copied the parity bit; that is the scrambled state being cleared.
     ASSERT_TRUE(centre_clone->HasStereoSpecified(OEChem::OEAtomStereo::Tetrahedral));
 
-    const std::map<OEMMPA::mcs::StandInKey, OEChem::OEAtomBase*> no_stand_ins;
-    EXPECT_NO_THROW(OEMMPA::mcs::transfer_atom_stereo(mol, region, clones, no_stand_ins));
+    const std::map<mmpa::detail::mcs::StandInKey, OEChem::OEAtomBase*> no_stand_ins;
+    EXPECT_NO_THROW(mmpa::detail::mcs::transfer_atom_stereo(mol, region, clones, no_stand_ins));
     EXPECT_FALSE(centre_clone->HasStereoSpecified(OEChem::OEAtomStereo::Tetrahedral));
 }
 
@@ -1217,7 +1203,7 @@ struct RegionCase {
     const char* name;
     const char* smiles;
     std::set<unsigned int> selected_atoms;
-    std::vector<OEMMPA::mcs::Boundary> boundaries;
+    std::vector<mmpa::detail::mcs::Boundary> boundaries;
     bool expect_direction;
     /// The region written out by hand: the parent SMILES with an attachment
     /// label substituted at each cut. Derived from the atom set, never copied
@@ -1239,40 +1225,61 @@ struct RegionCase {
 std::vector<RegionCase> region_cases() {
     return {
         // Geometry sits entirely inside the region; only the terminal Cl is cut.
-        {"distant cut", "C/C=C/CCl", {0, 1, 2, 3},
-         {OEMMPA::mcs::Boundary{1, 3, 4, 0, 0}}, true,
-         "C/C=C/C[*:1]", "C/C=C\\C[*:1]"},
+        {"distant cut",
+         "C/C=C/CCl",
+         {0, 1, 2, 3},
+         {mmpa::detail::mcs::Boundary{1, 3, 4, 0, 0}},
+         true,
+         "C/C=C/C[*:1]",
+         "C/C=C\\C[*:1]"},
         // The Z twin, so a transfer that only mishandles one of the two
         // configurations cannot hide behind the other.
-        {"distant cut, Z", "C/C=C\\CCl", {0, 1, 2, 3},
-         {OEMMPA::mcs::Boundary{1, 3, 4, 0, 0}}, true,
-         "C/C=C\\C[*:1]", "C/C=C/C[*:1]"},
+        {"distant cut, Z",
+         "C/C=C\\CCl",
+         {0, 1, 2, 3},
+         {mmpa::detail::mcs::Boundary{1, 3, 4, 0, 0}},
+         true,
+         "C/C=C\\C[*:1]",
+         "C/C=C/C[*:1]"},
         // The cut removes atom 0, which is the 1-end stereo reference: the
         // dummy has to stand in for it or the geometry is lost.
-        {"reference-neighbor cut", "C/C=C/CCl", {1, 2, 3, 4},
-         {OEMMPA::mcs::Boundary{1, 1, 0, 0, 0}}, true,
-         "[*:1]/C=C/CCl", "[*:1]/C=C\\CCl"},
+        {"reference-neighbor cut",
+         "C/C=C/CCl",
+         {1, 2, 3, 4},
+         {mmpa::detail::mcs::Boundary{1, 1, 0, 0, 0}},
+         true,
+         "[*:1]/C=C/CCl",
+         "[*:1]/C=C\\CCl"},
         // The Z twin of the stand-in case.
-        {"reference-neighbor cut, Z", "C/C=C\\CCl", {1, 2, 3, 4},
-         {OEMMPA::mcs::Boundary{1, 1, 0, 0, 0}}, true,
-         "[*:1]/C=C\\CCl", "[*:1]/C=C/CCl"},
+        {"reference-neighbor cut, Z",
+         "C/C=C\\CCl",
+         {1, 2, 3, 4},
+         {mmpa::detail::mcs::Boundary{1, 1, 0, 0, 0}},
+         true,
+         "[*:1]/C=C\\CCl",
+         "[*:1]/C=C/CCl"},
         // Both substituents on the 2-end are cut away, leaving two
         // indistinguishable dummies: the geometry is genuinely destroyed. Every
         // directional spelling of this region renders identically, so there is
         // no inverted reference to reject.
-        {"end-substituent cut destroys it", "C/C=C(\\F)CCl", {0, 1, 2},
-         {OEMMPA::mcs::Boundary{1, 2, 3, 0, 0}, OEMMPA::mcs::Boundary{2, 2, 4, 0, 0}}, false,
-         "CC=C([*:1])[*:2]", nullptr},
+        {"end-substituent cut destroys it",
+         "C/C=C(\\F)CCl",
+         {0, 1, 2},
+         {mmpa::detail::mcs::Boundary{1, 2, 3, 0, 0}, mmpa::detail::mcs::Boundary{2, 2, 4, 0, 0}},
+         false,
+         "CC=C([*:1])[*:2]",
+         nullptr},
     };
 }
 
-}  // namespace
+} // namespace
 
 TEST(RegionGeometry, BuildRegionSmilesPreservesGeometry) {
     for (const RegionCase& test_case : region_cases()) {
         OEChem::OEGraphMol mol = parse(test_case.smiles);
-        const std::string smiles = OEMMPA::mcs::build_region_smiles(
-            mol, test_case.selected_atoms, test_case.boundaries, /*selected_side_is_constant=*/true);
+        const std::string smiles = mmpa::detail::mcs::build_region_smiles(
+            mol, test_case.selected_atoms, test_case.boundaries,
+            /*selected_side_is_constant=*/true);
         EXPECT_EQ(has_direction(smiles), test_case.expect_direction)
             << test_case.name << " -> " << smiles;
         EXPECT_EQ(smiles, render(test_case.expected)) << test_case.name;
@@ -1289,11 +1296,11 @@ TEST(RegionGeometry, BuildRegionSmilesPreservesGeometry) {
 TEST(RegionGeometry, BuildRegionSmilesPreservesTetrahedralConfiguration) {
     OEChem::OEGraphMol mol = captopril();
     const std::set<unsigned int> selected = captopril_without_thiomethyl(mol);
-    const std::vector<OEMMPA::mcs::Boundary> boundaries =
-        OEMMPA::mcs::collect_source_boundaries(mol, selected);
+    const std::vector<mmpa::detail::mcs::Boundary> boundaries =
+        mmpa::detail::mcs::collect_source_boundaries(mol, selected);
     ASSERT_EQ(boundaries.size(), 1u);
 
-    const std::string smiles = OEMMPA::mcs::build_region_smiles(
+    const std::string smiles = mmpa::detail::mcs::build_region_smiles(
         mol, selected, boundaries, /*selected_side_is_constant=*/true);
     EXPECT_EQ(smiles, render("C[C@H]([*:1])C(=O)N1CCC[C@H]1C(=O)O"));
     EXPECT_NE(smiles, render("C[C@@H]([*:1])C(=O)N1CCC[C@H]1C(=O)O"));
@@ -1306,15 +1313,15 @@ TEST(RegionGeometry, BuildRegionSmilesPreservesTetrahedralConfiguration) {
 TEST(RegionGeometry, MappedRegionWithExplicitHPreservesTetrahedralConfiguration) {
     OEChem::OEGraphMol mol = captopril();
     const std::set<unsigned int> selected = captopril_without_thiomethyl(mol);
-    const std::vector<OEMMPA::mcs::Boundary> boundaries =
-        OEMMPA::mcs::collect_source_boundaries(mol, selected);
+    const std::vector<mmpa::detail::mcs::Boundary> boundaries =
+        mmpa::detail::mcs::collect_source_boundaries(mol, selected);
 
-    const std::string smiles = OEMMPA::mcs::render_mapped_region_with_explicit_h(
+    const std::string smiles = mmpa::detail::mcs::render_mapped_region_with_explicit_h(
         mol, selected, boundaries, /*selected_side_is_constant=*/true, {});
 
     OEChem::OEGraphMol reference_mol = parse("C[C@H]([*:1])C(=O)N1CCC[C@H]1C(=O)O");
-    EXPECT_EQ(smiles, OEMMPA::render_fragment_smiles(reference_mol, /*explicit_hydrogens=*/true));
+    EXPECT_EQ(smiles, mmpa::render_fragment_smiles(reference_mol, /*explicit_hydrogens=*/true));
 
     OEChem::OEGraphMol inverted_mol = parse("C[C@@H]([*:1])C(=O)N1CCC[C@H]1C(=O)O");
-    EXPECT_NE(smiles, OEMMPA::render_fragment_smiles(inverted_mol, /*explicit_hydrogens=*/true));
+    EXPECT_NE(smiles, mmpa::render_fragment_smiles(inverted_mol, /*explicit_hydrogens=*/true));
 }

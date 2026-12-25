@@ -12,8 +12,7 @@
 #include <condition_variable>
 #include <mutex>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 /// \brief Release every waiting thread at once.
 ///
@@ -30,11 +29,11 @@ public:
             released_.wait(lock, [this]() { return remaining_ == 0; });
         }
     }
+
 private:
     std::mutex mutex_;
     std::condition_variable released_;
     unsigned int remaining_;
 };
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

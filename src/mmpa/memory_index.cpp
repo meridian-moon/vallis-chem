@@ -1,10 +1,10 @@
-#include "oemmpa/MemoryIndex.h"
+#include "vallis/chem/mmpa/memory_index.h"
 
-#include "oemmpa/Error.h"
-#include "oemmpa/MCSCommon.h"
-#include "oemmpa/PairScoring.h"
-#include "oemmpa/ThreadSupport.h"
-#include "oemmpa/VariableFragmentMetrics.h"
+#include "thread_support.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/mcs_common.h"
+#include "vallis/chem/mmpa/pair_scoring.h"
+#include "vallis/chem/mmpa/variable_fragment_metrics.h"
 
 #include <oechem.h>
 #include <oesystem.h>
@@ -23,10 +23,10 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
-using SmilesMetrics = VariableFragmentMetrics;
+using SmilesMetrics = detail::VariableFragmentMetrics;
 
 using VariableOrderKeyCache = std::unordered_map<std::string, std::string>;
 
@@ -76,26 +76,21 @@ SmilesMetrics parse_smiles_metrics(const std::string& smiles, const std::string&
         throw InvalidQueryError("invalid " + role + " SMILES: " + smiles);
     }
 
-    return {
-        OEChem::OECount(mol, OEChem::OEIsHeavy()),
-        count_heavy_bonds(mol),
-        collect_attachment_labels(mol)
-    };
+    return {OEChem::OECount(mol, OEChem::OEIsHeavy()), count_heavy_bonds(mol),
+            collect_attachment_labels(mol)};
 }
 
-const std::string& get_variable_order_key(
-    const std::string& variable_smiles,
-    VariableOrderKeyCache& cache
-) {
+const std::string& get_variable_order_key(const std::string& variable_smiles,
+                                          VariableOrderKeyCache& cache) {
     const auto cached = cache.find(variable_smiles);
     if (cached != cache.end()) {
         return cached->second;
     }
 
-    return cache.emplace(
-        variable_smiles,
-        MoleculeRecord::FromSmiles(0, variable_smiles).GetCanonicalSmiles()
-    ).first->second;
+    return cache
+        .emplace(variable_smiles,
+                 MoleculeRecord::FromSmiles(0, variable_smiles).GetCanonicalSmiles())
+        .first->second;
 }
 
 std::set<unsigned int> expected_attachment_labels(unsigned int cut_count) {
@@ -107,38 +102,26 @@ std::set<unsigned int> expected_attachment_labels(unsigned int cut_count) {
     return labels;
 }
 
-bool contains_all_labels(
-    const std::set<unsigned int>& available_labels,
-    const std::set<unsigned int>& required_labels
-) {
-    return std::includes(
-        available_labels.begin(),
-        available_labels.end(),
-        required_labels.begin(),
-        required_labels.end()
-    );
+bool contains_all_labels(const std::set<unsigned int>& available_labels,
+                         const std::set<unsigned int>& required_labels) {
+    return std::includes(available_labels.begin(), available_labels.end(), required_labels.begin(),
+                         required_labels.end());
 }
 
-void validate_fragmentation_labels(
-    const Fragmentation& fragmentation,
-    const SmilesMetrics& variable_metrics,
-    const SmilesMetrics& constant_metrics
-) {
+void validate_fragmentation_labels(const Fragmentation& fragmentation,
+                                   const SmilesMetrics& variable_metrics,
+                                   const SmilesMetrics& constant_metrics) {
     const std::set<unsigned int> expected_labels =
         expected_attachment_labels(fragmentation.GetCutCount());
 
     if (variable_metrics.attachment_labels != expected_labels) {
-        throw InvalidQueryError(
-            "variable attachment labels must be exactly 1..cut_count: " +
-            fragmentation.GetVariableSmiles()
-        );
+        throw InvalidQueryError("variable attachment labels must be exactly 1..cut_count: " +
+                                fragmentation.GetVariableSmiles());
     }
 
     if (!contains_all_labels(constant_metrics.attachment_labels, expected_labels)) {
-        throw InvalidQueryError(
-            "constant attachment labels must include 1..cut_count: " +
-            fragmentation.GetConstantSmiles()
-        );
+        throw InvalidQueryError("constant attachment labels must include 1..cut_count: " +
+                                fragmentation.GetConstantSmiles());
     }
 }
 
@@ -146,7 +129,7 @@ void validate_fragmentation_labels(
 // so the caller can cache them on the Fragmentation (avoiding a re-parse at
 // query time).
 SmilesMetrics validate_fragmentation_shape(const Fragmentation& fragmentation) {
-    return validate_and_measure_fragmentation(fragmentation);
+    return detail::validate_and_measure_fragmentation(fragmentation);
 }
 
 long long absolute_delta(int value) {
@@ -155,8 +138,7 @@ long long absolute_delta(int value) {
 }
 
 std::vector<std::string> sorted_constants(
-    const std::unordered_map<std::string, std::vector<Fragmentation>>& constant_buckets
-) {
+    const std::unordered_map<std::string, std::vector<Fragmentation>>& constant_buckets) {
     std::vector<std::string> constants;
     constants.reserve(constant_buckets.size());
     for (const auto& entry : constant_buckets) {
@@ -169,23 +151,12 @@ std::vector<std::string> sorted_constants(
 
 std::vector<Fragmentation> sorted_fragmentations(const std::vector<Fragmentation>& fragmentations) {
     std::vector<Fragmentation> sorted = fragmentations;
-    std::sort(
-        sorted.begin(),
-        sorted.end(),
-        [](const Fragmentation& lhs, const Fragmentation& rhs) {
-            return std::make_tuple(
-                lhs.GetMoleculeId(),
-                lhs.GetVariableSmiles(),
-                lhs.GetCutCount(),
-                lhs.GetConstantSmiles()
-            ) < std::make_tuple(
-                rhs.GetMoleculeId(),
-                rhs.GetVariableSmiles(),
-                rhs.GetCutCount(),
-                rhs.GetConstantSmiles()
-            );
-        }
-    );
+    std::sort(sorted.begin(), sorted.end(), [](const Fragmentation& lhs, const Fragmentation& rhs) {
+        return std::make_tuple(lhs.GetMoleculeId(), lhs.GetVariableSmiles(), lhs.GetCutCount(),
+                               lhs.GetConstantSmiles()) <
+               std::make_tuple(rhs.GetMoleculeId(), rhs.GetVariableSmiles(), rhs.GetCutCount(),
+                               rhs.GetConstantSmiles());
+    });
     return sorted;
 }
 
@@ -220,8 +191,7 @@ std::string constant_with_hydrogen_smiles(const std::string& constant_smiles) {
 }
 
 std::map<std::string, std::vector<unsigned int>> molecule_ids_by_canonical_smiles(
-    const std::unordered_map<unsigned int, MoleculeRecord>& molecules
-) {
+    const std::unordered_map<unsigned int, MoleculeRecord>& molecules) {
     std::map<std::string, std::vector<unsigned int>> ids_by_smiles;
     for (const auto& entry : molecules) {
         ids_by_smiles[entry.second.GetCanonicalSmiles()].push_back(entry.first);
@@ -237,8 +207,7 @@ std::map<std::string, std::vector<unsigned int>> molecule_ids_by_canonical_smile
 // one attachment point) or when no such compound is loaded.
 std::vector<unsigned int> synthesized_hydrogen_parent_ids(
     const std::string& constant_smiles,
-    const std::map<std::string, std::vector<unsigned int>>& molecule_ids_by_smiles
-) {
+    const std::map<std::string, std::vector<unsigned int>>& molecule_ids_by_smiles) {
     const std::string hydrogen_smiles = constant_with_hydrogen_smiles(constant_smiles);
     if (hydrogen_smiles.empty()) {
         return {};
@@ -251,17 +220,15 @@ std::vector<unsigned int> synthesized_hydrogen_parent_ids(
 }
 
 std::vector<Fragmentation> with_hydrogen_fragmentations(
-    const std::vector<Fragmentation>& fragmentations,
-    const std::string& constant_smiles,
-    const std::vector<unsigned int>& hydrogen_parent_ids
-) {
+    const std::vector<Fragmentation>& fragmentations, const std::string& constant_smiles,
+    const std::vector<unsigned int>& hydrogen_parent_ids) {
     std::vector<Fragmentation> expanded = fragmentations;
     if (hydrogen_parent_ids.empty()) {
         return expanded;
     }
 
     for (const unsigned int molecule_id : hydrogen_parent_ids) {
-        Fragmentation hydrogen(molecule_id, constant_smiles, kHydrogenVariableSmiles, 1);
+        Fragmentation hydrogen(molecule_id, constant_smiles, detail::HYDROGEN_VARIABLE_SMILES, 1);
         // The synthesized [*:1][H] fragment has a known, constant shape:
         // 0 heavy atoms, 0 heavy bonds, one attachment point (label 1).
         hydrogen.SetVariableMetrics(0, 0, {1});
@@ -277,10 +244,9 @@ std::vector<Fragmentation> with_hydrogen_fragmentations(
 // only with the record that named them, never with the rest of the bucket.
 std::vector<unsigned int> authoritative_hydrogen_parent_ids(
     const Fragmentation& record,
-    const std::unordered_map<std::string, std::vector<unsigned int>>& canonical_smiles_ids
-) {
+    const std::unordered_map<std::string, std::vector<unsigned int>>& canonical_smiles_ids) {
     if (record.GetCutCount() != 1 ||
-        record.GetVariableSmiles() == kHydrogenVariableSmiles) {
+        record.GetVariableSmiles() == detail::HYDROGEN_VARIABLE_SMILES) {
         return {};
     }
     const std::string& hydrogen_parent_smiles = record.GetConstantWithHydrogenSmiles();
@@ -317,12 +283,10 @@ struct BucketMembers {
 };
 
 BucketMembers prepare_bucket_members(
-    const std::string& constant_smiles,
-    const std::vector<Fragmentation>& sorted_bucket,
+    const std::string& constant_smiles, const std::vector<Fragmentation>& sorted_bucket,
     const std::map<std::string, std::vector<unsigned int>>& molecule_ids_by_smiles,
     const std::unordered_map<std::string, std::vector<unsigned int>>& canonical_smiles_ids,
-    bool with_loop_fragmentations
-) {
+    bool with_loop_fragmentations) {
     BucketMembers members;
     members.records = sorted_bucket;
     members.synthesized_hydrogen_ids =
@@ -339,11 +303,8 @@ BucketMembers prepare_bucket_members(
     return members;
 }
 
-bool lhs_is_asymmetric_source(
-    const FragInfo& lhs,
-    const FragInfo& rhs,
-    VariableOrderKeyCache& order_key_cache
-) {
+bool lhs_is_asymmetric_source(const FragInfo& lhs, const FragInfo& rhs,
+                              VariableOrderKeyCache& order_key_cache) {
     if (lhs.is_hydrogen != rhs.is_hydrogen) {
         return !lhs.is_hydrogen;
     }
@@ -357,58 +318,34 @@ bool lhs_is_asymmetric_source(
         get_variable_order_key(rhs.fragmentation->GetVariableSmiles(), order_key_cache);
     const unsigned int lhs_id = lhs.fragmentation->GetMoleculeId();
     const unsigned int rhs_id = rhs.fragmentation->GetMoleculeId();
-    return std::tie(
-        lhs_key,
-        lhs.fragmentation->GetVariableSmiles(),
-        lhs_id
-    ) < std::tie(
-        rhs_key,
-        rhs.fragmentation->GetVariableSmiles(),
-        rhs_id
-    );
+    return std::tie(lhs_key, lhs.fragmentation->GetVariableSmiles(), lhs_id) <
+           std::tie(rhs_key, rhs.fragmentation->GetVariableSmiles(), rhs_id);
 }
 
 bool compare_pairs(const MatchedPair& lhs, const MatchedPair& rhs) {
-    return std::make_tuple(
-        lhs.GetConstantSmiles(),
-        lhs.GetSourceMoleculeId(),
-        lhs.GetTargetMoleculeId(),
-        lhs.GetTransformSmiles(),
-        lhs.GetSourceVariableSmiles(),
-        lhs.GetTargetVariableSmiles(),
-        lhs.GetCutCount(),
-        lhs.GetHeavyAtomDelta(),
-        lhs.GetHeavyBondDelta()
-    ) < std::make_tuple(
-        rhs.GetConstantSmiles(),
-        rhs.GetSourceMoleculeId(),
-        rhs.GetTargetMoleculeId(),
-        rhs.GetTransformSmiles(),
-        rhs.GetSourceVariableSmiles(),
-        rhs.GetTargetVariableSmiles(),
-        rhs.GetCutCount(),
-        rhs.GetHeavyAtomDelta(),
-        rhs.GetHeavyBondDelta()
-    );
+    return std::make_tuple(lhs.GetConstantSmiles(), lhs.GetSourceMoleculeId(),
+                           lhs.GetTargetMoleculeId(), lhs.GetTransformSmiles(),
+                           lhs.GetSourceVariableSmiles(), lhs.GetTargetVariableSmiles(),
+                           lhs.GetCutCount(), lhs.GetHeavyAtomDelta(), lhs.GetHeavyBondDelta()) <
+           std::make_tuple(rhs.GetConstantSmiles(), rhs.GetSourceMoleculeId(),
+                           rhs.GetTargetMoleculeId(), rhs.GetTransformSmiles(),
+                           rhs.GetSourceVariableSmiles(), rhs.GetTargetVariableSmiles(),
+                           rhs.GetCutCount(), rhs.GetHeavyAtomDelta(), rhs.GetHeavyBondDelta());
 }
 
-bool passes_atom_delta_filters(
-    int heavy_atom_delta,
-    const QueryOptions& options,
-    unsigned int source_heavy_atom_count
-) {
+bool passes_atom_delta_filters(int heavy_atom_delta, const QueryOptions& options,
+                               unsigned int source_heavy_atom_count) {
     const long long abs_atom_delta = absolute_delta(heavy_atom_delta);
-    if (
-        options.GetMaxHeavyAtomChange() >= 0 &&
-        abs_atom_delta > options.GetMaxHeavyAtomChange()
-    ) {
+    if (options.GetMaxHeavyAtomChange() >= 0 && abs_atom_delta > options.GetMaxHeavyAtomChange()) {
         return false;
     }
 
     if (options.GetMaxRelativeHeavyAtomChange() >= 0.0) {
-        const double relative_change = source_heavy_atom_count == 0
-            ? (abs_atom_delta == 0 ? 0.0 : std::numeric_limits<double>::infinity())
-            : static_cast<double>(abs_atom_delta) / static_cast<double>(source_heavy_atom_count);
+        const double relative_change =
+            source_heavy_atom_count == 0
+                ? (abs_atom_delta == 0 ? 0.0 : std::numeric_limits<double>::infinity())
+                : static_cast<double>(abs_atom_delta) /
+                      static_cast<double>(source_heavy_atom_count);
         if (relative_change > options.GetMaxRelativeHeavyAtomChange()) {
             return false;
         }
@@ -417,12 +354,10 @@ bool passes_atom_delta_filters(
     return true;
 }
 
-bool compatible_fragmentation_topology(
-    const Fragmentation& source_fragmentation,
-    const Fragmentation& target_fragmentation,
-    const SmilesMetrics& source_variable_metrics,
-    const SmilesMetrics& target_variable_metrics
-) {
+bool compatible_fragmentation_topology(const Fragmentation& source_fragmentation,
+                                       const Fragmentation& target_fragmentation,
+                                       const SmilesMetrics& source_variable_metrics,
+                                       const SmilesMetrics& target_variable_metrics) {
     if (source_fragmentation.GetCutCount() != target_fragmentation.GetCutCount()) {
         return false;
     }
@@ -430,41 +365,27 @@ bool compatible_fragmentation_topology(
     const std::set<unsigned int> expected_labels =
         expected_attachment_labels(source_fragmentation.GetCutCount());
     return source_variable_metrics.attachment_labels == expected_labels &&
-        target_variable_metrics.attachment_labels == expected_labels;
+           target_variable_metrics.attachment_labels == expected_labels;
 }
 
-MatchedPair make_pair(
-    const Fragmentation& source_fragmentation,
-    const Fragmentation& target_fragmentation,
-    const MoleculeRecord& source_record,
-    const MoleculeRecord& target_record,
-    const std::string& constant_smiles,
-    const SmilesMetrics& source_variable_metrics,
-    const SmilesMetrics& target_variable_metrics,
-    int heavy_atom_delta,
-    int heavy_bond_delta
-) {
-    MatchedPair pair(
-        source_record.GetInternalId(),
-        target_record.GetInternalId(),
-        source_record.GetExternalId(),
-        target_record.GetExternalId(),
-        source_record.GetCanonicalSmiles(),
-        target_record.GetCanonicalSmiles(),
-        constant_smiles,
-        source_fragmentation.GetVariableSmiles(),
-        target_fragmentation.GetVariableSmiles(),
-        source_fragmentation.GetCutCount(),
-        heavy_atom_delta,
-        heavy_bond_delta
-    );
+MatchedPair make_pair(const Fragmentation& source_fragmentation,
+                      const Fragmentation& target_fragmentation,
+                      const MoleculeRecord& source_record, const MoleculeRecord& target_record,
+                      const std::string& constant_smiles,
+                      const SmilesMetrics& source_variable_metrics,
+                      const SmilesMetrics& target_variable_metrics, int heavy_atom_delta,
+                      int heavy_bond_delta) {
+    MatchedPair pair(source_record.GetInternalId(), target_record.GetInternalId(),
+                     source_record.GetExternalId(), target_record.GetExternalId(),
+                     source_record.GetCanonicalSmiles(), target_record.GetCanonicalSmiles(),
+                     constant_smiles, source_fragmentation.GetVariableSmiles(),
+                     target_fragmentation.GetVariableSmiles(), source_fragmentation.GetCutCount(),
+                     heavy_atom_delta, heavy_bond_delta);
     // The candidate loop measured both fragments to reach this point, so record
     // the counts here rather than leaving the pair's accessors to re-parse the
     // fragment SMILES for every caller that asks.
-    pair.SetVariableHeavyAtomCounts(
-        source_variable_metrics.heavy_atom_count,
-        target_variable_metrics.heavy_atom_count
-    );
+    pair.SetVariableHeavyAtomCounts(source_variable_metrics.heavy_atom_count,
+                                    target_variable_metrics.heavy_atom_count);
     return pair;
 }
 
@@ -473,17 +394,15 @@ FragInfo make_frag_info(const Fragmentation& fragmentation, const MemoryIndex& i
     info.fragmentation = &fragmentation;
     info.record = &index.GetMolecule(fragmentation.GetMoleculeId());
     if (fragmentation.HasVariableMetrics()) {
-        info.variable_metrics = SmilesMetrics{
-            fragmentation.GetVariableHeavyAtomCount(),
-            fragmentation.GetVariableHeavyBondCount(),
-            fragmentation.GetVariableAttachmentLabels()};
+        info.variable_metrics = SmilesMetrics{fragmentation.GetVariableHeavyAtomCount(),
+                                              fragmentation.GetVariableHeavyBondCount(),
+                                              fragmentation.GetVariableAttachmentLabels()};
     } else {
         // Fragmentations built directly (e.g. in tests) may not carry cached
         // metrics; parse on demand to preserve behavior.
-        info.variable_metrics =
-            parse_smiles_metrics(fragmentation.GetVariableSmiles(), "variable");
+        info.variable_metrics = parse_smiles_metrics(fragmentation.GetVariableSmiles(), "variable");
     }
-    info.is_hydrogen = fragmentation.GetVariableSmiles() == kHydrogenVariableSmiles;
+    info.is_hydrogen = fragmentation.GetVariableSmiles() == detail::HYDROGEN_VARIABLE_SMILES;
     return info;
 }
 
@@ -491,10 +410,8 @@ FragInfo make_frag_info(const Fragmentation& fragmentation, const MemoryIndex& i
 // loop never re-derives molecule records or variable metrics. The FragInfo
 // pointers reference `fragmentations`, which must outlive the returned vector
 // (it does for the duration of a bucket's loop).
-std::vector<FragInfo> build_frag_infos(
-    const std::vector<Fragmentation>& fragmentations,
-    const MemoryIndex& index
-) {
+std::vector<FragInfo> build_frag_infos(const std::vector<Fragmentation>& fragmentations,
+                                       const MemoryIndex& index) {
     std::vector<FragInfo> infos;
     infos.reserve(fragmentations.size());
     for (const Fragmentation& fragmentation : fragmentations) {
@@ -504,36 +421,23 @@ std::vector<FragInfo> build_frag_infos(
 }
 
 void add_candidate_if_allowed(
-    std::map<mcs::CandidateKey, std::vector<MatchedPair>>& candidates_by_group,
-    std::map<mcs::CandidateKey, std::unordered_set<std::string>>& seen_by_group,
-    const FragInfo& source,
-    const FragInfo& target,
-    const std::string& constant_smiles,
-    const QueryOptions& options
-) {
+    std::map<detail::mcs::CandidateKey, std::vector<MatchedPair>>& candidates_by_group,
+    std::map<detail::mcs::CandidateKey, std::unordered_set<std::string>>& seen_by_group,
+    const FragInfo& source, const FragInfo& target, const std::string& constant_smiles,
+    const QueryOptions& options) {
     const SmilesMetrics& source_variable_metrics = source.variable_metrics;
     const SmilesMetrics& target_variable_metrics = target.variable_metrics;
-    if (!compatible_fragmentation_topology(
-        *source.fragmentation,
-        *target.fragmentation,
-        source_variable_metrics,
-        target_variable_metrics
-    )) {
+    if (!compatible_fragmentation_topology(*source.fragmentation, *target.fragmentation,
+                                           source_variable_metrics, target_variable_metrics)) {
         return;
     }
 
-    const int heavy_atom_delta =
-        static_cast<int>(target_variable_metrics.heavy_atom_count) -
-        static_cast<int>(source_variable_metrics.heavy_atom_count);
-    const int heavy_bond_delta =
-        static_cast<int>(target_variable_metrics.heavy_bond_count) -
-        static_cast<int>(source_variable_metrics.heavy_bond_count);
+    const int heavy_atom_delta = static_cast<int>(target_variable_metrics.heavy_atom_count) -
+                                 static_cast<int>(source_variable_metrics.heavy_atom_count);
+    const int heavy_bond_delta = static_cast<int>(target_variable_metrics.heavy_bond_count) -
+                                 static_cast<int>(source_variable_metrics.heavy_bond_count);
 
-    if (!passes_atom_delta_filters(
-        heavy_atom_delta,
-        options,
-        source.record->GetHeavyAtomCount()
-    )) {
+    if (!passes_atom_delta_filters(heavy_atom_delta, options, source.record->GetHeavyAtomCount())) {
         return;
     }
 
@@ -551,40 +455,26 @@ void add_candidate_if_allowed(
     // `--min-variable-heavies 2` drops it (the C side has |V| = 1). So the
     // exemption is per-fragment, applied only to the [H] side, not the pair.
     if (!source.is_hydrogen &&
-        !options.AllowsVariableFragment(
-            source_variable_metrics.heavy_atom_count,
-            source.record->GetHeavyAtomCount()
-        )) {
+        !options.AllowsVariableFragment(source_variable_metrics.heavy_atom_count,
+                                        source.record->GetHeavyAtomCount())) {
         return;
     }
     if (!target.is_hydrogen &&
-        !options.AllowsVariableFragment(
-            target_variable_metrics.heavy_atom_count,
-            target.record->GetHeavyAtomCount()
-        )) {
+        !options.AllowsVariableFragment(target_variable_metrics.heavy_atom_count,
+                                        target.record->GetHeavyAtomCount())) {
         return;
     }
 
-    MatchedPair pair = make_pair(
-        *source.fragmentation,
-        *target.fragmentation,
-        *source.record,
-        *target.record,
-        constant_smiles,
-        source_variable_metrics,
-        target_variable_metrics,
-        heavy_atom_delta,
-        heavy_bond_delta
-    );
+    MatchedPair pair = make_pair(*source.fragmentation, *target.fragmentation, *source.record,
+                                 *target.record, constant_smiles, source_variable_metrics,
+                                 target_variable_metrics, heavy_atom_delta, heavy_bond_delta);
 
     const std::string dedup_key =
-        pair.GetSourceVariableSmiles() + "\x1f" +
-        pair.GetTargetVariableSmiles() + "\x1f" +
-        std::to_string(pair.GetCutCount()) + "\x1f" +
-        std::to_string(pair.GetHeavyAtomDelta()) + "\x1f" +
-        std::to_string(pair.GetHeavyBondDelta());
-    const mcs::CandidateKey group_key{
-        constant_smiles, pair.GetSourceMoleculeId(), pair.GetTargetMoleculeId()};
+        pair.GetSourceVariableSmiles() + "\x1f" + pair.GetTargetVariableSmiles() + "\x1f" +
+        std::to_string(pair.GetCutCount()) + "\x1f" + std::to_string(pair.GetHeavyAtomDelta()) +
+        "\x1f" + std::to_string(pair.GetHeavyBondDelta());
+    const detail::mcs::CandidateKey group_key{constant_smiles, pair.GetSourceMoleculeId(),
+                                              pair.GetTargetMoleculeId()};
     if (!seen_by_group[group_key].insert(dedup_key).second) {
         return;
     }
@@ -592,46 +482,28 @@ void add_candidate_if_allowed(
 }
 
 void add_hydrogen_candidates_for_fragmentation(
-    std::map<mcs::CandidateKey, std::vector<MatchedPair>>& candidates_by_group,
-    std::map<mcs::CandidateKey, std::unordered_set<std::string>>& seen_by_group,
-    const Fragmentation& source_fragmentation,
-    const std::vector<unsigned int>& hydrogen_parent_ids,
-    const MemoryIndex& index,
-    const QueryOptions& options
-) {
+    std::map<detail::mcs::CandidateKey, std::vector<MatchedPair>>& candidates_by_group,
+    std::map<detail::mcs::CandidateKey, std::unordered_set<std::string>>& seen_by_group,
+    const Fragmentation& source_fragmentation, const std::vector<unsigned int>& hydrogen_parent_ids,
+    const MemoryIndex& index, const QueryOptions& options) {
     if (hydrogen_parent_ids.empty()) {
         return;
     }
 
     const FragInfo source_info = make_frag_info(source_fragmentation, index);
     for (const unsigned int hydrogen_parent_id : hydrogen_parent_ids) {
-        Fragmentation hydrogen_fragmentation(
-            hydrogen_parent_id,
-            source_fragmentation.GetConstantSmiles(),
-            kHydrogenVariableSmiles,
-            1
-        );
+        Fragmentation hydrogen_fragmentation(hydrogen_parent_id,
+                                             source_fragmentation.GetConstantSmiles(),
+                                             detail::HYDROGEN_VARIABLE_SMILES, 1);
         hydrogen_fragmentation.SetVariableMetrics(0, 0, {1});
         const FragInfo hydrogen_info = make_frag_info(hydrogen_fragmentation, index);
 
-        add_candidate_if_allowed(
-            candidates_by_group,
-            seen_by_group,
-            source_info,
-            hydrogen_info,
-            source_fragmentation.GetConstantSmiles(),
-            options
-        );
+        add_candidate_if_allowed(candidates_by_group, seen_by_group, source_info, hydrogen_info,
+                                 source_fragmentation.GetConstantSmiles(), options);
 
         if (options.GetSymmetric()) {
-            add_candidate_if_allowed(
-                candidates_by_group,
-                seen_by_group,
-                hydrogen_info,
-                source_info,
-                source_fragmentation.GetConstantSmiles(),
-                options
-            );
+            add_candidate_if_allowed(candidates_by_group, seen_by_group, hydrogen_info, source_info,
+                                     source_fragmentation.GetConstantSmiles(), options);
         }
     }
 }
@@ -646,20 +518,16 @@ using LabelledCompounds = std::map<unsigned int, Fragmentation::EnumerationLabel
 // decides every collision, so the label never depends on record order: the
 // smallest label wins, which keeps an observed compound observed (seams spec
 // 5.1, baseline wins) and puts ConstantUp ahead of VariableUp.
-void add_contribution(
-    LabelledCompounds& compounds,
-    unsigned int molecule_id,
-    Fragmentation::EnumerationLabel label
-) {
+void add_contribution(LabelledCompounds& compounds, unsigned int molecule_id,
+                      Fragmentation::EnumerationLabel label) {
     // std::min compares the enumerators' underlying values, so reordering the
     // enum must fail to compile here rather than silently break baseline-wins.
     using LabelValue = std::underlying_type_t<Fragmentation::EnumerationLabel>;
-    static_assert(
-        static_cast<LabelValue>(Fragmentation::EnumerationLabel::None) <
-                static_cast<LabelValue>(Fragmentation::EnumerationLabel::ConstantUp) &&
-            static_cast<LabelValue>(Fragmentation::EnumerationLabel::ConstantUp) <
-                static_cast<LabelValue>(Fragmentation::EnumerationLabel::VariableUp),
-        "add_contribution needs None < ConstantUp < VariableUp");
+    static_assert(static_cast<LabelValue>(Fragmentation::EnumerationLabel::NONE) <
+                          static_cast<LabelValue>(Fragmentation::EnumerationLabel::CONSTANT_UP) &&
+                      static_cast<LabelValue>(Fragmentation::EnumerationLabel::CONSTANT_UP) <
+                          static_cast<LabelValue>(Fragmentation::EnumerationLabel::VARIABLE_UP),
+                  "add_contribution needs None < ConstantUp < VariableUp");
     Fragmentation::EnumerationLabel& held = compounds.emplace(molecule_id, label).first->second;
     held = std::min(held, label);
 }
@@ -678,20 +546,21 @@ Series baseline_series_view(const Series& labelled) {
         std::vector<unsigned int> ids;
         std::vector<std::string> external_ids;
         for (std::size_t c = 0; c < member.GetMoleculeIds().size(); ++c) {
-            if (member.GetEnumerationLabels()[c] == Fragmentation::EnumerationLabel::None) {
+            if (member.GetEnumerationLabels()[c] == Fragmentation::EnumerationLabel::NONE) {
                 ids.push_back(member.GetMoleculeIds()[c]);
                 external_ids.push_back(member.GetExternalIds()[c]);
             }
         }
-        members.emplace_back(
-            member.GetVariableSmiles(), member.GetHeavyAtomCount(), std::move(ids), std::move(external_ids));
+        members.emplace_back(member.GetVariableSmiles(), member.GetHeavyAtomCount(), std::move(ids),
+                             std::move(external_ids));
     }
-    return Series(
-        labelled.GetSeriesId(), labelled.GetConstantSmiles(), labelled.GetCutCount(),
-        labelled.GetConstantHeavyAtomCount(), std::move(members));
+    return Series(labelled.GetSeriesId(), labelled.GetConstantSmiles(), labelled.GetCutCount(),
+                  labelled.GetConstantHeavyAtomCount(), std::move(members));
 }
 
-}  // namespace
+} // namespace
+
+namespace detail {
 
 VariableFragmentMetrics validate_and_measure_fragmentation(const Fragmentation& fragmentation) {
     if (fragmentation.GetCutCount() == 0) {
@@ -712,6 +581,8 @@ VariableFragmentMetrics validate_and_measure_fragmentation(const Fragmentation& 
     return variable_metrics;
 }
 
+} // namespace detail
+
 void MemoryIndex::Clear() {
     molecules_.clear();
     molecule_ids_by_canonical_smiles_.clear();
@@ -729,9 +600,7 @@ void MemoryIndex::SetPairThreadCount(unsigned int count) {
 void MemoryIndex::AddMolecule(const MoleculeRecord& record) {
     const unsigned int internal_id = record.GetInternalId();
     if (HasMolecule(internal_id)) {
-        throw DuplicateIdError(
-            "duplicate molecule internal id: " + std::to_string(internal_id)
-        );
+        throw DuplicateIdError("duplicate molecule internal id: " + std::to_string(internal_id));
     }
 
     molecules_.emplace(internal_id, record);
@@ -742,9 +611,8 @@ void MemoryIndex::AddMolecule(const MoleculeRecord& record) {
 void MemoryIndex::AddFragmentation(const Fragmentation& fragmentation) {
     const unsigned int molecule_id = fragmentation.GetMoleculeId();
     if (!HasMolecule(molecule_id)) {
-        throw InvalidQueryError(
-            "fragmentation references unloaded molecule id: " + std::to_string(molecule_id)
-        );
+        throw InvalidQueryError("fragmentation references unloaded molecule id: " +
+                                std::to_string(molecule_id));
     }
 
     // Always validate user-supplied fragmentations. Validation parses the
@@ -754,10 +622,8 @@ void MemoryIndex::AddFragmentation(const Fragmentation& fragmentation) {
     // would let a malformed fragmentation bypass the shape checks.
     const SmilesMetrics variable_metrics = validate_fragmentation_shape(fragmentation);
     Fragmentation stored = fragmentation;
-    stored.SetVariableMetrics(
-        variable_metrics.heavy_atom_count,
-        variable_metrics.heavy_bond_count,
-        variable_metrics.attachment_labels);
+    stored.SetVariableMetrics(variable_metrics.heavy_atom_count, variable_metrics.heavy_bond_count,
+                              variable_metrics.attachment_labels);
     InsertFragmentation(std::move(stored));
 }
 
@@ -768,9 +634,8 @@ void MemoryIndex::AddValidatedFragmentation(const Fragmentation& fragmentation) 
     // re-parse. Still verifies the referenced molecule is loaded.
     const unsigned int molecule_id = fragmentation.GetMoleculeId();
     if (!HasMolecule(molecule_id)) {
-        throw InvalidQueryError(
-            "fragmentation references unloaded molecule id: " + std::to_string(molecule_id)
-        );
+        throw InvalidQueryError("fragmentation references unloaded molecule id: " +
+                                std::to_string(molecule_id));
     }
     InsertFragmentation(fragmentation);
 }
@@ -778,16 +643,11 @@ void MemoryIndex::AddValidatedFragmentation(const Fragmentation& fragmentation) 
 void MemoryIndex::InsertFragmentation(Fragmentation stored) {
     // Any insertion changes the series enumeration; drop the memoized result.
     series_cache_valid_ = false;
-    const FragmentationKey key = {
-        stored.GetMoleculeId(),
-        stored.GetConstantSmiles(),
-        stored.GetVariableSmiles(),
-        stored.GetCutCount()
-    };
+    const FragmentationKey key = {stored.GetMoleculeId(), stored.GetConstantSmiles(),
+                                  stored.GetVariableSmiles(), stored.GetCutCount()};
     if (!fragmentation_keys_.insert(key).second) {
         if (!stored.GetConstantWithHydrogenSmiles().empty()) {
-            std::vector<Fragmentation>& bucket =
-                constant_buckets_[stored.GetConstantSmiles()];
+            std::vector<Fragmentation>& bucket = constant_buckets_[stored.GetConstantSmiles()];
             for (Fragmentation& existing : bucket) {
                 if (existing.GetMoleculeId() == stored.GetMoleculeId() &&
                     existing.GetConstantSmiles() == stored.GetConstantSmiles() &&
@@ -797,7 +657,8 @@ void MemoryIndex::InsertFragmentation(Fragmentation stored) {
                     // Enrichment adds hydrogen metadata to an already-observed
                     // record and must not change which observation (baseline vs
                     // enumerated guess) the record represents; the label follows
-                    // insertion order, consistent with IndexKeepsTheFirstInsertionRegardlessOfLabel.
+                    // insertion order, consistent with
+                    // IndexKeepsTheFirstInsertionRegardlessOfLabel.
                     const Fragmentation::EnumerationLabel retained_label =
                         existing.GetEnumerationLabel();
                     existing = stored;
@@ -833,9 +694,8 @@ std::vector<MatchedPair> MemoryIndex::ComputePairs(const QueryOptions& options) 
     std::unordered_map<std::string, std::vector<Fragmentation>> sorted_buckets;
     sorted_buckets.reserve(constants.size());
     for (const std::string& constant_smiles : constants) {
-        sorted_buckets.emplace(
-            constant_smiles,
-            sorted_fragmentations(constant_buckets_.at(constant_smiles)));
+        sorted_buckets.emplace(constant_smiles,
+                               sorted_fragmentations(constant_buckets_.at(constant_smiles)));
     }
 
     // Enumerate one constant bucket and append its scored pairs to `out_pairs`.
@@ -849,16 +709,13 @@ std::vector<MatchedPair> MemoryIndex::ComputePairs(const QueryOptions& options) 
     const auto process_constant = [&](const std::string& constant_smiles,
                                       VariableOrderKeyCache& order_key_cache,
                                       std::vector<MatchedPair>& out_pairs) {
-        std::map<mcs::CandidateKey, std::vector<MatchedPair>> candidates_by_group;
-        std::map<mcs::CandidateKey, std::unordered_set<std::string>> seen_by_group;
+        std::map<detail::mcs::CandidateKey, std::vector<MatchedPair>> candidates_by_group;
+        std::map<detail::mcs::CandidateKey, std::unordered_set<std::string>> seen_by_group;
 
-        const BucketMembers members = prepare_bucket_members(
-            constant_smiles,
-            sorted_buckets.at(constant_smiles),
-            molecule_ids_by_smiles,
-            molecule_ids_by_canonical_smiles_,
-            /*with_loop_fragmentations=*/true
-        );
+        const BucketMembers members =
+            prepare_bucket_members(constant_smiles, sorted_buckets.at(constant_smiles),
+                                   molecule_ids_by_smiles, molecule_ids_by_canonical_smiles_,
+                                   /*with_loop_fragmentations=*/true);
 
         // Resolve each fragmentation's molecule record and variable metrics
         // once (metrics are read straight off the Fragmentation), instead of
@@ -879,25 +736,19 @@ std::vector<MatchedPair> MemoryIndex::ComputePairs(const QueryOptions& options) 
         candidate_infos.reserve(infos.size());
         for (const FragInfo& info : infos) {
             if (info.is_hydrogen ||
-                options.AllowsVariableFragment(
-                    info.variable_metrics.heavy_atom_count,
-                    info.record->GetHeavyAtomCount()
-                )) {
+                options.AllowsVariableFragment(info.variable_metrics.heavy_atom_count,
+                                               info.record->GetHeavyAtomCount())) {
                 candidate_infos.push_back(info);
             }
         }
 
         for (size_t source_index = 0; source_index < candidate_infos.size(); ++source_index) {
-            for (
-                size_t target_index = source_index + 1;
-                target_index < candidate_infos.size();
-                ++target_index
-            ) {
+            for (size_t target_index = source_index + 1; target_index < candidate_infos.size();
+                 ++target_index) {
                 const FragInfo& lhs = candidate_infos[source_index];
                 const FragInfo& rhs = candidate_infos[target_index];
 
-                if (lhs.fragmentation->GetMoleculeId() ==
-                    rhs.fragmentation->GetMoleculeId()) {
+                if (lhs.fragmentation->GetMoleculeId() == rhs.fragmentation->GetMoleculeId()) {
                     continue;
                 }
                 if (lhs.fragmentation->GetVariableSmiles() ==
@@ -909,9 +760,9 @@ std::vector<MatchedPair> MemoryIndex::ComputePairs(const QueryOptions& options) 
                 // Pairing two guesses asserts a correspondence between two unobserved
                 // configurations, so mmpdb requires at least one baseline side.
                 if (lhs.fragmentation->GetEnumerationLabel() !=
-                        Fragmentation::EnumerationLabel::None &&
+                        Fragmentation::EnumerationLabel::NONE &&
                     rhs.fragmentation->GetEnumerationLabel() !=
-                        Fragmentation::EnumerationLabel::None) {
+                        Fragmentation::EnumerationLabel::NONE) {
                     continue;
                 }
 
@@ -919,34 +770,24 @@ std::vector<MatchedPair> MemoryIndex::ComputePairs(const QueryOptions& options) 
                     const bool use_lhs_as_source =
                         lhs_is_asymmetric_source(lhs, rhs, order_key_cache);
                     add_candidate_if_allowed(
-                        candidates_by_group,
-                        seen_by_group,
-                        use_lhs_as_source ? lhs : rhs,
-                        use_lhs_as_source ? rhs : lhs,
-                        constant_smiles,
-                        options
-                    );
+                        candidates_by_group, seen_by_group, use_lhs_as_source ? lhs : rhs,
+                        use_lhs_as_source ? rhs : lhs, constant_smiles, options);
                     continue;
                 }
 
                 // Reaching here means the symmetric branch (the asymmetric
                 // case above ``continue``s), so emit both pair directions.
-                add_candidate_if_allowed(
-                    candidates_by_group, seen_by_group, lhs, rhs, constant_smiles, options);
-                add_candidate_if_allowed(
-                    candidates_by_group, seen_by_group, rhs, lhs, constant_smiles, options);
+                add_candidate_if_allowed(candidates_by_group, seen_by_group, lhs, rhs,
+                                         constant_smiles, options);
+                add_candidate_if_allowed(candidates_by_group, seen_by_group, rhs, lhs,
+                                         constant_smiles, options);
             }
         }
 
         for (std::size_t record_index = 0; record_index < members.records.size(); ++record_index) {
             add_hydrogen_candidates_for_fragmentation(
-                candidates_by_group,
-                seen_by_group,
-                members.records[record_index],
-                members.record_hydrogen_parent_ids[record_index],
-                *this,
-                options
-            );
+                candidates_by_group, seen_by_group, members.records[record_index],
+                members.record_hydrogen_parent_ids[record_index], *this, options);
         }
 
         for (const auto& entry : candidates_by_group) {
@@ -979,10 +820,8 @@ std::vector<MatchedPair> MemoryIndex::ComputePairs(const QueryOptions& options) 
     }
     pairs.reserve(total_pairs);
     for (std::vector<MatchedPair>& slice : per_constant) {
-        pairs.insert(
-            pairs.end(),
-            std::make_move_iterator(slice.begin()),
-            std::make_move_iterator(slice.end()));
+        pairs.insert(pairs.end(), std::make_move_iterator(slice.begin()),
+                     std::make_move_iterator(slice.end()));
         // Release the slice now so the moved-from strings do not stay resident
         // next to the concatenated vector at peak.
         std::vector<MatchedPair>().swap(slice);
@@ -1005,12 +844,9 @@ std::vector<Series> MemoryIndex::ComputeSeries() const {
     const auto process_constant = [&](std::size_t i, NoState&) {
         const std::string& constant_smiles = constants[i];
         const BucketMembers members = prepare_bucket_members(
-            constant_smiles,
-            sorted_fragmentations(constant_buckets_.at(constant_smiles)),
-            molecule_ids_by_smiles,
-            molecule_ids_by_canonical_smiles_,
-            /*with_loop_fragmentations=*/false
-        );
+            constant_smiles, sorted_fragmentations(constant_buckets_.at(constant_smiles)),
+            molecule_ids_by_smiles, molecule_ids_by_canonical_smiles_,
+            /*with_loop_fragmentations=*/false);
 
         // Series identity is (constant SMILES, cut count), and one constant
         // string can carry more than one cut count: a constant only has to
@@ -1035,16 +871,16 @@ std::vector<Series> MemoryIndex::ComputeSeries() const {
                     record.GetVariableSmiles(),
                     record.HasVariableMetrics()
                         ? record.GetVariableHeavyAtomCount()
-                        : parse_smiles_metrics(record.GetVariableSmiles(), "variable").heavy_atom_count);
+                        : parse_smiles_metrics(record.GetVariableSmiles(), "variable")
+                              .heavy_atom_count);
             }
             const Fragmentation::EnumerationLabel label = record.GetEnumerationLabel();
-            if (label == Fragmentation::EnumerationLabel::None) {
+            if (label == Fragmentation::EnumerationLabel::NONE) {
                 partitions[record.GetCutCount()][record.GetVariableSmiles()].insert(
                     record.GetMoleculeId());
             } else {
-                add_contribution(
-                    variants[record.GetCutCount()][record.GetVariableSmiles()],
-                    record.GetMoleculeId(), label);
+                add_contribution(variants[record.GetCutCount()][record.GetVariableSmiles()],
+                                 record.GetMoleculeId(), label);
             }
         }
 
@@ -1058,30 +894,30 @@ std::vector<Series> MemoryIndex::ComputeSeries() const {
         // so the parents it names attach as guessed hydrogen rows; a VariableUp
         // record keeps the observed constant and so names nothing new.
         // `record_hydrogen_parent_ids` is aligned with `records`.
-        std::set<unsigned int> hydrogen_ids(
-            members.synthesized_hydrogen_ids.begin(), members.synthesized_hydrogen_ids.end());
+        std::set<unsigned int> hydrogen_ids(members.synthesized_hydrogen_ids.begin(),
+                                            members.synthesized_hydrogen_ids.end());
         for (std::size_t r = 0; r < members.records.size(); ++r) {
             const Fragmentation::EnumerationLabel label = members.records[r].GetEnumerationLabel();
             const std::vector<unsigned int>& parents = members.record_hydrogen_parent_ids[r];
-            if (label == Fragmentation::EnumerationLabel::None) {
+            if (label == Fragmentation::EnumerationLabel::NONE) {
                 hydrogen_ids.insert(parents.begin(), parents.end());
-            } else if (label == Fragmentation::EnumerationLabel::ConstantUp && !parents.empty()) {
+            } else if (label == Fragmentation::EnumerationLabel::CONSTANT_UP && !parents.empty()) {
                 // Both hydrogen sources cap exactly one attachment point, so
                 // guessed hydrogen rows join the one-cut partition and no other.
-                LabelledCompounds& hydrogen = variants[1][kHydrogenVariableSmiles];
+                LabelledCompounds& hydrogen = variants[1][detail::HYDROGEN_VARIABLE_SMILES];
                 for (const unsigned int parent : parents) {
                     add_contribution(hydrogen, parent, label);
                 }
-                heavy_atoms_by_variable.emplace(kHydrogenVariableSmiles, 0U);
+                heavy_atoms_by_variable.emplace(detail::HYDROGEN_VARIABLE_SMILES, 0U);
             }
         }
         if (!hydrogen_ids.empty()) {
             // Hydrogen substitution is a single-cut relationship: both sources
             // cap exactly one attachment point and return nothing otherwise, so
             // the hydrogen member joins the one-cut partition and no other.
-            partitions[1][kHydrogenVariableSmiles].insert(
-                hydrogen_ids.begin(), hydrogen_ids.end());
-            heavy_atoms_by_variable.emplace(kHydrogenVariableSmiles, 0U);
+            partitions[1][detail::HYDROGEN_VARIABLE_SMILES].insert(hydrogen_ids.begin(),
+                                                                   hydrogen_ids.end());
+            heavy_atoms_by_variable.emplace(detail::HYDROGEN_VARIABLE_SMILES, 0U);
         }
 
         // Parsing the constant is the costly part of emitting a series and most
@@ -1125,7 +961,7 @@ std::vector<Series> MemoryIndex::ComputeSeries() const {
             for (const auto& entry : molecule_ids_by_variable) {
                 LabelledCompounds& compounds = labelled[entry.first];
                 for (const unsigned int id : entry.second) {
-                    add_contribution(compounds, id, Fragmentation::EnumerationLabel::None);
+                    add_contribution(compounds, id, Fragmentation::EnumerationLabel::NONE);
                 }
             }
             const auto guesses = variants.find(partition.first);
@@ -1152,16 +988,12 @@ std::vector<Series> MemoryIndex::ComputeSeries() const {
                     external_ids.push_back(molecules_.at(compound.first).GetExternalId());
                     labels.push_back(compound.second);
                 }
-                series_members.emplace_back(
-                    entry.first, heavy_atoms_by_variable.at(entry.first),
-                    std::move(ids), std::move(external_ids), std::move(labels));
+                series_members.emplace_back(entry.first, heavy_atoms_by_variable.at(entry.first),
+                                            std::move(ids), std::move(external_ids),
+                                            std::move(labels));
             }
-            per_constant[i].emplace_back(
-                0,
-                constant_smiles,
-                partition.first,
-                constant_heavy_atoms,
-                std::move(series_members));
+            per_constant[i].emplace_back(0, constant_smiles, partition.first, constant_heavy_atoms,
+                                         std::move(series_members));
         }
     };
 
@@ -1176,9 +1008,7 @@ std::vector<Series> MemoryIndex::ComputeSeries() const {
     return series;
 }
 
-const std::vector<Series>& MemoryIndex::GetSeries() const {
-    return GetSeries(false);
-}
+const std::vector<Series>& MemoryIndex::GetSeries() const { return GetSeries(false); }
 
 const std::vector<Series>& MemoryIndex::GetSeries(bool include_up_enumerated) const {
     std::lock_guard<std::mutex> lock(cache_mutex_.Get());
@@ -1214,7 +1044,7 @@ std::vector<Transform> MemoryIndex::GetTransforms(const QueryOptions& options) c
         pairs = ComputePairs(options);
     }
     // Grouping touches only the local result, so it runs outside the lock.
-    return build_transforms(std::move(pairs));
+    return detail::build_transforms(std::move(pairs));
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

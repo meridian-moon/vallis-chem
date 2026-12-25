@@ -1,11 +1,11 @@
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/MCSCommon.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/WizePairZMethod.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/mcs_common.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #include <gtest/gtest.h>
 
@@ -16,11 +16,13 @@
 #include <thread>
 #include <vector>
 
-using OEMMPA::Analyzer;
-using OEMMPA::MatchedPair;
-using OEMMPA::MoleculeRecord;
-using OEMMPA::QueryOptions;
-using OEMMPA::WizePairZMethod;
+namespace mmpa = vallis::chem::mmpa;
+
+using mmpa::Analyzer;
+using mmpa::MatchedPair;
+using mmpa::MoleculeRecord;
+using mmpa::QueryOptions;
+using mmpa::WizePairZMethod;
 
 TEST(WizePairZTest, EncodesHydrogenSubstituentAsRule) {
     Analyzer analyzer("wizepairz");
@@ -29,11 +31,10 @@ TEST(WizePairZTest, EncodesHydrogenSubstituentAsRule) {
     analyzer.Analyze();
     const auto pairs = analyzer.GetPairs();
     // aryl H -> F: one side's variable is the hydrogen convention [*:1][H].
-    const bool has_h_to_f = std::any_of(pairs.begin(), pairs.end(),
-        [](const MatchedPair& p) {
-            return (p.GetSourceVariableSmiles() == "[*:1][H]" &&
-                    p.GetTargetVariableSmiles() == "[*:1]F");
-        });
+    const bool has_h_to_f = std::any_of(pairs.begin(), pairs.end(), [](const MatchedPair& p) {
+        return (p.GetSourceVariableSmiles() == "[*:1][H]" &&
+                p.GetTargetVariableSmiles() == "[*:1]F");
+    });
     EXPECT_TRUE(has_h_to_f);
 }
 
@@ -70,12 +71,10 @@ TEST(WizePairZTest, SelectsMethodAndFindsHeavyAtomPair) {
 
     EXPECT_EQ(analyzer.GetMethodName(), "wizepairz");
     ASSERT_FALSE(pairs.empty());
-    const bool has_c_to_o = std::any_of(pairs.begin(), pairs.end(),
-        [](const MatchedPair& p) {
-            return p.GetConstantSmiles() == "[*:1]c1ccccc1" &&
-                   p.GetSourceVariableSmiles() == "[*:1]C" &&
-                   p.GetTargetVariableSmiles() == "[*:1]O";
-        });
+    const bool has_c_to_o = std::any_of(pairs.begin(), pairs.end(), [](const MatchedPair& p) {
+        return p.GetConstantSmiles() == "[*:1]c1ccccc1" &&
+               p.GetSourceVariableSmiles() == "[*:1]C" && p.GetTargetVariableSmiles() == "[*:1]O";
+    });
     EXPECT_TRUE(has_c_to_o);
 }
 
@@ -83,22 +82,14 @@ TEST(WizePairZTest, DeterministicAcrossMCSAutomorphismTies) {
     // Para-xylene -> 4-methylphenol exercises symmetry: the two methyl sites
     // are equivalent by automorphism. MCS ties must resolve deterministically.
     const std::vector<std::pair<std::string, std::string>> inputs = {
-        {"Cc1ccc(C)cc1", "m1"},
-        {"Cc1ccc(O)cc1", "m2"},
-        {"c1ccccc1C",    "m3"},
-        {"c1ccccc1O",    "m4"}
-    };
+        {"Cc1ccc(C)cc1", "m1"}, {"Cc1ccc(O)cc1", "m2"}, {"c1ccccc1C", "m3"}, {"c1ccccc1O", "m4"}};
 
     auto extract_keys = [](const std::vector<MatchedPair>& pairs) {
         std::vector<std::string> keys;
         for (const auto& p : pairs) {
-            keys.push_back(
-                p.GetSourceExternalId() + "|" + p.GetTargetExternalId() + "|" +
-                p.GetConstantSmiles() + "|" +
-                p.GetSourceVariableSmiles() + "|" +
-                p.GetTargetVariableSmiles() + "|" +
-                p.GetTransformSmiles()
-            );
+            keys.push_back(p.GetSourceExternalId() + "|" + p.GetTargetExternalId() + "|" +
+                           p.GetConstantSmiles() + "|" + p.GetSourceVariableSmiles() + "|" +
+                           p.GetTargetVariableSmiles() + "|" + p.GetTransformSmiles());
         }
         return keys;
     };
@@ -125,13 +116,14 @@ TEST(WizePairZTest, DeterministicAcrossMCSAutomorphismTies) {
 TEST(WizePairZTest, RejectsTwoSiteChange) {
     // Two independent substitutions on a shared core -> RECS is two fragments.
     Analyzer analyzer("wizepairz");
-    analyzer.AddMolecule("Cc1ccc(C)cc1", "dimethyl");   // para-xylene
-    analyzer.AddMolecule("Oc1ccc(O)cc1", "diol");       // hydroquinone
+    analyzer.AddMolecule("Cc1ccc(C)cc1", "dimethyl"); // para-xylene
+    analyzer.AddMolecule("Oc1ccc(O)cc1", "diol");     // hydroquinone
     analyzer.Analyze();
     const auto pairs = analyzer.GetPairs();
     // The two-site methyl->hydroxy change must NOT produce a pair.
-    EXPECT_TRUE(std::none_of(pairs.begin(), pairs.end(),
-        [](const MatchedPair& p){ return p.GetSourceExternalId() == "dimethyl"; }));
+    EXPECT_TRUE(std::none_of(pairs.begin(), pairs.end(), [](const MatchedPair& p) {
+        return p.GetSourceExternalId() == "dimethyl";
+    }));
 }
 
 TEST(WizePairZTest, AcceptsSingleSiteChange) {
@@ -218,7 +210,7 @@ TEST(WizePairZTest, SingleFragmentGateAcceptsSingleSiteAtLowThreshold) {
 
 TEST(WizePairZTest, RejectsZeroMaxEnvironmentRadius) {
     WizePairZMethod method;
-    EXPECT_THROW(method.SetMaxEnvironmentRadius(0), OEMMPA::InvalidQueryError);
+    EXPECT_THROW(method.SetMaxEnvironmentRadius(0), mmpa::InvalidQueryError);
 }
 
 TEST(WizePairZTest, AcceptsOneMaxEnvironmentRadius) {
@@ -233,22 +225,22 @@ TEST(WizePairZTest, AcceptsFiveMaxEnvironmentRadius) {
 
 TEST(WizePairZTest, RejectsSixMaxEnvironmentRadius) {
     WizePairZMethod method;
-    EXPECT_THROW(method.SetMaxEnvironmentRadius(6), OEMMPA::InvalidQueryError);
+    EXPECT_THROW(method.SetMaxEnvironmentRadius(6), mmpa::InvalidQueryError);
 }
 
 TEST(WizePairZTest, RejectsZeroMcsIdentityFraction) {
     WizePairZMethod method;
-    EXPECT_THROW(method.SetMcsIdentityFraction(0.0), OEMMPA::InvalidQueryError);
+    EXPECT_THROW(method.SetMcsIdentityFraction(0.0), mmpa::InvalidQueryError);
 }
 
 TEST(WizePairZTest, RejectsNegativeMcsIdentityFraction) {
     WizePairZMethod method;
-    EXPECT_THROW(method.SetMcsIdentityFraction(-0.1), OEMMPA::InvalidQueryError);
+    EXPECT_THROW(method.SetMcsIdentityFraction(-0.1), mmpa::InvalidQueryError);
 }
 
 TEST(WizePairZTest, RejectsGreaterThanOneMcsIdentityFraction) {
     WizePairZMethod method;
-    EXPECT_THROW(method.SetMcsIdentityFraction(1.5), OEMMPA::InvalidQueryError);
+    EXPECT_THROW(method.SetMcsIdentityFraction(1.5), mmpa::InvalidQueryError);
 }
 
 TEST(WizePairZTest, AcceptsOneMcsIdentityFraction) {
@@ -262,18 +254,21 @@ TEST(WizePairZTest, AcceptsPointNineMcsIdentityFraction) {
 }
 
 TEST(WizePairZTest, ParallelMatchesSerial) {
-    const std::vector<std::pair<std::string,std::string>> mols = {
-        {"Cc1ccccc1","a"},{"Oc1ccccc1","b"},{"Fc1ccccc1","c"},
-        {"Clc1ccccc1","d"},{"N#Cc1ccccc1","e"}};
+    const std::vector<std::pair<std::string, std::string>> mols = {{"Cc1ccccc1", "a"},
+                                                                   {"Oc1ccccc1", "b"},
+                                                                   {"Fc1ccccc1", "c"},
+                                                                   {"Clc1ccccc1", "d"},
+                                                                   {"N#Cc1ccccc1", "e"}};
     unsigned int parallel_workers = 0;
-    auto run = [&](unsigned int threads, unsigned int* workers_out){
+    auto run = [&](unsigned int threads, unsigned int* workers_out) {
         Analyzer analyzer("wizepairz");
         for (auto& m : mols) analyzer.AddMolecule(m.first, m.second);
         analyzer.Analyze(threads);
         if (workers_out) *workers_out = analyzer.LastAnalyzeWorkerCount();
         std::vector<std::string> keys;
         for (auto& p : analyzer.GetPairs())
-            keys.push_back(p.GetSourceExternalId()+"|"+p.GetTargetExternalId()+"|"+p.GetTransformSmiles());
+            keys.push_back(p.GetSourceExternalId() + "|" + p.GetTargetExternalId() + "|" +
+                           p.GetTransformSmiles());
         return keys;
     };
     const std::vector<std::string> serial = run(1, nullptr);
@@ -322,7 +317,7 @@ std::string normalize_smirks(const std::string& smirks) {
         }
     }
     OEChem::OESuppressHydrogens(mol);
-    return OEMMPA::render_fragment_smiles(mol);
+    return mmpa::render_fragment_smiles(mol);
 }
 
 /// Render a hand-derived reference through the same canonical renderer, so the
@@ -330,21 +325,21 @@ std::string normalize_smirks(const std::string& smirks) {
 std::string render_reference(const std::string& smiles) {
     OEChem::OEGraphMol mol;
     EXPECT_TRUE(OEChem::OESmilesToMol(mol, smiles)) << "unparseable reference: " << smiles;
-    return OEMMPA::render_fragment_smiles(mol);
+    return mmpa::render_fragment_smiles(mol);
 }
 
 /// Find the environment SMIRKS a pair emitted at one radius.
 ///
 /// \returns The SMIRKS, or an empty string when the pair has no entry there.
-std::string smirks_at_radius(const OEMMPA::MatchedPair& pair, unsigned int radius) {
+std::string smirks_at_radius(const mmpa::MatchedPair& pair, unsigned int radius) {
     const auto& entries = pair.GetEnvironmentSmirks();
-    const auto entry = std::find_if(
-        entries.begin(), entries.end(),
-        [&](const OEMMPA::PairEnvironmentSmirks& e) { return e.radius == radius; });
+    const auto entry =
+        std::find_if(entries.begin(), entries.end(),
+                     [&](const mmpa::PairEnvironmentSmirks& e) { return e.radius == radius; });
     return entry == entries.end() ? std::string() : entry->smirks;
 }
 
-}  // namespace
+} // namespace
 
 // The environment SMIRKS are built by the mapped-region rebuilder, so they lose
 // cis/trans unless the rebuilder transfers it. The cases are the ones the
@@ -372,16 +367,16 @@ TEST(RegionGeometry, WizePairZEnvironmentSmirksPreservesGeometry) {
     const std::vector<SmirksCase> cases{
         // Both stereo references are inside the region at radius 4, so nothing
         // needs a stand-in and the regions are the whole input molecules.
-        {"distant cut, E", "C/C=C/CCl", "C/C=C/CBr", 4, true,
-         "C/C=C/CCl.C/C=C/CBr", "C/C=C\\CCl.C/C=C\\CBr"},
+        {"distant cut, E", "C/C=C/CCl", "C/C=C/CBr", 4, true, "C/C=C/CCl.C/C=C/CBr",
+         "C/C=C\\CCl.C/C=C\\CBr"},
         // The same pair at radius 3 puts the methyl outside the region, so the
         // dummy has to stand in for the 1-end reference.
-        {"reference-neighbor cut, E", "C/C=C/CCl", "C/C=C/CBr", 3, true,
-         "[*]/C=C/CCl.[*]/C=C/CBr", "[*]/C=C\\CCl.[*]/C=C\\CBr"},
+        {"reference-neighbor cut, E", "C/C=C/CCl", "C/C=C/CBr", 3, true, "[*]/C=C/CCl.[*]/C=C/CBr",
+         "[*]/C=C\\CCl.[*]/C=C\\CBr"},
         // The Z inputs through both of the same cuts. Without these, a transfer
         // that mapped every bond to E would still satisfy the E cases.
-        {"distant cut, Z", "C/C=C\\CCl", "C/C=C\\CBr", 4, true,
-         "C/C=C\\CCl.C/C=C\\CBr", "C/C=C/CCl.C/C=C/CBr"},
+        {"distant cut, Z", "C/C=C\\CCl", "C/C=C\\CBr", 4, true, "C/C=C\\CCl.C/C=C\\CBr",
+         "C/C=C/CCl.C/C=C/CBr"},
         {"reference-neighbor cut, Z", "C/C=C\\CCl", "C/C=C\\CBr", 3, true,
          "[*]/C=C\\CCl.[*]/C=C\\CBr", "[*]/C=C/CCl.[*]/C=C/CBr"},
         // Two dummies on one sp2 atom: the geometry is genuinely unrecoverable,
@@ -445,13 +440,11 @@ TEST(RegionGeometry, WizePairZEnvironmentSmirksPreservesTetrahedralConfiguration
     const std::vector<SmirksCase> cases{
         // Region: methyl, alpha carbon, CH2-X, and the carbonyl carbon with its
         // oxygen and the ring nitrogen both truncated to dummies.
-        {"radius 3", 3,
-         "C[C@H](CS)[C]([*])[*].C[C@H](CO)[C]([*])[*]",
+        {"radius 3", 3, "C[C@H](CS)[C]([*])[*].C[C@H](CO)[C]([*])[*]",
          "C[C@@H](CS)[C]([*])[*].C[C@@H](CO)[C]([*])[*]"},
         // One shell further: the carbonyl oxygen and the ring nitrogen join the
         // region, and the nitrogen's two ring bonds become the dummies.
-        {"radius 4", 4,
-         "C[C@H](CS)C(=O)N([*])[*].C[C@H](CO)C(=O)N([*])[*]",
+        {"radius 4", 4, "C[C@H](CS)C(=O)N([*])[*].C[C@H](CO)C(=O)N([*])[*]",
          "C[C@@H](CS)C(=O)N([*])[*].C[C@@H](CO)C(=O)N([*])[*]"},
     };
 
@@ -497,15 +490,15 @@ TEST(WizePairZPrefilter, RejectsOnlyWhatThePostMcsTestWouldReject) {
     for (unsigned int source_heavy = 1; source_heavy <= 40; ++source_heavy) {
         for (unsigned int target_heavy = 1; target_heavy <= 40; ++target_heavy) {
             for (double fraction : fractions) {
-                if (OEMMPA::mcs::wizepairz_bound_passes_threshold(
-                        source_heavy, target_heavy, fraction)) {
-                    continue;  // the prefilter keeps it; nothing to prove
+                if (mmpa::detail::mcs::wizepairz_bound_passes_threshold(source_heavy, target_heavy,
+                                                                        fraction)) {
+                    continue; // the prefilter keeps it; nothing to prove
                 }
                 // The prefilter rejects, so every MCS size this pair could
                 // actually have produced must fail the post-MCS test too.
                 const unsigned int bound = std::min(source_heavy, target_heavy);
                 for (unsigned int mcs_size = 0; mcs_size <= bound; ++mcs_size) {
-                    EXPECT_FALSE(OEMMPA::mcs::wizepairz_mcs_passes_threshold(
+                    EXPECT_FALSE(mmpa::detail::mcs::wizepairz_mcs_passes_threshold(
                         mcs_size, source_heavy, target_heavy, fraction))
                         << "source=" << source_heavy << " target=" << target_heavy
                         << " fraction=" << fraction << " mcs=" << mcs_size;
@@ -527,7 +520,7 @@ TEST(WizePairZPrefilter, InvalidRecordStillFailsSerialAnalysis) {
     method.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "phenol"));
     method.AddMolecule(MoleculeRecord::FromSmiles(3, "Clc1ccccc1", "chlorobenzene"));
     method.AddMolecule(MoleculeRecord());
-    EXPECT_THROW(method.Analyze(1), OEMMPA::InvalidMoleculeError);
+    EXPECT_THROW(method.Analyze(1), mmpa::InvalidMoleculeError);
 }
 
 // The same contract on the parallel path: mcs::run_all_pairs captures the first
@@ -539,7 +532,7 @@ TEST(WizePairZPrefilter, InvalidRecordStillFailsParallelAnalysis) {
     method.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "phenol"));
     method.AddMolecule(MoleculeRecord::FromSmiles(3, "Clc1ccccc1", "chlorobenzene"));
     method.AddMolecule(MoleculeRecord());
-    EXPECT_THROW(method.Analyze(4), OEMMPA::InvalidMoleculeError);
+    EXPECT_THROW(method.Analyze(4), mmpa::InvalidMoleculeError);
 }
 
 TEST(WizePairZTest, ReversePairCarriesSwappedCountsThroughTheHydrogenFragment) {
@@ -557,13 +550,15 @@ TEST(WizePairZTest, ReversePairCarriesSwappedCountsThroughTheHydrogenFragment) {
     bool saw_forward = false;
     bool saw_reverse = false;
     for (const MatchedPair& pair : pairs) {
-        if (pair.GetSourceExternalId() == "toluene" && pair.GetTargetExternalId() == "ethylbenzene") {
+        if (pair.GetSourceExternalId() == "toluene" &&
+            pair.GetTargetExternalId() == "ethylbenzene") {
             // WizePairZ's MCS includes the methyl carbon, so toluene's variable is
             // the hydrogen pseudo-fragment [*:1][H] (0 heavy atoms) vs ethyl's [*:1]C (1).
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 0u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 1u);
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "ethylbenzene" && pair.GetTargetExternalId() == "toluene") {
+        } else if (pair.GetSourceExternalId() == "ethylbenzene" &&
+                   pair.GetTargetExternalId() == "toluene") {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 1u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 0u);
             saw_reverse = true;
@@ -588,12 +583,15 @@ TEST(WizePairZTest, ReversePairCarriesSwappedCounts) {
     bool saw_forward = false;
     bool saw_reverse = false;
     for (const MatchedPair& pair : pairs) {
-        if (pair.GetSourceExternalId() == "chlorobenzamide" && pair.GetTargetExternalId() == "ethylbenzamide") {
-            // At default identity fraction 0.90, WizePairZ emits [*:1]Cl (1 heavy) vs [*:1]CC (2 heavy).
+        if (pair.GetSourceExternalId() == "chlorobenzamide" &&
+            pair.GetTargetExternalId() == "ethylbenzamide") {
+            // At default identity fraction 0.90, WizePairZ emits [*:1]Cl (1 heavy) vs [*:1]CC (2
+            // heavy).
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 1u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 2u);
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "ethylbenzamide" && pair.GetTargetExternalId() == "chlorobenzamide") {
+        } else if (pair.GetSourceExternalId() == "ethylbenzamide" &&
+                   pair.GetTargetExternalId() == "chlorobenzamide") {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 2u);
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 1u);
             saw_reverse = true;
@@ -633,10 +631,12 @@ TEST(WizePairZTest, VariableRatioUsesEachSidesOwnMoleculeAsDenominator) {
     bool saw_forward = false;
     bool saw_reverse = false;
     for (const MatchedPair& pair : pairs) {
-        if (pair.GetSourceExternalId() == "chlorobenzamide" && pair.GetTargetExternalId() == "ethylbenzamide") {
+        if (pair.GetSourceExternalId() == "chlorobenzamide" &&
+            pair.GetTargetExternalId() == "ethylbenzamide") {
             EXPECT_EQ(pair.GetTargetVariableHeavyAtoms(), 2u);
             saw_forward = true;
-        } else if (pair.GetSourceExternalId() == "ethylbenzamide" && pair.GetTargetExternalId() == "chlorobenzamide") {
+        } else if (pair.GetSourceExternalId() == "ethylbenzamide" &&
+                   pair.GetTargetExternalId() == "chlorobenzamide") {
             EXPECT_EQ(pair.GetSourceVariableHeavyAtoms(), 2u);
             saw_reverse = true;
         }
@@ -644,6 +644,5 @@ TEST(WizePairZTest, VariableRatioUsesEachSidesOwnMoleculeAsDenominator) {
     EXPECT_TRUE(saw_forward)
         << "Forward pair dropped at max_variable_ratio 0.19: the target side's 2 heavy "
            "atoms were scored against the wrong molecule";
-    EXPECT_TRUE(saw_reverse)
-        << "Reverse pair (ethylbenzamide->chlorobenzamide) not found";
+    EXPECT_TRUE(saw_reverse) << "Reverse pair (ethylbenzamide->chlorobenzamide) not found";
 }

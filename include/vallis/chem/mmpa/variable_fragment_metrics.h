@@ -1,11 +1,11 @@
-#ifndef OEMMPA_VARIABLE_FRAGMENT_METRICS_H
-#define OEMMPA_VARIABLE_FRAGMENT_METRICS_H
+#ifndef VALLIS_MMPA_VARIABLE_FRAGMENT_METRICS_H
+#define VALLIS_MMPA_VARIABLE_FRAGMENT_METRICS_H
 
 #include <set>
 
-#include "oemmpa/Fragmentation.h"
+#include "vallis/chem/mmpa/fragmentation.h"
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa::detail {
 
 /// Heavy-atom/bond counts and attachment labels of a variable fragment.
 struct VariableFragmentMetrics {
@@ -18,6 +18,6 @@ struct VariableFragmentMetrics {
 /// \raises InvalidQueryError on empty/zero-cut/invalid-label fragmentations.
 VariableFragmentMetrics validate_and_measure_fragmentation(const Fragmentation& fragmentation);
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::detail
 
-#endif  // OEMMPA_VARIABLE_FRAGMENT_METRICS_H
+#endif // VALLIS_MMPA_VARIABLE_FRAGMENT_METRICS_H

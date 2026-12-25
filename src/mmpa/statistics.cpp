@@ -1,9 +1,9 @@
-#include "oemmpa/Statistics.h"
+#include "vallis/chem/mmpa/statistics.h"
 
 #include <cmath>
 #include <limits>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 // Continued-fraction evaluation for the regularized incomplete beta function
@@ -56,7 +56,7 @@ double incomplete_beta_cf(double a, double b, double x) {
     return h;
 }
 
-}  // namespace
+} // namespace
 
 // Regularized incomplete beta function I_x(a, b).
 double regularized_incomplete_beta(double a, double b, double x) {
@@ -66,10 +66,8 @@ double regularized_incomplete_beta(double a, double b, double x) {
     if (x >= 1.0) {
         return 1.0;
     }
-    const double front = std::exp(
-        std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) +
-        a * std::log(x) + b * std::log1p(-x)
-    );
+    const double front = std::exp(std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) +
+                                  a * std::log(x) + b * std::log1p(-x));
     if (x < (a + 1.0) / (a + b + 2.0)) {
         return front * incomplete_beta_cf(a, b, x) / a;
     }
@@ -87,4 +85,4 @@ double two_sided_t_p_value(double t, double df) {
     return regularized_incomplete_beta(df / 2.0, 0.5, x);
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

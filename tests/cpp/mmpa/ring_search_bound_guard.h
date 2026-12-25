@@ -3,7 +3,7 @@
 /// \file
 /// Test-only RAII guard over the ring search's BFS queue bound.
 ///
-/// ``oemmpa/RingPerception.h`` exposes the bound through ``OEMMPA::detail`` so a
+/// ``vallis/chem/mmpa/ring_perception.h`` exposes the bound through ``mmpa::detail`` so a
 /// test can reach the abort path with a small molecule instead of one large
 /// enough to queue 200000 partial rings. The setter is process-wide, so every
 /// test that forces the bound has to put it back: a leaked bound would make the
@@ -11,10 +11,9 @@
 
 #include <cstddef>
 
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 /// \brief Force the ring-search queue bound for the length of a scope.
 class ScopedRingSearchQueueBound {
@@ -25,9 +24,7 @@ public:
         detail::set_ring_search_queue_bound_for_tests(bound);
     }
 
-    ~ScopedRingSearchQueueBound() {
-        detail::set_ring_search_queue_bound_for_tests(previous_);
-    }
+    ~ScopedRingSearchQueueBound() { detail::set_ring_search_queue_bound_for_tests(previous_); }
 
     ScopedRingSearchQueueBound(const ScopedRingSearchQueueBound&) = delete;
     ScopedRingSearchQueueBound& operator=(const ScopedRingSearchQueueBound&) = delete;
@@ -36,5 +33,4 @@ private:
     std::size_t previous_;
 };
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

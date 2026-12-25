@@ -1,7 +1,7 @@
-#include "oemmpa/FragmentSmiles.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
 
-#include "oemmpa/Error.h"
-#include "oemmpa/RingPerception.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/ring_perception.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -12,16 +12,14 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 /// The isomeric fragment flag set. Canonical and AtomMaps were always present;
 /// the three stereo/isotope flags are what fragmentation was previously losing.
 const unsigned int FRAGMENT_SMILES_FLAGS =
-    OEChem::OESMILESFlag::Canonical |
-    OEChem::OESMILESFlag::AtomMaps |
-    OEChem::OESMILESFlag::AtomStereo |
-    OEChem::OESMILESFlag::BondStereo |
+    OEChem::OESMILESFlag::Canonical | OEChem::OESMILESFlag::AtomMaps |
+    OEChem::OESMILESFlag::AtomStereo | OEChem::OESMILESFlag::BondStereo |
     OEChem::OESMILESFlag::Isotopes;
 
 /// Any neighbour of `atom` other than `excluded_idx`; null when none exists.
@@ -83,8 +81,7 @@ NeighborCounts count_neighbors(const OEChem::OEAtomBase& atom) {
             "OEChem reported fewer hydrogens on an atom than it has isotope-labelled "
             "hydrogen neighbours; the substituent split cannot be derived");
     }
-    return NeighborCounts{
-        atom.GetHvyDegree() + labelled_hydrogens, hydrogens - labelled_hydrogens};
+    return NeighborCounts{atom.GetHvyDegree() + labelled_hydrogens, hydrogens - labelled_hydrogens};
 }
 
 /// The atoms bonded to `atom` through a ring bond and through a non-ring bond.
@@ -297,15 +294,13 @@ bool keeps_tag_by_element(const OEChem::OEAtomBase& atom, const std::vector<bool
     }
     const unsigned int atom_idx = atom.GetIdx();
     return OEChem::OEAtomIsInRingSize(atom, 3) ||
-        (atom_idx < bridgeheads.size() && bridgeheads[atom_idx]);
+           (atom_idx < bridgeheads.size() && bridgeheads[atom_idx]);
 }
 
 /// Whether `atom`'s neighbours are pairwise distinct under `ranks`, which is what
 /// makes its tag readable without help from any other tag.
-bool has_distinct_neighbor_ranks(
-    const OEChem::OEAtomBase& atom,
-    const std::vector<unsigned int>& ranks
-) {
+bool has_distinct_neighbor_ranks(const OEChem::OEAtomBase& atom,
+                                 const std::vector<unsigned int>& ranks) {
     std::vector<unsigned int> neighbor_ranks;
     for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom.GetAtoms(); neighbor; ++neighbor) {
         const unsigned int idx = neighbor->GetIdx();
@@ -315,41 +310,36 @@ bool has_distinct_neighbor_ranks(
         neighbor_ranks.push_back(ranks[idx]);
     }
     std::sort(neighbor_ranks.begin(), neighbor_ranks.end());
-    return std::adjacent_find(neighbor_ranks.begin(), neighbor_ranks.end()) ==
-        neighbor_ranks.end();
+    return std::adjacent_find(neighbor_ranks.begin(), neighbor_ranks.end()) == neighbor_ranks.end();
 }
 
 /// `atom`'s handedness read against its neighbours in rank order: a bit that
 /// means the same thing for every atom of the same class, which is what lets the
 /// refinement use it as an invariant.
-unsigned char class_relative_handedness(
-    OEChem::OEAtomBase& atom,
-    const std::vector<unsigned int>& ranks
-) {
+unsigned char class_relative_handedness(OEChem::OEAtomBase& atom,
+                                        const std::vector<unsigned int>& ranks) {
     std::vector<OEChem::OEAtomBase*> neighbors;
     for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom.GetAtoms(); neighbor; ++neighbor) {
         neighbors.push_back(&*neighbor);
     }
-    std::stable_sort(
-        neighbors.begin(), neighbors.end(),
-        [&ranks](const OEChem::OEAtomBase* left, const OEChem::OEAtomBase* right) {
-            return ranks[left->GetIdx()] < ranks[right->GetIdx()];
-        });
+    // Ordered by rank, not by address; stable_sort keeps the neighbour order for ties.
+    // NOLINTNEXTLINE(bugprone-nondeterministic-pointer-iteration-order)
+    std::stable_sort(neighbors.begin(), neighbors.end(),
+                     [&ranks](const OEChem::OEAtomBase* left, const OEChem::OEAtomBase* right) {
+                         return ranks[left->GetIdx()] < ranks[right->GetIdx()];
+                     });
     return atom.GetStereo(neighbors, OEChem::OEAtomStereo::Tetrahedral) ==
-            OEChem::OEAtomStereo::Right
-        ? 1
-        : 0;
+                   OEChem::OEAtomStereo::Right
+               ? 1
+               : 0;
 }
 
 /// The lowest-ranked neighbour of `atom` other than `excluded_idx`, or null when
 /// it has none. A tie cannot matter to the caller: two neighbours of one class
 /// at one end of a double bond make that bond non-stereogenic, and the caller
 /// only asks about bonds OEChem calls stereogenic.
-OEChem::OEAtomBase* lowest_rank_neighbor(
-    OEChem::OEAtomBase& atom,
-    unsigned int excluded_idx,
-    const std::vector<unsigned int>& ranks
-) {
+OEChem::OEAtomBase* lowest_rank_neighbor(OEChem::OEAtomBase& atom, unsigned int excluded_idx,
+                                         const std::vector<unsigned int>& ranks) {
     OEChem::OEAtomBase* lowest = nullptr;
     for (OESystem::OEIter<OEChem::OEAtomBase> neighbor = atom.GetAtoms(); neighbor; ++neighbor) {
         if (neighbor->GetIdx() == excluded_idx) {
@@ -373,14 +363,10 @@ OEChem::OEAtomBase* lowest_rank_neighbor(
 /// the bonds at an atom rather than upstream's sum, which cannot tell two E
 /// bonds from one Z bond.
 std::vector<std::vector<unsigned char>> collect_geometry_bits(
-    const OEChem::OEMolBase& mol,
-    std::size_t max_idx,
-    const std::vector<unsigned int>& ranks
-) {
+    const OEChem::OEMolBase& mol, std::size_t max_idx, const std::vector<unsigned int>& ranks) {
     std::vector<std::vector<unsigned char>> geometry(max_idx);
     for (OESystem::OEIter<OEChem::OEBondBase> bond = mol.GetBonds(); bond; ++bond) {
-        if (!bond->IsChiral() ||
-            !bond->HasStereoSpecified(OEChem::OEBondStereo::CisTrans)) {
+        if (!bond->IsChiral() || !bond->HasStereoSpecified(OEChem::OEBondStereo::CisTrans)) {
             continue;
         }
         OEChem::OEAtomBase* begin = bond->GetBgn();
@@ -388,18 +374,16 @@ std::vector<std::vector<unsigned char>> collect_geometry_bits(
         if (begin == nullptr || end == nullptr) {
             continue;
         }
-        OEChem::OEAtomBase* begin_reference =
-            lowest_rank_neighbor(*begin, end->GetIdx(), ranks);
+        OEChem::OEAtomBase* begin_reference = lowest_rank_neighbor(*begin, end->GetIdx(), ranks);
         OEChem::OEAtomBase* end_reference = lowest_rank_neighbor(*end, begin->GetIdx(), ranks);
         if (begin_reference == nullptr || end_reference == nullptr) {
             continue;
         }
         const std::vector<OEChem::OEAtomBase*> reference{begin_reference, end_reference};
         const unsigned char bit =
-            bond->GetStereo(reference, OEChem::OEBondStereo::CisTrans) ==
-                OEChem::OEBondStereo::Cis
-            ? 1
-            : 0;
+            bond->GetStereo(reference, OEChem::OEBondStereo::CisTrans) == OEChem::OEBondStereo::Cis
+                ? 1
+                : 0;
         geometry[begin->GetIdx()].push_back(bit);
         geometry[end->GetIdx()].push_back(bit);
     }
@@ -414,13 +398,11 @@ std::vector<std::vector<unsigned char>> collect_geometry_bits(
 /// Morgan-style refinement whose seed carries the stereochemistry known so far,
 /// so two branches that differ only in configuration -- tetrahedral handedness
 /// or double-bond geometry -- stop being equivalent.
-std::vector<unsigned int> refine_ranks(
-    const std::vector<OEChem::OEAtomBase*>& atoms,
-    std::size_t max_idx,
-    const std::vector<unsigned int>& seed_ranks,
-    const std::vector<unsigned char>& handedness,
-    const std::vector<std::vector<unsigned char>>& geometry
-) {
+std::vector<unsigned int> refine_ranks(const std::vector<OEChem::OEAtomBase*>& atoms,
+                                       std::size_t max_idx,
+                                       const std::vector<unsigned int>& seed_ranks,
+                                       const std::vector<unsigned char>& handedness,
+                                       const std::vector<std::vector<unsigned char>>& geometry) {
     /// The invariant tuple the seed pass groups atoms by.
     using SeedKey = std::tuple<unsigned int, unsigned char, std::vector<unsigned char>>;
 
@@ -485,10 +467,8 @@ std::vector<unsigned int> refine_ranks(
 /// ``atomIsCandidateForRingStereochem``. Deliberately silent about partners --
 /// has_dependent_ring_stereo() pairs candidates up, and it needs to ask this
 /// question about other atoms.
-bool is_dependent_ring_stereo_candidate(
-    const OEChem::OEAtomBase& atom,
-    const StereoCleanupContext& context
-) {
+bool is_dependent_ring_stereo_candidate(const OEChem::OEAtomBase& atom,
+                                        const detail::StereoCleanupContext& context) {
     if (!atom.HasStereoSpecified(OEChem::OEAtomStereo::Tetrahedral) || !atom.IsInRing()) {
         return false;
     }
@@ -503,8 +483,8 @@ bool is_dependent_ring_stereo_candidate(
     // Upstream's own leading gate on the ring rule, which is stricter than the
     // element rule: a nitrogen outside a three-membered ring is only a ring
     // candidate at a bridgehead, whatever its substitution.
-    if (atom.GetAtomicNum() == 7 && atom.GetDegree() == 3 &&
-        !OEChem::OEAtomIsInRingSize(atom, 3) && !context.bridgeheads[atom_idx]) {
+    if (atom.GetAtomicNum() == 7 && atom.GetDegree() == 3 && !OEChem::OEAtomIsInRingSize(atom, 3) &&
+        !context.bridgeheads[atom_idx]) {
         return false;
     }
 
@@ -521,19 +501,21 @@ bool is_dependent_ring_stereo_candidate(
     switch (neighbors.exocyclic.size()) {
         case 0:
             return (neighbors.ring.size() == 4 && ring_ranks.size() == 3) ||
-                (neighbors.ring.size() == 3 && ring_ranks.size() == 2);
+                   (neighbors.ring.size() == 3 && ring_ranks.size() == 2);
         case 1:
             return neighbors.ring.size() > ring_ranks.size();
         case 2:
             return context.ranks[neighbors.exocyclic[0]->GetIdx()] !=
-                context.ranks[neighbors.exocyclic[1]->GetIdx()] &&
-                neighbors.ring.size() != ring_ranks.size();
+                       context.ranks[neighbors.exocyclic[1]->GetIdx()] &&
+                   neighbors.ring.size() != ring_ranks.size();
         default:
             return false;
     }
 }
 
-}  // namespace
+} // namespace
+
+namespace detail {
 
 bool has_specified_stereo(const OEChem::OEMolBase& mol) {
     for (OESystem::OEIter<OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
@@ -628,9 +610,9 @@ StereoCleanupContext build_stereo_cleanup_context(const OEChem::OEMolBase& mol) 
     // reach a refinement.
     const std::vector<std::vector<unsigned char>> geometry =
         collect_geometry_bits(mol, max_idx, context.ranks);
-    const bool any_geometry = std::any_of(
-        geometry.begin(), geometry.end(),
-        [](const std::vector<unsigned char>& bits) { return !bits.empty(); });
+    const bool any_geometry =
+        std::any_of(geometry.begin(), geometry.end(),
+                    [](const std::vector<unsigned char>& bits) { return !bits.empty(); });
     if (any_geometry) {
         context.ranks = refine_ranks(atoms, max_idx, context.ranks, handedness, geometry);
     }
@@ -640,8 +622,7 @@ StereoCleanupContext build_stereo_cleanup_context(const OEChem::OEMolBase& mol) 
         bool progressed = false;
         for (OEChem::OEAtomBase* atom : tagged) {
             const unsigned int atom_idx = atom->GetIdx();
-            if (context.resolved[atom_idx] ||
-                !keeps_tag_by_element(*atom, context.bridgeheads)) {
+            if (context.resolved[atom_idx] || !keeps_tag_by_element(*atom, context.bridgeheads)) {
                 continue;
             }
             if (!has_distinct_neighbor_ranks(*atom, context.ranks)) {
@@ -665,10 +646,8 @@ StereoCleanupContext build_stereo_cleanup_context(const OEChem::OEMolBase& mol) 
     return context;
 }
 
-bool rdkit_keeps_tetrahedral_tag(
-    const OEChem::OEAtomBase& atom,
-    const StereoCleanupContext& context
-) {
+bool rdkit_keeps_tetrahedral_tag(const OEChem::OEAtomBase& atom,
+                                 const StereoCleanupContext& context) {
     if (!atom.HasStereoSpecified(OEChem::OEAtomStereo::Tetrahedral)) {
         return false;
     }
@@ -687,10 +666,8 @@ bool has_dependent_ring_stereo(const OEChem::OEAtomBase& atom) {
     return has_dependent_ring_stereo(atom, build_stereo_cleanup_context(*parent));
 }
 
-bool has_dependent_ring_stereo(
-    const OEChem::OEAtomBase& atom,
-    const StereoCleanupContext& context
-) {
+bool has_dependent_ring_stereo(const OEChem::OEAtomBase& atom,
+                               const StereoCleanupContext& context) {
     if (!is_dependent_ring_stereo_candidate(atom, context)) {
         return false;
     }
@@ -803,8 +780,10 @@ void clear_fragmentation_invalidated_stereo(OEChem::OEMolBase& mol) {
     }
 }
 
+} // namespace detail
+
 std::string render_fragment_smiles(OEChem::OEMolBase& mol, bool explicit_hydrogens) {
-    clear_fragmentation_invalidated_stereo(mol);
+    detail::clear_fragmentation_invalidated_stereo(mol);
 
     std::string smiles;
     if (explicit_hydrogens) {
@@ -815,14 +794,16 @@ std::string render_fragment_smiles(OEChem::OEMolBase& mol, bool explicit_hydroge
         // an explicit hydrogen shell as a side effect of being rendered.
         OEChem::OEGraphMol hydrogenated(mol);
         OEChem::OEAddExplicitHydrogens(hydrogenated);
-        OEChem::OECreateSmiString(
-            smiles, hydrogenated, FRAGMENT_SMILES_FLAGS | OEChem::OESMILESFlag::Hydrogens);
+        OEChem::OECreateSmiString(smiles, hydrogenated,
+                                  FRAGMENT_SMILES_FLAGS | OEChem::OESMILESFlag::Hydrogens);
         return smiles;
     }
 
     OEChem::OECreateSmiString(smiles, mol, FRAGMENT_SMILES_FLAGS);
     return smiles;
 }
+
+namespace detail {
 
 void order_atoms_for_label_stable_rendering(OEChem::OEMolBase& mol) {
     std::vector<OEChem::OEAtomBase*> atoms;
@@ -878,10 +859,8 @@ bool capture_tetrahedral_parity(OEChem::OEAtomBase& atom, TetrahedralParity& par
 }
 
 bool assert_tetrahedral_parity(
-    const TetrahedralParity& parity,
-    OEChem::OEAtomBase& target,
-    const std::function<OEChem::OEAtomBase*(OEChem::OEAtomBase&)>& translate
-) {
+    const TetrahedralParity& parity, OEChem::OEAtomBase& target,
+    const std::function<OEChem::OEAtomBase*(OEChem::OEAtomBase&)>& translate) {
     std::vector<OEChem::OEAtomBase*> translated;
     translated.reserve(parity.neighbors.size());
     for (OEChem::OEAtomBase* neighbor : parity.neighbors) {
@@ -894,4 +873,6 @@ bool assert_tetrahedral_parity(
     return target.SetStereo(translated, OEChem::OEAtomStereo::Tetrahedral, parity.value);
 }
 
-}  // namespace OEMMPA
+} // namespace detail
+
+} // namespace vallis::chem::mmpa

@@ -1,5 +1,5 @@
-#ifndef OEMMPA_THREAD_SUPPORT_H
-#define OEMMPA_THREAD_SUPPORT_H
+#ifndef VALLIS_MMPA_THREAD_SUPPORT_H
+#define VALLIS_MMPA_THREAD_SUPPORT_H
 
 #include <algorithm>
 #include <atomic>
@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 /// \brief Put OEChem's memory pool into thread-safe (System) mode, exactly once.
 ///
@@ -33,7 +33,8 @@ void ensure_thread_safe_mempool();
 /// rethrown.
 template <typename State, typename Process>
 void for_each_index(std::size_t count, unsigned int worker_count, Process process) {
-    const unsigned int workers = std::min<unsigned int>(worker_count, static_cast<unsigned int>(count));
+    const unsigned int workers =
+        std::min<unsigned int>(worker_count, static_cast<unsigned int>(count));
     if (workers <= 1 || count <= 1) {
         State state;
         for (std::size_t i = 0; i < count; ++i) {
@@ -82,6 +83,6 @@ void for_each_index(std::size_t count, unsigned int worker_count, Process proces
     }
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_THREAD_SUPPORT_H
+#endif // VALLIS_MMPA_THREAD_SUPPORT_H

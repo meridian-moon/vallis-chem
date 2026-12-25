@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/FragmentationStrategy.h"
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmentation_strategy.h"
 
 #include <oechem.h>
 
@@ -9,8 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 namespace {
 
@@ -37,7 +36,7 @@ void ExpectBondMatchesCut(const OEChem::OEMolBase& mol, const CutBond& cut) {
     EXPECT_FALSE(bond->IsInRing());
 }
 
-}  // namespace
+} // namespace
 
 TEST(FragmentationStrategyTest, CutBondDefaultsToZero) {
     CutBond cut;
@@ -63,10 +62,8 @@ TEST(FragmentationStrategyTest, CustomSmartsFindsAmideBond) {
 
     const unsigned int begin_atomic_num = bond->GetBgn()->GetAtomicNum();
     const unsigned int end_atomic_num = bond->GetEnd()->GetAtomicNum();
-    EXPECT_TRUE(
-        (begin_atomic_num == 6 && end_atomic_num == 7) ||
-        (begin_atomic_num == 7 && end_atomic_num == 6)
-    );
+    EXPECT_TRUE((begin_atomic_num == 6 && end_atomic_num == 7) ||
+                (begin_atomic_num == 7 && end_atomic_num == 6));
 }
 
 TEST(FragmentationStrategyTest, RDKitCompatibleFindsAcyclicSingleBond) {
@@ -82,10 +79,7 @@ TEST(FragmentationStrategyTest, RDKitCompatibleFindsAcyclicSingleBond) {
 }
 
 TEST(FragmentationStrategyTest, InvalidSmartsThrowsInvalidQueryError) {
-    EXPECT_THROW(
-        SmartsFragmentationStrategy("[invalid"),
-        InvalidQueryError
-    );
+    EXPECT_THROW(SmartsFragmentationStrategy("[invalid"), InvalidQueryError);
 }
 
 TEST(FragmentationStrategyTest, CutSmartsMustIdentifyConnectedAtomPair) {
@@ -117,10 +111,7 @@ TEST(FragmentationStrategyTest, CustomSmartsSkipsMatchedRingBonds) {
 
 TEST(FragmentationStrategyTest, DuplicateSmartsDoNotDuplicateBonds) {
     OEChem::OEGraphMol mol = MolFromSmiles("CCO");
-    SmartsFragmentationStrategy strategy(std::vector<std::string>{
-        "[C:1]-[O:2]",
-        "[C:1]-[O:2]"
-    });
+    SmartsFragmentationStrategy strategy(std::vector<std::string>{"[C:1]-[O:2]", "[C:1]-[O:2]"});
 
     std::vector<CutBond> cuts = strategy.FindCutBonds(mol);
 
@@ -130,10 +121,7 @@ TEST(FragmentationStrategyTest, DuplicateSmartsDoNotDuplicateBonds) {
 
 TEST(FragmentationStrategyTest, ReverseEndpointPatternsDeduplicateUnorderedAtomPair) {
     OEChem::OEGraphMol mol = MolFromSmiles("CCO");
-    SmartsFragmentationStrategy strategy(std::vector<std::string>{
-        "[C:1]-[O:2]",
-        "[O:1]-[C:2]"
-    });
+    SmartsFragmentationStrategy strategy(std::vector<std::string>{"[C:1]-[O:2]", "[O:1]-[C:2]"});
 
     std::vector<CutBond> cuts = strategy.FindCutBonds(mol);
 
@@ -144,10 +132,8 @@ TEST(FragmentationStrategyTest, ReverseEndpointPatternsDeduplicateUnorderedAtomP
 
     const unsigned int begin_atomic_num = bond->GetBgn()->GetAtomicNum();
     const unsigned int end_atomic_num = bond->GetEnd()->GetAtomicNum();
-    EXPECT_TRUE(
-        (begin_atomic_num == 6 && end_atomic_num == 8) ||
-        (begin_atomic_num == 8 && end_atomic_num == 6)
-    );
+    EXPECT_TRUE((begin_atomic_num == 6 && end_atomic_num == 8) ||
+                (begin_atomic_num == 8 && end_atomic_num == 6));
 }
 
 TEST(FragmentationStrategyTest, ClonePreservesMatchingBehavior) {
@@ -165,5 +151,4 @@ TEST(FragmentationStrategyTest, ClonePreservesMatchingBehavior) {
     ExpectBondMatchesCut(mol, cuts[0]);
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

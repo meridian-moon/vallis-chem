@@ -1,6 +1,6 @@
-#include "oemmpa/SeriesNetwork.h"
+#include "vallis/chem/mmpa/series_network.h"
 
-#include "oemmpa/ThreadSupport.h"
+#include "thread_support.h"
 
 #include <algorithm>
 #include <cmath>
@@ -8,12 +8,12 @@
 #include <tuple>
 #include <utility>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 // One pair a source keeps for itself before the undirected union.
 struct Selection {
-    std::uint32_t target = 0;   // Index into the eligible profiles.
+    std::uint32_t target = 0; // Index into the eligible profiles.
     std::uint32_t overlap = 0;
     bool has_spearman = false;
     double spearman = 0.0;
@@ -41,7 +41,9 @@ bool passes_threshold(const Selection& pair, const SeriesNetworkRequest& request
     return pair.centred_rmsd <= request.threshold;
 }
 
-}  // namespace
+} // namespace
+
+namespace detail {
 
 SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profiles,
                                          const SeriesNetworkRequest& request) {
@@ -55,21 +57,25 @@ SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profi
     std::vector<SeriesNetworkProfile> eligible;
     for (SeriesNetworkProfile& profile : profiles) {
         if (bound != 0) {
-            profile.members.erase(
-                std::remove_if(profile.members.begin(), profile.members.end(),
-                               [bound](const SeriesNetworkMember& member) { return member.num_heavies > bound; }),
-                profile.members.end());
+            profile.members.erase(std::remove_if(profile.members.begin(), profile.members.end(),
+                                                 [bound](const SeriesNetworkMember& member) {
+                                                     return member.num_heavies > bound;
+                                                 }),
+                                  profile.members.end());
         }
         if (profile.members.size() < floor) {
             continue;
         }
         std::sort(profile.members.begin(), profile.members.end(),
-                  [](const SeriesNetworkMember& a, const SeriesNetworkMember& b) { return a.rgroup < b.rgroup; });
+                  [](const SeriesNetworkMember& a, const SeriesNetworkMember& b) {
+                      return a.rgroup < b.rgroup;
+                  });
         eligible.push_back(std::move(profile));
     }
-    std::sort(eligible.begin(), eligible.end(), [](const SeriesNetworkProfile& a, const SeriesNetworkProfile& b) {
-        return std::tie(a.cut_count, a.id) < std::tie(b.cut_count, b.id);
-    });
+    std::sort(eligible.begin(), eligible.end(),
+              [](const SeriesNetworkProfile& a, const SeriesNetworkProfile& b) {
+                  return std::tie(a.cut_count, a.id) < std::tie(b.cut_count, b.id);
+              });
 
     // Step 2: compressed posting lists, each R-group's profiles in index order. An
     // R-group's attachment labels fix its cut count, so each list already holds the
@@ -104,7 +110,7 @@ SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profi
     const auto better = [&request, &eligible](const Selection& a, const Selection& b) {
         if (request.measure == SimilarityMeasure::SPEARMAN) {
             if (a.has_spearman != b.has_spearman) {
-                return a.has_spearman;   // Undefined correlations sort last.
+                return a.has_spearman; // Undefined correlations sort last.
             }
             if (a.has_spearman && a.spearman != b.spearman) {
                 return a.spearman > b.spearman;
@@ -134,64 +140,67 @@ SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profi
     // result does not depend on the thread count.
     const std::size_t count = eligible.size();
     std::vector<std::vector<Selection>> kept(count);
-    for_each_index<NetworkWorkerState>(count, request.threads, [&](std::size_t s, NetworkWorkerState& state) {
-        if (state.counter.size() != count) {
-            state.counter.assign(count, 0U);
-        }
-        const SeriesNetworkProfile& source = eligible[s];
-        for (const SeriesNetworkMember& member : source.members) {
-            for (std::size_t k = offsets[member.rgroup]; k < offsets[member.rgroup + 1U]; ++k) {
-                const std::uint32_t t = postings[k];
-                if (t == s || eligible[t].cut_count != source.cut_count) {
-                    continue;
-                }
-                if (state.counter[t]++ == 0U) {
-                    state.touched.push_back(t);
-                }
+    for_each_index<NetworkWorkerState>(
+        count, request.threads, [&](std::size_t s, NetworkWorkerState& state) {
+            if (state.counter.size() != count) {
+                state.counter.assign(count, 0U);
             }
-        }
-        std::vector<Selection> candidates;
-        for (const std::uint32_t t : state.touched) {
-            if (state.counter[t] >= request.min_overlap) {
-                state.source_values.clear();
-                state.target_values.clear();
-                const std::vector<SeriesNetworkMember>& a = source.members;
-                const std::vector<SeriesNetworkMember>& b = eligible[t].members;
-                std::size_t i = 0;
-                std::size_t j = 0;
-                while (i < a.size() && j < b.size()) {
-                    if (a[i].rgroup < b[j].rgroup) {
-                        ++i;
-                    } else if (b[j].rgroup < a[i].rgroup) {
-                        ++j;
-                    } else {
-                        state.source_values.push_back(a[i++].value);
-                        state.target_values.push_back(b[j++].value);
+            const SeriesNetworkProfile& source = eligible[s];
+            for (const SeriesNetworkMember& member : source.members) {
+                for (std::size_t k = offsets[member.rgroup]; k < offsets[member.rgroup + 1U]; ++k) {
+                    const std::uint32_t t = postings[k];
+                    if (t == s || eligible[t].cut_count != source.cut_count) {
+                        continue;
+                    }
+                    if (state.counter[t]++ == 0U) {
+                        state.touched.push_back(t);
                     }
                 }
-                Selection pair;
-                pair.target = t;
-                pair.overlap = static_cast<std::uint32_t>(state.source_values.size());
-                const RankCorrelation rank = spearman_correlation(state.source_values, state.target_values);
-                pair.has_spearman = rank.defined;
-                pair.spearman = rank.defined ? rank.rho : 0.0;
-                pair.centred_rmsd = centred_rmsd(state.source_values, state.target_values);
-                if (passes_threshold(pair, request)) {
-                    candidates.push_back(pair);
-                }
             }
-            state.counter[t] = 0U;
-        }
-        state.touched.clear();
-        // Only the first `top` in the similarity order are kept, so only they are put
-        // in order: O(C log top) rather than a full sort's O(C log C). The comparator is
-        // a strict total order, so the kept prefix is exactly a full sort's.
-        const std::size_t kept_count = std::min<std::size_t>(candidates.size(), request.top);
-        std::partial_sort(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(kept_count),
-                          candidates.end(), better);
-        candidates.resize(kept_count);
-        kept[s] = std::move(candidates);
-    });
+            std::vector<Selection> candidates;
+            for (const std::uint32_t t : state.touched) {
+                if (state.counter[t] >= request.min_overlap) {
+                    state.source_values.clear();
+                    state.target_values.clear();
+                    const std::vector<SeriesNetworkMember>& a = source.members;
+                    const std::vector<SeriesNetworkMember>& b = eligible[t].members;
+                    std::size_t i = 0;
+                    std::size_t j = 0;
+                    while (i < a.size() && j < b.size()) {
+                        if (a[i].rgroup < b[j].rgroup) {
+                            ++i;
+                        } else if (b[j].rgroup < a[i].rgroup) {
+                            ++j;
+                        } else {
+                            state.source_values.push_back(a[i++].value);
+                            state.target_values.push_back(b[j++].value);
+                        }
+                    }
+                    Selection pair;
+                    pair.target = t;
+                    pair.overlap = static_cast<std::uint32_t>(state.source_values.size());
+                    const RankCorrelation rank =
+                        spearman_correlation(state.source_values, state.target_values);
+                    pair.has_spearman = rank.defined;
+                    pair.spearman = rank.defined ? rank.rho : 0.0;
+                    pair.centred_rmsd = centred_rmsd(state.source_values, state.target_values);
+                    if (passes_threshold(pair, request)) {
+                        candidates.push_back(pair);
+                    }
+                }
+                state.counter[t] = 0U;
+            }
+            state.touched.clear();
+            // Only the first `top` in the similarity order are kept, so only they are put
+            // in order: O(C log top) rather than a full sort's O(C log C). The comparator is
+            // a strict total order, so the kept prefix is exactly a full sort's.
+            const std::size_t kept_count = std::min<std::size_t>(candidates.size(), request.top);
+            std::partial_sort(candidates.begin(),
+                              candidates.begin() + static_cast<std::ptrdiff_t>(kept_count),
+                              candidates.end(), better);
+            candidates.resize(kept_count);
+            kept[s] = std::move(candidates);
+        });
 
     // Step 6: the union as unordered pairs. Both measures are symmetric bit for
     // bit, so a pair both endpoints kept carries the same values either way; the
@@ -216,11 +225,12 @@ SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profi
                      [&edge_key](const SeriesNetworkEdge& a, const SeriesNetworkEdge& b) {
                          return edge_key(a) < edge_key(b);
                      });
-    result.edges.erase(std::unique(result.edges.begin(), result.edges.end(),
-                                   [&edge_key](const SeriesNetworkEdge& a, const SeriesNetworkEdge& b) {
-                                       return edge_key(a) == edge_key(b);
-                                   }),
-                       result.edges.end());
+    result.edges.erase(
+        std::unique(result.edges.begin(), result.edges.end(),
+                    [&edge_key](const SeriesNetworkEdge& a, const SeriesNetworkEdge& b) {
+                        return edge_key(a) == edge_key(b);
+                    }),
+        result.edges.end());
     for (const SeriesNetworkProfile& profile : eligible) {
         SeriesNetworkNode node;
         node.id = profile.id;
@@ -232,4 +242,6 @@ SeriesNetworkResult score_series_network(std::vector<SeriesNetworkProfile> profi
     return result;
 }
 
-}  // namespace OEMMPA
+} // namespace detail
+
+} // namespace vallis::chem::mmpa

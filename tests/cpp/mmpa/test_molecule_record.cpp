@@ -1,16 +1,15 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/Error.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/molecule_record.h"
 
-#include "oedesalt/Desalter.h"
+#include "vallis/chem/desalt/desalter.h"
 
 #include <oechem.h>
 
 #include <fstream>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 TEST(MoleculeRecordTest, BuildsFromOpenEyeMolecule) {
     OEChem::OEGraphMol mol;
@@ -79,8 +78,11 @@ TEST(MoleculeRecordTest, AllowsMissingExternalId) {
 TEST(MoleculeRecordDesalt, DesaltsWhenDesalterProvided) {
     const char* mini = "[F,Cl,Br,I]  Halides\n";
     const std::string path = std::string(::testing::TempDir()) + "/mr_salts.smarts";
-    { std::ofstream out(path); out << mini; }
-    const OEDESALT::Desalter desalter(OEDESALT::load_salt_patterns(path));
+    {
+        std::ofstream out(path);
+        out << mini;
+    }
+    const desalt::Desalter desalter(desalt::load_salt_patterns(path));
 
     const MoleculeRecord record =
         MoleculeRecord::FromSmiles(1, "CC(=O)Oc1ccccc1C(=O)O.Cl", "aspirin", &desalter);
@@ -99,8 +101,11 @@ TEST(MoleculeRecordDesalt, NoDesalterLeavesMoleculeUnchanged) {
 TEST(MoleculeRecordDesalt, AllSaltRejectsWithSaltMessage) {
     const char* mini = "[F,Cl,Br,I]  Halides\n[Li,Na,K]  Alkali metals\n";
     const std::string path = std::string(::testing::TempDir()) + "/mr_allsalt.smarts";
-    { std::ofstream out(path); out << mini; }
-    const OEDESALT::Desalter desalter(OEDESALT::load_salt_patterns(path));
+    {
+        std::ofstream out(path);
+        out << mini;
+    }
+    const desalt::Desalter desalter(desalt::load_salt_patterns(path));
 
     try {
         MoleculeRecord::FromSmiles(1, "[Na].Cl", "saltonly", &desalter);
@@ -110,5 +115,4 @@ TEST(MoleculeRecordDesalt, AllSaltRejectsWithSaltMessage) {
     }
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test

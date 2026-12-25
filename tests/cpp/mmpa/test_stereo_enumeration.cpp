@@ -10,35 +10,37 @@
 #include <tuple>
 #include <vector>
 
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentSmiles.h"
-#include "oemmpa/Fragmentation.h"
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MemoryIndex.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragment_smiles.h"
+#include "vallis/chem/mmpa/fragmentation.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/memory_index.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
 
-namespace OEMMPA {
+namespace mmpa = vallis::chem::mmpa;
+
+namespace vallis::chem::mmpa {
 
 /// Print the label by name. Found by argument-dependent lookup, so without it a
 /// failed record comparison renders the enum as a raw byte dump.
 void PrintTo(const Fragmentation::EnumerationLabel& label, std::ostream* os) {
     switch (label) {
-        case Fragmentation::EnumerationLabel::None:
+        case Fragmentation::EnumerationLabel::NONE:
             *os << "None";
             return;
-        case Fragmentation::EnumerationLabel::ConstantUp:
+        case Fragmentation::EnumerationLabel::CONSTANT_UP:
             *os << "ConstantUp";
             return;
-        case Fragmentation::EnumerationLabel::VariableUp:
+        case Fragmentation::EnumerationLabel::VARIABLE_UP:
             *os << "VariableUp";
             return;
     }
     *os << "EnumerationLabel(" << static_cast<int>(label) << ")";
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
 namespace {
 
@@ -50,19 +52,18 @@ OEChem::OEGraphMol parse_smiles(const char* smiles) {
     return mol;
 }
 
-}  // namespace
+} // namespace
 
 TEST(EnumerationLabel, DefaultsToNone) {
-    OEMMPA::Fragmentation fragmentation(1, "[*:1]c1ccccc1", "[*:1]C", 1);
-    EXPECT_EQ(fragmentation.GetEnumerationLabel(), OEMMPA::Fragmentation::EnumerationLabel::None);
+    mmpa::Fragmentation fragmentation(1, "[*:1]c1ccccc1", "[*:1]C", 1);
+    EXPECT_EQ(fragmentation.GetEnumerationLabel(), mmpa::Fragmentation::EnumerationLabel::NONE);
 }
 
 TEST(EnumerationLabel, RoundTrips) {
-    OEMMPA::Fragmentation fragmentation(1, "[*:1]c1ccccc1", "[*:1]C", 1);
-    fragmentation.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
-    EXPECT_EQ(
-        fragmentation.GetEnumerationLabel(),
-        OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation fragmentation(1, "[*:1]c1ccccc1", "[*:1]C", 1);
+    fragmentation.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
+    EXPECT_EQ(fragmentation.GetEnumerationLabel(),
+              mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
 }
 
 namespace {
@@ -89,37 +90,26 @@ const char* const TWO_SIDED_BASE_VARIABLE = "[*:2]CC([*:1])CO";
 const char* const TWO_SIDED_BASE_CONSTANT = "[*:1]CO.[*:2]C(CC(CO)CO)O";
 
 /// A whole record reduced to the three fields enumeration can move.
-using LabelledRecord =
-    std::tuple<std::string, std::string, OEMMPA::Fragmentation::EnumerationLabel>;
+using LabelledRecord = std::tuple<std::string, std::string, mmpa::Fragmentation::EnumerationLabel>;
 
 /// The fields the fragmenter deduplicates on, for asserting that no two
 /// surviving records share a key.
 using DedupKey = std::tuple<std::string, std::string, unsigned int>;
 
-LabelledRecord record_of(const OEMMPA::Fragmentation& fragmentation) {
-    return {
-        fragmentation.GetConstantSmiles(),
-        fragmentation.GetVariableSmiles(),
-        fragmentation.GetEnumerationLabel()
-    };
+LabelledRecord record_of(const mmpa::Fragmentation& fragmentation) {
+    return {fragmentation.GetConstantSmiles(), fragmentation.GetVariableSmiles(),
+            fragmentation.GetEnumerationLabel()};
 }
 
-DedupKey key_of(const OEMMPA::Fragmentation& fragmentation) {
-    return {
-        fragmentation.GetConstantSmiles(),
-        fragmentation.GetVariableSmiles(),
-        fragmentation.GetCutCount()
-    };
+DedupKey key_of(const mmpa::Fragmentation& fragmentation) {
+    return {fragmentation.GetConstantSmiles(), fragmentation.GetVariableSmiles(),
+            fragmentation.GetCutCount()};
 }
 
 /// Substitute `to` for the single occurrence of `from`, failing the test when
 /// the anchor is missing or ambiguous. Used to write a stereo tag into a
 /// baseline fragment SMILES by hand.
-std::string replace_once(
-    const std::string& text,
-    const std::string& from,
-    const std::string& to
-) {
+std::string replace_once(const std::string& text, const std::string& from, const std::string& to) {
     const std::size_t at = text.find(from);
     EXPECT_NE(at, std::string::npos) << from << " not in " << text;
     EXPECT_EQ(text.find(from, at + 1), std::string::npos) << from << " twice in " << text;
@@ -155,7 +145,7 @@ std::string render_expected(const std::string& fragment_smiles) {
         if (!rendered.empty()) {
             rendered += ".";
         }
-        rendered += OEMMPA::render_fragment_smiles(mol);
+        rendered += mmpa::render_fragment_smiles(mol);
         if (dot == std::string::npos) {
             return rendered;
         }
@@ -163,12 +153,10 @@ std::string render_expected(const std::string& fragment_smiles) {
     }
 }
 
-unsigned int count_with_label(
-    const std::vector<OEMMPA::Fragmentation>& fragmentations,
-    OEMMPA::Fragmentation::EnumerationLabel label
-) {
+unsigned int count_with_label(const std::vector<mmpa::Fragmentation>& fragmentations,
+                              mmpa::Fragmentation::EnumerationLabel label) {
     unsigned int total = 0;
-    for (const OEMMPA::Fragmentation& fragmentation : fragmentations) {
+    for (const mmpa::Fragmentation& fragmentation : fragmentations) {
         if (fragmentation.GetEnumerationLabel() == label) {
             ++total;
         }
@@ -176,37 +164,35 @@ unsigned int count_with_label(
     return total;
 }
 
-}  // namespace
+} // namespace
 
 // The exact whole-set count for CREATED_CENTER_SMILES at max_cuts=1. Two of the
 // six base fragmentations have kc=1 (contributing 3^1-1 = 2 ConstantUp records
 // each) and two have kv=1 (2 VariableUp each); the other two create nothing.
 // 6 + 4 + 4 = 14.
 TEST(UpEnumeration, EmitsTheExactEnumeratedRecordCount) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     const OEChem::OEGraphMol mol = parse_smiles(CREATED_CENTER_SMILES);
-    const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+    const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
 
-    EXPECT_EQ(
-        count_with_label(fragmentations, OEMMPA::Fragmentation::EnumerationLabel::None), 6u);
-    EXPECT_EQ(
-        count_with_label(fragmentations, OEMMPA::Fragmentation::EnumerationLabel::ConstantUp), 4u);
-    EXPECT_EQ(
-        count_with_label(fragmentations, OEMMPA::Fragmentation::EnumerationLabel::VariableUp), 4u);
+    EXPECT_EQ(count_with_label(fragmentations, mmpa::Fragmentation::EnumerationLabel::NONE), 6u);
+    EXPECT_EQ(count_with_label(fragmentations, mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP),
+              4u);
+    EXPECT_EQ(count_with_label(fragmentations, mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP),
+              4u);
     EXPECT_EQ(fragmentations.size(), 14u);
 }
 
 // A molecule with no created stereocentre must be untouched by the feature.
 TEST(UpEnumeration, AchiralInputIsUnchanged) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     const OEChem::OEGraphMol mol = parse_smiles("c1ccccc1CC");
-    const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+    const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
     EXPECT_EQ(fragmentations.size(), 2u);
-    EXPECT_EQ(
-        count_with_label(fragmentations, OEMMPA::Fragmentation::EnumerationLabel::None),
-        fragmentations.size());
+    EXPECT_EQ(count_with_label(fragmentations, mmpa::Fragmentation::EnumerationLabel::NONE),
+              fragmentations.size());
 }
 
 // The near-miss guard: cutting one arm of CC(C)(CO)CO leaves the quaternary
@@ -214,13 +200,12 @@ TEST(UpEnumeration, AchiralInputIsUnchanged) {
 // the six fragmentations enumerate. A detector that fires on "atom gained a
 // dummy neighbour" instead of "atom became chiral" fails here.
 TEST(UpEnumeration, SymmetricRemainderIsNotACreatedCenter) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     const OEChem::OEGraphMol mol = parse_smiles("CC(C)(CO)CO");
-    const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+    const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
     EXPECT_EQ(fragmentations.size(), 6u);
-    EXPECT_EQ(
-        count_with_label(fragmentations, OEMMPA::Fragmentation::EnumerationLabel::None), 6u);
+    EXPECT_EQ(count_with_label(fragmentations, mmpa::Fragmentation::EnumerationLabel::NONE), 6u);
 }
 
 // The per-side/joint-product discriminator, asserted exactly. This one
@@ -231,10 +216,10 @@ TEST(UpEnumeration, SymmetricRemainderIsNotACreatedCenter) {
 // constant side -- so matching on them selects exactly this fragmentation's
 // records.
 TEST(UpEnumeration, BothSidesEnumerateIndependently) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(2);
     const OEChem::OEGraphMol mol = parse_smiles(TWO_SIDED_SMILES);
-    const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+    const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
 
     // The created constant-side centre is the carbon written `C(` immediately
     // after the first attachment point; the created variable-side one is the
@@ -245,32 +230,20 @@ TEST(UpEnumeration, BothSidesEnumerateIndependently) {
     // emitted only the stereogenic component and dropped `[*:1]CO.` matches
     // nothing in this set.
     const std::multiset<LabelledRecord> expected = {
-        {
-            render_expected(TWO_SIDED_BASE_CONSTANT),
-            render_expected(TWO_SIDED_BASE_VARIABLE),
-            OEMMPA::Fragmentation::EnumerationLabel::None
-        },
-        {
-            render_expected(replace_once(TWO_SIDED_BASE_CONSTANT, "[*:2]C(", "[*:2][C@H](")),
-            render_expected(TWO_SIDED_BASE_VARIABLE),
-            OEMMPA::Fragmentation::EnumerationLabel::ConstantUp
-        },
-        {
-            render_expected(replace_once(TWO_SIDED_BASE_CONSTANT, "[*:2]C(", "[*:2][C@@H](")),
-            render_expected(TWO_SIDED_BASE_VARIABLE),
-            OEMMPA::Fragmentation::EnumerationLabel::ConstantUp
-        },
-        {
-            render_expected(TWO_SIDED_BASE_CONSTANT),
-            render_expected(replace_once(TWO_SIDED_BASE_VARIABLE, "]CC(", "]C[C@H](")),
-            OEMMPA::Fragmentation::EnumerationLabel::VariableUp
-        },
-        {
-            render_expected(TWO_SIDED_BASE_CONSTANT),
-            render_expected(replace_once(TWO_SIDED_BASE_VARIABLE, "]CC(", "]C[C@@H](")),
-            OEMMPA::Fragmentation::EnumerationLabel::VariableUp
-        }
-    };
+        {render_expected(TWO_SIDED_BASE_CONSTANT), render_expected(TWO_SIDED_BASE_VARIABLE),
+         mmpa::Fragmentation::EnumerationLabel::NONE},
+        {render_expected(replace_once(TWO_SIDED_BASE_CONSTANT, "[*:2]C(", "[*:2][C@H](")),
+         render_expected(TWO_SIDED_BASE_VARIABLE),
+         mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP},
+        {render_expected(replace_once(TWO_SIDED_BASE_CONSTANT, "[*:2]C(", "[*:2][C@@H](")),
+         render_expected(TWO_SIDED_BASE_VARIABLE),
+         mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP},
+        {render_expected(TWO_SIDED_BASE_CONSTANT),
+         render_expected(replace_once(TWO_SIDED_BASE_VARIABLE, "]CC(", "]C[C@H](")),
+         mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP},
+        {render_expected(TWO_SIDED_BASE_CONSTANT),
+         render_expected(replace_once(TWO_SIDED_BASE_VARIABLE, "]CC(", "]C[C@@H](")),
+         mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP}};
 
     // ConstantUp moves the constant, so the group has to be recognized by what
     // enumeration leaves alone: the baseline variable, plus the constant
@@ -285,21 +258,21 @@ TEST(UpEnumeration, BothSidesEnumerateIndependently) {
     unsigned int variable_up = 0;
     std::multiset<LabelledRecord> emitted;
     std::set<std::string> hydrogen_constants;
-    for (const OEMMPA::Fragmentation& fragmentation : fragmentations) {
+    for (const mmpa::Fragmentation& fragmentation : fragmentations) {
         const bool base_variable = fragmentation.GetVariableSmiles() == TWO_SIDED_BASE_VARIABLE;
         const bool base_constant = fragmentation.GetConstantSmiles() == TWO_SIDED_BASE_CONSTANT;
         bool in_group = false;
         switch (fragmentation.GetEnumerationLabel()) {
-            case OEMMPA::Fragmentation::EnumerationLabel::None:
+            case mmpa::Fragmentation::EnumerationLabel::NONE:
                 in_group = base_variable && base_constant;
                 baseline += in_group ? 1u : 0u;
                 break;
-            case OEMMPA::Fragmentation::EnumerationLabel::ConstantUp:
-                in_group = base_variable &&
-                    fragmentation.GetConstantSmiles().rfind(fixed_constant_component, 0) == 0;
+            case mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP:
+                in_group = base_variable && fragmentation.GetConstantSmiles().rfind(
+                                                fixed_constant_component, 0) == 0;
                 constant_up += in_group ? 1u : 0u;
                 break;
-            case OEMMPA::Fragmentation::EnumerationLabel::VariableUp:
+            case mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP:
                 in_group = base_constant;
                 variable_up += in_group ? 1u : 0u;
                 break;
@@ -336,18 +309,17 @@ TEST(UpEnumeration, DuplicateKeysCollapseToOneRecordWithAStableLabel) {
 
     std::vector<LabelledRecord> reference;
     for (const char* const spelling : spellings) {
-        OEMMPA::Fragmenter fragmenter;
+        mmpa::Fragmenter fragmenter;
         fragmenter.SetMaxCuts(1);
         const OEChem::OEGraphMol mol = parse_smiles(spelling);
-        const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+        const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
 
         std::set<DedupKey> keys;
         std::vector<LabelledRecord> records;
-        for (const OEMMPA::Fragmentation& fragmentation : fragmentations) {
+        for (const mmpa::Fragmentation& fragmentation : fragmentations) {
             EXPECT_TRUE(keys.insert(key_of(fragmentation)).second)
                 << spelling << ": two records survived one key, "
-                << fragmentation.GetConstantSmiles() << " / "
-                << fragmentation.GetVariableSmiles();
+                << fragmentation.GetConstantSmiles() << " / " << fragmentation.GetVariableSmiles();
             records.push_back(record_of(fragmentation));
         }
         EXPECT_EQ(fragmentations.size(), 14u) << spelling;
@@ -366,21 +338,20 @@ TEST(UpEnumeration, DuplicateKeysCollapseToOneRecordWithAStableLabel) {
 // Symmetric to ConstantUpKeepsTheBaselineVariableSide. Together the two are the
 // per-side contract: a joint product fails both.
 TEST(UpEnumeration, VariableUpKeepsTheBaselineConstantSide) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(2);
     const OEChem::OEGraphMol mol = parse_smiles(TWO_SIDED_SMILES);
-    const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+    const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
     std::set<std::string> baseline_constants;
-    for (const OEMMPA::Fragmentation& fragmentation : fragmentations) {
-        if (fragmentation.GetEnumerationLabel() ==
-            OEMMPA::Fragmentation::EnumerationLabel::None) {
+    for (const mmpa::Fragmentation& fragmentation : fragmentations) {
+        if (fragmentation.GetEnumerationLabel() == mmpa::Fragmentation::EnumerationLabel::NONE) {
             baseline_constants.insert(fragmentation.GetConstantSmiles());
         }
     }
     unsigned int checked = 0;
-    for (const OEMMPA::Fragmentation& fragmentation : fragmentations) {
+    for (const mmpa::Fragmentation& fragmentation : fragmentations) {
         if (fragmentation.GetEnumerationLabel() ==
-            OEMMPA::Fragmentation::EnumerationLabel::VariableUp) {
+            mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP) {
             ++checked;
             EXPECT_EQ(baseline_constants.count(fragmentation.GetConstantSmiles()), 1u)
                 << fragmentation.GetConstantSmiles();
@@ -392,21 +363,20 @@ TEST(UpEnumeration, VariableUpKeepsTheBaselineConstantSide) {
 // A ConstantUp record varies only its constant side; the variable side is the
 // baseline rendering, so it must equal some baseline record's variable SMILES.
 TEST(UpEnumeration, ConstantUpKeepsTheBaselineVariableSide) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     const OEChem::OEGraphMol mol = parse_smiles(CREATED_CENTER_SMILES);
-    const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+    const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
     std::set<std::string> baseline_variables;
-    for (const OEMMPA::Fragmentation& fragmentation : fragmentations) {
-        if (fragmentation.GetEnumerationLabel() ==
-            OEMMPA::Fragmentation::EnumerationLabel::None) {
+    for (const mmpa::Fragmentation& fragmentation : fragmentations) {
+        if (fragmentation.GetEnumerationLabel() == mmpa::Fragmentation::EnumerationLabel::NONE) {
             baseline_variables.insert(fragmentation.GetVariableSmiles());
         }
     }
     unsigned int checked = 0;
-    for (const OEMMPA::Fragmentation& fragmentation : fragmentations) {
+    for (const mmpa::Fragmentation& fragmentation : fragmentations) {
         if (fragmentation.GetEnumerationLabel() ==
-            OEMMPA::Fragmentation::EnumerationLabel::ConstantUp) {
+            mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP) {
             ++checked;
             EXPECT_EQ(baseline_variables.count(fragmentation.GetVariableSmiles()), 1u)
                 << fragmentation.GetVariableSmiles();
@@ -416,7 +386,7 @@ TEST(UpEnumeration, ConstantUpKeepsTheBaselineVariableSide) {
 }
 
 TEST(UpEnumerationCap, DefaultIsOneThousand) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     EXPECT_EQ(fragmenter.GetMaxUpEnumerations(), 1000u);
 }
 
@@ -426,7 +396,7 @@ TEST(UpEnumerationCap, DefaultIsOneThousand) {
 // moving it to `>=`, or incrementing before testing, breaks one or the other.
 // The same arithmetic is what makes the default of 1000 throw on record 1002.
 TEST(UpEnumerationCap, ACombinationAtExactlyTheLimitIsAllowed) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     fragmenter.SetMaxUpEnumerations(2);
     const OEChem::OEGraphMol mol = parse_smiles("OCC(CO)N");
@@ -434,11 +404,11 @@ TEST(UpEnumerationCap, ACombinationAtExactlyTheLimitIsAllowed) {
 }
 
 TEST(UpEnumerationCap, ThrowsWhenACombinationExceedsTheLimit) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     fragmenter.SetMaxUpEnumerations(1);
     const OEChem::OEGraphMol mol = parse_smiles("OCC(CO)N");
-    EXPECT_THROW(fragmenter.Fragment(1, mol), OEMMPA::FragmentationError);
+    EXPECT_THROW(fragmenter.Fragment(1, mol), mmpa::FragmentationError);
 }
 
 // The cap is per role assignment (one constant/variable orientation of one cut
@@ -447,11 +417,11 @@ TEST(UpEnumerationCap, ThrowsWhenACombinationExceedsTheLimit) {
 // must pass -- a counter accumulated across the whole molecule would throw on
 // the fourth record instead.
 TEST(UpEnumerationCap, IsScopedToOneRoleAssignment) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     fragmenter.SetMaxUpEnumerations(2);
     const OEChem::OEGraphMol mol = parse_smiles("OCC(CO)N");
-    std::vector<OEMMPA::Fragmentation> fragmentations;
+    std::vector<mmpa::Fragmentation> fragmentations;
     ASSERT_NO_THROW(fragmentations = fragmenter.Fragment(1, mol));
     EXPECT_EQ(fragmentations.size(), 14u);
 }
@@ -459,13 +429,13 @@ TEST(UpEnumerationCap, IsScopedToOneRoleAssignment) {
 // The worker fanout copies the Fragmenter; a member left out of the copy
 // operations silently reverts every worker to the default.
 TEST(UpEnumerationCap, SurvivesCopyConstructionAndAssignment) {
-    OEMMPA::Fragmenter source;
+    mmpa::Fragmenter source;
     source.SetMaxUpEnumerations(7);
 
-    OEMMPA::Fragmenter copied(source);
+    mmpa::Fragmenter copied(source);
     EXPECT_EQ(copied.GetMaxUpEnumerations(), 7u);
 
-    OEMMPA::Fragmenter assigned;
+    mmpa::Fragmenter assigned;
     assigned = source;
     EXPECT_EQ(assigned.GetMaxUpEnumerations(), 7u);
 }
@@ -476,11 +446,11 @@ TEST(UpEnumerationCap, SurvivesCopyConstructionAndAssignment) {
 // cap -- is not something a 14-record molecule could show; it is the
 // static_assert on UpEnumerationBudgetCounter in Fragmenter.cpp.
 TEST(UpEnumerationCap, MaximumValueDoesNotDisableTheGuard) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
     fragmenter.SetMaxUpEnumerations(std::numeric_limits<unsigned int>::max());
     const OEChem::OEGraphMol mol = parse_smiles("OCC(CO)N");
-    std::vector<OEMMPA::Fragmentation> fragmentations;
+    std::vector<mmpa::Fragmentation> fragmentations;
     EXPECT_NO_THROW(fragmentations = fragmenter.Fragment(1, mol));
     EXPECT_EQ(fragmentations.size(), 14u);
 }
@@ -492,35 +462,35 @@ constexpr const char* kSharedConstant = "[*:1]CC(C)(C)CO";
 
 // Two enumerated sides would pair one guess against another.
 TEST(EnumerationPairing, RejectsPairsWhereBothSidesAreEnumerated) {
-    OEMMPA::MemoryIndex index;
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
+    mmpa::MemoryIndex index;
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    OEMMPA::Fragmentation left(1, kSharedConstant, "[*:1]O", 1);
-    left.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
-    OEMMPA::Fragmentation right(2, kSharedConstant, "[*:1]S", 1);
-    right.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation left(1, kSharedConstant, "[*:1]O", 1);
+    left.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
+    mmpa::Fragmentation right(2, kSharedConstant, "[*:1]S", 1);
+    right.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(left);
     index.AddFragmentation(right);
 
-    const std::vector<OEMMPA::MatchedPair> pairs = index.GetPairs(OEMMPA::QueryOptions());
+    const std::vector<mmpa::MatchedPair> pairs = index.GetPairs(mmpa::QueryOptions());
     EXPECT_TRUE(pairs.empty());
 }
 
 // One enumerated side against a baseline side is the case mmpdb keeps.
 TEST(EnumerationPairing, AllowsOneEnumeratedSide) {
-    OEMMPA::MemoryIndex index;
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
+    mmpa::MemoryIndex index;
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    OEMMPA::Fragmentation left(1, kSharedConstant, "[*:1]O", 1);
-    left.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
-    OEMMPA::Fragmentation right(2, kSharedConstant, "[*:1]S", 1);
+    mmpa::Fragmentation left(1, kSharedConstant, "[*:1]O", 1);
+    left.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
+    mmpa::Fragmentation right(2, kSharedConstant, "[*:1]S", 1);
     index.AddFragmentation(left);
     index.AddFragmentation(right);
 
     // Both directions of the one unordered combination, under the symmetric default.
-    EXPECT_EQ(index.GetPairs(OEMMPA::QueryOptions()).size(), 2u);
+    EXPECT_EQ(index.GetPairs(mmpa::QueryOptions()).size(), 2u);
 }
 
 // Baseline-first insertion order is what gives the unlabeled record precedence
@@ -530,21 +500,21 @@ TEST(EnumerationPairing, BaselineRecordWinsTheDedup) {
     // survivor's label through the guard this task adds: molecule 2's record is
     // enumerated, so a surviving baseline for molecule 1 pairs with it and a
     // surviving enumerated one does not. Pair count is the one-bit readout.
-    OEMMPA::MemoryIndex index;
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
+    mmpa::MemoryIndex index;
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    OEMMPA::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
-    OEMMPA::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
-    enumerated.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
+    enumerated.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(baseline);
     index.AddFragmentation(enumerated);
 
-    OEMMPA::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
-    other.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 
-    EXPECT_EQ(index.GetPairs(OEMMPA::QueryOptions()).size(), 2u)
+    EXPECT_EQ(index.GetPairs(mmpa::QueryOptions()).size(), 2u)
         << "no pairs means the enumerated record won the dedup, so the guard "
            "saw two guesses instead of a baseline and a guess";
 }
@@ -557,21 +527,21 @@ TEST(EnumerationPairing, BaselineRecordWinsTheDedup) {
 // first, so an enumerated-first insertion (legal when called directly but impossible
 // from Fragment()) keeps the enumerated record.
 TEST(EnumerationPairing, IndexKeepsTheFirstInsertionRegardlessOfLabel) {
-    OEMMPA::MemoryIndex index;
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
+    mmpa::MemoryIndex index;
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    OEMMPA::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
-    enumerated.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
-    OEMMPA::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
+    enumerated.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
+    mmpa::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
     index.AddFragmentation(enumerated);
     index.AddFragmentation(baseline);
 
-    OEMMPA::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
-    other.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 
-    EXPECT_EQ(index.GetPairs(OEMMPA::QueryOptions()).size(), 0u)
+    EXPECT_EQ(index.GetPairs(mmpa::QueryOptions()).size(), 0u)
         << "pairs here means the baseline record won the dedup, contradicting "
            "the first-insertion rule (enumerated from mol 1 vs enumerated from mol 2 "
            "must be blocked by the guard)";
@@ -582,24 +552,25 @@ TEST(EnumerationPairing, IndexKeepsTheFirstInsertionRegardlessOfLabel) {
 // the first insertion's enumeration label (baseline here), not adopt the
 // duplicate's label (enumerated), so the guard still sees a baseline side.
 TEST(EnumerationPairing, HydrogenMetadataEnrichmentKeepsTheBaselineLabel) {
-    OEMMPA::MemoryIndex index;
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
+    mmpa::MemoryIndex index;
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    OEMMPA::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
     index.AddFragmentation(baseline);
 
-    OEMMPA::Fragmentation enumerated_with_metadata(1, kSharedConstant, "[*:1]O", 1, "CC(C)(C)CO");
-    enumerated_with_metadata.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation enumerated_with_metadata(1, kSharedConstant, "[*:1]O", 1, "CC(C)(C)CO");
+    enumerated_with_metadata.SetEnumerationLabel(
+        mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(enumerated_with_metadata);
 
-    OEMMPA::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
-    other.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 
-    const std::vector<OEMMPA::MatchedPair> pairs = index.GetPairs(OEMMPA::QueryOptions());
+    const std::vector<mmpa::MatchedPair> pairs = index.GetPairs(mmpa::QueryOptions());
     unsigned int relevant_pairs = 0;
-    for (const OEMMPA::MatchedPair& pair : pairs) {
+    for (const mmpa::MatchedPair& pair : pairs) {
         const std::string transform =
             pair.GetSourceVariableSmiles() + ">>" + pair.GetTargetVariableSmiles();
         if (transform == "[*:1]O>>[*:1]S" || transform == "[*:1]S>>[*:1]O") {
@@ -615,24 +586,24 @@ TEST(EnumerationPairing, HydrogenMetadataEnrichmentKeepsTheBaselineLabel) {
 // metadata second. Enrichment must keep the enumerated label so the guard
 // blocks the pair, proving that label follows insertion order (not metadata).
 TEST(EnumerationPairing, HydrogenMetadataEnrichmentKeepsTheEnumeratedLabel) {
-    OEMMPA::MemoryIndex index;
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
-    index.AddMolecule(OEMMPA::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
+    mmpa::MemoryIndex index;
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
+    index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    OEMMPA::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
-    enumerated.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
+    enumerated.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(enumerated);
 
-    OEMMPA::Fragmentation baseline_with_metadata(1, kSharedConstant, "[*:1]O", 1, "CC(C)(C)CO");
+    mmpa::Fragmentation baseline_with_metadata(1, kSharedConstant, "[*:1]O", 1, "CC(C)(C)CO");
     index.AddFragmentation(baseline_with_metadata);
 
-    OEMMPA::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
-    other.SetEnumerationLabel(OEMMPA::Fragmentation::EnumerationLabel::VariableUp);
+    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 
-    const std::vector<OEMMPA::MatchedPair> pairs = index.GetPairs(OEMMPA::QueryOptions());
+    const std::vector<mmpa::MatchedPair> pairs = index.GetPairs(mmpa::QueryOptions());
     unsigned int relevant_pairs = 0;
-    for (const OEMMPA::MatchedPair& pair : pairs) {
+    for (const mmpa::MatchedPair& pair : pairs) {
         const std::string transform =
             pair.GetSourceVariableSmiles() + ">>" + pair.GetTargetVariableSmiles();
         if (transform == "[*:1]O>>[*:1]S" || transform == "[*:1]S>>[*:1]O") {
@@ -654,7 +625,7 @@ OEChem::OEGraphMol parse_suppressed(const char* smiles) {
     return mol;
 }
 
-}  // namespace
+} // namespace
 
 // A cut that leaves a nitrogen with three distinguishable arms does not create
 // a stereocentre. RDKit's isAtomPotentialChiralCenter, which mmpdb transcribes,
@@ -677,46 +648,44 @@ TEST(CreatedStereocenters, ThreeCoordinateNitrogenIsNotACreatedCentre) {
     constexpr const char* AMINE_FIXTURES[] = {"CN(C)CCO", "CS(=O)(=O)N(C)C"};
     const OEChem::OEGraphMol control = parse_suppressed("OCC(C)C");
 
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
 
     for (const char* smiles : AMINE_FIXTURES) {
         const OEChem::OEGraphMol mol = parse_suppressed(smiles);
-        const std::vector<OEMMPA::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
+        const std::vector<mmpa::Fragmentation> fragmentations = fragmenter.Fragment(1, mol);
         ASSERT_FALSE(fragmentations.empty()) << smiles;
-        EXPECT_EQ(
-            static_cast<std::size_t>(
-                count_with_label(fragmentations, OEMMPA::Fragmentation::EnumerationLabel::None)),
-            fragmentations.size()) << smiles;
+        EXPECT_EQ(static_cast<std::size_t>(count_with_label(
+                      fragmentations, mmpa::Fragmentation::EnumerationLabel::NONE)),
+                  fragmentations.size())
+            << smiles;
     }
 
-    const std::vector<OEMMPA::Fragmentation> enumerated = fragmenter.Fragment(1, control);
+    const std::vector<mmpa::Fragmentation> enumerated = fragmenter.Fragment(1, control);
     EXPECT_EQ(enumerated.size(), 10u);
-    EXPECT_EQ(
-        count_with_label(enumerated, OEMMPA::Fragmentation::EnumerationLabel::ConstantUp), 2u);
-    EXPECT_EQ(
-        count_with_label(enumerated, OEMMPA::Fragmentation::EnumerationLabel::VariableUp), 2u);
+    EXPECT_EQ(count_with_label(enumerated, mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP), 2u);
+    EXPECT_EQ(count_with_label(enumerated, mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP), 2u);
 
     // The budget arm. A cap of N permits N+1 records per role assignment, so a
     // cap of zero leaves room for the baseline and nothing else.
-    OEMMPA::Fragmenter capped;
+    mmpa::Fragmenter capped;
     capped.SetMaxCuts(1);
     capped.SetMaxUpEnumerations(0);
 
     for (const char* smiles : AMINE_FIXTURES) {
         const OEChem::OEGraphMol mol = parse_suppressed(smiles);
-        std::vector<OEMMPA::Fragmentation> fragmentations;
+        std::vector<mmpa::Fragmentation> fragmentations;
         ASSERT_NO_THROW(fragmentations = capped.Fragment(1, mol)) << smiles;
         ASSERT_FALSE(fragmentations.empty()) << smiles;
-        EXPECT_EQ(
-            static_cast<std::size_t>(
-                count_with_label(fragmentations, OEMMPA::Fragmentation::EnumerationLabel::None)),
-            fragmentations.size()) << smiles;
+        EXPECT_EQ(static_cast<std::size_t>(count_with_label(
+                      fragmentations, mmpa::Fragmentation::EnumerationLabel::NONE)),
+                  fragmentations.size())
+            << smiles;
     }
 
     // Positive control: the same cap must still be reachable, or the arm above
     // would pass for a detector that had been switched off entirely.
-    EXPECT_THROW(capped.Fragment(1, control), OEMMPA::FragmentationError);
+    EXPECT_THROW(capped.Fragment(1, control), mmpa::FragmentationError);
 }
 
 // A deuterium can be the only arm that makes a cut-created centre stereogenic.
@@ -737,23 +706,21 @@ TEST(CreatedStereocenters, ThreeCoordinateNitrogenIsNotACreatedCentre) {
 // central carbon holds two hydrogens after the same cut, so no cut of it
 // creates anything and every record must stay unenumerated.
 TEST(CreatedStereocenters, ADeuteriumCanBeTheOnlyDistinguishingArm) {
-    OEMMPA::Fragmenter fragmenter;
+    mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
 
     const OEChem::OEGraphMol deuterated = parse_suppressed("OCC([2H])CO");
-    const std::vector<OEMMPA::Fragmentation> enumerated = fragmenter.Fragment(1, deuterated);
-    EXPECT_EQ(count_with_label(enumerated, OEMMPA::Fragmentation::EnumerationLabel::None), 2u);
-    EXPECT_EQ(
-        count_with_label(enumerated, OEMMPA::Fragmentation::EnumerationLabel::ConstantUp), 2u);
-    EXPECT_EQ(
-        count_with_label(enumerated, OEMMPA::Fragmentation::EnumerationLabel::VariableUp), 2u);
+    const std::vector<mmpa::Fragmentation> enumerated = fragmenter.Fragment(1, deuterated);
+    EXPECT_EQ(count_with_label(enumerated, mmpa::Fragmentation::EnumerationLabel::NONE), 2u);
+    EXPECT_EQ(count_with_label(enumerated, mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP), 2u);
+    EXPECT_EQ(count_with_label(enumerated, mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP), 2u);
     EXPECT_EQ(enumerated.size(), 6u);
 
     const std::string baseline_constant = render_expected("[*:1]CC([2H])CO");
     std::set<std::string> enumerated_constants;
-    for (const OEMMPA::Fragmentation& fragmentation : enumerated) {
+    for (const mmpa::Fragmentation& fragmentation : enumerated) {
         if (fragmentation.GetEnumerationLabel() ==
-            OEMMPA::Fragmentation::EnumerationLabel::ConstantUp) {
+            mmpa::Fragmentation::EnumerationLabel::CONSTANT_UP) {
             enumerated_constants.insert(fragmentation.GetConstantSmiles());
         }
     }
@@ -763,10 +730,9 @@ TEST(CreatedStereocenters, ADeuteriumCanBeTheOnlyDistinguishingArm) {
     EXPECT_EQ(enumerated_constants.count(render_expected("[*:1]C[C@@H]([2H])CO")), 1u);
 
     const OEChem::OEGraphMol control = parse_suppressed("OCCCO");
-    const std::vector<OEMMPA::Fragmentation> unenumerated = fragmenter.Fragment(1, control);
+    const std::vector<mmpa::Fragmentation> unenumerated = fragmenter.Fragment(1, control);
     ASSERT_FALSE(unenumerated.empty());
-    EXPECT_EQ(
-        static_cast<std::size_t>(
-            count_with_label(unenumerated, OEMMPA::Fragmentation::EnumerationLabel::None)),
-        unenumerated.size());
+    EXPECT_EQ(static_cast<std::size_t>(
+                  count_with_label(unenumerated, mmpa::Fragmentation::EnumerationLabel::NONE)),
+              unenumerated.size());
 }

@@ -1,21 +1,19 @@
-#ifndef OEMMPA_PAIR_SCORING_H
-#define OEMMPA_PAIR_SCORING_H
+#ifndef VALLIS_MMPA_PAIR_SCORING_H
+#define VALLIS_MMPA_PAIR_SCORING_H
 
 #include <vector>
 
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/QueryOptions.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/query_options.h"
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 class PairScoring {
 public:
-    static std::vector<MatchedPair> Select(
-        const std::vector<MatchedPair>& pairs,
-        const ScoringOptions& options
-    );
+    static std::vector<MatchedPair> Select(const std::vector<MatchedPair>& pairs,
+                                           const ScoringOptions& options);
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_PAIR_SCORING_H
+#endif // VALLIS_MMPA_PAIR_SCORING_H

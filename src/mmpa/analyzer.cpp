@@ -1,16 +1,11 @@
-#include "oemmpa/Analyzer.h"
+#include "vallis/chem/mmpa/analyzer.h"
 
-#include "oemmpa/DMCSSMethod.h"
-#if OEMMPA_HAS_DUCKDB
-#include "oemmpa/DuckDBStore.h"
-#endif
-#include "oemmpa/Error.h"
-#include "oemmpa/FragmentationMethod.h"
-#include "oemmpa/MoleculeRecord.h"
-#if OEMMPA_HAS_OEMEDCHEM
-#include "oemmpa/OEMedChemMethod.h"
-#endif
-#include "oemmpa/WizePairZMethod.h"
+#include "vallis/chem/mmpa/dmcss_method.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmentation_method.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/oe_med_chem_method.h"
+#include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -20,13 +15,13 @@
 #include <thread>
 #include <utility>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 
 unsigned int resolve_analyze_threads(std::optional<unsigned int> explicit_threads) {
     long long requested = 1;
     if (explicit_threads.has_value()) {
         requested = static_cast<long long>(*explicit_threads);
-    } else if (const char* env = std::getenv("OEMMPA_ANALYZE_THREADS")) {
+    } else if (const char* env = std::getenv("VALLIS_MMPA_ANALYZE_THREADS")) {
         errno = 0;
         char* end = nullptr;
         const long long parsed = std::strtoll(env, &end, 10);
@@ -69,21 +64,14 @@ void validate_cut_bounds(unsigned int min_cuts, unsigned int max_cuts) {
     }
 }
 
-void configure_cut_bounds(
-    Fragmenter& fragmenter,
-    bool set_min_cuts,
-    unsigned int min_cuts,
-    bool set_max_cuts,
-    unsigned int max_cuts
-) {
+void configure_cut_bounds(Fragmenter& fragmenter, bool set_min_cuts, unsigned int min_cuts,
+                          bool set_max_cuts, unsigned int max_cuts) {
     if (!set_min_cuts && !set_max_cuts) {
         return;
     }
 
-    const unsigned int final_min_cuts =
-        set_min_cuts ? min_cuts : fragmenter.GetMinCuts();
-    const unsigned int final_max_cuts =
-        set_max_cuts ? max_cuts : fragmenter.GetMaxCuts();
+    const unsigned int final_min_cuts = set_min_cuts ? min_cuts : fragmenter.GetMinCuts();
+    const unsigned int final_max_cuts = set_max_cuts ? max_cuts : fragmenter.GetMaxCuts();
 
     validate_cut_bounds(final_min_cuts, final_max_cuts);
 
@@ -110,48 +98,29 @@ std::unique_ptr<AnalysisMethod> make_analysis_method(const std::string& method_n
         return std::make_unique<WizePairZMethod>();
     }
     if (method_name == "oemedchem") {
-#if OEMMPA_HAS_OEMEDCHEM
         return std::make_unique<OEMedChemMethod>();
-#else
-        throw InvalidQueryError("analysis method is not available: " + method_name);
-#endif
     }
 
     throw InvalidQueryError("unsupported analysis method: " + method_name);
 }
 
-}  // namespace
+} // namespace
 
-Analyzer::Analyzer()
-    : Analyzer(kFragmentationMethodName) {}
+Analyzer::Analyzer() : Analyzer(kFragmentationMethodName) {}
 
 Analyzer::Analyzer(const std::string& method_name)
     : method_(make_analysis_method(method_name)),
       method_name_(method_name),
       fragmentation_settings_(default_fragmentation_settings()) {}
 
-const std::string& Analyzer::GetMethodName() const {
-    return method_name_;
-}
+const std::string& Analyzer::GetMethodName() const { return method_name_; }
 
 void Analyzer::ConfigureFragmentation(
-    bool set_min_cuts,
-    unsigned int min_cuts,
-    bool set_max_cuts,
-    unsigned int max_cuts,
-    bool set_max_cut_bonds,
-    unsigned int max_cut_bonds,
-    bool set_max_heavy_atoms,
-    unsigned int max_heavy_atoms,
-    bool clear_max_heavy_atoms,
-    bool set_max_rotatable_bonds,
-    unsigned int max_rotatable_bonds,
-    bool clear_max_rotatable_bonds,
-    bool set_rotatable_smarts,
-    const std::string& rotatable_smarts,
-    bool set_cut_smarts,
-    const std::string& cut_smarts
-) {
+    bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts, unsigned int max_cuts,
+    bool set_max_cut_bonds, unsigned int max_cut_bonds, bool set_max_heavy_atoms,
+    unsigned int max_heavy_atoms, bool clear_max_heavy_atoms, bool set_max_rotatable_bonds,
+    unsigned int max_rotatable_bonds, bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
+    const std::string& rotatable_smarts, bool set_cut_smarts, const std::string& cut_smarts) {
     if (set_max_heavy_atoms && clear_max_heavy_atoms) {
         throw InvalidQueryError("max_heavy_atoms cannot be set and cleared");
     }
@@ -185,46 +154,24 @@ void Analyzer::ConfigureFragmentation(
         fragmenter.SetStrategy(strategy);
     }
 
-    CommitFragmenter(
-        fragmenter,
-        set_cut_smarts ? std::optional<std::vector<std::string>>(std::vector<std::string>{cut_smarts})
-                       : fragmentation_settings_.cut_smarts);
+    CommitFragmenter(fragmenter, set_cut_smarts ? std::optional<std::vector<std::string>>(
+                                                      std::vector<std::string>{cut_smarts})
+                                                : fragmentation_settings_.cut_smarts);
 }
 
-void Analyzer::ConfigureFragmentation(
-    bool set_min_cuts,
-    unsigned int min_cuts,
-    bool set_max_cuts,
-    unsigned int max_cuts,
-    bool set_max_cut_bonds,
-    unsigned int max_cut_bonds,
-    bool set_max_heavy_atoms,
-    unsigned int max_heavy_atoms,
-    bool clear_max_heavy_atoms,
-    bool set_max_rotatable_bonds,
-    unsigned int max_rotatable_bonds,
-    bool clear_max_rotatable_bonds,
-    bool set_rotatable_smarts,
-    const std::string& rotatable_smarts
-) {
-    ConfigureFragmentation(
-        set_min_cuts,
-        min_cuts,
-        set_max_cuts,
-        max_cuts,
-        set_max_cut_bonds,
-        max_cut_bonds,
-        set_max_heavy_atoms,
-        max_heavy_atoms,
-        clear_max_heavy_atoms,
-        set_max_rotatable_bonds,
-        max_rotatable_bonds,
-        clear_max_rotatable_bonds,
-        set_rotatable_smarts,
-        rotatable_smarts,
-        false,
-        ""
-    );
+void Analyzer::ConfigureFragmentation(bool set_min_cuts, unsigned int min_cuts, bool set_max_cuts,
+                                      unsigned int max_cuts, bool set_max_cut_bonds,
+                                      unsigned int max_cut_bonds, bool set_max_heavy_atoms,
+                                      unsigned int max_heavy_atoms, bool clear_max_heavy_atoms,
+                                      bool set_max_rotatable_bonds,
+                                      unsigned int max_rotatable_bonds,
+                                      bool clear_max_rotatable_bonds, bool set_rotatable_smarts,
+                                      const std::string& rotatable_smarts) {
+    ConfigureFragmentation(set_min_cuts, min_cuts, set_max_cuts, max_cuts, set_max_cut_bonds,
+                           max_cut_bonds, set_max_heavy_atoms, max_heavy_atoms,
+                           clear_max_heavy_atoms, set_max_rotatable_bonds, max_rotatable_bonds,
+                           clear_max_rotatable_bonds, set_rotatable_smarts, rotatable_smarts, false,
+                           "");
 }
 
 void Analyzer::SetFragmentationMinCuts(unsigned int min_cuts) {
@@ -320,20 +267,15 @@ RingPerceptionPolicy Analyzer::GetRingPerceptionPolicy() const {
 }
 
 void Analyzer::ConfigureDesalting(bool strip_solvents, bool aggressive) {
-    desalter_ = std::make_shared<OEDESALT::Desalter>(
-        OEDESALT::Desalter::WithBundledPatterns(strip_solvents, aggressive)
-    );
+    desalter_ = std::make_shared<desalt::Desalter>(
+        desalt::Desalter::WithBundledPatterns(strip_solvents, aggressive));
     analyzed_ = false;
 }
 
-void Analyzer::ConfigureDesaltingFromFiles(
-    const std::string& salt_path,
-    const std::string& solvent_path,
-    bool aggressive
-) {
-    desalter_ = std::make_shared<OEDESALT::Desalter>(
-        OEDESALT::Desalter::FromFiles(salt_path, solvent_path, aggressive)
-    );
+void Analyzer::ConfigureDesaltingFromFiles(const std::string& salt_path,
+                                           const std::string& solvent_path, bool aggressive) {
+    desalter_ = std::make_shared<desalt::Desalter>(
+        desalt::Desalter::FromFiles(salt_path, solvent_path, aggressive));
     analyzed_ = false;
 }
 
@@ -350,10 +292,7 @@ const std::vector<std::string>& Analyzer::GetStrippedNames(unsigned int internal
     return it->second;
 }
 
-unsigned int Analyzer::AddMolecule(
-    const std::string& smiles,
-    const std::string& external_id
-) {
+unsigned int Analyzer::AddMolecule(const std::string& smiles, const std::string& external_id) {
     RejectDuplicateExternalId(external_id);
 
     const unsigned int internal_id = next_internal_id_;
@@ -371,10 +310,7 @@ unsigned int Analyzer::AddMolecule(
     return internal_id;
 }
 
-unsigned int Analyzer::AddMolecule(
-    const OEChem::OEMolBase& mol,
-    const std::string& external_id
-) {
+unsigned int Analyzer::AddMolecule(const OEChem::OEMolBase& mol, const std::string& external_id) {
     RejectDuplicateExternalId(external_id);
 
     const unsigned int internal_id = next_internal_id_;
@@ -392,11 +328,7 @@ unsigned int Analyzer::AddMolecule(
     return internal_id;
 }
 
-void Analyzer::AddProperty(
-    const std::string& external_id,
-    const std::string& name,
-    double value
-) {
+void Analyzer::AddProperty(const std::string& external_id, const std::string& name, double value) {
     RequireKnownExternalId(external_id);
     if (name.empty()) {
         throw InvalidQueryError("property name must not be empty");
@@ -406,9 +338,7 @@ void Analyzer::AddProperty(
     analyzed_ = false;
 }
 
-void Analyzer::Analyze() {
-    RunAnalysis(resolve_analyze_threads(std::nullopt));
-}
+void Analyzer::Analyze() { RunAnalysis(resolve_analyze_threads(std::nullopt)); }
 
 void Analyzer::Analyze(unsigned int threads) {
     RunAnalysis(resolve_analyze_threads(std::optional<unsigned int>(threads)));
@@ -450,27 +380,21 @@ unsigned int Analyzer::LastAnalyzeWorkerCount() const {
     return std::max(method_->LastAnalyzeWorkerCount(), series_worker_count_);
 }
 
-std::vector<MatchedPair> Analyzer::GetPairs() const {
-    return GetPairs(QueryOptions());
-}
+std::vector<MatchedPair> Analyzer::GetPairs() const { return GetPairs(QueryOptions()); }
 
 std::vector<MatchedPair> Analyzer::GetPairs(QueryOptions options) const {
     RequireAnalyzed();
     return InjectProperties(method_->GetPairs(options));
 }
 
-std::vector<Transform> Analyzer::GetTransforms() const {
-    return GetTransforms(QueryOptions());
-}
+std::vector<Transform> Analyzer::GetTransforms() const { return GetTransforms(QueryOptions()); }
 
 std::vector<Transform> Analyzer::GetTransforms(QueryOptions options) const {
     RequireAnalyzed();
-    return build_transforms(GetPairs(options));
+    return detail::build_transforms(GetPairs(options));
 }
 
-std::vector<Series> Analyzer::GetSeries() const {
-    return GetSeries(false);
-}
+std::vector<Series> Analyzer::GetSeries() const { return GetSeries(false); }
 
 std::vector<Series> Analyzer::GetSeries(bool include_up_enumerated) const {
     RequireAnalyzed();
@@ -480,9 +404,7 @@ std::vector<Series> Analyzer::GetSeries(bool include_up_enumerated) const {
     return method_->GetSeries(include_up_enumerated);
 }
 
-bool Analyzer::ProducesSeries() const {
-    return GetSeriesEnumeration();
-}
+bool Analyzer::ProducesSeries() const { return GetSeriesEnumeration(); }
 
 void Analyzer::SetSeriesEnumeration(bool enabled) {
     if (method_->ProducesSeries()) {
@@ -503,90 +425,6 @@ void Analyzer::SetSeriesEnumeration(bool enabled) {
 bool Analyzer::GetSeriesEnumeration() const {
     return method_->ProducesSeries() || series_enumeration_;
 }
-
-#if OEMMPA_HAS_DUCKDB
-void Analyzer::SaveTo(DuckDBStore& store) const {
-    SaveTo(store, QueryOptions());
-}
-
-void Analyzer::SaveTo(DuckDBStore& store, QueryOptions options) const {
-    RequireAnalyzed();
-
-    store.InitializeSchema();
-    store.Execute("begin transaction");
-    try {
-        // A series-producing analysis owns the whole store it is saved into:
-        // each of its series lists every R-group its constant carried across
-        // the analyzed set, so a compound, pair or series this analysis never
-        // saw leaves those series describing only part of the store. The check
-        // follows the method and its series flag rather than what this analysis
-        // happened to enumerate, because an analysis that yields no series still
-        // stamps the store as series-producing, and accepting it would relabel
-        // a store that was built elsewhere.
-        if (ProducesSeries() && !store.FirstPopulatedCoreTable().empty()) {
-            throw StorageError(
-                "a series-producing analysis can only be saved into an empty "
-                "store; rebuild the store");
-        }
-
-        // Stamp the store's single analysis method before any rows are written,
-        // so a save into a store built with a different method fails before it
-        // mutates state.
-        store.SetAnalysisMethod(method_name_);
-
-        // Molecules (verbatim analyzer ids) + dimensions + pairs, bulk-appended
-        // through the non-owning helper inside this single owning transaction.
-        // Series ride the same transaction; they take no options. The labelled
-        // view is persisted, so a reader can opt in to the guessed rows; every
-        // count and default read keeps to the observed ones.
-        store.AppendBulk(molecules_, GetPairs(options), GetSeries(true));
-
-        // 'fragmentation' for the fragmentation method, '<method>+fragmentation'
-        // for an MCS analysis whose series came from the auxiliary pass, 'none'
-        // otherwise, so a store with zero series rows says whether they were
-        // computed and empty or never offered. Stamped after the rows, because
-        // AppendBulk reads it to refuse direct pair writes into a store an
-        // enumeration owns and this save's own pairs are not such a write.
-        const std::string series_source = method_->ProducesSeries()
-            ? method_name_
-            : (series_enumeration_ ? method_name_ + "+fragmentation" : std::string("none"));
-        store.SetSeriesSource(series_source);
-        // The settings of the pass that produced the stored series, or '' when
-        // the analysis produced none, so a reader never mistakes an MCS method's
-        // untouched defaults for settings that were applied.
-        store.SetFragmentOptions(
-            ProducesSeries() ? fragment_options_json(fragmentation_settings_) : std::string());
-
-        // Properties stay on the existing upsert DML path (AddMoleculeProperty),
-        // inside the SAME transaction, keyed by the verbatim analyzer id
-        // (compound.id == analyzer internal id).
-        for (const auto& entry : properties_) {
-            const auto id_iter = external_ids_.find(entry.first);
-            if (id_iter == external_ids_.end()) {
-                continue;
-            }
-            for (const auto& property : entry.second) {
-                store.AddMoleculeProperty(id_iter->second, property.first, property.second);
-            }
-        }
-
-        // AppendBulk reconciles id sequences (max(id)+1) within this
-        // transaction, so a later legacy nextval insert cannot collide.
-        store.Execute("commit");
-    } catch (...) {
-        try {
-            store.Execute("rollback");
-        } catch (const StorageError&) {
-        }
-        store.ClearIdCaches();
-        throw;
-    }
-    store.ClearIdCaches();
-
-    store.RefreshRuleEnvironmentStatistics();
-    store.RefreshDatasetCounts();
-}
-#endif
 
 void Analyzer::Clear() {
     method_->Clear();
@@ -641,14 +479,13 @@ void Analyzer::CommitFragmenter(const Fragmenter& fragmenter) {
     CommitFragmenter(fragmenter, fragmentation_settings_.cut_smarts);
 }
 
-void Analyzer::CommitFragmenter(
-    const Fragmenter& fragmenter,
-    std::optional<std::vector<std::string>> cut_smarts
-) {
+void Analyzer::CommitFragmenter(const Fragmenter& fragmenter,
+                                std::optional<std::vector<std::string>> cut_smarts) {
     // Captured only here, after the setter's validation passed, so a refused
     // setter leaves the record as it was. The capture allocates, so it runs
     // before the fragmenter is replaced: if it throws, neither has changed.
-    FragmentationSettings settings = capture_fragmentation_settings(fragmenter, std::move(cut_smarts));
+    FragmentationSettings settings =
+        capture_fragmentation_settings(fragmenter, std::move(cut_smarts));
     method_->SetFragmenter(fragmenter);
     fragmentation_settings_ = std::move(settings);
     analyzed_ = false;
@@ -665,11 +502,8 @@ std::vector<MatchedPair> Analyzer::InjectProperties(std::vector<MatchedPair> pai
         for (const auto& source_property : source_properties->second) {
             const auto target_property = target_properties->second.find(source_property.first);
             if (target_property != target_properties->second.end()) {
-                pair.SetProperty(
-                    source_property.first,
-                    source_property.second,
-                    target_property->second
-                );
+                pair.SetProperty(source_property.first, source_property.second,
+                                 target_property->second);
             }
         }
     }
@@ -677,4 +511,4 @@ std::vector<MatchedPair> Analyzer::InjectProperties(std::vector<MatchedPair> pai
     return pairs;
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa

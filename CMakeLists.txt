@@ -219,6 +219,13 @@ if(NOT TARGET OpenEye::OEMolProp)
     )
 endif()
 
+# The mmpa module's OEMedChem analysis method is always built, so OEMedChem is
+# required (oemmpa treated it as optional).
+if(NOT TARGET OpenEye::OEMedChem)
+    message(FATAL_ERROR
+        "OpenEye OEMedChem library is required for the mmpa module's oemedchem method.")
+endif()
+
 # Private static Arrow for table I/O (io) and the descriptor module's Arrow code.
 include(cmake/VallisArrow.cmake)
 
@@ -254,7 +261,8 @@ endif()
 # VALLIS_CHEM_<module>_SOURCES. All modules build into one shared library so
 # every extension and downstream package shares one copy of each static (the
 # io format registry in particular).
-set(VALLIS_CHEM_MODULES io health select annotation fingerprint descriptor similarity grid desalt)
+set(VALLIS_CHEM_MODULES
+    io health select annotation fingerprint descriptor similarity grid desalt mmpa)
 
 set(VALLIS_CHEM_io_SOURCES
     src/io/format_registry.cpp
@@ -442,6 +450,38 @@ set(VALLIS_CHEM_desalt_SOURCES
     src/desalt/desalter.cpp
 )
 
+set(VALLIS_CHEM_mmpa_SOURCES
+    src/mmpa/analyzer.cpp
+    src/mmpa/database_summary.cpp
+    src/mmpa/dmcss_method.cpp
+    src/mmpa/environment_fingerprint.cpp
+    src/mmpa/fragment_smiles.cpp
+    src/mmpa/fragmentation.cpp
+    src/mmpa/fragmentation_method.cpp
+    src/mmpa/fragmentation_settings.cpp
+    src/mmpa/fragmentation_strategy.cpp
+    src/mmpa/fragmenter.cpp
+    src/mmpa/load_report.cpp
+    src/mmpa/matched_pair.cpp
+    src/mmpa/mcs_common.cpp
+    src/mmpa/memory_index.cpp
+    src/mmpa/molecule_record.cpp
+    src/mmpa/oe_med_chem_method.cpp
+    src/mmpa/pair_scoring.cpp
+    src/mmpa/query_environment.cpp
+    src/mmpa/query_options.cpp
+    src/mmpa/ring_perception.cpp
+    src/mmpa/rule_environment_statistics.cpp
+    src/mmpa/series.cpp
+    src/mmpa/series_network.cpp
+    src/mmpa/series_query.cpp
+    src/mmpa/statistics.cpp
+    src/mmpa/thread_support.cpp
+    src/mmpa/transform.cpp
+    src/mmpa/transform_application.cpp
+    src/mmpa/wize_pair_z_method.cpp
+)
+
 set(VALLIS_CHEM_SOURCES)
 set(VALLIS_CHEM_ARROW_SOURCES)
 foreach(_module IN LISTS VALLIS_CHEM_MODULES)
@@ -529,6 +569,12 @@ set_property(SOURCE
     ${VALLIS_CHEM_similarity_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/detail")
 
+# oemmpa's ThreadSupport.h became the private src/mmpa/thread_support.h, which
+# the MCS helper header include/vallis/chem/mmpa/mcs_common.h includes by bare
+# name; only mmpa's sources (and its tests) see that directory.
+set_property(SOURCE ${VALLIS_CHEM_mmpa_SOURCES}
+    APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/mmpa")
+
 # gemmi bundles PEGTL 2.8.3 in tao::pegtl, and select's parser uses PEGTL 3,
 # whose entities share those names; moving PEGTL 3 into its own namespace
 # keeps the two apart inside libvallis_chem. The define is set on parser.cpp
@@ -553,6 +599,8 @@ target_link_libraries(vallis_chem
     PRIVATE
         # The descriptor module's Mordred-compatible properties.
         OpenEye::OEMolProp
+        # The mmpa module's oemedchem analysis method.
+        OpenEye::OEMedChem
         # The mmCIF reader verifies gzip input with zlib (see the ZLIB::ZLIB
         # block above). BUILD_INTERFACE keeps install(EXPORT) working on
         # Windows, where ZLIB::ZLIB aliases the unexported FetchContent target

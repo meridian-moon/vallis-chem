@@ -1,11 +1,11 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/EnvironmentFingerprint.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/Fragmenter.h"
-#include "oemmpa/QueryEnvironment.h"
+#include "vallis/chem/mmpa/environment_fingerprint.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/query_environment.h"
 
-#include "oedesalt/Desalter.h"
+#include "vallis/chem/desalt/desalter.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -16,8 +16,7 @@
 
 #include <oechem.h>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 
 namespace {
 
@@ -26,19 +25,10 @@ bool ContainsAttachmentLabel(const std::string& value, unsigned int label) {
     return value.find(atom_map_label) != std::string::npos;
 }
 
-using QueryEnvironmentKey = std::tuple<
-    std::string,
-    std::string,
-    unsigned int,
-    unsigned int,
-    std::string,
-    std::string,
-    std::string
->;
+using QueryEnvironmentKey = std::tuple<std::string, std::string, unsigned int, unsigned int,
+                                       std::string, std::string, std::string>;
 
-std::vector<QueryEnvironmentKey> MultiCutQueryEnvironmentKeys(
-    const std::string& smiles
-) {
+std::vector<QueryEnvironmentKey> MultiCutQueryEnvironmentKeys(const std::string& smiles) {
     OEChem::OEGraphMol mol;
     EXPECT_TRUE(OEChem::OESmilesToMol(mol, smiles));
 
@@ -53,21 +43,12 @@ std::vector<QueryEnvironmentKey> MultiCutQueryEnvironmentKeys(
         }
 
         const std::vector<EnvironmentFingerprint> fingerprints =
-            ComputeConstantEnvironmentFingerprints(
-                fragmentation.GetConstantSmiles(),
-                0,
-                2
-            );
+            compute_constant_environment_fingerprints(fragmentation.GetConstantSmiles(), 0, 2);
         for (const EnvironmentFingerprint& fingerprint : fingerprints) {
-            keys.emplace_back(
-                fragmentation.GetConstantSmiles(),
-                fragmentation.GetVariableSmiles(),
-                fragmentation.GetCutCount(),
-                fingerprint.GetRadius(),
-                fingerprint.GetSmarts(),
-                fingerprint.GetPseudoSmiles(),
-                fingerprint.GetParentSmarts()
-            );
+            keys.emplace_back(fragmentation.GetConstantSmiles(), fragmentation.GetVariableSmiles(),
+                              fragmentation.GetCutCount(), fingerprint.GetRadius(),
+                              fingerprint.GetSmarts(), fingerprint.GetPseudoSmiles(),
+                              fingerprint.GetParentSmarts());
         }
     }
 
@@ -75,11 +56,11 @@ std::vector<QueryEnvironmentKey> MultiCutQueryEnvironmentKeys(
     return keys;
 }
 
-}  // namespace
+} // namespace
 
 TEST(EnvironmentFingerprintTest, SingleAttachmentConstantProducesRadiusChain) {
     const std::vector<EnvironmentFingerprint> fingerprints =
-        ComputeConstantEnvironmentFingerprints("[*:1]c1ccccc1", 0, 5);
+        compute_constant_environment_fingerprints("[*:1]c1ccccc1", 0, 5);
 
     ASSERT_EQ(fingerprints.size(), 6);
     for (size_t i = 0; i < fingerprints.size(); ++i) {
@@ -98,7 +79,7 @@ TEST(EnvironmentFingerprintTest, SingleAttachmentConstantProducesRadiusChain) {
 
 TEST(EnvironmentFingerprintTest, MultiAttachmentConstantPreservesAttachmentLabels) {
     const std::vector<EnvironmentFingerprint> fingerprints =
-        ComputeConstantEnvironmentFingerprints("[*:1]CC([*:2])N[*:3]", 0, 2);
+        compute_constant_environment_fingerprints("[*:1]CC([*:2])N[*:3]", 0, 2);
 
     ASSERT_EQ(fingerprints.size(), 3);
     for (const EnvironmentFingerprint& fingerprint : fingerprints) {
@@ -110,9 +91,9 @@ TEST(EnvironmentFingerprintTest, MultiAttachmentConstantPreservesAttachmentLabel
 
 TEST(EnvironmentFingerprintTest, EquivalentConstantsUseCanonicalLocalOrdering) {
     const std::vector<EnvironmentFingerprint> forward =
-        ComputeConstantEnvironmentFingerprints("[*:1]CCO", 0, 3);
+        compute_constant_environment_fingerprints("[*:1]CCO", 0, 3);
     const std::vector<EnvironmentFingerprint> reverse =
-        ComputeConstantEnvironmentFingerprints("OCC[*:1]", 0, 3);
+        compute_constant_environment_fingerprints("OCC[*:1]", 0, 3);
 
     ASSERT_EQ(forward.size(), reverse.size());
     for (size_t i = 0; i < forward.size(); ++i) {
@@ -132,19 +113,15 @@ TEST(EnvironmentFingerprintTest, EquivalentConstantsUseCanonicalLocalOrdering) {
 // four-molecule deuterated/protio propanol file.
 TEST(EnvironmentFingerprintTest, IsotopicHydrogenIsNotCountedAsHydrogen) {
     const std::vector<EnvironmentFingerprint> deuterated =
-        ComputeConstantEnvironmentFingerprints("[*:1]C([2H])(C)C", 0, 2);
+        compute_constant_environment_fingerprints("[*:1]C([2H])(C)C", 0, 2);
     const std::vector<EnvironmentFingerprint> protio =
-        ComputeConstantEnvironmentFingerprints("[*:1]C(C)C", 0, 2);
+        compute_constant_environment_fingerprints("[*:1]C(C)C", 0, 2);
     ASSERT_EQ(deuterated.size(), 3);
     ASSERT_EQ(protio.size(), 3);
 
     EXPECT_EQ(deuterated[0].GetSmarts(), protio[0].GetSmarts());
-    EXPECT_EQ(
-        deuterated[1].GetSmarts(),
-        "A{0:[#0;X1;H0;+0;!R:1],1:[C;X4;H0;+0;!R]};B{0-1}");
-    EXPECT_EQ(
-        protio[1].GetSmarts(),
-        "A{0:[#0;X1;H0;+0;!R:1],1:[C;X4;H1;+0;!R]};B{0-1}");
+    EXPECT_EQ(deuterated[1].GetSmarts(), "A{0:[#0;X1;H0;+0;!R:1],1:[C;X4;H0;+0;!R]};B{0-1}");
+    EXPECT_EQ(protio[1].GetSmarts(), "A{0:[#0;X1;H0;+0;!R:1],1:[C;X4;H1;+0;!R]};B{0-1}");
     EXPECT_NE(deuterated[1].GetSmarts(), protio[1].GetSmarts());
 
     // At radius 2 the deuterium is an atom of the environment in its own right,
@@ -153,13 +130,12 @@ TEST(EnvironmentFingerprintTest, IsotopicHydrogenIsNotCountedAsHydrogen) {
         << deuterated[2].GetSmarts();
     EXPECT_NE(deuterated[2].GetSmarts().find("[H;X1;H0;+0;!R]"), std::string::npos)
         << deuterated[2].GetSmarts();
-    EXPECT_EQ(deuterated[2].GetSmarts().find("H1"), std::string::npos)
-        << deuterated[2].GetSmarts();
+    EXPECT_EQ(deuterated[2].GetSmarts().find("H1"), std::string::npos) << deuterated[2].GetSmarts();
 
     // A labelled hydrogen further from the attachment must not disturb the
     // attachment carbon's own count.
     const std::vector<EnvironmentFingerprint> remote =
-        ComputeConstantEnvironmentFingerprints("[*:1]CCC([2H])C", 0, 1);
+        compute_constant_environment_fingerprints("[*:1]CCC([2H])C", 0, 1);
     ASSERT_EQ(remote.size(), 2);
     EXPECT_EQ(remote[1].GetSmarts(), "A{0:[#0;X1;H0;+0;!R:1],1:[C;X4;H2;+0;!R]};B{0-1}");
 }
@@ -174,14 +150,12 @@ TEST(EnvironmentFingerprintTest, IsotopicHydrogenIsNotCountedAsHydrogen) {
 // [#0;X1;H0;+0;!R:1]-[C;X4;H1;+0;!R](-[C;X4;H3;+0;!R])-[O;X2;H1;+0;!R] -- and
 // no fingerprint anywhere in that index carries an H node.
 TEST(EnvironmentFingerprintTest, MaterializedHydrogensAreNotEnvironmentNodes) {
-    const auto expect_stereo_agnostic = [](
-        const std::string& chiral_smiles,
-        const std::string& flat_smiles
-    ) {
+    const auto expect_stereo_agnostic = [](const std::string& chiral_smiles,
+                                           const std::string& flat_smiles) {
         const std::vector<EnvironmentFingerprint> chiral =
-            ComputeConstantEnvironmentFingerprints(chiral_smiles, 0, 2);
+            compute_constant_environment_fingerprints(chiral_smiles, 0, 2);
         const std::vector<EnvironmentFingerprint> flat =
-            ComputeConstantEnvironmentFingerprints(flat_smiles, 0, 2);
+            compute_constant_environment_fingerprints(flat_smiles, 0, 2);
         ASSERT_EQ(chiral.size(), 3U) << chiral_smiles;
         ASSERT_EQ(flat.size(), 3U) << flat_smiles;
 
@@ -198,8 +172,7 @@ TEST(EnvironmentFingerprintTest, MaterializedHydrogensAreNotEnvironmentNodes) {
             // both spellings ever grew one.
             EXPECT_EQ(chiral[i].GetSmarts().find("[H;"), std::string::npos)
                 << chiral[i].GetSmarts();
-            EXPECT_EQ(flat[i].GetSmarts().find("[H;"), std::string::npos)
-                << flat[i].GetSmarts();
+            EXPECT_EQ(flat[i].GetSmarts().find("[H;"), std::string::npos) << flat[i].GetSmarts();
         }
     };
 
@@ -210,17 +183,15 @@ TEST(EnvironmentFingerprintTest, MaterializedHydrogensAreNotEnvironmentNodes) {
     // RDKit's RemoveHs keeps too, or the deuterium node pinned by
     // IsotopicHydrogenIsNotCountedAsHydrogen would vanish.
     const std::vector<EnvironmentFingerprint> deuterated =
-        ComputeConstantEnvironmentFingerprints("[*:1]C([2H])(C)C", 0, 2);
+        compute_constant_environment_fingerprints("[*:1]C([2H])(C)C", 0, 2);
     ASSERT_EQ(deuterated.size(), 3U);
     EXPECT_NE(deuterated[2].GetSmarts().find("[H;X1;H0;+0;!R]"), std::string::npos)
         << deuterated[2].GetSmarts();
 }
 
 TEST(EnvironmentFingerprintTest, MultiCutQueryEnvironmentKeysAreStable) {
-    const std::vector<QueryEnvironmentKey> first =
-        MultiCutQueryEnvironmentKeys("Nc1ccccc1O");
-    const std::vector<QueryEnvironmentKey> second =
-        MultiCutQueryEnvironmentKeys("Nc1ccccc1O");
+    const std::vector<QueryEnvironmentKey> first = MultiCutQueryEnvironmentKeys("Nc1ccccc1O");
+    const std::vector<QueryEnvironmentKey> second = MultiCutQueryEnvironmentKeys("Nc1ccccc1O");
 
     ASSERT_EQ(first, second);
     ASSERT_EQ(first.size(), 3U);
@@ -237,27 +208,20 @@ TEST(EnvironmentFingerprintTest, MultiCutQueryEnvironmentKeysAreStable) {
     EXPECT_EQ(std::get<3>(radius_one), 1U);
     EXPECT_NE(std::get<4>(radius_one).find("[N;"), std::string::npos);
     EXPECT_NE(std::get<4>(radius_one).find("[O;"), std::string::npos);
-    EXPECT_EQ(
-        std::get<5>(radius_one),
-        "A{0:[*:1],1:N,2:[*:2],3:O};B{0-1,2-3}"
-    );
+    EXPECT_EQ(std::get<5>(radius_one), "A{0:[*:1],1:N,2:[*:2],3:O};B{0-1,2-3}");
     EXPECT_EQ(std::get<6>(radius_one), std::get<4>(radius_zero));
 }
 
 TEST(EnvironmentFingerprintTest, InvalidAttachmentLabelsRaiseFingerprintError) {
-    EXPECT_THROW(
-        ComputeConstantEnvironmentFingerprints("[*:2]CC", 0, 2),
-        EnvironmentFingerprintError
-    );
-    EXPECT_THROW(
-        ComputeConstantEnvironmentFingerprints("c1ccccc1", 0, 2),
-        EnvironmentFingerprintError
-    );
+    EXPECT_THROW(compute_constant_environment_fingerprints("[*:2]CC", 0, 2),
+                 EnvironmentFingerprintError);
+    EXPECT_THROW(compute_constant_environment_fingerprints("c1ccccc1", 0, 2),
+                 EnvironmentFingerprintError);
 }
 
 TEST(QueryEnvironmentTest, ComputesQueryEnvironmentsFromInputSmiles) {
     const std::vector<QueryEnvironment> environments =
-        ComputeQueryEnvironments("c1cccnc1O", 0, 2);
+        compute_query_environments("c1cccnc1O", 0, 2);
 
     ASSERT_FALSE(environments.empty());
 
@@ -278,33 +242,29 @@ TEST(QueryEnvironmentTest, ComputesQueryEnvironmentsFromInputSmiles) {
 }
 
 TEST(QueryEnvironmentTest, RejectsInvalidRadiusBounds) {
-    EXPECT_THROW(
-        ComputeQueryEnvironments("c1cccnc1O", 3, 2),
-        EnvironmentFingerprintError
-    );
+    EXPECT_THROW(compute_query_environments("c1cccnc1O", 3, 2), EnvironmentFingerprintError);
 }
 
 TEST(QueryEnvironmentTest, SmartsSubstructureSearchMatchesSmiles) {
-    EXPECT_TRUE(SmilesContainsSubstructure("[*:1]Cl", "Cl"));
-    EXPECT_TRUE(SmilesContainsSubstructure("[*:1]N", "N"));
-    EXPECT_FALSE(SmilesContainsSubstructure("[*:1]Cl", "N"));
+    EXPECT_TRUE(smiles_contains_substructure("[*:1]Cl", "Cl"));
+    EXPECT_TRUE(smiles_contains_substructure("[*:1]N", "N"));
+    EXPECT_FALSE(smiles_contains_substructure("[*:1]Cl", "N"));
 }
 
 TEST(QueryEnvironmentTest, InvalidSubstructureSmartsThrowsInvalidQueryError) {
-    EXPECT_THROW(
-        SmilesContainsSubstructure("[*:1]Cl", "ZZTop"),
-        InvalidQueryError
-    );
+    EXPECT_THROW(smiles_contains_substructure("[*:1]Cl", "ZZTop"), InvalidQueryError);
 }
 
 TEST(QueryEnvironmentDesalt, DesaltsQuerySmiles) {
     const std::string path = std::string(::testing::TempDir()) + "/qe_salts.smarts";
-    { std::ofstream out(path); out << "[F,Cl,Br,I]  Halides\n"; }
-    const OEDESALT::Desalter desalter(OEDESALT::load_salt_patterns(path));
-    const auto with_salt = ComputeQueryEnvironments("c1ccccc1CO.Cl", 0, 2, &desalter);
-    const auto without = ComputeQueryEnvironments("c1ccccc1CO", 0, 2);
+    {
+        std::ofstream out(path);
+        out << "[F,Cl,Br,I]  Halides\n";
+    }
+    const desalt::Desalter desalter(desalt::load_salt_patterns(path));
+    const auto with_salt = compute_query_environments("c1ccccc1CO.Cl", 0, 2, &desalter);
+    const auto without = compute_query_environments("c1ccccc1CO", 0, 2);
     EXPECT_EQ(with_salt.size(), without.size());
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa::test
