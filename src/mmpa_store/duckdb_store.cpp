@@ -3,7 +3,9 @@
 // declarations keep default visibility: a hidden copy of the type_info of an
 // mmpa exception thrown or caught here would not match a catch clause, or a
 // throw, in libvallis_chem or its callers.
+#if defined(__GNUC__)
 #pragma GCC visibility push(default)
+#endif
 #include "vallis/chem/mmpa/duckdb_store.h"
 
 #include "vallis/chem/desalt/desalter.h"
@@ -15,7 +17,9 @@
 #include "vallis/chem/mmpa/pair_scoring.h"
 #include "vallis/chem/mmpa/series_network.h"
 #include "vallis/chem/mmpa/statistics.h"
+#if defined(__GNUC__)
 #pragma GCC visibility pop
+#endif
 
 #include <duckdb.hpp>
 
@@ -1607,7 +1611,7 @@ std::uint64_t count_series_member_rows(const std::unique_ptr<duckdb::Connection>
 /// scan in any regression test. Flushing on a cadence a test can cross makes
 /// that interleaving exercisable, and bounds the appender's resident chunk
 /// collection for the same reason the scan itself is streamed.
-constexpr std::uint64_t kAppenderFlushEveryGroups = 1024;
+constexpr std::uint64_t APPENDER_FLUSH_EVERY_GROUPS = 1024;
 
 void refresh_rule_environment_statistics(const std::unique_ptr<duckdb::Connection>& connection,
                                          duckdb::DuckDB& database) {
@@ -1658,7 +1662,7 @@ void refresh_rule_environment_statistics(const std::unique_ptr<duckdb::Connectio
             ++next_id;
 
             const std::uint64_t groups_appended = next_id - 1;
-            if (groups_appended % kAppenderFlushEveryGroups == 0) {
+            if (groups_appended % APPENDER_FLUSH_EVERY_GROUPS == 0) {
                 appender.Flush();
             }
         });

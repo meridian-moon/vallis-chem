@@ -316,7 +316,7 @@ void PopulateMultiGroupStatisticsCorpus(DuckDBStore& store) {
 /// whose within-scaffold pairs produce rule environments at every default
 /// radius, and two properties over all of them double the group count, since
 /// the property is half of the grouping key. The point is volume: the refresh
-/// flushes its appender every kAppenderFlushEveryGroups groups, and a corpus
+/// flushes its appender every APPENDER_FLUSH_EVERY_GROUPS groups, and a corpus
 /// below that threshold would never exercise an append interleaved with the
 /// still-open scan.
 void PopulateLargeStatisticsCorpus(DuckDBStore& store) {
@@ -1187,7 +1187,7 @@ TEST(DuckDBStoreStatistics, StreamingResultSignalsFetchTimeFailureOnlyOnTheResul
     EXPECT_TRUE(result->HasError());
 }
 
-// The appender is flushed every kAppenderFlushEveryGroups completed groups, so
+// The appender is flushed every APPENDER_FLUSH_EVERY_GROUPS completed groups, so
 // on a corpus past that threshold the refresh writes to
 // rule_environment_statistics while its own scan is still open on a second
 // connection. That interleaving is the part the smaller fixtures never reach.
@@ -1217,7 +1217,7 @@ TEST(DuckDBStoreStatistics, AppenderFlushesInterleavedWithTheScanPreserveRows) {
     // not get to produce for itself.
     const std::uint64_t groups = CountDistinctDeltaGroups(database_path);
 
-    // 1024 is kAppenderFlushEveryGroups in src/DuckDBStore.cpp. If this ever
+    // 1024 is APPENDER_FLUSH_EVERY_GROUPS in src/mmpa_store/duckdb_store.cpp. If this ever
     // fails, the corpus has shrunk below the flush cadence and the test has
     // stopped covering what it claims to.
     ASSERT_GT(groups, 1024U) << "corpus no longer crosses the appender flush cadence";
