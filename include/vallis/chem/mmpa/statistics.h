@@ -54,13 +54,17 @@ double student_t_cdf(double t, double degrees_of_freedom);
 /// Equivalent to ``scipy.stats.t.ppf(p, df)``: student_t_cdf inverted by
 /// safeguarded Newton-bisection to a relative error of 1e-13. The 1e-10
 /// relative agreement with SciPy holds for degrees of freedom up to about
-/// 1e5 (at p 0.975: 8.9e-12 at 1e5, 1.2e-10 at 1e6, 4.3e-10 at 1e7), the
-/// limit of student_t_cdf's continued fraction.
+/// 1e5 (at p 0.975: 3.1e-12 at 1e5, 2.1e-10 at 1e6, 5.5e-10 at 1e7), the
+/// limit of student_t_cdf's continued fraction. It holds out to the largest
+/// finite quantiles, about 1e308; SciPy itself is wrong in parts of that far
+/// tail, so tests check it there against mpmath.
 ///
 /// \param p Probability, in (0, 1).
 /// \param degrees_of_freedom Degrees of freedom, positive; infinity gives
 ///     normal_quantile.
-/// \returns The t with student_t_cdf(t) == p.
+/// \returns The t with student_t_cdf(t) == p, or -inf or +inf when that t
+///     is beyond the largest double (with one degree of freedom, for p below
+///     about 1.8e-309; with fewer, sooner).
 /// \throws std::invalid_argument When ``p`` is outside (0, 1) or NaN, or
 ///     ``degrees_of_freedom`` is not positive.
 double student_t_quantile(double p, double degrees_of_freedom);

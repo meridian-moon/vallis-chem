@@ -62,6 +62,14 @@ double incomplete_beta_cf(double a, double b, double x) {
     return h;
 }
 
+// x^a (1 - x)^b / B(a, b), the factor in front of the continued fraction.
+// It takes log(x) and log(1 - x) rather than x so that a caller whose x
+// underflows (the Student t tail far beyond 1e154) can still pass them exactly.
+double incomplete_beta_front(double a, double b, double log_x, double log_one_minus_x) {
+    return std::exp(std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) + a * log_x +
+                    b * log_one_minus_x);
+}
+
 } // namespace
 
 // Regularized incomplete beta function I_x(a, b).
@@ -72,8 +80,7 @@ double regularized_incomplete_beta(double a, double b, double x) {
     if (x >= 1.0) {
         return 1.0;
     }
-    const double front = std::exp(std::lgamma(a + b) - std::lgamma(a) - std::lgamma(b) +
-                                  a * std::log(x) + b * std::log1p(-x));
+    const double front = incomplete_beta_front(a, b, std::log(x), std::log1p(-x));
     if (x < (a + 1.0) / (a + b + 2.0)) {
         return front * incomplete_beta_cf(a, b, x) / a;
     }
@@ -110,15 +117,28 @@ void require_degrees_of_freedom(double degrees_of_freedom) {
 // complement I_y(1/2, df/2) is evaluated with y = t^2/(df + t^2) formed
 // directly; each branch keeps the incomplete beta in its continued-fraction
 // region, which keeps the tail relatively accurate for the quantile search.
+//
+// Both are written in u = t / sqrt(df), never t^2: t^2 overflows for t above
+// about 1.34e154, which made x zero and the tail exactly zero there, so the
+// quantile search could not get past that point. In the far tail x is formed
+// from w = 1/u instead, x = w^2/(1 + w^2), with log(x) and log(1 - x) taken
+// from w directly because x itself underflows once w^2 does.
 double student_t_upper_tail(double t, double degrees_of_freedom) {
     const double a = degrees_of_freedom / 2.0;
-    const double t_squared = t * t;
-    const double denominator = degrees_of_freedom + t_squared;
-    const double x = degrees_of_freedom / denominator;
-    if (x < (a + 1.0) / (a + 2.5)) {
-        return 0.5 * regularized_incomplete_beta(a, 0.5, x);
+    const double u = t / std::sqrt(degrees_of_freedom);
+    // x < (a + 1)/(a + 2.5), the continued-fraction region of I_x(a, 1/2),
+    // rewritten in u.
+    if (u * u > 1.5 / (a + 1.0)) {
+        const double w = 1.0 / u;
+        const double w_squared = w * w;
+        const double log_one_plus_w_squared = std::log1p(w_squared);
+        const double x = w_squared / (1.0 + w_squared);
+        const double front = incomplete_beta_front(
+            a, 0.5, 2.0 * std::log(w) - log_one_plus_w_squared, -log_one_plus_w_squared);
+        return 0.5 * front * incomplete_beta_cf(a, 0.5, x) / a;
     }
-    return 0.5 * (1.0 - regularized_incomplete_beta(0.5, a, t_squared / denominator));
+    const double u_squared = u * u;
+    return 0.5 * (1.0 - regularized_incomplete_beta(0.5, a, u_squared / (1.0 + u_squared)));
 }
 
 double student_t_density(double t, double degrees_of_freedom) {
@@ -141,17 +161,26 @@ double normal_density(double z) {
 // replaced by bisection, until a step moves x by at most 1e-13 relative.
 // Working in the upper tail keeps q exact for p near one (1 - p is exact
 // there) and the tail relatively accurate far from the centre.
+//
+// The bracket may grow to the largest double (Student t with one degree of
+// freedom reaches it near q = 1.8e-309); when even that is not far enough the
+// answer is infinity. Midpoints are 0.5 * low + 0.5 * high, which equals
+// 0.5 * (low + high) wherever that does not overflow.
 template <typename UpperTail, typename Density>
 double invert_upper_tail(double q, const UpperTail& upper_tail, const Density& density) {
     const double RELATIVE_TOLERANCE = 1e-13;
     const int MAX_ITERATIONS = 500;
+    const double LARGEST = std::numeric_limits<double>::max();
     double low = 0.0;
     double high = 1.0;
     while (upper_tail(high) > q) {
+        if (high == LARGEST) {
+            return std::numeric_limits<double>::infinity();
+        }
         low = high;
-        high *= 2.0;
+        high = high > LARGEST / 2.0 ? LARGEST : 2.0 * high;
     }
-    double x = 0.5 * (low + high);
+    double x = 0.5 * low + 0.5 * high;
     for (int iteration = 0; iteration < MAX_ITERATIONS; ++iteration) {
         const double excess = upper_tail(x) - q;
         if (excess == 0.0) {
@@ -164,7 +193,7 @@ double invert_upper_tail(double q, const UpperTail& upper_tail, const Density& d
         }
         double next = x + excess / density(x);
         if (!(next > low && next < high)) {
-            next = 0.5 * (low + high);
+            next = 0.5 * low + 0.5 * high;
         }
         if (std::fabs(next - x) <= RELATIVE_TOLERANCE * std::fabs(next)) {
             return next;

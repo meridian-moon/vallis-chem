@@ -91,15 +91,17 @@ void expect_invalid_argument(const Call& call, const std::string& message) {
 TEST(Quantiles, MatchSciPy) {
     const std::vector<ReferenceRow> rows = read_reference();
     // 14 probabilities, each with 8 degrees of freedom for t's two functions
-    // and one row for each normal function.
-    ASSERT_EQ(rows.size(), 14U * (8U * 2U + 2U));
+    // and one row for each normal function; then the far-lower-tail block:
+    // 7 quantiles, a distribution-function row at the 6 finite ones, and the
+    // distribution function at 2 arguments for 3 degrees of freedom.
+    ASSERT_EQ(rows.size(), 14U * (8U * 2U + 2U) + 7U + 6U + 2U * 3U);
 
     double worst = 0.0;
     for (const ReferenceRow& row : rows) {
         SCOPED_TRACE(row.line);
         const double actual = evaluate(row);
         const double difference = relative_difference(actual, row.value);
-        EXPECT_LE(difference, 1e-10) << actual << " vs SciPy " << row.value;
+        EXPECT_LE(difference, 1e-10) << actual << " vs reference " << row.value;
         worst = std::max(worst, difference);
     }
     RecordProperty("max_relative_difference", std::to_string(worst));
