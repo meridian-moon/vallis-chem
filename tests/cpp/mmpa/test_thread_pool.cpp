@@ -1,9 +1,11 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "thread_pool.h"
@@ -100,5 +102,66 @@ TEST(ThreadPool, ForEachIndexAndParallelForAgreeOnCoverage) {
     for (std::size_t i = 0; i < COUNT; ++i) {
         EXPECT_EQ(per_index[i].load(), 1) << "for_each_index, index " << i;
         EXPECT_EQ(per_chunk[i].load(), 1) << "ParallelFor, index " << i;
+    }
+}
+
+TEST(ForEachIndexByWorker, EffectiveWorkerCountIsCappedByTheIndicesAndOneWhenSerial) {
+    EXPECT_EQ(detail::effective_worker_count(100, 4), 4U);
+    EXPECT_EQ(detail::effective_worker_count(3, 8), 3U);
+    EXPECT_EQ(detail::effective_worker_count(100, 1), 1U);
+    EXPECT_EQ(detail::effective_worker_count(100, 0), 1U);
+    EXPECT_EQ(detail::effective_worker_count(1, 8), 1U);
+    EXPECT_EQ(detail::effective_worker_count(0, 8), 1U);
+}
+
+// Per-worker sinks sized by the effective count outlive the workers, which is
+// what run_all_pairs and FragmentationMethod::Analyze rely on.
+TEST(ForEachIndexByWorker, VisitsEveryIndexOnceAndPassesWorkerNumbersBelowTheEffectiveCount) {
+    for (const std::size_t count :
+         {std::size_t{0}, std::size_t{1}, std::size_t{3}, std::size_t{1000}}) {
+        for (const unsigned int workers : {1U, 2U, 8U}) {
+            const unsigned int effective = detail::effective_worker_count(count, workers);
+            std::vector<std::vector<std::size_t>> sinks(effective);
+            std::atomic<bool> worker_out_of_range{false};
+            detail::for_each_index_by_worker(count, workers,
+                                             [&](unsigned int worker, std::size_t i) {
+                                                 if (worker >= effective) {
+                                                     worker_out_of_range = true;
+                                                     return;
+                                                 }
+                                                 sinks[worker].push_back(i);
+                                             });
+            EXPECT_FALSE(worker_out_of_range.load())
+                << count << " indices, " << workers << " workers";
+
+            std::vector<int> visits(count, 0);
+            for (const std::vector<std::size_t>& sink : sinks) {
+                for (const std::size_t i : sink) {
+                    ++visits[i];
+                }
+            }
+            for (std::size_t i = 0; i < count; ++i) {
+                EXPECT_EQ(visits[i], 1)
+                    << "index " << i << " of " << count << ", " << workers << " workers";
+            }
+        }
+    }
+}
+
+// Every worker fails on its first index, and worker 0 fails last, so a rule that
+// kept the first exception to arrive would report another worker.
+TEST(ForEachIndexByWorker, RethrowsTheLowestNumberedFailingWorkersException) {
+    for (const unsigned int workers : {2U, 8U}) {
+        try {
+            detail::for_each_index_by_worker(1000, workers, [](unsigned int worker, std::size_t) {
+                if (worker == 0) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                }
+                throw std::runtime_error("worker " + std::to_string(worker));
+            });
+            ADD_FAILURE() << "the failure must propagate with " << workers << " workers";
+        } catch (const std::runtime_error& error) {
+            EXPECT_EQ(std::string(error.what()), "worker 0") << workers << " workers";
+        }
     }
 }

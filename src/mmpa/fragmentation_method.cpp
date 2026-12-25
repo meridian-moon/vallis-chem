@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <atomic>
 #include <exception>
-#include <thread>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -63,21 +62,19 @@ void FragmentationMethod::Analyze(unsigned int threads) {
         }
     }
 
-    chem::detail::ensure_thread_safe_mempool();
-
     struct MoleculeResult {
         std::vector<Fragmentation> fragmentations;
         std::exception_ptr error;
     };
     std::vector<MoleculeResult> results(molecule_count);
-    std::atomic<std::size_t> cursor{0};
     // Serial Analyze stops at the first molecule that fails. Without this the
     // parallel path would fragment the whole remaining corpus and then report
     // the very error it already had, which the up-enumeration cap turned from a
-    // theoretical case into a reachable one.
-    std::atomic<bool> failed{false};
-    const unsigned int worker_count =
-        std::min<unsigned int>(threads, static_cast<unsigned int>(molecule_count));
+    // theoretical case into a reachable one. Workers skip every molecule above
+    // the lowest failing index recorded so far; everything below it is still
+    // fragmented, so the lowest failing index of the corpus is always found.
+    std::atomic<std::size_t> lowest_failure{molecule_count};
+    const unsigned int worker_count = chem::detail::effective_worker_count(molecule_count, threads);
     last_analyze_worker_count_ = worker_count;
 
     std::vector<Fragmenter> worker_fragmenters;
@@ -86,58 +83,43 @@ void FragmentationMethod::Analyze(unsigned int threads) {
         worker_fragmenters.push_back(fragmenter_);
     }
 
-    std::vector<std::thread> workers;
-    workers.reserve(worker_count);
-    struct JoinAllGuard {
-        std::vector<std::thread>& workers;
-        ~JoinAllGuard() {
-            for (std::thread& worker : workers) {
-                if (worker.joinable()) {
-                    worker.join();
-                }
+    // Failures are recorded per molecule rather than thrown, so the shared
+    // loop's worker-order exception rule never applies here; the rethrow below
+    // picks the lowest failing index instead.
+    chem::detail::for_each_index_by_worker(
+        molecule_count, threads, [&](unsigned int worker, std::size_t i) {
+            if (i > lowest_failure.load(std::memory_order_relaxed)) {
+                return;
             }
-        }
-    } join_all_guard{workers};
-    for (unsigned int w = 0; w < worker_count; ++w) {
-        workers.emplace_back([&, w]() {
-            std::size_t i;
-            while (!failed.load(std::memory_order_acquire) &&
-                   (i = cursor.fetch_add(1)) < molecule_count) {
-                try {
-                    const MoleculeRecord& molecule = molecules_[i];
-                    std::vector<Fragmentation> frags =
-                        worker_fragmenters[w].Fragment(molecule.GetInternalId(), molecule.GetMol());
-                    for (Fragmentation& frag : frags) {
-                        const detail::VariableFragmentMetrics m =
-                            detail::validate_and_measure_fragmentation(frag);
-                        frag.SetVariableMetrics(m.heavy_atom_count, m.heavy_bond_count,
-                                                m.attachment_labels);
-                    }
-                    results[i].fragmentations = std::move(frags);
-                } catch (...) {
-                    results[i].error = std::current_exception();
-                    // Set only after the exception is recorded. No worker reads
-                    // results; the main thread does, after joining every worker,
-                    // and the join is what orders that read.
-                    failed.store(true, std::memory_order_release);
+            try {
+                const MoleculeRecord& molecule = molecules_[i];
+                std::vector<Fragmentation> frags = worker_fragmenters[worker].Fragment(
+                    molecule.GetInternalId(), molecule.GetMol());
+                for (Fragmentation& frag : frags) {
+                    const detail::VariableFragmentMetrics m =
+                        detail::validate_and_measure_fragmentation(frag);
+                    frag.SetVariableMetrics(m.heavy_atom_count, m.heavy_bond_count,
+                                            m.attachment_labels);
+                }
+                results[i].fragmentations = std::move(frags);
+            } catch (...) {
+                // No worker reads results; the main thread does, after joining
+                // every worker, and the join is what orders that read.
+                results[i].error = std::current_exception();
+                std::size_t lowest = lowest_failure.load(std::memory_order_relaxed);
+                while (i < lowest && !lowest_failure.compare_exchange_weak(
+                                         lowest, i, std::memory_order_relaxed)) {
                 }
             }
         });
-    }
-    for (std::thread& worker : workers) {
-        worker.join();
-    }
 
     for (std::size_t i = 0; i < molecule_count; ++i) {
         if (results[i].error) {
             // Determinism guarantee: rethrow the exception from the lowest-index
             // failing molecule, so the thrown exception is invariant across
             // thread counts for a given input sequence. Stopping early cannot
-            // weaken that. The claimed indices are a contiguous prefix of the
-            // corpus -- fetch_add hands them out in order and a worker never
-            // abandons one it has claimed -- so the globally lowest failing
-            // index always lies inside the prefix, whatever the workers skipped
-            // beyond it.
+            // weaken that: a molecule is skipped only above an index already
+            // known to fail.
             std::rethrow_exception(results[i].error);
         }
     }

@@ -82,34 +82,32 @@ inline void ParallelFor(std::size_t begin, std::size_t end, std::size_t chunk_si
 /// call from any thread; a purely serial run never calls it.
 void ensure_thread_safe_mempool();
 
-/// \brief Run `process(i, state)` for every index in [0, count) on work-stealing threads.
+/// \brief The number of workers the index loops below run on.
 ///
-/// Serial when `worker_count` or `count` is at most 1; otherwise min(worker_count,
-/// count) threads take indices from one atomic cursor, so one slow index never
-/// holds up a fixed slice of the others. `process` must write only to its own
-/// index's output slot: the workers share nothing but the cursor. `State` is
-/// default-constructed once per worker (once in total when serial) and handed to
-/// every call that worker makes, which is where per-worker caches and scratch
-/// buffers live. The memory pool is made thread-safe before any worker starts,
-/// because callers reach OEChem from `process`. When calls throw, every worker
-/// is joined and the exception of the lowest-numbered failing worker is
-/// rethrown.
-template <typename State, typename Process>
-void for_each_index(std::size_t count, unsigned int worker_count, Process process) {
-    const unsigned int workers =
-        std::min<unsigned int>(worker_count, static_cast<unsigned int>(count));
-    if (workers <= 1 || count <= 1) {
-        State state;
-        for (std::size_t i = 0; i < count; ++i) {
-            process(i, state);
-        }
-        return;
-    }
+/// min(worker_count, count), or 1 when that is at most 1 (the serial path).
+/// Callers that keep per-worker output size it with this.
+inline unsigned int effective_worker_count(std::size_t count, unsigned int worker_count) {
+    const std::size_t workers = std::min<std::size_t>(worker_count, count);
+    return workers <= 1 ? 1U : static_cast<unsigned int>(workers);
+}
 
+/// \brief The one threaded loop behind for_each_index and for_each_index_by_worker.
+///
+/// Starts `workers` (at least 2) threads after making the memory pool
+/// thread-safe. Thread `w` calls `run_worker(w, claim)`, where `claim(i)` takes
+/// the next index from one shared atomic cursor into `i` and returns false once
+/// [0, count) is exhausted. A worker stops at its first exception; every thread
+/// is joined, then the exception of the lowest-numbered failing worker is
+/// rethrown.
+template <typename RunWorker>
+void run_index_workers(std::size_t count, unsigned int workers, RunWorker run_worker) {
     ensure_thread_safe_mempool();
 
     std::vector<std::exception_ptr> errors(workers);
     std::atomic<std::size_t> cursor{0};
+    const auto claim = [&cursor, count](std::size_t& i) {
+        return (i = cursor.fetch_add(1)) < count;
+    };
     std::vector<std::thread> threads;
     threads.reserve(workers);
     struct JoinAllGuard {
@@ -125,12 +123,8 @@ void for_each_index(std::size_t count, unsigned int worker_count, Process proces
 
     for (unsigned int w = 0; w < workers; ++w) {
         threads.emplace_back([&, w]() {
-            State state;
             try {
-                std::size_t i;
-                while ((i = cursor.fetch_add(1)) < count) {
-                    process(i, state);
-                }
+                run_worker(w, claim);
             } catch (...) {
                 errors[w] = std::current_exception();
             }
@@ -144,6 +138,64 @@ void for_each_index(std::size_t count, unsigned int worker_count, Process proces
             std::rethrow_exception(error);
         }
     }
+}
+
+/// \brief Run `process(i, state)` for every index in [0, count) on work-stealing threads.
+///
+/// Serial when `worker_count` or `count` is at most 1; otherwise min(worker_count,
+/// count) threads take indices from one atomic cursor, so one slow index never
+/// holds up a fixed slice of the others. `process` must write only to its own
+/// index's output slot: the workers share nothing but the cursor. `State` is
+/// default-constructed once per worker (once in total when serial) and handed to
+/// every call that worker makes, which is where per-worker caches and scratch
+/// buffers live. The memory pool is made thread-safe before any worker starts,
+/// because callers reach OEChem from `process`. When calls throw, every worker
+/// is joined and the exception of the lowest-numbered failing worker is
+/// rethrown.
+template <typename State, typename Process>
+void for_each_index(std::size_t count, unsigned int worker_count, Process process) {
+    const unsigned int workers = effective_worker_count(count, worker_count);
+    if (workers == 1) {
+        State state;
+        for (std::size_t i = 0; i < count; ++i) {
+            process(i, state);
+        }
+        return;
+    }
+    // The State lives on its worker's own stack, not in a shared array, so
+    // workers never write to neighbouring cache lines.
+    run_index_workers(count, workers, [&process](unsigned int, auto claim) {
+        State state;
+        std::size_t i;
+        while (claim(i)) {
+            process(i, state);
+        }
+    });
+}
+
+/// \brief Run `process(worker, i)` for every index in [0, count), passing the worker number.
+///
+/// The same loop as for_each_index (serial rule, atomic cursor, memory pool,
+/// joining, lowest-numbered worker's exception), for callers whose per-worker
+/// output must outlive the workers: they size a vector by
+/// effective_worker_count(count, worker_count) and `process` writes only to
+/// element `worker`, which lies in [0, effective_worker_count(...)). The serial
+/// path passes worker 0.
+template <typename Process>
+void for_each_index_by_worker(std::size_t count, unsigned int worker_count, Process process) {
+    const unsigned int workers = effective_worker_count(count, worker_count);
+    if (workers == 1) {
+        for (std::size_t i = 0; i < count; ++i) {
+            process(0U, i);
+        }
+        return;
+    }
+    run_index_workers(count, workers, [&process](unsigned int worker, auto claim) {
+        std::size_t i;
+        while (claim(i)) {
+            process(worker, i);
+        }
+    });
 }
 
 } // namespace vallis::chem::detail

@@ -334,10 +334,6 @@ std::vector<MatchedPair> run_all_pairs(const std::vector<MoleculeRecord>& molecu
 #include "thread_pool.h"
 
 #include <algorithm>
-#include <atomic>
-#include <exception>
-#include <mutex>
-#include <thread>
 
 namespace vallis::chem::mmpa::detail::mcs {
 
@@ -358,74 +354,35 @@ std::vector<MatchedPair> run_all_pairs(const std::vector<MoleculeRecord>& molecu
         return pairs;
     }
 
-    // This loop does not use chem::detail::for_each_index: each worker's sink must
-    // outlive the worker to be concatenated below, and for_each_index's per-worker
-    // State is destroyed inside its thread without knowing its worker number. A
-    // sink per index instead would cost one vector per molecule pair.
+    // A single pair runs serially in for_each_index_by_worker, which then leaves
+    // the pool alone; switching it here keeps the rule that any threaded request
+    // switches it.
     chem::detail::ensure_thread_safe_mempool();
 
     // Upper-triangular: (molecule_count * (molecule_count - 1)) / 2 pairs.
     const std::size_t total_pairs = (molecule_count * (molecule_count - 1)) / 2;
-    const unsigned int worker_count =
-        std::min<unsigned int>(threads, static_cast<unsigned int>(total_pairs));
+    const unsigned int worker_count = chem::detail::effective_worker_count(total_pairs, threads);
     worker_count_out = worker_count;
 
     std::vector<std::vector<MatchedPair>> worker_sinks(worker_count);
-    std::atomic<std::size_t> cursor{0};
-    std::mutex error_mutex;
-    std::exception_ptr first_error;
-
-    std::vector<std::thread> workers;
-    workers.reserve(worker_count);
-    struct JoinAllGuard {
-        std::vector<std::thread>& workers;
-        ~JoinAllGuard() {
-            for (std::thread& worker : workers) {
-                if (worker.joinable()) {
-                    worker.join();
-                }
-            }
-        }
-    } join_all_guard{workers};
-
-    for (unsigned int w = 0; w < worker_count; ++w) {
-        workers.emplace_back([&, w]() {
-            std::size_t linear_idx;
-            while ((linear_idx = cursor.fetch_add(1)) < total_pairs) {
-                try {
-                    // Map linear index to (i, j) where i < j.
-                    // Formula: linear_idx = i * (2 * n - i - 1) / 2 + (j - i - 1)
-                    // Invert by scanning rows until the remainder fits within a row.
-                    std::size_t i = 0;
-                    std::size_t remaining = linear_idx;
-                    for (i = 0; i < molecule_count; ++i) {
-                        const std::size_t row_size = molecule_count - i - 1;
-                        if (remaining < row_size) {
-                            break;
-                        }
-                        remaining -= row_size;
-                    }
-                    const std::size_t j = i + 1 + remaining;
-
-                    emit(molecules[i], molecules[j], worker_sinks[w]);
-                } catch (...) {
-                    std::lock_guard<std::mutex> lock(error_mutex);
-                    if (!first_error) {
-                        first_error = std::current_exception();
-                    }
+    chem::detail::for_each_index_by_worker(
+        total_pairs, threads, [&](unsigned int worker, std::size_t linear_idx) {
+            // Map linear index to (i, j) where i < j.
+            // Formula: linear_idx = i * (2 * n - i - 1) / 2 + (j - i - 1)
+            // Invert by scanning rows until the remainder fits within a row.
+            std::size_t i = 0;
+            std::size_t remaining = linear_idx;
+            for (i = 0; i < molecule_count; ++i) {
+                const std::size_t row_size = molecule_count - i - 1;
+                if (remaining < row_size) {
                     break;
                 }
+                remaining -= row_size;
             }
+            const std::size_t j = i + 1 + remaining;
+
+            emit(molecules[i], molecules[j], worker_sinks[worker]);
         });
-    }
-
-    for (std::thread& worker : workers) {
-        worker.join();
-    }
-
-    if (first_error) {
-        std::rethrow_exception(first_error);
-    }
 
     // Concatenate all worker sinks.
     std::vector<MatchedPair> all_pairs;
