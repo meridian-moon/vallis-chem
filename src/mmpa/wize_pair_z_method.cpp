@@ -312,7 +312,7 @@ void add_wizepairz_pair_if_valid(const MoleculeRecord& source_record,
     // The MCS cannot exceed min(source, target) heavy atoms, so a bound that
     // already fails the identity threshold makes the find_mcs_match call below
     // dead work: the post-MCS test would reject the candidate regardless of what
-    // the MCS found. On tests/data/surechembl_mmp_fixture.smi the bound rejects
+    // the MCS found. On tests/data/mmpa/surechembl_mmp_fixture.smi the bound rejects
     // 611 of 780 candidates without changing the pair set.
     if (!detail::mcs::wizepairz_bound_passes_threshold(
             source_record.GetHeavyAtomCount(), target_record.GetHeavyAtomCount(), fraction)) {
@@ -493,8 +493,8 @@ void WizePairZMethod::SetMcsIdentityFraction(double fraction) {
 void WizePairZMethod::SetMaxEnvironmentRadius(unsigned int radius) {
     // DuckDB store materializes constant_environment fingerprints for radii 0..5 only
     // (see compute_constant_environment_fingerprints default max_radius=5).
-    constexpr unsigned int kMaxStoreEnvironmentRadius = 5;
-    if (radius < 1 || radius > kMaxStoreEnvironmentRadius) {
+    constexpr unsigned int MAX_STORE_ENVIRONMENT_RADIUS = 5;
+    if (radius < 1 || radius > MAX_STORE_ENVIRONMENT_RADIUS) {
         throw InvalidQueryError(
             "wizepairz max_environment_radius must be between 1 and 5 (the store's environment "
             "radius span)");

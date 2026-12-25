@@ -143,7 +143,7 @@ std::string render_expected(const std::string& fragment_smiles) {
         EXPECT_TRUE(OEChem::OESmilesToMol(mol, component.c_str())) << component;
         OEChem::OESuppressHydrogens(mol);
         if (!rendered.empty()) {
-            rendered += ".";
+            rendered += '.';
         }
         rendered += mmpa::render_fragment_smiles(mol);
         if (dot == std::string::npos) {
@@ -444,7 +444,7 @@ TEST(UpEnumerationCap, SurvivesCopyConstructionAndAssignment) {
 // fragments normally under it. That the guard also stays satisfiable there --
 // emitted > UINT_MAX has to be reachable, which needs a counter wider than the
 // cap -- is not something a 14-record molecule could show; it is the
-// static_assert on UpEnumerationBudgetCounter in Fragmenter.cpp.
+// static_assert on UpEnumerationBudgetCounter in src/mmpa/fragmenter.cpp.
 TEST(UpEnumerationCap, MaximumValueDoesNotDisableTheGuard) {
     mmpa::Fragmenter fragmenter;
     fragmenter.SetMaxCuts(1);
@@ -458,7 +458,7 @@ TEST(UpEnumerationCap, MaximumValueDoesNotDisableTheGuard) {
 // A shared constant with differing variables is what makes these two molecules
 // a matched pair: cut the C-O bond of one arm of CC(C)(CO)CO and the C-S bond
 // of CC(C)(CO)CS and both leave the same neopentyl-alcohol core.
-constexpr const char* kSharedConstant = "[*:1]CC(C)(C)CO";
+constexpr const char* SHARED_CONSTANT = "[*:1]CC(C)(C)CO";
 
 // Two enumerated sides would pair one guess against another.
 TEST(EnumerationPairing, RejectsPairsWhereBothSidesAreEnumerated) {
@@ -466,9 +466,9 @@ TEST(EnumerationPairing, RejectsPairsWhereBothSidesAreEnumerated) {
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    mmpa::Fragmentation left(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation left(1, SHARED_CONSTANT, "[*:1]O", 1);
     left.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
-    mmpa::Fragmentation right(2, kSharedConstant, "[*:1]S", 1);
+    mmpa::Fragmentation right(2, SHARED_CONSTANT, "[*:1]S", 1);
     right.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(left);
     index.AddFragmentation(right);
@@ -483,9 +483,9 @@ TEST(EnumerationPairing, AllowsOneEnumeratedSide) {
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    mmpa::Fragmentation left(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation left(1, SHARED_CONSTANT, "[*:1]O", 1);
     left.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
-    mmpa::Fragmentation right(2, kSharedConstant, "[*:1]S", 1);
+    mmpa::Fragmentation right(2, SHARED_CONSTANT, "[*:1]S", 1);
     index.AddFragmentation(left);
     index.AddFragmentation(right);
 
@@ -504,13 +504,13 @@ TEST(EnumerationPairing, BaselineRecordWinsTheDedup) {
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    mmpa::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
-    mmpa::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation baseline(1, SHARED_CONSTANT, "[*:1]O", 1);
+    mmpa::Fragmentation enumerated(1, SHARED_CONSTANT, "[*:1]O", 1);
     enumerated.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(baseline);
     index.AddFragmentation(enumerated);
 
-    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    mmpa::Fragmentation other(2, SHARED_CONSTANT, "[*:1]S", 1);
     other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 
@@ -531,13 +531,13 @@ TEST(EnumerationPairing, IndexKeepsTheFirstInsertionRegardlessOfLabel) {
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    mmpa::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation enumerated(1, SHARED_CONSTANT, "[*:1]O", 1);
     enumerated.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
-    mmpa::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation baseline(1, SHARED_CONSTANT, "[*:1]O", 1);
     index.AddFragmentation(enumerated);
     index.AddFragmentation(baseline);
 
-    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    mmpa::Fragmentation other(2, SHARED_CONSTANT, "[*:1]S", 1);
     other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 
@@ -556,15 +556,15 @@ TEST(EnumerationPairing, HydrogenMetadataEnrichmentKeepsTheBaselineLabel) {
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    mmpa::Fragmentation baseline(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation baseline(1, SHARED_CONSTANT, "[*:1]O", 1);
     index.AddFragmentation(baseline);
 
-    mmpa::Fragmentation enumerated_with_metadata(1, kSharedConstant, "[*:1]O", 1, "CC(C)(C)CO");
+    mmpa::Fragmentation enumerated_with_metadata(1, SHARED_CONSTANT, "[*:1]O", 1, "CC(C)(C)CO");
     enumerated_with_metadata.SetEnumerationLabel(
         mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(enumerated_with_metadata);
 
-    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    mmpa::Fragmentation other(2, SHARED_CONSTANT, "[*:1]S", 1);
     other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 
@@ -590,14 +590,14 @@ TEST(EnumerationPairing, HydrogenMetadataEnrichmentKeepsTheEnumeratedLabel) {
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(1, "CC(C)(CO)CO"));
     index.AddMolecule(mmpa::MoleculeRecord::FromSmiles(2, "CC(C)(CO)CS"));
 
-    mmpa::Fragmentation enumerated(1, kSharedConstant, "[*:1]O", 1);
+    mmpa::Fragmentation enumerated(1, SHARED_CONSTANT, "[*:1]O", 1);
     enumerated.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(enumerated);
 
-    mmpa::Fragmentation baseline_with_metadata(1, kSharedConstant, "[*:1]O", 1, "CC(C)(C)CO");
+    mmpa::Fragmentation baseline_with_metadata(1, SHARED_CONSTANT, "[*:1]O", 1, "CC(C)(C)CO");
     index.AddFragmentation(baseline_with_metadata);
 
-    mmpa::Fragmentation other(2, kSharedConstant, "[*:1]S", 1);
+    mmpa::Fragmentation other(2, SHARED_CONSTANT, "[*:1]S", 1);
     other.SetEnumerationLabel(mmpa::Fragmentation::EnumerationLabel::VARIABLE_UP);
     index.AddFragmentation(other);
 

@@ -11,8 +11,6 @@ Checks: >
   -modernize-use-scoped-lock,
   -modernize-use-starts-ends-with,
   -modernize-use-string-view,
-  -performance-faster-string-find,
   -performance-inefficient-vector-operation,
-  -performance-prefer-single-char-overloads,
   -performance-unnecessary-copy-initialization
 ...

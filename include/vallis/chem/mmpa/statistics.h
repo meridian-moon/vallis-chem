@@ -1,4 +1,5 @@
-#pragma once
+#ifndef VALLIS_MMPA_STATISTICS_H
+#define VALLIS_MMPA_STATISTICS_H
 
 namespace vallis::chem::mmpa {
 
@@ -25,3 +26,5 @@ double regularized_incomplete_beta(double a, double b, double x);
 double two_sided_t_p_value(double t_statistic, double degrees_of_freedom);
 
 } // namespace vallis::chem::mmpa
+
+#endif // VALLIS_MMPA_STATISTICS_H

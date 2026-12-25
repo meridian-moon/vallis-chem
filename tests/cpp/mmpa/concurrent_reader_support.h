@@ -1,4 +1,5 @@
-#pragma once
+#ifndef VALLIS_MMPA_TEST_CONCURRENT_READER_SUPPORT_H
+#define VALLIS_MMPA_TEST_CONCURRENT_READER_SUPPORT_H
 
 /// \file
 /// Test-only rendezvous for the concurrent-reader tests.
@@ -37,3 +38,5 @@ private:
 };
 
 } // namespace vallis::chem::mmpa::test
+
+#endif // VALLIS_MMPA_TEST_CONCURRENT_READER_SUPPORT_H

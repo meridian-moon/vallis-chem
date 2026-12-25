@@ -175,7 +175,7 @@ std::string render_mapped_region_with_explicit_h(
 bool compare_pairs(const MatchedPair& lhs, const MatchedPair& rhs);
 /// \brief A scoring group: constant SMILES plus the two molecule identifiers.
 ///
-/// Promoted from src/MemoryIndex.cpp so every backend groups identically. The
+/// Promoted from src/mmpa/memory_index.cpp so every backend groups identically. The
 /// second and third fields are molecule ids, not molecule SMILES: two
 /// re-registered copies of one structure are two compounds and must stay in
 /// two groups.

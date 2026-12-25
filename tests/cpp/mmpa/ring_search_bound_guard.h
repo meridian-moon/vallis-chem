@@ -1,4 +1,5 @@
-#pragma once
+#ifndef VALLIS_MMPA_TEST_RING_SEARCH_BOUND_GUARD_H
+#define VALLIS_MMPA_TEST_RING_SEARCH_BOUND_GUARD_H
 
 /// \file
 /// Test-only RAII guard over the ring search's BFS queue bound.
@@ -34,3 +35,5 @@ private:
 };
 
 } // namespace vallis::chem::mmpa::test
+
+#endif // VALLIS_MMPA_TEST_RING_SEARCH_BOUND_GUARD_H

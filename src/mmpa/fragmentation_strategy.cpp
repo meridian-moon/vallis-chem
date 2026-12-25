@@ -11,7 +11,8 @@
 namespace vallis::chem::mmpa {
 namespace {
 
-const char* kMMPDBDefaultCutSmarts = "[#6+0;!$(*=,#[!#6])]!@!=!#[!#0;!#1;!$([CH2]);!$([CH3][CH2])]";
+const char* MMPDB_DEFAULT_CUT_SMARTS =
+    "[#6+0;!$(*=,#[!#6])]!@!=!#[!#0;!#1;!$([CH2]);!$([CH3][CH2])]";
 
 std::vector<OEChem::OEAtomBase*> GetMatchedCutAtoms(const OEChem::OEMatchBase& match) {
     OEChem::OEAtomBase* mapped_begin = nullptr;
@@ -72,7 +73,7 @@ void ValidateCutSmartsShape(const std::string& query) {
 }
 
 SmartsFragmentationStrategy DefaultPreset() {
-    return SmartsFragmentationStrategy(kMMPDBDefaultCutSmarts);
+    return SmartsFragmentationStrategy(MMPDB_DEFAULT_CUT_SMARTS);
 }
 
 } // namespace

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef VALLIS_MMPA_SERIES_QUERY_H
+#define VALLIS_MMPA_SERIES_QUERY_H
 
 #include <cstdint>
 #include <string>
@@ -223,3 +224,5 @@ RankCorrelation spearman_correlation(const std::vector<double>& x, const std::ve
 double centred_rmsd(const std::vector<double>& x, const std::vector<double>& y);
 
 } // namespace vallis::chem::mmpa
+
+#endif // VALLIS_MMPA_SERIES_QUERY_H

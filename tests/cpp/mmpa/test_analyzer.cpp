@@ -311,7 +311,7 @@ TEST(AnalyzerTest, DMCSSBuildsDisconnectedConstantsForChangedLinkers) {
     });
 
     ASSERT_NE(pair_iter, pairs.end());
-    EXPECT_NE(pair_iter->GetConstantSmiles().find("."), std::string::npos);
+    EXPECT_NE(pair_iter->GetConstantSmiles().find('.'), std::string::npos);
     EXPECT_EQ(CountHeavyAtoms(pair_iter->GetConstantSmiles()), 12U);
     EXPECT_EQ(CountHeavyAtoms(pair_iter->GetSourceVariableSmiles()), 2U);
     EXPECT_EQ(CountHeavyAtoms(pair_iter->GetTargetVariableSmiles()), 1U);
@@ -1471,11 +1471,11 @@ TEST(AnalyzerConcurrency, ColdConcurrentReadersAgreeWithASequentialTwin) {
         << "the two option sets emit the same pairs, so no refill is exercised";
 
     const Analyzer shared = MakeDisubstitutedAnalyzer();
-    constexpr unsigned int kReaders = 4;
-    StartBarrier barrier(kReaders);
+    constexpr unsigned int READERS = 4;
+    StartBarrier barrier(READERS);
     std::atomic<unsigned int> mismatches{0};
     std::vector<std::thread> readers;
-    for (unsigned int reader = 0; reader < kReaders; ++reader) {
+    for (unsigned int reader = 0; reader < READERS; ++reader) {
         readers.emplace_back([&, reader]() {
             barrier.Arrive();
             for (int round = 0; round < 10; ++round) {

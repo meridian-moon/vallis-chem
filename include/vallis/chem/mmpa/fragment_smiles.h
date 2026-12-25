@@ -1,4 +1,5 @@
-#pragma once
+#ifndef VALLIS_MMPA_FRAGMENT_SMILES_H
+#define VALLIS_MMPA_FRAGMENT_SMILES_H
 
 #include <functional>
 #include <string>
@@ -303,3 +304,5 @@ bool assert_tetrahedral_parity(
 } // namespace detail
 
 } // namespace vallis::chem::mmpa
+
+#endif // VALLIS_MMPA_FRAGMENT_SMILES_H

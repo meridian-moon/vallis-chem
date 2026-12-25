@@ -1,10 +1,11 @@
-#pragma once
+#ifndef VALLIS_MMPA_RING_PERCEPTION_H
+#define VALLIS_MMPA_RING_PERCEPTION_H
 
 /// \file
 /// Ring perception derived from RDKit's ``Code/GraphMol/FindRings.cpp``. RDKit
 /// is BSD-3-Clause licensed and this repository is MIT, so the implementation
 /// file retains RDKit's copyright notice and the full text of its license:
-/// see the header comment of ``src/RingPerception.cpp``.
+/// see the header comment of ``src/mmpa/ring_perception.cpp``.
 
 #include <cstddef>
 #include <vector>
@@ -122,3 +123,5 @@ std::vector<bool> find_bridgeheads(const OEChem::OEMolBase& mol);
 std::vector<unsigned int> bridgehead_atoms(const OEChem::OEMolBase& mol);
 
 } // namespace vallis::chem::mmpa
+
+#endif // VALLIS_MMPA_RING_PERCEPTION_H

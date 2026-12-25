@@ -661,7 +661,7 @@ void MemoryIndex::InsertFragmentation(Fragmentation stored) {
                     // IndexKeepsTheFirstInsertionRegardlessOfLabel.
                     const Fragmentation::EnumerationLabel retained_label =
                         existing.GetEnumerationLabel();
-                    existing = stored;
+                    existing = std::move(stored);
                     existing.SetEnumerationLabel(retained_label);
                     break;
                 }

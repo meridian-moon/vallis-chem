@@ -126,7 +126,7 @@ public:
     ///     one to three attachment labels.
     /// \throws InvalidQueryError If the transform is malformed or unsupported.
     /// \throws RingPerceptionError If a variable fragment defeats ring
-    ///     perception; see FragmentSmiles.h.
+    ///     perception; see fragment_smiles.h.
     static std::string BuildVariableTransformSmirks(const std::string& variable_transform_smiles);
 
     /// \brief Convert observed variables to SMIRKS.
@@ -137,7 +137,7 @@ public:
     ///     one to three attachment labels.
     /// \throws InvalidQueryError If either variable is malformed or unsupported.
     /// \throws RingPerceptionError If a variable fragment defeats ring
-    ///     perception; see FragmentSmiles.h.
+    ///     perception; see fragment_smiles.h.
     static std::string BuildVariableTransformSmirks(const std::string& source_variable_smiles,
                                                     const std::string& target_variable_smiles);
 
@@ -151,7 +151,7 @@ public:
     /// \throws InvalidMoleculeError If the source SMILES is invalid.
     /// \throws InvalidQueryError If the transform is malformed or unsupported.
     /// \throws RingPerceptionError If a variable fragment defeats ring
-    ///     perception; see FragmentSmiles.h.
+    ///     perception; see fragment_smiles.h.
     static std::vector<TransformProduct> ApplyVariableTransform(
         const std::string& source_smiles, const std::string& variable_transform_smiles,
         const desalt::Desalter* desalter = nullptr);
@@ -166,7 +166,7 @@ public:
     /// \throws InvalidMoleculeError If the source molecule has no atoms.
     /// \throws InvalidQueryError If the transform is malformed or unsupported.
     /// \throws RingPerceptionError If a variable fragment defeats ring
-    ///     perception; see FragmentSmiles.h.
+    ///     perception; see fragment_smiles.h.
     static std::vector<TransformProduct> ApplyVariableTransform(
         const OEChem::OEMolBase& source_mol, const std::string& variable_transform_smiles,
         const desalt::Desalter* desalter = nullptr);
@@ -179,7 +179,7 @@ public:
     /// \throws InvalidMoleculeError If the pair source SMILES is invalid.
     /// \throws InvalidQueryError If the pair transform is malformed or unsupported.
     /// \throws RingPerceptionError If a variable fragment defeats ring
-    ///     perception; see FragmentSmiles.h.
+    ///     perception; see fragment_smiles.h.
     static std::vector<TransformProduct> ApplyPairTransform(const MatchedPair& pair);
 
     /// \brief Generate products from a transform collection and source SMILES.

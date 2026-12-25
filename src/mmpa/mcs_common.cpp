@@ -742,7 +742,7 @@ bool passes_atom_delta_filters(const MatchedPair& pair, unsigned int source_mole
     // each side's variable fragment here; both sides must pass.
     //
     // The exemption is the exact [*:1][H] pseudo-fragment, matching
-    // add_candidate_if_allowed (src/MemoryIndex.cpp) and MMPDB, which appends
+    // add_candidate_if_allowed (src/mmpa/memory_index.cpp) and MMPDB, which appends
     // its [*][H] matches outside the allow_fragment filter. It is NOT "a
     // variable fragment with zero heavy atoms" -- that would exempt more than
     // the reference does -- and it is per side, so the heavy side of a hydrogen

@@ -1,4 +1,5 @@
-#pragma once
+#ifndef VALLIS_MMPA_TEST_SERIES_FIXTURE_SUPPORT_H
+#define VALLIS_MMPA_TEST_SERIES_FIXTURE_SUPPORT_H
 
 /// \file
 /// Test-only fixtures shared by the matched-molecular-series seams tests of
@@ -63,3 +64,5 @@ inline constexpr const char* DEFAULT_FRAGMENT_OPTIONS_JSON =
     R"json({"cut_smarts":null,"max_cut_bonds":20,"max_cuts":3,"max_heavy_atoms":null,"max_rotatable_bonds":null,"max_up_enumerations":1000,"min_cuts":1,"ring_perception":"consulted","rotatable_smarts":"[!$([NH]!@C(=O))&!D1&!$(*#*)]-&!@[!$([NH]!@C(=O))&!D1&!$(*#*)]"})json";
 
 } // namespace vallis::chem::mmpa::test
+
+#endif // VALLIS_MMPA_TEST_SERIES_FIXTURE_SUPPORT_H

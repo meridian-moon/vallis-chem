@@ -52,9 +52,9 @@ TEST(WizePairZTest, PopulatesPerRadiusExplicitHSmirks) {
     // reaction transform: no '>>'), with mapped RECS atoms (a ':' map token on a
     // real atom) and explicit hydrogens.
     for (const auto& e : p.GetEnvironmentSmirks()) {
-        EXPECT_NE(e.smirks.find("."), std::string::npos);   // '.'-joined form
+        EXPECT_NE(e.smirks.find('.'), std::string::npos);   // '.'-joined form
         EXPECT_EQ(e.smirks.find(">>"), std::string::npos);  // not a reaction
-        EXPECT_NE(e.smirks.find(":"), std::string::npos);   // atom maps present
+        EXPECT_NE(e.smirks.find(':'), std::string::npos);   // atom maps present
         EXPECT_NE(e.smirks.find("[H]"), std::string::npos); // explicit hydrogens
     }
     // Radii are contiguous and end at max (default 4).
@@ -281,7 +281,7 @@ TEST(WizePairZTest, ParallelMatchesSerial) {
 
 namespace {
 
-// Duplicated from tests/cpp/test_fragment_smiles.cpp: a four-line predicate is
+// Duplicated from tests/cpp/mmpa/test_fragment_smiles.cpp: a four-line predicate is
 // cheaper to repeat than a shared test header would be to introduce.
 bool has_direction(const std::string& smiles) {
     return smiles.find('/') != std::string::npos || smiles.find('\\') != std::string::npos;

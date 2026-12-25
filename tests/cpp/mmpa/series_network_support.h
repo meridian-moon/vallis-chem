@@ -1,4 +1,5 @@
-#pragma once
+#ifndef VALLIS_MMPA_TEST_SERIES_NETWORK_SUPPORT_H
+#define VALLIS_MMPA_TEST_SERIES_NETWORK_SUPPORT_H
 
 /// \file
 /// Test-only helpers shared by the network tests of test_series_network.cpp and
@@ -76,3 +77,5 @@ inline void ExpectSameNetwork(const SeriesNetworkResult& expected,
 }
 
 } // namespace vallis::chem::mmpa::test
+
+#endif // VALLIS_MMPA_TEST_SERIES_NETWORK_SUPPORT_H

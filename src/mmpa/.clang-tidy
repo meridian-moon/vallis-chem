@@ -12,8 +12,5 @@ Checks: >
   -modernize-use-auto,
   -modernize-use-integer-sign-comparison,
   -modernize-use-scoped-lock,
-  -modernize-use-string-view,
-  -performance-faster-string-find,
-  -performance-prefer-single-char-overloads,
-  -performance-use-std-move
+  -modernize-use-string-view
 ...

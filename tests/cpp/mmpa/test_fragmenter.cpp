@@ -79,7 +79,7 @@ std::string JoinSortedSmiles(const std::vector<std::string>& smiles) {
     std::string joined;
     for (const std::string& component : sorted) {
         if (!joined.empty()) {
-            joined += ".";
+            joined += '.';
         }
         joined += component;
     }
@@ -567,7 +567,7 @@ TEST(FragmenterTest, DefaultMaxCutBondsSuppressesManyCutBondMolecules) {
 // and the acyclic stereocentre is the case that has no ring either way. Being
 // unfragmentable under a forced bound is thus a property of the failed search,
 // not of the bound being installed, and a ring in the molecule is not by itself
-// enough to trigger it -- which is the contract Fragmenter.h states.
+// enough to trigger it -- which is the contract fragmenter.h states.
 TEST(FragmenterTest, RingPerceptionFailureSuppressesOnlyTheMoleculeThatNeedsIt) {
     OEChem::OEGraphMol tagged_ring = MolFromSmiles("C[N@]1CCCCC1");
     OEChem::OEGraphMol untagged_ring = MolFromSmiles("CN1CCCCC1");
@@ -1684,7 +1684,7 @@ TEST(FragmenterTest, TieBreakBoundHoldsWhenTheCandidateCountOverflows) {
     for (unsigned int i = 1; i < RING_SIZE; ++i) {
         smiles += "C(C)";
     }
-    smiles += "1";
+    smiles += '1';
 
     OEChem::OEGraphMol mol = MolFromSmiles(smiles);
     OEChem::OESuppressHydrogens(mol);

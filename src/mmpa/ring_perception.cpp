@@ -91,7 +91,7 @@ namespace vallis::chem::mmpa {
 namespace {
 
 /// Upstream's RingUtils::MAX_BFSQ_SIZE, the default of the bound the two BFS
-/// loops enforce. Only the test seam in RingPerception.h moves it.
+/// loops enforce. Only the test seam in ring_perception.h moves it.
 const std::size_t MAX_BFSQ_SIZE = 200000;
 
 std::atomic<std::size_t>& ring_search_queue_bound_storage() {

@@ -54,7 +54,7 @@ std::string json_string(const std::string& text) {
                 }
         }
     }
-    out += "\"";
+    out += '"';
     return out;
 }
 
@@ -114,14 +114,14 @@ std::string fragment_options_json(const FragmentationSettings& settings) {
     if (!settings.cut_smarts) {
         json += "null";
     } else {
-        json += "[";
+        json += '[';
         for (std::size_t i = 0; i < settings.cut_smarts->size(); ++i) {
             if (i > 0) {
-                json += ",";
+                json += ',';
             }
             json += json_string((*settings.cut_smarts)[i]);
         }
-        json += "]";
+        json += ']';
     }
     json += ",\"max_cut_bonds\":" + std::to_string(settings.max_cut_bonds);
     json += ",\"max_cuts\":" + std::to_string(settings.max_cuts);
@@ -133,7 +133,7 @@ std::string fragment_options_json(const FragmentationSettings& settings) {
             (settings.ring_perception == RingPerceptionPolicy::VALIDATED ? "\"strict\""
                                                                          : "\"consulted\"");
     json += ",\"rotatable_smarts\":" + json_string(settings.rotatable_smarts);
-    json += "}";
+    json += '}';
     return json;
 }
 

@@ -50,7 +50,7 @@ unsigned int resolve_analyze_threads(std::optional<unsigned int> explicit_thread
 
 namespace {
 
-const char* kFragmentationMethodName = "fragmentation";
+const char* FRAGMENTATION_METHOD_NAME = "fragmentation";
 
 void validate_cut_bounds(unsigned int min_cuts, unsigned int max_cuts) {
     if (min_cuts == 0) {
@@ -88,7 +88,7 @@ std::unique_ptr<AnalysisMethod> make_analysis_method(const std::string& method_n
     if (method_name.empty()) {
         throw InvalidQueryError("analysis method name must not be empty");
     }
-    if (method_name == kFragmentationMethodName) {
+    if (method_name == FRAGMENTATION_METHOD_NAME) {
         return std::make_unique<FragmentationMethod>();
     }
     if (method_name == "dmcss") {
@@ -106,7 +106,7 @@ std::unique_ptr<AnalysisMethod> make_analysis_method(const std::string& method_n
 
 } // namespace
 
-Analyzer::Analyzer() : Analyzer(kFragmentationMethodName) {}
+Analyzer::Analyzer() : Analyzer(FRAGMENTATION_METHOD_NAME) {}
 
 Analyzer::Analyzer(const std::string& method_name)
     : method_(make_analysis_method(method_name)),

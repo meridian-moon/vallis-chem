@@ -798,11 +798,11 @@ TEST(MemoryIndexConcurrency, ColdConcurrentTransformReadersAgreeWithASequentialT
 
     // A second, identical index, so the readers race on the first cache fill.
     const MemoryIndex shared = MakeDisubstitutedIndex();
-    constexpr unsigned int kReaders = 4;
-    StartBarrier barrier(kReaders);
+    constexpr unsigned int READERS = 4;
+    StartBarrier barrier(READERS);
     std::atomic<unsigned int> mismatches{0};
     std::vector<std::thread> readers;
-    for (unsigned int reader = 0; reader < kReaders; ++reader) {
+    for (unsigned int reader = 0; reader < READERS; ++reader) {
         readers.emplace_back([&, reader]() {
             barrier.Arrive();
             for (int round = 0; round < 10; ++round) {
