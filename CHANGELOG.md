@@ -33,8 +33,9 @@ There are no breaking changes.
   block of a molecule, and those of its conformers, with the header of a
   `Structure`, and leaves its atoms, bonds and title alone. A molecule with
   neither gets PDB data pairs, unless the structure is headerless. A block with
-  the atom table, as OEChem's mmCIF reader makes it, gets a new table, because
-  OEChem's PDB writer takes `SEQRES` and other records only from such a block.
+  the atom table, as OEChem's mmCIF reader makes it, gets a new table with the
+  atoms of the first model, because OEChem's PDB writer takes `SEQRES` and other
+  records only from such a block.
 
 ## 0.7.0
 

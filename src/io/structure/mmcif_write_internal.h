@@ -119,7 +119,9 @@ enum class BlockContent {
     FILE,
     /// entity_atom_chains_table and seqres_names_table, no atoms: an OEChem MMCIF block.
     HEADER,
-    /// HEADER with `_atom_type` and `_atom_site`, as in a block from OEChem's mmCIF reader.
+    /// HEADER with `_atom_type` and `_atom_site`, as in a block from OEChem's mmCIF reader, but
+    /// with the atoms of the first model only: OEChem's PDB writer writes NUMMDL with the number of
+    /// models in the table, also for one conformer, and every conformer can have such a block.
     HEADER_WITH_ATOMS,
 };
 

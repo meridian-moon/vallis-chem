@@ -1914,6 +1914,79 @@ TEST(WriteHeader, AtomTableOfOneModelOfSeveral) {
     EXPECT_TRUE(structures_equal(s, from_oemol(mol), &why)) << why;
 }
 
+TEST(WriteHeader, AtomTableHasOneModel) {
+    // OEChem's PDB writer writes NUMMDL with the number of models that the table has.
+    OEChem::OEGraphMol graph;
+    load_with_oechem("1l63", graph);
+    OEChem::OEMol mol(graph);
+    mol.NewConf(mol.GetActive());
+    mol.NewConf(mol.GetActive());
+    std::vector<OEChem::OEConfBase*> conformers;
+    for (OESystem::OEIter<OEChem::OEConfBase> conf = mol.GetConfs(); conf; ++conf)
+        conformers.push_back(conf);
+    ASSERT_EQ(conformers.size(), 3u);
+    double shift = 0.0;
+    for (OEChem::OEConfBase* conf : conformers) {
+        ASSERT_EQ(block_rows(*conf, "_atom_site").size(), mol.NumAtoms());
+        const std::array<double, 3> offset = {shift, 0.0, 0.0};
+        OEChem::OETranslate(*conf, offset.data());
+        shift += 100.0;
+    }
+    const auto check = [](const OEChem::OEMolBase& m) {
+        EXPECT_EQ(block_rows(m, "_atom_site").size(), m.NumAtoms());
+        EXPECT_EQ(pdb_lines(m, "NUMMDL"), "");
+        EXPECT_NE(pdb_lines(m, "SEQRES"), "");
+    };
+    const auto check_file = [&](std::size_t models) {
+        OEChem::OEMol copy(mol);
+        OEPlatform::oeosstream sink;
+        OEChem::oemolostream out(&sink, /*owned=*/false);
+        out.SetFormat(OEChem::OEFormat::PDB);
+        OEChem::OEWriteMolecule(out, copy);
+        out.flush();
+        const std::string file = sink.str();
+        EXPECT_EQ(count_of(file, "MODEL  "), models);
+        EXPECT_EQ(count_of(file, "NUMMDL"), 0u);
+    };
+    check_file(3);
+
+    const Structure s = from_oemol(mol);
+    ASSERT_EQ(s.models.size(), 3u);
+    write_header(s, mol);
+    check(mol);
+    check_file(3);
+    for (const OEChem::OEConfBase* conf : conformers) {
+        check(*conf);
+        // The one model is the first, for every conformer.
+        EXPECT_EQ(std::string(OEChem::OEGetMMCIFData(*conf)),
+                  std::string(OEChem::OEGetMMCIFData(mol)));
+    }
+
+    // The Structure of one conformer has its atoms.
+    write_header(from_oemol(*conformers[2]), *conformers[2]);
+    check(*conformers[2]);
+    EXPECT_NE(block_rows(*conformers[2], "_atom_site"), block_rows(mol, "_atom_site"));
+}
+
+TEST(WriteHeader, AtomTableOfAMoleculeWithEveryModel) {
+    // OEChem reads the models of a file as the conformers of an OEMol. Its block has the atoms of
+    // all of them, and the new one those of the first.
+    OEChem::OEMol mol;
+    OEChem::oemolistream in;
+    ASSERT_TRUE(in.open(vallis::chem::io::test::fixture_path("1l2y.cif.gz")));
+    ASSERT_TRUE(OEChem::OEReadMolecule(in, mol));
+    ASSERT_EQ(mol.NumConfs(), 38u);
+    ASSERT_EQ(block_rows(mol, "_atom_site").size(), std::size_t{38} * mol.NumAtoms());
+    const std::string seqres = pdb_lines(mol, "SEQRES");
+    const Structure s = from_oemol(mol);
+    write_header(s, mol);
+    EXPECT_EQ(block_rows(mol, "_atom_site").size(), mol.NumAtoms());
+    EXPECT_EQ(pdb_lines(mol, "SEQRES"), seqres);
+    EXPECT_EQ(pdb_lines(mol, "NUMMDL"), "");
+    std::string why;
+    EXPECT_TRUE(structures_equal(s, from_oemol(mol), &why)) << why;
+}
+
 TEST(WriteHeader, EachConformerKeepsItsOwnKindOfBlock) {
     OEChem::OEMol mol;
     load_with_oechem("1l63", mol);
@@ -1934,8 +2007,8 @@ TEST(WriteHeader, EachConformerKeepsItsOwnKindOfBlock) {
     const Structure s = from_oemol(mol);
     ASSERT_EQ(s.models.size(), 2u);
     write_header(s, mol);
-    // One row for each atom in each conformer, as the Structure has a model for each.
-    EXPECT_EQ(block_rows(mol, "_atom_site").size(), std::size_t{2} * mol.NumAtoms());
+    // The table has one model, although the Structure has one for each conformer.
+    EXPECT_EQ(block_rows(mol, "_atom_site").size(), mol.NumAtoms());
     EXPECT_TRUE(OEChem::OEHasMMCIFData(*conformers[0]));
     EXPECT_TRUE(block_rows(*conformers[0], "_atom_site").empty());
     EXPECT_FALSE(OEChem::OEHasMMCIFData(*conformers[1]));
