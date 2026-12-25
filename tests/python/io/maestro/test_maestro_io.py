@@ -1,6 +1,7 @@
 """Tests for the Maestro readers and writer through vallis.chem.io."""
 
 import gc
+import gzip
 import subprocess
 import sys
 import textwrap
@@ -437,6 +438,46 @@ def test_damaged_gzip_raises_format_error(data_dir, tmp_path, oe_warnings):
         count = sum(1 for _ in reader)
     assert 0 < count < 60
     assert any("incorrect data check" in w for w in oe_warnings)
+
+
+def test_valid_gzip_variants_read_without_error(data_dir, tmp_path, oe_warnings):
+    # zlib reads these to a clean end of file, so the check for damaged data must not
+    # reject them: one member per CT block, an empty member, an empty file, and text
+    # that is not compressed at all.
+    text = (data_dir / "multi.mae").read_bytes()
+    second_block = text.index(b"f_m_ct", text.index(b"f_m_ct") + 1)
+    variants = {
+        "members": (gzip.compress(text[:second_block]) + gzip.compress(text[second_block:]), 2),
+        "empty_member": (gzip.compress(b""), 0),
+        "empty_file": (b"", 0),
+        "plain_text": (text, 2),
+    }
+    for name, (data, num_mols) in variants.items():
+        path = tmp_path / f"{name}.mae.gz"
+        path.write_bytes(data)
+        for num_threads in (1, 4):
+            cfg = maestro.ReaderConfig()
+            cfg.set_num_threads(num_threads)
+            assert len(list(io.MaestroReader(path, cfg))) == num_mols, name
+        with io.read(path) as reader:
+            assert len(list(reader)) == num_mols, name
+    assert oe_warnings == []
+
+
+def test_gzip_cut_between_blocks_raises_format_error(data_dir, tmp_path):
+    # Everything before the cut is a well-formed Maestro file, so only zlib can tell
+    # that the rest is missing.
+    text = (data_dir / "multi.mae").read_bytes()
+    second_block = text.index(b"f_m_ct", text.index(b"f_m_ct") + 1)
+    path = tmp_path / "cut.mae.gz"
+    path.write_bytes(gzip.compress(text[:second_block])[:-8])
+    for reader, item in (
+        (io.MaestroReader(path), oechem.OEGraphMol()),
+        (io.MaestroDesignUnitReader(path), oechem.OEDesignUnit()),
+    ):
+        assert reader.read(item)
+        with pytest.raises(io.FormatError, match="unexpected end of file"):
+            reader.read(item)
 
 
 def test_writer_config_default_owner_qualifies_unqualified_tags(tmp_path):

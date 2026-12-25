@@ -2,6 +2,8 @@
 
 #include <any>
 #include <cstddef>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -254,6 +256,22 @@ TEST_F(MaestroHandlerTest, HonorsMaestroReaderConfig) {
     }
     EXPECT_TRUE(named.HasData("pdb_tfactor"));
     EXPECT_FALSE(named.HasData("r_m_pdb_tfactor"));
+}
+
+TEST_F(MaestroHandlerTest, HonorsMaestroWriterConfig) {
+    OEChem::OEGraphMol mol;
+    OEChem::OESmilesToMol(mol, "C");
+    OEChem::OESetSDData(mol, "foo", "bar");
+    const std::string path = tmp_.File("owner.mae");
+    {
+        auto writer = io::write(path, WriterConfig(TAG_ALL, WRITE_CREATE, "acme"));
+        writer.Append(mol);
+        writer.Close();
+    }
+    std::ifstream in(path);
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    EXPECT_NE(text.find("s_acme_foo"), std::string::npos) << text;
+    EXPECT_EQ(text.find("s_user_foo"), std::string::npos) << text;
 }
 
 TEST_F(MaestroHandlerTest, WarnsOnUnexpectedConfigType) {
