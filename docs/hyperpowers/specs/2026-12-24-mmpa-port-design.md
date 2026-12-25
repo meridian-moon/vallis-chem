@@ -76,7 +76,7 @@ Out of scope:
 
 ```
 include/vallis/chem/mmpa.h                       umbrella header (core)
-include/vallis/chem/mmpa/*.h                     one header per oemmpa header,
+include/vallis/chem/mmpa/*.h                     one header per public oemmpa header,
                                                  lowercase snake_case
 include/vallis/chem/mmpa/duckdb_store.h          store library
 src/mmpa/*.cpp                                   core sources
@@ -110,6 +110,7 @@ Include guards are `VALLIS_MMPA_*`. The store header lives under
 | `OEMMPAError` | `MMPAError` |
 | `oemmpa/FooBar.h`, `oemmpa/oemmpa.h` | `vallis/chem/mmpa/foo_bar.h`, `vallis/chem/mmpa.h` |
 | `oemmpa/ThreadSupport.h` | private, merged into `src/detail/thread_pool.h` |
+| `oemmpa/MCSCommon.h` | private, `src/mmpa/mcs_common.h` (it needs the thread pool) |
 | `OEMMPA_HAS_DUCKDB`, `OEMMPA_HAS_OEMEDCHEM` | removed; both are always built |
 | `OEMMPA_DISABLE_WIZEPAIRZ_PREFILTER` | `VALLIS_MMPA_DISABLE_WIZEPAIRZ_PREFILTER` (test builds only) |
 | environment `OEMMPA_ANALYZE_THREADS` | `VALLIS_MMPA_ANALYZE_THREADS` |
