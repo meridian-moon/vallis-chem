@@ -18,6 +18,12 @@ nanoflann v1.5.5 (header-only; compiled into select's spatial index)
   License: BSD-2-Clause (LICENSES/nanoflann-BSD-2-Clause.txt)
   Source:  https://github.com/jlblancoc/nanoflann (tag v1.5.5)
 
+RDKit Release_2026_03_6 (ring perception from Code/GraphMol/FindRings.cpp,
+  transcribed into the mmpa module's src/mmpa/ring_perception.cpp)
+  License: BSD 3-Clause (LICENSES/RDKit-BSD-3-Clause.txt)
+  Source:  https://github.com/rdkit/rdkit (tag Release_2026_03_6, revision
+           474df5a9a894529c211410aa3e0f25863b1eb0b5)
+
 UniProtKB (sequence and entry data used as test fixtures under tests/data)
   License: Creative Commons Attribution 4.0 International (CC BY 4.0)
   Source:  https://www.uniprot.org

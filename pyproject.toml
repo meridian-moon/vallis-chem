@@ -7,7 +7,7 @@ name = "vallis-chem"
 version = "0.6.0"
 description = "Molecule I/O, health checks, atom selection, structure annotations, fingerprints, descriptors, similarity, density grids and desalting on the OpenEye Toolkits"
 readme = "README.md"
-license = "MIT"
+license = "MIT AND BSD-3-Clause"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.txt", "LICENSES/*.txt"]
 requires-python = ">=3.11"
 authors = [

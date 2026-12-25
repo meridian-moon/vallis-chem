@@ -1,7 +1,7 @@
 RDKit license
 =============
 
-src/RingPerception.cpp in this distribution contains ring-perception code
+src/mmpa/ring_perception.cpp in this distribution contains ring-perception code
 derived from RDKit's Code/GraphMol/FindRings.cpp at release
 Release_2026_03_6, revision 474df5a9a894529c211410aa3e0f25863b1eb0b5, and is
 redistributed under RDKit's BSD 3-Clause license. This file carries RDKit's
