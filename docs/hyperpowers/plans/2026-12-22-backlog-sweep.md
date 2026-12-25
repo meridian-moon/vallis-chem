@@ -1299,6 +1299,16 @@ Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/
 - [ ] **Step 3: Confirm** `BACKLOG.md` holds only B4, B5 and B62 (removed by Tasks 49 and 56).
 - [ ] **Step 4: Commit** — `chore: bump version to 0.5.0`
 
+Correction (2026-12-24), decision 4 (Breaking renames ship as 0.5.0), Task 48: the release is 0.7.0. While this plan ran, vallis-chem 0.5.0 was published from other work, `main` moved to 0.7.0 (bcc9f9b, 56 commits ahead of this branch, neither tagged nor published), and `main` merged this branch through Task 31 (705a6be; merge base 1678db5). The human partner chose to put the rest of this branch into 0.7.0. The task's steps are now:
+
+- Step 0: merge `main` into `backlog-sweep` with a merge commit. `git merge-tree` reports conflicts in nine files: `.github/workflows/build-wheels.yml`, `BACKLOG.md`, `CHANGELOG.md`, `README.md`, `THIRD_PARTY_NOTICES.txt`, `include/vallis/chem/annotation/target.h`, `pyproject.toml`, `scripts/lint_cpp.sh`, `swig/CMakeLists.txt`. Both sides' changes are kept. Where `main` moved code that this branch changed after 1678db5 (`ResidueKey` and `residue_order` to `hierarchy/residue_key.h`, the aligner and residue codes to `detail/sequence/`), the branch's change is made in the new place.
+- `CHANGELOG.md`: this branch's entries from Tasks 32 to 47 go into the 0.7.0 section, under its headings and its introduction; `main`'s wording stands for the entries of Tasks 1 to 31; there is no 0.5.0 (unreleased) section left.
+- `BACKLOG.md`: every entry this plan resolved is gone, every entry `main` added since 1678db5 stays (they are for a later plan), and B12 is deleted. Step 3 therefore checks for B4, B5, B62, the entries this branch added, and `main`'s newer entries.
+- No version bump: every file `vrzn.toml` lists says 0.7.0.
+- Decision 34 (SDK withholds unreachable detail headers): the withheld list is computed again for the merged tree and for the headers vallis-bio's `main` (bf263cf) includes, which now cover `detail/sequence/*.h` and `geometry/neighbor_grid.h`.
+- Decision 37 (Docs site lives in `docs/site/`): the site gets Python pages for `desalt`, `geometry`, `grid` and `hierarchy`, like those of the other modules, and the new C++ headers are in the C++ API.
+- Step 4 commits: the merge, then the follow-up changes. No `chore: bump version` commit.
+
 ### Task 49: vallis-bio's wheel check message and the cross-package alias cache
 
 **Risk tier:** standard — tests and a script in another repository
@@ -1322,6 +1332,8 @@ Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/
 - [ ] **Step 3: Run** on this machine (macOS); record pass or fail in the task report.
 - [ ] **Step 4: Commit** (vallis-bio) — `test: cover a cached libvallis_bio whose cache key differs from vallis-chem's`; (vallis-chem worktree) `docs: close the vallis-bio wheel-check and alias-cache entries`
 
+Correction (2026-12-24), Task 49: vallis-bio's `main` is at bf263cf, version 0.5.0, and requires `vallis-chem==0.7.0`; another session works in its `.worktrees/protein-toolkit`. The branch is `backlog-sweep`, in a worktree `.worktrees/backlog-sweep` from `main`, built against the vallis-chem worktree. The malformed-entry-point message is at `scripts/check_wheel.py:169-170` and its test at `tests/python/test_check_wheel.py:155`.
+
 ### Task 50: vallis-bio builds against vallis-chem 0.5.0
 
 **Risk tier:** standard — dependency pin and API adaptation in another repository
@@ -1337,6 +1349,8 @@ Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/
 - [ ] **Step 2: Adapt**: vallis-bio's `annotation.i` `%import`s vallis-chem's, so the undercase rename may now apply to vallis-bio's own annotation classes; keep vallis-bio's Python names whatever its own convention says (its `health.i` shows it) and fix every call to a renamed vallis-chem name. `git grep -nE "\.(Find|ForResidue|ForAtom|OfKind|WithTag|Annotations)\("` in `python/` and `tests/python/` returns nothing.
 - [ ] **Step 3: Run** vallis-bio's full C++ and Python suites (its README's commands); expect PASS.
 - [ ] **Step 4: Bump** `vrzn bump minor -y` (0.3.0 → 0.4.0), CHANGELOG entry, commit — `build: build against vallis-chem 0.5.0`
+
+Correction (2026-12-24), Task 50: vallis-bio's `main` already requires `vallis-chem==0.7.0`, has adapted to the renamed annotation methods and is at 0.5.0, which is not published. Steps 1, 2 and 4 are dropped: no new requirement, no version bump. The task is to build vallis-bio `backlog-sweep` against the merged vallis-chem 0.7.0 with its withheld headers left out of the SDK, run both of vallis-bio's suites, check the SWIG output for warnings 302 and 314 (a renamed name that clashes is dropped), and commit only what a failure makes necessary, with a line under 0.5.0 in vallis-bio's `CHANGELOG.md` when users see it.
 
 ## Stage 12: Release gate
 
@@ -1354,9 +1368,13 @@ Correction (2026-12-24), Task 46: `alt-loc-option` starts from 2bb887b on `feat/
 - [ ] **Step 4: Publish vallis-chem 0.5.0** as your human partner said; confirm with the PyPI JSON API that `vallis-chem` 0.5.0 is listed and `pip download vallis-chem==0.5.0 --no-deps` succeeds.
 - [ ] **Step 5: vallis-bio**: only after Step 4 is confirmed, merge `vallis-chem-0.5` into its `main` locally, push `main` (which also pushes the three unpushed health-rename commits), tag `v0.4.0`, push the tag, watch its wheel run, publish as your human partner said, and confirm `vallis-bio` 0.4.0 on PyPI.
 
+Correction (2026-12-24), decision 6 (Downstream stage and release gate), Task 51: the releases are vallis-chem 0.7.0 (tag `v0.7.0`) and vallis-bio 0.5.0 (tag `v0.5.0`, branch `backlog-sweep`). Pushing vallis-chem's `main` also pushes the commits other sessions merged into it, and pushing vallis-bio's `main` pushes 35 of theirs; Step 1 says so. Before Step 3, look again whether either `main` moved or its version was published.
+
 ## Stage 13: oeselect consumers
 
 Each task replaces oeselect with `vallis.chem.select` (Python) or `vallis::chem::select` (C++) using the rename tables in vallis-chem's `docs/hyperpowers/specs/2026-12-17-select-port-design.md` (C++ `:127-147`, Python `:155-204`), depends on `vallis-chem>=0.5.0` from PyPI, and commits on a new branch `vallis-chem-select` in its repository. Pushing is offered at the end of each task, not done.
+
+Correction (2026-12-24), Tasks 52 to 55: read `0.5.0` as `0.7.0` in every requirement and in `find_package(VallisChem ...)`, for the reason given at Task 48.
 
 ### Task 52: chimerax-oeselect
 
