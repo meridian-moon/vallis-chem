@@ -31,7 +31,9 @@ or an ``OEMol`` for each group of conformers when its
        print(mol.GetTitle(), mol.NumConfs())  # Ethanol 2
 
 A malformed block raises :class:`~vallis.chem.io.FormatError`, and nothing after
-it can be read.
+it can be read. Damaged or cut-off gzip data raises it too, once the molecules
+decompressed before the damage was found have been read; for a small file that can
+be none. :func:`vallis.chem.io.read` ends the input with a warning instead.
 
 Writing
 -------
@@ -47,6 +49,16 @@ no perception. A ``.mae.gz`` or ``.maegz`` name writes gzip:
        writer.write(mol)
    with io.MaestroWriter("copy.mae", mode=maestro.WRITE_APPEND) as writer:
        writer.write(mol)
+
+SD data becomes CT properties, whose keys name a type, an owner and a name. A tag
+without an owner gets the owner of the :class:`~vallis.chem.io.maestro.WriterConfig`,
+``user`` by default:
+
+.. code-block:: python
+
+   oechem.OESetSDData(mol, "foo", "bar")
+   config = maestro.WriterConfig(maestro.TAG_ALL, maestro.WRITE_CREATE, "acme")
+   io.write_maestro("copy.mae", mol, config)  # writes s_acme_foo
 
 Design units
 ------------

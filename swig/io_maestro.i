@@ -217,7 +217,7 @@ VALLIS_MAESTRO_SOURCE_ARGUMENTS(MaestroDesignUnitReader)
 
         :param destination: Output path (``str`` or ``os.PathLike``), or an open
             ``oechem.oeofstream``, which must stay open until the writer is closed.
-        :param config: A ``maestro.WriterConfig`` (tag format and write mode). As a
+        :param config: A ``maestro.WriterConfig`` (write mode and default owner). As a
             positional argument, a ``maestro.WRITE_*`` mode is accepted too.
         :param mode: ``maestro.WRITE_CREATE`` (the default) or ``maestro.WRITE_APPEND``.
         :raises TypeError: If both ``config`` and ``mode`` are given.
