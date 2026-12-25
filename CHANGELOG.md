@@ -370,7 +370,10 @@ Behavior and packaging:
   `residue_order` (blank, then letters, then other characters), which ranks
   every insertion code in 0 to 154, where a non-letter code used to rank
   negative. An atom key's null alternate location (`'\0'`) is the same as a
-  blank one for comparison, hashing and queries.
+  blank one for comparison, hashing and queries. A chain that holds both `10A`
+  and `10a` can have no sequence map: `annotate_from_header` adds its other
+  annotations without one, `align_to_reference` raises `ValueError`
+  (`std::invalid_argument`), and `from_json` refuses a saved set with such a map.
 - `AnnotationSet::AddSequenceMap` throws `std::invalid_argument`, leaving the set
   unchanged, for a map with a run that reaches past the reference's length or an
   observed residue whose key is on a chain other than the map's. A JSON map

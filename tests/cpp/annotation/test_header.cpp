@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdio>
+#include <fstream>
 #include <functional>
 #include <optional>
 #include <set>
@@ -1206,4 +1207,118 @@ TEST(Header, ConnectionOnALowerCaseAltLocIsKeptAsRead) {
     for (const UnresolvedTarget& target : resolve(r.set, mol).Unresolved()) {
         EXPECT_NE(target.annotation_id, connections[0].GetId()) << target.reason;
     }
+}
+
+namespace {
+
+/// 1CRN with residues 11 and 12 renumbered ``10A`` and ``10a``, two codes that make equal keys.
+std::string crambin_with_codes_differing_in_case() {
+    std::ifstream file(std::string(VALLIS_ANNOTATION_TEST_DATA_DIR) + "/1crn.pdb");
+    std::string pdb;
+    int changed = 0;
+    for (std::string line; std::getline(file, line);) {
+        const std::string number = line.starts_with("ATOM") ? line.substr(22, 5) : "";
+        if (number == "  11 " || number == "  12 ") {
+            line.replace(22, 5, number == "  11 " ? "  10A" : "  10a");
+            ++changed;
+        }
+        pdb += line + "\n";
+    }
+    EXPECT_GT(changed, 2);
+    return pdb;
+}
+
+/// Give residue ``number + 1`` of a chain of the first model the number of residue ``number``,
+/// and the two residues the insertion codes ``A`` and ``a``.
+void share_residue_key(structure::Structure& s, const std::string& chain_id, int number) {
+    int changed = 0;
+    for (structure::Chain& chain : s.models.at(0).chains) {
+        for (structure::Residue& residue : chain.residues) {
+            if (chain.auth_id != chain_id || !residue.label_seq_id) {
+                continue;
+            }
+            if (residue.seq_num == number) {
+                residue.icode = 'A';
+                ++changed;
+            } else if (residue.seq_num == number + 1) {
+                residue.seq_num = number;
+                residue.icode = 'a';
+                ++changed;
+            }
+        }
+    }
+    ASSERT_EQ(changed, 2);
+}
+
+/// The kind and type of each annotation, in order.
+std::vector<std::string> kinds_and_types(const AnnotationSet& set) {
+    std::vector<std::string> names;
+    for (const Annotation& a : set.Annotations()) {
+        names.push_back(a.GetKind() + "/" + a.GetType());
+    }
+    return names;
+}
+
+} // namespace
+
+TEST(Header, AStrandWhoseInsertionCodesDifferOnlyInCaseGetsNoMap) {
+    const Annotated plain = annotate("1crn.pdb");
+    ASSERT_TRUE(plain.set.HasSequenceMap("entity:1", "A"));
+    ASSERT_EQ(plain.ids.size(), 8U);
+
+    const Annotated r = annotate_pdb_text(crambin_with_codes_differing_in_case());
+    EXPECT_TRUE(r.set.HasReference("entity:1"));
+    EXPECT_TRUE(r.set.GetSequenceMaps("entity:1").empty());
+    EXPECT_EQ(r.ids.size(), 8U);
+    EXPECT_EQ(kinds_and_types(r.set), kinds_and_types(plain.set));
+}
+
+TEST(Header, AStrandWithoutAMapForASharedKeyStillGetsItsMissingResidues) {
+    const std::vector<std::string> header = seqres_and_missing_lines(
+        {"ALA", "GLY", "SER", "THR", "VAL"}, {missing_record(0, 11, "THR")});
+    const Annotated r = annotate_pdb_text(
+        chain_a_pdb(header, {{"ALA", 9}, {"GLY", 10, 'A'}, {"SER", 10, 'a'}, {"VAL", 12}}));
+    EXPECT_TRUE(r.set.HasReference("entity:1"));
+    EXPECT_TRUE(r.set.GetSequenceMaps("entity:1").empty());
+    const std::vector<Annotation> missing = r.set.OfKind(KIND_MISSING, MISSING_RESIDUES);
+    ASSERT_EQ(missing.size(), 1U);
+    const MissingAnnotation gap = MissingAnnotation::FromAnnotation(missing[0]);
+    EXPECT_EQ(gap.GetLength(), 1);
+    EXPECT_EQ(gap.GetSegmentPosition(), SEGMENT_INTERNAL);
+    // Placed by author numbers, since there is no map to give an entity position.
+    EXPECT_EQ(reference_range(gap).reference_id, "");
+    ASSERT_EQ(gap.Anchors().size(), 2U);
+    EXPECT_EQ(gap.Anchors()[0].atom.residue.name, "SER");
+    EXPECT_EQ(gap.Anchors()[1].atom.residue.name, "VAL");
+}
+
+TEST(Header, AMmcifStrandWithASharedKeyGetsNoMapAndTheOthersKeepTheirs) {
+    // Residues placed by label_seq_id: a polypeptide strand and a nucleic-acid one.
+    structure::Structure protein = header_of("mmcif/1l63.cif.gz");
+    share_residue_key(protein, "A", 100);
+    OEChem::OEMol protein_mol;
+    structure::to_oemol(protein, 0, protein_mol);
+    const Annotated plain = annotate("mmcif/1l63.cif.gz");
+    ASSERT_TRUE(plain.set.HasSequenceMap("entity:1", "A"));
+    const Annotated r = annotate(protein_mol);
+    EXPECT_TRUE(r.set.GetSequenceMaps("entity:1").empty());
+    EXPECT_EQ(kinds_and_types(r.set), kinds_and_types(plain.set));
+
+    structure::Structure dna = header_of("mmcif/1bna.cif.gz");
+    share_residue_key(dna, "A", 5);
+    OEChem::OEMol dna_mol;
+    structure::to_oemol(dna, 0, dna_mol);
+    const Annotated nucleic = annotate(dna_mol);
+    EXPECT_TRUE(nucleic.set.HasReference("entity:1"));
+    EXPECT_FALSE(nucleic.set.HasSequenceMap("entity:1", "A"));
+    EXPECT_TRUE(nucleic.set.HasSequenceMap("entity:1", "B"));
+}
+
+TEST(Header, AlignToReferenceRefusesAChainWithASharedKey) {
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, crambin_with_codes_differing_in_case());
+    Annotated r = annotate(mol);
+    ASSERT_TRUE(r.set.HasReference("entity:1"));
+    EXPECT_THROW(align_to_reference(r.set, "entity:1", mol, "A"), std::invalid_argument);
+    EXPECT_TRUE(r.set.GetSequenceMaps("entity:1").empty());
 }

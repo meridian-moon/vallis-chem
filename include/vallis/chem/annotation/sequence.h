@@ -102,6 +102,10 @@ struct ConstructResidue {
 /// positions of the runs increase. The map stores per-position residues for the construct,
 /// and the component of every observed residue key is set to the map's component, so a
 /// residue is looked up with the component of its map.
+///
+/// Keys ignore the case of an insertion code, so a chain with residues ``10A`` and ``10a`` has
+/// two residues of one key and no map can hold it: ``from_json`` also refuses a saved set with
+/// such a map.
 class SequenceMap {
 public:
     /// \brief An empty map with no reference; it exists so containers of maps can be built.
@@ -180,8 +184,9 @@ struct AlignmentOptions {
 ///
 /// The construct is the chain's full entity sequence when the molecule's header has one, else
 /// its observed protein residues. Throws std::invalid_argument for an unknown reference, a
-/// chain with no protein residues, a negative gap cost, or an alignment below
-/// ``min_identity`` or ``min_coverage``.
+/// chain with no protein residues, a chain with two residues whose keys are equal (such as
+/// ``10A`` and ``10a``, since keys ignore the case of an insertion code), a negative gap cost,
+/// or an alignment below ``min_identity`` or ``min_coverage``.
 /// \returns The map that was added.
 SequenceMap align_to_reference(AnnotationSet& set, const std::string& reference_id,
                                const OEChem::OEMolBase& mol, const std::string& chain,
