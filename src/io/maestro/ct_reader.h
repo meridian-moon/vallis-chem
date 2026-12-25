@@ -47,8 +47,8 @@ public:
     /// :param mol: Mol to populate.
     /// :returns: True if a molecule was read, false at end of file.
     /// :raises io::FormatError: If the CT block is malformed, or if the gzip data of a
-    ///     file this reader opened is corrupt or truncated. CT blocks before the damage
-    ///     are returned first.
+    ///     file this reader opened is corrupt or truncated. CT blocks decompressed
+    ///     before the damage was found are returned first.
     bool Read(Mol& mol);
 
     ~CtReader();

@@ -321,9 +321,10 @@ Behavior and packaging:
   in that case. oemaestro's `Close` ignored the failure.
 - `read`, `write` and `close` of the Maestro readers and writer no longer
   release the GIL; oemaestro's bindings used `%threadallow`.
-- A corrupt or truncated `.mae.gz` or `.maegz` file raises `FormatError` after
-  the molecules before the damage (through `io::read`, a record error).
-  oemaestro read it as fewer molecules, or none, without an error.
+- A corrupt or truncated `.mae.gz` or `.maegz` file raises `FormatError` once
+  the molecules decompressed before the damage was found have been read; for a
+  small file that can be none (through `io::read`, a record error). oemaestro
+  read it as fewer molecules, or none, without an error.
 - The writer gives a data tag without an owner the `WriterConfig`'s default
   owner, so `foo` written with owner `owner` becomes `s_owner_foo`. oemaestro
   ignored the config's owner and always wrote `s_user_foo`.
