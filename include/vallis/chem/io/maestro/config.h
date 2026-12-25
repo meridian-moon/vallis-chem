@@ -140,11 +140,12 @@ public:
                  const std::string& default_owner = "user") // NOLINT(*-pass-by-value)
         : tags_(tags), mode_(mode), default_owner_(default_owner) {}
 
-    /// Sets the parts of a Maestro property key that the data tags carry.
+    /// Sets the ``TAG_*`` flags. MaestroWriter does not use them: it writes every data
+    /// tag, under its whole key, whatever the flags are.
     ///
     /// :param tags: ``TAG_*`` flags.
     void SetTags(const Tag tags) { tags_ = tags; }
-    /// :returns: The ``TAG_*`` flags; ``TAG_ALL`` by default.
+    /// :returns: The flags set; ``TAG_ALL`` by default.
     [[nodiscard]] Tag GetTags() const { return tags_; }
 
     /// Sets whether the writer creates the file or appends to it.

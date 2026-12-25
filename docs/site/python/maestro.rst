@@ -75,13 +75,15 @@ The tag and perception constants are bit flags: combine them with ``|``.
              TAG_OWNER
              TAG_NAME
 
-   The parts of a Maestro property key that a data tag keeps: ``r``, ``m`` and
-   ``x_coord`` in ``r_m_x_coord``.
+   The parts of a Maestro property key that a data tag keeps when a file is read:
+   ``r``, ``m`` and ``x_coord`` in ``r_m_x_coord``. The writer does not use these
+   flags and writes every data tag.
 
 .. py:data:: TAG_ALL
              TAG_NONE
 
-   The whole key, which is the default, or no data tags at all.
+   The whole key, which is the default, or, when a file is read, no data tags at
+   all.
 
 .. py:data:: PERCEPTION_CONNECTIVITY
              PERCEPTION_RINGS

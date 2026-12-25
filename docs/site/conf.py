@@ -149,6 +149,7 @@ OVERLOADED_CONSTRUCTORS = {
         "()",
         "(tags, perception, /)",
         "(tags, perception, num_threads, /)",
+        "(other, /)",
     ],
     "io.maestro.TagConverter": ["(tags=TAG_ALL, default_owner='user', /)"],
     "io.maestro.WriterConfig": ["()", "(tags, mode, default_owner='user', /)"],
