@@ -40,7 +40,9 @@ Residues and atom-bond sets
 ---------------------------
 
 A :class:`~vallis.chem.select.Selector` names one residue, for example
-``ALA:123: :A``. A set of them can be stored and applied to a molecule later:
+``ALA:123: :A``, or with an empty field every residue that fits: ``:300::`` is
+residue 300 of every chain. A set of them can be stored and applied to a molecule
+later:
 
 .. code-block:: python
 

@@ -103,7 +103,10 @@ QUIET                = YES
 
 # -- Python API ----------------------------------------------------------------
 
-PYTHON_MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
+PYTHON_MODULES = [
+    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
+    "desalt", "geometry", "hierarchy",
+]  # fmt: skip
 
 # autodoc reads the built package, and without it every Python page would be empty.
 try:
@@ -115,6 +118,10 @@ except ImportError as error:
         "build vallis-chem and install it into this environment first, as the README's "
         '"Install and build" section describes.'
     ) from error
+
+# grid imports oegrid for its annotations only, and sphinx_autodoc_typehints does not
+# recognize the private name under which it checks TYPE_CHECKING.
+sys.modules["vallis.chem.grid"].oegrid = importlib.import_module("openeye.oegrid")  # type: ignore[attr-defined]
 
 autoclass_content = "both"
 autodoc_member_order = "bysource"
@@ -139,6 +146,8 @@ OVERLOADED_CONSTRUCTORS = {
     "health.LigandPlanarityAssessment": ["(options=LigandPlanarityOptions(), /)"],
     "select.Selection": ["()", "(other, /)"],
     "select.Selector": ["()", "(name, residue_number, chain, insert_code=' ', /)"],
+    "grid.SymOp": ["()", "(rotation, translation, /)"],
+    "grid.UnitCell": ["()", "(a, b, c, alpha, beta, gamma, /)"],
     "annotation.Annotation": ["()", "(kind, /)", "(other, /)"],
     "annotation.AnnotationSet": ["()", "(other, /)"],
     "annotation.SequenceMap": ["()", "(reference_id, chain, component, runs, residues, /)"],
@@ -180,7 +189,7 @@ def render_cpp_index(app: Sphinx, docname: str, source: list[str]) -> None:
 
 
 def repair_exhale_page(app: Sphinx, docname: str, source: list[str]) -> None:
-    """Correct two things exhale gets wrong in the pages it writes.
+    """Correct three things exhale gets wrong in the pages it writes.
 
     :param app: The Sphinx application.
     :param docname: The document being read.
@@ -205,6 +214,11 @@ def repair_exhale_page(app: Sphinx, docname: str, source: list[str]) -> None:
             text,
             flags=re.MULTILINE | re.DOTALL,
         )
+
+    # exhale runs the words of a file's example code together, as reStructuredText.
+    # The page's program listing has the example as it was written.
+    if docname.startswith("cpp-api/file_"):
+        text = re.sub(r"^#include<:ref:.*?(?=\n\n\n)", "", text, flags=re.MULTILINE | re.DOTALL)
 
     source[0] = text
 
@@ -243,8 +257,9 @@ def tidy_swig_docstring(
     if what == "module":
         lines.clear()
         return
-    # Only annotation.i gives std::out_of_range an exception of its own.
-    out_of_range = "IndexError" if name.startswith("vallis.chem.annotation.") else "RuntimeError"
+    # Only annotation.i and hierarchy.i give std::out_of_range an exception of its own.
+    index_error_modules = ("vallis.chem.annotation.", "vallis.chem.hierarchy.")
+    out_of_range = "IndexError" if name.startswith(index_error_modules) else "RuntimeError"
     tidied: list[str] = []
     in_fields = False
     for line in lines:

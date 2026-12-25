@@ -275,7 +275,8 @@ double interpolate_density_periodic_at(const GridParams& gp, const float* values
  * derived throws here where OEGridSameGeometry returned false.
  *
  * @param tol Relative tolerance with unit floor (default 1e-6).
- * @throws GridError, CellError As get_grid_params, for either operand.
+ * @throws GridError As get_grid_params, for either operand.
+ * @throws CellError As get_grid_params, for either operand.
  */
 bool same_grid_geometry(const OESystem::OESkewGrid& lhs, const OESystem::OESkewGrid& rhs,
                         double tol = 1e-6);
@@ -315,7 +316,8 @@ void vector_to_grid(const std::vector<double>& values, OESystem::OESkewGrid& gri
  * @param default_value Value returned for a point outside the node span, or for
  *        a non-finite coordinate.
  * @return Interpolated density value.
- * @throws GridError, CellError As get_grid_params.
+ * @throws GridError As get_grid_params.
+ * @throws CellError As get_grid_params.
  */
 double interpolate_density(const OESystem::OESkewGrid& grid, double x, double y, double z,
                            double default_value = 0.0);

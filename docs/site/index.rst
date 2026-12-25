@@ -5,7 +5,7 @@ vallis-chem is a C++ library with Python bindings, built on the
 `OpenEye Toolkits <https://www.eyesopen.com/>`_. Molecules created with
 ``openeye.oechem`` in Python pass to C++ without serialization.
 
-It has seven modules, each a subpackage of ``vallis.chem`` in Python and a
+It has eleven modules, each a subpackage of ``vallis.chem`` in Python and a
 namespace of ``vallis::chem`` in C++:
 
 io
@@ -37,6 +37,20 @@ descriptor
 similarity
    Compares fingerprints and descriptor rows, one pair or whole batches at a
    time.
+
+grid
+   Reads and writes CCP4 and MRC density maps, interpolates density, and scales
+   and combines maps.
+
+desalt
+   Removes counterions, salts and crystallization solvents from molecules.
+
+geometry
+   Finds the points near a position with a uniform grid.
+
+hierarchy
+   Groups a molecule's atoms into residues, looks residues up, and finds those
+   near given atoms.
 
 :doc:`python/index` has a page for each module, with examples and its public
 classes and functions. :doc:`cpp-api/index` covers the C++ library. The

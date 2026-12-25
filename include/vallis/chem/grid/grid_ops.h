@@ -43,10 +43,10 @@ void scale_map(OESystem::OESkewGrid& grid, double factor);
  * @param rhs Right-hand side grid.
  * @param op Combination operation.
  * @return New grid with combined values. Caller owns the pointer.
- * @throws GridError if grids have different geometry.
- * @throws GridError, CellError If either grid's geometry cannot be derived.
- *         same_grid_geometry raises here where OEGridSameGeometry returned
- *         false for a grid it could not compare.
+ * @throws GridError If the grids have different geometry, or either grid's
+ *         geometry cannot be derived. same_grid_geometry raises here where
+ *         OEGridSameGeometry returned false for a grid it could not compare.
+ * @throws CellError If either grid's geometry cannot be derived.
  */
 OESystem::OESkewGrid* combine_maps(const OESystem::OESkewGrid& lhs, const OESystem::OESkewGrid& rhs,
                                    MapOp op);

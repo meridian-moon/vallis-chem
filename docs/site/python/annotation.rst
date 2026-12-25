@@ -265,5 +265,9 @@ allowed too.
 API reference
 -------------
 
+``annotation.ResidueKey`` is :class:`vallis.chem.hierarchy.ResidueKey`, whose page
+describes it.
+
 .. automodule:: vallis.chem.annotation
    :members:
+   :exclude-members: +ResidueKey

@@ -15,5 +15,9 @@ exchanging tables with other libraries.
    fingerprint
    descriptor
    similarity
+   grid
+   desalt
+   geometry
+   hierarchy
    build
    tables
