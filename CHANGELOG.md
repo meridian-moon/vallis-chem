@@ -404,9 +404,8 @@ C++:
 - `OEMaestroReader::SetConfTest(OEConfTestBase*)` is replaced by
   `maestro::ReaderConfig::SetConfTest`, which takes an `oechem::CONF_TEST_*`
   value and throws `std::invalid_argument` for any other.
-- `ReadStatus` and `ReadResult` are io's, whose enumerators are `OK`,
-  `END_OF_STREAM` and `RECORD_ERROR` (oemaestro's `Ok`, `EndOfStream` and
-  `RecordError`).
+- `ReadStatus` and `ReadResult` are io's (its enumerators are renamed in
+  0.7.0).
 - The parser layer is internal, in `io::maestro::detail`, and is not installed:
   `MaestroAtom`, `MaestroBond` and `MaestroMol` are `Atom`, `Bond` and `Mol`;
   the CT-level `MaestroReader` and `MaestroWriter` are `CtReader` and
