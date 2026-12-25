@@ -90,7 +90,8 @@ reader's ``conf_test`` decides which records become conformers of one molecule:
    ``OEAbsoluteConfTest``, ``OEIsomericConfTest`` and
    ``OEAbsCanonicalConfTest`` decide.
 
-:doc:`tables` describes :func:`read_table` and :func:`write_table`.
+:doc:`tables` describes :func:`read_table` and :func:`write_table`, and
+:doc:`maestro` the Maestro readers and writer.
 
 API reference
 -------------

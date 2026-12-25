@@ -44,9 +44,17 @@ public:
     /// :returns: True if the key has a valid type prefix, underscore, owner, underscore, name.
     static bool IsFullMaestroKey(const std::string& key);
 
+    /// :returns: The ``TAG_*`` flags in use.
     Tag GetTags() const;
+    /// Sets the key components that formatted keys include.
+    ///
+    /// :param tags: ``TAG_*`` flags.
     void SetTags(Tag tags);
+    /// :returns: The owner given to keys that name none.
     const std::string& GetDefaultOwner() const;
+    /// Sets the owner given to keys that name none.
+    ///
+    /// :param owner: Owner component, such as ``user``.
     void SetDefaultOwner(const std::string& owner);
 
 private:

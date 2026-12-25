@@ -123,6 +123,11 @@ except ImportError as error:
 # recognize the private name under which it checks TYPE_CHECKING.
 sys.modules["vallis.chem.grid"].oegrid = importlib.import_module("openeye.oegrid")  # type: ignore[attr-defined]
 
+# io.maestro renames these classes of the extension, and autodoc documents a class only
+# under its own name.
+for class_name in ("ReaderConfig", "TagConverter", "WriterConfig"):
+    getattr(importlib.import_module("vallis.chem.io.maestro"), class_name).__name__ = class_name
+
 autoclass_content = "both"
 autodoc_member_order = "bysource"
 autodoc_typehints = "signature"
@@ -140,6 +145,13 @@ viewcode_follow_imported_members = False
 # SWIG gives a class with several constructors the signature (*args). These are the
 # forms it takes, by position only, with the parameter names of the C++ headers.
 OVERLOADED_CONSTRUCTORS = {
+    "io.maestro.ReaderConfig": [
+        "()",
+        "(tags, perception, /)",
+        "(tags, perception, num_threads, /)",
+    ],
+    "io.maestro.TagConverter": ["(tags=TAG_ALL, default_owner='user', /)"],
+    "io.maestro.WriterConfig": ["()", "(tags, mode, default_owner='user', /)"],
     "health.AtomIntegrityAssessment": ["(options=AtomIntegrityOptions(), /)"],
     "health.ClashAssessment": ["(options=ClashOptions(), /)"],
     "health.LigandBondLengthAssessment": ["(options=LigandBondLengthOptions(), /)"],
@@ -260,6 +272,9 @@ def tidy_swig_docstring(
     # Only annotation.i and hierarchy.i give std::out_of_range an exception of its own.
     index_error_modules = ("vallis.chem.annotation.", "vallis.chem.hierarchy.")
     out_of_range = "IndexError" if name.startswith(index_error_modules) else "RuntimeError"
+    # io.i has no clause for std::invalid_argument, so it raises RuntimeError.
+    is_io = name.startswith("vallis.chem.io.")
+    invalid_argument = "RuntimeError" if is_io else "ValueError"
     tidied: list[str] = []
     in_fields = False
     for line in lines:
@@ -267,7 +282,10 @@ def tidy_swig_docstring(
         if re.match(r"\s*:r?type\b.*::", line):
             continue
         # The exceptions as the %exception blocks of swig/*.i convert them.
-        line = re.sub(r"std::invalid_argument|\bSelectionError\b", "ValueError", line)
+        line = line.replace("std::invalid_argument", invalid_argument)
+        line = re.sub(r"\bSelectionError\b", "ValueError", line)
+        # io's exceptions have the same names in Python.
+        line = re.sub(r"^(\s*:raises )io::(\w+:)", r"\1\2", line)
         line = line.replace("std::out_of_range", out_of_range)
         line = re.sub(r"std::(?:runtime|overflow|logic)_error", "RuntimeError", line)
         line = re.sub(r"^(\s*):raises: (\w+):?", r"\1:raises \2:", line)

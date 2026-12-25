@@ -28,6 +28,7 @@ A source build needs:
 - the OpenEye C++ SDK, for its headers; the libraries come from the
   ``openeye-toolkits`` Python wheel
 - CMake 3.26 or newer
+- Boost headers, for the Maestro reader and writer; no Boost library is linked
 - SWIG 4.4.1 or newer
 - Python 3.11 or newer
 - patchelf, on Linux

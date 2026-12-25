@@ -31,7 +31,7 @@ namespace vallis::chem::io {
 ///     MaestroDesignUnitReader reader("prepared.mae");
 ///     OEBio::OEDesignUnit du;
 ///     while (reader.Read(du)) {
-///         // process du
+///         process(du);
 ///     }
 class MaestroDesignUnitReader {
 public:

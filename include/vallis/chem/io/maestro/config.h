@@ -84,13 +84,25 @@ public:
                  const unsigned int num_threads = detail::default_num_threads())
         : tags_(tags), perception_(perception), num_threads_(num_threads) {}
 
+    /// Sets the parts of a Maestro property key that the data tags carry.
+    ///
+    /// :param tags: ``TAG_*`` flags.
     void SetTags(const Tag tags) { tags_ = tags; }
+    /// :returns: The ``TAG_*`` flags; ``TAG_ALL`` by default.
     [[nodiscard]] Tag GetTags() const { return tags_; }
 
+    /// Sets the perception steps that run on each molecule after it is read.
+    ///
+    /// :param perception: ``PERCEPTION_*`` flags.
     void SetPerception(const Perception perception) { perception_ = perception; }
+    /// :returns: The ``PERCEPTION_*`` flags; ``PERCEPTION_DEFAULT`` by default.
     [[nodiscard]] Perception GetPerception() const { return perception_; }
 
+    /// Sets the number of reader threads.
+    ///
+    /// :param num_threads: With 0 or 1 the reader reads on the calling thread.
     void SetNumThreads(const unsigned int num_threads) { num_threads_ = num_threads; }
+    /// :returns: The number of reader threads; by default 2, or 1 on a single-core machine.
     [[nodiscard]] unsigned int GetNumThreads() const { return num_threads_; }
 
     /// Sets how consecutive CT blocks group into one multi-conformer molecule.
@@ -103,6 +115,7 @@ public:
         }
         conf_test_ = conf_test;
     }
+    /// :returns: The ``oechem::CONF_TEST_*`` constant in use.
     [[nodiscard]] unsigned int GetConfTest() const { return conf_test_; }
 
 private:
@@ -127,13 +140,26 @@ public:
                  const std::string& default_owner = "user") // NOLINT(*-pass-by-value)
         : tags_(tags), mode_(mode), default_owner_(default_owner) {}
 
+    /// Sets the parts of a Maestro property key that the data tags carry.
+    ///
+    /// :param tags: ``TAG_*`` flags.
     void SetTags(const Tag tags) { tags_ = tags; }
+    /// :returns: The ``TAG_*`` flags; ``TAG_ALL`` by default.
     [[nodiscard]] Tag GetTags() const { return tags_; }
 
+    /// Sets whether the writer creates the file or appends to it.
+    ///
+    /// :param mode: ``WRITE_CREATE`` or ``WRITE_APPEND``.
     void SetMode(const WriteMode mode) { mode_ = mode; }
+    /// :returns: The write mode; ``WRITE_CREATE`` by default.
     [[nodiscard]] WriteMode GetMode() const { return mode_; }
 
+    /// Sets the owner for tags that name none. MaestroWriter does not use it yet: it
+    /// writes such tags with the owner ``user``.
+    ///
+    /// :param owner: Owner component of a Maestro property key.
     void SetDefaultOwner(const std::string& owner) { default_owner_ = owner; }
+    /// :returns: The owner set; ``user`` by default.
     [[nodiscard]] const std::string& GetDefaultOwner() const { return default_owner_; }
 
 private:

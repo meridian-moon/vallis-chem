@@ -30,7 +30,7 @@ namespace vallis::chem::io {
 ///     MaestroReader reader("input.mae", config);
 ///     OEChem::OEMol mol;
 ///     while (reader.Read(mol)) {
-///         // process mol
+///         process(mol);
 ///     }
 class MaestroReader {
 public:
