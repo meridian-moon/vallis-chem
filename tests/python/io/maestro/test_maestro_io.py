@@ -402,7 +402,6 @@ def test_plain_import_registers_maestro_format(data_dir):
     assert result.stdout.strip() == "2"
 
 
-
 def _damaged_gzip(data_dir, path, copies):
     """Write ``copies`` copies of multi.mae to ``path`` with a zeroed gzip trailer."""
     with io.read(str(data_dir / "multi.mae")) as reader:
