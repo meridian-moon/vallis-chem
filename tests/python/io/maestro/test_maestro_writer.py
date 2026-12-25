@@ -128,7 +128,6 @@ class TestMaestroWriter:
         for key in data:
             assert " " not in key, f"emitted key contains whitespace: {key!r}"
 
-
     def test_partial_charges_round_trip(self, tmp_path):
         mol = _make_simple_mol()
         charges = [0.375, -0.375]
@@ -145,6 +144,7 @@ class TestMaestroWriter:
             assert atom.GetPartialCharge() == pytest.approx(charge)
             tags = {oechem.OEGetTag(item.GetTag()) for item in atom.GetDataIter()}
             assert "r_m_charge1" not in tags
+
 
 class TestWriteMaestro:
     def test_free_function(self, tmp_path):
