@@ -50,6 +50,7 @@ _NON_BINARY = [
     "_sdk/swig/sequence_in.i", "_sdk/swig/storage_buffer.i",
     "_sdk/swig/arrow_in.i", "_sdk/swig/build_in.i", "_sdk/swig/common_in.i",
     "_sdk/swig/std_optional.i",
+    "io/maestro.py", "_sdk/swig/io_maestro.i",
 ]  # fmt: skip
 # The checker runs from a repository checkout, whose include/ tree, less the
 # headers in cmake/sdk_withheld_headers.txt, is what the vallis_chem_sdk CMake

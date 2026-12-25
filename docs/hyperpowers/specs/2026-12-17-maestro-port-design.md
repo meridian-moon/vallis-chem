@@ -152,8 +152,8 @@ they become snake_case (`SetTags` becomes `set_tags`, `Read` becomes `read`).
 The complete mapping is `2026-12-17-maestro-port-api-map.tsv`, beside this
 spec: one row for every public type, function, enumerator, macro and CMake
 option in oemaestro's headers and `CMakeLists.txt` at `8410083`, every name in
-its Python `__all__`, and the console script and entry point (109 rows). Each
-row has a destination and a disposition: `renamed` (54), `replaced` (16: io's
+its Python `__all__`, and the console script and entry point (113 rows). Each
+row has a destination and a disposition: `renamed` (58), `replaced` (16: io's
 exceptions and status types, existing CMake options, config methods that
 replace constructor arguments), `internal` (26: moved to `detail` and not
 bound in Python), `reused` (2) or `removed` (11, each with its reason). The two

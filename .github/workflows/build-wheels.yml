@@ -49,7 +49,7 @@ jobs:
             git curl unzip gcc gcc-c++ cmake ninja-build \
             gcc-toolset-13-gcc gcc-toolset-13-gcc-c++ \
             python3.11 python3.11-devel \
-            zlib-devel cairo
+            zlib-devel cairo boost-devel
           # The library and Arrow 26 need C++20, which the distro gcc 8 on
           # rockylinux:8 cannot compile. gcc-toolset links the libstdc++ parts
           # newer than the system's statically (libstdc++_nonshared), so the
@@ -259,6 +259,8 @@ jobs:
 
       - name: Install build dependencies
         run: |
+          # maeparser, which the Maestro reader and writer use, needs Boost headers.
+          brew install boost
           pip install --upgrade pip setuptools wheel
           pip install scikit-build-core ninja cmake build delocate swig
 
@@ -444,6 +446,26 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
+
+      - name: Download Boost headers
+        shell: bash
+        run: |
+          # windows-latest (windows-2025) no longer ships Boost under
+          # C:\local\boost_<version>. maeparser uses only header-only
+          # components, so download just the source archive and point
+          # BOOST_ROOT at the extracted tree.
+          BOOST_VERSION=1.86.0
+          BOOST_UNDER=${BOOST_VERSION//./_}
+          ARCHIVE="${RUNNER_TEMP}/boost.7z"
+          EXTRACT="${RUNNER_TEMP}/boost-src"
+          curl -fsSL \
+            "https://archives.boost.io/release/${BOOST_VERSION}/source/boost_${BOOST_UNDER}.7z" \
+            -o "${ARCHIVE}"
+          mkdir -p "${EXTRACT}"
+          7z x -y "-o${EXTRACT}" "${ARCHIVE}" > /dev/null
+          BOOST_ROOT="${EXTRACT}/boost_${BOOST_UNDER}"
+          echo "BOOST_ROOT=${BOOST_ROOT}" >> $GITHUB_ENV
+          echo "Using BOOST_ROOT=${BOOST_ROOT}"
 
       - name: Install build dependencies
         run: |

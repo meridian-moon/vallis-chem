@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work happens in the worktree `.worktrees/maestro-port` on branch `maestro-port`, created from `fingerprint-integration` at the commit `test: check the SDK carries the io and health modules` (the fingerprint plan's Task 9, end of its Stage 2). Task 1 alone runs before that commit exists.
+- Work happens in the worktree `.worktrees/maestro-port` on branch `maestro-port`. Amended 2026-12-23: fingerprint-integration has been merged into `main` and its branch deleted, so the worktree was created from `main` at `f61033c` (which contains the fingerprint Task 9 commit `b845a11`). Task 1 alone ran before that.
 - Every io name used here is the post-Stage-2 name: `io::Source`, `io::Sink`, `io::Reader`, `FormatHandler::Info`/`MakeReader`/`MakeWriter`, `Source::Next`/`TryNext`/`CanResynchronize`/`Position`, `Sink::Write`/`Close`; `read_ok`, `read_end`, `read_error`, `ReadResult`, `ReadStatus`, `FormatInfo`, `Error`, `FileError`, `FormatError` and `oechem::ReaderConfig`/`WriterConfig` keep their names. Paths are post-Stage-2: `include/vallis/chem/io/`, `src/io/`, `swig/io.i`, `python/vallis/chem/io/`, `tests/cpp/io/`, `tests/python/io/`.
 - C++17, CMake >= 3.26, SWIG >= 4.4.1, Python >= 3.11, cmake-openeye v1.3.0, OpenEye linked as shared libraries from the `openeye-toolkits` wheel.
 - All Maestro code compiles into `libvallis_chem` and binds into the existing io extension; no new library or extension.
@@ -37,7 +37,7 @@
 
 ## Grounding
 
-Paths below are on `main` today; Stage 2 of the fingerprint plan moves `MolIO` to `io` (`include/vallis/chem/MolIO/x.h` becomes `include/vallis/chem/io/x.h`, `src/MolIO/` becomes `src/io/`, `swig/MolIO.i` becomes `swig/io.i`, `tests/cpp/MolIO/` becomes `tests/cpp/io/`, `tests/python/MolIO/` becomes `tests/python/io/`) and renames methods to PascalCase. Re-locate each citation by the construct it names.
+Amended 2026-12-23: the fingerprint plan has merged, so the io paths and PascalCase methods are on `main` now and the line numbers below may have shifted. Paths below were written against the old `main`; Stage 2 of the fingerprint plan moved `MolIO` to `io` (`include/vallis/chem/MolIO/x.h` becomes `include/vallis/chem/io/x.h`, `src/MolIO/` becomes `src/io/`, `swig/MolIO.i` becomes `swig/io.i`, `tests/cpp/MolIO/` becomes `tests/cpp/io/`, `tests/python/MolIO/` becomes `tests/python/io/`) and renames methods to PascalCase. Re-locate each citation by the construct it names.
 
 - Built-in handler with header, source class and registration: `include/vallis/chem/MolIO/mmcif_handler.h:1-80` (class shapes, doc comments), `src/MolIO/mmcif_handler.cpp:283-295` (force-link function and `VALLIS_MOLIO_REGISTER_FORMAT`).
 - Force-link declarations and static initializer in the SWIG module: `swig/MolIO.i:165-177`.
@@ -94,14 +94,9 @@ Expected: about 160 C++ and 77 Python rows. A test that fails or errors keeps th
 **Interfaces:**
 - Produces: the worktree, with `main`'s docs (this plan, the spec and the API map) merged in; the vallis-chem baseline with `source` = `vallis-chem`.
 
-- [ ] **Step 1: Check the precondition**
+- [x] **Step 1: Check the precondition** (done in Setup, 2026-12-23: `b845a11` is on `main`)
 
-Run: `git -C /Users/johnss51/Development/cpp/vallis-chem log --format='%h %s' fingerprint-integration | grep -m1 'test: check the SDK carries the io and health modules'`
-Expected: one commit. If there is none, fingerprint Stage 2 is not done: stop and tell your human partner this task waits on it.
-
-- [ ] **Step 2: Create the worktree and merge main's docs**
-
-`git worktree add .worktrees/maestro-port -b maestro-port <that commit>` (outside the sandbox), then in it `git merge --no-edit main`. `main` has only `docs/hyperpowers/` changes since the fingerprint branch point, so the merge has no conflicts; if it does, stop and report.
+- [x] **Step 2: Create the worktree** (done in Setup, 2026-12-23: `git worktree add .worktrees/maestro-port -b maestro-port main`; `main` already contains the fingerprint branch, so no merge is needed)
 
 - [ ] **Step 3: Set up the environment and build**
 
@@ -297,7 +292,7 @@ git commit -m "chore: import oemaestro@8410083 sources unchanged"
 
 - [ ] **Step 1: Update the imported tests to the new names and add the new ones**
 
-Rename uses in the seven test files (namespaces, `detail::` names, `TEST_DATA_DIR` becomes the io test target's data-directory define (`VALLIS_MOLIO_TEST_DATA_DIR` on main, `tests/cpp/MolIO/CMakeLists.txt:52-53`; use its post-Stage-2 name) followed by `"/maestro"`, exception types per the Errors line). Add:
+Rename uses in the seven test files (namespaces, `detail::` names, `TEST_DATA_DIR` becomes the io test target's data-directory define (`VALLIS_IO_TEST_DATA_DIR`, `tests/cpp/io/CMakeLists.txt:54`) followed by `"/maestro"`, exception types per the Errors line). Add:
 
 ```cpp
 TEST(StreamsTest, GzipNameIsCaseInsensitive) {
@@ -439,7 +434,7 @@ git commit -m "feat: add io::MaestroReader, MaestroWriter and MaestroDesignUnitR
 **Interfaces:**
 - Consumes: Task 7's `MaestroReader`, `MaestroWriter`; `maestro::ReaderConfig`, `WriterConfig`; io's `FormatHandler`, `Source`, `Sink`, `ReadResult`, `read_ok`, `read_end`, `read_error`, registration macro.
 - Produces (`vallis::chem::io::builtin`): `class MaestroHandler : public FormatHandler` (`Info()` returns name `"Maestro"`, extensions `{".mae.gz", ".maegz", ".mae"}`, description `"Schrodinger Maestro format"`, read and write true, threaded read and write false; `MakeReader`, `MakeWriter`); `class MaestroSource : public Source` (`Next(OEChem::OEGraphMol&)`, `Next(OEChem::OEMolBase&)`, `TryNext(OEChem::OEMolBase&)`, `CanResynchronize()` false, `Position()` `std::nullopt`); `class MaestroSink : public Sink` (`Write`, `Close` forwarding to `MaestroWriter`).
-- Produces: `void vallis::chem::io::force_link_maestro_handler()`, empty, defined in `maestro_handler.cpp`; `swig/io.i` declares it beside the other built-in force-link functions and calls it from the same static initializer.
+- Produces: `void vallis::chem::io::force_link_maestro_handler()` (the spec's and API map's name; the existing built-ins are named `io_force_link_<format>_handler` at `swig/io.i:176-184`), empty, defined in `maestro_handler.cpp`; `swig/io.i` declares it beside the other built-in force-link functions and calls it from the same static initializer.
 - Behavior: a CT block that fails makes `Next` issue `OESystem::OEThrow.Warning("io: Maestro record %zu in %s could not be read: %s", index, path, message)` (0-based CT-block index) and return false, and false on every later call; `TryNext` returns `read_error(message, false)` and then `read_end()`. Given an `OEMCMolBase`, `Next`/`TryNext` read with grouping (`MaestroReader::Read(OEMol&)`, into the target directly when it is an `OEChem::OEMol`, otherwise into a local `OEMol` then `OECopyMol`); given any other `OEMolBase`, one CT block. Config `std::any`: `maestro::ReaderConfig`/`WriterConfig` as given; `oechem::ReaderConfig` gives `num_threads` (0 keeps the Maestro default) and `conf_test`; `oechem::WriterConfig` is ignored; empty means defaults; any other type warns `"io: Maestro reader received an unexpected config type; using defaults"` (writer: `"io: Maestro writer ..."`) and uses defaults.
 
 **Mirror:** `include/vallis/chem/MolIO/mmcif_handler.h:1-80`, `src/MolIO/mmcif_handler.cpp:283-295`, `swig/MolIO.i:165-177`, `tests/cpp/MolIO/test_mmcif_handler.cpp:135-180`.
@@ -485,7 +480,7 @@ git commit -m "feat: register Maestro as a built-in io format"
 **Interfaces:**
 - Consumes: `scripts/check_exported_symbols.py <library>` (fingerprint Stage 1): exit 1 listing offenders, 0 otherwise.
 
-Unknown: the name of the function in `check_exported_symbols.py` that classifies one demangled symbol, validate by reading the script at the start of this task, before Step 1.
+Resolved 2026-12-23: the classifier is `is_offender(symbol: str) -> bool` (`scripts/check_exported_symbols.py:61`), and the namespace list is the regex `_NAMESPACE` at line 25.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -528,6 +523,8 @@ git commit -m "test: check that maeparser and Boost stay hidden in libvallis_che
 **Interfaces:**
 - Consumes: Tasks 6 to 8's C++ API.
 - Produces (Python, `vallis.chem.io`): `MaestroReader(source, config=None)`, `MaestroWriter(destination, config_or_mode=None)`, `MaestroDesignUnitReader(source, config=None)` (the SWIG classes), `read_maestro(source, mol=None, config=None)` (returns a `MaestroReader` when `mol` is `None`, else `bool`), `write_maestro(destination, mol, config=None) -> bool`, `read_maestro_design_unit(source, du=None, config=None)`; all six in `__all__`. `source` is `str`, `os.PathLike` or `oechem.oeifstream`; `destination` is `str`, `os.PathLike` or `oechem.oeofstream`.
+
+Correction (2026-12-24): at the user's direction (Task 13 review) the writer takes oemaestro's keywords, `MaestroWriter(destination, config=None, mode=None)` (a positional second argument may be a config or a mode; both keywords together raise `TypeError`), replacing `config_or_mode=`, and `MaestroReader` gains oemaestro's idempotent `close()`, backed by a new C++ `MaestroReader::Close()`.
 - Produces (Python, `vallis.chem.io.maestro`): `ReaderConfig`, `WriterConfig`, `TagConverter`, `TAG_NONE`, `TAG_TYPE`, `TAG_OWNER`, `TAG_NAME`, `TAG_ALL`, the eight `PERCEPTION_*`, `WRITE_CREATE`, `WRITE_APPEND`, and `__all__` listing exactly these.
 - In `_io_ext`: `%rename(MaestroReaderConfig)`, `%rename(MaestroWriterConfig)`, `%rename(MaestroTagConverter)` for the three `maestro::` classes; none of the three in `vallis.chem.io.__all__`. `%ignore` the C++ `read_maestro`, `write_maestro`, `read_maestro_design_unit`, move constructors and move assignments.
 - `%pythoncode`: `MaestroReader.__iter__`/`__next__` (each step a new `oechem.OEGraphMol`, or `oechem.OEMol` read through `read(OEMol)` when `get_config().get_conf_test() != CONF_TEST_DEFAULT`; `StopIteration` at end); `MaestroDesignUnitReader.__iter__`/`__next__` (new `oechem.OEDesignUnit` each step); `__enter__`/`__exit__` on `MaestroReader` (exit returns `False`) and `MaestroWriter` (exit calls `close()`, returns `False`). `%pythonprepend` on the three constructors converts an `os.PathLike` first argument with `os.fspath`.
@@ -631,6 +628,8 @@ def test_no_legacy_name_in_shipped_surface():
     # unqualified destination in the map (MaestroReader, MaestroWriter, ReadResult, ReadStatus, default_num_threads, ...)
 ```
 
+Correction (2026-12-23): `test_reused_names_point_at_the_renamed_classes` asserts `hasattr(io.MaestroReader, "get_config")` instead of `try_read`. oemaestro's Python API at `8410083` never had `try_read`, the API map has no Python `try_read` row, and Task 10 leaves `TryRead` unbound (`swig/io_maestro.i`, `%ignore`) because io's `ReadResult` has no Python binding; `read()` raises `FormatError` instead.
+
 In `tests/python/test_sdk.py`:
 
 ```python
@@ -696,7 +695,7 @@ maeparser's `LICENSE` from the fetched v1.3.2 source; Boost's `LICENSE_1_0.txt`.
 
 - [ ] **Step 3: CI**
 
-Add `boost-devel` to the `dnf install` list at `.github/workflows/build-wheels.yml:44-47`; add `brew install boost` to the macOS "Install build dependencies" step (`:210-213`); in the `build-windows` job (`:329`), before its CMake configure, add oemaestro's "Download Boost headers" step (oemaestro `.github/workflows/build-wheels.yml` at `8410083`, lines 353-372: Boost 1.86.0 `.7z` from archives.boost.io, `BOOST_ROOT` into `$GITHUB_ENV`). Windows testing stays deferred; the step only keeps the existing Windows wheel job building.
+Add `boost-devel` to the `dnf install` list at `.github/workflows/build-wheels.yml:46-50` (line numbers amended 2026-12-23); add `brew install boost` to the macOS "Install build dependencies" step (`:243`); in the `build-windows` job (`:385`, its own "Install build dependencies" step at `:419`), before its CMake configure, add oemaestro's "Download Boost headers" step (oemaestro `.github/workflows/build-wheels.yml` at `8410083`, lines 353-372: Boost 1.86.0 `.7z` from archives.boost.io, `BOOST_ROOT` into `$GITHUB_ENV`). Windows testing stays deferred; the step only keeps the existing Windows wheel job building.
 
 - [ ] **Step 4: README, CHANGELOG, BACKLOG**
 
@@ -733,8 +732,7 @@ The workflow runs only on `v*` tags and `workflow_dispatch` (`.github/workflows/
 
 - [ ] **Step 1: Check the preconditions**
 
-Run: `git -C /Users/johnss51/Development/cpp/vallis-chem merge-base --is-ancestor fingerprint-integration main && echo merged`
-Expected: `merged`. If not, fingerprint phase 1 is not on `main`: stop and tell your human partner this task waits on it. Task 13 Step 8's wheel CI run must also have passed; if it has not run, stop here.
+Fingerprint phase 1 is on `main` (checked in Setup, 2026-12-23; the branch has been deleted, so the old `merge-base` command no longer applies). Task 13 Step 8's wheel CI run must have passed; if it has not run, stop here.
 
 - [ ] **Step 2: Merge main into maestro-port and rerun acceptance**
 

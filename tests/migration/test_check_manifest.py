@@ -646,7 +646,7 @@ FINGERPRINT_BASELINES = (
 FINGERPRINT_DISPOSITION = REPO_ROOT / "docs/migration/disposition-fingerprint.tsv"
 
 
-def synthesized_results(tmp_path: Path) -> Path:
+def synthesized_results(tmp_path: Path, disposition: Path, baselines: tuple[Path, ...]) -> Path:
     """Write results in which every replacement test has its baseline outcome.
 
     GoogleTest IDs go to one XML report and pytest node IDs to one report log,
@@ -654,10 +654,12 @@ def synthesized_results(tmp_path: Path) -> Path:
     reads every ``*.xml`` and ``*.jsonl`` whatever its name.
 
     :param tmp_path: Scratch directory.
+    :param disposition: Disposition TSV naming the replacement tests.
+    :param baselines: Baseline TSVs giving the outcomes.
     :returns: The results directory.
     """
-    baseline = check_manifest.read_baseline(FINGERPRINT_BASELINES)
-    rows, problems = check_manifest.read_disposition(FINGERPRINT_DISPOSITION)
+    baseline = check_manifest.read_baseline(baselines)
+    rows, problems = check_manifest.read_disposition(disposition)
     assert problems == []
     cases: list[tuple[str, str, str]] = []
     phases: list[tuple[str, str, str]] = []
@@ -714,7 +716,7 @@ def test_fingerprint_disposition_covers_both_baselines(tmp_path: Path) -> None:
             "--through-stage",
             "7",
             "--results",
-            str(synthesized_results(tmp_path)),
+            str(synthesized_results(tmp_path, FINGERPRINT_DISPOSITION, FINGERPRINT_BASELINES)),
         ]
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -816,6 +818,36 @@ EXPECTED_RENAMES = {
         "AtomPairTest.GeneratedDescriptorsUseCountedStringKeys"
     ),
 }
+
+
+MAESTRO_BASELINES = (
+    REPO_ROOT / "docs/migration/baseline-oemaestro.tsv",
+    REPO_ROOT / "docs/migration/baseline-vallis-chem-maestro-base.tsv",
+)
+MAESTRO_DISPOSITION = REPO_ROOT / "docs/migration/disposition-maestro.tsv"
+
+
+def test_maestro_disposition_covers_both_baselines(tmp_path: Path) -> None:
+    oemaestro, chem = MAESTRO_BASELINES
+    result = run_check(
+        [
+            "--baseline",
+            str(oemaestro),
+            "--baseline",
+            str(chem),
+            "--disposition",
+            str(MAESTRO_DISPOSITION),
+            "--repo",
+            "chem",
+            "--through-stage",
+            "4",
+            "--results",
+            str(synthesized_results(tmp_path, MAESTRO_DISPOSITION, MAESTRO_BASELINES)),
+        ]
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for prefix in ("undisposed", "duplicate", "invalid"):
+        assert prefix not in result.stdout
 
 
 def test_fingerprint_disposition_renames_by_the_api_map() -> None:
