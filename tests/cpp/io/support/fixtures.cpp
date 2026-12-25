@@ -227,6 +227,22 @@ void load_molecule(const std::string& id, OEChem::OEMolBase& mol) {
     ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol)) << path;
 }
 
+void load_with_oechem(const std::string& id, OEChem::OEMolBase& mol) {
+    OEChem::oemolistream ifs;
+    ASSERT_TRUE(ifs.open(fixture_path(id + ".cif.gz")));
+    ASSERT_TRUE(OEChem::OEReadMolecule(ifs, mol));
+}
+
+std::string oechem_text(const OEChem::OEMolBase& mol, unsigned int format) {
+    OEPlatform::oeosstream text;
+    OEChem::oemolostream ofs(&text, false);
+    ofs.SetFormat(format);
+    OEChem::OEGraphMol copy(mol);
+    OEChem::OEWriteMolecule(ofs, copy);
+    ofs.flush();
+    return text.str();
+}
+
 std::vector<PdbRecord> pdb_pairs(const OEChem::OEMolBase& mol) {
     std::vector<PdbRecord> out;
     for (OESystem::OEIter<OEChem::OEPDBDataPair> p = OEChem::OEGetPDBDataPairs(mol); p; ++p)

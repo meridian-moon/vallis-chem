@@ -74,20 +74,26 @@ Structure from_oemol(const OEChem::OEMolBase& mol);
 /// adds header data to the Structure of such a molecule clears that flag. Atoms, bonds,
 /// coordinates and the title stay as they are.
 ///
+/// A block that OEChem's mmCIF reader made has the atom table (`_atom_site`), and OEChem's PDB
+/// writer makes SEQRES, DBREF, SEQADV, HET, SSBOND and LINK records from a block only when it has
+/// one that agrees with its other categories. The new block then has one too, made from the models
+/// of \p s. A block without the table, such as one of to_oemol, stays without it.
+///
 /// Each conformer of a multi-conformer molecule has header data of its own, or none: to_oemol and a
 /// copy of a single-conformer molecule give every conformer a copy, OEChem's PDB reader leaves it
-/// to the molecule. The pairs and the block of each conformer are replaced too, where it has them.
-/// A conformer with neither stays without.
+/// to the molecule. The pairs and the block of each conformer are replaced too, where it has them,
+/// and its own block decides about the atom table. A conformer with neither stays without.
 ///
 /// \p s must describe \p mol: records such as HET, and the MMCIF block, are derived from the atoms
-/// of its first model. Take \p s from from_oemol, and change the atoms of \p mol as the residues
-/// of \p s were changed. Nothing checks this.
+/// of its first model, and the atom table from those of every model. Take \p s from from_oemol, and
+/// change the atoms of \p mol as the residues of \p s were changed. Nothing checks this.
 ///
 /// \param s Source structure.
 /// \param mol A molecule, or a multi-conformer molecule, whose conformers change with it. When
 ///     \p mol is a conformer (OEConfBase), only its own header changes, not that of its parent or
 ///     of the other conformers.
-/// \throws FormatError when the MMCIF block cannot hold a value of \p s; \p mol is then unchanged.
+/// \throws FormatError when the MMCIF block cannot hold a value of \p s, such as a coordinate that
+///     is not finite in the atom table; \p mol is then unchanged.
 void write_header(const Structure& s, OEChem::OEMolBase& mol);
 
 } // namespace vallis::chem::io::structure

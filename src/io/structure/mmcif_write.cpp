@@ -1309,6 +1309,10 @@ bool written_block_has_pdb_pairs(const Structure& s) {
 }
 
 void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms) {
+    write_block(s, out, include_atoms ? BlockContent::FILE : BlockContent::HEADER);
+}
+
+void write_block(const Structure& s, std::ostream& out, BlockContent content) {
     std::ostringstream text;
     const std::string name = printed_block_name(s);
     text << "data_" << name << "\n#\n";
@@ -1349,7 +1353,7 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
                         plain_table("_chem_comp_bond", regenerated_rows(s, "_chem_comp_bond")));
         }
     }
-    if (include_atoms) {
+    if (content != BlockContent::HEADER) {
         print_table(text, plain_table("_atom_type", regenerated_rows(s, "_atom_type")));
         write_atom_site(s, text);
     }
@@ -1358,7 +1362,7 @@ void write_mmcif_block(const Structure& s, std::ostream& out, bool include_atoms
     }
     for (const RawCategory& c : created) print_table(text, raw_table(c));
     write_private(s, header, conn_ids, assembly_gens, text);
-    if (include_atoms) {
+    if (content == BlockContent::FILE) {
         write_segments(s, text);
         write_bonds(s, text);
     } else {

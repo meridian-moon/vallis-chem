@@ -60,6 +60,13 @@ std::vector<std::string> logical_records(const std::string& pdb_text);
 /// PDB pairs and an MMCIF block, any other id from `<data>/<id>.pdb` through OEChem.
 void load_molecule(const std::string& id, OEChem::OEMolBase& mol);
 
+/// \brief The first molecule OEChem itself reads from `<data>/mmcif/<id>.cif.gz`: an MMCIF block
+/// with the atom table of the file, and no PDB pairs.
+void load_with_oechem(const std::string& id, OEChem::OEMolBase& mol);
+
+/// \brief The text OEChem writes for a copy of \p mol, since OEWriteMolecule may change it.
+std::string oechem_text(const OEChem::OEMolBase& mol, unsigned int format);
+
 /// \brief The PDB data pairs of \p mol, COMPND split as in a file.
 std::vector<std::pair<std::string, std::string>> pdb_pairs(const OEChem::OEMolBase& mol);
 

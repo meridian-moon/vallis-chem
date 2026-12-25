@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iomanip>
 #include <map>
 #include <optional>
 #include <set>
@@ -36,6 +37,8 @@ using vallis::chem::hierarchy::ResidueRenumbering;
 using vallis::chem::hierarchy::ResidueTable;
 using vallis::chem::io::test::fixture_path;
 using vallis::chem::io::test::load_molecule;
+using vallis::chem::io::test::load_with_oechem;
+using vallis::chem::io::test::oechem_text;
 using vallis::chem::io::test::pdb_pairs_tagged;
 
 // --- molecules -------------------------------------------------------------------------------
@@ -1026,6 +1029,48 @@ TEST(StructureRenumber, NoOldNumberComesBackFromTheMmcifBlock) {
     drop_branches(again);
     drop_branches(s);
     expect_equal(s, again, "2rh1");
+}
+
+TEST(StructureRenumber, PdbFileOfAMoleculeOpenEyeReadFromMmcif) {
+    // OEChem's PDB writer makes these records from the MMCIF block, by its atom table.
+    constexpr int SHIFT = 1000;
+    struct Columns {
+        std::string record;
+        std::vector<std::size_t> numbers; // 0-based starts of the four-column residue numbers
+    };
+    const std::vector<Columns> families = {{"SEQRES", {}},       {"DBREF ", {14, 20}},
+                                           {"SEQADV", {18}},     {"HET   ", {13}},
+                                           {"SSBOND", {17, 31}}, {"LINK  ", {22, 52}}};
+    for (const std::string id : {"1l63", "2rh1"}) {
+        SCOPED_TRACE(id);
+        OEChem::OEGraphMol mol;
+        load_with_oechem(id, mol);
+        Structure s = from_oemol(mol);
+        const std::string before = oechem_text(mol, OEChem::OEFormat::PDB);
+        EXPECT_EQ(text_of(renumber_residues(s, shifted(mol, SHIFT))), "");
+        renumber_atoms(mol, SHIFT);
+        write_header(s, mol);
+        const std::string after = oechem_text(mol, OEChem::OEFormat::PDB);
+        for (const Columns& family : families) {
+            SCOPED_TRACE(family.record);
+            const auto lines_of = [&family](const std::string& text, int shift) {
+                std::vector<std::string> out;
+                std::istringstream lines(text);
+                for (std::string line; std::getline(lines, line);) {
+                    if (!line.starts_with(family.record)) continue;
+                    for (const std::size_t at : family.numbers) {
+                        const int number = std::stoi(line.substr(at, 4)) + shift;
+                        std::ostringstream field;
+                        field << std::setw(4) << number;
+                        line.replace(at, 4, field.str());
+                    }
+                    out.push_back(line);
+                }
+                return out;
+            };
+            EXPECT_EQ(lines_of(after, 0), lines_of(before, SHIFT));
+        }
+    }
 }
 
 TEST(StructureRenumber, DropKeepsTheMmcifMetadata) {

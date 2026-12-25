@@ -104,7 +104,7 @@ class _PluginHandler:
     :param description: Short description of the format.
     :param reader_factory: Callable(path) -> iterable of oechem molecules
         (any type; not required to be OEGraphMol), or None.
-    :param writer_factory: Callable(path) -> context manager with add(mol), or None.
+    :param writer_factory: Callable(path) -> context manager with append(mol), or None.
     """
 
     def __init__(self, name, extensions, description="",
@@ -198,7 +198,7 @@ def register_handler(name, extensions, description="",
     :param reader_factory: Callable(path) -> iterable of oechem molecules
         (any type; the iterable is returned to the caller as-is and is not
         required to expose as_type/read_into), or None.
-    :param writer_factory: Callable(path) -> context manager with add(mol), or None.
+    :param writer_factory: Callable(path) -> context manager with append(mol), or None.
     """
     _plugin_registry.register(_PluginHandler(
         name=name,
@@ -250,7 +250,7 @@ def write(path, config=None):
     :param path: Path to write to.
     :param config: Optional :class:`WriterConfig` for OEChem-native formats.
         Plugin handlers are opened by path alone and do not receive it.
-    :returns: A context manager with an ``add(mol)`` method.
+    :returns: A context manager with an ``append(mol)`` method.
     :raises FormatError: For a table path; use :func:`write_table`.
     """
     path = str(path)

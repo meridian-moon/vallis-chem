@@ -434,6 +434,10 @@ public:
     /// wrote.
     std::map<std::string, std::string> SeqresNames() const;
 
+    /// \brief True when the block has an `_atom_site` table, as one from OEChem's mmCIF reader
+    /// does.
+    bool HasAtomTable() const;
+
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
