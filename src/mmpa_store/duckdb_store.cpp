@@ -1704,23 +1704,41 @@ std::string build_rule_environment_statistics_query(bool filter_property) {
     return sql.str();
 }
 
+// A nullable statistics column, selected as its "is not null" flag followed by
+// its coalesced value.
+template <typename Row>
+std::optional<double> read_nullable_double(const Row& row, duckdb::idx_t flag_column) {
+    if (!row.template GetValue<bool>(flag_column)) {
+        return std::nullopt;
+    }
+    return row.template GetValue<double>(flag_column + 1);
+}
+
 template <typename Row>
 RuleEnvironmentStatistics read_rule_environment_statistics_row(const Row& row) {
-    return RuleEnvironmentStatistics(
-        row.template GetValue<std::uint64_t>(0), row.template GetValue<std::string>(1),
-        row.template GetValue<std::string>(2), row.template GetValue<std::string>(3),
-        static_cast<unsigned int>(row.template GetValue<int>(4)),
-        row.template GetValue<std::string>(5), row.template GetValue<std::string>(6),
-        row.template GetValue<std::string>(7), row.template GetValue<std::uint32_t>(8),
-        row.template GetValue<double>(9), row.template GetValue<bool>(10),
-        row.template GetValue<double>(11), row.template GetValue<bool>(12),
-        row.template GetValue<double>(13), row.template GetValue<bool>(14),
-        row.template GetValue<double>(15), row.template GetValue<double>(16),
-        row.template GetValue<double>(17), row.template GetValue<double>(18),
-        row.template GetValue<double>(19), row.template GetValue<double>(20),
-        row.template GetValue<bool>(21), row.template GetValue<double>(22),
-        row.template GetValue<bool>(23), row.template GetValue<double>(24),
-        row.template GetValue<std::string>(25));
+    DeltaStatistics statistics;
+    statistics.count = row.template GetValue<std::uint32_t>(8);
+    statistics.avg = row.template GetValue<double>(9);
+    statistics.std = read_nullable_double(row, 10);
+    statistics.kurtosis = read_nullable_double(row, 12);
+    statistics.skewness = read_nullable_double(row, 14);
+    statistics.min = row.template GetValue<double>(16);
+    statistics.q1 = row.template GetValue<double>(17);
+    statistics.median = row.template GetValue<double>(18);
+    statistics.q3 = row.template GetValue<double>(19);
+    statistics.max = row.template GetValue<double>(20);
+    statistics.paired_t = read_nullable_double(row, 21);
+    statistics.p_value = read_nullable_double(row, 23);
+    return {row.template GetValue<std::uint64_t>(0),
+            row.template GetValue<std::string>(1),
+            row.template GetValue<std::string>(2),
+            row.template GetValue<std::string>(3),
+            static_cast<unsigned int>(row.template GetValue<int>(4)),
+            row.template GetValue<std::string>(5),
+            row.template GetValue<std::string>(6),
+            row.template GetValue<std::string>(7),
+            statistics,
+            row.template GetValue<std::string>(25)};
 }
 
 std::vector<RuleEnvironmentStatistics> collect_rule_environment_statistics(

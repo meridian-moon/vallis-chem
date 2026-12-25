@@ -6,7 +6,7 @@ test inputs, so the port can drop the Python copy without changing a number.
 It is read by ``DeltaStatistics.MatchesOemmpaPythonReference`` in
 ``tests/cpp/mmpa/test_delta_statistics.cpp``.
 
-Each row is one list of property deltas, from four sources:
+Each row is one list of property deltas, from five sources:
 
 - ``mmpa_smiles``: every transform of ``tests/data/mmpa/mmpa_smiles.smi`` with
   the properties in ``tests/data/mmpa/mmpa_properties.csv``;
@@ -16,7 +16,9 @@ Each row is one list of property deltas, from four sources:
   ``test_statistics_parity.py`` builds from ``tests/data/mmpdb/test_data.*``,
   the inputs on which oemmpa already compared its C++ and Python statistics;
 - ``parity_fixture``: every transform of ``surechembl_mmp_fixture.smi`` with
-  the synthetic pIC50 that oemmpa's DuckDB golden tables were built with.
+  the synthetic pIC50 that oemmpa's DuckDB golden tables were built with;
+- ``synthetic``: unsorted lists of 5 to 9 deltas, because oemmpa's inputs have
+  no list of 5 or 9 and so never reach the quartiles' ``n % 4 == 1`` branch.
 
 A list that an earlier source already produced is written once. Values and
 every output field are written with ``repr``, so each parses back to the same
@@ -119,6 +121,18 @@ def _parity_fixture_lists() -> Iterator[list[float]]:
     yield from _transform_delta_lists(analyzer, ["pIC50"])
 
 
+# Unsorted, both signs, and tenths so the sums are inexact. No prefix is
+# symmetric about its mean: a symmetric list's skewness is rounding noise,
+# which no relative tolerance can compare.
+SYNTHETIC_DELTAS = (0.3, -1.2, 0.7, 2.1, -0.4, 0.9, 1.6, -0.8, 0.2)
+
+
+def _synthetic_lists() -> Iterator[list[float]]:
+    # One prefix per length covers every residue of the length modulo four.
+    for count in range(5, len(SYNTHETIC_DELTAS) + 1):
+        yield list(SYNTHETIC_DELTAS[:count])
+
+
 def _format(value) -> str:
     return "None" if value is None else repr(value)
 
@@ -141,6 +155,7 @@ def generate(oemmpa_root: Path, output: Path) -> int:
         ("test_analytics", _test_analytics_lists),
         ("statistics_parity", _statistics_parity_lists),
         ("parity_fixture", _parity_fixture_lists),
+        ("synthetic", _synthetic_lists),
     )
     seen: set[tuple[float, ...]] = set()
     rows = []

@@ -2,22 +2,27 @@
 #define VALLIS_MMPA_RULE_ENVIRONMENT_STATISTICS_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
+
+#include "vallis/chem/mmpa/delta_statistics.h"
+#include "vallis/chem/mmpa/kramer.h"
 
 namespace vallis::chem::mmpa {
 
+/// \brief A stored rule environment's property-delta statistics.
+///
+/// The statistics are held as the DeltaStatistics summarize_deltas computed,
+/// so the getters cannot drift from its fields; an undefined field reads as
+/// zero through its getter, and its Has method says whether it is set.
 class RuleEnvironmentStatistics {
 public:
     RuleEnvironmentStatistics() = default;
-    RuleEnvironmentStatistics(std::uint64_t rule_environment_id, const std::string& property_name,
-                              const std::string& from_smiles, const std::string& to_smiles,
-                              unsigned int radius, const std::string& smarts,
-                              const std::string& pseudo_smiles, const std::string& parent_smarts,
-                              std::uint32_t count, double avg, bool has_std, double std_value,
-                              bool has_kurtosis, double kurtosis, bool has_skewness,
-                              double skewness, double min, double q1, double median, double q3,
-                              double max, bool has_paired_t, double paired_t, bool has_p_value,
-                              double p_value, const std::string& environment_smirks);
+    RuleEnvironmentStatistics(std::uint64_t rule_environment_id, std::string property_name,
+                              std::string from_smiles, std::string to_smiles, unsigned int radius,
+                              std::string smarts, std::string pseudo_smiles,
+                              std::string parent_smarts, const DeltaStatistics& statistics,
+                              std::string environment_smirks);
 
     std::uint64_t GetRuleEnvironmentId() const;
     const std::string& GetPropertyName() const;
@@ -49,6 +54,10 @@ public:
     // rule_environment (empty for non-WizePairZ). NOT an applicable transform.
     const std::string& GetEnvironmentSmirks() const;
 
+    /// Kramer uncertainty statistics; set only by annotate_kramer_statistics
+    /// with an ExperimentalUncertainty that covers the property.
+    std::optional<KramerResult> kramer;
+
 private:
     std::uint64_t rule_environment_id_ = 0;
     std::string property_name_;
@@ -59,23 +68,7 @@ private:
     std::string smarts_;
     std::string pseudo_smiles_;
     std::string parent_smarts_;
-    std::uint32_t count_ = 0;
-    double avg_ = 0.0;
-    bool has_std_ = false;
-    double std_ = 0.0;
-    bool has_kurtosis_ = false;
-    double kurtosis_ = 0.0;
-    bool has_skewness_ = false;
-    double skewness_ = 0.0;
-    double min_ = 0.0;
-    double q1_ = 0.0;
-    double median_ = 0.0;
-    double q3_ = 0.0;
-    double max_ = 0.0;
-    bool has_paired_t_ = false;
-    double paired_t_ = 0.0;
-    bool has_p_value_ = false;
-    double p_value_ = 0.0;
+    DeltaStatistics statistics_;
     std::string environment_smirks_;
 };
 

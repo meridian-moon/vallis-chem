@@ -466,6 +466,7 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/fragmentation_settings.cpp
     src/mmpa/fragmentation_strategy.cpp
     src/mmpa/fragmenter.cpp
+    src/mmpa/kramer.cpp
     src/mmpa/load_report.cpp
     src/mmpa/matched_pair.cpp
     src/mmpa/mcs_common.cpp
@@ -483,6 +484,7 @@ set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/statistics.cpp
     src/mmpa/transform.cpp
     src/mmpa/transform_application.cpp
+    src/mmpa/uncertainty.cpp
     src/mmpa/wize_pair_z_method.cpp
 )
 

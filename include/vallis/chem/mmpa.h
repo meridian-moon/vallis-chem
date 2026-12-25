@@ -46,6 +46,7 @@
 #include "vallis/chem/mmpa/fragmentation_settings.h"
 #include "vallis/chem/mmpa/fragmentation_strategy.h"
 #include "vallis/chem/mmpa/fragmenter.h"
+#include "vallis/chem/mmpa/kramer.h"
 #include "vallis/chem/mmpa/load_report.h"
 #include "vallis/chem/mmpa/matched_pair.h"
 #include "vallis/chem/mmpa/memory_index.h"
@@ -61,6 +62,7 @@
 #include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/transform.h"
 #include "vallis/chem/mmpa/transform_application.h"
+#include "vallis/chem/mmpa/uncertainty.h"
 #include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #endif // VALLIS_MMPA_H

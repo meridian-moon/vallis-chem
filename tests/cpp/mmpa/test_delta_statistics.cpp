@@ -134,6 +134,7 @@ TEST(DeltaStatistics, MatchesOemmpaPythonReference) {
     double worst = 0.0;
     std::size_t rows_with_spread = 0;
     std::size_t rows_with_shape = 0;
+    std::size_t rows_interpolating_quartiles = 0;
     for (const ReferenceRow& row : rows) {
         SCOPED_TRACE(row.source + " [" + row.values_text + "]");
         const mmpa::DeltaStatistics statistics = mmpa::summarize_deltas(row.values);
@@ -157,10 +158,13 @@ TEST(DeltaStatistics, MatchesOemmpaPythonReference) {
         }
         rows_with_spread += statistics.std.has_value() ? 1 : 0;
         rows_with_shape += statistics.kurtosis.has_value() ? 1 : 0;
+        rows_interpolating_quartiles += row.count > 1 && row.count % 4 == 1 ? 1 : 0;
     }
     // The reference must reach the moments, not just single-delta rows.
     EXPECT_GT(rows_with_spread, 0U);
     EXPECT_GT(rows_with_shape, 0U);
+    // Nor skip the quartiles' n % 4 == 1 branch, which needs 5, 9, ... deltas.
+    EXPECT_GT(rows_interpolating_quartiles, 0U);
     RecordProperty("max_relative_difference", std::to_string(worst));
     std::cout << "[ reference ] " << rows.size() << " rows, max relative difference " << worst
               << '\n';

@@ -6,7 +6,10 @@
 #include <string>
 #include <vector>
 
+#include "vallis/chem/mmpa/delta_statistics.h"
+#include "vallis/chem/mmpa/kramer.h"
 #include "vallis/chem/mmpa/transform.h"
+#include "vallis/chem/mmpa/uncertainty.h"
 
 namespace vallis::chem::mmpa {
 
@@ -32,6 +35,48 @@ double regularized_incomplete_beta(double a, double b, double x);
 ///     ``degrees_of_freedom`` is not positive.
 double two_sided_t_p_value(double t_statistic, double degrees_of_freedom);
 
+/// \brief Student's t cumulative distribution function.
+///
+/// Equivalent to ``scipy.stats.t.cdf(t, df)``, from regularized_incomplete_beta.
+///
+/// \param t Point to evaluate at.
+/// \param degrees_of_freedom Degrees of freedom, positive; infinity gives
+///     normal_cdf.
+/// \returns P(T <= t).
+/// \throws std::invalid_argument When ``degrees_of_freedom`` is not positive.
+double student_t_cdf(double t, double degrees_of_freedom);
+
+/// \brief Student's t quantile function.
+///
+/// Equivalent to ``scipy.stats.t.ppf(p, df)``: student_t_cdf inverted by
+/// safeguarded Newton-bisection to a relative error of 1e-13.
+///
+/// \param p Probability, in (0, 1).
+/// \param degrees_of_freedom Degrees of freedom, positive; infinity gives
+///     normal_quantile.
+/// \returns The t with student_t_cdf(t) == p.
+/// \throws std::invalid_argument When ``p`` is outside (0, 1) or NaN, or
+///     ``degrees_of_freedom`` is not positive.
+double student_t_quantile(double p, double degrees_of_freedom);
+
+/// \brief Standard normal cumulative distribution function.
+///
+/// Equivalent to ``scipy.stats.norm.cdf(z)``, from std::erfc.
+///
+/// \param z Point to evaluate at.
+/// \returns P(Z <= z).
+double normal_cdf(double z);
+
+/// \brief Standard normal quantile function.
+///
+/// Equivalent to ``scipy.stats.norm.ppf(p)``: normal_cdf inverted by
+/// safeguarded Newton-bisection to a relative error of 1e-13.
+///
+/// \param p Probability, in (0, 1).
+/// \returns The z with normal_cdf(z) == p.
+/// \throws std::invalid_argument When ``p`` is outside (0, 1) or NaN.
+double normal_quantile(double p);
+
 /// \brief Statistic a predicted property delta is read from.
 ///
 /// oemmpa's ``"mean"`` is an alias of ``"avg"``; Python accepts it and
@@ -44,24 +89,15 @@ enum class Aggregation {
 /// \brief Property-delta statistics of one transform.
 ///
 /// The statistics fields are summarize_deltas' over the transform's pairs that
-/// carry the property, under the same names as DeltaStatistics.
-struct TransformStatistics {
+/// carry the property, inherited from DeltaStatistics so the two cannot drift.
+struct TransformStatistics : DeltaStatistics {
     /// Transform SMIRKS, ``from>>to``.
     std::string transform;
     /// Property the deltas are of.
     std::string property_name;
-    std::uint32_t count = 0;
-    double avg = 0.0;
-    std::optional<double> std;
-    std::optional<double> kurtosis;
-    std::optional<double> skewness;
-    double min = 0.0;
-    double q1 = 0.0;
-    double median = 0.0;
-    double q3 = 0.0;
-    double max = 0.0;
-    std::optional<double> paired_t;
-    std::optional<double> p_value;
+    /// Kramer uncertainty statistics; set only by an overlay with an
+    /// ExperimentalUncertainty that covers ``property_name``.
+    std::optional<KramerResult> kramer;
 
     /// \brief The predicted delta under an aggregation.
     ///
@@ -79,6 +115,8 @@ struct Prediction {
     std::uint32_t count = 0;
     std::optional<double> std;
     std::optional<double> p_value;
+    /// The row's Kramer statistics, when it has them.
+    std::optional<KramerResult> kramer;
 };
 
 /// \brief Property-delta statistics for each transform.
@@ -95,12 +133,33 @@ std::vector<TransformStatistics> compute_transform_statistics(
     const std::vector<Transform>& transforms, const std::string& property_name,
     unsigned int min_count = 1);
 
+/// \brief Property-delta statistics for each transform, with Kramer
+/// uncertainty statistics.
+///
+/// The rows of the overload without an uncertainty, passed through
+/// annotate_kramer_statistics.
+///
+/// \param transforms Transforms with their pairs, in any order.
+/// \param property_name Property to aggregate.
+/// \param min_count Fewest deltas a transform needs to get a row.
+/// \param uncertainty Experimental uncertainty; must cover ``property_name``.
+/// \param config Overlay settings.
+/// \returns One row per transform with at least ``min_count`` deltas, sorted
+///     by transform SMIRKS, each with ``kramer`` set.
+/// \throws std::invalid_argument When ``min_count`` is zero, ``config`` is
+///     invalid, or ``uncertainty`` does not cover ``property_name``.
+std::vector<TransformStatistics> compute_transform_statistics(
+    const std::vector<Transform>& transforms, const std::string& property_name,
+    unsigned int min_count, const ExperimentalUncertainty& uncertainty,
+    const KramerConfig& config = {});
+
 /// \brief Predict a property delta for a transform from its statistics.
 ///
 /// \param statistics Rows from compute_transform_statistics.
 /// \param transform_smirks Transform to predict, ``from>>to``.
 /// \param aggregation Statistic the prediction reads.
-/// \returns The prediction, with the row's count, std and p-value.
+/// \returns The prediction, with the row's count, std, p-value and Kramer
+///     statistics.
 /// \throws std::out_of_range When no row has ``transform_smirks``; the
 ///     message is the SMIRKS.
 Prediction predict_transform_delta(const std::vector<TransformStatistics>& statistics,

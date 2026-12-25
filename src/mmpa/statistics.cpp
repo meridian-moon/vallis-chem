@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -90,6 +91,132 @@ double two_sided_t_p_value(double t, double df) {
     return regularized_incomplete_beta(df / 2.0, 0.5, x);
 }
 
+namespace {
+
+void require_probability(double p) {
+    if (!(p > 0.0 && p < 1.0)) {
+        throw std::invalid_argument("p must be in (0, 1)");
+    }
+}
+
+void require_degrees_of_freedom(double degrees_of_freedom) {
+    if (!(degrees_of_freedom > 0.0)) {
+        throw std::invalid_argument("degrees_of_freedom must be positive");
+    }
+}
+
+// P(T > t) for t >= 0, which is I_x(df/2, 1/2) / 2 with x = df/(df + t^2).
+// Near t = 0, x is close to one and 1 - x loses digits, so there the
+// complement I_y(1/2, df/2) is evaluated with y = t^2/(df + t^2) formed
+// directly; each branch keeps the incomplete beta in its continued-fraction
+// region, which keeps the tail relatively accurate for the quantile search.
+double student_t_upper_tail(double t, double degrees_of_freedom) {
+    const double a = degrees_of_freedom / 2.0;
+    const double t_squared = t * t;
+    const double denominator = degrees_of_freedom + t_squared;
+    const double x = degrees_of_freedom / denominator;
+    if (x < (a + 1.0) / (a + 2.5)) {
+        return 0.5 * regularized_incomplete_beta(a, 0.5, x);
+    }
+    return 0.5 * (1.0 - regularized_incomplete_beta(0.5, a, t_squared / denominator));
+}
+
+double student_t_density(double t, double degrees_of_freedom) {
+    const double half_shape = (degrees_of_freedom + 1.0) / 2.0;
+    return std::exp(std::lgamma(half_shape) - std::lgamma(degrees_of_freedom / 2.0) -
+                    0.5 * std::log(degrees_of_freedom * std::numbers::pi) -
+                    half_shape * std::log1p(t * t / degrees_of_freedom));
+}
+
+// P(Z > z).
+double normal_upper_tail(double z) { return 0.5 * std::erfc(z / std::numbers::sqrt2); }
+
+double normal_density(double z) {
+    return std::exp(-0.5 * z * z) / std::sqrt(2.0 * std::numbers::pi);
+}
+
+// The x >= 0 with upper_tail(x) == q, for q in (0, 0.5) and an upper tail
+// that falls from 0.5 at x = 0. Safeguarded Newton-bisection: a bracket is
+// found by doubling, then each Newton step that would leave the bracket is
+// replaced by bisection, until a step moves x by at most 1e-13 relative.
+// Working in the upper tail keeps q exact for p near one (1 - p is exact
+// there) and the tail relatively accurate far from the centre.
+template <typename UpperTail, typename Density>
+double invert_upper_tail(double q, const UpperTail& upper_tail, const Density& density) {
+    const double RELATIVE_TOLERANCE = 1e-13;
+    const int MAX_ITERATIONS = 500;
+    double low = 0.0;
+    double high = 1.0;
+    while (upper_tail(high) > q) {
+        low = high;
+        high *= 2.0;
+    }
+    double x = 0.5 * (low + high);
+    for (int iteration = 0; iteration < MAX_ITERATIONS; ++iteration) {
+        const double excess = upper_tail(x) - q;
+        if (excess == 0.0) {
+            return x;
+        }
+        if (excess > 0.0) {
+            low = x;
+        } else {
+            high = x;
+        }
+        double next = x + excess / density(x);
+        if (!(next > low && next < high)) {
+            next = 0.5 * (low + high);
+        }
+        if (std::fabs(next - x) <= RELATIVE_TOLERANCE * std::fabs(next)) {
+            return next;
+        }
+        x = next;
+    }
+    return x;
+}
+
+// A quantile of a distribution symmetric about zero, from its upper tail.
+template <typename UpperTail, typename Density>
+double symmetric_quantile(double p, const UpperTail& upper_tail, const Density& density) {
+    if (p == 0.5) {
+        return 0.0;
+    }
+    if (p < 0.5) {
+        return -invert_upper_tail(p, upper_tail, density);
+    }
+    return invert_upper_tail(1.0 - p, upper_tail, density);
+}
+
+} // namespace
+
+double student_t_cdf(double t, double degrees_of_freedom) {
+    require_degrees_of_freedom(degrees_of_freedom);
+    if (std::isinf(degrees_of_freedom)) {
+        return normal_cdf(t);
+    }
+    if (t < 0.0) {
+        return student_t_upper_tail(-t, degrees_of_freedom);
+    }
+    return 1.0 - student_t_upper_tail(t, degrees_of_freedom);
+}
+
+double student_t_quantile(double p, double degrees_of_freedom) {
+    require_probability(p);
+    require_degrees_of_freedom(degrees_of_freedom);
+    if (std::isinf(degrees_of_freedom)) {
+        return normal_quantile(p);
+    }
+    return symmetric_quantile(
+        p, [=](double t) { return student_t_upper_tail(t, degrees_of_freedom); },
+        [=](double t) { return student_t_density(t, degrees_of_freedom); });
+}
+
+double normal_cdf(double z) { return normal_upper_tail(-z); }
+
+double normal_quantile(double p) {
+    require_probability(p);
+    return symmetric_quantile(p, normal_upper_tail, normal_density);
+}
+
 double TransformStatistics::PredictedDelta(Aggregation aggregation) const {
     switch (aggregation) {
         case Aggregation::AVG:
@@ -119,22 +246,11 @@ std::vector<TransformStatistics> compute_transform_statistics(
         if (deltas.size() < min_count) {
             continue;
         }
-        const DeltaStatistics statistics = summarize_deltas(std::move(deltas));
         rows.push_back(TransformStatistics{
-            .transform = transform.GetTransformSmiles(),
-            .property_name = property_name,
-            .count = statistics.count,
-            .avg = statistics.avg,
-            .std = statistics.std,
-            .kurtosis = statistics.kurtosis,
-            .skewness = statistics.skewness,
-            .min = statistics.min,
-            .q1 = statistics.q1,
-            .median = statistics.median,
-            .q3 = statistics.q3,
-            .max = statistics.max,
-            .paired_t = statistics.paired_t,
-            .p_value = statistics.p_value,
+            {summarize_deltas(std::move(deltas))},
+            transform.GetTransformSmiles(),
+            property_name,
+            std::nullopt,
         });
     }
 
@@ -142,6 +258,19 @@ std::vector<TransformStatistics> compute_transform_statistics(
         return lhs.transform < rhs.transform;
     });
     return rows;
+}
+
+std::vector<TransformStatistics> compute_transform_statistics(
+    const std::vector<Transform>& transforms, const std::string& property_name,
+    unsigned int min_count, const ExperimentalUncertainty& uncertainty,
+    const KramerConfig& config) {
+    config.Validate();
+    if (!uncertainty.Has(property_name)) {
+        throw std::invalid_argument("no experimental uncertainty supplied for property '" +
+                                    property_name + "'");
+    }
+    return annotate_kramer_statistics(
+        compute_transform_statistics(transforms, property_name, min_count), uncertainty, config);
 }
 
 Prediction predict_transform_delta(const std::vector<TransformStatistics>& statistics,
@@ -160,6 +289,7 @@ Prediction predict_transform_delta(const std::vector<TransformStatistics>& stati
         .count = row->count,
         .std = row->std,
         .p_value = row->p_value,
+        .kramer = row->kramer,
     };
 }
 

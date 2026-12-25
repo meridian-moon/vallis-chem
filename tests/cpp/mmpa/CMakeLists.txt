@@ -7,6 +7,8 @@ add_executable(vallis_chem_mmpa_tests
     test_pair_scoring.cpp
     test_statistics.cpp
     test_delta_statistics.cpp
+    test_quantiles.cpp
+    test_kramer.cpp
     test_query_options.cpp
     test_fragmentation_strategy.cpp
     test_fragmenter.cpp

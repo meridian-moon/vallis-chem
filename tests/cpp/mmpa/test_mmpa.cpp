@@ -24,5 +24,15 @@ static_assert(std::is_same_v<decltype(summarize_deltas(std::vector<double>{})), 
 static_assert(std::is_same_v<decltype(compute_transform_statistics(std::vector<Transform>{}, "")),
                              std::vector<TransformStatistics>>);
 static_assert(std::is_same_v<decltype(predict_transform_delta({}, "")), Prediction>);
+static_assert(std::is_base_of_v<DeltaStatistics, TransformStatistics>);
+
+// And the Kramer overlay, for both statistics rows.
+static_assert(std::is_same_v<decltype(annotate_kramer_statistics(std::vector<TransformStatistics>{},
+                                                                 ExperimentalUncertainty{})),
+                             std::vector<TransformStatistics>>);
+static_assert(
+    std::is_same_v<decltype(annotate_kramer_statistics(std::vector<RuleEnvironmentStatistics>{},
+                                                       ExperimentalUncertainty{})),
+                   std::vector<RuleEnvironmentStatistics>>);
 
 } // namespace vallis::chem::mmpa::test
