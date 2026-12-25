@@ -6,6 +6,7 @@ add_executable(vallis_chem_mmpa_tests
     test_data_objects.cpp
     test_pair_scoring.cpp
     test_statistics.cpp
+    test_delta_statistics.cpp
     test_query_options.cpp
     test_fragmentation_strategy.cpp
     test_fragmenter.cpp
@@ -33,6 +34,7 @@ target_include_directories(vallis_chem_mmpa_tests
 
 target_compile_definitions(vallis_chem_mmpa_tests
     PRIVATE
+        VALLIS_MMPA_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data/mmpa"
         $<$<PLATFORM_ID:Windows>:NOGDI>
 )
 

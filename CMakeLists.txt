@@ -457,6 +457,7 @@ set(VALLIS_CHEM_desalt_SOURCES
 set(VALLIS_CHEM_mmpa_SOURCES
     src/mmpa/analyzer.cpp
     src/mmpa/database_summary.cpp
+    src/mmpa/delta_statistics.cpp
     src/mmpa/dmcss_method.cpp
     src/mmpa/environment_fingerprint.cpp
     src/mmpa/fragment_smiles.cpp

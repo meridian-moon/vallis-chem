@@ -25,6 +25,7 @@ target_include_directories(vallis_chem_mmpa_store_tests
 )
 target_compile_definitions(vallis_chem_mmpa_store_tests
     PRIVATE
+        VALLIS_MMPA_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data/mmpa"
         $<$<PLATFORM_ID:Windows>:NOGDI>
 )
 vallis_link_duckdb_private(vallis_chem_mmpa_store_tests)

@@ -36,6 +36,7 @@
 #include "vallis/chem/mmpa/analysis_method.h"
 #include "vallis/chem/mmpa/analyzer.h"
 #include "vallis/chem/mmpa/database_summary.h"
+#include "vallis/chem/mmpa/delta_statistics.h"
 #include "vallis/chem/mmpa/dmcss_method.h"
 #include "vallis/chem/mmpa/environment_fingerprint.h"
 #include "vallis/chem/mmpa/error.h"

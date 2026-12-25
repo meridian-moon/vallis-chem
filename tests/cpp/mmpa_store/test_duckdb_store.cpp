@@ -9,6 +9,7 @@
 #include "vallis/chem/mmpa/query_options.h"
 #include "vallis/chem/mmpa/rule_environment_statistics.h"
 #include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #include <duckdb.hpp>
@@ -4890,6 +4891,56 @@ TEST(DuckDBStore, SchemaColumnKeepsOemmpaName) {
             DuckDBStore::SCHEMA_VERSION);
     }
     std::filesystem::remove(path);
+}
+
+// The parity fixture (the public SureChEMBL extract the golden tables are
+// built from) with the golden's synthetic pIC50. A rule's radius-0 environment
+// holds every pair of the rule, so its statistics are the transform-level ones
+// compute_transform_statistics derives from the analyzer directly.
+TEST(TransformStatistics, ComputeMatchesStoreStatistics) {
+    Analyzer analyzer;
+    std::ifstream fixture(std::string(VALLIS_MMPA_TEST_DATA_DIR) + "/surechembl_mmp_fixture.smi");
+    ASSERT_TRUE(fixture.is_open());
+    std::vector<std::string> molecule_ids;
+    std::string smiles;
+    std::string molecule_id;
+    while (fixture >> smiles >> molecule_id) {
+        analyzer.AddMolecule(smiles, molecule_id);
+        molecule_ids.push_back(molecule_id);
+    }
+    for (std::size_t index = 0; index < molecule_ids.size(); ++index) {
+        analyzer.AddProperty(molecule_ids[index], "pIC50",
+                             5.0 + static_cast<double>(index % 7) * 0.1);
+    }
+    analyzer.Analyze();
+    DuckDBStore store;
+    store.SaveAnalyzer(analyzer);
+
+    std::map<std::string, RuleEnvironmentStatistics> store_rows;
+    for (const RuleEnvironmentStatistics& row : store.GetRuleEnvironmentStatistics("pIC50")) {
+        if (row.GetRadius() == 0) {
+            EXPECT_TRUE(store_rows.emplace(row.GetTransformSmiles(), row).second)
+                << row.GetTransformSmiles();
+        }
+    }
+
+    const std::vector<TransformStatistics> rows =
+        compute_transform_statistics(analyzer.GetTransforms(), "pIC50");
+    ASSERT_FALSE(rows.empty());
+    EXPECT_EQ(rows.size(), store_rows.size());
+    for (const TransformStatistics& row : rows) {
+        SCOPED_TRACE(row.transform);
+        const auto store_iter = store_rows.find(row.transform);
+        ASSERT_NE(store_iter, store_rows.end());
+        const RuleEnvironmentStatistics& stored = store_iter->second;
+        EXPECT_EQ(row.count, stored.GetCount());
+        EXPECT_EQ(row.avg, stored.GetAvg());
+        ASSERT_EQ(row.std.has_value(), stored.HasStd());
+        if (row.std.has_value()) {
+            EXPECT_EQ(*row.std, stored.GetStd());
+        }
+        EXPECT_EQ(row.median, stored.GetMedian());
+    }
 }
 
 } // namespace vallis::chem::mmpa::test

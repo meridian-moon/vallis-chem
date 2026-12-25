@@ -10,13 +10,13 @@
 
 #include "vallis/chem/desalt/desalter.h"
 #include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/delta_statistics.h"
 #include "vallis/chem/mmpa/environment_fingerprint.h"
 #include "vallis/chem/mmpa/error.h"
 #include "vallis/chem/mmpa/fragmentation_settings.h"
 #include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/pair_scoring.h"
 #include "vallis/chem/mmpa/series_network.h"
-#include "vallis/chem/mmpa/statistics.h"
 #if defined(__GNUC__)
 #pragma GCC visibility pop
 #endif
@@ -1219,197 +1219,9 @@ std::uint64_t get_or_create_rule_environment_id(
     return next_id;
 }
 
-struct AggregateStatistics {
-    std::uint32_t count = 0;
-    double avg = 0.0;
-    duckdb::Value std = duckdb::Value(nullptr);
-    duckdb::Value kurtosis = duckdb::Value(nullptr);
-    duckdb::Value skewness = duckdb::Value(nullptr);
-    double min = 0.0;
-    double q1 = 0.0;
-    double median = 0.0;
-    double q3 = 0.0;
-    double max = 0.0;
-    duckdb::Value paired_t = duckdb::Value(nullptr);
-    duckdb::Value p_value = duckdb::Value(nullptr);
-};
-
-double median(const std::vector<double>& values) {
-    const std::size_t count = values.size();
-    if (count == 0) {
-        throw StorageError("cannot compute median for an empty value set");
-    }
-
-    const std::size_t half = count / 2;
-    if (count % 2 == 1) {
-        return values[half];
-    }
-    return (values[half - 1] + values[half]) / 2.0;
-}
-
-double median_range(const std::vector<double>& values, std::size_t begin, std::size_t end) {
-    std::vector<double> subset(values.begin() + static_cast<std::ptrdiff_t>(begin),
-                               values.begin() + static_cast<std::ptrdiff_t>(end));
-    return median(subset);
-}
-
-std::tuple<double, double, double> quartiles(const std::vector<double>& values) {
-    const std::size_t count = values.size();
-    if (count == 1) {
-        return {values[0], values[0], values[0]};
-    }
-
-    const double median_value = median(values);
-    const std::size_t half = count / 2;
-    if (count % 2 == 0) {
-        return {
-            median_range(values, 0, half),
-            median_value,
-            median_range(values, half, count),
-        };
-    }
-
-    if (count % 4 == 1) {
-        const std::size_t middle = (count - 1) / 4;
-        const double q1 = 0.25 * values[middle - 1] + 0.75 * values[middle];
-        const double q3 = 0.75 * values[3 * middle] + 0.25 * values[3 * middle + 1];
-        return {q1, median_value, q3};
-    }
-
-    const std::size_t middle = (count - 3) / 4;
-    const double q1 = 0.75 * values[middle] + 0.25 * values[middle + 1];
-    const double q3 = 0.25 * values[3 * middle + 1] + 0.75 * values[3 * middle + 2];
-    return {q1, median_value, q3};
-}
-
-duckdb::Value sample_standard_deviation(const std::vector<double>& values) {
-    std::uint32_t count = 0;
-    double mean = 0.0;
-    double m2 = 0.0;
-    for (const double value : values) {
-        ++count;
-        const double delta = value - mean;
-        mean += delta / static_cast<double>(count);
-        m2 += delta * (value - mean);
-    }
-    if (count < 2) {
-        return duckdb::Value(nullptr);
-    }
-    return duckdb::Value::DOUBLE(std::sqrt(m2 / static_cast<double>(count - 1)));
-}
-
-duckdb::Value kurtosis(const std::vector<double>& values) {
-    std::uint32_t count = 0;
-    double mean = 0.0;
-    double m2 = 0.0;
-    double m3 = 0.0;
-    double m4 = 0.0;
-    for (const double value : values) {
-        const std::uint32_t previous_count = count;
-        ++count;
-        const double delta = value - mean;
-        const double delta_n = delta / static_cast<double>(count);
-        const double delta_n2 = delta_n * delta_n;
-        const double term1 = delta * delta_n * static_cast<double>(previous_count);
-        mean += delta_n;
-        m4 += term1 * delta_n2 * static_cast<double>(count * count - 3 * count + 3) +
-              6.0 * delta_n2 * m2 - 4.0 * delta_n * m3;
-        m3 += term1 * delta_n * static_cast<double>(count - 2) - 3.0 * delta_n * m2;
-        m2 += term1;
-    }
-    if (m2 == 0.0) {
-        return duckdb::Value(nullptr);
-    }
-    return duckdb::Value::DOUBLE((static_cast<double>(count) * m4) / (m2 * m2) - 3.0);
-}
-
-duckdb::Value skewness(const std::vector<double>& values, double avg) {
-    const std::size_t count = values.size();
-    double skew_top = 0.0;
-    double squared_delta_sum = 0.0;
-    for (const double value : values) {
-        const double delta = value - avg;
-        // std::fma, not `skew_top += delta * delta * delta`. The plain form is
-        // a multiply feeding an add, which the default -ffp-contract=on lets
-        // the compiler fuse or not as inlining decisions happen to fall, so its
-        // last bit is a codegen artifact: the same inputs yield -0.75 unfused
-        // and -0.7499999999999998 fused. This one accumulation is the site
-        // whose fusion actually flipped when the refresh was restructured to
-        // stream, so it is pinned to the single-rounding result the stored
-        // statistics were built from. The pin is narrow: it does not make this
-        // function, let alone the aggregate, contraction-independent.
-        skew_top = std::fma(delta * delta, delta, skew_top);
-        // Still exposed, here and in the siblings: this accumulation has the
-        // same multiply-feeding-add shape and reaches skewness through
-        // skew_bot, so fusing it would move the result exactly as fusing
-        // skew_top did. So can quartiles()' four `0.25 * a + 0.75 * b`
-        // interpolations, which set q1 and q3, and the central-moment updates
-        // in kurtosis() and sample_standard_deviation(). All of these are
-        // byte-identity-relevant against tests/data/duckdb_golden.
-        //
-        // They are deliberately not pinned one by one: forcing fusion at a
-        // site the current build does not fuse would itself move the golden
-        // values and would need its own verification. The durable fix is to
-        // build this translation unit with -ffp-contract=off and regenerate
-        // the golden fixture once, which retires the whole class rather than
-        // chasing it a site at a time. Left as a follow-up.
-        squared_delta_sum += delta * delta;
-    }
-
-    skew_top /= static_cast<double>(count);
-    if (skew_top == 0.0) {
-        return duckdb::Value::DOUBLE(0.0);
-    }
-
-    const double skew_bot = std::pow(squared_delta_sum / static_cast<double>(count - 1), 1.5);
-    if (skew_bot == 0.0) {
-        return duckdb::Value(nullptr);
-    }
-    return duckdb::Value::DOUBLE(skew_top / skew_bot);
-}
-
-AggregateStatistics aggregate_values(std::vector<double> values) {
-    if (values.empty()) {
-        throw StorageError("cannot compute statistics for an empty value set");
-    }
-
-    std::sort(values.begin(), values.end());
-
-    AggregateStatistics statistics;
-    statistics.count = static_cast<std::uint32_t>(values.size());
-    double sum = 0.0;
-    for (const double value : values) {
-        sum += value;
-    }
-    statistics.avg = sum / static_cast<double>(statistics.count);
-    statistics.std = sample_standard_deviation(values);
-    if (statistics.count > 2) {
-        statistics.kurtosis = kurtosis(values);
-        statistics.skewness = skewness(values, statistics.avg);
-    }
-    std::tie(statistics.q1, statistics.median, statistics.q3) = quartiles(values);
-    statistics.min = values.front();
-    statistics.max = values.back();
-
-    if (statistics.count > 1) {
-        const double std_value = statistics.std.GetValue<double>();
-        if (std_value == 0.0) {
-            // Zero variance: paired_t saturates and the p-value is undefined,
-            // so it is left NULL (matching the Python _p_value contract).
-            statistics.paired_t = duckdb::Value::DOUBLE(100000000.0);
-        } else {
-            const double paired_t = std::min(
-                (statistics.avg / std_value) * std::sqrt(static_cast<double>(statistics.count)),
-                100000000.0);
-            statistics.paired_t = duckdb::Value::DOUBLE(paired_t);
-            // Two-sided p-value from the (clamped) t statistic with
-            // df = count - 1, matching Python's scipy-based computation.
-            statistics.p_value = duckdb::Value::DOUBLE(
-                two_sided_t_p_value(paired_t, static_cast<double>(statistics.count - 1)));
-        }
-    }
-
-    return statistics;
+// A NULL cell for a statistic mmpdb leaves undefined.
+duckdb::Value nullable_double(const std::optional<double>& value) {
+    return value.has_value() ? duckdb::Value::DOUBLE(*value) : duckdb::Value(nullptr);
 }
 
 using RuleEnvironmentPropertyKey = std::pair<std::uint64_t, std::uint64_t>;
@@ -1641,23 +1453,23 @@ void refresh_rule_environment_statistics(const std::unique_ptr<duckdb::Connectio
     stream_rule_environment_property_deltas(
         database, rule_environment_property_delta_sql(),
         [&](const RuleEnvironmentPropertyKey& key, const std::vector<double>& deltas) {
-            const AggregateStatistics statistics = aggregate_values(deltas);
+            const DeltaStatistics statistics = summarize_deltas(deltas);
             appender.BeginRow();
             appender.Append(duckdb::Value::UBIGINT(next_id));
             appender.Append(duckdb::Value::UBIGINT(key.first));
             appender.Append(duckdb::Value::UBIGINT(key.second));
             appender.Append(duckdb::Value::UINTEGER(statistics.count));
             appender.Append(duckdb::Value::DOUBLE(statistics.avg));
-            appender.Append(statistics.std);
-            appender.Append(statistics.kurtosis);
-            appender.Append(statistics.skewness);
+            appender.Append(nullable_double(statistics.std));
+            appender.Append(nullable_double(statistics.kurtosis));
+            appender.Append(nullable_double(statistics.skewness));
             appender.Append(duckdb::Value::DOUBLE(statistics.min));
             appender.Append(duckdb::Value::DOUBLE(statistics.q1));
             appender.Append(duckdb::Value::DOUBLE(statistics.median));
             appender.Append(duckdb::Value::DOUBLE(statistics.q3));
             appender.Append(duckdb::Value::DOUBLE(statistics.max));
-            appender.Append(statistics.paired_t);
-            appender.Append(statistics.p_value);
+            appender.Append(nullable_double(statistics.paired_t));
+            appender.Append(nullable_double(statistics.p_value));
             appender.EndRow();
             ++next_id;
 

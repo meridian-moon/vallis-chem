@@ -1,7 +1,12 @@
 #include "vallis/chem/mmpa/statistics.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <stdexcept>
+#include <utility>
+
+#include "vallis/chem/mmpa/delta_statistics.h"
 
 namespace vallis::chem::mmpa {
 namespace {
@@ -83,6 +88,79 @@ double two_sided_t_p_value(double t, double df) {
     }
     const double x = df / (df + t * t);
     return regularized_incomplete_beta(df / 2.0, 0.5, x);
+}
+
+double TransformStatistics::PredictedDelta(Aggregation aggregation) const {
+    switch (aggregation) {
+        case Aggregation::AVG:
+            return avg;
+        case Aggregation::MEDIAN:
+            return median;
+    }
+    throw std::invalid_argument("unsupported aggregation");
+}
+
+std::vector<TransformStatistics> compute_transform_statistics(
+    const std::vector<Transform>& transforms, const std::string& property_name,
+    unsigned int min_count) {
+    if (min_count < 1) {
+        throw std::invalid_argument("min_count must be greater than or equal to one");
+    }
+
+    std::vector<TransformStatistics> rows;
+    for (const Transform& transform : transforms) {
+        std::vector<double> deltas;
+        deltas.reserve(transform.GetPairs().size());
+        for (const MatchedPair& pair : transform.GetPairs()) {
+            if (pair.HasProperty(property_name)) {
+                deltas.push_back(pair.GetPropertyDelta(property_name));
+            }
+        }
+        if (deltas.size() < min_count) {
+            continue;
+        }
+        const DeltaStatistics statistics = summarize_deltas(std::move(deltas));
+        rows.push_back(TransformStatistics{
+            .transform = transform.GetTransformSmiles(),
+            .property_name = property_name,
+            .count = statistics.count,
+            .avg = statistics.avg,
+            .std = statistics.std,
+            .kurtosis = statistics.kurtosis,
+            .skewness = statistics.skewness,
+            .min = statistics.min,
+            .q1 = statistics.q1,
+            .median = statistics.median,
+            .q3 = statistics.q3,
+            .max = statistics.max,
+            .paired_t = statistics.paired_t,
+            .p_value = statistics.p_value,
+        });
+    }
+
+    std::stable_sort(rows.begin(), rows.end(), [](const auto& lhs, const auto& rhs) {
+        return lhs.transform < rhs.transform;
+    });
+    return rows;
+}
+
+Prediction predict_transform_delta(const std::vector<TransformStatistics>& statistics,
+                                   const std::string& transform_smirks, Aggregation aggregation) {
+    const auto row = std::find_if(statistics.begin(), statistics.end(), [&](const auto& entry) {
+        return entry.transform == transform_smirks;
+    });
+    if (row == statistics.end()) {
+        throw std::out_of_range(transform_smirks);
+    }
+    return Prediction{
+        .transform = row->transform,
+        .property_name = row->property_name,
+        .aggregation = aggregation,
+        .predicted_delta = row->PredictedDelta(aggregation),
+        .count = row->count,
+        .std = row->std,
+        .p_value = row->p_value,
+    };
 }
 
 } // namespace vallis::chem::mmpa

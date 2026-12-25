@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <type_traits>
+#include <vector>
 
 #include "vallis/chem/mmpa.h"
 
@@ -17,5 +18,11 @@ static_assert(std::is_base_of_v<AnalysisMethod, DMCSSMethod>);
 static_assert(std::is_base_of_v<AnalysisMethod, FragmentationMethod>);
 static_assert(std::is_base_of_v<AnalysisMethod, OEMedChemMethod>);
 static_assert(std::is_base_of_v<AnalysisMethod, WizePairZMethod>);
+
+// And the shared delta statistics with their transform-level callers.
+static_assert(std::is_same_v<decltype(summarize_deltas(std::vector<double>{})), DeltaStatistics>);
+static_assert(std::is_same_v<decltype(compute_transform_statistics(std::vector<Transform>{}, "")),
+                             std::vector<TransformStatistics>>);
+static_assert(std::is_same_v<decltype(predict_transform_delta({}, "")), Prediction>);
 
 } // namespace vallis::chem::mmpa::test
