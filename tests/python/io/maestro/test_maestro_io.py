@@ -400,3 +400,41 @@ def test_plain_import_registers_maestro_format(data_dir):
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "2"
+
+
+
+def _damaged_gzip(data_dir, path, copies):
+    """Write ``copies`` copies of multi.mae to ``path`` with a zeroed gzip trailer."""
+    with io.read(str(data_dir / "multi.mae")) as reader:
+        mols = list(reader)
+    with io.MaestroWriter(str(path)) as writer:
+        for _ in range(copies):
+            for mol in mols:
+                assert writer.write(mol)
+    data = path.read_bytes()
+    path.write_bytes(data[:-8] + bytes(8))
+    return str(path)
+
+
+def test_damaged_gzip_raises_format_error(data_dir, tmp_path, oe_warnings):
+    # One copy: zlib finds the zeroed CRC and length before it hands over any data,
+    # which used to read as an empty file. Thirty copies: the first molecules arrive
+    # before the error.
+    small = _damaged_gzip(data_dir, tmp_path / "small.mae.gz", 1)
+    large = _damaged_gzip(data_dir, tmp_path / "large.mae.gz", 30)
+    for path, expect_some in ((small, False), (large, True)):
+        for num_threads in (1, 4):
+            cfg = maestro.ReaderConfig()
+            cfg.set_num_threads(num_threads)
+            count = 0
+            with pytest.raises(io.FormatError, match="incorrect data check"):
+                for _ in io.MaestroReader(path, cfg):
+                    count += 1
+            assert (count > 0) == expect_some
+            assert count < 60
+
+    # io.read reports a record error as a warning and ends the iteration.
+    with io.read(large) as reader:
+        count = sum(1 for _ in reader)
+    assert 0 < count < 60
+    assert any("incorrect data check" in w for w in oe_warnings)

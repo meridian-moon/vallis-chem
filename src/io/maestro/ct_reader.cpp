@@ -79,6 +79,9 @@ void require_usable_stream(const std::ios* stream, const std::string& message) {
 
 struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
     std::unique_ptr<schrodinger::mae::Reader> reader;
+    // The gzip stream this reader opened, if any. maeparser sees its failures only as
+    // end of file, so Read checks it whenever maeparser stops.
+    std::shared_ptr<GzipInputStream> gzip;
 
     explicit Impl(const std::string& filename) {
         // Opening the file here, not through maeparser's filename constructor, lets the
@@ -86,7 +89,8 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
         std::shared_ptr<std::istream> stream;
         try {
             if (is_gzip_filename(filename)) {
-                stream = make_gzip_istream(filename);
+                gzip = make_gzip_istream(filename);
+                stream = gzip;
             } else {
                 stream = std::make_shared<std::ifstream>(filename, std::ios::in | std::ios::binary);
             }
@@ -112,15 +116,25 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
         }
     }
 
+    // A failed gzip read is the cause of whatever maeparser then reports: a block cut
+    // short, or an end of file where the file does not end.
+    void ThrowIfInputFailed() const {
+        if (gzip && gzip->Failed()) throw io::FormatError(gzip->Error());
+    }
+
     bool Read(Mol& mol) { // NOLINT(readability-make-member-function-const) -- advances reader state
         std::shared_ptr<schrodinger::mae::Block> block;
         try {
             block = reader->next(schrodinger::mae::CT_BLOCK);
         } catch (const std::exception& e) {
+            ThrowIfInputFailed();
             throw io::FormatError(std::string("Error reading CT block: ") + e.what());
         }
 
-        if (!block) return false;
+        if (!block) {
+            ThrowIfInputFailed();
+            return false;
+        }
 
         mol.Clear();
 
