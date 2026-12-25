@@ -222,6 +222,9 @@ endif()
 # Private static Arrow for table I/O (io) and the descriptor module's Arrow code.
 include(cmake/VallisArrow.cmake)
 
+# Private static DuckDB for the mmpa store library.
+include(cmake/VallisDuckDB.cmake)
+
 # The mmCIF reader needs zlib. FindOpenEye defines ZLIB::ZLIB everywhere
 # except a Windows shared build, where OpenEye's zlib stays inside
 # oeplatform.dll and nothing reaches the link line. Fetch the zlib release

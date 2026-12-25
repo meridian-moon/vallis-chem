@@ -123,6 +123,111 @@ Boost 1.92.0 (headers compiled into Apache Thrift)
   License: Boost Software License 1.0 (LICENSES/Boost-BSL-1.0.txt)
   Source:  https://github.com/boostorg/boost (tag boost-1.92.0)
 
+DuckDB 1.5.4 (core and the core_functions extension; statically linked with
+  hidden symbols)
+  License: MIT (LICENSES/DuckDB-MIT.txt)
+  Source:  https://github.com/duckdb/duckdb (tag v1.5.4)
+
+The static DuckDB build compiles in the following libraries, as vendored in
+DuckDB 1.5.4's third_party directory (the directory each comes from is named in
+brackets):
+
+concurrentqueue [concurrentqueue]
+  License: BSD 2-Clause (LICENSES/DuckDB-concurrentqueue-BSD-2-Clause.txt)
+  Source:  https://github.com/cameron314/concurrentqueue
+
+fast_float [fast_float]
+  License: MIT (LICENSES/DuckDB-fast_float-MIT.txt)
+  Source:  https://github.com/fastfloat/fast_float
+
+FastPFor (bit packing) [fastpforlib]
+  License: Apache License 2.0 (LICENSES/DuckDB-fastpforlib-Apache-2.0.txt)
+  Source:  https://github.com/lemire/FastPFor
+
+{fmt} 6.1.2 [fmt]
+  License: MIT (LICENSES/DuckDB-fmt-MIT.txt)
+  Source:  https://github.com/fmtlib/fmt
+
+FSST [fsst]
+  License: MIT (LICENSES/DuckDB-fsst-MIT.txt)
+  Source:  https://github.com/cwida/fsst
+
+cpp-httplib 0.27.0 [httplib]
+  License: MIT (LICENSES/DuckDB-httplib-MIT.txt)
+  Source:  https://github.com/yhirose/cpp-httplib
+
+HyperLogLog and SDS, derived from Redis [hyperloglog]
+  License: MIT (LICENSES/DuckDB-hyperloglog-MIT.txt), and BSD 3-Clause for the
+           Redis-derived sources (LICENSES/DuckDB-hyperloglog-Redis-BSD-3-Clause.txt)
+  Source:  https://github.com/duckdb/duckdb/tree/v1.5.4/third_party/hyperloglog
+
+Jaro-Winkler, by Max Bachmann [jaro_winkler]
+  License: MIT (LICENSES/DuckDB-jaro_winkler-MIT.txt)
+  Source:  https://github.com/duckdb/duckdb/tree/v1.5.4/third_party/jaro_winkler
+
+jemalloc 5.3.0-196-ga25b9b8 [jemalloc] (64-bit Linux only)
+  License: BSD 2-Clause (LICENSES/DuckDB-jemalloc-BSD-2-Clause.txt)
+  Source:  https://github.com/jemalloc/jemalloc
+
+libpg_query [libpg_query]
+  License: BSD 3-Clause (LICENSES/DuckDB-libpg_query-BSD-3-Clause.txt). Its
+           parser sources carry "Portions Copyright (c) 1996-2018, PostgreSQL
+           Global Development Group" and "Portions Copyright (c) 1994, Regents
+           of the University of California" (PostgreSQL License).
+  Source:  https://github.com/pganalyze/libpg_query
+
+Mbed TLS 3.6.4 [mbedtls]
+  License: Apache License 2.0 or GPL-2.0-or-later; used under Apache 2.0
+           (LICENSES/DuckDB-mbedtls-Apache-2.0-OR-GPL-2.0-or-later.txt)
+  Source:  https://github.com/Mbed-TLS/mbedtls
+
+miniz 10.0.3 [miniz]
+  License: MIT (LICENSES/DuckDB-miniz-MIT.txt)
+  Source:  https://github.com/richgel999/miniz
+
+PCG random number generator [pcg]
+  License: MIT (LICENSES/DuckDB-pcg-MIT.txt)
+  Source:  https://github.com/imneme/pcg-cpp
+
+pdqsort [pdqsort]
+  License: zlib License (LICENSES/DuckDB-pdqsort-Zlib.txt)
+  Source:  https://github.com/orlp/pdqsort
+
+RE2 [re2]
+  License: BSD 3-Clause (LICENSES/DuckDB-re2-BSD-3-Clause.txt)
+  Source:  https://github.com/google/re2
+
+ska_sort [ska_sort]
+  License: Boost Software License 1.0 (LICENSES/DuckDB-ska_sort-BSL-1.0.txt;
+           full text in LICENSES/Boost-BSL-1.0.txt)
+  Source:  https://github.com/skarupke/ska_sort
+
+SkipList [skiplist]
+  License: MIT (LICENSES/DuckDB-skiplist-MIT.txt)
+  Source:  https://github.com/paulross/skiplist
+
+t-digest (C++) [tdigest]
+  License: Apache License 2.0 (LICENSES/DuckDB-tdigest-Apache-2.0.txt)
+  Notice:  LICENSES/DuckDB-tdigest-NOTICES.txt
+  Source:  https://github.com/derrickburns/tdigest
+
+utf8proc 2.9.0 [utf8proc]
+  License: MIT, with the Unicode data license for its tables
+           (LICENSES/DuckDB-utf8proc-MIT.txt)
+  Source:  https://github.com/JuliaStrings/utf8proc
+
+vergesort [vergesort]
+  License: MIT (LICENSES/DuckDB-vergesort-MIT.txt)
+  Source:  https://github.com/Morwenn/vergesort
+
+yyjson 0.9.0 [yyjson]
+  License: MIT (LICENSES/DuckDB-yyjson-MIT.txt)
+  Source:  https://github.com/ibireme/yyjson
+
+Zstandard 1.5.6 [zstd]
+  License: BSD 3-Clause (LICENSES/DuckDB-zstd-BSD-3-Clause.txt)
+  Source:  https://github.com/facebook/zstd
+
 THIRD PARTY NOTICES
 
 This project incorporates components from the following third-party software:
