@@ -63,6 +63,11 @@ without an owner gets the owner of the :class:`~vallis.chem.io.maestro.WriterCon
    config = maestro.WriterConfig(maestro.TAG_ALL, maestro.WRITE_CREATE, "acme")
    io.write_maestro("copy.mae", mol, config)  # writes s_acme_foo
 
+Only SD data is written. The reader stores a file's CT and atom properties as
+generic data on the molecule and its atoms (``mol.GetData("r_user_score")``), and
+the writer leaves generic data out, so reading a file and writing it again loses
+those properties. Copy the ones to keep into SD data first.
+
 Design units
 ------------
 
