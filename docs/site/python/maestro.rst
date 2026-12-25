@@ -30,10 +30,13 @@ or an ``OEMol`` for each group of conformers when its
    for mol in io.MaestroReader("tests/data/maestro/conformers.mae", config):
        print(mol.GetTitle(), mol.NumConfs())  # Ethanol 2
 
-A malformed block raises :class:`~vallis.chem.io.FormatError`, and nothing after
-it can be read. Damaged or cut-off gzip data raises it too, once the molecules
-decompressed before the damage was found have been read; for a small file that can
-be none. :func:`vallis.chem.io.read` ends the input with a warning instead.
+A malformed block raises :class:`~vallis.chem.io.FormatError`. When its text cannot
+be parsed, nothing after it can be read. When it parses but describes no valid
+molecule, for example a bond to an atom that does not exist, calling ``read`` again
+goes on with the next block. Damaged or cut-off gzip data raises ``FormatError``
+too, once the molecules decompressed before the damage was found have been read; for
+a small file that can be none. :func:`vallis.chem.io.read` ends the input with a
+warning in all these cases.
 
 Writing
 -------
