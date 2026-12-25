@@ -29,6 +29,20 @@ add_executable(vallis_chem_io_tests
     structure/test_oemol_from.cpp
     structure/test_roundtrip.cpp
     support/fixtures.cpp
+    maestro/test_mol.cpp
+    maestro/test_ct_reader.cpp
+    maestro/test_ct_writer.cpp
+    maestro/test_converter.cpp
+    maestro/test_tag_converter.cpp
+    maestro/test_bounded_queue.cpp
+    maestro/test_residue_classifier.cpp
+    maestro/test_maestro_reader.cpp
+    maestro/test_maestro_writer.cpp
+    maestro/test_write_maestro.cpp
+    maestro/test_design_unit_reader.cpp
+    maestro/test_threaded_reader.cpp
+    maestro/test_read_status.cpp
+    maestro/test_maestro_handler.cpp
 )
 
 target_link_libraries(vallis_chem_io_tests
@@ -49,8 +63,23 @@ target_include_directories(vallis_chem_io_tests PRIVATE ${CMAKE_CURRENT_SOURCE_D
 # The mmCIF writer tests parse written text with gemmi directly (spec 9.4
 # item 3) and include the internal carrier table, which uses gemmi types.
 target_include_directories(vallis_chem_io_tests PRIVATE ${gemmi_SOURCE_DIR}/include)
+# maestro/test_mol.cpp parses the Maestro fixtures with maeparser directly,
+# independent of the reader under test. libvallis_chem hides its own copy of
+# maeparser, so the tests link the static library themselves; its headers
+# include Boost's. Boost::headers goes last so its -isystem directory follows
+# googletest's.
+target_link_libraries(vallis_chem_io_tests PRIVATE maeparser Boost::headers)
 
 target_compile_definitions(vallis_chem_io_tests PRIVATE
     VALLIS_IO_TEST_DATA_DIR="${PROJECT_SOURCE_DIR}/tests/data")
 
-gtest_discover_tests(vallis_chem_io_tests DISCOVERY_TIMEOUT 60)
+# The threaded Maestro reader tests hang, rather than fail, if a worker thread misses
+# its shutdown, so they get a timeout of their own; ctest's default is 25 minutes.
+set(VALLIS_IO_THREADED_TESTS "ThreadedReaderTest.*:MaestroReaderTest.AbandonedThreadedReaderShutsDown")
+gtest_discover_tests(vallis_chem_io_tests
+    TEST_FILTER "-${VALLIS_IO_THREADED_TESTS}"
+    DISCOVERY_TIMEOUT 60)
+gtest_discover_tests(vallis_chem_io_tests
+    TEST_FILTER "${VALLIS_IO_THREADED_TESTS}"
+    DISCOVERY_TIMEOUT 60
+    PROPERTIES TIMEOUT 30)

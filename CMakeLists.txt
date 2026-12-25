@@ -6,6 +6,12 @@ endif()
 if(POLICY CMP0169)
     cmake_policy(SET CMP0169 OLD)
 endif()
+# FindBoost stays available for find_package(Boost): the Windows wheel job
+# points BOOST_ROOT at Boost's unbuilt source tree, which has no
+# BoostConfig.cmake. FindBoost still prefers BoostConfig.cmake where one exists.
+if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 OLD)
+endif()
 
 project(vallis_chem VERSION 0.7.0 LANGUAGES CXX)
 
@@ -109,6 +115,46 @@ if(NOT nanoflann_POPULATED)
     FetchContent_Populate(nanoflann)
     add_subdirectory("${nanoflann_SOURCE_DIR}" "${nanoflann_BINARY_DIR}" EXCLUDE_FROM_ALL)
 endif()
+
+# io's Maestro reader and writer parse with maeparser, built static and linked
+# PRIVATE into libvallis_chem; no installed header includes it. Hidden
+# visibility keeps maeparser's symbols out of libvallis_chem's exports.
+# maeparser installs its library, headers and CMake package unconditionally,
+# so it is added EXCLUDE_FROM_ALL like PEGTL and nanoflann above, which keeps
+# those files out of this project's install prefix and the wheel.
+set(MAEPARSER_USE_BOOST_IOSTREAMS OFF CACHE BOOL "" FORCE)
+set(MAEPARSER_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(MAEPARSER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    maeparser
+    GIT_REPOSITORY https://github.com/schrodinger/maeparser.git
+    GIT_TAG v1.3.2
+    GIT_SHALLOW TRUE
+)
+FetchContent_GetProperties(maeparser)
+if(NOT maeparser_POPULATED)
+    FetchContent_Populate(maeparser)
+    add_subdirectory("${maeparser_SOURCE_DIR}" "${maeparser_BINARY_DIR}" EXCLUDE_FROM_ALL)
+endif()
+set_target_properties(maeparser PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+# maeparser v1.3.2 applies STATIC_MAEPARSER PRIVATE in a static build, so a
+# Windows consumer of its headers would take the dllimport branch of
+# MaeParserConfig.hpp and fail to link. PUBLIC passes it to every consumer.
+target_compile_definitions(maeparser PUBLIC STATIC_MAEPARSER)
+
+# maeparser includes Boost's algorithm, dynamic_bitset and spirit headers
+# unconditionally, even with Boost iostreams off, so its sources and any source
+# that includes its headers need Boost's include directory. Only headers are
+# used; no Boost library is linked. Boost::headers (defined by BoostConfig and
+# FindBoost alike) is imported, so its directory comes in as -isystem; a raw
+# -I would put a package manager's whole include tree, such as
+# /opt/homebrew/include, ahead of this project's and the fetched headers.
+find_package(Boost REQUIRED)
+target_link_libraries(maeparser PRIVATE Boost::headers)
 
 if(VALLIS_CHEM_BUILD_PYTHON)
     find_package(Python3 COMPONENTS Interpreter Development REQUIRED)
@@ -288,6 +334,17 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/structure/mmcif_write_meta.cpp
     src/io/structure/oemol_to.cpp
     src/io/structure/oemol_from.cpp
+    src/io/maestro/mol.cpp
+    src/io/maestro/ct_reader.cpp
+    src/io/maestro/ct_writer.cpp
+    src/io/maestro/converter.cpp
+    src/io/maestro/streams.cpp
+    src/io/maestro/residue_classifier.cpp
+    src/io/maestro/tag_converter.cpp
+    src/io/maestro/maestro_reader.cpp
+    src/io/maestro/maestro_writer.cpp
+    src/io/maestro/maestro_design_unit_reader.cpp
+    src/io/maestro/maestro_handler.cpp
     # Serves annotation's write_json as well as write_table, and is listed here, with
     # its first user.
     src/detail/file_replace.cpp
@@ -590,9 +647,15 @@ target_link_libraries(vallis_chem
         # header-only and never reach an installed header.
         taocpp::pegtl
         nanoflann::nanoflann
+        # io's Maestro reader and writer; see the maeparser block above.
+        maeparser
 )
 
 vallis_link_arrow_private(vallis_chem)
+
+# The Maestro sources include maeparser's headers, which include Boost's.
+# Linked last so Boost's -isystem directory follows every other dependency's.
+target_link_libraries(vallis_chem PRIVATE Boost::headers)
 
 # GCC 8's libstdc++ keeps std::filesystem in a separate archive; GCC 9 folded
 # it into libstdc++ proper. grid's map I/O uses std::filesystem, and a shared
@@ -692,6 +755,7 @@ if(VALLIS_CHEM_BUILD_PYTHON)
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/openeye_typemaps.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/io.i"
+            "${CMAKE_CURRENT_SOURCE_DIR}/swig/io_maestro.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/health.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/select.i"
             "${CMAKE_CURRENT_SOURCE_DIR}/swig/annotation.i"
