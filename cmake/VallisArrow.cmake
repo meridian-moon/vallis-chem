@@ -26,6 +26,7 @@
 include_guard(GLOBAL)
 
 include(ExternalProject)
+include("${CMAKE_CURRENT_LIST_DIR}/VallisPrivateStatic.cmake")
 find_package(Threads REQUIRED)
 
 # Chosen 2026-12-18: the newest Apache Arrow release tag.
@@ -120,20 +121,7 @@ else()
         list(APPEND _vallis_arrow_cmake_args
              -DCMAKE_PROJECT_boost_locale_INCLUDE=${_vallis_arrow_locale_hook})
     endif()
-    # The including project may enable only CXX; Arrow then finds its own C
-    # compiler.
-    if(CMAKE_C_COMPILER)
-        list(APPEND _vallis_arrow_cmake_args -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER})
-    endif()
-    if(APPLE)
-        list(APPEND _vallis_arrow_cmake_args
-             -DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET})
-        if(CMAKE_OSX_ARCHITECTURES)
-            # A universal2 build passes "x86_64;arm64"; protect the semicolon.
-            string(REPLACE ";" "$<SEMICOLON>" _vallis_arrow_archs "${CMAKE_OSX_ARCHITECTURES}")
-            list(APPEND _vallis_arrow_cmake_args -DCMAKE_OSX_ARCHITECTURES=${_vallis_arrow_archs})
-        endif()
-    endif()
+    vallis_private_static_toolchain_args(_vallis_arrow_cmake_args)
 
     ExternalProject_Add(vallis_arrow_ep
         URL "https://github.com/apache/arrow/archive/refs/tags/${VALLIS_ARROW_TAG}.tar.gz"
@@ -189,30 +177,15 @@ if(TARGET vallis_arrow_ep)
 endif()
 
 # Link Arrow and Parquet PRIVATE into <target> and keep the archives' symbols
-# out of its exports.
+# out of its exports (vallis_link_static_private). Arrow marks its API, and lz4
+# and zstd mark theirs, with explicit default visibility, which is why the
+# archives need hiding at link time.
 #
-# This covers symbols defined in the Arrow archives. Arrow code instantiated in
-# <target>'s own sources (templates and inline functions from Arrow headers)
-# follows those sources' visibility, so sources that include Arrow headers must
-# compile with -fvisibility=hidden (CXX_VISIBILITY_PRESET hidden and
-# VISIBILITY_INLINES_HIDDEN ON, on the target or on an OBJECT library holding
-# just those sources).
+# Sources that include Arrow headers must compile with -fvisibility=hidden
+# (CXX_VISIBILITY_PRESET hidden and VISIBILITY_INLINES_HIDDEN ON, on the target
+# or on an OBJECT library holding just those sources).
 function(vallis_link_arrow_private target)
-    target_link_libraries(${target} PRIVATE VallisArrow::parquet VallisArrow::arrow)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        # ELF exports every default-visibility symbol of a linked archive
-        # member; this demotes all of them to local.
-        target_link_options(${target} PRIVATE "LINKER:--exclude-libs,ALL")
-    elseif(APPLE)
-        # Arrow marks its API, and lz4 and zstd mark theirs, with explicit
-        # default visibility, which the hidden presets do not override, so ld64
-        # would export them. -load_hidden is ld64's --exclude-libs. Link
-        # options precede the libraries on the command line, so every archive
-        # member is resolved, as hidden, from these entries; the plain archive
-        # entries that follow have nothing left to supply.
-        foreach(_vallis_arrow_imported IN ITEMS VallisArrow::parquet VallisArrow::arrow VallisArrow::bundled)
-            target_link_options(${target} PRIVATE
-                "LINKER:-load_hidden,$<TARGET_FILE:${_vallis_arrow_imported}>")
-        endforeach()
-    endif()
+    vallis_link_static_private(${target}
+        LINK VallisArrow::parquet VallisArrow::arrow
+        HIDE VallisArrow::parquet VallisArrow::arrow VallisArrow::bundled)
 endfunction()

@@ -76,7 +76,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.ARROW_PREFIX }}
-          key: arrow-${{ runner.os }}-${{ matrix.arch }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
+          key: arrow-${{ runner.os }}-${{ matrix.arch }}-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake', 'cmake/VallisPrivateStatic.cmake') }}
 
       - name: Setup Python environment
         run: |
@@ -263,7 +263,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/vallis-arrow
-          key: arrow-${{ runner.os }}-arm64-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake') }}
+          key: arrow-${{ runner.os }}-arm64-${{ steps.arrow.outputs.tag }}-${{ hashFiles('cmake/VallisArrow.cmake', 'cmake/VallisPrivateStatic.cmake') }}
 
       - name: Validate configuration
         run: |

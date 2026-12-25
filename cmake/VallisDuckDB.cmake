@@ -33,6 +33,7 @@
 include_guard(GLOBAL)
 
 include(ExternalProject)
+include("${CMAKE_CURRENT_LIST_DIR}/VallisPrivateStatic.cmake")
 find_package(Threads REQUIRED)
 
 # Chosen 2026-12-24: oemmpa 6.0.0's tested DuckDB.
@@ -150,20 +151,7 @@ endif()
     else()
         set(_vallis_duckdb_patch_command)
     endif()
-    # The including project may enable only CXX; DuckDB then finds its own C
-    # compiler.
-    if(CMAKE_C_COMPILER)
-        list(APPEND _vallis_duckdb_cmake_args -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER})
-    endif()
-    if(APPLE)
-        list(APPEND _vallis_duckdb_cmake_args
-             -DCMAKE_OSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET})
-        if(CMAKE_OSX_ARCHITECTURES)
-            # A universal2 build passes "x86_64;arm64"; protect the semicolon.
-            string(REPLACE ";" "$<SEMICOLON>" _vallis_duckdb_archs "${CMAKE_OSX_ARCHITECTURES}")
-            list(APPEND _vallis_duckdb_cmake_args -DCMAKE_OSX_ARCHITECTURES=${_vallis_duckdb_archs})
-        endif()
-    endif()
+    vallis_private_static_toolchain_args(_vallis_duckdb_cmake_args)
 
     set(_vallis_duckdb_installed_libs)
     set(_vallis_duckdb_built_libs)
@@ -231,7 +219,8 @@ add_library(VallisDuckDB::duckdb STATIC IMPORTED GLOBAL)
 set_target_properties(VallisDuckDB::duckdb PROPERTIES
     IMPORTED_LOCATION "${_vallis_duckdb_duckdb_static_lib}"
     INTERFACE_INCLUDE_DIRECTORIES "${_vallis_duckdb_include_dir}"
-    # Windows only: DuckDB's headers declare its API dllimport without it.
+    # Read only on Windows, where DuckDB's headers otherwise declare its API
+    # dllimport.
     INTERFACE_COMPILE_DEFINITIONS "DUCKDB_STATIC_BUILD"
     INTERFACE_LINK_LIBRARIES
         "VallisDuckDB::extension_loader;VallisDuckDB::core_functions;Threads::Threads;${_vallis_duckdb_system_libs}"
@@ -257,32 +246,16 @@ if(TARGET vallis_duckdb_ep)
 endif()
 
 # Link DuckDB PRIVATE into <target> and keep the archives' symbols out of its
-# exports.
+# exports (vallis_link_static_private). DuckDB's extension entry points and its
+# vendored zstd and yyjson carry explicit default visibility, so without the
+# link-time hiding a library exports them (over 200 symbols in a probe
+# library). On Windows nothing needs hiding: the archives carry no dllexport.
 #
-# This covers symbols defined in the DuckDB archives. DuckDB code instantiated
-# in <target>'s own sources (templates and inline functions from DuckDB
-# headers) follows those sources' visibility, so <target> must compile with
-# -fvisibility=hidden (CXX_VISIBILITY_PRESET hidden and
-# VISIBILITY_INLINES_HIDDEN ON) and export its API explicitly. On Windows
-# nothing needs hiding: the archives carry no dllexport.
+# <target> must compile with -fvisibility=hidden (CXX_VISIBILITY_PRESET hidden
+# and VISIBILITY_INLINES_HIDDEN ON) and export its API explicitly, since DuckDB
+# code instantiated from its headers follows <target>'s visibility.
 function(vallis_link_duckdb_private target)
-    target_link_libraries(${target} PRIVATE VallisDuckDB::duckdb)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        # ELF exports every default-visibility symbol of a linked archive
-        # member; this demotes all of them to local.
-        target_link_options(${target} PRIVATE "LINKER:--exclude-libs,ALL")
-    elseif(APPLE)
-        # DuckDB's extension entry points and its vendored zstd and yyjson
-        # carry explicit default visibility, which the hidden presets do not
-        # override, so ld64 would export them (over 200 symbols in a probe
-        # library). -load_hidden is ld64's --exclude-libs. Link options
-        # precede the libraries on the command line, so every archive member
-        # is resolved, as hidden, from these entries; the plain archive
-        # entries that follow have nothing left to supply.
-        foreach(_vallis_duckdb_imported IN ITEMS VallisDuckDB::duckdb VallisDuckDB::core_functions
-                                                 VallisDuckDB::extension_loader)
-            target_link_options(${target} PRIVATE
-                "LINKER:-load_hidden,$<TARGET_FILE:${_vallis_duckdb_imported}>")
-        endforeach()
-    endif()
+    vallis_link_static_private(${target}
+        LINK VallisDuckDB::duckdb
+        HIDE VallisDuckDB::duckdb VallisDuckDB::core_functions VallisDuckDB::extension_loader)
 endfunction()

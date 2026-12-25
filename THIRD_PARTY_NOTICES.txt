@@ -170,10 +170,12 @@ jemalloc 5.3.0-196-ga25b9b8 [jemalloc] (64-bit Linux only)
   Source:  https://github.com/jemalloc/jemalloc
 
 libpg_query [libpg_query]
-  License: BSD 3-Clause (LICENSES/DuckDB-libpg_query-BSD-3-Clause.txt). Its
-           parser sources carry "Portions Copyright (c) 1996-2018, PostgreSQL
+  License: BSD 3-Clause (LICENSES/DuckDB-libpg_query-BSD-3-Clause.txt), and
+           the PostgreSQL License for the parser sources derived from
+           PostgreSQL, which carry "Portions Copyright (c) 1996-2018, PostgreSQL
            Global Development Group" and "Portions Copyright (c) 1994, Regents
-           of the University of California" (PostgreSQL License).
+           of the University of California"
+           (LICENSES/DuckDB-libpg_query-PostgreSQL.txt)
   Source:  https://github.com/pganalyze/libpg_query
 
 Mbed TLS 3.6.4 [mbedtls]
