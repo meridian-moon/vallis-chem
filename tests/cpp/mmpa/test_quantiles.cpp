@@ -18,7 +18,8 @@ namespace mmpa = vallis::chem::mmpa;
 namespace {
 
 // One row of tests/data/mmpa/quantile_reference.tsv, which
-// tests/python/mmpa/generate_quantile_reference.py writes from SciPy.
+// tests/python/mmpa/generate_quantile_reference.py writes from SciPy, and
+// from mpmath for the extreme tails where SciPy overflows.
 struct ReferenceRow {
     std::string line;
     std::string function;
