@@ -5,6 +5,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -29,7 +30,7 @@ struct PooledEstimate {
 
 PooledEstimate pool_replicates(const std::string& property_name,
                                const std::vector<std::vector<double>>& groups,
-                               unsigned int min_groups, unsigned int min_df) {
+                               const ReplicateSettings& settings) {
     double sum_of_squares = 0.0;
     unsigned int degrees_of_freedom = 0;
     unsigned int usable = 0;
@@ -50,12 +51,13 @@ PooledEstimate pool_replicates(const std::string& property_name,
     }
     // oemmpa would divide by zero for no usable group under min_df 0; that
     // is insufficient signal too.
-    if (usable < min_groups || degrees_of_freedom < min_df || degrees_of_freedom == 0) {
-        throw std::invalid_argument("insufficient replicate signal for '" + property_name +
-                                    "': " + std::to_string(usable) +
-                                    " usable group(s) (need >= " + std::to_string(min_groups) +
-                                    "), df=" + std::to_string(degrees_of_freedom) +
-                                    " (need >= " + std::to_string(min_df) + ")");
+    if (usable < settings.min_groups || degrees_of_freedom < settings.min_df ||
+        degrees_of_freedom == 0) {
+        throw std::invalid_argument(
+            "insufficient replicate signal for '" + property_name + "': " + std::to_string(usable) +
+            " usable group(s) (need >= " + std::to_string(settings.min_groups) +
+            "), df=" + std::to_string(degrees_of_freedom) +
+            " (need >= " + std::to_string(settings.min_df) + ")");
     }
     return {std::sqrt(sum_of_squares / degrees_of_freedom), degrees_of_freedom, usable};
 }
@@ -78,66 +80,81 @@ ExperimentalUncertainty ExperimentalUncertainty::FromSigma(
     return FromSigma(std::map<std::string, double>{{property_name, sigma}}, scale);
 }
 
+void ReplicateSettings::Validate() const {}
+
+ExperimentalUncertainty ExperimentalUncertainty::EmptyEstimate(const ReplicateSettings& settings) {
+    settings.Validate();
+    ExperimentalUncertainty uncertainty;
+    uncertainty.method_ = POOLED_REPLICATE_METHOD;
+    uncertainty.scale_ = settings.scale;
+    return uncertainty;
+}
+
+void ExperimentalUncertainty::AddPooledEstimate(const std::string& property_name,
+                                                const std::vector<std::vector<double>>& groups,
+                                                const ReplicateSettings& settings) {
+    const PooledEstimate estimate = pool_replicates(property_name, groups, settings);
+    entries_.insert_or_assign(
+        property_name, Entry{estimate.sigma, estimate.degrees_of_freedom, estimate.n_groups});
+}
+
 ExperimentalUncertainty ExperimentalUncertainty::FromReplicateGroups(
-    const std::map<std::string, std::vector<std::vector<double>>>& groups, unsigned int min_groups,
-    unsigned int min_df, const std::optional<std::string>& scale) {
+    const std::map<std::string, std::vector<std::vector<double>>>& groups,
+    const ReplicateSettings& settings) {
+    ExperimentalUncertainty uncertainty = EmptyEstimate(settings);
     if (groups.empty()) {
         throw std::invalid_argument("no properties had usable replicate groups");
     }
-    ExperimentalUncertainty uncertainty;
-    uncertainty.method_ = POOLED_REPLICATE_METHOD;
-    uncertainty.scale_ = scale;
     for (const auto& [property_name, property_groups] : groups) {
-        const PooledEstimate estimate =
-            pool_replicates(property_name, property_groups, min_groups, min_df);
-        uncertainty.entries_.emplace(
-            property_name, Entry{estimate.sigma, estimate.degrees_of_freedom, estimate.n_groups});
+        uncertainty.AddPooledEstimate(property_name, property_groups, settings);
     }
     return uncertainty;
 }
 
 ExperimentalUncertainty ExperimentalUncertainty::FromReplicateGroups(
     const std::vector<std::vector<double>>& groups, const std::string& property_name,
-    unsigned int min_groups, unsigned int min_df, const std::optional<std::string>& scale) {
-    return FromReplicateGroups(
-        std::map<std::string, std::vector<std::vector<double>>>{{property_name, groups}},
-        min_groups, min_df, scale);
+    const ReplicateSettings& settings) {
+    ExperimentalUncertainty uncertainty = EmptyEstimate(settings);
+    uncertainty.AddPooledEstimate(property_name, groups, settings);
+    return uncertainty;
 }
 
 ExperimentalUncertainty ExperimentalUncertainty::FromMeasurements(
     const std::vector<Measurement>& measurements, ReplicateStratification stratify,
-    unsigned int min_groups, unsigned int min_df, const std::optional<std::string>& scale) {
+    const ReplicateSettings& settings) {
+    ExperimentalUncertainty uncertainty = EmptyEstimate(settings);
     const bool within_source = stratify == ReplicateStratification::WITHIN_SOURCE;
+    // Keys view the measurements' own strings, which outlive the grouping, so
+    // a row of an existing group allocates nothing. A missing source is a
+    // group of its own, distinct from an empty one, as oemmpa's (compound,
+    // None) key was; POOLED keys every row by compound alone.
+    using GroupKey = std::pair<std::string_view, std::optional<std::string_view>>;
     // Groups keep the order their compound first appears in, as oemmpa's
     // dictionaries did, so the pooled sums add in the same order.
-    using GroupKey = std::pair<std::string, std::string>;
     struct PropertyGroups {
         std::map<GroupKey, std::size_t> index;
         std::vector<std::vector<double>> groups;
     };
-    std::map<std::string, PropertyGroups> by_property;
+    std::map<std::string_view, PropertyGroups> by_property;
     for (const Measurement& measurement : measurements) {
-        GroupKey key{measurement.compound_id, {}};
-        if (within_source) {
-            if (!measurement.source.has_value()) {
-                throw std::invalid_argument(
-                    "within_source stratification requires a source_key for every measurement");
-            }
+        GroupKey key{measurement.compound_id, std::nullopt};
+        if (within_source && measurement.source.has_value()) {
             key.second = *measurement.source;
         }
         PropertyGroups& property = by_property[measurement.property_name];
-        const auto [slot, inserted] = property.index.emplace(key, property.groups.size());
+        const auto [slot, inserted] = property.index.try_emplace(key, property.groups.size());
         if (inserted) {
             property.groups.emplace_back();
         }
         property.groups[slot->second].push_back(measurement.value);
     }
-
-    std::map<std::string, std::vector<std::vector<double>>> groups;
-    for (auto& [property_name, property] : by_property) {
-        groups.emplace(property_name, std::move(property.groups));
+    if (by_property.empty()) {
+        throw std::invalid_argument("no properties had usable replicate groups");
     }
-    return FromReplicateGroups(groups, min_groups, min_df, scale);
+    for (const auto& [property_name, property] : by_property) {
+        uncertainty.AddPooledEstimate(std::string(property_name), property.groups, settings);
+    }
+    return uncertainty;
 }
 
 const ExperimentalUncertainty::Entry* ExperimentalUncertainty::Find(

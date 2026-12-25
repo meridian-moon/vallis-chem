@@ -38,6 +38,9 @@ double two_sided_t_p_value(double t_statistic, double degrees_of_freedom);
 /// \brief Student's t cumulative distribution function.
 ///
 /// Equivalent to ``scipy.stats.t.cdf(t, df)``, from regularized_incomplete_beta.
+/// Its 1e-10 relative agreement with SciPy holds for degrees of freedom up to
+/// about 1e5; beyond that the incomplete beta's 200-iteration continued
+/// fraction loses accuracy (see student_t_quantile).
 ///
 /// \param t Point to evaluate at.
 /// \param degrees_of_freedom Degrees of freedom, positive; infinity gives
@@ -49,7 +52,10 @@ double student_t_cdf(double t, double degrees_of_freedom);
 /// \brief Student's t quantile function.
 ///
 /// Equivalent to ``scipy.stats.t.ppf(p, df)``: student_t_cdf inverted by
-/// safeguarded Newton-bisection to a relative error of 1e-13.
+/// safeguarded Newton-bisection to a relative error of 1e-13. The 1e-10
+/// relative agreement with SciPy holds for degrees of freedom up to about
+/// 1e5 (at p 0.975: 8.9e-12 at 1e5, 1.2e-10 at 1e6, 4.3e-10 at 1e7), the
+/// limit of student_t_cdf's continued fraction.
 ///
 /// \param p Probability, in (0, 1).
 /// \param degrees_of_freedom Degrees of freedom, positive; infinity gives

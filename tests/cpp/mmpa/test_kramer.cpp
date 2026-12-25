@@ -71,6 +71,13 @@ mmpa::KramerConfig with_fdr(const std::string& scope) {
     return config;
 }
 
+mmpa::ReplicateSettings minimum_signal(unsigned int min_groups, unsigned int min_df) {
+    mmpa::ReplicateSettings settings;
+    settings.min_groups = min_groups;
+    settings.min_df = min_df;
+    return settings;
+}
+
 // test_kramer_gating.py's _analyzer.
 mmpa::Analyzer gating_analyzer() {
     mmpa::Analyzer analyzer;
@@ -127,20 +134,44 @@ TEST(ExperimentalUncertainty, FromMeasurementsLongTableGroupsByCompound) {
     };
     const mmpa::ExperimentalUncertainty uncertainty =
         mmpa::ExperimentalUncertainty::FromMeasurements(rows, mmpa::ReplicateStratification::POOLED,
-                                                        2, 2);
+                                                        minimum_signal(2, 2));
     const double ss = (0.2 * 0.2 + 0.2 * 0.2) + (0.1 * 0.1 + 0.1 * 0.1);
     expect_close(uncertainty.Sigma("pIC50"), std::sqrt(ss / 2.0), 1e-6);
     EXPECT_EQ(uncertainty.DegreesOfFreedom("pIC50"), 2U);
     EXPECT_EQ(uncertainty.NGroups("pIC50"), 2U);
 }
 
-TEST(ExperimentalUncertainty, WithinSourceStratificationRequiresSourceKey) {
-    expect_invalid_argument_containing(
-        [] {
-            return mmpa::ExperimentalUncertainty::FromMeasurements(
-                {{"A", "p", 1.0, std::nullopt}}, mmpa::ReplicateStratification::WITHIN_SOURCE);
-        },
-        "source_key");
+TEST(ExperimentalUncertainty, WithinSourceGroupsMissingSourcesTogether) {
+    // oemmpa 6.0.0's from_measurements(source_key="lab", stratify="within_source",
+    // min_groups=2, min_df=2) on this table, with None for a missing lab, groups
+    // (A, lab1), (A, None), (A, ""), (B, None) and two singletons: sigma
+    // 0.4609772228646444, df 4, 4 groups. Merging None with "" would make A's
+    // groups [4.0, 4.5, 3.0, 3.6] and change sigma.
+    const std::vector<mmpa::Measurement> rows = {
+        {"A", "p", 1.0, "lab1"},       {"A", "p", 2.0, "lab1"},       {"A", "p", 4.0, std::nullopt},
+        {"A", "p", 4.5, std::nullopt}, {"A", "p", 3.0, ""},           {"A", "p", 3.6, ""},
+        {"B", "p", 5.0, std::nullopt}, {"B", "p", 5.3, std::nullopt}, {"B", "p", 6.1, "lab1"},
+        {"C", "p", 7.0, std::nullopt},
+    };
+    const mmpa::ExperimentalUncertainty uncertainty =
+        mmpa::ExperimentalUncertainty::FromMeasurements(
+            rows, mmpa::ReplicateStratification::WITHIN_SOURCE, minimum_signal(2, 2));
+    expect_close(uncertainty.Sigma("p"), 0.4609772228646444);
+    EXPECT_EQ(uncertainty.DegreesOfFreedom("p"), 4U);
+    EXPECT_EQ(uncertainty.NGroups("p"), 4U);
+}
+
+TEST(ExperimentalUncertainty, ReplicateSettingsCarryTheScaleLabel) {
+    mmpa::ReplicateSettings settings = minimum_signal(1, 2);
+    settings.scale = "log10";
+    EXPECT_NO_THROW(settings.Validate());
+    const mmpa::ExperimentalUncertainty uncertainty =
+        mmpa::ExperimentalUncertainty::FromReplicateGroups({{1.0, 2.0, 3.0}}, "p", settings);
+    EXPECT_EQ(uncertainty.GetScale(), std::optional<std::string>("log10"));
+    const mmpa::ReplicateSettings defaults;
+    EXPECT_EQ(defaults.min_groups, 2U);
+    EXPECT_EQ(defaults.min_df, 3U);
+    EXPECT_FALSE(defaults.scale.has_value());
 }
 
 TEST(ExperimentalUncertainty, WithinSourceStratificationSplitsGroupsBySource) {
@@ -153,7 +184,7 @@ TEST(ExperimentalUncertainty, WithinSourceStratificationSplitsGroupsBySource) {
     };
     const mmpa::ExperimentalUncertainty uncertainty =
         mmpa::ExperimentalUncertainty::FromMeasurements(
-            rows, mmpa::ReplicateStratification::WITHIN_SOURCE, 2, 2);
+            rows, mmpa::ReplicateStratification::WITHIN_SOURCE, minimum_signal(2, 2));
     EXPECT_EQ(uncertainty.NGroups("p"), 2U);
     EXPECT_EQ(uncertainty.DegreesOfFreedom("p"), 2U);
     expect_close(uncertainty.Sigma("p"), std::sqrt(1.0 / 2.0));
@@ -162,7 +193,8 @@ TEST(ExperimentalUncertainty, WithinSourceStratificationSplitsGroupsBySource) {
 TEST(ExperimentalUncertainty, MinGuardRaisesWithHelpfulMessage) {
     expect_invalid_argument_containing(
         [] {
-            return mmpa::ExperimentalUncertainty::FromReplicateGroups({{"p", {{1.0, 2.0}}}}, 2, 3);
+            return mmpa::ExperimentalUncertainty::FromReplicateGroups({{"p", {{1.0, 2.0}}}},
+                                                                      minimum_signal(2, 3));
         },
         "insufficient replicate signal");
 }
@@ -180,7 +212,8 @@ TEST(ExperimentalUncertainty, FromSigmaIsKnownNotEstimated) {
 
 TEST(ExperimentalUncertainty, WithSigmaOverrideTakesPrecedenceAndMarksKnown) {
     const mmpa::ExperimentalUncertainty uncertainty =
-        mmpa::ExperimentalUncertainty::FromReplicateGroups({{1.0, 2.0, 3.0}}, "pIC50", 1, 2);
+        mmpa::ExperimentalUncertainty::FromReplicateGroups({{1.0, 2.0, 3.0}}, "pIC50",
+                                                           minimum_signal(1, 2));
     const mmpa::ExperimentalUncertainty overridden = uncertainty.WithSigma({{"pIC50", 0.5}});
     expect_close(overridden.Sigma("pIC50"), 0.5);
     EXPECT_FALSE(overridden.IsEstimated("pIC50"));
@@ -241,7 +274,7 @@ TEST(Kramer, TwoSidedQuantitiesMatchScipyKnownSigma) {
 
 TEST(Kramer, EstimatedSigmaUsesStudentT) {
     const auto uncertainty = mmpa::ExperimentalUncertainty::FromReplicateGroups(
-        {{"p", {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}}}}, 2, 3);
+        {{"p", {{1.0, 2.0, 3.0}, {4.0, 5.0, 6.0}}}}, minimum_signal(2, 3));
     const mmpa::KramerResult result = annotate_one(row("p", 5, 1.5, 2.0), uncertainty);
 
     ASSERT_EQ(uncertainty.DegreesOfFreedom("p"), 4U);
@@ -515,7 +548,7 @@ TEST(Kramer, ReproducesPublishedValues) {
     }
     const mmpa::ExperimentalUncertainty uncertainty =
         mmpa::ExperimentalUncertainty::FromMeasurements(rows, mmpa::ReplicateStratification::POOLED,
-                                                        2, 2);
+                                                        minimum_signal(2, 2));
     expect_close(uncertainty.Sigma("pIC50"), 0.18027756377319942);
     EXPECT_EQ(uncertainty.DegreesOfFreedom("pIC50"), 2U);
     EXPECT_EQ(uncertainty.NGroups("pIC50"), 2U);

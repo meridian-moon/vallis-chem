@@ -1221,7 +1221,7 @@ oemmpa	tests/python/test_kramer_gating.py::test_empty_rule_environment_input_kee
 oemmpa	tests/python/test_kramer_gating.py::test_missing_property_raises	chem	Kramer.MissingPropertyRaises	3	moved to C++: the same molecules and uncertainty through compute_transform_statistics, and the same message
 oemmpa	tests/python/test_kramer_gating.py::test_no_uncertainty_is_byte_for_byte_unchanged	chem	tests/python/mmpa/test_kramer_gating.py::test_no_uncertainty_is_byte_for_byte_unchanged	4	
 oemmpa	tests/python/test_kramer_gating.py::test_no_uncertainty_without_scipy_still_works	chem	tests/python/mmpa/test_kramer_gating.py::test_no_uncertainty_without_scipy_still_works	4	
-oemmpa	tests/python/test_kramer_gating.py::test_opt_in_without_scipy_raises_clear_error	chem	tests/python/mmpa/test_kramer_gating.py::test_opt_in_without_scipy_raises_clear_error	4	
+oemmpa	tests/python/test_kramer_gating.py::test_opt_in_without_scipy_raises_clear_error	removed		3	SciPy is no longer used; the import error cannot occur
 oemmpa	tests/python/test_kramer_gating.py::test_prediction_carries_reliability_when_uncertainty_aware	chem	Kramer.PredictionCarriesReliabilityWhenUncertaintyAware	3	moved to C++: the same molecules and uncertainty; the Prediction's kramer field replaces the to_dict keys
 oemmpa	tests/python/test_kramer_gating.py::test_prediction_without_uncertainty_is_byte_for_byte	chem	tests/python/mmpa/test_kramer_gating.py::test_prediction_without_uncertainty_is_byte_for_byte	4	
 oemmpa	tests/python/test_kramer_gating.py::test_readback_with_uncertainty_is_annotated	chem	tests/python/mmpa/test_kramer_gating.py::test_readback_with_uncertainty_is_annotated	4	
@@ -1816,7 +1816,7 @@ oemmpa	tests/python/test_uncertainty.py::test_from_sigma_is_known_not_estimated	
 oemmpa	tests/python/test_uncertainty.py::test_from_sigma_scalar_requires_property_name	chem	tests/python/mmpa/test_uncertainty.py::test_from_sigma_scalar_requires_property_name	4	
 oemmpa	tests/python/test_uncertainty.py::test_min_guard_raises_with_helpful_message	chem	ExperimentalUncertainty.MinGuardRaisesWithHelpfulMessage	3	moved to C++: the same groups and guards, and the same message
 oemmpa	tests/python/test_uncertainty.py::test_with_sigma_override_takes_precedence_and_marks_known	chem	ExperimentalUncertainty.WithSigmaOverrideTakesPrecedenceAndMarksKnown	3	moved to C++: the same estimate and override, through ExperimentalUncertainty::WithSigma
-oemmpa	tests/python/test_uncertainty.py::test_within_source_stratification_requires_source_key	chem	ExperimentalUncertainty.WithinSourceStratificationRequiresSourceKey	3	moved to C++: WITHIN_SOURCE rejects a measurement without a source, as oemmpa rejected a missing source_key
+oemmpa	tests/python/test_uncertainty.py::test_within_source_stratification_requires_source_key	chem	tests/python/mmpa/test_uncertainty.py::test_within_source_stratification_requires_source_key	4	
 oemmpa	tests/python/test_variable_bounds_matrix.py::test_bound_is_honoured_in_memory[dmcss-bound10]	chem	tests/python/mmpa/test_variable_bounds_matrix.py::test_bound_is_honoured_in_memory[dmcss-bound10]	4	
 oemmpa	tests/python/test_variable_bounds_matrix.py::test_bound_is_honoured_in_memory[dmcss-bound11]	chem	tests/python/mmpa/test_variable_bounds_matrix.py::test_bound_is_honoured_in_memory[dmcss-bound11]	4	
 oemmpa	tests/python/test_variable_bounds_matrix.py::test_bound_is_honoured_in_memory[dmcss-bound8]	chem	tests/python/mmpa/test_variable_bounds_matrix.py::test_bound_is_honoured_in_memory[dmcss-bound8]	4	

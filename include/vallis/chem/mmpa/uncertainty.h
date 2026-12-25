@@ -21,8 +21,29 @@ struct Measurement {
     std::string compound_id;
     std::string property_name;
     double value = 0.0;
-    /// Where the measurement came from; required by WITHIN_SOURCE.
+    /// Where the measurement came from. Under WITHIN_SOURCE, measurements
+    /// without a source form their own group per compound, as oemmpa grouped
+    /// a row whose source column was None; an empty source is a different
+    /// group.
     std::optional<std::string> source;
+};
+
+/// \brief Settings shared by the replicate estimators, FromReplicateGroups
+/// and FromMeasurements; the keywords of oemmpa's ``from_replicate_groups``.
+struct ReplicateSettings {
+    /// Fewest usable replicate groups (two or more values) a property needs.
+    unsigned int min_groups = 2;
+    /// Fewest pooled degrees of freedom a property needs.
+    unsigned int min_df = 3;
+    /// Advisory scale label, such as ``"log10"``; not enforced.
+    std::optional<std::string> scale;
+
+    /// \brief Check the settings.
+    ///
+    /// oemmpa accepted any value of these keywords, so nothing is rejected;
+    /// the estimators call it so that a check added here covers every entry
+    /// point, as the other settings structs do.
+    void Validate() const;
 };
 
 /// \brief Per-property experimental uncertainty (``sigma_exp``) for the
@@ -35,11 +56,6 @@ struct Measurement {
 /// matched-pair data.
 class ExperimentalUncertainty {
 public:
-    /// The fewest usable replicate groups an estimate needs by default.
-    static constexpr unsigned int DEFAULT_MIN_GROUPS = 2;
-    /// The fewest pooled degrees of freedom an estimate needs by default.
-    static constexpr unsigned int DEFAULT_MIN_DF = 3;
-
     /// \brief An uncertainty that covers no property.
     ExperimentalUncertainty() = default;
 
@@ -70,31 +86,25 @@ public:
     /// each group's size less one. Groups of one value are ignored.
     ///
     /// \param groups Property name to its replicate groups.
-    /// \param min_groups Fewest usable groups a property needs.
-    /// \param min_df Fewest pooled degrees of freedom a property needs.
-    /// \param scale Advisory scale label.
+    /// \param settings Minimum signal and scale label.
     /// \returns An uncertainty whose values are all estimated.
     /// \throws std::invalid_argument When a property has too few usable
     ///     groups or degrees of freedom (the message starts with
     ///     ``insufficient replicate signal``), or no property is given.
     static ExperimentalUncertainty FromReplicateGroups(
         const std::map<std::string, std::vector<std::vector<double>>>& groups,
-        unsigned int min_groups = DEFAULT_MIN_GROUPS, unsigned int min_df = DEFAULT_MIN_DF,
-        const std::optional<std::string>& scale = {});
+        const ReplicateSettings& settings = {});
 
     /// \brief Estimate ``sigma_exp`` for one property from replicate groups.
     ///
     /// \param groups The property's replicate groups.
     /// \param property_name Property they measure.
-    /// \param min_groups Fewest usable groups the property needs.
-    /// \param min_df Fewest pooled degrees of freedom the property needs.
-    /// \param scale Advisory scale label.
+    /// \param settings Minimum signal and scale label.
     /// \returns An uncertainty covering ``property_name``.
     /// \throws std::invalid_argument As FromReplicateGroups.
     static ExperimentalUncertainty FromReplicateGroups(
         const std::vector<std::vector<double>>& groups, const std::string& property_name,
-        unsigned int min_groups = DEFAULT_MIN_GROUPS, unsigned int min_df = DEFAULT_MIN_DF,
-        const std::optional<std::string>& scale = {});
+        const ReplicateSettings& settings = {});
 
     /// \brief Estimate ``sigma_exp`` from a long-format measurement table.
     ///
@@ -104,17 +114,13 @@ public:
     ///
     /// \param measurements The table's rows.
     /// \param stratify How replicate groups are formed.
-    /// \param min_groups Fewest usable groups a property needs.
-    /// \param min_df Fewest pooled degrees of freedom a property needs.
-    /// \param scale Advisory scale label.
+    /// \param settings Minimum signal and scale label.
     /// \returns An uncertainty whose values are all estimated.
-    /// \throws std::invalid_argument When WITHIN_SOURCE meets a row without a
-    ///     source, or as FromReplicateGroups.
+    /// \throws std::invalid_argument As FromReplicateGroups.
     static ExperimentalUncertainty FromMeasurements(
         const std::vector<Measurement>& measurements,
         ReplicateStratification stratify = ReplicateStratification::POOLED,
-        unsigned int min_groups = DEFAULT_MIN_GROUPS, unsigned int min_df = DEFAULT_MIN_DF,
-        const std::optional<std::string>& scale = {});
+        const ReplicateSettings& settings = {});
 
     /// \brief The ``sigma_exp`` of a property.
     ///
@@ -163,6 +169,14 @@ private:
     };
 
     const Entry* Find(const std::string& property_name) const;
+
+    /// An uncertainty with no property yet, labelled as a replicate estimate.
+    static ExperimentalUncertainty EmptyEstimate(const ReplicateSettings& settings);
+
+    /// Pool one property's replicate groups and record the estimate.
+    void AddPooledEstimate(const std::string& property_name,
+                           const std::vector<std::vector<double>>& groups,
+                           const ReplicateSettings& settings);
 
     std::map<std::string, Entry> entries_;
     std::string method_ = "direct";
