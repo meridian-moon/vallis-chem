@@ -225,8 +225,7 @@ TEST(MaestroGzipInputHandlerTest, ReadReportsTheGzipErrorAsARecordError) {
         }
         EXPECT_GT(count, 0U);
         EXPECT_EQ(result.status, ReadStatus::RECORD_ERROR);
-        EXPECT_NE(result.message.find("incorrect data check"), std::string::npos)
-            << result.message;
+        EXPECT_NE(result.message.find("incorrect data check"), std::string::npos) << result.message;
         EXPECT_EQ(source->TryNext(mol).status, ReadStatus::END_OF_STREAM);
     }
 
