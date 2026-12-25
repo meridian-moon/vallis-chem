@@ -60,5 +60,6 @@
 #include "vallis/chem/mmpa/statistics.h"
 #include "vallis/chem/mmpa/transform.h"
 #include "vallis/chem/mmpa/transform_application.h"
+#include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #endif // VALLIS_MMPA_H
