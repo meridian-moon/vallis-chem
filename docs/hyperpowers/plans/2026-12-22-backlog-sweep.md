@@ -1356,6 +1356,8 @@ Correction (2026-12-24), Task 50: vallis-bio's `main` already requires `vallis-c
 
 Correction (2026-12-24), Task 50: `main` moved again after Task 48: 72d4be5 merges `maestro-port` (the Maestro reader and writer in `io`), still at 0.7.0. The task starts with Step 0 in the vallis-chem worktree: merge `main` into `backlog-sweep` again and bring what Task 48 covered up to date for the new files: the withheld header list, the docs site (a page or section for `vallis.chem.io.maestro`), and the lists that name modules, headers or `.i` files. vallis-bio is then built against that tree. vallis-bio's `README.md` table of moved maptitude headers says that `vallis/chem/grid/detail/map_io_helpers.h` is not in the SDK.
 
+Correction (2026-12-24), Task 50: the review and the Codex gate found defects in the Maestro code that `main` brought in: damaged gzip input read without an error, `WriterConfig`'s default owner ignored, partial charges lost on a round trip. `maestro-port` fixes these three in commits `main` lacks. The human partner chose to merge that branch (e458927) into `backlog-sweep` for 0.7.0, and to leave three others in `BACKLOG.md`: the writer ignores the tag flags, a sink's `Close` only warns when the final flush fails, and an allocation failure in a reader thread ends the process.
+
 ## Stage 12: Release gate
 
 ### Task 51: Gate: release vallis-chem 0.5.0 and vallis-bio 0.4.0
@@ -1373,6 +1375,8 @@ Correction (2026-12-24), Task 50: `main` moved again after Task 48: 72d4be5 merg
 - [ ] **Step 5: vallis-bio**: only after Step 4 is confirmed, merge `vallis-chem-0.5` into its `main` locally, push `main` (which also pushes the three unpushed health-rename commits), tag `v0.4.0`, push the tag, watch its wheel run, publish as your human partner said, and confirm `vallis-bio` 0.4.0 on PyPI.
 
 Correction (2026-12-24), decision 6 (Downstream stage and release gate), Task 51: the releases are vallis-chem 0.7.0 (tag `v0.7.0`) and vallis-bio 0.5.0 (tag `v0.5.0`, branch `backlog-sweep`). Pushing vallis-chem's `main` also pushes the commits other sessions merged into it, and pushing vallis-bio's `main` pushes 35 of theirs; Step 1 says so. Before Step 3, look again whether either `main` moved or its version was published.
+
+Correction (2026-12-24), Task 51: the human partner approved releasing both packages once everything passes, with the wheels of each tag's workflow run uploaded by twine. The final whole-branch review and the Codex final gate over both repositories run before Step 2, not after Task 56, so that nothing is published before they pass. Stop and ask if either `main` moves again or the workflow shows a problem that cannot be fixed on the branch.
 
 ## Stage 13: oeselect consumers
 
