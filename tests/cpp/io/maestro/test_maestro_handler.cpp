@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <oechem.h>
@@ -158,13 +159,13 @@ TEST_F(MaestroHandlerTest, TryNextReportsRecordErrorThenEnd) {
         OEChem::OEGraphMol graph_mol;
         OEChem::OEMolBase& mol = grouping ? static_cast<OEChem::OEMolBase&>(oemol)
                                           : static_cast<OEChem::OEMolBase&>(graph_mol);
-        EXPECT_EQ(source->TryNext(mol).status, ReadStatus::Ok);
+        EXPECT_EQ(source->TryNext(mol).status, ReadStatus::OK);
         const ReadResult error = source->TryNext(mol);
-        EXPECT_EQ(error.status, ReadStatus::RecordError);
+        EXPECT_EQ(error.status, ReadStatus::RECORD_ERROR);
         EXPECT_FALSE(error.resynchronized);
         EXPECT_FALSE(error.message.empty());
         EXPECT_EQ(mol.NumAtoms(), 0U);
-        EXPECT_EQ(source->TryNext(mol).status, ReadStatus::EndOfStream);
+        EXPECT_EQ(source->TryNext(mol).status, ReadStatus::END_OF_STREAM);
         EXPECT_FALSE(source->Position().has_value());
     }
 }
@@ -202,11 +203,19 @@ TEST_F(MaestroHandlerTest, LastGroupAtEndOfFileIsReturned) {
         }
     }
 
+    // The oechem config reads with the Maestro default thread count; the Maestro
+    // configs pin one and four threads.
+    oechem::ReaderConfig oechem_cfg;
+    oechem_cfg.conf_test = oechem::CONF_TEST_ISOMERIC;
+    std::vector<std::pair<std::string, std::any>> configs{{"oechem", oechem_cfg}};
     for (const unsigned int num_threads : {1U, 4U}) {
-        SCOPED_TRACE("num_threads " + std::to_string(num_threads));
-        oechem::ReaderConfig cfg;
-        cfg.num_threads = num_threads;
-        cfg.conf_test = oechem::CONF_TEST_ISOMERIC;
+        ReaderConfig cfg;
+        cfg.SetNumThreads(num_threads);
+        cfg.SetConfTest(oechem::CONF_TEST_ISOMERIC);
+        configs.emplace_back("maestro num_threads " + std::to_string(num_threads), cfg);
+    }
+    for (const auto& [label, cfg] : configs) {
+        SCOPED_TRACE(label);
         const auto grouped = read_oemols(path, cfg);
         ASSERT_EQ(grouped.size(), 2U);
         EXPECT_EQ(grouped[0].title, mols[0].GetTitle());
@@ -245,29 +254,6 @@ TEST_F(MaestroHandlerTest, HonorsMaestroReaderConfig) {
     }
     EXPECT_TRUE(named.HasData("pdb_tfactor"));
     EXPECT_FALSE(named.HasData("r_m_pdb_tfactor"));
-}
-
-TEST_F(MaestroHandlerTest, HonorsOEChemNumThreads) {
-    // More CT blocks than the threaded reader's queues hold, so its workers interleave.
-    const auto path = tmp_.File("many.mae");
-    {
-        auto writer = io::write(path);
-        for (int i = 0; i < 20; ++i) {
-            for (auto& mol : io::read(data_path("multi.mae"))) ASSERT_TRUE(writer.Append(mol));
-            for (auto& mol : io::read(data_path("protein.mae"))) ASSERT_TRUE(writer.Append(mol));
-        }
-    }
-    std::vector<std::vector<std::string>> smiles_by_threads;
-    for (const unsigned int num_threads : {1U, 4U}) {
-        oechem::ReaderConfig cfg;
-        cfg.num_threads = num_threads;
-        std::vector<std::string> smiles;
-        for (auto& mol : io::read(path, cfg))
-            smiles.push_back(std::string(mol.GetTitle()) + " " + OEChem::OEMolToSmiles(mol));
-        smiles_by_threads.push_back(smiles);
-    }
-    EXPECT_EQ(smiles_by_threads[0].size(), 60U);
-    EXPECT_EQ(smiles_by_threads[0], smiles_by_threads[1]);
 }
 
 TEST_F(MaestroHandlerTest, WarnsOnUnexpectedConfigType) {

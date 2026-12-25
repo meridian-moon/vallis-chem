@@ -72,8 +72,8 @@ public:
     ///
     /// Read() throws io::FormatError on a bad block, which forces every caller that
     /// wants to report the failure to wrap the call. TryRead reports the same
-    /// information as a value. After a RecordError, every later call returns
-    /// EndOfStream: maeparser cannot resume after a failed CT block.
+    /// information as a value. After a RECORD_ERROR, every later call returns
+    /// END_OF_STREAM: maeparser cannot resume after a failed CT block.
     ///
     /// Failures that are not std::exception propagate; TryRead converts parse and
     /// I/O errors, not foreign throws. If the final copy into the caller's molecule
@@ -81,20 +81,20 @@ public:
     /// the record was already consumed from the stream, so it is lost, but the stream
     /// itself remains readable.
     ///
-    /// :param mol: OEMol to populate. Untouched unless the status is Ok.
-    /// :returns: Ok, EndOfStream, or RecordError with a diagnostic.
+    /// :param mol: OEMol to populate. Untouched unless the status is OK.
+    /// :returns: OK, END_OF_STREAM, or RECORD_ERROR with a diagnostic.
     ReadResult TryRead(OEChem::OEMol& mol);
 
     /// Non-grouping overload, matching Read(OEChem::OEMolBase&).
     ///
-    /// :param mol: OEMolBase to populate. Untouched unless the status is Ok.
-    /// :returns: Ok, EndOfStream, or RecordError with a diagnostic.
+    /// :param mol: OEMolBase to populate. Untouched unless the status is OK.
+    /// :returns: OK, END_OF_STREAM, or RECORD_ERROR with a diagnostic.
     ReadResult TryRead(OEChem::OEMolBase& mol);
 
     /// Stops and joins the reader's threads and releases its input at once, without
     /// waiting for the reader to be destroyed.
     ///
-    /// Every later Read returns false and every later TryRead returns EndOfStream. An
+    /// Every later Read returns false and every later TryRead returns END_OF_STREAM. An
     /// error held back by a grouped read is discarded. A second call does nothing.
     /// The configuration getters keep working.
     void Close() noexcept;

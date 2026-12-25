@@ -87,8 +87,8 @@ struct MaestroReader::Impl {
     std::exception_ptr pending_error;
     maestro::detail::Mol maestro_buf;
 
-    // Terminal-state latch for TryRead. Set when a RecordError occurs; causes
-    // subsequent TryRead calls to return EndOfStream immediately without
+    // Terminal-state latch for TryRead. Set when a RECORD_ERROR occurs; causes
+    // subsequent TryRead calls to return END_OF_STREAM immediately without
     // consulting the underlying reader. The throwing/boolean Read path does
     // not consult this latch.
     bool failed = false;

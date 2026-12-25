@@ -21,7 +21,7 @@ std::string data_path(const std::string& name) {
 TEST(ReadStatus, DefaultResultIsEndOfStreamAndFalsey) {
     const ReadResult result;
     EXPECT_FALSE(static_cast<bool>(result));
-    EXPECT_EQ(ReadStatus::EndOfStream, result.status);
+    EXPECT_EQ(ReadStatus::END_OF_STREAM, result.status);
 }
 
 TEST(ReadStatus, MaestroDeclaresItselfUnableToResynchronize) {
@@ -32,9 +32,9 @@ TEST(ReadStatus, MaestroDeclaresItselfUnableToResynchronize) {
 TEST(ReadStatus, CleanFileReportsOkThenEndOfStream) {
     MaestroReader reader(data_path("multi.mae"));
     OEChem::OEMol mol;
-    EXPECT_EQ(ReadStatus::Ok, reader.TryRead(mol).status);
-    EXPECT_EQ(ReadStatus::Ok, reader.TryRead(mol).status);
-    EXPECT_EQ(ReadStatus::EndOfStream, reader.TryRead(mol).status);
+    EXPECT_EQ(ReadStatus::OK, reader.TryRead(mol).status);
+    EXPECT_EQ(ReadStatus::OK, reader.TryRead(mol).status);
+    EXPECT_EQ(ReadStatus::END_OF_STREAM, reader.TryRead(mol).status);
 }
 
 TEST(ReadStatus, CorruptBlockIsReportedAsARecordErrorNotAsEndOfStream) {
@@ -42,11 +42,11 @@ TEST(ReadStatus, CorruptBlockIsReportedAsARecordErrorNotAsEndOfStream) {
 
     OEChem::OEMol mol;
     const ReadResult first = reader.TryRead(mol);
-    EXPECT_EQ(ReadStatus::Ok, first.status);
+    EXPECT_EQ(ReadStatus::OK, first.status);
     EXPECT_STREQ("Ethanol", mol.GetTitle());
 
     const ReadResult second = reader.TryRead(mol);
-    ASSERT_EQ(ReadStatus::RecordError, second.status);
+    ASSERT_EQ(ReadStatus::RECORD_ERROR, second.status);
     EXPECT_FALSE(second.message.empty());
 
     // The honest part: the caller is told the stream cannot be continued, so a
@@ -61,53 +61,53 @@ TEST(ReadStatus, TryReadDoesNotThrowWhereReadWould) {
     EXPECT_THROW(throwing.Read(mol), io::FormatError);
 
     MaestroReader quiet(data_path("corrupt_second_ct.mae"));
-    ASSERT_EQ(ReadStatus::Ok, quiet.TryRead(mol).status);
+    ASSERT_EQ(ReadStatus::OK, quiet.TryRead(mol).status);
     EXPECT_NO_THROW((void)quiet.TryRead(mol));
 }
 
 TEST(ReadStatus, MolBaseOverloadBehavesTheSame) {
     MaestroReader reader(data_path("corrupt_second_ct.mae"));
     OEChem::OEGraphMol mol;
-    EXPECT_EQ(ReadStatus::Ok, reader.TryRead(mol).status);
-    EXPECT_EQ(ReadStatus::RecordError, reader.TryRead(mol).status);
+    EXPECT_EQ(ReadStatus::OK, reader.TryRead(mol).status);
+    EXPECT_EQ(ReadStatus::RECORD_ERROR, reader.TryRead(mol).status);
 }
 
 TEST(ReadStatus, AfterRecordErrorStreamBecomesTerminal) {
-    // Terminal-state contract: after RecordError with resynchronized=false,
-    // the stream transitions to terminal. Subsequent calls return EndOfStream,
+    // Terminal-state contract: after RECORD_ERROR with resynchronized=false,
+    // the stream transitions to terminal. Subsequent calls return END_OF_STREAM,
     // preventing retry loops on an unrecoverable error.
     //
     // The terminal state is enforced by an explicit failed_ latch (set on
-    // RecordError, checked at entry), making the contract maeparser-independent.
+    // RECORD_ERROR, checked at entry), making the contract maeparser-independent.
     MaestroReader reader(data_path("corrupt_second_ct.mae"));
     OEChem::OEMol mol;
 
-    ASSERT_EQ(ReadStatus::Ok, reader.TryRead(mol).status);
+    ASSERT_EQ(ReadStatus::OK, reader.TryRead(mol).status);
 
     const auto second = reader.TryRead(mol);
-    ASSERT_EQ(ReadStatus::RecordError, second.status);
+    ASSERT_EQ(ReadStatus::RECORD_ERROR, second.status);
     EXPECT_FALSE(second.resynchronized);
 
-    // After RecordError, the stream becomes terminal and returns EndOfStream.
+    // After RECORD_ERROR, the stream becomes terminal and returns END_OF_STREAM.
     // The latch ensures this holds regardless of maeparser's internal behavior.
-    EXPECT_EQ(ReadStatus::EndOfStream, reader.TryRead(mol).status);
+    EXPECT_EQ(ReadStatus::END_OF_STREAM, reader.TryRead(mol).status);
 }
 
 TEST(ReadStatus, RecordErrorLeavesMolUntouched) {
-    // Contract: on RecordError, the OEMol is left untouched (still contains
+    // Contract: on RECORD_ERROR, the OEMol is left untouched (still contains
     // the previous successful read). The caller can inspect it to see what
     // was last successfully parsed.
     MaestroReader reader(data_path("corrupt_second_ct.mae"));
     OEChem::OEMol mol;
 
     const auto first = reader.TryRead(mol);
-    ASSERT_EQ(ReadStatus::Ok, first.status);
+    ASSERT_EQ(ReadStatus::OK, first.status);
     EXPECT_STREQ("Ethanol", mol.GetTitle());
     const auto first_atoms = mol.NumAtoms();
     EXPECT_EQ(3U, first_atoms);
 
     const auto second = reader.TryRead(mol);
-    ASSERT_EQ(ReadStatus::RecordError, second.status);
+    ASSERT_EQ(ReadStatus::RECORD_ERROR, second.status);
 
     // Mol should still contain "Ethanol" from the first read.
     EXPECT_STREQ("Ethanol", mol.GetTitle());
@@ -141,12 +141,12 @@ TEST(ReadStatus, ConversionErrorLeavesMolUntouched) {
     OEChem::OEMol mol;
 
     const auto first = reader.TryRead(mol);
-    ASSERT_EQ(ReadStatus::Ok, first.status);
+    ASSERT_EQ(ReadStatus::OK, first.status);
     EXPECT_STREQ("Ethanol", mol.GetTitle());
     EXPECT_EQ(3U, mol.NumAtoms());
 
     const auto second = reader.TryRead(mol);
-    ASSERT_EQ(ReadStatus::RecordError, second.status);
+    ASSERT_EQ(ReadStatus::RECORD_ERROR, second.status);
     EXPECT_FALSE(second.message.empty());
 
     // Mol should still contain "Ethanol" from the first read (untouched by TryRead).
@@ -167,7 +167,7 @@ TEST(ReadStatus, ConversionErrorLeavesMolBaseUntouched) {
         MaestroReader reader1(data_path("invalid_bond_index.mae"));
         OEChem::OEGraphMol mol;
         const auto first = reader1.TryRead(static_cast<OEChem::OEMolBase&>(mol));
-        ASSERT_EQ(ReadStatus::Ok, first.status);
+        ASSERT_EQ(ReadStatus::OK, first.status);
         EXPECT_STREQ("Ethanol", mol.GetTitle());
         EXPECT_EQ(3U, mol.NumAtoms());
     }
@@ -178,13 +178,13 @@ TEST(ReadStatus, ConversionErrorLeavesMolBaseUntouched) {
 
         // Read first CT (Ethanol) successfully
         auto first = reader2.TryRead(static_cast<OEChem::OEMolBase&>(mol));
-        ASSERT_EQ(ReadStatus::Ok, first.status);
+        ASSERT_EQ(ReadStatus::OK, first.status);
         EXPECT_STREQ("Ethanol", mol.GetTitle());
         EXPECT_EQ(3U, mol.NumAtoms());
 
         // Try to read second CT (InvalidBond) - should fail with conversion error
         const auto second = reader2.TryRead(static_cast<OEChem::OEMolBase&>(mol));
-        ASSERT_EQ(ReadStatus::RecordError, second.status);
+        ASSERT_EQ(ReadStatus::RECORD_ERROR, second.status);
         EXPECT_FALSE(second.message.empty());
 
         // With staging: mol still contains "Ethanol" from the first read (untouched).

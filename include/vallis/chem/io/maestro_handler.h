@@ -29,8 +29,8 @@ namespace vallis::chem::io::builtin {
 ///
 /// maeparser leaves no stream position after a failed CT block, so a record error ends
 /// the input: Next() warns, naming the failed CT block by its 0-based index, and returns
-/// false from then on; TryNext() returns a RecordError that is not resynchronized, then
-/// EndOfStream. A group read before the failed block is returned first.
+/// false from then on; TryNext() returns a RECORD_ERROR that is not resynchronized, then
+/// END_OF_STREAM. A group read before the failed block is returned first.
 class MaestroSource : public Source {
 public:
     /// \param path File to read.
@@ -84,9 +84,9 @@ private:
 /// \brief FormatHandler for Maestro (".mae.gz", ".maegz" and ".mae").
 ///
 /// The config may be a maestro::ReaderConfig or maestro::WriterConfig, used as given;
-/// an oechem::ReaderConfig, whose num_threads (0 keeps the Maestro default) and
-/// conf_test the reader takes; an oechem::WriterConfig, which the writer ignores; or
-/// empty, for the defaults. Any other type is warned about and the defaults are used.
+/// an oechem::ReaderConfig, whose conf_test the reader takes, with the Maestro default
+/// thread count; an oechem::WriterConfig, which the writer ignores; or empty, for the
+/// defaults. Any other type is warned about and the defaults are used.
 class MaestroHandler : public FormatHandler {
 public:
     FormatInfo Info() const override;

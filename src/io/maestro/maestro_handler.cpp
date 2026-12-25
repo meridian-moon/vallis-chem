@@ -26,7 +26,6 @@ maestro::ReaderConfig reader_config_from(const std::any& config) {
     // io's Python read() passes an oechem::ReaderConfig whatever the format, so its
     // fields that mean something to Maestro are honored and the rest ignored.
     if (const auto* oechem_cfg = std::any_cast<oechem::ReaderConfig>(&config)) {
-        if (oechem_cfg->num_threads != 0) cfg.SetNumThreads(oechem_cfg->num_threads);
         if (oechem_cfg->conf_test > oechem::CONF_TEST_ABS_CANONICAL) {
             // The OEChem handler's error for the same value, so both formats fail alike.
             throw FormatError("io: unknown conf_test value " +
@@ -68,13 +67,13 @@ bool MaestroSource::Next(OEChem::OEMolBase& mol) {
         return false;
     }
     const ReadResult result = ReadRecord(mol);
-    if (result.status == ReadStatus::RecordError) {
+    if (result.status == ReadStatus::RECORD_ERROR) {
         // The warning is the only sign that this false is not the end of the file. A grouped
         // read returns the blocks before a failed one, so the count is the failed block's.
         OESystem::OEThrow.Warning("io: Maestro record %zu in %s could not be read: %s",
                                   blocks_returned_, path_.c_str(), result.message.c_str());
     }
-    return result.status == ReadStatus::Ok;
+    return result.status == ReadStatus::OK;
 }
 
 bool MaestroSource::CanResynchronize() const { return false; }

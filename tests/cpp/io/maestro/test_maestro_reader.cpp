@@ -247,14 +247,14 @@ TEST(MaestroReaderTest, GroupingKeepsGroupBeforeCorruptBlock) {
 
         MaestroReader trying(data_path("corrupt_second_ct.mae"), cfg);
         OEChem::OEMol mol;
-        ASSERT_EQ(trying.TryRead(mol).status, ReadStatus::Ok);
+        ASSERT_EQ(trying.TryRead(mol).status, ReadStatus::OK);
         EXPECT_STREQ(mol.GetTitle(), "Ethanol");
         EXPECT_EQ(mol.NumAtoms(), 3U);
         EXPECT_EQ(mol.NumConfs(), 1U);
         const ReadResult error = trying.TryRead(mol);
-        EXPECT_EQ(error.status, ReadStatus::RecordError);
+        EXPECT_EQ(error.status, ReadStatus::RECORD_ERROR);
         EXPECT_FALSE(error.message.empty());
-        EXPECT_EQ(trying.TryRead(mol).status, ReadStatus::EndOfStream);
+        EXPECT_EQ(trying.TryRead(mol).status, ReadStatus::END_OF_STREAM);
 
         MaestroReader throwing(data_path("corrupt_second_ct.mae"), cfg);
         ASSERT_TRUE(throwing.Read(mol));
@@ -281,7 +281,7 @@ TEST(MaestroReaderTest, HeaderOnlyFileReadsNothing) {
         MaestroReader reader(path, cfg);
         EXPECT_FALSE(reader.Read(mol));
         MaestroReader trying(path, cfg);
-        EXPECT_EQ(trying.TryRead(mol).status, ReadStatus::EndOfStream);
+        EXPECT_EQ(trying.TryRead(mol).status, ReadStatus::END_OF_STREAM);
     }
 }
 
@@ -384,9 +384,9 @@ TEST(MaestroReaderTest, ReadAfterCloseReportsEndOfInput) {
         EXPECT_FALSE(reader.Read(mol));
         OEChem::OEGraphMol graph;
         EXPECT_FALSE(reader.Read(static_cast<OEChem::OEMolBase&>(graph)));
-        EXPECT_EQ(reader.TryRead(mol).status, ReadStatus::EndOfStream);
+        EXPECT_EQ(reader.TryRead(mol).status, ReadStatus::END_OF_STREAM);
         EXPECT_EQ(reader.TryRead(static_cast<OEChem::OEMolBase&>(graph)).status,
-                  ReadStatus::EndOfStream);
+                  ReadStatus::END_OF_STREAM);
     }
 }
 
@@ -403,7 +403,7 @@ TEST(MaestroReaderTest, CloseDropsHeldReadAheadError) {
         EXPECT_STREQ(mol.GetTitle(), "Ethanol");
         reader.Close();
         EXPECT_NO_THROW(EXPECT_FALSE(reader.Read(mol)));
-        EXPECT_EQ(reader.TryRead(mol).status, ReadStatus::EndOfStream);
+        EXPECT_EQ(reader.TryRead(mol).status, ReadStatus::END_OF_STREAM);
     }
 }
 
