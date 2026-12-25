@@ -1334,6 +1334,8 @@ Correction (2026-12-24), decision 4 (Breaking renames ship as 0.5.0), Task 48: t
 
 Correction (2026-12-24), Task 49: vallis-bio's `main` is at bf263cf, version 0.5.0, and requires `vallis-chem==0.7.0`; another session works in its `.worktrees/protein-toolkit`. The branch is `backlog-sweep`, in a worktree `.worktrees/backlog-sweep` from `main`, built against the vallis-chem worktree. The malformed-entry-point message is at `scripts/check_wheel.py:169-170` and its test at `tests/python/test_check_wheel.py:155`.
 
+Correction (2026-12-24), Task 49: Step 2's test fails with unmodified code when only vallis-bio's OpenEye names have drifted: its cached extensions need a `libvallis_chem` that is already loaded, and `import vallis.chem` loads none unless vallis-chem uses its own cache. The human partner chose the fix in vallis-bio: `vallis/bio/__init__.py` imports `vallis.chem._health_ext` before it calls `prepare`, so vallis-chem's own library is in the process first. vallis-chem's `_openeye_runtime.py` does not change. vallis-bio's `CHANGELOG.md` gets a line under 0.5.0.
+
 ### Task 50: vallis-bio builds against vallis-chem 0.5.0
 
 **Risk tier:** standard — dependency pin and API adaptation in another repository
