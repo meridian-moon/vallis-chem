@@ -166,11 +166,11 @@ def test_generator_without_the_form_raises_type_error(smiles_path, method, gener
 
 
 def test_other_logic_errors_of_a_build_are_not_type_errors(benzene):
-    # No vector holds 2**62 records, so the build itself throws a std::length_error, a
+    # No vector holds 2**62 threads, so the build itself throws a std::length_error, a
     # std::logic_error like the one for a missing form.
     with pytest.raises(RuntimeError):
         fingerprint.CountBatch64.from_molecules(
-            [benzene], fingerprint.TopologicalTorsionGenerator(), chunk_size=2**62
+            [benzene], fingerprint.TopologicalTorsionGenerator(), threads=2**62
         )
 
 

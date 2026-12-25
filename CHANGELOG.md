@@ -463,6 +463,8 @@ Behavior and packaging:
   `OverflowError`, a call with missing arguments names the public method in its
   `TypeError`, and the build docstrings say that an `OEMol` in an iterable is
   copied as its active conformer only.
+- A `chunk_size` far above the input's size, such as `sys.maxsize` to ask for one
+  chunk, no longer fails with `RuntimeError: vector` or `MemoryError`.
 - A Morgan generator with `count_simulation` set now fails when a sparse or
   count batch build starts, with one `ValueError` (`std::invalid_argument` in
   C++), instead of skipping every record as "N of N records skipped". Count

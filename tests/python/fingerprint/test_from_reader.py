@@ -266,11 +266,11 @@ def test_unfolded_without_the_form_raises_type_error(sdf_path, method, generator
 
 
 def test_other_logic_errors_of_an_unfolded_build_are_not_type_errors(benzene):
-    # No vector holds 2**62 records, so the build itself throws a std::length_error, a
+    # No vector holds 2**62 threads, so the build itself throws a std::length_error, a
     # std::logic_error like the one for a missing unfolded form.
     with pytest.raises(RuntimeError):
         fingerprint.CountBatch.from_molecules(
-            [benzene], fingerprint.MorganGenerator(), unfolded=True, chunk_size=2**62
+            [benzene], fingerprint.MorganGenerator(), unfolded=True, threads=2**62
         )
 
 
@@ -288,6 +288,19 @@ def test_thread_count_and_chunk_size_do_not_change_the_batch(sdf_path):
     one = fingerprint.Batch.from_reader(io.read(sdf_path), gen, threads=1, chunk_size=1)
     many = fingerprint.Batch.from_reader(io.read(sdf_path), gen, threads=8, chunk_size=2)
     assert _same_dense(one, many)
+
+
+@pytest.mark.parametrize("chunk_size", [2**40, sys.maxsize, 2**64 - 1])
+def test_a_huge_chunk_size_reads_the_input_as_one_chunk(chunk_size):
+    mols = []
+    for smiles in SMALL_SMILES[:3]:
+        mol = oechem.OEGraphMol()
+        assert oechem.OESmilesToMol(mol, smiles)
+        mols.append(mol)
+    gen = fingerprint.MorganGenerator()
+    batch = fingerprint.Batch.from_reader(mols, gen, chunk_size=chunk_size)
+    assert batch.size == 3
+    assert _same_dense(batch, fingerprint.Batch.from_reader(mols, gen, chunk_size=1))
 
 
 def test_empty_input_gives_an_empty_batch_with_the_generator_spec():
