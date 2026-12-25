@@ -43,6 +43,7 @@ add_executable(vallis_chem_io_tests
     maestro/test_threaded_reader.cpp
     maestro/test_read_status.cpp
     maestro/test_maestro_handler.cpp
+    maestro/test_gzip_input.cpp
 )
 
 target_link_libraries(vallis_chem_io_tests

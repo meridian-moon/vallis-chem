@@ -37,13 +37,14 @@ struct MaestroWriter::Impl {
     CtWriter writer;
     bool closed = false;
 
-    Impl(std::string filename, const maestro::Tag tags, const maestro::WriteMode mode)
+    Impl(std::string filename, const maestro::WriterConfig& config)
         : path(std::move(filename)),
-          converter(tags, maestro::PERCEPTION_NONE),
-          writer(path, mode) {}
+          converter(config.GetTags(), maestro::PERCEPTION_NONE, config.GetDefaultOwner()),
+          writer(path, config.GetMode()) {}
 
-    Impl(OEPlatform::oeofstream& ofs, const maestro::Tag tags, const maestro::WriteMode mode)
-        : converter(tags, maestro::PERCEPTION_NONE), writer(open_output(ofs), mode) {}
+    Impl(OEPlatform::oeofstream& ofs, const maestro::WriterConfig& config)
+        : converter(config.GetTags(), maestro::PERCEPTION_NONE, config.GetDefaultOwner()),
+          writer(open_output(ofs), config.GetMode()) {}
 
     bool Write(const OEChem::OEMolBase& mol) {
         std::vector<maestro::detail::Mol> blocks;
@@ -70,16 +71,16 @@ struct MaestroWriter::Impl {
 };
 
 MaestroWriter::MaestroWriter(const std::string& filename, const maestro::WriteMode mode)
-    : impl_(std::make_unique<Impl>(filename, maestro::TAG_ALL, mode)) {}
+    : impl_(std::make_unique<Impl>(filename, maestro::WriterConfig(maestro::TAG_ALL, mode))) {}
 
 MaestroWriter::MaestroWriter(const std::string& filename, const maestro::WriterConfig& config)
-    : impl_(std::make_unique<Impl>(filename, config.GetTags(), config.GetMode())) {}
+    : impl_(std::make_unique<Impl>(filename, config)) {}
 
 MaestroWriter::MaestroWriter(OEPlatform::oeofstream& ofs, const maestro::WriteMode mode)
-    : impl_(std::make_unique<Impl>(ofs, maestro::TAG_ALL, mode)) {}
+    : impl_(std::make_unique<Impl>(ofs, maestro::WriterConfig(maestro::TAG_ALL, mode))) {}
 
 MaestroWriter::MaestroWriter(OEPlatform::oeofstream& ofs, const maestro::WriterConfig& config)
-    : impl_(std::make_unique<Impl>(ofs, config.GetTags(), config.GetMode())) {}
+    : impl_(std::make_unique<Impl>(ofs, config)) {}
 
 MaestroWriter::~MaestroWriter() {
     if (!impl_) return; // moved from

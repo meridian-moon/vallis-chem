@@ -147,6 +147,10 @@ std::shared_ptr<std::ostream> make_output_stream(OEPlatform::oeofstream& ofs);
 // --- Gzip stream adapters using zlib (universal2-safe) ---
 
 /// Streambuf that reads from a gzip file via zlib.
+///
+/// A std::streambuf can only report end of file, so a read that zlib fails (corrupt
+/// data, a bad CRC or length, a truncated file) ends the input as end of file would,
+/// and the failure is kept for the reader to check with ``Failed``.
 class GzipInputBuf : public std::streambuf {
 public:
     explicit GzipInputBuf(const std::string& filename, std::size_t buf_size = 4096);
@@ -155,18 +159,32 @@ public:
     GzipInputBuf(const GzipInputBuf&) = delete;
     GzipInputBuf& operator=(const GzipInputBuf&) = delete;
 
+    /// :returns: True once a read has failed; later reads report end of file.
+    [[nodiscard]] bool Failed() const { return !error_.empty(); }
+
+    /// :returns: The failure, with the file name and zlib's message, or an empty string.
+    [[nodiscard]] const std::string& Error() const { return error_; }
+
 protected:
     int_type underflow() override;
 
 private:
     gzFile gz_;
+    std::string filename_;
     std::vector<char> buffer_;
+    std::string error_;
 };
 
 /// istream that reads from a gzip file.
 class GzipInputStream : public std::istream {
 public:
     explicit GzipInputStream(const std::string& filename);
+
+    /// :returns: True once a read of the gzip data has failed.
+    [[nodiscard]] bool Failed() const { return buf_.Failed(); }
+
+    /// :returns: The failure's description, or an empty string.
+    [[nodiscard]] const std::string& Error() const { return buf_.Error(); }
 
 private:
     GzipInputBuf buf_;
@@ -176,8 +194,10 @@ private:
 /// letter case, as io's format registry matches extensions.
 bool is_gzip_filename(const std::string& filename);
 
-/// Creates a shared_ptr<istream> for a gzip file, suitable for maeparser.
-std::shared_ptr<std::istream> make_gzip_istream(const std::string& filename);
+/// Creates a stream for a gzip file, suitable for maeparser.
+///
+/// The pointer is typed so that its owner can check ``Failed`` after an end of file.
+std::shared_ptr<GzipInputStream> make_gzip_istream(const std::string& filename);
 
 /// Streambuf that writes to a gzip file via zlib.
 ///

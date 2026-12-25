@@ -3,8 +3,11 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <system_error>
+#include <tuple>
+#include <vector>
 
 #include "../../../../src/io/maestro/ct_reader.h"
 #include "../../../../src/io/maestro/mol.h"
@@ -45,6 +48,27 @@ public:
 private:
     std::filesystem::path path_;
 };
+
+// A two-atom CT block whose atom block carries the given partial-charge columns, each
+// a "<key> <charge of atom 1> <charge of atom 2>" triple.
+std::shared_ptr<std::istream> charged_ct(
+    const std::vector<std::tuple<std::string, double, double>>& columns) {
+    std::ostringstream text;
+    text << "{\n  s_m_m2io_version\n  :::\n  2.0.0\n}\n\nf_m_ct {\n  s_m_title\n  :::\n"
+         << "  charged\n  m_atom[2] {\n    i_m_atomic_number\n    r_m_x_coord\n"
+         << "    r_m_y_coord\n    r_m_z_coord\n";
+    for (const auto& column : columns) text << "    " << std::get<0>(column) << "\n";
+    text << "    :::\n";
+    for (int atom = 0; atom < 2; ++atom) {
+        text << "    " << atom + 1 << (atom == 0 ? " 6 0.0" : " 8 1.2") << " 0.0 0.0";
+        for (const auto& column : columns) {
+            text << " " << (atom == 0 ? std::get<1>(column) : std::get<2>(column));
+        }
+        text << "\n";
+    }
+    text << "    :::\n  }\n}\n";
+    return std::make_shared<std::istringstream>(text.str());
+}
 
 } // namespace
 
@@ -200,6 +224,34 @@ TEST(CtReaderTest, FailedStreamThrowsFileError) {
     auto stream = std::make_shared<std::ifstream>("does_not_exist.mae", std::ios::binary);
     ASSERT_TRUE(stream->fail());
     EXPECT_THROW(detail::CtReader(std::shared_ptr<std::istream>(stream)), io::FileError);
+}
+
+TEST(CtReaderTest, ReadsMaestroPartialChargeFromCharge1) {
+    // r_m_charge1, the key Schrodinger's files and CtWriter use, wins over the older
+    // r_m_partial_charge, and neither is repeated as an atom property.
+    detail::CtReader reader(
+        charged_ct({{"r_m_charge1", 0.25, -0.25}, {"r_m_partial_charge", 0.5, -0.5}}));
+    detail::Mol mol;
+    ASSERT_TRUE(reader.Read(mol));
+    ASSERT_EQ(mol.NumAtoms(), 2U);
+    EXPECT_NEAR(mol.atoms[0].partial_charge, 0.25, 1e-9);
+    EXPECT_NEAR(mol.atoms[1].partial_charge, -0.25, 1e-9);
+    for (const auto& atom : mol.atoms) {
+        EXPECT_EQ(atom.properties.count("r_m_charge1"), 0U);
+        EXPECT_EQ(atom.properties.count("r_m_partial_charge"), 0U);
+    }
+}
+
+TEST(CtReaderTest, ReadsMaestroPartialChargeFromLegacyKey) {
+    detail::CtReader reader(charged_ct({{"r_m_partial_charge", 0.5, -0.5}}));
+    detail::Mol mol;
+    ASSERT_TRUE(reader.Read(mol));
+    ASSERT_EQ(mol.NumAtoms(), 2U);
+    EXPECT_NEAR(mol.atoms[0].partial_charge, 0.5, 1e-9);
+    EXPECT_NEAR(mol.atoms[1].partial_charge, -0.5, 1e-9);
+    for (const auto& atom : mol.atoms) {
+        EXPECT_EQ(atom.properties.count("r_m_partial_charge"), 0U);
+    }
 }
 
 } // namespace vallis::chem::io::maestro::test

@@ -31,8 +31,8 @@ static int MaestroSSToOE(const int maestro_ss) {
 
 Converter::Converter() : tag_converter_(TAG_ALL), perception_(PERCEPTION_ALL) {}
 
-Converter::Converter(Tag tags, Perception perception)
-    : tag_converter_(tags), perception_(perception) {}
+Converter::Converter(Tag tags, Perception perception, std::string default_owner)
+    : tag_converter_(tags, std::move(default_owner)), perception_(perception) {}
 
 void Converter::ConvertToOE(OEChem::OEMolBase& dst, const Mol& src) const {
     dst.Clear();

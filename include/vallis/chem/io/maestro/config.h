@@ -155,8 +155,8 @@ public:
     /// :returns: The write mode; ``WRITE_CREATE`` by default.
     [[nodiscard]] WriteMode GetMode() const { return mode_; }
 
-    /// Sets the owner for tags that name none. MaestroWriter does not use it yet: it
-    /// writes such tags with the owner ``user``.
+    /// Sets the owner that MaestroWriter gives a data tag that names none: with the
+    /// owner ``acme``, it writes the tag ``foo`` as ``s_acme_foo``.
     ///
     /// :param owner: Owner component of a Maestro property key.
     void SetDefaultOwner(const std::string& owner) { default_owner_ = owner; }

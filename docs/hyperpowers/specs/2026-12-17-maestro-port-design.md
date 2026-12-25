@@ -258,6 +258,11 @@ The handler's `std::any` config accepts:
 - anything else: an OpenEye warning naming the handler, then the defaults, as
   oemaestro's handler did.
 
+Correction (2026-12-24): main removed `io::oechem::ReaderConfig::num_threads`,
+so the handler takes only `conf_test` from an `oechem::ReaderConfig`, and
+`io::read` on a Maestro file reads with `maestro::ReaderConfig`'s default
+thread count. The `num_threads` mapping above no longer applies.
+
 ## Build and packaging
 
 - maeparser v1.3.2 is fetched with FetchContent and built static and
@@ -421,6 +426,12 @@ The port is done when, in the worktree, built from a clean build directory:
   - the handler honors `num_threads` and `conf_test` from an
     `oechem::ReaderConfig`, honors a `maestro::ReaderConfig`, and warns and
     uses the defaults for a config of another type;
+
+    Correction (2026-12-24): main removed
+    `io::oechem::ReaderConfig::num_threads`, so only `conf_test` is honored
+    from an `oechem::ReaderConfig`; `io::read` on a Maestro file uses
+    `maestro::ReaderConfig`'s default thread count.
+
   - `conformers.mae` read with `CONF_TEST_ISOMERIC` gives the same molecules
     and conformer counts as oemaestro's conformer grouping tests, in C++
     through `MaestroReader` and in Python through `io.MaestroReader` and
