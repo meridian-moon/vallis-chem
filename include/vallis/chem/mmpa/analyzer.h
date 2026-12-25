@@ -6,6 +6,7 @@
 #include "vallis/chem/mmpa/fragmentation_settings.h"
 #include "vallis/chem/mmpa/fragmenter.h"
 #include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/molecule_record.h"
 #include "vallis/chem/mmpa/query_options.h"
 #include "vallis/chem/mmpa/ring_perception.h"
 #include "vallis/chem/mmpa/series.h"
@@ -30,6 +31,11 @@ unsigned int resolve_analyze_threads(std::optional<unsigned int> explicit_thread
 /// \brief User-facing matched-pair analyzer.
 class Analyzer {
 public:
+    /// \brief Property values of one molecule, keyed by property name.
+    using PropertyValues = std::unordered_map<std::string, double>;
+    /// \brief Property values keyed by the molecule's external ID.
+    using PropertyMap = std::unordered_map<std::string, PropertyValues>;
+
     Analyzer();
     explicit Analyzer(const std::string& method_name);
 
@@ -258,17 +264,41 @@ public:
     /// \brief Whether this analysis enumerates series (always true for the fragmentation method).
     bool GetSeriesEnumeration() const;
 
+    /// \brief Whether the analysis method itself produces series.
+    ///
+    /// True for the fragmentation method. False for an MCS method, whose
+    /// series, when GetSeriesEnumeration() is on, come from the auxiliary
+    /// fragmentation pass.
+    bool MethodProducesSeries() const;
+
+    /// \brief Throw unless Analyze() has succeeded since the last mutation.
+    ///
+    /// \throws AnalysisStateError If the analysis has not been run, or a
+    ///         later mutation made it stale.
+    void RequireAnalyzed() const;
+
+    /// \brief The staged molecule records, in the order they were added.
+    const std::vector<MoleculeRecord>& GetMolecules() const;
+
+    /// \brief Internal molecule IDs keyed by external ID.
+    const std::unordered_map<std::string, unsigned int>& GetExternalIds() const;
+
+    /// \brief The staged property values, keyed by external ID.
+    const PropertyMap& GetProperties() const;
+
+    /// \brief The fragmentation settings this analyzer applies.
+    ///
+    /// They configure the fragmentation method, or the auxiliary series pass
+    /// of an MCS method while series enumeration is on.
+    const FragmentationSettings& GetFragmentationSettings() const;
+
     /// \brief Reset molecules, properties, external IDs, internal ID sequence,
     /// and analysis state.
     void Clear();
 
 private:
-    using PropertyValues = std::unordered_map<std::string, double>;
-    using PropertyMap = std::unordered_map<std::string, PropertyValues>;
-
     void RejectDuplicateExternalId(const std::string& external_id) const;
     void RequireKnownExternalId(const std::string& external_id) const;
-    void RequireAnalyzed() const;
     void RunAnalysis(unsigned int threads);
     Fragmenter RequireFragmenter();
     void CommitFragmenter(const Fragmenter& fragmenter);

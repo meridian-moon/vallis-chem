@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Check the health, io, annotation, select, fingerprint, descriptor, similarity,
-# grid, desalt and mmpa modules' C++ (and the src/detail helpers they share) with
-# clang-format and clang-tidy, and check that select's parser object keeps its
-# PEGTL 3 symbols out of gemmi's tao::pegtl namespace; exit non-zero on any
-# finding.
+# grid, desalt and mmpa modules' C++ (with the mmpa store library and the
+# src/detail helpers they share) with clang-format and clang-tidy, and check
+# that select's parser object keeps its PEGTL 3 symbols out of gemmi's
+# tao::pegtl namespace; exit non-zero on any finding.
 #
 # Usage: bash scripts/lint_cpp.sh <build-dir>
 #   <build-dir> must hold the compile_commands.json clang-tidy reads.
@@ -39,14 +39,12 @@ lint_dirs=(
     include/vallis/chem/grid.h include/vallis/chem/grid src/grid tests/cpp/grid
     include/vallis/chem/desalt.h include/vallis/chem/desalt src/desalt tests/cpp/desalt
     include/vallis/chem/mmpa.h include/vallis/chem/mmpa src/mmpa tests/cpp/mmpa
+    src/mmpa_store tests/cpp/mmpa_store
     include/vallis/chem/detail src/detail
 )
 listing=$(git ls-files -- "${lint_dirs[@]}") || { echo "error: git ls-files failed" >&2; exit 2; }
 # arrow_abi.h is Apache Arrow's C Data Interface header, vendored unchanged.
 listing=$(grep -v '^include/vallis/chem/io/detail/arrow_abi\.h$' <<<"$listing" || true)
-# duckdb_store.h belongs to the store library (libvallis_chem_mmpa_store), not
-# to the mmpa core in libvallis_chem, and this script does not cover the store.
-listing=$(grep -v '^include/vallis/chem/mmpa/duckdb_store\.h$' <<<"$listing" || true)
 # The kallisto data tables are written by
 # tests/python/descriptor/generate_kallisto_data.py, and
 # tests/python/test_descriptor_generators.py compares them with the generator's

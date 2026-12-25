@@ -426,6 +426,20 @@ bool Analyzer::GetSeriesEnumeration() const {
     return method_->ProducesSeries() || series_enumeration_;
 }
 
+bool Analyzer::MethodProducesSeries() const { return method_->ProducesSeries(); }
+
+const std::vector<MoleculeRecord>& Analyzer::GetMolecules() const { return molecules_; }
+
+const std::unordered_map<std::string, unsigned int>& Analyzer::GetExternalIds() const {
+    return external_ids_;
+}
+
+const Analyzer::PropertyMap& Analyzer::GetProperties() const { return properties_; }
+
+const FragmentationSettings& Analyzer::GetFragmentationSettings() const {
+    return fragmentation_settings_;
+}
+
 void Analyzer::Clear() {
     method_->Clear();
     series_method_.reset();

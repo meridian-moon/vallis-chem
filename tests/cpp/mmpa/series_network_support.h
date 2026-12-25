@@ -33,6 +33,7 @@ inline bool SameDouble(double a, double b) { return a == b || (std::isnan(a) && 
 /// \brief The keys of a result's edges, in the result's order.
 inline std::vector<EdgeKey> EdgeKeys(const SeriesNetworkResult& result) {
     std::vector<EdgeKey> keys;
+    keys.reserve(result.edges.size());
     for (const SeriesNetworkEdge& edge : result.edges) {
         keys.emplace_back(edge.cut_count, edge.source_id, edge.target_id);
     }

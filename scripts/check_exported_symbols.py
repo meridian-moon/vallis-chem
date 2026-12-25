@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Fail when a shared library exports Arrow, Parquet or bundled-dependency symbols.
+"""Fail when a shared library exports Arrow, Parquet, DuckDB or bundled-dependency symbols.
 
 Usage: ``check_exported_symbols.py <library>``
 
-Arrow is linked into vallis-chem as a private static library. If any of its
-symbols were exported, another Arrow in the same process (pyarrow's, say) could
-bind to ours or ours to it. This script lists the library's exported, defined
-symbols with ``nm`` and reports every one that demangles into the ``arrow::`` or
-``parquet::`` namespaces, or names one of Arrow's bundled dependencies (thrift,
-zstd, lz4, snappy, mimalloc).
+Arrow is linked into libvallis_chem, and DuckDB into libvallis_chem_mmpa_store,
+as private static libraries. If any of their symbols were exported, another
+copy in the same process (pyarrow's, or the pip duckdb package's) could bind to
+ours or ours to it. This script lists the library's exported, defined symbols
+with ``nm`` and reports every one that demangles into the ``arrow::``,
+``parquet::`` or DuckDB namespaces (``duckdb::`` and DuckDB's bundled
+``duckdb_re2::``, ``duckdb_fmt::`` and the like), carries DuckDB's C API prefix
+``duckdb_``, or names one of Arrow's bundled dependencies (thrift, zstd, lz4,
+snappy, mimalloc). ``DuckDBStore``, the store library's own class, is not
+DuckDB's and is not reported.
 
 Exit status: 0 when nothing is exported that should not be, 1 when offenders are
 found (they are listed on standard output), 2 when ``nm`` cannot read the file.
@@ -22,10 +26,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-_NAMESPACE = re.compile(r"\b(?:arrow|parquet)::")
+_NAMESPACE = re.compile(r"\b(?:arrow|parquet|duckdb(?:_\w+)?)::")
 _DEPENDENCY = re.compile(r"thrift|zstd|lz4|snappy|mimalloc", re.IGNORECASE)
-# mimalloc's C API uses an ``mi_`` prefix rather than its name.
+# mimalloc's C API uses an ``mi_`` prefix rather than its name. Mach-O prefixes
+# C names with an underscore.
 _MIMALLOC_API = re.compile(r"^_?mi_")
+_DUCKDB_C_API = re.compile(r"^_?duckdb_")
 
 
 def _nm_command(library: Path) -> list[str]:
@@ -59,13 +65,16 @@ def exported_symbols(library: Path) -> list[str]:
 
 
 def is_offender(symbol: str) -> bool:
-    """Return whether an exported symbol belongs to Arrow or a bundled dependency.
+    """Return whether an exported symbol belongs to Arrow, DuckDB or a bundled dependency.
 
     :param symbol: A demangled symbol name.
     :returns: True when the symbol must not be exported.
     """
     return bool(
-        _NAMESPACE.search(symbol) or _DEPENDENCY.search(symbol) or _MIMALLOC_API.match(symbol)
+        _NAMESPACE.search(symbol)
+        or _DEPENDENCY.search(symbol)
+        or _MIMALLOC_API.match(symbol)
+        or _DUCKDB_C_API.match(symbol)
     )
 
 
@@ -86,11 +95,14 @@ def main(argv: list[str]) -> int:
         return 2
     offenders = [symbol for symbol in symbols if is_offender(symbol)]
     if offenders:
-        print(f"{library} exports {len(offenders)} Arrow or bundled-dependency symbol(s):")
+        print(f"{library} exports {len(offenders)} Arrow, DuckDB or bundled-dependency symbol(s):")
         for symbol in offenders:
             print(f"  {symbol}")
         return 1
-    print(f"{library}: {len(symbols)} exported symbol(s), none from Arrow or its dependencies")
+    print(
+        f"{library}: {len(symbols)} exported symbol(s), "
+        "none from Arrow, DuckDB or their dependencies"
+    )
     return 0
 
 

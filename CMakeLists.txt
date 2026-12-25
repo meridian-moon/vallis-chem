@@ -636,6 +636,29 @@ endif()
 # health/result.h protects itself from the macro.
 target_compile_definitions(vallis_chem PRIVATE $<$<PLATFORM_ID:Windows>:NOGDI>)
 
+# The mmpa DuckDB store is a library of its own, so that libvallis_chem does
+# not link DuckDB. Its sources compile with hidden visibility, as
+# vallis_link_duckdb_private requires: the DuckDB code they instantiate from
+# DuckDB's headers stays out of the exports, and DuckDBStore exports itself
+# (VALLIS_MMPA_STORE_EXPORT in duckdb_store.h). duckdb_store.cpp keeps
+# vallis-chem's own declarations at default visibility, so the mmpa exception
+# types keep one identity across libraries. It sits beside libvallis_chem, so
+# it shares that library's RPATH.
+add_library(vallis_chem_mmpa_store SHARED src/mmpa_store/duckdb_store.cpp)
+set_target_properties(vallis_chem_mmpa_store PROPERTIES
+    OUTPUT_NAME vallis_chem_mmpa_store
+    POSITION_INDEPENDENT_CODE ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+    INSTALL_NAME_DIR "@rpath"
+    INSTALL_RPATH "${_VALLIS_CHEM_RPATH}"
+    BUILD_WITH_INSTALL_RPATH TRUE
+    WINDOWS_EXPORT_ALL_SYMBOLS ON
+)
+target_link_libraries(vallis_chem_mmpa_store PUBLIC vallis_chem)
+vallis_link_duckdb_private(vallis_chem_mmpa_store)
+target_compile_definitions(vallis_chem_mmpa_store PRIVATE $<$<PLATFORM_ID:Windows>:NOGDI>)
+
 # Python bindings
 if(VALLIS_CHEM_BUILD_PYTHON)
     add_subdirectory(swig)
@@ -759,7 +782,7 @@ if(VALLIS_CHEM_BUILD_BENCHMARKS)
 endif()
 
 # Install
-install(TARGETS vallis_chem
+install(TARGETS vallis_chem vallis_chem_mmpa_store
     EXPORT vallis_chem-targets
     LIBRARY DESTINATION lib
     ARCHIVE DESTINATION lib

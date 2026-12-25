@@ -1,0 +1,11 @@
+# The mmpa store's source was ported without clang-tidy, and these style checks
+# report findings in the ported logic. They stay off here until the cleanup
+# listed in BACKLOG.md ("mmpa store clang-tidy style findings") fixes those
+# findings and removes this file.
+InheritParentConfig: true
+Checks: >
+  -modernize-return-braced-init-list,
+  -modernize-use-auto,
+  -modernize-use-emplace,
+  -modernize-use-string-view
+...

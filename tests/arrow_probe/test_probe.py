@@ -10,11 +10,17 @@ in the directory named by ``VALLIS_ARROW_PROBE_BUILD_DIR`` (absolute, or
 relative to the repository root). A missing library fails the tests with the
 command that builds it, so a full ``pytest tests`` run cannot skip the probe
 silently.
+
+The tests of ``scripts/check_exported_symbols.py`` also check
+``libvallis_chem_mmpa_store``, which holds a private static DuckDB, from the
+CMake build in ``build/debug`` or the directory named by
+``VALLIS_CHEM_BUILD_DIR``.
 """
 
 from __future__ import annotations
 
 import ctypes
+import importlib.util
 import os
 import subprocess
 import sys
@@ -33,6 +39,7 @@ BUILD_COMMAND = (
     " && cmake --build build/arrow-probe"
 )
 CHECK_SCRIPT = REPO_ROOT / "scripts" / "check_exported_symbols.py"
+STORE_BUILD_COMMAND = "cmake --preset local && cmake --build --preset local"
 
 
 class ArrowArrayStream(ctypes.Structure):
@@ -69,6 +76,23 @@ def probe_lib_path() -> str:
         pytest.fail(
             f"Arrow probe library not found at {path}. Build it from the repository "
             f"root with: {BUILD_COMMAND}",
+            pytrace=False,
+        )
+    return str(path)
+
+
+@pytest.fixture(scope="session")
+def store_lib_path() -> str:
+    """Return libvallis_chem_mmpa_store's path, failing when it has not been built."""
+    build_dir = Path(os.environ.get("VALLIS_CHEM_BUILD_DIR", "build/debug"))
+    if not build_dir.is_absolute():
+        build_dir = REPO_ROOT / build_dir
+    suffix = ".dylib" if sys.platform == "darwin" else ".so"
+    path = build_dir / f"libvallis_chem_mmpa_store{suffix}"
+    if not path.is_file():
+        pytest.fail(
+            f"Store library not found at {path}. Build it from the repository root "
+            f"with: {STORE_BUILD_COMMAND}",
             pytrace=False,
         )
     return str(path)
@@ -130,3 +154,32 @@ def test_parquet_and_ipc_round_trip_in_cpp(probe_lib: ctypes.CDLL, tmp_path: Pat
 
 def test_probe_exports_no_arrow_symbols(probe_lib_path: str) -> None:
     assert subprocess.run([sys.executable, str(CHECK_SCRIPT), probe_lib_path]).returncode == 0
+
+
+def test_store_library_exports_no_duckdb_symbols(store_lib_path: str) -> None:
+    assert subprocess.run([sys.executable, str(CHECK_SCRIPT), store_lib_path]).returncode == 0
+
+
+def _load_check_script():  # type: ignore[no-untyped-def]
+    spec = importlib.util.spec_from_file_location("check_exported_symbols", CHECK_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.mark.parametrize(
+    ("symbol", "offends"),
+    [
+        ("duckdb::Connection::Query(std::string const&)", True),
+        ("duckdb_re2::RE2::~RE2()", True),
+        ("duckdb_open", True),
+        ("_duckdb_open", True),
+        ("vallis::chem::mmpa::DuckDBStore::GetSummary(bool) const", False),
+        ("vallis::chem::mmpa::DuckDBStore::GetLibraryVersion()", False),
+    ],
+)
+def test_check_script_flags_duckdb_symbols(symbol: str, offends: bool) -> None:
+    # The store library's own class names DuckDB in mixed case; only the
+    # duckdb namespaces and the C API's duckdb_ prefix are DuckDB's.
+    assert _load_check_script().is_offender(symbol) is offends

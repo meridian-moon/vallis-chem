@@ -1,21 +1,21 @@
 #include <gtest/gtest.h>
 
-#include "oemmpa/DuckDBStore.h"
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/RuleEnvironmentStatistics.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/WizePairZMethod.h"
 #include "series_fixture_support.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/duckdb_store.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/rule_environment_statistics.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/wize_pair_z_method.h"
 
 #include <duckdb.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -27,20 +27,19 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
-namespace test {
+namespace vallis::chem::mmpa::test {
 namespace {
 
 std::filesystem::path TemporaryDatabasePath() {
     const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
     return std::filesystem::temp_directory_path() /
-        ("oemmpa_duckdb_store_" + std::to_string(suffix) + ".duckdb");
+           ("mmpa_duckdb_store_" + std::to_string(suffix) + ".duckdb");
 }
 
 std::filesystem::path TemporarySmilesPath() {
     const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
     return std::filesystem::temp_directory_path() /
-        ("oemmpa_duckdb_store_" + std::to_string(suffix) + ".smi");
+           ("mmpa_duckdb_store_" + std::to_string(suffix) + ".smi");
 }
 
 void WriteTextFile(const std::filesystem::path& path, const std::string& text) {
@@ -74,8 +73,7 @@ struct RuleEnvironmentStatisticsSummary {
 };
 
 std::vector<RuleEnvironmentRow> ReadRuleEnvironmentRows(
-    const std::filesystem::path& database_path
-) {
+    const std::filesystem::path& database_path) {
     duckdb::DuckDB database(database_path.string());
     duckdb::Connection connection(database);
 
@@ -100,23 +98,19 @@ std::vector<RuleEnvironmentRow> ReadRuleEnvironmentRows(
 
     std::vector<RuleEnvironmentRow> rows;
     for (const auto& row : *result) {
-        rows.push_back(
-            {
-                row.GetValue<int>(0),
-                row.GetValue<std::uint32_t>(1),
-                row.GetValue<std::string>(2),
-                row.GetValue<std::string>(3),
-                row.GetValue<std::string>(4),
-            }
-        );
+        rows.push_back({
+            row.GetValue<int>(0),
+            row.GetValue<std::uint32_t>(1),
+            row.GetValue<std::string>(2),
+            row.GetValue<std::string>(3),
+            row.GetValue<std::string>(4),
+        });
     }
     return rows;
 }
 
 RuleEnvironmentStatisticsSummary ReadRuleEnvironmentStatisticsSummary(
-    const std::filesystem::path& database_path,
-    const std::string& property_name
-) {
+    const std::filesystem::path& database_path, const std::string& property_name) {
     duckdb::DuckDB database(database_path.string());
     duckdb::Connection connection(database);
 
@@ -133,8 +127,7 @@ RuleEnvironmentStatisticsSummary ReadRuleEnvironmentStatisticsSummary(
     if (statement->HasError()) {
         throw std::runtime_error("DuckDB prepare failed: " + statement->GetError());
     }
-    std::unique_ptr<duckdb::QueryResult> result =
-        statement->Execute(duckdb::Value(property_name));
+    std::unique_ptr<duckdb::QueryResult> result = statement->Execute(duckdb::Value(property_name));
     if (!result) {
         throw std::runtime_error("DuckDB query returned no result");
     }
@@ -144,10 +137,8 @@ RuleEnvironmentStatisticsSummary ReadRuleEnvironmentStatisticsSummary(
 
     for (const auto& row : *result) {
         return {
-            row.GetValue<std::uint64_t>(0),
-            row.GetValue<std::uint32_t>(1),
-            row.GetValue<std::uint32_t>(2),
-            row.GetValue<double>(3),
+            row.GetValue<std::uint64_t>(0), row.GetValue<std::uint32_t>(1),
+            row.GetValue<std::uint32_t>(2), row.GetValue<double>(3),
             row.GetValue<double>(4),
         };
     }
@@ -191,19 +182,11 @@ struct StatisticsRow {
 
     bool operator==(const StatisticsRow& other) const {
         return rule_environment_id == other.rule_environment_id &&
-            property_name == other.property_name &&
-            count == other.count &&
-            avg == other.avg &&
-            standard_deviation == other.standard_deviation &&
-            kurtosis == other.kurtosis &&
-            skewness == other.skewness &&
-            min == other.min &&
-            q1 == other.q1 &&
-            median == other.median &&
-            q3 == other.q3 &&
-            max == other.max &&
-            paired_t == other.paired_t &&
-            p_value == other.p_value;
+               property_name == other.property_name && count == other.count && avg == other.avg &&
+               standard_deviation == other.standard_deviation && kurtosis == other.kurtosis &&
+               skewness == other.skewness && min == other.min && q1 == other.q1 &&
+               median == other.median && q3 == other.q3 && max == other.max &&
+               paired_t == other.paired_t && p_value == other.p_value;
     }
 };
 
@@ -280,7 +263,7 @@ std::vector<MatchedPair> AnalyzeToluenePhenolPairs() {
 // can be matched with the same pair read back from the store.
 std::string PairIdentity(const MatchedPair& pair) {
     return pair.GetSourceExternalId() + ">" + pair.GetTargetExternalId() + ">" +
-        pair.GetConstantSmiles() + ">" + pair.GetTransformSmiles();
+           pair.GetConstantSmiles() + ">" + pair.GetTransformSmiles();
 }
 
 void AddToluenePhenolMolecules(DuckDBStore& store) {
@@ -298,16 +281,11 @@ void AddToluenePhenolMolecules(DuckDBStore& store) {
 /// of the key, not just on the rule-environment component.
 void PopulateMultiGroupStatisticsCorpus(DuckDBStore& store) {
     const std::vector<std::pair<std::string, std::string>> molecules = {
-        {"Cc1ccccc1", "methyl_benzene"},
-        {"Oc1ccccc1", "hydroxy_benzene"},
-        {"Cc1ccncc1", "methyl_pyridine"},
-        {"Oc1ccncc1", "hydroxy_pyridine"},
-        {"Cc1ccc(F)cc1", "methyl_fluorobenzene"},
-        {"Oc1ccc(F)cc1", "hydroxy_fluorobenzene"},
-        {"Clc1ccccc1", "chloro_benzene"},
-        {"Brc1ccccc1", "bromo_benzene"},
-        {"Clc1ccncc1", "chloro_pyridine"},
-        {"Brc1ccncc1", "bromo_pyridine"},
+        {"Cc1ccccc1", "methyl_benzene"},          {"Oc1ccccc1", "hydroxy_benzene"},
+        {"Cc1ccncc1", "methyl_pyridine"},         {"Oc1ccncc1", "hydroxy_pyridine"},
+        {"Cc1ccc(F)cc1", "methyl_fluorobenzene"}, {"Oc1ccc(F)cc1", "hydroxy_fluorobenzene"},
+        {"Clc1ccccc1", "chloro_benzene"},         {"Brc1ccccc1", "bromo_benzene"},
+        {"Clc1ccncc1", "chloro_pyridine"},        {"Brc1ccncc1", "bromo_pyridine"},
     };
 
     Analyzer analyzer;
@@ -329,7 +307,7 @@ void PopulateMultiGroupStatisticsCorpus(DuckDBStore& store) {
     }
 
     analyzer.Analyze();
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 }
 
 /// \brief Fill a store with more than 1024 (rule_environment, property) groups.
@@ -343,14 +321,8 @@ void PopulateMultiGroupStatisticsCorpus(DuckDBStore& store) {
 /// still-open scan.
 void PopulateLargeStatisticsCorpus(DuckDBStore& store) {
     const std::vector<std::string> scaffolds = {
-        "c1ccccc1",
-        "c1ccncc1",
-        "c1ccc(F)cc1",
-        "c1ccc(Cl)cc1",
-        "c1ccc2ccccc2c1",
-        "c1ccsc1",
-        "c1ccncn1",
-        "c1ccc(OC)cc1",
+        "c1ccccc1",       "c1ccncc1", "c1ccc(F)cc1", "c1ccc(Cl)cc1",
+        "c1ccc2ccccc2c1", "c1ccsc1",  "c1ccncn1",    "c1ccc(OC)cc1",
     };
     const std::vector<std::string> substituents = {
         "C", "CC", "CCC", "O", "OC", "N", "Cl", "Br",
@@ -359,8 +331,7 @@ void PopulateLargeStatisticsCorpus(DuckDBStore& store) {
     Analyzer analyzer;
     std::vector<std::string> names;
     for (std::size_t scaffold = 0; scaffold < scaffolds.size(); ++scaffold) {
-        for (std::size_t substituent = 0; substituent < substituents.size();
-             ++substituent) {
+        for (std::size_t substituent = 0; substituent < substituents.size(); ++substituent) {
             const std::string name =
                 "s" + std::to_string(scaffold) + "r" + std::to_string(substituent);
             analyzer.AddMolecule(substituents[substituent] + scaffolds[scaffold], name);
@@ -378,7 +349,7 @@ void PopulateLargeStatisticsCorpus(DuckDBStore& store) {
     }
 
     analyzer.Analyze();
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 }
 
 /// \brief Count the (rule_environment, property) groups the delta scan yields.
@@ -419,32 +390,15 @@ std::uint64_t CountDistinctDeltaGroups(const std::filesystem::path& database_pat
     throw std::runtime_error("DuckDB count query returned no row");
 }
 
-MatchedPair MakePair(
-    unsigned int source_id,
-    unsigned int target_id,
-    const std::string& source_external_id,
-    const std::string& target_external_id,
-    const std::string& source_smiles,
-    const std::string& target_smiles,
-    const std::string& source_variable_smiles,
-    const std::string& target_variable_smiles,
-    int heavy_atom_delta,
-    int heavy_bond_delta = 0
-) {
-    return MatchedPair(
-        source_id,
-        target_id,
-        source_external_id,
-        target_external_id,
-        source_smiles,
-        target_smiles,
-        "[*:1]",
-        source_variable_smiles,
-        target_variable_smiles,
-        1,
-        heavy_atom_delta,
-        heavy_bond_delta
-    );
+MatchedPair MakePair(unsigned int source_id, unsigned int target_id,
+                     const std::string& source_external_id, const std::string& target_external_id,
+                     const std::string& source_smiles, const std::string& target_smiles,
+                     const std::string& source_variable_smiles,
+                     const std::string& target_variable_smiles, int heavy_atom_delta,
+                     int heavy_bond_delta = 0) {
+    return MatchedPair(source_id, target_id, source_external_id, target_external_id, source_smiles,
+                       target_smiles, "[*:1]", source_variable_smiles, target_variable_smiles, 1,
+                       heavy_atom_delta, heavy_bond_delta);
 }
 
 void AddMethaneButaneMolecules(DuckDBStore& store) {
@@ -453,23 +407,11 @@ void AddMethaneButaneMolecules(DuckDBStore& store) {
 }
 
 MatchedPair MakeMultiCutArylPair() {
-    return MatchedPair(
-        1,
-        2,
-        "toluene",
-        "phenol",
-        "Cc1ccccc1",
-        "Oc1ccccc1",
-        "[*:1]c1ccccc1[*:2]",
-        "[*:1]C[*:2]",
-        "[*:1]O[*:2]",
-        2,
-        0,
-        0
-    );
+    return MatchedPair(1, 2, "toluene", "phenol", "Cc1ccccc1", "Oc1ccccc1", "[*:1]c1ccccc1[*:2]",
+                       "[*:1]C[*:2]", "[*:1]O[*:2]", 2, 0, 0);
 }
 
-}  // namespace
+} // namespace
 
 TEST(DuckDBStoreTest, InitializesBaseSchemaInMemory) {
     DuckDBStore store;
@@ -505,9 +447,7 @@ TEST(DuckDBStoreTest, PairTableHasRuleIdAndUniqueIdentity) {
     store.InitializeSchema();
     // rule_id column exists (query would error otherwise); rule_environment_id gone.
     EXPECT_NO_THROW(store.Execute("select rule_id, constant_id from pair limit 0"));
-    EXPECT_THROW(
-        store.Execute("select rule_environment_id from pair limit 0"),
-        StorageError);
+    EXPECT_THROW(store.Execute("select rule_environment_id from pair limit 0"), StorageError);
 }
 
 TEST(DuckDBStoreTest, AppendBulkPopulatesConstantEnvironmentAndDedupsPairs) {
@@ -582,8 +522,7 @@ TEST(DuckDBStoreTest, NumPairsEqualsReconstructionJoinCount) {
         EXPECT_EQ(store.GetRowCount("rule_environment"), 12U);
     }
 
-    const std::vector<RuleEnvironmentRow> rows =
-        ReadRuleEnvironmentRows(database_path);
+    const std::vector<RuleEnvironmentRow> rows = ReadRuleEnvironmentRows(database_path);
     ASSERT_EQ(rows.size(), 12U);
     for (const RuleEnvironmentRow& row : rows) {
         EXPECT_EQ(row.num_pairs, 1U);
@@ -632,22 +571,18 @@ TEST(DuckDBStoreTest, RejectsDuplicateExternalMoleculeIds) {
 
     store.AddMolecule(MoleculeRecord::FromSmiles(1, "Cc1ccccc1", "shared"));
 
-    EXPECT_THROW(
-        store.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "shared")),
-        DuplicateIdError
-    );
+    EXPECT_THROW(store.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "shared")),
+                 DuplicateIdError);
     EXPECT_EQ(store.GetRowCount("compound"), 1U);
 }
 
 TEST(DuckDBStoreTest, LoadsMoleculesFromWhitespaceSmilesFile) {
     const std::filesystem::path smiles_path = TemporarySmilesPath();
-    WriteTextFile(
-        smiles_path,
-        "\n"
-        "Cc1ccccc1 toluene\n"
-        "not-a-smiles bad\n"
-        "Oc1ccccc1 phenol\n"
-    );
+    WriteTextFile(smiles_path,
+                  "\n"
+                  "Cc1ccccc1 toluene\n"
+                  "not-a-smiles bad\n"
+                  "Oc1ccccc1 phenol\n");
 
     DuckDBStore store;
 
@@ -669,12 +604,10 @@ TEST(DuckDBStoreTest, LoadsMoleculesFromWhitespaceSmilesFile) {
 
 TEST(DuckDBStoreTest, GeneratesIdsWhenSmilesFileRowsDoNotProvideThem) {
     const std::filesystem::path smiles_path = TemporarySmilesPath();
-    WriteTextFile(
-        smiles_path,
-        "Cc1ccccc1\n"
-        "Oc1ccccc1 phenol\n"
-        "Nc1ccccc1\n"
-    );
+    WriteTextFile(smiles_path,
+                  "Cc1ccccc1\n"
+                  "Oc1ccccc1 phenol\n"
+                  "Nc1ccccc1\n");
 
     DuckDBStore store;
 
@@ -691,12 +624,10 @@ TEST(DuckDBStoreTest, GeneratesIdsWhenSmilesFileRowsDoNotProvideThem) {
 
 TEST(DuckDBStoreTest, ReportsDuplicateIdsWhenLoadingSmilesFiles) {
     const std::filesystem::path smiles_path = TemporarySmilesPath();
-    WriteTextFile(
-        smiles_path,
-        "Cc1ccccc1 shared\n"
-        "Oc1ccccc1 shared\n"
-        "Nc1ccccc1 aniline\n"
-    );
+    WriteTextFile(smiles_path,
+                  "Cc1ccccc1 shared\n"
+                  "Oc1ccccc1 shared\n"
+                  "Nc1ccccc1 aniline\n");
 
     DuckDBStore store;
 
@@ -715,22 +646,17 @@ TEST(DuckDBStoreTest, ReportsDuplicateIdsWhenLoadingSmilesFiles) {
 
 TEST(DuckDBStoreTest, LoadsMoleculePropertiesFromCsvFile) {
     const std::filesystem::path properties_path = TemporarySmilesPath();
-    WriteTextFile(
-        properties_path,
-        "id,pIC50,logD\n"
-        "tol,6.5,2.1\n"
-        "phenol,8.0,0.9\n"
-    );
+    WriteTextFile(properties_path,
+                  "id,pIC50,logD\n"
+                  "tol,6.5,2.1\n"
+                  "phenol,8.0,0.9\n");
 
     DuckDBStore store;
     store.InitializeSchema();
     AddToluenePhenolMolecules(store);
 
     const LoadReport report = store.AddPropertiesFromCsvFile(
-        properties_path.string(),
-        "id",
-        std::vector<std::string>{"pIC50", "logD"}
-    );
+        properties_path.string(), "id", std::vector<std::string>{"pIC50", "logD"});
 
     EXPECT_EQ(report.GetAcceptedIds(), std::vector<std::string>({"tol", "phenol"}));
     EXPECT_EQ(report.GetRejectedCount(), 0U);
@@ -746,13 +672,11 @@ TEST(DuckDBStoreTest, LoadsMoleculePropertiesFromCsvFile) {
 
 TEST(DuckDBStoreTest, PropertyCsvLoaderReportsRowErrorsAndContinues) {
     const std::filesystem::path properties_path = TemporarySmilesPath();
-    WriteTextFile(
-        properties_path,
-        "id,pIC50,logD\n"
-        "tol,6.5,2.1\n"
-        "unknown,7.0,1.1\n"
-        "phenol,not-numeric,0.9\n"
-    );
+    WriteTextFile(properties_path,
+                  "id,pIC50,logD\n"
+                  "tol,6.5,2.1\n"
+                  "unknown,7.0,1.1\n"
+                  "phenol,not-numeric,0.9\n");
 
     DuckDBStore store;
     store.InitializeSchema();
@@ -775,12 +699,10 @@ TEST(DuckDBStoreTest, PropertyCsvLoaderReportsRowErrorsAndContinues) {
 
 TEST(DuckDBStoreTest, PropertyCsvLoaderInfersColumnsAndSkipsMissingStars) {
     const std::filesystem::path properties_path = TemporarySmilesPath();
-    WriteTextFile(
-        properties_path,
-        "ID,pIC50,logD\n"
-        "tol,*,2.1\n"
-        "phenol,8.0,*\n"
-    );
+    WriteTextFile(properties_path,
+                  "ID,pIC50,logD\n"
+                  "tol,*,2.1\n"
+                  "phenol,8.0,*\n");
 
     DuckDBStore store;
     store.InitializeSchema();
@@ -875,11 +797,15 @@ TEST(DuckDBStoreTest, StoresAndReadsBackAnalyzedPairs) {
     EXPECT_EQ(store.GetRowCount("rule"), input_pairs.size());
     EXPECT_EQ(store.GetRowCount("rule_environment"), input_pairs.size() * 6U);
     EXPECT_EQ(store.GetRowCount("rule_smiles"), 2U);
-    EXPECT_EQ(stored_pairs.front().GetSourceExternalId(), input_pairs.front().GetSourceExternalId());
-    EXPECT_EQ(stored_pairs.front().GetTargetExternalId(), input_pairs.front().GetTargetExternalId());
+    EXPECT_EQ(stored_pairs.front().GetSourceExternalId(),
+              input_pairs.front().GetSourceExternalId());
+    EXPECT_EQ(stored_pairs.front().GetTargetExternalId(),
+              input_pairs.front().GetTargetExternalId());
     EXPECT_EQ(stored_pairs.front().GetConstantSmiles(), input_pairs.front().GetConstantSmiles());
-    EXPECT_EQ(stored_pairs.front().GetSourceVariableSmiles(), input_pairs.front().GetSourceVariableSmiles());
-    EXPECT_EQ(stored_pairs.front().GetTargetVariableSmiles(), input_pairs.front().GetTargetVariableSmiles());
+    EXPECT_EQ(stored_pairs.front().GetSourceVariableSmiles(),
+              input_pairs.front().GetSourceVariableSmiles());
+    EXPECT_EQ(stored_pairs.front().GetTargetVariableSmiles(),
+              input_pairs.front().GetTargetVariableSmiles());
     EXPECT_EQ(stored_pairs.front().GetTransformSmiles(), input_pairs.front().GetTransformSmiles());
 }
 
@@ -900,8 +826,8 @@ TEST(DuckDBStoreTest, ReadBackFragmentationPairsKeepTheirVariableHeavyAtomCounts
     for (const MatchedPair& pair : input_pairs) {
         EXPECT_TRUE(pair.HasRecordedVariableHeavyAtomCounts())
             << "the analyzed pair should carry counts recorded by its producer";
-        expected_counts[PairIdentity(pair)] = {
-            pair.GetSourceVariableHeavyAtoms(), pair.GetTargetVariableHeavyAtoms()};
+        expected_counts[PairIdentity(pair)] = {pair.GetSourceVariableHeavyAtoms(),
+                                               pair.GetTargetVariableHeavyAtoms()};
     }
     ASSERT_EQ(expected_counts.size(), input_pairs.size())
         << "pair identities must be unique for the comparison below to mean anything";
@@ -937,11 +863,11 @@ TEST(DuckDBStoreTest, VariableBoundsMatchInMemoryAndStoreBackends) {
     analyzer.AddMolecule("CCCCc1ccccc1", "butylbenzene");
     analyzer.Analyze();
 
-    // SaveTo persists the analyzer's molecules AND its full pair set (and
+    // SaveAnalyzer persists the analyzer's molecules AND its full pair set (and
     // initializes the schema itself), so read-time filtering has room to work;
     // the query options below re-derive the filtered view on each read.
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     const auto make_options = [](void (*configure)(QueryOptions&)) {
         QueryOptions options;
@@ -958,10 +884,7 @@ TEST(DuckDBStoreTest, VariableBoundsMatchInMemoryAndStoreBackends) {
     };
 
     for (const QueryOptions& options : cases) {
-        EXPECT_EQ(
-            store.GetPairs(options).size(),
-            analyzer.GetPairs(options).size()
-        );
+        EXPECT_EQ(store.GetPairs(options).size(), analyzer.GetPairs(options).size());
     }
 }
 
@@ -986,8 +909,10 @@ TEST(DuckDBStoreTest, StoresRuleEnvironmentRowsForDefaultRadii) {
 
         const std::vector<MatchedPair> stored_pairs = store.GetPairs();
         ASSERT_EQ(stored_pairs.size(), 1U);
-        EXPECT_EQ(stored_pairs.front().GetSourceExternalId(), input_pairs.front().GetSourceExternalId());
-        EXPECT_EQ(stored_pairs.front().GetTargetExternalId(), input_pairs.front().GetTargetExternalId());
+        EXPECT_EQ(stored_pairs.front().GetSourceExternalId(),
+                  input_pairs.front().GetSourceExternalId());
+        EXPECT_EQ(stored_pairs.front().GetTargetExternalId(),
+                  input_pairs.front().GetTargetExternalId());
     }
 
     const std::vector<RuleEnvironmentRow> rows = ReadRuleEnvironmentRows(database_path);
@@ -1035,14 +960,10 @@ TEST(DuckDBStoreTest, RebuiltPairsIncludeStoredPropertyDeltas) {
     const std::vector<MatchedPair> stored_pairs = store.GetPairs();
 
     ASSERT_FALSE(stored_pairs.empty());
-    const auto pair_iter = std::find_if(
-        stored_pairs.begin(),
-        stored_pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceExternalId() == "tol" &&
-                pair.GetTargetExternalId() == "phenol";
-        }
-    );
+    const auto pair_iter =
+        std::find_if(stored_pairs.begin(), stored_pairs.end(), [](const MatchedPair& pair) {
+            return pair.GetSourceExternalId() == "tol" && pair.GetTargetExternalId() == "phenol";
+        });
     ASSERT_NE(pair_iter, stored_pairs.end());
     ASSERT_TRUE(pair_iter->HasProperty("pIC50"));
     EXPECT_DOUBLE_EQ(pair_iter->GetPropertyDelta("pIC50"), 1.5);
@@ -1091,8 +1012,7 @@ TEST(DuckDBStoreTest, ReturnsRuleEnvironmentStatisticsRowsWithRuleMetadata) {
     store.AddPair(input_pair);
     store.RefreshRuleEnvironmentStatistics();
 
-    const std::vector<RuleEnvironmentStatistics> rows =
-        store.GetRuleEnvironmentStatistics("pIC50");
+    const std::vector<RuleEnvironmentStatistics> rows = store.GetRuleEnvironmentStatistics("pIC50");
 
     ASSERT_EQ(rows.size(), 6U);
     for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -1114,8 +1034,7 @@ TEST(DuckDBStoreTest, ReturnsRuleEnvironmentStatisticsRowsWithRuleMetadata) {
         EXPECT_FALSE(row.HasPValue());
     }
 
-    const std::vector<RuleEnvironmentStatistics> all_rows =
-        store.GetRuleEnvironmentStatistics();
+    const std::vector<RuleEnvironmentStatistics> all_rows = store.GetRuleEnvironmentStatistics();
     EXPECT_EQ(all_rows.size(), rows.size());
 
     const std::vector<MatchedPair> supporting_pairs =
@@ -1204,7 +1123,7 @@ TEST(DuckDBStoreStatistics, RefreshOverPropertyFreePairsWritesNoRows) {
     analyzer.Analyze();
 
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     // The scan yields nothing because no compound carries a property, not
     // because there is nothing to scan: the rule environments are present.
@@ -1322,7 +1241,8 @@ TEST(DuckDBStoreTest, GroupsStoredPairsIntoTransforms) {
     for (const Transform& transform : transforms) {
         EXPECT_EQ(transform.GetEvidenceCount(), 1U);
         ASSERT_EQ(transform.GetPairs().size(), 1U);
-        EXPECT_EQ(transform.GetTransformSmiles(), transform.GetPairs().front().GetTransformSmiles());
+        EXPECT_EQ(transform.GetTransformSmiles(),
+                  transform.GetPairs().front().GetTransformSmiles());
     }
 }
 
@@ -1422,8 +1342,8 @@ TEST(DuckDBStoreTest, StoredHydrogenPairIsExemptFromMinVariableBounds) {
     store.InitializeSchema();
     store.AddMolecule(MoleculeRecord::FromSmiles(1, "Cc1ccccc1", "toluene"));
     store.AddMolecule(MoleculeRecord::FromSmiles(2, "c1ccccc1", "benzene"));
-    store.AddPair(MakePair(1, 2, "toluene", "benzene", "Cc1ccccc1", "c1ccccc1",
-                           "C[*:1]", "[*:1][H]", -1));
+    store.AddPair(
+        MakePair(1, 2, "toluene", "benzene", "Cc1ccccc1", "c1ccccc1", "C[*:1]", "[*:1][H]", -1));
 
     // min = 1: H side exempt, C side |V| = 1 passes -> kept.
     QueryOptions min_one;
@@ -1445,7 +1365,7 @@ TEST(DuckDBStoreTest, QueryOptionsScoreStoredPairsWithinSourceTargetConstantGrou
     store.AddPair(MakePair(1, 2, "ethane", "propane", "CC", "CCC", "CC[*:1]", "O[*:1]", -1));
 
     ScoringOptions scoring_options;
-    scoring_options.SetMode(ScoringMode::MinimalHeavyAtomChange);
+    scoring_options.SetMode(ScoringMode::MINIMAL_HEAVY_ATOM_CHANGE);
     QueryOptions options;
     options.SetSymmetric(false);
     options.SetScoringOptions(scoring_options);
@@ -1515,7 +1435,7 @@ TEST(DuckDBStoreTest, AnalyzerSavesMoleculesPropertiesAndPairsToStore) {
     analyzer.Analyze();
 
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     EXPECT_EQ(store.GetRowCount("compound"), 2U);
     EXPECT_EQ(store.GetRowCount("compound_property"), 2U);
@@ -1523,14 +1443,10 @@ TEST(DuckDBStoreTest, AnalyzerSavesMoleculesPropertiesAndPairsToStore) {
     EXPECT_EQ(store.GetRowCount("pair"), analyzer.GetPairs().size());
     EXPECT_EQ(store.GetRowCount("rule"), analyzer.GetPairs().size());
     const std::vector<MatchedPair> stored_pairs = store.GetPairs();
-    const auto pair_iter = std::find_if(
-        stored_pairs.begin(),
-        stored_pairs.end(),
-        [](const MatchedPair& pair) {
-            return pair.GetSourceExternalId() == "tol" &&
-                pair.GetTargetExternalId() == "phenol";
-        }
-    );
+    const auto pair_iter =
+        std::find_if(stored_pairs.begin(), stored_pairs.end(), [](const MatchedPair& pair) {
+            return pair.GetSourceExternalId() == "tol" && pair.GetTargetExternalId() == "phenol";
+        });
     ASSERT_NE(pair_iter, stored_pairs.end());
     EXPECT_DOUBLE_EQ(pair_iter->GetPropertyDelta("pIC50"), 1.5);
 }
@@ -1544,15 +1460,11 @@ TEST(DuckDBStoreTest, AnalyzerSaveRefreshesRuleEnvironmentStatistics) {
     analyzer.Analyze();
 
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
-    const std::uint64_t statistics_count =
-        store.GetRowCount("rule_environment_statistics");
+    const std::uint64_t statistics_count = store.GetRowCount("rule_environment_statistics");
     EXPECT_GT(statistics_count, 0U);
-    EXPECT_EQ(
-        store.GetSummary(true).GetNumRuleEnvironmentStatistics(),
-        statistics_count
-    );
+    EXPECT_EQ(store.GetSummary(true).GetNumRuleEnvironmentStatistics(), statistics_count);
 }
 
 TEST(DuckDBStoreTest, RuleEnvironmentStatisticsPValueMatchesScipy) {
@@ -1577,10 +1489,9 @@ TEST(DuckDBStoreTest, RuleEnvironmentStatisticsPValueMatchesScipy) {
     analyzer.Analyze();
 
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
-    const std::vector<RuleEnvironmentStatistics> rows =
-        store.GetRuleEnvironmentStatistics("pIC50");
+    const std::vector<RuleEnvironmentStatistics> rows = store.GetRuleEnvironmentStatistics("pIC50");
 
     bool checked = false;
     for (const RuleEnvironmentStatistics& row : rows) {
@@ -1603,18 +1514,13 @@ TEST(DuckDBStoreTest, AnalyzerSaveRefreshesHydrogenRuleEnvironmentStatistics) {
     analyzer.Analyze();
 
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
-    const std::vector<RuleEnvironmentStatistics> rows =
-        store.GetRuleEnvironmentStatistics("MW");
-    const auto hydrogen_iter = std::find_if(
-        rows.begin(),
-        rows.end(),
-        [](const RuleEnvironmentStatistics& row) {
-            return row.GetTransformSmiles() == "[*:1]O>>[*:1][H]" &&
-                row.GetRadius() == 1;
-        }
-    );
+    const std::vector<RuleEnvironmentStatistics> rows = store.GetRuleEnvironmentStatistics("MW");
+    const auto hydrogen_iter =
+        std::find_if(rows.begin(), rows.end(), [](const RuleEnvironmentStatistics& row) {
+            return row.GetTransformSmiles() == "[*:1]O>>[*:1][H]" && row.GetRadius() == 1;
+        });
 
     ASSERT_NE(hydrogen_iter, rows.end());
     EXPECT_EQ(hydrogen_iter->GetCount(), 1U);
@@ -1631,7 +1537,7 @@ TEST(DuckDBStoreTest, AnalyzerSaveRollsBackPartialWritesOnFailure) {
     store.InitializeSchema();
     store.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "phenol"));
 
-    EXPECT_THROW(analyzer.SaveTo(store), StorageError);
+    EXPECT_THROW(store.SaveAnalyzer(analyzer), StorageError);
     EXPECT_FALSE(store.HasMolecule(1));
     EXPECT_TRUE(store.HasMolecule(2));
     EXPECT_EQ(store.GetRowCount("pair"), 0U);
@@ -1681,8 +1587,8 @@ TEST(DuckDBStoreTest, ConstantEnvironmentInvariantsHold) {
     EXPECT_EQ(out_of_range, 0U);
 
     // Enumerate all rule_environment ids and assert each reconstructs to >=1 pair.
-    std::unique_ptr<duckdb::QueryResult> re_result = connection.Query(
-        "select id from rule_environment");
+    std::unique_ptr<duckdb::QueryResult> re_result =
+        connection.Query("select id from rule_environment");
     ASSERT_FALSE(re_result->HasError());
     DuckDBStore reopened(database_path.string());
     for (const auto& row : *re_result) {
@@ -1710,8 +1616,8 @@ TEST(DuckDBStoreTest, RepeatedAddPairsAcrossCallsDoesNotDuplicate) {
         // Snapshot sum(num_pairs) before replay.
         duckdb::DuckDB database(database_path.string());
         duckdb::Connection connection(database);
-        std::unique_ptr<duckdb::QueryResult> sum_before = connection.Query(
-            "select coalesce(sum(num_pairs), 0) from rule_environment");
+        std::unique_ptr<duckdb::QueryResult> sum_before =
+            connection.Query("select coalesce(sum(num_pairs), 0) from rule_environment");
         ASSERT_FALSE(sum_before->HasError());
         const std::uint64_t num_pairs_before =
             sum_before->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
@@ -1724,8 +1630,8 @@ TEST(DuckDBStoreTest, RepeatedAddPairsAcrossCallsDoesNotDuplicate) {
         EXPECT_EQ(store.GetPairs().size(), 2U);
 
         // Snapshot sum(num_pairs) after replay; must be unchanged.
-        std::unique_ptr<duckdb::QueryResult> sum_after = connection.Query(
-            "select coalesce(sum(num_pairs), 0) from rule_environment");
+        std::unique_ptr<duckdb::QueryResult> sum_after =
+            connection.Query("select coalesce(sum(num_pairs), 0) from rule_environment");
         ASSERT_FALSE(sum_after->HasError());
         const std::uint64_t num_pairs_after =
             sum_after->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
@@ -1751,7 +1657,7 @@ TEST(DuckDBStoreTest, RolledBackSaveDoesNotCorruptSubsequentSaveViaStaleIdCache)
     DuckDBStore aborted_store;
     aborted_store.InitializeSchema();
     aborted_store.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "phenol"));
-    EXPECT_THROW(analyzer.SaveTo(aborted_store), StorageError);
+    EXPECT_THROW(aborted_store.SaveAnalyzer(analyzer), StorageError);
     EXPECT_EQ(aborted_store.GetRowCount("pair"), 0U);
 
     const std::filesystem::path database_path = TemporaryDatabasePath();
@@ -1759,7 +1665,7 @@ TEST(DuckDBStoreTest, RolledBackSaveDoesNotCorruptSubsequentSaveViaStaleIdCache)
     std::uint64_t pair_rows = 0;
     {
         DuckDBStore clean_store(database_path.string());
-        analyzer.SaveTo(clean_store);
+        clean_store.SaveAnalyzer(analyzer);
         pair_rows = clean_store.GetRowCount("pair");
         EXPECT_GT(pair_rows, 0U);
     }
@@ -1781,7 +1687,7 @@ TEST(DuckDBStoreTest, RolledBackSaveDoesNotCorruptSubsequentSaveViaStaleIdCache)
 // advanced the sequence -- a sequence that wrongly restarted at 1 would keep the
 // row counts identical while allocating colliding-in-future ids 1, 2. Full
 // method-level ReconcileSequences coverage lands in the end-to-end
-// SaveToThenLegacyInsertDoesNotCollide test below via the public SaveTo caller.
+// SaveToThenLegacyInsertAllocatesPastMaxId test below via the public SaveAnalyzer caller.
 TEST(DuckDBStoreBulk, SequenceReconciliationAdvancesNextvalPastMaxId) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
@@ -1796,12 +1702,10 @@ TEST(DuckDBStoreBulk, SequenceReconciliationAdvancesNextvalPastMaxId) {
         // Two nextval-allocated inserts.
         store.Execute(
             "insert into constant_smiles (id, smiles) "
-            "values (nextval('seq_constant_smiles_id'), 'Y')"
-        );
+            "values (nextval('seq_constant_smiles_id'), 'Y')");
         store.Execute(
             "insert into constant_smiles (id, smiles) "
-            "values (nextval('seq_constant_smiles_id'), 'Z')"
-        );
+            "values (nextval('seq_constant_smiles_id'), 'Z')");
         EXPECT_EQ(store.GetRowCount("constant_smiles"), 3u);
     }
     // Read the allocated ids back through a fresh connection (the store above has
@@ -1811,17 +1715,16 @@ TEST(DuckDBStoreBulk, SequenceReconciliationAdvancesNextvalPastMaxId) {
     {
         duckdb::DuckDB database(path.string());
         duckdb::Connection connection(database);
-        std::unique_ptr<duckdb::QueryResult> result = connection.Query(
-            "select id from constant_smiles where smiles = 'Y'");
+        std::unique_ptr<duckdb::QueryResult> result =
+            connection.Query("select id from constant_smiles where smiles = 'Y'");
         ASSERT_FALSE(result->HasError());
         const std::uint64_t y_id = result->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
         EXPECT_EQ(y_id, 101u);
 
-        std::unique_ptr<duckdb::QueryResult> max_result = connection.Query(
-            "select max(id) from constant_smiles");
+        std::unique_ptr<duckdb::QueryResult> max_result =
+            connection.Query("select max(id) from constant_smiles");
         ASSERT_FALSE(max_result->HasError());
-        const std::uint64_t max_id =
-            max_result->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
+        const std::uint64_t max_id = max_result->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
         EXPECT_EQ(max_id, 102u);
     }
     std::filesystem::remove(path);
@@ -1835,29 +1738,26 @@ TEST(DuckDBStoreBulk, AddPairsRejectsEmptyVariableSmilesAndLeavesNoRows) {
         // Insert two compound rows so pair FKs are valid.
         store.Execute(
             "insert into compound (id, public_id, input_smiles, clean_smiles, clean_num_heavies) "
-            "values (1, 'mol_a', 'CC', 'CC', 2)"
-        );
+            "values (1, 'mol_a', 'CC', 'CC', 2)");
         store.Execute(
             "insert into compound (id, public_id, input_smiles, clean_smiles, clean_num_heavies) "
-            "values (2, 'mol_b', 'CCC', 'CCC', 3)"
-        );
+            "values (2, 'mol_b', 'CCC', 'CCC', 3)");
         // Build a MatchedPair with an EMPTY source_variable_smiles (should trigger guard).
-        MatchedPair pair(
-            1,                  // source_molecule_id
-            2,                  // target_molecule_id
-            "mol_a",            // source_external_id
-            "mol_b",            // target_external_id
-            "CC",               // source_smiles
-            "CCC",              // target_smiles
-            "[c:1][c:2]",       // constant_smiles
-            "",                 // source_variable_smiles (EMPTY -> should throw)
-            "[CH3:3]",          // target_variable_smiles
-            1,                  // cut_count
-            1,                  // heavy_atom_delta
-            0                   // heavy_bond_delta
+        MatchedPair pair(1,            // source_molecule_id
+                         2,            // target_molecule_id
+                         "mol_a",      // source_external_id
+                         "mol_b",      // target_external_id
+                         "CC",         // source_smiles
+                         "CCC",        // target_smiles
+                         "[c:1][c:2]", // constant_smiles
+                         "",           // source_variable_smiles (EMPTY -> should throw)
+                         "[CH3:3]",    // target_variable_smiles
+                         1,            // cut_count
+                         1,            // heavy_atom_delta
+                         0             // heavy_bond_delta
         );
         // AddPairs must throw on empty variable smiles.
-        EXPECT_THROW(store.AddPairs({pair}), OEMMPA::StorageError);
+        EXPECT_THROW(store.AddPairs({pair}), mmpa::StorageError);
         // The transaction must have rolled back cleanly, leaving no rows.
         EXPECT_EQ(store.GetRowCount("rule_smiles"), 0u);
         EXPECT_EQ(store.GetRowCount("rule"), 0u);
@@ -1866,7 +1766,7 @@ TEST(DuckDBStoreBulk, AddPairsRejectsEmptyVariableSmilesAndLeavesNoRows) {
     std::filesystem::remove(path);
 }
 
-// The bulk SaveTo path routes molecule inserts through a duckdb::Appender, whose
+// The bulk SaveAnalyzer path routes molecule inserts through a duckdb::Appender, whose
 // primary-key violation surfaces as a generic exception. AppendBulk validates
 // molecules up front with the legacy AddMolecule semantics so a duplicate
 // external (public) id still raises the distinct DuplicateIdError -- not the
@@ -1893,9 +1793,8 @@ TEST(DuckDBStoreBulk, SaveToDuplicateExternalIdThrowsDuplicateIdError) {
         // internal id.
         store.Execute(
             "insert into compound (id, public_id, input_smiles, clean_smiles, "
-            "clean_num_heavies) values (99, 'tol', 'CC', 'CC', 2)"
-        );
-        EXPECT_THROW(analyzer.SaveTo(store), DuplicateIdError);
+            "clean_num_heavies) values (99, 'tol', 'CC', 'CC', 2)");
+        EXPECT_THROW(store.SaveAnalyzer(analyzer), DuplicateIdError);
         // Rollback: no pair rows, and no second compound was inserted.
         EXPECT_EQ(store.GetRowCount("pair"), 0u);
         EXPECT_EQ(store.GetRowCount("compound"), 1u);
@@ -1929,8 +1828,7 @@ TEST(DuckDBStoreBulk, AddPairInsideCallerOwnedTransactionDoesNotNest) {
     const std::uint64_t pair_rows_before = store.GetRowCount("pair");
     store.Execute(
         "insert into constant_smiles (id, smiles) "
-        "values (nextval('seq_constant_smiles_id'), '[*:1]CCCCCCCC')"
-    );
+        "values (nextval('seq_constant_smiles_id'), '[*:1]CCCCCCCC')");
     // Copy the stored pair but point it at the constant just allocated (now the
     // max constant id) so the (compound1, compound2, rule, constant) identity is
     // unique; the id comes from nextval to prove seq_pair_id was reconciled past
@@ -1941,8 +1839,7 @@ TEST(DuckDBStoreBulk, AddPairInsideCallerOwnedTransactionDoesNotNest) {
         "select nextval('seq_pair_id'), rule_id, "
         "(select max(id) from constant_smiles), compound1_id, "
         "compound2_id, cut_count, heavy_atom_delta, heavy_bond_delta "
-        "from pair limit 1"
-    );
+        "from pair limit 1");
     // No primary-key collision means the sequences were reconciled past the
     // bulk-assigned ids; both inserts added exactly one row.
     EXPECT_EQ(store.GetRowCount("pair"), pair_rows_before + 1u);
@@ -1959,16 +1856,13 @@ TEST(DuckDBStoreBulk, OrphanPairInCallerTransactionDoesNotDiscardPriorWrites) {
     store.InitializeSchema();
     // Only compound 1 exists; the pair below references a non-existent id 2.
     store.AddMolecule(MoleculeRecord::FromSmiles(1, "Cc1ccccc1", "tol"));
-    const MatchedPair orphan(
-        1, 2, "tol", "ghost", "Cc1ccccc1", "Oc1ccccc1",
-        "[*:1]", "C[*:1]", "O[*:1]", 1, 0, 0);
+    const MatchedPair orphan(1, 2, "tol", "ghost", "Cc1ccccc1", "Oc1ccccc1", "[*:1]", "C[*:1]",
+                             "O[*:1]", 1, 0, 0);
 
     store.Execute("begin transaction");
     // Caller does unrelated work first, then a bad AddPair.
-    store.Execute(
-        "insert into constant_smiles (id, smiles) values (900, '[*:1]PRIOR')"
-    );
-    EXPECT_THROW(store.AddPair(orphan), OEMMPA::StorageError);
+    store.Execute("insert into constant_smiles (id, smiles) values (900, '[*:1]PRIOR')");
+    EXPECT_THROW(store.AddPair(orphan), mmpa::StorageError);
     // The transaction is still usable because AddPair threw BEFORE writing
     // anything (no FK constraint abort), so the caller's prior insert survives
     // the commit.
@@ -1978,7 +1872,7 @@ TEST(DuckDBStoreBulk, OrphanPairInCallerTransactionDoesNotDiscardPriorWrites) {
 }
 
 // A resolve-phase failure (here a malformed non-empty constant SMILES, which
-// makes constant_fingerprints/ComputeConstantEnvironmentFingerprints throw an
+// makes constant_fingerprints/compute_constant_environment_fingerprints throw an
 // EnvironmentFingerprintError -- a sibling of StorageError, not a subclass)
 // must still surface as StorageError through the public bulk path, and the
 // owning transaction must leave no partial dimension/pair rows.
@@ -1990,22 +1884,18 @@ TEST(DuckDBStoreBulk, AddPairsRejectsInvalidConstantSmilesAsStorageError) {
         // Valid compound FKs so the failure is the constant, not a molecule.
         store.Execute(
             "insert into compound (id, public_id, input_smiles, clean_smiles, clean_num_heavies) "
-            "values (1, 'mol_a', 'CC', 'CC', 2)"
-        );
+            "values (1, 'mol_a', 'CC', 'CC', 2)");
         store.Execute(
             "insert into compound (id, public_id, input_smiles, clean_smiles, clean_num_heavies) "
-            "values (2, 'mol_b', 'CCC', 'CCC', 3)"
-        );
+            "values (2, 'mol_b', 'CCC', 'CCC', 3)");
         // Non-empty but unparseable constant SMILES -> fingerprint computation
         // throws during the resolve phase, before any Appender runs.
-        MatchedPair pair(
-            1, 2, "mol_a", "mol_b", "CC", "CCC",
-            "not-a-smiles",   // constant_smiles (invalid, non-empty)
-            "C[*:1]",         // source_variable_smiles
-            "O[*:1]",         // target_variable_smiles
-            1, 0, 0
-        );
-        EXPECT_THROW(store.AddPairs({pair}), OEMMPA::StorageError);
+        MatchedPair pair(1, 2, "mol_a", "mol_b", "CC", "CCC",
+                         "not-a-smiles", // constant_smiles (invalid, non-empty)
+                         "C[*:1]",       // source_variable_smiles
+                         "O[*:1]",       // target_variable_smiles
+                         1, 0, 0);
+        EXPECT_THROW(store.AddPairs({pair}), mmpa::StorageError);
         // Rollback left nothing behind.
         EXPECT_EQ(store.GetRowCount("constant_smiles"), 0u);
         EXPECT_EQ(store.GetRowCount("rule_smiles"), 0u);
@@ -2028,8 +1918,8 @@ TEST(DuckDBStoreBulk, RepeatedAddPairsReusesDimensionsAndDedupsPairs) {
     const auto sum_num_pairs = [&path]() -> std::uint64_t {
         duckdb::DuckDB database(path.string());
         duckdb::Connection connection(database);
-        std::unique_ptr<duckdb::QueryResult> result = connection.Query(
-            "select coalesce(sum(num_pairs), 0) from rule_environment");
+        std::unique_ptr<duckdb::QueryResult> result =
+            connection.Query("select coalesce(sum(num_pairs), 0) from rule_environment");
         return result->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
     };
 
@@ -2066,7 +1956,7 @@ TEST(DuckDBStoreBulk, RepeatedAddPairsReusesDimensionsAndDedupsPairs) {
     std::filesystem::remove(path);
 }
 
-// End-to-end coverage of ReconcileSequences via the public SaveTo path. To
+// End-to-end coverage of ReconcileSequences via the public SaveAnalyzer path. To
 // force genuine max(id)+1 behaviour (and catch a regression that reconciled to
 // count(*)+1 or another low value), pre-seed a constant_smiles row with a
 // GAPPED high id (1000) before the save, so count(*) != max(id). After the
@@ -2075,7 +1965,7 @@ TEST(DuckDBStoreBulk, RepeatedAddPairsReusesDimensionsAndDedupsPairs) {
 // The id is read back through a fresh connection AFTER the store scope closes
 // (DuckDB holds the file exclusively while the store is open).
 TEST(DuckDBStoreBulk, SaveToThenLegacyInsertAllocatesPastMaxId) {
-    // Analyzer carries a property so SaveTo writes property_name +
+    // Analyzer carries a property so SaveAnalyzer writes property_name +
     // compound_property rows: a later legacy property upsert must then reconcile
     // against those bulk-written rows, not collide with them.
     Analyzer analyzer;
@@ -2092,20 +1982,17 @@ TEST(DuckDBStoreBulk, SaveToThenLegacyInsertAllocatesPastMaxId) {
         store.InitializeSchema();
         // Gapped high id so count(*) != max(id): a count(*)+1 reconcile bug
         // would allocate a small colliding id and fail the id assertion below.
-        store.Execute(
-            "insert into constant_smiles (id, smiles) values (1000, '[*:1]GAP')"
-        );
-        analyzer.SaveTo(store);
+        store.Execute("insert into constant_smiles (id, smiles) values (1000, '[*:1]GAP')");
+        store.SaveAnalyzer(analyzer);
 
         // (a) constant_smiles sequence: a legacy nextval insert; id must be
         // > 1000 (verified after close) if ReconcileSequences seeded max(id)+1.
         store.Execute(
             "insert into constant_smiles (id, smiles) "
-            "values (nextval('seq_constant_smiles_id'), '[*:1]CCCCCCC')"
-        );
+            "values (nextval('seq_constant_smiles_id'), '[*:1]CCCCCCC')");
 
         // (b) compound sequence: a legacy file load allocates compound ids via
-        // nextval. SaveTo wrote compound ids verbatim (1, 2), so the new
+        // nextval. SaveAnalyzer wrote compound ids verbatim (1, 2), so the new
         // compound must land beyond them without a PK collision.
         const std::filesystem::path smiles_path = TemporarySmilesPath();
         WriteTextFile(smiles_path, "Clc1ccccc1 chlorobenzene\n");
@@ -2116,7 +2003,7 @@ TEST(DuckDBStoreBulk, SaveToThenLegacyInsertAllocatesPastMaxId) {
 
         // (c) compound_property / property_name sequences: a legacy property
         // upsert on a different property must not collide with the pIC50 rows
-        // SaveTo wrote, and updating an existing pIC50 value must overwrite.
+        // SaveAnalyzer wrote, and updating an existing pIC50 value must overwrite.
         store.AddMoleculeProperty(1, "logP", 2.7);
         EXPECT_DOUBLE_EQ(store.GetMoleculeProperty(1, "logP"), 2.7);
         EXPECT_DOUBLE_EQ(store.GetMoleculeProperty(1, "pIC50"), 6.0);
@@ -2130,8 +2017,8 @@ TEST(DuckDBStoreBulk, SaveToThenLegacyInsertAllocatesPastMaxId) {
     {
         duckdb::DuckDB database(path.string());
         duckdb::Connection connection(database);
-        std::unique_ptr<duckdb::QueryResult> result = connection.Query(
-            "select id from constant_smiles where smiles = '[*:1]CCCCCCC'");
+        std::unique_ptr<duckdb::QueryResult> result =
+            connection.Query("select id from constant_smiles where smiles = '[*:1]CCCCCCC'");
         ASSERT_FALSE(result->HasError());
         const std::uint64_t allocated_id =
             result->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
@@ -2141,8 +2028,8 @@ TEST(DuckDBStoreBulk, SaveToThenLegacyInsertAllocatesPastMaxId) {
 }
 
 TEST(DuckDBStoreTest, FreshStoreStampedSchemaVersionFive) {
-    const std::string path = (std::filesystem::temp_directory_path() /
-        "oemmpa_fresh_v5.duckdb").string();
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "mmpa_fresh_v5.duckdb").string();
     std::filesystem::remove(path);
     {
         DuckDBStore store(path);
@@ -2152,11 +2039,10 @@ TEST(DuckDBStoreTest, FreshStoreStampedSchemaVersionFive) {
     {
         duckdb::DuckDB database(path);
         duckdb::Connection connection(database);
-        std::unique_ptr<duckdb::QueryResult> result = connection.Query(
-            "select oemmpa_schema_version from dataset where id = 1");
+        std::unique_ptr<duckdb::QueryResult> result =
+            connection.Query("select oemmpa_schema_version from dataset where id = 1");
         ASSERT_FALSE(result->HasError());
-        const std::uint64_t version =
-            result->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
+        const std::uint64_t version = result->Fetch()->GetValue(0, 0).GetValue<std::uint64_t>();
         EXPECT_EQ(version, 5u);
     }
     std::filesystem::remove(path);
@@ -2198,19 +2084,11 @@ std::filesystem::path BuildWizePairZStore() {
 
 // Hand-construct a matched pair on a shared aromatic constant and C -> O rule,
 // annotated with an explicit valid-radius range (as WizePairZ pairs are).
-MatchedPair MakeRangedPair(
-    unsigned int source_id,
-    unsigned int target_id,
-    unsigned int min_valid_radius,
-    unsigned int max_valid_radius
-) {
-    MatchedPair pair(
-        source_id, target_id,
-        "m" + std::to_string(source_id), "m" + std::to_string(target_id),
-        "Cc1ccccc1", "Oc1ccccc1",
-        "[*:1]c1ccccc1",
-        "[*:1]C", "[*:1]O",
-        1, 0, 0);
+MatchedPair MakeRangedPair(unsigned int source_id, unsigned int target_id,
+                           unsigned int min_valid_radius, unsigned int max_valid_radius) {
+    MatchedPair pair(source_id, target_id, "m" + std::to_string(source_id),
+                     "m" + std::to_string(target_id), "Cc1ccccc1", "Oc1ccccc1", "[*:1]c1ccccc1",
+                     "[*:1]C", "[*:1]O", 1, 0, 0);
     pair.SetValidRadiusRange(min_valid_radius, max_valid_radius);
     return pair;
 }
@@ -2231,13 +2109,12 @@ std::map<int, std::string> ReadRepresentativeMap(const std::filesystem::path& pa
     }
     std::map<int, std::string> representatives;
     for (const auto& row : *result) {
-        representatives.emplace(
-            row.GetValue<int>(0), row.GetValue<std::string>(1));
+        representatives.emplace(row.GetValue<int>(0), row.GetValue<std::string>(1));
     }
     return representatives;
 }
 
-}  // namespace
+} // namespace
 
 TEST(DuckDBStoreTest, StampsSchemaVersion5) {
     // No public schema-version getter; a fresh store is stamped at
@@ -2250,8 +2127,8 @@ TEST(DuckDBStoreTest, StampsSchemaVersion5) {
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
-    EXPECT_EQ(ScalarUBigint(
-        connection, "select oemmpa_schema_version from dataset where id = 1"), 5u);
+    EXPECT_EQ(ScalarUBigint(connection, "select oemmpa_schema_version from dataset where id = 1"),
+              5u);
     std::filesystem::remove(path);
 }
 
@@ -2260,7 +2137,7 @@ TEST(DuckDBStoreTest, RejectsSecondMethodInSameStore) {
     store.InitializeSchema();
     store.SetAnalysisMethod("wizepairz");
     EXPECT_THROW(store.SetAnalysisMethod("dmcss"), StorageError);
-    EXPECT_NO_THROW(store.SetAnalysisMethod("wizepairz"));  // idempotent
+    EXPECT_NO_THROW(store.SetAnalysisMethod("wizepairz")); // idempotent
 }
 
 TEST(DuckDBStoreTest, SetAnalysisMethodHandlesSingleQuote) {
@@ -2270,7 +2147,7 @@ TEST(DuckDBStoreTest, SetAnalysisMethodHandlesSingleQuote) {
     store.InitializeSchema();
     const std::string method_with_quote = "test'method";
     EXPECT_NO_THROW(store.SetAnalysisMethod(method_with_quote));
-    EXPECT_NO_THROW(store.SetAnalysisMethod(method_with_quote));  // idempotent
+    EXPECT_NO_THROW(store.SetAnalysisMethod(method_with_quote)); // idempotent
     EXPECT_THROW(store.SetAnalysisMethod("other"), StorageError);
 }
 
@@ -2283,27 +2160,29 @@ TEST(DuckDBStoreTest, WizePairZPairExcludedFromInvalidRadius) {
         duckdb::DuckDB database(wpz_path.string());
         duckdb::Connection connection(database);
         // Every stored pair persisted the pruned valid range [2, 4].
-        EXPECT_GT(ScalarUBigint(
-            connection, "select count(*) from pair where min_valid_radius = 2"), 0u);
+        EXPECT_GT(ScalarUBigint(connection, "select count(*) from pair where min_valid_radius = 2"),
+                  0u);
         EXPECT_EQ(ScalarUBigint(connection,
-            "select count(*) from pair where min_valid_radius is null "
-            "or min_valid_radius != 2 or max_valid_radius != 4"), 0u);
+                                "select count(*) from pair where min_valid_radius is null "
+                                "or min_valid_radius != 2 or max_valid_radius != 4"),
+                  0u);
         // Fan-out gating: rule_environment rows span exactly [2, 4].
-        std::unique_ptr<duckdb::QueryResult> span = connection.Query(
-            "select min(radius), max(radius) from rule_environment");
+        std::unique_ptr<duckdb::QueryResult> span =
+            connection.Query("select min(radius), max(radius) from rule_environment");
         ASSERT_FALSE(span->HasError());
         auto span_row = span->Fetch();
         EXPECT_EQ(span_row->GetValue(0, 0).GetValue<int>(), 2);
         EXPECT_EQ(span_row->GetValue(1, 0).GetValue<int>(), 4);
         // No rule_environment membership falls outside a pair's stored range.
-        EXPECT_EQ(ScalarUBigint(connection,
-            "select count(*) from pair p "
-            "join constant_environment ce on ce.constant_id = p.constant_id "
-            "join rule_environment re on re.rule_id = p.rule_id "
-            "and re.environment_fingerprint_id = ce.environment_fingerprint_id "
-            "and ce.radius = re.radius "
-            "where p.min_valid_radius is not null "
-            "and (re.radius < p.min_valid_radius or re.radius > p.max_valid_radius)"),
+        EXPECT_EQ(
+            ScalarUBigint(connection,
+                          "select count(*) from pair p "
+                          "join constant_environment ce on ce.constant_id = p.constant_id "
+                          "join rule_environment re on re.rule_id = p.rule_id "
+                          "and re.environment_fingerprint_id = ce.environment_fingerprint_id "
+                          "and ce.radius = re.radius "
+                          "where p.min_valid_radius is not null "
+                          "and (re.radius < p.min_valid_radius or re.radius > p.max_valid_radius)"),
             0u);
     }
     // A valid environment (radius 2) still returns its supporting pair.
@@ -2311,8 +2190,8 @@ TEST(DuckDBStoreTest, WizePairZPairExcludedFromInvalidRadius) {
         DuckDBStore reopened(wpz_path.string());
         duckdb::DuckDB database(wpz_path.string());
         duckdb::Connection connection(database);
-        const std::uint64_t re_id = ScalarUBigint(
-            connection, "select id from rule_environment where radius = 2 limit 1");
+        const std::uint64_t re_id =
+            ScalarUBigint(connection, "select id from rule_environment where radius = 2 limit 1");
         EXPECT_GE(reopened.GetPairsForRuleEnvironment(re_id).size(), 1U);
     }
     std::filesystem::remove(wpz_path);
@@ -2338,15 +2217,15 @@ TEST(DuckDBStoreTest, WizePairZPairExcludedFromInvalidRadius) {
     {
         duckdb::DuckDB database(shared_path.string());
         duckdb::Connection connection(database);
-        radius0_env = ScalarUBigint(
-            connection, "select id from rule_environment where radius = 0");
-        radius2_env = ScalarUBigint(
-            connection, "select id from rule_environment where radius = 2");
+        radius0_env = ScalarUBigint(connection, "select id from rule_environment where radius = 0");
+        radius2_env = ScalarUBigint(connection, "select id from rule_environment where radius = 2");
         // num_pairs excludes P2 at radius 0 but counts both at radius 2.
-        EXPECT_EQ(ScalarUBigint(
-            connection, "select num_pairs from rule_environment where radius = 0"), 1u);
-        EXPECT_EQ(ScalarUBigint(
-            connection, "select num_pairs from rule_environment where radius = 2"), 2u);
+        EXPECT_EQ(
+            ScalarUBigint(connection, "select num_pairs from rule_environment where radius = 0"),
+            1u);
+        EXPECT_EQ(
+            ScalarUBigint(connection, "select num_pairs from rule_environment where radius = 2"),
+            2u);
     }
     {
         DuckDBStore reopened(shared_path.string());
@@ -2368,14 +2247,12 @@ TEST(DuckDBStoreTest, RepresentativeEnvironmentSmirksIsOrderIndependent) {
     // representative (in the environment_smirks table) must be the lexicographic
     // min per environment regardless of the order the two appends arrive.
     MatchedPair pair_a = MakeRangedPair(1, 2, 0, 2);
-    pair_a.SetEnvironmentSmirks({
-        {0u, "a0.x"}, {1u, "z1.x"}, {2u, "m2.x"}});
+    pair_a.SetEnvironmentSmirks({{0u, "a0.x"}, {1u, "z1.x"}, {2u, "m2.x"}});
     MatchedPair pair_b = MakeRangedPair(3, 4, 0, 2);
-    pair_b.SetEnvironmentSmirks({
-        {0u, "z0.x"}, {1u, "a1.x"}, {2u, "n2.x"}});
+    pair_b.SetEnvironmentSmirks({{0u, "z0.x"}, {1u, "a1.x"}, {2u, "n2.x"}});
 
-    const auto save = [&](const std::filesystem::path& path,
-                          const MatchedPair& first, const MatchedPair& second) {
+    const auto save = [&](const std::filesystem::path& path, const MatchedPair& first,
+                          const MatchedPair& second) {
         std::filesystem::remove(path);
         DuckDBStore store(path.string());
         store.InitializeSchema();
@@ -2397,8 +2274,7 @@ TEST(DuckDBStoreTest, RepresentativeEnvironmentSmirksIsOrderIndependent) {
     const std::map<int, std::string> map_ba = ReadRepresentativeMap(b_then_a);
     EXPECT_EQ(map_ab, map_ba);
     // The representative is the lexicographic min over both contributors.
-    const std::map<int, std::string> expected = {
-        {0, "a0.x"}, {1, "a1.x"}, {2, "m2.x"}};
+    const std::map<int, std::string> expected = {{0, "a0.x"}, {1, "a1.x"}, {2, "m2.x"}};
     EXPECT_EQ(map_ab, expected);
 
     std::filesystem::remove(a_then_b);
@@ -2428,21 +2304,23 @@ TEST(DuckDBStoreTest, EnvironmentSmirksLivesInDedicatedTableNotRuleEnvironment) 
     duckdb::Connection connection(database);
     // rule_environment must NOT expose an explicit_smirks column any more.
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from information_schema.columns "
-        "where table_name = 'rule_environment' "
-        "and column_name = 'explicit_smirks'"), 0u);
+                            "select count(*) from information_schema.columns "
+                            "where table_name = 'rule_environment' "
+                            "and column_name = 'explicit_smirks'"),
+              0u);
     // Every environment_smirks row references an existing rule_environment, and
     // there is at most one representative per environment (unique key holds).
-    EXPECT_GT(ScalarUBigint(
-        connection, "select count(*) from environment_smirks"), 0u);
+    EXPECT_GT(ScalarUBigint(connection, "select count(*) from environment_smirks"), 0u);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from environment_smirks es "
-        "left join rule_environment re on re.id = es.rule_environment_id "
-        "where re.id is null"), 0u);
+                            "select count(*) from environment_smirks es "
+                            "left join rule_environment re on re.id = es.rule_environment_id "
+                            "where re.id is null"),
+              0u);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from ("
-        "select rule_environment_id from environment_smirks "
-        "group by rule_environment_id having count(*) > 1)"), 0u);
+                            "select count(*) from ("
+                            "select rule_environment_id from environment_smirks "
+                            "group by rule_environment_id having count(*) > 1)"),
+              0u);
     std::filesystem::remove(path);
 }
 
@@ -2472,19 +2350,19 @@ TEST(DuckDBStoreTest, DroppedDuplicatePairDoesNotSeedInvalidRadiusEnvironment) {
     EXPECT_EQ(ScalarUBigint(connection, "select count(*) from pair"), 1u);
     // No rule_environment seeded below the kept pair's min valid radius: the
     // dropped [0, 4] duplicate contributed nothing to the fan-out.
-    EXPECT_EQ(ScalarUBigint(
-        connection, "select count(*) from rule_environment where radius < 2"), 0u);
-    EXPECT_EQ(ScalarUBigint(
-        connection, "select min(radius) from rule_environment"), 2u);
+    EXPECT_EQ(ScalarUBigint(connection, "select count(*) from rule_environment where radius < 2"),
+              0u);
+    EXPECT_EQ(ScalarUBigint(connection, "select min(radius) from rule_environment"), 2u);
     // No environment membership falls outside the stored pair's [2, 4] range.
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from pair p "
-        "join constant_environment ce on ce.constant_id = p.constant_id "
-        "join rule_environment re on re.rule_id = p.rule_id "
-        "and re.environment_fingerprint_id = ce.environment_fingerprint_id "
-        "and ce.radius = re.radius "
-        "where p.min_valid_radius is not null "
-        "and (re.radius < p.min_valid_radius or re.radius > p.max_valid_radius)"),
+    EXPECT_EQ(
+        ScalarUBigint(connection,
+                      "select count(*) from pair p "
+                      "join constant_environment ce on ce.constant_id = p.constant_id "
+                      "join rule_environment re on re.rule_id = p.rule_id "
+                      "and re.environment_fingerprint_id = ce.environment_fingerprint_id "
+                      "and ce.radius = re.radius "
+                      "where p.min_valid_radius is not null "
+                      "and (re.radius < p.min_valid_radius or re.radius > p.max_valid_radius)"),
         0u);
     std::filesystem::remove(path);
 }
@@ -2521,8 +2399,7 @@ TEST(DuckDBStoreTest, IdempotentReloadDoesNotSeedExtraEnvironmentState) {
         std::map<int, std::string> representatives;
         bool operator==(const Snapshot& other) const {
             return rule_environment_count == other.rule_environment_count &&
-                   num_pairs_sum == other.num_pairs_sum &&
-                   pair_count == other.pair_count &&
+                   num_pairs_sum == other.num_pairs_sum && pair_count == other.pair_count &&
                    representatives == other.representatives;
         }
     };
@@ -2531,10 +2408,8 @@ TEST(DuckDBStoreTest, IdempotentReloadDoesNotSeedExtraEnvironmentState) {
         duckdb::Connection connection(database);
         return Snapshot{
             ScalarUBigint(connection, "select count(*) from rule_environment"),
-            ScalarUBigint(connection,
-                "select coalesce(sum(num_pairs), 0) from rule_environment"),
-            ScalarUBigint(connection, "select count(*) from pair"),
-            ReadRepresentativeMap(path)};
+            ScalarUBigint(connection, "select coalesce(sum(num_pairs), 0) from rule_environment"),
+            ScalarUBigint(connection, "select count(*) from pair"), ReadRepresentativeMap(path)};
     };
 
     const Snapshot before = snapshot();
@@ -2555,8 +2430,8 @@ TEST(DuckDBStoreTest, IdempotentReloadDoesNotSeedExtraEnvironmentState) {
 }
 
 TEST(DuckDBStoreTest, RejectsVersionOneStoreAfterBump) {
-    const std::string path = (std::filesystem::temp_directory_path() /
-        "oemmpa_v1_after_bump.duckdb").string();
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "mmpa_v1_after_bump.duckdb").string();
     std::filesystem::remove(path);
     {
         DuckDBStore store(path);
@@ -2568,8 +2443,8 @@ TEST(DuckDBStoreTest, RejectsVersionOneStoreAfterBump) {
 }
 
 TEST(DuckDBStoreTest, RejectsLegacyStoreStampedOldVersion) {
-    const std::string path = (std::filesystem::temp_directory_path() /
-        "oemmpa_legacy_v1.duckdb").string();
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "mmpa_legacy_v1.duckdb").string();
     std::filesystem::remove(path);
     {
         DuckDBStore store(path);
@@ -2583,8 +2458,8 @@ TEST(DuckDBStoreTest, RejectsLegacyStoreStampedOldVersion) {
 }
 
 TEST(DuckDBStoreTest, RejectsLegacyStoreWithPairTableButNoVersionRow) {
-    const std::string path = (std::filesystem::temp_directory_path() /
-        "oemmpa_legacy_novers.duckdb").string();
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "mmpa_legacy_novers.duckdb").string();
     std::filesystem::remove(path);
     {
         DuckDBStore store(path);
@@ -2605,27 +2480,19 @@ TEST(DuckDBStoreTest, AddPairsRejectsConflictingPayloadForSameIdentity) {
     // Create two pairs with identical physical identity (same source, target,
     // constant, and variable SMILES) but different heavy_atom_delta payloads.
     // Both use the simplified MakePair which hardcodes constant to "[*:1]".
-    const MatchedPair pair1 = MakePair(
-        1, 2, "tol", "phenol",
-        "Cc1ccccc1", "Oc1ccccc1",
-        "C[*:1]", "O[*:1]",
-        -1,  // heavy_atom_delta
-        0    // heavy_bond_delta
-    );
-    const MatchedPair pair2 = MakePair(
-        1, 2, "tol", "phenol",
-        "Cc1ccccc1", "Oc1ccccc1",
-        "C[*:1]", "O[*:1]",
-        999,  // DIFFERENT heavy_atom_delta (same identity, different payload)
-        0
-    );
+    const MatchedPair pair1 =
+        MakePair(1, 2, "tol", "phenol", "Cc1ccccc1", "Oc1ccccc1", "C[*:1]", "O[*:1]",
+                 -1, // heavy_atom_delta
+                 0   // heavy_bond_delta
+        );
+    const MatchedPair pair2 =
+        MakePair(1, 2, "tol", "phenol", "Cc1ccccc1", "Oc1ccccc1", "C[*:1]", "O[*:1]",
+                 999, // DIFFERENT heavy_atom_delta (same identity, different payload)
+                 0);
 
     // AddPairs with both pairs in the same batch must throw StorageError
     // because the second pair has the same identity but conflicting payload.
-    EXPECT_THROW(
-        store.AddPairs({pair1, pair2}),
-        StorageError
-    );
+    EXPECT_THROW(store.AddPairs({pair1, pair2}), StorageError);
 }
 
 TEST(DuckDBStoreTest, CallerOwnedTransactionRecoversAfterConflictReject) {
@@ -2635,20 +2502,15 @@ TEST(DuckDBStoreTest, CallerOwnedTransactionRecoversAfterConflictReject) {
 
     // Create two pairs with the same identity but different payload (same as the
     // conflict-guard test above uses), so the guard throws on the batch.
-    const MatchedPair pair1 = MakePair(
-        1, 2, "tol", "phenol",
-        "Cc1ccccc1", "Oc1ccccc1",
-        "C[*:1]", "O[*:1]",
-        -1,  // heavy_atom_delta
-        0    // heavy_bond_delta
-    );
-    const MatchedPair conflicting_pair2 = MakePair(
-        1, 2, "tol", "phenol",
-        "Cc1ccccc1", "Oc1ccccc1",
-        "C[*:1]", "O[*:1]",
-        999,  // DIFFERENT heavy_atom_delta -> conflict
-        0
-    );
+    const MatchedPair pair1 =
+        MakePair(1, 2, "tol", "phenol", "Cc1ccccc1", "Oc1ccccc1", "C[*:1]", "O[*:1]",
+                 -1, // heavy_atom_delta
+                 0   // heavy_bond_delta
+        );
+    const MatchedPair conflicting_pair2 =
+        MakePair(1, 2, "tol", "phenol", "Cc1ccccc1", "Oc1ccccc1", "C[*:1]", "O[*:1]",
+                 999, // DIFFERENT heavy_atom_delta -> conflict
+                 0);
 
     // Begin a caller-owned transaction, then call AddPairs with a conflicting
     // batch. The guard throws StorageError, but the transaction remains open
@@ -2704,8 +2566,7 @@ TEST(DuckDBStoreTest, CallerOwnedUppercaseRollbackClearsPairCacheForRetry) {
 // so the pair-identity cache staged during the rolled-back AddPairs must be
 // cleared or a retry silently stages nothing. Parameterized over the accepted
 // spellings so the guarantee is keyed to transaction state, not literals.
-class DuckDBStoreExoticRollbackTest
-    : public ::testing::TestWithParam<std::string> {};
+class DuckDBStoreExoticRollbackTest : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(DuckDBStoreExoticRollbackTest, RolledBackPairsRetrySuccessfully) {
     DuckDBStore store;
@@ -2729,21 +2590,15 @@ TEST_P(DuckDBStoreExoticRollbackTest, RolledBackPairsRetrySuccessfully) {
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    AcceptedRollbackSpellings,
-    DuckDBStoreExoticRollbackTest,
-    ::testing::Values(
-        std::string("ROLLBACK;;"),
-        std::string("ROLLBACK; "),
-        std::string("  rollback  "),
-        std::string("ABORT"),
-        // Multi-statement batch that ends one transaction and reopens another:
-        // the connection is in a transaction both before and after, so a
-        // final-state active/inactive check cannot detect the rollback. The
-        // authoritative cache reload at the top of AddPairs must still discard
-        // the poisoned identities.
-        std::string("ROLLBACK; BEGIN TRANSACTION")
-    )
-);
+    AcceptedRollbackSpellings, DuckDBStoreExoticRollbackTest,
+    ::testing::Values(std::string("ROLLBACK;;"), std::string("ROLLBACK; "),
+                      std::string("  rollback  "), std::string("ABORT"),
+                      // Multi-statement batch that ends one transaction and reopens another:
+                      // the connection is in a transaction both before and after, so a
+                      // final-state active/inactive check cannot detect the rollback. The
+                      // authoritative cache reload at the top of AddPairs must still discard
+                      // the poisoned identities.
+                      std::string("ROLLBACK; BEGIN TRANSACTION")));
 
 TEST(DuckDBStoreTest, CallerOwnedRollbackThenFailedStatementStillClearsPairCache) {
     DuckDBStore store;
@@ -2760,9 +2615,7 @@ TEST(DuckDBStoreTest, CallerOwnedRollbackThenFailedStatementStillClearsPairCache
     // before returning. This is the motivating path that no Execute()-side
     // rollback detection can cover (it throws before any post-statement hook),
     // so the authoritative PreloadIdCaches reload is what must protect the retry.
-    EXPECT_THROW(
-        store.Execute("rollback; select * from definitely_missing_table"),
-        StorageError);
+    EXPECT_THROW(store.Execute("rollback; select * from definitely_missing_table"), StorageError);
 
     store.AddPairs(pairs);
     EXPECT_GT(store.GetRowCount("pair"), 0u);
@@ -2813,8 +2666,7 @@ TEST(DuckDBStoreReadOnlyTest, RejectsWritesInReadOnlyMode) {
     }
 
     DuckDBStore reader(database_path.string(), /*read_only=*/true);
-    EXPECT_THROW(
-        reader.Execute("create table readonly_probe (x integer)"), StorageError);
+    EXPECT_THROW(reader.Execute("create table readonly_probe (x integer)"), StorageError);
 
     std::filesystem::remove(database_path);
 }
@@ -2843,8 +2695,8 @@ TEST(DuckDBStoreReadOnlyTest, ConcurrentReadOnlyHandlesShareTheFile) {
 TEST(DuckDBStoreTest, ReadOnlyOpenEnforcesSchemaVersionGate) {
     // A read-only open of a populated store with a mismatched schema version
     // must fail with StorageError (not deferred to a later SQL error).
-    const std::string path = (std::filesystem::temp_directory_path() /
-        "oemmpa_readonly_version.duckdb").string();
+    const std::string path =
+        (std::filesystem::temp_directory_path() / "mmpa_readonly_version.duckdb").string();
     std::filesystem::remove(path);
 
     // Positive: read-only open of a valid current-version store succeeds.
@@ -2853,9 +2705,7 @@ TEST(DuckDBStoreTest, ReadOnlyOpenEnforcesSchemaVersionGate) {
         writer.InitializeSchema();
         writer.AddMolecule(MoleculeRecord::FromSmiles(1, "CCO", "ethanol"));
         writer.AddMolecule(MoleculeRecord::FromSmiles(2, "CC(C)O", "isopropanol"));
-        std::vector<MatchedPair> pairs = {
-            MakeRangedPair(1, 2, 0, 2)
-        };
+        std::vector<MatchedPair> pairs = {MakeRangedPair(1, 2, 0, 2)};
         writer.AddPairs(pairs);
     }
     {
@@ -2884,11 +2734,8 @@ TEST(DuckDBStoreTest, RejectsInvalidWizePairZRadiusRange) {
     store.AddMolecule(MoleculeRecord::FromSmiles(2, "CC(C)O", "isopropanol"));
 
     // Construct a pair with an inverted range (min=4 > max=2).
-    MatchedPair invalid_pair(
-        1, 2, "ethanol", "isopropanol",
-        "CCO", "CC(C)O",
-        "[*:1]O", "[*:1]C", "[*:1]C(C)",
-        1, 1, 0);
+    MatchedPair invalid_pair(1, 2, "ethanol", "isopropanol", "CCO", "CC(C)O", "[*:1]O", "[*:1]C",
+                             "[*:1]C(C)", 1, 1, 0);
     invalid_pair.SetValidRadiusRange(4, 2);
 
     std::vector<MatchedPair> pairs = {invalid_pair};
@@ -2948,12 +2795,9 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsValidRadiusBounds) {
     ASSERT_EQ(read_pairs.size(), original_pairs.size())
         << "Expected same number of pairs as original";
     for (const MatchedPair& pair : read_pairs) {
-        ASSERT_TRUE(pair.HasValidRadiusRange())
-            << "Read pair should have a valid-radius range";
-        EXPECT_EQ(pair.GetMinValidRadius(), original_min)
-            << "Min radius should match original";
-        EXPECT_EQ(pair.GetMaxValidRadius(), original_max)
-            << "Max radius should match original";
+        ASSERT_TRUE(pair.HasValidRadiusRange()) << "Read pair should have a valid-radius range";
+        EXPECT_EQ(pair.GetMinValidRadius(), original_min) << "Min radius should match original";
+        EXPECT_EQ(pair.GetMaxValidRadius(), original_max) << "Max radius should match original";
     }
 
     // Round-trip: write the read pairs to a FRESH store, then verify the bounds
@@ -2967,25 +2811,22 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsValidRadiusBounds) {
         roundtrip_store.AddMolecule(MoleculeRecord::FromSmiles(1, "Cc1ccc(C)cc1", "pxylene"));
         roundtrip_store.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccc(O)cc1", "hydroquinone"));
         roundtrip_store.SetAnalysisMethod("wizepairz");
-        roundtrip_store.AddPairs(read_pairs);  // The GetPairs() result
+        roundtrip_store.AddPairs(read_pairs); // The GetPairs() result
     }
 
     // Read back from the round-trip store directly via SQL to confirm the
     // persisted min_valid_radius/max_valid_radius match the original.
     duckdb::DuckDB database(roundtrip_path.string());
     duckdb::Connection connection(database);
-    std::unique_ptr<duckdb::QueryResult> result = connection.Query(
-        "select min_valid_radius, max_valid_radius from pair");
-    ASSERT_TRUE(result && !result->HasError())
-        << "Round-trip pair query failed";
+    std::unique_ptr<duckdb::QueryResult> result =
+        connection.Query("select min_valid_radius, max_valid_radius from pair");
+    ASSERT_TRUE(result && !result->HasError()) << "Round-trip pair query failed";
 
     for (const auto& row : *result) {
         duckdb::Value min_val = row.GetValue<duckdb::Value>(0);
         duckdb::Value max_val = row.GetValue<duckdb::Value>(1);
-        ASSERT_FALSE(min_val.IsNull())
-            << "Round-trip pair should have non-NULL min_valid_radius";
-        ASSERT_FALSE(max_val.IsNull())
-            << "Round-trip pair should have non-NULL max_valid_radius";
+        ASSERT_FALSE(min_val.IsNull()) << "Round-trip pair should have non-NULL min_valid_radius";
+        ASSERT_FALSE(max_val.IsNull()) << "Round-trip pair should have non-NULL max_valid_radius";
         EXPECT_EQ(min_val.GetValue<int32_t>(), static_cast<int32_t>(original_min))
             << "Round-trip min radius should match original";
         EXPECT_EQ(max_val.GetValue<int32_t>(), static_cast<int32_t>(original_max))
@@ -3003,11 +2844,8 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsValidRadiusBounds) {
         frag_store.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "phenol"));
         frag_store.SetAnalysisMethod("fragment");
         // Non-WizePairZ pair (no SetValidRadiusRange call).
-        MatchedPair frag_pair(
-            1, 2, "toluene", "phenol",
-            "Cc1ccccc1", "Oc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1]C", "[*:1]O",
-            1, 0, 0);
+        MatchedPair frag_pair(1, 2, "toluene", "phenol", "Cc1ccccc1", "Oc1ccccc1", "[*:1]c1ccccc1",
+                              "[*:1]C", "[*:1]O", 1, 0, 0);
         frag_store.AddPairs({frag_pair});
     }
     {
@@ -3043,8 +2881,8 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairsKeepTheirVariableHeavyAtomCounts) {
     for (const MatchedPair& pair : original_pairs) {
         EXPECT_TRUE(pair.HasRecordedVariableHeavyAtomCounts())
             << "WizePairZ should record the counts on the pairs it builds";
-        expected_counts[PairIdentity(pair)] = {
-            pair.GetSourceVariableHeavyAtoms(), pair.GetTargetVariableHeavyAtoms()};
+        expected_counts[PairIdentity(pair)] = {pair.GetSourceVariableHeavyAtoms(),
+                                               pair.GetTargetVariableHeavyAtoms()};
     }
     ASSERT_EQ(expected_counts.size(), original_pairs.size())
         << "pair identities must be unique for the comparison below to mean anything";
@@ -3159,8 +2997,8 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsEnvironmentSmirks) {
     // and the SMIRKS match store A (identical representative set).
     duckdb::DuckDB db_a(path_a.string());
     duckdb::Connection conn_a(db_a);
-    std::unique_ptr<duckdb::QueryResult> result_a = conn_a.Query(
-        "select count(*) from environment_smirks");
+    std::unique_ptr<duckdb::QueryResult> result_a =
+        conn_a.Query("select count(*) from environment_smirks");
     ASSERT_TRUE(result_a && !result_a->HasError())
         << "Store A environment_smirks count query failed";
     int64_t count_a = result_a->Fetch()->GetValue(0, 0).GetValue<int64_t>();
@@ -3168,24 +3006,21 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsEnvironmentSmirks) {
 
     duckdb::DuckDB db_b(path_b.string());
     duckdb::Connection conn_b(db_b);
-    std::unique_ptr<duckdb::QueryResult> result_b = conn_b.Query(
-        "select count(*) from environment_smirks");
+    std::unique_ptr<duckdb::QueryResult> result_b =
+        conn_b.Query("select count(*) from environment_smirks");
     ASSERT_TRUE(result_b && !result_b->HasError())
         << "Store B environment_smirks count query failed";
     int64_t count_b = result_b->Fetch()->GetValue(0, 0).GetValue<int64_t>();
-    EXPECT_EQ(count_b, count_a)
-        << "Store B should have same environment_smirks count as store A";
+    EXPECT_EQ(count_b, count_a) << "Store B should have same environment_smirks count as store A";
 
     // Compare the sorted SMIRKS from both stores.
-    std::unique_ptr<duckdb::QueryResult> smirks_a = conn_a.Query(
-        "select smirks from environment_smirks order by smirks");
-    ASSERT_TRUE(smirks_a && !smirks_a->HasError())
-        << "Store A environment_smirks query failed";
+    std::unique_ptr<duckdb::QueryResult> smirks_a =
+        conn_a.Query("select smirks from environment_smirks order by smirks");
+    ASSERT_TRUE(smirks_a && !smirks_a->HasError()) << "Store A environment_smirks query failed";
 
-    std::unique_ptr<duckdb::QueryResult> smirks_b = conn_b.Query(
-        "select smirks from environment_smirks order by smirks");
-    ASSERT_TRUE(smirks_b && !smirks_b->HasError())
-        << "Store B environment_smirks query failed";
+    std::unique_ptr<duckdb::QueryResult> smirks_b =
+        conn_b.Query("select smirks from environment_smirks order by smirks");
+    ASSERT_TRUE(smirks_b && !smirks_b->HasError()) << "Store B environment_smirks query failed";
 
     std::vector<std::string> smirks_vec_a;
     for (const auto& row : *smirks_a) {
@@ -3196,8 +3031,7 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsEnvironmentSmirks) {
         smirks_vec_b.push_back(row.GetValue<std::string>(0));
     }
 
-    EXPECT_EQ(smirks_vec_b, smirks_vec_a)
-        << "Store B should have identical SMIRKS as store A";
+    EXPECT_EQ(smirks_vec_b, smirks_vec_a) << "Store B should have identical SMIRKS as store A";
 
     // Fragmentation control: a fragment-method store round-trip leaves
     // environment_smirks empty (count 0).
@@ -3209,11 +3043,8 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsEnvironmentSmirks) {
         frag_store.AddMolecule(MoleculeRecord::FromSmiles(1, "Cc1ccccc1", "toluene"));
         frag_store.AddMolecule(MoleculeRecord::FromSmiles(2, "Oc1ccccc1", "phenol"));
         frag_store.SetAnalysisMethod("fragment");
-        MatchedPair frag_pair(
-            1, 2, "toluene", "phenol",
-            "Cc1ccccc1", "Oc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1]C", "[*:1]O",
-            1, 0, 0);
+        MatchedPair frag_pair(1, 2, "toluene", "phenol", "Cc1ccccc1", "Oc1ccccc1", "[*:1]c1ccccc1",
+                              "[*:1]C", "[*:1]O", 1, 0, 0);
         frag_store.AddPairs({frag_pair});
     }
     {
@@ -3237,8 +3068,8 @@ TEST(DuckDBStoreTest, PersistedWizePairZPairRoundTripsEnvironmentSmirks) {
 
         duckdb::DuckDB frag_rt_db(frag_roundtrip_path.string());
         duckdb::Connection frag_rt_conn(frag_rt_db);
-        std::unique_ptr<duckdb::QueryResult> frag_rt_result = frag_rt_conn.Query(
-            "select count(*) from environment_smirks");
+        std::unique_ptr<duckdb::QueryResult> frag_rt_result =
+            frag_rt_conn.Query("select count(*) from environment_smirks");
         ASSERT_TRUE(frag_rt_result && !frag_rt_result->HasError())
             << "Fragmentation round-trip environment_smirks count query failed";
         int64_t frag_rt_count = frag_rt_result->Fetch()->GetValue(0, 0).GetValue<int64_t>();
@@ -3264,19 +3095,29 @@ TEST(DuckDBStoreSchema5, FreshStoreCarriesTheSeriesTablesTheirIndexesAndTheSourc
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
-    EXPECT_EQ(ScalarUBigint(connection, "select oemmpa_schema_version from dataset where id = 1"), 5U);
+    EXPECT_EQ(ScalarUBigint(connection, "select oemmpa_schema_version from dataset where id = 1"),
+              5U);
+    EXPECT_EQ(
+        ScalarUBigint(connection,
+                      "select count(*) from information_schema.columns where table_name = 'series' "
+                      "and column_name in ('id', 'constant_id', 'cut_count', "
+                      "'constant_num_heavies', 'num_members')"),
+        5U);
+    EXPECT_EQ(
+        ScalarUBigint(
+            connection,
+            "select count(*) from information_schema.columns where table_name = 'series_member' "
+            "and column_name in ('id', 'series_id', 'rule_smiles_id', 'compound_id')"),
+        4U);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from information_schema.columns where table_name = 'series' "
-        "and column_name in ('id', 'constant_id', 'cut_count', 'constant_num_heavies', 'num_members')"), 5U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from information_schema.columns where table_name = 'series_member' "
-        "and column_name in ('id', 'series_id', 'rule_smiles_id', 'compound_id')"), 4U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from duckdb_indexes() where index_name in ("
-        "'series_constant_idx', 'series_member_series_idx', "
-        "'series_member_rule_smiles_idx', 'compound_property_property_idx')"), 4U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from dataset where id = 1 and series_source = 'not-computed'"), 1U);
+                            "select count(*) from duckdb_indexes() where index_name in ("
+                            "'series_constant_idx', 'series_member_series_idx', "
+                            "'series_member_rule_smiles_idx', 'compound_property_property_idx')"),
+              4U);
+    EXPECT_EQ(ScalarUBigint(
+                  connection,
+                  "select count(*) from dataset where id = 1 and series_source = 'not-computed'"),
+              1U);
     std::filesystem::remove(path);
 }
 
@@ -3310,7 +3151,7 @@ TEST(DuckDBStoreSchema5, SaveToStampsTheSeriesSourcePerMethod) {
         analyzer.AddMolecule("Oc1ccccc1", "phenol");
         analyzer.Analyze();
         DuckDBStore store;
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         EXPECT_EQ(store.GetSummary().GetSeriesSource(), "fragmentation");
     }
     {
@@ -3319,7 +3160,7 @@ TEST(DuckDBStoreSchema5, SaveToStampsTheSeriesSourcePerMethod) {
         analyzer.AddMolecule("Oc1ccccc1", "phenol");
         analyzer.Analyze();
         DuckDBStore store;
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         EXPECT_EQ(store.GetSummary().GetSeriesSource(), "none");
     }
     {
@@ -3348,14 +3189,20 @@ TEST(DuckDBStoreSchema5, RuleSmilesHeavyCountsArePopulatedOnBothSavePaths) {
         analyzer.AddMolecule("Oc1ccccc1", "phenol");
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     {
         duckdb::DuckDB database(path.string());
         duckdb::Connection connection(database);
-        EXPECT_EQ(ScalarUBigint(connection, "select num_heavies from rule_smiles where smiles = '[*:1]C'"), 1U);
-        EXPECT_EQ(ScalarUBigint(connection, "select num_heavies from rule_smiles where smiles = '[*:1][H]'"), 0U);
-        EXPECT_EQ(ScalarUBigint(connection, "select count(*) from rule_smiles where num_heavies is null"), 0U);
+        EXPECT_EQ(ScalarUBigint(connection,
+                                "select num_heavies from rule_smiles where smiles = '[*:1]C'"),
+                  1U);
+        EXPECT_EQ(ScalarUBigint(connection,
+                                "select num_heavies from rule_smiles where smiles = '[*:1][H]'"),
+                  0U);
+        EXPECT_EQ(
+            ScalarUBigint(connection, "select count(*) from rule_smiles where num_heavies is null"),
+            0U);
     }
     std::filesystem::remove(path);
 
@@ -3374,8 +3221,12 @@ TEST(DuckDBStoreSchema5, RuleSmilesHeavyCountsArePopulatedOnBothSavePaths) {
     {
         duckdb::DuckDB database(pairs_path.string());
         duckdb::Connection connection(database);
-        EXPECT_EQ(ScalarUBigint(connection, "select num_heavies from rule_smiles where smiles = '[*:1]CC'"), 2U);
-        EXPECT_EQ(ScalarUBigint(connection, "select count(*) from rule_smiles where num_heavies is null"), 0U);
+        EXPECT_EQ(ScalarUBigint(connection,
+                                "select num_heavies from rule_smiles where smiles = '[*:1]CC'"),
+                  2U);
+        EXPECT_EQ(
+            ScalarUBigint(connection, "select count(*) from rule_smiles where num_heavies is null"),
+            0U);
     }
     std::filesystem::remove(pairs_path);
 }
@@ -3409,7 +3260,7 @@ void InsertStaleSeriesFixture(DuckDBStore& store) {
         "(1, 1, 1, 1), (2, 1, 1, 2), (3, 1, 2, 1), (4, 2, 3, 1)");
 }
 
-}  // namespace
+} // namespace
 
 TEST(DuckDBStoreSchema5, UnparsableVariableSmilesIsRejectedBeforeAnyRowIsWritten) {
     const std::filesystem::path path = TemporaryDatabasePath();
@@ -3423,12 +3274,8 @@ TEST(DuckDBStoreSchema5, UnparsableVariableSmilesIsRejectedBeforeAnyRowIsWritten
         // through and only a heavy-atom count check can stop it. Putting it on
         // the target side means the source R-group has already been staged when
         // the save is refused, which is what makes the rollback observable.
-        const MatchedPair pair(
-            1, 2, "toluene", "phenol",
-            "Cc1ccccc1", "Oc1ccccc1",
-            "[*:1]c1ccccc1",
-            "[*:1]C", "not-a-smiles",
-            1, 0, 0);
+        const MatchedPair pair(1, 2, "toluene", "phenol", "Cc1ccccc1", "Oc1ccccc1", "[*:1]c1ccccc1",
+                               "[*:1]C", "not-a-smiles", 1, 0, 0);
 
         bool rejected = false;
         std::string message;
@@ -3438,8 +3285,7 @@ TEST(DuckDBStoreSchema5, UnparsableVariableSmilesIsRejectedBeforeAnyRowIsWritten
             rejected = true;
             message = error.what();
         }
-        EXPECT_TRUE(rejected)
-            << "a variable SMILES with no heavy-atom count must be refused";
+        EXPECT_TRUE(rejected) << "a variable SMILES with no heavy-atom count must be refused";
         EXPECT_NE(message.find("not-a-smiles"), std::string::npos)
             << "the error must name the offending SMILES, got: " << message;
 
@@ -3457,8 +3303,9 @@ TEST(DuckDBStoreSchema5, UnparsableVariableSmilesIsRejectedBeforeAnyRowIsWritten
         duckdb::Connection connection(database);
         // A stored NULL num_heavies means a corrupt row, so a refused save must
         // not be able to create one.
-        EXPECT_EQ(ScalarUBigint(connection,
-            "select count(*) from rule_smiles where num_heavies is null"), 0U);
+        EXPECT_EQ(
+            ScalarUBigint(connection, "select count(*) from rule_smiles where num_heavies is null"),
+            0U);
     }
     std::filesystem::remove(path);
 }
@@ -3490,14 +3337,15 @@ TEST(DuckDBStoreSchema5, RefreshDatasetCountsRebuildsSeriesLengthsAndBothSummary
         // A series' length is its distinct R-groups: series 1 holds three
         // membership rows but only two R-groups, because one R-group is reached
         // through two compounds. Both stale seeds must have been overwritten.
+        EXPECT_EQ(ScalarUBigint(connection, "select num_members::ubigint from series where id = 1"),
+                  2U);
+        EXPECT_EQ(ScalarUBigint(connection, "select num_members::ubigint from series where id = 2"),
+                  1U);
+        EXPECT_EQ(ScalarUBigint(connection, "select num_series::ubigint from dataset where id = 1"),
+                  2U);
         EXPECT_EQ(ScalarUBigint(connection,
-            "select num_members::ubigint from series where id = 1"), 2U);
-        EXPECT_EQ(ScalarUBigint(connection,
-            "select num_members::ubigint from series where id = 2"), 1U);
-        EXPECT_EQ(ScalarUBigint(connection,
-            "select num_series::ubigint from dataset where id = 1"), 2U);
-        EXPECT_EQ(ScalarUBigint(connection,
-            "select num_series_members::ubigint from dataset where id = 1"), 4U);
+                                "select num_series_members::ubigint from dataset where id = 1"),
+                  4U);
     }
     std::filesystem::remove(path);
 }
@@ -3525,10 +3373,11 @@ TEST(DuckDBStoreSchema5, SequenceReconciliationCoversBothSeriesTables) {
         duckdb::Connection connection(database);
         // Both sequences must resume past the verbatim maxima (series 2,
         // series_member 4) rather than restarting at 1 and colliding.
-        EXPECT_EQ(ScalarUBigint(connection,
-            "select id from series where cut_count = 3"), 3U);
-        EXPECT_EQ(ScalarUBigint(connection,
-            "select id from series_member where rule_smiles_id = 3 and compound_id = 2"), 5U);
+        EXPECT_EQ(ScalarUBigint(connection, "select id from series where cut_count = 3"), 3U);
+        EXPECT_EQ(ScalarUBigint(
+                      connection,
+                      "select id from series_member where rule_smiles_id = 3 and compound_id = 2"),
+                  5U);
     }
     std::filesystem::remove(path);
 }
@@ -3574,7 +3423,8 @@ std::map<std::string, std::string> TableDigests(duckdb::Connection& connection) 
     for (const std::string& name : names) {
         std::unique_ptr<duckdb::QueryResult> result = connection.Query(
             "select coalesce(md5(string_agg(t::varchar, '|' order by t::varchar)), '') "
-            "from " + name + " t");
+            "from " +
+            name + " t");
         digests[name] = result->Fetch()->GetValue(0, 0).ToString();
     }
     return digests;
@@ -3596,25 +3446,20 @@ struct SeriesMemberRow {
 };
 
 bool operator==(const SeriesMemberRow& left, const SeriesMemberRow& right) {
-    return left.constant_smiles == right.constant_smiles &&
-        left.cut_count == right.cut_count &&
-        left.constant_num_heavies == right.constant_num_heavies &&
-        left.num_members == right.num_members &&
-        left.rule_smiles == right.rule_smiles &&
-        left.rule_num_heavies == right.rule_num_heavies &&
-        left.compound_id == right.compound_id;
+    return left.constant_smiles == right.constant_smiles && left.cut_count == right.cut_count &&
+           left.constant_num_heavies == right.constant_num_heavies &&
+           left.num_members == right.num_members && left.rule_smiles == right.rule_smiles &&
+           left.rule_num_heavies == right.rule_num_heavies && left.compound_id == right.compound_id;
 }
 
 // Without this gtest prints the raw bytes of the struct, which says nothing
 // about which column of which row differs.
 std::ostream& operator<<(std::ostream& stream, const SeriesMemberRow& row) {
-    return stream << "{constant=" << row.constant_smiles
-        << ", cut_count=" << row.cut_count
-        << ", constant_num_heavies=" << row.constant_num_heavies
-        << ", num_members=" << row.num_members
-        << ", rule_smiles=" << row.rule_smiles
-        << ", rule_num_heavies=" << row.rule_num_heavies
-        << ", compound=" << row.compound_id << "}";
+    return stream << "{constant=" << row.constant_smiles << ", cut_count=" << row.cut_count
+                  << ", constant_num_heavies=" << row.constant_num_heavies
+                  << ", num_members=" << row.num_members << ", rule_smiles=" << row.rule_smiles
+                  << ", rule_num_heavies=" << row.rule_num_heavies
+                  << ", compound=" << row.compound_id << "}";
 }
 
 // Every persisted series membership in one deterministic order: by constant,
@@ -3633,19 +3478,15 @@ std::vector<SeriesMemberRow> SeriesRows(duckdb::Connection& connection) {
     }
     std::vector<SeriesMemberRow> rows;
     for (const auto& row : *result) {
-        rows.push_back({
-            row.GetValue<std::string>(0),
-            row.GetValue<unsigned int>(1),
-            row.GetValue<unsigned int>(2),
-            row.GetValue<unsigned int>(3),
-            row.GetValue<std::string>(4),
-            row.GetValue<unsigned int>(5),
-            row.GetValue<std::uint64_t>(6)});
+        rows.push_back({row.GetValue<std::string>(0), row.GetValue<unsigned int>(1),
+                        row.GetValue<unsigned int>(2), row.GetValue<unsigned int>(3),
+                        row.GetValue<std::string>(4), row.GetValue<unsigned int>(5),
+                        row.GetValue<std::uint64_t>(6)});
     }
     return rows;
 }
 
-}  // namespace
+} // namespace
 
 TEST(DuckDBStoreSeriesSave, SaveToWritesOneRowPerSeriesAndMemberCompound) {
     Analyzer analyzer = MakePhenylAnalyzer();
@@ -3661,7 +3502,7 @@ TEST(DuckDBStoreSeriesSave, SaveToWritesOneRowPerSeriesAndMemberCompound) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         EXPECT_EQ(store.GetRowCount("series"), in_memory.size());
         EXPECT_EQ(store.GetRowCount("series_member"), member_rows);
         const DatabaseSummary summary = store.GetSummary();
@@ -3696,8 +3537,7 @@ TEST(DuckDBStoreSeriesSave, SaveToWritesOneRowPerSeriesAndMemberCompound) {
     EXPECT_EQ(ScalarUBigint(connection, "select count(*) from series_member"), 4U);
     // The dataset counts member rows, not members, so the duplicate compound
     // shows up there too rather than being folded into num_members.
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select num_series_members from dataset where id = 1"), 4U);
+    EXPECT_EQ(ScalarUBigint(connection, "select num_series_members from dataset where id = 1"), 4U);
     std::filesystem::remove(path);
 }
 
@@ -3716,7 +3556,7 @@ TEST(DuckDBStoreSeriesSave, MultiCutSeriesArePersistedWithTheirLinkerMembers) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         EXPECT_EQ(store.GetRowCount("series"), 2U);
         EXPECT_EQ(store.GetRowCount("series_member"), 6U);
     }
@@ -3745,18 +3585,23 @@ TEST(DuckDBStoreSeriesSave, PairlessRGroupIsPersistedWithItsHeavyCount) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store, options);
+        store.SaveAnalyzer(analyzer, options);
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
+    EXPECT_EQ(
+        ScalarUBigint(connection,
+                      "select count(*) from pair p join constant_smiles c on c.id = p.constant_id "
+                      "where c.smiles = '[*:1]c1ccccc1'"),
+        0U);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from pair p join constant_smiles c on c.id = p.constant_id "
-        "where c.smiles = '[*:1]c1ccccc1'"), 0U);
+                            "select count(*) from series_member sm join rule_smiles rs on rs.id = "
+                            "sm.rule_smiles_id "
+                            "where rs.smiles = '[*:1]CCCCCC'"),
+              1U);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series_member sm join rule_smiles rs on rs.id = sm.rule_smiles_id "
-        "where rs.smiles = '[*:1]CCCCCC'"), 1U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select num_heavies from rule_smiles where smiles = '[*:1]CCCCCC'"), 6U);
+                            "select num_heavies from rule_smiles where smiles = '[*:1]CCCCCC'"),
+              6U);
     std::filesystem::remove(path);
 }
 
@@ -3764,7 +3609,7 @@ TEST(DuckDBStoreSeriesSave, ASecondSaveIsRejectedAndLeavesEveryTableByteEqual) {
     Analyzer analyzer = MakePhenylAnalyzer();
     const std::filesystem::path path = TemporaryDatabasePath();
     DuckDBStore store(path.string());
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     std::map<std::string, std::string> before;
     {
@@ -3774,16 +3619,16 @@ TEST(DuckDBStoreSeriesSave, ASecondSaveIsRejectedAndLeavesEveryTableByteEqual) {
     }
     ASSERT_FALSE(before.empty());
 
-    EXPECT_THROW(analyzer.SaveTo(store), StorageError);
+    EXPECT_THROW(store.SaveAnalyzer(analyzer), StorageError);
 
     // A second, unrelated analyzer is refused by the same precondition rather
-    // than by any id collision: SaveTo admits a series-producing analysis into
+    // than by any id collision: SaveAnalyzer admits a series-producing analysis into
     // an empty store only, and this store already holds the first save's rows.
     Analyzer second;
     second.AddMolecule("Clc1ccccc1", "chlorobenzene");
     second.AddMolecule("Brc1ccccc1", "bromobenzene");
     second.Analyze();
-    EXPECT_THROW(second.SaveTo(store), StorageError);
+    EXPECT_THROW(store.SaveAnalyzer(second), StorageError);
 
     {
         duckdb::DuckDB database(path.string());
@@ -3808,10 +3653,10 @@ TEST(DuckDBStoreSeriesSave, DocumentedWalkthroughSavesTheAnalysisIntoAnEmptyStor
     const std::filesystem::path path = TemporaryDatabasePath();
     std::filesystem::remove(path);
     {
-        // No InitializeSchema() call: SaveTo creates the schema itself, which is
+        // No InitializeSchema() call: SaveAnalyzer creates the schema itself, which is
         // what lets the walkthrough hand it a store constructed one line earlier.
         DuckDBStore saved(path.string());
-        analyzer.SaveTo(saved);
+        saved.SaveAnalyzer(analyzer);
 
         EXPECT_GT(saved.GetRowCount("compound"), 0U);
         EXPECT_GT(saved.GetRowCount("pair"), 0U);
@@ -3823,14 +3668,11 @@ TEST(DuckDBStoreSeriesSave, DocumentedWalkthroughSavesTheAnalysisIntoAnEmptyStor
         // direct-loading call the documents place after the save.
         EXPECT_NO_THROW(saved.AddMoleculeProperty(1, "logD", 2.1));
         const std::filesystem::path properties_path = TemporarySmilesPath();
-        WriteTextFile(
-            properties_path,
-            "id,logP\n"
-            "tol,2.7\n"
-            "phenol,1.5\n"
-        );
-        const LoadReport report =
-            saved.AddPropertiesFromCsvFile(properties_path.string(), "id");
+        WriteTextFile(properties_path,
+                      "id,logP\n"
+                      "tol,2.7\n"
+                      "phenol,1.5\n");
+        const LoadReport report = saved.AddPropertiesFromCsvFile(properties_path.string(), "id");
         EXPECT_EQ(report.GetAcceptedIds(), std::vector<std::string>({"tol", "phenol"}));
         EXPECT_EQ(report.GetRejectedCount(), 0U);
         std::filesystem::remove(properties_path);
@@ -3844,7 +3686,7 @@ TEST(DuckDBStoreSeriesSave, McsMethodSaveWritesNoSeriesRows) {
     analyzer.AddMolecule("Oc1ccccc1", "phenol");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     EXPECT_EQ(store.GetRowCount("series"), 0U);
     EXPECT_EQ(store.GetRowCount("series_member"), 0U);
@@ -3857,18 +3699,23 @@ TEST(DuckDBStoreSeriesSave, NumMembersIsTheDistinctRGroupCountAfterRefresh) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         store.RefreshDatasetCounts();
         EXPECT_GT(store.GetLastSeriesAppendSeconds(), 0.0);
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
+    EXPECT_EQ(
+        ScalarUBigint(
+            connection,
+            "select s.num_members from series s join constant_smiles c on c.id = s.constant_id "
+            "where c.smiles = '[*:1]c1ccccc1'"),
+        3U);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select s.num_members from series s join constant_smiles c on c.id = s.constant_id "
-        "where c.smiles = '[*:1]c1ccccc1'"), 3U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series s where s.num_members <> "
-        "(select count(distinct rule_smiles_id) from series_member sm where sm.series_id = s.id)"), 0U);
+                            "select count(*) from series s where s.num_members <> "
+                            "(select count(distinct rule_smiles_id) from series_member sm where "
+                            "sm.series_id = s.id)"),
+              0U);
     std::filesystem::remove(path);
 }
 
@@ -3886,11 +3733,8 @@ TEST(DuckDBStoreSeriesSave, SeriesAreRefusedIntoAStoreThatAlreadyHoldsPairs) {
         // duplicate-internal-id or duplicate-external-id check.
         store.AddMolecule(MoleculeRecord::FromSmiles(100, "Cc1ccccc1", "stored-toluene"));
         store.AddMolecule(MoleculeRecord::FromSmiles(101, "Oc1ccccc1", "stored-phenol"));
-        store.AddPair(MatchedPair(
-            100, 101, "stored-toluene", "stored-phenol",
-            "Cc1ccccc1", "Oc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1]C", "[*:1]O",
-            1, 0, 0));
+        store.AddPair(MatchedPair(100, 101, "stored-toluene", "stored-phenol", "Cc1ccccc1",
+                                  "Oc1ccccc1", "[*:1]c1ccccc1", "[*:1]C", "[*:1]O", 1, 0, 0));
     }
 
     std::map<std::string, std::string> before;
@@ -3904,7 +3748,7 @@ TEST(DuckDBStoreSeriesSave, SeriesAreRefusedIntoAStoreThatAlreadyHoldsPairs) {
     {
         DuckDBStore store(path.string());
         Analyzer analyzer = MakePhenylAnalyzer();
-        EXPECT_THROW(analyzer.SaveTo(store), StorageError);
+        EXPECT_THROW(store.SaveAnalyzer(analyzer), StorageError);
         EXPECT_EQ(store.GetRowCount("series"), 0U);
         EXPECT_EQ(store.GetRowCount("series_member"), 0U);
         // The rejected save rolled its own stamp back too, so the store still
@@ -3929,9 +3773,8 @@ TEST(DuckDBStoreSeriesSave, DirectPairWritesAreRefusedOnceSeriesAreStored) {
     {
         DuckDBStore store(path.string());
         Analyzer analyzer = MakePhenylAnalyzer();
-        analyzer.SaveTo(store);
-        store.AddMolecule(
-            MoleculeRecord::FromSmiles(100, "Clc1ccccc1", "chlorobenzene"));
+        store.SaveAnalyzer(analyzer);
+        store.AddMolecule(MoleculeRecord::FromSmiles(100, "Clc1ccccc1", "chlorobenzene"));
     }
 
     std::map<std::string, std::string> before;
@@ -3946,11 +3789,8 @@ TEST(DuckDBStoreSeriesSave, DirectPairWritesAreRefusedOnceSeriesAreStored) {
         DuckDBStore store(path.string());
         // Both compounds exist and the identity is new, so nothing but the
         // series contract can refuse this pair.
-        const MatchedPair pair(
-            1, 100, "benzene", "chlorobenzene",
-            "c1ccccc1", "Clc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1][H]", "[*:1]Cl",
-            1, 1, 1);
+        const MatchedPair pair(1, 100, "benzene", "chlorobenzene", "c1ccccc1", "Clc1ccccc1",
+                               "[*:1]c1ccccc1", "[*:1][H]", "[*:1]Cl", 1, 1, 1);
         EXPECT_THROW(store.AddPair(pair), StorageError);
         EXPECT_THROW(store.AddPairs({pair}), StorageError);
         // An empty batch writes no pair, so it still reaches the sequence
@@ -3962,11 +3802,8 @@ TEST(DuckDBStoreSeriesSave, DirectPairWritesAreRefusedOnceSeriesAreStored) {
         // and the foreign-key precondition at once. The contract has to be the
         // diagnosis, because it is the only one the caller can act on: adding
         // the missing compound would still not let this pair in.
-        const MatchedPair orphan(
-            1, 999, "benzene", "never-stored",
-            "c1ccccc1", "Ic1ccccc1",
-            "[*:1]c1ccccc1", "[*:1][H]", "[*:1]I",
-            1, 1, 1);
+        const MatchedPair orphan(1, 999, "benzene", "never-stored", "c1ccccc1", "Ic1ccccc1",
+                                 "[*:1]c1ccccc1", "[*:1][H]", "[*:1]I", 1, 1, 1);
         bool rejected = false;
         std::string message;
         try {
@@ -4001,13 +3838,12 @@ TEST(DuckDBStoreSeriesSave, DirectPairWritesAreRefusedAfterASeriesProducingSaveW
         Analyzer analyzer;
         analyzer.AddMolecule("c1ccccc1", "benzene");
         analyzer.Analyze();
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         ASSERT_EQ(store.GetRowCount("series"), 0U);
         ASSERT_EQ(store.GetSummary().GetSeriesSource(), "fragmentation");
         // A molecule cannot make a series wrong, so this one is still accepted
         // and gives the refused pair a second endpoint that really exists.
-        store.AddMolecule(
-            MoleculeRecord::FromSmiles(100, "Clc1ccccc1", "chlorobenzene"));
+        store.AddMolecule(MoleculeRecord::FromSmiles(100, "Clc1ccccc1", "chlorobenzene"));
     }
 
     std::map<std::string, std::string> before;
@@ -4020,11 +3856,8 @@ TEST(DuckDBStoreSeriesSave, DirectPairWritesAreRefusedAfterASeriesProducingSaveW
 
     {
         DuckDBStore store(path.string());
-        const MatchedPair pair(
-            1, 100, "benzene", "chlorobenzene",
-            "c1ccccc1", "Clc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1][H]", "[*:1]Cl",
-            1, 1, 1);
+        const MatchedPair pair(1, 100, "benzene", "chlorobenzene", "c1ccccc1", "Clc1ccccc1",
+                               "[*:1]c1ccccc1", "[*:1][H]", "[*:1]Cl", 1, 1, 1);
         EXPECT_THROW(store.AddPair(pair), StorageError);
         EXPECT_THROW(store.AddPairs({pair}), StorageError);
         EXPECT_NO_THROW(store.AddPairs(std::vector<MatchedPair>{}));
@@ -4052,11 +3885,8 @@ TEST(DuckDBStoreSeriesSave, AZeroSeriesFragmentationSaveIsRefusedIntoAPairStore)
         store.InitializeSchema();
         store.AddMolecule(MoleculeRecord::FromSmiles(100, "Cc1ccccc1", "stored-toluene"));
         store.AddMolecule(MoleculeRecord::FromSmiles(101, "Oc1ccccc1", "stored-phenol"));
-        store.AddPair(MatchedPair(
-            100, 101, "stored-toluene", "stored-phenol",
-            "Cc1ccccc1", "Oc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1]C", "[*:1]O",
-            1, 0, 0));
+        store.AddPair(MatchedPair(100, 101, "stored-toluene", "stored-phenol", "Cc1ccccc1",
+                                  "Oc1ccccc1", "[*:1]c1ccccc1", "[*:1]C", "[*:1]O", 1, 0, 0));
     }
 
     std::map<std::string, std::string> before;
@@ -4075,7 +3905,7 @@ TEST(DuckDBStoreSeriesSave, AZeroSeriesFragmentationSaveIsRefusedIntoAPairStore)
         analyzer.AddMolecule("c1ccccc1", "benzene");
         analyzer.Analyze();
         ASSERT_TRUE(analyzer.GetSeries().empty());
-        EXPECT_THROW(analyzer.SaveTo(store), StorageError);
+        EXPECT_THROW(store.SaveAnalyzer(analyzer), StorageError);
         EXPECT_EQ(store.GetRowCount("compound"), 2U);
         // The store still reports that no analyzer save ever computed series for
         // it, so a later direct pair write stays legitimate.
@@ -4101,8 +3931,7 @@ TEST(DuckDBStoreSeriesSave, ASeriesProducingSaveIsRefusedIntoAStoreHoldingOnlyAC
         store.InitializeSchema();
         // Internal id 100, its own external id and a structure none of the
         // analyzer's molecules carry, so nothing but the contract can refuse.
-        store.AddMolecule(
-            MoleculeRecord::FromSmiles(100, "Clc1ccccc1", "stored-chlorobenzene"));
+        store.AddMolecule(MoleculeRecord::FromSmiles(100, "Clc1ccccc1", "stored-chlorobenzene"));
     }
 
     std::map<std::string, std::string> before;
@@ -4116,7 +3945,7 @@ TEST(DuckDBStoreSeriesSave, ASeriesProducingSaveIsRefusedIntoAStoreHoldingOnlyAC
     {
         DuckDBStore store(path.string());
         Analyzer analyzer = MakePhenylAnalyzer();
-        EXPECT_THROW(analyzer.SaveTo(store), StorageError);
+        EXPECT_THROW(store.SaveAnalyzer(analyzer), StorageError);
         EXPECT_EQ(store.GetRowCount("compound"), 1U);
         EXPECT_EQ(store.GetRowCount("series"), 0U);
         EXPECT_EQ(store.GetSummary().GetSeriesSource(), "not-computed");
@@ -4135,8 +3964,8 @@ TEST(DuckDBStoreSeriesSave, SeriesCountRefreshIsTimedSeparatelyFromTheAppend) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        EXPECT_EQ(store.GetLastSeriesCountRefreshSeconds(), -1.0);   // Never refreshed yet.
-        analyzer.SaveTo(store);
+        EXPECT_EQ(store.GetLastSeriesCountRefreshSeconds(), -1.0); // Never refreshed yet.
+        store.SaveAnalyzer(analyzer);
         // The rewrite scans series_member for every series, so on this fixture it
         // costs about a millisecond against a nanosecond-resolution clock: a
         // constant sentinel of either sign fails this, not just a negative one.
@@ -4162,8 +3991,8 @@ TEST(DuckDBStoreSeriesSave, SeriesCountRefreshIsTimedSeparatelyFromTheAppend) {
         // covers the whole call of which the rewrite is one statement.
         const auto call_started = std::chrono::steady_clock::now();
         store.RefreshDatasetCounts();
-        const double call_seconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - call_started).count();
+        const double call_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - call_started).count();
         const double remeasured = store.GetLastSeriesCountRefreshSeconds();
         EXPECT_GT(remeasured, 0.0);
         EXPECT_LE(remeasured, call_seconds);
@@ -4178,17 +4007,22 @@ TEST(DuckDBStoreSeriesSave, SeriesCountRefreshIsTimedSeparatelyFromTheAppend) {
     // rather than from the in-memory Series (whose Size() is its member vector).
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
+    EXPECT_EQ(
+        ScalarUBigint(
+            connection,
+            "select s.num_members from series s join constant_smiles c on c.id = s.constant_id "
+            "where c.smiles = '[*:1]c1ccccc1'"),
+        3U);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select s.num_members from series s join constant_smiles c on c.id = s.constant_id "
-        "where c.smiles = '[*:1]c1ccccc1'"), 3U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series s where s.num_members <> "
-        "(select count(distinct rule_smiles_id) from series_member sm where sm.series_id = s.id)"), 0U);
+                            "select count(*) from series s where s.num_members <> "
+                            "(select count(distinct rule_smiles_id) from series_member sm where "
+                            "sm.series_id = s.id)"),
+              0U);
     std::filesystem::remove(path);
 }
 
 TEST(DuckDBStoreSeriesSave, SeriesCountRefreshIsPublishedByBothEntryPoints) {
-    // Analyzer::SaveTo runs RefreshRuleEnvironmentStatistics and then
+    // DuckDBStore::SaveAnalyzer runs RefreshRuleEnvironmentStatistics and then
     // RefreshDatasetCounts, so a save cannot show that the first entry point
     // publishes anything: the second overwrites whatever it recorded. A store
     // opened afresh on the saved database isolates that entry point.
@@ -4196,7 +4030,7 @@ TEST(DuckDBStoreSeriesSave, SeriesCountRefreshIsPublishedByBothEntryPoints) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     {
         DuckDBStore store(path.string());
@@ -4216,8 +4050,8 @@ TEST(DuckDBStoreSeriesSave, SeriesCountRefreshIsPublishedByBothEntryPoints) {
         }
         const auto call_started = std::chrono::steady_clock::now();
         store.RefreshRuleEnvironmentStatistics();
-        const double call_seconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - call_started).count();
+        const double call_seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - call_started).count();
         const double remeasured = store.GetLastSeriesCountRefreshSeconds();
         EXPECT_GT(remeasured, 0.0);
         EXPECT_LE(remeasured, call_seconds);
@@ -4228,7 +4062,7 @@ TEST(DuckDBStoreSeriesSave, SeriesCountRefreshIsPublishedByBothEntryPoints) {
 TEST(DuckDBStoreSeriesRead, StoredSeriesEqualTheirInMemoryTwinsExceptForTheRowId) {
     Analyzer analyzer = MakePhenylAnalyzer();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     const std::vector<Series> in_memory = analyzer.GetSeries();
     const std::vector<Series> stored = store.GetSeries();
@@ -4240,7 +4074,8 @@ TEST(DuckDBStoreSeriesRead, StoredSeriesEqualTheirInMemoryTwinsExceptForTheRowId
         EXPECT_EQ(stored[i].GetConstantSmiles(), in_memory[i].GetConstantSmiles());
         EXPECT_EQ(stored[i].GetCutCount(), in_memory[i].GetCutCount());
         EXPECT_EQ(stored[i].GetConstantHeavyAtomCount(), in_memory[i].GetConstantHeavyAtomCount());
-        EXPECT_EQ(stored[i].GetMembers(), in_memory[i].GetMembers()) << stored[i].GetConstantSmiles();
+        EXPECT_EQ(stored[i].GetMembers(), in_memory[i].GetMembers())
+            << stored[i].GetConstantSmiles();
     }
     const Series* phenyl = FindSeries(stored, "[*:1]c1ccccc1");
     ASSERT_NE(phenyl, nullptr);
@@ -4261,7 +4096,7 @@ TEST(DuckDBStoreSeriesRead, SelectionBoundsApplyMemberFilterBeforeTheLengthTest)
     analyzer.AddMolecule("CCc1ccccc1", "ethylbenzene");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     const std::vector<Series> unfiltered = store.GetSeries();
     ASSERT_EQ(FindSeries(unfiltered, "[*:1]c1ccccc1")->Size(), 4U);
@@ -4307,7 +4142,7 @@ TEST(DuckDBStoreSeriesRead, CutCountSelectionFiltersOneAndTwoCutSeriesIndependen
     analyzer.AddMolecule("c1ccc(Oc2ccccc2)cc1", "diphenylether");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     SeriesSelection two_cut;
     two_cut.cut_count = 2;
@@ -4342,7 +4177,7 @@ TEST(DuckDBStoreSeriesRead, AStoreWithoutSeriesReadsEmpty) {
     analyzer.AddMolecule("Oc1ccccc1", "phenol");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     EXPECT_EQ(store.GetSeriesCount(), 0U);
     EXPECT_TRUE(store.GetSeries().empty());
@@ -4360,7 +4195,7 @@ TEST(DuckDBStoreSeriesRead, SeriesWithNoSurvivingMembersAreOmittedEvenWhenMinLen
     analyzer.AddMolecule("CCCCO", "butanol");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     ASSERT_EQ(store.GetSeriesCount(), 2U);
 
@@ -4408,7 +4243,7 @@ TEST(DuckDBStoreSeriesRead, RoundTripPreservesMultiCutAndDuplicateStructureSerie
     analyzer.Analyze();
 
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
 
     const std::vector<Series> in_memory = analyzer.GetSeries();
     const std::vector<Series> stored = store.GetSeries();
@@ -4468,7 +4303,7 @@ void InsertLabelledSeriesFixture(DuckDBStore& store) {
         "values (5, 1, 3, 3, 'variable-up')");
 }
 
-}  // namespace
+} // namespace
 
 TEST(DuckDBStoreSchema5, SeriesMemberCarriesACheckedEnumerationLabelAndDatasetCountsGuessedRows) {
     const std::filesystem::path path = TemporaryDatabasePath();
@@ -4478,24 +4313,35 @@ TEST(DuckDBStoreSchema5, SeriesMemberCarriesACheckedEnumerationLabelAndDatasetCo
         InsertStaleSeriesFixture(store);
         // The check admits only the three spellings the store writes, and the
         // column refuses NULL, so a read can always tell observed from guessed.
-        EXPECT_THROW(store.Execute("update series_member set enumeration_label = 'guessed' where id = 1"),
-                     StorageError);
-        EXPECT_THROW(store.Execute("update series_member set enumeration_label = null where id = 1"),
-                     StorageError);
+        EXPECT_THROW(
+            store.Execute("update series_member set enumeration_label = 'guessed' where id = 1"),
+            StorageError);
+        EXPECT_THROW(
+            store.Execute("update series_member set enumeration_label = null where id = 1"),
+            StorageError);
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from information_schema.columns where table_name = 'series_member' "
-        "and column_name = 'enumeration_label' and data_type = 'VARCHAR' and is_nullable = 'NO'"), 1U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from information_schema.columns where table_name = 'dataset' "
-        "and column_name = 'num_series_variant_members' and data_type = 'UBIGINT' and is_nullable = 'NO'"), 1U);
+    EXPECT_EQ(
+        ScalarUBigint(
+            connection,
+            "select count(*) from information_schema.columns where table_name = 'series_member' "
+            "and column_name = 'enumeration_label' and data_type = 'VARCHAR' and is_nullable = "
+            "'NO'"),
+        1U);
+    EXPECT_EQ(ScalarUBigint(
+                  connection,
+                  "select count(*) from information_schema.columns where table_name = 'dataset' "
+                  "and column_name = 'num_series_variant_members' and data_type = 'UBIGINT' and "
+                  "is_nullable = 'NO'"),
+              1U);
     // A row written without a label is an observed row.
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series_member where enumeration_label = 'none'"), 4U);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select num_series_variant_members from dataset where id = 1"), 0U);
+                            "select count(*) from series_member where enumeration_label = 'none'"),
+              4U);
+    EXPECT_EQ(
+        ScalarUBigint(connection, "select num_series_variant_members from dataset where id = 1"),
+        0U);
     std::filesystem::remove(path);
 }
 
@@ -4518,15 +4364,20 @@ TEST(DuckDBStoreSchema5, CountsSplitObservedAndGuessedRowsAndBothSummaryBranches
     // A series' length counts the R-groups observed compounds realize: series 1
     // holds [*:1]C (observed c1 plus guessed c2), [*:1]CC (c1) and the
     // guess-only [*:1]O, so its length is 2.
-    EXPECT_EQ(ScalarUBigint(connection, "select num_members::ubigint from series where id = 1"), 2U);
-    EXPECT_EQ(ScalarUBigint(connection, "select num_members::ubigint from series where id = 2"), 1U);
+    EXPECT_EQ(ScalarUBigint(connection, "select num_members::ubigint from series where id = 1"),
+              2U);
+    EXPECT_EQ(ScalarUBigint(connection, "select num_members::ubigint from series where id = 2"),
+              1U);
     EXPECT_EQ(ScalarUBigint(connection, "select num_series_members from dataset where id = 1"), 3U);
-    EXPECT_EQ(ScalarUBigint(connection, "select num_series_variant_members from dataset where id = 1"), 2U);
+    EXPECT_EQ(
+        ScalarUBigint(connection, "select num_series_variant_members from dataset where id = 1"),
+        2U);
     std::filesystem::remove(path);
 }
 
 TEST(DuckDBStoreSeriesSave, SaveToPersistsTheLabelledViewAndCountsObservedRowsOnly) {
-    const Analyzer analyzer = MakeCreatedStereocentreAnalyzer();   // tests/cpp/series_fixture_support.h
+    const Analyzer analyzer =
+        MakeCreatedStereocentreAnalyzer(); // tests/cpp/series_fixture_support.h
     const std::vector<Series> baseline = analyzer.GetSeries();
     const std::vector<Series> labelled = analyzer.GetSeries(true);
     std::uint64_t observed_rows = 0;
@@ -4537,9 +4388,9 @@ TEST(DuckDBStoreSeriesSave, SaveToPersistsTheLabelledViewAndCountsObservedRowsOn
         for (const SeriesMember& member : entry.GetMembers()) {
             observed_lengths += member.HasBaselineCompound() ? 1U : 0U;
             for (const Fragmentation::EnumerationLabel label : member.GetEnumerationLabels()) {
-                observed_rows += label == Fragmentation::EnumerationLabel::None ? 1U : 0U;
-                constant_up_rows += label == Fragmentation::EnumerationLabel::ConstantUp ? 1U : 0U;
-                variable_up_rows += label == Fragmentation::EnumerationLabel::VariableUp ? 1U : 0U;
+                observed_rows += label == Fragmentation::EnumerationLabel::NONE ? 1U : 0U;
+                constant_up_rows += label == Fragmentation::EnumerationLabel::CONSTANT_UP ? 1U : 0U;
+                variable_up_rows += label == Fragmentation::EnumerationLabel::VARIABLE_UP ? 1U : 0U;
             }
         }
     }
@@ -4549,12 +4400,13 @@ TEST(DuckDBStoreSeriesSave, SaveToPersistsTheLabelledViewAndCountsObservedRowsOn
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         for (const bool recount : {false, true}) {
             const DatabaseSummary summary = store.GetSummary(recount);
             EXPECT_EQ(summary.GetNumSeries(), labelled.size()) << recount;
             EXPECT_EQ(summary.GetNumSeriesMembers(), observed_rows) << recount;
-            EXPECT_EQ(summary.GetNumSeriesVariantMembers(), constant_up_rows + variable_up_rows) << recount;
+            EXPECT_EQ(summary.GetNumSeriesVariantMembers(), constant_up_rows + variable_up_rows)
+                << recount;
         }
         // The default read is the baseline view; the include flag reads the
         // labelled view. Both equal their in-memory twins, row ids aside.
@@ -4562,7 +4414,8 @@ TEST(DuckDBStoreSeriesSave, SaveToPersistsTheLabelledViewAndCountsObservedRowsOn
         ASSERT_EQ(stored_baseline.size(), baseline.size());
         for (std::size_t i = 0; i < baseline.size(); ++i) {
             EXPECT_EQ(stored_baseline[i].GetConstantSmiles(), baseline[i].GetConstantSmiles());
-            EXPECT_EQ(stored_baseline[i].GetMembers(), baseline[i].GetMembers()) << baseline[i].GetConstantSmiles();
+            EXPECT_EQ(stored_baseline[i].GetMembers(), baseline[i].GetMembers())
+                << baseline[i].GetConstantSmiles();
         }
         SeriesSelection include;
         include.include_up_enumerated = true;
@@ -4570,18 +4423,25 @@ TEST(DuckDBStoreSeriesSave, SaveToPersistsTheLabelledViewAndCountsObservedRowsOn
         ASSERT_EQ(stored_labelled.size(), labelled.size());
         for (std::size_t i = 0; i < labelled.size(); ++i) {
             EXPECT_EQ(stored_labelled[i].GetConstantSmiles(), labelled[i].GetConstantSmiles());
-            EXPECT_EQ(stored_labelled[i].GetMembers(), labelled[i].GetMembers()) << labelled[i].GetConstantSmiles();
+            EXPECT_EQ(stored_labelled[i].GetMembers(), labelled[i].GetMembers())
+                << labelled[i].GetConstantSmiles();
         }
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
     EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series_member where enumeration_label = 'none'"), observed_rows);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series_member where enumeration_label = 'constant-up'"), constant_up_rows);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series_member where enumeration_label = 'variable-up'"), variable_up_rows);
-    EXPECT_EQ(ScalarUBigint(connection, "select sum(num_members)::ubigint from series"), observed_lengths);
+                            "select count(*) from series_member where enumeration_label = 'none'"),
+              observed_rows);
+    EXPECT_EQ(
+        ScalarUBigint(connection,
+                      "select count(*) from series_member where enumeration_label = 'constant-up'"),
+        constant_up_rows);
+    EXPECT_EQ(
+        ScalarUBigint(connection,
+                      "select count(*) from series_member where enumeration_label = 'variable-up'"),
+        variable_up_rows);
+    EXPECT_EQ(ScalarUBigint(connection, "select sum(num_members)::ubigint from series"),
+              observed_lengths);
     std::filesystem::remove(path);
 }
 
@@ -4592,22 +4452,25 @@ TEST(DuckDBStoreSeriesRead, IncludeUpEnumeratedReadsGuessedRowsWithLabelsAndCoun
 
     // The default read is exactly what the store returned before labels existed.
     const std::vector<Series> observed = store.GetSeries();
-    ASSERT_EQ(observed.size(), 1U);   // Series 2 has one member, under the default length 2.
+    ASSERT_EQ(observed.size(), 1U); // Series 2 has one member, under the default length 2.
     EXPECT_EQ(observed[0].GetMembers(), (std::vector<SeriesMember>{
-        SeriesMember("[*:1]C", 1, {1}, {"c1"}),
-        SeriesMember("[*:1]CC", 2, {1}, {"c1"}),
-    }));
+                                            SeriesMember("[*:1]C", 1, {1}, {"c1"}),
+                                            SeriesMember("[*:1]CC", 2, {1}, {"c1"}),
+                                        }));
 
     SeriesSelection include;
     include.include_up_enumerated = true;
     const std::vector<Series> labelled = store.GetSeries(include);
     ASSERT_EQ(labelled.size(), 1U);
-    EXPECT_EQ(labelled[0].GetMembers(), (std::vector<SeriesMember>{
-        SeriesMember("[*:1]C", 1, {1, 2}, {"c1", "c2"},
-                     {Fragmentation::EnumerationLabel::None, Fragmentation::EnumerationLabel::ConstantUp}),
-        SeriesMember("[*:1]CC", 2, {1}, {"c1"}),
-        SeriesMember("[*:1]O", 1, {3}, {"c3"}, {Fragmentation::EnumerationLabel::VariableUp}),
-    }));
+    EXPECT_EQ(
+        labelled[0].GetMembers(),
+        (std::vector<SeriesMember>{
+            SeriesMember("[*:1]C", 1, {1, 2}, {"c1", "c2"},
+                         {Fragmentation::EnumerationLabel::NONE,
+                          Fragmentation::EnumerationLabel::CONSTANT_UP}),
+            SeriesMember("[*:1]CC", 2, {1}, {"c1"}),
+            SeriesMember("[*:1]O", 1, {3}, {"c3"}, {Fragmentation::EnumerationLabel::VARIABLE_UP}),
+        }));
 
     // The length test counts the R-groups among the rows read.
     include.min_series_length = 3;
@@ -4632,15 +4495,18 @@ TEST(DuckDBStoreSeriesSave, ASeriesOnlyConstantGetsItsSixEnvironmentRows) {
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store, one_heavy);
+        store.SaveAnalyzer(analyzer, one_heavy);
         ASSERT_EQ(store.GetRowCount("pair"), 0U);
         ASSERT_GT(store.GetSeriesCount(), 0U);
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from series s where (select count(distinct ce.radius) from constant_environment ce "
-        "where ce.constant_id = s.constant_id and ce.radius between 0 and 5) <> 6"), 0U);
+    EXPECT_EQ(
+        ScalarUBigint(connection,
+                      "select count(*) from series s where (select count(distinct ce.radius) from "
+                      "constant_environment ce "
+                      "where ce.constant_id = s.constant_id and ce.radius between 0 and 5) <> 6"),
+        0U);
     EXPECT_EQ(ScalarUBigint(connection, "select count(*) from constant_environment"),
               6U * ScalarUBigint(connection, "select count(*) from constant_smiles"));
     EXPECT_GT(ScalarUBigint(connection, "select count(*) from environment_fingerprint"), 0U);
@@ -4667,7 +4533,7 @@ TEST(DuckDBStoreSeriesSave, AFingerprintFailureOnASeriesConstantRollsTheSaveBack
     ASSERT_TRUE(analyzer.GetPairs(no_pairs).empty());
 
     DuckDBStore store;
-    EXPECT_THROW(analyzer.SaveTo(store, no_pairs), StorageError);
+    EXPECT_THROW(store.SaveAnalyzer(analyzer, no_pairs), StorageError);
     EXPECT_EQ(store.GetRowCount("compound"), 0U);
     EXPECT_EQ(store.GetRowCount("constant_smiles"), 0U);
     EXPECT_EQ(store.GetRowCount("constant_environment"), 0U);
@@ -4683,22 +4549,23 @@ TEST(DuckDBStoreSeriesSave, AFingerprintFailureOnASeriesConstantRollsTheSaveBack
 TEST(DuckDBStoreFragmentOptions, AFragmentationSaveRecordsTheDefaultSettingsExactly) {
     Analyzer analyzer = MakePhenylAnalyzer();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
     EXPECT_EQ(store.GetFragmentOptions(), DEFAULT_FRAGMENT_OPTIONS_JSON);
 }
 
 TEST(DuckDBStoreFragmentOptions, EveryFieldSetIsRecordedExactly) {
     Analyzer analyzer;
-    analyzer.ConfigureFragmentation(
-        true, 2, true, 2, true, 15, true, 50, false, true, 8, false, true, "[#6]-[#6]", true, "[C:1]-[O:2]");
+    analyzer.ConfigureFragmentation(true, 2, true, 2, true, 15, true, 50, false, true, 8, false,
+                                    true, "[#6]-[#6]", true, "[C:1]-[O:2]");
     analyzer.SetFragmentationMaxUpEnumerations(7);
     analyzer.SetRingPerceptionPolicy(RingPerceptionPolicy::VALIDATED);
     analyzer.AddMolecule("CCOCC", "diethyl-ether");
     analyzer.AddMolecule("CCOC", "methyl-ethyl-ether");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
-    EXPECT_EQ(store.GetFragmentOptions(),
+    store.SaveAnalyzer(analyzer);
+    EXPECT_EQ(
+        store.GetFragmentOptions(),
         R"json({"cut_smarts":["[C:1]-[O:2]"],"max_cut_bonds":15,"max_cuts":2,"max_heavy_atoms":50,"max_rotatable_bonds":8,"max_up_enumerations":7,"min_cuts":2,"ring_perception":"strict","rotatable_smarts":"[#6]-[#6]"})json");
 }
 
@@ -4708,15 +4575,16 @@ TEST(DuckDBStoreFragmentOptions, ClearedLimitsAndLaterSettersKeepTheRecordInStep
     analyzer.ClearFragmentationMaxHeavyAtoms();
     analyzer.SetFragmentationRotatableSmarts("[#6]-[#6]");
     analyzer.SetFragmentationCutSmarts("[C:1]-[O:2]");
-    analyzer.SetFragmentationMaxCuts(2);   // A later setter keeps the cut SMARTS.
+    analyzer.SetFragmentationMaxCuts(2); // A later setter keeps the cut SMARTS.
     // A setter the fragmenter refuses leaves the record as it was.
     EXPECT_THROW(analyzer.SetFragmentationMinCuts(5), FragmentationError);
     analyzer.AddMolecule("CCOCC", "diethyl-ether");
     analyzer.AddMolecule("CCOC", "methyl-ethyl-ether");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
-    EXPECT_EQ(store.GetFragmentOptions(),
+    store.SaveAnalyzer(analyzer);
+    EXPECT_EQ(
+        store.GetFragmentOptions(),
         R"json({"cut_smarts":["[C:1]-[O:2]"],"max_cut_bonds":20,"max_cuts":2,"max_heavy_atoms":null,"max_rotatable_bonds":null,"max_up_enumerations":1000,"min_cuts":1,"ring_perception":"consulted","rotatable_smarts":"[#6]-[#6]"})json");
 }
 
@@ -4729,7 +4597,7 @@ TEST(DuckDBStoreFragmentOptions, AnMcsSaveWithoutSeriesAndAnUnsavedStoreRecordNo
     analyzer.AddMolecule("Oc1ccccc1", "phenol");
     analyzer.Analyze();
     DuckDBStore store;
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
     EXPECT_EQ(store.GetFragmentOptions(), "");
 }
 
@@ -4746,27 +4614,29 @@ TEST(DuckDBStoreMcsSeries, AnOptedInMcsSaveRecordsItsSeriesSourceAndFragmentOpti
     const std::filesystem::path path = TemporaryDatabasePath();
     {
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         EXPECT_EQ(store.GetSummary().GetSeriesSource(), "dmcss+fragmentation");
         EXPECT_EQ(store.GetFragmentOptions(), DEFAULT_FRAGMENT_OPTIONS_JSON);
-        EXPECT_GT(store.GetRowCount("pair"), 0U);   // The MCS pairs were saved beside the series.
+        EXPECT_GT(store.GetRowCount("pair"), 0U); // The MCS pairs were saved beside the series.
         const std::vector<Series> stored = store.GetSeries();
         ASSERT_EQ(stored.size(), in_memory.size());
         for (std::size_t i = 0; i < stored.size(); ++i) {
-            EXPECT_EQ(stored[i].GetMembers(), in_memory[i].GetMembers()) << in_memory[i].GetConstantSmiles();
+            EXPECT_EQ(stored[i].GetMembers(), in_memory[i].GetMembers())
+                << in_memory[i].GetConstantSmiles();
         }
     }
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
-    EXPECT_EQ(ScalarUBigint(connection,
-        "select count(*) from dataset where id = 1 and analysis_method = 'dmcss'"), 1U);
+    EXPECT_EQ(
+        ScalarUBigint(connection,
+                      "select count(*) from dataset where id = 1 and analysis_method = 'dmcss'"),
+        1U);
     std::filesystem::remove(path);
 }
 
 TEST(DuckDBStoreMcsSeries, TheEmptyStoreRuleAndThePairRefusalFollowTheFlag) {
-    const MatchedPair stored_pair(
-        100, 1, "stored-chlorobenzene", "toluene", "Clc1ccccc1", "Cc1ccccc1",
-        "[*:1]c1ccccc1", "[*:1]Cl", "[*:1]C", 1, 0, 0);
+    const MatchedPair stored_pair(100, 1, "stored-chlorobenzene", "toluene", "Clc1ccccc1",
+                                  "Cc1ccccc1", "[*:1]c1ccccc1", "[*:1]Cl", "[*:1]C", 1, 0, 0);
     // Without the flag an MCS save produces no series: a populated store takes
     // it, and direct pair writes stay open afterwards (06ffad1 behaviour).
     {
@@ -4777,7 +4647,7 @@ TEST(DuckDBStoreMcsSeries, TheEmptyStoreRuleAndThePairRefusalFollowTheFlag) {
         plain.AddMolecule("Cc1ccccc1", "toluene");
         plain.AddMolecule("Oc1ccccc1", "phenol");
         plain.Analyze();
-        EXPECT_NO_THROW(plain.SaveTo(store));
+        EXPECT_NO_THROW(store.SaveAnalyzer(plain));
         EXPECT_EQ(store.GetSummary().GetSeriesSource(), "none");
         EXPECT_NO_THROW(store.AddPairs(std::vector<MatchedPair>{stored_pair}));
     }
@@ -4791,7 +4661,7 @@ TEST(DuckDBStoreMcsSeries, TheEmptyStoreRuleAndThePairRefusalFollowTheFlag) {
         opted.AddMolecule("Cc1ccccc1", "toluene");
         opted.AddMolecule("Oc1ccccc1", "phenol");
         opted.Analyze();
-        EXPECT_THROW(opted.SaveTo(store), StorageError);
+        EXPECT_THROW(store.SaveAnalyzer(opted), StorageError);
         EXPECT_EQ(store.GetRowCount("series"), 0U);
         EXPECT_EQ(store.GetSummary(true).GetSeriesSource(), "not-computed");
     }
@@ -4803,9 +4673,9 @@ TEST(DuckDBStoreMcsSeries, TheEmptyStoreRuleAndThePairRefusalFollowTheFlag) {
         opted.AddMolecule("Cc1ccccc1", "toluene");
         opted.AddMolecule("Oc1ccccc1", "phenol");
         opted.Analyze();
-        opted.SaveTo(store);
-        const MatchedPair direct(
-            1, 2, "toluene", "phenol", "Cc1ccccc1", "Oc1ccccc1", "[*:1]c1ccccc1", "[*:1]C", "[*:1]O", 1, 0, 0);
+        store.SaveAnalyzer(opted);
+        const MatchedPair direct(1, 2, "toluene", "phenol", "Cc1ccccc1", "Oc1ccccc1",
+                                 "[*:1]c1ccccc1", "[*:1]C", "[*:1]O", 1, 0, 0);
         EXPECT_THROW(store.AddPairs(std::vector<MatchedPair>{direct}), StorageError);
     }
     // The stamp alone refuses them: an opted-in analysis of one compound leaves
@@ -4817,15 +4687,14 @@ TEST(DuckDBStoreMcsSeries, TheEmptyStoreRuleAndThePairRefusalFollowTheFlag) {
         opted.SetSeriesEnumeration(true);
         opted.AddMolecule("Cc1ccccc1", "toluene");
         opted.Analyze();
-        opted.SaveTo(store);
+        store.SaveAnalyzer(opted);
         ASSERT_EQ(store.GetRowCount("series"), 0U);
         ASSERT_EQ(store.GetRowCount("pair"), 0U);
         // A molecule cannot make a series wrong, so it is still accepted and
         // gives the refused pair a second endpoint that really exists.
         store.AddMolecule(MoleculeRecord::FromSmiles(100, "Clc1ccccc1", "chlorobenzene"));
-        const MatchedPair direct(
-            1, 100, "toluene", "chlorobenzene", "Cc1ccccc1", "Clc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1]C", "[*:1]Cl", 1, 0, 0);
+        const MatchedPair direct(1, 100, "toluene", "chlorobenzene", "Cc1ccccc1", "Clc1ccccc1",
+                                 "[*:1]c1ccccc1", "[*:1]C", "[*:1]Cl", 1, 0, 0);
         EXPECT_THROW(store.AddPairs(std::vector<MatchedPair>{direct}), StorageError);
         EXPECT_EQ(store.GetSummary().GetSeriesSource(), "dmcss+fragmentation");
     }
@@ -4842,7 +4711,7 @@ TEST(DuckDBStoreMcsSeries, TheEmptyStoreRuleAndThePairRefusalFollowTheFlag) {
         opted.AddMolecule("Cc1ccccc1", "toluene");
         opted.Analyze();
         ASSERT_TRUE(opted.GetSeries().empty());
-        EXPECT_THROW(opted.SaveTo(store), StorageError);
+        EXPECT_THROW(store.SaveAnalyzer(opted), StorageError);
         EXPECT_EQ(store.GetSummary(true).GetSeriesSource(), "not-computed");
     }
 }
@@ -4857,9 +4726,8 @@ TEST(DuckDBStoreMcsSeries, APlainSaveOfTheSameMethodCannotEraseAnEnumerationsSta
         EXPECT_EQ(store.GetSummary().GetSeriesSource(), "dmcss+fragmentation");
         EXPECT_EQ(store.GetFragmentOptions(), DEFAULT_FRAGMENT_OPTIONS_JSON);
         EXPECT_EQ(store.GetRowCount("compound"), compounds);
-        const MatchedPair direct(
-            100, 101, "chlorobenzene", "bromobenzene", "Clc1ccccc1", "Brc1ccccc1",
-            "[*:1]c1ccccc1", "[*:1]Cl", "[*:1]Br", 1, 0, 0);
+        const MatchedPair direct(100, 101, "chlorobenzene", "bromobenzene", "Clc1ccccc1",
+                                 "Brc1ccccc1", "[*:1]c1ccccc1", "[*:1]Cl", "[*:1]Br", 1, 0, 0);
         EXPECT_THROW(store.AddPairs(std::vector<MatchedPair>{direct}), StorageError);
     };
     const auto add_pair_endpoints = [](DuckDBStore& store) {
@@ -4875,11 +4743,11 @@ TEST(DuckDBStoreMcsSeries, APlainSaveOfTheSameMethodCannotEraseAnEnumerationsSta
         opted.SetSeriesEnumeration(true);
         opted.AddMolecule("Cc1ccccc1", "toluene");
         opted.Analyze();
-        opted.SaveTo(store);
+        store.SaveAnalyzer(opted);
         add_pair_endpoints(store);
         Analyzer plain("dmcss");
         plain.Analyze();
-        EXPECT_THROW(plain.SaveTo(store), StorageError);
+        EXPECT_THROW(store.SaveAnalyzer(plain), StorageError);
         expect_still_owned(store, 3U);
     }
     // A plain one-molecule save. Its compound takes internal id 1, which an
@@ -4890,12 +4758,12 @@ TEST(DuckDBStoreMcsSeries, APlainSaveOfTheSameMethodCannotEraseAnEnumerationsSta
         Analyzer opted("dmcss");
         opted.SetSeriesEnumeration(true);
         opted.Analyze();
-        opted.SaveTo(store);
+        store.SaveAnalyzer(opted);
         add_pair_endpoints(store);
         Analyzer plain("dmcss");
         plain.AddMolecule("Cc1ccccc1", "toluene");
         plain.Analyze();
-        EXPECT_THROW(plain.SaveTo(store), StorageError);
+        EXPECT_THROW(store.SaveAnalyzer(plain), StorageError);
         expect_still_owned(store, 2U);
     }
 }
@@ -4904,7 +4772,8 @@ TEST(DuckDBStoreMcsSeries, AnOptedInMcsSavePersistsTheLabelledView) {
     // The fragmenter up-enumerates the stereocentre the cut creates in
     // isopentane, so the labelled view holds guessed rows the baseline view
     // lacks, and an opted-in save must persist them as a fragmentation save does.
-    const Analyzer reference = MakeCreatedStereocentreAnalyzer();   // tests/cpp/series_fixture_support.h
+    const Analyzer reference =
+        MakeCreatedStereocentreAnalyzer(); // tests/cpp/series_fixture_support.h
     const std::vector<Series> labelled = reference.GetSeries(true);
     const std::uint64_t variant_rows = CountVariantRows(labelled);
     ASSERT_GT(variant_rows, 0U);
@@ -4916,7 +4785,7 @@ TEST(DuckDBStoreMcsSeries, AnOptedInMcsSavePersistsTheLabelledView) {
     }
     opted.Analyze();
     DuckDBStore store;
-    opted.SaveTo(store);
+    store.SaveAnalyzer(opted);
     for (const bool recount : {false, true}) {
         EXPECT_EQ(store.GetSummary(recount).GetNumSeriesVariantMembers(), variant_rows) << recount;
     }
@@ -4926,7 +4795,8 @@ TEST(DuckDBStoreMcsSeries, AnOptedInMcsSavePersistsTheLabelledView) {
     ASSERT_EQ(stored.size(), labelled.size());
     for (std::size_t i = 0; i < labelled.size(); ++i) {
         EXPECT_EQ(stored[i].GetConstantSmiles(), labelled[i].GetConstantSmiles());
-        EXPECT_EQ(stored[i].GetMembers(), labelled[i].GetMembers()) << labelled[i].GetConstantSmiles();
+        EXPECT_EQ(stored[i].GetMembers(), labelled[i].GetMembers())
+            << labelled[i].GetConstantSmiles();
     }
 }
 
@@ -4940,7 +4810,7 @@ TEST(DuckDBStoreTest, ADMCSSAnalysisWithAFourCutCandidateSaves) {
     analyzer.AddMolecule("Oc1ccccc1", "phenol");
     analyzer.Analyze();
     DuckDBStore store;
-    EXPECT_NO_THROW(analyzer.SaveTo(store));
+    EXPECT_NO_THROW(store.SaveAnalyzer(analyzer));
     EXPECT_GT(store.GetRowCount("pair"), 0U);
 }
 
@@ -4954,9 +4824,72 @@ TEST(DuckDBStoreTest, ADMCSSAnalysisWithARingSplittingCandidateSaves) {
     analyzer.AddMolecule("Oc1ccccc1", "phenol");
     analyzer.Analyze();
     DuckDBStore store;
-    EXPECT_NO_THROW(analyzer.SaveTo(store));
+    EXPECT_NO_THROW(store.SaveAnalyzer(analyzer));
     EXPECT_GT(store.GetRowCount("pair"), 0U);
 }
 
-}  // namespace test
-}  // namespace OEMMPA
+namespace {
+
+// Read a single VARCHAR scalar from a raw connection.
+std::string ScalarVarchar(duckdb::Connection& connection, const std::string& sql) {
+    std::unique_ptr<duckdb::QueryResult> result = connection.Query(sql);
+    if (!result || result->HasError()) {
+        throw std::runtime_error("scalar query failed: " + sql);
+    }
+    return result->Fetch()->GetValue(0, 0).GetValue<std::string>();
+}
+
+} // namespace
+
+TEST(DuckDBStore, SaveAnalyzerIsPinned) {
+    // The by-value QueryOptions overload's member pointer exists: the Python
+    // binding releases the GIL around the save and passes a snapshot.
+    using F = void (DuckDBStore::*)(const Analyzer&, QueryOptions);
+    F f = &DuckDBStore::SaveAnalyzer;
+    EXPECT_NE(f, nullptr);
+}
+
+TEST(DuckDBStore, ConnectionsDisableExtensionAutoload) {
+    // The store's connection records its own settings in a table, because the
+    // test's DuckDB is a separate copy from the store library's and cannot
+    // query that connection.
+    const std::filesystem::path path = TemporaryDatabasePath();
+    std::filesystem::remove(path);
+    {
+        DuckDBStore store(path.string());
+        store.Execute(
+            "create table extension_settings as select "
+            "current_setting('autoload_known_extensions')::varchar as autoload, "
+            "current_setting('autoinstall_known_extensions')::varchar as autoinstall");
+    }
+    {
+        duckdb::DuckDB database(path.string());
+        duckdb::Connection connection(database);
+        EXPECT_EQ(ScalarVarchar(connection, "select autoload from extension_settings"), "false");
+        EXPECT_EQ(ScalarVarchar(connection, "select autoinstall from extension_settings"), "false");
+    }
+    std::filesystem::remove(path);
+}
+
+TEST(DuckDBStore, SchemaColumnKeepsOemmpaName) {
+    const std::filesystem::path path = TemporaryDatabasePath();
+    std::filesystem::remove(path);
+    {
+        DuckDBStore store(path.string());
+    }
+    {
+        duckdb::DuckDB database(path.string());
+        duckdb::Connection connection(database);
+        EXPECT_EQ(ScalarUBigint(connection,
+                                "select count(*) from information_schema.columns "
+                                "where table_name = 'dataset' "
+                                "and column_name = 'oemmpa_schema_version'"),
+                  1U);
+        EXPECT_EQ(
+            ScalarUBigint(connection, "select oemmpa_schema_version from dataset where id = 1"),
+            DuckDBStore::SCHEMA_VERSION);
+    }
+    std::filesystem::remove(path);
+}
+
+} // namespace vallis::chem::mmpa::test

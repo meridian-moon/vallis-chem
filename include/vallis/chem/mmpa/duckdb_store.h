@@ -1,7 +1,8 @@
-#ifndef OEMMPA_DUCKDB_STORE_H
-#define OEMMPA_DUCKDB_STORE_H
+#ifndef VALLIS_MMPA_DUCKDB_STORE_H
+#define VALLIS_MMPA_DUCKDB_STORE_H
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -10,38 +11,53 @@
 #include <utility>
 #include <vector>
 
-#include "oemmpa/DatabaseSummary.h"
-#include "oemmpa/EnvironmentFingerprint.h"
-#include "oemmpa/LoadReport.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/QueryOptions.h"
-#include "oemmpa/RuleEnvironmentStatistics.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/SeriesQuery.h"
-#include "oemmpa/Transform.h"
+#include "vallis/chem/mmpa/database_summary.h"
+#include "vallis/chem/mmpa/environment_fingerprint.h"
+#include "vallis/chem/mmpa/load_report.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/query_options.h"
+#include "vallis/chem/mmpa/rule_environment_statistics.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/series_query.h"
+#include "vallis/chem/mmpa/transform.h"
 
 namespace duckdb {
 class Connection;
 class DuckDB;
-}  // namespace duckdb
+} // namespace duckdb
 
-namespace OEDESALT {
+namespace vallis::chem::desalt {
 class Desalter;
-}  // namespace OEDESALT
+} // namespace vallis::chem::desalt
 
-namespace OEMMPA {
+// libvallis_chem_mmpa_store compiles with hidden visibility, so the DuckDB code
+// its sources instantiate from DuckDB's headers stays out of its exports
+// (cmake/VallisDuckDB.cmake); DuckDBStore is the API it exports. Windows exports
+// through WINDOWS_EXPORT_ALL_SYMBOLS instead.
+#if defined(_WIN32)
+#define VALLIS_MMPA_STORE_EXPORT
+#else
+#define VALLIS_MMPA_STORE_EXPORT __attribute__((visibility("default")))
+#endif
 
+namespace vallis::chem::mmpa {
+
+class Analyzer;
+
+namespace detail {
+
+/// \brief Hash of the store's rule id cache key.
 struct PairHash {
     std::size_t operator()(const std::pair<std::uint64_t, std::uint64_t>& key) const {
         return std::hash<std::uint64_t>()(key.first) * 1000003u ^
-            std::hash<std::uint64_t>()(key.second);
+               std::hash<std::uint64_t>()(key.second);
     }
 };
 
+/// \brief Hash of the store's rule-environment id cache key.
 struct TupleHash {
-    std::size_t operator()(
-        const std::tuple<std::uint64_t, std::uint64_t, int>& key) const {
+    std::size_t operator()(const std::tuple<std::uint64_t, std::uint64_t, int>& key) const {
         std::size_t h = std::hash<std::uint64_t>()(std::get<0>(key));
         h = h * 1000003u ^ std::hash<std::uint64_t>()(std::get<1>(key));
         h = h * 1000003u ^ std::hash<int>()(std::get<2>(key));
@@ -49,10 +65,10 @@ struct TupleHash {
     }
 };
 
+/// \brief Hash of the store's physical-pair identity key.
 struct PairIdentityHash {
     std::size_t operator()(
-        const std::tuple<std::uint64_t, std::uint64_t,
-            std::uint64_t, std::uint64_t>& key) const {
+        const std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t>& key) const {
         std::size_t h = std::hash<std::uint64_t>()(std::get<0>(key));
         h = h * 1000003u ^ std::hash<std::uint64_t>()(std::get<1>(key));
         h = h * 1000003u ^ std::hash<std::uint64_t>()(std::get<2>(key));
@@ -61,12 +77,14 @@ struct PairIdentityHash {
     }
 };
 
+} // namespace detail
+
 /// \brief Persistent DuckDB storage boundary for normalized MMPA tables.
 ///
 /// The physical schema follows MMPDB's final database model: compounds,
 /// normalized property names, rules, rule environments, constants, pairs, and
 /// matched molecular series. Raw fragmentations remain an analysis-stage
-/// artifact until OEMMPA has a dedicated fragment-index persistence stage.
+/// artifact until the mmpa module has a dedicated fragment-index persistence stage.
 ///
 /// Thread safety: one instance is not safe to use from several threads at
 /// once, readers included, because every member function shares the
@@ -74,13 +92,10 @@ struct PairIdentityHash {
 /// binding runs with the GIL released (AddMoleculesFromSmilesFile,
 /// AddPropertiesFromCsvFile, GetSeries, RankNextSubstituents,
 /// FindSimilarSeries and BuildSeriesNetwork, the DuckDBStore methods
-/// swig/oemmpa.i opts into GIL release) and Analyzer::SaveTo, which writes
-/// through the store it is given.
+/// swig/mmpa.i opts into GIL release) and SaveAnalyzer.
 /// Use one store per thread; several read-only stores may open the same
 /// database file at once.
-class DuckDBStore {
-    friend class Analyzer;
-
+class VALLIS_MMPA_STORE_EXPORT DuckDBStore {
 public:
     // Physical schema revision. Stores are stamped at InitializeSchema time;
     // opening a store written by an older revision is a hard error (no in-place
@@ -103,8 +118,8 @@ public:
     // from `pair`, so there is no migration; rebuild. Schema 5 also carries
     // series_member.enumeration_label and dataset.num_series_variant_members;
     // both were added before any schema-5 store was published, so the revision
-    // stays 5.
-    static constexpr std::uint32_t kOemmpaSchemaVersion = 5;
+    // stays 5. The revision is stored in dataset.oemmpa_schema_version.
+    static constexpr std::uint32_t SCHEMA_VERSION = 5;
 
     /// \brief Open an in-memory DuckDB database.
     DuckDBStore();
@@ -143,6 +158,30 @@ public:
     /// \raises StorageError When the store already carries a different method.
     void SetAnalysisMethod(const std::string& method_name);
 
+    /// \brief Save an analyzer's molecules, properties, pairs and series.
+    ///
+    /// The rows are written in one transaction. A series-producing analysis
+    /// can only be saved into an empty store, because each of its series lists
+    /// every R-group its constant carried across the analyzed set.
+    ///
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the
+    ///         analyzer's last mutation.
+    /// \throws StorageError When the store holds rows a series-producing
+    ///         analysis would leave incomplete, or another analysis method.
+    void SaveAnalyzer(const Analyzer& analyzer);
+
+    /// \brief Save an analyzer's pairs selected by query options, with its
+    /// molecules, properties and series.
+    ///
+    /// Taken by value: the Python wrapper releases the GIL around this call and
+    /// must not read a Python-owned options object through a reference while
+    /// another thread can change it.
+    ///
+    /// \throws AnalysisStateError If Analyze() has not succeeded since the
+    ///         analyzer's last mutation.
+    /// \throws StorageError As for SaveAnalyzer(const Analyzer&).
+    void SaveAnalyzer(const Analyzer& analyzer, QueryOptions options);
+
     /// \brief Store one molecule row.
     void AddMolecule(const MoleculeRecord& molecule);
 
@@ -155,10 +194,8 @@ public:
     ///
     /// \param smiles_path Path to the SMILES file.
     /// \param desalter Optional desalter to strip salts before storing.
-    LoadReport AddMoleculesFromSmilesFile(
-        const std::string& smiles_path,
-        const OEDESALT::Desalter* desalter = nullptr
-    );
+    LoadReport AddMoleculesFromSmilesFile(const std::string& smiles_path,
+                                          const desalt::Desalter* desalter = nullptr);
 
     /// \brief Store numeric molecule properties from a CSV file.
     ///
@@ -166,27 +203,18 @@ public:
     /// ``property_columns`` is empty, every non-ID header is interpreted as a
     /// numeric property. Values of ``*`` or blank strings are treated as
     /// missing values and skipped.
-    LoadReport AddPropertiesFromCsvFile(
-        const std::string& csv_path,
-        const std::string& id_column,
-        const std::vector<std::string>& property_columns
-    );
+    LoadReport AddPropertiesFromCsvFile(const std::string& csv_path, const std::string& id_column,
+                                        const std::vector<std::string>& property_columns);
 
     /// \brief Store numeric molecule properties from a CSV file.
-    LoadReport AddPropertiesFromCsvFile(
-        const std::string& csv_path,
-        const std::string& id_column
-    );
+    LoadReport AddPropertiesFromCsvFile(const std::string& csv_path, const std::string& id_column);
 
     /// \brief Store numeric molecule properties from a CSV file.
     LoadReport AddPropertiesFromCsvFile(const std::string& csv_path);
 
     /// \brief Store or replace one numeric molecule property.
-    void AddMoleculeProperty(
-        unsigned int molecule_id,
-        const std::string& property_name,
-        double value
-    );
+    void AddMoleculeProperty(unsigned int molecule_id, const std::string& property_name,
+                             double value);
 
     /// \brief Store one analyzed matched pair row.
     ///
@@ -222,33 +250,27 @@ public:
     void RefreshRuleEnvironmentStatistics();
 
     /// \brief Return the number of rule-environment statistics for a property.
-    std::uint64_t GetRuleEnvironmentStatisticsCount(
-        const std::string& property_name
-    ) const;
+    std::uint64_t GetRuleEnvironmentStatisticsCount(const std::string& property_name) const;
 
     /// \brief Return stored rule-environment statistics for all properties.
     std::vector<RuleEnvironmentStatistics> GetRuleEnvironmentStatistics() const;
 
     /// \brief Return stored rule-environment statistics for one property.
     std::vector<RuleEnvironmentStatistics> GetRuleEnvironmentStatistics(
-        const std::string& property_name
-    ) const;
+        const std::string& property_name) const;
 
     /// \brief Return cached or freshly counted database summary totals.
     DatabaseSummary GetSummary(bool recount = false) const;
 
     /// \brief Return dataset.fragment_options: the fragmentation settings saved with the analysis.
     ///
-    /// The JSON of fragment_options_json (include/oemmpa/FragmentationSettings.h)
+    /// The JSON of fragment_options_json (include/vallis/chem/mmpa/fragmentation_settings.h)
     /// for a store a series-producing analysis was saved into, and the empty
     /// string otherwise (an MCS analysis without series, or no save yet).
     std::string GetFragmentOptions() const;
 
     /// \brief Return a stored molecule property value.
-    double GetMoleculeProperty(
-        unsigned int molecule_id,
-        const std::string& property_name
-    ) const;
+    double GetMoleculeProperty(unsigned int molecule_id, const std::string& property_name) const;
 
     /// \brief Rebuild stored matched pairs from normalized DuckDB rows.
     std::vector<MatchedPair> GetPairs() const;
@@ -257,9 +279,7 @@ public:
     std::vector<MatchedPair> GetPairs(const QueryOptions& options) const;
 
     /// \brief Rebuild stored matched pairs for one rule environment.
-    std::vector<MatchedPair> GetPairsForRuleEnvironment(
-        std::uint64_t rule_environment_id
-    ) const;
+    std::vector<MatchedPair> GetPairsForRuleEnvironment(std::uint64_t rule_environment_id) const;
 
     /// \brief Group stored matched pairs by transform SMILES.
     std::vector<Transform> GetTransforms() const;
@@ -361,16 +381,12 @@ private:
     /// constant SMILES, so caching avoids recomputing them for every pair that
     /// shares a constant during a bulk ``AddPairs`` load.
     const std::vector<EnvironmentFingerprint>& constant_fingerprints(
-        const std::string& constant_smiles
-    );
+        const std::string& constant_smiles);
 
     void ClearIdCaches();
 
-    std::uint64_t cached_named_row_id(
-        std::unordered_map<std::string, std::uint64_t>& cache,
-        const std::string& table_name,
-        const std::string& value
-    );
+    std::uint64_t cached_named_row_id(std::unordered_map<std::string, std::uint64_t>& cache,
+                                      const std::string& table_name, const std::string& value);
 
     // Monotonic id allocator for a single bulk load; seeded from max(id).
     struct BulkIdCounter {
@@ -388,11 +404,8 @@ private:
     // begin/commit/rollback. Properties are NOT handled here (they stay on the
     // AddMoleculeProperty upsert DML path). compound.id is written verbatim
     // from the analyzer id.
-    void AppendBulk(
-        const std::vector<MoleculeRecord>& molecules,
-        const std::vector<MatchedPair>& pairs,
-        const std::vector<Series>& series = {}
-    );
+    void AppendBulk(const std::vector<MoleculeRecord>& molecules,
+                    const std::vector<MatchedPair>& pairs, const std::vector<Series>& series = {});
 
     // Seed member id caches from existing rows so a non-empty store reuses ids.
     void PreloadIdCaches();
@@ -402,28 +415,26 @@ private:
     // lexicographic min) and upsert into the dedicated environment_smirks table.
     // Reading the stored value makes the representative independent of append
     // order. No-op when nothing was staged.
-    void UpdateRepresentativeSmirks(
-        const std::map<std::tuple<std::uint64_t, std::uint64_t, int>,
-            std::string>& staged_environment_smirks
-    );
+    void UpdateRepresentativeSmirks(const std::map<std::tuple<std::uint64_t, std::uint64_t, int>,
+                                                   std::string>& staged_environment_smirks);
 
     // Record on dataset whether the analysis method that saved this store
     // enumerates series ('fragmentation', or '<method>+fragmentation' for an
     // MCS analysis with series enumeration), does not ('none'), or whether no
     // analyzer save ran at all (the column's default, 'not-computed'). Written
-    // by Analyzer::SaveTo next to the analysis method, inside its transaction,
+    // by SaveAnalyzer next to the analysis method, inside its transaction,
     // so a store with zero series always says why. An enumeration's stamp is
     // kept: a later save that records a different source throws StorageError.
     void SetSeriesSource(const std::string& source);
 
     // Record the fragmentation settings of the analysis being saved; written
-    // by Analyzer::SaveTo inside its transaction, beside the series source.
+    // by SaveAnalyzer inside its transaction, beside the series source.
     void SetFragmentOptions(const std::string& fragment_options);
 
     // Name the first of compound, pair and series that already holds rows, or
     // return an empty string when the store holds none of them. A
     // series-producing analysis owns the whole store it is saved into, so both
-    // AppendBulk's series guard and Analyzer::SaveTo's precondition read
+    // AppendBulk's series guard and SaveAnalyzer's precondition read
     // emptiness from here rather than each deciding what empty means.
     std::string FirstPopulatedCoreTable() const;
 
@@ -450,18 +461,20 @@ private:
     // repeated transforms/fingerprints/environments do not re-query DuckDB.
     std::unordered_map<std::string, std::uint64_t> constant_id_cache_;
     std::unordered_map<std::string, std::uint64_t> rule_smiles_id_cache_;
-    std::unordered_map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t,
-        PairHash> rule_id_cache_;
+    std::unordered_map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t, detail::PairHash>
+        rule_id_cache_;
     std::unordered_map<std::string, std::uint64_t> fingerprint_id_cache_;
-    std::unordered_map<std::tuple<std::uint64_t, std::uint64_t, int>,
-        std::uint64_t, TupleHash> rule_environment_id_cache_;
+    std::unordered_map<std::tuple<std::uint64_t, std::uint64_t, int>, std::uint64_t,
+                       detail::TupleHash>
+        rule_environment_id_cache_;
 
     // Physical-pair identity dedup key set: (compound1, compound2, rule, constant).
     // Seeded from persisted pair rows in PreloadIdCaches so a duplicate pair in a
     // later AddPairs call (or reopened store) is skipped rather than tripping the
     // unique constraint.
-    std::unordered_set<std::tuple<std::uint64_t, std::uint64_t,
-        std::uint64_t, std::uint64_t>, PairIdentityHash> pair_identity_cache_;
+    std::unordered_set<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t>,
+                       detail::PairIdentityHash>
+        pair_identity_cache_;
     // Constant ids whose constant_environment rows already exist (persisted or
     // written this load), so populating them is idempotent across reloads.
     std::unordered_set<std::uint64_t> constant_environment_ids_;
@@ -479,6 +492,6 @@ private:
     double last_series_count_refresh_seconds_ = -1.0;
 };
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
 
-#endif  // OEMMPA_DUCKDB_STORE_H
+#endif // VALLIS_MMPA_DUCKDB_STORE_H

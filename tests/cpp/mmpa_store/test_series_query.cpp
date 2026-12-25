@@ -16,14 +16,17 @@
 
 #include <duckdb.hpp>
 
-#include "oemmpa/Analyzer.h"
-#include "oemmpa/DuckDBStore.h"
-#include "oemmpa/MatchedPair.h"
-#include "oemmpa/Series.h"
-#include "oemmpa/SeriesQuery.h"
 #include "series_network_support.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/duckdb_store.h"
+#include "vallis/chem/mmpa/matched_pair.h"
+#include "vallis/chem/mmpa/series.h"
+#include "vallis/chem/mmpa/series_query.h"
 
-using namespace OEMMPA;
+namespace mmpa = vallis::chem::mmpa;
+
+using namespace vallis::chem::mmpa;
+using mmpa::detail::validate_support_ladder;
 
 namespace {
 
@@ -31,7 +34,7 @@ bool starts_with_prefix(const std::string& message) {
     return message.rfind(SERIES_QUERY_INVALID_PREFIX, 0) == 0;
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesQueryRecords, DefaultsMatchTheSpec) {
     SubstituentRankingRequest ranking;
@@ -116,7 +119,8 @@ TEST(SeriesQueryCanonicalisation, RendersEverySpellingLikeTheStoredRuleSmiles) {
 TEST(SeriesQueryCanonicalisation, HydrogenSentinelInAnySpelling) {
     for (const char* spelling : {"[*:1][H]", "[H][*:1]", "[*H:1]"}) {
         const CanonicalQueryRGroup canonical = canonicalize_query_rgroup(spelling);
-        EXPECT_EQ(canonical.variable_smiles, std::string(kHydrogenVariableSmiles)) << spelling;
+        EXPECT_EQ(canonical.variable_smiles, std::string(detail::HYDROGEN_VARIABLE_SMILES))
+            << spelling;
         EXPECT_EQ(canonical.cut_count, 1U) << spelling;
     }
     // Hydrogen bonded to a labelled dummy plus anything else is not the sentinel.
@@ -124,10 +128,11 @@ TEST(SeriesQueryCanonicalisation, HydrogenSentinelInAnySpelling) {
 }
 
 TEST(SeriesQueryCanonicalisation, HydrogenSentinelRejectsMultipleHydrogens) {
-    // The sentinel is exactly one labelled dummy plus one hydrogen; more hydrogens are not normalised.
+    // The sentinel is exactly one labelled dummy plus one hydrogen; more hydrogens are not
+    // normalised.
     for (const char* bad : {"[*:1][H][H]", "[H][H][*:1]", "[*H2:1]"}) {
         const CanonicalQueryRGroup canonical = canonicalize_query_rgroup(bad);
-        EXPECT_NE(canonical.variable_smiles, std::string(kHydrogenVariableSmiles)) << bad;
+        EXPECT_NE(canonical.variable_smiles, std::string(detail::HYDROGEN_VARIABLE_SMILES)) << bad;
     }
 }
 
@@ -171,20 +176,23 @@ TEST(SeriesQueryCanonicalisation, MatchesStoredTwoCutMemberSpellings) {
 }
 
 TEST(SeriesQueryCanonicalisation, RejectsUnparsableUnlabelledGappedAndDisconnectedFragments) {
-    for (const char* bad : {"", "not smiles", "CCO", "[*:2]C", "[*:1]C[*:3]", "[*:1].[H]", "[*:1]C.O"}) {
+    for (const char* bad :
+         {"", "not smiles", "CCO", "[*:2]C", "[*:1]C[*:3]", "[*:1].[H]", "[*:1]C.O"}) {
         try {
             canonicalize_query_rgroup(bad);
             FAIL() << "expected rejection of " << bad;
         } catch (const std::invalid_argument& error) {
             EXPECT_TRUE(starts_with_prefix(error.what())) << error.what();
             EXPECT_NE(std::string(error.what()).find(bad[0] == '\0' ? "SMILES" : bad),
-                      std::string::npos) << error.what();
+                      std::string::npos)
+                << error.what();
         }
     }
     // A disconnected hydrogen is not the sentinel and not a fragment at all.
     EXPECT_THROW(canonicalize_query_rgroup("[H].[*:1]"), std::invalid_argument);
     // A bare labelled dummy carries no hydrogen: rendered, not normalised.
-    EXPECT_NE(canonicalize_query_rgroup("[*:1]").variable_smiles, std::string(kHydrogenVariableSmiles));
+    EXPECT_NE(canonicalize_query_rgroup("[*:1]").variable_smiles,
+              std::string(detail::HYDROGEN_VARIABLE_SMILES));
 }
 
 TEST(SeriesQueryCanonicalisation, RejectsDuplicateAndUnlabelledDummies) {
@@ -206,8 +214,10 @@ TEST(SeriesQueryCanonicalisation, RejectsDuplicateAndUnlabelledDummies) {
             FAIL() << "expected rejection of unlabelled dummy: " << unlabelled;
         } catch (const std::invalid_argument& error) {
             EXPECT_TRUE(starts_with_prefix(error.what())) << error.what();
-            EXPECT_NE(std::string(error.what()).find("unlabelled"), std::string::npos) << error.what();
-            EXPECT_NE(std::string(error.what()).find(unlabelled), std::string::npos) << error.what();
+            EXPECT_NE(std::string(error.what()).find("unlabelled"), std::string::npos)
+                << error.what();
+            EXPECT_NE(std::string(error.what()).find(unlabelled), std::string::npos)
+                << error.what();
         }
     }
 }
@@ -285,16 +295,20 @@ TEST(SeriesQueryDuckDB, LinkedLibrarySupportsEveryConstructTheQueriesUse) {
         "select list_sort(list(v), 'DESC') from (values (1.0), (2.0)) t(v)",
         "select len(list_distinct(list(v))) from (values (1.0), (1.0)) t(v)",
         "select isfinite(v) from (values (1.0), ('inf'::double)) t(v)",
-        "select list(v order by p) = list_sort(list(v), 'DESC') from (values (2.0, 1), (1.0, 2)) t(v, p)",
+        // One statement, split across two literals to fit the line.
+        // NOLINTNEXTLINE(bugprone-suspicious-missing-comma)
+        "select list(v order by p) = list_sort(list(v), 'DESC') from (values (2.0, 1), (1.0, 2)) "
+        "t(v, p)",
     };
     for (const char* sql : statements) {
         std::unique_ptr<duckdb::MaterializedQueryResult> result = connection.Query(sql);
-        ASSERT_FALSE(result->HasError()) << "DuckDB " << version << " rejected: " << sql
-                                         << " -> " << result->GetError();
+        ASSERT_FALSE(result->HasError())
+            << "DuckDB " << version << " rejected: " << sql << " -> " << result->GetError();
     }
     // A bound VALUES list, the shape the query CTEs use for the query R-groups.
     std::unique_ptr<duckdb::PreparedStatement> statement = connection.Prepare(
-        "with query(rule_smiles_id, position) as (values (cast(? as ubigint), 1), (cast(? as ubigint), 2)) "
+        "with query(rule_smiles_id, position) as (values (cast(? as ubigint), 1), (cast(? as "
+        "ubigint), 2)) "
         "select count(*) from query where rule_smiles_id > 0");
     ASSERT_FALSE(statement->HasError()) << "DuckDB " << version << ": " << statement->GetError();
     std::unique_ptr<duckdb::QueryResult> result =
@@ -308,7 +322,8 @@ namespace {
 std::filesystem::path TemporaryQueryDatabasePath() {
     static unsigned int counter = 0;
     const std::filesystem::path path = std::filesystem::temp_directory_path() /
-        ("oemmpa_series_query_" + std::to_string(::getpid()) + "_" + std::to_string(counter++) + ".duckdb");
+                                       ("mmpa_series_query_" + std::to_string(::getpid()) + "_" +
+                                        std::to_string(counter++) + ".duckdb");
     std::filesystem::remove(path);
     return path;
 }
@@ -328,9 +343,8 @@ struct InterleavingStore {
 // bonds to the core's FIRST atom exactly as in "Xc1ccc(" + core + ")cc1":
 // "c1ccccc1OC" is anisole like "Fc1ccc(OC)cc1", whereas "OCc1ccccc1" would be
 // benzyl alcohol and would never share the para constant "[*:1]c1ccc(cc1)OC".
-void add_para_series(Analyzer& analyzer, const std::string& core, const std::string& tag,
-                     double h, double f, double cl, double br, bool value_cl = true,
-                     bool add_cl = true) {
+void add_para_series(Analyzer& analyzer, const std::string& core, const std::string& tag, double h,
+                     double f, double cl, double br, bool value_cl = true, bool add_cl = true) {
     analyzer.AddMolecule("c1ccccc1" + core, tag + "-H");
     analyzer.AddMolecule("Fc1ccc(" + core + ")cc1", tag + "-F");
     if (add_cl) {
@@ -361,14 +375,14 @@ InterleavingStore MakeInterleavingStore() {
     fixture.path = TemporaryQueryDatabasePath();
     Analyzer analyzer;
     for (std::size_t i = 0; i < fixture.cores.size(); ++i) {
-        add_para_series(analyzer, fixture.cores[i], "s" + std::to_string(i + 1),
-                        3.0, 2.0, 1.0, fixture.bromine_values[i]);
+        add_para_series(analyzer, fixture.cores[i], "s" + std::to_string(i + 1), 3.0, 2.0, 1.0,
+                        fixture.bromine_values[i]);
     }
     add_para_series(analyzer, "OCC", "s6", 2.0, 3.0, 1.0, 2.5);
     add_para_series(analyzer, "C(F)(F)F", "s7", 3.0, 2.0, 1.0, 1.5, false);
     analyzer.Analyze();
     DuckDBStore store(fixture.path.string());
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
     return fixture;
 }
 
@@ -381,7 +395,8 @@ SubstituentRankingRequest HigherQuery() {
     return request;
 }
 
-const SubstituentRanking* FindCandidate(const SubstituentRankingResult& result, const std::string& smiles) {
+const SubstituentRanking* FindCandidate(const SubstituentRankingResult& result,
+                                        const std::string& smiles) {
     for (const SubstituentRanking& candidate : result.candidates) {
         if (candidate.variable_smiles == smiles) {
             return &candidate;
@@ -406,15 +421,19 @@ std::string RejectionMessage(const DuckDBStore& store, const SubstituentRankingR
 // writes for a guessed stereo variant, inserted directly so a small fixture can
 // hold some. Read as data, iodine copies bromine's value in every such series.
 void InsertGuessedIodineRows(DuckDBStore& store) {
-    store.Execute("insert into rule_smiles (id, smiles, num_heavies) select max(id) + 1, '[*:1]I', 1 from rule_smiles");
+    store.Execute(
+        "insert into rule_smiles (id, smiles, num_heavies) select max(id) + 1, '[*:1]I', 1 from "
+        "rule_smiles");
     store.Execute(
         "insert into series_member (id, series_id, rule_smiles_id, compound_id, enumeration_label) "
-        "select (select max(id) from series_member) + row_number() over (order by sm.series_id), sm.series_id, "
+        "select (select max(id) from series_member) + row_number() over (order by sm.series_id), "
+        "sm.series_id, "
         "(select id from rule_smiles where smiles = '[*:1]I'), sm.compound_id, 'constant-up' "
-        "from series_member sm join rule_smiles rs on rs.id = sm.rule_smiles_id where rs.smiles = '[*:1]Br'");
+        "from series_member sm join rule_smiles rs on rs.id = sm.rule_smiles_id where rs.smiles = "
+        "'[*:1]Br'");
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesRanking, InterleavingFixtureCountsSupportAndStrictWins) {
     const InterleavingStore fixture = MakeInterleavingStore();
@@ -432,7 +451,7 @@ TEST(SeriesRanking, InterleavingFixtureCountsSupportAndStrictWins) {
     EXPECT_EQ(bromine.variable_smiles, "[*:1]Br");
     EXPECT_EQ(bromine.heavy_atom_count, 1U);
     EXPECT_EQ(bromine.support, 5U);
-    EXPECT_EQ(bromine.wins, 1U);   // Only Br 4 beats H 3; the tie at 3 is not a win.
+    EXPECT_EQ(bromine.wins, 1U); // Only Br 4 beats H 3; the tie at 3 is not a win.
     EXPECT_DOUBLE_EQ(bromine.fraction, 0.2);
     std::filesystem::remove(fixture.path);
 }
@@ -459,7 +478,8 @@ TEST(SeriesRanking, LowerIsBetterReversesTheQueryAndTheWinTest) {
     SubstituentRankingRequest request;
     request.property_name = "act";
     request.direction = PropertyDirection::LOWER_IS_BETTER;
-    request.query_variable_smiles = {"[*:1][H]", "[*:1]F", "[*:1]Cl"};   // Given worst first on purpose.
+    request.query_variable_smiles = {"[*:1][H]", "[*:1]F",
+                                     "[*:1]Cl"}; // Given worst first on purpose.
     request.query_values = {3.0, 2.0, 1.0};
     request.support_ladder = {5U};
     const SubstituentRankingResult result = store.RankNextSubstituents(request);
@@ -467,7 +487,7 @@ TEST(SeriesRanking, LowerIsBetterReversesTheQueryAndTheWinTest) {
     EXPECT_EQ(result.matched_series, 5U);
     ASSERT_EQ(result.candidates.size(), 1U);
     EXPECT_EQ(result.candidates.front().support, 5U);
-    EXPECT_EQ(result.candidates.front().wins, 1U);   // Only Br 0.5 is below Cl 1.
+    EXPECT_EQ(result.candidates.front().wins, 1U); // Only Br 0.5 is below Cl 1.
     EXPECT_DOUBLE_EQ(result.candidates.front().fraction, 0.2);
     std::filesystem::remove(fixture.path);
 }
@@ -483,7 +503,7 @@ TEST(SeriesRanking, IdBasedQueryUsesMediansAndCountsReplicatesOnce) {
         analyzer.AddProperty("t-Br-dup", "act", 3.0);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     DuckDBStore store(path.string());
     std::uint64_t series_id = 0;
@@ -501,7 +521,7 @@ TEST(SeriesRanking, IdBasedQueryUsesMediansAndCountsReplicatesOnce) {
     const SubstituentRanking* bromine = FindCandidate(explicit_result, "[*:1]Br");
     ASSERT_NE(bromine, nullptr);
     EXPECT_EQ(bromine->support, 1U);
-    EXPECT_EQ(bromine->wins, 0U);   // Median 2 does not beat H 3.
+    EXPECT_EQ(bromine->wins, 0U); // Median 2 does not beat H 3.
 
     // The same series as an id-based query: its four valued members become the
     // query (Br median 2 sits between F 2 -- a tie!). The tie is rejected for ranking.
@@ -509,15 +529,16 @@ TEST(SeriesRanking, IdBasedQueryUsesMediansAndCountsReplicatesOnce) {
     by_id.property_name = "act";
     by_id.direction = PropertyDirection::HIGHER_IS_BETTER;
     by_id.query_series_id = series_id;
-    by_id.shorten = false;   // Pin D11 on the full query; shortening is tested elsewhere.
+    by_id.shorten = false; // Pin D11 on the full query; shortening is tested elsewhere.
     const std::string tie = RejectionMessage(store, by_id);
     EXPECT_NE(tie.find("tied"), std::string::npos) << tie;
 
     // Removing the tie by re-valuing F makes the id-based query legal: the query
     // is the whole series, so it matches only itself and offers no candidate.
-    store.AddMoleculeProperty(2, "act", 2.5);   // t-F is the second molecule added.
+    store.AddMoleculeProperty(2, "act", 2.5); // t-F is the second molecule added.
     const SubstituentRankingResult own = store.RankNextSubstituents(by_id);
-    EXPECT_EQ(own.query_used, (std::vector<std::string>{"[*:1][H]", "[*:1]F", "[*:1]Br", "[*:1]Cl"}));
+    EXPECT_EQ(own.query_used,
+              (std::vector<std::string>{"[*:1][H]", "[*:1]F", "[*:1]Br", "[*:1]Cl"}));
     EXPECT_EQ(own.matched_series, 1U);
     EXPECT_TRUE(own.candidates.empty());
     EXPECT_TRUE(own.dropped.empty());
@@ -539,7 +560,7 @@ TEST(SeriesRanking, TwoCutQueriesMeetOnlyTwoCutSeries) {
         analyzer.AddProperty("ether", "act", 1.0);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     DuckDBStore store(path.string());
     SubstituentRankingRequest request;
@@ -584,21 +605,22 @@ TEST(SeriesRanking, LadderFixtureShortensByPostingCountUnderTheDefaultLadder) {
         for (std::size_t i = 0; i < cores.size(); ++i) {
             add_para_series(analyzer, cores[i], "c" + std::to_string(i), 3.0, 2.0, 1.0, 2.5);
         }
-        add_para_series(analyzer, "C#N", "n", 3.0, 2.0, 0.0, 2.5, /*value_cl=*/false, /*add_cl=*/false);
+        add_para_series(analyzer, "C#N", "n", 3.0, 2.0, 0.0, 2.5, /*value_cl=*/false,
+                        /*add_cl=*/false);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     DuckDBStore store(path.string());
     ExpectParaSeries(store, {"C", "CC", "OC", "N", "C#N"});
-    SubstituentRankingRequest request = HigherQuery();   // Default ladder 20/10/5.
+    SubstituentRankingRequest request = HigherQuery(); // Default ladder 20/10/5.
     request.min_query_length = 2;
     const SubstituentRankingResult result = store.RankNextSubstituents(request);
     EXPECT_EQ(result.dropped, (std::vector<std::string>{"[*:1]Cl"}));
     EXPECT_EQ(result.query_used, (std::vector<std::string>{"[*:1][H]", "[*:1]F"}));
     EXPECT_EQ(result.matched_series, 5U);
     EXPECT_EQ(result.support_level, 5U);
-    ASSERT_EQ(result.candidates.size(), 1U);   // Cl (support 4) stays below the level.
+    ASSERT_EQ(result.candidates.size(), 1U); // Cl (support 4) stays below the level.
     EXPECT_EQ(result.candidates.front().variable_smiles, "[*:1]Br");
     EXPECT_EQ(result.candidates.front().support, 5U);
     EXPECT_EQ(result.candidates.front().wins, 0U);
@@ -634,16 +656,16 @@ TEST(SeriesRanking, RequestContractRejectsEveryDocumentedMistake) {
     EXPECT_NE(RejectionMessage(store, request).find("missing"), std::string::npos);
 
     request = HigherQuery();
-    request.query_series_id = 1;   // Both sources.
+    request.query_series_id = 1; // Both sources.
     EXPECT_NE(RejectionMessage(store, request).find("exactly one"), std::string::npos);
 
     request = HigherQuery();
     request.query_variable_smiles.clear();
-    request.query_values.clear();   // Neither source.
+    request.query_values.clear(); // Neither source.
     EXPECT_NE(RejectionMessage(store, request).find("exactly one"), std::string::npos);
 
     request = HigherQuery();
-    request.query_values.pop_back();   // Unequal vectors.
+    request.query_values.pop_back(); // Unequal vectors.
     EXPECT_NE(RejectionMessage(store, request).find("same length"), std::string::npos);
 
     request = HigherQuery();
@@ -656,19 +678,20 @@ TEST(SeriesRanking, RequestContractRejectsEveryDocumentedMistake) {
     EXPECT_NE(RejectionMessage(store, request).find("finite"), std::string::npos);
 
     request = HigherQuery();
-    request.query_values = {3.0, 2.0, 2.0};   // Tied values.
+    request.query_values = {3.0, 2.0, 2.0}; // Tied values.
     EXPECT_NE(RejectionMessage(store, request).find("tied"), std::string::npos);
 
     request = HigherQuery();
-    request.query_variable_smiles = {"[*:1][H]", "[H][*:1]", "[*:1]Cl"};   // Duplicate after canonicalisation.
+    request.query_variable_smiles = {"[*:1][H]", "[H][*:1]",
+                                     "[*:1]Cl"}; // Duplicate after canonicalisation.
     EXPECT_NE(RejectionMessage(store, request).find("duplicate"), std::string::npos);
 
     request = HigherQuery();
-    request.query_variable_smiles = {"[*:1][H]", "[*:1]F", "[*:1]C[*:2]"};   // Mixed label sets.
+    request.query_variable_smiles = {"[*:1][H]", "[*:1]F", "[*:1]C[*:2]"}; // Mixed label sets.
     EXPECT_NE(RejectionMessage(store, request).find("label"), std::string::npos);
 
     request = HigherQuery();
-    request.query_variable_smiles = {"[*:1][H]", "[*:1]F", "CCO"};   // Unlabelled.
+    request.query_variable_smiles = {"[*:1][H]", "[*:1]F", "CCO"}; // Unlabelled.
     EXPECT_NE(RejectionMessage(store, request).find("attachment label"), std::string::npos);
 
     request = HigherQuery();
@@ -742,7 +765,7 @@ TEST(SeriesRanking, UnknownRGroupNeverMatchesAndNonFiniteStoredValuesAreIgnored)
     const SubstituentRanking* bromine = FindCandidate(trimmed, "[*:1]Br");
     ASSERT_NE(bromine, nullptr);
     EXPECT_EQ(bromine->support, 4U);
-    EXPECT_EQ(bromine->wins, 0U);   // The only win (Br 4 in series 1) is gone.
+    EXPECT_EQ(bromine->wins, 0U); // The only win (Br 4 in series 1) is gone.
     std::filesystem::remove(fixture.path);
 }
 
@@ -765,10 +788,10 @@ std::filesystem::path MakeSelectionStore() {
         analyzer.AddProperty(tag + "-Cl", "act", 1.0);
         analyzer.AddProperty(tag + "-tBu", "act", 4.0);
     }
-    analyzer.AddMolecule("Brc1ccc(C)cc1", "sel-C-Br");   // Member without a value.
+    analyzer.AddMolecule("Brc1ccc(C)cc1", "sel-C-Br"); // Member without a value.
     analyzer.Analyze();
     DuckDBStore store(path.string());
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
     return path;
 }
 
@@ -782,7 +805,7 @@ SubstituentRankingRequest MethoxyQuery() {
     return request;
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesRankingSelection, MaxVariableHeavyAtomsRemovesCandidatesButExemptsQueryMembers) {
     const std::filesystem::path path = MakeSelectionStore();
@@ -797,11 +820,12 @@ TEST(SeriesRankingSelection, MaxVariableHeavyAtomsRemovesCandidatesButExemptsQue
     EXPECT_EQ(tbu->support, 2U);
     EXPECT_EQ(tbu->wins, 2U);
 
-    request.selection.max_variable_heavy_atoms = 1;   // Methoxy (2 heavies) is a query member: exempt.
+    request.selection.max_variable_heavy_atoms =
+        1; // Methoxy (2 heavies) is a query member: exempt.
     result = store.RankNextSubstituents(request);
     EXPECT_EQ(result.matched_series, 2U);
     EXPECT_TRUE(result.candidates.empty());
-    EXPECT_EQ(result.support_level, 1U);   // The last (only) level tried, since series matched.
+    EXPECT_EQ(result.support_level, 1U); // The last (only) level tried, since series matched.
 
     request.selection.max_variable_heavy_atoms = 4;
     EXPECT_NE(FindCandidate(store.RankNextSubstituents(request), "[*:1]C(C)(C)C"), nullptr);
@@ -827,11 +851,11 @@ TEST(SeriesRankingSelection, MinConstantHeavyAtomsAndMatchingCutCount) {
     const std::filesystem::path path = MakeSelectionStore();
     DuckDBStore store(path.string());
     SubstituentRankingRequest request = MethoxyQuery();
-    request.selection.min_constant_heavy_atoms = 8;   // The toluene-based constant has 7.
+    request.selection.min_constant_heavy_atoms = 8; // The toluene-based constant has 7.
     SubstituentRankingResult result = store.RankNextSubstituents(request);
     EXPECT_EQ(result.matched_series, 1U);
     request.selection.min_constant_heavy_atoms = 0;
-    request.selection.cut_count = 1;   // Equal to the query's cut count: accepted.
+    request.selection.cut_count = 1; // Equal to the query's cut count: accepted.
     EXPECT_EQ(store.RankNextSubstituents(request).matched_series, 2U);
     std::filesystem::remove(path);
 }
@@ -852,7 +876,7 @@ TEST(SeriesRankingSelection, MemberBoundIsAppliedBeforeTheLengthTest) {
     EXPECT_EQ(store.RankNextSubstituents(request).matched_series, 2U);
     request.selection.min_series_length = 4;
     EXPECT_EQ(store.RankNextSubstituents(request).matched_series, 0U);
-    request.selection.min_series_length = 3;   // H, OMe (exempt), Cl survive: exactly the floor.
+    request.selection.min_series_length = 3; // H, OMe (exempt), Cl survive: exactly the floor.
     EXPECT_EQ(store.RankNextSubstituents(request).matched_series, 2U);
     std::filesystem::remove(path);
 }
@@ -920,15 +944,15 @@ std::filesystem::path MakeOrderingStore() {
         analyzer.AddProperty(tag + "-Et", "act", 4.0);
         analyzer.AddProperty(tag + "-OMe", "act", methoxy_values[i]);
     }
-    analyzer.AddMolecule("Nc1ccc(C#N)cc1", "o1-N");   // Amino exists in the first series only.
+    analyzer.AddMolecule("Nc1ccc(C#N)cc1", "o1-N"); // Amino exists in the first series only.
     analyzer.AddProperty("o1-N", "act", 4.0);
     analyzer.Analyze();
     DuckDBStore store(path.string());
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
     return path;
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesRankingOrder, CandidatesFollowFractionSupportHeavyAtomsThenSmiles) {
     const std::filesystem::path path = MakeOrderingStore();
@@ -952,11 +976,8 @@ TEST(SeriesRankingOrder, CandidatesFollowFractionSupportHeavyAtomsThenSmiles) {
         double fraction;
     };
     const std::vector<Expected> expected = {
-        {"[*:1]Br", 1U, 2U, 2U, 1.0},
-        {"[*:1]I", 1U, 2U, 2U, 1.0},
-        {"[*:1]CC", 2U, 2U, 2U, 1.0},
-        {"[*:1]N", 1U, 1U, 1U, 1.0},
-        {"[*:1]OC", 2U, 1U, 2U, 0.5},
+        {"[*:1]Br", 1U, 2U, 2U, 1.0}, {"[*:1]I", 1U, 2U, 2U, 1.0},  {"[*:1]CC", 2U, 2U, 2U, 1.0},
+        {"[*:1]N", 1U, 1U, 1U, 1.0},  {"[*:1]OC", 2U, 1U, 2U, 0.5},
     };
     ASSERT_EQ(result.candidates.size(), expected.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
@@ -976,6 +997,7 @@ TEST(SeriesRankingOrder, CandidatesFollowFractionSupportHeavyAtomsThenSmiles) {
     EXPECT_EQ(level_two.support_level, 2U);
     EXPECT_EQ(FindCandidate(level_two, "[*:1]N"), nullptr);
     std::vector<std::string> reported;
+    reported.reserve(level_two.candidates.size());
     for (const SubstituentRanking& candidate : level_two.candidates) {
         reported.push_back(candidate.variable_smiles);
     }
@@ -994,7 +1016,7 @@ TEST(SeriesRankingShortening, IdBasedQueryNeverRecommendsAMemberItDropped) {
         add_para_series(analyzer, "C", "t", 3.0, 2.0, 1.0, 2.5);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     DuckDBStore store(path.string());
     std::uint64_t series_id = 0;
@@ -1014,8 +1036,8 @@ TEST(SeriesRankingShortening, IdBasedQueryNeverRecommendsAMemberItDropped) {
     request.min_query_length = 2;
     const SubstituentRankingResult result = store.RankNextSubstituents(request);
     EXPECT_TRUE(result.candidates.empty());
-    EXPECT_EQ(result.matched_series, 1U);   // The query's own series still matches.
-    EXPECT_EQ(result.support_level, 1U);    // The last level tried, since a series matched.
+    EXPECT_EQ(result.matched_series, 1U); // The query's own series still matches.
+    EXPECT_EQ(result.support_level, 1U);  // The last level tried, since a series matched.
     EXPECT_EQ(result.dropped, (std::vector<std::string>{"[*:1]Br", "[*:1]Cl"}));
     EXPECT_EQ(result.query_used, (std::vector<std::string>{"[*:1][H]", "[*:1]F"}));
     for (const std::string& dropped : result.dropped) {
@@ -1037,7 +1059,7 @@ TEST(SeriesRankingShortening, ExplicitQueryNeverRecommendsAMemberItDropped) {
         add_para_series(analyzer, "CC", "e2", 3.0, 2.0, 4.0, 3.5);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     DuckDBStore store(path.string());
     ExpectParaSeries(store, {"C", "CC"});
@@ -1054,7 +1076,7 @@ TEST(SeriesRankingShortening, ExplicitQueryNeverRecommendsAMemberItDropped) {
     const SubstituentRanking& bromine = result.candidates.front();
     EXPECT_EQ(bromine.variable_smiles, "[*:1]Br");
     EXPECT_EQ(bromine.support, 2U);
-    EXPECT_EQ(bromine.wins, 2U);   // Br 3.5 beats H 3 in both series.
+    EXPECT_EQ(bromine.wins, 2U); // Br 3.5 beats H 3 in both series.
     std::filesystem::remove(path);
 }
 
@@ -1066,7 +1088,7 @@ TEST(SeriesRankingEvidence, RowsCoverEveryMatchedSeriesQueryFirstThenReportedCan
     EXPECT_TRUE(store.RankNextSubstituents(request).evidence.empty());
     request.include_evidence = true;
     const SubstituentRankingResult result = store.RankNextSubstituents(request);
-    ASSERT_EQ(result.evidence.size(), 20U);   // 5 series x (3 query rows + 1 candidate row).
+    ASSERT_EQ(result.evidence.size(), 20U); // 5 series x (3 query rows + 1 candidate row).
     unsigned int wins = 0;
     for (std::size_t i = 0; i < result.evidence.size(); i += 4) {
         const SubstituentRankingEvidence& h = result.evidence[i];
@@ -1079,7 +1101,7 @@ TEST(SeriesRankingEvidence, RowsCoverEveryMatchedSeriesQueryFirstThenReportedCan
             EXPECT_NE(row->constant_smiles.find("c1ccc("), std::string::npos);
         }
         if (i >= 4) {
-            EXPECT_GT(h.series_id, result.evidence[i - 4].series_id);   // Ordered by series id.
+            EXPECT_GT(h.series_id, result.evidence[i - 4].series_id); // Ordered by series id.
         }
         EXPECT_EQ(h.role, "query");
         EXPECT_EQ(h.position, 1U);
@@ -1139,6 +1161,7 @@ TEST(SeriesRankingEvidence, CandidatesBelowTheSupportLevelDoNotAppear) {
     EXPECT_EQ(result.matched_series, 2U);
     const std::vector<std::string> expected_smiles = {"[*:1]Br", "[*:1]I", "[*:1]CC", "[*:1]OC"};
     std::vector<std::string> reported_smiles;
+    reported_smiles.reserve(result.candidates.size());
     for (const SubstituentRanking& candidate : result.candidates) {
         reported_smiles.push_back(candidate.variable_smiles);
     }
@@ -1157,7 +1180,8 @@ TEST(SeriesRankingEvidence, CandidatesBelowTheSupportLevelDoNotAppear) {
     }
 
     // Total rows: 2 matched series * (3 query members + 4 reported candidates) = 14.
-    const std::size_t expected_total = result.matched_series * (result.query_used.size() + expected_smiles.size());
+    const std::size_t expected_total =
+        result.matched_series * (result.query_used.size() + expected_smiles.size());
     ASSERT_EQ(result.evidence.size(), expected_total);
 
     // Per-series grouping: query rows (positions 1, 2, 3) then candidate rows (SMILES order).
@@ -1174,9 +1198,12 @@ TEST(SeriesRankingEvidence, CandidatesBelowTheSupportLevelDoNotAppear) {
             EXPECT_EQ(cand_row.series_id, series_id);
             EXPECT_EQ(cand_row.role, "candidate");
         }
-        EXPECT_LT(result.evidence[series_start + 3].variable_smiles, result.evidence[series_start + 4].variable_smiles);
-        EXPECT_LT(result.evidence[series_start + 4].variable_smiles, result.evidence[series_start + 5].variable_smiles);
-        EXPECT_LT(result.evidence[series_start + 5].variable_smiles, result.evidence[series_start + 6].variable_smiles);
+        EXPECT_LT(result.evidence[series_start + 3].variable_smiles,
+                  result.evidence[series_start + 4].variable_smiles);
+        EXPECT_LT(result.evidence[series_start + 4].variable_smiles,
+                  result.evidence[series_start + 5].variable_smiles);
+        EXPECT_LT(result.evidence[series_start + 5].variable_smiles,
+                  result.evidence[series_start + 6].variable_smiles);
     }
 
     // Win flag: candidate.value > best_query_value (3.0) for HIGHER_IS_BETTER.
@@ -1189,7 +1216,7 @@ TEST(SeriesRankingEvidence, CandidatesBelowTheSupportLevelDoNotAppear) {
             ++wins;
         }
     }
-    EXPECT_EQ(wins, 7U);   // 4 in series 1, 3 in series 2.
+    EXPECT_EQ(wins, 7U); // 4 in series 1, 3 in series 2.
     std::filesystem::remove(path);
 }
 
@@ -1203,7 +1230,7 @@ TEST(SeriesRankingEvidence, IdBasedShorteningWithNoCandidateShowsOnlyShortenedQu
         add_para_series(analyzer, "C", "t", 3.0, 2.0, 1.0, 2.5);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         for (const Series& entry : store.GetSeries()) {
             if (entry.GetConstantSmiles() == "[*:1]c1ccc(cc1)C") {
                 series_id = entry.GetSeriesId();
@@ -1250,7 +1277,7 @@ TEST(SeriesRankingEvidence, ExplicitShorteningWithCandidateShowsQueryThenCandida
         add_para_series(analyzer, "CC", "e2", 3.0, 2.0, 4.0, 3.5);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     DuckDBStore store(path.string());
     SubstituentRankingRequest request = HigherQuery();
@@ -1265,8 +1292,9 @@ TEST(SeriesRankingEvidence, ExplicitShorteningWithCandidateShowsQueryThenCandida
     ASSERT_EQ(result.evidence.size(), expected_rows);
     for (const SubstituentRankingEvidence& row : result.evidence) {
         if (row.role == "query") {
-            EXPECT_NE(std::find(result.query_used.begin(), result.query_used.end(),
-                row.variable_smiles), result.query_used.end());
+            EXPECT_NE(
+                std::find(result.query_used.begin(), result.query_used.end(), row.variable_smiles),
+                result.query_used.end());
             EXPECT_NE(row.variable_smiles, "[*:1]Cl");
         } else {
             EXPECT_EQ(row.role, "candidate");
@@ -1294,7 +1322,7 @@ namespace {
 // and realizes F twice (values 2 and 2.5); a bibenzyl pair provides two-cut series.
 struct SimilarityStore {
     std::filesystem::path path;
-    std::map<std::string, std::uint64_t> series_ids;   // core constant -> id
+    std::map<std::string, std::uint64_t> series_ids; // core constant -> id
 };
 
 SimilarityStore MakeSimilarityStore() {
@@ -1317,7 +1345,7 @@ SimilarityStore MakeSimilarityStore() {
     analyzer.AddProperty("L-propane", "act", 2.0);
     analyzer.Analyze();
     DuckDBStore store(fixture.path.string());
-    analyzer.SaveTo(store);
+    store.SaveAnalyzer(analyzer);
     ExpectParaSeries(store, {"C", "CC", "OC", "N", "C#N"});
     for (const Series& entry : store.GetSeries()) {
         fixture.series_ids[entry.GetConstantSmiles()] = entry.GetSeriesId();
@@ -1342,7 +1370,7 @@ const SeriesSimilarity* FindMatch(const SeriesSimilarityResult& result, std::uin
     return nullptr;
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesSimilarity, MeasuresAndOrderMatchTheSpecFixture) {
     const SimilarityStore fixture = MakeSimilarityStore();
@@ -1356,7 +1384,7 @@ TEST(SeriesSimilarity, MeasuresAndOrderMatchTheSpecFixture) {
     const SeriesSimilarityResult result = store.FindSimilarSeries(SimilarityQuery());
     EXPECT_EQ(result.query_size, 3U);
     ASSERT_EQ(result.matches.size(), 4U);
-    EXPECT_EQ(FindMatch(result, e), nullptr);   // Overlap 2 (F counted once) stays below 3.
+    EXPECT_EQ(FindMatch(result, e), nullptr); // Overlap 2 (F counted once) stays below 3.
     for (const SeriesSimilarity& match : result.matches) {
         EXPECT_EQ(match.cut_count, 1U);
         EXPECT_EQ(match.overlap, 3U);
@@ -1372,7 +1400,7 @@ TEST(SeriesSimilarity, MeasuresAndOrderMatchTheSpecFixture) {
     EXPECT_DOUBLE_EQ(result.matches[0].spearman, 1.0);
     EXPECT_DOUBLE_EQ(result.matches[1].spearman, 1.0);
     EXPECT_DOUBLE_EQ(FindMatch(result, a)->centred_rmsd, 0.0);
-    EXPECT_DOUBLE_EQ(FindMatch(result, b)->centred_rmsd, 0.0);   // Centring removes the offset.
+    EXPECT_DOUBLE_EQ(FindMatch(result, b)->centred_rmsd, 0.0); // Centring removes the offset.
     EXPECT_DOUBLE_EQ(FindMatch(result, c)->spearman, -1.0);
     EXPECT_NEAR(FindMatch(result, c)->centred_rmsd, std::sqrt(8.0 / 3.0), 1e-12);
     EXPECT_FALSE(FindMatch(result, d)->has_spearman);
@@ -1395,17 +1423,17 @@ TEST(SeriesSimilarity, CentredRmsdOrderTopAndEvidenceAfterTop) {
     ASSERT_EQ(result.matches.size(), 4U);
     EXPECT_EQ(result.matches[0].series_id, std::min(a, b));
     EXPECT_EQ(result.matches[1].series_id, std::max(a, b));
-    EXPECT_EQ(result.matches[2].series_id, d);   // 0.816 before 1.633.
+    EXPECT_EQ(result.matches[2].series_id, d); // 0.816 before 1.633.
     EXPECT_EQ(result.matches[3].series_id, c);
 
     request.top = 2;
     request.include_evidence = true;
     result = store.FindSimilarSeries(request);
     ASSERT_EQ(result.matches.size(), 2U);
-    ASSERT_EQ(result.evidence.size(), 6U);   // Evidence is collected after top.
+    ASSERT_EQ(result.evidence.size(), 6U); // Evidence is collected after top.
     EXPECT_EQ(result.evidence[0].series_id, std::min(a, b));
     EXPECT_EQ(result.evidence[3].series_id, std::max(a, b));
-    EXPECT_EQ(result.evidence[0].variable_smiles, "[*:1]Cl");   // Ordered by SMILES within a series.
+    EXPECT_EQ(result.evidence[0].variable_smiles, "[*:1]Cl"); // Ordered by SMILES within a series.
     EXPECT_EQ(result.evidence[1].variable_smiles, "[*:1]F");
     EXPECT_EQ(result.evidence[2].variable_smiles, "[*:1][H]");
     EXPECT_DOUBLE_EQ(result.evidence[2].query_value, 3.0);
@@ -1428,14 +1456,14 @@ TEST(SeriesSimilarity, EvidenceIsOrderedBySeriesIdNotByMatchRank) {
     // Without this the two orders would coincide and the test would prove nothing.
     ASSERT_GT(c, d);
 
-    SeriesSimilarityRequest request = SimilarityQuery();   // Spearman, the default measure.
+    SeriesSimilarityRequest request = SimilarityQuery(); // Spearman, the default measure.
     request.top = 0;
     request.include_evidence = true;
     const SeriesSimilarityResult result = store.FindSimilarSeries(request);
     ASSERT_EQ(result.matches.size(), 4U);
     EXPECT_EQ(result.matches[0].series_id, std::min(a, b));
     EXPECT_EQ(result.matches[1].series_id, std::max(a, b));
-    EXPECT_EQ(result.matches[2].series_id, c);   // -1 still beats an undefined correlation.
+    EXPECT_EQ(result.matches[2].series_id, c); // -1 still beats an undefined correlation.
     EXPECT_EQ(result.matches[3].series_id, d);
 
     ASSERT_EQ(result.evidence.size(), 12U);
@@ -1465,13 +1493,13 @@ TEST(SeriesSimilarity, IdBasedQueryExcludesItselfAndOverlapCountsDistinctRGroups
     const std::uint64_t a = fixture.series_ids.at("[*:1]c1ccc(cc1)C");
     SeriesSimilarityRequest request;
     request.property_name = "act";
-    request.query_series_id = a;   // Members H 3, F 2, Cl 1, Br 9: query_size 4.
+    request.query_series_id = a; // Members H 3, F 2, Cl 1, Br 9: query_size 4.
     const SeriesSimilarityResult result = store.FindSimilarSeries(request);
     EXPECT_EQ(result.query_size, 4U);
     EXPECT_EQ(FindMatch(result, a), nullptr);
     ASSERT_EQ(result.matches.size(), 3U);
     for (const SeriesSimilarity& match : result.matches) {
-        EXPECT_EQ(match.overlap, 4U);   // Br (9 everywhere) is shared too.
+        EXPECT_EQ(match.overlap, 4U); // Br (9 everywhere) is shared too.
     }
     // A min_overlap above the query's valued size is not an error: empty result, query_size kept.
     request.min_overlap = 5;
@@ -1490,7 +1518,7 @@ TEST(SeriesSimilarity, SelectionBoundsApplyBeforeTheOverlapTest) {
     request.query_values = {3.0, 2.0, 1.0};
     EXPECT_EQ(store.FindSimilarSeries(request).matches.size(), 2U);
 
-    request.selection.max_variable_heavy_atoms = 1;   // Methoxy leaves the shared set: overlap 2.
+    request.selection.max_variable_heavy_atoms = 1; // Methoxy leaves the shared set: overlap 2.
     EXPECT_TRUE(store.FindSimilarSeries(request).matches.empty());
     request.min_overlap = 2;
     SeriesSimilarityResult trimmed = store.FindSimilarSeries(request);
@@ -1501,7 +1529,7 @@ TEST(SeriesSimilarity, SelectionBoundsApplyBeforeTheOverlapTest) {
     request.property_name = "act";
     request.query_variable_smiles = {"[*:1][H]", "[*:1]OC", "[*:1]Cl"};
     request.query_values = {3.0, 2.0, 1.0};
-    request.selection.min_series_length = 5;   // Neither core has five VALUED members.
+    request.selection.min_series_length = 5; // Neither core has five VALUED members.
     EXPECT_TRUE(store.FindSimilarSeries(request).matches.empty());
     request.selection.min_series_length = 4;
     EXPECT_EQ(store.FindSimilarSeries(request).matches.size(), 2U);
@@ -1542,7 +1570,8 @@ TEST(SeriesSimilarity, MemberBoundIsAppliedBeforeTheLengthTest) {
     ASSERT_EQ(bounded.matches.size(), 2U);
     EXPECT_EQ(bounded.matches.front().overlap, 2U);
     request.selection.max_variable_heavy_atoms = 0;
-    request.selection.min_series_length = 3;   // Without the bound the floor is met by all four valued members.
+    request.selection.min_series_length =
+        3; // Without the bound the floor is met by all four valued members.
     EXPECT_EQ(store.FindSimilarSeries(request).matches.size(), 2U);
     std::filesystem::remove(path);
 }
@@ -1565,7 +1594,7 @@ TEST(SeriesSimilarity, RequestContract) {
     EXPECT_NE(rejection(request).find("min_overlap"), std::string::npos);
 
     request = SimilarityQuery();
-    request.query_values = {3.0, 2.0, 2.0};   // Ties are allowed for similarity.
+    request.query_values = {3.0, 2.0, 2.0}; // Ties are allowed for similarity.
     EXPECT_NO_THROW(store.FindSimilarSeries(request));
 
     request = SimilarityQuery();
@@ -1603,7 +1632,7 @@ TEST(SeriesSimilarity, RequestContractRejectsAnUnknownMeasure) {
     // The comparator treats everything that is not SPEARMAN as the centred RMSD, so a
     // value outside the enum would silently sort by a measure the caller never chose.
     SeriesSimilarityRequest request = SimilarityQuery();
-    request.measure = static_cast<OEMMPA::SimilarityMeasure>(2);
+    request.measure = static_cast<mmpa::SimilarityMeasure>(2);
     try {
         store.FindSimilarSeries(request);
         ADD_FAILURE() << "expected the request to be rejected";
@@ -1620,21 +1649,23 @@ TEST(SeriesVariantRows, RankingAndSimilarityReadGuessedRowsOnlyWithTheFlag) {
     const InterleavingStore fixture = MakeInterleavingStore();
     DuckDBStore store(fixture.path.string());
     const auto ranking_digest = [](const SubstituentRankingResult& result) {
-        std::string digest = std::to_string(result.matched_series) + "/" + std::to_string(result.support_level);
+        std::string digest =
+            std::to_string(result.matched_series) + "/" + std::to_string(result.support_level);
         for (const std::string& smiles : result.query_used) {
             digest += "|q:" + smiles;
         }
         for (const SubstituentRanking& candidate : result.candidates) {
-            digest += "|" + candidate.variable_smiles + ":" + std::to_string(candidate.support) + ":" +
-                std::to_string(candidate.wins);
+            digest += "|" + candidate.variable_smiles + ":" + std::to_string(candidate.support) +
+                      ":" + std::to_string(candidate.wins);
         }
         return digest;
     };
     const auto similarity_digest = [](const SeriesSimilarityResult& result) {
         std::string digest = std::to_string(result.query_size);
         for (const SeriesSimilarity& match : result.matches) {
-            digest += "|" + std::to_string(match.series_id) + ":" + std::to_string(match.overlap) + ":" +
-                std::to_string(match.spearman) + ":" + std::to_string(match.centred_rmsd);
+            digest += "|" + std::to_string(match.series_id) + ":" + std::to_string(match.overlap) +
+                      ":" + std::to_string(match.spearman) + ":" +
+                      std::to_string(match.centred_rmsd);
         }
         return digest;
     };
@@ -1668,7 +1699,8 @@ TEST(SeriesVariantRows, RankingAndSimilarityReadGuessedRowsOnlyWithTheFlag) {
     std::size_t iodine_rows = 0;
     for (const Series& entry : store.GetSeries(include)) {
         for (const SeriesMember& member : entry.GetMembers()) {
-            iodine_rows += member.GetVariableSmiles() == "[*:1]I" ? member.GetMoleculeIds().size() : 0U;
+            iodine_rows +=
+                member.GetVariableSmiles() == "[*:1]I" ? member.GetMoleculeIds().size() : 0U;
         }
     }
     ASSERT_GE(iodine_rows, 5U);
@@ -1676,7 +1708,8 @@ TEST(SeriesVariantRows, RankingAndSimilarityReadGuessedRowsOnlyWithTheFlag) {
     // Without the flag nothing changes.
     EXPECT_EQ(ranking_digest(store.RankNextSubstituents(explicit_query)), explicit_before);
     EXPECT_EQ(ranking_digest(store.RankNextSubstituents(by_id)), by_id_before);
-    EXPECT_EQ(similarity_digest(store.FindSimilarSeries(similar)), similarity_digest(similar_before));
+    EXPECT_EQ(similarity_digest(store.FindSimilarSeries(similar)),
+              similarity_digest(similar_before));
     EXPECT_EQ(store.GetSeries(), series_before);
 
     // With it, iodine is a member of every series holding bromine (seams spec 5.4, 9.1).
@@ -1689,7 +1722,8 @@ TEST(SeriesVariantRows, RankingAndSimilarityReadGuessedRowsOnlyWithTheFlag) {
     // The id query now holds iodine 4 beside bromine 4, a tie the ranking refuses.
     SubstituentRankingRequest by_id_variants = by_id;
     by_id_variants.selection.include_up_enumerated = true;
-    EXPECT_NE(RejectionMessage(store, by_id_variants).find("tied ranking query values: [*:1]Br and [*:1]I"),
+    EXPECT_NE(RejectionMessage(store, by_id_variants)
+                  .find("tied ranking query values: [*:1]Br and [*:1]I"),
               std::string::npos);
     // Similarity: the query gains iodine, and every candidate shares it.
     SeriesSimilarityRequest similar_variants = similar;
@@ -1743,22 +1777,24 @@ namespace {
 // compounds.
 struct PooledStore {
     std::filesystem::path path;
-    std::map<std::string, std::uint64_t> series_ids;   // Constant SMILES -> series id.
-    std::uint64_t aryl = 0;                            // Radius-1 fingerprint id of the aryl constants.
-    std::uint64_t methylene = 0;                       // Radius-1 fingerprint id of the two methylene constants.
+    std::map<std::string, std::uint64_t> series_ids; // Constant SMILES -> series id.
+    std::uint64_t aryl = 0;      // Radius-1 fingerprint id of the aryl constants.
+    std::uint64_t methylene = 0; // Radius-1 fingerprint id of the two methylene constants.
     std::string aryl_smarts;
     std::string methylene_smarts;
 };
 
 // The fingerprint id a stored constant has at a radius, read on a connection of
 // its own; the store that wrote the file must be closed.
-std::uint64_t EnvironmentId(const std::filesystem::path& path, const std::string& constant, int radius) {
+std::uint64_t EnvironmentId(const std::filesystem::path& path, const std::string& constant,
+                            int radius) {
     duckdb::DuckDB database(path.string());
     duckdb::Connection connection(database);
     std::unique_ptr<duckdb::MaterializedQueryResult> result = connection.Query(
         "select ce.environment_fingerprint_id from constant_environment ce "
         "join constant_smiles c on c.id = ce.constant_id "
-        "where c.smiles = '" + constant + "' and ce.radius = " + std::to_string(radius));
+        "where c.smiles = '" +
+        constant + "' and ce.radius = " + std::to_string(radius));
     EXPECT_FALSE(result->HasError()) << result->GetError();
     EXPECT_EQ(result->RowCount(), 1U) << constant << " at radius " << radius;
     return result->RowCount() == 1U ? result->GetValue(0, 0).GetValue<std::uint64_t>() : 0U;
@@ -1771,7 +1807,8 @@ std::string FingerprintSmarts(const std::filesystem::path& path, std::uint64_t i
         "select smarts from environment_fingerprint where id = " + std::to_string(id));
     EXPECT_FALSE(result->HasError()) << result->GetError();
     EXPECT_EQ(result->RowCount(), 1U) << id;
-    return result->RowCount() == 1U ? result->GetValue(0, 0).GetValue<std::string>() : std::string();
+    return result->RowCount() == 1U ? result->GetValue(0, 0).GetValue<std::string>()
+                                    : std::string();
 }
 
 PooledStore MakePooledStore() {
@@ -1780,10 +1817,12 @@ PooledStore MakePooledStore() {
     {
         Analyzer analyzer;
         const std::vector<std::tuple<std::string, std::string, double>> compounds = {
-            {"c1ccccc1C", "A-H", 3.0},       {"Fc1ccc(C)cc1", "A-F", 2.0},  {"Clc1ccc(C)cc1", "A-Cl", 1.0},
-            {"Brc1ccc(C)cc1", "A-Br", 4.0},  {"c1ccccc1CC", "B-H", 5.0},    {"Fc1ccc(CC)cc1", "B-F", 1.0},
-            {"Clc1ccc(CC)cc1", "B-Cl", 0.5}, {"CC(C)(C)C", "N-H", 1.0},     {"FCC(C)(C)C", "N-F", 2.0},
-            {"ClCC(C)(C)C", "N-Cl", 3.0},    {"Cc1ccccc1F", "O-F", 7.0},
+            {"c1ccccc1C", "A-H", 3.0},       {"Fc1ccc(C)cc1", "A-F", 2.0},
+            {"Clc1ccc(C)cc1", "A-Cl", 1.0},  {"Brc1ccc(C)cc1", "A-Br", 4.0},
+            {"c1ccccc1CC", "B-H", 5.0},      {"Fc1ccc(CC)cc1", "B-F", 1.0},
+            {"Clc1ccc(CC)cc1", "B-Cl", 0.5}, {"CC(C)(C)C", "N-H", 1.0},
+            {"FCC(C)(C)C", "N-F", 2.0},      {"ClCC(C)(C)C", "N-Cl", 3.0},
+            {"Cc1ccccc1F", "O-F", 7.0},
         };
         for (const auto& [smiles, name, value] : compounds) {
             analyzer.AddMolecule(smiles, name);
@@ -1791,7 +1830,7 @@ PooledStore MakePooledStore() {
         }
         analyzer.Analyze();
         DuckDBStore store(fixture.path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
         for (const Series& entry : store.GetSeries()) {
             fixture.series_ids[entry.GetConstantSmiles()] = entry.GetSeriesId();
         }
@@ -1808,7 +1847,8 @@ PooledStore MakePooledStore() {
     }
     EXPECT_EQ(EnvironmentId(fixture.path, "[*:1]CC", 1), fixture.methylene);
     EXPECT_NE(fixture.aryl, fixture.methylene);
-    EXPECT_NE(EnvironmentId(fixture.path, "[*:1]c1ccc(cc1)C", 5), EnvironmentId(fixture.path, "[*:1]c1ccc(cc1)CC", 5));
+    EXPECT_NE(EnvironmentId(fixture.path, "[*:1]c1ccc(cc1)C", 5),
+              EnvironmentId(fixture.path, "[*:1]c1ccc(cc1)CC", 5));
     return fixture;
 }
 
@@ -1817,14 +1857,18 @@ PooledStore MakePooledStore() {
 // composite identity). Two statements, each committed on its own.
 void GiveTheTwoCutConstantTheArylFingerprint(const PooledStore& fixture) {
     DuckDBStore store(fixture.path.string());
-    store.Execute("delete from constant_environment where radius = 1 and constant_id = "
-                  "(select id from constant_smiles where smiles = '[*:1]C.[*:2]F')");
-    store.Execute("insert into constant_environment (constant_id, radius, environment_fingerprint_id) "
-                  "select id, 1, " + std::to_string(fixture.aryl) + " from constant_smiles "
-                  "where smiles = '[*:1]C.[*:2]F'");
+    store.Execute(
+        "delete from constant_environment where radius = 1 and constant_id = "
+        "(select id from constant_smiles where smiles = '[*:1]C.[*:2]F')");
+    store.Execute(
+        "insert into constant_environment (constant_id, radius, environment_fingerprint_id) "
+        "select id, 1, " +
+        std::to_string(fixture.aryl) +
+        " from constant_smiles "
+        "where smiles = '[*:1]C.[*:2]F'");
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesQueryRadius, EveryRequestRejectsARadiusOutsideMinusOneToFive) {
     const PooledStore fixture = MakePooledStore();
@@ -1833,7 +1877,8 @@ TEST(SeriesQueryRadius, EveryRequestRejectsARadiusOutsideMinusOneToFive) {
         SubstituentRankingRequest ranking = HigherQuery();
         ranking.environment_radius = radius;
         EXPECT_EQ(RejectionMessage(store, ranking),
-                  "invalid series query: environment_radius must be -1 or between 0 and 5") << radius;
+                  "invalid series query: environment_radius must be -1 or between 0 and 5")
+            << radius;
         SeriesSimilarityRequest similarity = SimilarityQuery();
         similarity.environment_radius = radius;
         try {
@@ -1886,7 +1931,8 @@ TEST(PooledSimilarity, ScaffoldsSharingARadiusOneFingerprintPoolIntoOneProfile) 
 
     // Evidence names the profile by fingerprint, ordered by fingerprint id then SMILES.
     ASSERT_EQ(result.evidence.size(), 6U);
-    EXPECT_LT(result.evidence.front().environment_fingerprint_id, result.evidence.back().environment_fingerprint_id);
+    EXPECT_LT(result.evidence.front().environment_fingerprint_id,
+              result.evidence.back().environment_fingerprint_id);
     std::vector<std::pair<std::string, double>> aryl_values;
     for (const SeriesSimilarityEvidence& row : result.evidence) {
         EXPECT_EQ(row.series_id, 0U);
@@ -1898,7 +1944,7 @@ TEST(PooledSimilarity, ScaffoldsSharingARadiusOneFingerprintPoolIntoOneProfile) 
     // Toluene reaches the hydrogen cell through two pooled series and counts once:
     // median(3, 5) = 4.0, where counting it twice would give median(3, 3, 5) = 3.0.
     EXPECT_EQ(aryl_values, (std::vector<std::pair<std::string, double>>{
-        {"[*:1]Cl", 0.75}, {"[*:1]F", 2.0}, {"[*:1][H]", 4.0}}));
+                               {"[*:1]Cl", 0.75}, {"[*:1]F", 2.0}, {"[*:1][H]", 4.0}}));
 
     // The same query on stored series: three series, each named by its constant.
     request.environment_radius = -1;
@@ -1995,8 +2041,9 @@ TEST(PooledQueryById, UsesItsProfileRejectsTiesAndExcludesItself) {
     ranking.support_ladder = {1U};
     EXPECT_NO_THROW(store.RankNextSubstituents(ranking));
     ranking.environment_radius = 1;
-    EXPECT_NE(RejectionMessage(store, ranking).find("tied ranking query values: [*:1]Br and [*:1][H]"),
-              std::string::npos);
+    EXPECT_NE(
+        RejectionMessage(store, ranking).find("tied ranking query values: [*:1]Br and [*:1][H]"),
+        std::string::npos);
 
     // Similarity by the tolyl series queries the whole aryl profile (six valued
     // R-groups) and leaves that profile out; methylene shares Cl, F and H with it.
@@ -2017,7 +2064,8 @@ TEST(PooledQueryById, UsesItsProfileRejectsTiesAndExcludesItself) {
     // id query excluded.
     SeriesSimilarityRequest explicit_query;
     explicit_query.property_name = "act";
-    explicit_query.query_variable_smiles = {"[*:1]Br", "[*:1]C", "[*:1]CC", "[*:1]Cl", "[*:1]F", "[*:1][H]"};
+    explicit_query.query_variable_smiles = {"[*:1]Br", "[*:1]C", "[*:1]CC",
+                                            "[*:1]Cl", "[*:1]F", "[*:1][H]"};
     explicit_query.query_values = {4.0, 2.0, 1.0, 0.75, 2.0, 4.0};
     explicit_query.environment_radius = 1;
     const SeriesSimilarityResult explicit_result = store.FindSimilarSeries(explicit_query);
@@ -2042,6 +2090,7 @@ TEST(PooledProfiles, ConstantFloorExcludesASeriesBeforeItJoinsTheProfile) {
     ASSERT_EQ(result.matches.size(), 1U);
     EXPECT_EQ(result.matches[0].environment_fingerprint_id, fixture.aryl);
     std::vector<double> values;
+    values.reserve(result.evidence.size());
     for (const SeriesSimilarityEvidence& row : result.evidence) {
         values.push_back(row.candidate_value);
     }
@@ -2075,14 +2124,14 @@ TEST(PooledProfiles, CutCountsNeverShareAProfileInSimilarity) {
     EXPECT_EQ(linker.matches[0].environment_fingerprint_id, fixture.aryl);
     EXPECT_EQ(linker.matches[0].cut_count, 2U);
     EXPECT_EQ(linker.matches[0].overlap, 2U);
-    EXPECT_FALSE(linker.matches[0].has_spearman);   // The two shared candidate values tie at 2.
+    EXPECT_FALSE(linker.matches[0].has_spearman); // The two shared candidate values tie at 2.
     EXPECT_DOUBLE_EQ(linker.matches[0].centred_rmsd, 1.0);
     std::filesystem::remove(fixture.path);
 }
 
 namespace {
 
-using OEMMPA::test::EdgeKey;
+using mmpa::test::EdgeKey;
 
 // The lowest series id of every pooled profile at a radius, read on a connection
 // of its own (no store may hold the file): any member series of a pooled profile
@@ -2127,9 +2176,9 @@ void ExpectNetworkIsTheUnionOfSimilaritySelections(
         std::uint32_t kept = 0;
         for (const SeriesSimilarity& match : store.FindSimilarSeries(similar).matches) {
             const bool passes = !request.has_threshold ||
-                (request.measure == SimilarityMeasure::SPEARMAN
-                     ? match.has_spearman && match.spearman >= request.threshold
-                     : match.centred_rmsd <= request.threshold);
+                                (request.measure == SimilarityMeasure::SPEARMAN
+                                     ? match.has_spearman && match.spearman >= request.threshold
+                                     : match.centred_rmsd <= request.threshold);
             if (!passes) {
                 continue;
             }
@@ -2139,7 +2188,7 @@ void ExpectNetworkIsTheUnionOfSimilaritySelections(
             ++kept;
             const std::uint64_t target =
                 request.environment_radius < 0 ? match.series_id : match.environment_fingerprint_id;
-            expected.emplace(OEMMPA::test::Key(node.cut_count, node.id, target), match);
+            expected.emplace(mmpa::test::Key(node.cut_count, node.id, target), match);
         }
     }
     ASSERT_EQ(network.edges.size(), expected.size());
@@ -2149,8 +2198,8 @@ void ExpectNetworkIsTheUnionOfSimilaritySelections(
         EXPECT_EQ((EdgeKey{edge.cut_count, edge.source_id, edge.target_id}), key);
         EXPECT_EQ(edge.overlap, match.overlap);
         EXPECT_EQ(edge.has_spearman, match.has_spearman);
-        EXPECT_TRUE(OEMMPA::test::SameDouble(edge.spearman, match.spearman));
-        EXPECT_TRUE(OEMMPA::test::SameDouble(edge.centred_rmsd, match.centred_rmsd));
+        EXPECT_TRUE(mmpa::test::SameDouble(edge.spearman, match.spearman));
+        EXPECT_TRUE(mmpa::test::SameDouble(edge.centred_rmsd, match.centred_rmsd));
     }
 }
 
@@ -2164,7 +2213,7 @@ std::string NetworkRejection(const DuckDBStore& store, const SeriesNetworkReques
     return "";
 }
 
-}  // namespace
+} // namespace
 
 TEST(SeriesNetworkStore, RequestContractRejectsEveryBound) {
     const SimilarityStore fixture = MakeSimilarityStore();
@@ -2189,12 +2238,13 @@ TEST(SeriesNetworkStore, RequestContractRejectsEveryBound) {
     bad.threshold = std::numeric_limits<double>::infinity();
     EXPECT_EQ(NetworkRejection(store, bad), prefix + "threshold must be finite");
     bad = request;
-    bad.threshold = std::numeric_limits<double>::quiet_NaN();   // Ignored without has_threshold.
+    bad.threshold = std::numeric_limits<double>::quiet_NaN(); // Ignored without has_threshold.
     EXPECT_NO_THROW(store.BuildSeriesNetwork(bad));
     for (const int radius : {-2, 6}) {
         bad = request;
         bad.environment_radius = radius;
-        EXPECT_EQ(NetworkRejection(store, bad), prefix + "environment_radius must be -1 or between 0 and 5");
+        EXPECT_EQ(NetworkRejection(store, bad),
+                  prefix + "environment_radius must be -1 or between 0 and 5");
     }
     bad = request;
     bad.threads = 0;
@@ -2215,7 +2265,8 @@ TEST(SeriesNetworkStore, SeriesModeEdgesAreTheUnionOfSimilaritySelections) {
     for (const Series& entry : store.GetSeries()) {
         query_series[{entry.GetCutCount(), entry.GetSeriesId()}] = entry.GetSeriesId();
     }
-    for (const SimilarityMeasure measure : {SimilarityMeasure::SPEARMAN, SimilarityMeasure::CENTRED_RMSD}) {
+    for (const SimilarityMeasure measure :
+         {SimilarityMeasure::SPEARMAN, SimilarityMeasure::CENTRED_RMSD}) {
         for (const std::uint32_t top : {1U, 2U, 10U}) {
             for (const bool threshold : {false, true}) {
                 SeriesNetworkRequest request;
@@ -2238,7 +2289,8 @@ TEST(SeriesNetworkStore, PooledModeEdgesAreTheUnionOfSimilaritySelections) {
     for (const int radius : {0, 1, 5}) {
         const auto query_series = PooledQuerySeries(fixture.path, radius);
         DuckDBStore store(fixture.path.string());
-        for (const SimilarityMeasure measure : {SimilarityMeasure::SPEARMAN, SimilarityMeasure::CENTRED_RMSD}) {
+        for (const SimilarityMeasure measure :
+             {SimilarityMeasure::SPEARMAN, SimilarityMeasure::CENTRED_RMSD}) {
             for (const std::uint32_t top : {1U, 10U}) {
                 SeriesNetworkRequest request;
                 request.property_name = "act";
@@ -2282,13 +2334,13 @@ TEST(SeriesNetworkStore, CutCountZeroReadsEveryCutCountAndAnExactOneReadsOnlyIt)
     EXPECT_EQ(two_cut_nodes, expected_nodes);
     EXPECT_EQ(two_cut_nodes.size(), 3U);
     std::vector<EdgeKey> expected_edges;
-    for (const EdgeKey& key : OEMMPA::test::EdgeKeys(all)) {
+    for (const EdgeKey& key : mmpa::test::EdgeKeys(all)) {
         if (std::get<0>(key) == 2U) {
             expected_edges.push_back(key);
         }
     }
-    EXPECT_EQ(OEMMPA::test::EdgeKeys(two), expected_edges);
-    EXPECT_EQ(expected_edges.size(), 1U);   // [*:1]C.[*:2]Cl and [*:1]C.[*:2]F share two linkers.
+    EXPECT_EQ(mmpa::test::EdgeKeys(two), expected_edges);
+    EXPECT_EQ(expected_edges.size(), 1U); // [*:1]C.[*:2]Cl and [*:1]C.[*:2]F share two linkers.
     std::filesystem::remove(fixture.path);
 }
 
@@ -2299,7 +2351,7 @@ TEST(SeriesNetworkStore, NodesAreNamedByConstantOrEnvironmentAndEdgesAreExact) {
     const std::uint64_t fluoro = EnvironmentId(fixture.path, "[*:1]F", 1);
     DuckDBStore store(fixture.path.string());
     SeriesNetworkRequest request;
-    request.property_name = "act";   // min_overlap 3, top 10, Spearman.
+    request.property_name = "act"; // min_overlap 3, top 10, Spearman.
     const SeriesNetworkResult series = store.BuildSeriesNetwork(request);
     EXPECT_EQ(series.environment_radius, -1);
     std::map<std::uint64_t, std::string> labels;
@@ -2313,14 +2365,14 @@ TEST(SeriesNetworkStore, NodesAreNamedByConstantOrEnvironmentAndEdgesAreExact) {
     // [*:1]C and [*:1]CC share three aryl R-groups; [*:1]Cl and [*:1]F share three.
     const auto id = [&fixture](const char* constant) { return fixture.series_ids.at(constant); };
     std::vector<EdgeKey> expected = {
-        OEMMPA::test::Key(1, id("[*:1]CC(C)(C)C"), id("[*:1]c1ccc(cc1)C")),
-        OEMMPA::test::Key(1, id("[*:1]CC(C)(C)C"), id("[*:1]c1ccc(cc1)CC")),
-        OEMMPA::test::Key(1, id("[*:1]c1ccc(cc1)C"), id("[*:1]c1ccc(cc1)CC")),
-        OEMMPA::test::Key(1, id("[*:1]C"), id("[*:1]CC")),
-        OEMMPA::test::Key(1, id("[*:1]Cl"), id("[*:1]F")),
+        mmpa::test::Key(1, id("[*:1]CC(C)(C)C"), id("[*:1]c1ccc(cc1)C")),
+        mmpa::test::Key(1, id("[*:1]CC(C)(C)C"), id("[*:1]c1ccc(cc1)CC")),
+        mmpa::test::Key(1, id("[*:1]c1ccc(cc1)C"), id("[*:1]c1ccc(cc1)CC")),
+        mmpa::test::Key(1, id("[*:1]C"), id("[*:1]CC")),
+        mmpa::test::Key(1, id("[*:1]Cl"), id("[*:1]F")),
     };
     std::sort(expected.begin(), expected.end());
-    EXPECT_EQ(OEMMPA::test::EdgeKeys(series), expected);
+    EXPECT_EQ(mmpa::test::EdgeKeys(series), expected);
 
     request.environment_radius = 1;
     const SeriesNetworkResult pooled = store.BuildSeriesNetwork(request);
@@ -2336,11 +2388,10 @@ TEST(SeriesNetworkStore, NodesAreNamedByConstantOrEnvironmentAndEdgesAreExact) {
     EXPECT_TRUE(saw_aryl);
     // Pooled: aryl with methylene (H, F, Cl); methylene with the methyl profile
     // (three aryl R-groups); the chloro and fluoro profiles (three).
-    expected = {OEMMPA::test::Key(1, fixture.aryl, fixture.methylene),
-                OEMMPA::test::Key(1, methyl, fixture.methylene),
-                OEMMPA::test::Key(1, chloro, fluoro)};
+    expected = {mmpa::test::Key(1, fixture.aryl, fixture.methylene),
+                mmpa::test::Key(1, methyl, fixture.methylene), mmpa::test::Key(1, chloro, fluoro)};
     std::sort(expected.begin(), expected.end());
-    EXPECT_EQ(OEMMPA::test::EdgeKeys(pooled), expected);
+    EXPECT_EQ(mmpa::test::EdgeKeys(pooled), expected);
     std::filesystem::remove(fixture.path);
 }
 
@@ -2358,7 +2409,7 @@ TEST(SeriesNetworkStore, ThreadCountsGiveIdenticalResults) {
         ASSERT_FALSE(serial.edges.empty());
         for (const std::uint32_t threads : {2U, 8U}) {
             request.threads = threads;
-            OEMMPA::test::ExpectSameNetwork(serial, store.BuildSeriesNetwork(request));
+            mmpa::test::ExpectSameNetwork(serial, store.BuildSeriesNetwork(request));
         }
     }
     std::filesystem::remove(fixture.path);
@@ -2373,7 +2424,8 @@ TEST(SeriesNetworkStore, CutCountsNeverShareAProfile) {
     request.min_overlap = 2;
     request.environment_radius = 1;
     const SeriesNetworkResult network = store.BuildSeriesNetwork(request);
-    std::map<std::uint32_t, std::uint32_t> aryl_sizes;   // Cut count -> size of the node carrying the aryl id.
+    std::map<std::uint32_t, std::uint32_t>
+        aryl_sizes; // Cut count -> size of the node carrying the aryl id.
     for (const SeriesNetworkNode& node : network.nodes) {
         if (node.id == fixture.aryl) {
             aryl_sizes[node.cut_count] = node.size;
@@ -2391,7 +2443,7 @@ TEST(SeriesNetworkStore, GuessedRowsJoinTheNetworkOnlyWithTheFlag) {
     request.min_overlap = 2;
     const SeriesNetworkResult before = store.BuildSeriesNetwork(request);
     InsertGuessedIodineRows(store);
-    OEMMPA::test::ExpectSameNetwork(before, store.BuildSeriesNetwork(request));
+    mmpa::test::ExpectSameNetwork(before, store.BuildSeriesNetwork(request));
     std::set<std::uint64_t> with_bromine;
     for (const Series& entry : store.GetSeries()) {
         for (const SeriesMember& member : entry.GetMembers()) {
@@ -2409,7 +2461,9 @@ TEST(SeriesNetworkStore, GuessedRowsJoinTheNetworkOnlyWithTheFlag) {
     }
     ASSERT_EQ(guessed.nodes.size(), before.nodes.size());
     for (const SeriesNetworkNode& node : guessed.nodes) {
-        EXPECT_EQ(node.size, sizes_before.at(node.id) + (with_bromine.count(node.id) != 0U ? 1U : 0U)) << node.id;
+        EXPECT_EQ(node.size,
+                  sizes_before.at(node.id) + (with_bromine.count(node.id) != 0U ? 1U : 0U))
+            << node.id;
     }
     std::filesystem::remove(fixture.path);
 }
@@ -2426,7 +2480,7 @@ TEST(SeriesNetworkStore, OverflowedCentredRmsdSortsLastInSimilarityAndNetwork) {
         add_para_series(analyzer, "CC", "x3", 0.0, -1.7e308, 1.7e308, 9.0);
         analyzer.Analyze();
         DuckDBStore store(path.string());
-        analyzer.SaveTo(store);
+        store.SaveAnalyzer(analyzer);
     }
     DuckDBStore store(path.string());
     std::map<std::string, std::uint64_t> series_ids;

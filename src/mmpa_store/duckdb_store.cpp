@@ -1,12 +1,21 @@
-#include "oemmpa/DuckDBStore.h"
+// This library compiles with hidden visibility, so that the DuckDB code this
+// file instantiates from DuckDB's headers stays internal. vallis-chem's own
+// declarations keep default visibility: a hidden copy of the type_info of an
+// mmpa exception thrown or caught here would not match a catch clause, or a
+// throw, in libvallis_chem or its callers.
+#pragma GCC visibility push(default)
+#include "vallis/chem/mmpa/duckdb_store.h"
 
-#include "oedesalt/Desalter.h"
-#include "oemmpa/EnvironmentFingerprint.h"
-#include "oemmpa/Error.h"
-#include "oemmpa/MoleculeRecord.h"
-#include "oemmpa/PairScoring.h"
-#include "oemmpa/SeriesNetwork.h"
-#include "oemmpa/Statistics.h"
+#include "vallis/chem/desalt/desalter.h"
+#include "vallis/chem/mmpa/analyzer.h"
+#include "vallis/chem/mmpa/environment_fingerprint.h"
+#include "vallis/chem/mmpa/error.h"
+#include "vallis/chem/mmpa/fragmentation_settings.h"
+#include "vallis/chem/mmpa/molecule_record.h"
+#include "vallis/chem/mmpa/pair_scoring.h"
+#include "vallis/chem/mmpa/series_network.h"
+#include "vallis/chem/mmpa/statistics.h"
+#pragma GCC visibility pop
 
 #include <duckdb.hpp>
 
@@ -30,7 +39,7 @@
 #include <utility>
 #include <vector>
 
-namespace OEMMPA {
+namespace vallis::chem::mmpa {
 namespace {
 
 std::string normalize_database_path(const std::string& database_path) {
@@ -60,10 +69,8 @@ const std::vector<std::string>& base_table_names() {
 
 std::string resolve_table_alias(const std::string& table_name) {
     static const std::unordered_map<std::string, std::string> aliases = {
-        {"constants", "constant_smiles"},
-        {"molecule_properties", "compound_property"},
-        {"molecules", "compound"},
-        {"pairs", "pair"},
+        {"constants", "constant_smiles"}, {"molecule_properties", "compound_property"},
+        {"molecules", "compound"},        {"pairs", "pair"},
         {"transforms", "rule"},
     };
     const auto alias_iter = aliases.find(table_name);
@@ -211,11 +218,39 @@ void require_success(const duckdb::QueryResult& result, const std::string& sql) 
     }
 }
 
+/// \brief Roll back the store's open transaction after a failure.
+///
+/// The caller rethrows the error that caused the rollback, so a rollback that
+/// fails as well (DuckDB may already have aborted the transaction) must not
+/// replace it.
+void rollback_after_failure(DuckDBStore& store) {
+    try {
+        store.Execute("rollback");
+        // The caller's error is the one to report.
+        // NOLINTNEXTLINE(bugprone-empty-catch)
+    } catch (const StorageError&) {
+    }
+}
+
+/// \brief Turn off extension autoloading on a connection the store just opened.
+///
+/// The store's SQL needs only the extensions linked into this build
+/// (cmake/VallisDuckDB.cmake). With autoinstall and autoload off, a function
+/// from any other extension fails with DuckDB's error instead of a network
+/// fetch, so every connection runs this before anything else.
+void disable_extension_autoload(duckdb::Connection& connection) {
+    static const std::string sql =
+        "SET autoinstall_known_extensions=false; SET autoload_known_extensions=false;";
+    const std::unique_ptr<duckdb::QueryResult> result = connection.Query(sql);
+    if (!result) {
+        throw StorageError("DuckDB query returned no result: " + sql);
+    }
+    require_success(*result, sql);
+}
+
 std::unique_ptr<duckdb::QueryResult> execute_prepared(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& sql,
-    duckdb::vector<duckdb::Value> values
-) {
+    const std::unique_ptr<duckdb::Connection>& connection, const std::string& sql,
+    duckdb::vector<duckdb::Value> values) {
     if (!connection) {
         throw StorageError("DuckDB connection is not open");
     }
@@ -258,7 +293,8 @@ void validate_environment_radius(int radius) {
 void validate_network_request(const SeriesNetworkRequest& request) {
     // As in FindSimilarSeries: the binding hands the measure over as a plain
     // integer, so the enum's type is no guarantee of range.
-    if (request.measure != SimilarityMeasure::SPEARMAN && request.measure != SimilarityMeasure::CENTRED_RMSD) {
+    if (request.measure != SimilarityMeasure::SPEARMAN &&
+        request.measure != SimilarityMeasure::CENTRED_RMSD) {
         throw invalid_series_query("measure must be SPEARMAN or CENTRED_RMSD");
     }
     if (request.min_overlap < 2) {
@@ -279,7 +315,8 @@ void validate_network_request(const SeriesNetworkRequest& request) {
 // One query R-group resolved against the store.
 struct QueryMember {
     std::string variable_smiles;
-    std::uint64_t rule_smiles_id = 0;   // 0 when the store never saw the R-group; it then matches nothing.
+    std::uint64_t rule_smiles_id =
+        0; // 0 when the store never saw the R-group; it then matches nothing.
     double value = 0.0;
 };
 
@@ -292,10 +329,8 @@ struct ResolvedQuery {
     std::uint64_t profile_id = 0;
 };
 
-std::uint64_t require_property_name_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& property_name
-) {
+std::uint64_t require_property_name_id(const std::unique_ptr<duckdb::Connection>& connection,
+                                       const std::string& property_name) {
     if (property_name.empty()) {
         throw invalid_series_query("property_name must not be empty");
     }
@@ -307,10 +342,8 @@ std::uint64_t require_property_name_id(
     throw invalid_series_query("property_name is not stored: " + property_name);
 }
 
-std::uint64_t rule_smiles_id_or_zero(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& smiles
-) {
+std::uint64_t rule_smiles_id_or_zero(const std::unique_ptr<duckdb::Connection>& connection,
+                                     const std::string& smiles) {
     std::unique_ptr<duckdb::QueryResult> result = execute_prepared(
         connection, "select id from rule_smiles where smiles = ?", {duckdb::Value(smiles)});
     for (const auto& row : *result) {
@@ -319,13 +352,12 @@ std::uint64_t rule_smiles_id_or_zero(
     return 0;
 }
 
-ResolvedQuery resolve_explicit_query(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::vector<std::string>& smiles,
-    const std::vector<double>& values
-) {
+ResolvedQuery resolve_explicit_query(const std::unique_ptr<duckdb::Connection>& connection,
+                                     const std::vector<std::string>& smiles,
+                                     const std::vector<double>& values) {
     if (smiles.size() != values.size()) {
-        throw invalid_series_query("query_variable_smiles and query_values must have the same length");
+        throw invalid_series_query(
+            "query_variable_smiles and query_values must have the same length");
     }
     if (smiles.size() < 2) {
         throw invalid_series_query("a query needs at least two R-groups");
@@ -342,12 +374,12 @@ ResolvedQuery resolve_explicit_query(
         if (i == 0) {
             query.cut_count = canonical.cut_count;
         } else if (canonical.cut_count != query.cut_count) {
-            throw invalid_series_query(
-                "query R-groups carry different attachment label sets: " + smiles[i]);
+            throw invalid_series_query("query R-groups carry different attachment label sets: " +
+                                       smiles[i]);
         }
         if (!seen.insert(canonical.variable_smiles).second) {
-            throw invalid_series_query(
-                "duplicate query R-group after canonicalisation: " + canonical.variable_smiles);
+            throw invalid_series_query("duplicate query R-group after canonicalisation: " +
+                                       canonical.variable_smiles);
         }
         query.members.push_back({canonical.variable_smiles,
                                  rule_smiles_id_or_zero(connection, canonical.variable_smiles),
@@ -359,16 +391,16 @@ ResolvedQuery resolve_explicit_query(
 // Order a ranking query best first and refuse ties: the strict order between two
 // equal values is undefined, so the subsequence test would be meaningless.
 void order_best_first(std::vector<QueryMember>& members, PropertyDirection direction) {
-    std::stable_sort(members.begin(), members.end(),
-                     [direction](const QueryMember& a, const QueryMember& b) {
-                         return direction == PropertyDirection::HIGHER_IS_BETTER
-                             ? a.value > b.value : a.value < b.value;
-                     });
+    std::stable_sort(
+        members.begin(), members.end(), [direction](const QueryMember& a, const QueryMember& b) {
+            return direction == PropertyDirection::HIGHER_IS_BETTER ? a.value > b.value
+                                                                    : a.value < b.value;
+        });
     for (std::size_t i = 1; i < members.size(); ++i) {
         if (members[i].value == members[i - 1].value) {
             throw invalid_series_query(
-                "tied ranking query values: " + members[i - 1].variable_smiles +
-                " and " + members[i].variable_smiles);
+                "tied ranking query values: " + members[i - 1].variable_smiles + " and " +
+                members[i].variable_smiles);
         }
     }
 }
@@ -389,10 +421,10 @@ struct BoundSql {
 struct ProfileSpec {
     std::uint64_t property_id = 0;
     bool include_up_enumerated = false;
-    int environment_radius = -1;                // -1 series mode; 0 to 5 pools by fingerprint.
-    unsigned int cut_count = 0;                 // 0 reads every cut count.
-    unsigned int min_constant_heavy_atoms = 0;  // 0 is no floor.
-    std::uint64_t only_profile_id = 0;          // 0 reads every profile.
+    int environment_radius = -1;               // -1 series mode; 0 to 5 pools by fingerprint.
+    unsigned int cut_count = 0;                // 0 reads every cut count.
+    unsigned int min_constant_heavy_atoms = 0; // 0 is no floor.
+    std::uint64_t only_profile_id = 0;         // 0 reads every profile.
 };
 
 // The profile inputs of a ranking or similarity request: the query's cut count
@@ -422,12 +454,15 @@ std::string profile_id_column(const ProfileSpec& spec) {
 // distinct makes a compound reached through several series of one pooled
 // profile count once per R-group; within one series the unique key of
 // series_member already does.
-void append_profile_member_rows(BoundSql& sql, const ProfileSpec& spec, const std::string& join_clause) {
+void append_profile_member_rows(BoundSql& sql, const ProfileSpec& spec,
+                                const std::string& join_clause) {
     const std::string profile_id = profile_id_column(spec);
-    sql.text += "select distinct s.cut_count, " + profile_id + " as profile_id, sm.rule_smiles_id, sm.compound_id "
+    sql.text += "select distinct s.cut_count, " + profile_id +
+                " as profile_id, sm.rule_smiles_id, sm.compound_id "
                 "from series_member sm join series s on s.id = sm.series_id ";
     if (spec.environment_radius >= 0) {
-        sql.text += "join constant_environment ce on ce.constant_id = s.constant_id and ce.radius = ? ";
+        sql.text +=
+            "join constant_environment ce on ce.constant_id = s.constant_id and ce.radius = ? ";
         sql.values.push_back(duckdb::Value::INTEGER(spec.environment_radius));
     }
     sql.text += join_clause;
@@ -497,17 +532,18 @@ void append_profile_ctes(BoundSql& sql, const ProfileSpec& spec, bool restricted
     sql.text += "profile_member as (";
     append_profile_member_rows(
         sql, spec,
-        restricted_to_posting
-            ? "join posting p on p.cut_count = s.cut_count and p.profile_id = " + profile_id_column(spec) + " "
-            : std::string());
-    sql.text += "), profile as ("
-                "select pm.cut_count, pm.profile_id, pm.rule_smiles_id, "
-                "coalesce(rs.num_heavies, 0) as rgroup_num_heavies, median(cp.value) as value "
-                "from profile_member pm "
-                "join rule_smiles rs on rs.id = pm.rule_smiles_id "
-                "join compound_property cp on cp.compound_id = pm.compound_id "
-                "where cp.property_name_id = ? and isfinite(cp.value) "
-                "group by pm.cut_count, pm.profile_id, pm.rule_smiles_id, rs.num_heavies)";
+        restricted_to_posting ? "join posting p on p.cut_count = s.cut_count and p.profile_id = " +
+                                    profile_id_column(spec) + " "
+                              : std::string());
+    sql.text +=
+        "), profile as ("
+        "select pm.cut_count, pm.profile_id, pm.rule_smiles_id, "
+        "coalesce(rs.num_heavies, 0) as rgroup_num_heavies, median(cp.value) as value "
+        "from profile_member pm "
+        "join rule_smiles rs on rs.id = pm.rule_smiles_id "
+        "join compound_property cp on cp.compound_id = pm.compound_id "
+        "where cp.property_name_id = ? and isfinite(cp.value) "
+        "group by pm.cut_count, pm.profile_id, pm.rule_smiles_id, rs.num_heavies)";
     sql.values.push_back(duckdb::Value::UBIGINT(spec.property_id));
 }
 
@@ -521,8 +557,9 @@ struct ProfileLabel {
 
 ProfileLabel profile_label(const ProfileSpec& spec, const std::string& alias) {
     if (spec.environment_radius < 0) {
-        return {"join series ls on ls.id = " + alias + ".profile_id "
-                "join constant_smiles lc on lc.id = ls.constant_id ",
+        return {"join series ls on ls.id = " + alias +
+                    ".profile_id "
+                    "join constant_smiles lc on lc.id = ls.constant_id ",
                 "lc.smiles"};
     }
     return {"join environment_fingerprint lf on lf.id = " + alias + ".profile_id ", "lf.smarts"};
@@ -532,7 +569,8 @@ ProfileLabel profile_label(const ProfileSpec& spec, const std::string& alias) {
 // and its constant; pooled mode leaves series_id 0 and the constant empty and
 // names the fingerprint and its SMARTS instead.
 template <typename Row>
-void assign_profile_identity(Row& row, bool pooled, std::uint64_t profile_id, const std::string& label) {
+void assign_profile_identity(Row& row, bool pooled, std::uint64_t profile_id,
+                             const std::string& label) {
     if (pooled) {
         row.environment_fingerprint_id = profile_id;
         row.environment_smarts = label;
@@ -548,14 +586,10 @@ void assign_profile_identity(Row& row, bool pooled, std::uint64_t profile_id, co
 // series the caller named, as at 06ffad1; in pooled mode it is the series'
 // pooled profile, which the floor shapes like every other profile (spec 9.2).
 // Both read the variant flag: one switch means one thing on every surface.
-ResolvedQuery resolve_series_query(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    std::uint64_t series_id,
-    std::uint64_t property_id,
-    const std::string& property_name,
-    const SeriesSelection& selection,
-    int environment_radius
-) {
+ResolvedQuery resolve_series_query(const std::unique_ptr<duckdb::Connection>& connection,
+                                   std::uint64_t series_id, std::uint64_t property_id,
+                                   const std::string& property_name,
+                                   const SeriesSelection& selection, int environment_radius) {
     ResolvedQuery query;
     bool found = false;
     bool has_profile = false;
@@ -564,9 +598,10 @@ ResolvedQuery resolve_series_query(
         if (environment_radius < 0) {
             lookup.text = "select cut_count, id from series where id = ?";
         } else {
-            lookup.text = "select s.cut_count, ce.environment_fingerprint_id from series s "
-                          "left join constant_environment ce "
-                          "on ce.constant_id = s.constant_id and ce.radius = ? where s.id = ?";
+            lookup.text =
+                "select s.cut_count, ce.environment_fingerprint_id from series s "
+                "left join constant_environment ce "
+                "on ce.constant_id = s.constant_id and ce.radius = ? where s.id = ?";
             lookup.values.push_back(duckdb::Value::INTEGER(environment_radius));
         }
         lookup.values.push_back(duckdb::Value::UBIGINT(series_id));
@@ -589,7 +624,8 @@ ResolvedQuery resolve_series_query(
                                    " has no environment fingerprint at radius " +
                                    std::to_string(environment_radius));
     }
-    ProfileSpec spec = query_profile_spec(property_id, query.cut_count, selection, environment_radius);
+    ProfileSpec spec =
+        query_profile_spec(property_id, query.cut_count, selection, environment_radius);
     if (environment_radius < 0) {
         spec.min_constant_heavy_atoms = 0;
     }
@@ -597,18 +633,18 @@ ResolvedQuery resolve_series_query(
     BoundSql sql;
     sql.text += "with ";
     append_profile_ctes(sql, spec, false);
-    sql.text += " select p.rule_smiles_id, rs.smiles, p.value from profile p "
-                "join rule_smiles rs on rs.id = p.rule_smiles_id order by rs.smiles";
-    std::unique_ptr<duckdb::QueryResult> rows = execute_prepared(connection, sql.text, std::move(sql.values));
+    sql.text +=
+        " select p.rule_smiles_id, rs.smiles, p.value from profile p "
+        "join rule_smiles rs on rs.id = p.rule_smiles_id order by rs.smiles";
+    std::unique_ptr<duckdb::QueryResult> rows =
+        execute_prepared(connection, sql.text, std::move(sql.values));
     for (const auto& row : *rows) {
-        query.members.push_back({row.GetValue<std::string>(1),
-                                 row.GetValue<std::uint64_t>(0),
+        query.members.push_back({row.GetValue<std::string>(1), row.GetValue<std::uint64_t>(0),
                                  row.GetValue<double>(2)});
     }
     if (query.members.size() < 2) {
-        throw invalid_series_query(
-            "query_series_id " + std::to_string(series_id) +
-            " has fewer than two members with values for " + property_name);
+        throw invalid_series_query("query_series_id " + std::to_string(series_id) +
+                                   " has fewer than two members with values for " + property_name);
     }
     return query;
 }
@@ -624,8 +660,9 @@ ResolvedQuery resolve_series_query(
 // never contributes to a length, a support or a win. FindSimilarSeries spells
 // out its own bounded and eligible on purpose (no query exemption,
 // self-exclusion, projected SMILES); keep the two in step.
-void append_ranking_ctes(BoundSql& sql, const ProfileSpec& spec, const std::vector<QueryMember>& members,
-                         PropertyDirection direction, const SeriesSelection& selection) {
+void append_ranking_ctes(BoundSql& sql, const ProfileSpec& spec,
+                         const std::vector<QueryMember>& members, PropertyDirection direction,
+                         const SeriesSelection& selection) {
     sql.text += "with ";
     sql.text += ranking_query_cte(members.size());
     for (const QueryMember& member : members) {
@@ -635,25 +672,27 @@ void append_ranking_ctes(BoundSql& sql, const ProfileSpec& spec, const std::vect
     append_posting_cte(sql, spec, members.size());
     sql.text += ", ";
     append_profile_ctes(sql, spec, true);
-    sql.text += ", bounded as ("
-                "select p.cut_count, p.profile_id, p.rule_smiles_id, p.value from profile p "
-                "where (? = 0 or p.rgroup_num_heavies <= ? "
-                "or p.rule_smiles_id in (select rule_smiles_id from query))), "
-                "eligible as ("
-                "select cut_count, profile_id from bounded "
-                "group by cut_count, profile_id having count(*) >= ?), "
-                "matched as ("
-                "select b.cut_count, b.profile_id from bounded b "
-                "join query q on q.rule_smiles_id = b.rule_smiles_id "
-                "join eligible e on e.cut_count = b.cut_count and e.profile_id = b.profile_id "
-                "group by b.cut_count, b.profile_id "
-                "having count(*) = ? "
-                "and list(b.value order by q.position) = list_sort(list(b.value), ";
+    sql.text +=
+        ", bounded as ("
+        "select p.cut_count, p.profile_id, p.rule_smiles_id, p.value from profile p "
+        "where (? = 0 or p.rgroup_num_heavies <= ? "
+        "or p.rule_smiles_id in (select rule_smiles_id from query))), "
+        "eligible as ("
+        "select cut_count, profile_id from bounded "
+        "group by cut_count, profile_id having count(*) >= ?), "
+        "matched as ("
+        "select b.cut_count, b.profile_id from bounded b "
+        "join query q on q.rule_smiles_id = b.rule_smiles_id "
+        "join eligible e on e.cut_count = b.cut_count and e.profile_id = b.profile_id "
+        "group by b.cut_count, b.profile_id "
+        "having count(*) = ? "
+        "and list(b.value order by q.position) = list_sort(list(b.value), ";
     sql.text += direction == PropertyDirection::HIGHER_IS_BETTER ? "'DESC'" : "'ASC'";
-    sql.text += ") and len(list_distinct(list(b.value))) = count(*)), "
-                "best as ("
-                "select b.cut_count, b.profile_id, b.value as best_value from bounded b "
-                "join query q on q.rule_smiles_id = b.rule_smiles_id where q.position = 1) ";
+    sql.text +=
+        ") and len(list_distinct(list(b.value))) = count(*)), "
+        "best as ("
+        "select b.cut_count, b.profile_id, b.value as best_value from bounded b "
+        "join query q on q.rule_smiles_id = b.rule_smiles_id where q.position = 1) ";
     sql.values.push_back(duckdb::Value::UINTEGER(selection.max_variable_heavy_atoms));
     sql.values.push_back(duckdb::Value::UINTEGER(selection.max_variable_heavy_atoms));
     sql.values.push_back(duckdb::Value::UINTEGER(selection.min_series_length));
@@ -670,7 +709,7 @@ struct CandidateRow {
 
 struct RankingAttempt {
     unsigned int matched = 0;
-    std::vector<CandidateRow> candidates;   // Ordered by SMILES; the caller sorts.
+    std::vector<CandidateRow> candidates; // Ordered by SMILES; the caller sorts.
 };
 
 const char* win_comparison(PropertyDirection direction) {
@@ -693,14 +732,10 @@ std::string original_query_cte(std::size_t count) {
     return sql + ") ";
 }
 
-RankingAttempt run_ranking_attempt(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const ProfileSpec& spec,
-    const std::vector<QueryMember>& members,
-    const std::vector<QueryMember>& original_members,
-    PropertyDirection direction,
-    const SeriesSelection& selection
-) {
+RankingAttempt run_ranking_attempt(const std::unique_ptr<duckdb::Connection>& connection,
+                                   const ProfileSpec& spec, const std::vector<QueryMember>& members,
+                                   const std::vector<QueryMember>& original_members,
+                                   PropertyDirection direction, const SeriesSelection& selection) {
     RankingAttempt attempt;
     {
         BoundSql sql;
@@ -723,18 +758,21 @@ RankingAttempt run_ranking_attempt(
     for (const QueryMember& member : original_members) {
         sql.values.push_back(duckdb::Value::UBIGINT(member.rule_smiles_id));
     }
-    sql.text += "select rs.id, rs.smiles, coalesce(rs.num_heavies, 0), cast(count(*) as bigint), "
-                "cast(sum(case when mv.value ";
+    sql.text +=
+        "select rs.id, rs.smiles, coalesce(rs.num_heavies, 0), cast(count(*) as bigint), "
+        "cast(sum(case when mv.value ";
     sql.text += win_comparison(direction);
-    sql.text += " b.best_value then 1 else 0 end) as bigint) "
-                "from bounded mv "
-                "join matched m on m.cut_count = mv.cut_count and m.profile_id = mv.profile_id "
-                "join best b on b.cut_count = mv.cut_count and b.profile_id = mv.profile_id "
-                "join rule_smiles rs on rs.id = mv.rule_smiles_id "
-                "where mv.rule_smiles_id not in (select rule_smiles_id from original_query) "
-                "group by rs.id, rs.smiles, rs.num_heavies "
-                "order by rs.smiles";
-    std::unique_ptr<duckdb::QueryResult> result = execute_prepared(connection, sql.text, std::move(sql.values));
+    sql.text +=
+        " b.best_value then 1 else 0 end) as bigint) "
+        "from bounded mv "
+        "join matched m on m.cut_count = mv.cut_count and m.profile_id = mv.profile_id "
+        "join best b on b.cut_count = mv.cut_count and b.profile_id = mv.profile_id "
+        "join rule_smiles rs on rs.id = mv.rule_smiles_id "
+        "where mv.rule_smiles_id not in (select rule_smiles_id from original_query) "
+        "group by rs.id, rs.smiles, rs.num_heavies "
+        "order by rs.smiles";
+    std::unique_ptr<duckdb::QueryResult> result =
+        execute_prepared(connection, sql.text, std::move(sql.values));
     for (const auto& row : *result) {
         CandidateRow candidate;
         candidate.rule_smiles_id = row.GetValue<std::uint64_t>(0);
@@ -753,11 +791,9 @@ RankingAttempt run_ranking_attempt(
 // R-group (id 0) joins nothing and counts 0. The profile relation holds one row
 // per (cut_count, profile_id, rule_smiles_id), so counting its rows per R-group
 // counts profiles.
-std::vector<unsigned int> posting_counts(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const ProfileSpec& census,
-    const std::vector<QueryMember>& members
-) {
+std::vector<unsigned int> posting_counts(const std::unique_ptr<duckdb::Connection>& connection,
+                                         const ProfileSpec& census,
+                                         const std::vector<QueryMember>& members) {
     BoundSql sql;
     sql.text += "with ";
     sql.text += ranking_query_cte(members.size());
@@ -766,13 +802,16 @@ std::vector<unsigned int> posting_counts(
     }
     sql.text += ", ";
     append_profile_ctes(sql, census, false);
-    sql.text += " select q.rule_smiles_id, cast(count(p.profile_id) as bigint) "
-                "from query q left join profile p on p.rule_smiles_id = q.rule_smiles_id "
-                "group by q.rule_smiles_id";
-    std::unique_ptr<duckdb::QueryResult> result = execute_prepared(connection, sql.text, std::move(sql.values));
+    sql.text +=
+        " select q.rule_smiles_id, cast(count(p.profile_id) as bigint) "
+        "from query q left join profile p on p.rule_smiles_id = q.rule_smiles_id "
+        "group by q.rule_smiles_id";
+    std::unique_ptr<duckdb::QueryResult> result =
+        execute_prepared(connection, sql.text, std::move(sql.values));
     std::unordered_map<std::uint64_t, unsigned int> by_id;
     for (const auto& row : *result) {
-        by_id[row.GetValue<std::uint64_t>(0)] = static_cast<unsigned int>(row.GetValue<std::int64_t>(1));
+        by_id[row.GetValue<std::uint64_t>(0)] =
+            static_cast<unsigned int>(row.GetValue<std::int64_t>(1));
     }
     std::vector<unsigned int> counts;
     for (const QueryMember& member : members) {
@@ -797,13 +836,9 @@ std::string reported_cte(std::size_t count) {
 // reported candidates present in that profile with their win flag. Candidates
 // below the support level were not reported, so they never appear.
 std::vector<SubstituentRankingEvidence> load_ranking_evidence(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const ProfileSpec& spec,
-    const std::vector<QueryMember>& members,
-    PropertyDirection direction,
-    const SeriesSelection& selection,
-    const std::vector<CandidateRow>& reported
-) {
+    const std::unique_ptr<duckdb::Connection>& connection, const ProfileSpec& spec,
+    const std::vector<QueryMember>& members, PropertyDirection direction,
+    const SeriesSelection& selection, const std::vector<CandidateRow>& reported) {
     BoundSql sql;
     append_ranking_ctes(sql, spec, members, direction, selection);
     if (!reported.empty()) {
@@ -815,13 +850,16 @@ std::vector<SubstituentRankingEvidence> load_ranking_evidence(
     const ProfileLabel label = profile_label(spec, "m");
     sql.text += "select * from (select m.cut_count, m.profile_id, ";
     sql.text += label.column;
-    sql.text += " as label, 0 as role_rank, q.position, rs.smiles as variable_smiles, mv.value, false as win "
-                "from matched m ";
+    sql.text +=
+        " as label, 0 as role_rank, q.position, rs.smiles as variable_smiles, mv.value, false as "
+        "win "
+        "from matched m ";
     sql.text += label.join;
-    sql.text += "cross join query q "
-                "join bounded mv on mv.cut_count = m.cut_count and mv.profile_id = m.profile_id "
-                "and mv.rule_smiles_id = q.rule_smiles_id "
-                "join rule_smiles rs on rs.id = q.rule_smiles_id";
+    sql.text +=
+        "cross join query q "
+        "join bounded mv on mv.cut_count = m.cut_count and mv.profile_id = m.profile_id "
+        "and mv.rule_smiles_id = q.rule_smiles_id "
+        "join rule_smiles rs on rs.id = q.rule_smiles_id";
     if (!reported.empty()) {
         sql.text += " union all select m.cut_count, m.profile_id, ";
         sql.text += label.column;
@@ -829,19 +867,22 @@ std::vector<SubstituentRankingEvidence> load_ranking_evidence(
         sql.text += win_comparison(direction);
         sql.text += " b.best_value from matched m ";
         sql.text += label.join;
-        sql.text += "join bounded mv on mv.cut_count = m.cut_count and mv.profile_id = m.profile_id "
-                    "join reported r on r.rule_smiles_id = mv.rule_smiles_id "
-                    "join best b on b.cut_count = m.cut_count and b.profile_id = m.profile_id "
-                    "join rule_smiles rs on rs.id = mv.rule_smiles_id";
+        sql.text +=
+            "join bounded mv on mv.cut_count = m.cut_count and mv.profile_id = m.profile_id "
+            "join reported r on r.rule_smiles_id = mv.rule_smiles_id "
+            "join best b on b.cut_count = m.cut_count and b.profile_id = m.profile_id "
+            "join rule_smiles rs on rs.id = mv.rule_smiles_id";
     }
     // Profile, then role (query before candidate), then position or SMILES.
     sql.text += ") order by 1, 2, 4, 5, 6";
-    std::unique_ptr<duckdb::QueryResult> result = execute_prepared(connection, sql.text, std::move(sql.values));
+    std::unique_ptr<duckdb::QueryResult> result =
+        execute_prepared(connection, sql.text, std::move(sql.values));
     const bool pooled = spec.environment_radius >= 0;
     std::vector<SubstituentRankingEvidence> rows;
     for (const auto& row : *result) {
         SubstituentRankingEvidence entry;
-        assign_profile_identity(entry, pooled, row.GetValue<std::uint64_t>(1), row.GetValue<std::string>(2));
+        assign_profile_identity(entry, pooled, row.GetValue<std::uint64_t>(1),
+                                row.GetValue<std::string>(2));
         entry.role = row.GetValue<std::int32_t>(3) == 0 ? "query" : "candidate";
         entry.position = static_cast<unsigned int>(row.GetValue<std::int32_t>(4));
         entry.variable_smiles = row.GetValue<std::string>(5);
@@ -853,16 +894,12 @@ std::vector<SubstituentRankingEvidence> load_ranking_evidence(
 }
 
 // Name of the id-allocation sequence backing a table's primary key.
-std::string id_sequence_name(const std::string& table_name) {
-    return "seq_" + table_name + "_id";
-}
+std::string id_sequence_name(const std::string& table_name) { return "seq_" + table_name + "_id"; }
 
 // Current maximum id in a table, or 0 when empty. Used once per table at
 // schema-init time to seed its id sequence; not on the per-insert hot path.
-std::uint64_t get_max_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& table_name
-) {
+std::uint64_t get_max_id(const std::unique_ptr<duckdb::Connection>& connection,
+                         const std::string& table_name) {
     const std::string sql = "select coalesce(max(id), 0) from " + table_name;
     std::unique_ptr<duckdb::QueryResult> result = connection->Query(sql);
     if (!result) {
@@ -879,10 +916,8 @@ std::uint64_t get_max_id(
 // Allocate the next primary-key id for a table. Backed by a DuckDB sequence
 // (see InitializeSchema), so this is an atomic O(1) counter rather than a
 // repeated max(id) table scan.
-std::uint64_t get_next_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& table_name,
-    const std::string& /*id_column*/
+std::uint64_t get_next_id(const std::unique_ptr<duckdb::Connection>& connection,
+                          const std::string& table_name, const std::string& /*id_column*/
 ) {
     const std::string sql = "select nextval('" + id_sequence_name(table_name) + "')";
     std::unique_ptr<duckdb::QueryResult> result = connection->Query(sql);
@@ -898,13 +933,9 @@ std::uint64_t get_next_id(
     throw StorageError("DuckDB did not return a next ID for " + table_name);
 }
 
-std::uint64_t find_named_row_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& table_name,
-    const std::string& id_column,
-    const std::string& value_column,
-    const std::string& value
-) {
+std::uint64_t find_named_row_id(const std::unique_ptr<duckdb::Connection>& connection,
+                                const std::string& table_name, const std::string& id_column,
+                                const std::string& value_column, const std::string& value) {
     const std::string sql =
         "select " + id_column + " from " + table_name + " where " + value_column + " = ?";
     duckdb::vector<duckdb::Value> values = {duckdb::Value(value)};
@@ -918,10 +949,8 @@ std::uint64_t find_named_row_id(
     return 0;
 }
 
-bool has_external_molecule_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& external_id
-) {
+bool has_external_molecule_id(const std::unique_ptr<duckdb::Connection>& connection,
+                              const std::string& external_id) {
     const std::string sql = "select count(*) from compound where public_id = ?";
     duckdb::vector<duckdb::Value> values = {duckdb::Value(external_id)};
     std::unique_ptr<duckdb::QueryResult> result =
@@ -934,9 +963,7 @@ bool has_external_molecule_id(
 }
 
 std::uint64_t find_molecule_internal_id_by_external_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& external_id
-) {
+    const std::unique_ptr<duckdb::Connection>& connection, const std::string& external_id) {
     const std::string sql = "select id from compound where public_id = ?";
     duckdb::vector<duckdb::Value> values = {duckdb::Value(external_id)};
     std::unique_ptr<duckdb::QueryResult> result =
@@ -949,8 +976,7 @@ std::uint64_t find_molecule_internal_id_by_external_id(
 }
 
 std::unordered_map<std::string, std::size_t> build_header_index(
-    const std::vector<std::string>& header
-) {
+    const std::vector<std::string>& header) {
     if (header.empty()) {
         throw StorageError("CSV file must contain a header row");
     }
@@ -968,10 +994,8 @@ std::unordered_map<std::string, std::size_t> build_header_index(
     return index_by_name;
 }
 
-std::string resolve_id_column(
-    const std::unordered_map<std::string, std::size_t>& header_index,
-    const std::string& requested_id_column
-) {
+std::string resolve_id_column(const std::unordered_map<std::string, std::size_t>& header_index,
+                              const std::string& requested_id_column) {
     if (requested_id_column.empty()) {
         throw StorageError("CSV id column must not be blank");
     }
@@ -993,10 +1017,8 @@ std::string resolve_id_column(
 
 std::vector<std::string> resolve_property_columns(
     const std::vector<std::string>& header,
-    const std::unordered_map<std::string, std::size_t>& header_index,
-    const std::string& id_column,
-    const std::vector<std::string>& requested_property_columns
-) {
+    const std::unordered_map<std::string, std::size_t>& header_index, const std::string& id_column,
+    const std::vector<std::string>& requested_property_columns) {
     std::vector<std::string> property_columns;
     if (requested_property_columns.empty()) {
         for (const std::string& name : header) {
@@ -1039,20 +1061,16 @@ double parse_property_value(const std::string& property_name, const std::string&
         }
         return value;
     } catch (const std::exception&) {
-        throw StorageError(
-            "property " + property_name + " value " + text +
-            " cannot be converted to a number"
-        );
+        throw StorageError("property " + property_name + " value " + text +
+                           " cannot be converted to a number");
     }
 }
 
-std::uint64_t get_or_create_named_row_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& table_name,
-    const std::string& id_column,
-    const std::string& value_column,
-    const std::string& value
-) {
+std::uint64_t get_or_create_named_row_id(const std::unique_ptr<duckdb::Connection>& connection,
+                                         const std::string& table_name,
+                                         const std::string& id_column,
+                                         const std::string& value_column,
+                                         const std::string& value) {
     if (value.empty()) {
         throw StorageError("cannot store empty normalized value in " + table_name);
     }
@@ -1074,13 +1092,9 @@ std::uint64_t get_or_create_named_row_id(
     return next_id;
 }
 
-std::uint64_t find_rule_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    std::uint64_t from_smiles_id,
-    std::uint64_t to_smiles_id
-) {
-    const std::string sql =
-        "select id from rule where from_smiles_id = ? and to_smiles_id = ?";
+std::uint64_t find_rule_id(const std::unique_ptr<duckdb::Connection>& connection,
+                           std::uint64_t from_smiles_id, std::uint64_t to_smiles_id) {
+    const std::string sql = "select id from rule where from_smiles_id = ? and to_smiles_id = ?";
     duckdb::vector<duckdb::Value> values = {
         duckdb::Value::UBIGINT(from_smiles_id),
         duckdb::Value::UBIGINT(to_smiles_id),
@@ -1094,19 +1108,15 @@ std::uint64_t find_rule_id(
     return 0;
 }
 
-std::uint64_t get_or_create_rule_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    std::uint64_t from_smiles_id,
-    std::uint64_t to_smiles_id
-) {
+std::uint64_t get_or_create_rule_id(const std::unique_ptr<duckdb::Connection>& connection,
+                                    std::uint64_t from_smiles_id, std::uint64_t to_smiles_id) {
     const std::uint64_t existing_id = find_rule_id(connection, from_smiles_id, to_smiles_id);
     if (existing_id != 0) {
         return existing_id;
     }
 
     const std::uint64_t next_id = get_next_id(connection, "rule", "id");
-    const std::string sql =
-        "insert into rule (id, from_smiles_id, to_smiles_id) values (?, ?, ?)";
+    const std::string sql = "insert into rule (id, from_smiles_id, to_smiles_id) values (?, ?, ?)";
     duckdb::vector<duckdb::Value> values = {
         duckdb::Value::UBIGINT(next_id),
         duckdb::Value::UBIGINT(from_smiles_id),
@@ -1116,12 +1126,10 @@ std::uint64_t get_or_create_rule_id(
     return next_id;
 }
 
-std::uint64_t find_environment_fingerprint_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& smarts,
-    const std::string& pseudosmiles,
-    const std::string& parent_smarts
-) {
+std::uint64_t find_environment_fingerprint_id(const std::unique_ptr<duckdb::Connection>& connection,
+                                              const std::string& smarts,
+                                              const std::string& pseudosmiles,
+                                              const std::string& parent_smarts) {
     const std::string sql =
         "select id from environment_fingerprint "
         "where smarts = ? and pseudosmiles = ? and parent_smarts = ?";
@@ -1140,17 +1148,10 @@ std::uint64_t find_environment_fingerprint_id(
 }
 
 std::uint64_t get_or_create_environment_fingerprint_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    const std::string& smarts,
-    const std::string& pseudosmiles,
-    const std::string& parent_smarts
-) {
-    const std::uint64_t existing_id = find_environment_fingerprint_id(
-        connection,
-        smarts,
-        pseudosmiles,
-        parent_smarts
-    );
+    const std::unique_ptr<duckdb::Connection>& connection, const std::string& smarts,
+    const std::string& pseudosmiles, const std::string& parent_smarts) {
+    const std::uint64_t existing_id =
+        find_environment_fingerprint_id(connection, smarts, pseudosmiles, parent_smarts);
     if (existing_id != 0) {
         return existing_id;
     }
@@ -1169,12 +1170,9 @@ std::uint64_t get_or_create_environment_fingerprint_id(
     return next_id;
 }
 
-std::uint64_t find_rule_environment_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    std::uint64_t rule_id,
-    std::uint64_t environment_fingerprint_id,
-    int radius
-) {
+std::uint64_t find_rule_environment_id(const std::unique_ptr<duckdb::Connection>& connection,
+                                       std::uint64_t rule_id,
+                                       std::uint64_t environment_fingerprint_id, int radius) {
     const std::string sql =
         "select id from rule_environment "
         "where rule_id = ? and environment_fingerprint_id = ? and radius = ?";
@@ -1193,17 +1191,10 @@ std::uint64_t find_rule_environment_id(
 }
 
 std::uint64_t get_or_create_rule_environment_id(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    std::uint64_t rule_id,
-    std::uint64_t environment_fingerprint_id,
-    int radius
-) {
-    const std::uint64_t existing_id = find_rule_environment_id(
-        connection,
-        rule_id,
-        environment_fingerprint_id,
-        radius
-    );
+    const std::unique_ptr<duckdb::Connection>& connection, std::uint64_t rule_id,
+    std::uint64_t environment_fingerprint_id, int radius) {
+    const std::uint64_t existing_id =
+        find_rule_environment_id(connection, rule_id, environment_fingerprint_id, radius);
     if (existing_id != 0) {
         return existing_id;
     }
@@ -1223,7 +1214,6 @@ std::uint64_t get_or_create_rule_environment_id(
     execute_prepared(connection, sql, std::move(values));
     return next_id;
 }
-
 
 struct AggregateStatistics {
     std::uint32_t count = 0;
@@ -1253,12 +1243,9 @@ double median(const std::vector<double>& values) {
     return (values[half - 1] + values[half]) / 2.0;
 }
 
-double median_range(
-    const std::vector<double>& values,
-    std::size_t begin,
-    std::size_t end
-) {
-    std::vector<double> subset(values.begin() + begin, values.begin() + end);
+double median_range(const std::vector<double>& values, std::size_t begin, std::size_t end) {
+    std::vector<double> subset(values.begin() + static_cast<std::ptrdiff_t>(begin),
+                               values.begin() + static_cast<std::ptrdiff_t>(end));
     return median(subset);
 }
 
@@ -1281,15 +1268,13 @@ std::tuple<double, double, double> quartiles(const std::vector<double>& values) 
     if (count % 4 == 1) {
         const std::size_t middle = (count - 1) / 4;
         const double q1 = 0.25 * values[middle - 1] + 0.75 * values[middle];
-        const double q3 =
-            0.75 * values[3 * middle] + 0.25 * values[3 * middle + 1];
+        const double q3 = 0.75 * values[3 * middle] + 0.25 * values[3 * middle + 1];
         return {q1, median_value, q3};
     }
 
     const std::size_t middle = (count - 3) / 4;
     const double q1 = 0.75 * values[middle] + 0.25 * values[middle + 1];
-    const double q3 =
-        0.25 * values[3 * middle + 1] + 0.75 * values[3 * middle + 2];
+    const double q3 = 0.25 * values[3 * middle + 1] + 0.75 * values[3 * middle + 2];
     return {q1, median_value, q3};
 }
 
@@ -1323,22 +1308,15 @@ duckdb::Value kurtosis(const std::vector<double>& values) {
         const double delta_n2 = delta_n * delta_n;
         const double term1 = delta * delta_n * static_cast<double>(previous_count);
         mean += delta_n;
-        m4 +=
-            term1 * delta_n2 *
-                static_cast<double>(count * count - 3 * count + 3) +
-            6.0 * delta_n2 * m2 -
-            4.0 * delta_n * m3;
-        m3 +=
-            term1 * delta_n * static_cast<double>(count - 2) -
-            3.0 * delta_n * m2;
+        m4 += term1 * delta_n2 * static_cast<double>(count * count - 3 * count + 3) +
+              6.0 * delta_n2 * m2 - 4.0 * delta_n * m3;
+        m3 += term1 * delta_n * static_cast<double>(count - 2) - 3.0 * delta_n * m2;
         m2 += term1;
     }
     if (m2 == 0.0) {
         return duckdb::Value(nullptr);
     }
-    return duckdb::Value::DOUBLE(
-        (static_cast<double>(count) * m4) / (m2 * m2) - 3.0
-    );
+    return duckdb::Value::DOUBLE((static_cast<double>(count) * m4) / (m2 * m2) - 3.0);
 }
 
 duckdb::Value skewness(const std::vector<double>& values, double avg) {
@@ -1379,10 +1357,7 @@ duckdb::Value skewness(const std::vector<double>& values, double avg) {
         return duckdb::Value::DOUBLE(0.0);
     }
 
-    const double skew_bot = std::pow(
-        squared_delta_sum / static_cast<double>(count - 1),
-        1.5
-    );
+    const double skew_bot = std::pow(squared_delta_sum / static_cast<double>(count - 1), 1.5);
     if (skew_bot == 0.0) {
         return duckdb::Value(nullptr);
     }
@@ -1420,19 +1395,13 @@ AggregateStatistics aggregate_values(std::vector<double> values) {
             statistics.paired_t = duckdb::Value::DOUBLE(100000000.0);
         } else {
             const double paired_t = std::min(
-                (statistics.avg / std_value) *
-                    std::sqrt(static_cast<double>(statistics.count)),
-                100000000.0
-            );
+                (statistics.avg / std_value) * std::sqrt(static_cast<double>(statistics.count)),
+                100000000.0);
             statistics.paired_t = duckdb::Value::DOUBLE(paired_t);
             // Two-sided p-value from the (clamped) t statistic with
             // df = count - 1, matching Python's scipy-based computation.
             statistics.p_value = duckdb::Value::DOUBLE(
-                two_sided_t_p_value(
-                    paired_t,
-                    static_cast<double>(statistics.count - 1)
-                )
-            );
+                two_sided_t_p_value(paired_t, static_cast<double>(statistics.count - 1)));
         }
     }
 
@@ -1447,27 +1416,26 @@ using RuleEnvironmentPropertyKey = std::pair<std::uint64_t, std::uint64_t>;
 /// contiguous, which is what lets the consumer below accumulate, flush and
 /// release a single group at a time instead of materializing the whole table.
 std::string rule_environment_property_delta_sql() {
-    return
-        "select "
-        "rule_env.id as rule_environment_id, "
-        "source_property.property_name_id, "
-        "target_property.value - source_property.value "
-        "from pair "
-        "join constant_environment ce on ce.constant_id = pair.constant_id "
-        "join rule_environment rule_env "
-        "on rule_env.rule_id = pair.rule_id "
-        "and rule_env.environment_fingerprint_id = ce.environment_fingerprint_id "
-        "and rule_env.radius = ce.radius "
-        // Valid-range membership predicate: a pair only supports statistics for
-        // environments at radii within its stored [min, max] (NULL = all radii).
-        "and (pair.min_valid_radius is null or "
-        "(rule_env.radius between pair.min_valid_radius and pair.max_valid_radius)) "
-        "join compound_property source_property "
-        "on source_property.compound_id = pair.compound1_id "
-        "join compound_property target_property "
-        "on target_property.compound_id = pair.compound2_id "
-        "and target_property.property_name_id = source_property.property_name_id "
-        "order by rule_env.id, source_property.property_name_id, pair.id";
+    return "select "
+           "rule_env.id as rule_environment_id, "
+           "source_property.property_name_id, "
+           "target_property.value - source_property.value "
+           "from pair "
+           "join constant_environment ce on ce.constant_id = pair.constant_id "
+           "join rule_environment rule_env "
+           "on rule_env.rule_id = pair.rule_id "
+           "and rule_env.environment_fingerprint_id = ce.environment_fingerprint_id "
+           "and rule_env.radius = ce.radius "
+           // Valid-range membership predicate: a pair only supports statistics for
+           // environments at radii within its stored [min, max] (NULL = all radii).
+           "and (pair.min_valid_radius is null or "
+           "(rule_env.radius between pair.min_valid_radius and pair.max_valid_radius)) "
+           "join compound_property source_property "
+           "on source_property.compound_id = pair.compound1_id "
+           "join compound_property target_property "
+           "on target_property.compound_id = pair.compound2_id "
+           "and target_property.property_name_id = source_property.property_name_id "
+           "order by rule_env.id, source_property.property_name_id, pair.id";
 }
 
 /// \brief Stream the property deltas, flushing each group as it completes.
@@ -1482,12 +1450,10 @@ std::string rule_environment_property_delta_sql() {
 /// \param sql Delta query from rule_environment_property_delta_sql().
 /// \param flush_group Invoked once per completed group with its key and deltas.
 template <typename FlushGroup>
-void stream_rule_environment_property_deltas(
-    duckdb::DuckDB& database,
-    const std::string& sql,
-    FlushGroup&& flush_group
-) {
+void stream_rule_environment_property_deltas(duckdb::DuckDB& database, const std::string& sql,
+                                             FlushGroup&& flush_group) {
     duckdb::Connection reader(database);
+    disable_extension_autoload(reader);
     std::unique_ptr<duckdb::QueryResult> result = reader.SendQuery(sql);
     if (!result) {
         throw StorageError("DuckDB query returned no result: " + sql);
@@ -1544,13 +1510,12 @@ const char* const GUESSED_SERIES_MEMBER_COUNT_SQL =
 ///          series_member for every series and so dominates a refresh on a
 ///          large store, which the dataset counters - single aggregates - do
 ///          not; timing the whole helper would hide that.
-double refresh_dataset_counts(
-    const std::unique_ptr<duckdb::Connection>& connection
-) {
+double refresh_dataset_counts(const std::unique_ptr<duckdb::Connection>& connection) {
     const std::string insert_sql =
         "insert into dataset ("
         "id, oemmpa_schema_version, title, fragment_options, index_options, is_symmetric"
-        ") values (1, " + std::to_string(DuckDBStore::kOemmpaSchemaVersion) +
+        ") values (1, " +
+        std::to_string(DuckDBStore::SCHEMA_VERSION) +
         ", '', '', '', true) "
         "on conflict (id) do nothing";
     std::unique_ptr<duckdb::QueryResult> insert_result = connection->Query(insert_sql);
@@ -1567,8 +1532,12 @@ double refresh_dataset_counts(
         "num_rule_environments = (select count(*) from rule_environment),"
         "num_rule_environment_stats = (select count(*) from rule_environment_statistics),"
         "num_series = (select count(*) from series),"
-        "num_series_members = (" + std::string(OBSERVED_SERIES_MEMBER_COUNT_SQL) + "),"
-        "num_series_variant_members = (" + std::string(GUESSED_SERIES_MEMBER_COUNT_SQL) + ") "
+        "num_series_members = (" +
+        std::string(OBSERVED_SERIES_MEMBER_COUNT_SQL) +
+        "),"
+        "num_series_variant_members = (" +
+        std::string(GUESSED_SERIES_MEMBER_COUNT_SQL) +
+        ") "
         "where id = 1";
     std::unique_ptr<duckdb::QueryResult> update_result = connection->Query(update_sql);
     if (!update_result) {
@@ -1591,16 +1560,14 @@ double refresh_dataset_counts(
         throw StorageError("DuckDB query returned no result: " + members_sql);
     }
     require_success(*members_result, members_sql);
-    return std::chrono::duration<double>(
-        std::chrono::steady_clock::now() - members_started).count();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - members_started)
+        .count();
 }
 
 // The series source is a stamp, not a count, so even a recounting summary reads
 // it from dataset. A store with no dataset row yet has had no analyzer save, so
 // it reports the same 'not-computed' the column would have defaulted to.
-std::string read_series_source(
-    const std::unique_ptr<duckdb::Connection>& connection
-) {
+std::string read_series_source(const std::unique_ptr<duckdb::Connection>& connection) {
     const std::string sql = "select series_source from dataset where id = 1";
     std::unique_ptr<duckdb::QueryResult> result = connection->Query(sql);
     if (!result) {
@@ -1618,11 +1585,10 @@ std::string read_series_source(
 // Count the series_member rows on one side of the observed/guessed split. The
 // recounting summary cannot use GetRowCount here, because the two dataset
 // counts it must agree with split the table by label.
-std::uint64_t count_series_member_rows(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    bool guessed
-) {
-    const std::string sql = guessed ? GUESSED_SERIES_MEMBER_COUNT_SQL : OBSERVED_SERIES_MEMBER_COUNT_SQL;
+std::uint64_t count_series_member_rows(const std::unique_ptr<duckdb::Connection>& connection,
+                                       bool guessed) {
+    const std::string sql =
+        guessed ? GUESSED_SERIES_MEMBER_COUNT_SQL : OBSERVED_SERIES_MEMBER_COUNT_SQL;
     std::unique_ptr<duckdb::QueryResult> result = connection->Query(sql);
     if (!result) {
         throw StorageError("DuckDB query returned no result: " + sql);
@@ -1643,10 +1609,8 @@ std::uint64_t count_series_member_rows(
 /// collection for the same reason the scan itself is streamed.
 constexpr std::uint64_t kAppenderFlushEveryGroups = 1024;
 
-void refresh_rule_environment_statistics(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    duckdb::DuckDB& database
-) {
+void refresh_rule_environment_statistics(const std::unique_ptr<duckdb::Connection>& connection,
+                                         duckdb::DuckDB& database) {
     // The delete still precedes the first append, so a refresh never leaves the
     // table holding both generations. It is safe to run it before the scan
     // starts: the scan touches pair, rule_environment, constant_environment and
@@ -1671,8 +1635,7 @@ void refresh_rule_environment_statistics(
     // property_name) ascending order the materializing std::map produced, so
     // the persisted table is unchanged down to its surrogate keys.
     stream_rule_environment_property_deltas(
-        database,
-        rule_environment_property_delta_sql(),
+        database, rule_environment_property_delta_sql(),
         [&](const RuleEnvironmentPropertyKey& key, const std::vector<double>& deltas) {
             const AggregateStatistics statistics = aggregate_values(deltas);
             appender.BeginRow();
@@ -1698,33 +1661,19 @@ void refresh_rule_environment_statistics(
             if (groups_appended % kAppenderFlushEveryGroups == 0) {
                 appender.Flush();
             }
-        }
-    );
+        });
     appender.Close();
 }
 
 bool compare_pairs(const MatchedPair& lhs, const MatchedPair& rhs) {
-    return std::make_tuple(
-        lhs.GetConstantSmiles(),
-        lhs.GetSourceMoleculeId(),
-        lhs.GetTargetMoleculeId(),
-        lhs.GetTransformSmiles(),
-        lhs.GetSourceVariableSmiles(),
-        lhs.GetTargetVariableSmiles(),
-        lhs.GetCutCount(),
-        lhs.GetHeavyAtomDelta(),
-        lhs.GetHeavyBondDelta()
-    ) < std::make_tuple(
-        rhs.GetConstantSmiles(),
-        rhs.GetSourceMoleculeId(),
-        rhs.GetTargetMoleculeId(),
-        rhs.GetTransformSmiles(),
-        rhs.GetSourceVariableSmiles(),
-        rhs.GetTargetVariableSmiles(),
-        rhs.GetCutCount(),
-        rhs.GetHeavyAtomDelta(),
-        rhs.GetHeavyBondDelta()
-    );
+    return std::make_tuple(lhs.GetConstantSmiles(), lhs.GetSourceMoleculeId(),
+                           lhs.GetTargetMoleculeId(), lhs.GetTransformSmiles(),
+                           lhs.GetSourceVariableSmiles(), lhs.GetTargetVariableSmiles(),
+                           lhs.GetCutCount(), lhs.GetHeavyAtomDelta(), lhs.GetHeavyBondDelta()) <
+           std::make_tuple(rhs.GetConstantSmiles(), rhs.GetSourceMoleculeId(),
+                           rhs.GetTargetMoleculeId(), rhs.GetTransformSmiles(),
+                           rhs.GetSourceVariableSmiles(), rhs.GetTargetVariableSmiles(),
+                           rhs.GetCutCount(), rhs.GetHeavyAtomDelta(), rhs.GetHeavyBondDelta());
 }
 
 // Heavy-atom count of a variable SMILES, counted by the shared
@@ -1734,15 +1683,13 @@ bool compare_pairs(const MatchedPair& lhs, const MatchedPair& rhs) {
 // sharing a variable fragment parses each distinct fragment once. A fragment
 // the store cannot parse is a corrupt row, not a zero-sized fragment, so this
 // caller turns the shared function's empty result into an error.
-unsigned int variable_heavy_atom_count(
-    const std::string& variable_smiles,
-    std::unordered_map<std::string, unsigned int>& cache
-) {
+unsigned int variable_heavy_atom_count(const std::string& variable_smiles,
+                                       std::unordered_map<std::string, unsigned int>& cache) {
     const auto cached = cache.find(variable_smiles);
     if (cached != cache.end()) {
         return cached->second;
     }
-    const std::optional<unsigned int> count = count_variable_heavy_atoms(variable_smiles);
+    const std::optional<unsigned int> count = detail::count_variable_heavy_atoms(variable_smiles);
     if (!count.has_value()) {
         throw StorageError("invalid variable SMILES in store: " + variable_smiles);
     }
@@ -1758,10 +1705,8 @@ unsigned int variable_heavy_atom_count(
 // The [*:1][H] pseudo-fragment is exempt per side (matching MMPDB), so a min
 // bound never drops an H<->heavy substitution.
 std::vector<MatchedPair> filter_pairs_by_variable_bounds(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    std::vector<MatchedPair> pairs,
-    const QueryOptions& options
-) {
+    const std::unique_ptr<duckdb::Connection>& connection, std::vector<MatchedPair> pairs,
+    const QueryOptions& options) {
     if (!options.HasVariableFragmentBounds() || pairs.empty()) {
         return pairs;
     }
@@ -1783,33 +1728,28 @@ std::vector<MatchedPair> filter_pairs_by_variable_bounds(
         first = false;
     }
     const std::string heavies_sql =
-        "select id, clean_num_heavies from compound where id in (" +
-        id_list.str() + ")";
-    std::unique_ptr<duckdb::QueryResult> heavies_result =
-        connection->Query(heavies_sql);
+        "select id, clean_num_heavies from compound where id in (" + id_list.str() + ")";
+    std::unique_ptr<duckdb::QueryResult> heavies_result = connection->Query(heavies_sql);
     if (!heavies_result) {
         throw StorageError("DuckDB query returned no result: " + heavies_sql);
     }
     require_success(*heavies_result, heavies_sql);
     std::unordered_map<std::uint64_t, unsigned int> heavies_by_compound;
     for (const auto& row : *heavies_result) {
-        heavies_by_compound.emplace(
-            row.GetValue<std::uint64_t>(0),
-            static_cast<unsigned int>(row.GetValue<std::uint32_t>(1)));
+        heavies_by_compound.emplace(row.GetValue<std::uint64_t>(0),
+                                    static_cast<unsigned int>(row.GetValue<std::uint32_t>(1)));
     }
 
     std::unordered_map<std::string, unsigned int> variable_heavy_cache;
-    const auto side_allowed = [&](const std::string& variable_smiles,
-                                  std::uint64_t molecule_id) {
-        if (variable_smiles == kHydrogenVariableSmiles) {
-            return true;  // pseudo-fragment is exempt, matching MMPDB
+    const auto side_allowed = [&](const std::string& variable_smiles, std::uint64_t molecule_id) {
+        if (variable_smiles == detail::HYDROGEN_VARIABLE_SMILES) {
+            return true; // pseudo-fragment is exempt, matching MMPDB
         }
         const auto heavies = heavies_by_compound.find(molecule_id);
         const unsigned int molecule_heavies =
             heavies == heavies_by_compound.end() ? 0U : heavies->second;
         return options.AllowsVariableFragment(
-            variable_heavy_atom_count(variable_smiles, variable_heavy_cache),
-            molecule_heavies);
+            variable_heavy_atom_count(variable_smiles, variable_heavy_cache), molecule_heavies);
     };
 
     // Compact in place: the default 10-heavy filter runs on every store read,
@@ -1819,10 +1759,8 @@ std::vector<MatchedPair> filter_pairs_by_variable_bounds(
         std::remove_if(
             pairs.begin(), pairs.end(),
             [&](const MatchedPair& pair) {
-                return !(side_allowed(pair.GetSourceVariableSmiles(),
-                                      pair.GetSourceMoleculeId()) &&
-                         side_allowed(pair.GetTargetVariableSmiles(),
-                                      pair.GetTargetMoleculeId()));
+                return !(side_allowed(pair.GetSourceVariableSmiles(), pair.GetSourceMoleculeId()) &&
+                         side_allowed(pair.GetTargetVariableSmiles(), pair.GetTargetMoleculeId()));
             }),
         pairs.end());
     return pairs;
@@ -1830,23 +1768,18 @@ std::vector<MatchedPair> filter_pairs_by_variable_bounds(
 
 using PairScoringKey = std::tuple<std::string, unsigned int, unsigned int>;
 
-std::vector<MatchedPair> apply_pair_scoring(
-    const std::vector<MatchedPair>& pairs,
-    const ScoringOptions& scoring_options
-) {
+std::vector<MatchedPair> apply_pair_scoring(const std::vector<MatchedPair>& pairs,
+                                            const ScoringOptions& scoring_options) {
     std::map<PairScoringKey, std::vector<MatchedPair>> candidates_by_group;
     for (const MatchedPair& pair : pairs) {
-        candidates_by_group[{
-            pair.GetConstantSmiles(),
-            pair.GetSourceMoleculeId(),
-            pair.GetTargetMoleculeId()
-        }].push_back(pair);
+        candidates_by_group[{pair.GetConstantSmiles(), pair.GetSourceMoleculeId(),
+                             pair.GetTargetMoleculeId()}]
+            .push_back(pair);
     }
 
     std::vector<MatchedPair> selected_pairs;
     for (const auto& entry : candidates_by_group) {
-        std::vector<MatchedPair> selected =
-            PairScoring::Select(entry.second, scoring_options);
+        std::vector<MatchedPair> selected = PairScoring::Select(entry.second, scoring_options);
         selected_pairs.insert(selected_pairs.end(), selected.begin(), selected.end());
     }
 
@@ -1854,10 +1787,7 @@ std::vector<MatchedPair> apply_pair_scoring(
     return selected_pairs;
 }
 
-std::string build_pair_query(
-    const QueryOptions& options,
-    std::uint64_t rule_environment_id = 0
-) {
+std::string build_pair_query(const QueryOptions& options, std::uint64_t rule_environment_id = 0) {
     std::ostringstream sql;
     sql << "select "
         << "p.compound1_id, p.compound2_id, "
@@ -1902,8 +1832,7 @@ std::string build_pair_query(
         sql << "and p.compound1_id < p.compound2_id ";
     }
     if (options.GetMaxHeavyAtomChange() >= 0) {
-        sql << "and abs(p.heavy_atom_delta) <= "
-            << options.GetMaxHeavyAtomChange() << " ";
+        sql << "and abs(p.heavy_atom_delta) <= " << options.GetMaxHeavyAtomChange() << " ";
     }
     if (options.GetMaxRelativeHeavyAtomChange() >= 0.0) {
         sql << "and case "
@@ -1920,8 +1849,7 @@ std::string build_pair_query(
 
 std::string build_rule_environment_statistics_query(bool filter_property) {
     std::ostringstream sql;
-    sql
-        << "select "
+    sql << "select "
         << "stats.rule_environment_id, "
         << "property_name.name, "
         << "from_smiles.smiles, "
@@ -1954,8 +1882,7 @@ std::string build_rule_environment_statistics_query(bool filter_property) {
     if (filter_property) {
         sql << "where property_name.name = ? ";
     }
-    sql
-        << "order by "
+    sql << "order by "
         << "property_name.name, from_smiles.smiles, to_smiles.smiles, "
         << "rule_env.radius, stats.rule_environment_id";
     return sql.str();
@@ -1964,38 +1891,24 @@ std::string build_rule_environment_statistics_query(bool filter_property) {
 template <typename Row>
 RuleEnvironmentStatistics read_rule_environment_statistics_row(const Row& row) {
     return RuleEnvironmentStatistics(
-        row.template GetValue<std::uint64_t>(0),
-        row.template GetValue<std::string>(1),
-        row.template GetValue<std::string>(2),
-        row.template GetValue<std::string>(3),
+        row.template GetValue<std::uint64_t>(0), row.template GetValue<std::string>(1),
+        row.template GetValue<std::string>(2), row.template GetValue<std::string>(3),
         static_cast<unsigned int>(row.template GetValue<int>(4)),
-        row.template GetValue<std::string>(5),
-        row.template GetValue<std::string>(6),
-        row.template GetValue<std::string>(7),
-        row.template GetValue<std::uint32_t>(8),
-        row.template GetValue<double>(9),
-        row.template GetValue<bool>(10),
-        row.template GetValue<double>(11),
-        row.template GetValue<bool>(12),
-        row.template GetValue<double>(13),
-        row.template GetValue<bool>(14),
-        row.template GetValue<double>(15),
-        row.template GetValue<double>(16),
-        row.template GetValue<double>(17),
-        row.template GetValue<double>(18),
-        row.template GetValue<double>(19),
-        row.template GetValue<double>(20),
-        row.template GetValue<bool>(21),
-        row.template GetValue<double>(22),
-        row.template GetValue<bool>(23),
-        row.template GetValue<double>(24),
-        row.template GetValue<std::string>(25)
-    );
+        row.template GetValue<std::string>(5), row.template GetValue<std::string>(6),
+        row.template GetValue<std::string>(7), row.template GetValue<std::uint32_t>(8),
+        row.template GetValue<double>(9), row.template GetValue<bool>(10),
+        row.template GetValue<double>(11), row.template GetValue<bool>(12),
+        row.template GetValue<double>(13), row.template GetValue<bool>(14),
+        row.template GetValue<double>(15), row.template GetValue<double>(16),
+        row.template GetValue<double>(17), row.template GetValue<double>(18),
+        row.template GetValue<double>(19), row.template GetValue<double>(20),
+        row.template GetValue<bool>(21), row.template GetValue<double>(22),
+        row.template GetValue<bool>(23), row.template GetValue<double>(24),
+        row.template GetValue<std::string>(25));
 }
 
 std::vector<RuleEnvironmentStatistics> collect_rule_environment_statistics(
-    duckdb::QueryResult& result
-) {
+    duckdb::QueryResult& result) {
     std::vector<RuleEnvironmentStatistics> rows;
     for (const auto& row : result) {
         rows.push_back(read_rule_environment_statistics_row(row));
@@ -2010,36 +1923,26 @@ std::vector<RuleEnvironmentStatistics> collect_rule_environment_statistics(
 // replaces the prior N+1 pattern (one property query per pair) with two
 // queries total, which scales far better on large result sets.
 std::vector<MatchedPair> read_pairs_with_properties(
-    const std::unique_ptr<duckdb::Connection>& connection,
-    duckdb::QueryResult& result
-) {
+    const std::unique_ptr<duckdb::Connection>& connection, duckdb::QueryResult& result) {
     std::vector<MatchedPair> pairs;
     std::vector<std::uint64_t> pair_db_ids;
     std::set<std::uint64_t> compound_ids;
     for (const auto& row : result) {
-        MatchedPair pair(
-            static_cast<unsigned int>(row.GetValue<std::uint64_t>(0)),
-            static_cast<unsigned int>(row.GetValue<std::uint64_t>(1)),
-            row.GetValue<std::string>(2),
-            row.GetValue<std::string>(3),
-            row.GetValue<std::string>(4),
-            row.GetValue<std::string>(5),
-            row.GetValue<std::string>(6),
-            row.GetValue<std::string>(7),
-            row.GetValue<std::string>(8),
-            static_cast<unsigned int>(row.GetValue<std::uint32_t>(9)),
-            row.GetValue<std::int32_t>(10),
-            row.GetValue<std::int32_t>(11)
-        );
+        MatchedPair pair(static_cast<unsigned int>(row.GetValue<std::uint64_t>(0)),
+                         static_cast<unsigned int>(row.GetValue<std::uint64_t>(1)),
+                         row.GetValue<std::string>(2), row.GetValue<std::string>(3),
+                         row.GetValue<std::string>(4), row.GetValue<std::string>(5),
+                         row.GetValue<std::string>(6), row.GetValue<std::string>(7),
+                         row.GetValue<std::string>(8),
+                         static_cast<unsigned int>(row.GetValue<std::uint32_t>(9)),
+                         row.GetValue<std::int32_t>(10), row.GetValue<std::int32_t>(11));
         // Read optional WizePairZ valid-radius bounds (columns 12, 13).
         // Non-WizePairZ pairs have NULL for both. If both are non-NULL, set the range.
         duckdb::Value min_radius_val = row.GetValue<duckdb::Value>(12);
         duckdb::Value max_radius_val = row.GetValue<duckdb::Value>(13);
         if (!min_radius_val.IsNull() && !max_radius_val.IsNull()) {
-            pair.SetValidRadiusRange(
-                static_cast<unsigned int>(min_radius_val.GetValue<int32_t>()),
-                static_cast<unsigned int>(max_radius_val.GetValue<int32_t>())
-            );
+            pair.SetValidRadiusRange(static_cast<unsigned int>(min_radius_val.GetValue<int32_t>()),
+                                     static_cast<unsigned int>(max_radius_val.GetValue<int32_t>()));
         }
         // Capture the database pair_id (column 14) before moving the pair.
         std::uint64_t pair_id = row.GetValue<std::uint64_t>(14);
@@ -2070,9 +1973,9 @@ std::vector<MatchedPair> read_pairs_with_properties(
         "compound_property.value "
         "from compound_property "
         "join property_name on property_name.id = compound_property.property_name_id "
-        "where compound_property.compound_id in (" + id_list.str() + ")";
-    std::unique_ptr<duckdb::QueryResult> property_result =
-        connection->Query(property_sql);
+        "where compound_property.compound_id in (" +
+        id_list.str() + ")";
+    std::unique_ptr<duckdb::QueryResult> property_result = connection->Query(property_sql);
     if (!property_result) {
         throw StorageError("DuckDB query returned no result: " + property_sql);
     }
@@ -2084,8 +1987,8 @@ std::vector<MatchedPair> read_pairs_with_properties(
     std::map<std::uint64_t, std::map<std::string, double>> values_by_compound;
     for (const auto& property_row : *property_result) {
         values_by_compound[property_row.GetValue<std::uint64_t>(0)]
-            [property_row.GetValue<std::string>(1)] =
-            property_row.GetValue<double>(2);
+                          [property_row.GetValue<std::string>(1)] =
+                              property_row.GetValue<double>(2);
     }
 
     // Attach a property to a pair only when both compounds carry it, matching
@@ -2093,18 +1996,13 @@ std::vector<MatchedPair> read_pairs_with_properties(
     for (MatchedPair& pair : pairs) {
         const auto source_it = values_by_compound.find(pair.GetSourceMoleculeId());
         const auto target_it = values_by_compound.find(pair.GetTargetMoleculeId());
-        if (source_it == values_by_compound.end() ||
-            target_it == values_by_compound.end()) {
+        if (source_it == values_by_compound.end() || target_it == values_by_compound.end()) {
             continue;
         }
         for (const auto& source_entry : source_it->second) {
             const auto target_value_it = target_it->second.find(source_entry.first);
             if (target_value_it != target_it->second.end()) {
-                pair.SetProperty(
-                    source_entry.first,
-                    source_entry.second,
-                    target_value_it->second
-                );
+                pair.SetProperty(source_entry.first, source_entry.second, target_value_it->second);
             }
         }
     }
@@ -2135,7 +2033,9 @@ std::vector<MatchedPair> read_pairs_with_properties(
             "  and rule_env.environment_fingerprint_id = ce.environment_fingerprint_id "
             "  and rule_env.radius = ce.radius "
             "join environment_smirks es on es.rule_environment_id = rule_env.id "
-            "where p.id in (" + pair_id_list.str() + ") "
+            "where p.id in (" +
+            pair_id_list.str() +
+            ") "
             "  and (p.min_valid_radius is null "
             "       or rule_env.radius between p.min_valid_radius and p.max_valid_radius) "
             "order by p.id, rule_env.radius";
@@ -2174,10 +2074,7 @@ std::vector<MatchedPair> read_pairs_with_properties(
 // appended as duckdb::Value objects (the Appender's Append(Value) overload) to
 // match the codebase's existing typed-value convention.
 
-void AppendMolecules(
-    duckdb::Connection& connection,
-    const std::vector<MoleculeRecord>& molecules
-) {
+void AppendMolecules(duckdb::Connection& connection, const std::vector<MoleculeRecord>& molecules) {
     if (molecules.empty()) {
         return;
     }
@@ -2187,18 +2084,15 @@ void AppendMolecules(
         // compound.id is the verbatim analyzer internal id, not a counter.
         appender.Append(duckdb::Value::UBIGINT(molecule.GetInternalId()));
         appender.Append(string_or_null(molecule.GetExternalId()));
-        appender.Append(duckdb::Value(molecule.GetCanonicalSmiles()));  // input_smiles
-        appender.Append(duckdb::Value(molecule.GetCanonicalSmiles()));  // clean_smiles
+        appender.Append(duckdb::Value(molecule.GetCanonicalSmiles())); // input_smiles
+        appender.Append(duckdb::Value(molecule.GetCanonicalSmiles())); // clean_smiles
         appender.Append(duckdb::Value::UINTEGER(molecule.GetHeavyAtomCount()));
         appender.EndRow();
     }
     appender.Close();
 }
 
-void AppendConstants(
-    duckdb::Connection& connection,
-    const std::vector<NewConstant>& constants
-) {
+void AppendConstants(duckdb::Connection& connection, const std::vector<NewConstant>& constants) {
     if (constants.empty()) {
         return;
     }
@@ -2212,10 +2106,8 @@ void AppendConstants(
     appender.Close();
 }
 
-void AppendRuleSmiles(
-    duckdb::Connection& connection,
-    const std::vector<NewRuleSmiles>& rule_smiles
-) {
+void AppendRuleSmiles(duckdb::Connection& connection,
+                      const std::vector<NewRuleSmiles>& rule_smiles) {
     if (rule_smiles.empty()) {
         return;
     }
@@ -2231,18 +2123,14 @@ void AppendRuleSmiles(
         // pseudo-fragment count nothing). The NULL arm is unreachable defence in
         // depth: a stored NULL would mark a corrupt row, never a
         // never-measured one.
-        appender.Append(
-            row.num_heavies ? duckdb::Value::UINTEGER(*row.num_heavies)
-                            : duckdb::Value(nullptr));
+        appender.Append(row.num_heavies ? duckdb::Value::UINTEGER(*row.num_heavies)
+                                        : duckdb::Value(nullptr));
         appender.EndRow();
     }
     appender.Close();
 }
 
-void AppendRules(
-    duckdb::Connection& connection,
-    const std::vector<NewRule>& rules
-) {
+void AppendRules(duckdb::Connection& connection, const std::vector<NewRule>& rules) {
     if (rules.empty()) {
         return;
     }
@@ -2257,10 +2145,8 @@ void AppendRules(
     appender.Close();
 }
 
-void AppendFingerprints(
-    duckdb::Connection& connection,
-    const std::vector<NewFingerprint>& fingerprints
-) {
+void AppendFingerprints(duckdb::Connection& connection,
+                        const std::vector<NewFingerprint>& fingerprints) {
     if (fingerprints.empty()) {
         return;
     }
@@ -2276,10 +2162,8 @@ void AppendFingerprints(
     appender.Close();
 }
 
-void AppendRuleEnvironments(
-    duckdb::Connection& connection,
-    const std::vector<NewRuleEnvironment>& rule_environments
-) {
+void AppendRuleEnvironments(duckdb::Connection& connection,
+                            const std::vector<NewRuleEnvironment>& rule_environments) {
     if (rule_environments.empty()) {
         return;
     }
@@ -2290,17 +2174,14 @@ void AppendRuleEnvironments(
         appender.Append(duckdb::Value::UBIGINT(row.rule_id));
         appender.Append(duckdb::Value::UBIGINT(row.fingerprint_id));
         appender.Append(duckdb::Value::INTEGER(row.radius));
-        appender.Append(duckdb::Value::UINTEGER(
-            static_cast<std::uint32_t>(row.num_pairs)));
+        appender.Append(duckdb::Value::UINTEGER(static_cast<std::uint32_t>(row.num_pairs)));
         appender.EndRow();
     }
     appender.Close();
 }
 
-void AppendConstantEnvironments(
-    duckdb::Connection& connection,
-    const std::vector<NewConstantEnvironment>& rows
-) {
+void AppendConstantEnvironments(duckdb::Connection& connection,
+                                const std::vector<NewConstantEnvironment>& rows) {
     if (rows.empty()) {
         return;
     }
@@ -2315,10 +2196,7 @@ void AppendConstantEnvironments(
     appender.Close();
 }
 
-void AppendPairs(
-    duckdb::Connection& connection,
-    const std::vector<PairRow>& pair_rows
-) {
+void AppendPairs(duckdb::Connection& connection, const std::vector<PairRow>& pair_rows) {
     if (pair_rows.empty()) {
         return;
     }
@@ -2345,10 +2223,7 @@ void AppendPairs(
     appender.Close();
 }
 
-void AppendSeries(
-    duckdb::Connection& connection,
-    const std::vector<NewSeries>& series
-) {
+void AppendSeries(duckdb::Connection& connection, const std::vector<NewSeries>& series) {
     if (series.empty()) {
         return;
     }
@@ -2365,10 +2240,8 @@ void AppendSeries(
     appender.Close();
 }
 
-void AppendSeriesMembers(
-    duckdb::Connection& connection,
-    const std::vector<NewSeriesMember>& members
-) {
+void AppendSeriesMembers(duckdb::Connection& connection,
+                         const std::vector<NewSeriesMember>& members) {
     if (members.empty()) {
         return;
     }
@@ -2379,16 +2252,16 @@ void AppendSeriesMembers(
         appender.Append(duckdb::Value::UBIGINT(row.series_id));
         appender.Append(duckdb::Value::UBIGINT(row.rule_smiles_id));
         appender.Append(duckdb::Value::UBIGINT(row.compound_id));
-        appender.Append(duckdb::Value(std::string(enumeration_label_name(row.enumeration_label))));
+        appender.Append(
+            duckdb::Value(std::string(detail::enumeration_label_name(row.enumeration_label))));
         appender.EndRow();
     }
     appender.Close();
 }
 
-}  // namespace
+} // namespace
 
-DuckDBStore::DuckDBStore()
-    : DuckDBStore(":memory:") {}
+DuckDBStore::DuckDBStore() : DuckDBStore(":memory:") {}
 
 DuckDBStore::DuckDBStore(const std::string& database_path)
     : DuckDBStore(database_path, /*read_only=*/false) {}
@@ -2407,6 +2280,7 @@ DuckDBStore::DuckDBStore(const std::string& database_path, bool read_only)
     } catch (const std::exception& exc) {
         throw StorageError("failed to open DuckDB database: " + std::string(exc.what()));
     }
+    disable_extension_autoload(*connection_);
 
     // A read-only connection cannot run schema DDL, so InitializeSchema is
     // skipped -- callers open read-only against a store already initialized
@@ -2432,17 +2306,14 @@ void DuckDBStore::RequireCompatibleSchemaOrThrow() {
     // a populated store with a `pair` table but no such row is a pre-versioned
     // legacy store (e.g. one written only via AddPairs, which never inserts the
     // dataset row).
-    auto result = connection_->Query(
-        "select oemmpa_schema_version from dataset where id = 1");
+    auto result = connection_->Query("select oemmpa_schema_version from dataset where id = 1");
     require_success(*result, "read schema version");
     for (const auto& row : *result) {
         const std::uint32_t version = row.GetValue<std::uint32_t>(0);
-        if (version != kOemmpaSchemaVersion) {
-            throw StorageError(
-                "DuckDB store was written by oemmpa schema version " +
-                std::to_string(version) + " but this build requires version " +
-                std::to_string(kOemmpaSchemaVersion) +
-                "; rebuild the store from source");
+        if (version != SCHEMA_VERSION) {
+            throw StorageError("DuckDB store was written by schema version " +
+                               std::to_string(version) + " but this build requires version " +
+                               std::to_string(SCHEMA_VERSION) + "; rebuild the store from source");
         }
         return;
     }
@@ -2466,6 +2337,8 @@ void DuckDBStore::InitializeSchema() {
         Execute(
             "create table if not exists dataset ("
             "id ubigint primary key,"
+            // The column keeps oemmpa's name so that stores move between oemmpa 6.0.0 and
+            // vallis-chem unchanged.
             "oemmpa_schema_version uinteger not null,"
             "title varchar not null,"
             "creation_date timestamp default current_timestamp,"
@@ -2488,8 +2361,7 @@ void DuckDBStore::InitializeSchema() {
             // Not nullable: an un-analysed store must still say why it holds no
             // series, so the column defaults to 'not-computed' rather than NULL.
             "series_source varchar not null default 'not-computed'"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists compound ("
             "id ubigint primary key,"
@@ -2497,14 +2369,12 @@ void DuckDBStore::InitializeSchema() {
             "input_smiles varchar not null,"
             "clean_smiles varchar not null,"
             "clean_num_heavies uinteger not null"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists property_name ("
             "id ubigint primary key,"
             "name varchar not null unique"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists compound_property ("
             "id ubigint primary key,"
@@ -2512,23 +2382,20 @@ void DuckDBStore::InitializeSchema() {
             "property_name_id ubigint not null references property_name(id),"
             "value double not null,"
             "unique (compound_id, property_name_id)"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists rule_smiles ("
             "id ubigint primary key,"
             "smiles varchar not null unique,"
             "num_heavies uinteger"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists rule ("
             "id ubigint primary key,"
             "from_smiles_id ubigint not null references rule_smiles(id),"
             "to_smiles_id ubigint not null references rule_smiles(id),"
             "unique (from_smiles_id, to_smiles_id)"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists environment_fingerprint ("
             "id ubigint primary key,"
@@ -2536,8 +2403,7 @@ void DuckDBStore::InitializeSchema() {
             "pseudosmiles varchar not null,"
             "parent_smarts varchar not null,"
             "unique (smarts, pseudosmiles, parent_smarts)"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists rule_environment ("
             "id ubigint primary key,"
@@ -2546,8 +2412,7 @@ void DuckDBStore::InitializeSchema() {
             "radius integer not null,"
             "num_pairs uinteger not null,"
             "unique (rule_id, environment_fingerprint_id, radius)"
-            ")"
-        );
+            ")");
         // The WizePairZ per-radius environment SMIRKS is a DESCRIPTIVE, searchable
         // artifact -- the paper's '.'-joined form -- NOT an applicable transform.
         // It is stored in its own table (keyed by rule_environment) rather than in
@@ -2560,8 +2425,7 @@ void DuckDBStore::InitializeSchema() {
             "rule_environment_id ubigint not null references rule_environment(id),"
             "smirks varchar not null,"
             "unique (rule_environment_id)"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists rule_environment_statistics ("
             "id ubigint primary key,"
@@ -2580,14 +2444,12 @@ void DuckDBStore::InitializeSchema() {
             "paired_t double,"
             "p_value double,"
             "unique (rule_environment_id, property_name_id)"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists constant_smiles ("
             "id ubigint primary key,"
             "smiles varchar not null unique"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists constant_environment ("
             "constant_id ubigint not null references constant_smiles(id),"
@@ -2595,8 +2457,7 @@ void DuckDBStore::InitializeSchema() {
             "environment_fingerprint_id ubigint not null "
             "references environment_fingerprint(id),"
             "unique (constant_id, radius)"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists pair ("
             "id ubigint primary key,"
@@ -2612,23 +2473,14 @@ void DuckDBStore::InitializeSchema() {
             "min_valid_radius integer,"
             "max_valid_radius integer,"
             "unique (compound1_id, compound2_id, rule_id, constant_id)"
-            ")"
-        );
+            ")");
         // The pair foreign keys back the hot pair-query joins and the
         // per-pair lookups during bulk loads; the unique constraints on the
         // other tables already provide their backing indexes.
-        Execute(
-            "create index if not exists pair_rule_idx on pair(rule_id)"
-        );
-        Execute(
-            "create index if not exists pair_constant_idx on pair(constant_id)"
-        );
-        Execute(
-            "create index if not exists pair_compound1_idx on pair(compound1_id)"
-        );
-        Execute(
-            "create index if not exists pair_compound2_idx on pair(compound2_id)"
-        );
+        Execute("create index if not exists pair_rule_idx on pair(rule_id)");
+        Execute("create index if not exists pair_constant_idx on pair(constant_id)");
+        Execute("create index if not exists pair_compound1_idx on pair(compound1_id)");
+        Execute("create index if not exists pair_compound2_idx on pair(compound2_id)");
         Execute(
             "create table if not exists series ("
             "id ubigint primary key,"
@@ -2637,8 +2489,7 @@ void DuckDBStore::InitializeSchema() {
             "constant_num_heavies uinteger not null,"
             "num_members uinteger not null,"
             "unique (constant_id, cut_count)"
-            ")"
-        );
+            ")");
         Execute(
             "create table if not exists series_member ("
             "id ubigint primary key,"
@@ -2653,14 +2504,15 @@ void DuckDBStore::InitializeSchema() {
             "enumeration_label varchar not null default 'none' "
             "check (enumeration_label in ('none', 'constant-up', 'variable-up')),"
             "unique (series_id, rule_smiles_id, compound_id)"
-            ")"
-        );
+            ")");
         // series_member_rule_smiles_idx is the posting list every series query
         // starts from (R-group -> series); compound_property_property_idx lets a
         // per-property ordering read one property's rows rather than the table.
         Execute("create index if not exists series_constant_idx on series(constant_id)");
         Execute("create index if not exists series_member_series_idx on series_member(series_id)");
-        Execute("create index if not exists series_member_rule_smiles_idx on series_member(rule_smiles_id)");
+        Execute(
+            "create index if not exists series_member_rule_smiles_idx on "
+            "series_member(rule_smiles_id)");
         Execute(
             "create index if not exists compound_property_property_idx "
             "on compound_property(property_name_id, compound_id)");
@@ -2670,17 +2522,12 @@ void DuckDBStore::InitializeSchema() {
         // is correct on a fresh database (max 0 -> start 1) and on a database
         // whose rows predate the sequence; "if not exists" preserves an
         // already-advanced sequence across reopen.
-        for (const char* table : {
-            "compound", "compound_property", "constant_smiles",
-            "environment_fingerprint", "pair", "property_name",
-            "rule", "rule_environment", "rule_smiles",
-            "series", "series_member"
-        }) {
+        for (const char* table : {"compound", "compound_property", "constant_smiles",
+                                  "environment_fingerprint", "pair", "property_name", "rule",
+                                  "rule_environment", "rule_smiles", "series", "series_member"}) {
             const std::string table_name = table;
-            Execute(
-                "create sequence if not exists " + id_sequence_name(table_name) +
-                " start " + std::to_string(get_max_id(connection_, table_name) + 1)
-            );
+            Execute("create sequence if not exists " + id_sequence_name(table_name) + " start " +
+                    std::to_string(get_max_id(connection_, table_name) + 1));
         }
 
         if (fresh_database) {
@@ -2689,15 +2536,12 @@ void DuckDBStore::InitializeSchema() {
             Execute(
                 "insert into dataset (id, oemmpa_schema_version, title, "
                 "fragment_options, index_options, is_symmetric) "
-                "values (1, " + std::to_string(kOemmpaSchemaVersion) +
-                ", '', '', '', true) on conflict (id) do nothing");
+                "values (1, " +
+                std::to_string(SCHEMA_VERSION) + ", '', '', '', true) on conflict (id) do nothing");
         }
         Execute("commit");
     } catch (...) {
-        try {
-            Execute("rollback");
-        } catch (const StorageError&) {
-        }
+        rollback_after_failure(*this);
         throw;
     }
 }
@@ -2727,17 +2571,18 @@ void DuckDBStore::SetAnalysisMethod(const std::string& method_name) {
     // One store holds a single analysis method: the first save stamps it and a
     // later save with a DIFFERENT non-empty method is rejected. Re-stamping the
     // same method (or overwriting a still-NULL slot) is idempotent.
-    auto existing = connection_->Query(
-        "select analysis_method from dataset where id = 1");
+    auto existing = connection_->Query("select analysis_method from dataset where id = 1");
     require_success(*existing, "read analysis_method");
     for (const auto& row : *existing) {
         if (!row.GetValue<duckdb::Value>(0).IsNull()) {
             const std::string current = row.GetValue<std::string>(0);
             if (!current.empty() && current != method_name) {
-                throw StorageError(
-                    "DuckDB store was built with analysis method '" + current +
-                    "' but this save uses '" + method_name +
-                    "'; one store holds a single method");
+                // Runs at most once: the throw leaves the loop.
+                // NOLINTBEGIN(performance-inefficient-string-concatenation)
+                throw StorageError("DuckDB store was built with analysis method '" + current +
+                                   "' but this save uses '" + method_name +
+                                   "'; one store holds a single method");
+                // NOLINTEND(performance-inefficient-string-concatenation)
             }
         }
     }
@@ -2754,9 +2599,8 @@ void DuckDBStore::SetSeriesSource(const std::string& source) {
     // same value is idempotent; 'not-computed' and 'none' stay open.
     const std::string current = read_series_source(connection_);
     if (current != "not-computed" && current != "none" && current != source) {
-        throw StorageError(
-            "DuckDB store holds series enumerated by '" + current +
-            "' but this save records '" + source + "'; rebuild the store");
+        throw StorageError("DuckDB store holds series enumerated by '" + current +
+                           "' but this save records '" + source + "'; rebuild the store");
     }
     const std::string sql = "update dataset set series_source = ? where id = 1";
     duckdb::vector<duckdb::Value> values = {duckdb::Value(source)};
@@ -2791,19 +2635,99 @@ std::string DuckDBStore::FirstPopulatedCoreTable() const {
     return std::string();
 }
 
+void DuckDBStore::SaveAnalyzer(const Analyzer& analyzer) { SaveAnalyzer(analyzer, QueryOptions()); }
+
+void DuckDBStore::SaveAnalyzer(const Analyzer& analyzer, QueryOptions options) {
+    analyzer.RequireAnalyzed();
+
+    InitializeSchema();
+    Execute("begin transaction");
+    try {
+        // A series-producing analysis owns the whole store it is saved into:
+        // each of its series lists every R-group its constant carried across
+        // the analyzed set, so a compound, pair or series this analysis never
+        // saw leaves those series describing only part of the store. The check
+        // follows the method and its series flag rather than what this analysis
+        // happened to enumerate, because an analysis that yields no series still
+        // stamps the store as series-producing, and accepting it would relabel
+        // a store that was built elsewhere.
+        if (analyzer.ProducesSeries() && !FirstPopulatedCoreTable().empty()) {
+            throw StorageError(
+                "a series-producing analysis can only be saved into an empty "
+                "store; rebuild the store");
+        }
+
+        // Stamp the store's single analysis method before any rows are written,
+        // so a save into a store built with a different method fails before it
+        // mutates state.
+        const std::string& method_name = analyzer.GetMethodName();
+        SetAnalysisMethod(method_name);
+
+        // Molecules (verbatim analyzer ids) + dimensions + pairs, bulk-appended
+        // through the non-owning helper inside this single owning transaction.
+        // Series ride the same transaction; they take no options. The labelled
+        // view is persisted, so a reader can opt in to the guessed rows; every
+        // count and default read keeps to the observed ones.
+        AppendBulk(analyzer.GetMolecules(), analyzer.GetPairs(options), analyzer.GetSeries(true));
+
+        // 'fragmentation' for the fragmentation method, '<method>+fragmentation'
+        // for an MCS analysis whose series came from the auxiliary pass, 'none'
+        // otherwise, so a store with zero series rows says whether they were
+        // computed and empty or never offered. Stamped after the rows, because
+        // AppendBulk reads it to refuse direct pair writes into a store an
+        // enumeration owns and this save's own pairs are not such a write. For
+        // an MCS method, GetSeriesEnumeration() is the analyzer's series flag.
+        const std::string series_source =
+            analyzer.MethodProducesSeries()
+                ? method_name
+                : (analyzer.GetSeriesEnumeration() ? method_name + "+fragmentation"
+                                                   : std::string("none"));
+        SetSeriesSource(series_source);
+        // The settings of the pass that produced the stored series, or '' when
+        // the analysis produced none, so a reader never mistakes an MCS method's
+        // untouched defaults for settings that were applied.
+        SetFragmentOptions(analyzer.ProducesSeries()
+                               ? fragment_options_json(analyzer.GetFragmentationSettings())
+                               : std::string());
+
+        // Properties stay on the existing upsert DML path (AddMoleculeProperty),
+        // inside the SAME transaction, keyed by the verbatim analyzer id
+        // (compound.id == analyzer internal id).
+        const auto& external_ids = analyzer.GetExternalIds();
+        for (const auto& entry : analyzer.GetProperties()) {
+            const auto id_iter = external_ids.find(entry.first);
+            if (id_iter == external_ids.end()) {
+                continue;
+            }
+            for (const auto& property : entry.second) {
+                AddMoleculeProperty(id_iter->second, property.first, property.second);
+            }
+        }
+
+        // AppendBulk reconciles id sequences (max(id)+1) within this
+        // transaction, so a later legacy nextval insert cannot collide.
+        Execute("commit");
+    } catch (...) {
+        rollback_after_failure(*this);
+        ClearIdCaches();
+        throw;
+    }
+    ClearIdCaches();
+
+    RefreshRuleEnvironmentStatistics();
+    RefreshDatasetCounts();
+}
+
 void DuckDBStore::AddMolecule(const MoleculeRecord& molecule) {
     if (molecule.GetCanonicalSmiles().empty()) {
         throw StorageError("molecule record has no canonical SMILES");
     }
     if (HasMolecule(molecule.GetInternalId())) {
-        throw StorageError(
-            "duplicate internal molecule id: " + std::to_string(molecule.GetInternalId())
-        );
+        throw StorageError("duplicate internal molecule id: " +
+                           std::to_string(molecule.GetInternalId()));
     }
-    if (
-        molecule.HasExternalId() &&
-        has_external_molecule_id(connection_, molecule.GetExternalId())
-    ) {
+    if (molecule.HasExternalId() &&
+        has_external_molecule_id(connection_, molecule.GetExternalId())) {
         throw DuplicateIdError("duplicate molecule id: " + molecule.GetExternalId());
     }
 
@@ -2821,10 +2745,8 @@ void DuckDBStore::AddMolecule(const MoleculeRecord& molecule) {
     execute_prepared(connection_, sql, std::move(values));
 }
 
-LoadReport DuckDBStore::AddMoleculesFromSmilesFile(
-    const std::string& smiles_path,
-    const OEDESALT::Desalter* desalter
-) {
+LoadReport DuckDBStore::AddMoleculesFromSmilesFile(const std::string& smiles_path,
+                                                   const desalt::Desalter* desalter) {
     InitializeSchema();
 
     std::ifstream input(smiles_path);
@@ -2858,12 +2780,8 @@ LoadReport DuckDBStore::AddMoleculesFromSmilesFile(
 
             MoleculeRecord molecule;
             try {
-                molecule = MoleculeRecord::FromSmiles(
-                    static_cast<unsigned int>(next_id),
-                    smiles,
-                    external_id,
-                    desalter
-                );
+                molecule = MoleculeRecord::FromSmiles(static_cast<unsigned int>(next_id), smiles,
+                                                      external_id, desalter);
                 AddMolecule(molecule);
             } catch (const std::exception& exc) {
                 report.RecordRejected(row_number, exc.what());
@@ -2874,21 +2792,16 @@ LoadReport DuckDBStore::AddMoleculesFromSmilesFile(
         }
         Execute("commit");
     } catch (...) {
-        try {
-            Execute("rollback");
-        } catch (const StorageError&) {
-        }
+        rollback_after_failure(*this);
         throw;
     }
 
     return report;
 }
 
-LoadReport DuckDBStore::AddPropertiesFromCsvFile(
-    const std::string& csv_path,
-    const std::string& id_column,
-    const std::vector<std::string>& property_columns
-) {
+LoadReport DuckDBStore::AddPropertiesFromCsvFile(const std::string& csv_path,
+                                                 const std::string& id_column,
+                                                 const std::vector<std::string>& property_columns) {
     InitializeSchema();
 
     std::ifstream input(csv_path);
@@ -2902,16 +2815,10 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(
     }
 
     const std::vector<std::string> header = parse_csv_line(line);
-    const std::unordered_map<std::string, std::size_t> header_index =
-        build_header_index(header);
+    const std::unordered_map<std::string, std::size_t> header_index = build_header_index(header);
     const std::string resolved_id_column = resolve_id_column(header_index, id_column);
     const std::vector<std::string> resolved_property_columns =
-        resolve_property_columns(
-            header,
-            header_index,
-            resolved_id_column,
-            property_columns
-        );
+        resolve_property_columns(header, header_index, resolved_id_column, property_columns);
     const std::size_t id_index = header_index.at(resolved_id_column);
 
     LoadReport report;
@@ -2930,13 +2837,11 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(
             try {
                 const std::vector<std::string> fields = parse_csv_line(line);
                 if (fields.size() != header.size()) {
-                    throw StorageError(
-                        "CSV row has " + std::to_string(fields.size()) +
-                        " fields but header has " + std::to_string(header.size())
-                    );
+                    throw StorageError("CSV row has " + std::to_string(fields.size()) +
+                                       " fields but header has " + std::to_string(header.size()));
                 }
 
-                const std::string external_id = fields[id_index];
+                const std::string& external_id = fields[id_index];
                 if (external_id.empty()) {
                     throw StorageError("CSV id value must not be blank");
                 }
@@ -2944,15 +2849,12 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(
                 const std::uint64_t molecule_id =
                     find_molecule_internal_id_by_external_id(connection_, external_id);
                 if (molecule_id == 0) {
-                    throw StorageError(
-                        "unknown molecule id in property CSV: " + external_id
-                    );
+                    throw StorageError("unknown molecule id in property CSV: " + external_id);
                 }
 
                 std::vector<std::pair<std::string, double>> parsed_values;
                 for (const std::string& property_name : resolved_property_columns) {
-                    const std::string value_text =
-                        fields[header_index.at(property_name)];
+                    const std::string& value_text = fields[header_index.at(property_name)];
                     if (value_text.empty() || value_text == "*") {
                         continue;
                     }
@@ -2963,11 +2865,8 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(
                 }
 
                 for (const auto& property_value : parsed_values) {
-                    AddMoleculeProperty(
-                        static_cast<unsigned int>(molecule_id),
-                        property_value.first,
-                        property_value.second
-                    );
+                    AddMoleculeProperty(static_cast<unsigned int>(molecule_id),
+                                        property_value.first, property_value.second);
                 }
                 report.RecordAccepted(external_id);
             } catch (const std::exception& exc) {
@@ -2976,10 +2875,7 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(
         }
         Execute("commit");
     } catch (...) {
-        try {
-            Execute("rollback");
-        } catch (const StorageError&) {
-        }
+        rollback_after_failure(*this);
         throw;
     }
 
@@ -2988,10 +2884,8 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(
     return report;
 }
 
-LoadReport DuckDBStore::AddPropertiesFromCsvFile(
-    const std::string& csv_path,
-    const std::string& id_column
-) {
+LoadReport DuckDBStore::AddPropertiesFromCsvFile(const std::string& csv_path,
+                                                 const std::string& id_column) {
     return AddPropertiesFromCsvFile(csv_path, id_column, std::vector<std::string>());
 }
 
@@ -2999,11 +2893,8 @@ LoadReport DuckDBStore::AddPropertiesFromCsvFile(const std::string& csv_path) {
     return AddPropertiesFromCsvFile(csv_path, "id", std::vector<std::string>());
 }
 
-void DuckDBStore::AddMoleculeProperty(
-    unsigned int molecule_id,
-    const std::string& property_name,
-    double value
-) {
+void DuckDBStore::AddMoleculeProperty(unsigned int molecule_id, const std::string& property_name,
+                                      double value) {
     if (property_name.empty()) {
         throw StorageError("molecule property name must not be empty");
     }
@@ -3011,13 +2902,8 @@ void DuckDBStore::AddMoleculeProperty(
         throw StorageError("cannot add property for unknown molecule");
     }
 
-    const std::uint64_t property_name_id = get_or_create_named_row_id(
-        connection_,
-        "property_name",
-        "id",
-        "name",
-        property_name
-    );
+    const std::uint64_t property_name_id =
+        get_or_create_named_row_id(connection_, "property_name", "id", "name", property_name);
     const std::uint64_t property_id = get_next_id(connection_, "compound_property", "id");
     const std::string sql =
         "insert into compound_property (id, compound_id, property_name_id, value) "
@@ -3034,16 +2920,13 @@ void DuckDBStore::AddMoleculeProperty(
 }
 
 const std::vector<EnvironmentFingerprint>& DuckDBStore::constant_fingerprints(
-    const std::string& constant_smiles
-) {
+    const std::string& constant_smiles) {
     auto cached = constant_fingerprint_cache_.find(constant_smiles);
     if (cached != constant_fingerprint_cache_.end()) {
         return cached->second;
     }
     auto inserted = constant_fingerprint_cache_.emplace(
-        constant_smiles,
-        ComputeConstantEnvironmentFingerprints(constant_smiles, 0, 5)
-    );
+        constant_smiles, compute_constant_environment_fingerprints(constant_smiles, 0, 5));
     return inserted.first->second;
 }
 
@@ -3073,33 +2956,26 @@ void DuckDBStore::ReconcileSequences() {
     // recreate each id sequence starting at max(id)+1. Mirrors the seeding in
     // InitializeSchema so a subsequent legacy nextval insert cannot collide
     // with any bulk- or verbatim-assigned id.
-    for (const char* table : {
-        "compound", "compound_property", "constant_smiles",
-        "environment_fingerprint", "pair", "property_name",
-        "rule", "rule_environment", "rule_smiles",
-        "series", "series_member"
-    }) {
+    for (const char* table :
+         {"compound", "compound_property", "constant_smiles", "environment_fingerprint", "pair",
+          "property_name", "rule", "rule_environment", "rule_smiles", "series", "series_member"}) {
         const std::string table_name = table;
         const std::uint64_t start = get_max_id(connection_, table_name) + 1;
         Execute("drop sequence if exists " + id_sequence_name(table_name));
-        Execute(
-            "create sequence " + id_sequence_name(table_name) +
-            " start " + std::to_string(start)
-        );
+        Execute("create sequence " + id_sequence_name(table_name) + " start " +
+                std::to_string(start));
     }
 }
 
 std::uint64_t DuckDBStore::cached_named_row_id(
-    std::unordered_map<std::string, std::uint64_t>& cache,
-    const std::string& table_name,
-    const std::string& value
-) {
+    std::unordered_map<std::string, std::uint64_t>& cache, const std::string& table_name,
+    const std::string& value) {
     auto it = cache.find(value);
     if (it != cache.end()) {
         return it->second;
     }
-    const std::uint64_t id = get_or_create_named_row_id(
-        connection_, table_name, "id", "smiles", value);
+    const std::uint64_t id =
+        get_or_create_named_row_id(connection_, table_name, "id", "smiles", value);
     cache.emplace(value, id);
     return id;
 }
@@ -3111,7 +2987,7 @@ void DuckDBStore::AddPairs(const std::vector<MatchedPair>& pairs) {
     // 1.5.4 errors on a nested "begin transaction", so we must not start one
     // when HasActiveTransaction() is already true. When the caller owns the
     // transaction, it is responsible for commit/rollback; we neither commit nor
-    // reconcile sequences here (the owner does that, as SaveTo does).
+    // reconcile sequences here (the owner does that, as SaveAnalyzer does).
     const bool owns_transaction = !connection_->HasActiveTransaction();
     if (!owns_transaction) {
         // Molecule existence is enforced by the pair FKs; no molecules here.
@@ -3137,10 +3013,7 @@ void DuckDBStore::AddPairs(const std::vector<MatchedPair>& pairs) {
         AppendBulk({}, pairs);
         Execute("commit");
     } catch (...) {
-        try {
-            Execute("rollback");
-        } catch (const StorageError&) {
-        }
+        rollback_after_failure(*this);
         ClearIdCaches();
         throw;
     }
@@ -3163,24 +3036,20 @@ void DuckDBStore::PreloadIdCaches() {
     // ids. On a fresh store these queries return nothing (cheap).
     auto load_named = [&](const char* table,
                           std::unordered_map<std::string, std::uint64_t>& cache) {
-        auto result = connection_->Query(
-            std::string("select smiles, id from ") + table);
+        auto result = connection_->Query(std::string("select smiles, id from ") + table);
         require_success(*result, "preload " + std::string(table));
         for (const auto& row : *result) {
-            cache.emplace(row.GetValue<std::string>(0),
-                          row.GetValue<std::uint64_t>(1));
+            cache.emplace(row.GetValue<std::string>(0), row.GetValue<std::uint64_t>(1));
         }
     };
     load_named("constant_smiles", constant_id_cache_);
     load_named("rule_smiles", rule_smiles_id_cache_);
 
-    auto rules = connection_->Query(
-        "select from_smiles_id, to_smiles_id, id from rule");
+    auto rules = connection_->Query("select from_smiles_id, to_smiles_id, id from rule");
     require_success(*rules, "preload rule");
     for (const auto& row : *rules) {
         rule_id_cache_.emplace(
-            std::make_pair(row.GetValue<std::uint64_t>(0),
-                           row.GetValue<std::uint64_t>(1)),
+            std::make_pair(row.GetValue<std::uint64_t>(0), row.GetValue<std::uint64_t>(1)),
             row.GetValue<std::uint64_t>(2));
     }
 
@@ -3189,7 +3058,8 @@ void DuckDBStore::PreloadIdCaches() {
     require_success(*fingerprints, "preload environment_fingerprint");
     for (const auto& row : *fingerprints) {
         const std::string key = row.GetValue<std::string>(0) + "\x1f" +
-            row.GetValue<std::string>(1) + "\x1f" + row.GetValue<std::string>(2);
+                                row.GetValue<std::string>(1) + "\x1f" +
+                                row.GetValue<std::string>(2);
         fingerprint_id_cache_.emplace(key, row.GetValue<std::uint64_t>(3));
     }
 
@@ -3198,33 +3068,29 @@ void DuckDBStore::PreloadIdCaches() {
     require_success(*environments, "preload rule_environment");
     for (const auto& row : *environments) {
         rule_environment_id_cache_.emplace(
-            std::make_tuple(row.GetValue<std::uint64_t>(0),
-                            row.GetValue<std::uint64_t>(1),
+            std::make_tuple(row.GetValue<std::uint64_t>(0), row.GetValue<std::uint64_t>(1),
                             row.GetValue<std::int32_t>(2)),
             row.GetValue<std::uint64_t>(3));
     }
 
-    auto pairs_existing = connection_->Query(
-        "select compound1_id, compound2_id, rule_id, constant_id from pair");
+    auto pairs_existing =
+        connection_->Query("select compound1_id, compound2_id, rule_id, constant_id from pair");
     require_success(*pairs_existing, "preload pair identities");
     for (const auto& row : *pairs_existing) {
-        pair_identity_cache_.emplace(std::make_tuple(
-            row.GetValue<std::uint64_t>(0), row.GetValue<std::uint64_t>(1),
-            row.GetValue<std::uint64_t>(2), row.GetValue<std::uint64_t>(3)));
+        pair_identity_cache_.emplace(
+            std::make_tuple(row.GetValue<std::uint64_t>(0), row.GetValue<std::uint64_t>(1),
+                            row.GetValue<std::uint64_t>(2), row.GetValue<std::uint64_t>(3)));
     }
-    auto ce_existing = connection_->Query(
-        "select distinct constant_id from constant_environment");
+    auto ce_existing = connection_->Query("select distinct constant_id from constant_environment");
     require_success(*ce_existing, "preload constant_environment ids");
     for (const auto& row : *ce_existing) {
         constant_environment_ids_.emplace(row.GetValue<std::uint64_t>(0));
     }
 }
 
-void DuckDBStore::AppendBulk(
-    const std::vector<MoleculeRecord>& molecules,
-    const std::vector<MatchedPair>& pairs,
-    const std::vector<Series>& series
-) {
+void DuckDBStore::AppendBulk(const std::vector<MoleculeRecord>& molecules,
+                             const std::vector<MatchedPair>& pairs,
+                             const std::vector<Series>& series) {
     // A call that carries no series must not keep reporting the previous
     // call's figure, so the diagnostic is reset before anything can throw.
     last_series_append_seconds_ = 0.0;
@@ -3262,9 +3128,8 @@ void DuckDBStore::AppendBulk(
     if (!series.empty()) {
         const std::string populated = FirstPopulatedCoreTable();
         if (!populated.empty()) {
-            throw StorageError(
-                "series can only be written into an empty store, but " + populated +
-                " already holds rows; rebuild the store");
+            throw StorageError("series can only be written into an empty store, but " + populated +
+                               " already holds rows; rebuild the store");
         }
     } else if (!pairs.empty()) {
         // The series rows alone do not say whether an enumeration owns this
@@ -3296,15 +3161,12 @@ void DuckDBStore::AppendBulk(
             throw StorageError("molecule record has no canonical SMILES");
         }
         if (HasMolecule(molecule.GetInternalId())) {
-            throw StorageError(
-                "duplicate internal molecule id: " +
-                std::to_string(molecule.GetInternalId())
-            );
+            throw StorageError("duplicate internal molecule id: " +
+                               std::to_string(molecule.GetInternalId()));
         }
         if (molecule.HasExternalId() &&
             has_external_molecule_id(connection_, molecule.GetExternalId())) {
-            throw DuplicateIdError(
-                "duplicate molecule id: " + molecule.GetExternalId());
+            throw DuplicateIdError("duplicate molecule id: " + molecule.GetExternalId());
         }
     }
 
@@ -3314,7 +3176,7 @@ void DuckDBStore::AppendBulk(
     // mid-append. The latter matters most on a caller-owned transaction: a
     // constraint error aborts the whole active transaction, which would discard
     // the caller's unrelated prior writes. A molecule is valid if it is already
-    // persisted OR supplied in this call's molecules batch (the SaveTo case,
+    // persisted OR supplied in this call's molecules batch (the SaveAnalyzer case,
     // where compounds are appended in the same transaction just below).
     std::unordered_set<unsigned int> batch_molecule_ids;
     batch_molecule_ids.reserve(molecules.size());
@@ -3324,24 +3186,19 @@ void DuckDBStore::AppendBulk(
     // The subject phrase comes from the call site, because the series members
     // checked further down are not a side of a pair and must not be reported as
     // one.
-    const auto require_known_molecule = [&](unsigned int molecule_id,
-                                            const char* subject) {
-        if (batch_molecule_ids.count(molecule_id) == 0 &&
-            !HasMolecule(molecule_id)) {
+    const auto require_known_molecule = [&](unsigned int molecule_id, const char* subject) {
+        if (batch_molecule_ids.count(molecule_id) == 0 && !HasMolecule(molecule_id)) {
             throw StorageError(std::string("cannot add ") + subject);
         }
     };
     for (const MatchedPair& pair : pairs) {
-        require_known_molecule(
-            pair.GetSourceMoleculeId(), "pair with unknown source molecule");
-        require_known_molecule(
-            pair.GetTargetMoleculeId(), "pair with unknown target molecule");
+        require_known_molecule(pair.GetSourceMoleculeId(), "pair with unknown source molecule");
+        require_known_molecule(pair.GetTargetMoleculeId(), "pair with unknown target molecule");
     }
     for (const Series& entry : series) {
         for (const SeriesMember& member : entry.GetMembers()) {
             for (const unsigned int molecule_id : member.GetMoleculeIds()) {
-                require_known_molecule(
-                    molecule_id, "series member with unknown molecule");
+                require_known_molecule(molecule_id, "series member with unknown molecule");
             }
         }
     }
@@ -3362,8 +3219,8 @@ void DuckDBStore::AppendBulk(
     // within this batch. The identity cache (pair_identity_cache_) is also seeded
     // from persisted rows, but PreloadIdCaches does not load payloads, so we can
     // only verify payload consistency for identities seen THIS call.
-    std::unordered_map<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t,
-        std::uint64_t>, std::tuple<unsigned int, int, int>, PairIdentityHash>
+    std::unordered_map<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t>,
+                       std::tuple<unsigned int, int, int>, detail::PairIdentityHash>
         seen_payload;
 
     // Representative descriptive environment SMIRKS staged per
@@ -3372,350 +3229,341 @@ void DuckDBStore::AppendBulk(
     // the stored value before writing so the final representative is independent
     // of append order (Step 10). Only WizePairZ pairs (non-empty
     // GetEnvironmentSmirks) contribute; others write no environment_smirks row.
-    std::map<std::tuple<std::uint64_t, std::uint64_t, int>, std::string>
-        staged_environment_smirks;
+    std::map<std::tuple<std::uint64_t, std::uint64_t, int>, std::string> staged_environment_smirks;
 
     // Wrap the whole resolve-then-append body so every failure mode presents the
     // store's StorageError contract to callers. The resolve phase can throw
-    // sibling OEMMPAError types that are NOT StorageError -- e.g.
+    // sibling MMPAError types that are NOT StorageError -- e.g.
     // EnvironmentFingerprintError from constant_fingerprints() on a malformed
     // constant SMILES -- and the Appender phase can throw a raw duckdb::Exception
     // on a constraint violation. StorageError and DuplicateIdError (the
     // deliberate validation throws below and the duplicate-external-id contract)
     // pass through unchanged; anything else becomes StorageError. The owning
-    // transaction (SaveTo / AddPairs) rolls back and clears id caches on throw.
+    // transaction (SaveAnalyzer / AddPairs) rolls back and clears id caches on throw.
     try {
-    // rule_smiles resolution is shared by the pair loop and the series loop
-    // below -- a series R-group is the same dictionary entry as a pair's
-    // variable fragment -- so it is hoisted out of both rather than duplicated.
-    auto resolve_rule_smiles = [&](const std::string& smiles) -> std::uint64_t {
-        auto it = rule_smiles_id_cache_.find(smiles);
-        if (it != rule_smiles_id_cache_.end()) return it->second;
-        // Measure before minting an id, because a fragment OEChem cannot
-        // read has no heavy-atom count and would otherwise be stored as a
-        // NULL num_heavies -- indistinguishable from a corrupt row, and
-        // fatal to a later heavy-atom-filtered query. Throwing here, ahead
-        // of the counter, the cache and the staging vector, leaves the
-        // caches and the owning transaction to roll the whole save back.
-        // The check sits on the cache-miss path so a repeated R-group is
-        // still resolved without re-parsing it.
-        const std::optional<unsigned int> num_heavies =
-            count_variable_heavy_atoms(smiles);
-        if (!num_heavies.has_value()) {
-            throw StorageError(
-                "cannot store unparsable variable SMILES in rule_smiles: " +
-                smiles);
-        }
-        const std::uint64_t id = rule_smiles_counter();
-        rule_smiles_id_cache_.emplace(smiles, id);
-        new_rule_smiles.push_back({id, smiles, num_heavies});
-        return id;
-    };
-    // An environment_fingerprint row is keyed by its three texts, so a
-    // fingerprint a constant and a rule environment share is minted once and
-    // staged once, by whichever reaches it first.
-    auto resolve_fingerprint_id = [&](const EnvironmentFingerprint& fingerprint) -> std::uint64_t {
-        const std::string key = fingerprint.GetSmarts() + "\x1f" +
-            fingerprint.GetPseudoSmiles() + "\x1f" + fingerprint.GetParentSmarts();
-        auto it = fingerprint_id_cache_.find(key);
-        if (it != fingerprint_id_cache_.end()) {
-            return it->second;
-        }
-        const std::uint64_t fingerprint_id = fingerprint_counter();
-        fingerprint_id_cache_.emplace(key, fingerprint_id);
-        new_fingerprints.push_back({
-            fingerprint_id, fingerprint.GetSmarts(),
-            fingerprint.GetPseudoSmiles(), fingerprint.GetParentSmarts()});
-        return fingerprint_id;
-    };
-    // constant_environment maps a constant to its environment at each radius.
-    // The reads that join it go through pair.constant_id: the pair read and
-    // statistics joins derive a pair's rule environments from it. A series'
-    // constant gets the same six rows so that a read pooling series by
-    // environment can join it as well, even for a constant no pair reached.
-    // Each constant gets its rows the first time either loop reaches it.
-    // Idempotent across reloads via constant_environment_ids_; a fingerprint
-    // failure throws out of the save.
-    auto ensure_constant_environment = [&](std::uint64_t constant_id, const std::string& constant_smiles) {
-        if (!constant_environment_ids_.insert(constant_id).second) {
-            return;
-        }
-        for (const EnvironmentFingerprint& fingerprint : constant_fingerprints(constant_smiles)) {
-            new_constant_environments.push_back({
-                constant_id, static_cast<int>(fingerprint.GetRadius()), resolve_fingerprint_id(fingerprint)});
-        }
-    };
-    for (const MatchedPair& pair : pairs) {
-        // Preserve the legacy get_or_create_named_row_id guard: empty normalized
-        // values must never be stored. AppendBulk assigns ids directly rather
-        // than routing through that helper, so re-check here to keep the bulk
-        // path equivalent to legacy AddPair and to avoid persisting empty
-        // constant/rule_smiles rows (plus dependent rule/rule_environment/pair
-        // rows) for a malformed pair.
-        if (pair.GetConstantSmiles().empty()) {
-            throw StorageError("cannot store empty normalized value in constant_smiles");
-        }
-        if (pair.GetSourceVariableSmiles().empty() ||
-            pair.GetTargetVariableSmiles().empty()) {
-            throw StorageError("cannot store empty normalized value in rule_smiles");
-        }
-        // constant_smiles
-        std::uint64_t constant_id;
-        {
-            auto it = constant_id_cache_.find(pair.GetConstantSmiles());
-            if (it != constant_id_cache_.end()) {
-                constant_id = it->second;
-            } else {
-                constant_id = constant_counter();
-                constant_id_cache_.emplace(pair.GetConstantSmiles(), constant_id);
-                new_constants.push_back({constant_id, pair.GetConstantSmiles()});
+        // rule_smiles resolution is shared by the pair loop and the series loop
+        // below -- a series R-group is the same dictionary entry as a pair's
+        // variable fragment -- so it is hoisted out of both rather than duplicated.
+        auto resolve_rule_smiles = [&](const std::string& smiles) -> std::uint64_t {
+            auto it = rule_smiles_id_cache_.find(smiles);
+            if (it != rule_smiles_id_cache_.end()) return it->second;
+            // Measure before minting an id, because a fragment OEChem cannot
+            // read has no heavy-atom count and would otherwise be stored as a
+            // NULL num_heavies -- indistinguishable from a corrupt row, and
+            // fatal to a later heavy-atom-filtered query. Throwing here, ahead
+            // of the counter, the cache and the staging vector, leaves the
+            // caches and the owning transaction to roll the whole save back.
+            // The check sits on the cache-miss path so a repeated R-group is
+            // still resolved without re-parsing it.
+            const std::optional<unsigned int> num_heavies =
+                detail::count_variable_heavy_atoms(smiles);
+            if (!num_heavies.has_value()) {
+                throw StorageError("cannot store unparsable variable SMILES in rule_smiles: " +
+                                   smiles);
             }
-        }
-        // rule_smiles (source + target variable)
-        const std::uint64_t from_id =
-            resolve_rule_smiles(pair.GetSourceVariableSmiles());
-        const std::uint64_t to_id =
-            resolve_rule_smiles(pair.GetTargetVariableSmiles());
-        // rule
-        std::uint64_t rule_id;
-        {
-            const std::pair<std::uint64_t, std::uint64_t> key{from_id, to_id};
-            auto it = rule_id_cache_.find(key);
-            if (it != rule_id_cache_.end()) {
-                rule_id = it->second;
-            } else {
-                rule_id = rule_counter();
-                rule_id_cache_.emplace(key, rule_id);
-                new_rules.push_back({rule_id, from_id, to_id});
+            const std::uint64_t id = rule_smiles_counter();
+            rule_smiles_id_cache_.emplace(smiles, id);
+            new_rule_smiles.push_back({id, smiles, num_heavies});
+            return id;
+        };
+        // An environment_fingerprint row is keyed by its three texts, so a
+        // fingerprint a constant and a rule environment share is minted once and
+        // staged once, by whichever reaches it first.
+        auto resolve_fingerprint_id =
+            [&](const EnvironmentFingerprint& fingerprint) -> std::uint64_t {
+            const std::string key = fingerprint.GetSmarts() + "\x1f" +
+                                    fingerprint.GetPseudoSmiles() + "\x1f" +
+                                    fingerprint.GetParentSmarts();
+            auto it = fingerprint_id_cache_.find(key);
+            if (it != fingerprint_id_cache_.end()) {
+                return it->second;
             }
-        }
-        ensure_constant_environment(constant_id, pair.GetConstantSmiles());
-        // One physical pair row per (compound1, compound2, rule, constant)
-        // identity. Resolve the identity and run the dedup check BEFORE any v3
-        // environment derivation: a pair dropped here (a duplicate seen earlier
-        // this batch or already persisted) must contribute NOTHING to
-        // rule_environment, environment_smirks, or num_pairs -- exactly as it
-        // contributes nothing to pair_rows. Seeding environment state from a
-        // pair that is not actually stored would create orphan rule_environment
-        // rows and skew the representative SMIRKS. The constant/rule/rule_smiles
-        // ids (needed to form the identity) and the per-constant
-        // constant_environment rows above are idempotent, and a dropped
-        // duplicate's constant and rule are necessarily already known, so they
-        // stage nothing new either.
-        const std::tuple<std::uint64_t, std::uint64_t, std::uint64_t,
-            std::uint64_t> identity{
-            pair.GetSourceMoleculeId(), pair.GetTargetMoleculeId(),
-            rule_id, constant_id};
-        const std::tuple<unsigned int, int, int> payload{
-            pair.GetCutCount(), pair.GetHeavyAtomDelta(),
-            pair.GetHeavyBondDelta()};
-        if (!pair_identity_cache_.insert(identity).second) {
-            // Identity already known (staged earlier this call or preloaded from
-            // disk). If staged this call, verify payload consistency; then skip
-            // ALL staging and derivation -- this pair is not persisted.
-            auto it = seen_payload.find(identity);
-            if (it != seen_payload.end() && it->second != payload) {
-                // Same identity but DIFFERENT payload within this batch: reject
-                // loudly rather than silently dropping the second pair.
-                throw StorageError(
-                    "conflicting matched-pair payload for identical "
-                    "(compound1, compound2, rule, constant): "
-                    "cut_count/heavy_atom_delta/heavy_bond_delta mismatch");
+            const std::uint64_t fingerprint_id = fingerprint_counter();
+            fingerprint_id_cache_.emplace(key, fingerprint_id);
+            new_fingerprints.push_back({fingerprint_id, fingerprint.GetSmarts(),
+                                        fingerprint.GetPseudoSmiles(),
+                                        fingerprint.GetParentSmarts()});
+            return fingerprint_id;
+        };
+        // constant_environment maps a constant to its environment at each radius.
+        // The reads that join it go through pair.constant_id: the pair read and
+        // statistics joins derive a pair's rule environments from it. A series'
+        // constant gets the same six rows so that a read pooling series by
+        // environment can join it as well, even for a constant no pair reached.
+        // Each constant gets its rows the first time either loop reaches it.
+        // Idempotent across reloads via constant_environment_ids_; a fingerprint
+        // failure throws out of the save.
+        auto ensure_constant_environment = [&](std::uint64_t constant_id,
+                                               const std::string& constant_smiles) {
+            if (!constant_environment_ids_.insert(constant_id).second) {
+                return;
             }
-            // Otherwise: exact duplicate (same identity, same payload) or a
-            // persisted identity we can't verify -> skip silently as before.
-            continue;
-        }
-        // First sight this load AND not persisted: stage the physical pair and
-        // record its payload so later same-identity pairs can be validated.
-        // Everything below derives v3 environment state and therefore runs ONLY
-        // for a genuinely persisted pair.
-        seen_payload.emplace(identity, payload);
-        const bool pair_has_range = pair.HasValidRadiusRange();
-        const int pair_min_radius =
-            pair_has_range ? static_cast<int>(pair.GetMinValidRadius()) : 0;
-        const int pair_max_radius =
-            pair_has_range ? static_cast<int>(pair.GetMaxValidRadius()) : 0;
-        // Defensive guard: reject a pair with an invalid radius range (min > max),
-        // which would produce an unreachable pair (matches no rule_environment).
-        // WizePairZ always emits min <= max, so this is not reachable today, but
-        // the storage layer should not silently commit malformed ranges.
-        if (pair_has_range && pair_min_radius > pair_max_radius) {
-            throw StorageError(
-                "invalid wizepairz valid-radius range: min_valid_radius (" +
-                std::to_string(pair_min_radius) + ") > max_valid_radius (" +
-                std::to_string(pair_max_radius) + ")");
-        }
-        pair_rows.push_back({
-            pair_counter(), rule_id, constant_id,
-            pair.GetSourceMoleculeId(), pair.GetTargetMoleculeId(),
-            pair.GetCutCount(), pair.GetHeavyAtomDelta(),
-            pair.GetHeavyBondDelta(),
-            pair_min_radius, pair_max_radius, pair_has_range});
-
-        // Concrete per-radius SMIRKS for this pair (WizePairZ); empty otherwise.
-        // Consulted below to stage the representative environment_smirks per
-        // rule_environment.
-        std::unordered_map<int, const std::string*> pair_smirks_by_radius;
-        for (const PairEnvironmentSmirks& entry : pair.GetEnvironmentSmirks()) {
-            pair_smirks_by_radius.emplace(
-                static_cast<int>(entry.radius), &entry.smirks);
-        }
-
-        // fan out over radius 0..5 fingerprints (cached per constant)
-        for (const EnvironmentFingerprint& fingerprint :
-             constant_fingerprints(pair.GetConstantSmiles())) {
-            const int radius = static_cast<int>(fingerprint.GetRadius());
-            // Gate the rule_environment fan-out to the pair's valid range. A pair
-            // WITHOUT a range (empty annotation) keeps the full fan-out; a pair
-            // WITH a range only seeds/attributes radii within it, so an
-            // environment at an invalid radius exists only if some OTHER pair is
-            // valid there. The per-constant constant_environment rows above stay
-            // fully fanned out (they describe the constant, not the pair).
-            if (pair_has_range &&
-                (radius < pair_min_radius || radius > pair_max_radius)) {
-                continue;
+            for (const EnvironmentFingerprint& fingerprint :
+                 constant_fingerprints(constant_smiles)) {
+                new_constant_environments.push_back({constant_id,
+                                                     static_cast<int>(fingerprint.GetRadius()),
+                                                     resolve_fingerprint_id(fingerprint)});
             }
-            const std::uint64_t fingerprint_id = resolve_fingerprint_id(fingerprint);
-            // Ensure the (rule, fingerprint, radius) rule_environment row
-            // exists. num_pairs is left 0 here and set by the post-append
-            // set-based UPDATE, which derives each environment's count from the
-            // physical pairs via the constant_environment reconstruction join.
-            const std::tuple<std::uint64_t, std::uint64_t, int>
-                rule_environment_key{rule_id, fingerprint_id, radius};
-            if (rule_environment_id_cache_.find(rule_environment_key) ==
-                rule_environment_id_cache_.end()) {
-                const std::uint64_t rule_environment_id =
-                    rule_environment_counter();
-                rule_environment_id_cache_.emplace(
-                    rule_environment_key, rule_environment_id);
-                new_rule_environments.push_back({
-                    rule_environment_id, rule_id, fingerprint_id, radius, 0});
-            }
-            // Stage this pair's concrete SMIRKS for the environment, keeping the
-            // lexicographically smallest seen this call. Folded against the
-            // stored value later so the result is append-order independent.
-            const auto smirks_it = pair_smirks_by_radius.find(radius);
-            if (smirks_it != pair_smirks_by_radius.end() &&
-                !smirks_it->second->empty()) {
-                auto staged = staged_environment_smirks.find(rule_environment_key);
-                if (staged == staged_environment_smirks.end() ||
-                    *smirks_it->second < staged->second) {
-                    staged_environment_smirks[rule_environment_key] =
-                        *smirks_it->second;
-                }
-            }
-        }
-    }
-
-    // --- Series: one row per (constant, cut_count), one member row per
-    // (series, R-group, compound). Constants and R-groups resolve through the
-    // same caches as pairs, so an R-group that formed no pair still lands in
-    // rule_smiles, with its heavy count, and a constant reached only through a
-    // series gets its environment rows here, as a pair's constant does in the
-    // pair loop. Only this loop and the two series Appenders are timed, so the
-    // figure is the series share of the save, which includes computing the
-    // environment fingerprints of constants no pair reached.
-    std::vector<NewSeries> new_series;
-    std::vector<NewSeriesMember> new_series_members;
-    new_series.reserve(series.size());
-    double series_seconds = 0.0;
-    {
-        const auto staging_started = std::chrono::steady_clock::now();
-        for (const Series& entry : series) {
-            if (entry.GetConstantSmiles().empty()) {
+        };
+        for (const MatchedPair& pair : pairs) {
+            // Preserve the legacy get_or_create_named_row_id guard: empty normalized
+            // values must never be stored. AppendBulk assigns ids directly rather
+            // than routing through that helper, so re-check here to keep the bulk
+            // path equivalent to legacy AddPair and to avoid persisting empty
+            // constant/rule_smiles rows (plus dependent rule/rule_environment/pair
+            // rows) for a malformed pair.
+            if (pair.GetConstantSmiles().empty()) {
                 throw StorageError("cannot store empty normalized value in constant_smiles");
             }
+            if (pair.GetSourceVariableSmiles().empty() || pair.GetTargetVariableSmiles().empty()) {
+                throw StorageError("cannot store empty normalized value in rule_smiles");
+            }
+            // constant_smiles
             std::uint64_t constant_id;
             {
-                auto it = constant_id_cache_.find(entry.GetConstantSmiles());
+                auto it = constant_id_cache_.find(pair.GetConstantSmiles());
                 if (it != constant_id_cache_.end()) {
                     constant_id = it->second;
                 } else {
                     constant_id = constant_counter();
-                    constant_id_cache_.emplace(entry.GetConstantSmiles(), constant_id);
-                    new_constants.push_back({constant_id, entry.GetConstantSmiles()});
+                    constant_id_cache_.emplace(pair.GetConstantSmiles(), constant_id);
+                    new_constants.push_back({constant_id, pair.GetConstantSmiles()});
                 }
             }
-            ensure_constant_environment(constant_id, entry.GetConstantSmiles());
-            const std::uint64_t series_id = series_counter();
-            // The stored length counts the R-groups an observed compound
-            // realizes; refresh_dataset_counts rewrites the same number.
-            unsigned int observed_members = 0;
-            for (const SeriesMember& member : entry.GetMembers()) {
-                observed_members += member.HasBaselineCompound() ? 1U : 0U;
-            }
-            new_series.push_back({
-                series_id, constant_id, entry.GetCutCount(),
-                entry.GetConstantHeavyAtomCount(), observed_members});
-            for (const SeriesMember& member : entry.GetMembers()) {
-                if (member.GetVariableSmiles().empty()) {
-                    throw StorageError("cannot store empty normalized value in rule_smiles");
+            // rule_smiles (source + target variable)
+            const std::uint64_t from_id = resolve_rule_smiles(pair.GetSourceVariableSmiles());
+            const std::uint64_t to_id = resolve_rule_smiles(pair.GetTargetVariableSmiles());
+            // rule
+            std::uint64_t rule_id;
+            {
+                const std::pair<std::uint64_t, std::uint64_t> key{from_id, to_id};
+                auto it = rule_id_cache_.find(key);
+                if (it != rule_id_cache_.end()) {
+                    rule_id = it->second;
+                } else {
+                    rule_id = rule_counter();
+                    rule_id_cache_.emplace(key, rule_id);
+                    new_rules.push_back({rule_id, from_id, to_id});
                 }
-                const std::uint64_t rule_smiles_id = resolve_rule_smiles(member.GetVariableSmiles());
-                const std::vector<unsigned int>& molecule_ids = member.GetMoleculeIds();
-                const std::vector<Fragmentation::EnumerationLabel>& labels = member.GetEnumerationLabels();
-                for (std::size_t c = 0; c < molecule_ids.size(); ++c) {
-                    new_series_members.push_back({
-                        series_member_counter(), series_id, rule_smiles_id, molecule_ids[c], labels[c]});
+            }
+            ensure_constant_environment(constant_id, pair.GetConstantSmiles());
+            // One physical pair row per (compound1, compound2, rule, constant)
+            // identity. Resolve the identity and run the dedup check BEFORE any v3
+            // environment derivation: a pair dropped here (a duplicate seen earlier
+            // this batch or already persisted) must contribute NOTHING to
+            // rule_environment, environment_smirks, or num_pairs -- exactly as it
+            // contributes nothing to pair_rows. Seeding environment state from a
+            // pair that is not actually stored would create orphan rule_environment
+            // rows and skew the representative SMIRKS. The constant/rule/rule_smiles
+            // ids (needed to form the identity) and the per-constant
+            // constant_environment rows above are idempotent, and a dropped
+            // duplicate's constant and rule are necessarily already known, so they
+            // stage nothing new either.
+            const std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t> identity{
+                pair.GetSourceMoleculeId(), pair.GetTargetMoleculeId(), rule_id, constant_id};
+            const std::tuple<unsigned int, int, int> payload{
+                pair.GetCutCount(), pair.GetHeavyAtomDelta(), pair.GetHeavyBondDelta()};
+            if (!pair_identity_cache_.insert(identity).second) {
+                // Identity already known (staged earlier this call or preloaded from
+                // disk). If staged this call, verify payload consistency; then skip
+                // ALL staging and derivation -- this pair is not persisted.
+                auto it = seen_payload.find(identity);
+                if (it != seen_payload.end() && it->second != payload) {
+                    // Same identity but DIFFERENT payload within this batch: reject
+                    // loudly rather than silently dropping the second pair.
+                    throw StorageError(
+                        "conflicting matched-pair payload for identical "
+                        "(compound1, compound2, rule, constant): "
+                        "cut_count/heavy_atom_delta/heavy_bond_delta mismatch");
+                }
+                // Otherwise: exact duplicate (same identity, same payload) or a
+                // persisted identity we can't verify -> skip silently as before.
+                continue;
+            }
+            // First sight this load AND not persisted: stage the physical pair and
+            // record its payload so later same-identity pairs can be validated.
+            // Everything below derives v3 environment state and therefore runs ONLY
+            // for a genuinely persisted pair.
+            seen_payload.emplace(identity, payload);
+            const bool pair_has_range = pair.HasValidRadiusRange();
+            const int pair_min_radius =
+                pair_has_range ? static_cast<int>(pair.GetMinValidRadius()) : 0;
+            const int pair_max_radius =
+                pair_has_range ? static_cast<int>(pair.GetMaxValidRadius()) : 0;
+            // Defensive guard: reject a pair with an invalid radius range (min > max),
+            // which would produce an unreachable pair (matches no rule_environment).
+            // WizePairZ always emits min <= max, so this is not reachable today, but
+            // the storage layer should not silently commit malformed ranges.
+            if (pair_has_range && pair_min_radius > pair_max_radius) {
+                throw StorageError("invalid wizepairz valid-radius range: min_valid_radius (" +
+                                   std::to_string(pair_min_radius) + ") > max_valid_radius (" +
+                                   std::to_string(pair_max_radius) + ")");
+            }
+            pair_rows.push_back({pair_counter(), rule_id, constant_id, pair.GetSourceMoleculeId(),
+                                 pair.GetTargetMoleculeId(), pair.GetCutCount(),
+                                 pair.GetHeavyAtomDelta(), pair.GetHeavyBondDelta(),
+                                 pair_min_radius, pair_max_radius, pair_has_range});
+
+            // Concrete per-radius SMIRKS for this pair (WizePairZ); empty otherwise.
+            // Consulted below to stage the representative environment_smirks per
+            // rule_environment.
+            std::unordered_map<int, const std::string*> pair_smirks_by_radius;
+            for (const PairEnvironmentSmirks& entry : pair.GetEnvironmentSmirks()) {
+                pair_smirks_by_radius.emplace(static_cast<int>(entry.radius), &entry.smirks);
+            }
+
+            // fan out over radius 0..5 fingerprints (cached per constant)
+            for (const EnvironmentFingerprint& fingerprint :
+                 constant_fingerprints(pair.GetConstantSmiles())) {
+                const int radius = static_cast<int>(fingerprint.GetRadius());
+                // Gate the rule_environment fan-out to the pair's valid range. A pair
+                // WITHOUT a range (empty annotation) keeps the full fan-out; a pair
+                // WITH a range only seeds/attributes radii within it, so an
+                // environment at an invalid radius exists only if some OTHER pair is
+                // valid there. The per-constant constant_environment rows above stay
+                // fully fanned out (they describe the constant, not the pair).
+                if (pair_has_range && (radius < pair_min_radius || radius > pair_max_radius)) {
+                    continue;
+                }
+                const std::uint64_t fingerprint_id = resolve_fingerprint_id(fingerprint);
+                // Ensure the (rule, fingerprint, radius) rule_environment row
+                // exists. num_pairs is left 0 here and set by the post-append
+                // set-based UPDATE, which derives each environment's count from the
+                // physical pairs via the constant_environment reconstruction join.
+                const std::tuple<std::uint64_t, std::uint64_t, int> rule_environment_key{
+                    rule_id, fingerprint_id, radius};
+                if (rule_environment_id_cache_.find(rule_environment_key) ==
+                    rule_environment_id_cache_.end()) {
+                    const std::uint64_t rule_environment_id = rule_environment_counter();
+                    rule_environment_id_cache_.emplace(rule_environment_key, rule_environment_id);
+                    new_rule_environments.push_back(
+                        {rule_environment_id, rule_id, fingerprint_id, radius, 0});
+                }
+                // Stage this pair's concrete SMIRKS for the environment, keeping the
+                // lexicographically smallest seen this call. Folded against the
+                // stored value later so the result is append-order independent.
+                const auto smirks_it = pair_smirks_by_radius.find(radius);
+                if (smirks_it != pair_smirks_by_radius.end() && !smirks_it->second->empty()) {
+                    auto staged = staged_environment_smirks.find(rule_environment_key);
+                    if (staged == staged_environment_smirks.end() ||
+                        *smirks_it->second < staged->second) {
+                        staged_environment_smirks[rule_environment_key] = *smirks_it->second;
+                    }
                 }
             }
         }
-        series_seconds += std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - staging_started).count();
-    }
 
-    // --- Phase B: append everything in FK-dependency order via Appenders.
-    // compound first (verbatim analyzer ids), then dimensions, then pairs.
-    AppendMolecules(*connection_, molecules);
-    AppendConstants(*connection_, new_constants);
-    AppendRuleSmiles(*connection_, new_rule_smiles);
-    AppendRules(*connection_, new_rules);
-    AppendFingerprints(*connection_, new_fingerprints);
-    AppendConstantEnvironments(*connection_, new_constant_environments);
-    AppendRuleEnvironments(*connection_, new_rule_environments);
-    AppendPairs(*connection_, pair_rows);
-    {
-        const auto append_started = std::chrono::steady_clock::now();
-        AppendSeries(*connection_, new_series);
-        AppendSeriesMembers(*connection_, new_series_members);
-        series_seconds += std::chrono::duration<double>(
-            std::chrono::steady_clock::now() - append_started).count();
-    }
-    last_series_append_seconds_ = series.empty() ? 0.0 : series_seconds;
+        // --- Series: one row per (constant, cut_count), one member row per
+        // (series, R-group, compound). Constants and R-groups resolve through the
+        // same caches as pairs, so an R-group that formed no pair still lands in
+        // rule_smiles, with its heavy count, and a constant reached only through a
+        // series gets its environment rows here, as a pair's constant does in the
+        // pair loop. Only this loop and the two series Appenders are timed, so the
+        // figure is the series share of the save, which includes computing the
+        // environment fingerprints of constants no pair reached.
+        std::vector<NewSeries> new_series;
+        std::vector<NewSeriesMember> new_series_members;
+        new_series.reserve(series.size());
+        double series_seconds = 0.0;
+        {
+            const auto staging_started = std::chrono::steady_clock::now();
+            for (const Series& entry : series) {
+                if (entry.GetConstantSmiles().empty()) {
+                    throw StorageError("cannot store empty normalized value in constant_smiles");
+                }
+                std::uint64_t constant_id;
+                {
+                    auto it = constant_id_cache_.find(entry.GetConstantSmiles());
+                    if (it != constant_id_cache_.end()) {
+                        constant_id = it->second;
+                    } else {
+                        constant_id = constant_counter();
+                        constant_id_cache_.emplace(entry.GetConstantSmiles(), constant_id);
+                        new_constants.push_back({constant_id, entry.GetConstantSmiles()});
+                    }
+                }
+                ensure_constant_environment(constant_id, entry.GetConstantSmiles());
+                const std::uint64_t series_id = series_counter();
+                // The stored length counts the R-groups an observed compound
+                // realizes; refresh_dataset_counts rewrites the same number.
+                unsigned int observed_members = 0;
+                for (const SeriesMember& member : entry.GetMembers()) {
+                    observed_members += member.HasBaselineCompound() ? 1U : 0U;
+                }
+                new_series.push_back({series_id, constant_id, entry.GetCutCount(),
+                                      entry.GetConstantHeavyAtomCount(), observed_members});
+                for (const SeriesMember& member : entry.GetMembers()) {
+                    if (member.GetVariableSmiles().empty()) {
+                        throw StorageError("cannot store empty normalized value in rule_smiles");
+                    }
+                    const std::uint64_t rule_smiles_id =
+                        resolve_rule_smiles(member.GetVariableSmiles());
+                    const std::vector<unsigned int>& molecule_ids = member.GetMoleculeIds();
+                    const std::vector<Fragmentation::EnumerationLabel>& labels =
+                        member.GetEnumerationLabels();
+                    for (std::size_t c = 0; c < molecule_ids.size(); ++c) {
+                        new_series_members.push_back({series_member_counter(), series_id,
+                                                      rule_smiles_id, molecule_ids[c], labels[c]});
+                    }
+                }
+            }
+            series_seconds +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - staging_started)
+                    .count();
+        }
 
-    // num_pairs is derived: count physical pairs whose (rule, constant) resolve to
-    // each environment's fingerprint at its radius. Set-based, off the per-pair
-    // hot path; recompute (not accumulate) so incremental reloads stay correct.
-    // MUST run after AppendPairs so newly appended pairs are counted. The
-    // valid-range membership predicate excludes a pair from an environment at a
-    // radius outside its stored [min_valid_radius, max_valid_radius].
-    Execute(
-        "update rule_environment re set num_pairs = ("
-        "select count(*) from pair p "
-        "join constant_environment ce "
-        "on ce.constant_id = p.constant_id and ce.radius = re.radius "
-        "where p.rule_id = re.rule_id "
-        "and ce.environment_fingerprint_id = re.environment_fingerprint_id "
-        "and (p.min_valid_radius is null or "
-        "(re.radius between p.min_valid_radius and p.max_valid_radius)))");
+        // --- Phase B: append everything in FK-dependency order via Appenders.
+        // compound first (verbatim analyzer ids), then dimensions, then pairs.
+        AppendMolecules(*connection_, molecules);
+        AppendConstants(*connection_, new_constants);
+        AppendRuleSmiles(*connection_, new_rule_smiles);
+        AppendRules(*connection_, new_rules);
+        AppendFingerprints(*connection_, new_fingerprints);
+        AppendConstantEnvironments(*connection_, new_constant_environments);
+        AppendRuleEnvironments(*connection_, new_rule_environments);
+        AppendPairs(*connection_, pair_rows);
+        {
+            const auto append_started = std::chrono::steady_clock::now();
+            AppendSeries(*connection_, new_series);
+            AppendSeriesMembers(*connection_, new_series_members);
+            series_seconds +=
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - append_started)
+                    .count();
+        }
+        last_series_append_seconds_ = series.empty() ? 0.0 : series_seconds;
 
-    // Fold the staged representative SMIRKS against any value already stored for
-    // each rule_environment, then upsert into environment_smirks. Reading the
-    // current value and taking the lexicographic min makes the representative
-    // independent of the order in which pairs (and successive appends into the
-    // same store) arrive.
-    UpdateRepresentativeSmirks(staged_environment_smirks);
+        // num_pairs is derived: count physical pairs whose (rule, constant) resolve to
+        // each environment's fingerprint at its radius. Set-based, off the per-pair
+        // hot path; recompute (not accumulate) so incremental reloads stay correct.
+        // MUST run after AppendPairs so newly appended pairs are counted. The
+        // valid-range membership predicate excludes a pair from an environment at a
+        // radius outside its stored [min_valid_radius, max_valid_radius].
+        Execute(
+            "update rule_environment re set num_pairs = ("
+            "select count(*) from pair p "
+            "join constant_environment ce "
+            "on ce.constant_id = p.constant_id and ce.radius = re.radius "
+            "where p.rule_id = re.rule_id "
+            "and ce.environment_fingerprint_id = re.environment_fingerprint_id "
+            "and (p.min_valid_radius is null or "
+            "(re.radius between p.min_valid_radius and p.max_valid_radius)))");
 
-    // Reconcile id sequences to max(id)+1 inside this (possibly caller-owned)
-    // transaction, so a later legacy nextval insert cannot collide with the
-    // counter-assigned or verbatim ids written above. Doing it here rather than
-    // in the transaction owner means EVERY entry point is covered -- the
-    // standalone AddPairs/AddPair path, a caller-managed transaction (which
-    // cannot reach the private ReconcileSequences itself), and SaveTo. DuckDB
-    // 1.5.4 permits the DROP/CREATE SEQUENCE DDL inside an open transaction and
-    // the reset persists on commit (verified).
-    ReconcileSequences();
+        // Fold the staged representative SMIRKS against any value already stored for
+        // each rule_environment, then upsert into environment_smirks. Reading the
+        // current value and taking the lexicographic min makes the representative
+        // independent of the order in which pairs (and successive appends into the
+        // same store) arrive.
+        UpdateRepresentativeSmirks(staged_environment_smirks);
+
+        // Reconcile id sequences to max(id)+1 inside this (possibly caller-owned)
+        // transaction, so a later legacy nextval insert cannot collide with the
+        // counter-assigned or verbatim ids written above. Doing it here rather than
+        // in the transaction owner means EVERY entry point is covered -- the
+        // standalone AddPairs/AddPair path, a caller-managed transaction (which
+        // cannot reach the private ReconcileSequences itself), and SaveAnalyzer. DuckDB
+        // 1.5.4 permits the DROP/CREATE SEQUENCE DDL inside an open transaction and
+        // the reset persists on commit (verified).
+        ReconcileSequences();
     } catch (const StorageError&) {
         throw;
     } catch (const DuplicateIdError&) {
@@ -3726,9 +3574,8 @@ void DuckDBStore::AppendBulk(
 }
 
 void DuckDBStore::UpdateRepresentativeSmirks(
-    const std::map<std::tuple<std::uint64_t, std::uint64_t, int>,
-        std::string>& staged_environment_smirks
-) {
+    const std::map<std::tuple<std::uint64_t, std::uint64_t, int>, std::string>&
+        staged_environment_smirks) {
     if (staged_environment_smirks.empty()) {
         return;
     }
@@ -3761,17 +3608,16 @@ void DuckDBStore::UpdateRepresentativeSmirks(
     }
     const std::string select_sql =
         "select rule_environment_id, smirks from environment_smirks "
-        "where rule_environment_id in (" + id_list.str() + ")";
-    std::unique_ptr<duckdb::QueryResult> existing =
-        connection_->Query(select_sql);
+        "where rule_environment_id in (" +
+        id_list.str() + ")";
+    std::unique_ptr<duckdb::QueryResult> existing = connection_->Query(select_sql);
     if (!existing) {
         throw StorageError("DuckDB query returned no result: " + select_sql);
     }
     require_success(*existing, select_sql);
     std::unordered_map<std::uint64_t, std::string> existing_by_id;
     for (const auto& row : *existing) {
-        existing_by_id.emplace(
-            row.GetValue<std::uint64_t>(0), row.GetValue<std::string>(1));
+        existing_by_id.emplace(row.GetValue<std::uint64_t>(0), row.GetValue<std::string>(1));
     }
 
     // Fold: final = min(existing_if_present, staged_min). INSERT a fresh row for
@@ -3787,18 +3633,16 @@ void DuckDBStore::UpdateRepresentativeSmirks(
         const std::string& final_value = entry.second;
         const auto ex = existing_by_id.find(entry.first);
         if (ex == existing_by_id.end()) {
-            duckdb::vector<duckdb::Value> values = {
-                duckdb::Value::UBIGINT(entry.first),
-                duckdb::Value(final_value)};
+            duckdb::vector<duckdb::Value> values = {duckdb::Value::UBIGINT(entry.first),
+                                                    duckdb::Value(final_value)};
             execute_prepared(connection_, insert_sql, std::move(values));
             continue;
         }
         if (ex->second <= final_value) {
             continue;
         }
-        duckdb::vector<duckdb::Value> values = {
-            duckdb::Value(final_value),
-            duckdb::Value::UBIGINT(entry.first)};
+        duckdb::vector<duckdb::Value> values = {duckdb::Value(final_value),
+                                                duckdb::Value::UBIGINT(entry.first)};
         execute_prepared(connection_, update_sql, std::move(values));
     }
 }
@@ -3847,10 +3691,7 @@ void DuckDBStore::RefreshDatasetCounts() {
         // discarded never reached the database, so it must not report a duration.
         last_series_count_refresh_seconds_ = seconds;
     } catch (...) {
-        try {
-            Execute("rollback");
-        } catch (const StorageError&) {
-        }
+        rollback_after_failure(*this);
         throw;
     }
 }
@@ -3865,17 +3706,13 @@ void DuckDBStore::RefreshRuleEnvironmentStatistics() {
         // RefreshDatasetCounts.
         last_series_count_refresh_seconds_ = seconds;
     } catch (...) {
-        try {
-            Execute("rollback");
-        } catch (const StorageError&) {
-        }
+        rollback_after_failure(*this);
         throw;
     }
 }
 
 std::uint64_t DuckDBStore::GetRuleEnvironmentStatisticsCount(
-    const std::string& property_name
-) const {
+    const std::string& property_name) const {
     if (property_name.empty()) {
         throw StorageError("rule environment statistics property name must not be empty");
     }
@@ -3908,8 +3745,7 @@ std::vector<RuleEnvironmentStatistics> DuckDBStore::GetRuleEnvironmentStatistics
 }
 
 std::vector<RuleEnvironmentStatistics> DuckDBStore::GetRuleEnvironmentStatistics(
-    const std::string& property_name
-) const {
+    const std::string& property_name) const {
     const std::string sql = build_rule_environment_statistics_query(true);
     std::unique_ptr<duckdb::PreparedStatement> statement = connection_->Prepare(sql);
     if (!statement) {
@@ -3919,8 +3755,7 @@ std::vector<RuleEnvironmentStatistics> DuckDBStore::GetRuleEnvironmentStatistics
         throw StorageError("DuckDB prepare failed: " + statement->GetError());
     }
 
-    std::unique_ptr<duckdb::QueryResult> result =
-        statement->Execute(duckdb::Value(property_name));
+    std::unique_ptr<duckdb::QueryResult> result = statement->Execute(duckdb::Value(property_name));
     if (!result) {
         throw StorageError("DuckDB query returned no result: " + sql);
     }
@@ -3932,17 +3767,12 @@ DatabaseSummary DuckDBStore::GetSummary(bool recount) const {
     if (recount) {
         // The series source is never a count, so a recount still reads the
         // stamp rather than inferring one from an empty series table.
-        return DatabaseSummary(
-            GetRowCount("compound"),
-            GetRowCount("rule"),
-            GetRowCount("pair"),
-            GetRowCount("rule_environment"),
-            GetRowCount("rule_environment_statistics"),
-            GetRowCount("series"),
-            count_series_member_rows(connection_, /*guessed=*/false),
-            count_series_member_rows(connection_, /*guessed=*/true),
-            read_series_source(connection_)
-        );
+        return DatabaseSummary(GetRowCount("compound"), GetRowCount("rule"), GetRowCount("pair"),
+                               GetRowCount("rule_environment"),
+                               GetRowCount("rule_environment_statistics"), GetRowCount("series"),
+                               count_series_member_rows(connection_, /*guessed=*/false),
+                               count_series_member_rows(connection_, /*guessed=*/true),
+                               read_series_source(connection_));
     }
 
     const std::string sql =
@@ -3967,26 +3797,18 @@ DatabaseSummary DuckDBStore::GetSummary(bool recount) const {
     require_success(*result, sql);
 
     for (const auto& row : *result) {
-        return DatabaseSummary(
-            row.GetValue<std::uint64_t>(0),
-            row.GetValue<std::uint64_t>(1),
-            row.GetValue<std::uint64_t>(2),
-            row.GetValue<std::uint64_t>(3),
-            row.GetValue<std::uint64_t>(4),
-            row.GetValue<std::uint64_t>(5),
-            row.GetValue<std::uint64_t>(6),
-            row.GetValue<std::uint64_t>(7),
-            row.GetValue<std::string>(8)
-        );
+        return DatabaseSummary(row.GetValue<std::uint64_t>(0), row.GetValue<std::uint64_t>(1),
+                               row.GetValue<std::uint64_t>(2), row.GetValue<std::uint64_t>(3),
+                               row.GetValue<std::uint64_t>(4), row.GetValue<std::uint64_t>(5),
+                               row.GetValue<std::uint64_t>(6), row.GetValue<std::uint64_t>(7),
+                               row.GetValue<std::string>(8));
     }
 
     return GetSummary(true);
 }
 
-double DuckDBStore::GetMoleculeProperty(
-    unsigned int molecule_id,
-    const std::string& property_name
-) const {
+double DuckDBStore::GetMoleculeProperty(unsigned int molecule_id,
+                                        const std::string& property_name) const {
     if (property_name.empty()) {
         throw StorageError("molecule property name must not be empty");
     }
@@ -4010,9 +3832,7 @@ double DuckDBStore::GetMoleculeProperty(
     throw StorageError("molecule property not found");
 }
 
-std::vector<MatchedPair> DuckDBStore::GetPairs() const {
-    return GetPairs(QueryOptions());
-}
+std::vector<MatchedPair> DuckDBStore::GetPairs() const { return GetPairs(QueryOptions()); }
 
 std::vector<MatchedPair> DuckDBStore::GetPairs(const QueryOptions& options) const {
     const std::string sql = build_pair_query(options);
@@ -4022,8 +3842,7 @@ std::vector<MatchedPair> DuckDBStore::GetPairs(const QueryOptions& options) cons
     }
     require_success(*result, sql);
 
-    std::vector<MatchedPair> pairs =
-        read_pairs_with_properties(connection_, *result);
+    std::vector<MatchedPair> pairs = read_pairs_with_properties(connection_, *result);
     // Apply the variable-fragment size bounds with the SAME predicate as the
     // in-memory path so the store-read and Analyzer query results match. Done
     // before scoring, which collapses candidate groups.
@@ -4038,7 +3857,8 @@ std::vector<Series> DuckDBStore::GetSeries(SeriesSelection selection) const {
     // realize counts like any other R-group read).
     const std::string sql =
         "select s.id, c.smiles, s.cut_count, s.constant_num_heavies, "
-        "rs.smiles, rs.num_heavies, sm.compound_id, coalesce(cp.public_id, ''), sm.enumeration_label "
+        "rs.smiles, rs.num_heavies, sm.compound_id, coalesce(cp.public_id, ''), "
+        "sm.enumeration_label "
         "from series s "
         "join constant_smiles c on c.id = s.constant_id "
         "join series_member sm on sm.series_id = s.id "
@@ -4075,7 +3895,8 @@ std::vector<Series> DuckDBStore::GetSeries(SeriesSelection selection) const {
 
     const auto flush_member = [&]() {
         if (!member_ids.empty()) {
-            members.emplace_back(member_smiles, member_heavies, member_ids, member_external_ids, member_labels);
+            members.emplace_back(member_smiles, member_heavies, member_ids, member_external_ids,
+                                 member_labels);
             member_ids.clear();
             member_external_ids.clear();
             member_labels.clear();
@@ -4084,7 +3905,8 @@ std::vector<Series> DuckDBStore::GetSeries(SeriesSelection selection) const {
     const auto flush_series = [&]() {
         flush_member();
         if (current_id != 0 && members.size() >= selection.min_series_length) {
-            series.emplace_back(current_id, current_constant, current_cut, current_heavies, members);
+            series.emplace_back(current_id, current_constant, current_cut, current_heavies,
+                                members);
         }
         members.clear();
     };
@@ -4103,50 +3925,53 @@ std::vector<Series> DuckDBStore::GetSeries(SeriesSelection selection) const {
         if (smiles != member_smiles || member_ids.empty()) {
             flush_member();
             member_smiles = smiles;
-            member_heavies = row.GetValue<duckdb::Value>(5).IsNull()
-                ? 0U : row.GetValue<std::uint32_t>(5);
+            member_heavies =
+                row.GetValue<duckdb::Value>(5).IsNull() ? 0U : row.GetValue<std::uint32_t>(5);
         }
         member_ids.push_back(static_cast<unsigned int>(row.GetValue<std::uint64_t>(6)));
         member_external_ids.push_back(row.GetValue<std::string>(7));
-        member_labels.push_back(parse_enumeration_label(row.GetValue<std::string>(8)));
+        member_labels.push_back(detail::parse_enumeration_label(row.GetValue<std::string>(8)));
     }
     flush_series();
     return series;
 }
 
-std::uint64_t DuckDBStore::GetSeriesCount() const {
-    return GetRowCount("series");
-}
+std::uint64_t DuckDBStore::GetSeriesCount() const { return GetRowCount("series"); }
 
-SubstituentRankingResult DuckDBStore::RankNextSubstituents(SubstituentRankingRequest request) const {
+SubstituentRankingResult DuckDBStore::RankNextSubstituents(
+    SubstituentRankingRequest request) const {
     if (request.direction != PropertyDirection::HIGHER_IS_BETTER &&
         request.direction != PropertyDirection::LOWER_IS_BETTER) {
         throw invalid_series_query("direction must be HIGHER_IS_BETTER or LOWER_IS_BETTER");
     }
-    validate_support_ladder(request.support_ladder);
+    detail::validate_support_ladder(request.support_ladder);
     if (request.min_query_length < 2) {
         throw invalid_series_query("min_query_length must be at least 2");
     }
     validate_environment_radius(request.environment_radius);
     const std::uint64_t property_id = require_property_name_id(connection_, request.property_name);
     const bool has_id = request.query_series_id != 0;
-    const bool has_explicit = !request.query_variable_smiles.empty() || !request.query_values.empty();
+    const bool has_explicit =
+        !request.query_variable_smiles.empty() || !request.query_values.empty();
     if (has_id == has_explicit) {
         throw invalid_series_query(
-            "exactly one of query_series_id and query_variable_smiles with query_values must be given");
+            "exactly one of query_series_id and query_variable_smiles with query_values must be "
+            "given");
     }
     ResolvedQuery query = has_id
-        ? resolve_series_query(connection_, request.query_series_id, property_id, request.property_name,
-                               request.selection, request.environment_radius)
-        : resolve_explicit_query(connection_, request.query_variable_smiles, request.query_values);
+                              ? resolve_series_query(connection_, request.query_series_id,
+                                                     property_id, request.property_name,
+                                                     request.selection, request.environment_radius)
+                              : resolve_explicit_query(connection_, request.query_variable_smiles,
+                                                       request.query_values);
     order_best_first(query.members, request.direction);
     if (request.selection.cut_count != 0 && request.selection.cut_count != query.cut_count) {
         throw invalid_series_query(
             "selection.cut_count " + std::to_string(request.selection.cut_count) +
             " does not match the query's cut count " + std::to_string(query.cut_count));
     }
-    const ProfileSpec spec =
-        query_profile_spec(property_id, query.cut_count, request.selection, request.environment_radius);
+    const ProfileSpec spec = query_profile_spec(property_id, query.cut_count, request.selection,
+                                                request.environment_radius);
     // The shortening's commonness measure reads every profile of the store in the
     // request's mode and variant flag, with no other selection (spec 9.2).
     ProfileSpec census;
@@ -4176,25 +4001,27 @@ SubstituentRankingResult DuckDBStore::RankNextSubstituents(SubstituentRankingReq
         const bool can_shorten = request.shorten && members.size() > request.min_query_length;
         if (!reported.empty() || !can_shorten) {
             result.matched_series = attempt.matched;
-            result.support_level = !reported.empty()
-                ? level
-                : (attempt.matched == 0 ? 0U : request.support_ladder.back());
+            result.support_level =
+                !reported.empty() ? level
+                                  : (attempt.matched == 0 ? 0U : request.support_ladder.back());
             for (const CandidateRow& candidate : reported) {
                 SubstituentRanking ranking;
                 ranking.variable_smiles = candidate.variable_smiles;
                 ranking.heavy_atom_count = candidate.heavy_atom_count;
                 ranking.wins = candidate.wins;
                 ranking.support = candidate.support;
-                ranking.fraction = static_cast<double>(candidate.wins) / static_cast<double>(candidate.support);
+                ranking.fraction =
+                    static_cast<double>(candidate.wins) / static_cast<double>(candidate.support);
                 result.candidates.push_back(std::move(ranking));
             }
             std::stable_sort(result.candidates.begin(), result.candidates.end(),
-                [](const SubstituentRanking& a, const SubstituentRanking& b) {
-                    if (a.fraction != b.fraction) return a.fraction > b.fraction;
-                    if (a.support != b.support) return a.support > b.support;
-                    if (a.heavy_atom_count != b.heavy_atom_count) return a.heavy_atom_count < b.heavy_atom_count;
-                    return a.variable_smiles < b.variable_smiles;
-                });
+                             [](const SubstituentRanking& a, const SubstituentRanking& b) {
+                                 if (a.fraction != b.fraction) return a.fraction > b.fraction;
+                                 if (a.support != b.support) return a.support > b.support;
+                                 if (a.heavy_atom_count != b.heavy_atom_count)
+                                     return a.heavy_atom_count < b.heavy_atom_count;
+                                 return a.variable_smiles < b.variable_smiles;
+                             });
             if (request.include_evidence && attempt.matched > 0) {
                 result.evidence = load_ranking_evidence(
                     connection_, spec, members, request.direction, request.selection, reported);
@@ -4207,7 +4034,8 @@ SubstituentRankingResult DuckDBStore::RankNextSubstituents(SubstituentRankingReq
         std::size_t drop = 0;
         for (std::size_t i = 1; i < members.size(); ++i) {
             if (counts[i] < counts[drop] ||
-                (counts[i] == counts[drop] && members[i].variable_smiles < members[drop].variable_smiles)) {
+                (counts[i] == counts[drop] &&
+                 members[i].variable_smiles < members[drop].variable_smiles)) {
                 drop = i;
             }
         }
@@ -4220,6 +4048,9 @@ SubstituentRankingResult DuckDBStore::RankNextSubstituents(SubstituentRankingReq
     return result;
 }
 
+// By value on purpose: the GIL-releasing Python wrapper works from a snapshot
+// (duckdb_store.h).
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
 SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest request) const {
     // The binding hands the field over as a plain integer, so the enum's own type is no
     // guarantee of range here, and the sort below reads anything but SPEARMAN as the
@@ -4234,18 +4065,22 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     validate_environment_radius(request.environment_radius);
     const std::uint64_t property_id = require_property_name_id(connection_, request.property_name);
     const bool has_id = request.query_series_id != 0;
-    const bool has_explicit = !request.query_variable_smiles.empty() || !request.query_values.empty();
+    const bool has_explicit =
+        !request.query_variable_smiles.empty() || !request.query_values.empty();
     if (has_id == has_explicit) {
         throw invalid_series_query(
-            "exactly one of query_series_id and query_variable_smiles with query_values must be given");
+            "exactly one of query_series_id and query_variable_smiles with query_values must be "
+            "given");
     }
     // Deliberately no order_best_first: a similarity query is an unordered set of
     // valued R-groups, so tied values and tied medians are legitimate input. The
     // strict-order rule belongs to ranking alone, which applies it separately.
-    const ResolvedQuery query = has_id
-        ? resolve_series_query(connection_, request.query_series_id, property_id, request.property_name,
-                               request.selection, request.environment_radius)
-        : resolve_explicit_query(connection_, request.query_variable_smiles, request.query_values);
+    const ResolvedQuery query =
+        has_id ? resolve_series_query(connection_, request.query_series_id, property_id,
+                                      request.property_name, request.selection,
+                                      request.environment_radius)
+               : resolve_explicit_query(connection_, request.query_variable_smiles,
+                                        request.query_values);
     if (request.selection.cut_count != 0 && request.selection.cut_count != query.cut_count) {
         throw invalid_series_query(
             "selection.cut_count " + std::to_string(request.selection.cut_count) +
@@ -4256,8 +4091,8 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     result.query_size = static_cast<unsigned int>(query.members.size());
     result.environment_radius = request.environment_radius;
 
-    const ProfileSpec spec =
-        query_profile_spec(property_id, query.cut_count, request.selection, request.environment_radius);
+    const ProfileSpec spec = query_profile_spec(property_id, query.cut_count, request.selection,
+                                                request.environment_radius);
     // posting: the inverted-index prefilter (profiles posting at least
     // min_overlap of the query's R-groups) ahead of any property aggregation;
     // bounded: the member filter (spec 7.5 applies it first, to every member, no
@@ -4277,32 +4112,34 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     append_posting_cte(sql, spec, request.min_overlap);
     sql.text += ", ";
     append_profile_ctes(sql, spec, true);
-    sql.text += ", "
-                // Keep in step with append_ranking_ctes: this bounded has no
-                // query-member exemption and projects variable_smiles for the evidence.
-                "bounded as ("
-                "select p.cut_count, p.profile_id, p.rule_smiles_id, p.value, rs.smiles as variable_smiles "
-                "from profile p join rule_smiles rs on rs.id = p.rule_smiles_id "
-                "where (? = 0 or p.rgroup_num_heavies <= ?)), "
-                // Keep in step with append_ranking_ctes: this eligible adds the
-                // exclusion of the query's own profile, which a ranking cannot need.
-                "eligible as ("
-                "select cut_count, profile_id from bounded "
-                "where not (cut_count = ? and profile_id = ?) "
-                "group by cut_count, profile_id having count(*) >= ?), "
-                "shared as ("
-                "select b.cut_count, b.profile_id, q.value as query_value, b.value as candidate_value, "
-                "b.variable_smiles from bounded b "
-                "join query q on q.rule_smiles_id = b.rule_smiles_id "
-                "join eligible e on e.cut_count = b.cut_count and e.profile_id = b.profile_id), "
-                "candidate as (select cut_count, profile_id from shared "
-                "group by cut_count, profile_id having count(*) >= ?) ";
+    sql.text +=
+        ", "
+        // Keep in step with append_ranking_ctes: this bounded has no
+        // query-member exemption and projects variable_smiles for the evidence.
+        "bounded as ("
+        "select p.cut_count, p.profile_id, p.rule_smiles_id, p.value, rs.smiles as variable_smiles "
+        "from profile p join rule_smiles rs on rs.id = p.rule_smiles_id "
+        "where (? = 0 or p.rgroup_num_heavies <= ?)), "
+        // Keep in step with append_ranking_ctes: this eligible adds the
+        // exclusion of the query's own profile, which a ranking cannot need.
+        "eligible as ("
+        "select cut_count, profile_id from bounded "
+        "where not (cut_count = ? and profile_id = ?) "
+        "group by cut_count, profile_id having count(*) >= ?), "
+        "shared as ("
+        "select b.cut_count, b.profile_id, q.value as query_value, b.value as candidate_value, "
+        "b.variable_smiles from bounded b "
+        "join query q on q.rule_smiles_id = b.rule_smiles_id "
+        "join eligible e on e.cut_count = b.cut_count and e.profile_id = b.profile_id), "
+        "candidate as (select cut_count, profile_id from shared "
+        "group by cut_count, profile_id having count(*) >= ?) ";
     const ProfileLabel label = profile_label(spec, "sh");
     sql.text += "select sh.cut_count, sh.profile_id, ";
     sql.text += label.column;
-    sql.text += ", sh.variable_smiles, sh.query_value, sh.candidate_value "
-                "from shared sh "
-                "join candidate cand on cand.cut_count = sh.cut_count and cand.profile_id = sh.profile_id ";
+    sql.text +=
+        ", sh.variable_smiles, sh.query_value, sh.candidate_value "
+        "from shared sh "
+        "join candidate cand on cand.cut_count = sh.cut_count and cand.profile_id = sh.profile_id ";
     sql.text += label.join;
     sql.text += "order by sh.cut_count, sh.profile_id, sh.variable_smiles";
     sql.values.push_back(duckdb::Value::UINTEGER(request.selection.max_variable_heavy_atoms));
@@ -4314,7 +4151,8 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     // BIGINT count, so binding one as UBIGINT and the other as UINTEGER would only
     // invite the two uses to drift apart.
     sql.values.push_back(duckdb::Value::UBIGINT(request.min_overlap));
-    std::unique_ptr<duckdb::QueryResult> rows = execute_prepared(connection_, sql.text, std::move(sql.values));
+    std::unique_ptr<duckdb::QueryResult> rows =
+        execute_prepared(connection_, sql.text, std::move(sql.values));
 
     struct Entry {
         std::uint64_t profile_id = 0;
@@ -4350,7 +4188,8 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     }
     for (Entry& entry : entries) {
         entry.match.overlap = static_cast<unsigned int>(entry.shared.size());
-        const RankCorrelation rank = spearman_correlation(entry.query_values, entry.candidate_values);
+        const RankCorrelation rank =
+            spearman_correlation(entry.query_values, entry.candidate_values);
         entry.match.has_spearman = rank.defined;
         entry.match.spearman = rank.defined ? rank.rho : 0.0;
         entry.match.centred_rmsd = centred_rmsd(entry.query_values, entry.candidate_values);
@@ -4359,7 +4198,7 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     std::stable_sort(entries.begin(), entries.end(), [measure](const Entry& a, const Entry& b) {
         if (measure == SimilarityMeasure::SPEARMAN) {
             if (a.match.has_spearman != b.match.has_spearman) {
-                return a.match.has_spearman;   // Undefined correlations sort last.
+                return a.match.has_spearman; // Undefined correlations sort last.
             }
             if (a.match.has_spearman && a.match.spearman != b.match.spearman) {
                 return a.match.spearman > b.match.spearman;
@@ -4380,7 +4219,7 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
         if (a.match.overlap != b.match.overlap) {
             return a.match.overlap > b.match.overlap;
         }
-        return a.profile_id < b.profile_id;   // The profile id is the tie-break (spec 10.2).
+        return a.profile_id < b.profile_id; // The profile id is the tie-break (spec 10.2).
     });
     if (request.top != 0 && entries.size() > request.top) {
         entries.resize(request.top);
@@ -4396,7 +4235,8 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     // table; a pooled profile has series id 0 and is ordered by its fingerprint
     // id instead. The rows of one profile already arrive SMILES-ordered; only the
     // blocks, appended in match order, have to be put back into id order.
-    std::stable_sort(result.evidence.begin(), result.evidence.end(),
+    std::stable_sort(
+        result.evidence.begin(), result.evidence.end(),
         [](const SeriesSimilarityEvidence& a, const SeriesSimilarityEvidence& b) {
             return std::tie(a.series_id, a.environment_fingerprint_id, a.variable_smiles) <
                    std::tie(b.series_id, b.environment_fingerprint_id, b.variable_smiles);
@@ -4404,6 +4244,9 @@ SeriesSimilarityResult DuckDBStore::FindSimilarSeries(SeriesSimilarityRequest re
     return result;
 }
 
+// By value on purpose: the GIL-releasing Python wrapper works from a snapshot
+// (duckdb_store.h).
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
 SeriesNetworkResult DuckDBStore::BuildSeriesNetwork(SeriesNetworkRequest request) const {
     validate_network_request(request);
     const std::uint64_t property_id = require_property_name_id(connection_, request.property_name);
@@ -4423,34 +4266,36 @@ SeriesNetworkResult DuckDBStore::BuildSeriesNetwork(SeriesNetworkRequest request
     append_profile_ctes(sql, spec, false);
     sql.text += " select p.cut_count, p.profile_id, ";
     sql.text += label.column;
-    sql.text += ", cast(dense_rank() over (order by rs.smiles) as bigint), p.rgroup_num_heavies, p.value "
-                "from profile p join rule_smiles rs on rs.id = p.rule_smiles_id ";
+    sql.text +=
+        ", cast(dense_rank() over (order by rs.smiles) as bigint), p.rgroup_num_heavies, p.value "
+        "from profile p join rule_smiles rs on rs.id = p.rule_smiles_id ";
     sql.text += label.join;
     sql.text += "order by p.cut_count, p.profile_id, rs.smiles";
-    std::unique_ptr<duckdb::QueryResult> rows = execute_prepared(connection_, sql.text, std::move(sql.values));
-    std::vector<SeriesNetworkProfile> profiles;
+    std::unique_ptr<duckdb::QueryResult> rows =
+        execute_prepared(connection_, sql.text, std::move(sql.values));
+    std::vector<detail::SeriesNetworkProfile> profiles;
     for (const auto& row : *rows) {
         const std::uint32_t cut_count = row.GetValue<std::uint32_t>(0);
         const std::uint64_t profile_id = row.GetValue<std::uint64_t>(1);
-        if (profiles.empty() || profiles.back().cut_count != cut_count || profiles.back().id != profile_id) {
-            SeriesNetworkProfile profile;
+        if (profiles.empty() || profiles.back().cut_count != cut_count ||
+            profiles.back().id != profile_id) {
+            detail::SeriesNetworkProfile profile;
             profile.cut_count = cut_count;
             profile.id = profile_id;
             profile.label = row.GetValue<std::string>(2);
             profiles.push_back(std::move(profile));
         }
-        SeriesNetworkMember member;
+        detail::SeriesNetworkMember member;
         member.rgroup = static_cast<std::uint32_t>(row.GetValue<std::int64_t>(3));
         member.num_heavies = row.GetValue<std::uint32_t>(4);
         member.value = row.GetValue<double>(5);
         profiles.back().members.push_back(member);
     }
-    return score_series_network(std::move(profiles), request);
+    return detail::score_series_network(std::move(profiles), request);
 }
 
 std::vector<MatchedPair> DuckDBStore::GetPairsForRuleEnvironment(
-    std::uint64_t rule_environment_id
-) const {
+    std::uint64_t rule_environment_id) const {
     if (rule_environment_id == 0) {
         throw StorageError("rule environment id must be greater than zero");
     }
@@ -4470,18 +4315,13 @@ std::vector<MatchedPair> DuckDBStore::GetPairsForRuleEnvironment(
     return read_pairs_with_properties(connection_, *result);
 }
 
-std::vector<Transform> DuckDBStore::GetTransforms() const {
-    return GetTransforms(QueryOptions());
-}
+std::vector<Transform> DuckDBStore::GetTransforms() const { return GetTransforms(QueryOptions()); }
 
 std::vector<Transform> DuckDBStore::GetTransforms(const QueryOptions& options) const {
     std::map<std::string, Transform> transforms_by_smiles;
     for (const MatchedPair& pair : GetPairs(options)) {
         const std::string& transform_smiles = pair.GetTransformSmiles();
-        auto inserted = transforms_by_smiles.emplace(
-            transform_smiles,
-            Transform(transform_smiles)
-        );
+        auto inserted = transforms_by_smiles.emplace(transform_smiles, Transform(transform_smiles));
         inserted.first->second.AddPair(pair);
     }
 
@@ -4493,17 +4333,13 @@ std::vector<Transform> DuckDBStore::GetTransforms(const QueryOptions& options) c
     return transforms;
 }
 
-double DuckDBStore::GetLastSeriesAppendSeconds() const {
-    return last_series_append_seconds_;
-}
+double DuckDBStore::GetLastSeriesAppendSeconds() const { return last_series_append_seconds_; }
 
 double DuckDBStore::GetLastSeriesCountRefreshSeconds() const {
     return last_series_count_refresh_seconds_;
 }
 
-std::string DuckDBStore::GetLibraryVersion() {
-    return duckdb::DuckDB::LibraryVersion();
-}
+std::string DuckDBStore::GetLibraryVersion() { return duckdb::DuckDB::LibraryVersion(); }
 
 std::vector<std::string> DuckDBStore::GetTableNames() const {
     if (!connection_) {
@@ -4528,4 +4364,4 @@ std::vector<std::string> DuckDBStore::GetTableNames() const {
     return table_names;
 }
 
-}  // namespace OEMMPA
+} // namespace vallis::chem::mmpa
