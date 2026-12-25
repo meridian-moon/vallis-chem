@@ -1,8 +1,8 @@
 #include "vallis/chem/mmpa/memory_index.h"
 
+#include "mcs_common.h"
 #include "thread_support.h"
 #include "vallis/chem/mmpa/error.h"
-#include "vallis/chem/mmpa/mcs_common.h"
 #include "vallis/chem/mmpa/pair_scoring.h"
 #include "vallis/chem/mmpa/variable_fragment_metrics.h"
 

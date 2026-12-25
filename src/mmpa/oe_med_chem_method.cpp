@@ -1,7 +1,7 @@
 #include "vallis/chem/mmpa/oe_med_chem_method.h"
 
+#include "mcs_common.h"
 #include "vallis/chem/mmpa/error.h"
-#include "vallis/chem/mmpa/mcs_common.h"
 #include "vallis/chem/mmpa/ring_perception.h"
 
 #include <oechem.h>

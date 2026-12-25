@@ -1,8 +1,8 @@
 #include "vallis/chem/mmpa/wize_pair_z_method.h"
 
+#include "mcs_common.h"
 #include "vallis/chem/mmpa/environment_fingerprint.h"
 #include "vallis/chem/mmpa/error.h"
-#include "vallis/chem/mmpa/mcs_common.h"
 #include "vallis/chem/mmpa/ring_perception.h"
 #include "vallis/chem/mmpa/transform.h"
 

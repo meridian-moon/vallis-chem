@@ -23,8 +23,8 @@ add_executable(vallis_chem_mmpa_tests
     test_wizepairz.cpp
 )
 
-# test_thread_support.cpp, and every test that includes mcs_common.h, reach
-# the private src/mmpa/thread_support.h by bare name.
+# Tests reach the private headers src/mmpa/thread_support.h and
+# src/mmpa/mcs_common.h by bare name.
 target_include_directories(vallis_chem_mmpa_tests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/src/mmpa

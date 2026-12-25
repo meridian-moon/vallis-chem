@@ -1,4 +1,4 @@
-#include "vallis/chem/mmpa/mcs_common.h"
+#include "mcs_common.h"
 
 #include "vallis/chem/mmpa/error.h"
 #include "vallis/chem/mmpa/fragment_smiles.h"

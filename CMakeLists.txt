@@ -569,9 +569,9 @@ set_property(SOURCE
     ${VALLIS_CHEM_similarity_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/detail")
 
-# oemmpa's ThreadSupport.h became the private src/mmpa/thread_support.h, which
-# the MCS helper header include/vallis/chem/mmpa/mcs_common.h includes by bare
-# name; only mmpa's sources (and its tests) see that directory.
+# oemmpa's ThreadSupport.h and MCSCommon.h became the private
+# src/mmpa/thread_support.h and src/mmpa/mcs_common.h, which are included by
+# bare name; only mmpa's sources (and its tests) see that directory.
 set_property(SOURCE ${VALLIS_CHEM_mmpa_SOURCES}
     APPEND PROPERTY INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/src/mmpa")
 
