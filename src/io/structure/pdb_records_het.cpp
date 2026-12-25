@@ -107,12 +107,8 @@ std::vector<HetName> het_names(const Structure& s) {
     return out;
 }
 
-/// Fingerprint of the water (\p water) or non-water HETATM residues of
-/// models[0], in model order: FNV-1a over their HET keys, and for water also
-/// the water components' formulas (the one FORMUL input besides the atoms).
-/// It tells write_het whether what a source without HET or water FORMUL
-/// records had is still what the model holds; any added, removed or renamed
-/// residue, or a water formula edit, changes it.
+} // namespace
+
 std::string residue_fingerprint(const Structure& s, bool water) {
     std::uint64_t hash = 14695981039346656037ULL;
     const auto add = [&hash](const std::string& text) {
@@ -136,6 +132,8 @@ std::string residue_fingerprint(const Structure& s, bool water) {
     std::snprintf(text.data(), text.size(), "%016llx", static_cast<unsigned long long>(hash));
     return text.data();
 }
+
+namespace {
 
 const Component* find_component(const Structure& s, const std::string& id) {
     for (const Component& c : s.components) {

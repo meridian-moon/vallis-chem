@@ -114,6 +114,15 @@ void from_pdb_records(const std::vector<PdbRecord>& records, Structure& s,
 // HET, HETNAM, HETSYN, FORMUL.
 void write_het(const Structure& s, std::vector<PdbRecord>& out);
 void read_het(const std::vector<PdbRecord>& records, Structure& s);
+/// \brief Fingerprint of the water (\p water) or non-water HETATM residues of
+/// models[0], in model order: FNV-1a over their HET keys, and for water also
+/// the water components' formulas (the one FORMUL input besides the atoms).
+///
+/// It tells write_het whether what a source without HET or water FORMUL
+/// records had is still what the model holds; any added, removed or renamed
+/// residue, or a water formula edit, changes it. Metadata::het_absent and
+/// Metadata::water_formul_absent hold it.
+std::string residue_fingerprint(const Structure& s, bool water);
 
 // HELIX, SHEET, SSBOND, LINK, CISPEP, SITE.
 void write_annotations(const Structure& s, std::vector<PdbRecord>& out);

@@ -21,6 +21,14 @@ the one with the key's name, or ``None``.
 residues within a radius of given atoms. Both searches return a list of residue
 positions in table order.
 
+:class:`ResidueRenumbering` maps the residues of a molecule from their old keys
+to their new ones. It is built from one :class:`RenumberedResidue` for each
+residue, whose old key is ``from_`` in Python, where ``from`` is a keyword. Its
+fields come back as copies, so assign a whole key to change one.
+:meth:`ResidueRenumbering.find` gives the new key of a residue of the molecule,
+and :meth:`ResidueRenumbering.place` also that of a residue the molecule lacks,
+from its neighbors in the chain. Both return ``None`` when there is none.
+
 Example::
 
     from vallis.chem import hierarchy
@@ -40,8 +48,10 @@ Example::
 
 from vallis.chem._hierarchy import (
     NearOptions,
+    RenumberedResidue,
     Residue,
     ResidueKey,
+    ResidueRenumbering,
     ResidueTable,
     SameName,
     normalize_insertion_code,
@@ -53,8 +63,10 @@ from vallis.chem._hierarchy import (
 
 __all__ = [
     "NearOptions",
+    "RenumberedResidue",
     "Residue",
     "ResidueKey",
+    "ResidueRenumbering",
     "ResidueTable",
     "SameName",
     "normalize_insertion_code",

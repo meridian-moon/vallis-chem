@@ -17,10 +17,10 @@
 #include <vector>
 
 #include "mmcif_carriers.h"
+#include "mmcif_write_internal.h"
 #include "oemol_internal.h"
 #include "pdb_format.h"
 #include "vallis/chem/io/exceptions.h"
-#include "vallis/chem/io/structure/mmcif_write.h"
 #include "vallis/chem/io/structure/pdb_records.h"
 
 namespace vallis::chem::io::structure {
@@ -428,6 +428,28 @@ void set_label_ids(const Model& model, const CreatedAtoms& atoms) {
     }
 }
 
+void add_pdb_pairs(const std::vector<PdbRecord>& records, OEChem::OEMolBase& mol) {
+    for (const PdbRecord& r : records) OEChem::OEAddPDBData(mol, r.first, r.second);
+}
+
+/// The MMCIF block a molecule carries: \p s without its atoms, or with the atom table that a block
+/// from OEChem's mmCIF reader has.
+std::string header_block(const Structure& s, BlockContent content = BlockContent::HEADER) {
+    std::ostringstream block;
+    write_block(s, block, content);
+    return block.str();
+}
+
+/// Whether \p mol has an MMCIF block with an atom table. A block that is no CIF has none.
+bool has_atom_table(const OEChem::OEMolBase& mol) {
+    if (!OEChem::OEHasMMCIFData(mol)) return false;
+    try {
+        return ParsedMetadata(std::string(OEChem::OEGetMMCIFData(mol))).HasAtomTable();
+    } catch (const FormatError&) {
+        return false;
+    }
+}
+
 /// The bonds, perception and header of the molecule create_atoms began.
 void attach(const Structure& s, const Model& model, bool with_header, unsigned int flags,
             const CreatedAtoms& atoms, OEChem::OEMolBase& mol) {
@@ -473,10 +495,8 @@ void attach(const Structure& s, const Model& model, bool with_header, unsigned i
     const std::vector<PdbRecord> records = to_pdb_records(*header);
     mol.SetTitle(header->meta.molecule_title ? *header->meta.molecule_title
                                              : derived_title(*header, !records.empty()));
-    for (const PdbRecord& r : records) OEChem::OEAddPDBData(mol, r.first, r.second);
-    std::ostringstream block;
-    write_mmcif_block(*header, block, /*include_atoms=*/false);
-    OEChem::OESetMMCIFData(mol, block.str());
+    add_pdb_pairs(records, mol);
+    OEChem::OESetMMCIFData(mol, header_block(*header));
 }
 
 void build(const Structure& s, const Model& model, bool with_header, unsigned int flags,
@@ -519,6 +539,50 @@ void to_oemol(const Structure& s, std::size_t model_index, OEChem::OEMolBase& mo
     } else {
         build(s, model, with_header, flags, mol);
     }
+}
+
+void write_header(const Structure& s, OEChem::OEMolBase& mol) {
+    // OEChem keeps no link between the header data of a multi-conformer molecule and that of its
+    // conformers: a conformer has a copy of its own, or none.
+    std::vector<OEChem::OEMolBase*> conformers;
+    if (auto* mc = dynamic_cast<OEChem::OEMCMolBase*>(&mol)) {
+        for (OESystem::OEIter<OEChem::OEConfBase> conf = mc->GetConfs(); conf; ++conf)
+            conformers.push_back(&*conf);
+    }
+    const auto has_block = [](const OEChem::OEMolBase* m) { return OEChem::OEHasMMCIFData(*m); };
+    const auto has_pairs = [](const OEChem::OEMolBase* m) { return OEChem::OEHasPDBData(*m); };
+    const bool new_pairs = !has_pairs(&mol) && !has_block(&mol) && !s.meta.headerless;
+    // All texts are rendered before the first change, so a FormatError leaves mol as it was.
+    std::vector<PdbRecord> records;
+    if (new_pairs || has_pairs(&mol) ||
+        std::any_of(conformers.begin(), conformers.end(), has_pairs)) {
+        records = to_pdb_records(s);
+    }
+    // OEChem's PDB writer makes SEQRES, DBREF, SEQADV, HET, SSBOND and LINK records from a block
+    // only when it has the atom table, and only where the table agrees with the other categories.
+    // So a block that has the table gets a new one, which names the residues as s does.
+    std::map<BlockContent, std::string> blocks;
+    std::vector<std::pair<OEChem::OEMolBase*, const std::string*>> new_blocks;
+    const auto render = [&](OEChem::OEMolBase& m) {
+        if (!has_block(&m)) return;
+        const BlockContent content =
+            has_atom_table(m) ? BlockContent::HEADER_WITH_ATOMS : BlockContent::HEADER;
+        auto it = blocks.find(content);
+        if (it == blocks.end()) it = blocks.emplace(content, header_block(s, content)).first;
+        new_blocks.emplace_back(&m, &it->second);
+    };
+    render(mol);
+    for (OEChem::OEMolBase* conf : conformers) render(*conf);
+
+    for (const auto& [m, block] : new_blocks) OEChem::OESetMMCIFData(*m, *block);
+    const auto replace = [&](OEChem::OEMolBase& m) {
+        if (!has_pairs(&m)) return;
+        OEChem::OEClearPDBData(m);
+        add_pdb_pairs(records, m);
+    };
+    replace(mol);
+    if (new_pairs) add_pdb_pairs(records, mol);
+    for (OEChem::OEMolBase* conf : conformers) replace(*conf);
 }
 
 } // namespace vallis::chem::io::structure

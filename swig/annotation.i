@@ -42,10 +42,10 @@ using namespace vallis::chem::annotation;
 // first read under %import wraps nothing here.
 %include "vallis/chem/io/version.h"
 
-// ResidueKey, SameName, normalize_insertion_code and residue_order belong to
-// the hierarchy extension, which alone wraps them. The import comes after the
-// library files above, for the same reason, and before %exception, because
-// hierarchy.i installs its own.
+// ResidueKey, SameName, normalize_insertion_code, residue_order and
+// ResidueRenumbering belong to the hierarchy extension, which alone wraps them.
+// The import comes after the library files above, for the same reason, and
+// before %exception, because hierarchy.i installs its own.
 %import "hierarchy.i"
 
 // ============================================================================
@@ -440,6 +440,16 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::ConstructResidue>)
 %include "vallis/chem/annotation/annotation_set.h"
 %include "vallis/chem/annotation/differences.h"
 %include "vallis/chem/annotation/motifs.h"
+
+// ============================================================================
+// Renumbering
+// ============================================================================
+// Python names the component by keyword. SWIG supports keywords for one signature
+// only, so the default must not become an overload.
+%feature("kwargs") vallis::chem::annotation::renumber_residues;
+%feature("compactdefaultargs") vallis::chem::annotation::renumber_residues;
+
+%include "vallis/chem/annotation/renumber.h"
 
 // ============================================================================
 // Resolution

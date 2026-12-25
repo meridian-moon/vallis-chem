@@ -13,7 +13,7 @@ if(POLICY CMP0167)
     cmake_policy(SET CMP0167 OLD)
 endif()
 
-project(vallis_chem VERSION 0.7.0 LANGUAGES CXX)
+project(vallis_chem VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -334,6 +334,7 @@ set(VALLIS_CHEM_io_SOURCES
     src/io/structure/mmcif_write_meta.cpp
     src/io/structure/oemol_to.cpp
     src/io/structure/oemol_from.cpp
+    src/io/structure/renumber.cpp
     src/io/maestro/mol.cpp
     src/io/maestro/ct_reader.cpp
     src/io/maestro/ct_writer.cpp
@@ -477,6 +478,7 @@ set(VALLIS_CHEM_annotation_SOURCES
     src/annotation/kinds/variant.cpp
     src/annotation/motifs.cpp
     src/annotation/registry.cpp
+    src/annotation/renumber.cpp
     src/annotation/resolve.cpp
     src/annotation/sequence_map.cpp
     src/annotation/set_index.cpp
@@ -504,6 +506,7 @@ set(VALLIS_CHEM_geometry_SOURCES
 set(VALLIS_CHEM_hierarchy_SOURCES
     src/hierarchy/near.cpp
     src/hierarchy/residue_key.cpp
+    src/hierarchy/residue_renumbering.cpp
     src/hierarchy/residue_table.cpp
     src/hierarchy/select_residues.cpp
 )
