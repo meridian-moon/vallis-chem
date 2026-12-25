@@ -523,9 +523,9 @@ TEST(WizePairZPrefilter, InvalidRecordStillFailsSerialAnalysis) {
     EXPECT_THROW(method.Analyze(1), mmpa::InvalidMoleculeError);
 }
 
-// The same contract on the parallel path: mcs::run_all_pairs captures the first
-// worker exception and rethrows it with std::rethrow_exception, so the caller
-// sees the original type rather than a wrapper.
+// The same contract on the parallel path: mcs::run_all_pairs rethrows the
+// lowest-numbered failing worker's exception with std::rethrow_exception, so
+// the caller sees the original type rather than a wrapper.
 TEST(WizePairZPrefilter, InvalidRecordStillFailsParallelAnalysis) {
     WizePairZMethod method;
     method.AddMolecule(MoleculeRecord::FromSmiles(1, "Cc1ccccc1", "tol"));

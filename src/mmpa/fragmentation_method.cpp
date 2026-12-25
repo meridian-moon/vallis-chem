@@ -77,6 +77,10 @@ void FragmentationMethod::Analyze(unsigned int threads) {
     const unsigned int worker_count = chem::detail::effective_worker_count(molecule_count, threads);
     last_analyze_worker_count_ = worker_count;
 
+    // The per-worker Fragmenter copies build OEChem objects that the workers
+    // use, so the pool switches before the copies, as oemmpa did, not only
+    // when the shared loop starts its threads.
+    chem::detail::ensure_thread_safe_mempool();
     std::vector<Fragmenter> worker_fragmenters;
     worker_fragmenters.reserve(worker_count);
     for (unsigned int w = 0; w < worker_count; ++w) {
