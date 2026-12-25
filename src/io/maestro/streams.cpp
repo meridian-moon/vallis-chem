@@ -89,7 +89,7 @@ std::shared_ptr<std::ostream> make_output_stream(OEPlatform::oeofstream& ofs) {
 // --- Gzip stream adapters using zlib ---
 
 GzipInputBuf::GzipInputBuf(const std::string& filename, std::size_t buf_size)
-    : gz_(gzopen(filename.c_str(), "rb")), buffer_(buf_size) {
+    : gz_(gzopen(filename.c_str(), "rb")), filename_(filename), buffer_(buf_size) {
     if (!gz_) {
         throw std::runtime_error("Failed to open gzip file for reading: " + filename);
     }
@@ -102,13 +102,25 @@ GzipInputBuf::~GzipInputBuf() {
 
 GzipInputBuf::int_type GzipInputBuf::underflow() {
     if (gptr() < egptr()) return traits_type::to_int_type(*gptr());
-    if (!gz_) return traits_type::eof();
+    if (!gz_ || Failed()) return traits_type::eof();
 
-    int bytes = gzread(gz_, buffer_.data(), static_cast<unsigned>(buffer_.size()));
-    if (bytes <= 0) return traits_type::eof();
-
-    setg(buffer_.data(), buffer_.data(), buffer_.data() + bytes);
-    return traits_type::to_int_type(*gptr());
+    const int bytes = gzread(gz_, buffer_.data(), static_cast<unsigned>(buffer_.size()));
+    if (bytes > 0) {
+        setg(buffer_.data(), buffer_.data(), buffer_.data() + bytes);
+        return traits_type::to_int_type(*gptr());
+    }
+    // gzread returns -1 for corrupt data or a bad CRC or length, and 0 with an error
+    // state (Z_BUF_ERROR) for a truncated file; only 0 with Z_OK is the end of the file.
+    int errnum = Z_OK;
+    const char* message = gzerror(gz_, &errnum);
+    if (bytes < 0 || errnum != Z_OK) {
+        std::string reason = (message != nullptr && *message != '\0') ? message : "read failed";
+        // zlib prefixes its message with the path it was opened with.
+        const std::string prefix = filename_ + ": ";
+        if (reason.starts_with(prefix)) reason.erase(0, prefix.size());
+        error_ = "Corrupt or truncated gzip data in Maestro file '" + filename_ + "': " + reason;
+    }
+    return traits_type::eof();
 }
 
 GzipInputStream::GzipInputStream(const std::string& filename)
@@ -132,7 +144,7 @@ bool is_gzip_filename(const std::string& filename) {
            ends_with_ignoring_case(filename, ".maegz");
 }
 
-std::shared_ptr<std::istream> make_gzip_istream(const std::string& filename) {
+std::shared_ptr<GzipInputStream> make_gzip_istream(const std::string& filename) {
     return std::make_shared<GzipInputStream>(filename);
 }
 

@@ -48,6 +48,7 @@ const std::unordered_set<std::string>& structural_atom_props() {
                                                           "i_m_secondary_structure",
                                                           "i_psp_ligand_atom",
                                                           "i_m_isotope",
+                                                          "r_m_charge1",
                                                           "r_m_partial_charge"};
     return props;
 }
@@ -79,6 +80,9 @@ void require_usable_stream(const std::ios* stream, const std::string& message) {
 
 struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
     std::unique_ptr<schrodinger::mae::Reader> reader;
+    // The gzip stream this reader opened, if any. maeparser sees its failures only as
+    // end of file, so Read checks it whenever maeparser stops.
+    std::shared_ptr<GzipInputStream> gzip;
 
     explicit Impl(const std::string& filename) {
         // Opening the file here, not through maeparser's filename constructor, lets the
@@ -86,7 +90,8 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
         std::shared_ptr<std::istream> stream;
         try {
             if (is_gzip_filename(filename)) {
-                stream = make_gzip_istream(filename);
+                gzip = make_gzip_istream(filename);
+                stream = gzip;
             } else {
                 stream = std::make_shared<std::ifstream>(filename, std::ios::in | std::ios::binary);
             }
@@ -112,15 +117,25 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
         }
     }
 
+    // A failed gzip read is the cause of whatever maeparser then reports: a block cut
+    // short, or an end of file where the file does not end.
+    void ThrowIfInputFailed() const {
+        if (gzip && gzip->Failed()) throw io::FormatError(gzip->Error());
+    }
+
     bool Read(Mol& mol) { // NOLINT(readability-make-member-function-const) -- advances reader state
         std::shared_ptr<schrodinger::mae::Block> block;
         try {
             block = reader->next(schrodinger::mae::CT_BLOCK);
         } catch (const std::exception& e) {
+            ThrowIfInputFailed();
             throw io::FormatError(std::string("Error reading CT block: ") + e.what());
         }
 
-        if (!block) return false;
+        if (!block) {
+            ThrowIfInputFailed();
+            return false;
+        }
 
         mol.Clear();
 
@@ -175,7 +190,10 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
             auto ss_prop = atom_block->getIntProperty("i_m_secondary_structure");
             auto ligand_prop = atom_block->getIntProperty("i_psp_ligand_atom");
             auto isotope_prop = atom_block->getIntProperty("i_m_isotope");
-            auto partial_charge_prop = atom_block->getRealProperty("r_m_partial_charge");
+            // Schrodinger's files and CtWriter carry partial charges as r_m_charge1;
+            // r_m_partial_charge is the older key, read only where the first is absent.
+            auto partial_charge_prop = atom_block->getRealProperty("r_m_charge1");
+            auto legacy_partial_charge_prop = atom_block->getRealProperty("r_m_partial_charge");
 
             for (std::size_t i = 0; i < num_atoms; ++i) {
                 auto& atom = mol.atoms[i];
@@ -195,8 +213,11 @@ struct VALLIS_MAESTRO_IMPL_HIDDEN CtReader::Impl {
                 if (ligand_prop && ligand_prop->isDefined(i))
                     atom.is_ligand_atom = ((*ligand_prop)[i] == 1);
                 if (isotope_prop && isotope_prop->isDefined(i)) atom.isotope = (*isotope_prop)[i];
-                if (partial_charge_prop && partial_charge_prop->isDefined(i))
+                if (partial_charge_prop && partial_charge_prop->isDefined(i)) {
                     atom.partial_charge = (*partial_charge_prop)[i];
+                } else if (legacy_partial_charge_prop && legacy_partial_charge_prop->isDefined(i)) {
+                    atom.partial_charge = (*legacy_partial_charge_prop)[i];
+                }
             }
 
             // Extract non-structural atom properties

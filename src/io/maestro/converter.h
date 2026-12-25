@@ -5,6 +5,7 @@
 
 #include <oechem.h>
 
+#include <string>
 #include <vector>
 
 #include "mol.h"
@@ -23,7 +24,11 @@ namespace vallis::chem::io::maestro::detail {
 class Converter {
 public:
     Converter();
-    explicit Converter(Tag tags, Perception perception = PERCEPTION_ALL);
+    /// :param tags: Tag format for data read from or written to Maestro keys.
+    /// :param perception: Perception run on molecules read from Maestro.
+    /// :param default_owner: Owner the write direction gives a data tag that has none.
+    explicit Converter(Tag tags, Perception perception = PERCEPTION_ALL,
+                       std::string default_owner = "user");
 
     /// Read direction: Mol -> OEMolBase.
     ///

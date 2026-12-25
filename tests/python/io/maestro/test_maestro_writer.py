@@ -1,5 +1,6 @@
 """Tests for the Maestro writer and the one-call write in vallis.chem.io."""
 
+import pytest
 from openeye import oechem
 
 from vallis.chem import io
@@ -126,6 +127,23 @@ class TestMaestroWriter:
         assert "receptor.oedu" in data.values()
         for key in data:
             assert " " not in key, f"emitted key contains whitespace: {key!r}"
+
+    def test_partial_charges_round_trip(self, tmp_path):
+        mol = _make_simple_mol()
+        charges = [0.375, -0.375]
+        for atom, charge in zip(mol.GetAtoms(), charges, strict=True):
+            atom.SetPartialCharge(charge)
+
+        path = tmp_path / "charges.mae"
+        with io.MaestroWriter(path) as writer:
+            assert writer.write(mol)
+
+        read_mol = oechem.OEGraphMol()
+        assert io.MaestroReader(path).read(read_mol)
+        for atom, charge in zip(read_mol.GetAtoms(), charges, strict=True):
+            assert atom.GetPartialCharge() == pytest.approx(charge)
+            tags = {oechem.OEGetTag(item.GetTag()) for item in atom.GetDataIter()}
+            assert "r_m_charge1" not in tags
 
 
 class TestWriteMaestro:
