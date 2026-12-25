@@ -86,6 +86,14 @@ static int vallis_grid_add_exception(PyObject* module, const char* qualified_nam
 // ============================================================================
 // Include STL typemaps
 // ============================================================================
+// SWIG_NO_EXPORT_ITERATOR_METHODS drops the begin/end/rbegin/rend, iterator
+// insert/erase and __iter__ wrappers of every container in the module, the
+// std::array wrappers (Double3Array, Double9Array) included; it cannot be scoped
+// to one template. Each holds a C++ iterator into the container, which a later
+// append, resize or erase invalidates. Python then iterates through
+// __getitem__, which bounds-checks every step and returns elements by value.
+// It must precede the first container include.
+#define SWIG_NO_EXPORT_ITERATOR_METHODS
 %include "std_string.i"
 %include "std_vector.i"
 %include "std_array.i"

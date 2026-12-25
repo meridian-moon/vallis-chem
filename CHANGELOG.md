@@ -37,11 +37,13 @@ under Changed for oemaestro users.
   Python still accepts `config.num_threads = 4` and ignores it, with no error.
 - The `iterator`, `begin`, `end`, `rbegin`, `rend`, `insert` and `erase`
   wrappers are gone from the SWIG vector classes of `_io`, `_health`,
-  `_annotation` and `_select` (such as `StringVector.iterator`), which held a
+  `_annotation`, `_select`, `_grid` and `_desalt` (such as
+  `StringVector.iterator` and `grid.DoubleVector.iterator`), which held a
   C++ iterator that a later append or resize left dangling. `for x in v` and
   `list(v)` still work, through `__getitem__`. The same suppression is
   module-wide, so the `std::set` wrappers `SelectorSet` and `StringSet` in
-  `_select` also lose `iterator`, `begin`, `end`, `rbegin`, `rend` and
+  `_select` and the `std::array` wrappers `Double3Array` and `Double9Array` in
+  `_grid` also lose `iterator`, `begin`, `end`, `rbegin`, `rend` and
   `__iter__`; `for x in s`, `in` and `len` still work.
 - Every `vallis.chem.select` entry point that takes a selection (`select`,
   `count`, `parse`, `Select`, `selector_set`, `parse_selector_set`,
