@@ -71,7 +71,7 @@ mmpa::KramerConfig with_fdr(const std::string& scope) {
     return config;
 }
 
-mmpa::ReplicateSettings minimum_signal(unsigned int min_groups, unsigned int min_df) {
+mmpa::ReplicateSettings minimum_signal(int min_groups, int min_df) {
     mmpa::ReplicateSettings settings;
     settings.min_groups = min_groups;
     settings.min_df = min_df;
@@ -169,9 +169,22 @@ TEST(ExperimentalUncertainty, ReplicateSettingsCarryTheScaleLabel) {
         mmpa::ExperimentalUncertainty::FromReplicateGroups({{1.0, 2.0, 3.0}}, "p", settings);
     EXPECT_EQ(uncertainty.GetScale(), std::optional<std::string>("log10"));
     const mmpa::ReplicateSettings defaults;
-    EXPECT_EQ(defaults.min_groups, 2U);
-    EXPECT_EQ(defaults.min_df, 3U);
+    EXPECT_EQ(defaults.min_groups, 2);
+    EXPECT_EQ(defaults.min_df, 3);
     EXPECT_FALSE(defaults.scale.has_value());
+}
+
+TEST(ExperimentalUncertainty, NegativeMinimumsMeanNoMinimum) {
+    // oemmpa compared ``usable < min_groups or df < min_df``, so -1 accepts a
+    // single group whose df of 2 the defaults reject. Expected values from
+    // oemmpa 6.0.0's from_replicate_groups(..., min_groups=-1, min_df=-1).
+    const mmpa::ExperimentalUncertainty uncertainty =
+        mmpa::ExperimentalUncertainty::FromReplicateGroups({{1.0, 1.5, 2.25}}, "pIC50",
+                                                           minimum_signal(-1, -1));
+    expect_close(uncertainty.Sigma("pIC50"), 0.6291528696058958);
+    EXPECT_EQ(uncertainty.DegreesOfFreedom("pIC50"), 2U);
+    EXPECT_EQ(uncertainty.NGroups("pIC50"), 1U);
+    EXPECT_TRUE(uncertainty.IsEstimated("pIC50"));
 }
 
 TEST(ExperimentalUncertainty, WithinSourceStratificationSplitsGroupsBySource) {

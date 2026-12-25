@@ -49,10 +49,11 @@ PooledEstimate pool_replicates(const std::string& property_name,
         degrees_of_freedom += static_cast<unsigned int>(values.size() - 1);
         ++usable;
     }
-    // oemmpa would divide by zero for no usable group under min_df 0; that
-    // is insufficient signal too.
-    if (usable < settings.min_groups || degrees_of_freedom < settings.min_df ||
-        degrees_of_freedom == 0) {
+    // cmp_less keeps oemmpa's integer comparison: a negative minimum is no
+    // minimum. oemmpa would divide by zero for no usable group under a
+    // min_df of zero or less; that is insufficient signal too.
+    if (std::cmp_less(usable, settings.min_groups) ||
+        std::cmp_less(degrees_of_freedom, settings.min_df) || degrees_of_freedom == 0) {
         throw std::invalid_argument(
             "insufficient replicate signal for '" + property_name + "': " + std::to_string(usable) +
             " usable group(s) (need >= " + std::to_string(settings.min_groups) +

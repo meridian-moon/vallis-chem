@@ -32,9 +32,13 @@ struct Measurement {
 /// and FromMeasurements; the keywords of oemmpa's ``from_replicate_groups``.
 struct ReplicateSettings {
     /// Fewest usable replicate groups (two or more values) a property needs.
-    unsigned int min_groups = 2;
-    /// Fewest pooled degrees of freedom a property needs.
-    unsigned int min_df = 3;
+    /// Signed because oemmpa accepted any integer: zero or a negative value
+    /// sets no minimum.
+    int min_groups = 2;
+    /// Fewest pooled degrees of freedom a property needs; zero or a negative
+    /// value sets no minimum, though a property still needs one degree of
+    /// freedom.
+    int min_df = 3;
     /// Advisory scale label, such as ``"log10"``; not enforced.
     std::optional<std::string> scale;
 
