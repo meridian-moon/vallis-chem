@@ -437,3 +437,16 @@ def test_damaged_gzip_raises_format_error(data_dir, tmp_path, oe_warnings):
         count = sum(1 for _ in reader)
     assert 0 < count < 60
     assert any("incorrect data check" in w for w in oe_warnings)
+
+
+def test_writer_config_default_owner_qualifies_unqualified_tags(tmp_path):
+    mol = oechem.OEGraphMol()
+    oechem.OESmilesToMol(mol, "C")
+    oechem.OESetSDData(mol, "foo", "bar")
+    path = tmp_path / "owner.mae"
+    config = maestro.WriterConfig(maestro.TAG_ALL, maestro.WRITE_CREATE, "owner")
+    with io.MaestroWriter(path, config) as writer:
+        assert writer.write(mol)
+    text = path.read_text()
+    assert "s_owner_foo" in text
+    assert "s_user_foo" not in text

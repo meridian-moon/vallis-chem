@@ -269,6 +269,9 @@ Behavior and packaging:
 - A corrupt or truncated `.mae.gz` or `.maegz` file raises `FormatError` after
   the molecules before the damage (through `io::read`, a record error).
   oemaestro read it as fewer molecules, or none, without an error.
+- The writer gives a data tag without an owner the `WriterConfig`'s default
+  owner, so `foo` written with owner `owner` becomes `s_owner_foo`. oemaestro
+  ignored the config's owner and always wrote `s_user_foo`.
 
 ### Fixed
 

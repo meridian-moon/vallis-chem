@@ -202,6 +202,42 @@ TEST_F(MaestroWriterTest, WithConfig) {
     EXPECT_EQ(std::string(read_mol.GetTitle()), "config_test");
 }
 
+TEST_F(MaestroWriterTest, ConfigDefaultOwnerQualifiesUnqualifiedTags) {
+    // An SD tag without a Maestro type and owner takes the config's default owner,
+    // whichever way the writer is opened.
+    OEChem::OEGraphMol mol;
+    mol.NewAtom(6);
+    mol.SetTitle("owner_test");
+    OEChem::OESetSDData(mol, "foo", "bar");
+    const WriterConfig config(TAG_ALL, WRITE_CREATE, "owner");
+
+    const auto by_path = tmp_dir_.File("by_path.mae");
+    {
+        MaestroWriter writer(by_path, config);
+        ASSERT_TRUE(writer.Write(mol));
+        writer.Close();
+    }
+    const auto by_stream = tmp_dir_.File("by_stream.mae");
+    {
+        OEPlatform::oeofstream ofs(by_stream);
+        MaestroWriter writer(ofs, config);
+        ASSERT_TRUE(writer.Write(mol));
+        writer.Close();
+    }
+    const auto by_one_call = tmp_dir_.File("by_one_call.mae");
+    ASSERT_TRUE(write_maestro(by_one_call, mol, config));
+
+    for (const auto& path : {by_path, by_stream, by_one_call}) {
+        detail::CtReader reader(path);
+        detail::Mol read_mol;
+        ASSERT_TRUE(reader.Read(read_mol)) << path;
+        const auto it = read_mol.ct_properties.find("s_owner_foo");
+        ASSERT_NE(it, read_mol.ct_properties.end()) << path;
+        EXPECT_EQ(it->second, "bar") << path;
+        EXPECT_EQ(read_mol.ct_properties.count("s_user_foo"), 0U) << path;
+    }
+}
+
 TEST_F(MaestroWriterTest, AppendToGzipNameThrowsError) {
     EXPECT_THROW(MaestroWriter(tmp_dir_.File("x.maegz"), WRITE_APPEND), io::Error);
 }
