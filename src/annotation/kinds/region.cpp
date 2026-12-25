@@ -38,6 +38,7 @@ RegionAnnotation RegionAnnotation::Domain(std::string reference_id, int begin, i
     region.SetRegionType(REGION_DOMAIN);
     region.SetLabel(std::move(label));
     region.AddTarget(Target::ReferenceRange(std::move(reference_id), begin, end));
+    region.Validate();
     return region;
 }
 
@@ -48,6 +49,7 @@ RegionAnnotation RegionAnnotation::OfResidues(std::string region_type, std::stri
     region.SetRegionType(std::move(region_type));
     region.AddTarget(Target::ResidueRange(std::move(chain), begin_number, begin_icode, end_number,
                                           end_icode, ROLE_SUBJECT, std::move(component)));
+    region.Validate();
     return region;
 }
 

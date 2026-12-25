@@ -4,8 +4,9 @@ Importing the package prepares the OpenEye runtime for every extension module
 built beside it (see :mod:`vallis.chem._openeye_runtime`), so the modules
 ``vallis.chem.io``, ``vallis.chem.health``, ``vallis.chem.select``,
 ``vallis.chem.annotation``, ``vallis.chem.fingerprint``,
-``vallis.chem.descriptor``, ``vallis.chem.similarity`` and ``vallis.chem.grid``
-import their extensions directly.
+``vallis.chem.descriptor``, ``vallis.chem.similarity``, ``vallis.chem.grid``,
+``vallis.chem.desalt``, ``vallis.chem.geometry`` and ``vallis.chem.hierarchy`` import their
+extensions directly.
 """
 
 from pathlib import Path
@@ -13,8 +14,8 @@ from pathlib import Path
 from vallis.chem._build import BuildError as BuildError
 from vallis.chem._openeye_runtime import prepare as _prepare
 
-__version__ = "0.5.0"
-__version_info__ = (0, 5, 0)
+__version__ = "0.7.0"
+__version_info__ = (0, 7, 0)
 
 # Extension modules not built yet (or absent from this installation) are
 # skipped by prepare.
@@ -30,6 +31,9 @@ _prepare(
         "_descriptor_ext",
         "_similarity_ext",
         "_grid_ext",
+        "_desalt_ext",
+        "_geometry_ext",
+        "_hierarchy_ext",
     ],
 )
 

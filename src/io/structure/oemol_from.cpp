@@ -576,6 +576,13 @@ std::string asym_name(std::size_t n) {
 /// Positions of \p res in \p seq (1-based), or empty when the author names do
 /// not appear in order. Author numbering is tried first, as a constant
 /// offset; otherwise each residue takes the next matching position.
+///
+/// The fallback is greedy: a residue takes the first position of its name
+/// after the previous residue's, so an unobserved stretch whose names recur
+/// later shifts residues onto earlier same-name positions. That is accepted
+/// here because these label ids are marked derived; annotation's
+/// build_construct ignores derived label ids and places PDB-format residues by
+/// alignment instead.
 std::vector<int> align_to_sequence(const std::vector<Residue*>& res,
                                    const std::vector<std::string>& seq) {
     const int n = static_cast<int>(seq.size());

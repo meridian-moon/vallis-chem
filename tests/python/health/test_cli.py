@@ -25,7 +25,7 @@ from vallis.chem.health.cli.running import (
     SUITES,
     build_root,
 )
-from vallis.chem.health.cli.writers import TableWriter, _metric_text, _valid_text
+from vallis.chem.health.cli.writers import TableWriter, _metric_text, _valid_text, make_record
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"
 CRAMBIN = str(DATA_DIR / "1crn.pdb")
@@ -1124,6 +1124,30 @@ class TestMetricText:
         writer.close()
         row = next(line for line in stream.getvalue().splitlines() if " leaf " in line)
         assert "x=n/a" in row
+
+    def test_non_finite_metrics_reach_the_table_as_na(self):
+        metrics = []
+        for name, value in [("a", float("nan")), ("b", float("inf")), ("c", float("-inf"))]:
+            metric = health.Metric()
+            metric.name = name
+            metric.value = value
+            metrics.append(metric)
+        result = health.Result()
+        result.assessment = "leaf"
+        result.status = health.Status_PASS
+        result.metrics = metrics
+        # make_record reads only the title from the molecule.
+        record = make_record("s.sdf", 0, oechem.OEGraphMol(), result)
+        assert health.to_json(result).count("null") == 3
+        assert record["result"]["metrics"] == {"a": None, "b": None, "c": None}
+        stream = io.StringIO()
+        writer = TableWriter(stream, findings=False, min_severity="info")
+        writer.write(record)
+        writer.close()
+        row = next(line for line in stream.getvalue().splitlines() if " leaf " in line)
+        assert "a=n/a" in row
+        assert "b=n/a" in row
+        assert "c=n/a" in row
 
 
 class TestValidText:

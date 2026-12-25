@@ -1,12 +1,12 @@
 # vallis-chem
 
 Molecule I/O, molecule health checks, atom selection, structure annotations,
-fingerprints, descriptors, similarity and density grids on the
-[OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
+fingerprints, descriptors, similarity, density grids, desalting and residue
+tables on the [OpenEye Toolkits](https://www.eyesopen.com/), as one C++ library
 (`libvallis_chem`) with Python bindings built with SWIG. Molecules created
 with `openeye.oechem` in Python pass to C++ without serialization.
 
-vallis-chem provides eight modules in the `vallis.chem` package:
+vallis-chem provides eleven modules in the `vallis.chem` package:
 
 - **io** reads and writes molecular file formats with range-based readers,
   RAII writers and pipeline operators, and lets you register new format
@@ -37,6 +37,12 @@ vallis-chem provides eight modules in the `vallis.chem` package:
   objects, keeps their origin and symmetry records, interpolates density
   (periodically for a map that tiles space) and combines maps. It is imported
   from maptitude 0.6.5.
+- **desalt** removes salt and solvent components from molecules, using
+  patterns compiled into the library. It is imported from oedesalt 0.1.3.
+- **geometry** finds the points near a position with a uniform grid
+  (`NeighborGrid`).
+- **hierarchy** groups a molecule's atoms into residues (`ResidueTable`) and
+  looks them up by residue key, chain, atom name, residue selector and distance.
 
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
@@ -48,8 +54,9 @@ also ships a build SDK, so that other libraries (vallis-bio, which adds the
 protein checks) compile against vallis-chem and share its single copy of the
 library.
 
-vallis-chem 0.5.0 is built from oeio 0.7.6, the chemistry half of oehealth
-0.4.0, oeselect 1.4.1, oefp 0.3.0 and maptitude 0.6.5. oefp's names map to vallis-chem's in
+vallis-chem is built from oeio 0.7.6, the chemistry half of oehealth
+0.4.0, oeselect 1.4.1, oefp 0.3.0, maptitude 0.6.5 and oedesalt 0.1.3. oefp's
+names map to vallis-chem's in
 [`docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv`](docs/hyperpowers/specs/2026-12-17-fingerprint-integration-api-map.tsv).
 See [CHANGELOG.md](CHANGELOG.md).
 
@@ -140,7 +147,7 @@ cmake --build --preset local
 
 The build writes the extensions (`_io_ext`, `_health_ext`, `_select_ext`,
 `_annotation_ext`, `_fingerprint_ext`, `_descriptor_ext`, `_similarity_ext`,
-`_grid_ext`),
+`_grid_ext`, `_desalt_ext`, `_geometry_ext`, `_hierarchy_ext`),
 their SWIG proxies and `libvallis_chem` into `python/vallis/chem/`, and stages the SDK in
 `python/vallis/chem/_sdk/`. Build in release mode with the `release` preset.
 
@@ -165,6 +172,9 @@ ctest --test-dir build/debug --output-on-failure
 .venv/bin/python -m pytest tests/python -q
 ```
 
+Bare `mypy` needs `--python-executable .venv/bin/python` to see numpy, click,
+rich and pytest.
+
 ### 3. Rebuild
 
 Rebuilding vallis-chem refreshes `libvallis_chem` and `_sdk/` in place.
@@ -181,6 +191,20 @@ vallis-chem's headers or `.i` files change.
 | `VALLIS_CHEM_UNIVERSAL2` | OFF | Build a macOS universal2 binary |
 | `VALLIS_CHEM_USE_STABLE_ABI` | ON | Use the Python stable ABI (abi3) |
 | `VALLIS_ARROW_PREFIX` | `<build>/_deps/arrow-install` | Install prefix of the private static Arrow; an existing build of the pinned version there is reused |
+
+The `tsan` preset builds the C++ tests with ThreadSanitizer into `build/tsan`
+(`-fsanitize=thread -g`, no Python bindings). Like `debug`, it needs a user
+preset that inherits it and sets `OPENEYE_ROOT` and `Python3_EXECUTABLE`, as the
+`local` example above does; with one named `local-tsan`:
+
+```bash
+cmake --preset local-tsan
+cmake --build --preset local-tsan --target vallis_chem_select_tests
+ctest --test-dir build/tsan -R 'Tagger' --output-on-failure
+```
+
+ThreadSanitizer checks vallis-chem's own code only. The OpenEye libraries are
+not instrumented, so a race inside them stays invisible to it.
 
 ## io
 
@@ -253,11 +277,8 @@ with io.write("prepared.sdf") as writer:
 ```
 
 Reading and writing take a `ReaderConfig` or `WriterConfig` for input and
-output flavors and the format. The OEChem handler does not use their
-`num_threads` fields: it reads and writes with a single thread whatever they
-hold. Single
-molecules convert to and from `bytes` and `str` without touching the
-filesystem:
+output flavors and the format. Single molecules convert to and from `bytes` and
+`str` without touching the filesystem:
 
 ```python
 mol = oechem.OEGraphMol()
@@ -944,6 +965,23 @@ copies.
 Tables written by oefp 0.3 read as plain tables, but `from_arrow` raises on
 them, because they carry `oefp.*` metadata instead of `vallis.*`.
 
+`io.write_table` replaces the file atomically and durably: it writes a
+temporary file next to the target (the target's name plus 13 characters),
+flushes it to disk and renames it into place, so a failed write or a crash
+leaves the old file or the complete new one. On macOS that holds against a
+crash of the process or the system, but not a power loss: `fsync` there does
+not flush the drive's write cache. On POSIX, a directory that can be written
+but not read, or a file system that cannot sync a directory, leaves the rename
+itself not durable, and no error is raised. Any other failure to sync the
+directory raises `FileError` after the new file is in place, saying that the
+replacement may not survive a crash. The directory needs room for both copies
+while the write runs.
+
+The Arrow C stream carries no buffer sizes, so neither `from_arrow` nor
+`io.write_table` can check a producer's buffers against the lengths it claims.
+A producer whose buffers or metadata lengths are shorter than they claim is
+undefined behaviour, as in Arrow's C Data Interface.
+
 The same in C++:
 
 ```cpp
@@ -995,7 +1033,8 @@ print(sele.is_empty())  # False
 ```
 
 Functions are snake_case and classes are PascalCase. A parse failure raises
-`ValueError`. `Select`, `ResidueSelector`, `HasResidueName` and `HasAtomName`
+`ValueError`, and a `None` selection raises `TypeError`. `Select`,
+`ResidueSelector`, `HasResidueName` and `HasAtomName`
 are Python classes that OpenEye accepts as atom predicates, so `mol.GetAtoms(pred)`
 makes one Python call per atom; use `select.select` or `select.count` when
 you need only the result.
@@ -1027,7 +1066,11 @@ A `Selection` is immutable and safe to share across threads. Each thread should
 create its own `Select`, which keeps a per-molecule evaluation context with
 lazily built caches. Two threads must not run selections on the same molecule at
 the same time, because selecting tags the molecule's atoms (the component tagger
-writes OEChem generic data on them).
+writes OEChem generic data on them). The tagger registers its two OEChem tag IDs
+once, under `std::call_once`, so the first selections on separate threads do not
+depend on OpenEye's tag registry being thread-safe. The C++ tests that share
+selections across threads run under ThreadSanitizer through the `tsan` preset
+(see [CMake options](#cmake-options)).
 
 ### Residue selectors
 
@@ -1035,7 +1078,32 @@ In addition to selection strings, `select` provides residue selectors for
 workflows that need stable residue-level identifiers. A `Selector` identifies
 one residue using the format `NAME:NUMBER:ICODE:CHAIN`, such as `ALA:123: :A`.
 The insertion-code field is a single space for residues without an insertion
-code.
+code, the chain field is a single space for a blank chain, and the name field is
+a single space for a residue without a name. The chain is OEChem's extended
+chain id, so chains `AA` and `AB` stay apart.
+
+An empty field is a wildcard:
+
+| Selector | Matches |
+|----------|---------|
+| `ALA:123: :A` | ALA 123 of chain A, without an insertion code |
+| `:300::` | residue 300 of every chain, whatever its name and insertion code |
+| `:::AB` | every residue of chain AB |
+| `ARG:::` | every ARG |
+| `ALA:1: : ` | ALA 1 of the blank chain |
+| ` :1: :A` | residue 1 of chain A, only if it has no name |
+
+`Selector.matches` and `ResidueSelector` apply the wildcards, and compare names
+without the spaces around them. Equality, order and hashing compare the fields
+as they are, so `:300::` equals only `:300::`. An empty number sets
+`any_residue_number`. The rule also holds for a `Selector` built in code: one
+with an empty name, chain or insertion code, such as the name and chain of a
+default-constructed `Selector`, matches any.
+
+In a list, spaces before a selector are dropped, but spaces after it belong to
+its chain field: `:300:: ,:301::` asks for residue 300 of the blank chain. A
+blank name therefore cannot be written in a list, where ` :300::` matches any
+name; pass a set of `Selector` objects instead.
 
 Use selector helpers to extract the residues matched by a normal selection,
 store those residue IDs, and later reapply them as an OpenEye atom predicate.
@@ -1076,6 +1144,9 @@ for s in selectors:
 # Alternative
 s = Selector.from_string("ALA:123: :A")
 print(s.name, s.residue_number, s.chain)
+
+# Wildcards
+Selector.from_string(":123::").matches(s)  # True
 
 #################################################################
 # Example 4: Use selectors as a predicate
@@ -1296,6 +1367,7 @@ from openeye import oechem
 
 from vallis.chem.annotation import (
     ANNOTATION_IDS_TAG,
+    ANNOTATION_MIRROR_TAGS_TAG,
     AnnotationSet,
     AtomKey,
     JsonWriteOptions,
@@ -1325,19 +1397,21 @@ sg = AtomKey()
 sg.residue = cys
 sg.atom_name = "SG"
 annotations = AnnotationSet()
-site_id = annotations.Add(SiteAnnotation.Catalytic(cys, sg))  # "a1"
+site_id = annotations.add(SiteAnnotation.catalytic(cys, sg))  # "a1"
 
 # Query by kind and type, residue or atom. Results are typed copies.
 sites = annotations.find(kind="site", type="catalytic")
-on_residue = annotations.ForResidue(cys)
-on_atom = annotations.ForAtom(sg)
+on_residue = annotations.for_residue(cys)
+on_atom = annotations.for_atom(sg)
 assert len(sites) == len(on_residue) == len(on_atom) == 1
+every = annotations.annotations()  # a list of all of them, as iteration gives
+assert [a.get_id() for a in every] == [site_id]
 
 # Resolve the targets to atoms; targets that match nothing are reported
 resolution = resolve(annotations, mol)
-atoms = resolution.AtomsFor(site_id)  # AtomPosition list; .index is the atom index
+atoms = resolution.atoms_for(site_id)  # AtomPosition list; .index is the atom index
 print([a.index for a in atoms])
-for unresolved in resolution.Unresolved():
+for unresolved in resolution.unresolved():
     print(unresolved.annotation_id, unresolved.reason)  # e.g. "no residue A:999"
 options = ResolveOptions()
 options.strict = True  # resolve(annotations, mol, options) raises ValueError instead
@@ -1353,6 +1427,9 @@ mirror.kinds = StringVector(["site.catalytic"])
 mirror_to_atoms(mol, annotations, mirror)
 marked = [a for a in mol.GetAtoms() if a.HasData(ANNOTATION_IDS_TAG)]
 assert len(marked) == 6  # CYS 3: N, CA, C, O, CB, SG
+# The molecule records the names of the atom tags the mirror wrote
+tags = mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG)
+assert tags.split() == ["vallis.annotation_ids", "vallis.site.catalytic"]
 
 # JSON, with options that filter what is written
 write_options = JsonWriteOptions()
@@ -1375,15 +1452,20 @@ fasta = Path("tests/data/sequences/P0DTD1.fasta").read_text().splitlines()
 reference = ReferenceSequence()
 reference.id = "UniProtKB:P0DTD1"
 reference.sequence = "".join(line for line in fasta if not line.startswith(">"))
-from_header.AddReference(reference)
+from_header.add_reference(reference)
 chain_map = align_to_reference(from_header, "UniProtKB:P0DTD1", header_mol, "A")
-assert chain_map.ConstructToReference(1) == 3264
+assert chain_map.construct_to_reference(1) == 3264
 ```
 
 The Python example is assembled from `tests/python/annotation`: building the
 site from `test_json.py`, queries from `test_set.py`, resolution, strict mode,
 attaching and the atom mirror from `test_attach_resolve.py`, the header from
 `test_header.py` and the alignment from `test_sequences.py`.
+
+`mirror_to_atoms` lists the names of the atom tags it writes, sorted and separated
+by spaces, in the molecule's string tag `ANNOTATION_MIRROR_TAGS_TAG`
+(`vallis.annotation_mirror_tags`). The tag's name and format are public API, and
+`clear_atom_mirror` uses it to remove the mirror.
 
 ### C++
 
@@ -1541,6 +1623,267 @@ Functions throw `GridError`, `CellError` or `SymOpError` (each derived from
 `std::runtime_error`; `grid/error.h`) on failure. The headers are `grid/grid.h`,
 `grid/grid_ops.h`, `grid/map_io.h`, `grid/symop.h` and `grid/unit_cell.h`.
 
+## desalt
+
+`desalt` removes counterions, salts and crystallization solvents from a
+molecule and leaves the compound of interest. The salt and solvent patterns are
+compiled into the library, so there are no data files to ship or configure. The
+module was imported from oedesalt 0.1.3.
+
+The matching rules:
+
+- A disconnected component is removed only when one pattern matches all of its
+  heavy atoms. A chlorine bound to your molecule is never taken for a chloride
+  counterion, and a component with no heavy atom, such as a lone proton, is
+  kept.
+- The bundled patterns carry no formal charges and match charged and neutral
+  forms alike: `[Na]` matches `Na+`, and you do not need charged input.
+- Only salts are removed by default. Water and other solvents stay unless you
+  ask for them with `strip_solvents`.
+- A molecule with a single component is returned unchanged, even when it looks
+  like a salt former (pyridine, tosylic acid, a fatty acid): on its own it is
+  the compound of interest. `aggressive` removes it too.
+- Components are only removed. Nothing is neutralized or reprotonated, and no
+  last component is held back, so the result is empty when every component
+  matches.
+
+The result keeps the input's title, SD data and generic data. For an `OEMol`,
+that is the molecule's own data followed by the active conformer's, so SD data
+read from a file, which OEChem stores on the conformer, is kept. Data on other
+conformers is not included. When every component matched, only the title remains.
+
+### Python
+
+```python
+from openeye import oechem
+from vallis.chem import desalt
+
+desalter = desalt.Desalter()
+
+mol = oechem.OEGraphMol()
+oechem.OESmilesToMol(mol, "CC(=O)Oc1ccccc1C(=O)O.Cl")  # aspirin . HCl
+
+result = desalter.desalt(mol)
+print(oechem.OEMolToSmiles(result.mol))  # CC(=O)Oc1ccccc1C(=O)O
+print(result.stripped_names)  # ['Halides']
+```
+
+`desalt` takes any OpenEye molecule and does not modify it. It returns a
+`DesaltResult`: `mol` is a new `OEGraphMol`, which holds a single conformer,
+and `stripped_names` lists the name of the pattern that removed each component.
+
+The settings are fixed when a `Desalter` is built, so build one and reuse it.
+`pattern_count` and `aggressive` report them.
+
+```python
+desalt.Desalter()                     # bundled salts; solvents stay
+desalt.Desalter(strip_solvents=True)  # also the bundled solvents
+desalt.Desalter(aggressive=True)      # also single-component molecules
+desalt.Desalter(salt_file="my_salts.smarts")  # your salts instead of the bundled ones
+desalt.Desalter(salt_file="my_salts.smarts", solvent_file="my_solvents.smarts")
+```
+
+`salt_file` and `solvent_file` take a `str`, `bytes` or `os.PathLike` path. A
+`solvent_file` replaces the bundled solvents and implies `strip_solvents=True`;
+an empty string adds no solvents. Without a `salt_file`, the bundled salts are
+used with your solvents.
+
+`PatternFileError` means a pattern file could not be opened, or its path names a
+directory or holds an embedded NUL. `InvalidPatternError` means a SMARTS line
+failed to parse, and its message names the file and line. Both are subclasses of
+`DesaltError`. `TypeError` means a file argument is not a path or its name is
+not valid UTF-8, or the argument of `desalt` is not a molecule.
+
+### C++
+
+```cpp
+#include <oechem.h>
+#include <vallis/chem/desalt.h>
+
+using namespace vallis::chem::desalt;
+
+OEChem::OEGraphMol mol;
+OEChem::OESmilesToMol(mol, "CC(=O)Oc1ccccc1C(=O)O.Cl");  // aspirin . HCl
+
+const Desalter desalter = Desalter::WithBundledPatterns();
+const DesaltResult result = desalter.Desalt(mol);  // result.mol, result.stripped_names
+```
+
+`WithBundledPatterns(strip_solvents = false, aggressive = false)` uses the
+compiled-in patterns, and `Desalter::FromFiles(salt_path, solvent_path = "",
+aggressive = false)` reads your own. To combine the two, load the sets with
+`load_salt_patterns(path)`, `bundled_salt_patterns()` or
+`bundled_solvent_patterns()`, join them and pass them to the `Desalter`
+constructor. Pattern-file problems throw `PatternFileError` or
+`InvalidPatternError`, both derived from `DesaltError`. The headers are
+`desalt/desalter.h` and `desalt/error.h`.
+
+### Pattern files
+
+A pattern file holds one pattern per line: a SMARTS, then whitespace, then a
+display name, which may be left out. Blank lines and lines starting with `//`
+or `#` are ignored. Patterns are tried in file order, salts before solvents,
+and the first that matches names the component.
+
+```text
+// my_salts.smarts
+[F,Cl,Br,I]        Halides
+[Li,Na,K,Rb,Cs]    Alkali metals
+C(=O)O             Formic acid / formate
+```
+
+A formal charge in a pattern restricts what it matches, so write `[Na]`, not
+`[Na+]`.
+
+## geometry
+
+`geometry` holds `NeighborGrid`, a uniform grid of cubic cells over a set of
+points, for neighbor search. It is built once from the points and a cell size
+(a finite positive number, usually close to the distance you will search), and
+`candidates(center, reach)` returns the indices of the points in the cells that
+overlap the cube of half-width `reach` around `center`. The indices are in
+increasing order and hold every point within `reach`; they may hold others, so
+test the exact distance. Points with a non-finite coordinate are left out. A
+center with a non-finite coordinate, or a reach that is negative or not finite,
+returns nothing.
+
+### Python
+
+```python
+from vallis.chem import geometry
+
+points = [(0.0, 0.0, 0.0), (3.0, 0.0, 0.0), (20.0, 0.0, 0.0)]  # or an (n, 3) array
+grid = geometry.NeighborGrid(points, cell_size=4.0)
+near = grid.candidates((0.0, 0.0, 0.0), reach=4.0)  # [0, 1], a list of int
+```
+
+A bad cell size, points that are not an `(n, 3)` array of numbers or a center
+that is not three numbers raise `ValueError`.
+
+### C++
+
+```cpp
+#include <vallis/chem/geometry.h>
+
+#include <array>
+#include <cstddef>
+#include <vector>
+
+using vallis::chem::geometry::NeighborGrid;
+
+const std::vector<std::array<double, 3>> points{{0.0, 0.0, 0.0}, {3.0, 0.0, 0.0}};
+const NeighborGrid grid(points, 4.0);
+const std::vector<std::size_t> near = grid.Candidates({0.0, 0.0, 0.0}, 4.0);  // {0, 1}
+```
+
+The constructor throws `std::invalid_argument` for a bad cell size.
+
+## hierarchy
+
+`hierarchy` holds `ResidueKey`, which names a residue by chain, number and
+insertion code, and `ResidueTable`, the residues of a molecule. The table
+groups atoms by the chain, number, insertion code and name of their OEChem
+residue data, and orders the residues by their first atom index (file order for
+PDB and mmCIF input). The chain is OEChem's extended chain id, so chains `AA`
+and `AB` stay apart. Atoms without residue data form one residue with an empty
+key.
+
+Each `Residue` has its `key`, its `atom_indices` (alternate locations
+included), the `alt_locs` its atoms use (sorted, blank left out) and its
+`alternate_residues`: the residues at the same position with another name, such
+as SER and PRO at residue 22 of crambin (PDB entry 1CBN). OEChem's PDB reader
+keeps only one alternate location unless it is given the `ALTLOC` flavor.
+
+The table copies what it needs and keeps no reference to the molecule. After a
+change to the molecule's atoms or residue data, build a new table.
+
+### Python
+
+```python
+from openeye import oechem
+from vallis.chem import hierarchy
+
+mol = oechem.OEGraphMol()
+with oechem.oemolistream("tests/data/1CBN.pdb") as stream:
+    flavor = oechem.OEIFlavor_PDB_Default | oechem.OEIFlavor_PDB_ALTLOC
+    stream.SetFlavor(oechem.OEFormat_PDB, flavor)
+    oechem.OEReadMolecule(stream, mol)
+
+table = hierarchy.ResidueTable(mol)
+residues = table.residues()  # a list of Residue
+table.chains()  # ["A"]
+
+key = hierarchy.ResidueKey()
+key.chain = "A"
+key.number = 22
+[residues[i].key.name for i in table.find(key)]  # ["SER", "PRO"]
+
+key.name = "PRO"
+index = table.find_named(key)  # an int, or None
+table.find_atoms(index, "CA")  # the atom indices, one per alternate location
+
+# Residues by selector and by distance
+from vallis.chem.select import Selector, parse_selector_set
+
+hierarchy.select_residues(table, Selector.from_string("PRO:22: :A"))  # [index]
+hierarchy.select_residues(table, parse_selector_set(":1::,:2::"))  # [0, 1]
+hierarchy.selector_of(key).to_string()  # "PRO:22: :A"
+
+query = residues[index].atom_indices
+hierarchy.residues_near(table, mol, query, 4.0)  # without the query's own residue
+options = hierarchy.NearOptions()
+options.exclude_residues_of_query = False
+hierarchy.residues_near(table, mol, query, 4.0, options)
+```
+
+`ResidueKey` equality ignores the name, so `find` returns every residue at a
+position; `find_named` also needs the name to match. Every result is a copy:
+changing a returned list or key does not change the table, and a `Residue` stays
+valid after its table is gone. `find_atoms` raises `IndexError` for an index the
+table does not have.
+
+`select_residues` takes a [residue selector](#residue-selectors) or a set of
+them, wildcards included, and returns residue indices in table order. A
+selector's insertion code is upper-cased first, as the table's keys are, so
+`GLY:52:a:A` finds residue 52A; `select.ResidueSelector` compares the code as it
+is.
+
+`residues_near` returns the residues with an atom within a radius (inclusive, in
+angstroms) of any of the given atoms. By default it measures to the heavy atoms
+of the residues it searches and leaves out every residue that holds a query
+atom; `NearOptions` changes either. The query atoms are all used as given,
+hydrogens included. It raises `ValueError` for a negative or non-finite radius,
+for a query atom or a table atom that the molecule does not have, and for a
+molecule without coordinates, such as one read from SMILES. OEChem places the
+atoms of such a molecule at the origin, so a molecule of dimension 0 with every
+atom at the origin counts as one without coordinates.
+
+### C++
+
+```cpp
+#include <vallis/chem/hierarchy.h>
+
+#include <cstddef>
+#include <optional>
+
+using vallis::chem::hierarchy::ResidueKey;
+using vallis::chem::hierarchy::ResidueTable;
+
+const ResidueTable table(mol);
+const std::optional<std::size_t> index = table.FindNamed(ResidueKey{"A", 22, ' ', "PRO", ""});
+if (index) {
+    const auto atoms = table.FindAtoms(*index, "CA");
+    const auto near = vallis::chem::hierarchy::residues_near(
+        table, mol, table.Residues()[*index].atom_indices, 4.0);
+}
+const auto chain_a = vallis::chem::hierarchy::select_residues(
+    table, vallis::chem::select::Selector::FromString(":::A"));
+```
+
+`FindAtoms` throws `std::out_of_range` for an index the table does not have, and
+`residues_near` throws `std::invalid_argument` for the bad input listed above.
+`annotation::ResidueKey` is the same type.
+
 ## Command line
 
 Installing the package installs the `mol_doctor` command, which runs the
@@ -1607,7 +1950,7 @@ return the directories:
 | Function | Returns |
 |----------|---------|
 | `vallis.chem.get_include()` | the public C++ headers (`#include <vallis/chem/...>`) |
-| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"` or `%import "grid.i"` |
+| `vallis.chem.get_swig_dir()` | the SWIG interface files, for `-I` and `%import "health.i"`, `%import "select.i"`, `%import "annotation.i"`, `%import "grid.i"`, `%import "desalt.i"`, `%import "geometry.i"` or `%import "hierarchy.i"` |
 | `vallis.chem.get_cmake_dir()` | the directory holding `VallisChemConfig.cmake` |
 | `vallis.chem.get_library_dir()` | the directory holding the shared `libvallis_chem` |
 
@@ -1623,7 +1966,7 @@ that version.
 ```
 include/vallis/chem/<module>.h   Umbrella header of each module
 include/vallis/chem/<module>/    Public headers of io, health, select, annotation, fingerprint,
-                                 descriptor, similarity, grid
+                                 descriptor, similarity, grid, desalt, geometry, hierarchy
                                  (io/version.h holds the version macros)
 include/vallis/chem/build.h      BuildOptions, OnError and BuildError for batch builds
 src/<module>/, src/detail/       Library sources; detail/ holds the build pipeline,
@@ -1636,11 +1979,16 @@ benchmarks/                      Benchmarks per module; results/ holds recorded 
 examples/                        Notebooks (examples/fingerprint/getting_started.ipynb)
 ```
 
+`src/detail/sequence/` and `include/vallis/chem/detail/sequence/` hold a
+sequence library that annotation uses. It is internal to vallis-chem, which has
+no public sequence module; vallis-bio publishes it.
+
 ## Adding a module
 
 A module (`io`, `health`, `select`, `annotation`, `fingerprint`, `descriptor`,
-`similarity`, `grid`) is a C++ namespace `vallis::chem::<module>` built into
-`libvallis_chem`, one SWIG extension and one Python subpackage. Its name appears
+`similarity`, `grid`, `desalt`, `geometry`, `hierarchy`) is a C++ namespace
+`vallis::chem::<module>` built into `libvallis_chem`, one SWIG extension and one
+Python subpackage. Its name appears
 in each of these places, all of which a new module must be added to:
 
 - `CMakeLists.txt`: the `VALLIS_CHEM_MODULES` list, a

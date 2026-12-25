@@ -2,7 +2,6 @@
 #include "vallis/chem/annotation/json.h"
 
 #include "annotation_test_helpers.h"
-#include "json_common.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -10,21 +9,28 @@
 #include <oechem.h>
 
 #ifndef _WIN32
+#include <fcntl.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
 
+#include <algorithm>
 #include <array>
+#include <atomic>
+#include <cerrno>
 #include <cmath>
+#include <csignal>
 #include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -159,6 +165,64 @@ TEST(Json, KeyAndTargetFieldNames) {
     EXPECT_EQ(t1["end_insertion_code"], "C");
     EXPECT_EQ(t1["component"], "c");
     EXPECT_EQ(j["annotations"][0]["targets"][2]["conformer"], 3);
+}
+
+TEST(Json, RangeInsertionCodesReadAsLowerCaseWriteBackUpperCase) {
+    AnnotationSet s;
+    Annotation a("note");
+    a.AddTarget(Target::ResidueRange("A", 1, 'A', 2, 'C', ROLE_SUBJECT));
+    s.Add(a);
+    std::string text = to_json(s);
+    for (const std::string code : {"begin_insertion_code\":\"A", "end_insertion_code\":\"C"}) {
+        const std::size_t at = text.find(code);
+        ASSERT_NE(at, std::string::npos) << code;
+        text[at + code.size() - 1] = static_cast<char>(text[at + code.size() - 1] - 'A' + 'a');
+    }
+    const AnnotationSet back = from_json(text);
+    const Json j = Json::parse(to_json(back));
+    const Json& range = j["annotations"][0]["targets"][0];
+    EXPECT_EQ(range["begin_insertion_code"], "A");
+    EXPECT_EQ(range["end_insertion_code"], "C");
+}
+
+TEST(Json, HandBuiltLowerCaseInsertionCodesAreWrittenUpperCase) {
+    AnnotationSet s;
+    Annotation a("note");
+    ResidueKey key;
+    key.chain = "A";
+    key.number = 10;
+    key.insertion_code = 'a';
+    a.AddTarget(Target::Residue(key, ROLE_SUBJECT));
+    Target range = Target::ResidueRange("A", 1, ' ', 2, ' ', ROLE_CONTEXT);
+    range.begin_insertion_code = 'b';
+    range.end_insertion_code = 'c';
+    a.AddTarget(range);
+    s.Add(a);
+    const Json j = Json::parse(to_json(s));
+    const Json& targets = j["annotations"][0]["targets"];
+    EXPECT_EQ(targets[0]["insertion_code"], "A");
+    EXPECT_EQ(targets[1]["begin_insertion_code"], "B");
+    EXPECT_EQ(targets[1]["end_insertion_code"], "C");
+}
+
+TEST(Json, HandBuiltLowerCaseSequenceMapInsertionCodeIsWrittenUpperCase) {
+    std::vector<ConstructResidue> residues;
+    ConstructResidue residue;
+    residue.code = 'M';
+    residue.observed = true;
+    residue.key.chain = "A";
+    residue.key.number = 5;
+    residue.key.insertion_code = 'a';
+    residue.key.name = "MET";
+    residues.push_back(residue);
+    AnnotationSet s;
+    ReferenceSequence r;
+    r.id = "r";
+    r.sequence = "M";
+    s.AddReference(r);
+    s.AddSequenceMap(SequenceMap("r", "A", "protein", {{RunType::MATCH, 1, 1, 1}}, residues));
+    const Json j = Json::parse(to_json(s));
+    EXPECT_EQ(j["sequence_maps"][0]["residues"][0], (Json::array({"A", 5, "A", "MET"})));
 }
 
 TEST(Json, RealsAndIntegersKeepTheirType) {
@@ -751,11 +815,12 @@ TEST(Json, WriteAndReadFile) {
 namespace {
 
 /// A scratch directory removed on destruction, so file tests never leak into the system temp.
+/// The random name keeps tests that run at the same time in other processes apart.
 struct ScratchDir {
     std::filesystem::path path;
     ScratchDir() {
         path = std::filesystem::temp_directory_path() /
-               ("vallis_annotation_json_" + std::to_string(std::rand()));
+               ("vallis_annotation_json_" + std::to_string(std::random_device{}()));
         std::filesystem::remove_all(path);
         std::filesystem::create_directories(path);
     }
@@ -822,62 +887,620 @@ TEST(Json, FailedRenameThrowsKeepsTheDestinationAndLeavesNoTemporary) {
     EXPECT_EQ(count_entries(target), 1u);
 }
 
-TEST(Json, WriteKeepsTheExistingFilePermissionsAndHonoursTheUmaskForANewFile) {
-#ifdef _WIN32
-    GTEST_SKIP() << "POSIX permission bits are not meaningful on Windows";
-#else
-    namespace fs = std::filesystem;
-    ScratchDir dir;
-    AnnotationSet s = make_rich_set();
+#ifndef _WIN32
 
-    const fs::path existing = dir.path / "existing.json";
-    {
-        std::ofstream out(existing);
-        out << "old";
+// Fault injection defined in the library, outside the public API.
+namespace vallis::chem::detail::test {
+void SetDirectorySyncErrorForTesting(int error) noexcept;
+} // namespace vallis::chem::detail::test
+namespace vallis::chem::annotation::test {
+void SetOwnerChangeErrorForTesting(int error) noexcept;
+void SetBeforeFinalCheckForTesting(const std::function<void()>* hook) noexcept;
+} // namespace vallis::chem::annotation::test
+
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr unsigned OWNER_ONLY = 0600;
+
+/// Sets the process umask for one test and restores the old one afterwards, however it ends.
+class ScopedUmask {
+public:
+    explicit ScopedUmask(mode_t mask) : previous_(::umask(mask)) {}
+    ScopedUmask(const ScopedUmask&) = delete;
+    ScopedUmask& operator=(const ScopedUmask&) = delete;
+    ~ScopedUmask() { ::umask(previous_); }
+
+private:
+    mode_t previous_;
+};
+
+/// Injects an errno into one step of a write for one test, and clears it afterwards.
+class ScopedFault {
+public:
+    using Setter = void (*)(int) noexcept;
+    ScopedFault(Setter setter, int error) : setter_(setter) { setter_(error); }
+    ScopedFault(const ScopedFault&) = delete;
+    ScopedFault& operator=(const ScopedFault&) = delete;
+    ~ScopedFault() { setter_(0); }
+
+private:
+    Setter setter_;
+};
+
+/// Runs a step inside every write of one test, after the temporary file is written and before the
+/// destination is checked for the last time.
+class ScopedInterruption {
+public:
+    explicit ScopedInterruption(std::function<void()> step) : step_(std::move(step)) {
+        test::SetBeforeFinalCheckForTesting(&step_);
     }
-    fs::permissions(existing, fs::perms::owner_read | fs::perms::owner_write,
-                    fs::perm_options::replace);
-    write_json(existing.string(), s);
-    EXPECT_EQ(fs::status(existing).permissions(), fs::perms::owner_read | fs::perms::owner_write);
+    ScopedInterruption(const ScopedInterruption&) = delete;
+    ScopedInterruption& operator=(const ScopedInterruption&) = delete;
+    ~ScopedInterruption() { test::SetBeforeFinalCheckForTesting(nullptr); }
 
-    const fs::path fresh = dir.path / "fresh.json";
-    write_json(fresh.string(), s);
-    EXPECT_NE(fs::status(fresh).permissions() & fs::perms::owner_read, fs::perms::none);
-#endif
+private:
+    std::function<void()> step_;
+};
+
+/// Points an existing symbolic link at another target.
+void retarget(const fs::path& link, const fs::path& target) {
+    fs::remove(link);
+    fs::create_symlink(target, link);
 }
 
-TEST(Json, TheTemporaryFileIsOwnerOnlyEvenWithAnOpenUmask) {
-#ifdef _WIN32
-    GTEST_SKIP() << "POSIX permission bits are not meaningful on Windows";
-#else
-    ScratchDir dir;
-    const mode_t previous = ::umask(0);
-    const auto created = detail::create_private_temporary((dir.path / "x.json").string());
-    ::umask(previous);
-    ASSERT_GE(created.first, 0);
+unsigned permission_bits(const fs::path& path) {
+    return static_cast<unsigned>(fs::status(path).permissions() & fs::perms::all);
+}
+
+struct stat stat_of(const fs::path& path) {
     struct stat info{};
-    ASSERT_EQ(::fstat(created.first, &info), 0);
-    ::close(created.first);
-    EXPECT_EQ(static_cast<unsigned>(info.st_mode) & 07777U, 0600U);
-    EXPECT_NE(created.second.find("x.json.tmp-"), std::string::npos);
-    std::filesystem::remove(created.second);
-#endif
+    EXPECT_EQ(::stat(path.c_str(), &info), 0) << path;
+    return info;
 }
 
-TEST(Json, AFreshFileGetsTheDefaultModeUnderTheUmask) {
-#ifdef _WIN32
-    GTEST_SKIP() << "POSIX permission bits are not meaningful on Windows";
-#else
-    ScratchDir dir;
-    const mode_t previous = ::umask(022);
-    const std::filesystem::path fresh = dir.path / "fresh.json";
-    write_json(fresh.string(), make_rich_set());
-    ::umask(previous);
-    EXPECT_EQ(std::filesystem::status(fresh).permissions(),
-              std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
-                  std::filesystem::perms::group_read | std::filesystem::perms::others_read);
-#endif
+std::string file_text(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
+
+void write_text(const fs::path& path, const std::string& text) {
+    std::ofstream out(path, std::ios::binary);
+    out << text;
+    ASSERT_TRUE(out.flush());
+}
+
+/// A set whose document is a few hundred bytes.
+AnnotationSet small_set() {
+    AnnotationSet set;
+    set.Add(Annotation("note"));
+    return set;
+}
+
+/// Expects the documented failure, which names the path as the caller gave it.
+void expect_cannot_write(const fs::path& path, const AnnotationSet& set) {
+    try {
+        write_json(path.string(), set);
+        ADD_FAILURE() << "expected std::runtime_error for " << path;
+    } catch (const std::runtime_error& e) {
+        EXPECT_EQ(std::string(e.what()), "cannot write " + path.string());
+    }
+}
+
+} // namespace
+
+TEST(Json, WriteKeepsTheExistingFilePermissions) {
+    const ScopedUmask umask(022);
+    ScratchDir dir;
+    const fs::path file = dir.path / "existing.json";
+    for (const unsigned mode : {0600U, 0640U, 0664U, 0444U}) {
+        SCOPED_TRACE(mode);
+        write_text(file, "old");
+        fs::permissions(file, static_cast<fs::perms>(mode));
+        write_json(file.string(), small_set());
+        EXPECT_EQ(permission_bits(file), mode);
+        EXPECT_EQ(file_text(file), to_json(small_set()));
+        EXPECT_EQ(count_entries(dir.path), 1u);
+        fs::remove(file);
+    }
+}
+
+TEST(Json, FreshFileModeFollowsTheUmask) {
+    const ScopedUmask umask(027);
+    ScratchDir dir;
+    const fs::path fresh = dir.path / "fresh.json";
+    write_json(fresh.string(), small_set());
+    EXPECT_EQ(permission_bits(fresh), 0640U);
+    // The probe file that shows the mode is gone too.
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, WriteNeverChangesTheUmask) {
+    // Files another thread creates during the writes must all get the process's umask.
+    const ScopedUmask umask(077);
+    ScratchDir dir;
+    ScratchDir other;
+    std::atomic<bool> done{false};
+    std::atomic<int> wider{0};
+    std::thread creator([&] {
+        const std::string name = (other.path / "x").string();
+        while (!done.load()) {
+            const int fd = ::open(name.c_str(), O_CREAT | O_EXCL | O_WRONLY, 0666);
+            struct stat info{};
+            if (fd >= 0 && ::fstat(fd, &info) == 0 && (info.st_mode & 0777U) != OWNER_ONLY) {
+                ++wider;
+            }
+            if (fd >= 0) {
+                ::close(fd);
+            }
+            ::unlink(name.c_str());
+        }
+    });
+    constexpr int WRITES = 300;
+    for (int i = 0; i < WRITES; ++i) {
+        const fs::path fresh = dir.path / ("fresh" + std::to_string(i) + ".json");
+        EXPECT_NO_THROW(write_json(fresh.string(), small_set()));
+    }
+    done.store(true);
+    creator.join();
+    EXPECT_EQ(wider.load(), 0);
+}
+
+TEST(Json, TheTemporaryFileIsOwnerOnlyWhileItIsWritten) {
+    // Another thread watches the directory during the write. The umask is open and the file being
+    // replaced is readable by everyone, so only the creation mode keeps the temporary private.
+    const ScopedUmask umask(0);
+    ScratchDir dir;
+    const fs::path file = dir.path / "watched.json";
+    write_text(file, "old");
+    fs::permissions(file, static_cast<fs::perms>(0644));
+    AnnotationSet set;
+    Annotation note("note");
+    note.SetProperty("big", Value::FromString(std::string(std::size_t{16} << 20U, 'x')));
+    set.Add(note);
+    const auto full_size = static_cast<off_t>(to_json(set).size());
+
+    std::atomic<bool> done{false};
+    std::atomic<int> owner_only{0};
+    std::atomic<int> exposed{0};
+    std::thread watcher([&] {
+        while (!done.load()) {
+            std::error_code ec;
+            for (fs::directory_iterator it(dir.path, ec), end; !ec && it != end; it.increment(ec)) {
+                struct stat info{};
+                if (it->path() == file || ::lstat(it->path().c_str(), &info) != 0) {
+                    continue;
+                }
+                if ((info.st_mode & 0777U) == OWNER_ONLY) {
+                    ++owner_only;
+                } else if (info.st_size < full_size) {
+                    // The finished file takes its final mode just before the rename.
+                    ++exposed;
+                }
+            }
+        }
+    });
+    // One write is nearly always seen; a busy machine may need more.
+    constexpr int ATTEMPTS = 50;
+    for (int i = 0; i < ATTEMPTS && owner_only.load() == 0; ++i) {
+        EXPECT_NO_THROW(write_json(file.string(), set));
+    }
+    done.store(true);
+    watcher.join();
+    EXPECT_GT(owner_only.load(), 0);
+    EXPECT_EQ(exposed.load(), 0);
+    EXPECT_EQ(permission_bits(file), 0644U);
+}
+
+TEST(Json, WriteThroughASymlinkReplacesTheTarget) {
+    const ScopedUmask umask(022);
+    ScratchDir dir;
+    ScratchDir links;
+    const fs::path target = dir.path / "target.json";
+    write_text(target, "old");
+    fs::permissions(target, static_cast<fs::perms>(0640));
+    const fs::path link = links.path / "link.json";
+    fs::create_symlink(target, link);
+    // A temporary file could not be created beside the link, only beside the target.
+    fs::permissions(links.path, static_cast<fs::perms>(0555));
+    const AnnotationSet set = make_rich_set();
+    EXPECT_NO_THROW(write_json(link.string(), set));
+    fs::permissions(links.path, static_cast<fs::perms>(0755));
+
+    EXPECT_TRUE(fs::is_symlink(link));
+    EXPECT_EQ(fs::read_symlink(link), target);
+    EXPECT_FALSE(fs::is_symlink(target));
+    EXPECT_EQ(file_text(target), to_json(set));
+    EXPECT_EQ(permission_bits(target), 0640U);
+    EXPECT_EQ(count_entries(dir.path), 1u);
+    EXPECT_EQ(count_entries(links.path), 1u);
+}
+
+TEST(Json, WriteFollowsAChainOfRelativeSymlinks) {
+    ScratchDir dir;
+    fs::create_directories(dir.path / "data" / "deep");
+    fs::create_directories(dir.path / "links");
+    const fs::path target = dir.path / "data" / "target.json";
+    write_text(target, "old");
+    // "shortcut/.." is data, the parent of the directory the link names, not links.
+    fs::create_directory_symlink("../data/deep", dir.path / "links" / "shortcut");
+    fs::create_symlink("shortcut/../target.json", dir.path / "links" / "second.json");
+    fs::create_symlink("links/second.json", dir.path / "first.json");
+    write_json((dir.path / "first.json").string(), small_set());
+
+    EXPECT_EQ(fs::read_symlink(dir.path / "first.json"), "links/second.json");
+    EXPECT_EQ(fs::read_symlink(dir.path / "links" / "second.json"), "shortcut/../target.json");
+    EXPECT_FALSE(fs::is_symlink(target));
+    EXPECT_EQ(file_text(target), to_json(small_set()));
+    EXPECT_EQ(count_entries(dir.path), 3u);
+    EXPECT_EQ(count_entries(dir.path / "links"), 2u);
+    EXPECT_EQ(count_entries(dir.path / "data"), 2u);
+}
+
+TEST(Json, WriteThroughADanglingSymlinkCreatesTheTarget) {
+    const ScopedUmask umask(027);
+    ScratchDir dir;
+    fs::create_directories(dir.path / "data");
+    const fs::path link = dir.path / "link.json";
+    fs::create_symlink("data/new.json", link);
+    write_json(link.string(), small_set());
+    EXPECT_TRUE(fs::is_symlink(link));
+    EXPECT_EQ(file_text(dir.path / "data" / "new.json"), to_json(small_set()));
+    EXPECT_EQ(permission_bits(dir.path / "data" / "new.json"), 0640U);
+    EXPECT_EQ(count_entries(dir.path), 2u);
+    EXPECT_EQ(count_entries(dir.path / "data"), 1u);
+}
+
+TEST(Json, SymlinksThatNameNoWritableFileThrowAndStay) {
+    ScratchDir dir;
+    fs::create_directories(dir.path / "folder");
+    fs::create_symlink("missing/new.json", dir.path / "nowhere");
+    fs::create_symlink("loop_b", dir.path / "loop_a");
+    fs::create_symlink("loop_a", dir.path / "loop_b");
+    fs::create_symlink("folder", dir.path / "to_folder");
+    for (const char* name : {"nowhere", "loop_a", "to_folder"}) {
+        SCOPED_TRACE(name);
+        expect_cannot_write(dir.path / name, small_set());
+        EXPECT_TRUE(fs::is_symlink(dir.path / name));
+        EXPECT_EQ(count_entries(dir.path), 5u);
+        EXPECT_EQ(count_entries(dir.path / "folder"), 0u);
+    }
+}
+
+TEST(Json, WriteOverASpecialFileThrowsAndKeepsIt) {
+    // Renaming over a FIFO or a device would replace it with a regular file.
+    ScratchDir dir;
+    const fs::path fifo = dir.path / "fifo";
+    ASSERT_EQ(::mkfifo(fifo.c_str(), OWNER_ONLY), 0);
+    fs::create_symlink("fifo", dir.path / "link");
+    expect_cannot_write(fifo, small_set());
+    expect_cannot_write(dir.path / "link", small_set());
+    EXPECT_TRUE(fs::is_fifo(fifo));
+    EXPECT_EQ(count_entries(dir.path), 2u);
+}
+
+TEST(Json, WriteIntoAnUnwritableDirectoryKeepsTheOldFile) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes to directories regardless of their permission bits";
+    }
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    fs::permissions(dir.path, static_cast<fs::perms>(0555));
+    expect_cannot_write(file, small_set());
+    expect_cannot_write(dir.path / "new.json", small_set());
+    fs::permissions(dir.path, static_cast<fs::perms>(0755));
+    EXPECT_EQ(file_text(file), "old");
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, AFailedWriteKeepsTheOldFileAndLeavesNoTemporary) {
+    // A file size limit makes write(2) stop part way through the document, as a full disk would.
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    struct rlimit previous{};
+    ASSERT_EQ(::getrlimit(RLIMIT_FSIZE, &previous), 0);
+    struct rlimit limited = previous;
+    limited.rlim_cur = 4096;
+    auto* const handler = std::signal(SIGXFSZ, SIG_IGN);
+    ASSERT_EQ(::setrlimit(RLIMIT_FSIZE, &limited), 0);
+    std::string message;
+    try {
+        write_json(file.string(), make_rich_set());
+    } catch (const std::runtime_error& e) {
+        message = e.what();
+    }
+    ASSERT_EQ(::setrlimit(RLIMIT_FSIZE, &previous), 0);
+    std::signal(SIGXFSZ, handler);
+    EXPECT_EQ(message, "cannot write " + file.string());
+    EXPECT_EQ(file_text(file), "old");
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+#ifdef __APPLE__
+TEST(Json, AFailedRenameKeepsTheOldFileAndLeavesNoTemporary) {
+    // An immutable file refuses to be replaced, after the temporary has been written in full.
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    ASSERT_EQ(::chflags(file.c_str(), UF_IMMUTABLE), 0);
+    expect_cannot_write(file, small_set());
+    ASSERT_EQ(::chflags(file.c_str(), 0), 0);
+    EXPECT_EQ(file_text(file), "old");
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+#endif
+
+TEST(Json, WriteKeepsTheGroupOfTheFileItReplaces) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    const gid_t default_group = stat_of(file).st_gid;
+    const int count = ::getgroups(0, nullptr);
+    ASSERT_GE(count, 0);
+    std::vector<gid_t> groups(static_cast<std::size_t>(count));
+    ASSERT_EQ(::getgroups(count, groups.data()), count);
+    gid_t other = default_group;
+    for (const gid_t group : groups) {
+        if (group != default_group && ::chown(file.c_str(), static_cast<uid_t>(-1), group) == 0) {
+            other = group;
+            break;
+        }
+    }
+    if (other == default_group) {
+        GTEST_SKIP() << "the user belongs to no second group";
+    }
+    fs::permissions(file, static_cast<fs::perms>(0660));
+    write_json(file.string(), small_set());
+    EXPECT_EQ(stat_of(file).st_gid, other);
+    EXPECT_EQ(permission_bits(file), 0660U);
+    EXPECT_EQ(file_text(file), to_json(small_set()));
+
+    // When the process may not change the owner (EPERM), or its user namespace does not know the
+    // old one (EINVAL), the write succeeds without it; any other failure is reported and leaves
+    // the old file.
+    for (const int error : {EPERM, EINVAL}) {
+        SCOPED_TRACE(error);
+        write_text(file, "old");
+        ASSERT_EQ(::chown(file.c_str(), static_cast<uid_t>(-1), other), 0);
+        const ScopedFault fault(&test::SetOwnerChangeErrorForTesting, error);
+        EXPECT_NO_THROW(write_json(file.string(), make_rich_set()));
+        EXPECT_EQ(stat_of(file).st_gid, default_group);
+        EXPECT_EQ(permission_bits(file), 0660U);
+        EXPECT_EQ(file_text(file), to_json(make_rich_set()));
+    }
+    ASSERT_EQ(::chown(file.c_str(), static_cast<uid_t>(-1), other), 0);
+    {
+        const ScopedFault fault(&test::SetOwnerChangeErrorForTesting, EIO);
+        expect_cannot_write(file, small_set());
+        EXPECT_EQ(stat_of(file).st_gid, other);
+        EXPECT_EQ(file_text(file), to_json(make_rich_set()));
+    }
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, ALinkRetargetedDuringTheWriteFailsAndLeavesEveryFile) {
+    // The new target was never checked, and the first one's permissions are not its own.
+    ScratchDir dir;
+    const fs::path first = dir.path / "first.json";
+    const fs::path second = dir.path / "second.json";
+    const fs::path fifo = dir.path / "fifo";
+    const fs::path link = dir.path / "link.json";
+    write_text(first, "first");
+    write_text(second, "second");
+    fs::permissions(first, static_cast<fs::perms>(0644));
+    fs::permissions(second, static_cast<fs::perms>(0600));
+    ASSERT_EQ(::mkfifo(fifo.c_str(), OWNER_ONLY), 0);
+    for (const char* target : {"second.json", "fifo", "absent.json"}) {
+        SCOPED_TRACE(target);
+        fs::remove(link);
+        fs::create_symlink("first.json", link);
+        const ScopedInterruption swap([&] { retarget(link, target); });
+        expect_cannot_write(link, small_set());
+        EXPECT_EQ(fs::read_symlink(link), target);
+        EXPECT_EQ(file_text(first), "first");
+        EXPECT_EQ(file_text(second), "second");
+        EXPECT_EQ(permission_bits(second), OWNER_ONLY);
+        EXPECT_TRUE(fs::is_fifo(fifo));
+        EXPECT_EQ(count_entries(dir.path), 4u);
+    }
+}
+
+TEST(Json, ADirectoryLinkRetargetedDuringTheWriteFailsAndLeavesBothDirectories) {
+    ScratchDir dir;
+    const fs::path link = dir.path / "current";
+    for (const char* name : {"v1", "v2"}) {
+        fs::create_directories(dir.path / name);
+        write_text(dir.path / name / "a.json", name);
+    }
+    // The second file exists in neither directory, so only the directory tells the two apart.
+    for (const char* file : {"a.json", "new.json"}) {
+        SCOPED_TRACE(file);
+        fs::remove(link);
+        fs::create_directory_symlink("v1", link);
+        const ScopedInterruption swap([&] { retarget(link, "v2"); });
+        expect_cannot_write(link / file, small_set());
+        for (const char* name : {"v1", "v2"}) {
+            EXPECT_EQ(file_text(dir.path / name / "a.json"), name);
+            EXPECT_EQ(count_entries(dir.path / name), 1u) << name;
+        }
+    }
+}
+
+TEST(Json, ADirectorySwappedForAnotherDuringTheWriteFailsAndLeavesBoth) {
+    ScratchDir dir;
+    const fs::path current = dir.path / "current";
+    const fs::path aside = dir.path / "aside";
+    const fs::path file = current / "a.json";
+    fs::create_directories(current);
+    write_text(file, "old");
+    const ScopedInterruption swap([&] {
+        fs::rename(current, aside);
+        fs::create_directories(current);
+        // The temporary file moves along, so the rename would succeed if it were tried.
+        for (const fs::directory_entry& entry : fs::directory_iterator(aside)) {
+            if (entry.path().filename() != "a.json") {
+                fs::rename(entry.path(), current / entry.path().filename());
+            }
+        }
+        write_text(file, "theirs");
+    });
+    expect_cannot_write(file, small_set());
+    EXPECT_EQ(file_text(file), "theirs");
+    EXPECT_EQ(file_text(aside / "a.json"), "old");
+    EXPECT_EQ(count_entries(current), 1u);
+    EXPECT_EQ(count_entries(aside), 1u);
+}
+
+TEST(Json, AFileThatStopsBeingRegularDuringTheWriteIsKept) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    const fs::path other = dir.path / "other.json";
+    write_text(other, "other");
+    const std::array<std::pair<fs::file_type, std::function<void()>>, 3> replacements = {{
+        {fs::file_type::fifo, [&] { ASSERT_EQ(::mkfifo(file.c_str(), OWNER_ONLY), 0); }},
+        {fs::file_type::directory, [&] { fs::create_directory(file); }},
+        {fs::file_type::symlink, [&] { fs::create_symlink("other.json", file); }},
+    }};
+    for (const auto& [type, create] : replacements) {
+        SCOPED_TRACE(static_cast<int>(type));
+        write_text(file, "old");
+        const ScopedInterruption replace([&, &make = create] {
+            fs::remove(file);
+            make();
+        });
+        expect_cannot_write(file, small_set());
+        EXPECT_EQ(fs::symlink_status(file).type(), type);
+        EXPECT_EQ(file_text(other), "other");
+        EXPECT_EQ(count_entries(dir.path), 2u);
+        fs::remove(file);
+    }
+}
+
+TEST(Json, AFileThatAppearsDuringTheWriteIsReplaced) {
+    const ScopedUmask umask(027);
+    ScratchDir dir;
+    const fs::path file = dir.path / "new.json";
+    const fs::path link = dir.path / "link.json";
+    fs::create_symlink("new.json", link);
+    for (const fs::path& path : {file, link}) {
+        SCOPED_TRACE(path);
+        const ScopedInterruption create([&] {
+            write_text(file, "theirs");
+            fs::permissions(file, static_cast<fs::perms>(OWNER_ONLY));
+        });
+        EXPECT_NO_THROW(write_json(path.string(), small_set()));
+        EXPECT_EQ(file_text(file), to_json(small_set()));
+        // No file was there at the start, so the new one has the mode of any new file.
+        EXPECT_EQ(permission_bits(file), 0640U);
+        EXPECT_TRUE(fs::is_symlink(link));
+        EXPECT_EQ(count_entries(dir.path), 2u);
+        fs::remove(file);
+    }
+}
+
+TEST(Json, AFileReplacedDuringTheWriteIsReplacedAgain) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    fs::permissions(file, static_cast<fs::perms>(0640));
+    const ScopedInterruption replace([&] {
+        write_text(dir.path / "theirs", "theirs");
+        fs::permissions(dir.path / "theirs", static_cast<fs::perms>(OWNER_ONLY));
+        fs::rename(dir.path / "theirs", file);
+    });
+    EXPECT_NO_THROW(write_json(file.string(), small_set()));
+    EXPECT_EQ(file_text(file), to_json(small_set()));
+    // The mode is that of the file found at the start.
+    EXPECT_EQ(permission_bits(file), 0640U);
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, AFileDeletedDuringTheWriteIsWrittenAnew) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    fs::permissions(file, static_cast<fs::perms>(0640));
+    const ScopedInterruption remove([&] { fs::remove(file); });
+    EXPECT_NO_THROW(write_json(file.string(), small_set()));
+    EXPECT_EQ(file_text(file), to_json(small_set()));
+    EXPECT_EQ(permission_bits(file), 0640U);
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, ConcurrentWritesToOnePathAllSucceed) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "shared.json";
+    constexpr int WRITERS = 8;
+    constexpr int WRITES = 40;
+    // Documents of different lengths, so a mixture of two could not pass for either.
+    std::vector<AnnotationSet> sets(WRITERS);
+    std::vector<std::string> documents;
+    for (int i = 0; i < WRITERS; ++i) {
+        Annotation note("note");
+        note.SetProperty("text", Value::FromString(std::string(std::size_t{1000} * i, 'x')));
+        sets[i].Add(note);
+        documents.push_back(to_json(sets[i]));
+    }
+    std::atomic<int> failures{0};
+    std::vector<std::thread> writers;
+    writers.reserve(WRITERS);
+    for (const AnnotationSet& set : sets) {
+        writers.emplace_back([&failures, &file, &set] {
+            for (int i = 0; i < WRITES; ++i) {
+                try {
+                    write_json(file.string(), set);
+                } catch (const std::exception&) {
+                    ++failures;
+                }
+            }
+        });
+    }
+    for (std::thread& writer : writers) {
+        writer.join();
+    }
+    EXPECT_EQ(failures.load(), 0);
+    EXPECT_NE(std::find(documents.begin(), documents.end(), file_text(file)), documents.end());
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, AFileRewrittenInPlaceDuringTheWriteIsReplaced) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    const ScopedInterruption rewrite([&] { write_text(file, "rewritten in place"); });
+    write_json(file.string(), small_set());
+    EXPECT_EQ(file_text(file), to_json(small_set()));
+    EXPECT_EQ(count_entries(dir.path), 1u);
+}
+
+TEST(Json, DirectorySyncFailureIsReportedWithTheNewFileInPlace) {
+    ScratchDir dir;
+    const fs::path file = dir.path / "a.json";
+    write_text(file, "old");
+    {
+        const ScopedFault fault(&vallis::chem::detail::test::SetDirectorySyncErrorForTesting, EIO);
+        try {
+            write_json(file.string(), small_set());
+            ADD_FAILURE() << "write_json did not report the failed directory sync";
+        } catch (const std::runtime_error& e) {
+            const std::string message = e.what();
+            EXPECT_NE(message.find(file.string()), std::string::npos) << message;
+            EXPECT_NE(message.find("directory could not be synced"), std::string::npos) << message;
+        }
+    }
+    EXPECT_EQ(file_text(file), to_json(small_set()));
+    EXPECT_EQ(count_entries(dir.path), 1u);
+
+    // A file system that cannot sync a directory is not an error.
+    const ScopedFault fault(&vallis::chem::detail::test::SetDirectorySyncErrorForTesting, EINVAL);
+    EXPECT_NO_THROW(write_json(file.string(), make_rich_set()));
+    EXPECT_EQ(file_text(file), to_json(make_rich_set()));
+}
+
+#endif // _WIN32
 
 namespace {
 

@@ -76,7 +76,10 @@ target_compile_definitions(vallis_chem_io_tests PRIVATE
 # The threaded Maestro reader tests hang, rather than fail, if a worker thread misses
 # its shutdown, so they get a timeout of their own; ctest's default is 25 minutes.
 set(VALLIS_IO_THREADED_TESTS "ThreadedReaderTest.*:MaestroReaderTest.AbandonedThreadedReaderShutsDown")
-gtest_discover_tests(vallis_chem_io_tests TEST_FILTER "-${VALLIS_IO_THREADED_TESTS}")
+gtest_discover_tests(vallis_chem_io_tests
+    TEST_FILTER "-${VALLIS_IO_THREADED_TESTS}"
+    DISCOVERY_TIMEOUT 60)
 gtest_discover_tests(vallis_chem_io_tests
     TEST_FILTER "${VALLIS_IO_THREADED_TESTS}"
+    DISCOVERY_TIMEOUT 60
     PROPERTIES TIMEOUT 30)

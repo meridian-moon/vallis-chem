@@ -41,17 +41,18 @@ def read_tsv(path: Path) -> list[dict[str, str]]:
 def normalize(row: dict[str, str]) -> str:
     """Write an inventory name in the form of the API map's ``old`` column.
 
-    The map names oefp's kallisto tables ``OEFP::D4_REFN`` and its stereo
-    helpers ``OEFP::AtomStereoLabel``, without the ``kallisto`` and ``detail``
-    namespaces they are declared in; macros are bare and Python names are
-    ``oefp.<name>``.
+    The map names oefp's stereo helpers ``OEFP::AtomStereoLabel`` without the
+    ``detail`` namespace they are declared in, and its kallisto tables
+    ``kallisto::D4_REFN`` outside ``OEFP``; the ``kallisto`` namespace stays
+    visible so a ``kallisto::X`` cannot collide with an ``OEFP::X``. Macros
+    are bare and Python names are ``oefp.<name>``.
 
     :param row: An inventory row.
     :returns: The ``old`` value the map should carry.
     """
     if row["language"] == "Python":
         return f"oefp.{row['name']}"
-    return row["name"].replace("OEFP::kallisto::", "OEFP::").replace("OEFP::detail::", "OEFP::")
+    return row["name"].replace("OEFP::kallisto::", "kallisto::").replace("OEFP::detail::", "OEFP::")
 
 
 def run_cli(*args: str | Path) -> list[dict[str, str]]:
@@ -214,6 +215,44 @@ def test_cpp_resolves_includes_from_extra_directories(tmp_path: Path, sample_roo
     assert ("class", "Derived", "sample/derived.h") in {
         (r["kind"], r["name"], r["header"]) for r in rows
     }
+
+
+@needs_clang
+def test_include_guard_accepts_if_not_defined(sample_root: Path):
+    (sample_root / "guarded.h").write_text(
+        "#if !defined(SAMPLE_GUARD)\n#define SAMPLE_GUARD\n"
+        "namespace sample { class Guarded {}; }\n#endif\n"
+    )
+    assert api_inventory.include_guard(sample_root / "guarded.h") == "SAMPLE_GUARD"
+    rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "sample")
+    assert ("class", "Guarded") in {(r["kind"], r["name"]) for r in rows}
+    assert "SAMPLE_GUARD" not in {r["name"] for r in rows if r["kind"] == "macro"}
+
+
+@needs_clang
+def test_include_guard_rejects_compound_conditions(sample_root: Path):
+    (sample_root / "compound.h").write_text(
+        "#if !defined(FEATURE) || FEATURE < 2\n#define FEATURE 2\n"
+        "namespace sample { class Compound {}; }\n#endif\n"
+    )
+    assert api_inventory.include_guard(sample_root / "compound.h") is None
+    rows = run_cli("cpp", "--include-root", sample_root, "--namespace", "sample")
+    assert "FEATURE" in {r["name"] for r in rows if r["kind"] == "macro"}
+
+
+def test_clang_command_uses_cpp20(tmp_path: Path):
+    cmd = api_inventory.clang_command([], tmp_path / "x.h", [tmp_path])
+    assert "-std=c++20" in cmd
+    assert "-std=c++17" not in cmd
+
+
+def test_normalize_keeps_kallisto_distinct():
+    def row(name: str) -> dict[str, str]:
+        return {"language": "C++", "name": name}
+
+    assert normalize(row("OEFP::kallisto::X")) != normalize(row("OEFP::X"))
+    assert normalize(row("OEFP::kallisto::X")) == "kallisto::X"
+    assert normalize(row("OEFP::detail::X")) == "OEFP::X"
 
 
 def test_python_reads_the_literal_all_without_importing(tmp_path: Path):

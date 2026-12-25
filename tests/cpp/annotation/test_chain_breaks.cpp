@@ -7,12 +7,16 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <vector>
 
 using namespace vallis::chem::annotation;
+using vallis::chem::annotation::test::chain_a_pdb;
+using vallis::chem::annotation::test::read_pdb_text;
 using vallis::chem::annotation::test::read_test_molecule;
+using vallis::chem::annotation::test::read_with_alternate_locations;
 
 namespace {
 
@@ -219,18 +223,51 @@ TEST(ChainBreaks, ChainsAreSeparate) {
 }
 
 TEST(ChainBreaks, AlternateLocationAtomsShareOneResidue) {
+    // CYS 12 and CYS 63 of 1AHO have their backbone in alternate locations A and B. Without
+    // residues 13 and 62, each is one side of a break.
     OEChem::OEGraphMol mol;
-    read_test_molecule(mol, "1A6M.pdb");
+    read_with_alternate_locations(mol, "mmcif/1aho.pdb.gz");
+    delete_residues(mol, 13, 13);
+    delete_residues(mol, 62, 62);
     AnnotationSet set;
-    // A residue with A and B atoms must not look like two residues with a gap between them.
     const std::vector<std::string> ids = annotate_chain_breaks(set, mol);
-    EXPECT_TRUE(ids.empty());
-    for (const std::string& id : ids) {
-        const auto missing = set.Get<MissingAnnotation>(id);
-        const std::vector<Target> anchors = missing.Anchors();
-        ASSERT_EQ(anchors.size(), 2u);
-        EXPECT_FALSE(anchors[0].atom.residue == anchors[1].atom.residue);
+    // Were A and B two residues, there would also be a break between them.
+    ASSERT_EQ(ids.size(), 2u);
+    EXPECT_TRUE(has_break(set, ids, rkey(12), rkey(14)));
+    EXPECT_TRUE(has_break(set, ids, rkey(61), rkey(63)));
+
+    // The anchor names the one residue the C atoms of both locations map to.
+    const ResidueKey anchor = set.Get<MissingAnnotation>(ids[0]).Anchors()[0].atom.residue;
+    std::string alternate_locations;
+    for (OESystem::OEIter<const OEChem::OEAtomBase> atom = mol.GetAtoms(); atom; ++atom) {
+        const AtomKey key = atom_key_of(*atom);
+        if (key.residue.number == 12 && key.atom_name == "C") {
+            alternate_locations += key.alt_loc;
+            EXPECT_EQ(key.residue, anchor);
+        }
     }
+    EXPECT_EQ(alternate_locations, "AB");
+}
+
+TEST(ChainBreaks, FragmentsOfOneChainAcrossATerAreABreak) {
+    // Two residues of chain A, not bonded, with a TER record between them.
+    std::string text = chain_a_pdb({}, {{"ALA", 1}, {"GLY", 2}});
+    const std::size_t second = text.find("ATOM      5");
+    ASSERT_NE(second, std::string::npos);
+    text.insert(second, "TER\n");
+    OEChem::OEGraphMol mol;
+    read_pdb_text(mol, text);
+    const OEChem::OEAtomBase* c_1 = backbone_atom(mol, 1, "C");
+    const OEChem::OEAtomBase* n_2 = backbone_atom(mol, 2, "N");
+    ASSERT_NE(c_1, nullptr);
+    ASSERT_NE(n_2, nullptr);
+    ASSERT_NE(OEChem::OEAtomGetResidue(c_1).GetFragmentNumber(),
+              OEChem::OEAtomGetResidue(n_2).GetFragmentNumber());
+
+    AnnotationSet set;
+    const std::vector<std::string> ids = annotate_chain_breaks(set, mol);
+    ASSERT_EQ(ids.size(), 1u);
+    EXPECT_TRUE(has_break(set, ids, rkey(1), rkey(2)));
 }
 
 TEST(ChainBreaks, MicroheterogeneityVariantsAreOnePosition) {
@@ -264,6 +301,8 @@ TEST(ChainBreaks, MicroheterogeneityVariantsAreOnePosition) {
     const std::vector<std::string> ids = annotate_chain_breaks(set, mol);
     ASSERT_EQ(ids.size(), 1u);
     EXPECT_TRUE(has_break(set, ids, rkey(10), rkey(11)));
+    // The position's key is the first variant's in atom order.
+    EXPECT_EQ(set.Get<MissingAnnotation>(ids[0]).Anchors()[0].atom.residue.name, "ARG");
 }
 
 TEST(ChainBreaks, ResiduesSharingAnAddressInOtherFragmentsAreNotPooled) {

@@ -161,6 +161,10 @@ public:
     /// are found by name, so others may sit beside them, and the stream may hold any
     /// number of record batches.
     ///
+    /// A producer whose buffers or metadata lengths are shorter than they claim is
+    /// undefined behaviour, as in Arrow's C Data Interface: the stream carries no buffer
+    /// sizes to check against (see io/arrow_stream.h).
+    ///
     /// \throws std::invalid_argument: When the stream is invalid, its schema has no
     ///     \c vallis.fingerprint_spec_json metadata ("missing vallis.fingerprint_spec_json
     ///     metadata"), another \c vallis.format_version, a spec that does not parse or

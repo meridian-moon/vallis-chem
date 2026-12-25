@@ -1,6 +1,6 @@
 #include "vallis/chem/health/detail/sasa.h"
 
-#include "vallis/chem/health/detail/neighbor_grid.h"
+#include "vallis/chem/geometry/neighbor_grid.h"
 
 #include <algorithm>
 #include <cmath>
@@ -102,7 +102,7 @@ std::vector<double> solvent_accessible_areas(const std::vector<SasaSphere>& sphe
     }
     // Two expanded spheres overlap only when their centers are closer than
     // the sum of their radii, at most the largest expanded diameter.
-    const NeighborGrid grid(centers, 2.0 * max_expanded);
+    const chem::geometry::NeighborGrid grid(centers, 2.0 * max_expanded);
 
     for (std::size_t t = 0; t < targets.size(); ++t) {
         const std::size_t i = targets[t];

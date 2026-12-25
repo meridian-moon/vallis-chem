@@ -123,7 +123,7 @@ void check_mirror_entries(const std::vector<std::string>& entries) {
 /// ANNOTATION_IDS_TAG joins ids with spaces, so an id holding whitespace would read back as
 /// several ids.
 void check_mirror_ids(const AnnotationSet& set) {
-    for (const Annotation& annotation : set.Annotations()) {
+    for (const Annotation& annotation : detail::AnnotationSetAccess::Annotations(set)) {
         if (has_whitespace(annotation.GetId())) {
             throw std::invalid_argument("annotation id '" + annotation.GetId() +
                                         "' contains whitespace and cannot be mirrored");
@@ -167,7 +167,8 @@ void mirror_to_atoms(OEChem::OEMolBase& mol, const AnnotationSet& set,
     const Resolution resolution = resolve(set, mol);
 
     // Plan every write before making any, so the record can name each tag that may be present
-    // before the first atom changes; a failure part way then leaves a record clear can use.
+    // before the first atom changes; a failure part way then leaves a record clear can use. No
+    // test covers that order, since making a write fail would need a hook here only for it.
     struct AtomWrite {
         OEChem::OEAtomBase* atom;
         std::string ids;

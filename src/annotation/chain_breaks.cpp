@@ -170,7 +170,7 @@ bool is_covered(const AnnotationSet& set, const ResidueKey& before, const Residu
 
 std::vector<std::string> annotate_chain_breaks(AnnotationSet& set, const OEChem::OEMolBase& mol,
                                                const Provenance& provenance) {
-    std::vector<MissingAnnotation> breaks;
+    std::vector<Annotation> breaks;
     // Consecutive residues are paired only within one model and chain: the last residue of
     // model 1 is not the predecessor of the first residue of model 2.
     std::map<std::pair<int, std::string>, std::size_t> previous_in_chain;
@@ -200,15 +200,8 @@ std::vector<std::string> annotate_chain_breaks(AnnotationSet& set, const OEChem:
     if (breaks.empty()) {
         return {};
     }
-    // Add to a copy and move it in so a failing Add leaves the set unchanged.
-    AnnotationSet staged(set);
-    std::vector<std::string> ids;
-    ids.reserve(breaks.size());
-    for (MissingAnnotation& missing : breaks) {
-        ids.push_back(staged.Add(std::move(missing)));
-    }
-    set = std::move(staged);
-    return ids;
+    // All or none, so a failing add leaves the set unchanged.
+    return detail::AnnotationSetAccess::AddAll(set, std::move(breaks));
 }
 
 } // namespace vallis::chem::annotation

@@ -77,6 +77,8 @@ def test_paths_exist():
     assert Path(get_swig_dir(), "annotation.i").is_file()
     assert Path(get_include(), "vallis/chem/fingerprint.h").is_file()
     assert Path(get_swig_dir(), "similarity.i").is_file()
+    assert Path(get_include(), "vallis/chem/desalt.h").is_file()
+    assert Path(get_swig_dir(), "desalt.i").is_file()
 
 
 def test_sdk_has_the_renamed_modules():
@@ -112,6 +114,7 @@ def test_sdk_headers_declare_no_arrow_types():
 def test_sdk_swig_has_the_storage_buffer_and_no_export_tokens():
     swig = Path(get_swig_dir())
     assert (swig / "storage_buffer.i").is_file()
+    assert (swig / "common_in.i").is_file()
     assert not (swig / "view_exports.i").exists()
 
 

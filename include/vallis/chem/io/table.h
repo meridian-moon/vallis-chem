@@ -36,12 +36,31 @@ struct TableOptions {
 /// The stream is consumed on every path, including failures: it is released
 /// before this function returns or throws.
 ///
-/// The write is an atomic replace. The table goes to a temporary file in the
-/// same directory (`path` plus a random suffix and `.tmp`), which is renamed
-/// over `path` once it is complete. A file already at `path` is left
-/// unchanged when the write fails, and the temporary file is removed. Since
-/// the old file is never truncated, rewriting a file from its own stream
-/// (`write_table(path, read_table(path), options)`) is supported.
+/// The write is an atomic, durable replace. The table goes to a temporary
+/// file in the same directory (`path` plus `.`, eight hex digits and `.tmp`,
+/// so a name up to 242 bytes fits the common 255-byte limit), which is
+/// flushed to disk and then renamed over `path`; on POSIX the directory is
+/// flushed after the rename, and on Windows the rename is made with
+/// MOVEFILE_WRITE_THROUGH. After a crash, `path` holds the old table or the
+/// complete new one. On macOS this covers a process or system crash but not
+/// a power loss, because fsync there does not flush the drive's write cache
+/// (F_FULLFSYNC would). On POSIX, when the directory can be written but not
+/// read, or its file system does not support syncing a directory, the rename
+/// itself is not made durable and no error is reported. A file already at
+/// `path` is left unchanged when the
+/// write fails, and the temporary file is removed. Since the old file is
+/// never truncated, rewriting a file from its own stream
+/// (`write_table(path, read_table(path), options)`) is supported. The
+/// directory needs space for a second copy of the table while both files
+/// exist.
+///
+/// On POSIX the table is written through the descriptor that created the
+/// temporary file, so no other file can be swapped in under its name. When
+/// nothing is at `path` yet, an empty probe file (a temporary name of the
+/// same form) is created next to it for a moment to learn the permission bits
+/// a new file gets. On Windows a file at `path` that another process holds
+/// open without delete sharing makes the replace fail with FileError and is
+/// left as it was; that case is not covered by the tests.
 ///
 /// The new file takes the permission bits of the file it replaces (read,
 /// write and execute only), or, when there was none, those any newly created
@@ -63,6 +82,9 @@ struct TableOptions {
 ///     a failure it reports then carries no producer text.
 /// \throws FileError When the file cannot be written or replaced, or the
 ///     producer reports an error; the message is Arrow's (or the producer's).
+///     On POSIX it can also arrive after `path` was replaced: when the
+///     directory cannot be synced after the rename, the new table stays at
+///     `path` and the message says the replacement may not survive a crash.
 void write_table(const std::string& path, ArrowStream&& stream, const TableOptions& options = {});
 
 /// \brief Open a Parquet or Arrow IPC file as a stream.

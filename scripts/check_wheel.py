@@ -35,9 +35,11 @@ ENTRY_POINT = "mol_doctor = vallis.chem.health.cli:main"
 _PKG_DIR = "vallis/chem"
 _MODULES = [
     "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
+    "desalt", "geometry", "hierarchy",
 ]  # fmt: skip
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",
+    "_fingerprint_options.py", "_presentation.py",
     *(f"{module}/__init__.py" for module in _MODULES),
     "health/cli/__init__.py", "health/cli/__main__.py",
     *(f"_{module}.py" for module in _MODULES),
@@ -46,7 +48,8 @@ _NON_BINARY = [
     "_sdk/swig/openeye_typemaps.i",
     *(f"_sdk/swig/{module}.i" for module in _MODULES),
     "_sdk/swig/sequence_in.i", "_sdk/swig/storage_buffer.i",
-    "_sdk/swig/arrow_in.i", "_sdk/swig/build_in.i",
+    "_sdk/swig/arrow_in.i", "_sdk/swig/build_in.i", "_sdk/swig/common_in.i",
+    "_sdk/swig/std_optional.i",
     "io/maestro.py", "_sdk/swig/io_maestro.i",
 ]  # fmt: skip
 # The checker runs from a repository checkout, whose include/ tree is what the

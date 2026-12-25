@@ -12,4 +12,4 @@ target_link_libraries(vallis_chem_similarity_tests
         GTest::gtest_main
 )
 
-gtest_discover_tests(vallis_chem_similarity_tests)
+gtest_discover_tests(vallis_chem_similarity_tests DISCOVERY_TIMEOUT 60)

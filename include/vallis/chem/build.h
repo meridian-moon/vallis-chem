@@ -18,7 +18,10 @@ enum class OnError {
     /// Leave the record out, so its record index is a gap in the batch, and report every
     /// skipped record in one warning at the end.
     SKIP,
-    /// Throw a \c BuildError for the failing record with the lowest record index.
+    /// Throw a \c BuildError for the failing record with the lowest record index. When the
+    /// input or a worker thread fails later in the build, a failing record before that
+    /// point is still the one reported; only when none failed does the build rethrow the
+    /// input's or the worker's exception.
     RAISE,
 };
 

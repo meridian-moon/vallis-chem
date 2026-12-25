@@ -50,6 +50,7 @@ SiteAnnotation SiteAnnotation::Catalytic(const ResidueKey& residue, const AtomKe
     site.SetSiteType(SITE_CATALYTIC);
     site.AddTarget(Target::Residue(residue));
     site.AddTarget(Target::Atom(reactive_atom, ROLE_REACTIVE_ATOM));
+    site.Validate();
     return site;
 }
 
@@ -60,6 +61,7 @@ SiteAnnotation SiteAnnotation::Covalent(const ResidueKey& residue, const AtomKey
     site.AddTarget(Target::Residue(residue));
     site.AddTarget(Target::Atom(reactive_atom, ROLE_REACTIVE_ATOM));
     site.AddTarget(Target::Atom(partner_atom, ROLE_PARTNER));
+    site.Validate();
     return site;
 }
 
@@ -70,6 +72,7 @@ SiteAnnotation SiteAnnotation::Binding(std::vector<ResidueKey> residues, std::st
     for (ResidueKey& residue : residues) {
         site.AddTarget(Target::Residue(std::move(residue)));
     }
+    site.Validate();
     return site;
 }
 

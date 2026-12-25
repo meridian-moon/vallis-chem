@@ -75,6 +75,7 @@ MissingAnnotation MissingAnnotation::Residues(std::string segment_position, int 
     if (after != nullptr) {
         missing.AddTarget(anchor(*after, "N"));
     }
+    missing.Validate();
     return missing;
 }
 
@@ -100,6 +101,7 @@ MissingAnnotation MissingAnnotation::Atoms(const ResidueKey& residue,
     missing.SetMissingType(MISSING_ATOMS);
     missing.AddTarget(Target::Residue(residue));
     missing.SetAtomNames(std::move(atom_names));
+    missing.Validate();
     return missing;
 }
 
@@ -114,6 +116,9 @@ MissingAnnotation MissingAnnotation::FromAnnotation(const Annotation& annotation
 void MissingAnnotation::Validate() const {
     Annotation::Validate();
     const std::string& type = GetType();
+    if (type.empty()) {
+        throw std::invalid_argument(describe(*this) + "a missing annotation needs a type");
+    }
     if (type == MISSING_RESIDUES) {
         const bool known_position = HasProperty("segment_position") &&
                                     GetProperty("segment_position").Kind() == ValueKind::STRING &&
@@ -176,11 +181,9 @@ void MissingAnnotation::Validate() const {
                 throw std::invalid_argument(describe(*this) + "atom_names must hold strings");
             }
         }
-    } else {
-        throw std::invalid_argument(describe(*this) + "a missing annotation's type must be '" +
-                                    MISSING_RESIDUES + "' or '" + MISSING_ATOMS + "', not '" +
-                                    type + "'");
     }
+    // Other type strings pass: the spec allows them for every kind, and the shape checks
+    // above apply only to the types this class knows.
 }
 
 } // namespace vallis::chem::annotation

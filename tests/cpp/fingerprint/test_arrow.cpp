@@ -1,14 +1,13 @@
 #include <gtest/gtest.h>
 
+#include "arrow_test_support.h"
 #include "vallis/chem/fingerprint/batch.h"
 #include "vallis/chem/fingerprint/count_batch.h"
 #include "vallis/chem/fingerprint/sparse_batch.h"
 #include "vallis/chem/io/arrow_stream.h"
 
-#include <array>
 #include <cerrno>
 #include <cstdint>
-#include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
@@ -21,6 +20,8 @@
 
 namespace vallis::chem::fingerprint::test {
 namespace {
+
+using namespace ::vallis::chem::test::arrow;
 
 fingerprint::Spec make_spec(std::uint64_t size_bits, ValueType value_type) {
     fingerprint::Spec spec;
@@ -66,77 +67,6 @@ CountBatch count_batch() {
     batch.Append(CountFingerprint(spec, {}, {}), "y", 3);
     batch.Append(CountFingerprint(spec, {2047u}, {65535u}), "z", 4);
     return batch;
-}
-
-/// Owns an ArrowSchema and releases it.
-struct SchemaHolder {
-    ArrowSchema schema{};
-    SchemaHolder() = default;
-    SchemaHolder(const SchemaHolder&) = delete;
-    SchemaHolder& operator=(const SchemaHolder&) = delete;
-    SchemaHolder(SchemaHolder&&) = delete;
-    SchemaHolder& operator=(SchemaHolder&&) = delete;
-    ~SchemaHolder() {
-        if (schema.release != nullptr) {
-            schema.release(&schema);
-        }
-    }
-};
-
-/// Owns an ArrowArray and releases it.
-struct ArrayHolder {
-    ArrowArray array{};
-    ArrayHolder() = default;
-    ArrayHolder(const ArrayHolder&) = delete;
-    ArrayHolder& operator=(const ArrayHolder&) = delete;
-    ArrayHolder(ArrayHolder&&) = delete;
-    ArrayHolder& operator=(ArrayHolder&&) = delete;
-    ~ArrayHolder() {
-        if (array.release != nullptr) {
-            array.release(&array);
-        }
-    }
-};
-
-std::map<std::string, std::string> decode_metadata(const char* metadata) {
-    std::map<std::string, std::string> entries;
-    if (metadata == nullptr) {
-        return entries;
-    }
-    auto read_int = [&metadata]() {
-        std::int32_t value = 0;
-        std::memcpy(&value, metadata, sizeof(value));
-        metadata += sizeof(value);
-        return value;
-    };
-    const std::int32_t count = read_int();
-    for (std::int32_t i = 0; i < count; ++i) {
-        const std::int32_t key_length = read_int();
-        std::string key(metadata, static_cast<std::size_t>(key_length));
-        metadata += key_length;
-        const std::int32_t value_length = read_int();
-        std::string value(metadata, static_cast<std::size_t>(value_length));
-        metadata += value_length;
-        entries.emplace(std::move(key), std::move(value));
-    }
-    return entries;
-}
-
-std::string encode_metadata(const std::map<std::string, std::string>& entries) {
-    std::string out;
-    auto write_int = [&out](std::int32_t value) {
-        std::array<char, sizeof(value)> bytes{};
-        std::memcpy(bytes.data(), &value, sizeof(value));
-        out.append(bytes.data(), bytes.size());
-    };
-    write_int(static_cast<std::int32_t>(entries.size()));
-    for (const auto& [key, value] : entries) {
-        write_int(static_cast<std::int32_t>(key.size()));
-        out += key;
-        write_int(static_cast<std::int32_t>(value.size()));
-        out += value;
-    }
-    return out;
 }
 
 /// Forwards to another stream, replacing the schema's metadata (or removing it when
@@ -197,71 +127,6 @@ struct RewritingStream {
     }
 };
 
-/// Forwards to another stream, letting a test damage the schema or each record batch
-/// before the consumer sees it, as a hostile or broken producer could.
-///
-/// The exporter releases through its private data alone, so a mutation that nulls or
-/// repoints a pointer in the structs it handed out does not disturb its release.
-struct MutatingStream {
-    io::ArrowStream inner;
-    std::function<void(ArrowSchema&)> mutate_schema;
-    std::function<void(ArrowArray&)> mutate_array;
-    /// End the stream before its first record batch, as a producer of an empty table
-    /// may.
-    bool drop_batches = false;
-
-    static io::ArrowStream Wrap(io::ArrowStream inner,
-                                std::function<void(ArrowSchema&)> mutate_schema,
-                                std::function<void(ArrowArray&)> mutate_array,
-                                bool drop_batches = false) {
-        auto* self = new MutatingStream{std::move(inner), std::move(mutate_schema),
-                                        std::move(mutate_array), drop_batches};
-        io::ArrowStream stream;
-        ArrowArrayStream* raw = stream.Get();
-        raw->get_schema = &GetSchema;
-        raw->get_next = &GetNext;
-        raw->get_last_error = &GetLastError;
-        raw->private_data = self;
-        raw->release = &Release;
-        return stream;
-    }
-
-    static int GetSchema(ArrowArrayStream* stream, ArrowSchema* out) {
-        auto* self = static_cast<MutatingStream*>(stream->private_data);
-        ArrowArrayStream* raw = self->inner.Get();
-        const int status = raw->get_schema(raw, out);
-        if (status == 0 && self->mutate_schema) {
-            self->mutate_schema(*out);
-        }
-        return status;
-    }
-
-    static int GetNext(ArrowArrayStream* stream, ArrowArray* out) {
-        auto* self = static_cast<MutatingStream*>(stream->private_data);
-        if (self->drop_batches) {
-            *out = ArrowArray{};
-            return 0;
-        }
-        ArrowArrayStream* raw = self->inner.Get();
-        const int status = raw->get_next(raw, out);
-        if (status == 0 && out->release != nullptr && self->mutate_array) {
-            self->mutate_array(*out);
-        }
-        return status;
-    }
-
-    static const char* GetLastError(ArrowArrayStream* stream) {
-        auto* self = static_cast<MutatingStream*>(stream->private_data);
-        ArrowArrayStream* raw = self->inner.Get();
-        return raw->get_last_error(raw);
-    }
-
-    static void Release(ArrowArrayStream* stream) {
-        delete static_cast<MutatingStream*>(stream->private_data);
-        stream->release = nullptr;
-    }
-};
-
 /// Expect FromArrow of \p batch's export, damaged by \p mutate_array (and
 /// \p mutate_schema), to throw std::invalid_argument whose message contains \p expected.
 template <typename BatchType>
@@ -316,13 +181,6 @@ ArrowArray& column_array(ArrowArray& batch, std::int64_t index) { return *batch.
 
 ArrowArray& values_array(ArrowArray& batch, std::int64_t index) {
     return *batch.children[index]->children[0];
-}
-
-std::map<std::string, std::string> metadata_of(io::ArrowStream& stream) {
-    SchemaHolder holder;
-    ArrowArrayStream* raw = stream.Get();
-    EXPECT_EQ(raw->get_schema(raw, &holder.schema), 0);
-    return decode_metadata(holder.schema.metadata);
 }
 
 const ArrowArray& child(const ArrowArray& array, std::int64_t index) {

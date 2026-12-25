@@ -23,10 +23,22 @@
                 "OPENEYE_ROOT": {"type": "PATH", "value": "$env{OPENEYE_ROOT}"},
                 "Python3_EXECUTABLE": {"type": "PATH", "value": "$env{Python3_EXECUTABLE}"}
             }
+        },
+        {
+            "name": "tsan",
+            "inherits": "debug",
+            "binaryDir": "${sourceDir}/build/tsan",
+            "cacheVariables": {
+                "VALLIS_CHEM_BUILD_PYTHON": "OFF",
+                "CMAKE_CXX_FLAGS": "-fsanitize=thread -g",
+                "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=thread",
+                "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=thread"
+            }
         }
     ],
     "buildPresets": [
         { "name": "release", "configurePreset": "release" },
-        { "name": "debug", "configurePreset": "debug" }
+        { "name": "debug", "configurePreset": "debug" },
+        { "name": "tsan", "configurePreset": "tsan" }
     ]
 }

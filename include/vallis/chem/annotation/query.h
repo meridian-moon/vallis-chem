@@ -26,7 +26,10 @@ struct Query {
     /// target's residue key; ranges carry no name and are not filtered on it.
     bool use_residue = false;
     ResidueKey residue;
-    /// \brief An ATOM target or FRAGMENT member with exactly this atom key.
+    /// \brief An ATOM target or FRAGMENT member with this atom key.
+    ///
+    /// A key with an alternate location also finds annotations on the same atom with a blank
+    /// alternate location, as ``AnnotationSet::ForAtom`` does.
     bool use_atom = false;
     AtomKey atom;
 

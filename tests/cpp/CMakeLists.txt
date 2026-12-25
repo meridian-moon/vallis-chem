@@ -14,10 +14,14 @@ add_subdirectory(io)
 add_subdirectory(health)
 add_subdirectory(select)
 add_subdirectory(annotation)
+add_subdirectory(sequence)
 add_subdirectory(fingerprint)
 add_subdirectory(descriptor)
 add_subdirectory(similarity)
 add_subdirectory(grid)
+add_subdirectory(desalt)
+add_subdirectory(geometry)
+add_subdirectory(hierarchy)
 
 # libvallis_chem links private static copies of Arrow and maeparser (with
 # Boost headers); none of their symbols, nor those of Arrow's bundled

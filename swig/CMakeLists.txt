@@ -190,14 +190,61 @@ set_target_properties(_grid_python PROPERTIES
     INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
 )
 
+openeye_add_swig_module(
+    NAME _desalt
+    SWIG_FILE desalt.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_desalt_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_desalt_python PROPERTIES
+    OUTPUT_NAME _desalt_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
+openeye_add_swig_module(
+    NAME _geometry
+    SWIG_FILE geometry.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_geometry_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_geometry_python PROPERTIES
+    OUTPUT_NAME _geometry_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
+openeye_add_swig_module(
+    NAME _hierarchy
+    SWIG_FILE hierarchy.i
+    LINK_LIBS vallis_chem
+    PYTHON_OUTPUT_DIR ${VALLIS_CHEM_PYTHON_OUTPUT_DIR}
+    STABLE_ABI ${VALLIS_CHEM_USE_STABLE_ABI}
+    SWIG_FLAGS ${VALLIS_CHEM_SWIG_PLATFORM_FLAGS} "-doxygen" "-interface" "_hierarchy_ext"
+        "-I${CMAKE_SOURCE_DIR}/include" "-I${CMAKE_CURRENT_SOURCE_DIR}"
+    EXPECTED_LIB_VARS ${VALLIS_CHEM_EXPECTED_LIB_VARS}
+)
+set_target_properties(_hierarchy_python PROPERTIES
+    OUTPUT_NAME _hierarchy_ext
+    INSTALL_RPATH "${VALLIS_CHEM_EXTENSION_RPATH}"
+)
+
 # Wheel contents. The proxies are installed from the build tree under their
 # final names; the editable copies in python/vallis/chem are not used.
 install(TARGETS _io_python _health_python _select_python _annotation_python
     _fingerprint_python _descriptor_python _similarity_python _grid_python
+    _desalt_python _geometry_python _hierarchy_python
     LIBRARY DESTINATION vallis/chem COMPONENT python
     RUNTIME DESTINATION vallis/chem COMPONENT python
 )
-foreach(_module IN ITEMS io health select annotation fingerprint descriptor similarity grid)
+foreach(_module IN ITEMS io health select annotation fingerprint descriptor similarity grid desalt
+    geometry hierarchy)
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/__${_module}.py"
         DESTINATION vallis/chem
         RENAME "_${_module}.py"

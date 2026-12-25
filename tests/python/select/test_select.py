@@ -427,6 +427,34 @@ class TestSelector:
         with pytest.raises(ValueError):
             Selector.from_string("ALA:9999999999999999999999999: :A")
 
+    def test_wildcard_fields(self):
+        """An empty field matches anything, but does not equal it."""
+        from vallis.chem.select import Selector
+
+        sel = Selector.from_string(":300::")
+        assert Selector.from_string(":::A").any_residue_number
+        assert not sel.any_residue_number
+        assert sel.matches(Selector("ARG", 300, "A"))
+        assert not sel.matches(Selector("ARG", 301, "A"))
+        assert sel != Selector("ARG", 300, "A")
+        assert sel.to_string() == ":300::"
+
+    def test_wildcard_hash_differs_from_exact(self):
+        """A wildcard number and number 0 are two members of a set."""
+        from vallis.chem.select import Selector
+
+        any_number = Selector.from_string("ARG:: :A")
+        zero = Selector.from_string("ARG:0: :A")
+        assert len({any_number, zero}) == 2
+        assert hash(any_number) != hash(zero)
+
+    def test_residue_selector_accepts_wildcards(self, protein_mol):
+        """ResidueSelector applies the wildcards of its selectors."""
+        from vallis.chem.select import ResidueSelector
+
+        atoms = list(protein_mol.GetAtoms(ResidueSelector(":1::")))
+        assert [atom.GetIdx() for atom in atoms] == [0, 1, 2, 3, 4]
+
 
 class TestResidueSelector:
     """Tests for ResidueSelector predicate."""
@@ -611,15 +639,6 @@ class TestAtomBondSet:
         assert abset.NumAtoms() == 3
         assert abset.NumBonds() == 2
 
-    def test_atom_bond_set_none_is_empty(self):
-        """'none' yields an empty set."""
-        from vallis.chem.select import atom_bond_set
-
-        abset = atom_bond_set(self._propane(), "none")
-        assert abset.IsEmpty()
-        assert abset.NumAtoms() == 0
-        assert abset.NumBonds() == 0
-
     def test_atom_bond_set_internal_bond(self):
         """Both endpoints selected -> the connecting bond is included."""
         from vallis.chem.select import atom_bond_set
@@ -788,3 +807,39 @@ class TestPortAdditions:
             select("not a mol", "all")
         with pytest.raises(TypeError):
             Select(None, "all")
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda mol, select: select.select(mol, None),
+            lambda mol, select: select.count(mol, None),
+            lambda mol, select: select.Select(mol, None),
+            lambda mol, select: select.atom_bond_set(mol, None),
+            lambda mol, select: select.selector_set(mol, None),
+            lambda mol, select: select.parse(None),
+            lambda mol, select: select.parse_selector_set(None),
+            lambda mol, select: select.str_selector_set(mol, None),
+        ],
+        ids=[
+            "select",
+            "count",
+            "Select",
+            "atom_bond_set",
+            "selector_set",
+            "parse",
+            "parse_selector_set",
+            "str_selector_set",
+        ],
+    )
+    def test_none_selection_raises_type_error(self, simple_mol, call):
+        """An explicit None selection is a TypeError in every entry point."""
+        from vallis.chem import select
+
+        with pytest.raises(TypeError, match="selection must not be None"):
+            call(simple_mol, select)
+
+    def test_select_without_a_selection_selects_every_atom(self, simple_mol):
+        """Omitting the selection (unlike passing None) selects every atom."""
+        from vallis.chem.select import Select
+
+        assert oechem.OECount(simple_mol, Select(simple_mol)) == simple_mol.NumAtoms()

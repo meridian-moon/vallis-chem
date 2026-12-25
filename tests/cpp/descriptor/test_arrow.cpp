@@ -23,6 +23,8 @@
 namespace vallis::chem::descriptor::test {
 namespace {
 
+using namespace ::vallis::chem::test::arrow;
+
 std::shared_ptr<const descriptor::Schema> scalar_schema() {
     SchemaBuilder builder;
     descriptor::Definition mw{"MW", ValueKind::FLOAT, "constitutional"};
@@ -825,12 +827,18 @@ TEST(DescriptorBatchStorage, MovedFromBatchesStayUsable) {
     Batch batch = scalar_batch();
     Batch moved = std::move(batch);
     EXPECT_EQ(moved.Size(), 9u);
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_EQ(batch.Size(), 0u);
     AtomBatch atoms = atom_batch();
     AtomBatch moved_atoms = std::move(atoms);
     EXPECT_EQ(moved_atoms.Size(), 3u);
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_EQ(atoms.Size(), 0u);
     BondBatch bonds = bond_batch();
     BondBatch moved_bonds = std::move(bonds);
     EXPECT_EQ(moved_bonds.Size(), 3u);
+    // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+    EXPECT_EQ(bonds.Size(), 0u);
 }
 
 } // namespace vallis::chem::descriptor::test

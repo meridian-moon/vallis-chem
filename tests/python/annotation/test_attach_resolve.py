@@ -36,8 +36,8 @@ def _add(s, target):
     from vallis.chem.annotation import Annotation
 
     note = Annotation("note")
-    note.AddTarget(target)
-    return s.Add(note)
+    note.add_target(target)
+    return s.add(note)
 
 
 def _index_of(mol, number, atom_name):
@@ -56,22 +56,22 @@ def test_resolution_outlives_the_set_and_the_molecule():
     mol = _read("1crn.pdb")
     sg = _index_of(mol, 3, "SG")
     s = AnnotationSet()
-    sg_id = _add(s, Target.Atom(_atom_key(3, "SG")))
-    residue_id = _add(s, Target.Residue(_key(9)))
-    missing_id = _add(s, Target.Residue(_key(999)))
+    sg_id = _add(s, Target.of_atom(_atom_key(3, "SG")))
+    residue_id = _add(s, Target.of_residue(_key(9)))
+    missing_id = _add(s, Target.of_residue(_key(999)))
     r = resolve(s, mol)
     del mol, s
     gc.collect()
 
-    positions = r.AtomsFor(sg_id)
+    positions = r.atoms_for(sg_id)
     assert [p.index for p in positions] == [sg]
     assert positions[0].component == ""
     assert positions[0].conformer == -1
-    assert len(r.AtomsFor(residue_id)) == 5  # ALA 9: N, CA, C, O, CB
-    assert list(r.AnnotationsOn(sg)) == [sg_id]
-    assert list(r.AnnotationsOn(positions[0])) == [sg_id]
+    assert len(r.atoms_for(residue_id)) == 5  # ALA 9: N, CA, C, O, CB
+    assert list(r.annotations_on(sg)) == [sg_id]
+    assert list(r.annotations_on(positions[0])) == [sg_id]
 
-    unresolved = r.Unresolved()
+    unresolved = r.unresolved()
     assert len(unresolved) == 1
     assert unresolved[0].annotation_id == missing_id
     assert unresolved[0].target_index == 0
@@ -83,11 +83,11 @@ def test_values_taken_from_a_resolution_survive_it():
 
     mol = _read("1crn.pdb")
     s = AnnotationSet()
-    sg_id = _add(s, Target.Atom(_atom_key(3, "SG")))
-    _add(s, Target.Residue(_key(999)))
+    sg_id = _add(s, Target.of_atom(_atom_key(3, "SG")))
+    _add(s, Target.of_residue(_key(999)))
     r = resolve(s, mol)
-    position = r.AtomsFor(sg_id)[0]
-    unresolved = r.Unresolved()[0]
+    position = r.atoms_for(sg_id)[0]
+    unresolved = r.unresolved()[0]
     assert position.thisown
     assert unresolved.thisown
     del r
@@ -101,21 +101,21 @@ def test_roles_and_names():
 
     mol = _read("1crn.pdb")
     s = AnnotationSet()
-    anchored = _add(s, Target.Atom(_atom_key(3, "SG"), ROLE_ANCHOR))
-    wrong_name = _add(s, Target.Residue(_key(9, name="GLY")))
+    anchored = _add(s, Target.of_atom(_atom_key(3, "SG"), ROLE_ANCHOR))
+    wrong_name = _add(s, Target.of_residue(_key(9, name="GLY")))
     r = resolve(s, mol)
-    assert len(r.AtomsFor(anchored, ROLE_ANCHOR)) == 1
-    assert len(r.AtomsFor(anchored, ROLE_SUBJECT)) == 0
-    assert len(r.AtomsFor("unknown")) == 0
-    assert r.Unresolved()[0].annotation_id == wrong_name
-    assert r.Unresolved()[0].reason == "residue name GLY does not match ALA"
+    assert len(r.atoms_for(anchored, ROLE_ANCHOR)) == 1
+    assert len(r.atoms_for(anchored, ROLE_SUBJECT)) == 0
+    assert len(r.atoms_for("unknown")) == 0
+    assert r.unresolved()[0].annotation_id == wrong_name
+    assert r.unresolved()[0].reason == "residue name GLY does not match ALA"
 
 
 def test_strict_mode_raises_value_error():
     from vallis.chem.annotation import AnnotationSet, ResolveOptions, Target, resolve
 
     s = AnnotationSet()
-    _add(s, Target.Residue(_key(999)))
+    _add(s, Target.of_residue(_key(999)))
     options = ResolveOptions()
     options.strict = True
     with pytest.raises(ValueError, match="annotation a1 target 0: no residue A:999"):
@@ -138,11 +138,11 @@ def test_design_unit_positions_carry_component_tags():
     assert len(expected) == 1
     assert expected[0]
     s = AnnotationSet()
-    component_id = _add(s, Target.Component("ligand"))
+    component_id = _add(s, Target.of_component("ligand"))
     r = resolve(s, du)
     del du, s
     gc.collect()
-    positions = r.AtomsFor(component_id)
+    positions = r.atoms_for(component_id)
     assert {p.component for p in positions} == {"ligand"}
     assert [p.index for p in positions] == expected[0]
 
@@ -151,7 +151,7 @@ def _catalytic_cys3_set():
     from vallis.chem.annotation import AnnotationSet, SiteAnnotation
 
     s = AnnotationSet()
-    s.Add(SiteAnnotation.Catalytic(_key(3, name="CYS"), _atom_key(3, "SG")))
+    s.add(SiteAnnotation.catalytic(_key(3, name="CYS"), _atom_key(3, "SG")))
     return s
 
 
@@ -283,9 +283,9 @@ def test_mirror_rejects_ids_with_whitespace_and_keeps_the_old_mirror():
     mol = _read("1crn.pdb")
     mirror_to_atoms(mol, _catalytic_cys3_set())
     s = _catalytic_cys3_set()
-    site = SiteAnnotation.Catalytic(_key(3, name="CYS"), _atom_key(3, "SG"))
-    site.SetId("active site")
-    s.Add(site)
+    site = SiteAnnotation.catalytic(_key(3, name="CYS"), _atom_key(3, "SG"))
+    site.set_id("active site")
+    s.add(site)
     with pytest.raises(ValueError, match="annotation id 'active site' contains whitespace"):
         mirror_to_atoms(mol, s)
     assert mol.GetStringData(ANNOTATION_MIRROR_TAGS_TAG) == ANNOTATION_IDS_TAG
@@ -349,14 +349,14 @@ def test_interaction_hints_are_matched_by_key():
     _protein, _ligand, container, hints = _perceived_hints()
     assert len(hints) >= 2
     s = AnnotationSet()
-    s.Add(InteractionAnnotation.For(interaction_target(hints[0])))
+    s.add(InteractionAnnotation.for_target(interaction_target(hints[0])))
     found = annotations_for_hint(s, hints[0])
     assert [type(a) for a in found] == [InteractionAnnotation]
-    assert [a.GetId() for a in s.ForInteraction(hints[0])] == [found[0].GetId()]
-    assert find_hint_index(container, s.Get("a1")) == 0
-    hint = find_hint(container, s.Get("a1"))
+    assert [a.get_id() for a in s.for_interaction(hints[0])] == [found[0].get_id()]
+    assert find_hint_index(container, s.get("a1")) == 0
+    hint = find_hint(container, s.get("a1"))
     assert hint is not None
-    assert hint.GetInteractionType().GetName() == found[0].GetType()
+    assert hint.GetInteractionType().GetName() == found[0].get_type()
 
 
 def test_other_hints_and_unrelated_annotations_do_not_match():
@@ -374,12 +374,12 @@ def test_other_hints_and_unrelated_annotations_do_not_match():
     first = interaction_target(hints[0])
     other = next(h for h in hints[1:] if interaction_target(h) != first)
     s = AnnotationSet()
-    s.Add(InteractionAnnotation.For(first))
+    s.add(InteractionAnnotation.for_target(first))
     assert annotations_for_hint(s, other) == []
-    assert s.ForInteraction(other) == []
+    assert s.for_interaction(other) == []
 
     note = Annotation("note")
-    note.AddTarget(_target_atom(3, "SG"))
+    note.add_target(_target_atom(3, "SG"))
     assert find_hint_index(container, note) == -1
     assert find_hint(container, note) is None
 
@@ -387,7 +387,7 @@ def test_other_hints_and_unrelated_annotations_do_not_match():
 def _target_atom(number, atom_name):
     from vallis.chem.annotation import Target
 
-    return Target.Atom(_atom_key(number, atom_name))
+    return Target.of_atom(_atom_key(number, atom_name))
 
 
 def test_interaction_key_ignores_atom_order_within_a_side():
@@ -410,7 +410,7 @@ def test_interaction_key_ignores_atom_order_within_a_side():
     target.begin_atoms = AtomKeyVector(list(reversed(list(target.begin_atoms))))
     target.end_atoms = AtomKeyVector(list(reversed(list(target.end_atoms))))
     s = AnnotationSet()
-    s.Add(InteractionAnnotation.For(target))
+    s.add(InteractionAnnotation.for_target(target))
     assert len(annotations_for_hint(s, hint)) == 1
 
 
@@ -428,14 +428,36 @@ def test_find_hint_matches_only_the_subject_interaction():
     first = interaction_target(hints[0])
     other = next(i for i, h in enumerate(hints) if i > 0 and interaction_target(h) != first)
     # A scan over every INTERACTION target would return hint 0 through the context target.
-    annotation = InteractionAnnotation.For(interaction_target(hints[other]))
-    annotation.AddTarget(interaction_target(hints[0], ROLE_CONTEXT))
+    annotation = InteractionAnnotation.for_target(interaction_target(hints[other]))
+    annotation.add_target(interaction_target(hints[0], ROLE_CONTEXT))
     assert find_hint_index(container, annotation) == other
     found = find_hint(container, annotation)
     assert found is not None
     assert interaction_target(found) == interaction_target(hints[other])
 
     note = Annotation("note")
-    note.AddTarget(interaction_target(hints[0], ROLE_CONTEXT))
+    note.add_target(interaction_target(hints[0], ROLE_CONTEXT))
     assert find_hint_index(container, note) == -1
     assert find_hint(container, note) is None
+
+
+def test_interaction_target_role_argument():
+    from vallis.chem.annotation import (
+        ROLE_CONTEXT,
+        ROLE_PARTNER,
+        ROLE_SUBJECT,
+        Annotation,
+        interaction_target,
+    )
+
+    _protein, _ligand, _container, hints = _perceived_hints()
+    assert interaction_target(hints[0]).role == ROLE_SUBJECT
+    for role in (ROLE_PARTNER, ROLE_CONTEXT, "custom"):
+        target = interaction_target(hints[0], role)
+        assert target.role == role
+        assert target.interaction_type == hints[0].GetInteractionType().GetName()
+        note = Annotation("note")
+        note.add_target(target)
+        assert [t.role for t in note.get_targets()] == [role]
+    with pytest.raises(TypeError):
+        interaction_target(hints[0], 3)

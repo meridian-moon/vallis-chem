@@ -8,6 +8,7 @@ headers, so a rename that was planned but never made fails here.
 
 import csv
 import importlib
+import os
 import re
 import shutil
 import subprocess
@@ -15,6 +16,7 @@ import sys
 from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 from _openeye_headers import openeye_include_dir
@@ -57,6 +59,23 @@ def short_name(qualified: str) -> str:
     return re.split(r"::|\.", qualified)[-1]
 
 
+# A module global, looked up at call time, so tests can replace the lookup.
+_openeye_include_dir = openeye_include_dir
+
+
+def _skip_or_fail(reason: str) -> NoReturn:
+    """Skip the test, or fail it when ``VALLIS_CHEM_REQUIRE_API_INVENTORY=1``.
+
+    A run that must check the C++ destinations (CI, a release gate) sets the
+    variable so a missing tool cannot make the checks pass by not running.
+
+    :param reason: Why the inventory cannot run.
+    """
+    if os.environ.get("VALLIS_CHEM_REQUIRE_API_INVENTORY") == "1":
+        pytest.fail(reason)
+    pytest.skip(reason)
+
+
 @cache
 def inventory(include_root: Path, namespace: str, methods: bool = False) -> frozenset[str]:
     """Run ``api_inventory.py cpp`` and return the declared names.
@@ -66,16 +85,17 @@ def inventory(include_root: Path, namespace: str, methods: bool = False) -> froz
     :param methods: Also list public methods as ``Class::Method``.
     :returns: The ``name`` column of the inventory.
     """
-    openeye = openeye_include_dir()
-    if openeye is None:
-        pytest.skip("no OpenEye include directory (set OPENEYE_ROOT or configure build/debug)")
-    if shutil.which("clang++") is None:
-        pytest.skip("clang++ is not installed")
     if sys.platform == "win32":
         # clang++ on Windows parses against the MSVC STL, which rejects any
         # clang older than the one it was released with (STL1000). The
         # headers are the same on every platform and POSIX runs cover them.
+        # This precedes the require checks so Windows always skips.
         pytest.skip("the clang++ header inventory does not run against the MSVC STL")
+    openeye = _openeye_include_dir()
+    if openeye is None:
+        _skip_or_fail("no OpenEye include directory (set OPENEYE_ROOT or configure build/debug)")
+    if shutil.which("clang++") is None:
+        _skip_or_fail("clang++ is not installed")
     result = subprocess.run(
         [
             sys.executable,
@@ -109,7 +129,9 @@ def _operator_key(name: str, scope: str | None = None) -> tuple[str, str, str] |
     The inventory writes ``fingerprint::operator==(CountBatch, CountBatch)``
     with each type as spelled in the header, while the map writes
     ``operator==(fingerprint::CountBatch, fingerprint::CountBatch)``. Both
-    reduce to the same key once qualifiers are dropped from the arguments.
+    reduce to the same key once an unqualified argument type takes the
+    operator's namespace; a qualified one keeps its own qualifiers, so
+    ``a::Batch`` and ``b::Batch`` stay distinct.
 
     :param name: An inventory name or a map ``new`` value.
     :param scope: Namespace to use when ``name`` carries none, as in the map.
@@ -123,7 +145,7 @@ def _operator_key(name: str, scope: str | None = None) -> tuple[str, str, str] |
     if namespace is None:
         first = args[0]
         namespace = first.rpartition("::")[0] if scope is None else scope
-    types = ", ".join(a.rpartition("::")[2] for a in args)
+    types = ", ".join(a if "::" in a else f"{namespace}::{a}" for a in args)
     return namespace, match["op"], types
 
 
@@ -147,6 +169,7 @@ def test_removed_and_internal_names_are_not_public():
         assert short_name(row["new"]) not in public, row["new"]
 
 
+@pytest.mark.slow
 def test_cpp_destinations_exist():
     declared = inventory(INCLUDE_ROOT, "vallis::chem")
     rows = api_rows(language="C++", dispositions={"renamed", "internal"})
@@ -163,6 +186,7 @@ def test_cpp_destinations_exist():
 _QUALIFIED = re.compile(r"[A-Za-z_]\w*(?:::[A-Za-z_]\w*)+")
 
 
+@pytest.mark.slow
 def test_cpp_replacement_destinations_exist():
     declared = inventory(INCLUDE_ROOT, "vallis::chem", methods=True)
     rows = api_rows(language="C++", dispositions={"replaced"})
@@ -178,5 +202,34 @@ def test_cpp_replacement_destinations_exist():
 
 def test_arrow_headers_are_gone():
     assert not list(INCLUDE_ROOT.rglob("*arrow.h"))
-    assert not (INCLUDE_ROOT / "descriptor" / "arrow.h").exists()
-    assert not (INCLUDE_ROOT / "descriptor" / "atom_arrow.h").exists()
+
+
+def test_operator_key_keeps_argument_namespaces():
+    # Same operator namespace, argument types from different namespaces.
+    assert _operator_key("operator==(a::Batch, a::Batch)", scope="ns") != _operator_key(
+        "operator==(b::Batch, b::Batch)", scope="ns"
+    )
+    assert _operator_key("fingerprint::operator==(CountBatch, CountBatch)") == _operator_key(
+        "operator==(fingerprint::CountBatch, fingerprint::CountBatch)", scope="fingerprint"
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the inventory skips on Windows")
+def test_required_inventory_turns_a_skip_into_a_failure(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(sys.modules[__name__], "_openeye_include_dir", lambda: None)
+    monkeypatch.delenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", raising=False)
+    # A fresh argument keeps a cached result from an earlier test out of the way.
+    with pytest.raises(pytest.skip.Exception):
+        inventory(tmp_path / "plain", "ns")
+    monkeypatch.setenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", "1")
+    with pytest.raises(pytest.fail.Exception):
+        inventory(tmp_path / "required", "ns")
+
+
+def test_windows_skips_even_when_the_inventory_is_required(monkeypatch, tmp_path: Path):
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys.modules[__name__], "_openeye_include_dir", lambda: None)
+    monkeypatch.setenv("VALLIS_CHEM_REQUIRE_API_INVENTORY", "1")
+    # A fresh argument keeps a cached result from an earlier test out of the way.
+    with pytest.raises(pytest.skip.Exception):
+        inventory(tmp_path / "windows", "ns")

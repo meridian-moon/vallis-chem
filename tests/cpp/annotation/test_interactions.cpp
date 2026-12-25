@@ -8,6 +8,9 @@
 #include <oechem.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -162,4 +165,130 @@ TEST_F(Interactions, OnlyTheSubjectInteractionIsMatched) {
     note.AddTarget(interaction_target(*hints_[0], ROLE_CONTEXT));
     EXPECT_EQ(find_hint_index(*container_, note), -1);
     EXPECT_EQ(find_hint(*container_, note), nullptr);
+}
+
+TEST_F(Interactions, NonBlankAltLocHintTargetResolves) {
+    // Put one atom of the first hint in alternate location B and perceive again, so the hint's
+    // own key carries it, then name the hint with a target built by hand.
+    Target wanted = interaction_target(*hints_[0]);
+    ASSERT_FALSE(wanted.begin_atoms.empty());
+    const AtomKey blank = wanted.begin_atoms.front();
+    ASSERT_EQ(normalize_alt_loc(blank.alt_loc), ' ');
+    OEChem::OEGraphMol complex;
+    std::size_t moved = 0;
+    for (OEChem::OEGraphMol* part : {&protein_, &ligand_}) {
+        for (OESystem::OEIter<OEChem::OEAtomBase> atom = part->GetAtoms(); atom; ++atom) {
+            if (atom_key_of(*atom) == blank) {
+                OEChem::OEResidue residue = OEChem::OEAtomGetResidue(&*atom);
+                residue.SetAlternateLocation('B');
+                OEChem::OEAtomSetResidue(&*atom, residue);
+                ++moved;
+            }
+        }
+        OEChem::OEAddMols(complex, *part);
+    }
+    ASSERT_EQ(moved, 1u);
+    OEBio::OEInteractionHintContainer container(protein_, ligand_);
+    ASSERT_TRUE(OEBio::OEPerceiveInteractionHints(container));
+
+    wanted.begin_atoms.front().alt_loc = 'B';
+    AnnotationSet set;
+    const std::string id = set.Add(InteractionAnnotation::For(wanted));
+    const OEBio::OEInteractionHint* hint = find_hint(container, set.Get(id));
+    ASSERT_NE(hint, nullptr);
+    EXPECT_EQ(interaction_target(*hint), wanted);
+    EXPECT_GE(find_hint_index(container, set.Get(id)), 0);
+    ASSERT_EQ(annotations_for_hint(set, *hint).size(), 1u);
+    EXPECT_EQ(annotations_for_hint(set, *hint)[0].GetId(), id);
+    const Resolution resolution = resolve(set, complex);
+    EXPECT_TRUE(resolution.Unresolved().empty());
+    EXPECT_EQ(resolution.AtomsFor(id).size(), wanted.begin_atoms.size() + wanted.end_atoms.size());
+
+    // Hint keys compare the alternate location exactly.
+    wanted.begin_atoms.front().alt_loc = ' ';
+    EXPECT_EQ(find_hint(container, InteractionAnnotation::For(wanted)), nullptr);
+}
+
+TEST_F(Interactions, HintLookupComparesKeysAsTheKeysDo) {
+    // A null alternate location and insertion code are the blank ones.
+    Target t = interaction_target(*hints_[0]);
+    for (std::vector<AtomKey>* side : {&t.begin_atoms, &t.end_atoms}) {
+        for (AtomKey& key : *side) {
+            ASSERT_EQ(normalize_alt_loc(key.alt_loc), ' ');
+            ASSERT_EQ(normalize_insertion_code(key.residue.insertion_code), ' ');
+            key.alt_loc = '\0';
+            key.residue.insertion_code = '\0';
+        }
+    }
+    EXPECT_EQ(find_hint_index(*container_, InteractionAnnotation::For(t)), 0);
+    EXPECT_EQ(find_hint(*container_, InteractionAnnotation::For(t)), hints_[0]);
+
+    // An insertion code matches in either case.
+    const ResidueKey residue = t.begin_atoms.front().residue;
+    for (OEChem::OEGraphMol* part : {&protein_, &ligand_}) {
+        for (OESystem::OEIter<OEChem::OEAtomBase> atom = part->GetAtoms(); atom; ++atom) {
+            if (atom_key_of(*atom).residue == residue) {
+                OEChem::OEResidue changed = OEChem::OEAtomGetResidue(&*atom);
+                changed.SetInsertCode('A');
+                OEChem::OEAtomSetResidue(&*atom, changed);
+            }
+        }
+    }
+    OEBio::OEInteractionHintContainer container(protein_, ligand_);
+    ASSERT_TRUE(OEBio::OEPerceiveInteractionHints(container));
+    EXPECT_EQ(find_hint(container, InteractionAnnotation::For(t)), nullptr);
+    for (AtomKey& key : t.begin_atoms) {
+        key.residue.insertion_code = 'a';
+    }
+    EXPECT_NE(find_hint(container, InteractionAnnotation::For(t)), nullptr);
+}
+
+TEST_F(Interactions, MultiTargetPlainAnnotationResolvesEveryTarget) {
+    const Target first = interaction_target(*hints_[0]);
+    std::size_t other = 1;
+    while (other < hints_.size() && interaction_target(*hints_[other]) == first) {
+        ++other;
+    }
+    ASSERT_LT(other, hints_.size());
+    const Target second = interaction_target(*hints_[other]);
+    // The later hint comes first in the annotation: the container's order decides which hint is
+    // found, not the order of the targets.
+    Annotation note("note");
+    note.AddTarget(second);
+    note.AddTarget(first);
+    AnnotationSet set;
+    const std::string id = set.Add(note);
+
+    for (const std::size_t position : {std::size_t{0}, other}) {
+        const std::vector<Annotation> found = annotations_for_hint(set, *hints_[position]);
+        ASSERT_EQ(found.size(), 1u) << position;
+        EXPECT_EQ(found[0].GetId(), id);
+    }
+    EXPECT_EQ(find_hint_index(*container_, set.Get(id)), 0);
+    EXPECT_EQ(find_hint(*container_, set.Get(id)), hints_[0]);
+    Annotation only_second("note");
+    only_second.AddTarget(second);
+    EXPECT_EQ(find_hint_index(*container_, only_second), static_cast<int>(other));
+
+    OEChem::OEGraphMol complex;
+    OEChem::OEAddMols(complex, protein_);
+    OEChem::OEAddMols(complex, ligand_);
+    const Resolution resolution = resolve(set, complex);
+    EXPECT_TRUE(resolution.Unresolved().empty());
+    std::set<unsigned> expected;
+    for (OESystem::OEIter<OEChem::OEAtomBase> atom = complex.GetAtoms(); atom; ++atom) {
+        const AtomKey key = atom_key_of(*atom);
+        for (const Target* target : {&first, &second}) {
+            for (const std::vector<AtomKey>* side : {&target->begin_atoms, &target->end_atoms}) {
+                if (std::find(side->begin(), side->end(), key) != side->end()) {
+                    expected.insert(atom->GetIdx());
+                }
+            }
+        }
+    }
+    std::set<unsigned> resolved;
+    for (const AtomPosition& position : resolution.AtomsFor(id)) {
+        resolved.insert(position.index);
+    }
+    EXPECT_EQ(resolved, expected);
 }

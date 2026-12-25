@@ -70,29 +70,41 @@ namespace OESystem {
 // ============================================================================
 // OpenEye's Python bindings use SWIG runtime v4; our module uses v5.
 // Since the runtimes are separate, SWIG_TypeQuery cannot access OpenEye types.
-// We use Python isinstance for type safety and directly extract the void*
-// pointer from the SwigPyObject struct layout (stable across SWIG versions).
+// An OpenEye object is accepted only when it is an instance of the expected
+// Python class and the SWIG type record of its 'this' names a class in that
+// type's allowlist. Python class metadata cannot decide this on its own: the
+// module attribute can be rebound and __module__ and __name__ are assignable.
+// Only then is the void* read directly from the SwigPyObject struct, whose
+// leading fields are the same in both runtimes.
 //
 // This approach enables passing OpenEye objects between Python and C++ without
 // serialization. The macros below generate the boilerplate for each type.
 
 %{
-// Minimal SwigPyObject layout compatible across SWIG runtime versions.
-// The actual struct may have more fields, but ptr is always first after
-// PyObject_HEAD.
+// The leading fields of SwigPyObject. SWIG 4.5.1's runtime declares
+// {PyObject_HEAD; void *ptr; swig_type_info *ty; int own; PyObject *next; ...},
+// and OpenEye's v4 runtime has the same prefix (its type's __basicsize__ is 48:
+// the head, ptr, ty, own and next). Only these fields are read or written.
+struct _SwigTypeInfoCompat {
+    const char *name;  // mangled type name, the first field of swig_type_info
+};
+
 struct _SwigPyObjectCompat {
     PyObject_HEAD
     void *ptr;
+    const _SwigTypeInfoCompat *ty;
+    int own;
 };
 
 /// True when obj is a SWIG pointer object whose memory can be read through
 /// _SwigPyObjectCompat. Our own runtime's type is compared by identity. OpenEye
 /// creates one heap type per extension module and the stable ABI hides tp_name,
 /// so its types can only be recognised by shape: named "SwigPyObject", not
-/// garbage-collected, large enough, and derived directly from object. Every
-/// class a Python class statement or type() creates has Py_TPFLAGS_HAVE_GC, so
-/// Python code cannot forge such a type; the __base__ condition also refuses a
-/// Python subclass of a real SWIG pointer type. Any lookup failure rejects.
+/// garbage-collected, large enough to hold ptr, ty and own, and derived directly
+/// from object. Every class a Python class statement or type() creates has
+/// Py_TPFLAGS_HAVE_GC, so Python code cannot forge such a type; the __base__
+/// condition also refuses a Python subclass of a real SWIG pointer type. Any
+/// lookup failure rejects.
 static bool _vallis_is_swig_pointer(PyObject* obj) {
     PyTypeObject* type = Py_TYPE(obj);
     if (type == SwigPyObject_Type()) {
@@ -138,32 +150,84 @@ static bool _vallis_is_swig_pointer(PyObject* obj) {
     return base_is_object;
 }
 
+/// Check an OpenEye proxy's 'this' before its pointer is used. 'this' must be a
+/// SWIG pointer object, which a caller-overridden 'this' need not be (casting
+/// such an object to the SWIG layout would crash the interpreter), and its SWIG
+/// type must be one of swig_names, a NULL-terminated list of mangled names (a
+/// real OpenEye object of another class passes every Python-level check once a
+/// module attribute is rebound). With require_own, 'this' must also own its C++
+/// object: a shared or disowned instance belongs to someone else, so it must
+/// not be deleted or replaced. Sets a TypeError naming class_name and returns
+/// false when any check fails.
+static bool _vallis_check_swig_this(PyObject* thisAttr, const char* const* swig_names,
+                                    const char* class_name, bool require_own) {
+    if (!_vallis_is_swig_pointer(thisAttr)) {
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
+        return false;
+    }
+    const _SwigPyObjectCompat* swig_this = (const _SwigPyObjectCompat*)thisAttr;
+    const char* type_name = swig_this->ty ? swig_this->ty->name : NULL;
+    bool listed = false;
+    for (const char* const* name = swig_names; type_name && *name; ++name) {
+        if (strcmp(type_name, *name) == 0) {
+            listed = true;
+            break;
+        }
+    }
+    if (!listed) {
+        PyErr_Format(PyExc_TypeError, "OpenEye object's 'this' is not an %s (SWIG type %s)",
+                     class_name, type_name ? type_name : "unknown");
+        return false;
+    }
+    if (require_own && !swig_this->own) {
+        PyErr_Format(PyExc_TypeError,
+                     "OpenEye %s does not have ownership of its C++ object (a shared or "
+                     "disowned instance), so it cannot be replaced",
+                     class_name);
+        return false;
+    }
+    return true;
+}
+
 /// Read the C++ pointer out of an OpenEye proxy's 'this'. Returns NULL with no
 /// Python error when there is no 'this', and NULL with a TypeError set when
-/// 'this' is not a SWIG pointer object, which a caller-overridden 'this' can
-/// be; casting such an object to the SWIG layout would crash the interpreter.
-static void* _vallis_extract_swig_ptr(PyObject* obj) {
+/// _vallis_check_swig_this refuses 'this' for swig_names.
+static void* _vallis_extract_swig_ptr(PyObject* obj, const char* const* swig_names,
+                                      const char* class_name) {
     PyObject* thisAttr = PyObject_GetAttrString(obj, "this");
     if (!thisAttr) {
         PyErr_Clear();
         return NULL;
     }
-    if (!_vallis_is_swig_pointer(thisAttr)) {
-        Py_DECREF(thisAttr);
-        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
-        return NULL;
-    }
-    void* ptr = ((_SwigPyObjectCompat*)thisAttr)->ptr;
+    void* ptr = _vallis_check_swig_this(thisAttr, swig_names, class_name, false)
+                    ? ((_SwigPyObjectCompat*)thisAttr)->ptr
+                    : NULL;
     Py_DECREF(thisAttr);
     return ptr;
 }
 
 // ---- Type checker generator macro ----
-// Generates a cached isinstance checker for an OpenEye Python type.
-// TAG:    identifier suffix (e.g., oemolbase)
+// Generates a cached isinstance checker for an OpenEye Python type, and an
+// extractor that reads the object's pointer after checking its SWIG type.
+// TAG:    identifier suffix (e.g., oemolbase); defines _vallis_is_<TAG> and
+//         _vallis_extract_<TAG>
 // MODULE: Python module string (e.g., "openeye.oechem")
 // CLASS:  Python class name string (e.g., "OEMolBase")
-#define DEFINE_OE_TYPE_CHECKER(TAG, MODULE, CLASS) \
+// ...:    the allowlist, the SWIG mangled names whose pointers are accepted
+//
+// Each allowlist is the named class and every OpenEye proxy class derived from
+// it, in all of OpenEye's Python modules, as SWIG mangles their C++ names (the
+// "Proxy of C++ <name> class." docstrings in openeye/<module>.py, OpenEye
+// Toolkits 2026.1). The proxies of OEGraphMol, OEMol and OEQMol wrap
+// OEGraphMolWrapper, OEMolWrapper and OEQMolWrapper, so those are the names
+// their objects carry. A legitimate class missing from an allowlist raises
+// "is not an <CLASS> (SWIG type <name>)", which a failing test shows; it never
+// reaches the pointer cast. A class the module lacks matches nothing.
+//
+// The macro stays defined so that an including module can add a checker for a
+// type only it needs (fingerprint.i adds OEFingerPrint).
+#define DEFINE_OE_TYPE_CHECKER(TAG, MODULE, CLASS, ...) \
+    static const char* const _vallis_oe_##TAG##_swig_names[] = {__VA_ARGS__, NULL}; \
     static PyObject* _vallis_oe_##TAG##_type = NULL; \
     static bool _vallis_is_##TAG(PyObject* obj) { \
         if (!_vallis_oe_##TAG##_type) { \
@@ -172,69 +236,134 @@ static void* _vallis_extract_swig_ptr(PyObject* obj) {
                 _vallis_oe_##TAG##_type = PyObject_GetAttrString(mod, CLASS); \
                 Py_DECREF(mod); \
             } \
-            if (!_vallis_oe_##TAG##_type) return false; \
+            if (!_vallis_oe_##TAG##_type) { \
+                PyErr_Clear(); \
+                return false; \
+            } \
         } \
         return PyObject_IsInstance(obj, _vallis_oe_##TAG##_type) == 1; \
+    } \
+    static void* _vallis_extract_##TAG(PyObject* obj) { \
+        return _vallis_extract_swig_ptr(obj, _vallis_oe_##TAG##_swig_names, CLASS); \
     }
 
 // ---- Molecule types (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oemolbase,    "openeye.oechem", "OEMolBase")
-DEFINE_OE_TYPE_CHECKER(oemcmolbase,  "openeye.oechem", "OEMCMolBase")
-DEFINE_OE_TYPE_CHECKER(oemol,        "openeye.oechem", "OEMol")
-DEFINE_OE_TYPE_CHECKER(oegraphmol,   "openeye.oechem", "OEGraphMol")
-DEFINE_OE_TYPE_CHECKER(oeqmol,       "openeye.oechem", "OEQMol")
+// OEConfBase and OEQMolBase derive from OEMolBase.
+DEFINE_OE_TYPE_CHECKER(oemolbase,    "openeye.oechem", "OEMolBase",
+                       "_p_OEChem__OEMolBase", "_p_OEChem__OEMCMolBase",
+                       "_p_OEChem__OEQMolBase", "_p_OEChem__OEConfBase",
+                       "_p_OEGraphMolWrapper", "_p_OEMolWrapper", "_p_OEQMolWrapper")
+DEFINE_OE_TYPE_CHECKER(oemcmolbase,  "openeye.oechem", "OEMCMolBase",
+                       "_p_OEChem__OEMCMolBase", "_p_OEMolWrapper")
+DEFINE_OE_TYPE_CHECKER(oemol,        "openeye.oechem", "OEMol",       "_p_OEMolWrapper")
+DEFINE_OE_TYPE_CHECKER(oegraphmol,   "openeye.oechem", "OEGraphMol",  "_p_OEGraphMolWrapper")
+DEFINE_OE_TYPE_CHECKER(oeqmol,       "openeye.oechem", "OEQMol",      "_p_OEQMolWrapper")
 
 // ---- Atom / bond / conformer / residue (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeatombase,   "openeye.oechem", "OEAtomBase")
-DEFINE_OE_TYPE_CHECKER(oebondbase,   "openeye.oechem", "OEBondBase")
-DEFINE_OE_TYPE_CHECKER(oeconfbase,   "openeye.oechem", "OEConfBase")
-DEFINE_OE_TYPE_CHECKER(oeresidue,    "openeye.oechem", "OEResidue")
-DEFINE_OE_TYPE_CHECKER(oematchbase,  "openeye.oechem", "OEMatchBase")
+// OEAlignmentResult (openeye.oedepict) derives from OEMatchBase.
+DEFINE_OE_TYPE_CHECKER(oeatombase,   "openeye.oechem", "OEAtomBase",
+                       "_p_OEChem__OEAtomBase", "_p_OEChem__OEQAtomBase")
+DEFINE_OE_TYPE_CHECKER(oebondbase,   "openeye.oechem", "OEBondBase",
+                       "_p_OEChem__OEBondBase", "_p_OEChem__OEQBondBase")
+DEFINE_OE_TYPE_CHECKER(oeconfbase,   "openeye.oechem", "OEConfBase",  "_p_OEChem__OEConfBase")
+DEFINE_OE_TYPE_CHECKER(oeresidue,    "openeye.oechem", "OEResidue",   "_p_OEChem__OEResidue")
+DEFINE_OE_TYPE_CHECKER(oematchbase,  "openeye.oechem", "OEMatchBase",
+                       "_p_OEChem__OEMatchBase", "_p_OEChem__OEMatch",
+                       "_p_OEDepict__OEAlignmentResult")
 
 // ---- Molecule I/O (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oemolistream, "openeye.oechem", "oemolistream")
-DEFINE_OE_TYPE_CHECKER(oemolostream, "openeye.oechem", "oemolostream")
-DEFINE_OE_TYPE_CHECKER(oemoldatabase,"openeye.oechem", "OEMolDatabase")
+DEFINE_OE_TYPE_CHECKER(oemolistream, "openeye.oechem", "oemolistream", "_p_OEChem__oemolistream")
+DEFINE_OE_TYPE_CHECKER(oemolostream, "openeye.oechem", "oemolostream", "_p_OEChem__oemolostream")
+DEFINE_OE_TYPE_CHECKER(oemoldatabase,"openeye.oechem", "OEMolDatabase","_p_OEChem__OEMolDatabase")
 
 // ---- Reactions (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeunimolecularrxn, "openeye.oechem", "OEUniMolecularRxn")
+DEFINE_OE_TYPE_CHECKER(oeunimolecularrxn, "openeye.oechem", "OEUniMolecularRxn",
+                       "_p_OEChem__OEUniMolecularRxn")
 
 // ---- Platform streams (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeifstream,   "openeye.oechem", "oeifstream")
-DEFINE_OE_TYPE_CHECKER(oeofstream,   "openeye.oechem", "oeofstream")
-DEFINE_OE_TYPE_CHECKER(oeisstream,   "openeye.oechem", "oeisstream")
-DEFINE_OE_TYPE_CHECKER(oeosstream,   "openeye.oechem", "oeosstream")
+DEFINE_OE_TYPE_CHECKER(oeifstream,   "openeye.oechem", "oeifstream", "_p_OEPlatform__oeifstream")
+DEFINE_OE_TYPE_CHECKER(oeofstream,   "openeye.oechem", "oeofstream",
+                       "_p_OEPlatform__oeofstream", "_p_OEPlatform__oeiofstream")
+DEFINE_OE_TYPE_CHECKER(oeisstream,   "openeye.oechem", "oeisstream", "_p_OEPlatform__oeisstream")
+DEFINE_OE_TYPE_CHECKER(oeosstream,   "openeye.oechem", "oeosstream", "_p_OEPlatform__oeosstream")
 
 // ---- Records (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oerecord,     "openeye.oechem", "OERecord")
-DEFINE_OE_TYPE_CHECKER(oemolrecord,  "openeye.oechem", "OEMolRecord")
+// OpenEye wraps these from the OEDataFlow namespace.
+DEFINE_OE_TYPE_CHECKER(oerecord,     "openeye.oechem", "OERecord",
+                       "_p_OEDataFlow__OERecord", "_p_OEDataFlow__OEMolRecord")
+DEFINE_OE_TYPE_CHECKER(oemolrecord,  "openeye.oechem", "OEMolRecord", "_p_OEDataFlow__OEMolRecord")
 
 // ---- Bio / hierarchy (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oedesignunit, "openeye.oechem", "OEDesignUnit")
-DEFINE_OE_TYPE_CHECKER(oehierview,   "openeye.oechem", "OEHierView")
-DEFINE_OE_TYPE_CHECKER(oehierresidue,"openeye.oechem", "OEHierResidue")
-DEFINE_OE_TYPE_CHECKER(oehierfragment,"openeye.oechem","OEHierFragment")
-DEFINE_OE_TYPE_CHECKER(oehierchain,  "openeye.oechem", "OEHierChain")
-DEFINE_OE_TYPE_CHECKER(oeinteractionhint,          "openeye.oechem", "OEInteractionHint")
-DEFINE_OE_TYPE_CHECKER(oeinteractionhintcontainer, "openeye.oechem", "OEInteractionHintContainer")
+DEFINE_OE_TYPE_CHECKER(oedesignunit, "openeye.oechem", "OEDesignUnit", "_p_OEBio__OEDesignUnit")
+DEFINE_OE_TYPE_CHECKER(oehierview,   "openeye.oechem", "OEHierView",   "_p_OEBio__OEHierView")
+DEFINE_OE_TYPE_CHECKER(oehierresidue,"openeye.oechem", "OEHierResidue","_p_OEBio__OEHierResidue")
+DEFINE_OE_TYPE_CHECKER(oehierfragment,"openeye.oechem","OEHierFragment","_p_OEBio__OEHierFragment")
+DEFINE_OE_TYPE_CHECKER(oehierchain,  "openeye.oechem", "OEHierChain",  "_p_OEBio__OEHierChain")
+DEFINE_OE_TYPE_CHECKER(oeinteractionhint,          "openeye.oechem", "OEInteractionHint",
+                       "_p_OEBio__OEInteractionHint")
+DEFINE_OE_TYPE_CHECKER(oeinteractionhintcontainer, "openeye.oechem", "OEInteractionHintContainer",
+                       "_p_OEBio__OEInteractionHintContainer")
 
 // ---- Predicates (openeye.oechem) ----
-DEFINE_OE_TYPE_CHECKER(oeunaryatompred, "openeye.oechem", "OEUnaryAtomPred")
+// OEAndAtom, OEOrAtom, OENotAtom, PyAtomPredicate and Python subclasses are directors, whose
+// objects carry the base class's name.
+DEFINE_OE_TYPE_CHECKER(oeunaryatompred, "openeye.oechem", "OEUnaryAtomPred",
+                       "_p_OESystem__OEUnaryPredicateT_OEChem__OEAtomBase_t",
+                       "_p_OEBio__OEAtomMatchResidue", "_p_OEBio__OEHasAlternateLocation",
+                       "_p_OEBio__OEHasPDBAtomIndex", "_p_OEBio__OEHasSecondaryStructure",
+                       "_p_OEBio__OEIsAlphaCarbon", "_p_OEBio__OEIsBackboneAtom",
+                       "_p_OEBio__OEIsCTerminalAtom", "_p_OEBio__OEIsHetAtom",
+                       "_p_OEBio__OEIsNTerminalAtom", "_p_OEBio__OEIsNucleicAcidBase",
+                       "_p_OEBio__OEIsNucleicAcidPhosphate", "_p_OEBio__OEIsNucleicAcidSugar",
+                       "_p_OEBio__OEIsStandardAminoAcid", "_p_OEBio__OEIsStandardNucleicAcid",
+                       "_p_OEBio__OEIsWater", "_p_OEChem__OEAtomIsInAgent",
+                       "_p_OEChem__OEAtomIsInChain", "_p_OEChem__OEAtomIsInProduct",
+                       "_p_OEChem__OEAtomIsInReactant", "_p_OEChem__OEAtomIsInResidue",
+                       "_p_OEChem__OEAtomIsInRing", "_p_OEChem__OEHasAlphaBetaUnsat",
+                       "_p_OEChem__OEHasAnisou", "_p_OEChem__OEHasAtomName",
+                       "_p_OEChem__OEHasAtomStereoSpecified", "_p_OEChem__OEHasAtomicNum",
+                       "_p_OEChem__OEHasChainID", "_p_OEChem__OEHasFormalCharge",
+                       "_p_OEChem__OEHasFragmentNumber", "_p_OEChem__OEHasHvyDegree",
+                       "_p_OEChem__OEHasIdxT_OEChem__OEAtomBase_t", "_p_OEChem__OEHasMapIdx",
+                       "_p_OEChem__OEHasResidueNumber",
+                       "_p_OEChem__OEIdxSelectedT_OEChem__OEAtomBase_t",
+                       "_p_OEChem__OEIsAromaticAtom", "_p_OEChem__OEIsAtomHybridization",
+                       "_p_OEChem__OEIsBridgeHead", "_p_OEChem__OEIsCAlpha",
+                       "_p_OEChem__OEIsCarbon", "_p_OEChem__OEIsChiralAtom",
+                       "_p_OEChem__OEIsHalide", "_p_OEChem__OEIsHalogen", "_p_OEChem__OEIsHeavy",
+                       "_p_OEChem__OEIsHetero", "_p_OEChem__OEIsHydrogen",
+                       "_p_OEChem__OEIsInvertibleNitrogen",
+                       "_p_OEChem__OEIsMemberPtrT_OEChem__OEAtomBase_t", "_p_OEChem__OEIsMetal",
+                       "_p_OEChem__OEIsNitrogen", "_p_OEChem__OEIsNonRingAtomDoubleBondedToRing",
+                       "_p_OEChem__OEIsOxygen", "_p_OEChem__OEIsPhosphorus",
+                       "_p_OEChem__OEIsPolar", "_p_OEChem__OEIsPolarHydrogen",
+                       "_p_OEChem__OEIsRGroup", "_p_OEChem__OEIsSulfur",
+                       "_p_OEChem__OEIsTermHeavyAtom", "_p_OEChem__OEIsValidAtomValence",
+                       "_p_OEChem__OEIsValidMDLAtomValence",
+                       "_p_OEChem__OEMatchFuncT_OEChem__OEAtomBase_t", "_p_OEChem__OENthAtom",
+                       "_p_OEChem__OEPartPredTT_OEChem__OEAtomBase_t",
+                       "_p_OEProton__HasAdjTypeAtNeutralpH", "_p_OEProton__HaspKaRange",
+                       "_p_OEShape__OEIsColorAtomPred", "_p_OESpruce__OEIsModeledAtom",
+                       "_p_OESystem__OEIsFalseT_OEChem__OEAtomBase_t",
+                       "_p_OESystem__OEIsTrueT_OEChem__OEAtomBase_t",
+                       "_p_OESystem__OEUnaryFalseT_OEChem__OEAtomBase_t",
+                       "_p_OESystem__OEUnaryTrueT_OEChem__OEAtomBase_t")
 
 // ---- Grid (openeye.oegrid) ----
-DEFINE_OE_TYPE_CHECKER(oescalargrid, "openeye.oegrid", "OEScalarGrid")
-DEFINE_OE_TYPE_CHECKER(oeskewgrid, "openeye.oegrid", "OESkewGrid")
+DEFINE_OE_TYPE_CHECKER(oescalargrid, "openeye.oegrid", "OEScalarGrid", "_p_OESystem__OEScalarGrid")
+DEFINE_OE_TYPE_CHECKER(oeskewgrid, "openeye.oegrid", "OESkewGrid", "_p_OESystem__OESkewGrid")
 
 // ---- Docking (openeye.oedocking) ----
-DEFINE_OE_TYPE_CHECKER(oereceptor,   "openeye.oedocking", "OEReceptor")
-
-#undef DEFINE_OE_TYPE_CHECKER
+// OpenEye Toolkits 2026.1 has no OEReceptor class, so this checker never
+// matches; the name is SWIG's mangling of the C++ type the typemap names.
+DEFINE_OE_TYPE_CHECKER(oereceptor,   "openeye.oedocking", "OEReceptor", "_p_OEDocking__OEReceptor")
 
 // ---- OEScalarGrid return-type helper (zero-copy pointer swap) ----
-// OpenEye's SWIG mangled name for OEScalarGrid*. If a future OpenEye release
-// renames it, every grid read raises "is not an OEScalarGrid" and the grid
-// tests in tests/python/io/test_handoff.py fail.
-static const char* const _VALLIS_OE_SCALAR_GRID_SWIG_NAME = "_p_OESystem__OEScalarGrid";
+// The swap deletes the old pointer as an OEScalarGrid, so only that exact SWIG
+// type is accepted, not a derived class. If a future OpenEye release renames
+// it, every grid read raises "is not an OEScalarGrid" and the grid tests in
+// tests/python/io/test_handoff.py fail.
+static const char* const _VALLIS_OE_SCALAR_GRID_SWIG_NAMES[] = {"_p_OESystem__OEScalarGrid", NULL};
 
 static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
     if (!grid) {
@@ -259,32 +388,20 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
     }
     // Until the swap below, grid is ours and oe_grid is a separate new object,
     // so every failure releases both. The class is looked up on each call and
-    // can be replaced, so 'this' gets the same check as _vallis_extract_swig_ptr
-    // before the cast. The AttributeError from a missing 'this' stays set:
-    // returning NULL without an error surfaces as SystemError.
+    // can be replaced, by another class or by a factory that returns a shared
+    // instance, so 'this' must pass _vallis_check_swig_this, ownership included,
+    // before anything is deleted or replaced. The AttributeError from a missing
+    // 'this' stays set: returning NULL without an error surfaces as SystemError.
     PyObject* thisAttr = PyObject_GetAttrString(oe_grid, "this");
     if (!thisAttr) {
         Py_DECREF(oe_grid);
         delete grid;
         return NULL;
     }
-    if (!_vallis_is_swig_pointer(thisAttr)) {
+    if (!_vallis_check_swig_this(thisAttr, _VALLIS_OE_SCALAR_GRID_SWIG_NAMES, "OEScalarGrid", true)) {
         Py_DECREF(thisAttr);
         Py_DECREF(oe_grid);
         delete grid;
-        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
-        return NULL;
-    }
-    // Another real OpenEye class passes the check above, so the SWIG type
-    // record decides whether ptr is an OEScalarGrid. Every SWIG runtime puts
-    // ty right after ptr, and name is the first field of swig_type_info.
-    const swig_type_info* this_type = ((SwigPyObject*)thisAttr)->ty;
-    if (!this_type || !this_type->name ||
-        strcmp(this_type->name, _VALLIS_OE_SCALAR_GRID_SWIG_NAME) != 0) {
-        Py_DECREF(thisAttr);
-        Py_DECREF(oe_grid);
-        delete grid;
-        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not an OEScalarGrid");
         return NULL;
     }
     _SwigPyObjectCompat* swig_this = (_SwigPyObjectCompat*)thisAttr;
@@ -295,10 +412,11 @@ static PyObject* _vallis_wrap_as_oe_grid(OESystem::OEScalarGrid* grid) {
 }
 
 // ---- OEAtomBondSet return-type helper (zero-copy pointer swap) ----
-// OpenEye's SWIG mangled name for OEAtomBondSet*. If a future OpenEye release
-// renames it, every atom-bond-set return raises "is not an OEAtomBondSet" and
-// the atom-bond-set tests in tests/python/select/test_bindings.py fail.
-static const char* const _VALLIS_OE_ATOM_BOND_SET_SWIG_NAME = "_p_OEChem__OEAtomBondSet";
+// Exact, as for the grid: the swap deletes the old pointer as an
+// OEAtomBondSet. If a future OpenEye release renames it, every atom-bond-set
+// return raises "is not an OEAtomBondSet" and the atom-bond-set tests in
+// tests/python/select/test_bindings.py fail.
+static const char* const _VALLIS_OE_ATOM_BOND_SET_SWIG_NAMES[] = {"_p_OEChem__OEAtomBondSet", NULL};
 
 static PyObject* _vallis_wrap_as_oe_atombondset(OEChem::OEAtomBondSet* abset) {
     if (!abset) {
@@ -329,20 +447,11 @@ static PyObject* _vallis_wrap_as_oe_atombondset(OEChem::OEAtomBondSet* abset) {
         delete abset;
         return NULL;
     }
-    if (!_vallis_is_swig_pointer(thisAttr)) {
+    if (!_vallis_check_swig_this(thisAttr, _VALLIS_OE_ATOM_BOND_SET_SWIG_NAMES, "OEAtomBondSet",
+                                 true)) {
         Py_DECREF(thisAttr);
         Py_DECREF(oe_abset);
         delete abset;
-        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
-        return NULL;
-    }
-    const swig_type_info* this_type = ((SwigPyObject*)thisAttr)->ty;
-    if (!this_type || !this_type->name ||
-        strcmp(this_type->name, _VALLIS_OE_ATOM_BOND_SET_SWIG_NAME) != 0) {
-        Py_DECREF(thisAttr);
-        Py_DECREF(oe_abset);
-        delete abset;
-        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not an OEAtomBondSet");
         return NULL;
     }
     _SwigPyObjectCompat* swig_this = (_SwigPyObjectCompat*)thisAttr;
@@ -366,7 +475,7 @@ static PyObject* _vallis_wrap_as_oe_atombondset(OEChem::OEAtomBondSet* abset) {
 #include <string>
 
 // OpenEye's SWIG mangled name for OESkewGrid*; see
-// _VALLIS_OE_SCALAR_GRID_SWIG_NAME. A rename makes every grid return raise
+// _VALLIS_OE_SCALAR_GRID_SWIG_NAMES. A rename makes every grid return raise
 // "is not an OESkewGrid" and fails tests/python/grid/test_grid_wrapper.py.
 static const char* const _VALLIS_OE_SKEW_GRID_SWIG_NAME = "_p_OESystem__OESkewGrid";
 
@@ -557,15 +666,16 @@ static PyObject* _vallis_wrap_as_oe_skew_grid(OESystem::OESkewGrid* grid) {
 
 // Generate const-ref and non-const-ref typemaps for a cross-runtime OpenEye type.
 // CPP_TYPE: fully qualified C++ type (e.g., OEChem::OEMolBase)
-// CHECKER:  isinstance checker function name
+// TAG:      the DEFINE_OE_TYPE_CHECKER tag whose isinstance checker and extractor
+//           the typemaps call (e.g., oemolbase)
 // ERR_MSG:  error message on type mismatch
-%define OE_CROSS_RUNTIME_REF_TYPEMAPS(CPP_TYPE, CHECKER, ERR_MSG)
+%define OE_CROSS_RUNTIME_REF_TYPEMAPS(CPP_TYPE, TAG, ERR_MSG)
 
 %typemap(in) const CPP_TYPE& (void *argp = 0, int res = 0) {
     res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
     if (!SWIG_IsOK(res)) {
-        if (CHECKER($input)) {
-            argp = _vallis_extract_swig_ptr($input);
+        if (_vallis_is_##TAG($input)) {
+            argp = _vallis_extract_##TAG($input);
             if (argp) res = SWIG_OK;
             else if (PyErr_Occurred()) SWIG_fail;
         }
@@ -582,14 +692,14 @@ static PyObject* _vallis_wrap_as_oe_skew_grid(OESystem::OESkewGrid* grid) {
 %typemap(typecheck, precedence=10) const CPP_TYPE& {
     void *vptr = 0;
     int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
-    $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
+    $1 = SWIG_IsOK(res) ? 1 : _vallis_is_##TAG($input) ? 1 : 0;
 }
 
 %typemap(in) CPP_TYPE& (void *argp = 0, int res = 0) {
     res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
     if (!SWIG_IsOK(res)) {
-        if (CHECKER($input)) {
-            argp = _vallis_extract_swig_ptr($input);
+        if (_vallis_is_##TAG($input)) {
+            argp = _vallis_extract_##TAG($input);
             if (argp) res = SWIG_OK;
             else if (PyErr_Occurred()) SWIG_fail;
         }
@@ -606,13 +716,13 @@ static PyObject* _vallis_wrap_as_oe_skew_grid(OESystem::OESkewGrid* grid) {
 %typemap(typecheck, precedence=10) CPP_TYPE& {
     void *vptr = 0;
     int res = SWIG_ConvertPtr($input, &vptr, $descriptor, SWIG_POINTER_NO_NULL);
-    $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
+    $1 = SWIG_IsOK(res) ? 1 : _vallis_is_##TAG($input) ? 1 : 0;
 }
 
 %enddef
 
 // Generate nullable-pointer typemaps (accepts None) for a cross-runtime type.
-%define OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(CPP_TYPE, CHECKER, ERR_MSG)
+%define OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(CPP_TYPE, TAG, ERR_MSG)
 
 %typemap(in) const CPP_TYPE* (void *argp = 0, int res = 0) {
     if ($input == Py_None) {
@@ -620,8 +730,8 @@ static PyObject* _vallis_wrap_as_oe_skew_grid(OESystem::OESkewGrid* grid) {
     } else {
         res = SWIG_ConvertPtr($input, &argp, $descriptor, 0);
         if (!SWIG_IsOK(res)) {
-            if (CHECKER($input)) {
-                argp = _vallis_extract_swig_ptr($input);
+            if (_vallis_is_##TAG($input)) {
+                argp = _vallis_extract_##TAG($input);
                 if (argp) res = SWIG_OK;
                 else if (PyErr_Occurred()) SWIG_fail;
             }
@@ -639,7 +749,7 @@ static PyObject* _vallis_wrap_as_oe_skew_grid(OESystem::OESkewGrid* grid) {
     } else {
         void *vptr = 0;
         int res = SWIG_ConvertPtr($input, &vptr, $descriptor, 0);
-        $1 = SWIG_IsOK(res) ? 1 : CHECKER($input) ? 1 : 0;
+        $1 = SWIG_IsOK(res) ? 1 : _vallis_is_##TAG($input) ? 1 : 0;
     }
 }
 
@@ -653,49 +763,49 @@ static PyObject* _vallis_wrap_as_oe_skew_grid(OESystem::OESkewGrid* grid) {
 // These are inert until a wrapped function signature uses the type.
 
 // ---- Molecule hierarchy (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolBase,    _vallis_is_oemolbase,    "Expected OEMolBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMCMolBase,  _vallis_is_oemcmolbase,  "Expected OEMCMolBase-derived object (OEMCMolBase or OEMol).")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMol,        _vallis_is_oemol,        "Expected OEMol object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEGraphMol,   _vallis_is_oegraphmol,   "Expected OEGraphMol object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEQMol,       _vallis_is_oeqmol,       "Expected OEQMol object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolBase,    oemolbase,    "Expected OEMolBase-derived object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMCMolBase,  oemcmolbase,  "Expected OEMCMolBase-derived object (OEMCMolBase or OEMol).")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMol,        oemol,        "Expected OEMol object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEGraphMol,   oegraphmol,   "Expected OEGraphMol object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEQMol,       oeqmol,       "Expected OEQMol object.")
 
 // ---- Atom / bond / conformer / residue / match (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEAtomBase,   _vallis_is_oeatombase,   "Expected OEAtomBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEBondBase,   _vallis_is_oebondbase,   "Expected OEBondBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEConfBase,   _vallis_is_oeconfbase,   "Expected OEConfBase-derived object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEResidue,    _vallis_is_oeresidue,    "Expected OEResidue object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMatchBase,  _vallis_is_oematchbase,  "Expected OEMatchBase-derived object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEAtomBase,   oeatombase,   "Expected OEAtomBase-derived object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEBondBase,   oebondbase,   "Expected OEBondBase-derived object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEConfBase,   oeconfbase,   "Expected OEConfBase-derived object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEResidue,    oeresidue,    "Expected OEResidue object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMatchBase,  oematchbase,  "Expected OEMatchBase-derived object.")
 
 // ---- Molecule I/O (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolistream,  _vallis_is_oemolistream, "Expected oemolistream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolostream,  _vallis_is_oemolostream, "Expected oemolostream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolDatabase, _vallis_is_oemoldatabase,"Expected OEMolDatabase object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolistream,  oemolistream, "Expected oemolistream object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::oemolostream,  oemolostream, "Expected oemolostream object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEMolDatabase, oemoldatabase,"Expected OEMolDatabase object.")
 
 // ---- Reactions (OEChem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEUniMolecularRxn, _vallis_is_oeunimolecularrxn, "Expected OEUniMolecularRxn object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEChem::OEUniMolecularRxn, oeunimolecularrxn, "Expected OEUniMolecularRxn object.")
 
 // ---- Platform streams (OEPlatform) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeifstream, _vallis_is_oeifstream, "Expected oeifstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeofstream, _vallis_is_oeofstream, "Expected oeofstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeisstream, _vallis_is_oeisstream, "Expected oeisstream object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeosstream, _vallis_is_oeosstream, "Expected oeosstream object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeifstream, oeifstream, "Expected oeifstream object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeofstream, oeofstream, "Expected oeofstream object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeisstream, oeisstream, "Expected oeisstream object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEPlatform::oeosstream, oeosstream, "Expected oeosstream object.")
 
 // ---- Records (OESystem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OERecord,    _vallis_is_oerecord,    "Expected OERecord object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEMolRecord, _vallis_is_oemolrecord, "Expected OEMolRecord object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OERecord,    oerecord,    "Expected OERecord object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEMolRecord, oemolrecord, "Expected OEMolRecord object.")
 
 // ---- Bio / hierarchy (OEBio) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEDesignUnit,   _vallis_is_oedesignunit, "Expected OEDesignUnit object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierView,     _vallis_is_oehierview,   "Expected OEHierView object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierResidue,  _vallis_is_oehierresidue,"Expected OEHierResidue object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierFragment,  _vallis_is_oehierfragment,"Expected OEHierFragment object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierChain,    _vallis_is_oehierchain,  "Expected OEHierChain object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHint,          _vallis_is_oeinteractionhint,          "Expected OEInteractionHint object.")
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHintContainer, _vallis_is_oeinteractionhintcontainer, "Expected OEInteractionHintContainer object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEDesignUnit,   oedesignunit, "Expected OEDesignUnit object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierView,     oehierview,   "Expected OEHierView object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierResidue,  oehierresidue,"Expected OEHierResidue object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierFragment,  oehierfragment,"Expected OEHierFragment object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEHierChain,    oehierchain,  "Expected OEHierChain object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHint,          oeinteractionhint,          "Expected OEInteractionHint object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEBio::OEInteractionHintContainer, oeinteractionhintcontainer, "Expected OEInteractionHintContainer object.")
 
 // ---- Grid (OESystem) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEScalarGrid, _vallis_is_oescalargrid, "Expected OEScalarGrid-derived object.")
-OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, _vallis_is_oescalargrid, "Expected OEScalarGrid or None.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEScalarGrid, oescalargrid, "Expected OEScalarGrid-derived object.")
+OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, oescalargrid, "Expected OEScalarGrid or None.")
 
 // OEScalarGrid return-type typemap (wraps C++ grid as native openeye.oegrid object)
 %typemap(out) OESystem::OEScalarGrid* {
@@ -710,8 +820,8 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, _vallis_is_oescal
     if (!$result) SWIG_fail;
 }
 
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OESkewGrid, _vallis_is_oeskewgrid, "Expected OESkewGrid-derived object.")
-OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OESkewGrid, _vallis_is_oeskewgrid, "Expected OESkewGrid or None.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OESkewGrid, oeskewgrid, "Expected OESkewGrid-derived object.")
+OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OESkewGrid, oeskewgrid, "Expected OESkewGrid or None.")
 
 // OESkewGrid return-type typemap (copies a heap C++ grid into a native
 // openeye.oegrid object and deletes the C++ grid)
@@ -723,10 +833,10 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OESkewGrid, _vallis_is_oeskewgr
 // ---- Predicates (OESystem) ----
 // An optional atom mask, such as the mask parameter of vallis-bio's density
 // scores.
-OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, _vallis_is_oeunaryatompred, "Expected OEUnaryAtomPred or None for mask parameter.")
+OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, oeunaryatompred, "Expected OEUnaryAtomPred or None for mask parameter.")
 // A required atom predicate, such as the component predicates of io's
 // MaestroDesignUnitReader.
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, _vallis_is_oeunaryatompred, "Expected OEUnaryAtomPred object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, oeunaryatompred, "Expected OEUnaryAtomPred object.")
 
 // ---- Docking (OEDocking) ----
-OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, _vallis_is_oereceptor, "Expected OEReceptor object.")
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, oereceptor, "Expected OEReceptor object.")

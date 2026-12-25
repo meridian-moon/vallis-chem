@@ -12,6 +12,8 @@
 
 #include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <oechem.h>
 
@@ -21,25 +23,38 @@ class Selection;
 class Select;
 
 /**
- * @brief Identifies a unique residue position in a molecular structure.
+ * @brief Identifies a residue, or every residue that fits a pattern.
  *
- * A Selector combines residue name, number, chain ID, and insert code
- * to uniquely identify a residue. The string format is "NAME:NUMBER:ICODE:CHAIN",
- * e.g., "ALA:123: :A".
+ * A Selector combines residue name, number, chain ID, and insert code. The
+ * string format is "NAME:NUMBER:ICODE:CHAIN", e.g., "ALA:123: :A".
+ *
+ * An empty field is a wildcard in Matches(): ":300::" matches residue 300 of
+ * every chain, and ":::A" every residue of chain A. One space in NAME means that
+ * the residue has no name, one space in ICODE no insertion code, and one space in
+ * CHAIN a blank chain ID. The same holds for a Selector built in code: one whose
+ * name, chain, or insert_code is empty, such as the chain and name of a
+ * default-constructed Selector, matches any value of that field.
+ *
+ * Equality, order, and hashing compare the fields as they are, so ":300::"
+ * equals only ":300::".
  *
  * @code
  * auto sel = Selector::FromString("ALA:123: :A");
  * std::cout << sel.ToString() << "\n";  // "ALA:123: :A"
+ *
+ * // Every residue numbered 123
+ * Selector::FromString(":123::").Matches(sel);  // true
  *
  * // Extract from an atom
  * auto sel2 = Selector::FromAtom(atom);
  * @endcode
  */
 struct Selector {
-    std::string name;        ///< Residue name (e.g., "ALA", "GLY")
-    int residue_number;      ///< Residue sequence number
-    std::string chain;       ///< Chain identifier (e.g., "A", "B")
-    std::string insert_code; ///< PDB insertion code (default " ")
+    std::string name;                ///< Residue name (e.g., "ALA", "GLY"; " " when blank)
+    int residue_number;              ///< Residue sequence number
+    std::string chain;               ///< Chain identifier (e.g., "A", "AB"; " " when blank)
+    std::string insert_code;         ///< PDB insertion code (default " ")
+    bool any_residue_number = false; ///< Match any number; residue_number is then ignored
 
     Selector() : residue_number(0), insert_code(" ") {}
 
@@ -58,6 +73,11 @@ struct Selector {
 
     /**
      * @brief Create a Selector from an OEResidue.
+     *
+     * The chain is OEChem's extended chain ID, trimmed, or one space when it is
+     * blank. A blank name is one space too; any other name and the insertion code
+     * are kept as read.
+     *
      * @param res The residue to extract info from.
      * @return Selector for the residue.
      */
@@ -65,6 +85,13 @@ struct Selector {
 
     /**
      * @brief Parse a Selector from string format "NAME:NUMBER:ICODE:CHAIN".
+     *
+     * The text must have exactly four fields; each is trimmed of spaces and tabs.
+     * An empty field is a wildcard, and an empty NUMBER sets any_residue_number.
+     * A NAME, ICODE, or CHAIN of nothing but spaces and tabs is not empty: it
+     * becomes one space, for a residue without a name, no insertion code, or a
+     * blank chain.
+     *
      * @param selector_str The selector string to parse.
      * @return Parsed Selector.
      * @throws SelectionError if the format is invalid.
@@ -73,11 +100,25 @@ struct Selector {
 
     /**
      * @brief Convert to string format "NAME:NUMBER:ICODE:CHAIN".
-     * @return String representation.
+     * @return String representation, with an empty field for each wildcard.
      */
     [[nodiscard]] std::string ToString() const;
 
-    /// @brief Comparison by (chain, residue_number, insert_code, name).
+    /**
+     * @brief Test whether a residue fits this Selector, wildcards applied.
+     *
+     * An empty name, insert_code, or chain of this Selector matches any value,
+     * and any_residue_number matches any number. Names are compared trimmed, so a
+     * name of one space matches a blank name and nothing else. The other fields,
+     * and the case of every field, must agree exactly.
+     *
+     * @param residue An exact residue, as FromAtom() gives. Its empty fields and
+     *     its any_residue_number have no special meaning.
+     * @return true if the residue matches.
+     */
+    [[nodiscard]] bool Matches(const Selector& residue) const;
+
+    /// @brief Comparison by (chain, residue_number, any_residue_number, insert_code, name).
     bool operator<(const Selector& other) const;
     bool operator>(const Selector& other) const;
     bool operator<=(const Selector& other) const;
@@ -90,7 +131,8 @@ struct Selector {
  * @brief Predicate that matches atoms belonging to specific residues.
  *
  * Accepts a selector string (comma/semicolon/newline-separated) or a set
- * of Selector objects. Compatible with OpenEye's predicate interface.
+ * of Selector objects. An atom matches when any of them Matches() its residue,
+ * so wildcards apply. Compatible with OpenEye's predicate interface.
  *
  * @code
  * ResidueSelector sel("ALA:123: :A,GLY:124: :A");
@@ -133,7 +175,8 @@ public:
     [[nodiscard]] OESystem::OEUnaryFunction<OEChem::OEAtomBase, bool>* CreateCopy() const override;
 
 private:
-    std::set<Selector> selectors_;
+    std::set<Selector> exact_;        ///< Selectors without a wildcard, names trimmed or " ".
+    std::vector<Selector> wildcards_; ///< Selectors with a wildcard.
 };
 
 // ============================================================================
@@ -143,7 +186,12 @@ private:
 /**
  * @brief Parse a selector string into a set of Selector objects.
  *
- * Splits on comma, semicolon, ampersand, tab, and newline delimiters.
+ * Splits on comma, semicolon, ampersand, tab, and newline delimiters. Whitespace
+ * before a selector and carriage returns after it are dropped. Spaces after it
+ * belong to its CHAIN field, so "ALA:1: : ,GLY:2: :A" keeps the blank chain. A
+ * blank name cannot be written here: " :300::" is read as ":300::", whose name is
+ * a wildcard. Build the set from Selector objects to select residues without a
+ * name.
  *
  * @param selector_str String containing one or more selectors.
  * @return Set of parsed Selector objects.
