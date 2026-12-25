@@ -2019,7 +2019,13 @@ in each of these places, all of which a new module must be added to:
   skips generated modules.
 - `.gitignore`: the generated `python/vallis/chem/_<module>.py`.
 - Tests: `add_subdirectory(<module>)` in `tests/cpp/CMakeLists.txt` with a
-  `tests/cpp/<module>/CMakeLists.txt`, and `tests/python/<module>/`.
+  `tests/cpp/<module>/CMakeLists.txt`, `tests/python/<module>/`, and the module
+  list in `tests/python/health/test_extension_layout.py`.
+- The wheel checks: the module list in `scripts/check_wheel.py` and the import
+  line in `.github/workflows/build-wheels.yml`.
+- The documentation site: `PYTHON_MODULES` in `docs/site/conf.py`, a page
+  `docs/site/python/<module>.rst`, and its entries in `docs/site/index.rst` and
+  `docs/site/python/index.rst`.
 - Optionally, `scripts/lint_cpp.sh`'s `lint_dirs` and the `.clang-tidy` `HeaderFilterRegex`, to lint its C++.
 
 ## License

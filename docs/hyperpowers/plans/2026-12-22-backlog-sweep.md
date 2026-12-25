@@ -1305,7 +1305,7 @@ Correction (2026-12-24), decision 4 (Breaking renames ship as 0.5.0), Task 48: t
 - `CHANGELOG.md`: this branch's entries from Tasks 32 to 47 go into the 0.7.0 section, under its headings and its introduction; `main`'s wording stands for the entries of Tasks 1 to 31; there is no 0.5.0 (unreleased) section left.
 - `BACKLOG.md`: every entry this plan resolved is gone, every entry `main` added since 1678db5 stays (they are for a later plan), and B12 is deleted. Step 3 therefore checks for B4, B5, B62, the entries this branch added, and `main`'s newer entries.
 - No version bump: every file `vrzn.toml` lists says 0.7.0.
-- Decision 34 (SDK withholds unreachable detail headers): the withheld list is computed again for the merged tree and for the headers vallis-bio's `main` (bf263cf) includes, which now cover `detail/sequence/*.h` and `geometry/neighbor_grid.h`.
+- Decision 34 (SDK withholds unreachable detail headers): the withheld list is computed again for the merged tree and for the headers vallis-bio's `main` (bf263cf) includes, which now cover `detail/sequence/*.h` and `geometry/neighbor_grid.h`. It holds 15 headers, `grid/detail/map_io_helpers.h` being the new one.
 - Decision 37 (Docs site lives in `docs/site/`): the site gets Python pages for `desalt`, `geometry`, `grid` and `hierarchy`, like those of the other modules, and the new C++ headers are in the C++ API.
 - Step 4 commits: the merge, then the follow-up changes. No `chore: bump version` commit.
 

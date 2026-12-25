@@ -45,7 +45,8 @@ outside the grid's nodes gets ``default_value``:
    values = grid.interpolate_density_batch(density, [x, y, z], 1)
 
 The periodic functions wrap the point into the unit cell whose edges you pass.
-Each edge must be a whole number of node intervals.
+Each edge must be a whole number of node intervals, either the axis's node count
+or one less.
 
 Errors
 ------
