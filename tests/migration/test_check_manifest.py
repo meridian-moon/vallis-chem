@@ -722,6 +722,33 @@ def test_fingerprint_disposition_covers_both_baselines(tmp_path: Path) -> None:
         assert prefix not in result.stdout
 
 
+def test_mmpa_disposition_covers_the_baselines(tmp_path: Path) -> None:
+    # Through stage 0 no row is due, so an empty results directory checks only
+    # the manifest's shape: every baseline test has exactly one valid row and
+    # every row names a baseline test.
+    results = tmp_path / "results"
+    results.mkdir()
+    result = run_check(
+        [
+            "--baseline",
+            "docs/migration/baseline-oemmpa.tsv",
+            "--baseline",
+            "docs/migration/baseline-vallis-chem-mmpa-base.tsv",
+            "--disposition",
+            "docs/migration/disposition-mmpa.tsv",
+            "--repo",
+            "chem",
+            "--through-stage",
+            "0",
+            "--results",
+            str(results),
+        ]
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    for prefix in ("undisposed:", "duplicate:", "unknown:", "invalid:"):
+        assert prefix not in result.stdout
+
+
 # Hand-written expectations, one or more per rename rule family, so a change
 # to the generator that drifts from the API map shows up here rather than being
 # confirmed by results synthesized from the disposition itself.
