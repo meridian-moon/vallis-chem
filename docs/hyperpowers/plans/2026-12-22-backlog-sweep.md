@@ -1354,6 +1354,8 @@ Correction (2026-12-24), Task 49: Step 2's test fails with unmodified code when 
 
 Correction (2026-12-24), Task 50: vallis-bio's `main` already requires `vallis-chem==0.7.0`, has adapted to the renamed annotation methods and is at 0.5.0, which is not published. Steps 1, 2 and 4 are dropped: no new requirement, no version bump. The task is to build vallis-bio `backlog-sweep` against the merged vallis-chem 0.7.0 with its withheld headers left out of the SDK, run both of vallis-bio's suites, check the SWIG output for warnings 302 and 314 (a renamed name that clashes is dropped), and commit only what a failure makes necessary, with a line under 0.5.0 in vallis-bio's `CHANGELOG.md` when users see it.
 
+Correction (2026-12-24), Task 50: `main` moved again after Task 48: 72d4be5 merges `maestro-port` (the Maestro reader and writer in `io`), still at 0.7.0. The task starts with Step 0 in the vallis-chem worktree: merge `main` into `backlog-sweep` again and bring what Task 48 covered up to date for the new files: the withheld header list, the docs site (a page or section for `vallis.chem.io.maestro`), and the lists that name modules, headers or `.i` files. vallis-bio is then built against that tree. vallis-bio's `README.md` table of moved maptitude headers says that `vallis/chem/grid/detail/map_io_helpers.h` is not in the SDK.
+
 ## Stage 12: Release gate
 
 ### Task 51: Gate: release vallis-chem 0.5.0 and vallis-bio 0.4.0
