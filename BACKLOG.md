@@ -1,7 +1,5 @@
 # Backlog
 
-- Exercise vallis-bio's cached `libvallis_bio` resolving `libvallis_chem` when the two cache keys differ (unconfirmed on macOS); vallis-chem's own alias-cache load path is covered by `tests/python/test_runtime_alias_cache.py`. A failure needs a vallis-chem patch release
-- vallis-bio's `scripts/check_wheel.py` (about line 154) still prints a multi-line configparser error from `entry_points.txt` over several lines; vallis-chem now collapses it to one line (backlog round 2, Task 6). Make the same change in vallis-bio, as agreed when the entry was opened
 - Windows Arrow build (fingerprint integration, Tasks 4 and 5): the Windows Arrow build and the Windows paths in `src/io/table.cpp` (the `_WIN32` branches) have not yet been run by anyone; the wheel workflow's Windows job will be the first to run them
 - A multi-config generator builds Arrow in the configuration being built (`cmake --build --config`), which `vallis-arrow-options.txt` does not record, so a prefix filled by a Debug build would be reused for Release (fingerprint integration, Task 4)
 - CI runs no C++ tests: the wheel jobs build with `VALLIS_CHEM_BUILD_TESTS=OFF` (`pyproject.toml`) and never call ctest, so `tests/cpp` runs only on developer machines. The one exception is the check that `libvallis_chem` exports no Arrow symbols, which the Linux wheel job runs on the installed wheel
