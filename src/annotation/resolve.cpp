@@ -1,9 +1,9 @@
 #include "vallis/chem/annotation/resolve.h"
 
-#include "residue_codes.h"
 #include "resolve_components.h"
 #include "vallis/chem/annotation/annotation_set.h"
 #include "vallis/chem/annotation/kinds.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 
 #include <oebio.h>
 #include <oechem.h>
@@ -19,6 +19,8 @@
 #include <vector>
 
 namespace vallis::chem::annotation {
+
+using vallis::chem::detail::sequence::one_letter_code;
 
 namespace {
 

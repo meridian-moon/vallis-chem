@@ -36,6 +36,18 @@ using namespace vallis::chem::annotation;
 %include "std_vector.i"
 %include "std_pair.i"
 
+// annotation shares libvallis_chem's version, so the macros come from the
+// one header that defines it rather than from a second copy here. It precedes
+// the %import below, which reads it too: SWIG reads a file once, and a file
+// first read under %import wraps nothing here.
+%include "vallis/chem/io/version.h"
+
+// ResidueKey, SameName, normalize_insertion_code and residue_order belong to
+// the hierarchy extension, which alone wraps them. The import comes after the
+// library files above, for the same reason, and before %exception, because
+// hierarchy.i installs its own.
+%import "hierarchy.i"
+
 // ============================================================================
 // Exception handling
 // ============================================================================
@@ -58,13 +70,6 @@ using namespace vallis::chem::annotation;
 }
 
 // ============================================================================
-// Version macros
-// ============================================================================
-// annotation shares libvallis_chem's version, so the macros come from the
-// one header that defines it rather than from a second copy here.
-%include "vallis/chem/io/version.h"
-
-// ============================================================================
 // Wrapped API
 // ============================================================================
 // Struct members are returned by value, not as views into a parent that Python
@@ -84,7 +89,7 @@ using namespace vallis::chem::annotation;
 ANNOTATION_RETURN_COPY(vallis::chem::annotation::Point3)
 ANNOTATION_RETURN_COPY(vallis::chem::annotation::Value)
 ANNOTATION_RETURN_COPY(vallis::chem::annotation::Blob)
-ANNOTATION_RETURN_COPY(vallis::chem::annotation::ResidueKey)
+ANNOTATION_RETURN_COPY(vallis::chem::hierarchy::ResidueKey)
 ANNOTATION_RETURN_COPY(vallis::chem::annotation::AtomKey)
 ANNOTATION_RETURN_COPY(vallis::chem::annotation::Target)
 ANNOTATION_RETURN_COPY(vallis::chem::annotation::Provenance)
@@ -176,7 +181,7 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Value>)
 // ============================================================================
 %template(StringVector) std::vector<std::string>;
 %template(ReferenceVector) std::vector<vallis::chem::annotation::Reference>;
-%template(ResidueKeyVector) std::vector<vallis::chem::annotation::ResidueKey>;
+%template(ResidueKeyVector) std::vector<vallis::chem::hierarchy::ResidueKey>;
 %template(AtomKeyVector) std::vector<vallis::chem::annotation::AtomKey>;
 %template(TargetVector) std::vector<vallis::chem::annotation::Target>;
 %template(AnnotationVector) std::vector<vallis::chem::annotation::Annotation>;
@@ -189,7 +194,6 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::Target>)
 // The hash specializations are for C++ containers; the ordering operators have
 // no Python spelling SWIG can wrap.
 %ignore std::hash;
-%ignore vallis::chem::annotation::ResidueKey::operator<;
 %ignore vallis::chem::annotation::AtomKey::operator<;
 
 // In snake_case these factories would share a name with a field of Target, and
@@ -426,9 +430,9 @@ ANNOTATION_RETURN_COPY(std::vector<vallis::chem::annotation::ConstructResidue>)
 %template(SequenceMapVector) std::vector<vallis::chem::annotation::SequenceMap>;
 
 // sequence_map_from_pairs takes a list of (int, ResidueKey) tuples.
-%template(PositionResiduePair) std::pair<int, vallis::chem::annotation::ResidueKey>;
+%template(PositionResiduePair) std::pair<int, vallis::chem::hierarchy::ResidueKey>;
 %template(PositionResiduePairVector)
-    std::vector<std::pair<int, vallis::chem::annotation::ResidueKey>>;
+    std::vector<std::pair<int, vallis::chem::hierarchy::ResidueKey>>;
 
 %ignore vallis::chem::annotation::SequenceMap::SequenceMap(SequenceMap&&);
 %ignore vallis::chem::annotation::SequenceMap::operator=;

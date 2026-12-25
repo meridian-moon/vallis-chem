@@ -1,11 +1,13 @@
 #include "vallis/chem/annotation/sequence.h"
 
-#include "residue_codes.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace vallis::chem::annotation {
+
+using vallis::chem::detail::sequence::one_letter_code;
 
 namespace {
 

@@ -20,7 +20,10 @@ check = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = check
 SPEC.loader.exec_module(check)
 
-MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
+MODULES = [
+    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
+    "desalt", "geometry", "hierarchy",
+]  # fmt: skip
 COMPLETE = [
     "vallis/chem/__init__.py", "vallis/chem/_openeye_runtime.py", "vallis/chem/py.typed",
     "vallis/chem/_build.py", "vallis/chem/_build_info.py",
@@ -36,7 +39,7 @@ COMPLETE = [
     *(f"vallis/chem/_sdk/swig/{module}.i" for module in MODULES),
     "vallis/chem/_sdk/swig/sequence_in.i", "vallis/chem/_sdk/swig/storage_buffer.i",
     "vallis/chem/_sdk/swig/arrow_in.i", "vallis/chem/_sdk/swig/build_in.i",
-    "vallis/chem/_sdk/swig/common_in.i",
+    "vallis/chem/_sdk/swig/common_in.i", "vallis/chem/_sdk/swig/std_optional.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"
@@ -78,6 +81,38 @@ def test_manifest_requires_the_select_extension_binary(tmp_path):
     assert check.check_manifest(make(tmp_path, MAC, files)) == [
         "missing: vallis/chem/_select_ext.*"
     ]
+
+
+@pytest.mark.parametrize(
+    ("missing", "pattern"),
+    [
+        ("grid/__init__.py", "grid/__init__.py"), ("_grid.py", "_grid.py"),
+        ("_grid_ext.abi3.so", "_grid_ext.*"), ("_sdk/swig/grid.i", "_sdk/swig/grid.i"),
+        ("_sdk/include/vallis/chem/grid/map_io.h", "_sdk/include/vallis/chem/grid/map_io.h"),
+    ],
+)  # fmt: skip
+def test_manifest_requires_grid_files(tmp_path, missing, pattern):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
+
+
+@pytest.mark.parametrize(
+    ("missing", "pattern"),
+    [
+        ("desalt/__init__.py", "desalt/__init__.py"), ("_desalt.py", "_desalt.py"),
+        ("_desalt_ext.abi3.so", "_desalt_ext.*"),
+        ("_sdk/swig/desalt.i", "_sdk/swig/desalt.i"),
+        (
+            "_sdk/include/vallis/chem/desalt/desalter.h",
+            "_sdk/include/vallis/chem/desalt/desalter.h",
+        ),
+    ],
+)  # fmt: skip
+def test_manifest_requires_desalt_files(tmp_path, missing, pattern):
+    files = [f for f in COMPLETE if f != f"vallis/chem/{missing}"]
+    assert len(files) == len(COMPLETE) - 1
+    assert check.check_manifest(make(tmp_path, MAC, files)) == [f"missing: vallis/chem/{pattern}"]
 
 
 def test_sdk_headers_cover_the_include_tree():

@@ -165,6 +165,10 @@ def parse(selection: str) -> Selection:
 def parse_selector_set(selector_str: str) -> Any:
     """Parse a selector string into a set of :class:`Selector` objects.
 
+    Spaces before a selector are dropped, so a blank name cannot be written
+    here: ``" :300::"`` matches any name. Use a set of :class:`Selector` objects
+    to select residues without a name.
+
     :param selector_str: One or more selectors, separated by commas,
         semicolons, ampersands, tabs or newlines.
     :returns: The parsed selectors.
@@ -325,7 +329,8 @@ class ResidueSelector(_AtomPredicateAdapter):
 
     :param selectors: Selector strings in ``NAME:NUMBER:ICODE:CHAIN`` format,
         separated by commas, semicolons, tabs or newlines, or a set of
-        :class:`Selector` objects.
+        :class:`Selector` objects. An empty field matches anything, so
+        ``:300::`` is residue 300 of every chain.
     :raises ValueError: When a selector string is malformed.
 
     Example::

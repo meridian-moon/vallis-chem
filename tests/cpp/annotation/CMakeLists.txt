@@ -1,6 +1,5 @@
 add_executable(vallis_chem_annotation_tests
     test_align.cpp
-    test_aligner.cpp
     test_annotation.cpp
     test_annotation_set.cpp
     test_attach.cpp
@@ -17,7 +16,6 @@ add_executable(vallis_chem_annotation_tests
     test_motifs.cpp
     test_query.cpp
     test_registry.cpp
-    test_residue_codes.cpp
     test_resolve.cpp
     test_sequence_map.cpp
     test_target.cpp

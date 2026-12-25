@@ -1,10 +1,10 @@
 #include "vallis/chem/annotation/header.h"
 
 #include "construct.h"
-#include "residue_codes.h"
 #include "vallis/chem/annotation/annotation_set.h"
 #include "vallis/chem/annotation/kinds.h"
 #include "vallis/chem/annotation/sequence.h"
+#include "vallis/chem/detail/sequence/residue_codes.h"
 #include "vallis/chem/io/structure/oemol_bridge.h"
 
 #include <oechem.h>
@@ -21,6 +21,9 @@
 #include <vector>
 
 namespace vallis::chem::annotation {
+
+using vallis::chem::detail::sequence::nucleotide_code;
+using vallis::chem::detail::sequence::one_letter_code;
 
 namespace {
 

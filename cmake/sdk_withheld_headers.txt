@@ -9,6 +9,7 @@ vallis/chem/descriptor/detail/input_normalization.h
 vallis/chem/descriptor/detail/kallisto_data.h
 vallis/chem/descriptor/detail/rdkit_stereogenicity.h
 vallis/chem/descriptor/detail/stereo.h
+vallis/chem/grid/detail/map_io_helpers.h
 vallis/chem/select/detail/glob_match.h
 vallis/chem/select/detail/predicates/atom_property_predicates.h
 vallis/chem/select/detail/predicates/atom_type_predicates.h

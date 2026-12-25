@@ -1,9 +1,28 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.7.0
+
+vallis-chem 0.7.0 adds the `hierarchy` and `geometry` modules, wildcards in
+residue selectors and batches of unfolded count fingerprints, gives
+`vallis.chem.annotation`'s Python methods snake_case names, and fixes defects in
+annotation, io, select, the batch builders and the ring descriptors, which could
+hang on a large cage. Some changes break callers; they are listed under Breaking.
 
 ### Breaking
 
+- `annotation.align_sequences` and `annotation.align_to_reference` raise
+  `ValueError` (`std::invalid_argument`) for a negative gap cost, which they
+  used to accept.
+- The neighbor grid moved out of health (C++). The header
+  `vallis/chem/health/detail/neighbor_grid.h` is
+  `vallis/chem/geometry/neighbor_grid.h`, and
+  `vallis::chem::health::geometry::NeighborGrid` is
+  `vallis::chem::geometry::NeighborGrid`, with no alias.
+- `annotation::ResidueKey` is now an alias of `hierarchy::ResidueKey`, declared
+  in `vallis/chem/hierarchy/residue_key.h` with `residue_order`, `SameName` and
+  `normalize_insertion_code`; `vallis/chem/annotation/target.h` still provides
+  all four names. A C++ forward declaration of
+  `struct vallis::chem::annotation::ResidueKey` no longer compiles.
 - The `io::ReadStatus` enumerators `Ok`, `EndOfStream` and `RecordError` are
   now `OK`, `END_OF_STREAM` and `RECORD_ERROR` (C++ only).
 - `io::oechem::ReaderConfig::num_threads` and `WriterConfig::num_threads`
@@ -65,13 +84,31 @@
     `from_annotation` instead of `FromAnnotation`. Rename it in every class
     registered outside vallis-chem; `typed`, iteration and the queries raise
     `AttributeError` for a class that still has only the old name.
-- The SDK in the wheel (`vallis.chem.get_include()`) no longer holds 14 internal
+- `select::Selector` holds OEChem's extended chain id, trimmed, where it used to
+  hold the first character, so chains `AA` and `AB` are no longer one chain `A`.
+  `Selector::ToString`, `str_selector_set` and `get_selector_string` write the
+  full chain id. Text saved from a structure with longer chain ids by an earlier
+  version no longer matches it. One-character chains are unchanged and a blank
+  chain is still one space. The selection language's `chain` keyword still
+  compares one character.
+- An empty field of a `select::Selector` is a wildcard for `ResidueSelector`,
+  which used to look for a field that is empty. This includes a `Selector`
+  built in code with an empty name, chain or insertion code, such as the chain
+  of a default-constructed one; use one space for a blank name, a blank chain or
+  no insertion code. `ResidueSelector` also compares residue names without the
+  spaces around them. `Selector` equality, order and hashing stay exact.
+- The `select::Selector` of a residue with a blank name holds one space as its
+  name, where it used to hold the name as read, so its text starts with a space
+  (` :1: :A`). `Selector::FromString` reads a name field of nothing but spaces
+  the same way. In a list, spaces before a selector are dropped, so a blank name
+  cannot be written there.
+- The SDK in the wheel (`vallis.chem.get_include()`) no longer holds 15 internal
   headers that nothing else in it includes:
   `descriptor/detail/{input_normalization,kallisto_data,rdkit_stereogenicity,stereo}.h`,
-  `select/detail/{glob_match,spatial_index}.h` and the eight in
-  `select/detail/predicates/`. C++ code that includes one of them no longer
-  compiles against the SDK. The `detail/` headers that public headers, the `.i`
-  files or vallis-bio include are still there.
+  `grid/detail/map_io_helpers.h`, `select/detail/{glob_match,spatial_index}.h`
+  and the eight in `select/detail/predicates/`. C++ code that includes one of
+  them no longer compiles against the SDK. The `detail/` headers that public
+  headers, the `.i` files or vallis-bio include are still there.
 
 ### Added
 
@@ -84,6 +121,31 @@
   and `kallisto_bond_batch` take a `BuildOptions`, so a list build can set
   `on_error`, `threads` and `chunk_size`. The one-argument forms are
   unchanged.
+- Wildcards in residue selectors: `Selector::FromString` reads an empty field as
+  matching anything, so `:300::` is residue 300 of every chain and `:::A` is
+  chain A. `Selector::Matches` (`matches` in Python) applies them to a residue,
+  and `Selector::any_residue_number` marks an empty number.
+- The `hierarchy` module: `vallis::chem::hierarchy` in C++ (headers under
+  `include/vallis/chem/hierarchy/`, umbrella `vallis/chem/hierarchy.h`) and
+  `vallis.chem.hierarchy` in Python (the extension `_hierarchy_ext`).
+  - `ResidueKey` names a residue by chain, number and insertion code, and
+    `ResidueTable` groups a molecule's atoms into residues, looked up by key,
+    chain and atom name. The table holds no reference to the molecule.
+  - `select_residues` returns the residues of a table that a `select::Selector`,
+    or any of a set of them, matches, and `selector_of` gives the selector of a
+    `ResidueKey`.
+  - `residues_near` returns the residues within a radius of given atoms, with
+    `NearOptions` for hydrogens and for the residues of the query itself. It
+    throws `std::invalid_argument` (`ValueError` in Python) for a molecule
+    without coordinates.
+- The `geometry` module: `geometry::NeighborGrid`, a uniform grid over a set of
+  points for neighbor search, in C++ (`vallis/chem/geometry.h`) and as
+  `vallis.chem.geometry.NeighborGrid` in Python (the extension
+  `_geometry_ext`).
+- The wheel's SDK ships `geometry.i`, `hierarchy.i`, `common_in.i` (exception
+  handling shared by the fingerprint, descriptor and similarity interfaces) and
+  `std_optional.i`, which converts `std::optional` to a value or `None` in a
+  SWIG interface.
 - Unfolded count batches: `fingerprint.CountBatch.from_reader` and
   `from_molecules` take `unfolded=True`, and C++ `CountBatch::FromReader` a
   `CountForm`, to build rows equal to `morgan_sparse_count` and
@@ -106,6 +168,18 @@
 
 ### Changed
 
+- `residue_order` (`vallis.chem.annotation.residue_order`, also in
+  `vallis.chem.hierarchy`) returns a tuple such as `(52, 1)` in Python. It used
+  to return an opaque SWIG pointer that leaked.
+- Annotation reads the residue variant names `HSD`, `HSE` and `HSP` as
+  histidine, `AS4` as aspartate and `GL4` as glutamate, where their one-letter
+  code used to be `X`. A MODRES record still wins over a variant name. A
+  component with one of these names now counts as part of the protein chain by
+  its name alone.
+- The sequence aligner behind `annotation.align_sequences`,
+  `align_to_reference` and `annotate_from_header` moved into an internal library
+  and keeps about 2 bytes per (reference + 1) x (construct + 1) cell, where it
+  kept 12.
 - `vallis.chem.health.view.show_3d` shows every alternate location the molecule
   holds and draws findings on each, where it used to warn that atoms outside
   conformer `A` were not drawn. The `view` extra now needs cnotebook 5.3 or
@@ -148,6 +222,8 @@
 
 ### Fixed
 
+- `parse_selector_set` keeps a blank chain (`ALA:1: : `) wherever the selector
+  stands in the list. It used to trim the space away and raise an error.
 - `descriptor.RDKitSource` and `descriptor.MordredSource` no longer hang on a
   large cage such as a fullerene (CHEMBL439119, for example, stalled every batch
   that reached it). The ring search behind the
@@ -255,7 +331,6 @@
   (`_chem_comp_atom`) starts with a null `comp_id`, which `to_json` in mmCIF
   format writes for a residue named `.`, `?` or `''`. OEChem's reader used to
   crash the process on such text.
-
 - `fingerprint.Batch.from_reader` and its siblings take `source` and
   `generator` by keyword as well as by position. `threads` or `chunk_size`
   above 2**64 - 1 raises a `ValueError` naming the argument instead of SWIG's
@@ -293,6 +368,95 @@
   `std::call_once`, so concurrent first selections on separate molecules no
   longer rely on OpenEye's tag registry being thread-safe. A `tsan` CMake
   preset builds the C++ tests under ThreadSanitizer.
+
+## 0.6.0
+
+vallis-chem 0.6.0 adds the `desalt` module, imported from oedesalt 0.1.3
+(commit 2cd4f51) without its history. The change is additive for vallis-chem's
+own callers: no existing name, header or behavior changes.
+
+### Added: desalt
+
+- `vallis::chem::desalt` in C++ (headers under `include/vallis/chem/desalt/`,
+  umbrella `vallis/chem/desalt.h`) and `vallis.chem.desalt` in Python (the SWIG
+  extension `_desalt_ext`, interface `desalt.i`). `Desalter` removes the
+  disconnected components of a molecule that are salts or, on request,
+  solvents, with patterns compiled into the library or read from files.
+- oedesalt's matching rules and pattern sets are unchanged.
+- New C++ functions `bundled_salt_patterns` and `bundled_solvent_patterns`
+  return the compiled-in sets, so that one of them can be combined with your own
+  pattern file.
+- The wheel's SDK ships desalt's headers and `desalt.i`. The wheel ships no
+  `.smarts` files.
+
+### Changes for oedesalt callers
+
+- Python: `import oedesalt` becomes `from vallis.chem import desalt`.
+- `OEDesaltError` is `DesaltError`, in Python and in C++.
+  `PatternFileError` and `InvalidPatternError` keep their names.
+- There is no `desalt.__version__` or `__version_info__`; use
+  `vallis.chem.__version__`. In C++ the `OEDESALT_VERSION_*` macros are gone, and
+  the module shares `VALLIS_CHEM_VERSION_*`.
+- C++: namespace `OEDESALT` is `vallis::chem::desalt`; the headers are
+  `vallis/chem/desalt.h`, `vallis/chem/desalt/desalter.h` and
+  `vallis/chem/desalt/error.h`; the code is part of the shared
+  `libvallis_chem`, which needs C++20, in place of a static library.
+- A file argument that is not a `str`, `bytes` or `os.PathLike` raises
+  `TypeError`. oedesalt converted it with `str()`.
+- A pattern file path with an embedded NUL raises `PatternFileError`. oedesalt
+  read the file named before the NUL.
+- A pattern file path that names a directory raises `PatternFileError`. oedesalt
+  could open it, read no patterns and strip nothing.
+- oedesalt installed `data/salts.smarts` and `data/solvents.smarts`; the wheel
+  does not. To extend a bundled set from Python, copy its file from
+  `src/desalt/data/` in the source repository.
+
+### Fixed
+
+- When several components of a molecule survive, its SD and generic data appear
+  on the result as often as on the input. oedesalt repeated each entry once for
+  every surviving component.
+- For an `OEMol`, the result includes the SD and generic data of the active
+  conformer, after the molecule's own. OEChem stores the SD data it reads into an
+  `OEMol` there, and oedesalt dropped it. Data on other conformers is not
+  included.
+
+### Build and test
+
+- The wheel manifest check (`scripts/check_wheel.py manifest`) now requires
+  desalt's files, among them `_desalt_ext`, `_desalt.py`, `desalt/__init__.py`,
+  `_sdk/include/vallis/chem/desalt/desalter.h` and `_sdk/swig/desalt.i`.
+- `scripts/generate_desalt_patterns.py` writes the C++ source that embeds the
+  pattern files. The generated file is committed, and a test compares it with
+  the generator's output.
+
+## 0.5.0
+
+vallis-chem 0.5.0 adds the `grid` module, imported from maptitude 0.6.5
+(commit f21800c) without its history. The change is additive: no existing
+name, header or behavior changes.
+
+### Added: grid
+
+- `vallis::chem::grid` in C++ (headers under `include/vallis/chem/grid/`,
+  umbrella `vallis/chem/grid.h`) and `vallis.chem.grid` in Python (the SWIG
+  extension `_grid_ext`, interface `grid.i`). It reads and writes CCP4 and MRC
+  density maps as `OESkewGrid` objects with their ORIGIN and symmetry records,
+  interpolates density (plain and periodic, single and batch), combines and
+  scales maps, and parses symmetry operators.
+- maptitude's numerical behavior is preserved, and its pinned test values moved
+  with their tests unchanged.
+- The wheel's SDK ships grid's headers and `grid.i`, so downstream libraries
+  can `%import "grid.i"`.
+
+### Build and test
+
+- gemmi is now a test-only dependency: the `dev` extra and the CI wheel-test
+  installs carry it, for the grid tests that compare against gemmi. The
+  runtime dependencies do not change.
+- The wheel manifest check (`scripts/check_wheel.py manifest`) now requires
+  grid's files: `_grid_ext`, `_grid.py`, `grid/__init__.py`,
+  `_sdk/include/vallis/chem/grid/map_io.h` and `_sdk/swig/grid.i`.
 
 ## 0.4.0
 
@@ -337,7 +501,7 @@ is no compatibility shim for the old names or for `import oefp`.
 - C++ follows one convention in every module: classes and methods PascalCase,
   free functions snake_case, constants and enumerators CAPITAL_SNAKE_CASE.
   Python methods are snake_case, except in `annotation`, whose Python methods
-  keep their C++ names in this release and become snake_case in 0.5.0.
+  keep their C++ names in this release and become snake_case in the release after 0.5.0.
 - The library is compiled as C++20 (Arrow 23 and later need it).
 
 ### Breaking: oefp names

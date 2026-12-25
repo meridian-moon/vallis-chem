@@ -122,7 +122,6 @@ from vallis.chem._annotation import (
     ReferenceSequenceVector,
     ReferenceVector,
     RegionAnnotation,
-    ResidueKey,
     ResidueKeyVector,
     Resolution,
     ResolveOptions,
@@ -131,7 +130,6 @@ from vallis.chem._annotation import (
     RunType_MATCH,
     RunType_REFERENCE_ONLY,
     RunVector,
-    SameName,
     SegmentAnnotation,
     SequenceMap,
     SequenceMapVector,
@@ -178,13 +176,13 @@ from vallis.chem._annotation import (
     prosite_to_regex,
     read_json,
     residue_key_of,
-    residue_order,
     resolve,
     sequence_map_from_pairs,
     set_annotations,
     to_json,
     write_json,
 )
+from vallis.chem._hierarchy import ResidueKey, SameName, residue_order
 from vallis.chem.annotation._typed import KIND_CLASSES, register_kind_class, typed
 from vallis.chem.annotation._values import from_value, to_value
 

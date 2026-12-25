@@ -1,0 +1,89 @@
+/// Tier 2 pins for GridOps functions.
+///
+/// src/GridOps.cpp had 25% function coverage (three of four functions
+/// untested) before this task. These pins make Task 12's error-handling
+/// additions verifiable.
+#include <gtest/gtest.h>
+
+#include <memory>
+
+#include "vallis/chem/grid/grid_ops.h"
+
+#include "fixtures.h"
+#include "grid_summary.h"
+#include "pin_values.h"
+
+using namespace vallis::chem::grid;
+using namespace vallis::chem::grid::test;
+
+TEST(GridOpsCharacterizationTest, ScaleMap) {
+    OESystem::OESkewGrid grid = MakeRampGrid(2.0, 0.5);
+    scale_map(grid, 1.5);
+
+    const GridSummary s = Summarize(grid);
+    ExpectPinned(s.sum, pins::GRIDOPS_SCALE_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_SCALE_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_SCALE_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_SCALE_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_SCALE_INDEX_MOMENT);
+}
+
+TEST(GridOpsCharacterizationTest, CombineAdd) {
+    const OESystem::OESkewGrid lhs = MakeRampGrid(2.0, 0.5);
+    const OESystem::OESkewGrid rhs = MakeUniformGrid(10.0f, 2.0, 0.5);
+
+    std::unique_ptr<OESystem::OESkewGrid> result(combine_maps(lhs, rhs, MapOp::ADD));
+    ASSERT_NE(result, nullptr);
+
+    const GridSummary s = Summarize(*result);
+    ExpectPinned(s.sum, pins::GRIDOPS_ADD_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_ADD_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_ADD_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_ADD_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_ADD_INDEX_MOMENT);
+}
+
+TEST(GridOpsCharacterizationTest, CombineSubtract) {
+    const OESystem::OESkewGrid lhs = MakeRampGrid(2.0, 0.5);
+    const OESystem::OESkewGrid rhs = MakeUniformGrid(10.0f, 2.0, 0.5);
+
+    std::unique_ptr<OESystem::OESkewGrid> result(combine_maps(lhs, rhs, MapOp::SUBTRACT));
+    ASSERT_NE(result, nullptr);
+
+    const GridSummary s = Summarize(*result);
+    ExpectPinned(s.sum, pins::GRIDOPS_SUBTRACT_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_SUBTRACT_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_SUBTRACT_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_SUBTRACT_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_SUBTRACT_INDEX_MOMENT);
+}
+
+TEST(GridOpsCharacterizationTest, CombineMin) {
+    const OESystem::OESkewGrid lhs = MakeRampGrid(2.0, 0.5);
+    const OESystem::OESkewGrid rhs = MakeUniformGrid(50.0f, 2.0, 0.5);
+
+    std::unique_ptr<OESystem::OESkewGrid> result(combine_maps(lhs, rhs, MapOp::MIN));
+    ASSERT_NE(result, nullptr);
+
+    const GridSummary s = Summarize(*result);
+    ExpectPinned(s.sum, pins::GRIDOPS_MIN_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_MIN_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_MIN_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_MIN_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_MIN_INDEX_MOMENT);
+}
+
+TEST(GridOpsCharacterizationTest, CombineMax) {
+    const OESystem::OESkewGrid lhs = MakeRampGrid(2.0, 0.5);
+    const OESystem::OESkewGrid rhs = MakeUniformGrid(-50.0f, 2.0, 0.5);
+
+    std::unique_ptr<OESystem::OESkewGrid> result(combine_maps(lhs, rhs, MapOp::MAX));
+    ASSERT_NE(result, nullptr);
+
+    const GridSummary s = Summarize(*result);
+    ExpectPinned(s.sum, pins::GRIDOPS_MAX_SUM);
+    ExpectPinned(s.sum_sq, pins::GRIDOPS_MAX_SUM_SQ);
+    ExpectPinned(s.min, pins::GRIDOPS_MAX_MIN);
+    ExpectPinned(s.max, pins::GRIDOPS_MAX_MAX);
+    ExpectPinned(s.index_moment, pins::GRIDOPS_MAX_INDEX_MOMENT);
+}

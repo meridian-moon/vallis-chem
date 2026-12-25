@@ -146,16 +146,20 @@ Example::
     sele.to_canonical()  # normalized form, for comparison
 "
 %feature("docstring") vallis::chem::select::Selector "
-Identifies one residue by name, number, chain and insertion code.
+Identifies a residue by name, number, chain and insertion code, or every
+residue that fits a pattern.
 
-As text it reads ``NAME:NUMBER:ICODE:CHAIN``, with a space for a blank
-insertion code.
+As text it reads ``NAME:NUMBER:ICODE:CHAIN``. An empty field is a wildcard in
+``matches`` and :class:`ResidueSelector`: ``:300::`` is residue 300 of every
+chain. One space stands for a blank name, insertion code or chain. Equality,
+order and hashing compare the fields as they are.
 
 Example::
 
     selector = Selector.from_string('ALA:123: :A')
     selector.residue_number  # 123
     selector.to_string()  # 'ALA:123: :A'
+    Selector.from_string(':::A').matches(selector)  # True
 "
 
 %include "vallis/chem/select/predicate.h"
@@ -239,6 +243,8 @@ def __str__(self):
     return self.to_string()
 
 def __hash__(self):
-    return hash((self.name, self.residue_number, self.chain, self.insert_code))
+    return hash(
+        (self.name, self.residue_number, self.any_residue_number, self.chain, self.insert_code)
+    )
 %}
 }

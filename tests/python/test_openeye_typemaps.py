@@ -7,6 +7,8 @@ happen before an extension caches the class it checks against, and a crash
 shows up as a non-zero exit status instead of taking pytest down with it.
 """
 
+import importlib
+import re
 import subprocess
 import sys
 import textwrap
@@ -162,3 +164,28 @@ def test_shared_atom_bond_set_is_not_overwritten():
     assert "TypeError" in result.stdout
     assert "ownership" in result.stdout
     assert "unchanged" in result.stdout.splitlines()
+
+
+def test_atom_predicate_allowlist_names_every_openeye_predicate():
+    # No vallis-chem function takes a predicate: downstream modules use the
+    # typemap, so a class missing from the list would only fail there.
+    interface = Path(__file__).resolve().parents[2] / "swig" / "openeye_typemaps.i"
+    listing = re.search(
+        r"^DEFINE_OE_TYPE_CHECKER\(oeunaryatompred,(.*?)\)$",
+        interface.read_text(),
+        re.DOTALL | re.MULTILINE,
+    )
+    listed = set(re.findall(r'"(_p_\w+)"', listing[1]))
+
+    base = importlib.import_module("openeye.oechem").OEUnaryAtomPred
+    expected = set()
+    for module_name in ["oechem", "oequacpac", "oeshape", "oespruce"]:
+        for cls in vars(importlib.import_module(f"openeye.{module_name}")).values():
+            if not (isinstance(cls, type) and issubclass(cls, base)):
+                continue
+            # Classes without this docstring are directors, which carry the base's name.
+            proxied = re.match(r"\s*Proxy of C\+\+ (.*) class\.", cls.__doc__ or "")
+            if proxied:
+                name = proxied[1].replace("< ", "T_").replace(" >", "_t").replace("::", "__")
+                expected.add("_p_" + name)
+    assert listed == expected

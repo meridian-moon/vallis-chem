@@ -59,8 +59,10 @@ namespace OEPlatform {
 
 namespace OESystem {
     class OEScalarGrid;
+    class OESkewGrid;
     class OERecord;
     class OEMolRecord;
+    template <class T> class OEUnaryPredicate;
 }
 
 // ============================================================================
@@ -302,8 +304,54 @@ DEFINE_OE_TYPE_CHECKER(oeinteractionhint,          "openeye.oechem", "OEInteract
 DEFINE_OE_TYPE_CHECKER(oeinteractionhintcontainer, "openeye.oechem", "OEInteractionHintContainer",
                        "_p_OEBio__OEInteractionHintContainer")
 
+// ---- Predicates (openeye.oechem) ----
+// OEAndAtom, OEOrAtom, OENotAtom, PyAtomPredicate and Python subclasses are directors, whose
+// objects carry the base class's name.
+DEFINE_OE_TYPE_CHECKER(oeunaryatompred, "openeye.oechem", "OEUnaryAtomPred",
+                       "_p_OESystem__OEUnaryPredicateT_OEChem__OEAtomBase_t",
+                       "_p_OEBio__OEAtomMatchResidue", "_p_OEBio__OEHasAlternateLocation",
+                       "_p_OEBio__OEHasPDBAtomIndex", "_p_OEBio__OEHasSecondaryStructure",
+                       "_p_OEBio__OEIsAlphaCarbon", "_p_OEBio__OEIsBackboneAtom",
+                       "_p_OEBio__OEIsCTerminalAtom", "_p_OEBio__OEIsHetAtom",
+                       "_p_OEBio__OEIsNTerminalAtom", "_p_OEBio__OEIsNucleicAcidBase",
+                       "_p_OEBio__OEIsNucleicAcidPhosphate", "_p_OEBio__OEIsNucleicAcidSugar",
+                       "_p_OEBio__OEIsStandardAminoAcid", "_p_OEBio__OEIsStandardNucleicAcid",
+                       "_p_OEBio__OEIsWater", "_p_OEChem__OEAtomIsInAgent",
+                       "_p_OEChem__OEAtomIsInChain", "_p_OEChem__OEAtomIsInProduct",
+                       "_p_OEChem__OEAtomIsInReactant", "_p_OEChem__OEAtomIsInResidue",
+                       "_p_OEChem__OEAtomIsInRing", "_p_OEChem__OEHasAlphaBetaUnsat",
+                       "_p_OEChem__OEHasAnisou", "_p_OEChem__OEHasAtomName",
+                       "_p_OEChem__OEHasAtomStereoSpecified", "_p_OEChem__OEHasAtomicNum",
+                       "_p_OEChem__OEHasChainID", "_p_OEChem__OEHasFormalCharge",
+                       "_p_OEChem__OEHasFragmentNumber", "_p_OEChem__OEHasHvyDegree",
+                       "_p_OEChem__OEHasIdxT_OEChem__OEAtomBase_t", "_p_OEChem__OEHasMapIdx",
+                       "_p_OEChem__OEHasResidueNumber",
+                       "_p_OEChem__OEIdxSelectedT_OEChem__OEAtomBase_t",
+                       "_p_OEChem__OEIsAromaticAtom", "_p_OEChem__OEIsAtomHybridization",
+                       "_p_OEChem__OEIsBridgeHead", "_p_OEChem__OEIsCAlpha",
+                       "_p_OEChem__OEIsCarbon", "_p_OEChem__OEIsChiralAtom",
+                       "_p_OEChem__OEIsHalide", "_p_OEChem__OEIsHalogen", "_p_OEChem__OEIsHeavy",
+                       "_p_OEChem__OEIsHetero", "_p_OEChem__OEIsHydrogen",
+                       "_p_OEChem__OEIsInvertibleNitrogen",
+                       "_p_OEChem__OEIsMemberPtrT_OEChem__OEAtomBase_t", "_p_OEChem__OEIsMetal",
+                       "_p_OEChem__OEIsNitrogen", "_p_OEChem__OEIsNonRingAtomDoubleBondedToRing",
+                       "_p_OEChem__OEIsOxygen", "_p_OEChem__OEIsPhosphorus",
+                       "_p_OEChem__OEIsPolar", "_p_OEChem__OEIsPolarHydrogen",
+                       "_p_OEChem__OEIsRGroup", "_p_OEChem__OEIsSulfur",
+                       "_p_OEChem__OEIsTermHeavyAtom", "_p_OEChem__OEIsValidAtomValence",
+                       "_p_OEChem__OEIsValidMDLAtomValence",
+                       "_p_OEChem__OEMatchFuncT_OEChem__OEAtomBase_t", "_p_OEChem__OENthAtom",
+                       "_p_OEChem__OEPartPredTT_OEChem__OEAtomBase_t",
+                       "_p_OEProton__HasAdjTypeAtNeutralpH", "_p_OEProton__HaspKaRange",
+                       "_p_OEShape__OEIsColorAtomPred", "_p_OESpruce__OEIsModeledAtom",
+                       "_p_OESystem__OEIsFalseT_OEChem__OEAtomBase_t",
+                       "_p_OESystem__OEIsTrueT_OEChem__OEAtomBase_t",
+                       "_p_OESystem__OEUnaryFalseT_OEChem__OEAtomBase_t",
+                       "_p_OESystem__OEUnaryTrueT_OEChem__OEAtomBase_t")
+
 // ---- Grid (openeye.oegrid) ----
 DEFINE_OE_TYPE_CHECKER(oescalargrid, "openeye.oegrid", "OEScalarGrid", "_p_OESystem__OEScalarGrid")
+DEFINE_OE_TYPE_CHECKER(oeskewgrid, "openeye.oegrid", "OESkewGrid", "_p_OESystem__OESkewGrid")
 
 // ---- Docking (openeye.oedocking) ----
 // OpenEye Toolkits 2026.1 has no OEReceptor class, so this checker never
@@ -411,6 +459,204 @@ static PyObject* _vallis_wrap_as_oe_atombondset(OEChem::OEAtomBondSet* abset) {
     swig_this->ptr = abset;
     Py_DECREF(thisAttr);
     return oe_abset;
+}
+%}
+
+// ---- OESkewGrid return-type helper (copy-assign into a Python object) ----
+// A fragment, emitted only into extensions that return an OESkewGrid*: it
+// validates the copy with vallis::chem::grid, which the other extensions do
+// not need.
+%fragment("_vallis_wrap_as_oe_skew_grid", "header") %{
+#include "vallis/chem/grid/error.h"
+#include "vallis/chem/grid/grid.h"
+
+#include <cstdio>
+#include <new>
+#include <string>
+
+// OpenEye's SWIG mangled name for OESkewGrid*; see
+// _VALLIS_OE_SCALAR_GRID_SWIG_NAMES. A rename makes every grid return raise
+// "is not an OESkewGrid" and fails tests/python/grid/test_grid_wrapper.py.
+static const char* const _VALLIS_OE_SKEW_GRID_SWIG_NAME = "_p_OESystem__OESkewGrid";
+
+/* Raise vallis.chem.grid's CellError or GridError. The classes are looked up
+   on the grid extension at failure time rather than held in statics here,
+   because this helper is also compiled into extensions that do not create
+   them (vallis-bio's density); the lookup returns the classes the grid
+   extension cached, so the class raised is the one callers catch. */
+static void _vallis_set_grid_copy_error(bool cell_failure, const char* message) {
+    PyObject* error_class = NULL;
+    PyObject* grid_ext = PyImport_ImportModule("vallis.chem._grid_ext");
+    if (grid_ext) {
+        error_class = PyObject_GetAttrString(grid_ext, cell_failure ? "CellError" : "GridError");
+        Py_DECREF(grid_ext);
+    }
+    if (!error_class) {
+        PyErr_Clear();
+        PyErr_SetString(PyExc_RuntimeError, message);
+        return;
+    }
+    PyErr_SetString(error_class, message);
+    Py_DECREF(error_class);
+}
+
+static PyObject* _vallis_wrap_as_oe_skew_grid(OESystem::OESkewGrid* grid) {
+    if (!grid) {
+        Py_RETURN_NONE;
+    }
+    PyObject* oegrid_mod = PyImport_ImportModule("openeye.oegrid");
+    if (!oegrid_mod) {
+        delete grid;
+        return NULL;
+    }
+    PyObject* grid_cls = PyObject_GetAttrString(oegrid_mod, "OESkewGrid");
+    Py_DECREF(oegrid_mod);
+    if (!grid_cls) {
+        delete grid;
+        return NULL;
+    }
+    PyObject* oe_grid = PyObject_CallNoArgs(grid_cls);
+    Py_DECREF(grid_cls);
+    if (!oe_grid) {
+        delete grid;
+        return NULL;
+    }
+    // The class is looked up on each call and can be replaced, so 'this' gets
+    // the same SWIG pointer and type-name checks as in _vallis_wrap_as_oe_grid
+    // before its pointer is used. They cannot catch a correct-typed object
+    // whose 'this' was reassigned to another OESkewGrid.
+    PyObject* thisAttr = PyObject_GetAttrString(oe_grid, "this");
+    if (!thisAttr) {
+        Py_DECREF(oe_grid);
+        delete grid;
+        return NULL;
+    }
+    if (!_vallis_is_swig_pointer(thisAttr)) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not a SWIG pointer");
+        return NULL;
+    }
+    const swig_type_info* this_type = ((SwigPyObject*)thisAttr)->ty;
+    if (!this_type || !this_type->name ||
+        strcmp(this_type->name, _VALLIS_OE_SKEW_GRID_SWIG_NAME) != 0) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_TypeError, "OpenEye object's 'this' is not an OESkewGrid");
+        return NULL;
+    }
+    OESystem::OESkewGrid* dest =
+        reinterpret_cast<OESystem::OESkewGrid*>(((_SwigPyObjectCompat*)thisAttr)->ptr);
+    if (dest == NULL) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_RuntimeError, "failed to access the wrapped OESkewGrid");
+        return NULL;
+    }
+
+    /* Copy the value into the Python-side grid rather than swapping pointers.
+       The grid under `thisAttr` was allocated inside OpenEye's shared library;
+       deleting it here would run this module's operator delete on another
+       runtime's allocation, and pointing it at our grid would then have
+       OpenEye's destructor free our memory. Each allocation is released by the
+       allocator that made it.
+
+       Assignment, not an element loop: `oe_grid` is default-constructed above,
+       so it starts 1x1x1; an element loop would copy exactly one value.
+       operator= resizes the destination and copies dimensions, the unit cell,
+       the space group, midpoints, title and data together.
+
+       The out typemap is emitted outside SWIG's generated try/catch, so an
+       exception here would reach CPython unhandled and abort the interpreter.
+       operator= can throw std::bad_alloc during reallocation. */
+    try {
+        *dest = *grid;
+    } catch (const std::bad_alloc&) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        return PyErr_NoMemory();
+    } catch (const std::exception& e) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_RuntimeError, e.what());
+        return NULL;
+    } catch (...) {
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        PyErr_SetString(PyExc_RuntimeError, "unknown C++ exception while copying the grid");
+        return NULL;
+    }
+
+    /* Validate the copy. operator= routes through OpenEye's geometry
+       setters, which reject values they cannot represent by returning false
+       rather than throwing, and operator= ignores that return. The destination
+       then silently keeps its default 1x1x1 geometry.
+
+       same_grid_geometry cannot answer "different" for that 1x1x1 destination
+       -- it throws GridError, because a one-node axis has no derivable node
+       interval. So the comparison runs under a catch: on the failure this
+       block exists to detect, the throw is the detection, and any other
+       exception it raises is equally a reason not to hand the grid back. */
+    bool copy_ok = false;
+    bool cell_failure = false;
+    std::string detail;
+    try {
+        copy_ok = vallis::chem::grid::same_grid_geometry(*dest, *grid) &&
+                  dest->HasUnitCell() == grid->HasUnitCell() &&
+                  dest->HasSpaceGroup() == grid->HasSpaceGroup() &&
+                  dest->GetSize() == grid->GetSize();
+        if (copy_ok && dest->HasSpaceGroup()) {
+            copy_ok = dest->GetSpaceGroup() == grid->GetSpaceGroup();
+        }
+    } catch (const vallis::chem::grid::CellError& e) {
+        /* The source grid's own sampling is unrepresentable -- read_map can be
+           handed such a file. Nothing about the copy failed, so this is
+           reported as the CellError the grid module documents for
+           non-axis-aligned sampling rather than as a copy failure. */
+        copy_ok = false;
+        cell_failure = true;
+        detail = e.what();
+    } catch (const std::exception& e) {
+        copy_ok = false;
+        detail = e.what();
+    } catch (...) {
+        copy_ok = false;
+        detail = "unknown C++ exception";
+    }
+    if (!copy_ok) {
+        /* This runs after the %exception-protected call has returned, so the
+           class is chosen here or the failure escapes as a bare RuntimeError
+           that `except vallis.chem.grid.Error` cannot catch. */
+        char errmsg[512];
+        if (cell_failure) {
+            /* The dimensions match on this path -- reporting them would point
+               at a copy that did not fail. */
+            std::snprintf(errmsg, sizeof(errmsg), "%s", detail.c_str());
+        } else {
+            std::snprintf(errmsg, sizeof(errmsg),
+                          "Grid geometry copy failed: source is %ux%ux%u size=%u, "
+                          "destination is %ux%ux%u size=%u%s%s",
+                          grid->GetXDim(), grid->GetYDim(), grid->GetZDim(), grid->GetSize(),
+                          dest->GetXDim(), dest->GetYDim(), dest->GetZDim(), dest->GetSize(),
+                          detail.empty() ? "" : "; ", detail.c_str());
+        }
+        Py_DECREF(thisAttr);
+        Py_DECREF(oe_grid);
+        delete grid;
+        _vallis_set_grid_copy_error(cell_failure, errmsg);
+        return NULL;
+    }
+
+    /* We own `grid`; the Python object owns `dest` and always has. */
+    delete grid;
+    Py_DECREF(thisAttr);
+    return oe_grid;
 }
 %}
 
@@ -573,6 +819,21 @@ OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEScalarGrid, oescalargrid, "Ex
     $result = _vallis_wrap_as_oe_atombondset($1);
     if (!$result) SWIG_fail;
 }
+
+OE_CROSS_RUNTIME_REF_TYPEMAPS(OESystem::OESkewGrid, oeskewgrid, "Expected OESkewGrid-derived object.")
+OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OESkewGrid, oeskewgrid, "Expected OESkewGrid or None.")
+
+// OESkewGrid return-type typemap (copies a heap C++ grid into a native
+// openeye.oegrid object and deletes the C++ grid)
+%typemap(out, fragment="_vallis_wrap_as_oe_skew_grid") OESystem::OESkewGrid* {
+    $result = _vallis_wrap_as_oe_skew_grid($1);
+    if (!$result) SWIG_fail;
+}
+
+// ---- Predicates (OESystem) ----
+// An optional atom mask, such as the mask parameter of vallis-bio's density
+// scores.
+OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS(OESystem::OEUnaryPredicate<OEChem::OEAtomBase>, oeunaryatompred, "Expected OEUnaryAtomPred or None for mask parameter.")
 
 // ---- Docking (OEDocking) ----
 OE_CROSS_RUNTIME_REF_TYPEMAPS(OEDocking::OEReceptor, oereceptor, "Expected OEReceptor object.")

@@ -33,7 +33,10 @@ DIST_NAME = "vallis_chem"
 ENTRY_POINT = "mol_doctor = vallis.chem.health.cli:main"
 
 _PKG_DIR = "vallis/chem"
-_MODULES = ["io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity"]
+_MODULES = [
+    "io", "health", "select", "annotation", "fingerprint", "descriptor", "similarity", "grid",
+    "desalt", "geometry", "hierarchy",
+]  # fmt: skip
 _NON_BINARY = [
     "__init__.py", "_openeye_runtime.py", "py.typed", "_build.py", "_build_info.py",
     "_fingerprint_options.py", "_presentation.py",
@@ -46,6 +49,7 @@ _NON_BINARY = [
     *(f"_sdk/swig/{module}.i" for module in _MODULES),
     "_sdk/swig/sequence_in.i", "_sdk/swig/storage_buffer.i",
     "_sdk/swig/arrow_in.i", "_sdk/swig/build_in.i", "_sdk/swig/common_in.i",
+    "_sdk/swig/std_optional.i",
 ]  # fmt: skip
 # The checker runs from a repository checkout, whose include/ tree, less the
 # headers in cmake/sdk_withheld_headers.txt, is what the vallis_chem_sdk CMake

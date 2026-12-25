@@ -28,8 +28,10 @@ SPEC.loader.exec_module(check_wheel)
 
 # Nothing vallis-chem ships includes these; vallis-bio's sources and tests do.
 KEPT_FOR_VALLIS_BIO = {
-    f"vallis/chem/health/detail/{name}.h"
-    for name in ("common", "measure", "neighbor_grid", "row_span", "sasa")
+    f"vallis/chem/health/detail/{name}.h" for name in ("common", "measure", "row_span", "sasa")
+} | {
+    f"vallis/chem/detail/sequence/{name}.h"
+    for name in ("align", "differences", "fasta", "identity", "matrices", "residue_codes")
 }
 _INCLUDE = re.compile(r'^\s*[#%]\s*(?:include|import)\b[^"<\n]*["<]([^">]+)[">]', re.MULTILINE)
 
@@ -116,6 +118,8 @@ def test_paths_exist():
     assert Path(get_swig_dir(), "annotation.i").is_file()
     assert Path(get_include(), "vallis/chem/fingerprint.h").is_file()
     assert Path(get_swig_dir(), "similarity.i").is_file()
+    assert Path(get_include(), "vallis/chem/desalt.h").is_file()
+    assert Path(get_swig_dir(), "desalt.i").is_file()
 
 
 def test_sdk_has_the_renamed_modules():
