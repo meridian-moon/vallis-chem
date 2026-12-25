@@ -152,8 +152,8 @@ they become snake_case (`SetTags` becomes `set_tags`, `Read` becomes `read`).
 The complete mapping is `2026-12-17-maestro-port-api-map.tsv`, beside this
 spec: one row for every public type, function, enumerator, macro and CMake
 option in oemaestro's headers and `CMakeLists.txt` at `8410083`, every name in
-its Python `__all__`, and the console script and entry point (109 rows). Each
-row has a destination and a disposition: `renamed` (54), `replaced` (16: io's
+its Python `__all__`, and the console script and entry point (113 rows). Each
+row has a destination and a disposition: `renamed` (58), `replaced` (16: io's
 exceptions and status types, existing CMake options, config methods that
 replace constructor arguments), `internal` (26: moved to `detail` and not
 bound in Python), `reused` (2) or `removed` (11, each with its reason). The two
@@ -257,6 +257,11 @@ The handler's `std::any` config accepts:
 - an empty value, meaning the defaults;
 - anything else: an OpenEye warning naming the handler, then the defaults, as
   oemaestro's handler did.
+
+Correction (2026-12-24): main removed `io::oechem::ReaderConfig::num_threads`,
+so the handler takes only `conf_test` from an `oechem::ReaderConfig`, and
+`io::read` on a Maestro file reads with `maestro::ReaderConfig`'s default
+thread count. The `num_threads` mapping above no longer applies.
 
 ## Build and packaging
 
@@ -421,6 +426,12 @@ The port is done when, in the worktree, built from a clean build directory:
   - the handler honors `num_threads` and `conf_test` from an
     `oechem::ReaderConfig`, honors a `maestro::ReaderConfig`, and warns and
     uses the defaults for a config of another type;
+
+    Correction (2026-12-24): main removed
+    `io::oechem::ReaderConfig::num_threads`, so only `conf_test` is honored
+    from an `oechem::ReaderConfig`; `io::read` on a Maestro file uses
+    `maestro::ReaderConfig`'s default thread count.
+
   - `conformers.mae` read with `CONF_TEST_ISOMERIC` gives the same molecules
     and conformer counts as oemaestro's conformer grouping tests, in C++
     through `MaestroReader` and in Python through `io.MaestroReader` and

@@ -179,13 +179,14 @@ using namespace vallis::chem::io;
 
 // Force the linker to include the built-in handlers' objects from
 // libvallis_chem so that their VALLIS_IO_REGISTER_FORMAT static initializers run.
-namespace vallis::chem::io { void io_force_link_oechem_handler(); void io_force_link_cube_handler(); void io_force_link_fchk_handler(); void io_force_link_mmcif_handler(); }
+namespace vallis::chem::io { void io_force_link_oechem_handler(); void io_force_link_cube_handler(); void io_force_link_fchk_handler(); void io_force_link_mmcif_handler(); void force_link_maestro_handler(); }
 static struct _IoForceLink {
     _IoForceLink() {
         vallis::chem::io::io_force_link_oechem_handler();
         vallis::chem::io::io_force_link_cube_handler();
         vallis::chem::io::io_force_link_fchk_handler();
         vallis::chem::io::io_force_link_mmcif_handler();
+        vallis::chem::io::force_link_maestro_handler();
     }
 } _io_force_link;
 %}
@@ -1020,6 +1021,12 @@ void _reader_producer_release(PyObject* capsule) {
         return self.append_grids(mol, list(grids))
 %}
 }
+
+// ============================================================================
+// Maestro readers and writer (io.MaestroReader, io.MaestroWriter,
+// io.MaestroDesignUnitReader)
+// ============================================================================
+%include "io_maestro.i"
 
 // ============================================================================
 // Arrow tables (io.read_table, io.write_table, io.ArrowStream)

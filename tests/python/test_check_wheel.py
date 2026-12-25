@@ -40,6 +40,7 @@ COMPLETE = [
     "vallis/chem/_sdk/swig/sequence_in.i", "vallis/chem/_sdk/swig/storage_buffer.i",
     "vallis/chem/_sdk/swig/arrow_in.i", "vallis/chem/_sdk/swig/build_in.i",
     "vallis/chem/_sdk/swig/common_in.i", "vallis/chem/_sdk/swig/std_optional.i",
+    "vallis/chem/io/maestro.py", "vallis/chem/_sdk/swig/io_maestro.i",
     *(f"vallis/chem/{header}" for header in check.sdk_headers()),
 ]  # fmt: skip
 MAC = "vallis_chem-0.1.0-cp311-abi3-macosx_11_0_arm64.whl"

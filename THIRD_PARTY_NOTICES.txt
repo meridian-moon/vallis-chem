@@ -18,6 +18,15 @@ nanoflann v1.5.5 (header-only; compiled into select's spatial index)
   License: BSD-2-Clause (LICENSES/nanoflann-BSD-2-Clause.txt)
   Source:  https://github.com/jlblancoc/nanoflann (tag v1.5.5)
 
+maeparser v1.3.2 (compiled into libvallis_chem's Maestro reader and writer)
+  License: MIT (LICENSES/maeparser-MIT.txt)
+  Source:  https://github.com/schrodinger/maeparser (tag v1.3.2)
+
+Boost (header-only templates (algorithm, dynamic_bitset, spirit) compiled into
+maeparser; the version is the one installed where the library is built)
+  License: Boost Software License 1.0 (LICENSES/Boost-BSL-1.0.txt)
+  Source:  https://www.boost.org
+
 UniProtKB (sequence and entry data used as test fixtures under tests/data)
   License: Creative Commons Attribution 4.0 International (CC BY 4.0)
   Source:  https://www.uniprot.org

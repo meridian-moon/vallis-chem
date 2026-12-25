@@ -15,7 +15,9 @@ def test_installed_distribution_carries_notices():
     names = {str(f) for f in metadata.distribution("vallis-chem").files or []}
     for suffix in ("licenses/THIRD_PARTY_NOTICES.txt",
                    "licenses/LICENSES/gemmi-MPL-2.0.txt",
-                   "licenses/LICENSES/PEGTL-MIT.txt"):
+                   "licenses/LICENSES/PEGTL-MIT.txt",
+                   "licenses/LICENSES/maeparser-MIT.txt",
+                   "licenses/LICENSES/Boost-BSL-1.0.txt"):
         assert any(n.endswith(suffix) for n in names), suffix
 
 
@@ -41,3 +43,11 @@ def test_notice_and_licenses_exist_and_are_packaged():
     files = cfg["project"]["license-files"]
     assert "THIRD_PARTY_NOTICES.txt" in files
     assert any(f.startswith("LICENSES/") for f in files)
+
+
+def test_notices_name_maeparser_and_boost():
+    notices = (ROOT / "THIRD_PARTY_NOTICES.txt").read_text()
+    assert "maeparser v1.3.2" in notices and "https://github.com/schrodinger/maeparser" in notices
+    assert "Boost (header-only templates" in notices and "BSL-1.0" in notices
+    assert (ROOT / "LICENSES/maeparser-MIT.txt").is_file()
+    assert (ROOT / "LICENSES/Boost-BSL-1.0.txt").is_file()
