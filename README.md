@@ -47,7 +47,8 @@ vallis-chem provides eleven modules in the `vallis.chem` package:
 Fingerprint and descriptor batches are built from io readers on worker
 threads, keep each molecule's title and record index, and export to Arrow
 without copying their numeric storage (descriptor validity, bool and string
-columns are packed per export); io reads and writes them as Parquet and Arrow IPC files.
+columns are packed on the first export and kept); io reads and writes them as
+Parquet and Arrow IPC files.
 
 The `mol_doctor` command runs the assessments on structure files. The package
 also ships a build SDK, so that other libraries (vallis-bio, which adds the

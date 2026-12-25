@@ -50,6 +50,13 @@ under Changed for oemaestro users.
   `atom_bond_set(mol, None)` used to return an empty set, because `str(None)`
   parses as the `none` keyword, and `Select(mol, None)` used to select every
   atom. `Select(mol)` without a selection still selects every atom.
+- The build SDK's typemap macros `OE_CROSS_RUNTIME_REF_TYPEMAPS` and
+  `OE_CROSS_RUNTIME_NULLABLE_PTR_TYPEMAPS` (`swig/openeye_typemaps.i`) take the
+  `DEFINE_OE_TYPE_CHECKER` tag, such as `oemolbase`, where they took the
+  checker's name, `_vallis_is_oemolbase`. A downstream `.i` file that calls
+  them must change that argument.
+- An OpenEye object whose SWIG class is not one the typemaps know raises
+  `TypeError` where its pointer used to be taken unchecked.
 - `SegmentAnnotation::GetSourceBegin`, `GetSourceEnd` and `GetTaxonId` return
   `std::int64_t` instead of `int`, so a source position or taxon id above
   2**31 is no longer truncated (Python callers already receive an `int`).
@@ -621,7 +628,7 @@ is no compatibility shim for the old names or for `import oefp`.
 - C++ follows one convention in every module: classes and methods PascalCase,
   free functions snake_case, constants and enumerators CAPITAL_SNAKE_CASE.
   Python methods are snake_case, except in `annotation`, whose Python methods
-  keep their C++ names in this release and become snake_case in the release after 0.5.0.
+  keep their C++ names in this release and become snake_case in 0.7.0.
 - The library is compiled as C++20 (Arrow 23 and later need it).
 
 ### Breaking: oefp names
