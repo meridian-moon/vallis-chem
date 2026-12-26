@@ -301,6 +301,13 @@ static bool vallis_as_weights(PyObject* object, std::vector<double>& weights) {
     $1 = &items;
 }
 
+// No overload needs this. Without it SWIG's own check registers std::vector<double>
+// under its short name only, and when this extension is imported first, the
+// DoubleVector of every other extension fails on element access.
+%typemap(typecheck, precedence=SWIG_TYPECHECK_DOUBLE_ARRAY) const std::vector<double>& weights {
+    $1 = PyList_Check($input) ? 1 : 0;
+}
+
 // SWIG cannot write the C++ default of the weights in Python, so a function
 // below gives the wrapper its signature.
 %rename(_superpose_points) vallis::chem::geometry::superpose_points;

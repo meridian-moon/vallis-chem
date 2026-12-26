@@ -27,12 +27,14 @@ sys.modules[SPEC.name] = check_wheel
 SPEC.loader.exec_module(check_wheel)
 
 # Nothing vallis-chem ships includes these; vallis-bio's sources and tests do.
-KEPT_FOR_VALLIS_BIO = {
-    f"vallis/chem/health/detail/{name}.h" for name in ("common", "measure", "row_span", "sasa")
-} | {
-    f"vallis/chem/detail/sequence/{name}.h"
-    for name in ("align", "differences", "fasta", "identity", "matrices", "residue_codes")
-}
+KEPT_FOR_VALLIS_BIO = (
+    {f"vallis/chem/health/detail/{name}.h" for name in ("common", "measure", "row_span", "sasa")}
+    | {
+        f"vallis/chem/detail/sequence/{name}.h"
+        for name in ("align", "differences", "fasta", "identity", "matrices", "residue_codes")
+    }
+    | {"vallis/chem/geometry/detail/svd3.h"}
+)
 _INCLUDE = re.compile(r'^\s*[#%]\s*(?:include|import)\b[^"<\n]*["<]([^">]+)[">]', re.MULTILINE)
 
 
